@@ -305,6 +305,93 @@ func test_a_corrupted_tile_is_not_cached() -> void:
 
 
 # ===================================================================
+# 3 bis. Tuile en échec : passager ou définitif
+# ===================================================================
+const TILE_3 := "http://h/dist/p/cafe/n64/f0/f3.bin"
+
+
+## Une source dont toutes les tuiles n64 du shard 0 sont annoncées, et qui redemande une tuile
+## en échec passager après [param delays] (ms).
+func _announced_source(delays: Array) -> RemoteTileSource:
+	var s := _serve_pointer()
+	var bits := PackedByteArray()
+	bits.resize(512)
+	bits.fill(0xFF)
+	_served["http://h/dist/p/cafe/n64/f0/present.bin"] = bits
+	s.retry_delays_ms = PackedInt32Array(delays)
+	return s
+
+
+func test_an_unreachable_tile_is_asked_again() -> void:
+	# Le joueur sans sol de la raffinerie (2026-11-28) : une tuile qui avait dépassé son délai
+	# une fois n'était plus jamais redemandée, et le chunk qui l'attendait jamais construit.
+	var s := _announced_source([0])
+	_miss_code = 0
+	assert_false(s.fetch_now(64, 3), "injoignable")
+	_served[TILE_3] = _bytes(GOLDEN_PLAIN)
+	assert_true(s.fetch_now(64, 3), "le service revenu, la tuile doit arriver")
+	assert_eq(_hits.get(TILE_3, 0), 2)
+	assert_eq(s.take(64, 3).size(), 16)
+
+
+func test_a_server_error_and_a_truncated_tile_are_asked_again() -> void:
+	var s := _announced_source([0])
+	_miss_code = 503
+	assert_false(s.fetch_now(64, 3), "5xx")
+	var bad := _bytes(GOLDEN_PLAIN)
+	bad[bad.size() - 1] = 0
+	_served[TILE_3] = bad
+	assert_false(s.fetch_now(64, 3), "CRC invalide : un transfert tronqué, pas une tuile absente")
+	_served[TILE_3] = _bytes(GOLDEN_PLAIN)
+	assert_true(s.fetch_now(64, 3))
+	assert_eq(_hits.get(TILE_3, 0), 3)
+
+
+func test_a_failed_tile_waits_its_delay() -> void:
+	var s := _announced_source([60000])
+	_miss_code = 0
+	assert_false(s.fetch_now(64, 3))
+	_served[TILE_3] = _bytes(GOLDEN_PLAIN)
+	assert_false(s.fetch_now(64, 3), "pas avant son délai")
+	assert_eq(_hits.get(TILE_3, 0), 1, "aucune requête pendant l'attente")
+	s.queue(64, 3)
+	assert_eq(s.stat_requested, 0,
+			"ni de travail en file : le fil la sortirait pour la refuser, en boucle")
+
+
+func test_the_delay_grows_with_each_failure() -> void:
+	var s := _announced_source([0, 60000])
+	_miss_code = 0
+	assert_false(s.fetch_now(64, 3), "1er échec : redemandée tout de suite")
+	assert_false(s.fetch_now(64, 3), "2e échec : attente de 60 s")
+	assert_false(s.fetch_now(64, 3))
+	assert_eq(_hits.get(TILE_3, 0), 2, "la 3e demande attend")
+
+
+func test_a_tile_that_404s_is_never_asked_again() -> void:
+	# La carte de présence l'annonçait : une incohérence du service, pas une panne. La redemander
+	# ne la ferait pas apparaître.
+	var s := _announced_source([0])
+	assert_false(s.fetch_now(64, 3))
+	assert_false(s.fetch_now(64, 3))
+	assert_eq(_hits.get(TILE_3, 0), 1)
+
+
+func test_a_burst_of_failures_writes_one_line() -> void:
+	var s := _announced_source([0])
+	_miss_code = 0
+	for ipix: int in [3, 4, 5]:
+		assert_false(s.fetch_now(64, ipix))
+	assert_eq(s._fail_unlogged, 2, "un message pour la première, les deux suivantes comptées")
+
+
+func test_failure_causes_are_told_apart() -> void:
+	assert_string_contains(RemoteTileSource.failure_cause(0, 10000), "10000 ms")
+	assert_string_contains(RemoteTileSource.failure_cause(200, 10000), "CRC")
+	assert_string_contains(RemoteTileSource.failure_cause(503, 10000), "HTTP 503")
+
+
+# ===================================================================
 # 4. Purge de version
 # ===================================================================
 

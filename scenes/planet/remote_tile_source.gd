@@ -213,7 +213,18 @@ static func human_bytes(n: int) -> String:
 	return "%.2f Mio" % (n / 1048576.0)
 
 var _present: Dictionary = {}     # "n<nside>/f<shard>" -> PackedByteArray
-var _misses: Dictionary = {}      # URL -> true, pour ne pas redemander un 404
+var _misses: Dictionary = {}      # URL -> true : un 404, définitif (voir _note_failure)
+var _retry: Dictionary = {}       # URL -> [échecs successifs, pas avant (msec)] : échec passager
+## Prochain moment où un échec de tuile peut s'écrire au journal, et ceux tus depuis le dernier.
+var _fail_log_next: int = 0
+var _fail_unlogged: int = 0
+
+## Une ligne au plus par intervalle (ms) pour les échecs de tuiles : voir _note_failure.
+const FAIL_LOG_EVERY_MS := 30000
+
+## Attente avant de redemander une tuile en échec passager (ms), par échec successif ; la
+## dernière vaut ensuite à chaque nouvel échec. Les tests la mettent à zéro.
+var retry_delays_ms: PackedInt32Array = PackedInt32Array([2000, 5000, 15000, 30000])
 
 
 ## URL de base du service de tuiles, ou "" quand le streaming est éteint.
@@ -537,28 +548,87 @@ func fetch_now(nside: int, ipix: int) -> bool:
 	if _quit or not has_tile(nside, ipix):
 		return false
 	var url := tile_url(nside, ipix)
-	_mutex.lock()
-	var missed: bool = _misses.has(url)
-	_mutex.unlock()
-	if missed:
+	if not _may_ask(url):
 		return false
 	var res: Array = _request(url)
-	if res[0] != 200 or decode_envelope(res[1]).is_empty():
-		# Un 404 ici est une incohérence : la carte de présence l'annonçait. On le retient
-		# pour ne pas boucler dessus, et il ressortira dans les compteurs. De même pour une
-		# tuile corrompue.
-		_mutex.lock()
-		_misses[url] = true
-		_mutex.unlock()
+	var code := int(res[0])
+	if code != 200 or decode_envelope(res[1]).is_empty():
+		_note_failure(url, code, res)
 		_net_count(0, 0, 0, 0, 1)
 		return false
 	_net_count(1, (res[1] as PackedByteArray).size(), 0, 0, 0)
+	_mutex.lock()
+	_retry.erase(url)
+	_mutex.unlock()
 	var path := tile_cache_path(nside, ipix)
 	if not AtomicFile.write_buffer(path, res[1]):
 		return false
 	if lru != null:
 		lru.admit(nside, path)
 	return true
+
+
+## Peut-on demander [param url] maintenant ? Non pour une tuile absente du service (404), ni
+## pour une tuile en échec passager tant que son délai d'attente court.
+func _may_ask(url: String) -> bool:
+	_mutex.lock()
+	var ok: bool = not _misses.has(url) \
+			and Time.get_ticks_msec() >= int((_retry.get(url, [0, 0]) as Array)[1])
+	_mutex.unlock()
+	return ok
+
+
+## Retient l'échec de la tuile [param url] ([param res] : la réponse de _request).
+##
+## Seul un 404 est définitif : la tuile n'est pas sur le service, la redemander ne servirait à
+## rien (c'est une incohérence, la carte de présence l'annonçait). Tout le reste est passager
+## — délai dépassé, connexion coupée, réponse 5xx, transfert tronqué qui ne passe pas le CRC —
+## et la tuile se redemande après [member retry_delays_ms]. Toutes étaient abandonnées pour la
+## session : le chunk qui l'attendait restait différé sans fin, sans un mot dans le journal, et
+## le joueur arrivé en vaisseau à la raffinerie de tarsis_3 n'avait pas de sol — rendu par un
+## retour au menu, qui recrée la source (2026-11-28).
+##
+## Un message au plus toutes les [constant FAIL_LOG_EVERY_MS] : une coupure fait échouer des
+## centaines de tuiles d'un coup, et chaque ligne de journal coûte (pont OTel).
+func _note_failure(url: String, code: int, res: Array) -> void:
+	var now := Time.get_ticks_msec()
+	var final := code == 404
+	var tries := 0
+	var wait := 0
+	_mutex.lock()
+	if final:
+		_misses[url] = true
+		_retry.erase(url)
+	else:
+		tries = int((_retry.get(url, [0, 0]) as Array)[0]) + 1
+		if not retry_delays_ms.is_empty():
+			wait = retry_delays_ms[mini(tries, retry_delays_ms.size()) - 1]
+		_retry[url] = [tries, now + wait]
+	var say := now >= _fail_log_next
+	var others := _fail_unlogged
+	if say:
+		_fail_log_next = now + FAIL_LOG_EVERY_MS
+		_fail_unlogged = 0
+	else:
+		_fail_unlogged += 1
+	_mutex.unlock()
+	if not say:
+		return
+	var what := "abandonnée : absente du service malgré sa carte de présence" if final \
+			else "redemandée dans %.0f s (échec %d)" % [wait / 1000.0, tries]
+	push_warning("[RemoteTileSource] '%s' : tuile non reçue — %s ; %s reçus en %d ms ; %s (%s)%s"
+			% [planet, failure_cause(code, request_timeout_ms), human_bytes(int(res[2])),
+			int(res[3]), what, url,
+			" — et %d autre(s) échec(s) depuis le message précédent" % others if others > 0 else ""])
+
+
+## Pourquoi une requête n'a rien rendu d'utilisable, pour le journal.
+static func failure_cause(code: int, timeout_ms: int) -> String:
+	if code == 0:
+		return "délai de %d ms dépassé, ou connexion coupée" % timeout_ms
+	if code == 200:
+		return "objet invalide (enveloppe ou CRC)"
+	return "réponse HTTP %d" % code
 
 
 ## Récupère le plancher et l'éclate dans le cache. Bloquant : fil de téléchargement seul.
@@ -733,6 +803,10 @@ func queue(nside: int, ipix: int) -> void:
 	# la plupart — et chacune réveillait un fil de téléchargement pour rien : 10 000 sur un vol
 	# EVA de 3 minutes, pour une seule réellement téléchargée (2026-10-02).
 	if FileAccess.file_exists(tile_cache_path(nside, ipix)):
+		return
+	# En échec, pas avant son heure : le terrain redemande la tuile qu'il attend à chaque passe, et
+	# le fil la sortirait de la file pour la refuser aussitôt, en boucle.
+	if not _may_ask(tile_url(nside, ipix)):
 		return
 	_enqueue(nside, ipix, JOB_TILE)
 
