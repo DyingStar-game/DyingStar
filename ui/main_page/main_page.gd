@@ -48,8 +48,9 @@ var bar : TopBar = null
 ## Bottom right of the home screen, over a stage: "Graphics quality: High" — the preset in use (the
 ## one detected for this GPU on a first launch), and a way straight to Settings > Graphics.
 var _quality : Button = null
-## Bottom left of the home screen: the graphics driver is too old (when it is, see DriverAge), over the
-## development notice — the game is in development, much is a placeholder, nothing is final.
+## Bottom left of the home screen: the graphics driver is too old (when it is, see DriverAge) and the
+## game did not start on Vulkan (when it did not, see RendererFallback), over the development notice —
+## the game is in development, much is a placeholder, nothing is final.
 var _notice : VBoxContainer = null
 
 func _ready() -> void:
@@ -227,8 +228,8 @@ func set_stage_mode(on: bool) -> void:
 		_quality.visible = on
 
 
-## The notices of the home screen, bottom left, stacked upwards: the driver warning (only when the
-## driver is too old) over the development notice.
+## The notices of the home screen, bottom left, stacked upwards: the driver warnings (only when the
+## driver is too old, or when the game fell back off Vulkan) over the development notice.
 func _notices() -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
@@ -244,6 +245,12 @@ func _notices() -> VBoxContainer:
 		print("[MainPage] graphics driver too old: %s Vulkan %s, %s or newer wanted — warning shown, download page %s"
 				% [driver["vendor"], driver["found"], driver["needed"], driver["url"]])
 		column.add_child(_driver_notice(driver))
+	var fallback : Dictionary = RendererFallback.detect()
+	if not fallback.is_empty():
+		print("[MainPage] renderer fell back: %s wanted, running on %s (%s) — warning shown, download page %s"
+				% [fallback["wanted"], fallback["found"], RenderingServer.get_video_adapter_name(),
+				fallback["url"] if fallback["url"] != "" else "none"])
+		column.add_child(_fallback_notice(fallback))
 	column.add_child(_dev_notice())
 	return column
 
@@ -293,6 +300,46 @@ func _driver_notice(driver: Dictionary) -> PanelContainer:
 	var body : Label = _notice_label("", Color(1.0, 1.0, 1.0, 0.9))
 	body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	lines.add_child(body)
+	var link : Button = _notice_link(driver["url"])
+	lines.add_child(link)
+	var fill := func(_lang: String = "") -> void:
+		body.text = tr("%%MENU_DRIVER_OLD_TEXT") % [driver["vendor"], driver["found"], driver["needed"]]
+		link.text = tr("%%MENU_DRIVER_OLD_LINK") % driver["vendor"] + "  ›"
+	fill.call()
+	SettingsManager.language.changed.connect(fill)
+	return card
+
+
+## The game did not start on Vulkan (RendererFallback): on Direct3D 12 busy places can stop being
+## drawn and the game crawls; a clean reinstall of the graphics driver brings Vulkan back.
+func _fallback_notice(fallback: Dictionary) -> PanelContainer:
+	var card : PanelContainer = _notice_card(SettingsStyle.FAIR_COLOR)
+	var lines := VBoxContainer.new()
+	lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(lines)
+	var title : Label = _notice_label("", SettingsStyle.FAIR_COLOR)
+	title.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lines.add_child(title)
+	var body : Label = _notice_label("", Color(1.0, 1.0, 1.0, 0.9))
+	body.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lines.add_child(body)
+	var link : Button = null
+	if fallback["url"] != "":
+		link = _notice_link(fallback["url"])
+		lines.add_child(link)
+	var fill := func(_lang: String = "") -> void:
+		title.text = tr("%%MENU_RENDERER_FALLBACK_TITLE") % fallback["wanted"]
+		body.text = tr("%%MENU_RENDERER_FALLBACK_TEXT") % [fallback["wanted"], fallback["found"]]
+		if link != null:
+			link.text = tr("%%MENU_DRIVER_OLD_LINK") % fallback["vendor"] + "  ›"
+	fill.call()
+	SettingsManager.language.changed.connect(fill)
+	return card
+
+
+## A flat button that opens `url` in the browser, for the driver warnings; its text is set by the
+## caller, in the player's language.
+func _notice_link(url: String) -> Button:
 	var link := Button.new()
 	link.flat = true
 	link.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -301,15 +348,9 @@ func _driver_notice(driver: Dictionary) -> PanelContainer:
 	link.add_theme_font_override("font", SettingsRowFactory.FONT)
 	link.add_theme_font_size_override("font_size", _NOTICE_FONT_SIZE)
 	link.add_theme_color_override("font_color", SettingsStyle.ACTIVE_COLOR)
-	link.tooltip_text = driver["url"]
-	link.pressed.connect(func() -> void: OS.shell_open(driver["url"]))
-	lines.add_child(link)
-	var fill := func(_lang: String = "") -> void:
-		body.text = tr("%%MENU_DRIVER_OLD_TEXT") % [driver["vendor"], driver["found"], driver["needed"]]
-		link.text = tr("%%MENU_DRIVER_OLD_LINK") % driver["vendor"] + "  ›"
-	fill.call()
-	SettingsManager.language.changed.connect(fill)
-	return card
+	link.tooltip_text = url
+	link.pressed.connect(func() -> void: OS.shell_open(url))
+	return link
 
 
 func _label_quality() -> void:
