@@ -773,6 +773,7 @@ jolt_physics_3d/limits/max_body_pairs=131072
 
 [rendering]
 
+rendering_device/d3d12/max_resource_descriptors=1000000
 renderer/rendering_method.mobile="gl_compatibility"
 reflections/reflection_atlas/reflection_count=16
 textures/default_filters/anisotropic_filtering_level=4
