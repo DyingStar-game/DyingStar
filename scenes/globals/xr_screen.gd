@@ -344,9 +344,18 @@ func _fit_to_window() -> void:
 	var layout := Vector2i(get_tree().root.get_visible_rect().size)
 	_viewport.size_2d_override = layout
 	_viewport.size_2d_override_stretch = true
-	_viewport.size = Vector2i((Vector2(layout) * PIXEL_SHARE).round())
+	_viewport.size = Vector2i((Vector2(layout) * pixel_share()).round())
 	if is_instance_valid(_layer):
 		_layer.quad_size = _quad_size()
+
+
+## PIXEL_SHARE, or the full size with client.ini `debug_vr_panel_full_res=true`: to try in the headset
+## whether the sharper text is worth the panel's video memory (four times as much).
+static func pixel_share() -> float:
+	if ClientConfig.get_bool("debug_vr_panel_full_res", false):
+		print("[XR] client.ini debug_vr_panel_full_res=true: the 2D panel drawn at full size")
+		return 1.0
+	return PIXEL_SHARE
 
 
 func _quad_size() -> Vector2:

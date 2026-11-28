@@ -42,8 +42,9 @@ func _ready() -> void:
 	get_viewport().use_xr = true
 	# Foveated rendering: each eye's periphery is shaded coarser (Vulkan variable rate shading, from the
 	# runtime's eye centres -- or the gaze, where the headset tracks it). Where the GPU has no VRS, the
-	# engine renders as before.
-	get_viewport().vrs_mode = Viewport.VRS_XR
+	# engine renders as before. client.ini `debug_vr_no_foveation=true` turns it off, to try in the headset
+	# what it saves and whether its coarser edges show.
+	get_viewport().vrs_mode = vrs_mode()
 	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	XRMode.pace_by_runtime()
 	# A late frame catches up at most MAX_PHYSICS_STEPS steps: at 8 (the default) a 80 ms frame made the
@@ -135,6 +136,15 @@ func has_hand_tracking() -> bool:
 ## Does the runtime give where the eyes look?
 func has_eye_gaze() -> bool:
 	return _xr != null and _xr.is_eye_gaze_interaction_supported()
+
+
+## The main viewport's variable rate shading in VR: foveated (VRS_XR), or none with client.ini
+## `debug_vr_no_foveation=true`.
+static func vrs_mode() -> Viewport.VRSMode:
+	if ClientConfig.get_bool("debug_vr_no_foveation", false):
+		print("[XR] client.ini debug_vr_no_foveation=true: every pixel of the eyes shaded in full")
+		return Viewport.VRS_DISABLED
+	return Viewport.VRS_XR
 
 
 ## Can the runtime render the periphery at a lower resolution?
