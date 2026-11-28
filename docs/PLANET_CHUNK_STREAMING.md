@@ -1184,6 +1184,13 @@ et un fil de téléchargement à file dédupliquée.
   `WorkerThreadPool` et ne doit sous aucun prétexte attendre une socket.
 - **`has_tile()` répond depuis la carte de présence**, jamais d'un 404 — 512 octets
   couvrent 4096 tuiles voisines, récupérés une fois par shard.
+- **Une tuile en échec se redemande**, sauf un 404 (absente du service : définitif). Délai
+  dépassé, connexion coupée, 5xx ou CRC faux (transfert tronqué) : nouvel essai après 2, 5,
+  15 puis 30 s (`retry_delays_ms`), et `queue()` ne la remet pas en file avant. Tout échec
+  était retenu pour la session : le chunk qui attendait la tuile restait différé sans fin
+  (`TileResidency` attend une tuile publiée), sans un mot — un joueur sans sol en arrivant en
+  vaisseau, rendu par un retour au menu (2026-11-28). Les échecs s'écrivent au journal, une
+  ligne au plus toutes les 30 s avec le nombre de ceux tus.
 - **Le CRC32 est réimplémenté** (Godot n'en expose aucun) et doit rendre exactement ce que
   `zlib.crc32` rend, sinon toute tuile est rejetée. Figé par des vecteurs de référence
   produits par le publieur Python, un compressé et un non compressé — ce qui prouve aussi
