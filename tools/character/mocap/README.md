@@ -5,7 +5,7 @@ freely licensed tools: rtmlib / RTMPose (Apache 2.0) for the 2D points, OpenCV, 
 
 ```
 videos (one per camera) --sync.py--> session.json --detect2d.py--> <cam>_kp2d.npz
-   several takes --calibrate.py--> calibration.json (once per camera set-up)
+   calibration take (ChArUco boards) --calibrate_charuco.py--> calibration.json (once per camera set-up)
    take + calibration --triangulate.py--> <take>_kp3d.npz --(Godot) flowhmr_preview.tscn --keypoints=--> Animation
 ```
 
@@ -21,22 +21,99 @@ uv pip install --python ~/developpement/sources/mocap-env/bin/python rtmlib "onn
 ```
 
 `ffmpeg` / `ffprobe` must be on the PATH. The models (YOLOX-m, RTMW-x-l 384 x 288) download on first use.
+The commands below run from this folder (the scripts import mocap_common.py from here), with:
+
+```sh
+cd tools/character/mocap
+PY=~/developpement/sources/mocap-env/bin/python
+WORK=~/Videos/Cam4k/mocap
+```
 
 ## Filming
 
-- Cameras fixed for the whole session, no zoom. Each one sees the whole body if possible: a joint seen by a
-  single camera cannot be triangulated (a low camera that cuts the head leaves the head to the others).
-- Spread the cameras around the person, not face to face: two opposite cameras look along the same line and
-  measure depth along it badly.
-- Sound recorded on every camera: the takes are synchronised by it (a clap at the start helps).
-- Bright light (short exposure, no motion blur), clothes that show the joints.
+Measured with 4K cameras whose lens sees about 70 deg across (f ~ 2700 px), four of them.
+
+**Where the cameras go**
+
+- One in each corner of the room, all aimed at the same spot in the middle (tape a cross on the floor), about
+  90 deg apart around it.
+- **Every camera sees the whole body all the time**, feet to raised hands, with about 10 % of margin at the top
+  and bottom. A camera that cuts the head leaves the head to the others: two cameras facing each other then
+  measure its depth badly, and the 3D trembles.
+- Distance: about 3.2 m from the middle in landscape (2.6 m of height in the picture). In a smaller room, turn
+  the cameras to portrait at about 2 m (enough for moves on the spot, +-0.7 m).
+- Heights alternate: two cameras diagonally opposite at 2.0-2.2 m, tilted about 15 deg down (they see the
+  shoulders, the hands and the top of the feet), the other two at 1.2-1.4 m. Every pair of neighbours is then
+  one high, one low, and the cameras facing each other are no longer on one line.
+- The moves stay in a circle of about 1.5 m (tape it); check on every camera that the feet and the raised hands
+  stay in the picture at its edge.
+- Fix the cameras firmly. One that moves, even slightly, needs the calibration take again.
+
+**Settings, the same on every camera, locked**
+
+- **Electronic stabilisation OFF**: it re-frames the picture all the time, the calibration no longer holds.
+- Lens correction ("linear", "superview"...) off: the calibration measures the distortion.
+- Fixed zoom (no digital zoom), fixed focus, manual exposure, ISO and white balance.
+- 60 fps if the camera can, shutter 1/250 s or faster (1/500 s for fast moves): needs a lot of soft light, no
+  window behind the person.
+- Sound recorded on every camera: the takes are synchronised by it; clap at the start of each take.
+- Fitted clothes that stand out from the room, elbows, wrists and ankles visible.
+
+## The ChArUco boards (A4 printer)
+
+A ChArUco sheet is a chessboard whose white squares hold ArUco markers: every corner is found by name, sub-pixel
+precise, even when the sheet is half seen or tilted. Print five A4 sheets:
+
+```sh
+$PY charuco_board.py --out $WORK/board          # sheet_0.svg ... sheet_4.svg + board.json
+```
+
+- Print at **100 % / actual size** (never "fit to page"), on matte paper. The 100 mm bar in the margin checks the
+  scale; **measure a square with a ruler** (45 mm if the print is right) and give that to the calibration.
+- **Near board**: sheet 0 alone, glued flat on a rigid board (5 mm foam board, MDF, dibond; not corrugated
+  cardboard, it warps).
+- **Large board**: sheets 1-4 glued 2 x 2 on one rigid board of about 60 x 42 cm. They need not be lined up: the
+  calibration measures where each one sits. They must be flat and never move once glued.
+
+## Calibration (once per camera set-up)
+
+Film one calibration take at the start of the session, the four cameras recording, then touch nothing:
+
+1. A loud clap (sound sync).
+2. **Lenses, about 30 s per camera**: in front of each camera, the near board **50-80 cm** from it, moved
+   slowly over the whole picture (centre, the four corners, the edges) and tilted up to 60 deg in every
+   direction, with pauses. Close and tilted pins the focal length (at 1-1.6 m an A4 sheet leaves it +-20 px).
+3. **Cameras, about 1 min**: in the middle, the large board (or the near one, carried to about 2 m from each pair
+   of neighbouring cameras), turned by steps so that two neighbouring cameras see it at once, at several heights.
+   **Pause about one second at each step**: only a still board counts (the sound syncs the cameras to about a
+   frame, a moving board would sit at a different place in each).
+4. **Floor, about 3 s, optional**: the large board lying flat in the middle, still. Without it, the floor is
+   taken from the feet of the --body takes.
+
+The lenses stay valid from one session to the next while zoom, resolution and mode do not change; a camera that
+moved needs steps 3 and 4 again.
+
+```sh
+$PY sync.py --take calib --out $WORK --root ~/Videos/Cam4k --index 0
+$PY calibrate_charuco.py $WORK/calib --board $WORK/board/board.json --square-mm 45.0 \
+    --out $WORK/calibration.json --height 1.86 [--body $WORK/Idle_Loop ...]
+```
+
+It prints, per camera: the lens fit (a few tenths of a pixel), whether every part of the picture saw a corner,
+the bundle error (well under a pixel), where the camera stands, and where the floor came from. `--body` adds the
+person's joints of takes already through detect2d.py: they tie cameras no board linked and give the floor from
+the feet; `--height` only checks the metre against the eye height. `selftest_charuco.py --work <tmp>` renders a
+known 4-camera room and checks the whole chain (about 8 min; points come back within a millimetre).
+
+Without boards, `calibrate.py` calibrates on the person alone, far less precisely (about 10 px on a 4K picture):
+
+```sh
+$PY calibrate.py --out $WORK/calibration.json --height 1.80 $WORK/calib_1 $WORK/calib_2 ...
+```
 
 ## One take
 
 ```sh
-cd tools/character/mocap   # the scripts import mocap_common.py from here
-PY=~/developpement/sources/mocap-env/bin/python
-WORK=~/Videos/Cam4k/mocap
 $PY sync.py --take Idle_Loop --out $WORK --root ~/Videos/Cam4k --index 0     # or list the videos
 $PY detect2d.py $WORK/Idle_Loop/session.json                                  # ~45 s per 20 s view, RTX 2060
 $PY triangulate.py $WORK/Idle_Loop --calibration $WORK/calibration.json --start 3 --end 17 --loop
@@ -50,16 +127,3 @@ godot --path . res://test/animation/flowhmr_preview.tscn -- \
     --keypoints=$WORK/Idle_Loop/Idle_Loop_kp3d.npz --in-place --loop-blend=0.3 --show-points \
     --save=res://test/animation/Idle_Loop.res
 ```
-
-## Calibration (once per camera set-up)
-
-No checkerboard: the person is the target. Detect the 2D points on a few takes with large movements all over
-the space, then:
-
-```sh
-$PY calibrate.py --out $WORK/calibration.json --height 1.80 $WORK/calib_1 $WORK/calib_2 ...
-```
-
-It prints the reprojection error per camera (a few pixels on a 4K picture is good) and where each camera
-stands. `--height` (the person's height, metres) only sets the unit; the retargeting scales to the character's
-legs anyway.

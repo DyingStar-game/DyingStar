@@ -31,11 +31,20 @@ MAX_LAG_S = 10.0
 def probe(path):
     out = subprocess.run(
         ["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets",
-         "-show_entries", "stream=width,height,r_frame_rate,nb_read_packets", "-of", "json", path],
+         "-show_entries", "stream=width,height,r_frame_rate,nb_read_packets:stream_tags=rotate:"
+         "stream_side_data=rotation", "-of", "json", path],
         check=True, capture_output=True, text=True).stdout
     stream = json.loads(out)["streams"][0]
     num, den = stream["r_frame_rate"].split("/")
-    return {"width": int(stream["width"]), "height": int(stream["height"]),
+    width, height = int(stream["width"]), int(stream["height"])
+    # A camera held upright stores landscape pixels plus a rotation; OpenCV (detect2d.py, the calibration)
+    # applies it, so the picture size the other scripts work in is the rotated one.
+    rotation = float(stream.get("tags", {}).get("rotate", 0) or 0)
+    for side in stream.get("side_data_list", []):
+        rotation = float(side.get("rotation", rotation))
+    if round(rotation) % 180:
+        width, height = height, width
+    return {"width": width, "height": height, "rotation_deg": rotation,
             "fps": float(num) / float(den), "frames": int(stream["nb_read_packets"])}
 
 

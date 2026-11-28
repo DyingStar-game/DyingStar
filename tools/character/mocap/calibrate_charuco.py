@@ -1,0 +1,1002 @@
+#!/usr/bin/env python3
+"""Calibrate the fixed cameras on the ChArUco boards of charuco_board.py, filmed at the start of a session.
+
+The calibration take is one video per camera, synchronised by sync.py like any take, in which:
+  1. the NEAR board went in front of each camera in turn, 50-80 cm away, through the whole picture and tilted
+     up to 60 deg (-> the lens of each camera: focal length, principal point, distortion). Closer and more
+     tilted pins the focal length: at 1-1.6 m an A4 sheet leaves it +-20 px, at 50-80 cm +-3 px;
+  2. a board (the LARGE one if made, else the near one, carried close to each pair of cameras) was seen by
+     two cameras or more at once (-> where the cameras stand relative to each other);
+  3. optionally, the LARGE board lay flat on the floor for a few seconds (-> the floor, Y up, the origin).
+
+Steps:
+  - ChArUco corners in every few frames of each camera (cached in <take>/<cam>_charuco.npz);
+  - per camera, cv2.calibrateCamera on about 60 views chosen to cover the whole picture at several tilts;
+  - the board's pose in every view (PnP), the cameras chained to the first one through the pairs that saw the
+    same board at the same instant, then one bundle adjustment of the camera poses, every board pose and
+    where each sheet sits on the large board; lenses are kept from step 1. Only the instants when the board
+    is STILL count (corners moving < 1 px per frame): the sound syncs the cameras to about a frame, so a
+    moving board would be seen at a different place by each camera. Pause the board at every position;
+  - with --body, the person's joints of a few takes join the adjustment: they tie cameras that never saw a
+    board together (the board alone sets the metre);
+  - world: Y up, origin on the floor board (or the floor under the feet with --body), X along the first
+    camera's right.
+
+usage: calibrate_charuco.py <work>/<calib_take> --board <work>/board/board.json --square-mm 45.0
+           --out <work>/calibration.json [--body <work>/<take> ...] [--height 1.86]
+
+Writes the calibration.json that triangulate.py and overlay.py read (same format as calibrate.py's), and
+prints per camera: views kept, lens fit (px), bundle error (px), position.
+Run with the mocap venv (see README.md).
+"""
+import argparse
+import json
+import multiprocessing
+import os
+import sys
+import time
+
+import cv2
+import numpy as np
+from scipy import sparse
+from scipy.optimize._numdiff import approx_derivative, group_columns
+from scipy.sparse import coo_matrix
+from scipy.sparse.linalg import spsolve
+from scipy.spatial.transform import Rotation
+
+from charuco_board import groups_of, load_board
+from mocap_common import UNDISTORT_CRITERIA, load_session
+
+MIN_CORNERS_LENS = 8  # a view for the lens fit needs this many corners (and not all on one line)
+MIN_CORNERS_POSE = 6
+LENS_MAX_MOTION_PX = 3.0  # corner travel to the next frame: more = blurred
+STILL_PX = 1.0  # corner travel per frame of a board that counts as still for the extrinsics
+POSE_MAX_ERROR_PX = 2.0
+CELLS = (4, 3)  # picture cells the lens views must spread over
+EYE_HEIGHT_RATIO = 0.936
+BODY_WEIGHT = 0.15  # a body joint is placed to ~5 px, a board corner to ~0.3 px
+
+
+# ---------------------------------------------------------------------------------------------- detection
+
+def detect_image(gray, sheets, aruco_detector, charuco_detectors):
+    """[(sheet index, corner ids (n,), pixels (n, 2))] for every sheet found in a picture."""
+    corners, ids, _ = aruco_detector.detectMarkers(gray)
+    if ids is None:
+        return []
+    ids = ids.ravel()
+    found = []
+    for sheet, detector in zip(sheets, charuco_detectors):
+        mask = (ids >= sheet.ids[0]) & (ids <= sheet.ids[-1])
+        if mask.sum() < 2:
+            continue
+        marker_corners = tuple(c for c, m in zip(corners, mask) if m)
+        charuco_corners, charuco_ids, _, _ = detector.detectBoard(
+            gray, markerCorners=marker_corners, markerIds=ids[mask].reshape(-1, 1))
+        if charuco_ids is None or len(charuco_ids) < 4:
+            continue
+        found.append((sheet.index, charuco_ids.ravel().astype(np.int32), charuco_corners.reshape(-1, 2)))
+    return found
+
+
+def make_detectors(sheets):
+    params = cv2.aruco.DetectorParameters()
+    # The default smallest marker is 3 % of the picture's largest side, 115 px of perimeter in 4K: the large
+    # board's markers across the room are smaller. 1 % = 10 px a side, about the smallest readable 4 x 4 code.
+    params.minMarkerPerimeterRate = 0.01
+    aruco = cv2.aruco.ArucoDetector(sheets[0].dictionary, params)
+    return aruco, [cv2.aruco.CharucoDetector(s.board) for s in sheets]
+
+
+def needed_frames(camera, ref_frames, fps, step):
+    """Frames of this camera around every step-th reference instant (both neighbours, to interpolate)."""
+    times = np.arange(0, ref_frames, step) / fps
+    lower = np.floor((times + camera["delay_s"]) * fps).astype(int)
+    lower = lower[(lower >= 0) & (lower + 1 < camera["frames"])]
+    return np.unique(np.r_[lower, lower + 1])
+
+
+def detect_camera(job):
+    """Runs in a worker: every needed frame of one camera -> flat arrays, cached in an .npz."""
+    camera, board_path, wanted, cache = job
+    cv2.setNumThreads(2)
+    if os.path.exists(cache):
+        data = np.load(cache)
+        if data["wanted"].shape == wanted.shape and (data["wanted"] == wanted).all():
+            return {k: data[k] for k in ("frame", "sheet", "corner", "xy")}
+    sheets = load_board(board_path)
+    aruco, charuco = make_detectors(sheets)
+    capture = cv2.VideoCapture(camera["video"])
+    wanted_set = set(int(f) for f in wanted)
+    last = int(wanted.max()) if wanted.size else -1
+    frames, sheet_of, corner_of, pixels = [], [], [], []
+    start = time.time()
+    for frame in range(last + 1):
+        if frame not in wanted_set:
+            if not capture.grab():
+                break
+            continue
+        ok, image = capture.read()
+        if not ok:
+            break
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+        for sheet, ids, xy in detect_image(gray, sheets, aruco, charuco):
+            frames.append(np.full(ids.size, frame, np.int32))
+            sheet_of.append(np.full(ids.size, sheet, np.int16))
+            corner_of.append(ids)
+            pixels.append(xy.astype(np.float32))
+        if frame % 300 == 0:
+            print(f"  {camera['name']}: frame {frame}/{last} ({frame / max(1e-6, time.time() - start):.0f} fps)",
+                  flush=True)
+    capture.release()
+    out = {"frame": np.concatenate(frames) if frames else np.zeros(0, np.int32),
+           "sheet": np.concatenate(sheet_of) if sheet_of else np.zeros(0, np.int16),
+           "corner": np.concatenate(corner_of) if corner_of else np.zeros(0, np.int32),
+           "xy": np.concatenate(pixels) if pixels else np.zeros((0, 2), np.float32)}
+    np.savez_compressed(cache, wanted=wanted, **out)
+    print(f"  {camera['name']}: {len(np.unique(out['frame']))} frames with a board, {time.time() - start:.0f} s")
+    return out
+
+
+def by_frame(flat):
+    """{frame: {sheet: (corner ids, pixels)}} from the flat detection arrays."""
+    out = {}
+    if flat["frame"].size == 0:
+        return out
+    key = flat["frame"].astype(np.int64) * 1000 + flat["sheet"]
+    order = np.argsort(key, kind="stable")
+    key = key[order]
+    starts = np.r_[0, np.nonzero(np.diff(key))[0] + 1]
+    ends = np.r_[starts[1:], key.size]
+    for s, e in zip(starts, ends):
+        idx = order[s:e]
+        frame, sheet = int(flat["frame"][idx[0]]), int(flat["sheet"][idx[0]])
+        out.setdefault(frame, {})[sheet] = (flat["corner"][idx], flat["xy"][idx].astype(np.float64))
+    return out
+
+
+def motion(a, b):
+    """Median corner travel (px) between two detections of a sheet, over the corners both hold."""
+    common, ia, ib = np.intersect1d(a[0], b[0], return_indices=True)
+    if common.size < 4:
+        return np.inf, common, ia, ib
+    return float(np.median(np.linalg.norm(a[1][ia] - b[1][ib], axis=1))), common, ia, ib
+
+
+# ---------------------------------------------------------------------------------------------- lens
+
+def tilt_deg(rvec):
+    """Angle between the board's normal and the camera's axis."""
+    normal = cv2.Rodrigues(rvec)[0][:, 2]
+    return float(np.degrees(np.arccos(min(1.0, abs(normal[2])))))
+
+
+def pick_views(views, size, max_views, key):
+    """Round robin over buckets (key(view)), the views with most corners first."""
+    buckets = {}
+    for v in sorted(views, key=lambda v: -len(v["ids"])):
+        buckets.setdefault(key(v), []).append(v)
+    picked = []
+    while len(picked) < max_views and any(buckets.values()):
+        for k in list(buckets):
+            if buckets[k] and len(picked) < max_views:
+                picked.append(buckets[k].pop(0))
+    return picked
+
+
+def cell_of(v, size):
+    centre = v["xy"].mean(axis=0)
+    return (min(CELLS[0] - 1, int(centre[0] / size[0] * CELLS[0])),
+            min(CELLS[1] - 1, int(centre[1] / size[1] * CELLS[1])))
+
+
+def run_lens_fit(views, sheets, size, flags):
+    obj = [sheets[v["sheet"]].corners_m()[v["ids"]].astype(np.float32) for v in views]
+    img = [v["xy"].astype(np.float32).reshape(-1, 1, 2) for v in views]
+    rms, K, dist, rvecs, _, _, _, per_view = cv2.calibrateCameraExtended(obj, img, size, None, None, flags=flags)
+    return rms, K, dist.ravel(), rvecs, per_view.ravel()
+
+
+def calibrate_lens(name, size, detections, sheets, max_views, rational):
+    """Intrinsics of one camera from its sharp, non-degenerate views of any sheet."""
+    frames = sorted(detections)
+    views = []
+    for i, frame in enumerate(frames):
+        for sheet, det in detections[frame].items():
+            if len(det[0]) < MIN_CORNERS_LENS or sheets[sheet].board.checkCharucoCornersCollinear(det[0]):
+                continue
+            # Sharp when a neighbouring frame shows the corners (nearly) where they are.
+            near = [detections.get(f, {}).get(sheet) for f in (frame - 1, frame + 1)]
+            travel = [motion(det, n)[0] for n in near if n is not None]
+            if travel and min(travel) > LENS_MAX_MOTION_PX:
+                continue
+            views.append({"frame": frame, "sheet": sheet, "ids": det[0], "xy": det[1]})
+    if len(views) < 6:
+        raise SystemExit(f"{name}: only {len(views)} sharp views of a board for the lens, film the near board "
+                         "slowly in front of it")
+    flags = cv2.CALIB_RATIONAL_MODEL if rational else 0
+    first = pick_views(views, size, max_views, lambda v: cell_of(v, size))
+    _, K, dist, _, _ = run_lens_fit(first, sheets, size, flags)
+    for v in views:  # tilt of every candidate, from the first fit
+        obj = sheets[v["sheet"]].corners_m()[v["ids"]]
+        ok, rvec, _ = cv2.solvePnP(obj, v["xy"], K, dist, flags=cv2.SOLVEPNP_IPPE)
+        v["tilt"] = tilt_deg(rvec) if ok else 0.0
+    picked = pick_views(views, size, max_views, lambda v: (cell_of(v, size), min(2, int(v["tilt"] // 20))))
+    rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags)
+    keep = per_view <= max(3.0 * np.median(per_view), 1.0)
+    if not keep.all():
+        picked = [v for v, k in zip(picked, keep) if k]
+        rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags)
+    # Where the picture saw corners at all (any view): a corner never seen leaves its distortion guessed.
+    every = np.concatenate([v["xy"] for v in views])
+    hist = np.zeros(CELLS[::-1], int)
+    cx = np.minimum((every[:, 0] / size[0] * CELLS[0]).astype(int), CELLS[0] - 1)
+    cy = np.minimum((every[:, 1] / size[1] * CELLS[1]).astype(int), CELLS[1] - 1)
+    np.add.at(hist, (cy, cx), 1)
+    tilts = np.array([v["tilt"] for v in picked])
+    return {"K": K, "dist": dist, "rms": float(rms), "views": len(picked), "candidates": len(views),
+            "empty_cells": int((hist == 0).sum()), "corner_cells": hist, "max_tilt": float(tilts.max()),
+            "picked": picked}
+
+
+# ---------------------------------------------------------------------------------------------- geometry
+
+def compose(Ra, ta, Rb, tb):
+    """(Ra, ta) o (Rb, tb): x -> Ra (Rb x + tb) + ta."""
+    return Ra @ Rb, Ra @ tb + ta
+
+
+def invert(R, t):
+    return R.T, -R.T @ t
+
+
+def robust_mean(transforms):
+    """Mean of rigid transforms [(R, t)] after dropping the outliers. -> (R, t, kept)."""
+    rots = Rotation.from_matrix(np.stack([R for R, _ in transforms]))
+    ts = np.stack([t for _, t in transforms])
+    keep = np.ones(len(transforms), bool)
+    for _ in range(3):
+        mean = rots[keep].mean()
+        t_med = np.median(ts[keep], axis=0)
+        ang = (rots * mean.inv()).magnitude()
+        dist = np.linalg.norm(ts - t_med, axis=1)
+        new = (ang <= max(3 * np.median(ang[keep]), np.radians(1.0))) & (dist <= max(3 * np.median(dist[keep]), 0.005))
+        if new.sum() < max(1, keep.sum() // 3) or (new == keep).all():
+            break
+        keep = new
+    mean = rots[keep].mean()
+    return mean.as_matrix(), np.median(ts[keep], axis=0), int(keep.sum())
+
+
+def board_pose(obj, xy, K, dist):
+    """Pose (R, t) of a planar target in the camera, and its reprojection rms (px)."""
+    ok, rvec, tvec = cv2.solvePnP(obj, xy, K, dist, flags=cv2.SOLVEPNP_IPPE)
+    if not ok:
+        return None
+    rvec, tvec = cv2.solvePnPRefineLM(obj, xy, K, dist, rvec, tvec)
+    uv = cv2.projectPoints(obj, rvec, tvec, K, dist)[0].reshape(-1, 2)
+    return cv2.Rodrigues(rvec)[0], tvec.ravel(), float(np.sqrt(np.mean(np.sum((uv - xy) ** 2, axis=1))))
+
+
+def distort_project(Xc, fx, fy, cx, cy, d):
+    """OpenCV's pinhole + distortion (k1 k2 p1 p2 k3 [k4 k5 k6]) for N points, per-point parameters."""
+    z = np.where(Xc[:, 2] > 1e-6, Xc[:, 2], 1e-6)
+    x, y = Xc[:, 0] / z, Xc[:, 1] / z
+    r2 = x * x + y * y
+    radial = (1 + d[:, 0] * r2 + d[:, 1] * r2 ** 2 + d[:, 4] * r2 ** 3) / (
+        1 + d[:, 5] * r2 + d[:, 6] * r2 ** 2 + d[:, 7] * r2 ** 3)
+    xd = x * radial + 2 * d[:, 2] * x * y + d[:, 3] * (r2 + 2 * x * x)
+    yd = y * radial + d[:, 2] * (r2 + 2 * y * y) + 2 * d[:, 3] * x * y
+    return np.stack([fx * xd + cx, fy * yd + cy], axis=1)
+
+
+def pad_dist(dist):
+    out = np.zeros(8)
+    out[:min(8, len(dist))] = dist[:8]
+    return out
+
+
+def undistort(pixels, K, dist):
+    return cv2.undistortPoints(pixels.reshape(-1, 1, 2).astype(np.float64), K, dist, None, None, None,
+                               UNDISTORT_CRITERIA).reshape(-1, 2)
+
+
+def triangulate_points(point, cam, uv, weight, poses, n_points):
+    """Weighted DLT of points seen by >= 2 posed cameras. uv: normalised coordinates. -> (X, ok)."""
+    posed = np.array([p is not None for p in poses])
+    keep = posed[cam]
+    order = np.argsort(point[keep], kind="stable")
+    point, cam, uv, weight = point[keep][order], cam[keep][order], uv[keep][order], weight[keep][order]
+    X = np.zeros((n_points, 3))
+    ok = np.zeros(n_points, bool)
+    if point.size == 0:
+        return X, ok
+    P = {c: np.hstack([poses[c][0], poses[c][1].reshape(3, 1)]) for c in range(len(poses)) if posed[c]}
+    starts = np.r_[0, np.nonzero(np.diff(point))[0] + 1]
+    ends = np.r_[starts[1:], point.size]
+    for s, e in zip(starts, ends):
+        if e - s < 2:
+            continue
+        rows = []
+        for i in range(s, e):
+            Pi = P[cam[i]]
+            rows.append(weight[i] * (uv[i, 0] * Pi[2] - Pi[0]))
+            rows.append(weight[i] * (uv[i, 1] * Pi[2] - Pi[1]))
+        _, _, vt = np.linalg.svd(np.array(rows))
+        h = vt[-1]
+        if abs(h[3]) < 1e-12:
+            continue
+        x = h[:3] / h[3]
+        if min((P[cam[i]][:, :3] @ x + P[cam[i]][:, 3])[2] for i in range(s, e)) <= 0:
+            continue
+        X[point[s]] = x
+        ok[point[s]] = True
+    return X, ok
+
+
+# ---------------------------------------------------------------------------------------------- observations
+
+def pose_observations(session, detections, sheets, lenses, step):
+    """Every sheet seen STILL by a camera at a reference instant, its corners interpolated to that instant.
+
+    Returns a list of dicts: cam, inst, sheet, ids, xy (at the instant), R, t, err.
+    """
+    fps = session["fps"]
+    ref_frames = session["cameras"][0]["frames"]
+    times = np.arange(0, ref_frames, step) / fps
+    out = []
+    for c, camera in enumerate(session["cameras"]):
+        det = detections[c]
+        K, dist = lenses[c]["K"], lenses[c]["dist"]
+        for j, t in enumerate(times):
+            p = (t + camera["delay_s"]) * fps
+            f0 = int(np.floor(p))
+            a = p - f0
+            here, there = det.get(f0, {}), det.get(f0 + 1, {})
+            for sheet in here.keys() & there.keys():
+                travel, ids, ia, ib = motion(here[sheet], there[sheet])
+                if ids.size < MIN_CORNERS_POSE or travel > STILL_PX:
+                    continue
+                xy0, xy1 = here[sheet][1][ia], there[sheet][1][ib]
+                xy = xy0 * (1 - a) + xy1 * a
+                obj = sheets[sheet].corners_m()[ids]
+                pose = board_pose(obj, xy, K, dist)
+                if pose is None or pose[2] > POSE_MAX_ERROR_PX:
+                    continue
+                out.append({"cam": c, "inst": j, "sheet": sheet, "ids": ids, "xy": xy,
+                            "R": pose[0], "t": pose[1], "err": pose[2]})
+    return out, times
+
+
+def sheet_offsets(observations, sheets):
+    """Pose of every sheet in its group's frame (the group's first sheet), from views holding two sheets."""
+    groups = groups_of(sheets)
+    offsets = {}
+    by_view = {}
+    for o in observations:
+        by_view.setdefault((o["cam"], o["inst"]), {})[o["sheet"]] = o
+    for group, members in groups.items():
+        offsets[members[0]] = (np.eye(3), np.zeros(3))
+        if len(members) == 1:
+            continue
+        pairs = {}
+        for seen in by_view.values():
+            for a in members:
+                for b in members:
+                    if a != b and a in seen and b in seen:
+                        # sheet b in sheet a's frame
+                        pairs.setdefault((a, b), []).append(compose(*invert(seen[a]["R"], seen[a]["t"]),
+                                                                    seen[b]["R"], seen[b]["t"]))
+        frontier = [members[0]]
+        while frontier:
+            a = frontier.pop(0)
+            for b in members:
+                if b not in offsets and len(pairs.get((a, b), [])) >= 3:
+                    R, t, kept = robust_mean(pairs[(a, b)])
+                    offsets[b] = compose(*offsets[a], R, t)
+                    frontier.append(b)
+        missing = [s for s in members if s not in offsets]
+        if missing:
+            print(f"  WARNING: sheets {missing} of the {group} board were never seen beside another sheet: "
+                  "dropped", file=sys.stderr)
+    return offsets
+
+
+def group_views(observations, sheets, offsets):
+    """{(cam, inst, group): (R, t) of the group in the camera}, from the sheet with most corners."""
+    group_of = {s.index: s.group for s in sheets}
+    best = {}
+    for o in observations:
+        if o["sheet"] not in offsets:
+            continue
+        key = (o["cam"], o["inst"], group_of[o["sheet"]])
+        if key not in best or len(o["ids"]) > len(best[key]["ids"]):
+            best[key] = o
+    out = {}
+    for key, o in best.items():
+        out[key] = compose(o["R"], o["t"], *invert(*offsets[o["sheet"]]))
+    return out
+
+
+def instant_poses(observations, views, poses):
+    """{(instant, group): pose in camera 0's frame}, from the camera that saw the most corners of it."""
+    corners_seen = {}
+    for o in observations:
+        corners_seen[(o["cam"], o["inst"])] = corners_seen.get((o["cam"], o["inst"]), 0) + len(o["ids"])
+    out, best = {}, {}
+    for (c, j, g), pose in views.items():
+        n = corners_seen[(c, j)]
+        if (j, g) not in out or n > best[(j, g)]:
+            out[(j, g)] = compose(*invert(*poses[c]), *pose)
+            best[(j, g)] = n
+    return out
+
+
+def thin_instants(observations, sheets, limit):
+    """At most `limit` board poses: a board held still for a second gives ten near-identical ones."""
+    group_of = {s.index: s.group for s in sheets}
+    keys = sorted({(o["inst"], group_of[o["sheet"]]) for o in observations})
+    if len(keys) <= limit:
+        return observations
+    kept = {keys[i] for i in np.linspace(0, len(keys) - 1, limit).round().astype(int)}
+    return [o for o in observations if (o["inst"], group_of[o["sheet"]]) in kept]
+
+
+def chain_cameras(n_cams, views):
+    """Pose of every camera in camera 0's frame, through the pairs that saw a board at the same instant."""
+    pairs = {}
+    by_instant = {}
+    for (c, j, g), pose in views.items():
+        by_instant.setdefault((j, g), {})[c] = pose
+    for seen in by_instant.values():
+        for a in seen:
+            for b in seen:
+                if a < b:
+                    # camera a in camera b's frame: T_b<-g . T_a<-g^-1
+                    pairs.setdefault((a, b), []).append(compose(*seen[b], *invert(*seen[a])))
+    edges = {}
+    for (a, b), transforms in pairs.items():
+        if len(transforms) >= 3:
+            R, t, kept = robust_mean(transforms)
+            edges[(a, b)] = (R, t, kept)
+            edges[(b, a)] = (*invert(R, t), kept)
+    poses = [None] * n_cams  # world (camera 0) -> camera
+    poses[0] = (np.eye(3), np.zeros(3))
+    while True:
+        best = None
+        for (a, b), (R, t, kept) in edges.items():
+            if poses[a] is not None and poses[b] is None and (best is None or kept > best[2]):
+                best = (a, b, kept)
+        if best is None:
+            break
+        a, b, _ = best
+        R, t, _ = edges[(a, b)]  # a -> b
+        poses[b] = compose(R, t, *poses[a])
+    shared = {f"cam{a + 1}-cam{b + 1}": kept for (a, b), (_, _, kept) in edges.items() if a < b}
+    return poses, shared
+
+
+# ---------------------------------------------------------------------------------------------- bundle adjustment
+
+def huber_cost(r, k):
+    a = np.abs(r)
+    return float(np.sum(np.where(a <= k, 0.5 * a * a, k * a - 0.5 * k * k)))
+
+
+def levenberg_marquardt(fun, x0, sparsity, f_scale, max_iter):
+    """Robust (Huber) least squares by Levenberg-Marquardt on a sparse finite-difference Jacobian.
+
+    scipy's least_squares on a sparse Jacobian solves each step iteratively (LSMR), which stalls on a bundle
+    this badly conditioned (boards metres away, millimetre answers). Here every step is solved directly
+    (sparse LU of the normal equations), which converges in a few tens of iterations.
+    """
+    groups = group_columns(sparsity)
+    x = x0.copy()
+    r = fun(x)
+    cost = huber_cost(r, f_scale)
+    lam = 1e-4
+    for iteration in range(max_iter):
+        J = sparse.csr_matrix(approx_derivative(fun, x, f0=r, sparsity=(sparsity, groups)))
+        a = np.abs(r)
+        w = np.where(a <= f_scale, 1.0, f_scale / np.maximum(a, 1e-12))  # Huber as reweighted least squares
+        A = (J.T @ sparse.diags(w) @ J).tocsc()
+        g = J.T @ (w * r)
+        diag = A.diagonal() + 1e-12
+        improved = False
+        while lam < 1e10:
+            step = spsolve(A + sparse.diags(lam * diag), -g)
+            x_new = x + step
+            r_new = fun(x_new)
+            new_cost = huber_cost(r_new, f_scale)
+            if np.isfinite(new_cost) and new_cost < cost:
+                improved = True
+                break
+            lam *= 4.0
+        if not improved:
+            break
+        gain = (cost - new_cost) / max(cost, 1e-12)
+        x, r, cost = x_new, r_new, new_cost
+        lam = max(lam / 3.0, 1e-9)
+        if gain < 1e-8 or np.linalg.norm(step) < 1e-10 * (1 + np.linalg.norm(x)):
+            break
+    return x, r, iteration + 1
+
+
+def bundle_adjust(problem, poses, inst_poses, offsets, body_points, f_scale, max_iter):
+    """Refines camera poses (camera 0 fixed), lenses, board poses, sheet offsets and body points.
+
+    The lenses start from each camera's own fit; boards seen by several cameras at once tie them to each
+    other, which pins the focal lengths better than one camera's views can. Updates problem["intr"] and
+    problem["dist"] in place.
+    """
+    n_cams = len(poses)
+    corners, body = problem["corners"], problem["body"]
+    inst_keys = sorted(set(zip(corners["inst"].tolist(), corners["group"].tolist())))
+    inst_index = {k: i for i, k in enumerate(inst_keys)}
+    off_keys = sorted(s for s in offsets if not problem["reference_sheet"][s])
+    off_index = {s: i for i, s in enumerate(off_keys)}
+    n_c = 6 * (n_cams - 1)
+    n_i, n_o = 6 * len(inst_keys), 6 * len(off_keys)
+    n_b = 3 * (0 if body is None else body["n_points"])
+    n_dist = problem["n_dist"]
+    per_lens = 4 + n_dist
+    base_i = n_c
+    base_o, base_b = base_i + n_i, base_i + n_i + n_o
+    base_l = base_b + n_b
+
+    ci = corners["cam"]
+    ii = np.array([inst_index[k] for k in zip(corners["inst"], corners["group"])])
+    oi = np.array([off_index.get(s, -1) for s in corners["sheet"]])
+
+    def rv(R):
+        return Rotation.from_matrix(R).as_rotvec()
+
+    x0 = np.r_[np.hstack([np.r_[rv(poses[c][0]), poses[c][1]] for c in range(1, n_cams)]) if n_cams > 1 else [],
+               np.hstack([np.r_[rv(inst_poses[k][0]), inst_poses[k][1]] for k in inst_keys]),
+               np.hstack([np.r_[rv(offsets[s][0]), offsets[s][1]] for s in off_keys]) if off_keys else [],
+               body_points.ravel() if n_b else [],
+               np.hstack([np.r_[problem["intr"][c], problem["dist"][c, :n_dist]] for c in range(n_cams)])]
+
+    def unpack(x):
+        cam = np.zeros((n_cams, 6))
+        cam[1:] = x[:n_c].reshape(-1, 6)
+        inst = x[base_i:base_o].reshape(-1, 6)
+        off = x[base_o:base_b].reshape(-1, 6) if n_o else np.zeros((0, 6))
+        pts = x[base_b:base_l].reshape(-1, 3) if n_b else np.zeros((0, 3))
+        lens = x[base_l:].reshape(n_cams, per_lens)
+        dist = np.zeros((n_cams, 8))
+        dist[:, :n_dist] = lens[:, 4:]
+        return cam, inst, off, pts, lens[:, :4], dist
+
+    def residuals(x):
+        cam, inst, off, pts, intr, dist = unpack(x)
+        X = corners["X"].copy()
+        has_off = oi >= 0
+        if has_off.any():
+            X[has_off] = Rotation.from_rotvec(off[oi[has_off], :3]).apply(X[has_off]) + off[oi[has_off], 3:]
+        Xw = Rotation.from_rotvec(inst[ii, :3]).apply(X) + inst[ii, 3:]
+        Xc = Rotation.from_rotvec(cam[ci, :3]).apply(Xw) + cam[ci, 3:]
+        uv = distort_project(Xc, *intr[ci].T, dist[ci])
+        res = [(uv - corners["xy"]).ravel()]
+        if body is not None:
+            Xc = Rotation.from_rotvec(cam[body["cam"], :3]).apply(pts[body["point"]]) + cam[body["cam"], 3:]
+            uv = distort_project(Xc, *intr[body["cam"]].T, dist[body["cam"]])
+            res.append(((uv - body["pixel"]) * body["sw"][:, None]).ravel())
+        return np.concatenate(res)
+
+    rows, cols = [], []
+    n_corner = ci.size
+    for k in range(2):
+        r = 2 * np.arange(n_corner) + k
+        moving = ci > 0
+        for j in range(6):
+            rows.append(r[moving])
+            cols.append(6 * (ci[moving] - 1) + j)
+        for j in range(6):
+            rows.append(r)
+            cols.append(base_i + 6 * ii + j)
+        has_offset = oi >= 0
+        for j in range(6):
+            rows.append(r[has_offset])
+            cols.append(base_o + 6 * oi[has_offset] + j)
+        for j in range(per_lens):
+            rows.append(r)
+            cols.append(base_l + per_lens * ci + j)
+    n_res = 2 * n_corner
+    if body is not None:
+        bc, bp = body["cam"], body["point"]
+        for k in range(2):
+            r = n_res + 2 * np.arange(bc.size) + k
+            moving = bc > 0
+            for j in range(6):
+                rows.append(r[moving])
+                cols.append(6 * (bc[moving] - 1) + j)
+            for j in range(3):
+                rows.append(r)
+                cols.append(base_b + 3 * bp + j)
+            for j in range(per_lens):
+                rows.append(r)
+                cols.append(base_l + per_lens * bc + j)
+        n_res += 2 * bc.size
+    rows, cols = np.concatenate(rows), np.concatenate(cols)
+    sparsity = coo_matrix((np.ones(rows.size, np.uint8), (rows, cols)), shape=(n_res, x0.size)).tocsr()
+    start = time.time()
+    x, res, iterations = levenberg_marquardt(residuals, x0, sparsity, f_scale, max_iter)
+    cam, inst, off, pts, intr, dist = unpack(x)
+    problem["intr"][:] = intr
+    problem["dist"][:] = dist
+    poses = [(Rotation.from_rotvec(cam[c, :3]).as_matrix(), cam[c, 3:].copy()) for c in range(n_cams)]
+    inst_poses = dict(inst_poses)
+    for k, i in inst_index.items():
+        inst_poses[k] = (Rotation.from_rotvec(inst[i, :3]).as_matrix(), inst[i, 3:].copy())
+    offsets = dict(offsets)
+    for s, i in off_index.items():
+        offsets[s] = (Rotation.from_rotvec(off[i, :3]).as_matrix(), off[i, 3:].copy())
+    corner_err = np.linalg.norm(res[:2 * n_corner].reshape(-1, 2), axis=1)
+    body_err = None
+    if body is not None:
+        body_err = np.linalg.norm(res[2 * n_corner:].reshape(-1, 2), axis=1) / body["sw"]
+    print(f"  bundle: {n_corner} corners, {0 if body is None else body['cam'].size} joints, {len(inst_keys)} board "
+          f"poses, {iterations} iterations, {time.time() - start:.0f} s, corner median "
+          f"{np.median(corner_err):.2f} px")
+    return poses, inst_poses, offsets, pts, corner_err, body_err
+
+
+def corner_problem(observations, sheets, offsets, lenses, max_board_poses, lens_observations):
+    group_of = {s.index: s.group for s in sheets}
+    keep = [o for o in observations if o["sheet"] in offsets]
+    # A board pose seen by one camera only, through one sheet, ties nothing: leave it out.
+    cams_at, sheets_at = {}, {}
+    for o in keep:
+        cams_at.setdefault((o["inst"], group_of[o["sheet"]]), set()).add(o["cam"])
+        sheets_at.setdefault((o["cam"], o["inst"], group_of[o["sheet"]]), set()).add(o["sheet"])
+    keep = [o for o in keep if len(cams_at[(o["inst"], group_of[o["sheet"]])]) >= 2
+            or len(sheets_at[(o["cam"], o["inst"], group_of[o["sheet"]])]) >= 2]
+    if not keep:
+        raise SystemExit("no board seen by two cameras (or two sheets) at once")
+    keep = thin_instants(keep, sheets, max_board_poses) + lens_observations
+    keep = [o for o in keep if o["sheet"] in offsets]
+    cat = np.concatenate
+    corners = {
+        "cam": cat([np.full(len(o["ids"]), o["cam"]) for o in keep]),
+        "inst": cat([np.full(len(o["ids"]), o["inst"]) for o in keep]),
+        "group": np.array(cat([[group_of[o["sheet"]]] * len(o["ids"]) for o in keep]), dtype=object),
+        "sheet": cat([np.full(len(o["ids"]), o["sheet"]) for o in keep]),
+        "X": cat([sheets[o["sheet"]].corners_m()[o["ids"]] for o in keep]),
+        "xy": cat([o["xy"] for o in keep]),
+    }
+    intr = np.array([[lens["K"][0, 0], lens["K"][1, 1], lens["K"][0, 2], lens["K"][1, 2]] for lens in lenses])
+    dist = np.array([pad_dist(lens["dist"]) for lens in lenses])
+    groups = groups_of(sheets)
+    reference = {s.index: groups[s.group][0] == s.index for s in sheets}
+    return {"corners": corners, "body": None, "intr": intr, "dist": dist, "reference_sheet": reference,
+            "n_dist": len(lenses[0]["dist"])}
+
+
+def select(problem, mask_corners, mask_body):
+    out = dict(problem)
+    out["corners"] = {k: v[mask_corners] for k, v in problem["corners"].items()}
+    if problem["body"] is not None and mask_body is not None:
+        body = {k: (v[mask_body] if isinstance(v, np.ndarray) and v.shape[:1] == mask_body.shape else v)
+                for k, v in problem["body"].items()}
+        out["body"] = body
+    return out
+
+
+# ---------------------------------------------------------------------------------------------- body
+
+def body_problem(take_dirs, camera_names, step, lenses):
+    """Joints of the person seen by >= 2 cameras in the given takes (calibrate.gather), undistorted."""
+    from calibrate import gather
+    obs = gather(take_dirs, step)
+    remap = np.array([camera_names.index(n) for n in obs["cameras"]])
+    cam = remap[obs["cam"]]
+    uv = np.zeros_like(obs["pixel"])
+    for c, lens in enumerate(lenses):
+        mask = cam == c
+        uv[mask] = undistort(obs["pixel"][mask], lens["K"], lens["dist"])
+    return {"cam": cam, "point": obs["point"], "pixel": obs["pixel"], "uv": uv, "weight": obs["weight"],
+            "sw": BODY_WEIGHT * np.sqrt(obs["weight"]), "n_points": obs["n_points"], "floor": obs["floor"],
+            "eye": obs["eye"]}
+
+
+def place_by_body(poses, body, names):
+    """Cameras no board tied to the others, placed by PnP on the joints the posed cameras triangulate."""
+    while any(p is None for p in poses):
+        X, ok = triangulate_points(body["point"], body["cam"], body["uv"], body["weight"], poses, body["n_points"])
+        progress = False
+        for c, pose in enumerate(poses):
+            if pose is not None:
+                continue
+            mask = (body["cam"] == c) & ok[body["point"]]
+            if mask.sum() < 30:
+                continue
+            found, rvec, tvec, inliers = cv2.solvePnPRansac(X[body["point"][mask]], body["uv"][mask], np.eye(3), None,
+                                                            reprojectionError=0.004, iterationsCount=1000)
+            if found and inliers is not None and len(inliers) > 20:
+                poses[c] = (cv2.Rodrigues(rvec)[0], tvec.ravel())
+                print(f"  {names[c]}: placed from {len(inliers)} body joints (no board shared)")
+                progress = True
+        if not progress:
+            break
+    return poses
+
+
+def compact_body(body, ok):
+    """Keeps the observations of points triangulated, renumbered 0..n-1."""
+    keep = ok[body["point"]]
+    ids = np.nonzero(ok)[0]
+    remap = -np.ones(body["n_points"], int)
+    remap[ids] = np.arange(ids.size)
+    out = {k: v[keep] for k, v in body.items() if isinstance(v, np.ndarray) and v.shape[:1] == keep.shape}
+    out["point"] = remap[body["point"][keep]]
+    out["n_points"] = ids.size
+    out["floor"] = body["floor"][ids]
+    out["eye"] = body["eye"][ids]
+    return out, ids
+
+
+# ---------------------------------------------------------------------------------------------- world
+
+def camera_up(poses):
+    """Mean 'up' of the cameras (minus their picture's y axis): about the room's up for cameras held level."""
+    up = np.mean([-R.T @ np.array([0.0, 1.0, 0.0]) for R, _ in poses], axis=0)
+    return up / np.linalg.norm(up)
+
+
+def floor_from_board(inst_poses, refined, sheets, offsets, times, step_s, up, floor_time, thickness_m):
+    """A board lying still and flat (normal within 25 deg of up) for >= 2 s, the lowest one.
+
+    The run is found on inst_poses (every instant, one camera each); its pose is the mean of the bundle's
+    `refined` poses inside it (every camera at once) where there are some.
+    Returns (normal, origin on the floor, height, group, time s, still s) or None.
+    """
+    best = None
+    for group, members in groups_of(sheets).items():
+        pts = np.concatenate([sheets[s].corners_m() @ offsets[s][0].T + offsets[s][1]
+                              for s in members if s in offsets])
+        centre_g = pts.mean(axis=0)
+        runs, run = [], []
+
+        def close(run):
+            if len(run) * step_s >= 2.0:
+                runs.append(run)
+
+        for j in sorted(j for (j, g) in inst_poses if g == group):
+            R, t = inst_poses[(j, group)]
+            if abs(R[:, 2] @ up) < np.cos(np.radians(25)):
+                close(run)
+                run = []
+                continue
+            if run and j == run[-1][0] + 1:
+                _, Rp, tp = run[-1]
+                if np.linalg.norm(t - tp) < 0.003 and Rotation.from_matrix(R @ Rp.T).magnitude() < np.radians(0.5):
+                    run.append((j, R, t))
+                    continue
+            close(run)
+            run = [(j, R, t)]
+        close(run)
+        for run in runs:
+            j_mid = run[len(run) // 2][0]
+            if floor_time is not None and abs(times[j_mid] - floor_time) > max(1.0, len(run) * step_s / 2):
+                continue
+            better = [refined[(j, group)] for j, _, _ in run if (j, group) in refined]
+            chosen = better if better else [(r, t) for _, r, t in run]
+            R = Rotation.from_matrix(np.stack([r for r, _ in chosen])).mean().as_matrix()
+            t = np.median(np.stack([t for _, t in chosen]), axis=0)
+            normal = R[:, 2] * np.sign(R[:, 2] @ up)
+            centre = R @ centre_g + t
+            height = centre @ up
+            if best is None or height < best[2]:
+                best = (normal, centre - normal * thickness_m, height, group, times[j_mid], len(run) * step_s)
+    return best
+
+
+def axes_from(normal, poses):
+    x_axis = poses[0][0].T @ np.array([1.0, 0, 0])
+    x_axis -= normal * (x_axis @ normal)
+    x_axis /= np.linalg.norm(x_axis)
+    z_axis = np.cross(x_axis, normal)
+    return np.stack([x_axis, normal, z_axis])
+
+
+def aim_point(poses):
+    """The point closest to every camera's optical axis."""
+    A, b = np.zeros((3, 3)), np.zeros(3)
+    for R, t in poses:
+        centre = -R.T @ t
+        axis = R.T @ np.array([0, 0, 1.0])
+        P = np.eye(3) - np.outer(axis, axis)
+        A += P
+        b += P @ centre
+    return np.linalg.solve(A, b)
+
+
+# ---------------------------------------------------------------------------------------------- main
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("take", help="calibration take folder (session.json from sync.py)")
+    parser.add_argument("--board", required=True, help="board.json written by charuco_board.py")
+    parser.add_argument("--square-mm", type=float, required=True,
+                        help="a printed square as measured with a ruler (mm): it sets the metre")
+    parser.add_argument("--out", required=True, help="calibration.json to write")
+    parser.add_argument("--body", nargs="*", default=[], help="takes (with <cam>_kp2d.npz) whose joints join in")
+    parser.add_argument("--body-step", type=int, default=6, help="body takes: one frame in N")
+    parser.add_argument("--height", type=float, help="the filmed person's height (m), to check the metre")
+    parser.add_argument("--step", type=int, default=3, help="look for the board every N frames")
+    parser.add_argument("--lens-views", type=int, default=60, help="views per camera in the lens fit")
+    parser.add_argument("--max-board-poses", type=int, default=400, help="board poses in the bundle adjustment")
+    parser.add_argument("--rational", action="store_true", help="8-coefficient distortion (strong wide angle)")
+    parser.add_argument("--floor-time", type=float, help="first camera's time (s) when the board lay on the floor")
+    parser.add_argument("--board-thickness-mm", type=float, default=5.0, help="floor board: paper above the floor")
+    args = parser.parse_args()
+
+    take_dir = os.path.abspath(os.path.expanduser(args.take))
+    session = load_session(take_dir)
+    board_path = os.path.expanduser(args.board)
+    sheets = load_board(board_path, args.square_mm)
+    names = [c["name"] for c in session["cameras"]]
+    fps = session["fps"]
+
+    print("finding the boards")
+    ref_frames = session["cameras"][0]["frames"]
+    jobs = [(camera, board_path, needed_frames(camera, ref_frames, fps, args.step),
+             os.path.join(take_dir, f"{camera['name']}_charuco.npz")) for camera in session["cameras"]]
+    with multiprocessing.get_context("spawn").Pool(len(jobs)) as pool:
+        flat = pool.map(detect_camera, jobs)
+    # The detections are in the PRINTED size: corner ids do not depend on the scale, the object points do.
+    detections = [by_frame(f) for f in flat]
+
+    print("lenses")
+    lenses = []
+    for c, name in enumerate(names):
+        cam_size = (session["cameras"][c]["width"], session["cameras"][c]["height"])
+        lens = calibrate_lens(name, cam_size, detections[c], sheets, args.lens_views, args.rational)
+        lenses.append(lens)
+        K = lens["K"]
+        print(f"  {name}: {lens['views']} views of {lens['candidates']}, rms {lens['rms']:.2f} px, "
+              f"f {K[0, 0]:.0f}/{K[1, 1]:.0f}, centre {K[0, 2]:.0f},{K[1, 2]:.0f}, "
+              f"k {np.round(lens['dist'][:5], 4).tolist()}, tilt up to {lens['max_tilt']:.0f} deg")
+        if lens["empty_cells"]:
+            print(f"  WARNING {name}: {lens['empty_cells']} of {CELLS[0] * CELLS[1]} picture cells never saw a "
+                  f"corner (corners per cell, top row first: {lens['corner_cells'].tolist()}): bring the near "
+                  "board to the edges", file=sys.stderr)
+
+    print("board poses")
+    observations, times = pose_observations(session, detections, sheets, lenses, args.step)
+    offsets = sheet_offsets(observations, sheets)
+    views = group_views(observations, sheets, offsets)
+    poses, shared = chain_cameras(len(names), views)
+    print(f"  {len(observations)} sheet views; instants shared per camera pair: {shared}")
+
+    body = None
+    if args.body:
+        print("body joints")
+        body = body_problem([os.path.expanduser(t) for t in args.body], names, args.body_step, lenses)
+        poses = place_by_body(poses, body, names)
+    unplaced = [names[c] for c, p in enumerate(poses) if p is None]
+    if unplaced:
+        raise SystemExit(f"{unplaced} never saw a board at the same time as the others: film the board in front "
+                         "of two neighbouring cameras at once, or pass --body takes")
+
+    inst_poses = instant_poses(observations, views, poses)
+    # The lens views join the bundle (each one its own board pose), so the lenses are refined there too.
+    lens_observations = []
+    for c, lens in enumerate(lenses):
+        for v in lens["picked"]:
+            if v["sheet"] not in offsets:
+                continue
+            pose = board_pose(sheets[v["sheet"]].corners_m()[v["ids"]], v["xy"], lens["K"], lens["dist"])
+            if pose is None:
+                continue
+            key = -1 - len(lens_observations)
+            lens_observations.append({"cam": c, "inst": key, "sheet": v["sheet"], "ids": v["ids"], "xy": v["xy"],
+                                      "R": pose[0], "t": pose[1], "err": pose[2]})
+            group_pose = compose(pose[0], pose[1], *invert(*offsets[v["sheet"]]))
+            inst_poses[(key, sheets[v["sheet"]].group)] = compose(*invert(*poses[c]), *group_pose)
+    problem = corner_problem(observations, sheets, offsets, lenses, args.max_board_poses, lens_observations)
+    body_points = None
+    body_ids = None
+    if body is not None:
+        X, ok = triangulate_points(body["point"], body["cam"], body["uv"], body["weight"], poses, body["n_points"])
+        body, body_ids = compact_body(body, ok)
+        body_points = X[body_ids]
+        problem["body"] = body
+
+    print("bundle adjustment")
+    full = problem
+    corner_err = body_err = None
+    mask_c = np.ones(full["corners"]["cam"].size, bool)
+    mask_b = None if body is None else np.ones(body["cam"].size, bool)
+    for round_ in range(2):
+        sub = select(full, mask_c, mask_b)
+        poses, inst_poses, offsets, pts, corner_err, body_err = bundle_adjust(
+            sub, poses, inst_poses, offsets, body_points, 1.0, 50)
+        if body is not None:
+            body_points = pts
+        if round_ == 0:
+            limit = max(4 * np.median(corner_err), 1.5)
+            mask_c[np.nonzero(mask_c)[0][corner_err > limit]] = False
+            if body is not None:
+                limit_b = max(4 * np.median(body_err), 10.0)
+                mask_b[np.nonzero(mask_b)[0][body_err > limit_b]] = False
+            print(f"  dropped {np.sum(corner_err > limit)} corners over {limit:.1f} px")
+    sub = select(full, mask_c, mask_b)
+    for c, lens in enumerate(lenses):
+        fx, fy, cx, cy = full["intr"][c]
+        refined = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1.0]])
+        print(f"  {names[c]}: lens refined by the other cameras: f {lens['K'][0, 0]:.0f} -> {fx:.0f}, centre "
+              f"{lens['K'][0, 2]:.0f},{lens['K'][1, 2]:.0f} -> {cx:.0f},{cy:.0f}")
+        lens["K"], lens["dist"] = refined, full["dist"][c, :full["n_dist"]].copy()
+
+    # World frame. Every instant's board pose again, through the refined lenses, cameras and sheet placements.
+    up = camera_up(poses)
+    step_s = args.step / fps
+    observations, _ = pose_observations(session, detections, sheets, lenses, args.step)
+    all_poses = instant_poses(observations, group_views(observations, sheets, offsets), poses)
+    floor = floor_from_board(all_poses, inst_poses, sheets, offsets, times, step_s, up, args.floor_time,
+                             args.board_thickness_mm / 1000.0)
+    floor_note, floor_rms = "", None
+    if floor is not None:
+        normal, origin = floor[0], floor[1]
+        floor_note = f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still)"
+    elif body is not None:
+        from calibrate import plane_fit
+        feet = body_points[body["floor"]]
+        normal, offset, inliers = plane_fit(feet)
+        normal = normal * np.sign(normal @ up)
+        offset = feet[inliers].mean(axis=0) @ normal
+        origin = feet[inliers].mean(axis=0)
+        origin -= normal * (origin @ normal - offset)
+        floor_rms = float(np.sqrt(np.mean((feet[inliers] @ normal - offset) ** 2)))
+        floor_note = f"floor from the toes and heels (rms {100 * floor_rms:.1f} cm over {100 * inliers.mean():.0f} %)"
+    else:
+        normal, origin = up, aim_point(poses)
+        floor_note = "NO FLOOR: Y = 0 is the cameras' aim point, not the floor (lay the board flat, or pass --body)"
+        print(f"  WARNING: {floor_note}", file=sys.stderr)
+    Rw = axes_from(normal, poses)
+    cameras, report = [], []
+    for c, name in enumerate(names):
+        R, t = poses[c]
+        R2, t2 = R @ Rw.T, R @ origin + t
+        lens = lenses[c]
+        cameras.append({"name": name, "width": session["cameras"][c]["width"],
+                        "height": session["cameras"][c]["height"], "K": lens["K"].tolist(),
+                        "dist": lens["dist"].tolist(), "rvec": cv2.Rodrigues(R2)[0].ravel().tolist(),
+                        "tvec": t2.tolist()})
+        mine = sub["corners"]["cam"] == c
+        e = corner_err[mine]
+        centre = -R2.T @ t2
+        entry = {"camera": name, "lens_rms_px": lens["rms"], "lens_views": lens["views"],
+                 "corners": int(mine.sum()), "median_px": float(np.median(e)) if e.size else None,
+                 "p90_px": float(np.percentile(e, 90)) if e.size else None, "position_m": centre.round(3).tolist()}
+        line = (f"{name}: lens {lens['rms']:.2f} px ({lens['views']} views), bundle median "
+                f"{entry['median_px'] or float('nan'):.2f} px / 90 % {entry['p90_px'] or float('nan'):.2f} px over "
+                f"{mine.sum()} corners, at {centre.round(2)} m")
+        if body is not None:
+            eb = body_err[sub["body"]["cam"] == c]
+            entry["body_median_px"] = float(np.median(eb)) if eb.size else None
+            line += f", body {entry['body_median_px'] or float('nan'):.1f} px"
+        report.append(entry)
+        print(line)
+    print(floor_note)
+    if body is not None:
+        world = (body_points - origin) @ Rw.T
+        eyes = world[body["eye"] > 0, 1]
+        if eyes.size:
+            eye = float(np.percentile(eyes, 90))
+            check = f"; expected {EYE_HEIGHT_RATIO * args.height:.2f} m for {args.height} m" if args.height else ""
+            print(f"eye height measured {eye:.2f} m{check}")
+    calibration = {"method": "charuco", "square_mm": args.square_mm, "take": take_dir,
+                   "body_takes": [os.path.abspath(os.path.expanduser(t)) for t in args.body],
+                   "height_m": args.height, "cameras": cameras, "report": report, "floor": floor_note,
+                   "floor_rms_m": floor_rms,
+                   "sheet_offsets_mm": {str(s): (1000 * offsets[s][1]).round(1).tolist() for s in offsets}}
+    with open(os.path.expanduser(args.out), "w") as f:
+        json.dump(calibration, f, indent=1)
+    print(f"wrote {args.out}")
+
+
+if __name__ == "__main__":
+    main()

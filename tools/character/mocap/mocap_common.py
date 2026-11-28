@@ -32,6 +32,10 @@ CALIBRATION_POINTS = BODY + FEET
 SCORE_FULL = 6.0
 
 
+# cv2.undistortPoints runs 5 iterations by default, not to convergence: a visible error in the picture corners.
+UNDISTORT_CRITERIA = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 30, 1e-10)
+
+
 def score_weight(score):
     return np.clip(np.asarray(score) / SCORE_FULL, 0.0, 1.0)
 
@@ -92,7 +96,8 @@ class Camera:
         """Pixels (N, 2) -> normalised image coordinates (N, 2) on the z = 1 plane."""
         if len(pixels) == 0:
             return np.zeros((0, 2))
-        return cv2.undistortPoints(pixels.reshape(-1, 1, 2).astype(np.float64), self.K, self.dist).reshape(-1, 2)
+        return cv2.undistortPoints(pixels.reshape(-1, 1, 2).astype(np.float64), self.K, self.dist, None, None, None,
+                                   UNDISTORT_CRITERIA).reshape(-1, 2)
 
     def project(self, points):
         """World points (N, 3) -> pixels (N, 2)."""
