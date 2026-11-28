@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+"""3D keypoints of one take from its calibrated, synchronised views.
+
+For every frame of the first camera and every one of the 133 COCO-WholeBody points:
+  - each view is read at the same instant (its sound delay, then refined: the delay that makes that view agree
+    best with the others is searched within +-1.5 frames, the sound reaching each camera a few ms apart);
+  - confidence-weighted linear triangulation (DLT) over the views that saw the point; the view that reprojects
+    worst is dropped while it is more than --max-error px off and two views remain;
+  - gaps up to --max-gap frames are filled, then a zero-phase Butterworth low-pass (--cutoff Hz for the body,
+    --hand-cutoff for the fingers) removes the jitter.
+With --start / --end (seconds on the first camera), only that window is kept, and with --loop the two frames
+near its ends whose poses (and speeds) match best become its first and last frames, so the clip loops.
+
+usage: triangulate.py <take_dir> --calibration calibration.json [--start 3.2 --end 17.5 --loop]
+
+Writes <take_dir>/<take>_kp3d.npz: keypoints (T, 133, 3) metres, world Y up, floor at Y = 0; valid (T, 133);
+fps; names; source_frames (T,) the first camera's frame of each row; loop (bool). Prints the spread of the
+bone lengths (a rigid bone that changes length is a bad triangulation). Run with the mocap venv.
+"""
+import argparse
+import json
+import os
+import warnings
+
+import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy import signal
+
+from mocap_common import (BODY, BONES, CALIBRATION_POINTS, FACE, FEET, FLOOR_POINTS, LEFT_HAND, NAMES, RIGHT_HAND,
+                          load_calibration, load_kp2d, load_session, sample_at, score_weight)
+
+HANDS = LEFT_HAND + RIGHT_HAND
+HEAD = list(range(0, 5)) + FACE
+
+
+def views_at(session, take_dir, times, delays):
+    """Per camera: 2D points and scores at the given first-camera times."""
+    out = []
+    for camera, delay in zip(session["cameras"], delays):
+        kp, score = load_kp2d(take_dir, camera["name"])
+        out.append(sample_at(kp, score, times + delay, session["fps"]))
+    return out
+
+
+def triangulate(cameras, views, min_score, max_error):
+    """Batch DLT. views: per camera (points (T, K, 2), scores (T, K)). Returns X (T, K, 3), valid, used views.
+
+    max_error is a number (px) or an array (K,) of per-point limits.
+    """
+    n_cams = len(cameras)
+    T, K = views[0][1].shape
+    norm = np.zeros((n_cams, T, K, 2))
+    for c, (camera, (points, _)) in enumerate(zip(cameras, views)):
+        norm[c] = camera.undistort(points.reshape(-1, 2)).reshape(T, K, 2)
+    weight = np.stack([np.where(s >= min_score, score_weight(s), 0.0) for _, s in views])  # (C, T, K)
+    P = np.stack([cam.projection() for cam in cameras])  # (C, 3, 4)
+    use = weight > 0
+    max_error = np.broadcast_to(np.asarray(max_error, np.float64), (K,))
+    X = np.full((T, K, 3), np.nan)
+    for _ in range(n_cams):
+        rows_u = norm[..., 0, None] * P[:, None, None, 2, :] - P[:, None, None, 0, :]  # (C, T, K, 4)
+        rows_v = norm[..., 1, None] * P[:, None, None, 2, :] - P[:, None, None, 1, :]
+        w = (weight * use)[..., None]
+        A = np.concatenate([rows_u * w, rows_v * w], axis=0)  # (2C, T, K, 4)
+        A = np.moveaxis(A, 0, 2)  # (T, K, 2C, 4)
+        _, _, vt = np.linalg.svd(A)
+        H = vt[..., -1, :]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            X = H[..., :3] / H[..., 3:4]
+        enough = use.sum(axis=0) >= 2
+        X[~enough] = np.nan
+        # Reprojection error of every used view, in pixels.
+        err = np.full((n_cams, T, K), np.inf)
+        flat = X.reshape(-1, 3)
+        finite = np.isfinite(flat).all(axis=1)
+        for c, camera in enumerate(cameras):
+            uv = np.full((flat.shape[0], 2), np.nan)
+            uv[finite] = camera.project(flat[finite])
+            e = np.linalg.norm(uv.reshape(T, K, 2) - views[c][0], axis=-1)
+            depth = (flat @ camera.R.T + camera.tvec)[:, 2].reshape(T, K)
+            e[depth <= 0] = np.inf
+            err[c] = np.where(use[c], e, -1.0)
+        worst = np.argmax(err, axis=0)
+        worst_err = np.take_along_axis(err, worst[None], axis=0)[0]
+        drop = (worst_err > max_error) & (use.sum(axis=0) > 2)
+        if not drop.any():
+            break
+        t_idx, k_idx = np.nonzero(drop)
+        use[worst[t_idx, k_idx], t_idx, k_idx] = False
+    bad = (worst_err > max_error) | ~np.isfinite(X).all(axis=-1) | (use.sum(axis=0) < 2)
+    X[bad] = np.nan
+    return X, ~bad, use, np.where(use, err, np.nan)
+
+
+def refine_delays(cameras, session, take_dir, times, delays, min_score, max_error):
+    """Per camera (but the first), the delay within +-1.5 frames that reprojects the body best."""
+    fps = session["fps"]
+    delays = list(delays)
+    sub = times[::2]
+    for c in range(1, len(cameras)):
+        best = None
+        for shift in np.arange(-1.5, 1.51, 0.1):
+            trial = list(delays)
+            trial[c] = delays[c] + shift / fps
+            views = views_at(session, take_dir, sub, trial)
+            views = [(p[:, CALIBRATION_POINTS], s[:, CALIBRATION_POINTS]) for p, s in views]
+            _, _, use, err = triangulate(cameras, views, min_score, max_error)
+            e = err[c][use[c]]
+            e = e[np.isfinite(e)]
+            if e.size < 50:
+                continue
+            score = np.median(e)
+            if best is None or score < best[0]:
+                best = (score, shift)
+        if best is not None:
+            print(f"  {cameras[c].name}: sound delay {delays[c] * fps:+.2f} frames -> "
+                  f"{(delays[c] + best[1] / fps) * fps:+.2f} frames (median {best[0]:.2f} px)")
+            delays[c] += best[1] / fps
+    return delays
+
+
+def finger_chains():
+    """Per hand and finger, the 5 point indices wrist -> tip."""
+    chains = []
+    for base in (LEFT_HAND[0], RIGHT_HAND[0]):
+        for finger in range(5):
+            chains.append([base] + [base + 1 + finger * 4 + k for k in range(4)])
+    return chains
+
+
+def drop_bad_phalanges(X, valid, tolerance):
+    """A finger point whose segment from the previous point is more than `tolerance` (fraction) off that
+    segment's median length is a bad triangulation: it is dropped (the gap filling and the filter replace it).
+    The palm is rigid too: when the span between the index and little knuckles is off, both go. Spikes go
+    next: a point more than 2 cm off the median of its 9-frame neighbourhood is dropped."""
+    dropped = 0
+    checks = []  # (a, b, points dropped when a-b is off)
+    for chain in finger_chains():
+        checks += [(a, b, (b,)) for a, b in zip(chain[:-1], chain[1:])]
+    for base in (LEFT_HAND[0], RIGHT_HAND[0]):
+        checks += [(base + 5, base + 17, (base + 5, base + 17)), (base, base + 9, (base + 9,))]
+    for a, b, victims in checks:
+        length = np.linalg.norm(X[:, b] - X[:, a], axis=-1)
+        ok = valid[:, a] & valid[:, b]
+        if ok.sum() < 10:
+            continue
+        median = np.median(length[ok])
+        bad = ok & (np.abs(length - median) > tolerance * median)
+        for victim in victims:
+            valid[bad, victim] = False
+        dropped += int(bad.sum()) * len(victims)
+    for k in HANDS:
+        if valid[:, k].sum() < 10:
+            continue
+        track = np.pad(np.where(valid[:, k, None], X[:, k], np.nan), ((4, 4), (0, 0)), mode="edge")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN windows stay NaN
+            smooth = np.nanmedian(sliding_window_view(track, 9, axis=0), axis=-1)
+        far = valid[:, k] & (np.linalg.norm(X[:, k] - smooth, axis=-1) > 0.02)
+        valid[far, k] = False
+        dropped += int(far.sum())
+    X[~valid] = np.nan
+    return dropped
+
+
+def fill_and_filter(X, valid, fps, max_gap, cutoff, hand_cutoff):
+    T, K, _ = X.shape
+    out = X.copy()
+    ok = valid.copy()
+    frames = np.arange(T)
+    for k in range(K):
+        good = ok[:, k]
+        if good.sum() < 2:
+            continue
+        # Fill the short holes linearly.
+        holes = ~good
+        labels = np.cumsum(np.r_[0, np.diff(holes.astype(int)) != 0])
+        for label in np.unique(labels[holes]):
+            span = np.nonzero(labels == label)[0]
+            if span[0] == 0 or span[-1] == T - 1 or span.size > max_gap:
+                continue
+            for d in range(3):
+                out[span, k, d] = np.interp(span, frames[good], out[good, k, d])
+            ok[span, k] = True
+        # Low-pass every run of valid frames long enough for the filter.
+        fc = hand_cutoff if k in HANDS else cutoff
+        sos = signal.butter(2, fc, fs=fps, output="sos")
+        runs = np.cumsum(np.r_[0, np.diff(ok[:, k].astype(int)) != 0])
+        for label in np.unique(runs[ok[:, k]]):
+            span = np.nonzero(runs == label)[0]
+            if span.size > 15:
+                out[span, k] = signal.sosfiltfilt(sos, out[span, k], axis=0)
+    out[~ok] = np.nan
+    return out, ok
+
+
+def loop_points(X, fps, start, end, window_s):
+    """Frames a near start and b near end whose poses (hips-relative) and speeds match best."""
+    w = int(round(window_s * fps))
+    keys = BODY + FEET
+    hips = 0.5 * (X[:, 11] + X[:, 12])
+    rel = X[:, keys] - hips[:, None] * np.array([1, 0, 1])  # keep the height, drop the place on the floor
+    vel = np.gradient(rel, axis=0) * fps
+    best = None
+    for a in range(max(0, start - w), min(len(X), start + w + 1)):
+        for b in range(max(0, end - w), min(len(X), end + w + 1)):
+            if b - a < fps:
+                continue
+            pose = np.nanmean(np.linalg.norm(rel[a] - rel[b], axis=-1))
+            speed = np.nanmean(np.linalg.norm(vel[a] - vel[b], axis=-1))
+            cost = pose + 0.1 * speed
+            if np.isfinite(cost) and (best is None or cost < best[0]):
+                best = (cost, a, b, pose, speed)
+    return best
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("take", help="take folder (session.json + <cam>_kp2d.npz)")
+    parser.add_argument("--calibration", required=True)
+    parser.add_argument("--start", type=float, help="first second kept (first camera's clock)")
+    parser.add_argument("--end", type=float, help="last second kept (first camera's clock)")
+    parser.add_argument("--loop", action="store_true", help="pick loop points within --loop-window of the ends")
+    parser.add_argument("--loop-window", type=float, default=0.5, help="seconds searched around each end")
+    parser.add_argument("--min-score", type=float, default=3.0,
+                        help="RTMW score below which a view is ignored (a seen point scores 4-7, a guess 0-2.5)")
+    parser.add_argument("--max-error", type=float, default=15.0, help="px; a worse view is dropped")
+    parser.add_argument("--head-max-error", type=float, default=40.0,
+                        help="px, for the head and face: front and back views place them differently")
+    parser.add_argument("--phalanx-tolerance", type=float, default=0.4,
+                        help="a finger segment this far (fraction) from its median length drops its far point")
+    parser.add_argument("--max-gap", type=int, default=10, help="frames; longer holes stay holes")
+    parser.add_argument("--cutoff", type=float, default=6.0, help="Hz, body low-pass")
+    parser.add_argument("--hand-cutoff", type=float, default=8.0, help="Hz, finger low-pass")
+    parser.add_argument("--no-refine-sync", action="store_true", help="keep the sound delays as they are")
+    args = parser.parse_args()
+
+    take_dir = os.path.abspath(os.path.expanduser(args.take))
+    session = load_session(take_dir)
+    calibration, cameras = load_calibration(os.path.expanduser(args.calibration))
+    by_name = {c.name: c for c in cameras}
+    cameras = [by_name[c["name"]] for c in session["cameras"]]
+    fps = session["fps"]
+    frames = session["cameras"][0]["frames"]
+    times = np.arange(frames) / fps
+    delays = [c["delay_s"] for c in session["cameras"]]
+    if not args.no_refine_sync:
+        print("refining the synchronisation")
+        delays = refine_delays(cameras, session, take_dir, times, delays, args.min_score, args.max_error)
+
+    views = views_at(session, take_dir, times, delays)
+    limits = np.full(len(NAMES), args.max_error)
+    limits[HEAD] = args.head_max_error
+    X, valid, use, err = triangulate(cameras, views, args.min_score, limits)
+    for c, camera in enumerate(cameras):
+        e = err[c][np.isfinite(err[c])]
+        body = err[c][:, CALIBRATION_POINTS]
+        body = body[np.isfinite(body)]
+        print(f"{camera.name}: used for {100 * use[c].mean():.0f} % of the points, median error "
+              f"{np.median(e):.2f} px (body {np.median(body):.2f} px)")
+    dropped = drop_bad_phalanges(X, valid, args.phalanx_tolerance)
+    print(f"fingers: {dropped} implausible finger points dropped")
+    raw_valid = valid.copy()
+    X, valid = fill_and_filter(X, valid, fps, args.max_gap, args.cutoff, args.hand_cutoff)
+
+    first, last = 0, frames - 1
+    if args.start is not None:
+        first = int(round(args.start * fps))
+    if args.end is not None:
+        last = min(frames - 1, int(round(args.end * fps)))
+    loop = False
+    if args.loop:
+        found = loop_points(X, fps, first, last, args.loop_window)
+        if found is None:
+            raise SystemExit("no loop point found: is the body triangulated near the ends?")
+        _, first, last, pose, speed = found
+        loop = True
+        print(f"loop: frames {first} -> {last} ({first / fps:.2f} s -> {last / fps:.2f} s, "
+              f"{(last - first) / fps:.2f} s), pose gap {100 * pose:.1f} cm, speed gap {100 * speed:.1f} cm/s")
+    keep = slice(first, last + 1)
+    X, valid = X[keep], valid[keep]
+
+    print("bone lengths (mean / spread):")
+    for name, (a, b) in BONES.items():
+        length = np.linalg.norm(X[:, a] - X[:, b], axis=-1)
+        length = length[np.isfinite(length)]
+        if length.size:
+            print(f"  {name:12s} {100 * length.mean():5.1f} cm  +-{100 * length.std():.1f} cm")
+    feet = X[:, FLOOR_POINTS, 1]
+    print(f"toes and heels height: median {100 * np.nanmedian(feet):.1f} cm, lowest 5 % "
+          f"{100 * np.nanpercentile(feet, 5):.1f} cm")
+    for part, idx in (("body", BODY), ("feet", FEET), ("left hand", LEFT_HAND), ("right hand", RIGHT_HAND)):
+        print(f"{part}: {100 * valid[:, idx].mean():.0f} % triangulated "
+              f"({100 * raw_valid[keep][:, idx].mean():.0f} % before filling)")
+
+    out = os.path.join(take_dir, f"{session['take']}_kp3d.npz")
+    np.savez_compressed(out, keypoints=X.astype(np.float32), valid=valid, fps=np.array([fps], np.float32),
+                        names=np.array(NAMES), source_frames=np.arange(first, last + 1, dtype=np.int32),
+                        loop=np.array([loop]))
+    with open(os.path.join(take_dir, "sync_refined.json"), "w") as f:
+        json.dump({c["name"]: d for c, d in zip(session["cameras"], delays)}, f, indent=1)
+    print(f"wrote {out} ({X.shape[0]} frames)")
+
+
+if __name__ == "__main__":
+    main()

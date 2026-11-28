@@ -1,17 +1,37 @@
 extends Node3D
 
-## Plays a FlowHMR capture (.npz) on our character, to judge it before it goes anywhere near the library.
+## Plays a motion capture on our character, to judge it before it goes anywhere near the library: a FlowHMR
+## capture (SMPL-H .npz) or multi-camera keypoints (.npz from tools/character/mocap/triangulate.py).
 ##
-## Run the scene (F6) after setting npz_path in the Inspector, or from a shell:
+## Run the scene (F6) after setting npz_path or keypoints_path in the Inspector, or from a shell:
 ##   godot --path . res://test/animation/flowhmr_preview.tscn -- --npz=/path/to/capture.npz
+##   godot --path . res://test/animation/flowhmr_preview.tscn -- --keypoints=/path/to/take_kp3d.npz --show-points
+## --loop-blend=0.3 eases a looping keypoints take's last 0.3 s into its first frame, --steady-hands holds
+## the fingers, wrists and forearm twists at their mean.
 ## Add --in-place to drop the travel, --save=res://...res to keep the converted Animation,
 ## --finger-strength=0..1 to dose the fingers, --focus=RightHand --distance=0.6 to frame a hand, --yaw=0 to face it.
 
 const FlowHmrMotion := preload("res://test/animation/flowhmr_motion.gd")
+const KeypointsMotion := preload("res://test/animation/keypoints_motion.gd")
 const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddurieux.glb")
 
 ## Absolute path (or res:// / user://) of the FlowHMR .npz to play. `--npz=` on the command line wins.
 @export_global_file("*.npz") var npz_path: String = ""
+## Absolute path of a multi-camera keypoints .npz (<take>_kp3d.npz) to play instead; `--keypoints=` wins.
+@export_global_file("*.npz") var keypoints_path: String = ""
+## Keypoints only: seconds (s) at the end of a looping take eased into its first frame, so the loop does not
+## jump. 0 = play the frames as triangulated; higher = a softer but longer correction.
+@export_range(0.0, 2.0) var loop_blend_s: float = 0.3
+## Keypoints only: head pitch correction (deg); raise it if the capture looks at the floor, lower it if it
+## looks at the sky.
+@export_range(-30.0, 30.0) var keypoints_head_pitch_up_deg: float = 0.0
+## Keypoints only: draw the triangulated points beside the character (1 m to its right, scaled to it), to
+## tell a capture error from a retargeting one.
+@export var show_points: bool = false
+## Keypoints only: the fingers and wrists hold their mean rotation over the clip, the forearms their mean twist,
+## instead of following the hands' points. Use it when the hands barely move (idles) or their points are noisy:
+## still hands beat trembling ones.
+@export var steady_hands: bool = false
 ## Drop the pelvis' travel across the floor (keeps its height and sway), as a game clip driven by the
 ## character controller needs. Off shows the capture as filmed.
 @export var in_place: bool = false
@@ -37,6 +57,10 @@ var _camera: Camera3D
 var _focus: int = -1
 var _skeleton: Skeleton3D
 var _orbit: float = 0.0
+var _player: AnimationPlayer
+var _points: MultiMeshInstance3D
+var _points_capture: RefCounted
+var _points_result: RefCounted
 
 
 func _ready() -> void:
@@ -49,20 +73,10 @@ func _ready() -> void:
 	_orbit = camera_yaw_deg
 	_build_stage()
 
-	var capture = FlowHmrMotion.load_capture(npz_path)
-	if capture.error != "":
-		push_error("[FlowHMR] %s" % capture.error)
-		print("FLOWHMR error: %s" % capture.error)
-		return
 	var prefix: String = String(body.get_path_to(_skeleton))
-	var result = FlowHmrMotion.convert(capture, _skeleton, prefix, in_place, finger_strength, head_pitch_up_deg)
-	if result.error != "":
-		push_error("[FlowHMR] %s" % result.error)
-		print("FLOWHMR error: %s" % result.error)
+	var result = _convert_keypoints(prefix) if keypoints_path != "" else _convert_flowhmr(prefix)
+	if result == null:
 		return
-	print("FLOWHMR %d frames @ %.0f fps (%.2f s), %d bones mapped (fingers %.2f), height scale %.3f, travel %.2f m, prefix '%s'"
-			% [result.frames, result.fps, result.animation.length, result.mapped_bones, finger_strength, result.height_scale,
-			result.travel_m, prefix])
 	if save_path != "":
 		var status: int = ResourceSaver.save(result.animation, save_path)
 		print("FLOWHMR saved %s (%s)" % [save_path, error_string(status)])
@@ -74,9 +88,88 @@ func _ready() -> void:
 	player.root_node = player.get_path_to(body)
 	player.add_animation_library(&"flowhmr", library)
 	player.play(&"flowhmr/capture")
+	_player = player
+
+
+func _convert_flowhmr(prefix: String) -> RefCounted:
+	var capture = FlowHmrMotion.load_capture(npz_path)
+	if capture.error != "":
+		push_error("[FlowHMR] %s" % capture.error)
+		print("FLOWHMR error: %s" % capture.error)
+		return null
+	var result = FlowHmrMotion.convert(capture, _skeleton, prefix, in_place, finger_strength, head_pitch_up_deg)
+	if result.error != "":
+		push_error("[FlowHMR] %s" % result.error)
+		print("FLOWHMR error: %s" % result.error)
+		return null
+	print("FLOWHMR %d frames @ %.0f fps (%.2f s), %d bones mapped (fingers %.2f), height scale %.3f, travel %.2f m, prefix '%s'"
+			% [result.frames, result.fps, result.animation.length, result.mapped_bones, finger_strength, result.height_scale,
+			result.travel_m, prefix])
+	return result
+
+
+func _convert_keypoints(prefix: String) -> RefCounted:
+	var capture = KeypointsMotion.load_capture(keypoints_path)
+	if capture.error != "":
+		push_error("[Mocap] %s" % capture.error)
+		print("MOCAP error: %s" % capture.error)
+		return null
+	var result = KeypointsMotion.convert(capture, _skeleton, prefix, in_place, finger_strength,
+			keypoints_head_pitch_up_deg, loop_blend_s, steady_hands)
+	if result.error != "":
+		push_error("[Mocap] %s" % result.error)
+		print("MOCAP error: %s" % result.error)
+		return null
+	var missing: String = ", ".join(result.missing) if not result.missing.is_empty() else "none"
+	print("MOCAP %d frames @ %.0f fps (%.2f s), loop %s (gap %.1f deg on %s), %d bones, height scale %.3f, travel %.2f m, never seen: %s"
+			% [result.frames, result.fps, result.animation.length, capture.loop, result.loop_gap_deg, result.loop_gap_bone, result.mapped_bones,
+			result.height_scale, result.travel_m, missing])
+	if show_points:
+		_build_points(capture, result)
+	return result
+
+
+## Spheres on the triangulated points, scaled like the character and set 1 m to its right.
+func _build_points(capture: RefCounted, result: RefCounted) -> void:
+	_points_capture = capture
+	_points_result = result
+	var sphere: SphereMesh = SphereMesh.new()
+	sphere.radius = 0.012
+	sphere.height = 0.024
+	var material: StandardMaterial3D = StandardMaterial3D.new()
+	material.albedo_color = Color(1.0, 0.55, 0.1)
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sphere.material = material
+	var multimesh: MultiMesh = MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = sphere
+	multimesh.instance_count = KeypointsMotion.POINT_COUNT
+	_points = MultiMeshInstance3D.new()
+	_points.multimesh = multimesh
+	add_child(_points)
+
+
+func _update_points() -> void:
+	if _points == null or _player == null or not _player.is_playing():
+		return
+	var capture = _points_capture
+	var count: int = KeypointsMotion.POINT_COUNT
+	var frame: int = clampi(int(round(_player.current_animation_position * capture.fps)), 0, capture.frames - 1)
+	var base: int = frame * count
+	var hips_frame: int = base if in_place else 0
+	var hips: Vector3 = (capture.points[hips_frame + KeypointsMotion.L_HIP] + capture.points[hips_frame + KeypointsMotion.R_HIP]) * 0.5
+	hips.y = 0.0
+	var to_rig: Basis = _points_result.capture_to_rig
+	var scale: float = _points_result.height_scale
+	for k in count:
+		var p: Vector3 = Vector3(0.0, -100.0, 0.0)
+		if capture.valid[base + k] == 1:
+			p = to_rig * (capture.points[base + k] - hips) * scale + Vector3(-1.0, 0.0, 0.0)
+		_points.multimesh.set_instance_transform(k, Transform3D(Basis(), _skeleton.to_global(p)))
 
 
 func _process(delta: float) -> void:
+	_update_points()
 	if _camera == null or _skeleton == null:
 		return
 	_orbit += orbit_deg_per_s * delta
@@ -89,6 +182,14 @@ func _read_command_line() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--npz="):
 			npz_path = arg.trim_prefix("--npz=")
+		elif arg.begins_with("--keypoints="):
+			keypoints_path = arg.trim_prefix("--keypoints=")
+		elif arg.begins_with("--loop-blend="):
+			loop_blend_s = float(arg.trim_prefix("--loop-blend="))
+		elif arg == "--show-points":
+			show_points = true
+		elif arg == "--steady-hands":
+			steady_hands = true
 		elif arg == "--in-place":
 			in_place = true
 		elif arg.begins_with("--save="):
@@ -99,6 +200,7 @@ func _read_command_line() -> void:
 			focus_bone = StringName(arg.trim_prefix("--focus="))
 		elif arg.begins_with("--head-pitch="):
 			head_pitch_up_deg = float(arg.trim_prefix("--head-pitch="))
+			keypoints_head_pitch_up_deg = head_pitch_up_deg
 		elif arg.begins_with("--yaw="):
 			camera_yaw_deg = float(arg.trim_prefix("--yaw="))
 		elif arg.begins_with("--distance="):
