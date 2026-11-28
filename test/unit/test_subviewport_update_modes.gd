@@ -22,6 +22,9 @@ const ALLOWED : Dictionary = {
 	# The aerial pass's table: a 1024x36 grid on the camera, which turns every frame; it replaces a march
 	# per pixel of ground.
 	"res://scenes/player/atmosphere_renderer.gd": "the aerial table follows the camera, 1024x36 texels",
+	# VR only: the menus' and HUD's panel is shown by an OpenXR composition layer, not on the screen, so the
+	# engine never counts it visible and UPDATE_WHEN_VISIBLE would never draw it.
+	"res://scenes/globals/xr_screen.gd": "VR only, shown by the headset's compositor, never on the screen",
 	# Does not ask for it: names the mode of each SubViewport in the benchmark report.
 	"res://scenes/benchmark/benchmark_facts.gd": "names the mode in the report, never sets it",
 	# Live only while a repair is on the screen and it is seen; otherwise drawn once (UPDATE_ONCE).
