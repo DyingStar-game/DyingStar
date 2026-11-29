@@ -1,0 +1,50 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Script" path="res://scenes/level_design/ld_sandbox.gd" id="1_sandbox"]
+[ext_resource type="Script" path="res://scenes/globals/prop_sync.gd" id="2_sync"]
+[ext_resource type="Material" path="res://assets/_universe/environment/terrain/material_basic_blue.tres" id="3_grid"]
+[ext_resource type="PackedScene" path="res://scenes/grid/physics_grid.tscn" id="4_gravity"]
+[ext_resource type="Script" path="res://scenes/audio/music/music_zone.gd" id="5_music"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_floor"]
+size = Vector3(5000, 1, 5000)
+
+[sub_resource type="BoxMesh" id="BoxMesh_floor"]
+material = ExtResource("3_grid")
+size = Vector3(5000, 1, 5000)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_gravity"]
+size = Vector3(5200, 620, 5200)
+
+[node name="LdSandbox" type="StaticBody3D"]
+script = ExtResource("1_sandbox")
+
+[node name="PropSync" type="Node" parent="."]
+script = ExtResource("2_sync")
+type_name = "ld_sandbox"
+server_publishes_pose = false
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+cast_shadow = 0
+mesh = SubResource("BoxMesh_floor")
+
+[node name="FloorShape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.5, 0)
+shape = SubResource("BoxShape3D_floor")
+
+[node name="GravityArea" parent="." instance=ExtResource("4_gravity")]
+gravity_space_override = 3
+gravity = 9.81
+
+[node name="GravityShape" type="CollisionShape3D" parent="GravityArea"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 300, 0)
+shape = SubResource("BoxShape3D_gravity")
+
+[node name="MusicZone" type="Area3D" parent="."]
+script = ExtResource("5_music")
+tag = &"level_design"
+
+[node name="MusicShape" type="CollisionShape3D" parent="MusicZone"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 300, 0)
+shape = SubResource("BoxShape3D_gravity")

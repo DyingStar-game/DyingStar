@@ -4,12 +4,19 @@ extends GutTest
 ## otherwise still delete props from the database or spawn trucks on a production server.
 
 const GATED_ACTIONS: Array[String] = [
-	"delete_prop", "spawn_prop", "stock_ore", "god_mode", "god_mode_speed", "god_mode_land",
+	"delete_prop", "spawn_prop", "stock_ore", "god_mode", "god_mode_speed", "god_mode_land", "ld_teleport",
+	"ld_plan_create", "ld_plan_edit", "ld_plan_delete", "ld_place", "ld_edit", "ld_delete",
+	"ld_edit_many", "ld_delete_many", "ld_array", "ld_undo", "ld_prefab_save", "ld_prefab_place", "ld_prefab_delete",
+	"ld_import", "ld_plan_duplicate", "ld_plan_move",
+	"ld_goto", "ld_switch", "ld_time", "ld_delete_prop",
 ]
 const SERVER_BUILDS: Array[String] = [
 	"res://.github/workflows/build-server-preprod.yaml",
 	"res://.github/workflows/build-server-prod.yaml",
 ]
+## Tools a PREPROD server build keeps on, on purpose: the level designers meet on preprod (LdSandbox). The
+## production build still switches them off like every other tool.
+const PREPROD_KEPT_TOOLS: Array[StringName] = [&"level_design"]
 
 var _build_loop := RegEx.create_from_string("for tool in ([a-z_ ]+); do")
 
@@ -36,7 +43,7 @@ func test_an_admin_keeps_the_spawn_wheel_when_it_is_off() -> void:
 		assert_true(PlayerServer.is_action_allowed("spawn_prop", _off, roles), "%s refused the wheel" % [roles])
 	for roles in [["player", "moderator"], [], null]:
 		assert_false(PlayerServer.is_action_allowed("spawn_prop", _off, roles), "%s opened the wheel" % [roles])
-	for action: String in ["delete_prop", "god_mode", "god_mode_speed", "god_mode_land"]:
+	for action: String in ["delete_prop", "god_mode", "god_mode_speed", "god_mode_land", "ld_teleport"]:
 		assert_false(PlayerServer.is_action_allowed(action, _off, ["admin"]), "an admin ran %s while off" % action)
 
 
@@ -72,7 +79,11 @@ func test_the_server_builds_switch_every_gated_tool_off() -> void:
 		if found == null:
 			continue
 		var switched_off: PackedStringArray = found.get_string(1).split(" ", false)
+		var preprod: bool = path.get_file().contains("preprod")
 		for tool: StringName in PlayerServer.DEV_TOOL_OF_ACTION.values():
+			if preprod and PREPROD_KEPT_TOOLS.has(tool):
+				assert_false(String(tool) in switched_off, "%s switches %s off" % [path.get_file(), tool])
+				continue
 			assert_true(String(tool) in switched_off, "%s leaves %s on" % [path.get_file(), tool])
 
 
