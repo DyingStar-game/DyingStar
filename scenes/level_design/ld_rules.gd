@@ -23,6 +23,7 @@ const VISITOR_ACTIONS: Array[String] = ["ld_teleport", "ld_goto", "ld_switch"]
 const BUILDER_ACTIONS: Array[String] = [
 	"ld_plan_create", "ld_plan_edit", "ld_plan_delete", "ld_place", "ld_edit", "ld_delete",
 	"ld_edit_many", "ld_delete_many", "ld_array", "ld_undo", "ld_prefab_save", "ld_prefab_place", "ld_prefab_delete",
+	"ld_prefab_folder", "ld_prefab_move", "ld_prefab_folder_rename", "ld_prefab_folder_delete",
 	"ld_import", "ld_plan_duplicate", "ld_plan_move",
 	"ld_time", "ld_delete_prop",
 ]
@@ -43,7 +44,7 @@ const REACH_M := 250.0
 ## The height band (m, block-local) a volume's centre may stand in: a little under the floor (a pit, a
 ## basement) up to well over a tower.
 const MIN_Y_M := -20.0
-const MAX_Y_M := 600.0
+const MAX_Y_M := 5000.0
 ## Longest label, in characters.
 const LABEL_MAX := 48
 ## Most volumes one multi-target request (a selection) may name.
@@ -108,8 +109,8 @@ static func within_plan(point: Vector3, plan_origin: Vector3) -> bool:
 	return Vector2(point.x - plan_origin.x, point.z - plan_origin.z).length() <= PLAN_RADIUS_M
 
 
-## What a client asked a volume to be, made safe: {shape, cut, size, yaw_deg, tint, label, steps, wall,
-## ceiling, angle, span}, each
+## What a client asked a volume to be, made safe: {shape, cut, size, yaw_deg, rot_deg, tint, label, steps,
+## wall, ceiling, angle, span}, each
 ## present only when [param raw] holds it (an edit sends some), each clamped. Unknown keys are dropped.
 static func volume_fields(raw: Dictionary) -> Dictionary:
 	var out := {}
@@ -124,6 +125,10 @@ static func volume_fields(raw: Dictionary) -> Dictionary:
 			out["size"] = LdShapes.clamp_size(shape, s)
 	if raw.has("yaw_deg") and (raw["yaw_deg"] is float or raw["yaw_deg"] is int):
 		out["yaw_deg"] = snappedf(fposmod(float(raw["yaw_deg"]), 360.0), 0.5)
+	if raw.has("rot_deg"):
+		var r: Variant = _vec(raw["rot_deg"])
+		if r != null:
+			out["rot_deg"] = clean_rotation(r)
 	if raw.has("tint"):
 		out["tint"] = LdPalette.clamp_index(raw["tint"])
 	if raw.has("label"):
@@ -143,6 +148,26 @@ static func volume_fields(raw: Dictionary) -> Dictionary:
 	if raw.has("item"):
 		out["item"] = LdItems.clamp_item(LdItems.valid_kind(raw.get("kind", "")), raw["item"])
 	return out
+
+
+## A full turn (deg, Godot's Euler order: yaw, then pitch, then roll) made safe: each angle on the half
+## degree, within -180..180.
+static func clean_rotation(deg: Vector3) -> Vector3:
+	var out := Vector3.ZERO
+	for i in 3:
+		out[i] = snappedf(wrapf(deg[i], -180.0, 180.0), 0.5)
+	return out
+
+
+## The turn [param fields] ask for (rad, Euler), from [param current] (rad): a full rot_deg replaces it, a
+## yaw_deg alone turns it about the vertical and keeps its tilt.
+static func rotation_of(fields: Dictionary, current: Vector3 = Vector3.ZERO) -> Vector3:
+	if fields.has("rot_deg"):
+		var r: Vector3 = fields["rot_deg"]
+		return Vector3(deg_to_rad(r.x), deg_to_rad(r.y), deg_to_rad(r.z))
+	if fields.has("yaw_deg"):
+		return Vector3(current.x, deg_to_rad(float(fields["yaw_deg"])), current.z)
+	return current
 
 
 ## A yes / no from the wire: only a real boolean counts — a client's "yes" or 1 is [param default].

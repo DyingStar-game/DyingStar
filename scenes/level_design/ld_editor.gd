@@ -134,22 +134,24 @@ func _fill(v: LdVolume) -> void:
 		LdItems.RULER:
 			_body.add_child(_caption(LdFormat.metres(LdItems.ruler_end(v.item).length()), 18, LdItems.RULER_COLOUR))
 		LdItems.DECOR:
-			_spin("yaw", "%%LD_YAW", fposmod(v.yaw_deg(), 360.0), 0.0, 359.5, 0.5, "°")
+			_turn_fields(v)
+		LdItems.NOTE:
+			pass
 		_:
 			_size_fields(v)
-			_spin("yaw", "%%LD_YAW", fposmod(v.yaw_deg(), 360.0), 0.0, 359.5, 0.5, "°")
+			_turn_fields(v)
 			match v.shape:
 				LdShapes.STAIRS:
 					_spin("steps", "%%LD_STEPS", float(v.steps if v.steps > 0 else LdShapes.steps_for(v.size.y)), 1,
 							LdShapes.MAX_STEPS, 1, "")
 				LdShapes.ROOM:
-					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.05, " m")
+					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.01, " m")
 					_body.add_child(_ceiling_toggle())
 				LdShapes.ARC:
-					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.05, " m")
+					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.01, " m")
 					_spin("angle_arc", "%%LD_ANGLE", v.angle, LdShapes.MIN_ANGLE_DEG, LdShapes.MAX_ANGLE_DEG, 5.0, "°")
 				LdShapes.CORRIDOR:
-					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.05, " m")
+					_spin("wall", "%%LD_WALL", v.wall, LdShapes.MIN_WALL_M, LdShapes.MAX_WALL_M, 0.01, " m")
 					_spin("span", "%%LD_SPAN", v.span, LdShapes.MIN_SPAN_M, LdShapes.MAX_SPAN_M, 0.25, " m")
 					_spin("angle_arc", "%%LD_ANGLE", v.angle, LdShapes.MIN_ANGLE_DEG, LdShapes.MAX_ANGLE_DEG, 5.0, "°")
 			if not v.cut:
@@ -157,10 +159,18 @@ func _fill(v: LdVolume) -> void:
 
 
 func _size_fields(v: LdVolume) -> void:
-	_spin("x", "%%LD_SIZE_X", v.size.x, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.05, " m")
-	_spin("y", "%%LD_SIZE_Y", v.size.y, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.05, " m")
+	_spin("x", "%%LD_SIZE_X", v.size.x, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.01, " m")
+	_spin("y", "%%LD_SIZE_Y", v.size.y, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.01, " m")
 	if v.shape != LdShapes.CYLINDER and v.shape != LdShapes.ARC and v.shape != LdShapes.CORRIDOR:
-		_spin("z", "%%LD_SIZE_Z", v.size.z, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.05, " m")
+		_spin("z", "%%LD_SIZE_Z", v.size.z, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.01, " m")
+
+
+## Its turn: the yaw, and the two tilts (pitch about its width, roll about its length).
+func _turn_fields(v: LdVolume) -> void:
+	var r: Vector3 = LdRules.clean_rotation(v.rotation_degrees)
+	_spin("yaw", "%%LD_YAW", fposmod(r.y, 360.0), 0.0, 359.5, 0.5, "°")
+	_spin("tilt_x", "%%LD_TILT_X", r.x, -180.0, 180.0, 0.5, "°")
+	_spin("tilt_z", "%%LD_TILT_Z", r.z, -180.0, 180.0, 0.5, "°")
 
 
 ## The request the window's values make: {target, ...} — only the keys this thing has. Pure on the
@@ -183,7 +193,11 @@ static func request(volume: LdVolume, values: Dictionary, colour: String, marker
 		if volume.shape == LdShapes.ARC or volume.shape == LdShapes.CORRIDOR:
 			z = x
 		ask["size"] = {"x": x, "y": float(values.get("y", volume.size.y)), "z": z}
-	if values.has("yaw"):
+	if values.has("tilt_x") or values.has("tilt_z"):
+		var r: Vector3 = volume.rotation_degrees
+		ask["rot_deg"] = {"x": float(values.get("tilt_x", r.x)), "y": float(values.get("yaw", r.y)),
+				"z": float(values.get("tilt_z", r.z))}
+	elif values.has("yaw"):
 		ask["yaw_deg"] = float(values["yaw"])
 	if values.has("steps"):
 		ask["steps"] = int(values["steps"])

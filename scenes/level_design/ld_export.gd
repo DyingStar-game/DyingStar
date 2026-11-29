@@ -169,7 +169,8 @@ static func _item_nodes(v: LdVolume, name: String, ext: Array[String], subs: Arr
 ## What a volume is, as LdImport reads it back: its fields (LdRules.volume_fields' keys) and its turn.
 static func _record(v: LdVolume) -> Dictionary:
 	var fields: Dictionary = v.fields()
-	fields["yaw_deg"] = snappedf(fposmod(v.yaw_deg(), 360.0), 0.01)
+	var turn: Vector3 = LdRules.clean_rotation(v.rotation_degrees)
+	fields["rot_deg"] = {"x": turn.x, "y": turn.y, "z": turn.z}
 	return fields
 
 
@@ -219,7 +220,7 @@ static func _num(value: float) -> String:
 ## takes to render; returns the file's path ("" when it failed). Awaitable.
 static func write_png(plan: LdPlan, host: Node) -> String:
 	var drawing := PlanDrawing.new()
-	drawing.setup(plan.label, plan.volumes())
+	drawing.setup(plan.label, plan.volumes(), props_in(plan))
 	var size: Vector2i = drawing.canvas_size()
 	var view := SubViewport.new()
 	view.size = size
@@ -237,6 +238,23 @@ static func write_png(plan: LdPlan, host: Node) -> String:
 	return path if image.save_png(path) == OK else ""
 
 
+## The game's props (LdProps) standing over [param plan]'s area: [{points (plan frame XZ), text}].
+static func props_in(plan: LdPlan) -> Array:
+	var out: Array = []
+	if not plan.area.has("x0"):
+		return out
+	var area := Rect2(Vector2(float(plan.area["x0"]), float(plan.area["z0"])),
+			Vector2(float(plan.area["x1"]) - float(plan.area["x0"]), float(plan.area["z1"]) - float(plan.area["z0"]))).grow(2.0)
+	var to_plan: Transform3D = plan.transform.affine_inverse()
+	for prop in LdProps.of_sandbox(plan.get_parent()):
+		var box: AABB = LdProps.box_of(prop)
+		var frame: Transform3D = to_plan * prop.transform
+		var at: Vector3 = frame * box.get_center()
+		if area.has_point(Vector2(at.x, at.z)):
+			out.append({"points": LdShapes.hull_xz(frame, box.get_center(), box.size), "text": LdProps.name_of(prop)})
+	return out
+
+
 ## The plan seen from above: +X to the right, +Z down, as a map reads it.
 class PlanDrawing extends Node2D:
 	const PAPER := Color(0.97, 0.97, 0.95)
@@ -244,17 +262,41 @@ class PlanDrawing extends Node2D:
 	const GRID_1 := Color(0.0, 0.0, 0.0, 0.06)
 	const GRID_5 := Color(0.0, 0.0, 0.0, 0.14)
 	const CUT := Color(0.85, 0.2, 0.2)
+	## A prop of the game: a light grey hatch, so it reads apart from the plan's own volumes.
+	const PROP_FILL := Color(0.55, 0.57, 0.6, 0.35)
 
 	var _label: String = ""
 	var _shapes: Array = []  # {points: PackedVector2Array (m, plan frame XZ), colour, cut, label}
 	var _marks: Array = []  # {at: Vector2 (m), colour, text}
+	var _strokes: Array = []  # {points: PackedVector2Array (m), colour, width (m)}
+	var _props: Array = []  # {points: PackedVector2Array (m), text}
+	var _names: Array = []  # {at: Vector2 (m), text}: a decor's name on it
 	var _box := Rect2()
 	var _ppm: float = 20.0
 
-	func setup(label: String, volumes: Array) -> void:
+	func setup(label: String, volumes: Array, props: Array = []) -> void:
 		_label = label
 		var first := true
+		_props = props
+		for prop: Dictionary in props:
+			for p in prop["points"]:
+				_box = Rect2(p, Vector2.ZERO) if first else _box.expand(p)
+				first = false
 		for v: LdVolume in volumes:
+			if v.kind == LdItems.NOTE:
+				var line := PackedVector2Array()
+				for p in LdItems.note_points(v.item):
+					var q: Vector3 = v.transform * p
+					line.append(Vector2(q.x, q.z))
+					_box = Rect2(line[-1], Vector2.ZERO) if first else _box.expand(line[-1])
+					first = false
+				_strokes.append({"points": line, "colour": LdItems.note_colour(v.item),
+						"width": float(v.item.get("width", LdItems.DEFAULT_NOTE_WIDTH_M))})
+				continue
+			if v.kind == LdItems.DECOR:
+				var key: String = str(v.item.get("decor", ""))
+				_names.append({"at": Vector2(v.position.x, v.position.z),
+						"text": TranslationServer.translate(str(LdDecor.ENTRIES.get(key, {}).get("name", "")))})
 			if v.kind != "" and v.kind != LdItems.DECOR and v.kind != LdItems.GRAVITY:
 				var at := Vector2(v.position.x, v.position.z)
 				_marks.append({"at": at, "colour": LdItems.icon_colour(v.kind, v.item), "text": LdExport._item_word(v)})
@@ -263,7 +305,7 @@ class PlanDrawing extends Node2D:
 				continue
 			for part: Dictionary in v.parts():
 				var frame: Transform3D = v.transform * LdShapes.part_frame(part)
-				var points := _footprint(part, frame)
+				var points := LdShapes.footprint(part, frame)
 				_shapes.append({"points": points, "colour": LdPalette.colour(v.tint), "cut": v.cut,
 						"zone": v.kind == LdItems.GRAVITY})
 				for p in points:
@@ -277,21 +319,6 @@ class PlanDrawing extends Node2D:
 
 	func canvas_size() -> Vector2i:
 		return Vector2i(_box.size * _ppm + Vector2.ONE * 2.0 * LdExport.CAPTURE_MARGIN_PX) + Vector2i(0, 60)
-
-	## The outline on the floor of [param part] placed by [param frame], in metres.
-	static func _footprint(part: Dictionary, frame: Transform3D) -> PackedVector2Array:
-		var h: Vector3 = (part["size"] as Vector3) * 0.5
-		var out := PackedVector2Array()
-		if str(part["kind"]) == LdShapes.CYLINDER:
-			for i in 32:
-				var a: float = TAU * i / 32.0
-				var p: Vector3 = frame * Vector3(cos(a) * h.x, 0, sin(a) * h.x)
-				out.append(Vector2(p.x, p.z))
-			return out
-		for c in [Vector3(-h.x, 0, -h.z), Vector3(h.x, 0, -h.z), Vector3(h.x, 0, h.z), Vector3(-h.x, 0, h.z)]:
-			var p: Vector3 = frame * c
-			out.append(Vector2(p.x, p.z))
-		return out
 
 	func _px(m: Vector2) -> Vector2:
 		return (m - _box.position) * _ppm + Vector2.ONE * LdExport.CAPTURE_MARGIN_PX
@@ -325,6 +352,27 @@ class PlanDrawing extends Node2D:
 			pts.append(pts[0])
 			for i in pts.size() - 1:
 				draw_dashed_line(pts[i], pts[i + 1], CUT, 2.0, 6.0)
+		for prop: Dictionary in _props:
+			var pp: PackedVector2Array = (prop["points"] as PackedVector2Array).duplicate()
+			if pp.size() < 3:
+				continue
+			for i in pp.size():
+				pp[i] = _px(pp[i])
+			draw_colored_polygon(pp, PROP_FILL)
+			pp.append(pp[0])
+			draw_polyline(pp, INK, 1.5)
+			var mid := Vector2.ZERO
+			for i in pp.size() - 1:
+				mid += pp[i]
+			_caption(mid / (pp.size() - 1), str(prop["text"]), 12)
+		for n: Dictionary in _names:
+			_caption(_px(n["at"]), str(n["text"]), 12)
+		for s: Dictionary in _strokes:
+			var line: PackedVector2Array = (s["points"] as PackedVector2Array).duplicate()
+			for i in line.size():
+				line[i] = _px(line[i])
+			if line.size() >= 2:
+				draw_polyline(line, s["colour"], maxf(1.5, float(s["width"]) * _ppm), true)
 		for m: Dictionary in _marks:
 			draw_circle(_px(m["at"]), 6.0, m["colour"])
 			draw_circle(_px(m["at"]), 6.0, INK, false, 1.5)
@@ -339,6 +387,13 @@ class PlanDrawing extends Node2D:
 		var a := Vector2(LdExport.CAPTURE_MARGIN_PX, footer)
 		draw_line(a, a + Vector2(bar * _ppm, 0), INK, 4.0)
 		draw_string(LdExport.FONT, a + Vector2(bar * _ppm + 10, 6), LdFormat.metres(bar), HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)
+
+	## [param text] centred on [param at] (px), small, in ink.
+	func _caption(at: Vector2, text: String, size: int) -> void:
+		if text == "":
+			return
+		var width: float = LdExport.FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		draw_string(LdExport.FONT, at + Vector2(-width * 0.5, size * 0.35), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, INK)
 
 	## The overall width over the drawing and the overall length beside it, in metres.
 	func _draw_dimensions() -> void:

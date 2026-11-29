@@ -7,7 +7,8 @@ extends Node
 ##   zapette key (2)   the tool out / away (LdTool)
 ##   G, held           the wheel: the function, the shape, the grid, the colour, a new plan
 ##   AltGr             the pointer in the panel (LdPanel), until a click in the game
-##   click (neutral)   the aimed thing's edit window (LdEditor), beside the crosshair
+##   click (neutral)   select the aimed thing (its handles appear, LdGizmo); a click on it again opens its
+##                     edit window (LdEditor), beside the crosshair
 ##   Tab               the library (LdLibrary): search, filters, a picture per entry, drag into the world
 ##   B                 the map of the block (LdMap): everyone, every plan, a click to jump there
 ##   Ctrl+Z            undo our last request
@@ -18,8 +19,12 @@ extends Node
 ## The icon of each function on the wheel (LdIcons).
 const MODE_ICONS: Dictionary = {
 	LdTool.Mode.PLACE: "mode_place", LdTool.Mode.MOVE: "mode_move", LdTool.Mode.PAINT: "mode_paint",
-	LdTool.Mode.DELETE: "mode_delete", LdTool.Mode.MEASURE: "mode_measure",
+	LdTool.Mode.DELETE: "mode_delete", LdTool.Mode.MEASURE: "mode_measure", LdTool.Mode.DRAW: "mode_draw",
 }
+## The wheel's rings (px): its main ring's outer and inner radii, and how far out each deeper level sits.
+const WHEEL_RADIUS_PX := 235.0
+const WHEEL_INNER_PX := 80.0
+const WHEEL_GAP_PX := 78.0
 
 var tool: LdTool = null
 
@@ -32,6 +37,9 @@ var _map: LdMap = null
 var _editor: LdEditor = null
 var _library: LdLibrary = null
 var _files: FileDialog = null
+## The plans already seen in the sandbox we stand in (uuid -> true), to tell a new one of ours; null until
+## the first look there (every plan is "new" then, none is ours to adopt).
+var _known_plans: Variant = null
 ## The last volume the beam pointed at: what the panel keeps showing while the pointer is in it.
 var _pinned: LdVolume = null
 
@@ -46,6 +54,10 @@ func setup(player: Node3D, camera: Camera3D, ui: Node, can_take_pointer: Callabl
 	tool.setup(player, camera)
 	_wheel = RadialMenu.new()
 	_wheel.title = "%%LD_WHEEL_TITLE"
+	# Tighter than the spawn wheel: three levels deep, the outer ring must stay within reach of the hand.
+	_wheel.radius = WHEEL_RADIUS_PX
+	_wheel.inner_radius = WHEEL_INNER_PX
+	_wheel.submenu_radius_gap = WHEEL_GAP_PX
 	ui.add_child(_wheel)
 	_wheel.option_selected.connect(_on_wheel)
 	_prompt = LdPrompt.new()
@@ -66,7 +78,8 @@ func setup(player: Node3D, camera: Camera3D, ui: Node, can_take_pointer: Callabl
 	add_child(_editor)
 	tool.edit_requested.connect(_editor.open)
 	var aim_at := func(at: Vector2) -> void: tool.screen_point = at
-	_library = LdLibrary.new().setup(send, take_decor, aim_at, tool.drop_here)
+	var ask := func(title_key: String, initial: String, answer: Callable) -> void: _prompt.ask(title_key, initial, answer)
+	_library = LdLibrary.new().setup(send, take_decor, aim_at, tool.drop_here, prefab_library, take_prefab, ask)
 	_library.name = "LdLibrary"
 	add_child(_library)
 
@@ -176,12 +189,21 @@ func take_decor(key: String) -> void:
 	tool.set_decor(key)
 
 
+## Take [param prefab] in hand, to put down with the zapette.
+func take_prefab(prefab: LdPrefab) -> void:
+	if not tool.is_active():
+		tool.set_active(true)
+	tool.choose_prefab(prefab)
+
+
 ## The volume the panel shows while the pointer is in it (the last one aimed at).
 func pinned_volume() -> LdVolume:
 	return _pinned if is_instance_valid(_pinned) else null
 
 
 func _process(_delta: float) -> void:
+	tool.gizmo_enabled = _editor == null or not _editor.is_open()
+	_adopt_new_plans()
 	if tool.is_active() and not can_build():
 		tool.set_active(false)  # left the sandbox, or the role is gone
 		_wheel.close()
@@ -232,6 +254,12 @@ static func wheel_entries() -> Array:
 	tints.append({"text": "%%LD_WHEEL_LABEL", "data": {"label": true}})
 	out.append({"text": LdTool.MODE_KEYS[LdTool.Mode.PAINT], "submenu": tints, "icon_only": true,
 			"swatch": LdTool.MODE_COLOURS[LdTool.Mode.PAINT], "icon": LdIcons.of(MODE_ICONS[LdTool.Mode.PAINT])})
+	# The pencil: its slice opens the inks (the bare grid's white draws a dark pencil), one picked draws.
+	var inks: Array = []
+	for i in LdPalette.COLOURS.size():
+		inks.append({"text": LdPalette.NAME_KEYS[i], "data": {"ink": i}, "swatch": LdItems.note_colour({"tint": i})})
+	out.append({"text": LdTool.MODE_KEYS[LdTool.Mode.DRAW], "submenu": inks, "icon_only": true,
+			"swatch": LdTool.MODE_COLOURS[LdTool.Mode.DRAW], "icon": LdIcons.of(MODE_ICONS[LdTool.Mode.DRAW])})
 	var shapes: Array = []
 	for shape in LdShapes.ALL:
 		shapes.append({"text": LdShapes.NAME_KEYS[shape], "data": {"shape": shape, "cut": false},
@@ -241,7 +269,7 @@ static func wheel_entries() -> Array:
 	out.append({"text": "%%LD_WHEEL_SHAPE", "submenu": shapes, "icon": LdIcons.of("shape_box"), "icon_only": true})
 	var grids: Array = []
 	for g in LdTool.GRIDS:
-		grids.append({"text": LdFormat.metres(g), "data": {"grid": g}})
+		grids.append({"text": LdFormat.step(g), "data": {"grid": g}})
 	out.append({"text": "%%LD_HUD_GRID", "submenu": grids, "icon": LdIcons.of("grid"), "icon_only": true})
 	out.append({"text": "%%LD_WHEEL_OBJECTS", "submenu": object_entries(), "icon": LdIcons.of("item_lamp"),
 			"icon_only": true})
@@ -301,6 +329,9 @@ func _on_wheel(data: Variant) -> void:
 	elif d.has("tint"):
 		tool.set_tint(int(d["tint"]))
 		tool.set_mode(LdTool.Mode.PAINT)
+	elif d.has("ink"):
+		tool.set_tint(int(d["ink"]))
+		tool.set_mode(LdTool.Mode.DRAW)
 	elif d.has("new_plan"):
 		ask_new_plan()
 	elif d.has("label"):
@@ -311,8 +342,13 @@ func _on_wheel(data: Variant) -> void:
 
 # ── What the panel asks ──────────────────────────────────────────────────────────────────────────
 
-## The prefabs of the sandbox we stand in, by name.
+## The prefabs of the sandbox we stand in, by name (the folders' markers left out).
 func prefabs() -> Array[LdPrefab]:
+	return prefab_library().filter(func(p: LdPrefab) -> bool: return not p.is_folder())
+
+
+## Everything of the prefab library: the prefabs and the folders' markers, by path.
+func prefab_library() -> Array[LdPrefab]:
 	var sandbox: LdSandbox = LdSandbox.of(_player)
 	var out: Array[LdPrefab] = []
 	if sandbox == null:
@@ -328,7 +364,9 @@ func ask_save_prefab() -> void:
 	if tool.selection.is_empty():
 		return
 	var uuids: Array = tool.selection.map(func(v: LdVolume) -> String: return v.uuid)
-	_prompt.ask("%%LD_PROMPT_PREFAB", "", func(text: String) -> void:
+	# Filed in the library's opened folder unless another path is typed.
+	var start: String = _library.folder + LdPrefab.SEP if _library != null and _library.folder != "" else ""
+	_prompt.ask("%%LD_PROMPT_PREFAB", start, func(text: String) -> void:
 		send({"action": "ld_prefab_save", "targets": uuids, "label": text}))
 
 
@@ -360,6 +398,30 @@ func roles() -> PackedStringArray:
 func send(data: Dictionary) -> void:
 	if _player != null and _player.has_method("client_send_action_to_server"):
 		_player.client_send_action_to_server(data)
+
+
+## A plan of ours that just appeared — made from the panel, the wheel, an import, a duplicate, or by the
+## server for a first volume — becomes the active one: what we put down next goes there.
+func _adopt_new_plans() -> void:
+	if not LdSandbox.holding(_player):
+		_known_plans = null
+		return
+	var first_look: bool = _known_plans == null
+	if first_look:
+		_known_plans = {}
+	var me: String = my_id()
+	for plan in plans():
+		if (_known_plans as Dictionary).has(plan.uuid) or plan.uuid == "" or plan.owner_id == "":
+			continue  # a plan whose owner has not come yet is looked at again next frame
+		(_known_plans as Dictionary)[plan.uuid] = true
+		if not first_look and plan.owner_id == me:
+			activate_plan(plan.uuid)
+
+
+## Make [param uuid] the active plan (never toggles it off).
+func activate_plan(uuid: String) -> void:
+	tool.active_plan = uuid
+	tool.state_changed.emit()
 
 
 func set_active_plan(uuid: String) -> void:
