@@ -19,32 +19,37 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **2** (zapette) | Sortir / ranger l'outil |
 | **G** (maintenu) | La roue : fonction, forme, grille, couleur, objets (Lumière / Gameplay / Gabarits), bibliothèque, nouveau plan, carte |
 | **Tab** | La bibliothèque (recherche, catégories, vignettes) |
-| **Clic** (outil au neutre) | Fenêtre d'édition de l'objet visé : tailles, rotation, murs, lumière… Entrée applique, Échap ferme |
-| **Maj + clic** | Ajouter / retirer de la sélection multiple |
+| **Clic** (outil au neutre) | Sélectionner l'objet visé : ses poignées apparaissent |
+| **Re-clic** sur la sélection | Fenêtre d'édition : tailles, cap et inclinaisons, murs, lumière… Entrée applique, Échap ferme |
+| **Poignées** (maintenir, viser, relâcher) | Flèche : glisser sur l'axe · cube : pousser / tirer cette face · anneau : tourner (pas de 15°, Maj : au degré) |
+| **Maj + clic** | Ajouter / retirer de la sélection multiple (les poignées agissent sur tout le groupe) |
 | **Clic droit** | Revenir au neutre ; encore une fois : vider la sélection |
-| **J** | Grille 1 / 0,5 / 0,25 m |
+| **J** | Grille 1 m / 50 / 25 / 10 / 1 cm |
 | **K** | Tourner le volume visé |
-| **Ctrl + molette** | Pousser / tirer la face visée |
+| **Ctrl + molette** (en Déplacer) | Éloigner / rapprocher le volume porté |
 | **Suppr** | Supprimer la cible (ou la sélection) |
 | **Ctrl + Z** | Annuler sa dernière action |
 | **AltGr** | Libérer la souris dans le panneau de gauche (un clic dans le jeu ou Échap pour revenir) |
-| **Mode vol** (touche du vol libre) | Voler, traverser les murs, borné au bloc |
+| **Mode vol** (touche du vol libre, `$` par défaut) | Voler, traverser les murs, dans le bloc et jusqu'à 5 km de haut |
 
 ### Les fonctions de la zapette (couleur du rayon)
 
 | Fonction | Rayon | Geste |
 |---|---|---|
 | Neutre | blanc | viser, cliquer pour éditer |
-| Poser | vert | clic, étirer la base, clic, étirer la hauteur, clic (un objet ou un gabarit : un clic) |
+| Poser | vert | clic, étirer la base, clic, étirer la hauteur, clic (un objet ou un gabarit : un clic). La grille suit la face visée : sur un mur, même tourné, la base se dessine sur le mur et le volume en sort |
 | Déplacer | bleu | clic pour attraper, clic pour lâcher |
 | Peindre | violet | clic : couleur (et étiquette) courante |
 | Supprimer | rouge | clic |
 | Mesurer | jaune | deux clics : une règle visible par tous |
+| Crayon | orange | maintenir le clic : dessiner sur un mur ou au sol, dans la couleur choisie (roue : Crayon ▸ couleur) |
 
 ### Formes, objets, bibliothèque
 
 - **Formes** : boîte, cylindre, rampe, escalier, percement (soustraction), et trois formes cotées avant la
   pose : pièce (murs, sol, plafond en option), mur courbe, couloir courbe.
+- **Percement** : visez un mur, un clic par coin ; le trou le traverse tout seul. Au sol, il s'étire comme une
+  boîte. Il ne troue que les volumes **de son plan**. Les gabarits porte / fenêtre en posent un en un clic.
 - **Objets** : lampe, spot, interrupteur (lampes et interrupteurs d'un même **circuit** vont ensemble),
   marqueurs (apparition, objectif, couverture, danger, silhouette), zone de gravité, règle. Un picto les
   signale au-dessus d'eux.
@@ -65,6 +70,20 @@ Sous chaque plan :
 - **Importer** (bas de la liste) : un `.tscn` devient un nouveau plan (plan exporté, ou scène faite à la main
   avec des `CSGBox3D` / `CSGCylinder3D`).
 
+- **Capture** : volumes, murs, percements, objets, noms des décors, objets du jeu posés sur le plan et
+  annotations au crayon.
+- **Carte (B)** : la molette zoome jusqu'au centimètre ; de près, elle montre le contenu des plans et les
+  objets du jeu.
+
+Les touches suivent la **position** sur le clavier (même place en AZERTY et en QWERTY) et se changent dans
+Options ▸ Contrôles ▸ Debug ▸ Level design.
+
+**Préfabriqués** : partagés par tous, dans la bibliothèque (Tab ▸ Préfabriqués), rangés en dossiers et
+sous-dossiers. Le chemin en haut permet de remonter ; « Nouveau dossier », « Renommer », « Supprimer » (un
+dossier vide seulement). On range un préfabriqué en lâchant sa carte sur un dossier ou dans le chemin ; on le
+nomme `Dossier/Nom` à l'enregistrement pour le ranger directement. Le dossier est écrit dans le nom
+(`Maisons/Portes/Porte simple`), un dossier vide est gardé par un préfabriqué sans volume nommé `Maisons/`.
+
 Le bas du panneau : préfabriqués (une sélection enregistrée), répétition (N copies à pas régulier), heure du
 bac à sable (la même pour tous).
 
@@ -78,7 +97,8 @@ bac à sable (la même pour tous).
 | Volumes, plans, préfabriqués (objets réseau) | `ld_volume.gd`, `ld_plan.gd`, `ld_prefab.gd` ; defs `items_def/ld_*_def.json` (Horizon) |
 | Formes et géométrie | `ld_shapes.gd`, `ld_geometry.gd`, `ld_cutters.gd`, `materials/ld_grid.gdshader` |
 | Objets, gabarits, décors | `ld_items.gd`, `ld_templates.gd`, `ld_decor.gd` |
-| L'outil et son interface | `ld_tool.gd`, `ld_aim.gd`, `ld_gesture.gd`, `ld_client.gd`, `ld_hud.gd`, `ld_panel.gd`, `ld_editor.gd`, `ld_library.gd`, `ld_map.gd` |
+| L'outil et son interface | `ld_tool.gd`, `ld_aim.gd`, `ld_gesture.gd`, `ld_gizmo.gd`, `ld_client.gd`, `ld_hud.gd`, `ld_panel.gd`, `ld_editor.gd`, `ld_library.gd`, `ld_map.gd` |
+| Les objets du jeu vus par les outils (visée, carte, capture) | `ld_props.gd` |
 | Export / import / capture | `ld_export.gd`, `ld_import.gd` |
 | Tests | `test/unit/test_ld_*.gd` |
 
@@ -87,7 +107,12 @@ Points à connaître :
 - **Monde physique propre** : à 1,5e11 m le float32 ne distingue plus rien. Le serveur pose le bloc à
   l'origine d'un `SubViewport` à lui (`Server._add_to_world`), sa vraie position est une donnée
   (`_anchor_offset`), et son `PropSync` ne publie **jamais** sa pose (`server_publishes_pose = false`).
-  La visée de l'outil est analytique, en coordonnées du bloc (`LdAim`).
+  La visée de l'outil est analytique, en coordonnées du bloc (`LdAim`), y compris vers les objets du jeu
+  (`LdProps`, par leur boîte) : un rayon physique ne touche rien à cette distance.
+- **Rotation** : un volume tourne sur les 3 axes (`rot_deg` dans les requêtes, `rotation` répliquée) ; une
+  requête `yaw_deg` seule garde l'inclinaison.
+- **Annotations** : un trait de crayon est un `ld_volume` de `kind = "note"` (points relatifs dans `item`),
+  donc aucune def Horizon de plus.
 - **Création sans fichier de départ** : `LdSandbox.ensure()` au `initial_object_end`, uuid stable : un
   second appel ne crée rien.
 - **Garde** : toutes les actions `ld_*` sont dans `PlayerServer.DEV_TOOL_OF_ACTION` ; construire exige le rôle

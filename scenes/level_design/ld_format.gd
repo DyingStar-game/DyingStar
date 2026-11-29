@@ -9,6 +9,13 @@ static func metres(value: float) -> String:
 	return "%s m" % number(value)
 
 
+## A grid step: "1 m", "25 cm", "1 cm".
+static func step(value: float) -> String:
+	if value >= 1.0:
+		return metres(value)
+	return "%d cm" % roundi(value * 100.0)
+
+
 ## A volume's size, width x height x length: "2,40 × 3,00 × 12,00 m".
 static func size_text(size: Vector3) -> String:
 	return "%s × %s × %s m" % [number(size.x), number(size.y), number(size.z)]

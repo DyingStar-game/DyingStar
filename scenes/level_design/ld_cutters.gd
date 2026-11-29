@@ -9,10 +9,10 @@ const MAX_PER_SOLID := 16
 
 
 ## The box a volume whose own box is [param box] (LdVolume.bounds), at [param position] turned by
-## [param yaw_deg], covers in its plan's frame.
-static func plan_aabb(position: Vector3, yaw_deg: float, box: AABB) -> AABB:
-	var frame := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw_deg)), position)
-	return frame * box
+## [param turn] (a yaw in degrees, or a whole Basis), covers in its plan's frame.
+static func plan_aabb(position: Vector3, turn: Variant, box: AABB) -> AABB:
+	var b: Basis = turn if turn is Basis else Basis(Vector3.UP, deg_to_rad(float(turn)))
+	return Transform3D(b, position) * box
 
 
 ## For each solid, the cutters that cut it: {solid id: [cutter id, ...]}, nearest first. [param volumes]

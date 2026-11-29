@@ -46,7 +46,7 @@ func test_an_exported_plan_comes_back_exactly() -> void:
 	assert_eq(hall["fields"]["shape"], LdShapes.ROOM)
 	assert_almost_eq(float(hall["fields"]["wall"]), 0.4, 0.001)
 	assert_true(hall["fields"]["ceiling"])
-	assert_almost_eq(float(hall["fields"]["yaw_deg"]), 90.0, 0.01)
+	assert_almost_eq(float((LdRules._vec(hall["fields"]["rot_deg"]) as Vector3).y), 90.0, 0.01, "its turn comes back whole")
 	assert_almost_eq((hall["pos"] as Vector3).distance_to(Vector3(1, 1.5, 2)), 0.0, 0.001, "where it stood")
 	assert_eq(str(by_label[LdItems.LAMP]["fields"]["item"]["circuit"]), "C2", "a lamp keeps its circuit")
 	assert_eq(LdRules.volume_fields(hall["fields"])["shape"], LdShapes.ROOM, "and the server takes it as it is")

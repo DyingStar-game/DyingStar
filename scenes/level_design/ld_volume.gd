@@ -91,6 +91,11 @@ func yaw_deg() -> float:
 	return rad_to_deg(rotation.y)
 
 
+## True when it leans (pitch or roll): the grid's snapping and the yaw-only tools then let it be.
+func tilted() -> bool:
+	return absf(rotation.x) > 1e-4 or absf(rotation.z) > 1e-4
+
+
 ## What the volume is, as the wire carries it (and the export reads it).
 func fields() -> Dictionary:
 	return {

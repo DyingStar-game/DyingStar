@@ -13,12 +13,15 @@ extends RefCounted
 
 ## How far (m) the beam reaches.
 const REACH_M := 250.0
+## A volume this much (m) behind the floor's hit still wins it: a flat disc lying on the floor, or a slab
+## whose top is the floor's own plane, is what the beam means — the floor is everywhere else.
+const FLOOR_TIE_M := 0.002
 
 
 ## The first thing the ray from [param origin] along [param dir] (both block-local) meets within
 ## [param reach]: {hit: bool, point, normal (block-local), volume (the entry's "node", or null for the
-## floor), t (distance)}. [param volumes] is a list of {node, transform (block-local), size} — one entry
-## per part of a volume, its node the volume.
+## floor), t (distance), part_transform and part_size (the part hit, for a volume)}. [param volumes] is a
+## list of {node, transform (block-local), size} — one entry per part of a volume, its node the volume.
 static func cast(origin: Vector3, dir: Vector3, volumes: Array, reach: float = REACH_M) -> Dictionary:
 	var d: Vector3 = dir.normalized()
 	var best := {"hit": false, "t": reach}
@@ -33,11 +36,16 @@ static func cast(origin: Vector3, dir: Vector3, volumes: Array, reach: float = R
 		var frame: Transform3D = entry["transform"]
 		var inv: Transform3D = frame.affine_inverse()
 		var local_hit: Dictionary = ray_box(inv * origin, (inv.basis * d), LdShapes.local_aabb(entry["size"]))
-		if local_hit.is_empty() or float(local_hit["t"]) >= float(best["t"]):
+		if local_hit.is_empty():
+			continue
+		var on_floor: bool = best["hit"] and best["volume"] == null
+		var limit: float = float(best["t"]) + (FLOOR_TIE_M if on_floor else 0.0)
+		if float(local_hit["t"]) >= limit:
 			continue
 		best = {
 			"hit": true, "t": local_hit["t"], "point": origin + d * float(local_hit["t"]),
 			"normal": (frame.basis * (local_hit["normal"] as Vector3)).normalized(), "volume": entry["node"],
+			"part_transform": frame, "part_size": entry["size"],
 		}
 	return best
 

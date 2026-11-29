@@ -48,6 +48,14 @@ static func run(role: Object, player: Node3D, action: String, data: Dictionary) 
 			why = _prefab_place(role, player, sandbox, data)
 		"ld_prefab_delete":
 			why = _prefab_delete(player, sandbox, data)
+		"ld_prefab_folder":
+			why = _prefab_folder(player, sandbox, data)
+		"ld_prefab_move":
+			why = _prefab_move(sandbox, data)
+		"ld_prefab_folder_rename":
+			why = _prefab_folder_rename(sandbox, data)
+		"ld_prefab_folder_delete":
+			why = _prefab_folder_delete(sandbox, data)
 		"ld_import":
 			why = _import(player, sandbox, data)
 		"ld_plan_duplicate":
@@ -282,7 +290,7 @@ static func spawn_volume(plan: LdPlan, pos: Vector3, fields: Dictionary, uuid: S
 		"type": LdVolume.TYPE_NAME,
 		"uuid": id,
 		"position": _dict(plan.transform.affine_inverse() * pos),
-		"rotation": _dict(Vector3(0.0, deg_to_rad(float(fields.get("yaw_deg", 0.0))), 0.0)),
+		"rotation": _dict(LdRules.rotation_of(fields)),
 		"parent_id": plan.uuid,
 		"scenename": LdVolume.SCENE_PATH,
 		"shape": shape,
@@ -307,11 +315,12 @@ static func spawn_volume(plan: LdPlan, pos: Vector3, fields: Dictionary, uuid: S
 
 
 ## Everything that makes [param volume] what it is and where: {uuid, plan (uuid), pos (block-local),
-## fields (LdRules.volume_fields' keys, yaw_deg included)} — what brings it back, or puts it back as it was.
+## fields (LdRules.volume_fields' keys, rot_deg included)} — what brings it back, or puts it back as it was.
 static func snapshot(volume: LdVolume) -> Dictionary:
 	var fields: Dictionary = LdRules.volume_fields(volume.fields())
 	fields["shape"] = volume.shape
-	fields["yaw_deg"] = fposmod(volume.yaw_deg(), 360.0)
+	fields.erase("yaw_deg")
+	fields["rot_deg"] = LdRules.clean_rotation(volume.rotation_degrees)
 	return {
 		"uuid": volume.uuid, "plan": volume.plan().uuid, "pos": volume.plan().transform * volume.position,
 		"fields": fields,
@@ -377,10 +386,11 @@ static func apply_to(volume: LdVolume, fields: Dictionary) -> void:
 		volume.position = plan.transform.affine_inverse() * (rest["pos"] as Vector3)
 		update["position"] = volume.position
 		rest.erase("pos")
-	if rest.has("yaw_deg"):
-		volume.rotation = Vector3(0.0, deg_to_rad(float(rest["yaw_deg"])), 0.0)
+	if rest.has("yaw_deg") or rest.has("rot_deg"):
+		volume.rotation = LdRules.rotation_of(rest, volume.rotation)
 		update["rotation"] = volume.rotation
 		rest.erase("yaw_deg")
+		rest.erase("rot_deg")
 	volume.apply_prop_data(rest)
 	for key in rest:
 		update[key] = _dict(rest[key]) if rest[key] is Vector3 else rest[key]
@@ -514,7 +524,15 @@ static func _prefab_save(player: Node3D, sandbox: LdSandbox, data: Dictionary) -
 	if snaps.is_empty():
 		return "not_found"
 	var made: Dictionary = LdPrefab.items_from(snaps, boxes)
-	var label: String = LdRules.clean_label(data.get("label", ""))
+	var label: String = LdPrefab.clean_path(data.get("label", ""))
+	if LdPrefab.leaf_of(label) == "" or label == LdPrefab.folder_of(label):
+		label = LdPrefab.join(label, "%s %d" % [str(player.name), prefabs_of(sandbox).size() + 1])
+	_spawn_prefab(player, sandbox, label, _json_items(made["items"]))
+	print("[LevelDesign] %s saved a prefab of %d volume(s)" % [player.client_uuid, snaps.size()])
+	return ""
+
+
+static func _spawn_prefab(player: Node3D, sandbox: LdSandbox, label: String, items: Array) -> void:
 	NetworkOrchestrator.spawn_prop_authoritative({
 		"type": LdPrefab.TYPE_NAME,
 		"uuid": UUID_UTIL.v4(),
@@ -522,13 +540,70 @@ static func _prefab_save(player: Node3D, sandbox: LdSandbox, data: Dictionary) -
 		"rotation": _dict(Vector3.ZERO),
 		"parent_id": sandbox.uuid,
 		"scenename": LdPrefab.SCENE_PATH,
-		"label": label if label != "" else "%s %d" % [str(player.name), prefabs_of(sandbox).size() + 1],
+		"label": label,
 		"owner_id": str(player.client_uuid),
 		"owner_name": LdRules.clean_label(str(player.name)),
-		"items": _json_items(made["items"]),
+		"items": items,
 	}, true)
-	print("[LevelDesign] %s saved a prefab of %d volume(s)" % [player.client_uuid, snaps.size()])
+
+
+# ── The prefab library's folders (shared by every level designer) ────────────────────────────────
+
+## {path}: a folder, kept while empty by its marker (LdPrefab: no items, the path and a final "/").
+static func _prefab_folder(player: Node3D, sandbox: LdSandbox, data: Dictionary) -> String:
+	var path: String = LdPrefab.clean_path(data.get("path", ""))
+	if path == "" or path.count(LdPrefab.SEP) >= LdPrefab.MAX_DEPTH:
+		return "out_of_bounds"
+	for p in prefabs_of(sandbox):
+		if LdPrefab.is_under(p.label, path):
+			return ""  # it is there already (something is filed in it)
+	if prefabs_of(sandbox).size() >= LdPrefab.MAX_PREFABS:
+		return "too_many"
+	_spawn_prefab(player, sandbox, path + LdPrefab.SEP, [])
 	return ""
+
+
+## {prefab, folder}: a prefab filed in another folder ("" = the top), its name kept.
+static func _prefab_move(sandbox: LdSandbox, data: Dictionary) -> String:
+	var prefab := _find(sandbox, str(data.get("prefab", ""))) as LdPrefab
+	if prefab == null or prefab.is_folder():
+		return "not_found"
+	var folder: String = LdPrefab.clean_path(data.get("folder", ""))
+	if folder.count(LdPrefab.SEP) >= LdPrefab.MAX_DEPTH:
+		return "out_of_bounds"
+	_relabel(prefab, LdPrefab.join(folder, LdPrefab.leaf_of(prefab.label)))
+	return ""
+
+
+## {path, to}: a folder renamed or moved — everything filed in it follows; never into itself.
+static func _prefab_folder_rename(sandbox: LdSandbox, data: Dictionary) -> String:
+	var from: String = LdPrefab.clean_path(data.get("path", ""))
+	var to: String = LdPrefab.clean_path(data.get("to", ""))
+	if from == "" or to == "" or to == from or LdPrefab.is_under(to, from):
+		return "out_of_bounds"
+	for p in prefabs_of(sandbox):
+		var label: String = LdPrefab.renamed(p.label, from, to)
+		if label != p.label:
+			_relabel(p, label)
+	return ""
+
+
+## {path}: an EMPTY folder deleted (its markers); refused while a prefab is still filed in it.
+static func _prefab_folder_delete(sandbox: LdSandbox, data: Dictionary) -> String:
+	var path: String = LdPrefab.clean_path(data.get("path", ""))
+	if path == "":
+		return "out_of_bounds"
+	var inside: Array[LdPrefab] = prefabs_of(sandbox).filter(func(p: LdPrefab) -> bool: return LdPrefab.is_under(p.label, path))
+	if inside.any(func(p: LdPrefab) -> bool: return not p.is_folder()):
+		return "not_empty"
+	for p in inside:
+		p.queue_free()
+	return ""
+
+
+static func _relabel(prefab: LdPrefab, label: String) -> void:
+	prefab.apply_prop_data({"label": label})
+	PropSync.of(prefab).server_prop_update({"label": prefab.label})
 
 
 ## {prefab, pos, yaw_deg, plan?}: the prefab put down at block-local pos, turned; one undo takes it away.

@@ -2,18 +2,25 @@ class_name LdMap
 extends CanvasLayer
 ## CLIENT: the map of the level designers' sandbox — the 5 km block seen from above. Every plan in its
 ## colour (its footprint, as the server publishes it, and its name), everyone in the block (their name),
-## and us, an arrow pointing where we look. The wheel zooms around the cursor; a click jumps there
-## (ld_goto: onto the top of what stands there, or the floor), and closes the map. B or Esc closes it.
+## and us, an arrow pointing where we look. Zoomed in (down to the centimetre), what each shown plan holds
+## — its volumes, walls and objects, the pencil's strokes — and the game's props standing there. The
+## wheel zooms around the cursor; a click jumps there (ld_goto: onto the top of what stands there, or the
+## floor), and closes the map. B or Esc closes it.
 ##
 ## It owns the pointer and the keyboard while open (PlayerClient asks LdClient.modal_open).
 
 const FONT: FontFile = preload("res://ui/Poppins-Regular.ttf")
 ## Over the HUD and the overlay panels, under the pause menu.
 const LAYER := 6
-## Grid lines every this many metres; labels on every other one.
-const GRID_STEP_M := 250.0
+## Grid lines every GRID_STEPS[0] metres at the widest; zoomed in, the step shrinks (GRID_STEPS) so lines
+## stay about GRID_MIN_PX apart.
+const GRID_STEPS: Array[float] = [250.0, 50.0, 10.0, 1.0, 0.1, 0.01]
+const GRID_MIN_PX := 14.0
 const ZOOM_MIN := 1.0
-const ZOOM_MAX := 24.0
+## Zoomed all the way, a centimetre is a few pixels.
+const ZOOM_MAX := 4000.0
+## From this zoom on, what the plans hold is drawn (before, only their footprints).
+const DETAIL_ZOOM := 3.0
 const BG := Color(0.05, 0.06, 0.08, 0.94)
 
 var _player: Node3D = null
@@ -149,6 +156,12 @@ func _draw_map() -> void:
 	for child in sandbox.get_children():
 		if child is LdPlan:
 			_draw_plan(child as LdPlan, sq)
+	if _zoom >= DETAIL_ZOOM:
+		for child in sandbox.get_children():
+			if child is LdPlan and (child as LdPlan).shown:
+				_draw_contents(child as LdPlan, sq)
+		for prop in LdProps.of_sandbox(sandbox):
+			_draw_polygon(LdProps.footprint(prop), sq, Color(0.75, 0.77, 0.8, 0.35), Color(0.85, 0.87, 0.9, 0.9))
 	var me_name: String = str(_player.name)
 	for v in sandbox.visitors:
 		if v is Dictionary and str(v.get("name", "")) != me_name:
@@ -159,22 +172,35 @@ func _draw_map() -> void:
 	_draw_me(sandbox, sq)
 	_draw_hover(sandbox, sq)
 	_text(sq.position + Vector2(0, -22), tr("%%LD_MAP_TITLE"), 16, SettingsStyle.ACTIVE_COLOR)
-	_text(Vector2(sq.position.x, sq.end.y + 30), tr("%%LD_MAP_KEYS"), 13, Color(0.75, 0.78, 0.84))
+	_text(Vector2(sq.position.x, sq.end.y + 30), "%s   ·   %s %s" % [tr("%%LD_MAP_KEYS"), tr("%%LD_HUD_GRID"),
+			LdFormat.step(grid_step(_metres_per_px()))], 13, Color(0.75, 0.78, 0.84))
+
+
+## The grid step (m) for metres per pixel [param mpp]: the finest of GRID_STEPS still GRID_MIN_PX apart.
+static func grid_step(mpp: float) -> float:
+	var step: float = GRID_STEPS[0]
+	for s in GRID_STEPS:
+		if s / mpp >= GRID_MIN_PX:
+			step = s
+	return step
 
 
 func _draw_grid(sq: Rect2) -> void:
 	var half: float = LdSandbox.HALF_SIZE_M
-	var lines: int = int(half * 2.0 / GRID_STEP_M)
-	for i in lines + 1:
-		var m: float = -half + i * GRID_STEP_M
-		var strong: bool = is_zero_approx(m)
-		var colour := Color(1, 1, 1, 0.22 if strong else 0.07)
-		var a: Vector2 = to_screen(Vector2(m, -half))
-		var b: Vector2 = to_screen(Vector2(m, half))
-		var c: Vector2 = to_screen(Vector2(-half, m))
-		var d: Vector2 = to_screen(Vector2(half, m))
-		_line_clipped(a, b, sq, colour)
-		_line_clipped(c, d, sq, colour)
+	var step: float = grid_step(_metres_per_px())
+	# Only the lines in view: zoomed in, the block holds millions of them.
+	var lo: Vector2 = to_block(sq.position).max(Vector2(-half, -half))
+	var hi: Vector2 = to_block(sq.end).min(Vector2(half, half))
+	for axis in 2:
+		var m: float = ceilf(lo[axis] / step) * step
+		while m <= hi[axis]:
+			var strong: bool = is_zero_approx(fposmod(m, step * 10.0)) or is_zero_approx(m)
+			var colour := Color(1, 1, 1, 0.2 if strong else 0.07)
+			if axis == 0:
+				_line_clipped(to_screen(Vector2(m, lo.y)), to_screen(Vector2(m, hi.y)), sq, colour)
+			else:
+				_line_clipped(to_screen(Vector2(lo.x, m)), to_screen(Vector2(hi.x, m)), sq, colour)
+			m += step
 	# The block's edge.
 	var corners: Array[Vector2] = [to_screen(Vector2(-half, -half)), to_screen(Vector2(half, -half)),
 			to_screen(Vector2(half, half)), to_screen(Vector2(-half, half))]
@@ -196,6 +222,62 @@ func _draw_plan(plan: LdPlan, sq: Rect2) -> void:
 	if sq.has_point(at):
 		_canvas.draw_circle(at, 3.0, colour)
 		_text(at + Vector2(6, -6), plan.label, 13, colour.lightened(0.25))
+
+
+## What [param plan] holds, from above: each volume's parts in its colour (a percement dashed red),
+## each object a dot in its colour, each stroke in its ink.
+func _draw_contents(plan: LdPlan, sq: Rect2) -> void:
+	var view := Rect2(to_block(sq.position), to_block(sq.end) - to_block(sq.position)).abs()
+	for v in plan.volumes():
+		var frame: Transform3D = plan.transform * v.transform
+		var at := Vector2(frame.origin.x, frame.origin.z)
+		var reach: float = v.bounds().size.length()
+		if not view.grow(reach).has_point(at):
+			continue
+		if v.kind == LdItems.NOTE:
+			var line := PackedVector2Array()
+			for p in LdItems.note_points(v.item):
+				var q: Vector3 = frame * p
+				line.append(to_screen(Vector2(q.x, q.z)))
+			if line.size() >= 2:
+				_canvas.draw_polyline(line, LdItems.note_colour(v.item), 2.0, true)
+			continue
+		if v.kind != "" and v.kind != LdItems.DECOR and v.kind != LdItems.GRAVITY:
+			var dot: Vector2 = to_screen(at)
+			if sq.has_point(dot):
+				_canvas.draw_circle(dot, 4.0, LdItems.icon_colour(v.kind, v.item))
+			continue
+		var colour: Color = LdPalette.colour(v.tint) if v.tint != 0 else Color(0.85, 0.87, 0.92)
+		for part: Dictionary in v.parts():
+			var points: PackedVector2Array = LdShapes.footprint(part, frame * LdShapes.part_frame(part))
+			if v.cut:
+				_draw_polygon(points, sq, Color(1, 0.3, 0.3, 0.12), Color(1.0, 0.35, 0.3, 0.9))
+			else:
+				_draw_polygon(points, sq, Color(colour, 0.3), Color(colour, 0.95))
+
+
+## A footprint (block metres) filled and outlined, when it is in view.
+func _draw_polygon(points: PackedVector2Array, sq: Rect2, fill: Color, edge: Color) -> void:
+	if points.size() < 3:
+		return
+	var screen := PackedVector2Array()
+	var bounds := Rect2()
+	for i in points.size():
+		var p: Vector2 = to_screen(points[i])
+		screen.append(p)
+		bounds = Rect2(p, Vector2.ZERO) if i == 0 else bounds.expand(p)
+	if not bounds.intersects(sq):
+		return
+	if bounds.size.x < 1.5 and bounds.size.y < 1.5:
+		_canvas.draw_rect(Rect2(bounds.position, Vector2.ONE * 1.5), edge)
+		return
+	var clipped: Array = Geometry2D.intersect_polygons(screen, PackedVector2Array([sq.position,
+			Vector2(sq.end.x, sq.position.y), sq.end, Vector2(sq.position.x, sq.end.y)]))
+	for poly: PackedVector2Array in clipped:
+		_canvas.draw_colored_polygon(poly, fill)
+		var closed := poly.duplicate()
+		closed.append(poly[0])
+		_canvas.draw_polyline(closed, edge, 1.0)
 
 
 func _draw_me(sandbox: LdSandbox, sq: Rect2) -> void:

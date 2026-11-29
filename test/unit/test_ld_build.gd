@@ -1,7 +1,7 @@
 extends GutTest
 ## Building in the level designers' sandbox: the shapes (LdShapes, LdGeometry), what the server accepts
 ## (LdRules), the click-and-stretch placement (LdGesture), the aim (LdAim), the percements (LdCutters),
-## pushing a face (LdTool.pushed) and what Horizon must know of it all (items_def).
+## and what Horizon must know of it all (items_def).
 
 
 # ── Shapes ───────────────────────────────────────────────────────────────────────────────────────
@@ -131,7 +131,8 @@ func test_an_edit_carries_only_what_it_changes() -> void:
 func test_points_off_the_block_are_refused() -> void:
 	assert_eq(LdRules.block_point({"x": 10, "y": 2, "z": -30}), Vector3(10, 2, -30))
 	assert_null(LdRules.block_point({"x": 9000, "y": 0, "z": 0}), "past the edge")
-	assert_null(LdRules.block_point({"x": 0, "y": 5000, "z": 0}), "above the builders' ceiling")
+	assert_eq(LdRules.block_point({"x": 0, "y": 4000, "z": 0}), Vector3(0, 4000, 0), "the block is 5 km high too")
+	assert_null(LdRules.block_point({"x": 0, "y": 5001, "z": 0}), "above the builders' ceiling")
 	assert_null(LdRules.block_point({"x": INF, "y": 0, "z": 0}), "not finite")
 	assert_null(LdRules.block_point({"x": "1", "y": 0, "z": 0}), "not a number")
 	assert_null(LdRules.block_point(null))
@@ -213,12 +214,12 @@ func test_on_a_wall_the_first_cell_is_outside_the_face() -> void:
 
 
 func test_the_aimed_cell_lights_up_just_above_its_face() -> void:
-	var v: Dictionary = LdGesture.cell_preview(Vector3(2.3, 0, -1.6), Vector3.UP, 0.0, 1.0)
+	var v: Dictionary = LdGesture.cell_preview(Vector3(2.3, 0, -1.6), Vector3.UP, Transform3D(), 1.0)
 	assert_almost_eq((v["centre"] as Vector3).x, 2.5, 0.0001)
 	assert_almost_eq((v["centre"] as Vector3).z, -1.5, 0.0001)
 	assert_almost_eq((v["centre"] as Vector3).y, LdGesture.CELL_LIFT_M, 0.0001, "floating off the floor, not in it")
 	assert_eq(v["normal"], Vector3.UP)
-	var on_wall: Dictionary = LdGesture.cell_preview(Vector3(4.0, 1.3, 0.2), Vector3.LEFT, 0.0, 1.0)
+	var on_wall: Dictionary = LdGesture.cell_preview(Vector3(4.0, 1.3, 0.2), Vector3.LEFT, Transform3D(), 1.0)
 	assert_almost_eq((on_wall["centre"] as Vector3).x, 4.0 - LdGesture.CELL_LIFT_M, 0.0001, "in front of the wall")
 	assert_almost_eq((on_wall["centre"] as Vector3).y, 1.5, 0.0001, "the wall's own cell")
 	assert_eq(on_wall["normal"], Vector3.LEFT)
@@ -306,15 +307,6 @@ func test_the_right_click_brings_the_tool_back_to_neutral() -> void:
 	tool.free()
 
 
-func test_pushing_a_face_keeps_the_opposite_one() -> void:
-	var r: Dictionary = LdTool.pushed(Vector3(2, 3, 4), Basis.IDENTITY, Vector3(1, 0, 0), 1.0)
-	assert_eq(r["size"], Vector3(3, 3, 4))
-	assert_eq(r["shift"], Vector3(0.5, 0, 0), "the centre follows half the push")
-	var turned: Dictionary = LdTool.pushed(Vector3(2, 3, 4), Basis(Vector3.UP, deg_to_rad(90)), Vector3(1, 0, 0), -1.0)
-	assert_almost_eq((turned["size"] as Vector3).z, 3.0, 0.001, "a quarter turn: the block's X is its Z")
-	assert_true(LdTool.pushed(Vector3(0.1, 1, 1), Basis.IDENTITY, Vector3(-1, 0, 0), -1.0).is_empty(), "too thin")
-
-
 func test_a_carried_volume_falls_on_the_grid_by_its_sides() -> void:
 	assert_eq(LdTool.snap_centre(Vector3(0.4, 2.0, 0.2), Vector3(3, 1, 2), 0.0, 1.0), Vector3(0.5, 2.0, 0.0))
 	assert_eq(LdTool.snap_centre(Vector3(0.4, 2.0, 0.2), Vector3(3, 1, 2), 90.0, 1.0), Vector3(0.0, 2.0, 0.5),
@@ -384,7 +376,8 @@ func test_horizon_knows_every_key_the_sandbox_sends() -> void:
 ## Every icon the tools ask for is listed (LdIcons.NAMES is the list handed to whoever draws them), and
 ## a missing file is no icon, never an error.
 func test_every_icon_asked_for_is_listed() -> void:
-	var asked: Array[String] = ["mode_place", "mode_move", "mode_paint", "mode_delete", "mode_measure", "shape_cut", "grid", "colour",
+	var asked: Array[String] = ["mode_place", "mode_move", "mode_paint", "mode_delete", "mode_measure", "mode_draw", "shape_cut",
+			"grid", "colour",
 			"plan_new", "plan_shown", "plan_hidden", "plan_locked", "plan_open", "plan_rename", "plan_delete"]
 	for shape in LdShapes.ALL:
 		asked.append("shape_" + shape)

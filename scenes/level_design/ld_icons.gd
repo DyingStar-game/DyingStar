@@ -11,6 +11,8 @@ const NAMES: Dictionary = {
 	"mode_move": "Move / stretch: four arrows (a cross of arrows)",
 	"mode_paint": "Paint: a paint roller or a brush",
 	"mode_delete": "Delete: a bin, or a cube crossed out",
+	"mode_draw": "Pencil: a pencil drawing a wavy line",
+	"folder": "Folder of the prefab library: a closed folder",
 	"shape_box": "Box: a cube in perspective",
 	"shape_cylinder": "Cylinder: a column",
 	"shape_ramp": "Ramp: a wedge, a right triangle seen from the side",

@@ -83,7 +83,8 @@ static func parse(text: String) -> Dictionary:
 ## What one node brings in, or {}: its record when it has one, else what its CSG type or instance says.
 static func _item(node: Dictionary, frame: Transform3D, ext: Dictionary) -> Dictionary:
 	var props: Dictionary = node["props"]
-	var yaw: float = rad_to_deg(frame.basis.get_euler().y)
+	var turn: Vector3 = frame.basis.orthonormalized().get_euler() * (180.0 / PI)
+	var yaw: float = turn.y
 	var scale: Vector3 = frame.basis.get_scale().abs()
 	var record: Dictionary = _json(props.get("metadata/ld", ""))
 	if not record.is_empty():
@@ -92,27 +93,33 @@ static func _item(node: Dictionary, frame: Transform3D, ext: Dictionary) -> Dict
 		if str(fields.get("kind", "")) == LdItems.DECOR:
 			# A decor's instance sits offset from its volume's centre (LdExport): put it back.
 			centre = frame * LdDecor.box_of(str((fields.get("item", {}) as Dictionary).get("decor", ""))).get_center()
-		elif str(fields.get("kind", "")) == LdItems.SPOT:
-			yaw = float(fields.get("yaw_deg", yaw))
-		fields["yaw_deg"] = fposmod(float(fields.get("yaw_deg", yaw)), 360.0)
+		if fields.has("rot_deg"):
+			fields.erase("yaw_deg")  # the record's own turn, tilt included
+		else:
+			fields["yaw_deg"] = fposmod(float(fields.get("yaw_deg", yaw)), 360.0)
 		return {"pos": centre, "fields": fields}
 	var cut: bool = str(props.get("operation", "0")) == "2"
 	match str(node["type"]):
 		"CSGBox3D":
 			var size: Vector3 = _vector(props.get("size", ""), DEFAULT_BOX) * scale
-			return {"pos": frame.origin, "fields": {"shape": LdShapes.BOX, "size": size, "cut": cut, "yaw_deg": fposmod(yaw, 360.0)}}
+			return {"pos": frame.origin, "fields": {"shape": LdShapes.BOX, "size": size, "cut": cut, "rot_deg": _turn(turn)}}
 		"CSGCylinder3D":
 			var radius: float = _float(props.get("radius", ""), DEFAULT_RADIUS) * scale.x
 			var height: float = _float(props.get("height", ""), DEFAULT_HEIGHT) * scale.y
 			return {"pos": frame.origin, "fields": {"shape": LdShapes.CYLINDER,
-					"size": Vector3(radius * 2.0, height, radius * 2.0), "cut": cut, "yaw_deg": fposmod(yaw, 360.0)}}
+					"size": Vector3(radius * 2.0, height, radius * 2.0), "cut": cut, "rot_deg": _turn(turn)}}
 	var instance: String = node["instance"]
 	if instance != "" and ext.has(instance):
 		var key: String = decor_of(str(ext[instance]))
 		if key != "":
 			var centre: Vector3 = frame * LdDecor.box_of(key).get_center()
-			return {"pos": centre, "fields": {"kind": LdItems.DECOR, "item": {"decor": key}, "yaw_deg": fposmod(yaw, 360.0)}}
+			return {"pos": centre, "fields": {"kind": LdItems.DECOR, "item": {"decor": key}, "rot_deg": _turn(turn)}}
 	return {}
+
+
+## A node's turn (deg) as a request carries it.
+static func _turn(deg: Vector3) -> Dictionary:
+	return {"x": deg.x, "y": deg.y, "z": deg.z}
 
 
 ## The decor whose scene is [param path], or "".

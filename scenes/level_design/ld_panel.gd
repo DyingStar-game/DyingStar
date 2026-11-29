@@ -414,12 +414,12 @@ class PrefabSection extends OverlaySection:
 		for p in prefabs:
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 4)
-			var pick := LdPanel.chip("%s (%d)" % [p.label, p.items.size()], p.uuid == chosen,
+			var pick := LdPanel.chip("%s (%d)" % [LdPrefab.leaf_of(p.label), p.items.size()], p.uuid == chosen,
 					LdTool.MODE_COLOURS[LdTool.Mode.PLACE])
 			pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pick.alignment = HORIZONTAL_ALIGNMENT_LEFT
 			pick.clip_text = true
-			pick.tooltip_text = "%s — %s" % [tr("%%LD_PREFAB_PICK_TIP"), p.owner_name]
+			pick.tooltip_text = "%s — %s — %s" % [tr("%%LD_PREFAB_PICK_TIP"), p.label, p.owner_name]
 			pick.pressed.connect(func() -> void: tool.choose_prefab(p))
 			line.add_child(pick)
 			var arming: bool = _confirm_delete == p.uuid

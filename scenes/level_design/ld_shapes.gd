@@ -36,7 +36,7 @@ const NAME_KEYS: Dictionary = {
 const CUT_NAME_KEY := "%%LD_SHAPE_CUT"
 
 ## Smallest and largest side of a volume (m): a sheet, a hall.
-const MIN_SIDE_M := 0.05
+const MIN_SIDE_M := 0.01
 const MAX_SIDE_M := 200.0
 ## A stair's default riser (m) — what an architect would draw — and the most steps a flight may have.
 const STEP_RISE_M := 0.18
@@ -44,7 +44,7 @@ const MAX_STEPS := 64
 ## A curved wall is drawn in straight segments of at most this many degrees.
 const ARC_STEP_DEG := 7.5
 ## Bounds of the built shapes' extra fields.
-const MIN_WALL_M := 0.05
+const MIN_WALL_M := 0.01
 const MAX_WALL_M := 10.0
 const MIN_ANGLE_DEG := 5.0
 const MAX_ANGLE_DEG := 360.0
@@ -202,3 +202,36 @@ static func wedge_points(size: Vector3) -> PackedVector3Array:
 ## The bounding box of a volume of [param size], in its own frame.
 static func local_aabb(size: Vector3) -> AABB:
 	return AABB(-size * 0.5, size)
+
+
+## The outline on the floor (XZ metres, in [param frame]'s parent) of part [param part] (a parts() entry)
+## placed by [param frame]: a cylinder's circle, a box's hull — true for a tilted one too.
+static func footprint(part: Dictionary, frame: Transform3D) -> PackedVector2Array:
+	var size: Vector3 = part["size"]
+	if str(part["kind"]) != CYLINDER:
+		return hull_xz(frame, Vector3.ZERO, size)
+	var h: Vector3 = size * 0.5
+	var ring := PackedVector2Array()
+	for i in 24:
+		var a: float = TAU * i / 24.0
+		for y in [-h.y, h.y]:
+			var p: Vector3 = frame * Vector3(cos(a) * h.x, y, sin(a) * h.x)
+			ring.append(Vector2(p.x, p.z))
+	var hull: PackedVector2Array = Geometry2D.convex_hull(ring)
+	if hull.size() > 1 and hull[0] == hull[hull.size() - 1]:
+		hull.remove_at(hull.size() - 1)
+	return hull
+
+
+## The outline on the floor (XZ, in [param frame]'s parent's metres) of a box of [param size] centred on
+## [param centre] in [param frame]: the convex hull of its eight corners, so a tilted box draws true.
+static func hull_xz(frame: Transform3D, centre: Vector3, size: Vector3) -> PackedVector2Array:
+	var h: Vector3 = size * 0.5
+	var corners := PackedVector2Array()
+	for i in 8:
+		var c: Vector3 = frame * (centre + Vector3(h.x if i & 1 else -h.x, h.y if i & 2 else -h.y, h.z if i & 4 else -h.z))
+		corners.append(Vector2(c.x, c.z))
+	var hull: PackedVector2Array = Geometry2D.convex_hull(corners)
+	if hull.size() > 1 and hull[0] == hull[hull.size() - 1]:
+		hull.remove_at(hull.size() - 1)
+	return hull

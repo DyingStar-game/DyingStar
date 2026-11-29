@@ -70,7 +70,7 @@ func _refresh() -> void:
 	_mode.text = tr(LdTool.MODE_KEYS[_tool.mode])
 	_shape.text = tr(LdItems.NAME_KEYS[_tool.item_kind]) if _tool.item_kind != "" \
 			else (tr(LdShapes.CUT_NAME_KEY) if _tool.cut else tr(LdShapes.NAME_KEYS[_tool.shape]))
-	_grid.text = "%s %s" % [tr("%%LD_HUD_GRID"), LdFormat.metres(_tool.grid)]
+	_grid.text = "%s %s" % [tr("%%LD_HUD_GRID"), LdFormat.step(_tool.grid)]
 	_swatch.color = LdPalette.colour(_tool.tint)
 	var plan: String = str(_plan_name.call())
 	_plan.text = "%s %s" % [tr("%%LD_HUD_PLAN"), plan if plan != "" else tr("%%LD_HUD_PLAN_AUTO")]
@@ -84,10 +84,12 @@ func _hint_text() -> String:
 	match _tool.mode:
 		LdTool.Mode.NEUTRAL:
 			var aimed := _tool.aimed_volume()
-			var idle: String = tr("%%LD_HINT_NEUTRAL")
+			var idle: String = tr("%%LD_HINT_NEUTRAL" if _tool.gizmo_targets().is_empty() else "%%LD_HINT_GIZMO")
 			return idle if aimed == null else "%s   ·   %s" % [idle, LdFormat.size_text(aimed.size)]
 		LdTool.Mode.MEASURE:
 			return tr("%%LD_HINT_MEASURE")
+		LdTool.Mode.DRAW:
+			return tr("%%LD_HINT_DRAW")
 		LdTool.Mode.PLACE:
 			if not _tool.template.is_empty():
 				return "%s « %s »" % [tr("%%LD_HINT_TEMPLATE"), tr(_tool.template["name"])]
@@ -99,9 +101,13 @@ func _hint_text() -> String:
 			if _tool.item_kind != "":
 				return "%s %s" % [tr("%%LD_HINT_ITEM"), tr(LdItems.NAME_KEYS[_tool.item_kind])]
 			if is_instance_valid(_tool.prefab):
-				return "%s « %s »" % [tr("%%LD_HINT_PREFAB"), _tool.prefab.label]
+				return "%s « %s »" % [tr("%%LD_HINT_PREFAB"), LdPrefab.leaf_of(_tool.prefab.label)]
 			if LdShapes.PRESET_SHAPES.has(_tool.shape) and not _tool.cut:
 				return "%s   ·   %s" % [tr("%%LD_HINT_PRESET"), LdFormat.size_text(_tool.preset_size(_tool.shape))]
+			if _tool.wall_cut_active():
+				return "%s   ·   %s" % [tr("%%LD_HINT_CUT_WALL"), LdFormat.size_text(_tool.wall_cut_volume().get("size", Vector3.ZERO))]
+			if _tool.cut and _tool.gesture_stage() == LdGesture.Stage.IDLE:
+				return tr("%%LD_HINT_CUT")
 			match _tool.gesture_stage():
 				LdGesture.Stage.BASE:
 					return "%s   ·   %s" % [tr("%%LD_HINT_BASE"), LdFormat.size_text(_tool.gesture_size())]

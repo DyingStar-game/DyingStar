@@ -7,6 +7,7 @@ const GATED_ACTIONS: Array[String] = [
 	"delete_prop", "spawn_prop", "stock_ore", "god_mode", "god_mode_speed", "god_mode_land", "ld_teleport",
 	"ld_plan_create", "ld_plan_edit", "ld_plan_delete", "ld_place", "ld_edit", "ld_delete",
 	"ld_edit_many", "ld_delete_many", "ld_array", "ld_undo", "ld_prefab_save", "ld_prefab_place", "ld_prefab_delete",
+	"ld_prefab_folder", "ld_prefab_move", "ld_prefab_folder_rename", "ld_prefab_folder_delete",
 	"ld_import", "ld_plan_duplicate", "ld_plan_move",
 	"ld_goto", "ld_switch", "ld_time", "ld_delete_prop",
 ]

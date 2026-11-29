@@ -175,6 +175,8 @@ const ENTRIES: Dictionary = {
 }
 
 static var _boxes: Dictionary = {}
+## Each decor's collision shapes, read once (shapes_of).
+static var _shape_lists: Dictionary = {}
 
 
 ## A decor key a client sent, or "" when it is none of ENTRIES.
@@ -197,6 +199,41 @@ static func box_of(key: String) -> AABB:
 		model.free()
 	_boxes[key] = box
 	return box
+
+
+## Decor [param key]'s own collision, read off its scene (never instanced): [{shape, transform (from
+## the model's origin)}] — the walls, shelves and doors the game gives it, not its triggers (an Area3D's
+## shapes). Empty for a bare model (a .glb) or a scene with none.
+static func shapes_of(key: String) -> Array:
+	if _shape_lists.has(key):
+		return _shape_lists[key]
+	var out: Array = []
+	var path: String = str(ENTRIES.get(key, {}).get("scene", ""))
+	var scene: PackedScene = load(path) as PackedScene if path.get_extension() == "tscn" else null
+	if scene != null:
+		var scratch := Node3D.new()
+		inert_copy(scene, scratch, Transform3D.IDENTITY, 0, {}, out)
+		scratch.free()
+	_shape_lists[key] = out
+	return out
+
+
+## CLIENT and SERVER: decor [param key]'s collision under [param volume] — its scene's own shapes, moved
+## as its model is (centred on the volume); one box of the volume's size when it has none. Returns the
+## nodes made.
+static func add_collision(volume: CollisionObject3D, key: String, size: Vector3) -> Array[Node]:
+	var own: Array = shapes_of(key)
+	if own.is_empty():
+		return LdGeometry.add_shapes(volume, [{"kind": LdShapes.BOX, "size": size, "origin": Vector3.ZERO}])
+	var made: Array[Node] = []
+	var offset := Transform3D(Basis(), -box_of(key).get_center())
+	for entry: Dictionary in own:
+		var node := CollisionShape3D.new()
+		node.shape = entry["shape"]
+		node.transform = offset * (entry["transform"] as Transform3D)
+		volume.add_child(node)
+		made.append(node)
+	return made
 
 
 ## The size of decor [param key]'s volume.
@@ -259,7 +296,7 @@ static func _pose(model: Node3D, pose: String) -> void:
 ## [param overrides]: {path inside this scene: {property: value}}. Returns how many meshes were copied.
 ## Also draws the library's pictures.
 static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, depth: int,
-		overrides: Dictionary = {}) -> int:
+		overrides: Dictionary = {}, shapes: Variant = null, in_area: bool = false) -> int:
 	if depth > 4:
 		return 0
 	var state: SceneState = packed.get_state()
@@ -271,6 +308,7 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 	for key: String in overrides:
 		changes[key] = (changes.get(key, {}) as Dictionary).merged(overrides[key], true)
 	var xforms: Dictionary = {}  # node path -> its transform from the scene's root
+	var areas: Dictionary = {}  # node path -> whether it stands in an Area3D (a door's trigger, not a wall)
 	var count := 0
 	for i in state.get_node_count():
 		var path: String = _path(state.get_node_path(i))
@@ -286,6 +324,11 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 		if i > 0:
 			here = (xforms.get(_path(state.get_node_path(i, true)), Transform3D.IDENTITY) as Transform3D) * local
 		xforms[path] = here
+		var parent_path: String = _path(state.get_node_path(i, true)) if i > 0 else ""
+		var inside: bool = bool(areas.get(parent_path, in_area)) or state.get_node_type(i) == &"Area3D"
+		areas[path] = inside
+		if shapes is Array and not inside and props.get(&"shape") is Shape3D and not bool(props.get(&"disabled", false)):
+			(shapes as Array).append({"shape": props[&"shape"], "transform": base * here})
 		if not bool(props.get(&"visible", true)):
 			continue
 		var mesh: Mesh = props.get(&"mesh") as Mesh
@@ -305,7 +348,7 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 			for key: String in changes:
 				if key.begins_with(path + "/"):
 					below[key.substr(path.length() + 1)] = changes[key]
-			count += inert_copy(inner, parent, base * here, depth + 1, below)
+			count += inert_copy(inner, parent, base * here, depth + 1, below, shapes, inside)
 	return count
 
 

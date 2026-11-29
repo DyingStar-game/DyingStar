@@ -22,13 +22,16 @@ const RULER := "ruler"
 const GRAVITY := "gravity"
 ## A model of the project put down as it is (LdDecor: item.decor names it), sized by its model.
 const DECOR := "decor"
+## A pencil stroke drawn on a wall or the floor (the tool's DRAW function): item.points, relative to the
+## volume, item.normal (the face it was drawn on), item.tint (LdPalette) and item.width (m).
+const NOTE := "note"
 ## Every kind, in the order the wheel and the panel show them.
-const ALL: Array[String] = [LAMP, SPOT, SWITCH, MARKER, RULER, GRAVITY, DECOR]
+const ALL: Array[String] = [LAMP, SPOT, SWITCH, MARKER, RULER, GRAVITY, DECOR, NOTE]
 ## The kinds put down in one click; the others are drawn (a ruler: two clicks, a zone: stretched).
 const ONE_CLICK: Array[String] = [LAMP, SPOT, SWITCH, MARKER, DECOR]
 const NAME_KEYS: Dictionary = {
 	LAMP: "%%LD_ITEM_LAMP", SPOT: "%%LD_ITEM_SPOT", SWITCH: "%%LD_ITEM_SWITCH", MARKER: "%%LD_ITEM_MARKER",
-	RULER: "%%LD_ITEM_RULER", GRAVITY: "%%LD_ITEM_GRAVITY", DECOR: "%%LD_ITEM_DECOR",
+	RULER: "%%LD_ITEM_RULER", GRAVITY: "%%LD_ITEM_GRAVITY", DECOR: "%%LD_ITEM_DECOR", NOTE: "%%LD_ITEM_NOTE",
 }
 ## The size each fixed-size kind occupies (m): what the beam aims at, and what is outlined. A gravity zone
 ## has its own size; a ruler is two small knobs.
@@ -51,6 +54,11 @@ const GRAVITY_COLOUR := Color(0.45, 0.6, 1.0)
 ## Longest ruler (m) and strongest gravity (m/s^2).
 const MAX_RULER_M := 500.0
 const MAX_GRAVITY := 30.0
+## A stroke's most points, farthest point from its origin (m), and its width bounds (m).
+const MAX_NOTE_POINTS := 400
+const MAX_NOTE_M := 60.0
+const NOTE_WIDTH_M := Vector2(0.01, 0.3)
+const DEFAULT_NOTE_WIDTH_M := 0.03
 ## Settings bounds.
 const MAX_RANGE_M := 60.0
 const MAX_ENERGY := 16.0
@@ -73,6 +81,8 @@ static func clamp_item(kind: String, raw: Variant) -> Dictionary:
 	if kind == "":
 		return {}
 	var src: Dictionary = raw if raw is Dictionary else {}
+	if kind == NOTE:
+		return clamp_note(src)
 	var out: Dictionary = DEFAULT_ITEM.duplicate()
 	out["range"] = clampf(_num(src.get("range"), out["range"]), 0.5, MAX_RANGE_M)
 	out["energy"] = clampf(_num(src.get("energy"), out["energy"]), 0.0, MAX_ENERGY)
@@ -102,6 +112,46 @@ static func clamp_item(kind: String, raw: Variant) -> Dictionary:
 	return out
 
 
+## A stroke from anything sent: at most MAX_NOTE_POINTS finite points within MAX_NOTE_M of its origin
+## (each [x, y, z] on the millimetre), a unit normal, a palette colour, a width within bounds.
+static func clamp_note(src: Dictionary) -> Dictionary:
+	var points: Array = []
+	var raw_points: Variant = src.get("points", [])
+	if raw_points is Array:
+		for raw in (raw_points as Array).slice(0, MAX_NOTE_POINTS):
+			var p: Variant = LdRules._vec(raw)
+			if p != null and (p as Vector3).length() <= MAX_NOTE_M:
+				var v: Vector3 = (p as Vector3).snapped(Vector3.ONE * 0.001)
+				points.append([v.x, v.y, v.z])
+	var n: Variant = LdRules._vec(src.get("normal"))
+	var normal: Vector3 = (n as Vector3).normalized() if n != null and (n as Vector3).length() > 0.01 else Vector3.UP
+	var width: float = clampf(_num(src.get("width"), DEFAULT_NOTE_WIDTH_M), NOTE_WIDTH_M.x, NOTE_WIDTH_M.y)
+	return {"points": points, "normal": [normal.x, normal.y, normal.z], "tint": LdPalette.clamp_index(src.get("tint", 1)),
+			"width": snappedf(width, 0.001)}
+
+
+## A stroke's points, relative to its volume.
+static func note_points(item: Dictionary) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for raw in item.get("points", []):
+		var p: Variant = LdRules._vec(raw)
+		if p != null:
+			out.append(p)
+	return out
+
+
+## The box a stroke fills, relative to its volume: its points, grown by its width (never thinner than
+## a few centimetres, so the beam can find it).
+static func note_box(item: Dictionary) -> AABB:
+	var points: PackedVector3Array = note_points(item)
+	if points.is_empty():
+		return AABB(Vector3(-0.05, -0.05, -0.05), Vector3.ONE * 0.1)
+	var box := AABB(points[0], Vector3.ZERO)
+	for p in points:
+		box = box.expand(p)
+	return box.grow(maxf(float(item.get("width", DEFAULT_NOTE_WIDTH_M)), 0.04))
+
+
 ## The size an object of [param kind] with [param item] occupies: its kind's, or its model's (a decor);
 ## [param fallback] for the sized ones (a gravity zone).
 static func size_of(kind: String, item: Dictionary, fallback: Vector3) -> Vector3:
@@ -123,6 +173,9 @@ static func clean_circuit(value: Variant) -> String:
 ## What an object is made of, for the aim and the outline: one box of its kind's size; a ruler, a knob at
 ## each end and one in the middle.
 static func parts(kind: String, size: Vector3, item: Dictionary = {}) -> Array[Dictionary]:
+	if kind == NOTE:
+		var nb: AABB = note_box(item)
+		return [{"kind": LdShapes.BOX, "size": nb.size, "origin": nb.get_center()}]
 	var box: Vector3 = SIZES.get(kind, size)
 	if kind == RULER:
 		var end: Vector3 = ruler_end(item)
@@ -137,6 +190,8 @@ static func bounds(kind: String, size: Vector3, item: Dictionary = {}) -> AABB:
 	if kind == RULER:
 		var end: Vector3 = ruler_end(item)
 		return AABB(Vector3.ZERO, Vector3.ZERO).expand(end).grow(0.1)
+	if kind == NOTE:
+		return note_box(item)
 	return LdShapes.local_aabb(SIZES.get(kind, size))
 
 
@@ -167,7 +222,7 @@ static func icon_of(kind: String, item: Dictionary) -> String:
 	match kind:
 		MARKER:
 			return "marker_" + str(item.get("marker", "spawn"))
-		DECOR:
+		DECOR, NOTE:
 			return ""
 	return "item_" + kind
 
@@ -183,7 +238,15 @@ static func icon_colour(kind: String, item: Dictionary) -> Color:
 			return GRAVITY_COLOUR
 		LAMP, SPOT:
 			return Color.html(str(item.get("colour", "#ffe2b8")))
+		NOTE:
+			return note_colour(item)
 	return Color(0.92, 0.94, 0.97)
+
+
+## A stroke's ink: its palette colour, the bare grid's white drawn as a dark pencil.
+static func note_colour(item: Dictionary) -> Color:
+	var index: int = LdPalette.clamp_index(item.get("tint", 1))
+	return Color(0.12, 0.12, 0.14) if index == 0 else LdPalette.colour(index)
 
 
 ## CLIENT: the object's icon over it — the same size on screen whatever the distance, read up to
@@ -253,14 +316,18 @@ static func build(volume: LdVolume, server: bool, circuit_on: bool) -> Array[Nod
 				made.append_array(_build_ruler(volume, ruler_end(item)))
 		GRAVITY:
 			made.append_array(_build_gravity(volume, server, float(item.get("gravity", 1.62))))
+		NOTE:
+			if not server:
+				made.append(build_note(volume, item))
 		DECOR:
 			# The model is only seen: the server keeps the box of collision below and no meshes.
 			var model: Node3D = null if server else LdDecor.instance(str(item.get("decor", "")))
 			if model != null:
 				volume.add_child(model)
 				made.append(model)
-			# One box of collision, on both sides: walked on, and the footsteps read it.
-			made.append_array(LdGeometry.add_shapes(volume, [{"kind": LdShapes.BOX, "size": volume.size, "origin": Vector3.ZERO}]))
+			# Its own collision (the game's walls and shelves of it), on both sides: walked on, and the
+			# footsteps read it; one box of its size for a bare model.
+			made.append_array(LdDecor.add_collision(volume, str(item.get("decor", "")), volume.size))
 		SWITCH:
 			var plate := MeshInstance3D.new()
 			var box := BoxMesh.new()
@@ -284,6 +351,34 @@ static func build(volume: LdVolume, server: bool, circuit_on: bool) -> Array[Nod
 			volume.add_child(touch)
 			made.append(touch)
 	return made
+
+
+## CLIENT: a stroke as a flat ribbon lying on the face it was drawn on, in its ink, unlit, seen from both
+## sides and casting no shadow.
+static func build_note(parent: Node3D, item: Dictionary) -> MeshInstance3D:
+	var points: PackedVector3Array = note_points(item)
+	var n: Variant = LdRules._vec(item.get("normal"))
+	var normal: Vector3 = (n as Vector3) if n != null else Vector3.UP
+	var half: float = float(item.get("width", DEFAULT_NOTE_WIDTH_M)) * 0.5
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	material.albedo_color = note_colour(item)
+	var mesh := ImmediateMesh.new()
+	if points.size() >= 2:
+		mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP, material)
+		for i in points.size():
+			var along: Vector3 = points[mini(i + 1, points.size() - 1)] - points[maxi(i - 1, 0)]
+			var side: Vector3 = along.cross(normal)
+			side = side.normalized() * half if side.length_squared() > 1e-10 else Vector3.ZERO
+			mesh.surface_add_vertex(points[i] + side)
+			mesh.surface_add_vertex(points[i] - side)
+		mesh.surface_end()
+	var line := MeshInstance3D.new()
+	line.mesh = mesh
+	line.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(line)
+	return line
 
 
 static func _build_marker(volume: LdVolume, marker: String) -> Array[Node]:

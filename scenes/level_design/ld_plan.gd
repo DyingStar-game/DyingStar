@@ -147,7 +147,7 @@ func _refresh_cuts() -> void:
 		all.append(volume)
 		entries.append({
 			"id": all.size() - 1,
-			"aabb": LdCutters.plan_aabb(volume.position, volume.yaw_deg(), volume.bounds()),
+			"aabb": LdCutters.plan_aabb(volume.position, volume.basis, volume.bounds()),
 			"cut": volume.cut,
 		})
 	var cut_by: Dictionary = LdCutters.affected(entries)

@@ -16,6 +16,7 @@ const KEYS: Dictionary = {
 	"too_far": "%%LD_REFUSED_TOO_FAR",
 	"not_found": "%%LD_REFUSED_NOT_FOUND",
 	"nothing_to_undo": "%%LD_REFUSED_NOTHING_TO_UNDO",
+	"not_empty": "%%LD_REFUSED_NOT_EMPTY",
 }
 ## The key of a reason nobody listed (a newer server): still a sentence, never a raw code.
 const UNKNOWN_KEY := "%%LD_REFUSED"
