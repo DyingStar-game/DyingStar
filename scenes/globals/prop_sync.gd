@@ -252,8 +252,9 @@ func _parked_tick() -> bool:
 func _physics_process(_delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
-	if uuid == "" or not server_publishes_pose:
-		return  # not networked yet (an in-scene placeholder), or a pose the server must never publish
+	if not server_publishes_pose:
+		set_physics_process(false)
+		return  # a pose the server must never publish (a prop with no uuid yet parks below, see _parks)
 	var host := _body()
 	if host == null:
 		return
