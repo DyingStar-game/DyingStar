@@ -488,6 +488,10 @@ const MINING_TOOL_KEY: String = "mining_tool"
 ## a client mirrors it from MINING_TOOL_KEY.
 var owns_mining_tool: bool = false
 
+## SERVER: where the player left from to visit the level designers' sandbox — {} when they are not away
+## (LdTravel). Replicated and persisted as LdTravel.RETURN_KEY, read back at login (Server.create_player).
+var ld_return: Dictionary = {}
+
 ## CLIENT: the 3D screen (its owner, ScreenTarget) the player is using — last pointed at with the
 ## crosshair and still within reach — or null. Written only by set_screen_in_use (PlayerClient).
 var screen_in_use: Node3D = null

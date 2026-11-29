@@ -8,8 +8,12 @@ extends GutTest
 const KEYBOARD_ONLY : Array[String] = [
 	"toggle_services", "datapad_missions",
 	"toggle_chat", "write_in_chat", "toggle_speaker", "toggle_microphone", "voice_push_to_talk", "game_record", "screenshot",
-	"screenshot_debug", "bug_report", "spawn_wheel", "god_mode", "god_mode_land", "zapette", "debug_time_forward", "debug_time_back",
-	"debug_toggle_moon_lights", "debug_isolate_light", "debug_light_probe", "toggle_debug", "walk_speed_up", "walk_speed_down",
+	"screenshot_debug", "bug_report", "spawn_wheel", "god_mode", "god_mode_land", "zapette", "ld_teleport",
+	# The level designers' zapette: a mouse-and-keyboard tool (LdTool).
+	"ld_wheel", "ld_undo", "ld_map", "ld_library", "ld_grid_cycle", "ld_rotate", "ld_remove", "ld_push", "ld_pull",
+	"debug_time_forward", "debug_time_back",
+	"debug_toggle_moon_lights", "debug_isolate_light", "debug_light_probe", "debug_light_watch", "toggle_debug",
+	"walk_speed_up", "walk_speed_down",
 	"vehicle_reset", "vehicle_horn_special", "vehicle_speed_limiter", "vehicle_cruise_control", "vehicle_limiter_up",
 	"vehicle_limiter_down", "eva_stabilize", "star_map_menu",
 	# The ship's twins of the keyboard-only truck keys above, and its brake (the EVA's is keyboard-only too).

@@ -247,6 +247,8 @@ func dispatch_horizon_message(message: Dictionary):
 				#  Ok let's go, unpause to begin simulation
 				# get_tree().paused = false
 				print("All initial objects loaded, starting simulation.")
+				# What the server makes for itself, now that it knows what Horizon holds (LdSandbox).
+				NetworkOrchestrator.network_agent.initial_objects_loaded()
 			"freeze_object":
 				# freeze object in place (in case server split)
 				NetworkOrchestrator.network_agent.freeze_object(message)

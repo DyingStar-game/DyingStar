@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://scenes/level_design/materials/ld_grid.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" uid="uid://xnj7w7sh3s56" path="res://assets/textures/prototype-texture-with-size.png" id="2_grid"]
+
+[resource]
+resource_name = "mat_metal_ld_grid"
+render_priority = 0
+shader = ExtResource("1_shader")
+shader_parameter/grid_texture = ExtResource("2_grid")

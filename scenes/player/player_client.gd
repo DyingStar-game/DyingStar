@@ -191,6 +191,8 @@ var _bed_pending: bool = false
 var _posture_known: bool = false
 ## Dev probe of the lamps lighting the point under the crosshair (owner only, setup).
 var _light_probe: LightProbe = null
+## Dev: the lighting recorder (debug_light_watch, Alt+O): every change between two presses, in the log.
+var _light_watch: LightWatch = null
 var _step_last_sample: AudioStream = null  # last footstep played, so the library avoids repeating it
 var _last_stow_action: String = ""         # last "stow:<n>" applied (events repeat until they change)
 var _surface_family: StringName = &""      # ground under our feet, sampled in the physics frame
@@ -212,6 +214,9 @@ var _hold_said_ms: int = 0
 var _last_tap_sound: AudioStream = null  # never the same tap sound twice running
 var _last_seat_action: String = ""  # last "seat:/unseat:" seen (sit pose + optimistic-entry revert)
 var _last_vault_action: String = ""  # last "vault:<key>:<n>" seen, so a re-broadcast isn't re-triggered
+var _last_ld_action: String = ""  # last "ld:<reason>:<n>" seen (a refused level-design request)
+## The level designers' kit (LdClient), or null where the level-design tool is off.
+var _ld: LdClient = null
 ## OWNER: the server walks us back ("retreat:on|off:<n>", PlayerServer.retreat): the last one seen, and while it
 ## lasts, the animation follows the body's motion rather than our keys (which ask for nothing). Until when (ms): the
 ## "off" is one replicated action among others and may be overwritten, so it ends on its own past the longest walk.
@@ -375,6 +380,11 @@ func setup() -> void:
 	_light_probe.name = "LightProbe"
 	_light_probe.show_line = _flash_prompt
 	player.add_child(_light_probe)
+	# Dev: a recording of every lighting change between two presses, for a flicker (debug_light_watch).
+	_light_watch = LightWatch.new()
+	_light_watch.name = "LightWatch"
+	_light_watch.show_line = _flash_prompt
+	player.add_child(_light_watch)
 	# Dev: what "Locate on the chart" was given and where the chart went (debug_locate_probe, Alt+B).
 	LocateProbe.register_action()
 
@@ -500,6 +510,13 @@ func setup() -> void:
 				player.puppet.get_node_or_null("CharacterAnimator"), func() -> Dictionary: return _surface_info,
 				_driven_vehicle, _star_map)]:
 			_screens_root().add_child(panel.setup(can_take_pointer, _menu_open))
+		# The level designers' kit (LdClient): the zapette, its wheel, strip and panel — only ever usable in
+		# the sandbox with the role, and not built at all where the level-design tool is off (prod).
+		if Globals.is_dev_tool_enabled(LdRules.TOOL):
+			_ld = LdClient.new()
+			_ld.name = "LdClient"
+			player.add_child(_ld)
+			_ld.setup(player, player.camera, player.get_node("UserInterface"), can_take_pointer, _menu_open)
 		# Play hints (left, under the chat): the keys of the moment, each gone once learnt. Steps aside for
 		# the graphics panel.
 		var hints := PlayHintsPanel.new()
@@ -1628,14 +1645,22 @@ func _unhandled_input(event: InputEvent) -> void:
 		# the state we want, the server lights the torch with it.
 		player.client_send_action_to_server({"action": "torch_uv", "on": not player.torch_uv})
 
-	if InputCombo.pressed(event, "god_mode") and Globals.is_dev_tool_enabled("god_mode"):
+	# A level designer keeps the free flight in the sandbox where the build turned it off (LdRules).
+	if InputCombo.pressed(event, "god_mode") \
+			and (Globals.is_dev_tool_enabled("god_mode") or (_ld != null and _ld.can_build())):
 		# God mode (dev free-flight): ask for the state we want — not a bare toggle, so a missed message
 		# cannot leave us flipping the wrong way for ever. The server applies it and flies the body
 		# (movement is server-authoritative). Sits before the walk guard so it works in any state.
 		_god_mode = not _god_mode
 		player.client_send_action_to_server({"action": "god_mode", "on": _god_mode})
 
-	if _in_god_mode() and InputCombo.pressed(event, "god_mode_land") and GOD_MODE.landing_body(player) != null:
+	if InputCombo.pressed(event, "ld_teleport") and Globals.is_dev_tool_enabled(LdRules.TOOL):
+		# To the level designers' sandbox, or back from it (LdTravel): the server decides which, and says
+		# why if it refuses. Anyone may visit; sits before the walk guard so a refusal is still explained.
+		player.client_send_action_to_server({"action": "ld_teleport"})
+
+	if _in_god_mode() and InputCombo.pressed(event, "god_mode_land") \
+			and (GOD_MODE.landing_body(player) != null or LdSandbox.holding(player)):
 		# Land on the ground right under us: the server finds it and ends the flight. Asked only where the
 		# server will land us too (the same GodMode.landing_body): in open space it would refuse, and we
 		# would believe the flight over while it went on.
@@ -2090,7 +2115,8 @@ func _on_emote_selected(key) -> void:
 ## move the mouse to reach its items (see _process). One check for both wheels (DRY).
 func _any_wheel_open() -> bool:
 	return (player._spawn_wheel != null and player._spawn_wheel.visible) \
-		or (player._emote_wheel != null and player._emote_wheel.visible)
+		or (player._emote_wheel != null and player._emote_wheel.visible) \
+		or (_ld != null and _ld.wheel_open())
 
 
 ## Who owns the cursor: the game (captured, drives the camera) or a panel on top of it (visible, drives
@@ -2159,6 +2185,9 @@ func _handle_dev_toggles(event: InputEvent) -> void:
 	if (InputCombo.pressed(event, "debug_light_probe")
 			and Globals.is_dev_tool_enabled("debug_light_probe") and _light_probe != null):
 		_light_probe.ask()
+	if (InputCombo.pressed(event, "debug_light_watch")
+			and Globals.is_dev_tool_enabled("debug_light_watch") and _light_watch != null):
+		_light_watch.toggle()
 
 	# Debug panels on the HUD, persisted so the settings menu stays in sync with the key; the panel
 	# follows the setting's signal (DevOverlay).
@@ -2292,7 +2321,8 @@ func _bug_report_place() -> Dictionary:
 ## box has the keyboard.
 func _modal_open() -> bool:
 	return _menu_open() or _any_wheel_open() or _chat_writing() or _star_map_open() or _help_open() or _services_open() \
-			or (_places != null and _places.is_open()) or Screenshot.bug_reporter.is_open()
+			or (_places != null and _places.is_open()) or Screenshot.bug_reporter.is_open() \
+			or (_ld != null and _ld.prompt_open())
 
 ## The play hints of our own situations (see PlayHints): on foot, floating, at the wheel or a passenger,
 ## carrying, the drill out. Each is a plain state of ours, asked by the panel a few times a second.
@@ -2995,6 +3025,11 @@ func client_channel_data_update(data: Dictionary) -> void:
 			player.vault_key = action  # "vault:<key>:<height>:<n>" -> the animator plays the matching climb clip
 			if _sfx_live:  # not the spawn snapshot: someone really vaulted -> the per-type sound
 				_play_vault_sfx(action.split(":")[1])
+		elif action.begins_with("ld:") and action != _last_ld_action:
+			_last_ld_action = action
+			# The server refused one of OUR level-design requests: say why. Not on the spawn snapshot.
+			if not player.remote_player and _sfx_live:
+				_push_notice(tr(LdNotices.key_of(action)))
 	_sfx_live = true  # from now on, replicated changes are real events → they get their sound
 	if data.has("stance"):
 		var stance := int(data["stance"])

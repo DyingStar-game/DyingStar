@@ -108,6 +108,11 @@ func _update_sun(delta: float) -> void:
 	if to_star.length_squared() < 0.0001:
 		return
 	to_star = to_star.normalized()
+	# In the level designers' sandbox the sun is the sandbox's: its hour, set for everyone in it.
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	if sandbox != null:
+		_stage_sun(sandbox.staged_sun())
+		return
 	star_direction = to_star
 	# Stabilised up (centre planet -> player): reject a momentary gravity-area glitch, follow real motion.
 	# The SKY's up, the planet's radial, not the body's: aboard a ship the body is held by the ship's own
@@ -174,6 +179,23 @@ func _update_sun(delta: float) -> void:
 		light_color = star_tint(extinction)
 		light_energy = final_energy
 	_apply_shadow_distance()
+
+## The sun as a stage sets it ({to_sun, strength, up}, world frame: LdSandbox.staged_sun): no air to
+## cross, a warmer light low on the horizon, gone at night.
+func _stage_sun(stage: Dictionary) -> void:
+	var to_sun: Vector3 = stage["to_sun"]
+	var strength: float = float(stage["strength"])
+	star_direction = to_sun
+	settled = true
+	visible = strength > 0.001
+	if visible:
+		global_transform = Transform3D(
+			aim_basis(to_sun, stage["up"], player.global_transform.basis.x), player.global_position)
+		var low: float = 1.0 - clampf(to_sun.dot(stage["up"]) * 3.0, 0.0, 1.0)
+		light_color = Color(1.0, lerpf(1.0, 0.72, low), lerpf(1.0, 0.5, low))
+		light_energy = sun_energy * strength
+	_apply_shadow_distance()
+
 
 ## Where the camera is (else the player), how far underground: hands the sky's share to the atmosphere when it
 ## changes.

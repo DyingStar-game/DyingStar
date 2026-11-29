@@ -49,6 +49,9 @@ func setup(camera: Camera3D, player: Node) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera == null:
 		return
+	if LdSandbox.holding(_player):
+		set_active(false)
+		return  # in the level designers' sandbox the same key brings out their own zapette (LdClient)
 	# The "zapette" action toggles the tool on/off (remappable in the settings; default key 2).
 	if event.is_action_pressed("zapette"):
 		set_active(not _active)

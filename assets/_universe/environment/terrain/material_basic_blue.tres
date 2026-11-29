@@ -3,5 +3,6 @@
 [ext_resource type="Texture2D" uid="uid://xnj7w7sh3s56" path="res://assets/textures/prototype-texture-with-size.png" id="1_2kovh"]
 
 [resource]
+resource_name = "mat_metal_prototype_grid"
 albedo_texture = ExtResource("1_2kovh")
 uv1_triplanar = true

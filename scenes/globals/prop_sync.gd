@@ -27,6 +27,10 @@ signal hs_server_prop_delete
 ## which are smoothed by NetInterpolator, those steps show as a visible judder. Never applied while the
 ## host rides a Player / Vehicle: ride_pin holds that constant local pose itself.
 @export var smooth_transform: bool = false
+## Server: replicate the host's pose when it changes (on by default). Off for a place whose server node
+## stands at the origin of its own physics world while its true position is data (LdSandbox): published,
+## that origin would move it — and everything it holds — to the universe's origin, into the star.
+@export var server_publishes_pose: bool = true
 
 var uuid: String = ""
 
@@ -104,7 +108,7 @@ func _enter_tree() -> void:
 		server_reparenting = false
 		# Re-arm the tick: the body just changed parent, so it may now be carried or bed-loaded and
 		# must replicate every frame again even if the sleep gate below had silenced it.
-		set_physics_process(true)
+		set_physics_process(server_publishes_pose)
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
@@ -114,6 +118,7 @@ func _ready() -> void:
 	# frame is measurable in the profiler.
 	if GameOrchestrator.is_server():
 		set_process(false)
+		set_physics_process(server_publishes_pose)
 	else:
 		set_physics_process(false)
 		_client_refresh_process()
@@ -129,7 +134,7 @@ func _ready() -> void:
 		# So the carry pickup can resolve this prop by uuid (the client sends what it aims at).
 		body.add_to_group("carriable")
 	# Server: stop ticking while the host sleeps (see _on_host_sleeping_state_changed).
-	if GameOrchestrator.is_server() and body is RigidBody3D:
+	if GameOrchestrator.is_server() and body is RigidBody3D and server_publishes_pose:
 		body.sleeping_state_changed.connect(_on_host_sleeping_state_changed)
 	# Created already under a vehicle (cargo loaded before we arrived): ride it (KINEMATIC).
 	PropNet.apply_ride_freeze_mode(body)
@@ -247,6 +252,8 @@ func _parked_tick() -> bool:
 func _physics_process(_delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
+	if uuid == "" or not server_publishes_pose:
+		return  # not networked yet (an in-scene placeholder), or a pose the server must never publish
 	var host := _body()
 	if host == null:
 		return
