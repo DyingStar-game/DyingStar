@@ -118,6 +118,32 @@ func test_a_tab_is_marked_while_its_channel_has_unread_messages() -> void:
 	assert_null(_chat._tab_buttons[0].icon, "All shows everything")
 
 
+## The tabs and the channel menu list the same channels, in the same order (playtest 2026-11-29: Squad
+## had a tab and no menu entry, Region a menu entry and no tab).
+func test_the_tabs_and_the_menu_list_the_same_channels() -> void:
+	assert_eq(DirectChat.FILTERS[0], DirectChat.FILTER_ALL, "All first, a tab only: nothing is written to All")
+	assert_eq(DirectChat.FILTERS.slice(1), ChatChannel.POSTABLE, "then every channel written to")
+	var menu: Array[int] = []
+	for at: int in _chat.channel_selector.item_count:
+		menu.append(_chat.channel_selector.get_item_id(at))
+	assert_eq(menu, ChatChannel.POSTABLE, "the menu: the same channels, the same order")
+	assert_false(ChatChannel.ChannelE.REGION in ChatChannel.POSTABLE, "no region topic on the broker")
+
+
+## A channel the player cannot write to (no squad here) keeps its tab, faded, saying why; opening it says
+## nothing typed will go there, instead of writing on the last channel without a word.
+func test_a_channel_not_open_to_the_player_says_why() -> void:
+	var squad: int = DirectChat.FILTERS.find(ChatChannel.ChannelE.GROUP)
+	assert_false(ChatChannel.ChannelE.GROUP in ChatNetwork.active_channels(), "no squad in a test")
+	assert_lt(_chat._tab_buttons[squad].self_modulate.a, 1.0, "faded")
+	assert_eq(_chat._tab_buttons[squad].tooltip_text, tr("%%CHAT_NO_GROUP"))
+	assert_eq(_chat._tab_buttons[0].self_modulate.a, 1.0, "All is always open")
+	_chat.select_filter(squad)
+	assert_ne(_chat.channel_selector.get_selected_id(), ChatChannel.ChannelE.GROUP)
+	assert_string_contains(_chat.output_field.get_parsed_text(), tr("%%CHAT_NO_GROUP"))
+	assert_ne(tr("%%CHAT_NO_GROUP"), "%%CHAT_NO_GROUP", "translated")
+
+
 func test_only_a_message_not_shown_marks_tabs() -> void:
 	var general: int = ChatChannel.ChannelE.GENERAL
 	assert_eq(DirectChat.tabs_marked_by(general, DirectChat.FILTER_ALL), [] as Array[int])

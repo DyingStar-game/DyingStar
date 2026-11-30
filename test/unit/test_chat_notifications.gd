@@ -34,6 +34,16 @@ func test_a_friend_request_names_the_requester() -> void:
 	assert_false(text.contains("%s"), "no unreplaced placeholder left: %s" % text)
 
 
+## groups.service.ts sends `group_invitation_received` (data.fromPlayerId, data.groupName): it used to
+## send nothing at all, the invitation only showed in the DataPad (playtest 2026-11-28).
+func test_a_squad_invitation_names_who_invites_and_the_squad() -> void:
+	var text: String = CHAT_NETWORK.notification_text(envelope("group_invitation_received",
+			{"fromPlayerId": SENDER, "groupName": "Les Ninjas", "groupId": "g", "invitationId": 3}), NAMES)
+	assert_true(text.contains("Alice"), "who invites: %s" % text)
+	assert_true(text.contains("Les Ninjas"), "to which squad: %s" % text)
+	assert_false(text.contains("%s"), "no unreplaced placeholder left: %s" % text)
+
+
 func test_an_accepted_request_names_who_accepted() -> void:
 	var text: String = CHAT_NETWORK.notification_text(
 			envelope("friend_request_accepted", {"playerId": SENDER}), NAMES)

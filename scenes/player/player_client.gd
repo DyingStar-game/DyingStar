@@ -1599,6 +1599,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		if written != "":
 			_flash_prompt(written)
 		return
+	# The debug panel shows over the DataPad and the chart too, so its key works there as well: it was
+	# read with the dev keys, below the guard, and could not hide the panel the DataPad was open on
+	# (playtest 2026-11-29). A field of the DataPad being typed in has had the key already. Persisted, so
+	# the settings menu stays in sync with the key; the panel follows the setting's signal (DevOverlay).
+	if InputCombo.pressed(event, "toggle_debug"):
+		SettingsManager.debug.set_on(&"show_debug", not SettingsManager.debug.is_on(&"show_debug"))
 	if _star_map_open() or _services_open(): return
 	# Leave the seat we occupy (driver or passenger) with Y. We only ASK: the server owns the gate
 	# (the seat's door must be open — open it first by looking at its handle) and we stand up when it
@@ -2188,11 +2194,6 @@ func _handle_dev_toggles(event: InputEvent) -> void:
 	if (InputCombo.pressed(event, "debug_light_watch")
 			and Globals.is_dev_tool_enabled("debug_light_watch") and _light_watch != null):
 		_light_watch.toggle()
-
-	# Debug panels on the HUD, persisted so the settings menu stays in sync with the key; the panel
-	# follows the setting's signal (DevOverlay).
-	if InputCombo.pressed(event, "toggle_debug"):
-		SettingsManager.debug.set_on(&"show_debug", not SettingsManager.debug.is_on(&"show_debug"))
 
 
 ## Open/confirm the radial wheels: emote on T, spawn on Alt+T. Called before the wheel lock in
@@ -3380,6 +3381,9 @@ func _on_notification(envelope: Dictionary) -> void:
 	# A mission's news changed it on the service: the DataPad, open on it, reads it again.
 	if str(envelope.get("type", "")).begins_with("mission."):
 		PlayerServices.changed.emit("missions")
+	# A squad's news (an invitation): the DataPad's squad page and the chat's Squad channel read it again.
+	if str(envelope.get("type", "")).begins_with("group_"):
+		PlayerServices.changed.emit("groups")
 
 
 
@@ -3513,6 +3517,10 @@ func _on_notification_clicked(envelope: Dictionary) -> void:
 		if mission_id != "":
 			_wrist.open_with(_services.open_mission.bind(mission_id))
 			return
+	if type == "group_invitation_received":
+		# Social › Squad › Invitations, where it is accepted or declined.
+		_wrist.open_with(_services.open_app_at.bind("social", 1, 1))
+		return
 	var segment: int = -1
 	match type:
 		"friend_request_received":

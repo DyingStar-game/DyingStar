@@ -129,6 +129,10 @@ const bool nova_on = false;
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
 uniform sampler2DArray nova_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray nova_normal : filter_linear_mipmap_anisotropic, repeat_enable;
+// The grounds' normal maps are OpenGL (+Y = image top) while a projection plane's v axis runs down the
+// image: their green is flipped when read, as planet_surface.gdshader does. Unflipped, the slopes along v
+// were inverted and the stones read as hollows under a lamp (playtest 2026-11-29).
+const vec2 NOVA_FLIP_V = vec2(1.0, -1.0);
 // Occlusion (R), roughness (G) and height (B) of the same grounds.
 uniform sampler2DArray nova_orh : filter_linear_mipmap_anisotropic, repeat_enable;
 
@@ -376,9 +380,9 @@ void nova_hex_plane(vec2 uv, vec2 gx, vec2 gy, float period, vec3 layers,
 			+ textureGrad(nova_albedo, vec3(u2, layers.x), gx, gy).rgb * ws.z;
 	nrm = vec2(0.0);
 	if (layers.y >= 0.0) {
-		nrm = (textureGrad(nova_normal, vec3(u0, layers.y), gx, gy).rg * ws.x
+		nrm = ((textureGrad(nova_normal, vec3(u0, layers.y), gx, gy).rg * ws.x
 				+ textureGrad(nova_normal, vec3(u1, layers.y), gx, gy).rg * ws.y
-				+ textureGrad(nova_normal, vec3(u2, layers.y), gx, gy).rg * ws.z) * 2.0 - 1.0;
+				+ textureGrad(nova_normal, vec3(u2, layers.y), gx, gy).rg * ws.z) * 2.0 - 1.0) * NOVA_FLIP_V;
 	}
 }
 
@@ -517,13 +521,13 @@ vec3 nova_tri_normal(float layer, mat3 pm, float s, vec3 w, vec3 n, float k, vec
 	vec2 ty = vec2(0.0);
 	vec2 tz = vec2(0.0);
 	if (wk.x > 0.0) {
-		tx = (textureGrad(nova_normal, vec3(pm[0].zy * s, layer), dx.zy * s, dy.zy * s).rg * 2.0 - 1.0) * k;
+		tx = (textureGrad(nova_normal, vec3(pm[0].zy * s, layer), dx.zy * s, dy.zy * s).rg * 2.0 - 1.0) * NOVA_FLIP_V * k;
 	}
 	if (wk.y > 0.0) {
-		ty = (textureGrad(nova_normal, vec3(pm[1].xz * s, layer), dx.xz * s, dy.xz * s).rg * 2.0 - 1.0) * k;
+		ty = (textureGrad(nova_normal, vec3(pm[1].xz * s, layer), dx.xz * s, dy.xz * s).rg * 2.0 - 1.0) * NOVA_FLIP_V * k;
 	}
 	if (wk.z > 0.0) {
-		tz = (textureGrad(nova_normal, vec3(pm[2].xy * s, layer), dx.xy * s, dy.xy * s).rg * 2.0 - 1.0) * k;
+		tz = (textureGrad(nova_normal, vec3(pm[2].xy * s, layer), dx.xy * s, dy.xy * s).rg * 2.0 - 1.0) * NOVA_FLIP_V * k;
 	}
 	return nova_whiteout(tx, ty, tz, wk, n);
 }

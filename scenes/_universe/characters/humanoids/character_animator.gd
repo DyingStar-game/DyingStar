@@ -916,6 +916,13 @@ func _select_clip(delta: float) -> StringName:
 	if jump != &"":
 		_cancel_emote()
 		_reset_idle()
+		# The server stands a crouched player up to jump: land in the stance the jump ended in, not
+		# in a crouch-to-stand transition that read as "still crouched after the jump".
+		var jump_stance: int = int(s.get("stance", 0))
+		if jump_stance != _shown_stance:
+			_stance_transition = &""
+			_shown_stance = jump_stance
+			_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 		return jump
 	# Emote (on foot): start on a fresh request; a staged emote plays its exit when you move, else drops.
 	if _player.emote_key != _emote_seen:

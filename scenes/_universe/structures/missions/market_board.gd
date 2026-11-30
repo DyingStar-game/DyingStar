@@ -19,6 +19,13 @@ const SIZE_M := Vector2(7.0, 2.625)
 const PX := Vector2i(1920, 720)
 const ROWS := 5
 const ROW_PX := 96.0
+## Widths (px) of the columns after the name, the same on every row so they line up like a table: each
+## row is its own box, and a cell sized by its text pushed the next ones aside (playtest 2026-11-29). The
+## name takes what is left.
+const CURVE_W := 300.0
+const BOOK_W := 430.0
+const PRICE_W := 260.0
+const MOVED_W := 200.0
 const UP := Color(0.25, 0.85, 0.4)
 const DOWN := Color(0.95, 0.3, 0.25)
 ## A price that moved less than this (%) reads as flat.
@@ -89,44 +96,52 @@ func _row(row: Dictionary, currency: String) -> Control:
 	var parts := WallScreen.card(ROW_PX, 28)
 	var line: HBoxContainer = parts[1]
 	# The resource by its name in the player's language, never its code (playtest 2026-11-10).
-	var title := AresBrand.screen_label(str(row.get("name", "")), 36, Color.WHITE)
-	title.custom_minimum_size = Vector2(560, 0)
+	var title := _cell(AresBrand.screen_label(str(row.get("name", "")), 36, Color.WHITE))
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	line.add_child(title)
 	var curve := PriceCurve.new()
 	curve.points = row.get("points", PackedFloat32Array())
 	curve.colour = colour
-	curve.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	curve.custom_minimum_size = Vector2(CURVE_W, 0)
 	curve.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	line.add_child(curve)
 	# The market's state in a word, over the supply and demand it comes from.
-	var book := VBoxContainer.new()
-	book.custom_minimum_size = Vector2(330, 0)
-	book.alignment = BoxContainer.ALIGNMENT_CENTER
-	book.add_theme_constant_override("separation", 0)
-	book.add_child(AresBrand.screen_label(state_key(state), 26, state_colour(state)))
-	book.add_child(AresBrand.screen_label(TranslationServer.translate("%%MARKET_SUPPLY_DEMAND") % [
+	var book := _column(BOOK_W)
+	book.add_child(_cell(AresBrand.screen_label(state_key(state), 26, state_colour(state))))
+	book.add_child(_cell(AresBrand.screen_label(TranslationServer.translate("%%MARKET_SUPPLY_DEMAND") % [
 			ServiceTypes.quantity_text(int(row.get("supply", 0)), row.get("unit")),
-			ServiceTypes.quantity_text(int(row.get("demand", 0)), row.get("unit"))], 22, WallScreen.DIM))
+			ServiceTypes.quantity_text(int(row.get("demand", 0)), row.get("unit"))], 22, WallScreen.DIM)))
 	line.add_child(book)
-	var price := VBoxContainer.new()
-	price.custom_minimum_size = Vector2(250, 0)
-	price.alignment = BoxContainer.ALIGNMENT_CENTER
-	price.add_theme_constant_override("separation", 0)
-	var figure := AresBrand.screen_label("%.2f" % float(row.get("price", 0.0)), 44, state_colour(state))
+	var price := _column(PRICE_W)
+	var figure := _cell(AresBrand.screen_label("%.2f" % float(row.get("price", 0.0)), 44, state_colour(state)))
 	figure.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	price.add_child(figure)
-	var per := AresBrand.screen_label("%s / %s" % [currency, str(row.get("unit", ""))], 20, WallScreen.DIM)
+	var per := _cell(AresBrand.screen_label("%s / %s" % [currency, str(row.get("unit", ""))], 20, WallScreen.DIM))
 	per.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	price.add_child(per)
 	line.add_child(price)
-	var moved := AresBrand.screen_label(change_text(change), 34, colour)
-	moved.custom_minimum_size = Vector2(230, 0)
+	var moved := _cell(AresBrand.screen_label(change_text(change), 34, colour))
+	moved.custom_minimum_size = Vector2(MOVED_W, 0)
 	moved.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	moved.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	line.add_child(moved)
 	return parts[0]
+
+
+## A column of fixed [param width] (px), its lines stacked in the middle.
+static func _column(width: float) -> VBoxContainer:
+	var column := VBoxContainer.new()
+	column.custom_minimum_size = Vector2(width, 0)
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 0)
+	return column
+
+
+## [param label] cut with an ellipsis rather than widened by its text: its column keeps its width.
+static func _cell(label: Label) -> Label:
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	return label
 
 
 ## The rows of the simulator's market ([param data], GET /api/market), named in [param locale]:
@@ -215,6 +230,9 @@ class PriceCurve extends Control:
 		var line := polyline(points, size)
 		if line.size() >= 2:
 			draw_polyline(line, colour, 3.0, true)
+		else:
+			# No history yet: a flat dim line, so the column still reads as one.
+			draw_line(Vector2(0.0, size.y * 0.5), Vector2(size.x, size.y * 0.5), WallScreen.DIM, 2.0, true)
 
 	## [param values] as a line across [param area], the lowest at the bottom; flat in the middle when they
 	## do not move. Empty under two values. Pure, for the tests.

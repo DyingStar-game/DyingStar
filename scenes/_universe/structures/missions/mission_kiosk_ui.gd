@@ -311,7 +311,7 @@ func _offer_locate(mission: Dictionary, objectives: Array) -> void:
 	_locate_request = MissionLocate.request(mission, objectives)
 	# An inspection's zone is DRAWN from what the mission itself says of it (MissionSites): its point cannot
 	# be asked for by a player who has not taken the mission yet.
-	MissionSites.preview(objectives)
+	MissionSites.preview(objectives, str(_locate_request.get("mission_id", "")))
 	_locate.visible = not (_locate_request["targets"] as Array).is_empty()
 
 

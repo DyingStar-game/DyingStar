@@ -55,6 +55,35 @@ func test_the_board_builds_and_shows_its_rows() -> void:
 	assert_eq(board._viewport.render_target_update_mode, SubViewport.UPDATE_DISABLED, "drawn only when seen")
 
 
+func test_the_columns_line_up_from_row_to_row() -> void:
+	# The preprod board of 2026-11-29: each row's cells were as wide as their text, so the state, the price
+	# and the trend started at a different place on every row.
+	var market := {"currency": "credits", "items": [
+		{"code": "food", "name": "Food ration", "unit": "unit", "unitPrice": 3.76, "previousPrice": 3.76,
+			"points": [], "supply": 24309, "demand": 9450},
+		{"code": "ore.gold", "name": "Crushed gold ore with a much longer name than the column holds",
+			"unit": "kg", "unitPrice": 120.0, "previousPrice": 100.0, "points": [1.0, 2.0],
+			"supply": 12_800_000, "demand": 131_500_000},
+	]}
+	var board: MarketBoard = MarketBoard.new()
+	add_child_autofree(board)
+	board.show_rows(MarketBoard.rows_of(market, "en"), "credits")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var lines: Array = []
+	for row: Node in board._list.get_children():
+		lines.append(row.find_children("*", "HBoxContainer", true, false)[0])
+	assert_eq(lines.size(), 2)
+	var first: HBoxContainer = lines[0]
+	var second: HBoxContainer = lines[1]
+	assert_eq(first.get_child_count(), second.get_child_count())
+	for i: int in first.get_child_count():
+		var a: Control = first.get_child(i)
+		var b: Control = second.get_child(i)
+		assert_almost_eq(a.position.x, b.position.x, 0.5, "column %d starts at the same place" % i)
+		assert_almost_eq(a.size.x, b.size.x, 0.5, "column %d is as wide" % i)
+
+
 func test_the_market_state_is_told_apart_from_the_trend() -> void:
 	# The preprod board of 2026-11-11: a flooded ore, rising since the day before, read all green.
 	assert_eq(MarketBoard.state_of(5_500, 4_000), MarketBoard.State.SATURATED, "more ore than asked for")

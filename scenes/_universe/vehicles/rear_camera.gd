@@ -58,6 +58,10 @@ const OFFLINE_COLOUR := Color(0.55, 0.57, 0.6)
 ## The logo's height over OFFLINE, and the gap between them, as shares of the screen's height.
 const OFFLINE_LOGO_SHARE: float = 0.3
 const OFFLINE_GAP_SHARE: float = 0.06
+## How long (s) a chart screen keeps the chart's last image once nobody's chart is hosted on it: the trip
+## to the DataPad and back while seated. Past it, OFFLINE: the frozen chart outlived what it showed (a
+## mission's zone after the mission was done, playtest 2026-11-28).
+const MAP_HOLD_S: float = 3.0
 
 var _refresh_accum: float = 0.0
 var _feed_mat: StandardMaterial3D = null    # the live camera feed shown on the screen
@@ -71,6 +75,7 @@ var _map_mat: StandardMaterial3D = null     # ...shown on the screen in the char
 var _offline_viewport: SubViewport = null   # switchable: "OFFLINE", the switched-off screen still lit
 var _offline_mat: StandardMaterial3D = null
 var _reverse_left_s: float = 0.0            # switchable: how long the reversing feed still shows
+var _unhosted_s: float = MAP_HOLD_S         # switchable: how long no chart has been hosted on it
 
 ## Measurement switch, client.ini `debug_no_vehicle_feeds`: -1 not read yet, 0 off, 1 on (feeds_disabled).
 static var _feeds_switch: int = -1
@@ -116,6 +121,7 @@ func _process(delta: float) -> void:
 		return
 	# Dark while the engine is off, OFFLINE while switched off; flip only on a real change.
 	_reverse_left_s = reverse_time_left(_reverse_left_s, _wheel_kmh(), reverse_min_kmh, reverse_hold_s, delta)
+	_unhosted_s = 0.0 if _map_hosted() else _unhosted_s + delta
 	var wanted: Shown = _wanted()
 	if wanted != _shown:
 		_show(wanted)
@@ -126,8 +132,7 @@ func _process(delta: float) -> void:
 	if wanted == Shown.MAP:
 		# The chart draws only for the one it is hosted for (seated in this vehicle): an empty slot
 		# costs nothing to leave unrendered.
-		var hosted: bool = _map_slot.get_child_count() > 0
-		_map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if far or not hosted \
+		_map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED if far or not _map_hosted() \
 				else SubViewport.UPDATE_ALWAYS
 		return
 	if far:
@@ -155,7 +160,14 @@ func _wanted() -> Shown:
 	var what: Shown = shown_for(powered(), mode(), reversing())
 	if what == Shown.FEED and feeds_disabled():
 		return Shown.OFF  # measurement switch: dark, and the feed's 3D render never runs
+	if what == Shown.MAP and _unhosted_s >= MAP_HOLD_S:
+		return Shown.OFFLINE  # nobody's chart on it for a while: no frozen chart left showing
 	return what
+
+
+## A viewer's chart is hosted on this screen now (StarMap.host_in), so it draws live.
+func _map_hosted() -> bool:
+	return _map_slot != null and _map_slot.get_child_count() > 0
 
 
 ## The measurement switch `debug_no_vehicle_feeds` of client.ini: no vehicle camera feed ever renders (each

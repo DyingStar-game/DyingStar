@@ -279,6 +279,11 @@ func group_members(group_id: String, limit: int = 20, offset: int = 0) -> Dictio
 	return await _http_get(SERVICE_SOCIAL, "/api/groups/%s/members" % group_id,
 			{"limit": limit, "offset": offset})
 
+## The invitations [param group_id] sent that are still pending (owner only): playerId + displayName.
+func group_sent_invitations(group_id: String, limit: int = 100, offset: int = 0) -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/groups/%s/invitations" % group_id,
+			{"limit": limit, "offset": offset})
+
 func group_invite(group_id: String, player_id: String) -> Dictionary:
 	var r: Dictionary = await _http_post(SERVICE_SOCIAL,
 			"/api/groups/%s/invitations" % group_id, {"playerId": player_id})

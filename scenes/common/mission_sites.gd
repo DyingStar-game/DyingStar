@@ -33,6 +33,10 @@ static var _sites: Array = []
 ## zone's point is its holder's alone to ask for, so "Locate on the chart" on a mission not taken yet
 ## found nothing and left the chart where it was (playtest 2026-11-26).
 static var _previewed: Array = []
+## The mission the preview is of ("" when the caller did not say), and the ids of the active missions at
+## the last refresh: a preview of a mission that was held and is no more (done, given up) goes with it.
+static var _previewed_mission: String = ""
+static var _held_ids: Dictionary = {}
 ## Bumped each time the zones change: a planet whose markers were built from an older list rebuilds them.
 static var _version: int = 0
 
@@ -64,14 +68,22 @@ static func sites_of(objectives: Variant) -> Array:
 
 
 ## CLIENT: the zones of the mission being read ([param objectives], the mission service's; anything
-## else for none): found and drawn like those of the missions held, until another is read or the sheet
-## is closed.
-static func preview(objectives: Variant) -> void:
+## else for none) of mission [param mission_id]: found and drawn like those of the missions held, until
+## another is read, the sheet is closed, or the mission -- held -- is done (refresh).
+static func preview(objectives: Variant, mission_id: String = "") -> void:
 	var sites: Array = sites_of(objectives)
+	_previewed_mission = mission_id if not sites.is_empty() else ""
 	if sites.is_empty() and _previewed.is_empty():
 		return
 	_previewed = sites
 	_version += 1
+
+
+## Whether a preview of [param mission_id] outlived its mission: it was among the missions held
+## ([param held_before]) and is not any more ([param held_now]); one never taken (read at a kiosk) stays.
+## Static and pure.
+static func preview_outlived(mission_id: String, held_before: Dictionary, held_now: Dictionary) -> bool:
+	return mission_id != "" and held_before.has(mission_id) and not held_now.has(mission_id)
 
 
 ## Every zone known: those of the missions held, then those of the mission being read that are not
@@ -92,8 +104,11 @@ static func refresh() -> void:
 	if not bool(listed.get("ok", false)):
 		return
 	var sites: Array = []
+	var held: Dictionary = {}
 	for row: Dictionary in ServiceTypes.mission_rows(listed.get("data")):
 		var mission: Variant = row.get("mission")
+		if mission is Dictionary:
+			held[str(mission.get("id", ""))] = true
 		# Only the missions that send somewhere are asked for in full (the list has no objectives).
 		if not (mission is Dictionary) or str(mission.get("category", "")) != "exploration":
 			continue
@@ -102,6 +117,12 @@ static func refresh() -> void:
 		if bool(detail.get("ok", false)) and data is Dictionary:
 			sites.append_array(sites_of(data.get("objectives")))
 	_sites = sites
+	# The DataPad's "Locate" previews a held mission's zone; done, its zone stayed on every chart, the
+	# vehicle's included (playtest 2026-11-28).
+	if preview_outlived(_previewed_mission, _held_ids, held):
+		_previewed = []
+		_previewed_mission = ""
+	_held_ids = held
 	_version += 1
 
 

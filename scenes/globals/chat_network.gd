@@ -80,6 +80,10 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 			return TranslationServer.translate("%%NOTIF_FRIEND_REQUEST_RECEIVED") % who
 		"friend_request_accepted":
 			return TranslationServer.translate("%%NOTIF_FRIEND_REQUEST_ACCEPTED") % who
+		"group_invitation_received":
+			# Who invites, and to which squad: a squad is named, a player can be invited to several.
+			return TranslationServer.translate("%%NOTIF_GROUP_INVITATION_RECEIVED") % [who,
+					str(data.get("groupName", ""))]
 		"corporation_joined":
 			# No actor: this one's about YOU (the service notified the player who joined), and its
 			# data is a corporationId, so there is nobody to name.
