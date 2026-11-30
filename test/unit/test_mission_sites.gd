@@ -65,6 +65,16 @@ func test_the_zone_of_a_mission_being_read_is_found_by_its_point() -> void:
 	assert_true(MissionSites.site_of_poi("zone-1").is_empty(), "the sheet was closed")
 
 
+## A held mission's zone shown by the DataPad's "Locate" stayed on every chart once the mission was done,
+## the vehicle's screen included (playtest 2026-11-28); one read at a kiosk, never taken, stays while read.
+func test_a_preview_goes_with_its_mission_once_done() -> void:
+	var held := {"m-1": true}
+	assert_true(MissionSites.preview_outlived("m-1", held, {}), "held, then done: the zone goes")
+	assert_false(MissionSites.preview_outlived("m-1", held, held), "still held: it stays")
+	assert_false(MissionSites.preview_outlived("m-2", held, {}), "read at a kiosk, never taken: it stays")
+	assert_false(MissionSites.preview_outlived("", held, {}), "a preview of no named mission stays")
+
+
 func test_reading_a_mission_changes_what_the_chart_draws() -> void:
 	var before: int = MissionSites._version
 	MissionSites.preview([])

@@ -1282,7 +1282,7 @@ static func _objective_poi(objective: Dictionary) -> Dictionary:
 ## without one leaves the preview alone (a kiosk's sheet may be showing its own).
 func _show_place(request: Dictionary) -> void:
 	if not MissionSites.sites_of(request.get("objectives")).is_empty():
-		MissionSites.preview(request.get("objectives"))
+		MissionSites.preview(request.get("objectives"), str(request.get("mission_id", "")))
 	PlayerServices.locate_requested.emit(request)
 
 

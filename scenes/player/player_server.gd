@@ -114,6 +114,11 @@ var _carry_basis: Basis = Basis.IDENTITY
 ## point — not the body origin — on carry_mount_offset: a cut rock piece keeps the WHOLE rock's
 ## origin, so pinning the origin held the piece off to the side. ~zero for a crate, so no change there.
 var _carry_center: Vector3 = Vector3.ZERO
+## Half size of the carried body's collision box, BODY-local, measured at pickup with _carry_center:
+## the mount keeps the box's top under the eye whatever its rotation (carry_mount).
+var _carry_half: Vector3 = Vector3.ZERO
+## Gap (m) kept between the eye and the top of a carried load: the camera never ends up inside it.
+const CARRY_EYE_CLEARANCE_M := 0.2
 ## Last resolved placement under the crosshair (see CarryPlacement.resolve). Refreshed every tick
 ## while carrying; feeds the E prompt. The drop re-resolves rather than trusting this.
 var _place: Dictionary = {}
@@ -464,6 +469,11 @@ func server_action_received(data: Dictionary) -> void:
 	match data["action"]:
 		JUMP:
 			player.is_jumping = true
+			# A jump stands up first: crouched or prone, it used to jump in the crouch and land in it
+			# (playtest 2026-11-29). The physics step applies the stand-up (headroom checked) before the
+			# jump, and drops the jump if there is no room to stand.
+			if _stance != 0 and player.is_on_floor():
+				_stance_request = 0
 			# Jumping drops what you carry — a jump that HAPPENS, from the ground. Weightless, Space is also
 			# strafe_up (the same key), and floating with a load is allowed: going up must not drop it.
 			if player.hands_item != null and player.is_on_floor():
@@ -1004,7 +1014,7 @@ func server_action_received(data: Dictionary) -> void:
 					# Each pickup starts unrotated; the wheel / middle-mouse then accumulate into it.
 					_carry_basis = Basis.IDENTITY
 					_place = {}  # the first physics tick fills it; nothing stale from the last carry
-					_carry_center = Globals.collision_aabb(parent_node, Transform3D.IDENTITY).get_center()
+					_measure_carried(parent_node)
 					parent_node.transform = _carry_mount_transform()
 					#  send reparent to client
 					parent_node.send_properties_to_client(player.client_uuid)
@@ -1047,7 +1057,7 @@ func server_adopt_carried(item: Node) -> void:
 	item.set_physics_process(true)
 	_carry_basis = Basis.IDENTITY
 	_place = {}
-	_carry_center = Globals.collision_aabb(item, Transform3D.IDENTITY).get_center()
+	_measure_carried(item)
 	item.transform = _carry_mount_transform()
 	if item.has_method("send_properties_to_client"):
 		item.send_properties_to_client(player.client_uuid)
@@ -1370,6 +1380,8 @@ func _physics_process_impl(delta: float) -> void:
 	var _tp: int = Time.get_ticks_usec() if PropNet.prof_on else 0
 	_flush_spawn_queue()  # the wheel's spawns wait for the physics step: they need a ground raycast
 	_process_stance_request()  # apply a queued crouch/stand here: the headroom ray needs the space state
+	if player.is_jumping and _stance != 0:
+		player.is_jumping = false  # crouched under something: the stand-up was refused, so is the jump
 	_server_update_carried_item(delta)
 	if not player.is_npc:
 		# The E-prompt only exists for a human owner's HUD; for an NPC it would still cost a forced
@@ -3377,10 +3389,37 @@ func _server_update_carried_item(_delta: float) -> void:
 	player.hands_item.transform = _carry_mount_transform()
 	_place = _resolve_placement()
 
-## Local pose of the carried body under the player: rotated by _carry_basis about its collision
-## centre, with that centre on carry_mount_offset.
+## Take the carried body's collision box (BODY-local), once per pickup: its centre is what the mount
+## pins, its half size what keeps its top under the eye.
+func _measure_carried(item: Node) -> void:
+	var box: AABB = Globals.collision_aabb(item, Transform3D.IDENTITY)
+	_carry_center = box.get_center()
+	_carry_half = box.size * 0.5
+
+
+## Local pose of the carried body under the player (see carry_mount), from the eye the owner's client
+## replicated (camera_pivot, moved by _apply_eye): a character made shorter in the creator looks from
+## lower down, and a load held at a fixed height had the camera inside it (playtest 2026-11-29).
 func _carry_mount_transform() -> Transform3D:
-	return Transform3D(_carry_basis, player.carry_mount_offset - _carry_basis * _carry_center)
+	return carry_mount(player.carry_mount_offset, player.camera_pivot.position.y,
+			player.camera_pivot_rest.y, _carry_basis, _carry_center, _carry_half)
+
+
+## Local pose of a carried body under its player: rotated by [param basis] about its collision centre
+## [param center], that centre on [param offset] -- whose height follows the eye: [param eye_y] against
+## the rest eye [param rest_eye_y] of the base body (taken within the creator's stature range, so a VR
+## head ducking does not drag the load down) -- and lowered further when the rotated box (half size
+## [param half]) would rise closer than CARRY_EYE_CLEARANCE_M to the eye. Never into the ground.
+static func carry_mount(offset: Vector3, eye_y: float, rest_eye_y: float, basis: Basis, center: Vector3,
+		half: Vector3) -> Transform3D:
+	var eye: float = clampf(eye_y, rest_eye_y * HumanMacros.MIN_STATURE, rest_eye_y * HumanMacros.MAX_STATURE)
+	var at: Vector3 = offset
+	if rest_eye_y > 0.0:
+		at.y = offset.y * eye / rest_eye_y
+	# Half height of the box once rotated: its three axes' vertical reach.
+	var half_up: float = absf(basis.x.y) * half.x + absf(basis.y.y) * half.y + absf(basis.z.y) * half.z
+	at.y = maxf(minf(at.y, eye - CARRY_EYE_CLEARANCE_M - half_up), half_up)
+	return Transform3D(basis, at - basis * center)
 
 ## Drain the dialog queue: release the OLDEST pending line every _DIALOG_LINE_INTERVAL seconds, then
 ## clear the bubble with a single null once nothing is left to say.

@@ -379,7 +379,8 @@ func _contact_button(profile: Dictionary, subtitle: String, status: String = "")
 
 
 ## A contact card used by the action lists: avatar + name + subtitle, then trailing action buttons.
-## [param actions] is an array of `[label, Callable]` pairs.
+## [param actions] is an array of `[label, Callable]` pairs; a third `true` shows the button greyed,
+## its label saying why (an invitation already pending).
 func _contact_card(profile: Dictionary, subtitle: String, status: String, actions: Array) -> Control:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -399,7 +400,8 @@ func _contact_card(profile: Dictionary, subtitle: String, status: String, action
 		texts.add_child(_label(subtitle, ServiceStyle.MUTED))
 	row.add_child(texts)
 	for action: Array in actions:
-		_action_button(row, str(action[0]), action[1])
+		var button: Button = _action_button(row, str(action[0]), action[1])
+		button.disabled = action.size() > 2 and bool(action[2])
 	return card
 
 

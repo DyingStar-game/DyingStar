@@ -27,6 +27,32 @@ func test_a_squad_that_could_not_be_read_offers_to_ask_again_not_to_create_one()
 	assert_has(_button_texts(panel._none_card), tr("%%SVC_SQ_CREATE_ONE"), "no squad: one can be created")
 
 
+## Playtest of 2026-11-29: "Invite" stayed "Invite" once sent, and the message did not say who was invited.
+func test_a_contact_invited_already_reads_pending_greyed() -> void:
+	var panel: ServicePanel = GROUPS_PANEL.new()
+	add_child_autofree(panel)
+	panel._invited = GROUPS_PANEL.invited_ids({"items": [{"playerId": "p-1", "displayName": "ddurieux"}], "total": 1})
+	var invited: Control = panel._invitee_card({"playerId": "p-1", "displayName": "ddurieux", "status": "offline"})
+	var other: Control = panel._invitee_card({"playerId": "p-2", "displayName": "ynotna", "status": "online"})
+	var pending: Button = invited.find_children("*", "Button", true, false)[0]
+	assert_eq(pending.text, tr("%%SVC_SQ_INVITE_PENDING"))
+	assert_true(pending.disabled, "nothing to send twice")
+	var free: Button = other.find_children("*", "Button", true, false)[0]
+	assert_eq(free.text, tr("%%SVC_ACT_INVITE"))
+	assert_false(free.disabled)
+	invited.free()
+	other.free()
+
+
+func test_the_sent_invitations_and_a_repeated_invite_are_read() -> void:
+	assert_eq(GROUPS_PANEL.invited_ids(null), {}, "no page: nobody")
+	assert_eq(GROUPS_PANEL.invited_ids({"items": [{"playerId": "a"}, {"playerId": ""}, "x"]}), {"a": true})
+	assert_true(GROUPS_PANEL.invitation_pending({"ok": false, "status": 409, "error": "CONFLICT"}))
+	assert_false(GROUPS_PANEL.invitation_pending({"ok": false, "status": 409, "error": "GROUP_FULL"}))
+	assert_false(GROUPS_PANEL.invitation_pending({"ok": true}))
+	assert_true((tr("%%SVC_MSG_INVITE_SENT_TO") % "ddurieux").contains("ddurieux"), "the message names who")
+
+
 func _button_texts(under: Node) -> Array[String]:
 	var texts: Array[String] = []
 	for node: Node in under.find_children("*", "Button", true, false):

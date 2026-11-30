@@ -38,6 +38,9 @@ var _create_max: LineEdit
 var _group: Dictionary = {}
 var _group_id: String = ""
 var _is_owner: bool = false
+## Players this squad has an invitation pending for (player id -> true): their invite button reads
+## "Invitation pending", greyed (playtest 2026-11-29). Read from the service, plus what was just sent.
+var _invited: Dictionary = {}
 
 
 func _build() -> void:
@@ -211,8 +214,20 @@ func refresh() -> void:
 	await _load_invitations()
 	if _group_id != "":
 		await _load_members()
+		await _load_sent_invitations()
 		await _load_invitees()
 	_end_refresh()
+
+
+## Who this squad already invited, when we own it. A service that cannot tell yet (an older one) keeps
+## what this panel sent itself.
+func _load_sent_invitations() -> void:
+	if not _is_owner:
+		_invited.clear()
+		return
+	var result: Dictionary = await PlayerServices.group_sent_invitations(_group_id)
+	if bool(result.get("ok", false)):
+		_invited = invited_ids(result.get("data"))
 
 
 func _load_members() -> void:
@@ -273,6 +288,7 @@ func _set_group_ui(in_group: bool, owner: bool) -> void:
 	_edit_box.visible = owner
 	_invite_box.visible = owner
 	if not in_group:
+		_invited.clear()
 		_clear(_members)
 		_clear(_invitees)
 		# Nothing to walk through any more: the members footer goes with the list it fed.
@@ -411,12 +427,37 @@ func _remove_member(player_id: String) -> void:
 		refresh()
 
 
-func _invite(friend_id: String) -> void:
+## Invite [param friend_id], named [param friend_name] in the message: invites sent in a row must each
+## say who they went to (playtest 2026-11-29). One already pending counts as sent.
+func _invite(friend_id: String, friend_name: String) -> void:
 	if _group_id == "" or friend_id == "":
 		return
-	if _report(await PlayerServices.group_invite(_group_id, friend_id),
-			tr("%%SVC_MSG_INVITE_SENT")):
+	var result: Dictionary = await PlayerServices.group_invite(_group_id, friend_id)
+	if invitation_pending(result):
+		_invited[friend_id] = true
+		_say(tr("%%SVC_MSG_INVITE_PENDING_FOR") % friend_name, WARN)
 		refresh()
+		return
+	if _report(result, tr("%%SVC_MSG_INVITE_SENT_TO") % friend_name):
+		_invited[friend_id] = true
+		refresh()
+
+
+## Player id -> true for each invitation of a page of [param data] (GET /api/groups/:id/invitations).
+## Static and pure.
+static func invited_ids(data: Variant) -> Dictionary:
+	var ids: Dictionary = {}
+	var items: Variant = data.get("items") if data is Dictionary else null
+	for item: Variant in (items if items is Array else []):
+		if item is Dictionary and str(item.get("playerId", "")) != "":
+			ids[str(item["playerId"])] = true
+	return ids
+
+
+## Whether a failed invite [param result] says the player is invited already (the service's plain
+## 409 CONFLICT; one in a squad already is ALREADY_IN_GROUP, a full squad GROUP_FULL). Static and pure.
+static func invitation_pending(result: Dictionary) -> bool:
+	return not bool(result.get("ok", false)) and str(result.get("error", "")) == "CONFLICT"
 
 
 func _invitation_action(invitation_id: int, accept: bool) -> void:
@@ -451,12 +492,17 @@ func _member_card(member: Dictionary) -> Control:
 	return _contact_card(member, subtitle, status, actions)
 
 
-## One contact as an invite row — one tap sends the invitation, no selection round-trip.
+## One contact as an invite row — one tap sends the invitation, no selection round-trip. Invited
+## already: the button says so, greyed.
 func _invitee_card(friend: Dictionary) -> Control:
 	var status := str(friend.get("status", ""))
 	var friend_id := str(friend.get("playerId", ""))
+	var friend_name := str(friend.get("displayName", ""))
+	if _invited.has(friend_id):
+		return _contact_card(friend, ServiceTypes.presence(status), status,
+				[[tr("%%SVC_SQ_INVITE_PENDING"), func() -> void: pass, true]])
 	return _contact_card(friend, ServiceTypes.presence(status), status,
-			[[tr("%%SVC_ACT_INVITE"), func() -> void: _invite(friend_id)]])
+			[[tr("%%SVC_ACT_INVITE"), func() -> void: _invite(friend_id, friend_name)]])
 
 
 ## One received invitation as a card: the group's name carries the header (it is no player

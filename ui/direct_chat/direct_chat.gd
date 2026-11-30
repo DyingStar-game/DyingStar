@@ -15,13 +15,16 @@ const CHANNEL_LABELS : Dictionary = {
 }
 ## The log's tabs, in the order they are shown: the first shows every channel, each of the others one
 ## channel only (ChatChannel.ChannelE), so a busy channel does not bury the one the player follows.
-## Private messages have their own pinned bar (DmHeader) and no tab.
+## Private messages have their own pinned bar (DmHeader) and no tab. After "All", ChatChannel.POSTABLE,
+## the channel menu's entries, in its order (test_chat_tabs checks it).
 const FILTER_ALL: int = -1
 const FILTERS: Array[int] = [FILTER_ALL, ChatChannel.ChannelE.GENERAL, ChatChannel.ChannelE.SAY,
 		ChatChannel.ChannelE.GROUP, ChatChannel.ChannelE.CORPORATION]
 ## How see-through the tabs are at rest (0..1), when a filter is on: the mouse drives the camera then, so
 ## they only remind which channel the log is narrowed to.
 const TABS_REST_ALPHA: float = 0.55
+## How see-through (0..1) the tab of a channel the player cannot write to now is (no squad, no corporation).
+const TABS_INACTIVE_ALPHA: float = 0.4
 ## The keys that answer wherever the player is, typing included: the captures and the bug report. A bug
 ## in the chat is reported with the chat open.
 const PASS_THROUGH_ACTIONS: Array[StringName] = [&"bug_report", &"screenshot", &"screenshot_debug"]
@@ -193,9 +196,7 @@ func _refresh_channels() -> void:
 	var previous: int = channel_selector.get_selected_id()
 	channel_selector.clear()
 	var active: Array = ChatNetwork.active_channels()
-	for channel in ChatChannel.ChannelE.values():
-		if channel == ChatChannel.ChannelE.UNSPECIFIED or channel == ChatChannel.ChannelE.DIRECT_MESSAGE:
-			continue
+	for channel: int in ChatChannel.POSTABLE:
 		var index: int = channel_selector.item_count
 		# Use the enum value as the item id so get_selected_id() returns the channel.
 		# The enum name is an identifier ("CORPORATION"), not something to show a player. Falls
@@ -204,7 +205,8 @@ func _refresh_channels() -> void:
 		channel_selector.add_icon_item(channel_mark(channel), str(CHANNEL_LABELS.get(name, name)), channel)
 		if not (channel in active):
 			channel_selector.set_item_disabled(index, true)
-			channel_selector.set_item_tooltip(index, tr("%%CHAT_SOON"))
+			channel_selector.set_item_tooltip(index, tr(inactive_reason(channel)))
+	_mark_inactive_tabs(active)
 	var wanted: int = previous if previous in active else ChatChannel.ChannelE.GENERAL
 	var wanted_index: int = channel_selector.get_item_index(wanted)
 	if wanted_index == -1:
@@ -213,6 +215,26 @@ func _refresh_channels() -> void:
 		channel_selector.select(wanted_index)
 	_tint_selector()
 	_refresh_dm_header()
+
+
+## Why [param channel] cannot be written to now (a translation key): no squad, no corporation. Pure.
+static func inactive_reason(channel: int) -> String:
+	match channel:
+		ChatChannel.ChannelE.GROUP:
+			return "%%CHAT_NO_GROUP"
+		ChatChannel.ChannelE.CORPORATION:
+			return "%%CHAT_NO_CORPORATION"
+	return "%%CHAT_SOON"
+
+
+## The tab of a channel that cannot be written to now is faded and says why, as its menu entry does: it
+## still opens (its past lines stay readable), but a click on it says why nothing will be sent there.
+func _mark_inactive_tabs(active: Array) -> void:
+	for i: int in _tab_buttons.size():
+		var filter: int = FILTERS[i]
+		var off: bool = filter != FILTER_ALL and not (filter in active)
+		_tab_buttons[i].self_modulate.a = TABS_INACTIVE_ALPHA if off else 1.0
+		_tab_buttons[i].tooltip_text = tr(inactive_reason(filter)) if off else ""
 
 
 ## The pinned bar: the correspondent's name, and nothing at all when no private thread is open.
@@ -451,6 +473,11 @@ func _on_filter_tab_changed(tab: int) -> void:
 	if at != -1 and not channel_selector.is_item_disabled(at):
 		channel_selector.select(at)
 		_tint_selector()
+	elif at != -1:
+		# The tab opens, but nothing typed will go there: say so, rather than keep writing on the last
+		# channel without a word (playtest 2026-11-29: on the Squad tab, the lines went to Corporation).
+		receive_message_from_server(ChatMessage.new(tr(inactive_reason(_filter)),
+				ChatChannel.ChannelE.UNSPECIFIED, tr("%%CHAT_SAY_NOTICE")))
 	if can_write:
 		input_field.grab_focus()  # the click on the tab took it
 
