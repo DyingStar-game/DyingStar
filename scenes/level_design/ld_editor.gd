@@ -4,16 +4,21 @@ extends CanvasLayer
 ## (LdTool, NEUTRAL): it opens beside the crosshair, freezes the game while open (LdClient.prompt_open),
 ## and shows only what that thing has — a box its size and turn, a room its walls and ceiling, a lamp its
 ## range, intensity, colour and circuit, a marker its kind, a zone its gravity. Enter applies (one
-## ld_edit, undone by Ctrl+Z), Esc closes. A locked plan of someone else's is shown, not editable.
+## ld_edit, undone by Ctrl+Z), Esc or a click beside it closes. A locked plan of someone else's is shown, not editable.
 
 const FONT: FontFile = preload("res://ui/Poppins-Regular.ttf")
 const LAYER := 6
 const WIDTH_PX := 320.0
 ## How far right of the crosshair (px) the window opens.
 const OFFSET_PX := Vector2(48.0, -40.0)
+## A position field within this much (m) of where the thing stands is no move: the fields show it rounded
+## to the centimetre, so another edit must not drag it by that rounding.
+const POS_TOLERANCE_M := 0.005
 
 var _send: Callable
 var _can_edit: Callable
+var _forget: Callable
+var _link: Callable
 var _panel: PanelContainer
 var _title: Label
 var _body: VBoxContainer
@@ -24,10 +29,14 @@ var _marker: String = ""
 var _ceiling: bool = false
 
 
-## [param send] sends a request; [param can_edit] answers whether a volume may be edited by us.
-func setup(send: Callable, can_edit: Callable) -> LdEditor:
+## [param send] sends a request; [param can_edit] answers whether a volume may be edited by us;
+## [param forget] lets the tool drop a volume about to be deleted (LdTool.forget).
+## [param link] starts linking lamps to a circuit with the zapette (LdTool.start_link).
+func setup(send: Callable, can_edit: Callable, forget: Callable = Callable(), link: Callable = Callable()) -> LdEditor:
 	_send = send
 	_can_edit = can_edit
+	_forget = forget
+	_link = link
 	return self
 
 
@@ -89,6 +98,10 @@ func _input(event: InputEvent) -> void:
 	if not is_instance_valid(_target):
 		close()
 		return
+	if event is InputEventMouseButton and event.pressed and not _panel.get_global_rect().has_point(event.position):
+		close()  # a click beside the window closes it, and does nothing else
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = (event as InputEventKey).keycode
 		if key == KEY_ESCAPE:
@@ -115,6 +128,8 @@ static func title_of(volume: LdVolume) -> String:
 # ── What each thing shows ────────────────────────────────────────────────────────────────────────
 
 func _fill(v: LdVolume) -> void:
+	if v.kind != LdItems.RULER and v.kind != LdItems.NOTE:
+		_pos_fields(v)
 	match v.kind:
 		LdItems.LAMP, LdItems.SPOT:
 			_spin("range", "%%LD_RANGE", float(v.item.get("range", 8.0)), 0.5, LdItems.MAX_RANGE_M, 0.5, " m")
@@ -123,9 +138,9 @@ func _fill(v: LdVolume) -> void:
 				_spin("angle", "%%LD_SPOT_ANGLE", float(v.item.get("angle", 35.0)), 5.0, LdItems.MAX_ANGLE_DEG, 1.0, "°")
 				_spin("pitch", "%%LD_PITCH", float(v.item.get("pitch", -90.0)), -90.0, 90.0, 5.0, "°")
 			_body.add_child(_light_colours())
-			_text("circuit", "%%LD_CIRCUIT", str(v.item.get("circuit", "C1")))
+			_circuit_fields(v)
 		LdItems.SWITCH:
-			_text("circuit", "%%LD_CIRCUIT", str(v.item.get("circuit", "C1")))
+			_circuit_fields(v)
 		LdItems.MARKER:
 			_body.add_child(_marker_chips())
 		LdItems.GRAVITY:
@@ -165,6 +180,50 @@ func _size_fields(v: LdVolume) -> void:
 		_spin("z", "%%LD_SIZE_Z", v.size.z, LdShapes.MIN_SIDE_M, LdShapes.MAX_SIDE_M, 0.01, " m")
 
 
+## A lamp's or a switch's circuit: a chip per circuit of its plan (its colour, how many lamps and switches
+## it links) that puts the name in the field, the field itself for a new one, and — on a switch — linking
+## lamps by clicking them.
+func _circuit_fields(v: LdVolume) -> void:
+	var current: String = str(v.item.get("circuit", "C1"))
+	_text("circuit", "%%LD_CIRCUIT", current)
+	var field: LineEdit = _fields["circuit"]
+	var chips := HFlowContainer.new()
+	chips.add_theme_constant_override("h_separation", 4)
+	chips.add_theme_constant_override("v_separation", 4)
+	var found: Dictionary = LdItems.circuits_of(v.plan().volumes() if v.plan() != null else [v])
+	for name: String in found:
+		var counts: Dictionary = found[name]
+		var chip := LdPanel.chip(tr("%%LD_CIRCUIT_COUNT") % [name, counts["lamps"], counts["switches"]], name == current,
+				LdItems.circuit_colour(name))
+		chip.pressed.connect(func() -> void: field.text = name)
+		chips.add_child(chip)
+	_body.add_child(chips)
+	if v.kind == LdItems.SWITCH and _link.is_valid() and bool(_can_edit.call(v)):
+		var link := LdPanel.chip(tr("%%LD_CIRCUIT_LINK"), false, LdItems.circuit_colour(current))
+		link.tooltip_text = tr("%%LD_CIRCUIT_LINK_TIP")
+		link.pressed.connect(func() -> void:
+			var circuit: String = LdItems.clean_circuit(field.text)
+			if circuit != current and is_instance_valid(_target):
+				_apply()  # the switch on its new circuit first
+			_link.call(circuit)
+			close())
+		_body.add_child(link)
+
+
+## Where it stands, to the centimetre: its centre in the block's coordinates (the map's).
+func _pos_fields(v: LdVolume) -> void:
+	var at: Vector3 = block_position(v)
+	var edge: float = LdSandbox.HALF_SIZE_M
+	_spin("pos_x", "%%LD_POS_X", at.x, -edge, edge, 0.01, " m")
+	_spin("pos_y", "%%LD_POS_Y", at.y, LdRules.MIN_Y_M, LdRules.MAX_Y_M, 0.01, " m")
+	_spin("pos_z", "%%LD_POS_Z", at.z, -edge, edge, 0.01, " m")
+
+
+## [param volume]'s centre in the block's coordinates.
+static func block_position(volume: LdVolume) -> Vector3:
+	return volume.plan().transform * volume.position if volume.plan() != null else volume.position
+
+
 ## Its turn: the yaw, and the two tilts (pitch about its width, roll about its length).
 func _turn_fields(v: LdVolume) -> void:
 	var r: Vector3 = LdRules.clean_rotation(v.rotation_degrees)
@@ -187,6 +246,12 @@ static func request(volume: LdVolume, values: Dictionary, colour: String, marker
 		if volume.kind == LdItems.MARKER:
 			item["marker"] = marker
 		ask["item"] = item
+	if values.has("pos_x") or values.has("pos_y") or values.has("pos_z"):
+		var at: Vector3 = block_position(volume)
+		var wanted := Vector3(float(values.get("pos_x", at.x)), float(values.get("pos_y", at.y)), float(values.get("pos_z", at.z)))
+		var gap: Vector3 = (wanted - at).abs()
+		if maxf(gap.x, maxf(gap.y, gap.z)) > POS_TOLERANCE_M:
+			ask["pos"] = {"x": wanted.x, "y": wanted.y, "z": wanted.z}  # moved: else a new height keeps its foot
 	if values.has("x") or values.has("y"):
 		var x: float = float(values.get("x", volume.size.x))
 		var z: float = float(values.get("z", x if volume.shape == LdShapes.CYLINDER else volume.size.z))
@@ -231,6 +296,8 @@ func _apply() -> void:
 
 func _delete() -> void:
 	if is_instance_valid(_target) and bool(_can_edit.call(_target)):
+		if _forget.is_valid():
+			_forget.call(_target)  # out of the selection before the server frees it
 		_send.call({"action": "ld_delete", "target": _target.uuid})
 	close()
 

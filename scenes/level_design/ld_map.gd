@@ -247,7 +247,7 @@ func _draw_contents(plan: LdPlan, sq: Rect2) -> void:
 			if sq.has_point(dot):
 				_canvas.draw_circle(dot, 4.0, LdItems.icon_colour(v.kind, v.item))
 			continue
-		var colour: Color = LdPalette.colour(v.tint) if v.tint != 0 else Color(0.85, 0.87, 0.92)
+		var colour: Color = LdPalette.colour(v.tint)
 		for part: Dictionary in v.parts():
 			var points: PackedVector2Array = LdShapes.footprint(part, frame * LdShapes.part_frame(part))
 			if v.cut:

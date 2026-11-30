@@ -19,6 +19,8 @@ var _chip_style: StyleBoxFlat
 var _mode: Label
 var _shape: Label
 var _grid: Label
+## The keys' reminder under the hint (its panel key as bound now).
+var _keys: Label
 var _swatch: ColorRect
 var _plan: Label
 var _hint: Label
@@ -77,12 +79,15 @@ func _refresh() -> void:
 	if not _tool.selection.is_empty():
 		_plan.text += "   ·   %s %d" % [tr("%%LD_HUD_SELECTION"), _tool.selection.size()]
 	_hint.text = _hint_text()
+	_keys.text = AltGr.with_pointer_key(tr("%%LD_HUD_KEYS"))
 
 
 ## What the next click does, and the size being drawn when there is one.
 func _hint_text() -> String:
 	match _tool.mode:
 		LdTool.Mode.NEUTRAL:
+			if _tool.link_circuit != "":
+				return tr("%%LD_HINT_LINK") % _tool.link_circuit
 			var aimed := _tool.aimed_volume()
 			var idle: String = tr("%%LD_HINT_NEUTRAL" if _tool.gizmo_targets().is_empty() else "%%LD_HINT_GIZMO")
 			return idle if aimed == null else "%s   ·   %s" % [idle, LdFormat.size_text(aimed.size)]
@@ -185,10 +190,9 @@ func _build() -> void:
 	_hint = _label(14, MUTED)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_hint)
-	var keys := _label(12, Color(MUTED.r, MUTED.g, MUTED.b, 0.75))
-	keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	keys.text = "%%LD_HUD_KEYS"
-	column.add_child(keys)
+	_keys = _label(12, Color(MUTED.r, MUTED.g, MUTED.b, 0.75))
+	_keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_keys)
 
 
 func _label(size: int, colour: Color) -> Label:

@@ -2,10 +2,11 @@ class_name LdPalette
 extends RefCounted
 ## The colours a level designer paints volumes with. A volume stores an index (`tint`), never a colour:
 ## a short, safe value on the wire, and a palette that can be retuned without touching the builds.
-## Index 0 is the bare grid.
+## Index 0 is the bare grid: drawn with the floor's own texture (ld_grid.gdshader, `bare`), shown as its
+## grey wherever a colour stands for it (the wheel, the panel, the map, the capture).
 
 const COLOURS: Array[Color] = [
-	Color(1.0, 1.0, 1.0),        # grid
+	Color(0.5, 0.5, 0.52),       # grid: the floor's grey
 	Color(1.0, 0.42, 0.38),      # red
 	Color(1.0, 0.66, 0.30),      # orange
 	Color(1.0, 0.90, 0.38),      # yellow

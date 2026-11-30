@@ -1002,7 +1002,9 @@ func _physics_process(delta: float) -> void:
 
 	# Crouch / prone are TOGGLES, server-authoritative: each press cycles standing <-> that stance. The
 	# server owns `stance`; we only request the change (from the last echoed value) and apply the reply.
-	if not input_locked:
+	# Not while the level designer's zapette is out: its Ctrl+Z (undo) is also prone's Z, and building
+	# lay the body down at every undo (Mapper, 2026-11-30).
+	if not input_locked and not (_ld != null and _ld.tool_out()):
 		if Input.is_action_just_pressed("crouch"):
 			player.client_send_action_to_server({"action": "stance", "value": 0 if player.stance == 1 else 1})
 		elif Input.is_action_just_pressed("prone"):

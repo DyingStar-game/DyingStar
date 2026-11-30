@@ -33,6 +33,9 @@ const _PADDING_PX : float = 10.0
 const _IDLE_ALPHA : float = 0.85
 
 ## Beyond its sections, whether the panel may show at all (the Settings > General switch…).
+## The hint line under the panel's title and its text key (with "{key}" for the pointer key).
+var _hint_label: Label = null
+var _hint_key: String = ""
 var enabled_rule : Callable = func() -> bool: return true
 ## Builds the sections' rows, at the panels' compact size.
 var factory : SettingsRowFactory
@@ -144,7 +147,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	reevaluate()
-	var altgr: bool = AltGr.is_held()
+	var altgr: bool = AltGr.pointer_held()
 	if sticky and _shown and altgr and not _altgr_was_held and bool(_can_take_pointer.call()):
 		_latched = true  # one press: the pointer stays with the panels
 	_altgr_was_held = altgr
@@ -154,17 +157,26 @@ func _process(delta: float) -> void:
 		_set_held(not _held)
 	if not _shown:
 		return
+	_refresh_hint()
 	for section in _active_sections():
 		section.tick(delta)
 	if _fit_height:
 		_fit()
 
 
+## The hint says the pointer key as it is bound now (Controls ▸ Debug may change it while the game runs).
+func _refresh_hint() -> void:
+	if _hint_label != null:
+		var text: String = AltGr.with_pointer_key(tr(_hint_key))
+		if _hint_label.text != text:
+			_hint_label.text = text
+
+
 func _input(event: InputEvent) -> void:
 	# AltGr itself rather than _held: a key pressed in the same frame as AltGr must be caught too.
 	if not _pointer_wanted():
 		return
-	if _latched and not AltGr.is_held():
+	if _latched and not AltGr.pointer_held():
 		var click_outside: bool = event is InputEventMouseButton and event.pressed \
 				and not _over_a_panel(get_tree(), event.position)
 		var escape: bool = event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE
@@ -183,7 +195,7 @@ func _input(event: InputEvent) -> void:
 func _pointer_wanted() -> bool:
 	if not _shown:
 		return false
-	return (AltGr.is_held() or _latched) and bool(_can_take_pointer.call())
+	return (AltGr.pointer_held() or _latched) and bool(_can_take_pointer.call())
 
 
 func _set_held(on: bool) -> void:
@@ -238,7 +250,9 @@ func _build_frame(edge: Edge, width_px: float, hint_key: String) -> void:
 	column.add_child(_header)
 	if hint_key != "":
 		var hint := Label.new()
-		hint.text = hint_key
+		_hint_key = hint_key
+		_hint_label = hint
+		hint.text = AltGr.with_pointer_key(tr(hint_key))
 		hint.add_theme_font_size_override("font_size", 13)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint.modulate = Color(1, 1, 1, 0.7)

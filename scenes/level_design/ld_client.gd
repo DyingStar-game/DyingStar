@@ -73,7 +73,7 @@ func setup(player: Node3D, camera: Camera3D, ui: Node, can_take_pointer: Callabl
 	_map = LdMap.new().setup(player, camera, send)
 	_map.name = "LdMap"
 	add_child(_map)
-	_editor = LdEditor.new().setup(send, editable)
+	_editor = LdEditor.new().setup(send, editable, tool.forget, tool.start_link)
 	_editor.name = "LdEditor"
 	add_child(_editor)
 	tool.edit_requested.connect(_editor.open)
@@ -203,6 +203,8 @@ func pinned_volume() -> LdVolume:
 
 func _process(_delta: float) -> void:
 	tool.gizmo_enabled = _editor == null or not _editor.is_open()
+	if tool.is_active() != LdVolume.cutter_ghosts_shown:
+		LdVolume.show_cutter_ghosts(get_tree(), tool.is_active())  # the percements' ghosts follow the zapette
 	_adopt_new_plans()
 	if tool.is_active() and not can_build():
 		tool.set_active(false)  # left the sandbox, or the role is gone
@@ -250,7 +252,7 @@ static func wheel_entries() -> Array:
 	# Painting IS choosing a colour: its slice opens the palette, and a colour picked paints.
 	var tints: Array = []
 	for i in LdPalette.COLOURS.size():
-		tints.append({"text": LdPalette.NAME_KEYS[i], "data": {"tint": i}, "swatch": swatch_of(i)})
+		tints.append({"text": LdPalette.NAME_KEYS[i], "data": {"tint": i}, "swatch": LdPalette.colour(i)})
 	tints.append({"text": "%%LD_WHEEL_LABEL", "data": {"label": true}})
 	out.append({"text": LdTool.MODE_KEYS[LdTool.Mode.PAINT], "submenu": tints, "icon_only": true,
 			"swatch": LdTool.MODE_COLOURS[LdTool.Mode.PAINT], "icon": LdIcons.of(MODE_ICONS[LdTool.Mode.PAINT])})
@@ -300,11 +302,6 @@ static func object_entries() -> Array:
 		{"text": "%%LD_PANEL_GAMEPLAY", "submenu": gameplay, "icon": LdIcons.of("cat_gameplay")},
 		{"text": "%%LD_PANEL_TEMPLATES", "submenu": gabarits, "icon": LdIcons.of("cat_templates")},
 	]
-
-
-## How colour [param index] is shown on a swatch: the bare grid (white in the shader) as its own grey.
-static func swatch_of(index: int) -> Color:
-	return Color(0.55, 0.56, 0.6) if index == 0 else LdPalette.colour(index)
 
 
 func _on_wheel(data: Variant) -> void:

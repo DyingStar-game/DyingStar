@@ -86,3 +86,25 @@ func test_reset_forgets_everything() -> void:
 	AltGr.reset()
 	assert_false(AltGr.is_held(), "not held")
 	assert_false(AltGr.masks(ACTION), "nothing masked")
+
+
+## The panels' pointer key (Controls ▸ Debug): AltGr by default, through the tracking above; another key
+## once rebound, its name in the hints.
+func test_the_panels_pointer_key_can_be_rebound() -> void:
+	assert_true(AltGr.pointer_is_altgr(), "AltGr out of the box")
+	assert_eq(AltGr.with_pointer_key("{key} : panneau"), "AltGr : panneau")
+	var kept: Array[InputEvent] = InputMap.action_get_events(AltGr.POINTER_ACTION)
+	InputMap.action_erase_events(AltGr.POINTER_ACTION)
+	var other := InputEventKey.new()
+	other.physical_keycode = KEY_F6
+	InputMap.action_add_event(AltGr.POINTER_ACTION, other)
+	assert_false(AltGr.pointer_is_altgr())
+	assert_false(AltGr.pointer_held(), "F6 is not down")
+	assert_false(AltGr.with_pointer_key("{key}").contains("AltGr"), "the hints name the new key")
+	InputMap.action_erase_events(AltGr.POINTER_ACTION)
+	for event in kept:
+		InputMap.action_add_event(AltGr.POINTER_ACTION, event)
+	var right_alt := InputEventKey.new()
+	right_alt.keycode = KEY_ALT
+	right_alt.location = KEY_LOCATION_RIGHT
+	assert_eq(InputLabel.for_event(right_alt), "AltGr", "the right Alt by its own name")

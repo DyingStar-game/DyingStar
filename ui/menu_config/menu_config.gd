@@ -144,6 +144,7 @@ const ACTION_GROUPS : Dictionary = {
 	},
 	"%%KM_GROUP_DEBUG": {
 		"toggle_debug": "%%ACT_TOGGLE_DEBUG",
+		"panel_pointer": "%%ACT_PANEL_POINTER",
 		"spawn_wheel": "%%ACT_SPAWN_WHEEL",
 		"god_mode": "%%ACT_GOD_MODE",
 		"god_mode_land": "%%ACT_GOD_MODE_LAND",

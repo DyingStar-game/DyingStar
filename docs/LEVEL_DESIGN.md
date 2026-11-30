@@ -20,7 +20,7 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **G** (maintenu) | La roue : fonction, forme, grille, couleur, objets (Lumière / Gameplay / Gabarits), bibliothèque, nouveau plan, carte |
 | **Tab** | La bibliothèque (recherche, catégories, vignettes) |
 | **Clic** (outil au neutre) | Sélectionner l'objet visé : ses poignées apparaissent |
-| **Re-clic** sur la sélection | Fenêtre d'édition : tailles, cap et inclinaisons, murs, lumière… Entrée applique, Échap ferme |
+| **Re-clic** sur la sélection | Fenêtre d'édition : position au cm (coordonnées du bloc, celles de la carte), tailles, cap et inclinaisons, murs, lumière… Entrée applique, Échap ferme |
 | **Poignées** (maintenir, viser, relâcher) | Flèche : glisser sur l'axe · cube : pousser / tirer cette face · anneau : tourner (pas de 15°, Maj : au degré) |
 | **Maj + clic** | Ajouter / retirer de la sélection multiple (les poignées agissent sur tout le groupe) |
 | **Clic droit** | Revenir au neutre ; encore une fois : vider la sélection |
@@ -29,7 +29,7 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **Ctrl + molette** (en Déplacer) | Éloigner / rapprocher le volume porté |
 | **Suppr** | Supprimer la cible (ou la sélection) |
 | **Ctrl + Z** | Annuler sa dernière action |
-| **AltGr** | Libérer la souris dans le panneau de gauche (un clic dans le jeu ou Échap pour revenir) |
+| **AltGr** (réglable : Options ▸ Contrôles ▸ Debug ▸ « Panneaux : prendre la souris ») | Libérer la souris dans le panneau de gauche (un clic dans le jeu ou Échap pour revenir) |
 | **Mode vol** (touche du vol libre, `$` par défaut) | Voler, traverser les murs, dans le bloc et jusqu'à 5 km de haut |
 
 ### Les fonctions de la zapette (couleur du rayon)
@@ -49,7 +49,11 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 - **Formes** : boîte, cylindre, rampe, escalier, percement (soustraction), et trois formes cotées avant la
   pose : pièce (murs, sol, plafond en option), mur courbe, couloir courbe.
 - **Percement** : visez un mur, un clic par coin ; le trou le traverse tout seul. Au sol, il s'étire comme une
-  boîte. Il ne troue que les volumes **de son plan**. Les gabarits porte / fenêtre en posent un en un clic.
+  boîte. Il ne troue que les volumes **de son plan**. Son fantôme rouge n'est visible que zapette sortie ; le trou, lui, reste. Les gabarits porte / fenêtre en posent un en un clic.
+- **Circuits** : lampes et interrupteurs d'un même **circuit** (même nom, même plan) vont ensemble. Zapette
+  sortie, un trait pointillé de la couleur du circuit relie chaque interrupteur à ses lampes, et le nom du circuit
+  s'affiche à côté du picto. Dans la fenêtre d'édition, les circuits du plan sont proposés en pastilles ; sur un
+  interrupteur, « Relier des lampes… » puis un clic par lampe les met sur son circuit (clic droit : terminé).
 - **Objets** : lampe, spot, interrupteur (lampes et interrupteurs d'un même **circuit** vont ensemble),
   marqueurs (apparition, objectif, couverture, danger, silhouette), zone de gravité, règle. Un picto les
   signale au-dessus d'eux.

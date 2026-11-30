@@ -33,6 +33,7 @@ static func grid_material(tint_index: int) -> Material:
 	if not _grid_materials.has(index):
 		var material := GRID_MATERIAL.duplicate() as ShaderMaterial
 		material.set_shader_parameter(&"tint", LdPalette.colour(index))
+		material.set_shader_parameter(&"bare", index == 0)  # the bare grid looks like the floor
 		_grid_materials[index] = material
 	return _grid_materials[index]
 
