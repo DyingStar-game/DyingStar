@@ -2206,6 +2206,9 @@ func create_player(event: Dictionary) -> void:
 
 	# What the player owns, as persisted with them: the mining tool is no longer given to everyone.
 	spawned_entity_instance.owns_mining_tool = bool(player_data.get(Player.MINING_TOOL_KEY, false))
+	# Away in the level designers' sandbox when they left: the way back (LdTravel).
+	var ld_return: Variant = player_data.get(LdTravel.RETURN_KEY, {})
+	spawned_entity_instance.ld_return = ld_return if ld_return is Dictionary else {}
 	spawned_entity_instance.set_uuid(player_uuid)
 	if bool(event["data"].get("dormant", false)):
 		_make_dormant_player(spawned_entity_instance, player_uuid, adopted_planet != null)
@@ -2570,11 +2573,11 @@ func _materialize_event(event: Dictionary) -> Node:
 		elif owner_planet != null:
 			owner_planet.add_child(spawnable_prop_instance)  # rebase: into the owning planet's world
 		else:
-			universe_scene.add_child(spawnable_prop_instance)
+			_add_to_world(spawnable_prop_instance, str(event["data"]["object_uuid"]))
 	elif owner_planet != null:
 		owner_planet.add_child(spawnable_prop_instance)  # rebase: into the owning planet's world
 	else:
-		universe_scene.add_child(spawnable_prop_instance)
+		_add_to_world(spawnable_prop_instance, str(event["data"]["object_uuid"]))
 
 	# Must be after signals in case call signals if modifications done in client_channel_data_update
 	net.client_channel_data_update(object_data)
@@ -2965,7 +2968,8 @@ func _stream_viewers(world: String) -> Array:
 		var planet := _planet_ancestor_of(p as Node3D)
 		var pw: String = "space" if planet == null else planet.uuid
 		if pw == world:
-			out.append((p as Node3D).global_position)
+			var at: Vector3 = (p as Node3D).global_position
+			out.append(at if planet != null else at + _anchor_offset(p))
 	return out
 
 
@@ -2990,6 +2994,59 @@ func _stream_wake_requested_village(uuid: String) -> void:
 	print("[Server] poi_village %s: habs requested by Horizon, waking it to spawn them" % uuid)
 	_stream_materialize(uuid)
 	_stream_mark_if_unwanted(uuid)
+
+
+## Own-world places (LdSandbox), by uuid: the SubViewport that holds each one's physics world, kept when the
+## place goes to sleep so that waking it again reuses the same world instead of adding one each time.
+var _own_worlds: Dictionary = {}
+
+
+## Put an unparented prop in open space. A place that asks for a physics world of its own
+## (wants_own_server_world: the level designers' sandbox) gets one, as a planet does (create_planet):
+## a SubViewport never rendered, the place at its origin, the space asleep while nothing in it moves.
+## Anything else goes to the root world, in universe coordinates.
+func _add_to_world(prop: Node, uuid: String) -> void:
+	if not prop.has_method("wants_own_server_world") or not prop.wants_own_server_world():
+		universe_scene.add_child(prop)
+		return
+	var world: SubViewport = _own_worlds.get(uuid) as SubViewport
+	if not is_instance_valid(world):
+		world = SubViewport.new()
+		world.name = "OwnWorld_" + str(prop.name)
+		world.own_world_3d = true
+		world.size = Vector2i(2, 2)  # physics only — never rendered, no camera
+		world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		universe_scene.add_child(world)
+		planet_spaces.register(world, str(prop.name))
+		_own_worlds[uuid] = world
+	world.add_child(prop)
+
+
+## What turns a position in [param node]'s physics world into universe coordinates, for a node of an
+## own-world place (LdSandbox, which sits at its world's origin): that place's true origin. ZERO for
+## anything else — a root-world node is already in universe coordinates. Only asked of nodes on no planet.
+func _anchor_offset(node: Node) -> Vector3:
+	var place := LdSandbox.of(node)
+	return place.true_origin if place != null else Vector3.ZERO
+
+
+## Whether this server simulates universe point [param pos] of open space (no planet's domain holds it).
+## Before Horizon sent any zone (a single server), everything is ours.
+func owns_space_point(pos: Vector3) -> bool:
+	if _owning_planet(pos) != null:
+		return false
+	if not _zones_initialized:
+		return true
+	for zone in server_zones:
+		if _zone_contains_node(zone, null, pos):
+			return true
+	return false
+
+
+## Horizon has sent every object of this server's zones (initial_object_end): what is not in the registry
+## now, Horizon does not hold. The moment to create the places the server makes for itself.
+func initial_objects_loaded() -> void:
+	LdSandbox.ensure(self)
 
 
 ## Wake a prop this server holds as data only (nobody near it, see PropRegistry) and return its node;
@@ -3751,7 +3808,8 @@ func planet_system_pose(p: Planet, t: float) -> Transform3D:
 func system_transform_of(node: Node3D, t: float) -> Transform3D:
 	var planet: Planet = Planet.of(node)
 	if planet == null:
-		return node.global_transform
+		# In open space: universe coordinates, or a place of its own world that knows where it really is.
+		return Transform3D(Basis.IDENTITY, _anchor_offset(node)) * node.global_transform
 	# Aboard an orbital station, the station here sits where it was SEEDED — the server moves nothing —
 	# while every client has it on its orbit, anywhere up to a whole orbit away. What stands on it keeps
 	# its place ON the station, and the station goes where it is now: same altitude, so a check of the
@@ -3813,7 +3871,7 @@ func _owning_planet(abs_pos: Vector3) -> Planet:
 func _true_position(node: Node3D) -> Vector3:
 	var planet := _planet_ancestor_of(node)
 	if planet == null:
-		return node.global_position
+		return node.global_position + _anchor_offset(node)
 	return _planet_orbital_abs(planet) + node.global_position
 
 
@@ -3832,7 +3890,7 @@ func social_presence_location(node: Node3D) -> Dictionary:
 	var planet := _planet_ancestor_of(node)
 	if planet == null:
 		# No body to be relative to; the parent there is the system, whose frame is the universe one.
-		return SocialHeartbeat.build_location("", "space", node.global_position)
+		return SocialHeartbeat.build_location("", "space", node.global_position + _anchor_offset(node))
 	return SocialHeartbeat.build_location(_system_key_for(planet), _body_key_of(planet),
 			planet.to_local(node.global_position))
 
@@ -3863,7 +3921,8 @@ func mission_place_of(node: Node3D) -> Variant:
 	if node == null or not is_instance_valid(node):
 		return null
 	var planet := _planet_ancestor_of(node)
-	var position: Vector3 = node.global_position if planet == null else planet.to_local(node.global_position)
+	var position: Vector3 = node.global_position + _anchor_offset(node) if planet == null \
+			else planet.to_local(node.global_position)
 	if not (is_finite(position.x) and is_finite(position.y) and is_finite(position.z)):
 		return null
 	if planet == null:
@@ -4214,6 +4273,8 @@ func _in_server_zones(node: Node3D, margin: float = 0.0) -> bool:
 		return true
 	var planet := _planet_ancestor_of(node)
 	var local: Vector3 = node.global_position
+	if planet == null:
+		local += _anchor_offset(node)  # a place of its own world (LdSandbox): its true position
 	for zone in server_zones:
 		if _zone_contains_node(zone, planet, local, margin):
 			return true

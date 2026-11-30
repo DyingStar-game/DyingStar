@@ -38,6 +38,7 @@
 				"carry_prompt",
 				"screen_event",
 				"mining_tool",
+				"ld_return",
 				"scenename",
 				"name",
 				"parent_id",

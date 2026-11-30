@@ -46,6 +46,31 @@ const DEV_TOOL_OF_ACTION: Dictionary = {
 	"god_mode": &"god_mode",
 	"god_mode_speed": &"god_mode",
 	"god_mode_land": &"god_mode",
+	"ld_teleport": LdRules.TOOL,
+	"ld_plan_create": LdRules.TOOL,
+	"ld_plan_edit": LdRules.TOOL,
+	"ld_plan_delete": LdRules.TOOL,
+	"ld_place": LdRules.TOOL,
+	"ld_edit": LdRules.TOOL,
+	"ld_delete": LdRules.TOOL,
+	"ld_edit_many": LdRules.TOOL,
+	"ld_delete_many": LdRules.TOOL,
+	"ld_array": LdRules.TOOL,
+	"ld_undo": LdRules.TOOL,
+	"ld_prefab_save": LdRules.TOOL,
+	"ld_prefab_place": LdRules.TOOL,
+	"ld_prefab_delete": LdRules.TOOL,
+	"ld_prefab_folder": LdRules.TOOL,
+	"ld_prefab_move": LdRules.TOOL,
+	"ld_prefab_folder_rename": LdRules.TOOL,
+	"ld_prefab_folder_delete": LdRules.TOOL,
+	"ld_import": LdRules.TOOL,
+	"ld_plan_duplicate": LdRules.TOOL,
+	"ld_plan_move": LdRules.TOOL,
+	"ld_goto": LdRules.TOOL,
+	"ld_switch": LdRules.TOOL,
+	"ld_time": LdRules.TOOL,
+	"ld_delete_prop": LdRules.TOOL,
 }
 ## Client actions only an admin may run (AdminRoles.grants_admin, on the realm roles Horizon verified in the
 ## player's token). Refused at the top of server_action_received, whatever the client shows or sends.
@@ -418,12 +443,23 @@ static func is_admin_action_allowed(action: String, player_roles: Variant) -> bo
 ## dedicated server ever receives it). Every branch reads/writes the shared body via `player`.
 func server_action_received(data: Dictionary) -> void:
 	var action: String = str(data.get("action", ""))
-	if not is_action_allowed(action, Globals.is_dev_tool_enabled, player.roles):
+	if not is_action_allowed(action, Globals.is_dev_tool_enabled, player.roles) \
+			and not (LdRules.SANDBOX_KEPT_ACTIONS.has(action)
+					and LdRules.keeps_in_sandbox(action, player.roles, LdSandbox.holding(player))):
 		push_warning("[DevTools] %s asked for '%s', but its dev tool is switched off: refused"
 				% [player.client_uuid, action])
 		return
 	if not is_admin_action_allowed(action, player.roles):
 		push_warning("[Admin] %s asked for '%s' without an admin role: refused" % [player.client_uuid, action])
+		return
+	if LdRules.handles(action):
+		# The level designers' sandbox: building is for a level designer standing in it (LdRules).
+		if not LdRules.is_allowed(action, player.roles, LdSandbox.holding(player)):
+			push_warning("[LevelDesign] %s asked for '%s' without the role or outside the sandbox: refused"
+					% [player.client_uuid, action])
+			ld_refuse("not_allowed")
+			return
+		_ld_action(action, data)
 		return
 	match data["action"]:
 		JUMP:
@@ -2118,11 +2154,17 @@ func _replicate_thrusting(now: bool) -> void:
 func _server_god_mode_move(delta: float) -> void:
 	var look: Basis = player.camera_pivot.global_transform.basis
 	var wish: Vector3 = look * Vector3(player.input_direction.x, _vertical_thrust, player.input_direction.y)
+	# In the level designers' sandbox the flight stays over the block, at a builder's pace.
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	var speed: float = player.god_mode_speed if sandbox == null \
+			else minf(player.god_mode_speed, LdRules.MAX_FLIGHT_SPEED)
 	if wish.length_squared() > 0.0001:
-		player.velocity = wish.normalized() * player.god_mode_speed
+		player.velocity = wish.normalized() * speed
 	else:
 		player.velocity = Vector3.ZERO
 	player.global_position += player.velocity * delta
+	if sandbox != null:
+		player.global_position = sandbox.to_global(LdSandbox.flight_bounds(sandbox.to_local(player.global_position)))
 
 ## An NPC is a full player.tscn instance, and on the server most of it is dead weight that still runs
 ## every frame (the UI is already gone: Player._drop_server_ui frees it on every server body): the mining tool with its
@@ -3787,11 +3829,58 @@ func cancel_scripted_motion() -> void:
 	player.is_jumping = false
 
 
+## Counter of the "ld:<reason>:<n>" events (ld_refuse): each one a value the client has never seen.
+var _ld_event_count: int = 0
+## This player's undo history in the level designers' sandbox (LdUndo), made on first use.
+var _ld_history: LdUndo = null
+
+
+## This player's undo history (LdActions): their own requests only, in memory.
+func ld_history() -> LdUndo:
+	if _ld_history == null:
+		_ld_history = LdUndo.new()
+	return _ld_history
+
+
+## A level-design action that passed the gates (server_action_received).
+func _ld_action(action: String, data: Dictionary) -> void:
+	match action:
+		"ld_teleport":
+			LdTravel.request(self, player)
+		"ld_goto", "ld_switch":
+			# Anyone visiting jumps around the block with the map, or presses a switch; the builders'
+			# actions come below.
+			var sandbox: LdSandbox = LdSandbox.of(player)
+			if sandbox == null:
+				ld_refuse("not_allowed")
+			else:
+				var why: String = LdActions._goto(player, sandbox, data) if action == "ld_goto" \
+						else LdActions.switch(player, sandbox, data)
+				if why != "":
+					ld_refuse(why)
+		_:
+			LdActions.run(self, player, action, data)
+
+
+## Tell the owner why a level-design request was refused ([param reason]: "seated", "unreachable",
+## "no_return", "not_allowed"), as an "ld:<reason>:<n>" event: PlayerClient shows it as a notice.
+func ld_refuse(reason: String) -> void:
+	_ld_event_count += 1
+	player.server_send_properties_to_client({"action": "ld:%s:%d" % [reason, _ld_event_count]})
+
+
 ## God mode's landing (the middle mouse button by default): ends the flight on the ground right under
 ## the player, on GodMode.landing_body. The ground's height is the body's own relief (crack_aware_surface_dist, as
 ## _catch_if_below_surface reads it), and teleport_to re-arms the spawn's wait-for-the-ground net: the
 ## server has usually built no collision that far from where the player took off. Open space: nothing.
 func _god_mode_land() -> void:
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	if player.god_mode and sandbox != null:
+		# In the level designers' sandbox: down onto the block's floor, straight under the body.
+		player.god_mode = false
+		player.server_send_properties_to_client({"god_mode": false})
+		teleport_to.call_deferred(sandbox, LdSandbox.landing_spot(sandbox.to_local(player.global_position)))
+		return
 	var body: Planet = GOD_MODE.landing_body(player)
 	if not player.god_mode or body == null:
 		return

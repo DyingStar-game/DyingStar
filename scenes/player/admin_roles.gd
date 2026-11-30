@@ -13,6 +13,9 @@ const ROLES: Array[String] = ["admin", "supervisor"]
 ## entries. A tool listed here is still checked where it RUNS: the server reads the roles Horizon
 ## verified (PlayerServer.is_action_allowed), the client its own token only to show the key.
 const DEV_TOOLS: Array[StringName] = [&"spawn_wheel"]
+## The realm roles that let a player build in the level designers' sandbox (LdSandbox, LdRules). An admin
+## (ROLES) may build there too.
+const LEVEL_DESIGN_ROLES: Array[String] = ["leveldesigner"]
 
 ## True when [param player_roles] (an Array or PackedStringArray of role names) holds one of ROLES.
 static func grants_admin(player_roles: Variant) -> bool:
@@ -20,6 +23,18 @@ static func grants_admin(player_roles: Variant) -> bool:
 		return false
 	for role in player_roles:
 		if ROLES.has(str(role)):
+			return true
+	return false
+
+## True when [param player_roles] (an Array or PackedStringArray of role names) let the player build in
+## the sandbox: one of LEVEL_DESIGN_ROLES, or an admin role.
+static func grants_level_design(player_roles: Variant) -> bool:
+	if grants_admin(player_roles):
+		return true
+	if not (player_roles is Array or player_roles is PackedStringArray):
+		return false
+	for role in player_roles:
+		if LEVEL_DESIGN_ROLES.has(str(role)):
 			return true
 	return false
 
