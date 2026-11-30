@@ -94,6 +94,10 @@ func _try_shape() -> bool:
 func _install(block: Dictionary) -> void:
     _block = block
     _shaped = true
+    # Uncut, drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it
+    # had Godot work the CSG out for every block (RockMining._ready drops it after, too late for that).
+    if not _has_pending_cuts():
+        _ensure_csg_backend(false)
     var mesh_node := _mesh_node()
     var mesh := MineFracture.rock_mesh(block)
     if mesh_node is CSGMesh3D:

@@ -9,6 +9,8 @@ extends RefCounted
 ## is already replicated and persisted, the rest is in the scene.
 
 const LABEL_GROUP : StringName = &"prop_id_label"
+## What fill() takes to blank the frames (an empty serial leaves them as they are).
+const BLANK := "<blank>"
 
 
 ## The serial of [param uuid] under [param company]-[param type]; "" while there is no uuid yet.
@@ -25,6 +27,8 @@ static func format(company: String, type: String, uuid: String, short: bool) -> 
 static func fill(root: Node, serial: String) -> void:
 	if serial == "":
 		return
+	if serial == BLANK:
+		serial = ""
 	for node in root.find_children("*", "Label3D", true, false):
 		if node.is_in_group(LABEL_GROUP):
 			(node as Label3D).text = serial

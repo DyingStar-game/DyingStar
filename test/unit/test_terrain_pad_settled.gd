@@ -8,6 +8,15 @@ const RADIUS := 6356000.0
 const RELIEF := "relief-test"
 
 
+## The server's pads registered on the next frame, not after the arrival window (PlanetTerrain.batch_terrain_pad).
+func before_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 0
+
+
+func after_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 500
+
+
 func _data() -> PlanetData:
 	var data := PlanetData.new()
 	data.radius = RADIUS

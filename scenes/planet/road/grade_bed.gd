@@ -36,6 +36,8 @@ static var _native_tried := false
 static var _native_script: Script = null
 ## A cell of PadBed.cells_of no pad reaches.
 const NO_PADS: Array = []
+## No laps wanted (apply).
+const NO_LAPS: Dictionary = {}
 
 
 static func native_available() -> bool:
@@ -132,7 +134,17 @@ static func make_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 		ctx["floor_margin"] = floor_margin_m(vtx_spacing_m)
 		var mpd := float(ctx["m_per_deg"])
 		# What the many sub-vertices of a city ask of its many pads: see [method apply], GradeRefine.
-		ctx["pad_cells"] = PadBed.cells_of(ctx["pads"], mpd)
+		var indexed := PadBed.cells_and_frames_of(ctx["pads"], mpd)
+		ctx["pad_cells"] = indexed[0]
+		ctx["pad_cell_frames"] = indexed[1]
+		var pad_native := PadBed.make_native(ctx["pads"], indexed, mpd)
+		if pad_native != null:
+			ctx["pad_native"] = pad_native
+		var areas := {}
+		for cell: Vector2i in indexed[0]:
+			areas[cell] = VillageRoadBed.areas_of(indexed[0][cell])
+		ctx["pad_cell_areas"] = areas
+		ctx["village_road_cells"] = VillageRoadBed.cells_of(ctx["village_roads"], mpd)
 		ctx["refine_pads"] = (ctx["pads"] as Array).filter(func(rec: Dictionary) -> bool:
 				return not VillageBed.pad_on_plane(rec, ctx["villages"], mpd))
 	return ctx
@@ -229,10 +241,17 @@ static func floor_margin_m(vtx_spacing_m: float) -> float:
 ##
 ## Then the pads of [param ctx], if any, level the result (PadBed.apply) —
 ## those DO raise the ground as well as cut it.
-static func apply(h: float, lonlat: Vector2, ctx: Dictionary) -> float:
+##
+## [param laps], when given (GradeRefine under TerrainProfiler), gets each rule's time (µs): b_line,
+## b_village, b_pads, b_vroads.
+static func apply(h: float, lonlat: Vector2, ctx: Dictionary, laps: Dictionary = NO_LAPS) -> float:
 	if ctx.is_empty():
 		return h
+	var timed := not laps.is_empty()
+	var t := Time.get_ticks_usec() if timed else 0
 	var mpd := float(ctx["m_per_deg"])
+	# The cell of the per-cell indices (make_ctx: pads, their frames and areas, village road segments).
+	var cell := PadBed.cell_of(lonlat, mpd)
 	var coarse: bool = ctx.has("coarse_band_m")
 	var out := h
 	var pieces: Array = ctx.get("pieces", [])
@@ -254,25 +273,51 @@ static func apply(h: float, lonlat: Vector2, ctx: Dictionary) -> float:
 				else:
 					out = carved_height(out, prof, float(q["along"]), float(q["lat_m"]),
 							float(ctx.get("floor_margin", GradeSettings.GORGE_FLOOR_MARGIN_M)))
+	if timed:
+		t = _lap(laps, "b_line", t)
 	# A village's common ground, then the pads levelling what it and the cutting
 	# left, never the other way round: a building's apron beside a graded road
 	# meets the road bed, and a village's buildings stand on its gentle plane.
 	var villages: Array = ctx.get("villages", [])
 	if not villages.is_empty():
 		out = VillageBed.apply(out, lonlat, villages, mpd)
+	if timed:
+		t = _lap(laps, "b_village", t)
 	var pads: Array = ctx.get("pads", [])
 	if not pads.is_empty():
 		if coarse:
 			out = PadBed.shaved(out, lonlat, pads, mpd, float(ctx["coarse_band_m"]))
 		else:
+			var pad_frames: Array = NO_PADS
 			if ctx.has("pad_cells"):
-				pads = (ctx["pad_cells"] as Dictionary).get(PadBed.cell_of(lonlat, mpd), NO_PADS)
-			out = PadBed.apply(out, lonlat, pads, mpd)
+				pads = (ctx["pad_cells"] as Dictionary).get(cell, NO_PADS)
+				pad_frames = (ctx.get("pad_cell_frames", {}) as Dictionary).get(cell, NO_PADS)
+			if ctx.has("pad_native"):
+				# PadBed.apply on the same cell's pads, in C# (PadBedNative), to the bit.
+				out = (ctx["pad_native"] as RefCounted).call("Apply", out, lonlat)
+			else:
+				out = PadBed.apply(out, lonlat, pads, mpd, pad_frames)
+	if timed:
+		t = _lap(laps, "b_pads", t)
 	# The roads drawn in a village take their own width back from the pads (VillageRoadBed).
 	var village_roads: Array = ctx.get("village_roads", [])
 	if not village_roads.is_empty():
-		out = VillageRoadBed.apply(out, lonlat, village_roads, villages, mpd, pads)
+		if ctx.has("village_road_cells"):
+			# The cell's own lists (make_ctx): the segments that can reach it, its pads' layout areas.
+			out = VillageRoadBed.apply(out, lonlat, village_roads, villages, mpd, pads,
+					(ctx["village_road_cells"] as Dictionary).get(cell, NO_PADS),
+					(ctx["pad_cell_areas"] as Dictionary).get(cell, NO_PADS) if ctx.has("pad_cells") else null)
+		else:
+			out = VillageRoadBed.apply(out, lonlat, village_roads, villages, mpd, pads)
+	if timed:
+		_lap(laps, "b_vroads", t)
 	return out
+
+
+static func _lap(laps: Dictionary, key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	laps[key] = int(laps.get(key, 0)) + now - since
+	return now
 
 
 ## What TileFrameNative.Normals needs to apply [param ctx] to a probe as [method apply] does:

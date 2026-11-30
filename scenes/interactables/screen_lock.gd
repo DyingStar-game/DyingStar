@@ -158,7 +158,7 @@ static func on_event(screen_owner: Node3D, event: Dictionary, me: String = Playe
 ## CLIENT: [param screen_owner]'s screen stops showing another player's view (it is free, or ours):
 ## a screen that copied things of theirs drops them (optional `watch_ended()` of the view contract).
 static func _end_watch(screen_owner: Node3D) -> void:
-	var ui: Node = view_node(screen_owner)
+	var ui: Node = view_node(screen_owner, false)
 	if ui != null and ui.has_method("watch_ended"):
 		ui.watch_ended()
 
@@ -184,13 +184,19 @@ static func is_mine(screen_owner: Node3D, me: String = Player.own_horizon_id()) 
 			and str((_holders.get(_key(screen_owner), {}) as Dictionary).get("holder", "")) == me
 
 
-## The node of [param screen_owner]'s screen that has the view contract, null when none does.
-static func view_node(screen_owner: Node) -> Node:
+## The node of [param screen_owner]'s screen that has the view contract, null when none does. Its
+## interface is built first when the screen put that off (Gui3D.defer_build), unless [param build] is
+## false: then a screen not built yet has no view (nothing copied on it to drop).
+static func view_node(screen_owner: Node, build: bool = true) -> Node:
 	# A broken machine's screen shows its repair, not its interface (MachineBreakdown).
 	var repair: Node = MachineBreakdown.view_of(screen_owner)
 	if repair != null:
 		return repair
 	var gui: Node = ScreenTarget.gui_of(screen_owner)
+	if gui != null and gui.has_method("is_built") and not gui.is_built():
+		if not build:
+			return null
+		gui.build_now()  # a view to show or to share: the interface must be there
 	var root: Node = gui.get("node_viewport") if gui != null and gui.get("node_viewport") != null else screen_owner
 	return _find_view(root)
 

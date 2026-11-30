@@ -99,6 +99,7 @@ static func wear(root: Node, subsidiary: Subsidiary) -> void:
 	for node: Node in root.find_children("*", "CSGShape3D", true, false):
 		if node.is_in_group(&"brand_accent"):
 			(node as CSGShape3D).material = accent
+	CsgBake.wear_brand(root, accent)  # a blockout drawn from its baked mesh: its brand surfaces
 	for node: Node in root.find_children("*", "Sprite3D", true, false):
 		var placeholder := node as Sprite3D
 		if not placeholder.is_in_group(&"brand_logo") or placeholder.texture == null:

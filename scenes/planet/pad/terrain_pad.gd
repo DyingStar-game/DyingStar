@@ -117,6 +117,8 @@ var _refusal := ""
 var _said := ""
 ## True while every request since the last _apply was a transform notification.
 var _pose_only := true
+## Register at once, on this thread (register_now: the terrain's warm-up), never through the client's queue.
+var _register_at_once := false
 ## This node's pose in the TERRAIN's frame at the last _apply. The client
 ## re-places the planet 3x/s, and every pad on it is then notified with a pose
 ## that has not moved relative to the ground; comparing it here skips the
@@ -207,7 +209,9 @@ func inside_another_pad() -> bool:
 func register_now() -> void:
 	_dirty = false
 	_pose_only = false
+	_register_at_once = true
 	_apply()
+	_register_at_once = false
 
 
 func _apply() -> void:
@@ -253,10 +257,44 @@ func _apply() -> void:
 	# announce this very pad.
 	if terrain.has_signal("pads_caught_up") and not terrain.pads_caught_up.is_connected(_on_pads_caught_up):
 		terrain.pads_caught_up.connect(_on_pads_caught_up)
+	if _queued(terrain):
+		terrain.queue_terrain_pad(rec, self)  # measured on a worker, registered soon: _on_pad_registered
+		return
+	if _server_batched(terrain):
+		terrain.batch_terrain_pad(rec, self)  # with the other buildings arriving: _on_pad_registered
+		return
 	var _tk := ClientPerf.scope_begin() if not Engine.is_editor_hint() else 0
 	terrain.register_terrain_pad(rec)
 	if _tk != 0:
 		ClientPerf.scope_end("pad:register", _tk)
+	_after_register(terrain, rec, sync)
+
+
+## Whether this pad goes through [param terrain]'s queue (PlanetTerrain.queue_terrain_pad): on a client,
+## outside the warm-up and outside a layout's batch. The server registers at once: it seats the building on
+## its platform, and its physics stands on that ground.
+func _queued(terrain: Node) -> bool:
+	return not Engine.is_editor_hint() and not _register_at_once and not bool(terrain.get("is_server")) \
+			and terrain.has_method("queue_terrain_pad") and not bool(terrain.get("_pad_batch_open"))
+
+
+## Whether this pad is registered in [param terrain]'s server batch (PlanetTerrain.batch_terrain_pad): on
+## the server, outside the warm-up and outside a layout's own batch.
+func _server_batched(terrain: Node) -> bool:
+	return not Engine.is_editor_hint() and not _register_at_once and bool(terrain.get("is_server")) \
+			and terrain.has_method("batch_terrain_pad") and not bool(terrain.get("_pad_batch_open"))
+
+
+## PlanetTerrain: the pad [param rec] queued by _apply is registered.
+func _on_pad_registered(rec: Dictionary) -> void:
+	if not is_inside_tree() or _terrain == null or not is_instance_valid(_terrain) or str(rec["uuid"]) != _uuid:
+		return
+	_after_register(_terrain, rec, _settled_sync())
+
+
+## What follows a registration: the platform's altitude said, and on the server the building seated on it.
+func _after_register(terrain: Node, rec: Dictionary, sync: PropSync) -> void:
+	var uuid := str(rec["uuid"])
 	var z: float = terrain.terrain_pad_altitude(rec)
 	var what := "emprise %.1f × %.1f m + %.0f m de tablier" % [
 			2.0 * float(rec["hx"]), 2.0 * float(rec["hy"]), float(rec["apron_m"])]

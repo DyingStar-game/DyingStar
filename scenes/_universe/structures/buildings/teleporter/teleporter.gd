@@ -67,6 +67,14 @@ func _ready() -> void:
 	MachineBreakdown.attach(self, "teleporter")
 	if GameOrchestrator.is_server():
 		return  # the headless server has no interface to build
+	ScreenTarget.defer_build(self, _build_ui)  # when the camera comes near, not as the cabin streams in
+
+
+## CLIENT: the screen, its lists filled: 135 ms of a frame (Gui3D.defer_build).
+func _build_ui() -> void:
+	if _ui == null:
+		return
+	_ui.build()
 	_ui.teleport_requested.connect(_on_ui_teleport_requested)
 	_ui.set_enabled(Globals.is_dev_tool_enabled(DEV_TOOL))
 	_ui.load_systems(TeleportCatalog.systems(), system)

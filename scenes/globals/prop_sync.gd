@@ -27,6 +27,10 @@ signal hs_server_prop_delete
 ## which are smoothed by NetInterpolator, those steps show as a visible judder. Never applied while the
 ## host rides a Player / Vehicle: ride_pin holds that constant local pose itself.
 @export var smooth_transform: bool = false
+## Client: how this prop sleeps when the camera is far (PropDormancy): out of the physics space, drawn by a
+## MultiMesh shared with its neighbours, labels hidden; woken within the kind's near_m (m). Empty: it never
+## sleeps. Given to the props that come by the hundred (hauling crates, shelves, rocks).
+@export var dormancy: PropDormancyKind = null
 ## Server: replicate the host's pose when it changes (on by default). Off for a place whose server node
 ## stands at the origin of its own physics world while its true position is data (LdSandbox): published,
 ## that origin would move it — and everything it holds — to the universe's origin, into the star.

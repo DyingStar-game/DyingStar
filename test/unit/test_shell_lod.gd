@@ -12,13 +12,39 @@ func test_the_stand_in_wears_the_parts_materials_and_takes_over_where_they_end()
 	assert_not_null(lod)
 	var roof: MeshInstance3D = apt.find_child("roof", true, false)
 	assert_eq(roof.visibility_range_end, ShellLod.DETAIL_END_M)
-	var meshes := lod.find_children("*", "MeshInstance3D", true, false)
+	var meshes := lod.find_children("*", "MeshInstance3D", true, false).filter(
+			func(m: Node) -> bool: return not m.has_meta(ShellLod.SHADOW_META))
 	assert_gt(meshes.size(), 0)
 	for mesh: MeshInstance3D in meshes:
 		assert_eq(mesh.visibility_range_begin, ShellLod.DETAIL_END_M)
 		for i in mesh.mesh.get_surface_count():
 			assert_not_null(mesh.get_surface_override_material(i), "surface %d dressed" % i)
 	assert_same(meshes[0].get_surface_override_material(0), roof.get_active_material(0), "the yellow paint itself")
+
+
+## Past DETAIL_END_M the stand-in draws no shadow of its own: a box of its bounds casts it, shadows only,
+## over the same distances; a copy of the container (SpawnBuilding's pack) keeps that one box.
+func test_the_stand_in_s_shadow_is_a_box() -> void:
+	var apt: Node3D = (load(APARTMENT) as PackedScene).instantiate()
+	add_child_autofree(apt)
+	var lod: ShellLod = apt.find_child("ShellLod", true, false)
+	var all := lod.find_children("*", "MeshInstance3D", true, false)
+	var boxes := all.filter(func(m: Node) -> bool: return m.has_meta(ShellLod.SHADOW_META))
+	var stand_ins := all.filter(func(m: Node) -> bool: return not m.has_meta(ShellLod.SHADOW_META))
+	assert_eq(boxes.size(), stand_ins.size(), "one box a stand-in")
+	for mesh: MeshInstance3D in stand_ins:
+		assert_eq(mesh.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "no shadow of its own")
+	for box: MeshInstance3D in boxes:
+		assert_eq(box.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+		assert_eq(box.visibility_range_begin, ShellLod.DETAIL_END_M, "where the stand-in begins")
+		assert_eq(box.mesh.get_surface_count(), 1)
+	var bounds: AABB = (stand_ins[0] as MeshInstance3D).mesh.get_aabb()
+	assert_eq((boxes[0].mesh as BoxMesh).size, bounds.size, "the stand-in's bounds")
+	var copy := apt.duplicate()
+	add_child_autofree(copy)
+	var copy_boxes := copy.find_child("ShellLod", true, false).find_children("*", "MeshInstance3D", true, false).filter(
+			func(m: Node) -> bool: return m.has_meta(ShellLod.SHADOW_META))
+	assert_eq(copy_boxes.size(), boxes.size(), "a copy keeps its one box, no second")
 
 
 func test_a_blender_suffix_is_left_out_of_a_name() -> void:

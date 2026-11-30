@@ -19,6 +19,11 @@ const DETAILED := ["frame", "frame/roof", "frame/left_wall", "frame/right_wall",
 
 ## Material base name -> the model's material, shared by every container (one glb, one set).
 static var _materials: Dictionary = {}
+## The stand-in's shadow: a box, past DETAIL_END_M as the stand-in is. Its four surfaces cast in every
+## shadow cascade, ~450 of a village's ~1 300 shadow draws arriving at it (2026-11-30, [CPerfR]); seen from
+## 25 m and more a container's shadow is a box's. Box size -> the BoxMesh every container shares.
+const SHADOW_META := &"shell_lod_shadow"
+static var _shadow_boxes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -29,6 +34,8 @@ func _ready() -> void:
 			part.visibility_range_end = DETAIL_END_M
 			part.visibility_range_end_margin = MARGIN_M
 	for mesh: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		if mesh.has_meta(SHADOW_META):
+			continue
 		mesh.visibility_range_begin = DETAIL_END_M
 		mesh.visibility_range_begin_margin = MARGIN_M
 		for i in mesh.mesh.get_surface_count():
@@ -36,6 +43,43 @@ func _ready() -> void:
 			var model_material := _material(model, own.resource_name if own != null else "")
 			if model_material != null:
 				mesh.set_surface_override_material(i, model_material)
+		_shadow_as_box(mesh)
+	# The doors, their handles and plates keep their own meshes at every distance (they move): their
+	# shadow stops where the stand-in's box takes over. ~200 of a village's shadow surfaces (2026-11-30).
+	for node: Node in model.find_children("*", "MeshInstance3D", true, false):
+		if is_ancestor_of(node) or node.has_meta(ShadowRange.TWIN_META):
+			continue
+		if str(model.get_path_to(node)) in DETAILED:
+			continue
+		var part := node as MeshInstance3D
+		if part.visibility_range_end <= 0.0:
+			ShadowRange.limit_one(part, DETAIL_END_M, MARGIN_M)
+
+
+## [param mesh] (a stand-in) drawn without its shadow, a box of its bounds casting it instead (shadows only,
+## over the same distances). Once per stand-in: a copy of an already dressed container keeps its box.
+func _shadow_as_box(mesh: MeshInstance3D) -> void:
+	if mesh.mesh == null or mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+		return
+	var bounds := mesh.mesh.get_aabb()
+	var box: BoxMesh = _shadow_boxes.get(bounds.size)
+	if box == null:
+		box = BoxMesh.new()
+		box.size = bounds.size
+		_shadow_boxes[bounds.size] = box
+	var shadow := MeshInstance3D.new()
+	shadow.name = "%sShadow" % mesh.name
+	shadow.set_meta(SHADOW_META, true)
+	shadow.mesh = box
+	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	shadow.layers = mesh.layers
+	shadow.visibility_range_begin = mesh.visibility_range_begin
+	shadow.visibility_range_begin_margin = mesh.visibility_range_begin_margin
+	shadow.visibility_range_end = mesh.visibility_range_end
+	shadow.visibility_range_end_margin = mesh.visibility_range_end_margin
+	shadow.transform = mesh.transform * Transform3D(Basis.IDENTITY, bounds.get_center())
+	mesh.get_parent().add_child(shadow)
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## The model's material named [param name] (without its ".NNN" suffix), or null.

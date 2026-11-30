@@ -68,7 +68,7 @@ class_name GradeRefine
 static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 		grid_dirs: Array, grid_h: PackedFloat64Array, band: PackedByteArray,
 		rw_ctx: Dictionary, skip_quads: PackedByteArray, sampler: Callable,
-		outward: bool, coarse_world: Array[Vector3] = []) -> Dictionary:
+		outward: bool, coarse_world: Array[Vector3] = [], laps: Dictionary = {}) -> Dictionary:
 	if rw_ctx.is_empty() or res < 1 or band.size() != (res + 1) * (res + 1):
 		return {}
 	var n_coarse := (res + 1) * (res + 1)
@@ -85,6 +85,8 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 	# A pad standing on its village's plane adds nothing a plane needs a sub-grid for
 	# (VillageBed.FLAT_TOLERANCE_M). A pure function of records both chunks of a border hold.
 	var pads: Array = rw_ctx.get("refine_pads", rw_ctx.get("pads", []))
+	# Read once for the PadBed.near of every corner, our own and the neighbours' outer ones.
+	var pad_frames: Array = PadBed.frames(pads)
 	var villages: Array = rw_ctx.get("villages", [])
 	# CaveRefine.zones of this chunk: a cave opening refines like a pad.
 	var caves: Array = rw_ctx.get("caves", [])
@@ -115,6 +117,12 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 	var floor_margin: float = float(rw_ctx.get("floor_margin", GradeSettings.GORGE_FLOOR_MARGIN_M))
 	var has_portal := false
 	var reach := GradeSettings.PORTAL_REFINE_M + GradeSettings.PORTAL_HOOD_M
+	# Laps (µs) into [param laps] when it is given (TerrainProfiler): r_corners, r_cells, r_sample,
+	# r_bed, r_tris, r_bore; r_n_cells / r_n_samples / r_n_pads / r_n_pad_corners counted as floats
+	# (not times).
+	var timed := not laps.is_empty()
+	var t_lap := Time.get_ticks_usec() if timed else 0
+	var pad_corners := 0
 	for yi in res + 1:
 		for xi in res + 1:
 			var idx := yi * (res + 1) + xi
@@ -124,8 +132,9 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 			# A pad reaches this corner: its cell must be refined, whether or not a
 			# line does too. Decided from the pad records alone, which both chunks
 			# sharing a border hold identically.
-			if not pads.is_empty() and PadBed.near(pads, ll, mpd, pitch):
+			if not pads.is_empty() and PadBed.near(pads, ll, mpd, pitch, pad_frames):
 				near_track[idx] = 1
+				pad_corners += 1
 			if not caves.is_empty() and CaveRefine.near(caves, grid_dirs[yi][xi], pitch):
 				near_track[idx] = 1
 			if pieces.is_empty():
@@ -158,6 +167,8 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 					has_portal = true
 					break
 
+	if timed:
+		t_lap = _lap(laps, "r_corners", t_lap)
 	# Cells to refine: a carved corner, a corner within a cell of the bed, of
 	# a pad or of a cave opening, or a corner near a mouth.
 	var quads := PackedByteArray()
@@ -182,7 +193,22 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 				any = true
 	if not any:
 		return {}
+	if timed:
+		t_lap = _lap(laps, "r_cells", t_lap)
+		laps["r_n_cells"] = float(quads.count(1))
+		laps["r_n_pads"] = float(pads.size())
+		laps["r_n_pad_corners"] = float(pad_corners)
+	var spent0 := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) if timed else 0
 
+	# The lines that have a tunnel, and the widest bore of them (_cell_bore_pieces).
+	var tunnel_pieces: Array = []
+	var bore_hw := -INF
+	if has_portal:
+		for piece: Dictionary in pieces:
+			var tp: Dictionary = profiles.get(int(piece.get("feature_id", -1)), {})
+			if not tp.is_empty() and not GradeTunnel.profile_tunnels(tp).is_empty():
+				tunnel_pieces.append(piece)
+				bore_hw = maxf(bore_hw, GradeTunnel.bore_half_width(float(tp["hw_m"])))
 	var fxy := HEALPix.pix2face_xy(hp_nside, hp_ipix)
 	var face: int = fxy["face"]
 	var base_ix: float = float(fxy["ix"])
@@ -303,7 +329,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 						else:
 							if other_refined:
 								p = _resample(face, base_ix, base_iy, hp_nside, xi, yi, a, b,
-										inv_res, inv_k, radius, sampler, rw_ctx,
+										inv_res, inv_k, radius, sampler, rw_ctx, laps if timed else {},
 										_slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
 							else:
 								p = coarse_pos[c_from].lerp(coarse_pos[c_to], float(j) * inv_k)
@@ -316,7 +342,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 							edge_cache[key] = gidx
 					else:
 						p = _resample(face, base_ix, base_iy, hp_nside, xi, yi, a, b,
-								inv_res, inv_k, radius, sampler, rw_ctx,
+								inv_res, inv_k, radius, sampler, rw_ctx, laps if timed else {},
 								_slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
 						gidx = n_coarse + pos.size()
 						pos.append(p)
@@ -345,6 +371,12 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 					if nn.dot(d) < 0.0:
 						nn = -nn
 					normals[si] = nn.normalized() if nn.length_squared() > 0.0 else d
+			# The bore test's lines for this cell: none when no tunnel can reach it, else the segments
+			# that can be the nearest to one of its vertices.
+			var cell_pieces: Array = []
+			if has_portal and not tunnel_pieces.is_empty():
+				cell_pieces = _cell_bore_pieces(cell_pos, pieces, tunnel_pieces, bore_hw, radius, mpd)
+			var bore := not cell_pieces.is_empty()
 			# Sub-triangles, the coarse pattern, wound as asked, dropped in a bore.
 			for b in k:
 				for a in k:
@@ -356,10 +388,17 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
 					var p10: Vector3 = cell_pos[b * (k + 1) + a + 1]
 					var p01: Vector3 = cell_pos[(b + 1) * (k + 1) + a]
 					var p11: Vector3 = cell_pos[(b + 1) * (k + 1) + a + 1]
-					_tri(tris, v00, v01, v10, p00, p01, p10, outward, has_portal,
-							pieces, profiles, mpd, radius, local_cache)
-					_tri(tris, v10, v01, v11, p10, p01, p11, outward, has_portal,
-							pieces, profiles, mpd, radius, local_cache)
+					var t_tri := Time.get_ticks_usec() if timed else 0
+					_tri(tris, v00, v01, v10, p00, p01, p10, outward, bore,
+							cell_pieces, profiles, mpd, radius, local_cache)
+					_tri(tris, v10, v01, v11, p10, p01, p11, outward, bore,
+							cell_pieces, profiles, mpd, radius, local_cache)
+					if timed:
+						_lap(laps, "r_bore", t_tri)
+	if timed:
+		# The rest of the cell loop: edges, normals, triangles (the samples counted apart).
+		var spent := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) - spent0
+		_lap(laps, "r_tris", t_lap + spent)
 	return {"quads": quads, "pos": pos, "dirs": dirs, "normals": normals,
 			"quad_of": quad_of, "frac": frac, "tris": tris}
 
@@ -468,15 +507,29 @@ static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, piec
 
 static func _resample(face: int, base_ix: float, base_iy: float, nside: int,
 		xi: int, yi: int, a: int, b: int, inv_res: float, inv_k: float,
-		radius: float, sampler: Callable, rw_ctx: Dictionary, slide: Vector3) -> Vector3:
+		radius: float, sampler: Callable, rw_ctx: Dictionary, laps: Dictionary,
+		slide: Vector3) -> Vector3:
 	var fx := base_ix + (float(xi) + float(a) * inv_k) * inv_res
 	var fy := base_iy + (float(yi) + float(b) * inv_k) * inv_res
 	var dir := HEALPix._face_xy_to_vec(face, fx, fy, nside)
 	if slide != Vector3.ZERO:
 		dir = (dir + slide).normalized()
+	if laps.is_empty():
+		var h0: float = float(sampler.call(dir))
+		return dir * (radius + GradeBed.apply(h0, HEALPix.vec2lonlat(dir), rw_ctx))
+	var t0 := Time.get_ticks_usec()
 	var h: float = float(sampler.call(dir))
-	h = GradeBed.apply(h, HEALPix.vec2lonlat(dir), rw_ctx)
+	var t1 := _lap(laps, "r_sample", t0)
+	h = GradeBed.apply(h, HEALPix.vec2lonlat(dir), rw_ctx, laps)
+	_lap(laps, "r_bed", t1)
+	laps["r_n_samples"] = float(laps.get("r_n_samples", 0.0)) + 1.0
 	return dir * (radius + h)
+
+
+static func _lap(laps: Dictionary, key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	laps[key] = int(laps.get(key, 0)) + now - since
+	return now
 
 
 ## The slide of sub-node (a, b) of a cell: the bilinear blend of its corners'
@@ -490,6 +543,33 @@ static func _slide_at(slid: bool, s00: Vector3, s10: Vector3, s01: Vector3, s11:
 	var v := float(b) * inv_k
 	return s00 * ((1.0 - u) * (1.0 - v)) + s10 * (u * (1.0 - v)) \
 			+ s01 * ((1.0 - u) * v) + s11 * (u * v)
+
+
+## The lines the bore test of a cell reads, [] when none of its triangles can lie in a bore. A triangle
+## is dropped only inside the bore of the line nearest to its vertices, and every vertex of the cell
+## ([param cell_pos]) stands within reach of their centre: so no tunnel can be reached when the centre
+## stands farther than [param bore_hw] + reach from every line that has a tunnel
+## ([param tunnel_pieces]) -- a distance to a line changes no faster than the point moves. Else the
+## segments of [param pieces] that can be the nearest to a vertex (GradeGeom.pieces_near): the answer of
+## the full lines, at one pass over them for the cell instead of one per vertex. The bore test cost
+## ~75 µs a sub-vertex on every refined cell of a chunk with a tunnel mouth anywhere (a village's pads
+## and roads beside a railway, 2026-11-29).
+static func _cell_bore_pieces(cell_pos: Array[Vector3], pieces: Array, tunnel_pieces: Array,
+		bore_hw: float, radius: float, mpd: float) -> Array:
+	var centre := Vector3.ZERO
+	for p in cell_pos:
+		centre += p.normalized()
+	centre = centre.normalized()
+	var reach := 0.0
+	for p in cell_pos:
+		reach = maxf(reach, p.normalized().distance_to(centre))
+	# A percent and a metre of slack: the lines' lon/lat metric is not the sphere's to the last digit.
+	var reach_m := reach * radius * 1.01 + 1.0
+	var ll := HEALPix.vec2lonlat(centre)
+	var tq := GradeGeom.nearest_on_pieces(tunnel_pieces, ll, mpd)
+	if not tq["hit"] or float(tq["dist_m"]) - reach_m > bore_hw:
+		return []
+	return GradeGeom.pieces_near(pieces, ll, reach_m, mpd)
 
 
 ## Append one sub-triangle unless it crosses a bore.

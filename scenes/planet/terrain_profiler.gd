@@ -30,6 +30,10 @@ extends RefCounted
 
 ## Intervalle du récapitulatif agrégé. Une ligne toutes les 10 s, jamais une par chunk.
 const REPORT_INTERVAL_MS := 10000
+## Un chunk plus long que ça (µs) a sa propre ligne, ses phases détaillées : la moyenne noie les
+## chunks d'un village (15-20 s chacun sur un worker, le sol sous la maison d'un joueur arrivé en
+## dernier, 2026-11-29), parmi des centaines qui coûtent quelques dizaines de ms.
+const SLOW_CHUNK_USEC := 2000000
 
 ## Statique : les 18 planètes partagent les compteurs, une seule doit imprimer.
 static var _next_report_ms: int = 0
@@ -63,6 +67,76 @@ static func commit_mesh(prof: Dictionary) -> void:
 	PropNet.prof_chunk_tile_usec += int(prof.get("tile", 0))
 	PropNet.prof_norm_sample_usec += int(prof.get("normals_sample", 0))
 	PropNet.prof_norm_crack_usec += int(prof.get("normals_crack", 0))
+
+
+## Les chunks dont les sommets sont passés par la boucle GDScript au lieu de celle en C#
+## (PlanetChunk.native_verts_refusal), par raison : [nombre, µs cumulées, µs max]. Toujours tenu, profilage
+## ou non : c'est le genre de repli qu'on ne voit pas autrement (un chunk de village, ses routes, 15-20 s).
+static var _gdscript: Dictionary = {}
+static var _next_gdscript_ms: int = 0
+
+
+## Un chunk construit en [param usec] µs (de la tâche lancée au mesh rendu), ses sommets en GDScript pour
+## [param reason].
+static func note_gdscript(reason: String, usec: int) -> void:
+	var row: Array = _gdscript.get(reason, [0, 0, 0])
+	row[0] += 1
+	row[1] += usec
+	row[2] = maxi(int(row[2]), usec)
+	_gdscript[reason] = row
+
+
+## Une ligne toutes les REPORT_INTERVAL_MS au plus, s'il y a eu des chunks en GDScript depuis la dernière.
+static func maybe_report_gdscript() -> void:
+	if _gdscript.is_empty():
+		return
+	var now := Time.get_ticks_msec()
+	if now < _next_gdscript_ms:
+		return
+	_next_gdscript_ms = now + REPORT_INTERVAL_MS
+	print("[TerrainNative] %s" % gdscript_line(_gdscript))
+	_gdscript = {}
+
+
+## La ligne des chunks en GDScript : par raison, la plus fréquente d'abord. Pure, pour les tests.
+static func gdscript_line(rows: Dictionary) -> String:
+	var reasons: Array = rows.keys()
+	reasons.sort_custom(func(a: Variant, b: Variant) -> bool: return int(rows[a][0]) > int(rows[b][0]))
+	var parts := PackedStringArray()
+	var count := 0
+	for reason: Variant in reasons:
+		var row: Array = rows[reason]
+		count += int(row[0])
+		parts.append("%s %d (moy %.1f s, max %.1f s)" % [reason, row[0],
+				float(row[1]) / maxf(float(row[0]), 1.0) / 1000000.0, float(row[2]) / 1000000.0])
+	return "%d chunk(s) en GDScript au lieu du C# : %s" % [count, ", ".join(parts)]
+
+
+## La ligne d'un chunk lent : sa clé, son total, puis ses phases de la plus chère à la moins chère (ms).
+## Pure, pour les tests.
+## Imprime le chunk [param key] s'il a coûté plus de SLOW_CHUNK_USEC, rig armé ou non : ses phases
+## (PlanetChunk les chronomètre toujours) et [param wall_usec], de sa mise en file au mesh rendu (le
+## reste est l'attente d'un worker libre).
+static func note_slow(prof: Dictionary, key: String, wall_usec: int) -> void:
+	if int(prof.get("total", 0)) < SLOW_CHUNK_USEC:
+		return
+	var waited := maxi(wall_usec - int(prof.get("total", 0)), 0)
+	print("[TerrainProf] %s | en file %.1f s" % [slow_chunk_line(prof, key), waited / 1000000.0])
+
+
+static func slow_chunk_line(prof: Dictionary, key: String) -> String:
+	var parts := PackedStringArray()
+	var phases: Array = prof.keys().filter(func(k: Variant) -> bool:
+		return str(k) != "total" and str(k) != "verts_served" and prof[k] is int)
+	phases.sort_custom(func(a: Variant, b: Variant) -> bool: return int(prof[a]) > int(prof[b]))
+	for phase: Variant in phases:
+		parts.append("%s=%.0f" % [phase, int(prof[phase]) / 1000.0])
+	var why := " | GDScript : %s" % prof["gd_reason"] if prof.has("gd_reason") else ""
+	if prof.has("r_n_cells"):
+		why += " | affinage : %d cellules, %d sous-sommets échantillonnés, %d pads (%d coins)" % [
+				int(prof["r_n_cells"]), int(prof.get("r_n_samples", 0.0)), int(prof.get("r_n_pads", 0.0)),
+				int(prof.get("r_n_pad_corners", 0.0))]
+	return "chunk lent %s : %.1f s | %s ms%s" % [key, int(prof.get("total", 0)) / 1000000.0, " ".join(parts), why]
 
 
 ## Imprime le récapitulatif si l'intervalle est écoulé. No-op quand le rig est éteint.

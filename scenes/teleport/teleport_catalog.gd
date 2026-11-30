@@ -53,7 +53,24 @@ static func systems() -> PackedStringArray:
 
 ## The bodies of a system, parents before their moons, each as
 ## `{ "key": "tarsis_3_1", "label": "Korax - Tarsis III.M1", "is_moon": true, "is_giant": false }`.
+##
+## Kept once worked out (plain strings and flags, never the scenes): each body's properties are read by
+## loading its scene, 136-500 ms for the Tarsis system, and every teleporter paid it again on entering the
+## tree, on the main thread (a 215 ms frame per cabin streaming in, 2026-11-29 preprod log). The scenes
+## themselves are not kept: holding body scenes corrupted the heap (2026-11-24).
 static func bodies(system: String) -> Array[Dictionary]:
+	if not _bodies_cache.has(system):
+		_bodies_cache[system] = _read_bodies(system)
+	var out: Array[Dictionary] = []
+	for row: Dictionary in _bodies_cache[system]:
+		out.append(row.duplicate())
+	return out
+
+
+static var _bodies_cache: Dictionary = {}
+
+
+static func _read_bodies(system: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	var known: Dictionary = {}
 	# body_keys() is sorted, so a parent is always seen before its moons — which is what makes the

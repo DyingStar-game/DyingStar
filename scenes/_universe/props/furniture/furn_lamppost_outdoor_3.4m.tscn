@@ -5,6 +5,7 @@
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="3_terrainpad"]
 [ext_resource type="Script" uid="uid://ivchuymhmqm0" path="res://scenes/common/photocell.gd" id="4_photocell"]
 [ext_resource type="Script" path="res://scenes/_universe/props/lighting/emissive_glow.gd" id="5_glow"]
+[ext_resource type="Script" path="res://scenes/common/shadow_range_limit.gd" id="6_shadow_range"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_base"]
 size = Vector3(0.8, 0.22, 0.9)
@@ -64,3 +65,7 @@ shape = SubResource("CylinderShape3D_pole")
 [node name="Glow" type="Node" parent="."]
 script = ExtResource("5_glow")
 glass_materials = PackedStringArray("Material.014")
+
+[node name="ShadowRangeLimit" type="Node" parent="."]
+script = ExtResource("6_shadow_range")
+end_m = 60.0

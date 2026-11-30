@@ -31,13 +31,11 @@ func test_the_plate_of_a_mission_crate_says_mission_and_still_fits() -> void:
 	content["for_mission"] = {"id": "m1", "title": "Transport 90 kg Gold ingots", "name": "orin"}
 	var plate := CratePlate.build_layout(content)
 	add_child_autofree(plate)
-	var labels := plate.find_children("*", "Label", true, false)
-	var texts := labels.map(func(l: Label) -> String: return l.text)
+	var texts := Array(plate.texts())
 	assert_true(texts.has(TranslationServer.translate("%%PLATE_MISSION")), "the band, translated")
 	assert_true(texts.has("Transport 90 kg Gold ingots"), "its title")
 	assert_true(texts.any(func(s: String) -> bool: return s.ends_with("orin")), "whose load")
-	await get_tree().process_frame
-	assert_lte(plate.get_combined_minimum_size().y, float(CratePlate.PX), "still on the plate")
+	assert_lte(plate.content_height(), float(CratePlate.PX), "still on the plate")
 
 
 func test_a_mission_with_crates_on_their_way_keeps_no_more_for_them() -> void:

@@ -152,10 +152,11 @@ func _ready() -> void:
 	if _has_pending_cuts():
 		freeze = true
 
-	# DIAGNOSIS (--rocks-no-csg): an uncut rock does not need a CSG node at all. Drop to a plain
-	# MeshInstance3D sharing the one source mesh; _apply_cuts puts the CSG node back if a cut ever
-	# has to be carved. Prices suspect 1 (per-rock CSG bake + per-rock unique ArrayMesh) on its own.
-	if RockDebug.no_csg and not _has_pending_cuts():
+	# An uncut rock does not need a CSG node at all: a plain MeshInstance3D of its source mesh draws
+	# it; _apply_cuts puts the CSG node back when a cut has to be carved. Godot works a CSG node out
+	# for every rock as it arrives, client and server: a mine's blocks were 20-80 ms frames each
+	# (2026-11-29 preprod log). Was the --rocks-no-csg diagnosis, now the rule.
+	if not _has_pending_cuts():
 		_ensure_csg_backend(false)
 
 	# Build the collider from the actual rock mesh. The scene only ships a placeholder
@@ -249,7 +250,17 @@ func _ensure_csg_backend(want_csg: bool) -> void:
 	var node_override: Material = node.material_override
 	var node_visible: bool = node.visible
 	remove_child(node)
-	node.queue_free()
+	# A CSG node freed now, not queued: its work is queued from its creation on, and only freeing it before
+	# the frame's deferred calls drops it. A MeshInstance3D (going back to CSG for a cut) as before.
+	if node is CSGShape3D:
+		node.free()
+	else:
+		# Its painted surface taken off first: a MeshInstance3D freed with a ShaderMaterial override makes the
+		# headless renderer (the dedicated server's) print "Parameter material is null".
+		var mi := node as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			mi.set_surface_override_material(i, null)
+		node.queue_free()
 	replacement.name = node_name
 	replacement.transform = node_xform
 	replacement.material_override = node_override
@@ -352,10 +363,27 @@ static func _shared_uncut_hull(src: Mesh, sc: float) -> ConvexPolygonShape3D:
 	var key: String = "%s@%.4f" % [src.resource_path if src.resource_path != "" else str(src.get_instance_id()), sc]
 	if _hull_cache.has(key):
 		return _hull_cache[key]
-	var shape: ConvexPolygonShape3D = _scaled_hull(src.create_convex_shape(true, true), sc)
+	# Baked by tools/bake_rock_hulls.tscn: the first rock of each size paid the decomposition on the
+	# main thread, a 133 ms frame as a field came into reach (2026-11-29 preprod log).
+	var shape: ConvexPolygonShape3D = null
+	var baked := baked_hull_path(src.resource_path)
+	if baked != "" and ResourceLoader.exists(baked):
+		var loaded := load(baked) as ConvexPolygonShape3D
+		if loaded != null:
+			shape = _scaled_hull(loaded.duplicate() as ConvexPolygonShape3D, sc)
+	if shape == null:
+		shape = _scaled_hull(src.create_convex_shape(true, true), sc)
 	if shape != null:
 		_hull_cache[key] = shape
 	return shape
+
+
+## Where tools/bake_rock_hulls.tscn keeps the hull of the mesh at [param mesh_path] (unscaled), or ""
+## for a mesh with no file of its own.
+static func baked_hull_path(mesh_path: String) -> String:
+	if mesh_path == "" or mesh_path.contains("::"):
+		return ""
+	return mesh_path.get_basename() + "_hull.res"
 
 
 ## Replay every applied cut, in ONE pass.
@@ -928,6 +956,51 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 	mat.set_shader_parameter("plane_offsets", offsets)
 	RockDebug.t_end("rock:material", _mat_tok)
 	return mat
+
+
+## PropDormancy: what draws this rock while it sleeps far from the camera, {mesh, material}: its source
+## mesh in a material shared by every far rock that looks the same (no fault line, no ore — neither
+## reads from 30 m), so a field's rocks of one size and one ground are one MultiMesh. {} for a carved
+## rock (its mesh is its own) or another node than its mesh.
+func dormancy_draw(gi: GeometryInstance3D) -> Dictionary:
+	if gi != _mesh_node() or _has_pending_cuts():
+		return {}
+	var src := _source_mesh()
+	if src == null:
+		return {}
+	var signature := _paint_signature()
+	if _far_material == null or _far_signature != signature:
+		_far_material = _shared_far_material()
+		_far_signature = signature
+	return {"mesh": src, "material": _far_material}
+
+
+## The far look of this rock, from the cache of the looks already made (same textures, same tint).
+var _far_material: ShaderMaterial = null
+var _far_signature: String = ""
+static var _far_materials: Dictionary = {}
+
+
+func _shared_far_material() -> ShaderMaterial:
+	var mat := _make_rock_material(1.0, ORE_SCALE, false)
+	mat.set_shader_parameter("ore_threshold", 1.0)
+	mat.set_shader_parameter("ore_emission", 0.0)
+	mat.set_shader_parameter("noise_offset", Vector3.ZERO)
+	var parts := PackedStringArray()
+	for uniform: Dictionary in mat.shader.get_shader_uniform_list():
+		var value: Variant = mat.get_shader_parameter(uniform["name"])
+		if value is Object:
+			parts.append(str((value as Object).get_instance_id()))
+		elif value is float:
+			parts.append("%.2f" % value)
+		elif value is Vector3 or value is Color:
+			parts.append(str(snapped(value, Vector3.ONE * 0.02) if value is Vector3 else (value as Color).to_html()))
+		else:
+			parts.append(str(value))
+	var key := "|".join(parts)
+	if not _far_materials.has(key):
+		_far_materials[key] = mat
+	return _far_materials[key]
 
 
 ## DIAGNOSIS ONLY (--rocks-shared-mat): one material for the whole field, built once.

@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://xrv28sa3c5vp" path="res://scenes/_universe/props/furniture/shelf.gd" id="1_834ad"]
 [ext_resource type="PackedScene" uid="uid://032p2gkwx1gj" path="res://assets/_universe/props/furniture/metal_shelf.glb" id="1_uo1ch"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="2_2suer"]
+[ext_resource type="Resource" path="res://scenes/common/dormancy/shelf.tres" id="dormancy_kind"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_gy7pr"]
 size = Vector3(0.05237688000852358, 3.002, 0.04731000749688974)
@@ -18,6 +19,7 @@ shelf_slots = Array[Vector3]([Vector3(0, 0.542, -0.736), Vector3(0, 0.542, -0.26
 script = ExtResource("2_2suer")
 type_name = "shelf"
 metadata/_custom_type_script = "uid://crq5yq1gfb42p"
+dormancy = ExtResource("dormancy_kind")
 
 [node name="Sketchfab_Scene" parent="." unique_id=1051277883 instance=ExtResource("1_uo1ch")]
 

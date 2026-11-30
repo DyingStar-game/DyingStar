@@ -22,6 +22,8 @@ extends RigidBody3D
 @export var id_short_display: bool = false
 
 var _sync: PropSync
+## The id frames are left blank until the camera comes near (hold_near_detail / show_near_detail).
+var _detail_held: bool = false
 ## Set when a drop has landed and its sound is waiting for a physics frame to identify the surface.
 var _landing_pending: bool = false
 
@@ -38,7 +40,24 @@ func serial() -> String:
 ## Fill every id "frame" on this crate (PropSerial.LABEL_GROUP, one per face) with the current serial.
 ## Called from the uuid setter AND _ready, so it survives any order.
 func _update_id_labels() -> void:
-	PropSerial.fill(self, serial())
+	if not _detail_held:
+		PropSerial.fill(self, serial())
+
+
+## PropDormancy, as it takes this prop over: leave the id frames blank until show_near_detail. Written
+## on five faces of every crate, they were shaped as the crates streamed in, ~0.5 ms a crate in the frame
+## after (650 crates of a depot), for text read within 4 m (2026-11-29 bench). Called in the frame the prop
+## arrives, before that shaping runs: it shapes nothing then.
+func hold_near_detail() -> void:
+	_detail_held = true
+	PropSerial.fill(self, PropSerial.BLANK)
+
+
+## PropDormancy, the camera near (awake): the id frames written.
+func show_near_detail() -> void:
+	if _detail_held:
+		_detail_held = false
+		_update_id_labels()
 
 ## Cached component, resolved lazily so a facade access before _ready still works.
 func _prop_sync() -> PropSync:

@@ -4,6 +4,7 @@
 [ext_resource type="ArrayMesh" uid="uid://di1xi1wfxfsvl" path="res://assets/_universe/environment/terrain/rocks/rock_mining_001.mesh" id="1_yg06r"]
 [ext_resource type="Material" uid="uid://bp1l8v64nroad" path="res://assets/_universe/environment/terrain/rocks/rock_material.tres" id="2_ty2b3"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+[ext_resource type="Resource" path="res://scenes/common/dormancy/field_rock.tres" id="dormancy_kind"]
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_kvafs"]
 
@@ -21,6 +22,7 @@ script = ExtResource("1_6o14g")
 script = ExtResource("propsync_ds")
 type_name = "miningrock"
 enable_carry = true
+dormancy = ExtResource("dormancy_kind")
 
 [node name="CSGMesh3D" type="CSGMesh3D" parent="." unique_id=40397429]
 material_override = ExtResource("2_ty2b3")

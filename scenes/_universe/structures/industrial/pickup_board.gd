@@ -135,17 +135,27 @@ static func shelf_name(shelf: Node) -> String:
 	return label if label != "" else TranslationServer.translate("%%DEPOT_BUFFER")
 
 
+## shelf_name of [param shelf], looked up once per shelf in [param names] (shelf -> name), for a walk over a
+## depot's crates: asked for each of its ~2 400 crates, the label scan of the layout was 40-60 ms of every
+## refresh of the stock board (2026-11-29 preprod log).
+static func shelf_name_in(shelf: Node, names: Dictionary) -> String:
+	if not names.has(shelf):
+		names[shelf] = shelf_name(shelf)
+	return names[shelf]
+
+
 ## The rows for [param crates] (TransportReservations.crates_of): one per player, shelf and good holding
 ## crates kept for them -- {name, shelf, kind, content_key, count}, in the crates' order. Pure, for the tests.
 static func pickup_rows(crates: Array) -> Array:
 	var rows: Array = []
 	var index: Dictionary = {}  # [name, shelf, kind, mineral] -> row
+	var shelf_names: Dictionary = {}
 	for crate: Node in crates:
 		var content: Dictionary = crate.get("content")
 		var reserved: Variant = content.get("reserved_for")
 		if not (reserved is Dictionary):
 			continue
-		var key := [str((reserved as Dictionary).get("name", "")), shelf_name(crate.get_parent()),
+		var key := [str((reserved as Dictionary).get("name", "")), shelf_name_in(crate.get_parent(), shelf_names),
 				str(content.get("kind", "")), str(content.get("mineral", ""))]
 		if not index.has(key):
 			var row := {"name": key[0], "shelf": key[1], "kind": key[2],

@@ -36,8 +36,10 @@ const RAIL_H := 1.0
 const POST_STEP := 1.3
 ## Side (m) of a rail's bar and of a post.
 const RAIL_BAR := 0.04
-## What the posts of a half flight are named, under it (Post1, Post2...).
-const FLIGHT_POST_PREFIX := "Post"
+## The two meshes a built half flight is drawn with (flight_meshes): its treads, and its stringers, rails and
+## posts.
+const FLIGHT_TREADS := "Treads"
+const FLIGHT_RAILS := "Rails"
 ## What the walls at the sides of a half flight are named, under it (SideWall1, SideWall2).
 const FLIGHT_WALL_PREFIX := "SideWall"
 ## What the one mesh of a façade's railings, posts and columns is named, under it.
@@ -58,6 +60,10 @@ static var _plate_material: StandardMaterial3D
 static var _meshes: Dictionary = {}
 ## The two side walls of a half flight (flight_side_walls), made once: every flight shares them.
 static var _side_walls: Array[ConvexPolygonShape3D] = []
+## A half flight's two meshes, [treads in the plate, stringers + rails + posts in the rail metal], the same
+## for every flight (flight_meshes).
+static var _flight_meshes: Array[ArrayMesh] = []
+static var _flight_mutex := Mutex.new()
 
 
 ## Build them under [param building] (a SpawnBuilding): nothing for one storey, nor twice.
@@ -89,12 +95,35 @@ static func warm_surfaces() -> Array:
 	var batch := BoxBatch.new()
 	batch.add(Vector3.ONE, Vector3.ZERO)
 	var out: Array = [[batch.commit(_rail_mat()), [_rail_mat()]], [_mesh(Vector3.ONE, null), [_plate(), _rail_mat()]]]
-	var flight: Node = STAIR_SCENE.instantiate()
-	for node in flight.find_children("*", "MeshInstance3D", true, false):
-		var mi := node as MeshInstance3D
-		var tread: bool = str(mi.name).begins_with("Tread")
-		out.append([mi.mesh, [_plate()] if tread else ([mi.material_override] if mi.material_override else [])])
-	flight.free()
+	for mesh: ArrayMesh in flight_meshes():
+		out.append([mesh, [mesh.surface_get_material(0)]])
+	return out
+
+
+## A half flight drawn by two meshes instead of its scene's thirteen boxes and its posts: the boxes of
+## stair_half_flight.tscn (their BoxMesh sizes and transforms, read off the scene, never off the GPU) and the
+## posts of flight_post_feet, gathered by material -- the treads in the plate (triplanar, as the scene's
+## treads are drawn here), the rest in the rail metal. Built once, shared by every flight. Thirteen-plus
+## draws a flight, and as many in each shadow cascade, were 130-190 of a village's ~1 300 shadow draws
+## arriving at it (2026-11-30, [CPerfR]).
+static func flight_meshes() -> Array[ArrayMesh]:
+	_flight_mutex.lock()
+	if _flight_meshes.is_empty():
+		var treads := BoxBatch.new()
+		var rails := BoxBatch.new()
+		var flight: Node = STAIR_SCENE.instantiate()
+		for node in flight.find_children("*", "MeshInstance3D", false, false):
+			var mi := node as MeshInstance3D
+			var box := mi.mesh as BoxMesh
+			if box == null:
+				continue
+			(treads if str(mi.name).begins_with("Tread") else rails).add_turned(box.size, mi.transform)
+		flight.free()
+		for foot: Vector3 in flight_post_feet():
+			rails.add(Vector3(RAIL_BAR, RAIL_H, RAIL_BAR), foot + Vector3.UP * RAIL_H * 0.5)
+		_flight_meshes = [treads.commit(_plate()), rails.commit(_rail_mat())]
+	var out := _flight_meshes
+	_flight_mutex.unlock()
 	return out
 
 
@@ -180,17 +209,17 @@ static func _column(facade: StaticBody3D, rails: BoxBatch, foot: Vector3, top: f
 static func _flight(facade: Node3D, place: Transform3D) -> void:
 	var flight: Node3D = STAIR_SCENE.instantiate()
 	flight.transform = place
-	for tread in flight.find_children("Tread*", "MeshInstance3D", false, false):
-		(tread as MeshInstance3D).material_override = _plate()
-	# The posts its two rails stand on: the scene only has the sloped bars, which hung in the air at
-	# both ends wherever no deck railing happened to end there.
-	var feet: Array[Vector3] = flight_post_feet()
-	for i in feet.size():
-		var post := MeshInstance3D.new()
-		post.name = "%s%d" % [FLIGHT_POST_PREFIX, i + 1]
-		post.mesh = _mesh(Vector3(RAIL_BAR, RAIL_H, RAIL_BAR), _rail_mat())
-		post.position = feet[i] + Vector3.UP * RAIL_H * 0.5
-		flight.add_child(post)
+	# Its boxes drawn by two shared meshes (flight_meshes), its posts among them: the scene only has the
+	# sloped bars, which hung in the air at both ends wherever no deck railing happened to end there.
+	for node in flight.find_children("*", "MeshInstance3D", false, false):
+		flight.remove_child(node)
+		node.free()
+	var meshes := flight_meshes()
+	for i in meshes.size():
+		var part := MeshInstance3D.new()
+		part.name = FLIGHT_TREADS if i == 0 else FLIGHT_RAILS
+		part.mesh = meshes[i]
+		flight.add_child(part)
 	# And a wall under each rail, for the bodies: the scene only has the ramp walked on, so one stepped
 	# through the posts and off the side of a flight, where a deck's railing holds (_rail).
 	if _side_walls.is_empty():
@@ -337,6 +366,15 @@ class BoxBatch:
 			normals.append_array([n, n, n, n])
 			# Clockwise seen from outside: Godot's front faces.
 			indices.append_array([base, base + 2, base + 1, base, base + 3, base + 2])
+
+	## A box of [param size] centred on [param xform]'s origin, turned by its basis (a rotation): a flight's
+	## sloped stringers and rails.
+	func add_turned(size: Vector3, xform: Transform3D) -> void:
+		var from := vertices.size()
+		add(size, Vector3.ZERO)
+		for i in range(from, vertices.size()):
+			vertices[i] = xform * vertices[i]
+			normals[i] = (xform.basis * normals[i]).normalized()
 
 	## The boxes as one mesh in [param material].
 	func commit(material: Material) -> ArrayMesh:

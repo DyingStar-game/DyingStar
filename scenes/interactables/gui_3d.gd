@@ -22,6 +22,11 @@ extends Node3D
 ## Whether the screen hums like a machine's fan, heard from a few metres (ScreenHum). A vehicle's screen
 ## and the wrist DataPad never do, whatever this says; turn it off for a screen that must be silent.
 @export var hums: bool = true
+## How near (m) the camera must come before the interface a machine handed over with defer_build() is
+## built. Until then the screen shows its stand-in (its screen saver, still) or nothing. Lower = fewer
+## screens built, a later build seen closer; keep it above render_range_m so a screen is built before it
+## renders.
+@export var build_range_m: float = 35.0
 
 var _frame: Array = []  # uv_frame: [origin, du, dv] in the mesh's frame, P(u, v) = origin + u du + v dv
 
@@ -38,6 +43,13 @@ var last_event_time := -1.0
 var _seen: Variant = null
 ## Time left before the next visibility check (s), started at a random moment (ScreenVisibility.CHECK_S).
 var _check_s: float = randf() * ScreenVisibility.CHECK_S
+## The builds of the interface a machine put off until the camera comes near (defer_build).
+var _pending_builds: Array[Callable] = []
+## The material this screen made to show node_viewport (_ready), whose texture the stand-in replaces
+## while the interface waits; null when the scene brought its own.
+var _screen_material: StandardMaterial3D = null
+## The frame a screen was last built in: at most one a frame, whichever machines are near.
+static var _build_frame: int = -1
 
 
 func _ready() -> void:
@@ -53,9 +65,10 @@ func _ready() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.cull_mode = BaseMaterial3D.CULL_BACK
 		node_quad.material_override = mat
+		_screen_material = mat
 	if hums and node_quad != null:
 		ScreenHum.attach(self, to_local(node_quad.global_position) if is_inside_tree() else Vector3.ZERO)
-	set_process(render_when_seen and node_viewport != null)
+	set_process((render_when_seen and node_viewport != null) or not _pending_builds.is_empty())
 	if render_when_seen and node_viewport != null and GameOrchestrator.is_server():
 		node_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED  # nobody looks
 		set_process(false)
@@ -71,6 +84,12 @@ func _process(delta: float) -> void:
 	if _check_s > 0.0:
 		return
 	_check_s = ScreenVisibility.CHECK_S
+	if not _pending_builds.is_empty():
+		_build_if_near()
+	if not render_when_seen or node_viewport == null:
+		if _pending_builds.is_empty():
+			set_process(false)
+		return
 	var shown: Node3D = node_quad if node_quad != null else self
 	var box: AABB = shown.global_transform * node_quad.get_aabb() if node_quad != null \
 			else AABB(global_position, Vector3.ZERO)
@@ -79,6 +98,64 @@ func _process(delta: float) -> void:
 		return
 	_seen = seen
 	node_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE if seen else SubViewport.UPDATE_ONCE
+
+
+## Build the interface with [param build] when the camera first comes within build_range_m, not now.
+## A village's screens were built as their buildings streamed in, every one at once and far from anyone:
+## a teleporter 135 ms (its lists, then their layout), a town hall's kiosks 145 ms, measured
+## (test/perf/building_spawn_bench.tscn, 2026-11-29). Built at once on the server (it shows nothing, a
+## machine skips its screen there anyway), when there is no camera (a test, a world loading behind
+## its splash) or when the camera is already near.
+## [param stand_in]: what the screen shows meanwhile (ScreenStandIn), instead of an empty grey viewport.
+func defer_build(build: Callable, stand_in: Texture2D = null) -> void:
+	if GameOrchestrator.is_server() or (_pending_builds.is_empty() and _camera_near()):
+		build.call()
+		return
+	_pending_builds.append(build)
+	if stand_in != null and _screen_material != null:
+		_screen_material.albedo_texture = stand_in
+	set_process(true)
+
+
+## Build what defer_build() put off, now: something must show or answer on this screen (a watched view,
+## an event for its user).
+func build_now() -> void:
+	if _pending_builds.is_empty():
+		return
+	var tok: int = ClientPerf.scope_begin()  # `screen:build` on the [CPerf+] line
+	var builds := _pending_builds
+	_pending_builds = []
+	for build: Callable in builds:
+		if build.is_valid():
+			build.call()
+	if _screen_material != null and node_viewport != null:
+		_screen_material.albedo_texture = node_viewport.get_texture()  # its own interface, from now on
+	ClientPerf.scope_end("screen:build", tok)
+
+
+## Whether the interface has been built (nothing left to defer_build()).
+func is_built() -> bool:
+	return _pending_builds.is_empty()
+
+
+func _build_if_near() -> void:
+	if not _camera_near():
+		return
+	var frame := Engine.get_process_frames()
+	if frame == _build_frame:
+		_check_s = 0.0  # another screen took this frame: the next one
+		return
+	_build_frame = frame
+	build_now()
+
+
+## Whether the camera is within build_range_m, or there is no camera to wait for.
+func _camera_near() -> bool:
+	if not is_inside_tree():
+		return true
+	var camera := get_viewport().get_camera_3d()
+	var at: Vector3 = node_quad.global_position if node_quad != null else global_position
+	return camera == null or camera.global_position.distance_to(at) <= build_range_m
 
 
 func _mouse_entered_area() -> void:

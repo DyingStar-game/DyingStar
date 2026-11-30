@@ -57,6 +57,10 @@ const MAX_ALTITUDE_M := 50000.0
 ## More than this many seconds of the shared clock between two readings is a jump, not time passing:
 ## readings come every CHECK_PERIOD_S while the clock runs.
 const JUMP_S := 30.0
+## At most this many photocells looked at in one frame by the driver's reading sweep.
+const READS_PER_FRAME := 96
+## Lamps closer than this (m, the side of a cube of the planet's frame) share one reading of the light.
+const DAYLIGHT_CELL_M := 32.0
 
 ## Every photocell of this client, ticked together by ONE of them (the first, _driver): 79 lamps in the
 ## village ran a _process each, every frame, to find nearly always that nothing was due.
@@ -68,6 +72,17 @@ const JUMP_S := 30.0
 ## stands down (_notification) and only a cell that can process drives (_drives).
 static var _cells: Array[Photocell] = []
 static var _driver: Photocell = null
+## The cells counting down a wait (update() started one): the only ones advance() has work for. Every
+## frame the driver advanced all of them, 650 hauling crates' plates in a depot (2026-11-29 preprod log).
+## Untyped: a freed cell is dropped when met, and a typed read of a freed object aborts the loop.
+static var _waiting: Array = []
+## Where the driver's reading sweep stands in _cells: at most READS_PER_FRAME cells a frame, so a new
+## tick of the clock is read over a few frames, not all of them in the first one (14-28 ms frames).
+static var _read_cursor := 0
+## The daylight read this tick, per planet (instance id) and per DAYLIGHT_CELL_M cube of its frame:
+## the crates of one depot stand in the same light and read it once.
+static var _daylight: Dictionary = {}
+static var _daylight_tick := -1
 
 var _planet: Planet = null
 var _lit: bool = true
@@ -127,6 +142,7 @@ func _join() -> void:
 ## Stand down, handing the others' clock over to a cell that runs.
 func _leave() -> void:
 	_cells.erase(self)
+	_waiting.erase(self)
 	if _driver != self:
 		return
 	set_process(false)
@@ -138,13 +154,29 @@ func _leave() -> void:
 			break
 
 
-## The driver's: every photocell's wait, then its reading on each new tick of the shared clock (a lamp
-## just arrived reads at once: its tick is none yet).
+## The driver's: the waits running, then a slice of the readings due on this tick of the shared clock
+## (a lamp just arrived reads within a few frames: its tick is none yet).
 func _process(delta: float) -> void:
 	var now: float = Globals.sim_time()
 	var tick: int = floori(now / CHECK_PERIOD_S)
-	for cell: Photocell in _cells:
+	if tick != _daylight_tick:
+		_daylight_tick = tick
+		_daylight.clear()
+	for i in range(_waiting.size() - 1, -1, -1):
+		var waiting = _waiting[i]
+		if not is_instance_valid(waiting):
+			_waiting.remove_at(i)
+			continue
+		var cell := waiting as Photocell
 		cell.advance(delta)
+		if cell._wait_left < 0.0:
+			_waiting.remove_at(i)
+	var n := _cells.size()
+	for _i in mini(READS_PER_FRAME, n):
+		if _read_cursor >= n:
+			_read_cursor = 0
+		var cell: Photocell = _cells[_read_cursor]
+		_read_cursor += 1
 		if cell._tick != tick:
 			cell._read(now, tick)
 
@@ -157,7 +189,18 @@ func _read(now: float, tick: int) -> void:
 		return
 	var jumped := not is_nan(_last_read_s) and absf(now - _last_read_s) > JUMP_S
 	_last_read_s = now
-	update(planet.daylight_through_weather_at(global_position), jumped)
+	update(_daylight_here(planet), jumped)
+
+
+## The light where this lamp stands: read once a tick for every lamp of its DAYLIGHT_CELL_M cube.
+func _daylight_here(planet: Planet) -> float:
+	var per_planet: Dictionary = _daylight.get(planet.get_instance_id(), {})
+	if per_planet.is_empty():
+		_daylight[planet.get_instance_id()] = per_planet
+	var key := Vector3i(((global_position - planet.global_position) / DAYLIGHT_CELL_M).floor())
+	if not per_planet.has(key):
+		per_planet[key] = planet.daylight_through_weather_at(global_position)
+	return per_planet[key]
 
 
 ## One reading of the daylight (Planet.daylight_through_weather_at). [param at_once]: the clock jumped, switch
@@ -180,6 +223,8 @@ func update(daylight: float, at_once: bool = false) -> void:
 		_switch(want, true)
 	elif _wait_left < 0.0:
 		_wait_left = delay_s()
+		if not _waiting.has(self):
+			_waiting.append(self)
 
 
 ## Let [param elapsed_s] real seconds pass: switch once the wait update() started is over.

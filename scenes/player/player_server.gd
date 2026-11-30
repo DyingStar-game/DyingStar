@@ -169,6 +169,9 @@ var _frame_move_pending: bool = false
 ## True once the terrain under this body has been seen at least once. See _hold_until_ground.
 var _ground_seen: bool = false
 var _ground_wait: float = 0.0
+## The parent this body had on the last tick (instance id, 0 before the first): a move straight under the
+## planet re-arms the ground hold (_watch_ground_on_reparent).
+var _last_parent_id: int = 0
 var _vaulting: bool = false
 var _vault_time: float = 0.0
 var _vault_duration: float = 0.6
@@ -1375,6 +1378,7 @@ func _physics_process_impl(delta: float) -> void:
 	if PropNet.prof_on:
 		PropNet.prof_p_pre_usec += Time.get_ticks_usec() - _tp
 	_server_update_frame(delta)  # before every early-return below: EVA is exactly who leaves
+	_watch_ground_on_reparent()
 	if _hold_until_ground(delta):
 		return  # nothing under us yet: hold still rather than fall through
 	if _vault_cooldown > 0.0:
@@ -3888,6 +3892,23 @@ func _god_mode_land() -> void:
 	player.god_mode = false
 	player.server_send_properties_to_client({"god_mode": false})
 	teleport_to.call_deferred(body, up * (ground + GOD_MODE.LAND_CLEARANCE))
+
+
+## Re-arm the ground hold when the body has just been moved straight under its planet from another frame
+## (a building, a vehicle): it stands on the open ground from now on, which the server may not have built
+## yet. A player stepped out of their home at a cold-booted village, the hold had let go 20 s after the
+## spawn (inside the home, on its floor), and the chunk under the home -- the heaviest of the village,
+## rebuilt for each of its 116 pads -- came a moment after they stepped onto it: they fell through the
+## planet (2026-11-29 local server log). With the ground there, the hold lets go on the same tick.
+func _watch_ground_on_reparent() -> void:
+	var parent: Node = player.get_parent()
+	var parent_id: int = parent.get_instance_id() if parent != null else 0
+	if parent_id == _last_parent_id:
+		return
+	var moved_in := _last_parent_id != 0 and parent is Planet
+	_last_parent_id = parent_id
+	if moved_in:
+		rearm_ground_hold()
 
 
 ## Put the "wait for the ground to exist" net back on watch (see [method _hold_until_ground]).

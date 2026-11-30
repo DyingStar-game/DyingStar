@@ -278,6 +278,26 @@ var _pad_rebuild_why: String = ""
 var _next_pad_rebuild_ms: int = 0
 ## Between begin_terrain_pad_batch and end_terrain_pad_batch: where the pads registered meanwhile go.
 var _pad_batch_open: bool = false
+## CLIENT: the pads waiting for their measure (queue_terrain_pad), by uuid: {rec, pad, gen, sent}.
+var _pad_queue: Dictionary = {}
+var _pad_queue_gen: int = 0
+## CLIENT: the measures running on a worker: {id, items: [{uuid, gen, rec}], beds, out}.
+var _pad_jobs: Array = []
+## CLIENT: measured pads waiting for their share of a frame's registration (PAD_SHARE).
+var _pad_ready: Array = []
+var _pad_pumping: bool = false
+## CLIENT: at most this many measured pads registered in one frame (one index clone, one levelling and
+## one road-cut merge each frame); the chunks they make stale are rebuilt once the last share is in.
+const PAD_SHARE := 16
+## SERVER: the pads applied within server_pad_window_ms, registered together (batch_terrain_pad): [{rec, pad}].
+var _srv_pads: Array = []
+var _srv_pads_since_ms: int = 0
+var _srv_pads_pumping: bool = false
+## SERVER: how long (ms) the pads of buildings arriving are gathered before they are registered together
+## (a variable: the tests take 0, a pad then registered on the next frame).
+static var server_pad_window_ms: int = 500
+## SERVER: at most this many of them registered in one frame (each is measured: ~3 ms).
+const SERVER_PAD_SHARE := 32
 var _pad_batch: Array = []
 ## The pixels the shares of a layout's pads made stale, until they are all registered.
 var _pad_shares_dirty: Dictionary = {}
@@ -1733,7 +1753,7 @@ func _server_poll_chunk_tasks() -> void:
 
 		if entry.get("evicted", false):
 			# Evicted to be rebuilt (a profile born under it), not dropped.
-			if entry.get("reload", false):
+			if entry.get("reload", false) and not _server_stale_over_hole(key, entry):
 				_load_chunk(key)
 			continue
 
@@ -1799,8 +1819,38 @@ func _server_poll_chunk_tasks() -> void:
 		elif phase == 3:
 			# Its Jolt mesh built on a worker (_server_submit_jolt_build): add_child only links it.
 			_server_assemble_chunk(key, nside, ipix, entry["result_ref"][0] as ConcavePolygonShape3D)
+			if entry.get("then_reload", false):
+				# A stale shape over a hole (_server_stale_over_hole): standing, then built again.
+				_keep_chunk_until_rebuilt(key)
+				_load_chunk(key)
 
 	_server_drain_chunk_queue()
+
+
+## A collision shape that went stale while it was built (a pad changed its ground: evicted, to reload),
+## over a HOLE -- no collision at all there yet, not even a stale one: it is installed all the same, then
+## built again ([code]then_reload[/code]); kept out of the disk cache. Dropped, the village's ground under a
+## player's home was thrown away build after build (~15 s each) while the village's pads kept coming in
+## batches, and came up after the spawn hold had given up (20 s, 2026-11-29). Where a collision stands, the
+## old one stays until the rebuild, as before. Returns whether it took the shape.
+func _server_stale_over_hole(key: String, entry: Dictionary) -> bool:
+	if _server_collision_chunks.has(key) or _server_stale_chunks.has(key):
+		return false
+	var phase := int(entry.get("phase", -1))
+	if phase != 1 and phase != 3:
+		return false
+	var shape := entry["result_ref"][0] as ConcavePolygonShape3D
+	if shape == null:
+		return false
+	if phase == 1:
+		_server_submit_jolt_build(key, int(entry["ipix"]), int(entry["col_res"]), shape)
+		_server_chunk_tasks[key]["then_reload"] = true
+		return true
+	var nside := _parse_nside_from_key(key)
+	_server_assemble_chunk(key, nside if nside > 0 else planet_data.export_nside, int(entry["ipix"]), shape)
+	_keep_chunk_until_rebuilt(key)
+	_load_chunk(key)
+	return true
 
 
 ## Chunk-local origin that server collision faces are rebased against
@@ -2123,6 +2173,17 @@ func refresh_stargrot_sites(placements: Array[CavePlacement]) -> void:
 	await quiesce_stargrot()
 	_join_lod_task()
 	_join_worker_tasks()
+	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
+		join_task(int(job["id"]))
+	_pad_jobs.clear()
+	for entry: Dictionary in _pad_queue.values():
+		entry["sent"] = false  # measured again if this terrain comes back
+	if _pad_pumping and get_tree().process_frame.is_connected(_pump_pad_queue):
+		get_tree().process_frame.disconnect(_pump_pad_queue)
+	_pad_pumping = false
+	if _srv_pads_pumping and get_tree().process_frame.is_connected(_pump_server_pads):
+		get_tree().process_frame.disconnect(_pump_server_pads)
+	_srv_pads_pumping = false  # what waits is registered when this terrain comes back (batch_terrain_pad)
 	_mesh_task_backlog.clear()
 	_mesh_slots = 0
 	_server_chunk_queue.clear()
@@ -5303,6 +5364,12 @@ func _poll_mesh_tasks() -> void:
 		_mesh_tasks.erase(key)
 		_stat_mesh_done += 1
 		_stat_mesh_usec += Time.get_ticks_usec() - int(entry.get("t0", 0))
+		# A chunk built by the GDScript vertex loop where the C# one exists: said in the log, with why.
+		var _gd_reason: String = str((entry.get("prof", {}) as Dictionary).get("gd_reason", ""))
+		if _gd_reason != "" and _gd_reason != "legacy":
+			TerrainProfiler.note_gdscript(_gd_reason, Time.get_ticks_usec() - int(entry.get("t0", 0)))
+		TerrainProfiler.maybe_report_gdscript()
+		TerrainProfiler.note_slow(entry.get("prof", {}), key, Time.get_ticks_usec() - int(entry.get("t0", 0)))
 		if PropNet.prof_on:
 			TerrainProfiler.commit_mesh(entry.get("prof", {}))
 		var mesh: ArrayMesh = entry.result_ref[0] as ArrayMesh
@@ -5352,16 +5419,23 @@ func _process_assemble_queue() -> void:
 		# would otherwise take the old mesh off screen for a result we throw
 		# away. A chunk still on screen is queued again right here, as a swap —
 		# nothing else would: _update_terrain only builds what is not active.
-		if (int(info.get("grade_gen", _grade_generation)) != _grade_generation
+		var stale: bool = (int(info.get("grade_gen", _grade_generation)) != _grade_generation
 					and _chunk_touches_tiles(info.nside, info.ipix, _grade_reborn_tiles)) \
 				or (int(info.get("pad_gen", _pad_generation)) != _pad_generation
 					and _chunk_touches_tiles(info.nside, info.ipix, _pad_dirty_pixels,
-						1 << planet_data.max_quadtree_depth)):
-			if _active_chunks.has(info.key):
-				_requeue_as_swap(_active_chunks[info.key])
+						1 << planet_data.max_quadtree_depth))
+		if stale and _active_chunks.has(info.key):
+			_requeue_as_swap(_active_chunks[info.key])
 			_drop_cache_write(info)
 			assembled += 1
 			continue
+		# Stale, with NOTHING on screen there: drawn all the same (not cached), and built again at once as a
+		# swap. Dropped, a hole stayed a hole: a village's chunk takes 15-20 s to build and its pads change
+		# every second while its buildings stream in, so the ground under a player's home was thrown away
+		# build after build and came up ~20 s after the last pad (2026-11-29 playtest, terrain:mesh oldest
+		# 19.7 s). A pad not yet flattened for a moment is better than no ground.
+		if stale:
+			_drop_cache_write(info)
 		# Guard against stale entries (chunk was removed while mesh was computing).
 		if _active_chunks.has(info.key):
 			if not info.get("_swap", false):
@@ -5376,6 +5450,8 @@ func _process_assemble_queue() -> void:
 		_note_replaced(info)
 		# An assembly that returned before its cache section.
 		_drop_cache_write(info)
+		if stale and _active_chunks.has(info.key):
+			_requeue_as_swap(_active_chunks[info.key])  # its ground as it is now, in place of this one
 		assembled += 1
 	for item: Dictionary in waiting_caves:
 		_queue_insert(_assemble_queue, item, item.info.center)
@@ -6778,6 +6854,141 @@ func end_terrain_pad_batch() -> void:
 	_pad_batch = []
 
 
+## CLIENT: register the pad [param rec] of [param pad] soon, not now. Its relief is measured on a worker
+## (PlanetData._pad_stats_on), then it is registered in a share of a frame's pads (PAD_SHARE), and
+## [param pad] is told (_on_pad_registered). A village's 103 pads arriving with its props were each
+## measured and levelled on the main thread, ~8 ms a pad, 100-250 ms frames (2026-11-29 preprod log).
+## The pad stays what it was (or none) meanwhile: the client only draws the ground, the server levels it.
+func queue_terrain_pad(rec: Dictionary, pad: Node) -> void:
+	if planet_data == null:
+		return
+	_pad_queue_gen += 1
+	_pad_queue[str(rec["uuid"])] = {"rec": rec, "pad": pad, "gen": _pad_queue_gen, "sent": false}
+	if not _pad_pumping and is_inside_tree():
+		# A signal, not a coroutine: a terrain freed with pads in its queue drops the connection with it,
+		# where an awaiting coroutine would resume on a freed instance.
+		_pad_pumping = true
+		get_tree().process_frame.connect(_pump_pad_queue)
+
+
+## SERVER: register the pad [param rec] of [param pad] with the others applied within server_pad_window_ms,
+## SERVER_PAD_SHARE a frame, each share one PlanetData.register_pads (one levelling, one road-cut merge) and
+## one rebuild of the chunks under it; then [param pad] is told (_on_pad_registered: it seats its building).
+## A village's 116 buildings streaming in after a cold boot registered their pads one by one: 94 rebuilds
+## of the village's chunks, and the one under a player's home built last, after they had stepped out of
+## it onto nothing (2026-11-29 local server log).
+func batch_terrain_pad(rec: Dictionary, pad: Node) -> void:
+	if planet_data == null:
+		return
+	var uuid := str(rec["uuid"])
+	for i in range(_srv_pads.size() - 1, -1, -1):
+		if str((_srv_pads[i]["rec"] as Dictionary)["uuid"]) == uuid:
+			_srv_pads.remove_at(i)  # moved again before its turn: its last record goes
+	if _srv_pads.is_empty():
+		_srv_pads_since_ms = Time.get_ticks_msec()
+	_srv_pads.append({"rec": rec, "pad": pad})
+	if not _srv_pads_pumping and is_inside_tree():
+		_srv_pads_pumping = true
+		get_tree().process_frame.connect(_pump_server_pads)
+
+
+## SERVER: whether the pad [param uuid] waits for batch_terrain_pad's batch.
+func is_terrain_pad_batched(uuid: String) -> bool:
+	return _srv_pads.any(func(e: Dictionary) -> bool: return str((e["rec"] as Dictionary)["uuid"]) == uuid)
+
+
+func _pump_server_pads() -> void:
+	if not _srv_pads.is_empty() and Time.get_ticks_msec() - _srv_pads_since_ms >= server_pad_window_ms:
+		var share: Array = _srv_pads.slice(0, SERVER_PAD_SHARE)
+		_srv_pads = _srv_pads.slice(SERVER_PAD_SHARE)
+		var tok := _perf_begin()
+		_pads_changed(planet_data.register_pads(share.map(func(e: Dictionary) -> Dictionary: return e["rec"])))
+		_announce_caught_up_pads()
+		_perf_end("pad:server_share", tok)
+		for entry: Dictionary in share:
+			var pad: Variant = entry["pad"]
+			if is_instance_valid(pad) and (pad as Node).has_method("_on_pad_registered"):
+				pad._on_pad_registered(entry["rec"])
+	if _srv_pads.is_empty():
+		_srv_pads_pumping = false
+		get_tree().process_frame.disconnect(_pump_server_pads)
+
+
+## CLIENT: whether the pad [param uuid] waits in queue_terrain_pad's queue.
+func is_terrain_pad_queued(uuid: String) -> bool:
+	return _pad_queue.has(uuid)
+
+
+## Once a frame while pads wait: send the new ones to be measured, take the measures done, register a share.
+func _pump_pad_queue() -> void:
+	var tok := _perf_begin()
+	_send_pad_measures()
+	_collect_pad_measures()
+	_register_pad_share()
+	_perf_end("pad:queue", tok)
+	if _pad_queue.is_empty() and _pad_jobs.is_empty() and _pad_ready.is_empty():
+		_pad_pumping = false
+		get_tree().process_frame.disconnect(_pump_pad_queue)
+
+
+## The pads queued since the last frame, measured together on one worker.
+func _send_pad_measures() -> void:
+	var items: Array = []
+	for uuid: String in _pad_queue:
+		var entry: Dictionary = _pad_queue[uuid]
+		if not entry["sent"]:
+			entry["sent"] = true
+			items.append({"uuid": uuid, "gen": entry["gen"], "rec": entry["rec"]})
+	if items.is_empty():
+		return
+	# The beds as published now: an array is never edited, only replaced, so the worker may read it. A bed
+	# published meanwhile makes register_pads measure that pad again itself (measured_on).
+	var job := {"items": items, "beds": planet_data.village_beds_published(), "out": []}
+	var data := planet_data
+	job["id"] = PerfTasks.add_task("terrain:pad_measure", func() -> void:
+		var out: Array = []
+		for item: Dictionary in job["items"]:
+			out.append(data.measure_pad_on(item["rec"], job["beds"]))
+		job["out"] = out)
+	_pad_jobs.append(job)
+
+
+func _collect_pad_measures() -> void:
+	for i in range(_pad_jobs.size() - 1, -1, -1):
+		var job: Dictionary = _pad_jobs[i]
+		if not WorkerThreadPool.is_task_completed(int(job["id"])):
+			continue
+		PerfTasks.wait(int(job["id"]), "planet_terrain")
+		_pad_jobs.remove_at(i)
+		var out: Array = job["out"]
+		for k in (job["items"] as Array).size():
+			var item: Dictionary = job["items"][k]
+			var entry: Variant = _pad_queue.get(item["uuid"])
+			if entry == null or int(entry["gen"]) != int(item["gen"]):
+				continue  # moved again since (a newer measure is on its way), or gone
+			_pad_queue.erase(item["uuid"])
+			var rec: Dictionary = (item["rec"] as Dictionary).duplicate()
+			var stats: Dictionary = out[k] if k < out.size() else {}
+			if not stats.is_empty():
+				rec["measured"] = stats
+				rec["measured_on"] = job["beds"]
+			_pad_ready.append({"rec": rec, "pad": entry["pad"]})
+
+
+func _register_pad_share() -> void:
+	if _pad_ready.is_empty():
+		return
+	var share: Array = _pad_ready.slice(0, PAD_SHARE)
+	_pad_ready = _pad_ready.slice(PAD_SHARE)
+	register_terrain_pads_share(share.map(func(r: Dictionary) -> Dictionary: return r["rec"]))
+	if _pad_ready.is_empty():
+		terrain_pad_shares_done()  # the chunks under this frame's measures rebuilt once
+	for ready: Dictionary in share:
+		var pad: Variant = ready["pad"]
+		if is_instance_valid(pad) and (pad as Node).has_method("_on_pad_registered"):
+			pad._on_pad_registered(ready["rec"])
+
+
 ## Register in one pass a share of the pads held by a batch (PlanetData.register_pads). The chunks they
 ## make stale wait for [method terrain_pad_shares_done], so that a whole layout rebuilds them once.
 func register_terrain_pads_share(recs: Array) -> void:
@@ -6794,6 +7005,10 @@ func terrain_pad_shares_done() -> void:
 
 ## Drop the pad [param uuid] and give its ground back its natural relief.
 func unregister_terrain_pad(uuid: String) -> void:
+	_pad_queue.erase(uuid)  # waiting for its measure: it never registers
+	for i in range(_srv_pads.size() - 1, -1, -1):
+		if str((_srv_pads[i]["rec"] as Dictionary)["uuid"]) == uuid:
+			_srv_pads.remove_at(i)  # waiting for its batch: it never registers
 	if planet_data == null:
 		return
 	_pads_changed(planet_data.unregister_pad(uuid))

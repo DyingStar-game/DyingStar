@@ -4,6 +4,7 @@
 [ext_resource type="ArrayMesh" uid="uid://cxl8l75u4r1bg" path="res://assets/_universe/environment/terrain/rocks/rock_medium.res" id="2_mesh"]
 [ext_resource type="Material" uid="uid://bp1l8v64nroad" path="res://assets/_universe/environment/terrain/rocks/rock_material.tres" id="3_mat"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+[ext_resource type="Resource" path="res://scenes/common/dormancy/field_rock.tres" id="dormancy_kind"]
 
 [sub_resource type="SphereShape3D" id="SphereShape3D_area"]
 radius = 3.5
@@ -21,6 +22,7 @@ script = ExtResource("1_script")
 script = ExtResource("propsync_ds")
 type_name = "miningrock"
 enable_carry = true
+dormancy = ExtResource("dormancy_kind")
 
 [node name="CSGMesh3D" type="CSGMesh3D" parent="."]
 transform = Transform3D(1.2, 0, 0, 0, 1.2, 0, 0, 0, 1.2, 0, 0, 0)

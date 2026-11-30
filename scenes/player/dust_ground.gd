@@ -15,10 +15,14 @@ extends RefCounted
 ## the real ground (PlanetData.crack_aware_surface_dist: relief and canyons) over that tangent plane.
 ## Everything the shader gets is relative to the anchor, so no astronomic coordinate reaches float32.
 ##
-## The ground query reads the streamed terrain tiles and is the dearest thing a client asks (~200 us on
-## tarsis_3), so the grid is built a few cells at a time within BUDGET_MS a frame, never on a worker (the
-## tile caches are not thread safe). The grid in use stays on screen until the next one is complete, then
-## both swap at once: texture and frame together.
+## The ground query reads the streamed terrain tiles and is the dearest thing a client asks (~70 us through a
+## native reader, CaveGround), so the grid is built a few cells at a time within BUDGET_MS a frame. A WHOLE
+## grid (nothing to copy: the arrival, a new plane) asks its 16384 heights on a worker instead when the caller
+## hands a source of readers (update's radius_source; one reader per thread, as the cave fits use them): on
+## the main thread it was ~8 ms of every frame for the first ~27 s at a village, the slowest of the arrival
+## (2026-11-30). Only its colour cells (one in COLOUR_STEP² , each with the height its cell already has) are
+## read on the main thread after it, within the budget: the ground's look is not for workers. The grid in use
+## stays on screen until the next one is complete, then both swap at once: texture and frame together.
 ##
 ## Moving on, the grid SLIDES: the next one is the same plane shifted by whole colour cells, so every
 ## cell the two share is copied (Image.blit_rect) and only the new strips are asked. Rebuilt whole, the
@@ -96,6 +100,15 @@ var _whole_build: bool = false  # nothing copied from the current grid: every ce
 var _build_us: int = 0
 var _colour_us: int = 0
 var _cells: int = 0
+## A whole grid's heights asked on a worker (-1: none running), then its colour cells read here, row by row
+## from _colour_row (-1: no colour pass), with the ground radius of every cell (_radii).
+var _task: int = -1
+var _radii: PackedFloat64Array = PackedFloat64Array()
+var _colour_row: int = -1
+var _colour_col: int = 0
+## Rows a worker reader is kept for before a new one is asked (a reader keeps what it read, a tile still
+## streaming in included: WeatherSky.READER_LIFE_S).
+const WORKER_READER_ROWS: int = 16
 
 
 func _init(cell: float = CELL_M, rebuild: float = REBUILD_M) -> void:
@@ -109,11 +122,34 @@ func _init(cell: float = CELL_M, rebuild: float = REBUILD_M) -> void:
 ## unit direction (PlanetData.crack_aware_surface_dist); [param colour], when valid, the dust's colour
 ## for a unit direction and that ground radius (kept in colour_texture). Returns true when a new grid
 ## was swapped in.
+##
+## [param radius_source], when valid, hands a fresh ground-radius Callable for a worker thread (a new reader
+## each call): a whole grid's heights are then asked on a worker (see the class doc).
 func update(ground_point: Vector3, ground_radius: Callable, budget_ms: float = BUDGET_MS,
-		colour: Callable = Callable()) -> bool:
+		colour: Callable = Callable(), radius_source: Callable = Callable()) -> bool:
+	if _task >= 0:
+		if not WorkerThreadPool.is_task_completed(_task):
+			return false
+		PerfTasks.wait(_task, "dust:grid")
+		_task = -1
+		spent_ground_us += _build_us
+		if _next_colours == null:
+			_swap()
+			return true
+		_colour_row = 0
+		_colour_col = 0
+	if _colour_row >= 0:
+		if not _colour_pass(colour, budget_ms):
+			return false
+		_swap()
+		return true
 	if _row < 0 and (not ready or _along_ground(ground_point, anchor) > rebuild_m):
 		_start(ground_point, colour.is_valid())
 	if _row < 0:
+		return false
+	if _whole_build and budget_ms > 0.0 and radius_source.is_valid():
+		_row = SIZE  # the whole grid is the worker's; no row left to the budgeted path
+		_task = PerfTasks.add_task("dust:grid", _ask_heights.bind(radius_source))
 		return false
 	# A budget of 0 stays one cell: what a caller asks to step through a build.
 	var budget: float = maxf(budget_ms, WHOLE_BUILD_BUDGET_MS) if _whole_build and budget_ms > 0.0 else budget_ms
@@ -140,6 +176,8 @@ func take_spent_us() -> Vector2i:
 
 ## Is a grid being built (rows still to fill) right now?
 func is_building() -> bool:
+	if _task >= 0 or _colour_row >= 0:
+		return true
 	return _row >= 0
 
 
@@ -275,6 +313,61 @@ func _build_row(j: int, ground_radius: Callable, colour: Callable, deadline: int
 	spent_ground_us += spent - colour_us
 	spent_colour_us += colour_us
 	return i >= SIZE
+
+
+## The worker's part of a whole grid: every cell's height, a new reader every WORKER_READER_ROWS rows. Writes
+## only _next_image, _radii and the build counters, none of which the main thread reads until it is done.
+func _ask_heights(radius_source: Callable) -> void:
+	var t0: int = Time.get_ticks_usec()
+	_radii.resize(SIZE * SIZE)
+	var radius: Callable = Callable()
+	for j in SIZE:
+		if j % WORKER_READER_ROWS == 0:
+			radius = radius_source.call()
+		for i in SIZE:
+			var p: Vector3 = cell_point(_next_anchor, _next_east, _next_north, i, j, cell_m)
+			var dir: Vector3 = p.normalized()
+			var r: float = float(radius.call(dir))
+			_radii[j * SIZE + i] = r
+			_next_image.set_pixel(i, j, Color((dir * r - _next_anchor).dot(_next_up), 0.0, 0.0))
+	_cells = SIZE * SIZE
+	_build_us = Time.get_ticks_usec() - t0
+
+
+## The colour cells of a grid whose heights a worker asked, from _colour_row on, within [param budget_ms]:
+## the same cells and calls as _build_row's (the cell nearest each colour cell's centre). True once done.
+func _colour_pass(colour: Callable, budget_ms: float) -> bool:
+	var half_step: int = COLOUR_STEP / 2
+	var deadline: int = Time.get_ticks_usec() + int(maxf(budget_ms, 0.0) * 1000.0)
+	var t0: int = Time.get_ticks_usec()
+	while _colour_row < SIZE:
+		var j: int = _colour_row
+		if colour.is_valid() and j % COLOUR_STEP == half_step:
+			while _colour_col < SIZE:
+				var i: int = _colour_col
+				_colour_col += 1
+				if i % COLOUR_STEP != half_step:
+					continue
+				var p: Vector3 = cell_point(_next_anchor, _next_east, _next_north, i, j, cell_m)
+				_next_colours.set_pixel(i / COLOUR_STEP, j / COLOUR_STEP, colour.call(p.normalized(), _radii[j * SIZE + i]))
+				if Time.get_ticks_usec() >= deadline:
+					break
+			if _colour_col < SIZE:
+				break
+		_colour_row += 1
+		_colour_col = 0
+	var spent: int = Time.get_ticks_usec() - t0
+	_colour_us += spent
+	spent_colour_us += spent
+	if _colour_row < SIZE:
+		return false
+	_colour_row = -1
+	return true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
 
 
 func _swap() -> void:
