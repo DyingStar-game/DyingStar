@@ -544,11 +544,14 @@ var _modifier_pack_mutex: Mutex = Mutex.new()
 ## Decoded modifier tiles, keyed "mp_nN_pP". Kept separate from _chunk_images so
 ## road/feature reads never contend with heightmap reads on the same mutex.
 var _modifier_tiles: Dictionary = {}
-## LRU rank per key: a counter bumped on every read. The touch is O(1); only
-## an eviction scans. It was an ordered Array touched with find() + remove_at()
-## on every HIT, under _modifier_mutex — the mountain relief reads this on
-## every height sample, so the cost grew with the tiles decoded and every
-## worker queued on the lock (a 42 000 km line profile slowed 5× as it ran).
+## LRU order of the keys, least recently read FIRST: a read moves its key to the end (erase + insert,
+## a Dictionary keeps insertion order), an eviction takes the first key. Both O(1). It was an ordered
+## Array touched with find() + remove_at() on every HIT, under _modifier_mutex — the mountain relief
+## reads this on every height sample, so the cost grew with the tiles decoded and every worker queued on
+## the lock (a 42 000 km line profile slowed 5× as it ran). Then a counter per key, which made every
+## EVICTION a scan of the whole cache under the lock, once per tile evicted: when the dust sea map's
+## planet-wide sweep filled the cache, the main thread's ground queries waited up to 2.6 s on the lock
+## (preprod 2026-11-30, 1 fps in the village; test/perf/dust_sea_contention_probe.tscn).
 var _modifier_tick: Dictionary = {}
 var _modifier_seq: int = 0
 var _modifier_bytes: int = 0
@@ -775,14 +778,16 @@ var _chunk_radial_features: Dictionary = {}
 ## ── Recipe-based terrain generation ──────────────────────────────
 ## Pixel resolution per edge for recipe-generated heightmaps.
 var _recipe_resolution: int = 256
-## Suivi LRU : id de tuile → rang d'utilisation, croissant.
+## Suivi LRU : id de tuile → rang d'utilisation, la tuile la moins récemment lue EN PREMIER.
 ##
 ## Remplace la liste ordonnée : son « touch » faisait un Array.find() LINÉAIRE puis un
 ## remove_at()/append() à chaque lecture de tuile. Inoffensif à deux tuiles ; mais le chemin
 ## d'échantillonnage demande une tuile par échantillon de hauteur — 1,29 million de demandes
 ## pour 29 tuiles distinctes sur un relevé de génération (docs/PLANET_CHUNK_STREAMING.md).
-## Une écriture de dictionnaire tient le même rôle en O(1) ; le balayage du minimum n'a lieu
-## qu'à l'éviction, qui est rare (budget d'un gigaoctet pour des tuiles de quelques kilooctets).
+## Le dictionnaire garde l'ordre d'insertion : une lecture retire puis remet sa clé (elle passe en
+## dernier), l'éviction prend la première clé. Les deux en O(1). L'éviction cherchait le rang minimum
+## en parcourant tout le cache sous _cache_mutex, une fois par tuile évincée — ce qui a bloqué le
+## thread principal côté tuiles modifier (_modifier_tick, preprod 2026-11-30).
 var _cache_tick: Dictionary = {}
 ## Compteur monotone alimentant _cache_tick. Protégé par _cache_mutex comme le reste.
 var _cache_seq: int = 0
@@ -1425,6 +1430,7 @@ func _load_chunk_floats_impl(ipix: int, nside: int = -1) -> PackedFloat32Array:
 	var cached: Variant = _chunk_floats.get(id)
 	if cached != null:
 		_cache_seq += 1
+		_cache_tick.erase(id)  # to the end of the order: the most recently read
 		_cache_tick[id] = _cache_seq
 		_cache_mutex.unlock()
 		return cached
@@ -1453,8 +1459,9 @@ func _load_chunk_heightmap_impl(ipix: int, nside: int = -1) -> Image:
 	_cache_mutex.lock()
 	var result := _chunk_images.get(id) as Image
 	if result != null:
-		# LRU touch: une écriture, pas un parcours de liste.
+		# LRU touch: la clé repasse en dernier, pas de parcours de liste.
 		_cache_seq += 1
+		_cache_tick.erase(id)  # to the end of the order: the most recently read
 		_cache_tick[id] = _cache_seq
 		_cache_mutex.unlock()
 		return result
@@ -1491,6 +1498,7 @@ func _file_load_and_cache(ipix: int, nside: int) -> Image:
 	_chunk_images[id] = img
 	_chunk_floats[id] = _decode_tile_floats(img)
 	_cache_seq += 1
+	_cache_tick.erase(id)  # to the end of the order: the most recently read
 	_cache_tick[id] = _cache_seq
 	_cache_bytes += img.get_width() * img.get_height() * 4
 	_cache_mutex.unlock()
@@ -1654,6 +1662,7 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	if hit != null:
 		if not _server_no_evict:
 			_modifier_seq += 1
+			_modifier_tick.erase(key)  # to the end of the order: the most recently read
 			_modifier_tick[key] = _modifier_seq
 		_modifier_mutex.unlock()
 		return hit
@@ -1690,15 +1699,11 @@ func _evict_modifier_lru() -> void:
 		return
 	_modifier_mutex.lock()
 	while _modifier_bytes > MAX_MODIFIER_CACHE_BYTES and not _modifier_tick.is_empty():
-		# The lowest rank is the least recently read tile. A linear scan, but
-		# only here — never on the read path.
+		# The first key is the least recently read tile (a read moves its key to the end).
 		var oldest := ""
-		var oldest_tick := 0
 		for k: String in _modifier_tick:
-			var t: int = _modifier_tick[k]
-			if oldest == "" or t < oldest_tick:
-				oldest = k
-				oldest_tick = t
+			oldest = k
+			break
 		_modifier_tick.erase(oldest)
 		var gone: Variant = _modifier_tiles.get(oldest)
 		if gone != null:
@@ -1820,6 +1825,7 @@ func store_chunk_image(key: String, img: Image, craters: Array,
 	_chunk_images[id] = img
 	_chunk_floats[id] = _decode_tile_floats(img)
 	_cache_seq += 1
+	_cache_tick.erase(id)  # to the end of the order: the most recently read
 	_cache_tick[id] = _cache_seq
 	_cache_bytes += img.get_width() * img.get_height() * 4
 	_cache_mutex.unlock()
@@ -4991,15 +4997,11 @@ func _evict_lru() -> void:
 		return
 	_cache_mutex.lock()
 	while _cache_bytes > MAX_CACHE_BYTES and _cache_tick.size() > 0:
-		# Le rang le plus bas est la tuile la moins récemment lue. Le balayage est linéaire,
-		# mais il ne tourne qu'ici — pas sur le chemin d'échantillonnage.
+		# La première clé est la tuile la moins récemment lue (une lecture remet sa clé en dernier).
 		var oldest_id: int = -1
-		var oldest_tick: int = 0
-		for id in _cache_tick:
-			var t: int = _cache_tick[id]
-			if oldest_id < 0 or t < oldest_tick:
-				oldest_id = id
-				oldest_tick = t
+		for id: int in _cache_tick:
+			oldest_id = id
+			break
 		_cache_tick.erase(oldest_id)
 		var old_img: Image = _chunk_images.get(oldest_id)
 		if old_img != null:
