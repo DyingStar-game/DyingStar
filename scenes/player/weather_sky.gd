@@ -304,9 +304,14 @@ func _lay_grounds(renderer: AtmosphereRenderer, planet: Planet, ground_point: Ve
 		var a: Vector3 = blow_albedo_of(GroundLook.colour_at(data, dir, BLOW_FALLBACK_COLOUR, ground_r - data.radius))
 		return Color(a.x, a.y, a.z)
 	# A whole grid's heights go to a worker, each worker reader new (DustGround.update's radius_source).
+	# The reader is handed inside a lambda that captures it: a method Callable (fresh.ground_dist) holds no
+	# reference, so the RefCounted reader was freed on return and the worker called a dead object (release
+	# build: SIGSEGV in Callable::callp on arrival, 2026-11-30).
 	var source: Callable = func() -> Callable:
 		var fresh: CaveGround = CaveGround.reader(data)
-		return fresh.ground_dist if fresh != null else data.crack_aware_surface_dist
+		if fresh == null:
+			return data.crack_aware_surface_dist
+		return func(dir: Vector3) -> float: return fresh.ground_dist(dir)
 	if near:
 		var near_radius: Callable = _reader(_ground, data, not _ground.is_building())
 		_lay_grid(renderer, _ground, "dust_ground", ground_point, cam_planet, near_radius, DustGround.BUDGET_MS, colour,
