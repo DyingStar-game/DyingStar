@@ -19,6 +19,12 @@ const SCENE_PATH := "scenes/level_design/ld_volume.tscn"
 const GROUP := &"ld_volume"
 ## A label is read up to this distance (m).
 const LABEL_RANGE_M := 40.0
+## How far (m) in front of the volume's surface its label floats.
+const LABEL_LIFT_M := 0.08
+## The red ghosts of the percements: seen only while a level designer holds the zapette out (LdClient),
+## the holes they open stay. A ghost made meanwhile takes the current state.
+const CUTTER_GHOST_GROUP := &"ld_cutter_ghost"
+static var cutter_ghosts_shown: bool = false
 
 var shape: String = LdShapes.BOX
 var size: Vector3 = Vector3.ONE
@@ -53,12 +59,19 @@ func _ready() -> void:
 	add_to_group(GROUP)
 	collision_layer = 1  # world: walked on, stood on
 	collision_mask = 0
+	set_process(false)  # only a labelled volume moves its label (_rebuild_label)
 	_rebuild()
 	_tell_plan()
 
 
 func _exit_tree() -> void:
 	_tell_plan()  # a percement leaving takes its hole with it
+
+
+## CLIENT: show or hide every percement's ghost under [param tree] (the zapette out or put away).
+static func show_cutter_ghosts(tree: SceneTree, on: bool) -> void:
+	cutter_ghosts_shown = on
+	tree.call_group(CUTTER_GHOST_GROUP, "set_visible", on)
 
 
 ## Replicated data (and the server's own edits, LdActions): what the volume is. The pose is applied by
@@ -185,8 +198,12 @@ func _rebuild() -> void:
 			var ghost: Array[Dictionary] = []
 			for part in parts:
 				ghost.append(LdGeometry.grown(part, LdGeometry.CUTTER_GHOST_MARGIN_M))
-			_built.append_array(LdGeometry.add_meshes(self, ghost, LdGeometry.CUTTER_MATERIAL, Callable(), false))
-			_built.append(LdGeometry.add_outline(self, ghost, LdGeometry.CUTTER_COLOUR))
+			var drawn: Array[Node] = LdGeometry.add_meshes(self, ghost, LdGeometry.CUTTER_MATERIAL, Callable(), false)
+			drawn.append(LdGeometry.add_outline(self, ghost, LdGeometry.CUTTER_COLOUR))
+			for node in drawn:
+				node.add_to_group(CUTTER_GHOST_GROUP)
+				(node as Node3D).visible = cutter_ghosts_shown
+			_built.append_array(drawn)
 	elif not _cutters.is_empty():
 		var combiner: CSGCombiner3D = LdGeometry.csg_of(parts, _cutters, tint, _grid_offset(Vector3.ZERO), true)
 		combiner.visible = not server
@@ -205,6 +222,7 @@ func _rebuild_label(server: bool) -> void:
 		if _label_node != null:
 			_label_node.queue_free()
 			_label_node = null
+		set_process(false)
 		return
 	if _label_node == null:
 		_label_node = Label3D.new()
@@ -218,8 +236,38 @@ func _rebuild_label(server: bool) -> void:
 		_label_node.visibility_range_end = LABEL_RANGE_M
 		add_child(_label_node)
 	_label_node.text = label
+	_place_label()
+	set_process(true)
+
+
+## CLIENT: a label stands just in front of the face turned to the eye, at its middle — not over the top,
+## where a ceiling hid it (Mapper, 2026-11-30). Moved every frame, only for the volumes that have one.
+func _process(_delta: float) -> void:
+	_place_label()
+
+
+func _place_label() -> void:
+	if _label_node == null or not is_inside_tree():
+		return
 	var box: AABB = bounds()
-	_label_node.position = Vector3(box.get_center().x, box.end.y + 0.3, box.get_center().z)
+	var camera: Camera3D = get_viewport().get_camera_3d()
+	if camera == null:
+		_label_node.position = Vector3(box.get_center().x, box.end.y + 0.3, box.get_center().z)
+		return
+	_label_node.position = label_spot(box, to_local(camera.global_position))
+
+
+## Where a label goes for a volume filling [param box] seen from [param eye] (both in its own frame): out
+## of the box's middle towards the eye, just past its surface that way. Pure, for the tests.
+static func label_spot(box: AABB, eye: Vector3) -> Vector3:
+	var centre: Vector3 = box.get_center()
+	var towards: Vector3 = eye - centre
+	if towards.length_squared() < 1e-6:
+		return centre
+	towards = towards.normalized()
+	var half: Vector3 = box.size * 0.5
+	var reach: float = absf(towards.x) * half.x + absf(towards.y) * half.y + absf(towards.z) * half.z
+	return centre + towards * (reach + LABEL_LIFT_M)
 
 
 ## Shapes on, or off while hidden (a hidden plan is walked through).

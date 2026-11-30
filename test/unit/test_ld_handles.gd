@@ -262,3 +262,87 @@ func test_a_prefab_picture_draws_its_volumes() -> void:
 	var root := Node3D.new()
 	assert_eq(LdLibrary.prefab_model(items, root), 1, "the percement is not drawn")
 	root.free()
+
+
+# ── Mapper's feedback (2026-11-30) ───────────────────────────────────────────────────────────────
+
+func test_a_volume_deleted_while_selected_leaves_the_tool_alone() -> void:
+	var tool := LdTool.new()
+	add_child_autofree(tool)
+	var gone := LdVolume.new()
+	var kept := LdVolume.new()
+	tool.selection.append(gone)
+	tool.selection.append(kept)
+	gone.free()  # freed by the replication after "Delete" in its edit window
+	tool._drop_freed()
+	assert_eq(tool.selection.size(), 1, "the freed one is out, without an error")
+	tool.forget(kept)
+	assert_true(tool.selection.is_empty(), "forgotten before it goes")
+	kept.free()
+
+
+func test_the_edit_window_moves_a_thing_only_when_its_position_changed() -> void:
+	var box := LdVolume.new()
+	box.uuid = "box-1"
+	box.position = Vector3(3.004, 1.5, -2.0)
+	var same: Dictionary = LdEditor.request(box, {"pos_x": 3.0, "pos_y": 1.5, "pos_z": -2.0, "y": 4.0}, "", "", false)
+	assert_false(same.has("pos"), "the centimetre rounding of the fields is no move: a new height keeps its foot")
+	var moved: Dictionary = LdEditor.request(box, {"pos_x": 10.25, "pos_y": 1.5, "pos_z": -2.0}, "", "", false)
+	assert_eq(moved["pos"], {"x": 10.25, "y": 1.5, "z": -2.0})
+	box.free()
+
+
+func test_the_bare_grid_is_the_floor_grey() -> void:
+	var bare := LdGeometry.grid_material(0) as ShaderMaterial
+	assert_true(bool(bare.get_shader_parameter(&"bare")), "drawn with the floor's own texture")
+	assert_false(bool((LdGeometry.grid_material(3) as ShaderMaterial).get_shader_parameter(&"bare")), "a colour stays a colour")
+	assert_lt(LdPalette.colour(0).v, 0.7, "shown grey, not white")
+
+
+func test_the_percement_ghosts_follow_the_zapette() -> void:
+	var was: bool = LdVolume.cutter_ghosts_shown
+	var ghost := Node3D.new()
+	add_child_autofree(ghost)
+	ghost.add_to_group(LdVolume.CUTTER_GHOST_GROUP)
+	LdVolume.show_cutter_ghosts(get_tree(), false)
+	assert_false(ghost.visible, "the zapette put away: hidden")
+	LdVolume.show_cutter_ghosts(get_tree(), true)
+	assert_true(ghost.visible, "out again: shown")
+	LdVolume.show_cutter_ghosts(get_tree(), was)
+
+
+func test_a_label_floats_in_front_of_the_face_seen() -> void:
+	var box := AABB(Vector3(-2, -1, -0.5), Vector3(4, 2, 1))
+	var front: Vector3 = LdVolume.label_spot(box, Vector3(0, 0, 10))
+	assert_almost_eq(front.z, 0.5 + LdVolume.LABEL_LIFT_M, 1e-4, "just past the face towards the eye")
+	assert_almost_eq(front.y, 0.0, 1e-4, "at its middle, not over the top under a ceiling")
+	var below: Vector3 = LdVolume.label_spot(box, Vector3(0, -10, 0))
+	assert_lt(below.y, -1.0, "seen from under it: under it")
+
+
+# ── Circuits: which lamp a switch works ──────────────────────────────────────────────────────────
+
+func _item_volume(kind: String, circuit: String, at: Vector3) -> LdVolume:
+	var v := LdVolume.new()
+	v.kind = kind
+	v.item = {"circuit": circuit}
+	v.position = at
+	return v
+
+
+func test_each_switch_is_linked_to_the_lamps_of_its_circuit() -> void:
+	var s1 := _item_volume(LdItems.SWITCH, "C1", Vector3(0, 1, 0))
+	var s2 := _item_volume(LdItems.SWITCH, "C1", Vector3(5, 1, 0))
+	var lamp := _item_volume(LdItems.LAMP, "C1", Vector3(2, 3, 0))
+	var other := _item_volume(LdItems.SPOT, "SALON", Vector3(9, 3, 0))
+	var all: Array = [s1, s2, lamp, other]
+	var links: Array = LdTool.circuit_links(all)
+	assert_eq(links.size(), 2, "both switches of C1 to its lamp (a two-way switch), none to SALON's spot")
+	assert_eq(links[0]["to"], Vector3(2, 3, 0))
+	var found: Dictionary = LdItems.circuits_of(all)
+	assert_eq(found.keys(), ["C1", "SALON"])
+	assert_eq(found["C1"], {"lamps": 1, "switches": 2})
+	assert_eq(LdItems.circuit_colour("C1"), LdItems.circuit_colour("C1"), "one colour per name")
+	assert_ne(LdItems.circuit_colour("C1"), LdItems.circuit_colour("C2"))
+	for v in all:
+		v.free()

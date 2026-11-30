@@ -20,6 +20,8 @@ uniform float blend_sharpness : hint_range(1.0, 16.0) = 6.0;
 instance uniform vec3 grid_offset = vec3(0.0);
 // The volume's colour (LdPalette), one material per colour (LdGeometry.grid_material).
 uniform vec4 tint : source_color = vec4(1.0);
+// The bare grid (palette index 0): the texture as it is, the floor's own look, instead of a colour.
+uniform bool bare = false;
 
 varying vec3 grid_pos;
 varying vec3 grid_normal;
@@ -41,7 +43,7 @@ void fragment() {
 			+ texture(grid_texture, uv_z).rgb * w.z;
 	// The cells take the colour, the lines stay brighter: a tinted volume reads as its colour, grid and all.
 	float lines = clamp(dot(grid, vec3(0.3333)) * 1.6, 0.0, 1.0);
-	ALBEDO = tint.rgb * mix(tint_body, 1.0, lines);
+	ALBEDO = bare ? grid : tint.rgb * mix(tint_body, 1.0, lines);
 	ROUGHNESS = roughness_value;
 	METALLIC = 0.0;
 }

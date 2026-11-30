@@ -93,6 +93,9 @@ static func _first_event(action: StringName) -> InputEvent:
 
 
 static func for_event(event: InputEvent) -> String:
+	if event is InputEventKey and (event.keycode == KEY_ALT or event.physical_keycode == KEY_ALT) \
+			and event.location == KEY_LOCATION_RIGHT:
+		return _modifiers(event) + "AltGr"  # the right Alt has a name of its own on the keyboards we print
 	if event is InputEventKey:
 		# Bound by the letter printed on the key rather than by where the key is (the speaker on N, the
 		# microphone on M, wherever a layout puts them): it has no place to look the label up from, and

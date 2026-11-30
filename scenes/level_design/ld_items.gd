@@ -160,6 +160,37 @@ static func size_of(kind: String, item: Dictionary, fallback: Vector3) -> Vector
 	return SIZES.get(kind, fallback)
 
 
+## The colour circuit [param circuit] is drawn in (its links, its name by the icons, its chip): one per
+## name, spread round the colour wheel so neighbouring circuits read apart.
+static func circuit_colour(circuit: String) -> Color:
+	var hue: float = fposmod(float(circuit.hash() % 9973) * 0.618034, 1.0)
+	return Color.from_hsv(hue, 0.55, 1.0)
+
+
+## True for the kinds a circuit links (lamps, spotlights, switches).
+static func on_circuit(kind: String) -> bool:
+	return kind == LAMP or kind == SPOT or kind == SWITCH
+
+
+## The circuits of [param volumes] (one plan's): {name: {lamps, switches}}, sorted by name. Pure, for
+## the tests.
+static func circuits_of(volumes: Array) -> Dictionary:
+	var found: Dictionary = {}
+	for v in volumes:
+		if not is_instance_valid(v) or not on_circuit((v as LdVolume).kind):
+			continue
+		var name: String = str((v as LdVolume).item.get("circuit", "C1"))
+		var counts: Dictionary = found.get(name, {"lamps": 0, "switches": 0})
+		counts["switches" if (v as LdVolume).kind == SWITCH else "lamps"] += 1
+		found[name] = counts
+	var names: Array = found.keys()
+	names.sort_custom(func(a: String, b: String) -> bool: return a.naturalnocasecmp_to(b) < 0)
+	var out: Dictionary = {}
+	for name in names:
+		out[name] = found[name]
+	return out
+
+
 ## A circuit name: letters and digits, upper case, CIRCUIT_MAX at most; "C1" when nothing usable.
 static func clean_circuit(value: Variant) -> String:
 	var text := (str(value) if value is String else "").to_upper()
@@ -266,6 +297,23 @@ static func add_icon(volume: LdVolume) -> Node:
 	var box: AABB = volume.bounds()
 	sprite.position = Vector3(box.get_center().x, box.end.y + 0.35, box.get_center().z)
 	volume.add_child(sprite)
+	if on_circuit(volume.kind):
+		# Its circuit's name beside the icon, in the circuit's colour: which lamp a switch works, at a glance.
+		var tag := Label3D.new()
+		var circuit: String = str(volume.item.get("circuit", "C1"))
+		tag.text = circuit
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.fixed_size = true
+		tag.pixel_size = 0.0009
+		tag.font_size = 26
+		tag.outline_size = 8
+		tag.modulate = circuit_colour(circuit)
+		tag.outline_modulate = Color(0, 0, 0, 0.85)
+		tag.no_depth_test = true
+		tag.visibility_range_end = ICON_RANGE_M
+		tag.position = Vector3(0.0, 0.0, 0.0)
+		tag.offset = Vector2(34, 0)
+		sprite.add_child(tag)
 	return sprite
 
 

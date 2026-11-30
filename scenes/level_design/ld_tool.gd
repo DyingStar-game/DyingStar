@@ -148,6 +148,14 @@ const STROKE_LIFT_M := 0.004
 ## A new point every this many metres per metre of distance (at least STROKE_MIN_STEP_M).
 const STROKE_STEP_RATIO := 0.004
 const STROKE_MIN_STEP_M := 0.015
+## LINKING (from a switch's edit window): the circuit a click on a lamp puts it on, or "". The right click
+## ends it.
+var link_circuit: String = ""
+## Circuit links are drawn up to this far (m) from the eye.
+const CIRCUIT_RANGE_M := 80.0
+## Dashes of the circuit links (m): drawn, then left out.
+const DASH_M := 0.25
+const GAP_M := 0.15
 ## A percement started on a wall: {start, normal (horizontal), part_frame, part_size, far}, or {}.
 var _wall_cut: Dictionary = {}
 ## How far (m) past each face of the wall a percement started on it reaches, so the hole goes through.
@@ -205,6 +213,7 @@ func set_mode(value: Mode) -> void:
 ## Drop every gesture under way: a placement, a carried volume, a handle's drag, a stroke, a percement
 ## on a wall.
 func _cancel_gestures() -> void:
+	link_circuit = ""
 	_gesture.cancel()
 	_grabbed = null
 	_drag = {}
@@ -309,6 +318,7 @@ func gesture_size() -> Vector3:
 func _unhandled_input(event: InputEvent) -> void:
 	if not _active or _sandbox == null:
 		return
+	_drop_freed()
 	var handled := true
 	if event.is_action_released(&"perforate") and (not _drag.is_empty() or _drawing):
 		if not _drag.is_empty():
@@ -343,6 +353,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if not _active or _camera == null:
 		return
+	_drop_freed()
 	var sandbox: LdSandbox = LdSandbox.of(_player)
 	if sandbox != _sandbox:
 		_drop_visuals()
@@ -399,6 +410,9 @@ func _primary() -> void:
 	match mode:
 		Mode.NEUTRAL:
 			var target := aimed_volume()
+			if link_circuit != "":
+				_link_click(target)
+				return
 			if target != null and Input.is_key_pressed(KEY_SHIFT):
 				toggle_selected(target)
 			elif target != null and selection.size() == 1 and selection[0] == target:
@@ -466,8 +480,31 @@ func concerned(target: LdVolume) -> Array[LdVolume]:
 	return one
 
 
+## Drop from the selection what is gone (deleted by us or a colleague, its plan hidden...). The lambda's
+## parameter stays UNTYPED: a freed instance handed to a typed one is a script error, and a crash in an
+## exported client (Mapper, 2026-11-30: Delete in the edit window).
 func _prune_selection() -> void:
-	selection = selection.filter(func(v: LdVolume) -> bool: return is_instance_valid(v) and not v.is_queued_for_deletion())
+	selection = selection.filter(func(v) -> bool: return is_instance_valid(v) and not (v as Node).is_queued_for_deletion())
+
+
+## Let go of every volume that is gone: out of the selection, out of the hand, out of a handle's drag.
+func _drop_freed() -> void:
+	_prune_selection()
+	if _grabbed != null and not is_instance_valid(_grabbed):
+		_grabbed = null
+	if not _drag.is_empty() and (_drag["items"] as Array).any(func(it: Dictionary) -> bool: return not is_instance_valid(it["volume"])):
+		_drag = {}
+
+
+## [param volume] is about to go (deleted from its edit window): out of the selection, the hand and any
+## drag now, before the server's answer frees it.
+func forget(volume: LdVolume) -> void:
+	selection.erase(volume)
+	if _grabbed == volume:
+		_grabbed = null
+	if not _drag.is_empty() and (_drag["items"] as Array).any(func(it: Dictionary) -> bool: return it["volume"] == volume):
+		_drag = {}
+	state_changed.emit()
 
 
 ## MEASURE: the first click sets a point, the second asks for a ruler from it.
@@ -883,7 +920,7 @@ func _update_place(origin: Vector3, dir: Vector3) -> void:
 
 
 func _update_move(origin: Vector3, dir: Vector3) -> void:
-	if _grabbed == null or not is_instance_valid(_grabbed):
+	if not is_instance_valid(_grabbed):
 		_grabbed = null
 		_show_ghost({})
 		return
@@ -1048,6 +1085,7 @@ func _draw() -> void:
 		_outline(_lines_mesh, shift * _block_frame(v), v.bounds(),
 				Color(SELECTION_COLOUR, 0.35) if dragged.has(v) else SELECTION_COLOUR)
 	_draw_gizmo()
+	_draw_circuits(target)
 	if _drawing and _stroke.size() >= 2:
 		var ink: Color = LdItems.note_colour({"tint": tint})
 		_lines_mesh.surface_begin(Mesh.PRIMITIVE_LINE_STRIP, _line_material)
@@ -1382,6 +1420,88 @@ static func drag_edit(uuid: String, plan_frame: Transform3D, before: Transform3D
 		var local: Basis = plan_frame.basis.inverse() * after.basis.orthonormalized()
 		edit["rot_deg"] = _dict(local.get_euler() * (180.0 / PI))
 	return edit
+
+
+# ── Circuits ─────────────────────────────────────────────────────────────────────────────────────
+
+## Put the lamps clicked next on [param circuit] (LINKING), until the right click.
+func start_link(circuit: String) -> void:
+	_cancel_gestures()
+	mode = Mode.NEUTRAL
+	link_circuit = LdItems.clean_circuit(circuit)
+	state_changed.emit()
+
+
+## LINKING: a click on a lamp or a spotlight of ours puts it on the circuit being linked.
+func _link_click(target: LdVolume) -> void:
+	if target == null or not (target.kind == LdItems.LAMP or target.kind == LdItems.SPOT) or not editable(target):
+		return
+	var item: Dictionary = target.item.duplicate()
+	item["circuit"] = link_circuit
+	_send({"action": "ld_edit", "target": target.uuid, "item": item})
+
+
+## The circuit to bring forward: the one being linked, else that of the aimed or the selected lamp or
+## switch, else "" (all alike).
+func _lit_circuit(target: LdVolume) -> String:
+	if link_circuit != "":
+		return link_circuit
+	for v in ([target] if target != null else []) + selection:
+		if is_instance_valid(v) and LdItems.on_circuit((v as LdVolume).kind):
+			return str((v as LdVolume).item.get("circuit", "C1"))
+	return ""
+
+
+## Each switch linked to the lamps of its circuit (same plan) by a dashed line in the circuit's colour;
+## the circuit brought forward bright, the others faint.
+func _draw_circuits(target: LdVolume) -> void:
+	var lit: String = _lit_circuit(target)
+	var lines: Array = circuit_links(_volumes.filter(func(v) -> bool: return is_instance_valid(v)))
+	if lines.is_empty():
+		return
+	_lines_mesh.surface_begin(Mesh.PRIMITIVE_LINES, _line_material)
+	var drawn := 0
+	for link: Dictionary in lines:
+		var a: Vector3 = link["from"]
+		var b: Vector3 = link["to"]
+		if _eye.distance_to(a) > CIRCUIT_RANGE_M and _eye.distance_to(b) > CIRCUIT_RANGE_M:
+			continue
+		var colour: Color = LdItems.circuit_colour(link["circuit"])
+		colour.a = 0.95 if lit == "" or lit == link["circuit"] else 0.18
+		var length: float = a.distance_to(b)
+		var dir: Vector3 = (b - a) / maxf(length, 0.001)
+		var step: float = maxf(DASH_M + GAP_M, length / 200.0)  # at most 200 dashes a link
+		var at := 0.0
+		while at < length:
+			_lines_mesh.surface_set_color(colour)
+			_lines_mesh.surface_add_vertex(a + dir * at)
+			_lines_mesh.surface_set_color(colour)
+			_lines_mesh.surface_add_vertex(a + dir * minf(at + step * DASH_M / (DASH_M + GAP_M), length))
+			at += step
+			drawn += 1
+	if drawn == 0:
+		_lines_mesh.surface_add_vertex(Vector3.ZERO)  # a surface needs a vertex
+		_lines_mesh.surface_add_vertex(Vector3.ZERO)
+	_lines_mesh.surface_end()
+
+
+## The links to draw among [param volumes]: [{from (a switch), to (a lamp of its circuit, same plan),
+## circuit}], block-local. Pure on the volumes, for the tests.
+static func circuit_links(volumes: Array) -> Array:
+	var out: Array = []
+	var switches: Array = volumes.filter(func(v) -> bool: return (v as LdVolume).kind == LdItems.SWITCH)
+	for s: LdVolume in switches:
+		var circuit: String = str(s.item.get("circuit", "C1"))
+		for v in volumes:
+			var lamp := v as LdVolume
+			if (lamp.kind == LdItems.LAMP or lamp.kind == LdItems.SPOT) and lamp.plan() == s.plan() \
+					and str(lamp.item.get("circuit", "C1")) == circuit:
+				out.append({"from": _frame_of(s).origin, "to": _frame_of(lamp).origin, "circuit": circuit})
+	return out
+
+
+static func _frame_of(volume: LdVolume) -> Transform3D:
+	return volume.plan().transform * volume.transform if volume.plan() != null else volume.transform
 
 
 # ── The pencil ───────────────────────────────────────────────────────────────────────────────────
