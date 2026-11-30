@@ -444,6 +444,21 @@ var _prev_nodes: int = 0
 const CENSUS_BUDGET_US: int = 1000
 var _census_stack: Array = []
 var _census_ready: bool = false
+## Render census, on the same walk ([CPerfR]): what the camera draws, by where it comes from -- the nearest
+## scene and, under it, the nearest script ("tarsis_3/planet_terrain", "storagewarehouse/gui_3d"). The
+## heartbeat's draw= / obj= say HOW MUCH is drawn (2 800 calls, 24 000 objects arriving at a village,
+## against 750 / 1 500 settled, 2026-11-29); this says WHAT. key -> [geometries in view, surfaces in view
+## (about the draw calls), MultiMesh instances in view, shadow casters in view or within the sun's shadow
+## distance, shadowed lights].
+var _render: Dictionary = {}
+## The camera's frustum planes and position, taken when the walk starts (it spans frames).
+var _rc_planes: Array[Plane] = []
+var _rc_cam: Vector3 = Vector3.ZERO
+## The sun's directional_shadow_max_distance (m), from the last walk that met a shadowed DirectionalLight3D.
+var _rc_sun_shadow_m: float = 0.0
+var _rc_sun_seen: float = 0.0
+## Rows printed on [CPerfR].
+const RENDER_TOP: int = 14
 var _census_due: bool = false
 ## Filled by the deep census (_visit) every DEEP_EVERY reports.
 var _deep: Dictionary = {}
@@ -1186,6 +1201,7 @@ func _report_extras(fps: float) -> void:
 	_print_engine()
 	if _census_ready and not _classes.is_empty():
 		_print_classes()
+		_print_render()
 	if fps < LOW_FPS:
 		_low_windows += 1
 		# The deep census is O(nodes); running it on the spot would land inside the very frames we
@@ -1573,7 +1589,17 @@ func _census_start() -> void:
 	_areas_undeclared = 0
 	_areas_by_script.clear()
 	_areas_by_mask.clear()
-	_census_stack = [[get_tree().root, ""]]
+	_render.clear()
+	_rc_planes.clear()
+	if _rc_sun_seen > 0.0:
+		_rc_sun_shadow_m = _rc_sun_seen
+	_rc_sun_seen = 0.0
+	var vp := get_viewport()
+	var cam: Camera3D = vp.get_camera_3d() if vp != null else null
+	if cam != null:
+		_rc_planes.assign(cam.get_frustum())
+		_rc_cam = cam.global_position
+	_census_stack = [[get_tree().root, "", "", ""]]
 
 
 ## Visit nodes of the census for CENSUS_BUDGET_US; a node freed since it was queued is skipped.
@@ -1582,7 +1608,7 @@ func _census_step() -> void:
 	while not _census_stack.is_empty() and Time.get_ticks_usec() < deadline:
 		var entry: Array = _census_stack.pop_back()
 		if is_instance_valid(entry[0]):
-			_visit(entry[0], entry[1])
+			_visit(entry[0], entry[1], entry[2], entry[3])
 	if _census_stack.is_empty():
 		_census_ready = true
 
@@ -1590,7 +1616,7 @@ func _census_step() -> void:
 ## One node of the census. `planet` is the name of the Planet ancestor we are under, if any, so each
 ## planet's subtree size is reported separately — that subtree is exactly what planet_body's spin
 ## refresh walks 3x/s, and exactly what a duplicated zone silently doubles.
-func _visit(node: Node, planet: String) -> void:
+func _visit(node: Node, planet: String, scene_label: String, script_label: String) -> void:
 	# One extra dictionary bump and two flag reads per node. It doubles the cost of a walk that
 	# already runs at most every few seconds, and it is the difference between knowing HOW MANY nodes
 	# there are and knowing WHICH ones.
@@ -1656,8 +1682,113 @@ func _visit(node: Node, planet: String) -> void:
 		_bump("cargo_depots")
 	elif node.is_in_group("miningrock"):
 		_bump("miningrocks")
+	# Where what is drawn comes from: the nearest scene, then the nearest script inside it.
+	if node.scene_file_path != "":
+		scene_label = node.scene_file_path.get_file().get_basename()
+		script_label = ""
+	elif node.get_script() != null:
+		script_label = (node.get_script() as Script).resource_path.get_file().get_basename()
+	if node is VisualInstance3D:
+		_render_visit(node as VisualInstance3D, scene_label if script_label == "" else scene_label + "/" + script_label)
 	for c: Node in node.get_children():
-		_census_stack.append([c, planet])
+		_census_stack.append([c, planet, scene_label, script_label])
+
+
+## One drawable of the render census: counted when it is shown and its box is in the camera's frustum
+## and within its visibility range; a shadow caster also when it stands within the sun's shadow distance
+## (the sun's cascades draw what the camera does not see). Lights: those casting shadows, in range.
+func _render_visit(vi: VisualInstance3D, key: String) -> void:
+	if not vi.is_visible_in_tree() or _rc_planes.is_empty():
+		return
+	if vi is DirectionalLight3D:
+		var sun := vi as DirectionalLight3D
+		if sun.shadow_enabled:
+			_rc_sun_seen = maxf(_rc_sun_seen, sun.directional_shadow_max_distance)
+		return
+	var box := vi.global_transform * vi.get_aabb()
+	var centre := box.get_center()
+	var dist := centre.distance_to(_rc_cam)
+	if vi is Light3D:
+		var light := vi as Light3D
+		if light.shadow_enabled and _aabb_in_view(box):
+			var row := _render_row(key)
+			row[4] += 1
+		return
+	if not (vi is GeometryInstance3D):
+		return
+	var gi := vi as GeometryInstance3D
+	var radius := box.size.length() * 0.5
+	if gi.visibility_range_end > 0.0 and dist - radius > gi.visibility_range_end + gi.visibility_range_end_margin:
+		return
+	var in_view := _aabb_in_view(box)
+	var caster := gi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF \
+			and (in_view or (_rc_sun_shadow_m > 0.0 and dist - radius < _rc_sun_shadow_m))
+	if not in_view and not caster:
+		return
+	var row := _render_row(key)
+	var surfaces := 0
+	var instances := 0
+	if gi is MeshInstance3D:
+		var m := (gi as MeshInstance3D).mesh
+		surfaces = m.get_surface_count() if m != null else 0
+	elif gi is MultiMeshInstance3D:
+		var mm := (gi as MultiMeshInstance3D).multimesh
+		if mm != null and mm.mesh != null:
+			surfaces = mm.mesh.get_surface_count()
+			instances = mm.visible_instance_count if mm.visible_instance_count >= 0 else mm.instance_count
+	else:
+		surfaces = 1
+	if in_view:
+		row[0] += 1
+		row[1] += surfaces
+		row[2] += instances
+	if caster:
+		row[3] += surfaces
+
+
+func _render_row(key: String) -> Array:
+	var row: Variant = _render.get(key)
+	if row == null:
+		row = [0, 0, 0, 0, 0]
+		_render[key] = row
+	return row
+
+
+## Is [param box] on the inner side of every frustum plane (Camera3D.get_frustum: normals out)?
+func _aabb_in_view(box: AABB) -> bool:
+	var c := box.get_center()
+	var e := box.size * 0.5
+	for pl: Plane in _rc_planes:
+		var r := e.x * absf(pl.normal.x) + e.y * absf(pl.normal.y) + e.z * absf(pl.normal.z)
+		if pl.distance_to(c) > r:
+			return false
+	return true
+
+
+## [CPerfR]: the render census, the sources drawing the most first.
+func _print_render() -> void:
+	if _render.is_empty():
+		return
+	var keys: Array = _render.keys()
+	keys.sort_custom(func(a: Variant, b: Variant) -> bool:
+		return int(_render[a][1]) + int(_render[a][3]) > int(_render[b][1]) + int(_render[b][3]))
+	var tot := [0, 0, 0, 0, 0]
+	for k: Variant in keys:
+		for i in 5:
+			tot[i] += int(_render[k][i])
+	var parts: PackedStringArray = []
+	for i in mini(RENDER_TOP, keys.size()):
+		var r: Array = _render[keys[i]]
+		var line := "%s=%d/%ds" % [str(keys[i]), r[1], r[3]]
+		if int(r[2]) > 0:
+			line += "/%di" % r[2]
+		if int(r[4]) > 0:
+			line += "/%dL" % r[4]
+		parts.append(line)
+	print(("[CPerfR] %s in view: %d geometries, %d surfaces (~draws), %d MultiMesh instances | shadow casters %d"
+			+ " surfaces (sun %.0f m) | shadowed lights %d | by source (surfaces in view / s = shadow surfaces"
+			+ " / i = instances / L = shadowed lights): %s") % [
+		_clock(), tot[0], tot[1], tot[2], tot[3], _rc_sun_shadow_m, tot[4], " ".join(parts)])
 
 
 func _bump(key: String) -> void:

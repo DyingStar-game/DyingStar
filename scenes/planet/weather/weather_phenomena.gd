@@ -152,6 +152,9 @@ func _process(delta: float) -> void:
 		return  # nothing is shown before the textures are made
 	var camera_now := _eye()
 	var over_ground := NAN  # the eye's height over the ground, read once a frame when a wall's sound needs it
+	# `weather:advance` / `weather:refresh` on the [CPerf+] line: this script's 15-25 ms frames
+	# (2026-11-29 preprod log) are one or the other.
+	var tok: int = ClientPerf.scope_begin()
 	for entry: Array in _shown.values():
 		(entry[0] as Node3D).position += (entry[1] as Vector3) * delta
 		if entry[2] != null and camera_now != null:
@@ -162,12 +165,19 @@ func _process(delta: float) -> void:
 				if is_nan(over_ground):
 					over_ground = _planet.surface_altitude_of(camera_now.global_position)
 				sound.advance(delta, entry[3], to_local(camera_now.global_position), _planet.planet_data.radius, over_ground)
+	ClientPerf.scope_end("weather:advance", tok)
 	_since += delta
 	if _since < REFRESH_S:
 		return
 	_since = 0.0
+	tok = ClientPerf.scope_begin()
+	_refresh(camera_now)
+	ClientPerf.scope_end("weather:refresh", tok)
+
+
+## Which devils and walls are near [param camera]: shown, and the others forgotten.
+func _refresh(camera: Node3D) -> void:
 	var weather := _planet.current_weather_source() as ClimateWeather if _planet != null else null
-	var camera := camera_now
 	var seen := {}
 	if weather != null and weather.local_enabled and camera != null and _planet.planet_data != null \
 			and _planet.to_local(camera.global_position).length() < _planet.planet_data.radius * EYE_RADII_MAX:

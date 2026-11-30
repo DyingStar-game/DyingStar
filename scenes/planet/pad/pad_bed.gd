@@ -253,8 +253,22 @@ const CELL_M := 32.0
 ## list as with all of [param pads]; a village chunk samples 70 000 sub-vertices over 169 pads, and this took
 ## one of them from 1 340 us to 140 (2026-11-06).
 static func cells_of(pads: Array, m_per_deg: float) -> Dictionary:
+	return _cells(pads, m_per_deg, false)[0]
+
+
+## [method cells_of], with beside it cell -> [method frames] of that cell's pads in the same order (one
+## frame per pad, shared by its cells): what [method apply] reads distances from.
+static func cells_and_frames_of(pads: Array, m_per_deg: float) -> Array:
+	return _cells(pads, m_per_deg, true)
+
+
+static func _cells(pads: Array, m_per_deg: float, with_frames: bool) -> Array:
 	var cells := {}
-	for rec: Dictionary in pads:
+	var cell_frames := {}
+	var cell_indices := {}
+	var all_frames: Array = frames(pads) if with_frames else []
+	for pi in pads.size():
+		var rec: Dictionary = pads[pi]
 		var reach := apply_reach_m(rec)
 		var lon0 := float(rec["lon"])
 		var lat0 := float(rec["lat"])
@@ -262,20 +276,27 @@ static func cells_of(pads: Array, m_per_deg: float) -> Dictionary:
 		var dlat := reach / m_per_deg
 		var lo := cell_of(Vector2(lon0 - dlon, lat0 - dlat), m_per_deg)
 		var hi := cell_of(Vector2(lon0 + dlon, lat0 + dlat), m_per_deg)
-		_add_to_cells(cells, rec, lo, hi)
+		var frame: Variant = all_frames[pi] if with_frames else null
+		_add_to_cells(cells, cell_frames, cell_indices, rec, frame, pi, lo, hi)
 		# Across the longitude wrap: a point's longitude is never wrapped towards the pad.
 		var wrap_x := roundi(360.0 * m_per_deg / CELL_M)
 		if lon0 - dlon < -180.0:
-			_add_to_cells(cells, rec, lo + Vector2i(wrap_x, 0), hi + Vector2i(wrap_x, 0))
+			_add_to_cells(cells, cell_frames, cell_indices, rec, frame, pi,
+					lo + Vector2i(wrap_x, 0), hi + Vector2i(wrap_x, 0))
 		if lon0 + dlon > 180.0:
-			_add_to_cells(cells, rec, lo - Vector2i(wrap_x, 0), hi - Vector2i(wrap_x, 0))
-	return cells
+			_add_to_cells(cells, cell_frames, cell_indices, rec, frame, pi,
+					lo - Vector2i(wrap_x, 0), hi - Vector2i(wrap_x, 0))
+	return [cells, cell_frames, cell_indices]
 
 
-static func _add_to_cells(cells: Dictionary, rec: Dictionary, lo: Vector2i, hi: Vector2i) -> void:
+static func _add_to_cells(cells: Dictionary, cell_frames: Dictionary, cell_indices: Dictionary, rec: Dictionary,
+		frame: Variant, pi: int, lo: Vector2i, hi: Vector2i) -> void:
 	for y in range(lo.y, hi.y + 1):
 		for x in range(lo.x, hi.x + 1):
 			(cells.get_or_add(Vector2i(x, y), []) as Array).append(rec)
+			if frame != null:
+				(cell_frames.get_or_add(Vector2i(x, y), []) as Array).append(frame)
+				(cell_indices.get_or_add(Vector2i(x, y), []) as Array).append(pi)
 
 
 ## The cell of [method cells_of] holding [param lonlat].
@@ -600,31 +621,115 @@ static func talus_width(dh: float) -> float:
 ##     and not by its neighbour would tear their shared border).
 ## Inside a footprint nothing is blended. A point only one pad reaches gets
 ## exactly the single-pad rule — a lone building is untouched by this.
-static func apply(h: float, lonlat: Vector2, pads: Array, m_per_deg: float) -> float:
+##
+## [param pad_frames], when given, is [method frames] of [param pads] (GradeBed's per-cell index): the
+## distances are then read without the records' trigonometry, to the same bits.
+static func apply(h: float, lonlat: Vector2, pads: Array, m_per_deg: float, pad_frames: Array = []) -> float:
 	if pads.is_empty():
 		return h
 	var split = _notches_split(pads)
 	if split != null:
 		# Pads first (a lift standing beside a building meets its ground), then the notches cut down.
 		return _cut_notches(_apply_pads(h, lonlat, split[0], m_per_deg), lonlat, split[1], m_per_deg)
-	return _apply_pads(h, lonlat, pads, m_per_deg)
+	return _apply_pads(h, lonlat, pads, m_per_deg, pad_frames)
 
 
-## [method apply] for building pads only (no notch in [param pads]).
-static func _apply_pads(h: float, lonlat: Vector2, pads: Array, m_per_deg: float) -> float:
+## Whether the C# twin (PadBedNative) is used; tests turn it off to compare.
+static var use_native := true
+static var _native_tried := false
+static var _native_script: Script = null
+static var _native_mutex := Mutex.new()
+
+
+static func native_available() -> bool:
+	_native_mutex.lock()
+	if not _native_tried:
+		_native_tried = true
+		_native_script = NativeScript.load_usable("res://scenes/planet/native/PadBedNative.cs",
+				["Configure", "AddPad", "AddCell", "Apply"])
+	_native_mutex.unlock()
+	return _native_script != null
+
+
+## A PadBedNative holding [param pads] and the index [param indexed] (cells_and_frames_of of them):
+## [method apply] on a cell's pads, to the bit, for GradeBed.apply. Null without the assembly.
+static func make_native(pads: Array, indexed: Array, m_per_deg: float) -> RefCounted:
+	if not use_native or pads.is_empty() or not native_available():
+		return null
+	var n: RefCounted = _native_script.new()
+	n.Configure(m_per_deg, CELL_M, PadSettings.TALUS_SPREAD, PadSettings.TALUS_SLOPE, PadSettings.NEIGHBOUR_FADE_M)
+	# Ranks in String order (the order nearest's ties and the blends' sorts use); equal uuids, equal ranks.
+	var uuids: Array = []
+	for rec: Dictionary in pads:
+		uuids.append(str(rec["uuid"]))
+	var sorted := uuids.duplicate()
+	sorted.sort_custom(func(a: String, b: String) -> bool: return a < b)
+	var rank_of := {}
+	for u: String in sorted:
+		if not rank_of.has(u):
+			rank_of[u] = rank_of.size()
+	var frames_all := frames(pads)
+	for i in pads.size():
+		var rec: Dictionary = pads[i]
+		n.AddPad(frames_all[i], float(rec["z"]), float(rec["apron_m"]), talus_cap(rec), int(rank_of[uuids[i]]),
+				is_notch(rec))
+	var cell_indices: Dictionary = indexed[2]
+	for cell: Vector2i in cell_indices:
+		n.AddCell(cell.x, cell.y, PackedInt32Array(cell_indices[cell]))
+	return n
+
+
+## Each pad's [method sdf_m] at [param lonlat], from [param pad_frames] ([method frames] of [param pads])
+## when it matches them: the same arithmetic as [method nearest_d], the same bits.
+static func _distances(pads: Array, lonlat: Vector2, m_per_deg: float, pad_frames: Array) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	out.resize(pads.size())
+	if pad_frames.size() != pads.size():
+		for i in pads.size():
+			out[i] = sdf_m(pads[i], lonlat, m_per_deg)
+		return out
+	for i in pad_frames.size():
+		var f: PackedFloat64Array = pad_frames[i]
+		var e := wrapf(lonlat.x - f[0], -180.0, 180.0) * f[2] * m_per_deg
+		var n := (lonlat.y - f[1]) * m_per_deg
+		var c := f[3]
+		var s := f[4]
+		var p := Vector2(e * c + n * s, -e * s + n * c)
+		var qx := absf(p.x) - f[5]
+		var qy := absf(p.y) - f[6]
+		out[i] = Vector2(maxf(qx, 0.0), maxf(qy, 0.0)).length() + minf(maxf(qx, qy), 0.0)
+	return out
+
+
+## [method apply] for building pads only (no notch in [param pads]). Each pad's distance is worked out
+## once ([method _distances]): the nearest (as [method nearest] picks it, ties on the uuid) and the blend
+## read the same values. Twice over every pad within reach, it was ~400 µs a sub-vertex in a village of 114
+## pads, three quarters of a chunk's 16 s (2026-11-29).
+static func _apply_pads(h: float, lonlat: Vector2, pads: Array, m_per_deg: float, pad_frames: Array = []) -> float:
 	if pads.is_empty():
 		return h
-	var q := nearest(pads, lonlat, m_per_deg)
-	if not q["hit"]:
+	var ds := _distances(pads, lonlat, m_per_deg, pad_frames)
+	var best_d := INF
+	var best_i := -1
+	for i in pads.size():
+		var d := ds[i]
+		if d < best_d - 1e-9:
+			best_d = d
+			best_i = i
+		elif absf(d - best_d) <= 1e-9 and best_i >= 0 \
+				and str(pads[i]["uuid"]) < str(pads[best_i]["uuid"]):
+			best_i = i
+	if best_i < 0:
 		return h
-	var d_min := float(q["d"])
-	var near_h := height_at(h, q["rec"], d_min)
+	var d_min := best_d
+	var near_h := height_at(h, pads[best_i], d_min)
 	if pads.size() < 2 or d_min <= 0.0:
 		return near_h
 	var blend: Array = []
 	var aprons: Array = []
-	for rec: Dictionary in pads:
-		var d := sdf_m(rec, lonlat, m_per_deg)
+	for i in pads.size():
+		var rec: Dictionary = pads[i]
+		var d := ds[i]
 		var apron := float(rec["apron_m"])
 		if d <= apron:
 			aprons.append([str(rec["uuid"]), d, rec, apron])
@@ -728,10 +833,14 @@ static func _shaved_pads(h: float, lonlat: Vector2, pads: Array, m_per_deg: floa
 ## record alone — every chunk sharing a border evaluates it on the same
 ## directions and reaches the same answer, which is what keeps the refined
 ## patches of two neighbours from tearing.
-static func near(pads: Array, lonlat: Vector2, m_per_deg: float, pitch: float) -> bool:
-	for rec: Dictionary in pads:
-		var d := sdf_m(rec, lonlat, m_per_deg)
-		if d <= float(rec["apron_m"]) + talus_cap(rec) \
+##
+## [param pad_frames], when given, is [method frames] of [param pads]: the distances without the records'
+## trigonometry, to the same bits (GradeRefine asks it of every corner of a chunk).
+static func near(pads: Array, lonlat: Vector2, m_per_deg: float, pitch: float, pad_frames: Array = []) -> bool:
+	var ds := _distances(pads, lonlat, m_per_deg, pad_frames)
+	for i in pads.size():
+		var rec: Dictionary = pads[i]
+		if ds[i] <= float(rec["apron_m"]) + talus_cap(rec) \
 				+ PadSettings.REACH_MARGIN_M + 0.5 * pitch:
 			return true
 	return false

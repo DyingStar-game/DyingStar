@@ -546,7 +546,12 @@ static func generate_mesh(
 	# compteurs partagés (PropNet.prof_chunk_*) se fait sur le thread principal, dans
 	# PlanetTerrain._poll_mesh_tasks. Rig éteint => un test booléen par section.
 	var _pf: bool = PropNet.prof_on
-	var _t_phase: int = Time.get_ticks_usec() if _pf else 0
+	# The phases' times (prof["prepare"], ["verts"]…, ["overlay"] and its o_* laps, GradeRefine's r_*) are
+	# always taken: a dozen clock reads a chunk, and TerrainProfiler.note_slow prints a chunk that took
+	# seconds even with the rig off (the rig also turns the C# loops off, which changes what is measured).
+	# _pf adds the fine timers (v_*, normal probes, tile reads).
+	var _ph := true
+	var _t_phase: int = Time.get_ticks_usec()
 	var _t_start: int = _t_phase
 	# Coût de lecture de tuile propre À CE MESH : le compteur global compte aussi les
 	# lectures faites hors génération (chunks servis par le cache disque, requêtes de
@@ -1022,7 +1027,7 @@ static func generate_mesh(
 		else:
 			data.climb_mark()
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["prepare"] = _now - _t_phase
 		_t_phase = _now
@@ -1031,9 +1036,12 @@ static func generate_mesh(
 	# which then only does the vertices left to it. Not under the profiling rig, which counts in the
 	# GDScript path; not where a feature reaches every vertex (a river, a canyon, a crater).
 	var _v_state := PackedByteArray()
-	if use_native_verts and not _pf and hp_mode and _frame != null and _frame.native_ok \
-			and not has_river_overlap and not has_dry_river_bed_overlap and not has_linear_overlap \
-			and recipe_craters.is_empty():
+	# Why this chunk's vertices go through the GDScript loop instead of the C# one ("" when they do not): to
+	# the log, counted by TerrainProfiler.note_gdscript (a village's chunks, 15-20 s each, ran the GDScript
+	# loop for their roads, and nothing said so, 2026-11-29).
+	var _gd_reason := native_verts_refusal(_pf, hp_mode, _frame, has_river_overlap, has_dry_river_bed_overlap,
+			has_linear_overlap, not recipe_craters.is_empty())
+	if _gd_reason == "":
 		var _rw_native: Dictionary = _rw_ctx if not _rw_ctx.is_empty() else _rw_shave
 		var _v_slugs: Array[String] = []
 		if _native_verts_setup(data, _frame, _pz_zones, _corundum_bd, _surface_mat_index, _relief_index, _relief_bds,
@@ -1099,6 +1107,12 @@ static func generate_mesh(
 				for _i: int in vert_count:
 					if _v_from_dir[_i] == 1:
 						colors[_i] = data.sample_biome_at(_vdirs[_i])
+		else:
+			_gd_reason = "setup"  # _native_verts_setup refused (a zone or feature the C# does not know)
+	if _gd_reason == "" and _v_state.count(1) < vert_count:
+		_gd_reason = "partial"  # the C# left vertices to the GDScript loop
+	if hp_mode and _gd_reason != "":
+		prof["gd_reason"] = _gd_reason
 	for yi in res + 1:
 		for xi in res + 1:
 			var idx := yi * (res + 1) + xi
@@ -1112,6 +1126,7 @@ static func generate_mesh(
 			# sample identical heights.
 			var u: float = 0.0
 			var v: float = 0.0
+			var _vt: int = Time.get_ticks_usec() if _pf else 0  # v_* timers (profiling rig): where a vertex goes
 			if hp_mode:
 				dir = grid_dirs[yi][xi]
 			else:
@@ -1119,6 +1134,7 @@ static func generate_mesh(
 				v = v_min if yi == 0 else (v_max if yi == res else v_min + yi * v_step)
 				dir = PlanetData.cube_to_sphere(face, u, v)
 
+			if _pf: _vt = _lap(prof, "v_dir", _vt)
 			# ── Single biome query per vertex (from populate zones) ──────
 			# Reused for liquid detection, colour, AND detail texture. Done
 			# on the GRID direction, before the rim snap below moves the
@@ -1148,6 +1164,7 @@ static func generate_mesh(
 			# — the collision shape applies the same).
 			var _crack_here: bool = data.cracks_apply_to_zone(first_zone)
 
+			if _pf: _vt = _lap(prof, "v_zones", _vt)
 			# ── Rim snap ───────────────────────────────────────────
 			# A vertex within RIM_SNAP_PITCHES of a crack wall is slid onto its
 			# rim or its foot, so the wall is vertical and the rim a straight
@@ -1175,6 +1192,7 @@ static func generate_mesh(
 				_crack_d = _snap.w
 			_vdirs[idx] = dir
 
+			if _pf: _vt = _lap(prof, "v_rimsnap", _vt)
 			if hp_mode:
 				# Boundary vertices may be shared with a chunk that has a different
 				# _export_ipix (at HEALPix face or export-tile seams).
@@ -1199,6 +1217,7 @@ static func generate_mesh(
 			# what the carve depth of the impurity provenance is measured from.
 			var _h_sampled := height
 
+			if _pf: _vt = _lap(prof, "v_sample", _vt)
 			# River depression — V-shaped cross-section with progressive width.
 			# The recipe heightmap resolution (~122m/pixel at nside=64) is too
 			# coarse to carve rivers that are typically 1–50m wide.  Carving is
@@ -1432,6 +1451,7 @@ static func generate_mesh(
 						_cl_drop = RockyLandformCliffTerrain.DROP_M
 					height -= RockyLandformCliffTerrain.height_offset(_cl_dist_m, _cl_drop)
 
+			if _pf: _vt = _lap(prof, "v_features", _vt)
 			# ── Biome relief ───────────────────────────────────────
 			# Pure function of dir + the biome's constants, flattened near
 			# roads; the collision builder applies the very same call.
@@ -1445,6 +1465,7 @@ static func generate_mesh(
 					relief_vertex[idx] = int(_relief_index.get(bd.get_instance_id(), 0))
 					relief_road_w[idx] = _rl_w
 
+			if _pf: _vt = _lap(prof, "v_relief", _vt)
 			# ── Corundum crack network ─────────────────────────────
 			# Pure function of dir + PlanetData params → identical on the
 			# server collision path (see generate_collision_shape), which
@@ -1475,6 +1496,7 @@ static func generate_mesh(
 			if _crack_off < 0.0:
 				_carved[idx] = 1
 
+			if _pf: _vt = _lap(prof, "v_crack", _vt)
 			# ── Profiled-line cutting, then building pad ───────────
 			# Same rule, same pieces, same profile, same pads as the
 			# collision builder.
@@ -1490,6 +1512,7 @@ static func generate_mesh(
 					height = _rw_shaved
 					_rw_band[idx] = 1
 
+			if _pf: _vt = _lap(prof, "v_grade_pad", _vt)
 			_chunk_heights[idx] = height
 			vertices[idx] = _world_to_local(dir * (data.radius + height), cc_f32, _wp_f32)
 			normals[idx]  = dir  # placeholder — overwritten below
@@ -1550,8 +1573,9 @@ static func generate_mesh(
 			var detail_layer := data.get_detail_layer(_detail_bd)
 			var detail_scale := data.get_detail_scale_for_layer(detail_layer)
 			uv2s[idx] = Vector2(float(detail_layer), detail_scale)
+			if _pf: _vt = _lap(prof, "v_colour", _vt)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["verts"] = _now - _t_phase
 		_t_phase = _now
@@ -1611,7 +1635,7 @@ static func generate_mesh(
 				jj += 3
 			indices = swapped
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["index"] = _now - _t_phase
 		_t_phase = _now
@@ -1833,7 +1857,7 @@ static func generate_mesh(
 				else:
 					normals[idx] = _outward
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["normals"] = _now - _t_phase
 		_t_phase = _now
@@ -1867,7 +1891,7 @@ static func generate_mesh(
 		if not _fm_fields.is_empty():
 			for idx in (res + 1) * (res + 1):
 				colors[idx] = FumaroleField.tint(_vdirs[idx], colors[idx], _fm_fields, data.radius)
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["impurity"] = _now - _t_phase
 		_t_phase = _now
@@ -1999,10 +2023,11 @@ static func generate_mesh(
 			indices.append(a);  indices.append(sa); indices.append(b)
 			indices.append(b);  indices.append(sa); indices.append(sb)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["skirt"] = _now - _t_phase
 		_t_phase = _now
+	var _ot := _t_phase  # laps of the overlay phase (o_*)
 	# --- collect lunar_ground quad indices for material overlay ---
 	var lunar_ground_indices := PackedInt32Array()
 	if has_lunar_ground_overlap:
@@ -2103,6 +2128,7 @@ static func generate_mesh(
 	# overlay) produce subtly different fragment depths for the same vertex
 	# positions, causing z-fighting sparkle.  Removing covered quads from the
 	# base surface eliminates the overlap entirely.
+	if _ph: _ot = _lap(prof, "o_collect", _ot)
 	var _grid_quad_count := res * res
 	var _quad_has_overlay := PackedByteArray()
 	_quad_has_overlay.resize(_grid_quad_count)
@@ -2139,6 +2165,7 @@ static func generate_mesh(
 					or surface_override_vertex[i01] > 0 \
 					or surface_override_vertex[i11] > 0)):
 			_quad_has_overlay[qi_idx] = 1
+	if _ph: _ot = _lap(prof, "o_mark", _ot)
 	# Profile refinement patch: the cells a cutting or a tunnel mouth runs
 	# through are re-meshed finer (GradeRefine); their coarse quads leave the
 	# base surface and the patch's triangles join it below.
@@ -2180,7 +2207,8 @@ static func generate_mesh(
 		for _wi in _rw_h.size():
 			_rw_world[_wi] = _vdirs[_wi] * (data.radius + _rw_h[_wi])
 		_rw_ref = GradeRefine.build(data, hp_nside, hp_ipix, res, grid_dirs, _rw_h,
-				_rw_band, _rw_ctx, _rw_skip, _rw_ref_sampler, true, _rw_world)
+				_rw_band, _rw_ctx, _rw_skip, _rw_ref_sampler, true, _rw_world, prof)
+		if _ph: _ot = _lap(prof, "o_refine", _ot)
 	var _rw_ref_quads: PackedByteArray = _rw_ref.get("quads", PackedByteArray())
 	# A refined override quad is drawn by its patch triangles, not by the
 	# coarse quad: drop those from the override lists.
@@ -2278,6 +2306,7 @@ static func generate_mesh(
 			var _merged: PackedInt32Array = surface_override_indices[_k]
 			_merged.append_array(_patch_over[_k])
 			surface_override_indices[_k] = _merged
+	if _ph: _ot = _lap(prof, "o_patch", _ot)
 
 	# --- hard crack walls ---------------------------------------------------
 	# The wall triangles of the base and override surfaces get corners of their
@@ -2306,6 +2335,7 @@ static func generate_mesh(
 				base_indices = _split[0]
 			else:
 				surface_override_indices[_wl_i - 1] = _split[0]
+		if _ph: _ot = _lap(prof, "o_walls", _ot)
 
 	# --- compute tangents ---------------------------------------------------
 	# Required for normal-mapped terrain materials. We compute tangents
@@ -2314,8 +2344,9 @@ static func generate_mesh(
 	# complicate. Standard per-triangle accumulation, then ortho-normalize
 	# against the vertex normal and pack as Vector4(t.xyz, sign).
 	var tangents := _compute_tangents(vertices, normals, uvs, base_indices)
+	if _ph: _ot = _lap(prof, "o_tangents", _ot)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["overlay"] = _now - _t_phase
 		_t_phase = _now
@@ -2380,7 +2411,7 @@ static func generate_mesh(
 	# per chunk) and each vertex's weight on them (CUSTOM3; CUSTOM2 is the LOD morph's): interpolated
 	# over the triangles, the weights ARE the smooth transition.
 	# The grid and its ids ride along on the mesh for the scatter (NovaScatter.lay_chunk).
-	var _t_nova := Time.get_ticks_usec() if _pf else 0
+	var _t_nova := Time.get_ticks_usec()
 	if not nova_vid.is_empty() and nova_vid.size() == vertices.size():
 		var _soft := {}
 		if hp_mode:
@@ -2398,7 +2429,7 @@ static func generate_mesh(
 			mesh.set_meta("nova_res", res)
 			mesh.set_meta("nova_grid", vertices.slice(0, _grid_n))
 			mesh.set_meta("nova_vid", nova_vid.slice(0, _grid_n))
-	if _pf:
+	if _ph:
 		prof["nova"] = Time.get_ticks_usec() - _t_nova
 	# A chunk whose every quad belongs to an overlay surface (an outcrop zone
 	# covering it whole) and that bakes without skirts has NO base triangle:
@@ -3336,11 +3367,12 @@ static func generate_mesh(
 				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rw_arrays)
 				mesh.surface_set_material(rw_surface_idx, rw_mat)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["surface"] = _now - _t_phase
 		prof["total"] = _now - _t_start
-		prof["tile"] = PlanetData.prof_thread_tile_usec() - _t_tile0
+		if _pf:
+			prof["tile"] = PlanetData.prof_thread_tile_usec() - _t_tile0
 
 	# Zéro = tous les sommets ont lu leur propre tuile ; le mesh est persistable.
 	mesh.set_meta("provisional_climbs", data.climb_count())
@@ -4951,3 +4983,34 @@ static func sunk(sampler: Callable, zone: Dictionary) -> Callable:
 		return sampler
 	return func(d: Vector3) -> float:
 		return float(sampler.call(d)) - sink
+
+
+## Profiling rig: [param key] of [param prof] gets the µs since [param since]; returns now (the next lap's start).
+static func _lap(prof: Dictionary, key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	prof[key] = int(prof.get(key, 0)) + now - since
+	return now
+
+
+## Why a chunk's vertices cannot take the C# loop (TileFrameNative.Verts), "" when they can: "off"
+## (use_native_verts), "profiling" (the rig counts in the GDScript loop), "frame" (no native frame for its
+## tile), "river", "dry_river", "linear" (a road, rail, canyon or crevasse through it), "crater".
+static func native_verts_refusal(profiling: bool, hp: bool, frame: Variant, river: bool, dry_river: bool,
+		linear: bool, craters: bool) -> String:
+	if not hp:
+		return "legacy"
+	if not use_native_verts:
+		return "off"
+	if profiling:
+		return "profiling"
+	if frame == null or not bool(frame.get("native_ok")):
+		return "frame"
+	if river:
+		return "river"
+	if dry_river:
+		return "dry_river"
+	if linear:
+		return "linear"
+	if craters:
+		return "crater"
+	return ""

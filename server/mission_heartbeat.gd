@@ -777,8 +777,8 @@ func _note_dormant() -> void:
 		return
 	_dormant_noted = reason
 	if reason != "":
-		push_warning("[MissionHeartbeat] dormant: %s — player-states NOT sent, mission zones and "
-				+ "physical objectives will not match" % reason)
+		push_warning(("[MissionHeartbeat] dormant: %s — player-states NOT sent, mission zones and "
+				+ "physical objectives will not match") % reason)
 
 ## The server's GameServer (it has mission_place_of), or null on a client and in the tests. Not named
 ## by its class: an autoload that names GameServer compiles and loads most of the game at boot

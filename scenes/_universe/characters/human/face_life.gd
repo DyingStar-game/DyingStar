@@ -149,6 +149,8 @@ func _process(delta: float) -> void:
 			_shown_head = 0
 			_stop_listening()
 		return
+	# `face:*` on the [CPerf+] line: 21-24 ms frames of this script in the 2026-11-29 preprod log.
+	var tok: int = ClientPerf.scope_begin()
 	var head: MeshInstance3D = _looks.head_mesh()
 	if head.mesh.get_instance_id() != _shown_head:
 		_shown_head = head.mesh.get_instance_id()
@@ -157,6 +159,8 @@ func _process(delta: float) -> void:
 			_indices[shape[0]] = _looks.face_shape_index(shape[0])
 		var skeleton := head.get_parent() as Skeleton3D
 		_head_bone = skeleton.find_bone("Head") if skeleton != null else -1
+		ClientPerf.scope_end("face:new_head", tok)
+		tok = ClientPerf.scope_begin()
 	_time += delta
 	_values.clear()
 	_blink(delta)
@@ -166,11 +170,14 @@ func _process(delta: float) -> void:
 	var folds: float = maxf(_values.get(&"smile", 0.0), _values.get(&"happy", 0.0))
 	_hold_expression(delta)
 	folds = maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
+	ClientPerf.scope_end("face:life", tok)
+	tok = ClientPerf.scope_begin()
 	for shape: StringName in _indices:
 		var index: int = _indices[shape]
 		if index != -1:
 			head.set_blend_shape_value(index, clampf(_values.get(shape, 0.0), 0.0, MAX_SHAPE_WEIGHT))
 	_looks.set_smile(clampf(folds, 0.0, 1.0))
+	ClientPerf.scope_end("face:shapes", tok)
 
 
 ## The weights this frame gave each shape (tests, the creator's debug view).

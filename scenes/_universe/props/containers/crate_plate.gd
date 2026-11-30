@@ -35,10 +35,11 @@ const MISSION_RENDER_RANGE_M := 12.0
 ## Its text is dropped this much (m) past the range it is drawn at, the paper left blank; drawn again
 ## on the way back.
 const FORGET_MARGIN_M := 2.0
-## How often a plate looks at the camera distance (s).
+## How often each plate looks at the camera distance (s).
 const CHECK_PERIOD_S := 0.5
-## At most this many plates are drawn in one frame, the rest on the next ones.
-const RENDERS_PER_FRAME := 2
+## At most this many new drawings in one frame, the rest on the next ones (a content drawn already is worn
+## at once). ~3 ms each since the plate is one control that draws itself (PlateCanvas); they were ~10 ms.
+const RENDERS_PER_FRAME := 4
 const ICON_DIR := "res://assets/ui/icons/mining/"
 const ICON_ORE := preload(ICON_DIR + "icon_plate_ore.png")
 const ICON_INGOT := preload(ICON_DIR + "icon_plate_ingot.png")
@@ -50,30 +51,60 @@ const ICON_OWNER := preload(ICON_DIR + "icon_plate_owner.png")
 ## number's top label).
 @export var top_position := Vector3(0.0, 0.1495, 0.01)
 
-var _material := StandardMaterial3D.new()
+## One drawing of a content, worn by every plate showing that content: its SubViewport, drawn once
+## (UPDATE_ONCE) and kept for its texture, its two papers (day, backlit), how many plates wear it. A drawing
+## per plate, read back from the GPU (get_image), stalled every frame two plates were drawn in: 7-8 fps
+## walking among a depot's shelves, the plates coming up two by two (2026-11-29 preprod log). The crates of
+## a stocked depot mostly hold the same thing, and now share its drawing.
+class Drawing:
+	extends RefCounted
+	var viewport: SubViewport = null
+	var day: StandardMaterial3D = null
+	var backlit: StandardMaterial3D = null
+	var users: int = 0
+	## Drawn once already: worn at once by a plate that asks for it.
+	var ready: bool = false
+	## Plates waiting for its first picture (untyped: one may be freed meanwhile).
+	var waiting: Array = []
+
+## Content key (var_to_str) -> Drawing.
+static var _drawings: Dictionary = {}
+## Where the drawings' viewports live, under the tree's root (a plate may go while others still wear one).
+static var _drawing_holder: Node = null
+## The drawing this plate wears or waits for, "" when none.
+var _drawing_key: String = ""
+## The backlight is on (Photocell: dusk).
+var _lit := false
 ## The copy on the top: same mesh, same material, so one drawing shows on both.
 var _top: MeshInstance3D = null
 var _shown: Dictionary = {}
 var _drawing := false
 ## The picture shows _shown: false when the content changed, or the picture was dropped.
 var _drawn := false
-var _check_s := 0.0
+## Waiting in _queue for a draw slot.
+var _queued := false
 ## Frame number -> plates drawn in it, shared by every plate (see RENDERS_PER_FRAME).
 static var _render_frame := -1
 static var _renders_this_frame := 0
+## The blank paper, day [0] and backlit [1], and the bezel's mesh and metal: shared by every plate.
+static var _paper: Array[StandardMaterial3D] = []
+static var _quad: QuadMesh = null
+static var _bezel_mesh: BoxMesh = null
+static var _bezel_metal: StandardMaterial3D = null
+## Every plate with content, looked at by ONE loop (_drive): 645 plates ran a _process each, every frame,
+## for a camera distance they needed twice a second (2026-11-29). Untyped: a freed plate stays listed
+## until the loop meets it, and a typed read of a freed object aborts the loop.
+static var _plates: Array = []
+## Plates near enough to be drawn, waiting for one of a frame's RENDERS_PER_FRAME slots.
+static var _queue: Array = []
+static var _cursor := 0
+static var _driving := false
+static var _last_drive_ms := 0
 
 
 func _ready() -> void:
-	var quad := QuadMesh.new()
-	quad.size = SIZE_M
-	mesh = quad
-	# Matte paper read by the light falling on it, not a lit screen.
-	_material.albedo_color = PAPER
-	_material.roughness = 1.0
-	_material.metallic_specular = 0.1
-	material_override = _material
-	_material.emission = BACKLIGHT
-	_material.emission_energy_multiplier = BACKLIGHT_ENERGY
+	mesh = _shared_quad()
+	material_override = _paper_for(false)
 	visibility_range_end = DRAW_RANGE_M
 	_add_bezel(self)
 	if not OS.has_feature("dedicated_server"):
@@ -90,7 +121,7 @@ func _add_top() -> void:
 	_top = MeshInstance3D.new()
 	_top.name = "PlateTop"
 	_top.mesh = mesh
-	_top.material_override = _material
+	_top.material_override = material_override
 	_top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_top.visibility_range_end = DRAW_RANGE_M
 	_top.position = top_position
@@ -103,21 +134,81 @@ func _add_top() -> void:
 ## Photocell contract: the backlight on at dusk, off at dawn. The glow is the plate's own picture, so
 ## the ink stays dark on a lit paper.
 func set_lit(on: bool, _animate: bool = false) -> void:
-	_material.emission_enabled = on
+	_lit = on
+	var drawing: Drawing = _drawings.get(_drawing_key) if _drawn else null
+	if drawing != null:
+		_wear(drawing.backlit if on else drawing.day)
+	else:
+		_wear(_paper_for(on))
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_release_drawing()
+
+
+## Put [param material] on the plate and on its copy on the top.
+func _wear(material: Material) -> void:
+	material_override = material
+	if _top != null:
+		_top.material_override = material
+
+
+## The blank paper every undrawn plate shares, backlit or not.
+static func _paper_for(lit: bool) -> StandardMaterial3D:
+	if _paper.is_empty():
+		for backlit: bool in [false, true]:
+			var paper := StandardMaterial3D.new()
+			_dress_paper(paper)
+			paper.emission_enabled = backlit
+			_paper.append(paper)
+	return _paper[1 if lit else 0]
+
+
+## Matte paper read by the light falling on it, not a lit screen; its backlight ready to switch on.
+## [day, backlit] when [param material] is one of the shared blank papers, else []: PropDormancy draws a
+## sleeping crate's plate with the paper, and switches its batch at dusk as the plates switch theirs.
+static func paper_pair(material: Material) -> Array:
+	if material == null or _paper.is_empty():
+		return []
+	if _paper.has(material):
+		return [_paper[0], _paper[1]]
+	# A drawn plate falling asleep far off: its batch draws blank paper (the text is not read from there, and
+	# the drawing's viewport goes once no plate wears it).
+	for drawing: Drawing in _drawings.values():
+		if material == drawing.day or material == drawing.backlit:
+			return [_paper[0], _paper[1]]
+	return []
+
+
+static func _dress_paper(paper: StandardMaterial3D) -> void:
+	paper.albedo_color = PAPER
+	paper.roughness = 1.0
+	paper.metallic_specular = 0.1
+	paper.emission = BACKLIGHT
+	paper.emission_energy_multiplier = BACKLIGHT_ENERGY
+
+
+static func _shared_quad() -> QuadMesh:
+	if _quad == null:
+		_quad = QuadMesh.new()
+		_quad.size = SIZE_M
+	return _quad
 
 
 ## The grey frame around the display [param on], just behind it.
 static func _add_bezel(on: MeshInstance3D) -> void:
+	if _bezel_mesh == null:
+		_bezel_mesh = BoxMesh.new()
+		_bezel_mesh.size = Vector3(SIZE_M.x + BEZEL_M * 2.0, SIZE_M.y + BEZEL_M * 2.0, 0.004)
+		_bezel_metal = StandardMaterial3D.new()
+		_bezel_metal.albedo_color = BEZEL
+		_bezel_metal.metallic = 0.6
+		_bezel_metal.roughness = 0.45
 	var frame := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(SIZE_M.x + BEZEL_M * 2.0, SIZE_M.y + BEZEL_M * 2.0, 0.004)
-	frame.mesh = box
+	frame.mesh = _bezel_mesh
 	frame.position.z = -0.0022
-	var metal := StandardMaterial3D.new()
-	metal.albedo_color = BEZEL
-	metal.metallic = 0.6
-	metal.roughness = 0.45
-	frame.material_override = metal
+	frame.material_override = _bezel_metal
 	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	frame.visibility_range_end = DRAW_RANGE_M
 	on.add_child(frame)
@@ -128,33 +219,13 @@ func show_content(content: Dictionary) -> void:
 	if OS.has_feature("dedicated_server") or content == _shown:
 		return
 	_shown = content.duplicate()
-	_drawn = false
-	_check_s = 0.0  # a plate that changes (kept for a mission) redraws now, its old picture kept meanwhile
+	_drawn = false  # its old picture kept meanwhile
 	visible = not content.is_empty()
 	if _top != null:
 		_top.visible = visible
-	set_process(visible)  # drawn when the camera comes near (_process)
-
-
-func _process(delta: float) -> void:
-	_check_s -= delta
-	if _check_s > 0.0 or _drawing:
-		return
-	_check_s = CHECK_PERIOD_S
-	var camera := get_viewport().get_camera_3d()
-	if camera == null:
-		return
-	var d := camera.global_position.distance_to(global_position)
-	var reach := render_range(_shown)
-	if not _drawn and d <= reach:
-		if _take_render_slot():
-			_render()
-		else:
-			# No slot this frame: ask again on the next one. Every plate checks on the same beat, and waiting
-			# for the next check drew two plates per half second (playtest 2026-11-10).
-			_check_s = 0.0
-	elif _drawn and d > reach + FORGET_MARGIN_M:
-		_forget()
+	if visible:
+		_watch(self)
+		_look(self)  # a plate that changes (kept for a mission) redraws now, not on the loop's next round
 
 
 ## How near (m) the camera must be for the plate of [param content] to be drawn.
@@ -162,7 +233,7 @@ static func render_range(content: Dictionary) -> float:
 	return RENDER_RANGE_M if CrateContent.mission_of(content).is_empty() else MISSION_RENDER_RANGE_M
 
 
-## One of this frame's RENDERS_PER_FRAME draws, or false: try again on the next check.
+## One of this frame's RENDERS_PER_FRAME draws, or false: try again on the next frame.
 static func _take_render_slot() -> bool:
 	var frame := Engine.get_process_frames()
 	if frame != _render_frame:
@@ -174,176 +245,184 @@ static func _take_render_slot() -> bool:
 	return true
 
 
-## Drop the picture (far away): the blank paper stays, too far to be read anyway.
+## Have [param plate] looked at by the loop, which starts with the first plate.
+static func _watch(plate: CratePlate) -> void:
+	if not _plates.has(plate):
+		_plates.append(plate)
+	if not _driving:
+		_driving = true
+		_last_drive_ms = Time.get_ticks_msec()
+		PerfTasks.deferred("crate_plate:drive", _drive)
+
+
+## The loop: every plate is looked at once per CHECK_PERIOD_S, a slice of them each frame, and the plates
+## found near enough are drawn RENDERS_PER_FRAME a frame. It ends when no plate is left.
+static func _drive() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while tree != null and not _plates.is_empty():
+		await tree.process_frame
+		var tok: int = ClientPerf.scope_begin()
+		var now := Time.get_ticks_msec()
+		var count := clampi(ceili(_plates.size() * (now - _last_drive_ms) / (CHECK_PERIOD_S * 1000.0)), 1, _plates.size())
+		_last_drive_ms = now
+		for _i in count:
+			if _plates.is_empty():
+				break
+			if _cursor >= _plates.size():
+				_cursor = 0
+			var plate = _plates[_cursor]
+			if not is_instance_valid(plate) or (plate as CratePlate)._shown.is_empty():
+				_plates.remove_at(_cursor)  # freed, or emptied: show_content() lists it again
+				continue
+			_cursor += 1
+			_look(plate)
+		_draw_queued()
+		ClientPerf.scope_end("plate:drive", tok)
+	_driving = false
+	_cursor = 0
+
+
+## Queue [param plate] for a draw if the camera is near, or drop its picture if far.
+static func _look(plate: CratePlate) -> void:
+	if plate._drawing or not plate.is_inside_tree() or not plate.can_process():
+		return  # paused with its retired prop, or between two parents (carried)
+	var d := _camera_distance(plate)
+	var reach := render_range(plate._shown)
+	if not plate._drawn and d <= reach:
+		if not plate._queued:
+			plate._queued = true
+			_queue.append(plate)
+	elif plate._drawn and d > reach + FORGET_MARGIN_M:
+		plate._forget()
+
+
+## Draw the queued plates still near, as many as this frame's slots allow.
+static func _draw_queued() -> void:
+	while not _queue.is_empty():
+		var plate = _queue[0]
+		if not is_instance_valid(plate):
+			_queue.remove_at(0)
+			continue
+		var p := plate as CratePlate
+		if p._drawn or p._drawing or not p.is_inside_tree() \
+				or _camera_distance(p) > render_range(p._shown) + FORGET_MARGIN_M:
+			p._queued = false
+			_queue.remove_at(0)
+			continue
+		# A content drawn already is worn at once; only a new drawing takes one of the frame's slots.
+		if not _drawings.has(var_to_str(p._shown)) and not _take_render_slot():
+			return
+		p._queued = false
+		_queue.remove_at(0)
+		p._render()
+
+
+static func _camera_distance(plate: CratePlate) -> float:
+	var camera := plate.get_viewport().get_camera_3d()
+	return INF if camera == null else camera.global_position.distance_to(plate.global_position)
+
+
+## Drop the picture (far away): the blank shared paper again, too far to be read anyway.
 func _forget() -> void:
 	_drawn = false
-	_material.albedo_texture = null
-	_material.emission_texture = null
-	_material.albedo_color = PAPER
+	_release_drawing()
+	_wear(_paper_for(_lit))
 
 
+## Wear the drawing of what the plate shows: the one already made for that content, or a new one, drawn on
+## the next frame (its plates wear it then, _settle).
 func _render() -> void:
+	var key := var_to_str(_shown)
+	if key != _drawing_key:
+		_release_drawing()
+		var drawing: Drawing = _drawings.get(key)
+		if drawing == null:
+			drawing = _new_drawing(_shown)
+			_drawings[key] = drawing
+		drawing.users += 1
+		_drawing_key = key
+	var worn: Drawing = _drawings[key]
+	if worn.ready:
+		_wear(worn.backlit if _lit else worn.day)
+		_drawn = true
+		return
 	_drawing = true
+	if not worn.waiting.has(self):
+		worn.waiting.append(self)
+
+
+## A drawing of [param content]: its viewport under the holder, drawn once on the next frame, and its two
+## papers showing that viewport's texture (no read-back: the GPU keeps the picture).
+static func _new_drawing(content: Dictionary) -> Drawing:
+	var drawing := Drawing.new()
 	var vp := SubViewport.new()
+	vp.name = "PlateDrawing"
 	vp.size = Vector2i(PX, PX)
 	vp.disable_3d = true
 	vp.transparent_bg = false
 	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	var drawing: Dictionary = _shown
-	vp.add_child(build_layout(drawing))
-	add_child(vp)
+	vp.add_child(build_layout(content))
+	if not is_instance_valid(_drawing_holder):
+		_drawing_holder = Node.new()
+		_drawing_holder.name = "CratePlateDrawings"
+		(Engine.get_main_loop() as SceneTree).root.add_child(_drawing_holder)
+	_drawing_holder.add_child(vp)
+	drawing.viewport = vp
+	for backlit: bool in [false, true]:
+		var paper := StandardMaterial3D.new()
+		_dress_paper(paper)
+		paper.albedo_texture = vp.get_texture()
+		paper.emission_texture = paper.albedo_texture
+		paper.albedo_color = Color.WHITE
+		paper.emission_enabled = backlit
+		if backlit:
+			drawing.backlit = paper
+		else:
+			drawing.day = paper
+	_settle(drawing)
+	return drawing
+
+
+## Once [param drawing] has its picture: worn by the plates waiting for it.
+static func _settle(drawing: Drawing) -> void:
 	await RenderingServer.frame_post_draw
-	if is_instance_valid(vp):
-		_material.albedo_texture = ImageTexture.create_from_image(vp.get_texture().get_image())
-		_material.emission_texture = _material.albedo_texture
-		_drawn = drawing == _shown  # the content changed meanwhile: draw again
-		_material.albedo_color = Color.WHITE
-		vp.queue_free()
+	drawing.ready = true
+	var key: Variant = _drawings.find_key(drawing)
+	for waiting in drawing.waiting:
+		if not is_instance_valid(waiting):
+			continue
+		var plate := waiting as CratePlate
+		plate._drawing = false
+		if key != null and plate._drawing_key == key:
+			plate._wear(drawing.backlit if plate._lit else drawing.day)
+			plate._drawn = var_to_str(plate._shown) == key  # the content changed meanwhile: drawn again
+	drawing.waiting.clear()
+
+
+## Stop wearing the drawing: freed with its viewport when no plate wears it any more.
+func _release_drawing() -> void:
+	if _drawing_key == "":
+		return
+	var drawing: Drawing = _drawings.get(_drawing_key)
+	_drawing_key = ""
 	_drawing = false
+	if drawing == null:
+		return
+	drawing.waiting.erase(self)
+	drawing.users -= 1
+	if drawing.users <= 0:
+		_drawings.erase(_drawings.find_key(drawing))
+		if is_instance_valid(drawing.viewport):
+			drawing.viewport.queue_free()
 
 
-## The plate's layout for [param content], PX square. Static so a test can build it without a crate.
-static func build_layout(content: Dictionary) -> Control:
-	var ingot := CrateContent.is_ingot(content)
-	var root := PanelContainer.new()
-	root.size = Vector2(PX, PX)
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = PAPER
-	paper.set_content_margin_all(26)
-	root.add_theme_stylebox_override("panel", paper)
-	var col := VBoxContainer.new()
-	# A mission's band takes a line: the rows close up to keep the plate square.
-	col.add_theme_constant_override("separation", 9 if CrateContent.mission_of(content).is_empty() else 5)
-	root.add_child(col)
-
-	var logo := AresBrand.logo_control(AresBrand.Subsidiary.CORP, 50)
-	logo.modulate = INK  # the CORP. logo is white: tinted, it prints in ink
-	col.add_child(logo)
-	col.add_child(_rule(3))
-
-	# A mission's crate gives the band below the room of a smaller picto (the plate is PX square).
-	var mission := CrateContent.mission_of(content)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 22)
-	head.add_child(_framed(_icon(ICON_INGOT if ingot else ICON_ORE, 118 if mission.is_empty() else 84)))
-	var title := VBoxContainer.new()
-	title.alignment = BoxContainer.ALIGNMENT_CENTER
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title.add_child(_tag("%%PLATE_TYPE"))
-	# "MINERAI CONCASSÉ" does not fit one line beside the picto: two lines, a size smaller.
-	var kind := AresBrand.screen_label("%%PLATE_TYPE_INGOT" if ingot else "%%PLATE_TYPE_ORE", 38, INK)
-	kind.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.add_child(kind)
-	head.add_child(title)
-	col.add_child(head)
-	# Kept for a transport, or taken for it and on its way: said at a glance, in a band of ink.
-	if not mission.is_empty():
-		col.add_child(_mission_band(str(mission.get("title", "")), str(mission.get("name", ""))))
-
-	col.add_child(_rule(3))
-	col.add_child(_row(ICON_MASS, "%%PLATE_MASS", "%.1f kg" % float(content.get("mass_kg", 0.0))))
-	col.add_child(_rule(1))
-	col.add_child(_row(ICON_CONTENT, "%%PLATE_CONTENT", CrateContent.content_key(content)))
-	if not ingot:
-		col.add_child(_rule(1))
-		col.add_child(_row(ICON_ORE, "%%PLATE_PURITY",
-			"%d %%" % roundi(float(content.get("purity", 0.0)) * 100.0)))
-	col.add_child(_rule(1))
-	col.add_child(_row(ICON_OWNER, "%%PLATE_OWNER", str(content.get("owner", CrateContent.OWNER_ARES))))
-	return root
-
-
-## The band of a mission's crate, paper on ink, on two lines: "MISSION" and whose load it is ("FOR
-## player-orin"), then the mission's name.
-static func _mission_band(title: String, player_name: String) -> Control:
-	var band := PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = INK
-	box.set_corner_radius_all(8)
-	box.set_content_margin_all(8)
-	band.add_theme_stylebox_override("panel", box)
-	var lines := VBoxContainer.new()
-	lines.add_theme_constant_override("separation", 0)
-	var top := HBoxContainer.new()
-	top.add_child(AresBrand.screen_label(tr_key("%%PLATE_MISSION"), 26, PAPER))
-	if player_name != "":
-		var whose := AresBrand.screen_label(tr_key("%%PLATE_RESERVED") + " " + player_name, 17, PAPER)
-		whose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		whose.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		whose.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		whose.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		top.add_child(whose)
-	lines.add_child(top)
-	var name_line := AresBrand.screen_label(title, 19, PAPER)
-	name_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	lines.add_child(name_line)
-	band.add_child(lines)
-	return band
-
-
-static func _row(icon: Texture2D, key: String, value: String) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 12)
-	row.add_child(_icon(icon, 34))
-	var name_label := AresBrand.screen_label(key, 18, INK)
-	name_label.custom_minimum_size.x = 132
-	row.add_child(name_label)
-	var value_label := AresBrand.screen_label(value, 21, INK)
-	value_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	value_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	row.add_child(value_label)
-	return row
-
-
-## A white-on-transparent icon printed in ink, [param px] square.
-static func _icon(texture: Texture2D, px: int) -> TextureRect:
-	var rect := TextureRect.new()
-	rect.texture = texture
-	rect.modulate = INK
-	rect.custom_minimum_size = Vector2(px, px)
-	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	rect.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	return rect
-
-
-## [param inner] in a rounded ink frame.
-static func _framed(inner: Control) -> Control:
-	var frame := PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0, 0, 0, 0)
-	box.border_color = INK
-	box.set_border_width_all(4)
-	box.set_corner_radius_all(14)
-	box.set_content_margin_all(12)
-	frame.add_theme_stylebox_override("panel", box)
-	frame.add_child(inner)
-	return frame
-
-
-## A small label in paper on an ink tag ("TYPE").
-static func _tag(key: String) -> Control:
-	var tag := PanelContainer.new()
-	var box := StyleBoxFlat.new()
-	box.bg_color = INK
-	box.set_corner_radius_all(8)
-	box.content_margin_left = 10
-	box.content_margin_right = 10
-	tag.add_theme_stylebox_override("panel", box)
-	tag.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	tag.add_child(AresBrand.screen_label(key, 20, PAPER))
-	return tag
+## The plate's drawing for [param content], PX square: one control that draws it all (PlateCanvas). Static
+## so a test can build it without a crate.
+static func build_layout(content: Dictionary) -> PlateCanvas:
+	return PlateCanvas.new(content)
 
 
 ## [param key] in the language of the game: the plate is drawn into a texture, where a Label's own
 ## auto-translation is not to be relied on.
 static func tr_key(key: String) -> String:
 	return TranslationServer.translate(key)
-
-
-static func _rule(px: int) -> Control:
-	var rule := ColorRect.new()
-	rule.color = INK
-	rule.custom_minimum_size = Vector2(0, px)
-	return rule

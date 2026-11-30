@@ -20,17 +20,24 @@ const BAND_M := 6.0
 ## The ground at [param lonlat] once the village roads of [param roads] have their way, [param h]
 ## being what every earlier rule left: the plane of [param beds], levelled by the layout areas among
 ## [param pads] (areas_of). Off every road's band, or off every village's footprint: [param h] untouched.
+##
+## [param near_segments] (cells_of's list for [param lonlat]'s cell) and [param areas] (areas_of
+## [param pads], worked out once) are what GradeBed's per-cell index hands: the same answer, without
+## walking every segment of every road nor filtering the pads at each of a chunk's 24 000 sub-vertices
+## (~170 µs each in a 114-pad village, 2026-11-29).
 static func apply(h: float, lonlat: Vector2, roads: Array, beds: Array, m_per_deg: float,
-		pads: Array = []) -> float:
+		pads: Array = [], near_segments: Variant = null, areas: Variant = null) -> float:
 	if roads.is_empty() or beds.is_empty():
 		return h
-	var d := distance_out_m(lonlat, roads, m_per_deg)
+	var d := distance_out_m(lonlat, roads, m_per_deg) if near_segments == null \
+			else distance_out_listed_m(lonlat, near_segments, m_per_deg)
 	if d >= BAND_M:
 		return h
 	var floor_h := VillageBed.floor_at(lonlat, beds, m_per_deg)
 	if is_nan(floor_h):
 		return h
-	var areas := areas_of(pads)
+	if areas == null:
+		areas = areas_of(pads)
 	if not areas.is_empty():
 		floor_h = PadBed.apply(floor_h, lonlat, areas, m_per_deg)
 	if d <= 0.0:
@@ -59,6 +66,55 @@ static func distance_out_m(lonlat: Vector2, roads: Array, m_per_deg: float) -> f
 			var dy := lonlat.y - c.y
 			best = minf(best, sqrt(dx * dx + dy * dy) * m_per_deg - hw)
 	return best
+
+
+## [method distance_out_m] over the segments [param near_segments] lists ([zone, segment indices] pairs,
+## cells_of): the same arithmetic on the same segments wherever the answer is under BAND_M, and BAND_M or
+## more wherever the full walk's is.
+static func distance_out_listed_m(lonlat: Vector2, near_segments: Array, m_per_deg: float) -> float:
+	var lat_scale := cos(deg_to_rad(lonlat.y))
+	var best := INF
+	for entry: Array in near_segments:
+		var z: Dictionary = entry[0]
+		if not (z["_bbox"] as Rect2).has_point(lonlat):
+			continue
+		var hw := float(z["width"]) * 0.5 + EDGE_M
+		var cl: PackedVector2Array = z["centerline"]
+		for i: int in entry[1]:
+			var c := _closest_on_segment(lonlat, cl[i], cl[i + 1], lat_scale)
+			var dx := (lonlat.x - c.x) * lat_scale
+			var dy := lonlat.y - c.y
+			best = minf(best, sqrt(dx * dx + dy * dy) * m_per_deg - hw)
+	return best
+
+
+## [param roads] indexed on PadBed's cells (PadBed.cell_of): cell -> [zone, segment indices] for every
+## segment whose kerb-and-band can reach a point of the cell (BAND_M past the kerb, with a percent and a
+## metre of slack for the longitude scale). A point farther than that from a segment is BAND_M or more
+## past its kerb, so [method distance_out_listed_m] on its cell's list answers as [method distance_out_m].
+static func cells_of(roads: Array, m_per_deg: float) -> Dictionary:
+	var cells := {}
+	for z: Dictionary in roads:
+		var reach_m := (float(z["width"]) * 0.5 + EDGE_M + BAND_M) * 1.01 + 1.0
+		var cl: PackedVector2Array = z["centerline"]
+		var by_cell := {}
+		for i in cl.size() - 1:
+			var lo := Vector2(minf(cl[i].x, cl[i + 1].x), minf(cl[i].y, cl[i + 1].y))
+			var hi := Vector2(maxf(cl[i].x, cl[i + 1].x), maxf(cl[i].y, cl[i + 1].y))
+			var lat_far := maxf(absf(lo.y), absf(hi.y)) + reach_m / m_per_deg
+			var dlon := reach_m / (maxf(cos(deg_to_rad(clampf(lat_far, -89.5, 89.5))), 1e-6) * m_per_deg)
+			var dlat := reach_m / m_per_deg
+			var c0 := PadBed.cell_of(Vector2(lo.x - dlon, lo.y - dlat), m_per_deg)
+			var c1 := PadBed.cell_of(Vector2(hi.x + dlon, hi.y + dlat), m_per_deg)
+			for y in range(c0.y, c1.y + 1):
+				for x in range(c0.x, c1.x + 1):
+					# A packed array is a value: append to the one the dictionary holds, then store it back.
+					var segs: PackedInt32Array = by_cell.get(Vector2i(x, y), PackedInt32Array())
+					segs.append(i)
+					by_cell[Vector2i(x, y)] = segs
+		for cell: Vector2i in by_cell:
+			(cells.get_or_add(cell, []) as Array).append([z, by_cell[cell]])
+	return cells
 
 
 ## The point of the segment [param a]–[param b] (lon/lat degrees) nearest [param p], measured with

@@ -47,6 +47,15 @@ for every change, not the state of a feature.
   malformed credit file or on a model / texture the pull request adds with no credit (those already in
   the project are not asked yet); `--validate --new-since origin/develop` checks the same locally.
 
+- **A machine's CSG blockout is drawn from a baked mesh.** Godot works CSG booleans out for every
+  instance, at instantiation, on client and server (a garage cost ~90 ms). The scenes in
+  `CsgBake.SCENES` (`scenes/common/csg_bake.gd`) keep their CSG for editing; their meshes are baked
+  beside them (`<scene>_csg/`) and swapped in right after `instantiate()`. After changing one of those
+  blockouts, or adding a scene with CSG to the list, run
+  `godot --headless --path . res://tools/bake_csg.tscn` and commit the `.res`;
+  `test/unit/test_csg_bakes_current.gd` fails on a stale bake. CSG with `use_collision` and TerrainPad
+  footprint boxes stay CSG.
+
 ## Pull requests
 
 - The `CHANGELOG_EN` / `CHANGELOG_FR` blocks of a PR description follow the skill

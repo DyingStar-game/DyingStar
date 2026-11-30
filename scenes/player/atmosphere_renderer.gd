@@ -144,7 +144,12 @@ var _lut_material: ShaderMaterial = null
 var _use_lut: bool = true
 ## What the table was last filled for: refilled when any constant it depends on changes (another
 ## body, the debug haze lift), never otherwise — the star's direction is NOT one of them.
-var _lut_key: String = ""
+var _lut_key: Dictionary = {}
+## What _apply and set_dust_param last gave the materials, by uniform: a value unchanged is not sent
+## again. ~22 sky uniforms to three materials and ~30 dust ones, every frame, most of them constants of
+## the body's air (2026-11-29: atmosphere ~0.8 ms and dust ~2.2 ms a frame on the road).
+var _sent: Dictionary = {}
+var _dust_sent: Dictionary = {}
 ## Which contributor the development switches currently remove. See cycle_light_isolation().
 var _isolation: int = 0
 ## How far underground the camera is (PlayerSunLight.underground), 0..1: the sky's ambient and reflection it takes off.
@@ -221,6 +226,7 @@ func _build_plain_environment() -> void:
 ## them render from its own angle.
 func _build_environment() -> void:
 	_sky_material = ShaderMaterial.new()
+	_sent.clear()  # a new material: every uniform sent again
 	_sky_material.shader = load("res://scenes/_universe/environment/sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
@@ -320,10 +326,11 @@ func _refresh_transmittance_lut(values: Dictionary, profile: AtmosphereProfile) 
 	var lut_values := {}
 	for key in LUT_KEYS:
 		lut_values[key] = values[key]
-	var key := var_to_str(lut_values)
-	if key == _lut_key:
+	# Compared as values (a Dictionary compares its contents): var_to_str of the table's inputs, every
+	# frame, only to find them unchanged.
+	if lut_values == _lut_key:
 		return
-	_lut_key = key
+	_lut_key = lut_values
 	for param in lut_values:
 		_lut_material.set_shader_parameter(param, lut_values[param])
 	_lut_material.set_shader_parameter("planet_center", Vector3.ZERO)
@@ -422,6 +429,8 @@ func _build_aerial_quad() -> void:
 	if player.camera == null:
 		return
 	_aerial_material = ShaderMaterial.new()
+	_sent.clear()  # a new material: every uniform sent again
+	_dust_sent.clear()
 	_aerial_material.shader = load("res://scenes/_universe/environment/aerial_perspective.gdshader")
 	_aerial_material.set_shader_parameter("open_sky", 1.0 - _underground)  # rebuilt down a mine: still none
 	# Composite BEFORE the other transparent objects, not after.
@@ -457,7 +466,7 @@ func _build_aerial_quad() -> void:
 func _process(delta: float) -> void:
 	var perf: int = ClientPerf.scope_begin()
 	_update_atmosphere(delta)
-	ClientPerf.scope_end("atmosphere", perf)
+	ClientPerf.scope_end("atmosphere", perf)  # its parts: dust, atmo:sea, atmo:profile, atmo:overcast
 
 
 func _update_atmosphere(_delta: float) -> void:
@@ -487,9 +496,15 @@ func _update_atmosphere(_delta: float) -> void:
 		_push_overcast()
 		_push_airless(star_direction)
 		return
+	var tok: int = ClientPerf.scope_begin()
 	dust_sea.animate(self, current_body(), player.camera, _delta)
+	ClientPerf.scope_end("atmo:sea", tok)
+	tok = ClientPerf.scope_begin()
 	_push_profile(profile, star_direction)
+	ClientPerf.scope_end("atmo:profile", tok)
+	tok = ClientPerf.scope_begin()
 	_push_overcast()
+	ClientPerf.scope_end("atmo:overcast", tok)
 
 
 ## Under the dust sea the world is lit by its overcast, not by the sky dome: the dome is the profile's
@@ -707,7 +722,9 @@ func _update_wind_dust(delta: float) -> void:
 		return
 	var perf: int = ClientPerf.scope_begin()
 	var t0: int = Time.get_ticks_usec()
+	var tu: int = ClientPerf.scope_begin()
 	_weather_sky.update(self, body, player.global_position)
+	ClientPerf.scope_end("dust:update", tu)
 	var t1: int = Time.get_ticks_usec()
 	_weather_sky.animate_dust(self, body, player.camera, delta)
 	ClientPerf.scope_end("dust", perf)
@@ -776,8 +793,15 @@ func aerial_param(param: String) -> Variant:
 
 ## Set a uniform of the wind's dust layer (aerial_perspective.gdshader: dust_*), WeatherSky's hand.
 func set_dust_param(param: StringName, value: Variant) -> void:
-	if _aerial_material != null:
-		_aerial_material.set_shader_parameter(param, value)
+	if _aerial_material == null:
+		return
+	# Unchanged since it was last sent: not sent again (a texture or an array is always sent: compared by
+	# reference it would look the same while the grid it describes was refilled).
+	if not (value is Object or value is Array) and _dust_sent.has(param) \
+			and typeof(_dust_sent[param]) == typeof(value) and _dust_sent[param] == value:
+		return
+	_dust_sent[param] = value
+	_aerial_material.set_shader_parameter(param, value)
 
 
 ## The profile's veil over the eye as a vertical optical depth (0 without a slab, or over it): what dims
@@ -946,11 +970,15 @@ func _push_airless(star_direction: Vector3) -> void:
 
 func _apply(values: Dictionary) -> void:
 	for key in values:
-		_sky_material.set_shader_parameter(key, values[key])
+		var value: Variant = values[key]
+		if _sent.has(key) and typeof(_sent[key]) == typeof(value) and _sent[key] == value:
+			continue  # unchanged since the last frame: the three materials hold it already
+		_sent[key] = value
+		_sky_material.set_shader_parameter(key, value)
 		if _aerial_material != null:
-			_aerial_material.set_shader_parameter(key, values[key])
+			_aerial_material.set_shader_parameter(key, value)
 		if _aerial_lut_material != null:
-			_aerial_lut_material.set_shader_parameter(key, values[key])
+			_aerial_lut_material.set_shader_parameter(key, value)
 
 
 ## Bridge between physical radiance (W/m2/sr) and the engine's arbitrary light units.

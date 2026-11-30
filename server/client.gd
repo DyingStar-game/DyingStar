@@ -1009,6 +1009,7 @@ func _retire(node: Node) -> void:
 	if node is Node3D:
 		(node as Node3D).visible = false
 	node.process_mode = Node.PROCESS_MODE_DISABLED
+	PropDormancy.forget(node)  # asleep, it was drawn by a batch of its parent's: gone now, not when freed
 	_retired.append(node)
 
 
@@ -1405,6 +1406,9 @@ func create_generic_object(event: Dictionary) -> void:
 					if str(object_data["scenename"]).contains("rock_mining") else "prop:spawn"
 
 			var prop_instance = prop_scene.instantiate()
+			# The machines' CSG blockouts drawn from their baked meshes, before Godot works their booleans
+			# out at the end of this frame (~90 ms for a garage): see CsgBake.
+			CsgBake.swap(prop_instance)
 			# Fringe on the ground, draw distance for buildings, no physics of its own: the dressing
 			# every client-side replica gets (see ReplicaDress; the menu stage dresses its props alike).
 			ReplicaDress.prepare(prop_instance)
@@ -1436,6 +1440,8 @@ func create_generic_object(event: Dictionary) -> void:
 			ClientPerf.scope_end("spawn:" + _spawn_kind, _spawn_tok)
 
 			props_list[object_type][object_id] = prop_instance
+			# Far from the camera it sleeps (out of physics, drawn by a shared MultiMesh): see PropDormancy.
+			PropDormancy.track(prop_instance)
 
 			# generic object created: if OUR player was moved under it before it arrived, go there now
 			_resolve_my_pending_frame()

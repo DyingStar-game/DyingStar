@@ -6,6 +6,7 @@
 [ext_resource type="Script" path="res://scenes/_universe/props/containers/crate_plate.gd" id="plate_1"]
 [ext_resource type="Resource" path="res://scenes/common/metal_box_landing.tres" id="sfx_landing"]
 [ext_resource type="AudioStream" uid="uid://dxmlv4wa1gkx7" path="res://assets/_universe/audio/sfx/props/metal-box-pick-up.mp3" id="sfx_pick"]
+[ext_resource type="Resource" path="res://scenes/common/dormancy/crate.tres" id="dormancy_kind"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_urcx6"]
 size = Vector3(0.3953384826854745, 0.4112716205195284, 0.4039184679659229)
@@ -25,6 +26,7 @@ sfx_landing = ExtResource("sfx_landing")
 script = ExtResource("propsync_1")
 type_name = "crate_container"
 enable_carry = true
+dormancy = ExtResource("dormancy_kind")
 
 [node name="BoxMesh" type="MeshInstance3D" parent="." unique_id=1100122273]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25432684811476347, 0)

@@ -21,6 +21,15 @@ const MPD := RADIUS * PI / 180.0
 var _rec: Dictionary
 
 
+## The server's pads registered on the next frame, not after the arrival window (PlanetTerrain.batch_terrain_pad).
+func before_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 0
+
+
+func after_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 500
+
+
 func before_each() -> void:
 	# 20 × 30 m footprint, 8 m apron, sitting on the equator at lon 0.
 	_rec = PadBed.record("pad_a", 0.0, 0.0, 0.0, 10.0, 15.0, 8.0, 0.0)
@@ -462,10 +471,21 @@ func _building_on(holder: Node3D) -> TerrainPad:
 	return pad
 
 
+## A client's pads are measured on a worker and registered a frame or a few later
+## (PlanetTerrain.queue_terrain_pad): wait until [param t]'s queue is empty.
+func _registered(t: Dictionary) -> void:
+	var terrain := t["terrain"] as PlanetTerrain
+	await get_tree().process_frame  # the pad's own _apply is deferred
+	for _f in 120:
+		if terrain._pad_queue.is_empty() and terrain._pad_jobs.is_empty() and terrain._pad_ready.is_empty():
+			return
+		await get_tree().process_frame
+
+
 func test_a_building_registers_its_pad_when_it_enters_the_tree() -> void:
 	var t := _terrain_stub()
 	_building_on(t["root"])
-	await get_tree().process_frame     # the registration is deferred, once
+	await _registered(t)
 	assert_true((t["data"] as PlanetData).has_pads(),
 			"entering the tree is what registers a pad")
 
@@ -475,13 +495,13 @@ func test_the_pad_survives_a_reparent() -> void:
 	# its parent_id arrives, and what the player's own zone churn re-does.
 	var t := _terrain_stub()
 	var pad := _building_on(t["root"])
-	await get_tree().process_frame
+	await _registered(t)
 	var data := t["data"] as PlanetData
 	assert_true(data.has_pads(), "registered once")
 	var other := Node3D.new()
 	(t["root"] as Node3D).add_child(other)
 	(pad.get_parent() as Node3D).reparent(other)
-	await get_tree().process_frame
+	await _registered(t)
 	assert_true(data.has_pads(),
 			"a reparent must not leave the ground un-levelled for good")
 
@@ -491,7 +511,7 @@ func test_leaving_the_tree_gives_the_ground_back() -> void:
 	# the terrain would keep a platform under a building that is not there.
 	var t := _terrain_stub()
 	var pad := _building_on(t["root"])
-	await get_tree().process_frame
+	await _registered(t)
 	var data := t["data"] as PlanetData
 	assert_true(data.has_pads())
 	(pad.get_parent() as Node3D).get_parent().remove_child(pad.get_parent())

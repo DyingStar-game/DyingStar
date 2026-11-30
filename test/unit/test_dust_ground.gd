@@ -142,3 +142,32 @@ func test_a_small_move_keeps_the_grid() -> void:
 	var first: Vector3 = g.anchor
 	assert_false(g.update(ANCHOR + g.east * (DustGround.REBUILD_M - 5.0), _smooth))
 	assert_eq(g.anchor, first)
+
+
+func _hill_colour(dir: Vector3, r: float) -> Color:
+	return Color(clampf((r - R) / 30.0, 0.0, 1.0), absf(dir.x) * 100.0, 0.5)
+
+
+## A whole grid (the arrival) asks its heights on a worker when a reader source is handed (WeatherSky), then
+## reads its colour cells here: the same grid as the budgeted build, the grid in use kept meanwhile.
+func test_a_whole_grid_on_a_worker_is_the_same_grid() -> void:
+	var here := DustGround.new()
+	var guard := 0
+	while not here.update(ANCHOR, _hill, 1000.0, _hill_colour) and guard < DustGround.SIZE + 2:
+		guard += 1
+	var worker := DustGround.new()
+	var source := func() -> Callable: return _hill
+	guard = 0
+	var swapped := false
+	while not swapped and guard < 2000:
+		swapped = worker.update(ANCHOR, _hill, DustGround.BUDGET_MS, _hill_colour, source)
+		if not swapped:
+			assert_false(worker.ready, "nothing laid until the whole grid is")
+			assert_true(worker.is_building())
+			await get_tree().process_frame
+		guard += 1
+	assert_true(swapped, "the worker's grid comes in")
+	assert_eq(worker._heights, here._heights, "the same heights")
+	assert_eq(worker._colours.get_data(), here._colours.get_data(), "the same colours")
+	assert_eq(worker.top_m, here.top_m)
+	assert_false(worker.is_building())

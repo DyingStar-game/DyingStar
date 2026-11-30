@@ -102,6 +102,7 @@ func _row(row: Dictionary) -> Control:
 ## kg, shelves (sorted)}, sorted by good. Pure, for the tests.
 static func stock_rows(crates: Array) -> Array:
 	var goods: Dictionary = {}
+	var shelf_names: Dictionary = {}
 	for crate: Node in crates:
 		var content: Variant = crate.get("content")
 		if not (content is Dictionary):
@@ -115,7 +116,7 @@ static func stock_rows(crates: Array) -> Array:
 		var row: Dictionary = goods[good]
 		row["crates"] += 1
 		row["kg"] += int((content as Dictionary).get("units", 0))
-		var shelf := PickupBoard.shelf_name(crate.get_parent())
+		var shelf := PickupBoard.shelf_name_in(crate.get_parent(), shelf_names)
 		if not (row["shelves"] as Array).has(shelf):
 			(row["shelves"] as Array).append(shelf)
 	var order: Array = goods.keys()

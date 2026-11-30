@@ -2512,6 +2512,8 @@ func _materialize_event(event: Dictionary) -> Node:
 		return null
 
 	var spawnable_prop_instance = prop_scene.instantiate()
+	# The machines' CSG blockouts drawn from their baked meshes: the server works CSG out too (CsgBake).
+	CsgBake.swap(spawnable_prop_instance)
 	# Address the networking through the PropSync component when the prop has one; fall back to the root
 	# for props not yet migrated to the component (so migration is incremental). Body-level ops
 	# (physics/freeze/transform/props_list) stay on the root; only the contract (uuid/signals/data) moves.

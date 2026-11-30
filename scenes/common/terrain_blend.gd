@@ -42,6 +42,8 @@ var _band: float = 0.0
 var _enabled: bool = true
 ## Which re-measure chain is the live one (_refresh_when_posed): an older one stops at its next step.
 var _measure_chain: int = 0
+## A measure came due while the object slept far from the camera (PropDormancy): made when it wakes.
+var owed: bool = false
 ## Measured again this long (s) after the first measure: the terrain tiles under a building stream in
 ## after it appears, and its pad is re-seated when a neighbour's level changes. Measured once, a
 ## building that arrived first kept no fringe, or one painted up its wall (2026-10-13).
@@ -248,25 +250,89 @@ func _refresh_when_posed() -> void:
 	# airborne. Two frames is empirical: it is after _ready and after the first replication pass.
 	# One chain at a time: entering the tree again (a reparent) starts a new one and ends the old.
 	_measure_chain += 1
-	var chain: int = _measure_chain
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if chain != _measure_chain or not is_inside_tree():
+	if _held_off_ground():
+		_clear()  # stored on a shelf, riding a vehicle, in someone's hands: no ground under it to meet
 		return
-	refresh()
-	for wait_s: float in REMEASURE_S:
-		# A child Timer, not a SceneTreeTimer: freed with us, so a building unloaded during the wait
-		# drops the chain instead of resuming it on a freed instance.
-		var timer := Timer.new()
-		timer.one_shot = true
-		timer.wait_time = wait_s
-		add_child(timer)
-		timer.start()
-		await timer.timeout
-		timer.queue_free()
-		if chain != _measure_chain or not is_inside_tree():
-			return
-		refresh()
+	_schedule_measure(0.0, 0, Engine.get_process_frames() + 2)
+
+
+## Whether the object is held by something that keeps it off the ground: a shelf (a depot stores
+## hundreds of crates, each measured three times as it streamed in: 218 live Timers and 10-28 ms frames
+## in the 2026-11-29 preprod log), a vehicle's bed, a carrier. Its fringe returns when it is set down.
+func _held_off_ground() -> bool:
+	var prop := get_parent()
+	var n: Node = prop.get_parent() if prop != null else null
+	while n != null and not (n is Planet):
+		if n is Shelf or n is Vehicle or n is Player:
+			return true
+		n = n.get_parent()
+	return false
+
+
+## PropDormancy, the object awake again: the measure put off while it slept, and its re-measures.
+func measure_owed() -> void:
+	owed = false
+	_refresh_when_posed()
+
+
+## Due measures of every TerrainBlend, sorted by due time: [due msec, earliest frame, blend, chain,
+## step]. ONE loop runs them, under MEASURE_BUDGET_USEC a frame, instead of a coroutine and two child
+## Timers per object. Untyped: a freed blend is dropped when met.
+static var _schedule: Array = []
+static var _scheduling: bool = false
+## At most this much main-thread time (µs) a frame for the measures due (carved_surface_dist is ~2 ms
+## each on a village's ground): a wave of props is measured over a few frames, not in one.
+const MEASURE_BUDGET_USEC := 2500
+
+
+## Measure in [param delay_s] seconds, no earlier than [param frame]: step [param step] of the chain.
+func _schedule_measure(delay_s: float, step: int, frame: int) -> void:
+	var entry: Array = [Time.get_ticks_msec() + int(delay_s * 1000.0), frame, self, _measure_chain, step]
+	var at: int = _schedule.bsearch_custom(entry, func(a: Array, b: Array) -> bool: return a[0] < b[0], false)
+	_schedule.insert(at, entry)
+	if not _scheduling:
+		_scheduling = true
+		PerfTasks.deferred("terrain_blend:schedule", _run_schedule)
+
+
+static func _run_schedule() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while tree != null and not _schedule.is_empty():
+		await tree.process_frame
+		var tok: int = ClientPerf.scope_begin()
+		var start: int = Time.get_ticks_usec()
+		var now: int = Time.get_ticks_msec()
+		var frame: int = Engine.get_process_frames()
+		var i := 0
+		while i < _schedule.size():
+			var entry: Array = _schedule[i]
+			if entry[0] > now:
+				break
+			if entry[1] > frame:
+				i += 1  # due, but not two frames old yet
+				continue
+			_schedule.remove_at(i)
+			var blend = entry[2]
+			if not is_instance_valid(blend):
+				continue
+			var tb := blend as TerrainBlend
+			if tb._measure_chain != entry[3] or not tb.is_inside_tree():
+				continue  # a newer chain (reparent) replaced this one, or it left
+			if PropDormancy.defers_detail(tb.get_parent()):
+				# Asleep far off, drawn by a batch that wears no fringe: measured when it wakes. A depot's
+				# crates and a mine's blocks took the whole budget of every frame as they streamed in.
+				tb.owed = true
+				continue
+			var one: int = ClientPerf.scope_begin()
+			tb.refresh()
+			ClientPerf.scope_end("fringe:refresh", one)  # one per measure: the hit count is the count
+			var step: int = entry[4]
+			if step < REMEASURE_S.size():
+				tb._schedule_measure(REMEASURE_S[step], step + 1, 0)
+			if Time.get_ticks_usec() - start > MEASURE_BUDGET_USEC:
+				break
+		ClientPerf.scope_end("fringe:measure", tok)
+	_scheduling = false
 
 
 ## Take the fringe off every mesh. Dropping the overlay rather than leaving it at zero height is

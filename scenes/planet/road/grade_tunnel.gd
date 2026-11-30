@@ -115,6 +115,12 @@ static func tri_hits_bore_local(prof: Dictionary, l0: Vector3, l1: Vector3, l2: 
 	var hood := GradeSettings.PORTAL_HOOD_M
 	var z_lo := 0.3
 	var z_hi := GradeSettings.BORE_H_M + GradeSettings.TUNNEL_WALL_M
+	# Every tunnel's box spans the same lateral and height ranges: a triangle wholly beside, under or over
+	# them is separated by one of the box's own face axes, as _tri_box would find for each tunnel. Most
+	# triangles near a line lie on its bed (z ~ 0) or on the ground beside it.
+	if minf(l0.z, minf(l1.z, l2.z)) > z_hi or maxf(l0.z, maxf(l1.z, l2.z)) < z_lo \
+			or minf(l0.y, minf(l1.y, l2.y)) > bw or maxf(l0.y, maxf(l1.y, l2.y)) < -bw:
+		return false
 	# Only the tunnels whose box can reach the triangle's along-range: a
 	# separating axis anyway, and a line round a planet has thousands.
 	var a_min := minf(l0.x, minf(l1.x, l2.x))
@@ -148,6 +154,14 @@ static func profile_tunnels(profile: Dictionary, lo: float = -INF, hi: float = I
 ## Triangle / axis-aligned box overlap (Akenine-Möller), box centred at the
 ## origin with half-extents [param h].
 static func _tri_box(v0: Vector3, v1: Vector3, v2: Vector3, h: Vector3) -> bool:
+	# The box's own axes first: the cheapest, and the ones that separate most triangles (any axis that
+	# separates gives the same answer).
+	if maxf(v0.x, maxf(v1.x, v2.x)) < -h.x or minf(v0.x, minf(v1.x, v2.x)) > h.x:
+		return false
+	if maxf(v0.y, maxf(v1.y, v2.y)) < -h.y or minf(v0.y, minf(v1.y, v2.y)) > h.y:
+		return false
+	if maxf(v0.z, maxf(v1.z, v2.z)) < -h.z or minf(v0.z, minf(v1.z, v2.z)) > h.z:
+		return false
 	var f0 := v1 - v0
 	var f1 := v2 - v1
 	var f2 := v0 - v2
@@ -160,13 +174,6 @@ static func _tri_box(v0: Vector3, v1: Vector3, v2: Vector3, h: Vector3) -> bool:
 			var r := h.x * absf(axis.x) + h.y * absf(axis.y) + h.z * absf(axis.z)
 			if maxf(-maxf(p0, maxf(p1, p2)), minf(p0, minf(p1, p2))) > r:
 				return false
-	# The box's own axes.
-	if maxf(v0.x, maxf(v1.x, v2.x)) < -h.x or minf(v0.x, minf(v1.x, v2.x)) > h.x:
-		return false
-	if maxf(v0.y, maxf(v1.y, v2.y)) < -h.y or minf(v0.y, minf(v1.y, v2.y)) > h.y:
-		return false
-	if maxf(v0.z, maxf(v1.z, v2.z)) < -h.z or minf(v0.z, minf(v1.z, v2.z)) > h.z:
-		return false
 	# The triangle's plane.
 	var n := f0.cross(f1)
 	var r := h.x * absf(n.x) + h.y * absf(n.y) + h.z * absf(n.z)

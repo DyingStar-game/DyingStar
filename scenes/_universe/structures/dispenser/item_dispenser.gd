@@ -110,6 +110,8 @@ var _tray_seen: bool = false
 var _tray_checked_s: float = 0.0
 ## CLIENT: the fan running during a delivery.
 var _fan: AudioStreamPlayer3D = null
+## CLIENT: the screen is built (Gui3D.defer_build: when the camera first comes near).
+var _ui_built: bool = false
 
 
 func _ready() -> void:
@@ -118,10 +120,19 @@ func _ready() -> void:
 		set_physics_process(false)  # only while a delivery runs (update_screen)
 		return
 	_wear_brand()
+	# When the camera comes near, not as the garage streams in; its screen saver shown meanwhile.
+	ScreenTarget.defer_build(self, _build_ui, brand, title_key)
+
+
+## CLIENT: the screen and its catalogue (Gui3D.defer_build): a garage has seven of them.
+func _build_ui() -> void:
+	_ui_built = true
 	_ui.dispense_key = dispense_key
 	_ui.tray_full_key = tray_full_key
 	_ui.setup(brand, title_key, DispenserCatalog.all(catalogue_dir))
 	_ui.dispense_requested.connect(_on_dispense_requested)
+	if _tray_full:
+		_ui.set_tray_full(true)
 
 
 ## SERVER: who sent the action about to be handled (ScreenTarget contract).
@@ -243,6 +254,7 @@ func _wear_brand() -> void:
 func screen_event(event: Dictionary) -> void:
 	if str(event.get("state", "")) == REFUSED:
 		if ScreenTarget.time_left(event, ItemDispenserUI.REFUSAL_SHOWN_S) > 0.0:
+			ScreenTarget.build_now(self)
 			_ui.show_refusal(str(event.get("reason", "")))
 		return
 	if str(event.get("state", "")) != DELIVERING:
@@ -251,6 +263,7 @@ func screen_event(event: Dictionary) -> void:
 	var left: float = ScreenTarget.time_left(event, total)
 	if left <= 0.0:
 		return
+	ScreenTarget.build_now(self)
 	_ui.start_delivery(left, total)
 	if Sfx3D.muted() or sfx_delivery == null:
 		return
@@ -271,7 +284,8 @@ func _watch_tray(delta: float) -> void:
 		var full: bool = _tray_blocker() != null
 		if full != _tray_full:
 			_tray_full = full
-			_ui.set_tray_full(full)
+			if _ui_built:
+				_ui.set_tray_full(full)  # not built yet: _build_ui shows it
 			if full and _tray_seen and not Sfx3D.muted():
 				Sfx3D.play(flap if flap != null else self, sfx_hatch_open, sfx_hatch_open_db,
 						sfx_hatch_open_falloff, sfx_hatch_open_distance, sfx_hatch_open_attenuation)

@@ -19,6 +19,8 @@ const ALLOWED : Dictionary = {
 	"res://scenes/_universe/props/furniture/hygene/planar_mirror.gd": "made only while it reflects, one at a time",
 	# Out of sight in a world of its own, for the few seconds the shaders compile at the menu, then freed.
 	"res://scenes/globals/warmup.gd": "drawn only while warming up, a few seconds at the menu",
+	# One per brand and screen size, drawn for half a second, then UPDATE_DISABLED for the session.
+	"res://ui/screens/screen_stand_in.gd": "drawn 0.5 s once per brand, then disabled",
 	# The aerial pass's table: a 1024x36 grid on the camera, which turns every frame; it replaces a march
 	# per pixel of ground.
 	"res://scenes/player/atmosphere_renderer.gd": "the aerial table follows the camera, 1024x36 texels",

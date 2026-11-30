@@ -44,11 +44,11 @@ var _status: Label
 var _go_button: Button
 
 
-func _ready() -> void:
-	# The headless server instantiates this scene like any other, but it has nothing to draw and no
-	# font to load. Nothing server-side ever calls into here — Teleporter keeps the two sides apart.
-	if GameOrchestrator.is_server():
-		return
+## Build the screen: called by the Teleporter when the camera first comes near (Gui3D.defer_build), no
+## longer as the cabin streams in. The headless server never builds it (nothing to draw, no font).
+func build() -> void:
+	if _status != null:
+		return  # built already
 	custom_minimum_size = Vector2(1400, 720)
 	_build()
 
@@ -69,6 +69,7 @@ func is_typing() -> bool:
 
 ## Screen view contract (ScreenLock): what its user is looking at, for the players watching.
 func view_state() -> Dictionary:
+	build()  # built on first need, whoever asks (Teleporter._build_ui, a watcher, a test)
 	return {"system": _system, "body": _body_key, "filter": _filter.text, "lon": _lon.text,
 			"lat": _lat.text, "height": _height.text, "mode": _mode.selected,
 			"station": _picked_station.label if _picked_station != null else "", "status": _status.text,
@@ -88,6 +89,7 @@ func _open_headings() -> Array:
 ## Screen view contract (ScreenLock): show what the user of this teleporter is looking at. The lists
 ## are rebuilt only when the system, the body or the filter changed (the view is repeated every second).
 func apply_view_state(view: Dictionary) -> void:
+	build()
 	var system := str(view.get("system", ""))
 	if system != "" and system != _system:
 		for i: int in range(_system_list.item_count):
@@ -127,6 +129,7 @@ func set_enabled(on: bool) -> void:
 
 
 func load_systems(systems: PackedStringArray, preferred: String) -> void:
+	build()  # built on first need, whoever asks (Teleporter._build_ui, a watcher, a test)
 	_system_list.clear()
 	var pick: int = 0
 	for i: int in range(systems.size()):

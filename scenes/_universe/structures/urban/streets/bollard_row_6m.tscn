@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="1_prop_sync"]
 [ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_yellow_rusty/mat_metal_yellow_rusty.tres" id="2_mat_metal_ye"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="9_terrain_pad"]
+[ext_resource type="Script" path="res://scenes/common/shadow_range_limit.gd" id="10_shadow_range"]
 
 [node name="BollardRow" type="Node3D"]
 
@@ -58,3 +59,7 @@ metadata/_custom_type_script = "uid://custckqbhkkow"
 [node name="Ground" type="CSGBox3D" parent="TerrainPad"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.55, 0)
 size = Vector3(6.6, 1, 0.6)
+
+[node name="ShadowRangeLimit" type="Node" parent="."]
+script = ExtResource("10_shadow_range")
+end_m = 40.0

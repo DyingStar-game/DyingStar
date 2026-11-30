@@ -47,8 +47,15 @@ func test_each_built_flight_has_its_posts() -> void:
 			func(n: Node) -> bool: return n.scene_file_path.ends_with("stair_half_flight.tscn"))
 	assert_eq(flights.size(), 2, "one storey up: two half flights")
 	for flight: Node in flights:
-		var posts: Array = flight.find_children(BuildingWalkways.FLIGHT_POST_PREFIX + "*", "MeshInstance3D", false, false)
-		assert_eq(posts.size(), BuildingWalkways.flight_post_feet().size(), "every post of the flight")
+		var drawn: Array = flight.find_children("*", "MeshInstance3D", false, false)
+		assert_eq(drawn.size(), 2, "a flight is two meshes: its treads, its stringers + rails + posts")
+		var rails := flight.get_node(BuildingWalkways.FLIGHT_RAILS) as MeshInstance3D
+		var vertices: int = (rails.mesh as ArrayMesh).surface_get_array_len(0)
+		# Six bars (stringers, rails, mid rails) and every post, 24 vertices a box.
+		assert_eq(vertices, 24 * (6 + BuildingWalkways.flight_post_feet().size()), "every post of the flight")
+		var treads := flight.get_node(BuildingWalkways.FLIGHT_TREADS) as MeshInstance3D
+		assert_eq((treads.mesh as ArrayMesh).surface_get_array_len(0), 24 * 7, "its seven treads")
+		assert_true((treads.mesh as ArrayMesh).surface_get_material(0).uv1_triplanar, "in the triplanar plate")
 	building.free()
 	KnownEngineErrors.forgive_floor_material(self)
 

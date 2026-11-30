@@ -7423,6 +7423,26 @@ func _pad_stats_if_readable(rec: Dictionary, missing_out: Array = []) -> Diction
 	return _pad_stats_on(rec, _village_beds, missing_out)
 
 
+## The village beds as published now (an array never edited, only replaced: a worker may read it).
+func village_beds_published() -> Array:
+	return _village_beds
+
+
+## What a worker measures of the pad [param rec] for PlanetTerrain.queue_terrain_pad: its stats over
+## [param beds] ([method _pad_stats_on]), {} for a notch (authored floor) or when a tile is unreadable
+## (register_pads then sets it aside to wait, as for any pad). Any thread.
+func measure_pad_on(rec: Dictionary, beds: Array) -> Dictionary:
+	var q := PadBed.quantise(rec)
+	if PadBed.is_notch(q):
+		return {}
+	# The server's own measure, persisted with the building, is the one both sides level from: kept, unless
+	# a village's ground reaches the pad (_pad_settled_of), which it may predate.
+	var settled: Dictionary = rec.get("settled", {})
+	if not settled.is_empty() and not VillageBed.reaches(beds, q, radius * PI / 180.0):
+		return {}
+	return _pad_stats_on(q, beds)
+
+
 ## [method _pad_stats_if_readable] on the village beds [param beds] instead of the published ones: any
 ## thread, given beds it may read (a published array is never edited, only replaced).
 func _pad_stats_on(rec: Dictionary, beds: Array, missing_out: Array = []) -> Dictionary:

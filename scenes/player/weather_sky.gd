@@ -197,6 +197,7 @@ static func walls_light(renderer: AtmosphereRenderer, planet: Planet, observer_w
 func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, delta: float) -> void:
 	# One ground query a frame: the eye's height over the drawn ground decides the cut-off, the layer's
 	# height and where the ground grids are laid (1.7 m while the planet has no ground data).
+	var tok: int = ClientPerf.scope_begin()  # dust:eye, dust:grids, dust:params on the [CPerf+] line
 	var dir: Vector3 = Vector3.ZERO
 	var surface: float = 0.0
 	var height: float = 1.7
@@ -207,6 +208,7 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 			height = camera.global_position.distance_to(planet.global_position) - surface
 	if camera != null:
 		_eye_height_m = height
+	ClientPerf.scope_end("dust:eye", tok)
 	if _dust_density <= 0.0 or camera == null or _eye_height_m > DUST_CEILING_M:
 		if _dust_sent:
 			renderer.set_dust_param(&"dust_density", 0.0)
@@ -248,7 +250,10 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 	renderer.set_dust_param(&"dust_noise_scale", DUST_NOISE_SCALE)
 	var up: Vector3 = (camera.global_position - planet.global_position).normalized()
 	if surface > 0.0:
+		tok = ClientPerf.scope_begin()
 		_lay_grounds(renderer, planet, dir * surface, cam_planet, height < NEAR_LAYER_GONE_M)
+		ClientPerf.scope_end("dust:grids", tok)
+	tok = ClientPerf.scope_begin()
 	renderer.set_dust_param(&"dust_frame", to_planet)
 	renderer.set_dust_param(&"dust_offset", wrap_to_period(cam_q + _scroll, period_c))
 	renderer.set_dust_param(&"dust_offset_fine", wrap_to_period(cam_q + _scroll_fine, period_f))
@@ -263,6 +268,7 @@ func animate_dust(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D
 	if not masks.is_empty():
 		renderer.set_dust_param(&"dust_mask", masks)
 	DustLight.push(renderer, up, renderer.storm_tau_above)
+	ClientPerf.scope_end("dust:params", tok)
 
 
 ## The far dust: its density whatever the eye's height, its reach (longer by the eye's height, so the
@@ -297,11 +303,17 @@ func _lay_grounds(renderer: AtmosphereRenderer, planet: Planet, ground_point: Ve
 	var colour: Callable = func(dir: Vector3, ground_r: float) -> Color:
 		var a: Vector3 = blow_albedo_of(GroundLook.colour_at(data, dir, BLOW_FALLBACK_COLOUR, ground_r - data.radius))
 		return Color(a.x, a.y, a.z)
+	# A whole grid's heights go to a worker, each worker reader new (DustGround.update's radius_source).
+	var source: Callable = func() -> Callable:
+		var fresh: CaveGround = CaveGround.reader(data)
+		return fresh.ground_dist if fresh != null else data.crack_aware_surface_dist
 	if near:
 		var near_radius: Callable = _reader(_ground, data, not _ground.is_building())
-		_lay_grid(renderer, _ground, "dust_ground", ground_point, cam_planet, near_radius, DustGround.BUDGET_MS, colour)
+		_lay_grid(renderer, _ground, "dust_ground", ground_point, cam_planet, near_radius, DustGround.BUDGET_MS, colour,
+				source)
 	var far_radius: Callable = _reader(_far_ground, data, not _far_ground.is_building())
-	_lay_grid(renderer, _far_ground, "dust_far_ground", ground_point, cam_planet, far_radius, FAR_BUDGET_MS, colour)
+	_lay_grid(renderer, _far_ground, "dust_far_ground", ground_point, cam_planet, far_radius, FAR_BUDGET_MS, colour,
+			source)
 	if _far_ground.ready:
 		# The far grid's highest ground over the ground under the camera: where the far dust ends going up.
 		var under_far: float = (ground_point - _far_ground.anchor).dot(_far_ground.up)
@@ -332,8 +344,9 @@ func _reader(key: Variant, data: PlanetData, fresh: bool) -> Callable:
 ## the texture and frame when a new grid is swapped in, the camera relative to its anchor every frame
 ## (computed here in double precision: small numbers for the shader).
 static func _lay_grid(renderer: AtmosphereRenderer, grid: DustGround, prefix: String, ground_point: Vector3,
-		cam_planet: Vector3, radius: Callable, budget_ms: float, colour: Callable) -> void:
-	if grid.update(ground_point, radius, budget_ms, colour):
+		cam_planet: Vector3, radius: Callable, budget_ms: float, colour: Callable,
+		radius_source: Callable = Callable()) -> void:
+	if grid.update(ground_point, radius, budget_ms, colour, radius_source):
 		renderer.set_dust_param(prefix, grid.texture)
 		renderer.set_dust_param(prefix + "_colour", grid.colour_texture)
 		renderer.set_dust_param(prefix + "_east", grid.east)

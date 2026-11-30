@@ -36,6 +36,28 @@ static func owner_of(node: Node) -> Node3D:
 	return null
 
 
+## Build [param screen_owner]'s interface with [param build] once the camera comes near its screen
+## (Gui3D.defer_build): at once when it has no Gui3D that defers. Meanwhile the screen shows the screen
+## saver of [param brand] under [param title_key] (ScreenStandIn), when a brand is given (>= 0).
+static func defer_build(screen_owner: Node, build: Callable, brand: int = -1, title_key: String = "") -> void:
+	var gui: Node3D = gui_of(screen_owner)
+	if gui == null or not gui.has_method("defer_build"):
+		build.call()
+		return
+	var stand_in: Texture2D = null
+	var viewport: SubViewport = gui.get("node_viewport")
+	if brand >= 0 and viewport != null:
+		stand_in = ScreenStandIn.texture(brand as AresBrand.Subsidiary, title_key, viewport.size)
+	gui.defer_build(build, stand_in)
+
+
+## Build [param screen_owner]'s interface now if its screen put it off (Gui3D.build_now).
+static func build_now(screen_owner: Node) -> void:
+	var gui: Node3D = gui_of(screen_owner)
+	if gui != null and gui.has_method("build_now"):
+		gui.build_now()
+
+
 ## The Gui3D of [param screen_owner]: the first descendant in GROUP, null when none.
 static func gui_of(screen_owner: Node) -> Node3D:
 	for gui: Node in screen_owner.get_tree().get_nodes_in_group(GROUP) if screen_owner.is_inside_tree() else []:
