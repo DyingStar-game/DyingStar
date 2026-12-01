@@ -94,6 +94,12 @@ func _try_shape() -> bool:
 func _install(block: Dictionary) -> void:
     _block = block
     _shaped = true
+    # The cut history before RockMining._ready, which reads it. Applied after (with the rest of _pending), a cut
+    # piece was judged whole by the server, given a fresh crack plane, and that plane replaced its history in the
+    # database: restored, every piece came back as the whole block (playtest 2026-12-01).
+    if _pending.get("fractures") is Array:
+        fractures = (_pending.fractures as Array).duplicate(true)
+        fractures.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.get("seq", 0) < b.get("seq", 0))
     # Uncut, drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it
     # had Godot work the CSG out for every block (RockMining._ready drops it after, too late for that).
     if not _has_pending_cuts():

@@ -18,14 +18,19 @@ const STEP_M := 0.22
 const BODY_GAP_M := 0.015
 ## A block smaller than this (m³) is dust: it shows in the wall, then never becomes a rock.
 const DUST_M3 := 0.003
+## Where the layer is thinner than this (m) it is dust, not blocks: round the face's rim the dome runs along the
+## gallery's walls and the layer thins to nothing, so the blocks there grew thin tongues, toothed by the lattice.
+## About two lattice steps, so a rock's thinnest edge is still drawn whole.
+const THIN_M := 0.4
 ## When the cracks reach the farthest block, as a share of the drilling (the nearest cracks at ONSET_FIRST).
 const ONSET_FIRST := 0.08
 const ONSET_SPAN := 0.75
 
 
 ## The Voronoi sites of a layer, in the frame of its face (MineSite.face_frame at from_m): spread evenly over the
-## face's quarter ellipsoid (the best of a few candidates each, by distance on it: spread over the face's outline
-## instead, the sites stood far apart on its steep sides and the blocks there grew long), then set into the layer.
+## face's quarter ellipsoid where the layer is thick enough to make rocks (the best of a few candidates each, by
+## distance on it: spread over the face's outline instead, the sites stood far apart on its steep sides and the blocks
+## there grew long), then set into the layer. A site on the thin rim would only make dust (THIN_M).
 ## {points: PackedVector3Array, sides: PackedInt32Array (1 = on the positive side of the fault)}.
 static func seeds(mine_seed: int, id: int, step: int, half_width: float, height: float, layer: float,
         fault_normal: Vector2, fault_offset: float, count_min: int, count_max: int) -> Dictionary:
@@ -34,14 +39,14 @@ static func seeds(mine_seed: int, id: int, step: int, half_width: float, height:
     var count := rng.randi_range(count_min, maxi(count_min, count_max))
     var taken: Array[Vector3] = []
     for k in count:
-        taken.append(_best_candidate(rng, taken, half_width, height, -1, fault_normal, fault_offset))
+        taken.append(_best_candidate(rng, taken, half_width, height, layer, -1, fault_normal, fault_offset))
     # Both sides of the fault need sites: a side without one would leave its part of the layer unbroken.
     for side in 2:
         var on_side := 0
         for point: Vector3 in taken:
             on_side += 1 if _side(point, fault_normal, fault_offset) == side else 0
         while on_side < 2:
-            taken.append(_best_candidate(rng, taken, half_width, height, side, fault_normal, fault_offset))
+            taken.append(_best_candidate(rng, taken, half_width, height, layer, side, fault_normal, fault_offset))
             on_side += 1
     var points := PackedVector3Array()
     var sides := PackedInt32Array()
@@ -58,10 +63,12 @@ static func _side(point: Vector3, normal: Vector2, offset: float) -> int:
 
 
 ## A point of the face's quarter ellipsoid (the smooth face: half width across and deep, height up) far from
-## [param taken] (the best of 10 candidates); [param side] >= 0 keeps it on that side of the fault. Not on the rim:
-## the layer thins to nothing there.
+## [param taken] (the best of 10 candidates); [param side] >= 0 keeps it on that side of the fault. Where the
+## [param layer] is a quarter over THIN_M thick (the wall's relief), or as thick as it gets when it is thinner: the
+## face pushed back along the gallery, it is the layer times the face's slope to the gallery there.
 static func _best_candidate(rng: RandomNumberGenerator, taken: Array[Vector3], half_width: float, height: float,
-        side: int, normal: Vector2, offset: float) -> Vector3:
+        layer: float, side: int, normal: Vector2, offset: float) -> Vector3:
+    var thick := minf(THIN_M * 1.25, layer * 0.9)
     var best := Vector3(0.0, height * 0.5, -half_width)
     var best_gap := -1.0
     for candidate in 10:
@@ -71,7 +78,9 @@ static func _best_candidate(rng: RandomNumberGenerator, taken: Array[Vector3], h
             # Towards the tip, uniform in area: sin(phi) uniform.
             var phi := asin(rng.randf_range(0.2, 1.0))
             point = Vector3(half_width * cos(theta) * cos(phi), height * sin(theta) * cos(phi), -half_width * sin(phi))
-            if side < 0 or _side(point, normal, offset) == side:
+            var slope := Vector3(point.x / (half_width * half_width), point.y / (height * height),
+                point.z / (half_width * half_width)).normalized()
+            if (side < 0 or _side(point, normal, offset) == side) and layer * absf(slope.z) >= thick:
                 break
         var gap := INF
         for other: Vector3 in taken:
@@ -245,8 +254,9 @@ static func remember_layout(ref: Dictionary, layout: Dictionary) -> void:
     _layouts_lock.unlock()
 
 
-## The blocks of [param layer_plan] (see [method plan_from]): one dictionary per site, in order (index, side,
-## vertices, normals, wall and crack triangle indices, centroid, volume, size; mine frame). [] when the native
+## The blocks of [param layer_plan] (see [method plan_from]): one dictionary per site, in order (index, site, side,
+## dust, vertices, normals, wall and crack triangle indices, centroid, volume, size; mine frame), then the dust of
+## the cells reaching where the layer is under THIN_M thick (index from the sites' count on). [] when the native
 ## mesher is missing. Any thread.
 static func build(layer_plan: Dictionary) -> Array:
     if layer_plan.is_empty() or not MineMesher.warm():
@@ -256,7 +266,12 @@ static func build(layer_plan: Dictionary) -> Array:
     if before == null or after == null:
         return []
     return before.call("BuildFragments", after, layer_plan.frame, layer_plan.box, STEP_M, layer_plan.points,
-        layer_plan.sides, layer_plan.fault_normal, layer_plan.fault_offset, layer_plan.gap)
+        layer_plan.sides, layer_plan.fault_normal, layer_plan.fault_offset, layer_plan.gap, THIN_M)
+
+
+## A fragment that shows in the wall, then never becomes a rock: a layer's thin rim, or a block too small.
+static func is_dust(block: Dictionary) -> bool:
+    return bool(block.get("dust", false)) or float(block.volume) < DUST_M3
 
 
 ## The visible mesh of a block in the wall, in the mine frame (the walls' triplanar texture then lines up with the

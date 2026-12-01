@@ -62,7 +62,10 @@ func test_blocks_fill_the_layer_and_keep_to_their_cells() -> void:
     var blocks := MineFracture.build(plan)
     var spent := (Time.get_ticks_usec() - started) / 1000.0
     var shut := MineFracture.build(MineFracture.plan(_mine, 0, 0, from, to, 0.0))
-    assert_eq(blocks.size(), (plan.points as PackedVector3Array).size(), "one block per site")
+    var sites := 0
+    for block: Dictionary in blocks:
+        sites += 0 if bool(block.dust) else 1
+    assert_eq(sites, (plan.points as PackedVector3Array).size(), "one block per site, then the thin rims' dust")
     var volume := 0.0
     var shut_volume := 0.0
     var largest := 0.0
@@ -79,8 +82,8 @@ func test_blocks_fill_the_layer_and_keep_to_their_cells() -> void:
         volume += float(block.volume)
         largest = maxf(largest, float(block.size))
         triangles += ((block.wall as PackedInt32Array).size() + (block.crack as PackedInt32Array).size()) / 3
-        rocks += 1 if float(block.volume) >= MineFracture.DUST_M3 else 0
-        var i := int(block.index)
+        rocks += 0 if MineFracture.is_dust(block) else 1
+        var i := int(block.site)
         var sign := 1.0 if sides[i] == 1 else -1.0
         for vertex: Vector3 in block.vertices:
             var local := inverse * vertex
@@ -105,6 +108,32 @@ func test_blocks_fill_the_layer_and_keep_to_their_cells() -> void:
     assert_lte(worst_cell, -MineFracture.BODY_GAP_M * 0.5 + 0.05, "no block reaches into its neighbour's cell")
 
 
+func test_rocks_keep_off_the_thin_rim_of_the_layer() -> void:
+    if not MineMesher.warm():
+        pending("native mesher missing")
+        return
+    var from := float(_mine._dug[0])
+    var plan := MineFracture.plan(_mine, 0, 0, from, from + _mine.layer_m, 0.0)
+    var blocks := MineFracture.build(plan)
+    var before := MineMesher.configure(plan.before)
+    var after := MineMesher.configure(plan.after)
+    var rim := 0.0
+    var thinnest := INF
+    for block: Dictionary in blocks:
+        if bool(block.dust):
+            rim += float(block.volume)
+            continue
+        if MineFracture.is_dust(block):
+            continue
+        # Every vertex of a rock lies on one of the two faces of the layer, or on a crack inside it: the layer's
+        # depth there (under the face, over the next one) is what the rock is thick through it.
+        for vertex: Vector3 in block.vertices:
+            thinnest = minf(thinnest, float(after.call("Sample", vertex)) - float(before.call("Sample", vertex)))
+    assert_gt(rim, 0.0, "the dome's rim is dust")
+    # Interpolated on the lattice, so a little under THIN_M at a crossing.
+    assert_gte(thinnest, MineFracture.THIN_M - MineFracture.STEP_M * 0.5, "no rock thinner than THIN_M anywhere")
+
+
 func test_blocks_of_a_layer_are_the_same_every_time() -> void:
     if not MineMesher.warm():
         pending("native mesher missing")
@@ -117,7 +146,8 @@ func test_blocks_of_a_layer_are_the_same_every_time() -> void:
     for index in first.size():
         assert_eq(first[index].centroid, again[index].centroid, "block %d" % index)
         assert_eq(first[index].vertices, again[index].vertices, "block %d" % index)
-    var hull := MineFracture.hull_points(first[0])
+    var rock: Dictionary = first.filter(func(block: Dictionary) -> bool: return not MineFracture.is_dust(block))[0]
+    var hull := MineFracture.hull_points(rock)
     assert_gt(hull.size(), 3, "a hull to collide with")
 
 
