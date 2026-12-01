@@ -625,7 +625,7 @@ func _spawn_fragments(id: int, step: int, ref: Dictionary, purity: float, blocks
     var layer := "%s|layer|%d|%d" % [uuid, id, step]
     var rocks: Array = []
     for block: Dictionary in blocks:
-        if float(block.volume) < MineFracture.DUST_M3:
+        if MineFracture.is_dust(block):
             continue
         var at: Vector3 = block.centroid
         var block_ref := ref.duplicate(true)
@@ -930,7 +930,7 @@ func _layer_fell(id: int) -> void:
         preview.progress = 1.0
         preview.deadline = Time.get_ticks_msec() / 1000.0 + FRACTURE_WAIT_S
         for block: Dictionary in preview.blocks:
-            if float(block.volume) < MineFracture.DUST_M3:
+            if MineFracture.is_dust(block):
                 rock_arrived(id, int(preview.step), int(block.index))  # dust: no rock will come
     var frame := face_frame(id, float(_dug[id]))
     var dust := _dust(80, 4.0, Vector3(float(_layout.settings.gallery_width_m) * 0.4, 1.5, 0.6), 0.8)

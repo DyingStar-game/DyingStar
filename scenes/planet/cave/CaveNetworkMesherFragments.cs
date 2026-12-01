@@ -12,18 +12,24 @@ using GDict = Godot.Collections.Dictionary;
 ///
 /// Every block is the zero set of max(layer, its Voronoi cell, its side of the fault), polygonised on a lattice in
 /// the face frame. The cracks are planes, so the lattice renders them exactly. A [gap] shrinks every block across its
-/// cracks, so neighbouring blocks never overlap (two rigid bodies spawned interpenetrating fly apart).</summary>
+/// cracks, so neighbouring blocks never overlap (two rigid bodies spawned interpenetrating fly apart).
+///
+/// The layer is the dome of the face pushed back along the gallery: thick at its tip, it thins to nothing round its
+/// rim, where the dome runs along the gallery's walls. A block keeps only the part of its cell where the layer is at
+/// least [thin] thick, cut off by a crack; the rest of its cell is dust (a fragment of its own, drawn in the wall,
+/// never a rock). Kept, those rims were thin tongues and lattice teeth on the fallen rocks.</summary>
 public partial class CaveNetworkMesher
 {
     /// <summary>The blocks of a layer. [after]: the network with the gallery dug one layer further. [frame]: face
     /// frame -> network frame (origin on the floor at the face, -Z along the gallery). [box]: the lattice's box in the
     /// face frame. [seeds] / [sides]: the Voronoi sites (face frame) and the side of the fault each one lies on (1 =
     /// positive). The fault: points p with p.xy · [faultNormal] = [faultOffset]. Returns one dictionary per site, in
-    /// the seeds' order: index, side, wall / wall_normals and crack / crack_normals (triangle soups in the network
-    /// frame, wound as BuildRegion's), centroid (network frame), volume (m³) and size (largest extent, m). A site
-    /// whose cell misses the layer comes back with no triangles and a volume of 0.</summary>
+    /// the seeds' order: index, site, side, dust, vertices / normals (network frame), wall and crack (triangle
+    /// indices, wound as BuildRegion's), centroid (network frame), volume (m³) and size (largest extent, m). A site
+    /// whose cell misses the layer comes back with no triangles and a volume of 0. Then the dust of the cells that
+    /// reach where the layer is under [thin] (m) thick: index from the seeds' count on, dust true, site its cell.
     public GArray BuildFragments(CaveNetworkMesher after, Transform3D frame, Aabb box, double step, Vector3[] seeds,
-        int[] sides, Vector2 faultNormal, double faultOffset, double gap)
+        int[] sides, Vector2 faultNormal, double faultOffset, double gap, double thin)
     {
         int nx = (int)Math.Ceiling(box.Size.X / step) + 1;
         int ny = (int)Math.Ceiling(box.Size.Y / step) + 1;
@@ -32,6 +38,8 @@ public partial class CaveNetworkMesher
         int plane = nx * ny;
         // The layer: > 0 out of it (air before, or rock still after).
         var slab = new float[plane * nz];
+        // How thick the layer is through each sample: its depth under the face plus its height over the next face.
+        var thickness = new float[plane * nz];
         // The site each sample in the layer belongs to (nearest on its side of the fault), -1 outside it.
         var label = new int[plane * nz];
         Parallel.For(0, nz, z =>
@@ -43,9 +51,11 @@ public partial class CaveNetworkMesher
                 var world = frame * local;
                 // Air already before the layer: out of it whatever [after] says (half the box, the gallery's air).
                 double before = Sample(world);
-                double value = before > step * 2.0 ? before : Math.Max(before, -after.Sample(world));
+                double next = before > step * 2.0 ? 0.0 : after.Sample(world);
+                double value = before > step * 2.0 ? before : Math.Max(before, -next);
                 int at = x + nx * y + plane * z;
                 slab[at] = (float)value;
+                thickness[at] = (float)(before > step * 2.0 ? 0.0 : next - before);
                 label[at] = value <= step * 2.0 ? Nearest(local, seeds, sides, Side(local, faultNormal, faultOffset)) : -1;
             }
         });
@@ -68,29 +78,62 @@ public partial class CaveNetworkMesher
             high[i] = new Vector3I(Math.Max(high[i].X, x), Math.Max(high[i].Y, y), Math.Max(high[i].Z, z));
         }
         var pieces = new GDict[count];
-        var lattice = new Lattice(slab, nx, ny, nz, origin, step);
+        var dust = new GDict[count];
+        var lattice = new Lattice(slab, thickness, nx, ny, nz, origin, step);
         Parallel.For(0, count, i =>
         {
-            pieces[i] = low[i].X == int.MaxValue
-                ? EmptyFragment(i, sides[i])
-                : Fragment(i, seeds, sides, faultNormal, faultOffset, gap * 0.5, lattice, low[i], high[i], frame);
+            if (low[i].X == int.MaxValue)
+            {
+                pieces[i] = EmptyFragment(i, i, sides[i], false);
+                return;
+            }
+            pieces[i] = Fragment(i, i, seeds, sides, faultNormal, faultOffset, gap * 0.5, thin, false, lattice, low[i],
+                high[i], frame);
+            dust[i] = HasThin(lattice, low[i], high[i], label, i, thin)
+                ? Fragment(count + i, i, seeds, sides, faultNormal, faultOffset, gap * 0.5, thin, true, lattice,
+                    low[i], high[i], frame)
+                : null;
         });
         var result = new GArray();
         foreach (var piece in pieces) result.Add(piece);
+        foreach (var piece in dust)
+        {
+            if (piece != null && (double)piece["volume"] > 0) result.Add(piece);
+        }
         return result;
     }
 
-    private readonly record struct Lattice(float[] Slab, int Nx, int Ny, int Nz, Vector3 Origin, double Step)
+    /// <summary>Does site [i]'s part of the layer reach where it is under [thin] thick?</summary>
+    private static bool HasThin(Lattice lattice, Vector3I low, Vector3I high, int[] label, int i, double thin)
+    {
+        if (thin <= 0) return false;
+        for (int z = low.Z; z <= high.Z; z++)
+        for (int y = low.Y; y <= high.Y; y++)
+        for (int x = low.X; x <= high.X; x++)
+        {
+            int at = x + lattice.Nx * (y + lattice.Ny * z);
+            if (label[at] == i && lattice.Slab[at] <= 0 && lattice.Thickness[at] < thin) return true;
+        }
+        return false;
+    }
+
+    private readonly record struct Lattice(float[] Slab, float[] Thickness, int Nx, int Ny, int Nz, Vector3 Origin,
+        double Step)
     {
         /// <summary>The layer's density at a face-frame point, trilinear (the edge samples beyond the box).</summary>
-        public double At(Vector3 p)
+        public double At(Vector3 p) => Trilinear(Slab, p);
+
+        /// <summary>The layer's thickness through a face-frame point, trilinear.</summary>
+        public double ThicknessAt(Vector3 p) => Trilinear(Thickness, p);
+
+        private double Trilinear(float[] samples, Vector3 p)
         {
             double fx = Math.Clamp((p.X - Origin.X) / Step, 0, Nx - 1.000001);
             double fy = Math.Clamp((p.Y - Origin.Y) / Step, 0, Ny - 1.000001);
             double fz = Math.Clamp((p.Z - Origin.Z) / Step, 0, Nz - 1.000001);
             int x = (int)fx, y = (int)fy, z = (int)fz;
             double tx = fx - x, ty = fy - y, tz = fz - z;
-            var slab = Slab;
+            var slab = samples;
             int nx = Nx, ny = Ny;
             double V(int dx, int dy, int dz) => slab[(x + dx) + nx * ((y + dy) + ny * (z + dz))];
             double c00 = V(0, 0, 0) + (V(1, 0, 0) - V(0, 0, 0)) * tx;
@@ -151,9 +194,9 @@ public partial class CaveNetworkMesher
         return Math.Max(cell, sides[i] == 1 ? -fault : fault);
     }
 
-    private static GDict EmptyFragment(int index, int side) => new()
+    private static GDict EmptyFragment(int index, int site, int side, bool dust) => new()
     {
-        ["index"] = index, ["side"] = side,
+        ["index"] = index, ["site"] = site, ["side"] = side, ["dust"] = dust,
         ["vertices"] = Array.Empty<Vector3>(), ["normals"] = Array.Empty<Vector3>(),
         ["wall"] = Array.Empty<int>(), ["crack"] = Array.Empty<int>(),
         ["centroid"] = Vector3.Zero, ["volume"] = 0.0, ["size"] = 0.0,
@@ -161,10 +204,14 @@ public partial class CaveNetworkMesher
 
     /// <summary>One block, as an INDEXED closed surface: every crossing of a lattice edge is one vertex, shared by
     /// all the triangles round it, so the block is a watertight 2-manifold (a consistent tetrahedral split leaves no
-    /// crack) that CSG can carve (RockMining cuts it with planes).</summary>
-    private static GDict Fragment(int i, Vector3[] seeds, int[] sides, Vector2 normal, double offset, double halfGap,
-        Lattice lattice, Vector3I low, Vector3I high, Transform3D frame)
+    /// crack) that CSG can carve (RockMining cuts it with planes). Site [i]'s part of the layer at least [thin]
+    /// thick, or its [dust]: the part thinner than that.</summary>
+    private static GDict Fragment(int index, int i, Vector3[] seeds, int[] sides, Vector2 normal, double offset,
+        double halfGap, double thin, bool dust, Lattice lattice, Vector3I low, Vector3I high, Transform3D frame)
     {
+        // Past the thin line, as a crack: > 0 out of this fragment.
+        double ThinTerm(double thickness)
+            => thin <= 0 ? double.NegativeInfinity : (dust ? thickness - thin : thin - thickness) + halfGap;
         const int Margin = 2;
         int x0 = Math.Max(low.X - Margin, 0), y0 = Math.Max(low.Y - Margin, 0), z0 = Math.Max(low.Z - Margin, 0);
         int x1 = Math.Min(high.X + Margin, lattice.Nx - 1);
@@ -182,7 +229,8 @@ public partial class CaveNetworkMesher
             double layer = lattice.Slab[gx + lattice.Nx * (gy + lattice.Ny * gz)];
             // The box's own rim reads as outside, so the block closes even where the box (or its margin) cuts it.
             bool rim = x == 0 || y == 0 || z == 0 || x == sx - 1 || y == sy - 1 || z == sz - 1;
-            double crack = CrackTerm(At(x, y, z), i, seeds, sides, normal, offset) + halfGap;
+            double crack = Math.Max(CrackTerm(At(x, y, z), i, seeds, sides, normal, offset) + halfGap,
+                ThinTerm(lattice.Thickness[gx + lattice.Nx * (gy + lattice.Ny * gz)]));
             double value = rim ? Math.Max(Math.Max(layer, crack), step) : Math.Max(layer, crack);
             // Never exactly on the surface: a crossing at a sample would give a zero-length edge.
             field[x + sx * (y + sy * z)] = Math.Abs(value) < 1e-7 ? 1e-7 : value;
@@ -239,7 +287,9 @@ public partial class CaveNetworkMesher
                 foreach (var (a, b, c) in Tetra(positions, densities, corners, t, Vertex, vertices))
                 {
                     var centre = (vertices[a] + vertices[b] + vertices[c]) / 3.0;
-                    bool isCrack = CrackTerm(centre, i, seeds, sides, normal, offset) + halfGap >= lattice.At(centre);
+                    double cut = Math.Max(CrackTerm(centre, i, seeds, sides, normal, offset) + halfGap,
+                        ThinTerm(lattice.ThicknessAt(centre)));
+                    bool isCrack = cut >= lattice.At(centre);
                     var target = isCrack ? crackFaces : wall;
                     target.Add(a);
                     target.Add(b);
@@ -247,7 +297,7 @@ public partial class CaveNetworkMesher
                 }
             }
         }
-        if (wall.Count + crackFaces.Count == 0) return EmptyFragment(i, sides[i]);
+        if (wall.Count + crackFaces.Count == 0) return EmptyFragment(index, i, sides[i], dust);
         // Divergence theorem on the closed surface: (a, c, b) is wound with its normal out of the block.
         double volume = 0;
         var moment = Vector3.Zero;
@@ -264,7 +314,7 @@ public partial class CaveNetworkMesher
                 moment += (ra + rb + rc) * (tetra / 4.0);
             }
         }
-        if (volume <= 1e-9) return EmptyFragment(i, sides[i]);
+        if (volume <= 1e-9) return EmptyFragment(index, i, sides[i], dust);
         var lowest = new Vector3(double.MaxValue, double.MaxValue, double.MaxValue);
         var highest = -lowest;
         var outVertices = new Vector3[vertices.Count];
@@ -280,7 +330,7 @@ public partial class CaveNetworkMesher
         var extent = highest - lowest;
         return new GDict
         {
-            ["index"] = i, ["side"] = sides[i],
+            ["index"] = index, ["site"] = i, ["side"] = sides[i], ["dust"] = dust,
             ["vertices"] = outVertices, ["normals"] = outNormals,
             ["wall"] = wall.ToArray(), ["crack"] = crackFaces.ToArray(),
             ["centroid"] = frame * (reference + moment / volume), ["volume"] = volume,
