@@ -9,6 +9,9 @@ extends Node3D
 ## the player) is the sample's affair, drawn by the dust layer.
 
 const DEVIL_SHADER := preload("res://scenes/planet/weather/dust_devil.gdshader")
+const GameLook := preload("res://scenes/common/game_look.gd")
+## The moons' directional lights (MoonLights).
+const MOON_LIGHT_GROUP := &"moon_light"
 const WALL_SHADER := preload("res://scenes/planet/weather/dust_wall_volume.gdshader")
 ## How often the weather is asked what stands round the eye (s), and how far devils are drawn (m).
 const REFRESH_S := 0.5
@@ -39,9 +42,9 @@ const WALL_WANDER_M := WeatherRelief.WALL_WANDER_M
 const WALL_FRONT_MARGIN := 0.85
 ## A devil is this many shells one inside the other.
 const DEVIL_SHELLS := 3
-## The light on the dust: its share at night, with the sun on the horizon (dust standing kilometres high
-## still catches it: the walls fall in the evening), and the gain on the sun's height (sine).
-const LIGHT_NIGHT := 0.08
+## The light on the dust: its share with the sun on the horizon (dust standing kilometres high still catches
+## it: the walls fall in the evening), and the gain on the sun's height (sine). Once the sun is gone, the moons'
+## light (_moonlight), as on the ground: a floor of 0.08 lit a wall bright brown over a black night (2026-12-01).
 const LIGHT_HORIZON := 0.3
 const LIGHT_GAIN := 1.4
 ## The weather does not come into a cave: what is drawn here fades out as the eye goes under the ground,
@@ -268,15 +271,26 @@ func _show(seen: Dictionary, thing: Dictionary, make: Callable, frame: Transform
 	var node: Node3D = entry[0]
 	node.transform = frame
 	var to_sun := _to_sun()
-	var light := clampf(LIGHT_HORIZON + LIGHT_GAIN * frame.basis.y.normalized().dot(to_sun), LIGHT_NIGHT, 1.0)
+	var up_here := frame.basis.y.normalized()
+	# The sunlight reaching the thing halfway up (its colour and strength through the air, as the ground's), times
+	# how squarely it faces the sun: dust kilometres high still catches it with the sun on the horizon.
+	var sunlight := _sunlight(up_here.dot(to_sun),
+			frame.origin.length() - _planet.planet_data.radius + float(thing.get("height_m", 0.0)) * 0.5)
+	var light := clampf(LIGHT_HORIZON + LIGHT_GAIN * up_here.dot(to_sun), 0.0, 1.0) * float(sunlight[1])
+	var sun_tint: Vector3 = sunlight[0]
+	# By night the moons light it, as they light the ground (MoonLights): their direction, share and hue.
+	var moon := _moonlight()
+	if float(moon[1]) > light:
+		to_sun = moon[0] as Vector3
+		light = float(moon[1])
+		sun_tint = moon[2] as Vector3
 	var sun_local := frame.basis.orthonormalized().inverse() * to_sun
 	var tints := _tints_of(thing)
 	# The dust sea's light and fog (DustSea): a thing standing in the sea is lit and veiled as the sea is.
 	var lit_material := (node.get_child(0) as GeometryInstance3D).material_override as ShaderMaterial
 	DustSea.light_material(lit_material)
 	lit_material.set_shader_parameter("sea_fog_share", SEA_FOG_SHARE)
-	lit_material.set_shader_parameter("sun_tint", _sun_tint(frame.basis.y.normalized().dot(to_sun),
-			frame.origin.length() - _planet.planet_data.radius))
+	lit_material.set_shader_parameter("sun_tint", sun_tint)
 	if entry[2] != null:
 		(entry[2] as DustSparks).sea(SEA_FOG_SHARE)
 	if not thing.has("length_m"):
@@ -459,16 +473,16 @@ func _material(shader: Shader) -> ShaderMaterial:
 	return material
 
 
-## The hue of the sunlight at [param elevation] m under a sun [param sin_e] high: the star's colour through the
-## air (AtmosphereProfile.transmittance_to_star, the air alone), brightest channel 1. White without an air or a sun.
-func _sun_tint(sin_e: float, elevation: float) -> Vector3:
-	var profile: AtmosphereProfile = _planet.planet_data.atmosphere_profile
-	if profile == null or not profile.has_atmosphere():
-		return Vector3.ONE
-	var air: Color = profile.transmittance_to_star(maxf(elevation, 0.0), maxf(sin_e, 0.02), 0.0)
-	var c := Vector3(profile.star_color.r * air.r, profile.star_color.g * air.g, profile.star_color.b * air.b)
-	var top := maxf(c.x, maxf(c.y, c.z))
-	return c / top if top > 1e-6 else Vector3.ONE
+## The sunlight at [param elevation] m under a sun [param sin_e] high, as the ground is lit with it
+## (PlayerSunLight, GameLook.sun_light): [its hue (brightest channel 1), its strength as a share of the full sun]:
+## the air's transmittance toward the star, none once the planet's bulk hides it.
+func _sunlight(sin_e: float, elevation: float) -> Array:
+	# The air's reddening alone: times the star's own colour as well (a K star, 1 / 0.77 / 0.59), a devil over
+	# Sandbox's white ground stood ochre at noon (2026-12-01); the scene's light carries no star colour. And its
+	# strength: with the hue alone a wall stood a third as bright as at noon over a ground lit by 69 lux at dawn.
+	var sun: Dictionary = GameLook.sun_light(_planet.planet_data.atmosphere_profile, maxf(elevation, 0.0), sin_e)
+	var c: Color = sun["color"]
+	return [Vector3(c.r, c.g, c.b), float(sun["energy"]) / GameLook.SUN_ENERGY]
 
 
 ## What is drawn and in which colours, for the dust sea's probe (DustSeaProbe): each wall and devil, its
@@ -516,6 +530,26 @@ func probe(eye_world: Vector3) -> Array:
 
 
 ## The unit way to the sun, in the body's frame (straight up without a star).
+## The moons' light now (MoonLights' directional lights, the ones the ground is lit with): [to the moons in the
+## planet's frame (the brightest weighs most), their light as a share of the full sun (GameLook.SUN_ENERGY: the
+## scale of `light`), its hue (brightest channel 1)]. No moon up: [UP, 0, white].
+func _moonlight() -> Array:
+	var sum := Vector3.ZERO
+	var dir := Vector3.ZERO
+	for node: Node in get_tree().get_nodes_in_group(MOON_LIGHT_GROUP):
+		var lamp := node as DirectionalLight3D
+		if lamp == null or not lamp.is_visible_in_tree() or lamp.light_energy <= 0.0:
+			continue
+		var part := Vector3(lamp.light_color.r, lamp.light_color.g, lamp.light_color.b) * lamp.light_energy
+		sum += part
+		# A directional light shines along -Z: its +Z points at the moon.
+		dir += (_planet.global_basis.inverse() * lamp.global_basis.z).normalized() * (part.x + part.y + part.z)
+	var top := maxf(sum.x, maxf(sum.y, sum.z))
+	if top <= 0.0 or dir.is_zero_approx():
+		return [Vector3.UP, 0.0, Vector3.ONE]
+	return [dir.normalized(), top / GameLook.SUN_ENERGY, sum / top]
+
+
 func _to_sun() -> Vector3:
 	var sun: Node3D = _planet.star()
 	if sun == null:

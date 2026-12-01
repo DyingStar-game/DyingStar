@@ -38,6 +38,11 @@ var length_m: float = LENGTH_M
 var height_m: float = HEIGHT_M
 var born_at: float = 0.0
 var dies_at: float = 0.0
+## Its age when born (s): a called-in wall is born already risen (WeatherRelief.WALL_RISE_S, to be seen at once), a
+## natural one the server networked (natural_spawn_data) rises from 0.
+var age0: float = WeatherRelief.WALL_RISE_S
+## The share of dust its air let it raise (WeatherRelief.walls_near's clear): 1 for a called-in wall.
+var clear: float = 1.0
 ## Stable id derived from the uuid: the key the presenters keep the wall under.
 var id: int = 0
 
@@ -49,15 +54,16 @@ func _ready() -> void:
 		id = hash(net.uuid)
 	# Only the server deletes it; a client keeps it until Horizon says it is gone (its fade has run by then).
 	set_process(GameOrchestrator.is_server())
-	print("[Weather] dust wall called in under %s, %.0f m/s, ends at %.0f" % [
-			get_parent().name if get_parent() != null else "?", speed_m_s, dies_at])
+	if age0 > 0.0:  # a called-in wall (a natural one, age0 0, comes several times an hour: not logged)
+		print("[Weather] dust wall called in under %s, %.0f m/s, ends at %.0f" % [
+				get_parent().name if get_parent() != null else "?", speed_m_s, dies_at])
 
 
 ## Called by PropSync with the (possibly partial) channel data Horizon sent. Every number through float():
 ## Horizon's JSON hands a whole number back as an int.
 func apply_prop_data(data: Dictionary) -> void:
 	for key: String in ["origin_lon", "origin_lat", "east", "north", "speed_m_s", "length_m", "height_m", "born_at",
-			"dies_at"]:
+			"dies_at", "age0", "clear"]:
 		if data.has(key):
 			set(key, float(data[key]))
 
@@ -73,7 +79,8 @@ func _process(_delta: float) -> void:
 ## What WeatherRelief.forced_wall reads.
 func data() -> Dictionary:
 	return {"id": id, "origin_lon": origin_lon, "origin_lat": origin_lat, "east": east, "north": north,
-		"speed_m_s": speed_m_s, "length_m": length_m, "height_m": height_m, "born_at": born_at, "dies_at": dies_at}
+		"speed_m_s": speed_m_s, "length_m": length_m, "height_m": height_m, "born_at": born_at, "dies_at": dies_at,
+		"age0": age0, "clear": clear}
 
 
 ## The prop's network data (NetworkOrchestrator.spawn_prop_authoritative) for a wall whose front reaches
@@ -102,6 +109,31 @@ static func spawn_data(planet_uuid: String, uuid: String, at_local: Vector3, tar
 		"born_at": t,
 		"dies_at": t + passed_after_s() + PASSED_MARGIN_S,
 	}
+
+
+## The prop's network data for a NATURAL wall (WeatherRelief.walls_near's [param wall], seen at [param t]) the server
+## networks (WeatherSeeder): WeatherRelief.natural_wall_data's numbers, its uuid stable (PropSpawn.stable_uuid of
+## the planet and the wall's draw, a cell's for a day), so a wall seen again, or after a restart, is the same prop.
+## Parented to the planet [param planet_uuid] at [param at_local] (its front in the planet's frame now: its GORC zone).
+static func natural_spawn_data(planet_uuid: String, wall: Dictionary, t: float, at_local: Vector3, radius_m: float) -> Dictionary:
+	var made := WeatherRelief.natural_wall_data(wall, t, radius_m)
+	var out := {
+		"type": TYPE_NAME,
+		"uuid": natural_uuid(planet_uuid, int(wall["id"])),
+		"scenename": SCENE.trim_prefix("res://"),
+		"parent_id": planet_uuid,
+		"position": {"x": at_local.x, "y": at_local.y, "z": at_local.z},
+		"rotation": {"x": 0.0, "y": 0.0, "z": 0.0},
+	}
+	for key: String in ["origin_lon", "origin_lat", "east", "north", "speed_m_s", "length_m", "height_m", "born_at",
+			"dies_at", "age0", "clear"]:
+		out[key] = made[key]
+	return out
+
+
+## The stable uuid of the natural wall drawn as [param draw] (its hash: a cell's, for a day) over [param planet_uuid].
+static func natural_uuid(planet_uuid: String, draw: int) -> String:
+	return PropSpawn.stable_uuid("dust_wall|%s|%d" % [planet_uuid, draw])
 
 
 ## How long after it is called in the end of the wall's dusty tail (WeatherRelief.wall_reach_m) has left the

@@ -126,7 +126,8 @@ ils en dépendent.
   service.
 - Le lieu et l'instant où un tourbillon ou un mur peut naître sont tirés du hachage du service
   (`WeatherHash`, jumeau de `hash.rs`, vérifié sur ses vecteurs de référence) : tous les joueurs voient les
-  mêmes.
+  mêmes ; en partie, c'est le serveur qui les tire et les envoie (voir *Murs et tourbillons sur le
+  réseau*).
 
 Ce qui a été retiré le 21/11 : `weather_synoptic.gd`, qui recalculait les systèmes côté jeu. Pas repris du
 prototype : `weather_forces.gd` (poussée du vent sur les véhicules), les nuages, sa carte en jeu.
@@ -167,6 +168,51 @@ et pendant, pour un mur comme pour une tempête (`village-storm-siren.ogg`).
   et le grondement de l'intérieur se lève dès 400 m avant le front (`DustWallSound.inside_lead_m`).
 - **Sirène** : bus `VillageSiren` sous SFX avec une réverbe légère (la fin d'une sirène résonne au lieu de
   couper) ; quand l'alerte s'arrête en plein son, fondu de 1,2 s.
+
+## Murs et tourbillons sur le réseau
+
+Depuis le 1er décembre 2026, c'est le serveur de jeu qui décide des murs de poussière et des tourbillons ;
+chaque client dessine ceux qu'il reçoit au lieu de les calculer lui-même. Seuls ceux du serveur comptent pour
+le jeu (la sirène des villages, les rafales), et un objet léger qu'un tourbillon soulève ou qu'un mur pousse
+demandera la physique du serveur (remarque de ddurieux). **Rien ne pousse encore rien** : les objets réseau
+portent les données dont cette physique aura besoin.
+
+- **Qui décide** : `WeatherSeeder` (`scenes/planet/weather/weather_seeder.gd`), un nœud ajouté sous chaque
+  planète par le serveur (`server.gd`, `create_planet`). Toutes les 5 s, il tire les murs et les tourbillons
+  autour de chaque joueur, avec le même calcul qu'avant (`ClimateWeather.computed_walls_at`,
+  `computed_devils_near`). Toutes les 30 s, il tire aussi les murs autour de chaque village du registre du
+  serveur (118 sur SandBox), pour que leur sirène les prévoie. Il prend aussi les murs qui naîtront dans les
+  10 min (`AHEAD_S`, l'horizon de la sirène).
+- **Les objets** : un mur naturel est un `ForcedDustWall` (prop `dust_wall`) avec `age0 = 0`, puisqu'il naît
+  du sol, et `clear`, la part de poussière que son air lui laisse soulever. Un tourbillon est un
+  `DustDevilProp` (prop `dust_devil`, `dust_devil_prop.tscn`). Ce sont des données pures : point de départ,
+  sens, vitesse, taille, `born_at` et `dies_at` sur l'horloge partagée. Rien ne bouge sur le fil : chaque
+  machine les fait courir à partir de ces nombres (`WeatherRelief.forced_wall`, `devil_from`). Le serveur
+  supprime l'objet à `dies_at`, ce qui le supprime aussi pour Horizon.
+- **Une seule fois** : l'identifiant d'un objet dérive de son tirage (`PropSpawn.stable_uuid`, une cellule
+  pour un jour, ou un tourbillon pour sa vie). Un mur vu depuis deux villages, ou de nouveau après un
+  redémarrage, reste donc le même objet.
+- **Qui lit quoi** : `ClimateWeather.networked()` est vrai sur le serveur et sur un client en partie ; murs et
+  tourbillons viennent alors des seuls objets. Hors partie (Nova, le menu, les tests), chaque machine les
+  calcule elle-même, comme avant.
+- **Horloge de dev** (+ / −) : elle ne bouge que le ciel du client. Murs et tourbillons restent à l'heure du
+  serveur, comme le mur appelé.
+- **Horizon** : `items_def/dust_devil_def.json` (zone 0 à 10 km, zone 6 pour la scène) et `age0` / `clear` dans
+  `dust_wall_def.json`, avec les mêmes fichiers dans `ds_genericprops/props/` de horizonserver. Il faut
+  reconstruire `horizon-data` en local.
+- **Prévision** : un mur « dans 10 min » est tiré avec le soleil d'alors. Avant, l'heure solaire restait
+  celle de maintenant, et un mur n'était connu qu'une fois né.
+- **Réglage de test** (serveur, `[debug]` de son `.ini`) : `wall_hour=17.5` tire les murs autour des joueurs
+  et des villages comme à 17 h 30 solaires, quelle que soit l'heure. Ce sont de vrais murs du relief,
+  envoyés comme en jeu. L'heure avance ensuite normalement. Le serveur l'annonce au démarrage
+  (`[WeatherSeeder] !! ... wall_hour`). Retirer la ligne pour revenir au réel.
+- **Lumière** : les murs et les tourbillons ne sont pas éclairés par les lumières de la scène ; ils calculent
+  la leur (`WeatherPhenomena._sunlight`, `_moonlight`). Elle reprend maintenant celle du sol : la teinte et la
+  force du soleil à travers l'air, mesurées à mi-hauteur de l'objet (`GameLook.sun_light`), sans la couleur
+  propre de l'étoile ; la nuit, la lumière des lunes (`MoonLights`). Avant, un tourbillon restait ocre sur le
+  sol blanc à midi, un mur restait clair à l'aube sous 69 lux, et brun clair en pleine nuit (plancher de 8 %).
+- **Journal du serveur** : `[WeatherSeeder] SandBox: N wall(s), M devil(s) networked (J player(s), L place(s))`
+  à chaque passage qui en crée.
 
 ## Lumière dans un mur de poussière, lampadaires
 

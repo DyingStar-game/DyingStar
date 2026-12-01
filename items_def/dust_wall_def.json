@@ -16,7 +16,9 @@
 				"length_m",
 				"height_m",
 				"born_at",
-				"dies_at"
+				"dies_at",
+				"age0",
+				"clear"
 			]
 		},
 		{

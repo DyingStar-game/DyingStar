@@ -77,6 +77,7 @@ var _systems_of := 0
 var _field: Array = []  # WeatherField.frames() of the planet's field, read with the systems
 var _fed_field: Array = []
 var _forced: Array = []  # ForcedDustWall.data() of the walls called in over the planet, read with the systems
+var _devil_props: Array = []  # DustDevilProp.data() of the devils the server networks over the planet, read with them
 var _mutex := Mutex.new()
 
 
@@ -143,6 +144,7 @@ func systems(planet: Planet) -> Array:
 	out = fed.duplicate()
 	var held: Array = _fed_field
 	var forced: Array = []
+	var devils: Array = []
 	if planet != null and planet.is_inside_tree():
 		for node: Node in planet.get_tree().get_nodes_in_group(WeatherSystem.GROUP):
 			if node is WeatherSystem and node.get_parent() == planet:
@@ -154,10 +156,14 @@ func systems(planet: Planet) -> Array:
 		for node: Node in planet.get_tree().get_nodes_in_group(ForcedDustWall.GROUP):
 			if node is ForcedDustWall and node.get_parent() == planet:
 				forced.append((node as ForcedDustWall).data())
+		for node: Node in planet.get_tree().get_nodes_in_group(DustDevilProp.GROUP):
+			if node is DustDevilProp and node.get_parent() == planet:
+				devils.append((node as DustDevilProp).data())
 	_mutex.lock()
 	_systems = out
 	_field = held
 	_forced = forced
+	_devil_props = devils
 	_systems_at_ms = ms
 	_systems_of = id
 	_mutex.unlock()
@@ -351,6 +357,29 @@ func devils_near(planet: Planet, lonlat: Vector2, range_m: float) -> Array:
 	return _devils(lonlat, range_m, t, sun_over(planet), systems(planet), fresh_field(planet, t), _sea_shade(planet))
 
 
+## The dust devils the relief draws within [param range_m] of a place of [param planet] at [param t]
+## (WeatherRelief.devils_near), whether networked or not: what the server's WeatherSeeder makes props of.
+func computed_devils_near(planet: Planet, lonlat: Vector2, range_m: float, t: float) -> Array:
+	return computed_devils(lonlat, range_m, t, sun_over(planet), systems(planet), fresh_field(planet, t), _sea_shade(planet))
+
+
+## Whether the walls and devils come from the server (networked props: ForcedDustWall, DustDevilProp) rather than
+## drawn here: on the game server, and on a client in a game. Offline (Nova, the menu's stage, tests) each draws its
+## own. The server decides them once (WeatherSeeder): every client and its village alarm then see the same ones.
+static func networked() -> bool:
+	var loop := Engine.get_main_loop() as SceneTree
+	var root: Node = loop.root if loop != null else null
+	var orchestrator: Node = root.get_node_or_null("GameOrchestrator") if root != null else null
+	if orchestrator == null:
+		return false
+	if orchestrator.call("is_server"):
+		return true
+	var network: Node = root.get_node_or_null("NetworkOrchestrator")
+	var playing: bool = orchestrator.get("current_state") in [orchestrator.GameStates.PLAYING,
+			orchestrator.GameStates.PAUSE_MENU]
+	return playing and network != null and is_instance_valid(network.get("network_agent"))
+
+
 ## Under the planet's dust sea (DustSea), how much of a devil the ground can drive at a longitude and latitude:
 ## Callable(lon_deg, lat_deg) -> 0..1, or none on a planet without the sea.
 static func _sea_shade(planet: Planet) -> Callable:
@@ -361,9 +390,30 @@ static func _sea_shade(planet: Planet) -> Callable:
 		return DustSea.devil_share(data.sample_height_for_direction(HEALPix.lonlat2vec(lon, lat)))
 
 
-## WeatherRelief.devils_near at [param t] under [param live] systems, the sun at [param sun] (sun_over),
-## the cells' hashes kept from one call to the next. Thread-safe.
+## The dust devils within [param range_m] of [param lonlat] at [param t]. In a networked game, the ones the server
+## networks (DustDevilProp, run at the server's clock: the dev clock moves the sky, not them); offline (Nova, the menu,
+## tests), WeatherRelief.devils_near drawn here (computed_devils). Thread-safe.
 func _devils(lonlat: Vector2, range_m: float, t: float, sun: Vector2, live: Array, field: Array = [],
+		ground_share: Callable = Callable()) -> Array:
+	if not networked():
+		return computed_devils(lonlat, range_m, t, sun, live, field, ground_share)
+	_mutex.lock()
+	var props := _devil_props
+	_mutex.unlock()
+	var out := []
+	var server_t := t - dev_clock_offset()
+	for one: Dictionary in props:
+		var devil := WeatherRelief.devil_from(one, server_t, profile.radius_m)
+		if not devil.is_empty() and WeatherRelief.offset_m(lonlat, Vector2(devil["lon"], devil["lat"]),
+				profile.radius_m).length() <= range_m:
+			out.append(devil)
+	return out
+
+
+## WeatherRelief.devils_near at [param t] under [param live] systems, the sun at [param sun] (sun_over),
+## the cells' hashes kept from one call to the next: what the server's WeatherSeeder networks, and the devils
+## offline. Thread-safe.
+func computed_devils(lonlat: Vector2, range_m: float, t: float, sun: Vector2, live: Array, field: Array = [],
 		ground_share: Callable = Callable()) -> Array:
 	_devil_mutex.lock()
 	if _devil_cells.size() >= KEPT_MAX * 4:
@@ -385,14 +435,10 @@ func walls_near(planet: Planet, lonlat: Vector2) -> Array:
 ## both. A later [param t] is a forecast: the walls are deterministic, only the service's air they run in is
 ## taken as it is now.
 func walls_at(planet: Planet, lonlat: Vector2, t: float) -> Array:
-	var data: PlanetData = planet.planet_data
-	var sun := sun_over(planet)
-	var air := _air_of(systems(planet), fresh_field(planet, now()))
+	# In a networked game the natural walls are the server's props (ForcedDustWall, age0 0), read below with the
+	# called-in ones; offline they are drawn here.
+	var out := [] if networked() else computed_walls_at(planet, lonlat, t)
 	_mutex.lock()
-	if _wall_sources.size() >= KEPT_MAX:
-		_wall_sources.clear()
-	var out := WeatherRelief.walls_near(profile, lonlat, t, sun.x,
-			func(lon: float, lat: float) -> Dictionary: return relief_at(data, lon, lat), _wall_sources, air)
 	var forced := _forced
 	_mutex.unlock()
 	var reach := WeatherRelief.WALL_CELL_M * WeatherRelief.WALL_REACH_CELLS
@@ -407,6 +453,26 @@ func walls_at(planet: Planet, lonlat: Vector2, t: float) -> Array:
 		if not wall.is_empty() and WeatherRelief.offset_m(lonlat, Vector2(wall["lon"], wall["lat"]), profile.radius_m).length() \
 				<= reach + float(wall["length_m"]) * 0.5:
 			out.append(wall)
+	return out
+
+
+## The natural walls the relief and the day draw that may reach [param lonlat] of [param planet] at [param t]
+## (WeatherRelief.walls_near), whether networked or not: what the server's WeatherSeeder makes props of, and the
+## walls offline. A later [param t] is a forecast: the sun has turned on by then (the solar hour the walls are drawn
+## at), the service's air the walls run in is taken as it is now. [param hours_ahead]: the solar hour moved on by
+## so many hours on top (the server's `[debug] wall_hour` test switch, WeatherSeeder), 0 in play.
+func computed_walls_at(planet: Planet, lonlat: Vector2, t: float, hours_ahead: float = 0.0) -> Array:
+	var data: PlanetData = planet.planet_data
+	var sun := sun_over(planet)
+	# The star stands over the longitude the planet's turn has brought under it: westward as the hours pass.
+	sun.x -= (t - now()) / maxf(profile.rotation_period_s, 1.0) * 360.0 + hours_ahead * 15.0
+	var air := _air_of(systems(planet), fresh_field(planet, now()))
+	_mutex.lock()
+	if _wall_sources.size() >= KEPT_MAX:
+		_wall_sources.clear()
+	var out := WeatherRelief.walls_near(profile, lonlat, t, sun.x,
+			func(lon: float, lat: float) -> Dictionary: return relief_at(data, lon, lat), _wall_sources, air)
+	_mutex.unlock()
 	return out
 
 
