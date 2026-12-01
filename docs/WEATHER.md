@@ -145,6 +145,11 @@ et pendant, pour un mur comme pour une tempête (`village-storm-siren.ogg`).
   (`WeatherSystem.state_at`, leurs images clés) dont la poussière y dépasse 1,5 (le seuil où un mur ne tombe
   plus). Le champ du modèle n'est pas lu pour les tempêtes : son épaisseur optique compte toute la colonne,
   mer de poussière comprise, et la sirène hurlerait en permanence dans les bassins.
+- **Le soleil du serveur** : la planète ne tourne pas sur le serveur (physique), mais il situe le soleil
+  d'après la planète telle que les clients la placent à cette heure (`Planet.global_transform_at`,
+  `ClimateWeather.star_lonlat`). Avant, son soleil était figé : chaque village y vivait une heure solaire
+  éternelle, les murs naturels (nés en fin d'après-midi, heure solaire locale) n'étaient pas ceux des
+  joueurs, et l'alerte ne sonnait pas pour eux (préprod, 1er décembre 2026).
 - **Rythme** : arrivée prévue dans les 10 min = une sonnerie par minute (`warning`) ; sur le village = en
   boucle (`during`) ; puis arrêt (`off`). Monter est immédiat, descendre attend 60 s (pas de clignotement).
 - **Réseau** : `alarm` et `alarm_since` (heure de référence du début) sur le canal zone 6 du village, écrits

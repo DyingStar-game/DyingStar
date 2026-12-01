@@ -448,9 +448,18 @@ static func dev_clock_offset() -> float:
 
 
 ## Where [param planet]'s star stands overhead, (longitude, latitude) in degrees; the latitude is the
-## star's declination. (0, 0) without a planet or a star.
+## star's declination. (0, 0) without a planet or a star. On the dedicated server, where the planet never turns,
+## the planet as the clients have it now (Planet.global_transform_at): the walls, the devils and the village alarm
+## the server runs see the same sun as the players.
 static func star_lonlat(planet: Planet) -> Vector2:
 	var sun: Node3D = planet.star() if planet != null and planet.is_inside_tree() else null
 	if sun == null:
 		return Vector2.ZERO
-	return HEALPix.vec2lonlat(planet.global_transform.basis.inverse() * (sun.global_position - planet.global_position))
+	return star_lonlat_from(planet.global_transform_at(now()) if OS.has_feature("dedicated_server")
+			else planet.global_transform, sun.global_position)
+
+
+## Where a star at [param star_world] stands over a planet placed at [param planet_xf] (world): (longitude,
+## latitude) in degrees. Subtracted before turning, exact at astronomic coordinates. Pure.
+static func star_lonlat_from(planet_xf: Transform3D, star_world: Vector3) -> Vector2:
+	return HEALPix.vec2lonlat(planet_xf.basis.inverse() * (star_world - planet_xf.origin))
