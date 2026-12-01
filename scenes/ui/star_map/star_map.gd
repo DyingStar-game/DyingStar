@@ -263,6 +263,15 @@ const NAME_LIFT: float = 1.25
 ## key, which is always a scene basename.
 const STAR_KEY: String = "__star__"
 const PLAYER_KEY: String = "__player__"
+## SandBox's journey since its orbit was set going (StarMapVoyage): the covered stretch of its ring, in
+## the brand yellow so it reads over every other curve, and how often the stretch is drawn again (it
+## grows 35 km a second, nothing a chart can show frame by frame).
+const VOYAGE_COLOR := Color(1.0, 0.729, 0.031)
+const VOYAGE_REBUILD_S: float = 10.0
+## The departure caption: above its dot, and a little smaller than a body's name.
+const VOYAGE_LABEL_PIXEL: float = 0.0004
+const VOYAGE_DOT_PIXEL: float = 0.001
+const VOYAGE_LABEL_OFFSET := Vector2(0.0, 70.0)
 ## The starry sky, generated rather than painted. The menu artwork it replaces had to be dimmed to 18%
 ## before the orbit rings could be read over its nebulae, and it still sat flat behind the view — it was
 ## a wallpaper. This is the SAME generator the game's own sky uses
@@ -321,6 +330,14 @@ var _hints: PlayHintsPanel
 ## One entry per body: {sphere, orbit, live, radius_m, spin_hours, tilt_deg}. `orbit` places it when
 ## it has elements; `live` when it does not (a moon, positioned by the network).
 var _bodies: Array[Dictionary] = []
+## SandBox's journey (_add_voyage): the measure, the body it follows, and what draws it. Null / -1 when
+## the body is not on the chart. The nodes live under _world_root and go with each rebuild.
+var _voyage: StarMapVoyage = null
+var _voyage_body: int = -1
+var _voyage_arc: MeshInstance3D = null
+var _voyage_dot: Label3D = null
+var _voyage_label: Label3D = null
+var _voyage_arc_at: float = -INF
 ## Where the camera is, what it follows, and how close it may get — plus the rules for all three.
 ## Split out so those rules can be exercised without a viewport; see [StarMapCamera].
 var _cam: StarMapCamera = StarMapCamera.new()
@@ -1205,6 +1222,11 @@ func _rebuild() -> void:
 	# With them, the marker's circle — freed with the world it was drawn in, and built again with the
 	# next marker (_ensure_mission_ring). The reference must not outlive the node.
 	_mission_ring = null
+	_voyage = null
+	_voyage_body = -1
+	_voyage_arc = null
+	_voyage_dot = null
+	_voyage_label = null
 	_bodies.clear()
 	_cam.focus = -1  # re-resolved from the key at the end, once the bodies exist again
 	# Hover is not re-resolved: it points into the list being thrown away, and would enlarge whatever now
@@ -1257,6 +1279,7 @@ func _rebuild() -> void:
 				+ float(props.get("orbit_apoapsis_au", 0.0)))
 
 	_add_stations(index_of, props_of)
+	_add_voyage(index_of)
 
 	# Bodies with no elements of their own — the moons. They keep a network offset, so they can only
 	# be drawn when they are actually loaded, and their position is read live.
@@ -1466,6 +1489,72 @@ func _add_stations(index_of: Dictionary, props_of: Dictionary) -> void:
 		entry["altitude_m"] = site.altitude_above(body_props)
 		entry["poi"] = poi
 		_iconify(entry, StarMapPoiLayer.ICONS.icon_for(poi), tint)
+
+
+## SandBox's journey since its orbit was set going: a dot where it was on 2026-06-13 with its caption
+## (date, kilometres travelled, turns), and the stretch of its ring covered since, in the brand yellow.
+## Placed and refreshed by [method _refresh_voyage].
+func _add_voyage(index_of: Dictionary) -> void:
+	if not index_of.has(StarMapVoyage.BODY_KEY):
+		return
+	_voyage_body = int(index_of[StarMapVoyage.BODY_KEY])
+	_voyage = StarMapVoyage.new(_bodies[_voyage_body]["orbit"])
+	_voyage_arc = MeshInstance3D.new()
+	_voyage_arc.material_override = _flat_material(VOYAGE_COLOR)
+	_world_root.add_child(_voyage_arc)
+	_voyage_dot = _voyage_label3d("•", VOYAGE_DOT_PIXEL)
+	_voyage_label = _voyage_label3d("", VOYAGE_LABEL_PIXEL)
+	_voyage_label.offset = VOYAGE_LABEL_OFFSET
+	_voyage_arc_at = -INF
+
+
+## A caption of the journey: on screen at a constant size, over everything, like a body's name.
+func _voyage_label3d(text: String, pixel: float) -> Label3D:
+	var label := Label3D.new()
+	label.text = text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = pixel
+	label.modulate = VOYAGE_COLOR
+	label.outline_size = 10
+	label.outline_modulate = Color(0, 0, 0, 0.9)
+	_world_root.add_child(label)
+	return label
+
+
+## Shown with SandBox's ring (it fades with the others), the arc drawn again every VOYAGE_REBUILD_S of
+## clock, the caption every frame: the kilometres run at 35 km/s.
+func _refresh_voyage(t: float) -> void:
+	if _voyage == null or not is_instance_valid(_voyage_arc):
+		return
+	var entry: Dictionary = _bodies[_voyage_body]
+	var ring: MeshInstance3D = entry["ring"]
+	var shown: bool = is_instance_valid(ring) and ring.visible
+	_voyage_arc.visible = shown
+	_voyage_dot.visible = shown
+	_voyage_label.visible = shown
+	if not shown:
+		return
+	if absf(t - _voyage_arc_at) >= VOYAGE_REBUILD_S:
+		_voyage_arc_at = t
+		var points := PackedVector3Array()
+		for p: Vector3 in _voyage.arc_points(t):
+			points.append(p * UNITS_PER_METRE)
+		_voyage_arc.mesh = _line_mesh(points, VOYAGE_COLOR) if points.size() >= 2 else null
+	var centre: Vector3 = entry["ring_centre"] - _shift
+	_voyage_arc.position = centre
+	_voyage_dot.position = centre + _voyage.start_position() * UNITS_PER_METRE
+	_voyage_label.position = _voyage_dot.position
+	_voyage_label.text = voyage_caption(_voyage.travelled_m(t), _voyage.turns(t), TranslationServer.get_locale())
+
+
+## The journey's caption: the departure, then "<km> km travelled · <turns> orbit(s)" in [param locale].
+func voyage_caption(metres: float, turns_done: float, locale: String) -> String:
+	var key: String = "%%MAP_VOYAGE_TRAVELLED_MANY" if StarMapVoyage.turns_plural(turns_done, locale) \
+			else "%%MAP_VOYAGE_TRAVELLED"
+	return "%s\n%s" % [tr("%%MAP_VOYAGE_START"),
+			tr(key) % [Globals.format_thousands(metres / 1000.0), StarMapVoyage.decimal_text(turns_done, locale)]]
 
 
 ## Draw [param entry] as [param icon] rather than a sphere. The sphere node stays — it is what the chart
@@ -1714,6 +1803,7 @@ func _process(delta: float) -> void:
 	_refresh_lighting()
 	_refresh_points_of_interest()
 	_refresh_rings()
+	_refresh_voyage(t)  # after the rings: it shows with SandBox's
 	_refresh_stations()  # after the rings: it has the last word on a station's ring
 	_refresh_plane()
 	_refresh_halo()
