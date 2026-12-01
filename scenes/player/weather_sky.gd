@@ -118,6 +118,13 @@ var _readers: Dictionary = {}  # DustGround or &"eye" -> [CaveGround (null: the 
 var _far_scroll: Vector3 = Vector3.ZERO
 ## client.ini debug_no_dust_layer: the layer off (its cost and its look).
 var _no_dust_layer: bool = ClientConfig.get_bool("debug_no_dust_layer", false)
+## client.ini `debug_storm_tau=<optical depth>`: a storm's dust at the eye whatever the weather (-1: the
+## weather's), to look at the world in a storm on a stack whose weather is calm. This client only: the server's
+## weather, the alarms and the forces are untouched.
+var _debug_storm_tau: float = ClientConfig.get_float("debug_storm_tau", -1.0)
+## The mean wind of that storm (m/s): the one blowing on preprod's 2-km storm of 2026-12-01.
+const DEBUG_STORM_WIND_M_S := 30.0
+var _debug_storm_said: bool = false
 
 
 ## Read the weather at [param observer_world_pos] on [param planet] (every REFRESH_S) and set the
@@ -137,6 +144,14 @@ func update(renderer: AtmosphereRenderer, planet: Planet, observer_world_pos: Ve
 		return
 	_last_read_at = now
 	var sample: Dictionary = planet.weather_at(observer_world_pos)
+	if _debug_storm_tau >= 0.0:
+		sample = sample.duplicate()
+		sample["dust_tau"] = _debug_storm_tau
+		# A storm blows: the sand it lifts is most of what closes the horizon (2 km on preprod, 30 m/s).
+		sample["wind_mean_speed_m_s"] = maxf(float(sample.get("wind_mean_speed_m_s", 0.0)), DEBUG_STORM_WIND_M_S)
+		if not _debug_storm_said:
+			_debug_storm_said = true
+			print("[WeatherSky] !! debug_storm_tau=%s -- a storm drawn at the eye, not the weather's." % _debug_storm_tau)
 	# The MEAN wind lifts the layer, not the gust at the eye: a gust is a few hundred metres across, and
 	# taken for the whole layer (1 km near, 6 km far) it swelled and shrank the band of dust on the
 	# horizon every ~20 s while the wind hovered at the lift threshold (2026-11-25). The gusts show in

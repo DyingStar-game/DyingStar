@@ -20,6 +20,13 @@
 // light scattered between the hairs.
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick_ggx;
+// The air and the wind's dust between the eye and the hair (air_between, its uniforms copied by
+// AtmosphereRenderer.share_air), laid through FOG: hair is see-through and writes no depth at its edges, so the
+// aerial pass hazed the ground behind it and none of it -- a bright halo round every head in a storm.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
 
@@ -244,6 +251,12 @@ void vertex() {
 }
 
 void fragment() {
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), length(VERTEX),
+			air_light, air_t);
+	float air_cover = 1.0 - dot(air_t, vec3(1.0 / 3.0));
+	FOG = vec4(air_cover > 1e-4 ? air_light / air_cover : vec3(0.0), air_cover);
 	float ident = COLOR.g;
 	// A shorter cut: every hair ends near the kept length, none at quite the same place.
 	float length_kept = mix(hair_look.x, hair_look.y, is_beard);

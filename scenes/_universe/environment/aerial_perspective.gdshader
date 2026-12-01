@@ -15,58 +15,14 @@ render_mode blend_mix, depth_test_disabled, depth_draw_never, cull_disabled, uns
 #include "res://scenes/_universe/environment/dust_sea_mie.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_sea.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 
-// The march of the air, precomputed for the frame in a grid on the camera (aerial_perspective_lut.gdshader,
-// filled by AtmosphereRenderer): out to aerial_lut_distance a pixel reads it, past it the pixel marches as
-// before. 0 = no table, every pixel marches (debug_no_aerial_lut). The grid's shape is the table's.
-uniform sampler2D aerial_lut : filter_linear, repeat_disable;
-uniform float aerial_lut_distance = 0.0;
-uniform ivec2 lut_tiles = ivec2(32, 18);
-uniform int lut_slices = 32;
-// VR (AtmosphereRenderer in XRMode): the table is laid on the HEAD's frustum, wide enough for both eyes,
-// and each eye reads it by its pixel's direction, not by its screen position, which is the eye's own.
-// lut_tan and lut_view_basis are the table's (aerial_perspective_lut.gdshader). Off on a flat screen.
-uniform bool lut_by_direction = false;
-uniform vec2 lut_tan = vec2(1.0);
-uniform mat3 lut_view_basis = mat3(1.0);
-// Share of the sky over the camera (AtmosphereRenderer.set_underground): 1 in the open, 0 down a mine. The light
-// the air scatters in (and the wind's dust) is the sun's and the sky's: none reaches the bottom of a shaft, where it
-// would light the far end of the shaft like daylight. The air still dims what lies behind it.
-uniform float open_sky : hint_range(0.0, 1.0) = 1.0;
 // The dust sea's probe (DustSeaProbe): 0 the picture; 1 which branch each pixel took (red terrain, blue sky),
 // as bright as the sea lets through; 2 the sea's light alone, over black.
 uniform int sea_debug = 0;
-
-
-// One band of the table (0 in-scattered light, 1 transmittance) at [slice], where the pixel is. The cell
-// is clamped inside its slice: the filter must not reach into the next one, a whole other distance.
-vec3 aerial_lut_read(vec2 screen_uv, int slice, int band) {
-	vec2 cell = clamp(screen_uv * vec2(lut_tiles), vec2(0.5), vec2(lut_tiles) - 0.5);
-	vec2 size = vec2(float(lut_tiles.x * lut_slices), float(lut_tiles.y * 2));
-	vec2 at = vec2(float(slice * lut_tiles.x), float(band * lut_tiles.y)) + cell;
-	return textureLod(aerial_lut, at / size, 0.0).rgb;
-}
-
-
-// The air between the eye and [distance] along the pixel's ray, from the table: between the two slices
-// around it (slice s ends at aerial_lut_distance * ((s + 1) / lut_slices)^2), the eye before the first.
-void aerial_lut_at(vec2 screen_uv, float distance, out vec3 air, out vec3 transmittance) {
-	float f = sqrt(distance / aerial_lut_distance) * float(lut_slices) - 1.0;
-	int s0 = int(floor(f));
-	float w = f - floor(f);
-	vec3 air0 = vec3(0.0);
-	vec3 t0 = vec3(1.0);
-	if (s0 >= 0) {
-		air0 = aerial_lut_read(screen_uv, s0, 0);
-		t0 = aerial_lut_read(screen_uv, s0, 1);
-	}
-	int s1 = min(s0 + 1, lut_slices - 1);
-	air = mix(air0, aerial_lut_read(screen_uv, s1, 0), w);
-	transmittance = mix(t0, aerial_lut_read(screen_uv, s1, 1), w);
-}
 
 
 // Full-screen triangle-of-a-quad: the mesh's own transform is ignored and the vertices are written
@@ -112,17 +68,7 @@ void fragment() {
 
 		vec3 transmittance;
 		vec3 air;
-		if (distance_to_surface < aerial_lut_distance) {
-			vec2 lut_uv = SCREEN_UV;
-			if (lut_by_direction) {
-				vec3 head = transpose(lut_view_basis) * world_dir;
-				vec2 slope = head.xy / max(-head.z, 1e-4);
-				lut_uv = vec2(slope.x / lut_tan.x * 0.5 + 0.5, 0.5 - slope.y / lut_tan.y * 0.5);
-			}
-			aerial_lut_at(lut_uv, distance_to_surface, air, transmittance);
-		} else {
-			air = scatter(vec3(0.0), world_dir, distance_to_surface, view_steps, light_steps, transmittance);
-		}
+		air_alone(SCREEN_UV, world_dir, distance_to_surface, air, transmittance);  // air_between.gdshaderinc
 
 		// What the surface sent us, dimmed by the air it crossed, plus what that air scattered in; the
 		// dust sea between the eye and the surface over that (dust_sea.gdshaderinc, DustSea); the wind's

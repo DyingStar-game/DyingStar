@@ -11,6 +11,13 @@ shader_type spatial;
 // ray stops at what the scene has already drawn (depth_texture).
 render_mode blend_mix, cull_front, depth_test_disabled, depth_draw_never, shadows_disabled, unshaded;
 #include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
+// The air and the wind's dust between the eye and this effect, as the aerial pass lays them over the ground
+// behind it (air_between, its uniforms copied by AtmosphereRenderer.share_air): in a storm it fades with the
+// land instead of standing out crisp and bright.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 uniform sampler3D billows : repeat_enable, filter_linear;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest, repeat_disable;
@@ -253,6 +260,8 @@ void fragment() {
 	vec3 colour = tint;
 	vec3 light_here = vec3(light);
 	float sparked = 0.0;
+	// The distance the dust is seen at: its steps' distances, weighted by what each one shows.
+	float seen_m = 0.0;
 	float t = t_in + jitter * span;
 	int dense = 0;
 	float sunlit = 1.0;
@@ -297,6 +306,7 @@ void fragment() {
 			float taken = (1.0 - exp(-d * thick * stride_m * stride)) * sea_fog(ray_m * t, (u.y + 0.5) * size.y + bottom_m);
 			lit += colour * light_here * (through * taken);
 			sparked += through * taken * flash;
+			seen_m += through * taken * ray_m * t;
 			through *= 1.0 - taken;
 			if (through < 0.01) {
 				break;
@@ -305,6 +315,11 @@ void fragment() {
 	}
 	float cover = 1.0 - through;
 	ALBEDO = (lit + spark_glow_colour * sparked * spark_power) / max(cover, 0.001);
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz),
+			seen_m / max(cover, 0.001), air_light, air_t);
+	ALBEDO = ALBEDO * air_t + air_light;
 	// A body the march found nearly opaque is opaque: the sky behind holds the star's disc, thousands of
 	// times brighter than the dust, and the last few percent let it shine through a wall kilometres deep
 	// (2026-11-25). The soft edges, where the dust is thin, keep their gradient.

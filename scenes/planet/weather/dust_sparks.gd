@@ -79,6 +79,7 @@ func setup(box: Node3D, material: ShaderMaterial, noise: Texture2D) -> void:
 	bolt_material.shader = BOLT_SHADER
 	bolt_material.set_shader_parameter("noise", noise)
 	bolt_material.render_priority = 1  # over the wall's volume
+	AtmosphereRenderer.share_air(bolt_material)  # the air and the storm's dust dim the arcs
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	for k in COUNT:
