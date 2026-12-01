@@ -336,6 +336,50 @@ def main():
     assert abs(_published(name, "roughness").mean() - (_pixels(bpy.data.images["roughness_2"]).mean() + 0.1)) < 0.05
     _round_trip(manifest, extractor, builder)
 
+    # 9i. Relief made by nodes is baked into the normal map: here a Bump node on a procedural texture, with no
+    # image anywhere, at the size chosen in the panel.
+    name = "mat_metal_grainy_paint"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.5, 0.0, 0.0, 1.0)
+    grain = tree.nodes.new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = 40.0
+    bump = tree.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.5
+    bump.inputs["Distance"].default_value = 0.005
+    tree.links.new(grain.outputs[0], bump.inputs["Height"])
+    tree.links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+    found = extractor.extract(material)
+    assert sorted(found.bake) == ["normal"] and not found.images, (found.bake, found.images)
+    material.dyingstar.bake_size = "512"
+    node_count = len(tree.nodes)
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"normal": "tex_metal_grainy_paint_normal.png"}, manifest["maps"]
+    _borrowed_nothing(tree, node_count)
+    relief = _published(name, "normal")
+    assert len(relief) == 512 * 512, "baked at the size chosen in the panel, not %d pixels" % len(relief)
+    assert relief[:, 2].min() > 0.5, "a tangent-space normal map points out of the surface"
+    assert abs(relief[:, 0].mean() - 0.5) < 0.02 and relief[:, 0].std() > 0.01, "and holds the grain"
+    _round_trip(manifest, extractor, builder)
+
+    # 9j. A height map bumped the way the library's own builder wires it (a Bump node left as it comes) is still a
+    # height map; with a strength set by hand it is relief only a bake can say. The Material Output's
+    # Displacement is not read: a normal bake does not see it.
+    name = "mat_metal_height_mapped"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1.0)
+    bump = tree.nodes.new("ShaderNodeBump")
+    tree.links.new(_texture(tree, _image("height_map", False)).outputs["Color"], bump.inputs["Height"])
+    tree.links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+    found = extractor.extract(material)
+    assert sorted(found.images) == ["height"] and not found.bake, (found.images, found.bake)
+    displacement = tree.nodes.new("ShaderNodeDisplacement")
+    tree.links.new(_texture(tree, _image("emboss_height", False)).outputs["Color"], displacement.inputs["Height"])
+    output = next(node for node in tree.nodes if node.bl_idname == "ShaderNodeOutputMaterial")
+    tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
+    assert not extractor.extract(material).bake, "the Displacement output asks for no bake"
+    bump.inputs["Strength"].default_value = 0.3
+    assert sorted(extractor.extract(material).bake) == ["normal"], "a strength set by hand is node work"
+
     # 9b. The roughness and metallic set by hand travel as numbers; under a map, the map does.
     name = "mat_glass_screen_off"
     material, tree, principled = _material(obj, name)

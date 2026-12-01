@@ -29,6 +29,17 @@ ALPHA_MODE_ITEMS = (
 )
 
 
+# The size node work is baked at. AUTO follows the textures the material reads;
+# a fully procedural material reads none and needs the artist to say.
+BAKE_SIZE_ITEMS = (
+    ("AUTO", "Auto", "The size of the largest image the material reads, 1024 when it reads none"),
+    ("512", "512", "512 x 512"),
+    ("1024", "1024", "1024 x 1024"),
+    ("2048", "2048", "2048 x 2048"),
+    ("4096", "4096", "4096 x 4096: fine procedural grain, at the cost of a heavy map"),
+)
+
+
 class DYINGSTAR_MaterialTag(bpy.types.PropertyGroup):
     """One tag entry. A collection is the only way to store a list in Blender."""
 
@@ -96,6 +107,13 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
         default=0.5,
         min=0.0,
         max=1.0,
+    )
+
+    bake_size: bpy.props.EnumProperty(
+        name="Bake size",
+        description="Size, in pixels, of the maps baked from the nodes at export",
+        items=BAKE_SIZE_ITEMS,
+        default="AUTO",
     )
 
     # Set once the handler has pre-filled this material, so the artist's own
