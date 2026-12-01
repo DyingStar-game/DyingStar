@@ -61,3 +61,4 @@ it names under **In the code** still exist.
 | [0028](0028-one-user-per-screen-the-others-watch.md) | One player uses a world screen at a time; the others watch it through the view contract. |
 | [0029](0029-four-hardware-tiers-each-mapped-to-a-preset.md) | Four hardware tiers (Minimum to Ultra, NVIDIA and AMD), each mapped to a `GpuTier` preset; a feature enters a tier with a bench figure. |
 | [0030](0030-tone-map-with-agx.md) | The game and every view of its assets tone map with AgX; brightness is tuned, the curve is not switched. |
+| [0031](0031-characters-stand-between-160-and-190-cm.md) | Every character stands between 1.60 m and 1.90 m; anything sized for a person is sized for that range. |
