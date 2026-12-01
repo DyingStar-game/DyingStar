@@ -1,0 +1,499 @@
+@tool
+extends VBoxContainer
+
+## Asset TurnTable: the DyingStar plugin's main screen to inspect and validate a 3D asset before it enters the
+## game. Opened from the asset library ("Open in TurnTable") or from its own tab; it shows one model or 3D
+## scene on a turntable, with guides, and lets the reader turn, frame and look at it from named views.
+##
+## This node only puts the parts together and loads the asset; each part is its own file:
+##   turntable_stage.gd    the 3D view (the library's stage, with a turntable)
+##   turntable_camera.gd   mouse and keys on the view
+##   turntable_gizmos.gd   grid, axes, bounding box, pivot, dimensions
+##   asset_browser.gd      the library's models, to go from one to the next
+##   asset_report.gd       what the asset is made of (pure)
+##   inspector_panel.gd    that report, in tabs
+##   turntable_view_modes.gd  wireframe, normals, faces, materials, UV checker… on the copy only
+##   turntable_lighting.gd the game's sky and sun (scenes/common/game_look.gd), and inspection lightings
+##   quality_rules.gd / quality_check.gd / quality_panel.gd  the automatic check and its "Quality" tab
+##   review_store.gd / review_panel.gd / turntable_capture.gd  the validation record, its bar and captures
+##
+## Nothing is ever written to the asset: it is loaded like the library loads a preview (on a thread, its
+## scripts taken off, asset_thumbnailer.gd), and a load that froze the editor once is never tried again.
+
+const Stage := preload("res://addons/dyingstar/turntable/turntable_stage.gd")
+const Gizmos := preload("res://addons/dyingstar/turntable/turntable_gizmos.gd")
+const CameraInput := preload("res://addons/dyingstar/turntable/turntable_camera.gd")
+const Browser := preload("res://addons/dyingstar/turntable/asset_browser.gd")
+const Loader := preload("res://addons/dyingstar/asset_library/asset_thumbnailer.gd")
+const Units := preload("res://addons/dyingstar/turntable/turntable_units.gd")
+const Report := preload("res://addons/dyingstar/turntable/asset_report.gd")
+const ViewModes := preload("res://addons/dyingstar/turntable/turntable_view_modes.gd")
+const Inspector := preload("res://addons/dyingstar/turntable/inspector_panel.gd")
+const Lighting := preload("res://addons/dyingstar/turntable/turntable_lighting.gd")
+const Rules := preload("res://addons/dyingstar/turntable/quality_rules.gd")
+const Check := preload("res://addons/dyingstar/turntable/quality_check.gd")
+const QualityPanel := preload("res://addons/dyingstar/turntable/quality_panel.gd")
+const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
+const ReviewPanel := preload("res://addons/dyingstar/turntable/review_panel.gd")
+const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
+const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
+
+## An asset was put on the turntable (its path), or the turntable emptied ("").
+signal asset_opened(path: String)
+
+## Backgrounds behind the asset: name, colour, whether the game lighting's sky shows instead. The grey is an 18 %
+## grey card.
+const BACKGROUNDS := [
+	["Backdrop: game sky", Color(0.08, 0.078, 0.075), true],
+	["Backdrop: dark", Color(0.08, 0.078, 0.075), false],
+	["Backdrop: grey card (18 %)", Color(0.46, 0.46, 0.46), false],
+	["Backdrop: white", Color(0.82, 0.82, 0.82), false],
+]
+## The turntable's speed range, degrees per second (negative: the other way).
+const MAX_SPIN_DEG := 120.0
+
+## Returns the library's model and scene entries (handed in by the plugin).
+var library_entries: Callable:
+	set(value):
+		library_entries = value
+		if _browser != null:
+			_browser.provider = value
+
+var _path := ""
+var _stage: Stage
+var _view: SubViewportContainer
+var _gizmos: Gizmos
+var _browser: Browser
+var _loader: Loader
+var _title: Label
+var _status: Label
+var _spin: Button
+var _spin_speed: HSlider
+var _guides: MenuButton
+var _modes: ViewModes
+var _mode_picker: OptionButton
+var _inspector: Inspector
+var _lighting: Lighting
+var _sun_row: Array[Control] = []
+var _quality: QualityPanel
+var _review: ReviewPanel
+## The asset's report (asset_report.read), {} with nothing on show.
+var _report: Dictionary = {}
+## The quality check's issues for the asset on show.
+var _issues: Array = []
+## The asset's validation record (review_store.gd), {} with nothing on show.
+var _record: Dictionary = {}
+## Who records decisions here (git's user name, else the system's), read once.
+var _author := ""
+
+
+func _ready() -> void:
+	if get_child_count() > 0:
+		return
+	name = "TurnTable"
+	# The editor would translate a few words of our own and leave the rest: the tool stays in English like the
+	# rest of the plugin.
+	auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	size_flags_vertical = Control.SIZE_EXPAND_FILL
+	size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_loader = Loader.new()
+	add_child(_loader)
+	_build()
+
+
+## Put the model or 3D scene at [param path] on the turntable.
+func open(path: String) -> void:
+	_path = path
+	_browser.set_current(path)
+	_title.text = path.get_file()
+	_title.tooltip_text = path
+	_say("Loading %s…" % path.get_file())
+	var node: Node3D = await _loader.stage_node(path)
+	if _path != path:  # another asset was asked for meanwhile
+		if node != null:
+			node.free()
+		_loader.settle(path)
+		return
+	if node == null:
+		_stage.clear()
+		_say("%s cannot be shown: not a 3D model or scene, too large, or it stopped the editor once." % path)
+		asset_opened.emit("")
+		return
+	_stage.show_node(node)
+	_loader.settle(path)
+	_say(Units.UNIT_NOTE)
+	asset_opened.emit(path)
+
+
+## The asset on show, or "".
+func current_path() -> String:
+	return _path
+
+
+## What the asset on show is made of (asset_report.read), {} with nothing on show.
+func report() -> Dictionary:
+	return _report
+
+
+func _build() -> void:
+	# The view first: the toolbar's view modes and the inspector's swatches read what it builds.
+	var view := _build_view()
+	add_child(_build_toolbar())
+	add_child(_build_lighting_bar())
+	var columns := HSplitContainer.new()
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(columns)
+	_browser = Browser.new()
+	_browser.provider = library_entries
+	_browser.asset_chosen.connect(open)
+	columns.add_child(_browser)
+	var right := HSplitContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_child(view)
+	_inspector = Inspector.new()
+	_inspector.colour_of = _modes.colour_of
+	_inspector.material_picked.connect(func(material: Material) -> void: _modes.pick_material(material))
+	right.add_child(_inspector)
+	_quality = QualityPanel.new()
+	_quality.rules_file_requested.connect(_write_rules_file)
+	_inspector.tabs().add_child(_quality)
+	columns.add_child(right)
+	_review = ReviewPanel.new()
+	_review.decision_requested.connect(_on_decision)
+	_review.comment_requested.connect(_on_comment)
+	_review.capture_requested.connect(_on_capture)
+	_review.shot_opened.connect(func(path: String) -> void: OS.shell_open(ProjectSettings.globalize_path(path)))
+	add_child(_review)
+	_status = Label.new()
+	_status.modulate.a = 0.7
+	_status.text = "Pick a model in the list, or use \"Open in TurnTable\" in the asset library."
+	add_child(_status)
+
+
+func _build_view() -> Control:
+	_view = SubViewportContainer.new()
+	_view.stretch = true
+	_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_view.focus_mode = Control.FOCUS_CLICK
+	_view.mouse_default_cursor_shape = Control.CURSOR_DRAG
+	_view.gui_input.connect(_on_view_input)
+	_stage = Stage.new()
+	_stage.msaa_3d = Viewport.MSAA_4X
+	_view.add_child(_stage)
+	_gizmos = Gizmos.new()
+	_stage.add_child(_gizmos)
+	_gizmos.attach_to(_stage.table())
+	_modes = ViewModes.new(_stage)
+	_lighting = Lighting.new(_stage)
+	_lighting.set_backdrop(BACKGROUNDS[0][1], BACKGROUNDS[0][2])
+	_stage.asset_shown.connect(_on_asset_shown)
+	_stage.asset_cleared.connect(_on_asset_cleared)
+	var hint := Label.new()
+	hint.text = CameraInput.HINT
+	hint.modulate.a = 0.55
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 8)
+	_view.add_child(hint)
+	return _view
+
+
+func _build_toolbar() -> Control:
+	var bar := HBoxContainer.new()
+	_title = Label.new()
+	_title.text = "No asset"
+	_title.custom_minimum_size.x = 220 * _scale()
+	_title.clip_text = true
+	bar.add_child(_title)
+	bar.add_child(VSeparator.new())
+	_spin = Button.new()
+	_spin.toggle_mode = true
+	_spin.text = "Turn"
+	_spin.tooltip_text = "Turn the asset on the turntable (the light stays)."
+	_spin.icon = _icon(&"Play")
+	_spin.toggled.connect(func(on: bool) -> void:
+		_stage.spinning = on
+		_spin.icon = _icon(&"Pause" if on else &"Play"))
+	bar.add_child(_spin)
+	_spin_speed = HSlider.new()
+	_spin_speed.min_value = -MAX_SPIN_DEG
+	_spin_speed.max_value = MAX_SPIN_DEG
+	_spin_speed.step = 5.0
+	_spin_speed.value = Stage.DEFAULT_SPIN_DEG
+	_spin_speed.custom_minimum_size.x = 110 * _scale()
+	_spin_speed.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_spin_speed.tooltip_text = "Turntable speed, degrees per second (left: the other way)."
+	_spin_speed.value_changed.connect(func(value: float) -> void: _stage.spin_speed_deg = value)
+	bar.add_child(_spin_speed)
+	var reset := Button.new()
+	reset.text = "0°"
+	reset.tooltip_text = "Put the turntable back at its start."
+	reset.pressed.connect(func() -> void: _stage.set_angle(0.0))
+	bar.add_child(reset)
+	bar.add_child(VSeparator.new())
+	for view: Array in [[&"front", "Front"], [&"right", "Side"], [&"top", "Top"], [&"three_quarter", "3/4"]]:
+		var button := Button.new()
+		button.text = view[1]
+		button.flat = true
+		button.pressed.connect(_stage_look.bind(view[0]))
+		bar.add_child(button)
+	var frame := Button.new()
+	frame.text = "Frame"
+	frame.icon = _icon(&"ZoomReset")
+	frame.tooltip_text = "Frame the whole asset again (F)."
+	frame.pressed.connect(func() -> void: _stage.frame())
+	bar.add_child(frame)
+	bar.add_child(VSeparator.new())
+	_guides = MenuButton.new()
+	_guides.text = "Guides"
+	_guides.flat = false
+	var popup := _guides.get_popup()
+	popup.hide_on_checkable_item_selection = false
+	for guide: StringName in Gizmos.ALL:
+		popup.add_check_item(String(guide).capitalize())
+		popup.set_item_metadata(popup.item_count - 1, guide)
+	popup.about_to_popup.connect(_sync_guides_menu)
+	popup.index_pressed.connect(_on_guide_pressed)
+	bar.add_child(_guides)
+	_mode_picker = OptionButton.new()
+	for index in ViewModes.MODES.size():
+		var mode: Array = ViewModes.MODES[index]
+		_mode_picker.add_item(mode[1])
+		_mode_picker.set_item_metadata(index, mode[0])
+		_mode_picker.set_item_tooltip(index, ViewModes.HELP[mode[0]])
+	_mode_picker.tooltip_text = "How the asset is drawn: as in the game, or a technical view (nothing is written to it)."
+	_mode_picker.item_selected.connect(func(index: int) -> void:
+		_modes.set_mode(_mode_picker.get_item_metadata(index))
+		_lighting.true_colour = ViewModes.TRUE_COLOUR.has(_mode_picker.get_item_metadata(index))
+		_lighting.apply()
+		_mode_picker.tooltip_text = ViewModes.HELP[_mode_picker.get_item_metadata(index)])
+	bar.add_child(_mode_picker)
+	var background := OptionButton.new()
+	background.tooltip_text = "What stands behind the asset."
+	for entry: Array in BACKGROUNDS:
+		background.add_item(entry[0])
+	background.item_selected.connect(func(index: int) -> void:
+		_lighting.set_backdrop(BACKGROUNDS[index][1], BACKGROUNDS[index][2]))
+	bar.add_child(background)
+	return bar
+
+
+## The second row: how the asset is lit. The game's daylight first (planet, height and bearing of its star),
+## then the inspection lightings; every change rebuilds the stage's own lighting, nothing else.
+func _build_lighting_bar() -> Control:
+	var bar := HBoxContainer.new()
+	var title := Label.new()
+	title.text = "Lighting"
+	bar.add_child(title)
+	var picker := OptionButton.new()
+	for index in Lighting.MODES.size():
+		picker.add_item(Lighting.MODES[index][1])
+		picker.set_item_metadata(index, Lighting.MODES[index][0])
+		picker.set_item_tooltip(index, Lighting.MODES[index][2])
+	picker.tooltip_text = Lighting.MODES[0][2]
+	bar.add_child(picker)
+	var planet := OptionButton.new()
+	planet.tooltip_text = "Whose air the sun crosses: the planet's atmosphere profile (scenes/planet/atmospheres/)."
+	for index in Lighting.profiles().size():
+		var entry: Array = Lighting.profiles()[index]
+		planet.add_item(entry[1])
+		planet.set_item_metadata(index, entry[0])
+	planet.item_selected.connect(func(index: int) -> void: _lighting.set_profile(planet.get_item_metadata(index)))
+	bar.add_child(planet)
+	var elevation := _labelled_slider(bar, "Sun height", -10.0, 90.0, Lighting.DEFAULT_ELEVATION,
+			"Height of the star above the horizon, degrees (0: sunrise or sunset, under 0: after sunset).")
+	elevation.value_changed.connect(func(value: float) -> void:
+		_lighting.elevation_deg = value
+		_lighting.apply())
+	var azimuth := _labelled_slider(bar, "Bearing", 0.0, 360.0, Lighting.DEFAULT_AZIMUTH,
+			"Where the star stands around the asset, degrees.")
+	azimuth.value_changed.connect(func(value: float) -> void:
+		_lighting.azimuth_deg = value
+		_lighting.apply())
+	var shadows := CheckButton.new()
+	shadows.text = "Shadows"
+	shadows.button_pressed = true
+	shadows.toggled.connect(func(on: bool) -> void:
+		_lighting.shadows = on
+		_lighting.apply())
+	bar.add_child(shadows)
+	_sun_row = [planet, elevation.get_meta(&"label"), elevation, azimuth.get_meta(&"label"), azimuth]
+	picker.item_selected.connect(func(index: int) -> void:
+		_lighting.mode = picker.get_item_metadata(index)
+		picker.tooltip_text = Lighting.MODES[index][2]
+		_lighting.apply()
+		_show_sun_controls(_lighting.mode == Lighting.GAME))
+	return bar
+
+
+## The planet and the star's height and bearing only mean something for the game lighting.
+func _show_sun_controls(on: bool) -> void:
+	for control in _sun_row:
+		control.visible = on
+
+
+func _labelled_slider(bar: HBoxContainer, caption: String, low: float, high: float, start: float,
+		tip: String) -> HSlider:
+	var label := Label.new()
+	label.text = caption
+	label.tooltip_text = tip
+	label.mouse_filter = Control.MOUSE_FILTER_PASS
+	bar.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = low
+	slider.max_value = high
+	slider.step = 1.0
+	slider.value = start
+	slider.tooltip_text = tip
+	slider.custom_minimum_size.x = 120 * _scale()
+	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	slider.set_meta(&"label", label)  # shown and hidden with it
+	bar.add_child(slider)
+	return slider
+
+
+func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
+	_gizmos.fit(bounds)
+	_lighting.fit(bounds)
+	# Read first: a view mode lays its own materials on the copy, and the report must see the asset's.
+	_report = Report.read(node)
+	_modes.take(node)
+	_inspector.show_report(_report)
+	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
+	_show_issues()
+	_record = Store.load_record(_path)
+	_show_record()
+
+
+func _on_asset_cleared() -> void:
+	_modes.take(null)
+	_report = {}
+	_inspector.show_report(_report)
+	_issues = []
+	_show_issues()
+	_record = {}
+	_show_record()
+
+
+## What the report cannot know about the file: its credit and its import settings.
+func _facts(path: String) -> Dictionary:
+	var facts := {
+		"needs_credit": Catalog.needs_credit(path),
+		"credit": Catalog.credit_source(path, func(folder: String) -> PackedStringArray:
+				return DirAccess.get_files_at(folder)),
+		"generate_lods": null,
+	}
+	var settings := ConfigFile.new()
+	if settings.load(path + ".import") == OK and settings.has_section_key("params", "meshes/generate_lods"):
+		facts["generate_lods"] = bool(settings.get_value("params", "meshes/generate_lods"))
+	return facts
+
+
+func _show_issues() -> void:
+	_quality.show_issues(_issues, FileAccess.file_exists(Rules.RULES_FILE), not _report.is_empty())
+	var counts := Check.summary(_issues)
+	var tab := _inspector.tabs().get_tab_idx_from_control(_quality)
+	var flagged: int = counts["errors"] + counts["warnings"]
+	_inspector.tabs().set_tab_title(tab, "Quality (%d)" % flagged if flagged > 0 else "Quality")
+
+
+func _show_record() -> void:
+	var changed := not _record.is_empty() and Store.changed_since_decision(_record, Store.fingerprint_of(_path))
+	_review.show_record(_record, changed, Store.shots_dir(_path) if not _record.is_empty() else "")
+
+
+func _on_decision(status: StringName, text: String) -> void:
+	if _record.is_empty():
+		return
+	Store.decide(_record, status, _who(), text, _issues, Store.fingerprint_of(_path))
+	_save_record("Decision recorded: %s." % Store.status_style(status)[0])
+
+
+func _on_comment(text: String) -> void:
+	if _record.is_empty():
+		return
+	Store.comment(_record, _who(), text)
+	_save_record("Comment added.")
+
+
+func _on_capture() -> void:
+	if _record.is_empty():
+		return
+	var path := _path
+	Store.ensure_root()
+	var file_name: String = await Capture.take(_stage, _gizmos, Store.shots_dir(path))
+	if file_name == "" or path != _path:
+		_say("The capture could not be saved." if file_name == "" else "Capture saved (another asset is shown now).")
+		return
+	Store.add_shot(_record, file_name, _who())
+	_save_record("Capture saved: %s." % Store.shots_dir(path).path_join(file_name))
+
+
+func _save_record(done: String) -> void:
+	var error := Store.save(_record)
+	_say(done if error == OK else "The record could not be written (%s): %s" % [error_string(error),
+			Store.record_path(_path)])
+	_show_record()
+
+
+func _write_rules_file() -> void:
+	Store.ensure_root()
+	var file := FileAccess.open(Rules.RULES_FILE, FileAccess.WRITE)
+	if file == null:
+		_say("Cannot write %s (%s)." % [Rules.RULES_FILE, error_string(FileAccess.get_open_error())])
+		return
+	file.store_string(Rules.template() + "\n")
+	file.close()
+	_say("Written: %s. Edit it to tune the rules; the check reads it each time an asset is shown." % Rules.RULES_FILE)
+	_show_issues()
+
+
+## Who records decisions: git's user name, else the system's.
+func _who() -> String:
+	if _author == "":
+		var output: Array = []
+		if OS.execute("git", ["config", "user.name"], output) == 0 and not output.is_empty():
+			_author = String(output[0]).strip_edges()
+		if _author == "":
+			_author = OS.get_environment("USERNAME") if OS.has_environment("USERNAME") else OS.get_environment("USER")
+		if _author == "":
+			_author = "unknown"
+	return _author
+
+
+func _stage_look(view: StringName) -> void:
+	_stage.look_from(view)
+
+
+func _sync_guides_menu() -> void:
+	var popup := _guides.get_popup()
+	for index in popup.item_count:
+		popup.set_item_checked(index, _gizmos.is_shown(popup.get_item_metadata(index)))
+
+
+func _on_guide_pressed(index: int) -> void:
+	var popup := _guides.get_popup()
+	var guide: StringName = popup.get_item_metadata(index)
+	_gizmos.set_shown(guide, not _gizmos.is_shown(guide))
+	popup.set_item_checked(index, _gizmos.is_shown(guide))
+
+
+func _on_view_input(event: InputEvent) -> void:
+	if CameraInput.handle(_stage, event, _view.size.y):
+		_view.accept_event()
+
+
+func _say(text: String) -> void:
+	if _status != null:
+		_status.text = text
+
+
+func _icon(icon_name: StringName) -> Texture2D:
+	if not Engine.is_editor_hint():
+		return null
+	var theme := EditorInterface.get_editor_theme()
+	return theme.get_icon(icon_name, &"EditorIcons") if theme != null and theme.has_icon(icon_name, &"EditorIcons") else null
+
+
+func _scale() -> float:
+	return EditorInterface.get_editor_scale() if Engine.is_editor_hint() else 1.0

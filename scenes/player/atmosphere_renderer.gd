@@ -20,11 +20,13 @@ var sun: PlayerSunLight = null
 ## Size of the transmittance table, texels: the mu axis (star height) gets the resolution, the
 ## altitude axis much less. Must match TRANSMITTANCE_LUT_SIZE in atmosphere_common.gdshaderinc.
 const TRANSMITTANCE_LUT_SIZE := Vector2(256.0, 64.0)
+## The game's daylight numbers, shared with the editor's Asset TurnTable (scenes/common/game_look.gd).
+const GameLook := preload("res://scenes/common/game_look.gd")
 ## The look of the frame (apply_look): exposure before the AgX tone mapper, then saturation and contrast after
-## it (1 = unchanged).
-const LOOK_EXPOSURE := 1.45
-const LOOK_SATURATION := 0.9
-const LOOK_CONTRAST := 1.12
+## it (1 = unchanged). Set in GameLook; named here too for the readers that know them by this class.
+const LOOK_EXPOSURE := GameLook.LOOK_EXPOSURE
+const LOOK_SATURATION := GameLook.LOOK_SATURATION
+const LOOK_CONTRAST := GameLook.LOOK_CONTRAST
 ## The render lab (Alt+G), by path: a class added without a re-import is not known by its name yet.
 const RenderLabScript := preload("res://ui/render_lab/render_lab.gd")
 ## The pushed constants the table depends on. Everything else (the star, the camera, the exposure)
@@ -249,13 +251,10 @@ func _build_environment() -> void:
 ## mapper (natural highlights, Blender's default: an asset looks in game as it did in Blender), its own
 ## contrast and white left at the engine's, lifted by LOOK_EXPOSURE, then a touch more contrast and a touch
 ## less saturation after it (LOOK_CONTRAST, LOOK_SATURATION). Linear, the engine's default before, clipped every highlight at once.
-## The client.ini debug_tonemap* keys still override it, for a measurement.
+## The client.ini debug_tonemap* keys still override it, for a measurement. The body lives in GameLook, which
+## the Asset TurnTable lights assets with.
 static func apply_look(env: Environment) -> void:
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = LOOK_EXPOSURE
-	env.adjustment_enabled = true
-	env.adjustment_saturation = LOOK_SATURATION
-	env.adjustment_contrast = LOOK_CONTRAST
+	GameLook.apply_look(env)
 
 
 ## client.ini measurement switches for the look of the frame: tone mapper, exposure, white point and
@@ -875,26 +874,17 @@ func _planet_center_relative() -> Vector3:
 ## Push one body's constants into both shaders. Every value comes from the profile; nothing is
 ## invented here.
 func _push_profile(profile: AtmosphereProfile, star_direction: Vector3) -> void:
-	var values := {
+	# The air's own constants come from GameLook (shared with the Asset TurnTable); what depends on the eye,
+	# the star and the settings is added here.
+	var values := GameLook.sky_uniforms(profile)
+	values.merge({
 		"planet_center": _planet_center_relative(),
-		"planet_radius": profile.planet_radius,
-		"atmosphere_top": profile.atmosphere_top,
-		"rayleigh_beta": profile.rayleigh_beta,
-		"rayleigh_scale_height": profile.rayleigh_scale_height,
-		"mie_g": profile.mie_g,
-		"mie_albedo": profile.mie_albedo,
-		"mie_scale_height": maxf(profile.mie_scale_height, 1.0),
-		"absorption_beta": profile.absorption_beta,
-		"absorption_center": profile.absorption_center,
-		"absorption_width": maxf(profile.absorption_width, 1.0),
 		"to_star": star_direction,
-		"star_irradiance": profile.star_irradiance,
-		"star_color": Vector3(profile.star_color.r, profile.star_color.g, profile.star_color.b),
 		"view_steps": view_steps,
 		"light_steps": light_steps,
 		"sky_exposure": _sky_exposure(profile),
 		"use_transmittance_lut": _use_lut,
-	}
+	}, true)
 	values.merge(_haze_values(profile), true)
 	_refresh_transmittance_lut(values, profile)
 	values["sky_bounce"] = sky_bounce(profile)  # after the LUT: it changes every frame, the LUT does not need it
@@ -941,8 +931,7 @@ func star_disc_dust() -> float:
 ## the extinction is the thin dust's optical depth over it, in the profile's own colour.
 func _haze_values(profile: AtmosphereProfile) -> Dictionary:
 	if not dust_sea.is_on():
-		return {"mie_beta": profile.mie_beta, "haze_top": profile.haze_top + _haze_lift(),
-			"haze_bottom": profile.haze_bottom + _haze_lift(), "haze_falloff": maxf(profile.haze_falloff, 1.0)}
+		return GameLook.haze_uniforms(profile, _haze_lift())
 	var mean: float = maxf(profile.mie_beta.length() / sqrt(3.0), 1e-12)
 	return {"mie_beta": profile.mie_beta / mean * (DustSea.THIN_TAU / DustSea.THIN_M), "mie_g": DustSea.THIN_G,
 		"haze_top": DustSea.SEA_TOP_M + DustSea.THIN_M, "haze_bottom": DustSea.SEA_TOP_M,
@@ -988,9 +977,7 @@ func _apply(values: Dictionary) -> void:
 ## star_irradiance. Deriving it rather than picking a number is what keeps the sky and the sunlit
 ## ground in the same relationship on every body, whatever its star.
 func _sky_exposure(profile: AtmosphereProfile) -> float:
-	if profile.star_irradiance <= 0.0:
-		return 0.0
-	return PI * sun.sun_energy / profile.star_irradiance * exposure_scale
+	return GameLook.sky_exposure(profile, sun.sun_energy, exposure_scale)
 
 
 ## Development switches that remove ONE contributor at a time, so whatever stays lit names its own

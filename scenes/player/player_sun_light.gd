@@ -10,10 +10,14 @@ extends DirectionalLight3D
 ## It owns the LIGHT and nothing else. The sky and the haze belong to AtmosphereRenderer, which reads
 ## `star_direction` and `stable_up()` from here so this astronomic-coordinate geometry has one owner.
 
+## The game's daylight numbers, shared with the editor's Asset TurnTable (scenes/common/game_look.gd).
+const GameLook := preload("res://scenes/common/game_look.gd")
+
 ## Directional light energy. This is now the SOLE light on the local surface (the star OmniLight was
 ## culled off it), so it carries all of daytime — raised from 1.0 to make up for the removed OmniLight,
-## which used to roughly double the light near the player. Tune in-game (live @export).
-@export var sun_energy: float = 2.0
+## which used to roughly double the light near the player. Tune in-game (live @export); the default is
+## GameLook.SUN_ENERGY, which the Asset TurnTable lights assets with.
+@export var sun_energy: float = GameLook.SUN_ENERGY
 
 ## Shortest cascade we will ever ask for, in metres: the shortest distance the graphics menu itself
 ## offers. Under a thick haze the derived distance would collapse further, and a floor the settings
@@ -77,8 +81,8 @@ func _ready() -> void:
 	# A shadow stops ALL of the direct light: the sky's ambient is what fills it, outside. The 0.69
 	# inherited from the temporary day/night sun (no sky ambient then) let 31 % of the sun through every
 	# roof -- ~28 000 lux at noon inside a container, 89 % of what lit its walls (measured 2026-10-23).
-	shadow_opacity = 1.0
-	shadow_blur = 1.649
+	shadow_opacity = GameLook.SUN_SHADOW_OPACITY
+	shadow_blur = GameLook.SUN_SHADOW_BLUR
 	# Cross-fade between cascades instead of a hard seam where one ends and the next begins (chosen in the
 	# render lab, 2026-11-28: the seam ran across the ground a few tens of metres ahead).
 	directional_shadow_blend_splits = true
@@ -232,17 +236,10 @@ func _apply_shadow_measurements() -> void:
 ## Do NOT use look_at() here: its target is derived from a ~3e10 world position and the resulting
 ## orientation comes out wrong at astronomic coordinates (the light then just follows its parent, so
 ## the shadows spin with the camera). A DirectionalLight shines along its -Z and we want rays FROM the
-## body TO the player, so its +Z axis must BE to_source.
+## body TO the player, so its +Z axis must BE to_source. The body lives in GameLook (the editor's TurnTable
+## aims its sun with it too).
 static func aim_basis(to_source: Vector3, up_reference: Vector3, fallback_axis: Vector3) -> Basis:
-	var up_ref: Vector3 = up_reference
-	if absf(up_reference.dot(to_source)) >= 0.999:
-		up_ref = fallback_axis
-	var x_axis: Vector3 = up_ref.cross(to_source)
-	if x_axis.length_squared() < 0.000001:
-		x_axis = fallback_axis.cross(to_source)  # degenerate: source straight overhead
-	x_axis = x_axis.normalized()
-	var y_axis: Vector3 = to_source.cross(x_axis).normalized()
-	return Basis(x_axis, y_axis, to_source)
+	return GameLook.aim_basis(to_source, up_reference, fallback_axis)
 
 
 ## 0 near the ground (sun gated on your local day/night, with shadows), rising to 1 high up and in deep
@@ -341,9 +338,6 @@ func _on_shadow_distance_changed(_distance: float) -> void:
 ## player is above: green cut to 0.114 at sunrise where the real figure is 0.268, blue to zero where
 ## it is 0.009. It also forced pure white at the zenith, erasing the warmth a K star keeps through
 ## any amount of air (0.959, 0.860). The integral we already run every frame knows all of this, and
-## knows it at the altitude the player is actually at.
+## knows it at the altitude the player is actually at. The body lives in GameLook (shared with the TurnTable).
 static func star_tint(extinction: Color) -> Color:
-	var brightest := maxf(extinction.r, maxf(extinction.g, extinction.b))
-	if brightest <= 0.0:
-		return Color.WHITE
-	return Color(extinction.r / brightest, extinction.g / brightest, extinction.b / brightest)
+	return GameLook.star_tint(extinction)

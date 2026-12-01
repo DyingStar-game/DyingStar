@@ -20,6 +20,7 @@ const ITEM_REBUILD_ATMOSPHERES := 7
 const ITEM_DYINGSTAR_COLOURS := 8
 const ITEM_RESTORE_COLOURS := 9
 const ITEM_LIBRARY_AT_START := 10
+const ITEM_TURNTABLE := 11
 
 ## The editor in the game's colours, those of dyingstar-game.com: its near-black warm background
 ## (--background) behind the docks, its amber (--primary) as the accent. The preset comes first:
@@ -57,6 +58,14 @@ const LIBRARY_OPEN_DELAY := 2.0
 const LIBRARY_OPEN_ATTEMPTS := 3
 ## Distance of the Library button from the corner of the 3D view, in pixels at 100 % editor scale.
 const LIBRARY_BUTTON_MARGIN := 14
+## The Asset TurnTable, this plugin's main screen (a tab beside 2D, 3D, Script). Loaded by path at start-up,
+## like the library: if it fails to load, the rest of the plugin still comes up.
+const TURNTABLE := "res://addons/dyingstar/turntable/turntable.gd"
+## The name of that main screen, as the editor's tab shows it and set_main_screen_editor() takes it.
+const TURNTABLE_SCREEN := "TurnTable"
+## The two main-screen tabs the TurnTable's tab goes between (their text, English and French editors).
+const TAB_SCRIPT: Array[String] = ["Script"]
+const TAB_GAME: Array[String] = ["Game", "Jeu"]
 
 ## GitHub source of the network definitions (<type>_def.json), when there is no local horizonserver.
 const DEFS_API := "https://api.github.com/repos/DyingStar-game/horizonserver/contents/ds_genericprops/props?ref=develop"
@@ -84,6 +93,7 @@ var _garment_importer: EditorImportPlugin = null
 var _asset_library: Control = null
 var _library_button: Button = null
 var _library_button_in_toolbar := false
+var _turntable: Control = null
 
 
 func _enable_plugin() -> void:
@@ -101,6 +111,7 @@ func _enter_tree() -> void:
 	main_panel_instance = MainPanel.instantiate()
 	add_control_to_bottom_panel(main_panel_instance, "DyingStar")
 	_add_asset_library()
+	_add_turntable()
 	_http = HTTPRequest.new()
 	_http.timeout = 20.0  # never hang forever (would lock _defs_loading and the menus)
 	EditorInterface.get_base_control().add_child(_http)
@@ -147,6 +158,69 @@ func _add_asset_library() -> void:
 	_asset_library.visibility_changed.connect(_on_library_visibility_changed)
 	if _library_opens_at_start():
 		_open_library_once_ready()
+
+
+## The "TurnTable" main screen: one asset at a time, turned, framed, inspected (addons/dyingstar/turntable/).
+## It browses the library's own list, and the library's "Open in TurnTable" brings an asset to it.
+func _add_turntable() -> void:
+	var script := load(TURNTABLE) as Script
+	if script == null or not script.can_instantiate():
+		push_warning("DyingStar: the Asset TurnTable could not be loaded, its tab is left out.")
+		return
+	_turntable = script.new()
+	_turntable.visible = false
+	if is_instance_valid(_asset_library) and _asset_library.has_method("models"):
+		_turntable.library_entries = _asset_library.models
+		_asset_library.turntable_requested.connect(_open_in_turntable)
+	EditorInterface.get_editor_main_screen().add_child(_turntable)
+	_place_turntable_tab.call_deferred()
+
+
+## The editor puts a plugin's tab after its own (2D, 3D, Script, Game, AssetLib): this one goes between Game and
+## Script, with the tools of a work session. The editor has no official way to order the tabs: the button is
+## found by its text beside the two others and moved; if this editor is not built that way, it stays at the end.
+func _place_turntable_tab() -> void:
+	await get_tree().process_frame  # the editor makes the tab's button after the plugin is in
+	var ours := _find_button(EditorInterface.get_base_control(), [TURNTABLE_SCREEN])
+	if ours == null or ours.get_parent() == null:
+		return
+	var row := ours.get_parent()
+	var script_tab := _find_button(row, TAB_SCRIPT, false)
+	var game_tab := _find_button(row, TAB_GAME, false)
+	if script_tab == null or game_tab == null:
+		return
+	var between := maxi(script_tab.get_index(), game_tab.get_index())
+	row.move_child(ours, between if ours.get_index() > between else between - 1)
+
+
+## The first Button under [param from] whose text is one of [param texts]; [param deep] searches the whole subtree,
+## otherwise the direct children only.
+func _find_button(from: Node, texts: Array[String], deep: bool = true) -> Button:
+	for child in from.get_children():
+		if child is Button and (child as Button).text in texts:
+			return child
+		if deep:
+			var found := _find_button(child, texts)
+			if found != null:
+				return found
+	return null
+
+
+## Show the TurnTable's tab with the asset at [param path] on it.
+func _open_in_turntable(path: String) -> void:
+	if not is_instance_valid(_turntable):
+		return
+	EditorInterface.set_main_screen_editor(TURNTABLE_SCREEN)
+	_turntable.open(path)
+
+
+func _has_main_screen() -> bool:
+	return true
+
+
+func _make_visible(visible: bool) -> void:
+	if is_instance_valid(_turntable):
+		_turntable.visible = visible
 
 
 func _library_opens_at_start() -> bool:
@@ -219,6 +293,10 @@ func _on_library_visibility_changed() -> void:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_turntable):
+		_turntable.get_parent().remove_child(_turntable)
+		_turntable.queue_free()
+		_turntable = null
 	if is_instance_valid(_library_button):
 		if _library_button_in_toolbar:
 			remove_control_from_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _library_button)
@@ -252,11 +330,16 @@ func _exit_tree() -> void:
 		_http = null
 
 
+## The main screen's name: the plugin has one main screen, the Asset TurnTable, and the editor labels its tab
+## with this.
 func _get_plugin_name():
-	return "DyingStar"
+	return TURNTABLE_SCREEN
 
 
 func _get_plugin_icon():
+	var theme := EditorInterface.get_editor_theme()
+	if theme != null and theme.has_icon(&"Camera3D", &"EditorIcons"):
+		return theme.get_icon(&"Camera3D", &"EditorIcons")
 	return null
 
 
@@ -323,6 +406,10 @@ func _fill_popup(pm: PopupMenu) -> void:
 		"After the system data changes (services/resourcesDynamic/data/system/tarsis.json): regenerate every\n"
 		+ "body's AtmosphereProfile — scattering, pressure, scale height — in scenes/planet/atmospheres/.")
 	pm.add_separator()
+	_add_item_with_icon(pm, &"Camera3D", "Asset TurnTable", ITEM_TURNTABLE)
+	pm.set_item_tooltip(pm.get_item_index(ITEM_TURNTABLE),
+		"Inspect a 3D asset before it enters the game: turn it, frame it, read its geometry and materials, record a\n"
+		+ "validation. Also opens from the asset library (\"Open in TurnTable\").")
 	pm.add_check_item("Open the asset library at start", ITEM_LIBRARY_AT_START)
 	pm.set_item_checked(pm.get_item_index(ITEM_LIBRARY_AT_START), _library_opens_at_start())
 	pm.set_item_tooltip(pm.get_item_index(ITEM_LIBRARY_AT_START),
@@ -419,6 +506,8 @@ func _on_menu_id(id: int) -> void:
 			_restore_editor_colours()
 		ITEM_LIBRARY_AT_START:
 			_toggle_library_at_start()
+		ITEM_TURNTABLE:
+			EditorInterface.set_main_screen_editor(TURNTABLE_SCREEN)
 
 
 # ── Actions ──────────────────────────────────────────────────────────────────

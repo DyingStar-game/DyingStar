@@ -17,6 +17,9 @@ const Grid := preload("res://addons/dyingstar/asset_library/asset_grid.gd")
 const Stage := preload("res://addons/dyingstar/asset_library/asset_stage.gd")
 const Thumbnailer := preload("res://addons/dyingstar/asset_library/asset_thumbnailer.gd")
 
+## "Open in TurnTable" was pressed for the model or 3D scene at [param path] (the plugin shows the TurnTable).
+signal turntable_requested(path: String)
+
 ## Height of the panel, in pixels at 100 % editor scale: enough for three rows of thumbnails.
 const PANEL_HEIGHT := 300
 ## Width and height of a thumbnail in the grid, in pixels at 100 % editor scale: as the library opens
@@ -113,6 +116,7 @@ var _play: Button
 var _name: Label
 var _info: Label
 var _action: Button
+var _turntable: Button
 var _locate: Button
 var _player: AudioStreamPlayer
 var _thumbnailer: Thumbnailer
@@ -355,6 +359,14 @@ func _build_detail() -> Control:
 	_action = Button.new()
 	_action.pressed.connect(_run_action)
 	_detail.add_child(_action)
+	_turntable = Button.new()
+	_turntable.text = "Open in TurnTable"
+	_turntable.tooltip_text = "Inspect this asset in the TurnTable tab: turn it, read its geometry and materials, validate it."
+	_turntable.icon = _icon(&"Camera3D")
+	_turntable.pressed.connect(func() -> void:
+		if not _viewed.is_empty():
+			turntable_requested.emit(_viewed["path"]))
+	_detail.add_child(_turntable)
 	_locate = Button.new()
 	_locate.text = "Show in FileSystem"
 	_locate.pressed.connect(_show_in_file_system)
@@ -367,6 +379,15 @@ func _build_detail() -> Control:
 
 
 ## Read the project's assets from the editor's own file index: no file is opened to know its kind.
+## The models and 3D scenes the library lists (catalogue entries, levels of detail grouped), listed now if
+## the project changed since: the list another tool browses (the TurnTable), so there is one list, not two.
+func models() -> Array:
+	if _stale or _entries.is_empty():
+		_scan()
+	return _entries.filter(func(entry: Dictionary) -> bool:
+		return entry["category"] == Catalog.MODEL or entry["category"] == Catalog.SCENE)
+
+
 func _scan(forced: bool = false) -> void:
 	var file_system := EditorInterface.get_resource_filesystem()
 	# The editor's index is not complete while it reads the project: come back once it is.
@@ -637,7 +658,7 @@ func _on_stage_input(event: InputEvent) -> void:
 func _refresh_detail() -> void:
 	var chosen := not _viewed.is_empty()
 	_empty.visible = not chosen
-	for control: Control in [_picture, _stage_box, _sound_row, _lod_row, _name, _info, _action, _locate]:
+	for control: Control in [_picture, _stage_box, _sound_row, _lod_row, _name, _info, _action, _turntable, _locate]:
 		control.visible = chosen
 	_stage.clear()
 	if not chosen:
@@ -654,6 +675,7 @@ func _refresh_detail() -> void:
 	if index >= 0 and _grid.get_item_icon(index) != null:
 		_picture.texture = _grid.get_item_icon(index)
 	_action.visible = category != Catalog.SOUND
+	_turntable.visible = category == Catalog.MODEL or category == Catalog.SCENE
 	match category:
 		Catalog.MODEL, Catalog.SCENE:
 			_action.text = "Add to scene"
