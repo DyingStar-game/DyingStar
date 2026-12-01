@@ -22,9 +22,9 @@ on:
         type: boolean
         default: true
       no_cache:
-        description: "Disable the server's Docker layer cache (force full rebuild)"
+        description: "Disable the server image's Docker layer cache (its system layers: apt, .NET runtime, gdb)"
         type: boolean
-        default: true
+        default: false
 
 concurrency:
   group: preprod-deploy
