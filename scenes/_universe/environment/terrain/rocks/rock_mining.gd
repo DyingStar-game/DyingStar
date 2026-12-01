@@ -9,13 +9,13 @@ const FALLBACK_ROCK_TEX = preload("res://assets/textures/grounds/rock/Rock029_2K
 # Max distance (rock-local) from the aim point to the active crack plane for the hit
 # to count as "on the crack". Aiming farther than this = not on a crack -> no cut.
 const FAULT_HIT_THRESHOLD := 0.05
-# What a player can pick up — and therefore what the whole mining loop aims at. They are also the
+# What a player can pick up (CARRY_MAX_SIZE, and CARRY_MAX_MASS below) — and therefore what the
+# whole mining loop aims at. They are also the
 # ONLY breakability threshold: "is this piece still worth cutting?" is answered by "can the player
 # carry it yet?" (see _is_breakable_piece), so the mining loop closes by construction for every
 # mineral, whatever its density. Both must pass: a long thin flake is unwieldy even when it is
 # light.
 const CARRY_MAX_SIZE := 1.0    # metres, longest side of the piece
-const CARRY_MAX_MASS := 50.0  # kg
 # Fraction of a piece's bounding box that is actually solid: a rock does not fill its box, so the
 # raw AABB volume overestimates its mass by roughly a factor two.
 const VOLUME_FILL := 0.5
@@ -23,6 +23,11 @@ const VOLUME_FILL := 0.5
 const INERT_DENSITY_DEFAULT := 2700.0
 # Game-design weight reduction (MineralRegistry.WEIGHT_REDUCTION_FACTOR, where it is explained).
 const WEIGHT_REDUCTION_FACTOR := MineralRegistry.WEIGHT_REDUCTION_FACTOR
+# The heaviest piece a player picks up, in PHYSICAL kg (real densities): 1250 kg, the 50 game kg it was
+# when WEIGHT_REDUCTION_FACTOR was 25. Set on the physical mass so that retuning the weight never
+# changes how many cuts a rock takes.
+const CARRY_MAX_PHYSICAL_MASS := 1250.0
+const CARRY_MAX_MASS := CARRY_MAX_PHYSICAL_MASS / WEIGHT_REDUCTION_FACTOR  # game kg (250 at factor 5)
 
 # Legacy ore look — FALLBACK only, used when no MineralDef is assigned (see `mineral`). The
 # real look now comes from MineralDef (.tres). Purity thresholds below drive ore_threshold:
