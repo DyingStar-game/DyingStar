@@ -28,6 +28,13 @@
 #   EXPORT_MODE    release (default) or debug: the diagnostic build, exported on Godot's debug template, the
 #                  one where Vulkan breadcrumbs (--accurate-breadcrumbs), GPU memory reports and GDScript
 #                  backtraces are compiled in
+#   EXPORT_BAKE_IMAGE_TAR  where the workflow caches the bake image (`docker save`): loaded when it is there,
+#                  written after a build otherwise. The runner's Docker daemon starts empty at every job, and
+#                  the image's apt-get took 1 to 14 min on a slow Ubuntu mirror (2026-12-01).
+#
+# The import runs first, headless, in the same container: the editor on llvmpipe under Xvfb imported the
+# project 3x slower (3 min 30 against 65 s for the server's headless import, 2026-12-01). The export that
+# follows finds everything imported and keeps the GPU for the shader bake only.
 
 set -uo pipefail
 
@@ -58,8 +65,16 @@ export_headless() {
 }
 
 docker info > /dev/null 2>&1 || export_headless "No Docker daemon on this runner"
-docker build -q -t "$image" "$GITHUB_WORKSPACE/tools/ci/bake" > /dev/null \
-    || export_headless "Could not build the export image"
+bake_tar="${EXPORT_BAKE_IMAGE_TAR:-}"
+if [ -n "$bake_tar" ] && [ -f "$bake_tar" ] && docker load -i "$bake_tar"; then
+    echo "Bake image loaded from the cache"
+else
+    echo "Building the bake image (no cached one)"
+    docker build -t "$image" "$GITHUB_WORKSPACE/tools/ci/bake" \
+        || export_headless "Could not build the export image"
+    # A failed save must not leave a truncated archive for the cache to keep.
+    if [ -n "$bake_tar" ]; then docker save -o "$bake_tar" "$image" || rm -f "$bake_tar"; fi
+fi
 gpu=$(docker run --rm "${gpu_args[@]}" "$image" vulkaninfo --summary 2> /dev/null \
     | grep -E "deviceName|deviceType" | tr -s ' ')
 echo "Vulkan devices seen with ${gpu_args[*]}:"
@@ -81,6 +96,9 @@ docker run --rm "${gpu_args[@]}" -u "$(id -u):$(id -g)" \
     -e DOTNET_ROOT="$dotnet_root" -e PATH="$dotnet_root:/usr/local/bin:/usr/bin:/bin" \
     -e DOTNET_CLI_TELEMETRY_OPTOUT=1 -e DOTNET_NOLOGO=1 \
     "$image" bash -c '
+        # Its exit code says nothing: an autoload that needs the C# assemblies (not built yet) fails it, and
+        # the imports are done all the same (.docker/Dockerfile does the same).
+        "$0" --headless --path "$1" --verbose --import || echo "Headless import exited with $?, going on"
         # As a non-root user Xvfb cannot make /tmp/.X11-unix: it listens on the abstract socket only.
         Xvfb :99 -screen 0 1280x720x24 -nolisten tcp 2> /dev/null &
         export DISPLAY=:99
