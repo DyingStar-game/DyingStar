@@ -271,6 +271,36 @@ mur ou tourbillon dessiné ses couleurs envoyées et celle du sol sous son front
 la branche prise par chaque pixel (rouge terrain, bleu ciel, luminosité = transparence de la mer) et la lumière
 de la mer seule. À joindre à tout retour sur le rendu de la mer.
 
+## Brume de tempête sur les effets transparents
+
+La passe de perspective aérienne pose l'air et la poussière du vent (`dust_layer.gdshaderinc`) sur ce qui a écrit
+sa profondeur. Les effets transparents n'en écrivent pas : la fumée des volcans, les murs, tourbillons et éclairs
+de poussière, les cheveux. En tempête, ils restaient nets et clairs au loin alors que la brume cachait le volcan
+lui-même (préprod, 1er décembre 2026). Chacun pose maintenant cette brume sur lui-même à sa propre distance,
+comme la passe le fait pour le sol derrière lui (`air_between.gdshaderinc`) :
+`couleur prémultipliée × transmission + opacité × lumière`. Les cheveux passent par la sortie `FOG` de Godot.
+
+- **Les réglages** sont ceux de la passe, copiés à chaque image vers les matériaux inscrits par
+  `AtmosphereRenderer.share_air(material)` (seulement ce qui a changé ; sans danger depuis un fil de travail).
+  Un nouvel effet transparent inclut `air_between.gdshaderinc` (après `atmosphere_common`, `weather_common` et
+  `dust_layer`) et inscrit son matériau.
+- **Le coût** : l'air et la poussière sont lus dans la table de la passe (`aerial_perspective_lut.gdshader`),
+  qui porte en bandes 2 et 3 l'air **et** la poussière du vent, calculés une fois par case de la grille (sans
+  les masques des bâtiments). Refaite à chaque pixel d'un mur qui remplit l'écran, la marche de la poussière
+  coûtait ~4 ms de GPU en 3440×1440 ; lue dans la table, rien de mesurable. Au-delà de la table (50 km), un
+  effet marche lui-même, avec moins de pas (`AtmosphereRenderer.AIR_OWN`).
+- **Leur lumière** : la fumée n'est plus éclairée par un ciel de beau temps écrit en dur. Le soleil y est réduit de
+  ce que la poussière arrête, et le ciel vire à sa lueur diffuse (`VolcanoPlume.through_dust`,
+  `AtmosphereRenderer.dust_light_here`).
+- **La mer de poussière** reste à part : les effets la traversent déjà pas à pas (`dust_sea_light.gdshaderinc`).
+
+**Outils de mesure (`client.ini`)**
+- `debug_storm_tau=2.0` : une tempête de cette épaisseur dessinée à l'œil, avec un vent de 30 m/s, quelle que
+  soit la météo. Ce client seulement : la météo du serveur, les alarmes et les forces n'en savent rien.
+- `debug_air_haze_ab=6` : la brume des effets allumée et éteinte toutes les 6 s, chaque bascule écrite
+  (`air haze A/B: ON/OFF`), pour lire son coût dans les lignes `[CPerf]` (`rgpu`) sans bouger.
+- `debug_no_air_haze=true` : aucun effet ne reçoit la brume.
+
 ## Détail des phénomènes locaux
 
 

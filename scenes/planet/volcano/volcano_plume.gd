@@ -11,6 +11,9 @@ extends Node3D
 const SHADER_DIR := "res://assets/_universe/environment/terrain/volcano/"
 const VENT_GLOW := preload("res://scenes/planet/volcano/volcano_vent_glow.gd")
 const MAX_VIEW_M := 300000.0
+## In a storm, the share of the sunlight the dust stops that it scatters again as its diffuse glow over the
+## smoke (through_dust): the rest goes back up, or warms the dust.
+const DUST_GLOW_SHARE := 0.35
 const MAX_FULL := 3
 ## Stones are not thrown for an eye farther than this (m): a stone is a pixel by then.
 const STONES_VIEW_M := 40000.0
@@ -135,6 +138,7 @@ func _ready() -> void:
 	# plume:* (debug_perf): where a volcano's first frame in the tree goes.
 	var tok: int = ClientPerf.scope_begin()
 	_mat.shader = load(SHADER_DIR + "plume.gdshader")
+	AtmosphereRenderer.share_air(_mat)  # the air and the storm's dust between the eye and the smoke
 	ClientPerf.scope_end("plume:shader", tok)
 	tok = ClientPerf.scope_begin()
 	_billow_texture().when_ready(_set_billow)
@@ -361,6 +365,19 @@ func _update_wind(t: float) -> void:
 		stones.trail_mat.set_shader_parameter("wind", Vector3(model.wind.x, 0.0, model.wind.y) * 0.25)
 
 
+## The clear day's [param sun] and [param sky] (the smoke's light units) as the storm's and the walls' dust
+## around the eye leaves them ([param dust]: AtmosphereRenderer.dust_light_here): the beam dimmed by what the
+## dust stops, the blue sky turned to the dust's diffuse glow, which the stopped sunlight feeds (a share of it:
+## the rest goes back up or into the dust). They used to stay a clear day's, and the smoke stood bright and
+## grey in a brown storm. Pure: [sun, sky].
+static func through_dust(sun: Vector3, sky: Vector3, dust: Dictionary) -> Array:
+	var beam: float = clampf(float(dust.get("beam", 1.0)), 0.0, 1.0)
+	var overcast: float = clampf(float(dust.get("overcast", 0.0)), 0.0, 1.0)
+	var hue: Vector3 = dust.get("hue", Vector3.ONE)
+	var level: float = (sky.x + sky.y + sky.z) / 3.0 + (sun.x + sun.y + sun.z) / 3.0 * (1.0 - beam) * DUST_GLOW_SHARE
+	return [sun * beam, sky.lerp(hue * level, overcast)]
+
+
 ## Sun and sky, in this frame: the star's real direction, and how much of it reaches here by now.
 ## At night every term goes to zero with the sun, like the ground's ambient (the sky, black at night):
 ## a floor here made the smoke a grey puff over a black landscape. Only the lava lights it then.
@@ -375,6 +392,9 @@ func _light() -> void:
 	var low := 1.0 - smoothstep(0.0, 0.35, to_star.y)
 	var sun := Vector3(1.9, 1.8, 1.65).lerp(Vector3(2.1, 1.25, 0.7), low) * day
 	var sky := Vector3(0.6, 0.66, 0.75) * day
+	var lit: Array = through_dust(sun, sky, AtmosphereRenderer.dust_light_now())
+	sun = lit[0]
+	sky = lit[1]
 	# By night the moons take the sun's place: the same directional light the terrain receives from
 	# them (MoonLights), no ambient. No moon up, no light: the night stays black.
 	var moon := _moonlight()
@@ -391,7 +411,6 @@ func _light() -> void:
 	_mat.set_shader_parameter("sun_color", light_color)
 	_mat.set_shader_parameter("sky_color", sky)
 	_mat.set_shader_parameter("ground_color", Vector3(0.3, 0.27, 0.25) * day)
-	_mat.set_shader_parameter("haze_color", sky * 0.85)
 	_mat.set_shader_parameter("lava_fill", lerpf(3.5, 0.7, day))
 	# Once the sun no longer counts, the shader's one light probe looks toward the erupting vent instead
 	# (a moonlit plume without an eruption keeps it toward the moon).

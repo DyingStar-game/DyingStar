@@ -123,6 +123,8 @@ var wall_light: Vector4 = DustLight.NO_WALLS
 var _wall_light_target: Vector4 = DustLight.NO_WALLS
 ## The hue of the light scattered in that dust (WeatherSky.dust_hue): brightest channel 1.
 var _storm_hue: Vector3 = Vector3.ONE
+## How far the ambient has turned to the sea's or the storm's diffuse light (_push_overcast): 0 the sky dome.
+var _overcast_share: float = 0.0
 ## The lamps that light that dust (DustLights), made with the renderer.
 var _dust_lights: DustLights = null
 
@@ -465,7 +467,147 @@ func _build_aerial_quad() -> void:
 func _process(delta: float) -> void:
 	var perf: int = ClientPerf.scope_begin()
 	_update_atmosphere(delta)
+	_share_air_values()
 	ClientPerf.scope_end("atmosphere", perf)  # its parts: dust, atmo:sea, atmo:profile, atmo:overcast
+
+
+## The renderer of the local player, the one share_air copies from (null on a server, in the menu).
+static var _current: AtmosphereRenderer = null
+## The materials of the transparent effects that composite the air themselves (air_between.gdshaderinc).
+static var _air_users: Array[WeakRef] = []
+## Materials just handed to share_air, to be sent every value on the next frame (on the main thread: a hair
+## material may be made on a worker).
+static var _air_new: Array[WeakRef] = []
+static var _air_lock := Mutex.new()
+## client.ini `debug_no_air_haze=true`: no effect gets the air (share_air does nothing), to measure what it costs
+## (A/B). Left unset, the effects' air_between finds no dust and no table and returns at once.
+static var _air_off: bool = ClientConfig.get_bool("debug_no_air_haze", false)
+## client.ini `debug_air_haze_ab=<s>`: the effects' air turned on and off every that many seconds, each switch
+## printed, to read its cost in the [CPerf] windows on one spot (0: always on). Relaunches move the dust wall.
+static var _air_ab_s: float = ClientConfig.get_float("debug_air_haze_ab", 0.0)
+var _air_ab_on: bool = true
+## Per user material (instance id): the names of the aerial pass's uniforms its shader declares too.
+static var _air_names: Dictionary = {}
+## The aerial pass's uniform values last copied, to send only what changed since.
+var _air_sent: Dictionary = {}
+## Uniforms an effect keeps its own value of instead of the pass's, for the rare effect past the table's reach
+## (AERIAL_LUT_DISTANCE_M), which marches the wind's dust itself (nearer, it reads the table's dust bands): fewer
+## steps (they draw the fine streaks, and over a soft volume none shows), and no buildings' masks (they keep a
+## room clear, and no effect is a room). Marched at every pixel of a wall filling the screen, the dust cost ~4 ms
+## of GPU at 3440x1440 (2026-12-01); read from the table, nothing measurable.
+const AIR_OWN := {"dust_steps": 6, "dust_far_steps": 4, "dust_mask_count": 0}
+
+
+## Have [param material] (a transparent effect's, its shader including air_between.gdshaderinc) receive the
+## aerial pass's uniforms every frame from now on: the air, the wind's dust, the table. A transparent effect
+## writes no depth, so the pass laid its haze over the ground behind it and none over it: the volcano's
+## smoke, the dust walls, hair showed crisp and bright through a storm. Once per material is enough (again
+## is harmless); a freed material drops out by itself. Safe from a worker thread.
+static func share_air(material: ShaderMaterial) -> void:
+	if material == null or _air_off:
+		return
+	_air_lock.lock()
+	var known: bool = false
+	for ref: WeakRef in _air_users + _air_new:
+		if ref.get_ref() == material:
+			known = true
+			break
+	if not known:
+		_air_new.append(weakref(material))
+	_air_lock.unlock()
+
+
+## Copy the aerial pass's uniforms that changed this frame to every material in share_air, and all of them
+## to the ones that just joined.
+func _share_air_values() -> void:
+	_current = self
+	if _aerial_material == null:
+		return
+	_air_lock.lock()
+	var joined: Array[WeakRef] = _air_new
+	_air_new = []
+	_air_lock.unlock()
+	for ref: WeakRef in joined:
+		var material := ref.get_ref() as ShaderMaterial
+		if material != null:
+			_send_air_to(material, true)
+			_air_users.append(ref)
+	if _air_users.is_empty():
+		return
+	var changed: Dictionary = {}
+	if _air_ab_s > 0.0:
+		var on: bool = int(Time.get_ticks_msec() / (_air_ab_s * 1000.0)) % 2 == 0
+		if on != _air_ab_on:
+			_air_ab_on = on
+			changed["air_between_on"] = on
+			print("[Atmosphere] air haze A/B: %s" % ("ON" if on else "OFF"))
+	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
+		var name: String = uniform["name"]
+		if AIR_OWN.has(name):
+			continue  # the effects' own (sent once, _send_air_to)
+		var value: Variant = _aerial_material.get_shader_parameter(name)
+		if value == null:
+			continue  # never set (a screen or depth texture, a default): the user keeps its own
+		if not (value is Object or value is Array) and _air_sent.has(name) \
+				and typeof(_air_sent[name]) == typeof(value) and _air_sent[name] == value:
+			continue
+		_air_sent[name] = value
+		changed[name] = value
+	var alive: Array[WeakRef] = []
+	for ref: WeakRef in _air_users:
+		var material := ref.get_ref() as ShaderMaterial
+		if material == null:
+			continue
+		alive.append(ref)
+		for name: String in _air_names_of(material):
+			if changed.has(name):
+				material.set_shader_parameter(name, changed[name])
+	_air_users = alive
+
+
+## Send [param material] the aerial pass's values it declares: all of them ([param everything]) when it
+## has just joined, the rest of the time only the changed ones (_share_air_values).
+func _send_air_to(material: ShaderMaterial, everything: bool) -> void:
+	if _aerial_material == null or not everything:
+		return
+	for name: String in _air_names_of(material):
+		var value: Variant = AIR_OWN[name] if AIR_OWN.has(name) else _aerial_material.get_shader_parameter(name)
+		if value != null:
+			material.set_shader_parameter(name, value)
+
+
+## The aerial pass's uniforms [param material]'s shader declares too, worked out once per material.
+func _air_names_of(material: ShaderMaterial) -> PackedStringArray:
+	var key: int = material.get_instance_id()
+	if _air_names.has(key):
+		return _air_names[key]
+	var theirs: Dictionary = {}
+	if material.shader != null:
+		for uniform: Dictionary in material.shader.get_shader_uniform_list():
+			theirs[uniform["name"]] = true
+	var names := PackedStringArray()
+	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
+		if theirs.has(uniform["name"]):
+			names.append(uniform["name"])
+	_air_names[key] = names
+	return names
+
+
+## dust_light_here of the local player's renderer, or a clear day's (no renderer: a server, the menu).
+static func dust_light_now() -> Dictionary:
+	if is_instance_valid(_current):
+		return _current.dust_light_here()
+	return {"beam": 1.0, "overcast": 0.0, "hue": Vector3.ONE}
+
+
+## How the sun and the sky reach the eye's surroundings through the storm's and the walls' dust, for an effect
+## that lights itself (the volcano's smoke): "beam" the share of the direct sunlight left (1 in clear air),
+## "overcast" how far the light has turned to the dust's diffuse glow (0 clear .. 1 all of it) and "hue" its
+## colour (brightest channel 1).
+func dust_light_here() -> Dictionary:
+	var sin_e: float = sun.star_direction.dot(sun.stable_up()) if is_instance_valid(sun) else 1.0
+	var tau: float = storm_tau_above + (wall_light.x if wall_light != DustLight.NO_WALLS else 0.0)
+	return {"beam": exp(-tau / maxf(sin_e, 0.02)), "overcast": _overcast_share, "hue": _storm_hue}
 
 
 func _update_atmosphere(_delta: float) -> void:
@@ -549,6 +691,7 @@ func _push_overcast() -> void:
 			# the shader lights the sea with.
 			env.ambient_light_color = Color(colour.x, colour.y, colour.z).linear_to_srgb()
 	env.ambient_light_sky_contribution = 1.0 - share
+	_overcast_share = share
 
 
 ## The storm's dust over the eye as the weather reads it now ([param tau], DustSea.storm_light_tau) and the
@@ -615,7 +758,8 @@ func _follow_camera() -> void:
 func _build_aerial_lut() -> void:
 	if _aerial_material == null:
 		return
-	var size := Vector2i(AERIAL_LUT_TILES.x * AERIAL_LUT_SLICES, AERIAL_LUT_TILES.y * 2)
+	# Four bands: the air (light, transmittance), then the air with the wind's dust (aerial_perspective_lut).
+	var size := Vector2i(AERIAL_LUT_TILES.x * AERIAL_LUT_SLICES, AERIAL_LUT_TILES.y * 4)
 	_aerial_lut_viewport = SubViewport.new()
 	_aerial_lut_viewport.name = "AerialLut"
 	_aerial_lut_viewport.size = size
@@ -639,6 +783,10 @@ func _build_aerial_lut() -> void:
 	if _lut_viewport != null:
 		_aerial_lut_material.set_shader_parameter("transmittance_lut", _lut_viewport.get_texture())
 	_aerial_material.set_shader_parameter("aerial_lut", _aerial_lut_viewport.get_texture())
+	# The wind's dust sent before the table was made: replayed to its dust bands (set_dust_param, masks left out).
+	for param: StringName in _dust_sent:
+		if not String(param).begins_with("dust_mask"):
+			_aerial_lut_material.set_shader_parameter(param, _dust_sent[param])
 	_follow_camera()
 
 
@@ -801,6 +949,10 @@ func set_dust_param(param: StringName, value: Variant) -> void:
 		return
 	_dust_sent[param] = value
 	_aerial_material.set_shader_parameter(param, value)
+	# The table's dust bands too (what the transparent effects read), but not the buildings' masks: they keep a
+	# room clear, and no effect is a room (the table's dust_mask_count stays 0).
+	if _aerial_lut_material != null and not String(param).begins_with("dust_mask"):
+		_aerial_lut_material.set_shader_parameter(param, value)
 
 
 ## The profile's veil over the eye as a vertical optical depth (0 without a slab, or over it): what dims

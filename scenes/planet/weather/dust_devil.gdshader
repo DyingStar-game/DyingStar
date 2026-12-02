@@ -5,6 +5,13 @@ shader_type spatial;
 // sun_local): a veil of dust has no surface for the sun to shade.
 render_mode blend_mix, cull_disabled, depth_draw_never, shadows_disabled, unshaded;
 #include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
+// The air and the wind's dust between the eye and this effect, as the aerial pass lays them over the ground
+// behind it (air_between, its uniforms copied by AtmosphereRenderer.share_air): in a storm it fades with the
+// land instead of standing out crisp and bright.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 uniform sampler2D depth_texture : hint_depth_texture, filter_nearest, repeat_disable;
@@ -66,7 +73,11 @@ void fragment() {
 	vec3 sun = normalize(sun_local);
 	float shade = mix(0.55, 1.05, sunlit);
 	vec3 lit = sea_light(foot_alt_m + rise * height_m, sun.y, shade, 1.0, 1.0, light * shade * sun_tint);
-	ALBEDO = colour * lit * mix(0.8, 1.1, grain);
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), length(VERTEX),
+			air_light, air_t);
+	ALBEDO = colour * lit * mix(0.8, 1.1, grain) * air_t + air_light;
 	ALPHA = clamp(smoothstep(0.25, 0.65, grain + 0.15 + 0.2 * (1.0 - rise)) * body * column * ground * strength
 			* mix(0.55, 0.9, shell) * open_air * sea_fog(length(VERTEX), foot_alt_m + rise * height_m), 0.0, 1.0);
 }
