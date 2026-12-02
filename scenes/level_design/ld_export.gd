@@ -156,8 +156,8 @@ static func _item_nodes(v: LdVolume, name: String, ext: Array[String], subs: Arr
 			]
 		LdItems.DECOR:
 			var key: String = str(item.get("decor", ""))
-			if LdDecor.ENTRIES.has(key):
-				var path: String = str(LdDecor.ENTRIES[key]["scene"])
+			if LdDecor.is_known(key):
+				var path: String = str(LdDecor.entry(key)["scene"])
 				if not ext.has(path):
 					ext.append(path)
 				var at: Transform3D = v.transform * Transform3D(Basis(), -LdDecor.box_of(key).get_center())
@@ -296,7 +296,7 @@ class PlanDrawing extends Node2D:
 			if v.kind == LdItems.DECOR:
 				var key: String = str(v.item.get("decor", ""))
 				_names.append({"at": Vector2(v.position.x, v.position.z),
-						"text": TranslationServer.translate(str(LdDecor.ENTRIES.get(key, {}).get("name", "")))})
+						"text": LdDecor.name_of(key)})
 			if v.kind != "" and v.kind != LdItems.DECOR and v.kind != LdItems.GRAVITY:
 				var at := Vector2(v.position.x, v.position.z)
 				_marks.append({"at": at, "colour": LdItems.icon_colour(v.kind, v.item), "text": LdExport._item_word(v)})

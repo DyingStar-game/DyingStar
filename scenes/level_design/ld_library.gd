@@ -28,15 +28,22 @@ const ROWS := 2
 const MARGIN_PX := 24.0
 
 ## The filters, in order: everything, the prefabs, the game's objects, then each family of decors
-## (LdDecor.CATEGORIES).
+## (LdDecor.CATEGORIES), then every model of the game as files (LdCatalog), browsed folder by folder.
 const ALL := "all"
 const PREFABS := "prefabs"
 const GAME := "game"
 const FILTER_KEYS: Dictionary = {
 	ALL: "%%LD_LIBRARY_ALL", PREFABS: "%%LD_LIBRARY_PREFABS", GAME: "%%LD_LIBRARY_GAME", "props": "%%LD_LIBRARY_PROPS",
 	"furniture": "%%LD_LIBRARY_FURNITURE", "buildings": "%%LD_LIBRARY_BUILDINGS", "vehicles": "%%LD_LIBRARY_VEHICLES",
-	"characters": "%%LD_LIBRARY_CHARACTERS",
+	"characters": "%%LD_LIBRARY_CHARACTERS", LdCatalog.CATEGORY: "%%LD_LIBRARY_FILES",
 }
+
+## The file formats a model comes from (its scene's extension), filtered apart from the families; a prefab
+## and a folder have none. Each card shows its own in a corner.
+const FORMAT_KEYS: Dictionary = {
+	ALL: "%%LD_LIBRARY_FORMAT_ANY", "tscn": "%%LD_LIBRARY_FORMAT_TSCN", "glb": "%%LD_LIBRARY_FORMAT_GLB",
+}
+const FORMAT_COLOURS: Dictionary = {"tscn": Color(0.5, 0.74, 1.0), "glb": Color(1.0, 0.64, 0.32)}
 
 ## The pictures already drawn, by scene path: shared by every library opened in this run.
 static var _thumbs: Dictionary = {}
@@ -49,6 +56,8 @@ var _filters: HBoxContainer
 var _cards: HFlowContainer
 var _empty: Label
 var _filter: String = ALL
+var _format: String = ALL
+var _formats: HBoxContainer
 var _shown: Array = []
 var _queue: Array[String] = []
 var _studio: SubViewport
@@ -67,6 +76,8 @@ const DRAG_PX := 10.0
 const PREFAB_POLL_S := 0.5
 ## The prefab library's folder opened ("" = its top): kept while the library closes and opens again.
 var folder: String = ""
+## The files' folder opened (res:// relative, "" = the top): kept while the library closes and opens again.
+var files_folder: String = ""
 var _library: Callable
 var _take_prefab: Callable
 var _ask: Callable
@@ -165,6 +176,22 @@ static func entries() -> Array:
 	return out
 
 
+## Every model of LdCatalog as an entry, under its file name, in the "files" family. [param unnamed_only]
+## leaves out the files a named decor already shows (LdDecor.ENTRIES), for "All", where the files come
+## after the named decors. Pure, for the tests.
+static func file_entries(unnamed_only: bool = false) -> Array:
+	var named: Dictionary = {}
+	if unnamed_only:
+		for key: String in LdDecor.ENTRIES:
+			named[str(LdDecor.ENTRIES[key]["scene"])] = true
+	var out: Array = []
+	for path in LdCatalog.files():
+		if not named.has(path):
+			out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
+					"category": LdCatalog.CATEGORY})
+	return out
+
+
 ## A game object's name: its wheel category before its label when the label alone says little ("S", "M").
 static func _game_name(key: String) -> String:
 	var label: String = TranslationServer.translate(str(SpawnCatalog.ENTRIES[key]["label"]))
@@ -193,14 +220,16 @@ func _prefab_entry(p: LdPrefab) -> Dictionary:
 			"prefab": p, "folder": LdPrefab.folder_of(p.label)}
 
 
-## The entries that [param filter] and the typed [param text] keep, the best matches first: a name that
-## starts with the text, then one with a word that does, then one that holds it anywhere. Case and
-## accents do not count. Pure, for the tests.
-static func matching(all: Array, filter: String, text: String) -> Array:
+## The entries that [param filter], [param format] and the typed [param text] keep, the best matches
+## first: a name that starts with the text, then one with a word that does, then one that holds it
+## anywhere. Case and accents do not count. Pure, for the tests.
+static func matching(all: Array, filter: String, text: String, format: String = ALL) -> Array:
 	var wanted: String = folded(text.strip_edges())
 	var ranked: Array = [[], [], []]
 	for e: Dictionary in all:
 		if filter != ALL and e.get("category", "") != filter:
+			continue
+		if format != ALL and format_of(str(e["scene"])) != format:
 			continue
 		var name: String = folded(TranslationServer.translate(str(e["name"])))
 		if wanted == "" or name.begins_with(wanted):
@@ -210,6 +239,15 @@ static func matching(all: Array, filter: String, text: String) -> Array:
 		elif name.contains(wanted) or str(e["key"]).contains(wanted):
 			ranked[2].append(e)
 	return ranked[0] + ranked[1] + ranked[2]
+
+
+## The format of the model at [param scene]: its extension ("tscn", "glb"; a .gltf counts as a glb), or ""
+## for what is no file (a prefab's picture key, a folder).
+static func format_of(scene: String) -> String:
+	if not scene.begins_with("res://"):
+		return ""
+	var ext: String = scene.get_extension().to_lower()
+	return "glb" if ext == "gltf" else ext
 
 
 ## [param text] lower-cased, its accents dropped: "Échelle" and "echelle" are the same search.
@@ -259,7 +297,10 @@ func _drag_event(event: InputEvent) -> void:
 
 func _pick(e: Dictionary) -> void:
 	if e.has("folder_path"):
-		folder = str(e["folder_path"])  # a folder card: open it
+		if e["category"] == LdCatalog.CATEGORY:
+			files_folder = str(e["folder_path"])
+		else:
+			folder = str(e["folder_path"])  # a folder card: open it
 		_refresh()
 		return
 	if e["game"]:
@@ -284,24 +325,75 @@ func _refresh() -> void:
 	for i in _filters.get_child_count():
 		var chip: Button = _filters.get_child(i)
 		chip.button_pressed = FILTER_KEYS.keys()[i] == _filter
+	for i in _formats.get_child_count():
+		var chip: Button = _formats.get_child(i)
+		chip.button_pressed = FORMAT_KEYS.keys()[i] == _format
 	for child in _cards.get_children():
 		child.queue_free()
 	_drop_targets.clear()
 	_prefab_signature = _prefabs_signature()
-	var browsing: bool = _filter == PREFABS and _search.text.strip_edges() == ""
-	_prefab_bar.visible = _filter == PREFABS
+	var searching: bool = _search.text.strip_edges() != ""
+	var browsing: bool = _filter == PREFABS and not searching and _format == ALL
+	var files: bool = _filter == LdCatalog.CATEGORY
+	_prefab_bar.visible = _filter == PREFABS or (files and not searching)
 	if _filter == PREFABS:
 		_fill_prefab_bar()
+	elif files and not searching:
+		_fill_files_bar()
 	if browsing:
 		_shown = _folder_view()
+	elif files and not searching:
+		_shown = _files_view()
+	elif files:
+		_shown = matching(file_entries(), _filter, _search.text, _format)
+	elif _filter == ALL:
+		_shown = matching(entries() + prefab_entries() + file_entries(true), _filter, _search.text, _format)
 	else:
-		_shown = matching(entries() + prefab_entries(), _filter, _search.text)
+		_shown = matching(entries() + prefab_entries(), _filter, _search.text, _format)
 	_empty.visible = _shown.is_empty()
 	for e: Dictionary in _shown:
-		var card: Control = _card(e, e == _shown[0] and _search.text != "")
+		var card: Control = _card(e, e == _shown[0] and searching)
 		_cards.add_child(card)
-		if e.has("folder_path"):
+		if e.has("folder_path") and not files:
 			_drop_targets.append({"control": card, "path": e["folder_path"]})
+
+
+## What the opened files' folder holds: a card per sub-folder, then its models (of the chosen format).
+func _files_view() -> Array:
+	var view: Dictionary = LdCatalog.listing(LdCatalog.files(), files_folder)
+	if view["folders"].is_empty() and view["files"].is_empty() and files_folder != "":
+		files_folder = ""  # gone from the list meanwhile: back to the top
+		view = LdCatalog.listing(LdCatalog.files(), files_folder)
+	var out: Array = []
+	for name: String in view["folders"]:
+		out.append({"key": "folder:" + name, "name": name, "scene": "", "game": false, "category": LdCatalog.CATEGORY,
+				"folder_path": files_folder + "/" + name if files_folder != "" else name})
+	for path: String in view["files"]:
+		if _format == ALL or format_of(path) == _format:
+			out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
+					"category": LdCatalog.CATEGORY})
+	return out
+
+
+## The bar over the files: the crumbs of the opened folder.
+func _fill_files_bar() -> void:
+	for child in _prefab_bar.get_children():
+		child.queue_free()
+	var crumbs: Array = [["", tr("%%LD_LIBRARY_FILES")]]
+	var path := ""
+	for part in files_folder.split("/", false):
+		path = part if path == "" else path + "/" + part
+		crumbs.append([path, part])
+	for i in crumbs.size():
+		var to: String = crumbs[i][0]
+		var crumb := LdPanel.chip(str(crumbs[i][1]), to == files_folder, SettingsStyle.ACTIVE_COLOR,
+				"plan_open" if i == 0 else "")
+		crumb.pressed.connect(func() -> void:
+			files_folder = to
+			_refresh())
+		_prefab_bar.add_child(crumb)
+		if i < crumbs.size() - 1:
+			_prefab_bar.add_child(LdPanel.caption("›", 14))
 
 
 ## What the opened folder holds: a card per sub-folder, then its prefabs.
@@ -443,7 +535,29 @@ func _card(e: Dictionary, first: bool) -> Control:
 	if not e["game"]:
 		name.add_theme_color_override("font_color", Color(0.75, 0.82, 0.9))
 	column.add_child(name)
+	var format: String = format_of(scene)
+	if format != "" and not e.has("folder_path"):
+		button.add_child(_format_badge(format))
 	return button
+
+
+## The small tag in a card's top right corner that says which file its model is.
+func _format_badge(format: String) -> Control:
+	var badge := PanelContainer.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(0.05, 0.06, 0.08, 0.85)
+	box.set_corner_radius_all(4)
+	box.content_margin_left = 4
+	box.content_margin_right = 4
+	badge.add_theme_stylebox_override("panel", box)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	badge.position = Vector2(-6, 6)
+	var label := LdPanel.caption("." + format, 10, FORMAT_COLOURS.get(format, Color(0.8, 0.8, 0.8)))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.add_child(label)
+	return badge
 
 
 func _process(delta: float) -> void:
@@ -557,6 +671,16 @@ func _build() -> void:
 			_refresh())
 		_filters.add_child(chip)
 	top.add_child(_filters)
+	_formats = HBoxContainer.new()
+	_formats.add_theme_constant_override("separation", 4)
+	for f: String in FORMAT_KEYS:
+		var chip := LdPanel.chip(tr(FORMAT_KEYS[f]), f == _format, FORMAT_COLOURS.get(f, SettingsStyle.ACTIVE_COLOR))
+		chip.toggle_mode = true
+		chip.pressed.connect(func() -> void:
+			_format = f
+			_refresh())
+		_formats.add_child(chip)
+	top.add_child(_formats)
 	var hint := LdPanel.caption(tr("%%LD_LIBRARY_KEYS"), 12, Color(0.72, 0.76, 0.82, 0.8))
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT

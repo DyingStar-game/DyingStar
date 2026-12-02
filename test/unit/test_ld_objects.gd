@@ -166,13 +166,74 @@ func test_the_library_search_puts_the_best_matches_first_and_ignores_accents() -
 	assert_eq(LdLibrary.matching(all, "props", "cais").size(), 1, "the filter keeps one family")
 
 
+func test_the_library_tells_and_filters_a_model_s_file_format() -> void:
+	assert_eq(LdLibrary.format_of("res://a/crate.tscn"), "tscn")
+	assert_eq(LdLibrary.format_of("res://a/Mannequin.GLB"), "glb")
+	assert_eq(LdLibrary.format_of("res://a/b.gltf"), "glb", "a gltf is a glb")
+	assert_eq(LdLibrary.format_of("prefab:uuid:3"), "", "a prefab is no file")
+	var all: Array = LdLibrary.entries()
+	var glb: Array = LdLibrary.matching(all, LdLibrary.ALL, "", "glb")
+	var tscn: Array = LdLibrary.matching(all, LdLibrary.ALL, "", "tscn")
+	assert_gt(glb.size(), 0, "the library has glb models")
+	assert_gt(tscn.size(), 0, "and tscn scenes")
+	assert_eq(glb.size() + tscn.size(), all.size(), "every model is one or the other")
+	for e: Dictionary in glb:
+		assert_true(str(e["scene"]).to_lower().ends_with(".glb"), str(e["scene"]))
+
+
 func test_a_library_picture_copies_meshes_without_running_any_script() -> void:
 	var root := Node3D.new()
 	var truck := load(str(SpawnCatalog.ENTRIES["truck"]["scene"])) as PackedScene
 	var count: int = LdDecor.inert_copy(truck, root, Transform3D.IDENTITY, 0)
 	assert_gt(count, 0, "the model's meshes are copied")
 	for child in root.get_children():
-		assert_true(child is MeshInstance3D and child.get_script() == null, "only bare meshes")
+		assert_true((child is MeshInstance3D or child is Decal) and child.get_script() == null,
+				"only bare meshes and decals")
+	root.free()
+
+
+func test_the_files_list_offers_the_game_s_models_and_the_server_takes_only_those() -> void:
+	var files: PackedStringArray = LdCatalog.files()
+	assert_gt(files.size(), 50, "the generated list is read (tools/generate_ld_catalog.py)")
+	for path in files:
+		assert_true(path.begins_with("res://"), path)
+		assert_true(path.get_extension().to_lower() in ["glb", "gltf", "tscn"], path)
+	var a_file: String = files[0]
+	assert_eq(LdDecor.valid_key(a_file), a_file, "a model of the list may be put down")
+	assert_eq(LdDecor.valid_key("res://scenes/main.tscn"), "", "a scene off the list may not")
+	assert_eq(LdDecor.category_of(a_file), LdCatalog.CATEGORY)
+	assert_eq(LdDecor.name_of(a_file), a_file.get_file().get_basename(), "shown under its file name")
+	assert_eq(LdItems.clamp_item(LdItems.DECOR, {"decor": a_file})["decor"], a_file)
+	assert_eq(LdImport.decor_of(a_file), a_file, "an imported glTF finds it again")
+
+
+func test_the_files_are_browsed_folder_by_folder() -> void:
+	var paths := PackedStringArray(["res://assets/a/crate.glb", "res://assets/a/b/box.tscn", "res://assets/top.glb",
+			"res://scenes/x.tscn"])
+	assert_eq(LdCatalog.listing(paths, "")["folders"], ["assets", "scenes"])
+	assert_eq(LdCatalog.listing(paths, "assets"), {"folders": ["a"], "files": ["res://assets/top.glb"]})
+	assert_eq(LdCatalog.listing(paths, "assets/a"), {"folders": ["b"], "files": ["res://assets/a/crate.glb"]})
+	var found: Array = LdLibrary.matching(LdLibrary.file_entries(), LdCatalog.CATEGORY, LdCatalog.name_of(LdCatalog.files()[0]))
+	assert_gt(found.size(), 0, "a file is found by its name")
+	var container: String = str(LdDecor.ENTRIES["container"]["scene"])
+	var all_files: Array = LdLibrary.file_entries().map(func(e: Dictionary) -> String: return e["key"])
+	var unnamed: Array = LdLibrary.file_entries(true).map(func(e: Dictionary) -> String: return e["key"])
+	assert_has(all_files, container, "the Files browse every model")
+	assert_does_not_have(unnamed, container, "All shows a named decor once, under its name")
+	assert_lt(unnamed.size(), all_files.size())
+
+
+func test_a_decor_keeps_the_decals_of_its_scene() -> void:
+	var root := Node3D.new()
+	var container := load(str(LdDecor.ENTRIES["container"]["scene"])) as PackedScene
+	LdDecor.inert_copy(container, root, Transform3D(Basis.IDENTITY, Vector3(5.0, 0.0, 0.0)), 0)
+	var decals: Array = root.get_children().filter(func(c: Node) -> bool: return c is Decal)
+	assert_eq(decals.size(), 2, "the ARES logo on both sides")
+	var logo := decals[0] as Decal
+	assert_not_null(logo.texture_albedo, "with its picture")
+	assert_almost_eq(logo.size, Vector3(3.6, 0.3, 1.22), Vector3.ONE * 0.001, "and its size")
+	assert_almost_eq(logo.position, Vector3(5.0, 1.4, 1.2), Vector3.ONE * 0.001, "placed as in the scene, where the decor stands")
+	assert_null(logo.get_script(), "no script")
 	root.free()
 
 
