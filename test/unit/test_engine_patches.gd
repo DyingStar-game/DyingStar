@@ -63,6 +63,39 @@ func test_a_path_to_an_unreachable_target_leads_to_the_closest_reachable_point()
 	NavigationServer3D.free_rid(map)
 
 
+
+## godotandaddons patch 0005: a ResourceLoader.load() inside a WorkerThreadPool task gives back what it loaded.
+## The stock engine ran the load inline, then let the task it had spawned for it drop the last reference to the
+## load token without freeing it: the token, its thread_load_tasks entry and the resource stayed in memory
+## forever, whatever the cache mode (the server kept every chunk collision it ever read, ~50 MB a cycle). That
+## stale entry also made every later CACHE_MODE_IGNORE load of the same path from a worker return null.
+func test_a_load_from_a_worker_task_gives_back_what_it_loaded() -> void:
+	const PATH := "user://test_engine_patches_worker_load.res"
+	var shape := ConcavePolygonShape3D.new()
+	shape.set_faces(PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP]))
+	assert_eq(ResourceSaver.save(shape, PATH), OK)
+	_load_on_a_worker(PATH, ResourceLoader.CACHE_MODE_IGNORE)  # warm-up: first-use allocations
+	var objects := int(Performance.get_monitor(Performance.OBJECT_COUNT))
+	var loaded := 0
+	for i in 20:
+		if _load_on_a_worker(PATH, ResourceLoader.CACHE_MODE_IGNORE):
+			loaded += 1
+	assert_eq(loaded, 20, "every load from a worker returns the resource")
+	assert_lt(int(Performance.get_monitor(Performance.OBJECT_COUNT)) - objects, 5,
+			"nothing left behind: without godotandaddons patch 0005 each of the 20 loads keeps its resource")
+	assert_true(_load_on_a_worker(PATH, ResourceLoader.CACHE_MODE_IGNORE_DEEP),
+			"CACHE_MODE_IGNORE_DEEP loads from a worker too")
+	DirAccess.remove_absolute(PATH)
+
+
+## Loads [param path] in a WorkerThreadPool task with [param mode]; did it return a resource? Nothing of it is
+## kept once this returns.
+func _load_on_a_worker(path: String, mode: ResourceLoader.CacheMode) -> bool:
+	var out: Array = [false]
+	var task := WorkerThreadPool.add_task(func() -> void: out[0] = ResourceLoader.load(path, "", mode) != null)
+	WorkerThreadPool.wait_for_task_completion(task)
+	return out[0]
+
 ## A region on [param map] holding a strip of [param count] 1 m square polygons, joined edge to edge along +X
 ## from x = [param x0].
 func _strip_region(map: RID, count: int, x0: float) -> RID:

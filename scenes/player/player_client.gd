@@ -318,8 +318,6 @@ func _me_mark(scope_name: String, tok: int) -> int:
 func setup() -> void:
 	# me:* (debug_perf): what our own player's setup costs as it appears, block by block (_me_mark).
 	var _me: int = ClientPerf.scope_begin()
-	# The animated puppet is the visible body now — for the owner (first person) and remotes alike.
-	player.astronaut.visible = false
 	var animator = player.puppet.get_node_or_null("CharacterAnimator")
 	_animator = animator
 	if animator != null:
@@ -580,7 +578,6 @@ func setup() -> void:
 	SettingsManager.fov_changed.connect(_on_fov_changed)
 	_me = _me_mark("gizmos", _me)
 	# our own name tag is never created (only remote players get one)
-	player.astronaut.visible = false
 	player.interact_label.hide()
 	player.connect_area_detect()
 	# Show the "Spawning..." splash and let the world settle BEHIND it. up_direction is only refreshed by

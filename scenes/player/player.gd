@@ -574,7 +574,6 @@ var _saved_collision_mask: int = Globals.MASK_SOLID
 ## null otherwise, and always on a remote avatar or the server.
 var vr_rig: VrRig = null
 
-@onready var astronaut: Node3D = $Placeholder_Collider/Astronaut
 @onready var puppet: Node3D = $Puppet
 @onready var interact_ray: RayCast3D = $CameraPivot/Camera3D/InteractRay
 ## null on the dedicated server, which frees the whole UserInterface (see _drop_server_ui).
@@ -624,10 +623,6 @@ var vr_rig: VrRig = null
 
 ## null on the dedicated server, which frees the whole UserInterface (see _drop_server_ui).
 @onready var direct_chat: DirectChat = get_node_or_null(^"UserInterface/DirectChat")
-
-@onready var box4m: PackedScene = preload("res://scenes/_universe/props/containers/box_4m.tscn")
-@onready var box50m: PackedScene = preload("res://scenes/_universe/props/containers/box_50cm.tscn")
-@onready var is_inside_box4m: bool = false
 
 @onready var flashlight: SpotLight3D = $CameraPivot/Camera3D/Torch
 ## The torch's UV beam: a NEGATIVE light that only the fluorescent render layer sees (the caves' clear

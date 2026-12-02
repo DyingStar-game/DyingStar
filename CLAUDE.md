@@ -47,6 +47,11 @@ for every change, not the state of a feature.
   malformed credit file or on a model / texture the pull request adds with no credit (those already in
   the project are not asked yet); `--validate --new-since origin/develop` checks the same locally.
 
+- **`scenes/level_design/ld_catalog.json` is generated** by `python3 tools/generate_ld_catalog.py`: every
+  model under `assets/` and `scenes/_universe/` (the level design library's "Files", and what its server
+  lets a level designer put down). Never edit it by hand; `.github/workflows/ld-catalog.yml` rewrites it
+  on a pull request that touches a model, `--check` tells whether it is current.
+
 - **A machine's CSG blockout is drawn from a baked mesh.** Godot works CSG booleans out for every
   instance, at instantiation, on client and server (a garage cost ~90 ms). The scenes in
   `CsgBake.SCENES` (`scenes/common/csg_bake.gd`) keep their CSG for editing; their meshes are baked

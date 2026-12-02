@@ -33,10 +33,6 @@ const ENTRIES := {
 		"label": "L", "scene": "res://scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn",
 		"type": "miningrock", "distance": 9.0, "origin_height": 5.0,
 	},
-	"box": {
-		"label": "50cm", "scene": "res://scenes/_universe/props/containers/box_50cm.tscn",
-		"type": "box", "distance": 2.0, "origin_height": 0.3,
-	},
 	"crate_container": {
 		"label": "Ares", "scene": "res://scenes/_universe/props/containers/crate_container.tscn",
 		"type": "crate_container", "distance": 3.0, "origin_height": 0.8,
@@ -102,7 +98,7 @@ const ENTRIES := {
 ## Only KEYS live here — the labels come from ENTRIES, so there is nothing to keep in sync.
 const WHEEL := [
 	{"text": "%%SPAWN_ROCK", "keys": ["rock", "rock_medium", "rock_large"]},
-	{"text": "%%SPAWN_CRATE", "keys": ["box", "hauling_box", "crate_crushed", "crate_ingot", "stock_ore", "crate_container",
+	{"text": "%%SPAWN_CRATE", "keys": ["hauling_box", "crate_crushed", "crate_ingot", "stock_ore", "crate_container",
 			"pallet_plate", "pallet_crate", "pallet_benne", "pallet_liquid"]},
 	{"text": "%%SPAWN_COMPONENTS_T1", "keys": ["engine_t1", "battery_t1"]},
 	{"key": "truck"},

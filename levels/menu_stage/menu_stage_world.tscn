@@ -4,12 +4,11 @@
 [ext_resource type="PackedScene" uid="uid://p8lbfuk68g7s" path="res://scenes/_universe/vehicles/ground/trucks/truck.tscn" id="2_truck"]
 [ext_resource type="PackedScene" uid="uid://nc8eir5a4h68" path="res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn" id="4_container_st"]
 [ext_resource type="PackedScene" uid="uid://ddr43a2c4deep" path="res://scenes/_universe/props/containers/container_liquid_1200x240x240.tscn" id="5_container_li"]
-[ext_resource type="PackedScene" uid="uid://cc8s2k0q8cxf" path="res://scenes/_universe/props/containers/pallet_crate_120x80x100.tscn" id="6_pallet_crate"]
-[ext_resource type="PackedScene" uid="uid://qdb6kfktqpiu" path="res://scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn" id="7_pallet_liqui"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/props/containers/pallet_crate.tscn" id="6_pallet_crate"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/props/containers/pallet_liquid.tscn" id="7_pallet_liqui"]
 [ext_resource type="PackedScene" uid="uid://d2s14o4v7mrcl" path="res://scenes/_universe/props/containers/crate_container.tscn" id="8_crate_contai"]
 [ext_resource type="PackedScene" uid="uid://3kj1xhfed62p" path="res://scenes/_universe/props/containers/crate_canister.tscn" id="9_crate_canist"]
 [ext_resource type="PackedScene" uid="uid://bebxtf0bt3hrm" path="res://scenes/_universe/environment/terrain/rocks/rock_sm.tscn" id="10_rock_sm"]
-[ext_resource type="PackedScene" uid="uid://b60v5ypynfjeh" path="res://scenes/_universe/structures/buildings/apartment_ares_worker_001.tscn" id="11_apartment_ar"]
 [ext_resource type="PackedScene" uid="uid://bqki5tqoj5qm2" path="res://scenes/_universe/props/containers/storagewarehouse.tscn" id="12_storagewareh"]
 [ext_resource type="PackedScene" path="res://levels/menu_stage/mannequin.tscn" id="13_mannequin"]
 [ext_resource type="Script" uid="uid://cqt8ujoqmkb13" path="res://levels/menu_stage/stage_driver.gd" id="14_stage_driver"]
@@ -86,20 +85,14 @@ transform = Transform3D(-0.6484647141006934, 0.6996195339707793, 0.3000433672868
 [node name="rock_sm_5" parent="Tarsis3/Outpost" unique_id=1113943107 instance=ExtResource("10_rock_sm")]
 transform = Transform3D(0.4576540076659749, 0.69961981810564, 0.5487120550717866, 0.3573392230235915, 0.42037274041162687, -0.8340236440339777, -0.8141630604222767, 0.5777706026033607, -0.05761633285086619, 4450718.786426, 2674253.651244, 3675559.795053)
 
-[node name="apartment_ares_worker_001_200m" parent="Tarsis3/Outpost" unique_id=1295671967 instance=ExtResource("11_apartment_ar")]
-transform = Transform3D(0.24637384148457192, 0.6996324399056968, -0.6706820254515076, -0.9009471012088204, 0.4203845245283503, 0.1075693839365846, 0.3572033749218482, 0.577746744316811, 0.7339035688534067, 4450799.113165, 2674328.63635, 3675408.043666)
-
 [node name="storagewarehouse_1km" parent="Tarsis3/Outpost" unique_id=1762088271 instance=ExtResource("12_storagewareh")]
 transform = Transform3D(-0.6711968700616182, 0.699643773120448, -0.24493540445037815, 0.10963237979960046, 0.4204808662679429, 0.900653419691524, 0.7331272078697962, 0.5776629050201714, -0.3589290532190076, 4450869.397292, 2674940.436434, 3674873.192164)
 
-[node name="apartment_ares_worker_001_3km" parent="Tarsis3/Outpost" unique_id=1090534803 instance=ExtResource("11_apartment_ar")]
+[node name="storagewarehouse_3km" parent="Tarsis3/Outpost" unique_id=1090534803 instance=ExtResource("12_storagewareh")]
 transform = Transform3D(0.3591601072197548, 0.6997464058441899, -0.6175426988395479, -0.9058334368687438, 0.4206512432866979, -0.05018282746034413, 0.22465485089900375, 0.577414494994275, 0.784934837383367, 4451519.169967, 2676022.424298, 3673290.312056)
 
 [node name="storagewarehouse_8km" parent="Tarsis3/Outpost" unique_id=1458116569 instance=ExtResource("12_storagewareh")]
 transform = Transform3D(0.24664267721628869, 0.6999412071093145, -0.6702609166331699, -0.9004945715415145, 0.42113504873295127, 0.10841954322426887, 0.3581576697487379, 0.5768254305412083, 0.7341631332892599, 4452749.267809, 2679094.702309, 3669535.365839)
-
-[node name="apartment_ares_worker_001_15km" parent="Tarsis3/Outpost" unique_id=1612598617 instance=ExtResource("11_apartment_ar")]
-transform = Transform3D(0.24697653788401044, 0.7000813089995492, -0.6699916048162884, -0.9000356205669572, 0.4219371322520916, 0.10910975271502243, 0.35908003487451146, 0.5760687608405429, 0.7343066875210663, 4453627.678855, 2684189.488818, 3664711.148866)
 
 [node name="storagewarehouse_20km" parent="Tarsis3/Outpost" unique_id=1618452154 instance=ExtResource("12_storagewareh")]
 transform = Transform3D(0.247088156902996, 0.7003648656624638, -0.6696540134008604, -0.8997756667985055, 0.4223365034137794, 0.10970700671118364, 0.3596542675342327, 0.5754310843444435, 0.7345256122250555, 4455888.501793, 2687005.676204, 3661029.95455)

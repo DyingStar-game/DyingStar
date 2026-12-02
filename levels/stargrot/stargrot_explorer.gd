@@ -303,7 +303,6 @@ func _load_body(key: String) -> void:
     player.camera.add_child(_markers)
     _markers.visible = true
     player.puppet.hide()
-    player.astronaut.hide()
     player.camera_pivot.rotation = Vector3.ZERO
     # Let the normal authority update locomotion; local input supplies intent.
     player.client_action_requested.connect(player.server_action_received)

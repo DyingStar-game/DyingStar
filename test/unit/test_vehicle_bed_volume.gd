@@ -3,7 +3,7 @@ extends GutTest
 ## by the headroom over the side boards -- no box placed by hand. A drop point inside it loads.
 
 const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
-const CRATE := "res://scenes/_universe/props/containers/box_50cm.tscn"
+const CRATE := "res://scenes/_universe/props/containers/hauling_box.tscn"
 
 
 func test_the_bed_box_rises_by_the_headroom() -> void:

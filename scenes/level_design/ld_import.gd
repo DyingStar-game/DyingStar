@@ -122,12 +122,12 @@ static func _turn(deg: Vector3) -> Dictionary:
 	return {"x": deg.x, "y": deg.y, "z": deg.z}
 
 
-## The decor whose scene is [param path], or "".
+## The decor whose scene is [param path] (a named one first, else a file of LdCatalog), or "".
 static func decor_of(path: String) -> String:
 	for key: String in LdDecor.ENTRIES:
 		if str(LdDecor.ENTRIES[key]["scene"]) == path:
 			return key
-	return ""
+	return path if LdCatalog.has(path) else ""
 
 
 ## Lift everything so the lowest bottom stands on y = 0: a scene made in the editor may sit anywhere.

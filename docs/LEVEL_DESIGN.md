@@ -18,7 +18,7 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **B** | Carte du bloc : plans, collègues ; un clic pour s'y rendre (visiteurs compris) |
 | **2** (zapette) | Sortir / ranger l'outil |
 | **G** (maintenu) | La roue : fonction, forme, grille, couleur, objets (Lumière / Gameplay / Gabarits), bibliothèque, nouveau plan, carte |
-| **Tab** | La bibliothèque (recherche, catégories, vignettes) |
+| **Tab** | La bibliothèque (recherche, catégories, vignettes ; format .tscn / .glb ; « Fichiers » : tous les modèles du jeu, dossier par dossier, sous leur nom de fichier ; « Tout » les montre aussi, après les objets nommés) |
 | **Clic** (outil au neutre) | Sélectionner l'objet visé : ses poignées apparaissent |
 | **Re-clic** sur la sélection | Fenêtre d'édition : position au cm (coordonnées du bloc, celles de la carte), tailles, cap et inclinaisons, murs, lumière… Entrée applique et garde la fenêtre (pour essayer une autre valeur), « Appliquer » applique et ferme, Échap ferme. Flèches et molette d'un champ : son pas, ×10 avec Ctrl, ×100 avec Maj (1 cm, 10 cm, 1 m) |
 | **Poignées** (maintenir, viser, relâcher) | Flèche : glisser sur l'axe · cube : pousser / tirer cette face · anneau : tourner (pas de 15°, Maj : au degré) |

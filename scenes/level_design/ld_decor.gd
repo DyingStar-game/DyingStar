@@ -35,16 +35,16 @@ const ENTRIES: Dictionary = {
 		"name": "%%LD_DECOR_CONTAINER_LIQUID", "scene": _SCENES + "props/containers/container_liquid_1200x240x240.tscn", "category": "props",
 	},
 	"pallet_crate": {
-		"name": "%%LD_DECOR_PALLET_CRATE", "scene": _SCENES + "props/containers/pallet_crate_120x80x100.tscn", "category": "props",
+		"name": "%%LD_DECOR_PALLET_CRATE", "scene": _SCENES + "props/containers/pallet_crate.tscn", "category": "props",
 	},
 	"pallet_plate": {
-		"name": "%%LD_DECOR_PALLET_PLATE", "scene": _SCENES + "props/containers/pallet_plate_120x80x100.tscn", "category": "props",
+		"name": "%%LD_DECOR_PALLET_PLATE", "scene": _SCENES + "props/containers/pallet_plate.tscn", "category": "props",
+	},
+	"pallet_benne": {
+		"name": "%%LD_DECOR_PALLET_BENNE", "scene": _SCENES + "props/containers/pallet_benne.tscn", "category": "props",
 	},
 	"crate_canister": {
 		"name": "%%LD_DECOR_CANISTER", "scene": _SCENES + "props/containers/crate_canister.tscn", "category": "props",
-	},
-	"box_4m": {
-		"name": "%%LD_DECOR_BOX_4M", "scene": _SCENES + "props/containers/box_4m.tscn", "category": "props",
 	},
 	"pallet_transporter": {
 		"name": "%%LD_DECOR_PALLET_TRANSPORTER", "scene": _SCENES + "props/handling/cargo_pallet_transporter.tscn", "category": "props",
@@ -81,9 +81,6 @@ const ENTRIES: Dictionary = {
 	},
 	"lamppost_small": {
 		"name": "%%LD_DECOR_LAMPPOST_SMALL", "scene": _SCENES + "props/furniture/furn_lamppost_outdoor_2.2m.tscn", "category": "furniture",
-	},
-	"floodlight": {
-		"name": "%%LD_DECOR_FLOODLIGHT", "scene": _SCENES + "props/furniture/furn_floodlight_outdoor_lg.tscn", "category": "furniture",
 	},
 	"led_panel": {
 		"name": "%%LD_DECOR_LED_PANEL", "scene": _SCENES + "props/lighting/led_panel_1x1m.tscn", "category": "furniture",
@@ -179,10 +176,31 @@ static var _boxes: Dictionary = {}
 static var _shape_lists: Dictionary = {}
 
 
-## A decor key a client sent, or "" when it is none of ENTRIES.
+## A decor key a client sent, or "" when it is none: a key of ENTRIES, or a model of the generated list
+## (LdCatalog: its res:// path is its key).
 static func valid_key(value: Variant) -> String:
 	var key := str(value) if value is String else ""
-	return key if ENTRIES.has(key) else ""
+	return key if is_known(key) else ""
+
+
+## True when [param key] is a decor: one of ENTRIES or a file of LdCatalog.
+static func is_known(key: String) -> bool:
+	return ENTRIES.has(key) or LdCatalog.has(key)
+
+
+## Decor [param key]'s entry: {name, scene, category[, pose]} — a file of LdCatalog under its file name and
+## the "files" family — or {} for none.
+static func entry(key: String) -> Dictionary:
+	if ENTRIES.has(key):
+		return ENTRIES[key]
+	if LdCatalog.has(key):
+		return {"name": LdCatalog.name_of(key), "scene": key, "category": LdCatalog.CATEGORY}
+	return {}
+
+
+## Decor [param key]'s name as shown: its translated name, or a file's own name.
+static func name_of(key: String) -> String:
+	return TranslationServer.translate(str(entry(key).get("name", "")))
 
 
 ## The box decor [param key]'s model fills, in its own frame (measured once, then remembered); a 1 m box
@@ -208,7 +226,7 @@ static func shapes_of(key: String) -> Array:
 	if _shape_lists.has(key):
 		return _shape_lists[key]
 	var out: Array = []
-	var path: String = str(ENTRIES.get(key, {}).get("scene", ""))
+	var path: String = str(entry(key).get("scene", ""))
 	var scene: PackedScene = load(path) as PackedScene if path.get_extension() == "tscn" else null
 	if scene != null:
 		var scratch := Node3D.new()
@@ -247,7 +265,7 @@ static func instance(key: String) -> Node3D:
 	if model == null:
 		return null
 	model.position = -box_of(key).get_center()
-	var pose: String = str(ENTRIES[key].get("pose", ""))
+	var pose: String = str(entry(key).get("pose", ""))
 	if pose != "":
 		_pose(model, pose)
 	return model
@@ -255,18 +273,18 @@ static func instance(key: String) -> Node3D:
 
 ## The category of decor [param key] (CATEGORIES).
 static func category_of(key: String) -> String:
-	return str(ENTRIES.get(key, {}).get("category", "props"))
+	return str(entry(key).get("category", "props"))
 
 
 ## The decor's model: a .glb as it is (a bare model), a .tscn as its meshes only (inert_copy).
 static func _model(key: String) -> Node3D:
-	if not ENTRIES.has(key):
+	if not is_known(key):
 		return null
-	var path: String = str(ENTRIES[key]["scene"])
+	var path: String = str(entry(key)["scene"])
 	var scene: PackedScene = load(path) as PackedScene
 	if scene == null:
 		return null
-	if path.get_extension() == "glb":
+	if path.get_extension() in ["glb", "gltf"]:
 		return scene.instantiate() as Node3D
 	var copy := Node3D.new()
 	inert_copy(scene, copy, Transform3D.IDENTITY, 0)
@@ -293,8 +311,8 @@ static func _pose(model: Node3D, pose: String) -> void:
 ## as in the scene, WITHOUT instancing it: meshes, materials and transforms are read off its SceneState,
 ## so none of its scripts runs. What a scene changes on the nodes of a model it instances (a material put
 ## on a mesh of a .glb — the usual way the shared materials reach a model) is carried down as
-## [param overrides]: {path inside this scene: {property: value}}. Returns how many meshes were copied.
-## Also draws the library's pictures.
+## [param overrides]: {path inside this scene: {property: value}}. Its decals (a logo, a marking) are
+## copied too, bare like the meshes. Returns how many meshes were copied. Also draws the library's pictures.
 static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, depth: int,
 		overrides: Dictionary = {}, shapes: Variant = null, in_area: bool = false) -> int:
 	if depth > 4:
@@ -331,6 +349,8 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 			(shapes as Array).append({"shape": props[&"shape"], "transform": base * here})
 		if not bool(props.get(&"visible", true)):
 			continue
+		if state.get_node_type(i) == &"Decal":
+			parent.add_child(_decal_copy(props, base * here))
 		var mesh: Mesh = props.get(&"mesh") as Mesh
 		if mesh != null:
 			var copy := MeshInstance3D.new()
@@ -350,6 +370,18 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 					below[key.substr(path.length() + 1)] = changes[key]
 			count += inert_copy(inner, parent, base * here, depth + 1, below, shapes, inside)
 	return count
+
+
+## A bare Decal with the [param props] a scene set on one (texture, size, tint, fade…), at [param at]; its
+## script and its own placement left out.
+static func _decal_copy(props: Dictionary, at: Transform3D) -> Decal:
+	var decal := Decal.new()
+	for prop: StringName in props:
+		if not prop in [&"script", &"transform", &"position", &"rotation", &"rotation_degrees", &"quaternion",
+				&"scale", &"basis"]:
+			decal.set(prop, props[prop])
+	decal.transform = at
+	return decal
 
 
 ## A node path of a SceneState as a plain relative path: "." for the root, "a/b" below it.
