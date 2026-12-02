@@ -63,7 +63,12 @@ func tick() -> void:
 		return
 	_next_check_ms = now + check_interval_ms
 	var points: Dictionary = current_points()
-	if not _changed(points) or now - _last_publish_ms < min_interval_ms:
+	# Until Horizon answers once, ask again every ANSWER_GRACE_MS even with nothing to publish: a server
+	# that starts empty has no point that could change, and without an answer it never learns Horizon is
+	# in interest mode — a joining player's building was then never fetched (the player waited for it
+	# forever, 2026-12-02 minikube). A message sent before the link is up is lost: the next one goes.
+	var ask: bool = not answered and now - _last_publish_ms >= ANSWER_GRACE_MS
+	if not ask and (not _changed(points) or now - _last_publish_ms < min_interval_ms):
 		return
 	_publish(points, now)
 
@@ -190,9 +195,12 @@ func near_point(world: String, pos: Vector3, reach: float, level: bool, cache: D
 
 
 ## Ask Horizon for objects this server does not hold, wherever they are in its zones (a teleporter's
-## destination): they arrive as initial_object, then server/fetch_done. No-op outside interest mode.
+## destination): they arrive as initial_object, then server/fetch_done. No-op once Horizon said it sends whole
+## zones (it holds nothing back then).
 func fetch(uuids: Array) -> void:
-	if not active or uuids.is_empty():
+	# Only a Horizon that said it sends whole zones holds nothing back. One that has not answered yet may
+	# well be in interest mode (and an older one ignores the message).
+	if not announced() or (answered and not active) or uuids.is_empty():
 		return
 	var request_id: String = "%d-%d" % [Time.get_ticks_usec(), _fetches.size()]
 	_fetches[request_id] = uuids

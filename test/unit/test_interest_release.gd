@@ -80,3 +80,20 @@ func test_nothing_is_let_go_of_while_horizon_sends_whole_zones() -> void:
 	_sweeps(4)
 	assert_eq(_released(), [], "Horizon would never send it again")
 	assert_true(_server.prop_registry.has("far"))
+
+
+## A joining player whose building was fetched from Horizon waits for it as a pending message: no interest
+## point is near it until the player exists, but it must not be let go of meanwhile — nor what it hangs from.
+func test_what_a_joining_player_waits_for_stays() -> void:
+	_rock("building", Vector3(2000, 0, 0))
+	_server.prop_registry.upsert({"data": {"object_uuid": "flat", "object_type": "miningrock",
+		"object_data": {"parent_id": "building"}}})
+	_server.prop_registry.place_child("flat", "building")
+	_rock("other", Vector3(3000, 0, 0))
+	_server.pending_messages_player_parenting.append({"data": {"object_uuid": "player-1",
+		"object_data": {"parent_id": "flat"}}})
+	assert_eq(_server._pending_player_parents(), {"flat": true, "building": true}, "the parent, up to its root")
+	_sweeps(4)
+	assert_eq(_released(), ["other"], "only what nobody waits for")
+	assert_true(_server.prop_registry.has("building"))
+	assert_true(_server.prop_registry.has("flat"))

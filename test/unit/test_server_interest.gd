@@ -117,12 +117,31 @@ func test_near_point_with_the_level_viewers_of_unfitted_caves() -> void:
 
 
 func test_fetch_and_released_messages() -> void:
-	_interest.fetch(["a"])
-	assert_eq(_sent.size(), 0, "no fetch outside interest mode")
-	_interest.active = true
 	_interest.fetch(["a", "b"])
-	assert_eq(_sent.size(), 1)
+	assert_eq(_sent.size(), 1, "before any answer: Horizon may well be in interest mode")
 	assert_eq(_sent[0]["event"], "fetch")
 	assert_eq(_sent[0]["data"]["uuids"], ["a", "b"])
 	_interest.send_released(PackedStringArray(["x", "y"]))
 	assert_eq(_sent[1], {"namespace": "props", "event": "released", "data": ["x", "y"]})
+	_interest.on_ready({"seq": 1, "mode": "zones"})
+	_interest.fetch(["c"])
+	assert_eq(_sent.size(), 2, "no fetch from a Horizon that sends whole zones")
+
+
+## A server that starts with nobody on it has no point that could change: it publishes its empty set all the
+## same, and again until Horizon answers, so that it learns Horizon's mode before its first player — whose
+## building it must then fetch (2026-12-02 minikube: the player waited for it forever).
+func test_an_empty_server_asks_until_horizon_answers() -> void:
+	_interest.tick()
+	assert_eq(_published().size(), 1, "the empty set, at once")
+	assert_eq(_published()[0]["data"]["points"], [])
+	_interest.tick()
+	assert_eq(_published().size(), 1, "not every tick")
+	_interest._last_publish_ms -= _interest.ANSWER_GRACE_MS
+	_interest.tick()
+	assert_eq(_published().size(), 2, "again after ANSWER_GRACE_MS without an answer (lost before the link was up)")
+	_interest.on_ready({"seq": 2, "mode": "near"})
+	assert_true(_interest.active)
+	_interest._last_publish_ms -= _interest.ANSWER_GRACE_MS
+	_interest.tick()
+	assert_eq(_published().size(), 2, "answered: only a change publishes now")
