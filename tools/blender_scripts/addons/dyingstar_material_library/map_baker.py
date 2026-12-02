@@ -13,8 +13,9 @@ comes out of the library looking like something else. Baked, it comes out as
 it was authored.
 
 The bake is an emission bake: the value entering the Principled is rendered as
-light, on a flat square whose UVs cover one tile, so neither the scene's
-lighting nor the model's own UVs take part in the result.
+light, on a flat square whose UVs cover one tile and rendered alone, so neither
+the scene's lighting, its other objects nor the model's own UVs take part in the
+result.
 
 The relief is the exception: it is a normal bake of the material as it is, in
 the square's tangent space, so that whatever bends the normal ends up in the
@@ -153,6 +154,13 @@ class _Stage:
         ]
         self._read_texels(True)
 
+        # The square is rendered alone: a node that looks around the surface (Ambient
+        # Occlusion, Bevel) would find the models of the scene and shade the tile with them.
+        # An object linked from another file cannot be changed, and is left as it is.
+        self._rendered = [obj for obj in scene.objects if not obj.hide_render and obj.library is None]
+        for obj in self._rendered:
+            obj.hide_render = True
+
         self._selected = [obj for obj in self.view_layer.objects if obj.select_get()]
         self._active_object = self.view_layer.objects.active
         for obj in self._selected:
@@ -183,6 +191,8 @@ class _Stage:
         for obj in self._selected:
             obj.select_set(True)
         self.view_layer.objects.active = self._active_object
+        for obj in self._rendered:
+            obj.hide_render = False
 
         for scale, value in self._mapping_scales:
             scale.default_value = value
