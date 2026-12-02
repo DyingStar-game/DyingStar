@@ -207,8 +207,9 @@ jobs:
           # a build must not. Each key is checked after the sed so a renamed or
           # removed key fails the build instead of silently shipping the tool.
           TOOLS="spawn_wheel zapette god_mode build_chunk_skirts"
-          # The level designers' sandbox (level_design) stays in a preprod client, off in a release.
-          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design"; fi
+          # The level designers' sandbox (level_design) and a creator's tools (creator_tools) stay in a preprod
+          # client, off in a release.
+          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design creator_tools"; fi
           for tool in $TOOLS; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \

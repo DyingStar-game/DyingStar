@@ -97,8 +97,9 @@ jobs:
           # Globals.ENABLED_DEV_TOOLS ships ON in the repo so devs keep the tools;
           # a build must not. Each key is checked after the sed so a renamed or
           # removed key fails the build instead of silently shipping the tool.
-          # level_design (the level designers' sandbox) is preprod only: a release turns it off too.
-          for tool in spawn_wheel zapette god_mode build_chunk_skirts level_design; do
+          # level_design (the level designers' sandbox) and creator_tools (a creator's flight and spawn wheel)
+          # are preprod only: a release turns them off too.
+          for tool in spawn_wheel zapette god_mode build_chunk_skirts level_design creator_tools; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
               || { echo "::error::dev tool '${tool}' not switched off in globals.gd"; exit 1; }

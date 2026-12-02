@@ -158,17 +158,21 @@ static func action_of(key: String) -> String:
 
 ## The options tree for the RadialMenu (see scenes/ui/radial_menu.gd), built from WHEEL + ENTRIES, plus
 ## the admin categories of ADMIN_ENTRIES when [param admin]: "Admin", and the one an entry names
-## ("Weather") -- each its own category, the wheel having a single level of submenus.
-static func build_wheel(admin: bool = false) -> Array:
+## ("Weather") -- each its own category, the wheel having a single level of submenus. An entry running one of
+## the [param withheld] actions is left out (a creator's wheel has no ore stock, AdminRoles.withholds).
+static func build_wheel(admin: bool = false, withheld: Array = []) -> Array:
 	var options: Array = []
 	for item in WHEEL:
 		if item.has("key"):
-			options.append({"text": ENTRIES[item["key"]]["label"], "data": item["key"]})
+			if not _withheld(item["key"], withheld):
+				options.append({"text": ENTRIES[item["key"]]["label"], "data": item["key"]})
 			continue
 		var children: Array = []
 		for key in item["keys"]:
-			children.append({"text": ENTRIES[key]["label"], "data": key})
-		options.append({"text": item["text"], "submenu": children})
+			if not _withheld(key, withheld):
+				children.append({"text": ENTRIES[key]["label"], "data": key})
+		if not children.is_empty():
+			options.append({"text": item["text"], "submenu": children})
 	if admin:
 		var categories: Dictionary = {}  # label -> children, in the order the entries come
 		for key in ADMIN_ENTRIES:
@@ -179,3 +183,8 @@ static func build_wheel(admin: bool = false) -> Array:
 		for category: String in categories:
 			options.append({"text": category, "submenu": categories[category]})
 	return options
+
+
+## Whether the entry [param key] runs one of the [param withheld] actions (AdminRoles.withholds).
+static func _withheld(key: String, withheld: Array) -> bool:
+	return withheld.has(str(ENTRIES[key].get("action", "")))
