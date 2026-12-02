@@ -293,8 +293,8 @@ static func _pose(model: Node3D, pose: String) -> void:
 ## as in the scene, WITHOUT instancing it: meshes, materials and transforms are read off its SceneState,
 ## so none of its scripts runs. What a scene changes on the nodes of a model it instances (a material put
 ## on a mesh of a .glb — the usual way the shared materials reach a model) is carried down as
-## [param overrides]: {path inside this scene: {property: value}}. Returns how many meshes were copied.
-## Also draws the library's pictures.
+## [param overrides]: {path inside this scene: {property: value}}. Its decals (a logo, a marking) are
+## copied too, bare like the meshes. Returns how many meshes were copied. Also draws the library's pictures.
 static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, depth: int,
 		overrides: Dictionary = {}, shapes: Variant = null, in_area: bool = false) -> int:
 	if depth > 4:
@@ -331,6 +331,8 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 			(shapes as Array).append({"shape": props[&"shape"], "transform": base * here})
 		if not bool(props.get(&"visible", true)):
 			continue
+		if state.get_node_type(i) == &"Decal":
+			parent.add_child(_decal_copy(props, base * here))
 		var mesh: Mesh = props.get(&"mesh") as Mesh
 		if mesh != null:
 			var copy := MeshInstance3D.new()
@@ -350,6 +352,18 @@ static func inert_copy(packed: PackedScene, parent: Node3D, base: Transform3D, d
 					below[key.substr(path.length() + 1)] = changes[key]
 			count += inert_copy(inner, parent, base * here, depth + 1, below, shapes, inside)
 	return count
+
+
+## A bare Decal with the [param props] a scene set on one (texture, size, tint, fade…), at [param at]; its
+## script and its own placement left out.
+static func _decal_copy(props: Dictionary, at: Transform3D) -> Decal:
+	var decal := Decal.new()
+	for prop: StringName in props:
+		if not prop in [&"script", &"transform", &"position", &"rotation", &"rotation_degrees", &"quaternion",
+				&"scale", &"basis"]:
+			decal.set(prop, props[prop])
+	decal.transform = at
+	return decal
 
 
 ## A node path of a SceneState as a plain relative path: "." for the root, "a/b" below it.

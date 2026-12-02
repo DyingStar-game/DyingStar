@@ -187,7 +187,22 @@ func test_a_library_picture_copies_meshes_without_running_any_script() -> void:
 	var count: int = LdDecor.inert_copy(truck, root, Transform3D.IDENTITY, 0)
 	assert_gt(count, 0, "the model's meshes are copied")
 	for child in root.get_children():
-		assert_true(child is MeshInstance3D and child.get_script() == null, "only bare meshes")
+		assert_true((child is MeshInstance3D or child is Decal) and child.get_script() == null,
+				"only bare meshes and decals")
+	root.free()
+
+
+func test_a_decor_keeps_the_decals_of_its_scene() -> void:
+	var root := Node3D.new()
+	var container := load(str(LdDecor.ENTRIES["container"]["scene"])) as PackedScene
+	LdDecor.inert_copy(container, root, Transform3D(Basis.IDENTITY, Vector3(5.0, 0.0, 0.0)), 0)
+	var decals: Array = root.get_children().filter(func(c: Node) -> bool: return c is Decal)
+	assert_eq(decals.size(), 2, "the ARES logo on both sides")
+	var logo := decals[0] as Decal
+	assert_not_null(logo.texture_albedo, "with its picture")
+	assert_almost_eq(logo.size, Vector3(3.6, 0.3, 1.22), Vector3.ONE * 0.001, "and its size")
+	assert_almost_eq(logo.position, Vector3(5.0, 1.4, 1.2), Vector3.ONE * 0.001, "placed as in the scene, where the decor stands")
+	assert_null(logo.get_script(), "no script")
 	root.free()
 
 
