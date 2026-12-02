@@ -4085,6 +4085,29 @@ func desired_chunk_count() -> int:
 	return _desired_count
 
 
+## How much of the ground the last LOD update asked for is on screen (0..1): the loading splashes' bar.
+func built_fraction() -> float:
+	return clampf(float(active_chunk_count()) / _desired_count, 0.0, 1.0) if _desired_count > 0 else 0.0
+
+
+## The same as figures, "412 / 1550", for the loading splashes' step line.
+func built_text() -> String:
+	return "%d / %d" % [mini(active_chunk_count(), _desired_count), _desired_count]
+
+
+## Whether the ground is on screen for someone standing along [param dir] (a direction from the planet's
+## centre): every chunk the last LOD update asked for is drawn, one of them under that direction, and no
+## building's pad is still being cut into them. What the loading splash waits for before it lifts.
+func ground_ready_at(dir: Vector3) -> bool:
+	return _desired_all_active() and drawn_mesh_at(dir) != null and not _pad_pumping
+
+
+## Whether the ground wears its textures: Nova's arrays are made on a worker and set later
+## (NovaBody.textures_ready). True for a body without Nova, whose material carries its own.
+func ground_textures_ready() -> bool:
+	return planet_data == null or planet_data.nova == null or planet_data.nova.textures_ready()
+
+
 ## Re-read Graphics > Terrain distance. The traversal that follows uses it; nothing else to do —
 ## the decorations' distances (grass, trees, roads, rails) follow their own options through DrawRange.
 func _sync_distance_options() -> void:

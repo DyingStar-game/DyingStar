@@ -44,7 +44,7 @@ var _refusal_until_ms: int = 0
 ## The delivery on show: when it ends (ms) and how long it lasts (s); 0 when none.
 var _delivery_end_ms: int = 0
 var _delivery_total_s: float = 0.0
-var _ring: DeliveryRing
+var _ring: ProgressRing
 ## The subsidiary's colour (AresBrand): the screen's lines, its chosen row, its ring, its button.
 var _accent: Color = Color.WHITE
 ## The button's word and the full hatch's message (translation keys), set by the machine before setup.
@@ -214,7 +214,7 @@ func _build(subsidiary: AresBrand.Subsidiary, title_key: String) -> void:
 	_rows.add_theme_constant_override("separation", 8)
 	_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(_rows)
-	_ring = DeliveryRing.new()
+	_ring = ProgressRing.new()
 	_ring.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_ring.visible = false
 	_ring.colour = _accent
@@ -287,34 +287,3 @@ static func _style_button(button: Button, fill: Color, ink: Color, font_size: in
 
 static func _label(text: String, font_size: int, colour: Color) -> Label:
 	return AresBrand.screen_label(text, font_size, colour)
-
-
-## A ring that fills as a delivery goes on, the whole seconds left in its middle.
-class DeliveryRing:
-	extends Control
-
-	var colour: Color = Color.WHITE
-	var width: float = 16.0
-	var font: Font
-	var font_size: int = 110
-	## How much of the delivery is done (0..1) and the whole seconds left.
-	var progress: float = 0.0
-	var seconds: int = 0
-
-	## [param left_s] of [param total_s] s still to go.
-	func show_left(left_s: float, total_s: float) -> void:
-		progress = 1.0 - clampf(left_s / total_s, 0.0, 1.0) if total_s > 0.0 else 1.0
-		seconds = ceili(left_s)
-		queue_redraw()
-
-	func _draw() -> void:
-		var centre: Vector2 = size * 0.5
-		var radius: float = minf(size.x, size.y) * 0.5 - width
-		draw_arc(centre, radius, 0.0, TAU, 96, Color(colour, 0.15), width, true)
-		if progress > 0.0:
-			draw_arc(centre, radius, -PI * 0.5, -PI * 0.5 + TAU * progress, 96, colour, width, true)
-		if font != null:
-			var text: String = str(seconds)
-			var height: float = font.get_ascent(font_size) - font.get_descent(font_size)
-			draw_string(font, Vector2(0.0, centre.y + height * 0.5), text, HORIZONTAL_ALIGNMENT_CENTER,
-					size.x, font_size, colour)

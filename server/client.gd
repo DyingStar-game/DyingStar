@@ -113,6 +113,8 @@ var _net_beat: int = 0
 ## entry finished since (see SPAWN_TIMEOUT_MS). -1 until init_ack, and reset to -1 once the body
 ## exists so the watchdog stops looking.
 var my_player_spawn_due_since: int = -1
+## Objects of the zone received before our own body (the loading splash counts them for the player).
+var _arrival_objects: int = 0
 ## Ticks (ms) of init_ack: how long the spawn has been awaited, for the error screen.
 var _spawn_awaited_since: int = -1
 ## Ticks (ms) of the first time zone entries still in the backlog held the watchdog back (see
@@ -509,6 +511,7 @@ func _route(event: Dictionary) -> bool:
 				my_player_spawn_due_since = Time.get_ticks_msec()
 				_spawn_awaited_since = my_player_spawn_due_since
 				_spawn_backlog_since = -1
+				LoadingSplash.status(get_tree(), "%%LOADING_SPAWN_WAIT")
 			"gorc_zone_enter":
 				# When an object enter in my zone (GorcPlayer, planet, miningrock...)
 				create_object(event)
@@ -517,6 +520,9 @@ func _route(event: Dictionary) -> bool:
 				# this build, not from the start (a single planet can outlast the timeout).
 				if my_player_spawn_due_since >= 0 and not my_player_created:
 					my_player_spawn_due_since = Time.get_ticks_msec()
+				if not my_player_created:
+					_arrival_objects += 1
+					LoadingSplash.status(get_tree(), "%%LOADING_OBJECTS_RECEIVED", str(_arrival_objects))
 			"queued":
 				# Horizon holds our spawn: the server owning our apartment takes no new
 				# player for now (split under way, too slow, full), or the village habs are

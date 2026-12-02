@@ -62,6 +62,9 @@ var _relief_biomes: Dictionary = {}
 var _relief_mutex := Mutex.new()
 ## The worker making the texture arrays in the game (_refresh_textures_later), -1 when none.
 var _textures_task := -1
+## The texture arrays asked for (_refresh_textures_later) are not on the material yet: the ground is drawn
+## without its textures meanwhile.
+var _textures_pending := false
 var _params_img: Image
 var _params_tex: ImageTexture
 var _albedo_paths := PackedStringArray()
@@ -758,6 +761,7 @@ func build_material(base: Material) -> ShaderMaterial:
 ## The paths are read now: refresh_ground places each variant's layers by them.
 func _refresh_textures_later() -> void:
 	join_textures()
+	_textures_pending = true
 	var spec := _arrays_spec()
 	_textures_task = PerfTasks.add_task("nova:textures", func() -> void:
 		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(_texture_arrays(spec))), false, "nova textures")
@@ -778,10 +782,17 @@ func join_textures() -> void:
 
 func _set_arrays(made: Dictionary) -> void:
 	join_textures()  # done: releases the task
+	_textures_pending = false
 	if material == null:
 		return
 	for parameter: String in made:
 		material.set_shader_parameter(parameter, made[parameter])
+
+
+## Whether the ground's textures are on its material: false from build_material until the arrays made on a
+## worker are set (the loading splash waits for them, the ground is black meanwhile).
+func textures_ready() -> bool:
+	return not _textures_pending
 
 
 ## Rewrites the parameter texture from the resolved settings: the ground shows it at once.
