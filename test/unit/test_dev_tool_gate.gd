@@ -88,6 +88,63 @@ func test_the_server_builds_switch_every_gated_tool_off() -> void:
 			assert_true(String(tool) in switched_off, "%s leaves %s on" % [path.get_file(), tool])
 
 
+## A creator (AdminRoles.CREATOR_ROLES) keeps the flight and the spawn wheel where they are off, while the
+## creator_tools switch is on (dev, preprod): no ore stock, no admin action, no other tool.
+func test_a_creator_flies_and_spawns_but_does_no_admin_work() -> void:
+	var creator := PackedStringArray(["player", "creator"])
+	for action: String in ["god_mode", "god_mode_speed", "god_mode_land", "spawn_prop"]:
+		assert_true(PlayerServer.is_action_allowed(action, _only_creator_switch, creator), "a creator refused %s" % action)
+	for action: String in ["stock_ore", "delete_prop", "ld_teleport", "ld_place"]:
+		assert_false(PlayerServer.is_action_allowed(action, _only_creator_switch, creator), "a creator ran %s" % action)
+	for action: String in PlayerServer.ADMIN_ACTIONS:
+		assert_false(PlayerServer.is_admin_action_allowed(action, creator), "a creator ran the admin %s" % action)
+
+
+## In a release the creator_tools switch is off: a creator is an ordinary player there.
+func test_a_creator_is_an_ordinary_player_once_the_switch_is_off() -> void:
+	for action: String in ["god_mode", "spawn_prop"]:
+		assert_false(PlayerServer.is_action_allowed(action, _off, ["creator"]), "a creator ran %s in a release" % action)
+
+
+## The ore stock stays an admin's on a role-opened wheel, and anyone's where the wheel is on (dev).
+func test_the_ore_stock_is_withheld_from_a_creator_only() -> void:
+	assert_true(PlayerServer.is_action_allowed("stock_ore", _only_creator_switch, ["admin"]))
+	assert_true(PlayerServer.is_action_allowed("stock_ore", _on, ["creator"]), "the wheel switched on: everyone's")
+	assert_true(AdminRoles.withholds("stock_ore", ["creator"]))
+	assert_false(AdminRoles.withholds("stock_ore", ["creator", "admin"]))
+	assert_false(AdminRoles.withholds("spawn_prop", ["creator"]))
+
+
+## A creator's wheel shows no ore stock, and no Admin category.
+func test_a_creator_wheel_leaves_the_ore_stock_out() -> void:
+	var keys: Array = []
+	for option: Dictionary in SpawnCatalog.build_wheel(false, AdminRoles.CREATOR_WITHHELD_ACTIONS):
+		keys.append(option.get("data", ""))
+		for child: Dictionary in option.get("submenu", []):
+			keys.append(child.get("data", ""))
+	assert_false(keys.has("stock_ore"))
+	assert_true(keys.has("truck"))
+	for key: String in SpawnCatalog.ADMIN_ENTRIES:
+		assert_false(keys.has(key), "%s on a creator's wheel" % key)
+
+
+## creator_tools is a real switch, kept by the preprod builds and turned off by the release ones.
+func test_the_creator_switch_is_preprod_only() -> void:
+	assert_true(Globals.ENABLED_DEV_TOOLS.has(String(AdminRoles.CREATOR_SWITCH)))
+	for path: String in SERVER_BUILDS:
+		var found: RegExMatch = _build_loop.search(FileAccess.get_file_as_string(path))
+		assert_not_null(found, "%s has no dev-tool loop" % path)
+		if found != null:
+			var off: bool = String(AdminRoles.CREATOR_SWITCH) in found.get_string(1).split(" ", false)
+			assert_eq(off, not path.get_file().contains("preprod"), "%s and creator_tools" % path.get_file())
+	var client: String = FileAccess.get_file_as_string("res://.github/workflows/build-client.yaml")
+	assert_true(client.contains("TOOLS=\"$TOOLS level_design creator_tools\""), "a release client turns it off")
+
+
+func _only_creator_switch(tool: StringName) -> bool:
+	return tool == AdminRoles.CREATOR_SWITCH
+
+
 func _off(_tool: StringName) -> bool:
 	return false
 

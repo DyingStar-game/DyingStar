@@ -433,11 +433,15 @@ func _process_stance_request() -> void:
 	player.server_send_properties_to_client({"stance": _stance})
 
 ## True when [param action] may run: it belongs to no dev tool, or its tool is on (DEV_TOOL_OF_ACTION),
-## or it is one an admin keeps and [param player_roles] grant admin (AdminRoles.DEV_TOOLS).
+## or its tool opens for [param player_roles] where it is off (AdminRoles.opens_dev_tool: an admin's spawn
+## wheel, a creator's flight and spawn wheel) and the action is not withheld from them (AdminRoles.withholds).
 ## [param is_tool_enabled] takes a tool name and answers; the game passes Globals.is_dev_tool_enabled.
 static func is_action_allowed(action: String, is_tool_enabled: Callable, player_roles: Variant = null) -> bool:
 	var tool: StringName = DEV_TOOL_OF_ACTION.get(action, &"")
-	return tool == &"" or bool(is_tool_enabled.call(tool)) or AdminRoles.opens_dev_tool(tool, player_roles)
+	if tool == &"" or bool(is_tool_enabled.call(tool)):
+		return true
+	var creator_switch_on := bool(is_tool_enabled.call(AdminRoles.CREATOR_SWITCH))
+	return AdminRoles.opens_dev_tool(tool, player_roles, creator_switch_on) and not AdminRoles.withholds(action, player_roles)
 
 ## True when [param action] may run for a player with [param player_roles]: it is no admin action, or the
 ## player holds an admin role (ADMIN_ACTIONS).

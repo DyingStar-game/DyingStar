@@ -179,7 +179,8 @@ var _camera_thief: String = ""
 var _walk_speed_target: float = 0.0  # mouse-wheel walk speed; seeded from player.walk_speed in setup()
 ## God mode (dev free-flight) as this client asked for it: flipped with each `god_mode` it sends. The
 ## server never tells (its state is not replicated), and never refuses: both sides read the same dev-tool
-## switch (Globals.ENABLED_DEV_TOOLS). Trusted only while the server floats the body (see _in_god_mode).
+## switch (Globals.ENABLED_DEV_TOOLS) and roles (AdminRoles.opens_dev_tool). Trusted only while the server
+## floats the body (see _in_god_mode).
 var _god_mode: bool = false
 var _god_mode_speed: float = 0.0  # the speed the wheel chose; seeded from player.god_mode_speed in setup()
 var _god_mode_label: RichTextLabel = null  # top of the HUD while in god mode: its speed
@@ -357,8 +358,8 @@ func setup() -> void:
 
 	_me = _me_mark("start", _me)
 	# Dev spawn wheel: hold the spawn key (Alt+T) to pick what to spawn. Switched off in every build (see
-	# Globals.ENABLED_DEV_TOOLS) but for an admin (AdminRoles.DEV_TOOLS, on our own token: the server
-	# checks the verified roles again). Not built otherwise, and everything downstream already handles a
+	# Globals.ENABLED_DEV_TOOLS) but for an admin or a creator (AdminRoles.opens_dev_tool, on our own token:
+	# the server checks the verified roles again). Not built otherwise, and everything downstream already handles a
 	# null wheel (_service_wheel, _any_wheel_open), so nothing else changes.
 	if Globals.is_dev_tool_enabled(&"spawn_wheel") \
 			or AdminRoles.opens_dev_tool(&"spawn_wheel", PlayerServices.token_roles()):
@@ -1655,7 +1656,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# A level designer keeps the free flight in the sandbox where the build turned it off (LdRules).
 	if InputCombo.pressed(event, "god_mode") \
-			and (Globals.is_dev_tool_enabled("god_mode") or (_ld != null and _ld.can_build())):
+			and (Globals.is_dev_tool_enabled("god_mode") or (_ld != null and _ld.can_build())
+					or AdminRoles.opens_dev_tool(&"god_mode", PlayerServices.token_roles())):
 		# God mode (dev free-flight): ask for the state we want — not a bare toggle, so a missed message
 		# cannot leave us flipping the wrong way for ever. The server applies it and flies the body
 		# (movement is server-authoritative). Sits before the walk guard so it works in any state.
@@ -2114,7 +2116,12 @@ func _on_spawn_selected(key) -> void:
 
 ## The spawn wheel's entries, with its Admin category for a player whose token holds an admin role.
 func _build_spawn_wheel() -> Array:
-	return SpawnCatalog.build_wheel(AdminRoles.grants_admin(PlayerServices.token_roles()))
+	var roles: PackedStringArray = PlayerServices.token_roles()
+	var withheld: Array = []
+	if not Globals.is_dev_tool_enabled(&"spawn_wheel"):  # opened by a role: what that role may not run
+		withheld = AdminRoles.CREATOR_WITHHELD_ACTIONS.filter(func(a: String) -> bool:
+			return AdminRoles.withholds(a, roles))
+	return SpawnCatalog.build_wheel(AdminRoles.grants_admin(roles), withheld)
 
 func _on_emote_selected(key) -> void:
 	player.client_send_action_to_server({"action": "emote", "key": str(key)})
