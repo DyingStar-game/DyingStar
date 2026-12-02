@@ -20,7 +20,7 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **G** (maintenu) | La roue : fonction, forme, grille, couleur, objets (Lumière / Gameplay / Gabarits), bibliothèque, nouveau plan, carte |
 | **Tab** | La bibliothèque (recherche, catégories, vignettes) |
 | **Clic** (outil au neutre) | Sélectionner l'objet visé : ses poignées apparaissent |
-| **Re-clic** sur la sélection | Fenêtre d'édition : position au cm (coordonnées du bloc, celles de la carte), tailles, cap et inclinaisons, murs, lumière… Entrée applique, Échap ferme |
+| **Re-clic** sur la sélection | Fenêtre d'édition : position au cm (coordonnées du bloc, celles de la carte), tailles, cap et inclinaisons, murs, lumière… Entrée applique et garde la fenêtre (pour essayer une autre valeur), « Appliquer » applique et ferme, Échap ferme. Flèches et molette d'un champ : son pas, ×10 avec Ctrl, ×100 avec Maj (1 cm, 10 cm, 1 m) |
 | **Poignées** (maintenir, viser, relâcher) | Flèche : glisser sur l'axe · cube : pousser / tirer cette face · anneau : tourner (pas de 15°, Maj : au degré) |
 | **Maj + clic** | Ajouter / retirer de la sélection multiple (les poignées agissent sur tout le groupe) |
 | **Clic droit** | Revenir au neutre ; encore une fois : vider la sélection |
@@ -30,7 +30,7 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **Suppr** | Supprimer la cible (ou la sélection) |
 | **Ctrl + Z** | Annuler sa dernière action |
 | **AltGr** (réglable : Options ▸ Contrôles ▸ Debug ▸ « Panneaux : prendre la souris ») | Libérer la souris dans le panneau de gauche (un clic dans le jeu ou Échap pour revenir) |
-| **Mode vol** (touche du vol libre, `$` par défaut) | Voler, traverser les murs, dans le bloc et jusqu'à 5 km de haut |
+| **Mode vol** (touche du vol libre : la touche `$` d'un AZERTY, `]` en QWERTY ; Options ▸ Contrôles ▸ Debug, « Vol libre ») | Voler, traverser les murs, dans le bloc et jusqu'à 5 km de haut |
 
 ### Les fonctions de la zapette (couleur du rayon)
 

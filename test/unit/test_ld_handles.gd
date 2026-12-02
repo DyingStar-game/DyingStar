@@ -346,3 +346,31 @@ func test_each_switch_is_linked_to_the_lamps_of_its_circuit() -> void:
 	assert_ne(LdItems.circuit_colour("C1"), LdItems.circuit_colour("C2"))
 	for v in all:
 		v.free()
+
+
+func test_the_arrows_step_further_with_ctrl_and_shift() -> void:
+	assert_almost_eq(LdEditor.arrow_step(0.01, false, false, 5000.0), 0.01, 1e-9, "alone: the field's centimetre")
+	assert_almost_eq(LdEditor.arrow_step(0.01, true, false, 5000.0), 0.1, 1e-9, "Ctrl: ten centimetres")
+	assert_almost_eq(LdEditor.arrow_step(0.01, true, true, 5000.0), 1.0, 1e-9, "Shift: a metre")
+	assert_almost_eq(LdEditor.arrow_step(0.5, false, true, LdEditor.MAX_ANGLE_STEP_DEG), 50.0, 1e-9)
+	assert_almost_eq(LdEditor.arrow_step(5.0, false, true, LdEditor.MAX_ANGLE_STEP_DEG), 90.0, 1e-9, "an angle stops at 90°")
+
+
+func test_enter_applies_and_keeps_the_edit_window_open() -> void:
+	var sent: Array = []
+	var editor: LdEditor = LdEditor.new().setup(func(r: Dictionary) -> void: sent.append(r), func(_v) -> bool: return true)
+	add_child_autofree(editor)
+	var box: LdVolume = autofree(LdVolume.new())
+	box.uuid = "box-2"
+	box.size = Vector3(1.0, 1.0, 1.0)
+	box.position = Vector3(0.0, 0.5, 0.0)
+	editor.open(box)
+	editor._apply(true)
+	assert_eq(sent.size(), 1, "applied")
+	assert_true(editor.is_open(), "Enter keeps the window, to try the next value")
+	box.position = Vector3(0.0, 2.0, 0.0)  # a new height kept its foot: its centre went up
+	editor._process(0.0)
+	assert_almost_eq((editor._fields["pos_y"] as SpinBox).value, 2.0, 0.001, "the stale position follows the thing")
+	editor._apply()
+	assert_false((sent[1] as Dictionary).has("pos"), "so the next apply does not put it back")
+	assert_false(editor.is_open(), "the Apply button closes")
