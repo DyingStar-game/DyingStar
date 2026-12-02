@@ -62,9 +62,22 @@ func show_node(node: Node3D) -> void:
 	_angle = 0.0
 	_table.transform = Transform3D.IDENTITY
 	_table.add_child(node)
+	_draw_probes_every_frame(node)
 	_bounds = _bounds_of(node)
 	frame()
 	asset_shown.emit(node, _bounds)
+
+
+## Have the reflection probes of [param node] drawn every frame, on this copy only. A probe is drawn once, then
+## again each time it moves, and it lights nothing while it is being drawn: on a table that turns, the asset
+## blinked between its look with the probe and its look without (the crusher's metal). Drawn every frame, a
+## probe keeps its last picture meanwhile. Measured on the crusher: +0.7 ms a frame.
+func _draw_probes_every_frame(node: Node3D) -> void:
+	var probes := node.find_children("*", "ReflectionProbe", true, false)
+	if node is ReflectionProbe:
+		probes.append(node)
+	for probe: ReflectionProbe in probes:
+		probe.update_mode = ReflectionProbe.UPDATE_ALWAYS
 
 
 func clear() -> void:

@@ -13,6 +13,7 @@ extends VBoxContainer
 ##   asset_report.gd       what the asset is made of (pure)
 ##   inspector_panel.gd    that report, in tabs
 ##   turntable_view_modes.gd  wireframe, normals, faces, materials, UV checker… on the copy only
+##   turntable_parts.gd    one level of detail forced, decals on or off, on the copy only
 ##   turntable_lighting.gd the game's sky and sun (scenes/common/game_look.gd), and inspection lightings
 ##   quality_rules.gd / quality_check.gd / quality_panel.gd  the automatic check and its "Quality" tab
 ##   review_store.gd / review_panel.gd / turntable_capture.gd  the validation record, its bar and captures
@@ -37,6 +38,7 @@ const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
 const ReviewPanel := preload("res://addons/dyingstar/turntable/review_panel.gd")
 const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
+const Parts := preload("res://addons/dyingstar/turntable/turntable_parts.gd")
 
 ## An asset was put on the turntable (its path), or the turntable emptied ("").
 signal asset_opened(path: String)
@@ -77,6 +79,13 @@ var _lighting: Lighting
 var _sun_row: Array[Control] = []
 var _quality: QualityPanel
 var _review: ReviewPanel
+var _parts: Parts
+var _lod_picker: OptionButton
+var _decals: CheckButton
+## The dimensions guide's switch in the wireframe views and in the others (ViewModes.WIREFRAMES): their labels
+## sit on the lines a wireframe is read for, so those views start without them; the Guides menu brings them back.
+var _dimensions_in := {true: false, false: true}
+var _wire_view := false
 ## The asset's report (asset_report.read), {} with nothing on show.
 var _report: Dictionary = {}
 ## The quality check's issues for the asset on show.
@@ -185,6 +194,7 @@ func _build_view() -> Control:
 	_stage.add_child(_gizmos)
 	_gizmos.attach_to(_stage.table())
 	_modes = ViewModes.new(_stage)
+	_parts = Parts.new(_stage)
 	_lighting = Lighting.new(_stage)
 	_lighting.set_backdrop(BACKGROUNDS[0][1], BACKGROUNDS[0][2])
 	_stage.asset_shown.connect(_on_asset_shown)
@@ -262,11 +272,7 @@ func _build_toolbar() -> Control:
 		_mode_picker.set_item_metadata(index, mode[0])
 		_mode_picker.set_item_tooltip(index, ViewModes.HELP[mode[0]])
 	_mode_picker.tooltip_text = "How the asset is drawn: as in the game, or a technical view (nothing is written to it)."
-	_mode_picker.item_selected.connect(func(index: int) -> void:
-		_modes.set_mode(_mode_picker.get_item_metadata(index))
-		_lighting.true_colour = ViewModes.TRUE_COLOUR.has(_mode_picker.get_item_metadata(index))
-		_lighting.apply()
-		_mode_picker.tooltip_text = ViewModes.HELP[_mode_picker.get_item_metadata(index)])
+	_mode_picker.item_selected.connect(func(index: int) -> void: _on_mode_picked(_mode_picker.get_item_metadata(index)))
 	bar.add_child(_mode_picker)
 	var background := OptionButton.new()
 	background.tooltip_text = "What stands behind the asset."
@@ -323,7 +329,61 @@ func _build_lighting_bar() -> Control:
 		picker.tooltip_text = Lighting.MODES[index][2]
 		_lighting.apply()
 		_show_sun_controls(_lighting.mode == Lighting.GAME))
+	# What of the asset is drawn: on this row, the first one is full.
+	bar.add_child(VSeparator.new())
+	_lod_picker = OptionButton.new()
+	_lod_picker.item_selected.connect(func(index: int) -> void: _on_lod_picked(_lod_picker.get_item_metadata(index)))
+	bar.add_child(_lod_picker)
+	_decals = CheckButton.new()
+	_decals.text = "Decals"
+	_decals.button_pressed = true
+	_decals.toggled.connect(func(on: bool) -> void: _parts.set_decals(on))
+	bar.add_child(_decals)
+	_show_parts()
 	return bar
+
+
+## The level picker and the decals switch, for the asset on show.
+func _show_parts() -> void:
+	_lod_picker.clear()
+	_lod_picker.add_item("LOD: as in the game")
+	_lod_picker.set_item_metadata(0, Parts.AUTO)
+	_lod_picker.select(0)
+	var triangles: Dictionary = _report.get("lods", {})
+	for level in _parts.levels():
+		_lod_picker.add_item("LOD%d (%s triangles)" % [level, Inspector.thousands(triangles.get(level, 0))])
+		_lod_picker.set_item_metadata(_lod_picker.item_count - 1, level)
+		if level == _parts.level():
+			_lod_picker.select(_lod_picker.item_count - 1)
+	_lod_picker.disabled = _parts.levels().is_empty()
+	_lod_picker.tooltip_text = ("Show one level of detail at any distance (meshes named _LOD0 … _LOD3), or let the "
+			+ "distance pick it as in the game." if not _parts.levels().is_empty()
+			else "No level of detail named _LOD0 … _LOD3 in this asset: the engine's own LODs, if any, act as in the game.")
+	_decals.disabled = not _parts.has_decals()
+	_decals.set_pressed_no_signal(_parts.decals_shown())
+	_decals.tooltip_text = ("Show or hide the asset's decals (logos, markings projected on its surfaces)."
+			if _parts.has_decals() else "This asset has no decal.")
+
+
+func _on_lod_picked(level: int) -> void:
+	_parts.set_level(level)
+	if level == Parts.AUTO:
+		_say("Levels of detail as in the game: picked by distance.")
+	else:
+		_say("LOD%d shown at any distance: %s triangles." % [level,
+				Inspector.thousands(_report.get("lods", {}).get(level, 0))])
+
+
+func _on_mode_picked(mode: StringName) -> void:
+	_modes.set_mode(mode)
+	_lighting.true_colour = ViewModes.TRUE_COLOUR.has(mode)
+	_lighting.apply()
+	_mode_picker.tooltip_text = ViewModes.HELP[mode]
+	var wire := ViewModes.WIREFRAMES.has(mode)
+	if wire != _wire_view:
+		_dimensions_in[_wire_view] = _gizmos.is_shown(Gizmos.DIMENSIONS)
+		_gizmos.set_shown(Gizmos.DIMENSIONS, _dimensions_in[wire])
+		_wire_view = wire
 
 
 ## The planet and the star's height and bearing only mean something for the game lighting.
@@ -358,6 +418,8 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	# Read first: a view mode lays its own materials on the copy, and the report must see the asset's.
 	_report = Report.read(node)
 	_modes.take(node)
+	_parts.take(node)
+	_show_parts()
 	_inspector.show_report(_report)
 	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
 	_show_issues()
@@ -367,7 +429,9 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 
 func _on_asset_cleared() -> void:
 	_modes.take(null)
+	_parts.take(null)
 	_report = {}
+	_show_parts()
 	_inspector.show_report(_report)
 	_issues = []
 	_show_issues()

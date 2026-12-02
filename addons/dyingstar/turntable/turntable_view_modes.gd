@@ -5,7 +5,7 @@ extends RefCounted
 ## the render), normals, front and back faces, one colour per material, a UV checker, the lighting alone, the
 ## colours alone; and one material picked out from the others.
 ##
-## Everything goes on the copy on the stage, on instance properties only (material_override, material_overlay,
+## Everything goes on the copy on the stage, on instance properties only (material_override, material_overlay, cast_shadow,
 ## the per-node surface overrides) or on the stage's own debug_draw: the mesh and material resources, which the
 ## copy shares with the files on disk, are never written. What the copy had before is kept when the asset is
 ## taken in (take()) and put back exactly before any other view is laid on it.
@@ -60,6 +60,8 @@ void fragment() { ALBEDO = color.rgb; }
 """
 ## The views whose colours are a code to read as is: the lighting shows them without the game's grading.
 const TRUE_COLOUR := [NORMALS, FACES]
+## The views read on the asset's edges: the dimensions' labels would sit on the lines (the TurnTable hides them).
+const WIREFRAMES := [WIREFRAME, WIRE_OVER]
 
 # Normals in the axes of the whole asset, not of each mesh: every instance gets the normal matrix from its own
 # axes to the asset root's (set_instance_shader_parameter, see _normals). The colour is the usual normal-map code
@@ -106,7 +108,7 @@ var _stage: SubViewport
 var _root: Node3D
 var _mode: StringName = NORMAL
 var _picked: Material = null
-## GeometryInstance3D -> {override, overlay, surfaces: Array[Material]} as they were taken in.
+## GeometryInstance3D -> {override, overlay, surfaces: Array[Material], cast_shadow} as they were taken in.
 var _kept: Dictionary = {}
 var _materials: Dictionary = {}  # cached materials of the views, by key
 var _surface_colours: Dictionary = {}  # Material -> Color, for the "one colour per material" view
@@ -138,7 +140,7 @@ func take(root: Node3D) -> void:
 			for surface in instance.mesh.get_surface_count():
 				surfaces.append(instance.get_surface_override_material(surface))
 		_kept[geometry] = {"override": geometry.material_override, "overlay": geometry.material_overlay,
-				"surfaces": surfaces}
+				"surfaces": surfaces, "cast_shadow": geometry.cast_shadow}
 	set_mode(_mode)
 
 
@@ -154,7 +156,11 @@ func set_mode(mode: StringName) -> void:
 	_stage.debug_draw = Viewport.DEBUG_DRAW_DISABLED
 	match mode:
 		WIREFRAME:
-			_stage.debug_draw = Viewport.DEBUG_DRAW_WIREFRAME
+			# On the asset only: the stage's wireframe drawing (debug_draw) would turn the floor and the guides'
+			# labels into triangles too. Edges cast no solid shadow.
+			_override(_material(&"wire", _WIRE_SHADER))
+			_each(func(geometry: GeometryInstance3D) -> void:
+				geometry.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
 		WIRE_OVER:
 			_each(func(geometry: GeometryInstance3D) -> void: geometry.material_overlay = _material(&"wire", _WIRE_SHADER))
 		NORMALS:
@@ -196,6 +202,7 @@ func _restore() -> void:
 		var kept: Dictionary = _kept[geometry]
 		geometry.material_override = kept["override"]
 		geometry.material_overlay = kept["overlay"]
+		geometry.cast_shadow = kept["cast_shadow"]
 		var instance := geometry as MeshInstance3D
 		if instance != null:
 			var surfaces: Array = kept["surfaces"]
