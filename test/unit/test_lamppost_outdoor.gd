@@ -1,11 +1,10 @@
 extends GutTest
-## The 3.4 m outdoor lamppost lights the village and city layouts in place of the floodlight (kept for
-## later use): a networked fixed prop (simple_building) that levels the ground under its base, its lamp
-## switched by a Photocell. The model is a member's contribution, credited in the .txt beside it.
+## The 3.4 m outdoor lamppost lights the village and city layouts: a networked fixed prop (simple_building)
+## that levels the ground under its base, its lamp switched by a Photocell. The model is a member's
+## contribution, credited in the .txt beside it.
 
 const SCENE := "res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn"
 const MODEL := "res://assets/_universe/props/furniture/furn_lamppost_outdoor_3.4m.glb"
-const FLOODLIGHT := "res://scenes/_universe/props/furniture/furn_floodlight_outdoor_lg.tscn"
 const LAYOUTS := [
 	"res://scenes/_universe/structures/urban/villages/ares_village_mining.tscn",
 	"res://scenes/_universe/structures/urban/cities/ares_city_factory.tscn",
@@ -55,8 +54,7 @@ func test_the_model_is_credited() -> void:
 	assert_not_null(RegEx.create_from_string("^Discord - \\S+ - \\d+$").search(line), "Discord - <name> - <id>")
 
 
-func test_the_layouts_use_it_instead_of_the_floodlight() -> void:
+func test_the_layouts_are_lit_by_it() -> void:
 	for layout: String in LAYOUTS:
 		var text := FileAccess.get_file_as_string(layout)
-		assert_false(text.contains(FLOODLIGHT), "%s: no floodlight left" % layout.get_file())
 		assert_true(text.contains(SCENE), "%s: lit by the lamppost" % layout.get_file())

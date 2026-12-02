@@ -1634,15 +1634,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "building_apartment_002.blend",
-			"path": "res://assets_blender/_universe/structures/buildings/building_apartment_002.blend",
-			"author": "Mapper",
-			"source": "Discord",
-			"id": "154253769717186561",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "canteen.png",
 			"path": "res://assets/textures/map_markers/canteen.png",
 			"author": "WarpZone",
@@ -1974,15 +1965,6 @@
 			"id": "238210426100383744",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "furn_floodlight_outdoor_lg.glb",
-			"path": "res://assets/_universe/props/furniture/furn_floodlight_outdoor_lg.glb",
-			"author": "SangeetBlaze",
-			"source": "Sketchfab",
-			"id": "",
-			"url": "https://sketchfab.com/3d-models/outdoor-floodlights-ea5d32f3dbc94d26a0ae1c73b1ae604c",
-			"license": "CC BY 4.0"
 		},
 		{
 			"asset": "furn_lamppost_outdoor_3.4m.glb",
@@ -2966,26 +2948,8 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "test_containers_12x2.6.blend",
-			"path": "res://assets_blender/_universe/props/containers/test_containers_12x2.6.blend",
-			"author": "Kankan",
-			"source": "Discord",
-			"id": "415122592337362944",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "test_containers_12x3.blend",
 			"path": "res://assets_blender/_universe/props/containers/test_containers_12x3.blend",
-			"author": "Kankan",
-			"source": "Discord",
-			"id": "415122592337362944",
-			"url": "",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "test_containers_6x2.6.blend",
-			"path": "res://assets_blender/_universe/props/containers/test_containers_6x2.6.blend",
 			"author": "Kankan",
 			"source": "Discord",
 			"id": "415122592337362944",

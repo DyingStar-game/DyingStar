@@ -35,16 +35,16 @@ const ENTRIES: Dictionary = {
 		"name": "%%LD_DECOR_CONTAINER_LIQUID", "scene": _SCENES + "props/containers/container_liquid_1200x240x240.tscn", "category": "props",
 	},
 	"pallet_crate": {
-		"name": "%%LD_DECOR_PALLET_CRATE", "scene": _SCENES + "props/containers/pallet_crate_120x80x100.tscn", "category": "props",
+		"name": "%%LD_DECOR_PALLET_CRATE", "scene": _SCENES + "props/containers/pallet_crate.tscn", "category": "props",
 	},
 	"pallet_plate": {
-		"name": "%%LD_DECOR_PALLET_PLATE", "scene": _SCENES + "props/containers/pallet_plate_120x80x100.tscn", "category": "props",
+		"name": "%%LD_DECOR_PALLET_PLATE", "scene": _SCENES + "props/containers/pallet_plate.tscn", "category": "props",
+	},
+	"pallet_benne": {
+		"name": "%%LD_DECOR_PALLET_BENNE", "scene": _SCENES + "props/containers/pallet_benne.tscn", "category": "props",
 	},
 	"crate_canister": {
 		"name": "%%LD_DECOR_CANISTER", "scene": _SCENES + "props/containers/crate_canister.tscn", "category": "props",
-	},
-	"box_4m": {
-		"name": "%%LD_DECOR_BOX_4M", "scene": _SCENES + "props/containers/box_4m.tscn", "category": "props",
 	},
 	"pallet_transporter": {
 		"name": "%%LD_DECOR_PALLET_TRANSPORTER", "scene": _SCENES + "props/handling/cargo_pallet_transporter.tscn", "category": "props",
@@ -81,9 +81,6 @@ const ENTRIES: Dictionary = {
 	},
 	"lamppost_small": {
 		"name": "%%LD_DECOR_LAMPPOST_SMALL", "scene": _SCENES + "props/furniture/furn_lamppost_outdoor_2.2m.tscn", "category": "furniture",
-	},
-	"floodlight": {
-		"name": "%%LD_DECOR_FLOODLIGHT", "scene": _SCENES + "props/furniture/furn_floodlight_outdoor_lg.tscn", "category": "furniture",
 	},
 	"led_panel": {
 		"name": "%%LD_DECOR_LED_PANEL", "scene": _SCENES + "props/lighting/led_panel_1x1m.tscn", "category": "furniture",

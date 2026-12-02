@@ -10,5 +10,5 @@ extends GenericProp
 ## Kept SEPARATE from scenes/_universe/props/containers/* on purpose: those extend generic_storagebox.gd and
 ## are placed as STATIC, non-carriable decor in levels (the planets, SimpleBoxTest).
 ##
-## The networked type key ("box") is set on the PropSync CHILD node per scene (see box_50cm.tscn), not here —
+## The networked type key ("box") is set on the PropSync CHILD node per scene (see pallet_crate.tscn), not here —
 ## so this script only needs GenericProp's behaviour and adds no _ready() of its own.

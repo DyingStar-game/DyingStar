@@ -54,7 +54,6 @@ func _ready() -> void:
 	player.camera.far = 1.0e13
 	player.camera.fov = 85.0
 	player.puppet.hide()
-	player.astronaut.hide()
 	player.client_action_requested.connect(player.server_action_received)
 	ClientSky.attach(player)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
