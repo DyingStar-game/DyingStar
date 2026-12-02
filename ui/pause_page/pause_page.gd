@@ -21,6 +21,14 @@ func _init() -> void:
 	bar.add_entry(QUIT, "%%PAUSEPAGE_QUITGAME")
 
 
+## Freed before _ready, the bar was never made a child and nothing else frees it: the dedicated server
+## frees every player's UserInterface before it enters the tree (Player._drop_server_ui), which leaked
+## this bar's 23 nodes per player, NPC and hand-over (test/perf/server_memory_soak, 2026-12-02).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(bar) and bar.get_parent() == null:
+		bar.free()
+
+
 func _ready() -> void:
 	add_child(bar)
 	# A CanvasLayer does not follow its parent Control's visibility: the bar is shown with the page.

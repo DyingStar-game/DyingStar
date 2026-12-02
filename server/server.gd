@@ -218,6 +218,8 @@ var _pin_debug_logged: int = 0
 ## Counter to throttle Horizon position/prop updates to every 2nd physics
 ## frame (30 messages/sec at 60 FPS physics).
 var _horizon_update_counter: int = 0
+## Gives the allocator's freed pages back to the system (server/heap_trimmer.gd); null until _ready.
+var _heap_trimmer: RefCounted = null
 
 
 func _enter_tree() -> void:
@@ -225,6 +227,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	set_process(false)
+	_heap_trimmer = load("res://server/heap_trimmer.gd").new()
 	planet_spaces.bind(get_tree())
 	# props_list itself lives for the server's lifetime; only its per-type sub-dictionaries are
 	# created lazily, which is why the planner re-reads it through .get() instead of caching one.
@@ -779,6 +782,7 @@ func _process_impl() -> void:
 	# clock into catch-up.  Chunks load asynchronously over seconds anyway; 4 sweeps/s is plenty.
 	_stream_drain()
 	_release_ground_holds()
+	_heap_trimmer.tick()
 
 	var _now_pins: int = Time.get_ticks_msec()
 	if _now_pins - _pin_last_ms >= PIN_INTERVAL_MS:
@@ -1726,6 +1730,7 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 		prep["out_of_zone"] = serverinfo_uuid
 		print("erase player (2): %s" % client_uuid)
 		players_list.erase(client_uuid)
+		_forget_player_moves(client_uuid)
 		# A hand-over, NOT a disembark: _unseat_for_transfer below nulls the seat and the seat flags
 		# must stay as they were until the destination server re-seats the player and calls
 		# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
@@ -4019,6 +4024,17 @@ func _on_player_update(
 		print("[dialog] -> wire: ", JSON.stringify(message))
 	ServerNetwork.send_message(message, "player_update")
 
+
+## What the move replication remembers of a player who is no longer ours (quit or handed over): the
+## last pose and frame sent, the out-of-zone grace. Read only while the uuid is in players_list; left
+## behind, one entry per player who ever joined stayed in each of the four for the server's lifetime.
+func _forget_player_moves(player_uuid: String) -> void:
+	players_list_last_movement.erase(player_uuid)
+	players_list_last_rotation.erase(player_uuid)
+	players_list_last_parent.erase(player_uuid)
+	players_list_creationdate.erase(player_uuid)
+
+
 func remove_player(event: Dictionary) -> void:
 	var player_uuid = event["data"]["object_uuid"]
 	_drop_dormant_player(str(player_uuid))
@@ -4041,6 +4057,7 @@ func remove_player(event: Dictionary) -> void:
 		# server is already pushing that player's state, which is exactly what must not be raced.
 		MissionHeartbeat.forget(str(player_uuid))
 		players_list.erase(player_uuid)
+		_forget_player_moves(str(player_uuid))
 		# A player who quits while SEATED leaves the seat first, the same way as on foot: the seat
 		# is freed now (not by the vehicle noticing a dead reference a tick later), the body gets its
 		# collision layers back and is reparented out of the vehicle before it is freed. Freeing a
@@ -4076,6 +4093,7 @@ func freeze_object(event: Dictionary, append = true) -> bool:
 			var player = players_list[object["object_uuid"]]
 			print("erase player (1): %s" % object["object_uuid"])
 			players_list.erase(object["object_uuid"])
+			_forget_player_moves(str(object["object_uuid"]))
 			_release_carried_for_transfer(player)
 			_unseat_for_transfer(player)
 			player.queue_free()
