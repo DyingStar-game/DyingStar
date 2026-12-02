@@ -28,14 +28,14 @@ const ROWS := 2
 const MARGIN_PX := 24.0
 
 ## The filters, in order: everything, the prefabs, the game's objects, then each family of decors
-## (LdDecor.CATEGORIES).
+## (LdDecor.CATEGORIES), then every model of the game as files (LdCatalog), browsed folder by folder.
 const ALL := "all"
 const PREFABS := "prefabs"
 const GAME := "game"
 const FILTER_KEYS: Dictionary = {
 	ALL: "%%LD_LIBRARY_ALL", PREFABS: "%%LD_LIBRARY_PREFABS", GAME: "%%LD_LIBRARY_GAME", "props": "%%LD_LIBRARY_PROPS",
 	"furniture": "%%LD_LIBRARY_FURNITURE", "buildings": "%%LD_LIBRARY_BUILDINGS", "vehicles": "%%LD_LIBRARY_VEHICLES",
-	"characters": "%%LD_LIBRARY_CHARACTERS",
+	"characters": "%%LD_LIBRARY_CHARACTERS", LdCatalog.CATEGORY: "%%LD_LIBRARY_FILES",
 }
 
 ## The file formats a model comes from (its scene's extension), filtered apart from the families; a prefab
@@ -76,6 +76,8 @@ const DRAG_PX := 10.0
 const PREFAB_POLL_S := 0.5
 ## The prefab library's folder opened ("" = its top): kept while the library closes and opens again.
 var folder: String = ""
+## The files' folder opened (res:// relative, "" = the top): kept while the library closes and opens again.
+var files_folder: String = ""
 var _library: Callable
 var _take_prefab: Callable
 var _ask: Callable
@@ -171,6 +173,16 @@ static func entries() -> Array:
 		var d: Dictionary = LdDecor.ENTRIES[key]
 		out.append({"key": key, "name": str(d["name"]), "scene": str(d["scene"]), "game": false,
 				"category": LdDecor.category_of(key)})
+	return out
+
+
+## Every model of LdCatalog as an entry, under its file name, in the "files" family: shown only there (they
+## would bury the named decors elsewhere). Pure, for the tests.
+static func file_entries() -> Array:
+	var out: Array = []
+	for path in LdCatalog.files():
+		out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
+				"category": LdCatalog.CATEGORY})
 	return out
 
 
@@ -279,7 +291,10 @@ func _drag_event(event: InputEvent) -> void:
 
 func _pick(e: Dictionary) -> void:
 	if e.has("folder_path"):
-		folder = str(e["folder_path"])  # a folder card: open it
+		if e["category"] == LdCatalog.CATEGORY:
+			files_folder = str(e["folder_path"])
+		else:
+			folder = str(e["folder_path"])  # a folder card: open it
 		_refresh()
 		return
 	if e["game"]:
@@ -311,20 +326,66 @@ func _refresh() -> void:
 		child.queue_free()
 	_drop_targets.clear()
 	_prefab_signature = _prefabs_signature()
-	var browsing: bool = _filter == PREFABS and _search.text.strip_edges() == "" and _format == ALL
-	_prefab_bar.visible = _filter == PREFABS
+	var searching: bool = _search.text.strip_edges() != ""
+	var browsing: bool = _filter == PREFABS and not searching and _format == ALL
+	var files: bool = _filter == LdCatalog.CATEGORY
+	_prefab_bar.visible = _filter == PREFABS or (files and not searching)
 	if _filter == PREFABS:
 		_fill_prefab_bar()
+	elif files and not searching:
+		_fill_files_bar()
 	if browsing:
 		_shown = _folder_view()
+	elif files and not searching:
+		_shown = _files_view()
+	elif files:
+		_shown = matching(file_entries(), _filter, _search.text, _format)
 	else:
 		_shown = matching(entries() + prefab_entries(), _filter, _search.text, _format)
 	_empty.visible = _shown.is_empty()
 	for e: Dictionary in _shown:
-		var card: Control = _card(e, e == _shown[0] and _search.text != "")
+		var card: Control = _card(e, e == _shown[0] and searching)
 		_cards.add_child(card)
-		if e.has("folder_path"):
+		if e.has("folder_path") and not files:
 			_drop_targets.append({"control": card, "path": e["folder_path"]})
+
+
+## What the opened files' folder holds: a card per sub-folder, then its models (of the chosen format).
+func _files_view() -> Array:
+	var view: Dictionary = LdCatalog.listing(LdCatalog.files(), files_folder)
+	if view["folders"].is_empty() and view["files"].is_empty() and files_folder != "":
+		files_folder = ""  # gone from the list meanwhile: back to the top
+		view = LdCatalog.listing(LdCatalog.files(), files_folder)
+	var out: Array = []
+	for name: String in view["folders"]:
+		out.append({"key": "folder:" + name, "name": name, "scene": "", "game": false, "category": LdCatalog.CATEGORY,
+				"folder_path": files_folder + "/" + name if files_folder != "" else name})
+	for path: String in view["files"]:
+		if _format == ALL or format_of(path) == _format:
+			out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
+					"category": LdCatalog.CATEGORY})
+	return out
+
+
+## The bar over the files: the crumbs of the opened folder.
+func _fill_files_bar() -> void:
+	for child in _prefab_bar.get_children():
+		child.queue_free()
+	var crumbs: Array = [["", tr("%%LD_LIBRARY_FILES")]]
+	var path := ""
+	for part in files_folder.split("/", false):
+		path = part if path == "" else path + "/" + part
+		crumbs.append([path, part])
+	for i in crumbs.size():
+		var to: String = crumbs[i][0]
+		var crumb := LdPanel.chip(str(crumbs[i][1]), to == files_folder, SettingsStyle.ACTIVE_COLOR,
+				"plan_open" if i == 0 else "")
+		crumb.pressed.connect(func() -> void:
+			files_folder = to
+			_refresh())
+		_prefab_bar.add_child(crumb)
+		if i < crumbs.size() - 1:
+			_prefab_bar.add_child(LdPanel.caption("›", 14))
 
 
 ## What the opened folder holds: a card per sub-folder, then its prefabs.

@@ -192,6 +192,31 @@ func test_a_library_picture_copies_meshes_without_running_any_script() -> void:
 	root.free()
 
 
+func test_the_files_list_offers_the_game_s_models_and_the_server_takes_only_those() -> void:
+	var files: PackedStringArray = LdCatalog.files()
+	assert_gt(files.size(), 50, "the generated list is read (tools/generate_ld_catalog.py)")
+	for path in files:
+		assert_true(path.begins_with("res://"), path)
+		assert_true(path.get_extension().to_lower() in ["glb", "gltf", "tscn"], path)
+	var a_file: String = files[0]
+	assert_eq(LdDecor.valid_key(a_file), a_file, "a model of the list may be put down")
+	assert_eq(LdDecor.valid_key("res://scenes/main.tscn"), "", "a scene off the list may not")
+	assert_eq(LdDecor.category_of(a_file), LdCatalog.CATEGORY)
+	assert_eq(LdDecor.name_of(a_file), a_file.get_file().get_basename(), "shown under its file name")
+	assert_eq(LdItems.clamp_item(LdItems.DECOR, {"decor": a_file})["decor"], a_file)
+	assert_eq(LdImport.decor_of(a_file), a_file, "an imported glTF finds it again")
+
+
+func test_the_files_are_browsed_folder_by_folder() -> void:
+	var paths := PackedStringArray(["res://assets/a/crate.glb", "res://assets/a/b/box.tscn", "res://assets/top.glb",
+			"res://scenes/x.tscn"])
+	assert_eq(LdCatalog.listing(paths, "")["folders"], ["assets", "scenes"])
+	assert_eq(LdCatalog.listing(paths, "assets"), {"folders": ["a"], "files": ["res://assets/top.glb"]})
+	assert_eq(LdCatalog.listing(paths, "assets/a"), {"folders": ["b"], "files": ["res://assets/a/crate.glb"]})
+	var found: Array = LdLibrary.matching(LdLibrary.file_entries(), LdCatalog.CATEGORY, LdCatalog.name_of(LdCatalog.files()[0]))
+	assert_gt(found.size(), 0, "a file is found by its name")
+
+
 func test_a_decor_keeps_the_decals_of_its_scene() -> void:
 	var root := Node3D.new()
 	var container := load(str(LdDecor.ENTRIES["container"]["scene"])) as PackedScene

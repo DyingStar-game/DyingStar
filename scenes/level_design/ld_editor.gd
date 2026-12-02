@@ -115,7 +115,7 @@ func _input(event: InputEvent) -> void:
 static func title_of(volume: LdVolume) -> String:
 	var what: String
 	if volume.kind == LdItems.DECOR:
-		what = TranslationServer.translate(str(LdDecor.ENTRIES.get(str(volume.item.get("decor", "")), {}).get("name", "")))
+		what = LdDecor.name_of(str(volume.item.get("decor", "")))
 	elif volume.kind != "":
 		what = TranslationServer.translate(LdItems.NAME_KEYS[volume.kind])
 	elif volume.cut:

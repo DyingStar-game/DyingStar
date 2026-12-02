@@ -102,7 +102,7 @@ func _hint_text() -> String:
 				return "%s   ·   %s" % [tr("%%LD_HINT_GRAVITY"), tr("%%LD_HINT_CORNER")]
 			if _tool.item_kind == LdItems.DECOR:
 				var key: String = str(_tool.item_settings.get("decor", ""))
-				return "%s %s" % [tr("%%LD_HINT_ITEM"), tr(str(LdDecor.ENTRIES.get(key, {}).get("name", "")))]
+				return "%s %s" % [tr("%%LD_HINT_ITEM"), LdDecor.name_of(key)]
 			if _tool.item_kind != "":
 				return "%s %s" % [tr("%%LD_HINT_ITEM"), tr(LdItems.NAME_KEYS[_tool.item_kind])]
 			if is_instance_valid(_tool.prefab):

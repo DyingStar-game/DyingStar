@@ -1,0 +1,61 @@
+name: "Level design catalog"
+
+# Keeps scenes/level_design/ld_catalog.json -- every model the level design library offers as a file, and
+# what its server lets a level designer put down -- in step with the models in the project, so nobody has
+# to remember to regenerate it. Same pattern as credits.yml.
+#
+# On a pull request that touches a model or the script: rewrite the list and push it onto the pull
+# request's branch as its own commit. A pull request from a fork cannot be pushed to: it fails with the
+# command to run. Uses the same optional secret CREDITS_BOT_TOKEN as credits.yml (a commit pushed with the
+# default GITHUB_TOKEN does not start the other workflows).
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - "assets/**"
+      - "scenes/_universe/**"
+      - "tools/generate_ld_catalog.py"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ld-catalog-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  catalog:
+    name: Regenerate the level design catalog
+    runs-on: ubuntu-latest
+    steps:
+      # The branch itself, not the merge commit GitHub tests by default: the bot pushes onto it.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          ref: ${{ github.event.pull_request.head.ref }}
+          token: ${{ secrets.CREDITS_BOT_TOKEN || github.token }}
+
+      # Python 3 stdlib only: no setup step.
+      - name: Rewrite the catalog
+        run: python3 tools/generate_ld_catalog.py
+
+      - name: Push it onto the pull request
+        env:
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if git diff --quiet -- scenes/level_design/ld_catalog.json; then
+            echo "scenes/level_design/ld_catalog.json is already up to date."
+            exit 0
+          fi
+          if [ "$HEAD_REPO" != "$BASE_REPO" ]; then
+            echo "::error file=scenes/level_design/ld_catalog.json::The level design catalog is out of date. Run 'python3 tools/generate_ld_catalog.py' and commit scenes/level_design/ld_catalog.json."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scenes/level_design/ld_catalog.json
+          git commit -m "chore(level-design): regenerate the level design catalog"
+          git push

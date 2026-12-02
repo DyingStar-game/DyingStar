@@ -179,10 +179,31 @@ static var _boxes: Dictionary = {}
 static var _shape_lists: Dictionary = {}
 
 
-## A decor key a client sent, or "" when it is none of ENTRIES.
+## A decor key a client sent, or "" when it is none: a key of ENTRIES, or a model of the generated list
+## (LdCatalog: its res:// path is its key).
 static func valid_key(value: Variant) -> String:
 	var key := str(value) if value is String else ""
-	return key if ENTRIES.has(key) else ""
+	return key if is_known(key) else ""
+
+
+## True when [param key] is a decor: one of ENTRIES or a file of LdCatalog.
+static func is_known(key: String) -> bool:
+	return ENTRIES.has(key) or LdCatalog.has(key)
+
+
+## Decor [param key]'s entry: {name, scene, category[, pose]} — a file of LdCatalog under its file name and
+## the "files" family — or {} for none.
+static func entry(key: String) -> Dictionary:
+	if ENTRIES.has(key):
+		return ENTRIES[key]
+	if LdCatalog.has(key):
+		return {"name": LdCatalog.name_of(key), "scene": key, "category": LdCatalog.CATEGORY}
+	return {}
+
+
+## Decor [param key]'s name as shown: its translated name, or a file's own name.
+static func name_of(key: String) -> String:
+	return TranslationServer.translate(str(entry(key).get("name", "")))
 
 
 ## The box decor [param key]'s model fills, in its own frame (measured once, then remembered); a 1 m box
@@ -208,7 +229,7 @@ static func shapes_of(key: String) -> Array:
 	if _shape_lists.has(key):
 		return _shape_lists[key]
 	var out: Array = []
-	var path: String = str(ENTRIES.get(key, {}).get("scene", ""))
+	var path: String = str(entry(key).get("scene", ""))
 	var scene: PackedScene = load(path) as PackedScene if path.get_extension() == "tscn" else null
 	if scene != null:
 		var scratch := Node3D.new()
@@ -247,7 +268,7 @@ static func instance(key: String) -> Node3D:
 	if model == null:
 		return null
 	model.position = -box_of(key).get_center()
-	var pose: String = str(ENTRIES[key].get("pose", ""))
+	var pose: String = str(entry(key).get("pose", ""))
 	if pose != "":
 		_pose(model, pose)
 	return model
@@ -255,18 +276,18 @@ static func instance(key: String) -> Node3D:
 
 ## The category of decor [param key] (CATEGORIES).
 static func category_of(key: String) -> String:
-	return str(ENTRIES.get(key, {}).get("category", "props"))
+	return str(entry(key).get("category", "props"))
 
 
 ## The decor's model: a .glb as it is (a bare model), a .tscn as its meshes only (inert_copy).
 static func _model(key: String) -> Node3D:
-	if not ENTRIES.has(key):
+	if not is_known(key):
 		return null
-	var path: String = str(ENTRIES[key]["scene"])
+	var path: String = str(entry(key)["scene"])
 	var scene: PackedScene = load(path) as PackedScene
 	if scene == null:
 		return null
-	if path.get_extension() == "glb":
+	if path.get_extension() in ["glb", "gltf"]:
 		return scene.instantiate() as Node3D
 	var copy := Node3D.new()
 	inert_copy(scene, copy, Transform3D.IDENTITY, 0)
