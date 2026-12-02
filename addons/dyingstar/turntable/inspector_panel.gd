@@ -101,8 +101,8 @@ func _fill_geometry(report: Dictionary) -> void:
 	var counts := _section(root, "Counts")
 	_row(counts, "Meshes", str(geometry["mesh_count"]))
 	_row(counts, "Surfaces", str(geometry["surfaces"]))
-	_row(counts, "Vertices", _thousands(geometry["vertices"]))
-	_row(counts, "Triangles", _thousands(geometry["triangles"]))
+	_row(counts, "Vertices", thousands(geometry["vertices"]))
+	_row(counts, "Triangles", thousands(geometry["triangles"]))
 	_row(counts, "Polygons", "not stored (glTF keeps triangles)")
 	_row(counts, "Nodes", str(report["nodes"]))
 	var size: Vector3 = geometry["size"]
@@ -126,7 +126,7 @@ func _fill_geometry(report: Dictionary) -> void:
 	if lods.is_empty():
 		_row(lod_item, "Named levels", "none")
 	for level: int in lods.keys():
-		_row(lod_item, "LOD%d" % level, "%s triangles" % _thousands(lods[level]))
+		_row(lod_item, "LOD%d" % level, "%s triangles" % thousands(lods[level]))
 	var ranges: Array = report["visibility_ranges"]
 	if not ranges.is_empty():
 		var range_item := _section(root, "Visibility ranges")
@@ -144,8 +144,8 @@ func _fill_geometry(report: Dictionary) -> void:
 	var meshes := _section(root, "Meshes")
 	meshes.collapsed = true
 	for mesh: Dictionary in report["meshes"]:
-		var item := _row(meshes, mesh["node"], "%s tris" % _thousands(mesh["triangles"]))
-		_row(item, "Vertices", _thousands(mesh["vertices"]))
+		var item := _row(meshes, mesh["node"], "%s tris" % thousands(mesh["triangles"]))
+		_row(item, "Vertices", thousands(mesh["vertices"]))
 		_row(item, "Surfaces", str(mesh["surfaces"]))
 		if mesh.has("instances"):
 			_row(item, "Instances", str(mesh["instances"]))
@@ -252,7 +252,7 @@ func _row(parent: TreeItem, key: String, value: String) -> TreeItem:
 	return item
 
 
-static func _thousands(value: Variant) -> String:
+static func thousands(value: Variant) -> String:
 	var digits := str(int(value))
 	var out := ""
 	while digits.length() > 3:
