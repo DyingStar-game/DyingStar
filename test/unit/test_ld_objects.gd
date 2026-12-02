@@ -166,6 +166,21 @@ func test_the_library_search_puts_the_best_matches_first_and_ignores_accents() -
 	assert_eq(LdLibrary.matching(all, "props", "cais").size(), 1, "the filter keeps one family")
 
 
+func test_the_library_tells_and_filters_a_model_s_file_format() -> void:
+	assert_eq(LdLibrary.format_of("res://a/crate.tscn"), "tscn")
+	assert_eq(LdLibrary.format_of("res://a/Mannequin.GLB"), "glb")
+	assert_eq(LdLibrary.format_of("res://a/b.gltf"), "glb", "a gltf is a glb")
+	assert_eq(LdLibrary.format_of("prefab:uuid:3"), "", "a prefab is no file")
+	var all: Array = LdLibrary.entries()
+	var glb: Array = LdLibrary.matching(all, LdLibrary.ALL, "", "glb")
+	var tscn: Array = LdLibrary.matching(all, LdLibrary.ALL, "", "tscn")
+	assert_gt(glb.size(), 0, "the library has glb models")
+	assert_gt(tscn.size(), 0, "and tscn scenes")
+	assert_eq(glb.size() + tscn.size(), all.size(), "every model is one or the other")
+	for e: Dictionary in glb:
+		assert_true(str(e["scene"]).to_lower().ends_with(".glb"), str(e["scene"]))
+
+
 func test_a_library_picture_copies_meshes_without_running_any_script() -> void:
 	var root := Node3D.new()
 	var truck := load(str(SpawnCatalog.ENTRIES["truck"]["scene"])) as PackedScene
