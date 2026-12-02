@@ -37,11 +37,25 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref }}
           token: ${{ secrets.CREDITS_BOT_TOKEN || github.token }}
 
+      # A branch made before the catalog came into develop has no script and no catalog: nothing to keep
+      # current there. It gets both when develop is merged into it; this workflow then runs on it as usual.
+      - name: Whether the branch has the catalog
+        id: has
+        run: |
+          if [ -f tools/generate_ld_catalog.py ]; then
+            echo "catalog=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "This branch predates the level design catalog: nothing to regenerate (merge develop to get it)."
+            echo "catalog=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # Python 3 stdlib only: no setup step.
       - name: Rewrite the catalog
+        if: steps.has.outputs.catalog == 'true'
         run: python3 tools/generate_ld_catalog.py
 
       - name: Push it onto the pull request
+        if: steps.has.outputs.catalog == 'true'
         env:
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           BASE_REPO: ${{ github.repository }}
