@@ -164,7 +164,7 @@ func spawn_prop_authoritative(data: Dictionary, immediate: bool = true) -> void:
 	# 1) Register in Horizon (GORC) for the other clients.
 	ServerNetwork.send_message({
 		"namespace": "props",
-		"event": "create_object",
+		"event": _create_event(),
 		"amessagenb": 1,
 		"data": [data],
 	}, "create_object")
@@ -179,6 +179,17 @@ func spawn_prop_authoritative(data: Dictionary, immediate: bool = true) -> void:
 		},
 	})
 
+## The Horizon event of a server-side create. While Horizon sends this server only what lies near its players
+## (interest mode, server/server_interest.gd), an object we do not hold may still exist: a create under the
+## stable uuid of a chunk's mining zone, a field's rock or a building's fixture must not replace it — the
+## persistence service would overwrite its row. `create_if_absent` creates it only if Horizon does not hold
+## it, and otherwise sends its current state back to us (update_prop). A random uuid never exists: same as a
+## plain create.
+func _create_event() -> String:
+	if network_agent != null and network_agent.has_method("interest_active") and network_agent.interest_active():
+		return "create_if_absent"
+	return "create_object"
+
 ## [method spawn_prop_authoritative] for many props: one Horizon message per SPAWN_BATCH of them instead
 ## of one each (Horizon takes the `data` array whole), then each created on this server.
 func spawn_props_authoritative(props: Array, immediate: bool = true) -> void:
@@ -187,7 +198,7 @@ func spawn_props_authoritative(props: Array, immediate: bool = true) -> void:
 	for start in range(0, props.size(), SPAWN_BATCH):
 		ServerNetwork.send_message({
 			"namespace": "props",
-			"event": "create_object",
+			"event": _create_event(),
 			"amessagenb": 1,
 			"data": props.slice(start, start + SPAWN_BATCH),
 		}, "create_object")

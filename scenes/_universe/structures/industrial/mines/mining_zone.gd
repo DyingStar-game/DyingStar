@@ -98,13 +98,17 @@ const BUILD_POINTS_PER_STEP := 16
 ## The Area3D (the ~1 km trigger) that detects players. Assign the child Area3D.
 @export var trigger_area: Area3D
 
+## [member last_generation_datetime] of a zone whose field was never drawn.
+const NEVER_GENERATED := 946724400
+
 @export_group("State")
-## Persisted: true once the field has been populated, so a server restart does not re-populate it.
-## Set by the server; leave off in a scene.
+## Persisted: true once every rock of the field has been created, so a server restart does not re-populate
+## it. Set by the server; leave off in a scene.
 @export var generated: bool = false
-## Persisted: unix time (s) of the last field generation. Seeds the rock draw, so the next cycle rolls a
-## fresh field. Default 946724400 = 2000-01-01 00:00:00 UTC, the "never generated" sentinel.
-@export var last_generation_datetime: int = 946724400
+## Persisted: unix time (s) of the field's draw, stamped when it starts. Seeds the rock draw (and the rocks'
+## uuids), so the next cycle rolls a fresh field, and a draw cut short (the zone went to sleep, or the server
+## let go of it) resumes the same one. Default 946724400 = 2000-01-01 00:00:00 UTC, the "never" sentinel.
+@export var last_generation_datetime: int = NEVER_GENERATED
 
 @export_group("Editor")
 ## EDITOR PREVIEW: toggle ON to populate the field with rock instances right in the editor
@@ -278,22 +282,23 @@ func _physics_process(_delta: float) -> void:
 		_detect_tick += 1
 		if _detect_tick >= DETECT_INTERVAL_FRAMES:
 			_detect_tick = 0
-			if _player_in_range() and not _has_rocks_in_field():
+			if _player_in_range() and (_resuming() or not _has_rocks_in_field()):
 				generate_queue = true
 	if generate_queue:
 		generate_queue = false
 		if not _build.is_empty():
 			pass  # already placing this field
-		elif _spawn_queue.is_empty() and not _has_rocks_in_field() and not _ground_is_loaded():
+		elif _spawn_queue.is_empty() and (_resuming() or not _has_rocks_in_field()) and not _ground_is_loaded():
 			# Not an error: the chunk's collision is still being built on a worker thread. Say it
 			# once, so a zone that never populates is never a mystery.
 			if not _ground_wait_logged:
 				_ground_wait_logged = true
 				print("[MiningZone] %s waiting: terrain collision under it is not loaded yet." % name)
-		elif _spawn_queue.is_empty() and not _has_rocks_in_field():
+		elif _spawn_queue.is_empty() and (_resuming() or not _has_rocks_in_field()):
 			# Stamp the time BEFORE building: it seeds the field, so the rocks and the persisted
-			# timestamp have to describe the same draw.
-			last_generation_datetime = int(Time.get_unix_time_from_system())
+			# timestamp have to describe the same draw. A draw cut short keeps its stamp: same rocks.
+			if not _resuming():
+				last_generation_datetime = int(Time.get_unix_time_from_system())
 			_begin_spawn_queue()
 	if not _build.is_empty() and _continue_spawn_queue():
 		_spawn_queue = _build["queue"]
@@ -309,11 +314,13 @@ func _physics_process(_delta: float) -> void:
 			_host_rock_density(), richness,
 			"" if _last_poi_culled == 0 else " — %d dropped inside a POI" % _last_poi_culled])
 		if not _spawn_queue.is_empty():
-			generated = true
-			# Persist it: without this the zone re-populates on every server restart (Horizon
-			# replays the stored object_data, which would still say generated = false).
+			# The draw is persisted now, the field "generated" only once its last rock is out (below): the
+			# queue is a minute of rocks, and a zone that went to sleep or was let go of meanwhile (the
+			# server keeps only what is near its players) used to stay half-filled for good. Resumed, the
+			# same draw gives the same uuids, and a rock that exists already is not created again
+			# (spawn_prop_authoritative: create_if_absent).
 			server_prop_update({
-				"generated": generated,
+				"generated": false,
 				"last_generation_datetime": last_generation_datetime,
 			})
 	if not _spawn_queue.is_empty():
@@ -321,10 +328,24 @@ func _physics_process(_delta: float) -> void:
 		if _spawn_tick >= SPAWN_INTERVAL_FRAMES:
 			_spawn_tick = 0
 			NetworkOrchestrator.spawn_prop_authoritative(_spawn_queue.pop_back())
+			if _spawn_queue.is_empty():
+				generated = true
+				# Persist it: without this the zone re-populates on every server restart (Horizon
+				# replays the stored object_data, which would still say generated = false).
+				server_prop_update({
+					"generated": generated,
+					"last_generation_datetime": last_generation_datetime,
+				})
 	elif generated:
 		# Field fully spawned: nothing left to detect, so stop running _physics_process entirely
 		# (guard on `generated` so we don't stop while merely idle-waiting for the first player).
 		disable_server_detection()
+
+
+## A draw was started and not finished: resume it (same seed) rather than look for rocks — part of them may
+## exist where this server does not hold them.
+func _resuming() -> bool:
+	return not generated and last_generation_datetime != NEVER_GENERATED
 
 
 ## The PlanetTerrain of the planet this zone sits on, or null (a zone on a station / in a city).

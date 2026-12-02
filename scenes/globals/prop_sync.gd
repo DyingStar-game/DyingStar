@@ -348,13 +348,12 @@ func send_properties_to_client(parent_uuid: String) -> void:
 	var body := _body()
 	# Send the body's REAL mass, not a constant: a mining rock derives its own from the mineral
 	# density and the volume left after each cut (RockMining._refresh_mass), and a flat 200 here
-	# would overwrite that on every carry / drop. Non-rigid hosts have no mass, hence the fallback.
-	server_prop_update({
-		"position": body.position,
-		"rotation": body.rotation,
-		"parent_id": parent_uuid,
-		"weight": (body as RigidBody3D).mass if body is RigidBody3D else 200,
-	})
+	# would overwrite that on every carry / drop. A host that is not a RigidBody has no mass: nothing to
+	# send (its type's network definition holds no weight either — test_prop_keys_in_defs).
+	var data := {"position": body.position, "rotation": body.rotation, "parent_id": parent_uuid}
+	if body is RigidBody3D:
+		data["weight"] = (body as RigidBody3D).mass
+	server_prop_update(data)
 
 ## Server: reparent the host. A reparent is never reported as a deletion (see _notification).
 func server_parent_change(parent: Node) -> void:
