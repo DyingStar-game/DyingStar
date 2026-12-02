@@ -86,6 +86,7 @@ static func collect(renderer: AtmosphereRenderer) -> Dictionary:
 	for name: String in PARAMS:
 		shader[name] = renderer.aerial_param(name)
 	var out := {"sea": renderer.dust_sea.probe(), "shader": shader, "aerial_visible": renderer.is_aerial_enabled()}
+	out["lamps"] = _lamps(renderer)
 	var body := renderer.current_body()
 	var camera: Camera3D = renderer.player.camera if is_instance_valid(renderer.player) else null
 	if body != null and camera != null:
@@ -120,6 +121,41 @@ static func collect(renderer: AtmosphereRenderer) -> Dictionary:
 			"ambient_energy": env.ambient_light_energy, "ambient_sky_contribution": env.ambient_light_sky_contribution,
 			"reflected_source": env.reflected_light_source}
 	return out
+
+
+## The lamps lighting the wind's dust (DustLights) as the aerial pass holds them, and as each transparent effect
+## sharing its air holds them (AtmosphereRenderer.share_air): a lamp an effect sees differently from the pass
+## lights the effect alone (the volcano's smoke went pale in a torch's light, 2026-12-02).
+const LAMP_PARAMS: Array[String] = ["dust_light_count", "dust_light_pos", "dust_light_col", "dust_light_spot",
+		"dust_lamp_gain", "dust_density", "dust_height", "dust_range", "dust_start", "dust_cam_height",
+		"dust_ground_on", "dust_ground_lift", "open_sky", "air_between_on", "aerial_lut_distance"]
+
+
+static func _lamps(renderer: AtmosphereRenderer) -> Dictionary:
+	var out := {"aerial": _lamp_values(func(n: String) -> Variant: return renderer.aerial_param(n))}
+	var effects := []
+	for ref: WeakRef in AtmosphereRenderer._air_users:
+		var material := ref.get_ref() as ShaderMaterial
+		if material == null or material.shader == null:
+			continue
+		var values := _lamp_values(func(n: String) -> Variant: return material.get_shader_parameter(n))
+		values["shader"] = material.shader.resource_path
+		effects.append(values)
+	out["effects"] = effects
+	return out
+
+
+static func _lamp_values(read: Callable) -> Dictionary:
+	var values := {}
+	for name: String in LAMP_PARAMS:
+		var v: Variant = read.call(name)
+		if v is PackedVector4Array:
+			var rows := []
+			for row: Vector4 in v:
+				rows.append([row.x, row.y, row.z, row.w])
+			v = rows
+		values[name] = plain(v)
+	return values
 
 
 ## [param v] in JSON's terms: vectors and colours as arrays, resources by class, the rest as text.

@@ -301,6 +301,80 @@ comme la passe le fait pour le sol derrière lui (`air_between.gdshaderinc`) :
   (`air haze A/B: ON/OFF`), pour lire son coût dans les lignes `[CPerf]` (`rgpu`) sans bouger.
 - `debug_no_air_haze=true` : aucun effet ne reçoit la brume.
 
+## Banc des volumes : murs, panaches, tourbillons (`--medium-bench`)
+
+Les murs, les panaches de volcan et les tourbillons sont chacun un objet transparent qui calcule son propre
+volume. Godot les trie objet par objet, par la distance de leur boîte, jamais pixel par pixel : deux volumes qui
+se croisent n'ont pas d'ordre juste. Un mur passé derrière une fumée est alors dessiné par-dessus (vu le
+1er décembre 2026), et la lueur d'un cratère n'éclaire ni les murs ni les tourbillons. Le banc mesure ces volumes
+avant de les regrouper en une seule passe.
+
+- **Lancer** : `Godot --path . -- --medium-bench` (ajouter `--bench-shots` pour une image par fenêtre). Hors
+  ligne, sur la scène du menu (`levels/menu_stage/medium_bench.gd`). Il prend le volcan actif le plus proche de
+  (-39,79 ; 24,37), au sud-ouest du plateau de départ, et le met 600 s dans sa première éruption après une date
+  fixe. Il pose un mur immobile (`ForcedDustWall`, 30 km × 2,2 km) à 4 km de la cheminée, et 12 tourbillons
+  (`DustDevilProp`). Ce sont les mêmes données à chaque passage.
+- **Six vues**, mesurées chacune sans les volumes (`none`), avec chacun son objet (`old`), puis avec le milieu
+  (`new`, ci-dessous), 6 s par fenêtre :
+  mur devant le panache (`wall_plume`), panache devant le mur vu de haut (`plume_wall`, le cas du bug), œil
+  dans le mur (`in_wall`), panache de près (`plume_close`), 12 tourbillons (`devils`), et de nuit à la lueur du
+  cratère (`night_glow`).
+- **Rapport** : `user://benchmarks/medium_bench_<date>.txt`. La dernière colonne donne le coût des volumes : le
+  temps GPU de la fenêtre moins celui de la même vue sans eux.
+- Le jeu plante en se fermant, après le rapport (`indexing did not unpair geometries from light`, moteur) : les
+  chiffres sont déjà écrits.
+- **Chiffres de départ** (2 décembre 2026, RTX 3090, 1920 × 1080, moyenne GPU sur 6 s) :
+
+  | Vue | Sans volumes | Avec | Coût des volumes |
+  |---|---|---|---|
+  | `wall_plume` | 8,2 ms | 12,7 ms | 4,4 ms |
+  | `plume_wall` | 12,6 ms | 23,8 ms | 11,2 ms |
+  | `in_wall` | 8,9 ms | 20,1 ms | 11,2 ms |
+  | `plume_close` | 9,5 ms | 33,1 ms | 23,6 ms |
+  | `devils` | 12,2 ms | 24,5 ms | 12,3 ms |
+  | `night_glow` | 7,7 ms | 18,1 ms | 10,4 ms |
+
+  D'un passage à l'autre, une même fenêtre varie de 1 à 3 ms : comparer deux façons de dessiner dans le même
+  passage, pas deux passages.
+
+### Le milieu : une passe pour les volumes qui se croisent
+
+- **Ce qu'elle fait** : `MediumPass` (`scenes/player/medium_pass.gd`) dessine les murs et le panache le plus
+  proche en une seule passe plein écran (`medium.gdshader`), après la passe d'air (priorité −90). Le long de
+  chaque rayon, le mur et la fumée marchent avec leurs propres calculs, recopiés sans changement dans
+  `wall_medium.gdshaderinc` et `plume_medium.gdshaderinc`. Ce que chacun montre est posé de l'œil vers le
+  fond : ce qui est devant cache ce qui est derrière, quel que soit l'effet.
+- **Seulement là où il le faut** : chaque image, le script projette à l'écran les boîtes des murs (6 au plus)
+  et celle du panache. La passe ne prend la main que si deux d'entre elles se recouvrent ; sinon chacun garde
+  son propre dessin, où l'ordre ne peut pas être faux.
+- **Rangement** : sur un rayon où deux volumes se chevauchent, chaque pas va dans l'une de 16 tranches de
+  distance. Ailleurs, chaque volume est sommé seul et les volumes sont posés dans l'ordre où le rayon y entre.
+  C'est exact, et sans tableau : écrire chaque pas dans une tranche choisie au vol est lent sur une carte
+  graphique.
+- **Les murs et le panache restent fabriqués comme avant** : la passe lit leurs réglages (matériaux,
+  instances, repères) à chaque image et retire leur propre dessin de l'écran. Les tourbillons, la lumière
+  commune et la lueur du cratère viendront ensuite.
+- **Réglage** : allumée par défaut (validée en jeu le 2 décembre 2026 : un mur derrière la fumée, puis devant).
+  `client.ini` `debug_no_medium_pass=true` la coupe, pour comparer : chaque volume reprend alors son propre dessin.
+  Au banc, le mode `new`.
+- **Au moment où elle prend ou rend la main**, l'image change à peine : le mur garde la courbe d'opacité de son
+  shader (opaque dès 93 % de couverture), et l'air entre l'œil et chaque volume est posé à la distance de ce volume,
+  comme le faisaient leurs shaders.
+- **Mesures** (2 décembre 2026, RTX 3090, 1920 × 1080, coût des volumes au-dessus de la scène sans eux, les deux
+  colonnes dans le même passage) :
+
+  | Vue | Chaque volume seul (`old`) | Passe si croisement (`new`) |
+  |---|---|---|
+  | `wall_plume` (croisement) | 5,2 ms | 5,8 ms |
+  | `plume_wall` (croisement, le bug) | 13,6 ms | 14,2 ms |
+  | `in_wall` (l'œil dans un mur) | 13,9 ms | 13,2 ms |
+  | `plume_close` | 17,9 ms | 17,9 ms |
+  | `devils` | 14,4 ms | 13,0 ms |
+  | `night_glow` | 10,6 ms | 9,4 ms |
+
+  Passe allumée partout, elle coûtait 11 % de plus que les volumes séparés sur les murs, et 35 à 39 % de plus
+  sur le panache : le shader commun, plus gros, fait tourner moins de pixels à la fois.
+
 ## Détail des phénomènes locaux
 
 

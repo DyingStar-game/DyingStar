@@ -91,6 +91,7 @@ var _tints := {}  # id → [the ground's dust colour now, the one eased toward, 
 
 func _ready() -> void:
 	_planet = get_parent() as Planet
+	add_to_group(&"weather_phenomena")  # where the medium pass finds the walls (MediumPass)
 	if OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless":
 		set_process(false)  # nothing to draw, and no one to draw it for
 		return

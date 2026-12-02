@@ -14,6 +14,9 @@ extends Node3D
 ## The global state it borrows (universe root, frozen clock, mouse) goes back in _exit_tree
 ## (StageSession); entering the game frees the whole stage with the scene change.
 
+## By path, not by class name: a class added without a re-import is not known by its name yet.
+const MediumBenchScript := preload("res://levels/menu_stage/medium_bench.gd")
+
 ## The set: edit it in Godot (move, add, remove props, figures, trucks and viewpoints).
 const WORLD_SCENE : String = "res://levels/menu_stage/menu_stage_world.tscn"
 const PLANET_NAME : String = "tarsis_3"
@@ -62,7 +65,7 @@ func _ready() -> void:
 	BootTrace.start(get_tree())  # the start, step by step, in the log (BootTrace)
 	Warmup.start(get_tree())  # what the game needs first, loaded while the menu shows (stage on or off)
 	# The village bench is set on this stage: without it the bench never starts and the game idles on the menu.
-	if not SettingsManager.render.is_menu_stage_enabled() and not VillageBench.wanted():
+	if not SettingsManager.render.is_menu_stage_enabled() and not VillageBench.wanted() and not MediumBenchScript.wanted():
 		print("[MenuStage] switched off in Settings > General%s: the menu keeps its still image."
 			% (" (off by default on this machine)" if SettingsManager.render.is_weak_machine() else ""))
 		BootTrace.step("menu stage off: still image")
@@ -222,6 +225,13 @@ func _build() -> void:
 		var bench := VillageBench.new()
 		bench.setup(self, _planet, _rig, _anchor, _drawn_ground)
 		add_child(bench)
+	elif MediumBenchScript.wanted():
+		_menu.hide()  # the bench measures the volumes, not the menu over them
+		for layer: Node in _menu.find_children("*", "CanvasLayer", true, false):
+			(layer as CanvasLayer).visible = false
+		var medium: Node = MediumBenchScript.new()
+		medium.setup(_planet, _rig, _drawn_ground)
+		add_child(medium)
 
 
 ## The world scene, loaded on a worker thread, then its planet's data prepared on another
