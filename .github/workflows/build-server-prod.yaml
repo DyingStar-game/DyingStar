@@ -11,7 +11,7 @@ env:
   GODOT_VERSION: 4.7.2
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. It keys the engine, templates and
   # import caches, shared with build-client.yaml: keep the two in step.
-  GODOT_RELEASE: 4.7.2-stable-ds3
+  GODOT_RELEASE: 4.7.2-stable-ds4
 
 jobs:
   build-and-push:
