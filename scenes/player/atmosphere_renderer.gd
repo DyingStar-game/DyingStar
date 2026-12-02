@@ -22,6 +22,8 @@ var sun: PlayerSunLight = null
 const TRANSMITTANCE_LUT_SIZE := Vector2(256.0, 64.0)
 ## The game's daylight numbers, shared with the editor's Asset TurnTable (scenes/common/game_look.gd).
 const GameLook := preload("res://scenes/common/game_look.gd")
+## By path, not by class name: a class added without a re-import is not known by its name yet.
+const MediumPassScript := preload("res://scenes/player/medium_pass.gd")
 ## The look of the frame (apply_look): exposure before the AgX tone mapper, then saturation and contrast after
 ## it (1 = unchanged). Set in GameLook; named here too for the readers that know them by this class.
 const LOOK_EXPOSURE := GameLook.LOOK_EXPOSURE
@@ -201,6 +203,9 @@ func _ready() -> void:
 		print("[Atmosphere] !! debug_no_aerial=true — sky dome kept, aerial perspective pass removed.")
 		return
 	_build_aerial_quad()
+	# The dust walls and the smoke in one pass after this one, where they overlap on the screen (MediumPass).
+	if player.camera != null:
+		MediumPassScript.attach(player.camera)
 	if ClientConfig.get_bool("debug_no_aerial_lut", false):
 		print("[Atmosphere] !! debug_no_aerial_lut=true — the aerial pass marches every pixel, no table.")
 	else:

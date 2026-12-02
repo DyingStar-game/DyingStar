@@ -390,17 +390,16 @@ static func _sea_shade(planet: Planet) -> Callable:
 		return DustSea.devil_share(data.sample_height_for_direction(HEALPix.lonlat2vec(lon, lat)))
 
 
-## The dust devils within [param range_m] of [param lonlat] at [param t]. In a networked game, the ones the server
-## networks (DustDevilProp, run at the server's clock: the dev clock moves the sky, not them); offline (Nova, the menu,
-## tests), WeatherRelief.devils_near drawn here (computed_devils). Thread-safe.
+## The dust devils within [param range_m] of [param lonlat] at [param t]: the DustDevilProps over the planet (run at
+## the server's clock: the dev clock moves the sky, not them), which in a networked game are all of them (the
+## server's WeatherSeeder), plus offline (Nova, the menu, tests) WeatherRelief.devils_near drawn here
+## (computed_devils). Thread-safe.
 func _devils(lonlat: Vector2, range_m: float, t: float, sun: Vector2, live: Array, field: Array = [],
 		ground_share: Callable = Callable()) -> Array:
-	if not networked():
-		return computed_devils(lonlat, range_m, t, sun, live, field, ground_share)
+	var out := [] if networked() else computed_devils(lonlat, range_m, t, sun, live, field, ground_share)
 	_mutex.lock()
 	var props := _devil_props
 	_mutex.unlock()
-	var out := []
 	var server_t := t - dev_clock_offset()
 	for one: Dictionary in props:
 		var devil := WeatherRelief.devil_from(one, server_t, profile.radius_m)

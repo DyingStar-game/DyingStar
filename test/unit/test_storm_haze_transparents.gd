@@ -11,6 +11,7 @@ const USERS := {
 	"res://scenes/planet/weather/dust_wall_volume.gdshader": "res://scenes/planet/weather/weather_phenomena.gd",
 	"res://scenes/planet/weather/dust_devil.gdshader": "res://scenes/planet/weather/weather_phenomena.gd",
 	"res://scenes/planet/weather/dust_bolt.gdshader": "res://scenes/planet/weather/dust_sparks.gd",
+	"res://scenes/_universe/environment/medium.gdshader": "res://scenes/player/medium_pass.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader":
