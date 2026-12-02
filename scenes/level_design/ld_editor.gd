@@ -4,7 +4,9 @@ extends CanvasLayer
 ## (LdTool, NEUTRAL): it opens beside the crosshair, freezes the game while open (LdClient.prompt_open),
 ## and shows only what that thing has — a box its size and turn, a room its walls and ceiling, a lamp its
 ## range, intensity, colour and circuit, a marker its kind, a zone its gravity. Enter applies (one
-## ld_edit, undone by Ctrl+Z), Esc or a click beside it closes. A locked plan of someone else's is shown, not editable.
+## ld_edit, undone by Ctrl+Z) and keeps the window open to try another value; the Apply button applies and
+## closes; Esc or a click beside it closes. A number field's arrows (and wheel) step by its own step, x10
+## with Ctrl, x100 with Shift (1 cm, 10 cm, 1 m). A locked plan of someone else's is shown, not editable.
 
 const FONT: FontFile = preload("res://ui/Poppins-Regular.ttf")
 const LAYER := 6
@@ -14,6 +16,11 @@ const OFFSET_PX := Vector2(48.0, -40.0)
 ## A position field within this much (m) of where the thing stands is no move: the fields show it rounded
 ## to the centimetre, so another edit must not drag it by that rounding.
 const POS_TOLERANCE_M := 0.005
+## A number field's arrows and wheel step: its own step, times this with Ctrl, times SHIFT_STEP with Shift.
+const CTRL_STEP := 10.0
+const SHIFT_STEP := 100.0
+## Most an angle field's arrows turn at once (°).
+const MAX_ANGLE_STEP_DEG := 90.0
 
 var _send: Callable
 var _can_edit: Callable
@@ -27,6 +34,9 @@ var _fields: Dictionary = {}
 var _colour: String = ""
 var _marker: String = ""
 var _ceiling: bool = false
+## Where the thing stood (block coordinates) when the position fields were last filled: it moving while
+## the fields still say that means they are stale (a new height kept its foot), not typed.
+var _shown_pos := Vector3.ZERO
 
 
 ## [param send] sends a request; [param can_edit] answers whether a volume may be edited by us;
@@ -73,6 +83,7 @@ func open(volume: LdVolume) -> void:
 	_body.add_child(_buttons(editable))
 	_panel.visible = true
 	_place.call_deferred()
+	_update_arrow_steps()
 	var first: Control = _first_field()
 	if first != null:
 		first.grab_focus.call_deferred()
@@ -102,13 +113,55 @@ func _input(event: InputEvent) -> void:
 		close()  # a click beside the window closes it, and does nothing else
 		get_viewport().set_input_as_handled()
 		return
+	if event is InputEventKey and (event as InputEventKey).keycode in [KEY_CTRL, KEY_SHIFT, KEY_ALT]:
+		_update_arrow_steps()  # held or let go: the arrows' step follows
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: int = (event as InputEventKey).keycode
 		if key == KEY_ESCAPE:
 			close()
 			get_viewport().set_input_as_handled()
 		elif key == KEY_ENTER or key == KEY_KP_ENTER:
-			_apply.call_deferred()  # after the focused field has taken its typed value
+			_apply.call_deferred(true)  # after the focused field has taken its typed value; stays open
+
+
+## Keep the position fields on the thing when it moves under them (our new height kept its foot, a
+## colleague moved it) and they still show where it was: else the next Enter would put it back.
+func _process(_delta: float) -> void:
+	if not is_open() or not is_instance_valid(_target) or not _fields.has("pos_x"):
+		return
+	var at: Vector3 = block_position(_target)
+	if _gap(at, _shown_pos) <= POS_TOLERANCE_M:
+		return
+	var typed := Vector3((_fields["pos_x"] as SpinBox).value, (_fields["pos_y"] as SpinBox).value,
+			(_fields["pos_z"] as SpinBox).value)
+	if _gap(typed, _shown_pos) <= POS_TOLERANCE_M:
+		(_fields["pos_x"] as SpinBox).value = at.x
+		(_fields["pos_y"] as SpinBox).value = at.y
+		(_fields["pos_z"] as SpinBox).value = at.z
+	_shown_pos = at
+
+
+static func _gap(a: Vector3, b: Vector3) -> float:
+	var d: Vector3 = (a - b).abs()
+	return maxf(d.x, maxf(d.y, d.z))
+
+
+## A number field's arrows / wheel step for its own [param step]: x CTRL_STEP with [param ctrl], x
+## SHIFT_STEP with [param shift] (Shift wins), never past [param cap]. Pure, for the tests.
+static func arrow_step(step: float, ctrl: bool, shift: bool, cap: float) -> float:
+	var factor: float = SHIFT_STEP if shift else (CTRL_STEP if ctrl else 1.0)
+	return minf(step * factor, maxf(cap, step))
+
+
+## Every number field's arrows on the step the held keys ask (AltGr, Windows' Ctrl+Alt, is not Ctrl).
+func _update_arrow_steps() -> void:
+	var ctrl: bool = Input.is_key_pressed(KEY_CTRL) and not Input.is_key_pressed(KEY_ALT)
+	var shift: bool = Input.is_key_pressed(KEY_SHIFT)
+	for key in _fields:
+		var spin := _fields[key] as SpinBox
+		if spin != null:
+			spin.custom_arrow_step = arrow_step(float(spin.get_meta("base_step")), ctrl, shift,
+					float(spin.get_meta("step_cap")))
 
 
 ## The window's heading: what the thing is, and its plan.
@@ -214,6 +267,7 @@ func _circuit_fields(v: LdVolume) -> void:
 func _pos_fields(v: LdVolume) -> void:
 	var at: Vector3 = block_position(v)
 	var edge: float = LdSandbox.HALF_SIZE_M
+	_shown_pos = at
 	_spin("pos_x", "%%LD_POS_X", at.x, -edge, edge, 0.01, " m")
 	_spin("pos_y", "%%LD_POS_Y", at.y, LdRules.MIN_Y_M, LdRules.MAX_Y_M, 0.01, " m")
 	_spin("pos_z", "%%LD_POS_Z", at.z, -edge, edge, 0.01, " m")
@@ -279,18 +333,27 @@ static func request(volume: LdVolume, values: Dictionary, colour: String, marker
 	return ask
 
 
-func _apply() -> void:
+## [param keep_open] (Enter): the window stays, the cursor in its field with the value selected, to type
+## the next one straight away.
+func _apply(keep_open: bool = false) -> void:
 	if not is_open() or not is_instance_valid(_target) or not bool(_can_edit.call(_target)):
 		return
 	var values := {}
 	for key in _fields:
 		var field: Control = _fields[key]
 		if field is SpinBox:
-			(field as SpinBox).apply()
+			if (field as SpinBox).get_line_edit().has_focus():
+				(field as SpinBox).apply()  # the one being typed in; the others' text may lag their value
 			values[key] = (field as SpinBox).value
 		elif field is LineEdit:
 			values[key] = (field as LineEdit).text
 	_send.call(request(_target, values, _colour, _marker, _ceiling))
+	if keep_open:
+		var focused := get_viewport().gui_get_focus_owner() as LineEdit
+		if focused != null:
+			focused.edit()
+			focused.select_all()
+		return
 	close()
 
 
@@ -322,6 +385,9 @@ func _spin(key: String, caption_key: String, value: float, lo: float, hi: float,
 	spin.value = value
 	spin.custom_minimum_size = Vector2(140, 0)
 	spin.select_all_on_focus = true
+	spin.set_meta("base_step", step)
+	spin.set_meta("step_cap", MAX_ANGLE_STEP_DEG if suffix == "°" else hi - lo)
+	spin.get_line_edit().keep_editing_on_text_submit = true  # Enter applies, typing goes on
 	spin.get_line_edit().add_theme_font_override("font", FONT)
 	_row(caption_key).add_child(spin)
 	_fields[key] = spin
@@ -331,6 +397,7 @@ func _text(key: String, caption_key: String, value: String) -> void:
 	var field := LineEdit.new()
 	field.text = value
 	field.max_length = LdRules.LABEL_MAX
+	field.keep_editing_on_text_submit = true
 	field.custom_minimum_size = Vector2(140, 0)
 	field.add_theme_font_override("font", FONT)
 	_row(caption_key).add_child(field)
