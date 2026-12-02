@@ -381,6 +381,23 @@ func spin_basis_at(t: float) -> Basis:
 	return Basis(Vector3.BACK, deg_to_rad(axial_tilt_deg)) * Basis(Vector3.UP, turns * TAU)
 
 
+## Where the body stands and how it is turned in the world at simulation time [param t], as the clients place it
+## (_place_at_time: its spin and its orbit at that time). The dedicated server never turns nor moves a body, so its
+## own transform says nothing of where the star stands over the ground: its sun was frozen at one hour of the
+## day for good, and the walls born in the late afternoon (WeatherRelief, solar hours) were not the clients' --
+## a wall swept a village and its alarm, the server's, never rang (preprod, 2026-12-01). Pure.
+func global_transform_at(t: float) -> Transform3D:
+	var turned: Basis = basis
+	var at: Vector3 = position
+	if rotation_period_hours > 0.0:
+		turned = Planet.basis_in_frame_of(get_parent(), spin_basis_at(t))
+	if has_orbit():
+		at = Planet.in_frame_of(get_parent(), orbit_offset_at(t))
+	var local := Transform3D(turned, at)
+	var parent := get_parent() as Node3D
+	return parent.global_transform * local if parent != null and parent.is_inside_tree() else local
+
+
 ## Where the body is at time [param t] relative to what it orbits (the star, or its planet for a moon),
 ## in that primary's non-rotating frame: its Kepler orbit when it has elements, else the position the
 ## network gave it. Pure — it places nothing, so the server may ask it too.

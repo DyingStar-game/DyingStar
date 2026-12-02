@@ -131,3 +131,26 @@ func test_the_air_alone_is_the_sample_s_air() -> void:
 			for key: String in ["band", "wind_east_m_s", "wind_north_m_s", "wind_speed_m_s", "dust_tau"]:
 				assert_eq(air[key], whole[key], "%s at lon %.1f lat %.1f" % [key, lon, lat])
 	assert_gt(counted, 50, "systems weigh at many of the places")
+
+
+## The dedicated server never turns its planet: the sun it situates walls and alarms with is the planet as the
+## clients place it at that time (Planet.global_transform_at), not its own frozen transform (preprod, 2026-12-01:
+## a natural wall swept a village whose alarm, the server's, never rang).
+func test_the_planet_at_a_time_is_where_the_clients_put_it() -> void:
+	var planet := Planet.new()
+	planet.rotation_period_hours = 25.0
+	planet.axial_tilt_deg = 15.0
+	add_child_autofree(planet)
+	var star := Vector3(1.5e11, 2.0e9, -3.0e10)
+	for t: float in [0.0, 3600.0 * 7.0, 86400.0 * 40.0 + 1234.0]:
+		var asked: Transform3D = planet.global_transform_at(t)
+		planet._place_at_time(t)
+		var placed: Transform3D = planet.global_transform
+		assert_true(asked.basis.is_equal_approx(placed.basis), "turned as the clients turn it at %s s" % t)
+		var sun_asked := ClimateWeather.star_lonlat_from(asked, star)
+		var sun_placed := ClimateWeather.star_lonlat_from(placed, star)
+		assert_almost_eq(sun_asked.x, sun_placed.x, 1e-6, "the same sun over the ground at %s s" % t)
+	planet._place_at_time(0.0)
+	var noon := ClimateWeather.star_lonlat_from(planet.global_transform_at(0.0), star)
+	var later := ClimateWeather.star_lonlat_from(planet.global_transform_at(3600.0 * 6.25), star)
+	assert_almost_eq(absf(wrapf(later.x - noon.x, -180.0, 180.0)), 90.0, 0.5, "a quarter of a 25 h day: 90 degrees")
