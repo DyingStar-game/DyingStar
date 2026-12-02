@@ -289,6 +289,8 @@ class DYINGSTAR_PT_material_maps(_MaterialSubPanel, bpy.types.Panel):
             if metadata.alpha_mode == "SCISSOR":
                 row.prop(metadata, "alpha_threshold")
 
+        if result.bake:
+            layout.prop(metadata, "bake_size")
         self._draw_detected(layout, result, (metadata.physical_size_x, metadata.physical_size_y))
 
     @staticmethod
