@@ -220,6 +220,22 @@ var _pin_debug_logged: int = 0
 var _horizon_update_counter: int = 0
 ## Gives the allocator's freed pages back to the system (server/heap_trimmer.gd); null until _ready.
 var _heap_trimmer: RefCounted = null
+## What Horizon sends us — the objects near our players, not our whole zones — and the points deciding it
+## (server/server_interest.gd); null until _ready.
+var _interest: RefCounted = null
+## How long (ms) a root stays far from every interest point, asleep or quiet, before we let go of it
+## (_interest_release_sweep). [streaming] release_delay_s.
+var _release_delay_ms: int = int(SettingsManager._server_ini_number("streaming", "release_delay_s", 60.0) * 1000.0)
+## Registry uuids left to look at in the current release pass (the whole registry, a slice per sweep).
+var _release_pending: Array = []
+## Registry entries looked at per release sweep (4 a second): ~2.5 µs each, and a delay of a minute
+## needs no faster pass than ~5 s over 10 000 entries.
+const RELEASE_SCAN_PER_SWEEP: int = 500
+## Types never let go of: few, huge, and a teleporter's destination (OrbitalStation).
+const RELEASE_NEVER_TYPES: Array[String] = ["station"]
+## Objects let go of since the last [Interest] line, and the time it took.
+var _release_stat_count: int = 0
+var _release_stat_usec: int = 0
 
 
 func _enter_tree() -> void:
@@ -228,6 +244,7 @@ func _enter_tree() -> void:
 func _ready() -> void:
 	set_process(false)
 	_heap_trimmer = load("res://server/heap_trimmer.gd").new()
+	_interest = load("res://server/server_interest.gd").new(self)
 	planet_spaces.bind(get_tree())
 	# props_list itself lives for the server's lifetime; only its per-type sub-dictionaries are
 	# created lazily, which is why the planner re-reads it through .get() instead of caching one.
@@ -783,6 +800,7 @@ func _process_impl() -> void:
 	_stream_drain()
 	_release_ground_holds()
 	_heap_trimmer.tick()
+	_interest.tick()
 
 	var _now_pins: int = Time.get_ticks_msec()
 	if _now_pins - _pin_last_ms >= PIN_INTERVAL_MS:
@@ -888,6 +906,10 @@ func _refresh_active_body_pins() -> void:
 		if "is_npc" in player_node and player_node.is_npc:
 			continue  # NPCs do not mine: no mining zone to plan around them (47 of them cost a sweep each)
 		var player_planet: Planet = _planet_ancestor_of(player_node as Node3D)
+		# Horizon has not sent what lies around them yet (interest mode): the planner would take the
+		# chunk's zone for missing and seed it again over the one Horizon holds.
+		if player_planet != null and not _interest.covered(player_planet.uuid, (player_node as Node3D).global_position):
+			player_planet = null
 		if player_planet != null:
 			var _tpl: int = Time.get_ticks_usec() if _perf_report else 0
 			_mining_planner.plan_for_player(
@@ -1582,6 +1604,9 @@ func _send_metrics():
 						# This server creates hand-over players asleep (dormant) and wakes them with
 						# activate_object: Horizon uses that path only when this is announced.
 						"dormant_spawn": true,
+						# This server publishes where it needs the world (props/interest) and lets go of what
+						# is far (props/released): Horizon then sends what lies near, not the whole zones.
+						"interest": _interest != null and _interest.announced(),
 						"dormant_number": _dormant_players.size(),
 						# Every scene this server holds — the props of the PropRegistry, asleep or not,
 						# plus the planets (always in the tree, never in the registry) — vs the scenes
@@ -2144,6 +2169,10 @@ func create_player(event: Dictionary) -> void:
 		_stream_force_live(str(player_data["parent_id"]))
 
 	if player_data["parent_id"] != "" and _search_parent_node(player_data["parent_id"]) == null:
+		# Not held at all (interest mode: we let go of it, nobody was near): the player is no point of
+		# ours until they exist, so ask Horizon for it — they wait for it here meanwhile.
+		if not prop_registry.has(str(player_data["parent_id"])) and _interest != null:
+			_interest.fetch([str(player_data["parent_id"])])
 		# store pending message
 		pending_messages_player_parenting.append(event)
 		print("Pending message for player %s because parent_id %s not found yet" % [event["data"]["object_uuid"], player_data["parent_id"]])
@@ -3062,6 +3091,8 @@ func wake_prop(uuid: String) -> Node:
 	var node: Node = _stream_materialize(uuid)
 	if node != null:
 		_stream_mark_if_unwanted(uuid)
+	elif not prop_registry.has(uuid) and _interest != null:
+		_interest.fetch([uuid])  # we do not hold it (interest mode): Horizon sends it, the next ask finds it
 	return node
 
 
@@ -3335,8 +3366,14 @@ func _stream_sweep() -> void:
 		if _stream_sleep(u):
 			_stream_far.erase(u)
 	_stream_stat_usec += Time.get_ticks_usec() - t0
+	_interest_release_sweep()
 	if now_ms - _stream_stat_last_ms >= STREAM_STATS_MS:
 		_stream_stat_last_ms = now_ms
+		if _release_stat_count > 0:
+			print("[Interest] released %d object(s) far from every point, sweeps %.1f ms/%ds, registry=%d" % [
+				_release_stat_count, _release_stat_usec / 1000.0, STREAM_STATS_MS / 1000, prop_registry.size()])
+		_release_stat_count = 0
+		_release_stat_usec = 0
 		if _stream_stat_made > 0 or _stream_stat_slept > 0 or not _stream_queue.is_empty():
 			print("[Stream] registry=%d live=%d queue=%d far=%d | made=%d slept=%d | %.1f ms/%ds" % [
 				prop_registry.size(), prop_registry.live.size(), _stream_queue.size(), _stream_far.size(),
@@ -3429,6 +3466,97 @@ func _unseat_for_transfer(player: Node) -> void:
 	var holder: Node = player.get_parent()
 	if holder != null:
 		holder.remove_child(player)
+
+
+## Horizon sends us what lies near our players, not our whole zones (server/server_interest.gd): what we do
+## not hold may still exist. Spawns then go `if_absent` (NetworkOrchestrator.spawn_prop_authoritative).
+func interest_active() -> bool:
+	return _interest != null and _interest.active
+
+
+## server/interest_ready (ServerNetwork).
+func interest_ready(message: Dictionary) -> void:
+	_interest.on_ready(message.get("data", {}))
+
+
+## server/fetch_done (ServerNetwork).
+func interest_fetch_done(message: Dictionary) -> void:
+	_interest.on_fetch_done(message.get("data", {}))
+
+
+## A slice of the registry per sweep: the roots far from every interest point for _release_delay_ms are let
+## go of — their last state sent, their data dropped, Horizon told (props/released) — and come back from
+## Horizon when someone is near again. Only in interest mode: otherwise Horizon would never send them again.
+func _interest_release_sweep() -> void:
+	if not interest_active():
+		_release_pending.clear()
+		return
+	var t0: int = Time.get_ticks_usec()
+	if _release_pending.is_empty():
+		_release_pending = prop_registry.entries.keys()
+	var now: int = Time.get_ticks_msec()
+	var points: Dictionary = {}  # world -> Array[Vector3]
+	var released := PackedStringArray()
+	var looked: int = 0
+	while looked < RELEASE_SCAN_PER_SWEEP and not _release_pending.is_empty():
+		var u: String = _release_pending.pop_back()
+		looked += 1
+		var e: Dictionary = prop_registry.get_entry(u)
+		if e.is_empty():
+			continue
+		if _interest_wants(e, points):
+			e.erase("release_since")
+			continue
+		var since: int = int(e.get("release_since", 0))
+		if since == 0:
+			e["release_since"] = now
+			continue
+		if now - since < _release_delay_ms:
+			continue
+		released.append_array(_interest_release(u))
+	if not released.is_empty():
+		_interest.send_released(released)
+		_release_stat_count += released.size()
+		if _heap_trimmer != null:  # null until _ready (a test drives the sweep on a bare server)
+			_heap_trimmer.note_released(released.size())
+	_release_stat_usec += Time.get_ticks_usec() - t0
+
+
+## Is [param e] still wanted near an interest point? Only roots on the ground or in space are ever let go of
+## (children go with their root; carried, waiting and always-live items stay), and only once the streaming
+## put them to sleep: a node is never freed here — the streaming already decides when (a building that
+## costs to rebuild waits 5 min, a moving body or one holding a player never sleeps), and letting go of a
+## sleeping entry only drops data. [param points] caches the points per world.
+func _interest_wants(e: Dictionary, points: Dictionary) -> bool:
+	var kind: int = int(e["kind"])
+	if kind != PropRegistry.KIND_GROUND and kind != PropRegistry.KIND_RADIUS:
+		return true
+	if prop_registry.live.has(str(e["uuid"])):
+		return true
+	var type: String = str(e["type"])
+	if RELEASE_NEVER_TYPES.has(type):
+		return true
+	var keep: float = ItemDefs.unload_radius(type, _stream_unload_factor)
+	if keep <= 0.0:
+		return true  # no definition: we cannot tell when it is needed, nor would Horizon
+	return _interest.near_point(str(e["world"]), e["pos"], keep, bool(e.get("level", false)), points)
+
+
+## Let go of sleeping root [param uuid] and its subtree: its pending replication flushed first (Horizon keeps
+## its last state), then forgotten like a prop another server took (_stream_forget, no delete). Returns the
+## uuids dropped (empty when it could not go yet).
+func _interest_release(uuid: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var subtree: Array = prop_registry.subtree(uuid)
+	for u in subtree:
+		if props_update.has(u):
+			send_props_update_to_horizon()  # what it changed last, before it goes
+			break
+	if not _stream_forget(uuid):
+		return out
+	for u in subtree:
+		out.append(str(u))
+	return out
 
 
 ## Does [param node]'s subtree contain a Player (a seated driver, a passenger)?

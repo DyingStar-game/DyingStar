@@ -30,7 +30,8 @@
 			"distance": 5403.0,
 			"frequency": 1.0,
 			"properties": [
-				"scenename"
+				"scenename",
+				"name"
 			]
 		}
 	]
