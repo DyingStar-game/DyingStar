@@ -13,7 +13,6 @@ const UNDER_THE_VEIL_M := -406.0
 ## The scenes whose lights follow the daylight, and the nodes their Photocells sit under (a building's
 ## ceiling lights are one LightGroup, one Photocell for them all).
 const WIRED := {
-	"res://scenes/_universe/props/furniture/furn_floodlight_outdoor_lg.tscn": ["SpotLight3D"],
 	"res://scenes/_universe/props/furniture/furn_lamppost_outdoor_2.2m.tscn": ["SpotLight3D"],
 	"res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn": ["SpotLight3D"],
 	"res://scenes/_universe/structures/industrial/garage.tscn": ["NeonSign", "Lights"],

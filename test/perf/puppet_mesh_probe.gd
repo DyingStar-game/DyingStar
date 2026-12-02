@@ -5,7 +5,6 @@ extends Node
 func _ready() -> void:
 	var out := FileAccess.open("user://puppet_mesh_probe.txt", FileAccess.WRITE)
 	for path in ["res://scenes/_universe/characters/humanoids/human_puppet.tscn",
-			"res://assets/_universe/characters/humanoids/astronaut/astronaut.res",
 			"res://scenes/player/player.tscn"]:
 		var ps: PackedScene = load(path)
 		if ps == null:

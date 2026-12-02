@@ -144,14 +144,6 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/props/containers/container_standard_a_1200x240x240.tscn'),
 	'scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn':
 		preload('res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn'),
-	'scenes/_universe/props/containers/pallet_benne_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_benne_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_crate_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_crate_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn'),
-	# 'scenes/_universe/props/containers/pallet_plate_120x80x100.tscn':
-	# 	preload('res://scenes/_universe/props/containers/pallet_plate_120x80x100.tscn'),
 	'scenes/_universe/props/containers/crate_container.tscn':
 		preload('res://scenes/_universe/props/containers/crate_container.tscn'),
 	'scenes/_universe/structures/industrial/mines/Mining_Zone.tscn':
@@ -174,10 +166,6 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn'),
 	'scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn':
 		preload('res://scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn'),
-	'scenes/_universe/props/containers/box_50cm.tscn':
-		preload('res://scenes/_universe/props/containers/box_50cm.tscn'),
-	'scenes/_universe/props/containers/box_4m.tscn':
-		preload('res://scenes/_universe/props/containers/box_4m.tscn'),
 	'scenes/_universe/vehicles/ground/trucks/truck.tscn':
 		preload('res://scenes/_universe/vehicles/ground/trucks/truck.tscn'),
 	'scenes/_universe/structures/industrial/mines/crusher.tscn':
