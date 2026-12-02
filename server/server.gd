@@ -747,7 +747,15 @@ func _process_impl() -> void:
 	if check_pending_objects_timer == 20:
 		# every 20 frames, check pending players parenting
 		for pending_message in pending_messages_player_parenting.duplicate():
-			if _search_parent_node(pending_message["data"]["object_data"]["parent_id"]) != null:
+			var waited_parent: String = str(pending_message["data"]["object_data"]["parent_id"])
+			if _search_parent_node(waited_parent) == null:
+				# Fetched from Horizon after the player came (interest mode): it arrived asleep in the
+				# registry, and the streaming wakes nothing until the player stands near it — which they
+				# cannot until it exists (2026-12-02 minikube: stuck, no movement, no torch).
+				_stream_force_live(waited_parent)
+				if not pending_messages_player_parenting.has(pending_message):
+					continue  # the parent, spawning, created the player itself (in bed): not a second time
+			if _search_parent_node(waited_parent) != null:
 				print(
 					"Processing pending message for player %s now that parent_id %s is available" % [
 						pending_message["data"]["object_data"]["parent_id"],
@@ -3486,6 +3494,7 @@ func _interest_release_sweep() -> void:
 		_release_pending = prop_registry.entries.keys()
 	var now: int = Time.get_ticks_msec()
 	var points: Dictionary = {}  # world -> Array[Vector3]
+	var waited: Dictionary = _pending_player_parents()
 	var released := PackedStringArray()
 	var looked: int = 0
 	while looked < RELEASE_SCAN_PER_SWEEP and not _release_pending.is_empty():
@@ -3494,7 +3503,7 @@ func _interest_release_sweep() -> void:
 		var e: Dictionary = prop_registry.get_entry(u)
 		if e.is_empty():
 			continue
-		if _interest_wants(e, points):
+		if waited.has(u) or _interest_wants(e, points):
 			e.erase("release_since")
 			continue
 		var since: int = int(e.get("release_since", 0))
@@ -3510,6 +3519,24 @@ func _interest_release_sweep() -> void:
 		if _heap_trimmer != null:  # null until _ready (a test drives the sweep on a bare server)
 			_heap_trimmer.note_released(released.size())
 	_release_stat_usec += Time.get_ticks_usec() - t0
+
+
+## The registry entries joining players wait for (pending_messages_player_parenting): their parent and
+## whatever that hangs from, uuid -> true. The player is no interest point until they exist, so nothing
+## near would keep these: never let go of them meanwhile.
+func _pending_player_parents() -> Dictionary:
+	var out: Dictionary = {}
+	for msg in pending_messages_player_parenting:
+		var u: String = str(msg["data"]["object_data"].get("parent_id", ""))
+		for depth in 16:  # a chain of children up to its root
+			if u == "" or out.has(u):
+				break
+			out[u] = true
+			var e: Dictionary = prop_registry.get_entry(u)
+			if e.is_empty() or int(e["kind"]) != PropRegistry.KIND_CHILD:
+				break
+			u = str(e["parent"])
+	return out
 
 
 ## Is [param e] still wanted near an interest point? Only roots on the ground or in space are ever let go of
