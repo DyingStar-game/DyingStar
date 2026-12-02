@@ -101,7 +101,8 @@ void air_between(vec2 screen_uv, vec2 frag_coord, vec3 world_dir, float distance
 		return;
 	}
 	if (distance < aerial_lut_distance) {
-		// Air and dust together, one cell of the table (bands 2 and 3): no march here.
+		// Air and dust together, one cell of the table (bands 2 and 3): no march here. No lamps in the table
+		// (AtmosphereRenderer.set_dust_param), as none in the march below (dust_march_lamps).
 		aerial_lut_bands(aerial_lut_uv(screen_uv, world_dir), distance, 2, scattered, transmittance);
 		scattered *= open_sky;
 		return;
@@ -110,7 +111,7 @@ void air_between(vec2 screen_uv, vec2 frag_coord, vec3 world_dir, float distance
 	vec3 air_t;
 	air_alone(screen_uv, world_dir, distance, air, air_t);
 	float dust_t;
-	vec3 dust = dust_march(world_dir, distance, frag_coord, dust_t);
+	vec3 dust = dust_march_lamps(world_dir, distance, frag_coord, false, dust_t);
 	scattered = (air * dust_t + dust) * open_sky;
 	transmittance = air_t * dust_t;
 }

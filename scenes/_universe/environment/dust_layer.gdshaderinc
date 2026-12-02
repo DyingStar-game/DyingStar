@@ -258,8 +258,11 @@ void dust_far(vec3 dir, float limit, vec2 pixel, vec3 lit, inout vec3 gathered, 
 
 // The dust between the camera and [param limit] metres along [param dir]: its transmittance (out)
 // and the light it scatters toward the eye (returned). Steps jittered per pixel, so their edges dither
-// into grain instead of banding.
-vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
+// into grain instead of banding. [param lamps]: the lamps' beams added (DustLights). A transparent effect leaves
+// them out (air_between.gdshaderinc): a beam lights the dust a few metres from the eye, which the aerial pass
+// already laid over the ground and the sky behind the effect; added to the volcano's smoke 40 km away it turned
+// it grey wherever a torch was lit, the sky beside it staying black (2026-12-02).
+vec3 dust_march_lamps(vec3 dir, float limit, vec2 pixel, bool lamps, out float trans) {
 	trans = 1.0;
 	vec3 gathered = vec3(0.0);
 	float range = min(limit, dust_range);
@@ -339,10 +342,16 @@ vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
 			break;
 		}
 	}
-	if (dust_light_count > 0) {
+	if (lamps && dust_light_count > 0) {
 		gathered += dust_lamps(dir, range);
 	}
 	dust_far(dir, limit, pixel, lit, gathered, trans);
 	return gathered;
 }
 
+
+// The dust as dust_march_lamps gives it, the lamps' beams included: what the aerial pass lays over the ground
+// and the sky, the whole of it per pixel.
+vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
+	return dust_march_lamps(dir, limit, pixel, true, trans);
+}

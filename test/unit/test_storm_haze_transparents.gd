@@ -59,3 +59,15 @@ func test_every_transparent_effect_lays_the_air_and_shares_it() -> void:
 		var script: String = FileAccess.get_file_as_string(USERS[shader_path])
 		assert_string_contains(script, "AtmosphereRenderer.share_air(",
 				"%s hands its material to share_air" % USERS[shader_path].get_file())
+
+
+## A lamp's beam lights the dust a few metres from the eye: the aerial pass lays it over the ground and the sky.
+## Laid over a transparent effect as well, the volcano's smoke 40 km away turned grey wherever a torch was lit,
+## the sky beside it staying black (2026-12-02). Neither the effects' march nor the table they read takes lamps.
+func test_the_effects_air_takes_no_lamps() -> void:
+	var code: String = FileAccess.get_file_as_string("res://scenes/_universe/environment/air_between.gdshaderinc")
+	assert_string_contains(code, "dust_march_lamps(world_dir, distance, frag_coord, false,", "the march without lamps")
+	assert_false(code.contains("dust_march(world_dir"), "never the march that adds them")
+	assert_false(code.contains("dust_lamps("), "nor the lamps on their own")
+	var renderer: String = FileAccess.get_file_as_string("res://scenes/player/atmosphere_renderer.gd")
+	assert_eq(renderer.count("begins_with(\"dust_light\")"), 2, "the table gets no lamps, sent or replayed")

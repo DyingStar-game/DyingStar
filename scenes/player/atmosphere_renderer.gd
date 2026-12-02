@@ -788,9 +788,10 @@ func _build_aerial_lut() -> void:
 	if _lut_viewport != null:
 		_aerial_lut_material.set_shader_parameter("transmittance_lut", _lut_viewport.get_texture())
 	_aerial_material.set_shader_parameter("aerial_lut", _aerial_lut_viewport.get_texture())
-	# The wind's dust sent before the table was made: replayed to its dust bands (set_dust_param, masks left out).
+	# The wind's dust sent before the table was made: replayed to its dust bands (set_dust_param: masks and lamps
+	# left out; lamps replayed here stayed in the table where they were, frozen, never sent again).
 	for param: StringName in _dust_sent:
-		if not String(param).begins_with("dust_mask"):
+		if not String(param).begins_with("dust_mask") and not String(param).begins_with("dust_light"):
 			_aerial_lut_material.set_shader_parameter(param, _dust_sent[param])
 	_follow_camera()
 
@@ -955,8 +956,11 @@ func set_dust_param(param: StringName, value: Variant) -> void:
 	_dust_sent[param] = value
 	_aerial_material.set_shader_parameter(param, value)
 	# The table's dust bands too (what the transparent effects read), but not the buildings' masks: they keep a
-	# room clear, and no effect is a room (the table's dust_mask_count stays 0).
-	if _aerial_lut_material != null and not String(param).begins_with("dust_mask"):
+	# room clear, and no effect is a room (the table's dust_mask_count stays 0). Nor the lamps: a beam a few
+	# metres from the eye is far finer than the table's cells, and a cell over the horizon lit the volcano's
+	# smoke 40 km away with it. The effects take no beams at all (air_between, dust_march_lamps).
+	if _aerial_lut_material != null and not String(param).begins_with("dust_mask") \
+			and not String(param).begins_with("dust_light"):
 		_aerial_lut_material.set_shader_parameter(param, value)
 
 
