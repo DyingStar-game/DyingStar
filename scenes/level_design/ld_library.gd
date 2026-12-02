@@ -176,13 +176,19 @@ static func entries() -> Array:
 	return out
 
 
-## Every model of LdCatalog as an entry, under its file name, in the "files" family: shown only there (they
-## would bury the named decors elsewhere). Pure, for the tests.
-static func file_entries() -> Array:
+## Every model of LdCatalog as an entry, under its file name, in the "files" family. [param unnamed_only]
+## leaves out the files a named decor already shows (LdDecor.ENTRIES), for "All", where the files come
+## after the named decors. Pure, for the tests.
+static func file_entries(unnamed_only: bool = false) -> Array:
+	var named: Dictionary = {}
+	if unnamed_only:
+		for key: String in LdDecor.ENTRIES:
+			named[str(LdDecor.ENTRIES[key]["scene"])] = true
 	var out: Array = []
 	for path in LdCatalog.files():
-		out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
-				"category": LdCatalog.CATEGORY})
+		if not named.has(path):
+			out.append({"key": path, "name": LdCatalog.name_of(path), "scene": path, "game": false,
+					"category": LdCatalog.CATEGORY})
 	return out
 
 
@@ -340,6 +346,8 @@ func _refresh() -> void:
 		_shown = _files_view()
 	elif files:
 		_shown = matching(file_entries(), _filter, _search.text, _format)
+	elif _filter == ALL:
+		_shown = matching(entries() + prefab_entries() + file_entries(true), _filter, _search.text, _format)
 	else:
 		_shown = matching(entries() + prefab_entries(), _filter, _search.text, _format)
 	_empty.visible = _shown.is_empty()

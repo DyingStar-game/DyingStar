@@ -215,6 +215,12 @@ func test_the_files_are_browsed_folder_by_folder() -> void:
 	assert_eq(LdCatalog.listing(paths, "assets/a"), {"folders": ["b"], "files": ["res://assets/a/crate.glb"]})
 	var found: Array = LdLibrary.matching(LdLibrary.file_entries(), LdCatalog.CATEGORY, LdCatalog.name_of(LdCatalog.files()[0]))
 	assert_gt(found.size(), 0, "a file is found by its name")
+	var container: String = str(LdDecor.ENTRIES["container"]["scene"])
+	var all_files: Array = LdLibrary.file_entries().map(func(e: Dictionary) -> String: return e["key"])
+	var unnamed: Array = LdLibrary.file_entries(true).map(func(e: Dictionary) -> String: return e["key"])
+	assert_has(all_files, container, "the Files browse every model")
+	assert_does_not_have(unnamed, container, "All shows a named decor once, under its name")
+	assert_lt(unnamed.size(), all_files.size())
 
 
 func test_a_decor_keeps_the_decals_of_its_scene() -> void:
