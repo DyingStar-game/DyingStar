@@ -1552,35 +1552,58 @@ func _server_start_chunk_load(key: String, ipix: int, col_res: int, skip_cache: 
 	# The starved pads were caught up by the caller (_server_drain_chunk_queue), once for its starts.
 	if not skip_cache and _chunk_cache != null and _chunk_cache.has_collision(key, 0) \
 			and not planet_data.chunk_cache_ineligible(_parse_nside_from_key(key), ipix):
-		_server_submit_cache_read(key, ipix, col_res)
-		return true
+		return _server_submit_cache_read(key, ipix, col_res)
 	return _server_continue_chunk_load(key, ipix, col_res, null)
 
 
-## Phase 2: read the cached collision shape of [param key] on a worker thread. Read on the main thread it
+## Phase 2: read the cached collision shape of [param key] off the main thread. Read on the main thread it
 ## cost 8-15 ms a chunk, and a zone change starts five at once (2026-11-07 measure: 93-114 ms in one
 ## frame). [method _server_poll_chunk_tasks] validates it and carries on with
 ## [method _server_continue_chunk_load].
-func _server_submit_cache_read(key: String, ipix: int, col_res: int) -> void:
+##
+## The file is read by ResourceLoader's own threads ([code]load_threaded_request[/code], asked from here),
+## NOT by a ResourceLoader.load inside a WorkerThreadPool task: on Godot 4.7.2 such a load never lets go of
+## what it read, whatever the cache mode — every cached chunk the server ever read stayed in memory with its
+## Jolt mesh, ~60 MiB per wave of players (heaptrack, test/perf/server_memory_soak, 2026-12-02). Each request
+## is collected by [method _server_take_cache_read], evicted or not: one left uncollected leaks as well.
+## Its shape is then prepared on a worker ([method prepare_chunk_shape]), as before.
+## Same return as [method _server_start_chunk_load].
+func _server_submit_cache_read(key: String, ipix: int, col_res: int) -> bool:
 	var path := _chunk_cache.collision_path(key, 0)
+	if ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE) != OK:
+		return _server_continue_chunk_load(key, ipix, col_res, null)
+	# [shape, read µs]: the read's wall time, then the shape once the worker prepared it.
+	var result_ref: Array = [null, Time.get_ticks_usec()]
+	_server_chunk_tasks[key] = {
+		"phase": 2, "task_id": -1, "result_ref": result_ref, "read_path": path,
+		"ipix": ipix, "col_res": col_res, "evicted": false,
+	}
+	return true
+
+
+## A phase-2 entry whose file is still being read ([code]read_path[/code]): once ResourceLoader is done, takes
+## the shape (always: an uncollected request is never freed) and hands it to a worker to prepare. Returns
+## whether the entry is finished with no task left to wait for (evicted, or nothing usable read).
+## [param wait] blocks until the read is done (the planet going away).
+func _server_take_cache_read(key: String, entry: Dictionary, wait: bool = false) -> bool:
+	var path: String = entry["read_path"]
+	if not wait and ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return false
+	var cs := ResourceLoader.load_threaded_get(path) as ConcavePolygonShape3D
+	entry.erase("read_path")
+	var result_ref: Array = entry["result_ref"]
+	result_ref[1] = Time.get_ticks_usec() - int(result_ref[1])
+	if cs == null or entry.get("evicted", false) or wait:
+		return true
 	var nside := _parse_nside_from_key(key)
 	if nside <= 0:
 		nside = planet_data.export_nside
-	# [shape, read µs]: written by the worker, read once is_task_completed().
-	var result_ref: Array = [null, 0]
-	var task_entry := {
-		"phase": 2, "task_id": -1, "result_ref": result_ref,
-		"ipix": ipix, "col_res": col_res, "evicted": false,
-	}
-	_server_chunk_tasks[key] = task_entry
-	task_entry["task_id"] = PerfTasks.add_task("terrain:srv_cache_read", func():
-		var _t0 := Time.get_ticks_usec()
-		var cs := ChunkDiskCache.read_collision(path)
-		result_ref[1] = Time.get_ticks_usec() - _t0
-		if cs != null:
-			prepare_chunk_shape(cs, nside, ipix)
+	var ipix: int = entry["ipix"]
+	entry["task_id"] = PerfTasks.add_task("terrain:srv_cache_prepare", func():
+		prepare_chunk_shape(cs, nside, ipix)
 		result_ref[0] = cs
 	)
+	return false
 
 
 ## The rest of [method _server_start_chunk_load], once the disk cache has answered: [param cached_shape]
@@ -1732,6 +1755,10 @@ func _server_poll_chunk_tasks() -> void:
 	var completed_keys: Array[String] = []
 	for key: String in _server_chunk_tasks:
 		var entry: Dictionary = _server_chunk_tasks[key]
+		if entry.has("read_path"):
+			if _server_take_cache_read(key, entry):
+				completed_keys.append(key)
+			continue
 		var tid: int = entry["task_id"]
 		if tid >= 0 and WorkerThreadPool.is_task_completed(tid):
 			completed_keys.append(key)
@@ -1748,7 +1775,8 @@ func _server_poll_chunk_tasks() -> void:
 			break
 		_server_assemble_spent = true
 		var entry: Dictionary = _server_chunk_tasks[key]
-		PerfTasks.wait(entry["task_id"], "planet_terrain")
+		if int(entry["task_id"]) >= 0:  # -1: a cache read that ended with no task (_server_take_cache_read)
+			PerfTasks.wait(entry["task_id"], "planet_terrain")
 		_server_chunk_tasks.erase(key)
 
 		if entry.get("evicted", false):
@@ -2306,6 +2334,9 @@ func _exit_tree() -> void:
 ## crashed on exit — seen as "Nonexistent function 'logs_info' in base 'previously freed'" from a
 ## mesh task, then signal 11. An entry is dropped once waited for, so each is joined exactly once.
 func _join_worker_tasks() -> void:
+	for key: String in _server_chunk_tasks:
+		if _server_chunk_tasks[key].has("read_path"):  # collected, or ResourceLoader keeps it for good
+			_server_take_cache_read(key, _server_chunk_tasks[key], true)
 	for tasks: Dictionary in [_mesh_tasks, _pending_recipes, _server_chunk_tasks, _bridge_tasks]:
 		for entry: Dictionary in tasks.values():
 			var task_id : int = int(entry.get("task_id", -1))
@@ -4083,6 +4114,29 @@ func drawn_mesh_at(dir: Vector3) -> MeshInstance3D:
 ## How many chunks the last LOD update asked for (the menu's loading bar: active / desired).
 func desired_chunk_count() -> int:
 	return _desired_count
+
+
+## How much of the ground the last LOD update asked for is on screen (0..1): the loading splashes' bar.
+func built_fraction() -> float:
+	return clampf(float(active_chunk_count()) / _desired_count, 0.0, 1.0) if _desired_count > 0 else 0.0
+
+
+## The same as figures, "412 / 1550", for the loading splashes' step line.
+func built_text() -> String:
+	return "%d / %d" % [mini(active_chunk_count(), _desired_count), _desired_count]
+
+
+## Whether the ground is on screen for someone standing along [param dir] (a direction from the planet's
+## centre): every chunk the last LOD update asked for is drawn, one of them under that direction, and no
+## building's pad is still being cut into them. What the loading splash waits for before it lifts.
+func ground_ready_at(dir: Vector3) -> bool:
+	return _desired_all_active() and drawn_mesh_at(dir) != null and not _pad_pumping
+
+
+## Whether the ground wears its textures: Nova's arrays are made on a worker and set later
+## (NovaBody.textures_ready). True for a body without Nova, whose material carries its own.
+func ground_textures_ready() -> bool:
+	return planet_data == null or planet_data.nova == null or planet_data.nova.textures_ready()
 
 
 ## Re-read Graphics > Terrain distance. The traversal that follows uses it; nothing else to do —

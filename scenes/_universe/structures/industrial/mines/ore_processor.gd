@@ -86,7 +86,7 @@ var _last_sent: Dictionary = {}
 # The messages' pictograms on the splash screen (client): one or two side by side.
 var _pictos: HBoxContainer = null
 # The countdown ring while the machine works (client).
-var _ring: ItemDispenserUI.DeliveryRing = null
+var _ring: ProgressRing = null
 # SERVER: when the work in progress ends (Time.get_ticks_msec()).
 var _process_end_ms := 0
 # CLIENT: the same end, from the replicated seconds left, for the ring's countdown.
@@ -192,7 +192,7 @@ func _ready() -> void:
 		_pictos = HBoxContainer.new()
 		_pictos.alignment = BoxContainer.ALIGNMENT_CENTER
 		_pictos.add_theme_constant_override("separation", 30)
-		_ring = ItemDispenserUI.DeliveryRing.new()
+		_ring = ProgressRing.new()
 		_ring.custom_minimum_size = Vector2(RING_PX, RING_PX)
 		_ring.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		_ring.colour = SCREEN_INK

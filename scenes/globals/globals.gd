@@ -88,6 +88,7 @@ const ENABLED_DEV_TOOLS: Dictionary = {
 	"debug_light_watch": true,         # record every lighting change between two presses (Alt+O, LightWatch)
 	"debug_locate_probe": true,        # what "Locate on the chart" was given and where it went (Alt+B, LocateProbe)
 	"level_design": true,              # the level designers' sandbox (LdSandbox, F5) — preprod keeps it, prod builds turn it off
+	"creator_tools": true,             # a creator's flight + spawn wheel (AdminRoles) — preprod keeps it, prod builds turn it off
 	# Not an InputMap action: a build switch. The chunk mesh gets its edge skirts (the curtains
 	# dropped under every chunk border that hide LOD seams) only when ON — OFF bakes bare grids,
 	# to see the seams themselves or measure the skirt's share of the build. Part of the mesh

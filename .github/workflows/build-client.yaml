@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      cold_import:
+        description: "Import the whole project from scratch (skip the import cache of the last develop build)"
+        required: false
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       dev_release:
@@ -26,6 +31,11 @@ on:
         type: string
       debug_client:
         description: "Also build the Windows diagnostic client (debug template: GPU breadcrumbs, crash backtraces)"
+        required: false
+        type: boolean
+        default: false
+      cold_import:
+        description: "Import the whole project from scratch (skip the import cache of the last develop build)"
         required: false
         type: boolean
         default: false
@@ -118,15 +128,24 @@ jobs:
       matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
 
     steps:
-      - name: Install build tooling
-        run: |
-          # The self-hosted ARC runner image is minimal; these tools that
-          # GitHub-hosted runners ship by default must be installed here.
-          sudo apt-get update
-          sudo apt-get install -y wget unzip zip jq
-
+      # No "apt-get install" step: the self-hosted ARC runner image has jq and unzip, wget is only needed
+      # when a cache misses (installed there), zip comes from the bake image (tools/ci/zip_build.sh). Its
+      # apt-get update alone took up to 4 min 30 on a slow Ubuntu mirror (2026-12-01).
       - name: Checkout
         uses: actions/checkout@v4
+
+      # The import of the last develop build (.godot/imported, and the filesystem cache without which Godot
+      # would not notice a changed .import whose source did not change): Godot then reimports only what
+      # changed, ~10-20 s instead of a full import. A tag (prod release) or cold_import imports from scratch.
+      - name: Restore the Godot import cache
+        if: github.ref_type != 'tag' && !inputs.cold_import
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .godot/imported
+            .godot/editor/filesystem_cache10
+          key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
+          restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
 
       - name: Set up .NET 9.0
         uses: actions/setup-dotnet@v4
@@ -147,6 +166,7 @@ jobs:
       - name: Install Godot
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
           mkdir -p ~/godot
           wget -q -O /tmp/godot.zip \
             "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64.zip"
@@ -164,6 +184,7 @@ jobs:
       - name: Install export templates
         if: steps.cache-templates.outputs.cache-hit != 'true'
         run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
           wget -q -O /tmp/templates.tpz \
             "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_export_templates.tpz"
           unzip /tmp/templates.tpz -d /tmp/godot-templates
@@ -186,8 +207,9 @@ jobs:
           # a build must not. Each key is checked after the sed so a renamed or
           # removed key fails the build instead of silently shipping the tool.
           TOOLS="spawn_wheel zapette god_mode build_chunk_skirts"
-          # The level designers' sandbox (level_design) stays in a preprod client, off in a release.
-          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design"; fi
+          # The level designers' sandbox (level_design) and a creator's tools (creator_tools) stay in a preprod
+          # client, off in a release.
+          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design creator_tools"; fi
           for tool in $TOOLS; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
@@ -207,8 +229,17 @@ jobs:
           rm -rf "${{ matrix.build_dir }}"
           mkdir -p "${{ matrix.build_dir }}"
 
+      # The image the export runs in (tools/ci/bake), as a `docker save` archive: the runner's Docker
+      # daemon starts empty at every job, and building the image took 1 to 14 min (its apt-get).
+      - name: Cache the export bake image
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/export-bake-image.tar
+          key: export-bake-${{ hashFiles('tools/ci/bake/Dockerfile') }}
+
       - name: Export ${{ matrix.os_name }} client
         env:
+          EXPORT_BAKE_IMAGE_TAR: ${{ runner.temp }}/export-bake-image.tar
           # The custom Godot build is double-precision. The official GodotSharp
           # NuGet packages on nuget.org are single-precision and crash at runtime
           # (Vector3/Transform3D layout mismatch). Point NuGet to the local
@@ -225,6 +256,17 @@ jobs:
                  ~/.nuget/packages/godot.sourcegenerators/${{ env.GODOT_VERSION }}
           # On the runner host's GPU, so that the shaders are baked into the game: see the script.
           tools/ci/export_client.sh "${{ matrix.preset }}" "$GITHUB_WORKSPACE/${{ matrix.output_file }}"
+
+      # Saved by the Linux leg only (the Windows one imports the same files), and never from a pull request:
+      # its ~1-1.5 GB would push develop's out of the repository's 10 GB of cache.
+      - name: Save the Godot import cache
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .godot/imported
+            .godot/editor/filesystem_cache10
+          key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
 
       - name: Copy and configure client.ini
         run: |
@@ -269,6 +311,7 @@ jobs:
           # of a crash in the log (platform/windows/crash_handler_windows_signal.cpp loads
           # <exe>.debugsymbols). Engine releases from ds3 on publish them; without them this build would
           # be no better than the normal one for a crash, so it fails (only this leg: continue-on-error).
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
           SYM="Godot_v${GODOT_VERSION}-stable_mono_debug_templates_debugsymbols.zip"
           URL="https://github.com/DyingStar-game/godotandaddons/releases/download/${GODOT_RELEASE}/$SYM"
           wget -q -O "$RUNNER_TEMP/$SYM" "$URL" \
@@ -291,8 +334,7 @@ jobs:
           cat "${{ matrix.build_dir }}/version.json"
 
       - name: Create build zip
-        run: |
-          (cd "${{ matrix.build_dir }}" && zip -r "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" .)
+        run: tools/ci/zip_build.sh "${{ matrix.build_dir }}" "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4

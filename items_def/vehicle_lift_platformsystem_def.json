@@ -30,6 +30,7 @@
 			"frequency": 1.0,
 			"properties": [
 				"scenename",
+				"name",
 				"is_platform_spawned"
 			]
 		}

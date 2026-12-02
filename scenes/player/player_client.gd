@@ -179,7 +179,8 @@ var _camera_thief: String = ""
 var _walk_speed_target: float = 0.0  # mouse-wheel walk speed; seeded from player.walk_speed in setup()
 ## God mode (dev free-flight) as this client asked for it: flipped with each `god_mode` it sends. The
 ## server never tells (its state is not replicated), and never refuses: both sides read the same dev-tool
-## switch (Globals.ENABLED_DEV_TOOLS). Trusted only while the server floats the body (see _in_god_mode).
+## switch (Globals.ENABLED_DEV_TOOLS) and roles (AdminRoles.opens_dev_tool). Trusted only while the server
+## floats the body (see _in_god_mode).
 var _god_mode: bool = false
 var _god_mode_speed: float = 0.0  # the speed the wheel chose; seeded from player.god_mode_speed in setup()
 var _god_mode_label: RichTextLabel = null  # top of the HUD while in god mode: its speed
@@ -189,6 +190,8 @@ var _sight_ray: RayCast3D = null
 var _bed_pending: bool = false
 ## The server told our posture (its spawn state always carries the seat): the spawn splash waits for it.
 var _posture_known: bool = false
+## The spawn splash is up (setup): the body settles behind it, the player's hands are off (_modal_open).
+var _arriving: bool = false
 ## Dev probe of the lamps lighting the point under the crosshair (owner only, setup).
 var _light_probe: LightProbe = null
 ## Dev: the lighting recorder (debug_light_watch, Alt+O): every change between two presses, in the log.
@@ -357,8 +360,8 @@ func setup() -> void:
 
 	_me = _me_mark("start", _me)
 	# Dev spawn wheel: hold the spawn key (Alt+T) to pick what to spawn. Switched off in every build (see
-	# Globals.ENABLED_DEV_TOOLS) but for an admin (AdminRoles.DEV_TOOLS, on our own token: the server
-	# checks the verified roles again). Not built otherwise, and everything downstream already handles a
+	# Globals.ENABLED_DEV_TOOLS) but for an admin or a creator (AdminRoles.opens_dev_tool, on our own token:
+	# the server checks the verified roles again). Not built otherwise, and everything downstream already handles a
 	# null wheel (_service_wheel, _any_wheel_open), so nothing else changes.
 	if Globals.is_dev_tool_enabled(&"spawn_wheel") \
 			or AdminRoles.opens_dev_tool(&"spawn_wheel", PlayerServices.token_roles()):
@@ -580,60 +583,104 @@ func setup() -> void:
 	player.astronaut.visible = false
 	player.interact_label.hide()
 	player.connect_area_detect()
-	# Show the "Spawning..." splash, then take control and let the world settle BEHIND it. up_direction is
-	# only refreshed by _process (which runs once active), and the gravity up steadies over a few frames
-	# after spawn — the body orientation + day/night follow it. The splash (a CanvasLayer at layer 100)
-	# covers that settle, so there's no visible day->night + camera-tilt snap once it lifts.
+	# Show the "Spawning..." splash and let the world settle BEHIND it. up_direction is only refreshed by
+	# _process (which runs once active), and the gravity up steadies over a few frames after spawn — the body
+	# orientation + day/night follow it. The splash (a CanvasLayer at layer 100) covers that settle, so there's
+	# no visible day->night + camera-tilt snap once it lifts. The body is active (its _process orients it and
+	# moves the sun) but the player's hands are off until the splash lifts (_arriving): no getting up from the
+	# bed and walking out under the splash, onto a ground not drawn yet.
 	_me = _me_mark("tail", _me)
 	var loading := get_tree().root.get_node_or_null("Loading")
 	LoadingSplash.say(get_tree(), "%%HUD_SPAWNING")
 	LoadingSplash.progress(get_tree(), 0.6)
 
 	player.update_last_basis()
-	player.active = true  # take control now; _process starts orienting the body + updating the sun
+	_arriving = true
+	player.active = true  # _process starts orienting the body + updating the sun
 
-	# Hold the splash a short minimum (so the world DRAWS behind it — there is no client terrain-ready
-	# signal) AND until the sun's day/night + the body orientation have settled (gravity resolved, up
-	# steady) AND until the zone entry is built (the objects still waiting, a building a frame, would
-	# stutter in front of the player) AND until the body is in the posture the server holds: woken up in
-	# bed, we stood until the bed's interior came, then lay down in front of the player. Capped by a
-	# timeout so a stuck spawn never hangs.
+	# Hold the splash a short minimum, then until every step of the arrival is done (spawn_steps): the zone
+	# entry built, the body in the posture the server holds (woken up in bed: the bed's interior came), the
+	# ground under us drawn with its textures, its pipelines compiled, the sun settled. Capped (SpawnReadiness.
+	# MAX_S) so a stuck service never locks a player out.
 	var net: Node = NetworkOrchestrator.network_agent
-	var waited: float = 0.0
-	# Until when (s) each condition held the splash, for the line below: which one it waited on.
-	var held: Dictionary = {}
-	while waited < 10.0:
-		var holding := {
-			"gravity": player.get_current_gravity_parent() == null, "sun": not sun.settled,
-			"posture": not _posture_known, "bed": _bed_pending,
-			"zone": is_instance_valid(net) and net.has_method("backlog_size") and net.backlog_size() > 0,
-		}
-		for reason: String in holding:
-			if holding[reason]:
-				held[reason] = waited
-		if waited >= 2.5 and not holding.values().has(true):
-			break
+	var pipelines := PipelineMarker.new("spawn")
+	var steps := spawn_steps(net, sun, pipelines)
+	steps.poll(0.0)
+	while not steps.ready_to_lift():
+		LoadingSplash.status(get_tree(), steps.current_text(), steps.current_detail())
 		await get_tree().process_frame
-		waited += get_process_delta_time()
-		# The ground under us: chunks built out of those asked for, or the time left, whichever is further.
-		var planet : Planet = Planet.of(player)
-		var built : float = 0.0
-		if planet != null and planet.planet_terrain != null and planet.planet_terrain.desired_chunk_count() > 0:
-			built = float(planet.planet_terrain.active_chunk_count()) / planet.planet_terrain.desired_chunk_count()
-		LoadingSplash.progress(get_tree(), 0.6 + 0.4 * maxf(built, waited / 10.0))
+		steps.poll(get_process_delta_time())
+		var shown: float = maxf(steps.fraction(), _terrain_built())
+		LoadingSplash.progress(get_tree(), 0.6 + 0.4 * maxf(shown, steps.waited() / SpawnReadiness.MAX_S))
 
+	pipelines.release()
 	if loading != null:
 		loading.queue_free()
-	var held_text := PackedStringArray()
-	for reason: String in held:
-		held_text.append("%s %.1f s" % [reason, held[reason]])
-	print("[PlayerClient] spawn splash lifted after %.1f s (%d zone events still to build, posture %s; held by: %s)" % [
-			waited, net.backlog_size() if is_instance_valid(net) and net.has_method("backlog_size") else -1,
+	_arriving = false
+	if steps.timed_out() and _notifications != null:
+		_notifications.push(tr("%%LOADING_STILL_STREAMING"))
+	print("[PlayerClient] spawn splash lifted after %.1f s%s (%d zone events still to build, posture %s; held by: %s)" % [
+			steps.waited(), " (timed out: %s)" % ", ".join(PackedStringArray(steps.pending())) if steps.timed_out() else "",
+			net.backlog_size() if is_instance_valid(net) and net.has_method("backlog_size") else -1,
 			("in bed" if is_instance_valid(player.lying_on) else ("bed not found" if _bed_pending else "standing"))
-			if _posture_known else "not told", ", ".join(held_text) if not held_text.is_empty() else "the minimum"])
+			if _posture_known else "not told", steps.held_report()])
 
 	# The world is on screen: from here the music follows where this player is.
 	MusicDirector.follow(player)
+
+## What the spawn splash waits for, in the order the player reads it (SpawnReadiness). [param net] is the
+## network agent (its zone entry backlog), [param sun] our sun light (its day/night settled), [param pipelines]
+## the wait for the ground's pipelines (started once the ground is drawn; the caller releases it).
+func spawn_steps(net: Node, sun: PlayerSunLight, pipelines: PipelineMarker) -> SpawnReadiness:
+	var steps := SpawnReadiness.new()
+	var backlog := func() -> int:
+		return net.backlog_size() if is_instance_valid(net) and net.has_method("backlog_size") else 0
+	steps.add(&"zone", "%%LOADING_NETWORK", func() -> bool: return backlog.call() > 0,
+		func() -> String: return str(backlog.call()))
+	steps.add(&"gravity", "%%LOADING_GRAVITY", func() -> bool: return player.get_current_gravity_parent() == null)
+	steps.add(&"posture", "%%LOADING_POSTURE", func() -> bool: return not _posture_known)
+	steps.add(&"bed", "%%LOADING_HOME", func() -> bool: return _bed_pending)
+	steps.add(&"terrain", "%%LOADING_TERRAIN", func() -> bool: return not _ground_drawn(),
+		func() -> String: return _terrain().built_text() if _terrain() != null else "")
+	steps.add(&"textures", "%%LOADING_TEXTURES", func() -> bool: return not _ground_textured())
+	steps.add(&"shaders", "%%LOADING_SHADERS", func() -> bool:
+		# Asked once the ground is drawn: its pipelines were queued by the render that met it.
+		if not pipelines.started() and _ground_drawn():
+			pipelines.start()
+		return not pipelines.done())
+	steps.add(&"sun", "%%LOADING_LIGHTS", func() -> bool:
+		var held: bool = is_instance_valid(player.lying_on) or is_instance_valid(player._seat_node)
+		return is_instance_valid(sun) and not SpawnReadiness.light_settled(sun.settled, sun.up_settled, held))
+	return steps
+
+
+## The terrain of the planet we stand on, null off a planet.
+func _terrain() -> PlanetTerrain:
+	var planet : Planet = Planet.of(player)
+	return planet.planet_terrain if planet != null else null
+
+
+## Whether the ground under us is on screen (PlanetTerrain.ground_ready_at); true off a planet.
+func _ground_drawn() -> bool:
+	var terrain := _terrain()
+	if terrain == null:
+		return true
+	var planet : Planet = Planet.of(player)
+	var up: Vector3 = planet.global_transform.basis.inverse() * (player.global_position - planet.global_position)
+	return terrain.ground_ready_at(up.normalized())
+
+
+## Whether the ground under us wears its textures (PlanetTerrain.ground_textures_ready); true off a planet.
+func _ground_textured() -> bool:
+	var terrain := _terrain()
+	return terrain == null or terrain.ground_textures_ready()
+
+
+## How much of the ground asked for is on screen (0..1), for the splash's bar.
+func _terrain_built() -> float:
+	var terrain := _terrain()
+	return terrain.built_fraction() if terrain != null else 0.0
+
 
 ## Per-frame client work: REMOTE avatar interpolation + name tag, or the OWNER's seat ride / camera /
 ## HUD prompts / mouse capture / input sampling. Runs on this role's own child node, so the engine
@@ -1553,7 +1600,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	# HERE rather than only in _input_locked: this handler must not consume the keys the screen's
 	# fields are waiting for. Returning early leaves them unhandled, which is exactly how they reach
 	# the SubViewport (Gui3D._unhandled_input pushes them in). The view stays free while typing.
-	if _menu_open() or _chat_writing(): return
+	if _arriving or _menu_open() or _chat_writing(): return
 	if _screen_typing():
 		_look_from(event)
 		return
@@ -1655,7 +1702,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	# A level designer keeps the free flight in the sandbox where the build turned it off (LdRules).
 	if InputCombo.pressed(event, "god_mode") \
-			and (Globals.is_dev_tool_enabled("god_mode") or (_ld != null and _ld.can_build())):
+			and (Globals.is_dev_tool_enabled("god_mode") or (_ld != null and _ld.can_build())
+					or AdminRoles.opens_dev_tool(&"god_mode", PlayerServices.token_roles())):
 		# God mode (dev free-flight): ask for the state we want — not a bare toggle, so a missed message
 		# cannot leave us flipping the wrong way for ever. The server applies it and flies the body
 		# (movement is server-authoritative). Sits before the walk guard so it works in any state.
@@ -2114,7 +2162,12 @@ func _on_spawn_selected(key) -> void:
 
 ## The spawn wheel's entries, with its Admin category for a player whose token holds an admin role.
 func _build_spawn_wheel() -> Array:
-	return SpawnCatalog.build_wheel(AdminRoles.grants_admin(PlayerServices.token_roles()))
+	var roles: PackedStringArray = PlayerServices.token_roles()
+	var withheld: Array = []
+	if not Globals.is_dev_tool_enabled(&"spawn_wheel"):  # opened by a role: what that role may not run
+		withheld = AdminRoles.CREATOR_WITHHELD_ACTIONS.filter(func(a: String) -> bool:
+			return AdminRoles.withholds(a, roles))
+	return SpawnCatalog.build_wheel(AdminRoles.grants_admin(roles), withheld)
 
 func _on_emote_selected(key) -> void:
 	player.client_send_action_to_server({"action": "emote", "key": str(key)})
@@ -2133,6 +2186,9 @@ func _any_wheel_open() -> bool:
 ## Both writes are guarded: entering CAPTURED warps the cursor to the window centre, so it is the
 ## transitions that must stay rare, and the embedded game window reports a mode of its own.
 func _apply_cursor_mode(ui_focus: bool) -> void:
+	if _arriving and not _panel_open():
+		player.mouse_motion = Vector2.ZERO  # hands off under the spawn splash; the cursor stays captured
+		return
 	if ui_focus:
 		# Free, not captured: hidden is free too — the cursor put away while on the gamepad (InputDevice).
 		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or Input.mouse_mode == Input.MOUSE_MODE_CONFINED:
@@ -2323,6 +2379,11 @@ func _bug_report_place() -> Dictionary:
 ## pointer, never the game — which is what lets the view still pan across a console while its filter
 ## box has the keyboard.
 func _modal_open() -> bool:
+	return _arriving or _panel_open()
+
+
+## A panel or form is up over the game (the pause menu, a wheel, the chat, the chart, the DataPad…).
+func _panel_open() -> bool:
 	return _menu_open() or _any_wheel_open() or _chat_writing() or _star_map_open() or _help_open() or _services_open() \
 			or (_places != null and _places.is_open()) or Screenshot.bug_reporter.is_open() \
 			or (_ld != null and _ld.prompt_open())

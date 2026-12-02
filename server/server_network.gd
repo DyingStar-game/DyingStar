@@ -22,6 +22,9 @@ var _peer_handshake_sent: bool = false
 var _candidate: WebSocketPeer = null
 var _candidate_age: float = 0.0
 var _prop_net_script: GDScript = null
+## When valid, gets every message sent to Horizon INSTEAD of the socket: what a test or a benchmark that plays
+## Horizon in-process (test/perf/server_memory_soak) answers.
+var outbox_tap: Callable = Callable()
 
 func _enter_tree() -> void:
 	var server_ini = "server.ini"
@@ -263,6 +266,11 @@ func dispatch_horizon_message(message: Dictionary):
 				NetworkOrchestrator.network_agent.update_planet_biome(message)
 			"remove_player":
 				NetworkOrchestrator.network_agent.remove_player(message)
+			"interest_ready":
+				# Horizon sent what lies near the points we published (server/server_interest.gd)
+				NetworkOrchestrator.network_agent.interest_ready(message)
+			"fetch_done":
+				NetworkOrchestrator.network_agent.interest_fetch_done(message)
 
 
 	elif message['namespace'] == "player":
@@ -306,6 +314,9 @@ func _prop_net() -> GDScript:
 
 ## [param _message_type] names the message for the callers' readability (player_position, prop_update...).
 func send_message(message: Dictionary, _message_type: String):
+	if outbox_tap.is_valid():
+		outbox_tap.call(message)
+		return
 	if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		# print("server send message: ", message)
 		var error = peer.send_text(JSON.stringify(message))

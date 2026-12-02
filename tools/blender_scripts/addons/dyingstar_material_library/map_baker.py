@@ -13,8 +13,15 @@ comes out of the library looking like something else. Baked, it comes out as
 it was authored.
 
 The bake is an emission bake: the value entering the Principled is rendered as
-light, on a flat square whose UVs cover one tile, so neither the scene's
-lighting nor the model's own UVs take part in the result.
+light, on a flat square whose UVs cover one tile and rendered alone, so neither
+the scene's lighting, its other objects nor the model's own UVs take part in the
+result.
+
+The relief is the exception: it is a normal bake of the material as it is, in
+the square's tangent space, so that whatever bends the normal ends up in the
+one normal map -- a normal map, a Bump node on a procedural texture, two of
+them mixed. The Material Output's Displacement is not part of it: a normal bake
+does not see it.
 """
 
 from __future__ import annotations
@@ -34,6 +41,16 @@ _DEFAULT_SIZE = 1024
 # leaves a visible grain on a detailed texture.
 _SAMPLES = 4
 
+# A bump is a slope, measured between neighbouring samples: it needs more of
+# them than a value does to come out clean.
+_NORMAL_SAMPLES = 16
+
+# The role baked from the material as a whole, not from one input's value.
+_NORMAL_ROLE = "normal"
+
+# The panel's choice of a size (properties.BAKE_SIZE_ITEMS): the largest image, or a fixed one.
+_AUTO_SIZE = "AUTO"
+
 # Under this spread (one step of an 8-bit channel), a baked map says one thing
 # everywhere: it is published as a number, not as an image.
 _UNIFORM_SPREAD = 1.0 / 255.0
@@ -47,8 +64,12 @@ class BakeError(RuntimeError):
 
 
 def bake_size(material: bpy.types.Material) -> tuple[int, int]:
-    """The size to bake at: that of the largest image the tree reads, so the baked
-    maps line up with the ones published as they are."""
+    """The size to bake at: the one chosen in the panel, else that of the largest
+    image the tree reads, so the baked maps line up with the ones published as
+    they are."""
+    chosen = getattr(getattr(material, "dyingstar", None), "bake_size", _AUTO_SIZE)
+    if chosen != _AUTO_SIZE:
+        return (int(chosen), int(chosen))
     best = (0, 0)
     for node in material.node_tree.nodes:
         if node.bl_idname != _IMAGE or node.image is None:
@@ -108,6 +129,10 @@ class _Stage:
             (scene.render.bake, "margin", 0),
             (scene.render.bake, "use_selected_to_active", False),
             (scene.render.bake, "target", "IMAGE_TEXTURES"),
+            (scene.render.bake, "normal_space", "TANGENT"),
+            (scene.render.bake, "normal_r", "POS_X"),
+            (scene.render.bake, "normal_g", "POS_Y"),
+            (scene.render.bake, "normal_b", "POS_Z"),
         ):
             self._settings.append((owner, name, getattr(owner, name)))
             setattr(owner, name, value)
@@ -122,11 +147,19 @@ class _Stage:
 
         # An image of the baked size is read texel for texel: left on Linear, the
         # samples Cycles spreads inside each pixel would blur it into its neighbours.
-        self._interpolations = []
-        for node in tree.nodes:
-            if node.bl_idname == _IMAGE and node.image is not None and tuple(node.image.size) == tuple(self.size):
-                self._interpolations.append((node, node.interpolation))
-                node.interpolation = "Closest"
+        self._interpolations = [
+            (node, node.interpolation)
+            for node in tree.nodes
+            if node.bl_idname == _IMAGE and node.image is not None and tuple(node.image.size) == tuple(self.size)
+        ]
+        self._read_texels(True)
+
+        # The square is rendered alone: a node that looks around the surface (Ambient
+        # Occlusion, Bevel) would find the models of the scene and shade the tile with them.
+        # An object linked from another file cannot be changed, and is left as it is.
+        self._rendered = [obj for obj in scene.objects if not obj.hide_render and obj.library is None]
+        for obj in self._rendered:
+            obj.hide_render = True
 
         self._selected = [obj for obj in self.view_layer.objects if obj.select_get()]
         self._active_object = self.view_layer.objects.active
@@ -158,6 +191,8 @@ class _Stage:
         for obj in self._selected:
             obj.select_set(True)
         self.view_layer.objects.active = self._active_object
+        for obj in self._rendered:
+            obj.hide_render = False
 
         for scale, value in self._mapping_scales:
             scale.default_value = value
@@ -167,15 +202,46 @@ class _Stage:
         for owner, name, value in reversed(self._settings):
             setattr(owner, name, value)
 
+    def _read_texels(self, exact: bool) -> None:
+        """Read the images of the baked size texel for texel, or as the artist set them."""
+        for node, interpolation in self._interpolations:
+            node.interpolation = "Closest" if exact else interpolation
+
     def bake(self, source_socket, name: str, colour: bool) -> bpy.types.Image:
         """Render what leaves source_socket into a new image."""
+        self.tree.links.new(source_socket, self.emission.inputs["Color"])
+        return self._bake("EMIT", name, colour)
+
+    def bake_normal(self, name: str) -> bpy.types.Image:
+        """Render the relief of the material as it is shaded into a tangent-space normal map.
+
+        The material's own surface is put back for the time of this bake: the
+        normal is the one its shader ends up with, after the normal map and the
+        Bump nodes have had their say. A bump is a slope between neighbouring
+        texels, so the images are read smoothly here: texel for texel, a height
+        map is a staircase.
+        """
+        if self._surface_source is None:
+            raise BakeError("The Material Output has no Surface to bake the relief from")
+        surface = self.output.inputs["Surface"]
+        self.tree.links.new(self._surface_source, surface)
+        self._read_texels(False)
+        self.scene.cycles.samples = _NORMAL_SAMPLES
+        try:
+            return self._bake("NORMAL", name, colour=False)
+        finally:
+            self.scene.cycles.samples = _SAMPLES
+            self._read_texels(True)
+            self.tree.links.new(self.emission.outputs[0], surface)
+
+    def _bake(self, bake_type: str, name: str, colour: bool) -> bpy.types.Image:
         image = bpy.data.images.new(name, self.size[0], self.size[1], alpha=False)
         # The colour space first: changing it afterwards regenerates the image, blank.
         image.colorspace_settings.name = "sRGB" if colour else "Non-Color"
         self.target.image = image
-        self.tree.links.new(source_socket, self.emission.inputs["Color"])
+        self.scene.cycles.bake_type = bake_type
         try:
-            outcome = bpy.ops.object.bake(type="EMIT")
+            outcome = bpy.ops.object.bake(type=bake_type)
         except RuntimeError as error:
             bpy.data.images.remove(image)
             raise BakeError(f"Baking {name} failed: {error}") from error
@@ -201,7 +267,8 @@ def resolve(context, material: bpy.types.Material, result: map_extractor.Extract
 
     A baked map that varies joins result.images, as if the artist had wired
     that image. One that says the same thing everywhere is published as the
-    number it is: albedo_color, roughness or metallic.
+    number it is: albedo_color, roughness or metallic. A relief that is flat
+    everywhere is no normal map at all.
 
     Returns the images created, for the caller to remove once they are written.
 
@@ -220,13 +287,17 @@ def resolve(context, material: bpy.types.Material, result: map_extractor.Extract
     try:
         with _Stage(context, material, bake_size(material)) as stage:
             for role, socket in result.bake.items():
-                source = socket.links[0].from_socket
                 colour = role in _COLOUR_ROLES
-                image = stage.bake(source, f"ds_baked_{role}", colour)
+                if role == _NORMAL_ROLE:
+                    image = stage.bake_normal(f"ds_baked_{role}")
+                else:
+                    image = stage.bake(socket.links[0].from_socket, f"ds_baked_{role}", colour)
                 created.append(image)
                 value = _uniform_value(image)
                 if value is None:
                     result.images[role] = image
+                elif role == _NORMAL_ROLE:
+                    pass  # a flat surface: smooth, as a material with no normal map is
                 elif colour:
                     # The pixels of an sRGB image are sRGB, as albedo_color is.
                     result.albedo_color = value

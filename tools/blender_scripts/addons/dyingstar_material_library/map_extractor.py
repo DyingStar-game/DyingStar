@@ -377,28 +377,68 @@ def _is_white(value) -> bool:
     return all(round(float(channel), 3) == 1.0 for channel in tuple(value)[:3])
 
 
+# The Distance a new Bump node comes with: 1 mm since Blender 4, 1 before. It is
+# what material_builder leaves on the Bump it wires for a height map.
+_BUMP_DEFAULT_DISTANCES = (0.001, 1.0)
+
+
+def _at_default(socket, *expected: float) -> bool:
+    """Whether a value socket is left unlinked at a value a new node has."""
+    if socket.is_linked:
+        return False
+    return any(abs(float(socket.default_value) - value) < 1e-5 for value in expected)
+
+
+def _normal_is_exact(principled: bpy.types.Node) -> bool:
+    """Whether the manifest says all of what feeds the Normal input.
+
+    It can say a normal map at full strength, and a height map bumped over it
+    the way material_builder wires one (a Bump node left at its defaults). A
+    Bump driven by a procedural texture, a strength or a distance set by hand,
+    two normal maps mixed: relief that exists in the nodes only.
+    """
+    node = _linked_node(principled.inputs["Normal"])
+    if node is None:
+        return True
+
+    if node.bl_idname == _BUMP:
+        if not (
+            _is_image(node.inputs["Height"])
+            and _at_default(node.inputs["Strength"], 1.0)
+            and _at_default(node.inputs["Distance"], *_BUMP_DEFAULT_DISTANCES)
+        ):
+            return False
+        node = _linked_node(node.inputs["Normal"])
+        if node is None:
+            return True
+
+    return (
+        node.bl_idname == _NORMAL_MAP
+        and _is_image(node.inputs["Color"])
+        and _at_default(node.inputs["Strength"], 1.0)
+    )
+
+
 def _extract_normal_and_height(
     principled: bpy.types.Node, result: ExtractionResult
 ) -> None:
     """Unwind the Bump / Normal Map chain, in whichever order it was built."""
-    node = _linked_node(principled.inputs["Normal"])
+    socket = principled.inputs["Normal"]
+    if not _normal_is_exact(principled):
+        # The relief as shaded, whatever nodes make it, goes into one normal map.
+        result.bake["normal"] = socket
+        return
+
+    node = _linked_node(socket)
     if node is None:
         return
 
     if node.bl_idname == _BUMP:
-        height = _walk_to_image(node.inputs["Height"])
-        if height is not None:
-            result.images["height"] = height.image
+        result.images["height"] = _linked_node(node.inputs["Height"]).image
         node = _linked_node(node.inputs["Normal"])
 
-    if node is not None and node.bl_idname == _NORMAL_MAP:
-        normal = _walk_to_image(node.inputs["Color"])
-        if normal is not None:
-            result.images["normal"] = normal.image
-    elif node is not None:
-        result.warnings.append(
-            f"Normal input goes through an unsupported node ({node.bl_idname})"
-        )
+    if node is not None:
+        result.images["normal"] = _linked_node(node.inputs["Color"]).image
 
 
 def _extract_scalar(

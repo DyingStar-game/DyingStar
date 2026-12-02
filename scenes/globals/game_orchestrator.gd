@@ -100,8 +100,7 @@ func _ready():
 		_pin_network_library()
 		# With no player in the world yet, this is the menu music (see MusicDirector).
 		MusicDirector.start()
-		var instance = LOADING_SCENE.instantiate()
-		get_tree().root.add_child.call_deferred(instance)
+		print("[Boot] %.1f s  game ready to run its own code, loading the menu" % (Time.get_ticks_msec() / 1000.0))
 		change_game_state(GameStates.UNIVERSE_MENU)
 
 ## Every way out of the process passes here, the server's and the tests' get_tree().quit() included, while the
@@ -185,7 +184,10 @@ func change_game_state(new_state) -> int:
 			get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.SERVER_PLAYING])
 		GameStates.UNIVERSE_MENU:
 			current_state = new_state
-			get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
+			# The splash at once (its ring turning, its tips), the menu loaded behind it: the menu stage lifts it
+			# once its 3D stage is up, or at once when the stage is off (MenuStage._ready).
+			_show_loading_splash("%%MENU_STAGE_LOADING", "%%LOADING_MENU")
+			_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
 		GameStates.CONNEXION_ERROR:
 			current_state = new_state
 			# The loading splash is a CanvasLayer at layer 100 living on the root, and it is normally
@@ -201,14 +203,7 @@ func change_game_state(new_state) -> int:
 				_:
 					if GameOrchestrator.GAME_STATES_SCENES_PATHS[GameOrchestrator.GameStates.PLAYING]:
 						current_state = new_state
-						# The splash is created once at startup, but a failed session frees it (see
-						# _remove_loading_splash). Rebuild it here so a second attempt is covered too.
-						var loading_node: Node = get_tree().root.get_node_or_null("Loading")
-						if loading_node == null:
-							loading_node = LOADING_SCENE.instantiate()
-							get_tree().root.add_child.call_deferred(loading_node)
-						# Deferred like the splash's own add_child above: a rebuilt one is not in the tree yet.
-						LoadingSplash.show.call_deferred(get_tree(), "%%MENU_LOADING")
+						_show_loading_splash("%%MENU_LOADING", "%%LOADING_CONNECTING")
 						LoadingSplash.progress.call_deferred(get_tree(), 0.05)
 						# create_client() blocks the main thread for a few seconds, so run it (and the
 						# scene change) only after the splash has actually painted one frame.
@@ -227,6 +222,37 @@ func change_game_state(new_state) -> int:
 			return_state = ChangeStateReturns.ERROR
 	return return_state
 
+## Show the loading splash saying [param text_key], [param status_key] under its bar. A spawn or a failed session
+## frees it (see _remove_loading_splash): rebuilt here then. Deferred, like the rebuilt splash's add_child.
+func _show_loading_splash(text_key: String, status_key: String) -> void:
+	if get_tree().root.get_node_or_null("Loading") == null:
+		get_tree().root.add_child.call_deferred(LOADING_SCENE.instantiate())
+	LoadingSplash.show.call_deferred(get_tree(), text_key)
+	LoadingSplash.status.call_deferred(get_tree(), status_key)
+
+
+## Load the scene at [param path] on a worker while the splash paints (its ring turns, its tips go on), then
+## change to it. Changed to by path, the scene loaded on the main thread: the window froze, ring and all, for
+## as long as it took. One thread without sub-threads, as the menu stage loads its world (MenuStage._load_world).
+func _change_scene_behind_splash(path: String) -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw  # the splash painted once
+	var started_ms: int = Time.get_ticks_msec()
+	var scene: PackedScene = null
+	if ResourceLoader.load_threaded_request(path, "", false) == OK:
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		scene = ResourceLoader.load_threaded_get(path) as PackedScene
+	print("[Boot] %.1f s  %s loaded on a worker in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
+			(Time.get_ticks_msec() - started_ms) / 1000.0])
+	# Called by name: SceneTreeExtended overrides both, and only its versions say scene_changed_custom (which
+	# starts the client in the game's scene). A typed call goes straight to the engine's and says nothing.
+	if scene != null:
+		get_tree().call_deferred("change_scene_to_packed", scene)
+	else:
+		get_tree().call_deferred("change_scene_to_file", path)  # says why it does not load
+
+
 ## Drop the loading splash if it is still up. Safe to call when there is none.
 func _remove_loading_splash() -> void:
 	var loading_node: Node = get_tree().root.get_node_or_null("Loading")
@@ -241,7 +267,8 @@ func _start_playing_deferred() -> void:
 	await RenderingServer.frame_post_draw
 	NetworkOrchestrator.create_client()
 	LoadingSplash.progress(get_tree(), 0.3)
-	get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.PLAYING])
+	LoadingSplash.status(get_tree(), "%%LOADING_SYSTEM")
+	_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.PLAYING])
 
 func _on_scene_changed(changed_scene: Node) -> void:
 	var scene_path: String = changed_scene.scene_file_path

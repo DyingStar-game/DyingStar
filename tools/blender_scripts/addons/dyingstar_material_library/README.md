@@ -20,8 +20,8 @@ colour, or both.
 | Map | Wiring the export reads |
 |---|---|
 | **albedo** | Image > *Base Color*. Also: the image multiplied by a flat colour (Mix, *Multiply*, Factor 1, image in A, colour in B): the colour is published as a tint (`albedo_color`). With nothing plugged in, the colour of *Base Color* is published and no texture is needed. |
-| **normal** | Image > *Normal Map* node > *Normal*. |
-| **height** | Image > *Height* of a *Bump* node > *Normal* (the Normal Map node, if any, goes into the Bump's own *Normal*). |
+| **normal** | Image > *Normal Map* node (Strength 1) > *Normal*. Any other relief is baked into the normal map: see below. |
+| **height** | Image > *Height* of a *Bump* node left at its default Strength and Distance > *Normal* (the Normal Map node, if any, goes into the Bump's own *Normal*). |
 | **roughness** | Image > *Roughness*. With nothing plugged in, the slider's value is published as a number. |
 | **metallic** | Image > *Metallic*. With nothing plugged in, the slider's value is published as a number. |
 | **orm** | One image through a *Separate Color* node: **Green > Roughness** and **Blue > Metallic**. It is published as a single `orm` map (occlusion in red, roughness in green, metalness in blue) and replaces `ao`, `roughness` and `metallic`. |
@@ -72,6 +72,20 @@ blended by a mask, a contrast node, a Color Ramp) exists only in the node tree.
 The export bakes the result into a map, for the time of the export; your file
 keeps its nodes. A baked result that is the same everywhere is published as a
 colour or a number instead of a texture.
+
+Relief is baked the same way, into the **normal map**: a *Bump* node on a
+procedural texture or with a Strength or Distance set by hand, a *Normal Map*
+node whose Strength is not 1. The published normal map then holds all of it,
+and no `height` map is published. What is plugged into the Material Output's
+*Displacement* is not carried: put the relief you want to keep on the *Normal*
+input.
+
+The maps are baked at the size of the largest image the material reads. A
+material with no image at all (all procedural) is baked at 1024 px: choose
+another **Bake size** in the panel, which shows up when something is to be
+baked. Fine grain needs a large map (a 2 mm grain on a 1 m tile is 2 pixels
+wide at 1024), and a procedural texture does not tile: the edges of the baked
+map will show where it repeats, unless the pattern is fine enough to hide them.
 
 ## What the export writes
 
