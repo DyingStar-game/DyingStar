@@ -75,3 +75,12 @@ func test_the_step_shown_gives_its_figures() -> void:
 	steps.poll(0.1)
 	assert_eq(steps.current_text(), "%%LOADING_LIGHTS")
 	assert_eq(steps.current_detail(), "", "a step without figures")
+
+
+## Woken up lying in bed, the body is placed by the bed and never aligns with the vertical: the splash
+## waited its whole timeout on it (60 s at every spawn, 2026-12-02). Held, only the day/night must settle.
+func test_a_body_held_by_a_bed_waits_for_the_day_and_night_only() -> void:
+	assert_true(SpawnReadiness.light_settled(false, true, true), "lying down: the up is steady, that is enough")
+	assert_false(SpawnReadiness.light_settled(false, false, true), "lying down, the up still swinging")
+	assert_false(SpawnReadiness.light_settled(false, true, false), "standing: the body must align too")
+	assert_true(SpawnReadiness.light_settled(true, true, false))

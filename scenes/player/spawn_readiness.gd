@@ -79,6 +79,14 @@ func timed_out() -> bool:
 	return _waited >= MAX_S
 
 
+## Whether the light has settled for the splash (PlayerSunLight): the day/night AND the body's orientation
+## ([param settled]), or the day/night alone ([param up_settled]) for a body held by a bed or a seat
+## ([param body_held]). Such a body is placed by what holds it, never aligned with the vertical: woken up lying
+## down, the splash waited for its whole timeout on an alignment that could not come. Pure.
+static func light_settled(settled: bool, up_settled: bool, body_held: bool) -> bool:
+	return up_settled if body_held else settled
+
+
 ## For the log: "terrain 12.3 s, textures 4.0 s", each step that ever held and until when; "the minimum" when
 ## none did.
 func held_report() -> String:

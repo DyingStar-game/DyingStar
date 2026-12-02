@@ -647,7 +647,9 @@ func spawn_steps(net: Node, sun: PlayerSunLight, pipelines: PipelineMarker) -> S
 		if not pipelines.started() and _ground_drawn():
 			pipelines.start()
 		return not pipelines.done())
-	steps.add(&"sun", "%%LOADING_LIGHTS", func() -> bool: return is_instance_valid(sun) and not sun.settled)
+	steps.add(&"sun", "%%LOADING_LIGHTS", func() -> bool:
+		var held: bool = is_instance_valid(player.lying_on) or is_instance_valid(player._seat_node)
+		return is_instance_valid(sun) and not SpawnReadiness.light_settled(sun.settled, sun.up_settled, held))
 	return steps
 
 

@@ -43,6 +43,10 @@ var atmosphere: AtmosphereRenderer = null
 ## real day/night AND the body/camera orientation have settled). The spawn loading screen waits on this,
 ## so the world doesn't flash daytime + a tilted camera then snap to the correct time/orientation.
 var settled: bool = false
+## True once the up-direction alone has been steady for a stretch: the day/night has settled, whatever the
+## body does. What the spawn screen waits for when the body is held by a bed or a seat: it is placed by them
+## (woken up lying down), never aligned with the vertical, and `settled` would not come.
+var up_settled: bool = false
 ## Unit vector player -> star, world space, refreshed every frame. AtmosphereRenderer reads it
 ## instead of recomputing it: this is the version that survives astronomic coordinates (the two
 ## world positions are subtracted in float64 BEFORE being normalised), and one owner means the sky
@@ -135,8 +139,10 @@ func _update_sun(delta: float) -> void:
 	# body toward align-with-up by 0.3/frame, so the camera keeps straightening for a stretch after the up
 	# is steady; wait until the body's own up matches the gravity up before lifting the spawn screen.
 	var body_aligned: bool = player.global_transform.basis.y.dot(body_up) > 0.9995
-	if _up_steady_frames >= 20 and body_aligned:
-		settled = true
+	if _up_steady_frames >= 20:
+		up_settled = true
+		if body_aligned:
+			settled = true
 	if _up_stable == Vector3.ZERO:
 		_up_stable = up_raw
 	elif up_raw.dot(_up_stable) > 0.9:  # within ~25deg: a real, gradual change -> follow it
@@ -191,6 +197,7 @@ func _stage_sun(stage: Dictionary) -> void:
 	var strength: float = float(stage["strength"])
 	star_direction = to_sun
 	settled = true
+	up_settled = true
 	visible = strength > 0.001
 	if visible:
 		global_transform = Transform3D(
