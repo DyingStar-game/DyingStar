@@ -50,6 +50,8 @@ var _resnap_tick : float = 0.0
 var _ground : DrawnGround = null
 ## The WorkerThreadPool task this stage waits for (_load_world, _pipelines_compiled), -1 when none runs.
 var _pending_task : int = -1
+## The wait for the stage's pipelines (_pipelines_compiled), null when none.
+var _pipelines : PipelineMarker = null
 
 @onready var _menu : MainPage = $MainPage
 
@@ -64,11 +66,13 @@ func _ready() -> void:
 		print("[MenuStage] switched off in Settings > General%s: the menu keeps its still image."
 			% (" (off by default on this machine)" if SettingsManager.render.is_weak_machine() else ""))
 		BootTrace.step("menu stage off: still image")
+		_splash(false)  # GameOrchestrator showed it while this scene loaded: the menu is ready
 		return
 	# The splash first, over the menu: its buttons appear with the stage, not before it.
 	_splash(true)
 	add_to_group(BUILDING_GROUP)
 	BootTrace.step("menu stage: asking the tile service")
+	_status("%%LOADING_TILE_SERVICE")
 	_probe = TileServiceProbe.new()
 	_probe.start(PLANET_NAME)
 
@@ -79,6 +83,8 @@ func _exit_tree() -> void:
 	if _pending_task != -1:
 		PerfTasks.wait(_pending_task, "menu_stage")
 		_pending_task = -1
+	if _pipelines != null:
+		_pipelines.release()
 	_session.end()
 
 
@@ -159,6 +165,7 @@ func _build() -> void:
 	BootTrace.step("menu stage: world in the tree (planet set up on the main thread)")
 	add_child(world)
 	BootTrace.step("menu stage: waiting for the first ground")
+	_status("%%LOADING_TERRAIN")
 	_progress(0.5)  # the planet's set-up held the main thread: the bar jumps rather than crawls
 	_planet = world.get_node(NodePath(PLANET_NODE))
 	_outpost = _planet.get_node("Outpost")
@@ -187,12 +194,13 @@ func _build() -> void:
 		var terrain : PlanetTerrain = _planet.planet_terrain
 		var built : float = 0.0
 		if terrain != null and terrain.desired_chunk_count() > 0:
-			built = float(terrain.active_chunk_count()) / terrain.desired_chunk_count()
-			BootTrace.step("menu stage: ground %d/%d chunks" % [terrain.active_chunk_count(),
-				terrain.desired_chunk_count()], true)
+			built = terrain.built_fraction()
+			BootTrace.step("menu stage: ground %s chunks" % terrain.built_text(), true)
+			_status("%%LOADING_TERRAIN", terrain.built_text())
 		_progress(0.5 + 0.5 * maxf(built, waited / READY_TIMEOUT_S))
 	_outpost.start(_planet.planet_data.radius, _drawn_ground)
 	BootTrace.step("menu stage: ground %s, waiting for its pipelines" % ("ready" if ground_ready[0] else "late"))
+	_status("%%LOADING_SHADERS")
 	await _pipelines_compiled()
 	if not is_inside_tree():
 		return
@@ -225,6 +233,7 @@ func _build() -> void:
 ## (2026-11-27, reproduced with threading/worker_pool/max_threads=2 or 4; 8 and more went through).
 func _load_world() -> PackedScene:
 	BootTrace.step("menu stage: loading the world (%s)" % WORLD_SCENE)
+	_status("%%LOADING_WORLD", "0 %")
 	if ResourceLoader.load_threaded_request(WORLD_SCENE, "", false) != OK:
 		push_error("[MenuStage] cannot load %s" % WORLD_SCENE)
 		return null
@@ -233,6 +242,7 @@ func _load_world() -> PackedScene:
 		_progress(0.1 + 0.25 * float(done[0]) if not done.is_empty() else 0.1)
 		if not done.is_empty():
 			BootTrace.step("menu stage: loading the world, %d %%" % roundi(100.0 * float(done[0])), true)
+			_status("%%LOADING_WORLD", "%d %%" % roundi(100.0 * float(done[0])))
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return null  # the load goes on; the resource cache keeps what it made
@@ -242,6 +252,7 @@ func _load_world() -> PackedScene:
 		return null
 	var data : PlanetData = planet_data_of(scene)
 	BootTrace.step("menu stage: world loaded, preparing the planet's data on a worker")
+	_status("%%LOADING_PLANET_DATA")
 	if data != null:
 		_pending_task = PerfTasks.add_task("menu_stage:planet_data", data.prepare_off_main_thread, true, "MenuStage planet data")
 		while not WorkerThreadPool.is_task_completed(_pending_task):
@@ -255,20 +266,17 @@ func _load_world() -> PackedScene:
 	return scene
 
 
-## Waits until the pipelines Godot has queued so far have been compiled. Godot queues a surface's pipelines
-## on worker threads as soon as a render meets it, hidden or not, and a frame that DRAWS the surface blocks the
-## main thread until they are done, behind every compilation queued before them. A high-priority marker task
-## queued after them runs once all of those have started (the queue is first in, first out): the frames go on
-## meanwhile instead of freezing.
+## Waits until the pipelines Godot has queued so far have been compiled (PipelineMarker): the frames go on
+## meanwhile instead of freezing on the first one that draws the stage.
 func _pipelines_compiled() -> void:
 	await RenderingServer.frame_post_draw  # the render that met the newest surfaces
-	_pending_task = PerfTasks.add_task("menu_stage:pipelines", func() -> void: pass, true, "MenuStage pipelines")
-	while not WorkerThreadPool.is_task_completed(_pending_task):
+	_pipelines = PipelineMarker.new("menu_stage")
+	_pipelines.start()
+	while not _pipelines.done():
 		await get_tree().process_frame
 		if not is_inside_tree():
-			return  # _exit_tree waits for the task
-	PerfTasks.wait(_pending_task, "menu_stage")
-	_pending_task = -1
+			return  # _exit_tree waits for the marker
+	_pipelines = null
 
 
 ## The PlanetData the stage's planet will carry, read from the scenes without instancing them: a sub-resource
@@ -330,3 +338,8 @@ func _splash(on: bool) -> void:
 
 func _progress(value: float) -> void:
 	LoadingSplash.progress(get_tree(), value)
+
+
+## The step the splash says, under its bar (LoadingSplash.status).
+func _status(text_key: String, detail: String = "") -> void:
+	LoadingSplash.status(get_tree(), text_key, detail)
