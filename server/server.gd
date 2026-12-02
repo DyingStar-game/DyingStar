@@ -1983,6 +1983,9 @@ func create_planet(event: Dictionary) -> void:
 	props_list_last_rotation[planet_uuid] = Vector3.ZERO
 	props_list["planets"][planet_uuid] = spawnable_planet_instance
 	_stream_adopt_waiting(planet_uuid)  # props that arrived before their planet
+	# The dust walls and devils its weather draws, decided here once and networked (WeatherSeeder): every client and
+	# the village alarm then see the same ones. By path, as a server-only script.
+	spawnable_planet_instance.add_child(load("res://scenes/planet/weather/weather_seeder.gd").new())
 
 	# Once the planet's terrain reports its safety-net + collision root is
 	# ready, push the current zone's chunk residency.  If the zone hasn't
@@ -2678,7 +2681,7 @@ func update_generic_object(event: Dictionary) -> void:
 ## system of the body), not a thing standing on one chunk; a dozen Node3D per planet, no physics.
 ## weather_field: the atmosphere model's grid over the whole body (ClimateWeather samples it), one per body.
 ## dust_wall: a wall an admin called in (ForcedDustWall), weather data too; awake so the server ends it on time.
-const STREAM_ALWAYS_TYPES: Array[String] = ["weather_system", "weather_field", "dust_wall"]
+const STREAM_ALWAYS_TYPES: Array[String] = ["weather_system", "weather_field", "dust_wall", "dust_devil"]
 ## Horizon type of a networked cave (CaveSite): registered with its planet's terrain from its data.
 const CAVE_TYPE := "cave"
 ## Horizon type of a village mine (MineSite): its shaft's hole is opened in its planet's terrain from its data.

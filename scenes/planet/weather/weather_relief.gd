@@ -382,11 +382,16 @@ static func devils_near(profile: ClimateProfile, at: Vector2, range_m: float, t:
 		if strength < 0.05 or offset_m(at, place, r).length() > range_m:
 			continue
 		var size: float = draws[2]
+		var origin := moved(place, -air * age, r)
 		out.append({"id": h, "lon": place.x, "lat": place.y, "strength": strength,
 				"radius_m": lerpf(DEVIL_RADIUS_M[0], DEVIL_RADIUS_M[1], size * size),
 				"height_m": lerpf(DEVIL_HEIGHT_M[0], DEVIL_HEIGHT_M[1], size * sqrt(size)),
 				"wind_m_s": lerpf(DEVIL_WIND_M_S[0], DEVIL_WIND_M_S[1], size),
-				"spin": 1.0 if draws[3] < 0.5 else -1.0})
+				"spin": 1.0 if draws[3] < 0.5 else -1.0,
+				# What a networked devil is made of (natural_devil_data): its age, where it stood when born, the air
+				# that carries it, and its strength without the rise and fall of its life.
+				"age_s": age, "origin_lon": origin.x, "origin_lat": origin.y, "air_east": air.x, "air_north": air.y,
+				"peak": strength / maxf(sin(PI * age / DEVIL_LIFE_S), 0.05)})
 	return out
 
 
@@ -458,29 +463,75 @@ static func walls_near(profile: ClimateProfile, at: Vector2, t: float, substella
 				"height_m": lerpf(WALL_HEIGHT_M[0], WALL_HEIGHT_M[1], size),
 				"depth_m": WALL_DEPTH_M + WALL_SPREAD * speed * age,
 				"strength": smoothstep(0.0, WALL_RISE_S, age) * (1.0 - age / WALL_LIFE_S) * clear,
-				"grown": smoothstep(0.0, WALL_RISE_S, age), "spent": smoothstep(WALL_SPENT_FROM, 1.0, age / WALL_LIFE_S)})
+				"grown": smoothstep(0.0, WALL_RISE_S, age), "spent": smoothstep(WALL_SPENT_FROM, 1.0, age / WALL_LIFE_S),
+				# What a networked wall is made of (natural_wall_data): its age and the share of dust its air lets it raise.
+				"age_s": age, "clear": clear})
 	return out
 
 
 ## A wall called in rather than drawn from the hashes (ForcedDustWall: an admin's test wall), as
 ## [method walls_near] gives one, at [param t]: [param forced] is ForcedDustWall.data() — {id, origin_lon,
 ## origin_lat (the middle of its front at born_at), east, north (the way it runs, unit), speed_m_s, length_m,
-## height_m, born_at, dies_at}. It is born already risen (it is called in to be seen at once: WALL_RISE_S of age
-## when born) and fades out over its last FORCED_FADE_S. {} before its birth or after its end.
+## height_m, born_at, dies_at}; for a natural wall the server networked (natural_wall_data), age0 (its age when
+## born: 0, where a called-in one is born already risen, WALL_RISE_S, to be seen at once) and clear (the share of
+## dust its air let it raise). It fades out over its last FORCED_FADE_S. {} before its birth or after its end.
 static func forced_wall(forced: Dictionary, t: float, radius_m: float) -> Dictionary:
 	var run := t - float(forced["born_at"])
 	var left := float(forced["dies_at"]) - t
 	if run < 0.0 or left <= 0.0:
 		return {}
-	var age := WALL_RISE_S + run
+	var age := float(forced.get("age0", WALL_RISE_S)) + run
 	var way := Vector2(float(forced["east"]), float(forced["north"]))
 	var speed := float(forced["speed_m_s"])
 	var front := moved(Vector2(float(forced["origin_lon"]), float(forced["origin_lat"])), way * speed * run, radius_m)
 	return {"id": int(forced["id"]), "lon": front.x, "lat": front.y, "east": way.x, "north": way.y, "speed_m_s": speed,
 			"length_m": float(forced["length_m"]), "height_m": float(forced["height_m"]),
 			"depth_m": WALL_DEPTH_M + WALL_SPREAD * speed * run,
-			"strength": maxf(1.0 - age / WALL_LIFE_S, 0.0) * smoothstep(0.0, FORCED_FADE_S, left),
-			"grown": 1.0, "spent": smoothstep(WALL_SPENT_FROM, 1.0, age / WALL_LIFE_S)}
+			"strength": smoothstep(0.0, WALL_RISE_S, age) * maxf(1.0 - age / WALL_LIFE_S, 0.0)
+					* float(forced.get("clear", 1.0)) * smoothstep(0.0, FORCED_FADE_S, left),
+			"grown": smoothstep(0.0, WALL_RISE_S, age), "spent": smoothstep(WALL_SPENT_FROM, 1.0, age / WALL_LIFE_S)}
+
+
+## A natural wall as [method walls_near] gives it at [param t], as the data of the networked prop the server makes
+## of it (ForcedDustWall: the shape forced_wall reads): its front's middle when it was born, its way, speed and size,
+## born_at and dies_at on the shared clock, age0 0 and its clear. Its speed is the one its air gave it then, held for
+## its life: nothing moves on the wire, every machine runs it from these numbers. Pure.
+static func natural_wall_data(wall: Dictionary, t: float, radius_m: float) -> Dictionary:
+	var age := float(wall["age_s"])
+	var way := Vector2(float(wall["east"]), float(wall["north"]))
+	var speed := float(wall["speed_m_s"])
+	var origin := moved(Vector2(float(wall["lon"]), float(wall["lat"])), -way * speed * age, radius_m)
+	return {"id": int(wall["id"]), "origin_lon": origin.x, "origin_lat": origin.y, "east": way.x, "north": way.y,
+		"speed_m_s": speed, "length_m": float(wall["length_m"]), "height_m": float(wall["height_m"]),
+		"born_at": t - age, "dies_at": t - age + WALL_LIFE_S, "age0": 0.0, "clear": float(wall["clear"])}
+
+
+## A dust devil as [method devils_near] gives it at [param t], as the data of the networked prop the server makes of
+## it (DustDevilProp): where it stood when born and the air that carries it (held for its life, as a wall's speed),
+## its size, spin and peak strength, born_at and dies_at on the shared clock. Pure.
+static func natural_devil_data(devil: Dictionary, t: float) -> Dictionary:
+	var age := float(devil["age_s"])
+	return {"id": int(devil["id"]), "origin_lon": float(devil["origin_lon"]), "origin_lat": float(devil["origin_lat"]),
+		"air_east": float(devil["air_east"]), "air_north": float(devil["air_north"]),
+		"radius_m": float(devil["radius_m"]), "height_m": float(devil["height_m"]), "wind_m_s": float(devil["wind_m_s"]),
+		"spin": float(devil["spin"]), "peak": float(devil["peak"]), "born_at": t - age, "dies_at": t - age + DEVIL_LIFE_S}
+
+
+## A networked devil ([param data]: natural_devil_data's) as [method devils_near] gives one at [param t]: carried by
+## its air from where it was born, rising and falling over its life. {} before its birth, after its end or while too
+## weak to stand. Pure.
+static func devil_from(data: Dictionary, t: float, radius_m: float) -> Dictionary:
+	var age := t - float(data["born_at"])
+	if age <= 0.0 or age >= DEVIL_LIFE_S:
+		return {}
+	var strength := sin(PI * age / DEVIL_LIFE_S) * float(data["peak"])
+	if strength < 0.05:
+		return {}
+	var air := Vector2(float(data["air_east"]), float(data["air_north"]))
+	var place := moved(Vector2(float(data["origin_lon"]), float(data["origin_lat"])), air * age, radius_m)
+	return {"id": int(data["id"]), "lon": place.x, "lat": place.y, "strength": strength,
+		"radius_m": float(data["radius_m"]), "height_m": float(data["height_m"]), "wind_m_s": float(data["wind_m_s"]),
+		"spin": float(data["spin"])}
 
 
 ## Where a cell's wall falls from: [place, the way down (unit)] at the steepest of its tries, [] when
