@@ -169,7 +169,14 @@ static func garment_role(asset: HumanAssetData) -> Role:
 ## eyebrows, eyelashes -- or the shell that is hair seen end-on, or the scalp seen through the strands. One
 ## per kind; a head of hair's strands, one per style, with the light its hairs stop (HairStrands.volume_of):
 ## their shadows on each other.
-static func _hair_material(asset: HumanAssetData, _near: bool) -> Material:
+static func _hair_material(asset: HumanAssetData, near: bool) -> Material:
+	var made: Material = _hair_material_made(asset, near)
+	if made is ShaderMaterial:
+		AtmosphereRenderer.share_air(made)  # hair is see-through: the air and the storm's dust are its own to lay
+	return made
+
+
+static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 	var shell: bool = asset.style == &"shell" or asset.style == &"scalp"
 	var volume: HairVolume = null if shell or asset.kind != &"hair" else HairStrands.volume_of(asset)
 	if volume != null:

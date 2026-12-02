@@ -152,9 +152,9 @@ float dust_sigma_at(vec3 p, bool fine) {
 		float n2 = texture(dust_noise, (sr + dust_offset_fine) / (dust_noise_scale * 0.413) + vec3(0.31, 0.17, 0.73)).r;
 		n = n * 0.68 + n2 * 0.32;
 	}
-	float body = mix(1.0, smoothstep(0.3, 0.72, n), dust_breakup);
+	float breakup_body = mix(1.0, smoothstep(0.3, 0.72, n), dust_breakup);
 	float h = dust_height_over_ground(p, dust_cam_height + dot(p, dust_up));
-	return dust_density * body * exp(-max(h, 0.0) / max(dust_height, 0.1));
+	return dust_density * breakup_body * exp(-max(h, 0.0) / max(dust_height, 0.1));
 }
 
 
@@ -222,7 +222,7 @@ float dust_far_height_over_ground(vec3 p) {
 
 // The far dust along [param dir] to [param limit] (m), lit by [param lit]: added to [param light] and
 // [param trans]. Steps spaced by i^2, denser near the eye where the dust is resolved best; no dither.
-void dust_far(vec3 dir, float limit, vec2 pixel, vec3 lit, inout vec3 light, inout float trans) {
+void dust_far(vec3 dir, float limit, vec2 pixel, vec3 lit, inout vec3 gathered, inout float trans) {
 	float t1 = min(limit, dust_far_range);
 	float rise = dot(dir, dust_up);
 	if (rise > 1e-4) {
@@ -247,7 +247,7 @@ void dust_far(vec3 dir, float limit, vec2 pixel, vec3 lit, inout vec3 light, ino
 				* smoothstep(dust_far_start, dust_far_start + max(dust_far_fade, 0.01), t);
 		float step_t = exp(-sigma * dt);
 		float veil = exp(-dust_veil_beta * t);
-		light += trans * (1.0 - step_t) * lit * dust_far_albedo_at(p) * veil;
+		gathered += trans * (1.0 - step_t) * lit * dust_far_albedo_at(p) * veil;
 		trans *= mix(1.0, step_t, veil);
 		if (trans < DUST_OPAQUE) {
 			break;
@@ -261,7 +261,7 @@ void dust_far(vec3 dir, float limit, vec2 pixel, vec3 lit, inout vec3 light, ino
 // into grain instead of banding.
 vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
 	trans = 1.0;
-	vec3 light = vec3(0.0);
+	vec3 gathered = vec3(0.0);
 	float range = min(limit, dust_range);
 	// Only the part of the ray inside the layer (6 e-folding heights over the ground): looking up, the
 	// ray leaves it within metres; above it looking down, it enters late. Rays that never meet it cost
@@ -275,15 +275,15 @@ vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
 		range = min(range, (top - dust_cam_height) / rise);
 	}
 	if (dust_density <= 0.0 && dust_far_density <= 0.0) {
-		return light;
+		return gathered;
 	}
 	// The light on a white grain: each sample multiplies it by the colour of the dust there.
 	vec3 lit = dust_lit(vec3(1.0), dust_phase(dot(dir, dust_sun_dir)), 1.0, 0.0, 1.0);
 	if (dust_density <= 0.0 || range <= t0) {
 		// The ray never meets the near layer (it leaves it at once, or the eye is over it): the far
 		// dust may still lie across its path.
-		dust_far(dir, limit, pixel, lit, light, trans);
-		return light;
+		dust_far(dir, limit, pixel, lit, gathered, trans);
+		return gathered;
 	}
 	int steps = max(dust_steps, 4);
 	// A quarter step of dither, no more: a full step showed as grain without a temporal filter to
@@ -333,16 +333,16 @@ vec3 dust_march(vec3 dir, float limit, vec2 pixel, out float trans) {
 		float sigma = dust_sigma_at(dir * t, true) * fade;
 		float step_t = exp(-sigma * dt);
 		float veil = exp(-dust_veil_beta * t);
-		light += trans * (1.0 - step_t) * lit * dust_albedo_at(dir * t) * veil;
+		gathered += trans * (1.0 - step_t) * lit * dust_albedo_at(dir * t) * veil;
 		trans *= mix(1.0, step_t, veil);
 		if (trans < DUST_OPAQUE) {
 			break;
 		}
 	}
 	if (dust_light_count > 0) {
-		light += dust_lamps(dir, range);
+		gathered += dust_lamps(dir, range);
 	}
-	dust_far(dir, limit, pixel, lit, light, trans);
-	return light;
+	dust_far(dir, limit, pixel, lit, gathered, trans);
+	return gathered;
 }
 

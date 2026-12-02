@@ -1,6 +1,13 @@
 shader_type spatial;
 render_mode unshaded, blend_premul_alpha, cull_front, depth_test_disabled, depth_draw_never, shadows_disabled, fog_disabled;
 #include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
+// The air and the wind's dust between the eye and the smoke, as the aerial pass lays them over the ground
+// (air_between, its uniforms copied by AtmosphereRenderer.share_air): in a storm the smoke fades with the
+// volcano behind it instead of standing out crisp and bright.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 // Plume ray-marched through a pool of puffs (PlumeModel). Everything is in the plume's LOCAL frame, the
 // vent at the origin: the camera position comes from a uniform computed in double precision by the
@@ -35,8 +42,6 @@ uniform vec3 sun_dir;
 uniform vec3 sun_color;
 uniform vec3 sky_color;
 uniform vec3 ground_color;
-uniform vec3 haze_color;
-uniform float haze_beta = 0.000005;
 uniform float sigma = 0.018;
 uniform float sim_time = 0.0;
 uniform float glow = 1.0;
@@ -202,7 +207,8 @@ void fragment() {
 	float trans = 1.0;
 	// What the eye gets of the smoke through the dust sea: 1 - trans when no sea lies on the way.
 	float shown = 0.0;
-	float first_t = -1.0;
+	// The distance the smoke is seen at: its steps' distances, weighted by what each one shows.
+	float seen_t = 0.0;
 
 	for (int st = 0; st < max_steps; st++) {
 		if (t > t1 || trans < 0.04) {
@@ -328,18 +334,19 @@ void fragment() {
 		float taken = trans * (1.0 - step_t) * sea_fog(t, vent_alt_m + p.y);
 		col += taken * src;
 		shown += taken;
+		seen_t += taken * t;
 		trans *= step_t;
-		if (first_t < 0.0) {
-			first_t = t;
-		}
 		t += stride;
 	}
 	float alpha = shown;
 	if (alpha < 0.002) {
 		discard;
 	}
-	float air = exp(-max(first_t, 0.0) * haze_beta);
-	col = col * air + haze_color * (1.0 - air) * alpha;
+	vec3 world_dir = normalize((MODEL_MATRIX * vec4(rd, 0.0)).xyz);
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, world_dir, seen_t / alpha, air_light, air_t);
+	col = col * air_t + air_light * alpha;
 	ALBEDO = col;
 	ALPHA = alpha;
 }

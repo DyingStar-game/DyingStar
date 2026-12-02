@@ -4,6 +4,13 @@ shader_type spatial;
 // Added over what is behind it; hidden by the ground like anything else.
 render_mode blend_add, cull_disabled, depth_draw_never, shadows_disabled, unshaded;
 #include "res://scenes/planet/weather/dust_sea_light.gdshaderinc"
+// The air and the wind's dust between the eye and this effect, as the aerial pass lays them over the ground
+// behind it (air_between, its uniforms copied by AtmosphereRenderer.share_air): in a storm it fades with the
+// land instead of standing out crisp and bright.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 uniform sampler2D noise : repeat_enable, filter_linear_mipmap;
 uniform vec3 colour : source_color = vec3(0.72, 0.84, 1.0);
@@ -64,6 +71,11 @@ void fragment() {
 	float fog = sea_fog(length(VERTEX), bolt_alt_m);
 	vec2 off = UV - 0.5;
 	float diffuse = (1.0 - fog) * fog_glow * exp(-dot(off, off) * 10.0);
-	ALBEDO = (colour * glow * fog + fog_glow_colour * diffuse) * bright * open_air;
+	// Added light: the air and the storm's dust dim it, they add nothing (their own light is the ground's).
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), length(VERTEX),
+			air_light, air_t);
+	ALBEDO = (colour * glow * fog + fog_glow_colour * diffuse) * bright * open_air * air_t;
 	ALPHA = clamp((glow * fog + diffuse) * bright * open_air, 0.0, 1.0);
 }

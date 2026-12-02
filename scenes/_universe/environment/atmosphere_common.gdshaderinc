@@ -158,13 +158,13 @@ float mie_phase(float cos_theta, float g) {
 
 // Texel centres span [0.5/size, 1 - 0.5/size]: without this the ends of the range are read half from
 // the clamped border and the horizon and the zenith come out slightly wrong.
-float lut_coord(float x, float size) {
-	return 0.5 / size + x * (1.0 - 1.0 / size);
+float lut_coord(float x, float texels) {
+	return 0.5 / texels + x * (1.0 - 1.0 / texels);
 }
 
 
-float lut_unit(float u, float size) {
-	return (u - 0.5 / size) / (1.0 - 1.0 / size);
+float lut_unit(float u, float texels) {
+	return (u - 0.5 / texels) / (1.0 - 1.0 / texels);
 }
 
 
@@ -236,12 +236,12 @@ vec3 scatter(
 		out vec3 view_transmittance) {
 	view_transmittance = vec3(1.0);
 
-	vec2 shell = ray_sphere(origin, dir, planet_radius + atmosphere_top);
-	if (shell.y < 0.0) {
+	vec2 top_hit = ray_sphere(origin, dir, planet_radius + atmosphere_top);
+	if (top_hit.y < 0.0) {
 		return vec3(0.0);  // the ray never meets the air at all
 	}
-	float t_enter = max(shell.x, 0.0);
-	float t_exit = min(shell.y, max_distance);
+	float t_enter = max(top_hit.x, 0.0);
+	float t_exit = min(top_hit.y, max_distance);
 	// The solid planet stops the view ray before the far side of the shell does.
 	vec2 ground = ray_sphere(origin, dir, planet_radius);
 	if (ground.x > 0.0) {
@@ -266,8 +266,8 @@ vec3 scatter(
 	//     light and dark discs (2026-10-06);
 	//   - outside, the ray passing through (the limb): the density peaks at its closest approach, in
 	//     the middle, and even steps do best.
-	bool inside = shell.x <= 0.0;
-	bool ends_low = !inside && t_exit < shell.y;
+	bool inside = top_hit.x <= 0.0;
+	bool ends_low = !inside && t_exit < top_hit.y;
 	float span = t_exit - t_enter;
 	float near = 0.0;
 	float cos_theta = dot(dir, to_star);

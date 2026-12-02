@@ -456,6 +456,7 @@ func _material(shader: Shader) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("noise", _noise)
+	AtmosphereRenderer.share_air(material)  # the air and the storm's dust between the eye and the thing
 	return material
 
 
