@@ -10,7 +10,9 @@ extends RefCounted
 ## players' accounts: the refresh token the editor keeps on disk opens nothing of the game, every game service
 ## refuses its issuer, and service-social takes it on the asset reviews' writing only.
 ##
-## Reading is open to anyone; writing takes the role REVIEWER_ROLE of that realm. The network itself is
+## Where every asset stands (the list) is open to anyone. What was said of one (the history: the decisions, the
+## comments, the team's messages in Discord) takes an account of that realm with VIEWER_ROLE or REVIEWER_ROLE;
+## writing takes REVIEWER_ROLE. The network itself is
 ## review_client.gd's: everything here is pure, so it is unit-tested without the service.
 
 const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
@@ -23,8 +25,10 @@ const REALM_URL_SETTING := "dyingstar/turntable/accounts_realm_url"
 const DEFAULT_REALM_URL := "https://auth.dev.dyingstar-game.space/realms/dyingstar-tools"
 ## The tools realm's client of the editor: public, sign-in by code.
 const CLIENT_ID := "dyingstar-editor"
-## The account role that may write a decision.
+## The account role that may write a decision (and read the history).
 const REVIEWER_ROLE := "asset-reviewer"
+## The account role that may read an asset's history without writing.
+const VIEWER_ROLE := "asset-viewer"
 ## What the service takes in one message.
 const CAPTURES_MAX := 4
 const AUTHORS_MAX := 5
@@ -109,6 +113,15 @@ static func is_reviewer(claims: Dictionary) -> bool:
 	return access is Dictionary and REVIEWER_ROLE in ((access as Dictionary).get("roles", []) as Array)
 
 
+## Whether the account of [param claims] may read an asset's history.
+static func is_reader(claims: Dictionary) -> bool:
+	var access: Variant = claims.get("realm_access", {})
+	if not access is Dictionary:
+		return false
+	var roles: Array = (access as Dictionary).get("roles", [])
+	return REVIEWER_ROLE in roles or VIEWER_ROLE in roles
+
+
 ## The account's name as the team knows it.
 static func account_name(claims: Dictionary) -> String:
 	return String(claims.get("preferred_username", claims.get("name", "")))
@@ -143,11 +156,28 @@ static func record_of(asset: String, answer: Dictionary) -> Dictionary:
 	return record
 
 
+## The record of [param asset] from the public list of the service ([param answer]: where every asset stands),
+## when its history may not be read ([param hidden], why): its status and its post, no decision nor comment.
+static func listed_record(asset: String, answer: Dictionary, hidden: String) -> Dictionary:
+	var record := offline_record(asset, "")
+	record["online"] = true
+	record["enabled"] = bool(answer.get("enabled", false))
+	record["history_hidden"] = hidden
+	for review: Variant in answer.get("reviews", []):
+		if review is Dictionary and String((review as Dictionary).get("asset", "")) == asset:
+			var status: Variant = review.get("status")
+			record["reviewed"] = status is String and status != ""
+			record["status"] = String(status) if record["reviewed"] else String(Store.PENDING)
+			record["url"] = String(review.get("url", "")) if review.get("url") is String else ""
+			break
+	return record
+
+
 ## The record of [param asset] when the service could not be read ([param why]): Pending, nothing to show.
 static func offline_record(asset: String, why: String) -> Dictionary:
 	return {"asset": asset, "online": false, "enabled": false, "error": why, "reviewed": false,
 			"status": String(Store.PENDING), "updated": "", "author": "", "fingerprint": "", "url": "",
-			"history": [], "comments": [], "shots": []}
+			"history": [], "comments": [], "shots": [], "history_hidden": ""}
 
 
 ## What the TurnTable sends for a decision ([param status]) or, with an empty status, a comment: the quality

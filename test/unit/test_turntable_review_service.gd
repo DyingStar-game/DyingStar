@@ -75,6 +75,26 @@ func test_the_account_is_read_from_its_token() -> void:
 	assert_true(Service.is_reviewer(reviewer))
 	assert_false(Service.is_reviewer(Service.claims_of(_token({"realm_access": {"roles": ["player"]}}))))
 	assert_eq(Service.claims_of("not a token"), {})
+	assert_true(Service.is_reader(reviewer), "a reviewer reads the history")
+	assert_true(Service.is_reader(Service.claims_of(_token({"realm_access": {"roles": ["asset-viewer"]}}))))
+	assert_false(Service.is_reader(Service.claims_of(_token({"realm_access": {"roles": ["player"]}}))))
+
+
+func test_without_the_history_the_list_still_says_where_an_asset_stands() -> void:
+	var answer := {"enabled": true, "reviews": [
+			{"asset": "res://assets/x/other.glb", "status": "REFUSED", "url": "https://discord/1"},
+			{"asset": CRATE, "status": "TO_FIX", "post_id": "6001", "url": "https://discord/6001"}]}
+	var record := Service.listed_record(CRATE, answer, "Sign in")
+	assert_true(record["online"])
+	assert_true(record["reviewed"])
+	assert_eq(record["status"], "TO_FIX")
+	assert_eq(record["url"], "https://discord/6001")
+	assert_eq(record["history_hidden"], "Sign in", "the bar says why the history is not shown")
+	assert_eq(record["history"], [])
+	var never := Service.listed_record("res://assets/x/new.glb", answer, "Sign in")
+	assert_false(never["reviewed"])
+	assert_eq(never["status"], String(Service.Store.PENDING))
+	assert_eq(Service.record_of(CRATE, {"status": "TO_FIX"})["history_hidden"], "", "a history read shows it all")
 
 
 func test_the_steps_of_a_sign_in_by_code() -> void:

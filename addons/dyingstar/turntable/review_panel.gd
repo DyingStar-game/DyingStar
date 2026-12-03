@@ -154,6 +154,8 @@ func show_record(record: Dictionary, changed: bool, shots_dir: String) -> void:
 		_badge.tooltip_text = ""
 	elif not online:
 		_badge.tooltip_text = "The asset reviews could not be read: %s" % record.get("error", "")
+	elif String(record.get("history_hidden", "")) != "":
+		_badge.tooltip_text = String(record["history_hidden"])
 	elif String(record.get("updated", "")) != "":
 		_badge.tooltip_text = "Last decision %s by %s" % [record["updated"], record.get("author", "")]
 	else:
@@ -174,11 +176,11 @@ func set_account(state: Dictionary) -> void:
 		_account.tooltip_text = "Confirm the code in the browser that opened, or click to stop."
 	elif state.get("signed_in", false):
 		_account.text = "%s (sign out)" % state.get("name", "")
-		_account.tooltip_text = "Signed in to the DyingStar accounts%s. Click to sign out here." % (
+		_account.tooltip_text = "Signed in to the DyingStar tools accounts%s. Click to sign out." % (
 				"" if state.get("reviewer", false) else ", without the asset-reviewer role")
 	else:
 		_account.text = "Sign in"
-		_account.tooltip_text = "Sign in with your DyingStar account to write decisions (a code to confirm in the browser)."
+		_account.tooltip_text = "Sign in (Discord) to see the history and write decisions (a code to confirm in the browser)."
 	_update_writing()
 
 
@@ -223,6 +225,11 @@ func _fill_history(record: Dictionary) -> void:
 	for entry: Dictionary in record.get("comments", []):
 		rows.append([entry.get("date", ""), entry.get("author", ""), "comment", entry.get("text", "")])
 	rows.sort_custom(func(a: Array, b: Array) -> bool: return String(a[0]) > String(b[0]))
+	var hidden := String(record.get("history_hidden", ""))
+	if hidden != "":
+		var note := _history.create_item(root)
+		note.set_text(3, hidden)
+		note.set_tooltip_text(3, hidden)
 	for row: Array in rows:
 		var item := _history.create_item(root)
 		for column in 4:

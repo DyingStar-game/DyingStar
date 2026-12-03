@@ -69,14 +69,38 @@ func restore() -> void:
 		account_changed.emit()
 
 
-## Read the review of [param asset]; record_ready tells when it is there.
+## Whether the account signed in may read an asset's history.
+func is_reader() -> bool:
+	return Service.is_reader(_claims)
+
+
+## Read the review of [param asset]; record_ready tells when it is there. Its history (the decisions, comments and
+## the team's messages) with an account that may read it; otherwise where it stands only, from the public list.
 func load_record(asset: String) -> void:
-	var result: Dictionary = await _client.request(HTTPClient.METHOD_GET, Service.history_url(_service_url(), asset),
-			["Accept: application/json"])
-	if result["ok"] and result["data"] is Dictionary:
-		record_ready.emit(asset, Service.record_of(asset, result["data"]))
+	var token := await _fresh_token()
+	var hidden := ""
+	if token == "":
+		hidden = "Sign in to see what was said of this asset (decisions, comments, the team's messages)."
+	elif not is_reader():
+		hidden = "Your account has neither the %s nor the %s role: ask an admin for one to see the history." % [
+				Service.VIEWER_ROLE, Service.REVIEWER_ROLE]
 	else:
-		record_ready.emit(asset, Service.offline_record(asset, HttpClient.describe_error(result)))
+		var result: Dictionary = await _client.request(HTTPClient.METHOD_GET,
+				Service.history_url(_service_url(), asset),
+				["Accept: application/json", "Authorization: Bearer " + token])
+		if result["ok"] and result["data"] is Dictionary:
+			record_ready.emit(asset, Service.record_of(asset, result["data"]))
+			return
+		if not int(result["status"]) in [401, 403, 503]:
+			record_ready.emit(asset, Service.offline_record(asset, HttpClient.describe_error(result)))
+			return
+		hidden = "The history may not be read: %s" % HttpClient.describe_error(result)
+	var listed: Dictionary = await _client.request(HTTPClient.METHOD_GET, Service.list_url(_service_url()),
+			["Accept: application/json"])
+	if listed["ok"] and listed["data"] is Dictionary:
+		record_ready.emit(asset, Service.listed_record(asset, listed["data"], hidden))
+	else:
+		record_ready.emit(asset, Service.offline_record(asset, HttpClient.describe_error(listed)))
 
 
 ## Write [param body] (review_service.write_body) with the reviewer's account. Returns whether it was written;

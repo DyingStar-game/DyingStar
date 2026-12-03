@@ -189,6 +189,7 @@ func _build() -> void:
 	_reviews = ReviewClient.new()
 	_reviews.record_ready.connect(_on_record_ready)
 	_reviews.account_changed.connect(_show_account)
+	_reviews.account_changed.connect(_on_account_changed)
 	_reviews.message.connect(_notify)
 	add_child(_reviews)
 	_reviews.restore.call_deferred()
@@ -560,6 +561,12 @@ func _on_record_ready(asset: String, record: Dictionary) -> void:
 func _show_account() -> void:
 	_review.set_account({"signed_in": _reviews.is_signed_in(), "signing_in": _reviews.is_signing_in(),
 			"name": _reviews.account_name(), "reviewer": _reviews.is_reviewer()})
+
+
+## Signed in or out: the history of the asset on show may now be read, or not any more.
+func _on_account_changed() -> void:
+	if not _reviews.is_signing_in() and _path != "" and not _report.is_empty():
+		_reviews.load_record(_path)
 
 
 func _on_account_requested() -> void:
