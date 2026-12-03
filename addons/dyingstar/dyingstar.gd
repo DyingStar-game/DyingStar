@@ -107,9 +107,9 @@ func _disable_plugin() -> void:
 
 
 func _enter_tree() -> void:
-	var globals_script := preload("res://scenes/globals/globals.gd")
-	if globals_script.is_stargrot_explorer():
-		load(globals_script.STARGROT_LIFETIME).prepare(true)  # load(), not preload(): see Globals._ready()
+	var GlobalsScript := preload("res://scenes/globals/globals.gd")
+	if GlobalsScript.is_stargrot_explorer():
+		load(GlobalsScript.STARGROT_LIFETIME).prepare(true)  # load(), not preload(): see Globals._ready()
 	main_panel_instance = MainPanel.instantiate()
 	add_control_to_bottom_panel(main_panel_instance, "DyingStar")
 	_add_asset_library()
@@ -124,13 +124,12 @@ func _enter_tree() -> void:
 	add_export_plugin(_build_id_export)
 	_garment_importer = GarmentImporter.new()
 	add_import_plugin(_garment_importer)
-	# Never update on our own: ask the developer first. Downloading on every editor start froze the
-	# editor for seconds, and every N-clients restart from the bottom panel re-triggered the
-	# whole thing. The items_def/ files alone decide whether Import/Export are usable — this MUST be
-	# set here, or they would stay greyed out forever since no update runs at startup.
+	# Nothing about the network definitions happens at start, not even a question: most developers never
+	# touch them, and those who work on the network update them from the DyingStar menu. The items_def/
+	# files alone decide whether Import/Export are usable — this MUST be set here, or they would stay
+	# greyed out forever since no update runs at startup.
 	_defs_ready = ServerPropsIO.has_network_defs()
 	_refresh_menu_state()
-	_ask_refresh_defs.call_deferred()
 	_use_dyingstar_colours_once.call_deferred()
 
 
@@ -681,14 +680,6 @@ func _local_defs_dir() -> String:
 	return d if DirAccess.dir_exists_absolute(d) else ""
 
 
-## The primary source: the local horizonserver when present, else GitHub.
-func _update_defs_auto() -> void:
-	if _local_defs_dir() != "":
-		_sync_defs_local()
-	else:
-		_refresh_defs()
-
-
 ## Copy ../horizonserver's <type>_def.json files into items_def/. Local disk: synchronous, no progress.
 func _sync_defs_local() -> void:
 	if _defs_loading:
@@ -729,38 +720,8 @@ func _on_defs_written() -> void:
 		edited.notify_property_list_changed()
 
 
-## Startup prompt: the developer decides whether we update at all. Deferred so it does not pop
-## while the editor is still building itself, and NOT exclusive — an exclusive dialog collides with
-## the editor's own Save-Scene modal and crashes it (same reason as _propose_cached below).
-func _ask_refresh_defs() -> void:
-	var cd := ConfirmationDialog.new()
-	cd.title = "DyingStar — Network definitions"
-	cd.exclusive = false
-	var local := _local_defs_dir() != ""
-	var source := ("the local horizonserver\n(%s)" % _local_defs_path()) if local else "GitHub"
-	if _defs_ready:
-		cd.dialog_text = "Update the network definitions from %s?\nCurrent items_def/: %d types." % [
-			source, ServerPropsIO.load_network_defs().size()]
-		cd.get_cancel_button().text = "Keep current"
-	else:
-		cd.dialog_text = ("Update the network definitions from %s?\n" % source
-			+ "items_def/ is empty — Import / Export stay disabled until you do.")
-		cd.get_cancel_button().text = "Later"
-	cd.get_ok_button().text = "Update from horizonserver" if local else "Update from GitHub"
-	EditorInterface.get_base_control().add_child(cd)
-	cd.confirmed.connect(_on_startup_update.bind(cd))
-	# Declining reuses the existing handlers: keep items_def/ when it has defs, else stay disabled.
-	cd.canceled.connect((_on_use_cached if _defs_ready else _on_decline_cached).bind(cd))
-	cd.popup_centered()
-
-
-func _on_startup_update(cd: ConfirmationDialog) -> void:
-	cd.queue_free()
-	_update_defs_auto()
-
-
-## Fetch the <type>_def.json files from GitHub into items_def/, and refresh the menu state. Used on
-## startup when there is no local horizonserver, and by the "… from GitHub" menu item.
+## Fetch the <type>_def.json files from GitHub into items_def/, and refresh the menu state: the
+## "… from GitHub" menu item.
 func _refresh_defs() -> void:
 	if _defs_loading or not is_instance_valid(_http):
 		return
