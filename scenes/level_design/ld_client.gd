@@ -12,6 +12,7 @@ extends Node
 ##   Tab               the library (LdLibrary): search, filters, a picture per entry, drag into the world
 ##   B                 the map of the block (LdMap): everyone, every plan, a click to jump there
 ##   Ctrl+Z            undo our last request
+##   L                 the handles along the object's own axes / the block's
 ##
 ## It also holds the HUD strip (LdHud) and the text prompt (LdPrompt), and answers PlayerClient's three
 ## questions: may the free flight be used here, is a wheel open, is a text prompt open.
@@ -150,6 +151,10 @@ func import_scene() -> void:
 		_files.file_selected.connect(_import_file)
 		add_child(_files)
 	_files.current_dir = LdExport.folder()
+	# Forget the file of the last import: reopened with it, the dialog showed it picked but kept its Open
+	# button off until it was picked again (Mapper, 2026-12-02).
+	_files.current_file = ""
+	_files.deselect_all()
 	_files.popup_centered_ratio(0.6)
 
 
@@ -203,6 +208,8 @@ func pinned_volume() -> LdVolume:
 
 func _process(_delta: float) -> void:
 	tool.gizmo_enabled = _editor == null or not _editor.is_open()
+	if _editor != null:
+		tool.pivot = _editor.pivot  # the handles stand on the edit window's pivot
 	if tool.is_active() != LdVolume.cutter_ghosts_shown:
 		LdVolume.show_cutter_ghosts(get_tree(), tool.is_active())  # the percements' ghosts follow the zapette
 	_adopt_new_plans()
@@ -268,6 +275,8 @@ static func wheel_entries() -> Array:
 				"icon": LdIcons.of("shape_" + shape)})
 	shapes.append({"text": LdShapes.CUT_NAME_KEY, "data": {"shape": LdShapes.BOX, "cut": true},
 			"icon": LdIcons.of("shape_cut"), "swatch": LdGeometry.CUTTER_COLOUR})
+	shapes.append({"text": LdShapes.ROUND_CUT_NAME_KEY, "data": {"shape": LdShapes.CYLINDER, "cut": true},
+			"icon": LdIcons.of("shape_cylinder"), "swatch": LdGeometry.CUTTER_COLOUR})
 	out.append({"text": "%%LD_WHEEL_SHAPE", "submenu": shapes, "icon": LdIcons.of("shape_box"), "icon_only": true})
 	var grids: Array = []
 	for g in LdTool.GRIDS:

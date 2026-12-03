@@ -29,6 +29,9 @@ var axis: int = 1
 var level: float = 0.0
 ## Which way out of the face is (+1 / -1 along the axis).
 var out_sign: float = 1.0
+## The volume starts INTO what the face belongs to instead of out of it: a percement begun on a volume's
+## face (the hollow of a cup, a pit in a slab). Standing on the face, it would cut nothing.
+var inward: bool = false
 ## A point of the first cell, and of the cell the base reaches to (anchor-local).
 var start: Vector3 = Vector3.ZERO
 var far: Vector3 = Vector3.ZERO
@@ -46,12 +49,18 @@ func begin(point: Vector3, normal: Vector3, frame: Transform3D) -> void:
 	start = face["point"]
 	level = start[axis]
 	far = start
-	height = out_sign * grid
+	height = default_height()
 	stage = Stage.BASE
 
 
 func cancel() -> void:
 	stage = Stage.IDLE
+
+
+## How far the volume comes out of the face before the aim says: one cell, outwards — or into the face
+## when inward.
+func default_height() -> float:
+	return (-out_sign if inward else out_sign) * grid
 
 
 ## The volume this gesture describes now: {centre, size, basis, yaw_deg} (block-local).
@@ -72,7 +81,9 @@ func stretch_base(origin: Vector3, dir: Vector3) -> void:
 
 
 ## HEIGHT: the volume comes out of the face as far as the ray (block-local) points, along the line out of
-## the base's middle — at least one cell, outwards when the ray says nothing.
+## the base's middle — at least one cell, outwards when the ray says nothing. An inward one only ever goes
+## in, as deep as the ray points below the face: looking down at a top face from above, the ray passes over
+## the line, and the percement came back out on the face, where it cut nothing (seen in game, 2026-12-03).
 func stretch_height(origin: Vector3, dir: Vector3) -> void:
 	var inv: Transform3D = anchor.affine_inverse()
 	var base: Dictionary = describe_on(shape, anchor, axis, level, start, far, out_sign * grid, grid)
@@ -83,7 +94,10 @@ func stretch_height(origin: Vector3, dir: Vector3) -> void:
 	var p: Variant = LdGizmo.line_param(inv * origin, inv.basis * dir, middle, along)
 	if p == null:
 		return
-	height = float(p) if absf(float(p)) >= grid else out_sign * grid
+	if inward:
+		height = -out_sign * maxf(-float(p) * out_sign, grid)
+		return
+	height = float(p) if absf(float(p)) >= grid else default_height()
 
 
 ## The face of block-local [param normal] at block-local [param point], in [param frame]: {axis, sign,
