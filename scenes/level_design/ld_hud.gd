@@ -71,13 +71,16 @@ func _refresh() -> void:
 	_frame.border_color = Color(colour.r, colour.g, colour.b, 0.75)
 	_mode.text = tr(LdTool.MODE_KEYS[_tool.mode])
 	_shape.text = tr(LdItems.NAME_KEYS[_tool.item_kind]) if _tool.item_kind != "" \
-			else (tr(LdShapes.CUT_NAME_KEY) if _tool.cut else tr(LdShapes.NAME_KEYS[_tool.shape]))
+			else (tr(LdShapes.cut_name_key(_tool.shape)) if _tool.cut else tr(LdShapes.NAME_KEYS[_tool.shape]))
 	_grid.text = "%s %s" % [tr("%%LD_HUD_GRID"), LdFormat.step(_tool.grid)]
 	_swatch.color = LdPalette.colour(_tool.tint)
 	var plan: String = str(_plan_name.call())
 	_plan.text = "%s %s" % [tr("%%LD_HUD_PLAN"), plan if plan != "" else tr("%%LD_HUD_PLAN_AUTO")]
 	if not _tool.selection.is_empty():
-		_plan.text += "   ·   %s %d" % [tr("%%LD_HUD_SELECTION"), _tool.selection.size()]
+		# With something selected: how many, and what the handles follow — their axes (L) and the pivot.
+		_plan.text += "   ·   %s %d   ·   %s   ·   %s %s" % [tr("%%LD_HUD_SELECTION"), _tool.selection.size(),
+				tr("%%LD_HUD_AXES_LOCAL" if _tool.gizmo_local else "%%LD_HUD_AXES_GLOBAL"),
+				tr("%%LD_PIVOT"), tr(LdPivot.name_key(_tool.pivot)).to_lower()]
 	_hint.text = _hint_text()
 	_keys.text = AltGr.with_pointer_key(tr("%%LD_HUD_KEYS"))
 

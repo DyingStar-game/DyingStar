@@ -34,6 +34,12 @@ const NAME_KEYS: Dictionary = {
 	ROOM: "%%LD_SHAPE_ROOM", ARC: "%%LD_SHAPE_ARC", CORRIDOR: "%%LD_SHAPE_CORRIDOR",
 }
 const CUT_NAME_KEY := "%%LD_SHAPE_CUT"
+const ROUND_CUT_NAME_KEY := "%%LD_SHAPE_CUT_ROUND"
+
+
+## The name (its key) of a percement of [param shape]: a round one for a cylinder.
+static func cut_name_key(shape: String) -> String:
+	return ROUND_CUT_NAME_KEY if shape == CYLINDER else CUT_NAME_KEY
 
 ## Smallest and largest side of a volume (m): a sheet, a hall.
 const MIN_SIDE_M := 0.01

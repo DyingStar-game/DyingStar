@@ -12,6 +12,7 @@ const KEYBOARD_ONLY : Array[String] = [
 	# The level designers' zapette: a mouse-and-keyboard tool (LdTool).
 	"panel_pointer",  # the overlay panels' mouse (AltGr): a keyboard key by nature
 	"ld_wheel", "ld_undo", "ld_map", "ld_library", "ld_grid_cycle", "ld_rotate", "ld_remove", "ld_push", "ld_pull",
+	"ld_gizmo_space",
 	"debug_time_forward", "debug_time_back",
 	"debug_toggle_moon_lights", "debug_isolate_light", "debug_light_probe", "debug_light_watch", "toggle_debug",
 	"walk_speed_up", "walk_speed_down",

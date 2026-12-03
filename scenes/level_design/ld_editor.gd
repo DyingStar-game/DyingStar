@@ -7,6 +7,11 @@ extends CanvasLayer
 ## ld_edit, undone by Ctrl+Z) and keeps the window open to try another value; the Apply button applies and
 ## closes; Esc or a click beside it closes. A number field's arrows (and wheel) step by its own step, x10
 ## with Ctrl, x100 with Shift (1 cm, 10 cm, 1 m). A locked plan of someone else's is shown, not editable.
+##
+## Its position, its size and its turn are read and typed from the PIVOT (LdPivot), picked here: the
+## point that X / Y / Z show, and that stays put when a size or a turn is typed — the centre by default; on
+## the bottom, a volume made taller keeps its foot. The window is DRAGGED by its title, and comes back where it was
+## left (a double click on the title: beside the crosshair again). Both are kept by LdPrefs.
 
 const FONT: FontFile = preload("res://ui/Poppins-Regular.ttf")
 const LAYER := 6
@@ -37,6 +42,11 @@ var _ceiling: bool = false
 ## Where the thing stood (block coordinates) when the position fields were last filled: it moving while
 ## the fields still say that means they are stale (a new height kept its foot), not typed.
 var _shown_pos := Vector3.ZERO
+## The point of the thing its position is read from and that a new size or turn keeps still (LdPivot).
+var pivot: Vector3i = LdPivot.DEFAULT
+## Where the level designer dragged the window (its top left corner, px), or null: beside the crosshair.
+var _user_pos: Variant = null
+var _dragging: bool = false
 
 
 ## [param send] sends a request; [param can_edit] answers whether a volume may be edited by us;
@@ -52,6 +62,9 @@ func setup(send: Callable, can_edit: Callable, forget: Callable = Callable(), li
 
 func _ready() -> void:
 	layer = LAYER
+	pivot = LdPivot.valid(LdPrefs.read("editor_pivot", LdPivot.DEFAULT))
+	var kept: Variant = LdPrefs.read("editor_pos", null)
+	_user_pos = kept if kept is Vector2 else null
 	_build()
 	_panel.visible = false
 
@@ -63,6 +76,7 @@ func is_open() -> bool:
 func close() -> void:
 	_panel.visible = false
 	_target = null
+	_dragging = false
 	get_viewport().gui_release_focus()
 
 
@@ -90,17 +104,41 @@ func open(volume: LdVolume) -> void:
 
 
 ## Fit the window to what it shows now (the old fields leave at the end of the frame, and a container
-## never shrinks by itself) and keep it beside the crosshair, inside the screen.
+## never shrinks by itself) and keep it where the level designer left it — beside the crosshair until
+## they move it — inside the screen.
 func _place() -> void:
 	await get_tree().process_frame  # the old fields are gone by then
 	if not is_open():
 		return
 	_panel.reset_size()
+	_panel.position = _on_screen(_user_pos if _user_pos != null else get_viewport().get_visible_rect().size * 0.5 + OFFSET_PX)
+
+
+## [param at] (the window's top left corner, px) brought back inside the screen.
+func _on_screen(at: Vector2) -> Vector2:
 	var view: Vector2 = get_viewport().get_visible_rect().size
-	var at: Vector2 = view * 0.5 + OFFSET_PX
-	at.x = clampf(at.x, 8.0, view.x - _panel.size.x - 8.0)
-	at.y = clampf(at.y, 8.0, view.y - _panel.size.y - 8.0)
-	_panel.position = at
+	return Vector2(clampf(at.x, 8.0, maxf(8.0, view.x - _panel.size.x - 8.0)),
+			clampf(at.y, 8.0, maxf(8.0, view.y - _panel.size.y - 8.0)))
+
+
+## The title is the window's grip: held, it carries the window; a double click sends it back beside the
+## crosshair. Where it is left is kept (LdPrefs).
+func _on_title_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var click := event as InputEventMouseButton
+		if click.pressed and click.double_click:
+			_dragging = false
+			_user_pos = null
+			LdPrefs.write("editor_pos", null)
+			_place()
+		elif click.pressed:
+			_dragging = true
+		elif _dragging:
+			_dragging = false
+			LdPrefs.write("editor_pos", _user_pos)
+	elif event is InputEventMouseMotion and _dragging:
+		_panel.position = _on_screen(_panel.position + (event as InputEventMouseMotion).relative)
+		_user_pos = _panel.position
 
 
 func _input(event: InputEvent) -> void:
@@ -129,7 +167,7 @@ func _input(event: InputEvent) -> void:
 func _process(_delta: float) -> void:
 	if not is_open() or not is_instance_valid(_target) or not _fields.has("pos_x"):
 		return
-	var at: Vector3 = block_position(_target)
+	var at: Vector3 = pivot_position(_target, pivot)
 	if _gap(at, _shown_pos) <= POS_TOLERANCE_M:
 		return
 	var typed := Vector3((_fields["pos_x"] as SpinBox).value, (_fields["pos_y"] as SpinBox).value,
@@ -172,7 +210,7 @@ static func title_of(volume: LdVolume) -> String:
 	elif volume.kind != "":
 		what = TranslationServer.translate(LdItems.NAME_KEYS[volume.kind])
 	elif volume.cut:
-		what = TranslationServer.translate(LdShapes.CUT_NAME_KEY)
+		what = TranslationServer.translate(LdShapes.cut_name_key(volume.shape))
 	else:
 		what = TranslationServer.translate(LdShapes.NAME_KEYS[volume.shape])
 	return "%s — %s" % [what, volume.plan().label if volume.plan() != null else ""]
@@ -182,6 +220,7 @@ static func title_of(volume: LdVolume) -> String:
 
 func _fill(v: LdVolume) -> void:
 	if v.kind != LdItems.RULER and v.kind != LdItems.NOTE:
+		_body.add_child(_pivot_chips())
 		_pos_fields(v)
 	match v.kind:
 		LdItems.LAMP, LdItems.SPOT:
@@ -263,9 +302,31 @@ func _circuit_fields(v: LdVolume) -> void:
 		_body.add_child(link)
 
 
-## Where it stands, to the centimetre: its centre in the block's coordinates (the map's).
+## The pivot: which point of the thing the fields below read, and a typed size or turn keeps still.
+func _pivot_chips() -> Control:
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 4)
+	flow.add_theme_constant_override("v_separation", 4)
+	var heading := _caption(tr("%%LD_PIVOT"), 14, Color(0.88, 0.9, 0.94))
+	heading.autowrap_mode = TextServer.AUTOWRAP_OFF
+	heading.tooltip_text = tr("%%LD_PIVOT_TIP")
+	heading.mouse_filter = Control.MOUSE_FILTER_STOP
+	flow.add_child(heading)
+	for spec: Array in LdPivot.ALL:
+		var choice: Vector3i = spec[0]
+		var chip := LdPanel.chip(tr(spec[1]), choice == pivot)
+		chip.tooltip_text = tr("%%LD_PIVOT_TIP")
+		chip.pressed.connect(func() -> void:
+			pivot = choice
+			LdPrefs.write("editor_pivot", pivot)
+			_reopen(false))
+		flow.add_child(chip)
+	return flow
+
+
+## Where it stands, to the centimetre: its pivot in the block's coordinates (the map's).
 func _pos_fields(v: LdVolume) -> void:
-	var at: Vector3 = block_position(v)
+	var at: Vector3 = pivot_position(v, pivot)
 	var edge: float = LdSandbox.HALF_SIZE_M
 	_shown_pos = at
 	_spin("pos_x", "%%LD_POS_X", at.x, -edge, edge, 0.01, " m")
@@ -273,9 +334,14 @@ func _pos_fields(v: LdVolume) -> void:
 	_spin("pos_z", "%%LD_POS_Z", at.z, -edge, edge, 0.01, " m")
 
 
-## [param volume]'s centre in the block's coordinates.
-static func block_position(volume: LdVolume) -> Vector3:
-	return volume.plan().transform * volume.position if volume.plan() != null else volume.position
+## Where [param volume] stands and how it is turned, in the block's coordinates.
+static func block_frame(volume: LdVolume) -> Transform3D:
+	return volume.plan().transform * volume.transform if volume.plan() != null else volume.transform
+
+
+## [param volume]'s [param at] (LdPivot) in the block's coordinates.
+static func pivot_position(volume: LdVolume, at: Vector3i) -> Vector3:
+	return LdPivot.point(block_frame(volume), volume.bounds(), at)
 
 
 ## Its turn: the yaw, and the two tilts (pitch about its width, roll about its length).
@@ -287,8 +353,11 @@ func _turn_fields(v: LdVolume) -> void:
 
 
 ## The request the window's values make: {target, ...} — only the keys this thing has. Pure on the
-## window's fields, for the tests: [param values] {key: value} as read off them.
-static func request(volume: LdVolume, values: Dictionary, colour: String, marker: String, ceiling: bool) -> Dictionary:
+## window's fields, for the tests: [param values] {key: value} as read off them. The position fields are
+## those of [param at] (LdPivot), and that point stays where it is — or goes where they say — whatever the
+## new size and turn make of the thing: the request carries the centre that does it.
+static func request(volume: LdVolume, values: Dictionary, colour: String, marker: String, ceiling: bool,
+		at: Vector3i = LdPivot.DEFAULT) -> Dictionary:
 	var ask := {"action": "ld_edit", "target": volume.uuid}
 	if volume.kind != "":
 		var item: Dictionary = volume.item.duplicate()
@@ -300,24 +369,29 @@ static func request(volume: LdVolume, values: Dictionary, colour: String, marker
 		if volume.kind == LdItems.MARKER:
 			item["marker"] = marker
 		ask["item"] = item
+	var frame: Transform3D = block_frame(volume)
+	var held: Vector3 = LdPivot.point(frame, volume.bounds(), at)
+	var wanted: Vector3 = held
 	if values.has("pos_x") or values.has("pos_y") or values.has("pos_z"):
-		var at: Vector3 = block_position(volume)
-		var wanted := Vector3(float(values.get("pos_x", at.x)), float(values.get("pos_y", at.y)), float(values.get("pos_z", at.z)))
-		var gap: Vector3 = (wanted - at).abs()
-		if maxf(gap.x, maxf(gap.y, gap.z)) > POS_TOLERANCE_M:
-			ask["pos"] = {"x": wanted.x, "y": wanted.y, "z": wanted.z}  # moved: else a new height keeps its foot
+		var typed := Vector3(float(values.get("pos_x", held.x)), float(values.get("pos_y", held.y)),
+				float(values.get("pos_z", held.z)))
+		if _gap(typed, held) > POS_TOLERANCE_M:
+			wanted = typed  # else the centimetre rounding of the fields would drag it
+	var size: Vector3 = volume.size
 	if values.has("x") or values.has("y"):
 		var x: float = float(values.get("x", volume.size.x))
 		var z: float = float(values.get("z", x if volume.shape == LdShapes.CYLINDER else volume.size.z))
 		if volume.shape == LdShapes.ARC or volume.shape == LdShapes.CORRIDOR:
 			z = x
-		ask["size"] = {"x": x, "y": float(values.get("y", volume.size.y)), "z": z}
+		size = Vector3(x, float(values.get("y", volume.size.y)), z)
+		ask["size"] = {"x": size.x, "y": size.y, "z": size.z}
+	var turn: Vector3 = volume.rotation_degrees
 	if values.has("tilt_x") or values.has("tilt_z"):
-		var r: Vector3 = volume.rotation_degrees
-		ask["rot_deg"] = {"x": float(values.get("tilt_x", r.x)), "y": float(values.get("yaw", r.y)),
-				"z": float(values.get("tilt_z", r.z))}
+		turn = Vector3(float(values.get("tilt_x", turn.x)), float(values.get("yaw", turn.y)), float(values.get("tilt_z", turn.z)))
+		ask["rot_deg"] = {"x": turn.x, "y": turn.y, "z": turn.z}
 	elif values.has("yaw"):
-		ask["yaw_deg"] = float(values["yaw"])
+		turn.y = float(values["yaw"])
+		ask["yaw_deg"] = turn.y
 	if values.has("steps"):
 		ask["steps"] = int(values["steps"])
 	if values.has("wall"):
@@ -330,7 +404,30 @@ static func request(volume: LdVolume, values: Dictionary, colour: String, marker
 		ask["ceiling"] = ceiling
 	if values.has("label"):
 		ask["label"] = str(values["label"])
+	# The centre that keeps the pivot where it is wanted, in the box the new size makes, turned the new way.
+	var resized: bool = not size.is_equal_approx(volume.size)
+	var turned: bool = ask.has("rot_deg") or ask.has("yaw_deg")
+	var basis: Basis = frame.basis
+	if turned:
+		var plan_basis: Basis = volume.plan().basis if volume.plan() != null else Basis()
+		basis = plan_basis * Basis.from_euler(Vector3(deg_to_rad(turn.x), deg_to_rad(turn.y), deg_to_rad(turn.z)))
+	var centre: Vector3 = LdPivot.origin_for(wanted, basis, _box_with(volume, size, ask), at)
+	# A new size always says where: unsaid, the server would keep the foot whatever the pivot.
+	if resized or _gap(centre, frame.origin) > POS_TOLERANCE_M * 0.2:
+		ask["pos"] = {"x": centre.x, "y": centre.y, "z": centre.z}
 	return ask
+
+
+## The box [param volume] will fill (its own frame) once [param size] and what [param ask] changes of
+## its dimensions are applied.
+static func _box_with(volume: LdVolume, size: Vector3, ask: Dictionary) -> AABB:
+	if volume.kind != "":
+		return LdItems.bounds(volume.kind, size, ask.get("item", volume.item))
+	var extra: Dictionary = volume.extra()
+	for key in ["wall", "ceiling", "angle", "span"]:
+		if ask.has(key):
+			extra[key] = ask[key]
+	return LdShapes.bounds(volume.shape, LdShapes.clamp_size(volume.shape, size), int(ask.get("steps", volume.steps)), extra)
 
 
 ## [param keep_open] (Enter): the window stays, the cursor in its field with the value selected, to type
@@ -347,7 +444,7 @@ func _apply(keep_open: bool = false) -> void:
 			values[key] = (field as SpinBox).value
 		elif field is LineEdit:
 			values[key] = (field as LineEdit).text
-	_send.call(request(_target, values, _colour, _marker, _ceiling))
+	_send.call(request(_target, values, _colour, _marker, _ceiling, pivot))
 	if keep_open:
 		var focused := get_viewport().gui_get_focus_owner() as LineEdit
 		if focused != null:
@@ -465,8 +562,9 @@ func _ceiling_toggle() -> Control:
 	return chip
 
 
-## Redraw keeping what was typed (a colour, a marker or the ceiling was just picked).
-func _reopen() -> void:
+## Redraw keeping what was typed (a colour, a marker or the ceiling was just picked). [param keep_position]
+## off: the position fields are read again (the pivot changed, they are another point's).
+func _reopen(keep_position: bool = true) -> void:
 	var typed := {}
 	for key in _fields:
 		var field: Control = _fields[key]
@@ -482,8 +580,8 @@ func _reopen() -> void:
 		child.queue_free()
 	_fields.clear()
 	_fill(_target)
-	for key in typed:
-		if _fields.has(key):
+	for key: String in typed:
+		if _fields.has(key) and (keep_position or not key.begins_with("pos_")):
 			var field: Control = _fields[key]
 			if field is SpinBox:
 				(field as SpinBox).value = float(typed[key])
@@ -539,6 +637,10 @@ func _build() -> void:
 	_panel.add_child(column)
 	_title = _caption("", 15, SettingsStyle.ACTIVE_COLOR)
 	_title.uppercase = true
+	_title.mouse_filter = Control.MOUSE_FILTER_STOP
+	_title.mouse_default_cursor_shape = Control.CURSOR_MOVE
+	_title.tooltip_text = tr("%%LD_EDITOR_MOVE_TIP")
+	_title.gui_input.connect(_on_title_input)
 	column.add_child(_title)
 	_body = VBoxContainer.new()
 	_body.add_theme_constant_override("separation", 6)

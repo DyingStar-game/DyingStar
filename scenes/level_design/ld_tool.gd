@@ -6,8 +6,9 @@ extends Node
 ##                  opens its edit window (edit_requested, LdEditor); Shift + click adds it to the
 ##                  selection or takes it out, a click on nothing empties it. The selection carries the
 ##                  HANDLES (LdGizmo): press one, aim, let go — slide along an axis, push a face, turn
-##                  about an axis. Where the tool starts, and where the right click always brings it back
-##                  (a second one there empties the selection)
+##                  about an axis. They stand on the PIVOT (LdPivot) and follow the object's own axes or
+##                  the block's (L, gizmo_local). Where the tool starts, and where the right click always
+##                  brings it back (a second one there empties the selection)
 ##
 ## The functions below act on the whole SELECTION when the volume they are used on is part of it: carry
 ## the group, paint it, delete it (Del too), turn each of it (K).
@@ -134,6 +135,11 @@ var _gizmo_mesh: ImmediateMesh = null
 var _gizmo_material: StandardMaterial3D = null
 ## Off while the edit window is open: its fields, not the handles, take the clicks.
 var gizmo_enabled: bool = true
+## The handles follow the selected object's own axes (they turn with it), or — off — the block's, always
+## square. Toggled by L (toggle_gizmo_space), kept by LdPrefs.
+var gizmo_local: bool = true
+## The point of the selection the handles stand on and turn about (LdPivot): the edit window's.
+var pivot: Vector3i = LdPivot.DEFAULT
 ## This frame's eye and beam direction (block-local), for the clicks that start a drag or a stroke.
 var _eye: Vector3 = Vector3.ZERO
 var _dir: Vector3 = Vector3.FORWARD
@@ -158,6 +164,8 @@ const DASH_M := 0.25
 const GAP_M := 0.15
 ## A percement started on a wall: {start, normal (horizontal), part_frame, part_size, far}, or {}.
 var _wall_cut: Dictionary = {}
+## The plan the percement being stretched goes to (cut_plan), "" for the active one.
+var _cut_plan: String = ""
 ## How far (m) past each face of the wall a percement started on it reaches, so the hole goes through.
 const WALL_CUT_MARGIN_M := 0.05
 ## A volume's ghost is drawn this much (m) inside its true faces, so it never flickers against a wall it
@@ -168,6 +176,7 @@ const GHOST_INSET_M := 0.004
 func setup(player: Node3D, camera: Camera3D) -> void:
 	_player = player
 	_camera = camera
+	gizmo_local = LdPrefs.read("gizmo_local", true) == true
 	_line_material = StandardMaterial3D.new()
 	_line_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_line_material.vertex_color_use_as_albedo = true
@@ -290,6 +299,13 @@ func cycle_grid() -> void:
 	set_grid(GRIDS[(GRIDS.find(grid) + 1) % GRIDS.size()])
 
 
+## The handles along the object's own axes, or the block's (L).
+func toggle_gizmo_space() -> void:
+	gizmo_local = not gizmo_local
+	LdPrefs.write("gizmo_local", gizmo_local)
+	state_changed.emit()
+
+
 func set_tint(value: int) -> void:
 	tint = LdPalette.clamp_index(value)
 	state_changed.emit()
@@ -341,6 +357,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		go_neutral()
 	elif InputCombo.pressed(event, "ld_grid_cycle"):
 		cycle_grid()
+	elif InputCombo.pressed(event, "ld_gizmo_space"):
+		toggle_gizmo_space()
 	elif InputCombo.pressed(event, "ld_rotate"):
 		_rotate()
 	elif InputCombo.pressed(event, "ld_remove"):
@@ -532,7 +550,8 @@ func _place_click() -> void:
 	if not template.is_empty():
 		var t: Dictionary = template_placement()
 		if not t.is_empty():
-			var ask := {"action": "ld_place", "plan": active_plan, "shape": template["shape"],
+			var ask := {"action": "ld_place", "plan": _plan_of_cut(aimed_volume()) if template["cut"] else active_plan,
+					"shape": template["shape"],
 					"cut": template["cut"], "pos": _dict(t["centre"]), "size": _dict(template["size"]),
 					"yaw_deg": t["yaw_deg"], "tint": tint}
 			for key in template.get("extra", {}):
@@ -557,8 +576,14 @@ func _place_click() -> void:
 	if cut and not _wall_cut.is_empty():
 		var hole: Dictionary = wall_cut_volume()
 		if not hole.is_empty():
-			_send({"action": "ld_place", "plan": active_plan, "shape": LdShapes.BOX, "cut": true,
-					"pos": _dict(hole["centre"]), "size": _dict(hole["size"]), "yaw_deg": hole["yaw_deg"]})
+			var ask := {"action": "ld_place", "plan": str(_wall_cut.get("plan", active_plan)), "shape": wall_cut_shape(),
+					"cut": true,
+					"pos": _dict(hole["centre"]), "size": _dict(hole["size"])}
+			if hole.has("basis"):
+				ask["rot_deg"] = _dict(_turn_deg(hole["basis"]))
+			else:
+				ask["yaw_deg"] = hole["yaw_deg"]
+			_send(ask)
 		_wall_cut = {}
 		state_changed.emit()
 		return
@@ -566,7 +591,7 @@ func _place_click() -> void:
 			and absf((aim["normal"] as Vector3).y) < 0.3:
 		var n := Vector3((aim["normal"] as Vector3).x, 0.0, (aim["normal"] as Vector3).z).normalized()
 		_wall_cut = {"start": aim["point"], "normal": n, "part_frame": aim["part_transform"],
-				"part_size": aim["part_size"], "far": aim["point"]}
+				"part_size": aim["part_size"], "far": aim["point"], "plan": _plan_of_cut(aimed_volume())}
 		state_changed.emit()
 		return
 	match _gesture.stage:
@@ -574,13 +599,15 @@ func _place_click() -> void:
 			if aim.get("hit", false):
 				_gesture.shape = shape
 				_gesture.grid = grid
+				_gesture.inward = cut and aimed_volume() != null  # a percement digs into the volume it is begun on
+				_cut_plan = _plan_of_cut(aimed_volume()) if cut else ""
 				_gesture.begin(aim["point"], aim["normal"], surface_anchor())
 		LdGesture.Stage.BASE:
 			_gesture.stage = LdGesture.Stage.HEIGHT
 		LdGesture.Stage.HEIGHT:
 			var v: Dictionary = _gesture.volume()
 			var ask := {
-				"action": "ld_place", "plan": active_plan, "shape": shape, "cut": cut,
+				"action": "ld_place", "plan": _cut_plan if cut and _cut_plan != "" else active_plan, "shape": shape, "cut": cut,
 				"pos": _dict(v["centre"]), "size": _dict(v["size"]), "rot_deg": _dict(_turn_deg(v["basis"])), "tint": tint,
 			}
 			if item_kind != "":  # a stretched object: a gravity zone
@@ -593,6 +620,20 @@ func _place_click() -> void:
 			_send(ask)
 			_gesture.cancel()
 	state_changed.emit()
+
+
+## The plan a percement begun on [param target] goes to: see cut_plan.
+func _plan_of_cut(target: LdVolume) -> String:
+	var plan: LdPlan = target.plan() if target != null else null
+	return cut_plan(plan.uuid if plan != null else "", plan != null and editable(target), active_plan)
+
+
+## The plan a percement goes to: the one of the volume it was begun on ([param target_plan], "" on the bare
+## floor) — it cuts only the volumes of its own plan, so in the active plan it cut nothing of a wall of
+## another one (seen in game, 2026-12-03) — unless we may not edit that plan; then, as for anything else,
+## [param active] (the server's choice when ""). Pure, for the tests.
+static func cut_plan(target_plan: String, may_edit: bool, active: String) -> String:
+	return target_plan if target_plan != "" and may_edit else active
 
 
 ## The frame of the face the beam is on, for the cells of a placement (LdGesture's anchor): the aimed
@@ -613,10 +654,19 @@ func wall_cut_active() -> bool:
 	return not _wall_cut.is_empty()
 
 
-## The percement started on a wall, to where the beam meets that wall's plane now: see wall_cut_at.
+## The shape of a percement drawn on a wall: round with the cylinder in hand, a box otherwise.
+func wall_cut_shape() -> String:
+	return LdShapes.CYLINDER if shape == LdShapes.CYLINDER else LdShapes.BOX
+
+
+## The percement started on a wall, to where the beam meets that wall's plane now: see wall_cut_at and
+## wall_round_cut_at.
 func wall_cut_volume() -> Dictionary:
 	if _wall_cut.is_empty():
 		return {}
+	if wall_cut_shape() == LdShapes.CYLINDER:
+		return wall_round_cut_at(_wall_cut["start"], _wall_cut["far"], _wall_cut["normal"], _wall_cut["part_frame"],
+				_wall_cut["part_size"], grid)
 	return wall_cut_at(_wall_cut["start"], _wall_cut["far"], _wall_cut["normal"], _wall_cut["part_frame"],
 			_wall_cut["part_size"], grid)
 
@@ -638,6 +688,34 @@ static func wall_cut_at(start: Vector3, far: Vector3, normal: Vector3, part_fram
 	var x1: float = (maxi(i0, i1) + 1) * step
 	var y0: float = mini(j0, j1) * step
 	var y1: float = (maxi(j0, j1) + 1) * step
+	var through: Vector2 = _wall_span(part_frame, part_size, n)
+	var centre: Vector3 = along * ((x0 + x1) * 0.5) + n * ((through.x + through.y) * 0.5) + Vector3(0.0, (y0 + y1) * 0.5, 0.0)
+	return {"centre": centre, "size": Vector3(x1 - x0, y1 - y0, through.y - through.x + WALL_CUT_MARGIN_M * 2.0),
+			"yaw_deg": fposmod(rad_to_deg(atan2(n.x, n.z)), 360.0)}
+
+
+## A ROUND percement drawn on a wall (a porthole, a pipe's way through): a cylinder lying across the wall,
+## centred on the cell holding [param start], its radius reaching the cell holding [param far] (as a
+## column grows on the floor, LdGesture), and THROUGH the wall like wall_cut_at's. {centre, size (its
+## diameter, its length through the wall, its diameter), basis (its own Y out of the wall)}. Pure, for the
+## tests.
+static func wall_round_cut_at(start: Vector3, far: Vector3, normal: Vector3, part_frame: Transform3D, part_size: Vector3,
+		step: float) -> Dictionary:
+	var n: Vector3 = Vector3(normal.x, 0.0, normal.z).normalized()
+	var along := Vector3(-n.z, 0.0, n.x)
+	var i0: int = floori(start.dot(along) / step)
+	var j0: int = floori(start.y / step)
+	var reach: int = maxi(absi(floori(far.dot(along) / step) - i0), absi(floori(far.y / step) - j0))
+	var diameter: float = (reach + 0.5) * step * 2.0
+	var through: Vector2 = _wall_span(part_frame, part_size, n)
+	var centre: Vector3 = along * ((i0 + 0.5) * step) + n * ((through.x + through.y) * 0.5) + Vector3(0.0, (j0 + 0.5) * step, 0.0)
+	return {"centre": centre, "size": Vector3(diameter, through.y - through.x + WALL_CUT_MARGIN_M * 2.0, diameter),
+			"basis": Basis(along, n, along.cross(n))}
+
+
+## Where a wall's part ([param part_size], placed by [param part_frame]) begins and ends along [param n]
+## (out of its face): (near, far), block-local metres.
+static func _wall_span(part_frame: Transform3D, part_size: Vector3, n: Vector3) -> Vector2:
 	var h: Vector3 = part_size * 0.5
 	var lo: float = INF
 	var hi: float = -INF
@@ -645,9 +723,7 @@ static func wall_cut_at(start: Vector3, far: Vector3, normal: Vector3, part_fram
 		var c: Vector3 = part_frame * Vector3(h.x if i & 1 else -h.x, h.y if i & 2 else -h.y, h.z if i & 4 else -h.z)
 		lo = minf(lo, c.dot(n))
 		hi = maxf(hi, c.dot(n))
-	var centre: Vector3 = along * ((x0 + x1) * 0.5) + n * ((lo + hi) * 0.5) + Vector3(0.0, (y0 + y1) * 0.5, 0.0)
-	return {"centre": centre, "size": Vector3(x1 - x0, y1 - y0, hi - lo + WALL_CUT_MARGIN_M * 2.0),
-			"yaw_deg": fposmod(rad_to_deg(atan2(n.x, n.z)), 360.0)}
+	return Vector2(lo, hi)
 
 
 ## Where the object would go now ({centre, size, yaw_deg, item}), or {}: see place_item_at.
@@ -907,7 +983,7 @@ func _update_place(origin: Vector3, dir: Vector3) -> void:
 			if t > 0.0:
 				_wall_cut["far"] = origin + dir * t
 		_show_cell({})
-		_show_ghost(wall_cut_volume())
+		_show_ghost(wall_cut_volume(), wall_cut_shape())
 		return
 	match _gesture.stage:
 		LdGesture.Stage.IDLE:
@@ -917,7 +993,7 @@ func _update_place(origin: Vector3, dir: Vector3) -> void:
 		LdGesture.Stage.BASE:
 			_show_cell({})
 			_gesture.stretch_base(origin, dir)
-			_gesture.height = _gesture.out_sign * grid
+			_gesture.height = _gesture.default_height()
 			_show_ghost(_gesture.volume(), shape)
 		LdGesture.Stage.HEIGHT:
 			_gesture.stretch_height(origin, dir)
@@ -1156,6 +1232,8 @@ func _show_ghost(v: Dictionary, ghost_shape: String = LdShapes.BOX, extra: Dicti
 			child.queue_free()
 		var colour: Color = LdGeometry.CUTTER_COLOUR if cut else MODE_COLOURS[mode]
 		_ghost_material.albedo_color = Color(colour.r, colour.g, colour.b, 0.28)
+		# A percement is drawn INTO a volume: its ghost shows through it, or nothing of it is seen from above.
+		_ghost_material.no_depth_test = cut
 		var inset: Vector3 = (size - Vector3.ONE * GHOST_INSET_M * 2.0).max(Vector3.ONE * GHOST_INSET_M)
 		LdGeometry.add_meshes(_ghost, LdShapes.parts(ghost_shape, inset, 0, extra), _ghost_material, Callable(), false)
 	_ghost.visible = true
@@ -1210,6 +1288,7 @@ func _show_prefab_ghost(at: Dictionary) -> void:
 			child.queue_free()
 		var colour: Color = MODE_COLOURS[Mode.PLACE]
 		_ghost_material.albedo_color = Color(colour.r, colour.g, colour.b, 0.28)
+		_ghost_material.no_depth_test = false
 		for item: Dictionary in LdPrefab.placed(prefab.items, Vector3.ZERO, 0.0):
 			var f: Dictionary = item["fields"]
 			var holder := Node3D.new()
@@ -1287,17 +1366,31 @@ static func scalable(volume: LdVolume) -> bool:
 	return volume.kind == "" or volume.kind == LdItems.GRAVITY
 
 
-## Where the handles stand for [param targets]: one volume's centre and axes, or several's middle and the
-## block's axes. {pivot, basis, can_scale}.
+## Where the handles stand for [param targets]: see gizmo_frame.
 func _gizmo_frame(targets: Array[LdVolume]) -> Dictionary:
-	if targets.size() == 1:
-		var f: Transform3D = _block_frame(targets[0])
-		return {"pivot": f * targets[0].bounds().get_center(), "basis": f.basis.orthonormalized(),
-				"can_scale": scalable(targets[0])}
-	var sum := Vector3.ZERO
+	var frames: Array = []
+	var boxes: Array = []
 	for v in targets:
-		sum += _block_frame(v) * v.bounds().get_center()
-	return {"pivot": sum / targets.size(), "basis": Basis(), "can_scale": false}
+		frames.append(_block_frame(v))
+		boxes.append(v.bounds())
+	return gizmo_frame(frames, boxes, pivot, gizmo_local, scalable(targets[0]))
+
+
+## Where the handles stand for volumes placed by [param frames] (block-local) and filling [param boxes]
+## (each in its own frame): {pivot, basis, can_scale}. One volume: on its [param at] (LdPivot); several:
+## on that point of the box around them all. Along the first one's own axes when [param local], the
+## block's otherwise. A face is pushed only on a single volume ([param scalable_one]) whose axes the
+## handles follow. Pure, for the tests.
+static func gizmo_frame(frames: Array, boxes: Array, at: Vector3i, local: bool, scalable_one: bool) -> Dictionary:
+	var own: Basis = (frames[0] as Transform3D).basis.orthonormalized()
+	var axes: Basis = own if local else Basis()
+	if frames.size() == 1:
+		return {"pivot": LdPivot.point(frames[0], boxes[0], at), "basis": axes,
+				"can_scale": scalable_one and (local or own.is_equal_approx(Basis()))}
+	var around: AABB = (frames[0] as Transform3D) * (boxes[0] as AABB)
+	for i in range(1, frames.size()):
+		around = around.merge((frames[i] as Transform3D) * (boxes[i] as AABB))
+	return {"pivot": LdPivot.in_box(around, at), "basis": axes, "can_scale": false}
 
 
 func _update_gizmo(origin: Vector3, dir: Vector3) -> void:

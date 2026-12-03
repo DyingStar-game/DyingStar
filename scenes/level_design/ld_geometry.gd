@@ -30,6 +30,8 @@ const CUT_PROBE_TURNS := 8
 const CUT_PROBE_HEIGHTS: Array[float] = [0.0, 0.8, -0.8]
 ## How far (m) a percement's own ghost is drawn past its faces, for the same reason against the walls.
 const CUTTER_GHOST_MARGIN_M := 0.01
+## How many straight lines draw a round outline's rim (a multiple of four).
+const OUTLINE_TURNS := 32
 
 static var _box_meshes: Dictionary = {}
 ## Palette index -> the grid material of that colour (grid_material).
@@ -84,7 +86,19 @@ static func add_outline(parent: Node3D, parts: Array[Dictionary], colour: Color)
 		var size: Vector3 = part["size"]
 		var frame: Transform3D = LdShapes.part_frame(part)
 		var corners: PackedVector3Array = LdShapes.wedge_points(size) if str(part["kind"]) == "wedge" else PackedVector3Array()
-		if corners.is_empty():
+		if str(part["kind"]) == LdShapes.CYLINDER:
+			# A round one: its two rims, and four lines down its side.
+			var r: float = size.x * 0.5
+			for i in OUTLINE_TURNS:
+				var a := Vector3(cos(TAU * i / OUTLINE_TURNS) * r, 0.0, sin(TAU * i / OUTLINE_TURNS) * r)
+				var b := Vector3(cos(TAU * (i + 1) / OUTLINE_TURNS) * r, 0.0, sin(TAU * (i + 1) / OUTLINE_TURNS) * r)
+				for y: float in [-size.y * 0.5, size.y * 0.5]:
+					points.append(frame * (a + Vector3(0.0, y, 0.0)))
+					points.append(frame * (b + Vector3(0.0, y, 0.0)))
+				if i % (OUTLINE_TURNS / 4) == 0:
+					points.append(frame * (a - Vector3(0.0, size.y * 0.5, 0.0)))
+					points.append(frame * (a + Vector3(0.0, size.y * 0.5, 0.0)))
+		elif corners.is_empty():
 			var h := size * 0.5
 			for i in 8:
 				corners.append(Vector3(h.x if i & 1 else -h.x, h.y if i & 2 else -h.y, h.z if i & 4 else -h.z))

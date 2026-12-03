@@ -281,15 +281,87 @@ func test_a_volume_deleted_while_selected_leaves_the_tool_alone() -> void:
 	kept.free()
 
 
-func test_the_edit_window_moves_a_thing_only_when_its_position_changed() -> void:
+func _pos_of(ask: Dictionary) -> Vector3:
+	return LdRules._vec(ask.get("pos")) if ask.has("pos") else Vector3.INF
+
+
+## The edit window reads and types a thing's position at its PIVOT, and that point stays put when a size
+## or a turn is typed: the request carries the centre that does it.
+func test_the_edit_window_holds_the_thing_by_its_pivot() -> void:
 	var box := LdVolume.new()
 	box.uuid = "box-1"
-	box.position = Vector3(3.004, 1.5, -2.0)
-	var same: Dictionary = LdEditor.request(box, {"pos_x": 3.0, "pos_y": 1.5, "pos_z": -2.0, "y": 4.0}, "", "", false)
-	assert_false(same.has("pos"), "the centimetre rounding of the fields is no move: a new height keeps its foot")
-	var moved: Dictionary = LdEditor.request(box, {"pos_x": 10.25, "pos_y": 1.5, "pos_z": -2.0}, "", "", false)
-	assert_eq(moved["pos"], {"x": 10.25, "y": 1.5, "z": -2.0})
+	box.position = Vector3(3.004, 1.5, -2.0)  # a 1 m cube: its foot at 1 m, its top at 2 m
+	var bottom := Vector3i(0, -1, 0)
+	assert_almost_eq(LdEditor.pivot_position(box, bottom).distance_to(Vector3(3.004, 1.0, -2.0)), 0.0, 1e-6)
+	var untouched: Dictionary = LdEditor.request(box, {"pos_x": 3.0, "pos_y": 1.0, "pos_z": -2.0}, "", "", false, bottom)
+	assert_false(untouched.has("pos"), "the centimetre rounding of the fields is no move")
+	var taller: Dictionary = LdEditor.request(box, {"pos_x": 3.0, "pos_y": 1.0, "pos_z": -2.0, "y": 4.0}, "", "", false, bottom)
+	assert_almost_eq(_pos_of(taller).distance_to(Vector3(3.004, 3.0, -2.0)), 0.0, 1e-6, "from the bottom: it keeps its foot")
+	var hung: Dictionary = LdEditor.request(box, {"y": 4.0}, "", "", false, Vector3i(0, 1, 0))
+	assert_almost_eq(_pos_of(hung).y, 0.0, 1e-6, "from the top: it grows downwards")
+	var centred: Dictionary = LdEditor.request(box, {"y": 4.0}, "", "", false, LdPivot.CENTRE)
+	assert_almost_eq(_pos_of(centred).y, 1.5, 1e-6, "from the centre: said all the same, or the server would keep its foot")
+	var moved: Dictionary = LdEditor.request(box, {"pos_x": 10.25, "pos_y": 1.0, "pos_z": -2.0}, "", "", false, bottom)
+	assert_almost_eq(_pos_of(moved).distance_to(Vector3(10.25, 1.5, -2.0)), 0.0, 1e-6, "typed: the pivot goes there")
+	# A door 2 m wide hinged on its left side (-X): turned a quarter, the hinge has not moved.
+	box.size = Vector3(2, 1, 1)
+	var left := Vector3i(-1, 0, 0)
+	var hinge: Vector3 = LdEditor.pivot_position(box, left)
+	var swung: Dictionary = LdEditor.request(box, {"yaw": 90.0}, "", "", false, left)
+	var after := Transform3D(Basis(Vector3.UP, PI * 0.5), _pos_of(swung))
+	assert_almost_eq(LdPivot.point(after, box.bounds(), left).distance_to(hinge), 0.0, 1e-5)
+	assert_gt(_pos_of(swung).distance_to(box.position), 0.5, "its centre swung round the hinge")
 	box.free()
+
+
+func test_a_pivot_is_a_point_of_the_box() -> void:
+	var box := AABB(Vector3(-1, -2, -3), Vector3(2, 4, 6))
+	assert_eq(LdPivot.in_box(box, LdPivot.CENTRE), Vector3.ZERO)
+	assert_eq(LdPivot.in_box(box, LdPivot.BOTTOM), Vector3(0, -2, 0))
+	assert_eq(LdPivot.in_box(box, Vector3i(0, 0, 1)), Vector3(0, 0, 3))
+	assert_eq(LdPivot.DEFAULT, LdPivot.CENTRE, "a level designer starts on the centre")
+	assert_eq(LdPivot.valid(Vector3i(1, 1, 1)), LdPivot.DEFAULT, "only the ones offered")
+	assert_eq(LdPivot.valid("bottom"), LdPivot.DEFAULT)
+	assert_eq(LdPivot.valid(Vector3i(1, 0, 0)), Vector3i(1, 0, 0))
+	var frame := Transform3D(Basis(Vector3.UP, 0.7), Vector3(5, 1, 2))
+	var at: Vector3 = LdPivot.point(frame, box, Vector3i(-1, 0, 0))
+	assert_almost_eq(LdPivot.origin_for(at, frame.basis, box, Vector3i(-1, 0, 0)).distance_to(frame.origin), 0.0, 1e-6)
+	for spec: Array in LdPivot.ALL:
+		assert_eq(LdPivot.name_key(spec[0]), spec[1])
+
+
+## The handles stand on the pivot, along the object's own axes or the block's.
+func test_the_handles_follow_the_object_or_the_block() -> void:
+	var turned := Transform3D(Basis(Vector3.UP, deg_to_rad(30.0)), Vector3(4, 1, 0))
+	var box: AABB = LdShapes.local_aabb(Vector3(2, 2, 2))
+	var own: Dictionary = LdTool.gizmo_frame([turned], [box], LdPivot.BOTTOM, true, true)
+	assert_almost_eq((own["pivot"] as Vector3).distance_to(Vector3(4, 0, 0)), 0.0, 1e-6, "on its foot")
+	assert_true((own["basis"] as Basis).is_equal_approx(turned.basis), "its own axes")
+	assert_true(own["can_scale"])
+	var block: Dictionary = LdTool.gizmo_frame([turned], [box], LdPivot.CENTRE, false, true)
+	assert_true((block["basis"] as Basis).is_equal_approx(Basis()), "the block's axes")
+	assert_false(block["can_scale"], "a face is not pushed along an axis that is not the volume's")
+	var square: Dictionary = LdTool.gizmo_frame([Transform3D(Basis(), Vector3.ZERO)], [box], LdPivot.CENTRE, false, true)
+	assert_true(square["can_scale"], "unless the two are the same")
+	var far := Transform3D(Basis(), Vector3(10, 3, 0))
+	var both: Dictionary = LdTool.gizmo_frame([Transform3D(Basis(), Vector3(0, 1, 0)), far], [box, box], LdPivot.BOTTOM, false, true)
+	assert_almost_eq((both["pivot"] as Vector3).distance_to(Vector3(5, 0, 0)), 0.0, 1e-6, "several: under the box around them")
+	assert_false(both["can_scale"])
+
+
+## A round percement on a wall: a cylinder lying across it, from the first cell's middle.
+func test_a_round_percement_on_a_wall_goes_through_it() -> void:
+	var wall := Transform3D(Basis(), Vector3(0, 1.5, 0))  # 6 x 3 x 0.3, its faces at z = +-0.15
+	var hole: Dictionary = LdTool.wall_round_cut_at(Vector3(0.2, 1.3, 0.15), Vector3(1.2, 1.4, 0.15), Vector3.BACK, wall,
+			Vector3(6, 3, 0.3), 0.5)
+	var size: Vector3 = hole["size"]
+	assert_almost_eq(size.x, 2.5, 1e-6, "two cells away: a radius of two cells and a half")
+	assert_almost_eq(size.z, size.x, 1e-6, "round")
+	assert_almost_eq(size.y, 0.3 + 2.0 * LdTool.WALL_CUT_MARGIN_M, 1e-6, "through the wall, and a little more")
+	assert_almost_eq((hole["centre"] as Vector3).distance_to(Vector3(0.25, 1.25, 0.0)), 0.0, 1e-6, "the first cell's middle, in the wall")
+	var axis: Vector3 = (hole["basis"] as Basis).y
+	assert_almost_eq(absf(axis.dot(Vector3.BACK)), 1.0, 1e-6, "its axis goes through the wall")
+	assert_almost_eq((hole["basis"] as Basis).determinant(), 1.0, 1e-6, "a turn, not a mirror")
 
 
 func test_the_bare_grid_is_the_floor_grey() -> void:
@@ -360,6 +432,7 @@ func test_enter_applies_and_keeps_the_edit_window_open() -> void:
 	var sent: Array = []
 	var editor: LdEditor = LdEditor.new().setup(func(r: Dictionary) -> void: sent.append(r), func(_v) -> bool: return true)
 	add_child_autofree(editor)
+	editor.pivot = LdPivot.CENTRE  # whatever the level designer of this PC kept (LdPrefs)
 	var box: LdVolume = autofree(LdVolume.new())
 	box.uuid = "box-2"
 	box.size = Vector3(1.0, 1.0, 1.0)
