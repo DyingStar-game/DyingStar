@@ -159,9 +159,14 @@ def _sky_world(light: dict) -> bpy.types.World:
     background = tree.nodes.new("ShaderNodeBackground")
     output = tree.nodes.new("ShaderNodeOutputWorld")
     tree.links.new(coords.outputs["Generated"], split.inputs[0])
-    # Blender reads (x, y, z) where Godot's panorama reads (y, x, z): the two run opposite ways round.
-    tree.links.new(split.outputs["Y"], join.inputs["X"])
-    tree.links.new(split.outputs["X"], join.inputs["Y"])
+    # Godot's panorama is read at (-y, -x, z) of Blender's direction: the two run opposite ways round and
+    # start half a turn apart. Checked by rendering the world toward the sun lamp and away from it.
+    for source, target in (("Y", "X"), ("X", "Y")):
+        negate = tree.nodes.new("ShaderNodeMath")
+        negate.operation = "MULTIPLY"
+        negate.inputs[1].default_value = -1.0
+        tree.links.new(split.outputs[source], negate.inputs[0])
+        tree.links.new(negate.outputs[0], join.inputs[target])
     if _PANORAMA_FLIP_VERTICAL:
         flip = tree.nodes.new("ShaderNodeMath")
         flip.operation = "MULTIPLY"
