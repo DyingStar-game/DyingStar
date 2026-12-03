@@ -27,7 +27,8 @@
 				"angle",
 				"span",
 				"kind",
-				"item"
+				"item",
+				"group"
 			]
 		}
 	]

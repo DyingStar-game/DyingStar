@@ -23,10 +23,11 @@ Tout est répliqué par Horizon et survit aux redémarrages.
 | **Re-clic** sur la sélection | Fenêtre d'édition : position au cm (coordonnées du bloc, celles de la carte), tailles, cap et inclinaisons, murs, lumière… Entrée applique et garde la fenêtre (pour essayer une autre valeur), « Appliquer » applique et ferme, Échap ferme. Flèches et molette d'un champ : son pas, ×10 avec Ctrl, ×100 avec Maj (1 cm, 10 cm, 1 m). **Pivot** (centre, bas, haut, gauche, droite, avant, arrière) : le point que montrent X / Y / Z, et qui reste fixe quand on tape une taille ou une rotation (centre par défaut ; bas : un volume grandi garde son pied ; gauche : une porte tourne sur son bord). La fenêtre se **déplace** en glissant son titre et revient là où on l'a laissée (double-clic sur le titre : retour près du viseur) |
 | **Poignées** (maintenir, viser, relâcher) | Flèche : glisser sur l'axe · cube : pousser / tirer cette face · anneau : tourner (pas de 15°, Maj : au degré). Elles se tiennent sur le pivot choisi dans la fenêtre d'édition |
 | **L** | Poignées selon les axes de l'objet (elles tournent avec lui) ou ceux du bloc (toujours droits) ; rappelé dans la barre du bas |
-| **Maj + clic** | Ajouter / retirer de la sélection multiple (les poignées agissent sur tout le groupe) |
+| **Maj + clic** | Ajouter / retirer de la sélection multiple (les poignées agissent sur toute la sélection) |
+| **Ctrl + G** / **Ctrl + Maj + G** | **Grouper** la sélection / la dégrouper (aussi dans le panneau, « Sélection »). Un clic sur un volume d'un groupe les prend tous ; un 2ᵉ clic sur l'un d'eux le prend seul (un 3ᵉ ouvre sa fenêtre). Déplacer, tourner, peindre, supprimer, répéter agissent sur tout le groupe. Un prefab posé arrive groupé ; la copie d'un groupe (répéter, dupliquer un plan, export / import) est un nouveau groupe. Partagé entre level designers, annulable par Ctrl + Z |
 | **Clic droit** | Revenir au neutre ; encore une fois : vider la sélection |
 | **J** | Grille 1 m / 50 / 25 / 10 / 1 cm |
-| **K** | Tourner le volume visé |
+| **K** | Tourner le volume visé (une sélection ou un groupe tournent ensemble, autour de leur milieu) |
 | **Ctrl + molette** (en Déplacer) | Éloigner / rapprocher le volume porté |
 | **Suppr** | Supprimer la cible (ou la sélection) |
 | **Ctrl + Z** | Annuler sa dernière action |

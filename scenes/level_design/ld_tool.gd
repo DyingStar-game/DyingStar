@@ -11,7 +11,11 @@ extends Node
 ##                  brings it back (a second one there empties the selection)
 ##
 ## The functions below act on the whole SELECTION when the volume they are used on is part of it: carry
-## the group, paint it, delete it (Del too), turn each of it (K).
+## it, paint it, delete it (Del too), turn it (K: several turn together, about their middle).
+##
+## Volumes can be GROUPED (Ctrl+G; Ctrl+Shift+G takes them apart; a prefab is put down as one group): a
+## click on one of a group selects them all, a second click on one of them takes it alone (and a third
+## opens its window); used on a volume that is not selected, a function acts on its whole group.
 ##   PLACE  green   click, stretch the base, click, stretch the height, click (LdGesture)
 ##   MOVE   blue    click a volume, carry it, click to drop it; Ctrl + wheel sends it further / nearer;
 ##                  K turns the aimed volume
@@ -359,6 +363,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		cycle_grid()
 	elif InputCombo.pressed(event, "ld_gizmo_space"):
 		toggle_gizmo_space()
+	elif InputCombo.pressed(event, "ld_ungroup"):
+		ungroup_selection()
+	elif InputCombo.pressed(event, "ld_group"):
+		group_selection()
 	elif InputCombo.pressed(event, "ld_rotate"):
 		_rotate()
 	elif InputCombo.pressed(event, "ld_remove"):
@@ -441,8 +449,7 @@ func _primary() -> void:
 			elif target != null and selection.size() == 1 and selection[0] == target:
 				edit_requested.emit(target)  # clicked again: its edit window
 			elif target != null:
-				selection.clear()
-				selection.append(target)
+				selection = picked(selection, target, group_of(target))
 				state_changed.emit()
 			elif not selection.is_empty():
 				selection.clear()
@@ -482,25 +489,85 @@ func go_neutral() -> void:
 	state_changed.emit()
 
 
-## Add [param volume] to the selection, or take it out.
+## Add [param volume] — with its whole group — to the selection, or take it out.
 func toggle_selected(volume: LdVolume) -> void:
+	var with: Array[LdVolume] = group_of(volume)
 	if selection.has(volume):
-		selection.erase(volume)
+		for v in with:
+			selection.erase(v)
 	else:
-		selection.append(volume)
+		for v in with:
+			if not selection.has(v):
+				selection.append(v)
 	state_changed.emit()
 
 
 ## The volumes an action on [param target] concerns: the whole selection when the target is part of it,
-## the target alone otherwise.
+## its whole group otherwise (itself alone when it has none).
 func concerned(target: LdVolume) -> Array[LdVolume]:
 	_prune_selection()
 	if target != null and selection.has(target):
 		return selection.duplicate()
-	var one: Array[LdVolume] = []
-	if target != null:
-		one.append(target)
-	return one
+	return group_of(target)
+
+
+## The volumes that go with [param volume]: its group's, among those of the shown plans, or itself alone.
+func group_of(volume: LdVolume) -> Array[LdVolume]:
+	return group_members(volume, _volumes)
+
+
+## [param volume] and the volumes of [param all] sharing its group; itself alone when it has none ([] for
+## null). Pure, for the tests.
+static func group_members(volume: LdVolume, all: Array) -> Array[LdVolume]:
+	var out: Array[LdVolume] = []
+	if volume == null:
+		return out
+	out.append(volume)
+	if volume.group == "":
+		return out
+	for other in all:
+		if is_instance_valid(other) and other != volume and (other as LdVolume).group == volume.group:
+			out.append(other as LdVolume)
+	return out
+
+
+## What a plain click on [param target] selects, from [param current]: its group ([param with], itself
+## included) — or, when its group is exactly what is selected already, itself alone: the way into a group.
+## Pure, for the tests.
+static func picked(current: Array, target: LdVolume, with: Array) -> Array[LdVolume]:
+	var out: Array[LdVolume] = []
+	var same: bool = with.size() > 1 and current.size() == with.size() and with.all(func(v) -> bool: return current.has(v))
+	if same:
+		out.append(target)
+	else:
+		out.assign(with)
+	return out
+
+
+## The group every selected volume shares, or "" (none selected, some ungrouped, or more than one group).
+func selection_group() -> String:
+	_prune_selection()
+	var id: String = selection[0].group if not selection.is_empty() else ""
+	for v in selection:
+		if v.group != id:
+			return ""
+	return id
+
+
+## Ctrl+G: the selected volumes we may edit become one group (two at least).
+func group_selection() -> void:
+	_prune_selection()
+	var targets: Array = selection.filter(editable)
+	if targets.size() >= 2:
+		_send({"action": "ld_group", "targets": targets.map(func(v: LdVolume) -> String: return v.uuid)})
+
+
+## Ctrl+Shift+G: the selected volumes leave their groups.
+func ungroup_selection() -> void:
+	_prune_selection()
+	var targets: Array = selection.filter(func(v: LdVolume) -> bool: return v.group != "" and editable(v))
+	if not targets.is_empty():
+		_send({"action": "ld_ungroup", "targets": targets.map(func(v: LdVolume) -> String: return v.uuid)})
 
 
 ## Drop from the selection what is gone (deleted by us or a colleague, its plan hidden...). The lambda's
@@ -916,12 +983,35 @@ func repeat(count: int, step: Vector3) -> void:
 func _rotate() -> void:
 	if mode == Mode.MOVE:
 		var edits: Array = []
-		for v: LdVolume in concerned(aimed_volume()).filter(editable):
-			edits.append({"target": v.uuid, "yaw_deg": v.yaw_deg() + YAW_STEP_DEG})
+		var targets: Array = concerned(aimed_volume()).filter(editable)
+		if targets.size() == 1:
+			edits.append({"target": (targets[0] as LdVolume).uuid, "yaw_deg": (targets[0] as LdVolume).yaw_deg() + YAW_STEP_DEG})
+		elif targets.size() > 1:
+			# Several go round together, about the middle of the box around them: a group keeps its shape.
+			var frames: Array = targets.map(func(v: LdVolume) -> Transform3D: return _block_frame(v))
+			var around: AABB = (frames[0] as Transform3D) * (targets[0] as LdVolume).bounds()
+			for i in range(1, targets.size()):
+				around = around.merge((frames[i] as Transform3D) * (targets[i] as LdVolume).bounds())
+			var turned: Array = turned_about(frames, around.get_center(), deg_to_rad(YAW_STEP_DEG))
+			for i in targets.size():
+				var v: LdVolume = targets[i]
+				var edit: Dictionary = drag_edit(v.uuid, v.plan().transform, frames[i], v.size, turned[i], v.size)
+				if not edit.is_empty():
+					edits.append(edit)
 		_send_edits(edits)
 		return
 	yaw_deg = fposmod(yaw_deg + YAW_STEP_DEG, 360.0)
 	state_changed.emit()
+
+
+## [param frames] (block-local) turned by [param angle] (rad) about the vertical through [param middle]:
+## each goes round that point and turns with it. Pure, for the tests.
+static func turned_about(frames: Array, middle: Vector3, angle: float) -> Array:
+	var turn := Basis(Vector3.UP, angle)
+	var out: Array = []
+	for f: Transform3D in frames:
+		out.append(Transform3D(turn * f.basis, middle + turn * (f.origin - middle)))
+	return out
 
 
 ## Ctrl + wheel in MOVE, while a volume is carried: it goes further away ([param sign] 1) or nearer
@@ -1165,6 +1255,12 @@ func _draw() -> void:
 		var shift := Transform3D(Basis(), (_grab_pos - _grab_from) if carried else Vector3.ZERO)
 		_outline(_lines_mesh, shift * _block_frame(v), v.bounds(),
 				Color(SELECTION_COLOUR, 0.35) if dragged.has(v) else SELECTION_COLOUR)
+	if is_instance_valid(_grabbed) and not carried:
+		# A group carried by one of its volumes, not selected: the others follow, outlined.
+		for v in group_of(_grabbed):
+			if v != _grabbed:
+				_outline(_lines_mesh, Transform3D(Basis(), _grab_pos - _grab_from) * _block_frame(v), v.bounds(),
+						MODE_COLOURS[Mode.MOVE])
 	_draw_gizmo()
 	_draw_circuits(target)
 	if _drawing and _stroke.size() >= 2:
@@ -1187,6 +1283,10 @@ func _draw() -> void:
 	if target != null and mode != Mode.PLACE and mode != Mode.MEASURE and mode != Mode.DRAW and _grabbed == null \
 			and _drag.is_empty():
 		_outline(_lines_mesh, _block_frame(target), target.bounds(), beam_colour)
+		# The rest of its group, fainter: what the click or the function would take with it.
+		for v in group_of(target):
+			if v != target and not selection.has(v):
+				_outline(_lines_mesh, _block_frame(v), v.bounds(), Color(beam_colour, beam_colour.a * 0.45))
 	if not _drag.is_empty() and _dims != null:
 		# A handle's drag says how far, how big or how much it turned, by the pivot.
 		_dims.visible = true
