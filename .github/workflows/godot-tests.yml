@@ -286,6 +286,11 @@ jobs:
       - name: Credits generator unit tests
         run: python3 test/unit/test_generate_credits_py.py
 
+      # The check that refuses a change to a Validated asset (asset-reviews.yml): which files a branch
+      # changes and what it answers when the service is down. No network: a local server stands in.
+      - name: Validated assets check unit tests
+        run: python3 test/unit/test_check_validated_assets_py.py
+
       # The planet exporter: its geometry and pack format, and its pure-Python HEALPix (the one used
       # without healpy, as here); the QGIS road tools' terrain grid, profile twin and route search.
       # numpy, and scipy for the route search (its Dijkstra).

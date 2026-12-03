@@ -52,6 +52,12 @@ for every change, not the state of a feature.
   lets a level designer put down). Never edit it by hand; `.github/workflows/ld-catalog.yml` rewrites it
   on a pull request that touches a model, `--check` tells whether it is current.
 
+- **A Validated asset is not changed.** The Asset TurnTable's decisions live in the Discord forum of
+  asset reviews (one post per asset, its status the post's tag), written through service-social.
+  `.github/workflows/asset-reviews.yml` fails a pull request that modifies or renames a model or scene
+  whose post is Validated: have it reopened first (Pending or To fix in the TurnTable, or its tag in
+  Discord). `python3 tools/check_validated_assets.py --since origin/develop` checks the same locally.
+
 - **A machine's CSG blockout is drawn from a baked mesh.** Godot works CSG booleans out for every
   instance, at instantiation, on client and server (a garage cost ~90 ms). The scenes in
   `CsgBake.SCENES` (`scenes/common/csg_bake.gd`) keep their CSG for editing; their meshes are baked
