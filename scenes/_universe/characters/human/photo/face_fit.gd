@@ -136,7 +136,8 @@ static func model(look: CharacterAppearance) -> Dictionary:
 	plain.modifiers = {}
 	var order: HumanBuilder.Order = HumanBuilder.order_for(plain, false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
-	var stature: float = order.stature
+	# The scale of the body the look is worn with, its sliders counted: they change its height.
+	var stature: float = HumanBuilder.stature_of(HumanBuilder.order_for(look, false))
 	var base: PackedVector3Array = data.landmarks(points)
 	for i in base.size():
 		base[i] *= stature
@@ -351,7 +352,7 @@ static func fit_profile(look: CharacterAppearance, profile: Dictionary) -> Dicti
 	var bank: HumanBank = morph.bank
 	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
-	var mm: float = order.stature * 1000.0
+	var mm: float = HumanBuilder.stature_of(order, points) * 1000.0
 	var marks: PackedVector3Array = data.landmarks(points)
 	for i in marks.size():
 		marks[i] *= mm

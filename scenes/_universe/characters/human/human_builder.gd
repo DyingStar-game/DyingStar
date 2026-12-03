@@ -55,6 +55,8 @@ class Baked:
 	var rests: Array[Transform3D] = []
 	## Height of the hips joint at rest (m): the skeleton's motion_scale.
 	var hips_height: float = 1.0
+	## Scale the morphed body was given to stand at its order's height_m (Order.stature).
+	var stature: float = 1.0
 	## Time the bake took on its worker (ms).
 	var build_ms: float = 0.0
 	## Whether the meshes have their levels of detail (a creator preview bakes without, for speed).
@@ -77,7 +79,9 @@ class Order:
 	var beard_at: int = 0
 	## A garment hides the face (a closed helmet): nothing grows on it -- brows, lashes, beard.
 	var hide_face: bool = false
-	## Scale of the whole body (HumanMacros.stature).
+	## Height the body stands (m, soles to crown; HumanMacros.height_m).
+	var height_m: float = HumanMacros.BASE_HEIGHT_M
+	## Scale of the whole body that brings it, once morphed, to height_m: set by stature_of() (build() calls it).
 	var stature: float = 1.0
 	## Make levels of detail (~100 ms more): every avatar in the world; not the creator's preview.
 	var lods: bool = true
@@ -105,6 +109,9 @@ const HAIR_COLLIDERS: Array = [["Neck", "Neck", "Head"], ["UpperChest", "LeftUpp
 const BODY_ZONES: Array[String] = ["Torso", "Arms", "Legs"]
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
+## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
+## (body_height): no slider moves the top of the head by more than a few centimetres among them.
+const CROWN_BAND_M: float = 0.1
 ## The blend shapes of a live head, in order: [name, {bank target: weight}]. Sides are the CHARACTER's
 ## (its left is +X). Each is a sum of the base model's face units, so that one shape does one job: a
 ## glance to the left moves both eyes. Kept few -- a shape costs ~0.6 MB of video memory per live head. The
@@ -147,6 +154,7 @@ static var _body_bones := PackedInt32Array()  # 4 per render vertex
 static var _body_weights := PackedFloat32Array()
 static var _asset_topology: Dictionary = {}  # HumanAssetData instance id -> [index cw, bones int32]
 static var _hips: int = -1
+static var _crown_vertex := PackedInt32Array()  # compact vertices of the top of the head (CROWN_BAND_M)
 static var _trunk := PackedByteArray()  # per bank bone: 1 for a TRUNK_BONES bone (never turned)
 static var _is_head := PackedByteArray()  # per zone: 1 when it is the head's
 static var _head_first := PackedInt32Array()  # per zone: its first vertex among the head's (-1: a body zone)
@@ -220,6 +228,12 @@ static func _prepare_now(native: Object) -> void:
 	for b in bank.bone_names.size():
 		_trunk[b] = 1 if TRUNK_BONES.has(StringName(bank.bone_names[b])) else 0
 	_split_head(bank)
+	var top: float = -INF
+	for p in bank.base:
+		top = maxf(top, p.y)
+	for i in bank.base.size():
+		if bank.base[i].y > top - CROWN_BAND_M:
+			_crown_vertex.append(i)
 	CharacterMaterials.warm_textures()
 	HumanMorph.set_shared(morph)
 	_prepared = true
@@ -270,7 +284,7 @@ static func order_for(appearance: CharacterAppearance, lods: bool = true, live: 
 	order.shape_hash = appearance.shape_hash()
 	order.lods = lods and not live
 	order.live = live
-	order.stature = HumanMacros.stature(appearance.macros["height"])
+	order.height_m = HumanMacros.height_m(appearance.macros["height"])
 	var stack: Array = HumanMacros.target_stack(bank.macro_config, appearance.macros, appearance.origins)
 	stack.append_array(appearance.modifier_stack())
 	for pair: Array in stack:
@@ -300,6 +314,28 @@ static func order_for(appearance: CharacterAppearance, lods: bool = true, live: 
 	return order
 
 
+## Height (m) a morphed body (compact vertices, not yet scaled) stands, soles to crown (after prepare()).
+## Every slider counts: proportions, neck, skull... -- which is why the height slider is applied after them.
+static func body_height(points: PackedVector3Array) -> float:
+	var bank: HumanBank = HumanMorph.shared().bank
+	var top: float = -INF
+	for v in _crown_vertex:
+		top = maxf(top, points[v].y)
+	var sole: float = INF
+	for v in bank.sole_vertex:
+		sole = minf(sole, points[v].y)
+	return top - sole
+
+
+## The scale that brings [param order]'s body to its height_m, kept in order.stature and returned (any thread,
+## after prepare()). [param points]: the body already morphed with the order's targets; empty, it is morphed here.
+static func stature_of(order: Order, points := PackedVector3Array()) -> float:
+	if points.is_empty():
+		points = HumanMorph.shared().morph(order.targets, order.weights)
+	order.stature = order.height_m / maxf(body_height(points), 0.5)
+	return order.stature
+
+
 ## Bake a body (any thread, after prepare()). template: the template skeleton's global rest of each bank
 ## bone (its rotations are kept, its bone directions are the T pose the body is turned to).
 static func build(order: Order, template: Array[Transform3D]) -> Baked:
@@ -307,12 +343,14 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 	var morph: HumanMorph = HumanMorph.shared()
 	var bank: HumanBank = morph.bank
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
+	stature_of(order, points)
 	if not is_equal_approx(order.stature, 1.0):
 		for i in points.size():
 			points[i] *= order.stature
 
 	var baked := Baked.new()
 	baked.shape_hash = order.shape_hash
+	baked.stature = order.stature
 	var joints: PackedVector3Array = _pose_skeleton(baked, bank, points, template)
 
 	baked.live = order.live

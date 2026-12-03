@@ -9,8 +9,8 @@ extends RefCounted
 ##   gender   0 = woman .. 0.5 = the neutral body .. 1 = man     -> Gender_Female / Gender_Male
 ##   age      0 = 18 years .. 1 = 90 years                        -> Age_Old, from 30 years on
 ##   origins  one weight per origin shape (HumanBank.macro_config "origins"), their sum kept <= 1
-##   height   0..1 = MIN_STATURE..MAX_STATURE of the base body's height: a plain scale of the whole body,
-##            applied by HumanBuilder (stature()), not a target
+##   height   0..1 = MIN_HEIGHT_M..MAX_HEIGHT_M standing (height_m()), soles to crown: HumanBuilder scales the
+##            whole body, once its other sliders have shaped it, to that height -- not a target
 ##
 ## The other body and face sliders are catalogue sliders, one shape key each (CharacterAppearance).
 
@@ -22,12 +22,13 @@ const MAX_YEARS: float = 90.0
 ## Age (years) at which the old-age shape starts, and at which it is complete.
 const OLD_FROM_YEARS: float = 30.0
 const OLD_AT_YEARS: float = 85.0
-## Height of the base body (m), and the shortest and tallest a character may stand (ADR 0031): what is
-## sized for a person in the world is sized for that range.
-const BASE_HEIGHT_M: float = 1.75
+## The shortest and tallest a character stands (m, soles to crown; ADR 0031): what is sized for a person
+## in the world is sized for that range. The other sliders change the body's proportions, never this.
 const MIN_HEIGHT_M: float = 1.6
 const MAX_HEIGHT_M: float = 1.9
-## The body's height against the base body's, at height 0 and 1.
+## Height of the base body, no slider moved (m, measured on the bank: HumanBuilder.body_height).
+const BASE_HEIGHT_M: float = 1.744
+## The base body's scale at height 0 and 1: what a proportion of it (its eye, say) spans across characters.
 const MIN_STATURE: float = MIN_HEIGHT_M / BASE_HEIGHT_M
 const MAX_STATURE: float = MAX_HEIGHT_M / BASE_HEIGHT_M
 
@@ -122,9 +123,9 @@ static func age_of(years: float) -> float:
 	return clampf(inverse_lerp(MIN_YEARS, MAX_YEARS, years), 0.0, 1.0)
 
 
-## Scale of the whole body for a height slider value.
-static func stature(height: float) -> float:
-	return lerpf(MIN_STATURE, MAX_STATURE, clampf(height, 0.0, 1.0))
+## Standing height (m) of a height slider value; a saved value off the slider stays in the range.
+static func height_m(height: float) -> float:
+	return lerpf(MIN_HEIGHT_M, MAX_HEIGHT_M, clampf(height, 0.0, 1.0))
 
 
 ## [[target key, weight]] for the macro sliders (missing ones take DEFAULTS) and the origin weights (in

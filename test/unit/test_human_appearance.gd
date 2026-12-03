@@ -116,6 +116,46 @@ func test_height_scales_the_whole_body() -> void:
 	assert_almost_eq(b.hips_height / a.hips_height, HumanMacros.MAX_STATURE / HumanMacros.MIN_STATURE, 0.01)
 
 
+## The sliders that move the top of the head or the soles, and the way that makes a body taller (value -1..1).
+const TALLER: Dictionary = {"BodyType_LongProportions": 1.0, "Neck_Length": 1.0, "Legs_FeetSize": 1.0,
+		"Head_TopScalpPotrusion": 1.0, "Head_ParietalFlatness": -1.0, "FLAME_Identity_00": 1.0, "FLAME_Identity_01": 1.0}
+
+
+## Soles to crown of a body's every vertex, scaled as the builder scales it.
+func _standing(look: CharacterAppearance) -> float:
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var points: PackedVector3Array = HumanMorph.shared().morph(order.targets, order.weights)
+	var stature: float = HumanBuilder.stature_of(order, points)
+	var low: float = INF
+	var high: float = -INF
+	for p in points:
+		low = minf(low, p.y)
+		high = maxf(high, p.y)
+	return (high - low) * stature
+
+
+func test_the_base_body_is_base_height() -> void:
+	HumanBuilder.prepare()
+	var morph: HumanMorph = HumanMorph.shared()
+	var points: PackedVector3Array = morph.morph(PackedInt32Array(), PackedFloat32Array())
+	assert_almost_eq(HumanBuilder.body_height(points), HumanMacros.BASE_HEIGHT_M, 0.001)
+
+
+## ADR 0031: every character stands between 1.60 m and 1.90 m, whatever its other sliders. When the height
+## slider only scaled the body, the long proportions alone took it from 1.54 to 1.96 m, all of TALLER 1.47
+## to 2.04 m.
+func test_height_stays_in_range_whatever_the_proportions() -> void:
+	HumanBuilder.prepare()
+	for way: float in [-1.0, 0.0, 1.0]:
+		var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+		for key: String in TALLER:
+			look.modifiers[CharacterAppearance.modifier_id(key)] = way * float(TALLER[key])
+		for height: float in [0.0, 0.5, 1.0]:
+			look.macros["height"] = height
+			assert_almost_eq(_standing(look), HumanMacros.height_m(height), 0.002,
+					"sliders pushed %+d, height slider %.1f" % [int(way), height])
+
+
 func test_colour_change_keeps_the_mesh() -> void:
 	var looks: HumanAppearance = _puppet().get_node("HumanAppearance")
 	var a: CharacterAppearance = CharacterAppearance.random(31)
