@@ -8,6 +8,32 @@ shows what the export will pick up, and every warning; **Export to Library**
 writes the files. Check the *Detected maps* box before exporting: a map that is
 not listed there is not published.
 
+## The Dying Star menu
+
+The add-on also puts a **Dying Star** menu in Blender's top bar, after *Help*.
+It holds the panel's actions, and what concerns the model rather than one
+material:
+
+| Item | What it does |
+|---|---|
+| **Open in the TurnTable** | Exports the model (see below), then shows it in the *TurnTable* tab of the Godot editor. An editor open on the project takes the request within a second; if none does, one is started. |
+| **Export to Godot (.glb)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. A file saved anywhere else is refused. |
+| **Export with the Project Preset…** | Opens Blender's glTF export dialog with the project's settings loaded. |
+| **Export Rules (documentation)** | Opens the export page of the developer documentation. |
+
+The export settings are not in the add-on: they are the project's glTF preset,
+`tools/blender_scripts/presets/export_scene.gltf/Godot_Export_Dying.py`, read
+from the repository and copied into Blender's preset folder when the add-on is
+enabled (*Operator Presets > Godot Export Dying* in the export dialog). The one
+thing the add-on changes is the images: left out when every material of the
+model is a library material (`mat_…`), since Godot assigns the library's own.
+
+The Godot editor that is started is the **Godot Editor** of the add-on's
+preferences; left empty, `$GODOT_BIN`, else the newest .NET editor in a `Godot`
+folder beside the repository. The request itself is a small file,
+`.godot/dyingstar/turntable_request.json`, that the editor's Dying Star plugin
+removes when it takes it (`addons/dyingstar/turntable/external_request.gd`).
+
 ## How the maps are found
 
 By their **wiring**, not by their file name. The export starts from the

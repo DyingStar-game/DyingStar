@@ -34,10 +34,20 @@ class DYINGSTAR_AddonPreferences(bpy.types.AddonPreferences):
         subtype="DIR_PATH",
         default="",
     )
+    godot_executable: bpy.props.StringProperty(
+        name="Godot Editor",
+        description=(
+            "The Godot editor Open in the TurnTable starts when none is open on the project. "
+            "Left empty: $GODOT_BIN, else the newest .NET editor in a Godot folder beside the repository"
+        ),
+        subtype="FILE_PATH",
+        default="",
+    )
 
     def draw(self, context) -> None:
         layout = self.layout
         layout.prop(self, "repository_root")
+        layout.prop(self, "godot_executable")
 
         root = resolve_root()
         if root is None:
@@ -65,6 +75,15 @@ def resolve_root() -> Path | None:
 
     root = Path(bpy.path.abspath(raw))
     return root if root.is_dir() else None
+
+
+def godot_executable() -> str:
+    """The Godot editor as configured, "" when left to be found."""
+    try:
+        raw = bpy.context.preferences.addons[ADDON_PACKAGE].preferences.godot_executable.strip()
+    except KeyError:
+        return ""
+    return bpy.path.abspath(raw) if raw else ""
 
 
 def materials_dir() -> Path | None:

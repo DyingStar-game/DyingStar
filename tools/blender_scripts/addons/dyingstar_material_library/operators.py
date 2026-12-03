@@ -12,9 +12,11 @@ import bpy
 from . import (  # noqa: E402
     bpy_loader,
     exporter,
+    godot_bridge,
     library_builder,
     map_baker,
     map_extractor,
+    model_export,
     orm_packer,
     preferences,
     preview_writer,
@@ -22,6 +24,10 @@ from . import (  # noqa: E402
     shared_rules,
     tag_vocabulary,
 )
+
+
+# How a model is exported to Godot, in the developer documentation.
+EXPORT_RULES_URL = "https://developer.dyingstar-game.com/docs/creativeConcept/3d_models/#export-to-godot"
 
 
 def _active_material(context) -> bpy.types.Material | None:
@@ -431,7 +437,114 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_export_model(bpy.types.Operator):
+    """Export this file's model to the game, with the project's glTF settings."""
+
+    bl_idname = "dyingstar.export_model"
+    bl_label = "Export to Godot (.glb)"
+    bl_description = (
+        "Export the model to its place in the game (assets_blender/x.blend to assets/x.glb) "
+        "with the project's glTF export preset"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None
+
+    def execute(self, context):
+        try:
+            target, foreign = model_export.export(context)
+        except model_export.ExportError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _report_export(self, target, foreign)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_open_in_turntable(bpy.types.Operator):
+    """Export this file's model and show it in Godot's Asset TurnTable."""
+
+    bl_idname = "dyingstar.open_in_turntable"
+    bl_label = "Open in the TurnTable"
+    bl_description = (
+        "Export the model with the project's glTF settings, then show it in the TurnTable tab of the "
+        "Godot editor, started if it is not open"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None
+
+    def execute(self, context):
+        root = preferences.resolve_root()
+        try:
+            target, foreign = model_export.export(context)
+            outcome = godot_bridge.show_in_turntable(root, model_export.resource_path(target, root))
+        except (model_export.ExportError, godot_bridge.BridgeError) as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _report_export(self, target, foreign)
+        self.report({"INFO"}, outcome)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_export_with_preset(bpy.types.Operator):
+    """Open Blender's glTF export with the project's preset loaded."""
+
+    bl_idname = "dyingstar.export_with_preset"
+    bl_label = "Export with the Project Preset…"
+    bl_description = (
+        "Open the glTF export dialog with the project's reference settings loaded, "
+        "to export by hand to a place of your choice"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return model_export.preset_path() is not None
+
+    def execute(self, context):
+        try:
+            options = model_export.settings()
+        except model_export.ExportError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        # The dialog's own Operator Presets list then shows it too, for the next export by hand.
+        model_export.install_preset()
+        bpy.ops.export_scene.gltf("INVOKE_DEFAULT", **options)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
+    """Open the project's export rules in the browser."""
+
+    bl_idname = "dyingstar.open_export_rules"
+    bl_label = "Export Rules (documentation)"
+    bl_description = "Open the page of the developer documentation that says how a model is exported to Godot"
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        bpy.ops.wm.url_open(url=EXPORT_RULES_URL)
+        return {"FINISHED"}
+
+
+def _report_export(operator, target, foreign: list[str]) -> None:
+    """Say what was exported, and which materials did not come from the library."""
+    operator.report({"INFO"}, f"Exported {target}")
+    if foreign:
+        operator.report(
+            {"WARNING"},
+            "Exported with their images, not being library materials (mat_…): " + ", ".join(foreign),
+        )
+
+
 CLASSES = (
+    DYINGSTAR_OT_export_model,
+    DYINGSTAR_OT_open_in_turntable,
+    DYINGSTAR_OT_export_with_preset,
+    DYINGSTAR_OT_open_export_rules,
     DYINGSTAR_OT_add_tag,
     DYINGSTAR_OT_remove_tag,
     DYINGSTAR_OT_detect_maps,

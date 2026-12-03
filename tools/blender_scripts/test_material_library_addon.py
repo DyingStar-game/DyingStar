@@ -35,7 +35,20 @@ def _scratch_project(scratch):
     os.makedirs(os.path.join(root, "tools", "schema"))
     shutil.copy(os.path.join(PROJECT, "tools", "map_rules.py"), os.path.join(root, "tools"))
     shutil.copy(os.path.join(PROJECT, "tools", "schema", "tags.json"), os.path.join(root, "tools", "schema"))
+    preset = os.path.join("tools", "blender_scripts", "presets", "export_scene.gltf")
+    os.makedirs(os.path.join(root, preset))
+    shutil.copy(os.path.join(PROJECT, preset, "Godot_Export_Dying.py"), os.path.join(root, preset))
     return root
+
+
+def _glb_json(path):
+    """The JSON chunk of a .glb: what the file declares (materials, images), without its buffers."""
+    with open(path, "rb") as file:
+        assert file.read(4) == b"glTF", "%s is not a .glb" % path
+        file.read(8)
+        length = int.from_bytes(file.read(4), "little")
+        assert file.read(4) == b"JSON"
+        return json.loads(file.read(length))
 
 
 def _image(name, colour):
@@ -544,6 +557,91 @@ def main():
         assert not operator.poll(), "%s is off on a linked material" % operator.idname()
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
+
+    # 11. The Dying Star menu sits in the top bar, and draws without a material or a repository.
+    import dyingstar_material_library.godot_bridge as bridge  # noqa: E402
+    import dyingstar_material_library.menus as menus  # noqa: E402
+    import dyingstar_material_library.model_export as model_export  # noqa: E402
+    assert hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu is registered"
+    top_bar = getattr(bpy.types, "TOPBAR_MT_editor_menus", None)
+    if top_bar is not None:
+        assert menus._draw_in_top_bar in top_bar.draw._draw_funcs, "and drawn in the top bar"
+
+    # 12. The project's glTF preset is the one definition of the export settings: read from the repository,
+    # without what belongs to one export, and installed where Blender lists the export dialog's presets.
+    project = pathlib.Path(root)
+    options = model_export.settings()
+    assert options["export_yup"] is True and options["export_format"] == "GLB", options
+    assert options["export_draco_mesh_compression_enable"] is False and "filepath" not in options, options
+    installed = model_export.install_preset(pathlib.Path(scratch, "blender_presets"))
+    assert installed is not None and installed.name == "Godot_Export_Dying.py" and installed.is_file(), installed
+    assert "filepath" not in installed.read_text(encoding="utf-8"), "no path of one machine in the preset"
+
+    # 13. assets_blender/x.blend is the source of assets/x.glb; a file anywhere else has no place in the game.
+    source = project / "assets_blender" / "props" / "crate" / "crate.blend"
+    target = model_export.target_path(str(source), project)
+    assert target == project / "assets" / "props" / "crate" / "crate.glb", target
+    assert model_export.resource_path(target, project) == "res://assets/props/crate/crate.glb"
+    assert model_export.target_path(str(pathlib.Path(scratch, "elsewhere.blend")), project) is None
+    assert model_export.target_path("", project) is None
+    assert bpy.ops.dyingstar.export_model.poll(), "available without a material"
+    try:
+        model_export.current_target()
+        raise AssertionError("a file never saved has no place in the game")
+    except model_export.ExportError as error:
+        assert "Save this file" in str(error), error
+
+    # 14. A model made of library materials is exported without its images: the .glb names the materials and
+    # Godot assigns the library's own. One material from elsewhere, and the images travel with the model.
+    for other in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(other)
+    mesh = bpy.data.meshes.new("crate")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    mesh.uv_layers.new(name="UVMap")
+    crate = bpy.data.objects.new("crate", mesh)
+    bpy.context.scene.collection.objects.link(crate)
+    painted = bpy.data.materials["mat_metal_tinted"]
+    assert any(node.bl_idname == "ShaderNodeTexImage" for node in painted.node_tree.nodes), "a material with an image"
+    mesh.materials.append(painted)
+    os.makedirs(source.parent)
+    assert bpy.ops.wm.save_as_mainfile(filepath=str(source)) == {"FINISHED"}
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    declared = _glb_json(target)
+    assert [material["name"] for material in declared["materials"]] == ["mat_metal_tinted"], declared["materials"]
+    assert not declared.get("images"), "library materials travel by name: %s" % declared.get("images")
+    own, own_tree, own_principled = _material(crate, "crate_label")
+    own_tree.links.new(_texture(own_tree, _image("crate_label", True)).outputs["Color"],
+                       own_principled.inputs["Base Color"])
+    mesh.polygons[0].material_index = 1
+    assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+
+    # 15. Open in the TurnTable leaves a request for the Godot editor, and starts one when nobody took it.
+    started = []
+    bridge.launch_editor = lambda at: started.append(at) or pathlib.Path("Godot_fake")
+    bridge.wait_taken = lambda request: False
+    assert bpy.ops.dyingstar.open_in_turntable() == {"FINISHED"}
+    request = bridge.request_path(project)
+    assert json.loads(request.read_text(encoding="utf-8")) == {"path": "res://assets/props/crate/crate.glb"}
+    assert started == [project], "no editor took the request: one is started on the project"
+    bridge.wait_taken = lambda request: request.unlink() is None
+    assert bpy.ops.dyingstar.open_in_turntable() == {"FINISHED"}
+    assert started == [project] and not request.exists(), "an open editor took it: none is started"
+
+    # 16. The editor that is started: the newest .NET build in a Godot folder beside the repository, windowed.
+    names = ("Godot_v4.6.1-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64")
+    for folder in names:
+        os.makedirs(os.path.join(scratch, "Godot", folder))
+        for suffix in (".exe", "_console.exe"):
+            pathlib.Path(scratch, "Godot", folder, folder + suffix).write_bytes(b"")
+    assert bridge.detect_editor(project).name == "Godot_v4.7.2-stable_mono_win64.exe", bridge.detect_editor(project)
+    assert bridge.detect_editor(project / "assets") is None, "and none where no Godot folder is"
+
+    assert addon_utils.disable(ADDON) is None
+    assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"
+    if top_bar is not None:
+        assert menus._draw_in_top_bar not in top_bar.draw._draw_funcs
 
     print("ADDON TEST OK (%s)" % scratch)
 
