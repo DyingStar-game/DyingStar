@@ -502,7 +502,7 @@ class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     """Export this file's model to the game, with the project's glTF settings."""
 
     bl_idname = "dyingstar.export_model"
-    bl_label = "Export to Godot (.glb)"
+    bl_label = "Export for Dying Star (Godot)"
     bl_description = (
         "Export the model to its place in the game (assets_blender/x.blend to assets/x.glb) "
         "with the project's glTF export preset"
@@ -549,7 +549,7 @@ class DYINGSTAR_OT_export_with_preset(bpy.types.Operator):
     """Open Blender's glTF export with the project's preset loaded."""
 
     bl_idname = "dyingstar.export_with_preset"
-    bl_label = "Export with the Project Preset…"
+    bl_label = "Export As… (Blender project preset)"
     bl_description = (
         "Open the glTF export dialog with the project's reference settings loaded, "
         "to export by hand to a place of your choice"

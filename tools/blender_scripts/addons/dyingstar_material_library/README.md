@@ -17,8 +17,8 @@ material:
 | Item | What it does |
 |---|---|
 | **Open in the TurnTable** | Exports the model (see below), then shows it in the *TurnTable* tab of the Godot editor. An editor open on the project takes the request within a second; if none does, one is started. |
-| **Export to Godot (.glb)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
-| **Export with the Project Preset…** | Opens Blender's glTF export dialog with the project's settings loaded. |
+| **Export for Dying Star (Godot)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
+| **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 
