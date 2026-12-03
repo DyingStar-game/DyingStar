@@ -486,7 +486,7 @@ class _StoresFirst:
     def invoke(self, context, event):
         if model_export.has_place():
             return self.execute(context)
-        self.filepath = str(model_export.suggested_place())
+        self.filepath = str(model_export.suggested_place(context))
         self.report({"INFO"}, "Save this file in the project first: its folder there is its folder in the game")
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}

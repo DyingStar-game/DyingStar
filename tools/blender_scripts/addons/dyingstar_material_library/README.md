@@ -23,7 +23,11 @@ material:
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 
 A file that is not saved under `assets_blender/` yet is not refused: the file
-browser opens there, the file is saved where you say, and the action goes on.
+browser opens, the file is saved where you say, and the action goes on. It
+opens on a guess, named after the model's main object: where a model of that
+name already is, else with the models of its category prefix (`truck_`,
+`container_`, `furn_`…, the art guide's naming), else in the folder chosen
+last, else `assets_blender/_universe/`.
 
 The export settings are not in the add-on: they are the project's glTF preset,
 `tools/blender_scripts/presets/export_scene.gltf/Godot_Export_Dying.py`, read

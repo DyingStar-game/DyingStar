@@ -15,6 +15,7 @@ and Godot assigns the library's own materials at import.
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 from pathlib import Path
 
@@ -30,6 +31,8 @@ _BLENDER_PRESET_DIR = "presets/operator/export_scene.gltf"
 # The Blender sources mirror the game's assets: assets_blender/x.blend is the source of assets/x.glb.
 SOURCES_DIR = "assets_blender"
 ASSETS_DIR = "assets"
+# What belongs to every planet, the art guide's default branch of the tree.
+UNIVERSE_DIR = "_universe"
 
 # Library materials are named mat_<family>_<description>; Godot resolves them by that name.
 LIBRARY_PREFIX = "mat_"
@@ -144,13 +147,72 @@ def has_place() -> bool:
     return root is not None and target_path(bpy.data.filepath, root) is not None
 
 
-def suggested_place() -> Path | None:
-    """Where to offer to save a file that has no place yet: under assets_blender/, by its own name."""
+def model_name(context) -> str:
+    """The name the model goes by: the file's when it was saved, else its main object's, in snake_case."""
+    if bpy.data.filepath:
+        return Path(bpy.data.filepath).stem
+    obj = context.active_object or next((obj for obj in context.scene.objects if obj.parent is None), None)
+    if obj is None:
+        return "untitled"
+    name = re.sub(r"[^0-9a-z]+", "_", obj.name.lower()).strip("_")
+    return name or "untitled"
+
+
+def _sources_folder(path: Path, root: Path) -> Path | None:
+    """The folder under assets_blender/ that matches path, a model under assets/ or a source under assets_blender/."""
+    for top in (ASSETS_DIR, SOURCES_DIR):
+        try:
+            return root / SOURCES_DIR / path.parent.relative_to(root / top)
+        except ValueError:
+            continue
+    return None
+
+
+def folder_for(name: str, root: Path) -> Path | None:
+    """Where a model called name belongs, judged from the project's own files; None when nothing tells.
+
+    A model of that name already in the game is re-exported where it is.
+    Otherwise its category prefix ([category]_[descriptor], the naming
+    convention of the art guide: truck_, container_, furn_…) decides: the
+    folder that holds the most models and sources with that prefix.
+    """
+    sources = root / SOURCES_DIR
+    files = [path for top, pattern in ((ASSETS_DIR, "*.glb"), (SOURCES_DIR, "*.blend"))
+             for path in (root / top).rglob(pattern)]
+    for path in files:
+        if path.stem.lower() == name.lower():
+            return _sources_folder(path, root)
+    prefix = name.split("_", 1)[0].lower()
+    if prefix == name.lower():
+        return None  # no category prefix to go by
+    counts: dict[Path, int] = {}
+    for path in files:
+        if path.stem.lower().startswith(prefix + "_"):
+            folder = _sources_folder(path, root)
+            if folder is not None and folder != sources:
+                counts[folder] = counts.get(folder, 0) + 1
+    return max(counts, key=lambda folder: (counts[folder], -len(folder.parts))) if counts else None
+
+
+# The folder chosen at the last save, for the next model that nothing places (a session's work goes together).
+_last_folder: Path | None = None
+
+
+def suggested_place(context=None) -> Path | None:
+    """Where to offer to save a file that has no place yet: its name, in the folder it most likely belongs to.
+
+    The folder of a model of that name or category in the project, else the
+    one chosen last time, else assets_blender/_universe/.
+    """
     root = preferences.resolve_root()
     if root is None:
         return None
-    name = Path(bpy.data.filepath).name if bpy.data.filepath else "untitled.blend"
-    return root / SOURCES_DIR / name
+    name = model_name(context or bpy.context)
+    folder = folder_for(name, root)
+    if folder is None:
+        last = _last_folder if _last_folder is not None and target_path(str(_last_folder / "x.blend"), root) else None
+        folder = last or root / SOURCES_DIR / UNIVERSE_DIR
+    return folder / (name + ".blend")
 
 
 def store(filepath: str) -> Path:
@@ -172,6 +234,8 @@ def store(filepath: str) -> Path:
         raise ExportError(f"Cannot save {place}: {error}") from error
     if outcome != {"FINISHED"}:
         raise ExportError(f"{place} was not saved")
+    global _last_folder
+    _last_folder = place.parent
     return place
 
 

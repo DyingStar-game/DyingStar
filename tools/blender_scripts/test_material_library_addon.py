@@ -606,7 +606,8 @@ def main():
     # The file has no place yet. From the menu, the file browser opens under assets_blender/ and the export
     # goes on from the place chosen there; a place outside the sources saves nothing.
     assert not model_export.has_place()
-    assert model_export.suggested_place() == project / "assets_blender" / "untitled.blend"
+    assert model_export.model_name(bpy.context) == "crate", "named after its object while the file has no name"
+    assert model_export.suggested_place() == project / "assets_blender" / "_universe" / "crate.blend"
     try:
         bpy.ops.dyingstar.export_model(filepath=str(pathlib.Path(scratch, "elsewhere.blend")))
         raise AssertionError("a place outside assets_blender/ is refused")
@@ -626,6 +627,21 @@ def main():
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
     assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+
+    # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
+    # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.
+    tree = pathlib.Path(scratch, "tree")
+    for relative in ("assets/_universe/vehicles/ground/truck_flatbed.glb", "assets/_universe/vehicles/ground/truck_cab.glb",
+                     "assets_blender/_universe/vehicles/ground/truck_cab.blend", "assets/_wip/truck_test.glb",
+                     "assets/_universe/props/containers/container_lg.glb"):
+        (tree / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tree / relative).write_bytes(b"")
+    ground = tree / "assets_blender" / "_universe" / "vehicles" / "ground"
+    assert model_export.folder_for("truck_tanker", tree) == ground, model_export.folder_for("truck_tanker", tree)
+    assert model_export.folder_for("truck_test", tree) == tree / "assets_blender" / "_wip", "a model already there"
+    assert model_export.folder_for("container_sm", tree) == tree / "assets_blender" / "_universe" / "props" / "containers"
+    assert model_export.folder_for("cube", tree) is None and model_export.folder_for("ship_a", tree) is None
+    assert model_export._last_folder == source.parent, "the next model nothing places is offered beside this one"
 
     # 15. Open in the TurnTable leaves a request for the Godot editor, and starts one when nobody took it.
     started = []
