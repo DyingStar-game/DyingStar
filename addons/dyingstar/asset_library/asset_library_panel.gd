@@ -16,6 +16,8 @@ const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd"
 const Grid := preload("res://addons/dyingstar/asset_library/asset_grid.gd")
 const Stage := preload("res://addons/dyingstar/asset_library/asset_stage.gd")
 const Thumbnailer := preload("res://addons/dyingstar/asset_library/asset_thumbnailer.gd")
+const AssetCredit := preload("res://addons/dyingstar/turntable/asset_credit.gd")
+const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd")
 
 ## "Open in TurnTable" was pressed for the model or 3D scene at [param path] (the plugin shows the TurnTable).
 signal turntable_requested(path: String)
@@ -118,6 +120,9 @@ var _info: Label
 var _action: Button
 var _turntable: Button
 var _locate: Button
+## Add or fix the viewed asset's credit (the TurnTable's credit window).
+var _credit_button: Button
+var _credit_dialog: CreditDialog
 var _player: AudioStreamPlayer
 var _thumbnailer: Thumbnailer
 var _rescan: Timer
@@ -371,6 +376,9 @@ func _build_detail() -> Control:
 	_locate.text = "Show in FileSystem"
 	_locate.pressed.connect(_show_in_file_system)
 	_detail.add_child(_locate)
+	_credit_button = Button.new()
+	_credit_button.pressed.connect(_edit_credit)
+	_detail.add_child(_credit_button)
 	_refresh_detail()
 	return _detail
 
@@ -658,11 +666,13 @@ func _on_stage_input(event: InputEvent) -> void:
 func _refresh_detail() -> void:
 	var chosen := not _viewed.is_empty()
 	_empty.visible = not chosen
-	for control: Control in [_picture, _stage_box, _sound_row, _lod_row, _name, _info, _action, _turntable, _locate]:
+	for control: Control in [_picture, _stage_box, _sound_row, _lod_row, _name, _info, _action, _turntable, _locate,
+			_credit_button]:
 		control.visible = chosen
 	_stage.clear()
 	if not chosen:
 		return
+	_refresh_credit_button()
 	var category: StringName = _viewed["category"]
 	_name.text = _viewed["name"]
 	_info.text = "%s\n%s\n%s" % [
@@ -936,6 +946,53 @@ func _badge(icon_name: StringName) -> Image:
 
 
 ## What the detail says of the asset's credit.
+## The viewed asset's credit status (AssetCredit.status_of).
+func _credit_status() -> Dictionary:
+	return AssetCredit.status_of(_viewed["path"], _files_in,
+			func(file: String) -> String: return FileAccess.get_file_as_string(file))
+
+
+## "Add credit…" for an asset that needs one and has none, "Edit credit…" for one with its own credit file;
+## hidden when it is not asked or credited by a material's manifest or a library's licence.
+func _refresh_credit_button() -> void:
+	var status := _credit_status()
+	match status["state"]:
+		AssetCredit.MISSING:
+			_credit_button.text = "Add credit…"
+			_credit_button.icon = _icon(&"Add")
+			_credit_button.tooltip_text = "Write the credit file beside this asset: who made it (a Discord member or a " \
+					+ "third-party source)."
+		AssetCredit.CREDITED, AssetCredit.MALFORMED:
+			_credit_button.text = "Edit credit…"
+			_credit_button.icon = _icon(&"Edit")
+			_credit_button.tooltip_text = "%s%s" % [status["file"],
+					"" if status["problem"] == "" else ": " + String(status["problem"])]
+		_:
+			_credit_button.visible = false
+
+
+func _edit_credit() -> void:
+	if _viewed.is_empty():
+		return
+	if _credit_dialog == null:
+		_credit_dialog = CreditDialog.new()
+		_credit_dialog.saved.connect(_on_credit_saved)
+		add_child(_credit_dialog)
+	_credit_dialog.edit(_viewed["path"], AssetCredit.file_to_edit(_viewed["path"], _credit_status()))
+
+
+## A credit file was written: the folder is read again, the assets it credits lose their red mark.
+func _on_credit_saved(file: String) -> void:
+	_folder_files.erase(file.get_base_dir())
+	for entry: Dictionary in _entries:
+		if entry["needs_credit"] and String(entry["path"]).get_base_dir() == file.get_base_dir():
+			entry["credit"] = Catalog.credit_source(entry["path"], _files_in)
+	_refresh_grid()  # keeps the asset selected, and shows its detail again
+	if Engine.is_editor_hint():
+		EditorInterface.get_editor_toaster().push_toast(("Credit written: %s. The credits list (assets/credits.json) "
+				+ "is rebuilt by the pull request's bot.") % file, EditorToaster.SEVERITY_INFO)
+
+
 func _credit_line(entry: Dictionary) -> String:
 	if not entry["needs_credit"]:
 		return ""

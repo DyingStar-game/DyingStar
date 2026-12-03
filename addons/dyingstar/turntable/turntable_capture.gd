@@ -1,9 +1,9 @@
 @tool
 extends RefCounted
 
-## A clean capture of the TurnTable's view, kept with the asset's validation record: the guides are hidden for one
-## frame (the floor stays, it is what the asset stands on), the view is read back, scaled down and saved as a light
-## JPEG in the record's captures folder (review_store.gd). The asset itself is never touched.
+## A clean capture of the TurnTable's view, sent with the asset's next review message: the guides are hidden for
+## one frame (the floor stays, it is what the asset stands on), the view is read back, scaled down and saved as a
+## light JPEG in the folder of captures waiting (review_service.captures_dir). The asset itself is never touched.
 
 ## Longest side of a capture, pixels (like the previews already in the repository).
 const MAX_SIDE := 1280
