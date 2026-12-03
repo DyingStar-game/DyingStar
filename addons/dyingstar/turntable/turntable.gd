@@ -155,6 +155,7 @@ func _build() -> void:
 	_browser = Browser.new()
 	_browser.provider = library_entries
 	_browser.asset_chosen.connect(open)
+	_browser.message.connect(_say)
 	columns.add_child(_browser)
 	var right := HSplitContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -470,7 +471,7 @@ func _on_decision(status: StringName, text: String) -> void:
 	if _record.is_empty():
 		return
 	Store.decide(_record, status, _who(), text, _issues, Store.fingerprint_of(_path))
-	_save_record("Decision recorded: %s." % Store.status_style(status)[0])
+	_save_record("Decision written: %s." % Store.status_style(status)[0])
 
 
 func _on_comment(text: String) -> void:
