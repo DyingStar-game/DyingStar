@@ -2,13 +2,14 @@
 extends VBoxContainer
 
 ## The TurnTable's bottom bar: the asset's validation record (review_store.gd). Its status as a badge, a warning
-## when the model changed since the last decision, the decision to record (status + comment), a comment alone, a
-## clean capture; and below, the history of decisions, the comments and the captures. It only shows and asks: the
-## TurnTable reads and writes the record.
+## when the model changed since the last decision, the status and comment to write; then its buttons in the order
+## a review goes: History (the decisions, comments and captures so far, shown below), Comment (a comment alone),
+## Capture (a clean capture), Write decision (status + comment). It only shows and asks: the TurnTable reads and
+## writes the record.
 
 const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
 
-## Record a decision.
+## Write a decision.
 signal decision_requested(status: StringName, comment: String)
 ## Add a comment without a decision.
 signal comment_requested(text: String)
@@ -58,18 +59,19 @@ func _init() -> void:
 	for entry: Array in Store.STATUSES:
 		_status.add_item(entry[1])
 		_status.set_item_metadata(_status.item_count - 1, entry[0])
-	_status.tooltip_text = "The decision to record."
+	_status.tooltip_text = "The decision to write."
 	row.add_child(_status)
 	_comment = LineEdit.new()
 	_comment.placeholder_text = "Comment (what to fix, why it is accepted…)"
 	_comment.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_comment.text_submitted.connect(func(_text: String) -> void: _on_decide())
 	row.add_child(_comment)
-	_decide = Button.new()
-	_decide.text = "Record decision"
-	_decide.tooltip_text = "Save the status, the comment, the issues seen now and the model's fingerprint in the record."
-	_decide.pressed.connect(_on_decide)
-	row.add_child(_decide)
+	_details = Button.new()
+	_details.text = "History"
+	_details.toggle_mode = true
+	_details.tooltip_text = "Show the decisions, comments and captures of this asset."
+	_details.toggled.connect(func(on: bool) -> void: _detail_box.visible = on)
+	row.add_child(_details)
 	_comment_only = Button.new()
 	_comment_only.text = "Comment"
 	_comment_only.tooltip_text = "Add the comment without changing the status."
@@ -83,12 +85,11 @@ func _init() -> void:
 	_capture.tooltip_text = "Save the view as it is, without guides, and keep it with the record."
 	_capture.pressed.connect(func() -> void: capture_requested.emit())
 	row.add_child(_capture)
-	_details = Button.new()
-	_details.text = "History"
-	_details.toggle_mode = true
-	_details.tooltip_text = "Show the decisions, comments and captures of this asset."
-	_details.toggled.connect(func(on: bool) -> void: _detail_box.visible = on)
-	row.add_child(_details)
+	_decide = Button.new()
+	_decide.text = "Write decision"
+	_decide.tooltip_text = "Write the status, the comment, the issues seen now and the model's fingerprint in the record."
+	_decide.pressed.connect(_on_decide)
+	row.add_child(_decide)
 	_detail_box = HSplitContainer.new()
 	_detail_box.custom_minimum_size.y = DETAIL_HEIGHT * scale
 	_detail_box.visible = false

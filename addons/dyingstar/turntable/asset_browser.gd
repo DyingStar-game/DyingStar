@@ -6,17 +6,21 @@ extends VBoxContainer
 ## entries, handed in by a provider), only filtered by a search here.
 ##
 ## A click shows the asset on the turntable; a double click opens it in the editor (as the library does); a right
-## click offers to copy its name or path; Ctrl+C copies the name of the selected one.
+## click offers to open it in Blender, to copy its name, its path on the disk or its res:// path; Ctrl+C copies the
+## name of the selected one.
 
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
+const Blender := preload("res://addons/dyingstar/turntable/blender_source.gd")
 
 ## An asset was picked in the list.
 signal asset_chosen(path: String)
+## Something to tell the user (what "Open in Blender" did).
+signal message(text: String)
 
 ## Width of the column, pixels at 100 % editor scale.
 const WIDTH := 230
 ## The right-click menu's entries.
-enum Action { OPEN, COPY_NAME, COPY_PATH, SHOW_IN_FILES }
+enum Action { OPEN, OPEN_IN_BLENDER, COPY_NAME, COPY_PATH, COPY_RES_PATH, SHOW_IN_FILES }
 
 ## Returns the library's model and scene entries (Array of catalogue dictionaries).
 var provider: Callable
@@ -31,6 +35,10 @@ var _count: Label
 var _menu: PopupMenu
 ## The catalogue entry the right-click menu was opened on.
 var _menu_entry: Dictionary = {}
+## Asks where Blender is, the first time a model has to be imported by it.
+var _blender_dialog: EditorFileDialog
+## The asset to open in Blender once its executable is picked.
+var _blender_pending := ""
 
 
 func _init() -> void:
@@ -65,8 +73,13 @@ func _init() -> void:
 	add_child(_list)
 	_menu = PopupMenu.new()
 	_menu.add_item("Open in the editor", Action.OPEN)
+	_menu.add_item("Open in Blender", Action.OPEN_IN_BLENDER)
+	_menu.set_item_tooltip(_menu.get_item_index(Action.OPEN_IN_BLENDER),
+			"Its .blend source in assets_blender/, or the model imported in an empty scene when it has none.")
 	_menu.add_item("Copy name", Action.COPY_NAME)
 	_menu.add_item("Copy path", Action.COPY_PATH)
+	_menu.set_item_tooltip(_menu.get_item_index(Action.COPY_PATH), "The file's path on the disk.")
+	_menu.add_item("Copy res:// path", Action.COPY_RES_PATH)
 	_menu.add_item("Show in FileSystem", Action.SHOW_IN_FILES)
 	_menu.id_pressed.connect(_on_menu)
 	add_child(_menu)
@@ -145,6 +158,8 @@ func _on_clicked(index: int, at_position: Vector2, mouse_button: int) -> void:
 	if mouse_button != MOUSE_BUTTON_RIGHT:
 		return
 	_menu_entry = _shown[index]
+	_menu.set_item_disabled(_menu.get_item_index(Action.OPEN_IN_BLENDER),
+			not Blender.can_open(String(_menu_entry["path"])))
 	_menu.position = Vector2i(_list.get_screen_position() + at_position)
 	_menu.reset_size()
 	_menu.popup()
@@ -155,13 +170,50 @@ func _on_menu(id: int) -> void:
 	match id:
 		Action.OPEN:
 			open_in_editor(_menu_entry)
+		Action.OPEN_IN_BLENDER:
+			open_in_blender(path)
 		Action.COPY_NAME:
 			DisplayServer.clipboard_set(path.get_file())
 		Action.COPY_PATH:
+			DisplayServer.clipboard_set(Blender.disk_path(path))
+		Action.COPY_RES_PATH:
 			DisplayServer.clipboard_set(path)
 		Action.SHOW_IN_FILES:
 			if Engine.is_editor_hint():
 				EditorInterface.select_file(path)
+
+
+## Open [param path] in Blender; when that needs Blender's executable and the editor has none, ask for it
+## first (saved in Editor Settings > FileSystem > Import > Blender > Blender Path), then open.
+func open_in_blender(path: String) -> void:
+	if not Engine.is_editor_hint() or not Blender.needs_executable(path):
+		_tell(Blender.launch(path))
+		return
+	if _blender_dialog == null:
+		_blender_dialog = EditorFileDialog.new()
+		_blender_dialog.file_mode = EditorFileDialog.FILE_MODE_OPEN_FILE
+		_blender_dialog.access = EditorFileDialog.ACCESS_FILESYSTEM
+		_blender_dialog.title = "Where is Blender? Pick its program (blender.exe), kept in Editor Settings"
+		if OS.get_name() == "Windows":
+			_blender_dialog.add_filter("*.exe", "Programs")
+		_blender_dialog.file_selected.connect(_on_blender_picked)
+		add_child(_blender_dialog)
+	_blender_pending = path
+	_blender_dialog.popup_file_dialog()
+
+
+func _on_blender_picked(file: String) -> void:
+	EditorInterface.get_editor_settings().set_setting(Blender.BLENDER_PATH_SETTING, file)
+	_tell(Blender.launch(_blender_pending))
+
+
+## Say what "Open in Blender" did ([param said]: Blender.launch's answer): on the status line, and as an editor
+## notification (bottom right), since Blender takes a few seconds to show; a failure as a warning.
+func _tell(said: Dictionary) -> void:
+	message.emit(said["text"])
+	if Engine.is_editor_hint():
+		EditorInterface.get_editor_toaster().push_toast(said["text"],
+				EditorToaster.SEVERITY_INFO if said["ok"] else EditorToaster.SEVERITY_WARNING)
 
 
 func _on_list_input(event: InputEvent) -> void:
