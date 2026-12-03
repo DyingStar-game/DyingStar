@@ -696,6 +696,32 @@ def main():
     assert scene.view_settings.view_transform == "Standard" and abs(scene.view_settings.exposure - 0.3) < 1e-6
     assert abs(camera_data.lens - 35.0) < 1e-4 and camera_data.sensor_fit == "AUTO", "the artist's camera is back"
 
+    # 18a. With the TurnTable's light left in .godot/, the scene is lit by its sky and its sun, and gets its own
+    # world back when switched off.
+    folder = project.joinpath(*visual.LIGHT_SUBPATH)
+    folder.mkdir(parents=True)
+    panorama = bpy.data.images.new("sky", 64, 32, float_buffer=True)
+    panorama.filepath_raw = str(folder / "sky.exr")
+    panorama.file_format = "OPEN_EXR"
+    panorama.save()
+    (folder / "light.json").write_text(json.dumps({
+        "planet": "tarsis_3", "elevation_deg": 35.0, "azimuth_deg": 130.0,
+        "sun": {"to_star": [0.0, 0.6, -0.8], "color_linear": [1.0, 0.9, 0.8], "energy": 1.8,
+                "angular_diameter_deg": 0.5},
+        "sky": {"file": "sky.exr", "energy": 1.0, "axes": "godot_panorama"}}), encoding="utf-8")
+    own_world = bpy.data.worlds.new("own")
+    scene.world = own_world
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.world.name == "DyingStar Sky", scene.world.name
+    sun = bpy.data.objects["DyingStar Sun"]
+    assert abs(sun.data.energy - math.pi * 1.8) < 1e-4, sun.data.energy
+    bpy.context.view_layer.update()
+    pointing = sun.matrix_world.to_quaternion() @ visual.Vector((0.0, 0.0, 1.0))
+    assert (pointing - visual.Vector((0.0, 0.8, 0.6))).length < 1e-4, "its +Z at the star, in Blender's axes"
+    assert visual.blender_axes([0.0, 1.0, 0.0]) == visual.Vector((0.0, 0.0, 1.0)), "Godot's up is Blender's"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.world == own_world and "DyingStar Sun" not in bpy.data.objects, "the scene's own light is back"
+
     # 17. Open the Asset Browser declares the repository's library when it is not, once, found by its folder.
     import dyingstar_material_library.library_builder as library_builder  # noqa: E402
     libraries = bpy.context.preferences.filepaths.asset_libraries

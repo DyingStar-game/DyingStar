@@ -600,8 +600,11 @@ class DYINGSTAR_OT_toggle_visual_settings(bpy.types.Operator):
         except visual_settings.SettingsError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
+        light = game.get("light")
+        lit = (f", light of the TurnTable ({light.get('planet') or 'game'}, sun {light.get('elevation_deg', 0):.0f}°)"
+               if light else "; no light yet: open the TurnTable in Godot on its Game lighting")
         self.report({"INFO"}, f"DyingStar Visual Settings on: AgX, exposure x{game['exposure']:g}, "
-                              f"FOV {game['fov']:g}° vertical")
+                              f"FOV {game['fov']:g}° vertical{lit}")
         return {"FINISHED"}
 
 

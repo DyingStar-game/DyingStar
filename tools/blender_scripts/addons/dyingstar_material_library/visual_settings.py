@@ -13,8 +13,16 @@ repository, so a tuning of the game's look is Blender's at the next switch:
 - the field of view, SettingsManager.DEFAULT_FOV, else the player camera's
   (scenes/player/player.tscn). Vertical, as Godot's cameras read it.
 
+The light comes from the Asset TurnTable, which runs the game's sky shader:
+each time its game lighting changes it leaves the sky as an HDR panorama and
+its sun in the project's .godot folder (addons/dyingstar/turntable/
+light_export.gd). Blender puts them in as a world and a sun lamp, and follows
+while the switch is on: move the sun or pick another planet in the TurnTable,
+the scene follows within a second. Before the TurnTable has been opened once
+on its game lighting there is no light to take, and the scene keeps its own.
+
 What does not cross over: the contrast and saturation the game adds after AgX
-(Blender's view settings have no such pair), the sky and the sun.
+(Blender's view settings have no such pair).
 """
 
 from __future__ import annotations
@@ -26,12 +34,27 @@ from pathlib import Path
 
 import blf
 import bpy
+from mathutils import Vector
 
 from . import preferences
 
 GAME_LOOK_SUBPATH = ("scenes", "common", "game_look.gd")
 SETTINGS_SUBPATH = ("scenes", "globals", "settings_manager.gd")
 PLAYER_SUBPATH = ("scenes", "player", "player.tscn")
+# Where the TurnTable leaves its game lighting (light_export.gd DIR, LIGHT_FILE).
+LIGHT_SUBPATH = (".godot", "dyingstar", "game_light")
+LIGHT_FILE = "light.json"
+
+# What this switch adds to the scene, removed when it is switched off.
+_WORLD_NAME = "DyingStar Sky"
+_SUN_NAME = "DyingStar Sun"
+# Godot's panorama (RenderingServer.sky_bake_panorama) runs the other way round from Blender's equirectangular
+# mapping, and with the ground at its top: the direction is turned into Godot's reading before the lookup.
+_PANORAMA_FLIP_VERTICAL = True
+# EEVEE's name across Blender versions.
+_EEVEE = ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
+# Seconds between two looks at the TurnTable's light while the switch is on.
+_WATCH_SECONDS = 1.0
 
 # Godot's own default for a Camera3D, when the project says nothing.
 _GODOT_DEFAULT_FOV = 75.0
@@ -90,6 +113,131 @@ def view_lens(vertical_fov: float, width: int, height: int) -> float:
     return (_VIEW_SENSOR_MM / 2.0) / half
 
 
+def read_light(root: Path) -> dict | None:
+    """The TurnTable's last game lighting, with "sky_path" and "stamp"; None when it never left one."""
+    folder = root.joinpath(*LIGHT_SUBPATH)
+    path = folder / LIGHT_FILE
+    try:
+        light = json.loads(path.read_text(encoding="utf-8"))
+        sky = folder / light["sky"]["file"]
+        light["sky_path"] = str(sky)
+        light["stamp"] = path.stat().st_mtime
+        if not sky.is_file():
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return light
+
+
+def blender_axes(godot: list) -> Vector:
+    """A direction in Godot's axes (Y up, -Z forward) in Blender's (Z up, Y forward)."""
+    x, y, z = godot
+    return Vector((x, -z, y))
+
+
+def sun_strength(energy: float) -> float:
+    """Blender's sun strength (W/m²) for a Godot DirectionalLight3D energy.
+
+    Godot multiplies a light's energy by pi before its diffuse term divides by
+    pi: energy 1 lights a white surface to 1. Blender's sun of strength S lights
+    it to S / pi.
+    """
+    return math.pi * energy
+
+
+def _sky_world(light: dict) -> bpy.types.World:
+    """The world that shows the TurnTable's sky panorama, made or updated."""
+    world = bpy.data.worlds.get(_WORLD_NAME) or bpy.data.worlds.new(_WORLD_NAME)
+    world.use_nodes = True
+    tree = world.node_tree
+    tree.nodes.clear()
+    coords = tree.nodes.new("ShaderNodeTexCoord")
+    split = tree.nodes.new("ShaderNodeSeparateXYZ")
+    join = tree.nodes.new("ShaderNodeCombineXYZ")
+    texture = tree.nodes.new("ShaderNodeTexEnvironment")
+    background = tree.nodes.new("ShaderNodeBackground")
+    output = tree.nodes.new("ShaderNodeOutputWorld")
+    tree.links.new(coords.outputs["Generated"], split.inputs[0])
+    # Blender reads (x, y, z) where Godot's panorama reads (y, x, z): the two run opposite ways round.
+    tree.links.new(split.outputs["Y"], join.inputs["X"])
+    tree.links.new(split.outputs["X"], join.inputs["Y"])
+    if _PANORAMA_FLIP_VERTICAL:
+        flip = tree.nodes.new("ShaderNodeMath")
+        flip.operation = "MULTIPLY"
+        flip.inputs[1].default_value = -1.0
+        tree.links.new(split.outputs["Z"], flip.inputs[0])
+        tree.links.new(flip.outputs[0], join.inputs["Z"])
+    else:
+        tree.links.new(split.outputs["Z"], join.inputs["Z"])
+    tree.links.new(join.outputs[0], texture.inputs["Vector"])
+    image = bpy.data.images.load(light["sky_path"], check_existing=True)
+    image.reload()
+    image.colorspace_settings.name = "Linear Rec.709" if "Linear Rec.709" in _colour_spaces(image) else "Non-Color"
+    texture.image = image
+    tree.links.new(texture.outputs["Color"], background.inputs["Color"])
+    background.inputs["Strength"].default_value = float(light["sky"].get("energy", 1.0))
+    tree.links.new(background.outputs[0], output.inputs["Surface"])
+    return world
+
+
+def _colour_spaces(image) -> list:
+    return [item.identifier for item in image.colorspace_settings.bl_rna.properties["name"].enum_items]
+
+
+def _sun(scene, light: dict) -> bpy.types.Object:
+    """The sun lamp of the TurnTable's star, made or updated."""
+    obj = bpy.data.objects.get(_SUN_NAME)
+    if obj is None or obj.type != "LIGHT":
+        obj = bpy.data.objects.new(_SUN_NAME, bpy.data.lights.new(_SUN_NAME, "SUN"))
+    if scene.collection.objects.get(obj.name) is None:
+        scene.collection.objects.link(obj)
+    sun = light["sun"]
+    obj.data.energy = sun_strength(float(sun["energy"]))
+    obj.data.color = sun["color_linear"]
+    obj.data.angle = math.radians(float(sun.get("angular_diameter_deg", 0.5)))
+    # A sun lamp shines along its -Z: its +Z points at the star.
+    obj.rotation_mode = "QUATERNION"
+    obj.rotation_quaternion = blender_axes(sun["to_star"]).normalized().to_track_quat("Z", "Y")
+    obj.hide_select = True
+    return obj
+
+
+def apply_light(scene, light: dict) -> None:
+    scene.world = _sky_world(light)
+    _sun(scene, light)
+    scene["dyingstar_visual_light"] = json.dumps(
+        {"planet": light.get("planet", ""), "elevation": light.get("elevation_deg", 0.0), "stamp": light["stamp"]}
+    )
+
+
+def _remove_light(scene) -> None:
+    obj = bpy.data.objects.get(_SUN_NAME)
+    if obj is not None:
+        data = obj.data
+        bpy.data.objects.remove(obj)
+        if data is not None and data.users == 0:
+            bpy.data.lights.remove(data)
+    if "dyingstar_visual_light" in scene:
+        del scene["dyingstar_visual_light"]
+
+
+def _watch():
+    """While the switch is on, take the TurnTable's light again whenever it changes."""
+    scene = getattr(bpy.context, "scene", None)
+    if scene is None or not is_on(scene):
+        return None
+    root = preferences.resolve_root()
+    light = read_light(root) if root is not None else None
+    shown = json.loads(scene.get("dyingstar_visual_light", "{}")).get("stamp")
+    if light is not None and light["stamp"] != shown:
+        apply_light(scene, light)
+        for window in bpy.context.window_manager.windows:
+            for area in window.screen.areas:
+                if area.type == "VIEW_3D":
+                    area.tag_redraw()
+    return _WATCH_SECONDS
+
+
 def is_on(scene) -> bool:
     return _BACKUP_KEY in scene
 
@@ -122,7 +270,13 @@ def switch_on(context) -> dict:
             backup["camera"] = {"name": camera.name, "sensor_fit": camera.sensor_fit,
                                 "lens_unit": camera.lens_unit, "lens": camera.lens}
         for area, space in _views(context):
-            backup["views"][str(area.as_pointer())] = space.lens
+            shading = space.shading
+            backup["views"][str(area.as_pointer())] = {
+                "lens": space.lens, "shading": shading.type,
+                "scene_lights": shading.use_scene_lights, "scene_world": shading.use_scene_world,
+            }
+        backup["world"] = scene.world.name if scene.world is not None else None
+        backup["engine"] = scene.render.engine
         scene[_BACKUP_KEY] = json.dumps(backup)
 
     view.view_transform = "AgX"
@@ -134,10 +288,26 @@ def switch_on(context) -> dict:
         camera.sensor_fit = "VERTICAL"
         camera.lens_unit = "FOV"
         camera.angle_y = math.radians(game["fov"])
+    light = read_light(root)
+    if light is not None:
+        apply_light(scene, light)
+        # Material Preview is EEVEE's: an engine without it (Workbench) offers no lit view.
+        if scene.render.engine not in _EEVEE:
+            engines = scene.render.bl_rna.properties["engine"].enum_items.keys()
+            scene.render.engine = next((engine for engine in _EEVEE if engine in engines), scene.render.engine)
     for area, space in _views(context):
         space.lens = view_lens(game["fov"], area.width, area.height)
+        if light is not None:
+            # Material Preview, lit by the scene's world and lamps: the TurnTable's sky and sun.
+            if space.shading.type in ("SOLID", "WIREFRAME"):
+                space.shading.type = "MATERIAL"
+            space.shading.use_scene_lights = True
+            space.shading.use_scene_world = True
         area.tag_redraw()
     scene["dyingstar_visual_fov"] = game["fov"]
+    if not bpy.app.timers.is_registered(_watch):
+        bpy.app.timers.register(_watch, first_interval=_WATCH_SECONDS, persistent=True)
+    game["light"] = light
     return game
 
 
@@ -158,10 +328,18 @@ def switch_off(context) -> None:
         camera.lens_unit = kept["lens_unit"]
         camera.lens = kept["lens"]
     for area, space in _views(context):
-        lens = backup["views"].get(str(area.as_pointer()))
-        if lens is not None:
-            space.lens = lens
+        kept_view = backup["views"].get(str(area.as_pointer()))
+        if isinstance(kept_view, dict):
+            space.lens = kept_view["lens"]
+            space.shading.type = kept_view["shading"]
+            space.shading.use_scene_lights = kept_view["scene_lights"]
+            space.shading.use_scene_world = kept_view["scene_world"]
         area.tag_redraw()
+    _remove_light(scene)
+    if backup.get("engine") and scene.render.engine != backup["engine"]:
+        scene.render.engine = backup["engine"]
+    if "world" in backup:
+        scene.world = bpy.data.worlds.get(backup["world"]) if backup["world"] else None
     del scene[_BACKUP_KEY]
     if "dyingstar_visual_fov" in scene:
         del scene["dyingstar_visual_fov"]
@@ -177,9 +355,17 @@ def _draw_banner() -> None:
     scale = context.preferences.system.ui_scale
     font = 0
     detail = f"AgX  ·  exposure {scene.view_settings.exposure:+.2f}  ·  FOV {scene.get('dyingstar_visual_fov', 0):g}° vertical"
+    light = json.loads(scene.get("dyingstar_visual_light", "{}"))
+    if light:
+        detail += f"  ·  light: {light.get('planet') or 'game'}, sun {light.get('elevation', 0):.0f}°"
+    else:
+        detail += "  ·  no light yet: open the TurnTable in Godot (lighting: Game)"
     blf.size(font, 15 * scale)
     width, _ = blf.dimensions(font, TITLE)
-    top = region.height - 34 * scale
+    # Below the view's header and tool settings, which overlap the top of the region when transparent.
+    covered = sum(other.height for other in context.area.regions
+                  if other.type in ("HEADER", "TOOL_HEADER") and other.alignment == "TOP") if context.area else 0
+    top = region.height - covered - 26 * scale
     blf.position(font, (region.width - width) / 2.0, top, 0)
     blf.color(font, *_TITLE_COLOUR)
     blf.enable(font, blf.SHADOW)
@@ -200,6 +386,8 @@ def register() -> None:
 
 def unregister() -> None:
     global _draw_handle
+    if bpy.app.timers.is_registered(_watch):
+        bpy.app.timers.unregister(_watch)
     if _draw_handle is not None:
         bpy.types.SpaceView3D.draw_handler_remove(_draw_handle, "WINDOW")
         _draw_handle = None

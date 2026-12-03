@@ -14,6 +14,7 @@ extends RefCounted
 ## horizon leaves the sky's last light only).
 
 const GameLook := preload("res://scenes/common/game_look.gd")
+const LightExport := preload("res://addons/dyingstar/turntable/light_export.gd")
 
 ## Lighting modes: key, label, what it is for.
 const GAME := &"game"
@@ -62,6 +63,8 @@ var _extra: Array[Light3D] = []
 var _backdrop := Color(0.08, 0.078, 0.075)
 var _backdrop_sky := true
 var _reach := 10.0
+## Counts the game lightings built, so that only the last of a quick series is written for Blender.
+var _export_generation := 0
 
 
 func _init(stage: SubViewport) -> void:
@@ -214,6 +217,25 @@ func _light_game(environment: Environment) -> void:
 	}, true)
 	for key: String in values:
 		sky_material.set_shader_parameter(key, values[key])
+	var planet := _profile_path.get_file().get_basename()
+	_export_for_blender(LightExport.describe(planet, elevation_deg, azimuth_deg, to_star, _sun.light_color,
+			_sun.light_energy if _sun.visible else 0.0, _profile.star_angular_diameter,
+			environment.background_energy_multiplier))
+
+
+## Leave this game lighting for Blender's DyingStar Visual Settings (light_export.gd), once it has stayed
+## unchanged for LightExport.DELAY seconds and the sky has been drawn.
+func _export_for_blender(info: Dictionary) -> void:
+	_export_generation += 1
+	var generation := _export_generation
+	if not _stage.is_inside_tree():
+		return
+	await _stage.get_tree().create_timer(LightExport.DELAY).timeout
+	if generation != _export_generation or mode != GAME or not is_instance_valid(_stage):
+		return
+	var outcome := LightExport.write(_world().environment, info)
+	if outcome != OK and outcome != ERR_UNAVAILABLE:
+		push_warning("DyingStar: the TurnTable's light was not written for Blender (%s)." % error_string(outcome))
 
 
 func _light_neutral(environment: Environment) -> void:
