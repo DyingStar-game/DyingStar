@@ -61,7 +61,7 @@ is where the first "90" came from.
 - `scenes/globals/settings_manager.gd`: the field of view setting and its default
 - `scenes/player/player.tscn`: the player's camera (the engine's default)
 - `addons/dyingstar/turntable/turntable_stage.gd`: the TurnTable's lens
-- `project.godot`, `[editor_overrides]`: the editor's 3D view
+- `project.godot`: the editor's 3D view, in its `[editor_overrides]`
 
 ## Enforced by
 

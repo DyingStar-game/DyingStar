@@ -47,7 +47,8 @@ doubled the world's contents once" (72cf12ba). Seeding from `global_position` fa
 ## In the code
 
 - `scenes/common/prop_spawn.gd`: stable_uuid, and the parent-frame helpers the seeds use
-- `scenes/_universe/structures/industrial/mines/mining_depot.gd`: placeholder, parent-frame seed
+- `scenes/_universe/structures/industrial/mines/ore_processor.gd`: the machines (crusher, refinery) that
+  replaced the mining depot, parent-frame seed
 - `scenes/_universe/structures/industrial/mines/mining_zone.gd`: zone and rock uuids
 - `scenes/_universe/structures/industrial/mines/mining_zone_planner.gd`: zone_uuid_for, per chunk
 - `scenes/_universe/vehicles/vehicle.gd`: _fit_factory_components, one uuid per vehicle and bay

@@ -50,7 +50,6 @@ terrain shapes): measured on a client (2026-09-06), 150 such areas cost ~930 ms 
 
 - `project.godot`, `scenes/globals/globals.gd`: `[layer_names]`, `LAYER_*`, `MASK_*`
 - `scenes/player/player.gd`: `connect_area_detect`, the remote-avatar branch of `_enter_tree`
-- `scenes/interactables/screen_zone.gd`: a passive zone, and why
 - `docs/COLLISION_LAYERS.md`: the monitoring measurements
 
 ## Enforced by

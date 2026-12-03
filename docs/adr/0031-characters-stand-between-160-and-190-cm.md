@@ -35,8 +35,7 @@ None was recorded with the decision.
 ## In the code
 
 - `scenes/player/player.tscn`: the player's collision capsule (1.8 m)
-- The creator's height range lives in `HumanMacros` (the human character's macros), which is on develop and
-  not on this branch yet.
+- `scenes/_universe/characters/human/human_macros.gd`: the creator's height range (`HumanMacros`)
 
 ## Enforced by
 
