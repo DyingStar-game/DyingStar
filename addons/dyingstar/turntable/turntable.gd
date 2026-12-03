@@ -200,7 +200,8 @@ func _build_view() -> Control:
 	_stage.asset_shown.connect(_on_asset_shown)
 	_stage.asset_cleared.connect(_on_asset_cleared)
 	var hint := Label.new()
-	hint.text = CameraInput.HINT
+	# The lens it looks through, said: the game's reference (ADR 0032), the one a player sees an asset by.
+	hint.text = "%s  |  FOV %d° vertical" % [CameraInput.HINT, roundi(_stage.camera().fov)]
 	hint.modulate.a = 0.55
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 8)
