@@ -47,6 +47,16 @@ const MARKERS: Dictionary = {
 	"danger": ["%%LD_MARKER_DANGER", Color(1.0, 0.3, 0.25)],
 	"human": ["%%LD_MARKER_HUMAN", Color(0.8, 0.8, 0.82)],
 }
+## What a marker is drawn as, in its volume's frame (m): a stake and its flag, or — "human" — a silhouette;
+## its name over it. The same in the game (_build_marker) and in an exported scene (LdExport).
+const MARKER_POLE_RADIUS_M := 0.03
+const MARKER_POLE_HEIGHT_M := 1.8
+const MARKER_POLE_AT := Vector3(0, -0.1, 0)
+const MARKER_FLAG_SIZE := Vector3(0.45, 0.3, 0.02)
+const MARKER_FLAG_AT := Vector3(0.24, 0.62, 0)
+const MARKER_BODY_RADIUS_M := 0.25
+const MARKER_BODY_HEIGHT_M := 1.8
+const MARKER_TAG_AT := Vector3(0, 1.15, 0)
 const RULER_COLOUR := Color(1.0, 0.86, 0.25)
 ## How far (m) an object's icon is shown.
 const ICON_RANGE_M := 40.0
@@ -438,29 +448,29 @@ static func _build_marker(volume: LdVolume, marker: String) -> Array[Node]:
 	if marker == "human":
 		var body := MeshInstance3D.new()
 		var capsule := CapsuleMesh.new()
-		capsule.radius = 0.25
-		capsule.height = 1.8
+		capsule.radius = MARKER_BODY_RADIUS_M
+		capsule.height = MARKER_BODY_HEIGHT_M
 		body.mesh = capsule
-		body.position = Vector3(0, -0.1, 0)
+		body.position = MARKER_POLE_AT
 		body.material_override = material
 		volume.add_child(body)
 		made.append(body)
 	else:
 		var pole := MeshInstance3D.new()
 		var stick := CylinderMesh.new()
-		stick.top_radius = 0.03
-		stick.bottom_radius = 0.03
-		stick.height = 1.8
+		stick.top_radius = MARKER_POLE_RADIUS_M
+		stick.bottom_radius = MARKER_POLE_RADIUS_M
+		stick.height = MARKER_POLE_HEIGHT_M
 		pole.mesh = stick
-		pole.position = Vector3(0, -0.1, 0)
+		pole.position = MARKER_POLE_AT
 		pole.material_override = material
 		volume.add_child(pole)
 		made.append(pole)
 		var flag := MeshInstance3D.new()
 		var plate := BoxMesh.new()
-		plate.size = Vector3(0.45, 0.3, 0.02)
+		plate.size = MARKER_FLAG_SIZE
 		flag.mesh = plate
-		flag.position = Vector3(0.24, 0.62, 0)
+		flag.position = MARKER_FLAG_AT
 		var glow := StandardMaterial3D.new()
 		glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		glow.albedo_color = colour
@@ -476,7 +486,7 @@ static func _build_marker(volume: LdVolume, marker: String) -> Array[Node]:
 	tag.modulate = colour.lightened(0.2)
 	tag.outline_modulate = Color(0, 0, 0, 0.8)
 	tag.visibility_range_end = 60.0
-	tag.position = Vector3(0, 1.15, 0)
+	tag.position = MARKER_TAG_AT
 	volume.add_child(tag)
 	made.append(tag)
 	return made

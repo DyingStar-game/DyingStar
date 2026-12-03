@@ -11,10 +11,23 @@ const GRID_MATERIAL: Material = preload("res://scenes/level_design/materials/ld_
 const CUTTER_MATERIAL: Material = preload("res://scenes/level_design/materials/ld_cutter.tres")
 ## The percements' colour (ld_cutter.tres's), for what draws one before it exists (the ghost).
 const CUTTER_COLOUR := Color(1.0, 0.3, 0.25)
-## How far (m) a percement reaches past its own faces when it cuts. A cutter exactly as thick as its wall
-## leaves faces of the two in the same plane: the CSG keeps paper-thin slivers there and the screen
-## flickers between them (z-fighting). Two centimetres through, the hole is clean.
+## How far (m) a percement reaches past a face of its own that lies ON the solid's surface when it cuts
+## (cut_part). A cutter exactly as thick as its wall leaves faces of the two in the same plane: the CSG
+## keeps paper-thin slivers there and the screen flickers between them (z-fighting). Two centimetres
+## through, the hole is clean.
 const CUT_OVERSHOOT_M := 0.02
+## How far (m) either side of a cutter's face the solid is looked for, to tell a face lying on the solid's
+## surface (solid inside it, air beyond) from one in the solid's thickness.
+const CUT_PROBE_M := 0.002
+## Where on a cutter's face the solid is looked for, in half sides: a grid over it. The point of the face
+## nearest to each part of the solid is looked at too, so a thin wall under a wide face is not missed.
+const CUT_PROBE_SPOTS: Array[Vector2] = [
+	Vector2(0, 0), Vector2(0.8, 0), Vector2(-0.8, 0), Vector2(0, 0.8), Vector2(0, -0.8),
+	Vector2(0.8, 0.8), Vector2(-0.8, 0.8), Vector2(0.8, -0.8), Vector2(-0.8, -0.8),
+]
+## Round a cylinder's side, the directions (of 8) and the heights (in half heights) looked at.
+const CUT_PROBE_TURNS := 8
+const CUT_PROBE_HEIGHTS: Array[float] = [0.0, 0.8, -0.8]
 ## How far (m) a percement's own ghost is drawn past its faces, for the same reason against the walls.
 const CUTTER_GHOST_MARGIN_M := 0.01
 
@@ -130,9 +143,102 @@ static func csg_of(parts: Array[Dictionary], cutters: Array, tint_index: int, gr
 	for cutter in cutters:
 		var frame: Transform3D = cutter["transform"]
 		for part in cutter["parts"]:
-			combiner.add_child(_csg_part(grown(part, CUT_OVERSHOOT_M), frame * LdShapes.part_frame(part),
-					CSGShape3D.OPERATION_SUBTRACTION))
+			var fitted: Dictionary = cut_part(part, frame * LdShapes.part_frame(part), parts)
+			combiner.add_child(_csg_part(fitted["part"], fitted["frame"], CSGShape3D.OPERATION_SUBTRACTION))
 	return combiner
+
+
+## A cutter's [param part], placed by [param frame] in the solid's own frame, as it is subtracted from
+## the solid made of [param solid_parts]: {part, frame}. Each face of it lying ON the solid's surface (solid
+## just inside it, air just beyond) reaches CUT_OVERSHOOT_M further, so no sliver is left across the
+## opening. A face in the solid's THICKNESS stays where it was drawn: a door's sill is level with the floor
+## beside it and its jambs in line with the next wall — growing them too left a step of two centimetres
+## all round the hole (Mapper, 2026-12-02). A cylinder stays round; a wedge grows on every side. Pure, for
+## the tests.
+static func cut_part(part: Dictionary, frame: Transform3D, solid_parts: Array[Dictionary]) -> Dictionary:
+	var kind: String = str(part["kind"])
+	if kind == "wedge":
+		return {"part": grown(part, CUT_OVERSHOOT_M), "frame": frame}
+	var half: Vector3 = (part["size"] as Vector3) * 0.5
+	var lo: Vector3 = -half
+	var hi: Vector3 = half
+	var round: bool = kind == LdShapes.CYLINDER
+	var near: Array[Dictionary] = _solids_near(frame, half, solid_parts)
+	for axis in 3:
+		if round and axis != 1:
+			continue
+		for sign: float in [-1.0, 1.0]:
+			if _face_on_surface(frame, half, axis, sign, round, near):
+				if sign < 0.0:
+					lo[axis] -= CUT_OVERSHOOT_M
+				else:
+					hi[axis] += CUT_OVERSHOOT_M
+	if round and _side_on_surface(frame, half, near):
+		lo -= Vector3(CUT_OVERSHOOT_M, 0.0, CUT_OVERSHOOT_M)
+		hi += Vector3(CUT_OVERSHOOT_M, 0.0, CUT_OVERSHOOT_M)
+	var fitted: Dictionary = part.duplicate()
+	fitted["size"] = hi - lo
+	return {"part": fitted, "frame": frame * Transform3D(Basis(), (lo + hi) * 0.5)}
+
+
+## The parts of the solid a cutter part (half sides [param half], placed by [param frame]) can touch, each
+## ready to be asked many points: [{part, inverse (of its frame), centre}]. A curved corridor is dozens of
+## parts; a door meets two or three of them.
+static func _solids_near(frame: Transform3D, half: Vector3, solid_parts: Array[Dictionary]) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var reach: float = half.length() + CUT_OVERSHOOT_M
+	for solid in solid_parts:
+		var at: Transform3D = LdShapes.part_frame(solid)
+		if at.origin.distance_to(frame.origin) <= reach + (solid["size"] as Vector3).length() * 0.5:
+			out.append({"part": solid, "inverse": at.affine_inverse(), "centre": at.origin})
+	return out
+
+
+## True when the face of a cutter part (half sides [param half], placed by [param frame]) across
+## [param axis] on its [param sign] side lies on the solid's surface somewhere: the solid just inside it,
+## nothing of it just beyond. [param round]: a cylinder's cap, a disc. [param solid_parts]: _solids_near's.
+static func _face_on_surface(frame: Transform3D, half: Vector3, axis: int, sign: float, round: bool,
+		solid_parts: Array[Dictionary]) -> bool:
+	var u: int = (axis + 1) % 3
+	var v: int = (axis + 2) % 3
+	var spots: Array[Vector2] = []
+	for spot in CUT_PROBE_SPOTS:
+		spots.append((spot.limit_length(0.8) if round else spot) * Vector2(half[u], half[v]))
+	var to_cutter: Transform3D = frame.affine_inverse()
+	for solid in solid_parts:
+		var c: Vector3 = to_cutter * (solid["centre"] as Vector3)
+		var near := Vector2(clampf(c[u], -half[u], half[u]), clampf(c[v], -half[v], half[v])) * 0.98
+		spots.append(near.limit_length(half[u] * 0.98) if round else near)
+	var out := Vector3.ZERO
+	out[axis] = sign
+	for spot in spots:
+		var p := Vector3.ZERO
+		p[axis] = sign * half[axis]
+		p[u] = spot.x
+		p[v] = spot.y
+		if _in_solid(frame * (p - out * CUT_PROBE_M), solid_parts) and not _in_solid(frame * (p + out * CUT_PROBE_M), solid_parts):
+			return true
+	return false
+
+
+## The same for a cylinder's round side (its axis is Y, its radius half.x).
+static func _side_on_surface(frame: Transform3D, half: Vector3, solid_parts: Array[Dictionary]) -> bool:
+	for i in CUT_PROBE_TURNS:
+		var a: float = TAU * i / CUT_PROBE_TURNS
+		var out := Vector3(cos(a), 0.0, sin(a))
+		for k in CUT_PROBE_HEIGHTS:
+			var p: Vector3 = out * half.x + Vector3(0.0, k * half.y, 0.0)
+			if _in_solid(frame * (p - out * CUT_PROBE_M), solid_parts) and not _in_solid(frame * (p + out * CUT_PROBE_M), solid_parts):
+				return true
+	return false
+
+
+## True when [param point] (the solid's frame) is in one of [param solid_parts] (_solids_near's).
+static func _in_solid(point: Vector3, solid_parts: Array[Dictionary]) -> bool:
+	for solid in solid_parts:
+		if LdShapes.part_holds(solid["part"], (solid["inverse"] as Transform3D) * point):
+			return true
+	return false
 
 
 static func _csg_part(part: Dictionary, frame: Transform3D, operation: int) -> CSGShape3D:

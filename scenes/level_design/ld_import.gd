@@ -93,6 +93,10 @@ static func _item(node: Dictionary, frame: Transform3D, ext: Dictionary) -> Dict
 		if str(fields.get("kind", "")) == LdItems.DECOR:
 			# A decor's instance sits offset from its volume's centre (LdExport): put it back.
 			centre = frame * LdDecor.box_of(str((fields.get("item", {}) as Dictionary).get("decor", ""))).get_center()
+		elif str(node["type"]) == "CSGPolygon3D" and str(fields.get("shape", "")) == LdShapes.RAMP:
+			# A ramp's polygon stands on its volume's side (LdExport.wedge_node): back to the centre, or the
+			# ramp came back half its width aside (Mapper, 2026-12-02).
+			centre = (frame * LdExport.wedge_node(_size_of(fields.get("size"))).affine_inverse()).origin
 		if fields.has("rot_deg"):
 			fields.erase("yaw_deg")  # the record's own turn, tilt included
 		else:
@@ -188,7 +192,8 @@ static func _numbers(raw: String) -> PackedFloat64Array:
 static func _transform(props: Dictionary) -> Transform3D:
 	var n := _numbers(str(props.get("transform", "")))
 	if n.size() == 12:
-		return Transform3D(Vector3(n[0], n[1], n[2]), Vector3(n[3], n[4], n[5]), Vector3(n[6], n[7], n[8]),
+		# A scene writes a basis ROW by row (xx, yx, zx, then the y's, the z's): its axes are the columns.
+		return Transform3D(Vector3(n[0], n[3], n[6]), Vector3(n[1], n[4], n[7]), Vector3(n[2], n[5], n[8]),
 				Vector3(n[9], n[10], n[11]))
 	var at := Transform3D.IDENTITY
 	at.origin = _vector(props.get("position", ""), Vector3.ZERO)

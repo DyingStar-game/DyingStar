@@ -300,9 +300,14 @@ func set_label(value: String) -> void:
 	state_changed.emit()
 
 
-## The volume the beam points at, or null.
+## The volume the beam points at, or null. The aim is taken once a physics frame: a volume deleted since
+## (by us, a colleague, an undo) is still named by it, freed — and casting a freed object is a script error
+## (seen in game, 2026-12-03).
 func aimed_volume() -> LdVolume:
-	return aim.get("volume") as LdVolume if aim.get("hit", false) else null
+	if not aim.get("hit", false):
+		return null
+	var held: Variant = aim.get("volume")
+	return held as LdVolume if is_instance_valid(held) else null
 
 
 ## The stage of the placement under way (LdGesture.Stage), for the HUD.

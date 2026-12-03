@@ -50,6 +50,9 @@ Tout est répliqué par Horizon et survit aux redémarrages.
   pose : pièce (murs, sol, plafond en option), mur courbe, couloir courbe.
 - **Percement** : visez un mur, un clic par coin ; le trou le traverse tout seul. Au sol, il s'étire comme une
   boîte. Il ne troue que les volumes **de son plan**. Son fantôme rouge n'est visible que zapette sortie ; le trou, lui, reste. Les gabarits porte / fenêtre en posent un en un clic.
+  Le trou est **exactement** celui dessiné : un seuil au niveau du sol voisin, des montants dans l'alignement du
+  mur d'à côté. Seules les faces qui débouchent à la surface du volume dépassent de 2 cm, pour ne laisser
+  aucune pellicule dans l'ouverture (`LdGeometry.cut_part`).
 - **Circuits** : lampes et interrupteurs d'un même **circuit** (même nom, même plan) vont ensemble. Zapette
   sortie, un trait pointillé de la couleur du circuit relie chaque interrupteur à ses lampes, et le nom du circuit
   s'affiche à côté du picto. Dans la fenêtre d'édition, les circuits du plan sont proposés en pastilles ; sur un
@@ -68,7 +71,8 @@ Un plan est un calque nommé : auteur, couleur, visible / masqué, verrou (seul 
 Sous chaque plan :
 
 - **Exporter** : `Documents/DyingStar/level_design/<plan>_<date>.tscn`, une scène Godot à ouvrir dans
-  l'éditeur (volumes en CSG, percements en soustraction, lampes, marqueurs, décors en instances).
+  l'éditeur (volumes en CSG, percements en soustraction, lampes, décors en instances ; un marqueur avec son
+  piquet, son drapeau et son nom, un interrupteur avec l'interrupteur mural du projet sur son circuit).
 - **Capture** : un PNG du plan vu de dessus, à l'échelle, coté.
 - **Dupliquer** : une copie à côté. **Déplacer ici** : le plan vient là où on est.
 - **Importer** (bas de la liste) : un `.tscn` devient un nouveau plan (plan exporté, ou scène faite à la main

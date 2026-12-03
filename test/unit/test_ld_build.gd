@@ -293,6 +293,64 @@ func test_a_volume_takes_its_nearest_percements_only() -> void:
 	assert_eq(ids[0], 0, "the nearest first")
 
 
+## A door drawn on a wall from the floor up: its sill and its jambs are in the wall's thickness and stay
+## where they were drawn — level with the floor beside the wall; only the faces that go through reach on.
+func test_a_percement_reaches_further_only_through_the_surface() -> void:
+	var wall: Array[Dictionary] = LdShapes.parts(LdShapes.BOX, Vector3(7.5, 8, 0.5))
+	var door := {"kind": LdShapes.BOX, "size": Vector3(1, 2, 0.5), "origin": Vector3.ZERO}
+	# The wall's centre is 4 m up: a door from 1 m to 3 m stands 2 m under it.
+	var fitted: Dictionary = LdGeometry.cut_part(door, Transform3D(Basis(), Vector3(2, -2, 0)), wall)
+	var size: Vector3 = fitted["part"]["size"]
+	var at: Vector3 = (fitted["frame"] as Transform3D).origin
+	assert_almost_eq(size.x, 1.0, 1e-6, "the jambs stay where they were drawn")
+	assert_almost_eq(size.y, 2.0, 1e-6, "the sill stays level with the floor beside the wall")
+	assert_almost_eq(at.y, -2.0, 1e-6)
+	assert_almost_eq(size.z, 0.5 + 2.0 * LdGeometry.CUT_OVERSHOOT_M, 1e-6, "through the wall: no sliver left")
+	# The same door down to the wall's foot: its bottom lies on the wall's surface, and reaches under it.
+	fitted = LdGeometry.cut_part(door, Transform3D(Basis(), Vector3(2, -3, 0)), wall)
+	assert_almost_eq(float(fitted["part"]["size"].y), 2.0 + LdGeometry.CUT_OVERSHOOT_M, 1e-6)
+	assert_almost_eq((fitted["frame"] as Transform3D).origin.y, -3.0 - LdGeometry.CUT_OVERSHOOT_M * 0.5, 1e-6)
+	# Turned half a turn (a percement drawn from the other side), nothing changes.
+	fitted = LdGeometry.cut_part(door, Transform3D(Basis(Vector3.UP, PI), Vector3(2, -2, 0)), wall)
+	assert_almost_eq(float(fitted["part"]["size"].y), 2.0, 1e-6)
+
+
+func test_a_door_in_a_room_stops_on_its_floor() -> void:
+	var room: Array[Dictionary] = LdShapes.parts(LdShapes.ROOM, Vector3(6, 3, 4), 0, {"wall": 0.3})
+	# In the wall at -Z (0.3 thick, its middle at z = -1.85), from the floor's top (y = -1.2) up 2 m.
+	var door := {"kind": LdShapes.BOX, "size": Vector3(1, 2, 0.4), "origin": Vector3.ZERO}
+	var fitted: Dictionary = LdGeometry.cut_part(door, Transform3D(Basis(), Vector3(0, -0.2, -1.85)), room)
+	assert_almost_eq(float(fitted["part"]["size"].y), 2.0, 1e-6, "no trench in the room's floor under the door")
+	assert_almost_eq(float(fitted["part"]["size"].x), 1.0, 1e-6)
+
+
+## A round hole sunk into a cylinder from its top (a cup): round, its side and its bottom as drawn.
+func test_a_round_percement_stays_round() -> void:
+	var cup: Array[Dictionary] = LdShapes.parts(LdShapes.CYLINDER, Vector3(2, 1, 2))
+	var hole := {"kind": LdShapes.CYLINDER, "size": Vector3(1, 0.5, 1), "origin": Vector3.ZERO}
+	var fitted: Dictionary = LdGeometry.cut_part(hole, Transform3D(Basis(), Vector3(0, 0.25, 0)), cup)
+	var size: Vector3 = fitted["part"]["size"]
+	assert_almost_eq(size.x, 1.0, 1e-6, "its side is in the cup's thickness")
+	assert_almost_eq(size.z, size.x, 1e-6, "round")
+	assert_almost_eq(size.y, 0.5 + LdGeometry.CUT_OVERSHOOT_M, 1e-6, "it reaches over the cup's top only")
+	assert_almost_eq((fitted["frame"] as Transform3D).origin.y, 0.25 + LdGeometry.CUT_OVERSHOOT_M * 0.5, 1e-6)
+	# As wide as the cup: its side lies on the cup's, and reaches out all round.
+	hole["size"] = Vector3(2, 0.5, 2)
+	fitted = LdGeometry.cut_part(hole, Transform3D(Basis(), Vector3(0, 0.25, 0)), cup)
+	assert_almost_eq(float(fitted["part"]["size"].x), 2.0 + 2.0 * LdGeometry.CUT_OVERSHOOT_M, 1e-6)
+
+
+func test_a_point_is_told_inside_a_part() -> void:
+	var ramp := {"kind": "wedge", "size": Vector3(2, 1, 4), "origin": Vector3.ZERO}
+	assert_true(LdShapes.part_contains(ramp, Vector3(0, -0.4, 1.9)), "under the slope, at its high end")
+	assert_false(LdShapes.part_contains(ramp, Vector3(0, 0.4, -1.9)), "over the slope, at its low end")
+	var column := {"kind": LdShapes.CYLINDER, "size": Vector3(2, 3, 2), "origin": Vector3(5, 0, 0)}
+	assert_true(LdShapes.part_contains(column, Vector3(5.9, 1.4, 0)))
+	assert_false(LdShapes.part_contains(column, Vector3(5.9, 0, 0.9)), "a corner of its box, outside the circle")
+	var turned := {"kind": LdShapes.BOX, "size": Vector3(4, 1, 0.2), "origin": Vector3.ZERO, "yaw": PI * 0.5}
+	assert_true(LdShapes.part_contains(turned, Vector3(0, 0, 1.9)), "a turned part, in its own frame")
+
+
 # ── Pushing a face, carrying a volume ────────────────────────────────────────────────────────────
 
 func test_the_right_click_brings_the_tool_back_to_neutral() -> void:

@@ -71,6 +71,24 @@ static func chip(text: String, on: bool = false, accent: Color = SettingsStyle.A
 	return button
 
 
+## [param content] in a card of its own: a faint panel edged in [param accent] on its left, brighter when
+## [param on] — what tells one plan's lines from the next one's in a list.
+static func card(content: Control, accent: Color, on: bool = false) -> PanelContainer:
+	var panel := PanelContainer.new()
+	var box := StyleBoxFlat.new()
+	box.bg_color = Color(1, 1, 1, 0.1 if on else 0.045)
+	box.set_corner_radius_all(8)
+	box.border_width_left = 4
+	box.border_color = accent
+	box.content_margin_left = 10
+	box.content_margin_right = 8
+	box.content_margin_top = 7
+	box.content_margin_bottom = 7
+	panel.add_theme_stylebox_override("panel", box)
+	panel.add_child(content)
+	return panel
+
+
 static func caption(text: String, size: int = 13, colour: Color = Color(0.75, 0.78, 0.84)) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -89,6 +107,9 @@ static func _clear(box: Container) -> void:
 # ── Plans ────────────────────────────────────────────────────────────────────────────────────────
 
 class PlansSection extends OverlaySection:
+	## The gap (px) between two plans' cards, so each plan's three lines read as one block.
+	const PLAN_GAP_PX := 10
+
 	var _client: Node
 	var _list: VBoxContainer
 	var _signature: String = ""
@@ -100,7 +121,7 @@ class PlansSection extends OverlaySection:
 
 	func _build_content(content: VBoxContainer, _factory: SettingsRowFactory) -> void:
 		_list = VBoxContainer.new()
-		_list.add_theme_constant_override("separation", 4)
+		_list.add_theme_constant_override("separation", PLAN_GAP_PX)
 		content.add_child(_list)
 		var bottom := HBoxContainer.new()
 		bottom.add_theme_constant_override("separation", 4)
@@ -151,7 +172,7 @@ class PlansSection extends OverlaySection:
 		var me: bool = plan.owner_id == _client.my_id()
 		var editable: bool = LdRules.may_edit_plan(plan.locked, plan.owner_id, _client.my_id(), _client.roles())
 		var box := VBoxContainer.new()
-		box.add_theme_constant_override("separation", 2)
+		box.add_theme_constant_override("separation", 4)
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 4)
 		box.add_child(line)
@@ -209,7 +230,7 @@ class PlansSection extends OverlaySection:
 				_confirm_delete = plan.uuid
 			refresh())
 		tools.add_child(delete)
-		return box
+		return LdPanel.card(box, LdPalette.colour(plan.tint), active)
 
 
 # ── Dimensions of the built shapes ───────────────────────────────────────────────────────────────

@@ -189,6 +189,29 @@ static func part_frame(part: Dictionary) -> Transform3D:
 	return Transform3D(Basis(Vector3.UP, float(part.get("yaw", 0.0))), part["origin"])
 
 
+## True when [param point] (in the volume's frame) is inside [param part] (a parts() entry) or on its
+## surface. Pure, for the tests.
+static func part_contains(part: Dictionary, point: Vector3) -> bool:
+	return part_holds(part, part_frame(part).affine_inverse() * point)
+
+
+## The same for a point already in [param part]'s own frame (asked many times of one part: its frame is
+## undone once).
+static func part_holds(part: Dictionary, p: Vector3) -> bool:
+	var h: Vector3 = (part["size"] as Vector3) * 0.5
+	if absf(p.y) > h.y:
+		return false
+	match str(part["kind"]):
+		CYLINDER:
+			return Vector2(p.x, p.z).length() <= h.x
+		"wedge":
+			# Low at -Z, high at +Z: under the slope.
+			if absf(p.x) > h.x or absf(p.z) > h.z:
+				return false
+			return h.z <= 0.0 or p.y <= -h.y + (p.z + h.z) / h.z * h.y
+	return absf(p.x) <= h.x and absf(p.z) <= h.z
+
+
 ## The corners of a wedge of [param size] centred on its bounding box: the four of the bottom, then the
 ## two of the top edge (at +Z).
 static func wedge_points(size: Vector3) -> PackedVector3Array:

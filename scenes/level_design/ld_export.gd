@@ -6,9 +6,11 @@ extends RefCounted
 ##   tscn   a Godot scene to open in the editor and keep working on: the volumes as CSG nodes in one
 ##          CSGCombiner3D (the solids first, the percements after, as subtractions, so the holes are
 ##          cut as in the game), each in its plan colour; the lamps as OmniLight3D / SpotLight3D; the
-##          markers, switches and rulers as Marker3D; a gravity zone as an Area3D; a decor as an instance
-##          of the project's scene. Every node carries what it was (metadata/ld, JSON), so LdImport
-##          brings it back exactly — a room stays a room, a lamp keeps its circuit.
+##          markers, switches and rulers as Marker3D — a marker with its stake, flag and name under it, a
+##          switch with the project's wall switch on its circuit, so both are SEEN in the editor; a
+##          gravity zone as an Area3D; a decor as an instance of the project's scene. Every node carries
+##          what it was (metadata/ld, JSON), so LdImport brings it back exactly — a room stays a room, a
+##          lamp keeps its circuit.
 ##   png    the plan drawn from above, to scale: the 1 m grid, every volume's footprint in its colour,
 ##          the percements hatched, the objects' marks, the plan's overall dimensions and a scale bar.
 ##
@@ -21,6 +23,8 @@ const CAPTURE_MAX_PX := 2400
 const CAPTURE_MAX_PPM := 48.0
 const CAPTURE_MARGIN_PX := 120.0
 const FONT: FontFile = preload("res://ui/Poppins-Regular.ttf")
+## The project's wall switch, shown where a level designer's switch stands (a path, never loaded here).
+const SWITCH_SCENE := "res://scenes/_universe/props/lighting/wall_switch.tscn"
 
 
 ## Where the exports land, created if missing.
@@ -117,15 +121,20 @@ static func _csg_part(part: Dictionary, name: String, parent: String, frame: Tra
 			return '[node name="%s" type="CSGCylinder3D" parent="%s"]\ntransform = %s\nradius = %s\nheight = %s\nsides = 32\n%s%s' % [
 					name, parent, var_to_str(frame), _num(size.x * 0.5), _num(size.y), mat, extra]
 		"wedge":
-			# A right prism: its profile drawn in the (z, y) plane, extruded along the volume's x.
 			var h: Vector3 = size * 0.5
-			var turn := Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0))
-			var at: Transform3D = frame * Transform3D(turn, Vector3(-h.x, 0, 0))
+			var at: Transform3D = frame * wedge_node(size)
 			var profile := PackedVector2Array([Vector2(-h.z, -h.y), Vector2(h.z, -h.y), Vector2(h.z, h.y)])
 			return '[node name="%s" type="CSGPolygon3D" parent="%s"]\ntransform = %s\npolygon = %s\ndepth = %s\n%s%s' % [
 					name, parent, var_to_str(at), var_to_str(profile), _num(size.x), mat, extra]
 	return '[node name="%s" type="CSGBox3D" parent="%s"]\ntransform = %s\nsize = %s\n%s%s' % [
 			name, parent, var_to_str(frame), var_to_str(size), mat, extra]
+
+
+## Where a ramp's CSGPolygon3D stands in its volume's (centred) frame: a right prism, its profile drawn in
+## the (z, y) plane and extruded along the volume's x, so the node sits on the volume's SIDE, turned.
+## LdImport undoes it to find the volume's centre again.
+static func wedge_node(size: Vector3) -> Transform3D:
+	return Transform3D(Basis(Vector3(0, 0, 1), Vector3(0, 1, 0), Vector3(-1, 0, 0)), Vector3(-size.x * 0.5, 0, 0))
 
 
 ## The nodes of an object: a light, a marker, a zone, a decor's instance.
@@ -163,7 +172,62 @@ static func _item_nodes(v: LdVolume, name: String, ext: Array[String], subs: Arr
 				var at: Transform3D = v.transform * Transform3D(Basis(), -LdDecor.box_of(key).get_center())
 				return ['[node name="%s" parent="Decor" instance=ExtResource("%d")]\ntransform = %s\n%s' % [
 						name, ext.find(path) + 1, var_to_str(at), meta]]
-	return ['[node name="%s" type="Marker3D" parent="Markers"]\ntransform = %s\n%s' % [name, var_to_str(v.transform), meta]]
+	var out: Array[String] = ['[node name="%s" type="Marker3D" parent="Markers"]\ntransform = %s\n%s' % [
+			name, var_to_str(v.transform), meta]]
+	match v.kind:
+		LdItems.MARKER:
+			out.append_array(_marker_nodes(str(item.get("marker", "spawn")), "Markers/" + name, subs))
+		LdItems.SWITCH:
+			if not ext.has(SWITCH_SCENE):
+				ext.append(SWITCH_SCENE)
+			# The game's switch has its back on the wall and its plate towards +Z; ours looks out along -Z.
+			var on_wall := Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, LdItems.SIZES[LdItems.SWITCH].z * 0.5))
+			out.append('[node name="WallSwitch" parent="Markers/%s" instance=ExtResource("%d")]\ntransform = %s\ncircuit = %s\n' % [
+					name, ext.find(SWITCH_SCENE) + 1, var_to_str(on_wall), var_to_str(str(item.get("circuit", "")))])
+	return out
+
+
+## What a marker shows in the editor, under its Marker3D at [param parent]: the stake and its flag (a
+## silhouette for "human") in the marker's colour, and its name over it — as LdItems draws it in the game.
+static func _marker_nodes(marker: String, parent: String, subs: Array[String]) -> Array[String]:
+	var known: String = marker if LdItems.MARKERS.has(marker) else "spawn"
+	var colour: Color = LdItems.MARKERS[known][1]
+	var paint := "marker_%s" % known
+	_sub_once(subs, paint, '[sub_resource type="StandardMaterial3D" id="%s"]\nalbedo_color = %s\n' % [paint, var_to_str(colour)])
+	var out: Array[String] = []
+	if known == "human":
+		_sub_once(subs, "marker_body", '[sub_resource type="CapsuleMesh" id="marker_body"]\nradius = %s\nheight = %s\n' % [
+				_num(LdItems.MARKER_BODY_RADIUS_M), _num(LdItems.MARKER_BODY_HEIGHT_M)])
+		out.append(_mesh_node("Body", parent, LdItems.MARKER_POLE_AT, "marker_body", paint))
+	else:
+		_sub_once(subs, "marker_pole", ('[sub_resource type="CylinderMesh" id="marker_pole"]\ntop_radius = %s\n'
+				+ 'bottom_radius = %s\nheight = %s\n') % [_num(LdItems.MARKER_POLE_RADIUS_M),
+				_num(LdItems.MARKER_POLE_RADIUS_M), _num(LdItems.MARKER_POLE_HEIGHT_M)])
+		_sub_once(subs, "marker_flag", '[sub_resource type="BoxMesh" id="marker_flag"]\nsize = %s\n' % var_to_str(
+				LdItems.MARKER_FLAG_SIZE))
+		var glow := paint + "_flag"
+		_sub_once(subs, glow, '[sub_resource type="StandardMaterial3D" id="%s"]\nshading_mode = 0\nalbedo_color = %s\n' % [
+				glow, var_to_str(colour)])
+		out.append(_mesh_node("Pole", parent, LdItems.MARKER_POLE_AT, "marker_pole", paint))
+		out.append(_mesh_node("Flag", parent, LdItems.MARKER_FLAG_AT, "marker_flag", glow))
+	out.append(('[node name="Tag" type="Label3D" parent="%s"]\ntransform = %s\npixel_size = %s\nbillboard = 1\n'
+			+ 'modulate = %s\ntext = %s\nfont_size = 40\noutline_size = 10\n') % [
+			parent, var_to_str(Transform3D(Basis(), LdItems.MARKER_TAG_AT)), _num(0.004), var_to_str(colour.lightened(0.2)),
+			var_to_str(known.capitalize())])
+	return out
+
+
+static func _mesh_node(name: String, parent: String, at: Vector3, mesh: String, material: String) -> String:
+	return ('[node name="%s" type="MeshInstance3D" parent="%s"]\ntransform = %s\nmesh = SubResource("%s")\n'
+			+ 'surface_material_override/0 = SubResource("%s")\n') % [name, parent, var_to_str(Transform3D(Basis(), at)),
+			mesh, material]
+
+
+## Add [param block] (a sub_resource of id [param id]) to [param subs] unless it is there already.
+static func _sub_once(subs: Array[String], id: String, block: String) -> void:
+	var mark := 'id="%s"]' % id
+	if not subs.any(func(b: String) -> bool: return b.contains(mark)):
+		subs.append(block)
 
 
 ## What a volume is, as LdImport reads it back: its fields (LdRules.volume_fields' keys) and its turn.

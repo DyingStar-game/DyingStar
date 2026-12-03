@@ -150,6 +150,10 @@ func import_scene() -> void:
 		_files.file_selected.connect(_import_file)
 		add_child(_files)
 	_files.current_dir = LdExport.folder()
+	# Forget the file of the last import: reopened with it, the dialog showed it picked but kept its Open
+	# button off until it was picked again (Mapper, 2026-12-02).
+	_files.current_file = ""
+	_files.deselect_all()
 	_files.popup_centered_ratio(0.6)
 
 

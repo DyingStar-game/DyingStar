@@ -52,6 +52,58 @@ func test_an_exported_plan_comes_back_exactly() -> void:
 	assert_eq(LdRules.volume_fields(hall["fields"])["shape"], LdShapes.ROOM, "and the server takes it as it is")
 
 
+## A ramp's node stands on its volume's side in the scene (LdExport.wedge_node): read back, the volume is
+## where it stood — it came back half its width aside (Mapper, 2026-12-02).
+func test_a_ramp_comes_back_where_it_stood() -> void:
+	var ramp := _volume({"shape": LdShapes.RAMP, "size": Vector3(3.5, 1, 5)}, Vector3(24.5, 0.5, 17.5), -180.0)
+	var rail := _volume({"shape": LdShapes.RAMP, "size": Vector3(0.5, 1, 4.5)}, Vector3(21, 0.5, 18.25), 90.0)
+	var items: Array = LdImport.parse(LdExport.tscn_text("Garage", 1, [ramp, rail]))["items"]
+	assert_eq(items.size(), 2)
+	assert_almost_eq((items[0]["pos"] as Vector3).distance_to(ramp.position), 0.0, 0.001, "the ramp, turned half a turn")
+	assert_almost_eq((items[1]["pos"] as Vector3).distance_to(rail.position), 0.0, 0.001, "its rail, a quarter")
+	assert_eq(items[0]["fields"]["shape"], LdShapes.RAMP)
+
+
+## In the editor a bare Marker3D shows nothing: a marker comes with its stake, flag and name, a switch with
+## the project's wall switch on its circuit — and the scene still loads, and still reads back one item each.
+func test_markers_and_switches_are_seen_in_the_editor() -> void:
+	var danger := _volume({"kind": LdItems.MARKER, "size": LdItems.SIZES[LdItems.MARKER], "item": {"marker": "danger"}},
+			Vector3(1, 1, 1))
+	var human := _volume({"kind": LdItems.MARKER, "size": LdItems.SIZES[LdItems.MARKER], "item": {"marker": "human"}},
+			Vector3(3, 1, 1))
+	var switch := _volume({"kind": LdItems.SWITCH, "size": LdItems.SIZES[LdItems.SWITCH], "item": {"circuit": "C2"}},
+			Vector3(2, 1.5, 0))
+	var text: String = LdExport.tscn_text("Garage", 1, [danger, human, switch])
+	assert_string_contains(text, 'name="Pole" type="MeshInstance3D" parent="Markers/Danger"')
+	assert_string_contains(text, 'name="Flag" type="MeshInstance3D" parent="Markers/Danger"')
+	assert_string_contains(text, 'text = "Danger"')
+	assert_string_contains(text, 'name="Body" type="MeshInstance3D" parent="Markers/Human"')
+	assert_string_contains(text, 'circuit = "C2"')
+	assert_true(ResourceLoader.exists(LdExport.SWITCH_SCENE), "the project's wall switch")
+	assert_eq(LdImport.parse(text)["items"].size(), 3, "what a marker shows is not read back as volumes")
+	var path := "user://test_ld_export_seen.tscn"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(text)
+	file.close()
+	var packed := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as PackedScene
+	assert_not_null(packed, "the scene loads in Godot")
+	if packed == null:
+		return
+	var scene: Node = packed.instantiate()
+	_made.append(scene)
+	var flag := scene.get_node_or_null("Markers/Danger/Flag") as MeshInstance3D
+	assert_not_null(flag)
+	if flag != null:
+		assert_true(flag.mesh is BoxMesh, "the flag")
+		assert_true(flag.get_surface_override_material(0) is StandardMaterial3D, "in the marker's colour")
+	assert_true(scene.get_node_or_null("Markers/Danger/Tag") is Label3D, "its name over it")
+	var plate := scene.get_node_or_null("Markers/SwitchC2/WallSwitch")
+	assert_not_null(plate, "the wall switch")
+	if plate != null:
+		assert_eq(str(plate.get("circuit")), "C2")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 func test_a_scene_made_in_the_editor_becomes_volumes_on_the_floor() -> void:
 	var text := """[gd_scene format=3]
 
@@ -85,6 +137,23 @@ script = ExtResource("1_evil")
 	for item: Dictionary in items:
 		lowest = minf(lowest, (item["pos"] as Vector3).y - (item["fields"]["size"] as Vector3).y * 0.5)
 	assert_almost_eq(lowest, 0.0, 0.001, "lifted or lowered onto the floor")
+
+
+## A scene writes a basis row by row: a wall turned a quarter to the left in the editor (yaw +90) must not
+## come in turned to the right.
+func test_a_wall_turned_in_the_editor_keeps_its_turn() -> void:
+	var text := """[gd_scene format=3]
+
+[node name="Bloc" type="Node3D"]
+
+[node name="Wall" type="CSGBox3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 5, 1.5, 0)
+size = Vector3(4, 3, 0.5)
+"""
+	var items: Array = LdImport.parse(text)["items"]
+	assert_eq(items.size(), 1)
+	assert_almost_eq(float(items[0]["fields"]["rot_deg"]["y"]), 90.0, 0.01)
+	assert_almost_eq(Basis(Vector3.UP, PI * 0.5).x.distance_to(Vector3(0, 0, -1)), 0.0, 0.0001, "what +90 is")
 
 
 func test_a_quoted_record_is_read_by_hand_never_as_an_object() -> void:
