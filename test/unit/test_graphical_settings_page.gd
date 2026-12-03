@@ -50,3 +50,18 @@ func test_display_follows_and_the_rendering_options_close_the_page() -> void:
 	assert_eq((_rows.get_child(2) as Label).text, "%%MENU_GFX_SECTION_DISPLAY", "Display right after the benchmark")
 	var last : Node = _rows.get_child(_rows.get_child_count() - 1)
 	assert_gt(last.find_children("*", "OptionButton", true, false).size(), 10, "the generated options last")
+
+
+func test_a_new_player_starts_at_the_level_design_field_of_view() -> void:
+	# ADR 0032: level design is built and judged at 75 (vertical, the engine's own default), so that is what
+	# an untouched setting gives.
+	assert_eq(SettingsManager.DEFAULT_FOV, 75.0)
+	assert_eq(Camera3D.new().fov, SettingsManager.DEFAULT_FOV, "the engine's default: a bare camera agrees")
+	# The page wraps its rows once built: the line is found by its name, wherever it was put.
+	var slider := _rows.find_child("Fov", true, false).get_node("HSlider") as HSlider
+	assert_eq(slider.value, SettingsManager.DEFAULT_FOV, "the slider starts on it (the model is a throwaway)")
+	assert_between(SettingsManager.DEFAULT_FOV, slider.min_value, slider.max_value, "the slider can show it")
+	var player : Node = load("res://scenes/player/player.tscn").instantiate()
+	assert_eq((player.get_node("CameraPivot/Camera3D") as Camera3D).fov, SettingsManager.DEFAULT_FOV,
+			"a camera nobody set (the server's, a remote player's) agrees")
+	player.free()

@@ -16,7 +16,8 @@ const TYPE_ATTRIBUTE := " type=\""
 
 ## Backdrop colour, close to the editor's own panels.
 const BACKDROP := Color(0.2, 0.23, 0.27)
-## Vertical field of view of the stage camera, in degrees.
+## Vertical field of view of the stage camera, in degrees, unless set_field_of_view says otherwise: a long
+## lens, so a thumbnail shows a model's shape with little perspective.
 const FIELD_OF_VIEW := 35.0
 ## How much wider than the model the frame is: 1 touches its bounding sphere.
 const FRAME_MARGIN := 1.15
@@ -27,6 +28,7 @@ const MIN_ZOOM := 0.2
 const MAX_ZOOM := 4.0
 
 var _camera: Camera3D
+var _field_of_view := FIELD_OF_VIEW
 var _content: Node3D = null
 var _centre := Vector3.ZERO
 var _radius := 1.0
@@ -158,16 +160,23 @@ func zoom(factor: float) -> void:
 	_place_camera()
 
 
+## Look through a lens of [param degrees] (vertical), what is on the stage framed again.
+func set_field_of_view(degrees: float) -> void:
+	_field_of_view = degrees
+	_camera.fov = degrees
+	_place_camera()
+
+
 ## Slide the view by [param delta], in heights of the view (x: to the right, y: down).
 func pan(delta: Vector2) -> void:
-	var view_height := 2.0 * _distance() * tan(deg_to_rad(FIELD_OF_VIEW) * 0.5)
+	var view_height := 2.0 * _distance() * tan(deg_to_rad(_field_of_view) * 0.5)
 	var axes := _camera.transform.basis
 	_centre += (axes.y * delta.y - axes.x * delta.x) * view_height
 	_place_camera()
 
 
 func _distance() -> float:
-	return _radius * FRAME_MARGIN / sin(deg_to_rad(FIELD_OF_VIEW) * 0.5) * _zoom
+	return _radius * FRAME_MARGIN / sin(deg_to_rad(_field_of_view) * 0.5) * _zoom
 
 
 func _place_camera() -> void:

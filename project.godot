@@ -68,6 +68,10 @@ project/assembly_name="DyingStar"
 
 import/use_multiple_threads=false
 
+[editor_overrides]
+
+editors/3d/default_fov=75.0
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/dyingstar/plugin.cfg", "res://addons/godot-livekit/plugin.cfg", "res://addons/gut/plugin.cfg", "res://addons/nova/plugin.cfg", "res://addons/open-world-database/plugin.cfg", "res://addons/planet_tools/plugin.cfg", "res://addons/uuid/plugin.cfg")

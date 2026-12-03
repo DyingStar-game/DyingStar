@@ -18,6 +18,13 @@ signal voice_mode_changed(mode: String)
 const VOICE_PUSH_TO_TALK := "push_to_talk"
 const VOICE_OPEN_MIC := "open_mic"
 
+## Field of view (degrees) of a player who never touched the setting: the one level design is built and
+## judged at (ADR 0032). VERTICAL, as Godot's cameras read it (Camera3D.fov, keep_aspect KEEP_HEIGHT), and
+## the engine's own default: about 107 degrees across on a 16:9 screen, 123 on a 21:9 one. The player's
+## camera in player.tscn has the same value — its default, so the scene does not write it — and so do the
+## Asset TurnTable's view and the editor's 3D view (project.godot, editor_overrides).
+const DEFAULT_FOV : float = 75.0
+
 # user:// is writable in an exported build (res:// is packed read-only), so settings actually
 # persist between sessions there.
 const CONFIG_FILEPATH : String = "user://settings.ini"
@@ -123,7 +130,7 @@ func initialize_settings():
 	config.set_value("video", "fullscreen", false)
 	config.set_value("video", "v_sync", false)
 	config.set_value("video", "max_fps", 144)
-	config.set_value("video", "fov", 100.0)
+	config.set_value("video", "fov", DEFAULT_FOV)
 	config.set_value("video", "dev_mode", false)
 	# The rendering options (shadows included) are not listed here: GraphicsOptions owns their
 	# defaults, and RenderSettings.ensure_initialized() writes the preset guessed for this GPU.
@@ -245,7 +252,7 @@ func set_fov(fov: float) -> void:
 	fov_changed.emit(fov)
 
 func get_fov() -> float:
-	return config.get_value("video", "fov", 100.0)
+	return config.get_value("video", "fov", DEFAULT_FOV)
 
 ## Cap the framerate at `fps` (0 = unlimited). Applied live via Engine.max_fps + persisted.
 func set_max_fps(fps: int) -> void:

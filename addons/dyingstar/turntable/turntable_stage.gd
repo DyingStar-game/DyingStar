@@ -15,6 +15,9 @@ signal asset_shown(node: Node3D, bounds: AABB)
 ## The stage is empty again.
 signal asset_cleared
 
+## The game's reference field of view (vertical degrees, ADR 0032): an asset is looked at here through the
+## lens a player sees it through, not the library's long one.
+const GAME_FIELD_OF_VIEW: float = preload("res://scenes/globals/settings_manager.gd").DEFAULT_FOV
 ## Named views: yaw and pitch of the camera, in radians.
 const VIEWS := {
 	&"front": Vector2(0.0, 0.0),
@@ -45,6 +48,7 @@ func _init() -> void:
 	# The library's stage draws only when told to (its thumbnails); this one is looked at.
 	render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	transparent_bg = false
+	set_field_of_view(GAME_FIELD_OF_VIEW)
 	_table = Node3D.new()
 	_table.name = "Table"
 	add_child(_table)

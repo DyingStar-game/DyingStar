@@ -176,11 +176,11 @@ size_flags_horizontal = 10
 size_flags_vertical = 1
 min_value = 50.0
 max_value = 150.0
-value = 100.0
+value = 75.0
 
 [node name="Value" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/Fov" unique_id=1096675366]
 custom_minimum_size = Vector2(60, 0)
 layout_mode = 2
-text = "100"
+text = "75"
 label_settings = ExtResource("settings_label")
 horizontal_alignment = 2
