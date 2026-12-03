@@ -12,6 +12,7 @@ extends Node3D
 ## what was shown.
 
 const Units := preload("res://addons/dyingstar/turntable/turntable_units.gd")
+const ScaleFigure := preload("res://addons/dyingstar/turntable/scale_figure.gd")
 
 ## Guide names, for the toolbar's switches.
 const GRID := &"grid"
@@ -21,7 +22,9 @@ const PIVOT := &"pivot"
 const DIMENSIONS := &"dimensions"
 ## A plain grey floor at height 0 that takes the asset's shadow: how it sits on the ground under the light.
 const GROUND := &"ground"
-const ALL: Array[StringName] = [GRID, AXES, BOUNDS, PIVOT, DIMENSIONS, GROUND]
+## A person of 1.80 m standing beside the asset (scale_figure.gd): its size at a glance.
+const HUMAN := &"human"
+const ALL: Array[StringName] = [GRID, AXES, BOUNDS, PIVOT, DIMENSIONS, GROUND, HUMAN]
 ## The floor's colour: a mid grey, so it neither tints nor outshines the asset.
 const GROUND_COLOR := Color(0.32, 0.32, 0.32)
 
@@ -35,7 +38,7 @@ const BOUNDS_COLOR := Color(1.0, 0.73, 0.03, 0.9)
 ## Label size on screen, pixels.
 const LABEL_SIZE := 22
 
-var _shown := {GRID: true, AXES: true, BOUNDS: true, PIVOT: false, DIMENSIONS: true, GROUND: true}
+var _shown := {GRID: true, AXES: true, BOUNDS: true, PIVOT: false, DIMENSIONS: true, GROUND: true, HUMAN: false}
 var _hidden_for_capture := false
 ## Height of the asset's base in the stage, where the floor and the grid are drawn.
 var _floor_y := 0.0
@@ -45,6 +48,9 @@ var _turning: Node3D
 var _box: MeshInstance3D
 var _pivot: MeshInstance3D
 var _labels: Array[Label3D] = []
+var _figure: ScaleFigure
+## The asset's box, for the person to stand beside.
+var _bounds := AABB()
 
 
 func _init() -> void:
@@ -77,6 +83,9 @@ func _init() -> void:
 		label.modulate = AXIS_COLORS[axis].lightened(0.35)
 		_turning.add_child(label)
 		_labels.append(label)
+	_figure = ScaleFigure.new()
+	_figure.visible = false
+	_turning.add_child(_figure)
 
 
 ## Hang the guides that turn with the asset under [param table] (the stage's turntable).
@@ -90,6 +99,7 @@ func attach_to(table: Node3D) -> void:
 func fit(bounds: AABB) -> void:
 	var spacing := Units.grid_spacing(bounds)
 	_floor_y = bounds.position.y
+	_bounds = bounds
 	_draw_grid_and_axes(spacing, maxf(bounds.size.length() * 0.6, spacing * 2.0))
 	# The floor spans the grid, just under it so the lines stay on top.
 	(_ground.mesh as PlaneMesh).size = Vector2.ONE * spacing * GRID_LINES * 2.0
@@ -130,6 +140,8 @@ func _apply() -> void:
 	_pivot.visible = on and is_shown(PIVOT)
 	for label in _labels:
 		label.visible = on and is_shown(DIMENSIONS)
+	# The person stays in a clean capture too: the picture shows the asset's size, as the floor shows its shadow.
+	_figure.visible = is_shown(HUMAN) and _figure.place(_bounds, _floor_y)
 	# Grid and axes share a mesh: redraw it when only one of the two is wanted.
 	if _fixed.mesh != null and _fixed.get_meta(&"drawn", Vector2i(-1, -1)) != Vector2i(int(is_shown(GRID)), int(is_shown(AXES))):
 		_draw_grid_and_axes(_fixed.get_meta(&"spacing", 1.0), _fixed.get_meta(&"reach", 1.0))
