@@ -26,6 +26,11 @@ flanks and in the crater — and its lava a darker crust of that same rock.
     ``flank_exponent``: 0.5 convex (dome, shield), 1 straight cone, 2 concave
     (strato).  Only 0.5 / 1 / 1.5 / 2 / 3 are kept — other values are snapped.
 
+``volcanic_region`` (Region)
+    The outline of a volcanic province — the area the volcanoes, flows and
+    fumaroles of one zone belong to.  Only drawn for now: no exporter reads
+    it yet.
+
 ``lava_flow`` (Lines)
     Drawn FROM THE SOURCE DOWNHILL: the drawing direction is the flow
     direction.  Lava never flows uphill: its surface follows the lowest ground
@@ -50,10 +55,11 @@ replace — never reuse them.  ``fumarole_field`` keeps its PostGIS table;
 migrate_volcanic_layers.py copies the others into the new tables.
 """
 
-from .model import Category, Layer, Field, Widget, ValueMap
+from .model import Category, Layer, Field, Widget, ValueMap, STAGE_MASSIFS, STAGE_FINAL
 
 CATEGORY = Category("volcanoes", "volcanoes",
-                    description="Procedural volcanoes, lava flows and fumaroles")
+                    description="Procedural volcanoes, lava flows and fumaroles",
+                    stage=STAGE_FINAL)
 
 TYPES = [
     ("Stratovolcano — steep cone, summit crater", "stratovolcano"),
@@ -103,6 +109,9 @@ CATEGORY.add(Layer(
     description="Volcano summit — Godot builds the cone and the crater (see layers/volcanoes.py)",
     terrain_modifier=True,
     properties={"ds_kind": "volcano"},
+    # The cone is summed with the mountains, the rest of the category (lava
+    # flows graded like roads, decorative fumaroles) applies last.
+    stage=STAGE_MASSIFS,
     fields=[
         Field("name", "string", "(Optional) Volcano name"),
         Field("type", "string", "Volcano preset — NULL fields below take its values",
@@ -136,6 +145,20 @@ CATEGORY.add(Layer(
         Field("impurity_intensity", "double",
               "Ore / colour richness: NULL = from the position (0.6-1.4), 0 = sterile, 2 = twice",
               widget=_opt(0.0, 2.0, 0.05)),
+    ],
+))
+
+CATEGORY.add(Layer(
+    "volcanic_region", "Polygon",
+    color="#b0402a",
+    description="Volcanic zone — the area a volcanic province covers (see layers/volcanoes.py)",
+    properties={"ds_kind": "volcanic_region"},
+    # Drawn beside the volcanoes it encloses, in the massifs stage.
+    stage=STAGE_MASSIFS,
+    symbol={"color": "0,0,0,0", "outline_width": "0.8", "outline_color": "#b0402a",
+            "outline_style": "dash"},
+    fields=[
+        Field("name", "string", "(Optional) Volcanic region name"),
     ],
 ))
 

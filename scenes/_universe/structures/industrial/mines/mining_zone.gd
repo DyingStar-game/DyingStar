@@ -8,7 +8,7 @@ extends Node3D
 # "miningrock" props, so they replicate + persist like any other rock. A fully-depleted
 # zone re-generates on the next entry (renewable, no persisted marker needed).
 #
-# Place an instance of Mining_Zone.tscn in the world (e.g. sandbox_capital.tscn) and tune
+# Place an instance of Mining_Zone.tscn in the world (e.g. a planet scene) and tune
 # the @export values per zone (mineral, richness, density, size mix).
 #
 # Generation runs from _physics_process, NOT from the body_entered callback: the ground
@@ -43,6 +43,12 @@ const SPAWN_CLEARANCE := 0.05
 # distance check is O(zones x players) — a handful of players — so it costs effectively nothing.
 const DETECT_INTERVAL_FRAMES := 30   # re-check ~once per second at 30 Hz physics
 const DETECT_MARGIN := 210.0          # metres beyond the field half-size at which a player triggers
+
+# Points of the field placed per physics step (ground raycast, POI test, richness and colour of the
+# ground). The whole field in ONE step froze the server 147-208 ms when a player came near a fresh zone
+# (2026-11-07, local measure, ~244 points): every player on it skipped 10 positions. At 16 a step a
+# 244-rock field takes 16 steps, about a quarter of a second, against the 40 s its spawn drain lasts.
+const BUILD_POINTS_PER_STEP := 16
 
 @export_group("Identity")
 ## Designer-placed zone: tick this on the instance you drop in a world scene. On the server it
@@ -92,13 +98,17 @@ const DETECT_MARGIN := 210.0          # metres beyond the field half-size at whi
 ## The Area3D (the ~1 km trigger) that detects players. Assign the child Area3D.
 @export var trigger_area: Area3D
 
+## [member last_generation_datetime] of a zone whose field was never drawn.
+const NEVER_GENERATED := 946724400
+
 @export_group("State")
-## Persisted: true once the field has been populated, so a server restart does not re-populate it.
-## Set by the server; leave off in a scene.
+## Persisted: true once every rock of the field has been created, so a server restart does not re-populate
+## it. Set by the server; leave off in a scene.
 @export var generated: bool = false
-## Persisted: unix time (s) of the last field generation. Seeds the rock draw, so the next cycle rolls a
-## fresh field. Default 946724400 = 2000-01-01 00:00:00 UTC, the "never generated" sentinel.
-@export var last_generation_datetime: int = 946724400
+## Persisted: unix time (s) of the field's draw, stamped when it starts. Seeds the rock draw (and the rocks'
+## uuids), so the next cycle rolls a fresh field, and a draw cut short (the zone went to sleep, or the server
+## let go of it) resumes the same one. Default 946724400 = 2000-01-01 00:00:00 UTC, the "never" sentinel.
+@export var last_generation_datetime: int = NEVER_GENERATED
 
 @export_group("Editor")
 ## EDITOR PREVIEW: toggle ON to populate the field with rock instances right in the editor
@@ -118,6 +128,9 @@ var _spawn_tick: int = 0
 var _detect_tick: int = 0
 var _ground_wait_logged: bool = false
 var _last_poi_culled: int = 0
+## The field being placed, BUILD_POINTS_PER_STEP points a physics step (see _begin_spawn_queue): empty
+## when no placement is under way.
+var _build: Dictionary = {}
 
 var preload_scenes = {
 	SCENE_SMALL: preload("res://scenes/_universe/environment/terrain/rocks/rock_mining_sm.tscn"),
@@ -269,31 +282,53 @@ func _physics_process(_delta: float) -> void:
 		_detect_tick += 1
 		if _detect_tick >= DETECT_INTERVAL_FRAMES:
 			_detect_tick = 0
-			if _player_in_range() and not _has_rocks_in_field():
+			if _player_in_range() and (_resuming() or not _has_rocks_in_field()):
 				generate_queue = true
 	if generate_queue:
 		generate_queue = false
-		if _spawn_queue.is_empty() and not _has_rocks_in_field() and not _ground_is_loaded():
+		if not _build.is_empty():
+			pass  # already placing this field
+		elif _spawn_queue.is_empty() and (_resuming() or not _has_rocks_in_field()) and not _ground_is_loaded():
 			# Not an error: the chunk's collision is still being built on a worker thread. Say it
 			# once, so a zone that never populates is never a mystery.
 			if not _ground_wait_logged:
 				_ground_wait_logged = true
 				print("[MiningZone] %s waiting: terrain collision under it is not loaded yet." % name)
-		elif _spawn_queue.is_empty() and not _has_rocks_in_field():
+		elif _spawn_queue.is_empty() and (_resuming() or not _has_rocks_in_field()):
 			# Stamp the time BEFORE building: it seeds the field, so the rocks and the persisted
-			# timestamp have to describe the same draw.
-			last_generation_datetime = int(Time.get_unix_time_from_system())
-			_build_spawn_queue()
-			# Only NOW is the zone "generated". Flagging it before checking would brick the zone
-			# for good: every raycast in _build_spawn_queue misses while the chunk's collision is
-			# still loading (it is built asynchronously on WorkerThreadPool), the queue comes back
-			# empty, and a persisted generated = true means nothing ever retries.
-			print("[MiningZone] %s generating: %d rocks queued (%s in %s @ %.0f kg/m3, richness %.2f)%s" % [
-				name, _spawn_queue.size(), mineral_id,
-				_resolved_host_rock_id() if _resolved_host_rock_id() != "" else "<none>",
-				_host_rock_density(), richness,
-				"" if _last_poi_culled == 0 else " — %d dropped inside a POI" % _last_poi_culled])
-			if not _spawn_queue.is_empty():
+			# timestamp have to describe the same draw. A draw cut short keeps its stamp: same rocks.
+			if not _resuming():
+				last_generation_datetime = int(Time.get_unix_time_from_system())
+			_begin_spawn_queue()
+	if not _build.is_empty() and _continue_spawn_queue():
+		_spawn_queue = _build["queue"]
+		_last_poi_culled = _build["culled"]
+		_build = {}
+		# Only NOW is the zone "generated". Flagging it before checking would brick the zone
+		# for good: every raycast of the placement misses while the chunk's collision is
+		# still loading (it is built asynchronously on WorkerThreadPool), the queue comes back
+		# empty, and a persisted generated = true means nothing ever retries.
+		print("[MiningZone] %s generating: %d rocks queued (%s in %s @ %.0f kg/m3, richness %.2f)%s" % [
+			name, _spawn_queue.size(), mineral_id,
+			_resolved_host_rock_id() if _resolved_host_rock_id() != "" else "<none>",
+			_host_rock_density(), richness,
+			"" if _last_poi_culled == 0 else " — %d dropped inside a POI" % _last_poi_culled])
+		if not _spawn_queue.is_empty():
+			# The draw is persisted now, the field "generated" only once its last rock is out (below): the
+			# queue is a minute of rocks, and a zone that went to sleep or was let go of meanwhile (the
+			# server keeps only what is near its players) used to stay half-filled for good. Resumed, the
+			# same draw gives the same uuids, and a rock that exists already is not created again
+			# (spawn_prop_authoritative: create_if_absent).
+			server_prop_update({
+				"generated": false,
+				"last_generation_datetime": last_generation_datetime,
+			})
+	if not _spawn_queue.is_empty():
+		_spawn_tick += 1
+		if _spawn_tick >= SPAWN_INTERVAL_FRAMES:
+			_spawn_tick = 0
+			NetworkOrchestrator.spawn_prop_authoritative(_spawn_queue.pop_back())
+			if _spawn_queue.is_empty():
 				generated = true
 				# Persist it: without this the zone re-populates on every server restart (Horizon
 				# replays the stored object_data, which would still say generated = false).
@@ -301,15 +336,16 @@ func _physics_process(_delta: float) -> void:
 					"generated": generated,
 					"last_generation_datetime": last_generation_datetime,
 				})
-	if not _spawn_queue.is_empty():
-		_spawn_tick += 1
-		if _spawn_tick >= SPAWN_INTERVAL_FRAMES:
-			_spawn_tick = 0
-			NetworkOrchestrator.spawn_prop_authoritative(_spawn_queue.pop_back())
 	elif generated:
 		# Field fully spawned: nothing left to detect, so stop running _physics_process entirely
 		# (guard on `generated` so we don't stop while merely idle-waiting for the first player).
 		disable_server_detection()
+
+
+## A draw was started and not finished: resume it (same seed) rather than look for rocks — part of them may
+## exist where this server does not hold them.
+func _resuming() -> bool:
+	return not generated and last_generation_datetime != NEVER_GENERATED
 
 
 ## The PlanetTerrain of the planet this zone sits on, or null (a zone on a station / in a city).
@@ -353,9 +389,9 @@ func _has_rocks_in_field() -> bool:
 				return true
 	return false
 
-## Seed the RNG and fill _spawn_queue with ready-to-send rock spawn data. All ground
-## raycasts are done here (called from _physics_process) so the physics space is available.
-func _build_spawn_queue() -> void:
+## Seed the RNG and start placing the field (see _continue_spawn_queue): what every point of the
+## field shares, resolved once. Called from _physics_process, like the placement it starts.
+func _begin_spawn_queue() -> void:
 	var seed_str: String = stable_id if stable_id != "" \
 		else "%.2f,%.2f,%.2f" % [global_position.x, global_position.y, global_position.z]
 
@@ -374,11 +410,10 @@ func _build_spawn_queue() -> void:
 	# the zone itself: the rocks must survive the zone and ride the frame that actually MOVES.
 	# Positions are then expressed in that parent's local frame instead of fixed world space, where
 	# a planet moving at ~3e10 would leave them behind (mirror mining_depot).
+	# The frame is resolved here, its transform at every step of the placement (_continue_spawn_queue):
+	# the planet moves between two steps.
 	var net_parent: Node = PropSpawn.find_net_parent(self)
 	var parent_uuid: String = PropSpawn.net_parent_uuid(net_parent)
-	var to_parent_local: Transform3D = Transform3D.IDENTITY
-	if net_parent is Node3D:
-		to_parent_local = (net_parent as Node3D).global_transform.affine_inverse()
 	# POIs to keep clear of, resolved once for the whole field. MiningZonePlanner only guarantees
 	# the zone's CENTRE clears them, so a field next to a village legitimately overhangs it; the
 	# rocks in that overhang are dropped here. Same PlanetTerrain.first_blocking_poi the siting used,
@@ -387,12 +422,40 @@ func _build_spawn_queue() -> void:
 	var poi_spheres: Array = terrain.poi_spheres() if terrain != null else []
 	var poi_margin: float = terrain.planet_data.mining_zone_poi_margin \
 		if terrain != null and terrain.planet_data != null else 0.0
-	var culled: int = 0
-	# The planet under the field, for the per-rock richness (see below); null on a station.
-	var planet: Planet = _planet()
+	var queue: Array[Dictionary] = []
+	_build = {
+		"seed_str": seed_str, "rng": rng, "points": points, "next": 0, "index": 0, "culled": 0,
+		"parent_uuid": parent_uuid, "net_parent": net_parent,
+		"poi_spheres": poi_spheres, "poi_margin": poi_margin,
+		# The planet under the field, for the per-rock richness (see below); null on a station.
+		"planet": _planet(),
+		"queue": queue,
+	}
 
-	var index: int = 0
-	for point in points:
+
+## Place the next BUILD_POINTS_PER_STEP points of the field begun by _begin_spawn_queue, in the order
+## of the seeded draw — so a re-run still draws the SAME rocks at the SAME uuids. True once every point
+## is done; the rocks are then in _build["queue"]. All ground raycasts are done here (called from
+## _physics_process) so the physics space is available.
+func _continue_spawn_queue() -> bool:
+	var points: Array = _build["points"]
+	var rng: RandomNumberGenerator = _build["rng"]
+	var seed_str: String = _build["seed_str"]
+	var parent_uuid: String = _build["parent_uuid"]
+	var to_parent_local: Transform3D = Transform3D.IDENTITY
+	var net_parent: Node = _build["net_parent"] if is_instance_valid(_build["net_parent"]) else null
+	if net_parent is Node3D:
+		to_parent_local = (net_parent as Node3D).global_transform.affine_inverse()
+	var poi_spheres: Array = _build["poi_spheres"]
+	var poi_margin: float = _build["poi_margin"]
+	var planet: Planet = _build["planet"] if is_instance_valid(_build["planet"]) else null
+	var queue: Array[Dictionary] = _build["queue"]
+	var culled: int = _build["culled"]
+	var index: int = _build["index"]
+	var first: int = _build["next"]
+	var last: int = mini(first + BUILD_POINTS_PER_STEP, points.size())
+	for i in range(first, last):
+		var point: Vector2 = points[i]
 		# Find the surface under this XZ: raycast along the zone's up axis. MUST run here (called
 		# from _physics_process) because direct_space_state is only valid during the physics step.
 		# Skip points with no ground under them rather than spawning a rock floating at the zone's
@@ -412,15 +475,19 @@ func _build_spawn_queue() -> void:
 		# lifts it, the same RockImpurity rule that darkens the terrain's own colour. Pure
 		# function of the ground point, so a re-run re-draws the same field.
 		var target: float = richness
+		# The rock wears the colour of the ground it sits on (multiplied over its exterior texture).
+		var ground_color: String = ""
 		if planet != null and planet.planet_data != null:
+			var ground_dir: Vector3 = planet.local_dir_of(ground)
 			target = RockImpurity.ore_richness(richness,
-				planet.planet_data.mountain_core(planet.local_dir_of(ground)),
+				planet.planet_data.mountain_core(ground_dir),
 				maxf(-planet.surface_altitude_of(ground), 0.0))
+			ground_color = planet.planet_data.ground_albedo_at(ground_dir).to_html(false)
 		var spawn_world: Vector3 = ground + normal.normalized() * SPAWN_CLEARANCE
 		var local_pos: Vector3 = to_parent_local * spawn_world
 		var local_rot: Vector3 = PropSpawn.surface_euler(
 			normal, rng.randf_range(0.0, TAU), to_parent_local)
-		_spawn_queue.append({
+		queue.append({
 			"type": "miningrock",
 			"uuid": PropSpawn.stable_uuid("%s|%d#%d" % [seed_str, last_generation_datetime, index]),
 			"position": {"x": local_pos.x, "y": local_pos.y, "z": local_pos.z},
@@ -435,9 +502,13 @@ func _build_spawn_queue() -> void:
 			# that, and because it is what real_mass() reads on every tick.
 			"host_rock_id": _resolved_host_rock_id(),
 			"inert_density": _host_rock_density(),
+			"ground_color": ground_color,
 		})
 		index += 1
-	_last_poi_culled = culled
+	_build["next"] = last
+	_build["index"] = index
+	_build["culled"] = culled
+	return last >= points.size()
 
 
 

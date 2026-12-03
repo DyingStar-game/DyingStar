@@ -20,6 +20,25 @@ LICENSE_ITEMS = (
     ("CC-BY-SA-4.0", "CC-BY-SA-4.0", "Attribution, share alike"),
 )
 
+# The manifest's alpha modes, plus NONE for an opaque material. The ids are the
+# manifest's values upper-cased (scissor -> SCISSOR).
+ALPHA_MODE_ITEMS = (
+    ("NONE", "None", "Opaque: no alpha block in the manifest"),
+    ("SCISSOR", "Scissor", "Cut where the alpha falls below the threshold: hard edge, cheap (decals, grilles)"),
+    ("BLEND", "Blend", "Fade by the alpha: soft edge, sorted, costlier (glass, smoke)"),
+)
+
+
+# The size node work is baked at. AUTO follows the textures the material reads;
+# a fully procedural material reads none and needs the artist to say.
+BAKE_SIZE_ITEMS = (
+    ("AUTO", "Auto", "The size of the largest image the material reads, 1024 when it reads none"),
+    ("512", "512", "512 x 512"),
+    ("1024", "1024", "1024 x 1024"),
+    ("2048", "2048", "2048 x 2048"),
+    ("4096", "4096", "4096 x 4096: fine procedural grain, at the cost of a heavy map"),
+)
+
 
 class DYINGSTAR_MaterialTag(bpy.types.PropertyGroup):
     """One tag entry. A collection is the only way to store a list in Blender."""
@@ -71,6 +90,30 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
         default=1.0,
         min=0.001,
         soft_max=20.0,
+    )
+
+    # Pre-filled from the Alpha input by Detect Maps (a Greater Than node is a
+    # scissor and its second value the threshold), but the artist decides: the
+    # node tree does not always say whether an edge should be hard or soft.
+    alpha_mode: bpy.props.EnumProperty(
+        name="Alpha",
+        description="How Godot reads the transparency packed into the albedo's alpha",
+        items=ALPHA_MODE_ITEMS,
+        default="NONE",
+    )
+    alpha_threshold: bpy.props.FloatProperty(
+        name="Threshold",
+        description="Scissor only: the alpha under which the surface is cut",
+        default=0.5,
+        min=0.0,
+        max=1.0,
+    )
+
+    bake_size: bpy.props.EnumProperty(
+        name="Bake size",
+        description="Size, in pixels, of the maps baked from the nodes at export",
+        items=BAKE_SIZE_ITEMS,
+        default="AUTO",
     )
 
     # Set once the handler has pre-filled this material, so the artist's own

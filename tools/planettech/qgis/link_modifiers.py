@@ -17,6 +17,7 @@ Reassemble <planet>_chunks/terrainmodifier.pack from the per-kind parts.
             volcanoes.dsmpart       written by export_volcanoes.py
             lava_flows.dsmpart      written by export_volcanoes.py
             fumaroles.dsmpart       written by export_volcanoes.py
+            rocky_terrain.dsmpart   written by export_rocky_terrain.py
 
 Each exporter rewrites only its own part and then calls link(), so exporting
 roads cannot disturb craters. That is the whole reason the pack is a derived
@@ -32,10 +33,10 @@ entries would renumber ids and invalidate every part on disk; the table only
 grows, and the u16 space (65535) is three orders of magnitude beyond what a
 planet uses.
 
-Usage — from the QGIS Python console (the exporters call link() for you):
+Usage — DyingStar ▸ Publication ▸ Relink in QGIS (the exporters call link() for you), or
+from the QGIS Python console:
 
-    exec(open('.../tools/planettech/qgis/link_modifiers.py').read())
-    link('tarsis_4')
+    import link_modifiers; link_modifiers.link('tarsis_4')
 
 or from a shell:
 
@@ -45,8 +46,10 @@ or from a shell:
 No QGIS import: this module is pure stdlib + the dsmp encoder.
 """
 import glob
+import hashlib
 import json
 import os
+import struct
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -59,18 +62,124 @@ from export.planet.dsmp_strings import StringTable                # noqa: E402
 #: Warn when a level's tile count gets big enough to matter for the index.
 MAX_TILES_PER_LEVEL = 2_000_000
 
-#: Fallback when neither the environment nor export_config.ini says otherwise.
-_DEFAULT_EXPORT_DIR = ("/datas/developpement/sources/DyingStar-game/DyingStar"
-                       "/assets/qgis/export")
+
+
+def repo_root():
+    """The DyingStar checkout these scripts belong to: the first parent of their REAL path
+    holding project.godot (the plugin is loaded through a symlink); else $DS_REPO_DIR.
+
+    The scripts' own checkout always wins: the Godot tools and the publication scripts they
+    start must be the same version as them — another checkout may be on a branch without them.
+    $DS_REPO_DIR (the plugin setting) only serves a copy installed from a zip, outside any
+    checkout. None when neither finds one.
+    """
+    d = os.path.realpath(_HERE)
+    while d != os.path.dirname(d):
+        if os.path.exists(os.path.join(d, "project.godot")):
+            return d
+        d = os.path.dirname(d)
+    env = os.environ.get("DS_REPO_DIR", "").strip()
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    return None
+
+
+def _default_export_dir():
+    root = repo_root()
+    if root is None:
+        raise RuntimeError("DyingStar checkout not found: set the repository folder in the "
+                           "plugin settings (or $DS_REPO_DIR / $DS_EXPORT_DIR)")
+    return os.path.join(root, "assets", "qgis", "export")
+
+
+def auto_publish(path):
+    """Hand [path] to tools/planettech/publish/publish_remote.py, in the background.
+
+    Only when a target is configured (export_config.ini [publish] ssh, or $DS_PUBLISH_SSH):
+    the game reads nothing local any more, so an export is only seen once published. Loaded
+    from its file on every call — the QGIS console keeps one interpreter alive, and a stale
+    module would publish with yesterday's code. Never raises: a failed hand-over must not
+    fail the export, it is reported. Returns the log path or None.
+
+    Only a file of the REAL export directory (resolve_export_dir) is ever published: a test
+    linking a pack in a temporary directory must not ship it to the players' service.
+    """
+    if not _in_export_dir(path):
+        return None
+    try:
+        log = _publish_remote().publish_in_background(path)
+    except Exception as exc:  # noqa: BLE001 — the export itself succeeded
+        print("  ! publication not started: %s" % exc)
+        return None
+    if log:
+        print("  ⇪ publishing %s to the tile service in the background — log: %s"
+              % (os.path.basename(path), log))
+    return log
+
+
+def _in_export_dir(path):
+    export_root = os.path.abspath(resolve_export_dir()) + os.sep
+    return os.path.abspath(path).startswith(export_root)
+
+
+def _publish_remote():
+    """tools/planettech/publish/publish_remote.py, chargé de son fichier à chaque appel."""
+    import importlib.util
+    root = repo_root()
+    script = (os.path.join(root, "tools", "planettech", "publish", "publish_remote.py") if root
+              else os.path.abspath(os.path.join(_HERE, "..", "publish", "publish_remote.py")))
+    spec = importlib.util.spec_from_file_location("ds_publish_remote", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def pull_parts(planet_name, export_dir=None):
+    """Bring parts/ up to the server's version BEFORE an exporter writes its own part.
+
+    The parts are no longer in git: the server keeps the last published pack, which holds
+    them all (explode). Every exporter calls this first, so that it rewrites ONE family on
+    top of the team's latest and appends to the server's string table. See publish_remote.py
+    "LES PARTS VIVENT SUR LE SERVEUR". A no-op without a [publish] target, or outside the
+    real export directory (tests).
+
+    Raises when this machine AND the server both changed the pack since they last agreed:
+    going on would overwrite one of the two. Any other failure (server unreachable…) is
+    reported and the export goes on with the local parts — publishing will refuse later
+    if that would overwrite someone.
+    """
+    pack = os.path.join(chunks_dir_for(planet_name, export_dir), "terrainmodifier.pack")
+    if not _in_export_dir(pack):
+        return None
+    try:
+        mod = _publish_remote()
+    except Exception as exc:  # noqa: BLE001
+        print("  ! parts not synchronised: %s" % exc)
+        return None
+    try:
+        state = mod.pull_for_export(pack)
+    except mod.PartsConflict:
+        raise
+    except Exception as exc:  # noqa: BLE001 — the local parts are still usable
+        print("  ! parts not synchronised with the server: %s" % exc)
+        return None
+    print("  parts %s: %s" % (planet_name, state))
+    return state
 
 
 def resolve_export_dir():
-    """DS_EXPORT_DIR -> export_config.ini [paths] export_dir -> the default.
+    """DS_EXPORT_DIR -> export_config.ini [paths] export_dir -> <checkout>/assets/qgis/export."""
+    found = resolve_path("DS_EXPORT_DIR", "export_dir", None)
+    return found if found else _default_export_dir()
 
-    The historical constant points at a checkout path that does not exist on
-    every machine, so it is the last resort rather than the only option.
+
+def resolve_path(env_name, ini_key, default):
+    """$<env_name> -> export_config.ini [paths] <ini_key> -> [default].
+
+    One lookup for every configurable path, so each machine points the exporters at its own
+    checkout without editing them. An unreadable export_config.ini is reported and skipped.
     """
-    env = os.environ.get("DS_EXPORT_DIR")
+    env = os.environ.get(env_name)
     if env:
         return env
     ini = os.path.join(_HERE, "export_config.ini")
@@ -79,13 +188,13 @@ def resolve_export_dir():
             import configparser
             cp = configparser.ConfigParser()
             cp.read(ini)
-            if cp.has_option("paths", "export_dir"):
-                v = cp.get("paths", "export_dir").strip()
+            if cp.has_option("paths", ini_key):
+                v = cp.get("paths", ini_key).strip()
                 if v:
-                    return v
+                    return os.path.expanduser(v)
         except Exception as exc:                      # pragma: no cover
             print("  ! could not read export_config.ini: %s" % exc)
-    return _DEFAULT_EXPORT_DIR
+    return default
 
 
 def chunks_dir_for(planet_name, export_dir=None):
@@ -177,8 +286,12 @@ def _merge_levels(parts):
     return merged
 
 
-def link(planet_name, export_dir=None, verbose=True):
-    """Rebuild terrainmodifier.pack from every part present. Returns its path."""
+def link(planet_name, export_dir=None, verbose=True, publish=True):
+    """Rebuild terrainmodifier.pack from every part present. Returns its path.
+
+    [publish]: then hand the pack to the tile service in the background (auto_publish), when
+    a target is configured — the game reads nothing else.
+    """
     chunks_dir = chunks_dir_for(planet_name, export_dir)
     parts_dir = os.path.join(chunks_dir, "parts")
     if not os.path.isdir(parts_dir):
@@ -209,7 +322,8 @@ def link(planet_name, export_dir=None, verbose=True):
         }
         # Per-kind metadata the runtime decoder needs before it reads a tile:
         # the ROAD record layout revision and whether any road is grade-limited.
-        for key in ("record_layout", "profiled_roads", "fingerprint", "priority_rule"):
+        for key in ("record_layout", "profiled_roads", "fingerprint", "priority_rule",
+                    "full_inherit"):
             if key in m:
                 part_info[name][key] = m[key]
 
@@ -230,6 +344,12 @@ def link(planet_name, export_dir=None, verbose=True):
 
     levels = []
     tile_counts = {}
+    # The pack's identity, from what a reader sees: every tile's bytes and the
+    # string table. It names the published version (publish_tiles.py serves
+    # <planet>.mod/<data_version>/), so two links of the same parts give the
+    # same version and any changed byte gives a new one.
+    version_digest = hashlib.blake2b(digest_size=8)
+    version_digest.update(json.dumps(table.as_list(), ensure_ascii=False).encode("utf-8"))
     for nside in sorted(merged):
         per_level = merged[nside]
         if len(per_level) > MAX_TILES_PER_LEVEL:
@@ -240,7 +360,10 @@ def link(planet_name, export_dir=None, verbose=True):
         by_kind = {}
         for ipix in sorted(per_level):
             blocks = per_level[ipix]
-            tiles.append((ipix, dsmp.build_tile(blocks)))
+            payload = dsmp.build_tile(blocks)
+            tiles.append((ipix, payload))
+            version_digest.update(struct.pack("<III", nside, ipix, len(payload)))
+            version_digest.update(payload)
             for k in blocks:
                 by_kind[dsmp.KIND_NAMES.get(k, str(k))] = \
                     by_kind.get(dsmp.KIND_NAMES.get(k, str(k)), 0) + 1
@@ -263,10 +386,14 @@ def link(planet_name, export_dir=None, verbose=True):
         "strings": table.as_list(),
         "parts": part_info,
         "tile_counts": tile_counts,
+        "data_version": version_digest.hexdigest(),
     }
 
     out_path = os.path.join(chunks_dir, "terrainmodifier.pack")
     dsmp.write_pack(out_path, levels, manifest)
+    if publish and _in_export_dir(out_path):
+        _publish_guard(chunks_dir, part_info)
+        auto_publish(out_path)
 
     if verbose:
         total_tiles = sum(len(t) for _n, t in levels)
@@ -283,11 +410,73 @@ def link(planet_name, export_dir=None, verbose=True):
         # The railway / graded-road / lava profiles are baked from this pack
         # and the relief: a new pack leaves grade_profiles.pack stale, and the
         # game then profiles every line at run time (minutes on a long line).
-        if any(k in part_info for k in ("road", "lava", "mountain", "ridge", "volcano", "populate")):
+        if any(k in part_info for k in ("road", "lava", "mountain", "ridge", "volcano", "rocky",
+                                         "populate")):
             print("  ! re-bake the line profiles (tile service required):")
             print("      godot --headless --path . res://tools/bake_grade_profiles.tscn -- --planet=%s"
                   % planet_name)
     return out_path
+
+
+# ── The team's families: never publish a pack that lost some ────────────
+
+#: Beside terrainmodifier.pack: the families (road, mountain, populate…) of the team's pack, as
+#: last brought from the server (explode) or published from here.
+TEAM_PARTS_FILE = ".team_parts.json"
+
+
+class PublishRefused(RuntimeError):
+    """The linked pack would replace the team's with fewer families: it is not published."""
+
+
+def _team_parts(chunks_dir):
+    try:
+        with open(os.path.join(chunks_dir, TEAM_PARTS_FILE), encoding="utf-8") as fh:
+            return set(json.load(fh))
+    except (OSError, ValueError):
+        return None
+
+
+def _record_team_parts(chunks_dir, names):
+    with open(os.path.join(chunks_dir, TEAM_PARTS_FILE), "w", encoding="utf-8") as fh:
+        json.dump(sorted(names), fh)
+
+
+def _publish_guard(chunks_dir, part_info):
+    """Refuse to publish a pack that would drop a family of the team's.
+
+    An export whose pull of the team's parts failed (server unreachable, wrong settings) links
+    the parts it has: on a fresh machine, only its own family — published, that pack would wipe
+    every mountain, region, volcano of the planet off the tile service (2026-11-25: a roads-only
+    tarsis_3 pack was one settings typo away from it). The families of the team's pack are noted
+    when it is brought here (explode) and when this machine publishes; a pack missing one of them
+    is not published. A pack published from here before, with nothing noted, is refused too:
+    this machine never had the team's parts. Raises PublishRefused (the pack stays local).
+    """
+    have = set(part_info)
+    known = _team_parts(chunks_dir)
+    trace = os.path.join(chunks_dir, ".published.json")
+    published_before = False
+    try:
+        with open(trace, encoding="utf-8") as fh:
+            published_before = "terrainmodifier.pack" in json.load(fh)
+    except (OSError, ValueError):
+        pass
+    if known is None and published_before:
+        raise PublishRefused(
+            "publication refusée : ce pack a déjà été publié, mais les parts de l'équipe n'ont "
+            "jamais été récupérées sur ce poste — ce pack-ci ne contient que %s. Récupère-les "
+            "(DyingStar ▸ Publication ▸ Récupérer les parts du serveur, avec un dossier parts/ "
+            "vide), puis exporte à nouveau." % ", ".join(sorted(have)))
+    missing = (known or set()) - have
+    if missing:
+        raise PublishRefused(
+            "publication refusée : le pack de l'équipe contient aussi %s, que celui-ci n'a pas "
+            "(parts de l'équipe non récupérées ?). Récupère-les (Publication ▸ Récupérer les "
+            "parts du serveur) puis exporte à nouveau. Si cette famille doit vraiment "
+            "disparaître, supprime %s." % (", ".join(sorted(missing)),
+                                           os.path.join(chunks_dir, TEAM_PARTS_FILE)))
+    _record_team_parts(chunks_dir, have | (known or set()))
 
 
 # ── Explode (bootstrap parts from an existing pack) ─────────────────────
@@ -322,6 +511,17 @@ def explode(planet_name, export_dir=None, verbose=True):
                 per_kind.setdefault(kind, {}).setdefault(nside, []).append(
                     (ipix, dsmp.part_tile(count, records)))
 
+    # A family exported with nothing in it (no fumarole on this planet) has no tile to be
+    # found by, yet its part is in the manifest and must come back: relinking without it
+    # would drop it from the manifest, and the pack would no longer be byte-identical.
+    kind_of = {name: kind for kind, name in dsmp.KIND_NAMES.items()}
+    for name, info in manifest.get("parts", {}).items():
+        kind = kind_of.get(name)
+        if kind is not None and kind not in per_kind:
+            per_level = info.get("counts", {}).get("records_per_level", {}) \
+                or {manifest.get("kind_max_nside", {}).get(name, 0): 0}
+            per_kind[kind] = {int(ns): [] for ns in per_level if int(ns) > 0}
+
     written = []
     for kind, levels_map in sorted(per_kind.items()):
         name = dsmp.KIND_NAMES.get(kind, str(kind))
@@ -349,6 +549,8 @@ def explode(planet_name, export_dir=None, verbose=True):
         written.append(path)
         if verbose:
             print("  exploded %s (%d levels)" % (os.path.basename(path), len(levels)))
+    # The team's families, for _publish_guard: this pack is the team's (pulled from the server).
+    _record_team_parts(chunks_dir, manifest.get("parts", {}).keys())
     return written
 
 
@@ -364,6 +566,7 @@ _PART_BASENAMES = {
     "volcano": "volcanoes",
     "lava": "lava_flows",
     "fumarole": "fumaroles",
+    "rocky": "rocky_terrain",
 }
 
 

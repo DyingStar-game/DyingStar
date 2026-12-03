@@ -47,12 +47,14 @@ public partial class TileFrameNative : RefCounted
     private double _radius;
     private double _finestSpacing;
     private MountainSetNative _mountains;
+    private bool _hasRock;
     /// <summary>A mountain planet's tile with no feature: the GDScript adds 0.0, and so must this.</summary>
     private bool _addZero;
 
     // The corundum crack network (PlanetData._crack_carve), cracks mode as PlanetData.CRACKS_*.
     private const int CracksNone = 0;
     private const int CracksAuto = 1;
+    private const int CracksCarve = 2;
     private bool _cracksOn;
     private double _crackSpacing;
     private double _crackWidth;
@@ -68,10 +70,39 @@ public partial class TileFrameNative : RefCounted
     private double[] _poiZ = Array.Empty<double>();
     private double[] _poiR = Array.Empty<double>();
     private double _poiMargin;
-    /// <summary>CRACKS_AUTO's zone rule over the export tile _zoneIpix: 1 carved, 0 not, -1 ask GDScript.</summary>
+    /// <summary>CRACKS_AUTO's zone rule over the export tile _zoneIpix: 1 carved, 0 not, -1 per zone
+    /// (SetCrackZones) or, without them, ask GDScript.</summary>
     private int _crackZone = -1;
     private long _zoneIpix = -1;
     private long _zoneNside;
+    /// <summary>The tile's populate zones in their order, those that can match (SetCrackZones).</summary>
+    private bool _zonesSet;
+    private int _zoneNoneCarves;
+    private int[] _zoneFull = Array.Empty<int>();
+    private int[] _zoneCarves = Array.Empty<int>();
+    /// <summary>Zone i's outline: lon/lat pairs [_zoneStart[i], _zoneStart[i + 1]) of _zoneVerts.</summary>
+    private int[] _zoneStart = Array.Empty<int>();
+    private double[] _zoneVerts = Array.Empty<double>();
+    /// <summary>Zone i's lon/lat box, widened by ClipEdgeTolDeg: min lon, min lat, max lon, max lat.</summary>
+    private double[] _zoneBox = Array.Empty<double>();
+    /// <summary>PlanetChunk.CLIP_EDGE_TOL_DEG.</summary>
+    private const double ClipEdgeTolDeg = 2.0e-7;
+    /// <summary>BiomeRelief.DETAIL_OCTAVE_W.</summary>
+    private const double ReliefDetailOctaveW = 0.25;
+
+    // The normal pass (Normals): what its probes add to the sampled heights.
+    private int[] _nRelief = Array.Empty<int>();
+    private float[] _nRoadWeight = Array.Empty<float>();
+    private double[] _nReliefMin = Array.Empty<double>();
+    private double[] _nReliefMax = Array.Empty<double>();
+    private double[] _nReliefWavelength = Array.Empty<double>();
+    private byte[] _nBand = Array.Empty<byte>();
+    private GradeCarveNative _nGrade;
+    private double _nGradeMPerDeg;
+    private int _nGradeMode;
+    private double _nGradeParam;
+    private bool _nGradeServed = true;
+    private byte[] _nServed = Array.Empty<byte>();
 
     public void Configure(double maxHeight, double heightOffset, double exaggeration, double radius)
     {
@@ -121,6 +152,49 @@ public partial class TileFrameNative : RefCounted
         _zoneIpix = zoneIpix;
         _zoneNside = zoneNside;
         _crackPrepared = true;
+        _zonesSet = false;
+    }
+
+    /// <summary>
+    /// CRACKS_AUTO's zone rule over a tile that HAS populate zones (zone -1 in SetCrackFrame): the zones
+    /// of PlanetData.first_zone_at in their order, each with PlanetData.cracks_apply_to_zone's verdict
+    /// (carves[i], 1 or 0) — decided once by GDScript, which owns the biome and rock tables — and
+    /// noneCarves, the verdict where no zone holds the direction. full[i] = 1 for a "full" coverage zone,
+    /// else zone i is the outline starts[i] .. starts[i + 1] (lon/lat pairs) of verts. Zones that can
+    /// never match ("point", fewer than three vertices) are left out by the caller.
+    /// </summary>
+    public void SetCrackZones(int[] full, int[] carves, int[] starts, double[] verts, int noneCarves)
+    {
+        int n = Math.Min(full?.Length ?? 0, carves?.Length ?? 0);
+        _zoneFull = full ?? Array.Empty<int>();
+        _zoneCarves = carves ?? Array.Empty<int>();
+        _zoneStart = starts ?? Array.Empty<int>();
+        _zoneVerts = verts ?? Array.Empty<double>();
+        _zoneNoneCarves = noneCarves;
+        if (_zoneStart.Length < n + 1)
+            return;
+        _zoneBox = new double[n * 4];
+        for (int i = 0; i < n; i++)
+        {
+            double minLon = double.PositiveInfinity, minLat = double.PositiveInfinity;
+            double maxLon = double.NegativeInfinity, maxLat = double.NegativeInfinity;
+            for (int k = _zoneStart[i]; k < _zoneStart[i + 1]; k++)
+            {
+                double lon = _zoneVerts[2 * k];
+                double lat = _zoneVerts[2 * k + 1];
+                minLon = Math.Min(minLon, lon);
+                maxLon = Math.Max(maxLon, lon);
+                minLat = Math.Min(minLat, lat);
+                maxLat = Math.Max(maxLat, lat);
+            }
+            // Wider than the outline by the clip-edge tolerance: a direction outside cannot be inside
+            // (no edge straddles its parallel, or every crossing lies on one side) nor on a clip edge.
+            _zoneBox[4 * i] = minLon - 2.0 * ClipEdgeTolDeg;
+            _zoneBox[4 * i + 1] = minLat - 2.0 * ClipEdgeTolDeg;
+            _zoneBox[4 * i + 2] = maxLon + 2.0 * ClipEdgeTolDeg;
+            _zoneBox[4 * i + 3] = maxLat + 2.0 * ClipEdgeTolDeg;
+        }
+        _zonesSet = true;
     }
 
     /// <summary>The frame's mountain set, and the floor of the mountains' LOD gate.</summary>
@@ -128,6 +202,7 @@ public partial class TileFrameNative : RefCounted
     {
         _mountains = set as MountainSetNative;
         _addZero = _mountains == null;
+        _hasRock = _mountains != null && _mountains.HasRock();
         _finestSpacing = finestSpacing;
     }
 
@@ -174,7 +249,12 @@ public partial class TileFrameNative : RefCounted
         }
         else
         {
-            h = h + _mountains.Offset(dir, _radius, Math.Max(vtxSpacing, _finestSpacing));
+            double eff = Math.Max(vtxSpacing, _finestSpacing);
+            h = h + _mountains.Offset(dir, _radius, eff);
+            // The rocky terrain terraces the ground the mountains give (RockFieldRelief) —
+            // PlanetData.sample_height_for_direction's order.
+            if (_hasRock)
+                h = h + _mountains.Rock(dir, _radius, eff, h);
         }
         if (cracks == CracksNone || !_cracksOn)
             return h;
@@ -208,12 +288,90 @@ public partial class TileFrameNative : RefCounted
             return double.NaN;
         if (cracks == CracksAuto)
         {
-            if (_crackZone < 0 || HealpixNative.Vec2PixNest(_zoneNside, dir.X, dir.Y, dir.Z) != _zoneIpix)
+            if ((_crackZone < 0 && !_zonesSet)
+                || HealpixNative.Vec2PixNest(_zoneNside, dir.X, dir.Y, dir.Z) != _zoneIpix)
                 return double.NaN;
-            if (_crackZone == 0)
+            int carves = _crackZone >= 0 ? _crackZone : ZoneCarves(dir);
+            if (carves == 0)
                 return 0.0;
         }
         return off * Factor(dir);
+    }
+
+    /// <summary>
+    /// PlanetData.cracks_apply_at over the frame's tile: cracks_apply_to_zone of the first zone holding
+    /// dir (PlanetChunk._dir_in_populate_zone), as 1 or 0.
+    /// </summary>
+    private int ZoneCarves(Vector3 dir)
+    {
+        // BiomeQuery._dir_to_lonlat
+        Vector3 d = dir.Normalized();
+        double lon = Math.Atan2(-(double)d.Z, (double)d.X) * (180.0 / Math.PI);
+        double y = d.Y;
+        double lat = Math.Asin(y < -1.0 ? -1.0 : (y > 1.0 ? 1.0 : y)) * (180.0 / Math.PI);
+        int n = Math.Min(_zoneFull.Length, _zoneCarves.Length);
+        for (int i = 0; i < n; i++)
+        {
+            if (_zoneFull[i] == 0)
+            {
+                if (lon < _zoneBox[4 * i] || lat < _zoneBox[4 * i + 1]
+                    || lon > _zoneBox[4 * i + 2] || lat > _zoneBox[4 * i + 3])
+                    continue;
+                int a = _zoneStart[i];
+                int count = _zoneStart[i + 1] - a;
+                if (!PointInPolygon(_zoneVerts, lon, lat, a, count) && !OnClipEdge(_zoneVerts, lon, lat, a, count))
+                    continue;
+            }
+            return _zoneCarves[i];
+        }
+        return _zoneNoneCarves;
+    }
+
+    /// <summary>PlanetChunk._point_in_polygon_lonlat, same arithmetic in the same order.</summary>
+    private static bool PointInPolygon(double[] verts, double lon, double lat, int a, int n)
+    {
+        if (n < 3)
+            return false;
+        bool inside = false;
+        int j = n - 1;
+        for (int i = 0; i < n; i++)
+        {
+            double vix = verts[2 * (a + i)];
+            double viy = verts[2 * (a + i) + 1];
+            double vjx = verts[2 * (a + j)];
+            double vjy = verts[2 * (a + j) + 1];
+            if ((viy > lat) != (vjy > lat) && lon < (vjx - vix) * (lat - viy) / (vjy - viy) + vix)
+                inside = !inside;
+            j = i;
+        }
+        return inside;
+    }
+
+    /// <summary>PlanetChunk._on_clip_edge: on an outline edge along a meridian or a parallel.</summary>
+    private static bool OnClipEdge(double[] verts, double lon, double lat, int a, int n)
+    {
+        int j = n - 1;
+        for (int i = 0; i < n; i++)
+        {
+            double ax = verts[2 * (a + j)];
+            double ay = verts[2 * (a + j) + 1];
+            double bx = verts[2 * (a + i)];
+            double by = verts[2 * (a + i) + 1];
+            j = i;
+            if (Math.Abs(ax - bx) <= ClipEdgeTolDeg)
+            {
+                if (Math.Abs(lon - ax) <= ClipEdgeTolDeg
+                    && lat >= Math.Min(ay, by) - ClipEdgeTolDeg && lat <= Math.Max(ay, by) + ClipEdgeTolDeg)
+                    return true;
+            }
+            else if (Math.Abs(ay - by) <= ClipEdgeTolDeg)
+            {
+                if (Math.Abs(lat - ay) <= ClipEdgeTolDeg
+                    && lon >= Math.Min(ax, bx) - ClipEdgeTolDeg && lon <= Math.Max(ax, bx) + ClipEdgeTolDeg)
+                    return true;
+            }
+        }
+        return false;
     }
 
     /// <summary>PlanetData.crack_factor over the frame's POI subset and mountain set.</summary>
@@ -298,6 +456,128 @@ public partial class TileFrameNative : RefCounted
                 SampleBoundary(d, ipix, nside, vtxSpacing, cracks));
         return new Vector4(Sample(a, ipix, nside, vtxSpacing, cracks), Sample(b, ipix, nside, vtxSpacing, cracks),
             Sample(c, ipix, nside, vtxSpacing, cracks), Sample(d, ipix, nside, vtxSpacing, cracks));
+    }
+
+    /// <summary>
+    /// The relief of PlanetChunk.generate_mesh's probes for the next Normals: per vertex its biome
+    /// (0 = none, k = entry k - 1 of the tables, one per relief biome of the chunk) and road weight.
+    /// </summary>
+    public void SetNormalRelief(int[] vertex, float[] roadWeight, double[] minM, double[] maxM, double[] wavelengthM)
+    {
+        _nRelief = vertex ?? Array.Empty<int>();
+        _nRoadWeight = roadWeight ?? Array.Empty<float>();
+        _nReliefMin = minM ?? Array.Empty<double>();
+        _nReliefMax = maxM ?? Array.Empty<double>();
+        _nReliefWavelength = wavelengthM ?? Array.Empty<double>();
+    }
+
+    /// <summary>
+    /// GradeBed.apply on the next Normals' probes of the vertices band marks: what GradeBed.native_args
+    /// gave. served = false: only GDScript can apply it (pads), and those vertices stay GDScript's.
+    /// </summary>
+    public void SetNormalGrade(byte[] band, GodotObject grade, double mPerDeg, int mode, double param, bool served)
+    {
+        _nBand = band ?? Array.Empty<byte>();
+        _nGrade = grade as GradeCarveNative;
+        _nGradeMPerDeg = mPerDeg;
+        _nGradeMode = mode;
+        _nGradeParam = param;
+        _nGradeServed = served;
+    }
+
+    /// <summary>
+    /// The analytical normal pass of PlanetChunk.generate_mesh over a whole chunk, in one call instead of
+    /// one Sample4 per vertex plus the tangent frame in GDScript. A vertex it cannot answer exactly (a
+    /// probe NaN, see Sample; a band vertex under pads) keeps its direction here and 0 in NormalsServed,
+    /// and the caller does that one the usual way, which registers what was missing.
+    /// </summary>
+    public Vector3[] Normals(Vector3[] dirs, float[] crackEdge, byte[] snapped, int res, long ipix, long nside,
+        double vtxSpacing, double epsRad, double crackSkipM, bool corundum, double epsWideRad, double wideFromM)
+    {
+        var normals = new Vector3[dirs.Length];
+        _nServed = new byte[dirs.Length];
+        for (int yi = 0; yi <= res; yi++)
+        {
+            for (int xi = 0; xi <= res; xi++)
+            {
+                int idx = yi * (res + 1) + xi;
+                Vector3 dirC = dirs[idx];
+                normals[idx] = dirC;
+                bool inBand = _nBand.Length > 0 && _nBand[idx] == 1;
+                if (inBand && !_nGradeServed)
+                    continue;
+                Vector3 arbitrary = Math.Abs(dirC.Dot(Vector3.Up)) < 0.99 ? Vector3.Up : Vector3.Right;
+                Vector3 tanU = dirC.Cross(arbitrary).Normalized();
+                Vector3 tanV = dirC.Cross(tanU).Normalized();
+                // Wide probes away from cracks, narrow ones near a rim (PlanetChunk, normals pass).
+                double eps = corundum && crackEdge[idx] < wideFromM ? epsRad : epsWideRad;
+                Vector3 dirL = (dirC - tanU * eps).Normalized();
+                Vector3 dirR = (dirC + tanU * eps).Normalized();
+                Vector3 dirB = (dirC - tanV * eps).Normalized();
+                Vector3 dirT = (dirC + tanV * eps).Normalized();
+                bool rim = xi == 0 || xi == res || yi == 0 || yi == res;
+                int mode = corundum && crackEdge[idx] < crackSkipM && snapped[idx] == 0 ? CracksCarve : CracksNone;
+                Vector4 h = Sample4(dirL, dirR, dirB, dirT, ipix, nside, vtxSpacing, rim, mode);
+                if (double.IsNaN(h.X) || double.IsNaN(h.Y) || double.IsNaN(h.Z) || double.IsNaN(h.W))
+                    continue;
+                double hL = h.X, hR = h.Y, hB = h.Z, hT = h.W;
+                if (_nRelief.Length > 0 && _nRelief[idx] > 0)
+                {
+                    int k = _nRelief[idx] - 1;
+                    double w = _nRoadWeight[idx];
+                    hL += w * ReliefOffset(dirL, k, vtxSpacing);
+                    hR += w * ReliefOffset(dirR, k, vtxSpacing);
+                    hB += w * ReliefOffset(dirB, k, vtxSpacing);
+                    hT += w * ReliefOffset(dirT, k, vtxSpacing);
+                }
+                if (inBand && _nGrade != null)
+                {
+                    hL = GradeApply(hL, dirL);
+                    hR = GradeApply(hR, dirR);
+                    hB = GradeApply(hB, dirB);
+                    hT = GradeApply(hT, dirT);
+                }
+                Vector3 worldL = dirL * (_radius + hL);
+                Vector3 worldR = dirR * (_radius + hR);
+                Vector3 worldB = dirB * (_radius + hB);
+                Vector3 worldT = dirT * (_radius + hT);
+                Vector3 n = (worldR - worldL).Cross(worldT - worldB);
+                // HEALPix face winding varies between base pixels: flip a normal pointing inward.
+                if (n.Dot(dirC) < 0.0)
+                    n = -n;
+                if (n.LengthSquared() > 0.0)
+                    normals[idx] = n.Normalized();
+                _nServed[idx] = 1;
+            }
+        }
+        return normals;
+    }
+
+    /// <summary>Per vertex of the last Normals: 1 = its normal is final, 0 = the caller's to do.</summary>
+    public byte[] NormalsServed() => _nServed;
+
+    /// <summary>BiomeRelief.offset for relief biome k of SetNormalRelief, whose relief is known to exist.</summary>
+    private double ReliefOffset(Vector3 dir, int k, double vtxSpacing)
+    {
+        double wl = _nReliefWavelength[k];
+        if (vtxSpacing > 0.0 && vtxSpacing >= wl * 0.5)
+            return 0.0;
+        double s = _radius / wl;
+        double n = SurfaceNoiseCore.Vnoise(dir.X * s, dir.Y * s, dir.Z * s);
+        double wl2 = wl / 3.0;
+        if (vtxSpacing <= 0.0 || vtxSpacing < wl2 * 0.5)
+        {
+            double s2 = _radius / wl2;
+            n = (1.0 - ReliefDetailOctaveW) * n + ReliefDetailOctaveW * SurfaceNoiseCore.Vnoise(dir.X * s2, dir.Y * s2, dir.Z * s2);
+        }
+        return MountainNoiseCore.Lerp(_nReliefMin[k], _nReliefMax[k], MountainNoiseCore.Clamp(n, 0.0, 1.0));
+    }
+
+    /// <summary>GradeBed.apply without pads, at the probe's lon/lat (HEALPix.vec2lonlat).</summary>
+    private double GradeApply(double h, Vector3 dir)
+    {
+        MountainNoiseCore.ToLonLat(dir.X, dir.Y, dir.Z, out double lon, out double lat);
+        return _nGrade.Apply(h, new Vector2(lon, lat), _nGradeMPerDeg, _nGradeMode, _nGradeParam);
     }
 
     private double Base(Vector3 dir, long ipix, long ns)

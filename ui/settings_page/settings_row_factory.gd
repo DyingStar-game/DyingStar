@@ -85,14 +85,37 @@ func row(label_key: String) -> HBoxContainer:
 
 ## In wrap mode, a caption takes whatever width the controls leave and breaks between words.
 func _wrap(label: Label) -> void:
-	if not wrap_captions:
-		return
+	if wrap_captions:
+		wrap_caption(label)
+
+
+## [param label], a row's caption, takes whatever width the row's controls leave and breaks between
+## words, instead of making its row as wide as its text. Shared by the factory's wrap mode and by
+## every settings row (SettingsRow), whichever way its caption was made.
+static func wrap_caption(label: Label) -> void:
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	# The control beside it expands too (to hug the right edge): without a heavier ratio the two
 	# would split the spare width evenly and the caption would wrap long before it had to.
 	label.size_flags_stretch_ratio = 3.0
+
+
+## A selector of names the game does not choose — an audio device, "Microphone sur casque (CORSAIR
+## VIRTUOSO SE Wireless Gaming Headset)": the name is cut with an ellipsis at the selector's width,
+## and shown whole on hover. Left whole, the selected name set the selector's width, the page grew
+## past its column and, growing both ways, lost its left side off screen (a 4K screen, a larger UI).
+static func fit_names(selector: OptionButton) -> void:
+	selector.clip_text = true
+	selector.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	selector.item_selected.connect(func(_index: int) -> void: show_name(selector))
+	show_name(selector)
+
+
+## The selected name, whole, on hover of a selector set up by [method fit_names]. Call it again after
+## selecting from code: [method OptionButton.select] says nothing.
+static func show_name(selector: OptionButton) -> void:
+	selector.tooltip_text = selector.text
 
 
 func option_button() -> OptionButton:

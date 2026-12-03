@@ -12,6 +12,13 @@ class_name PlanetChunk
 ## wall leaned down to the moved foot. They never cross: each stops on its
 ## own side.
 const RIM_SNAP_PITCHES := 1.6
+## Tests flip this to exercise the GDScript normal pass on a frame that has its C# half.
+static var use_native_normals := true
+## Tests flip this to exercise the GDScript vertex loop on a frame that has its C# half.
+static var use_native_verts := true
+## A chunk reads nine tiles at most, a pruned one its ancestor too: the C# vertex loop asks GDScript to
+## register what it misses at most this many times, then leaves the vertices it cannot answer to GDScript.
+const NATIVE_VERTS_TILE_ASKS := 24
 ## Static helpers for generating terrain-chunk meshes & collision shapes.
 ##
 ## Each chunk covers a rectangular patch on one cube-sphere face.
@@ -50,6 +57,14 @@ const STITCH_BLEND_ROWS := 3
 ## spreads over 3 rows of 400 m at n1024 well under it; a 160 m one — the
 ## mesa's edge seen from 15 km — does not, and stays a curtain.
 const STITCH_MAX_SLOPE := 0.05
+## A zone edge along a meridian or a parallel is inclusive within this
+## (_on_clip_edge): two pack coordinate quanta (dsmp.COORD_SCALE = 1e-7 deg, ~1.1 cm).
+const CLIP_EDGE_TOL_DEG := 2.0e-7
+## A populate zone's outline index (index_populate_zone), under this key of the zone (a leading "_": not
+## one of the zone's attributes, NovaBody.attrs_of passes it by).
+const ZONE_INDEX_KEY := "_outline_index"
+## An outline is indexed by bands of latitude holding this many of its points each.
+const OUTLINE_BAND_POINTS := 4
 
 # One-shot guard for the corundum-default-biome debug print (temporary).
 static var _corundum_logged := false
@@ -88,6 +103,431 @@ static func prepare_linear_zone(zone: Dictionary, radius: float) -> void:
 ## [param u_min] / [param u_max] — horizontal bounds on the face (−1 … 1)
 ## [param v_min] / [param v_max] — vertical bounds on the face (−1 … 1)
 ## [param resolution] — number of quads per edge (vertex count = res + 1)
+## Hands the frame's C# half what the vertex loop decides once per populate zone, and the chunk's roads,
+## LOD stitch, cuttings and pads. False when it cannot serve a single vertex of this chunk. Fills
+## [param slugs] with the rocks its slots index, in the order of [member _imp_slugs].
+static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, zones: Array,
+		corundum_bd: BiomeDefinition, surface_mat_index: Dictionary, relief_index: Dictionary, relief_bds: Array,
+		relief_roads: Array, spacing: float, st_edge: Dictionary, st_blend: Dictionary, vert_count: int,
+		grade_ctx: Dictionary, slugs: Array[String]) -> bool:
+	# What the C# leaves to GDScript by reach: the pads, and the ground of a village.
+	var by_reach: Array = grade_ctx.get("pads", []) + grade_ctx.get("villages", [])
+	var grade_args: Array = GradeBed.native_args(_without_pads(grade_ctx))
+	if not grade_ctx.is_empty() and not grade_args[3]:
+		return false  # Cuttings without their C# twin: every vertex would ask GDScript.
+	var full := PackedInt32Array()
+	var starts := PackedInt32Array([0])
+	var outline := PackedFloat64Array()
+	var entries: Array[Dictionary] = []
+	for zone: Dictionary in zones:
+		var coverage: String = zone.get("coverage", "")
+		var vertices: Array = zone.get("vertices", [])
+		if coverage == "point" or (coverage != "full" and vertices.size() < 3):
+			continue  # _dir_in_populate_zone can never hold them.
+		full.append(1 if coverage == "full" else 0)
+		if coverage != "full":
+			for v in vertices:
+				outline.append(float(v[0]))
+				outline.append(float(v[1]))
+		starts.append(outline.size() / 2)
+		entries.append(zone)
+	entries.append({})
+	var serve := PackedInt32Array()
+	var crack := PackedInt32Array()
+	var slot := PackedInt32Array()
+	var relief := PackedInt32Array()
+	var over := PackedInt32Array()
+	var color := PackedColorArray()
+	var detail := PackedVector2Array()
+	var color_from_dir := PackedInt32Array()
+	var nova_ids := PackedInt32Array()  # Nova variant per zone row (see NovaBody)
+	var any := false
+	var any_relief := false
+	for zone: Dictionary in entries:
+		if data.nova != null:
+			nova_ids.append(data.nova.variant_id_for_zone(zone))
+		var bd: BiomeDefinition = data.biome_of_zone(zone) if not zone.is_empty() else null
+		var row := _native_verts_zone(data, zone, bd, corundum_bd, slugs)
+		serve.append(1 if row["serve"] else 0)
+		any = any or row["serve"]
+		crack.append(1 if data.cracks_apply_to_zone(zone) else 0)
+		slot.append(row["slot"])
+		color.append(row["color"])
+		color_from_dir.append(1 if row["from_dir"] else 0)
+		var k := 0
+		if bd != null and BiomeRelief.visible_at(bd, spacing):
+			k = int(relief_index.get(bd.get_instance_id(), 0))
+			any_relief = any_relief or k > 0
+		relief.append(k)
+		var override_k := 0
+		if bd != null and bd.terrain_material_override and not bd.is_liquid:
+			override_k = int(surface_mat_index.get(bd.terrain_material_override.resource_path, 0))
+		over.append(override_k)
+		var detail_bd: BiomeDefinition = corundum_bd if data.corundum_applies_to_zone(zone) and corundum_bd else bd
+		var layer := data.get_detail_layer(detail_bd)
+		detail.append(Vector2(float(layer), data.get_detail_scale_for_layer(layer)))
+	if not any:
+		return false
+	var native = frame.native
+	native.SetVertZones(full, starts, outline, serve, crack, slot, relief, over, color, detail, color_from_dir)
+	if data.nova != null:
+		native.SetVertNova(nova_ids)
+	var points := PackedFloat64Array()
+	var road_starts := PackedInt32Array([0])
+	var half_widths := PackedFloat64Array()
+	if any_relief:
+		for road: Dictionary in relief_roads:
+			for p: Vector2 in (road.get("centerline", PackedVector2Array()) as PackedVector2Array):
+				points.append(p.x)
+				points.append(p.y)
+			road_starts.append(points.size() / 2)
+			half_widths.append(RoadTerrain.get_half_width_m(road))
+		var rl_min := PackedFloat64Array()
+		var rl_max := PackedFloat64Array()
+		var rl_wl := PackedFloat64Array()
+		for rl_bd: BiomeDefinition in relief_bds:
+			rl_min.append(rl_bd.relief_min_m)
+			rl_max.append(rl_bd.relief_max_m)
+			rl_wl.append(rl_bd.relief_wavelength_m)
+		native.SetNormalRelief(PackedInt32Array(), PackedFloat32Array(), rl_min, rl_max, rl_wl)
+	native.SetVertRoads(points, road_starts, half_widths, data.radius * PI / 180.0)
+	if not st_edge.is_empty() or not st_blend.is_empty():
+		var edge := PackedFloat64Array()
+		var weight := PackedFloat64Array()
+		var height := PackedFloat64Array()
+		edge.resize(vert_count)
+		edge.fill(NAN)
+		weight.resize(vert_count)
+		weight.fill(NAN)
+		height.resize(vert_count)
+		for i: int in st_edge:
+			edge[i] = st_edge[i]
+		for i: int in st_blend:
+			var b: Vector2 = st_blend[i]
+			weight[i] = b.x
+			height[i] = b.y
+		native.SetVertStitch(edge, weight, height)
+	if not grade_ctx.is_empty():
+		native.SetVertGrade(grade_args[0], float(grade_ctx["m_per_deg"]), grade_args[1], grade_args[2])
+	if not by_reach.is_empty():
+		var reach := PackedFloat64Array()
+		var band: float = float(grade_ctx.get("coarse_band_m", 0.0))
+		for rec: Dictionary in by_reach:
+			reach.append(float(rec["lon"]))
+			reach.append(float(rec["lat"]))
+			reach.append(PadBed.apply_reach_m(rec, band))
+		native.SetVertPads(reach)
+	return true
+
+
+## [param ctx] as GradeBed.native_args would see it without its pads and village beds, which the C# leaves to
+## GDScript by reach.
+static func _without_pads(ctx: Dictionary) -> Dictionary:
+	var out := ctx.duplicate()
+	out.erase("pads")
+	out.erase("villages")
+	return out
+
+
+## What the vertex loop gives every vertex of [param zone] ({} = none): can the C# do them at all, the rock's
+## slot in [param slugs], the colour before the impurity pass, or that the colour depends on the direction.
+## Same order of tests as the loop's.
+static func _native_verts_zone(data: PlanetData, zone: Dictionary, bd: BiomeDefinition, corundum_bd: BiomeDefinition,
+		slugs: Array[String]) -> Dictionary:
+	var hex: String = zone.get("color_hex", "")
+	var serve := true
+	var from_dir := false
+	if bd != null and ((bd.is_liquid and data.has_ocean) or bd.has_shallow_water
+			or SpatialLunarGroundTerrain.matches_zone(bd) or MeadowSteppeMeadowTerrain.matches_zone(bd)
+			or ForestTemperateForestTerrain.matches_zone(bd) or RockyLandformCliffTerrain.matches_zone(bd)
+			or CaveTerrain.is_cave_biome(bd) or VolcanicGeothermalIceGeyserTerrain.matches_zone(bd)
+			or VolcanicGeothermalMineralThermalSourceTerrain.matches_zone(bd)):
+		serve = false
+	var rock := ""
+	var col := Color(0.45, 0.35, 0.25)
+	if data.corundum_applies_to_zone(zone) and corundum_bd:
+		rock = data.corundum_default_rock
+		col = corundum_bd.color
+	elif zone.has("rock_type") and RockCatalogue.has(str(zone["rock_type"])):
+		rock = str(zone["rock_type"])
+		col = bd.color if bd else (Color(hex) if not hex.is_empty() else col)
+	elif bd:
+		col = bd.color
+	elif not hex.is_empty():
+		col = Color(hex)
+	else:
+		from_dir = true  # data.sample_biome_at(dir): set by GDScript after the pass.
+	var index := 0
+	if not rock.is_empty():
+		var at := slugs.find(rock)
+		if at < 0:
+			at = slugs.size()
+			slugs.append(rock)
+		index = at + 1
+	return {"serve": serve, "slot": index, "color": col, "from_dir": from_dir}
+
+
+## Rings a frontier vertex is sampled on: [radius as a share of the vertex's reach, samples, angle offset
+## (rad)]. The outer one goes first: a vertex whose outer ring is all its own variant is left whole.
+const NOVA_RINGS := [[1.0, 12, 0.2618], [0.62, 8, 0.3927], [0.31, 4, 0.0]]
+## The least a vertex reaches, in grid pitches: under 1.6 the transition draws the grid's staircase instead
+## of the zone's outline; wider, a frontier seen from afar (where the pitch is kilometres) stays a band
+## and not a line.
+const NOVA_MIN_REACH_PITCHES := 2.5
+## The ground outside zones counts for nothing around a vertex under the first share and in full from the
+## second: two zones drawn side by side in QGIS rarely share their outline to the metre, and the sliver of
+## bare ground left between them drew a grey line along every frontier.
+const NOVA_SLIVER_SHARES := [0.12, 0.45]
+
+
+## Nova: the share of each variant around grid vertices, {vertex index: {variant id: share}},
+## for the vertices that are not wholly in their own variant. A vertex is sampled on NOVA_RINGS around its
+## grid direction, out to its reach — the transition width its own variant sets (NovaBody.transition_m,
+## metres: the same band at every level of detail), never under NOVA_MIN_REACH_PITCHES — every sample
+## through the zones of the tile it falls in, at the chunk's own level of the pack (nova_zone_level): the
+## zones its vertices were read from. Interpolated over the triangles, the shares are the transition, on
+## the zone's real outline instead of the grid's staircase. A vertex's shares depend on nothing but its
+## direction and the level, so neighbouring chunks agree on the vertices they share.
+## Which vertices: all of them when the chunk holds two variants; else its outer rows, as deep as the
+## reach (another variant may lie just outside the chunk).
+static func nova_soft_weights(data: PlanetData, vid: PackedInt32Array, grid_dirs: Array, res: int,
+		pitch: float, hp_nside: int, hp_ipix: int) -> Dictionary:
+	var out := {}
+	var n := res + 1
+	if data.export_nside <= 0:
+		return out
+	var min_reach := NOVA_MIN_REACH_PITCHES * pitch
+	var reach := maxf(data.nova.max_transition_m(), min_reach)
+	if _nova_alone(data, hp_nside, hp_ipix, reach):
+		return out
+	var mixed := false
+	for i in vid.size():
+		if vid[i] != vid[0]:
+			mixed = true
+			break
+	var margin := ceili(reach / pitch) + 1
+	var level := nova_zone_level(data, hp_nside)
+	var cache := {}
+	for yi in n:
+		for xi in n:
+			if not mixed and xi >= margin and yi >= margin and xi <= res - margin and yi <= res - margin:
+				continue
+			var i := yi * n + xi
+			var shares := _nova_shares(data, grid_dirs[yi][xi], vid[i],
+					maxf(data.nova.transition_m(vid[i]), min_reach), level, cache)
+			if not shares.is_empty():
+				out[i] = shares
+	return out
+
+
+## The level of the pack a chunk of [param hp_nside] reads its zones from: its own, the export level at most
+## (finer chunks share their export tile's zones).
+static func nova_zone_level(data: PlanetData, hp_nside: int) -> int:
+	return mini(hp_nside, data.export_nside)
+
+
+## The zones of tile [param tile] of [param level] of the pack, as the chunks of that level read them: its
+## own and those its ancestors' tiles hold for it (PlanetData.populate_zones_at).
+static func nova_zones_of(data: PlanetData, level: int, tile: int) -> Array:
+	return data.populate_zones_at(level, tile)
+
+
+## The zones of a tile made ready for many lookups (nova_variant_in): one entry per zone that can hold a
+## point, in the zones' order — [variant id, outline, lon min, lon max, lat min, lat max, the outline's
+## index (_outline_index)], the outline empty for a zone covering the whole tile (nothing after it is ever
+## reached). The variant id of a zone is a string built from its attributes: read once here instead of at
+## every sample — it was most of the time a frontier chunk took. The index is the one the zone was given
+## where it was made (index_populate_zone), built here only for a zone made elsewhere; never stored into
+## the zone: this runs on worker threads.
+static func nova_entries(nova: NovaBody, zones: Array) -> Array:
+	var out: Array = []
+	for z: Dictionary in zones:
+		var coverage := str(z.get("coverage", ""))
+		if coverage == "point":
+			continue
+		if coverage == "full":
+			out.append([nova.variant_id_for_zone(z), []])
+			break
+		var outline: Array = z.get("vertices", [])
+		if outline.size() < 3:
+			continue
+		var lon_min := INF
+		var lon_max := -INF
+		var lat_min := INF
+		var lat_max := -INF
+		for v in outline:
+			lon_min = minf(lon_min, v[0])
+			lon_max = maxf(lon_max, v[0])
+			lat_min = minf(lat_min, v[1])
+			lat_max = maxf(lat_max, v[1])
+		var entry := [nova.variant_id_for_zone(z), outline, lon_min - CLIP_EDGE_TOL_DEG, lon_max + CLIP_EDGE_TOL_DEG,
+				lat_min - CLIP_EDGE_TOL_DEG, lat_max + CLIP_EDGE_TOL_DEG]
+		var index: Variant = z.get(ZONE_INDEX_KEY)
+		entry.append(index if index != null else _outline_index(outline))
+		out.append(entry)
+	return out
+
+
+## The variant at [param dir] among a tile's [param entries] (nova_entries): the first zone holding it, as
+## _query_zones_at_direction's first answer, 1 (the ground outside zones) when none does.
+static func nova_variant_in(entries: Array, dir: Vector3) -> int:
+	var lonlat := Vector2.INF
+	for e: Array in entries:
+		if (e[1] as Array).is_empty():
+			return e[0]
+		if lonlat == Vector2.INF:
+			lonlat = BiomeQuery._dir_to_lonlat(dir)
+		if lonlat.x < e[2] or lonlat.x > e[3] or lonlat.y < e[4] or lonlat.y > e[5]:
+			continue
+		if _outline_holds(e[6], lonlat.x, lonlat.y):
+			return e[0]
+	return 1
+
+
+## The variant a tile is wholly made of, 0 when it holds a frontier: 1 (the ground outside zones) for a
+## tile without zones, the first zone's when that zone covers the whole tile (the first zone holding a
+## point is the point's variant).
+static func nova_tile_variant(data: PlanetData, level: int, tile: int) -> int:
+	var zones := nova_zones_of(data, level, tile)
+	if zones.is_empty():
+		return 1
+	var first: Dictionary = zones[0]
+	return data.nova.variant_id_for_zone(first) if str(first.get("coverage", "")) == "full" else 0
+
+
+## The tiles (of nova_zone_level) a sample taken within [param reach] metres of chunk ([param hp_nside],
+## [param hp_ipix]) can fall in: its own, and the eight around it when the chunk lies on its tile's edge
+## or the reach is longer than a chunk.
+static func nova_tiles_within(data: PlanetData, hp_nside: int, hp_ipix: int, reach: float) -> PackedInt64Array:
+	var level := nova_zone_level(data, hp_nside)
+	@warning_ignore("integer_division")
+	var r := hp_nside / level
+	var fxy := HEALPix.pix2face_xy(hp_nside, hp_ipix)
+	@warning_ignore("integer_division")
+	var tile := hp_ipix / (r * r)  # NESTED: a chunk's index starts with its tile's
+	var tiles := PackedInt64Array([tile])
+	var cx: int = int(fxy.ix) % r
+	var cy: int = int(fxy.iy) % r
+	var inside := cx != 0 and cy != 0 and cx != r - 1 and cy != r - 1
+	if not inside or reach > HEALPix.pixel_side_length(hp_nside, data.radius):
+		for around: int in HEALPix.get_neighbors_nest(level, tile).values():
+			if around >= 0:
+				tiles.append(around)
+	return tiles
+
+
+## True when no sample of the chunk can meet another variant: every tile within reach is wholly the same
+## one.
+static func _nova_alone(data: PlanetData, hp_nside: int, hp_ipix: int, reach: float) -> bool:
+	var level := nova_zone_level(data, hp_nside)
+	var tiles := nova_tiles_within(data, hp_nside, hp_ipix, reach)
+	var own := nova_tile_variant(data, level, tiles[0])
+	if own == 0:
+		return false
+	for i in range(1, tiles.size()):
+		if nova_tile_variant(data, level, tiles[i]) != own:
+			return false
+	return true
+
+
+## The shares of each variant within [param reach] metres of [param d], or {} when the outer ring is
+## wholly [param own]. [param level]: the pack level the zones are read at (nova_zone_level).
+static func _nova_shares(data: PlanetData, d: Vector3, own: int, reach: float, level: int,
+		cache: Dictionary) -> Dictionary:
+	var t1 := d.cross(Vector3.UP if absf(d.y) < 0.9 else Vector3.RIGHT).normalized()
+	var t2 := d.cross(t1)
+	var shares := {own: 1.0}
+	var total := 1.0
+	for ri in NOVA_RINGS.size():
+		var ring: Array = NOVA_RINGS[ri]
+		var r: float = float(ring[0]) * reach / data.radius
+		for k in int(ring[1]):
+			var a: float = float(ring[2]) + TAU * k / float(ring[1])
+			var s := (d + (t1 * cos(a) + t2 * sin(a)) * r).normalized()
+			var tile := HEALPix.vec2pix_nest(level, s)
+			if not cache.has(tile):
+				cache[tile] = nova_entries(data.nova, nova_zones_of(data, level, tile))
+			var id := nova_variant_in(cache[tile], s)
+			shares[id] = float(shares.get(id, 0.0)) + 1.0
+			total += 1.0
+		if ri == 0 and shares.size() == 1:
+			return {}
+	if shares.size() > 1 and shares.has(1):
+		var bare: float = shares[1] / total
+		var kept: float = shares[1] * smoothstep(NOVA_SLIVER_SHARES[0], NOVA_SLIVER_SHARES[1], bare)
+		total += kept - float(shares[1])
+		shares[1] = kept
+	for id in shares:
+		shares[id] = shares[id] / total
+	return shares
+
+
+## Nova: the rock tint of a frontier vertex blended like its textures. The vertex keeps its own
+## baked colour for its own variant (impurities and all); each other variant around it brings the tint of
+## its rock (rocks.json) at the vertex's direction. Without this the tint, one rock a vertex, would draw
+## the grid's staircase that the texture weights avoid. Variants without a known rock keep the vertex colour.
+static func nova_blend_colors(data: PlanetData, colors: PackedColorArray, soft: Dictionary,
+		vid: PackedInt32Array, grid_dirs: Array, res: int) -> void:
+	var n := res + 1
+	for i: int in soft:
+		var shares: Dictionary = soft[i]
+		@warning_ignore("integer_division")
+		var d: Vector3 = grid_dirs[i / n][i % n]
+		var c := Color(0, 0, 0, 0)
+		for id: int in shares:
+			var tint := colors[i]
+			if id != vid[i]:
+				var slug := nova_rock_of(data, id)
+				if slug != "":
+					tint = RockCatalogue.tint(d, data.radius, slug, colors[i])
+			c += tint * float(shares[id])
+		c.a = colors[i].a
+		colors[i] = c
+
+
+## The rock (rocks.json slug) a Nova variant's ground is tinted with, "" when none is known.
+static func nova_rock_of(data: PlanetData, id: int) -> String:
+	var slug := data.nova.rock_of(id, data.default_rock())
+	return slug if RockCatalogue.has(slug) else ""
+
+
+## Nova's data for a chunk from the variant id of each vertex: [weights (RGBA8, 4 bytes a vertex), palette
+## (4 bytes for the chunk)]. The palette holds the chunk's 4 most frequent variants (their ids); a variant
+## beyond those counts as the most frequent one. A vertex's weights are one-hot on its slot, or its shares
+## from [param soft] (nova_soft_weights) on a frontier — the GPU interpolates them across the triangles
+## into the transition.
+static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
+	var counts := {}
+	for id in vid:
+		counts[id] = int(counts.get(id, 0)) + 1
+	for shares: Dictionary in soft.values():
+		for id in shares:
+			counts[id] = int(counts.get(id, 0))
+	var ids := counts.keys()
+	ids.sort_custom(func(a, b): return counts[a] > counts[b] or (counts[a] == counts[b] and a < b))
+	ids = ids.slice(0, 4)
+	var slot_of := {}
+	for i in ids.size():
+		slot_of[ids[i]] = i
+	var palette := PackedByteArray([0, 0, 0, 0])
+	for i in ids.size():
+		palette[i] = clampi(int(ids[i]), 0, 255)
+	var weights := PackedByteArray()
+	weights.resize(vid.size() * 4)
+	for v in vid.size():
+		if soft.has(v):
+			var acc := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+			var shares: Dictionary = soft[v]
+			for id in shares:
+				acc[int(slot_of.get(id, 0))] += float(shares[id])
+			for c in 4:
+				weights[v * 4 + c] = clampi(roundi(acc[c] * 255.0), 0, 255)
+		else:
+			var s: int = slot_of.get(vid[v], 0)
+			weights[v * 4 + s] = 255
+	return [weights, palette]
+
+
 static func generate_mesh(
 		data: PlanetData,
 		face: int,
@@ -106,7 +546,12 @@ static func generate_mesh(
 	# compteurs partagés (PropNet.prof_chunk_*) se fait sur le thread principal, dans
 	# PlanetTerrain._poll_mesh_tasks. Rig éteint => un test booléen par section.
 	var _pf: bool = PropNet.prof_on
-	var _t_phase: int = Time.get_ticks_usec() if _pf else 0
+	# The phases' times (prof["prepare"], ["verts"]…, ["overlay"] and its o_* laps, GradeRefine's r_*) are
+	# always taken: a dozen clock reads a chunk, and TerrainProfiler.note_slow prints a chunk that took
+	# seconds even with the rig off (the rig also turns the C# loops off, which changes what is measured).
+	# _pf adds the fine timers (v_*, normal probes, tile reads).
+	var _ph := true
+	var _t_phase: int = Time.get_ticks_usec()
 	var _t_start: int = _t_phase
 	# Coût de lecture de tuile propre À CE MESH : le compteur global compte aussi les
 	# lectures faites hors génération (chunks servis par le cache disque, requêtes de
@@ -235,7 +680,7 @@ static func generate_mesh(
 	# but the terrain is still shaved down to the bed top around the line so
 	# it never pierces the bed — `_rw_shave` (visual only, see GradeBed).
 	var _rw_shave: Dictionary = {}
-	if hp_mode and res > 0 and (data.has_profiled_lines() or data.has_pads()):
+	if hp_mode and res > 0 and GradeBed.has_work(data):
 		var _rw_pitch := HEALPix.pixel_side_length(hp_nside, data.radius) / float(res)
 		_rw_ctx = GradeBed.make_ctx(data, hp_nside, hp_ipix, _rw_pitch)
 		if not _rw_ctx.is_empty():
@@ -245,6 +690,19 @@ static func generate_mesh(
 			_rw_shave = GradeBed.make_coarse_ctx(data, hp_nside, hp_ipix, _rw_pitch)
 			if not _rw_shave.is_empty():
 				_rw_band.resize((res + 1) * (res + 1))
+	# Cave openings refine their cells like a pad (CaveRefine): the ground meets
+	# an entrance built on the exact relief instead of passing metres under it
+	# on a mountain slope. Same finest-grid gate, so never alongside the shave.
+	if hp_mode and res > 0:
+		var _cv_pitch := HEALPix.pixel_side_length(hp_nside, data.radius) / float(res)
+		var _cv_zones := CaveRefine.zones(data, hp_nside, hp_ipix, _cv_pitch)
+		if not _cv_zones.is_empty():
+			if _rw_ctx.is_empty():
+				_rw_ctx = {"m_per_deg": data.radius * PI / 180.0,
+						"floor_margin": GradeBed.floor_margin_m(_cv_pitch)}
+				_rw_band.resize((res + 1) * (res + 1))
+				_rw_h.resize((res + 1) * (res + 1))
+			_rw_ctx["caves"] = _cv_zones
 
 	# Quick check: does this chunk potentially overlap any liquid/shallow zone?
 	# Derived from recipe data — no GeoJSON needed.
@@ -270,41 +728,34 @@ static func generate_mesh(
 	# Biomes with a relief noise (BiomeDefinition.relief_*): k = _relief_bds[k - 1].
 	var has_relief_overlap := false
 	var _relief_bds: Array = []
-	var _relief_index: Dictionary = {}        # biome_type → k
+	var _relief_index: Dictionary = {}        # the definition's instance id → k (Nova: one per variant)
 
-	# Road overlay. Normally the tile from terrainmodifier.pack already holds
-	# this chunk's own disjoint stretch, so the test is just "is it empty".
-	# The BiomeQuery/roads_geojson path below is the transition fallback for
-	# planets that have not been re-exported yet (and for use_modifier_pack=off).
+	# Road overlay. The tile from the modifier pack holds this chunk's own
+	# disjoint stretch, so the test is just "is it empty".
 	var has_road_overlap := not _road_arr.is_empty() or not _lava_arr.is_empty()
 	# Far LODs carry no road overlay at all (RoadTerrain.OVERLAY_MIN_RES);
 	# the carve and the relief flattening below stay, they are the ground.
 	var _road_overlay_wanted := res >= RoadTerrain.OVERLAY_MIN_RES
-	var rq = null
-	if not has_road_overlap and data.get_modifier_pack() == null:
-		rq = data.get_road_query()  # may be null
 
 	# HEALPix lon/lat bounding box (reused for road overlay).
 	var _cbb: Array[Vector2] = []
 	if hp_mode:
 		_cbb = _healpix_lonlat_bbox(hp_nside, hp_ipix)
-		var _cbb_mn: Vector2 = _cbb[0]
-		var _cbb_mx: Vector2 = _cbb[1]
-		if rq and rq.is_loaded():
-			for _rz in rq.get_zones_for_region(_cbb_mn, _cbb_mx):
-				if BiomeQuery._aabb_overlap(_cbb_mn, _cbb_mx, _rz.bbox_min, _rz.bbox_max):
-					has_road_overlap = true
-					break
-	else:
-		if rq and rq.is_loaded():
-			has_road_overlap = rq.chunk_overlaps_any_zone(
-				face, u_min, u_max, v_min, v_max)
+
+	# Each zone's biome and Nova variant, read once for the vertex loop (it finds a vertex's zone by its index):
+	# biome_of_zone and variant_id_for_zone build the zone's key from its attributes, 40 µs a vertex twice.
+	var _pz_bds: Array = []
+	var _pz_nova := PackedInt32Array()
+	for _pz in _pz_zones:
+		_pz_bds.append(data.biome_of_zone(_pz))
+		_pz_nova.append(data.nova.variant_id_for_zone(_pz) if data.nova != null else 0)
+	var _nova_bare: int = data.nova.variant_id_for_zone({}) if data.nova != null else 0
 
 	# ── Recipe-based overlap detection ─────────────────────────────
 	# Populate zones (polygon/point biomes).
 	for _pz in _pz_zones:
 		var _bt: String = _pz.get("biome_type", "")
-		var _bd = data.get_biome_by_type(_bt)
+		var _bd = data.biome_of_zone(_pz)
 		if _bd == null:
 			continue
 		if _bd.is_liquid and data.has_ocean:
@@ -325,7 +776,8 @@ static func generate_mesh(
 			has_cliff_overlap = true
 		if SpatialCraterTerrain.is_crater_biome(_bd):
 			has_crater_overlap = true
-		if _bd.terrain_material_override and not _bd.is_liquid:
+		# Nova paints every zone's ground itself, in the base surface (smooth transitions).
+		if _bd.terrain_material_override and not _bd.is_liquid and data.nova == null:
 			has_surface_override_overlap = true
 			var _om_path: String = _bd.terrain_material_override.resource_path
 			if not _surface_mat_index.has(_om_path):
@@ -333,9 +785,9 @@ static func generate_mesh(
 				_surface_mat_index[_om_path] = _surface_mats.size()
 		if _bd.has_relief():
 			has_relief_overlap = true
-			if not _relief_index.has(_bd.biome_type):
+			if not _relief_index.has(_bd.get_instance_id()):
 				_relief_bds.append(_bd)
-				_relief_index[_bd.biome_type] = _relief_bds.size()
+				_relief_index[_bd.get_instance_id()] = _relief_bds.size()
 
 	# Linear features (rivers, canyons, crevasses, lava rivers, etc.).
 	for _lf in _lf_arr:
@@ -397,6 +849,12 @@ static func generate_mesh(
 	var surface_override_vertex: PackedInt32Array = PackedInt32Array()
 	if has_surface_override_overlap:
 		surface_override_vertex.resize(vert_count)
+
+	# Per-vertex: Nova variant id (1 = ground outside zones), extended with every vertex copy below.
+	var nova_vid := PackedInt32Array()
+	if data.nova != null:
+		nova_vid.resize(vert_count)
+		nova_vid.fill(1)
 
 	# Per-vertex: relief biome index (0 = none) and its road weight, so the
 	# normal probes re-evaluate the same relief at their own directions.
@@ -569,14 +1027,97 @@ static func generate_mesh(
 		else:
 			data.climb_mark()
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["prepare"] = _now - _t_phase
 		_t_phase = _now
 	# --- vertices -----------------------------------------------------------
+	# The whole loop in the frame's C# half (TileFrameNative.Verts.cs): the same values as the loop below,
+	# which then only does the vertices left to it. Not under the profiling rig, which counts in the
+	# GDScript path; not where a feature reaches every vertex (a river, a canyon, a crater).
+	var _v_state := PackedByteArray()
+	# Why this chunk's vertices go through the GDScript loop instead of the C# one ("" when they do not): to
+	# the log, counted by TerrainProfiler.note_gdscript (a village's chunks, 15-20 s each, ran the GDScript
+	# loop for their roads, and nothing said so, 2026-11-29).
+	var _gd_reason := native_verts_refusal(_pf, hp_mode, _frame, has_river_overlap, has_dry_river_bed_overlap,
+			has_linear_overlap, not recipe_craters.is_empty())
+	if _gd_reason == "":
+		var _rw_native: Dictionary = _rw_ctx if not _rw_ctx.is_empty() else _rw_shave
+		var _v_slugs: Array[String] = []
+		if _native_verts_setup(data, _frame, _pz_zones, _corundum_bd, _surface_mat_index, _relief_index, _relief_bds,
+				_relief_roads, _crack_vtx_spacing, _st_edge, _st_blend, vert_count, _rw_native, _v_slugs):
+			var _nv = _frame.native
+			var _flat := PackedVector3Array()
+			for _row: PackedVector3Array in grid_dirs:
+				_flat.append_array(_row)
+			_nv.VertsBegin(_flat, res, _export_ipix, _sample_nside, _crack_vtx_spacing,
+					_crack_vtx_spacing * RIM_SNAP_PITCHES, ArideDesertCorundumPlateauTerrain.CRACK_FOOT_INSET_M,
+					_crack_masked, cc_f32)
+			var _v_asks := 0
+			var _v_last := -1
+			var _v_at: int = _nv.VertsRun(true)
+			while _v_at >= 0:
+				if _v_at == _v_last or _v_asks >= NATIVE_VERTS_TILE_ASKS:
+					_v_at = _nv.VertsRun(false)
+					break
+				_v_last = _v_at
+				_v_asks += 1
+				# Through GDScript, which registers what was missing; the height itself is the C#'s to redo.
+				var _v_xi: int = _v_at % (res + 1)
+				@warning_ignore("integer_division")
+				var _v_yi: int = _v_at / (res + 1)
+				if _v_xi == 0 or _v_xi == res or _v_yi == 0 or _v_yi == res:
+					data.sample_height_boundary(_nv.VertsDir(_v_at), _export_ipix, -1, Vector2i(-1, -1), null,
+							_sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
+				else:
+					data.sample_height_for_direction(_nv.VertsDir(_v_at), _export_ipix, -1, Vector2i(-1, -1), null,
+							_sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
+				_v_at = _nv.VertsRun(true)
+			var _v: Array = _nv.VertsResult()
+			_v_state = _v[0]
+			vertices = _v[1]
+			_vdirs = _v[2]
+			normals = _vdirs.duplicate()
+			uvs = _v[3]
+			uv2s = _v[4]
+			colors = _v[5]
+			_chunk_heights = _v[6]
+			_crack_edge = _v[7]
+			_imp_core = _v[8]
+			_imp_carve = _v[9]
+			_imp_wall = _v[10]
+			_carved = _v[12]
+			_snapped = _v[13]
+			_imp_slot = _v[15]
+			_imp_slugs = _v_slugs
+			if has_relief_overlap:
+				relief_vertex = _v[16]
+				relief_road_w = _v[11]
+			if has_surface_override_overlap:
+				surface_override_vertex = _v[17]
+			if data.nova != null:
+				nova_vid = _v[20]
+			if not _rw_native.is_empty():
+				_rw_band = _v[14]
+			if not _rw_ctx.is_empty():
+				_rw_h = _v[18]
+			prof["verts_served"] = _v_state.count(1)
+			var _v_from_dir: PackedByteArray = _v[19]
+			if _v_from_dir.has(1):
+				for _i: int in vert_count:
+					if _v_from_dir[_i] == 1:
+						colors[_i] = data.sample_biome_at(_vdirs[_i])
+		else:
+			_gd_reason = "setup"  # _native_verts_setup refused (a zone or feature the C# does not know)
+	if _gd_reason == "" and _v_state.count(1) < vert_count:
+		_gd_reason = "partial"  # the C# left vertices to the GDScript loop
+	if hp_mode and _gd_reason != "":
+		prof["gd_reason"] = _gd_reason
 	for yi in res + 1:
 		for xi in res + 1:
 			var idx := yi * (res + 1) + xi
+			if not _v_state.is_empty() and _v_state[idx] == 1:
+				continue
 			var dir: Vector3
 			var height: float
 			var _is_border := xi == 0 or xi == res or yi == 0 or yi == res
@@ -585,6 +1126,7 @@ static func generate_mesh(
 			# sample identical heights.
 			var u: float = 0.0
 			var v: float = 0.0
+			var _vt: int = Time.get_ticks_usec() if _pf else 0  # v_* timers (profiling rig): where a vertex goes
 			if hp_mode:
 				dir = grid_dirs[yi][xi]
 			else:
@@ -592,6 +1134,7 @@ static func generate_mesh(
 				v = v_min if yi == 0 else (v_max if yi == res else v_min + yi * v_step)
 				dir = PlanetData.cube_to_sphere(face, u, v)
 
+			if _pf: _vt = _lap(prof, "v_dir", _vt)
 			# ── Single biome query per vertex (from populate zones) ──────
 			# Reused for liquid detection, colour, AND detail texture. Done
 			# on the GRID direction, before the rim snap below moves the
@@ -599,12 +1142,17 @@ static func generate_mesh(
 			var bd: BiomeDefinition = null
 			var zone_color_hex: String = ""
 			var first_zone: Dictionary = {}
-			if not _pz_zones.is_empty():
-				var _vz := _query_zones_at_direction(dir, _pz_zones)
-				if not _vz.is_empty():
-					first_zone = _vz[0]
-					bd = data.get_biome_by_type(first_zone.get("biome_type", ""))
+			# The first zone holding the vertex (_query_zones_at_direction's first answer), the others untested.
+			var _first_zi := -1
+			for _zi in _pz_zones.size():
+				if _dir_in_populate_zone(dir, _pz_zones[_zi]):
+					_first_zi = _zi
+					first_zone = _pz_zones[_zi]
+					bd = _pz_bds[_zi]
 					zone_color_hex = first_zone.get("color_hex", "")
+					break
+			if not nova_vid.is_empty():
+				nova_vid[idx] = _pz_nova[_first_zi] if _first_zi >= 0 else _nova_bare
 			# The corundum default yields to a zone that names a known biome —
 			# and only to that (a first_zone with no biome is a rock_type /
 			# colour-only zone, which sits ON the corundum, not instead of it).
@@ -616,6 +1164,7 @@ static func generate_mesh(
 			# — the collision shape applies the same).
 			var _crack_here: bool = data.cracks_apply_to_zone(first_zone)
 
+			if _pf: _vt = _lap(prof, "v_zones", _vt)
 			# ── Rim snap ───────────────────────────────────────────
 			# A vertex within RIM_SNAP_PITCHES of a crack wall is slid onto its
 			# rim or its foot, so the wall is vertical and the rim a straight
@@ -643,6 +1192,7 @@ static func generate_mesh(
 				_crack_d = _snap.w
 			_vdirs[idx] = dir
 
+			if _pf: _vt = _lap(prof, "v_rimsnap", _vt)
 			if hp_mode:
 				# Boundary vertices may be shared with a chunk that has a different
 				# _export_ipix (at HEALPix face or export-tile seams).
@@ -667,6 +1217,7 @@ static func generate_mesh(
 			# what the carve depth of the impurity provenance is measured from.
 			var _h_sampled := height
 
+			if _pf: _vt = _lap(prof, "v_sample", _vt)
 			# River depression — V-shaped cross-section with progressive width.
 			# The recipe heightmap resolution (~122m/pixel at nside=64) is too
 			# coarse to carve rivers that are typically 1–50m wide.  Carving is
@@ -900,6 +1451,7 @@ static func generate_mesh(
 						_cl_drop = RockyLandformCliffTerrain.DROP_M
 					height -= RockyLandformCliffTerrain.height_offset(_cl_dist_m, _cl_drop)
 
+			if _pf: _vt = _lap(prof, "v_features", _vt)
 			# ── Biome relief ───────────────────────────────────────
 			# Pure function of dir + the biome's constants, flattened near
 			# roads; the collision builder applies the very same call.
@@ -910,9 +1462,10 @@ static func generate_mesh(
 						_relief_roads, _relief_mpd, _crack_vtx_spacing)
 				if _rl_w > 0.0:
 					height += _rl_w * BiomeRelief.offset(dir, data.radius, bd, _crack_vtx_spacing)
-					relief_vertex[idx] = int(_relief_index.get(bd.biome_type, 0))
+					relief_vertex[idx] = int(_relief_index.get(bd.get_instance_id(), 0))
 					relief_road_w[idx] = _rl_w
 
+			if _pf: _vt = _lap(prof, "v_relief", _vt)
 			# ── Corundum crack network ─────────────────────────────
 			# Pure function of dir + PlanetData params → identical on the
 			# server collision path (see generate_collision_shape), which
@@ -943,6 +1496,7 @@ static func generate_mesh(
 			if _crack_off < 0.0:
 				_carved[idx] = 1
 
+			if _pf: _vt = _lap(prof, "v_crack", _vt)
 			# ── Profiled-line cutting, then building pad ───────────
 			# Same rule, same pieces, same profile, same pads as the
 			# collision builder.
@@ -958,6 +1512,7 @@ static func generate_mesh(
 					height = _rw_shaved
 					_rw_band[idx] = 1
 
+			if _pf: _vt = _lap(prof, "v_grade_pad", _vt)
 			_chunk_heights[idx] = height
 			vertices[idx] = _world_to_local(dir * (data.radius + height), cc_f32, _wp_f32)
 			normals[idx]  = dir  # placeholder — overwritten below
@@ -1018,8 +1573,9 @@ static func generate_mesh(
 			var detail_layer := data.get_detail_layer(_detail_bd)
 			var detail_scale := data.get_detail_scale_for_layer(detail_layer)
 			uv2s[idx] = Vector2(float(detail_layer), detail_scale)
+			if _pf: _vt = _lap(prof, "v_colour", _vt)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["verts"] = _now - _t_phase
 		_t_phase = _now
@@ -1079,7 +1635,7 @@ static func generate_mesh(
 				jj += 3
 			indices = swapped
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["index"] = _now - _t_phase
 		_t_phase = _now
@@ -1096,6 +1652,12 @@ static func generate_mesh(
 		# Invariants de boucle : pixel_side_length ne dépend que de hp_nside, et l'était
 		# recalculé à chaque sommet.
 		var _eps_rad := HEALPix.pixel_side_length(hp_nside, 1.0) * _eps_frac
+		# Wider probes (data.normal_probe_m) where no crack is near: they light the ground of the 198 m height
+		# grid smoothly instead of facet by facet. Near a crack they would reach over the rim and bend the
+		# plateau's edge down like a slope (test_crack_walls), so a vertex within a crack's half width plus
+		# three probe lengths keeps the narrow ones.
+		var _eps_wide := maxf(_eps_rad, data.normal_probe_m / data.radius)
+		var _wide_from_m: float = data.crack_width_m * 0.5 + 3.0 * data.normal_probe_m
 		# Un sommet dont le bord de crack le plus proche est au-delà de cette distance a
 		# ses quatre points de gradient hors crack : ils ne sont qu'à _eps_rad de lui, et la
 		# distance au bord varie d'au plus ~1,8 m par mètre (Voronoï 1-lipschitzien, plus
@@ -1113,19 +1675,44 @@ static func generate_mesh(
 		var _t_sm := 0
 		var _t_ck := 0
 		var _t_sub := 0
+		# The whole pass in ONE call to the frame's C# half (TileFrameNative.Normals): the same values as
+		# the loop below, which then only does the vertices it could not answer. Not under the profiling
+		# rig, which counts in the GDScript path.
+		var _n_served := PackedByteArray()
+		if use_native_normals and not _pf and _frame != null and _frame.native_ok:
+			if has_relief_overlap:
+				var _rl_min := PackedFloat64Array()
+				var _rl_max := PackedFloat64Array()
+				var _rl_wl := PackedFloat64Array()
+				for _rl_bd: BiomeDefinition in _relief_bds:
+					_rl_min.append(_rl_bd.relief_min_m)
+					_rl_max.append(_rl_bd.relief_max_m)
+					_rl_wl.append(_rl_bd.relief_wavelength_m)
+				_frame.native.SetNormalRelief(relief_vertex, relief_road_w, _rl_min, _rl_max, _rl_wl)
+			var _rw_native_ctx: Dictionary = _rw_ctx if not _rw_ctx.is_empty() else _rw_shave
+			if not _rw_native_ctx.is_empty():
+				var _rw_args: Array = GradeBed.native_args(_rw_native_ctx)
+				_frame.native.SetNormalGrade(_rw_band, _rw_args[0], float(_rw_native_ctx["m_per_deg"]), _rw_args[1],
+						_rw_args[2], _rw_args[3])
+			normals = _frame.native.Normals(_vdirs, _crack_edge, _snapped, res, _export_ipix, _sample_nside,
+					_crack_vtx_spacing, _eps_rad, _crack_skip_m, data.corundum_default_biome, _eps_wide, _wide_from_m)
+			_n_served = _frame.native.NormalsServed()
 		for yi in res + 1:
 			for xi in res + 1:
 				var idx := yi * (res + 1) + xi
+				if not _n_served.is_empty() and _n_served[idx] == 1:
+					continue
 				var dir_c: Vector3 = _vdirs[idx]
 				# Build tangent frame on sphere at this vertex.
 				var up := dir_c
 				var arbitrary := Vector3.UP if absf(up.dot(Vector3.UP)) < 0.99 else Vector3.RIGHT
 				var tan_u := up.cross(arbitrary).normalized()
 				var tan_v := up.cross(tan_u).normalized()
-				var dir_l := (dir_c - tan_u * _eps_rad).normalized()
-				var dir_r := (dir_c + tan_u * _eps_rad).normalized()
-				var dir_b := (dir_c - tan_v * _eps_rad).normalized()
-				var dir_t := (dir_c + tan_v * _eps_rad).normalized()
+				var _eps := _eps_rad if data.corundum_default_biome and _crack_edge[idx] < _wide_from_m else _eps_wide
+				var dir_l := (dir_c - tan_u * _eps).normalized()
+				var dir_r := (dir_c + tan_u * _eps).normalized()
+				var dir_b := (dir_c - tan_v * _eps).normalized()
+				var dir_t := (dir_c + tan_v * _eps).normalized()
 				# Edge vertices: use sample_height_boundary so both sides of
 				# a chunk seam resolve to the same canonical export tile →
 				# identical normals.  Interior vertices can use the fast path.
@@ -1270,7 +1857,7 @@ static func generate_mesh(
 				else:
 					normals[idx] = _outward
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["normals"] = _now - _t_phase
 		_t_phase = _now
@@ -1280,17 +1867,22 @@ static func generate_mesh(
 	# (mountain core + carve depth + strata), paled by dust on the flats of a
 	# massif. Pure per vertex, so the cache bakes it and every client agrees.
 	if not _imp_slugs.is_empty():
-		for yi in res + 1:
-			for xi in res + 1:
-				var idx := yi * (res + 1) + xi
-				var slot := _imp_slot[idx]
-				if slot == 0:
-					continue
-				var vdir: Vector3 = _vdirs[idx]
-				var slope := 1.0 - normals[idx].dot(vdir)
-				colors[idx] = RockImpurity.tint(_imp_slugs[slot - 1], vdir, data.radius,
-						_chunk_heights[idx], _imp_core[idx], _imp_carve[idx], slope, colors[idx],
-						_imp_wall[idx])
+		var _tinted := RockImpurity.tint_chunk(_imp_slugs, _imp_slot, _vdirs, normals, data.radius, _chunk_heights,
+				_imp_core, _imp_carve, colors, _imp_wall)
+		if not _tinted.is_empty():
+			colors = _tinted
+		else:
+			for yi in res + 1:
+				for xi in res + 1:
+					var idx := yi * (res + 1) + xi
+					var slot := _imp_slot[idx]
+					if slot == 0:
+						continue
+					var vdir: Vector3 = _vdirs[idx]
+					var slope := 1.0 - normals[idx].dot(vdir)
+					colors[idx] = RockImpurity.tint(_imp_slugs[slot - 1], vdir, data.radius,
+							_chunk_heights[idx], _imp_core[idx], _imp_carve[idx], slope, colors[idx],
+							_imp_wall[idx])
 	# --- fumarole deposits ----------------------------------------------------
 	# The gas deposits of a fumarole field over whatever rock is there (the
 	# field is not a biome: the rock keeps its own colour underneath).
@@ -1299,7 +1891,7 @@ static func generate_mesh(
 		if not _fm_fields.is_empty():
 			for idx in (res + 1) * (res + 1):
 				colors[idx] = FumaroleField.tint(_vdirs[idx], colors[idx], _fm_fields, data.radius)
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["impurity"] = _now - _t_phase
 		_t_phase = _now
@@ -1385,6 +1977,8 @@ static func generate_mesh(
 			normals.append(normals[ei])
 			uvs.append(uvs[ei])
 			uv2s.append(uv2s[ei])
+			if not nova_vid.is_empty():
+				nova_vid.append(nova_vid[ei])
 			# Debug: paint skirt curtains bright magenta so they can be told apart
 			# from real terrain / crack interiors in-game.
 			colors.append(Color.MAGENTA if data.debug_color_skirts else colors[ei])
@@ -1429,10 +2023,11 @@ static func generate_mesh(
 			indices.append(a);  indices.append(sa); indices.append(b)
 			indices.append(b);  indices.append(sa); indices.append(sb)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["skirt"] = _now - _t_phase
 		_t_phase = _now
+	var _ot := _t_phase  # laps of the overlay phase (o_*)
 	# --- collect lunar_ground quad indices for material overlay ---
 	var lunar_ground_indices := PackedInt32Array()
 	if has_lunar_ground_overlap:
@@ -1533,6 +2128,7 @@ static func generate_mesh(
 	# overlay) produce subtly different fragment depths for the same vertex
 	# positions, causing z-fighting sparkle.  Removing covered quads from the
 	# base surface eliminates the overlap entirely.
+	if _ph: _ot = _lap(prof, "o_collect", _ot)
 	var _grid_quad_count := res * res
 	var _quad_has_overlay := PackedByteArray()
 	_quad_has_overlay.resize(_grid_quad_count)
@@ -1569,14 +2165,24 @@ static func generate_mesh(
 					or surface_override_vertex[i01] > 0 \
 					or surface_override_vertex[i11] > 0)):
 			_quad_has_overlay[qi_idx] = 1
+	if _ph: _ot = _lap(prof, "o_mark", _ot)
 	# Profile refinement patch: the cells a cutting or a tunnel mouth runs
 	# through are re-meshed finer (GradeRefine); their coarse quads leave the
 	# base surface and the patch's triangles join it below.
 	var _rw_ref: Dictionary = {}
 	if not _rw_ctx.is_empty():
+		# The canonical tile, as the coarse border vertices read it: inside this
+		# chunk's tile it IS that tile, but a sub-vertex on an export-tile border
+		# read from each chunk's own tile put the two sides 26 cm apart (tarsis_3,
+		# 39.556 W 24.784 N). The bed, ribbon and lava samplers below do the same.
+		# With the crack (AUTO, the coarse vertex's zone rule and pitch): the corners
+		# are carved by the vertex loop, and a sub-vertex read without the crack came
+		# back at the plateau's height — the bed's cutting floor laid INSIDE the
+		# canyon under a bridge (tarsis_3, 39.519 W 24.738 N). The cutting rule
+		# (GradeBed.apply, a min) runs on the carved height, as on the corners.
 		var _rw_ref_sampler := func(d: Vector3) -> float:
-			return data.sample_height_for_direction(d, _export_ipix, -1,
-					Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
+			return data.sample_height_boundary(d, _export_ipix, -1,
+					Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.AUTO)
 		# Overlay quads stay coarse (lava, meadow… are drawn by their own
 		# surface on the coarse grid) — EXCEPT the surface-override quads: an
 		# outcrop's rock is a full replacement of the base surface, so its
@@ -1594,8 +2200,15 @@ static func generate_mesh(
 						or surface_override_vertex[indices[qi + 1]] > 0 \
 						or surface_override_vertex[indices[qi + 5]] > 0:
 					_rw_skip[qi_idx] = 0
+		# The corners where the vertices stand (rim snap included), not the grid:
+		# the patch's edges must meet the unrefined cells beside it.
+		var _rw_world: Array[Vector3] = []
+		_rw_world.resize(_rw_h.size())
+		for _wi in _rw_h.size():
+			_rw_world[_wi] = _vdirs[_wi] * (data.radius + _rw_h[_wi])
 		_rw_ref = GradeRefine.build(data, hp_nside, hp_ipix, res, grid_dirs, _rw_h,
-				_rw_band, _rw_ctx, _rw_skip, _rw_ref_sampler, true)
+				_rw_band, _rw_ctx, _rw_skip, _rw_ref_sampler, true, _rw_world, prof)
+		if _ph: _ot = _lap(prof, "o_refine", _ot)
 	var _rw_ref_quads: PackedByteArray = _rw_ref.get("quads", PackedByteArray())
 	# A refined override quad is drawn by its patch triangles, not by the
 	# coarse quad: drop those from the override lists.
@@ -1604,10 +2217,7 @@ static func generate_mesh(
 			var _src: PackedInt32Array = surface_override_indices[_k]
 			var _kept := PackedInt32Array()
 			for oi in range(0, _src.size(), 6):
-				# The quad id is recovered from its first index (row-major grid).
-				var _v0 := _src[oi]
-				@warning_ignore("integer_division")
-				var _qi_idx := (_v0 / (res + 1)) * res + (_v0 % (res + 1))
+				var _qi_idx := _quad_of_indices(_src, oi, res)
 				if _qi_idx < _grid_quad_count and _rw_ref_quads[_qi_idx] == 1:
 					continue
 				for j in 6:
@@ -1653,6 +2263,8 @@ static func generate_mesh(
 			normals.append(_rf_norms[_ri])
 			uvs.append(PlanetData.direction_to_uv(_rf_dirs[_ri]))
 			uv2s.append(uv2s[_near])
+			if not nova_vid.is_empty():
+				nova_vid.append(nova_vid[_near])
 			colors.append(colors[_c00].lerp(colors[_c10], _f.x).lerp(
 					colors[_c01].lerp(colors[_c11], _f.x), _f.y))
 			skirt_offsets.append(0.0)
@@ -1694,6 +2306,7 @@ static func generate_mesh(
 			var _merged: PackedInt32Array = surface_override_indices[_k]
 			_merged.append_array(_patch_over[_k])
 			surface_override_indices[_k] = _merged
+	if _ph: _ot = _lap(prof, "o_patch", _ot)
 
 	# --- hard crack walls ---------------------------------------------------
 	# The wall triangles of the base and override surfaces get corners of their
@@ -1712,6 +2325,8 @@ static func generate_mesh(
 				normals.append(_wn[_j])
 				uvs.append(uvs[_v])
 				uv2s.append(uv2s[_v])
+				if not nova_vid.is_empty():
+					nova_vid.append(nova_vid[_v])
 				colors.append(colors[_v])
 				skirt_offsets.append(skirt_offsets[_v * 3])
 				skirt_offsets.append(skirt_offsets[_v * 3 + 1])
@@ -1720,6 +2335,7 @@ static func generate_mesh(
 				base_indices = _split[0]
 			else:
 				surface_override_indices[_wl_i - 1] = _split[0]
+		if _ph: _ot = _lap(prof, "o_walls", _ot)
 
 	# --- compute tangents ---------------------------------------------------
 	# Required for normal-mapped terrain materials. We compute tangents
@@ -1728,11 +2344,43 @@ static func generate_mesh(
 	# complicate. Standard per-triangle accumulation, then ortho-normalize
 	# against the vertex normal and pack as Vector4(t.xyz, sign).
 	var tangents := _compute_tangents(vertices, normals, uvs, base_indices)
+	if _ph: _ot = _lap(prof, "o_tangents", _ot)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["overlay"] = _now - _t_phase
 		_t_phase = _now
+	# --- rocky terrain mask (CUSTOM1) ---------------------------------------
+	# What the terrain shaders draw of a rocky_terrain field below the mesh
+	# pitch (RockFieldRelief.surface, rock_blocks.gdshaderinc): x = intensity ×
+	# envelope, y = the small blocks' size (m), z = level + 8 × type, w = the
+	# vertex's altitude (m, from doubles: the flint bands of a chalk wall need
+	# centimetres, which a float32 planet radius cannot give the shader). Only
+	# in a chunk a field reaches: a mesh without CUSTOM1 reads zero there, i.e.
+	# no rock. Every final vertex (skirt, patch, wall copies too) from its own
+	# surface position.
+	var rock_custom := PackedFloat32Array()
+	if _frame != null and not _frame.rck.is_empty():
+		rock_custom.resize(vertices.size() * 4)
+		var _rock_any := false
+		for _ri in vertices.size():
+			var _sp := cc_f32 + vertices[_ri] + Vector3(skirt_offsets[_ri * 3],
+					skirt_offsets[_ri * 3 + 1], skirt_offsets[_ri * 3 + 2])
+			var _rs := data.rock_surface(_sp.normalized(), _frame)
+			if _rs.x > 0.0:
+				_rock_any = true
+			rock_custom[_ri * 4] = _rs.x
+			rock_custom[_ri * 4 + 1] = _rs.y
+			rock_custom[_ri * 4 + 2] = _rs.z
+			rock_custom[_ri * 4 + 3] = _sp.length() - data.radius
+		if not _rock_any:
+			rock_custom = PackedFloat32Array()
+
+	# --- LOD morph: where each vertex stands on the next coarser grid --------
+	var lod_morph_offsets := PackedByteArray()
+	if data.lod_morph and hp_mode:
+		lod_morph_offsets = pack_half4(lod_morph_offsets_for(vertices, res))
+
 	# --- build mesh ---------------------------------------------------------
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -1747,6 +2395,42 @@ static func generate_mesh(
 
 	var mesh := ArrayMesh.new()
 	var _c0_fmt := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	if not lod_morph_offsets.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
+		_c0_fmt |= Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT
+	if not rock_custom.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM1] = rock_custom
+		_c0_fmt |= Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM1_SHIFT
+		# The field's loose rocks, placed here in the worker and kept with the
+		# mesh (disk cache included); PlanetTerrain shows them on the finest LOD.
+		if hp_mode and HEALPix.pixel_side_length(hp_nside, data.radius) / float(res) \
+				<= RockFieldScree.MAX_PITCH_M:
+			mesh.set_meta("rock_scree", RockFieldScree.pack(RockFieldScree.place(vertices, normals,
+					colors, rock_custom, res, hp_ipix + hp_nside, cc_f32.normalized())))
+	# Nova: a palette of up to 4 variants for the chunk (the mesh's "nova_palette", handed to the shader
+	# per chunk) and each vertex's weight on them (CUSTOM3; CUSTOM2 is the LOD morph's): interpolated
+	# over the triangles, the weights ARE the smooth transition.
+	# The grid and its ids ride along on the mesh for the scatter (NovaScatter.lay_chunk).
+	var _t_nova := Time.get_ticks_usec()
+	if not nova_vid.is_empty() and nova_vid.size() == vertices.size():
+		var _soft := {}
+		if hp_mode:
+			_soft = nova_soft_weights(data, nova_vid, grid_dirs, res,
+					HEALPix.pixel_side_length(hp_nside, data.radius) / float(res), hp_nside, hp_ipix)
+			nova_blend_colors(data, colors, _soft, nova_vid, grid_dirs, res)
+		var _sp := nova_palette(nova_vid, _soft)
+		arrays[Mesh.ARRAY_CUSTOM3] = _sp[0]
+		_c0_fmt |= Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT
+		var _pal: PackedByteArray = _sp[1]
+		mesh.set_meta("nova_palette", Vector4(_pal[0], _pal[1], _pal[2], _pal[3]))
+		mesh.set_meta("nova", true)
+		if hp_mode:
+			var _grid_n := (res + 1) * (res + 1)
+			mesh.set_meta("nova_res", res)
+			mesh.set_meta("nova_grid", vertices.slice(0, _grid_n))
+			mesh.set_meta("nova_vid", nova_vid.slice(0, _grid_n))
+	if _ph:
+		prof["nova"] = Time.get_ticks_usec() - _t_nova
 	# A chunk whose every quad belongs to an overlay surface (an outcrop zone
 	# covering it whole) and that bakes without skirts has NO base triangle:
 	# an empty index array is refused by the renderer (five errors per
@@ -1779,6 +2463,10 @@ static func generate_mesh(
 		_so_arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		_so_arrays[Mesh.ARRAY_COLOR]   = colors
 		_so_arrays[Mesh.ARRAY_CUSTOM0] = skirt_offsets
+		if not rock_custom.is_empty():
+			_so_arrays[Mesh.ARRAY_CUSTOM1] = rock_custom
+		if not lod_morph_offsets.is_empty():
+			_so_arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
 		_so_arrays[Mesh.ARRAY_INDEX]   = _so_idx
 		var _so_surface := mesh.get_surface_count()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _so_arrays,
@@ -1803,7 +2491,7 @@ static func generate_mesh(
 			# near zero — prevents float32 precision loss on the GPU.
 			const LUNAR_GROUND_TILE_M := 8.0  # texture repeats every 8 metres
 			var _rg_cd := chunk_center.normalized()
-			var _rg_clon := atan2(_rg_cd.z, _rg_cd.x)
+			var _rg_clon := atan2(-_rg_cd.z, _rg_cd.x)
 			var _rg_clat := asin(clampf(_rg_cd.y, -1.0, 1.0))
 			var _rg_u_off := floorf(_rg_clon * data.radius / LUNAR_GROUND_TILE_M)
 			var _rg_v_off := floorf(_rg_clat * data.radius / LUNAR_GROUND_TILE_M)
@@ -1814,7 +2502,7 @@ static func generate_mesh(
 				var world_pos := vertices[vi] + chunk_center
 				var d := world_pos.normalized()
 				# Project onto tangent plane using lon/lat.
-				var lon := atan2(d.z, d.x)
+				var lon := atan2(-d.z, d.x)
 				var lat := asin(clampf(d.y, -1.0, 1.0))
 				# Arc-length in metres along surface.
 				var x_m := lon * data.radius
@@ -1845,7 +2533,7 @@ static func generate_mesh(
 				(gl_mat as BaseMaterial3D).heightmap_enabled = false
 			const GRASS_TILE_M := 4.0  # grass texture repeats every 4 metres
 			var _gl_cd := chunk_center.normalized()
-			var _gl_clon := atan2(_gl_cd.z, _gl_cd.x)
+			var _gl_clon := atan2(-_gl_cd.z, _gl_cd.x)
 			var _gl_clat := asin(clampf(_gl_cd.y, -1.0, 1.0))
 			var _gl_u_off := floorf(_gl_clon * data.radius / GRASS_TILE_M)
 			var _gl_v_off := floorf(_gl_clat * data.radius / GRASS_TILE_M)
@@ -1854,7 +2542,7 @@ static func generate_mesh(
 			for vi in vertices.size():
 				var world_pos := vertices[vi] + chunk_center
 				var d := world_pos.normalized()
-				var lon := atan2(d.z, d.x)
+				var lon := atan2(-d.z, d.x)
 				var lat := asin(clampf(d.y, -1.0, 1.0))
 				var x_m := lon * data.radius
 				var y_m := lat * data.radius
@@ -1881,7 +2569,7 @@ static func generate_mesh(
 				(fg_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 			var _fg_tile_m: float = ForestTemperateForestTerrain.TILE_M
 			var _fg_cd := chunk_center.normalized()
-			var _fg_clon := atan2(_fg_cd.z, _fg_cd.x)
+			var _fg_clon := atan2(-_fg_cd.z, _fg_cd.x)
 			var _fg_clat := asin(clampf(_fg_cd.y, -1.0, 1.0))
 			var _fg_u_off := floorf(_fg_clon * data.radius / _fg_tile_m)
 			var _fg_v_off := floorf(_fg_clat * data.radius / _fg_tile_m)
@@ -1890,7 +2578,7 @@ static func generate_mesh(
 			for vi in vertices.size():
 				var world_pos := vertices[vi] + chunk_center
 				var d := world_pos.normalized()
-				var lon := atan2(d.z, d.x)
+				var lon := atan2(-d.z, d.x)
 				var lat := asin(clampf(d.y, -1.0, 1.0))
 				var x_m := lon * data.radius
 				var y_m := lat * data.radius
@@ -1920,7 +2608,7 @@ static func generate_mesh(
 				(cl_mat as BaseMaterial3D).heightmap_enabled = false
 			var _cl_tile_m := RockyLandformCliffTerrain.TILE_M
 			var _cl_cd := chunk_center.normalized()
-			var _cl_clon := atan2(_cl_cd.z, _cl_cd.x)
+			var _cl_clon := atan2(-_cl_cd.z, _cl_cd.x)
 			var _cl_clat := asin(clampf(_cl_cd.y, -1.0, 1.0))
 			var _cl_u_off := floorf(_cl_clon * data.radius / _cl_tile_m)
 			var _cl_v_off := floorf(_cl_clat * data.radius / _cl_tile_m)
@@ -1929,7 +2617,7 @@ static func generate_mesh(
 			for vi in vertices.size():
 				var world_pos := vertices[vi] + chunk_center
 				var d := world_pos.normalized()
-				var lon := atan2(d.z, d.x)
+				var lon := atan2(-d.z, d.x)
 				var lat := asin(clampf(d.y, -1.0, 1.0))
 				var x_m := lon * data.radius
 				var y_m := lat * data.radius
@@ -1962,22 +2650,11 @@ static func generate_mesh(
 		else:
 			_rd_cbb = BiomeQuery._chunk_lonlat_bbox(
 				face, u_min, u_max, v_min, v_max)
-		var _rd_cbb_min: Vector2 = _rd_cbb[0]
-		var _rd_cbb_max: Vector2 = _rd_cbb[1]
 		# Group slab geometry by material path — see _road_group().
 		var road_groups: Dictionary = {}
 
-		# Pack path: _road_arr holds this chunk's own pieces, already clipped.
-		# Legacy path: whole global centerlines from BiomeQuery, which is why the
-		# ribbon used to be built N times over and float above the terrain.
+		# _road_arr holds this chunk's own pieces from the pack, already clipped.
 		var _rd_sources: Array = _road_arr
-		if _rd_sources.is_empty() and rq:
-			_rd_sources = []
-			for _z in rq.get_zones_for_region(_rd_cbb_min, _rd_cbb_max):
-				if RoadTerrain.is_road_zone(_z) and BiomeQuery._aabb_overlap(
-						_rd_cbb_min, _rd_cbb_max, _z.bbox_min, _z.bbox_max):
-					RoadTerrain.prepare_zone(_z, data.radius)
-					_rd_sources.append(_z)
 
 		# Profiled lines — railways and graded roads — leave the ribbon path:
 		# their bed is built at the profile's altitude by GradeBed below. One
@@ -1989,12 +2666,18 @@ static func generate_mesh(
 		# so the slab the client draws is the slab the server collides with.
 		var _rd_height_at := func(d: Vector3) -> float:
 			if hp_mode:
-				return data.sample_height_for_direction(d, _export_ipix,
+				return data.sample_height_boundary(d, _export_ipix,
 						-1, Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
 			var _fuv := PlanetData.sphere_to_cube(d)
 			return data.sample_height_for_chunk(
 				_fuv["face"], _fuv["u"], _fuv["v"], u_min, u_max, v_min, v_max)
 		var _max_seg_deg := _ribbon_pitch_deg(_rd_cbb, res)
+		# A village road (VillageRoad) lies on the village's ground: the plane of its bed and the pads
+		# on it, which the raw relief knows nothing of — on a slope the ribbon floated metres above.
+		var _rd_village_at: Callable = _rd_height_at
+		if PlanetChunk.has_village_zone(_rd_sources):
+			_rd_village_at = PlanetChunk.village_ground_sampler(_rw_ctx if not _rw_ctx.is_empty() else _rw_shave,
+					_rd_height_at)
 
 		for _rd_zone in _rd_sources:
 			var _rd_rt := RoadTerrain.get_road_type(_rd_zone)
@@ -2056,7 +2739,9 @@ static func generate_mesh(
 					_road_group_append_slab(road_groups, grp, _rd_surf, _rd_tile_m,
 							RoadRibbon.emit_strip(
 									_rd_piece[0], _rd_piece[1], _rd_strip, _rd_m_per_deg,
-									data.radius, _max_seg_deg, _rd_height_at, cc_f32,
+									data.radius, _max_seg_deg,
+									PlanetChunk.sunk(_rd_village_at, _rd_zone) if bool(_rd_zone.get("village", false))
+											else _rd_height_at, cc_f32,
 									true, true, _rd_surf["uv_mode"], _rd_tile_m,
 									_rd_surf["tint"]))
 
@@ -2072,7 +2757,7 @@ static func generate_mesh(
 			var _rw_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
 					/ float(res) * 0.5
 			var _rw_sampler := func(d: Vector3) -> float:
-				return data.sample_height_for_direction(d, _export_ipix, -1,
+				return data.sample_height_boundary(d, _export_ipix, -1,
 						Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
 			var _rw_smat := GradeSettings.STRUCTURE_MATERIAL_PATH
 			var _rw_stile := RoadTerrain.get_tile_size("railway")
@@ -2122,7 +2807,7 @@ static func generate_mesh(
 			var _lv_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
 					/ float(res) * 0.5
 			var _lv_sampler := func(d: Vector3) -> float:
-				return data.sample_height_for_direction(d, _export_ipix, -1,
+				return data.sample_height_boundary(d, _export_ipix, -1,
 						Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
 			for _lv_zone in _lava_arr:
 				var _lv_cl: PackedVector2Array = _lv_zone.get("centerline", PackedVector2Array())
@@ -2294,7 +2979,7 @@ static func generate_mesh(
 								# Boundary vertex — approximate with lon/lat projection.
 								var _planet_pos := vertices[orig_idx] + chunk_center
 								var _d := _planet_pos.normalized()
-								var _lon := atan2(_d.z, _d.x)
+								var _lon := atan2(-_d.z, _d.x)
 								var _lat := asin(clampf(_d.y, -1.0, 1.0))
 								fuv = Vector2(_lon * data.radius, _lat * data.radius)
 							drb_uvs.append(fuv / _drb_tile_m)
@@ -2610,7 +3295,7 @@ static func generate_mesh(
 					if tangent.length_squared() < 1e-20:
 						tangent = Vector2(1, 0)
 					tangent = tangent.normalized()
-					# Perpendicular (rotate 90° clockwise in lon/lat).
+					# Perpendicular (rotate 90° counter-clockwise in lon/lat: the left).
 					var perp := Vector2(-tangent.y, tangent.x)
 
 					var this_row_start: int = rw_verts.size()
@@ -2636,16 +3321,19 @@ static func generate_mesh(
 						rw_colors.append(Color(cross_t_val, along_t, 0.0, 1.0))
 
 					# Connect to previous row if it was in-bounds (no gap).
+					# Clockwise seen from above (Godot's front face): the row
+					# runs toward +perp, on the LEFT of +along in the
+					# planet's right-handed (east, north, up) frame.
 					if prev_row_start >= 0:
 						var r0 := prev_row_start
 						var r1 := this_row_start
 						for ci in N_ACROSS:
 							rw_indices.append(r0 + ci)
-							rw_indices.append(r1 + ci)
-							rw_indices.append(r0 + ci + 1)
 							rw_indices.append(r0 + ci + 1)
 							rw_indices.append(r1 + ci)
+							rw_indices.append(r0 + ci + 1)
 							rw_indices.append(r1 + ci + 1)
+							rw_indices.append(r1 + ci)
 					prev_row_start = this_row_start
 
 			if rw_verts.size() > 0:
@@ -2679,15 +3367,24 @@ static func generate_mesh(
 				mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, rw_arrays)
 				mesh.surface_set_material(rw_surface_idx, rw_mat)
 
-	if _pf:
+	if _ph:
 		var _now := Time.get_ticks_usec()
 		prof["surface"] = _now - _t_phase
 		prof["total"] = _now - _t_start
-		prof["tile"] = PlanetData.prof_thread_tile_usec() - _t_tile0
+		if _pf:
+			prof["tile"] = PlanetData.prof_thread_tile_usec() - _t_tile0
 
 	# Zéro = tous les sommets ont lu leur propre tuile ; le mesh est persistable.
 	mesh.set_meta("provisional_climbs", data.climb_count())
-	return mesh
+	return CaveTerrainCut.mesh(mesh, chunk_center, data.stargrot_placements(), data,
+			_cell_m(data, hp_nside, resolution))
+
+
+## Side (m) of a HEALPix chunk's grid cell, INF off the HEALPix path (a cave cut then keeps the clipped heights).
+static func _cell_m(data: PlanetData, hp_nside: int, resolution: int) -> float:
+	if hp_nside <= 0 or resolution <= 0:
+		return INF
+	return data.radius * sqrt(PI / 3.0) / float(hp_nside) / float(resolution)
 
 
 ## Generate a [ConcavePolygonShape3D] for server-side collision.
@@ -2786,11 +3483,21 @@ static func generate_collision_shape(
 	var _col_rw_ctx: Dictionary = {}
 	var _col_rw_band := PackedByteArray()
 	var _col_rw_h := PackedFloat64Array()
-	if hp_mode and (data.has_profiled_lines() or data.has_pads()):
+	if hp_mode and GradeBed.has_work(data):
 		_col_rw_ctx = GradeBed.make_ctx(data, hp_nside, hp_ipix, _col_crack_spacing)
 		if not _col_rw_ctx.is_empty():
 			_col_rw_band.resize((res + 1) * (res + 1))
 			_col_rw_h.resize((res + 1) * (res + 1))
+	# Cave openings, as the mesh's (CaveRefine).
+	if hp_mode and res > 0:
+		var _cv_zones := CaveRefine.zones(data, hp_nside, hp_ipix, _col_crack_spacing)
+		if not _cv_zones.is_empty():
+			if _col_rw_ctx.is_empty():
+				_col_rw_ctx = {"m_per_deg": data.radius * PI / 180.0,
+						"floor_margin": GradeBed.floor_margin_m(_col_crack_spacing)}
+				_col_rw_band.resize((res + 1) * (res + 1))
+				_col_rw_h.resize((res + 1) * (res + 1))
+			_col_rw_ctx["caves"] = _cv_zones
 
 	var has_liquid_overlap := false
 	var has_linear_overlap := false
@@ -2805,7 +3512,7 @@ static func generate_collision_shape(
 	# Populate zones (polygon/point biomes).
 	for _pz in _col_pz_zones:
 		var _bt: String = _pz.get("biome_type", "")
-		var _bd = data.get_biome_by_type(_bt)
+		var _bd = data.biome_of_zone(_pz)
 		if _bd == null:
 			continue
 		if _bd.has_relief():
@@ -2890,11 +3597,19 @@ static func generate_collision_shape(
 			# Voronoi per vertex.
 			var _cor_here := data.corundum_default_biome
 			var _col_crack_d := INF
+			# The zone of a vertex is read at its GRID direction, as the mesh does
+			# (first_zone, before the snap): the zone lists are clipped to this
+			# chunk's export tile, and a vertex the snap slid into the next tile
+			# found none there — no relief, a 14 cm step against the chunks of
+			# that tile (tarsis_3, 39.551 W 24.789 N, crack floor). Distances
+			# (relief, cliff edge, point centre) still use the snapped dir.
+			var _zone_dir: Vector3
 			if hp_mode:
 				dir = grid_dirs[yi][xi]
+				_zone_dir = dir
 				var _is_border := xi == 0 or xi == res or yi == 0 or yi == res
 				if _cor_here and not _col_pz_zones.is_empty():
-					var _cor_zones := _query_zones_at_direction(dir, _col_pz_zones)
+					var _cor_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 					_cor_here = data.cracks_apply_to_zone(
 							_cor_zones[0] if not _cor_zones.is_empty() else {})
 				if _cor_here:
@@ -2928,6 +3643,7 @@ static func generate_collision_shape(
 				else:
 					v = v_min + yi * v_step
 				dir = PlanetData.cube_to_sphere(face, u, v)
+				_zone_dir = dir
 				height = data.sample_height_for_chunk(
 						face, u, v, u_min, u_max, v_min, v_max)
 			# Depress liquid biome zones below the water surface.
@@ -2962,14 +3678,14 @@ static func generate_collision_shape(
 					height -= zdepth * (1.0 - best_t * best_t)
 				elif has_liquid_overlap:
 					# Not inside a river — check populate zones for liquid.
-					var _lq_zones := _query_zones_at_direction(dir, _col_pz_zones)
+					var _lq_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 					for _lq_z in _lq_zones:
 						var _lq_bd := data.get_biome_by_type(_lq_z.get("biome_type", ""))
 						if _lq_bd and _lq_bd.is_liquid:
 							height -= 10.0
 							break
 			elif has_liquid_overlap:
-				var _lq_zones := _query_zones_at_direction(dir, _col_pz_zones)
+				var _lq_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 				for _lq_z in _lq_zones:
 					var _lq_bd := data.get_biome_by_type(_lq_z.get("biome_type", ""))
 					if _lq_bd and _lq_bd.is_liquid:
@@ -3014,7 +3730,7 @@ static func generate_collision_shape(
 			# Point depression — query populate zones for point biomes.
 			var _is_hole_vertex := false
 			if has_point_overlap:
-				var _pt_zones := _query_zones_at_direction(dir, _col_pz_zones)
+				var _pt_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 				for pz in _pt_zones:
 					var pbd := data.get_biome_by_type(pz.get("biome_type", ""))
 					if pbd == null:
@@ -3073,7 +3789,7 @@ static func generate_collision_shape(
 
 			# ── Cliff displacement (collision) ─────────────────────
 			if has_cliff_overlap:
-				var _cl_zones := _query_zones_at_direction(dir, _col_pz_zones)
+				var _cl_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 				for _clz in _cl_zones:
 					var _clbd := data.get_biome_by_type(_clz.get("biome_type", ""))
 					if _clbd and RockyLandformCliffTerrain.matches_zone(_clbd):
@@ -3092,9 +3808,9 @@ static func generate_collision_shape(
 			# The mesh takes the FIRST zone containing the vertex and its biome;
 			# same rule here, same pure offset, same road flattening.
 			if has_relief_overlap:
-				var _rl_zones := _query_zones_at_direction(dir, _col_pz_zones)
+				var _rl_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 				if not _rl_zones.is_empty():
-					var _rl_bd := data.get_biome_by_type(_rl_zones[0].get("biome_type", ""))
+					var _rl_bd := data.biome_of_zone(_rl_zones[0])
 					if BiomeRelief.visible_at(_rl_bd, _col_crack_spacing):
 						var _rl_w := BiomeRelief.road_weight(HEALPix.vec2lonlat(dir),
 								_col_relief_roads, _col_relief_mpd, _col_crack_spacing)
@@ -3110,7 +3826,7 @@ static func generate_collision_shape(
 			# containing the vertex leaves the ground corundum
 			# (PlanetData.cracks_apply_to_zone).
 			if _cor_here and not hp_mode and not _col_pz_zones.is_empty():
-				var _cor_zones := _query_zones_at_direction(dir, _col_pz_zones)
+				var _cor_zones := _query_zones_at_direction(_zone_dir, _col_pz_zones)
 				_cor_here = data.cracks_apply_to_zone(
 						_cor_zones[0] if not _cor_zones.is_empty() else {})
 			if _cor_here:
@@ -3186,15 +3902,24 @@ static func generate_collision_shape(
 		var _rw_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
 				/ float(res) * 0.5
 		var _rw_mpd := data.radius * PI / 180.0
+		# The canonical tile on an export-tile border, as the mesh's samplers.
+		# Crack carved for the refinement patch only (CrackCarve.AUTO, see
+		# generate_mesh); the bed's skirts and the road slabs read the plateau
+		# (NONE) like the mesh's: with the canyon floor, a bed running under a
+		# deck dropped two 180 m skirts into the gorge — invisible walls under
+		# the bridge (tarsis_3, 39.561 W 24.842 N).
+		var _rw_ref_sampler := func(d: Vector3) -> float:
+			return data.sample_height_boundary(d, _height_ipix, -1,
+					Vector2i(-1, -1), null, _height_nside, _frame, _col_crack_spacing, CrackCarve.AUTO)
 		var _rw_sampler := func(d: Vector3) -> float:
-			return data.sample_height_for_direction(d, _height_ipix, -1,
+			return data.sample_height_boundary(d, _height_ipix, -1,
 					Vector2i(-1, -1), null, _height_nside, _frame, _col_crack_spacing, CrackCarve.NONE)
 		# The same patch the mesh builder gets (same grid, same inputs): the
 		# refined cells' coarse faces are dropped and the patch's appended.
 		if not _col_rw_ctx.is_empty():
 			var _rw_ref := GradeRefine.build(data, hp_nside, hp_ipix, res, grid_dirs,
 					_col_rw_h, _col_rw_band, _col_rw_ctx, PackedByteArray(),
-					_rw_sampler, _rw_outward)
+					_rw_ref_sampler, _rw_outward, grid)
 			if not _rw_ref.is_empty():
 				var _rq: PackedByteArray = _rw_ref["quads"]
 				var _kept := PackedVector3Array()
@@ -3227,6 +3952,9 @@ static func generate_collision_shape(
 		# RoadRibbon.emit_strip calls, minus the visual arrays.
 		if not _col_rd.is_empty():
 			var _rd_pitch := _ribbon_pitch_deg(_healpix_lonlat_bbox(hp_nside, hp_ipix), res)
+			var _rd_village_col: Callable = _rw_sampler
+			if PlanetChunk.has_village_zone(_col_rd):
+				_rd_village_col = PlanetChunk.village_ground_sampler(_col_rw_ctx, _rw_sampler)
 			for _rd_zone in _col_rd:
 				var _rd_cl: PackedVector2Array = _rd_zone.get("centerline", PackedVector2Array())
 				var _rd_cum: PackedFloat64Array = _rd_zone.get("_cum_lengths", PackedFloat64Array())
@@ -3245,19 +3973,30 @@ static func generate_collision_shape(
 					for _rd_strip in _rd_layout["strips"]:
 						faces.append_array(RoadRibbon.emit_strip(
 								_rd_piece[0], _rd_piece[1], _rd_strip, _rw_mpd,
-								data.radius, _rd_pitch, _rw_sampler, col_origin,
+								data.radius, _rd_pitch,
+								PlanetChunk.sunk(_rd_village_col, _rd_zone) if bool(_rd_zone.get("village", false))
+										else _rw_sampler, col_origin,
 								false, _rw_outward)["faces"])
 
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.
 	shape.set_meta("provisional_climbs", data.climb_count())
+	# The grid itself on a Nova body's finest chunks, as the client's mesh keeps it ("nova_grid", chunk-local):
+	# the scattered rocks stand on these triangles, and the server lays their colliders from it (NovaRockCollision).
+	if hp_mode and data.nova_relief != null and hp_nside >= (1 << data.max_quadtree_depth):
+		var _nova_grid := PackedVector3Array()
+		_nova_grid.resize(grid.size())
+		for _gi in grid.size():
+			_nova_grid[_gi] = grid[_gi] - col_origin
+		shape.set_meta("nova_grid", _nova_grid)
 	# Collide from BOTH sides. Unlike the visual mesh, the collision faces get
 	# no winding correction, so their one-sided front can end up facing inward
 	# (toward the planet centre) — leaving bodies to fall straight through the
 	# surface from above. Double-sided collision makes the terrain solid
 	# regardless of triangle winding.
 	shape.backface_collision = true
-	shape.set_faces(faces)
+	shape.set_faces(CaveTerrainCut.collision_faces(faces, col_origin, data.stargrot_placements(), data,
+			_cell_m(data, hp_nside, res)))
 	return shape
 
 
@@ -3671,6 +4410,60 @@ static func road_ground_tint(data: PlanetData, d: Vector3, zone: Dictionary,
 ## Use this to ensure mi.position matches the cc_f32 used internally
 ## by generate_mesh, eliminating the float64↔float32 chunk-center
 ## mismatch that causes sub-metre vertex seams between adjacent chunks.
+## For each vertex of a (res + 1)² grid: xyz the step from where it stands to where the next coarser grid
+## draws that point, w the STITCH_* bits of the edges it lies on; empty if the grid is not one. The coarser chunk
+## keeps every second row and column, so the even vertices are already on it: an odd one lies on the coarse edge
+## between its two even neighbours, and a cell centre on the coarse quad's diagonal, from the corner at +x -y to
+## the one at -x +y (the split of the index loop above; a carved quad's other split is not followed). A border
+## vertex moves only when the terrain lets that edge move (its neighbour is not settled there, see
+## PlanetTerrain._lod_morph_edges): w says which. Vertices past the grid (the skirts) stay. The parent may also
+## read another tile level: that part of the jump is not covered.
+static func lod_morph_offsets_for(vertices: PackedVector3Array, res: int) -> PackedFloat32Array:
+	var stride := res + 1
+	if res < 2 or res % 2 != 0 or vertices.size() < stride * stride:
+		return PackedFloat32Array()
+	var out := PackedFloat32Array()
+	out.resize(vertices.size() * 4)
+	for y in stride:
+		for x in stride:
+			var edges := 0
+			if x == 0:
+				edges |= STITCH_LEFT
+			elif x == res:
+				edges |= STITCH_RIGHT
+			if y == 0:
+				edges |= STITCH_BOTTOM
+			elif y == res:
+				edges |= STITCH_TOP
+			var i := (y * stride + x) * 4
+			out[i + 3] = edges
+			if x % 2 == 0 and y % 2 == 0:
+				continue
+			var coarse: Vector3
+			if y % 2 == 0:
+				coarse = (vertices[y * stride + x - 1] + vertices[y * stride + x + 1]) * 0.5
+			elif x % 2 == 0:
+				coarse = (vertices[(y - 1) * stride + x] + vertices[(y + 1) * stride + x]) * 0.5
+			else:
+				coarse = (vertices[(y - 1) * stride + x + 1] + vertices[(y + 1) * stride + x - 1]) * 0.5
+			var step := coarse - vertices[y * stride + x]
+			out[i] = step.x
+			out[i + 1] = step.y
+			out[i + 2] = step.z
+	return out
+
+
+## [param values] as half floats, the layout of a CUSTOM*_RGBA_HALF mesh array. Enough for the morph offsets: a
+## step of a few hundred metres keeps ~0.25 m, far below a pixel where such steps are drawn, and the edge bits
+## are small integers, exact.
+static func pack_half4(values: PackedFloat32Array) -> PackedByteArray:
+	var out := PackedByteArray()
+	out.resize(values.size() * 2)
+	for i in values.size():
+		out.encode_half(i * 2, values[i])
+	return out
+
+
 static func snap_to_f32(v: Vector3) -> Vector3:
 	var buf := PackedFloat32Array([v.x, v.y, v.z])
 	return Vector3(buf[0], buf[1], buf[2])
@@ -3721,7 +4514,7 @@ static func _get_recipe_biome_data(data: PlanetData,
 		# behaviour, no modifier at all on the coarse levels.
 		var own: Dictionary = data.get_chunk_modifiers(hp_nside, hp_ipix)
 		return [
-			own.get("populate_zones", []),
+			data.populate_zones_at(hp_nside, hp_ipix),
 			own.get("linear_features", []),
 			own.get("radial_features", []),
 			own.get("craters", []),
@@ -3766,11 +4559,127 @@ static func _dir_in_populate_zone(dir: Vector3, zone: Dictionary) -> bool:
 		return true
 	if coverage == "point":
 		return false
+	var index: Variant = zone.get(ZONE_INDEX_KEY)
+	if index != null:
+		var at := BiomeQuery._dir_to_lonlat(dir)
+		return _outline_holds(index, at.x, at.y)
 	var vertices: Array = zone.get("vertices", [])
 	if vertices.size() < 3:
 		return false
 	var lonlat := BiomeQuery._dir_to_lonlat(dir)
-	return _point_in_polygon_lonlat(lonlat.x, lonlat.y, vertices)
+	return _point_in_polygon_lonlat(lonlat.x, lonlat.y, vertices) \
+			or _on_clip_edge(lonlat.x, lonlat.y, vertices)
+
+
+## Indexes a populate zone's outline for _dir_in_populate_zone (under ZONE_INDEX_KEY): asked once a vertex
+## by the chunk builders, many times a vertex by the collision, through the whole outline twice
+## (_point_in_polygon_lonlat, then _on_clip_edge) — 150 µs a vertex on an outline of 200 points.
+## Called where a zone is made, BEFORE it is shared (PlanetData.get_chunk_modifiers, store_chunk_image,
+## inject_biome_feature): it inserts a key, and two threads inserting into one Dictionary corrupt it (see
+## prepare_linear_zone). A zone made elsewhere is answered from its whole outline, the same answer.
+static func index_populate_zone(zone: Dictionary) -> void:
+	var vertices: Array = zone.get("vertices", [])
+	if vertices.size() >= 3 and not zone.has(ZONE_INDEX_KEY):
+		zone[ZONE_INDEX_KEY] = _outline_index(vertices)
+
+
+## An outline ([lon, lat] points) indexed for _outline_holds: [lons, lats (PackedFloat64Array), the bands'
+## bounds (latitudes, sorted), the edges by band (Array of PackedInt32Array: edge k runs from point k - 1 to
+## point k), the edges along a meridian or a parallel (PackedFloat64Array, ax ay bx by each: the only ones
+## _on_clip_edge can match)]. The bounds are every OUTLINE_BAND_POINTS-th latitude of the points, sorted: as
+## many points in each band wherever the outline winds.
+static func _outline_index(outline: Array) -> Array:
+	var n := outline.size()
+	var lons := PackedFloat64Array()
+	var lats := PackedFloat64Array()
+	lons.resize(n)
+	lats.resize(n)
+	for i in n:
+		lons[i] = float(outline[i][0])
+		lats[i] = float(outline[i][1])
+	var sorted := lats.duplicate()
+	sorted.sort()
+	var bounds := PackedFloat64Array()
+	for k in range(OUTLINE_BAND_POINTS, n, OUTLINE_BAND_POINTS):
+		if bounds.is_empty() or sorted[k] > bounds[bounds.size() - 1]:
+			bounds.append(sorted[k])
+	var bands: Array[PackedInt32Array] = []
+	bands.resize(bounds.size() + 1)
+	for b in bands.size():
+		bands[b] = PackedInt32Array()
+	var clips := PackedFloat64Array()
+	var j := n - 1
+	for i in n:
+		for b in range(bounds.bsearch(minf(lats[i], lats[j])), bounds.bsearch(maxf(lats[i], lats[j])) + 1):
+			bands[b].append(i)
+		if absf(lons[j] - lons[i]) <= CLIP_EDGE_TOL_DEG or absf(lats[j] - lats[i]) <= CLIP_EDGE_TOL_DEG:
+			clips.append_array(PackedFloat64Array([lons[j], lats[j], lons[i], lats[i]]))
+		j = i
+	return [lons, lats, bounds, bands, clips]
+
+
+## True when (lon, lat) is in an indexed outline (_outline_index), as _point_in_polygon_lonlat or
+## _on_clip_edge say on the whole outline, bit for bit: the even-odd crossings of the edges in the
+## latitude's band (bsearch is monotonic: an edge is listed in every band from its lowest point's to its
+## highest's, so every edge crossing that latitude is in its band; the others leave the parity as it is),
+## then the edges along a meridian or a parallel alone.
+static func _outline_holds(index: Array, lon: float, lat: float) -> bool:
+	var lons: PackedFloat64Array = index[0]
+	var lats: PackedFloat64Array = index[1]
+	var n := lons.size()
+	var inside := false
+	var band: PackedInt32Array = index[3][(index[2] as PackedFloat64Array).bsearch(lat)]
+	for i in band:
+		var j := i - 1 if i > 0 else n - 1
+		var viy := lats[i]
+		var vjy := lats[j]
+		if ((viy > lat) != (vjy > lat)) and (lon < (lons[j] - lons[i]) * (lat - viy) / (vjy - viy) + lons[i]):
+			inside = not inside
+	if inside:
+		return true
+	var clips: PackedFloat64Array = index[4]
+	for k in range(0, clips.size(), 4):
+		var ax := clips[k]
+		var ay := clips[k + 1]
+		var bx := clips[k + 2]
+		var by := clips[k + 3]
+		if absf(ax - bx) <= CLIP_EDGE_TOL_DEG:
+			if absf(lon - ax) <= CLIP_EDGE_TOL_DEG \
+					and lat >= minf(ay, by) - CLIP_EDGE_TOL_DEG and lat <= maxf(ay, by) + CLIP_EDGE_TOL_DEG:
+				return true
+		elif absf(ay - by) <= CLIP_EDGE_TOL_DEG:
+			if absf(lat - ay) <= CLIP_EDGE_TOL_DEG \
+					and lon >= minf(ax, bx) - CLIP_EDGE_TOL_DEG and lon <= maxf(ax, bx) + CLIP_EDGE_TOL_DEG:
+				return true
+	return false
+
+
+## Does ([param lon], [param lat]) lie on an edge of [param vertices] that runs
+## along a meridian or a parallel — the export tile's lon/lat box a zone is
+## clipped to (biomes.py)? The point-in-polygon test is half-open, and the
+## extreme corner of a tile's diamond sits ON that box: the four export tiles
+## meeting there answered in, in, out, out for the same zone, so their chunks
+## gave the shared vertex different reliefs (14 cm, tarsis_3 39.551 W 24.789 N).
+## Inclusive within [constant CLIP_EDGE_TOL_DEG] on those edges, every tile
+## holding the zone says in.
+static func _on_clip_edge(lon: float, lat: float, vertices: Array) -> bool:
+	var n := vertices.size()
+	var j := n - 1
+	for i in n:
+		var ax: float = vertices[j][0]
+		var ay: float = vertices[j][1]
+		var bx: float = vertices[i][0]
+		var by: float = vertices[i][1]
+		j = i
+		if absf(ax - bx) <= CLIP_EDGE_TOL_DEG:
+			if absf(lon - ax) <= CLIP_EDGE_TOL_DEG \
+					and lat >= minf(ay, by) - CLIP_EDGE_TOL_DEG and lat <= maxf(ay, by) + CLIP_EDGE_TOL_DEG:
+				return true
+		elif absf(ay - by) <= CLIP_EDGE_TOL_DEG:
+			if absf(lat - ay) <= CLIP_EDGE_TOL_DEG \
+					and lon >= minf(ax, bx) - CLIP_EDGE_TOL_DEG and lon <= maxf(ax, bx) + CLIP_EDGE_TOL_DEG:
+				return true
+	return false
 
 
 ## Outline of a populate zone as a PackedVector2Array of lon/lat points.
@@ -3892,10 +4801,41 @@ static func _quad_takes_other_diagonal(carved: PackedByteArray, i: int, res: int
 	return c10 == lone or c01 == lone
 
 
+## The grid cell of the quad written at [param oi] in [param tris] (six
+## indices, either diagonal, either winding): its (0,0) corner is its SMALLEST
+## index, the grid being row-major. Not its first index: a quad flipped by
+## _quad_takes_other_diagonal starts with i10, which named the cell to its
+## right — where that one was refined, a crack-wall quad of the road's
+## corundum surface was dropped as "drawn by the patch" and drawn by nothing
+## (a 180 m triangular hole in the canyon wall, tarsis_3, 39.521 W 24.746 N).
+static func _quad_of_indices(tris: PackedInt32Array, oi: int, res: int) -> int:
+	var v00 := tris[oi]
+	for j in range(1, 6):
+		v00 = mini(v00, tris[oi + j])
+	@warning_ignore("integer_division")
+	return (v00 / (res + 1)) * res + (v00 % (res + 1))
+
+
+## A facet whose normal stands closer to the vertical than this (cos 45°) is
+## ground, not a wall, whatever its corners say: see [method _split_crack_walls].
+const WALL_FLAT_COS := 0.7071
+
+
 ## Every triangle of [param tris] that stands between a carved and an uncarved
 ## grid vertex is a crack wall: it gets vertices of its own, copies of its
 ## corners with the wall's flat normal, so the wall is lit as the vertical face
 ## it is and the rim and foot keep the ground's normal (a hard edge at both).
+##
+## Unless it lies flat ([constant WALL_FLAT_COS]). A canyon comes up to nothing
+## at a massif's foot and beside a town (PlanetData.crack_factor): across the
+## line where its depth reaches zero, a vertex carved by a few millimetres
+## stands next to one that is not carved at all, and the cells between them
+## are ground, as flat as the ground around. Taken for walls, they were given
+## a wall's flat normal and turned by the rule below, which reads a horizontal
+## direction a flat facet does not have: half of them faced DOWN, a black band
+## one cell wide across the top of every slope into a canyon (playtest
+## 2026-11-20, tarsis_3 39.485 W 24.789 N). They keep their own vertices and
+## the ground's normals.
 ## Returns [re-indexed tris, source vertex of each copy, normal of each copy]:
 ## the caller appends the copies to every per-vertex array (as the refinement
 ## patch does), numbered from [param first_new]. Skirt and patch vertices
@@ -3928,6 +4868,8 @@ static func _split_crack_walls(tris: PackedInt32Array, carved: PackedByteArray,
 			continue
 		var n := face.normalized()
 		var mid := (vdirs[a] + vdirs[b] + vdirs[c]).normalized()
+		if absf(n.dot(mid)) > WALL_FLAT_COS:
+			continue  # ground where the carve starts, not a wall
 		var across := n - mid * n.dot(mid)
 		if across.length_squared() > 0.0:
 			var hs := across.normalized() * (2.0 / data.radius)
@@ -4009,3 +4951,66 @@ static func _compute_tangents(verts: PackedVector3Array,
 		out[vi * 4 + 2] = t.z
 		out[vi * 4 + 3] = sign_w
 	return out
+
+
+## The ground a village road (VillageRoad) lies on: [param relief] (the chunk's own
+## `func(dir) -> altitude`) shaped by the chunk's ground rules, GradeBed.apply with [param ctx] — the
+## context the chunk built for its own vertices (GradeBed.make_ctx, or make_coarse_ctx on a coarse
+## LOD), so the ribbon lies on the very ground drawn under it: railway cutting, village bed, pads,
+## village roads, in that order. [param relief] alone when [param ctx] is empty. Thread-safe: the
+## context holds the published copies, read once for the chunk.
+static func village_ground_sampler(ctx: Dictionary, relief: Callable) -> Callable:
+	if ctx.is_empty():
+		return relief
+	return func(d: Vector3) -> float:
+		return GradeBed.apply(float(relief.call(d)), HEALPix.vec2lonlat(d), ctx)
+
+
+## Does one of the road zones [param zones] come from a village layout (VillageRoad)? Only then is
+## [method village_ground_sampler] needed.
+static func has_village_zone(zones: Array) -> bool:
+	for z in zones:
+		if bool((z as Dictionary).get("village", false)):
+			return true
+	return false
+
+
+## [param sampler] lowered by the road [param zone]'s `_sink_m`: a village road that gives way to
+## another one it overlaps passes under it (LayoutRoads.SINK_M).
+static func sunk(sampler: Callable, zone: Dictionary) -> Callable:
+	var sink := float(zone.get("_sink_m", 0.0))
+	if sink <= 0.0:
+		return sampler
+	return func(d: Vector3) -> float:
+		return float(sampler.call(d)) - sink
+
+
+## Profiling rig: [param key] of [param prof] gets the µs since [param since]; returns now (the next lap's start).
+static func _lap(prof: Dictionary, key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	prof[key] = int(prof.get(key, 0)) + now - since
+	return now
+
+
+## Why a chunk's vertices cannot take the C# loop (TileFrameNative.Verts), "" when they can: "off"
+## (use_native_verts), "profiling" (the rig counts in the GDScript loop), "frame" (no native frame for its
+## tile), "river", "dry_river", "linear" (a road, rail, canyon or crevasse through it), "crater".
+static func native_verts_refusal(profiling: bool, hp: bool, frame: Variant, river: bool, dry_river: bool,
+		linear: bool, craters: bool) -> String:
+	if not hp:
+		return "legacy"
+	if not use_native_verts:
+		return "off"
+	if profiling:
+		return "profiling"
+	if frame == null or not bool(frame.get("native_ok")):
+		return "frame"
+	if river:
+		return "river"
+	if dry_river:
+		return "dry_river"
+	if linear:
+		return "linear"
+	if craters:
+		return "crater"
+	return ""

@@ -144,7 +144,7 @@ func _export_mesh_obj(mi: MeshInstance3D, key: String, info: Dictionary) -> void
 	var lod: int = info.get("lod", 0)
 	var res: int = 32  # LOD 0 default
 	if terrain and terrain.planet_data:
-		res = terrain.planet_data.get_resolution_for_lod(lod)
+		res = terrain.planet_data.get_resolution_for_lod(lod, info.get("nside", 0))
 	var grid_vert_count := (res + 1) * (res + 1)
 
 	fa.store_line("# DebugChunkExporter — %s" % key)
@@ -337,5 +337,5 @@ func _export_height_samples(info: Dictionary, key: String) -> void:
 ## Convert a unit direction vector to (longitude, latitude) degrees.
 static func _dir_to_lonlat(dir: Vector3) -> Vector2:
 	var lat := rad_to_deg(asin(clampf(dir.y, -1.0, 1.0)))
-	var lon := rad_to_deg(atan2(dir.z, dir.x))
+	var lon := rad_to_deg(atan2(-dir.z, dir.x))
 	return Vector2(lon, lat)

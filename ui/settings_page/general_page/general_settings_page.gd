@@ -1,11 +1,14 @@
 extends Control
 
 ## Wires the general options to SettingsManager (apply + persist): the display language, the size
-## of the interface, and the two display switches. The debug toggles have their own page (Debug).
+## of the interface, and the display switches. The debug toggles have their own page (Debug).
 
 const TOGGLES : Array[Dictionary] = [
 	{"node": "GraphicsOverlay", "owner": "render", "getter": "is_overlay_enabled", "setter": "set_overlay_enabled"},
 	{"node": "MenuStage", "owner": "render", "getter": "is_menu_stage_enabled", "setter": "set_menu_stage_enabled"},
+	{"node": "PlayHints", "getter": "is_play_hints_enabled", "setter": "set_play_hints_enabled"},
+	{"node": "FramedPrompts", "getter": "is_framed_prompts_enabled", "setter": "set_framed_prompts_enabled"},
+	{"node": "ShakeEffects", "getter": "is_shake_effects_enabled", "setter": "set_shake_effects_enabled"},
 ]
 
 @onready var _rows : VBoxContainer = $ScrollContainer/MarginContainer/VBoxContainer
@@ -21,6 +24,12 @@ func _ready() -> void:
 	SettingsManager.language.changed.connect(_on_language_changed)
 	_wire_ui_scale()
 	SettingsToggles.wire(_rows, TOGGLES)
+	# Forget what the player learnt: every play hint shows again (see PlayHintsMemory).
+	(_rows.get_node("PlayHintsReset/Button") as Button).pressed.connect(func() -> void:
+		PlayHintsMemory.shared().reset())
+	# VR comfort: in a headset only (`--xr-mode on`), the lines a flat screen has no use for.
+	if XRMode.is_active():
+		VrComfortRows.build(_rows, SettingsManager.vr)
 	# Last: this reparents each row, so it must come after the node paths above are resolved.
 	SettingsRow.wrap_rows(_rows)
 

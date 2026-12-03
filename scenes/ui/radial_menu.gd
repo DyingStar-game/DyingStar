@@ -1,9 +1,10 @@
 class_name RadialMenu
 extends Control
 
-# Generic text-based radial (wheel) menu, reusable by any dev. Supports ONE level of submenus:
+# Generic text-based radial (wheel) menu, reusable by any dev. Supports TWO levels of submenus:
 # a top-level entry with a "submenu" array is a CATEGORY — hovering it deploys its children as an
-# arc further out, and releasing on a child emits that child's data.
+# arc further out, and releasing on a child emits that child's data. A child may itself carry a
+# "submenu": pushed further out past its arc, its own children deploy on a third arc.
 # Usage:
 #   var wheel := RadialMenu.new()
 #   some_canvaslayer.add_child(wheel)
@@ -15,6 +16,10 @@ extends Control
 #   ])
 #   # on release:
 #   wheel.confirm()
+# An entry may also carry "swatch" (a Color: a disc of it is drawn above its text — a palette) and/or
+# "icon" (a Texture2D drawn above its text, tinted with the swatch when both are given); text alone is
+# drawn as before. With "icon_only": true an entry shows its icon alone, larger — its text still reads in
+# the centre while it is hovered.
 # Move the mouse toward a slice to highlight it; push further out over a category to reach its
 # children. confirm() emits option_selected(data) for the highlighted leaf (or cancelled otherwise).
 # On the gamepad a stick does the same: pushed part way it picks a slice, pushed all the way out over
@@ -40,6 +45,7 @@ signal cancelled
 var _options: Array = []
 var _selected: int = -1      # hovered top-level slice (-1 = none)
 var _sub_selected: int = -1  # hovered submenu child of _selected (-1 = none)
+var _sub2_selected: int = -1  # hovered grandchild, in the submenu of _sub_selected (-1 = none)
 ## A stick has steered this opening: the mouse no longer does (see _process).
 var _steered: bool = false
 
@@ -74,6 +80,7 @@ func close() -> void:
 	_options = []
 	_selected = -1
 	_sub_selected = -1
+	_sub2_selected = -1
 
 ## Emit the highlighted LEAF option (or cancelled) and close.
 func confirm() -> void:
@@ -94,8 +101,22 @@ func _current_option() -> Dictionary:
 	if sub.is_empty():
 		return top  # leaf top-level entry (e.g. Dépôt / Camion)
 	if _sub_selected >= 0 and _sub_selected < sub.size():
-		return sub[_sub_selected]
+		var child: Dictionary = sub[_sub_selected]
+		var sub2: Array = child.get("submenu", [])
+		if sub2.is_empty():
+			return child
+		if _sub2_selected >= 0 and _sub2_selected < sub2.size():
+			return sub2[_sub2_selected]
+		return {}  # a sub-category with no grandchild picked
 	return {}  # hovering a category but no child → nothing to spawn
+
+
+## Clockwise-from-top angle of grandchild [param k] (of [param n]) of the hovered child: centred on that
+## child's own direction, a little tighter than the second arc.
+func _grandchild_angle(k: int, n: int) -> float:
+	var sub: Array = _options[_selected].get("submenu", [])
+	var base: float = _submenu_child_angle(_selected, _sub_selected, sub.size())
+	return base + (float(k) - float(n - 1) / 2.0) * submenu_spread * 0.75
 
 ## Clockwise-from-top angle of submenu child `j` of category `top_i` (m children), centered on the
 ## category's own direction and spread by submenu_spread.
@@ -116,17 +137,40 @@ func _process(_delta: float) -> void:
 	if _options.is_empty() or dist < inner_radius:
 		_selected = -1
 		_sub_selected = -1
+		_sub2_selected = -1
 	elif dist <= radius:
 		# In the main ring: pick the top-level slice by angle (0 at top, clockwise).
 		var ang := wrapf(atan2(v.x, -v.y), 0.0, TAU)
 		_selected = int(round(ang / TAU * _options.size())) % _options.size()
 		_sub_selected = -1
-	else:
+		_sub2_selected = -1
+	elif dist <= radius + submenu_radius_gap * 1.5 or not _child_has_submenu():
 		# Pushed OUT past the ring: KEEP the engaged category (sticky) and pick among ITS children
 		# only, so moving toward a child never re-selects a neighbouring top-level slice.
 		var sub: Array = [] if _selected < 0 else _options[_selected].get("submenu", [])
 		_sub_selected = _nearest_child(v, sub)
+		_sub2_selected = -1
+	else:
+		# Further still, past a child that holds a submenu: keep that child (sticky), pick among ITS children.
+		var grand: Array = _options[_selected]["submenu"][_sub_selected].get("submenu", [])
+		var ang2 := wrapf(atan2(v.x, -v.y), 0.0, TAU)
+		var best := -1
+		var best_d := INF
+		for k in grand.size():
+			var d := absf(wrapf(ang2 - _grandchild_angle(k, grand.size()), -PI, PI))
+			if d < best_d:
+				best_d = d
+				best = k
+		_sub2_selected = best
 	queue_redraw()
+
+## The hovered child holds a submenu of its own (a third arc to reach).
+func _child_has_submenu() -> bool:
+	if _selected < 0 or _sub_selected < 0:
+		return false
+	var sub: Array = _options[_selected].get("submenu", [])
+	return _sub_selected < sub.size() and not (sub[_sub_selected] as Dictionary).get("submenu", []).is_empty()
+
 
 ## The stronger of the two sticks, when the player is on the gamepad; ZERO otherwise. Read off the
 ## pads themselves: the move and look actions are also keys, and the keyboard does not steer a wheel.
@@ -181,7 +225,7 @@ func _draw() -> void:
 		if i == _selected and _sub_selected < 0:
 			col = Color(1.0, 0.85, 0.2)
 			draw_circle(pos, font_size * 1.7, Color(1, 1, 1, 0.18))
-		_draw_label(font, pos, text, col)
+		_draw_entry(font, pos, _options[i], text, col)
 	# Submenu arc for the selected category, over a gray background band.
 	if _selected >= 0:
 		var sub: Array = _options[_selected].get("submenu", [])
@@ -198,7 +242,26 @@ func _draw() -> void:
 				if j == _sub_selected:
 					col = Color(1.0, 0.85, 0.2)
 					draw_circle(pos, font_size * 1.6, Color(1, 1, 1, 0.2))
-				_draw_label(font, pos, tr(str(sub[j].get("text", ""))), col)
+				var child_text: String = tr(str(sub[j].get("text", "")))
+				if not (sub[j] as Dictionary).get("submenu", []).is_empty():
+					child_text += " ▸"
+				_draw_entry(font, pos, sub[j], child_text, col)
+			# The third arc: the hovered child's own children.
+			if _child_has_submenu():
+				var grand: Array = sub[_sub_selected]["submenu"]
+				var gn := grand.size()
+				var r3 := radius + submenu_radius_gap * 2.0
+				var b0 := _grandchild_angle(0, gn) - PI / 2.0 - submenu_spread * 0.5
+				var b1 := _grandchild_angle(gn - 1, gn) - PI / 2.0 + submenu_spread * 0.5
+				draw_arc(center, r3, b0, b1, 48, Color(0.0, 0.0, 0.0, 0.6), font_size * 2.8, true)
+				for k in gn:
+					var ga := _grandchild_angle(k, gn) - PI / 2.0
+					var gpos := center + Vector2(cos(ga), sin(ga)) * r3
+					var gcol := Color(1, 1, 1)
+					if k == _sub2_selected:
+						gcol = Color(1.0, 0.85, 0.2)
+						draw_circle(gpos, font_size * 1.6, Color(1, 1, 1, 0.2))
+					_draw_entry(font, gpos, grand[k], tr(str(grand[k].get("text", ""))), gcol)
 	# Title / current selection in the center.
 	var cur: Dictionary = _current_option()
 	var center_text: String = title
@@ -208,6 +271,35 @@ func _draw() -> void:
 		center_text = tr(str(_options[_selected].get("text", "")))
 	if center_text != "":
 		_draw_label(font, center, center_text, Color(1, 1, 1))
+
+## An entry at [param pos]: its swatch or icon above, when it has one, and its text — under them then.
+func _draw_entry(font: Font, pos: Vector2, entry: Dictionary, text: String, col: Color) -> void:
+	var swatch: Variant = entry.get("swatch")
+	var icon: Variant = entry.get("icon")
+	if not (swatch is Color) and not (icon is Texture2D):
+		_draw_label(font, pos, text, col)
+		return
+	var icon_only: bool = icon is Texture2D and entry.get("icon_only", false) == true
+	var mark_r: float = font_size * (1.0 if icon_only else 0.62)
+	var mark_at: Vector2 = pos if icon_only else pos - Vector2(0.0, font_size * 0.55)
+	var hovered: bool = col != Color(1, 1, 1)
+	if icon is Texture2D:
+		# An icon, tinted with the entry's colour when it has one (a function and its beam's colour).
+		var side: float = mark_r * 2.4
+		var tint: Color = (swatch as Color) if swatch is Color else col
+		if hovered:
+			draw_circle(mark_at, side * 0.62, Color(1, 1, 1, 0.16))
+		draw_texture_rect(icon, Rect2(mark_at - Vector2(side, side) * 0.5, Vector2(side, side)), false,
+				tint.lightened(0.25) if hovered else tint)
+	elif swatch is Color:
+		draw_circle(mark_at, mark_r + 2.0, Color(0, 0, 0, 0.6))
+		draw_circle(mark_at, mark_r, swatch)
+		if hovered:
+			draw_arc(mark_at, mark_r + 3.0, 0.0, TAU, 32, col, 2.0, true)
+	if icon_only:
+		return
+	_draw_label(font, pos + Vector2(0.0, font_size * 0.75), text, col)
+
 
 func _draw_label(font: Font, pos: Vector2, text: String, col: Color) -> void:
 	var ts := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)

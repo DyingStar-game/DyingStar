@@ -26,6 +26,9 @@ const ACTION_GROUPS : Dictionary = {
 			"star_map": "%%ACT_STAR_MAP",
 			"star_map_select": "%%ACT_STAR_MAP_SELECT",
 			"star_map_reset": "%%ACT_STAR_MAP_RESET",
+			"star_map_menu": "%%ACT_STAR_MAP_MENU",
+			"star_map_tilt": "%%ACT_STAR_MAP_TILT",
+			"star_map_search": "%%ACT_STAR_MAP_SEARCH",
 			"star_map_orbit": "%%ACT_STAR_MAP_ORBIT",
 			"star_map_orbit_left": "%%ACT_STAR_MAP_ORBIT_LEFT",
 			"star_map_orbit_right": "%%ACT_STAR_MAP_ORBIT_RIGHT",
@@ -36,6 +39,10 @@ const ACTION_GROUPS : Dictionary = {
 			"star_map_zoom_in": "%%ACT_STAR_MAP_ZOOM_IN",
 			"star_map_zoom_out": "%%ACT_STAR_MAP_ZOOM_OUT",
 		},
+		"%%KM_SECTION_SERVICES": {
+			"toggle_services": "%%ACT_SERVICES",
+			"datapad_missions": "%%ACT_DATAPAD_MISSIONS",
+		},
 		"%%KM_SECTION_CHAT": {
 			"toggle_chat": "%%ACT_TOGGLE_CHAT",
 			"write_in_chat": "%%ACT_WRITE_IN_CHAT",
@@ -43,10 +50,12 @@ const ACTION_GROUPS : Dictionary = {
 		"%%KM_SECTION_AUDIO": {
 			"toggle_speaker": "%%ACT_TOGGLE_SPEAKER",
 			"toggle_microphone": "%%ACT_TOGGLE_MICROPHONE",
+			"voice_push_to_talk": "%%ACT_PUSH_TO_TALK",
 		},
 		"%%KM_SECTION_GALLERY": {
 			"screenshot": "%%ACT_SCREENSHOT",
 			"screenshot_debug": "%%ACT_SCREENSHOT_DEBUG",
+			"bug_report": "%%ACT_BUG_REPORT",
 			"game_record": "%%ACT_GAME_RECORD",
 		},
 	},
@@ -68,6 +77,7 @@ const ACTION_GROUPS : Dictionary = {
 		"walk_speed_up": "%%ACT_WALK_SPEED_UP",
 		"walk_speed_down": "%%ACT_WALK_SPEED_DOWN",
 		"toggle_flashlight": "%%ACT_TOGGLE_FLASHLIGHT",
+		"toggle_torch_uv": "%%ACT_TOGGLE_TORCH_UV",
 		"emote_wheel": "%%ACT_EMOTE_WHEEL",
 		"toggle_tool": "%%ACT_TOGGLE_TOOL",
 		"aim": "%%ACT_AIM",
@@ -76,21 +86,55 @@ const ACTION_GROUPS : Dictionary = {
 		"carry_rotate_ccw": "%%ACT_CARRY_ROTATE_CCW",
 		"carry_free_rotate": "%%ACT_CARRY_FREE_ROTATE",
 	},
+	# Accelerate and slow down are the vehicle's own, not the walk's: on the same keys by default, but a
+	# pad player can put them on the triggers without moving the walk off the stick.
 	"%%KM_GROUP_VEHICLE": {
+		"vehicle_accelerate": "%%ACT_VEHICLE_ACCELERATE",
+		"vehicle_decelerate": "%%ACT_VEHICLE_DECELERATE",
 		"vehicle_ignition": "%%ACT_VEHICLE_IGNITION",
 		"brake": "%%ACT_BRAKE",
 		"vehicle_lights": "%%ACT_VEHICLE_LIGHTS",
 		"vehicle_horn": "%%ACT_VEHICLE_HORN",
 		"vehicle_horn_special": "%%ACT_VEHICLE_HORN_SPECIAL",
 		"vehicle_speed_limiter": "%%ACT_VEHICLE_SPEED_LIMITER",
+		"vehicle_cruise_control": "%%ACT_VEHICLE_CRUISE_CONTROL",
 		"vehicle_limiter_up": "%%ACT_VEHICLE_LIMITER_UP",
 		"vehicle_limiter_down": "%%ACT_VEHICLE_LIMITER_DOWN",
 		"vehicle_reset": "%%ACT_VEHICLE_RESET",
 		"exit": "%%ACT_EXIT",
 	},
-	# Weightless: out of a station's gravity, or the dev flight. These four were filed under "In flight"
-	# while only a long-gone test ship read them; they are how an astronaut moves now. A ship of its own
-	# would bring its own tab back, with its own keys — an action can only live in one family.
+	# At a ship's controls (Spaceship). Every key is the ship's own, none shared with the truck, the walk
+	# or the EVA: a ship's key changes without moving any other.
+	"%%KM_GROUP_SHIP": {
+		"%%KM_SECTION_SHIP_FLIGHT": {
+			"ship_forward": "%%ACT_SHIP_FORWARD",
+			"ship_back": "%%ACT_SHIP_BACK",
+			"ship_strafe_left": "%%ACT_SHIP_STRAFE_LEFT",
+			"ship_strafe_right": "%%ACT_SHIP_STRAFE_RIGHT",
+			"ship_up": "%%ACT_SHIP_UP",
+			"ship_down": "%%ACT_SHIP_DOWN",
+			"ship_roll_left": "%%ACT_SHIP_ROLL_LEFT",
+			"ship_roll_right": "%%ACT_SHIP_ROLL_RIGHT",
+			"ship_brake": "%%ACT_SHIP_BRAKE",
+			"ship_pitch_up": "%%ACT_SHIP_PITCH_UP",
+			"ship_pitch_down": "%%ACT_SHIP_PITCH_DOWN",
+			"ship_yaw_left": "%%ACT_SHIP_YAW_LEFT",
+			"ship_yaw_right": "%%ACT_SHIP_YAW_RIGHT",
+			"ship_free_look": "%%ACT_SHIP_FREE_LOOK",
+		},
+		"%%KM_SECTION_SHIP_ON_BOARD": {
+			"ship_ignition": "%%ACT_SHIP_IGNITION",
+			"ship_lights": "%%ACT_SHIP_LIGHTS",
+			"ship_ramp": "%%ACT_SHIP_RAMP",
+			"ship_speed_limiter": "%%ACT_SHIP_SPEED_LIMITER",
+			"ship_cruise_control": "%%ACT_SHIP_CRUISE_CONTROL",
+			"ship_limiter_up": "%%ACT_SHIP_LIMITER_UP",
+			"ship_limiter_down": "%%ACT_SHIP_LIMITER_DOWN",
+			"ship_reset": "%%ACT_SHIP_RESET",
+			"ship_exit": "%%ACT_SHIP_EXIT",
+		},
+	},
+	# Weightless: out of a station's gravity, or the dev flight: how an astronaut moves.
 	"%%KM_GROUP_EVA": {
 		"strafe_up": "%%ACT_STRAFE_UP",
 		"strafe_down": "%%ACT_STRAFE_DOWN",
@@ -100,19 +144,40 @@ const ACTION_GROUPS : Dictionary = {
 	},
 	"%%KM_GROUP_DEBUG": {
 		"toggle_debug": "%%ACT_TOGGLE_DEBUG",
+		"panel_pointer": "%%ACT_PANEL_POINTER",
 		"spawn_wheel": "%%ACT_SPAWN_WHEEL",
-		"toggle_eva": "%%ACT_TOGGLE_EVA",
+		"god_mode": "%%ACT_GOD_MODE",
+		"god_mode_land": "%%ACT_GOD_MODE_LAND",
 		"zapette": "%%ACT_ZAPETTE",
+		"%%KM_SECTION_LEVEL_DESIGN": {
+			"ld_teleport": "%%ACT_LD_TELEPORT",
+			"ld_wheel": "%%ACT_LD_WHEEL",
+			"ld_library": "%%ACT_LD_LIBRARY",
+			"ld_map": "%%ACT_LD_MAP",
+			"ld_undo": "%%ACT_LD_UNDO",
+			"ld_grid_cycle": "%%ACT_LD_GRID_CYCLE",
+			"ld_rotate": "%%ACT_LD_ROTATE",
+			"ld_remove": "%%ACT_LD_REMOVE",
+			"ld_push": "%%ACT_LD_PUSH",
+			"ld_pull": "%%ACT_LD_PULL",
+		},
 		"debug_time_forward": "%%ACT_DEBUG_TIME_FORWARD",
 		"debug_time_back": "%%ACT_DEBUG_TIME_BACK",
 		"debug_toggle_moon_lights": "%%ACT_DEBUG_TOGGLE_MOON_LIGHTS",
 		"debug_isolate_light": "%%ACT_DEBUG_ISOLATE_LIGHT",
+		"debug_light_probe": "%%ACT_DEBUG_LIGHT_PROBE",
+		"debug_light_watch": "%%ACT_DEBUG_LIGHT_WATCH",
+		"debug_locate_probe": "%%ACT_DEBUG_LOCATE_PROBE",
 	},
 }
 ## Anything the table above never classified lands here rather than disappearing from the page. A
 ## new action is therefore always rebindable, and shows the opened-out form of its name until
 ## someone files it.
 const GROUP_OTHER : String = "%%KM_GROUP_OTHER"
+## A family's tab when its full name is too long for the row: six tabs must fit the settings' column at the
+## largest interface size (600 px, test_settings_column_fit). The full name still heads the family's hits
+## while searching.
+const TAB_LABELS : Dictionary = {"%%KM_GROUP_EVA": "%%KM_TAB_EVA"}
 ## Tabs carry the navigation: the settings tabs' own look (TabStrip), a step smaller.
 const TAB_FONT_SIZE : int = 15
 
@@ -196,13 +261,16 @@ func create_action_list() -> void:
 
 ## The actions this page may show. Engine ui_* actions are none of the player's business, and a
 ## switched-off dev tool keeps its binding in the InputMap (so it can be brought back without
-## re-adding one) but must not be listed: rebinding a key that does nothing would only confuse.
+## re-adding one) but must not be listed: rebinding a key that does nothing would only confuse. One an
+## admin keeps (AdminRoles.DEV_TOOLS) is listed for an admin.
 func _listable_actions() -> Array[String]:
 	var out : Array[String] = []
+	var roles: PackedStringArray = PlayerServices.token_roles()
 	for action in InputMap.get_actions():
 		if action.begins_with("ui_"):
 			continue
-		if Globals.ENABLED_DEV_TOOLS.has(action) and not Globals.is_dev_tool_enabled(action):
+		if Globals.ENABLED_DEV_TOOLS.has(action) and not Globals.is_dev_tool_enabled(action) \
+				and not AdminRoles.opens_dev_tool(action, roles):
 			continue
 		out.append(action)
 	return out
@@ -257,7 +325,7 @@ func _add_group(group_key: String, sections: Array) -> void:
 			rows[tr(label_key)] = _add_action_row(action, label_key)
 		if title != null:
 			titled.append({"header": title})
-	_groups.append({"header": header, "rows": rows, "sections": titled})
+	_groups.append({"key": group_key, "header": header, "rows": rows, "sections": titled})
 
 
 ## One action: its name, then a cell per device (keyboard and mouse, gamepad), each showing that
@@ -305,7 +373,9 @@ func _add_column_titles() -> void:
 func _build_tabs() -> void:
 	if _tab_bar != null:
 		_tab_bar.queue_free()
-	_tab_bar = TabStrip.new(TAB_FONT_SIZE, 28)
+	# 20 px between tabs: at 28 the five families (Général … Débogage) asked for 610 px, more than the
+	# settings' column at the largest interface size (600 px at 120 %), and the page lost its left edge.
+	_tab_bar = TabStrip.new(TAB_FONT_SIZE, 20)
 	_tab_bar.alignment = BoxContainer.ALIGNMENT_BEGIN
 	# Reached like any other item, with the cross or the arrows, which then open the tab beside: the
 	# shoulder buttons are the settings' categories and the triggers the bar's entries.
@@ -314,8 +384,8 @@ func _build_tabs() -> void:
 	holder.add_child(_tab_bar)
 	holder.move_child(_tab_bar, search_bar.get_index() + 1)
 	for i in _groups.size():
-		# The heading's text is already translated: tr() on it gives it back unchanged.
-		_tab_bar.add_entry(StringName(str(i)), str(_groups[i]["header"].text))
+		var group_key : String = str(_groups[i]["key"])
+		_tab_bar.add_entry(StringName(str(i)), str(TAB_LABELS.get(group_key, group_key)))
 	_tab_bar.selected.connect(func(key: StringName) -> void: _on_tab_pressed(int(String(key))))
 	_tab = clampi(_tab, 0, maxi(_groups.size() - 1, 0))
 

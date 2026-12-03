@@ -37,6 +37,14 @@ const GRID_RES: int = 24
 ## is some forty kilobytes of mesh, so two full views of [constant StarMapRelief.PATCH_TILES_MAX] cost
 ## about thirty megabytes, and buy an instant return.
 const RETIRED_KEPT: int = 768
+## How many tiles whose relief is out of date ([method _retry_outdated]) one decision may queue again. A
+## body whose modifiers open while the chart is up has every tile on screen to redo: some fifty a second
+## brings a view of a hundred and fifty tiles to its mountains in three seconds, and still leaves the
+## builders ([constant MAX_IN_FLIGHT], a tile in 10 to 30 ms) to the tiles that come into view.
+const OUTDATED_RETRY_PER_DECISION: int = 12
+## How many tiles still flagged as waiting on their modifiers one decision may ask about. Each asks the
+## pack for a dozen tile states, and the view can hold a few hundred such tiles.
+const OUTDATED_ASKED_PER_DECISION: int = 32
 
 ## Which body this ground belongs to. Set once by the chart; everything else about the body — its
 ## radius, how fine its tiles go — is read from its manifest by [StarMapRelief], so there is one
@@ -66,6 +74,8 @@ var _built_from: Dictionary = {}
 ## Tiles being built again over one that is already up. The difference matters in exactly one place:
 ## the pump refuses a tile it has already drawn, and a rebuild is the one case where it must not.
 var _redo: Dictionary = {}
+## Where in the wanted set [method _retry_outdated] takes up its round at the next decision.
+var _outdated_from: int = 0
 ## The level of the wanted tile under the camera — the finest of a mixed set — and when the next
 ## decision is allowed.
 var _level: int = 0
@@ -140,6 +150,21 @@ func mesh_material(colour: Color = Color.WHITE) -> void:
 	_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 
 
+## The finest tile on screen drawing [param dir] (a unit direction in the body's frame), or null.
+func mesh_at(dir: Vector3) -> MeshInstance3D:
+	var best: MeshInstance3D = null
+	var best_nside: int = 0
+	for id: int in _active:
+		var node: MeshInstance3D = _active[id] as MeshInstance3D
+		var nside: int = id_nside(id)
+		if nside <= best_nside or not is_instance_valid(node) or not node.visible:
+			continue
+		if HEALPix.vec2pix_nest(nside, dir) == id_ipix(id):
+			best = node
+			best_nside = nside
+	return best
+
+
 ## Is anything drawn yet? The chart hides the smooth sphere only once the ground can replace it.
 func has_tiles() -> bool:
 	return not _active.is_empty()
@@ -211,6 +236,53 @@ func retry_provisional(budget: int) -> int:
 	return taken
 
 
+## Queue again, up to [param budget] of them, the tiles on screen whose RELIEF is out of date: drawn while
+## the streamed modifier tiles that shape them were still on their way (their massifs missing), or
+## sampled through another planet than the one the body is read through now — the chart's copy of a body
+## it then found loaded, or a copy made before the body's modifiers were open, which knew no mountain
+## ([method StarMapTiles.offline_data]). Asked at every decision, four times a second.
+##
+## The provisional tiles' question ([method retry_provisional]) cannot be this one: it is asked when the
+## HEIGHT tiles land, and the modifiers come down another stream. Without it a tile built a second before
+## its massifs arrived stayed flat for as long as the chart was open (playtest, 2026-11-28: "the
+## mountains no longer show on the chart"). A tile still waiting is NOT queued: rebuilt now it would come
+## back just as flat, and asking again is what the next decision is for. Queued at the back: a hole in the
+## view is worse than a flat stretch, and what is missing goes first.
+func _retry_outdated(budget: int) -> int:
+	var taken: int = 0
+	var asked: int = 0
+	var reader: StarMapTiles = null
+	var ids: Array = _desired.keys()
+	var count: int = ids.size()
+	var step: int = 0
+	while step < count and taken < budget and asked < OUTDATED_ASKED_PER_DECISION:
+		# Round the wanted set from where the last decision stopped: a tile whose modifiers take long to
+		# come must not keep the ones after it from ever being asked.
+		var id: int = ids[(_outdated_from + step) % count]
+		step += 1
+		if _in_flight.has(id) or _redo.has(id):
+			continue
+		var shown: MeshInstance3D = _active.get(id) as MeshInstance3D
+		if shown == null or shown.mesh == null or not shown.mesh.has_meta(StarMapRelief.META_READ_THROUGH):
+			continue  # not a built tile: nothing to say how it was read
+		if reader == null:
+			reader = StarMapTiles.for_body(body_key)  # only once a built tile is there to compare
+		var outdated: bool = int(shown.mesh.get_meta(StarMapRelief.META_READ_THROUGH)) \
+				!= StarMapRelief.reading_id(reader.data)
+		# Same planet: the meta was written with a planet, so reader.data is one. Asking reads the pack's
+		# tile states — a file test each for those not in — hence the cap on how many are asked.
+		if not outdated and bool(shown.mesh.get_meta(StarMapRelief.META_MODIFIERS_PENDING, false)):
+			asked += 1
+			outdated = not StarMapCanyons.awaits_modifiers(reader.data, id_nside(id), id_ipix(id))
+		if not outdated:
+			continue
+		_redo[id] = true
+		_pending.push_back(id)
+		taken += 1
+	_outdated_from = (_outdated_from + step) % maxi(count, 1)
+	return taken
+
+
 ## Drive the ground: harvest what is finished, then — at most four times a second — decide again.
 ##
 ## [param centre_dir] is where the camera is, as a direction in the BODY's own frame; [param altitude_m]
@@ -232,7 +304,7 @@ func refresh(centre_dir: Vector3, altitude_m: float, view_angle: float = -1.0) -
 ## Throw everything away — the body changed, or the chart closed.
 func clear() -> void:
 	for id: int in _in_flight:
-		WorkerThreadPool.wait_for_task_completion(int((_in_flight[id] as Dictionary)["task"]))
+		PerfTasks.wait(int((_in_flight[id] as Dictionary)["task"]), "star_map_ground")
 	_in_flight.clear()
 	_pending.clear()
 	_desired.clear()
@@ -311,6 +383,7 @@ func _decide(centre_dir: Vector3, altitude_m: float, view_angle: float = -1.0) -
 		if _desired.has(id):
 			keep.append(id)
 	_pending = keep
+	_retry_outdated(OUTDATED_RETRY_PER_DECISION)
 
 
 ## May this tile, which nothing wants any more, be taken off screen yet?
@@ -399,8 +472,8 @@ func _pump() -> void:
 		var paint_id: int = StarMapRelief.published_id(key, id)
 		var paint: Dictionary = zones.tile_of(id_nside(paint_id), id_ipix(paint_id)) \
 				if zones != null else {}
-		var task: int = WorkerThreadPool.add_task(func() -> void:
-			slot[0] = StarMapRelief.build_tile(key, nside, ipix, GRID_RES, paint, reader))
+		var task: int = PerfTasks.add_task("starmap:ground", func() -> void:
+			slot[0] = StarMapRelief.build_tile(key, nside, ipix, GRID_RES, paint, reader, true))
 		_in_flight[id] = {"task": task, "slot": slot}
 
 
@@ -418,7 +491,7 @@ func _harvest() -> void:
 		if not WorkerThreadPool.is_task_completed(task):
 			continue
 		# Waited on although it is finished: that is what publishes the worker's writes to this thread.
-		WorkerThreadPool.wait_for_task_completion(task)
+		PerfTasks.wait(task, "star_map_ground")
 		_in_flight.erase(id)
 		taken += 1
 		var mesh: ArrayMesh = (job["slot"] as Array)[0] as ArrayMesh
@@ -434,6 +507,7 @@ func _harvest() -> void:
 		var node := MeshInstance3D.new()
 		node.mesh = mesh
 		node.material_override = _material
+		node.position = mesh.get_meta("origin", Vector3.ZERO)  # its vertices are around it (build_tile)
 		add_child(node)
 		_active[id] = node
 		if is_instance_valid(old):
@@ -474,6 +548,7 @@ func _reinstate(id: int) -> bool:
 	var node := MeshInstance3D.new()
 	node.mesh = kept["mesh"]
 	node.material_override = _material
+	node.position = (kept["mesh"] as Mesh).get_meta("origin", Vector3.ZERO)
 	add_child(node)
 	_active[id] = node
 	var from: int = int(kept["from"])

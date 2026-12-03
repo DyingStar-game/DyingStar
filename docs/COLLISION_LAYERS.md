@@ -24,9 +24,6 @@ per scene/script, and almost every solid body sits on **layer 1**.
 | *(player)* | `_los_ray`, admin `_ray` | — | `0xFFFFFFFF` | `normal_player.gd`, `admin_cleanup_tool.gd` |
 | `miningrock` | `rock_mining` RigidBody3D | 1 | 1 | defaults (proximity → 0/0) |
 | `miningrock` | small-rock `Area3D` | 1 | 1 | `rock_mining_small.tscn` |
-| `box` | `box_4m` RigidBody3D | 1 | 1 | `box_4m.tscn` |
-| `box` | `box_4m` inside `StaticBody3D` | 2 | 2 | `box_4m.tscn` |
-| `box` | `box_4m` `Area3D` | 0 | 3 | `box_4m.tscn` |
 | *(network props)* | spawned prop default | 2 | 2 | `network_orchestrator.gd:709` |
 | `vehicle` | `Truck` VehicleBody3D | 1 | 1 | `truck.tscn` |
 | `vehicle` | `Seat*` Area3D | **16** (L5) | 0 | `truck.tscn` / `VEHICLE_ZONE_LAYER` |
@@ -41,8 +38,8 @@ per scene/script, and almost every solid body sits on **layer 1**.
 1. **Layer 1 is overloaded** — terrain, player, rocks, vehicles, *and* every building
    all share it. Any ray/area that wants one category must scan everything and filter by
    group/script (e.g. the mining ray uses `0xFFFFFFFF`, the LOS ray too).
-2. **Props are split inconsistently** — `box_4m`'s RigidBody is on L1 but its inner
-   StaticBody and all network-spawned props are on L2. Rocks (also props) are on L1.
+2. **Props are split inconsistently** — network-spawned props are on L2. Rocks (also props)
+   are on L1.
 3. **Two parallel player-detection systems** — `AreaDetector` (L3) vs `InteractRay`
    (mask 1). Interaction areas live on L1 next to solid world, so the ray can't cheaply
    target only interactables.
@@ -154,7 +151,7 @@ makes the area findable by the one monitor that is looking. `monitoring = true` 
 
 Everywhere else — seats, cargo bays, spawn zones, consoles, screens, teleporter pads, a prop's
 carry area — the node only needs `monitorable = true` and the right `collision_layer`.
-`scenes/interactables/screen_zone.gd` is the canonical self-configuring form.
+`scenes/audio/music/music_zone.gd` is the canonical self-configuring form.
 
 An area in one of the three cases above **must join the `active_monitor` group**. This is a group
 rather than a name list because `Globals` already legislates it ("Variants of one layer are told

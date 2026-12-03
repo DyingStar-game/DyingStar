@@ -10,8 +10,13 @@ const SWITCHES : Dictionary = {
 	"SurfaceDebug": &"surface_debug",
 	"MusicDebug": &"music_debug",
 	"StarMapDebug": &"star_map_debug",
+	"WeatherDebug": &"weather_debug",
 	"VehicleHud": &"vehicle_hud",
 	"MovementDebug": &"movement_debug",
+	"SafetyNetDebug": &"safety_net_debug",
+	"ScatterCollisionDebug": &"scatter_collision_debug",
+	"NotificationDebug": &"notification_debug",
+	"ShadowAtlasDebug": &"shadow_atlas_debug",
 }
 
 @onready var _rows : VBoxContainer = $ScrollContainer/MarginContainer/VBoxContainer

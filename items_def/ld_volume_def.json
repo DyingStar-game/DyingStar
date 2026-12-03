@@ -1,0 +1,34 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 1000.0,
+			"frequency": 5.0,
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id",
+				"size"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 1001.0,
+			"frequency": 2.0,
+			"properties": [
+				"scenename",
+				"shape",
+				"cut",
+				"tint",
+				"label",
+				"steps",
+				"wall",
+				"ceiling",
+				"angle",
+				"span",
+				"kind",
+				"item"
+			]
+		}
+	]
+}

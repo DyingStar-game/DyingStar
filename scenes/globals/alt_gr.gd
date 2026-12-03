@@ -48,6 +48,39 @@ static func is_held() -> bool:
 	return _held and (not check_keyboard or Input.is_key_pressed(KEY_ALT))
 
 
+## The action that gives the overlay panels the pointer while held (Controls ▸ Debug); AltGr by default.
+const POINTER_ACTION := &"panel_pointer"
+
+
+## Whether the panels' pointer key is held: AltGr through the tracking above while it is still the
+## binding (Windows' fake Ctrl and lost releases handled), the rebound key or button otherwise.
+static func pointer_held() -> bool:
+	if not InputMap.has_action(POINTER_ACTION) or pointer_is_altgr():
+		return is_held()
+	return Input.is_action_pressed(POINTER_ACTION)
+
+
+## True while the panels' pointer key is still AltGr (the right Alt).
+static func pointer_is_altgr() -> bool:
+	if not InputMap.has_action(POINTER_ACTION):
+		return true
+	for event in InputMap.action_get_events(POINTER_ACTION):
+		var key := event as InputEventKey
+		if key != null and (key.keycode == KEY_ALT or key.physical_keycode == KEY_ALT) and key.location == KEY_LOCATION_RIGHT:
+			return true
+	return false
+
+
+## The name of the panels' pointer key, as the texts say it.
+static func pointer_label() -> String:
+	return "AltGr" if pointer_is_altgr() else InputLabel.for_action(POINTER_ACTION)
+
+
+## [param text] with its "{key}" made the panels' pointer key.
+static func with_pointer_key(text: String) -> String:
+	return text.replace("{key}", pointer_label())
+
+
 ## Whether `action` is currently pressed only because of AltGr's fake Ctrl.
 static func masks(action: StringName) -> bool:
 	return _ctrl_is_fake and (not check_keyboard or Input.is_key_pressed(KEY_CTRL)) and _bound_to_ctrl(action)

@@ -2,10 +2,9 @@
 class_name RoadTerrain
 ## Terrain module for the **road** overlay system.
 ##
-## Roads are exported from QGIS as LineStrings buffered into polygons
-## (with the original centerline preserved in properties).  They are
-## stored in a separate GeoJSON file (roads_geojson on PlanetData) and
-## loaded by a dedicated BiomeQuery instance.
+## Roads are exported from QGIS (export_roads.py) as centerlines with their
+## properties into the ROAD part of the modifier pack; each chunk reads its own
+## clipped stretch (PlanetData.get_roads_for_chunk).
 ##
 ## Unlike biome overlays, roads do NOT depress the terrain.  They are
 ## slabs SURFACE_THICKNESS_M thick laid on the ground (top face, two flanks,
@@ -102,8 +101,11 @@ const ADAPTIVE_MATERIAL_TYPES: PackedStringArray = ["path", "trail"]
 ## (planet_chunk.gd skips a road group whose material fails to load).
 const MATERIAL_DIR := "res://assets/_universe/environment/terrain/"
 
-## Fixed materials for highway/road.
-const ASPHALT_MATERIAL_PATH := MATERIAL_DIR + "path_asphalt.tres"
+## Fixed materials for highway/road: a plain, single-colour asphalt. The textured one
+## (path_asphalt.tres: triplanar, normal-mapped) took a head light's beam on one side only -- lit
+## driving one way, black the other way a hundred metres on, with or without the lights' shadows
+## (tarsis_3, 39.556 W 24.851 N, 2026-11-13). Not explained yet; plain until the roads are designed.
+const ASPHALT_MATERIAL_PATH := MATERIAL_DIR + "road_asphalt.tres"
 
 ## The corundum plateau's highway: melted corundum, vertex-tinted like the
 ## ground, engraved with the gaufrage (normal map + parallax height map).
@@ -120,12 +122,13 @@ const CORUNDUM_HIGHWAY_SIDE_MATERIAL_PATH := MATERIAL_DIR + "road_corundum_melte
 ## Road materials whose parallax the chunk emitter must keep — it strips
 ## heightmap_enabled from every other road material (flat overlay, no gain).
 const PARALLAX_MATERIAL_PATHS: PackedStringArray = [CORUNDUM_HIGHWAY_MATERIAL_PATH]
-## Vehicles keep to the RIGHT of their direction of travel. Mind the planet's
-## chirality: with dir = (cos lat·cos lon, sin lat, cos lat·sin lon) the frame
-## (east, north, up) is LEFT-handed — facing +along, the +perp side (positive
-## lateral offsets, see [method lane_layout] and [method perp_deg]) is on the
-## driver's RIGHT. So the +perp carriageway travels +along and the -perp one
-## -along. Decides which way each carriageway's road markings face.
+## Vehicles keep to the RIGHT of their direction of travel. With
+## dir = (cos lat·cos lon, sin lat, -cos lat·sin lon) the frame (east, north,
+## up) is right-handed, like the QGIS map seen from above — facing +along, the
+## +perp side (positive lateral offsets, see [method lane_layout] and
+## [method perp_deg]) is on the driver's LEFT. So the -perp carriageway travels
+## +along and the +perp one -along. Decides which way each carriageway's road
+## markings face.
 const RIGHT_HAND_TRAFFIC := true
 ## The engraved tile: one lane across, GAUFRAGE_ALONG_M along the road.
 const GAUFRAGE_ACROSS_M := LANE_WIDTH_M
@@ -345,6 +348,26 @@ static func point_on_any_road(lon: float, lat: float, roads: Array,
 ## (asphalt) regardless of biome.
 static func is_fixed_material(road_type: String) -> bool:
 	return road_type in FIXED_MATERIAL_TYPES
+
+
+## Does [param material] take the light as it is written? False for an ORMMaterial3D with no ORM
+## texture: in that mode the roughness and the METAL are read from the texture's channels, and a missing
+## texture reads white -- metal 1, no diffuse light at all. The plain asphalt was one (2026-11-13): the
+## road came out black, with a glint that changed as the view turned (measured: 3/255 against 14/255
+## for a StandardMaterial3D of the same colour). Static and pure, for the test that walks every road
+## material.
+static func is_lit_material(material: Material) -> bool:
+	return not (material is ORMMaterial3D and (material as ORMMaterial3D).orm_texture == null)
+
+
+## Every material a road can be given (get_material_path), for whoever checks them all.
+static func material_paths() -> PackedStringArray:
+	var out: PackedStringArray = [ASPHALT_MATERIAL_PATH, CORUNDUM_HIGHWAY_MATERIAL_PATH,
+			CORUNDUM_HIGHWAY_SIDE_MATERIAL_PATH, FALLBACK_MATERIAL_PATH]
+	for path: String in ADAPTIVE_MATERIAL_MAP.values():
+		if not out.has(path):
+			out.append(path)
+	return out
 
 
 ## Does the chunk emitter keep this material's parallax? (It strips it from

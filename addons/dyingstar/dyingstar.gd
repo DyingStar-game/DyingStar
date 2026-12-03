@@ -5,6 +5,9 @@ const MainPanel = preload("res://addons/dyingstar/main_panel.tscn")
 const ServerPropsIO = preload("res://addons/dyingstar/server_props_io.gd")
 const PropSyncInspector = preload("res://addons/dyingstar/prop_sync_inspector.gd")
 const SharedMaterialRebuild = preload("res://addons/dyingstar/shared_material_rebuild.gd")
+const AtmosphereProfiles = preload("res://addons/dyingstar/build_atmosphere_profiles.gd")
+const BuildIdExport = preload("res://addons/dyingstar/build_id_export.gd")
+const GarmentImporter = preload("res://addons/dyingstar/garment_importer.gd")
 
 const ITEM_IMPORT := 0
 const ITEM_EXPORT := 1
@@ -13,20 +16,66 @@ const ITEM_UPDATE_DEFS := 3
 const ITEM_VIEW_DEFS := 4
 const ITEM_UPDATE_DEFS_LOCAL := 5
 const ITEM_REBUILD_MATERIALS := 6
+const ITEM_REBUILD_ATMOSPHERES := 7
+const ITEM_DYINGSTAR_COLOURS := 8
+const ITEM_RESTORE_COLOURS := 9
+const ITEM_LIBRARY_AT_START := 10
+const ITEM_TURNTABLE := 11
+
+## The editor in the game's colours, those of dyingstar-game.com: its near-black warm background
+## (--background) behind the docks, its amber (--primary) as the accent. The preset comes first:
+## while it is a named one, the editor writes that preset's colours over the two below.
+const EDITOR_COLOURS := {
+	"interface/theme/follow_system_theme": false,
+	"interface/theme/use_system_accent_color": false,
+	"interface/theme/color_preset": "Custom",
+	"interface/theme/base_color": Color("151413"),
+	"interface/theme/accent_color": Color("ffba08"),
+}
+## In EDITOR_METADATA_SECTION: the developer's own colours, kept while the game's are in use, and
+## whether the game's were given to this developer's editor once already.
+const THEME_BACKUP_KEY := "editor_colours_before"
+const COLOURS_GIVEN_KEY := "editor_colours_given_once"
+## What each developer chooses for this plugin is kept in this section of the project's editor metadata
+## (never committed).
+const EDITOR_METADATA_SECTION := "dyingstar"
+## In that section: whether the asset library opens when the editor starts. It does unless the
+## developer unticks it in the menu.
+const LIBRARY_AT_START_KEY := "asset_library_opens_at_start"
 
 ## Local horizonserver checkout, next to this project: the PRIMARY source of the network definitions
 ## (no network, same branch as the server you run). GitHub is the fallback when it is absent.
 const HORIZON_PROPS_DIR := "../horizonserver/ds_genericprops/props"
+
+## The asset library's panel (bottom panel tab "Library"). Loaded by path at start-up, not preloaded: if
+## it fails to load, the menu and the importers of this plugin must still come up.
+const ASSET_LIBRARY_PANEL := "res://addons/dyingstar/asset_library/asset_library_panel.gd"
+## The Library button's icon: the first of these editor icons that this editor has.
+const LIBRARY_ICONS: Array[StringName] = [&"AssetLib", &"ResourcePreloader", &"Filesystem", &"FileList"]
+## Opening the library at start: seconds left to the editor to lay itself out before each try, and
+## how many tries.
+const LIBRARY_OPEN_DELAY := 2.0
+const LIBRARY_OPEN_ATTEMPTS := 3
+## Distance of the Library button from the corner of the 3D view, in pixels at 100 % editor scale.
+const LIBRARY_BUTTON_MARGIN := 14
+## The Asset TurnTable, this plugin's main screen (a tab beside 2D, 3D, Script). Loaded by path at start-up,
+## like the library: if it fails to load, the rest of the plugin still comes up.
+const TURNTABLE := "res://addons/dyingstar/turntable/turntable.gd"
+## The name of that main screen, as the editor's tab shows it and set_main_screen_editor() takes it.
+const TURNTABLE_SCREEN := "TurnTable"
+## The two main-screen tabs the TurnTable's tab goes between (their text, English and French editors).
+const TAB_SCRIPT: Array[String] = ["Script"]
+const TAB_GAME: Array[String] = ["Game", "Jeu"]
 
 ## GitHub source of the network definitions (<type>_def.json), when there is no local horizonserver.
 const DEFS_API := "https://api.github.com/repos/DyingStar-game/horizonserver/contents/ds_genericprops/props?ref=develop"
 const DEFS_HEADERS := ["User-Agent: dyingstar-godot-plugin", "Accept: application/vnd.github+json"]
 ## Fallback type list when the GitHub API listing is rate-limited (403): each file is then fetched
 ## by its own api.github.com contents URL. The listing is preferred when available (discovers new types).
-const DEFS_KNOWN := ["box", "building", "cargo_depot", "city", "crate_container", "mining_depot",
+const DEFS_KNOWN := ["box", "building", "cargo_depot", "cave", "city", "crate_container", "discovery", "food", "mining_depot",
 	"miningrock", "miningzone", "planet", "player", "poi_village", "shelf", "spawnbuilding", "star",
-	"storagewarehouse", "vehicle", "vehicle_component", "vehicle_lift", "vehicle_lift_platform",
-	"vehicle_lift_platformsystem"]
+	"storagewarehouse", "tool", "vehicle", "vehicle_component", "vehicle_lift", "vehicle_lift_platform",
+	"vehicle_lift_platformsystem", "weather_field", "weather_system"]
 
 var main_panel_instance
 var _menu_button: MenuButton = null
@@ -39,6 +88,12 @@ var _defs_loading := false
 var _defs_ready := false  # whether Import/Export are allowed (items_def/ updated, or current accepted)
 var _defs_abort := false  # set by "Keep current defs" to stop the in-progress download
 var _inspector_plugin: EditorInspectorPlugin = null
+var _build_id_export: EditorExportPlugin = null
+var _garment_importer: EditorImportPlugin = null
+var _asset_library: Control = null
+var _library_button: Button = null
+var _library_button_in_toolbar := false
+var _turntable: Control = null
 
 
 func _enable_plugin() -> void:
@@ -50,24 +105,209 @@ func _disable_plugin() -> void:
 
 
 func _enter_tree() -> void:
+	var globals_script := preload("res://scenes/globals/globals.gd")
+	if globals_script.is_stargrot_explorer():
+		load(globals_script.STARGROT_LIFETIME).prepare(true)  # load(), not preload(): see Globals._ready()
 	main_panel_instance = MainPanel.instantiate()
 	add_control_to_bottom_panel(main_panel_instance, "DyingStar")
+	_add_asset_library()
+	_add_turntable()
 	_http = HTTPRequest.new()
 	_http.timeout = 20.0  # never hang forever (would lock _defs_loading and the menus)
 	EditorInterface.get_base_control().add_child(_http)
 	_install_menu()
 	_inspector_plugin = PropSyncInspector.new()
 	add_inspector_plugin(_inspector_plugin)
+	_build_id_export = BuildIdExport.new()
+	add_export_plugin(_build_id_export)
+	_garment_importer = GarmentImporter.new()
+	add_import_plugin(_garment_importer)
 	# Never update on our own: ask the developer first. Downloading on every editor start froze the
-	# editor for seconds, and every devmode/N-clients restart from the bottom panel re-triggered the
+	# editor for seconds, and every N-clients restart from the bottom panel re-triggered the
 	# whole thing. The items_def/ files alone decide whether Import/Export are usable — this MUST be
 	# set here, or they would stay greyed out forever since no update runs at startup.
 	_defs_ready = ServerPropsIO.has_network_defs()
 	_refresh_menu_state()
 	_ask_refresh_defs.call_deferred()
+	_use_dyingstar_colours_once.call_deferred()
+
+
+## The "Library" tab: the project's models, scenes, materials, textures, sounds and shaders by kind and
+## by tag, to drag into the 3D view (addons/dyingstar/asset_library/).
+func _add_asset_library() -> void:
+	var panel_script := load(ASSET_LIBRARY_PANEL) as Script
+	if panel_script == null or not panel_script.can_instantiate():
+		push_warning("DyingStar: the asset library could not be loaded, its tab is left out.")
+		return
+	_asset_library = panel_script.new()
+	add_control_to_bottom_panel(_asset_library, "Library")
+	# Its tab is one word among the bottom panel's many: a button in the 3D view itself, where level
+	# design happens, opens and closes it.
+	_library_button = Button.new()
+	_library_button.text = "Library"
+	_library_button.toggle_mode = true
+	_library_button.tooltip_text = ("Show or hide the asset library: the project's models, scenes, materials, textures\n"
+			+ "and sounds, to drag into the scene.")
+	var theme := EditorInterface.get_editor_theme()
+	for icon: StringName in LIBRARY_ICONS:
+		if theme != null and theme.has_icon(icon, &"EditorIcons"):
+			_library_button.icon = theme.get_icon(icon, &"EditorIcons")
+			break
+	_library_button.toggled.connect(_on_library_button_toggled)
+	_place_library_button()
+	_asset_library.visibility_changed.connect(_on_library_visibility_changed)
+	if _library_opens_at_start():
+		_open_library_once_ready()
+
+
+## The "TurnTable" main screen: one asset at a time, turned, framed, inspected (addons/dyingstar/turntable/).
+## It browses the library's own list, and the library's "Open in TurnTable" brings an asset to it.
+func _add_turntable() -> void:
+	var script := load(TURNTABLE) as Script
+	if script == null or not script.can_instantiate():
+		push_warning("DyingStar: the Asset TurnTable could not be loaded, its tab is left out.")
+		return
+	_turntable = script.new()
+	_turntable.visible = false
+	if is_instance_valid(_asset_library) and _asset_library.has_method("models"):
+		_turntable.library_entries = _asset_library.models
+		_asset_library.turntable_requested.connect(_open_in_turntable)
+	EditorInterface.get_editor_main_screen().add_child(_turntable)
+	_place_turntable_tab.call_deferred()
+
+
+## The editor puts a plugin's tab after its own (2D, 3D, Script, Game, AssetLib): this one goes between Game and
+## Script, with the tools of a work session. The editor has no official way to order the tabs: the button is
+## found by its text beside the two others and moved; if this editor is not built that way, it stays at the end.
+func _place_turntable_tab() -> void:
+	await get_tree().process_frame  # the editor makes the tab's button after the plugin is in
+	var ours := _find_button(EditorInterface.get_base_control(), [TURNTABLE_SCREEN])
+	if ours == null or ours.get_parent() == null:
+		return
+	var row := ours.get_parent()
+	var script_tab := _find_button(row, TAB_SCRIPT, false)
+	var game_tab := _find_button(row, TAB_GAME, false)
+	if script_tab == null or game_tab == null:
+		return
+	var between := maxi(script_tab.get_index(), game_tab.get_index())
+	row.move_child(ours, between if ours.get_index() > between else between - 1)
+
+
+## The first Button under [param from] whose text is one of [param texts]; [param deep] searches the whole subtree,
+## otherwise the direct children only.
+func _find_button(from: Node, texts: Array[String], deep: bool = true) -> Button:
+	for child in from.get_children():
+		if child is Button and (child as Button).text in texts:
+			return child
+		if deep:
+			var found := _find_button(child, texts)
+			if found != null:
+				return found
+	return null
+
+
+## Show the TurnTable's tab with the asset at [param path] on it.
+func _open_in_turntable(path: String) -> void:
+	if not is_instance_valid(_turntable):
+		return
+	EditorInterface.set_main_screen_editor(TURNTABLE_SCREEN)
+	_turntable.open(path)
+
+
+func _has_main_screen() -> bool:
+	return true
+
+
+func _make_visible(visible: bool) -> void:
+	if is_instance_valid(_turntable):
+		_turntable.visible = visible
+
+
+func _library_opens_at_start() -> bool:
+	return bool(EditorInterface.get_editor_settings().get_project_metadata(
+			EDITOR_METADATA_SECTION, LIBRARY_AT_START_KEY, true))
+
+
+## Open the library once the editor has settled. The editor lays its panels out after the plugins are
+## in, and closes what was opened before that; and while it reads the project, the index the library
+## lists is still being filled. Asked again once if the editor closed it all the same.
+func _open_library_once_ready() -> void:
+	var file_system := EditorInterface.get_resource_filesystem()
+	for attempt in LIBRARY_OPEN_ATTEMPTS:
+		await get_tree().create_timer(LIBRARY_OPEN_DELAY).timeout
+		while file_system.is_scanning():
+			await get_tree().process_frame
+		if not is_instance_valid(_asset_library) or _asset_library.is_visible_in_tree():
+			return
+		make_bottom_panel_item_visible(_asset_library)
+
+
+## The menu's tick: whether the library opens by itself when the editor starts. Each developer's own
+## choice, kept in this project's editor metadata.
+func _toggle_library_at_start() -> void:
+	var at_start := not _library_opens_at_start()
+	EditorInterface.get_editor_settings().set_project_metadata(EDITOR_METADATA_SECTION, LIBRARY_AT_START_KEY, at_start)
+	for pm: PopupMenu in [_ds_popup, (_menu_button.get_popup() if is_instance_valid(_menu_button) else null)]:
+		if pm != null and pm.get_item_index(ITEM_LIBRARY_AT_START) >= 0:
+			pm.set_item_checked(pm.get_item_index(ITEM_LIBRARY_AT_START), at_start)
+	_status("DyingStar: the asset library %s when the editor starts." % ("opens" if at_start else "stays closed"))
+
+
+## In the bottom left corner of the 3D view, over the scene. The editor has no official place there: the
+## button is hung on the control that holds the first 3D viewport. If this editor is not built that way,
+## it goes to the 3D view's toolbar instead.
+func _place_library_button() -> void:
+	var viewport := EditorInterface.get_editor_viewport_3d(0)
+	var holder: Control = null
+	if viewport != null and viewport.get_parent() != null:
+		holder = viewport.get_parent().get_parent() as Control
+	if holder == null:
+		_library_button.theme_type_variation = &"FlatButton"
+		add_control_to_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _library_button)
+		_library_button_in_toolbar = true
+		return
+	var margin := LIBRARY_BUTTON_MARGIN * EditorInterface.get_editor_scale()
+	holder.add_child(_library_button)
+	# Held by the bottom left corner and growing away from it, whatever the view's size.
+	_library_button.anchor_left = 0.0
+	_library_button.anchor_right = 0.0
+	_library_button.anchor_top = 1.0
+	_library_button.anchor_bottom = 1.0
+	_library_button.grow_horizontal = Control.GROW_DIRECTION_END
+	_library_button.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_library_button.offset_left = margin
+	_library_button.offset_bottom = -margin
+
+
+func _on_library_button_toggled(pressed: bool) -> void:
+	if pressed:
+		make_bottom_panel_item_visible(_asset_library)
+	else:
+		hide_bottom_panel()
+
+
+## The button shows whether the library is open, however it was opened or closed.
+func _on_library_visibility_changed() -> void:
+	if is_instance_valid(_library_button) and is_instance_valid(_asset_library):
+		_library_button.set_pressed_no_signal(_asset_library.is_visible_in_tree())
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_turntable):
+		_turntable.get_parent().remove_child(_turntable)
+		_turntable.queue_free()
+		_turntable = null
+	if is_instance_valid(_library_button):
+		if _library_button_in_toolbar:
+			remove_control_from_container(EditorPlugin.CONTAINER_SPATIAL_EDITOR_MENU, _library_button)
+		elif _library_button.get_parent() != null:
+			_library_button.get_parent().remove_child(_library_button)
+		_library_button.queue_free()
+		_library_button = null
+	if is_instance_valid(_asset_library):
+		remove_control_from_bottom_panel(_asset_library)
+		_asset_library.queue_free()
+		_asset_library = null
 	remove_control_from_bottom_panel(main_panel_instance)
 	if is_instance_valid(main_panel_instance):
 		main_panel_instance.queue_free()
@@ -76,6 +316,12 @@ func _exit_tree() -> void:
 	if _inspector_plugin != null:
 		remove_inspector_plugin(_inspector_plugin)
 		_inspector_plugin = null
+	if _build_id_export != null:
+		remove_export_plugin(_build_id_export)
+		_build_id_export = null
+	if _garment_importer != null:
+		remove_import_plugin(_garment_importer)
+		_garment_importer = null
 	if is_instance_valid(_file_dialog):
 		_file_dialog.queue_free()
 		_file_dialog = null
@@ -84,11 +330,16 @@ func _exit_tree() -> void:
 		_http = null
 
 
+## The main screen's name: the plugin has one main screen, the Asset TurnTable, and the editor labels its tab
+## with this.
 func _get_plugin_name():
-	return "DyingStar"
+	return TURNTABLE_SCREEN
 
 
 func _get_plugin_icon():
+	var theme := EditorInterface.get_editor_theme()
+	if theme != null and theme.has_icon(&"Camera3D", &"EditorIcons"):
+		return theme.get_icon(&"Camera3D", &"EditorIcons")
 	return null
 
 
@@ -129,6 +380,7 @@ func _install_menu() -> void:
 	add_tool_menu_item("DyingStar — Update network definitions (GitHub)", _on_update_defs)
 	add_tool_menu_item("DyingStar — View network definitions…", _on_view_defs)
 	add_tool_menu_item("DyingStar — Rebuild shared materials", _rebuild_shared_materials)
+	add_tool_menu_item("DyingStar — Rebuild atmosphere profiles", _rebuild_atmosphere_profiles)
 	_tool_menu_added = true
 
 
@@ -145,10 +397,29 @@ func _fill_popup(pm: PopupMenu) -> void:
 	pm.add_item("Update network definitions from GitHub", ITEM_UPDATE_DEFS)
 	pm.add_item("View network definitions…", ITEM_VIEW_DEFS)
 	pm.add_separator()
-	pm.add_item("Rebuild shared materials", ITEM_REBUILD_MATERIALS)
+	_add_item_with_icon(pm, &"StandardMaterial3D", "Rebuild shared materials", ITEM_REBUILD_MATERIALS)
 	pm.set_item_tooltip(pm.get_item_index(ITEM_REBUILD_MATERIALS),
 		"After adding or changing a material.json: regenerate the shared material library, then reimport\n"
 		+ "the models that still show one of its materials unlinked. A pull request checks it was done.")
+	_add_item_with_icon(pm, &"Environment", "Rebuild atmosphere profiles", ITEM_REBUILD_ATMOSPHERES)
+	pm.set_item_tooltip(pm.get_item_index(ITEM_REBUILD_ATMOSPHERES),
+		"After the system data changes (services/resourcesDynamic/data/system/tarsis.json): regenerate every\n"
+		+ "body's AtmosphereProfile — scattering, pressure, scale height — in scenes/planet/atmospheres/.")
+	pm.add_separator()
+	_add_item_with_icon(pm, &"Camera3D", "Asset TurnTable", ITEM_TURNTABLE)
+	pm.set_item_tooltip(pm.get_item_index(ITEM_TURNTABLE),
+		"Inspect a 3D asset before it enters the game: turn it, frame it, read its geometry and materials, record a\n"
+		+ "validation. Also opens from the asset library (\"Open in TurnTable\").")
+	pm.add_check_item("Open the asset library at start", ITEM_LIBRARY_AT_START)
+	pm.set_item_checked(pm.get_item_index(ITEM_LIBRARY_AT_START), _library_opens_at_start())
+	pm.set_item_tooltip(pm.get_item_index(ITEM_LIBRARY_AT_START),
+		"Show the Library tab of the bottom panel as soon as the editor has read the project. Your own choice,\n"
+		+ "kept for this project.")
+	_add_item_with_icon(pm, &"Theme", "Use DyingStar colours", ITEM_DYINGSTAR_COLOURS)
+	pm.set_item_tooltip(pm.get_item_index(ITEM_DYINGSTAR_COLOURS),
+		"Put this editor in the game's colours (the website's dark background and amber). It changes your own editor\n"
+		+ "settings, for every project you open with this Godot.")
+	pm.add_item("Restore my editor colours", ITEM_RESTORE_COLOURS)
 	pm.id_pressed.connect(_on_menu_id)
 	_refresh_menu_state()
 
@@ -201,6 +472,16 @@ func _find_menu_label(node: Node, labels: Array) -> Control:
 	return null
 
 
+## A menu line led by one of the editor's own icons ([param icon], e.g. the material sphere), or a plain
+## line if this editor does not have that icon.
+func _add_item_with_icon(pm: PopupMenu, icon: StringName, label: String, id: int) -> void:
+	var theme := EditorInterface.get_editor_theme()
+	if theme != null and theme.has_icon(icon, &"EditorIcons"):
+		pm.add_icon_item(theme.get_icon(icon, &"EditorIcons"), label, id)
+	else:
+		pm.add_item(label, id)
+
+
 func _on_menu_id(id: int) -> void:
 	match id:
 		ITEM_IMPORT:
@@ -217,12 +498,71 @@ func _on_menu_id(id: int) -> void:
 			_on_view_defs()
 		ITEM_REBUILD_MATERIALS:
 			_rebuild_shared_materials()
+		ITEM_REBUILD_ATMOSPHERES:
+			_rebuild_atmosphere_profiles()
+		ITEM_DYINGSTAR_COLOURS:
+			_use_dyingstar_colours()
+		ITEM_RESTORE_COLOURS:
+			_restore_editor_colours()
+		ITEM_LIBRARY_AT_START:
+			_toggle_library_at_start()
+		ITEM_TURNTABLE:
+			EditorInterface.set_main_screen_editor(TURNTABLE_SCREEN)
 
 
 # ── Actions ──────────────────────────────────────────────────────────────────
 
 func _rebuild_shared_materials() -> void:
 	SharedMaterialRebuild.new().run()
+
+
+## The same as File > Run on build_atmosphere_profiles.gd, one click away.
+func _rebuild_atmosphere_profiles() -> void:
+	AtmosphereProfiles.new()._run()
+
+
+## The first time a developer opens the project, the editor takes the game's colours. Once only: a
+## developer who went back to their own (DyingStar > Restore my editor colours) keeps them. Never
+## without a window (an import, the tests, CI): there is nobody to see colours there.
+func _use_dyingstar_colours_once() -> void:
+	var settings := EditorInterface.get_editor_settings()
+	if DisplayServer.get_name() == "headless" or settings.get_project_metadata(EDITOR_METADATA_SECTION, COLOURS_GIVEN_KEY, false):
+		return
+	settings.set_project_metadata(EDITOR_METADATA_SECTION, COLOURS_GIVEN_KEY, true)
+	_use_dyingstar_colours()
+
+
+## Put the editor in the game's colours. These are editor settings, not project ones: they are this
+## developer's own, for every project opened with this Godot, which is why it is done once and can be
+## undone from the menu. The colours in use before are kept, once, to be given back.
+func _use_dyingstar_colours() -> void:
+	var settings := EditorInterface.get_editor_settings()
+	# Kept once: applying again (after the colours changed here) must not take the game's colours for
+	# the developer's own. A setting added since is kept the first time it is seen.
+	var kept: Variant = settings.get_project_metadata(EDITOR_METADATA_SECTION, THEME_BACKUP_KEY, null)
+	var before: Dictionary = kept if kept is Dictionary else {}
+	for key: String in EDITOR_COLOURS:
+		if not before.has(key):
+			before[key] = settings.get_setting(key)
+	settings.set_project_metadata(EDITOR_METADATA_SECTION, THEME_BACKUP_KEY, before)
+	for key: String in EDITOR_COLOURS:
+		settings.set_setting(key, EDITOR_COLOURS[key])
+	_status("DyingStar: the editor wears the game's colours (DyingStar > Restore my editor colours to undo).")
+
+
+## Give the editor back the colours it had before "Use DyingStar colours".
+func _restore_editor_colours() -> void:
+	var settings := EditorInterface.get_editor_settings()
+	var before: Variant = settings.get_project_metadata(EDITOR_METADATA_SECTION, THEME_BACKUP_KEY, null)
+	if not before is Dictionary:
+		_status("DyingStar: no editor colours to restore, the DyingStar ones were never applied from here.")
+		return
+	# The preset first: while it is a named one, the editor writes that preset's colours over ours.
+	for key: String in EDITOR_COLOURS:
+		if (before as Dictionary).has(key):
+			settings.set_setting(key, before[key])
+	settings.set_project_metadata(EDITOR_METADATA_SECTION, THEME_BACKUP_KEY, null)
+	_status("DyingStar: editor colours restored.")
 
 
 func _on_import() -> void:

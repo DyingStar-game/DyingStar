@@ -7,10 +7,10 @@ extends GutTest
 ## pick up, or Horizon drops it and it never appears for anyone else.
 
 const ENGINE_SCENE := "res://scenes/_universe/props/vehicles/engine_t1.tscn"
-## From Globals: LAYER_PROP is index 4 (bit 8), LAYER_INTERACTABLE index 6 (bit 32), MASK_SOLID 15.
+## From Globals: LAYER_PROP is index 4 (bit 8), LAYER_INTERACTABLE index 6 (bit 32), MASK_DYNAMIC 13.
 const LAYER_PROP := 8
 const LAYER_INTERACTABLE := 32
-const MASK_SOLID := 15
+const MASK_DYNAMIC := 13
 
 var _part: VehicleComponent = null
 
@@ -32,7 +32,8 @@ func test_it_carries_the_t1_spec() -> void:
 	assert_eq(_part.spec.tier, 1, "tier 1")
 	assert_almost_eq(_part.spec.power_w, 100000.0, 1.0, "100 kW")
 	assert_almost_eq(_part.spec.torque_nm, 600.0, 0.1, "600 Nm")
-	assert_eq(_part.part_name(), "T1 Electric Motor", "it knows what to call itself")
+	assert_eq(_part.part_name(), TranslationServer.translate("%%PART_ENGINE_T1"), "it knows what to call itself")
+	assert_ne(_part.part_name(), "%%PART_ENGINE_T1", "in the player's language, not as a key")
 
 
 func test_scene_mass_agrees_with_the_spec() -> void:
@@ -53,7 +54,7 @@ func test_it_is_a_carriable_networked_prop() -> void:
 
 func test_collision_layers_let_it_be_carried_and_aimed_at() -> void:
 	assert_eq(_part.collision_layer, LAYER_PROP, "the body sits on the prop layer")
-	assert_eq(_part.collision_mask, MASK_SOLID, "and collides with the solid world")
+	assert_eq(_part.collision_mask, MASK_DYNAMIC, "and collides with the solid world, not shoved by players")
 	var area: Area3D = null
 	for c in _part.get_children():
 		if c is Area3D:

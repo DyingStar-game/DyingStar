@@ -8,6 +8,7 @@ extends Node
 ## they migrate too. (Filled in incrementally.)
 
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
+const GOD_MODE := preload("res://scenes/player/god_mode.gd")
 ## How long a body waits for the ground under it before being released anyway. Generous: a cold start
 ## regenerates every chunk on worker threads, and being released early is exactly the bug.
 const SPAWN_GROUND_TIMEOUT: float = 20.0
@@ -31,6 +32,9 @@ const GROUND_SEARCH := 30.0
 const _DIALOG_LINE_INTERVAL := 4.0
 ## Max distance (m) between the player and a shelf for a drop to snap into it (see _shelf_for_drop).
 const _SHELF_DROP_RANGE := 4.0
+## Max distance (m) between the player and a garage's vehicle terminal for a "kiosk_spawn" to order a truck:
+## the reach the truck kiosk it replaced had.
+const _KIOSK_RANGE := 4.0
 ## Client actions that belong to a dev tool (Globals.ENABLED_DEV_TOOLS), and that tool. While the tool is
 ## off, server_action_received refuses the action before running it. A tool is switched off where it RUNS,
 ## not where it is triggered: the client only hides the key, so a client that asks anyway (an old build,
@@ -38,8 +42,49 @@ const _SHELF_DROP_RANGE := 4.0
 const DEV_TOOL_OF_ACTION: Dictionary = {
 	"delete_prop": &"zapette",
 	"spawn_prop": &"spawn_wheel",
-	"toggle_eva": &"toggle_eva",
+	"stock_ore": &"spawn_wheel",
+	"god_mode": &"god_mode",
+	"god_mode_speed": &"god_mode",
+	"god_mode_land": &"god_mode",
+	"ld_teleport": LdRules.TOOL,
+	"ld_plan_create": LdRules.TOOL,
+	"ld_plan_edit": LdRules.TOOL,
+	"ld_plan_delete": LdRules.TOOL,
+	"ld_place": LdRules.TOOL,
+	"ld_edit": LdRules.TOOL,
+	"ld_delete": LdRules.TOOL,
+	"ld_edit_many": LdRules.TOOL,
+	"ld_delete_many": LdRules.TOOL,
+	"ld_array": LdRules.TOOL,
+	"ld_undo": LdRules.TOOL,
+	"ld_prefab_save": LdRules.TOOL,
+	"ld_prefab_place": LdRules.TOOL,
+	"ld_prefab_delete": LdRules.TOOL,
+	"ld_prefab_folder": LdRules.TOOL,
+	"ld_prefab_move": LdRules.TOOL,
+	"ld_prefab_folder_rename": LdRules.TOOL,
+	"ld_prefab_folder_delete": LdRules.TOOL,
+	"ld_import": LdRules.TOOL,
+	"ld_plan_duplicate": LdRules.TOOL,
+	"ld_plan_move": LdRules.TOOL,
+	"ld_goto": LdRules.TOOL,
+	"ld_switch": LdRules.TOOL,
+	"ld_time": LdRules.TOOL,
+	"ld_delete_prop": LdRules.TOOL,
 }
+## Client actions only an admin may run (AdminRoles.grants_admin, on the realm roles Horizon verified in the
+## player's token). Refused at the top of server_action_received, whatever the client shows or sends.
+const ADMIN_ACTIONS: Array[String] = ["admin_fill_shelves", "admin_village_alarm", "admin_spawn_dust_wall"]
+## How far (m) from a cargo depot's origin an admin may stand to fill its shelves.
+const _ADMIN_DEPOT_RANGE := 300.0
+## Below the ground this close (m) to a village mine's dug air, a falling player is put back on the mine's floor
+## instead of on the ground above.
+const _MINE_RESCUE_MARGIN_M := 40.0
+## Height (m) over the mine's floor a rescued player's feet (its origin) are set at.
+const _MINE_RESCUE_LIFT_M := 0.3
+## A player's look is replicated at most this often (ms): a creator dragging a slider in game must not
+## flood its neighbours. A look asked for sooner waits, and the last one asked for is the one sent.
+const APPEARANCE_INTERVAL_MS: int = 2000
 
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
 ## cyclic class_name dependency (Player references PlayerServer/PlayerClient, which reference Player) and
@@ -48,6 +93,8 @@ var player
 
 ## Server-only: consecutive quasi-still ticks, used to throttle move_and_slide for idle players.
 var _idle_settled_ticks: int = 0
+var _appearance_sent_ms: int = -APPEARANCE_INTERVAL_MS  # when the last look went out
+var _appearance_waiting: String = ""  # a valid look asked for too soon, sent when the interval is up
 
 ## Jumps performed by this player, replicated with the jump event so each one is a NEW value (see the
 ## jump in _physics_process): an identical repeated value would be swallowed by delta compression.
@@ -56,11 +103,22 @@ var _jump_count: int = 0
 var _spawn_queue: Array[String] = []
 ## Server-only line-of-sight ray (lazy) + carry-prompt throttle timer.
 var _los_ray: RayCast3D = null
+## Where a put-down tool appears, in the player's frame: in front, at waist height, from where it falls.
+const TOOL_DROP_AT := Vector3(0.0, 1.0, -0.8)
 var _carry_prompt_timer: float = 0.0
 ## Orientation of the carried crate ON ITS MOUNT, in BODY-local space: the wheel notch and the
 ## middle-mouse free rotate accumulate into it, _server_update_carried_item re-applies it every tick,
 ## and it survives the drop as the crate's spin about the placement surface normal. Reset per pickup.
 var _carry_basis: Basis = Basis.IDENTITY
+## Centre of the carried body's collision box, BODY-local, measured at pickup. The mount pins this
+## point — not the body origin — on carry_mount_offset: a cut rock piece keeps the WHOLE rock's
+## origin, so pinning the origin held the piece off to the side. ~zero for a crate, so no change there.
+var _carry_center: Vector3 = Vector3.ZERO
+## Half size of the carried body's collision box, BODY-local, measured at pickup with _carry_center:
+## the mount keeps the box's top under the eye whatever its rotation (carry_mount).
+var _carry_half: Vector3 = Vector3.ZERO
+## Gap (m) kept between the eye and the top of a carried load: the camera never ends up inside it.
+const CARRY_EYE_CLEARANCE_M := 0.2
 ## Last resolved placement under the crosshair (see CarryPlacement.resolve). Refreshed every tick
 ## while carrying; feeds the E prompt. The drop re-resolves rather than trusting this.
 var _place: Dictionary = {}
@@ -72,6 +130,7 @@ var _sprint_held: bool = false
 var _vertical_thrust: float = 0.0
 ## eva_stabilize held (X by default): the weightless brake. Only weightless movement reads it.
 var _stabilizing: bool = false
+var _rolling: bool = false  # roll_left / roll_right held: the roll itself is the client's, the hiss is ours
 ## How long the body has had no gravity area, to publish `floating` only once it is real (a reparent
 ## drops and re-enters every area for a frame or two).
 var _weightless_time: float = 0.0
@@ -83,12 +142,24 @@ var _walk_speed_target: float = 0.0  # mouse-wheel walk speed; seeded from playe
 ## instant is_on_floor() becomes true again, so clients end the jump loop crisply. No extra replication.
 var _land_count: int = 0
 var _was_airborne: bool = false
+## Physics frame of the last _push_touched_bodies: an idle player or an NPC slides every few steps, and
+## the weight it puts down covers the steps in between.
+var _push_frame: int = 0
 ## Emotes: replicated like the jump ("emote:<key>:<n>" on the whitelisted action field) so every client
 ## plays the emote on this body. The counter defeats delta compression (same emote twice in a row).
 var _emote_count: int = 0
 ## Seat state: replicated the same way ("seat:<role>:<n>" / "unseat:<n>") so every remote avatar shows the
 ## sit/drive pose (a seated remote is not reparented, so this is its only seat signal).
 var _seat_count: int = 0
+## Screen taps relayed (ScreenPoke.tap_action), and when the last one was (ms).
+var _tap_count: int = 0
+var _last_tap_ms: int = -1000000
+## Where the last relayed tap was (the body's frame): a screen's blip is heard there. Before any tap,
+## a hand's reach in front of the chest.
+var _last_tap_p: Vector3 = Vector3(0.0, 1.4, -0.5)
+## Screen button blips relayed (ScreenPoke.blip_action), and when the last one was (ms).
+var _blip_count: int = 0
+var _last_blip_ms: int = -1000000
 ## Vault (climb-onto): a scripted forward+up slide over a low obstacle / ledge, replicated like the
 ## jump ("vault:<key>:<n>" on the whitelisted action field) so every body plays the matching climb clip.
 ## While _vaulting the physics step just drives the slide (gravity/input/move suspended).
@@ -103,6 +174,9 @@ var _frame_move_pending: bool = false
 ## True once the terrain under this body has been seen at least once. See _hold_until_ground.
 var _ground_seen: bool = false
 var _ground_wait: float = 0.0
+## The parent this body had on the last tick (instance id, 0 before the first): a move straight under the
+## planet re-arms the ground hold (_watch_ground_on_reparent).
+var _last_parent_id: int = 0
 var _vaulting: bool = false
 var _vault_time: float = 0.0
 var _vault_duration: float = 0.6
@@ -114,11 +188,32 @@ var _vault_cooldown: float = 0.0          # seconds before another vault may sta
 ## Step-up: a short, SILENT scripted glide onto a low obstacle (no vault clip, keeps momentum) — smooth,
 ## speed-independent, and no cooldown so stairs climb freely. Same parent-frame (local) convention.
 var _stepping: bool = false
+## Walk back (server_retreat; MineSite: the layer a player broke falls in front of them): the walk, driven as if the
+## player held the key that takes them that way, so the ground, the step-up and every collision act as usual. It
+## stops after the distance, after RETREAT_MAX_S, or once blocked (less than RETREAT_STALL_M gained in RETREAT_STALL_S).
+const RETREAT_SPEED := 4.0
+const RETREAT_MAX_S := 3.0
+const RETREAT_STALL_S := 0.5
+const RETREAT_STALL_M := 0.2
+var _retreat_left_m := 0.0
+var _retreat_dir_local := Vector3.ZERO  # parent-frame direction, flattened on the ground at the start
+var _retreat_from := Vector3.ZERO  # parent-frame position at the last progress check
+var _retreat_frame: Node = null
+var _retreat_deadline_ms := 0
+var _retreat_check_ms := 0
+var _retreat_count := 0
 ## Throttle for the step-up refusal print (see _report_step_refusal): it would otherwise fire 60x/s.
 var _step_report_at: int = 0
 var _step_start: Vector3 = Vector3.ZERO
 var _step_end: Vector3 = Vector3.ZERO
 var _step_time: float = 0.0
+## The node the step / vault points above were sampled in (the parent at the glide's start). A glide
+## spans several ticks and a reparent can land in between: walking out of the spawn building, the
+## doorstep IS a step, and the building -> planet reparent fires on that very threshold. The building-
+## local points then read as planet-local ones — a body a few metres from the planet's CENTRE, which the
+## below-surface catch threw onto the ground thousands of km away, and the client watched from inside
+## the planet. See _keep_glide_in_frame.
+var _glide_frame: Node = null
 
 # Dialog — a "dialog" action does NOT go on the wire straight away: the AI can push a whole
 # conversation in one burst, and replicating it as fast as it arrives would leave only the last line
@@ -176,7 +271,8 @@ var _npc_box_pending: NpcNavCache.NavBox = null
 var _npc_cov_ticks: int = 0
 const _NPC_COV_SLOW_EVERY: int = 30
 ## Safety-net repath period (s) while a valid route is being followed; a lost / exhausted route, a new
-## goal or a tile landing in our block repaths within half a second (see _on_npc_box_baked).
+## goal or a tile landing in our block that may change the route repaths within half a second (see
+## _on_npc_box_baked).
 const _NPC_REPATH_S: float = 3.0
 ## NPCs run their tick every Nth physics step (see _physics_process_impl); `_npc_tick_phase` spreads
 ## the crowd evenly over the N step slots.
@@ -257,6 +353,14 @@ func setup() -> void:
 	player.position = player.spawn_position
 	player.connect_area_detect()
 	player.update_last_basis()
+	# Horizon keeps a player's last properties across a reconnection: one who left carrying came back
+	# with "carrying" true and the "drop" prompt, though nothing is in their hands here -- and the
+	# prompt, unchanged as seen from here, was never sent again (playtest 2026-11-07: "Drop" stuck on).
+	if not player.is_npc and player.hands_item == null:
+		player._carry_prompt = ""
+		player.server_send_properties_to_client.call_deferred({"carrying": false, "carry_prompt": ""})
+		# Same for the hands of one who left in VR (VrHandsSender): none until their headset says.
+		player.server_send_properties_to_client.call_deferred({"vr_hands": ""})
 	if player.is_npc:
 		_npc_trim()
 	# Start at the scene's walk speed, so the wheel tier is a real speed from the very first frame
@@ -300,6 +404,19 @@ func _solid_ray(from_pos: Vector3, to_pos: Vector3) -> Dictionary:
 	var query := PhysicsRayQueryParameters3D.create(from_pos, to_pos, Globals.MASK_OBSTACLE, [player.get_rid()])
 	return space.intersect_ray(query)
 
+## The posture this server holds, published when it takes the player (Player.server_publish_spawn_state)
+## even at its defaults. Stance, floating and seat are replicated only on a CHANGE, and a new body starts
+## standing, not floating, on foot: Horizon and the client still held the last session's crouch, EVA or
+## driver's seat, the client asked to stand up, the server was standing already and answered nothing —
+## stuck crouched. A body handed over seated is re-seated first, and says so.
+func spawn_state() -> Dictionary:
+	var seat: Node = player._seat_node
+	var role: String = "" if not is_instance_valid(seat) \
+			else ("driver" if seat.is_driver_seat() else "passenger")
+	if is_instance_valid(player.lying_on):
+		role = "bed"
+	return {"stance": _stance, "floating": player.floating, "thrusting": player.thrusting, "seat": role}
+
 ## Physics step: apply a pending stance change now that the space state is valid. Standing up to a taller
 ## stance needs headroom (else we drop the request and stay low). Replicates only on an actual change.
 func _process_stance_request() -> void:
@@ -315,23 +432,52 @@ func _process_stance_request() -> void:
 		_server_drop_carried_item()
 	player.server_send_properties_to_client({"stance": _stance})
 
-## True when [param action] may run: it belongs to no dev tool, or its tool is on (DEV_TOOL_OF_ACTION).
+## True when [param action] may run: it belongs to no dev tool, or its tool is on (DEV_TOOL_OF_ACTION),
+## or its tool opens for [param player_roles] where it is off (AdminRoles.opens_dev_tool: an admin's spawn
+## wheel, a creator's flight and spawn wheel) and the action is not withheld from them (AdminRoles.withholds).
 ## [param is_tool_enabled] takes a tool name and answers; the game passes Globals.is_dev_tool_enabled.
-static func is_action_allowed(action: String, is_tool_enabled: Callable) -> bool:
+static func is_action_allowed(action: String, is_tool_enabled: Callable, player_roles: Variant = null) -> bool:
 	var tool: StringName = DEV_TOOL_OF_ACTION.get(action, &"")
-	return tool == &"" or bool(is_tool_enabled.call(tool))
+	if tool == &"" or bool(is_tool_enabled.call(tool)):
+		return true
+	var creator_switch_on := bool(is_tool_enabled.call(AdminRoles.CREATOR_SWITCH))
+	return AdminRoles.opens_dev_tool(tool, player_roles, creator_switch_on) and not AdminRoles.withholds(action, player_roles)
+
+## True when [param action] may run for a player with [param player_roles]: it is no admin action, or the
+## player holds an admin role (ADMIN_ACTIONS).
+static func is_admin_action_allowed(action: String, player_roles: Variant) -> bool:
+	return not ADMIN_ACTIONS.has(action) or AdminRoles.grants_admin(player_roles)
 
 ## Authoritative dispatcher for a client action, called by the network layer through Player (only the
 ## dedicated server ever receives it). Every branch reads/writes the shared body via `player`.
 func server_action_received(data: Dictionary) -> void:
 	var action: String = str(data.get("action", ""))
-	if not is_action_allowed(action, Globals.is_dev_tool_enabled):
+	if not is_action_allowed(action, Globals.is_dev_tool_enabled, player.roles) \
+			and not (LdRules.SANDBOX_KEPT_ACTIONS.has(action)
+					and LdRules.keeps_in_sandbox(action, player.roles, LdSandbox.holding(player))):
 		push_warning("[DevTools] %s asked for '%s', but its dev tool is switched off: refused"
 				% [player.client_uuid, action])
+		return
+	if not is_admin_action_allowed(action, player.roles):
+		push_warning("[Admin] %s asked for '%s' without an admin role: refused" % [player.client_uuid, action])
+		return
+	if LdRules.handles(action):
+		# The level designers' sandbox: building is for a level designer standing in it (LdRules).
+		if not LdRules.is_allowed(action, player.roles, LdSandbox.holding(player)):
+			push_warning("[LevelDesign] %s asked for '%s' without the role or outside the sandbox: refused"
+					% [player.client_uuid, action])
+			ld_refuse("not_allowed")
+			return
+		_ld_action(action, data)
 		return
 	match data["action"]:
 		JUMP:
 			player.is_jumping = true
+			# A jump stands up first: crouched or prone, it used to jump in the crouch and land in it
+			# (playtest 2026-11-29). The physics step applies the stand-up (headroom checked) before the
+			# jump, and drops the jump if there is no room to stand.
+			if _stance != 0 and player.is_on_floor():
+				_stance_request = 0
 			# Jumping drops what you carry — a jump that HAPPENS, from the ground. Weightless, Space is also
 			# strafe_up (the same key), and floating with a load is allowed: going up must not drop it.
 			if player.hands_item != null and player.is_on_floor():
@@ -342,6 +488,8 @@ func server_action_received(data: Dictionary) -> void:
 			_vertical_thrust = clampf(float(data.get("value", 0.0)), -1.0, 1.0)  # weightless up / down
 		"eva_stabilize":
 			_stabilizing = bool(data.get("held", false))  # weightless brake
+		"thrust_roll":
+			_rolling = bool(data.get("held", false))  # EVA roll keys (only heard: see Player.thrusting)
 		"stance":
 			# Movement stance toggle (0 standing / 1 crouched / 2 prone). Server-authoritative: we set it,
 			# cap the speed + resize the collider from it, and replicate so remotes show the pose. We run in
@@ -363,36 +511,85 @@ func server_action_received(data: Dictionary) -> void:
 			# see the torch (replicated as a state, not the action — a missed event can't desync it).
 			player.flashlight.visible = not player.flashlight.visible
 			player.server_send_properties_to_client({"flashlight": player.flashlight.visible})
-		"toggle_eva":
-			# EVA free-flight (dev test aid): flip the authoritative state; _physics_process then flies
+		"torch_uv":
+			# The UV mode the owner asks for (a state, not a toggle); switching it on lights the torch too.
+			player.torch_uv = bool(data.get("on", false))
+			if player.torch_uv:
+				player.flashlight.visible = true
+			player.apply_torch_mode()
+			player.server_send_properties_to_client({"torch_uv": player.torch_uv,
+				"flashlight": player.flashlight.visible})
+		"datapad":
+			# The wrist raised to read the DataPad (or lowered): the state the owner asks for, replicated as
+			# a state so every avatar, a late joiner included, holds the same arm up (WristRaise).
+			player.datapad_raised = bool(data.get("on", false))
+			# The wrist comes up to read it: what was carried in both hands goes down first (playtest
+			# 2026-11-09), as a jump or a crouch drops it.
+			if player.datapad_raised and player.hands_item != null:
+				_server_drop_carried_item()
+			player.server_send_properties_to_client({"datapad": player.datapad_raised})
+		"god_mode":
+			# God mode (dev free-flight): flip the authoritative state; _physics_process then flies
 			# the body where the camera looks with no gravity. Zero the velocity so leaving EVA doesn't
 			# fling the player. State-replicated (not the event) so a dropped toggle can't desync it.
 			# Switched off with its dev tool by the gate at the top (DEV_TOOL_OF_ACTION): movement is
 			# server-authoritative, so that refusal, not the client's hidden key, is the check that counts.
-			player.eva_mode = not player.eva_mode
+			# The state the client asks for ("on"); a bare toggle from an older client flips it.
+			cancel_scripted_motion()
+			player.god_mode = bool(data.get("on", not player.god_mode))
 			player.velocity = Vector3.ZERO
-			player.server_send_properties_to_client({"eva": player.eva_mode})
+			player.server_send_properties_to_client({"god_mode": player.god_mode})
+		"god_mode_speed":
+			# The owner's mouse wheel in god mode: the speed it wants, clamped again here (GodMode).
+			player.god_mode_speed = GOD_MODE.clamp_speed(float(data.get("value", player.god_mode_speed)))
+		"god_mode_land":
+			_god_mode_land()
 		"screen_state":
-			# A 3D screen (mining depot, teleporter) button was pressed: route it to that screen.
-			if player.screen_interacting and player.screen_interacting.has_method("update_screen"):
-				# Hand the ACTOR over when the screen asks for one. Two players can stand at the same
-				# console, so "whoever walked up last" (screen_focus_changed) is not necessarily who
-				# pressed the button — and WHOSE action this is must never be read from the payload,
-				# which the client wrote. Screens that do not care are untouched.
-				if player.screen_interacting.has_method("set_screen_actor"):
-					player.screen_interacting.set_screen_actor(player)
-				player.screen_interacting.update_screen(data)
+			# A 3D screen (mining depot, teleporter, component dispenser) button was pressed. The client
+			# NAMES the screen (ScreenTarget.address_of); we find it again and check the
+			# player is within reach of it, so a tampered client reaches no screen it is not at.
+			var screen: Node3D = ScreenTarget.resolve(_find_deletable_prop(str(data.get("target_uuid", ""))),
+					data, player.interact_ray.global_position)
+			if screen != null and str(data.get("state", "")) == ScreenLock.STATE:
+				ScreenLock.serve(screen, player, data)  # a claim, or the view its holder now sees
+			elif screen != null and not ScreenLock.claim(screen, player):
+				pass  # another player is using it: theirs until they step away (ScreenLock)
+			elif screen != null and MachineBreakdown.of(screen) != null and MachineBreakdown.of(screen).is_broken():
+				# Broken down (services ADR 0020): the machine answers nothing but its repair.
+				if str(data.get("state", "")) == MachineBreakdown.REPAIR_STATE:
+					MachineBreakdown.of(screen).server_repair(player)
+			elif screen != null:
+				# Hand the ACTOR over when the screen asks for one: WHOSE action this is must never be read
+				# from the payload, which the client wrote. Screens that do not care are untouched.
+				if screen.has_method("set_screen_actor"):
+					screen.set_screen_actor(player)
+				screen.update_screen(data)
 			else:
-				# Not silent: the client showed a screen and sent its button, so a server that sees the
-				# player at no screen is a disagreement between the two, and it used to vanish without a word.
-				push_warning("[Screen] %s pressed '%s' but the server has them at no screen"
-						% [player.client_uuid, str(data.get("state", ""))])
+				# Not silent: the client showed a screen and sent its button, so a server that cannot find
+				# it within reach is a disagreement between the two (or a tampered client).
+				push_warning("[Screen] %s pressed '%s' on '%s' but no such screen is within reach"
+						% [player.client_uuid, str(data.get("state", "")), str(data.get("screen", ""))])
+		"place_name_propose":
+			# The discoverer of a place proposes its name (PlaceWatcher). WHO proposes is the player Horizon
+			# authenticated, never a field of the payload: only the discoverer's own proposal is taken.
+			var agent: Node = NetworkOrchestrator.network_agent
+			if agent != null and "discoveries" in agent:
+				var refused: String = agent.discoveries.propose(str(player.client_uuid), str(data.get("uuid", "")),
+						str(data.get("name", "")))
+				if refused != "":
+					push_warning("[Discoveries] %s proposed a name for %s: refused, %s"
+							% [player.client_uuid, str(data.get("uuid", "")), refused])
+		"set_appearance":
+			_set_appearance(str(data.get("appearance", "")))
 		"update_property":
 			# Generic player-property update (tech-debt A): apply the authoritative side-effects we
 			# know about, then replicate every property to nearby clients.
 			var props: Dictionary = data.duplicate()
 			props.erase("action")
+			props.erase("appearance")  # only through set_appearance, which validates it
 			if props.has("tools"):
+				if str(props["tools"]) != "" and not player.owns_mining_tool:
+					props["tools"] = ""  # no tool to take out: the owner's client is told it stays away
 				player.mining_tool.server_set_tool(str(props["tools"]))
 			if props.has("head"):
 				# Apply on the server too so the interaction ray + carried item follow the gaze
@@ -400,63 +597,126 @@ func server_action_received(data: Dictionary) -> void:
 				player.camera_pivot.rotation.x = float(props["head"])
 			if props.has("head_yaw"):
 				player.camera_pivot.rotation.y = float(props["head_yaw"])  # seated free-look yaw
-			player.server_send_properties_to_client(props)
+			if props.has("eye"):
+				_apply_eye(props["eye"])
+				props.erase("eye")  # the server's look ray needs it, nobody else does
+			if props.has("vr_hands") and not VrHandsCodec.valid(props["vr_hands"]):
+				props.erase("vr_hands")  # a VR player's hands are 40 characters or nothing (VrHandsCodec)
+			if not props.is_empty():
+				player.server_send_properties_to_client(props)
 		"perforate_rock":
 			# Authoritative fracture: cut the targeted rock along the aimed fault.
 			var rock = _find_mining_rock(str(data.get("uuid", "")))
-			if rock and rock.has_method("server_perforate"):
+			if rock and rock.has_method("server_perforate") and player.owns_mining_tool:
 				var h: Dictionary = data.get("hit", {})
 				var dd: Dictionary = data.get("dir", {})
 				rock.server_perforate(
 					Vector3(h.get("x", 0.0), h.get("y", 0.0), h.get("z", 0.0)),
 					Vector3(dd.get("x", 0.0), dd.get("y", 0.0), dd.get("z", 0.0)))
+		"perforate_mine_face":
+			# Authoritative layer fall: the mine checks the layer, the fault and the reach (MineSite).
+			var mine := MineSite.find(str(data.get("uuid", "")))
+			if mine == null:
+				push_warning("[MineSite] %s perforated a face of mine '%s', not live on this server"
+						% [player.client_uuid, str(data.get("uuid", ""))])
+			elif player.owns_mining_tool:
+				var mh: Dictionary = data.get("hit", {})
+				mine.server_perforate_face(player, int(data.get("gallery", -1)), int(data.get("step", -1)),
+						Vector3(mh.get("x", 0.0), mh.get("y", 0.0), mh.get("z", 0.0)))
 		"delete_prop":
 			# Admin cleanup tool (dev tool "zapette", refused at the top while it is off): permanently
 			# remove a player-spawned prop.
 			var del_type: String = str(data.get("type", ""))
 			var del_uuid: String = str(data.get("uuid", ""))
 			var deletable := ["miningrock", "box", "mining_depot", "crate_container", "vehicle",
-					"vehicle_component"]
+					"vehicle_component", "food", "tool"]
 			if del_uuid == "" or not (del_type in deletable):
 				print("🗑️ Admin delete refused: type=%s uuid=%s" % [del_type, del_uuid])
 			elif NetworkOrchestrator.protected_prop_uuids.has(del_uuid):
 				# World infrastructure placed by designers (e.g. a depot in the city): keep it.
 				print("🗑️ Admin delete refused: %s is protected world infrastructure" % del_uuid)
 			else:
-				# Free the node (removes its collision body) AND tell Horizon to drop it from the GORC +
-				# database. Both are needed: queue_free alone may not replicate the delete, and the GORC
-				# delete alone leaves a collision ghost.
-				var prop = _find_deletable_prop(del_uuid)
-				if prop != null and is_instance_valid(prop):
-					print("🗑️ Admin delete: freeing local node %s %s" % [del_type, del_uuid])
-					_reparent_children_of_prop(prop)
-					prop.queue_free()
-				if NetworkOrchestrator.network_agent.has_method("_on_prop_delete"):
-					# Not held locally (e.g. loaded from the database): tell Horizon directly.
-					print("🗑️ Admin delete: forwarding to Horizon %s %s" % [del_type, del_uuid])
-					NetworkOrchestrator.network_agent._on_prop_delete(del_uuid, del_type)
+				print("🗑️ Admin delete: %s %s" % [del_type, del_uuid])
+				_server_delete_prop(_find_deletable_prop(del_uuid), del_type, del_uuid)
 		"spawn_prop":
-			# Dev spawn wheel (dev tool "spawn_wheel", refused at the top while it is off): the client only
+			# Dev spawn wheel (dev tool "spawn_wheel", refused at the top while it is off, unless the player
+			# is an admin — AdminRoles.DEV_TOOLS): the client only
 			# NAMES what it wants; we own everything else.
 			_spawn_from_catalog(str(data.get("key", "")))
 		"kiosk_spawn":
-			# A SpawnKiosk button: the client names the kiosk (building uuid + path inside it), the kiosk
-			# decides the scene, the place and whether it is free.
-			var building: Node = _find_deletable_prop(str(data.get("target_uuid", "")))
-			var kiosk: Node = building.get_node_or_null(NodePath(str(data.get("kiosk", "")))) \
-					if building != null else null
-			if kiosk is SpawnKiosk \
-					and player.global_position.distance_to(kiosk.global_position) <= kiosk.use_range:
-				kiosk.server_request_spawn()
+			# The garage's old truck kiosk, which the NPC service's truck routine (drive_to_factory) still
+			# presses: the vehicle terminal that took its place, at the same spot, serves the order. The
+			# kiosk path the NPC sends no longer exists; the building's terminal is found by its catalogue.
+			var terminal: ItemDispenser = ItemDispenser.vehicle_terminal_of(
+					_find_deletable_prop(str(data.get("target_uuid", ""))))
+			if terminal != null and player.global_position.distance_to(terminal.global_position) <= _KIOSK_RANGE:
+				terminal.server_order_first(player)
 			else:
-				print("🏪 Kiosk spawn refused: unknown kiosk or out of range (%s)" % str(data.get("kiosk", "")))
+				print("[Kiosk] spawn refused: no vehicle terminal in reach of %s" % player.client_uuid)
+		"admin_fill_shelves":
+			# Admin (refused at the top without an admin role): stock the shelves of the depot we stand in.
+			_admin_fill_shelves()
+		"admin_village_alarm":
+			# Admin: a drill of the storm alarm of the village we stand in (warning, siren, off).
+			_admin_village_alarm()
+		"admin_spawn_dust_wall":
+			# Admin: a dust wall called in upwind of the village we stand in, arriving in ForcedDustWall.LEAD_S.
+			_admin_spawn_dust_wall()
+		"stock_ore":
+			# Dev spawn wheel (refused at the top while it is off): crates of crushed ore shelved in the depot
+			# we stand in, as if delivered.
+			_dev_stock_ore()
+		"screen_tap":
+			# The arm taps a screen (ScreenPoke): an EVENT for the others to see and hear, nothing to
+			# validate but its bounds -- within an arm's reach of the body, no faster than a finger.
+			var p_data = data.get("p")
+			if p_data is Dictionary:
+				var p := Vector3(float(p_data.get("x", 0.0)), float(p_data.get("y", 0.0)), float(p_data.get("z", 0.0)))
+				var now: int = Time.get_ticks_msec()
+				if may_relay_tap(p, now - _last_tap_ms):
+					_last_tap_ms = now
+					_last_tap_p = p
+					_tap_count += 1
+					player.server_send_properties_to_client({"action": ScreenPoke.tap_action(_tap_count, p)})
+		"screen_hold":
+			# The finger kept on the screen, the button held (ScreenPoke): the same event, the same bounds.
+			var held_data = data.get("p")
+			if held_data is Dictionary:
+				var held_p := Vector3(float(held_data.get("x", 0.0)), float(held_data.get("y", 0.0)),
+						float(held_data.get("z", 0.0)))
+				var held_now: int = Time.get_ticks_msec()
+				if may_relay_tap(held_p, held_now - _last_tap_ms):
+					_last_tap_ms = held_now
+					_tap_count += 1
+					player.server_send_properties_to_client({"action": ScreenPoke.hold_action(_tap_count, held_p)})
+		"furniture_use":
+			# A door, drawer, lamp or bed of a home: the client names it (building uuid + path inside it),
+			# the server checks the player lives there, reaches it and sees it.
+			var home: Node = _find_deletable_prop(str(data.get("target_uuid", "")))
+			var part: Node = home.get_node_or_null(NodePath(str(data.get("part", "")))) \
+					if home != null else null
+			var refused: String = "unknown part" if not (part is FurnitureTarget) \
+					else ("" if part == player.lying_on else _furniture_refusal(part as FurnitureTarget))
+			if refused == "":
+				(part as FurnitureTarget).server_use(player, data)
+			else:
+				print("🛏️ Furniture use refused for %s: %s (%s)" % [player.client_uuid, refused,
+						str(data.get("part", ""))])
 		"enter_vehicle":
 			var veh = _find_vehicle(str(data.get("target_uuid", "")))
 			if veh != null and veh.has_method("server_enter"):
-				veh.server_enter(player, str(data.get("seat", "")))
+				# The client boards the seat it LOOKS at: within reach and in sight, checked here again —
+				# the seat boxes beside the cab used to be a client-side courtesy the server never asked
+				# about, so any client could sit in any truck from anywhere.
+				var seat_in: Node = veh.find_seat(str(data.get("seat", ""))) if veh.has_method("find_seat") else null
+				if seat_in is VehicleSeat and _can_board(seat_in as VehicleSeat):
+					veh.server_enter(player, str(data.get("seat", "")))
 				if is_instance_valid(player._seat_node):  # enter succeeded (seat free, door open)
 					_seat_count += 1
 					var role := "driver" if player._seat_node.is_driver_seat() else "passenger"
+					# The driver is NOT a passenger to service-mission: it counts a disembark as the
+					# end of a passenger transport only for a non-driver seat.
+					MissionHeartbeat.on_player_seated(player.client_uuid, role == "driver")
 					# `seat` is the STATE, `action` the EVENT, and both ride ONE message so Horizon cannot
 					# interleave them. The event is what makes a live observer switch pose now; the state is
 					# the only thing a LATER arrival ever reads. `action` is a single field shared by seven
@@ -483,6 +743,10 @@ func server_action_received(data: Dictionary) -> void:
 				# parented to the cab, and the reply cemented the split instead of healing it.
 				_seat_count += 1
 				if not is_instance_valid(player._seat_node):
+					# A real disembark: the player asked to get out and is out. This is the ONLY place
+					# that is true — GameServer._unseat_for_transfer nulls the same seat on a zone
+					# crossing, and feeding that here would end a passenger transport at every border.
+					MissionHeartbeat.on_player_dismounted(player.client_uuid)
 					player.server_send_properties_to_client({"action": "unseat:%d" % _seat_count, "seat": ""})
 				else:
 					# Refused (door shut). Re-announce the seat we are STILL in, so a client that believes
@@ -493,7 +757,10 @@ func server_action_received(data: Dictionary) -> void:
 					)
 		"vehicle_input":
 			var veh_in = _piloted_vehicle(data)
-			if veh_in != null and veh_in.has_method("set_drive_input"):
+			if veh_in != null and veh_in.has_method("set_flight_input"):
+				# A ship (Spaceship): the same message carries its six axes and the brake (flight_input).
+				veh_in.set_flight_input(data)
+			elif veh_in != null and veh_in.has_method("set_drive_input"):
 				veh_in.set_drive_input(
 					float(data.get("throttle", 0.0)),
 					float(data.get("steer", 0.0)),
@@ -507,15 +774,42 @@ func server_action_received(data: Dictionary) -> void:
 			if veh_h != null and veh_h.has_method("toggle_handbrake"):
 				veh_h.toggle_handbrake()
 		"vehicle_limiter":
-			# T: speed limiter on/off. The limit itself is kept, so the same one comes back.
+			# T: speed limiter on/off. The limit itself is kept, so the same one comes back. Exclusive
+			# with the cruise control: switching the limiter on switches the cruise off.
 			var veh_sl = _piloted_vehicle(data)
 			if veh_sl != null and "limiter" in veh_sl:
 				veh_sl.limiter.toggle()
+				if veh_sl.limiter.enabled:
+					veh_sl.cruise.cancel()
+		"vehicle_cruise":
+			# Ctrl+T: cruise control on at the speed driven, or off. Exclusive with the limiter.
+			var veh_cc = _piloted_vehicle(data)
+			if veh_cc != null and "cruise" in veh_cc:
+				veh_cc.cruise.toggle(veh_cc.forward_speed_kmh())  # signed: no cruise backing up
+				if veh_cc.cruise.enabled:
+					veh_cc.limiter.enabled = false
 		"vehicle_limiter_step":
-			# Alt + wheel: move the limit one step (5 km/h) up or down, on or off alike.
+			# Wheel: one step (5 km/h) up or down of whichever holds the speed -- the cruise control
+			# when it is on, else the limiter (on or off alike, so the limit is set before it is used).
 			var veh_ss = _piloted_vehicle(data)
 			if veh_ss != null and "limiter" in veh_ss:
-				veh_ss.limiter.step(int(signf(float(data.get("dir", 0)))))
+				var dir: int = int(signf(float(data.get("dir", 0))))
+				if veh_ss.cruise.enabled:
+					veh_ss.cruise.step(dir)
+				else:
+					veh_ss.limiter.step(dir)
+		"vehicle_screen_mode":
+			# F at the cab's switchable screen: offline -> chart -> camera -> offline. Anyone seated in the
+			# vehicle, driver or passenger: the screen is the cab's, not the driver's.
+			# A dark screen (engine off, battery flat) is not switched: there is nothing on it to change.
+			var veh_sm = _boarded_vehicle(data)
+			if veh_sm != null and "screen_mode" in veh_sm and veh_sm.screens_powered():
+				veh_sm.screen_mode.cycle()
+		"vehicle_chart_view":
+			# The chart on the cab screen, handled by someone seated: everyone aboard sees that view.
+			var veh_cv = _boarded_vehicle(data)
+			if veh_cv != null and "chart_view" in veh_cv and data.get("view") is Dictionary:
+				veh_cv.chart_view.set_view(data["view"])
 		"carry_rotate":
 			# Spin the carried object around the vertical by one notch. The crate is pinned to its mount
 			# each tick, so the rotation goes into _carry_basis (body-local) rather than the body's own
@@ -543,6 +837,12 @@ func server_action_received(data: Dictionary) -> void:
 			var veh_l = _piloted_vehicle(data)
 			if veh_l != null and veh_l.has_method("toggle_headlights"):
 				veh_l.toggle_headlights()
+		"ship_ramp":
+			# The pilot opens or shuts the rear ramp from the seat (it is behind them): pilot only, like the
+			# lights. On foot, the ramp is a door handle like any other ("vehicle_door").
+			var veh_rp = _piloted_vehicle(data)
+			if veh_rp != null and veh_rp.has_method("server_toggle_ramp"):
+				veh_rp.server_toggle_ramp()
 		"vehicle_door":
 			# A door handle is operated on foot by anyone nearby - NOT gated on the driver. Server-
 			# authoritative: (1) the box it aimed at must match the player's side (outdoor on foot, indoor
@@ -555,17 +855,24 @@ func server_action_received(data: Dictionary) -> void:
 				var claimed_side: String = str(data.get("side", ""))
 				var side_ok: bool = claimed_side == "" or claimed_side == ("indoor" if inside_d else "outdoor")
 				if side_ok and (handle_d == null or _can_see(handle_d)):
-					veh_d.server_toggle_door(str(data.get("door_id", "")))
-					if not inside_d:  # operated ON FOOT -> play the reach-out gesture for everyone
+					var door_id: String = str(data.get("door_id", ""))
+					if inside_d:
+						veh_d.server_toggle_door(door_id)  # from the seat: no gesture, at once
+					else:
+						# On foot: the reach-out gesture for everyone, and the door moves when the hand gets
+						# there -- not the instant the key is pressed, ahead of the arm. What the press asked
+						# for is kept: if the wind slams the door meanwhile, the hand does not reopen it.
 						_emote_count += 1
 						player.server_send_properties_to_client({"action": "emote:interact:%d" % _emote_count})
+						var want_open: bool = not veh_d.is_door_open(door_id)
+						get_tree().create_timer(DOOR_REACH_S).timeout.connect(func() -> void:
+							if is_instance_valid(veh_d) and veh_d.is_door_open(door_id) != want_open:
+								veh_d.server_toggle_door(door_id))
 		"npc_go_to_position":
 			# Server-authoritative: set the NPC's target position (the AI sets it on the Player facade,
 			# then this role drives the body toward it). The AI can change it at any time, and the NPC
-			# will re-path to it.
-			if not player.is_npc:
-				player.is_npc = true
-				_npc_trim()
+			# will re-path to it. Only for a player spawned as an NPC (server.gd, from Horizon's
+			# object_data): the action itself never makes one, or any client could turn into a bot.
 			if player.is_npc:
 				# Walking owns the body orientation (_npc_face): drop any pending facing goal.
 				player.npc_face_position = null
@@ -578,7 +885,7 @@ func server_action_received(data: Dictionary) -> void:
 				else:
 					# The position is local to the referenced object (a building, a vehicle, ...):
 					# rebase it onto the NPC parent's referential so the target and the body share a frame.
-					var ref_node := _find_node_by_uuid(get_tree().get_root(), str(ref_uuid))
+					var ref_node := _node_by_uuid(str(ref_uuid))
 					if ref_node is Node3D:
 						var world_pos: Vector3 = (ref_node as Node3D).global_transform * npc_position
 						var npc_parent = player.get_parent()
@@ -599,7 +906,7 @@ func server_action_received(data: Dictionary) -> void:
 				if fref == null or str(fref) == "":
 					player.npc_face_position = face_position
 				else:
-					var fref_node := _find_node_by_uuid(get_tree().get_root(), str(fref))
+					var fref_node := _node_by_uuid(str(fref))
 					if fref_node is Node3D:
 						var face_world: Vector3 = (fref_node as Node3D).global_transform * face_position
 						var face_parent = player.get_parent()
@@ -621,7 +928,7 @@ func server_action_received(data: Dictionary) -> void:
 			if player.is_npc:
 				var depot_uuid = data.get("uuid", null)
 				if depot_uuid != null and str(depot_uuid) != "":
-					var depot := _find_node_by_uuid(get_tree().get_root(), str(depot_uuid))
+					var depot := _node_by_uuid(str(depot_uuid))
 					if depot != null and depot.has_method("try_claim_reception"):
 						depot.try_claim_reception(player.client_uuid)
 					else:
@@ -632,19 +939,28 @@ func server_action_received(data: Dictionary) -> void:
 			if player.is_npc:
 				var rel_uuid = data.get("uuid", null)
 				if rel_uuid != null and str(rel_uuid) != "":
-					var rel_depot := _find_node_by_uuid(get_tree().get_root(), str(rel_uuid))
+					var rel_depot := _node_by_uuid(str(rel_uuid))
 					if rel_depot != null and rel_depot.has_method("release_reception"):
 						rel_depot.release_reception(player.client_uuid)
 		"dialog":
-			# Queue only — _server_update_dialog owns the pacing and the actual send.
+			# Queue only — _server_update_dialog owns the pacing and the actual send. Player and NPC go through
+			# the same check (SayMessage.check); a rejected line is reported to its speaker, never dropped silently.
 			var text = data.get("text", null)
-			if text != null and str(text) != "":
-				_dialog_queue.append(str(text))
+			if text != null:
+				_server_say(str(text))
 		"action":
 			print("action key pressed by player")
 			if player.hands_item != null:
-				# In hands (always solid now): release it (drop / bed-load). Shared with the auto-drop.
-				_server_drop_carried_item()
+				if _aims_into_foreign_home():
+					# Not into someone else's home: keep it, and set back the client that predicted the drop.
+					player.server_send_properties_to_client({"carrying": true})
+				elif _warehouse_refuses(_shelf_of_drop()):
+					# Nor onto the shelf of a warehouse that buys no more of it (the prompt says why): kept
+					# in hand rather than given away for nothing.
+					player.server_send_properties_to_client({"carrying": true})
+				else:
+					# In hands (always solid now): release it (drop / bed-load). Shared with the auto-drop.
+					_server_drop_carried_item()
 			else:
 				# Pick up the carriable the CLIENT aimed at: it sends the uuid under its crosshair, so we
 				# grab exactly that one (our own server ray can be a hair off — pitch is throttled). (#124)
@@ -655,9 +971,23 @@ func server_action_received(data: Dictionary) -> void:
 				var can_grab: bool = _stance == 0 and parent_node != null and parent_node.has_method("interact") \
 						and not _component_locked(parent_node) \
 						and parent_node.interact(player) and not _is_blocked_by_geometry(parent_node)
+				# A tool is not carried: it goes into the kit (ToolProp). With nothing to take and the tool
+				# out, `action` puts it down. Either way the client's predicted stow is undone.
+				var kit_handled: bool = false
+				if can_grab and parent_node is ToolProp:
+					kit_handled = _server_take_tool(parent_node)
+					can_grab = false
+				elif parent_node == null:
+					kit_handled = _server_drop_tool()
+				if kit_handled:
+					picked_up = true
+					player.server_send_properties_to_client({"carrying": false})
 				if can_grab:
-					# If it's secured in a vehicle bed, take it out of the load first (retrieval).
+					# If it's secured in a vehicle bed or stored on a shelf, take it out of there first: the
+					# carrier frees the load / the slot (retrieval).
 					var prev_parent = parent_node.get_parent()
+					if prev_parent is Shelf:
+						WarehouseDelivery.on_taken(parent_node, prev_parent, player)  # out of the depot's stock
 					if prev_parent.has_method("release_cargo"):
 						prev_parent.release_cargo(parent_node)
 					# A part taken back out of a bay frees it, the same way a crate frees a shelf slot.
@@ -666,12 +996,6 @@ func server_action_received(data: Dictionary) -> void:
 						parent_node.remove_meta("component_slot_ref")
 						if is_instance_valid(fitted_slot) and fitted_slot.vehicle() != null:
 							fitted_slot.vehicle().bays.remove(fitted_slot)
-					# If it was stored in a shelf slot, free that slot (the crate is parented to the world,
-					# not the shelf, so the release goes through the meta the shelf left on it, not prev_parent).
-					if parent_node.has_meta("shelf_ref"):
-						var stored_shelf = parent_node.get_meta("shelf_ref")
-						if is_instance_valid(stored_shelf) and stored_shelf.has_method("release_slot"):
-							stored_shelf.release_slot(parent_node)
 					# Mount it RIGIDLY on the body: reparented under the player and pinned at
 					# carry_mount_offset, it rides the player through the scene tree instead of being
 					# steered there by velocity — no bobbing, no fighting the geometry, and a constant local
@@ -694,7 +1018,8 @@ func server_action_received(data: Dictionary) -> void:
 					# Each pickup starts unrotated; the wheel / middle-mouse then accumulate into it.
 					_carry_basis = Basis.IDENTITY
 					_place = {}  # the first physics tick fills it; nothing stale from the last carry
-					parent_node.transform = Transform3D(_carry_basis, player.carry_mount_offset)
+					_measure_carried(parent_node)
+					parent_node.transform = _carry_mount_transform()
 					#  send reparent to client
 					parent_node.send_properties_to_client(player.client_uuid)
 					player.hands_item = parent_node
@@ -736,7 +1061,8 @@ func server_adopt_carried(item: Node) -> void:
 	item.set_physics_process(true)
 	_carry_basis = Basis.IDENTITY
 	_place = {}
-	item.transform = Transform3D(_carry_basis, player.carry_mount_offset)
+	_measure_carried(item)
+	item.transform = _carry_mount_transform()
 	if item.has_method("send_properties_to_client"):
 		item.send_properties_to_client(player.client_uuid)
 	player.hands_item = item
@@ -752,6 +1078,15 @@ func server_adopt_carried(item: Node) -> void:
 func _piloted_vehicle(data: Dictionary) -> Node:
 	var veh = _find_vehicle(str(data.get("target_uuid", "")))
 	if veh != null and veh._pilot == player:
+		return veh
+	return null
+
+## The vehicle an action targets, but ONLY when this player sits in it (any seat): what the cab
+## offers everyone aboard, its screens. null otherwise.
+func _boarded_vehicle(data: Dictionary) -> Node:
+	var veh = _find_vehicle(str(data.get("target_uuid", "")))
+	var seat: Node = player._seat_node
+	if veh != null and is_instance_valid(seat) and seat.has_method("vehicle") and seat.vehicle() == veh:
 		return veh
 	return null
 
@@ -842,15 +1177,99 @@ func _spawn_prop(key: String) -> void:
 	var net_parent: Node = PropSpawn.find_net_parent(player)
 	var local_pos: Vector3 = PropSpawn.to_parent_local(net_parent, spawn_world)
 	var local_rot: Vector3 = _to_parent_rotation(net_parent, basis)
-	NetworkOrchestrator.spawn_prop_authoritative({
+	var data := {
 		"type": str(entry["type"]),
 		"uuid": UUID_UTIL.v4(),
 		"position": {"x": local_pos.x, "y": local_pos.y, "z": local_pos.z},
 		"rotation": {"x": local_rot.x, "y": local_rot.y, "z": local_rot.z},
 		"scenename": str(entry["scene"]).trim_prefix("res://"),
 		"parent_id": PropSpawn.net_parent_uuid(net_parent),
-	})
+	}
+	# A full test crate of the ore chain: its goods are minted to the player, as the Crusher would.
+	var content := SpawnCatalog.test_crate(entry, str(player.client_uuid), str(player.name))
+	if not content.is_empty():
+		data["content"] = content
+		MissionHeartbeat.credit_mined(str(player.client_uuid), CrateContent.good_type(content), int(content["units"]))
+	NetworkOrchestrator.spawn_prop_authoritative(data)
 	print("🌱 Spawn '%s' (%s) for %s" % [key, entry["type"], player.client_uuid])
+
+## Dev spawn wheel: stock the cargo depot nearest the player with crates of crushed gold, shelved as if
+## delivered (CargoDepot.server_stock_ore): something for a transport mission to load (playtest 2026-11-08).
+func _dev_stock_ore() -> void:
+	var depot: Node3D = _admin_depot()
+	if depot == null:
+		print("[Admin] %s: no cargo depot within %d m to stock" % [player.client_uuid, int(_ADMIN_DEPOT_RANGE)])
+		return
+	var count: int = await depot.server_stock_ore(SpawnCatalog.STOCK_CRATES)
+	print("[Dev] %s stocked %s: %d crates of crushed ore" % [player.client_uuid, depot.name, count])
+
+
+## The cargo depot nearest the player within _ADMIN_DEPOT_RANGE, in their world; null when none.
+func _admin_depot() -> Node3D:
+	var depot: Node3D = null
+	var best_d := _ADMIN_DEPOT_RANGE * _ADMIN_DEPOT_RANGE
+	for node in get_tree().get_nodes_in_group("cargo_depots"):
+		if not (node is Node3D) or not node.has_method("server_fill_shelves") \
+				or (node as Node3D).get_world_3d() != player.get_world_3d():
+			continue
+		var d: float = (node as Node3D).global_position.distance_squared_to(player.global_position)
+		if d < best_d:
+			best_d = d
+			depot = node
+	return depot
+
+
+## Admin: fill the shelves of the cargo depot nearest the player (within _ADMIN_DEPOT_RANGE) with hauling
+## boxes, a random number of free slots per shelf (CargoDepot.server_fill_shelves).
+func _admin_fill_shelves() -> void:
+	var depot: Node3D = _admin_depot()
+	if depot == null:
+		print("[Admin] %s: no cargo depot within %d m to fill" % [player.client_uuid, int(_ADMIN_DEPOT_RANGE)])
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	var count: int = depot.server_fill_shelves(rng)
+	print("[Admin] %s filled the shelves of %s: %d hauling boxes" % [player.client_uuid, depot.name, count])
+
+
+## The village the player stands in (poi_villages.gd: its holds()), the nearest when two overlap, in their
+## world; null when none.
+func _admin_village() -> Node3D:
+	var village: Node3D = null
+	var best_d := INF
+	for node in get_tree().get_nodes_in_group(&"poi_villages"):
+		if not (node is Node3D) or not node.has_method("holds") or (node as Node3D).get_world_3d() != player.get_world_3d() \
+				or not node.holds(player.global_position):
+			continue
+		var d: float = (node as Node3D).global_position.distance_squared_to(player.global_position)
+		if d < best_d:
+			best_d = d
+			village = node
+	return village
+
+
+## Admin: a drill of the storm alarm of the village the player stands in, through the normal replication
+## (poi_villages.server_alarm_drill).
+func _admin_village_alarm() -> void:
+	var village: Node3D = _admin_village()
+	if village == null:
+		print("[Admin] %s: in no village, no alarm to drill" % player.client_uuid)
+		return
+	village.server_alarm_drill()
+	print("[Admin] %s drills the storm alarm of %s" % [player.client_uuid, village.name])
+
+
+## Admin: a dust wall called in upwind of the village the player stands in (poi_villages.server_call_dust_wall),
+## coming from where they look in a calm.
+func _admin_spawn_dust_wall() -> void:
+	var village: Node3D = _admin_village()
+	if village == null:
+		print("[Admin] %s: in no village, no dust wall called in" % player.client_uuid)
+		return
+	if village.server_call_dust_wall(-player.global_basis.z):
+		print("[Admin] %s called a dust wall on %s" % [player.client_uuid, village.name])
+	else:
+		print("[Admin] %s: no weather over %s, no dust wall" % [player.client_uuid, village.name])
 
 ## A WORLD orientation expressed in the parent's frame, as the euler angles the network carries.
 func _to_parent_rotation(net_parent: Node, world_basis: Basis) -> Vector3:
@@ -859,8 +1278,39 @@ func _to_parent_rotation(net_parent: Node, world_basis: Basis) -> Vector3:
 		return (parent_basis.inverse() * world_basis).orthonormalized().get_euler()
 	return world_basis.orthonormalized().get_euler()
 
-## Recursive search for a node whose `uuid` matches (server-side helper).
-func _find_node_by_uuid(node: Node, target_uuid: String) -> Node:
+## uuid -> node found by a tree walk, shared by every PlayerServer: the NPC brain names the same few
+## buildings for all its NPCs. Entries are re-checked on read (freed or out of the tree = walk again).
+static var _uuid_walk_cache: Dictionary = {}
+
+## The node (spatial host) carrying [param target_uuid] on this server, or null.
+func _node_by_uuid(target_uuid: String) -> Node:
+	return node_by_uuid(get_tree().get_root(), NetworkOrchestrator.network_agent, target_uuid)
+
+## [method _node_by_uuid] with its sources given: [param server]'s `props_list` (type -> uuid -> node,
+## every object Horizon materialised here) first, then the walk cache, and only then a walk from
+## [param root]. The walk alone cost 5 ms per call at 41 000 nodes (200 NPCs), paid by every
+## npc_go_to_position the brain sends: 290 ms of each second on preprod.
+static func node_by_uuid(root: Node, server: Object, target_uuid: String) -> Node:
+	if target_uuid == "":
+		return null
+	if server != null and "props_list" in server:
+		for ptype in server.props_list:
+			var indexed = server.props_list[ptype].get(target_uuid)
+			if is_instance_valid(indexed) and indexed is Node and (indexed as Node).is_inside_tree():
+				return indexed
+	var cached = _uuid_walk_cache.get(target_uuid)
+	if is_instance_valid(cached) and (cached as Node).is_inside_tree():
+		return cached
+	var found: Node = _find_node_by_uuid(root, target_uuid)
+	if found != null:
+		_uuid_walk_cache[target_uuid] = found
+	else:
+		_uuid_walk_cache.erase(target_uuid)
+	return found
+
+## Recursive search for a node whose `uuid` matches (server-side helper). Walks the whole subtree:
+## prefer [method _node_by_uuid].
+static func _find_node_by_uuid(node: Node, target_uuid: String) -> Node:
 	if "uuid" in node and str(node.uuid) == target_uuid:
 		# The uuid now lives on the PropSync component (a plain Node); callers
 		# want the spatial host, so hop to its Node3D parent.
@@ -872,6 +1322,18 @@ func _find_node_by_uuid(node: Node, target_uuid: String) -> Node:
 		if found != null:
 			return found
 	return null
+
+## Remove a networked prop for good: free the node (its collision body) AND tell Horizon to drop it
+## from the GORC and the database. Both are needed: queue_free alone may not replicate the delete, and
+## the GORC delete alone leaves a collision ghost. [param prop] may be null (not held here, e.g. only in
+## the database): Horizon is told all the same.
+func _server_delete_prop(prop: Node, type: String, uuid: String) -> void:
+	if prop != null and is_instance_valid(prop):
+		_reparent_children_of_prop(prop)
+		prop.queue_free()
+	if NetworkOrchestrator.network_agent.has_method("_on_prop_delete"):
+		NetworkOrchestrator.network_agent._on_prop_delete(uuid, type)
+
 
 ## A part its bay will not give back right now (VehicleComponentBays.removal_refused): any part, while
 ## the engine runs. Checked before interact(), which would mark it carried.
@@ -922,6 +1384,8 @@ func _physics_process_impl(delta: float) -> void:
 	var _tp: int = Time.get_ticks_usec() if PropNet.prof_on else 0
 	_flush_spawn_queue()  # the wheel's spawns wait for the physics step: they need a ground raycast
 	_process_stance_request()  # apply a queued crouch/stand here: the headroom ray needs the space state
+	if player.is_jumping and _stance != 0:
+		player.is_jumping = false  # crouched under something: the stand-up was refused, so is the jump
 	_server_update_carried_item(delta)
 	if not player.is_npc:
 		# The E-prompt only exists for a human owner's HUD; for an NPC it would still cost a forced
@@ -930,6 +1394,7 @@ func _physics_process_impl(delta: float) -> void:
 	if PropNet.prof_on:
 		PropNet.prof_p_pre_usec += Time.get_ticks_usec() - _tp
 	_server_update_frame(delta)  # before every early-return below: EVA is exactly who leaves
+	_watch_ground_on_reparent()
 	if _hold_until_ground(delta):
 		return  # nothing under us yet: hold still rather than fall through
 	if _vault_cooldown > 0.0:
@@ -942,11 +1407,19 @@ func _physics_process_impl(delta: float) -> void:
 		return
 	# Before the seat / NPC early-returns below: an NPC returns out of this function, and an NPC is
 	# precisely who does the talking.
+	_say_since_last += delta
 	_server_update_dialog(delta)
+	if is_instance_valid(player.lying_on):
+		# Lying on a bed: the body on its lie point, the lay clip lays it down (BedSpot).
+		player._ride_bed(player.lying_on)
+		player.new_input_from_server = false
+		player.emit_move()
+		return
 	if player.piloting and is_instance_valid(player._seat_node):
 		# Seated in a vehicle: ride its seat. Server-authoritative; the emitted position replicates so
 		# the player follows the vehicle (camera rides too).
 		player._ride_seat(player._seat_node)
+		_replicate_thrusting(false)  # seated: the vehicle moves us, not our thrusters
 		player.new_input_from_server = false
 		player.emit_move()
 		return
@@ -970,15 +1443,18 @@ func _physics_process_impl(delta: float) -> void:
 
 	if player.new_input_from_server:
 		player.input_direction = player.input_from_server["input_direction"]
-		player.rotation = player.input_from_server["rotation"]  # LOCAL rotation (planet-relative), see player_client send
+		_apply_client_rotation(player.input_from_server["rotation"], player.input_from_server["frame"])
 		if player.piloting:
 			player.input_direction = Vector2.ZERO  # seated in a vehicle: no walking
+	if _retreat_left_m > 0.0:
+		_server_update_retreat()  # walking back: it holds the walk key, over whatever the owner sends
 
-	if player.eva_mode:
-		# EVA free-flight (dev): fly the body where the camera looks, gravity off, collision off.
+	if player.god_mode:
+		# God mode (dev free-flight): fly the body where the camera looks, gravity off, collision off.
 		# Skips the whole walk/gravity/idle-sleep path below, then replicates like the normal tick.
 		_replicate_floating(true)
-		_server_eva_move(delta)
+		_replicate_thrusting(false)  # dev flight, not EVA: no thrusters
+		_server_god_mode_move(delta)
 		player.new_input_from_server = false
 		player.emit_move()
 		return
@@ -993,7 +1469,7 @@ func _physics_process_impl(delta: float) -> void:
 	else:
 		_idle_settled_ticks = 0
 
-	var parent_gravity_area: Area3D = player.gravity_parents.back() if not player.gravity_parents.is_empty() else null
+	var parent_gravity_area: Area3D = player.get_current_gravity_parent()
 	_weightless_time = 0.0 if parent_gravity_area != null else _weightless_time + delta
 	_replicate_floating(_weightless_time >= player.ZERO_G_GRACE)
 
@@ -1026,6 +1502,10 @@ func _physics_process_impl(delta: float) -> void:
 		# until you are still RELATIVE TO YOUR FRAME (the station, when beside one: station-keeping).
 		if _stabilizing:
 			player.velocity = player.velocity.move_toward(Vector3.ZERO, player.player_thruster_force * delta)
+	# On the debounced `floating`, not the raw lack of a gravity area: a reparent drops every area for a
+	# tick or two, and a player walking through one (a lift, a truck bed) blipped a hiss for everyone.
+	_replicate_thrusting(player.floating and eva_thrusting(
+			player.input_direction, _vertical_thrust, _rolling, _stabilizing, player.velocity.length()))
 
 	var move_direction = (player.global_transform.basis * Vector3(player.input_direction.x, 0, player.input_direction.y)).normalized()
 
@@ -1042,18 +1522,11 @@ func _physics_process_impl(delta: float) -> void:
 		_server_update_vault(delta)
 		return
 
-	# Owner-driven gait: sprint (Shift held) or the mouse-wheel-chosen walk speed.
-	var speed = player.sprint_speed if _sprint_held else _walk_speed_target
-	if _stance == 1:  # crouched: capped to crouch_speed (no sprint)
-		speed = minf(speed, player.crouch_speed)
-	elif _stance == 2:  # prone: even slower
-		speed = minf(speed, player.prone_speed)
-	if player.mining_tool.is_aiming:
-		speed *= player.mining_tool.aim_speed_factor  # slowed down in aim mode
-	if player.mining_tool.is_perforating:
-		speed = 0.0  # frozen during perforation
-	if player.hands_item != null:
-		speed *= player.carry_speed_factor  # carrying an ore slows you down (issue #124)
+	# Owner-driven gait: sprint (Shift held) or the mouse-wheel-chosen walk speed (Player.gait_speed,
+	# the same rule the owner's animation follows from its keys).
+	var speed: float = player.gait_speed(_sprint_held, _walk_speed_target, _stance, player.hands_item != null)
+	if _retreat_left_m > 0.0:
+		speed = RETREAT_SPEED
 
 	# GDD: no air control. Only the grounded branch below steers the horizontal velocity; once airborne
 	# we leave it alone, so a jump carries the run-up momentum and its distance follows the take-off
@@ -1103,8 +1576,13 @@ func _physics_process_impl(delta: float) -> void:
 		_server_update_step(delta)
 		return
 
+	# What this tick puts on the props and vehicles we touch (see _push_touched_bodies): the walk we ASK
+	# for, not `velocity`, which the last slide already cut down against the very crate we push.
+	var _fall_speed: float = maxf(0.0, -player.velocity.dot(player.up_direction)) if _was_airborne else 0.0
+	var _want: Vector3 = move_direction * speed if player.is_on_floor() and player.input_direction else Vector3.ZERO
 	var _tm: int = Time.get_ticks_usec() if PropNet.prof_on else 0
 	player.move_and_slide()
+	_push_touched_bodies(_want, _fall_speed)
 	if PropNet.prof_on:
 		PropNet.prof_p_move_usec += Time.get_ticks_usec() - _tm
 		# A settled contact resolves in one iteration; an unstable one makes move_and_slide re-cast up
@@ -1139,6 +1617,111 @@ func _physics_process_impl(delta: float) -> void:
 	if PropNet.prof_on:
 		PropNet.prof_p_emit_usec += Time.get_ticks_usec() - _te
 
+
+## The force a walking body puts on the props and vehicles its last move_and_slide touched — the ONLY
+## one: they do not scan the player layer (Globals.MASK_DYNAMIC), because a CharacterBody3D is a Jolt
+## kinematic body of infinite mass, and the step-up / climb glides drove it through their edges: they
+## were thrown out of its way whatever they weighed (a rock slid like foam, a truck flipped or spun
+## under a climb onto its bed). Here it is a body's worth:
+## - standing on it: our weight (mass × local gravity), and on the landing tick the fall it stops;
+## - walking into it: a shove of at most player.push_force, and never past the speed we walk at, so
+##   friction decides what moves (a box yes, a rock no, an unbraked truck slowly);
+## - and the push comes back on what we stand on (our feet push it the other way): shoving the bed
+##   wall of a truck we stand in moves nothing, as it should.
+## [param want] is the walk asked for (m/s, horizontal), [param fall_speed] the speed (m/s) we land at,
+## 0 when we did not just land.
+func _push_touched_bodies(want: Vector3, fall_speed: float) -> void:
+	var frame: int = Engine.get_physics_frames()
+	# Two steps at most: a body asleep under an idle player gets nothing anyway (see the weight below).
+	var dt: float = float(clampi(frame - _push_frame, 1, 2)) / float(Engine.physics_ticks_per_second)
+	_push_frame = frame
+	var count: int = player.get_slide_collision_count()
+	if count == 0:
+		return
+	var up: Vector3 = player.up_direction
+	var floor_cos: float = cos(player.floor_max_angle)
+	# Pass 1: what we stand on, and where.
+	var floor_rb: RigidBody3D = null
+	var floor_at: Vector3 = Vector3.ZERO
+	for i in count:
+		var kc: KinematicCollision3D = player.get_slide_collision(i)
+		if kc.get_normal().dot(up) >= floor_cos:
+			floor_rb = kc.get_collider() as RigidBody3D
+			floor_at = kc.get_position()
+			break
+	if floor_rb != null and floor_rb.freeze:
+		floor_rb = null
+	# A body we are a CHILD of carries us by the tree (a ship we walk in, ShipInteriorRider): it gets no
+	# weight from us. Pressed on every tick, the hover holding the ship at its own weight let it sink.
+	if floor_rb != null and floor_rb != player.get_parent():
+		var arm: Vector3 = floor_at - floor_rb.global_position
+		# Weight: on a body that is awake. A sleeping one is at rest under it, as it would stay (and
+		# waking it every tick would keep a truck someone stands in out of sleep for good). The share
+		# of a body lighter than us is its own weight: it is crushed against the ground, not launched.
+		var weight: float = 0.0
+		if not floor_rb.sleeping:
+			weight = minf(player.mass, floor_rb.mass) * player.gravity * dt
+		# Landing: the momentum two bodies share in a dead stop (reduced mass), capped like a hard jump.
+		var landing: float = player.mass * floor_rb.mass / (player.mass + floor_rb.mass) * minf(fall_speed, 10.0)
+		if weight + landing > 0.0:
+			floor_rb.apply_impulse(-up * (weight + landing), arm)
+	if want == Vector3.ZERO:
+		return
+	# Our walk is relative to what we stand on (move_and_slide adds its motion): so is the push. A crate
+	# riding in the bed of a moving truck is not 10 m/s ahead of us.
+	var base: Vector3 = Vector3.ZERO
+	if floor_rb != null:
+		base = floor_rb.linear_velocity + floor_rb.angular_velocity.cross(floor_at - floor_rb.global_position)
+	# Pass 2: the walls we walk into (once per body).
+	var pushed: Dictionary = {}
+	for i in count:
+		var kc: KinematicCollision3D = player.get_slide_collision(i)
+		var rb: RigidBody3D = kc.get_collider() as RigidBody3D
+		if rb == null or rb.freeze or rb == floor_rb or pushed.has(rb):
+			continue
+		var n: Vector3 = kc.get_normal()
+		if n.dot(up) >= floor_cos:
+			continue
+		var dir: Vector3 = -(n - up * n.dot(up))
+		if dir.length_squared() < 0.0001:
+			continue
+		dir = dir.normalized()
+		var into: float = want.dot(dir)
+		if into <= 0.0:
+			continue
+		pushed[rb] = true
+		var arm: Vector3 = kc.get_position() - rb.global_position
+		var body_speed: float = (rb.linear_velocity + rb.angular_velocity.cross(arm) - base).dot(dir)
+		var impulse: float = minf(player.push_force * dt, rb.mass * (into - body_speed))
+		if impulse <= 0.0:
+			continue
+		rb.apply_impulse(dir * impulse, arm)
+		if floor_rb != null:
+			floor_rb.apply_impulse(-dir * impulse, floor_at - floor_rb.global_position)
+
+## The owner's body rotation, sent LOCAL to the frame the body has on its client ([param frame], its
+## uuid; null from a client that does not say, taken as ours).
+##
+## The two frames differ for a round trip after every server-side reparent: boarding a vehicle lift's
+## platform (or a truck bed) moves the body under the carrier here first, and the client keeps sending
+## rotations local to the planet until it hears of it. Applied as local to the carrier, they turned the
+## body by the turn between the two frames — a backflip for everyone watching — and walked it partly
+## into the deck, slowly, until the next rotation came in. Same planet: converted through the global
+## bases. Anything else (a frame not here, across planet and space, whose "global" differ on the
+## server): ignored — the reparent kept the body's own, and the client sends again once it follows.
+func _apply_client_rotation(rot: Vector3, frame: Variant) -> void:
+	if frame == null or str(frame) == PropSpawn.parent_frame_uuid(player):
+		player.rotation = rot
+		return
+	var server = NetworkOrchestrator.network_agent
+	if server == null or not server.has_method("_search_parent_node"):
+		return
+	var node: Node = server._search_parent_node(str(frame))
+	var planet: Planet = Planet.of(player)
+	if node is Node3D and (node as Node3D).is_inside_tree() and planet != null and Planet.of(node) == planet:
+		player.global_basis = (node as Node3D).global_basis.orthonormalized() * Basis.from_euler(rot)
+
+
 ## Hold a freshly created body still until the terrain under it actually exists. Returns true while
 ## it is being held, and the caller must then do nothing else this tick.
 ##
@@ -1157,7 +1740,19 @@ func _physics_process_impl(delta: float) -> void:
 ## they move or not, so being held does not stop the ground being built. And SPAWN_GROUND_TIMEOUT
 ## releases the body regardless — a player frozen forever would be worse than the bug being fixed.
 func _hold_until_ground(delta: float) -> bool:
+	if player.god_mode:
+		return false
 	if _ground_seen:
+		return false
+	var cave_body := Planet.of(player.get_parent())
+	if cave_body != null and CavePlanetRegistry.contains(cave_body.planet_data,
+			cave_body.to_local(player.global_position)):
+		_ground_seen = true
+		return false
+	# Down a village mine the ground is its rock, built around the people near it (MineCells).
+	var mine := MineSite.mine_at(player.global_position)
+	if mine != null and mine.rock_ready_at(player.global_position):
+		_ground_seen = true
 		return false
 	var terrain: PlanetTerrain = null
 	var body: Planet = Planet.of(player.get_parent())
@@ -1169,7 +1764,7 @@ func _hold_until_ground(delta: float) -> bool:
 		# Not on a celestial body at all (EVA, a body in transit, a station): nothing to wait for.
 		_ground_seen = true
 		return false
-	if terrain.has_collision_under(player.global_position):
+	if mine == null and terrain.has_collision_under(player.global_position):
 		_ground_seen = true
 		return false
 	_ground_wait += delta
@@ -1317,6 +1912,7 @@ func _try_start_vault() -> bool:
 	elif key == "climb_1m":
 		_vault_duration = player.climb1_duration
 	var frame: Node = player.get_parent()
+	_glide_frame = frame
 	_vault_start = player.position  # parent-frame (local); the slide stays robust to a moving planet frame
 	var landing: Vector3 = p["landing"]
 	_vault_end = (frame as Node3D).to_local(landing) if frame is Node3D else landing
@@ -1346,6 +1942,10 @@ func _try_start_vault() -> bool:
 ## gravity/input/collision suspended (the position is written directly, like EVA). Replicates the pose each
 ## tick; on arrival, releases control and starts the cooldown. The clip plays client-side off the event.
 func _server_update_vault(delta: float) -> void:
+	if not _keep_glide_in_frame():
+		_vaulting = false
+		_vault_cooldown = player.vault_cooldown
+		return
 	_vault_time += delta
 	var s: float = clampf(_vault_time / maxf(_vault_duration, 0.01), 0.0, 1.0)
 	var pos: Vector3 = _vault_start.lerp(_vault_end, smoothstep(0.0, 1.0, s))
@@ -1371,6 +1971,7 @@ func _try_start_step_up(move_dir: Vector3) -> bool:
 	_report_step(p)
 	var landing: Vector3 = p["landing"]
 	var frame: Node = player.get_parent()
+	_glide_frame = frame
 	_step_start = player.position
 	_step_end = (frame as Node3D).to_local(landing) if frame is Node3D else landing
 	_step_time = 0.0
@@ -1410,7 +2011,7 @@ func _report_move() -> void:
 		var tilt: float = rad_to_deg(acos(clampf(kc.get_normal().dot(up), -1.0, 1.0)))
 		cols += " [%s tilt=%.1f depth=%.3f]" % [cname, tilt, kc.get_depth()]
 	var alt: float = -1.0
-	var grav: Area3D = player.gravity_parents.back() if not player.gravity_parents.is_empty() else null
+	var grav: Area3D = player.get_current_gravity_parent()
 	if grav and grav.gravity_point:
 		alt = (player.global_position - grav.global_position).length()
 	print("[Move] on_floor=%s vup=%+.2f vh=%.2f floor_tilt=%.1f alt=%.2f pos=%s%s" % [
@@ -1462,6 +2063,9 @@ func _report_step(p: Dictionary) -> void:
 ## No clip and no cooldown (stairs climb freely); the velocity is left untouched, so walking resumes with
 ## its momentum the instant the glide ends.
 func _server_update_step(delta: float) -> void:
+	if not _keep_glide_in_frame():
+		_stepping = false  # the frame it was measured in is gone: let the normal walk take over
+		return
 	_step_time += delta
 	var s: float = clampf(_step_time / maxf(player.step_up_duration, 0.01), 0.0, 1.0)
 	player.position = _step_start.lerp(_step_end, smoothstep(0.0, 1.0, s))
@@ -1469,6 +2073,26 @@ func _server_update_step(delta: float) -> void:
 	if s >= 1.0:
 		_stepping = false
 		_drop_vertical_speed()
+
+## Keep the glide's points (step and vault) in the frame the body is in NOW. They are parent-local, so a
+## reparent since the glide began (see _glide_frame) re-expresses them through the two frames' global
+## transforms: the same world points, read from the new parent. False when that cannot be done — the old
+## frame was freed, or the new parent is no 3D node — and the caller then drops the glide.
+func _keep_glide_in_frame() -> bool:
+	var frame: Node = player.get_parent()
+	if frame == _glide_frame:
+		return true
+	var old: Node = _glide_frame
+	_glide_frame = frame
+	if not is_instance_valid(old) or not (old is Node3D) or not old.is_inside_tree() or not (frame is Node3D):
+		return false
+	var to_new: Transform3D = (frame as Node3D).global_transform.affine_inverse() * (old as Node3D).global_transform
+	_step_start = to_new * _step_start
+	_step_end = to_new * _step_end
+	_vault_start = to_new * _vault_start
+	_vault_end = to_new * _vault_end
+	_vault_up_local = (to_new.basis * _vault_up_local).normalized()
+	return true
 
 ## Network parent to attach to every replicated move while the origin rebase has this player
 ## parented DIRECTLY to a Planet (server.gd create_player routes unparented spawns there; every
@@ -1510,23 +2134,56 @@ func _replicate_floating(now: bool) -> void:
 	player.server_send_properties_to_client({"floating": now})
 
 
-## EVA free-flight integration (dev test aid). Moves the body straight along the camera's look
-## direction at eva_speed by writing the position directly — NO move_and_slide, so hundreds of m/s
+## Seconds between pressing a door's handle on foot and the door moving: the reach-out gesture
+## ("emote:interact") gets the hand to the handle first.
+const DOOR_REACH_S := 0.35
+## Shortest time (ms) between two relayed screen taps.
+const TAP_MIN_MS := 150
+## Farthest a tapped point may be from the body's origin (m): its eye's height and a screen's reach
+## (PlayerClient.SCREEN_REACH_M), with a margin.
+const TAP_BODY_REACH_M := 3.5
+
+## Below this speed (m/s) the EVA brake has nothing left to cancel: held at rest, it fires nothing.
+const STABILIZED_SPEED := 0.05
+
+
+## Whether a weightless body's thrusters fire: a move key, the vertical axis, a roll key, or the brake
+## while there is still motion to cancel. Pure, for the tests.
+static func eva_thrusting(move: Vector2, vertical: float, rolling: bool, stabilizing: bool, speed: float) -> bool:
+	return move != Vector2.ZERO or vertical != 0.0 or rolling or (stabilizing and speed > STABILIZED_SPEED)
+
+
+## Publish `thrusting` when it changes — a replicated STATE (see Player.thrusting), never every tick.
+func _replicate_thrusting(now: bool) -> void:
+	if now == player.thrusting:
+		return
+	player.thrusting = now
+	player.server_send_properties_to_client({"thrusting": now})
+
+
+## God mode integration (dev free-flight). Moves the body straight along the camera's look
+## direction at god_mode_speed by writing the position directly — NO move_and_slide, so hundreds of m/s
 ## can't tunnel the thin terrain trimesh or trip the below-surface catch, and no gravity is applied
 ## (this tick returns before the walk path). Same input mapping as walking, but in the CAMERA frame
 ## so looking up/down climbs/dives — the server holds the replicated camera pitch on camera_pivot.
 ## Stops crisply with no input, to line up a steady view of a body's day/night face.
-func _server_eva_move(delta: float) -> void:
+func _server_god_mode_move(delta: float) -> void:
 	var look: Basis = player.camera_pivot.global_transform.basis
 	var wish: Vector3 = look * Vector3(player.input_direction.x, _vertical_thrust, player.input_direction.y)
+	# In the level designers' sandbox the flight stays over the block, at a builder's pace.
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	var speed: float = player.god_mode_speed if sandbox == null \
+			else minf(player.god_mode_speed, LdRules.MAX_FLIGHT_SPEED)
 	if wish.length_squared() > 0.0001:
-		player.velocity = wish.normalized() * player.eva_speed
+		player.velocity = wish.normalized() * speed
 	else:
 		player.velocity = Vector3.ZERO
 	player.global_position += player.velocity * delta
+	if sandbox != null:
+		player.global_position = sandbox.to_global(LdSandbox.flight_bounds(sandbox.to_local(player.global_position)))
 
 ## An NPC is a full player.tscn instance, and on the server most of it is dead weight that still runs
-## every frame: the UI (22 labels + debug scripts, only HIDDEN on the server), the mining tool with its
+## every frame (the UI is already gone: Player._drop_server_ui frees it on every server body): the mining tool with its
 ## equipment mount and the perforator GLB (two Skeleton3D each, processed every frame), two RayCast3D
 ## (interaction + camera aim, one physics cast per tick each) and a NavigationAgent3D the server path
 ## never uses. Measured with 47 NPCs: ~0.7 ms of TIME_PROCESS per NPC, i.e. 30-70 ms per frame, which
@@ -1537,25 +2194,28 @@ func _npc_trim() -> void:
 	if _npc_trimmed:
 		return
 	_npc_trimmed = true
-	for path in ["UserInterface", "MiningTool", "NavigationAgent3D"]:
+	for path in ["MiningTool", "NavigationAgent3D"]:
 		var n: Node = player.get_node_or_null(path)
 		if n != null:
 			n.process_mode = Node.PROCESS_MODE_DISABLED
 	for ray in player.find_children("*", "RayCast3D", true, false):
-		(ray as RayCast3D).enabled = false  # _line_of_sight_blocked uses force_raycast_update: unaffected
+		(ray as RayCast3D).enabled = false  # SightLine uses force_raycast_update: unaffected
 
 ## move_and_slide integrates `velocity` over the ENGINE physics step (1/60 s), not over the delta we
 ## were handed: an NPC ticking every _NPC_TICK_DIVIDER steps would cover 1/N of its speed. Scale the
 ## velocity up for the call and back down after, so the body travels the full interval's distance
 ## and `velocity` keeps its true meaning everywhere else (idle bleed, replication).
 func _npc_move_and_slide() -> void:
+	var _want: Vector3 = player.velocity - player.up_direction * player.velocity.dot(player.up_direction)
 	if _NPC_TICK_DIVIDER == 1:
 		player.move_and_slide()
+		_push_touched_bodies(_want, 0.0)
 		return
 	var _k: float = float(_NPC_TICK_DIVIDER)
 	player.velocity *= _k
 	player.move_and_slide()
 	player.velocity /= _k
+	_push_touched_bodies(_want, 0.0)
 
 ## NPC server tick: keep the body on the floor under gravity, then steer it along the nav path toward
 ## player.npc_go_to_position (baking walkable coverage around it on demand) with stuck recovery. Drives
@@ -1731,6 +2391,13 @@ func _npc_physics_process(delta: float) -> void:
 	player.velocity = _direction * _NPC_WALK_SPEED + _vertical
 	var _tm2: int = Time.get_ticks_usec() if PropNet.prof_on else 0
 	_npc_move_and_slide()
+	# A sill the capsule cannot roll over on its own: the round bottom (r 0.265 m) only climbs ~8 cm
+	# before the contact is steeper than floor_max_angle and reads as a wall. Every building door on a
+	# TerrainPad has one (the pad levels the ground 10 cm under the floor slab), so the depot's workers
+	# stood forever at its staff door. Same glide as a player's (_physics_process picks it up next
+	# step); probed only once a slide has hit something, since the probe is several shape sweeps.
+	if player.is_on_floor() and player.is_on_wall():
+		_try_start_step_up(_direction)
 	if PropNet.prof_on:
 		PropNet.prof_npc_move_usec += Time.get_ticks_usec() - _tm2
 		_tm2 = Time.get_ticks_usec()
@@ -1746,6 +2413,11 @@ func _npc_physics_process(delta: float) -> void:
 ## reachability, bake box, reparent frames...). Costs several nav queries per report: keep off outside
 ## debugging sessions.
 const _NPC_DEBUG: bool = false
+## The full report on an NPC's 6th detour: ~75 nav path queries and a dozen prints in ONE physics step,
+## 150-240 ms on a 45-player preprod pod (2026-10-25) — a jerk every player of the pod felt, every
+## 30-60 s. So its own switch, `[debug] npc_nav_report=true` or DS_NPC_NAV_REPORT=1, never part of
+## `perf`. -1 = not read yet: SettingsManager is an autoload, not there when a static initializer runs.
+static var _npc_nav_report: int = -1
 
 ## Dump why the NPC is (not) pathing. The decisive numbers are `target off navmesh` — the target is not
 ## on any baked polygon, so map_get_path can only return a PARTIAL path and the NPC stops at the nearest
@@ -2157,7 +2829,9 @@ func _npc_pick_detour() -> bool:
 		# a visible cause.
 		push_warning("NPC %s has taken %d detours without reaching goal %s; it may be unreachable"
 				% [player.name, _npc_detour_count, player.npc_go_to_position])
-		if PropNet.prof_on:
+		if _npc_nav_report < 0:
+			_npc_nav_report = 1 if SettingsManager._server_ini_flag("debug", "npc_nav_report") else 0
+		if _npc_nav_report == 1:
 			# One full diagnostic for THIS failure (coverage / reachability along the route, physics
 			# ground, box state): the only way to tell an unreachable goal from a coverage hole.
 			_npc_debug_report()
@@ -2345,11 +3019,38 @@ func _on_npc_box_baked(box: NpcNavCache.NavBox) -> void:
 		_npc_switch_box(box)
 		_npc_path_retry_timer = randf() * 0.5
 	elif _npc_box != null and box.block == _npc_box.block:
-		# Our own tile re-baked, or a NEIGHBOUR tile of the block landed: the map just grew, and the
-		# route around the building we were stuck against may exist now.
-		_npc_path = PackedVector3Array()
-		_npc_path_idx = 0
-		_npc_path_retry_timer = randf() * 0.5
+		# Our own tile or a NEIGHBOUR tile of the block landed. Re-route only when that can change the
+		# route: the world changed in a tile our route crosses (a truck parked on it), or our route does
+		# not reach its target yet (the map just grew: the way round the building may exist now). A TTL
+		# refresh of an unchanged world changes nothing, and dropping every NPC's path on each landing
+		# was the whole block repathing at ~3 ms a query (preprod 2026-10-20: 74-123 queries/s, 30 tps).
+		if (box.world_changed and _npc_route_crosses(box)) or _npc_route_incomplete():
+			_npc_path = PackedVector3Array()
+			_npc_path_idx = 0
+			_npc_path_retry_timer = randf() * 0.5
+
+## True when there is no route left to follow, the one we have stops short of its target (partial path
+## against a wall, a gap in the map), or the recovery ladder is running (the route is not working).
+func _npc_route_incomplete() -> bool:
+	if _npc_path_idx >= _npc_path.size() or _npc_recover_step > 0 or player.npc_go_to_position == null:
+		return true
+	var _d: Vector3 = _npc_from_nav(_npc_path[_npc_path.size() - 1]) - _npc_route_target_global()
+	_d -= player.up_direction * _d.dot(player.up_direction)
+	return _d.length() > _NPC_ARRIVED_DIST
+
+## True when a leg of the rest of our route may cross `box`'s cell: each leg's XZ bounding rectangle is
+## tested against the cell (nav space, same sector), so a leg cutting a corner of the cell with no
+## waypoint inside it still counts. Conservative: a long diagonal leg may count without crossing.
+## Same block, so the path points and the cell centre are both in the block's sector frame.
+func _npc_route_crosses(box: NpcNavCache.NavBox) -> bool:
+	var _h: float = NpcNavCache.HALF
+	for i in range(maxi(_npc_path_idx - 1, 0), _npc_path.size()):
+		var _a: Vector3 = _npc_path[i]
+		var _b: Vector3 = _npc_path[mini(i + 1, _npc_path.size() - 1)]
+		if minf(_a.x, _b.x) <= box.centre.x + _h and maxf(_a.x, _b.x) >= box.centre.x - _h \
+				and minf(_a.z, _b.z) <= box.centre.z + _h and maxf(_a.z, _b.z) >= box.centre.z - _h:
+			return true
+	return false
 
 func _npc_debug_now() -> float:
 	return _npc_cache.clock.call() if _npc_cache != null else 0.0
@@ -2374,17 +3075,26 @@ func _npc_from_nav(nav_point: Vector3) -> Vector3:
 		return nav_point
 	return _npc_box.from_local(nav_point)
 
-## Ask the server for a fresh route to the goal, in nav space. Cheap enough to re-issue on a timer.
+## Ask the server for a fresh route to the goal, in nav space. Re-issued on a timer; over the server's
+## path-query budget of this tick (NpcNavCache.take_path_query) the route we have is kept and the
+## query is retried on our next tick.
 func _npc_repath() -> void:
-	_npc_path = PackedVector3Array()
-	_npc_path_idx = 0
 	if _npc_box == null or not _npc_box.published or _npc_box.freed or player.npc_go_to_position == null:
+		_npc_path = PackedVector3Array()
+		_npc_path_idx = 0
 		return
 	if NavigationServer3D.map_get_iteration_id(_npc_box.map) == 0:
+		_npc_path = PackedVector3Array()
+		_npc_path_idx = 0
 		return  # map not synced yet (async iteration); queries would silently return nothing
-	var _tq: int = Time.get_ticks_usec() if PropNet.prof_on else 0
+	if not NpcNavCache.take_path_query():
+		_npc_path_retry_timer = 0.0
+		return
+	_npc_path_idx = 0
+	var _tq: int = Time.get_ticks_usec()
 	_npc_path = NavigationServer3D.map_get_path(_npc_box.map,
 			_npc_to_nav(player.global_position), _npc_to_nav(_npc_route_target_global()), true)
+	NpcNavCache.spent_path_query(Time.get_ticks_usec() - _tq)
 	if PropNet.prof_on:
 		var _tq2: int = Time.get_ticks_usec()
 		PropNet.prof_npc_nav_usec += _tq2 - _tq
@@ -2496,121 +3206,89 @@ func _npc_nav_world_root() -> Node3D:
 	# want, but correct — better than silently baking one room.
 	return get_tree().get_current_scene() as Node3D
 
-## Primitive: true if a MASK_OBSTACLE ray from the eye to `target` (a world point) is cut by a solid
-## before reaching it. `exceptions` are solids to ignore besides ourselves. Used for look-at boxes that
-## sit in open air (door handles): the box on the near side is clear, the one behind the body is not.
-func _line_of_sight_blocked(target: Vector3, exceptions: Array) -> bool:
-	_ensure_los_ray()
-	# top_level → target_position is a world-space delta (no parent transform to fight).
-	_los_ray.global_position = player.interact_ray.global_position
-	_los_ray.target_position = target - _los_ray.global_position
-	_los_ray.clear_exceptions()
-	_los_ray.add_exception(player)
-	for node in exceptions:
-		if node is CollisionObject3D:
-			_los_ray.add_exception(node)
-	_los_ray.force_raycast_update()
-	if not _los_ray.is_colliding():
-		return false
-	# Float32 precision at astronomic world coordinates (the same limit behind the Jolt "dancing" bug)
-	# makes the PHYSICS raycast origin imprecise by tens of metres this far out, so it can report a body
-	# well off the true eye->box segment as a hit and lock a door that is actually clear. Validate in
-	# DOUBLE precision: a real obstruction sits BETWEEN the eye and the door box, so ignore any collider
-	# whose accurate position is farther from the eye than the box itself (+ a small size margin).
-	var c: Object = _los_ray.get_collider()
-	if c is Node3D:
-		var box_dist: float = _los_ray.global_position.distance_to(target)
-		var hit_dist: float = _los_ray.global_position.distance_to(_los_hit_world_pos(c))
-		if hit_dist > box_dist + 2.0:
-			return false
-	return true
+## True when a screen tap at [param p] (the body's frame, from its feet) [param since_ms] after the last
+## one may be relayed: within the eye's height plus an arm's reach, not faster than TAP_MIN_MS. Pure.
+static func may_relay_tap(p: Vector3, since_ms: int) -> bool:
+	return since_ms >= TAP_MIN_MS and p.length() <= TAP_BODY_REACH_M
 
-## Server-authoritative "can I actually SEE it?" gate, shared by EVERY look-at interaction (carry AND
-## door handles): nothing solid may stand in front of the target. MUST run on the server — the client
-## has no collisions, so its answer would always be "clear" and be trivially cheatable.
+
+## A screen took this player's button press (a lift's Call, Up, Stop, Down): an EVENT for the others to
+## hear, where the finger last tapped, at a tap's pace. The owner's client played it on the click
+## (ScreenTarget.blip); no client asks for it, a screen's own server side does (Player.server_screen_blip).
+func relay_screen_blip() -> void:
+	var now: int = Time.get_ticks_msec()
+	if not may_relay_tap(_last_tap_p, now - _last_blip_ms):
+		return
+	_last_blip_ms = now
+	_blip_count += 1
+	player.server_send_properties_to_client({"action": ScreenPoke.blip_action(_blip_count, _last_tap_p)})
+
+## A bed was used (BedSpot.server_use): lie on it with empty hands when nobody does, or get up from it
+## when lying there -- standing at its stand point, solid again. Replicated as the seat state ("bed"),
+## so the others' avatars and a later arrival see the body lying.
+func server_toggle_lying(bed: BedSpot) -> void:
+	_seat_count += 1
+	if player.lying_on == bed:
+		player.lying_on = null
+		bed.occupant = null
+		player.global_transform = bed.free_stand_transform(_collider.shape, _collider.transform, [player]) \
+				if _collider != null else bed.stand_point.global_transform.orthonormalized()
+		player.set_seated(false)
+		# Standing still: the keys held as we lay down are not the keys held now. Lying, every move the
+		# client sent was dropped -- the last kept walked the body off the bed (playtest 2026-10-21); the
+		# client says what it holds once it stands (PlayerClient, leaving the bed).
+		player.input_direction = Vector2.ZERO
+		player.input_from_server["input_direction"] = Vector2.ZERO
+		player.server_send_properties_to_client({"action": "unseat:%d" % _seat_count, "seat": ""})
+	elif not is_instance_valid(player.lying_on) and not is_instance_valid(bed.occupant) \
+			and player.hands_item == null and not is_instance_valid(player._seat_node):
+		player.lying_on = bed
+		bed.occupant = player
+		player.set_seated(true)
+		player.server_stow_tools()
+		player.server_send_properties_to_client({"action": "seat:bed:%d" % _seat_count, "seat": "bed"})
+
+## Why this player may not use [param target] now, or "" when they may: it must be in their own home,
+## within its reach of the eye, and in sight.
+func _furniture_refusal(target: FurnitureTarget) -> String:
+	if target.refusal(player) != "":
+		var home := target.building() as SpawnBuilding
+		return "not their home (lives there: '%s')" % (home.occupant_of(target.apartment()) if home != null else "?")
+	var reach: float = player.interact_ray.global_position.distance_to(target.aim_point())
+	if reach > target.use_range:
+		return "out of reach (%.2f m > %.2f m)" % [reach, target.use_range]
+	if not _can_see(target):
+		return "out of sight (%s)" % _los_ray.get_collider()
+	return ""
+
+## May this player sit in [param seat] now: within the seat's reach of the eye, and in sight of it.
+func _can_board(seat: VehicleSeat) -> bool:
+	return seat.within_reach(player.interact_ray.global_position) and _can_see(seat)
+
+
+## Server-authoritative "can I actually SEE it?" gate, shared by every look-at interaction (carry, door
+## handles, seats, furniture): nothing solid may stand between the eye and the target (SightLine). The
+## client runs the same check for its prompts; this one decides.
 func _can_see(target: Node) -> bool:
-	if not (target is Node3D):
-		return false
-	# Door handle: pick the box for the side the player is on — seated in this vehicle → indoor box,
-	# on foot → outdoor box — then require a clear sightline to it. The vehicle's own collision is a
-	# coarse CONVEX hull that encloses the boxes, so we exclude it (it can't self-block); FOREIGN walls
-	# still block. Choosing the box by seated-state is what stops opening a door you can't see.
-	if target.has_method("side_shape"):
-		var veh: Node = target.vehicle() if target.has_method("vehicle") else null
-		var inside: bool = veh != null and veh.has_method("is_occupied_by") and veh.is_occupied_by(player)
-		var box: Node3D = target.side_shape(inside)
-		if box == null:
-			return true  # handle without assigned boxes: don't lock the door
-		# Exclude the vehicle's coarse convex self-hull (it encloses the boxes, can't self-block); FOREIGN
-		# walls still block.
-		return not _line_of_sight_blocked(box.global_position, [veh])
-	# Otherwise the target IS the solid we look at (a carriable): a solids ray must reach IT first — a
-	# wall, a bed side or the bodywork in front is hit instead, so the target is not visible.
-	return _first_solid_hit_is(target)
-
-## True if a MASK_OBSTACLE ray from the eye toward `target` hits `target` ITSELF first (nothing solid
-## in front of it). We only ignore ourselves; whatever the target rests in/on is NOT excluded, so you
-## can't grab an object through the side of the bed it sits in — you must actually see it.
-func _first_solid_hit_is(target: Node3D) -> bool:
-	_ensure_los_ray()
-	_los_ray.global_position = player.interact_ray.global_position
-	var to_target: Vector3 = target.global_position - _los_ray.global_position
-	# Aim a touch past the centre so a thin/small target is still crossed by the ray.
-	_los_ray.target_position = to_target * 1.05
-	_los_ray.clear_exceptions()
-	_los_ray.add_exception(player)
-	_los_ray.force_raycast_update()
-	# Float32 precision at astronomic world coordinates makes this physics ray imprecise (same limit as
-	# the door LOS / Jolt "dancing" bug): far from the origin it can miss the target or catch a body well
-	# off the eye->target segment, so a grab is refused until you are almost inside the prop. The client
-	# already aimed at it; validate in DOUBLE precision. A miss, or a hit BEYOND the target, counts as
-	# visible; only a solid genuinely CLOSER than the target (a wall / bed side in front) blocks the grab.
-	if not _los_ray.is_colliding():
-		return true
-	var c: Object = _los_ray.get_collider()
-	if c == target or (c is Node and (target.is_ancestor_of(c) or (c as Node).is_ancestor_of(target))):
-		return true
-	if c is Node3D:
-		var target_dist: float = _los_ray.global_position.distance_to(target.global_position)
-		var hit_dist: float = _los_ray.global_position.distance_to(_los_hit_world_pos(c))
-		return hit_dist > target_dist
-	return false
+	if _los_ray == null:
+		_los_ray = SightLine.make_ray(self)
+	return SightLine.can_see(_los_ray, player.interact_ray.global_position, target, player)
 
 ## True if a solid wall stands between the eye and the carriable `prop`. Thin wrapper over `_can_see`
-## for the carry call sites; tiny ore pieces detect unreliably, so we don't gate them on sight.
+## for the carry call sites. A rock piece is gated like the rest: the sight ray goes to the middle of
+## the piece (SightLine.first_hit_is, its aim_point) -- sent to its origin, the uncut rock's, it missed
+## the piece and a carriable one lost its prompt (playtest 2026-11-10).
 func _is_blocked_by_geometry(prop: Node) -> bool:
-	if prop is Node3D and "type_name" in prop and prop.type_name == "miningrock":
+	return _behind_shut_hatch(prop) or not _can_see(prop)
+
+## A part bolted in a bay is behind that bay's hatch: shut, nobody sees it. The hatch is a mesh that
+## swings, not a solid, and the hull it closes counts as the part's own body (SightLine.first_hit_is):
+## no ray can tell -- its prompts showed through the shut hatch (playtest 2026-10-21).
+func _behind_shut_hatch(prop: Node) -> bool:
+	if not prop.has_meta("component_slot_ref"):
 		return false
-	return not _can_see(prop)
-
-## World position of the SPECIFIC collision shape the LOS ray hit — NOT the whole CollisionObject's
-## origin. A building is a multi-cell StaticBody: get_collider() returns that body, whose origin sits at
-## one corner, far from the wall you actually hit. Comparing THAT distance to the target wrongly reads
-## the wall as "beyond" the target and lets you grab/open through it. The hit SHAPE's own transform is
-## right at the wall. Node transforms are double precision here; get_collision_point() is not (Jolt
-## float32 → km-off at astronomic coords). Falls back to the collider origin if the shape can't resolve.
-func _los_hit_world_pos(c: Object) -> Vector3:
-	if c is CollisionObject3D:
-		var obj := c as CollisionObject3D
-		var owner_id: int = obj.shape_find_owner(_los_ray.get_collider_shape())
-		if owner_id != -1:
-			return (obj.global_transform * obj.shape_owner_get_transform(owner_id)).origin
-	if c is Node3D:
-		return (c as Node3D).global_position
-	return Vector3.ZERO
-
-## Lazily create the body-only line-of-sight ray (a node, so force_raycast_update works in
-## _process / input / server alike — direct_space_state is only valid during physics).
-func _ensure_los_ray() -> void:
-	if _los_ray != null:
-		return
-	_los_ray = RayCast3D.new()
-	_los_ray.enabled = false
-	_los_ray.top_level = true  # ignore the player's transform → target_position is a world delta
-	_los_ray.collide_with_areas = false
-	_los_ray.collide_with_bodies = true
-	_los_ray.collision_mask = Globals.MASK_OBSTACLE  # solids only (world|vehicle|prop); player excluded via exceptions
-	add_child(_los_ray)
+	var slot = prop.get_meta("component_slot_ref")
+	return is_instance_valid(slot) and slot.vehicle() != null and not slot.vehicle().bays.hatch_open(slot)
 
 ## Put the carried prop DOWN on the placement disc the player is aiming at (see CarryPlacement): into
 ## a truck bed / a shelf slot when the disc landed on one, else resting on the aimed surface — or, if
@@ -2620,6 +3298,7 @@ func _server_drop_carried_item() -> void:
 	if player.hands_item == null:
 		return
 	var item: RigidBody3D = player.hands_item as RigidBody3D
+	WarehouseDelivery.note_dropped_by(item, player)  # who deposits it, whoever shelves it later
 	# Use the placement the PHYSICS TICK resolved (at most one frame old), never a fresh query: E
 	# arrives on the network dispatch, OUTSIDE the physics step, where the space state gives nothing —
 	# the ray would silently miss and drop the crate at the end of the ray instead of on its disc.
@@ -2658,14 +3337,13 @@ func _server_drop_carried_item() -> void:
 			player.hands_item = null
 			player.server_send_properties_to_client({"carrying": false})
 			return
-		# Drop ONTO a shelf slot -> snap the crate into the nearest free slot and freeze it there. The
-		# crate stays a normal resting world prop (parented to the world node, not the shelf, which never
-		# moves), so its replication rides the ordinary settled-prop path; the shelf only tracks the slot.
+		# Drop ONTO a shelf slot -> the shelf takes the crate under it, onto the nearest free slot, and
+		# freezes it once it has settled on its tier (see Shelf). No free slot left: an ordinary drop.
 		var shelf = place["shelf"] if place["shelf"] != null else _shelf_for_drop(place["position"])
-		if shelf != null:
-			var shelf_parent = player.get_parent()
-			item.server_parent_change(shelf_parent)  # out of the player, into the world
-			shelf.store_at_nearest_slot(item, str(shelf_parent.uuid) if "uuid" in shelf_parent else "")
+		# A warehouse that buys no more of it takes it on no shelf (a drop forced by a jump or a crouch
+		# comes here): an ordinary drop, at the foot of the shelf.
+		if shelf != null and not _warehouse_refuses(shelf) and shelf.store_at_nearest_slot(item):
+			WarehouseDelivery.on_stored(item, shelf, player)  # into the depot's stock, once
 			player.hands_item = null
 			player.server_send_properties_to_client({"carrying": false})
 			return
@@ -2688,6 +3366,13 @@ func _rotate_held(rot: Basis) -> void:
 		return
 	_carry_basis = (rot * _carry_basis).orthonormalized()
 
+## True when the load would be put down in an apartment the player does not live in (a neighbour's
+## wardrobe, a free container): a home is its occupant's. Only the action key asks; a forced drop (a
+## jump, a crouch) still lets go wherever the player stands.
+func _aims_into_foreign_home() -> bool:
+	var place: Dictionary = _place if _place.has("position") else _resolve_placement()
+	return SpawnBuilding.is_foreign_home(place.get("collider") as Node, player.client_uuid)
+
 ## Where the crate would be put down right now, from the player's replicated aim. Shared by the tick
 ## (for the E prompt) and the drop itself; the owner's client runs the very same resolution to draw
 ## the placement disc, so what it shows is what lands here.
@@ -2705,8 +3390,40 @@ func _resolve_placement() -> Dictionary:
 func _server_update_carried_item(_delta: float) -> void:
 	if player.hands_item == null:
 		return
-	player.hands_item.transform = Transform3D(_carry_basis, player.carry_mount_offset)
+	player.hands_item.transform = _carry_mount_transform()
 	_place = _resolve_placement()
+
+## Take the carried body's collision box (BODY-local), once per pickup: its centre is what the mount
+## pins, its half size what keeps its top under the eye.
+func _measure_carried(item: Node) -> void:
+	var box: AABB = Globals.collision_aabb(item, Transform3D.IDENTITY)
+	_carry_center = box.get_center()
+	_carry_half = box.size * 0.5
+
+
+## Local pose of the carried body under the player (see carry_mount), from the eye the owner's client
+## replicated (camera_pivot, moved by _apply_eye): a character made shorter in the creator looks from
+## lower down, and a load held at a fixed height had the camera inside it (playtest 2026-11-29).
+func _carry_mount_transform() -> Transform3D:
+	return carry_mount(player.carry_mount_offset, player.camera_pivot.position.y,
+			player.camera_pivot_rest.y, _carry_basis, _carry_center, _carry_half)
+
+
+## Local pose of a carried body under its player: rotated by [param basis] about its collision centre
+## [param center], that centre on [param offset] -- whose height follows the eye: [param eye_y] against
+## the rest eye [param rest_eye_y] of the base body (taken within the creator's stature range, so a VR
+## head ducking does not drag the load down) -- and lowered further when the rotated box (half size
+## [param half]) would rise closer than CARRY_EYE_CLEARANCE_M to the eye. Never into the ground.
+static func carry_mount(offset: Vector3, eye_y: float, rest_eye_y: float, basis: Basis, center: Vector3,
+		half: Vector3) -> Transform3D:
+	var eye: float = clampf(eye_y, rest_eye_y * HumanMacros.MIN_STATURE, rest_eye_y * HumanMacros.MAX_STATURE)
+	var at: Vector3 = offset
+	if rest_eye_y > 0.0:
+		at.y = offset.y * eye / rest_eye_y
+	# Half height of the box once rotated: its three axes' vertical reach.
+	var half_up: float = absf(basis.x.y) * half.x + absf(basis.y.y) * half.y + absf(basis.z.y) * half.z
+	at.y = maxf(minf(at.y, eye - CARRY_EYE_CLEARANCE_M - half_up), half_up)
+	return Transform3D(basis, at - basis * center)
 
 ## Drain the dialog queue: release the OLDEST pending line every _DIALOG_LINE_INTERVAL seconds, then
 ## clear the bubble with a single null once nothing is left to say.
@@ -2734,6 +3451,77 @@ func _server_update_dialog(delta: float) -> void:
 	_dialog_active = true
 	_dialog_timer = _DIALOG_LINE_INTERVAL
 
+## Seconds since the last line this player said, for the anti-spam gap (SayMessage.MIN_INTERVAL).
+var _say_since_last: float = 1000.0
+
+## Server: a line said by this body, a player's (SAY channel) or an NPC's (AI). It goes into the dialog
+## queue, so it is paced, replicated (`conversation`) and shown the same way for both. SayMessage.check
+## decides; a rejected line is not queued and its speaker is told why ([method _server_say_rejected]).
+func _server_say(raw: String) -> void:
+	var error := SayMessage.check(raw, _say_since_last, _dialog_queue.size(), player.is_npc)
+	if error != "":
+		_server_say_rejected(error)
+		return
+	_say_since_last = 0.0
+	_dialog_queue.append(SayMessage.sanitize(raw))
+
+## Tell the speaker its line was rejected so it can try again: the reason travels as the `say_rejected`
+## property of the speaker's GORC object, for a player and for an NPC alike (whoever controls the body
+## reads it there). An NPC's is also logged on the server, since nobody may be reading the property yet.
+func _server_say_rejected(error: String) -> void:
+	if player.is_npc:
+		push_warning("NPC %s: line rejected (%s)" % [player.name, error])
+	# Numbered: the same reason twice in a row must still be a NEW value on the replicated field.
+	_say_reject_count += 1
+	player.server_send_properties_to_client({"say_rejected": "%s:%d" % [error, _say_reject_count]})
+
+## Rejections sent so far, see _server_say_rejected.
+var _say_reject_count: int = 0
+
+## Farthest (m) the replicated eye may sit from the camera pivot's rest: a crouch or a lean is well
+## inside, a client asking for an eye beside the crate it wants is not.
+const EYE_MAX_OFFSET_M := 1.2
+
+## Server: put the camera pivot where the owner's eye is (the "eye" property: its body-local offset,
+## moved by the head camera), so the look ray deciding the carry prompt and the grab starts from the same
+## place as the one the owner aims with. Kept within EYE_MAX_OFFSET_M of the rest.
+## The client asks for a new look: decoded and made canonical here (anything that is not a valid,
+## adult look is refused), then replicated as the player's `appearance` -- to everyone near, and to
+## persistence, which gives it back on the next spawn. At most one every APPEARANCE_INTERVAL_MS.
+func _set_appearance(text: String) -> void:
+	var look: CharacterAppearance = CharacterAppearance.decode(text)
+	if look == null:
+		push_warning("[Look] %s sent an appearance that is not a valid look: refused" % player.client_uuid)
+		return
+	var wait_ms: int = _appearance_sent_ms + APPEARANCE_INTERVAL_MS - Time.get_ticks_msec()
+	if wait_ms > 0:
+		var first: bool = _appearance_waiting == ""
+		_appearance_waiting = look.encode()
+		if first:
+			get_tree().create_timer(wait_ms / 1000.0).timeout.connect(_send_waiting_appearance)
+		return
+	_send_appearance(look.encode())
+
+
+func _send_waiting_appearance() -> void:
+	if _appearance_waiting != "" and is_instance_valid(player):
+		var text: String = _appearance_waiting
+		_appearance_waiting = ""
+		_send_appearance(text)
+
+
+func _send_appearance(canonical: String) -> void:
+	_appearance_sent_ms = Time.get_ticks_msec()
+	player.server_send_properties_to_client({"appearance": canonical})
+
+
+func _apply_eye(eye: Variant) -> void:
+	if not (eye is Dictionary):
+		return
+	var e := Vector3(float(eye.get("x", 0.0)), float(eye.get("y", 0.0)), float(eye.get("z", 0.0)))
+	var rest: Vector3 = player.camera_pivot_rest
+	player.camera_pivot.position = rest + (e - rest).limit_length(EYE_MAX_OFFSET_M)
+
 ## Server-authoritative carry prompt: the server (which owns the collisions) decides what E
 ## will do from the player's replicated aim, and replicates "carry"/"drop"/"" to the owner —
 ## the client just displays it. Throttled so it's cheap (one ray per player, not per object).
@@ -2746,6 +3534,22 @@ func _server_update_carry_prompt(delta: float) -> void:
 	if state != player._carry_prompt:
 		player._carry_prompt = state
 		player.server_send_properties_to_client({"carry_prompt": state})
+
+## The shelf a drop would snap onto, by the placement of the last physics tick; null when none.
+func _shelf_of_drop() -> Variant:
+	if not _place.has("position"):
+		return null
+	return _place["shelf"] if _place.get("shelf") != null else _shelf_for_drop(_place["position"])
+
+
+## Whether [param shelf] is a warehouse's that refuses what the player holds (WarehouseDelivery.refuses).
+## Never a storekeeper: what they carry was let through at the counter, and a crate they could put on no
+## shelf stayed in their arms (playtest 2026-11-19).
+func _warehouse_refuses(shelf: Variant) -> bool:
+	if not (shelf is Node) or player.hands_item == null or player.is_npc:
+		return false
+	return WarehouseDelivery.refuses(WarehouseDelivery.depot_uuid_of(shelf), player.hands_item.get("content"))
+
 
 ## What E would do right now (server side): if we hold something, "cargo" when the drop would load
 ## it onto a truck (it sticks), else "drop"; if our hands are empty, "carry" when we aim at a
@@ -2760,18 +3564,73 @@ func _compute_carry_prompt() -> String:
 		if _cargo_bed_for_drop(point) != null:
 			return "cargo"  # dropping here loads it into the bed (sticks)
 		if _place.get("shelf") != null:
+			if _warehouse_refuses(_place.get("shelf")):
+				return "shelf_full"  # a warehouse that buys no more of it: the HUD says why E does nothing
 			return "cargo"  # dropping here snaps it into a shelf slot (sticks)
 		return "drop"
-	if _stance != 0:
-		return ""  # standing only: no "pick up" prompt while crouched or prone
 	player.interact_ray.force_raycast_update()
 	var prop = player._aimed_carriable()
 	if prop != null and _component_locked(prop) and not _is_blocked_by_geometry(prop):
 		return "locked"  # a part of a running vehicle: the HUD says why it stays in
-	if prop != null and prop.has_method("interact") and prop.interact(player) \
-			and not _is_blocked_by_geometry(prop):
-		return "carry"
+	var grabbable: bool = prop != null and prop.has_method("interact") and prop.interact(player) \
+			and not _is_blocked_by_geometry(prop)
+	var tool: String = tool_prompt(prop is ToolProp, prop != null, grabbable, _stance == 0,
+			player.owns_mining_tool, player.mining_tool != null and player.mining_tool.is_equipped())
+	if tool != "":
+		return tool
+	return grab_prompt(grabbable, _stance == 0, prop is VehicleComponent)
+
+
+## The prompt for the mining tool, "" when it has nothing to say: "take" a tool aimed at (in reach,
+## standing), "tool_owned" when the player already has one, "drop_tool" with the tool out
+## ([param tool_out]) and nothing aimed at ([param aimed]).
+static func tool_prompt(is_tool: bool, aimed: bool, grabbable: bool, standing: bool, owns: bool,
+		tool_out: bool) -> String:
+	if is_tool:
+		if not grabbable or not standing:
+			return ""
+		return "tool_owned" if owns else "take"
+	if not aimed and owns and tool_out:
+		return "drop_tool"
 	return ""
+
+
+## SERVER: take the aimed tool into the player's kit: the prop is gone, the tool is out in their hands.
+## False (refused) when they already own one.
+func _server_take_tool(tool: Node) -> bool:
+	if player.owns_mining_tool:
+		return false
+	_server_delete_prop(tool, ToolProp.TYPE, str(tool.uuid))
+	player.server_set_owns_mining_tool(true)
+	print("[Tool] %s took a mining tool" % player.client_uuid)
+	return true
+
+
+## SERVER: put the tool down in front of the player — a ToolProp anyone may take — when it is out in
+## their hands. False when there is no tool out.
+func _server_drop_tool() -> bool:
+	if not player.owns_mining_tool or player.mining_tool == null or not player.mining_tool.is_equipped():
+		return false
+	var at := Marker3D.new()
+	player.add_child(at)
+	at.position = TOOL_DROP_AT
+	MarkerSpawn.spawn(load(ToolProp.SCENE_PATH), ToolProp.TYPE, at)
+	at.free()
+	player.server_set_owns_mining_tool(false)
+	print("[Tool] %s put a mining tool down" % player.client_uuid)
+	return true
+
+
+## The prompt for a prop in reach with empty hands: "carry" when it can be taken; "" when it cannot,
+## or while crouched or prone (a box is lifted standing) — except a vehicle part ("stand"): one is
+## fitted or taken out standing, and with no prompt at all a player crouched at a bay saw E do
+## nothing and never knew why.
+static func grab_prompt(grabbable: bool, standing: bool, is_part: bool) -> String:
+	if not grabbable:
+		return ""
+	if standing:
+		return "carry"
+	return "stand" if is_part else ""
 
 ## Which truck bed should swallow a crate dropped at this world point: any truck whose designer
 ## loading zone contains it. Same rule whether we stand in the bed or reach over from outside — the
@@ -2831,20 +3690,24 @@ func _catch_if_below_surface(area: Area3D) -> void:
 	if pdata == null:
 		return
 	var local_world: Vector3 = player.global_position - planet.global_position
-	if local_world.length_squared() < 1.0:
-		return
 	var planet_basis: Basis = planet.global_transform.basis
 	var local_body: Vector3 = planet_basis.inverse() * local_world
+	# The feet are the body's origin. Above the ground, in a cave, down a mine, in a cutting, or on the collision
+	# under a sharp crest: nothing fell through (SurfaceCatch.rescue_dist).
+	var surface_dist: float = SurfaceCatch.rescue_dist(player.get_world_3d().direct_space_state, planet, pdata,
+			local_body, local_body.length(), player.global_position, player._SURFACE_CATCH_MARGIN, [player.get_rid()])
+	if surface_dist < 0.0:
+		return
 	var dir: Vector3 = local_body.normalized()
-	var player_dist: float = local_body.length()
-	var surface_dist: float = pdata.crack_aware_surface_dist(dir)
-	if player_dist >= surface_dist - player._SURFACE_CATCH_MARGIN:
-		return  # at/near or above the surface — the collision handles it
-	# Under the RAW relief — but a cutting or a tunnel of a profiled line is
-	# ground carved away on purpose, and the body is standing on its floor.
-	# The dearer carved test only runs here, where the raw one has spoken.
-	surface_dist = pdata.carved_surface_dist(dir)
-	if player_dist >= surface_dist - player._SURFACE_CATCH_MARGIN:
+	# Fell through a village mine's rock (a block of a fallen layer pushed them through its floor): back on the
+	# mine's floor, not on the ground hundreds of metres above it.
+	var mine := MineSite.mine_near(player.global_position, _MINE_RESCUE_MARGIN_M)
+	if mine != null:
+		var floor_at := mine.floor_near_global(player.global_position, _MINE_RESCUE_LIFT_M)
+		print("[MineSite] %s: %s fell through the rock at %s, put back on the floor at %s"
+				% [mine.name, player.client_uuid, mine.to_local(player.global_position), mine.to_local(floor_at)])
+		player.global_position = floor_at
+		player.velocity = Vector3.ZERO
 		return
 	player.global_position = planet.global_position + planet_basis * (dir * surface_dist)
 	var up_world: Vector3 = (planet_basis * dir).normalized()
@@ -2864,6 +3727,11 @@ func teleport_to(destination: Node, local_pos: Vector3) -> void:
 		return
 	if not player.is_inside_tree() or not destination.is_inside_tree():
 		return
+	# Never moved with a seat still held: the body left the cab while the server kept riding its seat
+	# and the owner's client kept its walk locked on a seat that was gone -- no walking, no looking
+	# around, until they relogged (playtest 2026-11-17). A caller that wants the seat back at the
+	# arrival takes the player out itself first (Teleporter); whoever else gets here arrives standing.
+	unseat_in_place()
 	if player.get_parent() != destination:
 		player.npc_goal_keep_world(destination)
 		player.reparent(destination)
@@ -2875,11 +3743,215 @@ func teleport_to(destination: Node, local_pos: Vector3) -> void:
 	# You do not keep the speed you had before the jump: arriving with the run you were carrying sends
 	# you sliding off whatever you land on, and on a new body it does it before the ground exists.
 	player.velocity = Vector3.ZERO
+	cancel_scripted_motion()
 	rearm_ground_hold()
 	# BUG FIXED IN PASSING: this emitted on `self` (PlayerServer, a plain Node that does NOT declare
 	# hs_server_move) instead of on the body, so the teleport reparent was never replicated at all.
 	# Going through the body's single emitter removes the whole class of mistake.
 	player.emit_move()
+
+
+## Out of the seat it rides, WHERE IT IS: the seat, the pilot and the weight are released, the body is
+## solid again and everyone is told ("unseat"). No exit move and no door asked, unlike
+## Vehicle.server_exit: what follows moves the body (a teleport).
+##
+## Returns what [method reseat] needs to give the seat back ({"vehicle", "seat"}), empty when the
+## player was not seated. [param ends_ride] false when it will be given back within a few frames:
+## service-mission then hears nothing (a passenger transport is not over because its truck went through
+## a teleporter), and the body stays as the seat had it, without collision -- its vehicle lands on the
+## very spot it waits at, and a solid body there would be shoved out of it, or shove it.
+func unseat_in_place(ends_ride: bool = true) -> Dictionary:
+	var seat: Node = player._seat_node
+	if not is_instance_valid(seat) or not seat.has_method("vehicle"):
+		return {}
+	var vehicle: Node = seat.vehicle()
+	if vehicle == null or not vehicle.has_method("server_release_seat"):
+		return {}
+	var kept := {"vehicle": vehicle, "seat": VehicleNetKey.of(seat)}
+	vehicle.server_release_seat(player)
+	if ends_ride:
+		player.set_seated(false)  # server_release_seat leaves the body as the seat had it
+		MissionHeartbeat.on_player_dismounted(player.client_uuid)
+	_seat_count += 1
+	player.server_send_properties_to_client({"action": "unseat:%d" % _seat_count, "seat": ""})
+	return kept
+
+
+## Back in the seat [method unseat_in_place] took the player out of ([param kept], its answer), whatever
+## its door: they never left the cab of their own will. False when the seat cannot be had again (the
+## vehicle gone, the seat taken meanwhile, hands full): the ride is then over, and said so.
+func reseat(kept: Dictionary) -> bool:
+	var vehicle: Variant = kept.get("vehicle")  # untyped: it may have been freed since
+	var seated: bool = false
+	if is_instance_valid(vehicle) and vehicle.is_inside_tree() and not is_instance_valid(player._seat_node):
+		var seat: Node = vehicle.find_seat(str(kept.get("seat", "")))
+		if seat != null and seat.is_free():
+			vehicle.server_enter(player, str(kept["seat"]), true)
+			seated = is_instance_valid(player._seat_node)
+	if not seated:
+		player.set_seated(false)  # solid again: unseat_in_place left that to us
+		MissionHeartbeat.on_player_dismounted(player.client_uuid)
+		return false
+	_seat_count += 1
+	var role := "driver" if player._seat_node.is_driver_seat() else "passenger"
+	# The state and the event in ONE message, as boarding does ("enter_vehicle").
+	player.server_send_properties_to_client({"action": "seat:%s:%d" % [role, _seat_count], "seat": role})
+	return true
+
+
+## Walk the player back [param distance] m along the world direction [param dir] (flattened on the ground), at
+## RETREAT_SPEED, facing the way they look: MineSite sends the one who broke a layer down the gallery, away from its
+## falling blocks. Not seated, weightless, in bed nor in god mode. Shown on the owner's own body ("retreat:" event).
+func retreat(dir: Vector3, distance: float) -> void:
+	var frame := player.get_parent() as Node3D
+	if frame == null or distance <= 0.0 or player.piloting or player.floating or player.god_mode \
+			or is_instance_valid(player.lying_on):
+		return
+	var up: Vector3 = player.up_direction
+	var flat := dir - up * dir.dot(up)
+	if flat.length_squared() < 1.0e-6:
+		return
+	_retreat_dir_local = (frame.global_basis.inverse() * flat).normalized()
+	_retreat_frame = frame
+	_retreat_from = player.position
+	_retreat_left_m = distance
+	var now := Time.get_ticks_msec()
+	_retreat_deadline_ms = now + int(RETREAT_MAX_S * 1000.0)
+	_retreat_check_ms = now + int(RETREAT_STALL_S * 1000.0)
+	_retreat_count += 1
+	player.server_send_properties_to_client({"action": "retreat:on:%d" % _retreat_count})
+
+
+## The walk key that takes a body facing [param body_basis] along the world direction [param dir_world]: the
+## input_direction (x right, y back, as the owner's keys send it), unit length, or zero when it points up or down.
+static func retreat_input(body_basis: Basis, dir_world: Vector3) -> Vector2:
+	var local := body_basis.inverse() * dir_world
+	var key := Vector2(local.x, local.z)
+	return key.normalized() if key.length_squared() > 1.0e-6 else Vector2.ZERO
+
+
+## One tick of the walk back: done, blocked or moved to another frame ends it; else it holds the walk key.
+func _server_update_retreat() -> void:
+	var frame := player.get_parent() as Node3D
+	var now := Time.get_ticks_msec()
+	if frame == null or frame != _retreat_frame or now >= _retreat_deadline_ms or player.piloting or player.god_mode:
+		_end_retreat()
+		return
+	var gained: float = (player.position - _retreat_from).dot(_retreat_dir_local)
+	if gained >= _retreat_left_m:
+		_end_retreat()
+		return
+	if now >= _retreat_check_ms:
+		if gained < RETREAT_STALL_M:
+			_end_retreat()  # against a block, a truck or a wall: as far as it goes
+			return
+		_retreat_left_m -= gained
+		_retreat_from = player.position
+		_retreat_check_ms = now + int(RETREAT_STALL_S * 1000.0)
+	player.input_direction = retreat_input(player.global_basis, frame.global_basis * _retreat_dir_local)
+
+
+## The walk back is over: the owner's keys again (the last ones it sent: it only sends a change).
+func _end_retreat() -> void:
+	if _retreat_left_m <= 0.0:
+		return
+	_retreat_left_m = 0.0
+	_retreat_frame = null
+	var sent: Variant = player.input_from_server.get("input_direction")
+	player.input_direction = sent if sent is Vector2 and not player.piloting else Vector2.ZERO
+	player.server_send_properties_to_client({"action": "retreat:off:%d" % _retreat_count})
+
+
+## A step or vault stores an endpoint in the old frame. It must not resume
+## after a teleport or a switch to free flight and pull the player back there.
+func cancel_scripted_motion() -> void:
+	_end_retreat()
+	_stepping = false
+	_vaulting = false
+	_vault_cooldown = 0.0
+	player.is_jumping = false
+
+
+## Counter of the "ld:<reason>:<n>" events (ld_refuse): each one a value the client has never seen.
+var _ld_event_count: int = 0
+## This player's undo history in the level designers' sandbox (LdUndo), made on first use.
+var _ld_history: LdUndo = null
+
+
+## This player's undo history (LdActions): their own requests only, in memory.
+func ld_history() -> LdUndo:
+	if _ld_history == null:
+		_ld_history = LdUndo.new()
+	return _ld_history
+
+
+## A level-design action that passed the gates (server_action_received).
+func _ld_action(action: String, data: Dictionary) -> void:
+	match action:
+		"ld_teleport":
+			LdTravel.request(self, player)
+		"ld_goto", "ld_switch":
+			# Anyone visiting jumps around the block with the map, or presses a switch; the builders'
+			# actions come below.
+			var sandbox: LdSandbox = LdSandbox.of(player)
+			if sandbox == null:
+				ld_refuse("not_allowed")
+			else:
+				var why: String = LdActions._goto(player, sandbox, data) if action == "ld_goto" \
+						else LdActions.switch(player, sandbox, data)
+				if why != "":
+					ld_refuse(why)
+		_:
+			LdActions.run(self, player, action, data)
+
+
+## Tell the owner why a level-design request was refused ([param reason]: "seated", "unreachable",
+## "no_return", "not_allowed"), as an "ld:<reason>:<n>" event: PlayerClient shows it as a notice.
+func ld_refuse(reason: String) -> void:
+	_ld_event_count += 1
+	player.server_send_properties_to_client({"action": "ld:%s:%d" % [reason, _ld_event_count]})
+
+
+## God mode's landing (the middle mouse button by default): ends the flight on the ground right under
+## the player, on GodMode.landing_body. The ground's height is the body's own relief (crack_aware_surface_dist, as
+## _catch_if_below_surface reads it), and teleport_to re-arms the spawn's wait-for-the-ground net: the
+## server has usually built no collision that far from where the player took off. Open space: nothing.
+func _god_mode_land() -> void:
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	if player.god_mode and sandbox != null:
+		# In the level designers' sandbox: down onto the block's floor, straight under the body.
+		player.god_mode = false
+		player.server_send_properties_to_client({"god_mode": false})
+		teleport_to.call_deferred(sandbox, LdSandbox.landing_spot(sandbox.to_local(player.global_position)))
+		return
+	var body: Planet = GOD_MODE.landing_body(player)
+	if not player.god_mode or body == null:
+		return
+	var local: Vector3 = body.global_basis.inverse() * (player.global_position - body.global_position)
+	if local.length_squared() < 1.0:
+		return
+	var up: Vector3 = local.normalized()
+	var ground: float = body.planet_data.crack_aware_surface_dist(up)
+	player.god_mode = false
+	player.server_send_properties_to_client({"god_mode": false})
+	teleport_to.call_deferred(body, up * (ground + GOD_MODE.LAND_CLEARANCE))
+
+
+## Re-arm the ground hold when the body has just been moved straight under its planet from another frame
+## (a building, a vehicle): it stands on the open ground from now on, which the server may not have built
+## yet. A player stepped out of their home at a cold-booted village, the hold had let go 20 s after the
+## spawn (inside the home, on its floor), and the chunk under the home -- the heaviest of the village,
+## rebuilt for each of its 116 pads -- came a moment after they stepped onto it: they fell through the
+## planet (2026-11-29 local server log). With the ground there, the hold lets go on the same tick.
+func _watch_ground_on_reparent() -> void:
+	var parent: Node = player.get_parent()
+	var parent_id: int = parent.get_instance_id() if parent != null else 0
+	if parent_id == _last_parent_id:
+		return
+	var moved_in := _last_parent_id != 0 and parent is Planet
+	_last_parent_id = parent_id
+	if moved_in:
+		rearm_ground_hold()
 
 
 ## Put the "wait for the ground to exist" net back on watch (see [method _hold_until_ground]).

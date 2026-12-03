@@ -29,6 +29,7 @@ from export.planet import roads as roads_mod                      # noqa: E402
 from export.planet import biomes as biomes_mod                    # noqa: E402
 from export.planet import mountains as mountains_mod              # noqa: E402
 from export.planet import volcanoes as volcanoes_mod              # noqa: E402
+from export.planet import regions as regions_mod                  # noqa: E402
 from export.planet.dsmp_strings import StringTable                # noqa: E402
 import link_modifiers                                             # noqa: E402
 
@@ -281,6 +282,47 @@ class TestGeometry(unittest.TestCase):
             self.assertEqual(a[-1], b[0],
                              "consecutive pieces must share an identical vertex")
 
+    def test_partition_levels_children_hold_their_parent_s_stretch(self):
+        # Partitioned level by level, a line clipping a tile corner between two
+        # coarse samples went to the neighbour at n64 and to the corner tile's
+        # children at n128 (test_road_no_double_render on the real pack).
+        pts = mg.with_cumulative(
+            [(-39.7 + 0.37 * i, 24.6 + 0.23 * i + 0.4 * math.sin(i)) for i in range(60)], MPD)
+        nsides = [16, 32, 64, 128, 256]
+        levels = mg.partition_polyline_levels(nsides, pts)
+        total = pts[-1][2]
+        for nside in nsides:
+            span = sum(pc[-1][2] - pc[0][2] for v in levels[nside].values() for pc in v)
+            self.assertAlmostEqual(span, total, delta=total * 1e-9, msg="n%d" % nside)
+        for parent_nside in nsides[:-1]:
+            child = levels[parent_nside * 2]
+            for ipix, pieces in levels[parent_nside].items():
+                parent_span = sum(pc[-1][2] - pc[0][2] for pc in pieces)
+                child_span = sum(pc[-1][2] - pc[0][2]
+                                 for c in range(4) for pc in child.get(ipix * 4 + c, []))
+                self.assertAlmostEqual(child_span, parent_span, delta=1e-6,
+                                       msg="n%d p%d" % (parent_nside, ipix))
+            self.assertEqual({p >> 2 for p in child}, set(levels[parent_nside]),
+                             "no child tile without its parent")
+
+    def test_partition_levels_finest_is_the_plain_partition(self):
+        pts = mg.with_cumulative(
+            [(-39.7 + 0.02 * i, 24.6 + 0.01 * i) for i in range(150)], MPD)
+        self.assertEqual(mg.partition_polyline_levels([64, 128], pts)[128],
+                         mg.partition_polyline(128, pts))
+
+    def test_partition_levels_pieces_still_live_in_their_own_pixel(self):
+        # Every vertex but the cut ones (on the boundary) is inside the tile.
+        # (A segment's midpoint is not checked: a pixel's edge is curved in
+        # lon/lat, so a chord near it can stray out at any level.)
+        pts = mg.with_cumulative(
+            [(-39.7 + 0.05 * i, 24.6 + 0.03 * i) for i in range(120)], MPD)
+        for nside, tiles in mg.partition_polyline_levels([32, 64, 128], pts).items():
+            for ipix, pieces in tiles.items():
+                for pc in pieces:
+                    for p in pc[1:-1]:
+                        self.assertEqual(mg.pix_of(nside, p[0], p[1]), ipix, "n%d" % nside)
+
     def test_partition_single_pixel_is_untouched(self):
         pts = mg.with_cumulative([(10.0, 20.0), (10.001, 20.001)], MPD)
         parts = mg.partition_polyline(64, pts)
@@ -409,6 +451,25 @@ class TestStringTable(unittest.TestCase):
 # ── Road part builder ───────────────────────────────────────────────────
 
 class TestRoadPart(unittest.TestCase):
+
+    def _fingerprint(self, roads):
+        _levels, manifest = roads_mod.build_road_part(roads, 6_356_000.0, 1024, 13, StringTable(),
+                                                      verbose=False)
+        return manifest["fingerprint"]
+
+    def test_fingerprint_follows_the_roads(self):
+        """It re-keys the chunk cache (PlanetData.road_fingerprint): a moved road, another
+        surface, must change it; the same roads must not."""
+        road = {"centerline": [(10.0, 20.0), (10.05, 20.02), (10.1, 20.05)], "road_type": "road",
+                "surface": "asphalt", "max_slope_degrees": 8}
+        fp = self._fingerprint([road])
+        self.assertEqual(len(fp), 40)
+        self.assertEqual(fp, self._fingerprint([dict(road)]))
+        moved = dict(road, centerline=[(10.0, 20.0), (10.05, 20.03), (10.1, 20.05)])
+        self.assertNotEqual(fp, self._fingerprint([moved]))
+        self.assertNotEqual(fp, self._fingerprint([dict(road, surface="gravel")]))
+        self.assertNotEqual(fp, self._fingerprint([road, dict(road, centerline=[
+            (11.0, 21.0), (11.1, 21.1)])]))
 
     def test_half_width_matches_gdscript_rules(self):
         self.assertEqual(roads_mod.half_width_m({"width": 6.0}), 3.0)
@@ -626,15 +687,99 @@ class TestPopulatePart(unittest.TestCase):
                  {"ring": small, "biome_type": "regolith-sand", "biome_index": 101,
                   "priority": p_small, "props": {}}],
                 3467000.0, 64, 64, table, verbose=False)
-            _n, tiles = levels[-1]
-            for _ipix, payload in tiles:
-                recs = _records_of(payload)
+            nside, tiles = levels[-1]
+            for ipix, _payload in tiles:
+                recs = biomes_mod.flatten_tile(levels, nside, ipix)
                 if len(recs) == 2:
-                    return [r[1] for r in recs]
+                    return [struct.unpack_from("<i", r, 4)[0] for _rank, r in recs]
             self.fail("no tile holds both zones")
         self.assertEqual(order(200, 100), [105, 101], "higher priority first")
         self.assertEqual(order(100, 200), [101, 105])
         self.assertEqual(order(0, 0), [101, 105], "equal priority: smaller area first")
+
+    def _first_match(self, levels, nside, lon, lat):
+        """biome_index of the zone the runtime picks at (lon, lat), or None."""
+        ipix = mg.pix_of(nside, lon, lat)
+        for _rank, rec in biomes_mod.flatten_tile(levels, nside, ipix):
+            _sid, cov, nprops, bidx, nverts, _r = struct.unpack_from("<HBBiHH", rec, 0)
+            if cov == dsmp.COVERAGE_FULL:
+                return bidx
+            if cov == dsmp.COVERAGE_PARTIAL:
+                base = 12 + 8 * nprops
+                ring = [(struct.unpack_from("<i", rec, base + 8 * k)[0] * 1e-7,
+                         struct.unpack_from("<i", rec, base + 8 * k + 4)[0] * 1e-7)
+                        for k in range(nverts)]
+                if mg.point_in_ring(lon, lat, ring):
+                    return bidx
+        return None
+
+    def test_full_zones_are_inherited_not_repeated(self):
+        """A FULL tile's descendants carry nothing for that zone."""
+        levels, manifest = biomes_mod.build_populate_part(
+            [{"ring": self.SQUARE, "biome_type": "x", "biome_index": 1, "props": {}}],
+            3467000.0, 64, 64, StringTable(), verbose=False)
+        self.assertTrue(manifest["full_inherit"])
+        counts = manifest["counts"]
+        self.assertGreater(sum(counts["inherited_per_level"].values()), 0)
+        by_level = {ns: dict(tiles) for ns, tiles in levels}
+        for ns, tiles in levels:
+            for ipix, payload in tiles:
+                for rec in biomes_mod.split_records(payload):
+                    if rec[2] != dsmp.COVERAGE_FULL:
+                        continue
+                    child = ns * 2
+                    while child in by_level:
+                        sh = 2 * ((child // ns).bit_length() - 1)
+                        for c in range(ipix << sh, (ipix + 1) << sh):
+                            self.assertNotIn(c, by_level[child],
+                                             "n%d/%d is under a FULL tile" % (child, c))
+                        child *= 2
+
+    def test_inheritance_answers_like_the_flat_export(self):
+        """First match through ancestors == the pre-inheritance export's own tile."""
+        zones = [
+            {"ring": [(-60.0, 0.0), (0.0, 0.0), (0.0, 50.0), (-60.0, 50.0)],
+             "biome_type": "plain", "biome_index": 1, "priority": 0, "props": {}},
+            {"ring": [(-40.0, 10.0), (-20.0, 10.0), (-20.0, 30.0), (-40.0, 30.0)],
+             "biome_type": "sand", "biome_index": 2, "priority": 200, "props": {}},
+            {"ring": [(-35.0, 15.0), (-25.0, 15.0), (-25.0, 22.0), (-35.0, 22.0)],
+             "biome_type": "plateau", "biome_index": 3, "priority": 100, "props": {}},
+            {"ring": [(-10.0, 40.0), (20.0, 40.0), (5.0, 62.0), (-12.0, 55.0)],
+             "biome_type": "ice", "biome_index": 4, "priority": 0, "props": {}},
+        ]
+        new, _m = biomes_mod.build_populate_part(
+            zones, 3467000.0, 32, 32, StringTable(), verbose=False)
+        flat, m_flat = biomes_mod.build_populate_part(
+            zones, 3467000.0, 32, 32, StringTable(), verbose=False, full_inherit=False)
+        self.assertFalse(m_flat["full_inherit"])
+        flat_only = [(ns, tiles) for ns, tiles in flat]
+        import random
+        rnd = random.Random(7)
+        for nside in (4, 8, 16, 32):
+            only_this = [(ns, t) for ns, t in flat_only if ns == nside]
+            for _ in range(1500):
+                lon, lat = rnd.uniform(-70.0, 30.0), rnd.uniform(-5.0, 65.0)
+                self.assertEqual(self._first_match(new, nside, lon, lat),
+                                 self._first_match(only_this, nside, lon, lat),
+                                 "(%.3f, %.3f) at n%d" % (lon, lat, nside))
+        new_n32 = sum(len(t) for ns, t in new if ns == 32)
+        flat_n32 = sum(len(t) for ns, t in flat if ns == 32)
+        self.assertLess(new_n32, flat_n32, "the interior tiles are gone at the finest level")
+
+    def test_rank_follows_the_overlap_order(self):
+        zones = [{"ring": self.SQUARE, "biome_type": "a", "biome_index": 1, "priority": 0,
+                  "props": {}},
+                 {"ring": [(-38.0, 25.0), (-36.0, 25.0), (-36.0, 27.0), (-38.0, 27.0)],
+                  "biome_type": "b", "biome_index": 2, "priority": 50, "props": {}}]
+        levels, _m = biomes_mod.build_populate_part(zones, 3467000.0, 16, 16,
+                                                    StringTable(), verbose=False)
+        ranks = {}
+        for _ns, tiles in levels:
+            for _ipix, payload in tiles:
+                for rec in biomes_mod.split_records(payload):
+                    ranks.setdefault(struct.unpack_from("<i", rec, 4)[0], set()).add(
+                        int.from_bytes(rec[10:12], "little"))
+        self.assertEqual(ranks, {2: {0}, 1: {1}}, "higher priority ranks first")
 
     def test_deterministic_fingerprint(self):
         zone = {"ring": self.SQUARE, "biome_type": "x", "biome_index": 1, "props": {"a": 1}}
@@ -644,6 +789,43 @@ class TestPopulatePart(unittest.TestCase):
         zone2 = dict(zone, props={"a": 2})
         _l3, m3 = biomes_mod.build_populate_part([zone2], 3467000.0, 16, 16, StringTable(), verbose=False)
         self.assertNotEqual(m1["fingerprint"], m3["fingerprint"])
+
+
+# ── Named regions (export_poi.py) ───────────────────────────────────────
+
+class TestRegions(unittest.TestCase):
+    """The `region` layer goes to <planet>_poi.json, not into the pack."""
+
+    def test_outer_rings_drop_holes_and_the_closing_vertex(self):
+        poly = {"type": "Polygon", "coordinates": [
+            [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]],
+            [[2, 2], [3, 2], [3, 3], [2, 2]]]}
+        self.assertEqual(regions_mod.outer_rings(poly),
+                         [[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]])
+        multi = {"type": "MultiPolygon", "coordinates": [
+            [[[0, 0], [1, 0], [1, 1], [0, 0]]], [[[5, 5], [6, 5], [6, 6], [5, 5]]]]}
+        self.assertEqual(len(regions_mod.outer_rings(multi)), 2)
+        self.assertEqual(regions_mod.outer_rings({"type": "Point", "coordinates": [0, 0]}), [])
+
+    def test_build_regions_sorts_smallest_first_and_drops_the_nameless(self):
+        big = [(0.0, 0.0), (20.0, 0.0), (20.0, 20.0), (0.0, 20.0)]
+        small = [(5.0, 5.0), (6.0, 5.0), (6.0, 6.0), (5.0, 6.0)]
+        out = regions_mod.build_regions([
+            {"name": "Big Planitia", "rings": [big]},
+            {"name": "  ", "rings": [small]},
+            {"name": "Small Planum", "rings": [small]},
+            {"name": "Degenerate", "rings": [[(0.0, 0.0), (1.0, 1.0)]]},
+        ])
+        self.assertEqual([r["name"] for r in out], ["Small Planum", "Big Planitia"])
+        self.assertEqual(out[1]["bbox"], [0.0, 0.0, 20.0, 20.0])
+        self.assertNotIn("_area", out[0])
+
+    def test_outlines_are_simplified(self):
+        # A wiggly edge well under the tolerance collapses to the square's corners.
+        ring = [(0.0, 0.0)] + [(x * 0.1, 0.001 * (x % 2)) for x in range(1, 100)] \
+            + [(10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+        out = regions_mod.build_regions([{"name": "R", "rings": [ring]}])
+        self.assertLessEqual(len(out[0]["rings"][0]), 5)
 
 
 # ── Mountains ───────────────────────────────────────────────────────────
@@ -1001,6 +1183,24 @@ class TestLinker(unittest.TestCase):
         after = hashlib.sha256(open(p, "rb").read()).hexdigest()
         self.assertEqual(before, after, "link(explode(pack)) == pack")
 
+    def test_explode_brings_back_an_empty_family(self):
+        # tarsis_3 has a fumarole part with no fumarole in it: no tile names it, yet it is
+        # in the manifest, and without it the relinked pack was no longer byte-identical —
+        # which is what the parts kept on the server (publish_remote.pull) rely on.
+        self._write_roads()
+        m = self._base_manifest("fumarole")
+        m["counts"] = {"features": 0, "records_per_level": {"1": 0, "64": 0}}
+        dsmp.write_part(link_modifiers.part_path(self.planet, "fumarole", self.export_dir),
+                        dsmp.KIND_FUMAROLE, [(1, []), (64, [])], m)
+        p = link_modifiers.link(self.planet, self.export_dir, verbose=False)
+        before = open(p, "rb").read()
+        for f in os.listdir(self.parts):
+            os.remove(os.path.join(self.parts, f))
+        link_modifiers.explode(self.planet, self.export_dir, verbose=False)
+        self.assertTrue(os.path.exists(os.path.join(self.parts, "fumaroles.dsmpart")))
+        link_modifiers.link(self.planet, self.export_dir, verbose=False)
+        self.assertEqual(open(p, "rb").read(), before)
+
     def test_link_rejects_shallow_road_level(self):
         # A road baked shallower than the quadtree would make deep chunks share
         # an ancestor tile — the doubling bug.
@@ -1253,7 +1453,7 @@ class TestVolcanoParts(unittest.TestCase):
         f = volcanoes_mod.resolve_volcano(volcano["props"])
         self.assertAlmostEqual(br["tilt_m"], f["crater_depth_m"] - f["lake_fill_m"]
                                - volcanoes_mod.RIM_FREEBOARD_M, places=6)
-        self.assertAlmostEqual(br["fz"], 1.0, places=6, msg="east at lon 0 = +z")
+        self.assertAlmostEqual(br["fz"], -1.0, places=6, msg="east at lon 0 = -z")
         f.update(br)
         lake = f["height_m"] - f["crater_depth_m"] + f["lake_fill_m"]
         self.assertAlmostEqual(volcanoes_mod.rim_height(f, 1.0), lake + volcanoes_mod.RIM_FREEBOARD_M,
@@ -1297,6 +1497,79 @@ class TestVolcanoParts(unittest.TestCase):
                                            volcanoes_mod.GAS_PRESETS["steam"]["density"], places=3)
         self.assertIn(dsmp.COVERAGE_POINT, kinds)
         self.assertTrue(kinds & {dsmp.COVERAGE_FULL, dsmp.COVERAGE_PARTIAL})
+
+
+class TestPublishGuard(TestLinker):
+    """A pack that lost families of the team's is never published (link_modifiers._publish_guard).
+
+    2026-11-25: the pull of the team's parts failed (wrong server settings), the roads export
+    linked a roads-only tarsis_3 pack and handed it to the publication — which only failed on a
+    typo of the server's python. Published, it would have wiped every mountain, region and
+    volcano of the planet off the tile service."""
+
+    def setUp(self):
+        super().setUp()
+        self._env = {k: os.environ.get(k) for k in ("DS_EXPORT_DIR", "DS_PUBLISH_SSH")}
+        os.environ["DS_EXPORT_DIR"] = self.export_dir   # the guard only runs in the export dir
+        os.environ["DS_PUBLISH_SSH"] = ""                # and nothing is ever sent
+
+    def tearDown(self):
+        for k, v in self._env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        super().tearDown()
+
+    def _team(self):
+        p = os.path.join(self.chunks, link_modifiers.TEAM_PARTS_FILE)
+        with open(p) as fh:
+            return set(json.load(fh))
+
+    def _published_before(self):
+        with open(os.path.join(self.chunks, ".published.json"), "w") as fh:
+            json.dump({"terrainmodifier.pack": {"body": "testplanet.mod", "version": "x"}}, fh)
+
+    def test_a_first_publication_records_the_families(self):
+        self._write_roads()
+        self._write_craters()
+        link_modifiers.link(self.planet, self.export_dir, verbose=False)
+        self.assertEqual(self._team(), {"road", "crater"})
+
+    def test_a_pack_missing_a_team_family_is_refused(self):
+        self._write_roads()
+        self._write_craters()
+        link_modifiers.link(self.planet, self.export_dir, verbose=False)
+        os.remove(link_modifiers.part_path(self.planet, "crater", self.export_dir))
+        with self.assertRaises(link_modifiers.PublishRefused) as ctx:
+            link_modifiers.link(self.planet, self.export_dir, verbose=False)
+        self.assertIn("crater", str(ctx.exception))
+
+    def test_published_before_but_never_pulled_is_refused(self):
+        self._published_before()
+        self._write_roads()
+        with self.assertRaises(link_modifiers.PublishRefused):
+            link_modifiers.link(self.planet, self.export_dir, verbose=False)
+
+    def test_explode_notes_the_team_s_families_then_an_export_on_top_passes(self):
+        self._published_before()
+        self._write_roads()
+        self._write_craters()
+        link_modifiers.link(self.planet, self.export_dir, verbose=False, publish=False)
+        for name in os.listdir(self.parts):
+            os.remove(os.path.join(self.parts, name))
+        link_modifiers.explode(self.planet, self.export_dir, verbose=False)   # = the pull
+        self.assertEqual(self._team(), {"road", "crater"})
+        self._write_roads(width=8.0)                                         # the new export
+        link_modifiers.link(self.planet, self.export_dir, verbose=False)
+
+    def test_outside_the_export_dir_nothing_is_checked(self):
+        elsewhere = tempfile.mkdtemp(prefix="elsewhere_")
+        self.addCleanup(shutil.rmtree, elsewhere, True)
+        os.environ["DS_EXPORT_DIR"] = elsewhere
+        self._published_before()
+        self._write_roads()
+        link_modifiers.link(self.planet, self.export_dir, verbose=False)
 
 
 if __name__ == "__main__":

@@ -1,8 +1,19 @@
 class_name StarMap
 extends CanvasLayer
 
-## Full-screen chart of the system: every celestial body as a plain coloured sphere, its orbit as a
-## ring, and its current spin shown by a tilted axis with a meridian marker.
+## The chart named a place for a point of interest being created (see [method begin_poi_place]):
+## `place` carries `system`, `scene` and `position` in game units — the shape PlayerLocation
+## answers with, and the shape the inventory service stores. The mode stays on until cancelled, so
+## a player who missed their click simply clicks again.
+signal poi_placed(place: Dictionary)
+## The chart's face shows ([param open]) or goes: on every [method open] and [method close]. The layer
+## itself never hides — hosted in the DataPad only the face comes and goes — so visibility_changed
+## says nothing of it.
+signal open_changed(open: bool)
+
+## Chart of the system: every celestial body as a plain coloured sphere, its orbit as a ring, and its
+## current spin shown by a tilted axis with a meridian marker. Drawn on its own face (a Control): the
+## whole screen on this layer by itself, or the DataPad's NAVIGATION tab once hosted ([method host_in]).
 ##
 ## It renders its OWN world (the SubViewport owns a World3D), so none of the real terrain, chunks or
 ## atmospheres are drawn here — a body is a sphere and nothing else.
@@ -102,18 +113,21 @@ const AMBIENT_CLOSE_RATIO: float = 0.35
 ## all of its towns, which only exist while it is elected. Measured by the user: it starts at a zoom of
 ## 0.07 and not before, and 0.085 is exactly where the threshold sits.
 const POI_BODY_KEEP: float = 0.75
-## How high above your own feet the chart settles when you ask it to show you where you are, in metres.
+## How high above a PLACE (a station, a town's extent) the chart settles when it frames one, in metres.
 ##
-## An absolute height, where a town gets a proportional one, and the difference is what each is for. A
-## town is a place on a map and wants its surroundings in frame; YOU are a person standing somewhere,
-## and the useful view is the one that shows the ground you are actually on.
-##
-## Seven km, not the five hundred metres this began at. The screen holds about 1.53 times the height, so
-## five hundred metres framed 765 m of ground — NARROWER THAN THE VILLAGE it was meant to be showing,
+## An absolute height, where a town gets a proportional one. Seven km, not the five hundred metres this
+## began at (it framed YOU too, then: see PLAYER_FOCUS_ALTITUDE_M). The screen holds about 1.53 times
+## the height, so five hundred metres framed 765 m of ground — NARROWER THAN THE VILLAGE it was meant to be showing,
 ## whose own extent the chart reports as a kilometre. Seven km holds some eleven, which puts a
 ## settlement in its surroundings, and it is also where the ground is drawn at the finest level Tarsis
 ## III publishes: 198 m per sample, so the extra height costs no detail at all.
-const PLAYER_FOCUS_ALTITUDE_M: float = 7000.0
+const PLACE_FOCUS_ALTITUDE_M: float = 7000.0
+## The height (m) a single MACHINE is shown from (a repair's, focus_machine): close enough to tell it
+## from the machine beside it -- some 140 m of ground across the screen.
+const MACHINE_FOCUS_ALTITUDE_M: float = 90.0
+## How high above YOUR feet "Moi" (and opening the chart) frames you: 150 m, the village's buildings and
+## dispensers read one by one (playtest 2026-10-19) -- the chart now goes down to the metre.
+const PLAYER_FOCUS_ALTITUDE_M: float = 150.0
 ## The right stick pushed all the way turns the view like a drag of this many pixels a second.
 const STICK_ORBIT_PX_PER_S: float = 600.0
 ## Two presses of A this close together are the pad's double click (travel to what is selected).
@@ -122,8 +136,9 @@ const DOUBLE_PRESS_MS: int = 400
 const LAYER: int = 10
 ## The info panel's place from the right edge, before any inset (set_right_inset).
 const INFO_PANEL_X: float = -360.0
-## The help line's distance from the bottom of the screen.
-const HELP_MARGIN_PX: float = 16.0
+## The Moi / Reset buttons under the search box: their height (px) and their text's size.
+const BUTTON_HEIGHT: float = 40.0
+const BUTTON_FONT_SIZE: int = 22
 ## How nearly on a station's vertical the camera must stand to turn about it, as the cosine of the
 ## angle at the world's centre: two degrees. Going to a station puts the camera on that vertical and
 ## following keeps it there; this only tells that apart from a station selected from elsewhere.
@@ -162,6 +177,9 @@ const STATION_VISIBLE_RADII: float = 16.0
 ## to stop a DISTANT body vanishing, drew it a single pixel across as soon as you came close. The stem
 ## was visible and the marker at its foot was not.
 const PLAYER_MARKER: float = 0.0045
+## The marker's true size (m): close to the ground it is drawn as big as you are, no smaller -- at two
+## metres up, the share of the distance alone drew it nine millimetres across.
+const PLAYER_TRUE_SPAN_M: float = 0.6
 ## Length of the "you" stem, as a fraction of the distance from the camera to the MARKER — so it stays the
 ## same size on screen whatever the zoom, exactly like the labels. Once a fraction of the view (the
 ## distance to the body's CENTRE): 376 km of stem over a station 87 km from the camera, which put its tip,
@@ -173,6 +191,9 @@ const PLAYER_PICK_PX: float = 12.0
 ## How far you must have gone since the chart was closed, as a share of the ground its view spanned, for it
 ## to reopen on you rather than where it was (see _moved_since_closed).
 const MOVED_FRACTION: float = 0.25
+## Under this height over the ground (metres) the view turns with the body even with nothing selected,
+## as it does for a selected place: from there down, the planet's spin slid the ground out from under you.
+const GROUND_FOLLOW_M: float = 6.5e6
 ## Your marker is drawn after everything else on the chart (see _rebuild): the highest priority there is.
 const PLAYER_RENDER_PRIORITY: int = Material.RENDER_PRIORITY_MAX
 ## Where orbit rings fade out, in view units.
@@ -185,12 +206,12 @@ const PLAYER_RENDER_PRIORITY: int = Material.RENDER_PRIORITY_MAX
 ## A first pass faded them from 50 units down to 5 and that was far too eager — five to fifty units is
 ## the range you spend most of your time in, looking at a planet and its neighbours, and the rings went
 ## out while they were still the whole point of the picture.
+## How high the roads and canyons float over the ground once close to it: a share of the gap, and a floor
+## in metres (see _refresh_ground).
+const LINE_LIFT_PER_GAP: float = 0.02
+const LINE_LIFT_MIN_M: float = 0.05
 const ORBIT_FADE_FULL: float = 2.0
 const ORBIT_FADE_NONE: float = 0.15
-## What the far plane must always reach, in units, however close the camera gets: enough to keep a
-## body's own moons and their rings inside the frustum, since those are exactly what stays drawn when
-## everything else has faded.
-const LOCAL_REACH: float = 5.0
 ## Where the star is DRAWN once it would otherwise fall outside the frustum, as a multiple of the view.
 ##
 ## The star is the one thing that must never leave the chart: it is what the whole system is arranged
@@ -242,12 +263,23 @@ const NAME_LIFT: float = 1.25
 ## key, which is always a scene basename.
 const STAR_KEY: String = "__star__"
 const PLAYER_KEY: String = "__player__"
+## SandBox's journey since its orbit was set going (StarMapVoyage): the covered stretch of its ring, in
+## the brand yellow so it reads over every other curve, and how often the stretch is drawn again (it
+## grows 35 km a second, nothing a chart can show frame by frame).
+const VOYAGE_COLOR := Color(1.0, 0.729, 0.031)
+const VOYAGE_REBUILD_S: float = 10.0
+## The departure caption: above its dot, and a little smaller than a body's name.
+const VOYAGE_LABEL_PIXEL: float = 0.0004
+const VOYAGE_DOT_PIXEL: float = 0.001
+const VOYAGE_LABEL_OFFSET := Vector2(0.0, 70.0)
 ## The starry sky, generated rather than painted. The menu artwork it replaces had to be dimmed to 18%
 ## before the orbit rings could be read over its nebulae, and it still sat flat behind the view — it was
 ## a wallpaper. This is the SAME generator the game's own sky uses
 ## (scenes/_universe/environment/sky.gdshader), so a constellation learnt here is the one overhead, and being a
 ## function of view DIRECTION the stars stay fixed in space while the chart orbits past them.
 const BACKDROP_SHADER := preload("res://assets/shaders/starfield_sky.gdshader")
+## The weather over the ground (isobars, wind, highs and lows), while the weather debug option is on.
+const WEATHER_LAYER := preload("res://scenes/ui/star_map/star_map_weather.gd")
 ## Overall star brightness. The sky has to read as deep space without ever reaching the value of an
 ## orbit ring (see ORBIT_MIN_VALUE), which is what the artwork could not do.
 const BACKDROP_BRIGHTNESS: float = 0.85
@@ -266,6 +298,24 @@ const NIGHT_LEVEL: float = 0.28
 const DAY_ENERGY: float = 1.35
 
 var _viewport: SubViewport
+## The chart's face: the 3D view and every panel over it. Hosted, it lives in the DataPad's tab.
+## Where the chart's face is built when it enters the tree (null: under the chart itself). The player's chart
+## is built in the DataPad's NAVIGATION slot, out of the tree until the tablet first opens: built under the
+## chart, then moved there (host_in), it entered and left the tree -- 145 ms of the frame the player appeared
+## in (2026-11-28). Set before the chart enters the tree.
+var build_in: Control = null
+## The flat materials the warm-up compiled (warm_surfaces), kept so their shaders stay.
+static var _warm_materials: Array = []
+var _surface: Control = null
+## The mouse is on the face. Hosted in the DataPad, the face is drawn on the wrist's screen and only
+## hears the mouse while the cursor is on that screen: off it, its mouse stays where it last was, and
+## the readout went on writing that longitude with the cursor off the chart (playtest 2026-10-15).
+var _mouse_on_face: bool = false
+var _hosted: bool = false
+## The chart reads its keys and the pad (zoom keys, stick, triggers, Tab, key gestures). Off while it is
+## shown on a screen in the world -- the truck's (RearCamera.switchable): those are the driver's then,
+## and only the mouse events the crosshair pushes into its face reach it.
+var keys_live: bool = true
 var _world_root: Node3D
 var _camera: Camera3D
 ## The star's light. Held because _rebuild() empties the world and would otherwise destroy it: it is
@@ -274,13 +324,20 @@ var _sunlight: OmniLight3D = null
 ## The chart's own environment, kept because its ambient is DIMMED on approach — see
 ## [method _refresh_lighting].
 var _env: Environment = null
-## The controls, centred at the foot of the chart, named with the player's own keys (StarMapHelp).
-var _help: Label
-## The device the help line was last written for (InputDevice.Kind), -1 before the first time.
-var _help_kind: int = -1
+## How to drive the chart: the play hints of the "star_map" context, on the left, in the chart's own
+## layer (the player's panel would be under it). Each line goes once learnt, like everywhere else.
+var _hints: PlayHintsPanel
 ## One entry per body: {sphere, orbit, live, radius_m, spin_hours, tilt_deg}. `orbit` places it when
 ## it has elements; `live` when it does not (a moon, positioned by the network).
 var _bodies: Array[Dictionary] = []
+## SandBox's journey (_add_voyage): the measure, the body it follows, and what draws it. Null / -1 when
+## the body is not on the chart. The nodes live under _world_root and go with each rebuild.
+var _voyage: StarMapVoyage = null
+var _voyage_body: int = -1
+var _voyage_arc: MeshInstance3D = null
+var _voyage_dot: Label3D = null
+var _voyage_label: Label3D = null
+var _voyage_arc_at: float = -INF
 ## Where the camera is, what it follows, and how close it may get — plus the rules for all three.
 ## Split out so those rules can be exercised without a viewport; see [StarMapCamera].
 var _cam: StarMapCamera = StarMapCamera.new()
@@ -316,12 +373,35 @@ var _info_text: RichTextLabel = null
 ## The towns of whichever body is close enough to read. One layer, reused: only ever one body is being
 ## looked at, and loading nineteen sets of markers to draw one of them would be waste.
 var _poi_layer: StarMapPoiLayer = null
+## The points of interest of the SERVICE, as the cache holds them. Pushed to the layer, which draws
+## them, and read by the search index, which names them — the two must see the same list, so the
+## chart owns it rather than each asking the service on its own.
+var _service_pois: Array = []
 ## Index into _poi_layer.entries of the selected point of interest, or -1. Independent of the body
 ## focus: selecting a town does NOT move the camera, it only changes what the info panel describes.
 var _poi_focus: int = -1
 ## Key of the body whose towns are currently loaded, so that drifting onto another one clears the
 ## selection that belonged to the previous.
 var _poi_key: String = ""
+## Placement mode for a point of interest: the next click names a place instead of selecting
+## whatever it lands on. Stays on until [method end_poi_place], so a missed click is just a click.
+var _placing_poi: bool = false
+## The MISSION MARKER the player lays on the ground: {"body", "local"}, the shape a pin takes
+## (StarMapPins), empty until the right click's menu has laid one. It is the only thing that answers
+## the placement — the click does not, it only confirms what stands.
+var _mission_repere: Dictionary = {}
+## Its width in metres, 0 = a point. Starts at what the asking form said ([method begin_poi_place])
+## and the wheel is what moves it after that; it survives re-laying the marker, since the width is
+## about the place being made, not about one spot of it.
+var _mission_radius_m: float = 0.0
+## The circle drawn under the marker when it has a width. Built lazily, freed with the world on a
+## rebuild ([method _rebuild]) and built again with the next marker.
+var _mission_ring: MeshInstance3D = null
+## The marker's own line over the bottom of the chart: its width, and what the wheel and the click
+## do about it. Visible exactly while a marker stands.
+var _mission_notice: Label = null
+## When a message with a deadline stops being true, in ticks. Zero when the chart has nothing to say.
+var _notice_until_ms: int = 0
 ## The relief of the body being looked at — its tiles, their levels, their life cycle. ONE object,
 ## where there were seventeen fields and ten functions here.
 ##
@@ -329,11 +409,23 @@ var _poi_key: String = ""
 ## drift test and a staleness test, none of which owned the question "what should be on screen". The
 ## ground owns it now, and this file only tells it where the camera is.
 var _ground: StarMapGround = null
+## The METRES frame: a child of the body's sphere scaled from metres to its MESH_RADIUS units, where what
+## is placed in metres on the planet (the MapMarkers) is hung. And the one reading of the ground the
+## camera stops on: the chart's tiles as DRAWN, so a two-metre floor never stands below a facet.
+var _metres: Node3D = null
+var _marker_hover: int = -1  # the MapMarker the pointer is on (StarMapMarkers.pick), -1 for none
+var _markers: StarMapMarkers = null  # under _metres: what carries a MapMarker (buildings, dispensers, vehicles)
+var _drawn: DrawnGround = null
+## The guard measured this frame, for the direction it was measured in: asked a dozen times a frame, and
+## each answer is a ray cast on the drawn ground.
+var _guard_memo: Array = [-1, Vector3.ZERO, 0.0, -1]  # frame, direction, guard, body
 ## The ways drawn over that ground. Its own node, with its own file handle, so the ground knows nothing
 ## about roads and the roads know nothing about how a tile is built.
 var _roads: StarMapRoads = null
 ## The canyons, drawn the same way from the heights where the ground is too coarse to carry them.
 var _canyons: StarMapCanyons = null
+## The weather over that ground (star_map_weather.gd), drawn only while the weather debug option is on.
+var _weather: WEATHER_LAYER = null
 ## And what asks the service for the ground neither of them has yet. Not a node: it owns a worker
 ## thread and a queue, nothing in the scene.
 var _stream: StarMapStream = StarMapStream.new()
@@ -366,10 +458,17 @@ var _follow_dir: Vector3 = Vector3.ZERO
 ## WHICH place that was. Without it the difference is taken between two different towns, and the
 ## camera swings by the angle between them.
 var _follow_id: String = ""
+## The watched body's turn last frame, while the view rides the ground under it (see
+## [method _follow_ground]); [member _spin_body] is -1 while it does not.
+var _ground_spin: Basis = Basis.IDENTITY
+var _spin_body: int = -1
 ## The orbital plane, drawn as a grid, and the stalks that tie each body down to it.
 var _grid: EclipticGrid = null
 var _stalks: MeshInstance3D = null
 var _search: LineEdit = null
+## The mouse's press, drag and click, and the context menu (StarMapGestures). Built with the face.
+var _gestures: StarMapGestures = null
+var _pins: StarMapPins = null
 var _results: VBoxContainer = null
 ## Everything that can be reached by typing: the bodies, and every point of interest in the system.
 ## Built once per open — all nineteen point files together weigh eight kilobytes, so there is nothing
@@ -389,6 +488,9 @@ var _view_cone: StarMapViewCone = null
 var _cursor_readout: StarMapCursorReadout = null
 ## False until the chart is first opened: that first opening lands on you (see _open_on_player).
 var _opened_before: bool = false
+## Whether the bodies have been placed and turned (_dress_bodies) since they were last built (_rebuild):
+## until then each sphere stands at the origin, unturned, and a place framed through it is framed wrong.
+var _dressed: bool = false
 ## Where you were when the chart was last closed: the body you belonged to (null in open space) and your
 ## place in its own frame, in metres. Reopening after you have travelled comes back to you (see open).
 var _left_body: Planet = null
@@ -409,8 +511,26 @@ var _max_body_units: float = 1.0
 
 func _ready() -> void:
 	layer = LAYER
-	hide()
-	_build_ui()
+	if _surface == null:
+		_build_ui(build_in)
+	_offer_play_hints()
+
+
+## The chart's keys, for its own hints panel (_hints) while it is open. Select carries "twice: go
+## there"; the zoom lists the wheel's steps and the held keys or triggers, whichever the device has.
+func _offer_play_hints() -> void:
+	PlayHints.provide(self, &"star_map", [
+		PlayHints.row(&"star_map_select", "%%HINT_MAP_SELECT"),
+		PlayHints.row([&"star_map_zoom_step_in", &"star_map_zoom_step_out", &"star_map_zoom_in",
+				&"star_map_zoom_out"], "%%HINT_MAP_ZOOM"),
+		PlayHints.row([&"star_map_orbit", &"star_map_orbit_left", &"star_map_orbit_right",
+				&"star_map_orbit_up", &"star_map_orbit_down"], "%%HINT_MAP_TURN"),
+		PlayHints.row(&"star_map_menu", "%%HINT_MAP_MENU"),
+		PlayHints.row(&"star_map_tilt", "%%HINT_MAP_TILT"),
+		PlayHints.row(&"star_map_search", "%%HINT_MAP_SEARCH"),
+		PlayHints.row(&"star_map_reset", "%%HINT_MAP_RESET"),
+		PlayHints.row(&"star_map", "%%HINT_MAP_CLOSE"),
+	], func() -> bool: return is_open() and keys_live, 50)  # on the cab screen its keys are not live: no help
 
 
 ## Tell the chart which body is the local player, so it can show where you are.
@@ -420,12 +540,12 @@ func setup(player: Node3D) -> void:
 
 func open() -> void:
 	_rebuild()
-	_refresh_help()  # the keys may have been rebound since the last time
 	_viewport.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
-	show()
+	_surface.show()
 	if not _opened_before or _moved_since_closed():
 		_opened_before = true
 		_open_on_player()
+	open_changed.emit(true)
 
 
 ## Have you travelled since the chart was closed — to another body, or further than a quarter of the ground
@@ -469,28 +589,151 @@ func _open_on_player() -> void:
 
 func close() -> void:
 	_dragging = false
+	if _gestures != null:
+		_gestures.reset()
+	_marker_hover = -1
+	if _pins != null:
+		_pins.clear_pin()
+	# The marker goes with the chart, like the pin it borrows: its index into _bodies means nothing
+	# after the rebuild the next open() runs. The mode stays armed — the form is still waiting — and
+	# the marker is laid again if the player means to.
+	_clear_mission_repere()
 	_close_armed = false  # closed by F2 with B half down: the next opening must not close on its release
 	_clear_search()
 	if is_instance_valid(_player):
 		_left_body = Planet.of(_player)
 		_left_at = _place_in(_left_body)
-		_left_span = maxf(_view - _guard_radius(), _view * 1.0e-5)
+		_left_span = _gap()
 	# The ground is KEPT. Dropping it here threw away every tile, both pack handles and the tile service
 	# with its queue, so each F2 paid for the whole view again — a few hundred tiles rebuilt, a network
 	# round trip for a version that had not changed — to redraw exactly what was on screen a second ago.
 	# It is parked at the next rebuild and picked up again by key; see [method _park_ground]. Builds
 	# still in flight are harmless: a worker writes into its own slot and nothing else.
-	hide()
+	_surface.hide()
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	open_changed.emit(false)
+
+
+## The chart's copies of the bodies that are not loaded read their streamed modifiers — their mountains —
+## for as long as the chart is in the tree, and only then (StarMapTiles.stream_modifiers).
+func _enter_tree() -> void:
+	StarMapTiles.stream_modifiers = true
 
 
 func _exit_tree() -> void:
 	# The one place the ground's life really ends with the chart: its tile service owns a thread.
 	_drop_ground()
+	StarMapTiles.stream_modifiers = false
 
 
 func is_open() -> bool:
-	return visible
+	return _surface != null and _surface.is_visible_in_tree()
+
+
+## The canvas layer the chart's face is drawn on: its host's (the DataPad's) once hosted, else its own.
+## What goes over the open chart goes over THAT one.
+func drawn_layer() -> int:
+	var on: CanvasLayer = _surface.get_canvas_layer_node() \
+			if _surface != null and _surface.is_inside_tree() else null
+	return on.layer if on != null else layer
+
+
+## Put the chart's face in [param slot] — the DataPad's NAVIGATION tab: the chart then draws in that
+## rectangle, under the tab, and leaves Escape to its host (the tab is the host's to leave). Without a
+## host the face fills this layer, the whole screen. The face is hidden until [method open].
+func host_in(slot: Control) -> void:
+	if _surface == null:
+		_build_ui(slot)
+	elif _surface.get_parent() != slot:
+		_surface.get_parent().remove_child(_surface)
+		slot.add_child(_surface)
+	_surface.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hosted = true
+	# The service's POIs belong to the player, so they arrive AFTER the chart is built: on open, and
+	# again whenever a POI is created, edited or deleted. Answering `changed` rather than polling is
+	# the same contract the services terminal keeps.
+	open_changed.connect(_on_open_changed)
+	PlayerServices.changed.connect(_on_services_changed)
+
+
+## Something the player owns changed in a service: its points of interest, or its missions (which name points).
+func _on_services_changed(area: String) -> void:
+	if area == "missions":
+		# A mission was taken, turned in, given up: which points are live contracts changed, and the
+		# zone of an inspection that is over goes (it stayed on the chart, playtest 2026-11-11).
+		MissionSites.refresh()  # not awaited: the zones are drawn again when the answer comes
+		await MissionPoiCache.refresh_accepted()
+		if is_instance_valid(self) and is_open():
+			_push_service_pois()
+		return
+	if area != "pois":
+		return
+	# A mutation happened, so the cache is REBUILT rather than re-read: ensure_loaded answers
+	# "already loaded" and would keep the list the mutation just made wrong. It is refreshed even
+	# while the chart is closed, or the next opening would show what the player used to own.
+	await MissionPoiCache.refresh()
+	if is_instance_valid(self) and is_open():
+		_push_service_pois()
+
+
+## The chart is up: it now needs the player's points of interest, which is an await. The layer marks
+## itself dirty from the answer, so the list is drawn on the next frame and nothing about the open
+## waits on a round trip.
+func _on_open_changed(open: bool) -> void:
+	if open:
+		MissionSites.refresh()  # not awaited: the zones are drawn when the answer comes
+		var ok: bool = await MissionPoiCache.ensure_loaded()
+		if ok and is_instance_valid(self):
+			_push_service_pois()
+
+
+## Hand the cache's list to the layer, which draws it, and to the search index, which names it.
+##
+## The cache is the picker's own list, so the chart shows exactly what the mission builder can point
+## at — that is the point of the merge. An unanswered fetch leaves whatever the chart already had:
+## "the service is down" must not empty a chart that was already showing the player's POIs.
+func _push_service_pois() -> void:
+	_service_pois = MissionPoiCache.entries().duplicate()
+	if _poi_layer != null:
+		_poi_layer.set_service_pois(_service_pois)
+	_build_search_index()
+
+
+## The view as data, for another viewer to see the same (the cab screen shared by everyone aboard,
+## VehicleChartView): the camera (StarMapCamera.snapshot), and what is watched and selected by KEY --
+## two charts list the same bodies, but nothing promises the same order.
+func view_state() -> Dictionary:
+	var view: Dictionary = _cam.snapshot()
+	view["watch"] = _key_at(_cam.anchor_body)
+	view["select"] = _cam.focus_key
+	view["poi"] = _poi_focus
+	return view
+
+
+## Show [param view] (view_state of another chart) as it is: watched and selected bodies found by key,
+## the camera put there at once. What this chart does not know (another body list) is left alone.
+func show_view(view: Dictionary) -> void:
+	var watched: int = _index_of_key(str(view.get("watch", "")))
+	if watched >= 0:
+		_cam.anchor_body = watched
+	var selected: String = str(view.get("select", ""))
+	if selected != _cam.focus_key:
+		_select(_index_of_key(selected) if selected != "" else -1)
+	_poi_focus = int(view.get("poi", _poi_focus))
+	_cam.restore(view)
+
+
+func _key_at(index: int) -> String:
+	return str(_bodies[index]["key"]) if index >= 0 and index < _bodies.size() else ""
+
+
+func _index_of_key(key: String) -> int:
+	if key == "":
+		return -1
+	for i: int in _bodies.size():
+		if str(_bodies[i]["key"]) == key:
+			return i
+	return -1
 
 
 ## Is the player typing into the chart's search box?
@@ -502,13 +745,294 @@ func is_typing() -> bool:
 	return is_instance_valid(_search) and _search.has_focus()
 
 
-func _build_ui() -> void:
+## The mission marker's wheel: how much wider or narrower one notch makes it, the zoom's own ratio so
+## the wheel feels like the wheel it is.
+const MISSION_RADIUS_STEP: float = 1.15
+## What the first notch asks for when the marker is still a point — a metre is a dot on a planet, ten
+## is the doorstep you can see. Also the held keys' first notch, for the same reason.
+const MISSION_RADIUS_START_M: float = 10.0
+## What the service accepts either side of a zone (see MissionPlacePicker): a radius out of these
+## bounds is refused on arrival, so it is refused on the map too, where refusing is cheaper.
+const MISSION_RADIUS_MIN_M: float = 1.0
+const MISSION_RADIUS_MAX_M: float = 1000000.0
+## The circle's segments, and its colour: a LINE, so it says how wide without painting the ground it
+## is measuring. Half-see-through on purpose — it marks a width, not a wall.
+const MISSION_RING_SEGMENTS: int = 96
+const MISSION_RING_TINT: Color = Color(1.0, 0.85, 0.45, 0.6)
+## The marker's line: clear of the bottom edge (the scale lives bottom left, this is centred), and
+## big enough to read without looking for it.
+const MISSION_NOTICE_OFFSET_Y: float = 96.0
+const MISSION_NOTICE_FONT: int = 17
+const MISSION_NOTICE_TINT: Color = Color(1.0, 0.87, 0.6, 1.0)
+## How long a message the chart says of its own accord stays on the line. Long enough to be read at
+## a glance, short enough that the chart is quiet again before the player looks away.
+const NOTICE_SECONDS: float = 3.2
+
+
+## The chart now answers "where" with a MISSION MARKER the player lays on the ground: the right
+## click's menu offers it, the wheel gives it its width ([param radius_m] metres, 0 = a point), and
+## [signal poi_placed] fires on the click that confirms it. The mode stays on until
+## [method end_poi_place]. A player placing a point of interest misses the first time; making them
+## re-arm for every attempt would be the interface asking them to be perfect.
+func begin_poi_place(radius_m: float = 0.0) -> void:
+	_placing_poi = true
+	_mission_radius_m = clampf(radius_m, 0.0, MISSION_RADIUS_MAX_M)
+	_clear_mission_repere()
+
+
+func end_poi_place() -> void:
+	_placing_poi = false
+	_clear_mission_repere()
+
+
+func is_placing_poi() -> bool:
+	return _placing_poi
+
+
+## Lay the mission marker at [param point] ({"body", "local"}, the shape _point_under answers with).
+## Asked by the context menu only: a marker means nothing unless the chart is armed for a place, and
+## laying one twice simply moves it — the wheel's width stays, since it belongs to the place being
+## made rather than to the first spot pointed at.
+func _set_mission_repere(point: Dictionary) -> void:
+	if not _placing_poi or point.is_empty():
+		return
+	_mission_repere = point.duplicate()
+	_mission_notice_refresh()
+
+
+## The marker is gone: no marker, no circle, no line about it. What it does NOT do is take back the
+## chart's cross — the marker borrowed the pin's cross while it stood (_refresh_mission_repere), and a
+## confirmed marker leaves the cross behind on the very spot the answer names.
+func _clear_mission_repere() -> void:
+	_mission_repere = {}
+	_set_mission_ring_shown(false)
+	_mission_notice_refresh()
+
+
+func _has_mission_repere() -> bool:
+	return not _mission_repere.is_empty()
+
+
+## One moment of the wheel, or one frame of a held key, towards a wider zone: [param up] says which
+## way, [param factor] how far (>1; the shrink passes its inverse). Answers whether the gesture was
+## taken by the MARKER — while a marker stands the wheel has one answer, and it is its width; while
+## it does not, the wheel keeps the answer it always had (the view).
+func _mission_radius_step(up: bool, factor: float) -> bool:
+	if _mission_repere.is_empty():
+		return false
+	_mission_radius_m = mission_radius_after(_mission_radius_m, up, factor)
+	_mission_notice_refresh()
+	return true
+
+
+## The radius one step leaves behind. Static and pure: the marker's size rule is exercised without a
+## chart, a viewport or a planet (test_star_map_mission_repere).
+##
+## A point (0) GROWS to [constant MISSION_RADIUS_START_M] rather than to a metre — the first notch
+## must land on something the eye can see — and shrinks back to a point rather than to a fraction of
+## one. Everywhere in between, one ratio at every size: the wheel means the same thing over a doorstep
+## and over a province, which is the same reasoning as the camera's own zoom.
+static func mission_radius_after(radius_m: float, up: bool, factor: float) -> float:
+	if radius_m <= 0.0:
+		return MISSION_RADIUS_START_M if up else 0.0
+	var next: float = radius_m * (factor if up else 1.0 / factor)
+	if next < MISSION_RADIUS_MIN_M:
+		return 0.0  # under a metre reads as the point it came from
+	return minf(next, MISSION_RADIUS_MAX_M)
+
+
+## The mission marker, as the services store a place (see [PlayerLocation]): the body it stands on,
+## and the offset that reaches its surface, in game units, measured FROM THAT BODY.
+##
+## From the marker, not from a ray: the ray's answer was taken when the menu opened, and the chart's
+## own positions are rewritten from the Kepler elements every tick — an absolute triple would record
+## a point the body has already left. Every POI in the game answers in this frame (the form's « Here »,
+## the server's own place), so one rule covers them all.
+##
+## `radiusM` rides along: the width the wheel gave the marker, rounded to the metre the service
+## counts in. 0 is a point, and it is sent as 0 — the marker was made with a width, and saying so is
+## the honest answer even when the width is none.
+func _mission_place() -> Dictionary:
+	if _mission_repere.is_empty():
+		return {}
+	var body := int(_mission_repere["body"])
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		return {}  # the body it stood on is gone: no index survives a rebuild (close clears first)
+	var entry: Dictionary = _bodies[body]
+	var sphere: MeshInstance3D = entry["sphere"]
+	var basis := sphere.basis.orthonormalized()
+	var up: Vector3 = basis * (_mission_repere["local"] as Vector3)
+	var centre: Vector3 = entry["true_pos"]
+	# On the GROUND, not on the reference sphere: the relief is exaggerated, and a marker pinned to the
+	# mean sphere would stand where the mountains are a hundred km below it.
+	var surface: Vector3 = centre + up * (sphere.scale.x * MESH_RADIUS * _surface_at(body, up))
+	return {
+		"system": SystemScenes.system_of(str(entry["key"])),
+		"scene": str(entry["key"]),
+		"position": body_local_offset(basis, surface - centre) / UNITS_PER_METRE,
+		"radiusM": roundi(_mission_radius_m),
+	}
+
+
+## The offset from a body's centre, in the BODY's own frame.
+##
+## The chart draws a body turned on its axis and tipped over (see [method _spin_basis]), so the
+## direction it draws is the body's own direction turned into the universe. Every place in the game,
+## on the other hand, is the body's own: the client's [method PlayerLocation.presence_of] and the
+## server's [method GameServer.mission_place_of] both answer `planet.to_local(...)`, and the service
+## compares a POI with a player state in that frame.
+##
+## So the offset has to be turned back before it is handed over. Without it, the two frames differ by
+## the body's own rotation — up to the whole radius, thousands of kilometres — and a POI laid on the
+## chart was that far from the player who laid it: no radius ever matched it, and every mission
+## pointed at a place nobody could stand on.
+##
+## Pure and static so the rule can be pinned without a chart, a planet or a viewport.
+static func body_local_offset(basis: Basis, offset: Vector3) -> Vector3:
+	return basis.orthonormalized().inverse() * offset
+
+
+## The marker on the ground: the cross standing on it (the chart's own pin, borrowed while the marker
+## is the question) and the circle that says how wide it is. Runs once a frame, after the bodies are
+## dressed — their bases are final only then — and before the pins are drawn, which is what it hands
+## the point to.
+func _refresh_mission_repere() -> void:
+	if _mission_repere.is_empty():
+		_set_mission_ring_shown(false)
+		return
+	var body := int(_mission_repere["body"])
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		_clear_mission_repere()  # a rebuild took the body from under it: an index is not a place
+		return
+	_pins.pin = _mission_repere  # a drag clears the pin; the marker is what the chart is asking about
+	var units: float = _mission_radius_m * UNITS_PER_METRE
+	if units <= 0.0:
+		_set_mission_ring_shown(false)  # a point is the cross the pin already draws
+		return
+	_ensure_mission_ring()
+	var sphere: MeshInstance3D = _bodies[body]["sphere"]
+	var up: Vector3 = sphere.basis.orthonormalized() * (_mission_repere["local"] as Vector3)
+	var ground: Vector3 = sphere.position + up * (sphere.scale.x * MESH_RADIUS * _surface_at(body, up))
+	# Laid on the tangent plane at the spot, scaled to metres: the circle of ground the zone covers,
+	# drawn where the marker is rather than where the body's centre is — they part company by the
+	# whole radius the moment the marker leaves the equator of the drawn sphere.
+	_mission_ring.transform = Transform3D(
+			Basis(Quaternion(Vector3.UP, up)).scaled(Vector3.ONE * units), ground)
+	_mission_ring.visible = true
+
+
+## The circle, built the first time the marker has a width and kept until the world is rebuilt. A
+## LINE, not a disc: the circle answers "how wide", and a filled disc would paint over the ground it
+## is measuring.
+func _ensure_mission_ring() -> void:
+	if _mission_ring != null and is_instance_valid(_mission_ring):
+		return
+	_mission_ring = MeshInstance3D.new()
+	var circle := PackedVector3Array()
+	for i: int in range(MISSION_RING_SEGMENTS + 1):
+		var angle: float = TAU * float(i) / float(MISSION_RING_SEGMENTS)
+		circle.append(Vector3(cos(angle), 0.0, sin(angle)))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = circle
+	var ring := ArrayMesh.new()
+	ring.add_surface_from_arrays(Mesh.PRIMITIVE_LINE_STRIP, arrays)
+	_mission_ring.mesh = ring
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = MISSION_RING_TINT
+	# No depth test, as every badge on this chart: the chart has no depth buffer worth the name at
+	# these distances (near and far sit seven orders of magnitude apart), and a circle lying on a
+	# sphere would z-fight with it at every zoom.
+	material.no_depth_test = true
+	_mission_ring.material_override = material
+	_mission_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_world_root.add_child(_mission_ring)
+
+
+func _set_mission_ring_shown(shown: bool) -> void:
+	if _mission_ring != null and is_instance_valid(_mission_ring):
+		_mission_ring.visible = shown
+
+
+## The marker's own line: what its width is, and what the wheel and the click do about it. Built the
+## first time there is something to say, hidden the moment there is not — a sentence that never goes
+## away stops being an answer and becomes furniture.
+##
+## A message with a DEADLINE (see [method notice]) speaks first and is not interrupted: the marker
+## is gone by the time the news of its creation arrives, and the news is the more useful of the two.
+func _mission_notice_refresh() -> void:
+	if _notice_until_ms > Time.get_ticks_msec():
+		return
+	var wanted: bool = not _mission_repere.is_empty() and _placing_poi
+	if not wanted:
+		if _mission_notice != null:
+			_mission_notice.visible = false
+		return
+	_mission_notice_show(_mission_notice_text())
+
+
+## Say [param text] at the bottom of the chart, for [param seconds].
+##
+## The chart's way of answering something that happened away from it: a point created, a service that
+## said no. It has a deadline, because a chart that keeps talking is a chart that never answers.
+func notice(text: String, seconds: float = NOTICE_SECONDS) -> void:
+	_notice_until_ms = Time.get_ticks_msec() + int(seconds * 1000.0)
+	_mission_notice_show(text)
+
+
+## Put [param text] on the chart's line, making the label the first time it is needed.
+func _mission_notice_show(text: String) -> void:
+	if _mission_notice == null:
+		_mission_notice = Label.new()
+		_mission_notice.anchor_left = 0.5
+		_mission_notice.anchor_right = 0.5
+		_mission_notice.anchor_top = 1.0
+		_mission_notice.anchor_bottom = 1.0
+		_mission_notice.offset_left = -420.0
+		_mission_notice.offset_right = 420.0
+		_mission_notice.offset_top = -MISSION_NOTICE_OFFSET_Y
+		_mission_notice.offset_bottom = -MISSION_NOTICE_OFFSET_Y + MISSION_NOTICE_FONT * 2.0
+		_mission_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_mission_notice.add_theme_font_size_override("font_size", MISSION_NOTICE_FONT)
+		_mission_notice.add_theme_color_override("font_color", MISSION_NOTICE_TINT)
+		_mission_notice.add_theme_color_override("font_outline_color", Color(0.0, 0.0, 0.0, 0.9))
+		_mission_notice.add_theme_constant_override("outline_size", 8)
+		_mission_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_surface.add_child(_mission_notice)
+	_mission_notice.text = text
+	_mission_notice.visible = true
+
+
+func _mission_notice_text() -> String:
+	var width: String = tr("%%HUD_MAP_MISSION_POINT") if _mission_radius_m <= 0.0 \
+			else tr("%%HUD_MAP_MISSION_RADIUS") % Globals.format_thousands(_mission_radius_m)
+	return tr("%%HUD_MAP_MISSION_HINT") % width
+
+
+## Builds the chart's face under [param host] (the chart itself when null).
+func _build_ui(host: Node = null) -> void:
+	# sm:* (debug_perf): the parts of the face's build, 66 ms as the player appeared (2026-11-28).
+	var tok: int = ClientPerf.scope_begin()
+	# The face STOPS the mouse: hosted in the DataPad, a click or a drag that fell through would be the
+	# tablet's panel's, never reaching the chart. What it stops it turns into the chart's gestures
+	# (_on_surface_input), in its own pixels, which are the pixels its camera unprojects into.
+	_surface = Control.new()
+	_surface.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_surface.mouse_filter = Control.MOUSE_FILTER_STOP
+	_surface.gui_input.connect(_on_surface_input)
+	_surface.mouse_entered.connect(func() -> void: _mouse_on_face = true)
+	_surface.mouse_exited.connect(func() -> void: _mouse_on_face = false)
+	_surface.visible = false
+	(host if host != null else self).add_child(_surface)
+
 	var container := SubViewportContainer.new()
 	container.stretch = true
 	container.set_anchors_preset(Control.PRESET_FULL_RECT)
-	# Must not eat the mouse, or the SubViewport swallows the events _unhandled_input needs.
+	# Must not eat the mouse, or the SubViewport swallows the events the face turns into gestures.
 	container.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(container)
+	_surface.add_child(container)
 
 	_viewport = SubViewport.new()
 	# Its OWN world: the real planets, chunks and atmospheres are not in it.
@@ -564,6 +1088,7 @@ func _build_ui() -> void:
 
 	# Built with the camera and the light rather than per rebuild, because it holds a node pool and a
 	# file cache of its own; _rebuild() spares all three.
+	tok = _sm_mark("viewport", tok)
 	_poi_layer = StarMapPoiLayer.new()
 	_world_root.add_child(_poi_layer)
 
@@ -586,41 +1111,20 @@ func _build_ui() -> void:
 	_world_root.add_child(_halo)
 
 	# Over the 3D chart, under every panel: added here, after the viewport and before the rest.
+	tok = _sm_mark("world", tok)
 	_view_cone = StarMapViewCone.new()
-	add_child(_view_cone)
+	_surface.add_child(_view_cone)
 	_cursor_readout = StarMapCursorReadout.new()
-	add_child(_cursor_readout)
+	_surface.add_child(_cursor_readout)
+	_pins = StarMapPins.new()
+	_surface.add_child(_pins)
+	_gestures = StarMapGestures.new(self, _surface)
 	# The chart's own numbers (bodies, zoom, relief tiles) are debug: they go to the debug panel
-	# (debug_lines, Settings > Debug). What stays on the chart is for players: how to drive it.
-	_help = Label.new()
-	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_help.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_help.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_help.offset_top = -HELP_MARGIN_PX
-	_help.offset_bottom = -HELP_MARGIN_PX
-	_help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_help)
-
-	# Two shortcuts, in the top left corner. Buttons rather than keys: rare, deliberate actions — and a
-	# Control consumes its own click, so picking a body is never triggered underneath.
-	var buttons := HBoxContainer.new()
-	buttons.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	buttons.position = Vector2(16, 16)
-	buttons.add_theme_constant_override("separation", 8)
-	# The row itself must not eat the mouse; each Button still receives its own clicks.
-	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(buttons)
-	var me_button := Button.new()
-	me_button.text = "%%HUD_MAP_ME"
-	me_button.tooltip_text = "%%HUD_MAP_ME_TIP"
-	me_button.pressed.connect(_on_me_pressed)
-	buttons.add_child(me_button)
-	var reset_button := Button.new()
-	reset_button.text = "%%HUD_MAP_RESET"
-	reset_button.tooltip_text = "%%HUD_MAP_RESET_TIP"
-	reset_button.pressed.connect(_on_reset_pressed)
-	buttons.add_child(reset_button)
+	# (debug_lines, Settings > Debug). What stays on the chart is for players: how to drive it, as play
+	# hints (top left), gone once learnt.
+	_hints = PlayHintsPanel.new()
+	_hints.contexts = [&"star_map"]
+	_surface.add_child(_hints)
 
 	# The search box, under the buttons.
 	#
@@ -628,6 +1132,7 @@ func _build_ui() -> void:
 	# a body is to click it — and at system scale Tarsis VIII is three pixels wide. Typing is the way
 	# out of that, and it is the ONLY way to reach a town, which is not drawn at all until you are
 	# already close to the body carrying it.
+	tok = _sm_mark("overlay", tok)
 	var search_box := VBoxContainer.new()
 	# Centred at the top: it is the one control you go looking for, and on an ultrawide the top-left
 	# corner is a long way from where the eye is.
@@ -636,7 +1141,7 @@ func _build_ui() -> void:
 	search_box.custom_minimum_size = Vector2(300, 0)
 	search_box.add_theme_constant_override("separation", 2)
 	search_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(search_box)
+	_surface.add_child(search_box)
 	_search = LineEdit.new()
 	_search.placeholder_text = "%%HUD_MAP_SEARCH"
 	_search.custom_minimum_size = Vector2(300, 0)
@@ -644,6 +1149,24 @@ func _build_ui() -> void:
 	_search.text_changed.connect(_on_search_changed)
 	_search.text_submitted.connect(_on_search_submitted)
 	search_box.add_child(_search)
+	# The two shortcuts, right under the search box and as wide: Moi and Reset are what you reach for
+	# after a search, and in the corner they were small and far from it (playtest 2026-10-19). Buttons
+	# rather than keys: rare, deliberate actions, and a Control consumes its own click, so a body is never
+	# picked underneath.
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	buttons.mouse_filter = Control.MOUSE_FILTER_IGNORE  # the row must not eat the mouse; each Button does
+	search_box.add_child(buttons)
+	for spec: Array in [["%%HUD_MAP_ME", "%%HUD_MAP_ME_TIP", _on_me_pressed],
+			["%%HUD_MAP_RESET", "%%HUD_MAP_RESET_TIP", _on_reset_pressed]]:
+		var button := Button.new()
+		button.text = spec[0]
+		button.tooltip_text = spec[1]
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		button.custom_minimum_size = Vector2(0, BUTTON_HEIGHT)
+		button.add_theme_font_size_override("font_size", BUTTON_FONT_SIZE)
+		button.pressed.connect(spec[2])
+		buttons.add_child(button)
 	_results = VBoxContainer.new()
 	_results.add_theme_constant_override("separation", 0)
 	_results.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -655,16 +1178,17 @@ func _build_ui() -> void:
 	_scale.position = Vector2(16, -56)
 	_scale.custom_minimum_size = Vector2(260, 40)
 	_scale.size = Vector2(260, 40)
-	add_child(_scale)
+	_surface.add_child(_scale)
 
 	# Info panel. Hidden until you pick a body, and filled from what the scene knows about it.
+	tok = _sm_mark("search", tok)
 	_info_panel = PanelContainer.new()
 	_info_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_info_panel.position = Vector2(INFO_PANEL_X, 16)
 	_info_panel.custom_minimum_size = Vector2(340, 0)
 	_info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_info_panel.hide()
-	add_child(_info_panel)
+	_surface.add_child(_info_panel)
 	var margin := MarginContainer.new()
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side: String in ["left", "right", "top", "bottom"]:
@@ -676,9 +1200,17 @@ func _build_ui() -> void:
 	_info_text.custom_minimum_size = Vector2(310, 0)
 	_info_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(_info_text)
+	_sm_mark("info", tok)
+
+
+## Ends the sm:<[param scope_name]> scope begun at [param tok] and begins the next (ClientPerf, debug_perf).
+static func _sm_mark(scope_name: String, tok: int) -> int:
+	ClientPerf.scope_end("sm:" + scope_name, tok)
+	return ClientPerf.scope_begin()
 
 
 func _rebuild() -> void:
+	_dressed = false
 	# Taken off its sphere first, or freeing the spheres below would free the ground with them.
 	_park_ground()
 	# Everything EXCEPT the two fixtures built once with the world. Forgetting the light here is what
@@ -687,6 +1219,14 @@ func _rebuild() -> void:
 		if child != _camera and child != _sunlight and child != _poi_layer and child != _halo \
 				and child != _grid and child != _stalks:
 			child.queue_free()
+	# With them, the marker's circle — freed with the world it was drawn in, and built again with the
+	# next marker (_ensure_mission_ring). The reference must not outlive the node.
+	_mission_ring = null
+	_voyage = null
+	_voyage_body = -1
+	_voyage_arc = null
+	_voyage_dot = null
+	_voyage_label = null
 	_bodies.clear()
 	_cam.focus = -1  # re-resolved from the key at the end, once the bodies exist again
 	# Hover is not re-resolved: it points into the list being thrown away, and would enlarge whatever now
@@ -739,6 +1279,7 @@ func _rebuild() -> void:
 				+ float(props.get("orbit_apoapsis_au", 0.0)))
 
 	_add_stations(index_of, props_of)
+	_add_voyage(index_of)
 
 	# Bodies with no elements of their own — the moons. They keep a network offset, so they can only
 	# be drawn when they are actually loaded, and their position is read live.
@@ -838,7 +1379,11 @@ func _build_search_index() -> void:
 		var key: String = str(_bodies[i]["key"])
 		if not _has_towns(_bodies[i]):
 			continue
-		var pois: Array[Dictionary] = StarMapPoi.load_for(key)
+		# The SAME list the layer draws, not the export on its own: the index stores positions in the
+		# layer's entries (a search result is read back with _poi_focus, an index into that array),
+		# so counting only the export's towns would send the camera to whichever service POI had
+		# taken that slot. See [method StarMapPoi.merged_for].
+		var pois: Array[Dictionary] = StarMapPoi.merged_for(key, _service_pois)
 		for p: int in range(pois.size()):
 			_search_index.append({
 				"label": str(pois[p]["label"]), "alt": str(pois[p]["name"]),
@@ -944,6 +1489,72 @@ func _add_stations(index_of: Dictionary, props_of: Dictionary) -> void:
 		entry["altitude_m"] = site.altitude_above(body_props)
 		entry["poi"] = poi
 		_iconify(entry, StarMapPoiLayer.ICONS.icon_for(poi), tint)
+
+
+## SandBox's journey since its orbit was set going: a dot where it was on 2026-06-13 with its caption
+## (date, kilometres travelled, turns), and the stretch of its ring covered since, in the brand yellow.
+## Placed and refreshed by [method _refresh_voyage].
+func _add_voyage(index_of: Dictionary) -> void:
+	if not index_of.has(StarMapVoyage.BODY_KEY):
+		return
+	_voyage_body = int(index_of[StarMapVoyage.BODY_KEY])
+	_voyage = StarMapVoyage.new(_bodies[_voyage_body]["orbit"])
+	_voyage_arc = MeshInstance3D.new()
+	_voyage_arc.material_override = _flat_material(VOYAGE_COLOR)
+	_world_root.add_child(_voyage_arc)
+	_voyage_dot = _voyage_label3d("•", VOYAGE_DOT_PIXEL)
+	_voyage_label = _voyage_label3d("", VOYAGE_LABEL_PIXEL)
+	_voyage_label.offset = VOYAGE_LABEL_OFFSET
+	_voyage_arc_at = -INF
+
+
+## A caption of the journey: on screen at a constant size, over everything, like a body's name.
+func _voyage_label3d(text: String, pixel: float) -> Label3D:
+	var label := Label3D.new()
+	label.text = text
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.fixed_size = true
+	label.pixel_size = pixel
+	label.modulate = VOYAGE_COLOR
+	label.outline_size = 10
+	label.outline_modulate = Color(0, 0, 0, 0.9)
+	_world_root.add_child(label)
+	return label
+
+
+## Shown with SandBox's ring (it fades with the others), the arc drawn again every VOYAGE_REBUILD_S of
+## clock, the caption every frame: the kilometres run at 35 km/s.
+func _refresh_voyage(t: float) -> void:
+	if _voyage == null or not is_instance_valid(_voyage_arc):
+		return
+	var entry: Dictionary = _bodies[_voyage_body]
+	var ring: MeshInstance3D = entry["ring"]
+	var shown: bool = is_instance_valid(ring) and ring.visible
+	_voyage_arc.visible = shown
+	_voyage_dot.visible = shown
+	_voyage_label.visible = shown
+	if not shown:
+		return
+	if absf(t - _voyage_arc_at) >= VOYAGE_REBUILD_S:
+		_voyage_arc_at = t
+		var points := PackedVector3Array()
+		for p: Vector3 in _voyage.arc_points(t):
+			points.append(p * UNITS_PER_METRE)
+		_voyage_arc.mesh = _line_mesh(points, VOYAGE_COLOR) if points.size() >= 2 else null
+	var centre: Vector3 = entry["ring_centre"] - _shift
+	_voyage_arc.position = centre
+	_voyage_dot.position = centre + _voyage.start_position() * UNITS_PER_METRE
+	_voyage_label.position = _voyage_dot.position
+	_voyage_label.text = voyage_caption(_voyage.travelled_m(t), _voyage.turns(t), TranslationServer.get_locale())
+
+
+## The journey's caption: the departure, then "<km> km travelled · <turns> orbit(s)" in [param locale].
+func voyage_caption(metres: float, turns_done: float, locale: String) -> String:
+	var key: String = "%%MAP_VOYAGE_TRAVELLED_MANY" if StarMapVoyage.turns_plural(turns_done, locale) \
+			else "%%MAP_VOYAGE_TRAVELLED"
+	return "%s\n%s" % [tr("%%MAP_VOYAGE_START"),
+			tr(key) % [Globals.format_thousands(metres / 1000.0), StarMapVoyage.decimal_text(turns_done, locale)]]
 
 
 ## Draw [param entry] as [param icon] rather than a sphere. The sphere node stays — it is what the chart
@@ -1110,6 +1721,21 @@ func _ring_colour(body_colour: Color) -> Color:
 			minf(body_colour.b * lift, 1.0), ORBIT_ALPHA)
 
 
+## What the warm-up draws (Warmup.RUNTIME_SURFACES) so the chart's flat materials (_flat_material, opaque and
+## blended) have their shaders before the player appears: two made with its face cost 31 ms then, on the main
+## thread (2026-11-28). Kept: a StandardMaterial3D's shader goes when its last material does.
+static func warm_surfaces() -> Array:
+	if _warm_materials.is_empty():
+		for blended: bool in [false, true]:
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.vertex_color_use_as_albedo = true
+			if blended:
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_warm_materials.append(mat)
+	return [[QuadMesh.new(), _warm_materials.duplicate()]]
+
+
 func _flat_material(colour: Color) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1121,19 +1747,30 @@ func _flat_material(colour: Color) -> StandardMaterial3D:
 
 
 func _process(delta: float) -> void:
-	if not visible:
+	if not is_open():
 		return
+	# A message with a deadline ends on its own, and the line goes back to whatever the chart has to
+	# say — the marker's own words, if it still stands.
+	if _notice_until_ms > 0 and Time.get_ticks_msec() >= _notice_until_ms:
+		_notice_until_ms = 0
+		_mission_notice_refresh()
 	_live_cache.clear()
 	# Held rather than tapped: zooming across four orders of magnitude one notch at a time is tedious.
 	# POLLED, not consumed — and that is why the search box has to be asked first. A LineEdit eats the
 	# key events it receives, but it cannot eat a poll: typing "-" in the box would have zoomed the chart
 	# out under the cursor while the character appeared in the field. Same defect, same remedy, as the
 	# in-world screens.
-	if not is_typing():
+	if keys_live and not is_typing():
+		# The zoom keys have ONE answer while a mission marker stands: its width. Sizing the zone
+		# and moving the view with the same gesture would be two answers to one question.
 		if Input.is_action_pressed("star_map_zoom_in"):
-			_zoom_by(pow(StarMapCamera.KEY_ZOOM_RATE, -delta))
+			var grow: float = pow(StarMapCamera.KEY_ZOOM_RATE, delta)
+			if not _mission_radius_step(true, grow):
+				_zoom_by(1.0 / grow)
 		if Input.is_action_pressed("star_map_zoom_out"):
-			_zoom_by(pow(StarMapCamera.KEY_ZOOM_RATE, delta))
+			var shrink: float = pow(StarMapCamera.KEY_ZOOM_RATE, delta)
+			if not _mission_radius_step(false, shrink):
+				_zoom_by(shrink)
 		# The right stick turns the view as a drag does, the triggers zoom (the zoom actions).
 		var stick: Vector2 = InputDevice.pad_vector(&"star_map_orbit_left", &"star_map_orbit_right",
 				&"star_map_orbit_up", &"star_map_orbit_down")
@@ -1151,17 +1788,22 @@ func _process(delta: float) -> void:
 	# the origin. The origin is the inside of the star.
 	_track_bodies(t)
 	_follow_place(t)
-	# The origin goes wherever the camera is aimed, so the subject is always AT it.
-	_shift = _cam.look_point(_watch_position())
+	_follow_ground(t)
+	# The origin goes on the GROUND under the camera (StarMapCamera.origin_point): everything drawn near
+	# the camera is then within metres of zero, where float32 is exact to the millimetre. At the subject's
+	# centre, 6 356 km below, the ground was drawn to half a metre and swam at metre zoom.
+	_shift = _cam.origin_point(_watch_position(), _guard_radius())
 	_place_bodies()
 	_place_camera()
 	_dress_bodies(t)
+	_dressed = true
 	_hide_occluded_labels()
 	_place_player_marker()
 	_refresh_ground()
 	_refresh_lighting()
 	_refresh_points_of_interest()
 	_refresh_rings()
+	_refresh_voyage(t)  # after the rings: it shows with SandBox's
 	_refresh_stations()  # after the rings: it has the last word on a station's ring
 	_refresh_plane()
 	_refresh_halo()
@@ -1169,17 +1811,12 @@ func _process(delta: float) -> void:
 	_refresh_scale()
 	# The mouse hovers as it moves (_unhandled_input); the pad's pointer stands still while the chart
 	# turns under it, so it hovers once a frame.
-	if _pad_points() and not is_typing():
+	if keys_live and _pad_points() and not is_typing():
 		_hover_at(_pointer())
 	_refresh_cursor_readout()
-	if InputDevice.last != _help_kind:
-		_refresh_help()
-
-
-## The help line, for the device in the player's hands: the mouse's buttons, or the pad's.
-func _refresh_help() -> void:
-	_help_kind = InputDevice.last
-	_help.text = StarMapHelp.text(InputDevice.last)
+	_refresh_mission_repere()  # before the pins: it hands them the marker's cross
+	if _pins != null:
+		_pins.refresh(_point_on_screen, _point_text)
 
 
 ## Where every body IS this frame — true positions only, nothing drawn yet. Runs before the origin is
@@ -1232,6 +1869,28 @@ func _follow_place(t: float) -> void:
 	if _follow_dir != Vector3.ZERO and _follow_dir.dot(now) > -0.999:
 		_cam.turn_by(Quaternion(_follow_dir, now))
 	_follow_dir = now
+
+
+## Close over a body with nothing followed, turn the view with it: by the body's OWN turn since the
+## last frame, the same for every point of its ground, so the ground under the camera stays put wherever
+## the camera looks from — a pole included. A selected place is followed by [method _follow_place].
+func _follow_ground(t: float) -> void:
+	var body: int = _cam.anchor_body
+	var height_m: float = (_view - _guard_radius()) / UNITS_PER_METRE
+	if body < 0 or body >= _bodies.size() or not follows_ground(height_m, _follow_dir != Vector3.ZERO):
+		_spin_body = -1
+		return
+	var spin: Basis = _spin_basis(_bodies[body], t)
+	if _spin_body == body:
+		_cam.turn_by(Quaternion(spin * _ground_spin.inverse()))
+	_spin_body = body
+	_ground_spin = spin
+
+
+## Does the view ride the ground, [param height_m] over it, with a place already
+## [param following_place] or not? Under [constant GROUND_FOLLOW_M], when no place is followed.
+static func follows_ground(height_m: float, following_place: bool) -> bool:
+	return not following_place and height_m < GROUND_FOLLOW_M
 
 
 ## Which place is being followed, as something two frames can be compared on. Empty for none.
@@ -1444,7 +2103,7 @@ func _place_player_marker() -> void:
 	var tint: Color = StarMapPoiLayer.lift(PLAYER_COLOR, selected, hovered)
 	(marker.material_override as StandardMaterial3D).albedo_color = tint
 	var to_marker: float = _camera.global_position.distance_to(marker.position)
-	var span: float = to_marker * PLAYER_MARKER * grow
+	var span: float = maxf(to_marker * PLAYER_MARKER * grow, PLAYER_TRUE_SPAN_M * UNITS_PER_METRE)
 	marker.basis = Basis().scaled(Vector3.ONE * span / MESH_RADIUS)
 	# The arrow points along that LOCAL up, never along the world's +Y.
 	#
@@ -1516,7 +2175,7 @@ func _aim_view_cone(at: Vector3, up: Vector3, host: int, host_sphere: MeshInstan
 	var to_drawn: Basis = host_sphere.basis.orthonormalized() * planet.global_basis.orthonormalized().inverse()
 	var player_up: Vector3 = (_player as Player).up_direction if _player is Player else Vector3.ZERO
 	var level_up: Vector3 = to_drawn * player_up if player_up != Vector3.ZERO else up
-	var ahead: Vector3 = StarMapViewCone.level_forward(to_drawn * -game_camera.global_basis.z, level_up)
+	var ahead: Vector3 = StarMapViewCone.level_forward(to_drawn * _facing(game_camera), level_up)
 	if ahead == Vector3.ZERO:
 		_view_cone.hide_cone()  # looking straight up or down: no heading to show
 		return
@@ -1525,6 +2184,17 @@ func _aim_view_cone(at: Vector3, up: Vector3, host: int, host_sphere: MeshInstan
 	var origin: Vector2 = _camera.unproject_position(at)
 	var toward: Vector2 = _camera.unproject_position(at + ahead * step) - origin
 	_view_cone.aim(origin, toward)
+
+
+## The way you face, in the world: the game camera's forward on foot; seated, the seat's (a vehicle's nose).
+## The chart is read on the DataPad, which aims the camera at your wrist: on foot that only pitches it down,
+## and its level part still says where you face; in a ship that rolled, "down at the wrist" leans sideways
+## with the hull, and the cone swung with the roll.
+func _facing(game_camera: Camera3D) -> Vector3:
+	var seat = _player.get("_seat_node") if is_instance_valid(_player) else null
+	if seat is Node3D and is_instance_valid(seat):
+		return -(seat as Node3D).global_basis.z
+	return -game_camera.global_basis.z
 
 
 ## Show the towns of the followed body once it is close enough for them to mean anything, and put them
@@ -1546,10 +2216,27 @@ func _refresh_points_of_interest() -> void:
 		_poi_focus = -1
 		_poi_hover = -1
 		_poi_cluster_hover = -1
+	# Where the player stands, for a group of places to say which one that is.
+	_poi_layer.player_poi = _player_poi_index(index)
 	# The camera itself rather than pieces of it: the layer sizes each badge on its own distance and
 	# projects the names to screen to keep them from piling up, and both need the real thing.
+	var tok: int = ClientPerf.scope_begin()
 	_poi_layer.refresh(key, sphere.position, sphere.basis.orthonormalized(),
 			sphere.scale.x * MESH_RADIUS, _camera, _poi_focus, _poi_hover, _poi_cluster_hover)
+	ClientPerf.scope_end("map:pois", tok)
+
+
+## Index, in the layer's entries, of the place the player stands at on body [param host]; -1 when the
+## player is not on it or stands in none (the smallest place holding them wins, MusicPoi.containing).
+func _player_poi_index(host: int) -> int:
+	var dir: Vector3 = _player_local_dir(host)
+	if dir.is_zero_approx():
+		return -1
+	var planet: Planet = _live_planet(str(_bodies[host]["key"]))
+	if planet == null:
+		return -1
+	var at: Dictionary = MusicPoi.containing(_poi_layer.entries, dir, planet.planet_data.radius)
+	return _poi_layer.entries.find(at) if not at.is_empty() else -1
 
 
 ## The ambient steps back as a body fills the screen.
@@ -1601,7 +2288,7 @@ func _local_under_camera(body: int) -> Vector3:
 func _altitude_m(body: int) -> float:
 	if _cam.anchor_body != body:
 		return -1.0
-	return maxf(_cam.distance() - _guard_radius(), 0.0) / UNITS_PER_METRE
+	return maxf(_cam.distance() - _field_guard_radius(), 0.0) / UNITS_PER_METRE
 
 
 ## Which body the chart draws GROUND for — which is not the same question as which body it labels.
@@ -1642,6 +2329,8 @@ func _refresh_ground() -> void:
 			_adopt(sphere, _ground)
 			_adopt(sphere, _roads)
 			_adopt(sphere, _canyons)
+			_adopt(sphere, _weather)
+			_adopt(sphere, _metres)
 	else:
 		_drop_ground()
 		_ground = StarMapGround.new()
@@ -1663,30 +2352,74 @@ func _refresh_ground() -> void:
 		# rock's and every ground would come out the colour of the chart's palette anyway.
 		_ground.mesh_material(Color.WHITE if _zones.default_rock != ""
 				else _bodies[index]["colour"])
+		# The TERRAIN's radius, the one the tiles are built against: not the system file's, which differs
+		# for some bodies (Sandbox: 6 356 km, the file says 6 371).
+		var radius_m: float = StarMapRelief.terrain_radius_m(key, float(_bodies[index]["radius_m"]))
+		_metres = Node3D.new()
+		_metres.name = "Metres"
+		_metres.scale = Vector3.ONE * (MESH_RADIUS / radius_m)
+		sphere.add_child(_metres)
+		_markers = StarMapMarkers.new()
+		_metres.add_child(_markers)
+		_drawn = DrawnGround.new(_metres, radius_m, _ground.mesh_at,
+				func(dir: Vector3) -> float: return radius_m * StarMapRelief.surface_factor(key, dir))
 		_roads = StarMapRoads.new()
 		_roads.body_key = key
 		sphere.add_child(_roads)
 		_canyons = StarMapCanyons.new()
 		_canyons.body_key = key
 		sphere.add_child(_canyons)
+		_weather = WEATHER_LAYER.new()
+		_weather.body_key = key
+		sphere.add_child(_weather)
+		# Its highs and lows are written over the chart's face, under the cursor's readout.
+		_surface.add_child(_weather.labels)
+		_surface.move_child(_weather.labels, _cursor_readout.get_index())
 		_ground_body = index
 		_ground_key = key
 	# The real height above the ground, which is what makes the level follow the zoom. Safe to hand over
 	# now, and only now: the reading the guard is built from no longer depends on the level being drawn
 	# — see StarMapRelief.finest_nside() — so the altitude can no longer be moved by the very level it
 	# chooses. That cycle is what this rewrite exists to remove.
+	# Each layer on the [CPerf+] heartbeat under its own name: the chart's frame was once 60 ms that no
+	# scope covered ("unbanded"), and finding which layer took it meant reading code (playtest 2026-11-28).
+	var tok: int = ClientPerf.scope_begin()
 	_ground.refresh(_local_under_camera(index), _altitude_m(index), _view_half_angle(index))
+	ClientPerf.scope_end("map:ground", tok)
+	var shown: Dictionary = _ground.wanted()
 	# What is drawn over the ground, and what is asked of the tile service, goes by the tiles as the
 	# body PUBLISHES them: near the ground the chart cuts finer than that to hold the canyons, and
 	# neither a pack nor the service has anything at a level nobody exported.
-	var published: Dictionary = StarMapRelief.published(key, _ground.wanted())
+	# The streets inside the villages are not in a pack: they are the loaded planet's, when it is loaded.
+	tok = ClientPerf.scope_begin()
 	if _roads != null:
-		_roads.show_over(published, _ground_scale(), float(_bodies[index]["radius_m"]))
+		_roads.show_over(StarMapRelief.published(key, shown), _ground_scale(), float(_bodies[index]["radius_m"]),
+				StarMapRoads.village_roads_of(_live_planet(key)))
+	ClientPerf.scope_end("map:roads", tok)
 	# The ground's OWN tiles here, not the published ones: a tile cut fine enough to carve the canyons
 	# needs no line over them, and only the ground's set says which those are.
+	tok = ClientPerf.scope_begin()
 	if _canyons != null:
-		_canyons.show_over(_ground.wanted(), _ground_scale())
+		_canyons.show_over(shown, _ground_scale())
+	ClientPerf.scope_end("map:canyons", tok)
+	if _markers != null:
+		_markers.refresh(_live_planet(key), _camera, _gap() / UNITS_PER_METRE)
+	# The lines float LIFT over the ground (190 m on Tarsis III) so that a fold between two facets never
+	# hides them; close in, that is above the camera. They come down with the gap: 2 % of it, no less than
+	# 5 cm, never more than they were laid at.
+	var sphere_m: float = float(_bodies[index]["radius_m"])
+	var lift: float = clampf(_gap() / UNITS_PER_METRE * LINE_LIFT_PER_GAP, LINE_LIFT_MIN_M,
+			StarMapTileLines.LIFT * sphere_m) / sphere_m
+	for lines: StarMapTileLines in [_roads, _canyons]:
+		if lines != null:
+			lines.set_lift(lift)
+	tok = ClientPerf.scope_begin()
+	if _weather != null:
+		_weather.refresh(_live_planet(key), _weather_debug_on(), _ground_scale(), sphere_m, _local_under_camera(index),
+				_surface_at(index, _cam.direction()) + lift, _camera)
+	ClientPerf.scope_end("map:weather", tok)
 	# And ask for what is wanted but has never been downloaded.
+	var published: Dictionary = StarMapRelief.published(key, shown)
 	_stream.want(key, published)
 	# The answers land in the disk cache behind the ground's back, so it has to be told: a tile drawn
 	# from a coarser ancestor a second before its own data arrived would otherwise stand for ever.
@@ -1732,7 +2465,7 @@ func _view_half_angle(index: int) -> float:
 ## spheres. The ground keeps its tiles, its queue and its builds in flight; [method _refresh_ground]
 ## hangs it back on the new sphere of the same body.
 func _park_ground() -> void:
-	for node: Node in [_ground, _roads, _canyons]:
+	for node: Node in [_ground, _roads, _canyons, _weather, _metres]:
 		if node != null and is_instance_valid(node) and node.get_parent() != null:
 			node.get_parent().remove_child(node)
 	_ground_body = -1
@@ -1763,11 +2496,20 @@ func _drop_ground() -> void:
 				lines.queue_free()
 	_roads = null
 	_canyons = null
+	if _weather != null and is_instance_valid(_weather):
+		_weather.clear()
+		_weather.queue_free()
+	_weather = null
 	if _ground != null:
 		_ground.clear()
 		if is_instance_valid(_ground):
 			_ground.queue_free()
 	_ground = null
+	if _metres != null and is_instance_valid(_metres):
+		_metres.queue_free()
+	_metres = null
+	_markers = null  # freed with _metres
+	_drawn = null
 	_ground_body = -1
 	_ground_key = ""
 
@@ -2297,11 +3039,25 @@ func _refresh_cursor_readout() -> void:
 				sphere.basis.orthonormalized(), key)
 		if local != Vector3.ZERO:
 			text = cursor_text(key, local, _ground_scale(), float(_bodies[body]["radius_m"]))
-	# On the pad the cross stays with nothing to write: it is what hovers and selects.
-	if text == "" and not on_pad:
+			# The weather there, while its layer is drawn (weather debug option).
+			var weather: String = _weather.cursor_line(local) if _weather != null and body == _ground_body else ""
+			if weather != "":
+				text += "   " + weather
+	# Over an object on the ground: its name first, then where it stands.
+	var title: String = ""
+	if _marker_hover != -1 and _markers != null and not _dragging:  # a group is -2 - i (group_id)
+		title = _markers.name_of(_marker_hover)
+	# On the pad the cross stays with nothing to write: it is what hovers and selects. The mouse off the
+	# face reads nothing, whatever lies under where it last was.
+	if not on_pad and ((text == "" and title == "") or not _mouse_on_face):
 		_cursor_readout.hide_readout()
 	else:
-		_cursor_readout.show_at(at, text, on_pad)
+		_cursor_readout.show_at(at, text, on_pad, title)
+
+
+## Is the weather debug option on (Settings > Debug)? It draws the weather over the ground.
+func _weather_debug_on() -> bool:
+	return SettingsManager.debug.is_on(&"weather_debug")
 
 
 ## On the gamepad the cursor is put away (InputDevice.fit_cursor): the centre of the screen points
@@ -2310,9 +3066,10 @@ func _pad_points() -> bool:
 	return InputDevice.last == InputDevice.Kind.GAMEPAD
 
 
-## Where the chart is pointed at: the cursor, or the centre of the screen on the gamepad.
+## Where the chart is pointed at, in the face's pixels: the cursor, or the centre of the face on the
+## gamepad.
 func _pointer() -> Vector2:
-	return get_viewport().get_visible_rect().size * 0.5 if _pad_points() else get_viewport().get_mouse_position()
+	return _surface.size * 0.5 if _pad_points() else _surface.get_local_mouse_position()
 
 
 ## What the cursor readout says for the ground along [param local] on [param body_key]: longitude and
@@ -2324,7 +3081,7 @@ static func cursor_text(body_key: String, local: Vector3, metres_per_pixel: floa
 	var decimals: int = 3
 	if metres_per_pixel > 0.0 and radius_m > 0.0:
 		var degrees_per_pixel: float = rad_to_deg(metres_per_pixel / radius_m)
-		decimals = clampi(ceili(-log(degrees_per_pixel) / log(10.0)), 1, 5)
+		decimals = clampi(ceili(-log(degrees_per_pixel) / log(10.0)), 1, 6)  # 6: ~0.1 m, for metre zoom
 	var number: String = "%." + str(decimals) + "f"
 	var lon: String = number % lonlat.x
 	var lat: String = number % lonlat.y
@@ -2342,7 +3099,8 @@ func _refresh_info() -> void:
 	if _poi_focus >= 0 and _poi_focus < _poi_layer.entries.size():
 		_show_poi_info(_poi_layer.entries[_poi_focus])
 		return
-	if _cam.focus < 0 or _cam.focus >= _bodies.size():
+	# Nor for YOU: a panel saying only "no orbit of its own" tells nothing (playtest 2026-10-19).
+	if _cam.focus < 0 or _cam.focus >= _bodies.size() or _cam.focus == _player_index:
 		_info_panel.hide()
 		return
 	var e: Dictionary = _bodies[_cam.focus]
@@ -2447,8 +3205,9 @@ func _info_row(label_key: String, value: String) -> String:
 ## Turns around the FOCUSED body — which is moving, so the target is re-read every frame rather than
 ## captured on click. That is what makes "follow this planet" work at all.
 func _place_camera() -> void:
-	# The subject is AT the origin by construction — _shift was just set to it — so the camera hangs off
-	# zero and never carries a large coordinate of its own.
+	# The camera hangs off the subject, which sits just under the origin -- the origin is the ground
+	# beneath the camera (see _shift) -- so neither carries a large coordinate of its own.
+	var subject: Vector3 = _cam.look_point(_watch_position()) - _shift
 	var upright: Vector3 = _cam.direction() * _view
 	# ...unless it is leaning about a station: then it has swung off that spot, around the station, and
 	# looks at it. Stood upright again the moment there is no station under it to lean about.
@@ -2456,10 +3215,10 @@ func _place_camera() -> void:
 	if station < 0:
 		_cam.stand_upright()
 	if _cam.is_leaning():
-		var leaned: Array[Vector3] = _cam.leaning(upright, _bodies[station]["true_pos"] - _shift)
-		_camera.look_at_from_position(leaned[0], leaned[1], leaned[2])
+		var leaned: Array[Vector3] = _cam.leaning(upright, _bodies[station]["true_pos"] - _shift - subject)
+		_camera.look_at_from_position(subject + leaned[0], subject + leaned[1], leaned[2])
 	else:
-		_camera.look_at_from_position(upright, Vector3.ZERO, Vector3.UP)
+		_camera.look_at_from_position(subject + upright, subject, Vector3.UP)
 	# Both planes move with the view: no fixed pair can serve a chart spanning five orders of
 	# magnitude. `near` follows the ZOOM — at a fixed 0.05 units, following a moon from 0.01 put it
 	# behind the near plane and the screen went black. `far` follows the SYSTEM, not the zoom: tied to
@@ -2473,25 +3232,27 @@ func _place_camera() -> void:
 	# km moon, whose surface sits twenty-five km from the camera at full approach, it clipped the very
 	# thing you had come to look at. Nothing is lost by pulling it in: past this range the outer rings
 	# are already gone and the other bodies are sub-pixel.
-	# LOCAL_REACH itself gives way once you are right down on a surface: keeping moons in frame stops
-	# being worth anything a kilometre above the ground, and every unit of far plane costs near plane.
-	var reach: float = minf(LOCAL_REACH, _view * 400.0)
-	_camera.far = maxf(maxf(_view * 20.0, reach), _system_radius * 3.0 * _orbit_fade())
-	# The near plane follows the GAP TO THE SURFACE, not the distance to the body's centre. Tied to the
-	# centre it stood at a thousandth of the distance — six km out over a planet — so descending to one
-	# kilometre would have clipped away the ground being descended towards. The two agree to within a
-	# hair anywhere but the last few km, which is precisely where it matters.
-	var gap: float = maxf(_view - _guard_radius(), _view * 1.0e-5)
-	var near: float = gap * 0.05
-	# ...and never in front of YOUR marker, which is drawn over everything. Off the ground the two part
-	# company: over a station the surface is 400 km down, the plane stood 20 km out, and Moi — which
-	# brings the camera 7 km above you — cut your marker away.
-	var to_you: float = _protected_distance()
-	if to_you > 0.0:
-		near = minf(near, to_you * 0.5)
-	# Kept off the floor of the depth buffer: a near/far ratio past ~1e7 starts costing precision, and
-	# orbit lines crossing at a shallow angle are exactly what would flicker.
-	_camera.near = maxf(near, _camera.far * 1.0e-7)
+	# StarMapCamera.LOCAL_REACH itself gives way right down on a surface: keeping moons in frame is worth
+	# nothing a few metres above the ground, and every unit of far plane costs near plane. The rule is the
+	# camera's (StarMapCamera.clip_planes): the near plane follows the GAP to the ground,
+	# never the distance to the body's centre, and never stands in front of YOUR marker, which is drawn
+	# over everything (over a station the ground is 400 km down, and Moi brings the camera 7 km above you).
+	var radius: float = 0.0
+	var peak: float = 0.0
+	var index: int = _cam.anchor_body
+	if index >= 0 and index < _bodies.size():
+		radius = float(_bodies[index]["radius_m"]) * UNITS_PER_METRE
+		peak = StarMapRelief.peak_m(str(_bodies[index]["key"])) * UNITS_PER_METRE
+	var planes: Vector2 = StarMapCamera.clip_planes(_gap(), _view, _view - radius, radius, peak,
+			_system_radius * 3.0 * _orbit_fade(), _protected_distance())
+	_camera.far = planes.y
+	_camera.near = planes.x
+
+
+## The camera's gap to the ground under it, in units: the height everything near the surface is decided
+## from -- the zoom step, the near plane, the scale bar. Kept a hair above zero so nothing divides by it.
+func _gap() -> float:
+	return maxf(_view - _guard_radius(), StarMapCamera.SURFACE_CLEARANCE_M * StarMapCamera.METRE * 0.5)
 
 
 ## The selected station the camera is standing over, or -1: the one case where the orbit gesture turns
@@ -2552,6 +3313,8 @@ func _watch_position() -> Vector3:
 ## decides how close, this only decides towards what. Every zoom goes through here, so the rule cannot
 ## hold for the wheel and not for the keys.
 func _zoom_by(factor: float) -> void:
+	if _pins != null:
+		_pins.clear_pin()
 	_anchor_on_selection()
 	_cam.scale_zoom(factor, _guard_radius())
 
@@ -2594,8 +3357,30 @@ func _guard_radius() -> float:
 	# km higher than it needed to be. The local ground gives both — never inside the planet, and as low
 	# over a plain as the plain allows.
 	#
-	# Floored at the sphere so a basin can never pull the guard below the reference surface.
-	var here: float = maxf(_surface_at(index, _cam.direction()), 1.0)
+	# Not floored at the reference sphere: in a basin (Tarsis III goes 1 700 m below it) that floor held
+	# the camera up to 1.7 km above the ground it was approaching.
+	var dir: Vector3 = _cam.direction()
+	var frame: int = Engine.get_process_frames()
+	if int(_guard_memo[0]) == frame and _guard_memo[1] == dir and int(_guard_memo[3]) == index:
+		return float(_guard_memo[2])
+	var here: float = _surface_at(index, dir)
+	var guard: float = float(_bodies[index]["radius_m"]) * UNITS_PER_METRE * here
+	_guard_memo = [frame, dir, guard, index]
+	return guard
+
+
+## The guard as the height FIELD gives it, floored at the reference sphere: what chooses the ground's
+## level (_altitude_m). Never the drawn surface: the drawn surface depends on the level, the level on
+## the altitude -- the very cycle the ground rewrite removed.
+func _field_guard_radius() -> float:
+	var index: int = _cam.anchor_body
+	if index < 0 or index >= _bodies.size():
+		return 0.0
+	var sphere: MeshInstance3D = _bodies[index]["sphere"]
+	if not is_instance_valid(sphere):
+		return float(_bodies[index]["radius_m"]) * UNITS_PER_METRE
+	var local: Vector3 = sphere.basis.orthonormalized().inverse() * _cam.direction()
+	var here: float = maxf(StarMapRelief.surface_factor(str(_bodies[index]["key"]), local), 1.0)
 	return float(_bodies[index]["radius_m"]) * UNITS_PER_METRE * here
 
 
@@ -2623,6 +3408,11 @@ func _surface_at(index: int, world_up: Vector3) -> float:
 	# Being told about relief that is not yet drawn costs a little distance for a frame or two. Not
 	# being told costs the inside of a mountain.
 	var local: Vector3 = sphere.basis.orthonormalized().inverse() * world_up
+	# On the body whose ground is drawn: the SURFACE DRAWN, where you see it -- the game's chunks near the
+	# player, the chart's tiles elsewhere (DrawnGround) -- so the camera stops two metres above what is on
+	# screen, not above a reading that disagrees with it by tens of metres between samples.
+	if index == _ground_body and _drawn != null:
+		return _drawn.dist(local.normalized()) / StarMapRelief.terrain_radius_m(key, float(_bodies[index]["radius_m"]))
 	# At a level fixed for the body, never at the level being drawn. Asking at the drawn level is what
 	# closed the loop: the reading set the guard, the guard set the altitude, the altitude chose the
 	# level, and the level chose the reading. And because that fixed level is also the finest the chart
@@ -2693,7 +3483,7 @@ func _frame_body(index: int) -> void:
 	# the station faces you. Framed as a body it has no radius, and the camera ended up next to a dot
 	# with the planet filling the screen behind it.
 	#
-	# From PLAYER_FOCUS_ALTITUDE_M above the STATION, not the towns' standard framing: that one stops 1.05
+	# From PLACE_FOCUS_ALTITUDE_M above the STATION, not the towns' standard framing: that one stops 1.05
 	# radii out — 318 km over the ground — and a station 400 km up was behind the camera. The same rule as
 	# yours (_frame_on_player), from the same height helper. Followed afterwards: see _followed_normal.
 	if _bodies[index].has("station"):
@@ -2702,7 +3492,7 @@ func _frame_body(index: int) -> void:
 		var outward: Vector3 = (_bodies[index]["true_pos"] - _bodies[body]["true_pos"]).normalized()
 		var height_m: float = _height_above_ground_m(body, _bodies[index]["true_pos"], outward)
 		_frame_on_surface(body, sphere.basis.orthonormalized().inverse() * outward,
-				height_m + PLAYER_FOCUS_ALTITUDE_M)
+				height_m + PLACE_FOCUS_ALTITUDE_M)
 		return
 	var radius_units: float = float(_bodies[index]["radius_m"]) * UNITS_PER_METRE
 	_cam.watch(index, radius_units, radius_units, _watch_position())
@@ -2713,6 +3503,308 @@ func _frame_poi(poi_index: int) -> void:
 	if poi_index < 0 or poi_index >= _poi_layer.entries.size():
 		return
 	_frame_on_surface(_blocker, _poi_layer.entries[poi_index]["dir"])
+
+
+## Show one of the player's own points of interest on the chart: go to the body it stands on, wait
+## for the chart to have got there, then turn the body until the point faces you.
+##
+## A coroutine, and the wait is the whole of the difficulty. The camera TRAVELS (StarMapCamera
+## animates the move), and the layer only reloads a body's points once that body is the one looms
+## largest on screen ([method _poi_body]) — so asking for the marker one frame after framing answers
+## with whatever the chart was looking at before. Hence the poll: it ends the moment the index shows
+## up, and gives up rather than hanging on a view that never came.
+##
+## Answers whether the point could be shown. A false means either the point is not in the scope this
+## player can read, or its body is not in the chart at all — both of which the caller should say out
+## loud rather than opening an empty view.
+func focus_service_poi(poi_id: String) -> bool:
+	if poi_id == "" or not is_instance_valid(_camera):
+		return false
+	if await _focus_mission_site(poi_id):
+		return true
+	# The list is fetched when the chart opens, and that fetch is an await: asking a moment after the
+	# chart came up would otherwise find it empty and fall through to a fetch of its own for a point
+	# the list already holds.
+	if _service_pois.is_empty():
+		if await MissionPoiCache.ensure_loaded():
+			_push_service_pois()
+	# Looked up, and fetched when this session has no record of it: a point belonging to someone
+	# else's contract is not in the player's own list, yet the player can still read it and should
+	# still be shown it. This is the one await of the lookup.
+	var entry: Dictionary = await _adopt_service_poi(poi_id)
+	if entry.is_empty():
+		return false
+	var key := str(entry.get("scene", ""))
+	var body := _index_of_key(key)
+	if body < 0:
+		return false
+	_cam.select(body, key)
+	# Framed FROM the point, not merely at the body: the same call a double click on a town makes, so
+	# a point asked for from a list lands on the chart exactly where a click on its badge would.
+	_frame_on_surface(body, entry["dir"] as Vector3)
+	for step: int in range(FOCUS_WAIT_FRAMES):
+		if not is_open():
+			return false
+		var found := _poi_index_of(poi_id)
+		if found >= 0:
+			_poi_focus = found
+			_frame_poi(found)
+			return true
+		await get_tree().process_frame
+	return false
+
+
+## Go to the zone of one of the player's missions whose point of interest is [param poi_id] (an
+## inspection's, MissionSites): framed from above, at the height a place is shown from. False when no
+## held mission has such a zone.
+##
+## Before the service's points: a zone is drawn by MissionSites, not by the points' layer, and its
+## point is private -- asked for as a point, it was never found (playtest 2026-11-11).
+func _focus_mission_site(poi_id: String) -> bool:
+	var site: Dictionary = MissionSites.site_of_poi(poi_id)
+	if site.is_empty():
+		await MissionSites.refresh()  # the mission may have been taken a moment ago
+		if not is_instance_valid(self):
+			return false
+		site = MissionSites.site_of_poi(poi_id)
+	if site.is_empty():
+		return false
+	return _focus_local_place(_index_of_key(str(site.get("scene", ""))), site["position"], PLACE_FOCUS_ALTITUDE_M)
+
+
+## Go to [param at] on [param body]: a place in metres from the body's centre, in the body's OWN frame
+## (Planet.to_local) -- the frame every service place is written in, and the one [method _frame_on_surface]
+## turns onto the drawn sphere. Framed from [param altitude_m] above the ground there; 0 frames it as a town.
+## False when the body is not on the chart or the place is its very centre.
+func _focus_local_place(body: int, at: Vector3, altitude_m: float) -> bool:
+	if body < 0 or body >= _bodies.size() or at.is_zero_approx():
+		return false
+	_cam.select(body, str(_bodies[body]["key"]))
+	_frame_on_surface(body, at.normalized(), altitude_m)
+	return true
+
+
+## Frame the chart on the machine [param machine_id] (MachineBreakdown.machine_id, a repair mission's
+## `machineId`), when it is loaded around the player: the mission only knows its village, and "the
+## lift of M0001" is one of several. False when the machine is not loaded here -- the caller then
+## shows the village's point instead.
+func focus_machine(machine_id: String) -> bool:
+	if machine_id == "" or not is_instance_valid(_camera) or not is_inside_tree():
+		return false
+	for node: Node in get_tree().get_nodes_in_group(MachineBreakdown.GROUP):
+		var breakdown := node as MachineBreakdown
+		if breakdown == null or breakdown.machine_id() != machine_id:
+			continue
+		var machine_host: Node3D = breakdown.host()
+		var planet: Planet = SurfaceProbe.planet_of(machine_host) if machine_host != null else null
+		if planet == null:
+			return false
+		for body: int in _bodies.size():
+			var key := str(_bodies[body]["key"])
+			if _live_planet(key) != planet:
+				continue
+			return _focus_local_place(body, planet.local_dir_of(machine_host.global_position), MACHINE_FOCUS_ALTITUDE_M)
+		return false
+	return false
+
+
+## Show a mission's place: the first of [param targets] (MissionLocate.targets, the step under way's
+## place first) the chart can show, whatever it is. False when none could be: the caller says so.
+## A coroutine -- a point of interest may have to be fetched.
+##
+## The town selected before is dropped first. The follow (_follow_place) knows a town by its INDEX in the
+## layer, and the layer is rebuilt when a fetched point joins it: the same index then named another town,
+## and the next frame "followed" the camera by the angle between the two -- up to half the planet.
+func focus_mission_targets(targets: Array) -> bool:
+	if not is_instance_valid(_camera):
+		return false
+	_poi_focus = -1
+	for target: Variant in targets:
+		if not (target is Dictionary):
+			continue
+		var via: String = await _focus_mission_target(target)
+		if via != "":
+			if LocateProbe.enabled():
+				LocateProbe.note_try(_locate_try_facts(target, via))
+				_probe_after_travel(target)
+			return true
+		LocateProbe.note_try({"target": target, "shown": false})
+	return false
+
+
+## Frame [param target] (a MissionLocate target) and answer how ("machine", "position", "poi",
+## "position_on_player_body", "village"), or "" when the chart could not. In this order: the broken
+## machine itself when it is loaded here; the position the mission carries, on the body it names -- no
+## lookup, no fetch, the exact spot; its point of interest (an inspection's zone, or a point the service
+## hands out, which names its body); the position again on the body the player stands on, for a place
+## whose body the mission does not name (a warehouse); the town of its village's name.
+func _focus_mission_target(target: Dictionary) -> String:
+	var at: Vector3 = target.get("position", Vector3.ZERO)
+	var scene := str(target.get("scene", ""))
+	if focus_machine(str(target.get("machine", ""))):
+		return "machine"
+	if scene != "" and _focus_local_place(_index_of_key(scene), at, PLACE_FOCUS_ALTITUDE_M):
+		return "position"
+	var poi := str(target.get("poi", ""))
+	if poi != "":
+		if await focus_service_poi(poi):
+			return "poi"
+	if scene == "" and _focus_local_place(_nearest_body_to_player(), at, PLACE_FOCUS_ALTITUDE_M):
+		return "position_on_player_body"
+	if _focus_village(str(target.get("village", "")), scene):
+		return "village"
+	return ""
+
+
+## Go to the town called [param village] on the body [param scene] names (the player's when ""): the
+## chart's own towns and the service's points, matched on their name or their label, case aside. Framed
+## as a double click on the town frames it. False when the body holds no such town.
+func _focus_village(village: String, scene: String) -> bool:
+	if village == "":
+		return false
+	var body: int = _index_of_key(scene) if scene != "" else _nearest_body_to_player()
+	if body < 0:
+		return false
+	var wanted := village.to_lower()
+	for entry: Dictionary in StarMapPoi.merged_for(str(_bodies[body]["key"]), _service_pois):
+		if str(entry.get("name", "")).to_lower() == wanted or str(entry.get("label", "")).to_lower() == wanted:
+			return _focus_local_place(body, entry["dir"], 0.0)
+	return false
+
+
+## Where the camera is heading (its target yaw and pitch, not the blend under way), in the drawn frame.
+func _camera_aim() -> Vector3:
+	return Vector3(cos(_cam.pitch) * sin(_cam.yaw), sin(_cam.pitch), cos(_cam.pitch) * cos(_cam.yaw))
+
+
+## The locate probe's facts on [param target] once framed ([param via], _focus_mission_target): the body
+## the camera went to, the direction the mission gave and the one the camera aims at, each in every frame.
+func _locate_try_facts(target: Dictionary, via: String) -> Dictionary:
+	var body: int = _cam.anchor_body
+	var facts := {"target": target, "shown": true, "via": via, "body_index": body}
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		return facts
+	var drawn: Basis = (_bodies[body]["sphere"] as MeshInstance3D).basis
+	var planet_basis: Variant = _live_planet_basis(body)
+	var given: Vector3 = target.get("position", Vector3.ZERO)
+	facts["body_key"] = str(_bodies[body]["key"])
+	facts["given_position_m"] = given
+	facts["given"] = LocateProbe.direction_facts(given, drawn, planet_basis)
+	facts["aimed"] = LocateProbe.direction_facts(body_local_offset(drawn, _camera_aim()), drawn, planet_basis)
+	facts["drawn_basis"] = LocateProbe.basis_facts(drawn)
+	facts["chart_spin_basis"] = LocateProbe.basis_facts(_spin_basis(_bodies[body], Globals.sim_time()))
+	if planet_basis is Basis:
+		facts["planet_global_basis"] = LocateProbe.basis_facts(planet_basis)
+	return facts
+
+
+## The live planet's global_basis for [param body] (the world turn of its own frame), null when it is not
+## loaded: what the locate probe compares the drawn sphere's basis with.
+func _live_planet_basis(body: int) -> Variant:
+	var planet: Planet = _live_planet(str(_bodies[body]["key"]))
+	if planet == null:
+		return null
+	return planet.global_basis
+
+
+## The camera once its travel to [param target] is over (two seconds at 60 fps, or the chart closed), for
+## the locate probe, with the angle between where it looks from and the place the mission gave.
+func _probe_after_travel(target: Dictionary) -> void:
+	for step: int in range(2 * FOCUS_WAIT_FRAMES):
+		if not is_inside_tree() or not is_open():
+			break
+		await get_tree().process_frame
+	if not is_instance_valid(self):
+		return
+	var after := locate_probe_facts()
+	var camera: Dictionary = after.get("camera", {})
+	if camera.has("local"):
+		after["camera_to_given_deg"] = LocateProbe.arc_deg(camera["local"], target.get("position", Vector3.ZERO))
+	LocateProbe.note("after", after)
+
+
+## What the locate probe reads of the chart now: the body the camera watches, where the camera is and
+## looks from, in every frame, and where the player stands on that body. Only the camera's distance and
+## position when the chart watches no body.
+func locate_probe_facts() -> Dictionary:
+	var body: int = _cam.anchor_body
+	var facts := {"chart_open": is_open(), "body_index": body, "camera_distance_units": _cam.distance(),
+		"camera_global_position": _camera.global_position if is_instance_valid(_camera) else Vector3.ZERO}
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		return facts
+	var drawn: Basis = (_bodies[body]["sphere"] as MeshInstance3D).basis
+	var planet_basis: Variant = _live_planet_basis(body)
+	var camera_local: Vector3 = body_local_offset(drawn, _cam.direction())
+	var player_local: Vector3 = _player_local_dir(body)
+	facts["body_key"] = str(_bodies[body]["key"])
+	facts["camera"] = LocateProbe.direction_facts(camera_local, drawn, planet_basis)
+	facts["camera_aim"] = LocateProbe.direction_facts(body_local_offset(drawn, _camera_aim()), drawn, planet_basis)
+	facts["player"] = LocateProbe.direction_facts(player_local, drawn, planet_basis)
+	facts["camera_to_player_deg"] = LocateProbe.arc_deg(camera_local, player_local)
+	facts["drawn_basis"] = LocateProbe.basis_facts(drawn)
+	if planet_basis is Basis:
+		facts["planet_global_basis"] = LocateProbe.basis_facts(planet_basis)
+	return facts
+
+
+## How many frames [method focus_service_poi] waits for the camera's travel to bring its body big
+## enough for the layer to draw its points. A second at 60 fps: the travels here are short and the
+## body is large on screen by the end of them, so the wait ends long before it would matter.
+const FOCUS_WAIT_FRAMES: int = 60
+
+
+## The chart's own entry for [param poi_id], or {} when this session holds no record of it.
+##
+## Pure by design: it only reads what the chart already has, so it cannot be a coroutine and cannot
+## need an [code]await[/code] at the call site. Fetching is [method _adopt_service_poi]'s job — an
+## await has no business hiding inside a lookup, where a caller reasonably types the call without one
+## and Godot only says so at compile time.
+func _service_poi_entry(poi_id: String) -> Dictionary:
+	var record := _service_poi_record(poi_id)
+	if record.is_empty():
+		return {}
+	return StarMapPoi.service_entry(record, str(record.get("scene", "")))
+
+
+## Look [param poi_id] up and, when this session has no record of it, fetch it from the service.
+##
+## A point can be readable — public, or one a mission grants — without being in the caller's own
+## list, and answering "you have no such point" because it was not in a list nobody asked for would
+## be a lie. The record joins the chart's own list rather than [MissionPoiCache]: the mission builder
+## offers only the player's own points, and adopting someone else's there would put it in a list
+## meant for choosing.
+func _adopt_service_poi(poi_id: String) -> Dictionary:
+	var entry := _service_poi_entry(poi_id)
+	if not entry.is_empty():
+		return entry
+	var fetched: Dictionary = await PlayerServices.poi_get(poi_id)
+	if not bool(fetched.get("ok", false)):
+		return {}
+	var data: Variant = fetched.get("data")
+	if not (data is Dictionary):
+		return {}
+	var record := data as Dictionary
+	_service_pois.append(record)
+	if _poi_layer != null:
+		_poi_layer.set_service_pois(_service_pois)
+	return StarMapPoi.service_entry(record, str(record.get("scene", "")))
+
+
+## The service's own record of [param poi_id], or {} when this session holds none.
+func _service_poi_record(poi_id: String) -> Dictionary:
+	for record: Variant in _service_pois:
+		if record is Dictionary and str((record as Dictionary).get("id", "")) == poi_id:
+			return record as Dictionary
+	return {}
+
+
+## Index of the layer's entry carrying [param poi_id], or -1 when the body being drawn has not
+## loaded it (or is not its body).
+func _poi_index_of(poi_id: String) -> int:
+	for i: int in range(_poi_layer.entries.size()):
+		if StarMapPoi.holds_service_id(_poi_layer.entries[i], poi_id):
+			return i
+	return -1
 
 
 ## Go down onto a group of towns until it comes apart — the click on a marker carrying a number.
@@ -2726,7 +3818,7 @@ func _open_poi_cluster(first: int) -> void:
 	if extent.is_empty() or _blocker < 0:
 		return
 	var across_m: float = 2.0 * float(extent["spread"]) * float(_bodies[_blocker]["radius_m"])
-	_frame_on_surface(_blocker, extent["dir"], maxf(PLAYER_FOCUS_ALTITUDE_M,
+	_frame_on_surface(_blocker, extent["dir"], maxf(PLACE_FOCUS_ALTITUDE_M,
 			across_m / (StarMapCamera.SCREEN_SPAN * CLUSTER_OPEN_FILL)))
 
 
@@ -2746,6 +3838,13 @@ func _open_poi_cluster(first: int) -> void:
 func _frame_on_surface(body: int, local_dir: Vector3, altitude_m: float = 0.0) -> void:
 	if body < 0 or body >= _bodies.size() or float(_bodies[body]["radius_m"]) <= 0.0:
 		return
+	# The place is turned onto the screen through the sphere's basis, and the sphere is turned only once a
+	# frame has dressed it. Opening the chart builds it afresh: framed in the same breath (a kiosk's
+	# "Locate", the chart reopened where you left it), the place went through an UNTURNED sphere, and once
+	# the body took its tilt and spin the camera stood 15 degrees away (playtest 2026-11-28: M0001-A,
+	# 39.43 W 25.15 N, framed at 26.30 W 13.29 N -- exactly Tarsis III's 15 degree tilt and its turn then).
+	if not _dressed:
+		_process(0.0)
 	var radius_units: float = float(_bodies[body]["radius_m"]) * UNITS_PER_METRE
 	var sphere: MeshInstance3D = _bodies[body]["sphere"]
 	var world_up: Vector3 = Vector3.ZERO
@@ -2758,7 +3857,7 @@ func _frame_on_surface(body: int, local_dir: Vector3, altitude_m: float = 0.0) -
 	var framing: float = POI_FOCUS_ZOOM
 	if altitude_m > 0.0:
 		framing = (ground + altitude_m * UNITS_PER_METRE) / radius_units
-	elif _cam.anchor_body == body:
+	if _cam.anchor_body == body:
 		# Going to a place NEVER pulls back. The standard framing is a floor on how close it brings you,
 		# not a distance it insists on: already down among the villages, double-clicking the next one
 		# along is a slide across to it, and forcing the standard framing there threw the view back out
@@ -2896,7 +3995,9 @@ func _ground_scale() -> float:
 		across = up.cross(_camera.global_basis.y)
 	if across.length() <= 1.0e-12 or _camera.is_position_behind(ground):
 		return fallback
-	var step: float = surface * 1.0e-4
+	# A tenth of the gap to the ground, and never more than that ten-thousandth: two metres up, a stick of
+	# 635 m reached far beyond the screen and projected to nothing measurable.
+	var step: float = clampf(_gap() * 0.1, 1.0e-3 * UNITS_PER_METRE, surface * 1.0e-4)
 	var pixels: float = _camera.unproject_position(ground).distance_to(
 			_camera.unproject_position(ground + across.normalized() * step))
 	if pixels <= 0.001:
@@ -2912,8 +4013,10 @@ func debug_lines() -> PackedStringArray:
 		focused = str(_bodies[_cam.focus]["name"])
 	# The zoom through the shared distance rule — metres, then km, then millions of km. Printed as
 	# "%.2f million km" it read "0.00" for everything under 5 000 km, the whole range a planet is read in.
+	# The HEIGHT over the ground under the camera, not the distance to the body's centre: that one read
+	# "6 362 km" at every zoom a planet is looked at from (playtest 2026-11-12).
 	var lines := PackedStringArray([tr("%%HUD_MAP_READOUT") % [
-			_bodies.size(), focused, Globals.format_distance(_view / UNITS_PER_METRE), Globals.sim_time()]])
+			_bodies.size(), focused, Globals.format_distance(_gap() / UNITS_PER_METRE), Globals.sim_time()]])
 	var relief: String = _relief_readout()
 	if relief != "":
 		lines.append(relief)
@@ -2923,9 +4026,13 @@ func debug_lines() -> PackedStringArray:
 
 
 ## Keep the info panel clear of [param px] at the right edge: the debug panel, while it shows over the
-## chart. 0 puts it back in its corner.
+## chart. 0 puts it back in its corner. Offsets, not position: the panel is anchored to the right edge,
+## and once in the tree its position is measured from the LEFT one, so writing -360 there put the whole
+## panel off screen, every time the chart opened.
 func set_right_inset(px: float) -> void:
-	_info_panel.position.x = INFO_PANEL_X - px
+	var width: float = _info_panel.offset_right - _info_panel.offset_left
+	_info_panel.offset_left = INFO_PANEL_X - px
+	_info_panel.offset_right = _info_panel.offset_left + width
 
 
 ## What the ground under the camera is being drawn from, for the debug panel.
@@ -2969,7 +4076,7 @@ func _relief_readout() -> String:
 ## A gesture that has begun owns the mouse until the button comes back up; that holds for every drag
 ## in every tool, and it is not something the widget under the cursor gets a say in.
 func _input(event: InputEvent) -> void:
-	if not visible:
+	if not is_open():
 		return
 	# Escape closes the chart, exactly as F2 does — but it gets you out of the search box FIRST.
 	#
@@ -2980,17 +4087,30 @@ func _input(event: InputEvent) -> void:
 	#
 	# Closed when the key comes back UP: closed on the press, the game woke with B still down, and B is
 	# crouch — the press that closed the chart crouched the player as well (as in the pause menu).
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
-		if is_typing():
-			_search.release_focus()
-		else:
-			_close_armed = true
+	#
+	# Hosted, Escape is the host's: the DataPad backs out of its NAVIGATION tab itself (and out of the
+	# search box first, the same two steps), so the chart must not close underneath it.
+	if not _hosted:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("pause"):
+			if is_typing():
+				_search.release_focus()
+			else:
+				_close_armed = true
+			get_viewport().set_input_as_handled()
+			return
+		if _close_armed and (event.is_action_released("ui_cancel") or event.is_action_released("pause")):
+			_close_armed = false
+			close()
+			get_viewport().set_input_as_handled()
+			return
+	# Tab: straight into the search box, as in Google Maps.
+	if keys_live and not is_typing() and is_instance_valid(_search) and _search.is_visible_in_tree() \
+			and event.is_action_pressed("star_map_search", false, true):
+		_search.grab_focus()
 		get_viewport().set_input_as_handled()
 		return
-	if _close_armed and (event.is_action_released("ui_cancel") or event.is_action_released("pause")):
-		_close_armed = false
-		close()
-		get_viewport().set_input_as_handled()
+	if _gestures != null and _gestures.input(event):
+		_claim(event)
 		return
 	if not _dragging:
 		return
@@ -3001,7 +4121,28 @@ func _input(event: InputEvent) -> void:
 		_turn_view((event as InputEventMouseMotion).relative)
 	else:
 		return
+	_claim(event)
+
+
+## [param event] was the chart's: nothing else acts on it.
+##
+## But for a mouse button coming back up while the face is in another viewport (the DataPad's, a cab
+## screen's). The mouse is carried there by someone who reads it AFTER the chart (WristDatapad,
+## PlayerClient for the cab), and the press went through them: kept from the release, that viewport
+## went on believing the button held, and a click of ANOTHER button is given to whoever holds the mouse
+## -- after a right click every left click went to the chart, then to the last tab pressed, and the
+## DataPad's tabs were dead (playtest 2026-11-18). The face makes nothing of a release (_gesture).
+func _claim(event: InputEvent) -> void:
+	if releases_pass_on(event, _surface.get_viewport() != get_viewport()):
+		return
 	get_viewport().set_input_as_handled()
+
+
+## A mouse button coming back up, with the chart's face [param hosted_elsewhere] (in another viewport
+## than the chart's own): the one event the chart acts on without keeping it (_claim). Static and pure.
+static func releases_pass_on(event: InputEvent, hosted_elsewhere: bool) -> bool:
+	var button := event as InputEventMouseButton
+	return hosted_elsewhere and button != null and not button.pressed
 
 
 ## Turn the view by [param relative], in pixels of drag: the mouse's middle button and the gamepad's
@@ -3013,21 +4154,48 @@ func _turn_view(relative: Vector2) -> void:
 		_cam.orbit(relative, _guard_radius())
 
 
-## Every gesture is an action (Settings > Controls > Star map), so any of them can be moved to another
-## button, a key or the pad.
-func _unhandled_input(event: InputEvent) -> void:
-	if not visible:
+## The face's mouse, in its own pixels: hover, and the gestures bound to a button or the wheel. The
+## drag's motion lives in _input, so it survives passing over the GUI. A click is a click even while
+## the search box is typed into.
+func _on_surface_input(event: InputEvent) -> void:
+	if not is_open():
 		return
 	if event is InputEventMouseMotion:
-		# Hover only. The drag lives in _input, so it survives passing over the GUI.
 		_hover_at((event as InputEventMouseMotion).position)
+	elif event is InputEventMouseButton and _gesture(event):
+		_surface.accept_event()
+
+
+## The keys and the pad. The mouse never comes this way: the face stops it (_on_surface_input). A key
+## typed into the search box is a letter, not a gesture.
+func _unhandled_input(event: InputEvent) -> void:
+	if not is_open() or not keys_live or event is InputEventMouse or is_typing():
 		return
-	# A key typed into the search box is a letter, not a gesture; a click there is still a click.
-	if is_typing() and not event is InputEventMouseButton:
-		return
-	if event.is_action_pressed("star_map_select"):
-		_select_pressed(event)
-	elif event.is_action_pressed("star_map_reset"):
+	if _gesture(event):
+		get_viewport().set_input_as_handled()
+
+
+## One gesture of the chart from [param event], true when it was one. Every gesture is an action
+## (Settings > Controls > Star map), so any of them can be moved to another button, a key or the pad.
+func _gesture(event: InputEvent) -> bool:
+	var mouse := event as InputEventMouseButton
+	# Exact: Ctrl + left is the turn, never a select as well (InputCombo's rule, for buttons).
+	if event.is_action_pressed("star_map_tilt", false, true) and mouse != null:
+		_gestures.begin_press(&"star_map_tilt", mouse)
+	elif event.is_action_pressed("star_map_select", false, true):
+		if mouse == null:
+			_select_pressed(event)  # a key or the pad: a click at once, at the pointer
+		elif mouse.double_click:
+			_pins.clear_pin()
+			_click_at(mouse.position, true)  # twice: go there
+		else:
+			_gestures.begin_press(&"star_map_select", mouse)  # a click or a drag: told apart as it moves
+	elif event.is_action_pressed("star_map_menu", false, true):
+		if mouse == null:
+			_gestures.open_context(_pointer())
+		else:
+			_gestures.begin_press(&"star_map_menu", mouse)
+	elif event.is_action_pressed("star_map_reset", false, true):
 		# The way home. Select having been reduced to selecting, something still has to back the view
 		# out — and a gesture beats hunting for the button, which on an ultrawide is a long way from
 		# where you are looking.
@@ -3035,12 +4203,56 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("star_map_orbit"):
 		_dragging = true  # until released, see _input
 	elif event.is_action_pressed("star_map_zoom_step_in"):
-		_zoom_by(1.0 / StarMapCamera.ZOOM_STEP)
+		# The wheel has ONE answer while a mission marker stands: its width (see _mission_radius_step).
+		if not _mission_radius_step(true, MISSION_RADIUS_STEP):
+			_zoom_by(1.0 / StarMapCamera.ZOOM_STEP)
 	elif event.is_action_pressed("star_map_zoom_step_out"):
-		_zoom_by(StarMapCamera.ZOOM_STEP)
+		if not _mission_radius_step(false, MISSION_RADIUS_STEP):
+			_zoom_by(StarMapCamera.ZOOM_STEP)
 	else:
-		return
-	get_viewport().set_input_as_handled()
+		return false
+	return true
+
+
+## Is one of the chart's named things under [param at] -- you, a town, a group, an object on the
+## ground? A click there is about it, not about the ground.
+func _named_under(at: Vector2) -> bool:
+	var ray_from: Vector3 = _camera.project_ray_origin(at)
+	var ray_dir: Vector3 = _camera.project_ray_normal(at)
+	return _player_under(at) or _poi_layer.pick(ray_from, ray_dir) >= 0 \
+			or _poi_layer.pick_cluster(ray_from, ray_dir) >= 0 \
+			or (_markers != null and _markers.pick(at) != -1)
+
+
+## The point of ground under [param at], on the body filling the view: {"body", "local"}, or {}.
+func _point_under(at: Vector2) -> Dictionary:
+	var body: int = _blocker
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		return {}
+	var sphere: MeshInstance3D = _bodies[body]["sphere"]
+	var local: Vector3 = StarMapRelief.surface_hit(_camera.project_ray_origin(at),
+			_camera.project_ray_normal(at), sphere.position, sphere.scale.x * MESH_RADIUS,
+			sphere.basis.orthonormalized(), str(_bodies[body]["key"]))
+	return {} if local == Vector3.ZERO else {"body": body, "local": local.normalized()}
+
+
+## Where [param point] (StarMapPins) is on screen this frame, or null when out of view.
+func _point_on_screen(point: Dictionary) -> Variant:
+	var body: int = int(point["body"])
+	if body < 0 or body >= _bodies.size() or not is_instance_valid(_bodies[body]["sphere"]):
+		return null
+	var sphere: MeshInstance3D = _bodies[body]["sphere"]
+	var up: Vector3 = sphere.basis.orthonormalized() * (point["local"] as Vector3)
+	var world: Vector3 = sphere.position + up * (sphere.scale.x * MESH_RADIUS * _surface_at(body, up))
+	if _camera.is_position_behind(world) or _behind_sphere(world, sphere):
+		return null
+	return _camera.unproject_position(world)
+
+
+func _point_text(point: Dictionary) -> String:
+	var body: int = int(point["body"])
+	return cursor_text(str(_bodies[body]["key"]), point["local"], _ground_scale(),
+			float(_bodies[body]["radius_m"]))
 
 
 ## Select, from whatever it is bound to. A mouse button clicks where the cursor is and has its own
@@ -3067,6 +4279,18 @@ func _select_pressed(event: InputEvent) -> void:
 ## ...except YOU, before them. Your marker is drawn over everything, so whatever lies under it, what
 ## the cursor is on is you — the dot or its name (see _player_under).
 func _click_at(at: Vector2, double: bool) -> void:
+	# Placing answers with the MARKER on the map, never with this click: the right click's menu is
+	# where "where" is said, so this click only confirms the marker already standing — and does
+	# nothing at all until one does. The click is a name, not a selection.
+	if _placing_poi:
+		if _mission_repere.is_empty():
+			return  # no marker yet: the menu is the only thing that can lay one
+		var place: Dictionary = _mission_place()
+		_clear_mission_repere()
+		if place.is_empty():
+			return  # the body it stood on went with it: still armed, simply without an answer to give
+		poi_placed.emit(place)
+		return
 	var on_you: bool = _player_under(at)
 	var ray_from: Vector3 = _camera.project_ray_origin(at)
 	var ray_dir: Vector3 = _camera.project_ray_normal(at)
@@ -3100,3 +4324,8 @@ func _hover_at(at: Vector2) -> void:
 		_hover = _player_index
 	else:
 		_hover = -1 if _poi_hover >= 0 or _poi_cluster_hover >= 0 else _pick(at)
+	# The objects on the ground (MapMarker) under the towns and you: those win the pointer.
+	var unclaimed: bool = not on_you and _poi_hover < 0 and _poi_cluster_hover < 0
+	_marker_hover = _markers.pick(at) if _markers != null and unclaimed else -1
+	if _markers != null:
+		_markers.hovered = _marker_hover

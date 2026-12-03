@@ -4,12 +4,11 @@
 [ext_resource type="AudioStream" uid="uid://c4882t4qc0ryu" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-door-open.ogg" id="2_urxpd"]
 [ext_resource type="Script" uid="uid://smslf5v47u3e" path="res://scenes/_universe/vehicles/vehicle_seat.gd" id="3_seat"]
 [ext_resource type="AudioStream" uid="uid://bkuepip360vt2" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-door-close.ogg" id="3_udf22"]
-[ext_resource type="AudioStream" uid="uid://bt0o3a85bifv0" path="res://assets/_universe/audio/sfx/vehicles/ground/car-horn.ogg" id="4_5dsot"]
+[ext_resource type="AudioStream" uid="uid://d2jm6sn4y286t" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-horn-loop.ogg" id="4_5dsot"]
 [ext_resource type="AudioStream" uid="uid://chree8iuckvgt" path="res://assets/_universe/audio/sfx/vehicles/ground/special-lee-horn.ogg" id="4_grru8"]
 [ext_resource type="PackedScene" uid="uid://cwhwra3b8ixvn" path="res://scenes/interactables/gui_3d.tscn" id="4_nd433"]
-[ext_resource type="AudioStream" uid="uid://dijy5efx8pd3k" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-engine-start.ogg" id="4_urxpd"]
-[ext_resource type="AudioStream" uid="uid://cwgcj6sbuymvd" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-engine-stop.ogg" id="5_2twiw"]
-[ext_resource type="PackedScene" uid="uid://eymb64nygadx" path="res://scenes/_universe/vehicles/ground/trucks/truck_ui.tscn" id="5_d2vf6"]
+[ext_resource type="AudioStream" uid="uid://cipdwv6lgccjg" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-power.ogg" id="4_urxpd"]
+[ext_resource type="PackedScene" uid="uid://eymb64nygadx" path="res://scenes/_universe/vehicles/vehicle_dashboard.tscn" id="5_d2vf6"]
 [ext_resource type="AudioStream" uid="uid://c10qmvkxsm1yn" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-headlight-on.ogg" id="6_n6abw"]
 [ext_resource type="PackedScene" uid="uid://bjxceboesdb8w" path="res://scenes/_universe/vehicles/rear_camera.tscn" id="6_nd433"]
 [ext_resource type="AudioStream" uid="uid://cnr042v1yqphh" path="res://assets/_universe/audio/sfx/vehicles/ground/car-handbreak-on.ogg" id="6_q1ni8"]
@@ -17,20 +16,25 @@
 [ext_resource type="PackedScene" uid="uid://cef7mxrwycx7k" path="res://assets/_universe/vehicles/ground/mini_truck.glb" id="7_d2vf6"]
 [ext_resource type="AudioStream" uid="uid://b3vyn0m2d2pk2" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-headlight-off.ogg" id="7_lnse2"]
 [ext_resource type="Script" uid="uid://kbp6qag1idal" path="res://scenes/_universe/vehicles/vehicle_door_handle.gd" id="7_tuoiw"]
-[ext_resource type="AudioStream" uid="uid://b3a1inhihbo80" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-idle.ogg" id="10_4yw1w"]
-[ext_resource type="PackedScene" uid="uid://cjkq1jpjbgd6a" path="res://assets/_universe/vehicles/ground/flatbed_small_mini_truck.glb" id="19_lnse2"]
+[ext_resource type="AudioStream" uid="uid://be6qyh8j2x3rr" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-hum.ogg" id="10_4yw1w"]
+[ext_resource type="PackedScene" uid="uid://dkhxn2gfxhqol" path="res://scenes/_universe/vehicles/ground/trucks/flatbed_small_mini_truck.tscn" id="19_lnse2"]
+[ext_resource type="Material" uid="uid://b5jlo3uqwiput" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/clamping_chunk_black02.material" id="28_ygq8w"]
 [ext_resource type="Resource" path="res://scenes/common/wheel_scrub.tres" id="90_scrub"]
 [ext_resource type="Resource" uid="uid://cr7m3w86e4bsq" path="res://scenes/_universe/vehicles/specs/engine_t1.tres" id="90_t1"]
-[ext_resource type="Resource" path="res://scenes/_universe/vehicles/specs/battery_t1.tres" id="91_battery"]
-[ext_resource type="Script" path="res://scenes/_universe/vehicles/vehicle_component_spec.gd" id="92_component_spec"]
+[ext_resource type="Resource" uid="uid://bw4ggp8iug06d" path="res://scenes/_universe/vehicles/specs/battery_t1.tres" id="91_battery"]
 [ext_resource type="AudioStream" uid="uid://dxl4bmbemj1bx" path="res://assets/_universe/audio/sfx/vehicles/ground/wheel_struck_constant.mp3" id="91_scrubfast"]
 [ext_resource type="Script" uid="uid://blyv56ducsrlp" path="res://scenes/_universe/vehicles/vehicle_component_slot.gd" id="91_slot"]
+[ext_resource type="Script" uid="uid://fd76vdxmrck4" path="res://scenes/_universe/vehicles/vehicle_component_spec.gd" id="92_component_spec"]
+[ext_resource type="AudioStream" uid="uid://csjfk0kxnq5ut" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_1.ogg" id="95_susp1"]
+[ext_resource type="AudioStream" uid="uid://dumghph0l6yph" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_3.ogg" id="95_susp3"]
+[ext_resource type="AudioStream" uid="uid://lia20p6b58f5" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_4.ogg" id="95_susp4"]
+[ext_resource type="AudioStream" uid="uid://cj1ycuex1o141" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_5.ogg" id="95_susp5"]
+[ext_resource type="AudioStream" uid="uid://b3dk26hsgxwg6" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_6.ogg" id="95_susp6"]
+[ext_resource type="Texture2D" uid="uid://dk46g0v1qyija" path="res://assets/textures/map_markers/truck.png" id="mm_icon"]
+[ext_resource type="Script" uid="uid://eaonkg3hk6kk" path="res://scenes/common/map_marker.gd" id="mm_script"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_seat"]
-size = Vector3(0.7717459236309878, 1.889733397892087, 1.1162902846483576)
-
-[sub_resource type="BoxShape3D" id="BoxShape3D_nd433"]
-size = Vector3(2.185217537648896, 0.851504158613352, 2.1983872583680295)
+size = Vector3(0.6, 0.9, 0.6)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_8eohf"]
 size = Vector3(0.03758665739610478, 0.1044873444532186, 0.14503269956207987)
@@ -48,10 +52,13 @@ size = Vector2(0.56, 0.13)
 
 [node name="Truck" type="VehicleBody3D" unique_id=1579985098]
 collision_layer = 4
-collision_mask = 15
+collision_mask = 13
 mass = 1425.0
+linear_damp_mode = 1
 script = ExtResource("1_vehicle")
+headlight_glass_materials = PackedStringArray("Phare")
 torque_response = 1.0
+brake_deceleration = 10.0
 factory_components = Array[ExtResource("92_component_spec")]([ExtResource("90_t1"), ExtResource("90_t1"), ExtResource("91_battery")])
 steer_speed = 0.2
 steer_return_speed = 1.0
@@ -66,8 +73,6 @@ suspension_damping_relaxation = 0.8
 wheel_roll_influence = 0.05
 debug_color_driven_wheels = false
 max_payload = 1200.0
-cargo_bay_size = Vector3(1.6, 0.6, 1.9)
-cargo_bay_offset = Vector3(0, 0.4, 1.05)
 debug_show_cargo_bay = false
 sfx_door_open = ExtResource("2_urxpd")
 sfx_door_open_db = -10.0
@@ -76,7 +81,9 @@ sfx_door_close = ExtResource("3_udf22")
 sfx_door_close_db = -10.0
 sfx_door_close_distance = 10.0
 sfx_engine_start = ExtResource("4_urxpd")
-sfx_engine_stop = ExtResource("5_2twiw")
+sfx_engine_start_db = -12.0
+sfx_engine_stop = ExtResource("4_urxpd")
+sfx_engine_stop_db = -12.0
 sfx_lights_on = ExtResource("6_n6abw")
 sfx_lights_on_distance = 5.0
 sfx_lights_off = ExtResource("7_lnse2")
@@ -94,15 +101,19 @@ sfx_horn_special_db = -5.5
 sfx_horn_special_distance = 100.0
 sfx_horn_special_attenuation = 0
 sfx_wheel_scrub = ExtResource("90_scrub")
-sfx_wheel_scrub_db = -15.0
+sfx_wheel_scrub_db = -27.0
 sfx_wheel_roll = ExtResource("91_scrubfast")
-sfx_wheel_roll_db = -15.0
+sfx_wheel_roll_db = -9.5
 sfx_wheel_roll_kmh = 5.0
+sfx_suspension_shocks = Array[AudioStream]([ExtResource("95_susp1"), ExtResource("95_susp4"), ExtResource("95_susp5"), ExtResource("95_susp3"), ExtResource("95_susp6")])
+sfx_suspension_soft_db = 11.0
+sfx_suspension_pitch_jitter = 0.1
 
 [node name="Model" parent="." unique_id=327486982 groups=["vehicle_model"] instance=ExtResource("7_d2vf6")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.10000000000582077, 0.4349999999976717, -0.5050000000046566)
 
 [node name="Col_bed" parent="Model/Carrosserie" parent_id_path=PackedInt32Array(327486982, 1043592288) index="2" unique_id=630403907]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.09441419690847397, -0.2133914864063263, 1.5900483131408691)
 visible = false
 
 [node name="Col_bed_left" parent="Model/Carrosserie" parent_id_path=PackedInt32Array(327486982, 1043592288) index="3" unique_id=1194082000]
@@ -117,9 +128,45 @@ visible = false
 [node name="Col_cabin" parent="Model/Carrosserie" parent_id_path=PackedInt32Array(327486982, 1043592288) index="6" unique_id=1049753045]
 visible = false
 
+[node name="HatchNumber" type="Label3D" parent="Model/Carrosserie/Hatch_FL" parent_id_path=PackedInt32Array(327486982, 318282427) index="0" unique_id=1559450079]
+transform = Transform3D(0, 0, -5.714285811599422, 0, 4.444444562182016, 0, 3.076923189783947, 0, 0, -0.03900000000430914, -0.7499876501529967, 1.85035171909487)
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "1"
+font_size = 31
+outline_size = 0
+
+[node name="HatchNumber" type="Label3D" parent="Model/Carrosserie/Hatch_FR" parent_id_path=PackedInt32Array(327486982, 883827531) index="0" unique_id=1661643247]
+transform = Transform3D(0, 0, 5.714285811599422, 0, 4.444444562182016, 0, -3.076923189783947, 0, 0, 0.03864421987964484, -0.7499876501529967, 0.14964804248655117)
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "2"
+font_size = 31
+outline_size = 0
+
+[node name="HatchNumber" type="Label3D" parent="Model/Carrosserie/Hatch_RL" parent_id_path=PackedInt32Array(327486982, 666649404) index="0" unique_id=1610474917]
+transform = Transform3D(0, 0, -5.714285811599422, 0, 4.444444562182016, 0, 3.076923189783947, 0, 0, -0.03900000000430914, -0.7499876501529967, -0.14964801268422834)
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "3"
+font_size = 31
+outline_size = 0
+
+[node name="HatchNumber" type="Label3D" parent="Model/Carrosserie/Hatch_RR" parent_id_path=PackedInt32Array(327486982, 708773070) index="0" unique_id=1301159315]
+transform = Transform3D(0, 0, 5.714285811599422, 0, 4.444444562182016, 0, -3.076923189783947, 0, 0, 0.03864421987964484, -0.7499876501529967, -1.850351778699515)
+pixel_size = 0.00171875
+double_sided = false
+modulate = Color(0.08, 0.08, 0.1, 1)
+text = "4"
+font_size = 31
+outline_size = 0
+
 [node name="SeatDriver" type="Area3D" parent="." unique_id=924961125 node_paths=PackedStringArray("sit_point")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.5, 1, -1.1050032463626582)
-collision_layer = 16
+collision_layer = 32
 collision_mask = 0
 monitoring = false
 script = ExtResource("3_seat")
@@ -128,15 +175,15 @@ sit_point = NodePath("SitPoint")
 door_id = "front_l_door"
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="SeatDriver" unique_id=1010304140]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.1999999999970896, 0, 0.5)
+transform = Transform3D(1, 0, 0, 0, 0.3167379486061188, 0, 0, 0, 1, 0.966, -0.11266658998500678, 0.4391277543068506)
 shape = SubResource("BoxShape3D_seat")
 
 [node name="SitPoint" type="Marker3D" parent="SeatDriver" unique_id=1846020284]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9660000000003492, 0.4290000000037253, 0.4349999999976717)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.9660000000003492, 0.4290000000037253, 0.355)
 
 [node name="SeatPassenger" type="Area3D" parent="." unique_id=418211017 node_paths=PackedStringArray("sit_point")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.5, 1, -1.1050032463626582)
-collision_layer = 16
+collision_layer = 32
 collision_mask = 0
 monitoring = false
 script = ExtResource("3_seat")
@@ -144,7 +191,7 @@ sit_point = NodePath("SitPoint")
 door_id = "front_r_door"
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="SeatPassenger" unique_id=1477251655]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.1999999999970896, 0, 0.5)
+transform = Transform3D(1, 0, 0, 0, 0.3167379486061188, 0, 0, 0, 1, -0.987, -0.11266658998500678, 0.4391277543068506)
 shape = SubResource("BoxShape3D_seat")
 
 [node name="SitPoint" type="Marker3D" parent="SeatPassenger" unique_id=1273635299]
@@ -154,6 +201,7 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.9869999999937136, 0.429000
 transform = Transform3D(-1.8369095e-16, 0, 1, 0, 1, 0, -1, 0, -1.8369095e-16, 0.8808829, 1.5104302, -2.9404380675619173)
 node_viewport = NodePath("SubViewport")
 node_quad = NodePath("../Model/Carrosserie/ScreenFront")
+render_when_seen = false
 
 [node name="SubViewport" type="SubViewport" parent="Gui3D" unique_id=2131469253]
 disable_3d = true
@@ -161,50 +209,54 @@ handle_input_locally = false
 size = Vector2i(1921, 1112)
 size_2d_override_stretch = true
 
-[node name="VehiculeDashboard" parent="Gui3D/SubViewport" unique_id=957292936 instance=ExtResource("5_d2vf6")]
+[node name="VehicleDashboard" parent="Gui3D/SubViewport" unique_id=957292936 instance=ExtResource("5_d2vf6")]
 
 [node name="Light" type="Node3D" parent="." unique_id=2071163623]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5855397533027074, 0.5199967536373418)
 
 [node name="SpotLight3DL" type="SpotLight3D" parent="Light" unique_id=850312889 groups=["vehicle_light"]]
-transform = Transform3D(1, 0, 0, 0, 0.936556004583576, 0.35051797425873765, 0, -0.35051797425873765, 0.936556004583576, -0.5162292259297776, 0.08516206603119336, -1.9202990869528531)
-light_energy = 2.0
+transform = Transform3D(1, 0, 0, 0, 0.999390827, 0.0348994967, 0, -0.0348994967, 0.999390827, -0.5162292259297776, 0.08516206603119336, -1.9202990869528531)
+light_energy = 7.0
+shadow_enabled = true
+distance_fade_enabled = true
 spot_range = 150.0
 spot_angle = 37.0
 
 [node name="SpotLight3DR" type="SpotLight3D" parent="Light" unique_id=889490272 groups=["vehicle_light"]]
-transform = Transform3D(1, 0, 0, 0, 0.9612616959383188, 0.2756373558169992, 0, -0.2756373558169992, 0.9612616959383188, 0.5184703329305984, 0.07619763802790991, -1.9202990869528531)
-light_energy = 2.0
+transform = Transform3D(1, 0, 0, 0, 0.999390827, 0.0348994967, 0, -0.0348994967, 0.999390827, 0.5184703329305984, 0.07619763802790991, -1.9202990869528531)
+light_energy = 7.0
+shadow_enabled = true
+distance_fade_enabled = true
 spot_range = 150.0
 spot_angle = 37.0
 
-[node name="Cabin" type="OmniLight3D" parent="Light" unique_id=1138993396 groups=["vehicle_light"]]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6733140348399729, -1.3067172254205213)
-light_energy = 0.066
-
-[node name="RearSpotLight3DL2" type="SpotLight3D" parent="Light" unique_id=1571705372 groups=["vehicle_light"]]
+[node name="RearSpotLight3DL2" type="SpotLight3D" parent="Light" unique_id=1571705372 groups=["vehicle_light", "no_lamp_shadow"]]
 transform = Transform3D(-1, 4.292465545922857e-17, -1.1469124771714764e-16, 0, 0.9365560045835758, 0.3505179742587379, 1.2246064e-16, 0.3505179742587379, -0.9365560045835758, 0.6999999999970896, -0.28638452229786093, 1.6112571829065885)
 light_color = Color(1, 0.039215688, 0.0627451, 1)
 spot_range = 10.0
 spot_angle = 37.0
 
-[node name="RearSpotLight3DR2" type="SpotLight3D" parent="Light" unique_id=1027222496 groups=["vehicle_light"]]
+[node name="RearSpotLight3DR2" type="SpotLight3D" parent="Light" unique_id=1027222496 groups=["vehicle_light", "no_lamp_shadow"]]
 transform = Transform3D(-1, 3.3754727001257446e-17, -1.177167224920919e-16, 0, 0.9612616959383188, 0.2756373558169992, 1.2246064e-16, 0.2756373558169992, -0.9612616959383188, -0.6999999999970896, -0.28638452229786093, 1.6112571829065885)
 light_color = Color(1, 0.039215688, 0.0627451, 1)
 spot_range = 10.0
 spot_angle = 37.0
 
-[node name="SpotLight3DL2" type="SpotLight3D" parent="Light" unique_id=331479837 groups=["vehicle_light"]]
+[node name="SpotLight3DL2" type="SpotLight3D" parent="Light" unique_id=331479837 groups=["vehicle_light", "no_lamp_shadow"]]
 transform = Transform3D(1, 0, 0, 0, -0.6741734925434366, 0.7385730173461422, 0, -0.7385730173461422, -0.6741734925434367, -0.01612382468180939, 0.9271067390711144, -0.3518031843022533)
+light_energy = 0.5
 spot_range = 4.0
 spot_angle = 33.29
 
 [node name="RearCameraRear" parent="." unique_id=984847245 node_paths=PackedStringArray("screen") instance=ExtResource("6_nd433")]
-transform = Transform3D(-1, -2.4651903e-32, 1.2246063538223775e-16, 8.634337199246993e-17, 0.7091372917707068, 0.705070423021777, -8.684140332348007e-17, 0.705070423021777, -0.7091372917707068, -0.00059340561188747, 1.515455978092255, 0.09343121015790744)
+transform = Transform3D(-1, -1.5911111032621615e-32, 1.2246063538223775e-16, 2.8095829792016214e-17, 0.9733257680967208, 0.22942743767677204, -1.1919409199502898e-16, 0.22942743767677204, -0.9733257680967208, -0.00059340561188747, 1.515455978092255, 0.09343121015790744)
+fov = 97.7
 screen = NodePath("../Model/Carrosserie/Screen_Rear")
+mirror = true
+switchable = true
 
 [node name="RearCameraRetroL" parent="." unique_id=1162117254 node_paths=PackedStringArray("screen") instance=ExtResource("6_nd433")]
-transform = Transform3D(-1, -3.698526287045972e-32, 1.2246063538223775e-16, 6.123031769111884e-17, 0.8660254037844387, 0.49999999999999994, -1.0605402120460141e-16, 0.49999999999999994, -0.8660254037844387, -1.00805571025538, 1.673670425970804, -0.777821705103517)
+transform = Transform3D(-1, -3.698526287045972e-32, 1.2246063538223775e-16, 6.123031769111884e-17, 0.8660254037844387, 0.49999999999999994, -1.060540212046014e-16, 0.49999999999999994, -0.8660254037844387, -1.00805571025538, 1.673670425970804, -0.777821705103517)
 screen = NodePath("../Model/Carrosserie/ScreenL_Retro")
 resolution = Vector2i(320, 320)
 mirror = true
@@ -214,11 +266,6 @@ transform = Transform3D(-1, 9.47236311194868e-18, 1.0605402120460131e-16, 6.1230
 screen = NodePath("../Model/Carrosserie/ScreenR_Retro")
 resolution = Vector2i(200, 320)
 mirror = true
-
-[node name="CargoLoadingZone" type="CollisionShape3D" parent="." unique_id=551701719]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.00917181405348205, 0.4900656582491637, 1.167679956857709)
-shape = SubResource("BoxShape3D_nd433")
-debug_color = Color(0.22392991, 0.61549836, 0.4901445, 0.41960785)
 
 [node name="HandleFL" type="Area3D" parent="." unique_id=372280064 node_paths=PackedStringArray("outdoor_shape", "indoor_shape")]
 collision_layer = 32
@@ -263,29 +310,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.8121952957268729, 0.9530118
 shape = SubResource("BoxShape3D_8eohf")
 debug_color = Color(0.9607843, 0, 0.5254902, 0.41960785)
 
-[node name="FlatbedSmallMiniTruck" parent="." unique_id=115087127 instance=ExtResource("19_lnse2")]
-transform = Transform3D(-1, 0, -1.2246064e-16, 0, 1, 0, 1.2246064e-16, 0, -1, -0.00206990235642834, 0.4319164637378363, 1.061855327619314)
-
-[node name="SlotFL" type="Marker3D" parent="." unique_id=740110021]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.72, 0.17, 0.04)
-script = ExtResource("91_slot")
-door_id = "hatch_fl"
-
-[node name="SlotFR" type="Marker3D" parent="." unique_id=740110022]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.72, 0.17, 0.04)
-script = ExtResource("91_slot")
-door_id = "hatch_fr"
-
-[node name="SlotRL" type="Marker3D" parent="." unique_id=740110023]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.72, 0.17, 0.74)
-script = ExtResource("91_slot")
-door_id = "hatch_rl"
-
-[node name="SlotRR" type="Marker3D" parent="." unique_id=740110024]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.72, 0.17, 0.74)
-script = ExtResource("91_slot")
-door_id = "hatch_rr"
-
 [node name="HandleHatchFL" type="Area3D" parent="." unique_id=372280071 node_paths=PackedStringArray("outdoor_shape")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.89, 0.34, 0.22)
 collision_layer = 32
@@ -299,7 +323,7 @@ outdoor_shape = NodePath("CollisionShapeOut")
 metadata/_custom_type_script = "uid://kbp6qag1idal"
 
 [node name="CollisionShapeOut" type="CollisionShape3D" parent="HandleHatchFL" unique_id=372280171]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.18)
+transform = Transform3D(1, 0, 0, 0, 0.601263298398151, 0, 0, 0, 1, 0, -0.15360094764368304, -0.17999999999999997)
 shape = SubResource("BoxShape3D_hatch")
 debug_color = Color(0.2, 0.9, 0.5, 0.42)
 
@@ -315,7 +339,7 @@ outdoor_shape = NodePath("CollisionShapeOut")
 metadata/_custom_type_script = "uid://kbp6qag1idal"
 
 [node name="CollisionShapeOut" type="CollisionShape3D" parent="HandleHatchFR" unique_id=372280172]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.18)
+transform = Transform3D(1, 0, 0, 0, 0.601263298398151, 0, 0, 0, 1, 0, -0.15360094764368304, -0.17999999999999997)
 shape = SubResource("BoxShape3D_hatch")
 debug_color = Color(0.2, 0.9, 0.5, 0.42)
 
@@ -331,7 +355,7 @@ outdoor_shape = NodePath("CollisionShapeOut")
 metadata/_custom_type_script = "uid://kbp6qag1idal"
 
 [node name="CollisionShapeOut" type="CollisionShape3D" parent="HandleHatchRL" unique_id=372280173]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.15)
+transform = Transform3D(1, 0, 0, 0, 0.601263298398151, 0, 0, 0, 1, 0, -0.15360094764368304, 0.15000000000000002)
 shape = SubResource("BoxShape3D_hatch")
 debug_color = Color(0.2, 0.9, 0.5, 0.42)
 
@@ -348,21 +372,60 @@ outdoor_shape = NodePath("CollisionShapeOut")
 metadata/_custom_type_script = "uid://kbp6qag1idal"
 
 [node name="CollisionShapeOut" type="CollisionShape3D" parent="HandleHatchRR" unique_id=372280174]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.15)
+transform = Transform3D(1, 0, 0, 0, 0.601263298398151, 0, 0, 0, 1, 0, -0.15360094764368304, 0.15000000000000002)
 shape = SubResource("BoxShape3D_hatch")
 debug_color = Color(0.2, 0.9, 0.5, 0.42)
 
 [node name="PlateRear" type="MeshInstance3D" parent="." unique_id=1962500959]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.19281422699231943, 2.062)
+material_override = ExtResource("28_ygq8w")
 cast_shadow = 0
 mesh = SubResource("QuadMesh_plate")
 
 [node name="IdFrameTruck" type="Label3D" parent="PlateRear" unique_id=1962500958 groups=["prop_id_label"]]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0.002)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.018, 0.002)
 pixel_size = 0.0015
 double_sided = false
-modulate = Color(0.08, 0.08, 0.1, 1)
+modulate = Color(0.79537547, 0.7962044, 0.8426672, 1)
 text = "ARES-TRUCK-XXXXXXXX"
 outline_size = 0
+
+[node name="IdOwnerTruck" type="Label3D" parent="PlateRear" unique_id=1962500957 groups=["prop_owner_label"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.038, 0.002)
+pixel_size = 0.001
+double_sided = false
+modulate = Color(0.79537547, 0.7962044, 0.8426672, 1)
+outline_size = 0
+
+[node name="FlatbedSmallMiniTruck" parent="." unique_id=115087127 instance=ExtResource("19_lnse2")]
+transform = Transform3D(-1, 0, -1.2246064e-16, 0, 1, 0, 1.2246064e-16, 0, -1, -0.00206990235642834, 0.4319164637378363, 1.061855327619314)
+
+[node name="SlotFL" type="Marker3D" parent="." unique_id=740110021]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.69, 0.17, 0.04)
+script = ExtResource("91_slot")
+door_id = "hatch_fl"
+
+[node name="SlotFR" type="Marker3D" parent="." unique_id=740110022]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.69, 0.17, 0.04)
+script = ExtResource("91_slot")
+door_id = "hatch_fr"
+
+[node name="SlotRL" type="Marker3D" parent="." unique_id=740110023]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.69, 0.17, 0.74)
+script = ExtResource("91_slot")
+door_id = "hatch_rl"
+
+[node name="SlotRR" type="Marker3D" parent="." unique_id=740110024]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.69, 0.17, 0.74)
+script = ExtResource("91_slot")
+door_id = "hatch_rr"
+
+[node name="MapMarker" type="Node3D" parent="." unique_id=604852779]
+script = ExtResource("mm_script")
+icon = ExtResource("mm_icon")
+label = "%%SPAWN_TRUCK"
+importance = 2
+max_view_m = 1500.0
+show_footprint = false
 
 [editable path="Model"]

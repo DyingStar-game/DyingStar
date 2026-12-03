@@ -34,6 +34,10 @@ class_name GradeBed
 static var use_native := true
 static var _native_tried := false
 static var _native_script: Script = null
+## A cell of PadBed.cells_of no pad reaches.
+const NO_PADS: Array = []
+## No laps wanted (apply).
+const NO_LAPS: Dictionary = {}
 
 
 static func native_available() -> bool:
@@ -123,12 +127,26 @@ static func carve_enabled(data: PlanetData, hp_nside: int, vtx_spacing_m: float)
 ## carve (no profiled line nearby, or the grid is too coarse).
 static func make_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 		vtx_spacing_m: float) -> Dictionary:
-	if not (data.has_profiled_lines() or data.has_pads()) \
-			or not carve_enabled(data, hp_nside, vtx_spacing_m):
+	if not has_work(data) or not carve_enabled(data, hp_nside, vtx_spacing_m):
 		return {}
 	var ctx := _gather_ctx(data, hp_nside, hp_ipix)
 	if not ctx.is_empty():
 		ctx["floor_margin"] = floor_margin_m(vtx_spacing_m)
+		var mpd := float(ctx["m_per_deg"])
+		# What the many sub-vertices of a city ask of its many pads: see [method apply], GradeRefine.
+		var indexed := PadBed.cells_and_frames_of(ctx["pads"], mpd)
+		ctx["pad_cells"] = indexed[0]
+		ctx["pad_cell_frames"] = indexed[1]
+		var pad_native := PadBed.make_native(ctx["pads"], indexed, mpd)
+		if pad_native != null:
+			ctx["pad_native"] = pad_native
+		var areas := {}
+		for cell: Vector2i in indexed[0]:
+			areas[cell] = VillageRoadBed.areas_of(indexed[0][cell])
+		ctx["pad_cell_areas"] = areas
+		ctx["village_road_cells"] = VillageRoadBed.cells_of(ctx["village_roads"], mpd)
+		ctx["refine_pads"] = (ctx["pads"] as Array).filter(func(rec: Dictionary) -> bool:
+				return not VillageBed.pad_on_plane(rec, ctx["villages"], mpd))
 	return ctx
 
 
@@ -141,13 +159,18 @@ static func make_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 ## would be at that pitch. {} when nothing is nearby or the fine carve applies.
 static func make_coarse_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 		vtx_spacing_m: float) -> Dictionary:
-	if not (data.has_profiled_lines() or data.has_pads()) or vtx_spacing_m <= 0.0 \
-			or carve_enabled(data, hp_nside, vtx_spacing_m):
+	if not has_work(data) or vtx_spacing_m <= 0.0 or carve_enabled(data, hp_nside, vtx_spacing_m):
 		return {}
 	var ctx := _gather_ctx(data, hp_nside, hp_ipix)
 	if not ctx.is_empty():
 		ctx["coarse_band_m"] = 1.5 * vtx_spacing_m
 	return ctx
+
+
+## Does [param data] carry anything this file shapes the ground with: a profiled line, a building
+## pad, a village's common ground?
+static func has_work(data: PlanetData) -> bool:
+	return data.has_profiled_lines() or data.has_pads() or data.has_village_beds()
 
 
 static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictionary:
@@ -162,10 +185,13 @@ static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictio
 				continue
 			pieces.append(r)
 	var pads: Array = data.pads_for_chunk(hp_nside, hp_ipix) if data.has_pads() else []
-	if pieces.is_empty() and pads.is_empty():
+	var villages: Array = data.village_beds_for_chunk(hp_nside, hp_ipix) if data.has_village_beds() else []
+	var village_roads: Array = data.village_roads_for_chunk(hp_nside, hp_ipix) if not villages.is_empty() else []
+	if pieces.is_empty() and pads.is_empty() and villages.is_empty():
 		return {}
 	profiles = slice_profiles(pieces, profiles)
-	return {"pieces": pieces, "profiles": profiles, "pads": pads,
+	return {"pieces": pieces, "profiles": profiles, "pads": pads, "villages": villages,
+			"village_roads": village_roads,
 			"m_per_deg": data.radius * PI / 180.0, "native": make_native(pieces, profiles)}
 
 
@@ -215,10 +241,17 @@ static func floor_margin_m(vtx_spacing_m: float) -> float:
 ##
 ## Then the pads of [param ctx], if any, level the result (PadBed.apply) —
 ## those DO raise the ground as well as cut it.
-static func apply(h: float, lonlat: Vector2, ctx: Dictionary) -> float:
+##
+## [param laps], when given (GradeRefine under TerrainProfiler), gets each rule's time (µs): b_line,
+## b_village, b_pads, b_vroads.
+static func apply(h: float, lonlat: Vector2, ctx: Dictionary, laps: Dictionary = NO_LAPS) -> float:
 	if ctx.is_empty():
 		return h
+	var timed := not laps.is_empty()
+	var t := Time.get_ticks_usec() if timed else 0
 	var mpd := float(ctx["m_per_deg"])
+	# The cell of the per-cell indices (make_ctx: pads, their frames and areas, village road segments).
+	var cell := PadBed.cell_of(lonlat, mpd)
 	var coarse: bool = ctx.has("coarse_band_m")
 	var out := h
 	var pieces: Array = ctx.get("pieces", [])
@@ -240,15 +273,65 @@ static func apply(h: float, lonlat: Vector2, ctx: Dictionary) -> float:
 				else:
 					out = carved_height(out, prof, float(q["along"]), float(q["lat_m"]),
 							float(ctx.get("floor_margin", GradeSettings.GORGE_FLOOR_MARGIN_M)))
-	# The pad levels what the cutting left, never the other way round: a
-	# building's apron beside a graded road meets the road bed.
+	if timed:
+		t = _lap(laps, "b_line", t)
+	# A village's common ground, then the pads levelling what it and the cutting
+	# left, never the other way round: a building's apron beside a graded road
+	# meets the road bed, and a village's buildings stand on its gentle plane.
+	var villages: Array = ctx.get("villages", [])
+	if not villages.is_empty():
+		out = VillageBed.apply(out, lonlat, villages, mpd)
+	if timed:
+		t = _lap(laps, "b_village", t)
 	var pads: Array = ctx.get("pads", [])
 	if not pads.is_empty():
 		if coarse:
 			out = PadBed.shaved(out, lonlat, pads, mpd, float(ctx["coarse_band_m"]))
 		else:
-			out = PadBed.apply(out, lonlat, pads, mpd)
+			var pad_frames: Array = NO_PADS
+			if ctx.has("pad_cells"):
+				pads = (ctx["pad_cells"] as Dictionary).get(cell, NO_PADS)
+				pad_frames = (ctx.get("pad_cell_frames", {}) as Dictionary).get(cell, NO_PADS)
+			if ctx.has("pad_native"):
+				# PadBed.apply on the same cell's pads, in C# (PadBedNative), to the bit.
+				out = (ctx["pad_native"] as RefCounted).call("Apply", out, lonlat)
+			else:
+				out = PadBed.apply(out, lonlat, pads, mpd, pad_frames)
+	if timed:
+		t = _lap(laps, "b_pads", t)
+	# The roads drawn in a village take their own width back from the pads (VillageRoadBed).
+	var village_roads: Array = ctx.get("village_roads", [])
+	if not village_roads.is_empty():
+		if ctx.has("village_road_cells"):
+			# The cell's own lists (make_ctx): the segments that can reach it, its pads' layout areas.
+			out = VillageRoadBed.apply(out, lonlat, village_roads, villages, mpd, pads,
+					(ctx["village_road_cells"] as Dictionary).get(cell, NO_PADS),
+					(ctx["pad_cell_areas"] as Dictionary).get(cell, NO_PADS) if ctx.has("pad_cells") else null)
+		else:
+			out = VillageRoadBed.apply(out, lonlat, village_roads, villages, mpd, pads)
+	if timed:
+		_lap(laps, "b_vroads", t)
 	return out
+
+
+static func _lap(laps: Dictionary, key: String, since: int) -> int:
+	var now := Time.get_ticks_usec()
+	laps[key] = int(laps.get(key, 0)) + now - since
+	return now
+
+
+## What TileFrameNative.Normals needs to apply [param ctx] to a probe as [method apply] does:
+## [native, mode, param, served]. served = false when only GDScript can (pads, a village's ground, or
+## the pieces without their C# twin): the vertices the context moved then stay on the GDScript path.
+static func native_args(ctx: Dictionary) -> Array:
+	var native: RefCounted = ctx.get("native", null)
+	var pieces: Array = ctx.get("pieces", [])
+	var pads: Array = ctx.get("pads", [])
+	var served: bool = pads.is_empty() and (ctx.get("villages", []) as Array).is_empty() \
+			and (native != null or pieces.is_empty())
+	if ctx.has("coarse_band_m"):
+		return [native, 1, float(ctx["coarse_band_m"]), served]
+	return [native, 0, float(ctx.get("floor_margin", GradeSettings.GORGE_FLOOR_MARGIN_M)), served]
 
 
 ## The coarse-LOD rule (see make_coarse_ctx): within hw + [param band_m] of
@@ -542,7 +625,7 @@ static func _stations(a0: float, a1: float, step: float, knots: PackedFloat64Arr
 
 
 ## Two triangles for the quad (a0→a1 along, b0→b1 the other edge), with the
-## geometric normal (a1-a0)×(b0-a0) when [param outward], reversed otherwise.
+## geometric normal (b0-a0)×(a1-a0) when [param outward], reversed otherwise.
 static func _quad(faces: PackedVector3Array, a0: Vector3, a1: Vector3,
 		b0: Vector3, b1: Vector3, outward: bool) -> void:
 	RoadRibbon.quad_faces(faces, a0, a1, b0, b1, outward)

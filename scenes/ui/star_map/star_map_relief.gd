@@ -170,6 +170,10 @@ static func _globe() -> Dictionary:
 ## the costly part of a visit.
 static var _node_geom: Dictionary = {}
 const NODE_GEOM_KEPT: int = 65536
+## Guards the two caches both the main thread and the relief's workers write (_node_geom, _manifests):
+## a Dictionary grown on one thread while another writes it corrupts the heap (client crash with the
+## chart open, crash dump 2026-10-22).
+static var _cache_lock := Mutex.new()
 
 
 ## One node of the walk: dropped when it lies wholly outside what the camera can see, cut by
@@ -177,13 +181,17 @@ const NODE_GEOM_KEPT: int = 65536
 static func _quadtree(nside: int, ipix: int, cam_dir: Vector3, altitude_m: float, radius: float,
 		reach: float, ceiling: int, out: PackedInt64Array) -> void:
 	var id: int = StarMapGround.tile_id(nside, ipix)
+	_cache_lock.lock()
 	var geom: Array = _node_geom.get(id, [])
+	_cache_lock.unlock()
 	if geom.is_empty():
-		if _node_geom.size() >= NODE_GEOM_KEPT:
-			_node_geom.clear()
 		geom = [HEALPix.pix2vec_nest(nside, ipix), PlanetLod.chunk_diagonal(nside, ipix, 1.0),
 				pixel_reach(nside, ipix)]
+		_cache_lock.lock()
+		if _node_geom.size() >= NODE_GEOM_KEPT:
+			_node_geom.clear()
 		_node_geom[id] = geom
+		_cache_lock.unlock()
 	var centre: Vector3 = geom[0]
 	var diag: float = float(geom[1]) * radius
 	# Kept whenever any part of the pixel can be in view: its centre may lie outside while a corner
@@ -451,6 +459,32 @@ static func has_data(body_key: String) -> bool:
 	return body_key != "" and StarMapTiles.for_body(body_key).usable()
 
 
+## Meta of a tile's mesh ([method build_tile]): true when streamed modifier tiles it is shaped by were
+## still on their way, so its massifs are missing and it is to be built again once they are in.
+const META_MODIFIERS_PENDING: StringName = &"modifiers_pending"
+## Meta of a tile's mesh: [method reading_id] of the planet its ground was sampled through.
+const META_READ_THROUGH: StringName = &"read_through"
+
+
+## Which planet a ground was sampled through, as a number a mesh can keep: the chart reads a body
+## through its own copy while it is not loaded, through the planet in the tree once it is, and through a
+## fresh copy once the body's streamed modifiers are open ([method StarMapTiles.offline_data]) — three
+## grounds that differ by every massif. 0 for none (the disk alone).
+static func reading_id(data: PlanetData) -> int:
+	return data.get_instance_id() if data != null else 0
+
+
+## Is the relief under [param dir] of [param body_key] still waiting on a streamed modifier tile — its
+## massifs then missing from every height read there? What a height that is REMEMBERED (a town's, a
+## region's) asks before it is kept. Main thread, like everything that resolves a reader.
+static func relief_pending(body_key: String, dir: Vector3) -> bool:
+	var data: PlanetData = StarMapTiles.for_body(body_key).data if body_key != "" else null
+	if data == null or data.export_nside <= 0 or dir.length_squared() <= 0.0:
+		return false
+	return data.modifiers_pending_at(HEALPix.vec2pix_nest(data.export_nside, dir.normalized()),
+			data.export_nside)
+
+
 # ---------------------------------------------------------------------------
 # Building one tile
 # ---------------------------------------------------------------------------
@@ -475,7 +509,7 @@ static func has_data(body_key: String) -> bool:
 ## [param reader] is where the heights come from, resolved on the main thread by the caller — see
 ## [StarMapTiles]. Left out, the disk alone is read, which is what a test or a worker without one gets.
 static func build_tile(body_key: String, nside: int, ipix: int, grid_res: int,
-		paint: Dictionary = {}, reader: StarMapTiles = null) -> ArrayMesh:
+		paint: Dictionary = {}, reader: StarMapTiles = null, local_origin: bool = false) -> ArrayMesh:
 	var manifest: Dictionary = _manifest(body_key)
 	var radius: float = float(manifest.get("radius", 0.0))
 	if radius <= 0.0 or grid_res <= 0 or body_key == "":
@@ -528,6 +562,12 @@ static func build_tile(body_key: String, nside: int, ipix: int, grid_res: int,
 	# sample_height_boundary so two tiles agree along the edge they share.
 	var data: PlanetData = reader.data
 	var frame: PlanetData.TileFrame = null
+	# The massifs this tile is shaped by, and the zones that say where its canyons are cut, are streamed
+	# tiles (RemoteModifierPack); one still on its way reads as EMPTY, and the tile comes out as bare
+	# ground under a mountain range. It is drawn all the same — a flat stretch is better than a hole — and
+	# says so ([constant META_MODIFIERS_PENDING]), so that the ground builds it again once they are in.
+	# Asked before the frame is prepared: asking is what puts the missing tiles on the download queue.
+	var modifiers_pending: bool = data != null and StarMapCanyons.awaits_modifiers(data, nside, ipix)
 	if data != null:
 		frame = data.make_tile_frame()
 		data.prepare_mountain_frame(frame, nside, ipix)
@@ -594,6 +634,16 @@ static func build_tile(body_key: String, nside: int, ipix: int, grid_res: int,
 		for i: int in _rim_ring(stride):
 			colours.append(colours[i])
 
+	# Around the tile's own middle, which the node is then placed at (meta "origin"): a vertex is a few
+	# tile-widths off zero instead of half a sphere, and float32 -- all the GPU has -- holds it to the
+	# millimetre instead of to 0.76 m, which is a ground that swims at metre zoom. Subtracted in double,
+	# after the skirt and the normals, which need the radii.
+	var origin := Vector3.ZERO
+	if local_origin and not points.is_empty():
+		origin = StarMapTileLines.middle_of(points)
+		for i: int in points.size():
+			points[i] -= origin
+
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = points
@@ -607,6 +657,9 @@ static func build_tile(body_key: String, nside: int, ipix: int, grid_res: int,
 	# there is has all the data it will ever have: it is not standing in for anything.
 	var published: int = maxi(int(manifest.get("nside_max", TILE_NSIDE)), TILE_NSIDE)
 	mesh.set_meta("source_nside", nside if int(from[0]) >= published else int(from[0]))
+	mesh.set_meta("origin", origin)
+	mesh.set_meta(META_MODIFIERS_PENDING, modifiers_pending)
+	mesh.set_meta(META_READ_THROUGH, reading_id(data))
 	if StarMapGround.DEBUG_GROUND:
 		StarMapTiles.stat_add("tiles", 1)
 		StarMapTiles.stat_add("provisional", 1 if int(from[0]) < nside else 0)
@@ -725,16 +778,37 @@ static func _field_for(body_key: String, nside: int) -> Dictionary:
 static var _manifests: Dictionary = {}
 
 
+## The highest the ground of [param body_key] rises above its reference sphere, in metres (0 when
+## nothing is known): how far the line of sight to its tallest summit reaches past the horizon.
+static func peak_m(body_key: String) -> float:
+	var manifest: Dictionary = _manifest(body_key)
+	return maxf(float(manifest.get("max_height", 0.0)) + float(manifest.get("height_offset", 0.0)), 0.0)
+
+
+## The radius (m) the ground of [param body_key] is built on -- the reference its tiles are drawn
+## against, the game's terrain radius -- or [param fallback] when nothing is known. NOT the system file's
+## radius, which is wrong for some bodies (Sandbox: 6 356 km, not 6 371).
+static func terrain_radius_m(body_key: String, fallback: float) -> float:
+	var radius: float = float(_manifest(body_key).get("radius", 0.0))
+	return radius if radius > 0.0 else fallback
+
+
 static func _manifest(body_key: String) -> Dictionary:
-	if _manifests.has(body_key):
-		return _manifests[body_key]
+	_cache_lock.lock()
+	var known: Variant = _manifests.get(body_key)
+	_cache_lock.unlock()
+	if known != null:
+		return known
 	var out: Dictionary = {}
 	var path: String = "%s/%s_chunks/manifest.json" % [EXPORT_ROOT, body_key]
 	if FileAccess.file_exists(path):
 		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 		if typeof(parsed) == TYPE_DICTIONARY:
 			out = parsed
+	out.make_read_only()  # shared by every thread from now on: read, never written
+	_cache_lock.lock()
 	_manifests[body_key] = out
+	_cache_lock.unlock()
 	return out
 
 

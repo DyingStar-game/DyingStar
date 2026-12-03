@@ -23,6 +23,10 @@ const EXTINCTION_STEPS := 64
 @export var atmosphere_top: float = 0.0
 ## Surface gravity (m/s^2). Used at import to derive rayleigh_scale_height.
 @export var gravity: float = 0.0
+## Air pressure at the reference sphere (Pa), from the system JSON's pressure_bar. With the scale
+## height and the gravity it gives the air's density at any altitude (air_density). 0 = not imported
+## yet: regenerate the profiles (build_atmosphere_profiles.gd).
+@export var surface_pressure_pa: float = 0.0
 
 @export_group("Rayleigh")
 ## Scattering coefficient at ground level, 1/m, at 680 / 550 / 440 nm.
@@ -94,7 +98,9 @@ func has_atmosphere() -> bool:
 ## same profiles, the same coefficients. It cannot literally BE the same code —
 ## one is GLSL, the other GDScript — so the two are written to look alike, and
 ## the density functions below carry the same names as their shader twins.
-func transmittance_to_star(altitude: float, sin_elevation: float) -> Color:
+## [param mie_scale] multiplies the Mie (dust) coefficients: 0 gives the light after the AIR alone,
+## the veil left out (what the wind's dust is lit by before the dust over it, DustLight).
+func transmittance_to_star(altitude: float, sin_elevation: float, mie_scale: float = 1.0) -> Color:
 	if not has_atmosphere():
 		return Color.WHITE  # no air to cross
 	var top := planet_radius + atmosphere_top
@@ -109,7 +115,7 @@ func transmittance_to_star(altitude: float, sin_elevation: float) -> Color:
 	var exit := _ray_sphere(origin, dir, top).y
 	if exit <= 0.0:
 		return Color.WHITE
-	var depth := _optical_depth(origin, dir, exit, EXTINCTION_STEPS)
+	var depth := _optical_depth(origin, dir, exit, EXTINCTION_STEPS, mie_scale)
 	return Color(exp(-depth.x), exp(-depth.y), exp(-depth.z))
 
 
@@ -133,7 +139,7 @@ func _ray_sphere(origin: Vector3, dir: Vector3, radius: float) -> Vector2:
 ## entirely depending on the observer's altitude — measured 126 % error on the vertical transmittance
 ## at 2000 m, which read 0.90 instead of 0.40. Since the density always falls off away from the
 ## observer on these rays, spacing the samples by i^2 puts them where the extinction actually is.
-func _optical_depth(origin: Vector3, dir: Vector3, distance: float, steps: int) -> Vector3:
+func _optical_depth(origin: Vector3, dir: Vector3, distance: float, steps: int, mie_scale: float = 1.0) -> Vector3:
 	var depth := Vector3.ZERO
 	var near := 0.0
 	for i in steps:
@@ -144,11 +150,21 @@ func _optical_depth(origin: Vector3, dir: Vector3, distance: float, steps: int) 
 		var altitude: float = maxf(0.0, point.length() - planet_radius)
 		depth += (
 			rayleigh_beta * rayleigh_density(altitude)
-			+ mie_beta * mie_density(altitude)
+			+ mie_beta * mie_scale * mie_density(altitude)
 			+ absorption_beta * absorption_density(altitude)
 		) * (far - near)
 		near = far
 	return depth
+
+
+## Mass density of the air (kg/m3) at [param altitude] (m) above the reference sphere; 0 when the
+## pressure was never imported or the body has no air. Hydrostatic and isothermal, the same air the
+## scattering uses: rho0 = P0 / (g H) since H = R T / (M g), falling by e every scale height. On
+## Tarsis 3: 1.27 at the reference sphere, 0.77 at the villages' 5130 m.
+func air_density(altitude: float) -> float:
+	if surface_pressure_pa <= 0.0 or gravity <= 0.0 or rayleigh_scale_height <= 0.0:
+		return 0.0
+	return surface_pressure_pa / (gravity * rayleigh_scale_height) * rayleigh_density(altitude)
 
 
 ## Density profiles, normalised to 1 at ground level. Twins of the shader's.

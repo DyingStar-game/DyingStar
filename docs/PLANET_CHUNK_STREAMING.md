@@ -515,7 +515,7 @@ sur les tuiles :
 
 ---
 
-## 8. Cache client — ✅ FAIT (`TileCacheLru`, budget 128 Mio)
+## 8. Cache client — ✅ FAIT (`TileCacheLru`, budget 512 Mio par corps)
 
 Le budget de 400 Mio initialement retenu ici supposait deux tiers, tuiles **et** meshes, et
 disait explicitement que « en pratique les 400 Mio serviront aux meshes générés ». Le
@@ -537,7 +537,13 @@ fichiers : l'écart données/disque est de ×3,1, uniforme. Un budget exprimé e
 données consommerait trois fois ce qu'il annonce. `TileCacheLru` convertit une fois
 (`BLOCK_BYTES = 4096`) et raisonne ensuite en **nombre de fichiers**.
 
-### Pourquoi 128 Mio
+### Pourquoi 512 Mio (128 Mio jusqu'au 2026-11-28)
+
+> **Relevé à 512 Mio le 2026-11-28.** Le budget vaut **par corps**, et le corps de
+> modificateurs (`tarsis_3.mod`) descend jusqu'à n8192 : un joueur en avait rempli
+> 124,3 Mio sur 128 (31 829 fichiers), si bien que revenir dans une région déjà visitée
+> retéléchargeait ses routes. L'analyse ci-dessous, faite pour le relief seul, reste juste
+> pour ce corps-là ; 512 Mio restent sous le cinquième de la planète complète en n1024.
 
 | niveau | cumul tuiles | Mio disque | côté d'une tuile | par échantillon |
 |---|---|---|---|---|
@@ -1152,6 +1158,9 @@ objet qui ne peut pas changer.
 location ~ ^/dist/[^/]+/latest\.json$ {
     add_header Cache-Control "no-cache";      # le pointeur DOIT être relu
 }
+location ^~ /dist/channels/ {
+    add_header Cache-Control "no-cache";      # les canaux aussi : une promotion doit se voir
+}
 location ~ ^/dist/[^/]+/[0-9a-f]+/ {
     add_header Cache-Control "public, max-age=31536000, immutable";
     types { }  default_type application/octet-stream;
@@ -1175,6 +1184,13 @@ et un fil de téléchargement à file dédupliquée.
   `WorkerThreadPool` et ne doit sous aucun prétexte attendre une socket.
 - **`has_tile()` répond depuis la carte de présence**, jamais d'un 404 — 512 octets
   couvrent 4096 tuiles voisines, récupérés une fois par shard.
+- **Une tuile en échec se redemande**, sauf un 404 (absente du service : définitif). Délai
+  dépassé, connexion coupée, 5xx ou CRC faux (transfert tronqué) : nouvel essai après 2, 5,
+  15 puis 30 s (`retry_delays_ms`), et `queue()` ne la remet pas en file avant. Tout échec
+  était retenu pour la session : le chunk qui attendait la tuile restait différé sans fin
+  (`TileResidency` attend une tuile publiée), sans un mot — un joueur sans sol en arrivant en
+  vaisseau, rendu par un retour au menu (2026-11-28). Les échecs s'écrivent au journal, une
+  ligne au plus toutes les 30 s avec le nombre de ceux tus.
 - **Le CRC32 est réimplémenté** (Godot n'en expose aucun) et doit rendre exactement ce que
   `zlib.crc32` rend, sinon toute tuile est rejetée. Figé par des vecteurs de référence
   produits par le publieur Python, un compressé et un non compressé — ce qui prouve aussi
@@ -1251,7 +1267,7 @@ a déjà :
 #### Cache LRU — ✅ FAIT (`TileCacheLru`)
 
 Le cache de tuiles grossissait sans limite, et le prefetch en anneau le remplit bien plus
-vite que les demandes à la carte qu'il a remplacées. Budget ramené de 400 à **128 Mo**,
+vite que les demandes à la carte qu'il a remplacées. Budget ramené de 400 à **128 Mo** (relevé à 512 Mio par corps le 2026-11-28, voir §8),
 compté en fichiers et non en octets, niveaux n1…n16 épinglés hors budget. Le détail et
 les mesures qui justifient ces chiffres sont en §8.
 
@@ -1491,3 +1507,58 @@ temps de génération, et c'est là qu'il faut chercher — localement, pas sur 
 *Décisions actées : streaming des tuiles et non des meshes (§2) ; tarsis_3 à 198 m et
 les 19 autres corps à 4 065 m (§4) ; un fichier par tuile aux niveaux fins, un objet
 unique pour le plancher (§4) ; adressage par chemin (§7).*
+
+
+## 10. Le pack de modificateurs passe sur le même chemin — 2026-11-18
+
+`terrainmodifier.pack` (routes, biomes, montagnes, volcans, lave, fumerolles, rocky) était
+commité et embarqué dans le `.pck` client ET serveur. Il a atteint 1,4 Go sur tarsis_3 : 1,2 Go
+de biomes, pour deux raisons mesurées sur la part (`biomes.dsmpart`) :
+
+| biomes.dsmpart | tuiles | blob | index | total |
+|---|---|---|---|---|
+| avant | 14,8 M | 993 Mo | 237 Mo | 1 230 Mo |
+| sans `region` | 14,8 M | 695 Mo | 237 Mo | 932 Mo |
+| sans `region` + héritage FULL | 2,65 M | 232 Mo | 42 Mo | 274 Mo |
+
+- **`region`** (≈ 95 noms de planitia/planum) n'est pas un biome : c'est de l'étiquetage. Il part
+  dans `<planète>_poi.json` (`export_poi.py`, `StarMapPoi.regions_for`).
+- **Héritage des zones FULL** : une zone n'est écrite FULL que sur la tuile la plus grossière
+  qu'elle couvre entièrement ; le runtime fusionne les FULL des ancêtres, triés par rang
+  (`PlanetData.populate_zones_at`, `ModifierPack.merge_inherited_zones`).
+- **Streaming** : le reste grossit avec chaque polygone dessiné (géométrie de bord), donc le pack
+  sort du build. `publish_tiles.py` le publie sous le corps `<planète>.mod`, sans code par couche
+  puisqu'une tuile publiée est la tuile du pack telle quelle. Seuls les shards habités sont
+  écrits : les routes descendent à n8192, soit 805 M de pixels pour ~130 k tuiles.
+  `RemoteModifierPack` (hérite de `ModifierPack`, donc le décodage est inchangé) lit le manifeste
+  et le plancher n1..n16 d'un bloc à l'ouverture, parce que les lignes ENTIÈRES du niveau le plus
+  grossier (ponts, profils, clés de bake) sont mémorisées une fois. Il ne touche plus jamais le
+  réseau ensuite : `tile_state` rend PENDING et met en file.
+- **Attente** : `TileResidency.request_chunk_tiles` exige aussi les tuiles de modificateurs du
+  chunk (`modifier_tile_set` : tuile d'export + 8 voisines, ses ancêtres, tuiles route/lave), et
+  `tile_available` refuse une tuile dont les montagnes sont en route (`modifiers_pending_at`) —
+  une hauteur sans relief serait la même erreur silencieuse qu'une tuile d'altitude absente.
+  Profils de ligne, ponts et pads en héritent sans code propre.
+- `grade_profiles.pack` est publié sous son propre corps `<planète>.lines` : il se cuit APRÈS la
+  publication des tuiles, qu'il lit en HTTP, et ne doit pas en changer la version.
+  **Découpé par région depuis le 2026-11-28** (`LineBake`, `scenes/planet/road/line_bake.gd`) :
+  entier, il pesait 7,9 Mio sur tarsis_3 et un joueur sous ~6 Mbit/s le perdait (213 s de gel au
+  démarrage). C'est un conteneur DSMP « dataset lines » : un **en-tête** dans le plancher (n1 :
+  clés, segments de chaque ligne, nœuds décimés tous les 5 km, une ligne par franchissement pour
+  la carte stellaire, ~390 Kio compressés) et des **régions n16** (nœuds exacts des lignes à
+  moins de 2 km, élargis au viaduc entier, franchissements et plans de tablier ; 140 régions,
+  ~51 Kio médian, 92 Kio max). Le bake calcule toujours les lignes ENTIÈRES (la marche des
+  nœuds est une récurrence), puis découpe. Un chunk n ≥ 16 attend sa région et ses 8 voisines
+  (`PlanetData.line_regions_ready`, appelée par `PlanetTerrain` avant la tâche de mesh, la lecture
+  du cache disque et la forme de collision du serveur) ; la fusion d'une région réinjecte ses
+  nœuds par indice et ses franchissements dans les tables copy-on-write. Un chunk plus grossier
+  (vue orbitale) lit les nœuds décimés sans attendre et reste hors du cache disque. Un ancien
+  bake encore servi en `dataset: "file"` est lu entier comme avant. Le GeoJSON de
+  routes hérité (92 Mo, `*_roads_buffered.json`) n'est plus chargé ni embarqué.
+- **HTTP uniquement** : le jeu, le serveur, la carte stellaire et les outils ne lisent plus aucun
+  pack local (`heights.pack`, `terrainmodifier.pack`, `grade_profiles.pack`), même présent sur
+  disque — seulement le cache `user://tile_cache/` alimenté par le service. Seuls les
+  `manifest.json` (descripteurs versionnés) restent lus en local ; un écart entre leur
+  `data_version` et la version servie est signalé au démarrage. Pour voir un export avant de le
+  promouvoir : le publier sur `unstable` et lancer avec `--tile-channel=unstable`.
+

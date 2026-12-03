@@ -30,6 +30,11 @@ enum DriveMode {FRONT, REAR, ALL}
 
 # Meta marker put on every node we generate, so a rebuild can clear the old ones.
 const GENERATED := "vehicle_generated"
+## The wind on open doors. Preloaded rather than named by its class: a server started before the
+## editor has registered a new class_name must still compile the vehicle.
+const DOOR_WIND := preload("res://scenes/_universe/vehicles/door_wind.gd")
+## How often the wind on open doors is checked, in physics frames: 6 = ten times a second.
+const WIND_CHECK_EVERY_FRAMES := 6
 ## Metadata a static body may carry to state its own grip (see
 ## [member wheel_friction_slip_default]). BridgeSpawner sets it on every deck.
 const GRIP_META := "grip_slip"
@@ -42,11 +47,34 @@ const LIGHT_GROUP := "vehicle_light"
 const MODEL_GROUP := "vehicle_model"
 ## How far the horn is taken down (dB) during its fade-out, before the player is stopped.
 const HORN_FADE_DB := -30.0
+## SERVER: how long (s) the horn's state stays on once pressed, however short the tap. Pressed and
+## released between two updates, the "on" reached nobody: a tap made no sound, only a held key did.
+const HORN_MIN_HOLD_S := 0.3
 ## Below this envelope level a scrub loop is inaudible and is stopped outright, rather than left
 ## running at -60 dB for the rest of the session.
 const TYRE_SILENT := 0.001
 ## Scan the bed for a settled fallen crate every N physics frames (see _scan_bay_for_settled_cargo).
 const BAY_SCAN_FRAMES := 6
+## How many scans in a row a loose load must be seen at rest before the bed locks it where it lies:
+## about a third of a second, longer than the top of a bounce or the instant it is let go.
+const BAY_STILL_SCANS := 3
+## A loose load turning faster than this (rad/s) is not at rest.
+const BAY_STILL_SPIN := 1.0
+## How far over the bed (m) a load at rest is still the bed's: what was put on top of the others.
+const BAY_PILE_HEADROOM_M := 1.2
+## Gap left between two neighbouring loads of the bed grid (m), when there is room for it.
+const BED_GRID_GAP_M: float = 0.005
+## How far the loads of a row may press into each other (m, the whole row): a row of crates whose
+## boxes are a fraction of a millimetre too wide for the bed still goes in (playtest 2026-11-10: four
+## ore crates, 1.5814 m, in a 1.5813 m bed); their models are narrower than their boxes.
+const BED_GRID_SQUEEZE_M: float = 0.005
+## Two boxes that meet by less than this (m) are apart: the squeeze above, and rounding.
+const BED_GRID_SLACK_M: float = 0.005
+## At most this many cells along one side of the bed: a load a few millimetres wide does not make a
+## grid of a hundred thousand.
+const BED_GRID_MAX_CELLS: int = 32
+## A load lies ON another when its underside is at least this much (m) above the other's.
+const RESTS_ON_RISE_M: float = 0.05
 ## How long (s) a sampled surface family is reused before probing again. See _scrub_surface_family.
 const SCRUB_SAMPLE_S: float = 0.5
 ## How long after spawning the server keeps trying to re-link restored parts to their bays, and how
@@ -59,6 +87,9 @@ const REBIND_EVERY_FRAMES: int = 30
 ## How long a hand-over's velocity waits for a frozen truck to wake (ms): later, it is no longer
 ## the speed the truck had, and launching it would be worse than a stop.
 const ADOPTED_VELOCITY_MS: int = 1500
+## Below this speed (km/h) the drive axis pressed against the motion stops braking and drives the other
+## way: the vehicle has stopped, the key now backs it up (or pulls it forward). See _service_brake.
+const REVERSE_ENGAGE_KMH: float = 2.0
 
 # --- Driving ------------------------------------------------------------------
 @export_group("Drive")
@@ -72,12 +103,21 @@ const ADOPTED_VELOCITY_MS: int = 1500
 ## How fast the applied torque ramps to the throttle (1/s). Lower = gentler launch (keeps a
 ## heavy vehicle from leaping off the line).
 @export var torque_response: float = 2.5
-## Brake force per wheel (hand brake = jump action for now).
-@export var brake_force: float = 30.0
-## Engine braking + rolling resistance: brake force applied per wheel when coasting (no throttle,
-## no brake). VehicleWheel3D models neither, so without this the truck rolls forever on the flat.
-## Keep it well below brake_force — it should bleed speed off gently, not stop the truck dead.
+## Full braking deceleration (m/s²): the brake key (Space) at full, and the decelerate key (S) against
+## the motion by how far it is pressed (see _service_brake). A deceleration, not a force: the brakes are
+## re-sized to the CURRENT mass every step (_full_brake), so the truck stops as hard loaded as empty —
+## a fixed force of 30 gave 5 m/s² empty and 1.6 loaded with 3 t, "too soft" (2026-10-06). Real trucks
+## are built for ~0.7 g at full load. The tyres' grip still caps it (wheel_friction_slip_default, under
+## the body's own gravity): ask more than they hold and the wheels lock and slide.
+@export_range(0.5, 15.0, 0.1) var brake_deceleration: float = 7.0
+## Engine braking: brake force applied per wheel when coasting (no throttle, no brake). The tyres'
+## rolling resistance and the air are real forces now (VehicleResistance); this is the motor alone.
+## Keep it well below the brakes (_full_brake) — it should bleed speed off gently, not stop the truck dead.
 @export var engine_brake: float = 6.0
+## Throttle released: share of the speed lost per second on top of engine_brake (1/s; 0.1 = 10 %/s).
+## It stood in for a drag the game did not model; the air and the tyres now hold the vehicle back at
+## every throttle (VehicleResistance), so it is 0 -- kept for a vehicle that wants more engine braking.
+@export_range(0.0, 1.0, 0.01) var coast_drag: float = 0.0
 ## Parking brake hold (m/s per second): how hard the engaged hand brake damps motion ABOVE the
 ## release speed — a real collision impulse exceeds this so a hit truck still gets pushed (it
 ## just re-settles). Kept dynamic, never frozen.
@@ -150,13 +190,12 @@ const ADOPTED_VELOCITY_MS: int = 1500
 ##
 ## The design sheet is an EQUILIBRIUM model: it predicts the speed a vehicle settles at, not a
 ## torque curve. Used as a curve it has no constant-power region at all, so the force would fall
-## from 100%% to 0 in 0.1 km/h — a wall, not a taper. The game models no aerodynamic drag, so that
-## wall is the ONLY thing holding the speed down, and pointing downhill at full throttle there is
-## nothing left to limit it. A short band gives the truck somewhere to run out of breath.
+## from 100%% to 0 in 0.1 km/h — a wall, not a taper. The band is the motor reaching its top revs;
+## the air (VehicleResistance) usually settles the speed just before it, the motors still pushing.
 @export_range(0.0, 30.0, 0.5) var speed_taper_kmh: float = 10.0
-## Air density (kg/m3) where the vehicle drives. Sandbox is 1.26 at sea level. Could later be read
-## from the planet's atmosphere; it only matters once a chassis is drag-limited rather than
-## engine-limited, which the MVP truck is not.
+## Air density (kg/m3) used when the planet's atmosphere cannot say (a profile imported before it
+## carried its pressure, or no planet): Tarsis 3's 1.26 at its reference sphere. air_density_now()
+## reads the real one at the vehicle's altitude — 0.77 at the villages' 5130 m.
 @export var air_density: float = 1.26
 
 @export_group("Steering")
@@ -185,9 +224,17 @@ const ADOPTED_VELOCITY_MS: int = 1500
 ## The steering wheel's OWN local axis it spins about (its disc/column axis). Intrinsic to the mesh,
 ## so it's tilt-independent: try a cardinal axis (0,0,1)/(0,1,0)/(1,0,0) — one matches the disc.
 @export var steering_wheel_axis: Vector3 = Vector3(0.0, 0.0, 1.0)
+## Where the driver's hands hold the rim, in degrees either side of its top: 60 = "ten to two", 90 =
+## "quarter to three", on the sides. The rim itself (radius, plane) is measured on the wheel mesh (see
+## _make_steering_grips).
+@export_range(0.0, 90.0, 1.0) var steering_grip_angle_deg: float = 85.0
+## How far (degrees) the hands turn WITH the wheel before they slide on the rim: past it a driver
+## shuffles the rim through their hands rather than crossing their arms. On a wheel the hands hold, the
+## wheel itself turns no further at full lock (visual_steering_ratio caps steering_wheel_ratio).
+@export_range(0.0, 180.0, 1.0) var steering_grip_follow_deg: float = 90.0
 
 @export_group("Speed limiter")
-## One step of the limiter selector (Alt + wheel), in km/h.
+## One step of the limiter / cruise selector (the wheel), in km/h.
 @export var limiter_step_kmh: int = 5
 ## Highest limit the pilot can select, in km/h.
 @export var limiter_max_kmh: int = 130
@@ -350,6 +397,9 @@ const ADOPTED_VELOCITY_MS: int = 1500
 ## How long that fallback swing takes (s). 0 = snap instantly, which is what every door did before
 ## — the truck GLB carries no animation at all, so this path is the one every door actually uses.
 @export_range(0.0, 2.0, 0.05) var door_swing_secs: float = 0.45
+## Names of the model's materials that glow with the head lights (the lamp glass, emissive in the
+## model): lit only while the lights are on (LampGlow). Empty = no glass to switch.
+@export var headlight_glass_materials: PackedStringArray = []
 
 # The engine's own settings — propulsion type, motor speed, gearbox — are NOT here any more.
 # They belong to the PART that is fitted (VehicleEngineSpec), so that swapping an engine changes
@@ -375,8 +425,14 @@ const ADOPTED_VELOCITY_MS: int = 1500
 @export var max_payload: float = 1300.0
 ## Above max_payload x this factor the vehicle is immobilized (won't move) — GDD. 1.2 = 20%.
 @export var overload_immobilize: float = 1.2
-## Size of the cargo bay box. Any massive body that comes to rest inside is absorbed into
-## the truck (its mass is added once). Defaults roughly match the bed; tune to taste.
+## Overloaded (past max_payload, short of immobilized), the battery drains this many times faster: the
+## motors strain past what they are built for (playtest 2026-11-08).
+@export var overload_drain_factor: float = 3.0
+## The plate labels that show who had the vehicle delivered (VehicleSpawnedBy).
+const OWNER_PLATE_GROUP := &"prop_owner_label"
+## Size of the cargo bay box -- ONLY for a vehicle whose model has no bed collision (a blockout): a
+## real model's bed is read off its own col_bed* pieces (see _bay_box). Any massive body that comes to
+## rest inside is absorbed into the truck (its mass is added once).
 @export var cargo_bay_size: Vector3 = Vector3(2.0, 1.5, 3.1):
 	set(v):
 		cargo_bay_size = v
@@ -386,11 +442,9 @@ const ADOPTED_VELOCITY_MS: int = 1500
 	set(v):
 		cargo_bay_offset = v
 		_rebuild_deferred()
-## Designer-placed box (a CollisionShape3D with a BoxShape3D) marking WHERE a dropped item is allowed
-## to load/stick. Drop a crate inside it (from in the bed or reaching over) and it loads. Leave unset
-## to fall back to the cargo_bay box. Its physics collision is turned off at runtime — it is only a
-## zone marker. (The truck wires its "CargoLoadingZone" node here.)
-@export var cargo_loading_zone: CollisionShape3D
+## How far above the top of the side boards (m) a load still counts as in the bed: a crate stacked
+## proud of them, or put down reaching over from outside.
+@export_range(0.0, 2.0, 0.05) var bed_headroom_m: float = 0.4
 ## A body is locked into the bed once it slows below this speed (m/s).
 @export var cargo_settle_speed: float = 0.6
 ## Tilt (degrees from upright) past which the bed unlocks and spills its load — a rollover drops
@@ -533,9 +587,13 @@ const ADOPTED_VELOCITY_MS: int = 1500
 @export_range(0.0, 24.0, 0.5) var sfx_engine_rev_db: float = 6.0
 ## How fast the note follows the RPM (per second). Low = lazy, heavy engine; high = instant, nervous.
 @export_range(0.5, 20.0, 0.5) var sfx_engine_rev_response: float = 5.0
+## Seconds the note takes to rise from silence to its level once the engine has started: an electric
+## motor spools up, it does not burst in at full volume. 0 = at once.
+@export_range(0.0, 5.0, 0.1) var sfx_engine_idle_fade_in_s: float = 1.5
 
 @export_subgroup("Horn")
-## Normal horn (key H): HELD — it blows for as long as the key is down (looped automatically).
+## Normal horn (key H): HELD — it blows for as long as the key is down (looped automatically); a tap
+## gives a short honk.
 @export var sfx_horn: AudioStream
 ## Loudness in decibels (0 = the sample's own level, negative = quieter).
 @export_range(-40.0, 12.0, 0.5) var sfx_horn_db: float = 0.0
@@ -591,17 +649,62 @@ const ADOPTED_VELOCITY_MS: int = 1500
 ## It must LOOP cleanly: unlike the manoeuvre scuffs it runs for as long as the drive lasts, so a seam
 ## comes back every few seconds and is unmistakable.
 @export var sfx_wheel_roll: AudioStream
-## Loudness in decibels once the roll is at full level (0 = the sample's own level, negative = quieter).
-## Its falloff, distance and attenuation are the Tyre scrub ones.
+## Loudness in decibels at the top speed (sfx_wheel_roll_top_kmh); slower, it is quieter (see
+## sfx_wheel_roll_db_per_doubling). Its falloff, distance and attenuation are the Tyre scrub ones.
 @export_range(-40.0, 12.0, 0.5) var sfx_wheel_roll_db: float = -6.0
-## Speed (km/h) at which the rolling noise reaches FULL volume. It is a ramp, not a switch: the sound
-## rises with the speed from standstill to here, then holds. Tyres do not start making noise at some
-## particular speed, they get louder as they turn faster, and a loop appearing at full level would be
-## heard as a sound effect being triggered rather than as a vehicle picking up.
+## Speed (km/h) by which the rolling noise has faded in from standstill. A ramp, not a switch: a loop
+## appearing at once would be heard as a sound effect being triggered rather than as a vehicle picking
+## up. From this speed on the noise follows the speed (VehicleTyreSound).
 @export_range(1.0, 120.0, 1.0) var sfx_wheel_roll_kmh: float = 20.0
+## Speed (km/h) of the loudest and highest rolling noise; it holds past it.
+@export_range(5.0, 200.0, 1.0) var sfx_wheel_roll_top_kmh: float = 80.0
+## Decibels the rolling noise loses each time the speed is halved below the top speed. Real tyres lose
+## about 10; a game wants less, or a slow drive is silent.
+@export_range(0.0, 12.0, 0.5) var sfx_wheel_roll_db_per_doubling: float = 4.0
+## Playback speed of the rolling noise at sfx_wheel_roll_kmh (1 = as recorded, below 1 = lower).
+@export_range(0.5, 2.0, 0.01) var sfx_wheel_roll_low_pitch: float = 0.85
+## Playback speed of the rolling noise at the top speed: the tread strikes the ground faster.
+@export_range(0.5, 2.0, 0.01) var sfx_wheel_roll_high_pitch: float = 1.15
 ## Longest the level may take (s) to cross its whole range. A speed limiter on the ramp, not a fade:
 ## it only bites when the speed jumps rather than climbs -- a vehicle spawning mid-drive, or landing.
 @export_range(0.0, 2.0, 0.01) var sfx_wheel_roll_attack_secs: float = 0.25
+@export_subgroup("Suspension shocks")
+## The suspension answering a knock: a bump, a pothole, a landing. Played at the wheel's suspension
+## mount, as a reaction to how fast the wheel was driven up towards the body (VehicleSuspensionShocks).
+## List the samples from the SOFTEST to the HARDEST: a light knock plays one from the start of the
+## list, a hard one from its end (one of the three nearest, never the same twice in a row).
+@export var sfx_suspension_shocks: Array[AudioStream] = []
+## Loudness in decibels of the lightest knock that is heard at all.
+@export_range(-40.0, 12.0, 0.5) var sfx_suspension_soft_db: float = 0.0
+## Loudness in decibels of a full-strength knock (see suspension_shock_full_speed).
+@export_range(-40.0, 12.0, 0.5) var sfx_suspension_hard_db: float = 8.0
+## Playback speed of the lightest knock (1 = as recorded, above 1 = higher and shorter).
+@export_range(0.5, 2.0, 0.01) var sfx_suspension_soft_pitch: float = 1.1
+## Playback speed of a full-strength knock: below 1, lower and longer -- a heavy hit.
+@export_range(0.5, 2.0, 0.01) var sfx_suspension_hard_pitch: float = 0.9
+## Random spread of the playback speed (share, 0.04 = +/-4 %), so two equal knocks never sound alike.
+@export_range(0.0, 0.3, 0.01) var sfx_suspension_pitch_jitter: float = 0.04
+## Reference distance (m) at which the sound has its nominal volume; past it, it starts fading.
+@export_range(0.5, 200.0, 0.5) var sfx_suspension_falloff: float = 5.0
+## Distance (m) past which this sound is no longer audible at all (hard cut-off).
+@export_range(1.0, 500.0, 1.0) var sfx_suspension_distance: float = 40.0
+## How the sound fades with distance.
+@export var sfx_suspension_attenuation: Sfx3D.Attenuation = Sfx3D.Attenuation.REALISTIC
+## Speed (m/s) at which a wheel must be pushed up towards the body for its suspension to be heard.
+## Below it the suspension is just following the ground. Measured by the game server, on its physics.
+@export_range(0.05, 10.0, 0.05) var suspension_shock_min_speed: float = 0.8
+## Compression speed (m/s) of a full-strength knock: loudest, lowest, hardest sample.
+@export_range(0.1, 20.0, 0.1) var suspension_shock_full_speed: float = 3.0
+## Shortest time (s) between two knocks of the same wheel: on a washboard track the suspension works
+## all the time, and a sound per ripple would be a rattle.
+@export_range(0.0, 2.0, 0.01) var suspension_shock_cooldown_secs: float = 0.25
+
+@export_group("Ground dust")
+## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
+@export var dust: SurfaceDust = preload("res://scenes/common/ground_dust.tres")
+## Speed (km/h) at which the tyres throw their full share of dust. A ramp, not a switch: the dust
+## grows with the speed from standstill to here, then holds. A spinning wheel throws more on top.
+@export_range(1.0, 150.0, 1.0) var dust_full_kmh: float = 40.0
 
 @export_group("Registration plate")
 ## The plate's "company-type" prefix (see PropSerial): the same serial as a crate's, on the vehicle's
@@ -638,8 +741,14 @@ var _scrub_slow_player: AudioStreamPlayer3D = null   # manoeuvre scuff (sample s
 var _scrub_slow_level: float = 0.0                   # its envelope, 0 = silent, 1 = full
 var _roll_player: AudioStreamPlayer3D = null         # rolling noise (constant loop) while driving
 var _roll_level: float = 0.0
+var _tyre_ground: float = 1.0  # 0..1: how much of the tyre noise the ground contact still allows
 var _scrub_family: StringName = &""
 var _scrub_family_age: float = 999.0
+var _dust: VehicleDust = null  # client: the tyres' dust, built on first use (see VehicleDust)
+## Client: the speed (km/h, forward positive) the wheels are SHOWN rolling at, from the replica's own
+## motion (see _update_wheels_visual) — what the tyres' dust follows. It is the only speed a set piece
+## has: the menu's trucks are frozen and carried (StageDriver), their physics speed stays at zero.
+var shown_speed_kmh: float = 0.0
 var _scrub_last_sample: AudioStream = null
 var _wheels: Array[VehicleWheel3D] = []
 ## Tick counter for the grip diagnostic (see _log_wheel_contacts).
@@ -669,7 +778,11 @@ var _occupant_mass: float = 0.0  # kg of seated players (driver + passengers), a
 var _locked_cargo: Dictionary = {}  # RigidBody3D cargo -> its mass (kg), summed into the load
 var _locked_cargo_local: Dictionary = {}  # RigidBody3D cargo -> its rest LOCAL transform in the bed
 var _bed_players: Dictionary = {}  # set of on-foot players standing in the bed (player -> true)
+var _bay_loose: Array[RigidBody3D] = []  # loads seen loose in the bed by the last scan (_bed_obstacles)
+var _bay_still: Dictionary = {}  # loose load -> scans in a row it was seen at rest (BAY_STILL_SCANS)
 var _cargo_area: Area3D = null
+var _bed_box: AABB = AABB()  # the model's bed pieces, vehicle frame (empty = none: see _bay_box)
+var _bed_floor: AABB = AABB()  # the bed floor inside the boards, vehicle frame (empty = none: see bed_floor)
 var _bay_scan_tick: int = 0  # throttles _scan_bay_for_settled_cargo (see BAY_SCAN_FRAMES)
 var _cargo_debug: bool = false  # Settings > General: draw a green envelope on really-locked cargo
 var _cargo_debug_accum: float = 0.0  # throttle the debug refresh (dev aid, off by default)
@@ -685,6 +798,12 @@ var _idle_still_ticks: int = 0
 ## SERVER: true while this vehicle is registered as a PARKED obstacle with the NPC navmesh cache (asleep
 ## with nobody at the wheel). A VehicleBody3D is a RigidBody: no navmesh bake ever sees it on its own.
 var _nav_parked: bool = false
+## SERVER, debug builds: the velocity of the last tick, for _log_knock (a sudden change of it is a knock).
+var _knock_last_velocity := Vector3.INF
+## A change of velocity in one tick, m/s, that _log_knock takes for a knock (a hard brake on gravel is ~0.3).
+const KNOCK_DV_MS := 2.5
+## How far round the vehicle's bounds _log_knock looks for what it hit, metres.
+const KNOCK_MARGIN_M := 0.4
 ## Latched once the vehicle has entered the game on the SERVER: only then does freeing it mean anything
 ## to Horizon (see _notification). Cached because the autoload may already be gone at that point.
 var _server_live: bool = false
@@ -707,6 +826,11 @@ var _net_speed: float = 0.0  # client: real speed (km/h) replicated from the ser
 ## server sent it at all — a Horizon that does not relay "wheel_kmh" yet leaves the gauge on _net_speed.
 var _net_wheel_kmh: float = 0.0
 var _net_wheel_seen: bool = false
+## Whether a driven wheel touches the ground: the server's _driven_wheels_grounded, replicated
+## ("grounded"), because a replica has no physics and the client no terrain collision to find out. The
+## tyres' dust follows it (VehicleDust): off a cliff they rose a trail all the way down (2026-10-16).
+## True until told otherwise -- a Horizon that does not relay it yet keeps the dust as it was.
+var wheels_grounded: bool = true
 var _net_cargo_mass: float = 0.0  # client: real cargo load (kg) replicated from the server
 ## The real "up" for this vehicle: opposite the gravity acting on it (radial on a planet, world-up on
 ## the bench). Read from state.total_gravity in _integrate_forces; the rollover check + reset_upright
@@ -720,6 +844,7 @@ var gravity_magnitude: float = 6.867
 var _handbrake: bool = true  # server: hand brake engaged — vehicles SPAWN parked (released on throttle)
 var _net_handbrake: bool = false  # client: replicated hand brake state (for the HUD)
 var _headlights_on: bool = false  # server: head lights on/off
+var _lamp_glow: LampGlow  # this vehicle's own lamp glass, found once in the tree (set_headlights)
 var _interp := NetInterpolator.new()  # client-side smoothing of the replica
 var _powertrain := VehiclePowertrain.new()
 ## What is bolted into this vehicle, and what the chassis will take. Kept out of this file on
@@ -743,6 +868,13 @@ var odometer: VehicleOdometer:
 			_odometer = VehicleOdometer.new()
 		return _odometer
 var _odometer: VehicleOdometer = null
+## Who had it delivered (VehicleSpawnedBy): their name on the plate.
+var spawned_by: VehicleSpawnedBy:
+	get:
+		if _spawned_by == null:
+			_spawned_by = VehicleSpawnedBy.new()
+		return _spawned_by
+var _spawned_by: VehicleSpawnedBy = null
 var limiter: VehicleSpeedLimiter:
 	get:
 		if _limiter == null:
@@ -754,6 +886,43 @@ var limiter: VehicleSpeedLimiter:
 			_limiter.taper_kmh = limiter_taper_kmh
 		return _limiter
 var _limiter: VehicleSpeedLimiter = null
+## The pilot's cruise control (Ctrl+T, the wheel), exclusive with the limiter: same steps and range.
+var cruise: VehicleCruiseControl:
+	get:
+		if _cruise == null:
+			_cruise = VehicleCruiseControl.new()
+			_cruise.step_kmh = limiter_step_kmh
+			_cruise.max_kmh = limiter_max_kmh
+			_cruise.min_kmh = mini(limiter_step_kmh, limiter_max_kmh)
+		return _cruise
+var _cruise: VehicleCruiseControl = null
+var _air_density_tick: int = -1  # air_density_now: the tick it was last read, and what it read
+var _air_density_seen: float = 0.0
+## What the cab's switchable screen shows (camera, chart, off): the same for everyone aboard.
+var screen_mode: VehicleScreenMode:
+	get:
+		if _screen_mode == null:
+			_screen_mode = VehicleScreenMode.new()
+		return _screen_mode
+var _screen_mode: VehicleScreenMode = null
+## The chart's view on that screen, shared by everyone aboard (whoever handles it drives it).
+var chart_view: VehicleChartView:
+	get:
+		if _chart_view == null:
+			_chart_view = VehicleChartView.new()
+		return _chart_view
+var _chart_view: VehicleChartView = null
+## The knocks the suspensions take: detected by the server, heard by the clients (VehicleNetPart).
+var shocks: VehicleSuspensionShocks:
+	get:
+		if _shocks == null:
+			_shocks = VehicleSuspensionShocks.new()
+			_shocks.min_speed = suspension_shock_min_speed
+			_shocks.full_speed = suspension_shock_full_speed
+			_shocks.cooldown_s = suspension_shock_cooldown_secs
+		return _shocks
+var _shocks: VehicleSuspensionShocks = null
+var _shock_last_sample: int = -1  # client: index of the last knock sample played, never twice in a row
 ## The batteries fitted and what the motors draw on them (VehicleEnergy): one at a time, in bay order.
 ## A property like bays, for the same reason.
 var energy: VehicleEnergy:
@@ -767,23 +936,33 @@ var _real_wheel_meshes: Array[Node3D] = []  # GLB wheel meshes reparented under 
 var _real_wheel_rest: Dictionary = {}       # mesh -> [parent, local transform], to restore before rebuild
 var _steering_wheel: Node3D = null          # GLB "steering_wheel" mesh that turns with the steer angle
 var _steering_wheel_rest: Basis = Basis.IDENTITY  # its closed/centered orientation
+## The two points the driver's hands hold (CharacterAnimator -> HandsOnWheel): siblings of the wheel mesh,
+## moved with it in _update_steering_wheel. Empty when the model has no wheel mesh to measure.
+var _steering_grips: Array[Node3D] = []
+var _steering_grip_points: Array[Vector3] = []  # the same two points, in the wheel mesh's own frame
+var _steering_hub: Node3D = null  # the rim's centre, on the spin axis (how the hands face the rim)
 var _anim: AnimationPlayer = null           # the GLB's AnimationPlayer (door open/close clips)
 var _engine_on: bool = false                # engine running (server state; mirrored on each replica)
 ## Client: false until _ready is done. Replicated state that lands BEFORE that is the spawn snapshot
 ## (the truck's current state, which we are only now hearing about) and must be applied SILENTLY;
 ## anything after it is a real change and gets its sound. Late-join guard for engine + hand brake.
 var _spawned: bool = false
-var _horn_on: bool = false                  # server: normal horn key held by the driver
+var _horn_on: bool = false                  # server: the normal horn blows (key held, or a tap's honk)
+var _horn_hold_left: float = 0.0            # server: seconds the horn still has to stay on (HORN_MIN_HOLD_S)
+var _horn_release_due: bool = false         # server: the key came up before that, the horn stops when it is over
 var _horn_special_count: int = 0            # server: number of special-horn (Alt) shots fired so far
 var _net_horn_special_count: int = -1       # client: last shot count seen (-1 = none received yet)
 var _horn_player: AudioStreamPlayer3D = null  # client: the looping horn sound while it blows
 var _idle_player: AudioStreamPlayer3D = null  # client: the looping engine-idle sound
 var _idle_sfx_on: bool = false              # client: is the engine sound currently running?
 var _rev: float = 0.0                       # client: smoothed rev ratio, 0 = idle, 1 = red line
+var _idle_rise: float = 1.0                 # client: how far the note has risen since the start, 0..1
 var _engine_sound_wait: float = 0.0         # client: seconds left of the start-up sample (loop waits)
 var _horn_held_secs: float = 0.0            # client: how long the current honk has been sounding
 var _horn_fade_left: float = 0.0            # client: seconds left of the horn's fade-out (0 = not fading)
 var _door_state: Dictionary = {}            # SERVER: door_id (String) -> open (bool)
+var _door_leaves: Dictionary = {}           # SERVER: door_id -> Vector2(area, width) the wind meets (door_leaf)
+var _wind_handles: Array[Node] = []         # SERVER: this vehicle's door handles, listed once for the wind
 var _net_doors: Dictionary = {}             # CLIENT: replicated door state
 ## door_id -> the Tween swinging it right now, so a second toggle can cancel the first one
 ## instead of stacking on top of it. Server and client both run these (see _swing_door).
@@ -808,6 +987,12 @@ var _net_suspension: Array = []
 ## so it goes out on the next tick: the whole state on the first one, from spawn, every key with its
 ## value — an admin reading the database sees "headlights": false, not nothing.
 var _net_sent: Dictionary = {}
+## The share of the motors' full force the drive asks for (0..1): SERVER, set by _draw_energy each tick;
+## a replica gets it as "power", rounded to POWER_STEP so it only travels when it really changes. The
+## dashboard's power gauge (an electric truck has no meaningful RPM).
+var _power_share: float = 0.0
+var _net_power: float = 0.0
+const POWER_STEP: float = 0.05
 ## SERVER: seconds until the whole state is sent once more. Horizon drops, without a word, an update
 ## for an object it has not finished creating (handlers/update.rs: no gorc id, nothing done) — and
 ## the first tick of a vehicle spawned at runtime races its own create_object. Sent again once, a
@@ -824,7 +1009,6 @@ func _ready() -> void:
 	_door_state = _own_doors(_door_state)  # every door in the state from the start, shut
 	_server_live = GameOrchestrator.is_server()
 	add_to_group("vehicle")  # so a pilot can find and enter us
-	_setup_loading_zone()  # designer "can load here" box: turn off its physics, keep it as a marker
 	if not OS.has_feature("dedicated_server"):
 		_cargo_debug = SettingsManager.debug.is_on(&"cargo_debug")  # dev aid: green envelope on locked cargo
 		SettingsManager.debug.watch(&"cargo_debug", _on_cargo_debug_changed)
@@ -853,7 +1037,21 @@ func _ready() -> void:
 			position = spawn_position
 		if spawn_rotation != Vector3.ZERO:
 			rotation = spawn_rotation
+		# Created already on a moving carrier (a truck parked on a lift's platform when we arrive): ride it
+		# KINEMATIC, as client_parent_change does for one driven onto it and PropSync for any prop. Left STATIC,
+		# the physics server wrote its world pose back every step while the interpolator moved it: the truck
+		# hopped on the mine's lift going down (playtest 2026-11-12, the 2026-11-11 fix covered the reparent only).
+		PropNet.apply_ride_freeze_mode(self)
 	_spawned = true  # from now on, replicated engine / hand brake changes are real events → they sound
+
+## CLIENT, under Settings > Debug "movement": how many positions after a change of frame are still traced.
+var _frame_trace_left := 0
+## CLIENT: after a change of parent, a position this far (m) from where the reparent left the vehicle belongs to the
+## previous frame (client_channel_data_update): skipped, at most STALE_FRAME_SKIPS of them -- no vehicle covers that
+## between two updates, and a real teleport still lands on the one after.
+const STALE_FRAME_M := 50.0
+const STALE_FRAME_SKIPS := 2
+var _stale_frame_skips := 0
 
 ## The registration: "company-type-uuid", as on a crate (PropSerial). Empty until the uuid arrives.
 func serial() -> String:
@@ -863,6 +1061,14 @@ func serial() -> String:
 ## Write the registration on the plates. A no-op without a uuid: the plate keeps its placeholder.
 func _update_plates() -> void:
 	PropSerial.fill(self, serial())
+	_update_owner_plate()
+
+
+## Who had it delivered, on the plate above the serial (the OWNER_PLATE_GROUP labels); empty when unknown.
+func _update_owner_plate() -> void:
+	for label: Node in find_children("*", "Label3D", true, false):
+		if label.is_in_group(OWNER_PLATE_GROUP):
+			(label as Label3D).text = spawned_by.name
 
 
 ## In-game (replicated prop) when a uuid was assigned by the spawn pipeline; bench otherwise.
@@ -891,6 +1097,8 @@ func _rebuild() -> void:
 			remove_child(child)
 			child.free()
 	_wheels.clear()
+	_bed_box = AABB()  # read again off the model's col_bed* pieces (_build_model_collision)
+	_bed_floor = AABB()
 	_cargo_area = null
 	_cab_cam = null
 	_nav_footprint_valid = false  # the collision shapes are about to be regenerated
@@ -983,6 +1191,8 @@ func _build_model_collision() -> bool:
 	if root == null:
 		return false
 	var found := false
+	var bed_points := PackedVector3Array()  # the bed pieces' corners, in the vehicle's frame
+	var bed_pieces: Array[AABB] = []  # each bed piece's box, in the vehicle's frame
 	for n in root.find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
 		if mi.mesh == null or not _strip_lod(mi.name).begins_with("col_"):
@@ -994,6 +1204,14 @@ func _build_model_collision() -> bool:
 		add_child(col)
 		mi.visible = false  # collision-only mesh: never rendered (hidden in the editor AND in game)
 		found = true
+		if _strip_lod(mi.name).begins_with("col_bed") and col.shape is ConvexPolygonShape3D:
+			var piece := PackedVector3Array()
+			for point in (col.shape as ConvexPolygonShape3D).points:
+				piece.append(col.transform * point)
+			bed_points.append_array(piece)
+			bed_pieces.append(points_box(piece))
+	_bed_box = points_box(bed_points)
+	_bed_floor = bed_floor(bed_pieces)
 	return found
 
 func _add_collision_box(box_size: Vector3, pos: Vector3) -> void:
@@ -1020,11 +1238,12 @@ func _build_cargo_area() -> void:
 	area.collision_mask = 0
 	area.monitoring = false
 	area.monitorable = true
+	var bay: AABB = _bay_box()
 	var col := CollisionShape3D.new()
 	var box := BoxShape3D.new()
-	box.size = cargo_bay_size
+	box.size = bay.size
 	col.shape = box
-	col.position = cargo_bay_offset
+	col.position = bay.get_center()
 	area.add_child(col)
 	add_child(area)
 	_cargo_area = area
@@ -1032,9 +1251,9 @@ func _build_cargo_area() -> void:
 		var ghost := MeshInstance3D.new()
 		ghost.set_meta(GENERATED, true)
 		var ghost_mesh := BoxMesh.new()
-		ghost_mesh.size = cargo_bay_size
+		ghost_mesh.size = bay.size
 		ghost.mesh = ghost_mesh
-		ghost.position = cargo_bay_offset
+		ghost.position = bay.get_center()
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.2, 0.8, 1.0, 0.12)
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -1096,16 +1315,34 @@ func reset_upright() -> void:
 ## over and then forgets it, so a silent refusal here strands the crate — still mounted on the
 ## carrier, phantom and frozen, with nobody holding it any more.
 func lock_dropped_cargo(body: Node) -> bool:
-	if body == null or body is Vehicle:
-		return false
 	if _locked_cargo.has(body):
 		return true  # already aboard: the caller's job is done either way
+	if not _may_lock(body):
+		return false
+	var pose: Variant = _bed_pose(body)
+	if pose == null:
+		return false  # no cell left: the load is let go, and locked where it comes to rest
+	_lock_cargo(body as RigidBody3D, pose)
+	return true
+
+
+## Whether the bed may take [param body] as a load: a body a player could carry (is_loadable), not a
+## vehicle, not a part bolted into a bay (part of the vehicle, not a load it is carrying).
+func _may_lock(body: Node) -> bool:
+	if body == null or body is Vehicle or not (body is RigidBody3D):
+		return false
 	if body is VehicleComponent and (body as VehicleComponent).is_fitted():
-		return false  # bolted into a bay: part of the vehicle, not a load it is carrying
-	if body is RigidBody3D and body.mass > 0.0:
-		_lock_cargo(body)
-		return true
-	return false
+		return false
+	return (body as RigidBody3D).mass > 0.0 and is_loadable(body)
+
+
+## Whether [param body] may ride in a bed: only what a player could carry (playtest 2026-11-07: a whole
+## rock, backed into, was taken in as a load). A carriable prop (group "carriable") that can be carried
+## NOW: a rock only once cut down to carrying size (RockMining.can_be_carried).
+static func is_loadable(body: Node) -> bool:
+	if body == null or not body.is_in_group("carriable"):
+		return false
+	return not body.has_method("can_be_carried") or bool(body.call("can_be_carried"))
 
 ## Catch a carriable that FELL, bounced or was thrown into the bed (the carry-drop path only locks an
 ## item released BY HAND inside the zone). Every few frames, ask the PHYSICS ENGINE which prop bodies
@@ -1124,49 +1361,82 @@ func _scan_bay_for_settled_cargo() -> void:
 	q.collide_with_bodies = true
 	q.collide_with_areas = false
 	q.collision_mask = 1 << (Globals.LAYER_PROP - 1)  # props only (crates/rocks live on LAYER_PROP)
-	if cargo_loading_zone != null and cargo_loading_zone.shape is BoxShape3D:
-		q.shape = cargo_loading_zone.shape
-		q.transform = cargo_loading_zone.global_transform
-	else:
-		var box := BoxShape3D.new()
-		box.size = cargo_bay_size
-		q.shape = box
-		q.transform = global_transform.translated_local(cargo_bay_offset)
-	for hit in space.intersect_shape(q, 16):
+	var bay: AABB = _bay_box()
+	bay.size.y += BAY_PILE_HEADROOM_M  # and what lies on top of the load
+	var box := BoxShape3D.new()
+	box.size = bay.size
+	q.shape = box
+	q.transform = global_transform.translated_local(bay.get_center())
+	_bay_loose.clear()
+	var still: Dictionary = {}
+	# A full bed holds sixteen crates: room for them and for what is thrown on top (16 hid the rest).
+	for hit in space.intersect_shape(q, 64):
 		var body = hit.get("collider")
 		if not (body is RigidBody3D) or _locked_cargo.has(body):
 			continue
 		var rb := body as RigidBody3D
 		if rb.mass <= 0.0 or rb.get_parent() is Player:
 			continue  # carried items ride under a Player — not free cargo, don't absorb them
+		_bay_loose.append(rb)
 		# A LOOSE part is ordinary cargo — hauling a spare motor is the point of the feature. Only a
 		# FITTED one is refused: two of the hatches sit inside the loading zone, so the engines
 		# bolted into them overlap this query and would otherwise be absorbed as a load.
 		if rb is VehicleComponent and (rb as VehicleComponent).is_fitted():
 			continue
-		if rb.linear_velocity.length() <= cargo_settle_speed:
-			lock_dropped_cargo(rb)  # settled inside the bay → weigh it in
+		# At rest ON THE TRUCK (its speed against the bed under it, so a load settles on a truck that
+		# rolls too), several scans in a row: locked where it lies. Physics set it down -- on the floor,
+		# against a board, on top of the others -- so it is inside nothing; moved to a cell of the grid
+		# instead, it had none when the bed was full and stayed loose for good, shaken at every start
+		# (playtest 2026-11-10).
+		var bed_velocity: Vector3 = linear_velocity + angular_velocity.cross(rb.global_position - global_position)
+		var at_rest: bool = (rb.linear_velocity - bed_velocity).length() <= cargo_settle_speed
+		if at_rest and rb.angular_velocity.length() <= BAY_STILL_SPIN:
+			still[rb] = int(_bay_still.get(rb, 0)) + 1
+			if int(still[rb]) >= BAY_STILL_SCANS and lock_resting_cargo(rb):
+				still.erase(rb)
+	_bay_still = still  # a load that moved, or left, starts again
 
-## Resolve the designer loading zone (explicit @export, else a child named "CargoLoadingZone") and
-## turn OFF its physics collision: a CollisionShape3D under this VehicleBody3D would otherwise be a
-## real (huge) collider. We only read its box to test where loading is allowed.
-func _setup_loading_zone() -> void:
-	if cargo_loading_zone == null:
-		cargo_loading_zone = get_node_or_null("CargoLoadingZone") as CollisionShape3D
-	if cargo_loading_zone != null:
-		cargo_loading_zone.disabled = true
 
-## True when a world point is inside the loading zone (where a dropped item is allowed to stick).
-## Uses the designer's CargoLoadingZone box if set, else falls back to the cargo_bay box (blockout).
+## Lock [param body] where it came to rest in the bed (the scan's, once physics has set it down): it
+## keeps its place and its turn, and rides the truck from there. The same loads as lock_dropped_cargo.
+func lock_resting_cargo(body: Node) -> bool:
+	if _locked_cargo.has(body):
+		return true
+	if not _may_lock(body):
+		return false
+	_lock_cargo(body as RigidBody3D, global_transform.affine_inverse() * (body as Node3D).global_transform)
+	return true
+
+## True when a world point is inside the bed (where a dropped item is allowed to stick): the same box
+## the settled loads and the walkers are counted in (_bay_box). The point is where the carry placement
+## ray put the item, so loading is decided by where you aim -- the way a part finds its hatch.
 func is_point_in_loading_zone(world_point: Vector3) -> bool:
-	if cargo_loading_zone != null and cargo_loading_zone.shape is BoxShape3D:
-		var local := cargo_loading_zone.global_transform.affine_inverse() * world_point
-		var half: Vector3 = (cargo_loading_zone.shape as BoxShape3D).size * 0.5
-		return absf(local.x) <= half.x and absf(local.y) <= half.y and absf(local.z) <= half.z
-	var bay := to_local(world_point) - cargo_bay_offset
-	return absf(bay.x) <= cargo_bay_size.x * 0.5 \
-		and absf(bay.y) <= cargo_bay_size.y * 0.5 \
-		and absf(bay.z) <= cargo_bay_size.z * 0.5
+	return _bay_box().has_point(to_local(world_point))
+
+
+## The bed, in the vehicle's frame: the box around the model's own bed collision (col_bed, col_bed_left,
+## col_bed_rear...), raised by bed_headroom_m above the side boards. One truth, the model, instead of
+## boxes placed and kept in step by hand; a model without bed pieces (a blockout) uses cargo_bay_size /
+## cargo_bay_offset.
+func _bay_box() -> AABB:
+	return bay_box(_bed_box, bed_headroom_m, cargo_bay_size, cargo_bay_offset)
+
+
+## See _bay_box. Static and pure: tested without a vehicle.
+static func bay_box(bed: AABB, headroom: float, fallback_size: Vector3, fallback_centre: Vector3) -> AABB:
+	if bed.has_volume():
+		return AABB(bed.position, bed.size + Vector3(0.0, maxf(headroom, 0.0), 0.0))
+	return AABB(fallback_centre - fallback_size * 0.5, fallback_size)
+
+
+## The box around [param points] (an empty AABB for none). Static and pure.
+static func points_box(points: PackedVector3Array) -> AABB:
+	if points.is_empty():
+		return AABB()
+	var box := AABB(points[0], Vector3.ZERO)
+	for point in points:
+		box = box.expand(point)
+	return box
 
 ## A player walked into the bed on foot: count them in the load (and let them ride). Seated players
 ## are handled by _occupant_mass, so they are skipped in get_bed_mass — no double-count.
@@ -1204,7 +1474,7 @@ func _carried_mass(player: Node) -> float:
 
 ## Lock a settled body into the bed: freeze it, drop its collision, ride rigidly with the
 ## truck, and fold its mass into the vehicle. Same idea as carried props (#124).
-func _lock_cargo(body: RigidBody3D) -> void:
+func _lock_cargo(body: RigidBody3D, pose: Transform3D) -> void:
 	_locked_cargo[body] = body.mass
 	body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 	body.freeze = true
@@ -1218,47 +1488,156 @@ func _lock_cargo(body: RigidBody3D) -> void:
 		body.server_parent_change(self)
 	else:
 		body.reparent(self)
-	# Rest it on the bed floor: it was frozen at hand height, so without this it would hang in the
-	# air. Keep its X/Z, lower it until its underside sits on the floor, THEN replicate that pose.
-	_settle_on_bed_floor(body)
+	# Into its cell of the bed, on the floor (_bed_pose): it was frozen at hand height and askew, THEN
+	# replicate that pose.
+	body.global_transform = global_transform * pose
 	_locked_cargo_local[body] = body.transform  # rest pose, re-asserted each frame so it rides rigidly
 	if body.has_method("send_properties_to_client"):
 		body.send_properties_to_client(str(uuid))
 	_refresh_mass()
 
-## Place a just-locked body INTO the cargo bay: shift its X/Z so its WHOLE footprint fits inside the
-## cargo_bay (an item dropped from far / over the rim ends up entirely in the bay, not poking out),
-## then rest its lowest collision point on the bed floor. Uses the real collision AABB, so it works
-## for any pivot (a cut ore piece keeps the original rock's off-centre pivot) and any size.
-func _settle_on_bed_floor(body: Node3D) -> void:
-	var col := body as CollisionObject3D
-	if col == null:
-		return
-	var bounds := _collision_aabb(body, global_transform.affine_inverse() * col.global_transform)
+## The bed floor between the boards, from the model's bed pieces (vehicle frame): the piece with the
+## LOWEST top is the floor (the boards all rise above it), and each board trims the side of it that it
+## stands on -- a board long along Z is a side board, one long along X the front or the rear. Its top
+## (end.y) is where loads rest, its X/Z the room they fit in. An empty AABB for no pieces. Static and pure.
+static func bed_floor(pieces: Array[AABB]) -> AABB:
+	if pieces.is_empty():
+		return AABB()
+	var floor_box: AABB = pieces[0]
+	for piece in pieces:
+		if piece.end.y < floor_box.end.y:
+			floor_box = piece
+	var lo := floor_box.position
+	var hi := floor_box.end
+	var mid := floor_box.get_center()
+	for board in pieces:
+		if board == floor_box:
+			continue
+		var axis: int = Vector3.AXIS_X if board.size.x < board.size.z else Vector3.AXIS_Z
+		if board.get_center()[axis] < mid[axis]:
+			lo[axis] = clampf(board.end[axis], lo[axis], mid[axis])
+		else:
+			hi[axis] = clampf(board.position[axis], mid[axis], hi[axis])
+	return AABB(lo, hi - lo)
+
+## Where [param body] goes in the bed (its pose in the vehicle's frame), or null when the bed is full.
+## The bed holds one layer of loads on a grid (playtest 2026-11-10: crates landed askew, overlapping or
+## inside each other): a crate stands upright, square to the bed (its heading snapped to a quarter turn),
+## in the free cell nearest where it was aimed, its underside on the floor. A rock piece keeps its turn
+## but takes a free cell of its own size the same way, never inside another load (playtest 2026-11-10).
+## Uses the real collision AABB, so it works for any pivot (a cut ore piece keeps the original rock's
+## off-centre pivot) and any size.
+func _bed_pose(body: Node3D) -> Variant:
+	var pose: Transform3D = global_transform.affine_inverse() * body.global_transform
+	var room := AABB(cargo_bay_offset - cargo_bay_size * 0.5, cargo_bay_size)
+	if _bed_floor.has_volume():
+		room = _bed_floor
+	if is_boxy(body):
+		pose.basis = square_basis(pose.basis)
+		# Long side along the bed's long side: every crate the same way, so they pack.
+		var footprint := _collision_aabb(body, pose).size
+		if (footprint.x > footprint.z) != (room.size.x > room.size.z):
+			pose.basis = Basis(Vector3.UP, PI * 0.5) * pose.basis
+	var bounds := _collision_aabb(body, pose)
 	if bounds.size == Vector3.ZERO:
-		return  # no collision shape found: leave it where it is
-	var mn := bounds.position
-	var mx := bounds.end
-	var local := to_local(body.global_position)
-	# Fit the whole item inside the cargo bay footprint (centred if it is wider than the bay).
-	local.x += _fit_shift(mn.x, mx.x, cargo_bay_offset.x - cargo_bay_size.x * 0.5, cargo_bay_offset.x + cargo_bay_size.x * 0.5)
-	local.z += _fit_shift(mn.z, mx.z, cargo_bay_offset.z - cargo_bay_size.z * 0.5, cargo_bay_offset.z + cargo_bay_size.z * 0.5)
-	local.y += _bed_floor_local_y() - mn.y  # rest the underside on the floor
-	body.global_position = to_global(local)
+		return pose  # no collision shape found: leave it where it is
+	var taken: Array[AABB] = _bed_obstacles(body)
+	var centre := bounds.get_center()
+	var cell: Variant = bed_slot(room, Vector2(bounds.size.x, bounds.size.z), Vector2(centre.x, centre.z), taken)
+	if cell == null:
+		return null
+	pose.origin += Vector3((cell as Vector2).x - centre.x, _bed_floor_local_y() - bounds.position.y,
+			(cell as Vector2).y - centre.z)
+	return pose
 
-## Translation along one axis so the span [item_min, item_max] fits inside [bay_min, bay_max]
-## (centred when the item is wider than the bay).
-static func _fit_shift(item_min: float, item_max: float, bay_min: float, bay_max: float) -> float:
-	if item_max - item_min >= bay_max - bay_min:
-		return (bay_min + bay_max) * 0.5 - (item_min + item_max) * 0.5
-	if item_min < bay_min:
-		return bay_min - item_min
-	if item_max > bay_max:
-		return bay_max - item_max
-	return 0.0
 
-## Local Y of the bed floor's top surface (where cargo rests), matching the generated floor box.
+## What stands in the bed besides [param body], as boxes in the vehicle's frame: no load is set down
+## into any of them. Not only the loads locked here (playtest 2026-11-10: a rock was given a cell the
+## grid thought free, inside something, and the physics threw everything about): every body riding the
+## vehicle (a load that came back with it from a restart is its child before the bed counts it), the
+## players standing in the bed -- a load under their feet throws them and the truck -- and what lies
+## loose in it, not at rest yet (_bay_loose, from the last scan).
+func _bed_obstacles(body: Node3D) -> Array[AABB]:
+	var out: Array[AABB] = []
+	var into: Transform3D = global_transform.affine_inverse()
+	for child in get_children():
+		if child == body or not (child is RigidBody3D):
+			continue
+		if child is VehicleComponent and (child as VehicleComponent).is_fitted():
+			continue  # bolted in a bay under the floor: not in the bed
+		out.append(_collision_aabb(child, _locked_cargo_local.get(child, (child as Node3D).transform)))
+	for player in _bed_players:
+		if is_instance_valid(player) and player is Node3D:
+			out.append(_collision_aabb(player, into * (player as Node3D).global_transform))
+	for loose in _bay_loose:
+		if is_instance_valid(loose) and loose != body and loose.get_parent() != self:
+			out.append(_collision_aabb(loose, into * loose.global_transform))
+	return out.filter(func(box: AABB) -> bool: return box.size != Vector3.ZERO)
+
+
+## Whether [param body] is a box (a crate: every collision shape of it a BoxShape3D), which the bed
+## squares to itself; a rock piece keeps the turn it was dropped with (both take a cell of the grid).
+static func is_boxy(body: Node) -> bool:
+	var found := false
+	for child in body.get_children():
+		if child is CollisionShape3D:
+			if not ((child as CollisionShape3D).shape is BoxShape3D):
+				return false
+			found = true
+	return found
+
+
+## [param basis] (a load's, in the vehicle's frame) stood upright and turned to the nearest quarter turn
+## of the vehicle: square to the bed. Static and pure.
+static func square_basis(basis: Basis) -> Basis:
+	var heading := basis.z
+	heading.y = 0.0
+	var yaw := atan2(heading.x, heading.z) if heading.length() > 0.001 else 0.0
+	return Basis(Vector3.UP, snappedf(yaw, PI * 0.5))
+
+
+## The centre (x, z) of the bed cell for a load of [param size] (x, z): the grid of such cells laid over
+## [param room] (as many as fit, BED_GRID_SQUEEZE_M allowed, centred, at most BED_GRID_GAP_M apart; one
+## cell in the middle of an axis the load is wider than),
+## its free cells (overlapping none of [param taken]), the one nearest [param aim]. Null when none is
+## free: the bed is full. Static and pure.
+static func bed_slot(room: AABB, size: Vector2, aim: Vector2, taken: Array[AABB]) -> Variant:
+	var best: Variant = null
+	var best_d := INF
+	for x in _grid_centres(room.position.x, room.size.x, size.x):
+		for z in _grid_centres(room.position.z, room.size.z, size.y):
+			var cell := Rect2(x - size.x * 0.5, z - size.y * 0.5, size.x, size.y).grow(-BED_GRID_SLACK_M)
+			var free := true
+			for other in taken:
+				if cell.intersects(Rect2(other.position.x, other.position.z, other.size.x, other.size.z)):
+					free = false
+					break
+			var d := Vector2(x, z).distance_squared_to(aim)
+			if free and d < best_d:
+				best_d = d
+				best = Vector2(x, z)
+	return best
+
+
+## Centres of the cells of [param cell] wide along a span from [param start], [param length] long.
+static func _grid_centres(start: float, length: float, cell: float) -> PackedFloat64Array:
+	var out := PackedFloat64Array()
+	var count := clampi(floori((length + BED_GRID_SQUEEZE_M) / cell), 1, BED_GRID_MAX_CELLS) if cell > 0.0 else 1
+	var gap := 0.0
+	if count > 1:
+		gap = minf((length - count * cell) / (count - 1), BED_GRID_GAP_M)  # below 0: squeezed
+	var used := count * cell + (count - 1) * gap
+	var first := start + (length - used) * 0.5 + cell * 0.5
+	for i in count:
+		out.append(first + i * (cell + gap))
+	return out
+
+## Local Y of the bed floor's top surface (where cargo rests): the model's own bed floor collision, or
+## the generated floor box for a blockout. (The blockout's height on a real model sank every load into
+## the floor by the gap between the two.)
 func _bed_floor_local_y() -> float:
+	if _bed_floor.has_volume():
+		return _bed_floor.end.y
 	return body_height * 0.5 + BED_WALL_THICKNESS
 
 ## AABB of a body's OWN collision shapes, expressed in `frame_from_body`: pass IDENTITY for
@@ -1325,10 +1704,32 @@ func _body_local_aabb(body: Node3D) -> AABB:
 func release_cargo(body: Node) -> void:
 	if not _locked_cargo.has(body):
 		return
+	var gone := AABB()
+	if body is Node3D and _locked_cargo_local.has(body):
+		gone = _collision_aabb(body, _locked_cargo_local[body])
 	remove_collision_exception_with(body)
 	_locked_cargo.erase(body)
 	_locked_cargo_local.erase(body)
 	_refresh_mass()
+	# What lay on it falls: back to physics, which sets it down again, and the bed locks it where it
+	# rests (lock_resting_cargo). Left locked, it hung in the air over the gap.
+	if not gone.has_volume():
+		return
+	for other in _locked_cargo.keys():
+		if not is_instance_valid(other) or not _locked_cargo_local.has(other):
+			continue
+		if rests_on(_collision_aabb(other, _locked_cargo_local[other]), gone):
+			_spill_cargo(other)
+
+
+## Whether a load of box [param upper] lies on the one of box [param lower] (both in the vehicle's
+## frame): over it -- their footprints really overlap, which two neighbours of the grid do not -- and
+## higher, its underside RESTS_ON_RISE_M above the other's. Static and pure.
+static func rests_on(upper: AABB, lower: AABB) -> bool:
+	if upper.position.y < lower.position.y + RESTS_ON_RISE_M:
+		return false
+	return Rect2(upper.position.x, upper.position.z, upper.size.x, upper.size.z).grow(-BED_GRID_SLACK_M).intersects(
+			Rect2(lower.position.x, lower.position.z, lower.size.x, lower.size.z))
 
 ## Server: hold every locked crate at its rest LOCAL pose each physics frame, so it rides the truck
 ## rigidly (a KINEMATIC child can drift relative to a moving parent body). Keeps the replicated local
@@ -1354,6 +1755,8 @@ func _check_rollover_unlock() -> void:
 
 ## Drop one locked piece back into the world (un-freeze, reparent, replicate) — no new carrier.
 func _spill_cargo(body: Node) -> void:
+	if not _locked_cargo.has(body):
+		return  # spilled already: taking a load frees what lay on it, and a rollover goes through them all
 	release_cargo(body)  # remove from the load + stop ignoring it
 	if body is RigidBody3D:
 		(body as RigidBody3D).freeze = false
@@ -1396,6 +1799,10 @@ func get_cargo_mass() -> float:
 ## True when the cargo exceeds the max payload (GDD load limiter).
 func is_overloaded() -> bool:
 	return get_cargo_mass() > max_payload
+
+## How many times the battery's draw is taken: overload_drain_factor overloaded, else 1.
+func drain_strain() -> float:
+	return overload_drain_factor if is_overloaded() else 1.0
 
 ## True when the cargo is so far over the limit that the vehicle can no longer move (GDD).
 func is_immobilized() -> bool:
@@ -1512,6 +1919,7 @@ func _make_wheel(wheel_name: String, pos: Vector3, is_front: bool, with_csg_tire
 	wheel.name = wheel_name
 	wheel.set_meta(GENERATED, true)
 	wheel.position = pos
+	wheel.set_meta(WHEEL_MOUNT_META, wheel.transform)  # restored at every tree entry (_enter_tree)
 	wheel.use_as_steering = is_front
 	var traction := true
 	match drive_mode:
@@ -1724,13 +2132,96 @@ func _wheel_visual(wheel: VehicleWheel3D) -> Node3D:
 ## changing, the change test above stops sending it, and a yard full of parked trucks costs nothing.
 func _sample_suspension() -> Array:
 	var heights: Array = []
+	for h in _wheel_heights():
+		heights.append(roundi(h * 100.0))
+	return heights
+
+
+## SERVER: each wheel mesh's height in the vehicle's own frame (m), unrounded: what the suspension
+## shocks are measured on (a centimetre a tick is 0.6 m/s, too coarse for a speed).
+func _wheel_heights() -> PackedFloat32Array:
+	var heights := PackedFloat32Array()
 	for wheel in _wheels:
 		var visual: Node3D = _wheel_visual(wheel)
-		if visual == null:
-			heights.append(0)
-			continue
-		heights.append(roundi(to_local(visual.global_position).y * 100.0))
+		heights.append(to_local(visual.global_position).y if visual != null else 0.0)
 	return heights
+
+
+## SERVER: look for this tick's suspension knocks (VehicleSuspensionShocks); they replicate with the
+## state. A vehicle off the network (dropped straight into a scene) simulates itself: it plays them.
+func _track_suspension_shocks(delta: float) -> void:
+	for shot: Vector2i in shocks.track(_wheel_heights(), delta):
+		if OS.is_debug_build():
+			print("[Vehicle shock] %s %s: %.2f m/s -> %d %%" % [name, _wheels[shot.x].name,
+					shocks.fired_speed(shot.x), shot.y])
+		if not _is_networked():
+			_play_suspension_shock(shot.x, float(shot.y) / 100.0)
+
+
+## SERVER, debug builds: when the vehicle's velocity jumps by KNOCK_DV_MS in one tick (it ran into something),
+## prints what its bounds, grown by KNOCK_MARGIN_M, touch — and for a Nova rock (NovaRockCollision's
+## "<chunk>_rocks_col" bodies) its shape, its size and where it is, in its chunk's frame: the client's [NovaC] lines list the rocks it draws
+## in that same frame, so a collider hit where no rock is drawn shows at once.
+func _log_knock() -> void:
+	var v := linear_velocity
+	var before := _knock_last_velocity
+	_knock_last_velocity = v
+	if before == Vector3.INF or (v - before).length() < KNOCK_DV_MS:
+		return
+	var bounds := AABB()
+	var first := true
+	for c in get_children():
+		var cs := c as CollisionShape3D
+		if cs == null or cs.shape == null or cs.disabled:
+			continue
+		var b := cs.transform * cs.shape.get_debug_mesh().get_aabb()
+		bounds = b if first else bounds.merge(b)
+		first = false
+	if first:
+		return
+	var probe := BoxShape3D.new()
+	probe.size = bounds.size + Vector3.ONE * (KNOCK_MARGIN_M * 2.0)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = probe
+	q.transform = global_transform * Transform3D(Basis(), bounds.get_center())
+	q.exclude = [get_rid()]
+	var hits := get_world_3d().direct_space_state.intersect_shape(q, 32)
+	var parts := PackedStringArray()
+	for h: Dictionary in hits:
+		var body := h.get("collider") as CollisionObject3D
+		if body == null:
+			continue
+		var what := str(body.name)
+		if what.ends_with("_rocks_col"):
+			var owner_id := body.shape_find_owner(int(h.get("shape", 0)))
+			var shape := body.shape_owner_get_shape(owner_id, 0)
+			var at := body.shape_owner_get_transform(owner_id)
+			var bounds_size := shape.get_debug_mesh().get_aabb().size * at.basis.get_scale().x if shape != null \
+					else Vector3.ZERO
+			what = "Nova rock %s %s %s at %s (%.1f m from the vehicle)" % [what.trim_suffix("_rocks_col"),
+					shape.get_class() if shape != null else "?", str(bounds_size.snappedf(0.1)),
+					str(at.origin.snappedf(0.1)), (body.global_transform * at.origin).distance_to(global_position)]
+		parts.append(what)
+	print("[Vehicle knock] %s: %.1f -> %.1f m/s (dv %.1f), touching: %s" % [name, before.length(), v.length(),
+			(v - before).length(), ", ".join(parts) if not parts.is_empty() else "nothing"])
+
+
+## CLIENT: one suspension knock of [param strength] (0..1), heard where the suspension is: at the top
+## mount of wheel [param wheel_index] -- the wheel node itself, which a replica never moves. Harder =
+## louder, lower and a heavier sample.
+func _play_suspension_shock(wheel_index: int, strength: float) -> void:
+	if _sfx_muted() or sfx_suspension_shocks.is_empty() or wheel_index < 0 or wheel_index >= _wheels.size():
+		return
+	var index: int = VehicleSuspensionShocks.pick_sample(strength, sfx_suspension_shocks.size(),
+			_shock_last_sample, randf())
+	_shock_last_sample = index
+	var pitch: float = lerpf(sfx_suspension_soft_pitch, sfx_suspension_hard_pitch, strength) \
+			* (1.0 + randf_range(-sfx_suspension_pitch_jitter, sfx_suspension_pitch_jitter))
+	# Hosted by the vehicle, not the wheel: a wheel's first Node3D child is taken for its visual
+	# (_wheel_visual), and a sound player there would be spun and dropped in its place.
+	Sfx3D.play_pitched(self, sfx_suspension_shocks[index],
+			lerpf(sfx_suspension_soft_db, sfx_suspension_hard_db, strength), sfx_suspension_falloff,
+			sfx_suspension_distance, sfx_suspension_attenuation, pitch, _wheels[wheel_index].position)
 
 
 ## CLIENT: where to place wheel [param index]'s mesh, as a local height under its wheel node.
@@ -1759,7 +2250,93 @@ func _discover_steering_wheel() -> void:
 			# Spin the visual mesh: a child mesh if "steering" is a VehicleWheel3D wrapper, else itself.
 			_steering_wheel = _first_mesh_child(n) if (n is VehicleWheel3D) else (n as Node3D)
 			_steering_wheel_rest = _steering_wheel.transform.basis
+			_make_steering_grips()
 			return
+
+
+## The two points a driver's hands hold the wheel at, for whoever drives (CharacterAnimator). Either order:
+## each hand takes the one on its own side.
+func steering_grips() -> Array[Node3D]:
+	return _steering_grips
+
+
+## The rim's centre, on the wheel's spin axis (null without grips): the hands turn their palms to it.
+func steering_hub() -> Node3D:
+	return _steering_hub
+
+
+## Build the two grips on the wheel's rim, measured on its mesh: the outermost ring of vertices around
+## the spin axis gives the rim's radius and its plane; "up" is the vehicle's up laid in that plane, and
+## the grips sit steering_grip_angle_deg either side of it. Client only: nothing on the server holds them.
+func _make_steering_grips() -> void:
+	if OS.has_feature("dedicated_server") or Engine.is_editor_hint() or not (_steering_wheel is MeshInstance3D):
+		return
+	var mesh: Mesh = (_steering_wheel as MeshInstance3D).mesh
+	if mesh == null or mesh.get_surface_count() == 0:
+		return
+	var vertices: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var up_in_wheel: Vector3 = (LocalFrame.of(_steering_wheel.get_parent(), self).basis * _steering_wheel_rest) \
+			.inverse() * Vector3.UP
+	_steering_grip_points = steering_grip_points(vertices, steering_wheel_axis.normalized(), up_in_wheel,
+			deg_to_rad(steering_grip_angle_deg))
+	if _steering_grip_points.is_empty():
+		return
+	for i in _steering_grip_points.size():
+		var grip := Node3D.new()
+		grip.name = "SteeringGrip%d" % i
+		_steering_wheel.get_parent().add_child(grip)
+		_steering_grips.append(grip)
+	_steering_hub = Node3D.new()
+	_steering_hub.name = "SteeringHub"
+	_steering_wheel.get_parent().add_child(_steering_hub)
+	_place_steering_grips(0.0)
+
+
+## The two grip points of a wheel mesh, in its own frame, from its [param vertices]: on the rim (the ring
+## of vertices furthest from [param axis]), [param angle] either side of [param up] laid in the rim's
+## plane. Empty for a mesh with no rim to measure. Pure, for the tests.
+static func steering_grip_points(vertices: PackedVector3Array, axis: Vector3, up: Vector3,
+		angle: float) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var top: Vector3 = up - axis * up.dot(axis)
+	if vertices.is_empty() or top.length() < 1e-6:
+		return out
+	top = top.normalized()
+	var reach := 0.0
+	for p in vertices:
+		reach = maxf(reach, (p - axis * p.dot(axis)).length())
+	var radius := 0.0
+	var height := 0.0
+	var count := 0
+	for p in vertices:
+		var r: float = (p - axis * p.dot(axis)).length()
+		if r >= reach * 0.85:  # the rim: its tube, inside and out
+			radius += r
+			height += p.dot(axis)
+			count += 1
+	radius /= count
+	height /= count
+	var side: Vector3 = axis.cross(top).normalized()
+	for s: float in [-1.0, 1.0]:
+		out.append(axis * height + (top * cos(angle) + side * sin(angle) * s) * radius)
+	return out
+
+
+## Move the grips with the wheel turned by [param spin] (radians about its axis), the hands following it
+## only up to steering_grip_follow_deg: past it the rim slides through them.
+func _place_steering_grips(spin: float) -> void:
+	if _steering_grips.is_empty():
+		return
+	var limit: float = deg_to_rad(steering_grip_follow_deg)
+	var hands := Transform3D(_steering_wheel_rest * Basis(steering_wheel_axis.normalized(), clampf(spin, -limit, limit)),
+			_steering_wheel.transform.origin)
+	for i in _steering_grips.size():
+		_steering_grips[i].position = hands * _steering_grip_points[i]
+	# On the spin axis, level with the rim: the turn does not move it.
+	var axis: Vector3 = steering_wheel_axis.normalized()
+	_steering_hub.position = hands * (axis * _steering_grip_points[0].dot(axis))
+
+
 
 ## Turn the steering wheel mesh to match the steer angle (cosmetic). No-op if there is none.
 ## Rotates in the wheel's OWN LOCAL frame (post-multiply), so the axis is intrinsic to the mesh (its
@@ -1769,8 +2346,22 @@ func _update_steering_wheel(angle: float) -> void:
 	if _steering_wheel == null:
 		return
 	var t := _steering_wheel.transform
-	t.basis = _steering_wheel_rest * Basis(steering_wheel_axis.normalized(), -angle * steering_wheel_ratio)
+	var ratio: float = visual_steering_ratio(steering_wheel_ratio, max_steer_deg, steering_grip_follow_deg,
+			not _steering_grips.is_empty())
+	t.basis = _steering_wheel_rest * Basis(steering_wheel_axis.normalized(), -angle * ratio)
 	_steering_wheel.transform = t
+	_place_steering_grips(-angle * ratio)
+
+
+## How far the steering wheel turns per radian of front-wheel steer, on screen: [param ratio], capped,
+## on a wheel the hands hold, so that full lock ([param max_steer_deg]) turns it no further than the
+## hands follow ([param hands_follow_deg]). Past that the rim spun on under still hands (playtest
+## 2026-10-16). Cosmetic only: the road wheels steer as before. Pure, for the tests.
+static func visual_steering_ratio(ratio: float, max_steer_deg: float, hands_follow_deg: float,
+		held: bool) -> float:
+	if not held or max_steer_deg <= 0.0:
+		return ratio
+	return minf(ratio, hands_follow_deg / max_steer_deg)
 
 ## The GLB's AnimationPlayer (door open/close clips), or null (then doors use the code tween).
 func _find_anim_player() -> AnimationPlayer:
@@ -1792,6 +2383,113 @@ func server_toggle_door(door_id: String) -> void:
 		return
 	_door_state[door_id] = not is_door_open(door_id)
 	_apply_door(door_id, _door_state[door_id])
+
+## SERVER, ten times a second, moving or parked (a door does not need 60 Hz to feel the wind): shut
+## each open door the air presses closed harder than its check holds (DoorWind). The air on the doors
+## is the weather's wind where the vehicle stands minus its own velocity: a head wind adds to the
+## speed, a tail wind takes from it, and a gust (a dust wall's front) slams a door left open on a
+## parked truck. With every door shut — most of the time — it costs a counter test; with one open,
+## one weather read and a few multiplications per door. The leaf is measured once (door_leaf) and the
+## handles listed once.
+func _wind_on_doors() -> void:
+	if Engine.get_physics_frames() % WIND_CHECK_EVERY_FRAMES != 0 or not _door_state.values().has(true):
+		return
+	if _wind_handles.is_empty():
+		_wind_handles = find_children("*", "VehicleDoorHandle", true, false)
+	var to_local_basis : Basis = global_basis.orthonormalized().inverse()
+	var planet := Planet.of(self)
+	var wind_world : Vector3 = planet.wind_world_at(global_position) if planet != null else Vector3.ZERO
+	var air_local : Vector3 = to_local_basis * (wind_world - linear_velocity)
+	var rho : float = air_density_now()
+	for handle: VehicleDoorHandle in _wind_handles:
+		if not is_door_open(handle.door_id):
+			continue
+		var leaf : Vector2 = door_leaf(handle)
+		if leaf.x <= 0.0:
+			continue
+		var hinge : Vector3 = handle.hinge_axis if handle.hinge_axis.length_squared() > 0.000001 \
+				else door_hinge_axis
+		var push : Vector3 = DOOR_WIND.push_direction(handle.wind_shut_travel, hinge,
+				to_local(handle.global_position), handle.open_angle_deg)
+		var torque : float = DOOR_WIND.torque_from_air_nm(rho, air_local, push, leaf.x, leaf.y)
+		if torque > handle.wind_hold_nm:
+			print("🚚 Vehicle %s: the wind shuts %s (air on it %.0f km/h, weather wind %.0f km/h, %.0f N.m > %.0f)"
+					% [uuid, handle.door_id, air_local.length() * 3.6, wind_world.length() * 3.6, torque,
+					handle.wind_hold_nm])
+			server_toggle_door(handle.door_id)
+
+
+## For the dashboard's door light: whether a door or hatch is open, and the lowest speed (km/h) at which
+## the wind shuts one of the open doors in still air (DoorWind; _wind_on_doors adds the weather's wind,
+## so a head wind shuts it sooner, a tail wind later) — INF when none
+## open or the wind moves none of them (a hatch). Server and replica alike: the doors' state is
+## replicated, the leaves measured from the meshes.
+func open_doors_wind_kmh() -> Vector2:
+	if _wind_handles.is_empty():
+		_wind_handles = find_children("*", "VehicleDoorHandle", true, false)
+	var any_open: bool = false
+	var lowest: float = INF
+	var rho: float = -1.0
+	for handle: VehicleDoorHandle in _wind_handles:
+		if not is_door_open(handle.door_id):
+			continue
+		any_open = true
+		var leaf: Vector2 = door_leaf(handle)
+		if leaf.x <= 0.0:
+			continue
+		if rho < 0.0:
+			rho = air_density_now()
+		lowest = minf(lowest, DOOR_WIND.shutting_speed_kmh(rho, leaf.x, leaf.y, handle.open_angle_deg,
+				handle.wind_hold_nm))
+	return Vector2(1.0 if any_open else 0.0, lowest)
+
+
+## The leaf the wind presses on, for [param handle]'s door: Vector2(area m2, width m), Vector2.ZERO
+## when the wind does not act on it. What the handle sets, else (-1) measured once from the door's
+## mesh if it is a "_door" (DoorWind.by_default), else nothing.
+func door_leaf(handle: VehicleDoorHandle) -> Vector2:
+	if _door_leaves.has(handle.door_id):
+		return _door_leaves[handle.door_id]
+	var leaf := Vector2(handle.wind_area_m2, handle.wind_width_m)
+	if leaf.x < 0.0 or leaf.y < 0.0:
+		var measured := Vector2.ZERO
+		var door := _door_mesh(handle.door_id)
+		if DOOR_WIND.by_default(handle.door_id) and door != null:
+			var hinge : Vector3 = handle.hinge_axis if handle.hinge_axis.length_squared() > 0.000001 \
+					else door_hinge_axis
+			measured = DOOR_WIND.leaf_of(DOOR_WIND.mesh_aabb(door), hinge)
+		leaf = Vector2(measured.x if leaf.x < 0.0 else leaf.x, measured.y if leaf.y < 0.0 else leaf.y)
+	_door_leaves[handle.door_id] = leaf
+	return leaf
+
+
+## The air's density (kg/m3) where the vehicle is: its planet's atmosphere at its altitude, else the
+## air_density export.
+## Read once per physics tick: the drag and the drive model both ask for it every tick.
+func air_density_now() -> float:
+	var tick: int = Engine.get_physics_frames()
+	if tick == _air_density_tick:
+		return _air_density_seen
+	_air_density_tick = tick
+	_air_density_seen = air_density
+	var planet := Planet.of(self)
+	if planet != null and planet.planet_data != null and planet.planet_data.atmosphere_profile != null:
+		var rho : float = planet.planet_data.atmosphere_profile.air_density(planet.elevation_of(global_position))
+		if rho > 0.0:
+			_air_density_seen = rho
+	return _air_density_seen
+
+
+## The cab's screens have power: the engine runs and the battery holds. ONE rule for the screens that
+## show it (RearCamera) and for the server that refuses to switch a dark one.
+func screens_powered() -> bool:
+	return is_engine_on() and energy.has_energy()
+
+
+## The signed speed along the vehicle's heading (km/h; negative backing up), where the physics runs.
+func forward_speed_kmh() -> float:
+	return _forward_speed_kmh()
+
 
 ## The doors of this vehicle: the door_ids of its VehicleDoorHandle nodes (seats and bays name these
 ## too). The only keys the door state may hold.
@@ -2052,8 +2750,14 @@ func _update_engine_sound(delta: float) -> void:
 	# speed, so a raw follow would step and warble. This is the engine's "inertia".
 	var target: float = _rev_ratio()
 	_rev = move_toward(_rev, target, sfx_engine_rev_response * delta)
+	_idle_rise = move_toward(_idle_rise, 1.0, delta / maxf(sfx_engine_idle_fade_in_s, 0.001))
 	_idle_player.pitch_scale = lerpf(1.0, sfx_engine_rev_pitch, _rev)
-	_idle_player.volume_db = sfx_engine_idle_db + sfx_engine_rev_db * _rev
+	_idle_player.volume_db = sfx_engine_idle_db + sfx_engine_rev_db * _rev + _rise_db(_idle_rise)
+
+## The note's loudness offset (dB) [param rise] of the way up from silence (0) to its level (1): a
+## linear rise in amplitude, which the ear hears as a smooth swell. Pure, for the tests.
+static func _rise_db(rise: float) -> float:
+	return linear_to_db(maxf(rise, 0.001))
 
 ## Where the engine sits between idle (0.0) and the red line (1.0) right now. THERMAL revs between
 ## idle_rpm and redline_rpm within each gear (so the note falls back on every shift, like a real
@@ -2080,15 +2784,17 @@ func _start_or_stop_engine_sound(on: bool) -> void:
 	Sfx3D.configure(_idle_player, Sfx3D.as_looping(sfx_engine_idle), sfx_engine_idle_db,
 			sfx_engine_idle_falloff, sfx_engine_idle_distance, sfx_engine_idle_attenuation)
 	_rev = 0.0  # a fresh start is always at idle: the note climbs from there
+	_idle_rise = 0.0  # and from silence (sfx_engine_idle_fade_in_s)
 	_idle_player.pitch_scale = 1.0
 	_idle_player.play()
 
 ## SERVER: the driver presses / releases a horn key. The two horns behave differently on purpose:
-##   - normal (H): HELD — a replicated bool, so everyone around hears it for as long as it is held;
+##   - normal (H): HELD — a replicated bool, so everyone around hears it for as long as it is held.
+##     A tap honks too: the state stays on HORN_MIN_HOLD_S at least (_hold_horn), or a press and its
+##     release squashed into one delta update would never reach the clients;
 ##   - special (Alt+H): ONE SHOT — the sample is played once, in full, on the press (the release does
 ##     nothing). It is replicated as a counter that ticks up on each press, because a "moment" cannot
-##     be carried by an on/off state: a quick tap could be squashed into a single delta update and
-##     never reach the clients.
+##     be carried by an on/off state.
 ## Only the pilot can honk (checked by the caller in player_server); a driver leaving the seat
 ## releases the held horn (see server_exit).
 func set_horn(on: bool, special: bool = false) -> void:
@@ -2097,10 +2803,31 @@ func set_horn(on: bool, special: bool = false) -> void:
 			_horn_special_count += 1
 			_play_special_horn()  # bench (no replication loop): honk here — muted on a game server
 		return
-	if _horn_on == on:
+	if on:
+		_horn_release_due = false  # pressed again before the tap's honk was over: held from here
+		if not _horn_on:
+			_horn_hold_left = HORN_MIN_HOLD_S
+			_horn_on = true
+			_apply_horn(true)
 		return
-	_horn_on = on
-	_apply_horn(on)
+	if not _horn_on:
+		return
+	if _horn_hold_left > 0.0:
+		_horn_release_due = true  # _hold_horn lets go once the honk has had its time
+		return
+	_horn_on = false
+	_apply_horn(false)
+
+
+## Every physics frame, where the horn is decided (the server, the bench): a tap's honk gets its time
+## (HORN_MIN_HOLD_S), then the horn stops if the key came up meanwhile.
+func _hold_horn(delta: float) -> void:
+	if _horn_hold_left <= 0.0:
+		return
+	_horn_hold_left -= delta
+	if _horn_hold_left <= 0.0 and _horn_release_due:
+		_horn_release_due = false
+		set_horn(false)
 
 ## Start the looping horn. STOPPING is not done here: releasing the key only asks for it, and
 ## _update_horn takes care of the minimum honk + the fade-out. One player node is reused (kept).
@@ -2165,13 +2892,18 @@ func _process(delta: float) -> void:
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.
 	if freeze and not _is_networked() and not GameOrchestrator.is_server():
 		_update_wheels_visual(delta)
+		_update_dust(delta)  # a carried truck still raises its dust: it is seen driving
 		return
 	if not _is_networked() or GameOrchestrator.is_server():
 		return
 	# Smooth for everyone, driver included: the driver is parented to the vehicle, so the camera
 	# rides the smoothly-interpolated body (no per-frame world jitter). Server stays authoritative.
-	_interp.update(self, delta)
+	if PropNet.rides_parent(self):
+		_interp.update_riding(self, delta)  # on a lift's platform: not from the pose the physics wrote back
+	else:
+		_interp.update(self, delta)
 	_update_wheels_visual(delta)
+	_update_dust(delta)
 	# A part named in the bay table may not have been created yet — props and their vehicle are
 	# recreated independently and in no order. Re-apply until every one has turned up, or a late
 	# part stays a loose dynamic body and drops out of the truck while the server holds it pinned.
@@ -2199,6 +2931,11 @@ func _physics_process(delta: float) -> void:
 func _physics_process_impl(delta: float) -> void:
 	# Before the replica guard below: a client has physics off but still hears its own tyres.
 	_update_tyre_audio(delta)
+	_hold_horn(delta)  # nothing to do on a replica, which is told the horn's state
+	# And sees their dust: keep the cached ground family fresh from HERE, the only place a probe works
+	# (the dust itself is raised from _process, on the smoothed pose).
+	if dust != null and DustEmitter.enabled():
+		_scrub_surface_family()
 	if _is_networked():
 		# Server-authoritative: only the game server simulates + replicates. The client replica
 		# has physics off; its smoothing + wheels are done in _process.
@@ -2206,6 +2943,9 @@ func _physics_process_impl(delta: float) -> void:
 			return
 		_release_vanished_occupants()  # free seats + bed slots whose player disconnected (node freed)
 		_apply_adopted_velocity()
+		_track_suspension_shocks(delta)  # before the parked early-return: a knock wakes nothing up
+		if OS.is_debug_build():
+			_log_knock()
 		# Parked (asleep, no pilot) <-> moving edge for the NPC navmesh. Detected HERE, on the actual
 		# `sleeping` state, rather than where the settle block below sets it: Jolt also sleeps a body
 		# on its own and wakes it on any collision, and neither passes through that block.
@@ -2244,6 +2984,7 @@ func _physics_process_impl(delta: float) -> void:
 					angular_velocity = Vector3.ZERO
 					engine_force = 0.0
 					sleeping = true
+				_wind_on_doors()  # parked too: a gust slams a door left open
 				_replicate_transform()  # still replicate doors/headlights/etc.
 				return
 		else:
@@ -2260,10 +3001,12 @@ func _physics_process_impl(delta: float) -> void:
 			_coast_no_driver()  # no driver: cut the drive (or it powers on forever) + bleed speed
 		# Safety net: a truck that tunneled under the planet surface (the same net the player has).
 		_catch_if_below_surface()
+		_wind_on_doors()  # an open door the airflow presses shut slams (replicated with the doors)
 		_replicate_transform()
 		return
 	# Standalone (a vehicle dropped straight into a scene, with no uuid): it still holds its load
 	# and rights itself, but nobody can take the wheel — driving is the server's, through a seat.
+	_track_suspension_shocks(delta)
 	_apply_surface_grip()
 	_check_rollover_unlock()
 	_pin_locked_cargo()
@@ -2333,6 +3076,7 @@ func _update_wheels_visual(delta: float) -> void:
 	var vel: Vector3 = position - _wheel_last_pos
 	_wheel_last_pos = position
 	var fwd_speed: float = vel.dot(-transform.basis.z) / maxf(delta, 0.0001)
+	shown_speed_kmh = fwd_speed * 3.6
 	var spin: float = fwd_speed / maxf(wheel_radius, 0.01) * delta
 	var index: int = 0
 	for wheel in _wheels:
@@ -2344,6 +3088,29 @@ func _update_wheels_visual(delta: float) -> void:
 			_spin_wheel_visual(wheel, -spin)
 		index += 1
 	_update_steering_wheel(_net_steering)  # turn the volant on the replica too (no-op if absent)
+
+## Client: raise the tyres' dust for this frame (see VehicleDust).
+func _update_dust(delta: float) -> void:
+	if dust == null:
+		return
+	if _dust == null:
+		_dust = VehicleDust.new(self)
+	_dust.update(delta, _scrub_family)
+
+
+## Where each DRIVEN tyre touches the ground, in world space: the bottom of its visible wheel (posed
+## from the replicated suspension on a client). Only the driven wheels: they are the ones that dig.
+func dust_contacts() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var down: Vector3 = -global_basis.y.normalized()
+	for wheel in _wheels:
+		if not wheel.use_as_traction:
+			continue
+		var visual: Node3D = _wheel_visual(wheel)
+		var centre: Vector3 = visual.global_position if visual != null else wheel.global_position
+		out.append(centre + down * wheel_radius)
+	return out
+
 
 ## The steer angle (rad) this vehicle is actually showing, whichever side we are on. The server and
 ## the bench have the real physics value; a replica has physics off and only knows what was sent.
@@ -2405,7 +3172,13 @@ func _update_tyre_audio(delta: float) -> void:
 	# The scuff still stands down once the roll is at full level: past that speed a manoeuvre scuff is
 	# not what the tyres are doing any more.
 	var turning: bool = rate >= sfx_wheel_scrub_min_rate
-	var want_slow: bool = turning and roll_target < 1.0 and sfx_wheel_scrub != null
+	# Off the ground the tyres touch nothing: no scuff at all, and the roll fades out like their dust
+	# (VehicleDust.ground_share) -- after a big bump it kept rubbing all the way through the air
+	# (2026-10-16). Back on the ground it is whole again at once: the landing.
+	var grounded: bool = wheels_grounded if _is_networked() else _driven_wheels_grounded()
+	_tyre_ground = VehicleDust.ground_share(_tyre_ground, grounded, delta)
+	var want_slow: bool = turning and grounded and roll_target < 1.0 and sfx_wheel_scrub != null
+	roll_target *= _tyre_ground
 	# Started only from silence: a turn held for seconds keeps the sound it began with. That IS the
 	# no-overlap rule -- and it is also when a fresh sample is drawn, the only moment variation is heard
 	# as variation rather than as a stutter.
@@ -2417,8 +3190,15 @@ func _update_tyre_audio(delta: float) -> void:
 	# over from scuff to roll as a crossfade instead of a cut.
 	_scrub_slow_level = _drive_tyre_loop(_scrub_slow_player, _scrub_slow_level, 1.0 if want_slow else 0.0,
 			0.0, sfx_wheel_scrub_fade_secs, sfx_wheel_scrub_db, delta)
+	# The roll's level follows the speed, and so does its pitch: the faster the tyres turn, the louder
+	# and higher (VehicleTyreSound). Under the configured sfx_wheel_roll_db, which is the top and the cap.
+	var roll_db: float = sfx_wheel_roll_db + VehicleTyreSound.roll_db(speed_kmh, sfx_wheel_roll_kmh,
+			sfx_wheel_roll_top_kmh, sfx_wheel_roll_db_per_doubling)
 	_roll_level = _drive_tyre_loop(_roll_player, _roll_level, roll_target,
-			sfx_wheel_roll_attack_secs, sfx_wheel_scrub_fade_secs, sfx_wheel_roll_db, delta)
+			sfx_wheel_roll_attack_secs, sfx_wheel_scrub_fade_secs, roll_db, delta)
+	if _roll_level > 0.0:
+		_roll_player.pitch_scale = VehicleTyreSound.roll_pitch(speed_kmh, sfx_wheel_roll_kmh,
+				sfx_wheel_roll_top_kmh, sfx_wheel_roll_low_pitch, sfx_wheel_roll_high_pitch)
 
 
 ## Move one held loop toward `target` (0 = silent, 1 = full), no faster than `attack` going up or
@@ -2441,6 +3221,10 @@ func _drive_tyre_loop(player: AudioStreamPlayer3D, level: float, target: float,
 			player.stop()
 		return 0.0
 	player.volume_db = db + linear_to_db(next_level)
+	# The cap follows the level (see Sfx3D.configure). Left at the top level it was set to, the distance
+	# gain lifted the driver -- a metre from the source, well inside the falloff -- straight onto it: in
+	# the cab the roll sounded at full from walking pace, its speed curve and its fades flattened away.
+	player.max_db = player.volume_db
 	return next_level
 
 
@@ -2521,7 +3305,7 @@ func _replicate_transform() -> void:
 	var my_pos: Vector3 = snapped(position, Vector3(0.005, 0.005, 0.005))
 	var my_rot: Vector3 = snapped(rotation, Vector3(0.005, 0.005, 0.005))
 	var my_parent_id: String = _net_parent_id()
-	odometer.track(position, my_parent_id)
+	odometer.track(position, my_parent_id, _driven_wheels_grounded())  # a fall is not a drive
 	if _full_resend_in > 0.0:
 		_full_resend_in -= get_physics_process_delta_time()
 		if _full_resend_in <= 0.0:
@@ -2561,6 +3345,8 @@ func full_state() -> Dictionary:
 		"pilot_uuid": _pilot_uuid_now(),
 		"speed": snappedf(linear_velocity.length() * 3.6, 0.1),
 		"wheel_kmh": snappedf(get_wheel_kmh(), 0.1),
+		"grounded": _driven_wheels_grounded(),
+		"power": snappedf(_power_share, POWER_STEP),
 		"cargo_mass": snappedf(get_cargo_mass(), 0.1),
 		"handbrake": _handbrake,
 		"mass": snappedf(mass, 0.1),  # total weight (empty + cargo + seated players)
@@ -2591,7 +3377,7 @@ func _forget_sent() -> void:
 ## The state that replicates as parts of its own (VehicleNetPart): written by _replicate_transform,
 ## read back by client_channel_data_update and server_adopt_state.
 func _net_parts() -> Array[VehicleNetPart]:
-	return [odometer, limiter]
+	return [odometer, limiter, cruise, shocks, screen_mode, chart_view, spawned_by]
 
 ## CLIENT: mirror the replicated bay table onto our own bays, so the HUD and the rev counter tell
 ## the truth about a truck someone else has been working on.
@@ -2699,8 +3485,28 @@ func _seat_occupancy_now() -> Dictionary:
 		occ[VehicleNetKey.of(seat)] = seat.occupant_uuid
 	return occ
 
+## A wheel's mount as built (_make_wheel). See [method _restore_wheel_mounts].
+const WHEEL_MOUNT_META := &"wheel_mount"
+
+
 func _enter_tree() -> void:
 	server_reparenting = false
+	_restore_wheel_mounts()
+
+
+## Put every wheel back on its mount before the wheels enter the tree with us.
+##
+## A VehicleWheel3D reads its suspension mount AND the direction of its ray from its own transform
+## when it enters the tree — and VehicleBody3D rewrites that transform every physics step with the
+## hanging, steered, SPINNING wheel. Any reparent (onto a vehicle lift's platform, the teleporter)
+## therefore re-mounted each wheel where its hub hung, its ray along whatever way the wheel had
+## rolled: sideways, up into the engine bay. No ray met the ground, the truck sat on its chassis with
+## the engine roaring — stuck and looking broken (2026-10-15). The parent's ENTER_TREE runs before its
+## children's, so the wheels read their mount again.
+func _restore_wheel_mounts() -> void:
+	for wheel in _wheels:
+		if is_instance_valid(wheel) and wheel.has_meta(WHEEL_MOUNT_META):
+			wheel.transform = wheel.get_meta(WHEEL_MOUNT_META)
 
 
 ## Server: a truck leaving the tree stops blocking NPCs where it stood — whether it is gone or only
@@ -2708,6 +3514,8 @@ func _enter_tree() -> void:
 func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
+	if _dust != null:
+		_dust.release()  # its cloud lives in the parent's frame, not under us
 	if _is_networked() and GameOrchestrator.is_server() and _nav_parked:
 		_nav_parked = false
 		_nav_obstacle_set_parked(false)
@@ -2804,12 +3612,28 @@ func client_channel_data_update(data: Dictionary) -> void:
 	# still arrives here — it runs before the uuid is set, so _is_networked() is still false.
 	for part in _net_parts():
 		part.read(data)
+	if data.has(VehicleSpawnedBy.KEY):
+		_update_owner_plate()
+	for shot: Vector2i in shocks.take_heard():
+		_play_suspension_shock(shot.x, float(shot.y) / 100.0)
 	if data.has("position"):
 		var pos := Vector3(data["position"]["x"], data["position"]["y"], data["position"]["z"])
 		var rot := rotation
 		if data.has("rotation"):
 			rot = Vector3(data["rotation"]["x"], data["rotation"]["y"], data["rotation"]["z"])
-		_interp.set_target(self, pos, Basis.from_euler(rot))
+		if _frame_trace_left > 0 and is_inside_tree():
+			_frame_trace_left -= 1
+			print("[VehicleFrame] %s: target %.2v in %s, %.2f m from where it is drawn" % [name, pos, get_parent().name,
+					pos.distance_to(position)])
+		if _stale_frame_skips > 0 and pos.distance_to(position) > STALE_FRAME_M:
+			# The position delivered with a new parent is still the previous frame's: the network extension joins a
+			# parent_id declared by a prop's update with the last transform it holds, measured under the old parent
+			# (only a player's "move" restarts its frame there). Applied, the truck -- and its driver's view -- stood a
+			# moment 6000 km away on driving onto a lift or off it (playtest 2026-11-12). The next one is right.
+			_stale_frame_skips -= 1
+		else:
+			_stale_frame_skips = 0
+			_interp.set_target(self, pos, Basis.from_euler(rot))
 	if data.has("suspension"):
 		_net_suspension = (data["suspension"] as Array).duplicate()
 	if data.has("steering"):
@@ -2819,6 +3643,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 	if data.has("wheel_kmh"):
 		_net_wheel_kmh = float(data["wheel_kmh"])
 		_net_wheel_seen = true
+	if data.has("grounded"):
+		wheels_grounded = bool(data["grounded"])
+	if data.has("power"):
+		_net_power = float(data["power"])
 	if data.has("cargo_mass"):
 		_net_cargo_mass = float(data["cargo_mass"])
 	if data.has("mass"):
@@ -2874,10 +3702,27 @@ func client_channel_data_update(data: Dictionary) -> void:
 	if data.has("seats"):
 		_net_seats = _normalized(data["seats"])  # for _seat_is_taken (prompt + entry gate)
 
-## Client: reparent under the prop's parent (e.g. the planet/city) when spawned.
+## Client: reparent under the prop's parent (e.g. the planet/city) when spawned, or a ride carrier (a vehicle
+## lift's platform) when it drives on.
 func client_parent_change(parent: Node) -> void:
+	var was := get_parent()
+	var at := global_position if is_inside_tree() else Vector3.ZERO
 	reparent(parent)
 	has_parent = true
+	if SettingsManager.debug.is_on(&"movement_debug"):
+		# Settings > Debug "movement": a vehicle changing frame (onto or off a lift's platform), and where its first
+		# positions in the new frame put it -- a moment watched from elsewhere as a truck drove onto a lift
+		# (playtest 2026-11-12) should show here as a jump.
+		print("[VehicleFrame] %s: %s -> %s, at %.2v" % [name, was.name if was != null else "-", parent.name,
+				parent.to_local(at) if parent is Node3D else at])
+		_frame_trace_left = 3
+	# As a prop does (PropSync.client_parent_change): the local frame changed, so no glide from the old local
+	# pose; and the frozen replica rides a moving carrier KINEMATIC. Left STATIC, the physics server wrote its
+	# world pose back every step while the interpolator moved it every frame: the truck shook on the mine's
+	# lift going down (playtest 2026-11-11).
+	_interp.snap_next()
+	_stale_frame_skips = STALE_FRAME_SKIPS
+	PropNet.apply_ride_freeze_mode(self)
 
 # ------------------------------------------------------------------------------
 # Networked enter / exit (server-authoritative). The pilot is replicated as pilot_uuid;
@@ -2958,6 +3803,7 @@ func server_exit(player: Node) -> void:
 		_net_steer = 0.0
 		_net_brake = false
 		_throttle = 0.0
+		cruise.cancel()  # nobody at the wheel: no speed held
 		engine_force = 0.0
 		set_horn(false)  # a driver bailing out mid-honk must not leave the horn stuck on
 		# NOTE: the hand brake stays engaged on exit (real parking brake) — _hold_handbrake keeps
@@ -2969,10 +3815,7 @@ func server_exit(player: Node) -> void:
 		# The world position is set on the line ABOVE on purpose: reparent() preserves it, so the
 		# single move this emits already carries the spot beside the cab, not the seat we left.
 		if player.has_method("_safe_reparent_and_sync"):
-			var frame: Node = PropSpawn.find_net_parent(self)
-			if frame == null:
-				frame = get_parent()  # no networked ancestor: at least do not leave them in the cab
-			player.call_deferred("_safe_reparent_and_sync", frame)
+			player.call_deferred("_safe_reparent_and_sync", _exit_frame())
 	print("🚚 Vehicle %s: seat exit" % uuid)
 
 ## Server: [param player] leaves THIS SERVER from its seat (handed over to another game server, gone
@@ -3001,6 +3844,7 @@ func server_release_seat(player: Node) -> void:
 		_net_steer = 0.0
 		_net_brake = false
 		_throttle = 0.0
+		cruise.cancel()  # nobody at the wheel: no speed held
 		engine_force = 0.0
 		set_horn(false)
 	print("🚚 Vehicle %s: seat released (player handed over)" % uuid)
@@ -3030,7 +3874,9 @@ func _apply_adopted_velocity() -> void:
 
 ## Server: the velocity in the vehicle's own axes, snapped so a parked truck replicates no noise.
 func _velocity_local_now() -> Dictionary:
-	var v: Vector3 = global_transform.basis.inverse() * linear_velocity
+	# Out of the tree (a vehicle instantiated, not yet added) its own basis is the global one.
+	var basis_now: Basis = global_basis if is_inside_tree() else basis
+	var v: Vector3 = basis_now.inverse() * linear_velocity
 	return {"x": snappedf(v.x, 0.01), "y": snappedf(v.y, 0.01), "z": snappedf(v.z, 0.01)}
 
 ## Server: the driver as it is NOW, for replication. The driver seat's occupant when someone sits in
@@ -3048,6 +3894,13 @@ func _pilot_uuid_now() -> String:
 		return pilot_uuid
 	return ""
 
+## Server: the node a player leaving a seat is parented to (server_exit) -- the frame the vehicle itself
+## lives in: the planet, or the city it is parked in. A vehicle one walks in (Spaceship) keeps them.
+func _exit_frame() -> Node:
+	var frame: Node = PropSpawn.find_net_parent(self)
+	return frame if frame != null else get_parent()  # no networked ancestor: at least not left in the cab
+
+
 ## Drop position beside the vehicle, on the side of the given seat (left vs right, derived from
 ## the seat's local X so any layout works), raised so the player lands on the ground on exit.
 func _exit_position_for_seat(seat: Node) -> Vector3:
@@ -3061,6 +3914,7 @@ func _exit_position_for_seat(seat: Node) -> Vector3:
 func server_adopt_state(data: Dictionary) -> void:
 	for part in _net_parts():
 		part.read(data)
+	shocks.take_heard()  # the sender's past knocks: its clients heard them, the server has no audio
 	if data.has("engine"):
 		set_engine(bool(data["engine"]))
 	if data.has("headlights"):
@@ -3096,6 +3950,11 @@ func _seats() -> Array:
 
 ## Find a seat by its key (VehicleNetKey; the client sends which box it used, the hand-over the key
 ## it replicated — either spelling, normalized).
+## The seat a request names (its network key, or an older save's node name), or null.
+func find_seat(seat_name: String) -> Node:
+	return _find_seat(seat_name)
+
+
 func _find_seat(seat_name: String) -> Node:
 	var key: String = VehicleNetKey.normalize(seat_name)
 	for seat in _seats():
@@ -3155,6 +4014,24 @@ func set_drive_input(throttle: float, steer: float, braking: bool) -> void:
 	_net_steer = clampf(steer, -1.0, 1.0)
 	_net_brake = braking
 
+## The torque applied this step, on its way from [param applied] to the pedal ([param wanted], both in
+## [-1, 1]): it BUILDS by [param step] at most, which tempers the launch on any powertrain, and it is
+## cut at once when the pedal is eased, released or reversed, and under the brake ([param braking]).
+##
+## The ramp used to play both ways: after a full throttle, a truck (1 s of ramp) kept pushing for a
+## second with the pedal up -- and a wheel that is driven ignores its brake (VehicleBody3D), so neither
+## the brake nor the coasting drag held it back all that time ("2 s before it brakes", playtest
+## 2026-11-21). Static and pure.
+static func ramped_throttle(applied: float, wanted: float, step: float, braking: bool) -> float:
+	if braking:
+		return 0.0
+	var building: bool = signf(wanted) == signf(applied) and absf(wanted) > absf(applied)
+	if building:
+		return move_toward(applied, wanted, step)
+	# Eased or released: the pedal's own value. Reversed: from rest, so the other way builds too.
+	return wanted if signf(wanted) == signf(applied) or wanted == 0.0 else move_toward(0.0, wanted, step)
+
+
 func _apply_drive(delta: float) -> void:
 	# The axes always come off the wire: driving belongs to the server, and a seated player is the
 	# only way to take the wheel. (There used to be a local-keyboard branch here for the test
@@ -3166,11 +4043,21 @@ func _apply_drive(delta: float) -> void:
 	# forward does nothing — not even releasing the hand brake, which stays on until the engine runs.
 	if not _engine_on:
 		throttle_in = 0.0
+	# The cruise control holds the speed with the pedal released (VehicleCruiseControl). Before the hand
+	# brake's release below: its throttle must never let a hand brake off, so a hand brake, like the
+	# brake and a dead engine, switches it off.
+	if braking or _handbrake or not _engine_on:
+		cruise.cancel()
+	throttle_in = cruise.drive_throttle(throttle_in, _forward_speed_kmh())
 	# Hand brake holds the vehicle until the pilot presses the throttle again.
 	if _handbrake and absf(throttle_in) > 0.05:
 		set_handbrake(false)  # goes through the setter, so the release is heard too
-	# Ramp the applied torque toward the throttle (tempers the launch on any powertrain).
-	_throttle = move_toward(_throttle, throttle_in, torque_response * delta)
+	# Pressed against the motion, the axis is the service brake, not a reverse gear: the engine stops
+	# pushing and the wheels brake, until the vehicle has (nearly) stopped and the same key backs it up.
+	var service: float = _service_brake(throttle_in, _forward_speed_kmh())
+	if service > 0.0:
+		throttle_in = 0.0
+	_throttle = ramped_throttle(_throttle, throttle_in, torque_response * delta, braking)
 	var forward_kmh: float = _forward_speed_kmh()
 
 	_sync_powertrain()  # pick up any live inspector tweak (bench tuning)
@@ -3190,15 +4077,17 @@ func _apply_drive(delta: float) -> void:
 	# gentle caster drift back while rolling), inside a lock that shrinks with speed.
 	_sync_steering()
 	steering = _steering_model.step(steering, turn, forward_kmh, delta)
-	# Coasting (no throttle, no brake): apply engine braking + rolling resistance so the truck bleeds
-	# speed instead of rolling forever — VehicleWheel3D models neither on its own. Running over the
+	# Coasting (no throttle, no brake): apply engine braking (the tyres and the air hold the truck back
+	# on their own, VehicleResistance). Running over the
 	# speed limiter counts as a closed throttle, exactly like lifting the foot.
 	var throttle_closed: bool = absf(throttle_in) < 0.05 or limiter.overspeed(_throttle, forward_kmh)
-	var coasting: bool = throttle_closed and not braking
+	var coasting: bool = throttle_closed and not braking and service <= 0.0
 	if immobilized or braking or _handbrake:
-		brake = brake_force
+		brake = _full_brake(delta)
+	elif service > 0.0:
+		brake = _full_brake(delta) * service
 	elif coasting and absf(forward_kmh) > 0.1:
-		brake = engine_brake
+		brake = _coast_brake(delta)
 	else:
 		brake = 0.0
 
@@ -3254,6 +4143,12 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 	if g.length_squared() > 0.001:
 		_gravity_up = -g.normalized()
 		gravity_magnitude = g.length()  # the REAL local g: climbing is harder on a heavy world, for free
+	# The air and the tyres hold the vehicle back (VehicleResistance), where the physics runs: the game
+	# server, or a vehicle off the network simulating itself.
+	if (not _is_networked() or _server_live) and state.linear_velocity.length_squared() > 1e-6:
+		state.apply_central_force(VehicleResistance.force(state.linear_velocity, air_density_now(),
+				drag_coefficient, frontal_area_m2, mass, gravity_magnitude, rolling_coefficient * rolling_factor,
+				_driven_wheels_grounded()))
 	if not _handbrake:
 		return
 	var up: Vector3 = global_transform.basis.y
@@ -3297,6 +4192,11 @@ func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
 const _SURFACE_CATCH_MARGIN := 3.0
 ## How high above the ground the caught truck is released, in metres.
 const _SURFACE_CATCH_DROP := 4.0
+## Under the ground this close (m) to a village mine's dug air, a truck that fell through its rock goes back on the
+## mine's floor instead of the ground above.
+const _MINE_RESCUE_MARGIN_M := 40.0
+## How high (m) over the mine's floor such a truck's wheels are released: a gallery has a roof.
+const _MINE_RESCUE_DROP_M := 0.5
 var _catch_logged_ms: int = -100000
 
 func _catch_if_below_surface() -> void:
@@ -3313,18 +4213,28 @@ func _catch_if_below_surface() -> void:
 	if local_body.length_squared() < 1.0:
 		return
 	var dir: Vector3 = local_body.normalized()
-	var body_dist: float = local_body.length()
 	# Ride height: the chassis origin sits this far above the wheels' contact points, so the
 	# wheels are at body_dist - clearance from the centre.
 	var clearance: float = _ground_clearance()
-	var wheels_dist: float = body_dist - clearance
-	var surface_dist: float = pdata.crack_aware_surface_dist(dir)
-	if wheels_dist >= surface_dist - _SURFACE_CATCH_MARGIN:
-		return  # at or above the ground — the collision handles it
-	surface_dist = pdata.carved_surface_dist(dir)
-	if wheels_dist >= surface_dist - _SURFACE_CATCH_MARGIN:
+	var wheels_dist: float = local_body.length() - clearance
+	# Above the ground, in a cave, down a village mine (its lift, a station, a gallery), in a cutting, or on the
+	# collision under a sharp crest (a truck parked there was dropped every tick): nothing fell through.
+	var surface_dist: float = SurfaceCatch.rescue_dist(get_world_3d().direct_space_state, planet, pdata, local_body,
+			wheels_dist, global_position, _SURFACE_CATCH_MARGIN, [get_rid()])
+	if surface_dist < 0.0:
 		return
 	var up_world: Vector3 = (planet_basis * dir).normalized()
+	# Fell through a village mine's rock: back on the mine's floor (back from the faces), not on the ground
+	# hundreds of metres above it.
+	var mine := MineSite.mine_near(global_position, _MINE_RESCUE_MARGIN_M)
+	if mine != null:
+		var floor_at := mine.floor_near_global(global_position, clearance + _MINE_RESCUE_DROP_M)
+		print("🚚 Vehicle %s fell through the rock of mine %s at %s: put back on its floor at %s"
+				% [uuid, mine.name, mine.to_local(global_position), mine.to_local(floor_at)])
+		global_position = floor_at
+		linear_velocity = Vector3.ZERO
+		angular_velocity = Vector3.ZERO
+		return
 	# One line a second at most: with no ground at all the net fires every tick (fall, catch, fall),
 	# and a print per tick is a known server-cost trap.
 	var now_ms: int = Time.get_ticks_msec()
@@ -3355,14 +4265,14 @@ func _ground_clearance() -> float:
 ## resistance of its own). The hand-brake case is handled separately by the caller. From _physics_process.
 func _coast_no_driver() -> void:
 	engine_force = 0.0
-	brake = engine_brake if linear_velocity.length() > 0.1 else 0.0
+	brake = _coast_brake(get_physics_process_delta_time()) if linear_velocity.length() > 0.1 else 0.0
 
 ## Parked hand brake with no driver: kill the drive + brake the wheels. The truck is held still by the
 ## drift cancel in _integrate_forces — we do NOT freeze the body: freezing a VehicleBody3D collapses
 ## the wheel suspension so the wheels sink into the ground. The brake + drift cancel hold it just fine.
 func _hold_handbrake(_delta: float) -> void:
 	engine_force = 0.0
-	brake = brake_force
+	brake = _full_brake(_delta)
 
 ## Head lights — drop-in like seats: add any Light3D(s) to the group "vehicle_light" anywhere under
 ## the vehicle scene (no code). The driver toggles them (L); the state is replicated so every client
@@ -3386,6 +4296,10 @@ func set_headlights(on: bool) -> void:
 	_headlights_on = on
 	for light in _headlights():
 		(light as Node3D).visible = on
+	if _lamp_glow == null and is_inside_tree():
+		_lamp_glow = LampGlow.of(_find_model_root(), headlight_glass_materials)
+	if _lamp_glow != null:
+		_lamp_glow.set_lit(on)
 	if not flipped or not _spawned:
 		return
 	if on:
@@ -3407,6 +4321,43 @@ func is_headlights_on() -> bool:
 	return _headlights_on
 
 ## Forward speed in km/h (positive when driving toward the cab, -Z).
+## The full brake, as VehicleBody3D takes it: the most impulse (N·s) each wheel may apply in one step
+## of [param delta] s, so that all of them together decelerate the vehicle's CURRENT mass at
+## brake_deceleration.
+func _full_brake(delta: float) -> float:
+	return brake_impulse(brake_deceleration, mass, delta, _wheels.size())
+
+
+## The per-wheel, per-step impulse (N·s) that decelerates [param mass_kg] at [param deceleration] m/s²
+## over [param wheels] braked wheels. Static and pure: tested without a vehicle.
+static func brake_impulse(deceleration: float, mass_kg: float, delta: float, wheels: int) -> float:
+	return maxf(deceleration, 0.0) * maxf(mass_kg, 0.0) * maxf(delta, 0.0) / float(maxi(wheels, 1))
+
+
+## Throttle released: engine_brake plus the speed-proportional coast_drag, per wheel and per step.
+func _coast_brake(delta: float) -> float:
+	return coast_brake_impulse(engine_brake, coast_drag, linear_velocity.length(), mass, delta, _wheels.size())
+
+
+## The per-wheel, per-step impulse (N·s) of a released throttle: a fixed [param fixed_impulse] plus a
+## deceleration of [param drag_per_s] x [param speed_ms], the force Godot's linear damping used to
+## apply (mass x damp x speed). Static and pure: tested without a vehicle.
+static func coast_brake_impulse(fixed_impulse: float, drag_per_s: float, speed_ms: float, mass_kg: float,
+		delta: float, wheels: int) -> float:
+	return maxf(fixed_impulse, 0.0) + brake_impulse(drag_per_s * absf(speed_ms), mass_kg, delta, wheels)
+
+
+## How hard (0..1) the drive axis brakes: pressed AGAINST the motion — decelerate while rolling forward,
+## accelerate while rolling back — it is the service brake, by how far it is pressed. Below
+## REVERSE_ENGAGE_KMH the same key drives the other way. It used to drive the other way at once: the
+## decelerate key reversed the engine's push, the brake force did not enter, and raising it changed
+## nothing a pilot could feel (2026-10-06). Static and pure: tested without a vehicle.
+static func _service_brake(throttle: float, forward_kmh: float) -> float:
+	if absf(forward_kmh) <= REVERSE_ENGAGE_KMH or throttle * forward_kmh >= 0.0:
+		return 0.0
+	return clampf(absf(throttle), 0.0, 1.0)
+
+
 func _forward_speed_kmh() -> float:
 	return -global_transform.basis.z.dot(linear_velocity) * 3.6
 
@@ -3428,13 +4379,18 @@ func _on_bays_changed() -> void:
 ## the motors fitted — the battery follows the torque, not the speed. Nothing is drawn without
 ## force: no throttle, hand brake, engine off. Running dry cuts the engine and the lights.
 func _draw_energy(force: float, delta: float) -> void:
+	_power_share = power_share(force, _powertrain.engine_power)
 	if force == 0.0 or _powertrain.engine_power <= 0.0:
 		return
 	var torque_nm: float = 0.0
 	for motor in bays.engines():
 		torque_nm += motor.torque_nm
 	torque_nm *= clampf(absf(force) / _powertrain.engine_power, 0.0, 1.0)
-	if energy.draw_for_torque(torque_nm, delta) > 0.0:
+	# The work on the road: engine_force pushes EACH driven wheel (see _apply_drive_spec), along the
+	# forward speed; a heavier truck takes more of it to reach a speed or climb a slope.
+	var wheel_power_w: float = force * float(_driven_wheel_count()) * _forward_speed_kmh() / 3.6
+	var strain: float = drain_strain()
+	if energy.draw_for_drive(wheel_power_w * strain, torque_nm * strain, delta) > 0.0:
 		_cut_if_no_energy()
 
 
@@ -3478,13 +4434,16 @@ func _sync_powertrain() -> void:
 	# identical rigs, four driven wheels against two, accelerated 6.995 against 3.673 m/s2, a ratio
 	# of 1.904. So the sheet's TOTAL pull is divided here.
 	#
-	# Rolling resistance comes off here too. Godot models none while accelerating (engine_brake
-	# only applies when coasting), and the sheet defines acc_max as (F_av - F_roll)/m — taking it
-	# off at the source is what makes the two agree.
-	var top_kmh: float = spec.v_max_ms(mass) * 3.6
+	# The motors' full pull: the rolling resistance is a real force now (VehicleResistance, with the
+	# air), so it is no longer taken off here in advance -- it acted only on a pushing motor that way,
+	# and the batteries paid nothing for it.
+	# The motor's own top speed, not the air's: drag is a real force now (VehicleResistance), and a taper
+	# ending at the speed the air allows counted the air twice -- an air-limited truck settled km/h under
+	# its sheet. Where the air holds it back first, that force alone stops it, below this.
+	var top_kmh: float = spec.v_max_motor_ms() * 3.6
 	var electric: bool = engine.propulsion == VehicleEngineSpec.Propulsion.ELECTRIC
 	_powertrain.type = VehiclePowertrain.Type.ELECTRIC if electric else VehiclePowertrain.Type.THERMAL
-	_powertrain.engine_power = spec.net_force_n(mass) / float(_driven_wheel_count())
+	_powertrain.engine_power = spec.tractive_force_n() / float(_driven_wheel_count())
 	_powertrain.max_speed_kmh = top_kmh
 	_powertrain.base_speed_kmh = maxf(0.0, top_kmh - speed_taper_kmh)
 	_powertrain.reverse_max_kmh = top_kmh * reverse_max_ratio
@@ -3506,6 +4465,20 @@ func _sync_steering() -> void:
 	_steering_model.return_speed = steer_return_speed
 	_steering_model.self_center_speed = steer_self_center_speed
 	_steering_model.self_center_ref_kmh = steer_self_center_ref_kmh
+
+## The share of the motors' full force being used, 0..1: the server's own, the replicated one on a client.
+func get_power_share() -> float:
+	if _is_networked() and not GameOrchestrator.is_server():
+		return _net_power
+	return _power_share
+
+
+## The share of [param full_force] a drive [param force] (N, either sign) uses, 0..1; 0 with no motor.
+static func power_share(force: float, full_force: float) -> float:
+	if full_force <= 0.0:
+		return 0.0
+	return clampf(absf(force) / full_force, 0.0, 1.0)
+
 
 ## The motor turns with the wheels it drives (an electric motor on a fixed reduction): its revs come
 ## from THEIR speed, not the body's. The body's speed counted a fall, a jump or a slide as revs — the
@@ -3531,7 +4504,11 @@ func _rolling_wheel_kmh() -> float:
 		if wheel.use_as_traction:
 			rpms.append(wheel.get_rpm())
 			radii.append(wheel.wheel_radius)
-	return wheel_kmh_of(rpms, radii)
+	# Godot's wheels turn positive rolling toward the body's +Z, and our vehicles drive toward -Z
+	# (_forward_speed_kmh): negated, forward is positive and reverse negative, as get_wheel_kmh says.
+	# Every reading took its absolute value until the reversing camera read the sign, and showed the
+	# feed driving forwards (playtest 2026-10-19).
+	return -wheel_kmh_of(rpms, radii)
 
 
 ## The road speed (km/h) of wheels turning at [param rpms] (rev/min) with [param radii] (m), averaged:

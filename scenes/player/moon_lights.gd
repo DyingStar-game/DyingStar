@@ -66,6 +66,12 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
+	var perf: int = ClientPerf.scope_begin()
+	_update_moons()
+	ClientPerf.scope_end("moons", perf)
+
+
+func _update_moons() -> void:
 	if not is_instance_valid(player) or not is_instance_valid(sun) or not is_instance_valid(atmosphere):
 		return
 	var moons := _moons_of_current_body()
@@ -182,6 +188,7 @@ func _apply_moon(moon: Node3D, full_fraction: float, is_brightest: bool) -> void
 	var brightest: float = maxf(extinction.r, maxf(extinction.g, extinction.b))
 	var energy: float = (
 		sun.sun_energy * full_fraction * _phase(moon, to_moon) * brightest * moon_light_gain
+		* (1.0 - sun.underground)  # down a mine, no moonlight either
 	)
 	light.visible = energy > 0.0
 	if not light.visible:
@@ -227,9 +234,11 @@ func _light_for(moon: Node3D) -> DirectionalLight3D:
 	# OmniLight from the real direction, and this light is aimed moon->PLAYER.
 	light.light_cull_mask = Globals.RENDER_MASK_LOCAL_LIT
 	light.light_volumetric_fog_energy = 0.0
-	light.shadow_opacity = 0.69
+	light.shadow_opacity = 1.0  # a shadow stops all of it, as the sun's (PlayerSunLight)
 	light.shadow_blur = 1.649
 	light.directional_shadow_max_distance = SettingsManager.get_shadow_distance()
+	# Effects that draw their own light (the volcano plumes) read the moonlight from this group.
+	light.add_to_group(&"moon_light")
 	add_child(light)
 	_lights[moon] = light
 	return light

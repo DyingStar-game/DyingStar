@@ -106,6 +106,8 @@
         "perforating",
         "carrying",
         "flashlight",
+        "torch_uv",
+        "datapad",
         "carry_prompt",
         "scenename",
         "name",
@@ -136,6 +138,7 @@
         "floors",
         "spawn_point",
         "apartments",
+        "furniture",
         "scenename",
         "name"
     ],

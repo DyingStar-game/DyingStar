@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" uid="uid://b3ifoxj2c0cjt" path="res://scenes/player/player.gd" id="1_ll2l8"]
 [ext_resource type="AudioStream" uid="uid://isxw6g4m4hxq" path="res://assets/_universe/audio/sfx/machine/tools/torch-lamp-on.ogg" id="2_genst"]
-[ext_resource type="PackedScene" uid="uid://vv063vdbl0aa" path="res://assets/_universe/characters/humanoids/astronaut/astronaut.res" id="2_rulc8"]
 [ext_resource type="Script" uid="uid://cfwy76dpxuvoj" path="res://scenes/player/player_ui.gd" id="3_kcm5r"]
 [ext_resource type="AudioStream" uid="uid://w2uxt25371yk" path="res://assets/_universe/audio/sfx/machine/tools/torch-lamp-off.ogg" id="3_niom3"]
 [ext_resource type="PackedScene" uid="uid://dk4le3cck03bg" path="res://ui/direct_chat/direct_chat.tscn" id="8_ikqc6"]
@@ -11,7 +10,6 @@
 [ext_resource type="PackedScene" uid="uid://c21kv16wh1y4q" path="res://scenes/_universe/characters/humanoids/human_puppet.tscn" id="9_genst"]
 [ext_resource type="AudioStream" uid="uid://lrx3p8pxesgu" path="res://assets/_universe/audio/sfx/characters/vault-high.ogg" id="10_1u1sw"]
 [ext_resource type="PackedScene" uid="uid://kyr57ffqvlgr" path="res://ui/pause_menu/pause_menu.tscn" id="11_edphc"]
-[ext_resource type="PackedScene" uid="uid://c80p4xxhvqgb1" path="res://assets/_universe/props/tools/tools/mining/hammerdrill.glb" id="14_fuv0x"]
 [ext_resource type="Texture2D" uid="uid://ndwy7fky4xxu" path="res://ui/player_interface/volume-high-solid-full.svg" id="27_akued"]
 [ext_resource type="Texture2D" uid="uid://crlbs5i36jfp" path="res://ui/player_interface/microphone-solid-full.svg" id="28_2sxo3"]
 [ext_resource type="Script" uid="uid://d2lihgny3jxwd" path="res://scenes/mining/mining_tool.gd" id="33_2sxo3"]
@@ -20,20 +18,27 @@
 [ext_resource type="AudioStream" uid="uid://cawb3sua28b7t" path="res://assets/_universe/audio/sfx/machine/tools/hammer-drill-equip.ogg" id="44_ttakn"]
 [ext_resource type="AudioStream" uid="uid://cwd8j2b2kw5m5" path="res://assets/_universe/audio/sfx/machine/tools/hammer-drill-fail.ogg" id="45_hyqqp"]
 [ext_resource type="Resource" uid="uid://6f0gseklfmuj" path="res://scenes/common/footsteps.tres" id="sfx_steps"]
+[ext_resource type="AudioStream" uid="uid://phrk7e54jbq2" path="res://assets/_universe/audio/sfx/characters/eva-thrust-loop.ogg" id="sfx_eva_thrust"]
+[ext_resource type="AudioStream" uid="uid://bydsk32s8ujl7" path="res://assets/_universe/audio/sfx/characters/clothes-short-1.ogg" id="sfx_clothes_short_1"]
+[ext_resource type="AudioStream" uid="uid://brhkfflu4q7ex" path="res://assets/_universe/audio/sfx/ui/touchscreen-tap-1.mp3" id="sfx_screen_tap_1"]
+[ext_resource type="AudioStream" uid="uid://daaj8l44r562t" path="res://assets/_universe/audio/sfx/ui/touchscreen-tap-2.mp3" id="sfx_screen_tap_2"]
+[ext_resource type="AudioStream" uid="uid://cyskn0p7d262m" path="res://assets/_universe/audio/sfx/ui/touchscreen-tap-3.mp3" id="sfx_screen_tap_3"]
+[ext_resource type="AudioStream" uid="uid://bri6op6vsq4jf" path="res://assets/_universe/audio/sfx/ui/screen-button-blip.ogg" id="sfx_screen_blip"]
+[ext_resource type="AudioStream" uid="uid://c4sfsi3mun6h8" path="res://assets/_universe/audio/sfx/characters/clothes-short-2.ogg" id="sfx_clothes_short_2"]
+[ext_resource type="AudioStream" uid="uid://bu27c80exvn0a" path="res://assets/_universe/audio/sfx/characters/clothes-long-1.ogg" id="sfx_clothes_long_1"]
+[ext_resource type="AudioStream" uid="uid://bsdgdkoadmvq3" path="res://assets/_universe/audio/sfx/characters/clothes-long-2.ogg" id="sfx_clothes_long_2"]
+[ext_resource type="AudioStream" uid="uid://d1egv2mo0l8nm" path="res://assets/_universe/audio/sfx/characters/clothes-long-3.ogg" id="sfx_clothes_long_3"]
+[ext_resource type="AudioStream" uid="uid://qaioc13ridm4" path="res://assets/_universe/audio/sfx/characters/clothes-long-4.ogg" id="sfx_clothes_long_4"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_2jk7f"]
 radius = 0.26542
 height = 1.8
 
-[sub_resource type="LabelSettings" id="LabelSettings_kcm5r"]
-font_size = 24
-outline_size = 2
-outline_color = Color(0, 0, 0, 1)
-
 [node name="Player" type="CharacterBody3D" unique_id=445984820 groups=["containable", "player"]]
 collision_layer = 2
 collision_mask = 15
 script = ExtResource("1_ll2l8")
+eva_speed = 200.0
 sfx_torch_on = ExtResource("2_genst")
 sfx_torch_on_distance = 5.0
 sfx_torch_off = ExtResource("3_niom3")
@@ -48,6 +53,11 @@ sfx_climb_1m = ExtResource("9_ds1xl")
 sfx_climb_1m_db = -19.0
 sfx_climb_2m = ExtResource("10_1u1sw")
 sfx_climb_2m_db = -19.0
+sfx_eva_thrust = ExtResource("sfx_eva_thrust")
+sfx_clothes_short = Array[AudioStream]([ExtResource("sfx_clothes_short_1"), ExtResource("sfx_clothes_short_2")])
+sfx_screen_tap = Array[AudioStream]([ExtResource("sfx_screen_tap_1"), ExtResource("sfx_screen_tap_2"), ExtResource("sfx_screen_tap_3")])
+sfx_screen_blip = ExtResource("sfx_screen_blip")
+sfx_clothes_long = Array[AudioStream]([ExtResource("sfx_clothes_long_1"), ExtResource("sfx_clothes_long_2"), ExtResource("sfx_clothes_long_3"), ExtResource("sfx_clothes_long_4")])
 seat_eye_height = 0.02
 passenger_eye_offset = 0.05
 metadata/client_uuid = ""
@@ -59,9 +69,6 @@ transform = Transform3D(-1, 0, 1.2246064e-16, 0, 1, 0, -1.2246064e-16, 0, -1, 0,
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.08165e-12, 0.9, 2.08165e-12)
 visible = false
 shape = SubResource("CapsuleShape3D_2jk7f")
-
-[node name="Astronaut" parent="Placeholder_Collider" unique_id=1509544063 instance=ExtResource("2_rulc8")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.8999999999941792, 0)
 
 [node name="CameraPivot" type="Node3D" parent="." unique_id=1090822478]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6171072927820462, -0.08563378561503883)
@@ -82,6 +89,15 @@ light_energy = 2.0
 shadow_enabled = true
 spot_range = 25.0
 spot_angle = 41.4246
+
+[node name="UvBeam" type="SpotLight3D" parent="CameraPivot/Camera3D/Torch" unique_id=1849302217]
+visible = false
+light_energy = 4.0
+light_negative = true
+light_cull_mask = 65536
+light_specular = 0.0
+spot_range = 14.0
+spot_angle = 30.0
 
 [node name="AreaDetector" type="Area3D" parent="." unique_id=972717439 groups=["active_monitor"]]
 collision_layer = 0
@@ -127,22 +143,28 @@ unique_name_in_owner = true
 layout_mode = 2
 mouse_filter = 2
 
-[node name="InteractLabel" type="Label" parent="UserInterface/HUD" unique_id=2054616696]
+[node name="InteractLabel" type="RichTextLabel" parent="UserInterface/HUD" unique_id=2054616696]
 layout_mode = 1
-anchors_preset = 7
+anchors_preset = 8
 anchor_left = 0.5
-anchor_top = 1.0
+anchor_top = 0.5
 anchor_right = 0.5
-anchor_bottom = 1.0
-offset_left = -45.5
-offset_top = -80.0
-offset_right = 45.5
-offset_bottom = -46.0
-grow_horizontal = 2
-grow_vertical = 0
+anchor_bottom = 0.5
+offset_left = 28.0
+offset_top = -17.0
+offset_right = 119.0
+offset_bottom = 17.0
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 2
+theme_override_font_sizes/normal_font_size = 24
+bbcode_enabled = true
 text = "Interact"
-label_settings = SubResource("LabelSettings_kcm5r")
-horizontal_alignment = 1
+fit_content = true
+scroll_active = false
+autowrap_mode = 0
+vertical_alignment = 1
 
 [node name="Control" type="Control" parent="UserInterface/HUD" unique_id=1793293513]
 anchors_preset = 0
@@ -178,10 +200,6 @@ mouse_filter = 1
 
 [node name="PauseMenu" parent="UserInterface" unique_id=1074791477 instance=ExtResource("11_edphc")]
 layout_mode = 1
-
-[node name="hammerdrill" parent="." unique_id=352818182 instance=ExtResource("14_fuv0x")]
-transform = Transform3D(5.406316161536077e-17, -2.874589293632614e-17, -1, 0.4694715627858908, 0.882947592858927, 8.354401634806166e-33, 0.882947592858927, -0.4694715627858908, 6.123032e-17, 0.35599999999976717, 1.1830000000045402, -0.27999999999883585)
-visible = false
 
 [node name="MiningTool" type="Node3D" parent="." unique_id=709506111]
 script = ExtResource("33_2sxo3")

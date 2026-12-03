@@ -13,6 +13,12 @@ signal set_gameserver_zones(zones)
 signal set_gameserver_name(name)
 
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
+## Props per Horizon create_object message in spawn_props_authoritative (~250 bytes each).
+const SPAWN_BATCH := 200
+
+## The Player's script, loaded when a player spawns, never named here: an autoload that names a
+## gameplay class compiles and loads most of the game before its first frame (2026-11-19).
+const PLAYER_SCRIPT := "res://scenes/player/player.gd"
 
 var sdo_server_url = ""
 var server_name = ""
@@ -51,11 +57,9 @@ var small_spawnable_props: Array[PackedScene] = []
 var small_spawnable_props_entry_point: Node = null
 
 var universe_datas_spawner_node: MultiplayerSpawner = null
-var spawnable_planet_scene: PackedScene = preload("res://scenes/planet/base_planet.tscn")
 var spawnable_station_scene: PackedScene = null
 
 var players: Dictionary = {}
-var player_ship: Dictionary = {}
 
 var server_sdo_id = 0
 var players_list = {}
@@ -63,7 +67,6 @@ var servers_list = {}
 var props_list = {
 	"box50cm": {},
 	"box4m": {},
-	"ship": {}
 }
 
 # UUIDs of world/infrastructure props placed by designers (spawned from editor placeholders).
@@ -73,7 +76,6 @@ var protected_prop_uuids: Dictionary = {}
 var client_change_server = null
 
 var player_scene_path: String = "res://scenes/player/player.tscn"
-var ship_scene_path: String = "res://scenes/_universe/vehicles/spaceship/test_spaceship/test_spaceship.tscn"
 
 func _enter_tree() -> void:
 	pass
@@ -154,26 +156,61 @@ func start_client(changed_scene, ip = "127.0.0.1", port = 7051, server_changes: 
 ## the Horizon call leaves the prop floating/inert (it has no server body until a
 ## reconnect reloads it from persistence). Use this everywhere a prop is spawned
 ## server-side (mining depot crate, rock side2, ...). `data` must hold "uuid"+"type".
-func spawn_prop_authoritative(data: Dictionary) -> void:
+## [param immediate] false hands the node to the streaming instead (built only if someone is near):
+## for a caller that never reads the node back — a far village spawning its buildings.
+func spawn_prop_authoritative(data: Dictionary, immediate: bool = true) -> void:
 	if not GameOrchestrator.is_server():
 		return
 	# 1) Register in Horizon (GORC) for the other clients.
 	ServerNetwork.send_message({
 		"namespace": "props",
-		"event": "create_object",
+		"event": _create_event(),
 		"amessagenb": 1,
 		"data": [data],
-	}, "devmodecreate_object")
+	}, "create_object")
 	# 2) Create it locally on this game server (Horizon won't echo it back). Right away, not through
 	# the streaming queue: the caller stands next to it and may look the node up on its next line.
 	network_agent.create_generic_object({
-		"_immediate": true,
+		"_immediate": immediate,
 		"data": {
 			"object_uuid": data["uuid"],
 			"object_type": data["type"],
 			"object_data": data,
 		},
 	})
+
+## The Horizon event of a server-side create. While Horizon sends this server only what lies near its players
+## (interest mode, server/server_interest.gd), an object we do not hold may still exist: a create under the
+## stable uuid of a chunk's mining zone, a field's rock or a building's fixture must not replace it — the
+## persistence service would overwrite its row. `create_if_absent` creates it only if Horizon does not hold
+## it, and otherwise sends its current state back to us (update_prop). A random uuid never exists: same as a
+## plain create.
+func _create_event() -> String:
+	if network_agent != null and network_agent.has_method("interest_active") and network_agent.interest_active():
+		return "create_if_absent"
+	return "create_object"
+
+## [method spawn_prop_authoritative] for many props: one Horizon message per SPAWN_BATCH of them instead
+## of one each (Horizon takes the `data` array whole), then each created on this server.
+func spawn_props_authoritative(props: Array, immediate: bool = true) -> void:
+	if not GameOrchestrator.is_server():
+		return
+	for start in range(0, props.size(), SPAWN_BATCH):
+		ServerNetwork.send_message({
+			"namespace": "props",
+			"event": _create_event(),
+			"amessagenb": 1,
+			"data": props.slice(start, start + SPAWN_BATCH),
+		}, "create_object")
+	for data in props:
+		network_agent.create_generic_object({
+			"_immediate": immediate,
+			"data": {
+				"object_uuid": data["uuid"],
+				"object_type": data["type"],
+				"object_data": data,
+			},
+		})
 
 ## Load configuration from server.ini file
 func load_server_config():
@@ -225,16 +262,10 @@ func _spawn_entity(datas: Dictionary) -> Node:
 				spawned_entity_instance.spawn_up = datas["player_spawn_up"]
 				spawned_entity_instance.set_multiplayer_authority(datas["authority_peer_id"])
 
-			"ship":
-				spawned_entity_instance = load(datas["ship_scene_path"]).instantiate()
-				spawned_entity_instance.spawn_position = datas["ship_spawn_position"]
-				spawned_entity_instance.spawn_rotation = datas["ship_spawn_rotation"]
-				spawned_entity_instance.set_multiplayer_authority(1)
-
 	return spawned_entity_instance
 
 func _on_entity_spawned(entity: Node) -> void:
-	if entity is Player:
+	if is_instance_of(entity, load(PLAYER_SCRIPT)):
 		var my_unique_id = universe_scene.multiplayer.get_unique_id()
 		if entity.get_multiplayer_authority() == my_unique_id:
 			network_agent.complete_client_initialization(entity)
@@ -690,8 +721,6 @@ func get_spawnable_props_newinstance(proptype):
 			return small_spawnable_props[2].instantiate()
 		"box4m":
 			return small_spawnable_props[3].instantiate()
-		"ship":
-			return load(ship_scene_path).instantiate()
 		_:
 			return null
 
@@ -753,52 +782,6 @@ func random_spawn_on_planet(planet_position: Vector3, radius: float) -> Vector3:
 	var random_point_on_unit_sphere = Vector3(sin(phi) * cos(theta), sin(phi) * sin(theta), cos(phi))
 
 	return planet_position + random_point_on_unit_sphere * (radius + 1.0)
-
-## Request the control of the ship to the server
-@rpc("any_peer", "call_remote", "reliable")
-func request_control(player_instance_path: String = "", ship_instance_path: String =""):
-	if not multiplayer.is_server():
-		return
-
-	var senderid = universe_scene.multiplayer.get_remote_sender_id()
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			give_control.rpc(senderid, player_instance_path, ship_instance_path)
-
-@rpc("authority", "call_local", "reliable")
-func give_control(id, player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			ship_instance.pilot = player_instance
-			ship_instance.pilot.active = false
-			ship_instance.pilot.camera_pivot.rotation.x = 0
-			ship_instance.pilot_seat.remote_path = player_instance.get_path()
-
-			ship_instance.set_multiplayer_authority(id)
-
-@rpc("authority", "call_local", "reliable")
-func request_release(player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			release_control.rpc(player_instance_path, ship_instance_path)
-
-@rpc("any_peer", "call_local", "reliable")
-func release_control(player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance and ship_instance.pilot != null:
-			ship_instance.pilot.active = true
-			ship_instance.pilot = null
-			ship_instance.pilot_seat.remote_path = NodePath("")
-			ship_instance.active = false
-			ship_instance.set_multiplayer_authority(1)
 
 @rpc("authority", "call_remote", "reliable")
 func notify_client_connected():

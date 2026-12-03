@@ -16,8 +16,8 @@ extends Node3D
 ##   SERVER — the only one that resolves a body, a height and a position, and the only one that moves
 ##            anybody. It re-validates everything: the payload names a place, never an outcome.
 ##
-## The screen contract is [ScreenZone]'s: expose update_screen(data), plus the optional
-## screen_focus_changed(). Same wiring as the mining depot.
+## The screen contract is [ScreenTarget]'s: expose update_screen(data), plus the optional
+## set_screen_actor() and is_typing(). Same wiring as the mining depot.
 
 ## Key in [constant Globals.ENABLED_DEV_TOOLS]. It has no InputMap binding — the cabin is walked
 ## into, not pressed — so nothing in the controls menu looks for it; the entry is purely the switch.
@@ -54,14 +54,27 @@ var _pending: Dictionary = {}
 var _riders: Array[Node3D] = []
 var _rider_trip: Dictionary = {}
 var _rider_wait: int = 0
+## Server: the seats the travellers were taken out of for the trip ({"player", "vehicle", "seat"}), given
+## back once their vehicle has landed, and the physics frames left before that. See _take_out_of_seat.
+var _seats_kept: Array[Dictionary] = []
+var _reseat_wait: int = 0
 
 
 func _ready() -> void:
 	# Physics processing is switched on only for the one frame a trip needs (see _physics_process);
 	# a cabin does nothing per-tick the rest of the time.
 	set_physics_process(false)
+	MachineBreakdown.attach(self, "teleporter")
 	if GameOrchestrator.is_server():
 		return  # the headless server has no interface to build
+	ScreenTarget.defer_build(self, _build_ui)  # when the camera comes near, not as the cabin streams in
+
+
+## CLIENT: the screen, its lists filled: 135 ms of a frame (Gui3D.defer_build).
+func _build_ui() -> void:
+	if _ui == null:
+		return
+	_ui.build()
 	_ui.teleport_requested.connect(_on_ui_teleport_requested)
 	_ui.set_enabled(Globals.is_dev_tool_enabled(DEV_TOOL))
 	_ui.load_systems(TeleportCatalog.systems(), system)
@@ -82,21 +95,25 @@ func _physics_process(_delta: float) -> void:
 		var trip: Dictionary = _pending
 		_pending = {}
 		_riders = _travellers_inside()  # the ONE place the space state answers
+		# You travel with what you sit in: the truck of an actor pressing from its seat makes the trip
+		# even when the sweep missed it (parked at the door). Not to a station, which takes no vehicle.
+		var own: Vehicle = _vehicle_of(_actor)
+		if own != null and trip["body"] is Planet and not _riders.has(own):
+			_riders.append(own)
 		call_deferred("_move_actor", trip["body"], trip["pos"])
-		if _riders.is_empty():
-			set_physics_process(false)
-			return
-		# The garage follows a few frames later, on its own — see RIDER_DELAY_FRAMES.
-		_rider_trip = trip
-		_rider_wait = RIDER_DELAY_FRAMES
-		return
-	if _rider_wait > 0:
+		if not _riders.is_empty():
+			# The garage follows a few frames later, on its own — see RIDER_DELAY_FRAMES.
+			_rider_trip = trip
+			_rider_wait = RIDER_DELAY_FRAMES
+	elif _rider_wait > 0:
 		_rider_wait -= 1
 		if _rider_wait == 0:
-			set_physics_process(false)
 			call_deferred("_move_riders")
-		return
-	set_physics_process(false)
+	elif _reseat_wait > 0:
+		_reseat_wait -= 1
+		if _reseat_wait == 0:
+			call_deferred("_reseat")
+	set_physics_process(_rider_wait > 0 or _reseat_wait > 0)
 
 
 ## CLIENT: Escape gives the keyboard back to the game rather than opening the pause menu — but only
@@ -116,7 +133,7 @@ func _input(event: InputEvent) -> void:
 
 
 # ---------------------------------------------------------------------------------------------
-# Screen contract (see ScreenZone)
+# Screen contract (see ScreenTarget)
 # ---------------------------------------------------------------------------------------------
 
 ## 3D-screen contract: does this console hold the keyboard right now?
@@ -132,20 +149,6 @@ func _input(event: InputEvent) -> void:
 ## and is handled separately, in _input above, which hands the keyboard back.
 func is_typing() -> bool:
 	return _ui != null and _ui.is_typing()
-
-
-## Told who is standing at the console.
-func screen_focus_changed(_player: Player, focused: bool) -> void:
-	if GameOrchestrator.is_server():
-		return
-	if _ui == null:
-		return
-	if not focused:
-		# Walking away hands the keyboard back, exactly like Escape does. Focus lives in THIS screen's
-		# own SubViewport: a field left focused here would go on swallowing what the player types at
-		# the next console, and _screen_typing() — which only ever asks about the screen they are
-		# standing at — would not report it, so nothing would lock gameplay input either.
-		_ui.release_fields()
 
 
 ## The action router hands over the player whose action this is, immediately before update_screen.
@@ -180,6 +183,11 @@ func update_screen(data: Dictionary) -> void:
 		push_warning("[Teleporter] refused: body '%s' is not in the network registry"
 				% dest.planet_name)
 		return
+	# A village is listed by its centre, and its centre is under a building as often as not: the trip
+	# ends at the village's own cabin instead (VillageArrival). Anything else lands where it says.
+	var arrival: Dictionary = VillageArrival.resolve(body, dest)
+	if not arrival.is_empty():
+		dest = arrival["dest"]
 	var tile: Array = []
 	var local_pos: Vector3 = TeleportGround.local_pos_for(body, dest, tile)
 	# int, not the enum: the outcome comes back through an Array, so it arrives as a Variant.
@@ -192,17 +200,14 @@ func update_screen(data: Dictionary) -> void:
 			local_pos.x, local_pos.y, local_pos.z])
 	# Handed to the next physics frame, which is the only place the garage can be measured — see
 	# _physics_process. It is that frame which then defers the move.
-	_pending = {"body": body, "pos": local_pos, "mode": dest.height_mode}
+	_pending = {"body": body, "pos": local_pos, "mode": dest.height_mode, "cabin": arrival.get("cabin")}
 	set_physics_process(true)
 
 
 ## SERVER: a trip to a station. The uuid comes from a client, so it must name a station this server
 ## really holds — a player cannot be sent under an arbitrary node.
 func _request_station(dest: TeleportDestination) -> void:
-	var agent = NetworkOrchestrator.network_agent
-	var station: OrbitalStation = null
-	if agent != null and agent.has_method("_search_parent_node"):
-		station = agent._search_parent_node(dest.station_uuid) as OrbitalStation
+	var station: OrbitalStation = find_station(NetworkOrchestrator.network_agent, dest.station_uuid)
 	if station == null:
 		push_warning("[Teleporter] refused: station %s is not on this server" % dest.station_uuid)
 		return
@@ -213,12 +218,68 @@ func _request_station(dest: TeleportDestination) -> void:
 	set_physics_process(true)
 
 
+## SERVER: the station [param uuid] names, among the props [param agent] (the game server) holds; null
+## when it holds none. A station nobody is near only sleeps in the server's registry, as data: it is
+## woken here, since the traveller is about to stand in it. Before that, every trip to a station far
+## from all players was refused as "not on this server".
+static func find_station(agent: Object, uuid: String) -> OrbitalStation:
+	if agent == null or not agent.has_method("_search_parent_node"):
+		return null
+	var station := agent._search_parent_node(uuid) as OrbitalStation
+	if station == null and agent.has_method("wake_prop"):
+		station = agent.wake_prop(uuid) as OrbitalStation
+	return station
+
+
 ## SERVER, deferred: send the actor. Deferred because it reparents a body. [param frame] is a Planet
 ## or an OrbitalStation; the Player API takes either.
 func _move_actor(frame: Node3D, local_pos: Vector3) -> void:
 	if not is_instance_valid(_actor) or not is_instance_valid(frame):
 		return
+	# _riders still holds the sweep of this very trip: it is taken by _move_riders, frames from now.
+	_take_out_of_seat(_actor, frame is Planet and _riders.has(_vehicle_of(_actor)))
 	_actor.server_teleport_to(frame, local_pos)
+
+
+## The vehicle [param player] is seated in, null on foot.
+static func _vehicle_of(player: Player) -> Vehicle:
+	if not is_instance_valid(player) or not is_instance_valid(player._seat_node):
+		return null
+	return player._seat_node.vehicle() as Vehicle
+
+
+## SERVER: [param traveller] out of the seat it rides, just before it is moved. [param follows]: its
+## vehicle makes the trip too.
+##
+## SEATED TRAVELLERS MAKE THE TRIP ON FOOT, AND SIT DOWN AGAIN. A vehicle moved with somebody in it is
+## the one transition the network does badly: its own occupant watches it leave their zone and come
+## back as another node, their body still hanging from the first. So the trip is cut into three moves
+## that each work everywhere else in the game: the traveller leaves the seat and arrives like anyone
+## (here), the vehicle follows (_move_riders), and they are put back at the same place in it (_reseat).
+## To the player it reads as arriving at the wheel.
+##
+## The seat is kept only when its vehicle makes the trip too: not to a station, which takes none. The
+## traveller then arrives standing and the ride is over.
+func _take_out_of_seat(traveller: Player, follows: bool) -> void:
+	if _vehicle_of(traveller) == null:
+		return
+	var kept: Dictionary = traveller.server_unseat_in_place(not follows)
+	if follows and not kept.is_empty():
+		kept["player"] = traveller
+		_seats_kept.append(kept)
+
+
+## SERVER, deferred, a few frames after the vehicles landed: the travellers taken out of their seats
+## are put back in them (_take_out_of_seat).
+func _reseat() -> void:
+	var kept: Array[Dictionary] = _seats_kept
+	_seats_kept = []
+	var seated: int = 0
+	for seat: Dictionary in kept:
+		var traveller := seat.get("player") as Player
+		if is_instance_valid(traveller) and traveller.is_inside_tree() and traveller.server_reseat(seat):
+			seated += 1
+	print("[Teleporter] %d of %d seated traveller(s) back in their seat" % [seated, kept.size()])
 
 
 ## SERVER, deferred: send what was parked in the garage, a few frames behind the actor.
@@ -243,6 +304,13 @@ func _move_riders() -> void:
 	# because the two are on opposite sides of a sphere — a world-axes offset would arrive sideways.
 	var cabin_inv: Basis = global_transform.basis.orthonormalized().inverse()
 	var landing: Basis = _frame_for_up(local_pos.normalized())
+	var around: Vector3 = local_pos
+	# Bound for a village: into ITS cabin, each where it stood in this one. Replayed around the actor's
+	# landing they came down wherever the offset fell -- in a wall of the cabin the actor lands before.
+	if trip.get("cabin") is Transform3D:
+		var into: Transform3D = trip["cabin"]
+		landing = into.basis
+		around = into.origin
 	var moved: int = 0
 	for rider: Node3D in riders:
 		# Frames have passed since the sweep: a rider could have been deleted in between.
@@ -250,12 +318,19 @@ func _move_riders() -> void:
 			continue
 		moved += 1
 		var offset: Vector3 = cabin_inv * (rider.global_position - global_position)
-		var spot: Vector3 = local_pos + landing * Vector3(offset.x, 0.0, offset.z)
+		var spot: Vector3 = around + landing * Vector3(offset.x, 0.0, offset.z)
 		var passenger := rider as Player
 		if passenger != null:
 			_place_passenger(passenger, body, spot, int(trip["mode"]))
 			continue
 		var vehicle := rider as Vehicle
+		# Whoever is still seated in it (the actor is out already) goes first, on foot, from where
+		# they sit: see _take_out_of_seat.
+		for occupant: Player in _seated_in(vehicle):
+			var seat_offset: Vector3 = cabin_inv * (occupant.global_position - global_position)
+			_take_out_of_seat(occupant, true)
+			_place_passenger(occupant, body, around + landing * Vector3(seat_offset.x, 0.0, seat_offset.z),
+					int(trip["mode"]))
 		# Heading is carried the same way the offset is: read in the cabin's frame, replayed in the
 		# landing one. A truck that was nose-out of the door arrives nose-out of nothing in particular,
 		# but at least it does not arrive across its own axis.
@@ -263,6 +338,20 @@ func _move_riders() -> void:
 		_place_vehicle(vehicle, body, spot, offset.y, int(trip["mode"]),
 				landing * Vector3(nose.x, 0.0, nose.z))
 	print("[Teleporter] %d traveller(s) followed" % moved)
+	if not _seats_kept.is_empty():
+		# The seats are given back once the vehicles are there, as its own move: RIDER_DELAY_FRAMES.
+		_reseat_wait = RIDER_DELAY_FRAMES
+		set_physics_process(true)
+
+
+## The players seated in [param vehicle]: they hang from it in the tree.
+static func _seated_in(vehicle: Vehicle) -> Array[Player]:
+	var seated: Array[Player] = []
+	for child: Node in vehicle.get_children():
+		var player := child as Player
+		if player != null and is_instance_valid(player._seat_node):
+			seated.append(player)
+	return seated
 
 
 ## SERVER: the garage, bound for a station. Stations take PLAYERS only, for now: the other passengers
@@ -294,8 +383,8 @@ func _move_riders_aboard(station: OrbitalStation, local_pos: Vector3, riders: Ar
 ##
 ## Goes through the same Player API the actor uses, so a passenger arrives exactly as correctly as
 ## the person who pressed the button: reparented, velocity cleared, ground hold re-armed.
-## Somebody SEATED in a travelling vehicle is not here and does not need to be — they hang from the
-## vehicle in the tree, so they move with it and their parent-local position never changes.
+## Somebody SEATED in a travelling vehicle comes this way too, taken out of the seat first and put back
+## in it at the arrival (_take_out_of_seat).
 func _place_passenger(passenger: Player, body: Planet, spot: Vector3, height_mode: int) -> void:
 	var dir: Vector3 = spot.normalized()
 	var radius: float = spot.length()
@@ -316,17 +405,9 @@ func _place_vehicle(vehicle: Vehicle, body: Planet, spot: Vector3, lift: float,
 		TeleportGround.ensure_tile(body.planet_data, dir)
 		radius = body.planet_data.crack_aware_surface_dist(dir) + maxf(lift, 0.0) + VEHICLE_CLEARANCE_M
 	var local: Vector3 = dir * radius
-	# ⚠️ KNOWN LIMITATION (WIP). Somebody still SEATED travels with the vehicle through the scene
-	# tree — the server places them correctly and other clients see them in the seat — but THEIR OWN
-	# client comes out of the jump wrong: the view ends up somewhere else in the cab and their input
-	# stops answering. Measured, not reproduced in a diagnosis yet, and it lives in the seat/
-	# replication path rather than here. Said out loud so a broken passenger is a known limit rather
-	# than a mystery; get out before jumping until it is fixed.
-	for child: Node in vehicle.get_children():
-		if child is Player:
-			push_warning("[Teleporter] %s travels with somebody seated in it — that passenger's own client"
-					% vehicle.name + " is known to come out of the jump broken (WIP). Step out before jumping.")
-			break
+	# Nobody is seated in it by now: its occupants went ahead on foot and sit down again once it has
+	# landed (_take_out_of_seat). A vehicle moved with its occupant left that occupant's own client
+	# with the view somewhere else in the cab and a walk that no longer answered.
 	if vehicle.get_parent() != body:
 		vehicle.reparent(body)
 	# A RigidBody that was asleep stays asleep through a teleport, and both PropNet.server_tick and
@@ -396,17 +477,6 @@ static func _basis_facing(up: Vector3, nose: Vector3) -> Basis:
 func _on_ui_teleport_requested(payload: Dictionary) -> void:
 	if GameOrchestrator.is_server():
 		return
-	var player: Player = _local_player()
-	if player == null:
-		return
 	var action: Dictionary = payload.duplicate()
-	action["action"] = "screen_state"
 	action["state"] = "teleport"
-	player.client_send_action_to_server(action)
-
-
-static func _local_player() -> Player:
-	var agent = NetworkOrchestrator.network_agent
-	if agent == null or not "player_entity" in agent:
-		return null
-	return agent.player_entity as Player
+	ScreenTarget.send(self, action)

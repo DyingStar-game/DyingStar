@@ -3,7 +3,9 @@ extends Node
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const LIVEKIT_SCRIPT = preload("res://scenes/audio/livekit.gd")
 
-const WEBSOCKET_CONNECT_TIMEOUT_SECS: float = 2.0
+## How long we wait for Horizon to answer (QUIC handshake, then its HelloAck) before showing the
+## connection error. Longer than the WebSocket's 2 s: a WebTransport session is TLS + HTTP/3 first.
+const HORIZON_CONNECT_TIMEOUT_SECS: float = 5.0
 ## How long a prop may sit half-received before it counts as lost rather than merely in transit. Well
 ## past any plausible gap between two channels of the same zone entry.
 const STUCK_PROP_MS: int = 8000
@@ -18,13 +20,38 @@ const STUCK_PROP_MS: int = 8000
 ## the inbound drain, and a planet alone (biomes, bridge plans, railway profiles, moons) can hold
 ## that drain well past 45 s. Counting from init_ack turned that slow entry into a fake "parent
 ## never arrived" while the parent was still queued a few packets further.
+##
+## Nor does it fire while a zone entry is still WAITING in the backlog: on a slow client (a cold first
+## launch, a modest PC) the drain can spend more than this between two entries, the parent a few events
+## further down (preprod 2026-11-20: failed at the first try, spawned on a reconnect one second later).
 const SPAWN_TIMEOUT_MS: int = 45000
+## How long the zone entries still waiting in the backlog may hold the watchdog back, counted from the
+## first time they did. Past it the client is told it cannot keep up, rather than wait on the splash
+## forever.
+const SPAWN_BACKLOG_GRACE_MS: int = 120000
 ## Below this distance (m) a DEFERRED zone exit is treated as stale and dropped — see
 ## _flush_pending_parent_delete. Deliberately generous: the two cases it separates are metres
 ## apart and millions of kilometres apart, so there is nothing to tune between them.
 const STALE_EXIT_RANGE: float = 500.0
-
-var ship_scene_path: String = "res://scenes/_universe/vehicles/spaceship/test_spaceship/test_spaceship.tscn"
+## Horizon's zone for a VR player's hands ("vr_hands", horizonserver/ds_genericprops/props/player_def.json):
+## its exit takes the hands back (delete_player).
+const HANDS_CHANNEL: int = 2
+## Horizon's `error` codes that have their own wording here, the rest show Horizon's message as is.
+## Must match ds_player_authentication (authentication.rs): the player's token has expired — the
+## launcher refreshes it only when it launches the game — or was refused.
+const ERROR_TOKEN_EXPIRED := 1340
+const ERROR_TOKEN_REFUSED := 1341
+const ERROR_MESSAGE_KEYS := {
+	ERROR_TOKEN_EXPIRED: "%%ERR_SESSION_EXPIRED",
+	ERROR_TOKEN_REFUSED: "%%ERR_AUTH_REFUSED",
+}
+## Codes Horizon closes the session with (horizon_protocol::CloseCode) that have their own wording.
+## 4000-4002: this client's protocol, frame format or compression is not the server's — an outdated build.
+const CLOSE_PROTOCOL_MISMATCH := 4000
+const CLOSE_SETTINGS_MISMATCH := 4001
+const CLOSE_DICTIONARY_MISMATCH := 4002
+const CLOSE_KICKED := 4005
+const CLOSE_SERVER_FULL := 4007
 
 var client_peer: ENetMultiplayerPeer = null
 ## Move packets sent so far: numbers them in order (MoveOrder), so the server can drop one that arrives late.
@@ -35,16 +62,25 @@ var universe_scene: Node = null
 var player_instance: Node = null
 var spawn_point: Vector3 = Vector3.ZERO
 
-# For connection with Horizon server
-var websocket_url: String = "ws://server.dyingstar-game.space:7040"
-var socket := WebSocketPeer.new()
+# For connection with Horizon server: WebTransport (QUIC/UDP), frames in bitcode, through the
+# GDExtension in addons/ds_net. client.ini [network] overrides these.
+var horizon_url: String = "https://server.dyingstar-game.space:30001"
+## The compression of Horizon's WebTransport listener; the frames must match it.
+var horizon_compression: String = "zstd"
+## false accepts any certificate (a local Horizon's self-signed one); ignored by release builds.
+var horizon_tls_verify: bool = true
+## The link (HorizonLink). Untyped on purpose: the class exists only when the extension's library is
+## there, and a typed reference would stop this whole script from parsing without it (unit tests).
+var link = null
 var player_entity
 var players_list: Dictionary = {}
+## A player's slower channels (zone 1: its appearance), by uuid, while its channel 0 has not built it
+## yet: both zones enter together, in either order. Applied by create_player, dropped with the player.
+var _player_side_channels: Dictionary = {}
 var props_list: Dictionary = {
 	"planet": {},
 	"box50cm": {},
 	"box4m": {},
-	"ship": {},
 }
 # We need it when a channel arrives before another in the case of this channel not have the scenename property
 var props_pre_creations: Dictionary = {}
@@ -62,6 +98,9 @@ var my_player_uuid: String = ""
 ## True once create_player() actually built our own body. Distinguishes "not spawned YET" (the server
 ## is still streaming the world to us) from "was there and is gone" — only the second one is fatal.
 var my_player_created: bool = false
+## What Horizon sent, handled in arrival order a time budget a frame (NetBacklog): a zone entry no
+## longer freezes the game while it creates hundreds of objects.
+var _backlog := NetBacklog.new()
 ## True once the disappearance of my own body has been reported (see _watch_own_player_alive).
 var _own_player_lost: bool = false
 ## Where my own body last was while it was in the tree: where it is put back if something pulls it out
@@ -74,6 +113,13 @@ var _net_beat: int = 0
 ## entry finished since (see SPAWN_TIMEOUT_MS). -1 until init_ack, and reset to -1 once the body
 ## exists so the watchdog stops looking.
 var my_player_spawn_due_since: int = -1
+## Objects of the zone received before our own body (the loading splash counts them for the player).
+var _arrival_objects: int = 0
+## Ticks (ms) of init_ack: how long the spawn has been awaited, for the error screen.
+var _spawn_awaited_since: int = -1
+## Ticks (ms) of the first time zone entries still in the backlog held the watchdog back (see
+## SPAWN_BACKLOG_GRACE_MS). -1 while they never did.
+var _spawn_backlog_since: int = -1
 ## The "moves for a player we never built" warning is worth exactly one line, not one per frame.
 var _own_player_missing_reported: bool = false
 # UUIDs of all my player's ancestors (closest parent first, up to the universe
@@ -100,14 +146,6 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/props/containers/container_standard_a_1200x240x240.tscn'),
 	'scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn':
 		preload('res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn'),
-	'scenes/_universe/props/containers/pallet_benne_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_benne_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_crate_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_crate_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn'),
-	# 'scenes/_universe/props/containers/pallet_plate_120x80x100.tscn':
-	# 	preload('res://scenes/_universe/props/containers/pallet_plate_120x80x100.tscn'),
 	'scenes/_universe/props/containers/crate_container.tscn':
 		preload('res://scenes/_universe/props/containers/crate_container.tscn'),
 	'scenes/_universe/structures/industrial/mines/Mining_Zone.tscn':
@@ -128,18 +166,16 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/environment/terrain/rocks/rock_mining_md.tscn'),
 	'scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn':
 		preload('res://scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn'),
-	'scenes/_universe/props/containers/box_50cm.tscn':
-		preload('res://scenes/_universe/props/containers/box_50cm.tscn'),
-	'scenes/_universe/props/containers/box_4m.tscn':
-		preload('res://scenes/_universe/props/containers/box_4m.tscn'),
+	'scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn':
+		preload('res://scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn'),
 	'scenes/_universe/vehicles/ground/trucks/truck.tscn':
 		preload('res://scenes/_universe/vehicles/ground/trucks/truck.tscn'),
-	'scenes/_universe/structures/industrial/mines/mining_depot.tscn':
-		preload('res://scenes/_universe/structures/industrial/mines/mining_depot.tscn'),
+	'scenes/_universe/structures/industrial/mines/crusher.tscn':
+		preload('res://scenes/_universe/structures/industrial/mines/crusher.tscn'),
+	'scenes/_universe/structures/industrial/refinery/refinery.tscn':
+		preload('res://scenes/_universe/structures/industrial/refinery/refinery.tscn'),
 	'scenes/_universe/structures/industrial/cargo_depot.tscn':
 		preload('res://scenes/_universe/structures/industrial/cargo_depot.tscn'),
-	# 'scenes/_universe/structures/urban/cities/sandbox_capital.tscn':
-	# 	preload('res://scenes/_universe/structures/urban/cities/sandbox_capital.tscn'),
 }
 
 # on client, Horizon messages can arrives in not right order when have parent_id for players
@@ -185,6 +221,16 @@ var _net_verbose: bool = false
 var _net_echo: bool = false
 
 
+## The time a frame may spend on received events (µs): wide while the loading splash hides the world
+## (the sooner it is built, the sooner we play), a few milliseconds once the world is on screen.
+const BACKLOG_BUDGET_LOADING_US := 100000
+const BACKLOG_BUDGET_PLAYING_US := 5000
+## The backlog's own events: an object (or a player) that was waiting for its parent, which has come —
+## built next, as an event of its own, not inside the parent's.
+const PENDING_OBJECT := "_pending_object"
+const PENDING_PLAYER := "_pending_player"
+
+
 ## Open a sub-scope of the inbound drain, or nothing when --net-verbose is off.
 func _net_t() -> int:
 	return ClientPerf.scope_begin() if _net_verbose else 0
@@ -222,49 +268,71 @@ func _ready() -> void:
 	if not Performance.has_custom_monitor("network/events_sent"):
 		Performance.add_custom_monitor("network/events_sent", func() -> int: return network_events_sent)
 
+## The id this session plays under: the token's `sub` when we have one, so the player is the SAME
+## person to Horizon, to the persistence layer and to the services (social keys profiles, presence
+## and friendships on that sub). A random uuid per session gave them a second identity the contact
+## lists never matched, which is why presence never showed up — hence the fallback ONLY for a
+## token-less dev session, where there is no `sub` to use.
+func _identity_uuid() -> String:
+	var subject: String = PlayerServices.token_subject()
+	return subject if subject != "" else UUID_UTIL.v4()
+
+
 func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 	_load_client_ini_file()
 	universe_scene = receveid_universe_scene
 
 	if Globals.player_uuid == "":
-		Globals.player_uuid = UUID_UTIL.v4()
+		Globals.player_uuid = _identity_uuid()
+	if Globals.player_name == "" or Globals.player_name == "I am an idiot !":
+		var own_name: String = PlayerServices.token_display_name()
+		if own_name != "":
+			Globals.player_name = own_name
 
 	# initiate connection to the Horizon server
-	var err = socket.connect_to_url(websocket_url)
+	if not ClassDB.class_exists("HorizonLink"):
+		push_error("[client] HorizonLink is missing: the network extension (addons/ds_net) did not load")
+		remove_loading_node()
+		GameOrchestrator.connexion_error_message = TranslationServer.translate("%%ERR_NETWORK_EXTENSION")
+		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
+		return
+	link = ClassDB.instantiate("HorizonLink")
+	var err: int = link.connect_to_url(horizon_url, {
+		"compression": horizon_compression,
+		"tls_verify": horizon_tls_verify,
+		"client": "dyingstar/%s" % ProjectSettings.get_setting("application/config/version", "dev"),
+		"connect_timeout": HORIZON_CONNECT_TIMEOUT_SECS,
+	})
 	if err != OK:
 		push_error("connect_to_url returned error: %d" % err)
-		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
-		return
-
-	print("Connecting to %s..." % websocket_url)
-	# Poll until socket becomes OPEN (or timeout). We must poll the client so it advances states.
-	var deadline := Time.get_unix_time_from_system() + int(WEBSOCKET_CONNECT_TIMEOUT_SECS)
-	while socket.get_ready_state() != WebSocketPeer.STATE_OPEN and Time.get_unix_time_from_system() < deadline:
-		socket.poll()
-		# yield a frame so we don't block the engine
-		await get_tree().process_frame
-
-	if socket.get_ready_state() == WebSocketPeer.STATE_CONNECTING:
 		remove_loading_node()
-		push_error("connect_to_url returned error: %d" % err)
 		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
 		return
 
-	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		print("WebSocket OPEN")
+	print("Connecting to %s..." % horizon_url)
+	# The link gives up by itself after HORIZON_CONNECT_TIMEOUT_SECS; poll it so it moves on.
+	while link != null and link.get_status() == link.STATUS_CONNECTING:
+		for event in link.poll(0):
+			_backlog.push(event)
+		await get_tree().process_frame
+	if link == null:
+		return  # shut down while connecting
+
+	if link.get_status() == link.STATUS_OPEN:
+		print("Horizon session OPEN (WebTransport)")
 		set_process(true)
 		# Initialization request to the server (player name + spawn point)
-		socket.send_text(JSON.stringify({
-			"namespace": "player",
-			"event": "init",
-			"data": {
-				"token": token,
-			}
-		}))
-		network_events_sent += 1
+		_send_event("player", "init", {
+			"token": token,
+			# client.ini debug_move_clocks: the clocks of our own moves (MovementProbe), for us only.
+			"move_clocks": ClientConfig.get_bool("debug_move_clocks", false),
+		})
 	else:
 		remove_loading_node()
-		push_error("Unable to connect (timeout or error). State: %d" % socket.get_ready_state())
+		push_error("Unable to connect to %s: %s %d %s"
+				% [horizon_url, link.get_close_kind(), link.get_close_code(), link.get_close_reason()])
+		GameOrchestrator.connexion_error_message = close_message_for(
+				link.get_close_kind(), link.get_close_code(), link.get_close_reason())
 		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
 		set_process(false)
 
@@ -283,10 +351,14 @@ func _load_client_ini_file() -> void:
 		print("No client.ini file found, using default settings.")
 		return
 
-	if OS.has_feature("devmode"):
-		websocket_url = "ws://localhost:7041"
-	elif config_file.has_section_key("network", "websocket_url"):
-		websocket_url = config_file.get_value("network", "websocket_url", websocket_url)
+	horizon_url = str(config_file.get_value("network", "horizon_url", horizon_url))
+	horizon_compression = str(config_file.get_value("network", "compression", horizon_compression))
+	# A bool, or the text "true"/"false" when written quoted (the build workflow quotes every value).
+	var tls_verify = config_file.get_value("network", "tls_verify", horizon_tls_verify)
+	horizon_tls_verify = tls_verify if tls_verify is bool else str(tls_verify).strip_edges().to_lower() != "false"
+	if config_file.has_section_key("network", "websocket_url"):
+		push_warning("[client] client.ini: websocket_url is obsolete, Horizon is reached at horizon_url (%s)"
+				% horizon_url)
 
 func _process(_delta: float) -> void:
 	_free_retired()
@@ -316,7 +388,7 @@ func _process(_delta: float) -> void:
 						pending_player_data["parent_id"]
 					]
 				)
-				create_player(pending_message)
+				_backlog.push_next({"type": PENDING_PLAYER, "event": pending_message})
 				pending_messages_player_parenting.erase(pending_message)
 		for pending_message in pending_messages_generic_objects_parenting.duplicate():
 			var pending_object_data = {}
@@ -331,7 +403,7 @@ func _process(_delta: float) -> void:
 						pending_object_data["parent_id"]
 					]
 				)
-				create_generic_object(pending_message)
+				_backlog.push_next({"type": PENDING_OBJECT, "event": pending_message})
 				pending_messages_generic_objects_parenting.erase(pending_message)
 		_resolve_my_pending_frame()
 		check_pending_objects_timer = 0
@@ -346,117 +418,160 @@ func _process(_delta: float) -> void:
 	# count is the number of frames that drained anything, not the number of packets; that one is
 	# the `network/events_received` custom monitor.
 	var _net_tok: int = ClientPerf.scope_begin()
-	socket.poll()
-
-	# get_ready_state() tells you what state the socket is in.
-	var state = socket.get_ready_state()
-
-	# `WebSocketPeer.STATE_OPEN` means the socket is connected and ready
-	# to send and receive data.
-	if state == WebSocketPeer.STATE_OPEN:
-		while socket.get_available_packet_count():
-			var packet = socket.get_packet()
-			if socket.was_string_packet():
-				# `net:parse` — UTF-8 decode plus JSON parse, per packet. Its x<n> count IS the packet
-				# count, which is the number the drain was missing: a 1036 ms frame says nothing
-				# until you know whether it carried 50 packets or 5000.
-				var _parse_tok: int = _net_t()
-				var packet_text = packet.get_string_from_utf8()
-				if _net_echo:
-					print("< Client - Got text data from server: %s" % packet_text)
-				network_events_received += 1
-				var event = JSON.parse_string(packet_text)
-				_net_t_end("net:parse", _parse_tok)
-
-				# `net:route` — everything the packet then triggers: creation, deletion, movement,
-				# property updates. prop:spawn nests inside it.
-				var _route_tok: int = _net_t()
-
-				if event.has("type"):
-					match event["type"]:
-						"init_ack":
-							# returned by Horizon server when connection established and player authenticated
-							# store my player uuid
-							my_player_uuid = event["player_id"]
-							my_player_spawn_due_since = Time.get_ticks_msec()
-						"gorc_zone_enter":
-							# When an object enter in my zone (GorcPlayer, planet, miningrock...)
-							create_object(event)
-							# The zone is still streaming in, so our parent may simply be further down
-							# the queue: give the watchdog a fresh SPAWN_TIMEOUT_MS from the end of
-							# this build, not from the start (a single planet can outlast the timeout).
-							if my_player_spawn_due_since >= 0 and not my_player_created:
-								my_player_spawn_due_since = Time.get_ticks_msec()
-						"gorc_zone_exit":
-							# When an object exit from my zone (GorcPlayer, planet, miningrock...)
-							delete_object(event)
-						"error":
-							# when have error in server side
-							push_error(event["message"])
-							# close the connection
-							socket.close(1000, event["message"])
-							GameOrchestrator.connexion_error_message = event["message"]
-							GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
-							_net_t_end("net:route", _route_tok)
-							ClientPerf.scope_end("net:poll", _net_tok)
-							return
-						_:
-							print("< Client - ERROR - Unknown event type: %s" % event["type"])
-
-				elif event.has("object_type"):
-					if event["object_type"] == "player":
-						# Players replicate through the same generic paths as props:
-						# movement via "move", gameplay properties via "update_property".
-						var player_event_type = event.get("event_type", "")
-						if player_event_type == "gorc_zone_enter":
-							create_object(event)
-						elif player_event_type == "gorc_zone_exit":
-							delete_player(event)
-						elif player_event_type == "move":
-							player_update(event)
-						elif player_event_type == "update_property":
-							update_generic_object(_standardize_object(event))
-					elif event["event_type"] == "update_property":
-						# print("< Client - Update generic object: %s" % event)
-						var new_event = _standardize_object(event)
-						update_generic_object(new_event)
-					elif event["event_type"] == "gorc_zone_enter":
-						create_object(event)
-					elif event["event_type"] == "gorc_zone_exit":
-						delete_object(event)
-					else:
-						print("< Client - ERROR - Unknown object_type event: %s" % event["object_type"])
-				elif event.has("event_type"):
-					if event["event_type"]== 'livekit_token':
-						vocal_manage(event)
-					elif event["event_type"] == "livekit_subscribe":
-						vocal_subscribe_manage(event)
-						print("TODO")
-					elif event["event_type"] == "livekit_unsubscribe":
-						vocal_unsubscribe_manage(event)
-						print("TODO")
-					else:
-						print("< Client - ERROR - Unknown event_type: %s" % event["event_type"])
-				else:
-					print("< Client - ERROR - Unknown event format: %s" % packet_text)
-				_net_t_end("net:route", _route_tok)
-
-			else:
-				print("< Client - Got binary data from server: %d bytes" % packet.size())
-
-	# `WebSocketPeer.STATE_CLOSING` means the socket is closing.
-	# It is important to keep polling for a clean close.
-	elif state == WebSocketPeer.STATE_CLOSING:
-		pass
-
-	# `WebSocketPeer.STATE_CLOSED` means the connection has fully closed.
-	# It is now safe to stop polling.
-	elif state == WebSocketPeer.STATE_CLOSED:
-		# The code will be `-1` if the disconnection was not properly notified by the remote peer.
-		var code = socket.get_close_code()
-		print("< Client - WebSocket closed with code: %d. Clean: %s" % [code, code != -1])
-		set_process(false) # Stop processing.
+	if link == null:
+		ClientPerf.scope_end("net:poll", _net_tok)
+		return
+	# `net:parse` — what the frame received, already decoded by the extension (bitcode, off the main
+	# thread) and turned into Dictionaries here. The x<n> count is the number of frames that received
+	# anything; `network/events_received` counts the messages.
+	var _parse_tok: int = _net_t()
+	var received: Array = link.poll(0)
+	_net_t_end("net:parse", _parse_tok)
+	for event in received:
+		if _net_echo:
+			print("< Client - Got data from server: %s" % event)
+		network_events_received += 1
+		_backlog.push(event)
+	# Handled in arrival order within the frame's budget; the rest waits for the next frame.
+	if not _backlog.drain(_route, BACKLOG_BUDGET_LOADING_US if LoadingSplash.is_up(get_tree())
+			else BACKLOG_BUDGET_PLAYING_US):
+		ClientPerf.scope_end("net:poll", _net_tok)
+		return
+	# A session that ended: what it delivered before ending is handled first (the server's `error`
+	# comes before its kick, and words the error screen better than the close does).
+	if link.get_status() == link.STATUS_CLOSED and _backlog.size() == 0:
+		_on_link_closed()
 	ClientPerf.scope_end("net:poll", _net_tok)
+
+
+## The session ended without us closing it: the error screen, worded after why.
+func _on_link_closed() -> void:
+	set_process(false)
+	var kind: String = link.get_close_kind()
+	var code: int = link.get_close_code()
+	var reason: String = link.get_close_reason()
+	print("< Client - Horizon session closed: %s (code %d) %s" % [kind, code, reason])
+	if kind == "local":
+		return
+	remove_loading_node()
+	GameOrchestrator.connexion_error_message = close_message_for(kind, code, reason)
+	GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
+
+
+## What the connection-error screen says when the session with Horizon ended, from HorizonLink's
+## close [param kind] and the server's close [param code] (see HorizonLink.get_close_kind).
+static func close_message_for(kind: String, code: int, reason: String) -> String:
+	if kind == "protocol" or code in [CLOSE_PROTOCOL_MISMATCH, CLOSE_SETTINGS_MISMATCH, CLOSE_DICTIONARY_MISMATCH]:
+		return TranslationServer.translate("%%ERR_UPDATE_REQUIRED")
+	if code == CLOSE_SERVER_FULL:
+		return TranslationServer.translate("%%ERR_SERVER_FULL")
+	if code == CLOSE_KICKED and reason != "":
+		return reason
+	match kind:
+		"timeout", "address", "refused":
+			return TranslationServer.translate("%%ERR_SERVER_UNREACHABLE")
+		"tls":
+			return TranslationServer.translate("%%ERR_SERVER_CERTIFICATE")
+	return TranslationServer.translate("%%ERR_CONNECTION_LOST")
+
+
+## Events received and not handled yet: the zone still being built (the spawn splash waits for it).
+func backlog_size() -> int:
+	return _backlog.size()
+
+
+## One event from Horizon, as it was received: creation, deletion, movement, property updates. False
+## when it was an error that closed the connection (nothing after it is handled).
+func _route(event: Dictionary) -> bool:
+	# `net:route` — everything the event triggers: creation, deletion, movement, property updates.
+	# prop:spawn nests inside it.
+	var _route_tok: int = _net_t()
+	if event.has("type"):
+		match event["type"]:
+			PENDING_OBJECT:
+				create_generic_object(event["event"])
+			PENDING_PLAYER:
+				create_player(event["event"])
+			"init_ack":
+				# returned by Horizon server when connection established and player authenticated
+				# store my player uuid
+				my_player_uuid = event["player_id"]
+				my_player_spawn_due_since = Time.get_ticks_msec()
+				_spawn_awaited_since = my_player_spawn_due_since
+				_spawn_backlog_since = -1
+				LoadingSplash.status(get_tree(), "%%LOADING_SPAWN_WAIT")
+			"gorc_zone_enter":
+				# When an object enter in my zone (GorcPlayer, planet, miningrock...)
+				create_object(event)
+				# The zone is still streaming in, so our parent may simply be further down
+				# the queue: give the watchdog a fresh SPAWN_TIMEOUT_MS from the end of
+				# this build, not from the start (a single planet can outlast the timeout).
+				if my_player_spawn_due_since >= 0 and not my_player_created:
+					my_player_spawn_due_since = Time.get_ticks_msec()
+				if not my_player_created:
+					_arrival_objects += 1
+					LoadingSplash.status(get_tree(), "%%LOADING_OBJECTS_RECEIVED", str(_arrival_objects))
+			"queued":
+				# Horizon holds our spawn: the server owning our apartment takes no new
+				# player for now (split under way, too slow, full), or the village habs are
+				# not there yet. Sent every 10 s while we wait, each one a fresh
+				# SPAWN_TIMEOUT_MS: waiting in the queue is not a lost spawn.
+				if my_player_spawn_due_since >= 0 and not my_player_created:
+					my_player_spawn_due_since = Time.get_ticks_msec()
+				LoadingSplash.say(get_tree(), tr("%%HUD_QUEUED") % int(event.get("position", 0)))
+			"gorc_zone_exit":
+				# When an object exit from my zone (GorcPlayer, planet, miningrock...)
+				delete_object(event)
+			"error":
+				# when have error in server side
+				push_error(event["message"])
+				# close the connection
+				_close_link()
+				GameOrchestrator.connexion_error_message = error_message_for(event)
+				GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
+				_net_t_end("net:route", _route_tok)
+				return false
+			_:
+				print("< Client - ERROR - Unknown event type: %s" % event["type"])
+
+	elif event.has("object_type"):
+		if event["object_type"] == "player":
+			# Players replicate through the same generic paths as props:
+			# movement via "move", gameplay properties via "update_property".
+			var player_event_type = event.get("event_type", "")
+			if player_event_type == "gorc_zone_enter":
+				create_object(event)
+			elif player_event_type == "gorc_zone_exit":
+				delete_player(event)
+			elif player_event_type == "move":
+				player_update(event)
+			elif player_event_type == "update_property":
+				update_generic_object(_standardize_object(event))
+		elif event["event_type"] == "update_property":
+			# print("< Client - Update generic object: %s" % event)
+			var new_event = _standardize_object(event)
+			update_generic_object(new_event)
+		elif event["event_type"] == "gorc_zone_enter":
+			create_object(event)
+		elif event["event_type"] == "gorc_zone_exit":
+			delete_object(event)
+		else:
+			print("< Client - ERROR - Unknown object_type event: %s" % event["object_type"])
+	elif event.has("event_type"):
+		if event["event_type"]== 'livekit_token':
+			vocal_manage(event)
+		elif event["event_type"] == "livekit_subscribe":
+			vocal_subscribe_manage(event)
+			print("TODO")
+		elif event["event_type"] == "livekit_unsubscribe":
+			vocal_unsubscribe_manage(event)
+			print("TODO")
+		else:
+			print("< Client - ERROR - Unknown event_type: %s" % event["event_type"])
+	else:
+		print("< Client - ERROR - Unknown event format: %s" % event)
+	_net_t_end("net:route", _route_tok)
+	return true
 
 
 ## Network heartbeat, deliberately on the PHYSICS loop.
@@ -470,11 +585,25 @@ func _physics_process(_delta: float) -> void:
 	_net_beat += 1
 	if _net_beat % _NET_HEARTBEAT != 1:
 		return
-	if socket == null:
+	if link == null:
 		return
-	var state: int = socket.get_ready_state()
-	print("[net] beat — idle loop %s | socket state %d | sent %d | received %d"
-			% ["on" if is_processing() else "OFF", state, network_events_sent, network_events_received])
+	# What the link threw away: totals since the connection, a growing one is the place to look when
+	# remote bodies stutter (unknown_handle = frames for an object never entered). The dropped seq are
+	# split by cause, out of the transforms received: repeat = the server's repeat of a position
+	# already applied, late = overtaken on the wire, other = older than a transform of another event
+	# of the same channel (move and update_property share the channel's seq). unseen = the part of
+	# other that lost a position: a move version never applied, counted once per version.
+	var stats: Dictionary = link.get_stats()
+	print(("[net] beat — idle loop %s | link status %d | rtt %.0f ms | sent %d | received %d"
+			+ " | datagrams %d transforms %d | dropped seq %d (repeat %d late %d other %d unseen %d) epoch %d"
+			+ " handle %d event %d payload %d")
+			% ["on" if is_processing() else "OFF", link.get_status(), link.get_rtt_ms(), network_events_sent,
+			network_events_received, stats.get("datagrams_in", 0), stats.get("transforms_in", 0),
+			stats.get("dropped_stale_seq", 0), stats.get("dropped_stale_seq_repeat", 0),
+			stats.get("dropped_stale_seq_late", 0), stats.get("dropped_stale_seq_other_event", 0),
+			stats.get("dropped_stale_seq_move_unseen", 0),
+			stats.get("dropped_stale_epoch", 0), stats.get("dropped_unknown_handle", 0),
+			stats.get("dropped_unknown_event", 0), stats.get("dropped_bad_payload", 0)])
 
 
 ## Says the moment our own body stops existing. Silent for a whole session when all is well.
@@ -623,10 +752,12 @@ func _resolve_my_pending_frame() -> void:
 	var player = players_list.get(my_player_uuid)
 	if not is_instance_valid(player):
 		return
-	var local_pos: Vector3 = my_pending_frame["position"]
+	var has_position: bool = my_pending_frame.has("position")
+	var local_pos: Vector3 = my_pending_frame.get("position", Vector3.ZERO)
 	my_pending_frame = {}
 	_apply_my_frame(player, parent, local_pos)
-	player.net_set_local_target(local_pos)
+	if has_position:
+		player.net_set_local_target(local_pos)
 
 
 func _search_parent_node(parent_id: String) -> Node:
@@ -646,10 +777,23 @@ func _search_parent_node(parent_id: String) -> Node:
 ########################################################################
 # TODO NetworkOrchestrator calls, not sure used with new system, needed to check it
 ########################################################################
-## Full stop for this network session: leave the voice room, then close the socket. Idempotent,
+## Full stop for this network session: leave the voice room, then close the link. Idempotent,
 ## and synchronous — NetworkOrchestrator.release_network_agent() calls it right before freeing us,
 ## because queue_free() alone would let this node (and its LiveKitAudio child) keep processing until
 ## the end of the frame, still publishing the mic and still receiving voice.
+## Quitting the game leaves the tree without shutdown(): the monitors go here too. Left registered, their
+## lambdas outlived the scripting -- the engine's Performance frees them last, through a lock already
+## destroyed, and the game crashed on quit (ntdll c0000005, Performance's destructor; playtest 2026-10-21).
+func _exit_tree() -> void:
+	_drop_monitors()
+
+
+func _drop_monitors() -> void:
+	for monitor: StringName in [&"network/events_received", &"network/events_sent"]:
+		if Performance.has_custom_monitor(monitor):
+			Performance.remove_custom_monitor(monitor)
+
+
 func shutdown() -> void:
 	set_process(false)
 	# Drop the clock calibration with the session: the estimate only ever climbs (see
@@ -661,12 +805,24 @@ func shutdown() -> void:
 	var lk: Node = get_node_or_null("LiveKitAudio")
 	if lk != null and lk.has_method("shutdown"):
 		lk.shutdown()
-	if Performance.has_custom_monitor("network/events_received"):
-		Performance.remove_custom_monitor("network/events_received")
-	if Performance.has_custom_monitor("network/events_sent"):
-		Performance.remove_custom_monitor("network/events_sent")
-	if socket != null and socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.close(1000, "client disconnected")
+	_drop_monitors()
+	_close_link()
+
+
+## Ends the session with Horizon, if any (waits up to about a second for the link's threads to stop).
+func _close_link() -> void:
+	if link != null:
+		link.close()
+		link = null
+
+
+## Sends client event [param event_namespace]:[param event] to Horizon, reliably and in order. The link
+## refuses (and logs) a [param data] that does not fit the event's type in ds_protocol.
+func _send_event(event_namespace: String, event: String, data: Dictionary) -> void:
+	if link == null or link.get_status() != link.STATUS_OPEN:
+		return
+	if link.send_event(event_namespace, event, data) == OK:
+		network_events_sent += 1
 
 ## Historical public name for the same shutdown.
 func disconnect_from_server() -> void:
@@ -694,74 +850,36 @@ func complete_client_initialization(entity) -> void:
 ########################################################################
 
 func _on_client_action_requested(datas: Dictionary) -> void:
-	var message = JSON.stringify({
-		"namespace": "player",
-		"event": "client_action",
-		"data": datas,
-	})
-	# print("Client action requested to server: %s" % message)
-	socket.send_text(message)
-	network_events_sent += 1
+	_send_event("player", "client_action", datas)
 
 
 	# NOTE: the dev spawn wheel used to ALSO send a "props/spawn_request" straight to Horizon here,
 	# which spawned the prop from data the client had chosen itself (scene, type, position, parent) —
 	# the game server was never asked. Spawning now goes through the "spawn_prop" action above, like
 	# every other gameplay action: the server validates the key and decides the placement.
-	if datas.has("action"):
-		match datas["action"]:
-			"control":
-				if datas.has("entity"):
-					match datas["entity"]:
-						"ship":
-							var ship_instance_path: String = datas["entity_node"].get_path() if datas.has("entity_node") else ""
-							NetworkOrchestrator.request_control.rpc_id(1, player_instance.get_path(), ship_instance_path)
-			"release_control":
-				if datas.has("entity"):
-					match datas["entity"]:
-						"ship":
-							var ship_instance_path: String = datas["entity_node"].get_path() if datas.has("entity_node") else ""
-							NetworkOrchestrator.request_release.rpc_id(peer_id, player_instance.get_path(), ship_instance_path)
+	# (The old test ship's "control" / "release_control" ENet RPCs were here: the ship is a Vehicle now,
+	# boarded through its seat like the truck.)
 
 func _on_client_action_move(move_direction: Vector2, move_rotation: Vector3) -> void:
 	# print("action move")
 	# print("action move: %s - %s" % [move_direction, move_rotation])
-	var message = JSON.stringify({
-		"namespace": "movement",
-		"event": "update_velocity",
-		"data": {
-			"pos": {
-				"x": move_direction[0],
-				"y": move_direction[1]
-			},
-			"rot": {
-				"x": move_rotation[0],
-				"y": move_rotation[1],
-				"z": move_rotation[2]
-			},
-			"uuid": player_entity.client_uuid,
-			"seq": MoveOrder.number(Time.get_unix_time_from_system(), _move_counter),
+	_send_event("movement", "update_velocity", {
+		"pos": {
+			"x": move_direction[0],
+			"y": move_direction[1]
 		},
+		"rot": {
+			"x": move_rotation[0],
+			"y": move_rotation[1],
+			"z": move_rotation[2]
+		},
+		"uuid": player_entity.client_uuid,
+		"seq": MoveOrder.number(Time.get_unix_time_from_system(), _move_counter),
+		# The frame "rot" is local to (our parent's uuid, "" = world). The server moves us into a new
+		# frame a round trip before we hear of it, and must not read this rotation in that one.
+		"frame": PropSpawn.parent_frame_uuid(player_entity),
 	})
 	_move_counter += 1
-	# print("Client action move to server: %s" % message)
-
-	socket.send_text(message)
-	network_events_sent += 1
-
-func _on_client_action_pressed(action: String) -> void:
-	var message = JSON.stringify({
-		"namespace": "actions",
-		"event": "action_pressed",
-		"data": {
-			"action": action,
-			"uuid": player_entity.client_uuid
-		},
-	})
-	print("Client action pressed to server: %s" % message)
-
-	socket.send_text(message)
-	network_events_sent += 1
 
 #########################################################################
 # Horizon server messages handling
@@ -803,15 +921,12 @@ func _create_object(event: Dictionary) -> void:
 	# }
 	match event["object_type"]:
 		"player":
+			# Players are BUILT from channel 0 alone (props merge their channels, players do not); the
+			# other channels (1: the appearance) only add state to the body channel 0 made.
 			if int(event["channel"]) == 0:
 				create_player(event)
-			elif event["object_id"] == my_player_uuid:
-				# Players are built from channel 0 alone (props merge their channels, players do not).
-				# A zone entry for OUR body on any other channel is therefore dropped here, silently,
-				# and we would never spawn — worth a line, because the symptom (an eternal loading
-				# splash) looks nothing like the cause.
-				push_warning("[client] my player: zone entry ignored, it arrived on channel %s, not 0"
-						% event["channel"])
+			else:
+				_player_side_channel(str(event["object_id"]), event.get("zone_data", event.get("data", {})))
 
 		"star":
 			# The system star is a static node in the level (system_sandbox.tscn "Star"); ignore the
@@ -882,10 +997,13 @@ func _retire(node: Node) -> void:
 		var n: Node = stack.pop_back()
 		if n is TerrainPad:
 			(n as TerrainPad).keep_on_exit = true
+		elif n is CaveSite:
+			(n as CaveSite).keep_on_exit = true  # nor does a cave's opening
 		stack.append_array(n.get_children())
 	if node is Node3D:
 		(node as Node3D).visible = false
 	node.process_mode = Node.PROCESS_MODE_DISABLED
+	PropDormancy.forget(node)  # asleep, it was drawn by a batch of its parent's: gone now, not when freed
 	_retired.append(node)
 
 
@@ -923,7 +1041,11 @@ func _free_retired_some() -> void:
 		# Never take apart what is rebuilt whole on every removal: a CSG shape (its parent's mesh is
 		# re-baked) or a physics body (its compound shape is rebuilt for each CollisionShape3D gone).
 		# Leaf by leaf through those cost 130-220 ms of script a frame. Such a group goes whole.
-		var up: Node = leaf.get_parent()
+		# Only BELOW the root: once the root has no child left it is its own leaf, and the walk from
+		# its parent never met the root again — it climbed out of the retired object and took the
+		# highest physics body above it. A crate retired on the vehicle lift took the Platform System,
+		# the platform and the player riding it (7001, 2026-10-13); in a truck bed, the truck.
+		var up: Node = leaf.get_parent() if leaf != root else null
 		while up != null and up != root:
 			if up is CSGShape3D or up is CollisionObject3D:
 				leaf = up
@@ -1055,17 +1177,28 @@ func create_player(event: Dictionary) -> void:
 		# name — chat author, labels, HOME plates, future character screens.
 		Globals.player_name = str(player_data.get("name", Globals.player_name))
 		# await get_tree().create_timer(1).timeout
+		# me:instantiate / me:enter / me:after (debug_perf): our own player made, then entering the tree
+		# (its _ready: PlayerClient.setup, me:*), then what is done to it after.
+		# me:rs_pending first: the first RenderingServer call of the main thread runs what the worker threads
+		# queued (their meshes); a getter does it, so me:instantiate is the scene's own cost.
+		var _me_tok: int = ClientPerf.scope_begin()
+		RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)
+		ClientPerf.scope_end("me:rs_pending", _me_tok)
+		_me_tok = ClientPerf.scope_begin()
 		var spawned_entity_instance = player_scene.instantiate()
+		ClientPerf.scope_end("me:instantiate", _me_tok)
+		_me_tok = ClientPerf.scope_begin()
 		spawned_entity_instance.spawn_position = Vector3(
 			player_data["position"]["x"], player_data["position"]["y"], player_data["position"]["z"]
 		)
 		spawned_entity_instance.name = my_player_uuid
 		spawned_entity_instance.connect("hs_client_action_move", _on_client_action_move)
-		spawned_entity_instance.connect("hs_client_action_pressed", _on_client_action_pressed)
 		spawned_entity_instance.tree_entered.connect(func():
 			spawned_entity_instance.owner = get_tree().current_scene
 		)
 		spawned_entity_instance.set_physics_process(false)
+		ClientPerf.scope_end("me:prepare", _me_tok)
+		_me_tok = ClientPerf.scope_begin()
 
 		var parented = false
 		if player_data["parent_id"] != "":
@@ -1076,6 +1209,8 @@ func create_player(event: Dictionary) -> void:
 
 		if not parented:
 			universe_scene.add_child(spawned_entity_instance)
+		ClientPerf.scope_end("me:enter", _me_tok)
+		_me_tok = ClientPerf.scope_begin()
 
 		spawned_entity_instance.client_uuid = my_player_uuid
 		spawned_entity_instance.connect("client_action_requested", _on_client_action_requested)
@@ -1085,6 +1220,7 @@ func create_player(event: Dictionary) -> void:
 		my_player_spawn_due_since = -1  # spawned: the watchdog has nothing left to watch
 		# Record the uuid of each of my ancestors.
 		my_parents_uuids = _collect_parents_uuids(spawned_entity_instance)
+		ClientPerf.scope_end("me:after", _me_tok)
 	else:
 		# create remote player
 		if not players_list.has(event["object_id"]):
@@ -1133,9 +1269,28 @@ func create_player(event: Dictionary) -> void:
 	# Late-join: apply the player's CURRENT full state right after creating it (torch on, tool out,
 	# helmet off, …), not just position/name/parent — the whole state rides the gorc_zone_enter
 	# snapshot. Same path as the live deltas below, so future properties are covered for free.
+	# `player:props` (debug_perf): that state applied, the appearance with it (the body built again).
+	var _props_tok: int = ClientPerf.scope_begin()
 	_apply_player_gameplay_props(players_list.get(event["object_id"], null), player_data)
+	# Its other channels, if they came first (the appearance).
+	if _player_side_channels.has(event["object_id"]):
+		_apply_player_gameplay_props(players_list.get(event["object_id"], null), _player_side_channels[event["object_id"]])
+		_player_side_channels.erase(event["object_id"])
+	ClientPerf.scope_end("player:props", _props_tok)
 
 	NetworkOrchestrator.set_gameserver_number_players.emit(players_list.size() + 1)
+
+
+## A player's state from a channel other than 0 (zone entry or update): applied to its body, or kept
+## until create_player builds it.
+func _player_side_channel(object_id: String, data: Dictionary) -> void:
+	var player = players_list.get(object_id, null)
+	if player != null and is_instance_valid(player):
+		_apply_player_gameplay_props(player, data)
+		return
+	if not _player_side_channels.has(object_id):
+		_player_side_channels[object_id] = {}
+	(_player_side_channels[object_id] as Dictionary).merge(data, true)
 
 ## Is this object already waiting on a missing parent? Guards the queue against duplicates now that
 ## repeated updates for an unbuilt object also reach the create path.
@@ -1217,10 +1372,19 @@ func create_generic_object(event: Dictionary) -> void:
 					return
 
 			var prop_scene: PackedScene
+			# And by scene (`spawn:<file>`, `spawn_load:<file>` the first time it is read): which buildings
+			# a village arrival pays for — 5 s of spawning over 44 s of arrival, by kind (2026-11-28).
+			var _spawn_kind: String = str(object_data["scenename"]).get_file().get_basename()
 			if props_scene.has(object_data["scenename"]):
 				prop_scene = props_scene[object_data["scenename"]]
 			else:
+				var _load_tok: int = ClientPerf.scope_begin()
 				prop_scene = load("res://" + object_data["scenename"])
+				ClientPerf.scope_end("spawn_load:" + _spawn_kind, _load_tok)
+				# Kept: nothing else holds a PackedScene once it is instanced, so the engine dropped it and the
+				# next one was read from disk again — 114 shelves of a village, 114 reads, 0.66 s (2026-11-28).
+				if prop_scene != null:
+					props_scene[object_data["scenename"]] = prop_scene
 			# A persisted prop can reference a scene that no longer exists at that path (moved/renamed
 			# by the asset-taxonomy migration). Skip it instead of crashing the whole loader.
 			if prop_scene == null:
@@ -1236,6 +1400,9 @@ func create_generic_object(event: Dictionary) -> void:
 					if str(object_data["scenename"]).contains("rock_mining") else "prop:spawn"
 
 			var prop_instance = prop_scene.instantiate()
+			# The machines' CSG blockouts drawn from their baked meshes, before Godot works their booleans
+			# out at the end of this frame (~90 ms for a garage): see CsgBake.
+			CsgBake.swap(prop_instance)
 			# Fringe on the ground, draw distance for buildings, no physics of its own: the dressing
 			# every client-side replica gets (see ReplicaDress; the menu stage dresses its props alike).
 			ReplicaDress.prepare(prop_instance)
@@ -1251,16 +1418,24 @@ func create_generic_object(event: Dictionary) -> void:
 			net.uuid = object_id
 
 			# client_channel_data_update must be called before parent for the position
+			# (`spawn_data:<file>`: the data applied out of the tree; `spawn_enter:<file>`: entering it.)
+			var _step_tok: int = ClientPerf.scope_begin()
 			net.client_channel_data_update(object_data)
+			ClientPerf.scope_end("spawn_data:" + _spawn_kind, _step_tok)
 
+			_step_tok = ClientPerf.scope_begin()
 			if parent != null:
 				parent.add_child(prop_instance)
 			else:
 				# parent_id == "" -> root-level object, attach to the universe.
 				universe_scene.add_child(prop_instance)
+			ClientPerf.scope_end("spawn_enter:" + _spawn_kind, _step_tok)
 			ClientPerf.scope_end(_spawn_scope, _spawn_tok)
+			ClientPerf.scope_end("spawn:" + _spawn_kind, _spawn_tok)
 
 			props_list[object_type][object_id] = prop_instance
+			# Far from the camera it sleeps (out of physics, drawn by a shared MultiMesh): see PropDormancy.
+			PropDormancy.track(prop_instance)
 
 			# generic object created: if OUR player was moved under it before it arrived, go there now
 			_resolve_my_pending_frame()
@@ -1278,7 +1453,7 @@ func create_generic_object(event: Dictionary) -> void:
 							pending_player_data["parent_id"]
 						]
 					)
-					create_player(pending_message)
+					_backlog.push_next({"type": PENDING_PLAYER, "event": pending_message})
 					pending_messages_player_parenting.erase(pending_message)
 
 			# generic object created, now process pending messages for generic objects waiting for this generic object as parent
@@ -1293,7 +1468,7 @@ func create_generic_object(event: Dictionary) -> void:
 						]
 					)
 					pending_messages_generic_objects_parenting.erase(pending_message)
-					create_generic_object(pending_message)
+					_backlog.push_next({"type": PENDING_OBJECT, "event": pending_message})
 		else:
 			# Missing scenename or parent_id: buffer THIS channel's data and wait for the
 			# other channel (the merge above will then have everything to instantiate).
@@ -1345,8 +1520,19 @@ func _report_stuck_pre_creations() -> void:
 func _watch_own_player_spawn() -> void:
 	if my_player_created or my_player_spawn_due_since < 0:
 		return
-	if Time.get_ticks_msec() - my_player_spawn_due_since < SPAWN_TIMEOUT_MS:
+	var now: int = Time.get_ticks_msec()
+	if now - my_player_spawn_due_since < SPAWN_TIMEOUT_MS:
 		return
+	# The zone is still being built, only slowly: what we wait for may be a few events further down.
+	var zone_still_coming: bool = _backlog.any_waiting(is_zone_build_event)
+	if zone_still_coming:
+		if _spawn_backlog_since < 0:
+			_spawn_backlog_since = now
+			print("[client] spawn watchdog: %d s without a zone entry built, %d events still waiting — waiting for them"
+					% [SPAWN_TIMEOUT_MS / 1000, _backlog.size()])
+		if now - _spawn_backlog_since < SPAWN_BACKLOG_GRACE_MS:
+			my_player_spawn_due_since = now
+			return
 	my_player_spawn_due_since = -1  # report once, then stop
 	var waiting_on: String = ""
 	for pending_message in pending_messages_player_parenting:
@@ -1355,18 +1541,92 @@ func _watch_own_player_spawn() -> void:
 		var pending_player_data: Dictionary = pending_message.get("zone_data", pending_message.get("data", {}))
 		waiting_on = str(pending_player_data.get("parent_id", ""))
 		break
+	var where: Dictionary = {}
 	if waiting_on != "":
-		GameOrchestrator.connexion_error_message = (
-			tr("%%ERR_NO_PARENT") % waiting_on
-		)
+		where = object_whereabouts(waiting_on, _backlog, props_pre_creations,
+				pending_messages_generic_objects_parenting)
+	var waited_s: int = int((now - _spawn_awaited_since) / 1000.0) if _spawn_awaited_since >= 0 else 0
+	if zone_still_coming:
+		GameOrchestrator.connexion_error_message = spawn_too_slow_message(waited_s, _backlog.size())
 	else:
-		GameOrchestrator.connexion_error_message = (
-			tr("%%ERR_NO_PLAYER")
-			% my_player_uuid
-		)
-	push_error("Fatal error, my player never spawned on client side: 7002 (%s)"
-			% GameOrchestrator.connexion_error_message)
+		GameOrchestrator.connexion_error_message = spawn_failure_message(my_player_uuid, waiting_on, where)
+	push_error(("Fatal error, my player never spawned on client side: 7002 (%s) — parent %s: %s, %d events waiting, "
+			+ "%d props half-received, %d props waiting for a parent, %d s since init_ack")
+			% [GameOrchestrator.connexion_error_message, waiting_on if waiting_on != "" else "-", where,
+			_backlog.size(), props_pre_creations.size(), pending_messages_generic_objects_parenting.size(), waited_s])
 	GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
+
+
+## Does [param event], still in the backlog, build part of the zone: a zone entry, or an object or a
+## player that was waiting for its parent?
+static func is_zone_build_event(event: Dictionary) -> bool:
+	return str(event.get("type", "")) in ["gorc_zone_enter", PENDING_OBJECT, PENDING_PLAYER]
+
+
+## Where the object [param uuid], not in the tree, is on its way, from the client's own queues:
+## {"state": "backlog"} its zone entry is still waiting in [param backlog]; {"state": "incomplete",
+## "missing": [...]} received on part of its channels only ([param pre_creations]); {"state": "orphan",
+## "parent_id": ..., "parent": <the same for that parent>} built-ready but waiting for its own parent
+## ([param pending_objects]); {"state": "never"} nothing of it ever reached us.
+static func object_whereabouts(uuid: String, backlog: NetBacklog, pre_creations: Dictionary,
+		pending_objects: Array, depth: int = 0) -> Dictionary:
+	if backlog.any_waiting(func(e: Dictionary) -> bool:
+			return str(e.get("object_id", "")) == uuid and str(e.get("type", "")) == "gorc_zone_enter"):
+		return {"state": "backlog"}
+	for pending in pending_objects:
+		if str(pending.get("object_id", "")) != uuid:
+			continue
+		var parent_id: String = str((pending.get("object_data", {}) as Dictionary).get("parent_id", ""))
+		var parent: Dictionary = {"state": "?"}
+		if depth < 8 and parent_id != "":  # a chain of frames is a few deep; a cycle must not hang us
+			parent = object_whereabouts(parent_id, backlog, pre_creations, pending_objects, depth + 1)
+		return {"state": "orphan", "parent_id": parent_id, "parent": parent}
+	if pre_creations.has(uuid):
+		var merged: Dictionary = {}
+		var channels: Dictionary = pre_creations[uuid].get("channels", {})
+		for channel in channels:
+			merged.merge(channels[channel])
+		var missing: Array[String] = []
+		for key in ["scenename", "parent_id"]:
+			if not merged.has(key):
+				missing.append(key)
+		return {"state": "incomplete", "missing": missing}
+	return {"state": "never"}
+
+
+## The error screen's words when our body never spawned: our own creation never came ([param
+## waiting_on] empty), or it waits for a parent that is [param where] (see object_whereabouts).
+static func spawn_failure_message(player_uuid: String, waiting_on: String, where: Dictionary) -> String:
+	if waiting_on == "":
+		return TranslationServer.translate("%%ERR_NO_PLAYER") % player_uuid
+	match str(where.get("state", "never")):
+		"incomplete":
+			return TranslationServer.translate("%%ERR_PARENT_INCOMPLETE") % [
+				waiting_on, ", ".join(where.get("missing", []))]
+		"orphan":
+			# Name the ancestor that is really missing, at the end of the chain.
+			var missing: String = str(where.get("parent_id", ""))
+			var link: Dictionary = where.get("parent", {})
+			while str(link.get("state", "")) == "orphan":
+				missing = str(link.get("parent_id", ""))
+				link = link.get("parent", {})
+			return TranslationServer.translate("%%ERR_PARENT_ORPHAN") % [waiting_on, missing]
+	return TranslationServer.translate("%%ERR_NO_PARENT") % waiting_on
+
+
+## The error screen's words when the zone was still being built after the grace: the client receives
+## faster than it builds.
+static func spawn_too_slow_message(waited_s: int, events_waiting: int) -> String:
+	return TranslationServer.translate("%%ERR_SPAWN_TOO_SLOW") % [waited_s, events_waiting]
+
+
+## What the connection-error screen says for Horizon's `error` [param event]: our own wording for the
+## codes of ERROR_MESSAGE_KEYS (both mean "relaunch from the launcher"), Horizon's message otherwise.
+static func error_message_for(event: Dictionary) -> String:
+	var key: String = str(ERROR_MESSAGE_KEYS.get(int(event.get("code", 0)), ""))
+	if key != "":
+		return TranslationServer.translate(key)
+	return str(event.get("message", ""))
 
 
 ## `net:update` — the steady-state counterpart of net:create: every replicated property change for
@@ -1435,6 +1695,8 @@ func _update_generic_object(event: Dictionary) -> void:
 			if not is_instance_valid(player_instance):
 				return
 			_apply_player_gameplay_props(player_instance, object_data)
+		elif (object_data as Dictionary).has("appearance"):
+			_player_side_channel(str(object_id), object_data)  # its look, before its body: kept for it
 		else:
 			print("Update player property but player not found: %s" % object_id)
 		return
@@ -1499,8 +1761,16 @@ func _update_generic_object(event: Dictionary) -> void:
 		print("Update generic object but type not found: %s" % object_type)
 
 func delete_player(event: Dictionary) -> void:
+	if int(event["channel"]) == HANDS_CHANNEL:
+		# Out of a VR player's hands zone (Horizon's zone 2, 40 m): its last hands would stay frozen in the
+		# air -- its avatar takes the animation's back (PlayerClient._remote_hands_in).
+		var far = players_list.get(event["object_id"], null)
+		if far != null and is_instance_valid(far):
+			_apply_player_gameplay_props(far, {"vr_hands": ""})
+		return
 	if not int(event["channel"]) == 0:
 		return
+	_player_side_channels.erase(event["object_id"])
 	# NEVER our own body. players_list holds it alongside every remote one, and this function used to
 	# free whatever uuid it was handed — so a zone exit naming OUR player deleted the body we are
 	# playing, and with it our camera and our input. The view then fell to whatever camera was left
@@ -1523,6 +1793,16 @@ func delete_player(event: Dictionary) -> void:
 	else:
 		print("Player to delete %s not found." % event)
 
+## The clocks a move came with, unix ms (-1 when absent): the game server's simulation time, then
+## Horizon's on receiving it and on sending it to us.
+static func _move_clocks(data: Dictionary) -> PackedFloat64Array:
+	var clocks := PackedFloat64Array()
+	for key: String in ["servergodot_ms", "horizon_received_ms", "horizon_sent_ms"]:
+		var value = data.get(key)
+		clocks.append(float(value) if value is float or value is int else -1.0)
+	return clocks
+
+
 func player_update(message: Dictionary) -> void:
 	# Player movement only (position/rotation/parenting). Gameplay properties are
 	# replicated through the unified update_generic_object() path, like any prop.
@@ -1534,11 +1814,18 @@ func player_update(message: Dictionary) -> void:
 				if not is_instance_valid(player):
 					players_list.erase(uuid)
 					return
-				var ppos := Vector3(
-					message["data"]["position"]["x"],
-					message["data"]["position"]["y"],
-					message["data"]["position"]["z"]
-				)
+				# A parent_id is reliable, a position is not: a new parent whose first position took too
+				# long comes alone (godot_net's HOLD_TIMEOUT). It is applied all the same, the body keeps
+				# its place in the world and the next move sets its position in the new frame. Dropped,
+				# that next move would be read in the old frame, for good: the parent is declared once.
+				var has_position: bool = message["data"].has("position")
+				var ppos := Vector3.ZERO
+				if has_position:
+					ppos = Vector3(
+						message["data"]["position"]["x"],
+						message["data"]["position"]["y"],
+						message["data"]["position"]["z"]
+					)
 				if uuid == my_player_uuid:
 					if message["data"].has("parent_id"):
 						my_pending_frame = {}
@@ -1549,22 +1836,19 @@ func player_update(message: Dictionary) -> void:
 							# server only re-declares on change, so the declaration is kept and replayed
 							# the moment that object is created — see _resolve_my_pending_frame. Until
 							# then we stay put: this position is measured in a frame we do not have.
-							my_pending_frame = {"parent_id": str(message["data"]["parent_id"]), "position": ppos}
+							my_pending_frame = {"parent_id": str(message["data"]["parent_id"])}
+							if has_position:
+								my_pending_frame["position"] = ppos
 							push_warning("[client] my player: parent_id %s not here yet, waiting for it"
 									% message["data"]["parent_id"])
 						else:
 							_apply_my_frame(player, parent, ppos)
-					elif not my_pending_frame.is_empty():
+					elif not my_pending_frame.is_empty() and has_position:
 						my_pending_frame["position"] = ppos  # still measured in the frame we are waiting for
-					if my_pending_frame.is_empty():
-						player.net_set_local_target(ppos)
+					if my_pending_frame.is_empty() and has_position:
+						player.net_set_local_target(ppos, _move_clocks(message["data"]))
 				else:
 					# Remote player: smooth it (entity interpolation) instead of teleporting at 30 Hz.
-					var prot := Vector3(
-						message["data"]["rotation"]["x"],
-						message["data"]["rotation"]["y"],
-						message["data"]["rotation"]["z"]
-					)
 					if message["data"].has("parent_id"):
 						var parent = _frame_node(message["data"]["parent_id"])
 						if parent == null:
@@ -1574,7 +1858,13 @@ func player_update(message: Dictionary) -> void:
 							player.reparent(parent)
 							player.reset_physics_interpolation()
 							player.net_reset_interp()
-					player.net_set_target(ppos, prot)
+					if has_position:
+						var prot := Vector3(
+							message["data"]["rotation"]["x"],
+							message["data"]["rotation"]["y"],
+							message["data"]["rotation"]["z"]
+						)
+						player.net_set_target(ppos, prot)
 		else:
 			print("Update Player but not found...")
 			if uuid == my_player_uuid:
@@ -1596,6 +1886,10 @@ func player_update(message: Dictionary) -> void:
 func vocal_manage(event: Dictionary) -> void:
 	if get_node_or_null("LiveKitAudio") != null:
 		print("[livekit] Already connected, ignoring duplicate token")
+		return
+	var missing: Array[String] = LIVEKIT_SCRIPT.missing_system_libraries()
+	if not missing.is_empty():
+		push_warning("[livekit] Voice chat off: %s not found on this system" % ", ".join(missing))
 		return
 	# Message type:
 	# {

@@ -1,0 +1,557 @@
+"""The dyingstar_material_library addon end to end, in Blender without a window: enable it from this repository,
+publish materials an artist could have made -- a plain colour with no map at all, an albedo alone, a normal map
+alone, a colour picked in an RGB node, a colour under an occlusion map, a tinted texture, a colour made by nodes
+(baked), an occlusion map on the glTF Occlusion socket or on the other side of its multiply -- and read every
+export back; then link one of them, as a model does, and read what the panel says of it.
+
+usage: blender -b --factory-startup --python tools/blender_scripts/test_material_library_addon.py -- \
+           [<scratch folder>]
+Prints "ADDON TEST OK" and exits 0, or the failure and exits 1. The project is only read: the add-on is pointed at
+a copy of the few files it needs, in the scratch folder, and nothing is installed into Blender's own folders.
+"""
+import json
+import os
+import pathlib
+import shutil
+import sys
+import tempfile
+import traceback
+
+import bpy
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = os.path.abspath(os.path.join(HERE, "..", ".."))
+ADDON = "dyingstar_material_library"
+MATERIALS = ("assets", "_universe", "_shared", "materials")
+SIZE = 64  # a multiple of 4, as the library's rules ask
+
+
+def _scratch_project(scratch):
+    """A copy of what the add-on reads from the project: the shared rules and the tag vocabulary."""
+    root = os.path.join(scratch, "project")
+    shutil.rmtree(root, ignore_errors=True)
+    os.makedirs(os.path.join(root, *MATERIALS))
+    os.makedirs(os.path.join(root, "tools", "schema"))
+    shutil.copy(os.path.join(PROJECT, "tools", "map_rules.py"), os.path.join(root, "tools"))
+    shutil.copy(os.path.join(PROJECT, "tools", "schema", "tags.json"), os.path.join(root, "tools", "schema"))
+    return root
+
+
+def _image(name, colour):
+    """A map with something in it (a uniform one is reported as carrying nothing), with no file behind it."""
+    image = bpy.data.images.new(name, SIZE, SIZE, alpha=False)
+    # The colour space first: changing it afterwards regenerates the image, blank.
+    image.colorspace_settings.name = "sRGB" if colour else "Non-Color"
+    pixels = np.ones((SIZE * SIZE, 4), dtype=np.float32)
+    pixels[:, :3] = np.random.default_rng(len(name)).random((SIZE * SIZE, 3), dtype=np.float32)
+    image.pixels.foreach_set(pixels.ravel())
+    return image
+
+
+def _material(obj, name):
+    """A new material on the object, with its Principled BSDF; the fields an export asks for are filled in."""
+    material = bpy.data.materials.new(name)
+    material.use_nodes = True
+    obj.active_material = material
+    material.dyingstar.display_name = name
+    material.dyingstar.author = "tester"
+    material.dyingstar.tags.add().name = "metal"
+    principled = next(n for n in material.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    return material, material.node_tree, principled
+
+
+def _texture(tree, image):
+    node = tree.nodes.new("ShaderNodeTexImage")
+    node.image = image
+    return node
+
+
+def _multiply(tree):
+    """A Mix node that multiplies its two colours in full."""
+    node = tree.nodes.new("ShaderNodeMix")
+    node.data_type = "RGBA"
+    node.blend_type = "MULTIPLY"
+    node.inputs["Factor"].default_value = 1.0
+    return node
+
+
+def _gltf_occlusion(tree):
+    """The Occlusion socket of a new "glTF Material Output" group node, as the glTF exporter's panel creates it."""
+    group = bpy.data.node_groups.new("glTF Material Output", "ShaderNodeTree")
+    group.interface.new_socket("Occlusion", in_out="INPUT", socket_type="NodeSocketFloat")
+    node = tree.nodes.new("ShaderNodeGroup")
+    node.node_tree = group
+    return node.inputs["Occlusion"]
+
+
+def _export(name):
+    """Publish the active material and return (its manifest, its folder's file names)."""
+    assert bpy.ops.dyingstar.export_material() == {"FINISHED"}, "export %s" % name
+    folder = os.path.join(_export.materials_dir, name)
+    with open(os.path.join(folder, "material.json"), encoding="utf-8") as handle:
+        return json.load(handle), sorted(os.listdir(folder))
+
+
+def _srgb_to_linear(values):
+    return np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
+
+
+def _linear_to_srgb(values):
+    return np.where(values <= 0.0031308, values * 12.92, 1.055 * values ** (1.0 / 2.4) - 0.055)
+
+
+def _pixels(image):
+    """The image's stored values, one row per pixel, RGB."""
+    values = np.empty(image.size[0] * image.size[1] * 4, dtype=np.float32)
+    image.pixels.foreach_get(values)
+    return values.reshape(-1, 4)[:, :3]
+
+
+def _published(name, role):
+    """The pixels of a map as it sits in the library."""
+    image = bpy.data.images.load(os.path.join(_export.materials_dir, name, "tex_%s_%s.png" % (name[4:], role)))
+    values = _pixels(image)
+    bpy.data.images.remove(image)
+    return values
+
+
+def _borrowed_nothing(tree, node_count):
+    """A bake gives back all it took: the nodes, the scene's engine, its own images and square."""
+    assert len(tree.nodes) == node_count, "the bake left nodes in the artist's tree"
+    assert bpy.context.scene.render.engine != "CYCLES", "the bake left the scene on Cycles"
+    assert not [image.name for image in bpy.data.images if image.name.startswith("ds_")], "baked images left"
+    assert not [found.name for found in bpy.data.objects if found.name.startswith("ds_")], "bake square left"
+
+
+def _round_trip(manifest, extractor, builder):
+    """The published material, rebuilt as the Asset Browser library builds it, reads back the same."""
+    folder = pathlib.Path(_export.materials_dir, manifest["id"])
+    rebuilt = builder.build_material(manifest, folder)
+    result = extractor.extract(rebuilt)
+    assert sorted(result.images) == sorted(manifest["maps"]), "%s: maps read back %s" % (
+        manifest["id"], sorted(result.images))
+    for value in ("roughness", "metallic"):
+        if value in manifest:
+            assert abs(getattr(result, value) - manifest[value]) < 1e-3, "%s: %s read back %s, published %s" % (
+                manifest["id"], value, getattr(result, value), manifest[value])
+    expected = manifest.get("albedo_color")
+    if expected is not None:
+        assert result.albedo_color is not None and np.allclose(result.albedo_color, expected, atol=1e-3), \
+            "%s: colour read back %s, published %s" % (manifest["id"], result.albedo_color, expected)
+    bpy.data.materials.remove(rebuilt)
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    scratch = os.path.abspath(argv[0]) if argv else tempfile.mkdtemp(prefix="ds_material_library_")
+    root = _scratch_project(scratch)
+    _export.materials_dir = os.path.join(root, *MATERIALS)
+
+    # The repository's copy, first on the path: an older one installed in Blender must not be the one tested.
+    sys.path.insert(0, os.path.join(HERE, "addons"))
+    sys.path.insert(0, os.path.join(PROJECT, "tools"))
+    import addon_utils
+    assert addon_utils.enable(ADDON, default_set=True) is not None, "enable the add-on"
+    bpy.context.preferences.addons[ADDON].preferences.repository_root = root
+    import dyingstar_material_library.map_extractor as extractor  # noqa: E402
+    import material_builder as builder  # noqa: E402  (tools/material_builder.py: the library's own builder)
+    assert os.path.normcase(extractor.__file__).startswith(os.path.normcase(HERE)), extractor.__file__
+
+    obj = bpy.data.objects.new("probe", bpy.data.meshes.new("probe"))
+    bpy.context.scene.collection.objects.link(obj)
+    bpy.context.view_layer.objects.active = obj
+    bpy.context.scene.render.engine = "BLENDER_WORKBENCH"  # not the one a bake borrows
+
+    # 1. A plain colour and nothing else: no map at all.
+    name = "mat_metal_plain_grey"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.2, 0.2, 0.2, 1.0)
+    assert bpy.ops.dyingstar.detect_material_maps() == {"FINISHED"}, "a material with no map is detected"
+    manifest, files = _export(name)
+    assert manifest["maps"] == {}, manifest["maps"]
+    assert np.allclose(manifest["albedo_color"], [0.4845, 0.4845, 0.4845], atol=1e-3), manifest["albedo_color"]
+    assert "alpha" not in manifest
+    assert files == ["material.json", "preview.jpg"], files
+    _round_trip(manifest, extractor, builder)
+
+    # 2. An albedo and nothing else: no normal map.
+    name = "mat_metal_albedo_only"
+    material, tree, principled = _material(obj, name)
+    tree.links.new(_texture(tree, _image("albedo", True)).outputs["Color"], principled.inputs["Base Color"])
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"albedo": "tex_metal_albedo_only_albedo.png"}, manifest["maps"]
+    assert "albedo_color" not in manifest
+    assert files == ["material.json", "preview.jpg", "tex_metal_albedo_only_albedo.png"], files
+    _round_trip(manifest, extractor, builder)
+
+    # 3. A normal map and a plain colour: no albedo.
+    name = "mat_metal_normal_only"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (1.0, 0.0, 0.0, 1.0)
+    normal_map = tree.nodes.new("ShaderNodeNormalMap")
+    tree.links.new(_texture(tree, _image("normal", False)).outputs["Color"], normal_map.inputs["Color"])
+    tree.links.new(normal_map.outputs["Normal"], principled.inputs["Normal"])
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"normal": "tex_metal_normal_only_normal.png"}, manifest["maps"]
+    assert manifest["albedo_color"] == [1.0, 0.0, 0.0], manifest["albedo_color"]
+    assert "preview.jpg" in files, "a plain colour has its swatch for a preview"
+    _round_trip(manifest, extractor, builder)
+
+    # 4. The colour picked in an RGB node: still a plain colour.
+    name = "mat_metal_rgb_node"
+    material, tree, principled = _material(obj, name)
+    rgb = tree.nodes.new("ShaderNodeRGB")
+    rgb.outputs[0].default_value = (0.0, 1.0, 0.0, 1.0)
+    tree.links.new(rgb.outputs[0], principled.inputs["Base Color"])
+    manifest, files = _export(name)
+    assert manifest["maps"] == {} and manifest["albedo_color"] == [0.0, 1.0, 0.0], manifest
+    _round_trip(manifest, extractor, builder)
+
+    # 5. A plain colour under an occlusion map.
+    name = "mat_metal_colour_ao"
+    material, tree, principled = _material(obj, name)
+    mix = tree.nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    mix.blend_type = "MULTIPLY"
+    mix.inputs["A"].default_value = (0.0, 0.0, 1.0, 1.0)
+    tree.links.new(_texture(tree, _image("occlusion", False)).outputs["Color"], mix.inputs["B"])
+    tree.links.new(mix.outputs["Result"], principled.inputs["Base Color"])
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"ao": "tex_metal_colour_ao_ao.png"}, manifest["maps"]
+    assert manifest["albedo_color"] == [0.0, 0.0, 1.0], manifest["albedo_color"]
+    _round_trip(manifest, extractor, builder)
+
+    # 6. A base colour made by a node the manifest cannot say (a Color Ramp) is baked; this one gives the same
+    # colour everywhere, so it is published as the plain colour it is, with no map.
+    name = "mat_metal_colour_ramp"
+    material, tree, principled = _material(obj, name)
+    ramp = tree.nodes.new("ShaderNodeValToRGB")
+    tree.links.new(ramp.outputs["Color"], principled.inputs["Base Color"])
+    assert "albedo" in extractor.extract(material).bake, "the ramp is left to the baker"
+    node_count = len(tree.nodes)
+    manifest, files = _export(name)
+    assert manifest["maps"] == {}, manifest["maps"]
+    assert np.allclose(manifest["albedo_color"], [0.7354] * 3, atol=5e-3), manifest["albedo_color"]
+    _borrowed_nothing(tree, node_count)
+    _round_trip(manifest, extractor, builder)
+
+    # 7. A texture multiplied by a flat colour is a tint: the albedo and albedo_color.
+    name = "mat_metal_tinted"
+    material, tree, principled = _material(obj, name)
+    tint = _multiply(tree)
+    tree.links.new(_texture(tree, _image("grey_albedo", True)).outputs["Color"], tint.inputs["A"])
+    tint.inputs["B"].default_value = (1.0, 0.5, 0.25, 1.0)
+    tree.links.new(tint.outputs["Result"], principled.inputs["Base Color"])
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"albedo": "tex_metal_tinted_albedo.png"}, manifest["maps"]
+    assert np.allclose(manifest["albedo_color"], [1.0, 0.7354, 0.5371], atol=2e-3), manifest["albedo_color"]
+    _round_trip(manifest, extractor, builder)
+
+    # 8. The same tinted texture under an occlusion map.
+    name = "mat_metal_tinted_ao"
+    material, tree, principled = _material(obj, name)
+    tint = _multiply(tree)
+    tree.links.new(_texture(tree, _image("grey_albedo_2", True)).outputs["Color"], tint.inputs["A"])
+    tint.inputs["B"].default_value = (0.25, 0.5, 1.0, 1.0)
+    shade = _multiply(tree)
+    tree.links.new(tint.outputs["Result"], shade.inputs["A"])
+    tree.links.new(_texture(tree, _image("occlusion_2", False)).outputs["Color"], shade.inputs["B"])
+    tree.links.new(shade.outputs["Result"], principled.inputs["Base Color"])
+    manifest, files = _export(name)
+    assert sorted(manifest["maps"]) == ["albedo", "ao"], manifest["maps"]
+    assert np.allclose(manifest["albedo_color"], [0.5371, 0.7354, 1.0], atol=2e-3), manifest["albedo_color"]
+    _round_trip(manifest, extractor, builder)
+
+    # 9. A colour laid over the texture any other way is not a tint the manifest can say: the result is baked
+    # into the albedo, which then holds what the artist saw.
+    name = "mat_metal_half_mixed"
+    material, tree, principled = _material(obj, name)
+    blend = _multiply(tree)
+    blend.inputs["Factor"].default_value = 0.5
+    tree.links.new(_texture(tree, _image("grey_albedo_3", True)).outputs["Color"], blend.inputs["A"])
+    blend.inputs["B"].default_value = (1.0, 0.0, 0.0, 1.0)
+    tree.links.new(blend.outputs["Result"], principled.inputs["Base Color"])
+    source = _pixels(bpy.data.images["grey_albedo_3"])
+    manifest, files = _export(name)
+    assert "albedo_color" not in manifest and sorted(manifest["maps"]) == ["albedo"], manifest
+    # Multiply at Factor 0.5 by pure red: red untouched, green and blue halved, in linear light.
+    expected = _linear_to_srgb(_srgb_to_linear(source) * np.array([1.0, 0.5, 0.5])).mean(axis=0)
+    baked = _published(name, "albedo").mean(axis=0)
+    assert np.allclose(baked, expected, atol=0.02), "baked %s, expected %s" % (baked, expected)
+    _round_trip(manifest, extractor, builder)
+
+    # 9a. Two images blended by a factor are a layered colour, not an albedo and its occlusion: baked into one.
+    name = "mat_metal_layered"
+    material, tree, principled = _material(obj, name)
+    layers = _multiply(tree)
+    layers.blend_type = "MIX"
+    layers.inputs["Factor"].default_value = 0.5
+    tree.links.new(_texture(tree, _image("paint", True)).outputs["Color"], layers.inputs["A"])
+    tree.links.new(_texture(tree, _image("bare_metal", True)).outputs["Color"], layers.inputs["B"])
+    tree.links.new(layers.outputs["Result"], principled.inputs["Base Color"])
+    assert "albedo" in extractor.extract(material).bake, "the blend is left to the baker"
+    manifest, files = _export(name)
+    assert sorted(manifest["maps"]) == ["albedo"], "the second image is not taken for an occlusion map"
+    expected = (0.5 * (_srgb_to_linear(_pixels(bpy.data.images["paint"]))
+                       + _srgb_to_linear(_pixels(bpy.data.images["bare_metal"])))).mean(axis=0)
+    baked = _srgb_to_linear(_published(name, "albedo")).mean(axis=0)
+    assert np.allclose(baked, expected, atol=0.02), "baked %s, expected %s" % (baked, expected)
+
+    # 9c. Worn paint as an artist wires it: a mask picks between two paints, an occlusion map is multiplied over
+    # the result, the roughness map goes through a contrast node and the metalness comes from a channel. None of
+    # it is an image the tree holds: each is baked, and what is the same everywhere comes out as a number.
+    name = "mat_metal_painted_worn"
+    material, tree, principled = _material(obj, name)
+    mapping = tree.nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (0.5, 0.5, 1.0)  # a 2 m tile: must not end up in the baked image
+    mask = _texture(tree, _image("wear_mask", False))
+    tree.links.new(mapping.outputs["Vector"], mask.inputs["Vector"])
+    paints = _multiply(tree)
+    paints.blend_type = "MIX"
+    paints.inputs["A"].default_value = (0.8, 0.4, 0.0, 1.0)
+    paints.inputs["B"].default_value = (0.2, 0.2, 0.2, 1.0)
+    tree.links.new(mask.outputs["Color"], paints.inputs["Factor"])
+    shade = _multiply(tree)
+    tree.links.new(_texture(tree, _image("occlusion_3", False)).outputs["Color"], shade.inputs["A"])
+    tree.links.new(paints.outputs["Result"], shade.inputs["B"])
+    tree.links.new(shade.outputs["Result"], principled.inputs["Base Color"])
+    contrast = tree.nodes.new("ShaderNodeBrightContrast")
+    contrast.inputs["Bright"].default_value = 0.1
+    tree.links.new(_texture(tree, _image("roughness_2", False)).outputs["Color"], contrast.inputs["Color"])
+    tree.links.new(contrast.outputs["Color"], principled.inputs["Roughness"])
+    ranged = tree.nodes.new("ShaderNodeMapRange")
+    tree.links.new(mask.outputs["Alpha"], ranged.inputs["Value"])  # the mask is opaque: 1 everywhere
+    tree.links.new(ranged.outputs["Result"], principled.inputs["Metallic"])
+    found = extractor.extract(material)
+    assert sorted(found.bake) == ["albedo", "metallic", "roughness"] and not found.images, (found.bake, found.images)
+    node_count = len(tree.nodes)
+    manifest, files = _export(name)
+    assert sorted(manifest["maps"]) == ["albedo", "roughness"], manifest["maps"]
+    assert abs(manifest["metallic"] - 1.0) < 1e-3, "a metalness that is the same everywhere is a number"
+    assert tuple(mapping.inputs["Scale"].default_value) == (0.5, 0.5, 1.0), "the tile size is given back"
+    _borrowed_nothing(tree, node_count)
+    baked = _srgb_to_linear(_published(name, "albedo")).mean(axis=0)
+    assert baked[0] > baked[2] + 0.02, "the orange paint shows in the baked albedo: %s" % baked
+    assert abs(_published(name, "roughness").mean() - (_pixels(bpy.data.images["roughness_2"]).mean() + 0.1)) < 0.05
+    _round_trip(manifest, extractor, builder)
+
+    # 9i. Relief made by nodes is baked into the normal map: here a Bump node on a procedural texture, with no
+    # image anywhere, at the size chosen in the panel.
+    name = "mat_metal_grainy_paint"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.5, 0.0, 0.0, 1.0)
+    grain = tree.nodes.new("ShaderNodeTexNoise")
+    grain.inputs["Scale"].default_value = 40.0
+    bump = tree.nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.5
+    bump.inputs["Distance"].default_value = 0.005
+    tree.links.new(grain.outputs[0], bump.inputs["Height"])
+    tree.links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+    found = extractor.extract(material)
+    assert sorted(found.bake) == ["normal"] and not found.images, (found.bake, found.images)
+    material.dyingstar.bake_size = "512"
+    node_count = len(tree.nodes)
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"normal": "tex_metal_grainy_paint_normal.png"}, manifest["maps"]
+    _borrowed_nothing(tree, node_count)
+    relief = _published(name, "normal")
+    assert len(relief) == 512 * 512, "baked at the size chosen in the panel, not %d pixels" % len(relief)
+    assert relief[:, 2].min() > 0.5, "a tangent-space normal map points out of the surface"
+    assert abs(relief[:, 0].mean() - 0.5) < 0.02 and relief[:, 0].std() > 0.01, "and holds the grain"
+    _round_trip(manifest, extractor, builder)
+
+    # 9j. A height map bumped the way the library's own builder wires it (a Bump node left as it comes) is still a
+    # height map; with a strength set by hand it is relief only a bake can say. The Material Output's
+    # Displacement is not read: a normal bake does not see it.
+    name = "mat_metal_height_mapped"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1.0)
+    bump = tree.nodes.new("ShaderNodeBump")
+    tree.links.new(_texture(tree, _image("height_map", False)).outputs["Color"], bump.inputs["Height"])
+    tree.links.new(bump.outputs["Normal"], principled.inputs["Normal"])
+    found = extractor.extract(material)
+    assert sorted(found.images) == ["height"] and not found.bake, (found.images, found.bake)
+    displacement = tree.nodes.new("ShaderNodeDisplacement")
+    tree.links.new(_texture(tree, _image("emboss_height", False)).outputs["Color"], displacement.inputs["Height"])
+    output = next(node for node in tree.nodes if node.bl_idname == "ShaderNodeOutputMaterial")
+    tree.links.new(displacement.outputs["Displacement"], output.inputs["Displacement"])
+    assert not extractor.extract(material).bake, "the Displacement output asks for no bake"
+    bump.inputs["Strength"].default_value = 0.3
+    assert sorted(extractor.extract(material).bake) == ["normal"], "a strength set by hand is node work"
+
+    # 9k. A node that looks around the surface (Ambient Occlusion, Bevel) finds the bake's square alone: a wall of
+    # the artist's scene standing across the tile leaves no shadow in the published map.
+    name = "mat_metal_occluded_paint"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.5, 0.5, 0.5, 1.0)
+    occlusion = tree.nodes.new("ShaderNodeAmbientOcclusion")
+    tree.links.new(occlusion.outputs["AO"], principled.inputs["Roughness"])
+    mesh = bpy.data.meshes.new("wall")
+    mesh.from_pydata([(0.5, 0, 0), (0.5, 1, 0), (0.5, 1, 1), (0.5, 0, 1)], [], [(0, 1, 2, 3)])
+    wall = bpy.data.objects.new("wall", mesh)
+    bpy.context.scene.collection.objects.link(wall)
+    hidden = bpy.data.objects.new("hidden_wall", mesh)
+    hidden.hide_render = True
+    bpy.context.scene.collection.objects.link(hidden)
+    manifest, files = _export(name)
+    if "roughness" in manifest["maps"]:
+        # A ray may still graze the square's own diagonal here and there: the wall is what must not show.
+        rough = _published(name, "roughness")
+        side = int(round(len(rough) ** 0.5))
+        band = rough[:, 0].reshape(side, side)[:, int(side * 0.4):int(side * 0.6)]
+        assert band.mean() > 0.99, "the wall of the scene shaded the baked map: %.3f" % band.mean()
+    else:
+        assert abs(manifest["roughness"] - 1.0) < 0.01, manifest["roughness"]
+    assert not wall.hide_render and hidden.hide_render, "the scene's objects are rendered as they were"
+    bpy.data.objects.remove(wall)
+    bpy.data.objects.remove(hidden)
+    bpy.data.meshes.remove(mesh)
+
+    # 9b. The roughness and metallic set by hand travel as numbers; under a map, the map does.
+    name = "mat_glass_screen_off"
+    material, tree, principled = _material(obj, name)
+    principled.inputs["Base Color"].default_value = (0.01, 0.01, 0.012, 1.0)
+    principled.inputs["Roughness"].default_value = 0.077
+    principled.inputs["Metallic"].default_value = 0.25
+    manifest, files = _export(name)
+    assert abs(manifest["roughness"] - 0.077) < 1e-4 and abs(manifest["metallic"] - 0.25) < 1e-4, manifest
+    assert manifest["maps"] == {}, manifest["maps"]
+    _round_trip(manifest, extractor, builder)
+    name = "mat_metal_rough_mapped"
+    material, tree, principled = _material(obj, name)
+    tree.links.new(_texture(tree, _image("roughness_map", False)).outputs["Color"], principled.inputs["Roughness"])
+    manifest, files = _export(name)
+    assert "roughness" not in manifest and "roughness" in manifest["maps"], manifest
+    assert manifest["metallic"] == 0.0, "the other one is still a value"
+    _round_trip(manifest, extractor, builder)
+
+    # 9d. The Principled BSDF has no occlusion input: the map is also read from the Occlusion socket of the glTF
+    # exporter's group node, which is where Blender has artists plug it.
+    name = "mat_metal_gltf_ao"
+    material, tree, principled = _material(obj, name)
+    tree.links.new(_texture(tree, _image("panel_albedo", True)).outputs["Color"], principled.inputs["Base Color"])
+    shading = _image("panel_shading", False)
+    tree.links.new(_texture(tree, shading).outputs["Color"], _gltf_occlusion(tree))
+    found = extractor.extract(material)
+    assert found.images.get("ao") == shading and not found.warnings, (found.images, found.warnings)
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"albedo": "tex_metal_gltf_ao_albedo.png", "ao": "tex_metal_gltf_ao_ao.png"}, \
+        manifest["maps"]
+    assert np.allclose(_published(name, "ao"), _pixels(shading), atol=0.01), "the ao map is the image plugged in"
+    _round_trip(manifest, extractor, builder)
+
+    # 9e. A packed ORM usually feeds that socket from its red channel: one orm map, not an ao beside it. The group
+    # is a second copy, named as an appended material brings it.
+    name = "mat_metal_gltf_orm"
+    material, tree, principled = _material(obj, name)
+    packed = _image("panel_packed", False)
+    split = tree.nodes.new("ShaderNodeSeparateColor")
+    tree.links.new(_texture(tree, packed).outputs["Color"], split.inputs["Color"])
+    tree.links.new(split.outputs["Green"], principled.inputs["Roughness"])
+    tree.links.new(split.outputs["Blue"], principled.inputs["Metallic"])
+    occlusion_socket = _gltf_occlusion(tree)
+    assert occlusion_socket.node.node_tree.name != "glTF Material Output", "a copy of the group, with a suffix"
+    tree.links.new(split.outputs["Red"], occlusion_socket)
+    found = extractor.extract(material)
+    assert found.images == {"orm": packed} and not found.warnings, (found.images, found.warnings)
+    manifest, files = _export(name)
+    assert manifest["maps"] == {"orm": "tex_metal_gltf_orm_orm.png"}, manifest["maps"]
+    _round_trip(manifest, extractor, builder)
+    # Godot reads the occlusion from red: another channel is not published as an ao map, and said.
+    tree.links.new(split.outputs["Green"], occlusion_socket)
+    found = extractor.extract(material)
+    assert "ao" not in found.images and any("Green channel" in warning for warning in found.warnings), found.warnings
+
+    # 9f. A multiply shows the same whichever side the occlusion is on: with it in A and the albedo in B, the
+    # image read as data is the occlusion, not the albedo.
+    name = "mat_metal_swapped_ao"
+    material, tree, principled = _material(obj, name)
+    colour, shading = _image("hull_albedo", True), _image("hull_shading", False)
+    shade = _multiply(tree)
+    shading_node = _texture(tree, shading)
+    tree.links.new(shading_node.outputs["Color"], shade.inputs["A"])
+    tree.links.new(_texture(tree, colour).outputs["Color"], shade.inputs["B"])
+    tree.links.new(shade.outputs["Result"], principled.inputs["Base Color"])
+    found = extractor.extract(material)
+    assert found.images == {"albedo": colour, "ao": shading} and not found.bake, (found.images, found.bake)
+    manifest, files = _export(name)
+    assert sorted(manifest["maps"]) == ["albedo", "ao"], manifest["maps"]
+    assert np.allclose(_published(name, "ao"), _pixels(shading), atol=0.01), "the occlusion is not the albedo"
+    _round_trip(manifest, extractor, builder)
+    # Both left as colour, as images come when dropped into Blender: the node's name tells them apart.
+    shading.colorspace_settings.name = "sRGB"
+    assert extractor.extract(material).images == {"albedo": shading, "ao": colour}, "nothing says: A is the colour"
+    shading_node.label = "Hull_AmbientOcclusion"
+    assert extractor.extract(material).images == {"albedo": colour, "ao": shading}, "named, it is the occlusion"
+    # The same occlusion in A over a flat colour in B is not a tinted albedo.
+    tree.links.remove(shade.inputs["B"].links[0])
+    shade.inputs["B"].default_value = (0.0, 0.0, 1.0, 1.0)
+    found = extractor.extract(material)
+    assert found.images == {"ao": shading} and found.albedo_color == (0.0, 0.0, 1.0), (found.images, found.albedo_color)
+
+    # 9g. Packing into an ORM puts the red channel where the occlusion was, on whichever side: the albedo stays.
+    name = "mat_metal_swapped_packed"
+    material, tree, principled = _material(obj, name)
+    colour, shading = _image("deck_albedo", True), _image("deck_shading", False)
+    shade = _multiply(tree)
+    tree.links.new(_texture(tree, shading).outputs["Color"], shade.inputs["A"])
+    tree.links.new(_texture(tree, colour).outputs["Color"], shade.inputs["B"])
+    tree.links.new(shade.outputs["Result"], principled.inputs["Base Color"])
+    for role, input_name in (("roughness", "Roughness"), ("metallic", "Metallic")):
+        tree.links.new(_texture(tree, _image("deck_" + role, False)).outputs["Color"], principled.inputs[input_name])
+    import dyingstar_material_library.orm_packer as packer  # noqa: E402
+    packed = packer.pack(material, extractor.extract(material).images,
+                         pathlib.Path(scratch, "sources", name, "tex_metal_swapped_packed_orm.png"))
+    found = extractor.extract(material)
+    assert found.images == {"albedo": colour, "orm": packed} and not found.warnings, (found.images, found.warnings)
+
+    # 9h. An image called an occlusion map that feeds nothing the export reads is named, not dropped in silence;
+    # so is one caught in node work that is baked into the albedo (9c).
+    name = "mat_metal_stray_ao"
+    material, tree, principled = _material(obj, name)
+    tree.links.new(_texture(tree, _image("crate_albedo", True)).outputs["Color"], principled.inputs["Base Color"])
+    _texture(tree, _image("Crate_AO", False))
+    _texture(tree, _image("chaos", False))  # "ao" inside a word: not an occlusion map
+    warnings = extractor.extract(material).warnings
+    assert len(warnings) == 1 and "'Crate_AO' found but not wired" in warnings[0], warnings
+    manifest, files = _export(name)
+    assert sorted(manifest["maps"]) == ["albedo"], manifest["maps"]
+    warnings = extractor.extract(bpy.data.materials["mat_metal_painted_worn"]).warnings
+    assert len(warnings) == 1 and "'occlusion_3'" in warnings[0] and "goes into the albedo" in warnings[0], warnings
+
+    # 10. A material linked from the library is read-only: the panel shows what the library says of it,
+    # and the buttons that would write to it are off.
+    import dyingstar_material_library.ui as panel  # noqa: E402
+    library_file = os.path.join(scratch, "library.blend")
+    # The library file is generated without the add-on: its materials hold none of the panel's fields.
+    published = bpy.data.materials["mat_metal_plain_grey"]
+    published.dyingstar.display_name = ""
+    published.dyingstar.author = ""
+    published.dyingstar.tags.clear()
+    bpy.data.libraries.write(library_file, {published})
+    with bpy.data.libraries.load(library_file, link=True) as (source, target):
+        target.materials = ["mat_metal_plain_grey"]
+    linked = target.materials[0]
+    assert linked.library is not None, "linked, not appended"
+    obj.active_material = linked
+    rows = dict(panel.linked_summary(linked))
+    assert rows["Display Name"] == "mat_metal_plain_grey" and rows["Author"] == "tester", rows
+    assert rows["Tags"] == "metal" and rows["License"] == "AGPL-3.0" and rows["Tile size"] == "1 m x 1 m", rows
+    assert linked.dyingstar.display_name == "", "its own fields are empty, and cannot be filled"
+    for operator in (bpy.ops.dyingstar.export_material, bpy.ops.dyingstar.detect_material_maps,
+                     bpy.ops.dyingstar.load_material_from_library, bpy.ops.dyingstar.add_material_tag):
+        assert not operator.poll(), "%s is off on a linked material" % operator.idname()
+    obj.active_material = bpy.data.materials.new("mat_metal_local")
+    assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
+
+    print("ADDON TEST OK (%s)" % scratch)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:  # noqa: BLE001 - every failure is a failed test
+        traceback.print_exc()
+        sys.exit(1)
+    sys.exit(0)

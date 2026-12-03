@@ -20,20 +20,29 @@ extends Node
 ## Several planets: --planet=tarsis_3,tarsis_8. Without --planet, every
 ## planet scene whose modifier pack carries a profiled line.
 ## --fetchers=N sets the parallel tile downloads (default 8).
+## --tile-channel=CHANNEL reads that channel (StreamChannel) — unstable right after an export.
+## --log=PATH writes the progress there instead of user://grade_bake.log (the QGIS plugin's
+## « Recuire les profils des lignes » follows it).
+## --no-publish leaves the bake local: the caller publishes it (the QGIS plugin, from its own
+## export folder).
 
-const SCENES_DIR := "res://scenes/systems"
+const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
+const SCENES_DIR := HeadlessPlanet.SCENES_DIR
 
 var _fetchers := 8
 ## stdout is buffered through the observability bridge: progress goes to
 ## user://grade_bake.log too, flushed line by line.
 var _log: FileAccess = null
+var _log_path := "user://grade_bake.log"
+var _publish_bake := true
 
 
 func _say(t: String) -> void:
 	if _log == null:
-		_log = FileAccess.open("user://grade_bake.log", FileAccess.WRITE)
-	_log.store_line(t)
-	_log.flush()
+		_log = FileAccess.open(_log_path, FileAccess.WRITE)
+	if _log != null:
+		_log.store_line(t)
+		_log.flush()
 	print(t)
 
 
@@ -50,6 +59,10 @@ func _ready() -> void:
 				planets.append(p.strip_edges())
 		elif a.begins_with("--fetchers="):
 			_fetchers = maxi(int(a.trim_prefix("--fetchers=")), 1)
+		elif a.begins_with("--log="):
+			_log_path = a.trim_prefix("--log=")
+		elif a == "--no-publish":
+			_publish_bake = false
 	if planets.is_empty():
 		planets = _all_planets()
 	var failed := 0
@@ -60,18 +73,8 @@ func _ready() -> void:
 	get_tree().quit(1 if failed else 0)
 
 
-## Planet scenes under SCENES_DIR (recursively), by planet name.
 func _planet_scenes() -> Dictionary:
-	var out := {}
-	var dirs: Array[String] = [SCENES_DIR]
-	while not dirs.is_empty():
-		var d: String = dirs.pop_back()
-		for sub in DirAccess.get_directories_at(d):
-			dirs.append(d.path_join(sub))
-		for f in DirAccess.get_files_at(d):
-			if f.ends_with(".tscn"):
-				out[f.get_basename()] = d.path_join(f)
-	return out
+	return HeadlessPlanet.planet_scenes()
 
 
 func _all_planets() -> PackedStringArray:
@@ -80,35 +83,21 @@ func _all_planets() -> PackedStringArray:
 		var data := _planet_data(name)
 		if data != null and data.chunk_heightmaps_dir != "":
 			data.apply_chunk_manifest()
+			data.connect_tile_service()  # the lines are in the streamed modifiers
 			if data.has_profiled_lines():
 				out.append(name)
 	return out
 
 
-## The planet's own PlanetData, as its scene configures it — read from the
-## PackedScene state, nothing instantiated.
+## The planet's own PlanetData, as its scene configures it (headless_planet.gd).
 func _planet_data(planet: String) -> PlanetData:
-	var path: String = _planet_scenes().get(planet, "")
-	if path == "":
-		return null
-	var ps := load(path) as PackedScene
-	if ps == null:
-		return null
-	var st := ps.get_state()
-	for ni in st.get_node_count():
-		for pi in st.get_node_property_count(ni):
-			if st.get_node_property_name(ni, pi) == &"planet_data":
-				var res: Variant = st.get_node_property_value(ni, pi)
-				if res is PlanetData:
-					return (res as PlanetData).duplicate(true)
-	return null
+	return HeadlessPlanet.planet_data(planet)
 
 
 ## The crack exclusion spheres PlanetTerrain hands the sampler, read from the
-## planet's scene file (PlanetTerrain.crack_exclusion_pois_of_scene).
+## planet's <planet>_poi.json (PlanetTerrain.poi_crack_exclusions).
 func _scene_crack_pois(planet: String) -> Array:
-	var path: String = _planet_scenes().get(planet, "")
-	return PlanetTerrain.crack_exclusion_pois_of_scene(load(path) as PackedScene if path != "" else null)
+	return PlanetTerrain.poi_crack_exclusions(planet)
 
 
 func _bake(planet: String) -> bool:
@@ -121,9 +110,16 @@ func _bake(planet: String) -> bool:
 	# The same preparation as PlanetTerrain.initialize, in the same order.
 	data.apply_chunk_manifest()
 	data.remote_source = RemoteTileSource.for_planet(planet)
+	data.attach_remote_modifiers()
 	if data.remote_source == null:
 		_err("[GradeBake] %s: no tile service — the elevation is not in the repository, "
 				% planet + "configure the service in client.ini")
+		return false
+	if data.remote_modifiers == null:
+		_err("[GradeBake] %s: the tile service serves no modifiers (body %s%s) on channel %s — "
+				% [planet, planet, RemoteModifierPack.SUFFIX, StreamChannel.configured_name()]
+				+ "publish the linked terrainmodifier.pack first (publish_tiles.py), then bake "
+				+ "with --tile-channel=unstable")
 		return false
 	# Compute, never read back an older bake while doing so.
 	data._grade_bake_tried = true
@@ -131,7 +127,6 @@ func _bake(planet: String) -> bool:
 	# The crack network spares the POI spheres: set them as PlanetTerrain
 	# does, BEFORE the crossings are walked (bridge_bake_key holds them).
 	data.set_crack_exclusions(_scene_crack_pois(planet))
-	data.ensure_queries_loaded()
 	data.warm_mountains()
 	data.warm_fumaroles()
 	data.has_lava()
@@ -219,145 +214,106 @@ func _bake(planet: String) -> bool:
 		_err("[GradeBake] %s: cannot write %s (%s)" % [planet, data.grade_bake_path(), error_string(err)])
 		return false
 	var size := FileAccess.get_file_as_bytes(data.grade_bake_path()).size()
+	# Read back THIS file, not the published bake the game would fetch.
+	data.grade_bake_local_path = data.grade_bake_path()
 	data._grade_bake_doc_read = false
 	data._grade_bake_doc = {}
 	data._grade_bake_tried = false
 	data._grade_baked.clear()
 	data._bridge_bake_checked = false
 	data._bridge_baked = {}
+	# As before any warm-up: planned already, the regions' crossings would be taken for a
+	# stale bake's (PlanetData._merge_line_crossings) and none read back.
+	data._bridge_plans_built = false
+	# Every region merged back must give the very tables computed above, knot for knot: the game
+	# reads a region at a time, and a stretch missing from all of them would leave a line on the
+	# header's decimated knots for good.
 	var readable := 0
 	for road in baked_lines:
-		if not data._grade_baked_profile(road).is_empty():
-			readable += 1
-	var bridges_read := not data._baked_bridges().is_empty()
+		var back := data._grade_baked_profile(road)
+		var fid := int(road.get("feature_id", -1))
+		var want: Dictionary = profiles.get(fid, {})
+		if back.is_empty():
+			continue
+		if back["knots_along"] != want["knots_along"] or back["knots_z"] != want["knots_z"] \
+				or str(back["segments"]) != str(want["segments"]) or back["seg_lo"] != want["seg_lo"]:
+			_err("[GradeBake] %s: line fid %d read back from its regions differs from the computed one"
+					% [planet, fid])
+			continue
+		readable += 1
+	var back_b := data._baked_bridges()
+	var bridges_read := not back_b.is_empty()
+	if bridges_read and not bridges.is_empty() and (
+			(back_b.get("spans", []) as Array).size() != (bridges["spans"] as Array).size()
+			or (back_b.get("plans", {}) as Dictionary).size() != (bridges["plans"] as Dictionary).size()):
+		_err("[GradeBake] %s: crossings read back from the regions: %d span(s) / %d plan(s), baked %d / %d"
+				% [planet, (back_b.get("spans", []) as Array).size(),
+				(back_b.get("plans", {}) as Dictionary).size(), (bridges["spans"] as Array).size(),
+				(bridges["plans"] as Dictionary).size()])
+		bridges_read = false
 	_say("[GradeBake] %s: %s — %d/%d line(s) baked, crossings %s, %.1f MB, %d s in all"
 			% [planet, data.grade_bake_path(), readable, lines.size(),
 			"baked" if bridges_read else "NOT baked",
 			float(size) / 1048576.0, (Time.get_ticks_msec() - t_start) / 1000])
+	_say_regions(planet, data.grade_bake_path())
 	if data.remote_source != null:
 		data.remote_source.stop()
-	return readable == baked_lines.size() and baked_lines.size() == lines.size() \
+	var complete := readable == baked_lines.size() and baked_lines.size() == lines.size() \
 			and bridges_ok and (bridges.is_empty() or bridges_read)
+	# Only a complete bake goes out; an incomplete one (lines or crossings missing) stays local.
+	if complete and _publish_bake:
+		_publish(data.grade_bake_path())
+	return complete
 
 
-## Download [param tiles] (export level) with _fetchers connections of their
-## own: RemoteTileSource.fetch_now shares one connection per source, so one
-## source per fetcher. Returns how many are on disk afterwards.
+## What a client downloads of the bake at [param path]: the header, and the regions (count,
+## median, largest), before the tile envelope's deflate.
+func _say_regions(planet: String, path: String) -> void:
+	var pack := ModifierPack.new()
+	if not pack.open(path):
+		return
+	var head := pack.read_tile(LineBake.HEADER_NSIDE, LineBake.HEADER_IPIX).size()
+	var sizes: Array[int] = []
+	for r: int in pack.get_tile_ipix(LineBake.REGION_NSIDE):
+		sizes.append(pack.read_tile(LineBake.REGION_NSIDE, r).size())
+	pack.close()
+	sizes.sort()
+	if sizes.is_empty():
+		_say("[GradeBake] %s: header %.1f KiB, no region" % [planet, head / 1024.0])
+		return
+	_say("[GradeBake] %s: header %.1f KiB; %d region(s), median %.1f KiB, largest %.1f KiB (raw)"
+			% [planet, head / 1024.0, sizes.size(), sizes[sizes.size() >> 1] / 1024.0,
+			sizes[-1] / 1024.0])
+
+
+## Hand the fresh bake to the tile service (tools/planettech/publish/publish_remote.py, in the
+## background): the game reads only the published bake (body <planet>.lines). Without a target
+## configured the script says so and nothing is sent.
+func _publish(bake_path: String) -> void:
+	var script := ProjectSettings.globalize_path("res://tools/planettech/publish/publish_remote.py")
+	var out: Array = []
+	OS.execute("python3", [script, ProjectSettings.globalize_path(bake_path), "--background"], out, true)
+	for line: Variant in out:
+		_say("[GradeBake] %s" % str(line).strip_edges())
+
+
+## Download [param tiles] (export level) in parallel (tools/planettech/headless_planet.gd).
+## Returns how many are on disk afterwards.
 func _fetch_parallel(data: PlanetData, tiles: Array) -> int:
-	var base := RemoteTileSource.configured_base_url()
-	var srcs: Array = []
-	for k in _fetchers:
-		var s := RemoteTileSource.new()
-		if s.open_planet(base, data.planet_name):
-			srcs.append(s)
-	if srcs.is_empty():
-		srcs.append(data.remote_source)
-	var ns := data.export_nside
-	var n_src := srcs.size()
-	var task := WorkerThreadPool.add_group_task(func(k: int) -> void:
-		var src: RemoteTileSource = srcs[k]
-		var i := k
-		while i < tiles.size():
-			src.fetch_now(ns, int(tiles[i]))
-			i += n_src,
-		n_src, n_src, true, "grade bake tile fetch")
-	WorkerThreadPool.wait_for_group_task_completion(task)
-	var present := 0
-	for t in tiles:
-		if FileAccess.file_exists(data.remote_source.tile_cache_path(ns, int(t))):
-			present += 1
-	return present
+	return HeadlessPlanet.fetch_parallel(data, tiles, _fetchers)
 
 
-## A tile the service pruned is read on its finest PUBLISHED ancestor
-## (TileResidency.tile_available). The game learns the presence maps and
-## fetches those ancestors on the source's own thread; a tool may block:
-## the maps are read here, on the planet's source (so its presence_of()
-## knows them afterwards), and the ancestors fetched in parallel.
-## Returns how many ancestors were fetched.
+## The published ancestors of the pruned tiles (tools/planettech/headless_planet.gd).
+## Returns how many were fetched.
 func _fetch_ancestors(data: PlanetData, tiles: Array) -> int:
-	var src := data.remote_source
-	var ancestors := {}
-	for t in tiles:
-		var ns := data.export_nside
-		var ip := int(t)
-		while ns >= data.export_nside_min:
-			if src.has_tile(ns, ip):
-				if ns != data.export_nside:
-					ancestors[Vector2i(ns, ip)] = true
-				break
-			ns >>= 1
-			ip >>= 2
-	var keys: Array = ancestors.keys()
-	if keys.is_empty():
-		return 0
-	var base := RemoteTileSource.configured_base_url()
-	var srcs: Array = []
-	for k in _fetchers:
-		var s := RemoteTileSource.new()
-		if s.open_planet(base, data.planet_name):
-			srcs.append(s)
-	if srcs.is_empty():
-		srcs.append(src)
-	var n_src := srcs.size()
-	var task := WorkerThreadPool.add_group_task(func(k: int) -> void:
-		var f: RemoteTileSource = srcs[k]
-		var i := k
-		while i < keys.size():
-			var a: Vector2i = keys[i]
-			f.fetch_now(a.x, a.y)
-			i += n_src,
-		n_src, n_src, true, "grade bake ancestor fetch")
-	WorkerThreadPool.wait_for_group_task_completion(task)
-	return keys.size()
+	return HeadlessPlanet.fetch_ancestors(data, tiles, _fetchers)
 
 
-## Wait until every tile under a line is readable — pruned tiles climb to
-## their finest published ancestor, which the source fetches on its own
-## thread once _grade_tiles_missing has queued it. False when one never can.
+## Wait until every tile under a line is readable (tools/planettech/headless_planet.gd).
+## False when one never can: the line is then not baked.
 func _wait_tiles(data: PlanetData, tiles: Dictionary, fid: int) -> bool:
-	var deadline := Time.get_ticks_msec() + 60000
-	var next_report := 0
-	while true:
-		var state := data._grade_tiles_missing(tiles)
-		var missing := int(state["missing"])
-		if missing == 0:
-			return true
-		if Time.get_ticks_msec() >= next_report:
-			next_report = Time.get_ticks_msec() + 10000
-			var hist := {}
-			for ipix: int in tiles:
-				if data._grade_tile_available(ipix):
-					continue
-				var st := TileResidency.finest_published_ancestor_state(data, ipix, data.export_nside)
-				hist[st] = int(hist.get(st, 0)) + 1
-			var src := data.remote_source
-			for ipix: int in tiles:
-				if data._grade_tile_available(ipix):
-					continue
-				var chain := ""
-				var ns := data.export_nside
-				var ip := ipix
-				while ns >= data.export_nside_min:
-					chain += " n%d/%d:p%d,f%d" % [ns, ip, src.presence_of(ns, ip),
-							int(not data.load_chunk_floats(ip, ns).is_empty())]
-					ns >>= 1
-					ip >>= 2
-				_say("[GradeBake]   first missing tile chain:%s" % chain)
-				break
-			_say("[GradeBake] %s fid %d: waiting for %d tile(s) — states %s — source queue %d, fetched %d, failed %d"
-					% [data.planet_name, fid, missing, str(hist), src._queue.size(),
-					src.stat_fetched, src.stat_failed])
-		if bool(state["hopeless"]):
-			_err("[GradeBake] %s fid %d: %d tile(s) can never be read — line not baked"
-					% [data.planet_name, fid, missing])
-			return false
-		if Time.get_ticks_msec() > deadline:
-			_err("[GradeBake] %s fid %d: %d tile(s) still missing after 60 s — line not baked"
-					% [data.planet_name, fid, missing])
-			return false
-		OS.delay_msec(500)
-	return false
+	return HeadlessPlanet.wait_tiles(data, tiles, "[GradeBake] %s fid %d" % [data.planet_name, fid],
+			_say, func(t: String) -> void: _err(t + " — line not baked"))
 
 
 ## GradeProfile.compute with the stations — the bulk of the work, and

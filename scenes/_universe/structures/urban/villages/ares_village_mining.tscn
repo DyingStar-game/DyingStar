@@ -2,67 +2,754 @@
 
 [ext_resource type="PackedScene" uid="uid://d14u2bcesufk6" path="res://scenes/_universe/structures/buildings/spawn_building.tscn" id="2_n6sqd"]
 [ext_resource type="PackedScene" uid="uid://sn4ohukiewv6" path="res://scenes/_universe/structures/industrial/cargo_depot.tscn" id="3_limx2"]
-[ext_resource type="PackedScene" uid="uid://dduoljfgr6sjn" path="res://scenes/_universe/structures/industrial/mines/mining_depot.tscn" id="4_hnyaj"]
-[ext_resource type="PackedScene" uid="uid://dk07ej5iwa2mg" path="res://scenes/_universe/structures/industrial/garage.tscn" id="4_n6sqd"]
+[ext_resource type="PackedScene" uid="uid://dyoytajqysjhf" path="res://scenes/_universe/structures/buildings/teleporter/teleporter.tscn" id="5_tele"]
+[ext_resource type="PackedScene" uid="uid://d2s14o4v7mrcl" path="res://scenes/_universe/props/containers/crate_container.tscn" id="6_hnyaj"]
+[ext_resource type="PackedScene" uid="uid://uoeedtve2rkg" path="res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn" id="8_80d3s"]
+[ext_resource type="PackedScene" uid="uid://cgf76q1irwpt6" path="res://scenes/_universe/structures/dispenser/food_dispenser.tscn" id="14_wgxie"]
+[ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="43_rdprs"]
+[ext_resource type="Material" uid="uid://c0at27ib77dy6" path="res://assets/_universe/_shared/materials/urban_wire_fence.tres" id="44_opuh6"]
+[ext_resource type="PackedScene" uid="uid://dbgj4o4hffedt" path="res://scenes/_universe/props/containers/container_standard_a_1200x240x240.tscn" id="cont_a"]
+[ext_resource type="PackedScene" uid="uid://nc8eir5a4h68" path="res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn" id="cont_b"]
+[ext_resource type="PackedScene" uid="uid://ddr43a2c4deep" path="res://scenes/_universe/props/containers/container_liquid_1200x240x240.tscn" id="cont_l"]
+[ext_resource type="PackedScene" uid="uid://dbhjkpit6n4ns" path="res://scenes/_universe/props/containers/container_benne_1200x240x240.tscn" id="cont_s"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/mines/shaft/mine_site.tscn" id="mine_shaft"]
+[ext_resource type="PackedScene" uid="uid://qaosfxypu3rx" path="res://scenes/_universe/structures/industrial/mines/mine_portal.tscn" id="mvp_1"]
+[ext_resource type="PackedScene" uid="uid://b0nvj345w1pd6" path="res://scenes/_universe/structures/industrial/mines/spoil_heap.tscn" id="mvp_2"]
+[ext_resource type="PackedScene" uid="uid://c3ma5g7nd8jwu" path="res://scenes/_universe/structures/industrial/mines/crusher.tscn" id="mvp_3"]
+[ext_resource type="PackedScene" uid="uid://h3h1hxblnq5y" path="res://scenes/_universe/structures/industrial/mines/changing_rooms.tscn" id="mvp_4"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/mines/mine_administration.tscn" id="mvp_5"]
+[ext_resource type="PackedScene" uid="uid://chxsg0f7mt2mw" path="res://scenes/_universe/structures/industrial/mines/mine_maintenance.tscn" id="mvp_6"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/guard_post.tscn" id="mvp_7"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/power/transformer_station.tscn" id="mvp_8"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/power/battery_park.tscn" id="mvp_9"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/power/wind_farm.tscn" id="mvp_10"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/commerce/bar.tscn" id="mvp_11"]
+[ext_resource type="PackedScene" uid="uid://8jpuf1fvoiaf" path="res://scenes/_universe/structures/buildings/houses/worker_houses.tscn" id="mvp_12"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/school.tscn" id="mvp_13"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/commerce/canteen.tscn" id="mvp_14"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/town_hall.tscn" id="mvp_15"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/commerce/retail_shop.tscn" id="mvp_16"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/storage/imports_warehouse.tscn" id="mvp_17"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/security_fire_station.tscn" id="mvp_18"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/server_room.tscn" id="mvp_19"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/infirmary.tscn" id="mvp_20"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/municipal_services.tscn" id="mvp_21"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/geology_department.tscn" id="mvp_22"]
+[ext_resource type="PackedScene" uid="uid://gpmf3bwml5up" path="res://scenes/_universe/structures/buildings/houses/dormitory.tscn" id="mvp_23"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/buildings/civic/cemetery.tscn" id="mvp_24"]
+[ext_resource type="PackedScene" uid="uid://dk07ej5iwa2mg" path="res://scenes/_universe/structures/industrial/garage.tscn" id="mvp_25"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/urban/streets/bollard_row_6m.tscn" id="mvp_27"]
+[ext_resource type="Script" uid="uid://d2o64i2a1np4w" path="res://scenes/_universe/structures/urban/streets/road_snap.gd" id="road_snap"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/storage/pad_storage_area.tscn" id="storage_area"]
+[ext_resource type="Script" uid="uid://2ytp4ulqp3u2" path="res://scenes/_universe/structures/urban/streets/village_fence.gd" id="village_fence"]
+[ext_resource type="Script" uid="uid://kckyilp3a68r" path="res://scenes/_universe/structures/urban/streets/village_road.gd" id="village_road"]
+
+[sub_resource type="Curve3D" id="Curve3D_avenue"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -223.172027927694, 0, -28, 0, 0, 0, 0, 0, 0, 316.0770444317709, 0, -28, 0, 0, 0, 0, 0, 0, 325.34187193712836, 0, -31.439593134418878, 0, 0, 0, 0, 0, 0, 382.38295207423084, 0, -90.06647741857795),
+"tilts": PackedFloat64Array(0, 0, 0, 0)
+}
+point_count = 4
+
+[sub_resource type="Curve3D" id="Curve3D_5tf50"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 124.70454948397784, 0, -28, 0, 0, 0, 0, 0, 0, 124.92211174042922, 0, -59.23280126744452, 0, 0, 0, 0, 0, 0, 122.55876123982621, 0, -63.223837490540106, 0, 0, 0, 0, 0, 0, 118.66604434381736, 0, -65.34104074836578, 0, 0, 0, 0, 0, 0, 99.60172363889897, 0, -65.28046362630573, 0, 0, 0, 0, 0, 0, 93.14332346922406, 0, -67.50367713940933, 0, 0, 0, 0, 0, 0, 90.54727522111205, 0, -73.02831453233279, 0, 0, 0, 0, 0, 0, 90.21984752603191, 0, -103.38241666955454, 0, 0, 0, 0, 0, 0, 91.82384197649372, 0, -108.4540826380559, 0, 0, 0, 0, 0, 0, 94.60903385840763, 0, -112.55404945415734, 0, 0, 0, 0, 0, 0, 101.01810198502642, 0, -118.30595862758653, 0, 0, 0, 0, 0, 0, 103.23552277225242, 0, -122.04387680327712, 0, 0, 0, 0, 0, 0, 103.44010473304742, 0, -127.0114458193706, 0, 0, 0, 0, 0, 0, 103.29294554850514, 0, -158.82110960982922, 0, 0, 0, 0, 0, 0, 105.10227489027349, 0, -163.80952490945504, 0, 0, 0, 0, 0, 0, 108.37040341261209, 0, -167.87314458799435, 0, 0, 0, 0, 0, 0, 117.5073472366132, 0, -176.59609814895782, 0, 0, 0, 0, 0, 0, 119.59095646669003, 0, -179.72101156823524, 0, 0, 0, 0, 0, 0, 120.77616684478829, 0, -184.4761339155623, 0, 0, 0, 0, 0, 0, 120.98320494393263, 0, -208.98581212172746),
+"tilts": PackedFloat64Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 20
+
+[sub_resource type="Curve3D" id="Curve3D_fence_east_south"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -85.58031388883101, 0, -21, 0, 0, 0, 0, 0, 0, -85.5, 0, 22),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_FenceNorth"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -228.3, 0, -78.97646490461351, 0, 0, 0, 0, 0, 0, -85.50001017150888, 0, -78.99847304916709),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_FenceSouth"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -229.4, 0, 22, 0, 0, 0, 0, 0, 0, -85.5, 0, 22),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_FenceEastNorth"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -85.5, 0, -79, 0, 0, 0, 0, 0, 0, -85.79309810190728, 0, -35),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_FenceWestNorth"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -228.2999963728025, 0, -78.97646490517252, 0, 0, 0, 0, 0, 0, -228.3, 0, -43.19192308219299),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_FenceWestSouth"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -229.4, 0, -13.003965510154256, 0, 0, 0, 0, 0, 0, -229.4, 0, 22),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_dkjnf"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, 101.85984638663878, 0, -32.11362518695344, 0, 0, 0, 0, 0, 0, 94.08499353078906, 0, -22.20295096233501, 0, 0, 0, 0, 0, 0, 89.03401597009514, 0, -20.037214435575883, 0, 0, 0, 0, 0, 0, 42.36715892489571, 0, -19.827962332134625, 0, 0, 0, 0, 0, 0, 38.213105575638444, 0, -20.648076451695704, 0, 0, 0, 0, 0, 0, 36.06030601179062, 0, -22.698361750598387, 0, 0, 0, 0, 0, 0, 28.75097485142925, -3.944663678470534, -32.11362518695344),
+"tilts": PackedFloat64Array(0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 7
+
+[sub_resource type="Curve3D" id="Curve3D_rdprs"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -0.4757415117019832, 0, -0.14155659457574998, 0, 0, 0, 0, 0, 0, -0.8077217264732326, 0, -23.187000990225815, 0, 0, 0, 0, 0, 0, 1.6267998485159865, 0, -28.634799492620242, 0, 0, 0, 0, 0, 0, 5.942542640542342, 0, -32.50790199828492, 0, 0, 0, 0, 0, 0, 11.696866363244169, 0, -33.83582285736996, 0, 0, 0, 0, 0, 0, 81.57420603973756, 0, -33.834721239855725, 0, 0, 0, 0, 0, 0, 86.44324918971601, 0, -32.506800380770684, 0, 0, 0, 0, 0, 0, 90.64833191015197, 0, -28.633697875105998, 0, 0, 0, 0, 0, 0, 91.09097219651365, 0, -23.12614929004889, 0, 0, 0, 0, 0, 0, 90.75899198174238, 0, -0.14155659457574998),
+"tilts": PackedFloat64Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 10
+
+[sub_resource type="Curve3D" id="Curve3D_opuh6"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -0.0011785984581251796, 0, -0.26042156623421064, 0, 0, 0, 0, 0, 0, -0.33323621143807713, 0, -33.95456450462777),
+"tilts": PackedFloat64Array(0, 0)
+}
+point_count = 2
+
+[sub_resource type="Curve3D" id="Curve3D_qjrlo"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -0.5437456899190494, 0, -5.985756252122968, 0, 0, 0, 0, 0, 0, 0.1528935230837476, 0, 20.290932335510043, 0, 0, 0, 0, 0, 0, -0.890712876015499, 0, 25.508964331006254, 0, 0, 0, 0, 0, 0, -5.2548850904305056, 0, 37.17838133911597, 0, 0, 0, 0, 0, 0, -6.772858034574867, 0, 44.00925958776556, 0, 0, 0, 0, 0, 0, -8.006211051692148, 0, 51.12475776344222, 0, 0, 0, 0, 0, 0, -11.374549872025526, 0, 63.62265158507059, 0, 0, 0, 0, 0, 0, -18.525226384920714, 0, 76.94891235910251, 0, 0, 0, 0, 0, 0, -27.626087401332725, 0, 84.0995888719977, 0, 0, 0, 0, 0, 0, -40.30228667419239, 0, 89.95014238254828, 0, 0, 0, 0, 0, 0, -59.1540702081888, 0, 93.85051138958204, 0, 0, 0, 0, 0, 0, -76.70573073984058, 0, 99.05100339896032, 0, 0, 0, 0, 0, 0, -90.35702226445865, 0, 104.57652615892482, 0, 0, 0, 0, 0, 0, -103.35825228790445, 0, 111.40217192123376, 0, 0, 0, 0, 0, 0, -117.33457456310866, 0, 116.27763318002599, 0, 0, 0, 0, 0, 0, -129.36071233479606, 0, 118.87787918471511, 0, 0, 0, 0, 0, 0, -142.88292969801, 0, 121.98973114086927, 0, 0, 0, 0, 0, 0, -151.6962855170487, 0, 125.18253760725602, 0, 0, 0, 0, 0, 0, -159.37264006386357, 0, 130.05799886604822, 0, 0, 0, 0, 0, 0, -164.31967444458525, 0, 136.81676220057938, 0, 0, 0, 0, 0, 0, -167.38809744371952, 0, 145.5972831605569, 0, 0, 0, 0, 0, 0, -168.047540333195, 0, 155.28132325036339, 0, 0, 0, 0, 0, 0, -167.73189097091205, 0, 161.45690751150013),
+"tilts": PackedFloat64Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 23
+
+[sub_resource type="Curve3D" id="Curve3D_bs5go"]
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0, 0, 0, -1.3089332931031095, 0, 0.06098340905230515, 0, 0, 0, 0, 0, 0, -1.4195936883157714, 0, -51.67827801659531, 0, 0, 0, 0, 0, 0, 1.3684549440992129, 0, -82.83556301474658, 0, 0, 0, 0, 0, 0, 6.568953684820329, 0, -105.26271383410636, 0, 0, 0, 0, 0, 0, 16.96995116626252, 0, -131.26520753771186, 0, 0, 0, 0, 0, 0, 21.845418735688554, 0, -156.61763889872725, 0, 0, 0, 0, 0, 0, 25.095730448639273, 0, -179.36982088938208, 0, 0, 0, 0, 0, 0, 26.39585513381951, 0, -206.99747044946292, 0, 0, 0, 0, 0, 0, 27.04591747640967, 0, -242.75089929192052),
+"tilts": PackedFloat64Array(0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 9
 
 [node name="AresVillageMining" type="Node3D" unique_id=1311035986]
 
 [node name="tarsis_4-1001" parent="." unique_id=1280922415 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(0.9999999999999996, 0, 0, 0, 0.9999999999999998, 0, 0, 0, 1, -6.959769766416777e-05, 5.6486314375638295e-05, 4.433376252814227e-05)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 98.54993, 5.6e-05, -187.5373572914707)
 rows = 2
-cols = 6
+cols = 3
+floors = 3
 
 [node name="tarsis_4-1002" parent="." unique_id=1541481568 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(0.9999999999999996, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 80.55, 0, -187.5374012914707)
 rows = 2
 cols = 6
+floors = 2
 
 [node name="tarsis_4-1003" parent="." unique_id=857607240 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(0.9999999999999996, 0, 0, 0, 1, 0, 0, 0, 1, -36, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 62.55, 0, -187.5374012914707)
 cols = 6
+floors = 2
 
 [node name="tarsis_4-1004" parent="." unique_id=561560078 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(0.9999999999999996, 0, 0, 0, 1, 0, 0, 0, 1, 46, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 144.55, 0, -187.5374012914707)
 rows = 2
 cols = 6
+floors = 2
 
 [node name="tarsis_4-1005" parent="." unique_id=2098101609 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(0.9999999999999996, 0, 0, 0, 1, 0, 0, 0, 1, 60, 0, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 158.55, 0, -187.5374012914707)
 cols = 6
+floors = 2
 
 [node name="tarsis_4-1008" parent="." unique_id=177915003 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736765e-17, 0, 1, 0, 0.9999999999999996, 0, -0.9999999999999998, 0, 6.123233995736765e-17, 36, 0, -18)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 134.55, 0, -205.5374012914707)
 rows = 2
-cols = 8
+cols = 4
+floors = 3
 
 [node name="tarsis_4-1009" parent="." unique_id=1524736258 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736765e-17, 0, 1, 0, 0.9999999999999994, 0, -0.9999999999999998, 0, 6.123233995736765e-17, 9, 0, -18)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 107.55, 0, -205.5374012914707)
 rows = 2
-cols = 6
+cols = 3
+floors = 3
 
 [node name="tarsis_4-1010" parent="." unique_id=1437436497 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736765e-17, 0, 1, 0, 0.9999999999999996, 0, -0.9999999999999998, 0, 6.123233995736765e-17, -27, 0, -18)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 71.55, 0, -205.5374012914707)
 rows = 2
-cols = 9
+cols = 4
+floors = 3
 
 [node name="tarsis_4-1011" parent="." unique_id=140903360 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736764e-17, 0, 1, 0, 1, 0, -0.9999999999999996, 0, 6.123233995736766e-17, -43, 0, -18)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 55.55, 0, -205.5374012914707)
 rows = 2
 cols = 2
+floors = 2
 
 [node name="tarsis_4-1006" parent="." unique_id=1679624872 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736765e-17, 0, 1, 0, 0.9999999999999996, 0, -0.9999999999999998, 0, 6.123233995736765e-17, -10, 0, 48)
-cols = 18
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 88.55, 0, -139.5374012914707)
+rows = 2
+cols = 4
+floors = 3
 
 [node name="tarsis_4-1007" parent="." unique_id=873673048 instance=ExtResource("2_n6sqd")]
-transform = Transform3D(6.123233995736764e-17, 0, 1, 0, 1, 0, -0.9999999999999996, 0, 6.123233995736766e-17, -44, 0, 48)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 54.55, 0, -139.5374012914707)
 cols = 8
+floors = 2
+
+[node name="tarsis_4-1012" parent="." unique_id=1735508126 instance=ExtResource("2_n6sqd")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 112.55, 0, -139.5374012914707)
+rows = 2
+cols = 6
+floors = 2
+
+[node name="tarsis_4-1013" parent="." unique_id=1735508127 instance=ExtResource("2_n6sqd")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 134.55, 0, -139.5374012914707)
+rows = 2
+cols = 6
+floors = 2
 
 [node name="cargo_depot" parent="." unique_id=693024100 instance=ExtResource("3_limx2")]
-transform = Transform3D(-0.9999999999999998, 0, 1.2246467991473527e-16, 0, 0.9999999999999998, 0, -1.224646799147353e-16, 0, -0.9999999999999996, -34, 0, -49)
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -62.72, 0, -4.196862553800944)
 
-[node name="MiningDepot" parent="." unique_id=1889403175 instance=ExtResource("4_hnyaj")]
-transform = Transform3D(-1.0000000000000002, 0, 1.2246467991473532e-16, 0, 1, 0, -1.2246467991473535e-16, 0, -1, -12, 0.6000000000058208, -97)
+[node name="Garage" parent="." unique_id=1534038917 instance=ExtResource("mvp_25")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -99.0141933816342, 0, 1.2729378784061254)
 
-[node name="Garage" parent="." unique_id=1534038917 instance=ExtResource("4_n6sqd")]
-transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, 52.04122373947572, 0, -118.95151438820612)
+[node name="Teleporter" parent="." unique_id=144895498 instance=ExtResource("5_tele")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -79.28486203190849, 0, -53.21048729655092)
+
+[node name="CrateContainer" parent="." unique_id=923994791 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(-0.258819, 0, -0.965926, 0, 1, 0, 0.965926, 0, -0.258819, -78.85859134393777, -0.09868899999999645, -3.767350095975848)
+
+[node name="CrateContainer2" parent="." unique_id=544645993 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -77.59091234393777, -0.09868899999999645, -3.622664095975848)
+
+[node name="CrateContainer3" parent="." unique_id=83189046 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(0.369083, 0, -0.929397, 0, 1, 0, 0.929397, 0, 0.369083, -78.26008734393777, 0.8283780000000035, -3.7426350959758476)
+
+[node name="CrateContainer4" parent="." unique_id=1647801034 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(0.088865, 0, -0.996044, 0, 1, 0, 0.996044, 0, 0.088865, -120.603584, 0.567794, -16.776669291470718)
+
+[node name="CrateContainer5" parent="." unique_id=602261428 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(0.343632, 0, -0.939104, 0, 1, 0, 0.939104, 0, 0.343632, -119.363382, 0.567794, -17.076409291470718)
+
+[node name="CrateContainer6" parent="." unique_id=129537979 instance=ExtResource("6_hnyaj")]
+transform = Transform3D(0.665977, 0, -0.745972, 0, 1, 0, 0.745972, 0, 0.665977, -120.033033, 1.49486, -16.95912529147072)
+
+[node name="LamppostOutdoor" parent="." unique_id=714726914 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -165.7269079372336, 0, -36)
+
+[node name="LamppostOutdoor26" parent="." unique_id=1001594071 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -205.45180938922556, 0, -36)
+
+[node name="LamppostOutdoor2" parent="." unique_id=1479229402 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -126.68797283941426, 0, -36)
+
+[node name="LamppostOutdoor3" parent="." unique_id=2144074062 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -90, 0, -36)
+
+[node name="LamppostOutdoor4" parent="." unique_id=1510097972 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -51.31719124088427, 0, -36)
+
+[node name="LamppostOutdoor5" parent="." unique_id=355607073 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -10, 0, -36)
+
+[node name="LamppostOutdoor6" parent="." unique_id=1168125604 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 30, 0, -36)
+
+[node name="LamppostOutdoor7" parent="." unique_id=166565646 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 70, 0, -35.19316913000216)
+
+[node name="Storage_DepotYard" parent="." unique_id=1251284833 instance=ExtResource("storage_area")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -45, 0, 27.893137446199056)
+size = Vector2(14.195599, 18.084325)
+
+[node name="DepotYard_1_1" parent="Storage_DepotYard" unique_id=647818720 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.027994, 0, 1.249442)
+
+[node name="DepotYard_1_2" parent="Storage_DepotYard" unique_id=285346873 instance=ExtResource("cont_b")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.027994, 2.6, 1.249442)
+
+[node name="DepotYard_1_3" parent="Storage_DepotYard" unique_id=1218550861 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.027994, 5.1, 1.249442)
+
+[node name="DepotYard_2_1" parent="Storage_DepotYard" unique_id=480820216 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999945, 0, 0.010472, 0, 1, 0, -0.010472, 0, 0.999945, -0.085562, 0, -4.221224)
+
+[node name="DepotYard_2_2" parent="Storage_DepotYard" unique_id=86499553 instance=ExtResource("cont_a")]
+transform = Transform3D(0.999945, 0, 0.010472, 0, 1, 0, -0.010472, 0, 0.999945, -0.085562, 2.5, -4.221224)
+
+[node name="DepotYard_3" parent="Storage_DepotYard" unique_id=223905602 instance=ExtResource("cont_l")]
+transform = Transform3D(0.999962, 0, -0.008727, 0, 1, 0, 0.008727, 0, 0.999962, 0.087556, 0, 6.789846)
+
+[node name="DepotYard_4_1" parent="Storage_DepotYard" unique_id=775865046 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999986, 0, 0.005236, 0, 1, 0, -0.005236, 0, 0.999986, 0.027994, 0, -1.350558)
+
+[node name="DepotYard_4_2" parent="Storage_DepotYard" unique_id=1075007353 instance=ExtResource("cont_a")]
+transform = Transform3D(0.999986, 0, 0.005236, 0, 1, 0, -0.005236, 0, 0.999986, 0.027994, 2.5, -1.350558)
+
+[node name="DepotYard_5_1" parent="Storage_DepotYard" unique_id=1835241827 instance=ExtResource("cont_a")]
+transform = Transform3D(0.999994, 0, -0.003491, 0, 1, 0, 0.003491, 0, 0.999994, -0.085562, 0, -6.821224)
+
+[node name="DepotYard_5_2" parent="Storage_DepotYard" unique_id=2119741261 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999994, 0, -0.003491, 0, 1, 0, 0.003491, 0, 0.999994, -0.085562, 2.6, -6.821224)
+
+[node name="DepotYard_5_3" parent="Storage_DepotYard" unique_id=448646500 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999994, 0, -0.003491, 0, 1, 0, 0.003491, 0, 0.999994, -0.085562, 5.1, -6.821224)
+
+[node name="DepotYard_6" parent="Storage_DepotYard" unique_id=2119046268 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.087556, 0, 4.189846)
+
+[node name="Storage_EastStack" parent="." unique_id=1510331820 instance=ExtResource("storage_area")]
+transform = Transform3D(0.866025, 0, 0.5, 0, 1, 0, -0.5, 0, 0.866025, 272, 0, -99.93740129147072)
+size = Vector2(14, 4.4)
+
+[node name="EastStack_1" parent="Storage_EastStack" unique_id=1619774352 instance=ExtResource("cont_a")]
+
+[node name="EastStack_2" parent="Storage_EastStack" unique_id=1523850336 instance=ExtResource("cont_b")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0)
+
+[node name="Storage_EastTank" parent="." unique_id=1811849162 instance=ExtResource("storage_area")]
+transform = Transform3D(0.5, 0, -0.866025, 0, 1, 0, 0.866025, 0, 0.5, 272, 0, -79.93740129147072)
+size = Vector2(14, 4.4)
+
+[node name="EastTank" parent="Storage_EastTank" unique_id=1665834872 instance=ExtResource("cont_l")]
+
+[node name="Storage_GarageStore" parent="." unique_id=1276569081 instance=ExtResource("storage_area")]
+transform = Transform3D(0.447674, 0, -0.894197, 0, 1, 0, 0.894197, 0, 0.447674, -62, 0, 15.893137446199056)
+size = Vector2(17.734118, 9.914372)
+
+[node name="GarageStore_1_1" parent="Storage_GarageStore" unique_id=1349262276 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.867059, 0, -2.757186)
+
+[node name="GarageStore_1_2" parent="Storage_GarageStore" unique_id=1965465309 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.867059, 2.6, -2.757186)
+
+[node name="GarageStore_2" parent="Storage_GarageStore" unique_id=1158369528 instance=ExtResource("cont_s")]
+transform = Transform3D(0.999922, 0, 0.012451, 0, 1, 0, -0.012451, 0, 0.999922, -1.852583, 0, 2.682571)
+
+[node name="GarageStore_3_1" parent="Storage_GarageStore" unique_id=926469665 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999962, 0, -0.008727, 0, 1, 0, 0.008727, 0, 0.999962, -1.803709, 0, -0.075327)
+
+[node name="GarageStore_3_2" parent="Storage_GarageStore" unique_id=508438632 instance=ExtResource("cont_a")]
+transform = Transform3D(0.999962, 0, -0.008727, 0, 1, 0, 0.008727, 0, 0.999962, -1.803709, 2.5, -0.075327)
+
+[node name="GarageStore_3_3" parent="Storage_GarageStore" unique_id=1339884970 instance=ExtResource("cont_b")]
+transform = Transform3D(0.999962, 0, -0.008727, 0, 1, 0, 0.008727, 0, 0.999962, -1.803709, 5.1, -0.075327)
+
+[node name="Storage_OreSkip" parent="." unique_id=179945012 instance=ExtResource("storage_area")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -219.40942314643377, 0, -70.88622504455385)
+size = Vector2(14.145852, 10.075403)
+
+[node name="OreSkip_1" parent="Storage_OreSkip" unique_id=366056204 instance=ExtResource("cont_s")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.072926, 0, -2.837701)
+
+[node name="OreSkip_2" parent="Storage_OreSkip" unique_id=1674926175 instance=ExtResource("cont_s")]
+transform = Transform3D(0.999998, 0, -0.002138, 0, 1, 0, 0.002138, 0, 0.999998, -0.039712, 0, -0.037701)
+
+[node name="OreSkip_3" parent="Storage_OreSkip" unique_id=1486323669 instance=ExtResource("cont_s")]
+transform = Transform3D(0.999921, 0, -0.012583, 0, 1, 0, 0.012583, 0, 0.999921, -0.058301, 0, 2.762299)
+
+[node name="Storage_SouthEast" parent="." unique_id=1395929236 instance=ExtResource("storage_area")]
+transform = Transform3D(0.978148, 0, 0.207912, 0, 1, 0, -0.207912, 0, 0.978148, 262, 0, -2.106862553800944)
+size = Vector2(14, 4.4)
+
+[node name="SouthEast" parent="Storage_SouthEast" unique_id=1842935583 instance=ExtResource("cont_b")]
+
+[node name="Storage_SouthWestStack" parent="." unique_id=953275629 instance=ExtResource("storage_area")]
+transform = Transform3D(0.939693, 0, -0.34202, 0, 1, 0, 0.34202, 0, 0.939693, 30, 0, 18.893137446199056)
+size = Vector2(14, 4.4)
+
+[node name="SouthWestStack_1" parent="Storage_SouthWestStack" unique_id=650896463 instance=ExtResource("cont_a")]
+
+[node name="SouthWestStack_2" parent="Storage_SouthWestStack" unique_id=400941567 instance=ExtResource("cont_a")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.6, 0)
+
+[node name="FoodDispenser" parent="." unique_id=1215598035 instance=ExtResource("14_wgxie")]
+transform = Transform3D(1, 0, 1.2246064e-16, 0, 1, 0, -1.2246064e-16, 0, 1, 17.036572705184675, 0, -80.81924336356631)
+
+[node name="FoodDispenser2" parent="." unique_id=1190453477 instance=ExtResource("14_wgxie")]
+transform = Transform3D(1, 0, 1.2246064e-16, 0, 1, 0, -1.2246064e-16, 0, 1, 121.55875634079922, 0, -70.14493239631243)
+
+[node name="LamppostOutdoor8" parent="." unique_id=1947279038 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 110, 0, -36)
+
+[node name="LamppostOutdoor9" parent="." unique_id=1728640948 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 150, 0, -36)
+
+[node name="LamppostOutdoor10" parent="." unique_id=1508778749 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 190, 0, -36)
+
+[node name="LamppostOutdoor11" parent="." unique_id=362823325 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 230, 0, -36)
+
+[node name="LamppostOutdoor12" parent="." unique_id=1730706277 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 270, 0, -36)
+
+[node name="LamppostOutdoor13" parent="." unique_id=1794216859 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -150, 0, -20)
+
+[node name="LamppostOutdoor27" parent="." unique_id=1560689969 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -182.9693790249083, 0, -57.403214308391995)
+
+[node name="LamppostOutdoor28" parent="." unique_id=2019691620 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -139.36991302279662, 0, -57.403214308391995)
+
+[node name="LamppostOutdoor14" parent="." unique_id=593058963 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -110, 0, -20)
+
+[node name="LamppostOutdoor15" parent="." unique_id=664690410 instance=ExtResource("8_80d3s")]
+transform = Transform3D(-1.2246064e-16, 0, 1, 0, 1, 0, -1, 0, -1.2246064e-16, -76.82062846754377, 0, -35.43909514036133)
+
+[node name="LamppostOutdoor16" parent="." unique_id=1787190834 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -30, 0, -20)
+
+[node name="LamppostOutdoor17" parent="." unique_id=708325119 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 10, 0, -20)
+
+[node name="LamppostOutdoor18" parent="." unique_id=2102239603 instance=ExtResource("8_80d3s")]
+transform = Transform3D(-0.7071067811865475, 0, -0.7071067811865476, 0, 1, 0, 0.7071067811865476, 0, -0.7071067811865475, 36.98133134158267, 0, -13.43507824975677)
+
+[node name="LamppostOutdoor19" parent="." unique_id=1160279136 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 90, 0, -20)
+
+[node name="LamppostOutdoor20" parent="." unique_id=1623022038 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 128, 0, -20)
+
+[node name="LamppostOutdoor21" parent="." unique_id=982106914 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 170, 0, -20)
+
+[node name="LamppostOutdoor22" parent="." unique_id=521663338 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 210, 0, -20)
+
+[node name="LamppostOutdoor23" parent="." unique_id=1664598986 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 250, 0, -20)
+
+[node name="LamppostOutdoor24" parent="." unique_id=388737803 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 290, 0, -20)
+
+[node name="CaveEntrance" parent="." unique_id=112533181 instance=ExtResource("mvp_1")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -230, 0, -28)
+
+[node name="MineShaft" parent="." unique_id=1730418827 instance=ExtResource("mine_shaft")]
+transform = Transform3D(6.123233995736766e-17, 0, 1, 0, 1, 0, -1, 0, 6.123233995736766e-17, -235.989754897422, 0, -28)
+
+[node name="Sterile" parent="." unique_id=286279557 instance=ExtResource("mvp_2")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -190.6034479771948, 0, -103.01884492269193)
+
+[node name="ChangingRooms" parent="." unique_id=1424271332 instance=ExtResource("mvp_4")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -102.0348856188008, 0, -61.20315621254069)
+
+[node name="MineAdmin" parent="." unique_id=616323433 instance=ExtResource("mvp_5")]
+transform = Transform3D(6.123032e-17, 0, -1, 0, 1, 0, 1, 0, 6.123032e-17, -204.29786997408877, 0, -1.2166549930483388)
+
+[node name="MineMaintenance" parent="." unique_id=1025875691 instance=ExtResource("mvp_6")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -157.5, 0, -4.21271431130976)
+
+[node name="GuardPost" parent="." unique_id=336950690 instance=ExtResource("mvp_7")]
+transform = Transform3D(-1, 0, 2.3088811396239985e-24, 0, 1, 0, -2.3088811396239985e-24, 0, -1, -80.97374637752962, 0, -36.59413449168407)
+
+[node name="Transformer" parent="." unique_id=1503305928 instance=ExtResource("mvp_8")]
+transform = Transform3D(-1, 0, -1.2246064e-16, 0, 1, 0, 1.2246064e-16, 0, -1, -212.5, 0, 29.489917135949646)
+
+[node name="BatteryPark" parent="." unique_id=1527546780 instance=ExtResource("mvp_9")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -188.35208493944208, 0, 121.50627915794784)
+
+[node name="WindFarm" parent="." unique_id=136974277 instance=ExtResource("mvp_10")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -220, 0, 175)
+
+[node name="Bar" parent="." unique_id=192375259 instance=ExtResource("mvp_11")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -17.5, 0, -94.3941813355248)
+
+[node name="HousingA" parent="." unique_id=1084626429 instance=ExtResource("mvp_12")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -47.40722628250673, 0, -56.93740129147072)
+
+[node name="HousingB" parent="." unique_id=550944941 instance=ExtResource("mvp_12")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 26.325608379702423, 0, -56.96582323728202)
+
+[node name="School" parent="." unique_id=511047213 instance=ExtResource("mvp_13")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 62.5, 0, -87.65312596001041)
+
+[node name="Canteen" parent="." unique_id=1257393340 instance=ExtResource("mvp_14")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 128.5, 0, -86.65312596001041)
+
+[node name="CivilAdmin" parent="." unique_id=686837218 instance=ExtResource("mvp_15")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 84, 0, -49.93404209770039)
+
+[node name="Retail" parent="." unique_id=340680466 instance=ExtResource("mvp_16")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 156.5, 0, -47.87923406905753)
+
+[node name="ImportsDepot" parent="." unique_id=451115684 instance=ExtResource("mvp_17")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 217.5, 0, -95.1531259600104)
+
+[node name="SecurityFire" parent="." unique_id=523756519 instance=ExtResource("mvp_18")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 217.5, 0, -49.173867904961554)
+
+[node name="ServerRoom" parent="." unique_id=1764939691 instance=ExtResource("mvp_19")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 296.5, 0, -42.58896659430085)
+
+[node name="Infirmary" parent="." unique_id=1269564284 instance=ExtResource("mvp_20")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 131, 0, -0.9530595769981574)
+
+[node name="MunicipalServices" parent="." unique_id=1248541810 instance=ExtResource("mvp_21")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 215, 0, 0.7314028767404359)
+
+[node name="Geology" parent="." unique_id=601422096 instance=ExtResource("mvp_22")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.637028913226885, 0, 32.029871433810264)
+
+[node name="Dormitories" parent="." unique_id=1999109106 instance=ExtResource("mvp_23")]
+transform = Transform3D(6.123032e-17, 0, -1, 0, 1, 0, 1, 0, 6.123032e-17, 62.5, 0, 27.03189108677787)
+
+[node name="Cemetery" parent="." unique_id=212653695 instance=ExtResource("mvp_24")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 132.5, 0, 45.893137446199056)
+
+[node name="TransportParking" parent="." unique_id=988432145 instance=ExtResource("mvp_25")]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 82.69, 0, -13.246862553800945)
+
+[node name="Bollards01" parent="." unique_id=41717838 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -34.48357381871429, 0, -34.392898201898845)
+
+[node name="Bollards28" parent="." unique_id=623067853 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -47.08593098501982, 0, -34.392898201898845)
+
+[node name="Bollards29" parent="." unique_id=15054466 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -60.298932651023, 0, -34.392898201898845)
+
+[node name="Bollards02" parent="." unique_id=655030025 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -23.684565171567286, 0, -34.41416722971189)
+
+[node name="Bollards03" parent="." unique_id=413996458 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.209297865740794, 0, -34.392898201898845)
+
+[node name="Bollards04" parent="." unique_id=227563674 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.6618685495726204, 0, -34.392898201898845)
+
+[node name="Bollards05" parent="." unique_id=646078509 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 13.266533088914244, 0, -34.392898201898845)
+
+[node name="Bollards06" parent="." unique_id=1916027538 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 25.935135478227217, 0, -34.392898201898845)
+
+[node name="Bollards07" parent="." unique_id=1455168820 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 39.35015873791839, 0, -34.392898201898845)
+
+[node name="Bollards08" parent="." unique_id=1851957962 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 58.84294462905507, 0, -34.392898201898845)
+
+[node name="Bollards09" parent="." unique_id=216068301 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 102.6063718497927, 0, -34.392898201898845)
+
+[node name="Bollards10" parent="." unique_id=2038991031 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 110.23462406014151, 0, -34.392898201898845)
+
+[node name="Bollards11" parent="." unique_id=1012184243 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 117.83348680490668, 0, -34.392898201898845)
+
+[node name="Bollards12" parent="." unique_id=1076858527 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 131.51071548979914, 0, -34.392898201898845)
+
+[node name="Bollards13" parent="." unique_id=1391457426 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 139.08018876898072, 0, -34.392898201898845)
+
+[node name="Bollards14" parent="." unique_id=2127780398 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 176.96150623905925, 0, -34.392898201898845)
+
+[node name="Bollards15" parent="." unique_id=710156913 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 184.47570648848048, 0, -34.392898201898845)
+
+[node name="Bollards16" parent="." unique_id=903725018 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 192, 0, -34.392898201898845)
+
+[node name="Bollards17" parent="." unique_id=1822280135 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 199, 0, -34.392898201898845)
+
+[node name="Bollards18" parent="." unique_id=1935601029 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 45.81258706805832, 0, -21.62098214525573)
+
+[node name="Bollards19" parent="." unique_id=306017611 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 53.58957497132225, 0, -21.62098214525573)
+
+[node name="Bollards20" parent="." unique_id=1630326921 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 61.164718006362236, 0, -21.62098214525573)
+
+[node name="Bollards26" parent="." unique_id=1413778100 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 68.99521563526206, 0, -21.62098214525573)
+
+[node name="Bollards27" parent="." unique_id=26480471 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 76.76669398009805, 0, -21.62098214525573)
+
+[node name="Bollards21" parent="." unique_id=212882906 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 106.0059257973524, 0, -21.62098214525573)
+
+[node name="Bollards22" parent="." unique_id=790076421 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 158.75, 0, -21.620982145255745)
+
+[node name="Bollards23" parent="." unique_id=1112612531 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 166.25, 0, -21.620982145255745)
+
+[node name="Bollards24" parent="." unique_id=106950656 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 173.75, 0, -21.620982145255745)
+
+[node name="Bollards25" parent="." unique_id=23060519 instance=ExtResource("mvp_27")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 181.25, 0, -21.620982145255745)
+
+[node name="FoodDispenser3" parent="." unique_id=511280219 instance=ExtResource("14_wgxie")]
+transform = Transform3D(1, 0, 1.2246064e-16, 0, 1, 0, -1.2246064e-16, 0, 1, 120.09290366260666, 0, -70.11966760452228)
+
+[node name="FoodDispenser4" parent="." unique_id=891384697 instance=ExtResource("14_wgxie")]
+transform = Transform3D(1, 0, 1.2246064e-16, 0, 1, 0, -1.2246064e-16, 0, 1, 118.5857622443785, 0, -70.13704204836823)
+
+[node name="FoodDispenser5" parent="." unique_id=1051913252 instance=ExtResource("14_wgxie")]
+transform = Transform3D(1, 0, 1.2246063769111887e-16, 0, 1, 0, -1.2246063769111887e-16, 0, 1, -104.08310715970195, 0, -43.71416129288917)
+
+[node name="HousingA2" parent="." unique_id=121041229 instance=ExtResource("mvp_12")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -10.983818200079376, 0, -56.93740129147072)
+
+[node name="LamppostOutdoor25" parent="." unique_id=2008600785 instance=ExtResource("8_80d3s")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, -75.92860517199617, 0, -20.555047877912788)
+
+[node name="RoadSnapEast" type="Marker3D" parent="." unique_id=289046352]
+transform = Transform3D(0.7071067811865475, 0, -0.7071067811865476, 0, 1, 0, 0.7071067811865476, 0, 0.7071067811865475, 382.38295207423084, 0, -90.06647741857795)
+script = ExtResource("road_snap")
+
+[node name="PathSnapSouth" type="Marker3D" parent="." unique_id=865883474]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -100, 0, 220)
+script = ExtResource("road_snap")
+kind = 1
+
+[node name="PathSnapNorth" type="Marker3D" parent="." unique_id=1518981029]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -41.3582727229134, 7.1054274e-15, -270.8020133410689)
+script = ExtResource("road_snap")
+kind = 1
+
+[node name="Avenue" type="Path3D" parent="." unique_id=614632443]
+curve = SubResource("Curve3D_avenue")
+script = ExtResource("village_road")
+
+[node name="VillageRoad" type="Path3D" parent="." unique_id=737673781]
+curve = SubResource("Curve3D_5tf50")
+script = ExtResource("village_road")
+kind = 1
+width_m = 4.5
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="TerrainPad_mining_zone" type="Node3D" parent="." unique_id=1648037883]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -234.0809889607471, 0, 0)
+script = ExtResource("43_rdprs")
+metadata/_custom_type_script = "uid://custckqbhkkow"
+
+[node name="CSGBox3D" type="CSGBox3D" parent="TerrainPad_mining_zone" unique_id=276202390]
+transform = Transform3D(60.44215457148844, 0, 0, 0, 1, 0, 0, 0, 29.821669169256285, 72.993280848301, -1.400283643276687, -28.857067818944035)
+size = Vector3(2.5398884790283773, 1, 3.444627847792617)
+
+[node name="FenceEastSouth" type="Path3D" parent="." unique_id=703892199]
+curve = SubResource("Curve3D_fence_east_south")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="FenceNorth" type="Path3D" parent="." unique_id=1724035597]
+curve = SubResource("Curve3D_FenceNorth")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="FenceSouth" type="Path3D" parent="." unique_id=1220879496]
+curve = SubResource("Curve3D_FenceSouth")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="FenceEastNorth" type="Path3D" parent="." unique_id=154250925]
+curve = SubResource("Curve3D_FenceEastNorth")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="FenceWestNorth" type="Path3D" parent="." unique_id=119121676]
+curve = SubResource("Curve3D_FenceWestNorth")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="FenceWestSouth" type="Path3D" parent="." unique_id=1996618228]
+curve = SubResource("Curve3D_FenceWestSouth")
+script = ExtResource("village_fence")
+height_m = 3.0
+panel_material = ExtResource("44_opuh6")
+
+[node name="VillageRoad2" type="Path3D" parent="." unique_id=1761274209]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3979358691595678, 0, 4.113625186953442)
+curve = SubResource("Curve3D_dkjnf")
+script = ExtResource("village_road")
+kind = 1
+width_m = 4.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="CrusherArea" type="Node3D" parent="." unique_id=1570408076]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -166.01905055812097, 0, -46.832308263167675)
+
+[node name="Pretreatment" parent="CrusherArea" unique_id=1654947593 instance=ExtResource("mvp_3")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -9.49650710053757, 0, 0.42124116515473986)
+
+[node name="Pretreatment2" parent="CrusherArea" unique_id=1889403175 instance=ExtResource("mvp_3")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 11.497293149847337, 0, 0.42124116515473986)
+
+[node name="Pretreatment3" parent="CrusherArea" unique_id=173872845 instance=ExtResource("mvp_3")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 32.20699161793004, 0, 0.42124116515473986)
+
+[node name="Pretreatment4" parent="CrusherArea" unique_id=1523255149 instance=ExtResource("mvp_3")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, -31.105836521086076, 0, 0.42124116515473986)
+
+[node name="CrusherAccessRoad" type="Path3D" parent="CrusherArea" unique_id=660413791]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -46.85382954667256, 0, 18.973864857743425)
+curve = SubResource("Curve3D_rdprs")
+script = ExtResource("village_road")
+width_m = 6.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="CrusherAccess1" type="Path3D" parent="CrusherArea" unique_id=349992374]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 36.23874302384081, 0, 19.092729829401886)
+curve = SubResource("Curve3D_opuh6")
+script = ExtResource("village_road")
+width_m = 3.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="CrusherAccess2" type="Path3D" parent="CrusherArea" unique_id=69869788]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 15.339923581845198, 0, 19.092729829401886)
+curve = SubResource("Curve3D_opuh6")
+script = ExtResource("village_road")
+width_m = 3.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="CrusherAccess3" type="Path3D" parent="CrusherArea" unique_id=1035840709]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.33348152938936, 0, 19.092729829401886)
+curve = SubResource("Curve3D_opuh6")
+script = ExtResource("village_road")
+width_m = 3.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="CrusherAccess4" type="Path3D" parent="CrusherArea" unique_id=1527867818]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -27.001065364445253, 0, 19.092729829401886)
+curve = SubResource("Curve3D_opuh6")
+script = ExtResource("village_road")
+width_m = 3.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="WindfarmAccessPath" type="Path3D" parent="." unique_id=1117469650]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -70.77997356912364, 0, -22.014243747877032)
+curve = SubResource("Curve3D_qjrlo")
+script = ExtResource("village_road")
+kind = 1
+width_m = 6.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"
+
+[node name="RoadNorth" type="Path3D" parent="." unique_id=159014004]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -68.50813753770457, 0, -28.060983409052305)
+curve = SubResource("Curve3D_bs5go")
+script = ExtResource("village_road")
+width_m = 8.0
+metadata/_custom_type_script = "uid://kckyilp3a68r"

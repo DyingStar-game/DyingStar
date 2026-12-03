@@ -10,6 +10,13 @@ signal shadow_distance_changed(distance: float)
 ## No audio bus is involved: a bus mute is applied after the effect chain, so AudioEffectCapture
 ## would keep feeding the voice client and the others would still hear us.
 signal microphone_muted_changed(muted: bool)
+## Emitted when the voice mode changes (VOICE_PUSH_TO_TALK / VOICE_OPEN_MIC).
+signal voice_mode_changed(mode: String)
+
+## Voice modes: the microphone sends only while the push-to-talk key is held (the default: a poor
+## headset would otherwise fill everybody's ears with its noise, playtest 2026-11-08), or always.
+const VOICE_PUSH_TO_TALK := "push_to_talk"
+const VOICE_OPEN_MIC := "open_mic"
 
 # user:// is writable in an exported build (res:// is packed read-only), so settings actually
 # persist between sessions there.
@@ -22,8 +29,10 @@ const CONFIG_FILEPATH : String = "user://settings.ini"
 ## above: loaded but never applied reads exactly like "it did not persist".
 const INPUT_MAP_FILEPATH : String = "user://inputs.map"
 ## Audio settings key -> the audio bus it drives. Sliders are 0..100 (linear), applied as dB.
+## MenuMusic sends into Music: the menu's music answers to its own slider AND to the Music one.
 const AUDIO_BUSES : Dictionary = {
-	"general": "Master", "music": "Music", "sfx": "SFX", "voip": "VoIP", "ui": "UI",
+	"general": "Master", "music": "Music", "menu_music": "MenuMusic", "sfx": "SFX", "voip": "VoIP",
+	"ui": "UI",
 }
 var config : ConfigFile = ConfigFile.new()
 ## The display language. Given our ConfigFile and our save call rather than a file of its own, so
@@ -41,6 +50,8 @@ var ui_scale : UiScaleSettings
 ## The debug switches (Settings > Debug). Same arrangement as `language`; on a dedicated server, the
 ## few it reads come from server.ini.
 var debug : DebugSettings
+## Settings > General > VR comfort (shown in VR only). Same arrangement as `language`.
+var vr : VrComfortSettings
 ## The saved keybindings as action -> {device key: binding text} (InputDevice.KEYS), empty when
 ## nothing was ever remapped. Kept so the controls page can show and re-save them without parsing the file a second time.
 var keybindings : Dictionary = {}
@@ -50,6 +61,7 @@ func _ready() -> void:
 	render = RenderSettings.new(config, save_settings)
 	ui_scale = UiScaleSettings.new(config, save_settings, get_tree().root)
 	debug = DebugSettings.new(config, save_settings, _server_ini_flag)
+	vr = VrComfortSettings.new(config, save_settings)
 	if OS.has_feature("dedicated_server"):
 		return
 	render.caps = RenderSettings.current_caps()
@@ -122,6 +134,40 @@ func initialize_settings():
 		config.set_value("audio", key, 100.0)
 	# HUD mic toggle, remembered between sessions like every other audio setting.
 	config.set_value("audio", "microphone_muted", false)
+	config.set_value("audio", "voice_mode", VOICE_PUSH_TO_TALK)
+
+## Settings > General > Play hints: the keys of the moment on the left of the screen (PlayHintsPanel).
+## On by default: they are for the player who does not know the keys yet, and go away once learnt.
+func is_play_hints_enabled() -> bool:
+	return bool(config.get_value("general", "play_hints", true))
+
+
+func set_play_hints_enabled(on: bool) -> void:
+	config.set_value("general", "play_hints", on)
+	save_settings()
+
+
+## Settings > General > Framed prompts: the interaction prompt in a frame beside the crosshair, a line
+## drawn to it from the object (PromptLeader); off, the plain text of before. On by default.
+func is_framed_prompts_enabled() -> bool:
+	return bool(config.get_value("general", "framed_prompts", true))
+
+
+func set_framed_prompts_enabled(on: bool) -> void:
+	config.set_value("general", "framed_prompts", on)
+	save_settings()
+
+
+## Shake and blur effects (the view shaken by volcanic quakes, blasts and shock waves, the shock wave's
+## distortion): a comfort switch for players prone to motion sickness. On by default.
+func is_shake_effects_enabled() -> bool:
+	return bool(config.get_value("video", "screen_shake", true))
+
+
+func set_shake_effects_enabled(on: bool) -> void:
+	config.set_value("video", "screen_shake", on)
+	save_settings()
+
 
 func save_settings():
 	config.save(CONFIG_FILEPATH)
@@ -146,6 +192,7 @@ func apply_settings():
 		DisplayServer.VSYNC_ENABLED if vsync else DisplayServer.VSYNC_DISABLED)
 	# Cap the framerate (0 = unlimited). Default 144 so an uncapped GPU doesn't render 500+ fps.
 	Engine.max_fps = int(config.get_value("video", "max_fps", 144))
+	XRMode.pace_by_runtime()
 	apply_audio_settings()
 	language.apply()
 	# Before the dev-mode return below: dev mode is about the WINDOW, not about how the game looks.
@@ -186,6 +233,7 @@ func set_fullscreen(on: bool) -> void:
 func set_vsync(on: bool) -> void:
 	DisplayServer.window_set_vsync_mode(
 		DisplayServer.VSYNC_ENABLED if on else DisplayServer.VSYNC_DISABLED)
+	XRMode.pace_by_runtime()
 	save_video_settings("v_sync", on)
 	save_settings()
 
@@ -202,6 +250,7 @@ func get_fov() -> float:
 ## Cap the framerate at `fps` (0 = unlimited). Applied live via Engine.max_fps + persisted.
 func set_max_fps(fps: int) -> void:
 	Engine.max_fps = fps
+	XRMode.pace_by_runtime()
 	save_video_settings("max_fps", fps)
 	save_settings()
 
@@ -257,6 +306,20 @@ func set_microphone_muted(muted: bool) -> void:
 	save_settings()
 	microphone_muted_changed.emit(muted)
 
+## The voice mode: VOICE_PUSH_TO_TALK (default) or VOICE_OPEN_MIC.
+func voice_mode() -> String:
+	var mode := str(config.get_value("audio", "voice_mode", VOICE_PUSH_TO_TALK))
+	return mode if mode in [VOICE_PUSH_TO_TALK, VOICE_OPEN_MIC] else VOICE_PUSH_TO_TALK
+
+
+func set_voice_mode(mode: String) -> void:
+	if mode == voice_mode() or not mode in [VOICE_PUSH_TO_TALK, VOICE_OPEN_MIC]:
+		return
+	config.set_value("audio", "voice_mode", mode)
+	save_settings()
+	voice_mode_changed.emit(mode)
+
+
 func is_microphone_muted() -> bool:
 	return bool(config.get_value("audio", "microphone_muted", false))
 
@@ -305,7 +368,15 @@ static func _server_ini_number(section: String, key: String, default: float) -> 
 
 ## A boolean key of the server's ini, accepting the bare `true` / `1` / `yes`
 ## a hand-edited file carries (ConfigFile hands those back as String).
+##
+## A `[debug]` key is overridden by the environment variable `DS_` + its name in capitals
+## (perf_census -> DS_PERF_CENSUS) whenever that variable is set, to true as to false: a pod is
+## switched by editing its env, without a new image. The godotserver chart declares every one of them.
 static func _server_ini_flag(section: String, key: String) -> bool:
+	if section == "debug":
+		var env: int = env_flag(OS.get_environment("DS_" + key.to_upper()))
+		if env >= 0:
+			return env == 1
 	var ini := "server.ini"
 	for a: String in OS.get_cmdline_args() + OS.get_cmdline_user_args():
 		if a.contains("srvini="):
@@ -316,6 +387,16 @@ static func _server_ini_flag(section: String, key: String) -> bool:
 	var v: Variant = cfg.get_value(section, key, false)
 	return (v is bool and bool(v)) or (v is int and int(v) != 0) \
 			or (v is String and String(v).strip_edges().to_lower() in ["true", "1", "yes"])
+
+## An environment switch: 1 for true / 1 / yes / on, 0 for false / 0 / no / off, -1 when unset or
+## unreadable (the ini decides then).
+static func env_flag(value: String) -> int:
+	var v: String = value.strip_edges().to_lower()
+	if v in ["true", "1", "yes", "on"]:
+		return 1
+	if v in ["false", "0", "no", "off"]:
+		return 0
+	return -1
 
 func set_monitor(index: int) -> void:
 	DisplayServer.window_set_current_screen(index)

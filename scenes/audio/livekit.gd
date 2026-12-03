@@ -14,10 +14,63 @@ const MIC_CHANNELS := 1
 ## synchronously and the call returns at once. The audio thread already paces the capture ring.
 const MIC_QUEUE_SIZE := 0
 const _DEBUG_INTERVAL: float = 5.0
+## System libraries LiveKit's library loads by itself when it joins a room (Linux, VA-API video
+## encoding). Its loader stubs abort the whole game when one is missing -- the client closed as the
+## player entered the game on NixOS through appimage-run (2026-10-25) -- so voice is left off instead.
+const SYSTEM_LIBRARIES: Array[String] = ["libva.so.2", "libva-drm.so.2"]
+const NATIVE_LIBRARY_PROBE_SCRIPT := "res://tools/native/NativeLibraryProbe.cs"
 
 var livekit_url: String = ""
 var livekit_token: String = ""
 var room: LiveKitRoom
+
+## Room connection state, kept HERE rather than read off the extension (a native binary whose
+## API can't be asked cheaply or safely — see _identity_by_participant): every transition is
+## already handed to us on a room signal, so this only records them. The Diagnostics app in the
+## tablet shows it, so "nobody hears me" has one obvious place to look first.
+## CONNECTING — connect_to_room() was called, no answer yet;
+## CONNECTED — joined, publishing our mic;
+## FAILED — connection_failed: bad url/token, SFU unreachable (reason kept);
+## DISCONNECTED — left after having been connected (remote close, network drop).
+enum LinkState { CONNECTING, CONNECTED, FAILED, DISCONNECTED }
+signal link_state_changed(link_state: int, detail: String)
+
+var link_state: int = LinkState.CONNECTING
+## Human reason of the last failure/loss (empty while healthy). The token/url are deliberately
+## NOT logged here — this is the one string the UI may show.
+var link_error: String = ""
+
+## What the Diagnostics app shows for one link state, without having to name this script as a
+## global class (the panel calls this through a plain preload()): the state's translation key, a
+## tone for its colour (2 = up, 1 = dialing, 0 = down) and whether the room is actually joined
+## (the row then shows the participant count).
+static func link_state_view(state: int) -> Dictionary:
+	match state:
+		LinkState.CONNECTED:
+			return {"key": "%%SVC_STATE_LINK_CONNECTED", "tone": 2, "joined": true}
+		LinkState.CONNECTING:
+			return {"key": "%%SVC_STATE_LINK_CONNECTING", "tone": 1, "joined": false}
+		LinkState.FAILED:
+			return {"key": "%%SVC_STATE_LINK_FAILED", "tone": 0, "joined": false}
+		LinkState.DISCONNECTED:
+			return {"key": "%%SVC_STATE_LINK_DISCONNECTED", "tone": 0, "joined": false}
+	return {"key": "%%SVC_STATE_LINK_NONE", "tone": 0, "joined": false}
+
+## The libraries of [param names] the system's loader does not find, on Linux: joining a room
+## without them would abort the game (see SYSTEM_LIBRARIES). Empty elsewhere, and when the probe is
+## not in the assembly (voice then tries as before).
+static func missing_system_libraries(names: Array[String] = SYSTEM_LIBRARIES) -> Array[String]:
+	var missing: Array[String] = []
+	if OS.get_name() != "Linux":
+		return missing
+	var script: Script = NativeScript.load_usable(NATIVE_LIBRARY_PROBE_SCRIPT, ["CanLoad"])
+	if script == null:
+		return missing
+	var probe: Object = script.new()
+	for library: String in names:
+		if not probe.CanLoad(library):
+			missing.append(library)
+	return missing
 
 ## Set to true to force non-spatial AudioStreamPlayer (bypasses 3D attenuation/listener).
 ## Use to isolate whether silence is a 3D positioning issue vs. mic/stream issue.
@@ -45,13 +98,22 @@ var _mic_pending: PackedFloat32Array = PackedFloat32Array()
 # bus does not, because a bus mute is applied after the effect chain, so AudioEffectCapture keeps
 # producing frames and _process keeps pushing them to LiveKit.
 var _mic_enabled: bool = true
+## The key held to talk in push-to-talk (SettingsManager.voice_mode).
+const PUSH_TO_TALK_ACTION := &"voice_push_to_talk"
 # Set by shutdown() so it stays idempotent (reachable from _exit_tree AND from the network client).
 var _shut_down: bool = false
 
 # UUIDs requested by Horizon before participant_connected fired — retried on join.
 var _pending_subscriptions: Array = []
 
+# participant instance id -> identity, read from the KEYS of room.get_remote_participants(). Never
+# ask the participant itself: the extension's wrapper holds a raw pointer to the SDK participant, and
+# events are emitted later on the main thread, by which time a participant who left has been destroyed
+# — get_identity() on it then reads freed memory (client SIGSEGV 2026-10-05, in participant_disconnected).
+var _identity_by_participant: Dictionary = {}
+
 func _ready():
+	add_to_group(GameOrchestrator.VOICE_GROUP)  # quitting leaves this room first (GameOrchestrator.quit_game)
 	# print("[livekit] Starting connection to ", livekit_url, "...")
 	# SettingsManager owns the mute state, so it survives this node being destroyed and recreated
 	# (back to menu -> new game): a player who muted stays muted, with no restore code here.
@@ -70,21 +132,36 @@ func _ready():
 	# auto_subscribe=false → server (Horizon) controls who subscribes to whom
 	# via RoomService.UpdateSubscriptions (zone-based audio).
 	room.connect_to_room(livekit_url, livekit_token, {"auto_subscribe": false})
+	_set_link_state(LinkState.CONNECTING, "")
 
 func _on_connected():
 	# print("[livekit] Connected as: ", room.get_local_participant().get_identity())
+	_set_link_state(LinkState.CONNECTED, "")
+	_refresh_identities()  # those already in the room never fire participant_connected
 	_start_microphone_publish()
 
 func _on_connection_failed(reason: String) -> void:
+	_set_link_state(LinkState.FAILED, reason)
 	push_error("[livekit] Connection failed: " + reason)
 
 func _on_disconnected(reason: String) -> void:
+	_set_link_state(LinkState.DISCONNECTED, reason)
 	push_warning("[livekit] Disconnected: " + reason)
 	_free_all_bridges()  # dropped from the room: nothing will ever arrive on these again
 
+
+## Record (and announce) a room link transition. Emitted only on a real change: the Diagnostics
+## app polls this same value once a second.
+func _set_link_state(next: int, detail: String) -> void:
+	if link_state == next and link_error == detail:
+		return
+	link_state = next
+	link_error = detail
+	link_state_changed.emit(next, detail)
+
 func _on_participant_connected(participant):
 	# print("[livekit] Joined: ", participant.get_identity())
-	var identity: String = participant.get_identity()
+	var identity: String = _identity_of(participant)
 	if identity in _pending_subscriptions:
 		# print("[livekit] Retrying pending subscription for ", identity)
 		_pending_subscriptions.erase(identity)
@@ -92,15 +169,36 @@ func _on_participant_connected(participant):
 
 func _on_participant_disconnected(participant):
 	# print("[livekit] Left: ", participant.get_identity())
-	if participant == null or not participant.has_method("get_identity"):
+	var identity: String = _identity_of(participant)
+	if participant != null:
+		_identity_by_participant.erase(participant.get_instance_id())
+	if identity == "":
 		return
-	var identity: String = str(participant.get_identity())
 	# The SFU does not always send track_unsubscribed when someone leaves, so this is the ONLY thing
 	# that silences a departed player and frees their speaker. It used to be an empty handler, which
 	# is why a player who left was still heard.
 	_free_bridges_of(identity)
 	mapping_participant_player.erase(identity)
 	_pending_subscriptions.erase(identity)
+
+## Identity of a participant handed over by a room signal, WITHOUT calling into it (see
+## _identity_by_participant). "" when the room does not know it.
+func _identity_of(participant) -> String:
+	if participant == null:
+		return ""
+	var id: int = participant.get_instance_id()
+	if not _identity_by_participant.has(id):
+		_refresh_identities()
+	return _identity_by_participant.get(id, "")
+
+## Must run while a participant is still in the room: by the time participant_disconnected fires, the
+## extension has already dropped it from get_remote_participants().
+func _refresh_identities() -> void:
+	if room == null:
+		return
+	var remotes: Dictionary = room.get_remote_participants()
+	for identity in remotes:
+		_identity_by_participant[remotes[identity].get_instance_id()] = str(identity)
 
 func _on_track_published(_publication, _participant):
 	# print("[livekit] Track published by ", _participant.get_identity(), ": ", _publication.get_name())
@@ -184,9 +282,7 @@ func _bridge_key(track, participant) -> String:
 		if sid != "":
 			return sid
 	# Fallback when the SID is missing: identity + track name is still unique per participant.
-	var identity: String = ""
-	if participant != null and participant.has_method("get_identity"):
-		identity = str(participant.get_identity())
+	var identity: String = _identity_of(participant)
 	var track_name: String = str(track.get_name()) if track != null and track.has_method("get_name") else "track"
 	return "%s_%s" % [identity, track_name]
 
@@ -250,7 +346,7 @@ func _on_track_subscribed(track, _publication, participant):
 	# remote player node is not (yet) in the scene.
 	# When debug_force_2d_audio is true, always use non-spatial to bypass
 	# 3D attenuation/listener issues during debugging.
-	var participant_id: String = participant.get_identity()
+	var participant_id: String = _identity_of(participant)
 	var key: String = _bridge_key(track, participant)
 	# Re-subscribed with no unsubscribe in between: never leave two speakers on one track.
 	_free_bridge(key)
@@ -370,9 +466,10 @@ func _process(delta: float) -> void:
 	# ALWAYS drain the capture ring, even while muted: the audio thread fills it no matter what, and
 	# a full buffer would replay ~100 ms of what was said during the mute as soon as we unmute.
 	var available := _mic_capture.get_frames_available()
+	var mic_peak: float = 0.0  # of this frame, while sending: what moves our own face's mouth (FaceLife)
 	if available > 0:
 		var frames: PackedVector2Array = _mic_capture.get_buffer(available)
-		if _mic_enabled:
+		if _sending():
 			# Mix down stereo to mono float32 PCM and accumulate.
 			var base := _mic_pending.size()
 			_mic_pending.resize(base + frames.size())
@@ -382,8 +479,12 @@ func _process(delta: float) -> void:
 				_mic_pending[base + i] = mono
 				if absf(mono) > _debug_mic_peak:
 					_debug_mic_peak = absf(mono)
+				mic_peak = maxf(mic_peak, absf(mono))
+		VoiceMeter.own_level = mic_peak
 
-	if not _mic_enabled:
+	if not _sending():
+		VoiceMeter.own_level = 0.0
+		_mic_pending.clear()  # let go of the key: what was not sent yet goes with it
 		ClientPerf.scope_end("livekit_mic", _mic_token)
 		return  # nothing accumulated, and above all no capture_frame() -> we emit nothing at all
 
@@ -423,17 +524,24 @@ func shutdown() -> void:
 	# _start_microphone_publish reuses it cleanly next session.
 	_mic_publication = null
 	_mic_track = null
+	VoiceMeter.own_level = 0.0
 	_mic_source = null
 
 	# Stop receiving: close each reader thread and free each speaker.
 	_free_all_bridges()
 	mapping_participant_player.clear()
 	_pending_subscriptions.clear()
+	_identity_by_participant.clear()
 
 	# Leave the room. disconnect_from_room() is ASYNCHRONOUS (the extension does it on its own
 	# thread), so we drop our reference right after and let it finish on its own.
 	if room != null:
 		if room.has_method("disconnect_from_room"):
+			# Quitting waits until it has left (GameOrchestrator.voice_rooms_leaving).
+			var leaving: LiveKitRoom = room
+			GameOrchestrator.voice_rooms_leaving.append(leaving)
+			leaving.disconnected.connect(func(_reason: String) -> void:
+				GameOrchestrator.voice_rooms_leaving.erase(leaving), CONNECT_ONE_SHOT)
 			room.disconnect_from_room()
 		room = null
 
@@ -507,6 +615,19 @@ func set_microphone_enabled(enabled: bool) -> void:
 
 func is_microphone_enabled() -> bool:
 	return _mic_enabled
+
+
+## Whether the microphone sends now: not muted, and in push-to-talk only while its key is held -- never
+## while a text field has the keyboard (typing a V in the chat is no talking).
+func _sending() -> bool:
+	if not _mic_enabled:
+		return false
+	if SettingsManager.voice_mode() == SettingsManager.VOICE_OPEN_MIC:
+		return true
+	var focus: Control = get_viewport().gui_get_focus_owner()
+	if focus is LineEdit or focus is TextEdit:
+		return false
+	return InputMap.has_action(PUSH_TO_TALK_ACTION) and Input.is_action_pressed(PUSH_TO_TALK_ACTION)
 
 func _on_microphone_muted_changed(muted: bool) -> void:
 	set_microphone_enabled(not muted)

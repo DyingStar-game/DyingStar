@@ -10,7 +10,7 @@ extends Node3D
 ## -> server RPC removes the node -> existing delete path drops it from GORC and the DB.
 
 ## Prop type_name values this tool is allowed to delete. Everything else is ignored.
-const DELETABLE: Array[String] = ["miningrock", "box", "mining_depot", "crate_container", "vehicle"]
+const DELETABLE: Array[String] = ["miningrock", "box", "mining_depot", "crate_container", "vehicle", "food", "tool"]
 ## Max aim distance (meters).
 const REACH: float = 1000.0
 ## Right-hand anchor on the player body (matches the mining tool's equipment_hand_offset),
@@ -49,6 +49,9 @@ func setup(camera: Camera3D, player: Node) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if _camera == null:
 		return
+	if LdSandbox.holding(_player):
+		set_active(false)
+		return  # in the level designers' sandbox the same key brings out their own zapette (LdClient)
 	# The "zapette" action toggles the tool on/off (remappable in the settings; default key 2).
 	if event.is_action_pressed("zapette"):
 		set_active(not _active)

@@ -82,6 +82,63 @@ static func nearest_on_pieces(pieces: Array, lonlat: Vector2,
 			"piece": best_piece}
 
 
+## The segments of [param pieces] that can be the nearest (nearest_on_pieces) to a point within
+## [param reach_m] of [param lonlat], as pieces of their own (same records cut to those runs, in the same
+## order): nearest_on_pieces on them answers exactly as on [param pieces] for every such point. The
+## nearest segment of a point p within reach of c stands within d(c) + 2·reach of c. One pass over
+## every segment, instead of one per point: a refined cell's 81 sub-vertices (GradeRefine).
+static func pieces_near(pieces: Array, lonlat: Vector2, reach_m: float, m_per_deg: float) -> Array:
+	var ls := maxf(cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5))), 1e-6)
+	var px := lonlat.x * ls
+	var py := lonlat.y
+	var dists: Array[PackedFloat64Array] = []
+	var best := INF
+	for pi in pieces.size():
+		var r: Dictionary = pieces[pi]
+		var cl: PackedVector2Array = r.get("centerline", PackedVector2Array())
+		var cum: PackedFloat64Array = r.get("_cum_lengths", PackedFloat64Array())
+		var d := PackedFloat64Array()
+		var n := cl.size()
+		if n >= 2 and cum.size() == n:
+			d.resize(n - 1)
+			for i in n - 1:
+				var a := cl[i]
+				var ax := a.x * ls
+				var dx := cl[i + 1].x * ls - ax
+				var dy := cl[i + 1].y - a.y
+				var seg_sq := dx * dx + dy * dy
+				var t := 0.0
+				if seg_sq > 1e-24:
+					t = clampf(((px - ax) * dx + (py - a.y) * dy) / seg_sq, 0.0, 1.0)
+				var cx := px - (ax + t * dx)
+				var cy := py - (a.y + t * dy)
+				d[i] = sqrt(cx * cx + cy * cy) * m_per_deg
+				best = minf(best, d[i])
+		dists.append(d)
+	var out: Array = []
+	if not is_finite(best):
+		return out
+	# A metre and a percent of slack: the lon scale is the point's own cos(lat), not c's.
+	var limit := (best + 2.0 * reach_m) * 1.01 + 1.0
+	for pi in pieces.size():
+		var d: PackedFloat64Array = dists[pi]
+		var i := 0
+		while i < d.size():
+			if d[i] > limit:
+				i += 1
+				continue
+			var j := i
+			while j + 1 < d.size() and d[j + 1] <= limit:
+				j += 1
+			var r: Dictionary = pieces[pi]
+			var cl: PackedVector2Array = r["centerline"]
+			var cum: PackedFloat64Array = r["_cum_lengths"]
+			out.append({"centerline": cl.slice(i, j + 2), "_cum_lengths": cum.slice(i, j + 2),
+					"feature_id": r.get("feature_id", -1)})
+			i = j + 1
+	return out
+
+
 ## lon/lat at an absolute along-distance on one piece (clamped to its ends).
 static func lonlat_at(cl: PackedVector2Array, cum: PackedFloat64Array,
 		along: float) -> Vector2:
@@ -117,9 +174,8 @@ static func pos_at(cl: PackedVector2Array, cum: PackedFloat64Array,
 ## 7.6 % smaller than the elevation's (plus a per-line cos(lat)), so 1.12 m
 ## modules stood 1.22 m apart: a 10 cm gap in every rail joint.
 ##
-## Longitude is atan2(z, x), so the naive (east, north, up) triple is
-## left-handed in Godot's Y-up world; building the frame from 3-D positions
-## sidesteps that trap (see BridgeDeck._frames).
+## The frame is built from 3-D positions, not from an east/north bearing, so it
+## does not depend on the longitude convention (see BridgeDeck._frames).
 static func frame_at(cl: PackedVector2Array, cum: PackedFloat64Array,
 		along: float, z_at: Callable, radius: float,
 		half_step_m: float = 0.5) -> Dictionary:
@@ -144,7 +200,7 @@ static func frame_at(cl: PackedVector2Array, cum: PackedFloat64Array,
 		k = 1.0
 	t = t.normalized()
 	up = (up - t * up.dot(t)).normalized()
-	return {"pos": pos, "up": up, "t": t, "n": t.cross(up).normalized(), "k": k}
+	return {"pos": pos, "up": up, "t": t, "n": up.cross(t).normalized(), "k": k}
 
 
 ## Range of module indices whose CENTRE `(i + 0.5) * len_m` lies in

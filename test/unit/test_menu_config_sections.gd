@@ -5,16 +5,17 @@ extends GutTest
 const PAGE : PackedScene = preload("res://ui/menu_config/MenuConfig.tscn")
 
 
-func test_general_is_cut_into_four_titled_sections() -> void:
+func test_general_is_cut_into_five_titled_sections() -> void:
 	var sections : Array = MenuConfig.sections_of(MenuConfig.ACTION_GROUPS["%%KM_GROUP_GENERAL"])
 	var titles : Array = sections.map(func(s: Array) -> String: return s[0])
-	assert_eq(titles, ["", "%%KM_SECTION_STAR_MAP", "%%KM_SECTION_CHAT", "%%KM_SECTION_AUDIO",
-			"%%KM_SECTION_GALLERY"], "pause on its own first, then the four")
+	assert_eq(titles, ["", "%%KM_SECTION_STAR_MAP", "%%KM_SECTION_SERVICES", "%%KM_SECTION_CHAT",
+			"%%KM_SECTION_AUDIO", "%%KM_SECTION_GALLERY"], "pause on its own first, then the five")
+	assert_true((sections[2][1] as Dictionary).has("datapad_missions"), "F4 with the DataPad, to be changed")
 	assert_true((sections[1][1] as Dictionary).has("star_map"), "the chart under its title")
 	for gesture: String in ["star_map_select", "star_map_reset", "star_map_orbit", "star_map_zoom_step_in",
 			"star_map_zoom_step_out", "star_map_orbit_left"]:
 		assert_true((sections[1][1] as Dictionary).has(gesture), "%s with the chart, to be changed" % gesture)
-	assert_true((sections[4][1] as Dictionary).has("screenshot"), "the captures under theirs")
+	assert_true((sections[5][1] as Dictionary).has("screenshot"), "the captures under theirs")
 
 
 func test_a_family_without_sections_is_one_untitled_section() -> void:
@@ -33,7 +34,7 @@ func test_the_titles_show_on_their_tab_and_give_way_to_a_search() -> void:
 	var page : MenuConfig = PAGE.instantiate()
 	add_child_autofree(page)
 	var general : Dictionary = page._groups[0]
-	assert_eq((general["sections"] as Array).size(), 4, "four titles in General")
+	assert_eq((general["sections"] as Array).size(), 5, "five titles in General")
 	var star_map_title : Label = general["sections"][0]["header"]
 	assert_eq(star_map_title.text, "%%KM_SECTION_STAR_MAP")
 	assert_true(star_map_title.visible, "shown on the General tab")
@@ -71,6 +72,25 @@ func test_each_action_has_a_keyboard_cell_and_a_gamepad_cell() -> void:
 	assert_eq(page.keycode_dic.get("jump", {}).get("pad", ""), "joy_button_3", "saved for the gamepad")
 	assert_false((page.keycode_dic["jump"] as Dictionary).has("km"), "and nothing for the keyboard")
 	InputMap.load_from_project_settings()
+
+
+## The ship has a tab of its own, and every key in it is the ship's own action: none shared with the truck,
+## the walk or the EVA, so changing one moves no other (PlayerClient.SHIP_KEYS reads them in a ship).
+func test_the_ship_tab_has_only_keys_of_its_own() -> void:
+	var group : Dictionary = MenuConfig.ACTION_GROUPS["%%KM_GROUP_SHIP"]
+	assert_eq(MenuConfig.sections_of(group).map(func(s: Array) -> String: return s[0]),
+			["%%KM_SECTION_SHIP_FLIGHT", "%%KM_SECTION_SHIP_ON_BOARD"])
+	var ship : Dictionary = MenuConfig.labels_of(group)
+	for action: String in ship:
+		assert_true(action.begins_with("ship_"), "%s: a key of the ship's own" % action)
+		assert_true(InputMap.has_action(action), "%s is in the input map" % action)
+	for other: String in MenuConfig.ACTION_GROUPS:
+		if other == "%%KM_GROUP_SHIP":
+			continue
+		for action: String in MenuConfig.labels_of(MenuConfig.ACTION_GROUPS[other]):
+			assert_false(ship.has(action), "%s is not shared with %s" % [action, other])
+	for truck_key: String in PlayerClient.SHIP_KEYS:
+		assert_true(ship.has(PlayerClient.SHIP_KEYS[truck_key]), "%s has its ship twin listed" % truck_key)
 
 
 func _row_of(page: MenuConfig, label_key: String) -> HBoxContainer:

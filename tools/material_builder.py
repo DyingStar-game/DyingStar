@@ -138,32 +138,79 @@ def _resolve_scalar_sources(
     }
 
 
+def _srgb_to_linear(channel: float) -> float:
+    """Blender's colour sockets are linear; albedo_color is written in sRGB, as Godot reads it."""
+    if channel <= 0.04045:
+        return channel / 12.92
+    return ((channel + 0.055) / 1.055) ** 2.4
+
+
+def _base_color_source(
+    node_tree: bpy.types.NodeTree,
+    principled: bpy.types.Node,
+    albedo_node: bpy.types.Node | None,
+    albedo_color: list[float] | None,
+) -> bpy.types.NodeSocket | None:
+    """The base colour as a socket: the albedo map, tinted by albedo_color when both are given.
+
+    A plain-coloured material (albedo_color, no map) has no socket: its colour is set on the
+    Principled input itself, and None is returned.
+    """
+    colour = None
+    if albedo_color is not None:
+        colour = (*(_srgb_to_linear(float(c)) for c in albedo_color), 1.0)
+    if albedo_node is None:
+        if colour is not None:
+            principled.inputs["Base Color"].default_value = colour
+        return None
+    if colour is None:
+        return albedo_node.outputs["Color"]
+    tint = node_tree.nodes.new("ShaderNodeMix")
+    tint.data_type = "RGBA"
+    tint.blend_type = "MULTIPLY"
+    tint.label = "Albedo x albedo_color"
+    tint.location = (-COLUMN_WIDTH * 1.5, albedo_node.location.y)
+    tint.inputs["Factor"].default_value = 1.0
+    node_tree.links.new(albedo_node.outputs["Color"], tint.inputs["A"])
+    tint.inputs["B"].default_value = colour
+    return tint.outputs["Result"]
+
+
 def _connect_base_color(
     node_tree: bpy.types.NodeTree,
     principled: bpy.types.Node,
-    albedo_node: bpy.types.Node,
+    albedo_node: bpy.types.Node | None,
     ao_source: tuple[bpy.types.Node, str] | None,
+    albedo_color: list[float] | None = None,
 ) -> None:
-    """Wire albedo, multiplying ambient occlusion into it when available.
+    """Wire albedo (tinted by albedo_color, or that colour alone), multiplying ambient occlusion
+    into it when available.
 
-    Trade-off worth knowing: Godot applies AO to ambient light only, while
-    multiplying it into base colour darkens direct light too. It is the usual
-    look-dev approximation, not a physically exact match. Set the Mix factor to
-    0 in the shader graph to compare.
+    Worth knowing: the game builds library materials with ao_light_affect at 1.0
+    (_assign_occlusion in addons/dyingstar/shared_material_builder.gd), so the AO
+    map darkens direct light there too, not ambient light alone as Godot does by
+    default. Multiplying it into the base colour is the closest Blender shows of
+    that; it is a look-dev approximation, not an exact match. Set the Mix factor
+    to 0 in the shader graph to compare.
     """
+    base = _base_color_source(node_tree, principled, albedo_node, albedo_color)
     if ao_source is None:
-        node_tree.links.new(albedo_node.outputs["Color"], principled.inputs["Base Color"])
+        if base is not None:
+            node_tree.links.new(base, principled.inputs["Base Color"])
         return
 
     mix = node_tree.nodes.new("ShaderNodeMix")
     mix.data_type = "RGBA"
     mix.blend_type = "MULTIPLY"
     mix.label = "Albedo x AO"
-    mix.location = (-COLUMN_WIDTH, albedo_node.location.y)
+    mix.location = (-COLUMN_WIDTH, albedo_node.location.y if albedo_node is not None else 0)
     mix.inputs["Factor"].default_value = 1.0
 
     ao_node, ao_output = ao_source
-    node_tree.links.new(albedo_node.outputs["Color"], mix.inputs["A"])
+    if base is not None:
+        node_tree.links.new(base, mix.inputs["A"])
+    else:
+        mix.inputs["A"].default_value = principled.inputs["Base Color"].default_value
     node_tree.links.new(ao_node.outputs[ao_output], mix.inputs["B"])
     node_tree.links.new(mix.outputs["Result"], principled.inputs["Base Color"])
 
@@ -200,12 +247,16 @@ def _connect_scalar_inputs(
     node_tree: bpy.types.NodeTree,
     principled: bpy.types.Node,
     scalar_sources: dict[str, tuple[bpy.types.Node, str]],
+    manifest: dict,
 ) -> None:
+    """Roughness and metallic: their map, or the manifest's value for the whole surface."""
     for map_name, input_name in (("roughness", "Roughness"), ("metallic", "Metallic")):
         source = scalar_sources.get(map_name)
         if source is not None:
             node, output = source
             node_tree.links.new(node.outputs[output], principled.inputs[input_name])
+        elif manifest.get(map_name) is not None:
+            principled.inputs[input_name].default_value = float(manifest[map_name])
 
 
 def _connect_emission(
@@ -221,23 +272,49 @@ def _connect_emission(
     principled.inputs["Emission Strength"].default_value = 1.0
 
 
-def _connect_opacity(
+def _connect_alpha(
     material: bpy.types.Material,
     node_tree: bpy.types.NodeTree,
     principled: bpy.types.Node,
     texture_nodes: dict[str, bpy.types.Node],
+    alpha: dict | None,
 ) -> None:
+    """Drive the Principled Alpha the way Godot reads the manifest's alpha block.
+
+    The transparency is the albedo map's own alpha, where the add-on packs the
+    opacity at export. A manifest that still lists a standalone opacity map
+    predates that packing: its map is wired as before, so it keeps its look here.
+
+    scissor goes through a Greater Than node at the threshold, a hard edge like
+    Godot's alpha scissor, and map_extractor reads that node back as a scissor.
+    """
     opacity = texture_nodes.get("opacity")
-    if opacity is None:
+    albedo = texture_nodes.get("albedo")
+    if opacity is not None:
+        source = opacity.outputs["Color"]
+    elif alpha is not None and albedo is not None:
+        source = albedo.outputs["Alpha"]
+    else:
         return
 
-    node_tree.links.new(opacity.outputs["Color"], principled.inputs["Alpha"])
+    # An opacity map without an alpha block keeps the blended look it always had.
+    mode = (alpha or {}).get("mode", "blend")
+    if mode == "scissor":
+        cut = node_tree.nodes.new("ShaderNodeMath")
+        cut.operation = "GREATER_THAN"
+        cut.label = "Alpha scissor"
+        cut.location = (-COLUMN_WIDTH, -len(texture_nodes) * ROW_HEIGHT)
+        cut.inputs[1].default_value = float(alpha.get("threshold", 0.5))
+        node_tree.links.new(source, cut.inputs[0])
+        source = cut.outputs["Value"]
+    node_tree.links.new(source, principled.inputs["Alpha"])
 
-    # The blend mode property moved in Blender 4.2 (EEVEE Next). Guard both.
+    # The render method moved in Blender 4.2 (EEVEE Next). Guard both. Dithered
+    # renders the already hard-edged scissor alpha as a clean cut, as Clip did.
     if hasattr(material, "surface_render_method"):
-        material.surface_render_method = "BLENDED"
+        material.surface_render_method = "DITHERED" if mode == "scissor" else "BLENDED"
     elif hasattr(material, "blend_method"):
-        material.blend_method = "BLEND"
+        material.blend_method = "CLIP" if mode == "scissor" else "BLEND"
 
 
 # --- Entry point -------------------------------------------------------------
@@ -276,11 +353,15 @@ def build_material(manifest: dict, folder: Path) -> bpy.types.Material:
     scalar_sources = _resolve_scalar_sources(node_tree, texture_nodes)
 
     _connect_base_color(
-        node_tree, principled, texture_nodes["albedo"], scalar_sources.get("ao")
+        node_tree,
+        principled,
+        texture_nodes.get("albedo"),
+        scalar_sources.get("ao"),
+        manifest.get("albedo_color"),
     )
-    _connect_scalar_inputs(node_tree, principled, scalar_sources)
+    _connect_scalar_inputs(node_tree, principled, scalar_sources, manifest)
     _connect_surface_normal(node_tree, principled, texture_nodes)
     _connect_emission(node_tree, principled, texture_nodes)
-    _connect_opacity(material, node_tree, principled, texture_nodes)
+    _connect_alpha(material, node_tree, principled, texture_nodes, manifest.get("alpha"))
 
     return material

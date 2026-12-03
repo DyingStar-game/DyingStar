@@ -1,0 +1,116 @@
+[gd_scene format=3 uid="uid://dlvo567apcx4g"]
+
+[ext_resource type="Script" uid="uid://c1dv6rpo1e6os" path="res://scenes/globals/net_static_body.gd" id="1_e6atd"]
+[ext_resource type="PackedScene" uid="uid://dp713mr1mbo1j" path="res://assets/_universe/props/furniture/hygene/restroom_cabin.glb" id="2_1h8k7"]
+[ext_resource type="Material" uid="uid://b24pyc3nck5q7" path="res://assets/_universe/_shared/materials/mat_metal_smart_painted/mat_metal_smart_painted_blue.tres" id="3_bwtag"]
+[ext_resource type="Material" uid="uid://c71fgaq3itr5i" path="res://assets/_universe/_shared/materials/mat_metal_ares_misc_decal/mat_metal_ares_misc_decal.tres" id="4_otaga"]
+[ext_resource type="Material" uid="uid://bw8b8btsdg2al" path="res://assets/_universe/_shared/materials/mat_metal_icons_decal/mat_metal_icons_decal.tres" id="5_bwtag"]
+
+[ext_resource type="Script" uid="uid://c1q53e1a4jpjv" path="res://scenes/_universe/props/furniture/parts/moving_part.gd" id="part_moving"]
+[ext_resource type="Script" uid="uid://br3tbg0bovdw0" path="res://scenes/_universe/props/lighting/cabin_light.gd" id="cabin_light"]
+[ext_resource type="AudioStream" uid="uid://x3k5und4bo2b" path="res://assets/_universe/audio/sfx/props/wardrobe-door-open.ogg" id="sfx_door_open"]
+[ext_resource type="AudioStream" uid="uid://qd54ef3pnmp3" path="res://assets/_universe/audio/sfx/props/wardrobe-door-close.ogg" id="sfx_door_close"]
+[sub_resource type="BoxShape3D" id="Box_shell_back"]
+size = Vector3(0.078, 2.5, 1.5)
+
+[sub_resource type="BoxShape3D" id="Box_shell_side"]
+size = Vector3(1.711, 2.5, 0.139)
+
+[sub_resource type="BoxShape3D" id="Box_shell_floor"]
+size = Vector3(1.711, 0.046, 1.5)
+
+[sub_resource type="BoxShape3D" id="Box_shell_ceiling"]
+size = Vector3(1.711, 0.373, 1.5)
+
+[sub_resource type="BoxShape3D" id="Box_toilet"]
+size = Vector3(0.56, 0.774, 0.526)
+
+[sub_resource type="BoxShape3D" id="Box_cabin_door"]
+size = Vector3(1, 2.2, 0.05)
+
+[sub_resource type="BoxShape3D" id="Box_cabin_door_aim"]
+size = Vector3(1, 2.2, 0.2)
+
+[node name="RestroomCabin" type="StaticBody3D" unique_id=1412977775 groups=["no_ground_fringe"]]
+script = ExtResource("1_e6atd")
+metadata/_custom_type_script = "uid://c1dv6rpo1e6os"
+
+[node name="ShellBack" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 1.25, -0.815)
+visible = false
+shape = SubResource("Box_shell_back")
+
+[node name="ShellSideLeft" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0.6805, 1.25, 0.0015)
+visible = false
+shape = SubResource("Box_shell_side")
+
+[node name="ShellSideRight" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -0.6805, 1.25, 0.0015)
+visible = false
+shape = SubResource("Box_shell_side")
+
+[node name="ShellFloor" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 0.023, 0.0015)
+visible = false
+shape = SubResource("Box_shell_floor")
+
+[node name="ShellCeiling" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, 0, 2.3135, 0.0015)
+visible = false
+shape = SubResource("Box_shell_ceiling")
+
+[node name="Toilet" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.433, -0.513)
+visible = false
+shape = SubResource("Box_toilet")
+
+[node name="restroom_cabin2" parent="." unique_id=1126424660 instance=ExtResource("2_1h8k7")]
+
+[node name="restroom_cabin" parent="restroom_cabin2" index="0" unique_id=127409232]
+instance_shader_parameters/emission_on = true
+surface_material_override/0 = ExtResource("3_bwtag")
+
+[node name="restroom_cabin_decals" parent="restroom_cabin2" index="1" unique_id=1261131875]
+surface_material_override/0 = ExtResource("4_otaga")
+
+[node name="restroom_cabin_door" parent="restroom_cabin2" index="2" unique_id=684971867]
+surface_material_override/0 = ExtResource("3_bwtag")
+surface_material_override/1 = ExtResource("4_otaga")
+surface_material_override/2 = ExtResource("5_bwtag")
+
+[node name="restroom_cabin_interior" parent="restroom_cabin2" index="4" unique_id=1749875627]
+surface_material_override/0 = ExtResource("3_bwtag")
+
+[node name="DoorBody" type="StaticBody3D" parent="restroom_cabin2/restroom_cabin_door"]
+collision_mask = 0
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="restroom_cabin2/restroom_cabin_door/DoorBody"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.05, 0)
+shape = SubResource("Box_cabin_door")
+
+[node name="Door" type="Area3D" parent="restroom_cabin2/restroom_cabin_door"]
+script = ExtResource("part_moving")
+monitoring = false
+label_off = "%%HUD_DOOR_OPEN"
+label_on = "%%HUD_DOOR_CLOSE"
+open_angle_deg = -50.0
+sfx_open = ExtResource("sfx_door_open")
+sfx_close = ExtResource("sfx_door_close")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="restroom_cabin2/restroom_cabin_door/Door"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.5, 0.05, 0)
+shape = SubResource("Box_cabin_door_aim")
+
+[node name="CabinLight" type="Node3D" parent="."]
+script = ExtResource("cabin_light")
+door_path = NodePath("../restroom_cabin2/restroom_cabin_door/Door")
+glow_path = NodePath("../restroom_cabin2/restroom_cabin")
+
+[node name="OmniLight3D" type="OmniLight3D" parent="CabinLight"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2.3, 0)
+light_color = Color(1, 0.93, 0.82, 1)
+light_energy = 0.9
+omni_range = 2.5
+
+[editable path="restroom_cabin2"]

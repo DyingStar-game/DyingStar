@@ -21,6 +21,15 @@ const MPD := RADIUS * PI / 180.0
 var _rec: Dictionary
 
 
+## The server's pads registered on the next frame, not after the arrival window (PlanetTerrain.batch_terrain_pad).
+func before_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 0
+
+
+func after_all() -> void:
+	PlanetTerrain.server_pad_window_ms = 500
+
+
 func before_each() -> void:
 	# 20 × 30 m footprint, 8 m apron, sitting on the equator at lon 0.
 	_rec = PadBed.record("pad_a", 0.0, 0.0, 0.0, 10.0, 15.0, 8.0, 0.0)
@@ -106,7 +115,7 @@ func test_talus_is_continuous_at_both_ends() -> void:
 	var h := 60.0                                   # 40 m below the platform
 	var apron: float = float(_rec["apron_m"])
 	var edge: float = float(_rec["hx"]) + apron     # 18 m: where the talus starts
-	var width := absf(h - 100.0) / PadSettings.TALUS_SLOPE
+	var width := PadBed.talus_width(absf(h - 100.0))
 	assert_eq(PadBed.apply(h, _east(edge), [_rec], MPD), 100.0,
 			"at the apron edge the ground is still the platform")
 	assert_eq(PadBed.apply(h, _east(edge + width), [_rec], MPD), h,
@@ -116,8 +125,8 @@ func test_talus_is_continuous_at_both_ends() -> void:
 
 
 func test_talus_never_exceeds_the_slope() -> void:
-	# Every height difference the cap admits: TALUS_MAX_M × TALUS_SLOPE.
-	for dh: float in [-60.0, -40.0, -12.0, -2.0, 2.0, 12.0, 40.0, 60.0]:
+	# Every height difference the cap admits: TALUS_MAX_M × TALUS_SLOPE / TALUS_SPREAD.
+	for dh: float in [-40.0, -25.0, -12.0, -2.0, 2.0, 12.0, 25.0, 40.0]:
 		var h := 100.0 + dh
 		var prev := 100.0
 		var step := 0.25
@@ -128,6 +137,19 @@ func test_talus_never_exceeds_the_slope() -> void:
 			assert_lte(absf(y - prev) / step, PadSettings.TALUS_SLOPE + 1e-6,
 					"Δh=%.0f m: the talus must stay walkable" % dh)
 			prev = y
+
+
+func test_the_talus_leaves_the_apron_and_meets_the_relief_without_a_crease() -> void:
+	# An S curve: level where it leaves the apron and where it lands on the relief, so neither
+	# edge shows a kink a wheel would bump on.
+	var h := 76.0                                   # 24 m below the platform
+	var edge: float = float(_rec["hx"]) + float(_rec["apron_m"])
+	var width := PadBed.talus_width(100.0 - h)
+	var d := 0.05
+	var leaving := (100.0 - PadBed.apply(h, _east(edge + d), [_rec], MPD)) / d
+	var landing := (PadBed.apply(h, _east(edge + width - d), [_rec], MPD) - h) / d
+	assert_lt(leaving, 0.01, "leaves the apron level")
+	assert_lt(landing, 0.01, "meets the relief level")
 
 
 func test_past_the_cap_the_talus_steepens_but_stays_continuous() -> void:
@@ -211,6 +233,39 @@ func test_the_blend_does_not_depend_on_the_order() -> void:
 		assert_eq(PadBed.apply(80.0, _east(e), [_rec, b], MPD),
 				PadBed.apply(80.0, _east(e), [b, _rec], MPD), "%.2f m east" % e)
 		e += 0.37
+
+
+## A building in a sloped village: neighbours whose aprons stop short of ours, at
+## platforms tens of metres apart. tarsis_3 village 2's cargo depot lost its whole
+## apron to them when every pad was blended from the footprint's edge.
+func _village() -> Array:
+	var pads: Array = [_rec]
+	var k := 0
+	for off: Vector2 in [Vector2(40.0, 0.0), Vector2(-40.0, 0.0), Vector2(0.0, 50.0),
+			Vector2(30.0, -45.0)]:
+		var n := PadBed.record("pad_n%d" % k, off.x / MPD, off.y / MPD, 0.0, 6.0, 6.0, 8.0, 0.0)
+		n["z"] = 100.0 + (25.0 if k % 2 == 0 else -30.0)
+		pads.append(n)
+		k += 1
+	return pads
+
+
+func test_the_apron_stays_flat_among_neighbours() -> void:
+	var pads := _village()
+	for e: float in [10.01, 12.0, 15.0, 17.99, 18.0]:
+		assert_eq(PadBed.apply(140.0, _east(e), pads, MPD), 100.0, "%.2f m east, in the apron" % e)
+		assert_eq(PadBed.apply(140.0, _east(-e), pads, MPD), 100.0, "%.2f m west, in the apron" % e)
+
+
+## Past the apron the ground climbs to the neighbours (here 25 m over the 8 m between two aprons, so
+## steeply), but it starts from the flat apron: no step at its edge.
+func test_the_talus_leaves_the_apron_without_a_step() -> void:
+	var pads := _village()
+	for side: float in [1.0, -1.0]:
+		var edge := side * 18.0
+		for gap: float in [0.001, 0.01]:
+			var y := PadBed.apply(140.0, _east(edge + side * gap), pads, MPD)
+			assert_lte(absf(y - 100.0), 0.02, "%.3f m past the apron's edge" % gap)
 
 
 # ── The refinement predicate and the index's bound ───────────────────────
@@ -362,10 +417,10 @@ func test_spawn_building_pad_fits_its_rows_and_cols() -> void:
 	var script: Script = load("res://scenes/_universe/structures/buildings/spawn_building.gd")
 	# Called through Script.call, as server.gd states the pad of a sleeping building.
 	var box: Dictionary = script.call("terrain_pad_box", {"rows": 2.0, "cols": 6.0})
-	assert_almost_eq((box["size"] as Vector3).x, 2.0 * 5.16 + 1.0, 1e-9)
-	assert_almost_eq((box["size"] as Vector3).z, 6.0 * 3.16 + 1.0, 1e-9)
-	assert_almost_eq((box["local"] as Transform3D).origin.x, -5.16, 1e-9)
-	assert_almost_eq((box["local"] as Transform3D).origin.z, 9.48, 1e-9)
+	assert_almost_eq((box["size"] as Vector3).x, 2.0 * 6.1 + 1.0, 1e-9)
+	assert_almost_eq((box["size"] as Vector3).z, 6.0 * 2.6 + 1.0, 1e-9)
+	assert_almost_eq((box["local"] as Transform3D).origin.x, -6.1, 1e-9)
+	assert_almost_eq((box["local"] as Transform3D).origin.z, 7.8, 1e-9)
 
 
 func test_the_footprint_survives_the_marker_being_freed() -> void:
@@ -416,10 +471,21 @@ func _building_on(holder: Node3D) -> TerrainPad:
 	return pad
 
 
+## A client's pads are measured on a worker and registered a frame or a few later
+## (PlanetTerrain.queue_terrain_pad): wait until [param t]'s queue is empty.
+func _registered(t: Dictionary) -> void:
+	var terrain := t["terrain"] as PlanetTerrain
+	await get_tree().process_frame  # the pad's own _apply is deferred
+	for _f in 120:
+		if terrain._pad_queue.is_empty() and terrain._pad_jobs.is_empty() and terrain._pad_ready.is_empty():
+			return
+		await get_tree().process_frame
+
+
 func test_a_building_registers_its_pad_when_it_enters_the_tree() -> void:
 	var t := _terrain_stub()
 	_building_on(t["root"])
-	await get_tree().process_frame     # the registration is deferred, once
+	await _registered(t)
 	assert_true((t["data"] as PlanetData).has_pads(),
 			"entering the tree is what registers a pad")
 
@@ -429,13 +495,13 @@ func test_the_pad_survives_a_reparent() -> void:
 	# its parent_id arrives, and what the player's own zone churn re-does.
 	var t := _terrain_stub()
 	var pad := _building_on(t["root"])
-	await get_tree().process_frame
+	await _registered(t)
 	var data := t["data"] as PlanetData
 	assert_true(data.has_pads(), "registered once")
 	var other := Node3D.new()
 	(t["root"] as Node3D).add_child(other)
 	(pad.get_parent() as Node3D).reparent(other)
-	await get_tree().process_frame
+	await _registered(t)
 	assert_true(data.has_pads(),
 			"a reparent must not leave the ground un-levelled for good")
 
@@ -445,7 +511,7 @@ func test_leaving_the_tree_gives_the_ground_back() -> void:
 	# the terrain would keep a platform under a building that is not there.
 	var t := _terrain_stub()
 	var pad := _building_on(t["root"])
-	await get_tree().process_frame
+	await _registered(t)
 	var data := t["data"] as PlanetData
 	assert_true(data.has_pads())
 	(pad.get_parent() as Node3D).get_parent().remove_child(pad.get_parent())
@@ -725,3 +791,36 @@ func test_the_cut_widens_by_the_ribbons_half_width() -> void:
 	assert_almost_eq((narrow[0] as Vector2).x - (wide[0] as Vector2).x, 3.0, 0.3,
 			"a 3 m half-width pushes the cut 3 m further out on each side")
 	assert_almost_eq((wide[0] as Vector2).y - (narrow[0] as Vector2).y, 3.0, 0.3)
+
+
+## The ARES machines in the cargo depot each carry the dispenser's pad, and took the depot's uuid: the
+## two records replaced each other every frame and the depot's chunks were rebuilt without end.
+func test_a_machine_inside_a_building_leaves_the_ground_to_the_building() -> void:
+	var depot: Node = (load("res://scenes/_universe/structures/industrial/cargo_depot.tscn") as PackedScene).instantiate()
+	# A machine with a pad of its own, placed in the building (the depot's dispensers have moved to the
+	# changing rooms, and the tool dispenser carries no pad).
+	depot.add_child((load("res://scenes/_universe/structures/dispenser/food_dispenser.tscn") as PackedScene).instantiate())
+	var own: Array = []
+	var nested: Array = []
+	for node: Node in depot.find_children("*", "TerrainPad", true, false):
+		(nested if (node as TerrainPad).inside_another_pad() else own).append(node)
+	assert_eq(own.size(), 1, "the depot's own pad levels the ground")
+	assert_gt(nested.size(), 0, "its machines' pads stand down")
+	depot.free()
+	KnownEngineErrors.forgive_floor_material(self)
+
+
+
+func test_a_machine_on_its_own_and_a_grouped_building_keep_their_pad() -> void:
+	var machine: Node = (load("res://scenes/_universe/structures/dispenser/tool_dispenser.tscn") as PackedScene).instantiate()
+	for node: Node in machine.find_children("*", "TerrainPad", true, false):
+		assert_false((node as TerrainPad).inside_another_pad(), "a machine in a village levels its own ground")
+	var outpost := Node3D.new()
+	outpost.add_child((load("res://scenes/_universe/structures/industrial/garage.tscn") as PackedScene).instantiate())
+	var pads: Array = outpost.find_children("*", "TerrainPad", true, false)
+	assert_gt(pads.size(), 0)
+	for node: Node in pads:
+		if node.owner == outpost.get_child(0):
+			assert_false((node as TerrainPad).inside_another_pad(), "a garage under a group node keeps its pad")
+	machine.free()
+	outpost.free()

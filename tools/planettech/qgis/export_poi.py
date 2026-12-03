@@ -20,6 +20,12 @@ Elevation
     (the normal case) it is exported as null and Godot samples the terrain
     heightmap instead, which is what puts the POI on the actual ground.
 
+Regions
+-------
+    The `region` polygon layer (lore names, map labels — not a biome) is
+    exported here too, as one simplified outline per region: see
+    export/planet/regions.py. It no longer goes into the terrain-modifier pack.
+
 Output
 ------
     <EXPORT_DIR>/<planet>_poi.json
@@ -30,48 +36,71 @@ Output
       "crs": "EPSG:4326",
       "count": 2,
       "pois": [
-        {"id": 1, "name": "Mine Village", "poi_type": "city",
+        {"id": 1, "name": "Mine Village", "poi_type": "mining village",
          "population": 1200, "radius": 200.0, "description": "…",
          "lon": -83.7, "lat": 11.5, "elevation": null}
+      ],
+      "regions": [
+        {"name": "Rox Planum Centralis", "rings": [[[lon, lat], …]],
+         "bbox": [lon0, lat0, lon1, lat1]}
       ]
     }
 
-Run from the QGIS Python Console:
-    exec(open('/datas/developpement/sources/DyingStar-game/DyingStar/tools/planettech/qgis/export_poi.py').read())
+Run from QGIS: DyingStar ▸ Export ▸ POI (the plugin). From the Python console:
+    import export_poi; export_poi.run()
 """
 import os
 import json
+import sys
 
 from qgis.core import (
+    Qgis,
     QgsProject,
     QgsVectorLayer,
-    QgsWkbTypes,
-    QgsExpressionContextUtils,
 )
+
+_THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+if _THIS_DIR not in sys.path:
+    sys.path.insert(0, _THIS_DIR)
+
+from export.planet import regions as regions_lib        # noqa: E402
+import ds_project                                       # noqa: E402
+import link_modifiers                                   # noqa: E402
 
 # ============================================================
 # CONFIGURATION — edit for your planet
 # ============================================================
-_project = QgsProject.instance()
-_proj_planet_name = QgsExpressionContextUtils.projectScope(_project).variable("planet_name")
-_proj_planet_radius = QgsExpressionContextUtils.projectScope(_project).variable("planet_radius_m")
-
-PLANET_NAME = str(_proj_planet_name) if _proj_planet_name else "tarsis_4"
+# The planet of the open project, read by _configure() at each run (ds_project.py).
+PLANET_NAME = None
 # Planet radius in metres (sea-level surface). Only carried through to the JSON
 # as a sanity reference — Godot uses the radius from its own chunk manifest.
-PLANET_RADIUS = int(_proj_planet_radius) if _proj_planet_radius else 6_356_000
-
+PLANET_RADIUS = None
 # Same directory as export_elevation.py — both exports must land side by side.
-EXPORT_DIR = os.path.expanduser(
-    "/datas/developpement/sources/DyingStar-game/DyingStar/assets/qgis/export"
-)
+EXPORT_DIR = None
 
 # Fallback influence radius (metres) for a POI whose `radius` is NULL or <= 0.
 DEFAULT_RADIUS = 100.0
 
-# Layer name candidates, in priority order, before falling back to a substring
-# search. setup_planet_project.py names the PostGIS table plainly `poi`.
-_LAYER_NAMES = ("poi", f"{PLANET_NAME}_poi")
+
+
+def _configure():
+    """Read the open project's planet and the export folder; at the start of every run."""
+    global PLANET_NAME, PLANET_RADIUS, EXPORT_DIR
+    planet = ds_project.planet()
+    PLANET_NAME = planet.name
+    PLANET_RADIUS = int(planet.radius_m)
+    EXPORT_DIR = link_modifiers.resolve_export_dir()
+
+
+def _layer_names():
+    """Layer name candidates, in priority order, before falling back to a substring
+    search. setup_planet_project.py names the PostGIS table plainly `poi`."""
+    return ("poi", f"{PLANET_NAME}_poi")
+
+
+def _region_layer_names():
+    """The named-region polygon layer (tools/planettech/qgis/layers/base.py)."""
+    return ("region", f"{PLANET_NAME}_region")
 
 
 # ============================================================
@@ -87,15 +116,47 @@ def find_layers_by_keyword(keyword):
 def _find_poi_layer():
     """Exact name match first, then any point vector layer named like a POI one."""
     layers = list(QgsProject.instance().mapLayers().values())
-    for wanted in _LAYER_NAMES:
+    for wanted in _layer_names():
         for l in layers:
             if l.name().lower() == wanted.lower() and isinstance(l, QgsVectorLayer):
                 return l
     for l in find_layers_by_keyword("poi"):
         if isinstance(l, QgsVectorLayer) \
-                and l.geometryType() == QgsWkbTypes.PointGeometry:
+                and l.geometryType() == Qgis.GeometryType.Point:
             return l
     return None
+
+
+def _find_region_layer():
+    """The `region` polygon layer, by exact name only (a substring would catch biomes)."""
+    for l in QgsProject.instance().mapLayers().values():
+        if not isinstance(l, QgsVectorLayer) \
+                or l.geometryType() != Qgis.GeometryType.Polygon:
+            continue
+        if l.name().lower() in [n.lower() for n in _region_layer_names()]:
+            return l
+    return None
+
+
+def collect_regions():
+    """The `regions` array of the JSON, [] when the project has no region layer."""
+    layer = _find_region_layer()
+    if layer is None:
+        print("  Regions    : no 'region' polygon layer — none exported")
+        return []
+    features = []
+    for feat in layer.getFeatures():
+        geom = feat.geometry()
+        if geom is None or geom.isEmpty():
+            continue
+        features.append({
+            "name": _str(feat, "name"),
+            "rings": regions_lib.outer_rings(json.loads(geom.asJson())),
+        })
+    out = regions_lib.build_regions(features)
+    print(f"  Regions    : {layer.name()} ({layer.featureCount()} features) "
+          f"→ {len(out)} named region(s)")
+    return out
 
 
 def _is_null(value):
@@ -154,24 +215,28 @@ def _point_of(geom):
 # ============================================================
 # Export
 # ============================================================
-def run_export():
+def run():
+    """The whole export, on the main thread (it reads layers and writes one small JSON)."""
+    _configure()
     print("=" * 64)
     print(f"  POI export — planet '{PLANET_NAME}'")
     print("=" * 64)
 
     layer = _find_poi_layer()
-    if layer is None:
+    regions = collect_regions()
+    if layer is None and not regions:
         print("  ✗ No POI layer found. Expected a point layer named 'poi' "
               "(created by setup_planet_project.py).")
         return
-    print(f"  Layer      : {layer.name()} ({layer.featureCount()} features)")
+    if layer is not None:
+        print(f"  Layer      : {layer.name()} ({layer.featureCount()} features)")
 
     pois = []
     skipped_nogeom = 0
     skipped_stub = 0
     fixed_radius = 0
 
-    for feat in layer.getFeatures():
+    for feat in (layer.getFeatures() if layer is not None else []):
         lonlat = _point_of(feat.geometry())
         if lonlat is None:
             skipped_nogeom += 1
@@ -213,6 +278,7 @@ def run_export():
         "crs": "EPSG:4326",
         "count": len(pois),
         "pois": pois,
+        "regions": regions,
     }
 
     os.makedirs(EXPORT_DIR, exist_ok=True)
@@ -228,7 +294,7 @@ def run_export():
         by_type[key] = by_type.get(key, 0) + 1
 
     print("=" * 64)
-    print(f"  ✓ Done. {len(pois)} POI → {out_path}")
+    print(f"  ✓ Done. {len(pois)} POI, {len(regions)} region(s) → {out_path}")
     for key in sorted(by_type):
         print(f"    {key:<14} {by_type[key]}")
     if skipped_nogeom:
@@ -241,4 +307,11 @@ def run_export():
     print("=" * 64)
 
 
-run_export()
+def prepare():
+    """The plugin's entry point: the export is quick and reads the layers, so it is done here."""
+    run()
+    return None
+
+
+if __name__ == "__main__":
+    run()

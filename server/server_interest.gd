@@ -1,0 +1,222 @@
+extends RefCounted
+## SERVER: what Horizon sends this server — the objects near what it simulates, not its whole zones — and
+## the points that decide it (Horizon: ds_game_server/src/interest.rs).
+##
+## A server used to be sent every object of its zones at start and kept them all as data for its lifetime
+## (PropRegistry): on a mining planet, ~3 300 rocks more per wave of players, never given back
+## (test/perf/server_memory_soak, 2026-12-02). Now, as GORC does for the clients:
+## * this server publishes where it needs the world ([code]props/interest[/code]: its players, its NPCs, the
+##   players asleep for a hand-over, the vehicles still rolling), planet-local, whenever one of them moved
+##   [code][streaming] interest_min_move_m[/code] or the set changed, at most once a second;
+## * Horizon sends what lies within 1.2 × its type's existence distance of a point that this server does not
+##   hold yet, whole subtrees, then [code]server/interest_ready {seq}[/code];
+## * the server lets go of what has been far from every point for a while (GameServer._interest_release_sweep,
+##   [code]props/released[/code]) and gets it again when someone comes back.
+## Until Horizon answers in that mode ([code]near[/code]), nothing changes: it sends the whole zones and the
+## server keeps them. Horizon answers "zones" when its [code]server_interest[/code] is off.
+
+## How long without any answer before the server takes Horizon for one that does not know interest (sends
+## the whole zones): the gates (covered) stop waiting then.
+const ANSWER_GRACE_MS := 10000
+## Bodies of these types still moving are points too: what they roll into must exist.
+const MOVING_TYPES: Array[String] = ["vehicle"]
+
+## The game server (server.gd), untyped: an autoload-free RefCounted must not name gameplay classes.
+var agent: Node = null
+## Horizon sends by interest: what is not held near a point acknowledged by interest_ready does not exist.
+var active: bool = false
+## Horizon answered once, whatever the mode.
+var answered: bool = false
+var min_move_m: float = 25.0
+var min_interval_ms: int = 1000
+var check_interval_ms: int = 250
+var _seq: int = 0
+var _next_check_ms: int = 0
+var _last_publish_ms: int = -1000000
+var _first_publish_ms: int = -1
+## Body key (instance id) -> [planet uuid, Vector3 local] as last published.
+var _published: Dictionary = {}
+## seq -> points it carried, until acknowledged.
+var _in_flight: Dictionary = {}
+## The points of the last acknowledged publish: [planet uuid, Vector3 local].
+var _acked: Array = []
+## request_id -> uuids of a fetch not answered yet.
+var _fetches: Dictionary = {}
+
+
+func _init(server: Node = null) -> void:
+	agent = server
+	min_move_m = SettingsManager._server_ini_number("streaming", "interest_min_move_m", 25.0)
+
+
+## Is the protocol on from this side ([streaming] interest, default on): announced in the serverinfo.
+static func announced() -> bool:
+	return SettingsManager._server_ini_number("streaming", "interest", 1.0) != 0.0
+
+
+## Every frame: publish the points when they changed enough.
+func tick() -> void:
+	if agent == null or not announced():
+		return
+	var now: int = Time.get_ticks_msec()
+	if now < _next_check_ms:
+		return
+	_next_check_ms = now + check_interval_ms
+	var points: Dictionary = current_points()
+	# Until Horizon answers once, ask again every ANSWER_GRACE_MS even with nothing to publish: a server
+	# that starts empty has no point that could change, and without an answer it never learns Horizon is
+	# in interest mode — a joining player's building was then never fetched (the player waited for it
+	# forever, 2026-12-02 minikube). A message sent before the link is up is lost: the next one goes.
+	var ask: bool = not answered and now - _last_publish_ms >= ANSWER_GRACE_MS
+	if not ask and (not _changed(points) or now - _last_publish_ms < min_interval_ms):
+		return
+	_publish(points, now)
+
+
+## Where this server needs the world: key -> [planet uuid ("" in space), Vector3 planet-local (universe
+## in space)]. Players, players asleep for a hand-over, and the MOVING_TYPES bodies still awake.
+func current_points() -> Dictionary:
+	var out: Dictionary = {}
+	var bodies: Array = agent.players_list.values()
+	for dormant_uuid in agent._dormant_players:
+		bodies.append(agent._dormant_players[dormant_uuid]["node"])
+	for t in MOVING_TYPES:
+		for body in agent.props_list.get(t, {}).values():
+			if body is RigidBody3D and not (body as RigidBody3D).freeze and not (body as RigidBody3D).sleeping:
+				bodies.append(body)
+	for b in bodies:
+		if not is_instance_valid(b) or not (b is Node3D) or not (b as Node).is_inside_tree():
+			continue
+		out[(b as Object).get_instance_id()] = frame_of(b as Node3D)
+	return out
+
+
+## [planet uuid, planet-local position] of [param node]; ["", universe position] in open space.
+func frame_of(node: Node3D) -> Array:
+	var planet = agent._planet_ancestor_of(node)
+	if planet == null:
+		return ["", node.global_position + agent._anchor_offset(node)]
+	return [str(planet.uuid), node.global_position]
+
+
+func _changed(points: Dictionary) -> bool:
+	if points.size() != _published.size():
+		return true
+	var limit2: float = min_move_m * min_move_m
+	for k in points:
+		var was: Variant = _published.get(k)
+		if was == null or str(was[0]) != str(points[k][0]):
+			return true
+		if (was[1] as Vector3).distance_squared_to(points[k][1]) > limit2:
+			return true
+	return false
+
+
+func _publish(points: Dictionary, now: int) -> void:
+	_seq += 1
+	_published = points
+	_last_publish_ms = now
+	if _first_publish_ms < 0:
+		_first_publish_ms = now
+	var wire: Array = []
+	var frames: Array = []
+	for k in points:
+		var p: Vector3 = points[k][1]
+		wire.append({"planet": str(points[k][0]), "x": p.x, "y": p.y, "z": p.z})
+		frames.append(points[k])
+	_in_flight[_seq] = frames
+	ServerNetwork.send_message({"namespace": "props", "event": "interest",
+		"data": {"seq": _seq, "points": wire}}, "interest")
+
+
+## server/interest_ready: Horizon sent what lies near the points of [code]seq[/code] (mode "near"), or it
+## sends whole zones ("zones").
+func on_ready(data: Dictionary) -> void:
+	answered = true
+	var mode: String = str(data.get("mode", "near"))
+	if mode != "near":
+		if active:
+			print("[Interest] Horizon sends whole zones again")
+		active = false
+		return
+	if not active:
+		print("[Interest] Horizon sends what lies near this server's points (interest mode)")
+	active = true
+	var seq: int = int(data.get("seq", 0))
+	if _in_flight.has(seq):
+		_acked = _in_flight[seq]
+	for s in _in_flight.keys():
+		if int(s) <= seq:
+			_in_flight.erase(s)
+
+
+## Has Horizon sent everything it holds near planet-local [param pos] of [param planet_uuid] ("" = space)?
+## True when it sends whole zones (or never answered within ANSWER_GRACE_MS: an older Horizon). The decisions
+## that create an object when they find none (a chunk's mining zone) wait for it.
+func covered(planet_uuid: String, pos: Vector3) -> bool:
+	if not announced() or not active:
+		if answered or _first_publish_ms < 0:
+			return true
+		return Time.get_ticks_msec() - _first_publish_ms > ANSWER_GRACE_MS
+	var reach2: float = (min_move_m * 2.0) * (min_move_m * 2.0)
+	for p in _acked:
+		if str(p[0]) == planet_uuid and (p[1] as Vector3).distance_squared_to(pos) <= reach2:
+			return true
+	return false
+
+
+## The acknowledged points of [param world] ("space" or a planet uuid), in that world's coordinates: what
+## the release sweep keeps things near. Points published but not acknowledged yet count too — the objects
+## near them may still be on their way, and releasing what is near one would be churn.
+func points_of(world: String) -> Array:
+	var planet_uuid: String = "" if world == "space" else world
+	var out: Array = []
+	for p in _published.values():
+		if str(p[0]) == planet_uuid:
+			out.append(p[1])
+	for p in _acked:
+		if str(p[0]) == planet_uuid:
+			out.append(p[1])
+	return out
+
+
+## Is [param pos] of [param world] ("space" or a planet uuid) within [param reach] m of one of its points
+## (points_of)? [param level] brings each point down to sea level first (a cave not fitted yet, see
+## GameServer._stream_level_viewer). [param cache] keeps the points per world over one sweep.
+func near_point(world: String, pos: Vector3, reach: float, level: bool, cache: Dictionary) -> bool:
+	if not cache.has(world):
+		cache[world] = points_of(world)
+	var reach2: float = reach * reach
+	for v in cache[world]:
+		var at: Variant = agent._stream_level_viewer(world, v) if level else v
+		if at != null and (at as Vector3).distance_squared_to(pos) <= reach2:
+			return true
+	return false
+
+
+## Ask Horizon for objects this server does not hold, wherever they are in its zones (a teleporter's
+## destination): they arrive as initial_object, then server/fetch_done. No-op once Horizon said it sends whole
+## zones (it holds nothing back then).
+func fetch(uuids: Array) -> void:
+	# Only a Horizon that said it sends whole zones holds nothing back. One that has not answered yet may
+	# well be in interest mode (and an older one ignores the message).
+	if not announced() or (answered and not active) or uuids.is_empty():
+		return
+	var request_id: String = "%d-%d" % [Time.get_ticks_usec(), _fetches.size()]
+	_fetches[request_id] = uuids
+	ServerNetwork.send_message({"namespace": "props", "event": "fetch",
+		"data": {"request_id": request_id, "uuids": uuids}}, "fetch")
+	print("[Interest] fetching %s" % [uuids])
+
+
+func on_fetch_done(data: Dictionary) -> void:
+	var uuids = _fetches.get(str(data.get("request_id", "")))
+	_fetches.erase(str(data.get("request_id", "")))
+	print("[Interest] fetch done: %s object(s) for %s" % [data.get("sent", 0), uuids])
+
+
+## Tell Horizon this server let go of [param uuids] (after sending their last state).
+static func send_released(uuids: PackedStringArray) -> void:
+	if uuids.is_empty():
+		return
+	ServerNetwork.send_message({"namespace": "props", "event": "released", "data": Array(uuids)}, "released")

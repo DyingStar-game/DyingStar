@@ -37,6 +37,15 @@ const ROUGHNESS_MODE_DISABLED := 1
 const ROUGHNESS_MODE_RED := 2
 const ROUGHNESS_MODE_GREEN := 3
 
+## The manifest's "alpha" modes and the transparency each gives: scissor cuts the surface at a threshold
+## (a hard edge, opaque pipeline, no sorting), blend fades it (a soft edge, sorted, costlier).
+const ALPHA_TRANSPARENCY := {
+	"scissor": BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR,
+	"blend": BaseMaterial3D.TRANSPARENCY_ALPHA,
+}
+## The scissor threshold of an "alpha" block that gives none.
+const DEFAULT_ALPHA_THRESHOLD := 0.5
+
 
 ## Outcome of a build pass, so the run reports without parsing logs.
 class Report extends RefCounted:
@@ -145,6 +154,9 @@ func _build_material(folder_name: String, report: Report, write: bool) -> void:
 	material.resource_name = material_id
 	_apply_tiling(material, manifest, material_id, report)
 	_apply_maps(material, folder_path, manifest, material_id, report)
+	_apply_surface_values(material, manifest, material_id, report)
+	_apply_albedo_color(material, manifest, material_id, report)
+	_apply_alpha(material, manifest, material_id, report)
 
 	var output_path := Resolver.resource_path(material_id)
 	if _matches_saved(material, output_path):
@@ -202,6 +214,70 @@ func _apply_tiling(
 		return
 
 	material.uv1_scale = Vector3(1.0 / width, 1.0 / height, 1.0)
+
+
+## "roughness" and "metallic" are the surface's value where no map gives it: what the artist set by hand on
+## the Principled BSDF. Under a map (its own, or a packed orm) the value is left alone: Godot multiplies the
+## two, and the map alone is what Blender showed.
+func _apply_surface_values(
+	material: StandardMaterial3D, manifest: Dictionary, material_id: String, report: Report
+) -> void:
+	var maps: Dictionary = manifest.get("maps", {})
+	for value_name: String in ["roughness", "metallic"]:
+		if not manifest.has(value_name):
+			continue
+		if maps.has(value_name) or maps.has("orm"):
+			report.warnings.append("%s: %s is given by a map, its value is not read." % [material_id, value_name])
+			continue
+		var value: Variant = manifest[value_name]
+		if not (value is float or value is int) or float(value) < 0.0 or float(value) > 1.0:
+			report.warnings.append("%s: %s must be a number from 0 to 1, left at its default." % [material_id, value_name])
+			continue
+		material.set(value_name, float(value))
+
+
+## albedo_color is the base colour (sRGB, 0 to 1): Godot's albedo_color, which tints the albedo map
+## when there is one and is the surface's colour when there is none -- a plain-coloured surface (a grey
+## fabric mesh) needs no texture to be grey, and no hand edit of the generated resource either.
+func _apply_albedo_color(
+	material: StandardMaterial3D, manifest: Dictionary, material_id: String, report: Report
+) -> void:
+	var colour: Variant = manifest.get("albedo_color")
+	if colour == null:
+		return
+	if not (colour is Array) or (colour as Array).size() != 3:
+		report.warnings.append("%s: albedo_color must be [r, g, b] from 0 to 1, left white." % material_id)
+		return
+	material.albedo_color = Color(float(colour[0]), float(colour[1]), float(colour[2]))
+
+
+## "alpha" says how the albedo map's own alpha cuts the surface: {"mode": "scissor" | "blend",
+## "threshold": 0..1}. The Dying Star Blender add-on packs a separate opacity map into that alpha at
+## export (StandardMaterial3D reads transparency from the albedo only), so a decal sheet keeps its
+## transparent parts without a second texture -- nor a hand edit of the generated resource.
+func _apply_alpha(
+	material: StandardMaterial3D, manifest: Dictionary, material_id: String, report: Report
+) -> void:
+	var alpha: Variant = manifest.get("alpha")
+	if alpha == null:
+		return
+	if not (alpha is Dictionary) or not ALPHA_TRANSPARENCY.has((alpha as Dictionary).get("mode")):
+		report.warnings.append(
+			"%s: alpha.mode must be \"scissor\" or \"blend\", left opaque." % material_id
+		)
+		return
+	if not (manifest.get("maps", {}) as Dictionary).has("albedo"):
+		report.warnings.append(
+			"%s: alpha reads the albedo map's alpha and there is no albedo map, left opaque."
+			% material_id
+		)
+		return
+	var mode := str(alpha["mode"])
+	material.transparency = ALPHA_TRANSPARENCY[mode]
+	if mode == "scissor":
+		material.alpha_scissor_threshold = float(
+			(alpha as Dictionary).get("threshold", DEFAULT_ALPHA_THRESHOLD)
+		)
 
 
 # --- Import settings ----------------------------------------------------------
@@ -361,10 +437,14 @@ func _assign_map(
 			_assign_packed_orm(material, texture)
 		"opacity":
 			# StandardMaterial3D has no opacity slot: transparency is read from
-			# the alpha channel of the albedo map. Supporting a separate opacity
-			# file would mean merging it into the albedo at export time.
+			# the alpha channel of the albedo map, which is where the Blender
+			# add-on's export packs the opacity.
 			report.warnings.append(
-				"%s: a standalone opacity map is not supported, it is skipped." % material_id
+				(
+					"%s: a standalone opacity map is skipped. Re-export with the Dying Star"
+					+ " add-on: the opacity is packed into the albedo's alpha."
+				)
+				% material_id
 			)
 		_:
 			report.warnings.append("%s: unknown map '%s', it is skipped." % [material_id, map_name])

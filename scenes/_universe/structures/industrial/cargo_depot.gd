@@ -6,6 +6,10 @@ extends Node3D
 ## keep the PropSync child for networking and inline the tiny uuid facade below). Custom state
 ## (reception_players, storage_shelves) is applied via apply_prop_data().
 
+## uuid of the poi_village this depot belongs to ("" = none), set when the village spawns it.
+## Replicated with the depot (cargo_depot_def.json).
+@export var poi_uuid: String = ""
+
 @export_group("PNJ")
 
 ## Marks this depot as a workplace for PNJ (NPC) workers. Replicated with the depot (cargo_depot_def.json).
@@ -14,6 +18,27 @@ extends Node3D
 ## Scanned from the scene tree: { category: { area_name: { position, size, path } } }.
 ## Category comes from each PNJPlace* Area3D "editor_description" field.
 @export var pnj_zones: Dictionary = {}
+
+@export_group("Shelves")
+
+## True once the server has spawned this depot's networked shelves (SHELVES_LAYOUT), so a server restart
+## never spawns them again. Replicated and persisted with the depot (cargo_depot_def.json).
+@export var shelves_spawned: bool = false
+
+## Where each networked shelf of a depot stands, in the depot's local frame: [{name, position, rotation}].
+## Where the screen of crates to collect hangs (depot frame) when the scene has no PickupBoardAt marker:
+## on the buffer room's far wall, left of the door to the aisles, facing the counter.
+const PICKUP_BOARD_AT := Vector3(-1.8, 2.0, 11.2)
+## Font size of an aisle's letter painted on the floor ("AILE A"): no wider than the aisle.
+const AISLE_PAINT_SIZE := 90
+const SHELVES_LAYOUT := "res://scenes/_universe/structures/industrial/cargo_depot_shelves.json"
+## The scene every shelf of SHELVES_LAYOUT is spawned from.
+const SHELF_SCENE := "scenes/_universe/props/furniture/metal_shelf.tscn"
+## Slots of a metal shelf (metal_shelf.tscn), all free on a new shelf.
+const SHELF_SLOTS := 24
+## The SpawnCatalog entry the admin fill stocks the shelves with (server_fill_shelves).
+const FILL_CATALOG_KEY := "hauling_box"
+const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 
 # Resolved through a getter, not an initializer, so the editor can never read the button
 # callback back as Nil ("value is Nil, but Callable was expected").
@@ -43,6 +68,16 @@ var uuid: String:
 	set(value):
 		if _sync != null:
 			_sync.uuid = value
+
+## What the storekeeper says of a crate left on the counter because the warehouse buys no more of it.
+const SAY_WAREHOUSE_FULL := "%%NPC_WAREHOUSE_FULL"
+## How far (m) from the counter a storekeeper is still the one to speak of a crate left on it.
+const SAY_RANGE_M := 20.0
+## Seconds before the same crate is spoken of again: the counter sees it enter more than once.
+const SAY_AGAIN_S := 30.0
+
+## SERVER: when each crate left on the counter was last spoken of (ticks msec), by its uuid.
+var _said_of: Dictionary = {}
 
 # is there a player in reception area?
 var reception_players: Array = []
@@ -82,7 +117,24 @@ func _ready() -> void:
 		# would otherwise stay invisible to the magasiniers forever: the property would say the temp
 		# zone is empty while it is visibly full. Deferred by two physics frames because overlaps are
 		# only resolved once the bodies have been added to the space.
-		_seed_zone_contents.call_deferred()
+		PerfTasks.deferred("cargo_depot:seed_zone_contents", _seed_zone_contents)
+		_hang_boards()  # nothing drawn here: they can break down, and the server lists them
+	else:
+		# Every area of the depot feeds server logic only (each handler returns at once on a client),
+		# yet a monitoring area costs its physics query every step: at 8e10 m from the origin each one
+		# walks every object in the space, and the 10 of them sat on the prop layer of a depot stocked
+		# with 2 400 crates (2026-10-23). They stay monitorable, so the player's probe still sees them.
+		for area: Area3D in find_children("*", "Area3D", true, true):
+			area.set_deferred(&"monitoring", false)
+		_hang_boards()
+		# Painted on the floor at the mouth of each aisle, its letter read walking in (+Z): only on the
+		# floor, a sign hung over the walk floated in the air (playtest 2026-11-08).
+		for sign_at: Array in ShelfLabels.aisle_signs():
+			var paint := FloorPaint.label(tr("%%DEPOT_AISLE") % sign_at[0], AISLE_PAINT_SIZE)
+			paint.name = "AisleFloorSign_%s" % sign_at[0]
+			paint.position = Vector3((sign_at[1] as Vector3).x, FloorPaint.LIFT_M, (sign_at[1] as Vector3).z)
+			paint.basis = FloorPaint.flat(PI)  # the text's top into the aisle (+Z)
+			add_child(paint)
 	# DIAGNOSTIC: confirm the depot exists on the server and its reception_area is monitoring.
 	var _ra := get_node_or_null("reception_area")
 	print("[cargo_depot] _ready on %s  reception_area=%s monitoring=%s mask=%s" % [
@@ -202,14 +254,162 @@ func apply_prop_data(data: Dictionary) -> void:
 	if "storage_shelves" in data:
 		storage_shelves = data["storage_shelves"]
 
+	if "poi_uuid" in data:
+		poi_uuid = data["poi_uuid"]
+
+	if "shelves_spawned" in data:
+		shelves_spawned = data["shelves_spawned"]
+	if not shelves_spawned and GameOrchestrator.is_server():
+		# Deferred: the first call runs before add_child and before the uuid is assigned, and
+		# create_generic_object registers us in props_list only after it (the shelves' parent_id).
+		PerfTasks.deferred("cargo_depot:spawn_shelves", spawn_shelves)
+
+
+## SERVER: spawn the networked shelves of SHELVES_LAYOUT under this depot, once. Their uuids are drawn
+## from ours and the shelf name, so even a lost flag upserts the same shelves instead of piling copies.
+func spawn_shelves() -> void:
+	if shelves_spawned or not is_inside_tree():
+		return
+	var depot_uuid := uuid
+	if depot_uuid == "":
+		return
+	shelves_spawned = true  # before spawning: apply_prop_data runs again on every replicated update
+	var agent = NetworkOrchestrator.network_agent
+	if agent != null and agent.has_method("registry_has_child_of_type") \
+			and agent.registry_has_child_of_type(depot_uuid, "shelf"):
+		# Shelves already stored under this depot (the old startup_items.json ones): keep them.
+		print("[cargo_depot] %s already has its shelves" % name)
+		_sync.server_prop_update({"shelves_spawned": true})
+		return
+	var layout = JSON.parse_string(FileAccess.get_file_as_string(SHELVES_LAYOUT))
+	if typeof(layout) != TYPE_ARRAY:
+		push_warning("[cargo_depot] no shelf layout in %s" % SHELVES_LAYOUT)
+		return
+	var free_slots: Array = []
+	free_slots.resize(SHELF_SLOTS)
+	free_slots.fill(false)
+	for shelf: Dictionary in layout:
+		var shelf_uuid: String = shelf_uuid_for(depot_uuid, str(shelf["name"]))
+		NetworkOrchestrator.protected_prop_uuids[shelf_uuid] = true  # world infrastructure
+		# Through the streaming, not built now: 193 shelves per depot are queued, then live and sleep
+		# with the depot (their parent).
+		NetworkOrchestrator.spawn_prop_authoritative({
+			"type": "shelf",
+			"uuid": shelf_uuid,
+			"scenename": SHELF_SCENE,
+			"parent_id": depot_uuid,
+			"name": str(shelf["name"]),
+			"position": shelf["position"],
+			"rotation": shelf["rotation"],
+			"shelf_slots_occupied": free_slots.duplicate(),
+		}, false)
+	print("[cargo_depot] %s: %d shelves spawned" % [name, layout.size()])
+	_sync.server_prop_update({"shelves_spawned": true})
+
+
+## The uuid of the shelf [param shelf_name] of the depot [param depot_uuid]: the same on every boot.
+static func shelf_uuid_for(depot_uuid: String, shelf_name: String) -> String:
+	return PropSpawn.stable_uuid("%s|%s" % [depot_uuid, shelf_name])
+
 
 ## Is [param uuid] still a connected player on this server? The single source of truth for liveness
 ## is the server's own player registry — an event can be missed, a registry cannot be wrong.
+## SERVER, admin action: stock every shelf of this depot with hauling boxes, on each a random number of
+## its free slots between one and all of them (Shelf.reserve_random_slots). A box is spawned under its
+## shelf, on its slot: it settles on the tier and the shelf freezes it. Returns how many were spawned.
+## The shelves must be live — they are while the depot is, and the admin stands in it.
+func server_fill_shelves(rng: RandomNumberGenerator) -> int:
+	var box: Dictionary = SpawnCatalog.entry(FILL_CATALOG_KEY)
+	var batch: Array = []
+	for child in get_children():
+		if not (child is Shelf) or (child as Shelf).uuid == "":
+			continue
+		var shelf := child as Shelf
+		for idx in shelf.reserve_random_slots(rng):
+			var slot: Vector3 = shelf.shelf_slots[idx]
+			batch.append({
+				"type": str(box["type"]),
+				"uuid": UUID_UTIL.v4(),
+				"position": {"x": slot.x, "y": slot.y, "z": slot.z},
+				"rotation": {"x": 0.0, "y": Shelf.SLOT_YAW, "z": 0.0},  # plate to the aisle
+				"scenename": str(box["scene"]).trim_prefix("res://"),
+				"parent_id": shelf.uuid,
+			})
+	# Through the streaming, like the shelves: thousands of boxes are queued and built a few per frame.
+	NetworkOrchestrator.spawn_props_authoritative(batch, false)
+	return batch.size()
+
+
+## SERVER, admin action: put [param count] crates of crushed ore (SpawnCatalog's test crate) on free
+## slots of this depot's shelves, as if delivered: the warehouse's, and its stock credited with their
+## goods in service-inventory -- what a transport mission loads. Returns how many were spawned.
+func server_stock_ore(count: int) -> int:
+	var owner: Dictionary = await WarehouseOwner.owner_of(self)
+	var batch: Array = []
+	var units := 0
+	for child in get_children():
+		if batch.size() >= count:
+			break
+		if not (child is Shelf) or (child as Shelf).uuid == "" or ShelfLabels.label_for(child) == "":
+			continue
+		var shelf := child as Shelf
+		for idx in shelf.reserve_free_slots(count - batch.size()):
+			var fill := randf_range(StockReconciler.MIN_FILL, 1.0)  # crates of different weights
+			var content := SpawnCatalog.test_crate({"crate": CrateContent.KIND_CRUSHED}, "",
+					WarehouseOwner.plate_owner(owner), fill)
+			content["owner_type"] = str(owner["type"])
+			content["owner_id"] = str(owner["id"])
+			units += int(content.get("units", 0))
+			batch.append(StockReconciler.crate_spawn(shelf, idx, content, uuid))
+	StockReconciler.hold_off(self)  # crates on their way, stock credited before they land
+	NetworkOrchestrator.spawn_props_authoritative(batch, false)
+	if units > 0:
+		var good := MissionHeartbeat.good_type_for_mineral(SpawnCatalog.TEST_MINERAL)
+		var result: Dictionary = await MissionHeartbeat.inventory_internal(HTTPClient.METHOD_POST,
+				"/holders/warehouse/%s/credit" % uuid.uri_encode(), {"goodType": good, "quantity": units})
+		print("[cargo_depot] %s: %d x %s credited to its warehouse: %s" % [name, units, good,
+				"ok" if bool(result.get("ok", false)) else str(result.get("error", result))])
+	return batch.size()
+
+
 func _server_player_exists(uuid: String) -> bool:
 	var agent = NetworkOrchestrator.network_agent
 	if agent == null or not ("players_list" in agent):
 		return true  # cannot tell: leave the claim alone rather than steal it on a guess
 	return agent.players_list.has(uuid)
+
+
+## SERVER: a storekeeper says [param line] of the crate [param crate_id] left on the counter at
+## [param at]. The line is a translation key: it travels as it is and each player reads it in their own
+## language (PlayerClient.said_text). The NPC nearest the counter speaks, the one the player is facing --
+## the reception's holder may be in the back (playtest 2026-11-19: they spoke, out of sight). Nobody
+## within SAY_RANGE_M: nothing is said, the crate just stays. Once per crate every SAY_AGAIN_S.
+func _counter_says(crate_id: String, line: String, at: Vector3) -> void:
+	var now := Time.get_ticks_msec()
+	if not may_say_again(_said_of.get(crate_id), now):
+		return
+	var agent = NetworkOrchestrator.network_agent
+	if agent == null or not ("players_list" in agent):
+		return
+	var keeper: Node3D = null
+	var nearest := SAY_RANGE_M
+	for body: Variant in agent.players_list.values():
+		if not is_instance_valid(body) or not (body is Node3D) or not bool(body.get("is_npc")):
+			continue
+		var away := (body as Node3D).global_position.distance_to(at)
+		if away < nearest:
+			nearest = away
+			keeper = body
+	if keeper == null or not keeper.has_method("server_action_received"):
+		return
+	_said_of[crate_id] = now
+	keeper.server_action_received({"action": "dialog", "text": line})
+
+
+## Whether a crate last spoken of at [param last] (ticks msec, null when never) may be spoken of again
+## at [param now]. Pure, for the tests.
+static func may_say_again(last: Variant, now: int) -> bool:
+	return last == null or now - int(last) >= int(SAY_AGAIN_S * 1000.0)
 
 
 ## Server-authoritative: a PNJ asks to take the reception role. Granted only when nobody owns it
@@ -275,6 +475,30 @@ func _on_reception_area_body_exited(body: Node3D) -> void:
 	reception_players.erase(body.client_uuid)
 	_send_reception_players()
 
+
+## Hang the depot's two wall screens. On the server too, where they draw nothing: they can break down, and
+## the server lists the machines to the simulator (MachineBreakdown).
+func _hang_boards() -> void:
+	# Over the buffer rack: where each transporter's crates wait (TransportReservations).
+	# On the wall of the buffer room, where the scene's PickupBoardAt marker stands (facing +Z).
+	var board := PickupBoard.new().setup(self)
+	board.name = "PickupBoard"
+	var at := get_node_or_null("PickupBoardAt") as Node3D
+	board.transform = at.transform if at != null else Transform3D(Basis(Vector3.UP, PI), PICKUP_BOARD_AT)
+	add_child(board)
+	# Facing it, by the buffer rack: what the warehouse holds (StockBoard), at the scene's StockBoardAt
+	# marker, else the pickup board's place mirrored across the door.
+	var stock := StockBoard.new().setup(self)
+	stock.name = "StockBoard"
+	var stock_at := get_node_or_null("StockBoardAt") as Node3D
+	if stock_at != null:
+		stock.transform = stock_at.transform
+	else:
+		stock.transform = board.transform
+		stock.position.x = -board.position.x
+	add_child(stock)
+
+
 ## Rebuild `pnj_box_temp_zones` and `pnj_reception_deposited_item` from the bodies currently
 ## overlapping each area, and replicate the result. Idempotent, so it is safe to call again.
 ##
@@ -317,7 +541,7 @@ func _seed_zone_contents() -> void:
 		pnj_box_temp_zones = zones
 		_send_pnj_box_temp_zones()
 
-	var counter := get_node_or_null("ReceptionDesk/PNJBoxDepositPlayer") as Area3D
+	var counter := get_node_or_null("Reception Desk/PNJBoxDepositPlayer") as Area3D
 	if counter != null:
 		var on_counter: Array = []
 		for body in counter.get_overlapping_bodies():
@@ -360,6 +584,24 @@ func _on_box_counter_body_entered(body: Node3D) -> void:
 	var id := _box_uuid(body)
 	if id == "" or pnj_reception_deposited_item.has(id):
 		return
+	# Only a crate its depositor may deposit (their own, a mission partner's) is offered to the
+	# storekeepers: anybody else's stays on the counter (WarehouseDelivery.may_deposit).
+	var depositor := WarehouseDelivery.depositor_of(body, null)
+	if not await WarehouseDelivery.may_deposit(body, depositor):
+		print("[cargo_depot] %s left on the counter: %s may not deposit it" % [id, depositor])
+		return
+	# Nor one the warehouse buys no more: shelved by a storekeeper, it would be given away. Asked of the
+	# simulator first: on an answer not known yet a storekeeper took the crate, then could shelve it
+	# nowhere (playtest 2026-11-19).
+	if is_instance_valid(body) and await WarehouseDelivery.refuses_now(uuid, body.get("content")):
+		print("[cargo_depot] %s left on the counter: the warehouse buys no more of it" % id)
+		if is_instance_valid(body):
+			_counter_says(id, SAY_WAREHOUSE_FULL, body.global_position)
+		return
+	var counter := get_node_or_null("Reception Desk/PNJBoxDepositPlayer") as Area3D
+	if not is_instance_valid(body) or pnj_reception_deposited_item.has(id) \
+			or (counter != null and not counter.overlaps_body(body)):
+		return  # taken back, or listed by the seed pass, while the mission service answered
 	pnj_reception_deposited_item.append(id)
 	_send_reception_deposited_item()
 

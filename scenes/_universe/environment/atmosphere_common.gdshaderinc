@@ -64,6 +64,12 @@ const vec2 TRANSMITTANCE_LUT_SIZE = vec2(256.0, 64.0);
 // Physical radiance is in W/m2/sr and the engine's lights are in arbitrary units, so the two need a
 // bridge. This is the ONLY non-physical number in the model: it scales, it never tints.
 uniform float sky_exposure = 1.0;
+// The light the ground sends back up, as a share of the star's irradiance (AtmosphereRenderer.sky_bounce:
+// albedo x the sun's height x the air's transmittance to the ground, per channel; 0 = none). The march is
+// single scattering from the star alone: over Sandbox's white dust sea (albedo 0.66) the air and the thin
+// dust over it, lit only from the front, read nearly black away from the sun, with a dark line at the
+// horizon, where the real sky over a cloud sea is lit from below (2026-11-26).
+uniform vec3 sky_bounce = vec3(0.0);
 
 const float PI_F = 3.14159265358979;
 
@@ -152,13 +158,13 @@ float mie_phase(float cos_theta, float g) {
 
 // Texel centres span [0.5/size, 1 - 0.5/size]: without this the ends of the range are read half from
 // the clamped border and the horizon and the zenith come out slightly wrong.
-float lut_coord(float x, float size) {
-	return 0.5 / size + x * (1.0 - 1.0 / size);
+float lut_coord(float x, float texels) {
+	return 0.5 / texels + x * (1.0 - 1.0 / texels);
 }
 
 
-float lut_unit(float u, float size) {
-	return (u - 0.5 / size) / (1.0 - 1.0 / size);
+float lut_unit(float u, float texels) {
+	return (u - 0.5 / texels) / (1.0 - 1.0 / texels);
 }
 
 
@@ -230,12 +236,12 @@ vec3 scatter(
 		out vec3 view_transmittance) {
 	view_transmittance = vec3(1.0);
 
-	vec2 shell = ray_sphere(origin, dir, planet_radius + atmosphere_top);
-	if (shell.y < 0.0) {
+	vec2 top_hit = ray_sphere(origin, dir, planet_radius + atmosphere_top);
+	if (top_hit.y < 0.0) {
 		return vec3(0.0);  // the ray never meets the air at all
 	}
-	float t_enter = max(shell.x, 0.0);
-	float t_exit = min(shell.y, max_distance);
+	float t_enter = max(top_hit.x, 0.0);
+	float t_exit = min(top_hit.y, max_distance);
 	// The solid planet stops the view ray before the far side of the shell does.
 	vec2 ground = ray_sphere(origin, dir, planet_radius);
 	if (ground.x > 0.0) {
@@ -251,9 +257,17 @@ vec3 scatter(
 	// colour — a green-cyan ambient under an orange sky, because the light and the dome were being
 	// integrated differently. Spacing the samples by i^2 puts them where the extinction is.
 	//
-	// Only when the camera is INSIDE the shell: from orbit the density peaks at the ray's closest
-	// approach, not at its start, and quadratic spacing would then sample the wrong end.
-	bool inside = shell.x <= 0.0;
+	// Where the extinction is depends on where the camera is:
+	//   - INSIDE the shell: at the near end, around the camera — samples bunched there;
+	//   - outside, the ray stopped by the ground or by geometry (the ground seen from orbit): at the
+	//     FAR end, at the bottom of the air — the same spacing, mirrored. Even steps put a sample in
+	//     the veil or beside it depending on the exact length of each pixel's ray, and that length
+	//     follows the relief and the mesh: Sandbox seen from orbit came out in a regular pattern of
+	//     light and dark discs (2026-10-06);
+	//   - outside, the ray passing through (the limb): the density peaks at its closest approach, in
+	//     the middle, and even steps do best.
+	bool inside = top_hit.x <= 0.0;
+	bool ends_low = !inside && t_exit < top_hit.y;
 	float span = t_exit - t_enter;
 	float near = 0.0;
 	float cos_theta = dot(dir, to_star);
@@ -263,6 +277,10 @@ vec3 scatter(
 	vec3 depth_view = vec3(0.0);
 	vec3 sum_rayleigh = vec3(0.0);
 	vec3 sum_mie = vec3(0.0);
+	// Lit from below by the ground (sky_bounce): the same samples, through the view's air only.
+	vec3 sum_bounce_r = vec3(0.0);
+	vec3 sum_bounce_m = vec3(0.0);
+	bool bounce = max(sky_bounce.r, max(sky_bounce.g, sky_bounce.b)) > 0.0;
 
 	for (int i = 0; i < steps_view; i++) {
 		float step_width = span / float(steps_view);
@@ -272,12 +290,25 @@ vec3 scatter(
 			t = t_enter + (near + far) * 0.5;
 			step_width = far - near;
 			near = far;
+		} else if (ends_low) {
+			// Mirrored: k counts the steps back from the far end, so they still run camera-first and
+			// depth_view keeps accumulating in order.
+			float k = float(steps_view - 1 - i);
+			float from_end_near = span * pow(k / float(steps_view), 2.0);
+			float from_end_far = span * pow((k + 1.0) / float(steps_view), 2.0);
+			t = t_exit - (from_end_near + from_end_far) * 0.5;
+			step_width = from_end_far - from_end_near;
 		}
 		vec3 p = origin + dir * t;
 		float h = atmo_altitude(p);
 		float density_r = rayleigh_density(h);
 		float density_m = mie_density(h);
 		depth_view += atmo_extinction(h) * step_width;
+		if (bounce) {
+			vec3 seen = exp(-depth_view) * step_width;
+			sum_bounce_r += density_r * seen;
+			sum_bounce_m += density_m * seen;
+		}
 
 		// Is this sample in the planet's own shadow? A star ray that enters the ground never gets
 		// here, and testing it is what draws the terminator and the shadow of the planet climbing
@@ -302,9 +333,14 @@ vec3 scatter(
 	}
 
 	view_transmittance = exp(-depth_view);
+	// The ground's light: a Lambertian ground of radiance albedo E mu / pi under the whole lower hemisphere,
+	// scattered isotropically (the integral of an isotropic phase over a hemisphere is 1/2): beta x E x
+	// sky_bounce / (2 pi). Both air and grains take it, whatever their own phase toward the star.
+	vec3 from_ground = (rayleigh_beta * sum_bounce_r + mie_beta * mie_albedo * sum_bounce_m) * sky_bounce * 0.1591549;
 	return star_irradiance * star_color * (
 		rayleigh_beta * phase_r * sum_rayleigh
 		+ mie_beta * mie_albedo * phase_m * sum_mie
+		+ from_ground
 	) * sky_exposure;
 }
 

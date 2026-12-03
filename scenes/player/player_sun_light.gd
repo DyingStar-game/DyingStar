@@ -10,15 +10,29 @@ extends DirectionalLight3D
 ## It owns the LIGHT and nothing else. The sky and the haze belong to AtmosphereRenderer, which reads
 ## `star_direction` and `stable_up()` from here so this astronomic-coordinate geometry has one owner.
 
+## The game's daylight numbers, shared with the editor's Asset TurnTable (scenes/common/game_look.gd).
+const GameLook := preload("res://scenes/common/game_look.gd")
+
 ## Directional light energy. This is now the SOLE light on the local surface (the star OmniLight was
 ## culled off it), so it carries all of daytime — raised from 1.0 to make up for the removed OmniLight,
-## which used to roughly double the light near the player. Tune in-game (live @export).
-@export var sun_energy: float = 2.0
+## which used to roughly double the light near the player. Tune in-game (live @export); the default is
+## GameLook.SUN_ENERGY, which the Asset TurnTable lights assets with.
+@export var sun_energy: float = GameLook.SUN_ENERGY
 
 ## Shortest cascade we will ever ask for, in metres: the shortest distance the graphics menu itself
 ## offers. Under a thick haze the derived distance would collapse further, and a floor the settings
 ## already consider acceptable is a better bound than a number picked here.
 const MIN_SHADOW_DISTANCE := 50.0
+
+## client.ini measurement keys and the shadow setting each overrides (_apply_shadow_measurements).
+const SHADOW_MEASUREMENTS := {
+	"debug_sun_shadow_bias": &"shadow_bias",
+	"debug_sun_normal_bias": &"shadow_normal_bias",
+	"debug_sun_shadow_blur": &"shadow_blur",
+	"debug_sun_pancake_m": &"directional_shadow_pancake_size",
+	# Apparent size of the star in degrees: 0 = razor shadows, ~0.5 = the Sun seen from Earth (penumbra).
+	"debug_sun_angular_deg": &"light_angular_distance",
+}
 
 ## The owned player body this sun follows (set by PlayerClient right after instancing).
 var player: Node3D = null
@@ -29,11 +43,18 @@ var atmosphere: AtmosphereRenderer = null
 ## real day/night AND the body/camera orientation have settled). The spawn loading screen waits on this,
 ## so the world doesn't flash daytime + a tilted camera then snap to the correct time/orientation.
 var settled: bool = false
+## True once the up-direction alone has been steady for a stretch: the day/night has settled, whatever the
+## body does. What the spawn screen waits for when the body is held by a bed or a seat: it is placed by them
+## (woken up lying down), never aligned with the vertical, and `settled` would not come.
+var up_settled: bool = false
 ## Unit vector player -> star, world space, refreshed every frame. AtmosphereRenderer reads it
 ## instead of recomputing it: this is the version that survives astronomic coordinates (the two
 ## world positions are subtracted in float64 BEFORE being normalised), and one owner means the sky
 ## and the light can never point at two different stars.
 var star_direction: Vector3 = Vector3.ZERO
+## How far underground the camera is, 0 (open air) .. 1 (deep in a mine): the share of the sun, the moons and the
+## sky's ambient taken off (MineSite.underground_at), refreshed every frame. The moon lights read it.
+var underground: float = 0.0
 var _star: Node3D = null
 var _prev_up_raw: Vector3 = Vector3.ZERO  # last frame's raw up, to detect when the orientation stops moving
 var _up_steady_frames: int = 0            # consecutive frames the raw up barely changed
@@ -61,8 +82,15 @@ func _ready() -> void:
 	# and, when far, terrain chunks) are lit by the system star's OmniLight from the REAL star direction;
 	# this per-player sun is aimed star->PLAYER, wrong for a distant body, so it must not touch them.
 	light_cull_mask = Globals.RENDER_MASK_LOCAL_LIT  # the local layer, our own body included
-	shadow_opacity = 0.69  # softened shadow look carried over from the temporary day/night sun
-	shadow_blur = 1.649
+	# A shadow stops ALL of the direct light: the sky's ambient is what fills it, outside. The 0.69
+	# inherited from the temporary day/night sun (no sky ambient then) let 31 % of the sun through every
+	# roof -- ~28 000 lux at noon inside a container, 89 % of what lit its walls (measured 2026-10-23).
+	shadow_opacity = GameLook.SUN_SHADOW_OPACITY
+	shadow_blur = GameLook.SUN_SHADOW_BLUR
+	# Cross-fade between cascades instead of a hard seam where one ends and the next begins (chosen in the
+	# render lab, 2026-11-28: the seam ran across the ground a few tens of metres ahead).
+	directional_shadow_blend_splits = true
+	_apply_shadow_measurements()
 	# Real-time shadows gated by the graphics settings (default on), reacting live to menu changes.
 	shadow_enabled = SettingsManager.is_shadows()
 	directional_shadow_max_distance = SettingsManager.get_shadow_distance()
@@ -70,6 +98,12 @@ func _ready() -> void:
 	SettingsManager.shadow_distance_changed.connect(_on_shadow_distance_changed)
 
 func _process(delta: float) -> void:
+	var perf: int = ClientPerf.scope_begin()
+	_update_sun(delta)
+	ClientPerf.scope_end("sun", perf)
+
+
+func _update_sun(delta: float) -> void:
 	if not is_instance_valid(player):
 		return
 	if not is_instance_valid(_star):
@@ -82,9 +116,17 @@ func _process(delta: float) -> void:
 	if to_star.length_squared() < 0.0001:
 		return
 	to_star = to_star.normalized()
+	# In the level designers' sandbox the sun is the sandbox's: its hour, set for everyone in it.
+	var sandbox: LdSandbox = LdSandbox.of(player)
+	if sandbox != null:
+		_stage_sun(sandbox.staged_sun())
+		return
 	star_direction = to_star
 	# Stabilised up (centre planet -> player): reject a momentary gravity-area glitch, follow real motion.
-	var up_raw: Vector3 = (player as CharacterBody3D).up_direction
+	# The SKY's up, the planet's radial, not the body's: aboard a ship the body is held by the ship's own
+	# gravity (its floor), and a ship that rolled or looped swung the day, the night and the air with it.
+	var body_up: Vector3 = (player as CharacterBody3D).up_direction
+	var up_raw: Vector3 = sky_up(player, body_up)
 	# Orientation-settled detection for the spawn screen: count frames where the raw up barely moves. On
 	# the ground the gravity stack swings for a few frames after spawn (and the body/camera + light follow);
 	# once it holds steady, everything has settled. Planet spin is negligible per frame, so it stays steady.
@@ -96,9 +138,11 @@ func _process(delta: float) -> void:
 	# Settled = the up has held steady AND the BODY has finished aligning to it. orient_player() lerps the
 	# body toward align-with-up by 0.3/frame, so the camera keeps straightening for a stretch after the up
 	# is steady; wait until the body's own up matches the gravity up before lifting the spawn screen.
-	var body_aligned: bool = player.global_transform.basis.y.dot(up_raw) > 0.9995
-	if _up_steady_frames >= 20 and body_aligned:
-		settled = true
+	var body_aligned: bool = player.global_transform.basis.y.dot(body_up) > 0.9995
+	if _up_steady_frames >= 20:
+		up_settled = true
+		if body_aligned:
+			settled = true
 	if _up_stable == Vector3.ZERO:
 		_up_stable = up_raw
 	elif up_raw.dot(_up_stable) > 0.9:  # within ~25deg: a real, gradual change -> follow it
@@ -128,6 +172,9 @@ func _process(delta: float) -> void:
 	# the chunk lighting match the sphere instead of going uniformly black over the night side at altitude.
 	var alt: float = _altitude_crossfade()
 	var final_energy: float = sun_energy * lerpf(brightest, 1.0, alt)
+	# Down a mine, no sun: only its lamps and the torches light (its rock does the same in its own shader).
+	_update_underground()
+	final_energy *= 1.0 - underground
 	visible = final_energy > 0.0001
 	if visible:
 		# Build the orientation EXPLICITLY — do NOT use look_at() here: its target is derived from a ~3e10
@@ -143,6 +190,52 @@ func _process(delta: float) -> void:
 		light_energy = final_energy
 	_apply_shadow_distance()
 
+## The sun as a stage sets it ({to_sun, strength, up}, world frame: LdSandbox.staged_sun): no air to
+## cross, a warmer light low on the horizon, gone at night.
+func _stage_sun(stage: Dictionary) -> void:
+	var to_sun: Vector3 = stage["to_sun"]
+	var strength: float = float(stage["strength"])
+	star_direction = to_sun
+	settled = true
+	up_settled = true
+	visible = strength > 0.001
+	if visible:
+		global_transform = Transform3D(
+			aim_basis(to_sun, stage["up"], player.global_transform.basis.x), player.global_position)
+		var low: float = 1.0 - clampf(to_sun.dot(stage["up"]) * 3.0, 0.0, 1.0)
+		light_color = Color(1.0, lerpf(1.0, 0.72, low), lerpf(1.0, 0.5, low))
+		light_energy = sun_energy * strength
+	_apply_shadow_distance()
+
+
+## Where the camera is (else the player), how far underground: hands the sky's share to the atmosphere when it
+## changes.
+func _update_underground() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	var at: Vector3 = camera.global_position if camera != null else player.global_position
+	var value := MineSite.underground_at(at)
+	if is_equal_approx(value, underground):
+		return
+	underground = value
+	if is_instance_valid(atmosphere):
+		atmosphere.set_underground(value)
+
+
+## Measurement switches from client.ini, for a light that crosses a thin roof right above what it lights
+## (LightProbe: the roof's shadow is cast, its collision hides the star, the wall under it is lit all
+## the same). Each overrides one shadow setting and says so; absent, the scene's values stand.
+func _apply_shadow_measurements() -> void:
+	for key: String in SHADOW_MEASUREMENTS:
+		if ClientConfig.has_key(key):
+			var value := ClientConfig.get_float(key, 0.0)
+			set(SHADOW_MEASUREMENTS[key], value)
+			print("[PlayerSunLight] !! %s=%s -- the sun's shadow is NOT the game's; a measurement." % [key, value])
+	# Cross-fade between cascades instead of a hard seam where one ends and the next begins.
+	if ClientConfig.has_key("debug_sun_blend_splits"):
+		directional_shadow_blend_splits = ClientConfig.get_bool("debug_sun_blend_splits", false)
+		print("[PlayerSunLight] !! debug_sun_blend_splits=%s -- a measurement." % directional_shadow_blend_splits)
+
+
 ## Orientation for a light shining FROM a celestial body TOWARD the player, given the unit vector
 ## [param to_source] pointing at that body. Shared with the moon lights, which need it built exactly
 ## the same way — hence a function rather than a second copy of the reasoning below.
@@ -150,17 +243,10 @@ func _process(delta: float) -> void:
 ## Do NOT use look_at() here: its target is derived from a ~3e10 world position and the resulting
 ## orientation comes out wrong at astronomic coordinates (the light then just follows its parent, so
 ## the shadows spin with the camera). A DirectionalLight shines along its -Z and we want rays FROM the
-## body TO the player, so its +Z axis must BE to_source.
+## body TO the player, so its +Z axis must BE to_source. The body lives in GameLook (the editor's TurnTable
+## aims its sun with it too).
 static func aim_basis(to_source: Vector3, up_reference: Vector3, fallback_axis: Vector3) -> Basis:
-	var up_ref: Vector3 = up_reference
-	if absf(up_reference.dot(to_source)) >= 0.999:
-		up_ref = fallback_axis
-	var x_axis: Vector3 = up_ref.cross(to_source)
-	if x_axis.length_squared() < 0.000001:
-		x_axis = fallback_axis.cross(to_source)  # degenerate: source straight overhead
-	x_axis = x_axis.normalized()
-	var y_axis: Vector3 = to_source.cross(x_axis).normalized()
-	return Basis(x_axis, y_axis, to_source)
+	return GameLook.aim_basis(to_source, up_reference, fallback_axis)
 
 
 ## 0 near the ground (sun gated on your local day/night, with shadows), rising to 1 high up and in deep
@@ -209,6 +295,18 @@ func _apply_shadow_distance() -> void:
 	directional_shadow_max_distance = maxf(setting * overhead.get_luminance(), MIN_SHADOW_DISTANCE)
 
 
+## The local vertical of the sky at [param observer]: away from the centre of the planet it is under
+## (Planet.of), whatever holds its body -- a ship's or a station pad's gravity has a floor of its own
+## that turns with it. [param fallback] (the body's up) in deep space. Subtracted before normalising,
+## so it stays exact at astronomic coordinates. Static, for the tests.
+static func sky_up(observer: Node3D, fallback: Vector3) -> Vector3:
+	var planet: Node3D = Planet.of(observer)
+	if planet == null:
+		return fallback
+	var out: Vector3 = observer.global_position - planet.global_position
+	return out.normalized() if out.length_squared() > 1.0 else fallback
+
+
 ## The stabilised local up, for AtmosphereRenderer and MoonLights. A read-only view: the
 ## stabilisation itself stays in _process, untouched, because it carries fixes for glitches that took
 ## a while to pin down.
@@ -247,9 +345,6 @@ func _on_shadow_distance_changed(_distance: float) -> void:
 ## player is above: green cut to 0.114 at sunrise where the real figure is 0.268, blue to zero where
 ## it is 0.009. It also forced pure white at the zenith, erasing the warmth a K star keeps through
 ## any amount of air (0.959, 0.860). The integral we already run every frame knows all of this, and
-## knows it at the altitude the player is actually at.
+## knows it at the altitude the player is actually at. The body lives in GameLook (shared with the TurnTable).
 static func star_tint(extinction: Color) -> Color:
-	var brightest := maxf(extinction.r, maxf(extinction.g, extinction.b))
-	if brightest <= 0.0:
-		return Color.WHITE
-	return Color(extinction.r / brightest, extinction.g / brightest, extinction.b / brightest)
+	return GameLook.star_tint(extinction)

@@ -20,6 +20,16 @@ const MASS_EARTH := 5.972e24
 ## distances); it used to be 3 (the system was shrunk to a third). We divide the raw AU by it so our local
 ## orbit lands where the network placed the body. Flip in lockstep with the service (services PR #25).
 const DISTANCE_FACTOR := 1.0
+## daylight_at's rounding, so the lamps of a village share their integrals. Measured on Tarsis 3, near
+## the Photocell's thresholds: half a step moves the value by 2 % of on_below_light at worst (3830 m,
+## just under the top of the veil, where the light changes fastest with height), 1.2 % elsewhere; the
+## star climbs 0.02° in about 5 s. 25 m steps were 14 % off there.
+const DAYLIGHT_ALT_STEP_M := 2.0
+const DAYLIGHT_ELEV_STEP_DEG := 0.02
+## Entries daylight_at keeps before starting over: a day's worth of star heights over a few villages.
+const DAYLIGHT_MEMO_MAX := 4096
+## The weather a planet has when none is set on it (weather_source): the same wind everywhere.
+const DEFAULT_WEATHER: WeatherSource = preload("res://scenes/planet/weather/uniform_weather.tres")
 
 ## Configuration of this body (radius, elevation data, LOD, biomes, atmosphere…). Assigning another
 ## one in the editor rebuilds the planet.
@@ -69,6 +79,10 @@ const DISTANCE_FACTOR := 1.0
 ## Backward compatibility — old scenes export these instead of planet_data.
 @export var planet_id: String = ""
 
+## Where this planet's weather comes from (WeatherSource): what weather_at and wind_world_at answer,
+## and so what the wind's dust follows. Empty = DEFAULT_WEATHER, the same wind everywhere.
+@export var weather_source: WeatherSource = null
+
 @export_group("Rotation")
 ## Sidereal rotation period in HOURS — 0 means the planet does not spin. Mirrors the `rotation_h`
 ## column of the celestial database served by resourcesDynamic: SandBox 25 h, Gaea 24 h, Tarsis 5
@@ -91,8 +105,12 @@ const DISTANCE_FACTOR := 1.0
 ## 0.25 Hz (one step every 4 s): every step moves every lamp of the planet at once, and some of them
 ## came out of it with a wrong shadow — the light of the spawn apartments and the cargo depot through
 ## their walls — until the next step. Measured 2026-10-01 at the spawn, frame by frame: shadows switching
-## at 3 Hz and 1 Hz, none over 8 steps at 0.25 Hz. The rendering cause is NOT found (not the atlas, not
-## the camera, not a one-frame lag, not the moons); this rate makes it rare enough not to be seen.
+## at 3 Hz and 1 Hz, none over 8 steps at 0.25 Hz. The cause was found on 2026-11-18 and it is the
+## engine's: its spatial index skips a move shorter than 1e-5 of the coordinate — hundreds of km out
+## here — so after a step the lamps look for their shadow casters where they no longer are. How often
+## it shows depends on where the planet is on its orbit, not on this rate (every other step that day).
+## Fixed in our engine build (godotandaddons, patch 0003: exact comparison in DynamicBVH::update),
+## guarded by test/unit/test_engine_patches.gd.
 ## Fewer steps are also fewer hitches: each is the whole subtree's transforms and Jolt's re-insertion.
 ## The price is a bigger step (~1.8 km of arc at SandBox's surface), so a bigger one-step lag above.
 @export var rotation_update_hz: float = 0.25
@@ -160,7 +178,18 @@ var _water_sphere: MeshInstance3D
 ## Runtime-created gravity area (point gravity toward planet center).
 var _gravity_area: Area3D
 
+## daylight_at's memo: Vector2i(rounded altitude, rounded star height) -> daylight.
+var _daylight_memo: Dictionary = {}
+
 @onready var planet_terrain: PlanetTerrain = $PlanetTerrain if has_node("PlanetTerrain") else null
+
+## Every Planet in the tree is in it: PlanetRegistry.live_planets reads it instead of walking the tree.
+const GROUP := &"planet"
+
+
+func _enter_tree() -> void:
+	add_to_group(GROUP)
+
 
 func _ready() -> void:
 	if not Engine.is_editor_hint():
@@ -177,6 +206,8 @@ func _ready() -> void:
 			position = spawn_position
 
 	if planet_data:
+		# pb:* (debug_perf): the body's own steps before and around its terrain (PlanetTerrain's pl:*).
+		var tk := _pb_begin()
 		# Load runtime overrides from the QGIS-exported planet JSON (if set).
 		if not planet_data.planet_json.is_empty():
 			planet_data.load_from_planet_json()
@@ -189,8 +220,12 @@ func _ready() -> void:
 		# calls it.
 		if not planet_data.chunk_heightmaps_dir.is_empty():
 			planet_data.apply_chunk_manifest()
+			# On a worker while the steps below run: the bridges and the railway profiles read it.
+			planet_data.start_reading_line_bake()
+		tk = _pb_mark("manifest", tk)
 		# Pre-build the detail texture array so it's ready for chunk generation.
 		planet_data.get_detail_texture_array()
+		tk = _pb_mark("detail_textures", tk)
 		# Warm the biome cache on the MAIN thread before any chunk mesh task
 		# runs.  Chunk meshes are generated on WorkerThreadPool threads, which
 		# all call get_biome_by_type() concurrently; that lazily runs
@@ -200,9 +235,11 @@ func _ready() -> void:
 		# (non-deterministic patches, different every launch).  Building it
 		# here once, single-threaded, makes the later worker access read-only.
 		planet_data.warm_biome_cache()
+		tk = _pb_mark("biomes", tk)
 		if Engine.is_editor_hint() and not planet_data.changed.is_connected(_on_planet_data_changed):
 			planet_data.changed.connect(_on_planet_data_changed)
 		_setup_planet()
+		_pb_mark("setup", tk)
 	else:
 		print("[Planet] _ready: planet_data is NULL — terrain will not initialize")
 
@@ -342,6 +379,23 @@ func spin_basis_at(t: float) -> Basis:
 		# back into a single turn first keeps the angle small and precise.
 		turns = fmod(t / (rotation_period_hours * 3600.0), 1.0)
 	return Basis(Vector3.BACK, deg_to_rad(axial_tilt_deg)) * Basis(Vector3.UP, turns * TAU)
+
+
+## Where the body stands and how it is turned in the world at simulation time [param t], as the clients place it
+## (_place_at_time: its spin and its orbit at that time). The dedicated server never turns nor moves a body, so its
+## own transform says nothing of where the star stands over the ground: its sun was frozen at one hour of the
+## day for good, and the walls born in the late afternoon (WeatherRelief, solar hours) were not the clients' --
+## a wall swept a village and its alarm, the server's, never rang (preprod, 2026-12-01). Pure.
+func global_transform_at(t: float) -> Transform3D:
+	var turned: Basis = basis
+	var at: Vector3 = position
+	if rotation_period_hours > 0.0:
+		turned = Planet.basis_in_frame_of(get_parent(), spin_basis_at(t))
+	if has_orbit():
+		at = Planet.in_frame_of(get_parent(), orbit_offset_at(t))
+	var local := Transform3D(turned, at)
+	var parent := get_parent() as Node3D
+	return parent.global_transform * local if parent != null and parent.is_inside_tree() else local
 
 
 ## Where the body is at time [param t] relative to what it orbits (the star, or its planet for a moon),
@@ -485,7 +539,7 @@ func _build_orbit() -> void:
 ## and sweep a capsule across ~150 m of world at several km/s on every refresh.
 ## What lags for such a body is its JOLT pose, by exactly one step — so never test a player's presence
 ## with area-versus-body across this frame. Detection zones live on the `zone` layer and the player's
-## own AreaDetector does the looking (Player.connect_area_detect, ScreenZone).
+## own AreaDetector does the looking (Player.connect_area_detect).
 ## NB: "kinematic" here is a Jolt MOTION TYPE, not a node class — a RigidBody3D frozen in
 ## FREEZE_MODE_KINEMATIC (PropNet.apply_ride_freeze_mode, for cargo riding a truck) is kinematic too.
 func _carry_dynamic_bodies() -> void:
@@ -579,9 +633,24 @@ func get_local_solar_time(world_pos: Vector3) -> float:
 # Setup
 # ------------------------------------------------------------------
 
+## A ClientPerf token, 0 in the editor (the autoload is not @tool) and when it is off.
+func _pb_begin() -> int:
+	return 0 if Engine.is_editor_hint() else ClientPerf.scope_begin()
+
+
+## Ends the pb:<[param scope_name]> scope begun at [param tok] and begins the next.
+func _pb_mark(scope_name: String, tok: int) -> int:
+	if tok != 0:
+		ClientPerf.scope_end("pb:" + scope_name, tok)
+	return _pb_begin()
+
+
 func _setup_planet() -> void:
+	var tk := _pb_begin()
 	_setup_water_sphere()
+	tk = _pb_mark("water", tk)
 	_setup_gravity()
+	_pb_mark("gravity", tk)
 
 	if planet_terrain:
 		print("[Planet] _setup_planet: initializing terrain (server=%s)" % _is_server())
@@ -694,9 +763,12 @@ func _setup_gravity() -> void:
 	_gravity_area.gravity_point = true
 	_gravity_area.gravity = planet_data.surface_gravity
 	_gravity_area.gravity_point_unit_distance = planet_data.radius
-	# Apply gravity to every solid RigidBody (world|player|vehicle|prop). Without this the area
-	# defaults to scanning `world` only, so props/vehicles on their own layers would float.
-	_gravity_area.collision_mask = Globals.MASK_SOLID
+	# Apply gravity to what moves: players, vehicles and props, each on its own layer. NOT `world`:
+	# Jolt areas detect static bodies too (a monitoring area never sleeps), so every terrain chunk,
+	# road, building and piece of furniture of the planet was re-collided against this sphere each
+	# step — 6 800 bodies, 12 ms a step on the preprod server with two players. A dynamic body that
+	# needs this gravity must not sit on `world` alone.
+	_gravity_area.collision_mask = Globals.MASK_MOVERS
 
 	# The gravity sphere covers the terrain plus the configurable gravity_reach.
 	# gravity_reach is independent of the atmosphere shell — even airless bodies
@@ -735,6 +807,68 @@ func local_dir_of(world_pos: Vector3) -> Vector3:
 	if to_pos.length() < 0.001:
 		return Vector3.ZERO
 	return (global_basis.orthonormalized().inverse() * to_pos).normalized()
+
+
+## The weather at [param world_pos], as WeatherSource's keys: the one door every consumer of the
+## weather goes through (the wind's dust, the dust layer, the wind's sound). {} without air to carry it:
+## an airless body has no wind, whatever the source says. The air's density there
+## ("air_density_kg_m3") is the planet's own (AtmosphereProfile.air_density), unless the source says it.
+func weather_at(world_pos: Vector3) -> Dictionary:
+	var profile: AtmosphereProfile = planet_data.atmosphere_profile if planet_data != null else null
+	if profile == null or not profile.has_atmosphere():
+		return {}
+	var dir: Vector3 = local_dir_of(world_pos)
+	if dir.is_zero_approx():
+		return {}
+	var sample: Dictionary = current_weather_source().sample(self, dir)
+	# A dust wall's wind and dust stop at its top: the sample is the ground's (WeatherRelief.over_walls).
+	sample = WeatherRelief.over_walls(sample, elevation_of(world_pos))
+	if not sample.has("air_density_kg_m3"):
+		sample["air_density_kg_m3"] = profile.air_density(elevation_of(world_pos))
+	# The dust sea is the planet's, whatever the source says (DustSea): its fog under its top, and over it no
+	# more of the climate's permanent haze (the old veil the sea replaces). A copy: the source may keep the
+	# sample it handed out.
+	if DustSea.has_sea(profile):
+		var elevation: float = elevation_of(world_pos)
+		sample = sample.duplicate()
+		sample["visibility_m"] = DustSea.visibility_at(elevation, sample)
+		sample["in_dust_sea"] = elevation < DustSea.SEA_TOP_M
+		if sample.has("phenomena"):
+			var names := PackedStringArray(sample["phenomena"])
+			var at := names.find(String(WeatherRelief.NAME_HAZE))
+			if at >= 0:
+				names.remove_at(at)
+			sample["phenomena"] = names
+	return sample
+
+
+## The weather source in use: the one set on this planet, or DEFAULT_WEATHER.
+func current_weather_source() -> WeatherSource:
+	return weather_source if weather_source != null else DEFAULT_WEATHER
+
+
+## The wind at [param world_pos] as a world vector (m/s), along the ground: the source's east and north
+## parts laid on the local axes there. ZERO in calm or airless places.
+func wind_world_at(world_pos: Vector3) -> Vector3:
+	var sample: Dictionary = weather_at(world_pos)
+	if sample.is_empty():
+		return Vector3.ZERO
+	var axes: Array = local_axes(local_dir_of(world_pos))
+	var local_wind: Vector3 = (axes[0] as Vector3) * float(sample.get("wind_east_m_s", 0.0)) \
+			+ (axes[1] as Vector3) * float(sample.get("wind_north_m_s", 0.0))
+	return global_basis.orthonormalized() * local_wind
+
+
+## The local [east, north] unit axes (planet frame) at the unit direction [param dir]: north toward the
+## planet's +Y pole along the ground, east = north x up (the direction of growing longitude,
+## lon = atan2(-z, x)). At a pole, where north is undefined, +X stands in for it.
+static func local_axes(dir: Vector3) -> Array:
+	var up: Vector3 = dir.normalized()
+	var north: Vector3 = Vector3.UP - up * up.y
+	if north.length_squared() < 1e-10:
+		north = Vector3.RIGHT - up * up.x
+	north = north.normalized()
+	return [north.cross(up), north]
 
 
 func surface_altitude_of(world_pos: Vector3) -> float:
@@ -787,6 +921,80 @@ func _on_planet_data_changed() -> void:
 ## The system star this body is lit by, or null (see _find_sun).
 func star() -> Node3D:
 	return _find_sun()
+
+
+## The star's height above the horizon at `world_pos`, in degrees (negative: below it); -90 without a
+## star. The horizon is the plane square to the radial through the point, the planet taken as a
+## sphere: relief that hides the star is not counted. Pure geometry of the shared clock, like
+## get_local_solar_time, so every client finds the same value.
+func sun_elevation_at(world_pos: Vector3) -> float:
+	var sun: Node3D = _find_sun()
+	if sun == null:
+		return -90.0
+	var up: Vector3 = (world_pos - global_position).normalized()
+	return rad_to_deg(asin(clampf(up.dot((sun.global_position - world_pos).normalized()), -1.0, 1.0)))
+
+
+## Share of the star's full overhead light that reaches flat ground at `world_pos`, 0..1: the sine
+## of its height (the slant it falls at) times the air it crossed (AtmosphereProfile
+## .transmittance_to_star, the integral the star's light is dimmed by on screen). The clear sky's: a
+## storm's dust multiplies in in daylight_through_weather_at, what the Photocell reads.
+##
+## The DIRECT beam only: the light the haze scatters down from the rest of the sky is left out, the
+## sky shader alone integrates it. That reads darker than the screen under a thick haze, and the
+## Photocell thresholds are tuned on this very value, so the two errors do not add up.
+##
+## Pure geometry of the shared clock like sun_elevation_at, so every client finds the same value.
+## Rounded to DAYLIGHT_ALT_STEP_M and DAYLIGHT_ELEV_STEP_DEG and memoised: one integral costs ~36 µs,
+## and every lamp of a village reads it on the same tick.
+func daylight_at(world_pos: Vector3) -> float:
+	var elevation := sun_elevation_at(world_pos)
+	if elevation <= 0.0:
+		return 0.0
+	var profile: AtmosphereProfile = planet_data.atmosphere_profile if planet_data != null else null
+	if profile == null or not profile.has_atmosphere():
+		return daylight(null, 0.0, elevation)
+	var key := Vector2i(roundi(elevation_of(world_pos) / DAYLIGHT_ALT_STEP_M),
+			roundi(elevation / DAYLIGHT_ELEV_STEP_DEG))
+	if _daylight_memo.has(key):
+		return _daylight_memo[key]
+	if _daylight_memo.size() >= DAYLIGHT_MEMO_MAX:
+		_daylight_memo.clear()
+	# From the rounded values, so the answer does not depend on which lamp asked first.
+	var light := daylight(profile, key.x * DAYLIGHT_ALT_STEP_M, key.y * DAYLIGHT_ELEV_STEP_DEG)
+	_daylight_memo[key] = light
+	return light
+
+
+## daylight_at under the weather's dust: times the share of the light the storm's dust over the village
+## holding [param world_pos] leaves (dust_light_at). What the Photocells read and the dev readout shows.
+func daylight_through_weather_at(world_pos: Vector3) -> float:
+	var light := daylight_at(world_pos)
+	return light * dust_light_at(world_pos) if light > 0.0 else light
+
+
+## The share of the daylight the storm's dust leaves at [param world_pos] (0..1): the dust_light of the
+## village of this planet holding it (poi_villages.gd, decided by the game server, so every client reads
+## the same), 1 out of any village. Sampled per village, not per lamp: the server forecasts each village's
+## weather already (VillageAlarm), and its lamps stand within its holds().
+func dust_light_at(world_pos: Vector3) -> float:
+	if not is_inside_tree():
+		return 1.0
+	for node: Node in get_tree().get_nodes_in_group(&"poi_villages"):
+		if node.has_method("holds") and is_ancestor_of(node) and node.holds(world_pos):
+			return clampf(float(node.get("dust_light")), 0.0, 1.0)
+	return 1.0
+
+
+## daylight_at's formula, from an [param altitude_m] over the reference sphere and the star's
+## [param elevation_deg]; [param profile] null = no air.
+static func daylight(profile: AtmosphereProfile, altitude_m: float, elevation_deg: float) -> float:
+	var s := sin(deg_to_rad(elevation_deg))
+	if s <= 0.0:
+		return 0.0
+	if profile == null or not profile.has_atmosphere():
+		return s
+	return s * profile.transmittance_to_star(altitude_m, s).get_luminance()
 
 
 func _find_sun() -> Node3D:

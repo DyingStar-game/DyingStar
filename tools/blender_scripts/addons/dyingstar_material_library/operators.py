@@ -13,6 +13,7 @@ from . import (  # noqa: E402
     bpy_loader,
     exporter,
     library_builder,
+    map_baker,
     map_extractor,
     orm_packer,
     preferences,
@@ -28,6 +29,43 @@ def _active_material(context) -> bpy.types.Material | None:
     return obj.active_material if obj is not None else None
 
 
+def _editable_material(context) -> bpy.types.Material | None:
+    """The active material, when the add-on may write to it.
+
+    A material linked from the library is read-only: Blender refuses every
+    write to it. The buttons that would fill it in or publish it are disabled
+    rather than left to fail on a click.
+    """
+    material = _active_material(context)
+    return material if material is not None and material.library is None else None
+
+
+def _unreadable_base_colour(result: map_extractor.ExtractionResult) -> str:
+    """Why a material cannot be published, in the artist's terms.
+
+    No map is required, so the one thing left to stop an export is a base
+    colour the node walk could not read. The walk already said why, in its
+    warnings: repeat that reason here instead of a rule the artist would have
+    to guess the cause of.
+    """
+    reason = result.warnings[0] if result.warnings else "Base Color could not be read"
+    return (
+        f"{reason}. Wire an image or leave a plain colour on the Principled's "
+        "Base Color: no map is required, but the colour must be readable"
+    )
+
+
+def _found_summary(result: map_extractor.ExtractionResult) -> str:
+    """What Detect Maps found, a plain colour included."""
+    found = sorted(result.images)
+    if result.bake:
+        found.append(f"to bake at export: {', '.join(sorted(result.bake))}")
+    if result.albedo_color is not None:
+        red, green, blue = result.albedo_color
+        found.insert(0, f"plain colour ({red:g}, {green:g}, {blue:g})")
+    return f"Found: {', '.join(found)}"
+
+
 class DYINGSTAR_OT_add_tag(bpy.types.Operator):
     bl_idname = "dyingstar.add_material_tag"
     bl_label = "Add Tag"
@@ -36,7 +74,7 @@ class DYINGSTAR_OT_add_tag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        return _active_material(context) is not None
+        return _editable_material(context) is not None
 
     def execute(self, context):
         metadata = _active_material(context).dyingstar
@@ -64,7 +102,7 @@ class DYINGSTAR_OT_remove_tag(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        return _active_material(context) is not None
+        return _editable_material(context) is not None
 
     def execute(self, context):
         _active_material(context).dyingstar.tags.remove(self.index)
@@ -81,7 +119,7 @@ class DYINGSTAR_OT_detect_maps(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        return _active_material(context) is not None
+        return _editable_material(context) is not None
 
     def execute(self, context):
         material = _active_material(context)
@@ -90,15 +128,19 @@ class DYINGSTAR_OT_detect_maps(bpy.types.Operator):
         for warning in result.warnings:
             self.report({"WARNING"}, warning)
 
-        if not result.images:
-            self.report({"ERROR"}, "No texture found behind the Principled BSDF")
+        if not result.is_usable():
+            self.report({"ERROR"}, _unreadable_base_colour(result))
             return {"CANCELLED"}
 
         metadata = material.dyingstar
         metadata.physical_size_x = result.physical_size_m[0]
         metadata.physical_size_y = result.physical_size_m[1]
+        if result.alpha_mode is not None:
+            metadata.alpha_mode = result.alpha_mode
+        if result.alpha_threshold is not None:
+            metadata.alpha_threshold = result.alpha_threshold
 
-        self.report({"INFO"}, f"Found: {', '.join(sorted(result.images))}")
+        self.report({"INFO"}, _found_summary(result))
         return {"FINISHED"}
 
 
@@ -112,7 +154,7 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        return _active_material(context) is not None
+        return _editable_material(context) is not None
 
     def execute(self, context):
         material = _active_material(context)
@@ -133,13 +175,36 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
             self.report({"WARNING"}, warning)
 
         if not result.is_usable():
-            self.report({"ERROR"}, "An albedo and a normal map are required")
+            self.report({"ERROR"}, _unreadable_base_colour(result))
             return {"CANCELLED"}
 
+        # What the nodes compute and no image holds is baked into one, for the
+        # time of the export: the artist's file keeps its nodes.
+        baked_roles = sorted(result.bake)
+        try:
+            baked = map_baker.resolve(context, material, result)
+        except map_baker.BakeError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        if baked_roles:
+            self.report({"INFO"}, f"Baked from the nodes: {', '.join(baked_roles)}")
+        try:
+            return self._publish(material, metadata, result)
+        finally:
+            map_baker.discard(baked)
+
+    def _publish(self, material, metadata, result):
+        """Check the maps, write them and the manifest, then the preview and the Asset Browser library."""
         if not self._maps_pass_rules(
             result.images, (metadata.physical_size_x, metadata.physical_size_y)
         ):
             return {"CANCELLED"}
+
+        alpha, alpha_warning = exporter.alpha_block(
+            metadata.alpha_mode, metadata.alpha_threshold, result.alpha_linked
+        )
+        if alpha_warning:
+            self.report({"WARNING"}, alpha_warning)
 
         try:
             written = exporter.export(
@@ -155,6 +220,10 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
                     "license": metadata.license,
                     "author": metadata.author,
                     "notes": metadata.notes,
+                    "albedo_color": result.albedo_color,
+                    "alpha": alpha,
+                    "roughness": result.roughness,
+                    "metallic": result.metallic,
                 },
             )
         except exporter.ExportError as error:
@@ -168,14 +237,16 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
                 "Read straight from the library, nothing to copy: "
                 + ", ".join(sorted(written.already_in_place)),
             )
-        self._write_preview(material, result.images, written.folder)
+        self._write_preview(material, result, written.folder)
         self._rebuild_library()
         return {"FINISHED"}
 
-    def _write_preview(self, material, images: dict, folder) -> None:
+    def _write_preview(self, material, result, folder) -> None:
         """Add the review preview. Its absence would fail validate.py."""
         try:
-            _, rendered = preview_writer.write(material, images, folder)
+            _, rendered = preview_writer.write(
+                material, result.images, folder, result.albedo_color
+            )
         except preview_writer.PreviewError as error:
             self.report({"WARNING"}, str(error))
             return
@@ -183,7 +254,7 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
         if not rendered:
             self.report(
                 {"WARNING"},
-                "Preview taken from the albedo: it shows no roughness or metallic "
+                "Preview taken from the base colour: it shows no roughness or metallic "
                 "response. Replace preview.jpg by hand for a better one.",
             )
 
@@ -257,7 +328,7 @@ class DYINGSTAR_OT_pack_orm(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        material = _active_material(context)
+        material = _editable_material(context)
         if material is None or preferences.sources_dir() is None:
             return False
         return orm_packer.can_pack(map_extractor.extract(material).images)
@@ -291,7 +362,7 @@ class DYINGSTAR_OT_load_from_library(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context) -> bool:
-        material = _active_material(context)
+        material = _editable_material(context)
         if material is None:
             return False
         try:
@@ -320,6 +391,12 @@ class DYINGSTAR_OT_load_from_library(bpy.types.Operator):
         size = manifest.get("physical_size_m", [1.0, 1.0])
         metadata.physical_size_x = size[0]
         metadata.physical_size_y = size[1]
+
+        alpha = manifest.get("alpha") or {}
+        alpha_mode = str(alpha.get("mode", "none")).upper()
+        if alpha_mode in {item[0] for item in properties.ALPHA_MODE_ITEMS}:
+            metadata.alpha_mode = alpha_mode
+        metadata.alpha_threshold = float(alpha.get("threshold", 0.5))
 
         metadata.tags.clear()
         for tag in manifest.get("tags", []):

@@ -43,6 +43,40 @@
       "minItems": 2,
       "maxItems": 2
     },
+    "albedo_color": {
+      "description": "Base colour, sRGB [r, g, b] from 0 to 1. Tints the albedo map when there is one; stands for it on a plain-coloured surface, which then needs no albedo map.",
+      "type": "array",
+      "items": { "type": "number", "minimum": 0, "maximum": 1 },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "roughness": {
+      "description": "Roughness of the whole surface, from 0 (mirror) to 1 (matte), when no map gives it (maps.roughness, maps.orm). The value set on the Principled BSDF in Blender. Without it, Godot's default applies (1).",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "metallic": {
+      "description": "Metalness of the whole surface, from 0 to 1, when no map gives it (maps.metallic, maps.orm). The value set on the Principled BSDF in Blender. Without it, Godot's default applies (0).",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "alpha": {
+      "description": "Transparency read from the albedo map's alpha channel, where the Dying Star Blender add-on packs the opacity at export. scissor cuts the surface where alpha falls below threshold (a hard edge, no sorting: decals, grilles); blend fades it (a soft edge, sorted, costlier).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": { "enum": ["scissor", "blend"] },
+        "threshold": {
+          "description": "scissor only: the alpha under which the surface is cut. Defaults to 0.5.",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
     "license": {
       "type": "string",
       "enum": ["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "AGPL-3.0"]
@@ -67,10 +101,9 @@
       ]
     },
     "maps": {
-      "description": "Map name to file name, relative to the material folder (hosted) or to the extracted archive (external).",
+      "description": "Map name to file name, relative to the material folder (hosted) or to the extracted archive (external). None is required.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["albedo", "normal"],
       "properties": {
         "albedo": { "$ref": "#/$defs/fileName" },
         "normal": { "$ref": "#/$defs/fileName" },
@@ -82,7 +115,7 @@
         "emissive": { "$ref": "#/$defs/fileName" },
         "opacity": { "$ref": "#/$defs/fileName" }
       },
-      "$comment": "orm and ao/roughness/metallic are mutually exclusive. Expressing that here with not/required is possible but yields unreadable errors, so validate.py checks it explicitly."
+      "$comment": "Every map is optional, and maps may be empty: a plain-coloured surface is albedo_color alone, and a material with no normal map is smooth. A base colour is required: maps.albedo, albedo_color, or both (validate.py). alpha needs maps.albedo; opacity is only read by Blender, the add-on packs it into the albedo's alpha (validate.py). orm and ao/roughness/metallic are mutually exclusive. Expressing that here with not/required is possible but yields unreadable errors, so validate.py checks it explicitly."
     }
   },
   "$defs": {

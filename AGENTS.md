@@ -72,6 +72,10 @@ it. Never work around one silently.
 - **Nodes are PascalCase** (`SeatDriver`, `SlotFL`); network keys are snake_case through
   `VehicleNetKey`. Nodes that come from a Blender model keep their Blender name. Enforced on vehicles by
   `test/unit/test_vehicle_node_names.gd`.
+- **Autoloads never name a gameplay class.** They compile before the first frame, and so does every class,
+  autoload or `preload` their code names, transitively: one `is Player` loaded most of the game at boot.
+  Load a gameplay script with `load()` where it is first needed, untyped. Enforced by
+  `test/unit/test_boot_light_autoloads.gd`, which prints the chain that brought a forbidden script in.
 
 ## Godot and repository traps
 
@@ -83,10 +87,22 @@ it. Never work around one silently.
 - Tracked files that hold each developer's local setup; never commit your changes to them:
   `client.ini`, `server.ini`, `test/ini/*.ini`, `settings.ini`, `export_presets.cfg`.
 - Generated files, never edited by hand: `assets/credits.json` (`tools/generate_credits.py`),
+  `scenes/level_design/ld_catalog.json` (`tools/generate_ld_catalog.py`: every model under `assets/` and
+  `scenes/_universe/`, the level design library's "Files" and what its server lets a level designer put
+  down; `.github/workflows/ld-catalog.yml` rewrites it on a pull request that touches a model, `--check`
+  tells whether it is current),
   `*.translation` (Godot import of the CSV), `items_def/*_def.json` (editor menu *DyingStar → Update
   network definitions*, copied from horizonserver), the shared materials' `.tres` (menu *DyingStar →
   Rebuild shared materials*, from each `material.json`; a pull request fails if it was not run,
   [ADR 0026](docs/adr/0026-shared-materials-linked-by-name-generated-and-checked.md)).
+- **A machine's CSG blockout is drawn from a baked mesh.** Godot works CSG booleans out for every
+  instance, at instantiation, on client and server (a garage cost ~90 ms). The scenes in
+  `CsgBake.SCENES` (`scenes/common/csg_bake.gd`) keep their CSG for editing; their meshes are baked
+  beside them (`<scene>_csg/`) and swapped in right after `instantiate()`. After changing one of those
+  blockouts, or adding a scene with CSG to the list, run
+  `godot --headless --path . res://tools/bake_csg.tscn` and commit the `.res`;
+  `test/unit/test_csg_bakes_current.gd` fails on a stale bake. CSG with `use_collision` and TerrainPad
+  footprint boxes stay CSG.
 - Third-party addons are not ours to edit: `gut`, `open-world-database`, `uuid`, `godot-livekit`, `mqtt`.
   Ours: `addons/dyingstar`, `addons/planet_tools`.
 - `ENABLED_DEV_TOOLS` in `scenes/globals/globals.gd`: the build workflows switch tools off with `sed`, so
@@ -153,7 +169,9 @@ regenerates `assets/credits.json` and pushes a commit to your branch: pull befor
   - **Lockstep with …** when a horizonserver pull request must be deployed with it.
   - **Docs**: the technical-docs pull request that goes with it, or why none is needed.
   - **Changelog**: `CHANGELOG_EN` is required for a player-visible change; fill `CHANGELOG_FR` too
-    (left empty, it reuses the English). Both are written for players, not developers.
+    (left empty, it reuses the English). Both are written for players, not developers. The blocks
+    follow the skill `changelog-entry` (types, areas, wording); the PR check "Check Changelog Entry"
+    enforces it.
 
 ## Personal files
 

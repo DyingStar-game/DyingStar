@@ -124,7 +124,7 @@ def face_xy_to_vec(face, fx, fy, nside):
     """Convert face-local fractional coordinates to (x, y, z) unit vector."""
     z, phi = face_xy_to_zphi(face, fx, fy, nside)
     st = math.sqrt(max(1.0 - z * z, 0.0))
-    return st * math.cos(phi), z, st * math.sin(phi)
+    return st * math.cos(phi), z, -st * math.sin(phi)
 
 
 def face_xy_to_lonlat(face, fx, fy, nside):
@@ -142,14 +142,14 @@ def vec2pix_nest(nside, x, y, z):
     if HAS_HEALPY:
         # healpy uses z-up convention: (theta, phi) where theta=colatitude
         theta = math.acos(max(-1.0, min(1.0, y)))  # y-up → colatitude
-        phi = math.atan2(z, x)
+        phi = math.atan2(-z, x)
         if phi < 0:
             phi += 2.0 * math.pi
         return int(hp.ang2pix(nside, theta, phi, nest=True))
 
     # Pure Python fallback
     za = abs(y)  # y-up
-    phi = math.atan2(z, x)
+    phi = math.atan2(-z, x)
     if phi < 0:
         phi += 2.0 * math.pi
     tt = phi / (math.pi * 0.5)
@@ -166,11 +166,12 @@ def vec2pix_nest(nside, x, y, z):
         temp2 = nside * y * 0.75  # y = cos(theta) = z in standard coords
         jp = int(temp1 - temp2)
         jm = int(temp1 + temp2)
-        nl2 = 2 * nside
-        ifp = min((jp + nside) // nl2, 3)
-        ifm = min((jm + nside) // nl2, 3)
+        # Face column jp >> order (= jp // nside), as in HEALPix and the game's healpix.gd. The
+        # former (jp + nside) // (2 * nside) put about half the directions on the wrong face.
+        ifp = jp // nside
+        ifm = jm // nside
         if ifp == ifm:
-            face = ifp + 4
+            face = ifp | 4  # ifp == 4 wraps round to face 4
         elif ifp < ifm:
             face = ifp
         else:
@@ -200,7 +201,7 @@ def pix2vec_nest(nside, ipix):
         theta, phi = hp.pix2ang(nside, ipix, nest=True)
         st = math.sin(theta)
         # healpy: theta=colatitude from z-axis; convert to y-up
-        return st * math.cos(phi), math.cos(theta), st * math.sin(phi)
+        return st * math.cos(phi), math.cos(theta), -st * math.sin(phi)
 
     npface = nside * nside
     face = ipix // npface
@@ -213,7 +214,7 @@ def pix2lonlat_nest(nside, ipix):
     """Convert nested pixel index to (lon, lat) in degrees."""
     x, y, z = pix2vec_nest(nside, ipix)
     lat = math.degrees(math.asin(max(-1.0, min(1.0, y))))
-    lon = math.degrees(math.atan2(z, x))
+    lon = math.degrees(math.atan2(-z, x))
     return lon, lat
 
 
@@ -284,7 +285,7 @@ def face_xy_to_vec_vectorized(face, fx_arr, fy_arr, nside):
     st = np.sqrt(np.maximum(1.0 - z * z, 0.0))
     x = st * np.cos(phi)
     y_out = z  # z = cos(theta) = y in Godot
-    z_out = st * np.sin(phi)
+    z_out = -st * np.sin(phi)
     return x, y_out, z_out
 
 
@@ -295,19 +296,17 @@ def vec2pix_nest_vectorized(nside, x_arr, y_arr, z_arr):
     """
     if HAS_HEALPY:
         theta = np.arccos(np.clip(y_arr, -1.0, 1.0))
-        phi = np.arctan2(z_arr, x_arr)
+        phi = np.arctan2(-z_arr, x_arr)
         phi = np.where(phi < 0, phi + 2.0 * math.pi, phi)
         return hp.ang2pix(nside, theta, phi, nest=True)
 
     # Pure Python vectorized fallback
     za = np.abs(y_arr)
-    phi = np.arctan2(z_arr, x_arr)
+    phi = np.arctan2(-z_arr, x_arr)
     phi = np.where(phi < 0, phi + 2.0 * math.pi, phi)
-    tt = phi / (math.pi * 0.5)
-    tt = np.clip(tt, 0.0, 3.9999)
+    tt = np.mod(phi / (math.pi * 0.5), 4.0)
 
     npface = nside * nside
-    nl2 = 2 * nside
 
     result = np.zeros_like(x_arr, dtype=np.int64)
 
@@ -318,9 +317,10 @@ def vec2pix_nest_vectorized(nside, x_arr, y_arr, z_arr):
         temp2 = nside * y_arr[equat] * 0.75
         jp = (temp1 - temp2).astype(np.int64)
         jm = (temp1 + temp2).astype(np.int64)
-        ifp = np.minimum((jp + nside) // nl2, 3)
-        ifm = np.minimum((jm + nside) // nl2, 3)
-        face = np.where(ifp == ifm, ifp + 4,
+        # Face column jp >> order, as in vec2pix_nest.
+        ifp = jp // nside
+        ifm = jm // nside
+        face = np.where(ifp == ifm, ifp | 4,
                         np.where(ifp < ifm, ifp, ifm + 8))
         ix = jm & (nside - 1)
         iy = nside - (jp & (nside - 1)) - 1
@@ -356,13 +356,13 @@ def lonlat_to_vec_vectorized(lon_arr, lat_arr):
     cl = np.cos(lat_r)
     x = cl * np.cos(lon_r)
     y = np.sin(lat_r)
-    z = cl * np.sin(lon_r)
+    z = -cl * np.sin(lon_r)
     return x, y, z
 
 
 def direction_to_lonlat_vectorized(x, y, z):
     """Vectorized: convert (x, y, z) unit vectors to (lon, lat) in degrees. y-up."""
-    lon = np.degrees(np.arctan2(z, x))
+    lon = np.degrees(np.arctan2(-z, x))
     lat = np.degrees(np.arcsin(np.clip(y, -1.0, 1.0)))
     return lon, lat
 
@@ -451,29 +451,69 @@ def get_neighbor_pixels(nside, ipix):
         neighbors = hp.get_all_neighbours(nside, ipix, nest=True)
         return [int(n) for n in neighbors if n >= 0]
 
-    # Pure Python fallback: sample directions near pixel boundary
-    # and find which pixels they belong to
+    # Pure Python fallback: HEALPix's own neighbours_nest (healpix_base), with its face and swap
+    # tables, so it gives exactly what healpy gives. (Sampling just past the edges, as it did,
+    # missed neighbours near the corners of the base faces.)
     npface = nside * nside
     face = ipix // npface
-    local = ipix % npface
-    ix, iy = nest2xy(local)
+    ix, iy = nest2xy(ipix % npface)
+    out = []
+    for i in range(8):
+        x = ix + _NB_XOFFSET[i]
+        y = iy + _NB_YOFFSET[i]
+        nbnum = 4
+        if x < 0:
+            x += nside
+            nbnum -= 1
+        elif x >= nside:
+            x -= nside
+            nbnum += 1
+        if y < 0:
+            y += nside
+            nbnum -= 3
+        elif y >= nside:
+            y -= nside
+            nbnum += 3
+        f = _NB_FACEARRAY[nbnum][face]
+        if f < 0:
+            continue  # one of the 8 that do not exist round a base corner
+        bits = _NB_SWAPARRAY[nbnum][face >> 2]
+        if bits & 1:
+            x = nside - x - 1
+        if bits & 2:
+            y = nside - y - 1
+        if bits & 4:
+            x, y = y, x
+        out.append(f * npface + xy2nest(x, y))
+    return out
 
-    neighbor_set = set()
-    # Sample points just outside each edge and corner
-    offsets = [
-        (0.5, -0.1), (0.5, 1.1),  # S, N center
-        (-0.1, 0.5), (1.1, 0.5),  # W, E center
-        (-0.1, -0.1), (1.1, -0.1), (-0.1, 1.1), (1.1, 1.1),  # corners
-    ]
-    for dx, dy in offsets:
-        fx = float(ix) + dx
-        fy = float(iy) + dy
-        x, y, z = face_xy_to_vec(face, fx, fy, nside)
-        nb_pix = vec2pix_nest(nside, x, y, z)
-        if nb_pix != ipix:
-            neighbor_set.add(nb_pix)
 
-    return sorted(neighbor_set)
+# Tables of healpix_base::neighbors (NESTED), indexed by the neighbour's offset class nbnum
+# (4 = same face; -1/+1 west/east, -3/+3 south/north of it) and the base face.
+_NB_XOFFSET = (-1, -1, 0, 1, 1, 1, 0, -1)
+_NB_YOFFSET = (0, 1, 1, 1, 0, -1, -1, -1)
+_NB_FACEARRAY = (
+    (8, 9, 10, 11, -1, -1, -1, -1, 10, 11, 8, 9),   # S
+    (5, 6, 7, 4, 8, 9, 10, 11, 9, 10, 11, 8),        # SE
+    (-1, -1, -1, -1, 5, 6, 7, 4, -1, -1, -1, -1),    # E
+    (4, 5, 6, 7, 11, 8, 9, 10, 11, 8, 9, 10),        # SW
+    (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),          # centre
+    (1, 2, 3, 0, 0, 1, 2, 3, 5, 6, 7, 4),            # NE
+    (-1, -1, -1, -1, 7, 4, 5, 6, -1, -1, -1, -1),    # W
+    (3, 0, 1, 2, 3, 0, 1, 2, 4, 5, 6, 7),            # NW
+    (2, 3, 0, 1, -1, -1, -1, -1, 0, 1, 2, 3),        # N
+)
+_NB_SWAPARRAY = (
+    (0, 0, 3),  # S
+    (0, 0, 6),  # SE
+    (0, 0, 0),  # E
+    (0, 0, 5),  # SW
+    (0, 0, 0),  # centre
+    (5, 0, 0),  # NE
+    (0, 0, 0),  # W
+    (6, 0, 0),  # NW
+    (3, 0, 0),  # N
+)
 
 
 # ============================================================

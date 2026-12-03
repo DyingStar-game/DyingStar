@@ -117,12 +117,16 @@ var _refusal := ""
 var _said := ""
 ## True while every request since the last _apply was a transform notification.
 var _pose_only := true
+## Register at once, on this thread (register_now: the terrain's warm-up), never through the client's queue.
+var _register_at_once := false
 ## This node's pose in the TERRAIN's frame at the last _apply. The client
 ## re-places the planet 3x/s, and every pad on it is then notified with a pose
 ## that has not moved relative to the ground; comparing it here skips the
 ## whole record rebuild — which was ~25 pads × several ms per spin.
 var _applied_rel := Transform3D.IDENTITY
 var _applied_rel_ok := false
+## An object around this pad's own scene has a pad of its own: see [method inside_another_pad].
+var _nested := false
 
 
 ## Registration hangs off ENTER_TREE, not _ready, because a networked prop is
@@ -135,6 +139,7 @@ var _applied_rel_ok := false
 ## the pose with client_channel_data_update BEFORE add_child, on purpose.
 func _enter_tree() -> void:
 	set_notify_transform(true)
+	_nested = inside_another_pad()
 	if not Engine.is_editor_hint():
 		# Read the marker once, then drop it: a CSGBox3D is a mesh generator,
 		# and this one exists only to be dragged in the editor. On a later
@@ -176,7 +181,26 @@ func _mark_dirty(pose_only: bool = false) -> void:
 	if _dirty or not is_inside_tree():
 		return
 	_dirty = true
-	_apply.call_deferred()
+	PerfTasks.deferred("terrain_pad:apply", _apply)
+
+
+## Does ANY object around this pad's own scene carry a pad of its own? Then this pad's object is nested
+## in it — an ARES dispenser in the cargo depot, or anything else placed inside a building — and the
+## outer pad levels the ground: this one stands down. Both took the outer building's uuid
+## (_resolve_uuid), so their records replaced each other in the index and each sat the building on its
+## own platform, ±0.23 m, every frame: the server and every client rebuilt the depot's chunks without
+## end, and a player arriving stayed on "Spawning".
+##
+## Looked for from the pad's own scene upward ([member Node.owner]), so an object placed under a plain
+## group node with no pad (the menu's Outpost) keeps its own.
+func inside_another_pad() -> bool:
+	var n: Node = owner.get_parent() if owner != null else null
+	while n != null and not (n is Planet) and not (n is PlanetTerrain):
+		for child: Node in n.get_children():
+			if child is TerrainPad and child != self:
+				return true
+		n = n.get_parent()
+	return false
 
 
 ## Register the pad NOW, on this thread, instead of on the next frame.
@@ -185,7 +209,9 @@ func _mark_dirty(pose_only: bool = false) -> void:
 func register_now() -> void:
 	_dirty = false
 	_pose_only = false
+	_register_at_once = true
 	_apply()
+	_register_at_once = false
 
 
 func _apply() -> void:
@@ -207,7 +233,7 @@ func _apply() -> void:
 	if terrain != _terrain:
 		_unregister()
 		_terrain = terrain
-	if not enabled:
+	if not enabled or _nested:
 		_unregister()
 		return
 	var rec := build_record()
@@ -225,7 +251,50 @@ func _apply() -> void:
 		var st: Dictionary = terrain.planet_data.pad_settled_stats(rec, sync.terrain_settled)
 		if not st.is_empty():
 			rec["settled"] = st
+	# Called back when the platform gets an altitude (its tiles arrive) or changes level (a larger
+	# touching pad appears or goes, PlanetData._settle_pad_levels): nothing else moves this node to
+	# re-run _apply, and the building would stay off its platform. Connected first: registering may
+	# announce this very pad.
+	if terrain.has_signal("pads_caught_up") and not terrain.pads_caught_up.is_connected(_on_pads_caught_up):
+		terrain.pads_caught_up.connect(_on_pads_caught_up)
+	if _queued(terrain):
+		terrain.queue_terrain_pad(rec, self)  # measured on a worker, registered soon: _on_pad_registered
+		return
+	if _server_batched(terrain):
+		terrain.batch_terrain_pad(rec, self)  # with the other buildings arriving: _on_pad_registered
+		return
+	var _tk := ClientPerf.scope_begin() if not Engine.is_editor_hint() else 0
 	terrain.register_terrain_pad(rec)
+	if _tk != 0:
+		ClientPerf.scope_end("pad:register", _tk)
+	_after_register(terrain, rec, sync)
+
+
+## Whether this pad goes through [param terrain]'s queue (PlanetTerrain.queue_terrain_pad): on a client,
+## outside the warm-up and outside a layout's batch. The server registers at once: it seats the building on
+## its platform, and its physics stands on that ground.
+func _queued(terrain: Node) -> bool:
+	return not Engine.is_editor_hint() and not _register_at_once and not bool(terrain.get("is_server")) \
+			and terrain.has_method("queue_terrain_pad") and not bool(terrain.get("_pad_batch_open"))
+
+
+## Whether this pad is registered in [param terrain]'s server batch (PlanetTerrain.batch_terrain_pad): on
+## the server, outside the warm-up and outside a layout's own batch.
+func _server_batched(terrain: Node) -> bool:
+	return not Engine.is_editor_hint() and not _register_at_once and bool(terrain.get("is_server")) \
+			and terrain.has_method("batch_terrain_pad") and not bool(terrain.get("_pad_batch_open"))
+
+
+## PlanetTerrain: the pad [param rec] queued by _apply is registered.
+func _on_pad_registered(rec: Dictionary) -> void:
+	if not is_inside_tree() or _terrain == null or not is_instance_valid(_terrain) or str(rec["uuid"]) != _uuid:
+		return
+	_after_register(_terrain, rec, _settled_sync())
+
+
+## What follows a registration: the platform's altitude said, and on the server the building seated on it.
+func _after_register(terrain: Node, rec: Dictionary, sync: PropSync) -> void:
+	var uuid := str(rec["uuid"])
 	var z: float = terrain.terrain_pad_altitude(rec)
 	var what := "emprise %.1f × %.1f m + %.0f m de tablier" % [
 			2.0 * float(rec["hx"]), 2.0 * float(rec["hy"]), float(rec["apron_m"])]
@@ -234,10 +303,6 @@ func _apply() -> void:
 		# not readable, so the platform has no altitude and the pad is set aside
 		# until they arrive (PlanetData.retry_starved_pads).
 		_say("pad '%s' EN ATTENTE des tuiles d'élévation — %s" % [uuid, what])
-		# Called back once they are there: nothing else moves this node to re-run _apply, and the
-		# building would stay off its platform, its measure never persisted.
-		if terrain.has_signal("pads_caught_up") and not terrain.pads_caught_up.is_connected(_on_pads_caught_up):
-			terrain.pads_caught_up.connect(_on_pads_caught_up)
 		return
 	# The gap is the thing to look at when a building looks wrong: the platform
 	# sits at the MEDIAN of the relief under the footprint, which is not the
@@ -266,8 +331,14 @@ func _apply() -> void:
 		moved = _sit_building_on_platform(terrain, z) or moved
 	# A building that just moved is called back by its transform notification: the measure is
 	# persisted from that pass, the one that finds nothing left to correct.
-	if not moved:
+	if not moved and _persists_settled():
 		_publish_settled(terrain, sync)
+
+
+## Does this pad persist its measure in its building's terrain_settled? A building pad does; a
+## TerrainNotch has nothing measured to persist (its floor is authored).
+func _persists_settled() -> bool:
+	return true
 
 
 ## Persist what this pad measured in its building's terrain_settled field, so the next server that
@@ -452,7 +523,6 @@ func _unregister() -> void:
 func _on_pads_caught_up(uuids: Array) -> void:
 	if not uuids.has(_uuid):
 		return
-	_stop_waiting_for_tiles()
 	_mark_dirty()
 
 
@@ -515,8 +585,8 @@ static func record_from(data, rel: Transform3D, box_size: Vector3, box_local: Tr
 	var lonlat := HEALPix.vec2lonlat(local_pos.normalized())
 	var lon_r := deg_to_rad(lonlat.x)
 	var lat_r := deg_to_rad(lonlat.y)
-	var east := Vector3(-sin(lon_r), 0.0, cos(lon_r))
-	var north := Vector3(-sin(lat_r) * cos(lon_r), cos(lat_r), -sin(lat_r) * sin(lon_r))
+	var east := Vector3(-sin(lon_r), 0.0, -cos(lon_r))
+	var north := Vector3(-sin(lat_r) * cos(lon_r), cos(lat_r), sin(lat_r) * sin(lon_r))
 	var x_axis := box_rel.basis.x.normalized()
 	var yaw := atan2(x_axis.dot(north), x_axis.dot(east))
 	# Half the footprint across the box's X and Z, the scale it stands under included.
@@ -702,7 +772,7 @@ func _get_configuration_warnings() -> PackedStringArray:
 	var z: float = terrain.terrain_pad_altitude(rec)
 	if not is_nan(z):
 		var span: float = terrain.terrain_pad_height_span(rec)
-		if span / PadSettings.TALUS_SLOPE > PadSettings.TALUS_MAX_M:
+		if PadBed.talus_width(span) > PadSettings.TALUS_MAX_M:
 			out.append(("Le terrain varie de %.0f m sous ce pad : le talus est écrêté à "
 					+ "%.0f m et laisse une marche. Déplacez le bâtiment sur un terrain "
 					+ "moins pentu ou réduisez son emprise.") % [span, PadSettings.TALUS_MAX_M])

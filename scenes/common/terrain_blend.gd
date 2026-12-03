@@ -14,12 +14,14 @@
 class_name TerrainBlend
 extends Node
 
-## Height of the fringe in metres, measured up from the ground.
-@export var height: float = 0.9
+## Height of the fringe in metres, measured up from the ground: its mean, the noise of the material
+## (blend_noise_strength, terrain_blend.tres) swings it by that share around it. Higher = the ground's
+## texture climbs further up the walls; at 0.9 it reached a third of a home's wall (2026-11-28).
+@export var height: float = 0.4
 
 ## Hard ceiling on the fringe as a FRACTION of the object's own height along the planetary up.
 ##
-## Without it, `height` swallows anything shorter than itself: a 0.9 m band on a 0.5 m crate covers
+## Without it, `height` swallows anything shorter than itself: a 0.4 m band on a 0.3 m crate covers
 ## the whole thing, and crates, pallets and small rocks came out as solid blocks of ground texture.
 ## A wall gets the full band; a crate gets one proportionate to it.
 @export var max_height_ratio: float = 0.3
@@ -38,6 +40,17 @@ extends Node
 var _mat: ShaderMaterial = null
 var _band: float = 0.0
 var _enabled: bool = true
+## Which re-measure chain is the live one (_refresh_when_posed): an older one stops at its next step.
+var _measure_chain: int = 0
+## A measure came due while the object slept far from the camera (PropDormancy): made when it wakes.
+var owed: bool = false
+## Measured again this long (s) after the first measure: the terrain tiles under a building stream in
+## after it appears, and its pad is re-seated when a neighbour's level changes. Measured once, a
+## building that arrived first kept no fringe, or one painted up its wall (2026-10-13).
+const REMEASURE_S: Array[float] = [2.0, 10.0]
+## client.ini debug_fringe_probe=true: one "[FringeProbe]" line per measure (object, clearance over
+## the drawn ground and over the raw relief, band, outcome).
+static var _probe_on: bool = ClientConfig.get_bool("debug_fringe_probe", false)
 var _grounded: bool = false
 var _targets: Array[GeometryInstance3D] = []
 
@@ -83,12 +96,22 @@ func refresh() -> void:
 	var b: Dictionary = _bounds_along(up)
 	var low: Vector3 = b["point"]
 	# The band never swallows its object: whichever is smaller of the wanted height and a fraction
-	# of the object's own height. A 0.9 m band on a 0.5 m crate covers the whole thing.
+	# of the object's own height. A 0.4 m band on a 0.3 m crate covers the whole thing.
 	_band = minf(height, maxf(b["high"] - b["low"], 0.0) * max_height_ratio)
 
 	# Measured from the object's LOWEST point, never its origin: a rock's origin sits at its centre,
-	# so measuring from there would call a resting rock airborne.
-	var clearance: float = planet.surface_altitude_of(low)
+	# so measuring from there would call a resting rock airborne. Over the ground as DRAWN: the pad a
+	# building is seated on and the road beds (carved_surface_dist), not the raw relief, which sits
+	# metres above or below a pad: no fringe on a raised pad, a band up the wall on a cut one.
+	if planet.planet_data == null:  # the planet's data not assigned yet: nothing to measure against
+		_clear()
+		return
+	var drawn_r: float = planet.planet_data.carved_surface_dist(planet.local_dir_of(low))
+	var clearance: float = planet.global_position.distance_to(low) - drawn_r
+	if _probe_on:
+		print("[FringeProbe] %s clearance %.2f m over the drawn ground (%.2f over the raw relief), band %.2f m -> %s" % [
+			get_parent().name, clearance, planet.surface_altitude_of(low), _band,
+			"fringe" if _enabled and clearance <= grounded_clearance and _band > 0.0 else "none"])
 	if not _enabled or clearance > grounded_clearance or _band <= 0.0:
 		_clear()
 		return
@@ -104,8 +127,10 @@ func refresh() -> void:
 	# -- it was once written at three call sites with two different formulas -- and it was being run
 	# three times here on the same point.
 	var dir: Vector3 = planet.local_dir_of(ground)
-	_apply(_up_at(planet, ground), ground, b["center"],
-			GroundLook.at(planet.planet_data, dir, fallback_color))
+	# With the ground point's distance from the centre: on a Nova ground, the patch of gravel or regolith
+	# lying right there is the one the band copies.
+	_apply(planet, _up_at(planet, ground), ground,
+			GroundLook.at(planet.planet_data, dir, fallback_color, planet.global_position.distance_to(ground)))
 
 
 ## Turn the fringe on or off for this object without removing the component.
@@ -204,6 +229,11 @@ static func wants_fringe(prop: Node) -> bool:
 	# directly -- the tree-walk above already refuses to cross into them.
 	if prop is Player:
 		return false
+	# A shelf stands on the floor of a hall, where a fringe of ground has no business, and a depot has 193
+	# of them: measured three times each (carved_surface_dist, ~2 ms), they were 10-20 ms of every frame
+	# of the wave when a depot came within reach, and went on for 12 s after it (2026-11-06).
+	if prop is Shelf:
+		return false
 	# Vehicles DRIVE, and the band is measured when an object settles rather than every frame, so a
 	# truck would carry a strip of sand from wherever it was last parked. Carried crates need no
 	# such rule: leaving the ground already removes their fringe, and it returns when they settle.
@@ -218,10 +248,91 @@ func _refresh_when_posed() -> void:
 	# ever added to the tree -- the trap that once spawned the depot crate under the screen. Measure
 	# now and we would read the parent's origin, find a huge clearance, and call a resting object
 	# airborne. Two frames is empirical: it is after _ready and after the first replication pass.
-	await get_tree().process_frame
-	await get_tree().process_frame
-	if is_instance_valid(self) and is_inside_tree():
-		refresh()
+	# One chain at a time: entering the tree again (a reparent) starts a new one and ends the old.
+	_measure_chain += 1
+	if _held_off_ground():
+		_clear()  # stored on a shelf, riding a vehicle, in someone's hands: no ground under it to meet
+		return
+	_schedule_measure(0.0, 0, Engine.get_process_frames() + 2)
+
+
+## Whether the object is held by something that keeps it off the ground: a shelf (a depot stores
+## hundreds of crates, each measured three times as it streamed in: 218 live Timers and 10-28 ms frames
+## in the 2026-11-29 preprod log), a vehicle's bed, a carrier. Its fringe returns when it is set down.
+func _held_off_ground() -> bool:
+	var prop := get_parent()
+	var n: Node = prop.get_parent() if prop != null else null
+	while n != null and not (n is Planet):
+		if n is Shelf or n is Vehicle or n is Player:
+			return true
+		n = n.get_parent()
+	return false
+
+
+## PropDormancy, the object awake again: the measure put off while it slept, and its re-measures.
+func measure_owed() -> void:
+	owed = false
+	_refresh_when_posed()
+
+
+## Due measures of every TerrainBlend, sorted by due time: [due msec, earliest frame, blend, chain,
+## step]. ONE loop runs them, under MEASURE_BUDGET_USEC a frame, instead of a coroutine and two child
+## Timers per object. Untyped: a freed blend is dropped when met.
+static var _schedule: Array = []
+static var _scheduling: bool = false
+## At most this much main-thread time (µs) a frame for the measures due (carved_surface_dist is ~2 ms
+## each on a village's ground): a wave of props is measured over a few frames, not in one.
+const MEASURE_BUDGET_USEC := 2500
+
+
+## Measure in [param delay_s] seconds, no earlier than [param frame]: step [param step] of the chain.
+func _schedule_measure(delay_s: float, step: int, frame: int) -> void:
+	var entry: Array = [Time.get_ticks_msec() + int(delay_s * 1000.0), frame, self, _measure_chain, step]
+	var at: int = _schedule.bsearch_custom(entry, func(a: Array, b: Array) -> bool: return a[0] < b[0], false)
+	_schedule.insert(at, entry)
+	if not _scheduling:
+		_scheduling = true
+		PerfTasks.deferred("terrain_blend:schedule", _run_schedule)
+
+
+static func _run_schedule() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	while tree != null and not _schedule.is_empty():
+		await tree.process_frame
+		var tok: int = ClientPerf.scope_begin()
+		var start: int = Time.get_ticks_usec()
+		var now: int = Time.get_ticks_msec()
+		var frame: int = Engine.get_process_frames()
+		var i := 0
+		while i < _schedule.size():
+			var entry: Array = _schedule[i]
+			if entry[0] > now:
+				break
+			if entry[1] > frame:
+				i += 1  # due, but not two frames old yet
+				continue
+			_schedule.remove_at(i)
+			var blend = entry[2]
+			if not is_instance_valid(blend):
+				continue
+			var tb := blend as TerrainBlend
+			if tb._measure_chain != entry[3] or not tb.is_inside_tree():
+				continue  # a newer chain (reparent) replaced this one, or it left
+			if PropDormancy.defers_detail(tb.get_parent()):
+				# Asleep far off, drawn by a batch that wears no fringe: measured when it wakes. A depot's
+				# crates and a mine's blocks took the whole budget of every frame as they streamed in.
+				tb.owed = true
+				continue
+			var one: int = ClientPerf.scope_begin()
+			tb.refresh()
+			ClientPerf.scope_end("fringe:refresh", one)  # one per measure: the hit count is the count
+			var step: int = entry[4]
+			if step < REMEASURE_S.size():
+				tb._schedule_measure(REMEASURE_S[step], step + 1, 0)
+			if Time.get_ticks_usec() - start > MEASURE_BUDGET_USEC:
+				break
+		ClientPerf.scope_end("fringe:measure", tok)
+	_scheduling = false
 
 
 ## Take the fringe off every mesh. Dropping the overlay rather than leaving it at zero height is
@@ -233,12 +344,24 @@ func _clear() -> void:
 			gi.material_overlay = null
 
 
-func _apply(up: Vector3, ground: Vector3, center: Vector3, look: GroundLook) -> void:
+func _apply(planet: Planet, up: Vector3, ground: Vector3, look: GroundLook) -> void:
 	_grounded = true
 	if look.material == null:
 		_clear()
 		return
+	# The box each mesh is judged against, in its holder's frame (box_owner_of): what tells an outer wall
+	# from an inner one (blend_box_x).
+	var root := get_parent() as Node3D
+	var holders: Array[Node3D] = []
 	for gi in _targets:
+		holders.append(box_owner_of(gi, root) if is_instance_valid(gi) else null)
+	var boxes: Dictionary = _boxes(holders)
+	# The local frame the textures are read along, anchored to the planet (blend_tan1).
+	var bp: Basis = planet.global_basis.orthonormalized()
+	var up_p: Vector3 = (bp.inverse() * up).normalized()
+	var tangents: Array[Vector3] = local_tangents(up_p)
+	for i in _targets.size():
+		var gi: GeometryInstance3D = _targets[i]
 		if not is_instance_valid(gi):
 			continue
 		# Expressed in this instance's MODEL space, where coordinates are small and float32 is
@@ -254,10 +377,81 @@ func _apply(up: Vector3, ground: Vector3, center: Vector3, look: GroundLook) -> 
 		gi.material_overlay = look.material
 		gi.set_instance_shader_parameter(&"blend_plane", plane)
 		gi.set_instance_shader_parameter(
-				&"blend_ground_color", Vector3(look.color.r, look.color.g, look.color.b))
+				&"blend_ground_color", Vector3(look.tint.r, look.tint.g, look.tint.b))
 		gi.set_instance_shader_parameter(&"blend_height", _band)
 		gi.set_instance_shader_parameter(&"blend_detail_uv", look.detail)
-		gi.set_instance_shader_parameter(&"blend_center", gi.to_local(center))
+		gi.set_instance_shader_parameter(&"blend_nova_where", look.nova_where)
+		var holder_xf: Transform3D = holders[i].global_transform
+		var box: AABB = boxes[holders[i]]
+		var box_x: Vector3 = holder_xf.basis.x
+		var box_z: Vector3 = holder_xf.basis.z
+		gi.set_instance_shader_parameter(&"blend_center", gi.to_local(holder_xf * box.get_center()))
+		var inv: Basis = gi.global_basis.inverse()
+		gi.set_instance_shader_parameter(&"blend_box_x", box_axis(inv, box_x, box.size.x * 0.5 * box_x.length()))
+		gi.set_instance_shader_parameter(&"blend_box_z", box_axis(inv, box_z, box.size.z * 0.5 * box_z.length()))
+		var origin_p: Vector3 = bp.inverse() * (gi.global_position - planet.global_position)
+		gi.set_instance_shader_parameter(&"blend_tan1", anchor_row(gi.global_basis, bp * tangents[0], tangents[0], origin_p))
+		gi.set_instance_shader_parameter(&"blend_tan2", anchor_row(gi.global_basis, bp * tangents[1], tangents[1], origin_p))
+		gi.set_instance_shader_parameter(&"blend_up_anchor", fposmod(up_p.dot(origin_p), ANCHOR_WRAP_M))
+
+
+## Two tangents of the local frame around [param up_p] (the planet's frame), a pure function of it: the same
+## object measured twice reads its textures along the same axes, whatever the planet's spin did meanwhile.
+static func local_tangents(up_p: Vector3) -> Array[Vector3]:
+	var ref := Vector3.UP if absf(up_p.y) < 0.9 else Vector3.RIGHT
+	var t1: Vector3 = ref.cross(up_p).normalized()
+	return [t1, up_p.cross(t1).normalized()]
+
+
+## The texture coordinate along one axis of the local frame, for a mesh of world basis [param basis] whose
+## origin is [param origin_p] in the planet's frame: xyz = transpose(basis) * the axis in world space (so
+## dot(VERTEX, xyz) is metres along it, like plane_for's), w = the origin's place along the axis in the planet's
+## frame, wrapped every ANCHOR_WRAP_M -- the planet-anchored part, small enough for a shader's float32.
+static func anchor_row(basis: Basis, axis_world: Vector3, axis_planet: Vector3, origin_p: Vector3) -> Vector4:
+	var n: Vector3 = basis.transposed() * axis_world
+	return Vector4(n.x, n.y, n.z, fposmod(axis_planet.dot(origin_p), ANCHOR_WRAP_M))
+
+
+## One horizontal axis of the object's box in a mesh's model space ([param inv]: the inverse of its world
+## basis): xyz the unit direction, w the half extent in model units along it ([param half_m] metres).
+static func box_axis(inv: Basis, axis_world: Vector3, half_m: float) -> Vector4:
+	var a: Vector3 = inv * axis_world.normalized()
+	var l: float = a.length()
+	if l < 1e-9:
+		return Vector4.ZERO
+	return Vector4(a.x / l, a.y / l, a.z / l, half_m * l)
+
+
+## The node whose box tells the outer walls of [param node] from its inner ones (blend_box_x): [param node]
+## or its nearest ancestor in BOX_GROUP, below [param root]; [param root] itself (the object's own root) when
+## there is none. A building made of a row of containers is ONE object: judged against the whole building's
+## box, the wall a container shares with its neighbour looked out of the building's nearest side, a facade's,
+## and wore the band inside the home (2026-11-28). Pure.
+static func box_owner_of(node: Node, root: Node3D) -> Node3D:
+	var walk: Node = node
+	while walk != null and walk != root:
+		if walk is Node3D and walk.is_in_group(BOX_GROUP):
+			return walk as Node3D
+		walk = walk.get_parent()
+	return root
+
+
+## The bounds of the meshes each holder owns ([param holders]: one per target, box_owner_of), corners and
+## all, in that holder's own frame: {holder: AABB}.
+func _boxes(holders: Array[Node3D]) -> Dictionary:
+	var boxes: Dictionary = {}
+	for i in _targets.size():
+		var gi: GeometryInstance3D = _targets[i]
+		if not is_instance_valid(gi):
+			continue
+		var holder: Node3D = holders[i]
+		var aabb: AABB = gi.get_aabb()
+		var xf: Transform3D = holder.global_transform.affine_inverse() * gi.global_transform
+		var box: AABB = boxes.get(holder, AABB(xf * aabb.position, Vector3.ZERO))
+		for k in 8:
+			box = box.expand(xf * aabb.get_endpoint(k))
+		boxes[holder] = box
+	return boxes
 
 
 ## Height above the ground of the lowest corner of `gi`, in metres. The height is affine in the
@@ -328,6 +522,17 @@ func _up_at(planet: Planet, world_pos: Vector3) -> Vector3:
 ## refused by type, and every mesh whose bounds sit above the band is dropped before it is ever
 ## overlaid. The count of meshes FOUND buys one walk, once; only the meshes PAINTED cost per frame.
 const MAX_MESHES: int = 512
+## The planet-anchored texture coordinates wrap every this many metres: the tiling grid of the ground
+## shaders (WRAP), which every tile size divides, so the wrap shows no seam.
+const ANCHOR_WRAP_M: float = 8192.0
+## A part of an object that never meets the ground -- the furniture inside a home -- is left out of
+## the fringe, with all below it: each mesh the fringe dresses takes 16 slots of the shared instance
+## uniform buffer, and a bed, a wardrobe and a bedside table in each of a village's 124 containers
+## overflowed it ("Too many instances using shader instance variables", 2026-10-20).
+const NO_FRINGE_GROUP := &"no_ground_fringe"
+## A part of an object that is a box of its own -- one container of a row of homes -- is in this group: its
+## meshes tell their outer walls from their inner ones against ITS box, not the whole object's (box_owner_of).
+const BOX_GROUP := &"ground_fringe_box"
 
 
 func _collect_targets() -> void:
@@ -345,7 +550,7 @@ func _collect_targets() -> void:
 ## below the slab it actually rests on. Same for a crate sitting in a truck's bed.
 func _gather(node: Node) -> void:
 	for child in node.get_children():
-		if child is TerrainBlend:
+		if child is TerrainBlend or child.is_in_group(NO_FRINGE_GROUP):
 			continue
 		# STOP at anything that is ANOTHER OBJECT -- not at anything that merely has a body.
 		#
@@ -376,9 +581,9 @@ func _gather(node: Node) -> void:
 
 ## A mesh that ALREADY wears an overlay is left strictly alone -- not claimed, and so never cleared
 ## either. There is only one overlay slot, and taking it would silently undo somebody's work: the
-## cargo depot's floor (cargo_depot.tscn:120) gets its concrete that way, and so do
-## pallet_liquid_120x80x100.tscn and mining_depot.tscn. Losing the fringe on three meshes is a much
-## smaller price than a floor that quietly loses its material.
+## cargo depot's floor (cargo_depot.tscn:120) gets its concrete that way, and so does
+## crusher.tscn. Losing the fringe on two meshes is a much smaller price than a floor that quietly
+## loses its material.
 ##
 ## For the depot floor this is the right answer anyway: a slab is the thing others rest ON, it has
 ## no business wearing a contact band across its whole surface.
@@ -393,8 +598,3 @@ func _planet() -> Planet:
 			return walk as Planet
 		walk = walk.get_parent()
 	return null
-
-
-
-
-

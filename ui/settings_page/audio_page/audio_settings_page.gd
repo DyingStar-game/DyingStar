@@ -15,10 +15,17 @@ const TEST_GREEN : Color = Color(0.2, 0.7, 0.25)
 @onready var speaker_device : OptionButton = $MarginContainer/VBoxContainer/Speaker/OptionButton
 @onready var test_button : Button = $MarginContainer/VBoxContainer/Microphone_testing/Button
 @onready var mic_player : AudioStreamPlayer = $AudioStreamPlayer
+## The menu's music alone (MenuMusic, which sends into Music). Its line is a copy of the Music one,
+## made in _ready, under it.
+var menu_music : HSlider
 
 func _ready() -> void:
+	menu_music = _menu_music_row()
+	_voice_mode_row()  # before the microphone row's signals are connected: duplicate() copies them
 	general.value = SettingsManager.get_audio_volume("general")
 	music.value = SettingsManager.get_audio_volume("music")
+	menu_music.value = SettingsManager.get_audio_volume("menu_music")
+	menu_music.value_changed.connect(func(v: float) -> void: SettingsManager.set_audio_volume("menu_music", v))
 	sfx.value = SettingsManager.get_audio_volume("sfx")
 	voip.value = SettingsManager.get_audio_volume("voip")
 	interface.value = SettingsManager.get_audio_volume("ui")
@@ -27,6 +34,8 @@ func _ready() -> void:
 	sfx.value_changed.connect(func(v: float) -> void: SettingsManager.set_audio_volume("sfx", v))
 	voip.value_changed.connect(func(v: float) -> void: SettingsManager.set_audio_volume("voip", v))
 	interface.value_changed.connect(func(v: float) -> void: SettingsManager.set_audio_volume("ui", v))
+	for selector: OptionButton in [microphone_device, speaker_device]:
+		SettingsRowFactory.fit_names(selector)
 	load_microphone_devices()
 	load_speaker_devices()
 	microphone_device.item_selected.connect(
@@ -38,6 +47,36 @@ func _ready() -> void:
 	_add_headers($MarginContainer/VBoxContainer)
 	# Last: this reparents each row, so it must come after the node paths above are resolved.
 	SettingsRow.wrap_rows($MarginContainer/VBoxContainer)
+
+
+## The "Menu music" line, right under "Music": a copy of that line (same label style, same slider
+## range and size), made before anything is connected to it, so it carries no signal of the Music one.
+func _menu_music_row() -> HSlider:
+	var music_row : Node = music.get_parent()
+	var row : Node = music_row.duplicate()
+	row.name = "MenuMusic"
+	(row.get_node("Label") as Label).text = "%%MENU_AUDIO_MENU_MUSIC"
+	music_row.add_sibling(row)
+	return row.get_node("HSlider") as HSlider
+
+
+## The voice mode line, under the microphone's: push to talk (the default) or an open microphone
+## (SettingsManager.voice_mode). Built from the microphone row, so it looks like the others.
+func _voice_mode_row() -> void:
+	var mic_row: Node = microphone_device.get_parent()
+	var row: Node = mic_row.duplicate()
+	row.name = "VoiceMode"
+	(row.get_node("Label") as Label).text = "%%SET_VOICE_MODE"
+	var modes := row.get_node("OptionButton") as OptionButton
+	modes.clear()
+	for mode: Array in [[SettingsManager.VOICE_PUSH_TO_TALK, "%%SET_VOICE_PUSH_TO_TALK"],
+			[SettingsManager.VOICE_OPEN_MIC, "%%SET_VOICE_OPEN_MIC"]]:
+		modes.add_item(tr(mode[1]))
+		modes.set_item_metadata(modes.item_count - 1, mode[0])
+		if mode[0] == SettingsManager.voice_mode():
+			modes.select(modes.item_count - 1)
+	modes.item_selected.connect(func(i: int) -> void: SettingsManager.set_voice_mode(str(modes.get_item_metadata(i))))
+	mic_row.add_sibling(row)
 
 
 ## Section headings over the lines, as on the other pages: each before the row it names.
@@ -58,6 +97,7 @@ func load_microphone_devices() -> void:
 		microphone_device.add_item(devices[i])
 		if devices[i] == AudioServer.input_device:
 			microphone_device.select(i)
+	SettingsRowFactory.show_name(microphone_device)
 
 ## List the output devices and pre-select the active one.
 func load_speaker_devices() -> void:
@@ -67,6 +107,7 @@ func load_speaker_devices() -> void:
 		speaker_device.add_item(devices[i])
 		if devices[i] == AudioServer.output_device:
 			speaker_device.select(i)
+	SettingsRowFactory.show_name(speaker_device)
 
 ## Mic test: play the microphone back so you hear yourself, and turn the button green while on.
 func _on_test_toggled(on: bool) -> void:

@@ -16,6 +16,9 @@ extends CanvasLayer
 ##     clicks nor keyboard focus, so a captured-mouse click can never land on it.
 ##   - while it holds the pointer it swallows keys (AltGr turns every key into Ctrl+Alt+key, and the
 ##     Alt shortcuts would fire) and the wheel outside every panel (it would change the walk speed).
+##   - a panel set `sticky` keeps the pointer after AltGr is let go: one press of AltGr freezes the view
+##     and frees the cursor, a click in the game outside every panel (or Esc) gives the mouse back — that
+##     click does nothing in the game. For a panel worked in at length (the level designers' tools).
 
 ## The panel came up or went away (see reevaluate): for what must make room for it.
 signal shown_changed(shown: bool)
@@ -30,9 +33,14 @@ const _PADDING_PX : float = 10.0
 const _IDLE_ALPHA : float = 0.85
 
 ## Beyond its sections, whether the panel may show at all (the Settings > General switch…).
+## The hint line under the panel's title and its text key (with "{key}" for the pointer key).
+var _hint_label: Label = null
+var _hint_key: String = ""
 var enabled_rule : Callable = func() -> bool: return true
 ## Builds the sections' rows, at the panels' compact size.
 var factory : SettingsRowFactory
+## Keep the pointer after AltGr is let go, until a click outside every panel or Esc (see the header).
+var sticky : bool = false
 
 var _fit_height : bool
 var _can_take_pointer : Callable = func() -> bool: return true
@@ -44,6 +52,10 @@ var _scroll : ScrollContainer
 var _body : VBoxContainer
 var _shown : bool = false
 var _held : bool = false
+## Sticky: AltGr was pressed and the pointer stays with the panels until a click outside or Esc.
+var _latched : bool = false
+## AltGr as it was last frame, to see it go down.
+var _altgr_was_held : bool = false
 
 
 ## `fit_height`: grow with the content (capped to the window, then scroll) instead of spanning the
@@ -135,20 +147,43 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	reevaluate()
+	var altgr: bool = AltGr.pointer_held()
+	if sticky and _shown and altgr and not _altgr_was_held and bool(_can_take_pointer.call()):
+		_latched = true  # one press: the pointer stays with the panels
+	_altgr_was_held = altgr
+	if not _shown:
+		_latched = false
 	if _pointer_wanted() != _held:
 		_set_held(not _held)
 	if not _shown:
 		return
+	_refresh_hint()
 	for section in _active_sections():
 		section.tick(delta)
 	if _fit_height:
 		_fit()
 
 
+## The hint says the pointer key as it is bound now (Controls ▸ Debug may change it while the game runs).
+func _refresh_hint() -> void:
+	if _hint_label != null:
+		var text: String = AltGr.with_pointer_key(tr(_hint_key))
+		if _hint_label.text != text:
+			_hint_label.text = text
+
+
 func _input(event: InputEvent) -> void:
 	# AltGr itself rather than _held: a key pressed in the same frame as AltGr must be caught too.
 	if not _pointer_wanted():
 		return
+	if _latched and not AltGr.pointer_held():
+		var click_outside: bool = event is InputEventMouseButton and event.pressed \
+				and not _over_a_panel(get_tree(), event.position)
+		var escape: bool = event is InputEventKey and event.pressed and (event as InputEventKey).keycode == KEY_ESCAPE
+		if click_outside or escape:
+			_latched = false  # back to the game; this click or this Esc does nothing there
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 	elif event is InputEventMouseButton \
@@ -160,7 +195,7 @@ func _input(event: InputEvent) -> void:
 func _pointer_wanted() -> bool:
 	if not _shown:
 		return false
-	return AltGr.is_held() and bool(_can_take_pointer.call())
+	return (AltGr.pointer_held() or _latched) and bool(_can_take_pointer.call())
 
 
 func _set_held(on: bool) -> void:
@@ -215,7 +250,9 @@ func _build_frame(edge: Edge, width_px: float, hint_key: String) -> void:
 	column.add_child(_header)
 	if hint_key != "":
 		var hint := Label.new()
-		hint.text = hint_key
+		_hint_key = hint_key
+		_hint_label = hint
+		hint.text = AltGr.with_pointer_key(tr(hint_key))
 		hint.add_theme_font_size_override("font_size", 13)
 		hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		hint.modulate = Color(1, 1, 1, 0.7)

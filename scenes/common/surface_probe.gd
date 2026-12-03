@@ -152,6 +152,12 @@ static func _material_detail(mat: Material) -> String:
 	return named + " dans " + where
 
 
+## The Planet a body stands on, or null — for the other consumers of the probe (the dust reads its
+## ground colour and its air there). See _planet_of.
+static func planet_of(node: Node) -> Planet:
+	return _planet_of(node)
+
+
 ## The Planet a body stands on, or null.
 ##
 ## Two ways, because neither alone is dependable. Walking UP the tree is the general one — a body is
@@ -238,27 +244,64 @@ static func family_of_biome(biome) -> StringName:
 ## those wins over a bigger one enclosing it (a floor slab inside a room-sized shell). Only if none
 ## contains it do we fall back to the nearest.
 static func _material_of(node: Node, point: Vector3) -> Material:
-	var best: MeshInstance3D = null
+	var best: GeometryInstance3D = null
 	var best_volume: float = INF
-	var nearest: MeshInstance3D = null
+	var nearest: GeometryInstance3D = null
 	var nearest_d: float = INF
 	for m in _meshes_near(node):
-		var mesh: MeshInstance3D = m as MeshInstance3D
-		if mesh.get_active_material(0) == null:
+		var shape: GeometryInstance3D = m as GeometryInstance3D
+		if _surface_material(shape) == null:
 			continue  # no material to read: not a candidate at all
-		var box: AABB = mesh.global_transform * mesh.get_aabb()
-		if box.has_point(point):
-			var volume: float = box.size.x * box.size.y * box.size.z
+		# In the mesh's OWN frame: on a planet a building stands tilted to the world's axes, and a
+		# world-aligned box around a 6 cm floor slab turned at 40 degrees is metres thick — it then
+		# holds the point as much as the walls do, and the "smallest" was a matter of chance. The
+		# margin covers the floor's top sitting a hair off the collision's.
+		var local_box: AABB = _local_aabb(shape).grow(CONTAIN_MARGIN_M)
+		var local_point: Vector3 = shape.global_transform.affine_inverse() * point
+		if local_box.has_point(local_point):
+			var scale: Vector3 = shape.global_transform.basis.get_scale()
+			var size: Vector3 = local_box.size * scale
+			var volume: float = size.x * size.y * size.z
 			if volume < best_volume:
 				best_volume = volume
-				best = mesh
+				best = shape
 		else:
-			var d: float = box.get_center().distance_to(point)
+			var d: float = (shape.global_transform * local_box.get_center()).distance_to(point)
 			if d < nearest_d:
 				nearest_d = d
-				nearest = mesh
-	var chosen: MeshInstance3D = best if best != null else nearest
-	return chosen.get_active_material(0) if chosen != null else null
+				nearest = shape
+	var chosen: GeometryInstance3D = best if best != null else nearest
+	return _surface_material(chosen) if chosen != null else null
+
+
+## The material a candidate surface shows: a mesh's active material, or a CSG shape's own material.
+## A material_override wins on both, as it does on screen.
+static func _surface_material(shape: GeometryInstance3D) -> Material:
+	if shape == null:
+		return null
+	if shape.material_override != null:
+		return shape.material_override
+	if shape is MeshInstance3D:
+		return (shape as MeshInstance3D).get_active_material(0)
+	if shape is CSGShape3D:
+		return shape.get("material") as Material
+	return null
+
+
+## The bounds of a candidate in its own frame. A CSG shape inside a combiner draws nothing by
+## itself, so its bounds are taken from its own parameters where they are plain (box, cylinder,
+## sphere), and from the engine otherwise.
+static func _local_aabb(shape: GeometryInstance3D) -> AABB:
+	if shape is CSGBox3D:
+		var s: Vector3 = (shape as CSGBox3D).size
+		return AABB(-s * 0.5, s)
+	if shape is CSGCylinder3D:
+		var c := shape as CSGCylinder3D
+		return AABB(Vector3(-c.radius, -c.height * 0.5, -c.radius), Vector3(c.radius * 2.0, c.height, c.radius * 2.0))
+	if shape is CSGSphere3D:
+		var r: float = (shape as CSGSphere3D).radius
+		return AABB(-Vector3.ONE * r, Vector3.ONE * r * 2.0)
+	return shape.get_aabb()
 
 
 ## Family stated by a material's own id — `mat_<family>_<name>`.
@@ -305,6 +348,9 @@ static func _family_from_id(id: String) -> StringName:
 ## meshes are part of this thing" has a fixed answer for as long as the thing exists.
 static var _mesh_cache: Dictionary = {}
 
+## How far (m) outside a mesh's bounds the point under the feet still counts as on it.
+const CONTAIN_MARGIN_M: float = 0.03
+
 
 static func _meshes_near(node: Node) -> Array:
 	if node == null:
@@ -321,18 +367,38 @@ static func _meshes_near(node: Node) -> Array:
 	# The collider's own subtree first: on a GLB prop the model sits right under the body.
 	_collect_meshes(node, node, out)
 	# Still nothing? The instance root that owns this collider — a level piece often puts the body and
-	# the model side by side. Never above it: past the instance we describe the neighbours.
+	# the model side by side. Never above it: past the instance we describe the neighbours. There the
+	# meshes that hang from NO body count too: a GLB's "-colonly" collisions come in as bodies BESIDE
+	# its meshes (the town hall), so its floors belong to no body at all — while the player's boots or
+	# a crate standing on it, under bodies of their own, stay out.
+	# A CSG blockout (the village MVP placeholders): the collider IS the CSG shape that carries
+	# use_collision, and its surfaces are the CSG primitives under it — no MeshInstance3D at all. Looked
+	# at before the instance's bodiless meshes: a blockout's sign or lamps are not what one walks on.
+	if out.is_empty() and node is CSGShape3D:
+		_collect_csg_shapes(node, out)
 	if out.is_empty() and node.owner != null and node.owner != node:
-		_collect_meshes(node.owner, node, out)
+		_collect_meshes(node.owner, node, out, true)
 	_mesh_cache[key] = out
 	return out
 
 
+## The CSG shapes of the blockout [param root] (itself included) that add matter: a subtracted shape
+## carves a hole, it is not a surface one stands on.
+static func _collect_csg_shapes(root: Node, out: Array) -> void:
+	var shapes: Array[Node] = [root]
+	shapes.append_array(root.find_children("*", "CSGShape3D", true, false))
+	for s: Node in shapes:
+		if (s as CSGShape3D).operation != CSGShape3D.OPERATION_SUBTRACTION and not out.has(s):
+			out.append(s)
+
+
 ## Gather the meshes under `root` that still belong to `body` — anything under a DIFFERENT physics
-## body is another object standing on ours, not the surface we hit.
-static func _collect_meshes(root: Node, body: Node, out: Array) -> void:
+## body is another object standing on ours, not the surface we hit. [param or_bodiless] also takes the
+## meshes under no body at all (the static geometry of the collider's own instance).
+static func _collect_meshes(root: Node, body: Node, out: Array, or_bodiless: bool = false) -> void:
 	for m in root.find_children("*", "MeshInstance3D", true, false):
-		if _body_owning(m) == body and not out.has(m):
+		var owning: Node = _body_owning(m)
+		if (owning == body or (or_bodiless and owning == null)) and not out.has(m):
 			out.append(m)
 
 

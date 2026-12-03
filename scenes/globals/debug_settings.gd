@@ -29,6 +29,20 @@ const DEFAULTS : Dictionary = {
 	&"music_debug": false,
 	# What the star map draws: bodies, focus, zoom, simulated time, relief tiles.
 	&"star_map_debug": false,
+	# The weather where we stand, as everything in the game reads it (Planet.weather_at): wind in m/s
+	# and km/h, where it blows from, temperature, pressure, dust.
+	&"weather_debug": false,
+	# The server's safety nets where they stand above the ground: the fallback collision under the
+	# planet (base sphere, safety shell) in red, the below-surface catch's threshold in magenta.
+	&"safety_net_debug": false,
+	# The scattered rocks that collide (NovaScatter.is_solid), as cyan boxes, and their count around us.
+	&"scatter_collision_debug": false,
+	# A test notification now and every PlayerClient.DEBUG_NOTIFICATION_S: the line, its sound, the wrist
+	# DataPad's light -- tried without waiting for a friend request.
+	&"notification_debug": false,
+	# The shadow atlas drawn instead of the scene (which lights hold a shadow slot), plus a light count
+	# in the console.
+	&"shadow_atlas_debug": false,
 }
 ## Switches a dedicated server reads from its own ini ([section, key]), since it never loads
 ## settings.ini: the movement trace is the server's to give, collision being server-only.

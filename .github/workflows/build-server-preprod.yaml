@@ -1,47 +1,112 @@
 name: Build & Deploy to Preprod
 
+# A merge into develop no longer builds: a pull request only checks that the
+# image builds (nothing pushed); the preprod image is built by hand, alone from
+# here or with the client from release-preprod.yml (a dev release).
 on:
   pull_request:
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
     branches:
       - develop
   workflow_dispatch:
     inputs:
       no_cache:
-        description: "Disable Docker layer cache (force full rebuild)"
+        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime, gdb)"
         required: false
-        default: "false"
-        type: choice
-        options:
-          - "false"
-          - "true"
+        default: false
+        type: boolean
+  workflow_call:
+    inputs:
+      no_cache:
+        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime, gdb)"
+        required: false
+        default: false
+        type: boolean
 
 env:
   HARBOR_REGISTRY: harbor.dyingstar-game.space
   IMAGE_NAME: harbor.dyingstar-game.space/dyingstar/godotserver
   IMAGE_TAG: develop
   CHART_NAME: godotserver
+  GODOT_VERSION: 4.7.2
+  # The engine release (DyingStar-game/godotandaddons): Godot + our patches. It keys the engine, templates and
+  # import caches, shared with build-client.yaml: keep the two in step.
+  GODOT_RELEASE: 4.7.2-stable-ds4
 
 jobs:
   build:
     name: Build Server Docker Image
     runs-on: dyingstar-runners
     steps:
-      - name: Install build tooling
-        run: |
-          # The self-hosted ARC runner image is minimal; these tools that
-          # GitHub-hosted runners ship by default must be installed here.
-          sudo apt-get update
-          sudo apt-get install -y wget unzip zip
-
+      # No "apt-get install" step: nothing here needs more than the runner image (unzip is there; wget is
+      # installed only when the engine or templates cache misses). Its apt-get update alone took up to 4 min 30
+      # on a slow Ubuntu mirror (2026-12-01).
       - name: Checkout
         uses: actions/checkout@v7
+
+      # The import of the last develop client build (saved by build-client.yaml, same key): Godot reimports
+      # only what changed instead of the whole project.
+      - name: Restore the Godot import cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .godot/imported
+            .godot/editor/filesystem_cache10
+          key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
+          restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
+
+      - name: Set up .NET 9.0
+        uses: actions/setup-dotnet@v4
+        env:
+          # The ARC runner runs as an unprivileged user and cannot write to /usr/share/dotnet.
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
+        with:
+          dotnet-version: '9.0.x'
+
+      # Same keys and paths as build-client.yaml: one cached engine and one set of templates for both.
+      - name: Cache Godot binary
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_RELEASE }}-mono-linux
+
+      - name: Install Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
+          mkdir -p ~/godot
+          wget -q -O /tmp/godot.zip \
+            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64.zip"
+          unzip /tmp/godot.zip -d ~/godot
+          rm /tmp/godot.zip
+          chmod +x ~/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux.x86_64
+
+      - name: Cache export templates
+        id: cache-templates
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: godot-templates-${{ env.GODOT_RELEASE }}-mono-double
+
+      - name: Install export templates
+        if: steps.cache-templates.outputs.cache-hit != 'true'
+        run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
+          wget -q -O /tmp/templates.tpz \
+            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_export_templates.tpz"
+          unzip /tmp/templates.tpz -d /tmp/godot-templates
+          rm /tmp/templates.tpz
+          TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono.double"
+          mkdir -p "$TEMPLATES_DIR"
+          mv /tmp/godot-templates/templates/* "$TEMPLATES_DIR/"
+          rm -rf /tmp/godot-templates
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
 
       - name: Login to Harbor
-        if: github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ${{ env.HARBOR_REGISTRY }}
@@ -65,23 +130,35 @@ jobs:
           # Globals.ENABLED_DEV_TOOLS ships ON in the repo so devs keep the tools;
           # a build must not. Each key is checked after the sed so a renamed or
           # removed key fails the build instead of silently shipping the tool.
-          for tool in spawn_wheel zapette toggle_eva build_chunk_skirts; do
+          for tool in spawn_wheel zapette god_mode build_chunk_skirts; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
               || { echo "::error::dev tool '${tool}' not switched off in globals.gd"; exit 1; }
           done
 
+      # On the runner, from the caches above: the image only packs the result (see the script).
+      - name: Export the server
+        env:
+          # The custom Godot build is double-precision: GodotSharp comes from the editor's own nupkgs,
+          # not from nuget.org's single-precision ones (see NuGet.Config).
+          GODOT_SHARP_NUPKGS: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs
+        run: tools/ci/export_server.sh build/server
+
+      # The context is the export: what changes at each build comes last (.docker/Dockerfile), so its system
+      # layers (apt, .NET runtime, gdb) come from the cache. A pull request reads it but does not write it.
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
-          context: .
+          context: build/server
           file: .docker/Dockerfile
-          push: ${{ github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch' }}
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
-          no-cache: true
+          no-cache: ${{ inputs.no_cache == true }}
+          cache-from: type=gha,scope=godotserver
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,mode=max,scope=godotserver,ignore-error=true' || '' }}
 
       - name: Trigger preprod deployment
-        if: github.event.pull_request.merged == true || github.event_name == 'workflow_dispatch'
+        if: github.event_name != 'pull_request'
         uses: peter-evans/repository-dispatch@v4
         with:
           token: ${{ secrets.KUBERNETES_REPO_TOKEN }}

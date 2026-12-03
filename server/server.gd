@@ -8,10 +8,16 @@ const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const PIN_INTERVAL_MS: int = 250
 ## Prop type names in props_list that may contain RigidBody3D instances
 ## we want to pin chunks for.  "planets" intentionally excluded.
-const PIN_PROP_TYPES: Array[String] = ["box50cm", "box4m", "ship"]
+const PIN_PROP_TYPES: Array[String] = ["box50cm", "box4m"]
 ## Seeds mining zones under players as they walk the planet. Server-owned: it publishes zones
 ## through NetworkOrchestrator.spawn_prop_authoritative and arms/disarms their detection.
 var _mining_planner := MiningZonePlanner.new()
+## Who discovered which place first, and the names they propose (server/discoveries.gd).
+var discoveries := Discoveries.new()
+## The lava of the volcanoes' eruptions, simulated here and published as LavaFlow props (server/lava_eruptions.gd).
+var lava_eruptions := LavaEruptions.new()
+## Stops stepping the physics space of every planet with nothing in it that can move (see the class).
+var planet_spaces := PlanetSpaceGate.new()
 ## Max number of [Pin] log entries before suppressing further output.
 const PIN_DEBUG_MAX: int = 200
 
@@ -58,18 +64,15 @@ var props_list = {
 	"planets": {},
 	"box50cm": {},
 	"box4m": {},
-	"ship": {},
 	"spawnbuilding": {},
 }
 var props_list_last_movement = {
 	# "box50cm": {},
 	# "box4m": {},
-	# "ship": {},
 }
 var props_list_last_rotation = {
 	# "box50cm": {},
 	# "box4m": {},
-	# "ship": {},
 }
 
 var servers_ticks_tasks = {
@@ -91,7 +94,6 @@ var props_update: Dictionary = {}
 var player_scene_path: String = "res://scenes/player/player.tscn"
 
 var player_scene: PackedScene = preload("res://scenes/player/player.tscn")
-var box50cm_scene: PackedScene = preload("res://scenes/_universe/props/containers/box_50cm.tscn")
 var props_scene: Dictionary = {
 	'scenes/_universe/props/vehicles/engine_t1.tscn':
 		preload('res://scenes/_universe/props/vehicles/engine_t1.tscn'),
@@ -107,14 +109,6 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/props/containers/container_standard_a_1200x240x240.tscn'),
 	'scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn':
 		preload('res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn'),
-	'scenes/_universe/props/containers/pallet_benne_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_benne_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_crate_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_crate_120x80x100.tscn'),
-	'scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn':
-		preload('res://scenes/_universe/props/containers/pallet_liquid_120x80x100.tscn'),
-	# 'scenes/_universe/props/containers/pallet_plate_120x80x100.tscn':
-	# 	preload('res://scenes/_universe/props/containers/pallet_plate_120x80x100.tscn'),
 	'scenes/_universe/props/containers/crate_container.tscn':
 		preload('res://scenes/_universe/props/containers/crate_container.tscn'),
 	'scenes/_universe/structures/industrial/mines/Mining_Zone.tscn':
@@ -135,12 +129,8 @@ var props_scene: Dictionary = {
 		preload('res://scenes/_universe/environment/terrain/rocks/rock_mining_md.tscn'),
 	'scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn':
 		preload('res://scenes/_universe/environment/terrain/rocks/rock_mining_lg.tscn'),
-	'scenes/_universe/props/containers/box_50cm.tscn':
-		preload('res://scenes/_universe/props/containers/box_50cm.tscn'),
-	'scenes/_universe/props/containers/box_4m.tscn':
-		preload('res://scenes/_universe/props/containers/box_4m.tscn'),
-	'scenes/_universe/structures/urban/cities/sandbox_capital.tscn':
-		preload('res://scenes/_universe/structures/urban/cities/sandbox_capital.tscn'),
+	'scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn':
+		preload('res://scenes/_universe/structures/industrial/mines/shaft/mine_rock.tscn'),
 	'scenes/_universe/environment/space/stations/orbital_station.tscn':
 		preload('res://scenes/_universe/environment/space/stations/orbital_station.tscn'),
 	'scenes/_universe/vehicles/ground/trucks/truck.tscn':
@@ -150,6 +140,9 @@ var props_scene: Dictionary = {
 }
 
 var debug_message_number: int = 0
+## Unix ms at physics frame 0, so that _sim_ms() reads the wall clock at start and then the simulation's own
+## time: under load, the steps a frame catches up on are 16.7 ms apart in it, not ~0 as on the wall clock.
+var _sim_epoch_ms: float = 0.0
 
 var serverinfo_uuid: String = ""
 var serverinfo_name: String = ""
@@ -168,6 +161,9 @@ var pending_freeze_objects: Array[Dictionary] = []
 ## (_zone_freeze_prop): activate_object adopts it like a prop driven in from another server.
 var _dormant_players: Dictionary = {}
 const DORMANT_META := "_dormant"
+## Body key -> star system name, for the social presence payload (see _system_key_for). Static data,
+## filled lazily once per body ever seen.
+var _system_by_body: Dictionary = {}
 var check_pending_objects_timer: int = 0
 var check_out_of_zone_after_split: int = 0
 
@@ -209,6 +205,24 @@ var _pin_debug_logged: int = 0
 ## Counter to throttle Horizon position/prop updates to every 2nd physics
 ## frame (30 messages/sec at 60 FPS physics).
 var _horizon_update_counter: int = 0
+## Gives the allocator's freed pages back to the system (server/heap_trimmer.gd); null until _ready.
+var _heap_trimmer: RefCounted = null
+## What Horizon sends us — the objects near our players, not our whole zones — and the points deciding it
+## (server/server_interest.gd); null until _ready.
+var _interest: RefCounted = null
+## How long (ms) a root stays far from every interest point, asleep or quiet, before we let go of it
+## (_interest_release_sweep). [streaming] release_delay_s.
+var _release_delay_ms: int = int(SettingsManager._server_ini_number("streaming", "release_delay_s", 60.0) * 1000.0)
+## Registry uuids left to look at in the current release pass (the whole registry, a slice per sweep).
+var _release_pending: Array = []
+## Registry entries looked at per release sweep (4 a second): ~2.5 µs each, and a delay of a minute
+## needs no faster pass than ~5 s over 10 000 entries.
+const RELEASE_SCAN_PER_SWEEP: int = 500
+## Types never let go of: few, huge, and a teleporter's destination (OrbitalStation).
+const RELEASE_NEVER_TYPES: Array[String] = ["station"]
+## Objects let go of since the last [Interest] line, and the time it took.
+var _release_stat_count: int = 0
+var _release_stat_usec: int = 0
 
 
 func _enter_tree() -> void:
@@ -216,15 +230,42 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	set_process(false)
+	_heap_trimmer = load("res://server/heap_trimmer.gd").new()
+	_interest = load("res://server/server_interest.gd").new(self)
+	planet_spaces.bind(get_tree())
 	# props_list itself lives for the server's lifetime; only its per-type sub-dictionaries are
 	# created lazily, which is why the planner re-reads it through .get() instead of caching one.
 	_mining_planner.bind_props_list(props_list)
 	_mining_planner.bind_registry(func(uuid: String) -> bool: return prop_registry.has(uuid))
+	discoveries.registry_data = func(uuid: String) -> Dictionary:
+		return ((prop_registry.get_entry(uuid).get("event", {}) as Dictionary).get("data", {}) as Dictionary) \
+				.get("object_data", {})
+	discoveries.update_prop = func(uuid: String, props: Dictionary, type: String) -> void:
+		_on_prop_update(uuid, props, type)
+	discoveries.spawn_prop = func(data: Dictionary) -> void:
+		NetworkOrchestrator.protected_prop_uuids[str(data["uuid"])] = true
+		NetworkOrchestrator.spawn_prop_authoritative(data, false)
+	add_child(discoveries)
+	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
+	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())
+	lava_eruptions.registry_data = discoveries.registry_data
+	lava_eruptions.spawn_prop = func(data: Dictionary) -> void:
+		NetworkOrchestrator.protected_prop_uuids[str(data["uuid"])] = true
+		NetworkOrchestrator.spawn_prop_authoritative(data, false)
+	lava_eruptions.update_prop = discoveries.update_prop
+	lava_eruptions.delete_prop = func(uuid: String, type: String) -> void:
+		var node: Variant = prop_registry.get_entry(uuid).get("node")
+		if is_instance_valid(node):
+			(node as Node).queue_free()
+		_on_prop_delete(uuid, type)
+	add_child(lava_eruptions)
 	_send_metrics()
 	# Say it out loud at boot, both ways. A rig that is silently off looks exactly like a server with
 	# nothing to report, and that ambiguity is what a low-TPS log must never contain.
 	if _perf_report:
 		print("[Perf] rig ARMED by %s — report every 2 s" % PropNet.prof_source)
+		print("[Perf] node census %s" % ("ON — a full tree walk every 10 s, the main loop frozen meanwhile"
+				if _census_on or _bands_on else "off — arm it with [debug] perf_census=true or DS_PERF_CENSUS=1"))
 		# A server started from the editor keeps a WINDOW and renders the whole system; preprod runs
 		# headless and does not. That difference lands entirely in `fps` and not at all in `tps`, so
 		# the log has to say which of the two it is or the numbers below cannot be compared.
@@ -248,6 +289,8 @@ func _physics_process(_delta: float) -> void:
 		# wall clock — with no assumption about how many substeps a frame ran.
 		_perf_gap_usec += _t0 - _perf_prev_exit_usec
 	_perf_tick(_delta)
+	planet_spaces.tick()
+	PropSync.poll_parked()  # the props that cannot move on their own, a tenth of them per step
 	_tps_ticks += 1
 	_horizon_update_counter += 1
 	if _horizon_update_counter >= 2:
@@ -313,6 +356,11 @@ var _perf_e_usec: int = 0
 const _BAND_BASE: int = 100000
 const _BAND_STEP: int = 1000
 var _bands_on: bool = SettingsManager._server_ini_flag("debug", "perf_bands")
+## The [Perf/nodes] census, on top of the [Perf] rig: `[debug] perf_census=true` or DS_PERF_CENSUS=1. A full
+## walk of the tree on the main thread, every 10 s: ~150 ms for 47 000 nodes, a freeze every player felt
+## as a step every 10 s on preprod (2026-10-22), so never part of `perf`. perf_bands needs it too: the
+## census is what moves the nodes into their bands.
+var _census_on: bool = SettingsManager._server_ini_flag("debug", "perf_census")
 var _band_scripts: Array = []
 var _band_probes: Array = []
 var _band_usec: Array = []
@@ -433,7 +481,7 @@ func _perf_tick(delta: float) -> void:
 			continue
 		for body_uuid in props_list[ptype].keys():
 			var b = props_list[ptype][body_uuid]
-			if b is RigidBody3D and is_instance_valid(b):
+			if is_instance_valid(b) and b is RigidBody3D:
 				total += 1
 				if not (b as RigidBody3D).freeze:
 					unfrozen += 1
@@ -463,14 +511,15 @@ func _perf_tick(delta: float) -> void:
 			npcs += 1
 	# NPC navmesh cache: boxes = shared bakes alive, q/inflight = bakes waiting / running, parses =
 	# main-thread geometry collections in the window (with their main-thread ms), bakes = bakes landed
-	# (with wall ms from collection start to publish), obst = registered obstacles (parked vehicles).
+	# (with wall ms from collection start to publish), obst = registered obstacles (parked vehicles),
+	# deferred = NPC path queries pushed to the next tick by the per-tick budget.
 	# With 50 NPCs on one spot this must read boxes=1 parses=1 bakes=1 then ~0 — it was 50 maps and
 	# ~5 bakes/s before the cache, and that alone held the server at 5 TPS.
 	var _nav: Dictionary = NpcNavCache.perf_snapshot(true)
 	print(("[Perf] %s up=%.0fs win=%.1fs tps=%.0f/%d fps=%.0f"
 			+ "  phys=%.1fms proc=%.1fms  active3d=%d pairs=%d islands=%d | props awake=%d unfrozen=%d total=%d"
-			+ " | chunks res=%d (on %d/%d planets) loading=%d queued=%d"
-			+ " | players=%d npcs=%d navmaps=%d | nav boxes=%d q=%d inflight=%d parses=%d(%.0fms) bakes=%d(%.0fms) obst=%d"
+			+ " | chunks res=%d (on %d/%d planets) loading=%d queued=%d | planet spaces awake=%d/%d"
+			+ " | players=%d npcs=%d navmaps=%d | nav boxes=%d q=%d inflight=%d parses=%d(%.0fms) bakes=%d(%.0fms) obst=%d deferred=%d"
 			+ " | pending upd props=%d players=%d") % [
 		Time.get_time_string_from_system(),
 		float(Time.get_ticks_msec()) / 1000.0,
@@ -484,10 +533,11 @@ func _perf_tick(delta: float) -> void:
 		Performance.get_monitor(Performance.PHYSICS_3D_ISLAND_COUNT),
 		awake, unfrozen, total,
 		chunks, planets_with_chunks, props_list["planets"].size(), loading, queued,
+		planet_spaces.active_count(), planet_spaces.world_count(),
 		players_list.size(), npcs, NavigationServer3D.get_maps().size(),
 		_nav["boxes"], _nav["queued"], _nav["inflight"],
 		_nav["parses"], float(_nav["parse_usec"]) / 1000.0, _nav["bakes"], float(_nav["bake_usec"]) / 1000.0,
-		_nav["obstacles"],
+		_nav["obstacles"], _nav["path_deferred"],
 		props_update.size(), players_newposition.size(),
 	])
 	# Replication cost, split into the three layers the engine profiler conflates into one
@@ -508,13 +558,14 @@ func _perf_tick(delta: float) -> void:
 		var _type_parts: PackedStringArray = []
 		for _t: String in _types.slice(0, 6):
 			_type_parts.append("%s=%.1f/f" % [_t, float(PropNet.prof_emit_types[_t]) / float(_window_frames)])
-		print(("[Perf/net] calls=%.0f/f emits=%.0f/f (%.0f%%)"
+		print(("[Perf/net] calls=%.0f/f emits=%.0f/f (%.0f%%) parked=%d"
 				+ " | per frame: tick=%.2fms (body+dispatch=%.2f handler=%.2f) flush=%.2fms"
 				+ " | per call: %.1fus | flush avg entries=%.0f (%.1f KB/s of JSON)"
 				+ " | emitters: %s | branches: carried=%.1f/f riding=%.1f/f world=%.1f/f (world mean move %.1f mm over %d)") % [
 			PropNet.prof_calls / _fr,
 			PropNet.prof_emits / _fr,
 			(100.0 * PropNet.prof_emits / PropNet.prof_calls) if PropNet.prof_calls > 0 else 0.0,
+			PropSync.parked_count(),
 			_tick_ms, _tick_ms - _hand_ms, _hand_ms, _flush_ms,
 			_per_call_us,
 			(float(PropNet.prof_flush_entries) / float(PropNet.prof_flushes)) if PropNet.prof_flushes > 0 else 0.0,
@@ -574,9 +625,9 @@ func _perf_tick(delta: float) -> void:
 			_perf_probe_phys_last = _perf_make_probe(1000000, _perf_phys_last_tick, true)
 		# Who is running per frame. proc= (TIME_PROCESS) rose ~0.7 ms per NPC with nothing of ours
 		# instrumented to show for it: the answer is in which nodes process, by script and class.
-		# A full tree walk, so only every 5th report (10 s).
+		# A full tree walk, so only every 5th report (10 s), and only when asked for (_census_on).
 		_perf_census_counter += 1
-		if _perf_census_counter >= 5:
+		if _perf_census_counter >= 5 and (_census_on or _bands_on):
 			_perf_census_counter = 0
 			_perf_node_census()
 		# The _process side of the main loop (TIME_PROCESS): what the Horizon socket cost, by message
@@ -696,7 +747,15 @@ func _process_impl() -> void:
 	if check_pending_objects_timer == 20:
 		# every 20 frames, check pending players parenting
 		for pending_message in pending_messages_player_parenting.duplicate():
-			if _search_parent_node(pending_message["data"]["object_data"]["parent_id"]) != null:
+			var waited_parent: String = str(pending_message["data"]["object_data"]["parent_id"])
+			if _search_parent_node(waited_parent) == null:
+				# Fetched from Horizon after the player came (interest mode): it arrived asleep in the
+				# registry, and the streaming wakes nothing until the player stands near it — which they
+				# cannot until it exists (2026-12-02 minikube: stuck, no movement, no torch).
+				_stream_force_live(waited_parent)
+				if not pending_messages_player_parenting.has(pending_message):
+					continue  # the parent, spawning, created the player itself (in bed): not a second time
+			if _search_parent_node(waited_parent) != null:
 				print(
 					"Processing pending message for player %s now that parent_id %s is available" % [
 						pending_message["data"]["object_data"]["parent_id"],
@@ -735,6 +794,8 @@ func _process_impl() -> void:
 	# clock into catch-up.  Chunks load asynchronously over seconds anyway; 4 sweeps/s is plenty.
 	_stream_drain()
 	_release_ground_holds()
+	_heap_trimmer.tick()
+	_interest.tick()
 
 	var _now_pins: int = Time.get_ticks_msec()
 	if _now_pins - _pin_last_ms >= PIN_INTERVAL_MS:
@@ -750,12 +811,16 @@ func _process_impl() -> void:
 		if _perf_report:
 			_perf_cull_usec += Time.get_ticks_usec() - _tq
 			_perf_sweeps += 1
+		ScreenLock.release_away(get_tree())  # screens whose user walked away are free again
+		TransportReservations.tick(get_tree())  # crates kept for the transports out of each warehouse
+		StockReconciler.tick(get_tree())  # each warehouse's crates = its stock (the crates are the truth)
 
 
 ## [Perf/nodes]: how many nodes process / physics-process, by script (or class when scriptless),
 ## plus the internal-processing ones (engine nodes such as AnimationPlayer, NavigationAgent3D,
 ## AudioStreamPlayer3D whose per-frame work never shows in any script counter).
 func _perf_node_census() -> void:
+	var t0: int = Time.get_ticks_usec()
 	_perf_census = {"nodes": 0, "proc": {}, "phys": {}, "internal": {}, "areas": {}}
 	_perf_walk(get_tree().root)
 	var parts: Array = []
@@ -772,7 +837,9 @@ func _perf_node_census() -> void:
 		for i in mini(8, rows.size()):
 			txt += " %s=%d" % [rows[i][0], rows[i][1]]
 		parts.append("%s=%d:%s" % [key, total, txt if txt != "" else " none"])
-	print("[Perf/nodes] total=%d | %s" % [_perf_census["nodes"], " | ".join(parts)])
+	# Its own cost, walk and line together: the freeze it puts on the main loop, every 10 s.
+	print("[Perf/nodes] total=%d in %.1f ms | %s" % [_perf_census["nodes"], (Time.get_ticks_usec() - t0) / 1000.0,
+			" | ".join(parts)])
 
 func _perf_walk(node: Node) -> void:
 	_perf_census["nodes"] += 1
@@ -834,12 +901,17 @@ func _refresh_active_body_pins() -> void:
 		if "is_npc" in player_node and player_node.is_npc:
 			continue  # NPCs do not mine: no mining zone to plan around them (47 of them cost a sweep each)
 		var player_planet: Planet = _planet_ancestor_of(player_node as Node3D)
+		# Horizon has not sent what lies around them yet (interest mode): the planner would take the
+		# chunk's zone for missing and seed it again over the one Horizon holds.
+		if player_planet != null and not _interest.covered(player_planet.uuid, (player_node as Node3D).global_position):
+			player_planet = null
 		if player_planet != null:
 			var _tpl: int = Time.get_ticks_usec() if _perf_report else 0
 			_mining_planner.plan_for_player(
 				player_planet, player_node as Node3D, player_uuid as String)
 			if _perf_report:
 				_perf_planner_usec += Time.get_ticks_usec() - _tpl
+			_discover_from(player_node as Node3D, player_planet)
 	_mining_planner.end_sweep()
 	# Players asleep for a hand-over: the ground under them is built before they wake (pins only, no
 	# mining plan — they are not playing here yet).
@@ -895,9 +967,11 @@ func _refresh_active_body_pins() -> void:
 		if planet.planet_terrain == null:
 			continue
 		var keys := PackedStringArray()
+		var ranks := PackedInt32Array()
 		for k in pins_by_planet[puuid].keys():
 			keys.append(k as String)
-		planet.planet_terrain.set_pinned_chunks(keys)
+			ranks.append(pins_by_planet[puuid][k])
+		planet.planet_terrain.set_pinned_chunks(keys, ranks)
 	if _perf_report:
 		_perf_pins_apply_usec += Time.get_ticks_usec() - _tpa
 
@@ -980,7 +1054,9 @@ func _cull_wake_near_players() -> void:
 			if at == null:
 				continue  # already woken by another player in this same pass
 			var rb = at.get("body")
-			if rb is RigidBody3D and is_instance_valid(rb):
+			# Validity FIRST: `is` on a freed body is an error, not false (a crate the stock took away
+			# while frozen, playtest 2026-11-09), and it aborted the whole wake pass.
+			if is_instance_valid(rb) and rb is RigidBody3D:
 				_unfreeze_culled_body(rb)
 			else:
 				_cull_forget(id)
@@ -1108,11 +1184,17 @@ func _player_within(pos: Vector3, radius: float) -> bool:
 ## True if [param node] is a free physics prop the settle-culler may freeze/unfreeze: a live
 ## RigidBody3D that is not a Vehicle and not carried/bed-loaded (those must stay dynamic). Shared
 ## by _cull_settled_bodies (runtime) and create_generic_object (reload) so both agree.
-func _is_cullable_body(node: Node) -> bool:
+## [param node] is a Variant, not a Node: a prop deleted while tracked (a tool taken into the kit) is
+## a freed object, and a typed argument errors on it before is_instance_valid can say so — every
+## frame, the entry never forgotten.
+func _is_cullable_body(node: Variant) -> bool:
 	if not is_instance_valid(node) or not (node is RigidBody3D) or node is Vehicle:
 		return false
-	var parent: Node = node.get_parent()
-	return not (parent is Player or parent is Vehicle)
+	# Riding a parent that moves (carried, bed-loaded, a vehicle lift's platform and what stands on
+	# it): the planet-local position recorded at the freeze goes stale as the parent moves, so the
+	# wake-on-approach never fires again — the lift platform stayed frozen with its shapes off and
+	# players fell through it (2026-10-13).
+	return not PropNet.rides_parent(node as Node3D)
 
 ## True when [param body] sits over a planet whose terrain collision has NOT been built under it yet.
 ## False in open space — there is nothing to wait for — and false once the chunk is resident.
@@ -1131,6 +1213,10 @@ func _ground_missing_under(body: Node3D) -> bool:
 		node = node.get_parent()
 	if planet == null or planet.planet_terrain == null:
 		return false
+	# Down a village mine the ground is its rock, built around the people near it (MineCells).
+	var mine := MineSite.mine_at(body.global_position)
+	if mine != null:
+		return not mine.rock_ready_at(body.global_position)
 	return not planet.planet_terrain.has_collision_under(body.global_position)
 
 
@@ -1155,9 +1241,8 @@ const GROUND_HOLD_META := "_ground_hold"
 func _hold_if_no_ground(rb: RigidBody3D) -> bool:
 	if rb.freeze:
 		return false
-	# Carried or bed-loaded: its carrier owns its freeze (the culler's rule, _is_cullable_body).
-	var carrier: Node = rb.get_parent()
-	if carrier is Player or carrier is Vehicle:
+	# Carried, bed-loaded or on a lift: its carrier owns its freeze (the culler's rule, _is_cullable_body).
+	if PropNet.rides_parent(rb):
 		return false
 	if not _ground_missing_under(rb):
 		return false
@@ -1311,14 +1396,16 @@ func _pin_pos_to_planet_chunk(best_planet: Planet, body_pos: Vector3, pins_by_pl
 	var nside: int = pd.collision_detail_nside()
 	var ipix: int = HEALPix.vec2pix_nest(nside, dir)
 	var planet_pins: Dictionary = pins_by_planet[best_uuid]
-	for key in _pin_keys_for_tile(nside, ipix, nside > pd.export_nside):
-		planet_pins[key] = true
+	var keys := _pin_keys_for_tile(nside, ipix, nside > pd.export_nside)
+	for rank in keys.size():
+		if int(planet_pins.get(keys[rank], rank)) >= rank:
+			planet_pins[keys[rank]] = rank
 
 
 ## The chunk keys pinned by a body standing on HEALPix tile (nside, ipix): the tile itself, plus 2
 ## neighbour rings at the fine collision nside (crack planets — each chunk is small, sub-km, so the
 ## rings give a walkable margin that streams as the body moves; a coarse export chunk is ~100 km and
-## covers the body on its own). The ring is a pure function of the tile, so it is CACHED: the BFS
+## covers the body on its own), nearest first. The ring is a pure function of the tile, so it is CACHED: the BFS
 ## costs ~9 GDScript HEALPix neighbour lookups (~0.6 ms), and it used to run for each of 48 players
 ## on every sweep — 28 ms per sweep, a quarter of the server's CPU, for tiles that never change.
 var _pin_ring_cache: Dictionary = {}
@@ -1374,6 +1461,7 @@ func _debug_closest_planets(pos: Vector3, n: int) -> String:
 func start_server(receveid_universe_scene: Node) -> void:
 	Engine.physics_ticks_per_second = 60
 	Engine.max_fps = 60
+	_sim_epoch_ms = Time.get_unix_time_from_system() * 1000.0 - _physics_frames_ms()
 
 	universe_scene = receveid_universe_scene
 	# entities_spawn_node = receveid_player_spawn_node
@@ -1397,7 +1485,6 @@ func start_server(receveid_universe_scene: Node) -> void:
 
 	if ServerNetwork.start_websocket_server():
 		set_process(true)
-	ServerNetwork._init_server_network_devmode()
 
 # Instantiate server player
 func instantiate_player(message: Dictionary):
@@ -1447,6 +1534,8 @@ func player_move(message: Dictionary):
 		player.input_from_server.rotation = Vector3(
 			float(message["data"]["rot"]["x"]), float(message["data"]["rot"]["y"]), float(message["data"]["rot"]["z"])
 		)
+		# The frame that rotation is local to; null from a client that does not say (taken as ours).
+		player.input_from_server.frame = message["data"].get("frame")
 		player.new_input_from_server = true
 	else:
 		print("Player move not found: " + str(message["player_id"]))
@@ -1510,6 +1599,9 @@ func _send_metrics():
 						# This server creates hand-over players asleep (dormant) and wakes them with
 						# activate_object: Horizon uses that path only when this is announced.
 						"dormant_spawn": true,
+						# This server publishes where it needs the world (props/interest) and lets go of what
+						# is far (props/released): Horizon then sends what lies near, not the whole zones.
+						"interest": _interest != null and _interest.announced(),
 						"dormant_number": _dormant_players.size(),
 						# Every scene this server holds — the props of the PropRegistry, asleep or not,
 						# plus the planets (always in the tree, never in the registry) — vs the scenes
@@ -1637,6 +1729,11 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 			"z": rotation[2]
 		}
 	}
+	# The simulation time of this pose, in whole ms, for a player who asked for it (move_clocks): Horizon
+	# forwards it to the client, which measures the body's speed against it rather than against when the
+	# packets happened to arrive (MovementProbe). Per player, so the clocks cost the traffic of those only.
+	if player.move_clocks:
+		prep["servergodot_ms"] = roundi(_sim_ms())
 
 	# players_newposition is one entry per player per flush, so a later move in the same window
 	# overwrites this one. Carry a frame change already queued onto the newer pose instead of losing
@@ -1653,10 +1750,25 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 		prep["out_of_zone"] = serverinfo_uuid
 		print("erase player (2): %s" % client_uuid)
 		players_list.erase(client_uuid)
+		_forget_player_moves(client_uuid)
+		# A hand-over, NOT a disembark: _unseat_for_transfer below nulls the seat and the seat flags
+		# must stay as they were until the destination server re-seats the player and calls
+		# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
+		# left this server inside every zone until the service's 30 s TTL expired.
+		MissionHeartbeat.forget(client_uuid)
 		_release_carried_for_transfer(player)
 		_unseat_for_transfer(player)
 		player.queue_free()
 	players_newposition[client_uuid] = prep
+
+## The simulation's time (unix ms at start, then 1/60 s per physics step), see _sim_epoch_ms.
+func _sim_ms() -> float:
+	return _sim_epoch_ms + _physics_frames_ms()
+
+
+func _physics_frames_ms() -> float:
+	return Engine.get_physics_frames() * 1000.0 / Engine.physics_ticks_per_second
+
 
 func send_players_newposition_to_horizon():
 	if players_newposition.values().size() == 0:
@@ -1827,6 +1939,11 @@ func _on_prop_delete(
 		var gp = props_list["planets"].get(gone["world"])
 		if gp is Planet and (gp as Planet).planet_terrain != null:
 			(gp as Planet).planet_terrain.unregister_terrain_pad("prop:" + uuid)
+	if not gone.is_empty() and str(gone["type"]) == CAVE_TYPE:
+		var cp = props_list["planets"].get(gone["world"])
+		var cave_od: Dictionary = gone["event"]["data"].get("object_data", {})
+		if cp is Planet and (cp as Planet).planet_terrain != null:
+			(cp as Planet).planet_terrain.unregister_cave_site(str(cave_od.get("placement_id", "")))
 	for de in prop_registry.forget(uuid):
 		_stream_queued.erase(de["uuid"])
 		_stream_far.erase(de["uuid"])
@@ -1886,10 +2003,14 @@ func create_planet(event: Dictionary) -> void:
 	planet_world.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	universe_scene.add_child(planet_world)
 	planet_world.add_child(spawnable_planet_instance)
+	planet_spaces.register(planet_world, str(planet_data["name"]))
 	props_list_last_movement[planet_uuid] = Vector3.ZERO
 	props_list_last_rotation[planet_uuid] = Vector3.ZERO
 	props_list["planets"][planet_uuid] = spawnable_planet_instance
 	_stream_adopt_waiting(planet_uuid)  # props that arrived before their planet
+	# The dust walls and devils its weather draws, decided here once and networked (WeatherSeeder): every client and
+	# the village alarm then see the same ones. By path, as a server-only script.
+	spawnable_planet_instance.add_child(load("res://scenes/planet/weather/weather_seeder.gd").new())
 
 	# Once the planet's terrain reports its safety-net + collision root is
 	# ready, push the current zone's chunk residency.  If the zone hasn't
@@ -1998,6 +2119,19 @@ func update_planet_biome(event: Dictionary) -> void:
 	planet.planet_terrain.rebuild_chunks(chunk_keys, biome_update)
 
 
+## Is the player described by [param player_data] (Horizon's object_data) an NPC bot? Horizon already
+## derives `is_npc` from the realm role `npc` of the verified token; asking for the role here too is
+## defence in depth, so a Horizon that still forwards the client's own claim cannot make a human an NPC.
+## Without roles (BYPASS_AUTH on a local Horizon, no token) `is_npc` alone decides, as before.
+static func spawn_is_npc(player_data: Dictionary) -> bool:
+	if player_data.get("is_npc", false) != true:
+		return false
+	var player_roles = player_data.get("roles", [])
+	if (player_roles is Array or player_roles is PackedStringArray) and not player_roles.is_empty():
+		return "npc" in player_roles
+	return true
+
+
 func create_player(event: Dictionary) -> void:
 	var player_uuid = ""
 	if event["data"].has("object_uuid"):
@@ -2033,6 +2167,10 @@ func create_player(event: Dictionary) -> void:
 		_stream_force_live(str(player_data["parent_id"]))
 
 	if player_data["parent_id"] != "" and _search_parent_node(player_data["parent_id"]) == null:
+		# Not held at all (interest mode: we let go of it, nobody was near): the player is no point of
+		# ours until they exist, so ask Horizon for it — they wait for it here meanwhile.
+		if not prop_registry.has(str(player_data["parent_id"])) and _interest != null:
+			_interest.fetch([str(player_data["parent_id"])])
 		# store pending message
 		pending_messages_player_parenting.append(event)
 		print("Pending message for player %s because parent_id %s not found yet" % [event["data"]["object_uuid"], player_data["parent_id"]])
@@ -2044,8 +2182,15 @@ func create_player(event: Dictionary) -> void:
 	var spawned_entity_instance = player_scene.instantiate()
 	spawned_entity_instance.name = player_data["name"]
 
-	if player_data.has("is_npc") and player_data["is_npc"] == true:
+	# The only place is_npc is set: PlayerServer.setup() trims the NPC body from it once in the tree.
+	if spawn_is_npc(player_data):
 		spawned_entity_instance.is_npc = true
+	elif player_data.get("is_npc", false) == true:
+		push_warning("Player %s flagged is_npc without the 'npc' realm role: spawned as a human" % player_uuid)
+	spawned_entity_instance.move_clocks = player_data.get("move_clocks", false) == true
+	var player_roles = player_data.get("roles", [])
+	if player_roles is Array:
+		spawned_entity_instance.roles = PackedStringArray(player_roles)
 
 	var parented = false
 	if player_data["parent_id"] != "":
@@ -2053,6 +2198,8 @@ func create_player(event: Dictionary) -> void:
 		if parent != null:
 			parented = true
 			parent.add_child(spawned_entity_instance)
+			if spawned_entity_instance.is_npc and parent is SpawnBuilding:
+				parent.server_open_for_npc(player_uuid)  # an NPC never opens its own door
 
 	var adopted_planet: Planet = null
 	if not parented:
@@ -2089,18 +2236,31 @@ func create_player(event: Dictionary) -> void:
 	if not spawned_entity_instance.position.is_zero_approx():
 		spawned_entity_instance.spawn_up = spawned_entity_instance.global_position.normalized()
 
+	# What the player owns, as persisted with them: the mining tool is no longer given to everyone.
+	spawned_entity_instance.owns_mining_tool = bool(player_data.get(Player.MINING_TOOL_KEY, false))
+	# Away in the level designers' sandbox when they left: the way back (LdTravel).
+	var ld_return: Variant = player_data.get(LdTravel.RETURN_KEY, {})
+	spawned_entity_instance.ld_return = ld_return if ld_return is Dictionary else {}
 	spawned_entity_instance.set_uuid(player_uuid)
 	if bool(event["data"].get("dormant", false)):
 		_make_dormant_player(spawned_entity_instance, player_uuid, adopted_planet != null)
 		return
-	_register_player(spawned_entity_instance, player_uuid, adopted_planet != null)
+	_register_player(spawned_entity_instance, player_uuid, adopted_planet != null, true)
 
 
 ## The live half of create_player, shared with activate_object: list the player, seed what the moves
 ## are compared against, connect it to Horizon, seat it back in its vehicle, adopt what it carries.
 ## [param adopted] = WE put it under a planet while Horizon still has parent "" (see the seed below).
-func _register_player(spawned_entity_instance: Node, player_uuid: String, adopted: bool) -> void:
+## [param arriving] = the player just connected (create_player), not woken from a hand-over: they wake
+## up in bed (_wake_in_bed).
+func _register_player(spawned_entity_instance: Node, player_uuid: String, adopted: bool,
+		arriving: bool = false) -> void:
 	players_list.set(player_uuid, spawned_entity_instance)
+	# Tell the social heartbeat this player is live: it upserts their profile, starts their
+	# playtime clock and asks for a presence batch ahead of the next scheduled beat. Dormant
+	# copies never reach here, so an asleep player stays out of social's online roster.
+	SocialHeartbeat.on_player_joined(player_uuid, str(spawned_entity_instance.name),
+			bool(spawned_entity_instance.get("is_npc")))
 	# Ask for the collision under this player on the NEXT frame rather than up to PIN_INTERVAL_MS from
 	# now: the body is held still until that chunk lands (PlayerServer._hold_until_ground), so every
 	# frame of pinning latency is a frame of frozen player. Not a sweep per player any more: a sweep
@@ -2135,8 +2295,33 @@ func _register_player(spawned_entity_instance: Node, player_uuid: String, adopte
 		if seat_name != "":
 			seat_parent.server_enter(spawned_entity_instance, seat_name, true)
 			print("[zone] player %s re-seated in %s of vehicle %s" % [player_uuid, seat_name, seat_parent.uuid])
+	# HERE and not next to on_player_joined above: that is the re-seat this had to happen after.
+	# MissionHeartbeat reads the seat ONCE and stores it, and this is the only place the seat is
+	# already the one the player landed in — a dormant hand-over was never seated, so reading
+	# before this line would call every arriving driver a passenger on foot.
+	MissionHeartbeat.on_player_live(player_uuid, spawned_entity_instance)
+	if arriving:
+		_wake_in_bed(spawned_entity_instance, player_uuid)
+		# Back in the game with the tool on the belt: the last `tools` kept with them is replayed at
+		# login, and a player who left with it out woke up with it in hand (playtest 2026-11-10).
+		if bool(spawned_entity_instance.get("owns_mining_tool")):
+			spawned_entity_instance.server_stow_tools()
+	# Updates wired and seat settled: the posture this server holds, sent even at its defaults.
+	spawned_entity_instance.server_publish_spawn_state()
 	players_list_creationdate[player_uuid] = Time.get_ticks_msec() + 500
 	_stream_adopt_waiting(player_uuid)  # what they carry, if it arrived first
+
+
+## A player who just connected starts lying in the bed of their apartment: Horizon puts a returning
+## player at home (new_player, "wakes up in its apartment"). An NPC stands, and a hand-over keeps the
+## posture it had (activate_object registers the player with arriving false).
+func _wake_in_bed(player: Node, player_uuid: String) -> void:
+	if bool(player.get("is_npc")):
+		return
+	var home := player.get_parent() as SpawnBuilding
+	var bed: BedSpot = home.bed_of(player_uuid) if home != null else null
+	if bed != null:
+		player.server_toggle_lying(bed)
 
 
 ## A player created for a hand-over, kept asleep until activate_object: placed in the tree (its scene
@@ -2362,6 +2547,8 @@ func _materialize_event(event: Dictionary) -> Node:
 		return null
 
 	var spawnable_prop_instance = prop_scene.instantiate()
+	# The machines' CSG blockouts drawn from their baked meshes: the server works CSG out too (CsgBake).
+	CsgBake.swap(spawnable_prop_instance)
 	# Address the networking through the PropSync component when the prop has one; fall back to the root
 	# for props not yet migrated to the component (so migration is incremental). Body-level ops
 	# (physics/freeze/transform/props_list) stay on the root; only the contract (uuid/signals/data) moves.
@@ -2418,11 +2605,11 @@ func _materialize_event(event: Dictionary) -> Node:
 		elif owner_planet != null:
 			owner_planet.add_child(spawnable_prop_instance)  # rebase: into the owning planet's world
 		else:
-			universe_scene.add_child(spawnable_prop_instance)
+			_add_to_world(spawnable_prop_instance, str(event["data"]["object_uuid"]))
 	elif owner_planet != null:
 		owner_planet.add_child(spawnable_prop_instance)  # rebase: into the owning planet's world
 	else:
-		universe_scene.add_child(spawnable_prop_instance)
+		_add_to_world(spawnable_prop_instance, str(event["data"]["object_uuid"]))
 
 	# Must be after signals in case call signals if modifications done in client_channel_data_update
 	net.client_channel_data_update(object_data)
@@ -2519,7 +2706,15 @@ func update_generic_object(event: Dictionary) -> void:
 # An item no longer wanted for STREAM_DORMANT_MS goes back to data (never a delete for Horizon).
 
 ## Types that never sleep (tuning hook; empty = everything streams).
-const STREAM_ALWAYS_TYPES: Array[String] = []
+## weather_system: a storm 300 km across is DATA for the whole planet (Planet.weather_at reads every
+## system of the body), not a thing standing on one chunk; a dozen Node3D per planet, no physics.
+## weather_field: the atmosphere model's grid over the whole body (ClimateWeather samples it), one per body.
+## dust_wall: a wall an admin called in (ForcedDustWall), weather data too; awake so the server ends it on time.
+const STREAM_ALWAYS_TYPES: Array[String] = ["weather_system", "weather_field", "dust_wall", "dust_devil"]
+## Horizon type of a networked cave (CaveSite): registered with its planet's terrain from its data.
+const CAVE_TYPE := "cave"
+## Horizon type of a village mine (MineSite): its shaft's hole is opened in its planet's terrain from its data.
+const MINE_TYPE := "mine"
 
 var prop_registry := PropRegistry.new()
 var _stream_load_factor: float = SettingsManager._server_ini_number("streaming", "load_factor", 1.2)
@@ -2528,6 +2723,9 @@ var _stream_dormant_ms: int = int(SettingsManager._server_ini_number("streaming"
 var _stream_budget_usec: int = int(SettingsManager._server_ini_number("streaming", "materialize_budget_ms", 4.0) * 1000.0)
 ## uuids waiting for a node, in creation order; _stream_queued is the same set for lookups.
 var _stream_queue: Array = []
+## How many villages are spawning their layout: nothing is built from the queue until they are done
+## (PoiVillages._hold_stream).
+var stream_holds: int = 0
 var _stream_queued: Dictionary = {}
 var _stream_sort_dirty: bool = false
 var _stream_sort_last_ms: int = 0
@@ -2601,6 +2799,10 @@ func create_generic_object(event: Dictionary) -> void:
 		if prop_registry.has(uuid):
 			prop_registry.merge_data(uuid, data.get("object_data", {}))
 			_stream_moved[uuid] = true  # an adopted hand-over may have moved it
+		# A start village built during the warm-up comes back here: its zone (its common ground, its
+		# roads and fences) was never registered, and the player walked through fences only the client
+		# drew. Registering the same zone again changes nothing.
+		_stream_register_poi_zone(uuid)
 		return
 	prop_registry.upsert(event)
 	_stream_place(uuid)
@@ -2667,6 +2869,8 @@ func _stream_place(uuid: String) -> void:
 		pos = abs_pos - _planet_orbital_abs(planet)
 	if planet.planet_data == null or planet.planet_terrain == null:
 		prop_registry.place_always(uuid)
+	elif str(e["type"]) == CAVE_TYPE:
+		_stream_place_cave(uuid, planet, pos, od)
 	elif not planet.within_ground_reach(pos):
 		_stream_place_radius(uuid, planet.uuid, pos)  # aloft: no chunk under it, distance decides
 	else:
@@ -2679,6 +2883,29 @@ func _stream_place_radius(uuid: String, world: String, pos: Vector3) -> void:
 		prop_registry.place_always(uuid)  # no definition: we cannot tell when it is needed
 	else:
 		prop_registry.place_radius(uuid, world, pos, r)
+
+
+## A cave streams by distance, not by resident chunk: its server node fits it to the relief (CaveSite) when a
+## player comes within its zone-6 radius (~3 km), long before the chunks the pins keep resident reach it. One not
+## fitted to this relief has no known altitude (a QGIS export gives only its longitude and latitude): it waits
+## at sea level, "level", and the distance test brings each viewer down to sea level too (_stream_level_viewer).
+func _stream_place_cave(uuid: String, planet: Planet, pos: Vector3, od: Dictionary) -> void:
+	var site := CavePlacement.from_prop_data(od)
+	var level := site == null or site.needs_fit(planet.planet_data)
+	if level and not pos.is_zero_approx():
+		pos = pos.normalized() * planet.planet_data.radius
+	_stream_place_radius(uuid, planet.uuid, pos)
+	var e: Dictionary = prop_registry.get_entry(uuid)
+	if int(e.get("kind", -1)) == PropRegistry.KIND_RADIUS:
+		e["level"] = level
+
+
+## [param viewer] of [param world] brought down to its planet's sea level (the "level" caves), or null in space.
+func _stream_level_viewer(world: String, viewer: Vector3) -> Variant:
+	var planet = props_list["planets"].get(world)
+	if not (planet is Planet) or (planet as Planet).planet_data == null or viewer.is_zero_approx():
+		return null
+	return viewer.normalized() * (planet as Planet).planet_data.radius
 
 
 ## The chunk keys an item at planet-local [param pos] stands on: the fine collision key (what the pins
@@ -2712,6 +2939,9 @@ static func _stream_vec(v: Variant) -> Vector3:
 func _stream_adopt_waiting(uuid: String) -> void:
 	for child in prop_registry.take_waiting(uuid):
 		_stream_place(child)
+		# A village that came before its planet: left out here, it had neither ground nor fences on this
+		# server until it woke, and how many depended on the order of the messages (15 to 118 of 118).
+		_stream_register_poi_zone(child)
 		var ce: Dictionary = prop_registry.get_entry(child)
 		if not ce.is_empty() and _stream_should_live(ce):
 			_stream_enqueue(child)
@@ -2751,7 +2981,8 @@ func _stream_should_live(entry: Dictionary) -> bool:
 			var reach: float = float(entry["radius"])
 			var r2: float = reach * reach
 			for v in _stream_viewers(str(entry["world"])):
-				if (v as Vector3).distance_squared_to(entry["pos"]) <= r2:
+				var at: Variant = _stream_level_viewer(str(entry["world"]), v) if entry.get("level", false) else v
+				if at != null and (at as Vector3).distance_squared_to(entry["pos"]) <= r2:
 					return true
 			return false
 	return false
@@ -2769,7 +3000,8 @@ func _stream_viewers(world: String) -> Array:
 		var planet := _planet_ancestor_of(p as Node3D)
 		var pw: String = "space" if planet == null else planet.uuid
 		if pw == world:
-			out.append((p as Node3D).global_position)
+			var at: Vector3 = (p as Node3D).global_position
+			out.append(at if planet != null else at + _anchor_offset(p))
 	return out
 
 
@@ -2794,6 +3026,72 @@ func _stream_wake_requested_village(uuid: String) -> void:
 	print("[Server] poi_village %s: habs requested by Horizon, waking it to spawn them" % uuid)
 	_stream_materialize(uuid)
 	_stream_mark_if_unwanted(uuid)
+
+
+## Own-world places (LdSandbox), by uuid: the SubViewport that holds each one's physics world, kept when the
+## place goes to sleep so that waking it again reuses the same world instead of adding one each time.
+var _own_worlds: Dictionary = {}
+
+
+## Put an unparented prop in open space. A place that asks for a physics world of its own
+## (wants_own_server_world: the level designers' sandbox) gets one, as a planet does (create_planet):
+## a SubViewport never rendered, the place at its origin, the space asleep while nothing in it moves.
+## Anything else goes to the root world, in universe coordinates.
+func _add_to_world(prop: Node, uuid: String) -> void:
+	if not prop.has_method("wants_own_server_world") or not prop.wants_own_server_world():
+		universe_scene.add_child(prop)
+		return
+	var world: SubViewport = _own_worlds.get(uuid) as SubViewport
+	if not is_instance_valid(world):
+		world = SubViewport.new()
+		world.name = "OwnWorld_" + str(prop.name)
+		world.own_world_3d = true
+		world.size = Vector2i(2, 2)  # physics only — never rendered, no camera
+		world.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		universe_scene.add_child(world)
+		planet_spaces.register(world, str(prop.name))
+		_own_worlds[uuid] = world
+	world.add_child(prop)
+
+
+## What turns a position in [param node]'s physics world into universe coordinates, for a node of an
+## own-world place (LdSandbox, which sits at its world's origin): that place's true origin. ZERO for
+## anything else — a root-world node is already in universe coordinates. Only asked of nodes on no planet.
+func _anchor_offset(node: Node) -> Vector3:
+	var place := LdSandbox.of(node)
+	return place.true_origin if place != null else Vector3.ZERO
+
+
+## Whether this server simulates universe point [param pos] of open space (no planet's domain holds it).
+## Before Horizon sent any zone (a single server), everything is ours.
+func owns_space_point(pos: Vector3) -> bool:
+	if _owning_planet(pos) != null:
+		return false
+	if not _zones_initialized:
+		return true
+	for zone in server_zones:
+		if _zone_contains_node(zone, null, pos):
+			return true
+	return false
+
+
+## Horizon has sent every object of this server's zones (initial_object_end): what is not in the registry
+## now, Horizon does not hold. The moment to create the places the server makes for itself.
+func initial_objects_loaded() -> void:
+	LdSandbox.ensure(self)
+
+
+## Wake a prop this server holds as data only (nobody near it, see PropRegistry) and return its node;
+## null when the registry does not know it. For a place someone is about to stand in — the station a
+## teleporter sends a player to: the stream wakes a prop only once a player is near it, too late for a
+## trip. Marked like any woken prop, so it goes back to sleep if nobody comes after all.
+func wake_prop(uuid: String) -> Node:
+	var node: Node = _stream_materialize(uuid)
+	if node != null:
+		_stream_mark_if_unwanted(uuid)
+	elif not prop_registry.has(uuid) and _interest != null:
+		_interest.fetch([uuid])  # we do not hold it (interest mode): Horizon sends it, the next ask finds it
+	return node
 
 
 ## Create the node of [param uuid] (and of its registry children). Returns it, or null.
@@ -2931,7 +3229,7 @@ func _stream_connect_planet(planet: Planet) -> void:
 
 ## Per frame: build queued nodes within the budget.
 func _stream_drain() -> void:
-	if _stream_queue.is_empty():
+	if _stream_queue.is_empty() or stream_holds > 0:
 		return
 	var t0: int = Time.get_ticks_usec()
 	if _stream_sort_dirty and _stream_queue.size() > 1 \
@@ -2999,7 +3297,7 @@ func _stream_sweep() -> void:
 	var t0: int = Time.get_ticks_usec()
 	for puuid in props_list["planets"]:
 		var planet = props_list["planets"][puuid]
-		if planet is Planet and is_instance_valid(planet):
+		if is_instance_valid(planet) and planet is Planet:
 			_stream_connect_planet(planet as Planet)
 	_stream_check_nside()
 	# 1) moved roots: new chunk / cell.
@@ -3027,6 +3325,15 @@ func _stream_sweep() -> void:
 					_stream_enqueue(u)
 				for u in prop_registry.uuids_near(str(world), v, keep_factor):
 					keep[u] = true
+				var lv: Variant = _stream_level_viewer(str(world), v)
+				if lv == null:
+					continue
+				for u in prop_registry.uuids_near(str(world), lv, 1.0):
+					if prop_registry.entries[u].get("level", false):
+						_stream_enqueue(u)
+				for u in prop_registry.uuids_near(str(world), lv, keep_factor):
+					if prop_registry.entries[u].get("level", false):
+						keep[u] = true
 		var now: int = Time.get_ticks_msec()
 		for u in _stream_live_radius.keys():
 			var e: Dictionary = prop_registry.get_entry(u)
@@ -3057,8 +3364,14 @@ func _stream_sweep() -> void:
 		if _stream_sleep(u):
 			_stream_far.erase(u)
 	_stream_stat_usec += Time.get_ticks_usec() - t0
+	_interest_release_sweep()
 	if now_ms - _stream_stat_last_ms >= STREAM_STATS_MS:
 		_stream_stat_last_ms = now_ms
+		if _release_stat_count > 0:
+			print("[Interest] released %d object(s) far from every point, sweeps %.1f ms/%ds, registry=%d" % [
+				_release_stat_count, _release_stat_usec / 1000.0, STREAM_STATS_MS / 1000, prop_registry.size()])
+		_release_stat_count = 0
+		_release_stat_usec = 0
 		if _stream_stat_made > 0 or _stream_stat_slept > 0 or not _stream_queue.is_empty():
 			print("[Stream] registry=%d live=%d queue=%d far=%d | made=%d slept=%d | %.1f ms/%ds" % [
 				prop_registry.size(), prop_registry.live.size(), _stream_queue.size(), _stream_far.size(),
@@ -3153,6 +3466,116 @@ func _unseat_for_transfer(player: Node) -> void:
 		holder.remove_child(player)
 
 
+## Horizon sends us what lies near our players, not our whole zones (server/server_interest.gd): what we do
+## not hold may still exist. Spawns then go `if_absent` (NetworkOrchestrator.spawn_prop_authoritative).
+func interest_active() -> bool:
+	return _interest != null and _interest.active
+
+
+## server/interest_ready (ServerNetwork).
+func interest_ready(message: Dictionary) -> void:
+	_interest.on_ready(message.get("data", {}))
+
+
+## server/fetch_done (ServerNetwork).
+func interest_fetch_done(message: Dictionary) -> void:
+	_interest.on_fetch_done(message.get("data", {}))
+
+
+## A slice of the registry per sweep: the roots far from every interest point for _release_delay_ms are let
+## go of — their last state sent, their data dropped, Horizon told (props/released) — and come back from
+## Horizon when someone is near again. Only in interest mode: otherwise Horizon would never send them again.
+func _interest_release_sweep() -> void:
+	if not interest_active():
+		_release_pending.clear()
+		return
+	var t0: int = Time.get_ticks_usec()
+	if _release_pending.is_empty():
+		_release_pending = prop_registry.entries.keys()
+	var now: int = Time.get_ticks_msec()
+	var points: Dictionary = {}  # world -> Array[Vector3]
+	var waited: Dictionary = _pending_player_parents()
+	var released := PackedStringArray()
+	var looked: int = 0
+	while looked < RELEASE_SCAN_PER_SWEEP and not _release_pending.is_empty():
+		var u: String = _release_pending.pop_back()
+		looked += 1
+		var e: Dictionary = prop_registry.get_entry(u)
+		if e.is_empty():
+			continue
+		if waited.has(u) or _interest_wants(e, points):
+			e.erase("release_since")
+			continue
+		var since: int = int(e.get("release_since", 0))
+		if since == 0:
+			e["release_since"] = now
+			continue
+		if now - since < _release_delay_ms:
+			continue
+		released.append_array(_interest_release(u))
+	if not released.is_empty():
+		_interest.send_released(released)
+		_release_stat_count += released.size()
+		if _heap_trimmer != null:  # null until _ready (a test drives the sweep on a bare server)
+			_heap_trimmer.note_released(released.size())
+	_release_stat_usec += Time.get_ticks_usec() - t0
+
+
+## The registry entries joining players wait for (pending_messages_player_parenting): their parent and
+## whatever that hangs from, uuid -> true. The player is no interest point until they exist, so nothing
+## near would keep these: never let go of them meanwhile.
+func _pending_player_parents() -> Dictionary:
+	var out: Dictionary = {}
+	for msg in pending_messages_player_parenting:
+		var u: String = str(msg["data"]["object_data"].get("parent_id", ""))
+		for depth in 16:  # a chain of children up to its root
+			if u == "" or out.has(u):
+				break
+			out[u] = true
+			var e: Dictionary = prop_registry.get_entry(u)
+			if e.is_empty() or int(e["kind"]) != PropRegistry.KIND_CHILD:
+				break
+			u = str(e["parent"])
+	return out
+
+
+## Is [param e] still wanted near an interest point? Only roots on the ground or in space are ever let go of
+## (children go with their root; carried, waiting and always-live items stay), and only once the streaming
+## put them to sleep: a node is never freed here — the streaming already decides when (a building that
+## costs to rebuild waits 5 min, a moving body or one holding a player never sleeps), and letting go of a
+## sleeping entry only drops data. [param points] caches the points per world.
+func _interest_wants(e: Dictionary, points: Dictionary) -> bool:
+	var kind: int = int(e["kind"])
+	if kind != PropRegistry.KIND_GROUND and kind != PropRegistry.KIND_RADIUS:
+		return true
+	if prop_registry.live.has(str(e["uuid"])):
+		return true
+	var type: String = str(e["type"])
+	if RELEASE_NEVER_TYPES.has(type):
+		return true
+	var keep: float = ItemDefs.unload_radius(type, _stream_unload_factor)
+	if keep <= 0.0:
+		return true  # no definition: we cannot tell when it is needed, nor would Horizon
+	return _interest.near_point(str(e["world"]), e["pos"], keep, bool(e.get("level", false)), points)
+
+
+## Let go of sleeping root [param uuid] and its subtree: its pending replication flushed first (Horizon keeps
+## its last state), then forgotten like a prop another server took (_stream_forget, no delete). Returns the
+## uuids dropped (empty when it could not go yet).
+func _interest_release(uuid: String) -> PackedStringArray:
+	var out := PackedStringArray()
+	var subtree: Array = prop_registry.subtree(uuid)
+	for u in subtree:
+		if props_update.has(u):
+			send_props_update_to_horizon()  # what it changed last, before it goes
+			break
+	if not _stream_forget(uuid):
+		return out
+	for u in subtree:
+		out.append(str(u))
+	return out
+
+
 ## Does [param node]'s subtree contain a Player (a seated driver, a passenger)?
 func _stream_holds_player(node: Node) -> bool:
 	var stack: Array = node.get_children()
@@ -3223,13 +3646,16 @@ func _free_without_delete(node: Node, do_free: bool = true) -> void:
 
 
 ## The TerrainPads under [param node] stay registered when it leaves the tree: the building sleeps or
-## goes to another server, the level ground under it does not (TerrainPad.keep_on_exit).
+## goes to another server, the level ground under it does not (TerrainPad.keep_on_exit). Nor does a
+## cave's opening (CaveSite.keep_on_exit).
 func _keep_pads_of(node: Node) -> void:
 	var stack: Array = [node]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
 		if n is TerrainPad:
 			(n as TerrainPad).keep_on_exit = true
+		elif n is CaveSite:
+			(n as CaveSite).keep_on_exit = true
 		stack.append_array(n.get_children())
 
 
@@ -3287,7 +3713,8 @@ func _stream_register_poi_zone(uuid: String) -> void:
 		return
 	var od: Dictionary = e["event"]["data"].get("object_data", {})
 	(planet as Planet).planet_terrain.set_poi_zone(uuid, str(od.get("name", uuid)), e["pos"],
-			float(od.get("radius_m", 0)))
+			float(od.get("radius_m", 0)), Basis.from_euler(_stream_vec(od.get("rotation", {}))),
+			str(od.get("spawn_scene", "")))
 
 
 ## Register the terrain pads of a building from its DATA, before (or without) its node: the chunks
@@ -3296,10 +3723,13 @@ func _stream_register_poi_zone(uuid: String) -> void:
 ## built rebuilds them — and a server collision rebuild is an unload then a reload, the ground gone
 ## from under whoever stands there for the length of a chunk build, once per building.
 func _stream_register_pads(uuid: String) -> void:
+	_stream_register_cave(uuid)
+	_stream_register_mine(uuid)
 	var e: Dictionary = prop_registry.get_entry(uuid)
 	if e.is_empty() or int(e["kind"]) != PropRegistry.KIND_GROUND or prop_registry.live.has(uuid):
 		return
 	var od: Dictionary = e["event"]["data"].get("object_data", {})
+	_stream_register_notch(uuid, e, od)
 	var templates: Array = _stream_pad_templates_for(str(od.get("scenename", "")))
 	if templates.is_empty():
 		return
@@ -3329,6 +3759,56 @@ func _stream_register_pads(uuid: String) -> void:
 			var st: Dictionary = (planet as Planet).planet_data.pad_settled_stats(rec, od["terrain_settled"])
 			if not st.is_empty():
 				rec["settled"] = st
+		terrain.register_terrain_pad(rec)
+
+
+## A cave (CaveSite), from its DATA: its openings are cut into the collision chunks before its node is
+## built, and stay cut while it sleeps — the record its live node registers later, under the same
+## placement id, so nothing is rebuilt then.
+func _stream_register_cave(uuid: String) -> void:
+	var e: Dictionary = prop_registry.get_entry(uuid)
+	if e.is_empty() or str(e["type"]) != CAVE_TYPE:
+		return
+	var planet = props_list["planets"].get(e["world"])
+	if not (planet is Planet) or (planet as Planet).planet_terrain == null:
+		return
+	var site := CavePlacement.from_prop_data(e["event"]["data"].get("object_data", {}))
+	# Not fitted to this relief yet: nothing to cut until its node fits it (CaveSite).
+	if site != null and not site.needs_fit((planet as Planet).planet_data):
+		(planet as Planet).planet_terrain.register_cave_site(site)
+
+
+## A village mine (MineSite), from its DATA: the hole of its shaft is cut into the collision chunks before its
+## node is built, and stays cut while it sleeps — under the id its live node registers, so nothing is rebuilt then.
+func _stream_register_mine(uuid: String) -> void:
+	var e: Dictionary = prop_registry.get_entry(uuid)
+	if e.is_empty() or str(e["type"]) != MINE_TYPE or not (e.get("pos") is Vector3):
+		return
+	var planet = props_list["planets"].get(e["world"])
+	if not (planet is Planet) or (planet as Planet).planet_terrain == null:
+		return
+	var terrain: PlanetTerrain = (planet as Planet).planet_terrain
+	var od: Dictionary = e["event"]["data"].get("object_data", {})
+	var to_terrain: Transform3D = terrain.global_transform.affine_inverse() * (planet as Planet).global_transform
+	var item := Transform3D(Basis.from_euler(_stream_vec(od.get("rotation", {}))), e["pos"])
+	terrain.register_mine_hole(MineSite.hole_from_data(uuid, to_terrain * item))
+
+
+## The notch a vehicle lift cuts under itself (VehicleLift.notch_length_m), from its DATA: a lift that
+## sleeps keeps its shaft in the terrain, and one not built yet has it before the chunks under it are
+## — the record its live TerrainNotch states later, under the same uuid, so nothing is rebuilt then.
+func _stream_register_notch(uuid: String, e: Dictionary, od: Dictionary) -> void:
+	if float(od.get("notch_length_m", 0.0)) <= 0.0 or not (e.get("pos") is Vector3):
+		return
+	var planet = props_list["planets"].get(e["world"])
+	if not (planet is Planet) or (planet as Planet).planet_terrain == null:
+		return
+	var terrain: PlanetTerrain = (planet as Planet).planet_terrain
+	var to_terrain: Transform3D = terrain.global_transform.affine_inverse() * (planet as Planet).global_transform
+	var item := Transform3D(Basis.from_euler(_stream_vec(od.get("rotation", {}))), e["pos"])
+	var rec := VehicleLift.notch_record_from_data((planet as Planet).planet_data, to_terrain * item, od,
+			"notch|prop:" + uuid)
+	if not rec.is_empty():
 		terrain.register_terrain_pad(rec)
 
 
@@ -3394,6 +3874,17 @@ func registry_has_type_in_field(zone: Node3D, type: String, half: float) -> bool
 				continue
 			var local: Vector3 = zone.to_local(e["pos"])  # planet-local == global: the planet sits at the origin
 			if absf(local.x) <= half and absf(local.z) <= half:
+				return true
+	return false
+
+
+## Whether the registry holds a prop of [param type] parented to [param parent_uuid], live or asleep:
+## what a structure checks before spawning its default contents a second time. Children still waiting
+## for that parent count too.
+func registry_has_child_of_type(parent_uuid: String, type: String) -> bool:
+	for kids: Dictionary in [prop_registry.children_of.get(parent_uuid, {}), prop_registry.waiting.get(parent_uuid, {})]:
+		for u in kids:
+			if str(prop_registry.entries.get(u, {}).get("type", "")) == type:
 				return true
 	return false
 
@@ -3467,7 +3958,8 @@ func planet_system_pose(p: Planet, t: float) -> Transform3D:
 func system_transform_of(node: Node3D, t: float) -> Transform3D:
 	var planet: Planet = Planet.of(node)
 	if planet == null:
-		return node.global_transform
+		# In open space: universe coordinates, or a place of its own world that knows where it really is.
+		return Transform3D(Basis.IDENTITY, _anchor_offset(node)) * node.global_transform
 	# Aboard an orbital station, the station here sits where it was SEEDED — the server moves nothing —
 	# while every client has it on its orbit, anywhere up to a whole orbit away. What stands on it keeps
 	# its place ON the station, and the station goes where it is now: same altitude, so a check of the
@@ -3529,8 +4021,118 @@ func _owning_planet(abs_pos: Vector3) -> Planet:
 func _true_position(node: Node3D) -> Vector3:
 	var planet := _planet_ancestor_of(node)
 	if planet == null:
-		return node.global_position
+		return node.global_position + _anchor_offset(node)
 	return _planet_orbital_abs(planet) + node.global_position
+
+
+## Where [param node] is, for service-social's presence payload (see [SocialHeartbeat]): a readable
+## {system, scene} pair — the star system and body key of the planet it stands on ("tarsis",
+## "tarsis_3"), or "" / "space" in open space — plus the position IN THAT BODY'S FRAME. The UI
+## renders the pair as "system · scene" on a contact card.
+##
+## The same frame [method mission_place_of] uses, deliberately: one place, one frame, everywhere in
+## the game. It costs nothing here and buys the thing that matters — a presence and a POI sitting on
+## the same spot are stored the same way, so "where is my contact" and "where is that contract" can
+## never disagree about a frame, and neither has to be re-projected as the body moves. What made
+## absolute attractive here (a presence is compared to nothing, so staleness only blurs a dot) was
+## never worth a second convention.
+func social_presence_location(node: Node3D) -> Dictionary:
+	var planet := _planet_ancestor_of(node)
+	if planet == null:
+		# No body to be relative to; the parent there is the system, whose frame is the universe one.
+		return SocialHeartbeat.build_location("", "space", node.global_position + _anchor_offset(node))
+	return SocialHeartbeat.build_location(_system_key_for(planet), _body_key_of(planet),
+			planet.to_local(node.global_position))
+
+
+## Where [param node] is for service-mission's player-state push (see [MissionHeartbeat]), in the
+## shape that service wants: {system, scene, x, y, z} flat, its Place carrying no radius.
+##
+## THE SAME frame as [method social_presence_location] above — measured from the body named by
+## `scene`, which is [method PlayerLocation.presence_of] on the client. One frame everywhere; read
+## the reason before "simplifying" it back to an absolute triple:
+##
+##   a planet both ORBITS and SPINS. Its node position is rewritten from the Kepler elements on the
+##   client every tick and its basis from the daily turn, so an absolute triple describes a spot the
+##   terrain has already left — stale the moment it is written, and more wrong every second after. A
+##   body-local place cannot drift: the frame rides along with the body.
+##
+## Here `to_local` is the identity (every body sits at the origin of its own physics world with an
+## identity basis — see create_planet), which is exactly what makes the client's `to_local` produce
+## the same NUMBER for the same spot: the client subtracts the orbit and the spin, and the server has
+## neither to subtract. The two sides agree without ever exchanging a pose.
+##
+## Null when the position is not a real number, where the presence above would have written a 0.
+## That 0 is defensible for a presence and WRONG here: service-mission reads a coordinate as a place
+## and matches zones against it, so a body mid-transfer would read as the origin — and the origin of
+## a planet is a perfectly ordinary spot — and could satisfy a `visit` aimed at a POI sitting there.
+## Nothing is the honest answer: a null place reads as outside every zone.
+func mission_place_of(node: Node3D) -> Variant:
+	if node == null or not is_instance_valid(node):
+		return null
+	var planet := _planet_ancestor_of(node)
+	var position: Vector3 = node.global_position + _anchor_offset(node) if planet == null \
+			else planet.to_local(node.global_position)
+	if not (is_finite(position.x) and is_finite(position.y) and is_finite(position.z)):
+		return null
+	if planet == null:
+		# No body to be relative to; the parent there is the system, whose frame is the universe one.
+		return MissionHeartbeat.build_place(SocialHeartbeat.build_location("", "space", position))
+	return MissionHeartbeat.build_place(SocialHeartbeat.build_location(
+			_system_key_for(planet), _body_key_of(planet), position))
+
+
+## A player standing in a cave reports it to [member discoveries]: the first one to enter becomes its
+## discoverer. The cave is the one whose rock they are inside (CavePlanetRegistry.site_at): a fitted,
+## registered cave, so the discovery is never made of one the server refused.
+func _discover_from(player: Node3D, planet: Planet) -> void:
+	var data: PlanetData = planet.planet_data
+	if data == null or data.stargrot_plans.is_empty():
+		return
+	var site := CavePlanetRegistry.site_at(data, planet.to_local(player.global_position))
+	if site == null:
+		return
+	var entrance: Vector3 = site.surface_transform().origin
+	discoveries.found(str(player.get("client_uuid")), str(player.name), "cave",
+			site.placement_id, _cave_uuid_of(site.placement_id), _body_key_of(planet),
+			{"system": _system_key_for(planet), "scene": _body_key_of(planet),
+				"x": entrance.x, "y": entrance.y, "z": entrance.z})
+
+
+## The uuid of the cave prop placed as [param placement_id]: the import's stable one, else whichever live cave
+## carries that placement; "" when the server holds neither.
+func _cave_uuid_of(placement_id: String) -> String:
+	var stable := PropSpawn.stable_uuid("cave:" + placement_id)
+	if prop_registry.has(stable):
+		return stable
+	var caves: Dictionary = props_list.get(CAVE_TYPE, {})
+	for uuid: String in caves:
+		var cave = caves[uuid]
+		if is_instance_valid(cave) and cave is CaveSite and str((cave as CaveSite)._data.get("placement_id", "")) \
+				== placement_id:
+			return uuid
+	return ""
+
+
+## The body's key — "tarsis_3" — which is what SystemScenes and the services speak in.
+##
+## ⚠️ NOT str(planet.name): that is the name the node carries on the wire, which is the body's
+## NETWORK/celestial name ("SandBox"), never its key. Handing it to SystemScenes.system_of() matched
+## no scene file, so every presence reported an empty system and a scene nobody recognises.
+func _body_key_of(planet: Planet) -> String:
+	if planet.planet_data != null and planet.planet_data.planet_name != "":
+		return planet.planet_data.planet_name
+	return str(planet.name)
+
+
+## The star system [param planet] belongs to ("tarsis" for the body "tarsis_3"), memoised per body
+## key: SystemScenes.system_of() re-reads the system folders every call, which a per-minute beat
+## per player has no business doing.
+func _system_key_for(planet: Planet) -> String:
+	var body_key := _body_key_of(planet)
+	if not _system_by_body.has(body_key):
+		_system_by_body[body_key] = SystemScenes.system_of(body_key)
+	return str(_system_by_body[body_key])
 
 
 func _search_parent_node(parent_id: String) -> Node:
@@ -3567,6 +4169,17 @@ func _on_player_update(
 		print("[dialog] -> wire: ", JSON.stringify(message))
 	ServerNetwork.send_message(message, "player_update")
 
+
+## What the move replication remembers of a player who is no longer ours (quit or handed over): the
+## last pose and frame sent, the out-of-zone grace. Read only while the uuid is in players_list; left
+## behind, one entry per player who ever joined stayed in each of the four for the server's lifetime.
+func _forget_player_moves(player_uuid: String) -> void:
+	players_list_last_movement.erase(player_uuid)
+	players_list_last_rotation.erase(player_uuid)
+	players_list_last_parent.erase(player_uuid)
+	players_list_creationdate.erase(player_uuid)
+
+
 func remove_player(event: Dictionary) -> void:
 	var player_uuid = event["data"]["object_uuid"]
 	_drop_dormant_player(str(player_uuid))
@@ -3578,7 +4191,18 @@ func remove_player(event: Dictionary) -> void:
 	if players_list.has(player_uuid):
 		var player = players_list[player_uuid]
 		print("player has quit the game: %s" % player_uuid)
+		# Flush the playtime earned since the last accepted delta and mark the player offline in
+		# social right away. Deliberately not on freeze_object: a transfer hands the player to
+		# another server whose own beat takes over, and racing it would flicker them offline
+		# mid-hand-over (the presence TTL covers the gap either way).
+		SocialHeartbeat.on_player_left(str(player_uuid))
+		# Same rule for the mission store, and the same reason: a state must not outlive the body it
+		# describes. Kept here it would hold the player inside every zone until the service's 30 s TTL
+		# expired. The hand-over path in _on_player_move forgets for the same reason — there the next
+		# server is already pushing that player's state, which is exactly what must not be raced.
+		MissionHeartbeat.forget(str(player_uuid))
 		players_list.erase(player_uuid)
+		_forget_player_moves(str(player_uuid))
 		# A player who quits while SEATED leaves the seat first, the same way as on foot: the seat
 		# is freed now (not by the vehicle noticing a dead reference a tick later), the body gets its
 		# collision layers back and is reparented out of the vehicle before it is freed. Freeing a
@@ -3614,6 +4238,7 @@ func freeze_object(event: Dictionary, append = true) -> bool:
 			var player = players_list[object["object_uuid"]]
 			print("erase player (1): %s" % object["object_uuid"])
 			players_list.erase(object["object_uuid"])
+			_forget_player_moves(str(object["object_uuid"]))
 			_release_carried_for_transfer(player)
 			_unseat_for_transfer(player)
 			player.queue_free()
@@ -3679,7 +4304,7 @@ func _pin_prewarm_positions(pins_by_planet: Dictionary) -> void:
 			if entry["until"] < now:
 				continue
 			live.append(entry)
-			if planet_node is Planet and is_instance_valid(planet_node):
+			if is_instance_valid(planet_node) and planet_node is Planet:
 				_pin_pos_to_planet_chunk(planet_node as Planet, entry["pos"], pins_by_planet)
 		if live.is_empty():
 			_prewarm_pins.erase(planet_uuid)
@@ -3758,6 +4383,8 @@ func manage_zone(event: Dictionary) -> void:
 	# Push HEALPix chunk residency to every spawned planet so collision
 	# memory tracks our authoritative zones.  See _push_zone_residency_*.
 	_zones_initialized = true
+	discoveries.zones_assigned()
+	lava_eruptions.zones_assigned()
 	_push_zone_residency_to_all()
 	if server_zones.is_empty():
 		_unload_world_objects()
@@ -3809,6 +4436,8 @@ func _in_server_zones(node: Node3D, margin: float = 0.0) -> bool:
 		return true
 	var planet := _planet_ancestor_of(node)
 	var local: Vector3 = node.global_position
+	if planet == null:
+		local += _anchor_offset(node)  # a place of its own world (LdSandbox): its true position
 	for zone in server_zones:
 		if _zone_contains_node(zone, planet, local, margin):
 			return true

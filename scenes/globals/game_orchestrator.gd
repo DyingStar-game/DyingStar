@@ -23,6 +23,21 @@ const GAME_STATES_SCENES_PATHS: Dictionary = {
 }
 
 const LOADING_SCENE: PackedScene = preload("res://ui/loading.tscn")
+## The voice nodes (LiveKitAudio): quit_game leaves their rooms first. Named here and not in livekit.gd,
+## which this autoload must never load: the dedicated server's export leaves the LiveKit extension out,
+## so livekit.gd does not compile there.
+const VOICE_GROUP := &"livekit_audio"
+## Longest wait (s) for the voice room to be left before the game quits anyway.
+const QUIT_VOICE_TIMEOUT_S := 1.0
+## LiveKit's Rust library, kept loaded until the process dies (see tools/native/NativeLibraryPin.cs).
+const VOICE_NATIVE_LIBRARY := "livekit_ffi.dll"
+## The network link's library (addons/ds_net): its threads stop when the link closes, but one may still
+## be resolving the server's name when Godot unloads it at exit.
+const NETWORK_NATIVE_LIBRARY := "ds_godot_net.windows.x86_64.dll"
+const NATIVE_LIBRARY_PIN_SCRIPT := "res://tools/native/NativeLibraryPin.cs"
+## CLIENT: holds the physics catch-up low while the player arrives (loaded by path: an autoload names no
+## gameplay class).
+const ARRIVAL_PHYSICS_SCRIPT := "res://scenes/globals/arrival_physics.gd"
 
 
 var current_network_role = null
@@ -37,6 +52,11 @@ var univers_creation_entities: Dictionary = {}
 var connexion_error_message: String = ""
 
 @onready var game_is_paused: bool = false
+var _quitting: bool = false
+## Voice rooms told to leave (LiveKitAudio.shutdown) that have not said they left yet: quit_game waits for
+## them, so the room sees us go. That wait alone did not stop the crash at quit: LiveKit's threads outlive
+## every room, and only pinning its library does (_pin_voice_library).
+var voice_rooms_leaving: Array = []
 
 func _enter_tree() -> void:
 	# In editor mode, skip replacing the SceneTree script.
@@ -52,6 +72,8 @@ func _enter_tree() -> void:
 
 
 func _ready():
+	if Globals.is_offline_planet_tool():
+		return
 	if OS.has_feature("editor"):
 		var current := get_tree().current_scene
 		if current == null:
@@ -66,27 +88,71 @@ func _ready():
 		return
 
 	get_tree().connect("scene_changed_custom", _on_scene_changed)
+	# Closing the window goes through quit_game, which leaves the voice room before quitting.
+	get_tree().auto_accept_quit = false
 
 	if OS.has_feature("dedicated_server"):
 		change_network_role(NetworkRole.SERVER)
 		change_game_state(GameStates.SERVER_UNIVERS_CREATION)
 	else:
 		change_network_role(NetworkRole.PLAYER)
+		_pin_voice_library()
+		_pin_network_library()
 		# With no player in the world yet, this is the menu music (see MusicDirector).
 		MusicDirector.start()
-		if OS.has_feature("devmode"):
-			change_game_state(GameStates.PLAYING)
-		else:
-			var instance = LOADING_SCENE.instantiate()
-			get_tree().root.add_child.call_deferred(instance)
-			change_game_state(GameStates.UNIVERSE_MENU)
+		print("[Boot] %.1f s  game ready to run its own code, loading the menu" % (Time.get_ticks_msec() / 1000.0))
+		change_game_state(GameStates.UNIVERSE_MENU)
+
+## Every way out of the process passes here, the server's and the tests' get_tree().quit() included, while the
+## engine's singletons are still alive: join the tile service's download threads now (RemoteTileSource.stop_all).
+func _exit_tree() -> void:
+	RemoteTileSource.stop_all()
+
 
 func _notification(what):
 	match what:
 		NOTIFICATION_WM_CLOSE_REQUEST:
-			## TODO :
-			## TOUTES LES ACTIONS A FAIRE AVANT DE QUITTER (besoin d'envoyer l'info au serveur ?)
-			get_tree().quit()
+			quit_game()
+
+
+## Quit the game: leave the voice rooms first, waiting for them QUIT_VOICE_TIMEOUT_S at most, then quit
+## (see voice_rooms_leaving). Every way out of the game comes here.
+func quit_game() -> void:
+	if _quitting:
+		return
+	_quitting = true
+	for voice in get_tree().get_nodes_in_group(VOICE_GROUP):
+		voice.shutdown()
+	await voice_rooms_left(QUIT_VOICE_TIMEOUT_S)
+	get_tree().quit()
+
+
+## Keep LiveKit's library loaded until the process dies (Windows). Its threads start with the extension,
+## before any room, and never stop; when Godot unloaded the library under them at exit, the first to wake
+## ran code that was no longer there -- the client crashed on quit (crash dumps 2026-10-22, 2026-10-25).
+func _pin_voice_library() -> void:
+	if OS.get_name() != "Windows":
+		return
+	var script: Script = NativeScript.load_usable(NATIVE_LIBRARY_PIN_SCRIPT, ["Pin"])
+	if script == null or not script.new().Pin(VOICE_NATIVE_LIBRARY):
+		push_warning("[voice] %s not pinned: quitting may crash" % VOICE_NATIVE_LIBRARY)
+
+
+## Keep the network link's library loaded until the process dies (Windows), like LiveKit's.
+func _pin_network_library() -> void:
+	if OS.get_name() != "Windows":
+		return
+	var script: Script = NativeScript.load_usable(NATIVE_LIBRARY_PIN_SCRIPT, ["Pin"])
+	if script == null or not script.new().Pin(NETWORK_NATIVE_LIBRARY):
+		push_warning("[client] %s not pinned: quitting may crash" % NETWORK_NATIVE_LIBRARY)
+
+
+## Wait until every voice room told to leave has left, or [param timeout_s] seconds at most (a room that
+## never answers must not hold the game open).
+func voice_rooms_left(timeout_s: float) -> void:
+	var deadline: int = Time.get_ticks_msec() + int(timeout_s * 1000.0)
+	while not voice_rooms_leaving.is_empty() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
 
 func is_server():
 	return current_network_role == NetworkRole.SERVER
@@ -118,7 +184,10 @@ func change_game_state(new_state) -> int:
 			get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.SERVER_PLAYING])
 		GameStates.UNIVERSE_MENU:
 			current_state = new_state
-			get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
+			# The splash at once (its ring turning, its tips), the menu loaded behind it: the menu stage lifts it
+			# once its 3D stage is up, or at once when the stage is off (MenuStage._ready).
+			_show_loading_splash("%%MENU_STAGE_LOADING", "%%LOADING_MENU")
+			_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
 		GameStates.CONNEXION_ERROR:
 			current_state = new_state
 			# The loading splash is a CanvasLayer at layer 100 living on the root, and it is normally
@@ -134,14 +203,7 @@ func change_game_state(new_state) -> int:
 				_:
 					if GameOrchestrator.GAME_STATES_SCENES_PATHS[GameOrchestrator.GameStates.PLAYING]:
 						current_state = new_state
-						# The splash is created once at startup, but a failed session frees it (see
-						# _remove_loading_splash). Rebuild it here so a second attempt is covered too.
-						var loading_node: Node = get_tree().root.get_node_or_null("Loading")
-						if loading_node == null:
-							loading_node = LOADING_SCENE.instantiate()
-							get_tree().root.add_child.call_deferred(loading_node)
-						# Deferred like the splash's own add_child above: a rebuilt one is not in the tree yet.
-						LoadingSplash.show.call_deferred(get_tree(), "%%MENU_LOADING")
+						_show_loading_splash("%%MENU_LOADING", "%%LOADING_CONNECTING")
 						LoadingSplash.progress.call_deferred(get_tree(), 0.05)
 						# create_client() blocks the main thread for a few seconds, so run it (and the
 						# scene change) only after the splash has actually painted one frame.
@@ -160,6 +222,37 @@ func change_game_state(new_state) -> int:
 			return_state = ChangeStateReturns.ERROR
 	return return_state
 
+## Show the loading splash saying [param text_key], [param status_key] under its bar. A spawn or a failed session
+## frees it (see _remove_loading_splash): rebuilt here then. Deferred, like the rebuilt splash's add_child.
+func _show_loading_splash(text_key: String, status_key: String) -> void:
+	if get_tree().root.get_node_or_null("Loading") == null:
+		get_tree().root.add_child.call_deferred(LOADING_SCENE.instantiate())
+	LoadingSplash.show.call_deferred(get_tree(), text_key)
+	LoadingSplash.status.call_deferred(get_tree(), status_key)
+
+
+## Load the scene at [param path] on a worker while the splash paints (its ring turns, its tips go on), then
+## change to it. Changed to by path, the scene loaded on the main thread: the window froze, ring and all, for
+## as long as it took. One thread without sub-threads, as the menu stage loads its world (MenuStage._load_world).
+func _change_scene_behind_splash(path: String) -> void:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw  # the splash painted once
+	var started_ms: int = Time.get_ticks_msec()
+	var scene: PackedScene = null
+	if ResourceLoader.load_threaded_request(path, "", false) == OK:
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+		scene = ResourceLoader.load_threaded_get(path) as PackedScene
+	print("[Boot] %.1f s  %s loaded on a worker in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
+			(Time.get_ticks_msec() - started_ms) / 1000.0])
+	# Called by name: SceneTreeExtended overrides both, and only its versions say scene_changed_custom (which
+	# starts the client in the game's scene). A typed call goes straight to the engine's and says nothing.
+	if scene != null:
+		get_tree().call_deferred("change_scene_to_packed", scene)
+	else:
+		get_tree().call_deferred("change_scene_to_file", path)  # says why it does not load
+
+
 ## Drop the loading splash if it is still up. Safe to call when there is none.
 func _remove_loading_splash() -> void:
 	var loading_node: Node = get_tree().root.get_node_or_null("Loading")
@@ -174,7 +267,8 @@ func _start_playing_deferred() -> void:
 	await RenderingServer.frame_post_draw
 	NetworkOrchestrator.create_client()
 	LoadingSplash.progress(get_tree(), 0.3)
-	get_tree().call_deferred("change_scene_to_file", GAME_STATES_SCENES_PATHS[GameStates.PLAYING])
+	LoadingSplash.status(get_tree(), "%%LOADING_SYSTEM")
+	_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.PLAYING])
 
 func _on_scene_changed(changed_scene: Node) -> void:
 	var scene_path: String = changed_scene.scene_file_path
@@ -190,6 +284,9 @@ func _on_scene_changed(changed_scene: Node) -> void:
 				# Here the menu stage is already gone (it restores on leaving the tree).
 				Globals.debug_time_offset = 0.0
 				NetworkOrchestrator.start_client(changed_scene)
+				# The physics catch-up held low until the arrival's frames settle (ArrivalPhysics), under the
+				# game scene: a session left early takes it along.
+				changed_scene.add_child((load(ARRIVAL_PHYSICS_SCRIPT) as GDScript).new())
 	elif scene_path == GAME_STATES_SCENES_PATHS[GameStates.SERVER_UNIVERS_CREATION]:
 		changed_scene.connect("universe_data_retrieved", _on_universe_data_retrieved)
 		changed_scene.retrieve_universe_datas()

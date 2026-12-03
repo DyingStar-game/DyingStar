@@ -14,15 +14,27 @@ const LAYER_WORLD := 1
 const LAYER_PLAYER := 2
 const LAYER_VEHICLE := 3
 const LAYER_PROP := 4
-const LAYER_ZONE := 5         # passive proximity zones: seats, cargo, gravity, spawn (probe scans this)
-const LAYER_INTERACTABLE := 6  # look-at targets: door handles, consoles, carriables (InteractRay scans this)
+const LAYER_ZONE := 5         # passive proximity zones: cargo, gravity, spawn (probe scans this)
+const LAYER_INTERACTABLE := 6  # look-at targets: door handles, seats, consoles, carriables (InteractRay scans this)
 
 ## Precomputed bitmasks (bit = 1 << (index - 1)).
 const MASK_SOLID := (1 << 0) | (1 << 1) | (1 << 2) | (1 << 3)  # world | player | vehicle | prop
+## What a planet's gravity area pulls: everything that moves, never `world` (statics would cost a Jolt
+## contact each per step without moving). A dynamic body on `world` alone would float.
+const MASK_MOVERS := (1 << 1) | (1 << 2) | (1 << 3)  # player | vehicle | prop
+## What a DYNAMIC body (RigidBody3D, VehicleBody3D: props, rocks, vehicles) scans: MASK_SOLID minus
+## `player`. A player is a CharacterBody3D, i.e. a Jolt KINEMATIC body of infinite mass, and its step-up
+## and climb glides write its position through the edge of what it climbs: a dynamic body scanning it
+## was thrown out of the way whatever it weighed (an 800 kg rock slid like foam, a truck flipped or spun
+## under a climb onto its bed; test_kinematic_shove), and a truck's wheel rays stood on it. Not scanning
+## it, Jolt gives the dynamic body an infinite mass in that contact (one-way collision, see Godot's
+## JoltContactListener3D::_try_override_collision_response): the player still bumps into it (its own
+## mask has `vehicle` and `prop`), and what it pushes is PlayerServer._push_touched_bodies, bounded.
+const MASK_DYNAMIC := (1 << 0) | (1 << 2) | (1 << 3)  # world | vehicle | prop
 const MASK_PROBE := (1 << 4)  # zone
 const MASK_OBSTACLE := (1 << 0) | (1 << 2) | (1 << 3)  # world | vehicle | prop — line-of-sight / tool rays
 
-## Back-compat alias: vehicle interaction zones (seats, cargo) sit on the `zone` layer (value 16).
+## Back-compat alias: vehicle interaction zones (the cargo bed) sit on the `zone` layer (value 16).
 ## These zones are MONITORABLE-only; the player's AreaDetector is the single monitor scanning `zone`.
 const VEHICLE_ZONE_LAYER := 16
 
@@ -40,8 +52,18 @@ const RENDER_MASK_CELESTIAL := 1 << 19  # layer 20 (value 524288): distant-body 
 ## bottom of its beam. Only that layer, because a mesh casts for a light as soon as ONE of its layers is
 ## in the light's shadow mask. Every other light still sees it, so it still throws its own shadow.
 const RENDER_MASK_OWN_BODY := 1 << 18
-## What the per-player sun and moon lights reach: the local layer plus the local player's own body.
-const RENDER_MASK_LOCAL_LIT := RENDER_MASK_LOCAL | RENDER_MASK_OWN_BODY
+## Layer 18: the double of the local player's body that the mirrors show (MirrorDouble, head and all,
+## where first person hides ours). Only the mirrors' cameras see it; our own camera leaves it out.
+const RENDER_MASK_MIRROR_DOUBLE := 1 << 17
+## Layer 17: what fluoresces — the clear crystals of the caves (CaveMineral), alone, and only on this layer.
+## The players' UV torch (Torch/UvBeam, a NEGATIVE light masked to this layer) reaches nothing else, so it
+## darkens no surface; the crystal shader reads its negative colour in light() as UV and lights its
+## fluorescence. The lights masked to RENDER_MASK_LOCAL_LIT (sun, moons, the crystals' own glow) skip them;
+## a light with the default mask (the torch, lamps) lights them.
+const RENDER_MASK_FLUORESCENT := 1 << 16
+## What the per-player sun and moon lights reach: the local layer, the local player's own body, and its
+## double in the mirrors.
+const RENDER_MASK_LOCAL_LIT := RENDER_MASK_LOCAL | RENDER_MASK_OWN_BODY | RENDER_MASK_MIRROR_DOUBLE
 
 ## Dev/test tools, keyed by their InputMap action: `true` = switched ON, `false` = switched OFF.
 ## A tool that is switched off keeps its code and its binding ON PURPOSE — we will need it again —
@@ -58,10 +80,15 @@ const ENABLED_DEV_TOOLS: Dictionary = {
 	"teleporter": true,   # test teleporter cabin — no binding: you walk into it
 	"spawn_wheel": true,  # dev spawn wheel (Alt+T) — testing phase over
 	"zapette": false,      # admin cleanup tool (key 2) — testing phase over
-	"toggle_eva": true,   # EVA free-flight ($) — testing phase over, normal play only
+	"god_mode": true,   # god mode, the dev free-flight ($), and its wheel speed — normal play only
 	"debug_time": true,    # sky clock sweep (debug_time_forward / debug_time_back)
 	"debug_toggle_moon_lights": true,  # moon lights on/off (Alt+key)
 	"debug_isolate_light": true,       # remove one light contributor at a time (Alt+key)
+	"debug_light_probe": true,         # name the lamps lighting the aimed point (Alt+key)
+	"debug_light_watch": true,         # record every lighting change between two presses (Alt+O, LightWatch)
+	"debug_locate_probe": true,        # what "Locate on the chart" was given and where it went (Alt+B, LocateProbe)
+	"level_design": true,              # the level designers' sandbox (LdSandbox, F5) — preprod keeps it, prod builds turn it off
+	"creator_tools": true,             # a creator's flight + spawn wheel (AdminRoles) — preprod keeps it, prod builds turn it off
 	# Not an InputMap action: a build switch. The chunk mesh gets its edge skirts (the curtains
 	# dropped under every chunk border that hide LOD seams) only when ON — OFF bakes bare grids,
 	# to see the seams themselves or measure the skirt's share of the build. Part of the mesh
@@ -88,11 +115,38 @@ var player_uuid: String = ""
 var online_mode: bool = false
 var is_gut_running: bool = false
 
+## Dev-only cave authoring guard, absent from exported games: see _ready().
+const STARGROT_LIFETIME := "res://tools/stargrot/cave_native_lifetime.gd"
+
+## Explicit offline boot mode shared by autoloads and the local player role.
+static func is_stargrot_explorer() -> bool:
+	return "--stargrot-explorer" in OS.get_cmdline_user_args()
+
+
+## Scenes that are offline planet tools by themselves, started from the editor or by path.
+const OFFLINE_TOOL_SCENES: Array[String] = [
+	"res://test/volcano/volcano_view.tscn",
+	"res://addons/nova/nova_world.tscn",  # Nova's game view (docs/NOVA.md)
+]
+
+## Offline planet tools share the player controller, without starting game services.
+static func is_offline_planet_tool() -> bool:
+	if is_stargrot_explorer() or "--volcano-view" in OS.get_cmdline_user_args():
+		return true
+	for scene in OFFLINE_TOOL_SCENES:
+		if scene in OS.get_cmdline_args():
+			return true
+	return false
+
 ## Seconds to add to the local clock to land on the reference one. See sync_clock().
 var _clock_offset: float = 0.0
 
 
 func _ready() -> void:
+	# load(), never preload(): the cave authoring tool (tools/stargrot) is left out of exported games
+	# (exclude_filter in export_presets.cfg), and a preload would break this autoload without it.
+	if is_stargrot_explorer() and ResourceLoader.exists(STARGROT_LIFETIME):
+		load(STARGROT_LIFETIME).prepare(true)
 	# AltGr and its fake Ctrl, tracked from EVERY window event before any node can swallow it.
 	if not OS.has_feature("dedicated_server"):
 		get_tree().root.window_input.connect(AltGr.feed)
@@ -173,20 +227,30 @@ func collision_aabb(body: Node3D, frame_from_body: Transform3D) -> AABB:
 	var bounds := AABB()
 	var started := false
 	for owner_id in col.get_shape_owners():
+		if col.is_shape_owner_disabled(owner_id):
+			continue  # a disabled shape collides with nothing: it is not part of the body's bounds
 		var owner_xform: Transform3D = col.shape_owner_get_transform(owner_id)  # relative to body
 		for i in col.shape_owner_get_shape_count(owner_id):
 			var shape: Shape3D = col.shape_owner_get_shape(owner_id, i)
 			if shape == null:
 				continue
-			var debug_mesh := shape.get_debug_mesh()
-			if debug_mesh == null:
-				continue
-			var aabb := debug_mesh.get_aabb()
-			for c in 8:
-				var corner := aabb.position + Vector3(
-					aabb.size.x if (c & 1) else 0.0,
-					aabb.size.y if (c & 2) else 0.0,
-					aabb.size.z if (c & 4) else 0.0)
+			# A hull (a rock piece): its own points, so the box is the piece's in THIS frame. The corners
+			# of its own box, turned, gave a box bigger than the piece: set down by it, a turned piece
+			# floated over the floor and took more room than it has (playtest 2026-11-10).
+			var points := PackedVector3Array()
+			if shape is ConvexPolygonShape3D:
+				points = (shape as ConvexPolygonShape3D).points
+			if points.is_empty():
+				var debug_mesh := shape.get_debug_mesh()
+				if debug_mesh == null:
+					continue
+				var aabb := debug_mesh.get_aabb()
+				for c in 8:
+					points.append(aabb.position + Vector3(
+						aabb.size.x if (c & 1) else 0.0,
+						aabb.size.y if (c & 2) else 0.0,
+						aabb.size.z if (c & 4) else 0.0))
+			for corner in points:
 				var point: Vector3 = frame_from_body * (owner_xform * corner)
 				if not started:
 					bounds = AABB(point, Vector3.ZERO)
@@ -257,7 +321,14 @@ const DEBUG_TIME_STEP: float = 3600.0
 
 
 func sim_time() -> float:
-	return (Time.get_unix_time_from_system() + _clock_offset) * time_scale + debug_time_offset
+	return reference_time() * time_scale + debug_time_offset
+
+
+## Real seconds since the unix epoch on the authority's clock ([method sync_clock]): what every machine
+## agrees on, unscaled and without the client-only debug offset — for what keeps its own pace whatever
+## the pace the sky is shown at (a wind turbine's rotor).
+func reference_time() -> float:
+	return Time.get_unix_time_from_system() + _clock_offset
 
 
 ## Feed a reference timestamp coming off the network (seconds since the unix epoch, as sent by the

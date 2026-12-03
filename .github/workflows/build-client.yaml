@@ -1,15 +1,49 @@
 name: Build & Deploy Client
 
+# A merge into develop no longer builds: the preprod client is built by hand,
+# alone from here or with the server from release-preprod.yml (a dev release).
 on:
   push:
-    branches:
-      - develop
     tags:
       - 'v*'
   pull_request:
+  workflow_dispatch:
+    inputs:
+      dev_release:
+        description: "Dev release of this build (empty: <NEXT_VERSION>-dev.<UTC yyyymmddhhmm>)"
+        required: false
+        type: string
+      debug_client:
+        description: "Also build the Windows diagnostic client (debug template: GPU breadcrumbs, crash backtraces)"
+        required: false
+        type: boolean
+        default: false
+      cold_import:
+        description: "Import the whole project from scratch (skip the import cache of the last develop build)"
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      dev_release:
+        description: "Dev release of this build (empty: <NEXT_VERSION>-dev.<UTC yyyymmddhhmm>)"
+        required: false
+        type: string
+      debug_client:
+        description: "Also build the Windows diagnostic client (debug template: GPU breadcrumbs, crash backtraces)"
+        required: false
+        type: boolean
+        default: false
+      cold_import:
+        description: "Import the whole project from scratch (skip the import cache of the last develop build)"
+        required: false
+        type: boolean
+        default: false
 
 env:
-  GODOT_VERSION: 4.7
+  GODOT_VERSION: 4.7.2
+  # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
+  GODOT_RELEASE: 4.7.2-stable-ds4
 
 jobs:
   version:
@@ -18,53 +52,100 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release_date: ${{ steps.version.outputs.release_date }}
+      dev_release: ${{ steps.version.outputs.dev_release }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      debug_client: ${{ steps.matrix.outputs.debug_client }}
     steps:
       - name: Compute version info
         id: version
+        env:
+          INPUT_DEV_RELEASE: ${{ inputs.dev_release }}
+          # Next stable version, a repository variable raised at each release
+          NEXT_VERSION: ${{ vars.NEXT_VERSION || '0.1.0' }}
         run: |
           # Computed once here so every platform build shares the exact same
           # version string (a per-matrix timestamp gave linux and windows
           # two different versions).
           DATE=$(date +%Y-%m-%d)
+          DEV_RELEASE=""
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           elif [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
             VERSION="PullRequest"
           else
-            VERSION="$(date +%Y%m%d%H%M%S)"
+            # A preprod build is a dev release (changelog section). Its
+            # version stays a 14-digit build id: the launcher orders preprod
+            # builds by it, and an installed build id would rank above a
+            # "0.1.0-dev.…" string, hiding the update.
+            DEV_RELEASE="${INPUT_DEV_RELEASE:-${NEXT_VERSION}-dev.$(date -u +%Y%m%d%H%M)}"
+            VERSION="${DEV_RELEASE##*-dev.}00"
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "dev_release=$DEV_RELEASE" >> "$GITHUB_OUTPUT"
           echo "release_date=$DATE" >> "$GITHUB_OUTPUT"
+
+      - name: Compute build matrix
+        id: matrix
+        env:
+          DEBUG_CLIENT: ${{ inputs.debug_client || false }}
+        run: |
+          # The release clients, and the diagnostic one when asked: a preprod
+          # build only (never a v* tag, never a pull request). It is exported on
+          # Godot's debug template, the one where Vulkan breadcrumbs
+          # (--accurate-breadcrumbs, passed by the launcher), GPU memory reports
+          # and GDScript backtraces are compiled in; testers unzip it over their
+          # preprod install (tools/ci/diagnostic/LISEZMOI-DIAGNOSTIC.txt).
+          MATRIX='[
+            {"preset": "Linux", "os_name": "linux", "export_mode": "release",
+             "build_dir": "build/dyingstar_linux", "output_file": "build/dyingstar_linux/DyingStar.x86_64",
+             "artifact_name": "build-linux"},
+            {"preset": "Windows Desktop", "os_name": "windows", "export_mode": "release",
+             "build_dir": "build/windows_client", "output_file": "build/windows_client/DyingStar.exe",
+             "artifact_name": "build-windows"}
+          ]'
+          DEBUG=false
+          if [[ "$DEBUG_CLIENT" == "true" && "$GITHUB_REF_TYPE" != "tag" \
+                && "$GITHUB_EVENT_NAME" != "pull_request" ]]; then
+            DEBUG=true
+            MATRIX=$(jq -c '. + [
+              {"preset": "Windows Desktop", "os_name": "windows-debug", "export_mode": "debug",
+               "build_dir": "build/windows_client_debug", "output_file": "build/windows_client_debug/DyingStar.exe",
+               "artifact_name": "build-windows-debug"}
+            ]' <<< "$MATRIX")
+          fi
+          echo "matrix={\"include\":$(jq -c . <<< "$MATRIX")}" >> "$GITHUB_OUTPUT"
+          echo "debug_client=$DEBUG" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build ${{ matrix.os_name }} client
     runs-on: dyingstar-runners
     needs: version
+    # A failed diagnostic client must not hold back the preprod deploy of the release ones.
+    continue-on-error: ${{ matrix.export_mode == 'debug' }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - preset: "Linux"
-            os_name: linux
-            build_dir: build/dyingstar_linux
-            output_file: build/dyingstar_linux/DyingStar.x86_64
-            artifact_name: build-linux
-          - preset: "Windows Desktop"
-            os_name: windows
-            build_dir: build/windows_client
-            output_file: build/windows_client/DyingStar.exe
-            artifact_name: build-windows
+      # Linux and Windows, plus the Windows diagnostic client when asked: see the version job.
+      matrix: ${{ fromJSON(needs.version.outputs.matrix) }}
 
     steps:
-      - name: Install build tooling
-        run: |
-          # The self-hosted ARC runner image is minimal; these tools that
-          # GitHub-hosted runners ship by default must be installed here.
-          sudo apt-get update
-          sudo apt-get install -y wget unzip zip
-
+      # No "apt-get install" step: the self-hosted ARC runner image has jq and unzip, wget is only needed
+      # when a cache misses (installed there), zip comes from the bake image (tools/ci/zip_build.sh). Its
+      # apt-get update alone took up to 4 min 30 on a slow Ubuntu mirror (2026-12-01).
       - name: Checkout
         uses: actions/checkout@v4
+
+      # The import of the last develop build (.godot/imported, and the filesystem cache without which Godot
+      # would not notice a changed .import whose source did not change): Godot then reimports only what
+      # changed, ~10-20 s instead of a full import. A tag (prod release) or cold_import imports from scratch.
+      - name: Restore the Godot import cache
+        if: github.ref_type != 'tag' && !inputs.cold_import
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .godot/imported
+            .godot/editor/filesystem_cache10
+          key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
+          restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
 
       - name: Set up .NET 9.0
         uses: actions/setup-dotnet@v4
@@ -80,14 +161,15 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/godot
-          key: godot-${{ env.GODOT_VERSION }}-stable-mono-linux
+          key: godot-${{ env.GODOT_RELEASE }}-mono-linux
 
       - name: Install Godot
         if: steps.cache-godot.outputs.cache-hit != 'true'
         run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
           mkdir -p ~/godot
           wget -q -O /tmp/godot.zip \
-            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_VERSION }}-stable/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64.zip"
+            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64.zip"
           unzip /tmp/godot.zip -d ~/godot
           rm /tmp/godot.zip
           chmod +x ~/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux.x86_64
@@ -97,13 +179,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local/share/godot/export_templates
-          key: godot-templates-${{ env.GODOT_VERSION }}-stable-mono-double
+          key: godot-templates-${{ env.GODOT_RELEASE }}-mono-double
 
       - name: Install export templates
         if: steps.cache-templates.outputs.cache-hit != 'true'
         run: |
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
           wget -q -O /tmp/templates.tpz \
-            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_VERSION }}-stable/Godot_v${{ env.GODOT_VERSION }}-stable_mono_export_templates.tpz"
+            "https://github.com/DyingStar-game/godotandaddons/releases/download/${{ env.GODOT_RELEASE }}/Godot_v${{ env.GODOT_VERSION }}-stable_mono_export_templates.tpz"
           unzip /tmp/templates.tpz -d /tmp/godot-templates
           rm /tmp/templates.tpz
           TEMPLATES_DIR="$HOME/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable.mono.double"
@@ -123,11 +206,21 @@ jobs:
           # Globals.ENABLED_DEV_TOOLS ships ON in the repo so devs keep the tools;
           # a build must not. Each key is checked after the sed so a renamed or
           # removed key fails the build instead of silently shipping the tool.
-          for tool in spawn_wheel zapette toggle_eva build_chunk_skirts; do
+          TOOLS="spawn_wheel zapette god_mode build_chunk_skirts"
+          # The level designers' sandbox (level_design) and a creator's tools (creator_tools) stay in a preprod
+          # client, off in a release.
+          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design creator_tools"; fi
+          for tool in $TOOLS; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
               || { echo "::error::dev tool '${tool}' not switched off in globals.gd"; exit 1; }
           done
+
+      # The network extension (addons/ds_net, HorizonLink) is committed, built by ds-net.yml from
+      # horizonserver at the pinned commit; both libraries are there, the Windows export needing the
+      # Linux one too (the editor that exports is Linux). Only check that they are that build.
+      - name: Network extension matches its pin
+        run: tools/check_ds_net.sh
 
       - name: Create build output directory
         run: |
@@ -136,13 +229,24 @@ jobs:
           rm -rf "${{ matrix.build_dir }}"
           mkdir -p "${{ matrix.build_dir }}"
 
+      # The image the export runs in (tools/ci/bake), as a `docker save` archive: the runner's Docker
+      # daemon starts empty at every job, and building the image took 1 to 14 min (its apt-get).
+      - name: Cache the export bake image
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/export-bake-image.tar
+          key: export-bake-${{ hashFiles('tools/ci/bake/Dockerfile') }}
+
       - name: Export ${{ matrix.os_name }} client
         env:
+          EXPORT_BAKE_IMAGE_TAR: ${{ runner.temp }}/export-bake-image.tar
           # The custom Godot build is double-precision. The official GodotSharp
           # NuGet packages on nuget.org are single-precision and crash at runtime
           # (Vector3/Transform3D layout mismatch). Point NuGet to the local
           # double-precision nupkgs shipped with the editor zip — see NuGet.Config.
           GODOT_SHARP_NUPKGS: /home/runner/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/GodotSharp/Tools/nupkgs
+          # release, or debug for the diagnostic client (Godot's debug template)
+          EXPORT_MODE: ${{ matrix.export_mode }}
         run: |
           # Drop any cached single-precision GodotSharp/Godot.NET.Sdk so they get
           # restored from the local nupkg source instead.
@@ -150,36 +254,87 @@ jobs:
                  ~/.nuget/packages/godotsharpeditor/${{ env.GODOT_VERSION }} \
                  ~/.nuget/packages/godot.net.sdk/${{ env.GODOT_VERSION }} \
                  ~/.nuget/packages/godot.sourcegenerators/${{ env.GODOT_VERSION }}
-          ~/godot/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux_x86_64/Godot_v${{ env.GODOT_VERSION }}-stable_mono_linux.x86_64 \
-            --headless \
-            --path "$GITHUB_WORKSPACE" \
-            --verbose \
-            --export-release "${{ matrix.preset }}" "$GITHUB_WORKSPACE/${{ matrix.output_file }}"
+          # On the runner host's GPU, so that the shaders are baked into the game: see the script.
+          tools/ci/export_client.sh "${{ matrix.preset }}" "$GITHUB_WORKSPACE/${{ matrix.output_file }}"
+
+      # Saved by the Linux leg only (the Windows one imports the same files), and never from a pull request:
+      # its ~1-1.5 GB would push develop's out of the repository's 10 GB of cache.
+      - name: Save the Godot import cache
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag' && matrix.os_name == 'linux'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            .godot/imported
+            .godot/editor/filesystem_cache10
+          key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
 
       - name: Copy and configure client.ini
         run: |
           cp client.ini "${{ matrix.build_dir }}/client.ini"
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            WS_URL="ws://server.dyingstar-game.space:80"
+            HORIZON_URL="https://server.dyingstar-game.space:30001"
             CHAT_URL="ws://chat.dyingstar-game.space:80"
             CHANNEL="prod"
+            SERVICES_URL="https://services.dyingstar-game.space"
           else
-            WS_URL="ws://server-preprod.dyingstar-game.space:80"
+            HORIZON_URL="https://server-preprod.dyingstar-game.space:30101"
             CHAT_URL="ws://chat-preprod.dyingstar-game.space:80"
             CHANNEL="preprod"
+            SERVICES_URL="https://services-preprod.dyingstar-game.space"
           fi
-          sed -i "s|websocket_url=.*|websocket_url=\"${WS_URL}\"|" "${{ matrix.build_dir }}/client.ini"
-          sed -i "s|broker_url=.*|broker_url=\"${CHAT_URL}\"|" "${{ matrix.build_dir }}/client.ini"
-          sed -i "s|channel = \"dev\"|channel = \"${CHANNEL}\"|" "${{ matrix.build_dir }}/client.ini"
+          INI="${{ matrix.build_dir }}/client.ini"
+          # Anchored on the key so whatever value (and spacing) the committed
+          # client.ini holds gets replaced, and ';' comment lines are left alone.
+          set_key() {
+            sed -i -E "s|^[[:space:]]*$1[[:space:]]*=.*|$1=\"$2\"|" "$INI"
+            grep -qE "^$1=\"$2\"$" "$INI" || { echo "::error::client.ini: key '$1' not found"; exit 1; }
+          }
+          set_key horizon_url "$HORIZON_URL"
+          set_key tls_verify "true"
+          set_key broker_url "$CHAT_URL"
+          set_key channel "$CHANNEL"
+          set_key scheme "https"
+          set_key url "$SERVICES_URL"
+          grep -vE '^[[:space:]]*(;|$)' "$INI"
+
+      - name: Diagnostic client extras
+        if: matrix.export_mode == 'debug'
+        run: |
+          DIR="${{ matrix.build_dir }}"
+          # Performance logging on: the testers who take this build are the ones reporting a problem.
+          sed -i -E 's/^[[:space:]]*debug_perf[[:space:]]*=.*/debug_perf=true/' "$DIR/client.ini"
+          grep -qE '^debug_perf=true$' "$DIR/client.ini" \
+            || { echo "::error::client.ini: key 'debug_perf' not found"; exit 1; }
+          # How to install it and what to send back; the WER minidump switches.
+          cp tools/ci/diagnostic/LISEZMOI-DIAGNOSTIC.txt tools/ci/diagnostic/*.reg "$DIR/"
+          # The debug template's DWARF beside the exe: Godot's crash handler then names the C++ frames
+          # of a crash in the log (platform/windows/crash_handler_windows_signal.cpp loads
+          # <exe>.debugsymbols). Engine releases from ds3 on publish them; without them this build would
+          # be no better than the normal one for a crash, so it fails (only this leg: continue-on-error).
+          command -v wget > /dev/null || { sudo apt-get update && sudo apt-get install -y wget; }
+          SYM="Godot_v${GODOT_VERSION}-stable_mono_debug_templates_debugsymbols.zip"
+          URL="https://github.com/DyingStar-game/godotandaddons/releases/download/${GODOT_RELEASE}/$SYM"
+          wget -q -O "$RUNNER_TEMP/$SYM" "$URL" \
+            || { echo "::error::No debug template symbols in engine release ${GODOT_RELEASE} ($SYM)"; exit 1; }
+          unzip -o -j "$RUNNER_TEMP/$SYM" '*/windows_debug_x86_64.exe.debugsymbols' -d "$RUNNER_TEMP/sym"
+          mv "$RUNNER_TEMP/sym/windows_debug_x86_64.exe.debugsymbols" "$DIR/DyingStar.exe.debugsymbols"
+          rm -rf "$RUNNER_TEMP/$SYM" "$RUNNER_TEMP/sym"
+          ls -la "$DIR"
 
       - name: Write version.json
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          RELEASE_DATE: ${{ needs.version.outputs.release_date }}
+          DEV_RELEASE: ${{ needs.version.outputs.dev_release }}
         run: |
-          echo '{"version":"${{ needs.version.outputs.version }}","releaseDate":"${{ needs.version.outputs.release_date }}"}' \
+          # devRelease: the changelog section of this build (empty for a release)
+          jq -cn --arg v "$VERSION" --arg d "$RELEASE_DATE" --arg dev "$DEV_RELEASE" \
+            '{version: $v, releaseDate: $d} + (if $dev == "" then {} else {devRelease: $dev} end)' \
             > "${{ matrix.build_dir }}/version.json"
+          cat "${{ matrix.build_dir }}/version.json"
 
       - name: Create build zip
-        run: |
-          (cd "${{ matrix.build_dir }}" && zip -r "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip" .)
+        run: tools/ci/zip_build.sh "${{ matrix.build_dir }}" "$GITHUB_WORKSPACE/${{ matrix.artifact_name }}.zip"
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
@@ -190,8 +345,8 @@ jobs:
 
   deploy-testing:
     name: Deploy to testing server
-    needs: build
-    if: github.ref_name == 'develop' && github.event_name == 'push'
+    needs: [version, build]
+    if: github.event_name != 'pull_request' && github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - name: Download linux build
@@ -204,10 +359,24 @@ jobs:
         with:
           name: build-windows
 
+      - name: Download windows diagnostic build
+        if: needs.version.outputs.debug_client == 'true'
+        # Missing when its build failed: the release clients are deployed all the same.
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: build-windows-debug
+
       - name: Rename zip archives
         run: |
           mv build-linux.zip DyingStar-linux-testing.zip
           mv build-windows.zip DyingStar-windows-testing.zip
+          if [ -f build-windows-debug.zip ]; then
+            # Beside the others: https://dyingstar-game.com/DyingStar-windows-testing-debug.zip
+            mv build-windows-debug.zip DyingStar-windows-testing-debug.zip
+          elif [ "${{ needs.version.outputs.debug_client }}" == "true" ]; then
+            echo "::warning::The Windows diagnostic client was asked for but not built: not deployed"
+          fi
 
       - name: Extract version.json
         run: unzip -p DyingStar-linux-testing.zip version.json > version.json
@@ -218,12 +387,14 @@ jobs:
         run: |
           install -m 600 /dev/null /tmp/deploy_key
           printf '%s\n' "$DEPLOY_SSH_KEY" > /tmp/deploy_key
+          FILES=(DyingStar-linux-testing.zip DyingStar-windows-testing.zip version.json)
+          if [ -f DyingStar-windows-testing-debug.zip ]; then
+            FILES+=(DyingStar-windows-testing-debug.zip)
+          fi
           scp -i /tmp/deploy_key \
             -o StrictHostKeyChecking=no \
             -o BatchMode=yes \
-            DyingStar-linux-testing.zip \
-            DyingStar-windows-testing.zip \
-            version.json \
+            "${FILES[@]}" \
             "${{ secrets.DEPLOY_USERNAME }}@${{ secrets.DEPLOY_HOST }}:${{ secrets.DEPLOY_PATH }}"
           rm -f /tmp/deploy_key
 

@@ -2,11 +2,20 @@
 
 [ext_resource type="PackedScene" uid="uid://c17mvq7136cgs" path="res://assets/_universe/structures/industrial/garage.glb" id="1_wl12i"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="2_dtmlv"]
+[ext_resource type="Material" uid="uid://dkxs53ephoysf" path="res://assets/_universe/_shared/materials/mat_concrete_wall_smooth/mat_concrete_wall_smooth.tres" id="2_qn3cl"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="3_dtmlv"]
-[ext_resource type="PackedScene" uid="uid://dtcsox8hfg83s" path="res://scenes/_universe/structures/spawn_kiosk/spawn_kiosk.tscn" id="4_u0y64"]
-[ext_resource type="PackedScene" uid="uid://p8lbfuk68g7s" path="res://scenes/_universe/vehicles/ground/trucks/truck.tscn" id="5_truck"]
-[ext_resource type="Texture2D" uid="uid://bkdgy355wbt83" path="res://assets/_universe/_shared/materials/decals/floor/hazard_stripes.jpg" id="6_5left"]
+[ext_resource type="Texture2D" uid="uid://bkdgy355wbt83" path="res://assets/_universe/_shared/materials/mat_metal_ares_decals/floor/hazard_stripes.jpg" id="6_5left"]
 [ext_resource type="Script" uid="uid://db0rt5lmk5ogb" path="res://scenes/_universe/vehicles/charging_zone.gd" id="7_5iueg"]
+[ext_resource type="Script" uid="uid://co37kjdlg6xqk" path="res://scenes/_universe/props/lighting/neon_sign/neon_sign.gd" id="8_neon"]
+[ext_resource type="PackedScene" uid="uid://bqc3pjlv1nipw" path="res://scenes/_universe/structures/dispenser/component_dispenser.tscn" id="disp_scene"]
+[ext_resource type="Script" uid="uid://caona02mpliej" path="res://scenes/_universe/structures/spawn_kiosk/fixture_spawn.gd" id="fixture_spawn"]
+[ext_resource type="PackedScene" uid="uid://b2qwb6wo5x1bi" path="res://scenes/_universe/props/lighting/led_panel_1x1m.tscn" id="led_1x1"]
+[ext_resource type="Script" uid="uid://bn115trgbqkwx" path="res://scenes/_universe/props/lighting/light_group.gd" id="light_group_script"]
+[ext_resource type="Texture2D" uid="uid://bp6i1s13f27g" path="res://assets/textures/map_markers/hangar.png" id="mm_icon"]
+[ext_resource type="Script" uid="uid://eaonkg3hk6kk" path="res://scenes/common/map_marker.gd" id="mm_script"]
+[ext_resource type="PackedScene" path="res://scenes/_universe/props/handling/cargo_pallet_transporter.tscn" id="pallet_transporter"]
+[ext_resource type="Script" uid="uid://ivchuymhmqm0" path="res://scenes/common/photocell.gd" id="pc_photocell"]
+[ext_resource type="PackedScene" uid="uid://clw875f8p6pje" path="res://scenes/_universe/structures/dispenser/vehicle_terminal.tscn" id="vehicle_terminal"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_gy7pr"]
 size = Vector3(15.98678550078057, 1, 41.15108700777546)
@@ -18,7 +27,7 @@ size = Vector3(0.5759233596963895, 8.999177813853976, 11.533979218493414)
 size = Vector3(0.5759233596963895, 8.999177813853976, 40.7961641160673)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_dagjk"]
-size = Vector3(0.48697699902641034, 3.7578103496571202, 29.315359421034373)
+size = Vector3(0.48697699902641034, 3.75781034965712, 29.315359421034373)
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_hfp2y"]
 size = Vector3(0.48697699902641034, 4.9431019497687885, 1.425175132540744)
@@ -38,8 +47,11 @@ size = Vector3(1.9300036668046232, 0.982875679677818, 4.008007256641804)
 [node name="Garage" type="Node3D" unique_id=1534038917]
 
 [node name="garage" parent="." unique_id=1594753760 instance=ExtResource("1_wl12i")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0004020153180437358, 0, -0.0018133747635715736)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.00040201531804373, 0, -0.00181337476357157)
 collision_mask = 0
+
+[node name="Murs New" parent="garage" index="2" unique_id=272819036]
+material_override = ExtResource("2_qn3cl")
 
 [node name="CollisionShapeFloor" type="CollisionShape3D" parent="garage" unique_id=1188942111]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.544735670089722, -0.4890367858145761, -20.37022089958191)
@@ -50,11 +62,11 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.07254429, 3.99958900419921
 shape = SubResource("BoxShape3D_3av62")
 
 [node name="CollisionShapeWall010" type="CollisionShape3D" parent="garage" unique_id=700394887]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.327472655286197, 3.9995890041992186, -20.39932802520752)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15.327472655286195, 3.9995890041992186, -20.39932802520752)
 shape = SubResource("BoxShape3D_wn7d4")
 
 [node name="CollisionShapeWall002" type="CollisionShape3D" parent="garage" unique_id=492671210]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0808394, 6.61680246452676, -26.151234406656826)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0808394, 6.61680246452676, -26.151234406656823)
 shape = SubResource("BoxShape3D_dagjk")
 
 [node name="CollisionShapeWall003" type="CollisionShape3D" parent="garage" unique_id=851643508]
@@ -82,7 +94,7 @@ transform = Transform3D(6.123233995736766e-17, 0, 1, 0, 1, 0, -1, 0, 6.123233995
 shape = SubResource("BoxShape3D_5iueg")
 
 [node name="CollisionShapeWall009" type="CollisionShape3D" parent="garage" unique_id=1770623440]
-transform = Transform3D(6.123233995736766e-17, 0, 1, 0, 1, 0, -1, 0, 6.123233995736766e-17, -7.658957950770855, 3.983751586739303, -0.23740663758005986)
+transform = Transform3D(6.123233995736766e-17, 0, 1, 0, 1, 0, -1, 0, 6.123233995736766e-17, -7.658957950770855, 3.983751586739303, -0.23740663758005984)
 shape = SubResource("BoxShape3D_5iueg")
 
 [node name="CollisionShapeContainer01" type="CollisionShape3D" parent="garage" unique_id=207793138]
@@ -100,35 +112,46 @@ apron_m = 12.0
 metadata/_custom_type_script = "uid://custckqbhkkow"
 
 [node name="Ground" type="CSGBox3D" parent="TerrainPad" unique_id=1617964166]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.638463, -0.5275682651205718, -20.188978)
-size = Vector3(21, 1, 43)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -5.452647188842773, -0.5275682651205718, -20.188978)
+size = Vector3(23.371631606530855, 1, 43)
 
-[node name="SpawnKiosk" parent="." unique_id=1096407299 node_paths=PackedStringArray("spawn_marker") instance=ExtResource("4_u0y64")]
+[node name="VehicleTerminal" parent="." unique_id=1096407299 node_paths=PackedStringArray("tray_marker") instance=ExtResource("vehicle_terminal")]
 transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -10.853278697055469, 0.01096325825641919, -19.76679997038584)
-kiosk_text = "Request a truck"
-spawn_scene = ExtResource("5_truck")
-spawn_marker = NodePath("../SpawnVehicule")
-spawn_cooldown = 30.0
+tray_marker = NodePath("../SpawnVehicule")
 
 [node name="SpawnVehicule" type="Marker3D" parent="." unique_id=194993262]
 transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -5.021331208860071, 0.5241000776928306, -19.9798519296165)
 
+[node name="VehicleTerminal2" parent="." unique_id=871203344 node_paths=PackedStringArray("tray_marker") instance=ExtResource("vehicle_terminal")]
+transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -10.853278697055469, 0.01096325825641919, -25.4)
+tray_marker = NodePath("../SpawnVehicule2")
+
+[node name="SpawnVehicule2" type="Marker3D" parent="." unique_id=871203345]
+transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -5.021331208860071, 0.5241000776928306, -25.61)
+
+[node name="VehicleTerminal3" parent="." unique_id=871203346 node_paths=PackedStringArray("tray_marker") instance=ExtResource("vehicle_terminal")]
+transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -10.853278697055469, 0.01096325825641919, -31.29)
+tray_marker = NodePath("../SpawnVehicule3")
+
+[node name="SpawnVehicule3" type="Marker3D" parent="." unique_id=871203347]
+transform = Transform3D(6.123233995736766e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736766e-17, -5.021331208860071, 0.5241000776928306, -31.5)
+
 [node name="BatterieZone1" type="Decal" parent="." unique_id=1354213166]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0302175237847133, -0.007852504202932264, -9.959797003836849)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.030217523784713, -0.00785250420293226, -9.959797003836847)
 size = Vector3(2, 0.06675516680570581, 2)
 texture_albedo = ExtResource("6_5left")
 
 [node name="BatterieZone2" type="Decal" parent="." unique_id=1605340679]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0182295867468727, -0.007852504202932264, -7.930431123823636)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.0182295867468727, -0.00785250420293226, -7.930431123823636)
 size = Vector3(2, 0.06675516680570581, 2)
 texture_albedo = ExtResource("6_5left")
 
 [node name="Label3D" type="Label3D" parent="." unique_id=1633786288]
-transform = Transform3D(6.123233995736765e-17, 0, -0.9999999999999999, 0, 1, 0, 0.9999999999999999, 0, 6.123233995736765e-17, -0.023759946585931502, 1.2000011328085565, -9.112079011595533)
-text = "Recharging batteries"
+transform = Transform3D(6.123233995736765e-17, 0, -1, 0, 1, 0, 1, 0, 6.123233995736765e-17, -0.0237599465859315, 1.2000011328085565, -9.112079011595531)
+text = "%%SIGN_RECHARGING_BATTERIES"
 
 [node name="ChargingZone" type="Area3D" parent="." unique_id=5421193]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8391555582872652, 0.1831103834099197, -9.129739718076717)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.8391555582872652, 0.1831103834099197, -9.129739718076715)
 collision_layer = 0
 collision_mask = 8
 monitorable = false
@@ -138,3 +161,70 @@ metadata/_custom_type_script = "uid://db0rt5lmk5ogb"
 [node name="CollisionShape3D" type="CollisionShape3D" parent="ChargingZone" unique_id=1758788660]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.21332854, 0.32814604, 0.19308972)
 shape = SubResource("BoxShape3D_fyfm0")
+
+[node name="NeonSign" type="Node3D" parent="." unique_id=1647205584]
+transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, 0.48, 6.6, -26.15)
+script = ExtResource("8_neon")
+text_key = "%%SIGN_GARAGE"
+branded = true
+brand = 6
+letter_height = 1.4
+depth = 0.08
+light_energy = 1.0
+light_range = 14.5
+light_attenuation = 2.25
+light_offset = 5.0
+fade_distance = 400.0
+
+[node name="Photocell" type="Node3D" parent="NeonSign" unique_id=2140967028]
+script = ExtResource("pc_photocell")
+
+[node name="Lights" type="Node3D" parent="." unique_id=131444773]
+script = ExtResource("light_group_script")
+
+[node name="Photocell" type="Node3D" parent="Lights" unique_id=1614826877]
+script = ExtResource("pc_photocell")
+
+[node name="LedPanel 01" parent="Lights" unique_id=844345665 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.5, 7.899950982233173, -4.592254021106273)
+
+[node name="LedPanel 03" parent="Lights" unique_id=825864694 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.5, 7.899950982233173, -18.468406382126247)
+
+[node name="LedPanel 05" parent="Lights" unique_id=217787756 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -11.5, 7.899950982233173, -36.879701731881305)
+
+[node name="LedPanel 06" parent="Lights" unique_id=185910193 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 7.899950982233173, -4.592254021106273)
+
+[node name="LedPanel 08" parent="Lights" unique_id=1130656204 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 7.899950982233173, -18.468406382126247)
+
+[node name="LedPanel 10" parent="Lights" unique_id=1580527226 instance=ExtResource("led_1x1")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 7.899950982233173, -36.879701731881305)
+
+[node name="ItemDispenser" parent="." unique_id=875294262 instance=ExtResource("disp_scene")]
+transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -14.28729467483291)
+
+[node name="ItemDispenser2" parent="." unique_id=1089814030 instance=ExtResource("disp_scene")]
+transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -25.31689751360224)
+
+[node name="ItemDispenser3" parent="." unique_id=1631768257 instance=ExtResource("disp_scene")]
+transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -31.5335827499995)
+
+[node name="ItemDispenser4" parent="." unique_id=447734562 instance=ExtResource("disp_scene")]
+transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -37.58315279186995)
+
+[node name="MapMarker" type="Node3D" parent="." unique_id=315086025]
+script = ExtResource("mm_script")
+icon = ExtResource("mm_icon")
+label = "%%MAP_MARKER_GARAGE"
+importance = 1
+max_view_m = 5000.0
+
+[node name="PalletTransporterSpawn" type="Marker3D" parent="." unique_id=3994634]
+transform = Transform3D(0.8660254037844387, 0, 0.49999999999999994, 0, 1, 0, -0.49999999999999994, 0, 0.8660254037844387, -11.78014045598373, 0.01096352263432187, -38.425521649692534)
+script = ExtResource("fixture_spawn")
+scene = ExtResource("pallet_transporter")
+
+[editable path="garage"]

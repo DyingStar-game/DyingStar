@@ -20,6 +20,17 @@ var sun: PlayerSunLight = null
 ## Size of the transmittance table, texels: the mu axis (star height) gets the resolution, the
 ## altitude axis much less. Must match TRANSMITTANCE_LUT_SIZE in atmosphere_common.gdshaderinc.
 const TRANSMITTANCE_LUT_SIZE := Vector2(256.0, 64.0)
+## The game's daylight numbers, shared with the editor's Asset TurnTable (scenes/common/game_look.gd).
+const GameLook := preload("res://scenes/common/game_look.gd")
+## By path, not by class name: a class added without a re-import is not known by its name yet.
+const MediumPassScript := preload("res://scenes/player/medium_pass.gd")
+## The look of the frame (apply_look): exposure before the AgX tone mapper, then saturation and contrast after
+## it (1 = unchanged). Set in GameLook; named here too for the readers that know them by this class.
+const LOOK_EXPOSURE := GameLook.LOOK_EXPOSURE
+const LOOK_SATURATION := GameLook.LOOK_SATURATION
+const LOOK_CONTRAST := GameLook.LOOK_CONTRAST
+## The render lab (Alt+G), by path: a class added without a re-import is not known by its name yet.
+const RenderLabScript := preload("res://ui/render_lab/render_lab.gd")
 ## The pushed constants the table depends on. Everything else (the star, the camera, the exposure)
 ## changes every frame and never requires a refill.
 const LUT_KEYS : Array[String] = ["planet_radius", "atmosphere_top", "rayleigh_beta", "rayleigh_scale_height",
@@ -93,9 +104,45 @@ const LUT_KEYS : Array[String] = ["planet_radius", "atmosphere_top", "rayleigh_b
 ## Altitude (m) the observer pretends to stand at when debug_pretend_lowlands is on.
 @export var debug_pretend_altitude: float = 380.0
 
+## The buildings the wind's dust stays out of (WeatherMasks), made with the renderer, and the dust
+## layer near the ground itself (WeatherSky, drawn by the aerial pass).
+var weather_masks: WeatherMasks = null
+var _weather_sky: WeatherSky = WeatherSky.new()
+## The corundum dust sea (DustSea, drawn by the aerial pass): while it is drawn it replaces the profile's
+## slab, dims the star by the dust over the eye and lights the world with its overcast.
+var dust_sea: DustSea = DustSea.new()
+## The storm's dust over the eye (a dust wall passing over, a storm: DustSea.storm_light_tau), as an optical
+## depth, glided toward the last reading (set_storm, DustLight.glide_tau): it dims the star (transmittance_at)
+## and its diffuse light becomes the ambient (_push_overcast), like the sea's. Without it a wall swallowed the
+## player and the light did not change (2026-11-28).
+var storm_tau_above: float = 0.0
+var _storm_tau_target: float = 0.0
+## The dust walls near the eye, traced through their volumes (DustLight.wall_light: the beam's optical depth as
+## a vertical one, the sky's share let through, the beam's share given back diffuse, the covered sky), glided
+## toward the last reading (set_walls) like the storm. The storm's column above leaves the walls out: a wall
+## hides the sun as soon as it stands in its ray, kilometres before its front is overhead (2026-11-28).
+var wall_light: Vector4 = DustLight.NO_WALLS
+var _wall_light_target: Vector4 = DustLight.NO_WALLS
+## The hue of the light scattered in that dust (WeatherSky.dust_hue): brightest channel 1.
+var _storm_hue: Vector3 = Vector3.ONE
+## How far the ambient has turned to the sea's or the storm's diffuse light (_push_overcast): 0 the sky dome.
+var _overcast_share: float = 0.0
+## The lamps that light that dust (DustLights), made with the renderer.
+var _dust_lights: DustLights = null
+
 var _sky_material: ShaderMaterial = null
 var _aerial_material: ShaderMaterial = null
 var _aerial_quad: MeshInstance3D = null
+## The aerial pass's table (aerial_perspective_lut.gdshader): the march of the air done once per cell of a
+## grid on the camera, AERIAL_LUT_TILES across the screen by AERIAL_LUT_SLICES distances out to
+## AERIAL_LUT_DISTANCE_M, instead of once per pixel of ground. The pass cost 1.1 ms of GPU at 1080p for
+## its march alone (RTX 3090, 32 samples), 2.4 times that at 3440x1440. Filled every frame: the camera
+## turns. Off with client.ini `debug_no_aerial_lut` (every pixel marches, the reference).
+const AERIAL_LUT_TILES := Vector2i(32, 18)
+const AERIAL_LUT_SLICES := 32
+const AERIAL_LUT_DISTANCE_M := 50000.0
+var _aerial_lut_viewport: SubViewport = null
+var _aerial_lut_material: ShaderMaterial = null
 ## The transmittance table (see atmosphere_common.gdshaderinc): a small half-float render target,
 ## filled once per atmosphere, read by both shaders. Off with client.ini `debug_atmo_no_lut`.
 var _lut_viewport: SubViewport = null
@@ -103,9 +150,20 @@ var _lut_material: ShaderMaterial = null
 var _use_lut: bool = true
 ## What the table was last filled for: refilled when any constant it depends on changes (another
 ## body, the debug haze lift), never otherwise — the star's direction is NOT one of them.
-var _lut_key: String = ""
+var _lut_key: Dictionary = {}
+## What _apply and set_dust_param last gave the materials, by uniform: a value unchanged is not sent
+## again. ~22 sky uniforms to three materials and ~30 dust ones, every frame, most of them constants of
+## the body's air (2026-11-29: atmosphere ~0.8 ms and dust ~2.2 ms a frame on the road).
+var _sent: Dictionary = {}
+var _dust_sent: Dictionary = {}
 ## Which contributor the development switches currently remove. See cycle_light_isolation().
 var _isolation: int = 0
+## How far underground the camera is (PlayerSunLight.underground), 0..1: the sky's ambient and reflection it takes off.
+var _underground: float = 0.0
+## The dust's cost probe (client.ini debug_dust_probe=true), null when off.
+var _dust_cost: DustCostProbe = DustCostProbe.new() if DustCostProbe.wanted() else null
+## The render lab's panel (Alt+G), built on its first opening.
+var _render_lab: OverlayPanel = null
 
 
 func _ready() -> void:
@@ -115,6 +173,10 @@ func _ready() -> void:
 	# Run AFTER PlayerSunLight (priority 100) so the star direction we read is this frame's, not the
 	# previous one — otherwise the sky lags the light by a frame at sunrise and sunset.
 	process_priority = 110
+	DustSeaProbe.register_action()
+	RenderLabScript.register_action()
+	if _dust_cost != null:  # the probe reads the frame's GPU time, which Godot measures on demand
+		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
 	# Bisection switches, read from client.ini (client_config.gd) because a packaged build takes no
 	# command line. One RX 5700 XT spends ~30 ms of GPU per frame on the spawn a RTX 3080 renders in
 	# 3 ms, and turning shadows off changed nothing; the two full-screen raymarches owned here
@@ -141,6 +203,13 @@ func _ready() -> void:
 		print("[Atmosphere] !! debug_no_aerial=true — sky dome kept, aerial perspective pass removed.")
 		return
 	_build_aerial_quad()
+	# The dust walls and the smoke in one pass after this one, where they overlap on the screen (MediumPass).
+	if player.camera != null:
+		MediumPassScript.attach(player.camera)
+	if ClientConfig.get_bool("debug_no_aerial_lut", false):
+		print("[Atmosphere] !! debug_no_aerial_lut=true — the aerial pass marches every pixel, no table.")
+	else:
+		_build_aerial_lut()
 
 
 ## debug_no_atmosphere: a stock ProceduralSkyMaterial in place of both shaders, so the frame keeps a
@@ -156,6 +225,7 @@ func _build_plain_environment() -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.glow_enabled = true
 	env.volumetric_fog_enabled = false
+	apply_look(env)
 	_attach(env)
 
 
@@ -165,6 +235,7 @@ func _build_plain_environment() -> void:
 ## them render from its own angle.
 func _build_environment() -> void:
 	_sky_material = ShaderMaterial.new()
+	_sent.clear()  # a new material: every uniform sent again
 	_sky_material.shader = load("res://scenes/_universe/environment/sky.gdshader")
 	var sky := Sky.new()
 	sky.sky_material = _sky_material
@@ -178,7 +249,58 @@ func _build_environment() -> void:
 	# coefficients as the sky. Keeping the old 0.002 fog on top would count the air twice, and it is
 	# what the "visibility at ground level" figure of the model would be measured against.
 	env.volumetric_fog_enabled = false
+	apply_look(env)
+	_apply_look_measurements(env)
 	_attach(env)
+
+
+## The game's look of the frame, as the team chose it (2026-11-27/28, in the render lab, Alt+G): the AgX tone
+## mapper (natural highlights, Blender's default: an asset looks in game as it did in Blender), its own
+## contrast and white left at the engine's, lifted by LOOK_EXPOSURE, then a touch more contrast and a touch
+## less saturation after it (LOOK_CONTRAST, LOOK_SATURATION). Linear, the engine's default before, clipped every highlight at once.
+## The client.ini debug_tonemap* keys still override it, for a measurement. The body lives in GameLook, which
+## the Asset TurnTable lights assets with.
+static func apply_look(env: Environment) -> void:
+	GameLook.apply_look(env)
+
+
+## client.ini measurement switches for the look of the frame: tone mapper, exposure, white point and
+## SDFGI. Absent, the engine defaults stand (Linear, 1.0, no GI), which is what the game ships today.
+## Each one present says so in the log, so a capture is never mistaken for the game's own picture.
+func _apply_look_measurements(env: Environment) -> void:
+	if ClientConfig.has_key("debug_tonemap"):
+		var mappers := {
+			"linear": Environment.TONE_MAPPER_LINEAR, "reinhard": Environment.TONE_MAPPER_REINHARDT,
+			"filmic": Environment.TONE_MAPPER_FILMIC, "aces": Environment.TONE_MAPPER_ACES,
+			"agx": Environment.TONE_MAPPER_AGX,
+		}
+		var mapper := ClientConfig.get_string("debug_tonemap", "linear").strip_edges().to_lower()
+		mapper = mapper.trim_prefix("\"").trim_suffix("\"")
+		if mappers.has(mapper):
+			env.tonemap_mode = mappers[mapper]
+			print("[Atmosphere] !! debug_tonemap=%s -- NOT the game's tone mapper; a measurement." % mapper)
+		else:
+			push_warning("[Atmosphere] debug_tonemap=%s unknown (linear, reinhard, filmic, aces, agx)" % mapper)
+	if ClientConfig.has_key("debug_tonemap_exposure"):
+		env.tonemap_exposure = ClientConfig.get_float("debug_tonemap_exposure", 1.0)
+		print("[Atmosphere] !! debug_tonemap_exposure=%s -- a measurement." % env.tonemap_exposure)
+	if ClientConfig.has_key("debug_tonemap_white"):
+		env.tonemap_white = ClientConfig.get_float("debug_tonemap_white", 1.0)
+		print("[Atmosphere] !! debug_tonemap_white=%s -- a measurement." % env.tonemap_white)
+	# SDFGI expects a still world near the origin; ours spins every 4 s at ~3e10 m. This switch exists
+	# to SEE how it behaves here, not because it is expected to work.
+	if ClientConfig.get_bool("debug_sdfgi", false):
+		env.sdfgi_cascades = clampi(ClientConfig.get_int("debug_sdfgi_cascades", 4), 1, 8)
+		# debug_sdfgi_delay_s: switch it on that long after the Environment is built, to tell a freeze caused
+		# by SDFGI itself from one caused by starting it while the first ground is being built.
+		var delay := ClientConfig.get_float("debug_sdfgi_delay_s", 0.0)
+		if delay > 0.0:
+			get_tree().create_timer(delay).timeout.connect(func() -> void:
+				env.sdfgi_enabled = true
+				print("[Atmosphere] !! SDFGI switched on now (debug_sdfgi_delay_s=%s)" % delay))
+		else:
+			env.sdfgi_enabled = true
+		print("[Atmosphere] !! debug_sdfgi=true (%d cascades, delay %s s) -- a measurement." % [env.sdfgi_cascades, delay])
 
 
 ## The transmittance table's render target. Half float: a transmittance through the dust storm at the
@@ -210,15 +332,17 @@ func _refresh_transmittance_lut(values: Dictionary, profile: AtmosphereProfile) 
 	var lut_values := {}
 	for key in LUT_KEYS:
 		lut_values[key] = values[key]
-	var key := var_to_str(lut_values)
-	if key == _lut_key:
+	# Compared as values (a Dictionary compares its contents): var_to_str of the table's inputs, every
+	# frame, only to find them unchanged.
+	if lut_values == _lut_key:
 		return
-	_lut_key = key
+	_lut_key = lut_values
 	for param in lut_values:
 		_lut_material.set_shader_parameter(param, lut_values[param])
 	_lut_material.set_shader_parameter("planet_center", Vector3.ZERO)
 	_lut_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	if not debug_pretend_lowlands:
+	# The CPU twin knows the profile's own slab only, not the thin dust over the sea that replaces it.
+	if not debug_pretend_lowlands and not dust_sea.is_on():
 		_check_transmittance_lut.call_deferred(profile)
 
 
@@ -275,11 +399,20 @@ func _apply_quality() -> void:
 	var steps : Vector2i = GraphicsOptions.ATMOSPHERE_STEPS[SettingsManager.render.effective("atmosphere_quality")]
 	view_steps = maxi(1, ClientConfig.get_int("debug_atmo_view_steps", steps.x))
 	light_steps = maxi(1, ClientConfig.get_int("debug_atmo_light_steps", steps.y))
+	# The wind's dust layer: as many steps as the sky's view march, 8 to 20; 8 and fewer far steps on the
+	# Low dust setting.
+	var low_dust: bool = wind_dust_level() == 1
+	set_dust_param(&"dust_steps", 8 if low_dust else clampi(view_steps, 8, 20))
+	set_dust_param(&"dust_far_steps", 5 if low_dust else 10)
 
 
 func _on_render_changed(keys: PackedStringArray) -> void:
 	if "atmosphere_quality" in keys:
 		_apply_quality()
+	if "wind_dust" in keys:
+		_apply_quality()
+		if not wind_dust_on():
+			_clear_wind_dust()
 
 
 ## The eye. Set on the WORLD alongside the Environment, so every camera in it adapts together —
@@ -302,7 +435,10 @@ func _build_aerial_quad() -> void:
 	if player.camera == null:
 		return
 	_aerial_material = ShaderMaterial.new()
+	_sent.clear()  # a new material: every uniform sent again
+	_dust_sent.clear()
 	_aerial_material.shader = load("res://scenes/_universe/environment/aerial_perspective.gdshader")
+	_aerial_material.set_shader_parameter("open_sky", 1.0 - _underground)  # rebuilt down a mine: still none
 	# Composite BEFORE the other transparent objects, not after.
 	#
 	# This pass rewrites each pixel from a copy of the screen, and that copy is taken when the pass
@@ -333,7 +469,153 @@ func _build_aerial_quad() -> void:
 	player.camera.add_child(_aerial_quad)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	var perf: int = ClientPerf.scope_begin()
+	_update_atmosphere(delta)
+	_share_air_values()
+	ClientPerf.scope_end("atmosphere", perf)  # its parts: dust, atmo:sea, atmo:profile, atmo:overcast
+
+
+## The renderer of the local player, the one share_air copies from (null on a server, in the menu).
+static var _current: AtmosphereRenderer = null
+## The materials of the transparent effects that composite the air themselves (air_between.gdshaderinc).
+static var _air_users: Array[WeakRef] = []
+## Materials just handed to share_air, to be sent every value on the next frame (on the main thread: a hair
+## material may be made on a worker).
+static var _air_new: Array[WeakRef] = []
+static var _air_lock := Mutex.new()
+## client.ini `debug_no_air_haze=true`: no effect gets the air (share_air does nothing), to measure what it costs
+## (A/B). Left unset, the effects' air_between finds no dust and no table and returns at once.
+static var _air_off: bool = ClientConfig.get_bool("debug_no_air_haze", false)
+## client.ini `debug_air_haze_ab=<s>`: the effects' air turned on and off every that many seconds, each switch
+## printed, to read its cost in the [CPerf] windows on one spot (0: always on). Relaunches move the dust wall.
+static var _air_ab_s: float = ClientConfig.get_float("debug_air_haze_ab", 0.0)
+var _air_ab_on: bool = true
+## Per user material (instance id): the names of the aerial pass's uniforms its shader declares too.
+static var _air_names: Dictionary = {}
+## The aerial pass's uniform values last copied, to send only what changed since.
+var _air_sent: Dictionary = {}
+## Uniforms an effect keeps its own value of instead of the pass's, for the rare effect past the table's reach
+## (AERIAL_LUT_DISTANCE_M), which marches the wind's dust itself (nearer, it reads the table's dust bands): fewer
+## steps (they draw the fine streaks, and over a soft volume none shows), and no buildings' masks (they keep a
+## room clear, and no effect is a room). Marched at every pixel of a wall filling the screen, the dust cost ~4 ms
+## of GPU at 3440x1440 (2026-12-01); read from the table, nothing measurable.
+const AIR_OWN := {"dust_steps": 6, "dust_far_steps": 4, "dust_mask_count": 0}
+
+
+## Have [param material] (a transparent effect's, its shader including air_between.gdshaderinc) receive the
+## aerial pass's uniforms every frame from now on: the air, the wind's dust, the table. A transparent effect
+## writes no depth, so the pass laid its haze over the ground behind it and none over it: the volcano's
+## smoke, the dust walls, hair showed crisp and bright through a storm. Once per material is enough (again
+## is harmless); a freed material drops out by itself. Safe from a worker thread.
+static func share_air(material: ShaderMaterial) -> void:
+	if material == null or _air_off:
+		return
+	_air_lock.lock()
+	var known: bool = false
+	for ref: WeakRef in _air_users + _air_new:
+		if ref.get_ref() == material:
+			known = true
+			break
+	if not known:
+		_air_new.append(weakref(material))
+	_air_lock.unlock()
+
+
+## Copy the aerial pass's uniforms that changed this frame to every material in share_air, and all of them
+## to the ones that just joined.
+func _share_air_values() -> void:
+	_current = self
+	if _aerial_material == null:
+		return
+	_air_lock.lock()
+	var joined: Array[WeakRef] = _air_new
+	_air_new = []
+	_air_lock.unlock()
+	for ref: WeakRef in joined:
+		var material := ref.get_ref() as ShaderMaterial
+		if material != null:
+			_send_air_to(material, true)
+			_air_users.append(ref)
+	if _air_users.is_empty():
+		return
+	var changed: Dictionary = {}
+	if _air_ab_s > 0.0:
+		var on: bool = int(Time.get_ticks_msec() / (_air_ab_s * 1000.0)) % 2 == 0
+		if on != _air_ab_on:
+			_air_ab_on = on
+			changed["air_between_on"] = on
+			print("[Atmosphere] air haze A/B: %s" % ("ON" if on else "OFF"))
+	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
+		var name: String = uniform["name"]
+		if AIR_OWN.has(name):
+			continue  # the effects' own (sent once, _send_air_to)
+		var value: Variant = _aerial_material.get_shader_parameter(name)
+		if value == null:
+			continue  # never set (a screen or depth texture, a default): the user keeps its own
+		if not (value is Object or value is Array) and _air_sent.has(name) \
+				and typeof(_air_sent[name]) == typeof(value) and _air_sent[name] == value:
+			continue
+		_air_sent[name] = value
+		changed[name] = value
+	var alive: Array[WeakRef] = []
+	for ref: WeakRef in _air_users:
+		var material := ref.get_ref() as ShaderMaterial
+		if material == null:
+			continue
+		alive.append(ref)
+		for name: String in _air_names_of(material):
+			if changed.has(name):
+				material.set_shader_parameter(name, changed[name])
+	_air_users = alive
+
+
+## Send [param material] the aerial pass's values it declares: all of them ([param everything]) when it
+## has just joined, the rest of the time only the changed ones (_share_air_values).
+func _send_air_to(material: ShaderMaterial, everything: bool) -> void:
+	if _aerial_material == null or not everything:
+		return
+	for name: String in _air_names_of(material):
+		var value: Variant = AIR_OWN[name] if AIR_OWN.has(name) else _aerial_material.get_shader_parameter(name)
+		if value != null:
+			material.set_shader_parameter(name, value)
+
+
+## The aerial pass's uniforms [param material]'s shader declares too, worked out once per material.
+func _air_names_of(material: ShaderMaterial) -> PackedStringArray:
+	var key: int = material.get_instance_id()
+	if _air_names.has(key):
+		return _air_names[key]
+	var theirs: Dictionary = {}
+	if material.shader != null:
+		for uniform: Dictionary in material.shader.get_shader_uniform_list():
+			theirs[uniform["name"]] = true
+	var names := PackedStringArray()
+	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
+		if theirs.has(uniform["name"]):
+			names.append(uniform["name"])
+	_air_names[key] = names
+	return names
+
+
+## dust_light_here of the local player's renderer, or a clear day's (no renderer: a server, the menu).
+static func dust_light_now() -> Dictionary:
+	if is_instance_valid(_current):
+		return _current.dust_light_here()
+	return {"beam": 1.0, "overcast": 0.0, "hue": Vector3.ONE}
+
+
+## How the sun and the sky reach the eye's surroundings through the storm's and the walls' dust, for an effect
+## that lights itself (the volcano's smoke): "beam" the share of the direct sunlight left (1 in clear air),
+## "overcast" how far the light has turned to the dust's diffuse glow (0 clear .. 1 all of it) and "hue" its
+## colour (brightest channel 1).
+func dust_light_here() -> Dictionary:
+	var sin_e: float = sun.star_direction.dot(sun.stable_up()) if is_instance_valid(sun) else 1.0
+	var tau: float = storm_tau_above + (wall_light.x if wall_light != DustLight.NO_WALLS else 0.0)
+	return {"beam": exp(-tau / maxf(sin_e, 0.02)), "overcast": _overcast_share, "hue": _storm_hue}
+
+
+func _update_atmosphere(_delta: float) -> void:
 	if not is_instance_valid(player) or player.camera == null or not is_instance_valid(sun):
 		return
 	if _sky_material == null:
@@ -341,12 +623,93 @@ func _process(_delta: float) -> void:
 	var star_direction: Vector3 = sun.star_direction
 	if star_direction == Vector3.ZERO:
 		return  # the sun has not found the star yet; leave last frame's sky rather than flash black
+	_update_wind_dust(_delta)
 	var profile: AtmosphereProfile = current_profile()
 	_show_star_mesh(profile == null)
+	storm_tau_above = DustLight.glide_tau(storm_tau_above, _storm_tau_target, _delta)
+	for k in 4:
+		wall_light[k] = DustLight.glide_tau(wall_light[k], _wall_light_target[k], _delta)
+	if wall_light.is_equal_approx(_wall_light_target):
+		# Landed: once the walls are gone the light is left exactly as it was without them.
+		wall_light = _wall_light_target
 	if profile == null:
+		# No air, no weather: the last planet's storm must not greet the next one.
+		set_storm(0.0, Vector3.ONE)
+		storm_tau_above = 0.0
+		set_walls(DustLight.NO_WALLS)
+		wall_light = DustLight.NO_WALLS
+		dust_sea.off(self)
+		_push_overcast()
 		_push_airless(star_direction)
 		return
+	var tok: int = ClientPerf.scope_begin()
+	dust_sea.animate(self, current_body(), player.camera, _delta)
+	ClientPerf.scope_end("atmo:sea", tok)
+	tok = ClientPerf.scope_begin()
 	_push_profile(profile, star_direction)
+	ClientPerf.scope_end("atmo:profile", tok)
+	tok = ClientPerf.scope_begin()
+	_push_overcast()
+	ClientPerf.scope_end("atmo:overcast", tok)
+
+
+## Under the dust sea the world is lit by its overcast, not by the sky dome: the dome is the profile's
+## single scattering (a dark brown sky under the sea), and the sea that hides it from the eye is drawn by
+## the aerial pass, which the engine's ambient never sees. The overcast (DustSea.overcast: the light the
+## sea lets through, all of it diffuse) takes the ambient over as the dust above the eye thickens. A storm's
+## dust over the eye (storm_tau_above: a dust wall passing) is laid over both (DustLight.through_storm).
+func _push_overcast() -> void:
+	var env: Environment = player.get_world_3d().environment if is_instance_valid(player) else null
+	if env == null:
+		return
+	var share: float = 0.0
+	var profile: AtmosphereProfile = current_profile()
+	if profile != null and is_instance_valid(sun):
+		var altitude: float = altitude_above_sphere()
+		var sin_e: float = sun.star_direction.dot(sun.stable_up())
+		var air: Color = profile.transmittance_to_star(altitude, sin_e, 0.0)
+		var colour: Vector3 = Vector3.ZERO
+		if dust_sea.is_on():
+			share = dust_sea.under_share(altitude)
+			if share > 0.0:
+				var sea: Color = dust_sea.overcast(altitude, sin_e,
+						DustLight.free_beam(DustSea.light_colour(profile.star_color), sun.sun_energy, air))
+				colour = Vector3(sea.r, sea.g, sea.b)
+		if storm_tau_above > 0.0:
+			# The beam that reaches the storm: the star through the air and the veil (or the sea) over the eye.
+			var beam: Vector3 = DustLight.free_beam(profile.star_color, sun.sun_energy, air) \
+					* exp(-veil_tau_above() / maxf(sin_e, 0.02)) * _storm_hue
+			var lit: Array = DustLight.through_storm(colour, share, beam, sin_e, storm_tau_above)
+			colour = lit[0]
+			share = lit[1]
+		if wall_light != DustLight.NO_WALLS:
+			# The walls near the eye: the sky they cover let through as their dust lets diffuse light through, and
+			# the sun's light they scattered from the beam that reaches them (through the storm's column too).
+			var reaching: Vector3 = DustLight.free_beam(profile.star_color, sun.sun_energy, air) * _storm_hue \
+					* exp(-(veil_tau_above() + storm_tau_above) / maxf(sin_e, 0.02))
+			var walled: Array = DustLight.dimmed_ambient(colour, share, reaching * (maxf(sin_e, 0.0) * wall_light.z),
+					wall_light.y)
+			colour = walled[0]
+			share = walled[1]
+		if share > 0.0:
+			# The engine takes an Environment's colours as sRGB: handed back so it gets the linear light
+			# the shader lights the sea with.
+			env.ambient_light_color = Color(colour.x, colour.y, colour.z).linear_to_srgb()
+	env.ambient_light_sky_contribution = 1.0 - share
+	_overcast_share = share
+
+
+## The storm's dust over the eye as the weather reads it now ([param tau], DustSea.storm_light_tau) and the
+## hue of its light ([param hue], WeatherSky.dust_hue): glided to every frame (storm_tau_above).
+func set_storm(tau: float, hue: Vector3) -> void:
+	_storm_tau_target = maxf(tau, 0.0)
+	_storm_hue = hue
+
+
+## The dust walls' light as the weather reads it now ([param light], DustLight.wall_light): glided to every
+## frame (wall_light). Their diffuse light takes the storm's hue (set_storm).
+func set_walls(light: Vector4) -> void:
+	_wall_light_target = light
 
 
 ## Hand the star's disc to whichever of the two things that draw it is right here.
@@ -373,6 +736,101 @@ func _show_star_mesh(shown: bool) -> void:
 ## mesh hidden for whatever comes next.
 func _exit_tree() -> void:
 	_show_star_mesh(true)
+	if RenderingServer.frame_pre_draw.is_connected(_aim_aerial_lut):
+		RenderingServer.frame_pre_draw.disconnect(_aim_aerial_lut)
+
+
+## Back in the tree: the table follows the camera again.
+##
+## This node hangs on the player, and the player is taken out of the tree and put back each time it
+## changes frame -- into a vehicle, out of it, onto another body. _exit_tree lets go of the table's
+## aim, and nothing took it back: from the first ride on, the table stayed aimed where the camera
+## looked at that moment. Level, it was about right (the air only depends on a ray's height over the
+## horizon); looking up, the cells at the bottom of the view still held rays diving into Sandbox's veil,
+## and the far relief there went black (reported 2026-11-14; measured: the same table, to the third
+## decimal, at 42 degrees over the horizon and at 3).
+func _enter_tree() -> void:
+	_follow_camera()
+
+
+## Aim the table before each frame is drawn, once it exists (_build_aerial_lut) and while in the tree.
+func _follow_camera() -> void:
+	if _aerial_lut_material != null and not RenderingServer.frame_pre_draw.is_connected(_aim_aerial_lut):
+		RenderingServer.frame_pre_draw.connect(_aim_aerial_lut)
+
+
+## The aerial pass's table (see AERIAL_LUT_TILES), filled every frame just before it is drawn.
+func _build_aerial_lut() -> void:
+	if _aerial_material == null:
+		return
+	# Four bands: the air (light, transmittance), then the air with the wind's dust (aerial_perspective_lut).
+	var size := Vector2i(AERIAL_LUT_TILES.x * AERIAL_LUT_SLICES, AERIAL_LUT_TILES.y * 4)
+	_aerial_lut_viewport = SubViewport.new()
+	_aerial_lut_viewport.name = "AerialLut"
+	_aerial_lut_viewport.size = size
+	_aerial_lut_viewport.use_hdr_2d = true
+	_aerial_lut_viewport.disable_3d = true
+	_aerial_lut_viewport.transparent_bg = false
+	# Every frame: the grid is the camera's, and the camera turns. 36 864 marches, a few hundredths of the
+	# two million the pass made per pixel.
+	_aerial_lut_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_aerial_lut_material = ShaderMaterial.new()
+	_aerial_lut_material.shader = load("res://scenes/_universe/environment/aerial_perspective_lut.gdshader")
+	var fill := ColorRect.new()
+	fill.size = size
+	fill.material = _aerial_lut_material
+	_aerial_lut_viewport.add_child(fill)
+	add_child(_aerial_lut_viewport)
+	for material: ShaderMaterial in [_aerial_lut_material, _aerial_material]:
+		material.set_shader_parameter("lut_tiles", AERIAL_LUT_TILES)
+		material.set_shader_parameter("lut_slices", AERIAL_LUT_SLICES)
+		material.set_shader_parameter("aerial_lut_distance", AERIAL_LUT_DISTANCE_M)
+	if _lut_viewport != null:
+		_aerial_lut_material.set_shader_parameter("transmittance_lut", _lut_viewport.get_texture())
+	_aerial_material.set_shader_parameter("aerial_lut", _aerial_lut_viewport.get_texture())
+	# The wind's dust sent before the table was made: replayed to its dust bands (set_dust_param: masks and lamps
+	# left out; lamps replayed here stayed in the table where they were, frozen, never sent again).
+	for param: StringName in _dust_sent:
+		if not String(param).begins_with("dust_mask") and not String(param).begins_with("dust_light"):
+			_aerial_lut_material.set_shader_parameter(param, _dust_sent[param])
+	_follow_camera()
+
+
+## The table on the camera as it is drawn this frame: after everything that moved it.
+func _aim_aerial_lut() -> void:
+	if _aerial_lut_material == null or not is_instance_valid(player) or player.camera == null:
+		return
+	if XRMode.is_active():
+		_aim_aerial_lut_for_both_eyes()
+		return
+	var projection: Projection = player.camera.get_camera_projection()
+	_aerial_lut_material.set_shader_parameter("lut_tan", Vector2(1.0 / projection.x.x, 1.0 / projection.y.y))
+	_aerial_lut_material.set_shader_parameter("lut_view_basis", player.camera.global_basis)
+
+
+## VR: the table on the head, wide enough for both eyes' frustums (each is off-centre, the outer side the
+## wider), and the aerial pass told to read it by direction (aerial_perspective.gdshader).
+func _aim_aerial_lut_for_both_eyes() -> void:
+	var xr: XRInterface = XRMode.interface()
+	var size: Vector2 = xr.get_render_target_size()
+	var aspect: float = size.x / maxf(size.y, 1.0)
+	var cam: Camera3D = player.camera
+	var tan_half := Vector2.ZERO
+	for view in xr.get_view_count():
+		var eye: Projection = xr.get_projection_for_view(view, aspect, cam.near, cam.far)
+		# NDC x = x.x * slope - z.x: the slopes the eye sees run from (-1 + z.x) / x.x to (1 + z.x) / x.x.
+		tan_half.x = maxf(tan_half.x, (1.0 + absf(eye.z.x)) / eye.x.x)
+		tan_half.y = maxf(tan_half.y, (1.0 + absf(eye.z.y)) / eye.y.y)
+	for material: ShaderMaterial in [_aerial_lut_material, _aerial_material]:
+		material.set_shader_parameter("lut_tan", tan_half)
+		material.set_shader_parameter("lut_view_basis", cam.global_basis)
+	_aerial_material.set_shader_parameter("lut_by_direction", true)
+
+
+## The aerial pass reads its table (true), or marches every pixel (false: the reference, the bench's A/B).
+func set_aerial_lut_enabled(on: bool) -> void:
+	if _aerial_material != null and _aerial_lut_material != null:
+		_aerial_material.set_shader_parameter("aerial_lut_distance", AERIAL_LUT_DISTANCE_M if on else 0.0)
 
 
 ## The body whose sky the player sees, or null in open space: the body they BELONG to (Planet.of),
@@ -395,6 +853,128 @@ func current_profile() -> AtmosphereProfile:
 	if profile == null or not profile.has_atmosphere():
 		return null
 	return profile
+
+
+## The wind's dust near the ground (WeatherSky), before the profile: an airless body has no weather,
+## and the layer then goes out instead of keeping the last planet's.
+func _update_wind_dust(delta: float) -> void:
+	if not wind_dust_on():
+		# The layer is neither laid nor drawn, but the storm's dust over the eye still dims the light: the
+		# weather is read (set_storm), nothing more.
+		var under: Planet = current_body()
+		if under != null:
+			_weather_sky.update(self, under, player.global_position)
+		return
+	if weather_masks == null:
+		weather_masks = WeatherMasks.new(player)
+		add_child(weather_masks)
+		_dust_lights = DustLights.new(self)
+		add_child(_dust_lights)
+	var body: Planet = current_body()
+	if body == null:
+		return
+	var perf: int = ClientPerf.scope_begin()
+	var t0: int = Time.get_ticks_usec()
+	var tu: int = ClientPerf.scope_begin()
+	_weather_sky.update(self, body, player.global_position)
+	ClientPerf.scope_end("dust:update", tu)
+	var t1: int = Time.get_ticks_usec()
+	_weather_sky.animate_dust(self, body, player.camera, delta)
+	ClientPerf.scope_end("dust", perf)
+	if _dust_cost != null:
+		_probe_dust_cost(t1 - t0, Time.get_ticks_usec() - t1, delta)
+
+
+## The dust's cost to the log (client.ini debug_dust_probe, DustCostProbe).
+func _probe_dust_cost(update_us: int, frame_us: int, delta: float) -> void:
+	var param := func(key: String) -> Variant:
+		return _aerial_material.get_shader_parameter(key) if _aerial_material != null else null
+	var layer: Dictionary = {"near": param.call("dust_density"), "near_steps": param.call("dust_steps"),
+		"far": param.call("dust_far_density"), "far_steps": param.call("dust_far_steps"),
+		"lamps": param.call("dust_light_count"), "setting": wind_dust_level()}
+	var gpu_ms: float = RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	var line: String = _dust_cost.frame(update_us, frame_us, _weather_sky.grids(), gpu_ms, delta, layer)
+	if not line.is_empty():
+		print(line)
+
+
+## Graphics > Wind-blown dust: 0 off (the layer neither read, laid nor drawn), 1 low, 2 high.
+func wind_dust_level() -> int:
+	var value: Variant = SettingsManager.render.effective("wind_dust")
+	return int(value) if value != null else 2
+
+
+func wind_dust_on() -> bool:
+	return wind_dust_level() > 0
+
+
+## The dust layer gone at once (switched off in the Graphics page): no density, no lamp, near or far.
+func _clear_wind_dust() -> void:
+	set_dust_param(&"dust_density", 0.0)
+	set_dust_param(&"dust_far_density", 0.0)
+	set_dust_param(&"dust_light_count", 0)
+	_weather_sky = WeatherSky.new()
+
+
+## The render lab (RenderLab, Alt+G) and the dust sea's probe (DustSeaProbe, Alt+J).
+func _unhandled_input(event: InputEvent) -> void:
+	if RenderLabScript.enabled() and InputMap.has_action(RenderLabScript.ACTION) \
+			and event.is_action_pressed(RenderLabScript.ACTION, false, true):
+		get_viewport().set_input_as_handled()
+		_toggle_render_lab()
+		return
+	if _aerial_material == null or not DustSeaProbe.enabled() or not InputMap.has_action(DustSeaProbe.ACTION):
+		return
+	if event.is_action_pressed(DustSeaProbe.ACTION, false, true):
+		get_viewport().set_input_as_handled()
+		DustSeaProbe.run(self)
+
+
+## Open or close the render lab; built on its first opening, so it reads the Environment as it is then.
+func _toggle_render_lab() -> void:
+	if _render_lab == null:
+		_render_lab = RenderLabScript.create(self, sun)
+		add_child(_render_lab)
+	RenderLabScript.open = not RenderLabScript.open
+	print("[RenderLab] %s" % ("open: hold AltGr to use the mouse" if RenderLabScript.open else "closed"))
+
+
+## A uniform of the aerial pass as it holds it now (null without the pass), for the probe.
+func aerial_param(param: String) -> Variant:
+	return _aerial_material.get_shader_parameter(param) if _aerial_material != null else null
+
+
+## Set a uniform of the wind's dust layer (aerial_perspective.gdshader: dust_*), WeatherSky's hand.
+func set_dust_param(param: StringName, value: Variant) -> void:
+	if _aerial_material == null:
+		return
+	# Unchanged since it was last sent: not sent again (a texture or an array is always sent: compared by
+	# reference it would look the same while the grid it describes was refilled).
+	if not (value is Object or value is Array) and _dust_sent.has(param) \
+			and typeof(_dust_sent[param]) == typeof(value) and _dust_sent[param] == value:
+		return
+	_dust_sent[param] = value
+	_aerial_material.set_shader_parameter(param, value)
+	# The table's dust bands too (what the transparent effects read), but not the buildings' masks: they keep a
+	# room clear, and no effect is a room (the table's dust_mask_count stays 0). Nor the lamps: a beam a few
+	# metres from the eye is far finer than the table's cells, and a cell over the horizon lit the volcano's
+	# smoke 40 km away with it. The effects take no beams at all (air_between, dust_march_lamps).
+	if _aerial_lut_material != null and not String(param).begins_with("dust_mask") \
+			and not String(param).begins_with("dust_light"):
+		_aerial_lut_material.set_shader_parameter(param, value)
+
+
+## The profile's veil over the eye as a vertical optical depth (0 without a slab, or over it): what dims
+## the star's beam before the wind's dust is lit by it (DustLight).
+func veil_tau_above() -> float:
+	if dust_sea.is_on():
+		return dust_sea.tau_above(altitude_above_sphere())
+	var profile := current_profile()
+	if profile == null or profile.haze_top <= profile.haze_bottom:
+		return 0.0
+	var beta: float = profile.mie_beta.length() / sqrt(3.0)
+	var h: float = altitude_above_sphere() - _haze_lift()
+	return beta * clampf(profile.haze_top - h, 0.0, profile.haze_top - profile.haze_bottom)
 
 
 ## Height of the player above the body's REFERENCE SPHERE, which is the altitude the density profiles
@@ -422,10 +1002,23 @@ func transmittance_at(sin_elevation: float) -> Color:
 	var profile := current_profile()
 	if profile == null:
 		return Color.WHITE
+	# A storm's dust over the eye (a dust wall passing over): Beer's law along the slant, grey (grains far
+	# larger than the wavelength); what it scatters comes back as the ambient (_push_overcast). The dust walls'
+	# part is traced along the sun's ray (wall_light.x, as a vertical depth: exact for the sun; a moon, at night
+	# when no wall runs, is dimmed as if it stood where the sun is).
+	var storm_tau: float = storm_tau_above + wall_light.x
+	var storm: float = exp(-storm_tau / maxf(sin_elevation, 0.02)) if storm_tau > 0.0 else 1.0
+	# Under the dust sea: the air alone, then the sea and the thin dust over the eye (DustSea): a basin
+	# gets none of the beam straight, its light is the overcast's.
+	if dust_sea.is_on():
+		var altitude: float = altitude_above_sphere()
+		var dust: float = exp(-dust_sea.tau_above(altitude) / maxf(sin_elevation, 0.02)) * storm
+		return profile.transmittance_to_star(altitude, sin_elevation, 0.0) * Color(dust, dust, dust, 1.0)
 	# The debug lift has to reach the LIGHT too, or the veil rises over your head while the star keeps
 	# shining at full plateau strength. Raising the ceiling for the shader and lowering the observer
 	# for the integral both mean the same thing: 3500 m of corundum overhead.
-	return profile.transmittance_to_star(altitude_above_sphere() - _haze_lift(), sin_elevation)
+	return profile.transmittance_to_star(altitude_above_sphere() - _haze_lift(), sin_elevation) \
+			* Color(storm, storm, storm, 1.0)
 
 
 ## Vector from the camera to the centre of the body the profile describes, or ZERO when it cannot be
@@ -442,35 +1035,68 @@ func _planet_center_relative() -> Vector3:
 ## Push one body's constants into both shaders. Every value comes from the profile; nothing is
 ## invented here.
 func _push_profile(profile: AtmosphereProfile, star_direction: Vector3) -> void:
-	var values := {
+	# The air's own constants come from GameLook (shared with the Asset TurnTable); what depends on the eye,
+	# the star and the settings is added here.
+	var values := GameLook.sky_uniforms(profile)
+	values.merge({
 		"planet_center": _planet_center_relative(),
-		"planet_radius": profile.planet_radius,
-		"atmosphere_top": profile.atmosphere_top,
-		"rayleigh_beta": profile.rayleigh_beta,
-		"rayleigh_scale_height": profile.rayleigh_scale_height,
-		"mie_beta": profile.mie_beta,
-		"mie_g": profile.mie_g,
-		"mie_albedo": profile.mie_albedo,
-		"haze_top": profile.haze_top + _haze_lift(),
-		"haze_bottom": profile.haze_bottom + _haze_lift(),
-		"haze_falloff": maxf(profile.haze_falloff, 1.0),
-		"mie_scale_height": maxf(profile.mie_scale_height, 1.0),
-		"absorption_beta": profile.absorption_beta,
-		"absorption_center": profile.absorption_center,
-		"absorption_width": maxf(profile.absorption_width, 1.0),
 		"to_star": star_direction,
-		"star_irradiance": profile.star_irradiance,
-		"star_color": Vector3(profile.star_color.r, profile.star_color.g, profile.star_color.b),
 		"view_steps": view_steps,
 		"light_steps": light_steps,
 		"sky_exposure": _sky_exposure(profile),
 		"use_transmittance_lut": _use_lut,
-	}
+	}, true)
+	values.merge(_haze_values(profile), true)
 	_refresh_transmittance_lut(values, profile)
+	values["sky_bounce"] = sky_bounce(profile)  # after the LUT: it changes every frame, the LUT does not need it
 	_apply(values)
 	_sky_material.set_shader_parameter("star_angular_diameter", profile.star_angular_diameter)
 	_sky_material.set_shader_parameter("star_limb_softness", star_limb_softness)
 	_sky_material.set_shader_parameter("star_brightness", star_brightness)
+	_sky_material.set_shader_parameter("star_disc_dust", star_disc_dust())
+
+
+## The light the ground under the air sends back up, as a share of the star's irradiance per channel
+## (atmosphere_common.gdshaderinc sky_bounce): over the dust sea, its albedo (DustSea.ALBEDO) x the sun's
+## height x the air's transmittance down to the sea's top. None elsewhere (the other bodies' skies are tuned
+## without it) nor under the sea (the sea hides the sky there).
+func sky_bounce(profile: AtmosphereProfile) -> Vector3:
+	if profile == null or not dust_sea.is_on() or not is_instance_valid(sun):
+		return Vector3.ZERO
+	var sin_e: float = sun.star_direction.dot(sun.stable_up())
+	if sin_e <= 0.0:
+		return Vector3.ZERO
+	var over: float = 1.0 - dust_sea.under_share(altitude_above_sphere())
+	var air: Color = profile.transmittance_to_star(DustSea.SEA_TOP_M, sin_e, 0.0)
+	return Vector3(air.r, air.g, air.b) * (DustSea.ALBEDO * sin_e * over)
+
+
+## What the dust sea over the eye leaves of the star's disc (0..1): the sky draws the disc through the air
+## alone, and the aerial pass dimming it by the sea's 1e-8 left a bright dot through 12 optical depths of
+## sea, the disc's radiance being ~1e4 times its irradiance (2026-11-26). The same column as the light's,
+## a storm's dust over the eye included (storm_tau_above: the near dust layer holds its storm share within
+## its first tens of metres, and the disc shone through a dust wall).
+func star_disc_dust() -> float:
+	if not is_instance_valid(sun):
+		return 1.0
+	var tau: float = storm_tau_above + wall_light.x + (dust_sea.tau_above(altitude_above_sphere()) if dust_sea.is_on() else 0.0)
+	if tau <= 0.0:
+		return 1.0
+	var sin_e: float = sun.star_direction.dot(sun.stable_up())
+	return exp(-tau / maxf(sin_e, 0.02))
+
+
+## The profile's slab as the shaders get it: its own (raised by debug_pretend_lowlands), or, while the dust
+## sea is drawn, the thin dust over the sea alone (DustSea.THIN_*): the sea itself is the aerial pass's
+## volume, and keeping the slab too would count the dust twice. The slab's integral is its thickness, so
+## the extinction is the thin dust's optical depth over it, in the profile's own colour.
+func _haze_values(profile: AtmosphereProfile) -> Dictionary:
+	if not dust_sea.is_on():
+		return GameLook.haze_uniforms(profile, _haze_lift())
+	var mean: float = maxf(profile.mie_beta.length() / sqrt(3.0), 1e-12)
+	return {"mie_beta": profile.mie_beta / mean * (DustSea.THIN_TAU / DustSea.THIN_M), "mie_g": DustSea.THIN_G,
+		"haze_top": DustSea.SEA_TOP_M + DustSea.THIN_M, "haze_bottom": DustSea.SEA_TOP_M,
+		"haze_falloff": DustSea.THIN_FALLOFF_M}
 
 
 ## Open space, or an airless body: zero the coefficients so scatter() returns nothing and its
@@ -486,15 +1112,23 @@ func _push_airless(star_direction: Vector3) -> void:
 		"absorption_beta": Vector3.ZERO,
 		"to_star": star_direction,
 		"star_irradiance": 0.0,
+		"sky_bounce": Vector3.ZERO,
 	})
 	_sky_material.set_shader_parameter("star_brightness", star_brightness)
+	_sky_material.set_shader_parameter("star_disc_dust", 1.0)
 
 
 func _apply(values: Dictionary) -> void:
 	for key in values:
-		_sky_material.set_shader_parameter(key, values[key])
+		var value: Variant = values[key]
+		if _sent.has(key) and typeof(_sent[key]) == typeof(value) and _sent[key] == value:
+			continue  # unchanged since the last frame: the three materials hold it already
+		_sent[key] = value
+		_sky_material.set_shader_parameter(key, value)
 		if _aerial_material != null:
-			_aerial_material.set_shader_parameter(key, values[key])
+			_aerial_material.set_shader_parameter(key, value)
+		if _aerial_lut_material != null:
+			_aerial_lut_material.set_shader_parameter(key, value)
 
 
 ## Bridge between physical radiance (W/m2/sr) and the engine's arbitrary light units.
@@ -504,9 +1138,7 @@ func _apply(values: Dictionary) -> void:
 ## star_irradiance. Deriving it rather than picking a number is what keeps the sky and the sunlit
 ## ground in the same relationship on every body, whatever its star.
 func _sky_exposure(profile: AtmosphereProfile) -> float:
-	if profile.star_irradiance <= 0.0:
-		return 0.0
-	return PI * sun.sun_energy / profile.star_irradiance * exposure_scale
+	return GameLook.sky_exposure(profile, sun.sun_energy, exposure_scale)
 
 
 ## Development switches that remove ONE contributor at a time, so whatever stays lit names its own
@@ -537,7 +1169,7 @@ func is_aerial_enabled() -> bool:
 func set_sky_reflection_enabled(on: bool) -> void:
 	var env := player.get_world_3d().environment
 	if env != null:
-		env.reflected_light_source = (Environment.REFLECTION_SOURCE_SKY if on
+		env.reflected_light_source = (Environment.REFLECTION_SOURCE_SKY if on and _underground <= 0.5
 				else Environment.REFLECTION_SOURCE_DISABLED)
 
 
@@ -547,6 +1179,22 @@ func set_sky_ambient_enabled(on: bool) -> void:
 	if env != null:
 		env.ambient_light_source = (Environment.AMBIENT_SOURCE_SKY if on
 				else Environment.AMBIENT_SOURCE_DISABLED)
+
+
+## Down a mine ([param amount] 0 open air .. 1 deep, PlayerSunLight): the sky's ambient and the light the air
+## scatters in (aerial perspective: it lit the far end of a deep shaft like daylight) fade out with it, and its
+## reflection goes past halfway (the trucks' and the lift's metal would mirror a blue sky 500 m under the ground).
+func set_underground(amount: float) -> void:
+	var was_deep := _underground > 0.5
+	_underground = clampf(amount, 0.0, 1.0)
+	var env := player.get_world_3d().environment if is_instance_valid(player) else null
+	if env == null:
+		return
+	env.ambient_light_energy = 1.0 - _underground
+	if _aerial_material != null:
+		_aerial_material.set_shader_parameter("open_sky", 1.0 - _underground)
+	if was_deep != (_underground > 0.5):
+		set_sky_reflection_enabled(_isolation != 2)
 
 
 ## Cycles which single contributor is removed: 0 none, 1 aerial, 2 reflection, 3 ambient.

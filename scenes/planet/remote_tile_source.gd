@@ -53,6 +53,12 @@ var shard_tiles: int = 4096
 ## Dernier niveau contenu dans floor.bin, annoncé par le serveur. 0 = pas de plancher
 ## servi, on retombe alors sur les tuiles isolées.
 var floor_nside_max: int = 0
+## Ce que porte le corps : "" pour l'altitude (tuiles de tile_res² échantillons), "modifiers"
+## pour un pack de modificateurs (corps <planète>.mod, blobs DSMP de taille variable, sans
+## tile_res), "lines" pour le bake des lignes découpé par région (corps <planète>.lines, même
+## conteneur, voir LineBake), "file" pour un fichier entier (le bake des lignes d'avant, voir
+## [method fetch_file]). Lu dans l'entrée de canal, écrit par publish_tiles.py.
+var dataset: String = ""
 ## La version vient-elle du manifeste de canal, ou du pointeur par corps ?
 ## Le repli n'a aucune garantie de cohérence entre client et serveur : il faut le voir.
 var from_channel: bool = false
@@ -84,6 +90,12 @@ var _links: Dictionary = {}
 ## un service injoignable les fait tourner indéfiniment. open_planet est appelé depuis le
 ## thread principal — dans l'éditeur, cela gèle l'éditeur, et un service en panne ne doit
 ## jamais empêcher d'ouvrir une scène.
+##
+## Pour une tuile (~1,4 Kio), c'est une échéance TOTALE. Pour un objet entier (plancher,
+## bake des lignes : plusieurs Mio), c'est une échéance d'INACTIVITÉ sur le corps — voir
+## [method _request]. En total, 7,9 Mio en 10 s exigeaient 6,3 Mbit/s soutenus : un
+## joueur en dessous perdait le bake des lignes sans un mot, et recalculait au démarrage
+## 14 000 franchissements en plus de trois minutes (2026-11-28).
 var request_timeout_ms: int = 10000
 
 ## Code de la dernière requête d'ouverture, gardé pour le message d'indisponibilité.
@@ -160,10 +172,20 @@ static var net_requests: int = 0
 static var _net_mutex: Mutex = Mutex.new()
 
 
+## _net_mutex, created on first use. This script is not @tool, so in the editor its static
+## initializers never run and _net_mutex stays null: every download then died on .lock() right
+## after reading its answer, the source reported the service down, and the editor fell back to
+## the coarse equirect heights. open_planet calls this on the main thread before any worker.
+static func _net_lock() -> Mutex:
+	if _net_mutex == null:
+		_net_mutex = Mutex.new()
+	return _net_mutex
+
+
 ## Une ligne lisible du volume téléchargé depuis le démarrage, ou "" si rien.
 ## Add to the process-wide counters under _net_mutex.
 static func _net_count(tiles: int, tile_bytes: int, maps: int, map_bytes: int, failed: int) -> void:
-	_net_mutex.lock()
+	_net_lock().lock()
 	net_tiles += tiles
 	net_tile_bytes += tile_bytes
 	net_maps += maps
@@ -191,7 +213,18 @@ static func human_bytes(n: int) -> String:
 	return "%.2f Mio" % (n / 1048576.0)
 
 var _present: Dictionary = {}     # "n<nside>/f<shard>" -> PackedByteArray
-var _misses: Dictionary = {}      # URL -> true, pour ne pas redemander un 404
+var _misses: Dictionary = {}      # URL -> true : un 404, définitif (voir _note_failure)
+var _retry: Dictionary = {}       # URL -> [échecs successifs, pas avant (msec)] : échec passager
+## Prochain moment où un échec de tuile peut s'écrire au journal, et ceux tus depuis le dernier.
+var _fail_log_next: int = 0
+var _fail_unlogged: int = 0
+
+## Une ligne au plus par intervalle (ms) pour les échecs de tuiles : voir _note_failure.
+const FAIL_LOG_EVERY_MS := 30000
+
+## Attente avant de redemander une tuile en échec passager (ms), par échec successif ; la
+## dernière vaut ensuite à chaque nouvel échec. Les tests la mettent à zéro.
+var retry_delays_ms: PackedInt32Array = PackedInt32Array([2000, 5000, 15000, 30000])
 
 
 ## URL de base du service de tuiles, ou "" quand le streaming est éteint.
@@ -225,7 +258,10 @@ static func configured_base_url() -> String:
 ## Null couvre les deux cas normaux : aucun service configuré, et service injoignable. Un
 ## service en panne ne doit pas empêcher de jouer — la planète retombe simplement sur son
 ## pack local, qui est le comportement d'aujourd'hui.
-static func for_planet(planet_name: String) -> RemoteTileSource:
+##
+## [param queue_floor] faux laisse le plancher à l'appelant : RemoteModifierPack le récupère
+## lui-même, de façon synchrone, et un second téléchargement concurrent serait du gâchis.
+static func for_planet(planet_name: String, queue_floor: bool = true) -> RemoteTileSource:
 	var url := configured_base_url()
 	if url == "" or planet_name == "":
 		return null
@@ -247,7 +283,7 @@ static func for_planet(planet_name: String) -> RemoteTileSource:
 	src.start()
 	# À l'approche de la planète, pas au menu : une requête, au moment où cela devient
 	# utile. Sur le fil, donc sans jamais retarder l'affichage.
-	if src.floor_nside_max > 0:
+	if src.floor_nside_max > 0 and queue_floor:
 		src._enqueue(0, 0, JOB_FLOOR)
 	print("[RemoteTileSource] '%s' version=%s tile_res=%d n%d..n%d%s%s"
 			% [planet_name, src.version, src.tile_res, src.nside_min, src.nside_max,
@@ -267,6 +303,7 @@ static func for_planet(planet_name: String) -> RemoteTileSource:
 ## Lit le pointeur de version et s'auto-configure. Rend false si le service est injoignable
 ## ou répond autre chose que le pointeur attendu.
 func open_planet(p_base_url: String, p_planet: String) -> bool:
+	_net_lock()
 	base_url = p_base_url.rstrip("/")
 	planet = p_planet
 	# Le canal d'abord : un manifeste unique fixe la version des dix-neuf corps à la fois,
@@ -289,7 +326,70 @@ func open_planet(p_base_url: String, p_planet: String) -> bool:
 	nside_max = int(d.get("nside_max", 0))
 	shard_tiles = int(d.get("shard_tiles", 4096))
 	floor_nside_max = int(d.get("floor_nside_max", 0))
-	return version != "" and tile_res > 0 and nside_max > 0
+	dataset = str(d.get("dataset", ""))
+	if dataset == "file":
+		return version != ""  # un fichier entier : ni niveaux ni tuiles
+	# Un pack de modificateurs n'a pas de tile_res : ses tuiles sont de taille variable.
+	# Un pack de lignes (LineBake) non plus : un Dictionary par région.
+	return version != "" and (tile_res > 0 or dataset == "modifiers" or dataset == "lines") \
+			and nside_max > 0
+
+
+## Objets d'une version déjà demandés et absents du service : demandés une fois par session.
+var _missing_objects: Dictionary = {}
+
+
+## Un objet entier de la version courante ([param object_name], ex. grade_profiles.pack) : le chemin
+## de sa copie dans le cache, téléchargée une fois par version — BLOQUANT, donc à n'appeler qu'au
+## démarrage d'une planète, comme on lisait le fichier embarqué. "" quand le service ne l'a pas.
+## L'objet est servi dans l'enveloppe DSTL d'une tuile : une page d'erreur mise en cache à sa place
+## est rejetée par sa magie, un objet corrompu par son CRC.
+func fetch_object(object_name: String) -> String:
+	if version == "":
+		return ""
+	var path := "%s%s/%s/%s" % [cache_root, planet, version, object_name]
+	if FileAccess.file_exists(path):
+		return path
+	if _missing_objects.has(object_name):
+		return ""
+	var url := "%s/%s/%s/%s" % [base_url, planet, version, object_name]
+	var res: Array = _request(url, true)
+	var code := int(res[0])
+	var payload := decode_envelope(res[1]) if code == 200 else PackedByteArray()
+	if payload.is_empty() or not AtomicFile.write_buffer(path, payload):
+		_missing_objects[object_name] = true
+		# Le corps est publié (open_planet l'a trouvé) : un objet qui n'arrive pas est une
+		# panne à voir, pas un cas normal. Une fois par objet et par session.
+		var why := "délai d'inactivité de %d ms dépassé, ou connexion coupée" % request_timeout_ms \
+				if code == 0 else ("objet invalide (enveloppe ou CRC)" if code == 200
+				else "réponse HTTP %d" % code)
+		if code == 200 and not payload.is_empty():
+			why = "écriture impossible dans %s" % path
+		push_warning("[RemoteTileSource] '%s' : %s non reçu — %s ; %s reçus en %d ms (%s)"
+				% [planet, object_name, why, human_bytes(int(res[2])), int(res[3]), url])
+		return ""
+	return path
+
+
+## Fichier [param object_name] du corps [param body] (ex. "tarsis_3.lines", publié par
+## publish_tiles.py en mode fichier) : chemin de sa copie en cache, "" sans service ou sans ce
+## corps. Bloquant au premier appel d'une version ; aucun fil de téléchargement n'est démarré, et
+## les versions précédentes du corps sont purgées.
+static func fetch_file(body: String, object_name: String) -> String:
+	var url := configured_base_url()
+	if url == "" or body == "":
+		return ""
+	var src := RemoteTileSource.new()
+	if not src.open_planet(url, body):
+		# Le cas normal d'un corps sans fichier publié (une lune sans ligne) : pas d'alerte.
+		return ""
+	if src.dataset != "file":
+		push_warning("[RemoteTileSource] '%s' est servi comme jeu « %s », pas comme fichier : "
+				% [body, src.dataset] + "%s ignoré (client et service de versions différentes ?)"
+				% object_name)
+		return ""
+	src.purge_other_versions()
+	return src.fetch_object(object_name)
 
 
 ## Répertoire d'un shard, côté service.
@@ -445,31 +545,90 @@ func fetch_now(nside: int, ipix: int) -> bool:
 		if lru != null:
 			lru.touch(nside, tile_cache_path(nside, ipix))
 		return true
-	if not has_tile(nside, ipix):
+	if _quit or not has_tile(nside, ipix):
 		return false
 	var url := tile_url(nside, ipix)
-	_mutex.lock()
-	var missed: bool = _misses.has(url)
-	_mutex.unlock()
-	if missed:
+	if not _may_ask(url):
 		return false
 	var res: Array = _request(url)
-	if res[0] != 200 or decode_envelope(res[1]).is_empty():
-		# Un 404 ici est une incohérence : la carte de présence l'annonçait. On le retient
-		# pour ne pas boucler dessus, et il ressortira dans les compteurs. De même pour une
-		# tuile corrompue.
-		_mutex.lock()
-		_misses[url] = true
-		_mutex.unlock()
+	var code := int(res[0])
+	if code != 200 or decode_envelope(res[1]).is_empty():
+		_note_failure(url, code, res)
 		_net_count(0, 0, 0, 0, 1)
 		return false
 	_net_count(1, (res[1] as PackedByteArray).size(), 0, 0, 0)
+	_mutex.lock()
+	_retry.erase(url)
+	_mutex.unlock()
 	var path := tile_cache_path(nside, ipix)
 	if not AtomicFile.write_buffer(path, res[1]):
 		return false
 	if lru != null:
 		lru.admit(nside, path)
 	return true
+
+
+## Peut-on demander [param url] maintenant ? Non pour une tuile absente du service (404), ni
+## pour une tuile en échec passager tant que son délai d'attente court.
+func _may_ask(url: String) -> bool:
+	_mutex.lock()
+	var ok: bool = not _misses.has(url) \
+			and Time.get_ticks_msec() >= int((_retry.get(url, [0, 0]) as Array)[1])
+	_mutex.unlock()
+	return ok
+
+
+## Retient l'échec de la tuile [param url] ([param res] : la réponse de _request).
+##
+## Seul un 404 est définitif : la tuile n'est pas sur le service, la redemander ne servirait à
+## rien (c'est une incohérence, la carte de présence l'annonçait). Tout le reste est passager
+## — délai dépassé, connexion coupée, réponse 5xx, transfert tronqué qui ne passe pas le CRC —
+## et la tuile se redemande après [member retry_delays_ms]. Toutes étaient abandonnées pour la
+## session : le chunk qui l'attendait restait différé sans fin, sans un mot dans le journal, et
+## le joueur arrivé en vaisseau à la raffinerie de tarsis_3 n'avait pas de sol — rendu par un
+## retour au menu, qui recrée la source (2026-11-28).
+##
+## Un message au plus toutes les [constant FAIL_LOG_EVERY_MS] : une coupure fait échouer des
+## centaines de tuiles d'un coup, et chaque ligne de journal coûte (pont OTel).
+func _note_failure(url: String, code: int, res: Array) -> void:
+	var now := Time.get_ticks_msec()
+	var final := code == 404
+	var tries := 0
+	var wait := 0
+	_mutex.lock()
+	if final:
+		_misses[url] = true
+		_retry.erase(url)
+	else:
+		tries = int((_retry.get(url, [0, 0]) as Array)[0]) + 1
+		if not retry_delays_ms.is_empty():
+			wait = retry_delays_ms[mini(tries, retry_delays_ms.size()) - 1]
+		_retry[url] = [tries, now + wait]
+	var say := now >= _fail_log_next
+	var others := _fail_unlogged
+	if say:
+		_fail_log_next = now + FAIL_LOG_EVERY_MS
+		_fail_unlogged = 0
+	else:
+		_fail_unlogged += 1
+	_mutex.unlock()
+	if not say:
+		return
+	var what := "abandonnée : absente du service malgré sa carte de présence" if final \
+			else "redemandée dans %.0f s (échec %d)" % [wait / 1000.0, tries]
+	push_warning("[RemoteTileSource] '%s' : tuile non reçue — %s ; %s reçus en %d ms ; %s (%s)%s"
+			% [planet, failure_cause(code, request_timeout_ms), human_bytes(int(res[2])),
+			int(res[3]), what, url,
+			" — et %d autre(s) échec(s) depuis le message précédent" % others if others > 0 else ""])
+
+
+## Pourquoi une requête n'a rien rendu d'utilisable, pour le journal.
+static func failure_cause(code: int, timeout_ms: int) -> String:
+	if code == 0:
+		return "délai de %d ms dépassé, ou connexion coupée" % timeout_ms
+	if code == 200:
+		return "objet invalide (enveloppe ou CRC)"
+	return "réponse HTTP %d" % code
 
 
 ## Récupère le plancher et l'éclate dans le cache. Bloquant : fil de téléchargement seul.
@@ -491,7 +650,7 @@ func fetch_now(nside: int, ipix: int) -> bool:
 func fetch_floor() -> int:
 	if floor_nside_max <= 0 or FileAccess.file_exists(floor_marker_path()):
 		return 0
-	var res: Array = _request(floor_url())
+	var res: Array = _request(floor_url(), true)
 	if res[0] != 200:
 		_net_count(0, 0, 0, 0, 1)
 		return 0
@@ -563,11 +722,40 @@ func purge_other_versions() -> int:
 	return removed
 
 
+## Les sources dont les fils tournent, pour [method stop_all]. Une source arrêtée en sort.
+static var _running: Array[RemoteTileSource] = []
+static var _running_mutex: Mutex = Mutex.new()
+
+
+## _running_mutex, created on first use: as _net_lock, this script is not @tool, so in the editor its
+## static initializers never run: the mutex and the list stay null (start() died on .lock(), 2026-11-20).
+static func _running_lock() -> Mutex:
+	if _running_mutex == null:
+		_running_mutex = Mutex.new()
+		_running = []
+	return _running_mutex
+
+
+## Arrête les fils de toutes les sources encore démarrées. Appelé à la sortie (GameOrchestrator._exit_tree) :
+## personne n'arrête le pack de modificateurs partagé (RemoteModifierPack.shared_for), ni la source d'une
+## PlanetData sans PlanetTerrain (tests, carte stellaire). Leurs fils tournaient encore quand le moteur
+## démontait ses singletons ("Cannot call method 'get_ticks_msec' on a null value", puis signal 11).
+static func stop_all() -> void:
+	_running_lock().lock()
+	var running := _running.duplicate()
+	_running_lock().unlock()
+	for src: RemoteTileSource in running:
+		src.stop()
+
+
 ## Démarre les fils de téléchargement. Idempotent.
 func start() -> void:
 	if not _threads.is_empty():
 		return
 	_quit = false
+	_running_lock().lock()
+	_running.append(self)
+	_running_lock().unlock()
 	for _i in maxi(download_threads, 1):
 		var t := Thread.new()
 		t.start(_worker)
@@ -586,11 +774,23 @@ func stop() -> void:
 	for t in _threads:
 		t.wait_to_finish()
 	_threads.clear()
+	_running_lock().lock()
+	_running.erase(self)
+	_running_lock().unlock()
 	_mutex.lock()
 	_links.clear()
 	_mutex.unlock()
 	if lru != null:
 		lru.save()
+
+
+## Give up every download in progress and refuse new ones, without waiting: the requests of other
+## threads (fetch_now from a chunk task) return at once instead of running to their timeout. For a
+## source about to be stopped; start() takes downloads up again.
+func abort() -> void:
+	_mutex.lock()
+	_quit = true
+	_mutex.unlock()
 
 
 ## Met une tuile en file. Ne bloque pas et ne redemande jamais deux fois la même.
@@ -603,6 +803,10 @@ func queue(nside: int, ipix: int) -> void:
 	# la plupart — et chacune réveillait un fil de téléchargement pour rien : 10 000 sur un vol
 	# EVA de 3 minutes, pour une seule réellement téléchargée (2026-10-02).
 	if FileAccess.file_exists(tile_cache_path(nside, ipix)):
+		return
+	# En échec, pas avant son heure : le terrain redemande la tuile qu'il attend à chaque passe, et
+	# le fil la sortirait de la file pour la refuser aussitôt, en boucle.
+	if not _may_ask(tile_url(nside, ipix)):
 		return
 	_enqueue(nside, ipix, JOB_TILE)
 
@@ -795,10 +999,23 @@ func _worker() -> void:
 		_forget(item.z, item.y, item.x)
 
 
-func _request(url: String) -> Array:
+## Une requête : [code, corps, octets reçus, durée en ms]. Le corps est vide sur échec ; les
+## octets reçus comptent aussi ceux d'un corps abandonné, pour que l'appelant sache dire
+## « 3,1 Mio reçus en 10 s » plutôt que « absent ».
+##
+## [param whole] : un objet ENTIER (plancher, bake des lignes), de plusieurs Mio. L'échéance
+## du corps devient alors une échéance d'inactivité — elle repart à chaque bloc reçu — au lieu
+## d'une échéance totale : un réseau lent finit par tout recevoir, un réseau muet échoue
+## toujours en [member request_timeout_ms]. Une tuile garde l'échéance totale.
+func _request(url: String, whole: bool = false) -> Array:
+	var t0 := Time.get_ticks_msec()
+	var res: Array
 	if fetcher.is_valid():
-		return fetcher.call(url)
-	return _http_get(url)
+		res = fetcher.call(url)
+	else:
+		res = _http_get(url, request_timeout_ms if whole else 0)
+	var received: int = int(res[2]) if res.size() > 2 else (res[1] as PackedByteArray).size()
+	return [res[0], res[1], received, Time.get_ticks_msec() - t0]
 
 
 ## Chemin par défaut. Synchrone : réservé au fil de téléchargement, jamais au thread
@@ -811,7 +1028,7 @@ func _request(url: String) -> Array:
 ## (davantage encore en TLS, où l'établissement coûte deux à trois RTT). Le prefetch en
 ## anneau demandant des dizaines de tuiles par déplacement, cela se voit sur un vrai
 ## réseau et jamais sur la machine de développement — d'où cette note.
-func _http_get(url: String) -> Array:
+func _http_get(url: String, idle_ms: int = 0) -> Array:
 	var u := split_url(url)
 	var host: String = u["host"]
 	var port: int = u["port"]
@@ -819,13 +1036,15 @@ func _http_get(url: String) -> Array:
 	var tls: bool = u["tls"]
 	var link := _own_link()
 	if link == null:
-		return _http_fresh(host, port, path, tls)
+		return _http_fresh(host, port, path, tls, idle_ms)
 	# Une seule reprise : le serveur a le droit de fermer une connexion inactive, et cela
-	# ne doit pas se traduire par une tuile manquante.
-	var res := _http_once(link, host, port, path, tls)
-	if res[0] == 0:
+	# ne doit pas se traduire par une tuile manquante. Pas de reprise si des octets sont
+	# arrivés : la connexion marchait, c'est le transfert qui a calé — le refaire depuis zéro
+	# doublerait l'attente pour le même résultat.
+	var res := _http_once(link, host, port, path, tls, idle_ms)
+	if res[0] == 0 and int(res[2]) == 0:
 		link.http = null
-		res = _http_once(link, host, port, path, tls)
+		res = _http_once(link, host, port, path, tls, idle_ms)
 	return res
 
 
@@ -860,16 +1079,17 @@ static func split_url(url: String) -> Dictionary:
 
 
 ## Requête sur une connexion jetable, sans toucher à celle du fil de téléchargement.
-func _http_fresh(host: String, port: int, path: String, tls: bool = false) -> Array:
+func _http_fresh(host: String, port: int, path: String, tls: bool = false,
+		idle_ms: int = 0) -> Array:
 	var deadline := Time.get_ticks_msec() + request_timeout_ms
 	var http := HTTPClient.new()
 	if http.connect_to_host(host, port, _tls_options(tls)) != OK:
-		return [0, PackedByteArray()]
+		return [0, PackedByteArray(), 0]
 	if not _await(http, deadline, true):
-		return [0, PackedByteArray()]
+		return [0, PackedByteArray(), 0]
 	if http.request(HTTPClient.METHOD_GET, path, []) != OK:
-		return [0, PackedByteArray()]
-	return _drain(http, deadline)
+		return [0, PackedByteArray(), 0]
+	return _drain(http, deadline, idle_ms)
 
 
 ## Pause entre deux poll() sans nouvelle du réseau, en µs.
@@ -890,39 +1110,48 @@ static func _poll(http: HTTPClient) -> void:
 func _await(http: HTTPClient, deadline: int, connecting: bool) -> bool:
 	while http.get_status() == HTTPClient.STATUS_CONNECTING \
 			or http.get_status() == HTTPClient.STATUS_RESOLVING:
-		if Time.get_ticks_msec() > deadline:
+		if _quit or Time.get_ticks_msec() > deadline:
 			return false
 		_poll(http)
 	return http.get_status() == HTTPClient.STATUS_CONNECTED or not connecting
 
 
-## Envoie la requête au bout et rend [code, corps]. [0, vide] sur échéance ou rupture.
-func _drain(http: HTTPClient, deadline: int) -> Array:
+## Envoie la requête au bout et rend [code, corps, octets reçus]. [0, vide, n] sur échéance ou
+## rupture, n comptant les octets du corps abandonné.
+##
+## [param idle_ms] > 0 : l'échéance du CORPS repart à chaque bloc reçu (objet entier, voir
+## [method _request]). L'attente des en-têtes garde l'échéance totale [param deadline].
+func _drain(http: HTTPClient, deadline: int, idle_ms: int = 0) -> Array:
 	while http.get_status() == HTTPClient.STATUS_REQUESTING:
-		if Time.get_ticks_msec() > deadline:
-			return [0, PackedByteArray()]
+		if _quit or Time.get_ticks_msec() > deadline:
+			return [0, PackedByteArray(), 0]
 		_poll(http)
 	var code := http.get_response_code()
 	if code == 0:
-		return [0, PackedByteArray()]
+		return [0, PackedByteArray(), 0]
 	var body := PackedByteArray()
+	if idle_ms > 0:
+		deadline = Time.get_ticks_msec() + idle_ms
 	while http.get_status() == HTTPClient.STATUS_BODY:
-		if Time.get_ticks_msec() > deadline:
-			return [0, PackedByteArray()]
+		if _quit or Time.get_ticks_msec() > deadline:
+			return [0, PackedByteArray(), body.size()]
 		http.poll()
 		var chunk := http.read_response_body_chunk()
 		if chunk.is_empty():
 			OS.delay_usec(POLL_IDLE_USEC)
+		elif idle_ms > 0:
+			deadline = Time.get_ticks_msec() + idle_ms
 		body.append_array(chunk)
-	_net_mutex.lock()
+	_net_lock().lock()
 	net_requests += 1
 	_net_mutex.unlock()
-	return [code, body]
+	return [code, body, body.size()]
 
 
 ## Une requête sur la connexion du fil, qu'elle rouvre si besoin. [0, vide] signale une
 ## connexion inutilisable — à l'appelant de réessayer une fois.
-func _http_once(link: Link, host: String, port: int, path: String, tls: bool = false) -> Array:
+func _http_once(link: Link, host: String, port: int, path: String, tls: bool = false,
+		idle_ms: int = 0) -> Array:
 	var deadline := Time.get_ticks_msec() + request_timeout_ms
 	if link.http == null or link.host != host or link.port != port or link.tls != tls \
 			or link.http.get_status() != HTTPClient.STATUS_CONNECTED:
@@ -932,13 +1161,13 @@ func _http_once(link: Link, host: String, port: int, path: String, tls: bool = f
 		link.tls = tls
 		if link.http.connect_to_host(host, port, _tls_options(tls)) != OK:
 			link.http = null
-			return [0, PackedByteArray()]
+			return [0, PackedByteArray(), 0]
 		if not _await(link.http, deadline, true):
 			link.http = null
-			return [0, PackedByteArray()]
+			return [0, PackedByteArray(), 0]
 	if link.http.request(HTTPClient.METHOD_GET, path, []) != OK:
-		return [0, PackedByteArray()]
-	var res := _drain(link.http, deadline)
+		return [0, PackedByteArray(), 0]
+	var res := _drain(link.http, deadline, idle_ms)
 	if res[0] == 0:
 		link.http = null
 	return res

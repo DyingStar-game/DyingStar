@@ -9,18 +9,25 @@ const FALLBACK_ROCK_TEX = preload("res://assets/textures/grounds/rock/Rock029_2K
 # Max distance (rock-local) from the aim point to the active crack plane for the hit
 # to count as "on the crack". Aiming farther than this = not on a crack -> no cut.
 const FAULT_HIT_THRESHOLD := 0.05
-# What a player can pick up — and therefore what the whole mining loop aims at. They are also the
+# What a player can pick up (CARRY_MAX_SIZE, and CARRY_MAX_MASS below) — and therefore what the
+# whole mining loop aims at. They are also the
 # ONLY breakability threshold: "is this piece still worth cutting?" is answered by "can the player
 # carry it yet?" (see _is_breakable_piece), so the mining loop closes by construction for every
 # mineral, whatever its density. Both must pass: a long thin flake is unwieldy even when it is
 # light.
 const CARRY_MAX_SIZE := 1.0    # metres, longest side of the piece
-const CARRY_MAX_MASS := 200.0  # kg
 # Fraction of a piece's bounding box that is actually solid: a rock does not fill its box, so the
 # raw AABB volume overestimates its mass by roughly a factor two.
 const VOLUME_FILL := 0.5
 # Fallback host-rock density (kg/m3, granite) for a rock whose spawner replicated no inert_density.
 const INERT_DENSITY_DEFAULT := 2700.0
+# Game-design weight reduction (MineralRegistry.WEIGHT_REDUCTION_FACTOR, where it is explained).
+const WEIGHT_REDUCTION_FACTOR := MineralRegistry.WEIGHT_REDUCTION_FACTOR
+# The heaviest piece a player picks up, in PHYSICAL kg (real densities): 1250 kg, the 50 game kg it was
+# when WEIGHT_REDUCTION_FACTOR was 25. Set on the physical mass so that retuning the weight never
+# changes how many cuts a rock takes.
+const CARRY_MAX_PHYSICAL_MASS := 1250.0
+const CARRY_MAX_MASS := CARRY_MAX_PHYSICAL_MASS / WEIGHT_REDUCTION_FACTOR  # game kg (250 at factor 5)
 
 # Legacy ore look — FALLBACK only, used when no MineralDef is assigned (see `mineral`). The
 # real look now comes from MineralDef (.tres). Purity thresholds below drive ore_threshold:
@@ -71,6 +78,12 @@ var _apply_cuts_seq: int = 0
 ## channel, so the same unchanged list arrives over and over; replaying it each time re-bakes the
 ## whole CSG for nothing (measured: 42 replays on ONE rock in a single session).
 var _applied_cut_signature: String = ""
+var _aim_centre: Vector3 = Vector3.ZERO  # aim_point, in the mesh's frame
+var _aim_centre_box: AABB = AABB()  # the piece's box it was reckoned for...
+var _aim_centre_cuts: String = ""  # ...and its cuts: one may leave the box as it was
+## The surface centres of the uncut rocks, by source mesh: every rock of a variant shares one, and a
+## look swept across a field reckoned each rock's on its own (review 2026-11-10).
+static var _uncut_centres: Dictionary = {}
 ## Re-entrancy guard. _apply_cuts is a coroutine that CLEARS every subtraction box before re-adding
 ## them a frame later, so two overlapping runs let the second wipe what the first is about to
 ## restore — the rock then renders whole, permanently and at random. Measured up to 4 in flight.
@@ -89,6 +102,12 @@ var inert_density: float = INERT_DENSITY_DEFAULT
 ## texture, relief and finish. Null on a rock spawned without one, and then the exterior falls back
 ## to the ore mineral's own rock_* fields, which is what every rock did before host rocks existed.
 var host_rock: MineralDef = null
+
+## Colour of the ground the rock was spawned on, as an HTML hex ("" = none): MiningZone reads it with
+## PlanetData.ground_albedo_at and replicates it as "ground_color"; every piece cut off the rock
+## inherits it, so a rock carried elsewhere keeps the colour of where it came from. It multiplies
+## the exterior texture, the same way the ground shader multiplies its own texture by the colour.
+var ground_color: String = ""
 
 # variable to define if can be breakable. It's false if rock too small
 var can_be_breakable: bool = false
@@ -138,10 +157,11 @@ func _ready() -> void:
 	if _has_pending_cuts():
 		freeze = true
 
-	# DIAGNOSIS (--rocks-no-csg): an uncut rock does not need a CSG node at all. Drop to a plain
-	# MeshInstance3D sharing the one source mesh; _apply_cuts puts the CSG node back if a cut ever
-	# has to be carved. Prices suspect 1 (per-rock CSG bake + per-rock unique ArrayMesh) on its own.
-	if RockDebug.no_csg and not _has_pending_cuts():
+	# An uncut rock does not need a CSG node at all: a plain MeshInstance3D of its source mesh draws
+	# it; _apply_cuts puts the CSG node back when a cut has to be carved. Godot works a CSG node out
+	# for every rock as it arrives, client and server: a mine's blocks were 20-80 ms frames each
+	# (2026-11-29 preprod log). Was the --rocks-no-csg diagnosis, now the rule.
+	if not _has_pending_cuts():
 		_ensure_csg_backend(false)
 
 	# Build the collider from the actual rock mesh. The scene only ships a placeholder
@@ -235,7 +255,17 @@ func _ensure_csg_backend(want_csg: bool) -> void:
 	var node_override: Material = node.material_override
 	var node_visible: bool = node.visible
 	remove_child(node)
-	node.queue_free()
+	# A CSG node freed now, not queued: its work is queued from its creation on, and only freeing it before
+	# the frame's deferred calls drops it. A MeshInstance3D (going back to CSG for a cut) as before.
+	if node is CSGShape3D:
+		node.free()
+	else:
+		# Its painted surface taken off first: a MeshInstance3D freed with a ShaderMaterial override makes the
+		# headless renderer (the dedicated server's) print "Parameter material is null".
+		var mi := node as MeshInstance3D
+		for i in mi.get_surface_override_material_count():
+			mi.set_surface_override_material(i, null)
+		node.queue_free()
 	replacement.name = node_name
 	replacement.transform = node_xform
 	replacement.material_override = node_override
@@ -281,7 +311,23 @@ func _build_mesh_collider() -> void:
 		shape = _shared_uncut_hull(_source_mesh(), sc)
 	if shape != null:
 		shape_node.shape = shape
+		_fit_aim_area(shape_node)
 	RockDebug.t_end("rock:hull", _tok)
+
+
+## A piece that was carved is aimed at by its own shape. The look meets the rock's Area3D (the player's
+## ray sees areas only), a sphere round the whole rock that no cut ever shrank: the prompt showed beside
+## the piece, its line started in the air at the old rock's middle, and every piece of one rock, each
+## with that same sphere at the same place, answered for the others (playtest 2026-11-10). The hull just
+## made for the body is shared, so it costs nothing. An uncut rock too: its scene sphere (1.2 / 3.5 /
+## 5.5 m) reached past the rock and stood in front of the pieces and crates beside it, which then
+## offered no carry prompt from that side (playtest 2026-11-11).
+func _fit_aim_area(shape_node: CollisionShape3D) -> void:
+	var aim_shape := get_node_or_null("Area3D/CollisionShape3D") as CollisionShape3D
+	if aim_shape == null:
+		return
+	aim_shape.shape = shape_node.shape
+	aim_shape.transform = shape_node.transform
 
 
 ## Scale a hull's points by the variant's factor (x1 sm, x1.2 md, x2 lg). The hull is measured on
@@ -322,10 +368,27 @@ static func _shared_uncut_hull(src: Mesh, sc: float) -> ConvexPolygonShape3D:
 	var key: String = "%s@%.4f" % [src.resource_path if src.resource_path != "" else str(src.get_instance_id()), sc]
 	if _hull_cache.has(key):
 		return _hull_cache[key]
-	var shape: ConvexPolygonShape3D = _scaled_hull(src.create_convex_shape(true, true), sc)
+	# Baked by tools/bake_rock_hulls.tscn: the first rock of each size paid the decomposition on the
+	# main thread, a 133 ms frame as a field came into reach (2026-11-29 preprod log).
+	var shape: ConvexPolygonShape3D = null
+	var baked := baked_hull_path(src.resource_path)
+	if baked != "" and ResourceLoader.exists(baked):
+		var loaded := load(baked) as ConvexPolygonShape3D
+		if loaded != null:
+			shape = _scaled_hull(loaded.duplicate() as ConvexPolygonShape3D, sc)
+	if shape == null:
+		shape = _scaled_hull(src.create_convex_shape(true, true), sc)
 	if shape != null:
 		_hull_cache[key] = shape
 	return shape
+
+
+## Where tools/bake_rock_hulls.tscn keeps the hull of the mesh at [param mesh_path] (unscaled), or ""
+## for a mesh with no file of its own.
+static func baked_hull_path(mesh_path: String) -> String:
+	if mesh_path == "" or mesh_path.contains("::"):
+		return ""
+	return mesh_path.get_basename() + "_hull.res"
 
 
 ## Replay every applied cut, in ONE pass.
@@ -644,6 +707,45 @@ func _to_mesh_local(body_local: Vector3) -> Vector3:
 		return body_local
 	return mesh_node.transform.affine_inverse() * body_local
 
+## The middle of the piece as it stands (its CSG result), in world space: where a prompt about it
+## points (PromptLeader.anchor_of). The middle of its hull box was off the piece once cut (playtest
+## 2026-11-07), and so was the middle of the piece's own box for a wedge, which fills a corner of its
+## box (playtest 2026-11-10): the middle of its surface (surface_centre), reckoned once per shape.
+func aim_point() -> Vector3:
+	var mesh_node := _mesh_node()
+	if mesh_node == null:
+		return global_position
+	if not _has_pending_cuts():
+		var source: Mesh = _source_mesh()
+		if source == null:
+			return global_position
+		if not _uncut_centres.has(source):
+			_uncut_centres[source] = surface_centre(source, source.get_aabb().get_center())
+		return mesh_node.global_transform * (_uncut_centres[source] as Vector3)
+	var box: AABB = _piece_aabb()
+	if box != _aim_centre_box or _applied_cut_signature != _aim_centre_cuts:  # cut again, or carved at last
+		_aim_centre_box = box
+		_aim_centre_cuts = _applied_cut_signature
+		_aim_centre = surface_centre(_rendered_mesh(), box.get_center())
+	return mesh_node.global_transform * _aim_centre
+
+
+## The middle of [param mesh]'s surface: its triangles' middles, weighted by their areas. On the piece
+## or inside it, where the middle of its box can be in the air beside it. [param fallback] for no
+## mesh or no surface. Static and pure.
+static func surface_centre(mesh: Mesh, fallback: Vector3) -> Vector3:
+	if mesh == null:
+		return fallback
+	var faces: PackedVector3Array = mesh.get_faces()
+	var sum := Vector3.ZERO
+	var total := 0.0
+	for i in range(0, faces.size() - 2, 3):
+		var area: float = (faces[i + 1] - faces[i]).cross(faces[i + 2] - faces[i]).length()
+		sum += (faces[i] + faces[i + 1] + faces[i + 2]) * area
+		total += area
+	return sum / (3.0 * total) if total > 0.0 else fallback
+
+
 ## Longest side (metres) of the piece as it stands — the size half of the breakable test.
 func longest_side() -> float:
 	var box: AABB = _piece_aabb()
@@ -671,11 +773,12 @@ func get_gangue_volume() -> float:
 ## the `mass` set on the RigidBody in rock_mining_{sm,md,lg}.tscn is a placeholder that _refresh_mass
 ## overwrites at spawn. Every input is deterministic and replicated (mineral_id, ore_seed,
 ## inert_density, geometry), so server and clients reach the same number on their own.
+## Divided by WEIGHT_REDUCTION_FACTOR: the game mass, not the physical one.
 func real_mass() -> float:
 	var ore_density: float = 0.0
 	if mineral != null and not mineral.is_inert:
 		ore_density = mineral.density_kg_m3
-	return get_ore_volume() * ore_density + get_gangue_volume() * inert_density
+	return (get_ore_volume() * ore_density + get_gangue_volume() * inert_density) / WEIGHT_REDUCTION_FACTOR
 
 ## Can a player pick this piece up? Pure handling: small enough AND light enough, measured on the
 ## CURRENT geometry, so a piece qualifies only once it has actually been cut down to size. Every
@@ -686,7 +789,7 @@ func can_be_carried() -> bool:
 ## Carry contract. PlayerServer asks this twice — once to decide whether to show the "Carry [E]"
 ## prompt (_compute_carry_prompt) and again to authorise the actual grab (server_action_received) —
 ## so this one override gates both. Without it the question fell through to PropSync.interact(),
-## which only answers "is somebody else already holding it?", and every rock offered the prompt.
+## which knows enable_carry and `carried` but not size or mass, and every rock offered the prompt.
 func interact(_interactor: Node = null) -> bool:
 	return can_be_carried() and not carried
 
@@ -737,6 +840,7 @@ func _paint_signature() -> String:
 	parts.append(str(mineral.id) if mineral != null else "")
 	parts.append(str(host_rock.id) if host_rock != null else "")
 	parts.append(ore_seed)
+	parts.append(str(can_be_carried()))  # a carriable piece draws no line (_make_rock_material)
 	for frac in fractures:
 		if frac.get("fractured", false):
 			continue
@@ -820,6 +924,8 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 		mat.set_shader_parameter("rock_normal_tex", host_rock.rock_normal_tex)
 		mat.set_shader_parameter("rock_normal_strength", host_rock.rock_normal_strength)
 		mat.set_shader_parameter("rock_roughness", host_rock.rock_roughness)
+	if ground_color != "" and Color.html_is_valid(ground_color):
+		_apply_ground_look(mat, rock_tex)
 	# Ore LOOK (texture / colour / metalness) comes from the mineral; the ore FIELD
 	# (amount, distribution) stays per-rock so fracture & purity behaviour is unchanged.
 	_apply_mineral(mat)
@@ -838,7 +944,9 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 	mat.set_shader_parameter("crack_width_var", crack_width_var)
 	var normals: Array = []
 	var offsets: Array = []
-	if with_grooves:
+	# A piece you can carry shows no fault: the server drops its uncut planes (check_rock), and this
+	# keeps one still in flight from drawing a line on a piece the prompt already offers to carry.
+	if with_grooves and not can_be_carried():
 		for frac in fractures:
 			if frac.get("fractured", false):
 				continue
@@ -853,6 +961,51 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 	mat.set_shader_parameter("plane_offsets", offsets)
 	RockDebug.t_end("rock:material", _mat_tok)
 	return mat
+
+
+## PropDormancy: what draws this rock while it sleeps far from the camera, {mesh, material}: its source
+## mesh in a material shared by every far rock that looks the same (no fault line, no ore — neither
+## reads from 30 m), so a field's rocks of one size and one ground are one MultiMesh. {} for a carved
+## rock (its mesh is its own) or another node than its mesh.
+func dormancy_draw(gi: GeometryInstance3D) -> Dictionary:
+	if gi != _mesh_node() or _has_pending_cuts():
+		return {}
+	var src := _source_mesh()
+	if src == null:
+		return {}
+	var signature := _paint_signature()
+	if _far_material == null or _far_signature != signature:
+		_far_material = _shared_far_material()
+		_far_signature = signature
+	return {"mesh": src, "material": _far_material}
+
+
+## The far look of this rock, from the cache of the looks already made (same textures, same tint).
+var _far_material: ShaderMaterial = null
+var _far_signature: String = ""
+static var _far_materials: Dictionary = {}
+
+
+func _shared_far_material() -> ShaderMaterial:
+	var mat := _make_rock_material(1.0, ORE_SCALE, false)
+	mat.set_shader_parameter("ore_threshold", 1.0)
+	mat.set_shader_parameter("ore_emission", 0.0)
+	mat.set_shader_parameter("noise_offset", Vector3.ZERO)
+	var parts := PackedStringArray()
+	for uniform: Dictionary in mat.shader.get_shader_uniform_list():
+		var value: Variant = mat.get_shader_parameter(uniform["name"])
+		if value is Object:
+			parts.append(str((value as Object).get_instance_id()))
+		elif value is float:
+			parts.append("%.2f" % value)
+		elif value is Vector3 or value is Color:
+			parts.append(str(snapped(value, Vector3.ONE * 0.02) if value is Vector3 else (value as Color).to_html()))
+		else:
+			parts.append(str(value))
+	var key := "|".join(parts)
+	if not _far_materials.has(key):
+		_far_materials[key] = mat
+	return _far_materials[key]
 
 
 ## DIAGNOSIS ONLY (--rocks-shared-mat): one material for the whole field, built once.
@@ -906,6 +1059,12 @@ func apply_prop_data(data: Dictionary) -> void:
 		if _set_host_rock(str(data["host_rock_id"])):
 			run_ready = true
 
+	if data.has("ground_color"):
+		var colour: String = str(data["ground_color"])
+		if colour != ground_color:
+			ground_color = colour
+			run_ready = true
+
 
 	# `weight` is deliberately NOT applied here. The mass is DERIVED (real_mass) from inputs that
 	# are all replicated and deterministic, so a client reaches the same number on its own; taking
@@ -924,7 +1083,10 @@ func apply_prop_data(data: Dictionary) -> void:
 		await _apply_cuts()
 		# The geometry now matches the fracture history, so the server can finally judge the piece:
 		# is it still breakable, and does it need its next crack plane? (See _server_ready.)
-		if OS.has_feature("dedicated_server"):
+		# Not while another call's replay is still carving: _apply_cuts returned at once because one
+		# runs (or claimed this very signature), the piece is still WHOLE, and judged now it got a
+		# plane from the uncut box that stayed once it shrank. That run's own caller judges it.
+		if OS.has_feature("dedicated_server") and not _apply_cuts_running:
 			check_rock()
 		run_ready = true
 
@@ -965,6 +1127,78 @@ func _set_host_rock(id: String) -> bool:
 	host_rock = m
 	inert_density = m.density_kg_m3
 	return true
+
+
+## Make the exterior look like the ground it came from, the way the ground shader draws it
+## (planet_surface.gdshader: linear albedo texture × mix(1, raw COLOR, vertex_color_strength), and
+## its own roughness). The ground colour is replicated; the ground MATERIAL is read here, client-side,
+## under the rock. The tint carries the brightness ratio between the ground's texture and the
+## rock's, so a darker host-rock texture (sapphire 156 vs corundum ground 210) does not come out
+## darker and more saturated than the ground; the rock keeps its own texture for the detail.
+func _apply_ground_look(mat: ShaderMaterial, rock_tex: Texture2D) -> void:
+	var colour := Color.html(ground_color)
+	var tint := Vector3(colour.r, colour.g, colour.b)
+	var gain: float = 1.0
+	var ground: ShaderMaterial = null
+	var planet: Planet = SurfaceProbe.planet_of(self)
+	var nova := {}
+	if planet != null and planet.planet_data != null:
+		var dir: Vector3 = planet.local_dir_of(global_position)
+		ground = planet.planet_data.ground_material_at(dir) as ShaderMaterial
+		# A ground textured by Nova: the colour it SHOWS there (its textures' means, gains and tint), read on
+		# this client — the replicated ground_color is the server's, which knows nothing of Nova's look.
+		nova = planet.planet_data.nova_ground_at(dir)
+	if not nova.is_empty():
+		var shown: Color = nova.colour
+		var lum: float = maxf(_texture_mean(rock_tex, true).get_luminance(), 0.001)
+		tint = Vector3(shown.r, shown.g, shown.b) / lum  # the rock's texture times this averages to the ground
+		var rough: Variant = ground.get_shader_parameter(&"roughness") if ground != null else null
+		if rough != null:
+			mat.set_shader_parameter("rock_roughness", clampf(float(rough), 0.0, 1.0))
+	elif ground != null:
+		var strength: Variant = ground.get_shader_parameter(&"vertex_color_strength")
+		if strength != null:
+			tint = Vector3.ONE.lerp(tint, float(strength))
+		var ground_tex: Variant = ground.get_shader_parameter(&"albedo_texture")
+		if ground_tex is Texture2D:
+			var rock_lum: float = _texture_mean(rock_tex, true).get_luminance()
+			if rock_lum > 0.001:
+				gain = _texture_mean(ground_tex, true).get_luminance() / rock_lum
+		var rough: Variant = ground.get_shader_parameter(&"roughness")
+		var rough_tex: Variant = ground.get_shader_parameter(&"roughness_texture")
+		if rough != null:
+			var r: float = float(rough)
+			if rough_tex is Texture2D:
+				r *= _texture_mean(rough_tex, false).r
+			mat.set_shader_parameter("rock_roughness", clampf(r, 0.0, 1.0))
+	mat.set_shader_parameter("ground_tint", tint * gain)
+
+
+## Mean colour of a texture, LINEAR when [param srgb] (an albedo), raw otherwise (a data map). Read
+## once per texture and cached: the few textures rocks and grounds use, not one read per rock.
+static var _texture_means: Dictionary = {}
+
+static func _texture_mean(tex: Texture2D, srgb: bool) -> Color:
+	var key := "%d|%s" % [tex.get_instance_id(), srgb]
+	if _texture_means.has(key):
+		return _texture_means[key]
+	var mean := Color(1, 1, 1)
+	var img: Image = tex.get_image()
+	if img != null:
+		if img.is_compressed():
+			img.decompress()
+		# Halve step by step: a bilinear halving averages each 2×2 block, while one big resize
+		# would only SAMPLE a few texels of a 2K texture.
+		while img.get_width() > 8 or img.get_height() > 8:
+			img.resize(maxi(img.get_width() / 2, 1), maxi(img.get_height() / 2, 1), Image.INTERPOLATE_BILINEAR)
+		var sum := Color(0, 0, 0)
+		for y in img.get_height():
+			for x in img.get_width():
+				var c: Color = img.get_pixel(x, y)
+				sum += c.srgb_to_linear() if srgb else c
+		mean = sum / float(img.get_width() * img.get_height())
+	_texture_means[key] = mean
+	return mean
 
 
 func _apply_mineral(mat: ShaderMaterial) -> void:
@@ -1016,6 +1250,8 @@ func _server_ready() -> void:
 	# comes near and zero them when none is, dropping far rocks out of the physics broadphase.
 	_coll_layer = collision_layer
 	_coll_mask = collision_mask
+	# The below-ground net (see _catch_if_below_surface): the server's only, a replica just follows its pose.
+	_surface_net = true
 
 ## Server: called periodically by Server._refresh_rock_proximity. A settled rock keeps its collider
 ## only while a player is within range (so it stays walkable / hittable by the mining ray); when no
@@ -1044,18 +1280,113 @@ func server_update_proximity(near: bool) -> void:
 		collision_mask = 0
 		_coll_disabled = true
 
-func check_rock() -> void:
-	# check if the rock can be breakable
-	var _can_be_breakable: bool = true
-	if fractures.size() > 0:
-		if not _is_breakable_piece():
-			_can_be_breakable = false
+## SERVER safety net: put a rock back on the ground when it has clearly gone under the planet. Same net as the
+## player's and the truck's (SurfaceCatch.rescue_dist), for the same reason: the terrain collision is a thin
+## trimesh, and a piece just cut off a rock, or a block a mine face drops, was often found going through it
+## (playtest 2026-11-18), on its way to the fallback shells hundreds of metres down.
+##
+## Runs from _integrate_forces, which Jolt only calls for an AWAKE body: a field of ~1000 rocks asleep or frozen
+## costs nothing, and a rock falling through the world never sleeps, so it is always seen. Even awake, one test every
+## SURFACE_CATCH_EVERY steps: a mine face lets 25 blocks go at once.
+##
+## Measured from the rock's LOWEST point (the corners of the piece as it stands: a cut piece is not centred on its
+## body), with the player's 3 m margin. Released SURFACE_CATCH_DROP_M above the ground, collider entirely out of the
+## trimesh, so the depenetration cannot push it back under (the truck's ping-pong, see Vehicle).
+const SURFACE_CATCH_MARGIN_M := 3.0
+## Height (m) of the rock's underside over the ground when it is put back.
+const SURFACE_CATCH_DROP_M := 0.5
+## One below-ground test every this many physics steps of an awake rock (~10 Hz at 60 Hz).
+const SURFACE_CATCH_EVERY := 6
+## Under the ground this close (m) to a village mine's dug air, a rock that fell through its rock goes back on the
+## mine's floor instead of the ground above it.
+const MINE_RESCUE_MARGIN_M := 40.0
+## Height (m) of the rock's underside over the mine's floor when it is put back there: a gallery has a roof.
+const MINE_RESCUE_DROP_M := 0.3
+var _catch_phase: int = randi() % SURFACE_CATCH_EVERY
+var _catch_logged_ms: int = -100000
+var _surface_net: bool = false
 
-	can_be_breakable = _can_be_breakable
-	server_prop_update({"can_be_breakable": can_be_breakable})
+
+func _integrate_forces(state: PhysicsDirectBodyState3D) -> void:
+	if not _surface_net:
+		return
+	_catch_phase += 1
+	if _catch_phase % SURFACE_CATCH_EVERY != 0:
+		return
+	_catch_if_below_surface(state)
+
+
+## Distance from [param centre] of the lowest corner of [param box] placed by [param xform] (world): how deep the
+## underside of a piece reaches. Static and pure.
+static func lowest_dist(box: AABB, xform: Transform3D, centre: Vector3) -> float:
+	var lowest := INF
+	for i in 8:
+		lowest = minf(lowest, (xform * box.get_endpoint(i) - centre).length())
+	return lowest
+
+
+func _catch_if_below_surface(state: PhysicsDirectBodyState3D) -> void:
+	if freeze or get_parent() is Player or get_parent() is Vehicle:
+		return  # held in the wall, culled, carried, bedded: nothing of its own to fall with
+	var planet: Node = get_parent()
+	while planet != null and not (planet is Planet):
+		planet = planet.get_parent()
+	if planet == null:
+		return
+	var pdata: PlanetData = planet.get("planet_data")
+	var mesh_node := _mesh_node()
+	if pdata == null or mesh_node == null:
+		return
+	var planet_pos: Vector3 = (planet as Node3D).global_position
+	var planet_basis: Basis = (planet as Node3D).global_transform.basis
+	var origin: Vector3 = state.transform.origin
+	var local_body: Vector3 = planet_basis.inverse() * (origin - planet_pos)
+	var bottom: float = lowest_dist(_piece_aabb(), state.transform * mesh_node.transform, planet_pos)
+	var ground: float = SurfaceCatch.rescue_dist(state.get_space_state(), planet, pdata, local_body, bottom,
+			origin, SURFACE_CATCH_MARGIN_M, [get_rid()])
+	if ground < 0.0:
+		return
+	# How far the body's origin stands over its underside: kept when it is put back.
+	var lift: float = local_body.length() - bottom
+	var now_ms: int = Time.get_ticks_msec()
+	var log_it: bool = now_ms - _catch_logged_ms >= 1000  # a print per step is a known server-cost trap
+	if log_it:
+		_catch_logged_ms = now_ms
+	var mine := MineSite.mine_near(origin, MINE_RESCUE_MARGIN_M)
+	if mine != null:
+		var floor_at := mine.floor_near_global(origin, lift + MINE_RESCUE_DROP_M)
+		if log_it:
+			print("🪨 Rock %s fell through the rock of mine %s at %s: put back on its floor at %s"
+					% [uuid.substr(0, 8), mine.name, mine.to_local(origin), mine.to_local(floor_at)])
+		state.transform = Transform3D(state.transform.basis, floor_at)
+		state.linear_velocity = Vector3.ZERO
+		state.angular_velocity = Vector3.ZERO
+		return
+	if log_it:
+		print("🪨 Rock %s: %.1f m under the surface — dropped back from %.1f m above it"
+				% [uuid.substr(0, 8), ground - bottom, SURFACE_CATCH_DROP_M])
+	var dir: Vector3 = local_body.normalized()
+	state.transform = Transform3D(state.transform.basis,
+			planet_pos + planet_basis * (dir * (ground + lift + SURFACE_CATCH_DROP_M)))
+	# Cut the speed it built up sinking, so it lands instead of punching back through; the rest is kept.
+	var up_world: Vector3 = (planet_basis * dir).normalized()
+	var radial: float = state.linear_velocity.dot(up_world)
+	if radial < 0.0:
+		state.linear_velocity -= up_world * radial
+
+
+func check_rock() -> void:
+	# Breakable = not carriable, measured on EVERY piece. The test used to run only once `fractures`
+	# held something, so a rock with no history -- every block a mine face drops, small or not -- was
+	# called breakable and got a crack line while interact() already offered to carry it (playtest
+	# 2026-11-11).
 	_refresh_mass()
-	if not _can_be_breakable:
-		# no breakable, don't need to generate fracture plane
+	can_be_breakable = _is_breakable_piece()
+	server_prop_update({"can_be_breakable": can_be_breakable})
+	if not can_be_breakable:
+		# A piece you can carry has no fault left to cut: drop the line it may still wear (a plane
+		# generated when it was bigger, or before its mineral was known).
+		_drop_uncut_planes()
 		return
 
 	# Now, if the rock is breakable, create fracture plan if not exists
@@ -1067,6 +1398,16 @@ func check_rock() -> void:
 	if not has_active_plane:
 		_generate_fracture_plane()
 		# TODO send fratures to client
+
+
+## Server: remove the fault planes not cut yet (the crack lines), keeping the cut history, and
+## replicate the list when it changed. Uncut planes carve nothing, so the geometry stays as it is.
+func _drop_uncut_planes() -> void:
+	var kept: Array = fractures.filter(func(f): return bool((f as Dictionary).get("fractured", false)))
+	if kept.size() == fractures.size():
+		return
+	fractures = kept
+	server_prop_update({"fractures": fractures})
 
 
 
@@ -1255,6 +1596,12 @@ func _debug_print_halves(side2_uuid: String) -> void:
 			other.can_be_carried(), other.can_be_breakable,
 			"" if settled else "  <-- cut replay NOT finished, size is the uncut rock"])
 
+## What a variant whose shape is not its scene's adds to the half it splits off, so that half can rebuild the same
+## rock (MineRock: the mine block it is made of). Nothing for the plain rocks.
+func _split_data() -> Dictionary:
+	return {}
+
+
 ## The replicated scene path (registry key, no res:// prefix) of THIS rock variant, so a broken-off
 ## half spawns the SAME scene (small / medium / large) instead of a hardcoded one.
 func _scene_name() -> String:
@@ -1288,7 +1635,7 @@ func _server_create_side2_rock(cut_index: int) -> void:
 		side2_uuid.substr(0, 8),
 		side2_fractures.map(func(f): return (f as Dictionary).get("fractured", "<absent>")),
 		side2_fractures.map(func(f): return (f as Dictionary).get("keep_side", "<absent>"))])
-	NetworkOrchestrator.spawn_prop_authoritative({
+	var side2_data := {
 		"type": "miningrock",
 		"uuid": side2_uuid,
 		"position": {"x": position.x, "y": position.y, "z": position.z},
@@ -1304,6 +1651,9 @@ func _server_create_side2_rock(cut_index: int) -> void:
 		"mineral_id": str(mineral.id) if mineral != null else "",
 		"host_rock_id": str(host_rock.id) if host_rock != null else "",
 		"inert_density": inert_density,
-	})
+		"ground_color": ground_color,
+	}
+	side2_data.merge(_split_data(), true)
+	NetworkOrchestrator.spawn_prop_authoritative(side2_data)
 	# print("[mining] perforate %s CUT along plane %d (keep_side %d) -> %d fracture(s), breakable=%s"
 	# 	% [uuid, cut_i, keep_side, fractures.size(), can_be_breakable])
