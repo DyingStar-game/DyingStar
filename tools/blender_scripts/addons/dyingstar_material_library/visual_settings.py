@@ -49,8 +49,9 @@ LIGHT_FILE = "light.json"
 _WORLD_NAME = "DyingStar Sky"
 _SUN_NAME = "DyingStar Sun"
 # Godot's panorama (RenderingServer.sky_bake_panorama) runs the other way round from Blender's equirectangular
-# mapping, and with the ground at its top: the direction is turned into Godot's reading before the lookup.
-_PANORAMA_FLIP_VERTICAL = True
+# mapping: the direction is turned into Godot's reading before the lookup. Its sky is at the top, as Blender's
+# (checked on a real export: blue above, the ground's brown below, the glow where the sun stands).
+_PANORAMA_FLIP_VERTICAL = False
 # EEVEE's name across Blender versions.
 _EEVEE = ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
 # Seconds between two looks at the TurnTable's light while the switch is on.
