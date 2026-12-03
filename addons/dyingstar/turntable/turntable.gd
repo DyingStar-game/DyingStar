@@ -40,6 +40,8 @@ const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
 const ReviewPanel := preload("res://addons/dyingstar/turntable/review_panel.gd")
 const ReviewService := preload("res://addons/dyingstar/turntable/review_service.gd")
 const ReviewClient := preload("res://addons/dyingstar/turntable/review_client.gd")
+const AssetCredit := preload("res://addons/dyingstar/turntable/asset_credit.gd")
+const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd")
 const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
 const Parts := preload("res://addons/dyingstar/turntable/turntable_parts.gd")
@@ -97,6 +99,10 @@ var _issues: Array = []
 ## The asset's review (review_service.record_of), {} with nothing on show.
 var _record: Dictionary = {}
 var _reviews: ReviewClient
+## The asset's credit in the toolbar (AssetCredit.status_of), and the window that edits it.
+var _credit: Button
+var _credit_status: Dictionary = {}
+var _credit_dialog: CreditDialog
 ## A message is on its way to the forum: no second one meanwhile.
 var _sending := false
 
@@ -228,6 +234,11 @@ func _build_toolbar() -> Control:
 	_title.custom_minimum_size.x = 220 * _scale()
 	_title.clip_text = true
 	bar.add_child(_title)
+	_credit = Button.new()
+	_credit.flat = true
+	_credit.visible = false
+	_credit.pressed.connect(_on_credit_pressed)
+	bar.add_child(_credit)
 	bar.add_child(VSeparator.new())
 	_spin = Button.new()
 	_spin.toggle_mode = true
@@ -436,6 +447,7 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	_inspector.show_report(_report)
 	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
 	_show_issues()
+	_show_credit()
 	_record = ReviewService.offline_record(_path, ReviewPanel.READING)
 	_show_record()
 	_reviews.load_record(_path)
@@ -449,6 +461,7 @@ func _on_asset_cleared() -> void:
 	_inspector.show_report(_report)
 	_issues = []
 	_show_issues()
+	_credit.visible = false
 	_record = {}
 	_show_record()
 
@@ -465,6 +478,61 @@ func _facts(path: String) -> Dictionary:
 	if settings.load(path + ".import") == OK and settings.has_section_key("params", "meshes/generate_lods"):
 		facts["generate_lods"] = bool(settings.get_value("params", "meshes/generate_lods"))
 	return facts
+
+
+## The asset's credit in the toolbar: whose it is, missing (red), malformed (orange), or not asked (a scene).
+func _show_credit() -> void:
+	_credit_status = AssetCredit.status_of(_path, func(folder: String) -> PackedStringArray:
+			return DirAccess.get_files_at(folder), func(file: String) -> String: return FileAccess.get_file_as_string(file))
+	var file := String(_credit_status["file"])
+	var authors := ", ".join(_credit_status["authors"] as PackedStringArray)
+	_credit.visible = true
+	_credit.disabled = false
+	match _credit_status["state"]:
+		AssetCredit.MISSING:
+			_credit.text = "✖ No credit"
+			_credit.modulate = Color(1.0, 0.45, 0.4)
+			_credit.tooltip_text = "The asset has no credit file: the credits check fails on a pull request that " \
+					+ "adds it. Click to add it."
+		AssetCredit.MALFORMED:
+			_credit.text = "⚠ Credit to fix"
+			_credit.modulate = Color(0.98, 0.72, 0.25)
+			_credit.tooltip_text = "%s, %s. Click to fix it." % [file, _credit_status["problem"]]
+		AssetCredit.CREDITED:
+			_credit.text = "✔ Credit: %s" % authors
+			_credit.modulate = Color(0.55, 0.85, 0.6)
+			_credit.tooltip_text = "%s. Click to add an author or fix it." % file
+		AssetCredit.ELSEWHERE:
+			_credit.text = "✔ Credit: %s" % file.get_file()
+			_credit.modulate = Color(0.55, 0.85, 0.6)
+			_credit.tooltip_text = "Credited by %s (a material's manifest or a library's licence). Click to show it." % file
+		_:
+			var scene := _path.get_extension().to_lower() in ["tscn", "scn"]
+			_credit.text = "Credit: from its models" if scene else "Credit: not asked (.%s)" % _path.get_extension()
+			_credit.modulate = Color(1, 1, 1, 0.55)
+			_credit.disabled = true
+			_credit.tooltip_text = "The credits check asks a credit of the sounds, models (.glb, .blend…) and textures " \
+					+ "under res://assets/. A scene's credits, or a .mesh's, are those of the models they come from."
+
+
+func _on_credit_pressed() -> void:
+	if _credit_status.get("state") == AssetCredit.ELSEWHERE:
+		EditorInterface.select_file(String(_credit_status["file"]))
+		return
+	if _credit_dialog == null:
+		_credit_dialog = CreditDialog.new()
+		_credit_dialog.saved.connect(_on_credit_saved)
+		add_child(_credit_dialog)
+	_credit_dialog.edit(_path, AssetCredit.file_to_edit(_path, _credit_status))
+
+
+func _on_credit_saved(file: String) -> void:
+	_show_credit()
+	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
+	_show_issues()
+	EditorInterface.get_resource_filesystem().scan()
+	_notify("Credit written: %s. The credits list (assets/credits.json) is rebuilt by the pull request's bot." % file,
+			false)
 
 
 func _show_issues() -> void:
@@ -503,7 +571,26 @@ func _on_account_requested() -> void:
 
 
 func _on_decision(status: StringName, text: String) -> void:
+	var refused := validation_refused(status, _credit_status)
+	if refused != "":
+		_notify(refused, true)
+		return
 	await _send(status, text)
+
+
+## Why [param status] cannot be written for an asset whose credit is [param credit] (AssetCredit.status_of), ""
+## when it can: an asset is not Validated without its credit (the team's rule); a scene or a .mesh, whose credits
+## are its models', is not asked for one.
+static func validation_refused(status: StringName, credit: Dictionary) -> String:
+	if status != Store.VALIDATED:
+		return ""
+	match credit.get("state"):
+		AssetCredit.MISSING:
+			return "Not Validated: the asset has no credit. Add it first (the credit button next to its name)."
+		AssetCredit.MALFORMED:
+			return "Not Validated: its credit has a line to fix (%s). Fix it first (the credit button next to its name)." \
+					% credit.get("problem", "")
+	return ""
 
 
 func _on_comment(text: String) -> void:
