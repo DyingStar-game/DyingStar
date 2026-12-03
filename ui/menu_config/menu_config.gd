@@ -157,6 +157,8 @@ const ACTION_GROUPS : Dictionary = {
 			"ld_undo": "%%ACT_LD_UNDO",
 			"ld_grid_cycle": "%%ACT_LD_GRID_CYCLE",
 			"ld_gizmo_space": "%%ACT_LD_GIZMO_SPACE",
+			"ld_group": "%%ACT_LD_GROUP",
+			"ld_ungroup": "%%ACT_LD_UNGROUP",
 			"ld_rotate": "%%ACT_LD_ROTATE",
 			"ld_remove": "%%ACT_LD_REMOVE",
 			"ld_push": "%%ACT_LD_PUSH",

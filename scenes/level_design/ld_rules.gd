@@ -25,7 +25,7 @@ const BUILDER_ACTIONS: Array[String] = [
 	"ld_edit_many", "ld_delete_many", "ld_array", "ld_undo", "ld_prefab_save", "ld_prefab_place", "ld_prefab_delete",
 	"ld_prefab_folder", "ld_prefab_move", "ld_prefab_folder_rename", "ld_prefab_folder_delete",
 	"ld_import", "ld_plan_duplicate", "ld_plan_move",
-	"ld_time", "ld_delete_prop",
+	"ld_time", "ld_delete_prop", "ld_group", "ld_ungroup",
 ]
 ## Dev-tool actions a level designer keeps inside the sandbox where their tool is off (a preprod build):
 ## the free flight, to build a ceiling or cross the block. Elsewhere they stay refused.
@@ -47,6 +47,8 @@ const MIN_Y_M := -20.0
 const MAX_Y_M := 5000.0
 ## Longest label, in characters.
 const LABEL_MAX := 48
+## Longest group id, in characters.
+const GROUP_MAX := 16
 ## Most volumes one multi-target request (a selection) may name.
 const MAX_TARGETS := 200
 ## A repetition makes at most MAX_ARRAY_COUNT copies of each target, MAX_ARRAY_TOTAL copies in all.
@@ -143,6 +145,8 @@ static func volume_fields(raw: Dictionary) -> Dictionary:
 		out["angle"] = clampf(float(raw["angle"]), LdShapes.MIN_ANGLE_DEG, LdShapes.MAX_ANGLE_DEG)
 	if raw.has("span") and (raw["span"] is float or raw["span"] is int):
 		out["span"] = clampf(float(raw["span"]), LdShapes.MIN_SPAN_M, LdShapes.MAX_SPAN_M)
+	if raw.has("group"):
+		out["group"] = clean_group(raw["group"])
 	if raw.has("kind"):
 		out["kind"] = LdItems.valid_kind(raw["kind"])
 	if raw.has("item"):
@@ -173,6 +177,15 @@ static func rotation_of(fields: Dictionary, current: Vector3 = Vector3.ZERO) -> 
 ## A yes / no from the wire: only a real boolean counts — a client's "yes" or 1 is [param default].
 static func flag(value: Variant, default: bool = false) -> bool:
 	return value if value is bool else default
+
+
+## A group's id from anything sent: lower-case letters and digits, GROUP_MAX at most; "" is no group.
+static func clean_group(value: Variant) -> String:
+	var out := ""
+	for c in (str(value) if value is String else "").to_lower():
+		if (c >= "a" and c <= "z") or (c >= "0" and c <= "9"):
+			out += c
+	return out.substr(0, GROUP_MAX)
 
 
 ## A label a client sent: text only, one line, at most LABEL_MAX characters, trimmed.

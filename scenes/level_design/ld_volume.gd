@@ -38,6 +38,10 @@ var wall: float = LdShapes.DEFAULT_EXTRA["wall"]
 var ceiling: bool = false
 var angle: float = LdShapes.DEFAULT_EXTRA["angle"]
 var span: float = LdShapes.DEFAULT_EXTRA["span"]
+## The GROUP it belongs to ("" for none): the volumes sharing an id go together — one click takes them all,
+## and they are carried, turned, painted, copied and deleted as one (LdTool). Given by the server only
+## (LdActions: ld_group, a prefab put down, a copy).
+var group: String = ""
 ## An OBJECT rather than a plain volume when not empty (LdItems: a lamp, a spotlight, a switch), with its
 ## settings.
 var kind: String = ""
@@ -87,7 +91,7 @@ func apply_prop_data(data: Dictionary) -> void:
 	for key in fields:
 		if get(key) != fields[key]:
 			set(key, fields[key])
-			changed = true
+			changed = changed or key != "group"  # a group says who it goes with, not what it looks like
 	if not is_inside_tree():
 		return
 	if changed:
@@ -114,7 +118,7 @@ func fields() -> Dictionary:
 	return {
 		"shape": shape, "size": {"x": size.x, "y": size.y, "z": size.z}, "cut": cut, "tint": tint,
 		"label": label, "steps": steps, "wall": wall, "ceiling": ceiling, "angle": angle, "span": span,
-		"kind": kind, "item": item,
+		"kind": kind, "item": item, "group": group,
 	}
 
 

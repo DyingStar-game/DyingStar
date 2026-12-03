@@ -56,6 +56,8 @@ const DEV_TOOL_OF_ACTION: Dictionary = {
 	"ld_edit_many": LdRules.TOOL,
 	"ld_delete_many": LdRules.TOOL,
 	"ld_array": LdRules.TOOL,
+	"ld_group": LdRules.TOOL,
+	"ld_ungroup": LdRules.TOOL,
 	"ld_undo": LdRules.TOOL,
 	"ld_prefab_save": LdRules.TOOL,
 	"ld_prefab_place": LdRules.TOOL,

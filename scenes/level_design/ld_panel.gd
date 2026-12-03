@@ -6,6 +6,7 @@ extends RefCounted
 ##
 ##   Plans     every plan of the sandbox: show / hide, lock, rename, delete, and which one new volumes go to
 ##   Dimensions what a room, a curved wall or a curved corridor is placed with, in one click
+##   Selection how many volumes are selected, and making them one group or taking it apart
 ##   Repeat    copies of the selection, N times, a step apart (shown while something is selected)
 ## The colours, the shapes and the grid are on the wheel (G), not here.
 ##   Prefabs   the saved sets of volumes: save the selection as one, pick one to put down, delete one
@@ -27,6 +28,7 @@ static func create(client: Node, can_take_pointer: Callable, must_hide: Callable
 	var shown := func() -> bool: return client.tool_out()
 	panel.add_section(PlansSection.new(client, shown))
 	panel.add_section(PresetSection.new(client, shown))
+	panel.add_section(SelectionSection.new(client, shown))
 	panel.add_section(RepeatSection.new(client, shown))
 	panel.add_section(PrefabSection.new(client, shown))
 	panel.add_section(LightSection.new(client, shown))
@@ -335,6 +337,45 @@ class PresetSection extends OverlaySection:
 				preset[key] = value
 				return
 		preset["size"] = size
+
+
+# ── Selection: group, ungroup ────────────────────────────────────────────────────────────────────
+
+class SelectionSection extends OverlaySection:
+	var _client: Node
+	var _what: Label
+	var _group: Button
+	var _ungroup: Button
+
+	func _init(client: Node, gate: Callable) -> void:
+		super("%%LD_PANEL_SELECTION", func() -> bool: return gate.call() and not client.tool.selection.is_empty(), 0.2)
+		_client = client
+
+	func _build_content(content: VBoxContainer, _factory: SettingsRowFactory) -> void:
+		_what = LdPanel.caption("", 12)
+		content.add_child(_what)
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", 4)
+		_group = LdPanel.chip(tr("%%LD_GROUP"), true)
+		_group.tooltip_text = tr("%%LD_GROUP_TIP")
+		_group.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_group.pressed.connect(func() -> void: _client.tool.group_selection())
+		line.add_child(_group)
+		_ungroup = LdPanel.chip(tr("%%LD_UNGROUP"))
+		_ungroup.tooltip_text = tr("%%LD_UNGROUP_TIP")
+		_ungroup.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_ungroup.pressed.connect(func() -> void: _client.tool.ungroup_selection())
+		line.add_child(_ungroup)
+		content.add_child(line)
+
+	func refresh() -> void:
+		var tool: LdTool = _client.tool
+		var chosen: Array = tool.selection.filter(func(v: Variant) -> bool: return is_instance_valid(v))
+		var one_group: bool = tool.selection_group() != ""
+		_what.text = "%s %d%s" % [tr("%%LD_HUD_SELECTION"), chosen.size(),
+				"   ·   %s" % tr("%%LD_HUD_GROUPED") if one_group else ""]
+		_group.disabled = chosen.size() < 2 or one_group
+		_ungroup.disabled = not chosen.any(func(v: LdVolume) -> bool: return v.group != "")
 
 
 # ── Repeat ───────────────────────────────────────────────────────────────────────────────────────

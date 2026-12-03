@@ -13,6 +13,7 @@ extends Node
 ##   B                 the map of the block (LdMap): everyone, every plan, a click to jump there
 ##   Ctrl+Z            undo our last request
 ##   L                 the handles along the object's own axes / the block's
+##   Ctrl+G            the selection made one group (Ctrl+Shift+G: taken apart)
 ##
 ## It also holds the HUD strip (LdHud) and the text prompt (LdPrompt), and answers PlayerClient's three
 ## questions: may the free flight be used here, is a wheel open, is a text prompt open.

@@ -68,6 +68,10 @@ static func run(role: Object, player: Node3D, action: String, data: Dictionary) 
 			why = _time(sandbox, data)
 		"ld_delete_prop":
 			why = _delete_prop(player, sandbox, data)
+		"ld_group":
+			why = _group(role, player, sandbox, data, true)
+		"ld_ungroup":
+			why = _group(role, player, sandbox, data, false)
 	if why != "":
 		print("[LevelDesign] %s: %s refused (%s)" % [player.client_uuid, action, why])
 		role.ld_refuse(why)
@@ -171,11 +175,12 @@ static func _plan_duplicate(player: Node3D, sandbox: LdSandbox, data: Dictionary
 	var settings := {"tint": plan.tint, "circuits": plan.circuits.duplicate()}
 	copy.apply_prop_data(settings)
 	PropSync.of(copy).server_prop_update(settings)
+	var groups: Dictionary = {}
 	for v in volumes:
 		var snap: Dictionary = snapshot(v)
 		var at: Vector3 = (snap["pos"] as Vector3) - plan.position + copy.position
 		if LdRules.block_point(at) != null:
-			spawn_volume(copy, at, snap["fields"])
+			spawn_volume(copy, at, regrouped(snap["fields"], groups))
 	print("[LevelDesign] %s duplicated plan '%s' (%d volumes)" % [player.client_uuid, plan.label, volumes.size()])
 	return ""
 
@@ -235,15 +240,20 @@ static func _import(player: Node3D, sandbox: LdSandbox, data: Dictionary) -> Str
 		return "locked"
 	if plan.volumes().size() + items.size() > LdRules.MAX_VOLUMES_PER_PLAN:
 		return "too_many"
+	if not _import_groups.has(batch):
+		_import_groups[batch] = {}
 	for item: Dictionary in items:
 		var at: Vector3 = plan.position + (item["pos"] as Vector3)
 		if LdRules.block_point(at) != null and LdRules.within_plan(at, plan.position):
-			spawn_volume(plan, at, item["fields"])
+			spawn_volume(plan, at, regrouped(item["fields"], _import_groups[batch]))
 	return ""
 
 
 ## The plan each import batch fills: "<player>:<batch id>" -> plan uuid.
 static var _imports: Dictionary = {}
+## The groups each import batch brought in: "<player>:<batch id>" -> {the scene's id: ours} — one scene
+## comes in several requests, its groups must stay whole across them.
+static var _import_groups: Dictionary = {}
 
 
 # ── Volumes ──────────────────────────────────────────────────────────────────────────────────────
@@ -263,7 +273,9 @@ static func _place(role: Object, player: Node3D, sandbox: LdSandbox, data: Dicti
 	var why: String = _can_add_to(player, plan, pos, 1)
 	if why != "":
 		return why
-	var uuid: String = spawn_volume(plan, pos, LdRules.volume_fields(data))
+	var fields: Dictionary = LdRules.volume_fields(data)
+	fields.erase("group")  # a group is the server's to give (_group)
+	var uuid: String = spawn_volume(plan, pos, fields)
 	role.ld_history().push([{"op": "delete", "uuid": uuid}])
 	return ""
 
@@ -299,6 +311,7 @@ static func spawn_volume(plan: LdPlan, pos: Vector3, fields: Dictionary, uuid: S
 		"tint": fields.get("tint", 0),
 		"label": fields.get("label", ""),
 		"steps": fields.get("steps", 0),
+		"group": fields.get("group", ""),
 	}
 	if LdShapes.PRESET_SHAPES.has(shape):
 		var extra: Dictionary = LdShapes.clamp_extra(shape, size, fields)
@@ -335,8 +348,9 @@ static func _edit(role: Object, player: Node3D, sandbox: LdSandbox, data: Dictio
 
 
 ## Edit one volume as [param data] asks ({target, pos?, yaw_deg?, size?, tint?, label?...}); what undoes it
-## goes to [param undo].
-static func _edit_one(player: Node3D, sandbox: LdSandbox, data: Dictionary, undo: Array) -> String:
+## goes to [param undo]. Its group changes only when the server itself asks ([param grouping], _group): a
+## client's edit never names one.
+static func _edit_one(player: Node3D, sandbox: LdSandbox, data: Dictionary, undo: Array, grouping: bool = false) -> String:
 	var volume := _find(sandbox, str(data.get("target", ""))) as LdVolume
 	if volume == null or volume.plan() == null:
 		return "not_found"
@@ -362,6 +376,8 @@ static func _edit_one(player: Node3D, sandbox: LdSandbox, data: Dictionary, undo
 	fields.erase("kind")
 	if not data.has("item"):
 		fields.erase("item")
+	if not grouping:
+		fields.erase("group")
 	if at != null:
 		fields["pos"] = at
 	elif fields.has("size"):
@@ -435,6 +451,42 @@ static func _edit_many(role: Object, player: Node3D, sandbox: LdSandbox, data: D
 	return first_why
 
 
+## {targets: [uuid]}: those volumes made one GROUP ([param on]: a new id on each — two at least) or taken
+## out of theirs; one undo puts each back in the group it had.
+static func _group(role: Object, player: Node3D, sandbox: LdSandbox, data: Dictionary, on: bool) -> String:
+	var targets: Array = _targets(data)
+	if on and targets.size() < 2:
+		return "not_found"
+	var id: String = new_group() if on else ""
+	var undo: Array = []
+	var first_why: String = ""
+	for uuid in targets:
+		var why: String = _edit_one(player, sandbox, {"target": str(uuid), "group": id}, undo, true)
+		if first_why == "":
+			first_why = why
+	role.ld_history().push(undo)
+	return first_why
+
+
+## A group id nothing has yet.
+static func new_group() -> String:
+	return LdRules.clean_group(UUID_UTIL.v4()).substr(0, 10)
+
+
+## [param fields] with its group, if it has one, replaced by the one [param map] gives it ({old id: new
+## id}, filled as it goes): the copies of a group are a group of their own, never one with their originals.
+## Pure but for the ids it makes.
+static func regrouped(fields: Dictionary, map: Dictionary) -> Dictionary:
+	var old: String = str(fields.get("group", ""))
+	if old == "":
+		return fields
+	if not map.has(old):
+		map[old] = new_group()
+	var out: Dictionary = fields.duplicate()
+	out["group"] = map[old]
+	return out
+
+
 ## {targets: [uuid]}: a selection deleted, brought back by one undo.
 static func _delete_many(role: Object, player: Node3D, sandbox: LdSandbox, data: Dictionary) -> String:
 	var undo: Array = []
@@ -466,6 +518,9 @@ static func _array(role: Object, player: Node3D, sandbox: LdSandbox, data: Dicti
 	if sources.size() * count > LdRules.MAX_ARRAY_TOTAL or volume_count(sandbox) + sources.size() * count > LdRules.MAX_VOLUMES:
 		return "too_many"
 	var undo: Array = []
+	var groups: Array = []  # per copy, {the originals' group: that copy's}
+	for i in count:
+		groups.append({})
 	for source in sources:
 		var snap: Dictionary = snapshot(source)
 		var plan: LdPlan = source.plan()
@@ -473,7 +528,7 @@ static func _array(role: Object, player: Node3D, sandbox: LdSandbox, data: Dicti
 			var pos: Vector3 = (snap["pos"] as Vector3) + (step as Vector3) * i
 			if LdRules.block_point(pos) == null or _can_add_to(player, plan, pos, 1) != "":
 				continue
-			undo.append({"op": "delete", "uuid": spawn_volume(plan, pos, snap["fields"])})
+			undo.append({"op": "delete", "uuid": spawn_volume(plan, pos, regrouped(snap["fields"], groups[i - 1]))})
 	role.ld_history().push(undo)
 	return "" if not undo.is_empty() else "out_of_plan"
 
@@ -607,6 +662,7 @@ static func _relabel(prefab: LdPrefab, label: String) -> void:
 
 
 ## {prefab, pos, yaw_deg, plan?}: the prefab put down at block-local pos, turned; one undo takes it away.
+## What it puts down is ONE GROUP (when it is more than one volume): a prefab is carried and turned whole.
 static func _prefab_place(role: Object, player: Node3D, sandbox: LdSandbox, data: Dictionary) -> String:
 	var prefab := _find(sandbox, str(data.get("prefab", ""))) as LdPrefab
 	if prefab == null:
@@ -626,9 +682,12 @@ static func _prefab_place(role: Object, player: Node3D, sandbox: LdSandbox, data
 		return why
 	var yaw: float = float(data["yaw_deg"]) if (data.get("yaw_deg") is float or data.get("yaw_deg") is int) else 0.0
 	var undo: Array = []
+	var group: String = new_group() if prefab.items.size() > 1 else ""
 	for item: Dictionary in LdPrefab.placed(prefab.items, at, yaw):
 		if LdRules.block_point(item["pos"]) != null and LdRules.within_plan(item["pos"], plan.position):
-			undo.append({"op": "delete", "uuid": spawn_volume(plan, item["pos"], LdRules.volume_fields(item["fields"]))})
+			var fields: Dictionary = LdRules.volume_fields(item["fields"])
+			fields["group"] = group
+			undo.append({"op": "delete", "uuid": spawn_volume(plan, item["pos"], fields)})
 	role.ld_history().push(undo)
 	return ""
 

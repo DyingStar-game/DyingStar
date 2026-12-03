@@ -547,6 +547,71 @@ func test_an_action_on_a_selected_volume_concerns_the_whole_selection() -> void:
 
 
 
+# ── Groups ───────────────────────────────────────────────────────────────────────────────────────
+
+## A click on a volume of a group takes the whole group; a second click on one of them takes it alone
+## (the third opens its window); a function used on an unselected one concerns its whole group.
+func test_a_group_is_taken_whole_then_one_of_it_alone() -> void:
+	var tool := LdTool.new()
+	var a := LdVolume.new()
+	var b := LdVolume.new()
+	var c := LdVolume.new()
+	a.group = "g1"
+	b.group = "g1"
+	var all: Array = [a, b, c]
+	assert_eq(LdTool.group_members(a, all), [a, b] as Array[LdVolume], "the clicked one first, then its group")
+	assert_eq(LdTool.group_members(c, all), [c] as Array[LdVolume], "no group: itself")
+	assert_true(LdTool.group_members(null, all).is_empty())
+	var whole: Array[LdVolume] = LdTool.picked([], a, LdTool.group_members(a, all))
+	assert_eq(whole.size(), 2, "one click: the whole group")
+	assert_eq(LdTool.picked(whole, b, LdTool.group_members(b, all)), [b] as Array[LdVolume], "a second click: that one alone")
+	assert_eq(LdTool.picked([b], a, LdTool.group_members(a, all)).size(), 2, "another of the group: the whole group again")
+	assert_eq(LdTool.picked(whole, c, LdTool.group_members(c, all)), [c] as Array[LdVolume])
+	tool._volumes = all
+	assert_eq(tool.concerned(a).size(), 2, "used on a volume that is not selected, a function takes its group")
+	tool.toggle_selected(a)
+	assert_eq(tool.selection.size(), 2, "Shift + click adds the whole group")
+	assert_eq(tool.selection_group(), "g1")
+	tool.toggle_selected(c)
+	assert_eq(tool.selection_group(), "", "a group and a loose volume: not one group")
+	tool.toggle_selected(b)
+	assert_eq(tool.selection, [c] as Array[LdVolume], "and takes the whole group out")
+	for node in [a, b, c, tool]:
+		node.free()
+
+
+## The copies of a group are a group of their own; a group is the server's to give, never a client's.
+func test_copies_of_a_group_are_another_group() -> void:
+	var map := {}
+	var first: Dictionary = LdActions.regrouped({"shape": "box", "group": "g1"}, map)
+	var second: Dictionary = LdActions.regrouped({"shape": "ramp", "group": "g1"}, map)
+	var other: Dictionary = LdActions.regrouped({"shape": "box", "group": "g2"}, map)
+	assert_ne(first["group"], "g1", "not their originals' group")
+	assert_ne(first["group"], "")
+	assert_eq(second["group"], first["group"], "the copies of one group stay together")
+	assert_ne(other["group"], first["group"], "two groups stay two")
+	assert_false(LdActions.regrouped({"shape": "box"}, map).has("group"), "a loose volume stays loose")
+	assert_ne(LdActions.new_group(), LdActions.new_group())
+	assert_eq(LdRules.clean_group("G-1 <b>é"), "g1b", "letters and digits only")
+	assert_eq(LdRules.clean_group(12), "")
+	assert_eq(LdRules.clean_group("a".repeat(40)).length(), LdRules.GROUP_MAX)
+	assert_eq(LdRules.volume_fields({"group": "Ab_c"})["group"], "abc", "it travels with a volume's fields")
+	assert_true(LdRules.BUILDER_ACTIONS.has("ld_group") and LdRules.BUILDER_ACTIONS.has("ld_ungroup"))
+	var v: LdVolume = autofree(LdVolume.new())
+	v.apply_prop_data({"group": "g7"})
+	assert_eq(v.group, "g7")
+	assert_eq(v.fields()["group"], "g7", "and comes back in a snapshot, an export, a prefab")
+
+
+## Several volumes turned together go round their middle and keep their shape.
+func test_several_volumes_turn_together() -> void:
+	var frames: Array = [Transform3D(Basis(), Vector3(2, 0, 0)), Transform3D(Basis(), Vector3(-2, 0, 0))]
+	var turned: Array = LdTool.turned_about(frames, Vector3.ZERO, PI * 0.5)
+	assert_almost_eq((turned[0] as Transform3D).origin.distance_to(Vector3(0, 0, -2)), 0.0, 1e-6)
+	assert_almost_eq((turned[1] as Transform3D).origin.distance_to(Vector3(0, 0, 2)), 0.0, 1e-6)
+	assert_true((turned[0] as Transform3D).basis.is_equal_approx(Basis(Vector3.UP, PI * 0.5)), "each turns with the whole")
+
+
 # ── Prefabs, the map's data ──────────────────────────────────────────────────────────────────────
 
 func test_a_prefab_keeps_its_volumes_around_its_anchor() -> void:

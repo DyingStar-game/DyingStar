@@ -78,7 +78,8 @@ func _refresh() -> void:
 	_plan.text = "%s %s" % [tr("%%LD_HUD_PLAN"), plan if plan != "" else tr("%%LD_HUD_PLAN_AUTO")]
 	if not _tool.selection.is_empty():
 		# With something selected: how many, and what the handles follow — their axes (L) and the pivot.
-		_plan.text += "   ·   %s %d   ·   %s   ·   %s %s" % [tr("%%LD_HUD_SELECTION"), _tool.selection.size(),
+		_plan.text += "   ·   %s %d%s   ·   %s   ·   %s %s" % [tr("%%LD_HUD_SELECTION"), _tool.selection.size(),
+				" (%s)" % tr("%%LD_HUD_GROUPED") if _tool.selection_group() != "" else "",
 				tr("%%LD_HUD_AXES_LOCAL" if _tool.gizmo_local else "%%LD_HUD_AXES_GLOBAL"),
 				tr("%%LD_PIVOT"), tr(LdPivot.name_key(_tool.pivot)).to_lower()]
 	_hint.text = _hint_text()
