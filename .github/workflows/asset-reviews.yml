@@ -1,0 +1,50 @@
+name: "Validated assets"
+
+# Refuses a pull request that changes an asset the team validated in the Asset TurnTable: its post in the
+# Discord forum of asset reviews carries the green tag. The list is read from service-social, which
+# anyone may read: no secret here, so a fork's pull request is checked the same way.
+#
+# To change a Validated asset, have it reopened (Pending or To fix in the TurnTable, or the tag of its
+# post in Discord), then re-run this check. A service that cannot be read fails the check: re-run it
+# later. A pull request that changes no model and no scene never asks the service.
+#
+# No `paths` filter on purpose: a required check whose workflow is skipped stays "expected" and blocks
+# the merge. For the check to forbid merging, mark "Check validated assets" as required on develop.
+#
+# Optional repository variable (Settings > Secrets and variables > Actions > Variables):
+#   ASSET_REVIEWS_URL  the service's list of reviews (default: preprod's, in the script).
+on:
+  pull_request:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: asset-reviews-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  validated:
+    name: Check validated assets
+    runs-on: ubuntu-latest
+    steps:
+      # The branch itself: what it changes is told against where it left develop.
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Fetch the base branch
+        env:
+          BASE_REPO: ${{ github.repository }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: git fetch --no-tags "https://github.com/$BASE_REPO.git" "$BASE_REF"
+
+      # Python 3 stdlib only: no setup step.
+      - name: Check the validated assets
+        env:
+          ASSET_REVIEWS_URL: ${{ vars.ASSET_REVIEWS_URL }}
+        run: python3 tools/check_validated_assets.py --since FETCH_HEAD
