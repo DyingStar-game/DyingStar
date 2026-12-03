@@ -30,6 +30,15 @@ func test_age_is_adult_and_old_age_comes_late() -> void:
 	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0)})["Age_Old"]), 1.0, 1e-4)
 
 
+func test_a_body_stands_between_160_and_190_cm() -> void:
+	# ADR 0031: the creator's height slider cannot take a character out of that range.
+	assert_almost_eq(HumanMacros.stature(0.0) * HumanMacros.BASE_HEIGHT_M, 1.6, 1e-6, "the shortest")
+	assert_almost_eq(HumanMacros.stature(1.0) * HumanMacros.BASE_HEIGHT_M, 1.9, 1e-6, "the tallest")
+	assert_almost_eq(HumanMacros.stature(0.5), 1.0, 1e-6, "the default body is the base body")
+	assert_almost_eq(HumanMacros.stature(-3.0), HumanMacros.MIN_STATURE, 1e-6, "a saved value off the slider stays in")
+	assert_almost_eq(HumanMacros.stature(3.0), HumanMacros.MAX_STATURE, 1e-6)
+
+
 func test_origins_never_add_up_past_one() -> void:
 	var mixed: Dictionary = _stack({}, [1.0, 1.0, 0.0])
 	assert_almost_eq(float(mixed["A"]) + float(mixed["B"]), 1.0, 1e-6, "two full origins share the body")

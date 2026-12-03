@@ -22,9 +22,14 @@ const MAX_YEARS: float = 90.0
 ## Age (years) at which the old-age shape starts, and at which it is complete.
 const OLD_FROM_YEARS: float = 30.0
 const OLD_AT_YEARS: float = 85.0
-## The body's height against the base body's (1.75 m), at height 0 and 1: 1.57 m .. 1.92 m.
-const MIN_STATURE: float = 0.9
-const MAX_STATURE: float = 1.1
+## Height of the base body (m), and the shortest and tallest a character may stand (ADR 0031): what is
+## sized for a person in the world is sized for that range.
+const BASE_HEIGHT_M: float = 1.75
+const MIN_HEIGHT_M: float = 1.6
+const MAX_HEIGHT_M: float = 1.9
+## The body's height against the base body's, at height 0 and 1.
+const MIN_STATURE: float = MIN_HEIGHT_M / BASE_HEIGHT_M
+const MAX_STATURE: float = MAX_HEIGHT_M / BASE_HEIGHT_M
 
 
 ## What an origin does to a face, beyond the base model's own origin key -- which is timid (2 to 6 mm at
