@@ -74,6 +74,9 @@ func _init() -> void:
 	_count.modulate.a = 0.7
 	add_child(_count)
 	visibility_changed.connect(reload)
+	if Engine.is_editor_hint():
+		# A model written while the TurnTable is open (Blender's "Open in the TurnTable") joins the list at once.
+		EditorInterface.get_resource_filesystem().filesystem_changed.connect(reload)
 
 
 ## Read the list again from the library.
