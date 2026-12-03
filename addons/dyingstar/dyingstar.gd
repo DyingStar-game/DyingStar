@@ -61,6 +61,8 @@ const LIBRARY_BUTTON_MARGIN := 14
 ## The Asset TurnTable, this plugin's main screen (a tab beside 2D, 3D, Script). Loaded by path at start-up,
 ## like the library: if it fails to load, the rest of the plugin still comes up.
 const TURNTABLE := "res://addons/dyingstar/turntable/turntable.gd"
+## What takes the requests Blender's Dying Star menu leaves for the TurnTable ("Open in the TurnTable").
+const TURNTABLE_REQUESTS := "res://addons/dyingstar/turntable/external_request.gd"
 ## The name of that main screen, as the editor's tab shows it and set_main_screen_editor() takes it.
 const TURNTABLE_SCREEN := "TurnTable"
 ## The two main-screen tabs the TurnTable's tab goes between (their text, English and French editors).
@@ -174,6 +176,11 @@ func _add_turntable() -> void:
 		_asset_library.turntable_requested.connect(_open_in_turntable)
 	EditorInterface.get_editor_main_screen().add_child(_turntable)
 	_place_turntable_tab.call_deferred()
+	var requests_script := load(TURNTABLE_REQUESTS) as Script
+	if requests_script != null and requests_script.can_instantiate():
+		var requests: Node = requests_script.new()
+		requests.asset_requested.connect(_open_exported_in_turntable)
+		add_child(requests)  # freed with the plugin
 
 
 ## The editor puts a plugin's tab after its own (2D, 3D, Script, Game, AssetLib): this one goes between Game and
@@ -212,6 +219,23 @@ func _open_in_turntable(path: String) -> void:
 		return
 	EditorInterface.set_main_screen_editor(TURNTABLE_SCREEN)
 	_turntable.open(path)
+
+
+## Show in the TurnTable an asset another program just wrote ([param path], asked for by Blender's Dying Star
+## menu): the editor has not seen the file yet, so it is scanned for and imported first.
+func _open_exported_in_turntable(path: String) -> void:
+	var files := EditorInterface.get_resource_filesystem()
+	files.scan()
+	while files.is_scanning():
+		await get_tree().process_frame
+	await get_tree().process_frame  # what the scan found is imported as it ends
+	if not ResourceLoader.exists(path):
+		push_warning("DyingStar: %s was asked for in the TurnTable and is not in the project." % path)
+		return
+	_open_in_turntable(path)
+	var window := EditorInterface.get_base_control().get_window()
+	window.grab_focus()
+	DisplayServer.window_request_attention(window.get_window_id())
 
 
 func _has_main_screen() -> bool:
