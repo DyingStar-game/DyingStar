@@ -3,10 +3,14 @@ extends RefCounted
 
 ## The asset reviews as service-social keeps them, in the Discord forum of asset reviews (one post per asset, its
 ## status the post's tag): the addresses, the bodies the TurnTable sends, the answers turned into the record the
-## review bar shows, and the reviewer's sign-in to the DyingStar accounts (Keycloak) by a code confirmed in the
-## browser (OAuth 2.0 device authorization grant: the editor keeps no secret).
+## review bar shows, and the reviewer's sign-in by a code confirmed in the browser (OAuth 2.0 device authorization
+## grant: the editor keeps no secret).
 ##
-## Reading is open to anyone; writing takes the account role REVIEWER_ROLE. The network itself is
+## The sign-in is to the tools realm (DEFAULT_REALM_URL: the contributors' Keycloak, Discord login), never to the
+## players' accounts: the refresh token the editor keeps on disk opens nothing of the game, every game service
+## refuses its issuer, and service-social takes it on the asset reviews' writing only.
+##
+## Reading is open to anyone; writing takes the role REVIEWER_ROLE of that realm. The network itself is
 ## review_client.gd's: everything here is pure, so it is unit-tested without the service.
 
 const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
@@ -16,8 +20,8 @@ const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd"
 const SERVICE_URL_SETTING := "dyingstar/turntable/review_service_url"
 const DEFAULT_SERVICE_URL := "https://services-preprod.dyingstar-game.space/social"
 const REALM_URL_SETTING := "dyingstar/turntable/accounts_realm_url"
-const DEFAULT_REALM_URL := "https://auth-preprod.dyingstar-game.com/realms/dyingstar"
-## The DyingStar accounts' client of the editor: public, sign-in by code.
+const DEFAULT_REALM_URL := "https://auth.dev.dyingstar-game.space/realms/dyingstar-tools"
+## The tools realm's client of the editor: public, sign-in by code.
 const CLIENT_ID := "dyingstar-editor"
 ## The account role that may write a decision.
 const REVIEWER_ROLE := "asset-reviewer"
@@ -50,6 +54,10 @@ static func token_url(realm: String) -> String:
 	return realm.trim_suffix("/") + "/protocol/openid-connect/token"
 
 
+static func revoke_url(realm: String) -> String:
+	return realm.trim_suffix("/") + "/protocol/openid-connect/revoke"
+
+
 ## The form that asks the accounts for a code to confirm in the browser.
 static func device_body() -> String:
 	return "client_id=%s&scope=openid" % CLIENT_ID
@@ -63,6 +71,11 @@ static func poll_body(device_code: String) -> String:
 ## The form that trades [param refresh_token] for a fresh access token.
 static func refresh_body(refresh_token: String) -> String:
 	return "grant_type=refresh_token&refresh_token=%s&client_id=%s" % [refresh_token.uri_encode(), CLIENT_ID]
+
+
+## The form that ends the sign-in of [param refresh_token] at the accounts (its session), not only here.
+static func revoke_body(refresh_token: String) -> String:
+	return "token=%s&token_type_hint=refresh_token&client_id=%s" % [refresh_token.uri_encode(), CLIENT_ID]
 
 
 ## Where a sign-in by code stands after a poll answered [param status] with [param data]: &"done" (tokens in

@@ -1,7 +1,8 @@
 extends GutTest
 ## The Asset TurnTable's link to the asset reviews kept in Discord (addons/dyingstar/turntable/review_service.gd):
 ## the service's history turned into the review bar's record, the body of a decision or a comment, the account
-## read from its token, the steps of a sign-in by code, and the authors read from the credit files.
+## read from its token, the steps of a sign-in by code (to the tools realm, revoked at the sign-out), and the
+## authors read from the credit files.
 ##
 ## Run with:
 ##     godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_turntable_review_service.gd -gexit
@@ -86,6 +87,14 @@ func test_the_steps_of_a_sign_in_by_code() -> void:
 	assert_string_contains(Service.poll_body("a b"), "device_code=a%20b", "the code is escaped in the form")
 	assert_string_contains(Service.poll_body("x"), "grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code")
 	assert_eq(Service.device_url("https://auth/realms/ds/"), "https://auth/realms/ds/protocol/openid-connect/auth/device")
+
+
+func test_the_sign_in_is_to_the_tools_realm_and_ends_there_too() -> void:
+	assert_false(Service.DEFAULT_REALM_URL.ends_with("/realms/dyingstar"), "never the players' accounts")
+	assert_string_contains(Service.DEFAULT_REALM_URL, "/realms/dyingstar-tools")
+	assert_eq(Service.revoke_url("https://auth/realms/ds/"), "https://auth/realms/ds/protocol/openid-connect/revoke")
+	assert_eq(Service.revoke_body("a+b"), "token=a%2Bb&token_type_hint=refresh_token&client_id=dyingstar-editor",
+			"the refresh token is escaped, and named as one")
 
 
 func test_the_history_url_escapes_the_asset() -> void:

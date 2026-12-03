@@ -2,9 +2,10 @@
 extends Node
 
 ## The TurnTable's link to the asset reviews (review_service.gd): reads an asset's review from service-social,
-## writes a decision or a comment with the reviewer's account, and signs the reviewer in to the DyingStar accounts
-## by a code confirmed in the browser. The sign-in is kept between editor sessions in the editor's own data for
-## this project (.godot/, never in the repository): only the refresh token, never a password.
+## writes a decision or a comment with the reviewer's account, and signs the reviewer in to the tools realm
+## (review_service.gd, never the players' accounts) by a code confirmed in the browser. The sign-in is kept between
+## editor sessions in the editor's own data for this project (.godot/, never in the repository): only the refresh
+## token, with the realm it was given by (a token is never sent to another), never a password.
 ##
 ## One HTTPRequest, made here and polled by the editor (one made inside a coroutine is not), shared by every call
 ## in turn (HttpClient).
@@ -21,6 +22,8 @@ signal message(text: String, warning: bool)
 ## Where the sign-in is kept: the editor's metadata of this project.
 const METADATA_SECTION := "dyingstar_turntable"
 const METADATA_REFRESH := "refresh_token"
+## The realm that gave the refresh token kept: one kept for another (a local stack, a former realm) is never sent.
+const METADATA_REALM := "refresh_realm"
 ## Seconds an access token is taken as expired before its end, so a request never leaves with a dying one.
 const EXPIRY_MARGIN_S := 30.0
 
@@ -143,8 +146,21 @@ func sign_in() -> void:
 	account_changed.emit()
 
 
-## Sign out here (the account itself stays signed in elsewhere), or stop a sign-in waiting for its code.
+## Sign out, here and at the accounts (the refresh token kept is revoked: a copy of it opens nothing any more), or
+## stop a sign-in waiting for its code.
 func sign_out() -> void:
+	var refresh := _saved_refresh()
+	var realm := _realm_url()
+	_forget()
+	if refresh != "":
+		var revoked: Dictionary = await _client.request(HTTPClient.METHOD_POST, Service.revoke_url(realm),
+				_form_headers(), Service.revoke_body(refresh))
+		if not revoked["ok"]:
+			message.emit("Signed out here, but the accounts did not end the sign-in: %s" % _why(revoked), true)
+
+
+## Forget the sign-in here: tokens, account, the refresh token kept.
+func _forget() -> void:
 	_signing_in = false
 	_access = ""
 	_access_until = 0.0
@@ -166,7 +182,7 @@ func _fresh_token() -> String:
 		_take_tokens(result["data"])
 		return _access
 	if int(result["status"]) in [400, 401]:  # the sign-in ended (expired, revoked): ask again
-		sign_out()
+		_forget()
 	return ""
 
 
@@ -191,15 +207,21 @@ func _form_headers() -> PackedStringArray:
 	return ["Content-Type: application/x-www-form-urlencoded", "Accept: application/json"]
 
 
+## The refresh token kept, "" when none or when it was given by another realm than the one signed in to now.
 func _saved_refresh() -> String:
 	if not Engine.is_editor_hint():
 		return ""
-	return String(EditorInterface.get_editor_settings().get_project_metadata(METADATA_SECTION, METADATA_REFRESH, ""))
+	var settings := EditorInterface.get_editor_settings()
+	if String(settings.get_project_metadata(METADATA_SECTION, METADATA_REALM, "")) != _realm_url():
+		return ""
+	return String(settings.get_project_metadata(METADATA_SECTION, METADATA_REFRESH, ""))
 
 
 func _save_refresh(token: String) -> void:
 	if Engine.is_editor_hint():
-		EditorInterface.get_editor_settings().set_project_metadata(METADATA_SECTION, METADATA_REFRESH, token)
+		var settings := EditorInterface.get_editor_settings()
+		settings.set_project_metadata(METADATA_SECTION, METADATA_REFRESH, token)
+		settings.set_project_metadata(METADATA_SECTION, METADATA_REALM, _realm_url() if token != "" else "")
 
 
 func _service_url() -> String:
