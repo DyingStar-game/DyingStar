@@ -95,8 +95,9 @@ func _cache_path(file_name: String) -> String:
 ## Ask for the thumbnail of the model or scene at [param path]. [param done] is called with the path
 ## and its texture, or null when the asset cannot be drawn.
 func request(path: String, done: Callable) -> void:
-	if _cache.has(path):
-		done.call(path, _cache[path])
+	var key := _cache_file(path)
+	if _cache.has(key):
+		done.call(path, _cache[key])
 		return
 	_queue.append([path, done])
 	if not _busy:
@@ -114,11 +115,13 @@ func _run() -> void:
 	while not _queue.is_empty():
 		var job: Array = _queue.pop_front()
 		var path: String = job[0]
-		if not _cache.has(path):
-			_cache[path] = await _thumbnail(path)
+		# Kept by the file's date as well as its path: a model exported again is drawn again.
+		var key := _cache_file(path)
+		if not _cache.has(key):
+			_cache[key] = await _thumbnail(path)
 		var done: Callable = job[1]
 		if done.is_valid():
-			done.call(path, _cache[path])
+			done.call(path, _cache[key])
 		# A picture read back from the disk takes no frame: without this pause, a few hundred of them
 		# would all be read in one.
 		served += 1

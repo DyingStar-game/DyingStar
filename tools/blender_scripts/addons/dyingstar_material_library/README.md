@@ -8,6 +8,42 @@ shows what the export will pick up, and every warning; **Export to Library**
 writes the files. Check the *Detected maps* box before exporting: a map that is
 not listed there is not published.
 
+## The Dying Star menu
+
+The add-on also puts a **Dying Star** menu in Blender's top bar, after *Help*.
+It holds the panel's actions, and what concerns the model rather than one
+material:
+
+| Item | What it does |
+|---|---|
+| **Open in the TurnTable** | Exports the model (see below), then shows it in the *TurnTable* tab of the Godot editor. An editor open on the project takes the request within a second; if none does, one is started. |
+| **Export for Dying Star (Godot)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
+| **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
+| **DyingStar Visual Settings** | A switch: Blender shows the frame as the game does (AgX tone mapping, the game's exposure, its vertical field of view on the 3D views and the scene camera), lit by the sky and sun of the Asset TurnTable's game lighting (Godot leaves them in `.godot/dyingstar/game_light/` each time that lighting changes, and Blender follows within a second), with a yellow banner at the top of each 3D view while it is on. Switched off, your own settings come back. The numbers are read from the game (`scenes/common/game_look.gd`, `SettingsManager.DEFAULT_FOV` or the player camera); the contrast and saturation the game adds after AgX do not cross over. |
+| **Viewport: EEVEE / Cycles** | The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE in Material Preview (quick, close to Godot), or Cycles in the Rendered view (path traced, slower). Kept with the file; the banner names it. |
+| **Export Rules (documentation)** | Opens the export page of the developer documentation. |
+| **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
+
+A file that is not saved under `assets_blender/` yet is not refused: the file
+browser opens, the file is saved where you say, and the action goes on. It
+opens on a guess, named after the model's main object: where a model of that
+name already is, else with the models of its category prefix (`truck_`,
+`container_`, `furn_`…, the art guide's naming), else in the folder chosen
+last, else `assets_blender/_universe/`.
+
+The export settings are not in the add-on: they are the project's glTF preset,
+`tools/blender_scripts/presets/export_scene.gltf/Godot_Export_Dying.py`, read
+from the repository and copied into Blender's preset folder when the add-on is
+enabled (*Operator Presets > Godot Export Dying* in the export dialog). The one
+thing the add-on changes is the images: left out when every material of the
+model is a library material (`mat_…`), since Godot assigns the library's own.
+
+The Godot editor that is started is the **Godot Editor** of the add-on's
+preferences; left empty, `$GODOT_BIN`, else the newest .NET editor in a `Godot`
+folder beside the repository. The request itself is a small file,
+`.godot/dyingstar/turntable_request.json`, that the editor's Dying Star plugin
+removes when it takes it (`addons/dyingstar/turntable/external_request.gd`).
+
 ## How the maps are found
 
 By their **wiring**, not by their file name. The export starts from the

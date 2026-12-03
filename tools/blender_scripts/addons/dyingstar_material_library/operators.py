@@ -12,16 +12,23 @@ import bpy
 from . import (  # noqa: E402
     bpy_loader,
     exporter,
+    godot_bridge,
     library_builder,
     map_baker,
     map_extractor,
+    model_export,
     orm_packer,
     preferences,
     preview_writer,
     properties,
     shared_rules,
     tag_vocabulary,
+    visual_settings,
 )
+
+
+# How a model is exported to Godot, in the developer documentation.
+EXPORT_RULES_URL = "https://developer.dyingstar-game.com/docs/creativeConcept/3d_models/#export-to-godot"
 
 
 def _active_material(context) -> bpy.types.Material | None:
@@ -406,6 +413,34 @@ class DYINGSTAR_OT_load_from_library(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_open_asset_browser(bpy.types.Operator):
+    """Show the Dying Star material library in an Asset Browser."""
+
+    bl_idname = "dyingstar.open_asset_browser"
+    bl_label = "Open the Asset Browser"
+    bl_description = (
+        "Show the Dying Star material library in an Asset Browser: the one open in this window, else a new "
+        "window. The library is declared in the Preferences first if it is not yet"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None and context.window is not None
+
+    def execute(self, context):
+        declared = library_builder.declared_library() is not None
+        try:
+            outcome = library_builder.open_asset_browser(context)
+        except library_builder.BuildError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        if not declared:
+            outcome += f" (declared in Preferences > File Paths > Asset Libraries as {library_builder.LIBRARY_NAME})"
+        self.report({"INFO"}, outcome)
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
     """Regenerate the Asset Browser library from every published manifest."""
 
@@ -431,12 +466,212 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class _StoresFirst:
+    """An action on the model of the open file, which needs that file stored in the project.
+
+    A model's place in the game is the place of its .blend under
+    assets_blender/. From the menu, a file that has none is not refused: the
+    file browser opens there, the file is saved where the artist says, and the
+    action goes on. Called from a script, with no filepath, it is refused with
+    the reason.
+    """
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"HIDDEN", "SKIP_SAVE"})
+    filter_glob: bpy.props.StringProperty(default="*.blend", options={"HIDDEN"})
+    check_existing: bpy.props.BoolProperty(default=True, options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None
+
+    def invoke(self, context, event):
+        if model_export.has_place():
+            return self.execute(context)
+        self.filepath = str(model_export.suggested_place(context))
+        self.report({"INFO"}, "Save this file in the project first: its folder there is its folder in the game")
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def _store(self) -> None:
+        """Save the file where the artist chose, when it had no place and one was chosen."""
+        if self.filepath and not model_export.has_place():
+            stored = model_export.store(self.filepath)
+            self.report({"INFO"}, f"Saved {stored}")
+
+
+class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
+    """Export this file's model to the game, with the project's glTF settings."""
+
+    bl_idname = "dyingstar.export_model"
+    bl_label = "Export for Dying Star (Godot)"
+    bl_description = (
+        "Export the model to its place in the game (assets_blender/x.blend to assets/x.glb) "
+        "with the project's glTF export preset"
+    )
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        try:
+            self._store()
+            target, foreign = model_export.export(context)
+        except model_export.ExportError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _report_export(self, target, foreign)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_open_in_turntable(_StoresFirst, bpy.types.Operator):
+    """Export this file's model and show it in Godot's Asset TurnTable."""
+
+    bl_idname = "dyingstar.open_in_turntable"
+    bl_label = "Open in the TurnTable"
+    bl_description = (
+        "Export the model with the project's glTF settings, then show it in the TurnTable tab of the "
+        "Godot editor, started if it is not open"
+    )
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        root = preferences.resolve_root()
+        try:
+            self._store()
+            target, foreign = model_export.export(context)
+            outcome = godot_bridge.show_in_turntable(root, model_export.resource_path(target, root))
+        except (model_export.ExportError, godot_bridge.BridgeError) as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        _report_export(self, target, foreign)
+        self.report({"INFO"}, outcome)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_export_with_preset(bpy.types.Operator):
+    """Open Blender's glTF export with the project's preset loaded."""
+
+    bl_idname = "dyingstar.export_with_preset"
+    bl_label = "Export As… (Blender project preset)"
+    bl_description = (
+        "Open the glTF export dialog with the project's reference settings loaded, "
+        "to export by hand to a place of your choice"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return model_export.preset_path() is not None
+
+    def execute(self, context):
+        try:
+            options = model_export.settings()
+        except model_export.ExportError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        # The dialog's own Operator Presets list then shows it too, for the next export by hand.
+        model_export.install_preset()
+        bpy.ops.export_scene.gltf("INVOKE_DEFAULT", **options)
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_toggle_visual_settings(bpy.types.Operator):
+    """Show the frame as the game does, or put back your own settings."""
+
+    bl_idname = "dyingstar.toggle_visual_settings"
+    bl_label = "DyingStar Visual Settings"
+    bl_description = (
+        "Switch Blender to the game's look of the frame (AgX tone mapping, the game's exposure) and field of "
+        "view, read from the game's files; switch off to put back your own settings"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return context.scene is not None and (
+            visual_settings.is_on(context.scene) or preferences.resolve_root() is not None
+        )
+
+    def execute(self, context):
+        if visual_settings.is_on(context.scene):
+            visual_settings.switch_off(context)
+            self.report({"INFO"}, "DyingStar Visual Settings off: your own settings are back")
+            return {"FINISHED"}
+        try:
+            game = visual_settings.switch_on(context)
+        except visual_settings.SettingsError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        light = game.get("light")
+        lit = (f", light of the TurnTable ({light.get('planet') or 'game'}, sun {light.get('elevation_deg', 0):.0f}°)"
+               if light else "; no light yet: open the TurnTable in Godot on its Game lighting")
+        self.report({"INFO"}, f"DyingStar Visual Settings on: AgX, exposure x{game['exposure']:g}, "
+                              f"FOV {game['fov']:g}° vertical{lit}")
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_set_visual_engine(bpy.types.Operator):
+    """Draw the 3D views with EEVEE or Cycles under DyingStar Visual Settings."""
+
+    bl_idname = "dyingstar.set_visual_engine"
+    bl_label = "Viewport Engine"
+    bl_description = (
+        "The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE (quick, close to "
+        "Godot) or Cycles (path traced, slower)"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    engine: bpy.props.EnumProperty(
+        items=(
+            (visual_settings.EEVEE, "EEVEE", "Material Preview: quick, close to what Godot draws"),
+            (visual_settings.CYCLES, "Cycles", "Rendered view, path traced: slower"),
+        ),
+    )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return context.scene is not None
+
+    def execute(self, context):
+        visual_settings.set_engine(context, self.engine)
+        self.report({"INFO"}, f"DyingStar Visual Settings draw with {self.engine.capitalize()}")
+        return {"FINISHED"}
+
+
+class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
+    """Open the project's export rules in the browser."""
+
+    bl_idname = "dyingstar.open_export_rules"
+    bl_label = "Export Rules (documentation)"
+    bl_description = "Open the page of the developer documentation that says how a model is exported to Godot"
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        bpy.ops.wm.url_open(url=EXPORT_RULES_URL)
+        return {"FINISHED"}
+
+
+def _report_export(operator, target, foreign: list[str]) -> None:
+    """Say what was exported, and which materials did not come from the library."""
+    operator.report({"INFO"}, f"Exported {target}")
+    if foreign:
+        operator.report(
+            {"WARNING"},
+            "Exported with their images, not being library materials (mat_…): " + ", ".join(foreign),
+        )
+
+
 CLASSES = (
+    DYINGSTAR_OT_export_model,
+    DYINGSTAR_OT_open_in_turntable,
+    DYINGSTAR_OT_export_with_preset,
+    DYINGSTAR_OT_open_export_rules,
+    DYINGSTAR_OT_toggle_visual_settings,
+    DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,
     DYINGSTAR_OT_remove_tag,
     DYINGSTAR_OT_detect_maps,
     DYINGSTAR_OT_pack_orm,
     DYINGSTAR_OT_load_from_library,
+    DYINGSTAR_OT_open_asset_browser,
     DYINGSTAR_OT_rebuild_library,
     DYINGSTAR_OT_export_material,
 )

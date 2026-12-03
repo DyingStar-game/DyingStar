@@ -35,7 +35,20 @@ def _scratch_project(scratch):
     os.makedirs(os.path.join(root, "tools", "schema"))
     shutil.copy(os.path.join(PROJECT, "tools", "map_rules.py"), os.path.join(root, "tools"))
     shutil.copy(os.path.join(PROJECT, "tools", "schema", "tags.json"), os.path.join(root, "tools", "schema"))
+    preset = os.path.join("tools", "blender_scripts", "presets", "export_scene.gltf")
+    os.makedirs(os.path.join(root, preset))
+    shutil.copy(os.path.join(PROJECT, preset, "Godot_Export_Dying.py"), os.path.join(root, preset))
     return root
+
+
+def _glb_json(path):
+    """The JSON chunk of a .glb: what the file declares (materials, images), without its buffers."""
+    with open(path, "rb") as file:
+        assert file.read(4) == b"glTF", "%s is not a .glb" % path
+        file.read(8)
+        length = int.from_bytes(file.read(4), "little")
+        assert file.read(4) == b"JSON"
+        return json.loads(file.read(length))
 
 
 def _image(name, colour):
@@ -544,6 +557,200 @@ def main():
         assert not operator.poll(), "%s is off on a linked material" % operator.idname()
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
+
+    # 11. The Dying Star menu sits in the top bar, and draws without a material or a repository.
+    import dyingstar_material_library.godot_bridge as bridge  # noqa: E402
+    import dyingstar_material_library.menus as menus  # noqa: E402
+    import dyingstar_material_library.model_export as model_export  # noqa: E402
+    assert hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu is registered"
+    top_bar = getattr(bpy.types, "TOPBAR_MT_editor_menus", None)
+    if top_bar is not None:
+        assert menus._draw_in_top_bar in top_bar.draw._draw_funcs, "and drawn in the top bar"
+
+    # 12. The project's glTF preset is the one definition of the export settings: read from the repository,
+    # without what belongs to one export, and installed where Blender lists the export dialog's presets.
+    project = pathlib.Path(root)
+    options = model_export.settings()
+    assert options["export_yup"] is True and options["export_format"] == "GLB", options
+    assert options["export_draco_mesh_compression_enable"] is False and "filepath" not in options, options
+    installed = model_export.install_preset(pathlib.Path(scratch, "blender_presets"))
+    assert installed is not None and installed.name == "Godot_Export_Dying.py" and installed.is_file(), installed
+    assert "filepath" not in installed.read_text(encoding="utf-8"), "no path of one machine in the preset"
+
+    # 13. assets_blender/x.blend is the source of assets/x.glb; a file anywhere else has no place in the game.
+    source = project / "assets_blender" / "props" / "crate" / "crate.blend"
+    target = model_export.target_path(str(source), project)
+    assert target == project / "assets" / "props" / "crate" / "crate.glb", target
+    assert model_export.resource_path(target, project) == "res://assets/props/crate/crate.glb"
+    assert model_export.target_path(str(pathlib.Path(scratch, "elsewhere.blend")), project) is None
+    assert model_export.target_path("", project) is None
+    assert bpy.ops.dyingstar.export_model.poll(), "available without a material"
+    try:
+        model_export.current_target()
+        raise AssertionError("a file never saved has no place in the game")
+    except model_export.ExportError as error:
+        assert "Save this file" in str(error), error
+
+    # 14. A model made of library materials is exported without its images: the .glb names the materials and
+    # Godot assigns the library's own. One material from elsewhere, and the images travel with the model.
+    for other in list(bpy.context.scene.objects):
+        bpy.data.objects.remove(other)
+    mesh = bpy.data.meshes.new("crate")
+    mesh.from_pydata([(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)], [], [(0, 1, 2, 3)])
+    mesh.uv_layers.new(name="UVMap")
+    crate = bpy.data.objects.new("crate", mesh)
+    bpy.context.scene.collection.objects.link(crate)
+    painted = bpy.data.materials["mat_metal_tinted"]
+    assert any(node.bl_idname == "ShaderNodeTexImage" for node in painted.node_tree.nodes), "a material with an image"
+    mesh.materials.append(painted)
+    # The file has no place yet. From the menu, the file browser opens under assets_blender/ and the export
+    # goes on from the place chosen there; a place outside the sources saves nothing.
+    assert not model_export.has_place()
+    assert model_export.model_name(bpy.context) == "crate", "named after its object while the file has no name"
+    assert model_export.suggested_place() == project / "assets_blender" / "_universe" / "crate.blend"
+    try:
+        bpy.ops.dyingstar.export_model(filepath=str(pathlib.Path(scratch, "elsewhere.blend")))
+        raise AssertionError("a place outside assets_blender/ is refused")
+    except RuntimeError as error:
+        assert "Choose a folder under" in str(error), error
+    assert not bpy.data.filepath and not pathlib.Path(scratch, "elsewhere.blend").exists(), "nothing was saved"
+    assert bpy.ops.dyingstar.export_model(filepath=str(source)) == {"FINISHED"}
+    assert pathlib.Path(bpy.data.filepath) == source and source.is_file(), "stored where the artist chose"
+    assert model_export.has_place()
+    declared = _glb_json(target)
+    assert [material["name"] for material in declared["materials"]] == ["mat_metal_tinted"], declared["materials"]
+    assert not declared.get("images"), "library materials travel by name: %s" % declared.get("images")
+    own, own_tree, own_principled = _material(crate, "crate_label")
+    own_tree.links.new(_texture(own_tree, _image("crate_label", True)).outputs["Color"],
+                       own_principled.inputs["Base Color"])
+    mesh.polygons[0].material_index = 1
+    assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+
+    # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
+    # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.
+    tree = pathlib.Path(scratch, "tree")
+    for relative in ("assets/_universe/vehicles/ground/truck_flatbed.glb", "assets/_universe/vehicles/ground/truck_cab.glb",
+                     "assets_blender/_universe/vehicles/ground/truck_cab.blend", "assets/_wip/truck_test.glb",
+                     "assets/_universe/props/containers/container_lg.glb"):
+        (tree / relative).parent.mkdir(parents=True, exist_ok=True)
+        (tree / relative).write_bytes(b"")
+    ground = tree / "assets_blender" / "_universe" / "vehicles" / "ground"
+    assert model_export.folder_for("truck_tanker", tree) == ground, model_export.folder_for("truck_tanker", tree)
+    assert model_export.folder_for("truck_test", tree) == tree / "assets_blender" / "_wip", "a model already there"
+    assert model_export.folder_for("container_sm", tree) == tree / "assets_blender" / "_universe" / "props" / "containers"
+    assert model_export.folder_for("cube", tree) is None and model_export.folder_for("ship_a", tree) is None
+    assert model_export._last_folder == source.parent, "the next model nothing places is offered beside this one"
+
+    # 15. Open in the TurnTable leaves a request for the Godot editor, and starts one when nobody took it.
+    started = []
+    bridge.launch_editor = lambda at: started.append(at) or pathlib.Path("Godot_fake")
+    bridge.wait_taken = lambda request: False
+    assert bpy.ops.dyingstar.open_in_turntable() == {"FINISHED"}
+    request = bridge.request_path(project)
+    assert json.loads(request.read_text(encoding="utf-8")) == {"path": "res://assets/props/crate/crate.glb"}
+    assert started == [project], "no editor took the request: one is started on the project"
+    bridge.wait_taken = lambda request: request.unlink() is None
+    assert bpy.ops.dyingstar.open_in_turntable() == {"FINISHED"}
+    assert started == [project] and not request.exists(), "an open editor took it: none is started"
+
+    # 16. The editor that is started: the newest .NET build in a Godot folder beside the repository, windowed.
+    names = ("Godot_v4.6.1-stable_mono_win64", "Godot_v4.7.2-stable_mono_win64")
+    for folder in names:
+        os.makedirs(os.path.join(scratch, "Godot", folder))
+        for suffix in (".exe", "_console.exe"):
+            pathlib.Path(scratch, "Godot", folder, folder + suffix).write_bytes(b"")
+    assert bridge.detect_editor(project).name == "Godot_v4.7.2-stable_mono_win64.exe", bridge.detect_editor(project)
+    assert bridge.detect_editor(project / "assets") is None, "and none where no Godot folder is"
+
+    # 18. DyingStar Visual Settings: the game's look and field of view, read from its files, and the artist's own
+    # settings back when switched off.
+    import math  # noqa: E402
+    import dyingstar_material_library.visual_settings as visual  # noqa: E402
+    look = project / "scenes" / "common" / "game_look.gd"
+    look.parent.mkdir(parents=True)
+    look.write_text("@tool\nextends RefCounted\nconst LOOK_EXPOSURE := 1.45\n", encoding="utf-8")
+    player = project / "scenes" / "player" / "player.tscn"
+    player.parent.mkdir(parents=True)
+    player.write_text('[node name="Camera3D" type="Camera3D"]\nfov = 100.0\n', encoding="utf-8")
+    assert visual.read_game(project) == {"exposure": 1.45, "fov": 100.0}, "the player camera's, with no default"
+    settings = project / "scenes" / "globals" / "settings_manager.gd"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("const DEFAULT_FOV : float = 75.0\n", encoding="utf-8")
+    assert visual.read_game(project)["fov"] == 75.0, "the settings' default first"
+    assert abs(visual.view_lens(75.0, 100, 100) - 36.0 / math.tan(math.radians(37.5))) < 1e-6
+    assert visual.view_lens(75.0, 200, 100) < visual.view_lens(75.0, 100, 100), "a wide view, a shorter lens"
+    scene = bpy.context.scene
+    camera_data = bpy.data.cameras.new("cam")
+    scene.camera = bpy.data.objects.new("cam", camera_data)
+    scene.collection.objects.link(scene.camera)
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.3
+    camera_data.lens = 35.0
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and visual.is_on(scene)
+    assert scene.view_settings.view_transform == "AgX"
+    assert abs(scene.view_settings.exposure - math.log2(1.45)) < 1e-4, scene.view_settings.exposure
+    assert camera_data.sensor_fit == "VERTICAL" and abs(math.degrees(camera_data.angle_y) - 75.0) < 1e-3
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and not visual.is_on(scene)
+    assert scene.view_settings.view_transform == "Standard" and abs(scene.view_settings.exposure - 0.3) < 1e-6
+    assert abs(camera_data.lens - 35.0) < 1e-4 and camera_data.sensor_fit == "AUTO", "the artist's camera is back"
+
+    # 18a. With the TurnTable's light left in .godot/, the scene is lit by its sky and its sun, and gets its own
+    # world back when switched off.
+    folder = project.joinpath(*visual.LIGHT_SUBPATH)
+    folder.mkdir(parents=True)
+    panorama = bpy.data.images.new("sky", 64, 32, float_buffer=True)
+    panorama.filepath_raw = str(folder / "sky.exr")
+    panorama.file_format = "OPEN_EXR"
+    panorama.save()
+    (folder / "light.json").write_text(json.dumps({
+        "planet": "tarsis_3", "elevation_deg": 35.0, "azimuth_deg": 130.0,
+        "sun": {"to_star": [0.0, 0.6, -0.8], "color_linear": [1.0, 0.9, 0.8], "energy": 1.8,
+                "angular_diameter_deg": 0.5},
+        "sky": {"file": "sky.exr", "energy": 1.0, "axes": "godot_panorama"}}), encoding="utf-8")
+    own_world = bpy.data.worlds.new("own")
+    scene.world = own_world
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.world.name == "DyingStar Sky", scene.world.name
+    sun = bpy.data.objects["DyingStar Sun"]
+    assert abs(sun.data.energy - math.pi * 1.8) < 1e-4, sun.data.energy
+    bpy.context.view_layer.update()
+    pointing = sun.matrix_world.to_quaternion() @ visual.Vector((0.0, 0.0, 1.0))
+    assert (pointing - visual.Vector((0.0, 0.8, 0.6))).length < 1e-4, "its +Z at the star, in Blender's axes"
+    assert visual.blender_axes([0.0, 1.0, 0.0]) == visual.Vector((0.0, 0.0, 1.0)), "Godot's up is Blender's"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.world == own_world and "DyingStar Sun" not in bpy.data.objects, "the scene's own light is back"
+
+    # 18b. The views can be drawn with Cycles: applied at once when on, the artist's engine back when off, the
+    # choice kept with the scene.
+    scene.render.engine = "BLENDER_WORKBENCH"
+    assert visual.engine(scene) == visual.EEVEE, "EEVEE unless chosen otherwise"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.render.engine in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"), scene.render.engine
+    assert bpy.ops.dyingstar.set_visual_engine(engine="CYCLES") == {"FINISHED"}
+    assert scene.render.engine == "CYCLES" and visual.engine(scene) == visual.CYCLES
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.render.engine == "BLENDER_WORKBENCH", "the artist's engine is back"
+    assert visual.engine(scene) == visual.CYCLES, "and the choice is kept for the next time"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and scene.render.engine == "CYCLES"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+
+    # 17. Open the Asset Browser declares the repository's library when it is not, once, found by its folder.
+    import dyingstar_material_library.library_builder as library_builder  # noqa: E402
+    libraries = bpy.context.preferences.filepaths.asset_libraries
+    count = len(libraries)
+    assert library_builder.declared_library() is None, "not declared yet in a factory Blender"
+    assert library_builder.declare_library() == "DyingStar Materials"
+    assert len(libraries) == count + 1 and library_builder.declared_library() == "DyingStar Materials"
+    libraries[-1].name = "my materials"
+    assert library_builder.declare_library() == "my materials", "found by its folder, whatever its name"
+    assert len(libraries) == count + 1, "and declared once"
+
+    assert addon_utils.disable(ADDON) is None
+    assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"
+    if top_bar is not None:
+        assert menus._draw_in_top_bar not in top_bar.draw._draw_funcs
 
     print("ADDON TEST OK (%s)" % scratch)
 

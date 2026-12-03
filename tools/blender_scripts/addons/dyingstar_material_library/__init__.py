@@ -10,24 +10,26 @@ this folder. Or drop the folder in Blender's addons directory.
 bl_info = {
     "name": "Dying Star Material Library",
     "author": "Dying Star contributors",
-    "version": (0, 5, 0),
+    "version": (0, 6, 0),
     "blender": (4, 0, 0),
-    "location": "Properties > Material > Dying Star Library",
-    "description": "Publish a Blender material into the shared PBR library",
+    "location": "Top bar > Dying Star, and Properties > Material > Dying Star Library",
+    "description": "Publish materials into the shared PBR library, export models to the game",
     "category": "Material",
 }
 
-from . import handlers, operators, preferences, properties, ui  # noqa: E402
+from . import handlers, menus, model_export, operators, preferences, properties, ui, visual_settings  # noqa: E402
 
 # Order matters: preferences hold the repository path everything else reads,
 # properties declare what the panel draws and the handler fills, operators are
 # looked up by name at draw time.
-_MODULES = (preferences, properties, operators, ui, handlers)
+_MODULES = (preferences, properties, operators, ui, menus, visual_settings, handlers)
 
 
 def register() -> None:
     for module in _MODULES:
         module.register()
+    # The project's glTF preset joins the export dialog's own list, when the repository is known.
+    model_export.install_preset()
 
 
 def unregister() -> None:

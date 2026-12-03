@@ -1,0 +1,82 @@
+"""The Dying Star menu of Blender's top bar.
+
+Single responsibility: put the add-on's actions where an artist looks for them
+first, beside File, Edit, Render. It draws operators and nothing else: what
+each does, and when it is available, is the operator's own business.
+
+The panel of the Material tab stays the place where a material is described;
+this menu is the place from which things are done.
+"""
+
+from __future__ import annotations
+
+import bpy
+
+from . import preferences, visual_settings
+
+# Blender's own row of menus (File, Edit, Render, Window, Help). Named rather
+# than imported, as in ui.py: a Blender without it must still enable the add-on.
+_TOP_BAR = "TOPBAR_MT_editor_menus"
+
+# The star stands for the project in a row of menus Blender leaves without colour.
+_ICON = "SOLO_ON"
+
+
+class DYINGSTAR_MT_main(bpy.types.Menu):
+    bl_idname = "DYINGSTAR_MT_main"
+    bl_label = "Dying Star"
+
+    def draw(self, context) -> None:
+        layout = self.layout
+        layout.operator("dyingstar.open_in_turntable", icon="VIEW_CAMERA")
+        layout.operator("dyingstar.export_model", icon="EXPORT")
+        on = visual_settings.is_on(context.scene) if context.scene is not None else False
+        layout.operator("dyingstar.toggle_visual_settings", icon="CHECKBOX_HLT" if on else "CHECKBOX_DEHLT")
+        chosen = visual_settings.engine(context.scene) if context.scene is not None else visual_settings.EEVEE
+        for name, label in ((visual_settings.EEVEE, "Viewport: EEVEE"), (visual_settings.CYCLES, "Viewport: Cycles")):
+            item = layout.operator("dyingstar.set_visual_engine", text=label,
+                                   icon="RADIOBUT_ON" if chosen == name else "RADIOBUT_OFF")
+            item.engine = name
+
+        layout.separator()
+        layout.label(text="Material Library", icon="MATERIAL")
+        layout.operator("dyingstar.open_asset_browser", icon="ASSET_MANAGER")
+        layout.operator("dyingstar.detect_material_maps")
+        layout.operator("dyingstar.pack_orm")
+        layout.operator("dyingstar.load_material_from_library")
+        layout.operator("dyingstar.export_material")
+        layout.operator("dyingstar.rebuild_library")
+
+        layout.separator()
+        layout.operator("dyingstar.open_export_rules", icon="URL")
+        layout.operator("dyingstar.export_with_preset", icon="PRESET")
+
+        layout.separator()
+        layout.operator("preferences.addon_show", text="Preferences…", icon="PREFERENCES").module = (
+            preferences.ADDON_PACKAGE
+        )
+
+
+def _draw_in_top_bar(self, context) -> None:
+    self.layout.menu(DYINGSTAR_MT_main.bl_idname, icon=_ICON)
+
+
+CLASSES = (DYINGSTAR_MT_main,)
+
+
+def register() -> None:
+    for cls in CLASSES:
+        bpy.utils.register_class(cls)
+
+    top_bar = getattr(bpy.types, _TOP_BAR, None)
+    if top_bar is not None:
+        top_bar.append(_draw_in_top_bar)
+
+
+def unregister() -> None:
+    top_bar = getattr(bpy.types, _TOP_BAR, None)
+    if top_bar is not None:
+        top_bar.remove(_draw_in_top_bar)
+
+    for cls in reversed(CLASSES):
+        bpy.utils.unregister_class(cls)
