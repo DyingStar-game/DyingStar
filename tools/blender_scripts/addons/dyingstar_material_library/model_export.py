@@ -138,6 +138,43 @@ def current_target() -> Path:
     return target
 
 
+def has_place() -> bool:
+    """Whether the open file is saved where its model has a place in the game."""
+    root = preferences.resolve_root()
+    return root is not None and target_path(bpy.data.filepath, root) is not None
+
+
+def suggested_place() -> Path | None:
+    """Where to offer to save a file that has no place yet: under assets_blender/, by its own name."""
+    root = preferences.resolve_root()
+    if root is None:
+        return None
+    name = Path(bpy.data.filepath).name if bpy.data.filepath else "untitled.blend"
+    return root / SOURCES_DIR / name
+
+
+def store(filepath: str) -> Path:
+    """Save the open file at filepath, which gives its model a place in the game.
+
+    Raises:
+        ExportError: when filepath is not under assets_blender/, or the file cannot be saved there.
+    """
+    root = preferences.resolve_root()
+    if root is None:
+        raise ExportError("Set the repository root in the add-on preferences first")
+    place = Path(filepath).with_suffix(".blend")
+    if target_path(str(place), root) is None:
+        raise ExportError(f"Choose a folder under {root.name}/{SOURCES_DIR}/: nothing was saved")
+    try:
+        place.parent.mkdir(parents=True, exist_ok=True)
+        outcome = bpy.ops.wm.save_as_mainfile(filepath=str(place))
+    except (OSError, RuntimeError) as error:
+        raise ExportError(f"Cannot save {place}: {error}") from error
+    if outcome != {"FINISHED"}:
+        raise ExportError(f"{place} was not saved")
+    return place
+
+
 def foreign_materials(objects) -> list[str]:
     """The names of the materials on objects that do not come from the library, sorted."""
     names = set()

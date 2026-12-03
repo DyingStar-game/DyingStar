@@ -603,9 +603,19 @@ def main():
     painted = bpy.data.materials["mat_metal_tinted"]
     assert any(node.bl_idname == "ShaderNodeTexImage" for node in painted.node_tree.nodes), "a material with an image"
     mesh.materials.append(painted)
-    os.makedirs(source.parent)
-    assert bpy.ops.wm.save_as_mainfile(filepath=str(source)) == {"FINISHED"}
-    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    # The file has no place yet. From the menu, the file browser opens under assets_blender/ and the export
+    # goes on from the place chosen there; a place outside the sources saves nothing.
+    assert not model_export.has_place()
+    assert model_export.suggested_place() == project / "assets_blender" / "untitled.blend"
+    try:
+        bpy.ops.dyingstar.export_model(filepath=str(pathlib.Path(scratch, "elsewhere.blend")))
+        raise AssertionError("a place outside assets_blender/ is refused")
+    except RuntimeError as error:
+        assert "Choose a folder under" in str(error), error
+    assert not bpy.data.filepath and not pathlib.Path(scratch, "elsewhere.blend").exists(), "nothing was saved"
+    assert bpy.ops.dyingstar.export_model(filepath=str(source)) == {"FINISHED"}
+    assert pathlib.Path(bpy.data.filepath) == source and source.is_file(), "stored where the artist chose"
+    assert model_export.has_place()
     declared = _glb_json(target)
     assert [material["name"] for material in declared["materials"]] == ["mat_metal_tinted"], declared["materials"]
     assert not declared.get("images"), "library materials travel by name: %s" % declared.get("images")

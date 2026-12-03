@@ -17,9 +17,12 @@ material:
 | Item | What it does |
 |---|---|
 | **Open in the TurnTable** | Exports the model (see below), then shows it in the *TurnTable* tab of the Godot editor. An editor open on the project takes the request within a second; if none does, one is started. |
-| **Export to Godot (.glb)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. A file saved anywhere else is refused. |
+| **Export to Godot (.glb)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
 | **Export with the Project Preset…** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
+
+A file that is not saved under `assets_blender/` yet is not refused: the file
+browser opens there, the file is saved where you say, and the action goes on.
 
 The export settings are not in the add-on: they are the project's glTF preset,
 `tools/blender_scripts/presets/export_scene.gltf/Godot_Export_Dying.py`, read

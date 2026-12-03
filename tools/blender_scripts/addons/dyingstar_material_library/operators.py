@@ -437,7 +437,40 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class DYINGSTAR_OT_export_model(bpy.types.Operator):
+class _StoresFirst:
+    """An action on the model of the open file, which needs that file stored in the project.
+
+    A model's place in the game is the place of its .blend under
+    assets_blender/. From the menu, a file that has none is not refused: the
+    file browser opens there, the file is saved where the artist says, and the
+    action goes on. Called from a script, with no filepath, it is refused with
+    the reason.
+    """
+
+    filepath: bpy.props.StringProperty(subtype="FILE_PATH", options={"HIDDEN", "SKIP_SAVE"})
+    filter_glob: bpy.props.StringProperty(default="*.blend", options={"HIDDEN"})
+    check_existing: bpy.props.BoolProperty(default=True, options={"HIDDEN"})
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None
+
+    def invoke(self, context, event):
+        if model_export.has_place():
+            return self.execute(context)
+        self.filepath = str(model_export.suggested_place())
+        self.report({"INFO"}, "Save this file in the project first: its folder there is its folder in the game")
+        context.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def _store(self) -> None:
+        """Save the file where the artist chose, when it had no place and one was chosen."""
+        if self.filepath and not model_export.has_place():
+            stored = model_export.store(self.filepath)
+            self.report({"INFO"}, f"Saved {stored}")
+
+
+class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     """Export this file's model to the game, with the project's glTF settings."""
 
     bl_idname = "dyingstar.export_model"
@@ -448,12 +481,9 @@ class DYINGSTAR_OT_export_model(bpy.types.Operator):
     )
     bl_options = {"REGISTER"}
 
-    @classmethod
-    def poll(cls, context) -> bool:
-        return preferences.resolve_root() is not None
-
     def execute(self, context):
         try:
+            self._store()
             target, foreign = model_export.export(context)
         except model_export.ExportError as error:
             self.report({"ERROR"}, str(error))
@@ -462,7 +492,7 @@ class DYINGSTAR_OT_export_model(bpy.types.Operator):
         return {"FINISHED"}
 
 
-class DYINGSTAR_OT_open_in_turntable(bpy.types.Operator):
+class DYINGSTAR_OT_open_in_turntable(_StoresFirst, bpy.types.Operator):
     """Export this file's model and show it in Godot's Asset TurnTable."""
 
     bl_idname = "dyingstar.open_in_turntable"
@@ -473,13 +503,10 @@ class DYINGSTAR_OT_open_in_turntable(bpy.types.Operator):
     )
     bl_options = {"REGISTER"}
 
-    @classmethod
-    def poll(cls, context) -> bool:
-        return preferences.resolve_root() is not None
-
     def execute(self, context):
         root = preferences.resolve_root()
         try:
+            self._store()
             target, foreign = model_export.export(context)
             outcome = godot_bridge.show_in_turntable(root, model_export.resource_path(target, root))
         except (model_export.ExportError, godot_bridge.BridgeError) as error:
