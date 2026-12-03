@@ -63,3 +63,4 @@ it names under **In the code** still exist.
 | [0030](0030-tone-map-with-agx.md) | The game and every view of its assets tone map with AgX; brightness is tuned, the curve is not switched. |
 | [0031](0031-characters-stand-between-160-and-190-cm.md) | Every character stands between 1.60 m and 1.90 m; anything sized for a person is sized for that range. |
 | [0032](0032-build-and-judge-level-design-at-fov-75.md) | Level design is built, and its feel in game judged, at a vertical field of view of 75, the engine's default. |
+| [0033](0033-stay-whitebox-until-artists-join.md) | Whitebox until artists join the team, built with Satisfactory's art direction in mind. |
