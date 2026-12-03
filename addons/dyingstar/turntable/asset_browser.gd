@@ -50,13 +50,13 @@ func _init() -> void:
 	add_child(title)
 	# The same kinds, names and icons as the library's categories.
 	_kind = OptionButton.new()
-	_kind.add_item("Models and scenes")
+	_kind.add_item("Models, scenes, materials")
 	_kind.set_item_metadata(0, Catalog.ALL)
 	for category: Array in Catalog.CATEGORIES:
-		if category[0] in [Catalog.MODEL, Catalog.SCENE]:
+		if category[0] in [Catalog.MODEL, Catalog.SCENE, Catalog.MATERIAL]:
 			_kind.add_icon_item(_icon(category[2]), category[1])
 			_kind.set_item_metadata(_kind.item_count - 1, category[0])
-	_kind.tooltip_text = "Show models (.glb…), scenes (.tscn) or both."
+	_kind.tooltip_text = "Show models (.glb…), scenes (.tscn), materials (shown on the preview bust) or all."
 	_kind.item_selected.connect(func(_index: int) -> void: _refresh())
 	add_child(_kind)
 	_search = LineEdit.new()

@@ -22,6 +22,9 @@ const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd
 ## "Open in TurnTable" was pressed for the model or 3D scene at [param path] (the plugin shows the TurnTable).
 signal turntable_requested(path: String)
 
+## What the TurnTable shows: models and 3D scenes, and materials on its preview bust.
+const TURNTABLE_CATEGORIES: Array[StringName] = [Catalog.MODEL, Catalog.SCENE, Catalog.MATERIAL]
+
 ## Height of the panel, in pixels at 100 % editor scale: enough for three rows of thumbnails.
 const PANEL_HEIGHT := 300
 ## Width and height of a thumbnail in the grid, in pixels at 100 % editor scale: as the library opens
@@ -387,13 +390,13 @@ func _build_detail() -> Control:
 
 
 ## Read the project's assets from the editor's own file index: no file is opened to know its kind.
-## The models and 3D scenes the library lists (catalogue entries, levels of detail grouped), listed now if
-## the project changed since: the list another tool browses (the TurnTable), so there is one list, not two.
+## The models, 3D scenes and materials the library lists (catalogue entries, levels of detail grouped), listed
+## now if the project changed since: the list another tool browses (the TurnTable), so there is one list, not two.
 func models() -> Array:
 	if _stale or _entries.is_empty():
 		_scan()
 	return _entries.filter(func(entry: Dictionary) -> bool:
-		return entry["category"] == Catalog.MODEL or entry["category"] == Catalog.SCENE)
+		return entry["category"] in TURNTABLE_CATEGORIES)
 
 
 func _scan(forced: bool = false) -> void:
@@ -685,7 +688,7 @@ func _refresh_detail() -> void:
 	if index >= 0 and _grid.get_item_icon(index) != null:
 		_picture.texture = _grid.get_item_icon(index)
 	_action.visible = category != Catalog.SOUND
-	_turntable.visible = category == Catalog.MODEL or category == Catalog.SCENE
+	_turntable.visible = category in TURNTABLE_CATEGORIES
 	match category:
 		Catalog.MODEL, Catalog.SCENE:
 			_action.text = "Add to scene"

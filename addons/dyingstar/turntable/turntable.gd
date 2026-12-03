@@ -45,6 +45,7 @@ const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd
 const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
 const Parts := preload("res://addons/dyingstar/turntable/turntable_parts.gd")
+const MaterialPreview := preload("res://addons/dyingstar/turntable/material_preview.gd")
 
 ## An asset was put on the turntable (its path), or the turntable emptied ("").
 signal asset_opened(path: String)
@@ -121,27 +122,46 @@ func _ready() -> void:
 	_build()
 
 
-## Put the model or 3D scene at [param path] on the turntable.
+## Put the model or 3D scene at [param path] on the turntable; a material, on the preview bust
+## (material_preview.gd).
 func open(path: String) -> void:
 	_path = path
 	_browser.set_current(path)
 	_title.text = path.get_file()
 	_title.tooltip_text = path
 	_say("Loading %s…" % path.get_file())
-	var node: Node3D = await _loader.stage_node(path)
+	var material: Material = null
+	var model := path
+	if MaterialPreview.is_material(path):
+		material = await _loader.load_asset(path) as Material
+		if _path != path:
+			return
+		if material == null:
+			_stage.clear()
+			_say("%s cannot be shown: it holds no material." % path)
+			asset_opened.emit("")
+			return
+		model = MaterialPreview.PREVIEW_MODEL
+	var node: Node3D = await _loader.stage_node(model)
 	if _path != path:  # another asset was asked for meanwhile
 		if node != null:
 			node.free()
-		_loader.settle(path)
+		_loader.settle(model)
 		return
 	if node == null:
 		_stage.clear()
-		_say("%s cannot be shown: not a 3D model or scene, too large, or it stopped the editor once." % path)
+		_say("%s cannot be shown: not a 3D model or scene, too large, or it stopped the editor once." % model)
 		asset_opened.emit("")
 		return
+	if material != null:
+		MaterialPreview.dress(node, material)
 	_stage.show_node(node)
-	_loader.settle(path)
-	_say(Units.UNIT_NOTE)
+	_loader.settle(model)
+	if material != null:
+		_say("%s on the preview bust: rounded forms and sharp edges. It follows the bust's UVs, not its tile size."
+				% path.get_file())
+	else:
+		_say(Units.UNIT_NOTE)
 	asset_opened.emit(path)
 
 
@@ -445,6 +465,14 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	_parts.take(node)
 	_show_parts()
 	_inspector.show_report(_report)
+	if MaterialPreview.is_material(_path):
+		# The quality check, the credit and the review judge a model: the bust under a material is not one.
+		_issues = []
+		_show_issues()
+		_credit.visible = false
+		_record = {}
+		_show_record()
+		return
 	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
 	_show_issues()
 	_show_credit()
