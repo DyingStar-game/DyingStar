@@ -608,6 +608,34 @@ class DYINGSTAR_OT_toggle_visual_settings(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_set_visual_engine(bpy.types.Operator):
+    """Draw the 3D views with EEVEE or Cycles under DyingStar Visual Settings."""
+
+    bl_idname = "dyingstar.set_visual_engine"
+    bl_label = "Viewport Engine"
+    bl_description = (
+        "The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE (quick, close to "
+        "Godot) or Cycles (path traced, slower)"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    engine: bpy.props.EnumProperty(
+        items=(
+            (visual_settings.EEVEE, "EEVEE", "Material Preview: quick, close to what Godot draws"),
+            (visual_settings.CYCLES, "Cycles", "Rendered view, path traced: slower"),
+        ),
+    )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return context.scene is not None
+
+    def execute(self, context):
+        visual_settings.set_engine(context, self.engine)
+        self.report({"INFO"}, f"DyingStar Visual Settings draw with {self.engine.capitalize()}")
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
     """Open the project's export rules in the browser."""
 
@@ -637,6 +665,7 @@ CLASSES = (
     DYINGSTAR_OT_export_with_preset,
     DYINGSTAR_OT_open_export_rules,
     DYINGSTAR_OT_toggle_visual_settings,
+    DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,
     DYINGSTAR_OT_remove_tag,
     DYINGSTAR_OT_detect_maps,

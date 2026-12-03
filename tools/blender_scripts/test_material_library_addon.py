@@ -722,6 +722,20 @@ def main():
     assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
     assert scene.world == own_world and "DyingStar Sun" not in bpy.data.objects, "the scene's own light is back"
 
+    # 18b. The views can be drawn with Cycles: applied at once when on, the artist's engine back when off, the
+    # choice kept with the scene.
+    scene.render.engine = "BLENDER_WORKBENCH"
+    assert visual.engine(scene) == visual.EEVEE, "EEVEE unless chosen otherwise"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.render.engine in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"), scene.render.engine
+    assert bpy.ops.dyingstar.set_visual_engine(engine="CYCLES") == {"FINISHED"}
+    assert scene.render.engine == "CYCLES" and visual.engine(scene) == visual.CYCLES
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+    assert scene.render.engine == "BLENDER_WORKBENCH", "the artist's engine is back"
+    assert visual.engine(scene) == visual.CYCLES, "and the choice is kept for the next time"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and scene.render.engine == "CYCLES"
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"}
+
     # 17. Open the Asset Browser declares the repository's library when it is not, once, found by its folder.
     import dyingstar_material_library.library_builder as library_builder  # noqa: E402
     libraries = bpy.context.preferences.filepaths.asset_libraries

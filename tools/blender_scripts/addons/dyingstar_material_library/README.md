@@ -20,6 +20,7 @@ material:
 | **Export for Dying Star (Godot)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
 | **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **DyingStar Visual Settings** | A switch: Blender shows the frame as the game does (AgX tone mapping, the game's exposure, its vertical field of view on the 3D views and the scene camera), lit by the sky and sun of the Asset TurnTable's game lighting (Godot leaves them in `.godot/dyingstar/game_light/` each time that lighting changes, and Blender follows within a second), with a yellow banner at the top of each 3D view while it is on. Switched off, your own settings come back. The numbers are read from the game (`scenes/common/game_look.gd`, `SettingsManager.DEFAULT_FOV` or the player camera); the contrast and saturation the game adds after AgX do not cross over. |
+| **Viewport: EEVEE / Cycles** | The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE in Material Preview (quick, close to Godot), or Cycles in the Rendered view (path traced, slower). Kept with the file; the banner names it. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 

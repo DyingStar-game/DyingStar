@@ -32,6 +32,11 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.export_model", icon="EXPORT")
         on = visual_settings.is_on(context.scene) if context.scene is not None else False
         layout.operator("dyingstar.toggle_visual_settings", icon="CHECKBOX_HLT" if on else "CHECKBOX_DEHLT")
+        chosen = visual_settings.engine(context.scene) if context.scene is not None else visual_settings.EEVEE
+        for name, label in ((visual_settings.EEVEE, "Viewport: EEVEE"), (visual_settings.CYCLES, "Viewport: Cycles")):
+            item = layout.operator("dyingstar.set_visual_engine", text=label,
+                                   icon="RADIOBUT_ON" if chosen == name else "RADIOBUT_OFF")
+            item.engine = name
 
         layout.separator()
         layout.label(text="Material Library", icon="MATERIAL")

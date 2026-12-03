@@ -52,8 +52,14 @@ _SUN_NAME = "DyingStar Sun"
 # mapping: the direction is turned into Godot's reading before the lookup. Its sky is at the top, as Blender's
 # (checked on a real export: blue above, the ground's brown below, the glow where the sun stands).
 _PANORAMA_FLIP_VERTICAL = False
+# The engines the 3D views can be drawn with while the switch is on, as the menu names them.
+EEVEE = "EEVEE"
+CYCLES = "CYCLES"
+ENGINES = (EEVEE, CYCLES)
 # EEVEE's name across Blender versions.
 _EEVEE = ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT")
+# Where the engine chosen is kept: a scene property, saved with the file.
+_ENGINE_KEY = "dyingstar_visual_engine"
 # Seconds between two looks at the TurnTable's light while the switch is on.
 _WATCH_SECONDS = 1.0
 
@@ -280,6 +286,8 @@ def switch_on(context) -> dict:
             backup["views"][str(area.as_pointer())] = {
                 "lens": space.lens, "shading": shading.type,
                 "scene_lights": shading.use_scene_lights, "scene_world": shading.use_scene_world,
+                "scene_lights_render": shading.use_scene_lights_render,
+                "scene_world_render": shading.use_scene_world_render,
             }
         backup["world"] = scene.world.name if scene.world is not None else None
         backup["engine"] = scene.render.engine
@@ -297,24 +305,65 @@ def switch_on(context) -> dict:
     light = read_light(root)
     if light is not None:
         apply_light(scene, light)
-        # Material Preview is EEVEE's: an engine without it (Workbench) offers no lit view.
-        if scene.render.engine not in _EEVEE:
-            engines = scene.render.bl_rna.properties["engine"].enum_items.keys()
-            scene.render.engine = next((engine for engine in _EEVEE if engine in engines), scene.render.engine)
     for area, space in _views(context):
         space.lens = view_lens(game["fov"], area.width, area.height)
-        if light is not None:
-            # Material Preview, lit by the scene's world and lamps: the TurnTable's sky and sun.
-            if space.shading.type in ("SOLID", "WIREFRAME"):
-                space.shading.type = "MATERIAL"
-            space.shading.use_scene_lights = True
-            space.shading.use_scene_world = True
-        area.tag_redraw()
     scene["dyingstar_visual_fov"] = game["fov"]
+    _apply_engine(context)
     if not bpy.app.timers.is_registered(_watch):
         bpy.app.timers.register(_watch, first_interval=_WATCH_SECONDS, persistent=True)
     game["light"] = light
     return game
+
+
+def engine(scene) -> str:
+    """The engine the 3D views are drawn with while the switch is on: EEVEE or CYCLES."""
+    chosen = scene.get(_ENGINE_KEY, EEVEE)
+    return chosen if chosen in ENGINES else EEVEE
+
+
+def set_engine(context, chosen: str) -> None:
+    """Draw the 3D views with EEVEE or CYCLES while the switch is on; kept with the scene for the next time."""
+    if chosen not in ENGINES:
+        raise SettingsError(f"Unknown engine {chosen}: {', '.join(ENGINES)}")
+    context.scene[_ENGINE_KEY] = chosen
+    if is_on(context.scene):
+        _apply_engine(context)
+
+
+def _apply_engine(context) -> None:
+    """Put the scene on the chosen engine and its 3D views in the mode that draws with it, lit by the scene.
+
+    EEVEE: Material Preview, quick, close to what Godot draws. Cycles: Rendered, path traced, slower; Blender has
+    no Material Preview for it.
+    """
+    scene = context.scene
+    if engine(scene) == CYCLES and _set_engine_name(scene, CYCLES):
+        for area, space in _views(context):
+            space.shading.type = "RENDERED"
+            space.shading.use_scene_lights_render = True
+            space.shading.use_scene_world_render = True
+            area.tag_redraw()
+        return
+    if scene.render.engine not in _EEVEE:
+        any(_set_engine_name(scene, name) for name in _EEVEE)
+    for area, space in _views(context):
+        space.shading.type = "MATERIAL"
+        space.shading.use_scene_lights = True
+        space.shading.use_scene_world = True
+        area.tag_redraw()
+
+
+def _set_engine_name(scene, name: str) -> bool:
+    """Put the scene on the engine called name; whether this Blender has it.
+
+    Tried rather than looked up: the engine list Python reads holds the
+    engines built in, not those an add-on brings (Cycles is one).
+    """
+    try:
+        scene.render.engine = name
+    except TypeError:
+        return False
+    return True
 
 
 def switch_off(context) -> None:
@@ -340,6 +389,8 @@ def switch_off(context) -> None:
             space.shading.type = kept_view["shading"]
             space.shading.use_scene_lights = kept_view["scene_lights"]
             space.shading.use_scene_world = kept_view["scene_world"]
+            space.shading.use_scene_lights_render = kept_view.get("scene_lights_render", True)
+            space.shading.use_scene_world_render = kept_view.get("scene_world_render", True)
         area.tag_redraw()
     _remove_light(scene)
     if backup.get("engine") and scene.render.engine != backup["engine"]:
@@ -360,7 +411,7 @@ def _draw_banner() -> None:
         return
     scale = context.preferences.system.ui_scale
     font = 0
-    detail = f"AgX  ·  exposure {scene.view_settings.exposure:+.2f}  ·  FOV {scene.get('dyingstar_visual_fov', 0):g}° vertical"
+    detail = f"{'Cycles' if engine(scene) == CYCLES else 'EEVEE'}  ·  AgX  ·  exposure {scene.view_settings.exposure:+.2f}  ·  FOV {scene.get('dyingstar_visual_fov', 0):g}° vertical"
     light = json.loads(scene.get("dyingstar_visual_light", "{}"))
     if light:
         detail += f"  ·  light: {light.get('planet') or 'game'}, sun {light.get('elevation', 0):.0f}°"
