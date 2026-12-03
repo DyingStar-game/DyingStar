@@ -57,7 +57,7 @@ func _export_model(look: CharacterAppearance, stem: String, extra: PackedStringA
 	plain.modifiers = {}
 	var order: HumanBuilder.Order = HumanBuilder.order_for(plain, false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
-	var stature: float = order.stature
+	var stature: float = HumanBuilder.stature_of(HumanBuilder.order_for(look, false))
 	# The face zone's triangles, over compact vertices numbered locally.
 	var local: Dictionary = {}
 	var vertices: Array[int] = []

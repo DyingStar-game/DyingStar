@@ -155,7 +155,7 @@ func _render(look: CharacterAppearance, yaw: float, stem: String, size: int, pit
 	var image: Image = _viewport.get_texture().get_image()
 	image.save_png(stem + ".png")
 	var info := {"look": look.encode(), "centre": [centre.x, centre.y], "extent": EXTENT, "size": size, "yaw": yaw, "pitch": pitch,
-			"stature": HumanMacros.stature(look.macros["height"]), "targets": weights}
+			"stature": baked.stature, "targets": weights}
 	var f := FileAccess.open(stem + ".json", FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()

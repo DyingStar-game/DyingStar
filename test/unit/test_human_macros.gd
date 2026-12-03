@@ -30,6 +30,15 @@ func test_age_is_adult_and_old_age_comes_late() -> void:
 	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0)})["Age_Old"]), 1.0, 1e-4)
 
 
+func test_the_height_slider_is_a_height_between_160_and_190_cm() -> void:
+	# ADR 0031. HumanBuilder scales each body to it, whatever its other sliders (test_human_appearance).
+	assert_almost_eq(HumanMacros.height_m(0.0), 1.6, 1e-6, "the shortest")
+	assert_almost_eq(HumanMacros.height_m(1.0), 1.9, 1e-6, "the tallest")
+	assert_almost_eq(HumanMacros.height_m(0.5), 1.75, 1e-6)
+	assert_almost_eq(HumanMacros.height_m(-3.0), 1.6, 1e-6, "a saved value off the slider stays in")
+	assert_almost_eq(HumanMacros.height_m(3.0), 1.9, 1e-6)
+
+
 func test_origins_never_add_up_past_one() -> void:
 	var mixed: Dictionary = _stack({}, [1.0, 1.0, 0.0])
 	assert_almost_eq(float(mixed["A"]) + float(mixed["B"]), 1.0, 1e-6, "two full origins share the body")
