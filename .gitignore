@@ -81,3 +81,8 @@ publish.log
 test/stargrot/*-results.json
 # graphify (graphe de connaissance local)
 graphify-out/
+
+# Personal instructions for your own AI coding agent (see AGENTS.md)
+CLAUDE.local.md
+AGENTS.override.md
+.claude/settings.local.json
