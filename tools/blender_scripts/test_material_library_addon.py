@@ -664,6 +664,38 @@ def main():
     assert bridge.detect_editor(project).name == "Godot_v4.7.2-stable_mono_win64.exe", bridge.detect_editor(project)
     assert bridge.detect_editor(project / "assets") is None, "and none where no Godot folder is"
 
+    # 18. DyingStar Visual Settings: the game's look and field of view, read from its files, and the artist's own
+    # settings back when switched off.
+    import math  # noqa: E402
+    import dyingstar_material_library.visual_settings as visual  # noqa: E402
+    look = project / "scenes" / "common" / "game_look.gd"
+    look.parent.mkdir(parents=True)
+    look.write_text("@tool\nextends RefCounted\nconst LOOK_EXPOSURE := 1.45\n", encoding="utf-8")
+    player = project / "scenes" / "player" / "player.tscn"
+    player.parent.mkdir(parents=True)
+    player.write_text('[node name="Camera3D" type="Camera3D"]\nfov = 100.0\n', encoding="utf-8")
+    assert visual.read_game(project) == {"exposure": 1.45, "fov": 100.0}, "the player camera's, with no default"
+    settings = project / "scenes" / "globals" / "settings_manager.gd"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("const DEFAULT_FOV : float = 75.0\n", encoding="utf-8")
+    assert visual.read_game(project)["fov"] == 75.0, "the settings' default first"
+    assert abs(visual.view_lens(75.0, 100, 100) - 36.0 / math.tan(math.radians(37.5))) < 1e-6
+    assert visual.view_lens(75.0, 200, 100) < visual.view_lens(75.0, 100, 100), "a wide view, a shorter lens"
+    scene = bpy.context.scene
+    camera_data = bpy.data.cameras.new("cam")
+    scene.camera = bpy.data.objects.new("cam", camera_data)
+    scene.collection.objects.link(scene.camera)
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.3
+    camera_data.lens = 35.0
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and visual.is_on(scene)
+    assert scene.view_settings.view_transform == "AgX"
+    assert abs(scene.view_settings.exposure - math.log2(1.45)) < 1e-4, scene.view_settings.exposure
+    assert camera_data.sensor_fit == "VERTICAL" and abs(math.degrees(camera_data.angle_y) - 75.0) < 1e-3
+    assert bpy.ops.dyingstar.toggle_visual_settings() == {"FINISHED"} and not visual.is_on(scene)
+    assert scene.view_settings.view_transform == "Standard" and abs(scene.view_settings.exposure - 0.3) < 1e-6
+    assert abs(camera_data.lens - 35.0) < 1e-4 and camera_data.sensor_fit == "AUTO", "the artist's camera is back"
+
     # 17. Open the Asset Browser declares the repository's library when it is not, once, found by its folder.
     import dyingstar_material_library.library_builder as library_builder  # noqa: E402
     libraries = bpy.context.preferences.filepaths.asset_libraries

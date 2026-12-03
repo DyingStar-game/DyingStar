@@ -23,6 +23,7 @@ from . import (  # noqa: E402
     properties,
     shared_rules,
     tag_vocabulary,
+    visual_settings,
 )
 
 
@@ -572,6 +573,38 @@ class DYINGSTAR_OT_export_with_preset(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_toggle_visual_settings(bpy.types.Operator):
+    """Show the frame as the game does, or put back your own settings."""
+
+    bl_idname = "dyingstar.toggle_visual_settings"
+    bl_label = "DyingStar Visual Settings"
+    bl_description = (
+        "Switch Blender to the game's look of the frame (AgX tone mapping, the game's exposure) and field of "
+        "view, read from the game's files; switch off to put back your own settings"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return context.scene is not None and (
+            visual_settings.is_on(context.scene) or preferences.resolve_root() is not None
+        )
+
+    def execute(self, context):
+        if visual_settings.is_on(context.scene):
+            visual_settings.switch_off(context)
+            self.report({"INFO"}, "DyingStar Visual Settings off: your own settings are back")
+            return {"FINISHED"}
+        try:
+            game = visual_settings.switch_on(context)
+        except visual_settings.SettingsError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"DyingStar Visual Settings on: AgX, exposure x{game['exposure']:g}, "
+                              f"FOV {game['fov']:g}° vertical")
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
     """Open the project's export rules in the browser."""
 
@@ -600,6 +633,7 @@ CLASSES = (
     DYINGSTAR_OT_open_in_turntable,
     DYINGSTAR_OT_export_with_preset,
     DYINGSTAR_OT_open_export_rules,
+    DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_add_tag,
     DYINGSTAR_OT_remove_tag,
     DYINGSTAR_OT_detect_maps,

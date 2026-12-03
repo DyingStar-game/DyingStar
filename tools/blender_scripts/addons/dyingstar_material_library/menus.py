@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bpy
 
-from . import preferences
+from . import preferences, visual_settings
 
 # Blender's own row of menus (File, Edit, Render, Window, Help). Named rather
 # than imported, as in ui.py: a Blender without it must still enable the add-on.
@@ -30,6 +30,8 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout = self.layout
         layout.operator("dyingstar.open_in_turntable", icon="VIEW_CAMERA")
         layout.operator("dyingstar.export_model", icon="EXPORT")
+        on = visual_settings.is_on(context.scene) if context.scene is not None else False
+        layout.operator("dyingstar.toggle_visual_settings", icon="CHECKBOX_HLT" if on else "CHECKBOX_DEHLT")
 
         layout.separator()
         layout.label(text="Material Library", icon="MATERIAL")
