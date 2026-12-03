@@ -20,6 +20,7 @@ material:
 | **Export to Godot (.glb)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
 | **Export with the Project Preset…** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
+| **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 
 A file that is not saved under `assets_blender/` yet is not refused: the file
 browser opens there, the file is saved where you say, and the action goes on.

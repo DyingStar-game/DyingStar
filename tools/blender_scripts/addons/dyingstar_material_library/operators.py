@@ -412,6 +412,34 @@ class DYINGSTAR_OT_load_from_library(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_open_asset_browser(bpy.types.Operator):
+    """Show the Dying Star material library in an Asset Browser."""
+
+    bl_idname = "dyingstar.open_asset_browser"
+    bl_label = "Open the Asset Browser"
+    bl_description = (
+        "Show the Dying Star material library in an Asset Browser: the one open in this window, else a new "
+        "window. The library is declared in the Preferences first if it is not yet"
+    )
+    bl_options = {"REGISTER"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None and context.window is not None
+
+    def execute(self, context):
+        declared = library_builder.declared_library() is not None
+        try:
+            outcome = library_builder.open_asset_browser(context)
+        except library_builder.BuildError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        if not declared:
+            outcome += f" (declared in Preferences > File Paths > Asset Libraries as {library_builder.LIBRARY_NAME})"
+        self.report({"INFO"}, outcome)
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
     """Regenerate the Asset Browser library from every published manifest."""
 
@@ -577,6 +605,7 @@ CLASSES = (
     DYINGSTAR_OT_detect_maps,
     DYINGSTAR_OT_pack_orm,
     DYINGSTAR_OT_load_from_library,
+    DYINGSTAR_OT_open_asset_browser,
     DYINGSTAR_OT_rebuild_library,
     DYINGSTAR_OT_export_material,
 )

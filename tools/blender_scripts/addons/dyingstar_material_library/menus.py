@@ -33,6 +33,7 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
 
         layout.separator()
         layout.label(text="Material Library", icon="MATERIAL")
+        layout.operator("dyingstar.open_asset_browser", icon="ASSET_MANAGER")
         layout.operator("dyingstar.detect_material_maps")
         layout.operator("dyingstar.pack_orm")
         layout.operator("dyingstar.load_material_from_library")

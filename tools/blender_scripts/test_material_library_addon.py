@@ -648,6 +648,17 @@ def main():
     assert bridge.detect_editor(project).name == "Godot_v4.7.2-stable_mono_win64.exe", bridge.detect_editor(project)
     assert bridge.detect_editor(project / "assets") is None, "and none where no Godot folder is"
 
+    # 17. Open the Asset Browser declares the repository's library when it is not, once, found by its folder.
+    import dyingstar_material_library.library_builder as library_builder  # noqa: E402
+    libraries = bpy.context.preferences.filepaths.asset_libraries
+    count = len(libraries)
+    assert library_builder.declared_library() is None, "not declared yet in a factory Blender"
+    assert library_builder.declare_library() == "DyingStar Materials"
+    assert len(libraries) == count + 1 and library_builder.declared_library() == "DyingStar Materials"
+    libraries[-1].name = "my materials"
+    assert library_builder.declare_library() == "my materials", "found by its folder, whatever its name"
+    assert len(libraries) == count + 1, "and declared once"
+
     assert addon_utils.disable(ADDON) is None
     assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"
     if top_bar is not None:

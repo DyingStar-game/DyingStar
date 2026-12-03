@@ -21,6 +21,10 @@ import bpy
 from . import preferences
 
 BUILD_SCRIPT_RELATIVE_PATH = ("tools", "build_asset_library.py")
+# The folder the build writes the library .blend into, declared in Blender as an asset library.
+LIBRARY_DIR_RELATIVE_PATH = ("assets_blender", "_universe", "_shared", "materials")
+# The name the documentation gives that library: a second clone would otherwise show a second "materials".
+LIBRARY_NAME = "DyingStar Materials"
 
 # The build is short, but a broken script must not hang Blender for ever.
 BUILD_TIMEOUT_SECONDS = 300
@@ -85,6 +89,100 @@ def _last_meaningful_line(output: str) -> str:
     """The last non-empty line, which is where the script reports its outcome."""
     lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
     return lines[-1] if lines else "no output"
+
+
+def library_dir() -> Path | None:
+    root = preferences.resolve_root()
+    return root.joinpath(*LIBRARY_DIR_RELATIVE_PATH) if root else None
+
+
+def _same_folder(first: str, second: Path) -> bool:
+    try:
+        return Path(bpy.path.abspath(first)).resolve() == second.resolve()
+    except OSError:
+        return False
+
+
+def declared_library() -> str | None:
+    """The name under which Blender knows this repository's library, None when it is not declared.
+
+    Found by its folder, not its name: the artist may have named it otherwise,
+    and another clone may hold a library of the same name.
+    """
+    folder = library_dir()
+    if folder is None:
+        return None
+    for library in bpy.context.preferences.filepaths.asset_libraries:
+        if _same_folder(library.path, folder):
+            return library.name
+    return None
+
+
+def declare_library() -> str:
+    """Declare this repository's library in Blender when it is not, and return its name.
+
+    This is step 4 of the setup the documentation describes, done for the
+    artist: the Preferences, File Paths, Asset Libraries entry.
+
+    Raises:
+        BuildError: when the repository is not set or the library cannot be declared.
+    """
+    known = declared_library()
+    if known is not None:
+        return known
+    folder = library_dir()
+    if folder is None:
+        raise BuildError("Set the repository root in the add-on preferences first")
+    folder.mkdir(parents=True, exist_ok=True)
+    libraries = bpy.context.preferences.filepaths.asset_libraries
+    try:
+        bpy.ops.preferences.asset_library_add(directory=str(folder))
+    except RuntimeError as error:
+        raise BuildError(f"Cannot declare the asset library: {error}") from error
+    added = next((library for library in libraries if _same_folder(library.path, folder)), None)
+    if added is None:
+        raise BuildError(f"Cannot declare the asset library at {folder}")
+    added.name = LIBRARY_NAME
+    bpy.context.preferences.is_dirty = True  # saved with the preferences, like an entry added by hand
+    return added.name
+
+
+def _show_library(area, name: str, tries: int = 10):
+    """Point the Asset Browser in area at the library called name.
+
+    A browser opened a moment ago has no file parameters until it has been
+    drawn once: tried again on the next ticks (a bpy.app.timers callback).
+    """
+    space = area.spaces.active
+    params = getattr(space, "params", None)
+    if params is None:
+        return 0.05 if tries > 0 else None
+    params.asset_library_reference = name
+    area.tag_redraw()
+    return None
+
+
+def open_asset_browser(context) -> str:
+    """Show the library in an Asset Browser: the one open in this window, else a new window.
+
+    Returns what was done, for reporting.
+
+    Raises:
+        BuildError: when the library cannot be declared.
+    """
+    name = declare_library()
+    area = next((area for area in context.window.screen.areas if area.ui_type == "ASSETS"), None)
+    if area is None:
+        windows = set(context.window_manager.windows)
+        bpy.ops.wm.window_new()
+        window = next((window for window in context.window_manager.windows if window not in windows), None)
+        if window is None:
+            raise BuildError("Blender opened no window for the Asset Browser")
+        area = max(window.screen.areas, key=lambda candidate: candidate.width * candidate.height)
+        area.ui_type = "ASSETS"
+    tries = iter(range(10, -1, -1))
+    bpy.app.timers.register(lambda: _show_library(area, name, next(tries, 0)), first_interval=0.0)
+    return f"Asset Browser on {name}"
 
 
 def refresh_asset_browsers() -> bool:
