@@ -16,7 +16,9 @@ extends VBoxContainer
 ##   turntable_parts.gd    one level of detail forced, decals on or off, on the copy only
 ##   turntable_lighting.gd the game's sky and sun (scenes/common/game_look.gd), and inspection lightings
 ##   quality_rules.gd / quality_check.gd / quality_panel.gd  the automatic check and its "Quality" tab
-##   review_store.gd / review_panel.gd / turntable_capture.gd  the validation record, its bar and captures
+##   review_store.gd / review_service.gd / review_client.gd  the asset's review, kept in the Discord forum of
+##                         asset reviews through service-social, and the reviewer's account
+##   review_panel.gd / turntable_capture.gd  the review bar and its captures
 ##
 ## Nothing is ever written to the asset: it is loaded like the library loads a preview (on a thread, its
 ## scripts taken off, asset_thumbnailer.gd), and a load that froze the editor once is never tried again.
@@ -36,6 +38,8 @@ const Check := preload("res://addons/dyingstar/turntable/quality_check.gd")
 const QualityPanel := preload("res://addons/dyingstar/turntable/quality_panel.gd")
 const Store := preload("res://addons/dyingstar/turntable/review_store.gd")
 const ReviewPanel := preload("res://addons/dyingstar/turntable/review_panel.gd")
+const ReviewService := preload("res://addons/dyingstar/turntable/review_service.gd")
+const ReviewClient := preload("res://addons/dyingstar/turntable/review_client.gd")
 const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
 const Parts := preload("res://addons/dyingstar/turntable/turntable_parts.gd")
@@ -90,10 +94,11 @@ var _wire_view := false
 var _report: Dictionary = {}
 ## The quality check's issues for the asset on show.
 var _issues: Array = []
-## The asset's validation record (review_store.gd), {} with nothing on show.
+## The asset's review (review_service.record_of), {} with nothing on show.
 var _record: Dictionary = {}
-## Who records decisions here (git's user name, else the system's), read once.
-var _author := ""
+var _reviews: ReviewClient
+## A message is on its way to the forum: no second one meanwhile.
+var _sending := false
 
 
 func _ready() -> void:
@@ -173,7 +178,14 @@ func _build() -> void:
 	_review.comment_requested.connect(_on_comment)
 	_review.capture_requested.connect(_on_capture)
 	_review.shot_opened.connect(func(path: String) -> void: OS.shell_open(ProjectSettings.globalize_path(path)))
+	_review.account_requested.connect(_on_account_requested)
 	add_child(_review)
+	_reviews = ReviewClient.new()
+	_reviews.record_ready.connect(_on_record_ready)
+	_reviews.account_changed.connect(_show_account)
+	_reviews.message.connect(_notify)
+	add_child(_reviews)
+	_reviews.restore.call_deferred()
 	_status = Label.new()
 	_status.modulate.a = 0.7
 	_status.text = "Pick a model in the list, or use \"Open in TurnTable\" in the asset library."
@@ -424,8 +436,9 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	_inspector.show_report(_report)
 	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
 	_show_issues()
-	_record = Store.load_record(_path)
+	_record = ReviewService.offline_record(_path, ReviewPanel.READING)
 	_show_record()
+	_reviews.load_record(_path)
 
 
 func _on_asset_cleared() -> void:
@@ -463,42 +476,96 @@ func _show_issues() -> void:
 
 
 func _show_record() -> void:
-	var changed := not _record.is_empty() and Store.changed_since_decision(_record, Store.fingerprint_of(_path))
-	_review.show_record(_record, changed, Store.shots_dir(_path) if not _record.is_empty() else "")
+	var changed := bool(_record.get("reviewed", false)) \
+			and Store.changed_since_decision(_record, Store.fingerprint_of(_path))
+	if not _record.is_empty():
+		_record["shots"] = _waiting_shots(_path)
+	_review.show_record(_record, changed, ReviewService.captures_dir(_path) if not _record.is_empty() else "")
+
+
+func _on_record_ready(asset: String, record: Dictionary) -> void:
+	if asset == _path and not _report.is_empty():
+		_record = record
+		_show_record()
+
+
+func _show_account() -> void:
+	_review.set_account({"signed_in": _reviews.is_signed_in(), "signing_in": _reviews.is_signing_in(),
+			"name": _reviews.account_name(), "reviewer": _reviews.is_reviewer()})
+
+
+func _on_account_requested() -> void:
+	if _reviews.is_signed_in() or _reviews.is_signing_in():
+		_reviews.sign_out()
+		_say("Signed out of the asset reviews.")
+	else:
+		_reviews.sign_in()
 
 
 func _on_decision(status: StringName, text: String) -> void:
-	if _record.is_empty():
-		return
-	Store.decide(_record, status, _who(), text, _issues, Store.fingerprint_of(_path))
-	_save_record("Decision written: %s." % Store.status_style(status)[0])
+	await _send(status, text)
 
 
 func _on_comment(text: String) -> void:
-	if _record.is_empty():
+	await _send(&"", text)
+
+
+## Send a decision ([param status]) or a comment to the asset's post, with the captures waiting (the first
+## ReviewService.CAPTURES_MAX), which are dropped here once sent.
+func _send(status: StringName, text: String) -> void:
+	if _record.is_empty() or _sending:
 		return
-	Store.comment(_record, _who(), text)
-	_save_record("Comment added.")
+	_sending = true
+	var path := _path
+	var shots := _waiting_shots(path).slice(0, ReviewService.CAPTURES_MAX)
+	var captures: PackedStringArray = []
+	for shot: Dictionary in shots:
+		var bytes := FileAccess.get_file_as_bytes(ReviewService.captures_dir(path).path_join(shot["file"]))
+		captures.append(Marshalls.raw_to_base64(bytes))
+	_say("Writing to the forum…")
+	var body := ReviewService.write_body(path, status, text, _issues, Store.fingerprint_of(path), _commit(), captures,
+			ReviewService.authors_of(path))
+	var written: bool = await _reviews.write(body)
+	_sending = false
+	if not written:
+		return
+	for shot: Dictionary in shots:
+		DirAccess.remove_absolute(ReviewService.captures_dir(path).path_join(shot["file"]))
+	if path == _path:
+		_review.clear_comment()
+		_show_record()
 
 
 func _on_capture() -> void:
 	if _record.is_empty():
 		return
 	var path := _path
-	Store.ensure_root()
-	var file_name: String = await Capture.take(_stage, _gizmos, Store.shots_dir(path))
+	var file_name: String = await Capture.take(_stage, _gizmos, ReviewService.captures_dir(path))
 	if file_name == "" or path != _path:
 		_say("The capture could not be saved." if file_name == "" else "Capture saved (another asset is shown now).")
 		return
-	Store.add_shot(_record, file_name, _who())
-	_save_record("Capture saved: %s." % Store.shots_dir(path).path_join(file_name))
-
-
-func _save_record(done: String) -> void:
-	var error := Store.save(_record)
-	_say(done if error == OK else "The record could not be written (%s): %s" % [error_string(error),
-			Store.record_path(_path)])
+	_say("Capture kept: it goes with the next comment or decision (History shows the captures waiting).")
 	_show_record()
+
+
+## The captures of [param asset] waiting to be sent, oldest first, as the review bar lists them.
+func _waiting_shots(asset: String) -> Array:
+	var folder := ReviewService.captures_dir(asset)
+	var files := Array(DirAccess.get_files_at(folder)) if DirAccess.dir_exists_absolute(folder) else []
+	files = files.filter(func(file: String) -> bool: return file.get_extension().to_lower() == "jpg")
+	files.sort()
+	return files.map(func(file: String) -> Dictionary:
+		return {"file": file, "date": file.get_basename().replace("_", " "), "author": "",
+				"note": "waiting: sent with the next message"})
+
+
+## The game commit the asset was looked at on (git's HEAD), "" when git cannot tell.
+func _commit() -> String:
+	var output: Array = []
+	if OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "HEAD"], output) != 0:
+		return ""
+	var commit := String(output[0]).strip_edges() if not output.is_empty() else ""
+	return commit if commit.is_valid_hex_number() and commit.length() >= 7 else ""
 
 
 func _write_rules_file() -> void:
@@ -511,19 +578,6 @@ func _write_rules_file() -> void:
 	file.close()
 	_say("Written: %s. Edit it to tune the rules; the check reads it each time an asset is shown." % Rules.RULES_FILE)
 	_show_issues()
-
-
-## Who records decisions: git's user name, else the system's.
-func _who() -> String:
-	if _author == "":
-		var output: Array = []
-		if OS.execute("git", ["config", "user.name"], output) == 0 and not output.is_empty():
-			_author = String(output[0]).strip_edges()
-		if _author == "":
-			_author = OS.get_environment("USERNAME") if OS.has_environment("USERNAME") else OS.get_environment("USER")
-		if _author == "":
-			_author = "unknown"
-	return _author
 
 
 func _stage_look(view: StringName) -> void:
@@ -551,6 +605,15 @@ func _on_view_input(event: InputEvent) -> void:
 func _say(text: String) -> void:
 	if _status != null:
 		_status.text = text
+
+
+## Say [param text] on the status line and as an editor notification (bottom right), a warning when
+## [param warning]: what the asset reviews answer (sign-in, writing) must not go unseen.
+func _notify(text: String, warning: bool) -> void:
+	_say(text)
+	if Engine.is_editor_hint():
+		EditorInterface.get_editor_toaster().push_toast(text,
+				EditorToaster.SEVERITY_WARNING if warning else EditorToaster.SEVERITY_INFO)
 
 
 func _icon(icon_name: StringName) -> Texture2D:

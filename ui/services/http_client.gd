@@ -25,7 +25,8 @@ func _init(http: HTTPRequest) -> void:
 
 ## Perform one request and return a uniform result:
 ##   { ok: bool, status: int, data: Variant, error: String, result: int }
-## [param body] is serialised to JSON when non-null (not for GET/DELETE, which carry no body).
+## [param body] is serialised to JSON when non-null (not for GET/DELETE, which carry no body); a String is sent
+## as it is, under the Content-Type the caller puts in [param headers] (a form for an OAuth token endpoint).
 ## Never throws and always releases the lock.
 func request(method: int, url: String, headers: PackedStringArray, body: Variant = null) -> Dictionary:
 	await _acquire()
@@ -37,7 +38,7 @@ func _do(method: int, url: String, headers: PackedStringArray, body: Variant) ->
 	var payload: String = ""
 	var send_headers: PackedStringArray = headers.duplicate()
 	if body != null and method != HTTPClient.METHOD_GET and method != HTTPClient.METHOD_DELETE:
-		payload = JSON.stringify(body)
+		payload = body if body is String else JSON.stringify(body)
 		var has_ct: bool = false
 		for h: String in send_headers:
 			if h.to_lower().begins_with("content-type"):
