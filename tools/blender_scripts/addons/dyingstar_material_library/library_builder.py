@@ -176,6 +176,28 @@ def make_local(name: str) -> bpy.types.Material:
     return target.materials[0]
 
 
+def revert(material: bpy.types.Material) -> bpy.types.Material:
+    """Put the library's version of a local material in its place: nodes, maps and all, under the same name, used by
+    the same objects. The local one is removed.
+
+    Raises:
+        BuildError: when the library .blend does not hold it.
+    """
+    name = material.name
+    blend = library_blend()
+    if blend is None:
+        raise BuildError("The library .blend was never built: Rebuild Library first")
+    with bpy.data.libraries.load(str(blend), link=False) as (source, target):
+        if name not in source.materials:
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Library first")
+        target.materials = [name]
+    fresh = target.materials[0]  # named name.001 while the local one still holds the name
+    material.user_remap(fresh)
+    bpy.data.materials.remove(material)
+    fresh.name = name
+    return fresh
+
+
 def library_dir() -> Path | None:
     root = preferences.resolve_root()
     return root.joinpath(*LIBRARY_DIR_RELATIVE_PATH) if root else None

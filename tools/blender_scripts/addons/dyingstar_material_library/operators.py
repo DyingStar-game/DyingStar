@@ -965,6 +965,44 @@ class DYINGSTAR_OT_make_material_local(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_revert_material_to_library(bpy.types.Operator):
+    """Put back the library's version of this material, undoing the changes made since."""
+
+    bl_idname = "dyingstar.revert_material_to_library"
+    bl_label = "Revert to Library"
+    bl_description = (
+        "Put back the library's version of this material (its nodes, maps and metadata, as the team has it), in "
+        "place of this changed copy: the objects using it keep it"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        material = _editable_material(context)
+        return material is not None and library_state.in_library(material)
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_confirm(
+            self, event, title="Revert to Library", message="The changes made to this material since are lost.",
+        )
+
+    def execute(self, context):
+        material = _editable_material(context)
+        try:
+            fresh = library_builder.revert(material)
+        except library_builder.BuildError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        try:
+            handlers.apply_manifest(fresh.dyingstar, exporter.load_manifest(exporter.slugify(fresh.name)))
+            fresh.dyingstar.auto_loaded = True
+        except exporter.ExportError:
+            pass
+        library_state.remember(fresh)
+        self.report({"INFO"}, f"{fresh.name} is the library's again")
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_select_material_user(bpy.types.Operator):
     """Select an object that uses this material, with the material active, to find it in the Material tab."""
 
@@ -1035,6 +1073,7 @@ CLASSES = (
     DYINGSTAR_OT_refresh_asset_browser,
     DYINGSTAR_OT_make_material_local,
     DYINGSTAR_OT_select_material_user,
+    DYINGSTAR_OT_revert_material_to_library,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,

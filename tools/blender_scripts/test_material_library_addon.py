@@ -840,6 +840,23 @@ def main():
     probe.dyingstar.notes = ""
     assert state_of.state(bpy.data.materials.new("mat_metal_never_added")) == state_of.NOT_ADDED
 
+    # 24. Revert to Library: the library's version takes the changed copy's place, same name, same objects.
+    import dyingstar_material_library.library_builder as builder_of  # noqa: E402
+    library_file = pathlib.Path(builder_of.library_dir(), builder_of.LIBRARY_FILE)
+    library_file.parent.mkdir(parents=True, exist_ok=True)
+    bpy.data.libraries.write(str(library_file), {probe})
+    holder = bpy.data.objects.new("holder", bpy.data.meshes.new("holder"))
+    bpy.context.scene.collection.objects.link(holder)
+    holder.data.materials.append(probe)
+    node.inputs["Base Color"].default_value = (0.9, 0.1, 0.1, 1.0)
+    assert state_of.state(probe) == state_of.CHANGED
+    reverted = builder_of.revert(probe)
+    assert reverted.name == "mat_metal_plain_grey" and holder.data.materials[0] == reverted
+    principled_back = next(n for n in reverted.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    assert abs(principled_back.inputs["Base Color"].default_value[0] - 0.2) < 1e-4, "the library's colour back"
+    assert not [m for m in bpy.data.materials if m.name.startswith("mat_metal_plain_grey.")], "no copy left over"
+    library_file.unlink()
+
     # 19. Send to Review: a branch materials/<id> from develop, holding the material's folder alone, made without
     # touching the artist's branch or index; refused while Godot has not built the material.
     import subprocess  # noqa: E402

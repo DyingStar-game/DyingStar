@@ -212,8 +212,8 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
                 box.label(text="In the library, unchanged", icon="CHECKMARK")
             else:
                 box.label(text="In the library (not compared yet)", icon="INFO")
-            if not is_linked(material):
-                box.operator("dyingstar.load_material_from_library", icon="IMPORT")
+            if now == library_state.CHANGED:
+                box.operator("dyingstar.revert_material_to_library", icon="LOOP_BACK")
         else:
             box.label(text="Not in the library yet", icon="INFO")
 
