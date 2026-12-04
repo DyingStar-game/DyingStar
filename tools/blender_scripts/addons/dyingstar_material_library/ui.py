@@ -180,7 +180,14 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
         row.label(text="Library id")
         row.label(text=material_id)
 
-        if material_id != material.name:
+        copy_of = _copy_of_library_material(material.name)
+        if copy_of:
+            _problem(
+                box,
+                f"A second copy of {copy_of} (Blender added the number)",
+                f"Use {copy_of} itself (Make Local on it), or give this one a new name to make a new material.",
+            )
+        elif material_id != material.name:
             _problem(
                 box,
                 f"Rename the material to '{material_id}'",
@@ -209,6 +216,15 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
                 box.operator("dyingstar.load_material_from_library", icon="IMPORT")
         else:
             box.label(text="Not in the library yet", icon="INFO")
+
+
+def _copy_of_library_material(name: str) -> str:
+    """The library material name is a numbered copy of (mat_x.001 -> mat_x), "" when it is not one."""
+    base, dot, number = name.rpartition(".")
+    if not dot or not number.isdigit() or not base:
+        return ""
+    library = preferences.materials_dir()
+    return base if library is not None and (library / base / "material.json").is_file() else ""
 
 
 def publish_label(material) -> str:

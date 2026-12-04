@@ -565,8 +565,10 @@ def main():
     # Make Local: the linked copy becomes editable, and the object keeps using it.
     assert bpy.ops.dyingstar.make_material_local() == {"FINISHED"}
     made = obj.active_material
-    # (Named .001 here only: this file also holds the original it was published from.)
-    assert made.name.startswith("mat_metal_plain_grey") and made.library is None, (made.name, made.library)
+    # This file also holds the original it was published from: that local copy takes the linked one's place, never
+    # a second copy named .001 that the library and Godot know nothing of.
+    assert made.name == "mat_metal_plain_grey" and made.library is None, (made.name, made.library)
+    assert not [m for m in bpy.data.materials if m.name.startswith("mat_metal_plain_grey.")], "no .001"
     assert bpy.ops.dyingstar.export_material.poll(), "editable again"
     # It is the library's as long as it is not changed; a change shows in the panel and the Library Changes menu.
     import dyingstar_material_library.library_state as library_state  # noqa: E402

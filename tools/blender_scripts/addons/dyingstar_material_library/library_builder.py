@@ -139,21 +139,33 @@ def make_local(name: str) -> bpy.types.Material:
     """The library material called name, made editable in the open file.
 
     A copy linked from the library becomes local, and everything that used the
-    linked one uses it; a material the file does not hold yet is appended from
-    the library .blend.
+    linked one uses it; when the file already holds a local copy under that
+    name, that copy is used instead (never a second one, name.001). A material
+    the file does not hold yet is appended from the library .blend.
 
     Raises:
         BuildError: when the material is neither in the file nor in the library .blend.
     """
     linked = next((m for m in bpy.data.materials if m.name == name and m.library is not None), None)
-    if linked is not None:
-        local = linked.make_local()
-        if local is not linked:
-            linked.user_remap(local)
+    local = next((m for m in bpy.data.materials if m.name == name and m.library is None), None)
+    if linked is not None and local is not None:
+        # The file already holds its own copy under the library's name: it takes the linked one's place. Made local
+        # again, the linked one would come out as name.001, a name the library and Godot know nothing of.
+        linked.user_remap(local)
+        if linked.users == 0:
+            bpy.data.materials.remove(linked)
         return local
-    present = bpy.data.materials.get(name)
-    if present is not None and present.library is None:
-        return present
+    if linked is not None:
+        made = linked.make_local()
+        if made is not linked:
+            linked.user_remap(made)
+            if linked.users == 0:
+                bpy.data.materials.remove(linked)
+        if made.name != name and bpy.data.materials.get(name) is None:
+            made.name = name
+        return made
+    if local is not None:
+        return local
     blend = library_blend()
     if blend is None:
         raise BuildError("The library .blend was never built: Rebuild Library first")
