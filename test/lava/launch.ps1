@@ -31,6 +31,7 @@ $lavaFiles = @(
     'assets/_universe/environment/terrain/viscous_lava_ground.gdshader',
     'assets/_universe/environment/terrain/viscous_lava_field.gdshaderinc',
     'assets/_universe/environment/terrain/viscous_lava_appearance.gdshaderinc',
+    'assets/_universe/environment/terrain/viscous_lava_detail.gdshaderinc',
     'test/lava/lava_lab.gd',
     'test/lava/lava_lab.tscn',
     'test/lava/basalt.gdshader',

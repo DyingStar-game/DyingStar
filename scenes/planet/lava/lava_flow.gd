@@ -10,15 +10,14 @@ extends Node3D
 ##           LavaSummary.INTERVAL_MS: what the client shows (PlanetTerrain.lava_runtime.apply_summary).
 ## A client arriving mid-eruption draws the latest summary at once: nothing to catch up.
 ##
-## One prop per volcano (stable uuid), reused by each eruption: a new plan replaces the previous patch. The
-## server deletes the prop once the deposit has cooled and gone. No geometry and nothing to do on the server.
+## One prop per volcano (stable uuid), reused by each eruption: a new plan replaces the previous patch. After an
+## eruption its cooled deposit stays, black, until the next one (the plan's fade_tick); the server deletes the
+## prop once it has faded out. No geometry and nothing to do on the server.
 
 ## Horizon type and scene of the prop.
 const TYPE := "lava_flow"
 const SCENE := "scenes/planet/lava/lava_flow.tscn"
 const Builder = preload("res://scenes/planet/lava/lava_planet_patch.gd")
-## Ticks after the end of the eruption past which a received state is stale: cooling and removal take ~302 s.
-const STALE_AFTER_END_TICKS := 3600
 ## Largest grid or summary text accepted (base64 characters).
 const MAX_TEXT := 4 * 1024 * 1024
 
@@ -144,7 +143,7 @@ func _refresh() -> void:
 
 func _install(runtime: Node3D, key: String, start: int) -> void:
 	var plan: Dictionary = _data.plan
-	if ticks_at(plan, int(runtime.clock_ms.call())) > int(plan.get("eruption_ticks", 0)) + STALE_AFTER_END_TICKS:
+	if ticks_at(plan, int(runtime.clock_ms.call())) > Builder.deposit_end_tick(plan):
 		return  # a deposit long gone: nothing to show, the server deletes the prop
 	var description := description_from(_data)
 	if description.is_empty():

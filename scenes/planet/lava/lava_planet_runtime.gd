@@ -17,12 +17,16 @@ const Builder = preload("res://scenes/planet/lava/lava_planet_patch.gd")
 const Smoke = preload("res://scenes/planet/lava/lava_edge_smoke.gd")
 const Summary = preload("res://scenes/planet/lava/lava_summary.gd")
 const SummaryView = preload("res://scenes/planet/lava/lava_summary_view.gd")
+const SURFACE_SCRIPT := "res://scenes/planet/lava/viscous_lava_surface.gd"
 ## Ticks between two recorded state digests (5 s): the authority publishes them, replicas compare.
 const DIGEST_TICKS := 50
 ## Digests a replica keeps to compare with the authority's late ones.
 const DIGEST_KEEP := 24
-## Patches this runtime accepts at once (the client only receives the volcanoes near it).
-var max_patches := 2
+## Patches whose lava flows this runtime accepts at once (the client only receives the volcanoes near it): a
+## flow costs a client ~4 ms of a worker per summary (every 3 s, LavaSummaryNative) and ~1 ms of an RTX 2060 when
+## it fills the screen up close. Cooled deposits, kept until their volcano's next eruption, do not count: nothing
+## computes them, and each terrain chunk only draws the overlays of the lava over it. The server sets its own.
+var max_patches := 6
 ## Ticks one worker job may run per frame while catching up: higher = faster catch-up, longer jobs.
 var catch_up_ticks := 6
 var patches: Dictionary = {}
@@ -35,8 +39,19 @@ var last_physics_ms := 0.0
 var last_visual_ms := 0.0
 ## Shared clock in ms (tests replace it).
 var clock_ms: Callable = func() -> int: return int(Globals.reference_time() * 1000.0)
-var _overlay_head: ShaderMaterial
 var _overlay_targets: Dictionary = {} # Weak references: never retain retired chunks.
+static var _native_summary_script: Script = null
+static var _native_summary_checked := false
+## Loaded once (_warm), kept while this runtime lives.
+var _warmed := false
+var _preset: ShaderMaterial = null
+var _kept_surface_script: GDScript = null
+var _kept_lava_shader: Shader = null
+var _kept_ground_shader: Shader = null
+## Overlay drawing several overlapping patches on a chunk, per "key|key..." (see _overlay_for).
+var _overlay_chains: Dictionary = {}
+## Instance ids of the overlay materials this runtime puts on terrain chunks.
+var _ours: Dictionary = {}
 var _jobs: Array = [] # [{key, job, task}] in flight on WorkerThreadPool.
 
 
@@ -92,26 +107,75 @@ class SummaryJob:
 	var edges: Array = []
 
 	func run() -> void:
-		var fields := Summary.reconstruct(bytes, view.positions, view.bed)
-		if fields.is_empty():
+		edges = view.rebuild(bytes, surface, interval_s)
+		ok = not edges.is_empty()
+
+
+## Worker payload of a summary patch just installed: its grid decoded (~36 ms of GDScript) and its mesh built
+## (~15 ms), off the main thread; the main thread then only makes the resources (_after_setup).
+class SetupJob:
+	extends RefCounted
+	var grid: PackedByteArray
+	var native: RefCounted
+	## viscous_lava_surface.gd, loaded by the main thread (a load() from a worker task leaks).
+	var surface_script: GDScript
+	var view: RefCounted
+	## The patch's surface, its grid prepared (ViscousLavaSurface.prepare_grid): the main thread only configures it.
+	var surface: RefCounted
+
+	func run() -> void:
+		view = SummaryView.from_grid(grid)
+		if view == null:
 			return
-		view.apply(fields)
-		ok = true
-		if surface != null:
-			surface.prepare(view, interval_s, true)
-		edges = Smoke.edges_of(view)
+		if native != null:
+			view.use_native(native)
+		surface = surface_script.new()
+		surface.prepare_grid(view)
 
 
 func setup(data: PlanetData, authority_only: bool) -> void:
 	planet_name = data.planet_name
 	server_mode = authority_only
+	if not authority_only and (data.volcano_fingerprint() != "" or data.debug_volcano_enabled):
+		_warm()
+
+
+## CLIENT: what a lava flow's first visuals need, loaded once while the planet loads rather than when a flow
+## appears (~70 ms of the main thread then): the surface script, the lava shaders, the C# reconstruction, and the
+## close-look preset with its textures in the background. Kept while this runtime lives.
+func _warm() -> void:
+	if server_mode or _warmed:
+		return
+	_warmed = true
+	var surface_script := _surface_script()
+	if _preset == null:
+		surface_script.warm_detail()
+	_lava_shader()
+	_ground_shader()
+	_new_summary_native()
+
+
+func _surface_script() -> GDScript:
+	if _kept_surface_script == null:
+		_kept_surface_script = load(SURFACE_SCRIPT)
+	return _kept_surface_script
+
+
+func _lava_shader() -> Shader:
+	if _kept_lava_shader == null:
+		_kept_lava_shader = load("res://assets/_universe/environment/terrain/viscous_lava.gdshader")
+	return _kept_lava_shader
+
+
+func _ground_shader() -> Shader:
+	if _kept_ground_shader == null:
+		_kept_ground_shader = load("res://assets/_universe/environment/terrain/viscous_lava_ground.gdshader")
+	return _kept_ground_shader
 
 
 func install_patch(description: Dictionary) -> bool:
 	var key := str(description.get("key", ""))
 	if key.is_empty() or key.length() > 160 or str(description.get("planet", "")) != planet_name:
-		return false
-	if not patches.has(key) and patches.size() >= max_patches:
 		return false
 	if not description.get("frame") is Transform3D or not description.get("checkpoint") is PackedByteArray:
 		return false
@@ -120,9 +184,12 @@ func install_patch(description: Dictionary) -> bool:
 	var plan: Dictionary = description.get("plan", {})
 	if not plan.is_empty() and not Builder.valid_plan(plan):
 		return false
+	if not _has_room(key, plan):
+		return false
 	var solver = Core.new() if server_mode else load("res://scenes/planet/lava/viscous_lava_solver.gd").new()
 	if not solver.restore(description.checkpoint):
 		return false
+	solver.fade_tick = int(plan.get("fade_tick", -1))  # not in the checkpoint: the plan carries it
 	remove_patch(key)
 	# The checkpoint is not kept: the solver holds the state, and 665 KB per patch would only be a stale copy.
 	var kept := description.duplicate(true)
@@ -131,7 +198,7 @@ func install_patch(description: Dictionary) -> bool:
 		"holder": null, "surface": null, "mesh": null, "smoke": null, "overlay": null, "retired": false,
 		"digests": {}, "expected": {}, "diverged": false, "tick": int(solver.tick),
 		"cleaned": solver.cleanup_complete(), "summary": Summary.new() if server_mode and not plan.is_empty() else null,
-		"want_summary": false, "summary_bytes": PackedByteArray(), "summary_tick": -1}
+		"want_summary": false, "summary_bytes": PackedByteArray(), "summary_tick": -1, "overlay_copies": []}
 	if not server_mode:
 		if solver.cleanup_complete():
 			entry.retired = true
@@ -152,21 +219,58 @@ func install_summary(description: Dictionary, grid: PackedByteArray) -> bool:
 	var key := str(description.get("key", ""))
 	if server_mode or key.is_empty() or key.length() > 160 or str(description.get("planet", "")) != planet_name:
 		return false
-	if not patches.has(key) and patches.size() >= max_patches:
+	if not _has_room(key, description.get("plan", {})):
 		return false
 	if not description.get("frame") is Transform3D or not _valid_frame(description.frame):
 		return false
-	var view := SummaryView.from_grid(grid)
-	if view == null:
+	if grid.size() < 8:
 		return false
+	_warm()
 	remove_patch(key)
 	var kept := description.duplicate(true)
 	kept.erase("grid")
-	patches[key] = {"solver": view, "summary_view": true, "description": kept, "plan": {}, "since_tick": 0.0,
+	# The view comes from a SetupJob (_after_setup): decoding the grid here was ~40 ms of the main thread.
+	patches[key] = {"solver": null, "grid": grid, "native": _new_summary_native(), "setup": null, "prepared": null,
+		"summary_view": true, "description": kept, "plan": {}, "since_tick": 0.0,
 		"interval_s": Summary.INTERVAL_MS / 1000.0, "holder": null, "surface": null, "mesh": null, "smoke": null,
 		"overlay": null, "retired": true, "digests": {}, "expected": {}, "diverged": false, "tick": 0,
-		"cleaned": false, "pending": PackedByteArray()}
+		"cleaned": false, "pending": PackedByteArray(), "overlay_copies": []}
 	return true
+
+
+## A C# reconstruction of summaries (LavaSummaryNative), to configure on its patch's grid, or null (stale or
+## missing assembly: the GDScript one). Loaded here, on the main thread: a load() from a worker task leaks.
+static func _new_summary_native() -> RefCounted:
+	if _native_summary_script == null and not _native_summary_checked:
+		_native_summary_checked = true
+		var methods: Array[String] = ["Configure", "ConfigureView", "Reconstruct", "Rebuild", "GetSchema"]
+		_native_summary_script = NativeScript.load_usable("res://scenes/planet/lava/LavaSummaryNative.cs", methods)
+	return _native_summary_script.new() if _native_summary_script != null else null
+
+
+## [method _new_summary_native] configured on [param view]'s grid.
+static func _summary_native(view: RefCounted) -> RefCounted:
+	var native := _new_summary_native()
+	if native != null:
+		view.use_native(native)
+	return native
+
+
+## Patches whose lava still flows (Builder.flowing), [param except] aside.
+func flowing_count(except: String = "") -> int:
+	var count := 0
+	var now := int(clock_ms.call())
+	for key: String in patches:
+		var entry: Dictionary = patches[key]
+		var plan: Dictionary = entry.plan if not entry.plan.is_empty() else entry.description.get("plan", {})
+		if key != except and Builder.flowing(plan, now):
+			count += 1
+	return count
+
+
+## May the patch [param key] be installed under [param plan]? Only flowing lava is bounded by max_patches.
+func _has_room(key: String, plan: Dictionary) -> bool:
+	return not Builder.flowing(plan, int(clock_ms.call())) or flowing_count(key) < max_patches
 
 
 ## CLIENT: a new summary (LavaSummary.encode) for the patch [param key] of install_summary. It is rebuilt on a
@@ -175,11 +279,16 @@ func apply_summary(key: String, bytes: PackedByteArray) -> void:
 	if not patches.has(key) or not patches[key].get("summary_view", false) or bytes.is_empty():
 		return
 	var entry: Dictionary = patches[key]
-	if entry.retired:
-		_create_visuals(entry)
-		entry.smoke.deferred_scan = true
-		_refresh_terrain_overlays()
 	entry.pending = bytes
+	if entry.retired and entry.solver != null:
+		_show_summary_patch(entry)
+
+
+## A summary patch's visuals, once its view is set up and a summary is there to draw.
+func _show_summary_patch(entry: Dictionary) -> void:
+	_create_visuals(entry)
+	entry.smoke.deferred_scan = true
+	_refresh_terrain_overlays()
 
 
 ## AUTHORITY: asks the next worker job of a driven patch to encode its summary (see latest_summary).
@@ -261,12 +370,14 @@ func _create_visuals(entry: Dictionary) -> void:
 	holder.name = "ViscousLava_%d" % patches.size()
 	holder.transform = entry.description.frame
 	add_child(holder)
-	var mat := ShaderMaterial.new()
-	mat.shader = load("res://assets/_universe/environment/terrain/viscous_lava.gdshader")
-	var surface = load("res://scenes/planet/lava/viscous_lava_surface.gd").new()
+	var surface_script := _surface_script()
+	if _preset == null:
+		_preset = surface_script.detail_preset()
+	var mat: ShaderMaterial = surface_script.detail_material(_lava_shader(), _preset)
+	var surface = entry.get("prepared") if entry.get("prepared") != null else surface_script.new()
+	entry.prepared = null
 	surface.configure(entry.solver, mat)
-	var overlay := ShaderMaterial.new()
-	overlay.shader = load("res://assets/_universe/environment/terrain/viscous_lava_ground.gdshader")
+	var overlay: ShaderMaterial = surface_script.detail_material(_ground_shader(), _preset)
 	overlay.set_shader_parameter("debug_field", "--lava-overlay-debug" in OS.get_cmdline_user_args())
 	surface.add_material(overlay, entry.solver.cell_m)
 	var mesh := MeshInstance3D.new()
@@ -354,9 +465,6 @@ func _process(delta: float) -> void:
 		return
 	for entry: Dictionary in patches.values():
 		if entry.retired: continue
-		var camera := get_viewport().get_camera_3d()
-		if camera != null:
-			entry.overlay.set_shader_parameter("patch_from_view", entry.holder.global_transform.affine_inverse() * camera.global_transform)
 		if not paused:
 			# Between two published states: a tick (0.1 s), or a summary's interval.
 			var span: float = entry.get("interval_s", 0.1)
@@ -385,6 +493,16 @@ func _drive() -> void:
 	for key: String in patches:
 		var entry: Dictionary = patches[key]
 		if entry.get("summary_view", false):
+			if entry.solver == null:
+				if entry.setup == null:
+					var setup := SetupJob.new()
+					setup.grid = entry.grid
+					setup.native = entry.native
+					setup.surface_script = _surface_script()
+					entry.setup = setup
+					_jobs.append({"key": key, "job": setup,
+						"task": PerfTasks.add_task("lava:setup", setup.run, false, "lava setup " + key)})
+				continue
 			if not (entry.pending as PackedByteArray).is_empty() and not entry.retired:
 				var rebuild := SummaryJob.new()
 				rebuild.view = entry.solver
@@ -417,10 +535,28 @@ func _drive() -> void:
 
 
 func _join(running: Dictionary) -> void:
-	if running.job is SummaryJob:
+	if running.job is SetupJob:
+		_after_setup(running.key, running.job)
+	elif running.job is SummaryJob:
 		_after_summary(running.key, running.job)
 	else:
 		_after_job(running.key, running.job)
+
+
+func _after_setup(key: String, job: SetupJob) -> void:
+	if not patches.has(key) or patches[key].get("setup") != job:
+		return
+	var entry: Dictionary = patches[key]
+	if job.view == null:
+		push_warning("[LAVA] %s: malformed grid, patch dropped" % key)
+		remove_patch(key)
+		return
+	entry.solver = job.view
+	entry.prepared = job.surface
+	entry.erase("grid")
+	entry.erase("native")
+	if not (entry.pending as PackedByteArray).is_empty():
+		_show_summary_patch(entry)
 
 
 func _after_summary(key: String, job: SummaryJob) -> void:
@@ -476,12 +612,16 @@ func _wait_patch(key: String) -> void:
 
 
 func register_terrain_mesh(mesh: MeshInstance3D) -> void:
-	if server_mode or _overlay_head == null or not is_instance_valid(mesh):
+	if server_mode or not is_instance_valid(mesh):
 		return
+	if mesh.material_overlay != null and not _is_ours(mesh.material_overlay):
+		return  # another system's overlay
 	# Terrain geometry alone receives this pass; flying rocks, the player and
 	# other foreground objects keep their ordinary depth occlusion.
 	var chunk_box: AABB = mesh.transform * mesh.get_aabb()
-	for entry: Dictionary in patches.values():
+	var keys := PackedStringArray()
+	for key: String in patches:
+		var entry: Dictionary = patches[key]
 		if entry.retired: continue
 		# Select by horizontal footprint. A coarse LOD may sit well ABOVE the
 		# canonical bed; using the physical height range excludes exactly the
@@ -491,13 +631,41 @@ func register_terrain_mesh(mesh: MeshInstance3D) -> void:
 		var begin: Vector3 = entry.surface.bounds.position
 		if local_box.position.x <= extent.x + 64.0 and local_box.end.x >= begin.x - 64.0 \
 			and local_box.position.z <= extent.z + 64.0 and local_box.end.z >= begin.z - 64.0:
-			if mesh.material_overlay == null or mesh.material_overlay == _overlay_head:
-				mesh.material_overlay = _overlay_head
-				_overlay_targets[mesh.get_instance_id()] = weakref(mesh)
-				var forget := _forget_terrain_mesh.bind(mesh.get_instance_id())
-				if not mesh.tree_exiting.is_connected(forget):
-					mesh.tree_exiting.connect(forget, CONNECT_ONE_SHOT)
-			return
+			keys.append(key)
+	if keys.is_empty():
+		return
+	mesh.material_overlay = _overlay_for(keys)
+	_overlay_targets[mesh.get_instance_id()] = weakref(mesh)
+	var forget := _forget_terrain_mesh.bind(mesh.get_instance_id())
+	if not mesh.tree_exiting.is_connected(forget):
+		mesh.tree_exiting.connect(forget, CONNECT_ONE_SHOT)
+
+
+## The overlay drawing the patches [param keys] on a terrain chunk: a patch's own overlay when it is alone there.
+## Fields overlapping on a chunk (rare) chain copies of the first ones' overlays to the last one's: a material has a
+## single next_pass, so each combination gets its own copies, fed by their patch's surface like the original.
+## Chaining every patch's overlay on every chunk drew a chunk once per patch of the planet, deposits included.
+func _overlay_for(keys: PackedStringArray) -> ShaderMaterial:
+	var next: ShaderMaterial = patches[keys[keys.size() - 1]].overlay
+	if keys.size() == 1:
+		return next
+	var id := "|".join(keys)
+	if _overlay_chains.has(id):
+		return _overlay_chains[id]
+	for n in range(keys.size() - 2, -1, -1):
+		var entry: Dictionary = patches[keys[n]]
+		var copy: ShaderMaterial = entry.overlay.duplicate()
+		entry.surface.add_material(copy, entry.solver.cell_m)
+		entry.overlay_copies.append(copy)
+		_ours[copy.get_instance_id()] = true
+		copy.next_pass = next
+		next = copy
+	_overlay_chains[id] = next
+	return next
+
+
+func _is_ours(material: Material) -> bool:
+	return material != null and _ours.has(material.get_instance_id())
 
 
 func _forget_terrain_mesh(instance: int) -> void:
@@ -507,7 +675,7 @@ func _forget_terrain_mesh(instance: int) -> void:
 func _clear_terrain_overlays() -> void:
 	for reference: WeakRef in _overlay_targets.values():
 		var mesh = reference.get_ref()
-		if is_instance_valid(mesh) and mesh.material_overlay == _overlay_head:
+		if is_instance_valid(mesh) and _is_ours(mesh.material_overlay):
 			mesh.material_overlay = null
 	_overlay_targets.clear()
 
@@ -516,16 +684,16 @@ func _refresh_terrain_overlays() -> void:
 	if server_mode:
 		return
 	_clear_terrain_overlays()
-	_overlay_head = null
-	var previous: ShaderMaterial
+	_overlay_chains.clear()
+	_ours.clear()
 	for entry: Dictionary in patches.values():
+		for copy: ShaderMaterial in entry.get("overlay_copies", []):
+			if entry.surface != null:
+				entry.surface.remove_material(copy)
+		entry.overlay_copies = []
 		if entry.retired: continue
 		entry.overlay.next_pass = null
-		if previous != null:
-			previous.next_pass = entry.overlay
-		else:
-			_overlay_head = entry.overlay
-		previous = entry.overlay
+		_ours[entry.overlay.get_instance_id()] = true
 	var terrain := get_parent()
 	if terrain != null and "_active_chunks" in terrain:
 		for chunk: Dictionary in terrain._active_chunks.values():
@@ -534,7 +702,32 @@ func _refresh_terrain_overlays() -> void:
 				register_terrain_mesh(mesh)
 
 
+func _enter_tree() -> void:
+	if not RenderingServer.frame_pre_draw.is_connected(_aim_overlays):
+		RenderingServer.frame_pre_draw.connect(_aim_overlays)
+
+
+## CLIENT: the ground overlays' view-to-patch transform, just before the frame is drawn. Set from _process, it
+## was the camera of the previous frame whenever the camera moved after this node's _process (the player's own
+## camera does): the lava drawn on the flanks slid while the view turned and settled when it stopped.
+func _aim_overlays() -> void:
+	if server_mode or not is_inside_tree():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	for entry: Dictionary in patches.values():
+		if entry.retired or not is_instance_valid(entry.holder):
+			continue
+		var from_view: Transform3D = entry.holder.global_transform.affine_inverse() * camera.global_transform
+		entry.overlay.set_shader_parameter("patch_from_view", from_view)
+		for copy: ShaderMaterial in entry.get("overlay_copies", []):
+			copy.set_shader_parameter("patch_from_view", from_view)
+
+
 func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_aim_overlays):
+		RenderingServer.frame_pre_draw.disconnect(_aim_overlays)
 	for running: Dictionary in _jobs:
 		PerfTasks.wait(running.task, "lava_planet_runtime")
 	_jobs.clear()

@@ -104,6 +104,29 @@ func _slot(slot: int, volcano_seed: int, period: float, offset: float) -> Dictio
 		"strength": lerpf(strength_min, strength_max, VolcanoRandom.hash01(slot + volcano_seed, seed + 303))}
 
 
+## Start (unix s) of the first eruption (stones and lava) of a volcano starting at or after [param after], within
+## [param horizon_s]; -1 when there is none (no random eruption, no dated one). Smoke-only slots do not count.
+func next_eruption_start(after: float, volcano_seed: int, key: String, dormant: bool = false,
+		horizon_s: float = 172800.0) -> float:
+	var best := -1.0
+	if random_enabled and not dormant:
+		var period := period_s()
+		var offset := VolcanoRandom.hash01(volcano_seed, seed + 301) * period
+		var slot := floori((after + offset) / period) - 1
+		var last := floori((after + horizon_s + offset) / period) + 1
+		while slot <= last:
+			var s := _slot(slot, volcano_seed, period, offset)
+			if s.eruptive and float(s.start) >= after:
+				best = float(s.start)
+				break
+			slot += 1
+	for event in events:
+		if (event != null and event.eruption_enabled and (event.volcano_key.is_empty() or event.volcano_key == key)
+				and event.start_unix >= after and (best < 0.0 or event.start_unix < best)):
+			best = event.start_unix
+	return best if best >= 0.0 and best <= after + horizon_s else -1.0
+
+
 ## The eruption (stones and lava) under way at [param when] on a volcano, or {} when there is none:
 ## {start_unix, length_s, strength, ramp_up_s, ramp_down_s}. A random eruption wins over a dated one.
 func eruption_window(when: float, volcano_seed: int, key: String, dormant: bool = false) -> Dictionary:

@@ -1,0 +1,11 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_2/tex_rock_lava_2_albedo.png" id="1_7h3hh"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_2/tex_rock_lava_2_normal.png" id="2_aa8yd"]
+
+[resource]
+resource_name = "mat_rock_lava_2"
+albedo_texture = ExtResource("1_7h3hh")
+roughness = 0.5
+normal_enabled = true
+normal_texture = ExtResource("2_aa8yd")

@@ -23,6 +23,9 @@ const MAX_AGE_TICKS := 10000000
 const AMBIENT_T := 200
 const SOLIDUS_T := 9500
 const MAX_T := 14000
+## Cooling age (ticks) past which the post-eruption cap has brought every cell down to AMBIENT_T: nothing changes
+## any more until the deposit fades (see _parked).
+const COLD_AGE_TICKS := (MAX_T - AMBIENT_T) / POST_COOL_T_PER_TICK + 2
 const Q16 := 65536
 # exp(0.18) approximated by the versioned rational 1197217/1000000.
 # Integer-generated, immutable 10°C viscosity multipliers from 950 to 1400°C.
@@ -72,6 +75,9 @@ var crater_rows := 0
 var eruption_head_mm := 0
 var rim_heights_q := PackedInt64Array()
 var cleanup_enabled := false
+## Tick at which the cooled deposit starts fading (the eruption plan's fade_tick), or -1: FADE_DELAY_TICKS after the
+## source stopped. Not in the checkpoint: every peer sets it from the plan after restore().
+var fade_tick := -1
 var last_source_tick := -1
 var removed_q := 0
 var escaped_q := 0
@@ -265,6 +271,10 @@ func advance_tick(expected_tick: int, commands: PackedInt64Array = PackedInt64Ar
 		return false
 	cleared_indices.clear()
 	changed_indices.clear()
+	if _parked(expected_tick):
+		last_updated_cells = 0
+		tick += 1
+		return true
 	_prepare_work(expected_tick)
 	last_updated_cells = _work.size()
 	if _work.is_empty():
@@ -599,6 +609,18 @@ func cooling_age_ticks(at_tick: int = -1) -> int:
 	return maxi(0, (tick if at_tick < 0 else at_tick) - last_source_tick - SOURCE_IDLE_TICKS)
 
 
+## A cold deposit waiting for its fade_tick: every cell is at AMBIENT_T and cannot flow, so a tick changes nothing
+## but the tick itself. Skipping the kernel keeps a deposit kept for an hour or more nearly free.
+func _parked(next_tick: int) -> bool:
+	return (cleanup_enabled and fade_tick >= 0 and next_tick < fade_tick and not _has_fading
+		and cooling_age_ticks(next_tick) > COLD_AGE_TICKS)
+
+
+## True when cooled cells start fading at [param next_tick], [param cooling_age] ticks after the source stopped.
+func _fade_due(next_tick: int, cooling_age: int) -> bool:
+	return next_tick >= fade_tick if fade_tick >= 0 else cooling_age >= FADE_DELAY_TICKS
+
+
 func _apply_cleanup() -> void:
 	var cooling_age := cooling_age_ticks(tick + 1)
 	if not cleanup_enabled or (cooling_age == 0 and not _has_fading): return
@@ -610,7 +632,7 @@ func _apply_cleanup() -> void:
 			energy_q[i] = mini(energy_q[i], volume * (cap - AMBIENT_T))
 		var t := AMBIENT_T + energy_q[i] / volume
 		if t > SOLIDUS_T: fade_ticks_q[i] = 0; fade_start_q[i] = 0
-		if cleanup_enabled and cooling_age >= FADE_DELAY_TICKS and t <= BLACK_T and fade_ticks_q[i] == 0:
+		if cleanup_enabled and cooling_age > 0 and _fade_due(tick + 1, cooling_age) and t <= BLACK_T and fade_ticks_q[i] == 0:
 			fade_ticks_q[i] = FADE_DURATION_TICKS
 			fade_start_q[i] = volume
 		if fade_ticks_q[i] > 0:

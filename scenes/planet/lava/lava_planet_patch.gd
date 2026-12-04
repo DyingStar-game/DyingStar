@@ -10,6 +10,10 @@ const TAIL_PERMILLE := 50
 const OPEN_FULL_TICKS := 1200
 const OPEN_END_TICKS := 2400
 const VISCOSITY_PA_S := 400
+## Latest tick a deposit may start fading (7 days): a later next eruption keeps it that long only.
+const MAX_FADE_TICK := 6048000
+## Ticks past the end of a deposit's fade before its prop counts as stale (a late summary, clocks apart).
+const STALE_MARGIN_TICKS := 600
 static var _required_tiles := {}
 ## Pixels whose tiles were still missing at the last [method terrain_ready] call, and how many it checked.
 static var last_missing := 0
@@ -173,13 +177,48 @@ class BuildJob:
 ## The integer eruption plan shared by every peer, from an eruption window of
 ## VolcanoActivityProfile.eruption_window (authority only: it reads floats once).
 ## Tick 1 of the patch is the first 100 ms after start_unix_ms.
-static func eruption_plan(window: Dictionary, packet: Dictionary) -> Dictionary:
+## [param next_start_unix]: start of the volcano's next eruption (VolcanoActivityProfile.next_eruption_start),
+## -1 when unknown. The cooled deposit stays until then: it fades out over the FADE_DURATION_TICKS before it
+## (fade_tick), gone when the next lava comes out. Unknown, it fades out as soon as it has cooled (fade_tick -1).
+static func eruption_plan(window: Dictionary, packet: Dictionary, next_start_unix: float = -1.0) -> Dictionary:
 	var length := clampi(roundi(float(window.length_s) * 10.0), 1, 864000)
-	return {"start_unix_ms": roundi(float(window.start_unix) * 10.0) * 100, "eruption_ticks": length,
+	var start_ms := roundi(float(window.start_unix) * 10.0) * 100
+	var fade_tick := -1
+	if next_start_unix > float(window.start_unix):
+		var next_tick := (roundi(next_start_unix * 10.0) * 100 - start_ms) / 100
+		fade_tick = clampi(next_tick - Core.FADE_DURATION_TICKS, earliest_fade_tick(length), MAX_FADE_TICK)
+	return {"start_unix_ms": start_ms, "eruption_ticks": length,
 		"strength_milli": clampi(roundi(float(window.strength) * 1000.0), 0, 4000),
 		"ramp_up_ticks": clampi(roundi(float(window.get("ramp_up_s", 45.0)) * 10.0), 1, length),
 		"ramp_down_ticks": clampi(roundi(float(window.get("ramp_down_s", 30.0)) * 10.0), 1, length),
-		"source_rate_q": int(packet.source_rate_q), "tail_permille": TAIL_PERMILLE}
+		"source_rate_q": int(packet.source_rate_q), "tail_permille": TAIL_PERMILLE, "fade_tick": fade_tick}
+
+
+## The earliest a deposit may start fading: as soon as an eruption of [param eruption_ticks] has cooled.
+static func earliest_fade_tick(eruption_ticks: int) -> int:
+	return eruption_ticks + Core.SOURCE_IDLE_TICKS + Core.FADE_DELAY_TICKS
+
+
+## Patch tick from which the lava of [param plan] no longer flows: the eruption is over and its deposit has cooled
+## down (Core.COLD_AGE_TICKS). What is left is drawn, not computed (Core._parked).
+static func cold_tick(plan: Dictionary) -> int:
+	return int(plan.get("eruption_ticks", 0)) + Core.SOURCE_IDLE_TICKS + Core.COLD_AGE_TICKS
+
+
+## Does the lava of [param plan] still flow at [param clock_ms]? The eruption patches are bounded by these alone
+## (max_patches): a cooled deposit costs no computation. A plan not known yet (crater being sampled) flows.
+static func flowing(plan: Dictionary, clock_ms: int) -> bool:
+	if not plan.has("eruption_ticks") or not plan.has("start_unix_ms"):
+		return true
+	return maxi(0, (clock_ms - int(plan.start_unix_ms)) / 100) < cold_tick(plan)
+
+
+## Patch tick past which the lava of [param plan] has surely faded out and gone: its prop is stale then.
+static func deposit_end_tick(plan: Dictionary) -> int:
+	var fade_tick := int(plan.get("fade_tick", -1))
+	if fade_tick < 0:
+		fade_tick = earliest_fade_tick(int(plan.get("eruption_ticks", 0)))
+	return fade_tick + Core.FADE_DURATION_TICKS + STALE_MARGIN_TICKS
 
 
 ## Plan fields checked before a peer trusts a received plan.
@@ -188,6 +227,10 @@ static func valid_plan(plan: Dictionary) -> bool:
 			"source_rate_q", "tail_permille"]:
 		if not plan.has(field) or typeof(plan[field]) not in [TYPE_INT, TYPE_FLOAT]:
 			return false
+	var fade_tick: Variant = plan.get("fade_tick", -1)  # absent from the plans of older servers
+	if typeof(fade_tick) not in [TYPE_INT, TYPE_FLOAT] or (int(fade_tick) != -1
+			and (int(fade_tick) < earliest_fade_tick(int(plan.eruption_ticks)) or int(fade_tick) > MAX_FADE_TICK)):
+		return false
 	return (int(plan.eruption_ticks) >= 1 and int(plan.eruption_ticks) <= 864000
 		and int(plan.strength_milli) >= 0 and int(plan.strength_milli) <= 4000
 		and int(plan.ramp_up_ticks) >= 1 and int(plan.ramp_down_ticks) >= 1

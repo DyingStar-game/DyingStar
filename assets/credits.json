@@ -2444,6 +2444,24 @@
 			"license": "CC0-1.0"
 		},
 		{
+			"asset": "mat_rock_lava_1",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_lava_1",
+			"author": "Kankan",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_rock_lava_2",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_lava_2",
+			"author": "Kankan",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
 			"asset": "mat_vegetation_bark_pine",
 			"path": "res://assets/_universe/_shared/materials/mat_vegetation_bark_pine",
 			"author": "AmbientCG",

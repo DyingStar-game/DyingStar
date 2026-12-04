@@ -2,13 +2,17 @@ extends Node
 ## LavaEruptions (the game server's lava authority) end to end on Tarsis III, without network: a dated
 ## 20 s eruption of a real volcano near a viewer is sampled, caught up, published as a LavaFlow prop (grid +
 ## summary, no checkpoint); a client replica draws it from the prop data alone, covering exactly the
-## authority's cells; summaries keep flowing; the prop is deleted once the deposit is gone. Hooks stand for
-## server.gd (registry, spawn, update, delete).
+## authority's cells; summaries keep flowing. The cooled deposit then stays, black and silent, until the next
+## eruption (a second dated one, NEXT_S): it fades out just before, and the next eruption takes the prop over.
+## Hooks stand for server.gd (registry, spawn, update, delete).
 ##
 ##   godot --headless --path . res://test/lava/test_eruption_server.tscn -- --volcano-view
 
 const Runtime = preload("res://scenes/planet/lava/lava_planet_runtime.gd")
+const Core = preload("res://scenes/planet/lava/lava_fixed_core.gd")
 const START_S := 1800000000.0
+## Start of the next eruption: 15 min of calm after the first one.
+const NEXT_S := START_S + 20.0 + 900.0
 const PLANET_UUID := "planet-test"
 var failures := 0
 var _clock := [0]
@@ -58,6 +62,9 @@ func _run() -> void:
 	event.ramp_down_s = 2.0
 	event.volcano_key = key
 	profile.events.append(event)
+	var next_event: VolcanoEvent = event.duplicate()
+	next_event.start_unix = NEXT_S
+	profile.events.append(next_event)
 	VolcanoActivityProfile._profiles[data.planet_name] = profile
 
 	# In the tree, so a player node under it goes through LavaEruptions.viewer_positions as on the server.
@@ -166,11 +173,46 @@ func _run() -> void:
 	check(depth_err <= depth_sum * 0.1, "the replica's depths are within 10 %% of the authority's (%.1f %%)" % (
 		100.0 * depth_err / maxf(depth_sum, 0.001)))
 
-	# Past the eruption and its ~302 s cleanup: the prop is deleted, the patch removed.
-	_clock[0] += 420000
-	await _frames_until(func() -> bool: return not _deleted.is_empty(), 4000)
-	check(_deleted == [uuid], "the prop is deleted once the deposit is gone")
-	check(not authority.patches.has(patch_key), "the authority's patch is removed")
+	# 7 min after the eruption, long past the old ~302 s cleanup: the deposit is still there, cold and black.
+	var plan: Dictionary = authority.patches[patch_key].plan
+	var fade_tick := int(plan.get("fade_tick", -1))
+	check(fade_tick == roundi((NEXT_S - START_S) * 10.0) - Core.FADE_DURATION_TICKS,
+		"the plan fades the deposit out just before the next eruption (fade tick %d)" % fade_tick)
+	_clock[0] = int(START_S * 1000.0) + 440000
+	await _frames_until(_caught_up.bind([authority], patch_key), 4000)
+	for n in 20:
+		_wall[0] += 3000
+		await get_tree().process_frame
+	var deposit = authority.patches[patch_key].solver if authority.patches.has(patch_key) else null
+	var cold: bool = deposit != null and not deposit.wet_indices.is_empty()
+	if deposit != null:
+		for i: int in deposit.wet_indices:
+			cold = cold and deposit.current_energy_q(i) == 0
+	check(_deleted.is_empty() and cold and deposit.removed_q == 0,
+		"the cooled deposit stays, black, after the eruption (%d cells)" % (deposit.wet_indices.size() if deposit else 0))
+	var updates := _updates
+	for n in 300:
+		_clock[0] += 100
+		_wall[0] += 100
+		await get_tree().process_frame
+	check(_updates == updates, "a cold deposit sends no summary (%d sent in 30 s)" % (_updates - updates))
+
+	# Half-way through its fade, 90 s before the next eruption: going, not gone.
+	_clock[0] = int((NEXT_S - 90.0) * 1000.0)
+	await _frames_until(_caught_up.bind([authority], patch_key), 4000)
+	var fading = authority.patches[patch_key].solver if authority.patches.has(patch_key) else null
+	check(fading != null and fading.removed_q > 0 and not fading.wet_indices.is_empty() and _deleted.is_empty(),
+		"the deposit fades out before the next eruption")
+
+	# The next eruption: the deposit is gone, its eruption takes the prop over.
+	var next_ms := roundi(NEXT_S * 10.0) * 100
+	_clock[0] = next_ms + 10000
+	await _frames_until(func() -> bool:
+		return int((_registry.get(uuid, {}).get("plan", {}) as Dictionary).get("start_unix_ms", 0)) == next_ms, 4000)
+	check(int((_registry.get(uuid, {}).get("plan", {}) as Dictionary).get("start_unix_ms", 0)) == next_ms,
+		"the next eruption takes the prop over")
+	check(authority.patches.has(patch_key) and int(authority.patches[patch_key].plan.start_unix_ms) == next_ms,
+		"the authority simulates the next eruption")
 	_quit()
 
 

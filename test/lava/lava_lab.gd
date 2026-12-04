@@ -6,6 +6,7 @@ const Solver = preload("res://scenes/planet/lava/viscous_lava_solver.gd")
 const Smoke = preload("res://scenes/planet/lava/lava_edge_smoke.gd")
 const Surface = preload("res://scenes/planet/lava/viscous_lava_surface.gd")
 const LAVA_SHADER = preload("res://assets/_universe/environment/terrain/viscous_lava.gdshader")
+const GROUND_SHADER = preload("res://assets/_universe/environment/terrain/viscous_lava_ground.gdshader")
 const BASALT_SHADER = preload("res://test/lava/basalt.gdshader")
 const DT := 0.1
 const MAX_STEPS_PER_FRAME := 8
@@ -55,6 +56,22 @@ var _budget_frames := 0
 var _capture_path := ""
 var _capture_at := 0.0
 var _capture_started := false
+var _source_off_at := 0.0
+## --gpu-bench: at --capture-at, the lava's GPU cost instead of a capture (see _gpu_bench).
+var _gpu_bench_wanted := false
+var _ground_overlay: ShaderMaterial
+## Deterministic captures (to compare two shader versions pixel for pixel): the simulation stops at this tick
+## (--stop-at-tick), its source at that one (--source-off-tick), and the shaders' TIME is frozen (--frozen-time).
+var _stop_tick := 0
+var _source_off_tick := 0
+## Wall-clock times (s) at which the source is switched over, after _source_off_at (--source-toggle-at).
+var _source_toggles := PackedFloat64Array()
+## Render-test camera presets (--camera=…): target x, z, distance (m), yaw, pitch (rad).
+const CAMERA_PRESETS := {
+	"near": [37.0, 22.0, 5.0, 0.68, 0.55],
+	"mid": [36.0, 28.0, 22.0, 0.68, 0.62],
+	"far": [35.0, 51.0, 108.0, 0.68, 0.76],
+}
 
 
 func _ready() -> void:
@@ -83,14 +100,14 @@ func _ready() -> void:
 	add_child(terrain_node)
 	lava_node = MeshInstance3D.new()
 	lava_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	material = ShaderMaterial.new()
-	material.shader = LAVA_SHADER
+	material = Surface.detail_material(LAVA_SHADER)
 	lava_node.material_override = material
 	add_child(lava_node)
 	smoke = Smoke.new()
 	add_child(smoke)
 	_build_ui()
 	_reset()
+	_setup_render_test(OS.get_cmdline_user_args())
 	for argument in OS.get_cmdline_user_args():
 		if argument == "--no-smoke":
 			smoke_toggle.button_pressed = false
@@ -99,6 +116,89 @@ func _ready() -> void:
 			_capture_at = 12.0
 		if argument.begins_with("--capture-at="):
 			_capture_at = float(argument.trim_prefix("--capture-at="))
+		_render_test_argument(argument)
+	_update_camera()
+
+
+## Options that change the materials, applied before the others: --frozen-time=<s> (TIME replaced by that
+## value, in copies of the shaders), --drape (the lava drawn as the ground overlay of the terrain, as on a
+## planet's chunks, instead of the field mesh) and --both (mesh and overlay together, as on a planet).
+func _setup_render_test(arguments: PackedStringArray) -> void:
+	var lava_shader: Shader = LAVA_SHADER
+	var ground_shader: Shader = GROUND_SHADER
+	for argument in arguments:
+		if argument.begins_with("--frozen-time="):
+			# The window manager sizes the window as it likes: render at a fixed size, stretched to the window.
+			get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+			get_window().content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+			get_window().content_scale_size = Vector2i(1440, 900)
+			var at := float(argument.trim_prefix("--frozen-time="))
+			lava_shader = _frozen(LAVA_SHADER, at)
+			ground_shader = _frozen(GROUND_SHADER, at)
+	if lava_shader != LAVA_SHADER:
+		material = Surface.detail_material(lava_shader)
+		lava_node.material_override = material
+		surface.add_material(material, sim.cell_m)
+	if "--drape" in arguments or "--both" in arguments:
+		_ground_overlay = Surface.detail_material(ground_shader)
+		surface.add_material(_ground_overlay, sim.cell_m)
+		terrain_node.material_overlay = _ground_overlay
+		lava_node.visible = "--both" in arguments  # --both: the mesh and the overlay, as on a planet
+
+
+## A copy of [param shader] whose TIME is [param at] seconds.
+static func _frozen(shader: Shader, at: float) -> Shader:
+	var copy := Shader.new()
+	var code := shader.code.replace("TIME,", "frozen_time,")
+	code = code.replace("shader_type spatial;", "shader_type spatial;\nconst float frozen_time = %.3f;" % at)
+	copy.code = code
+	return copy
+
+
+## Sets a shader parameter on the field's material and on the ground overlay when there is one.
+func _lava_parameter(uniform: String, value: Variant) -> void:
+	material.set_shader_parameter(uniform, value)
+	if _ground_overlay != null:
+		_ground_overlay.set_shader_parameter(uniform, value)
+
+
+## Render-test options: --camera=near|mid|far, --view=x,z,distance,yaw,pitch, --lava-detail=0..3,
+## --lava-param=<uniform>=<number>, --source-off-at=<s of wall clock>, --time-scale=<x>, --cleanup, --no-hud,
+## --source-toggle-at=<s>,<s>... (the source switched over at each time), --stop-at-tick=<n>, --source-off-tick=<n>.
+func _render_test_argument(argument: String) -> void:
+	var view := PackedFloat64Array()
+	if argument.begins_with("--camera="):
+		view = PackedFloat64Array(CAMERA_PRESETS.get(argument.trim_prefix("--camera="), []))
+	elif argument.begins_with("--view="):
+		view = argument.trim_prefix("--view=").split_floats(",")
+	elif argument.begins_with("--lava-detail="):
+		_lava_parameter("detail_mode", int(argument.trim_prefix("--lava-detail=")))
+	elif argument.begins_with("--lava-param="):
+		var pair := argument.trim_prefix("--lava-param=").split("=")
+		_lava_parameter(pair[0], float(pair[1]))
+	elif argument.begins_with("--stop-at-tick="):
+		_stop_tick = int(argument.trim_prefix("--stop-at-tick="))
+	elif argument.begins_with("--source-off-tick="):
+		_source_off_tick = int(argument.trim_prefix("--source-off-tick="))
+	elif argument.begins_with("--source-off-at="):
+		_source_off_at = float(argument.trim_prefix("--source-off-at="))
+	elif argument.begins_with("--source-toggle-at="):
+		_source_toggles = argument.trim_prefix("--source-toggle-at=").split_floats(",")
+	elif argument.begins_with("--time-scale="):
+		time_scale = float(argument.trim_prefix("--time-scale="))
+	elif argument == "--gpu-bench":
+		_gpu_bench_wanted = true
+	elif argument == "--cleanup":
+		# As on a planet: 2 min after the source stops, lava under 850 °C fades out over 3 min (sim time).
+		sim.cleanup_enabled = true
+	elif argument == "--no-hud":
+		for child in get_children():
+			if child is CanvasLayer:
+				child.visible = false
+	if view.size() == 5:
+		target = Vector3(view[0], _bed_at(view[0], view[1]) + 1.0, view[1])
+		distance = view[2]
+		orbit = Vector2(view[3], view[4])
 
 
 func _bed_at(x: float, z: float) -> float:
@@ -194,6 +294,9 @@ func _process(delta: float) -> void:
 		while _accumulator >= DT and steps < MAX_STEPS_PER_FRAME:
 			var start := Time.get_ticks_usec()
 			var commands := PackedInt64Array()
+			if _source_off_tick > 0 and sim.tick + 1 > _source_off_tick and source_on:
+				source_button.button_pressed = false
+				source_on = false
 			if source_on and source_rate > 0.0:
 				commands = sim.disc_commands(37000, 9000, 3000, roundi(source_rate * 100.0), roundi(source_temperature * 10.0))
 			if not sim.advance_tick(sim.tick + 1, commands):
@@ -211,6 +314,10 @@ func _process(delta: float) -> void:
 				_upload_times.pop_front()
 			_accumulator -= DT
 			steps += 1
+			if _stop_tick > 0 and sim.tick >= _stop_tick:
+				paused = true
+				_accumulator = DT  # shown at its own tick (interpolation 1)
+				break
 			if Time.get_ticks_usec() - frame_start > 6000:
 				_budget_frames += 1
 				break
@@ -228,15 +335,77 @@ func _process(delta: float) -> void:
 	if _hud_clock > 0.4:
 		_hud_clock = 0.0
 		_update_hud()
+	if _source_off_at > 0.0 and _wall_clock >= _source_off_at and source_on:
+		source_button.button_pressed = false
+		source_on = false
+		_source_off_at = 0.0
+	if not _source_toggles.is_empty() and _wall_clock >= _source_toggles[0]:
+		_source_toggles.remove_at(0)
+		source_button.button_pressed = not source_on
+		source_on = source_button.button_pressed
+	if _ground_overlay != null:
+		_ground_overlay.set_shader_parameter("patch_from_view",
+			lava_node.global_transform.affine_inverse() * camera.global_transform)
 	if _capture_at > 0.0 and _wall_clock >= _capture_at and not _capture_started:
 		_capture_started = true
-		_capture()
+		if _gpu_bench_wanted:
+			_gpu_bench()
+		else:
+			_capture()
+
+
+## GPU time (ms) of the whole frame, averaged over [param frames] frames after [param warm] (vsync off).
+func _gpu_ms(warm: int = 30, frames: int = 150) -> float:
+	var rid := get_viewport().get_viewport_rid()
+	for n in warm:
+		await RenderingServer.frame_post_draw
+	var total := 0.0
+	for n in frames:
+		await RenderingServer.frame_post_draw
+		total += RenderingServer.viewport_get_measured_render_time_gpu(rid)
+	return total / frames
+
+
+## The lava's GPU cost on the current view: the frame with the lava minus without, for the field mesh and for
+## the ground overlay (the drape a planet's terrain chunks draw), procedural (detail 0) and close look (3). The
+## simulation is paused, the sequence run twice (noise ±10-20 %).
+func _gpu_bench() -> void:
+	paused = true
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), true)
+	smoke.visible = false
+	if _ground_overlay == null:
+		_ground_overlay = Surface.detail_material(GROUND_SHADER)
+		surface.add_material(_ground_overlay, sim.cell_m)
+	var results := {}
+	for round in 2:
+		for config in ["none", "mesh 0", "mesh 3", "drape 0", "drape 3"]:
+			lava_node.visible = config.begins_with("mesh")
+			terrain_node.material_overlay = _ground_overlay if config.begins_with("drape") else null
+			var mode := int(config.right(1)) if config != "none" else 0
+			material.set_shader_parameter("detail_mode", mode)
+			_ground_overlay.set_shader_parameter("detail_mode", mode)
+			var ms: float = await _gpu_ms()
+			results[config] = (results.get(config, []) as Array) + [ms]
+	var base: float = (results["none"][0] + results["none"][1]) / 2.0
+	var line := "GPU_BENCH frame %.2f ms without lava" % base
+	for config: String in ["mesh 0", "mesh 3", "drape 0", "drape 3"]:
+		line += " | %s +%.2f (+%.2f, +%.2f)" % [config, (results[config][0] + results[config][1]) / 2.0 - base,
+			results[config][0] - results["none"][0], results[config][1] - results["none"][1]]
+	print(line)
+	get_tree().quit()
 
 
 func _capture() -> void:
 	await RenderingServer.frame_post_draw
 	var capture_error := get_viewport().get_texture().get_image().save_png(_capture_path)
 	var report := sim.diagnostics()
+	var speeds: Array[float] = []
+	for i in sim.wet_indices:
+		speeds.append(sim.velocity[i].length())
+	report.merge({"speed_p50": _percentile(speeds, 0.5), "speed_p95": _percentile(speeds, 0.95),
+		"speed_max": _percentile(speeds, 1.0)})
 	report.merge({"solver_ms_p95": _percentile(_step_times, 0.95),
 		"smoke_ms_p95": _percentile(_smoke_times, 0.95), "smoke_ms_max": _percentile(_smoke_times, 1.0),
 		"smoke_enabled": smoke.smoke_enabled, "smoke_active": smoke.active_count,
@@ -406,7 +575,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		_update_camera()
 	elif event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			distance = maxf(18.0, distance * 0.9)
+			distance = maxf(2.0, distance * 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			distance = minf(240.0, distance * 1.1)
 		_update_camera()

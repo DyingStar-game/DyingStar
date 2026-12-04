@@ -92,6 +92,7 @@ func _ready() -> void:
 		var frame: Transform3D = packet.frame
 		check(frame.basis.y.dot(frame.origin.normalized()) > 0.99999, "patch up follows the planet's spherical up")
 		check_terrain_overlay_lifecycle(data, packet)
+		authority.max_patches = 2
 		var other := packet.duplicate(true)
 		other.key = key + "/2"
 		var third := packet.duplicate(true)
@@ -150,6 +151,29 @@ func check_terrain_overlay_lifecycle(data: PlanetData, packet: Dictionary) -> vo
 	visual.register_terrain_mesh(far_ground)
 	check(far_ground.material_overlay == null and visual._overlay_targets.size() == 1,
 		"terrain coverage is limited to the horizontal field footprint")
+	# Another volcano 70 km away, then a field overlapping this one: a chunk draws the lava over it only.
+	visual.max_patches = 4
+	var far_patch := packet.duplicate()
+	far_patch.key = str(packet.key) + "#far"
+	far_patch.frame = packet.frame * Transform3D(Basis.IDENTITY, Vector3(50000, 0, 50000))
+	visual.install_patch(far_patch)
+	visual.register_terrain_mesh(ground)
+	var own: ShaderMaterial = visual.patches[packet.key].overlay
+	check(ground.material_overlay == own and own.next_pass == null,
+		"a chunk draws only the lava over it, not one pass per patch of the planet")
+	var twin := packet.duplicate()
+	twin.key = str(packet.key) + "#twin"
+	visual.install_patch(twin)
+	visual.register_terrain_mesh(ground)
+	var head: Material = ground.material_overlay
+	check(head != null and head != own and head.next_pass == visual.patches[twin.key].overlay
+		and head.next_pass.next_pass == null and visual.patches[packet.key].overlay_copies.size() == 1,
+		"overlapping fields chain a copy of the first overlay to the second")
+	visual.remove_patch(far_patch.key)
+	visual.remove_patch(twin.key)
+	check(visual.patches[packet.key].overlay_copies.is_empty() and ground.material_overlay == null,
+		"removing a patch drops its chains")
+	visual.register_terrain_mesh(ground)
 	visual.remove_patch(packet.key)
 	check(ground.material_overlay == null and visual._overlay_targets.is_empty(),
 		"retiring lava removes its terrain pass and weak mesh registry")

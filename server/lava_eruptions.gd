@@ -14,7 +14,8 @@ extends Node
 ##   3. once caught up, the LavaFlow prop is created (or updated: one per volcano) with the field's grid (once,
 ##      ~20 KB) and a LavaSummary of the lava (~3 KB: wet mask + Voronoi seeds), the summary again every
 ##      LavaSummary.INTERVAL_MS. Clients only draw it: they do not simulate;
-##   4. when the eruption is over and its deposit has cooled and gone, the prop is deleted.
+##   4. once the eruption is over, its deposit cools down and stays, black, until the volcano's next eruption:
+##      it fades out in the minutes before it (the plan's fade_tick), then the prop is deleted.
 ## A LavaFlow already known for that eruption (another server, or this one before a restart) is simulated again
 ## from the start of its plan, then updated; one left over from a finished eruption is deleted.
 ##
@@ -37,11 +38,16 @@ const WAIT_LOG_MS := 30000
 const CATCH_UP_LOG_MS := 10000
 ## How often (ms) a planet with players reports its nearest volcano (clock, distance, eruption or calm).
 const REPORT_MS := 300000
+## A deposit found in the calm (its LavaFlow persisted, no patch here: a restart) is simulated again from the
+## start of its eruption once its fade is this close (ticks), to fade out instead of vanishing at the next one.
+## Until then its prop shows the last summary, which a black deposit does not change.
+const RESUME_BEFORE_FADE_TICKS := 6000
 
 ## Distance (m) from a player within which a volcano's eruption is simulated: larger = lava already flowing
 ## when a fast traveller arrives, more volcanoes simulated at once.
 var activation_radius_m := 50000.0
-## Patches simulated at once per planet: a further eruption waits for a free one.
+## Eruptions whose lava flows at once per planet: a further one waits for a free slot. Cooled deposits waiting for
+## their volcano's next eruption do not count: they cost no computation.
 var max_patches := 8
 ## Ticks one worker job may run per frame while catching up: higher = faster catch-up, longer jobs.
 var catch_up_ticks := 40
@@ -141,21 +147,29 @@ func _sweep() -> void:
 				continue
 			var key := VolcanoFeatures.key_of(v)
 			var uuid := LavaFlow.uuid_for(planet.planet_data.planet_name, key)
-			var window := profile.eruption_window(clock_s, v.seed ^ int(key.hash()), key, v.activity == "dormant")
+			var vseed := v.seed ^ int(key.hash())
+			var dormant := v.activity == "dormant"
+			var window := profile.eruption_window(clock_s, vseed, key, dormant)
 			var start_ms := -1 if window.is_empty() else roundi(float(window.start_unix) * 10.0) * 100
 			if _eruptions.has(uuid):
 				if start_ms < 0 or int(_eruptions[uuid].plan.get("start_unix_ms", start_ms)) == start_ms:
 					continue
-				_finish(uuid, false)  # a new eruption replaces the previous patch
+				_finish(uuid, false)  # a new eruption replaces the previous patch (and what is left of its deposit)
 			var known: Dictionary = registry_data.call(uuid)
 			if start_ms < 0:
 				if not known.is_empty() and _over(known):
 					delete_prop.call(uuid, LavaFlow.TYPE)
 					print("[LAVA] %s: leftover lava of a finished eruption deleted" % key)
+				elif not known.is_empty() and _fade_near(known) and _count_on(planet) < max_patches:
+					window = _window_of(known, profile, vseed, key, dormant)
+					if not window.is_empty():
+						print("[LAVA] %s: deposit of the last eruption about to fade, simulated again" % key)
+						_begin(uuid, planet, v, window, int(known.plan.start_unix_ms), known,
+							_next_start(profile, window, vseed, key, dormant))
 				continue
 			if _count_on(planet) >= max_patches:
 				continue
-			_begin(uuid, planet, v, window, start_ms, known)
+			_begin(uuid, planet, v, window, start_ms, known, _next_start(profile, window, vseed, key, dormant))
 
 
 ## One line: the server's clock, the volcano nearest to a player of [param planet], how far, and whether it
@@ -191,9 +205,26 @@ func _report_nearest(planet: Planet, points: PackedVector3Array, profile: Volcan
 		"tracked (%s)" % str(_eruptions[uuid].state) if _eruptions.has(uuid) else "not tracked"])
 
 
+## Start (unix s) of the eruption after [param window]'s, -1 when none is scheduled: its deposit stays until then.
+static func _next_start(profile: VolcanoActivityProfile, window: Dictionary, vseed: int, key: String,
+		dormant: bool) -> float:
+	return profile.next_eruption_start(float(window.start_unix) + float(window.length_s), vseed, key, dormant)
+
+
+## The eruption window of a persisted LavaFlow's plan ({} when the schedule no longer has it).
+static func _window_of(data: Dictionary, profile: VolcanoActivityProfile, vseed: int, key: String,
+		dormant: bool) -> Dictionary:
+	var start_ms := int(data.plan.start_unix_ms)
+	var window := profile.eruption_window(start_ms / 1000.0 + 0.05, vseed, key, dormant)
+	if window.is_empty() or roundi(float(window.start_unix) * 10.0) * 100 != start_ms:
+		return {}
+	return window
+
+
 func _begin(uuid: String, planet: Planet, v: VolcanoRelief.Volcano, window: Dictionary, start_ms: int,
-		known: Dictionary) -> void:
+		known: Dictionary, next_start: float = -1.0) -> void:
 	var e := {"planet": planet, "volcano": v, "window": window, "packet": {}, "plan": {"start_unix_ms": start_ms},
+		"next_start": next_start,
 		"key": "", "state": "tiles", "job": null, "published": false, "next_summary_ms": 0, "sent_tick": -1,
 		"since_ms": int(now_ms.call()), "next_wait_log_ms": int(now_ms.call()) + WAIT_LOG_MS}
 	_eruptions[uuid] = e
@@ -232,7 +263,7 @@ func _built(e: Dictionary, packet: Dictionary) -> void:
 			float(packet.field_radius_m), str(packet.get("grid", "")).length()])
 	var description: Dictionary = packet.duplicate()
 	description.key = base
-	description.plan = Builder.eruption_plan(e.window, packet)
+	description.plan = Builder.eruption_plan(e.window, packet, float(e.get("next_start", -1.0)))
 	var runtime := _runtime_of(e.planet)
 	if runtime == null or not runtime.install_patch(description):
 		push_warning("[LAVA] %s: patch refused by the lava runtime" % base)
@@ -277,6 +308,9 @@ func _publish(uuid: String, e: Dictionary, now: int) -> void:
 	if latest.is_empty() or int(latest[0]) <= int(e.sent_tick) or (not e.published and int(latest[0]) < target - 1):
 		return
 	e.sent_tick = int(latest[0])
+	if e.published and Summary.same_lava(latest[1], e.get("sent_bytes", PackedByteArray())):
+		return  # a cooled deposit waiting for its fade: the same lava every interval, nothing to send
+	e.sent_bytes = latest[1]
 	var fields := {"summary": Marshalls.raw_to_base64(latest[1]), "summary_tick": int(latest[0])}
 	if e.published:
 		update_prop.call(uuid, fields, LavaFlow.TYPE)
@@ -312,7 +346,15 @@ func _over(data: Dictionary) -> bool:
 	var plan: Variant = data.get("plan")
 	if not plan is Dictionary:
 		return true
-	return LavaFlow.ticks_at(plan, int(clock_ms.call())) > int(plan.get("eruption_ticks", 0)) + LavaFlow.STALE_AFTER_END_TICKS
+	return LavaFlow.ticks_at(plan, int(clock_ms.call())) > Builder.deposit_end_tick(plan)
+
+
+## Is the deposit of prop data [param data] (a finished eruption) close to fading out?
+func _fade_near(data: Dictionary) -> bool:
+	var plan: Variant = data.get("plan")
+	if not plan is Dictionary or not Builder.valid_plan(plan) or int(plan.get("fade_tick", -1)) < 0:
+		return false
+	return LavaFlow.ticks_at(plan, int(clock_ms.call())) >= int(plan.fade_tick) - RESUME_BEFORE_FADE_TICKS
 
 
 ## Planet uuid -> PackedVector3Array of the positions of [param players] (nodes) in their planet's frame.
@@ -350,10 +392,13 @@ func _volcanoes_of(planet: Planet) -> Array:
 	return _volcanoes[planet.uuid]
 
 
+## Eruptions of [param planet] whose lava still flows: max_patches bounds them alone, a cooled deposit waiting for
+## the next eruption costs no computation.
 func _count_on(planet: Planet) -> int:
 	var count := 0
+	var now := int(clock_ms.call())
 	for e: Dictionary in _eruptions.values():
-		if e.planet == planet:
+		if e.planet == planet and Builder.flowing(e.plan, now):
 			count += 1
 	return count
 
