@@ -165,6 +165,7 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             layout.label(text="Append it instead of linking to change it.")
             return
         layout.operator("dyingstar.export_material", icon="EXPORT")
+        layout.operator("dyingstar.send_material_to_review", icon="URL")
 
     @staticmethod
     def _draw_identity(layout, material) -> None:

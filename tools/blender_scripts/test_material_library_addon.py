@@ -764,6 +764,51 @@ def main():
     assert library_builder.declare_library() == "my materials", "found by its folder, whatever its name"
     assert len(libraries) == count + 1, "and declared once"
 
+    # 19. Send to Review: a branch materials/<id> from develop, holding the material's folder alone, made without
+    # touching the artist's branch or index; refused while Godot has not built the material.
+    import subprocess  # noqa: E402
+    import dyingstar_material_library.review_branch as review  # noqa: E402
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, check=True).stdout.strip()
+
+    git("init", "-q", "-b", "develop")
+    git("config", "user.name", "tester")
+    git("config", "user.email", "tester@example.com")
+    git("add", "-A")
+    git("commit", "-q", "-m", "start")
+    git("update-ref", "refs/remotes/origin/develop", "HEAD")
+    head = git("rev-parse", "HEAD")
+    (project / "unrelated.txt").write_text("staged by the artist", encoding="utf-8")
+    git("add", "unrelated.txt")
+    sent = "mat_metal_plain_grey"
+    folder = pathlib.Path(_export.materials_dir, sent)
+    (folder / "material.json").write_text((folder / "material.json").read_text(encoding="utf-8") + "\n",
+                                          encoding="utf-8")
+    try:
+        review.prepare(project, folder, fetch=False)
+        raise AssertionError("a material Godot has not built is not sent")
+    except review.ReviewError as error:
+        assert "Godot has not built" in str(error), error
+    import time  # noqa: E402
+    time.sleep(1.1)
+    (folder / (sent + ".tres")).write_text("[gd_resource]\n", encoding="utf-8")
+    for picture in folder.iterdir():
+        if picture.suffix in (".png", ".jpg"):
+            picture.with_name(picture.name + ".import").write_text("[remap]\n", encoding="utf-8")
+    prepared = review.prepare(project, folder, fetch=False)
+    assert prepared.branch == "materials/" + sent and not prepared.updated
+    assert prepared.files and all(f.startswith(f"assets/_universe/_shared/materials/{sent}/") for f in prepared.files),         prepared.files
+    assert git("rev-parse", "HEAD") == head and git("branch", "--show-current") == "develop", "the artist's branch"
+    assert git("diff", "--cached", "--name-only") == "unrelated.txt", "and what they had staged, untouched"
+    assert git("log", "-1", "--format=%s", prepared.branch).startswith("feat(materials): update " + sent)
+    try:
+        review.prepare(project, folder, fetch=False)
+        raise AssertionError("sent twice as it is")
+    except review.ReviewError as error:
+        assert "nothing new to send" in str(error), error
+    assert bpy.ops.dyingstar.send_material_to_review.poll()
+
     assert addon_utils.disable(ADDON) is None
     assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"
     if top_bar is not None:

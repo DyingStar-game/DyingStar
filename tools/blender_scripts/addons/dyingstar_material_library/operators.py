@@ -22,6 +22,7 @@ from . import (  # noqa: E402
     preview_writer,
     properties,
     shared_rules,
+    review_branch,
     tag_vocabulary,
     visual_settings,
 )
@@ -517,7 +518,7 @@ class _StoresFirst:
                     outcome = bpy.ops.dyingstar.export_material()
                 reason = ""
             except RuntimeError as error:
-                outcome, reason = {"CANCELLED"}, str(error).strip().splitlines()[-1]
+                outcome, reason = {"CANCELLED"}, str(error).strip().splitlines()[-1].removeprefix("Error: ")
             finally:
                 obj.active_material_index = kept
             if outcome != {"FINISHED"}:
@@ -668,6 +669,57 @@ class DYINGSTAR_OT_set_visual_engine(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_send_material_to_review(bpy.types.Operator):
+    """Prepare a branch with this library material, to push as a pull request."""
+
+    bl_idname = "dyingstar.send_material_to_review"
+    bl_label = "Send to Review…"
+    bl_description = (
+        "Prepare a git branch holding this material's library folder alone (materials/<name>, from the latest "
+        "develop), without touching your working copy. Push it and open the pull request with your own tool"
+    )
+    bl_options = {"REGISTER"}
+
+    material_name: bpy.props.StringProperty(
+        name="Material", description="The library material to send; the active one when empty",
+        options={"SKIP_SAVE"},
+    )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.materials_dir() is not None
+
+    def execute(self, context):
+        name = self.material_name or _material_named_in(context)
+        if not name:
+            self.report({"ERROR"}, "Select an object with a library material, or the material in the Asset Browser")
+            return {"CANCELLED"}
+        try:
+            prepared = review_branch.prepare(preferences.resolve_root(), preferences.materials_dir() / name)
+        except review_branch.ReviewError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        context.window_manager.clipboard = f"{prepared.push_command}\n{prepared.pull_request_url}"
+        if not prepared.fetched:
+            self.report({"WARNING"}, "develop could not be fetched (offline?): the branch starts from the local one")
+        state = "updated" if prepared.updated else "ready"
+        self.report(
+            {"INFO"},
+            f"Branch {prepared.branch} {state} ({len(prepared.files)} files). Push it ({prepared.push_command}) "
+            "then open the pull request: both lines are in the clipboard",
+        )
+        return {"FINISHED"}
+
+
+def _material_named_in(context) -> str:
+    """The library material the context points at: an asset picked in the Asset Browser, else the active one."""
+    asset = getattr(context, "asset", None)
+    if asset is not None and getattr(asset, "id_type", "") == "MATERIAL":
+        return asset.name
+    material = _active_material(context)
+    return material.name if material is not None else ""
+
+
 class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
     """Open the project's export rules in the browser."""
 
@@ -705,6 +757,7 @@ CLASSES = (
     DYINGSTAR_OT_open_in_turntable,
     DYINGSTAR_OT_export_with_preset,
     DYINGSTAR_OT_open_export_rules,
+    DYINGSTAR_OT_send_material_to_review,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,

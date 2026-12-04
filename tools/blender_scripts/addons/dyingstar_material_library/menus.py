@@ -18,6 +18,9 @@ from . import preferences, visual_settings
 # than imported, as in ui.py: a Blender without it must still enable the add-on.
 _TOP_BAR = "TOPBAR_MT_editor_menus"
 
+# The Asset Browser's right-click menu on an asset.
+_ASSET_CONTEXT_MENU = "ASSETBROWSER_MT_context_menu"
+
 # The star stands for the project in a row of menus Blender leaves without colour.
 _ICON = "SOLO_ON"
 
@@ -45,6 +48,7 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.pack_orm")
         layout.operator("dyingstar.load_material_from_library")
         layout.operator("dyingstar.export_material")
+        layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
         layout.operator("dyingstar.rebuild_library")
 
         layout.separator()
@@ -55,6 +59,17 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("preferences.addon_show", text="Preferences…", icon="PREFERENCES").module = (
             preferences.ADDON_PACKAGE
         )
+
+
+def _draw_in_asset_context_menu(self, context) -> None:
+    """Right click on a material of the Asset Browser: send it to review."""
+    asset = getattr(context, "asset", None)
+    if asset is None or getattr(asset, "id_type", "") != "MATERIAL":
+        return
+    self.layout.separator()
+    item = self.layout.operator("dyingstar.send_material_to_review", text="Send to Review (Dying Star)…",
+                                icon="EXPORT")
+    item.material_name = asset.name
 
 
 def _draw_in_top_bar(self, context) -> None:
@@ -71,9 +86,15 @@ def register() -> None:
     top_bar = getattr(bpy.types, _TOP_BAR, None)
     if top_bar is not None:
         top_bar.append(_draw_in_top_bar)
+    asset_menu = getattr(bpy.types, _ASSET_CONTEXT_MENU, None)
+    if asset_menu is not None:
+        asset_menu.append(_draw_in_asset_context_menu)
 
 
 def unregister() -> None:
+    asset_menu = getattr(bpy.types, _ASSET_CONTEXT_MENU, None)
+    if asset_menu is not None:
+        asset_menu.remove(_draw_in_asset_context_menu)
     top_bar = getattr(bpy.types, _TOP_BAR, None)
     if top_bar is not None:
         top_bar.remove(_draw_in_top_bar)
