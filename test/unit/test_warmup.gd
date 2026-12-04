@@ -138,6 +138,9 @@ func test_every_script_and_material_of_a_body_scene_is_loaded_ahead_but_no_body_
 				assert_true(path in Warmup.BODY_RESOURCES, "%s: %s compiled ahead" % [file, path])
 	for path: String in Warmup.wanted():
 		assert_false(path.begins_with("res://scenes/systems/"), "%s: no body's scene is kept" % path)
+	# They are only read, for their values (SystemScenes.remember_values), by _request_loads after the rest.
+	var values := SystemScenes.plain_values({"display_name": "X", "planet_data": PlanetData.new(), "map_radius_km": 2.0})
+	assert_eq(values, {"display_name": "X", "map_radius_km": 2.0}, "and what is read of them holds no object")
 
 
 func test_the_services_panels_are_compiled_before_the_places() -> void:

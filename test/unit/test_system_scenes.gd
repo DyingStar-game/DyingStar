@@ -92,3 +92,15 @@ func test_a_remapped_resource_keeps_its_editor_name() -> void:
 	assert_eq(SystemScenes.file_name_of("palaka_pital.tres.remap", tres), "palaka_pital.tres")
 	assert_eq(SystemScenes.file_name_of("palaka_pital.tres", tres), "palaka_pital.tres")
 	assert_eq(SystemScenes.file_name_of("station_site.gd.remap", tres), "")
+
+
+## body_values: a body's numbers and texts, kept for the session -- no object (its PlanetData kept alive would
+## be reused by a body made again), and a copy each time (a caller editing it does not edit the next one's).
+func test_body_values_are_plain_and_kept() -> void:
+	var values := SystemScenes.body_values(KNOWN_SYSTEM, KNOWN_BODY)
+	assert_false(values.is_empty())
+	for k: Variant in values:
+		assert_ne(typeof(values[k]), TYPE_OBJECT, str(k))
+	assert_false(values.has("planet_data"))
+	values["display_name"] = "edited"
+	assert_ne(SystemScenes.body_values(KNOWN_SYSTEM, KNOWN_BODY).get("display_name"), "edited")
