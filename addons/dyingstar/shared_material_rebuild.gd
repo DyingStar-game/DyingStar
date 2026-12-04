@@ -69,6 +69,25 @@ static func unbuilt_materials() -> PackedStringArray:
 	return names
 
 
+## Give the resource of each of [param names] the date of its build. The builder leaves a resource it would write
+## the same untouched, so a manifest changed in what the resource does not hold (its author, its notes) would look
+## unbuilt for ever: here, and to Blender's Send to Review, which waits for it. The same bytes are written again:
+## git sees no change.
+static func mark_built(names: PackedStringArray) -> void:
+	for material_name in names:
+		var resource := Resolver.resource_path(material_name)
+		var manifest := manifest_path(material_name)
+		if not FileAccess.file_exists(resource) or not FileAccess.file_exists(manifest):
+			continue
+		if FileAccess.get_modified_time(manifest) <= FileAccess.get_modified_time(resource):
+			continue
+		var bytes := FileAccess.get_file_as_bytes(resource)
+		var file := FileAccess.open(resource, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(bytes)
+			file.close()
+
+
 ## Every model whose import links library materials and that still shows one of them unlinked.
 func unlinked_models() -> PackedStringArray:
 	var resolver := Resolver.new()

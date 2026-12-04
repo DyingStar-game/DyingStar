@@ -283,6 +283,7 @@ func build_new_materials() -> bool:
 		return false
 	print("[DyingStar] Library material(s) published and not built yet: %s. Building them." % ", ".join(new_ones))
 	SharedMaterialRebuild.new().run()
+	SharedMaterialRebuild.mark_built(new_ones)
 	return true
 
 

@@ -39,6 +39,21 @@ func test_a_material_whose_resource_is_current_is_not_listed() -> void:
 	assert_false(NAME in Rebuild.unbuilt_materials(), "built after its manifest")
 
 
+func test_a_built_resource_left_unchanged_is_marked_built() -> void:
+	# The builder writes nothing when the resource would come out the same (a manifest whose author changed):
+	# mark_built gives it the date of the build, with the same bytes.
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Resolver.MATERIALS_DIR.path_join(NAME)))
+	_write(Resolver.resource_path(NAME), "[gd_resource type=\"StandardMaterial3D\" format=3]\n")
+	OS.delay_msec(1100)
+	_write(Rebuild.manifest_path(NAME), '{"id": "%s", "author": "changed"}' % NAME)
+	assert_true(NAME in Rebuild.unbuilt_materials(), "its manifest is newer")
+	var before := FileAccess.get_file_as_string(Resolver.resource_path(NAME))
+	OS.delay_msec(1100)
+	Rebuild.mark_built(PackedStringArray([NAME]))
+	assert_false(NAME in Rebuild.unbuilt_materials(), "built, as far as anyone can tell")
+	assert_eq(FileAccess.get_file_as_string(Resolver.resource_path(NAME)), before, "the same bytes")
+
+
 func test_a_folder_without_a_manifest_is_not_a_material() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(Resolver.MATERIALS_DIR.path_join(NAME)))
 	assert_false(NAME in Rebuild.unbuilt_materials())
