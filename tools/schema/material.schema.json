@@ -78,8 +78,9 @@
       }
     },
     "license": {
+      "description": "The project's materials are public domain: CC0 is the only licence accepted.",
       "type": "string",
-      "enum": ["CC0-1.0", "CC-BY-4.0", "CC-BY-SA-4.0", "AGPL-3.0"]
+      "const": "CC0-1.0"
     },
     "author": {
       "type": "string",

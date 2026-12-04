@@ -25,6 +25,8 @@ PROJECT = os.path.abspath(os.path.join(HERE, "..", ".."))
 ADDON = "dyingstar_material_library"
 MATERIALS = ("assets", "_universe", "_shared", "materials")
 SIZE = 64  # a multiple of 4, as the library's rules ask
+# The author of every material made here, as a credit line of the project (Discord member).
+TESTER = "Discord - tester - 123456789012345678"
 
 
 def _scratch_project(scratch):
@@ -34,6 +36,7 @@ def _scratch_project(scratch):
     os.makedirs(os.path.join(root, *MATERIALS))
     os.makedirs(os.path.join(root, "tools", "schema"))
     shutil.copy(os.path.join(PROJECT, "tools", "map_rules.py"), os.path.join(root, "tools"))
+    shutil.copy(os.path.join(PROJECT, "tools", "generate_credits.py"), os.path.join(root, "tools"))
     shutil.copy(os.path.join(PROJECT, "tools", "schema", "tags.json"), os.path.join(root, "tools", "schema"))
     preset = os.path.join("tools", "blender_scripts", "presets", "export_scene.gltf")
     os.makedirs(os.path.join(root, preset))
@@ -68,7 +71,7 @@ def _material(obj, name):
     material.use_nodes = True
     obj.active_material = material
     material.dyingstar.display_name = name
-    material.dyingstar.author = "tester"
+    material.dyingstar.author = TESTER
     material.dyingstar.tags.add().name = "metal"
     principled = next(n for n in material.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
     return material, material.node_tree, principled
@@ -549,12 +552,30 @@ def main():
     assert linked.library is not None, "linked, not appended"
     obj.active_material = linked
     rows = dict(panel.linked_summary(linked))
-    assert rows["Display Name"] == "mat_metal_plain_grey" and rows["Author"] == "tester", rows
-    assert rows["Tags"] == "metal" and rows["License"] == "AGPL-3.0" and rows["Tile size"] == "1 m x 1 m", rows
+    assert rows["Display Name"] == "mat_metal_plain_grey" and rows["Author"] == TESTER, rows
+    assert rows["Tags"] == "metal" and rows["License"] == "CC0-1.0" and rows["Tile size"] == "1 m x 1 m", rows
     assert linked.dyingstar.display_name == "", "its own fields are empty, and cannot be filled"
     for operator in (bpy.ops.dyingstar.export_material, bpy.ops.dyingstar.detect_material_maps,
                      bpy.ops.dyingstar.load_material_from_library, bpy.ops.dyingstar.add_material_tag):
         assert not operator.poll(), "%s is off on a linked material" % operator.idname()
+    for operator in (bpy.ops.dyingstar.send_material_to_review, bpy.ops.dyingstar.preview_material_in_turntable):
+        assert operator.poll(), "%s writes nothing to it: on for a linked material" % operator.idname()
+    import dyingstar_material_library.operators as linked_ops  # noqa: E402
+    assert linked_ops._material_named_in(bpy.context) == "mat_metal_plain_grey", "it is sent by its name"
+    # Make Local: the linked copy becomes editable, and the object keeps using it.
+    assert bpy.ops.dyingstar.make_material_local() == {"FINISHED"}
+    made = obj.active_material
+    # This file also holds the original it was published from: that local copy takes the linked one's place, never
+    # a second copy named .001 that the library and Godot know nothing of.
+    assert made.name == "mat_metal_plain_grey" and made.library is None, (made.name, made.library)
+    assert not [m for m in bpy.data.materials if m.name.startswith("mat_metal_plain_grey.")], "no .001"
+    assert bpy.ops.dyingstar.export_material.poll(), "editable again"
+    # It is the library's as long as it is not changed; a change shows in the panel and the Library Changes menu.
+    import dyingstar_material_library.library_state as library_state  # noqa: E402
+    assert made.dyingstar.library_fingerprint == library_state.fingerprint(made), "remembered as the library's"
+    principled_made = next(n for n in made.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    principled_made.inputs["Roughness"].default_value = 0.123
+    assert made.dyingstar.library_fingerprint != library_state.fingerprint(made), "a change shows"
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
 
@@ -627,6 +648,23 @@ def main():
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
     assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+    # A library material never published (no material.json in the library) is not there for Godot either. The
+    # export publishes it first, as Add to Library does, and the model leaves without images: a texture is
+    # never shipped twice. One that cannot be published (a field of its panel empty) stops the export.
+    own.name = "mat_metal_never_published"
+    assert model_export.foreign_materials(bpy.context.scene.objects) == ["mat_metal_never_published"]
+    assert [m.name for _, _, m in model_export.unpublished_materials(bpy.context.scene.objects)] == [own.name]
+    own.dyingstar.author = ""
+    try:
+        bpy.ops.dyingstar.export_model()
+        raise AssertionError("a material that cannot be published stops the export")
+    except RuntimeError as error:
+        assert "could not be published" in str(error), error
+    own.dyingstar.author = TESTER
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert pathlib.Path(_export.materials_dir, own.name, "material.json").is_file(), "published by the export"
+    assert not _glb_json(target).get("images"), "and the model leaves without images"
+    assert model_export.foreign_materials(bpy.context.scene.objects) == []
 
     # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
     # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.
@@ -746,6 +784,153 @@ def main():
     libraries[-1].name = "my materials"
     assert library_builder.declare_library() == "my materials", "found by its folder, whatever its name"
     assert len(libraries) == count + 1, "and declared once"
+
+    # 20. The author is a credit line of the project, made from the fields of its kind (as the TurnTable's credit
+    # window writes it), read back from a manifest; the licence is CC0 and nothing else.
+    import dyingstar_material_library.credit as credit  # noqa: E402
+    meta = bpy.data.materials.new("mat_metal_credited").dyingstar
+    meta.author_kind = credit.MEMBER
+    meta.author_pseudo = "Kankan"
+    meta.author_discord_id = "123456789012345678"
+    assert meta.author == "Discord - Kankan - 123456789012345678" and credit.problem(meta.author) == ""
+    meta.author_discord_id = "kankan#12"
+    assert "long number" in credit.problem(meta.author), credit.problem(meta.author)
+    meta.author_kind = credit.SOURCE
+    meta.author_site, meta.author_name, meta.author_url = "ambientCG", "Lennart", "https://ambientcg.com/a/Metal029"
+    assert meta.author == "ambientCG - Lennart - https://ambientcg.com/a/Metal029 - CC0 1.0", meta.author
+    assert credit.problem(meta.author) == ""
+    assert "CC0 1.0" in credit.problem("Poly Haven - Rob - https://polyhaven.com/a/x - CC BY 4.0")
+    meta.set_author_line("Discord - Moye - 987654321098765432")
+    assert (meta.author_kind, meta.author_pseudo, meta.author_discord_id) == (credit.MEMBER, "Moye", "987654321098765432")
+    meta.set_author_line("AmbientCG")
+    assert meta.author_kind == credit.AS_WRITTEN and meta.author == "AmbientCG", "an old bare name, shown to fix"
+    assert "none of the credit forms" in credit.problem("AmbientCG")
+    import dyingstar_material_library.properties as props  # noqa: E402
+    assert [item[0] for item in props.LICENSE_ITEMS] == ["CC0-1.0"] and meta.license == "CC0-1.0"
+
+    # 21. Preview in TurnTable asks Godot for the material's resource, shown on the preview bust.
+    assert bridge.wait_taken.__name__ == "<lambda>", "the bridge is still the test's"
+    sent_paths = []
+    real_show = bridge.show_in_turntable
+    bridge.show_in_turntable = lambda at, path: sent_paths.append(path) or "shown"
+    assert bpy.ops.dyingstar.preview_material_in_turntable(material_name="mat_metal_plain_grey") == {"FINISHED"}
+    assert sent_paths == ["res://assets/_universe/_shared/materials/mat_metal_plain_grey/mat_metal_plain_grey.tres"]
+    try:
+        bpy.ops.dyingstar.preview_material_in_turntable(material_name="mat_metal_not_there")
+        raise AssertionError("a material in no library and not active is refused")
+    except RuntimeError as error:
+        assert "Add to Library first" in str(error), error
+    bridge.show_in_turntable = real_show
+
+    # 23. Library state: what Add to Library publishes is remembered; a change of a node, its settings or its
+    # metadata shows, moving a node on the canvas does not.
+    import dyingstar_material_library.library_state as state_of  # noqa: E402
+    probe = bpy.data.materials["mat_metal_plain_grey"]
+    state_of.remember(probe)
+    assert state_of.state(probe) == state_of.SAME
+    node = next(n for n in probe.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    node.location.x += 300
+    assert state_of.state(probe) == state_of.SAME, "moved on the canvas: the same material"
+    node.inputs["Base Color"].default_value = (0.9, 0.1, 0.1, 1.0)
+    assert state_of.state(probe) == state_of.CHANGED and probe in state_of.changed_materials()
+    node.inputs["Base Color"].default_value = (0.2, 0.2, 0.2, 1.0)
+    assert state_of.state(probe) == state_of.SAME, "put back: the same again"
+    probe.dyingstar.notes = "changed"
+    assert state_of.state(probe) == state_of.CHANGED, "its metadata counts"
+    probe.dyingstar.notes = ""
+    assert state_of.state(bpy.data.materials.new("mat_metal_never_added")) == state_of.NOT_ADDED
+
+    # 24. Revert to Library: the library's version takes the changed copy's place, same name, same objects.
+    import dyingstar_material_library.library_builder as builder_of  # noqa: E402
+    library_file = pathlib.Path(builder_of.library_dir(), builder_of.LIBRARY_FILE)
+    library_file.parent.mkdir(parents=True, exist_ok=True)
+    bpy.data.libraries.write(str(library_file), {probe})
+    holder = bpy.data.objects.new("holder", bpy.data.meshes.new("holder"))
+    bpy.context.scene.collection.objects.link(holder)
+    holder.data.materials.append(probe)
+    node.inputs["Base Color"].default_value = (0.9, 0.1, 0.1, 1.0)
+    assert state_of.state(probe) == state_of.CHANGED
+    reverted = builder_of.revert(probe)
+    assert reverted.name == "mat_metal_plain_grey" and holder.data.materials[0] == reverted
+    principled_back = next(n for n in reverted.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    assert abs(principled_back.inputs["Base Color"].default_value[0] - 0.2) < 1e-4, "the library's colour back"
+    assert not [m for m in bpy.data.materials if m.name.startswith("mat_metal_plain_grey.")], "no copy left over"
+    library_file.unlink()
+
+    # 19. Send to Review: a branch materials/<id> from develop, holding the material's folder alone, made without
+    # touching the artist's branch or index; refused while Godot has not built the material.
+    import subprocess  # noqa: E402
+    import dyingstar_material_library.review_branch as review  # noqa: E402
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=project, capture_output=True, text=True, check=True).stdout.strip()
+
+    git("init", "-q", "-b", "develop")
+    git("config", "user.name", "tester")
+    git("config", "user.email", "tester@example.com")
+    git("add", "-A")
+    git("commit", "-q", "-m", "start")
+    git("update-ref", "refs/remotes/origin/develop", "HEAD")
+    head = git("rev-parse", "HEAD")
+    (project / "unrelated.txt").write_text("staged by the artist", encoding="utf-8")
+    git("add", "unrelated.txt")
+    sent = "mat_metal_plain_grey"
+    folder = pathlib.Path(_export.materials_dir, sent)
+    (folder / "material.json").write_text((folder / "material.json").read_text(encoding="utf-8") + "\n",
+                                          encoding="utf-8")
+    try:
+        review.prepare(project, folder, fetch=False)
+        raise AssertionError("a material Godot has not built is not sent")
+    except review.ReviewError as error:
+        assert "Godot has not built" in str(error), error
+    import time  # noqa: E402
+    time.sleep(1.1)
+    (folder / (sent + ".tres")).write_text("[gd_resource]\n", encoding="utf-8")
+    for picture in folder.iterdir():
+        if picture.suffix in (".png", ".jpg"):
+            picture.with_name(picture.name + ".import").write_text("[remap]\n", encoding="utf-8")
+    prepared = review.prepare(project, folder, fetch=False)
+    assert prepared.branch == "materials/" + sent and not prepared.updated
+    assert prepared.files and all(f.startswith(f"assets/_universe/_shared/materials/{sent}/") for f in prepared.files),         prepared.files
+    assert git("rev-parse", "HEAD") == head and git("branch", "--show-current") == "develop", "the artist's branch"
+    assert git("diff", "--cached", "--name-only") == "unrelated.txt", "and what they had staged, untouched"
+    assert git("log", "-1", "--format=%s", prepared.branch).startswith("feat(materials): update " + sent)
+    try:
+        review.prepare(project, folder, fetch=False)
+        raise AssertionError("sent twice as it is")
+    except review.ReviewError as error:
+        assert "nothing new to send" in str(error), error
+    assert bpy.ops.dyingstar.send_material_to_review.poll()
+    # Send to Review has something to send only for a folder that differs from the repository's commit.
+    review.forget_states()
+    assert review.changed_files(project, folder), "changed since the commit: something to send"
+    library_dir = pathlib.Path(_export.materials_dir)
+    assert sent in review.unshared_materials(project, library_dir), "listed under To Send to Review"
+    git("add", "-A")
+    git("commit", "-q", "-m", "shared")
+    review.forget_states()
+    assert review.changed_files(project, folder) == [], "committed as it is: nothing to send"
+    assert sent not in review.unshared_materials(project, library_dir), "and no longer listed"
+
+    # 22. Long actions run in steps (progress.py); without a window they run at once, waits included. Send to Review
+    # asks Godot to build a material only when it is not built yet.
+    import dyingstar_material_library.progress as progress  # noqa: E402
+    import dyingstar_material_library.operators as ops  # noqa: E402
+    ticks = []
+    said = progress.run("probe", [
+        ("first", lambda: "one"),
+        ("wait", lambda: (lambda: ticks.append(1) or len(ticks) >= 3)),
+        ("last", lambda: "two"),
+    ])
+    assert said == ["one", "two"] and len(ticks) == 3 and not progress.busy(), (said, ticks)
+    labels = [label for label, _ in ops._review_steps(project, folder)]
+    assert labels == ["Preparing the review branch", "Sending to GitHub", "Opening the pull request page"], labels
+    assert "write to the DyingStar repository" in review.push_failure("remote: Permission to x denied to bob. 403")
+    assert "connection" in review.push_failure("fatal: unable to access 'https://github.com/': Could not resolve host")
+    (folder / (sent + ".tres")).unlink()
+    labels = [label for label, _ in ops._review_steps(project, folder)]
+    assert labels[0] == "Waiting for Godot" and labels[-4] == f"Godot is building {sent}", labels
+    assert hasattr(bpy.types, "DYINGSTAR_OT_refresh_asset_browser") and bpy.ops.dyingstar.refresh_asset_browser.poll()
 
     assert addon_utils.disable(ADDON) is None
     assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"

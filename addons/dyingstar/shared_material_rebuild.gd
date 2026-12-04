@@ -16,6 +16,8 @@ extends RefCounted
 const Resolver := preload("res://addons/dyingstar/shared_material_resolver.gd")
 ## The import script that links library materials: a model is concerned only when its import uses it.
 const IMPORT_SCRIPT := "res://addons/dyingstar/post_import_shared_materials.gd"
+## A library material's description, written by Blender's add-on.
+const MANIFEST_NAME := "material.json"
 ## Extensions of the models the import script runs on.
 const MODEL_EXTENSIONS: PackedStringArray = ["glb", "gltf"]
 
@@ -43,6 +45,47 @@ func run() -> void:
 		filesystem.filesystem_changed.connect(reimport, CONNECT_ONE_SHOT)
 	else:
 		reimport.call_deferred()
+
+
+## The manifest of the library material [param material_name].
+static func manifest_path(material_name: String) -> String:
+	return Resolver.MATERIALS_DIR.path_join(material_name).path_join(MANIFEST_NAME)
+
+
+## Library materials whose resource is missing or older than their material.json: published (Blender's
+## Add to Library, a pull) and not built since. Godot cannot assign them to a model until they are built.
+static func unbuilt_materials() -> PackedStringArray:
+	var names := PackedStringArray()
+	var dir := DirAccess.open(Resolver.MATERIALS_DIR)
+	if dir == null:
+		return names
+	for folder in dir.get_directories():
+		var manifest := manifest_path(folder)
+		if not FileAccess.file_exists(manifest):
+			continue
+		var resource := Resolver.resource_path(folder)
+		if not FileAccess.file_exists(resource) 				or FileAccess.get_modified_time(manifest) > FileAccess.get_modified_time(resource):
+			names.append(folder)
+	return names
+
+
+## Give the resource of each of [param names] the date of its build. The builder leaves a resource it would write
+## the same untouched, so a manifest changed in what the resource does not hold (its author, its notes) would look
+## unbuilt for ever: here, and to Blender's Send to Review, which waits for it. The same bytes are written again:
+## git sees no change.
+static func mark_built(names: PackedStringArray) -> void:
+	for material_name in names:
+		var resource := Resolver.resource_path(material_name)
+		var manifest := manifest_path(material_name)
+		if not FileAccess.file_exists(resource) or not FileAccess.file_exists(manifest):
+			continue
+		if FileAccess.get_modified_time(manifest) <= FileAccess.get_modified_time(resource):
+			continue
+		var bytes := FileAccess.get_file_as_bytes(resource)
+		var file := FileAccess.open(resource, FileAccess.WRITE)
+		if file != null:
+			file.store_buffer(bytes)
+			file.close()
 
 
 ## Every model whose import links library materials and that still shows one of them unlinked.

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 import bpy
@@ -23,6 +25,8 @@ from . import preferences
 BUILD_SCRIPT_RELATIVE_PATH = ("tools", "build_asset_library.py")
 # The folder the build writes the library .blend into, declared in Blender as an asset library.
 LIBRARY_DIR_RELATIVE_PATH = ("assets_blender", "_universe", "_shared", "materials")
+# The .blend build_asset_library.py writes in that folder.
+LIBRARY_FILE = "materials_library.blend"
 # The name the documentation gives that library: a second clone would otherwise show a second "materials".
 LIBRARY_NAME = "DyingStar Materials"
 
@@ -41,6 +45,48 @@ def build_script_path() -> Path | None:
 
     path = root.joinpath(*BUILD_SCRIPT_RELATIVE_PATH)
     return path if path.is_file() else None
+
+
+def start_rebuild():
+    """Start regenerating the library .blend in another Blender, without waiting for it.
+
+    Returns a poll for progress.run: True once that Blender has ended.
+
+    Raises:
+        BuildError: when the script is missing or Blender cannot be started.
+    """
+    script = build_script_path()
+    if script is None:
+        raise BuildError("build_asset_library.py not found. Check the repository root.")
+    command = [bpy.app.binary_path, "--background", "--factory-startup", "--python", str(script)]
+    # What that Blender prints goes to a file, read once it ends: its last line says how it went.
+    output = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
+    try:
+        process = subprocess.Popen(
+            command, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError as error:
+        output.close()
+        raise BuildError(f"Cannot run Blender: {error}") from error
+    started = time.monotonic()
+
+    def finished() -> bool:
+        if process.poll() is None:
+            if time.monotonic() - started > BUILD_TIMEOUT_SECONDS:
+                process.kill()
+                output.close()
+                raise BuildError(f"The Asset Browser library rebuild timed out after {BUILD_TIMEOUT_SECONDS}s")
+            return False
+        output.seek(0)
+        last = _last_meaningful_line(output.read())
+        output.close()
+        if process.returncode != 0:
+            raise BuildError(f"The Asset Browser library rebuild failed: {last}")
+        refresh_asset_browsers()
+        return True
+
+    return finished
 
 
 def rebuild() -> str:
@@ -89,6 +135,76 @@ def _last_meaningful_line(output: str) -> str:
     """The last non-empty line, which is where the script reports its outcome."""
     lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
     return lines[-1] if lines else "no output"
+
+
+def library_blend() -> Path | None:
+    """The library .blend the Asset Browser shows, or None when it was never built."""
+    folder = library_dir()
+    path = folder / LIBRARY_FILE if folder is not None else None
+    return path if path is not None and path.is_file() else None
+
+
+def make_local(name: str) -> bpy.types.Material:
+    """The library material called name, made editable in the open file.
+
+    A copy linked from the library becomes local, and everything that used the
+    linked one uses it; when the file already holds a local copy under that
+    name, that copy is used instead (never a second one, name.001). A material
+    the file does not hold yet is appended from the library .blend.
+
+    Raises:
+        BuildError: when the material is neither in the file nor in the library .blend.
+    """
+    linked = next((m for m in bpy.data.materials if m.name == name and m.library is not None), None)
+    local = next((m for m in bpy.data.materials if m.name == name and m.library is None), None)
+    if linked is not None and local is not None:
+        # The file already holds its own copy under the library's name: it takes the linked one's place. Made local
+        # again, the linked one would come out as name.001, a name the library and Godot know nothing of.
+        linked.user_remap(local)
+        if linked.users == 0:
+            bpy.data.materials.remove(linked)
+        return local
+    if linked is not None:
+        made = linked.make_local()
+        if made is not linked:
+            linked.user_remap(made)
+            if linked.users == 0:
+                bpy.data.materials.remove(linked)
+        if made.name != name and bpy.data.materials.get(name) is None:
+            made.name = name
+        return made
+    if local is not None:
+        return local
+    blend = library_blend()
+    if blend is None:
+        raise BuildError("The library .blend was never built: Rebuild Asset Browser Library first")
+    with bpy.data.libraries.load(str(blend), link=False) as (source, target):
+        if name not in source.materials:
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Asset Browser Library, or Add to Library first")
+        target.materials = [name]
+    return target.materials[0]
+
+
+def revert(material: bpy.types.Material) -> bpy.types.Material:
+    """Put the library's version of a local material in its place: nodes, maps and all, under the same name, used by
+    the same objects. The local one is removed.
+
+    Raises:
+        BuildError: when the library .blend does not hold it.
+    """
+    name = material.name
+    blend = library_blend()
+    if blend is None:
+        raise BuildError("The library .blend was never built: Rebuild Asset Browser Library first")
+    with bpy.data.libraries.load(str(blend), link=False) as (source, target):
+        if name not in source.materials:
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Asset Browser Library first")
+        target.materials = [name]
+    fresh = target.materials[0]  # named name.001 while the local one still holds the name
+    material.user_remap(fresh)
+    bpy.data.materials.remove(material)
+    fresh.name = name
+    return fresh
 
 
 def library_dir() -> Path | None:

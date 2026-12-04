@@ -208,10 +208,22 @@ def read_material(manifest: Path, root: Path, errors: list[str]) -> list[Credit]
     if not author:
         errors.append("%s: no author" % rel)
         return []
+    path = "res://" + manifest.parent.relative_to(root).as_posix()
+    license_value = str(data.get("license", ""))
+    # The Blender add-on writes the author as a credit line, as the credit files hold them; an older manifest
+    # holds a bare name.
+    try:
+        fields = parse_line(author)
+    except ValueError as error:
+        errors.append("%s: author: %s" % (rel, error))
+        return []
+    if fields is not None and fields["source"] != UNKNOWN:
+        return [Credit(category="models", asset=manifest.parent.name, author=fields["author"],
+                       source=fields["source"], id=fields["id"], path=path, url=fields["url"],
+                       license=license_value)]
     url = URL_IN_TEXT.search(str(data.get("notes", "")))
     return [Credit(category="models", asset=manifest.parent.name, author=author, source="",
-                   path="res://" + manifest.parent.relative_to(root).as_posix(),
-                   url=url.group(0) if url else "", license=str(data.get("license", "")))]
+                   path=path, url=url.group(0) if url else "", license=license_value)]
 
 
 def is_credit_file(path: Path) -> bool:

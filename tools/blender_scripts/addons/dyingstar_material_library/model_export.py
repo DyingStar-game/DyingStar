@@ -239,21 +239,52 @@ def store(filepath: str) -> Path:
     return place
 
 
-def foreign_materials(objects) -> list[str]:
-    """The names of the materials on objects that do not come from the library, sorted."""
+def is_published(material, library: Path | None = None) -> bool:
+    """Whether the library holds the material: its folder has a material.json (Add to Library writes it)."""
+    library = library if library is not None else preferences.materials_dir()
+    return library is not None and (library / material.name / "material.json").is_file()
+
+
+def unpublished_materials(objects, library: Path | None = None) -> list:
+    """The materials named mat_… that the library does not hold yet, once each: (object, slot index, material)."""
+    found, seen = [], set()
+    for obj in objects:
+        for index, slot in enumerate(getattr(obj, "material_slots", ())):
+            material = slot.material
+            if material is None or material.name in seen or not material.name.startswith(LIBRARY_PREFIX):
+                continue
+            seen.add(material.name)
+            if not is_published(material, library):
+                found.append((obj, index, material))
+    return found
+
+
+def foreign_materials(objects, library: Path | None = None) -> list[str]:
+    """The names of the materials on objects that Godot will not find in the library, sorted.
+
+    A material not named mat_…, and one named so that was never published:
+    its folder under library holds no material.json (Add to Library writes
+    it). Godot finds neither, so their images must travel with the model.
+    library defaults to the repository's material library.
+    """
+    library = library if library is not None else preferences.materials_dir()
     names = set()
     for obj in objects:
         for slot in getattr(obj, "material_slots", ()):
-            if slot.material is not None and not slot.material.name.startswith(LIBRARY_PREFIX):
-                names.add(slot.material.name)
+            material = slot.material
+            if material is None:
+                continue
+            if not material.name.startswith(LIBRARY_PREFIX) or not is_published(material, library):
+                names.add(material.name)
     return sorted(names)
 
 
 def export(context) -> tuple[Path, list[str]]:
     """Export the open file's model to its place in the game.
 
-    Returns the file written and the materials that do not come from the
-    library (their images were exported with the model).
+    Returns the file written and the materials Godot will not find in the
+    library (their images were exported with the model): not named mat_…, or
+    named so and never published with Add to Library.
 
     Raises:
         ExportError: when the file has no place in the game or the export fails.

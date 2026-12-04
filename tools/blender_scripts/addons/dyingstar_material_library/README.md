@@ -4,11 +4,17 @@ Publishes a Blender material into the shared PBR library of the game:
 `assets/_universe/_shared/materials/<material id>/`.
 
 The panel is in **Properties > Material > Dying Star Library**. **Detect Maps**
-shows what the export will pick up, and every warning; **Export to Library**
-writes the files. Check the *Detected maps* box before exporting: a map that is
+shows what the export will pick up, and every warning; **Add to Library**
+writes the files (**Update in Library** once the material is in the library). Check the *Detected maps* box before exporting: a map that is
 not listed there is not published.
 
 ## The Dying Star menu
+
+The long actions (Add to Library, the exports, Preview in TurnTable, Send to
+Review) run step by step with a progress bar in Blender's status bar, which says
+how they ended. The Asset Browser library is rebuilt by another Blender in the
+background, and waiting for Godot does not hold Blender; a bake or a glTF export
+still does, for its own time, with the bar saying which.
 
 The add-on also puts a **Dying Star** menu in Blender's top bar, after *Help*.
 It holds the panel's actions, and what concerns the model rather than one
@@ -21,6 +27,13 @@ material:
 | **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **DyingStar Visual Settings** | A switch: Blender shows the frame as the game does (AgX tone mapping, the game's exposure, its vertical field of view on the 3D views and the scene camera), lit by the sky and sun of the Asset TurnTable's game lighting (Godot leaves them in `.godot/dyingstar/game_light/` each time that lighting changes, and Blender follows within a second), with a yellow banner at the top of each 3D view while it is on. Switched off, your own settings come back. The numbers are read from the game (`scenes/common/game_look.gd`, `SettingsManager.DEFAULT_FOV` or the player camera); the contrast and saturation the game adds after AgX do not cross over. |
 | **Viewport: EEVEE / Cycles** | The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE in Material Preview (quick, close to Godot), or Cycles in the Rendered view (path traced, slower). Kept with the file; the banner names it. |
+| **Send to Review…** | Also a right click on a material in the Asset Browser, and a button under *Add to Library*. Prepares a git branch `materials/<name>` from the latest `develop`, holding that material's library folder alone (its manifest, maps, preview, and the `.tres` and `.import` files Godot made of them), without touching your working copy, index or branch. It is then sent to GitHub, and the pull request page opens in the browser, filled in: click *Create pull request*. (Git for Windows signs in to GitHub the first time; an account that cannot write to the repository is told to ask for access on the Discord.) Refused while Godot has not built the material: Preview in TurnTable makes Godot build it. |
+| **Preview in TurnTable** | Also a right click on a material in the Asset Browser, and a button under *Send to Review…*. Shows the material in the TurnTable tab of the Godot editor, on the commemorative bust; a material not in the library yet is added to it first, and Godot builds it before showing it. |
+| **Make Local** | A right click on a material in the Asset Browser, or the button of a linked material's panel: the material becomes editable in this file (a linked copy made local, the objects using it keep it; otherwise appended from the library). |
+| **Library Changes (N)** | The materials of this file changed since they were added to the library or made local from it; a click selects an object using one, to add it again from its panel. The panel says it too: *In the library, unchanged* or *Changed since the library*. (The Asset Browser's tiles show the library, not this file: they cannot.) |
+| **Revert to Library** | In the panel of a material changed since the library: puts back the library's version (nodes, maps, metadata) in place of the changed copy, under the same name, for the same objects. |
+| **To Send to Review (N)** | The library materials added or changed and not shared with the team yet (their folder differs from the repository's commit); a click sends one to review. *Library Changes* compares this file with the library; this compares the library with what is shared. |
+| **Refresh Asset Browser** | Reads the material library again in every open Asset Browser. Add to Library refreshes it on its own once the library is rebuilt. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 

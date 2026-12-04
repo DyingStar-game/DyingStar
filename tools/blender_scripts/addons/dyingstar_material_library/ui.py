@@ -18,10 +18,13 @@ import bpy
 
 from . import (
     bpy_loader,
+    credit,
     exporter,
+    library_state,
     map_extractor,
     orm_packer,
     preferences,
+    review_branch,
     shared_rules,
     tag_vocabulary,
 )
@@ -138,7 +141,7 @@ class _MaterialSubPanel(_MaterialPanel):
 
 
 class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
-    """What this material is, and the single action that publishes it."""
+    """What this material is. Its publishing actions sit at the bottom, under Metadata and Maps (Publish)."""
 
     bl_label = "Dying Star Library"
     bl_idname = "DYINGSTAR_PT_material_library"
@@ -157,14 +160,12 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             return
 
         self._draw_identity(layout, material)
-        layout.separator()
         if is_linked(material):
             # Nothing can be written to it: no export, and its metadata is under
             # Metadata, read from the library.
+            layout.separator()
             layout.label(text="Linked from the library: read-only", icon="LINKED")
-            layout.label(text="Append it instead of linking to change it.")
-            return
-        layout.operator("dyingstar.export_material", icon="EXPORT")
+            layout.operator("dyingstar.make_material_local", text="Make Local (to edit it)", icon="UNLINKED")
 
     @staticmethod
     def _draw_identity(layout, material) -> None:
@@ -180,7 +181,14 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
         row.label(text="Library id")
         row.label(text=material_id)
 
-        if material_id != material.name:
+        copy_of = _copy_of_library_material(material.name)
+        if copy_of:
+            _problem(
+                box,
+                f"A second copy of {copy_of} (Blender added the number)",
+                f"Use {copy_of} itself (Make Local on it), or give this one a new name to make a new material.",
+            )
+        elif material_id != material.name:
             _problem(
                 box,
                 f"Rename the material to '{material_id}'",
@@ -196,9 +204,49 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             row.label(text=family)
 
         if exporter.find_manifest(material_id) is not None:
-            box.label(text="Already in the library", icon="CHECKMARK")
-            if not is_linked(material):
-                box.operator("dyingstar.load_material_from_library", icon="IMPORT")
+            now = library_state.state(material)
+            if is_linked(material):
+                box.label(text="Already in the library", icon="CHECKMARK")
+            elif now == library_state.CHANGED:
+                box.label(text="Changed since the library: Update in Library", icon="ERROR")
+            elif now == library_state.SAME:
+                box.label(text="In the library, unchanged", icon="CHECKMARK")
+            else:
+                box.label(text="In the library (not compared yet)", icon="INFO")
+            if now == library_state.CHANGED:
+                box.operator("dyingstar.revert_material_to_library", icon="LOOP_BACK")
+        else:
+            box.label(text="Not in the library yet", icon="INFO")
+
+
+def _copy_of_library_material(name: str) -> str:
+    """The library material name is a numbered copy of (mat_x.001 -> mat_x), "" when it is not one."""
+    base, dot, number = name.rpartition(".")
+    if not dot or not number.isdigit() or not base:
+        return ""
+    library = preferences.materials_dir()
+    return base if library is not None and (library / base / "material.json").is_file() else ""
+
+
+def send_pending(material):
+    """Whether the material's library folder has something to send: True, False (shared as it is), or None when it
+    is not in the library or git cannot say (the button stays, and says why when clicked)."""
+    library, root = preferences.materials_dir(), preferences.resolve_root()
+    if material is None or library is None or root is None:
+        return None
+    folder = library / material.name
+    if not (folder / "material.json").is_file():
+        return None
+    files = review_branch.changed_files(root, folder)
+    return None if files is None else bool(files)
+
+
+def publish_label(material) -> str:
+    """The publishing button's name: Add to Library for a new material, Update in Library for a changed one, Up to
+    date in Library for one as the library has it."""
+    if material is None or not library_state.in_library(material):
+        return "Add to Library"
+    return "Up to date in Library" if library_state.state(material) == library_state.SAME else "Update in Library"
 
 
 class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
@@ -217,11 +265,32 @@ class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
 
         column = self.layout.column(align=True)
         column.prop(metadata, "display_name")
-        column.prop(metadata, "author")
-        column.prop(metadata, "license")
         column.prop(metadata, "notes")
+        self._draw_author(self.layout, metadata)
 
         self._draw_tags(self.layout, metadata)
+
+    @staticmethod
+    def _draw_author(layout, metadata) -> None:
+        """Who made it, in the credit forms of the project (the TurnTable's credit window), and its licence."""
+        box = layout.box()
+        box.prop(metadata, "author_kind")
+        column = box.column(align=True)
+        if metadata.author_kind == credit.MEMBER:
+            column.prop(metadata, "author_pseudo")
+            column.prop(metadata, "author_discord_id")
+        elif metadata.author_kind == credit.SOURCE:
+            column.prop(metadata, "author_site")
+            column.prop(metadata, "author_name")
+            column.prop(metadata, "author_url")
+        else:
+            column.prop(metadata, "author", text="Line")
+        trouble = credit.problem(metadata.author)
+        if metadata.author and not trouble:
+            box.label(text=metadata.author, icon="CHECKMARK")
+        elif metadata.author:
+            box.label(text=trouble, icon="ERROR")
+        box.label(text=f"License: {credit.LICENSE} (required for the project's materials)", icon="INFO")
 
     @staticmethod
     def _draw_tags(layout, metadata) -> None:
@@ -240,6 +309,35 @@ class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
             row = box.row(align=True)
             row.label(text=entry.name)
             row.operator("dyingstar.remove_material_tag", text="", icon="X").index = index
+
+
+class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
+    """The actions that publish the material, under its metadata and maps: filled in first, sent last."""
+
+    bl_label = "Publish"
+    bl_idname = "DYINGSTAR_PT_material_publish"
+    bl_options = {"HIDE_HEADER"}
+    # After Metadata and Maps, whatever the order the classes are registered in.
+    bl_order = 100
+
+    def draw(self, context) -> None:
+        layout = self.layout
+        # A material linked from the library cannot be changed, but it can still be sent to review and previewed:
+        # neither writes to it.
+        material = context.object.active_material
+        if not is_linked(material):
+            row = layout.row()
+            # Nothing to publish while the material is as the library has it: greyed, and saying so.
+            row.enabled = library_state.state(material) != library_state.SAME
+            row.operator("dyingstar.export_material", text=publish_label(material), icon="EXPORT")
+        row = layout.row()
+        pending = send_pending(material)
+        # A material shared as it is (on develop, unchanged) has nothing to send.
+        row.enabled = pending is not False
+        row.operator("dyingstar.send_material_to_review",
+                     text="Send to Review…" if pending is not False else "Shared with the team (nothing to send)",
+                     icon="URL")
+        layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 
 
 class DYINGSTAR_PT_material_maps(_MaterialSubPanel, bpy.types.Panel):
@@ -368,6 +466,7 @@ CLASSES = (
     DYINGSTAR_PT_material_library,
     DYINGSTAR_PT_material_metadata,
     DYINGSTAR_PT_material_maps,
+    DYINGSTAR_PT_material_publish,
 )
 
 
