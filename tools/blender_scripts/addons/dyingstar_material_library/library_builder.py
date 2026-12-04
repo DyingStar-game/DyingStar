@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -58,11 +59,15 @@ def start_rebuild():
     if script is None:
         raise BuildError("build_asset_library.py not found. Check the repository root.")
     command = [bpy.app.binary_path, "--background", "--factory-startup", "--python", str(script)]
+    # What that Blender prints goes to a file, read once it ends: its last line says how it went.
+    output = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
     try:
         process = subprocess.Popen(
-            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL
+            command, stdout=output, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except OSError as error:
+        output.close()
         raise BuildError(f"Cannot run Blender: {error}") from error
     started = time.monotonic()
 
@@ -70,10 +75,14 @@ def start_rebuild():
         if process.poll() is None:
             if time.monotonic() - started > BUILD_TIMEOUT_SECONDS:
                 process.kill()
-                raise BuildError(f"The library rebuild timed out after {BUILD_TIMEOUT_SECONDS}s")
+                output.close()
+                raise BuildError(f"The Asset Browser library rebuild timed out after {BUILD_TIMEOUT_SECONDS}s")
             return False
+        output.seek(0)
+        last = _last_meaningful_line(output.read())
+        output.close()
         if process.returncode != 0:
-            raise BuildError("The library rebuild failed: run Rebuild Library to see why")
+            raise BuildError(f"The Asset Browser library rebuild failed: {last}")
         refresh_asset_browsers()
         return True
 
@@ -168,10 +177,10 @@ def make_local(name: str) -> bpy.types.Material:
         return local
     blend = library_blend()
     if blend is None:
-        raise BuildError("The library .blend was never built: Rebuild Library first")
+        raise BuildError("The library .blend was never built: Rebuild Asset Browser Library first")
     with bpy.data.libraries.load(str(blend), link=False) as (source, target):
         if name not in source.materials:
-            raise BuildError(f"{name} is not in {blend.name}: Rebuild Library, or Add to Library first")
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Asset Browser Library, or Add to Library first")
         target.materials = [name]
     return target.materials[0]
 
@@ -186,10 +195,10 @@ def revert(material: bpy.types.Material) -> bpy.types.Material:
     name = material.name
     blend = library_blend()
     if blend is None:
-        raise BuildError("The library .blend was never built: Rebuild Library first")
+        raise BuildError("The library .blend was never built: Rebuild Asset Browser Library first")
     with bpy.data.libraries.load(str(blend), link=False) as (source, target):
         if name not in source.materials:
-            raise BuildError(f"{name} is not in {blend.name}: Rebuild Library first")
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Asset Browser Library first")
         target.materials = [name]
     fresh = target.materials[0]  # named name.001 while the local one still holds the name
     material.user_remap(fresh)

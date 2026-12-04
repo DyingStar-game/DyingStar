@@ -471,8 +471,11 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
     """Regenerate the Asset Browser library from every published manifest."""
 
     bl_idname = "dyingstar.rebuild_library"
-    bl_label = "Rebuild Library"
-    bl_description = "Re-run build_asset_library.py in a separate Blender process"
+    bl_label = "Rebuild Asset Browser Library"
+    bl_description = (
+        "Regenerates the Asset Browser's library from every material.json (after a pull, or a material folder "
+        "changed by hand). Add to Library does it on its own"
+    )
     bl_options = {"REGISTER"}
 
     @classmethod
@@ -480,6 +483,9 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
         return library_builder.build_script_path() is not None
 
     def execute(self, context):
+        if progress.interactive():
+            return _start(self, "Rebuild Asset Browser Library",
+                          [("Rebuilding the Asset Browser library", library_builder.start_rebuild)])
         try:
             summary = library_builder.rebuild()
         except library_builder.BuildError as error:
@@ -1034,7 +1040,7 @@ class DYINGSTAR_OT_refresh_asset_browser(bpy.types.Operator):
 
     bl_idname = "dyingstar.refresh_asset_browser"
     bl_label = "Refresh Asset Browser"
-    bl_description = "Read the material library again in every open Asset Browser (Rebuild Library regenerates it)"
+    bl_description = "Read the material library again in every open Asset Browser (Rebuild Asset Browser Library regenerates it)"
     bl_options = {"REGISTER"}
 
     def execute(self, context):
