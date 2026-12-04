@@ -7643,7 +7643,11 @@ func register_pads(recs_in: Array) -> Dictionary:
 		_pad_alt[uuid] = stats
 		next.register(rec)
 		seeds.append_array([old, rec])
-		cuts[uuid] = rec
+		# A pad's road cuts follow its footprint only (PadBed.road_exclusion), never its level: a pad measured
+		# again keeps them. A village bed laid remeasured its ~100 pads and walked the roads of 9 pixels around
+		# each: 135 ms of a world entry's frame (2026-12-05).
+		if old.is_empty() or not PadBed.same_geometry(old, rec):
+			cuts[uuid] = rec
 	var changed: Array[String] = []
 	if not seeds.is_empty():
 		var t_settle := Time.get_ticks_usec()
