@@ -653,10 +653,19 @@ def _report_export(operator, target, foreign: list[str]) -> None:
     """Say what was exported, and which materials did not come from the library."""
     operator.report({"INFO"}, f"Exported {target}")
     if foreign:
-        operator.report(
-            {"WARNING"},
-            "Exported with their images, not being library materials (mat_…): " + ", ".join(foreign),
-        )
+        unpublished = [name for name in foreign if name.startswith(model_export.LIBRARY_PREFIX)]
+        own = [name for name in foreign if name not in unpublished]
+        if own:
+            operator.report(
+                {"WARNING"},
+                "Exported with their images, not being library materials (mat_…): " + ", ".join(own),
+            )
+        if unpublished:
+            operator.report(
+                {"WARNING"},
+                "Not in the library yet, exported with their images: " + ", ".join(unpublished)
+                + ". Publish them with Export to Library, then export the model again.",
+            )
 
 
 CLASSES = (

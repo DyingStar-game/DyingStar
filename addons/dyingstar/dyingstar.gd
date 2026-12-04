@@ -96,6 +96,9 @@ var _asset_library: Control = null
 var _library_button: Button = null
 var _library_button_in_toolbar := false
 var _turntable: Control = null
+## material.json dates already built once, by material: a material whose build leaves its resource as it was
+## (or fails) is not built again at every change of the project's files.
+var _materials_built := {}
 
 
 func _enable_plugin() -> void:
@@ -131,6 +134,7 @@ func _enter_tree() -> void:
 	_defs_ready = ServerPropsIO.has_network_defs()
 	_refresh_menu_state()
 	_use_dyingstar_colours_once.call_deferred()
+	EditorInterface.get_resource_filesystem().filesystem_changed.connect(_on_project_files_changed)
 
 
 ## The "Library" tab: the project's models, scenes, materials, textures, sounds and shaders by kind and
@@ -228,6 +232,12 @@ func _open_exported_in_turntable(path: String) -> void:
 	while files.is_scanning():
 		await get_tree().process_frame
 	await get_tree().process_frame  # what the scan found is imported as it ends
+	# A material published from Blender a moment ago has no resource yet: built now, and the model relinked,
+	# or it would show without it.
+	if build_new_materials():
+		await get_tree().process_frame  # the relinking reimport runs deferred
+		while files.is_scanning():
+			await get_tree().process_frame
 	if not ResourceLoader.exists(path):
 		push_warning("DyingStar: %s was asked for in the TurnTable and is not in the project." % path)
 		return
@@ -235,6 +245,30 @@ func _open_exported_in_turntable(path: String) -> void:
 	var window := EditorInterface.get_base_control().get_window()
 	window.grab_focus()
 	DisplayServer.window_request_attention(window.get_window_id())
+
+
+## The project's files changed (a scan ended): build the library materials published since.
+func _on_project_files_changed() -> void:
+	build_new_materials.call_deferred()
+
+
+## Build the library materials published since their resource was last written (Blender's Export to Library,
+## a pull) and relink the models that use them: what "DyingStar > Rebuild shared materials" does, on its own,
+## once per material.json. Returns whether a build ran.
+func build_new_materials() -> bool:
+	if EditorInterface.get_resource_filesystem().is_scanning():
+		return false  # the textures are not imported yet; the end of the scan calls again
+	var new_ones := PackedStringArray()
+	for material_name in SharedMaterialRebuild.unbuilt_materials():
+		var stamp := FileAccess.get_modified_time(SharedMaterialRebuild.manifest_path(material_name))
+		if _materials_built.get(material_name, -1) != stamp:
+			_materials_built[material_name] = stamp
+			new_ones.append(material_name)
+	if new_ones.is_empty():
+		return false
+	print("[DyingStar] Library material(s) published and not built yet: %s. Building them." % ", ".join(new_ones))
+	SharedMaterialRebuild.new().run()
+	return true
 
 
 func _has_main_screen() -> bool:
@@ -316,6 +350,9 @@ func _on_library_visibility_changed() -> void:
 
 
 func _exit_tree() -> void:
+	var file_system := EditorInterface.get_resource_filesystem()
+	if file_system.filesystem_changed.is_connected(_on_project_files_changed):
+		file_system.filesystem_changed.disconnect(_on_project_files_changed)
 	if is_instance_valid(_turntable):
 		_turntable.get_parent().remove_child(_turntable)
 		_turntable.queue_free()

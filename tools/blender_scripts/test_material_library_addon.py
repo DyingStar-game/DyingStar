@@ -627,6 +627,13 @@ def main():
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
     assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+    # A library material never published (no material.json in the library) is not there for Godot either: its
+    # images travel with the model rather than leaving a blank surface.
+    own.name = "mat_metal_never_published"
+    assert model_export.foreign_materials(bpy.context.scene.objects) == ["mat_metal_never_published"]
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert _glb_json(target).get("images"), "an unpublished library material keeps its images"
+    own.name = "crate_label"
 
     # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
     # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.
