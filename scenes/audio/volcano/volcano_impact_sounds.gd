@@ -46,7 +46,10 @@ func on_impact(contact: Vector3, radius: float, speed: float, rebound: bool, bor
 	var cam: Camera3D = viewport.get_camera_3d() if viewport != null else null
 	if cam == null or cam.global_position.distance_to(at) >= sounds.impact_range_m:
 		return
-	_playing = _playing.filter(func(p: AudioStreamPlayer3D) -> bool: return is_instance_valid(p))
+	# Untyped lambda argument: a player freed after its take (queue_free on finished) cannot convert to
+	# AudioStreamPlayer3D, the call fails and filter() hands back an empty untyped Array. assign() keeps
+	# _playing typed whatever comes back.
+	_playing.assign(_playing.filter(func(p) -> bool: return is_instance_valid(p)))
 	if _playing.size() >= sounds.impact_voices:
 		return
 	var kind := size_class(radius, sounds.impact_small_max_m, sounds.impact_large_min_m)
