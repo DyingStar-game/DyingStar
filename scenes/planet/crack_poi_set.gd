@@ -67,5 +67,10 @@ static func clean(pois: Array) -> Array:
 		var r := float((p as Dictionary).get("radius", 0.0))
 		if d.length_squared() < 0.5 or r <= 0.0:
 			continue
-		out.append({"dir": d.normalized(), "radius": r})
+		var entry := {"dir": d.normalized(), "radius": r}
+		# A networked sphere's owner (the village's uuid): what a cached chunk lists it under
+		# (PlanetData.runtime_ground_of_chunk).
+		if (p as Dictionary).has("id"):
+			entry["id"] = str(p["id"])
+		out.append(entry)
 	return out

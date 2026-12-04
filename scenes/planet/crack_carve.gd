@@ -76,7 +76,7 @@ static func prepare_frame(data: PlanetData, frame: PlanetData.TileFrame,
 	if frame == null or not data.corundum_default_biome or hp_nside <= 0 or hp_ipix < 0:
 		return
 	frame.crack_pois = data.crack_pois_near(HEALPix.pix2vec_nest(hp_nside, hp_ipix),
-			HEALPix.pixel_side_length(hp_nside, 1.0) * data.radius * 0.8)
+			HEALPix.pixel_side_length(hp_nside, 1.0) * data.radius * 0.8, data.crack_pois_for_nside(hp_nside))
 	frame.crack_zone = -1
 	var zones: Array = []
 	if hp_nside >= data.export_nside:

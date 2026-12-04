@@ -180,7 +180,7 @@ static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictio
 		for r in gather_pieces(data, hp_nside, hp_ipix):
 			var fid := int(r.get("feature_id", -1))
 			if not profiles.has(fid):
-				profiles[fid] = data.get_grade_profile(fid)
+				profiles[fid] = data.get_grade_profile(fid, hp_nside)
 			if (profiles[fid] as Dictionary).is_empty():
 				continue
 			pieces.append(r)

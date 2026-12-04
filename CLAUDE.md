@@ -67,6 +67,30 @@ for every change, not the state of a feature.
   `test/unit/test_csg_bakes_current.gd` fails on a stale bake. CSG with `use_collision` and TerrainPad
   footprint boxes stay CSG.
 
+## Planet chunk cache
+
+The terrain chunks are cached on disk (`ChunkDiskCache`): the client's meshes per chunk, LOD and stitch mask,
+the server's collision shapes. A planet's cache is valid for one version key, built in `PlanetTerrain.initialize`;
+a key that changes throws that planet's cache away. A change that alters the ground or how it is drawn, and that
+the key does not see, serves stale terrain to everyone who has played before.
+
+- **Data reaches the key by its fingerprint.** Pack parts (`_mp` the modifier pack, `_dv` the elevations, `_rd`
+  roads…), and the biomes: `PlanetData.biome_signature` covers every exported property of every
+  `BiomeDefinition`, so adding or tuning a biome needs nothing more. A new property that never reaches the mesh
+  (gameplay, audio, text) goes into `PlanetData.BIOME_UNBAKED`, or each change of it rebuilds every chunk. A new
+  biome `.tres` must also be listed in `PlanetData._BIOME_FILES`: exported builds cannot scan the folder.
+- **Code that changes how a chunk is built** with no data field to show it bumps the `vNN` literal of the key,
+  with a comment saying why.
+- **Ground laid at run time is not in the key.** Pads, village grounds and roads, the networked POI spheres,
+  networked caves and mine holes: each mesh lists what it was built with (`PlanetData.runtime_ground_of_chunk`,
+  mesh meta `RUNTIME_GROUND_META`), and a file stands while every element known now is in it, unchanged
+  (`PlanetTerrain._runtime_ground_fits`). A new kind of such ground must be added there (and its publication
+  must call `_runtime_ground_moved`), or cached chunks come back without it. Published records are replaced,
+  never edited in place: signatures are remembered per record instance. Chunks coarser than
+  `RUNTIME_GROUND_MIN_NSIDE` take none of it. The server's collision cache still keeps such chunks out.
+
+Tests: `test/unit/test_chunk_cache_biome_key.gd`, `test/unit/test_runtime_ground_cache.gd`.
+
 ## Pull requests
 
 - The `CHANGELOG_EN` / `CHANGELOG_FR` blocks of a PR description follow the skill
