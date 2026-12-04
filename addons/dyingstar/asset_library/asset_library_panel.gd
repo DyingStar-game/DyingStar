@@ -997,6 +997,11 @@ func _on_credit_saved(file: String) -> void:
 
 
 func _credit_line(entry: Dictionary) -> String:
+	var status := AssetCredit.status_of(entry["path"], _files_in,
+			func(file: String) -> String: return FileAccess.get_file_as_string(file))
+	var authors := ", ".join(status["authors"] as PackedStringArray)
+	if status["state"] == AssetCredit.ELSEWHERE and authors != "":
+		return "Credit: %s (%s)" % [authors, String(status["file"]).get_file()]
 	if not entry["needs_credit"]:
 		return ""
 	if entry["credit"] == "":

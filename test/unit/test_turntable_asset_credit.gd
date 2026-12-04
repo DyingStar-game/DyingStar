@@ -58,6 +58,30 @@ func test_a_material_or_a_licence_credits_elsewhere() -> void:
 	assert_eq(status["state"], Credit.ELSEWHERE)
 
 
+func test_a_library_material_is_credited_by_its_manifests_author() -> void:
+	var folder := "res://assets/_universe/_shared/materials/mat_metal_a"
+	var files := {folder: ["material.json", "mat_metal_a.tres", "tex_metal_a_albedo.png"],
+			"text:" + folder + "/material.json": JSON.stringify({"author": MEMBER, "license": "CC0-1.0"})}
+	var material := _status(files, folder + "/mat_metal_a.tres")
+	assert_eq(material["state"], Credit.ELSEWHERE, "a .tres is asked nothing, but its manifest credits it")
+	assert_eq(material["authors"], PackedStringArray(["Pierro"]), "by name, from the manifest's credit line")
+	assert_eq(material["problem"], "")
+	var texture := _status(files, folder + "/tex_metal_a_albedo.png")
+	assert_eq(texture["authors"], PackedStringArray(["Pierro"]), "its maps too")
+
+
+func test_an_older_manifests_bare_name_is_shown_to_fix() -> void:
+	var folder := "res://assets/_universe/_shared/materials/mat_rock_b"
+	var status := _status({folder: ["material.json", "mat_rock_b.tres"],
+			"text:" + folder + "/material.json": JSON.stringify({"author": "AmbientCG"})}, folder + "/mat_rock_b.tres")
+	assert_eq(status["authors"], PackedStringArray(["AmbientCG"]))
+	assert_ne(status["problem"], "", "not in a credit form yet")
+
+
+func test_a_material_outside_the_library_is_not_asked() -> void:
+	assert_eq(_status({"res://assets/x": ["paint.tres"]}, "res://assets/x/paint.tres")["state"], Credit.NOT_ASKED)
+
+
 func test_a_scene_or_a_mesh_is_not_asked() -> void:
 	assert_eq(_status({}, "res://scenes/x/garage.tscn")["state"], Credit.NOT_ASKED)
 	assert_eq(_status({}, "res://assets/x/base.mesh")["state"], Credit.NOT_ASKED)

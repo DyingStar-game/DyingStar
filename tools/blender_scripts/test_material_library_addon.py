@@ -558,6 +558,10 @@ def main():
     for operator in (bpy.ops.dyingstar.export_material, bpy.ops.dyingstar.detect_material_maps,
                      bpy.ops.dyingstar.load_material_from_library, bpy.ops.dyingstar.add_material_tag):
         assert not operator.poll(), "%s is off on a linked material" % operator.idname()
+    for operator in (bpy.ops.dyingstar.send_material_to_review, bpy.ops.dyingstar.preview_material_in_turntable):
+        assert operator.poll(), "%s writes nothing to it: on for a linked material" % operator.idname()
+    import dyingstar_material_library.operators as linked_ops  # noqa: E402
+    assert linked_ops._material_named_in(bpy.context) == "mat_metal_plain_grey", "it is sent by its name"
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
 

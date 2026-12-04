@@ -271,13 +271,12 @@ class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
     # After Metadata and Maps, whatever the order the classes are registered in.
     bl_order = 100
 
-    @classmethod
-    def poll(cls, context) -> bool:
-        return _MaterialSubPanel.poll(context) and not is_linked(context.object.active_material)
-
     def draw(self, context) -> None:
         layout = self.layout
-        layout.operator("dyingstar.export_material", icon="EXPORT")
+        # A material linked from the library cannot be changed, but it can still be sent to review and previewed:
+        # neither writes to it.
+        if not is_linked(context.object.active_material):
+            layout.operator("dyingstar.export_material", icon="EXPORT")
         layout.operator("dyingstar.send_material_to_review", icon="URL")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 

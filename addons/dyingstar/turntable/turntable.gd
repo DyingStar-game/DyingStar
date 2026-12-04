@@ -468,10 +468,11 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	_show_parts()
 	_inspector.show_report(_report)
 	if MaterialPreview.is_material(_path):
-		# The quality check, the credit and the review judge a model: the bust under a material is not one.
+		# The quality check and the review judge a model: the bust under a material is not one. Its credit is the
+		# material's own, read from its manifest.
 		_issues = []
 		_show_issues()
-		_credit.visible = false
+		_show_credit()
 		_record = {}
 		_show_record()
 		return
@@ -533,9 +534,16 @@ func _show_credit() -> void:
 			_credit.modulate = Color(0.55, 0.85, 0.6)
 			_credit.tooltip_text = "%s. Click to add an author or fix it." % file
 		AssetCredit.ELSEWHERE:
-			_credit.text = "✔ Credit: %s" % file.get_file()
+			_credit.text = "✔ Credit: %s" % (authors if authors != "" else file.get_file())
 			_credit.modulate = Color(0.55, 0.85, 0.6)
 			_credit.tooltip_text = "Credited by %s (a material's manifest or a library's licence). Click to show it." % file
+			if file.get_file() == Catalog.MATERIAL_MANIFEST:
+				_credit.tooltip_text = "Credited by the material's manifest (%s): its author is changed in Blender, " \
+						% file + "Material > Dying Star Library > Metadata. Click to show the file."
+				if _credit_status["problem"] != "":
+					_credit.text = "⚠ Credit: %s" % authors
+					_credit.modulate = Color(0.98, 0.72, 0.25)
+					_credit.tooltip_text += "\nTo put in a credit form: %s" % _credit_status["problem"]
 		_:
 			var scene := _path.get_extension().to_lower() in ["tscn", "scn"]
 			_credit.text = "Credit: from its models" if scene else "Credit: not asked (.%s)" % _path.get_extension()
