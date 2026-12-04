@@ -627,13 +627,23 @@ def main():
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
     assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
-    # A library material never published (no material.json in the library) is not there for Godot either: its
-    # images travel with the model rather than leaving a blank surface.
+    # A library material never published (no material.json in the library) is not there for Godot either. The
+    # export publishes it first, as Export to Library does, and the model leaves without images: a texture is
+    # never shipped twice. One that cannot be published (a field of its panel empty) stops the export.
     own.name = "mat_metal_never_published"
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["mat_metal_never_published"]
+    assert [m.name for _, _, m in model_export.unpublished_materials(bpy.context.scene.objects)] == [own.name]
+    own.dyingstar.author = ""
+    try:
+        bpy.ops.dyingstar.export_model()
+        raise AssertionError("a material that cannot be published stops the export")
+    except RuntimeError as error:
+        assert "could not be published" in str(error), error
+    own.dyingstar.author = "tester"
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
-    assert _glb_json(target).get("images"), "an unpublished library material keeps its images"
-    own.name = "crate_label"
+    assert pathlib.Path(_export.materials_dir, own.name, "material.json").is_file(), "published by the export"
+    assert not _glb_json(target).get("images"), "and the model leaves without images"
+    assert model_export.foreign_materials(bpy.context.scene.objects) == []
 
     # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
     # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.

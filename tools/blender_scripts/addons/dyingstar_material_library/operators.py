@@ -498,6 +498,36 @@ class _StoresFirst:
             stored = model_export.store(self.filepath)
             self.report({"INFO"}, f"Saved {stored}")
 
+    def _publish_new_materials(self, context) -> None:
+        """Publish to the library the model's mat_… materials it does not hold yet, as Export to Library does.
+
+        The model is then exported without images, and Godot finds every one of
+        its materials in the library: a texture is never shipped twice, in the
+        library and in a model.
+
+        Raises:
+            model_export.ExportError: when one of them cannot be published (a field of its panel to fill in, maps
+                the library's rules refuse): what Export to Library reported says why.
+        """
+        for obj, index, material in model_export.unpublished_materials(context.scene.objects):
+            kept = obj.active_material_index
+            obj.active_material_index = index
+            try:
+                with context.temp_override(object=obj, active_object=obj):
+                    outcome = bpy.ops.dyingstar.export_material()
+                reason = ""
+            except RuntimeError as error:
+                outcome, reason = {"CANCELLED"}, str(error).strip().splitlines()[-1]
+            finally:
+                obj.active_material_index = kept
+            if outcome != {"FINISHED"}:
+                raise model_export.ExportError(
+                    f"{material.name} is not in the library and could not be published"
+                    + (f" ({reason})" if reason else "")
+                    + ": complete it in Material > Dying Star Library, then export again"
+                )
+            self.report({"INFO"}, f"{material.name} published to the library")
+
 
 class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     """Export this file's model to the game, with the project's glTF settings."""
@@ -513,6 +543,7 @@ class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     def execute(self, context):
         try:
             self._store()
+            self._publish_new_materials(context)
             target, foreign = model_export.export(context)
         except model_export.ExportError as error:
             self.report({"ERROR"}, str(error))
@@ -536,6 +567,7 @@ class DYINGSTAR_OT_open_in_turntable(_StoresFirst, bpy.types.Operator):
         root = preferences.resolve_root()
         try:
             self._store()
+            self._publish_new_materials(context)
             target, foreign = model_export.export(context)
             outcome = godot_bridge.show_in_turntable(root, model_export.resource_path(target, root))
         except (model_export.ExportError, godot_bridge.BridgeError) as error:

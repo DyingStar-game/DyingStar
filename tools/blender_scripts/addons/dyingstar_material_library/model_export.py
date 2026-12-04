@@ -239,6 +239,26 @@ def store(filepath: str) -> Path:
     return place
 
 
+def is_published(material, library: Path | None = None) -> bool:
+    """Whether the library holds the material: its folder has a material.json (Export to Library writes it)."""
+    library = library if library is not None else preferences.materials_dir()
+    return library is not None and (library / material.name / "material.json").is_file()
+
+
+def unpublished_materials(objects, library: Path | None = None) -> list:
+    """The materials named mat_… that the library does not hold yet, once each: (object, slot index, material)."""
+    found, seen = [], set()
+    for obj in objects:
+        for index, slot in enumerate(getattr(obj, "material_slots", ())):
+            material = slot.material
+            if material is None or material.name in seen or not material.name.startswith(LIBRARY_PREFIX):
+                continue
+            seen.add(material.name)
+            if not is_published(material, library):
+                found.append((obj, index, material))
+    return found
+
+
 def foreign_materials(objects, library: Path | None = None) -> list[str]:
     """The names of the materials on objects that Godot will not find in the library, sorted.
 
@@ -254,8 +274,7 @@ def foreign_materials(objects, library: Path | None = None) -> list[str]:
             material = slot.material
             if material is None:
                 continue
-            published = library is not None and (library / material.name / "material.json").is_file()
-            if not material.name.startswith(LIBRARY_PREFIX) or not published:
+            if not material.name.startswith(LIBRARY_PREFIX) or not is_published(material, library):
                 names.add(material.name)
     return sorted(names)
 
