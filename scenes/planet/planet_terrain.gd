@@ -423,9 +423,12 @@ var _stat_cache_stand_in: int = 0
 var _stat_cache_ground_moved: int = 0
 ## Chronométrage voulu -> affiché de chaque chunk (client, debug_perf ou --perf) ; null éteint.
 var _arrival: ChunkArrival = null
-## How long the last frame took (ms), and when this one began (us): see _frame_budget_ms.
+## How long the last frame took (ms) without what the scaled budgets spent in it, and when this one began (us):
+## see _frame_budget_ms.
 var _last_frame_ms := 16.7
 var _frame_start_us := 0
+## What the assembly and the admission (the budgets _frame_budget_ms scales) spent of this frame (us).
+var _budgeted_us := 0
 ## The modifier-pack tiles a cached chunk's assembly reads (its volcanoes, its caves' zones), decoded on a worker
 ## while the file is read: "mp_n<nside>_p<ipix>" → task id (_warm_modifier_tile).
 var _modifier_warm_tasks: Dictionary = {}
@@ -2499,8 +2502,11 @@ func _physics_process(_delta: float) -> void:
 	# (main-thread node creation + cache write) or in the LOD update below.
 	var _now_us := Time.get_ticks_usec()
 	if _frame_start_us > 0:
-		_last_frame_ms = (_now_us - _frame_start_us) / 1000.0
+		# The frame without what the scaled budgets spent in it: counted in, a slow frame raised them, they made
+		# the next frame slower, and so on (40-75 ms of terrain a frame after a world entry, 2026-12-04).
+		_last_frame_ms = maxf((_now_us - _frame_start_us - _budgeted_us) / 1000.0, 0.0)
 	_frame_start_us = _now_us
+	_budgeted_us = 0
 	var _tk := _perf_begin()
 	_poll_pending_recipes()
 	_collect_modifier_warm_tasks()
@@ -2509,12 +2515,16 @@ func _physics_process(_delta: float) -> void:
 	_poll_cache_loads()
 	_perf_end("asm:cache_poll", _tkc)
 	_poll_mesh_tasks()
+	var _tb := Time.get_ticks_usec()
 	_process_assemble_queue()
+	_budgeted_us += Time.get_ticks_usec() - _tb
 	_perf_end("terrain_assemble", _tk)
 	_tk = _perf_begin()
 	_drain_retired()
 	_advance_morphs()
+	_tb = Time.get_ticks_usec()
 	_admit_pending()
+	_budgeted_us += Time.get_ticks_usec() - _tb
 	_perf_end("terrain_admit", _tk)
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
