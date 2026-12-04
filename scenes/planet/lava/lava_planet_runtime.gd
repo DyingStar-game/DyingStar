@@ -465,12 +465,6 @@ func _process(delta: float) -> void:
 		return
 	for entry: Dictionary in patches.values():
 		if entry.retired: continue
-		var camera := get_viewport().get_camera_3d()
-		if camera != null:
-			var from_view: Transform3D = entry.holder.global_transform.affine_inverse() * camera.global_transform
-			entry.overlay.set_shader_parameter("patch_from_view", from_view)
-			for copy: ShaderMaterial in entry.get("overlay_copies", []):
-				copy.set_shader_parameter("patch_from_view", from_view)
 		if not paused:
 			# Between two published states: a tick (0.1 s), or a summary's interval.
 			var span: float = entry.get("interval_s", 0.1)
@@ -708,7 +702,32 @@ func _refresh_terrain_overlays() -> void:
 				register_terrain_mesh(mesh)
 
 
+func _enter_tree() -> void:
+	if not RenderingServer.frame_pre_draw.is_connected(_aim_overlays):
+		RenderingServer.frame_pre_draw.connect(_aim_overlays)
+
+
+## CLIENT: the ground overlays' view-to-patch transform, just before the frame is drawn. Set from _process, it
+## was the camera of the previous frame whenever the camera moved after this node's _process (the player's own
+## camera does): the lava drawn on the flanks slid while the view turned and settled when it stopped.
+func _aim_overlays() -> void:
+	if server_mode or not is_inside_tree():
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	for entry: Dictionary in patches.values():
+		if entry.retired or not is_instance_valid(entry.holder):
+			continue
+		var from_view: Transform3D = entry.holder.global_transform.affine_inverse() * camera.global_transform
+		entry.overlay.set_shader_parameter("patch_from_view", from_view)
+		for copy: ShaderMaterial in entry.get("overlay_copies", []):
+			copy.set_shader_parameter("patch_from_view", from_view)
+
+
 func _exit_tree() -> void:
+	if RenderingServer.frame_pre_draw.is_connected(_aim_overlays):
+		RenderingServer.frame_pre_draw.disconnect(_aim_overlays)
 	for running: Dictionary in _jobs:
 		PerfTasks.wait(running.task, "lava_planet_runtime")
 	_jobs.clear()

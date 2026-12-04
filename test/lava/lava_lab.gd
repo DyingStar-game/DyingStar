@@ -121,8 +121,8 @@ func _ready() -> void:
 
 
 ## Options that change the materials, applied before the others: --frozen-time=<s> (TIME replaced by that
-## value, in copies of the shaders) and --drape (the lava drawn as the ground overlay of the terrain, as on a
-## planet's chunks, instead of the field mesh).
+## value, in copies of the shaders), --drape (the lava drawn as the ground overlay of the terrain, as on a
+## planet's chunks, instead of the field mesh) and --both (mesh and overlay together, as on a planet).
 func _setup_render_test(arguments: PackedStringArray) -> void:
 	var lava_shader: Shader = LAVA_SHADER
 	var ground_shader: Shader = GROUND_SHADER
@@ -139,11 +139,11 @@ func _setup_render_test(arguments: PackedStringArray) -> void:
 		material = Surface.detail_material(lava_shader)
 		lava_node.material_override = material
 		surface.add_material(material, sim.cell_m)
-	if "--drape" in arguments:
+	if "--drape" in arguments or "--both" in arguments:
 		_ground_overlay = Surface.detail_material(ground_shader)
 		surface.add_material(_ground_overlay, sim.cell_m)
 		terrain_node.material_overlay = _ground_overlay
-		lava_node.visible = false
+		lava_node.visible = "--both" in arguments  # --both: the mesh and the overlay, as on a planet
 
 
 ## A copy of [param shader] whose TIME is [param at] seconds.

@@ -81,7 +81,9 @@ func prepare_grid(sim) -> void:
 	if sim.geometry_mode == 1:
 		for r in sim.height: centres[r] = sim.radial_centres[r]
 	_geometry = {"polar_geometry": sim.geometry_mode == 1, "radial_count": sim.height,
-		"radial_centres": centres, "field_radius": sim.radial_edges_mm[-1] / 1000.0 if sim.geometry_mode == 1 else 0.0}
+		"radial_centres": centres, "field_radius": sim.radial_edges_mm[-1] / 1000.0 if sim.geometry_mode == 1 else 0.0,
+		# The mesh draws the crater's lake only, the ground overlay the flanks (see mesh_rows in the shader).
+		"mesh_rows": int(sim.crater_rows) if sim.geometry_mode == 1 else -1}
 	_nx = sim.width
 	_nz = sim.height
 	_current = 0

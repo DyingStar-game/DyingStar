@@ -19,7 +19,8 @@ void vertex() {
 }
 void fragment() {
 	vec4 state = state_at(field_uv);
-	if (state.r < 0.003) { discard; }  // no lava: out before the phase and the fade are read
+	// No lava, or lava the ground overlay draws (past mesh_rows): out before the phase and the fade are read.
+	if (state.r < 0.003 || !mesh_draws(field_uv)) { discard; }
 	vec4 phase = phase_at(field_uv);
 	float cover = lava_cover(UV, phase.b);
 	if (lava_dissolved(UV, cover)) { discard; }

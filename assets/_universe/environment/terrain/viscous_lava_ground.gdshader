@@ -4,6 +4,11 @@ render_mode cull_disabled, depth_draw_never;
 #include "res://assets/_universe/environment/terrain/viscous_lava_appearance.gdshaderinc"
 uniform mat4 patch_from_view;
 uniform bool debug_field = false;
+// Where the field's mesh draws the lava (the crater's lake, see mesh_rows), this overlay only paints the ground
+// that rises above the lava's surface and hides the mesh. Painted under the visible lake too, it showed through
+// the fade's holes a little lower: a second skin. Ground within this margin (m) under the surface still takes it,
+// so the two never leave a gap. Everywhere else (the flanks) the overlay alone draws the lava.
+uniform float overlay_under_surface_m = 0.1;
 void vertex() {
 	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	view.xyz += normalize(-view.xyz) * 0.02;
@@ -20,7 +25,8 @@ void fragment() {
 	vec2 uv = field_coordinates(metres);
 	vec4 state = state_at(uv);
 	// No lava under this terrain pixel: out before the phase and the fade are read (most of a chunk's pixels).
-	if (!debug_field && (abs(point.y - state.a) > 8192.0 || state.r < 0.003)) { discard; }
+	if (!debug_field && (abs(point.y - state.a) > 8192.0 || state.r < 0.003
+			|| (mesh_draws(uv) && point.y < state.a + state.r - overlay_under_surface_m))) { discard; }
 	vec4 phase = phase_at(uv);
 	float cover = lava_cover(metres, phase.b);
 	if (!debug_field && lava_dissolved(metres, cover)) { discard; }
