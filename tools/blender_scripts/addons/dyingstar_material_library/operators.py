@@ -722,8 +722,9 @@ class DYINGSTAR_OT_send_material_to_review(bpy.types.Operator):
     bl_idname = "dyingstar.send_material_to_review"
     bl_label = "Send to Review…"
     bl_description = (
-        "Prepare a git branch holding this material's library folder alone (materials/<name>, from the latest "
-        "develop), without touching your working copy. Push it and open the pull request with your own tool"
+        "Send this material to the team: a branch holding its library folder alone (materials/<name>, from the "
+        "latest develop) is made without touching your working copy, sent to GitHub, and the pull request page "
+        "opens in the browser"
     )
     bl_options = {"REGISTER"}
 
@@ -795,11 +796,32 @@ def _review_steps(root, folder) -> list:
 
         steps.append((f"Godot is building {folder.name}", built))
 
-    def prepare() -> str:
-        messages = _review_messages(review_branch.prepare(root, folder))
-        return " ".join(text for _level, text in messages)
+    state = {"branch": review_branch.BRANCH_PREFIX + folder.name}
 
-    steps.append(("Preparing the review branch", prepare))
+    def prepare() -> str:
+        try:
+            prepared = review_branch.prepare(root, folder)
+        except review_branch.ReviewError as error:
+            if "nothing new to send" not in str(error):
+                raise
+            return f"{state['branch']} was ready already"  # prepared before, perhaps never sent: sent now
+        state["branch"] = prepared.branch
+        return f"{prepared.branch} prepared ({len(prepared.files)} files)"
+
+    def push():
+        return review_branch.start_push(root, state["branch"])
+
+    def open_page() -> str:
+        url = review_branch.COMPARE_URL.format(branch=state["branch"])
+        bpy.context.window_manager.clipboard = url
+        bpy.ops.wm.url_open(url=url)
+        return f"{state['branch']} sent: finish the pull request in the browser (Create pull request)"
+
+    steps += [
+        ("Preparing the review branch", prepare),
+        ("Sending to GitHub", push),
+        ("Opening the pull request page", open_page),
+    ]
     return steps
 
 

@@ -924,10 +924,12 @@ def main():
     ])
     assert said == ["one", "two"] and len(ticks) == 3 and not progress.busy(), (said, ticks)
     labels = [label for label, _ in ops._review_steps(project, folder)]
-    assert labels == ["Preparing the review branch"], "a material Godot has built goes straight to the branch"
+    assert labels == ["Preparing the review branch", "Sending to GitHub", "Opening the pull request page"], labels
+    assert "write to the DyingStar repository" in review.push_failure("remote: Permission to x denied to bob. 403")
+    assert "connection" in review.push_failure("fatal: unable to access 'https://github.com/': Could not resolve host")
     (folder / (sent + ".tres")).unlink()
     labels = [label for label, _ in ops._review_steps(project, folder)]
-    assert labels[0] == "Waiting for Godot" and labels[-2] == f"Godot is building {sent}", labels
+    assert labels[0] == "Waiting for Godot" and labels[-4] == f"Godot is building {sent}", labels
     assert hasattr(bpy.types, "DYINGSTAR_OT_refresh_asset_browser") and bpy.ops.dyingstar.refresh_asset_browser.poll()
 
     assert addon_utils.disable(ADDON) is None

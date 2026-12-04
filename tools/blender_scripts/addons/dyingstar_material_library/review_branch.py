@@ -215,6 +215,68 @@ def prepare(root: Path, folder: Path, fetch: bool = True) -> Prepared:
     return Prepared(branch=branch, commit=commit, files=files, updated=updated, fetched=fetched)
 
 
+# A push of a material's maps can take a while on a slow line; a stuck one must still end.
+PUSH_TIMEOUT_SECONDS = 600
+
+
+def start_push(root: Path, branch: str):
+    """Start sending branch to GitHub, without waiting: a poll for progress.run, True once it is sent.
+
+    The poll raises ReviewError, in the artist's terms, when GitHub refuses (no write access, not signed in) or
+    the network fails.
+    """
+    import tempfile
+    import time
+
+    output = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
+    # No terminal to answer a prompt in: Git Credential Manager signs in through its own window instead.
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        process = subprocess.Popen(
+            ["git", "push", "--set-upstream", REMOTE, branch], cwd=str(root), env=env, stdout=output,
+            stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=_NO_WINDOW,
+        )
+    except FileNotFoundError as error:
+        output.close()
+        raise ReviewError("git is not installed or not on the PATH: install Git for Windows, then try again") \
+            from error
+    started = time.monotonic()
+
+    def sent() -> bool:
+        if process.poll() is None:
+            if time.monotonic() - started > PUSH_TIMEOUT_SECONDS:
+                process.kill()
+                output.close()
+                raise ReviewError(f"Sending {branch} to GitHub did not end within {PUSH_TIMEOUT_SECONDS} s")
+            return False
+        output.seek(0)
+        text = output.read()
+        output.close()
+        if process.returncode != 0:
+            raise ReviewError(push_failure(text))
+        forget_states()
+        return True
+
+    return sent
+
+
+def push_failure(output: str) -> str:
+    """Why a push failed, in the artist's terms, from what git printed."""
+    lowered = output.lower()
+    if "permission" in lowered or "403" in lowered or "denied" in lowered:
+        return ("GitHub refused: your account cannot write to the DyingStar repository yet. Ask for access on the "
+                "Discord, then Send to Review again (the branch is ready)")
+    if "authentication" in lowered or "could not read username" in lowered or "terminal prompts disabled" in lowered:
+        return ("GitHub needs you signed in: install Git for Windows (it brings the sign-in window), then Send to "
+                "Review again")
+    if "could not resolve host" in lowered or "unable to access" in lowered:
+        return "GitHub could not be reached: check the connection, then Send to Review again"
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    # git says why on its "fatal:" or "error:" line; what follows is advice.
+    reason = next((line for line in lines if line.startswith(("fatal:", "error:"))), lines[-1] if lines else "")
+    return f"Sending to GitHub failed: {reason.removeprefix('fatal: ').removeprefix('error: ') or 'no reason given'}"
+
+
 def _path_exists(root: Path, revision: str, relative: str) -> bool:
     try:
         return bool(_git(root, "ls-tree", "--name-only", revision, "--", relative))
