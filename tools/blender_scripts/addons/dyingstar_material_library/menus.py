@@ -91,7 +91,6 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         row.enabled = material is None or material.library is not None or             library_state.state(material) != library_state.SAME
         row.operator("dyingstar.export_material", text=ui.publish_label(material))
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
-        layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
         changed = len(library_state.changed_materials())
         layout.menu(DYINGSTAR_MT_library_changes.bl_idname, text=f"Library Changes ({changed})",
                     icon="ERROR" if changed else "CHECKMARK")
