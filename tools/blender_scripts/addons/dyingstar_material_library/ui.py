@@ -138,7 +138,7 @@ class _MaterialSubPanel(_MaterialPanel):
 
 
 class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
-    """What this material is, and the single action that publishes it."""
+    """What this material is. Its publishing actions sit at the bottom, under Metadata and Maps (Publish)."""
 
     bl_label = "Dying Star Library"
     bl_idname = "DYINGSTAR_PT_material_library"
@@ -157,15 +157,12 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             return
 
         self._draw_identity(layout, material)
-        layout.separator()
         if is_linked(material):
             # Nothing can be written to it: no export, and its metadata is under
             # Metadata, read from the library.
+            layout.separator()
             layout.label(text="Linked from the library: read-only", icon="LINKED")
             layout.label(text="Append it instead of linking to change it.")
-            return
-        layout.operator("dyingstar.export_material", icon="EXPORT")
-        layout.operator("dyingstar.send_material_to_review", icon="URL")
 
     @staticmethod
     def _draw_identity(layout, material) -> None:
@@ -241,6 +238,25 @@ class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
             row = box.row(align=True)
             row.label(text=entry.name)
             row.operator("dyingstar.remove_material_tag", text="", icon="X").index = index
+
+
+class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
+    """The actions that publish the material, under its metadata and maps: filled in first, sent last."""
+
+    bl_label = "Publish"
+    bl_idname = "DYINGSTAR_PT_material_publish"
+    bl_options = {"HIDE_HEADER"}
+    # After Metadata and Maps, whatever the order the classes are registered in.
+    bl_order = 100
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return _MaterialSubPanel.poll(context) and not is_linked(context.object.active_material)
+
+    def draw(self, context) -> None:
+        layout = self.layout
+        layout.operator("dyingstar.export_material", icon="EXPORT")
+        layout.operator("dyingstar.send_material_to_review", icon="URL")
 
 
 class DYINGSTAR_PT_material_maps(_MaterialSubPanel, bpy.types.Panel):
@@ -369,6 +385,7 @@ CLASSES = (
     DYINGSTAR_PT_material_library,
     DYINGSTAR_PT_material_metadata,
     DYINGSTAR_PT_material_maps,
+    DYINGSTAR_PT_material_publish,
 )
 
 
