@@ -5574,9 +5574,12 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		if item.info.key == key:
 			return
 
+	# Its line-bake regions (LineBake): its rails, bed and decks read their exact knots. Asked ONCE here: asked
+	# again below, a merge published in between (poll_line_merge) built a chunk sent here to wait for them.
+	var lines_ready := planet_data.line_regions_ready(info.nside, info.ipix)
 	# Sent here to wait for its line-bake regions (_try_create_or_defer): once they are merged its cache file is as
 	# good as a build, and reading it needs no mesh slot.
-	if info.get("_lines_waited", false) and planet_data.line_regions_ready(info.nside, info.ipix):
+	if lines_ready and info.get("_lines_waited", false):
 		info.erase("_lines_waited")
 		if _request_cache_load(info):
 			return
@@ -5593,8 +5596,6 @@ func _queue_mesh_task(info: Dictionary) -> void:
 	# backlog tant que ses tuiles manquent. Sans source distante, toujours true.
 	var tiles_ready := TileResidency.request_chunk_tiles(planet_data, info.nside, info.ipix,
 			int(info.get("stitch", 0)) != 0)
-	# Its line-bake regions too (LineBake): its rails, bed and decks read their exact knots.
-	var lines_ready := planet_data.line_regions_ready(info.nside, info.ipix)
 	if not tiles_ready or not lines_ready:
 		if _arrival != null:
 			info["_ca_wait"] = "tuiles" if not tiles_ready else "lignes"

@@ -4376,7 +4376,7 @@ func _line_merge_raw(rs: Array) -> Array:
 ## edits) and rebuild each line touched once (merged_profile: the line whole, the 42 000 km ring railway among
 ## them). Reads only what the header set up (_line_header, _line_segments), never edited after.
 ## {payloads, parts: {f: parts}, profiles: {f: profile}, ranges: {f: along-range received}}.
-func _compute_line_merge(raws: Array, parts: Dictionary) -> Dictionary:
+func _compute_line_merge(raws: Array, parts: Dictionary, replan: Dictionary = {}) -> Dictionary:
 	var head_lines: Dictionary = _line_header.get("lines", {})
 	var received := {}
 	var ranges := {}
@@ -4404,7 +4404,17 @@ func _compute_line_merge(raws: Array, parts: Dictionary) -> Dictionary:
 		var merged := LineBake.coalesce((parts.get(f, []) as Array) + (received[f] as Array))
 		out_parts[f] = merged
 		profiles[f] = LineBake.merged_profile(head_lines[f], _line_segments[f], merged)
-	return {"payloads": payloads, "parts": out_parts, "profiles": profiles, "ranges": ranges}
+	var out := {"payloads": payloads, "parts": out_parts, "profiles": profiles, "ranges": ranges}
+	# [param replan]: what the deck plans are re-planned with, taken on the main thread ({} leaves it to the
+	# publication): {from_bake, spans, plans, profiled, radius}.
+	if not replan.is_empty():
+		var refined := {}
+		for f: int in profiles:
+			if (replan["from_bake"] as Dictionary).has(f):
+				refined[f] = [profiles[f], ranges[f]]
+		out["replanned"] = _replan_spans(refined, replan["spans"], replan["plans"], replan["profiled"],
+				float(replan["radius"]))
+	return out
 
 
 ## Publish a merge ([method _compute_line_merge]'s [param result]): the parts and
@@ -4426,7 +4436,7 @@ func _publish_line_merge(result: Dictionary) -> void:
 			refined[f] = [profiles[f], (result["ranges"] as Dictionary)[f]]
 	var t0 := Time.get_ticks_usec()
 	if not refined.is_empty():
-		_grade_refine(refined)
+		_grade_refine(refined, result.get("replanned"))
 	var t1 := Time.get_ticks_usec()
 	for payload: Dictionary in result.get("payloads", []):
 		_merge_line_crossings(payload)
@@ -4455,11 +4465,16 @@ func _start_line_merge() -> void:
 		return
 	var raws := _line_merge_raw(rs)
 	var parts := _line_parts.duplicate()
+	# The deck plans are re-planned on the worker too, on the spans and plans published now (both replaced
+	# whole, never edited in place) and a copy of the line table (cleared in place when the lines are rebuilt).
+	_ensure_profiled_by_fid()
+	var replan := {"from_bake": _line_from_bake.duplicate(), "spans": _grade_spans, "plans": _grade_plans,
+			"profiled": _profiled_by_fid.duplicate(), "radius": radius}
 	var result := _line_merge_result
 	result[0] = {}
 	_line_merge_regions = rs
 	_line_merge_task = PerfTasks.add_task("planet:line_merge",
-			func() -> void: result[0] = _compute_line_merge(raws, parts), false, "line regions")
+			func() -> void: result[0] = _compute_line_merge(raws, parts, replan), false, "line regions")
 
 
 ## Publish the merge running on a worker once it is done ([param block]: wait for it), then start the next one.
@@ -4565,17 +4580,44 @@ func _merge_line_crossings(payload: Dictionary) -> void:
 ## depends on its knots: its viaduct spans and their bed exclusions come from its segments and its
 ## course, both whole in the header from the start, so they are already the bake's. One
 ## copy-on-write publish for the whole region. Main thread.
-func _grade_refine(refined: Dictionary) -> void:
-	if _profiled_by_fid.is_empty():
-		for r: Dictionary in _whole_profiled_lines():
-			_profiled_by_fid[int(r.get("feature_id", -1))] = r
+##
+## [param replanned]: the deck plans already worked out for them ([method _replan_spans], on the merge's worker);
+## null works them out here.
+func _grade_refine(refined: Dictionary, replanned: Variant = null) -> void:
+	_ensure_profiled_by_fid()
+	if replanned == null:
+		replanned = _replan_spans(refined, _grade_spans, _grade_plans, _profiled_by_fid, radius)
 	_grade_mutex.lock()
 	var profiles := _grade_profiles.duplicate()
 	var plans := _grade_plans.duplicate()
 	for f: int in refined:
 		profiles[f] = refined[f][0]
+	for key: String in replanned:
+		# A span without a plan was refused on its length, never on its knots: still refused.
+		if plans.has(key):
+			plans[key] = replanned[key]
+	_grade_pub_mutex.lock()
+	_grade_profiles = profiles
+	_grade_plans = plans
+	_grade_pub_mutex.unlock()
+	_grade_mutex.unlock()
+
+
+func _ensure_profiled_by_fid() -> void:
+	if _profiled_by_fid.is_empty():
+		for r: Dictionary in _whole_profiled_lines():
+			_profiled_by_fid[int(r.get("feature_id", -1))] = r
+
+
+## The deck plans of the viaduct spans [param spans] that the knots of [param refined] (feature_id → [profile,
+## along-range received]) reach, re-planned on those profiles: span key → plan. Only the spans [param planned]
+## has a plan for. Pure, from any thread: the 14 000 crossings of tarsis_3 walked and their decks re-planned
+## cost 9-100 ms of each merge on the main thread (2026-12-04).
+static func _replan_spans(refined: Dictionary, spans: Array, planned: Dictionary, profiled: Dictionary,
+		planet_radius: float) -> Dictionary:
+	var out := {}
 	var reach := GradeSettings.VIADUCT_ABUTMENT_M + 1.0
-	for sp: Dictionary in _grade_spans:
+	for sp: Dictionary in spans:
 		var f := int(sp.get("feature_id", -1))
 		if not refined.has(f):
 			continue
@@ -4584,15 +4626,10 @@ func _grade_refine(refined: Dictionary) -> void:
 				or float(sp.get("along_start", 0.0)) - reach > rng.y:
 			continue
 		var key := bridge_span_key(sp)
-		# A span without a plan was refused on its length, never on its knots: still refused.
-		if not plans.has(key):
+		if not planned.has(key):
 			continue
-		plans[key] = GradeProfile.plan_of(refined[f][0], sp, _profiled_by_fid.get(f, {}), radius)
-	_grade_pub_mutex.lock()
-	_grade_profiles = profiles
-	_grade_plans = plans
-	_grade_pub_mutex.unlock()
-	_grade_mutex.unlock()
+		out[key] = GradeProfile.plan_of(refined[f][0], sp, profiled.get(f, {}), planet_radius)
+	return out
 
 
 ## What the baked chasm crossings were computed from: everything the grade
