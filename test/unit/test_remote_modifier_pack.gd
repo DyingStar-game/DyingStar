@@ -175,3 +175,17 @@ func test_an_elevation_body_is_not_a_modifier_pack() -> void:
 	var src := _source()
 	assert_false(src.open_planet(BASE, BODY), "no tile_res and not a modifiers body")
 	assert_false(RemoteModifierPack.new().open_source(src))
+
+
+func test_a_body_absent_from_a_served_channel_is_not_asked_for() -> void:
+	# A served channel is authoritative: a moon whose .mod/.lines it does not list was asked for anyway by
+	# latest.json, blocking (404, or an off-channel version without floor.bin) -- ~400 ms a moon, 2026-12-05.
+	_publish()
+	var base := BASE + "/with-channel"
+	_served[StreamChannel.url(base, StreamChannel.configured_name())] = JSON.stringify(
+			{"channel": StreamChannel.configured_name(), "planets": {"other.mod": {"data_version": "x"}}}).to_utf8_buffer()
+	_served["%s/%s/latest.json" % [base, BODY]] = _served["%s/%s/latest.json" % [BASE, BODY]]
+	var src := _source()
+	assert_false(src.open_planet(base, BODY), "not in the channel: not published for it")
+	assert_eq(src.last_http_code, RemoteTileSource.HTTP_NOT_IN_CHANNEL)
+	assert_false(_hits.has("%s/%s/latest.json" % [base, BODY]), "and its latest.json never asked")
