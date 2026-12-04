@@ -58,6 +58,17 @@ static func status_of(asset: String, files_in: Callable, read_text: Callable) ->
 	return out
 
 
+## The credit mark of a library material, from its [param status] (status_of): &"ok" (an author in a credit form),
+## &"fix" (a name in none, from an older manifest), &"missing" (no author), &"" for a material outside the library,
+## which nothing credits and the credits check asks nothing of.
+static func material_mark(status: Dictionary) -> StringName:
+	if String(status.get("file", "")).get_file() != Catalog.MATERIAL_MANIFEST:
+		return &""
+	if (status.get("authors", PackedStringArray()) as PackedStringArray).is_empty():
+		return &"missing"
+	return &"fix" if String(status.get("problem", "")) != "" else &"ok"
+
+
 ## The author of a library material's manifest ([param text], its JSON), "" when it names none.
 static func manifest_author(text: String) -> String:
 	var manifest: Variant = JSON.parse_string(text) if text != "" else null

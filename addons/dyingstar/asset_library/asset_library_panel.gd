@@ -96,6 +96,9 @@ var _pending: Array[int] = []
 var _folder_files: Dictionary = {}
 ## The credit marks as images: {editor icon name: Image}.
 var _badges: Dictionary = {}
+## The editor icon marking a library material's credit (AssetCredit.material_mark): credited, to put in a credit
+## form, missing.
+const MATERIAL_CREDIT_MARKS := {&"ok": &"StatusSuccess", &"fix": &"StatusWarning", &"missing": &"StatusError"}
 ## The "LOD" mark, made on first use.
 var _lod_plate: Image = null
 
@@ -431,6 +434,10 @@ func _scan_folder(folder: EditorFileSystemDirectory, found: Array) -> void:
 			continue
 		if entry["needs_credit"]:
 			entry["credit"] = Catalog.credit_source(entry["path"], _files_in)
+		elif entry["category"] == Catalog.MATERIAL:
+			# A library material's credit is its manifest's author: marked like the others' credits.
+			entry["material_credit"] = AssetCredit.material_mark(AssetCredit.status_of(entry["path"], _files_in,
+					func(file: String) -> String: return FileAccess.get_file_as_string(file)))
 		found.append(entry)
 	for i in folder.get_subdir_count():
 		_scan_folder(folder.get_subdir(i), found)
@@ -865,11 +872,14 @@ func _badged(texture: Texture2D, entry: Dictionary) -> Texture2D:
 	# Under "All", two assets of one name sit side by side (a model and its scene): the kind tells them
 	# apart. Under a category, every tile is of that kind and the mark would say nothing.
 	var kind: Image = _kind_mark(entry["category"]) if _category == Catalog.ALL else null
-	if texture == null or not (entry["needs_credit"] or has_lods or kind != null):
+	var material_credit: StringName = entry.get("material_credit", &"")
+	if texture == null or not (entry["needs_credit"] or has_lods or kind != null or material_credit != &""):
 		return texture
 	var mark: Image = null
 	if entry["needs_credit"]:
 		mark = _badge(&"StatusSuccess" if entry["credit"] != "" else &"StatusError")
+	elif material_credit != &"":
+		mark = _badge(MATERIAL_CREDIT_MARKS[material_credit])
 	var picture := texture.get_image()
 	if (mark == null and not has_lods and kind == null) or picture == null or picture.is_empty():
 		return texture

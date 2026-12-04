@@ -78,6 +78,20 @@ func test_an_older_manifests_bare_name_is_shown_to_fix() -> void:
 	assert_ne(status["problem"], "", "not in a credit form yet")
 
 
+func test_a_library_material_is_marked_by_its_manifest() -> void:
+	var folder := "res://assets/_universe/_shared/materials/mat_c"
+	var marks := {}
+	for author: String in [MEMBER, "AmbientCG", ""]:
+		var files := {folder: ["material.json", "mat_c.tres"],
+				"text:" + folder + "/material.json": JSON.stringify({"author": author})}
+		marks[author] = Credit.material_mark(_status(files, folder + "/mat_c.tres"))
+	assert_eq(marks[MEMBER], &"ok", "a credit line: green")
+	assert_eq(marks["AmbientCG"], &"fix", "a bare name: to put in a credit form")
+	assert_eq(marks[""], &"missing", "no author: red")
+	assert_eq(Credit.material_mark(_status({"res://assets/x": ["paint.tres"]}, "res://assets/x/paint.tres")), &"",
+			"a material outside the library: no mark")
+
+
 func test_a_material_outside_the_library_is_not_asked() -> void:
 	assert_eq(_status({"res://assets/x": ["paint.tres"]}, "res://assets/x/paint.tres")["state"], Credit.NOT_ASKED)
 
