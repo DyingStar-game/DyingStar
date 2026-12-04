@@ -122,8 +122,16 @@ def _draw_in_asset_context_menu(self, context) -> None:
     preview = self.layout.operator("dyingstar.preview_material_in_turntable", text="Preview in TurnTable (Dying Star)",
                                    icon="VIEW_CAMERA")
     preview.material_name = asset.name
-    item = self.layout.operator("dyingstar.send_material_to_review", text="Send to Review (Dying Star)…",
-                                icon="EXPORT")
+    row = self.layout.row()
+    root, library = preferences.resolve_root(), preferences.materials_dir()
+    unshared = review_branch.unshared_materials(root, library) if root is not None and library is not None else None
+    added = library is not None and (library / asset.name / "material.json").is_file()
+    shared = unshared is not None and added and asset.name not in unshared  # git silent: the action says why
+    # A material shared as it is (on develop, unchanged) has nothing to send, as the panel says too.
+    row.enabled = not shared
+    item = row.operator("dyingstar.send_material_to_review",
+                        text="Shared with the team (Dying Star)" if shared else "Send to Review (Dying Star)…",
+                        icon="EXPORT")
     item.material_name = asset.name
 
 
