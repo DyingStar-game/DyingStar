@@ -4302,7 +4302,8 @@ func _line_streamed() -> bool:
 
 
 ## Are the line-bake regions a chunk (nside, ipix) reads merged — its own and its eight
-## neighbours? Merges those just downloaded; queues the missing ones. Always true without a
+## neighbours? Starts the merge of those just downloaded on a worker (_start_line_merge: false until it
+## is published); queues the missing ones. Always true without a
 ## streamed regional bake, and for a chunk coarser than the regions (it reads the header's
 ## decimated knots alone, see get_grade_profile).
 ##
@@ -4321,46 +4322,67 @@ func line_regions_ready(hp_nside: int, hp_ipix: int) -> bool:
 		if nb >= 0:
 			wanted.append(nb)
 	var main := OS.get_thread_caller_id() == OS.get_main_thread_id()
+	if main:
+		poll_line_merge()
 	var ready := true
-	var to_merge: Array = []
 	for r: int in wanted:
 		if _line_regions_done.has(r):
+			if _line_merge_regions.has(r):
+				ready = false  # in the merge running on a worker
 			continue
 		var st := _line_pack.tile_state(LineBake.REGION_NSIDE, r)
 		if st == ModifierPack.TILE_ABSENT:
 			if main:
 				_line_regions_done[r] = true
 			continue
-		if st == ModifierPack.TILE_READY and main:
-			to_merge.append(r)
-			continue
 		ready = false
-	if not to_merge.is_empty():
-		_merge_line_regions(to_merge)
+		if st == ModifierPack.TILE_READY and main:
+			_line_merge_queued[r] = true
+	if main:
+		_start_line_merge()
 	return ready
 
 
-## Merge the regions [param rs] of the regional bake: the exact knots of their lines (each line then
-## re-registered when it came from the bake), and their crossings with their deck plans. Before the
-## warm-up it only feeds the bake document the warm-up reads. Main thread.
-##
-## All at once: a line's profile is rebuilt whole from its parts (merged_profile, the 42 000 km ring railway
-## among them), and region by region it was rebuilt up to nine times for one chunk (its region and its eight
-## neighbours) -- 30-200 ms of a world entry's admission per n16 chunk (2026-12-04).
+## Merge the regions [param rs] of the regional bake at once (the local bake, the tests): see
+## [method _compute_line_merge] and [method _publish_line_merge]. Main thread.
 func _merge_line_regions(rs: Array) -> void:
 	if _line_pack == null:
 		return
+	var todo := _line_merge_take(rs)
+	if not todo.is_empty():
+		_publish_line_merge(_compute_line_merge(_line_merge_raw(todo), _line_parts.duplicate()))
+
+
+## The regions of [param rs] not merged yet, marked so (main thread): a region is merged once.
+func _line_merge_take(rs: Array) -> Array:
+	var out: Array = []
+	for r: int in rs:
+		if not _line_regions_done.has(r):
+			_line_regions_done[r] = true
+			out.append(r)
+	return out
+
+
+## The bytes of the regions [param rs] (main thread: the tile source is read where it always was).
+func _line_merge_raw(rs: Array) -> Array:
+	var out: Array = []
+	for r: int in rs:
+		out.append(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
+	return out
+
+
+## The work of a merge, from any thread: decode the regions' bytes [param raws], add their exact knots to the
+## parts received so far ([param parts], feature_id → LineBake.coalesce parts, a copy the caller no longer
+## edits) and rebuild each line touched once (merged_profile: the line whole, the 42 000 km ring railway among
+## them). Reads only what the header set up (_line_header, _line_segments), never edited after.
+## {payloads, parts: {f: parts}, profiles: {f: profile}, ranges: {f: along-range received}}.
+func _compute_line_merge(raws: Array, parts: Dictionary) -> Dictionary:
 	var head_lines: Dictionary = _line_header.get("lines", {})
-	var doc_lines: Dictionary = _grade_bake_doc.get("lines", {})
-	# feature_id → the knot stretches received, and their along-range
 	var received := {}
 	var ranges := {}
 	var payloads: Array = []
-	for r: int in rs:
-		if _line_regions_done.has(r):
-			continue
-		_line_regions_done[r] = true
-		var payload := LineBake.decode(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
+	for raw: PackedByteArray in raws:
+		var payload := LineBake.decode(raw)
 		if payload.is_empty():
 			continue
 		payloads.append(payload)
@@ -4376,22 +4398,99 @@ func _merge_line_regions(rs: Array) -> void:
 				if not ka.is_empty():
 					rng = Vector2(minf(rng.x, ka[0]), maxf(rng.y, ka[ka.size() - 1]))
 			ranges[f] = rng
+	var out_parts := {}
+	var profiles := {}
+	for f: int in received:
+		var merged := LineBake.coalesce((parts.get(f, []) as Array) + (received[f] as Array))
+		out_parts[f] = merged
+		profiles[f] = LineBake.merged_profile(head_lines[f], _line_segments[f], merged)
+	return {"payloads": payloads, "parts": out_parts, "profiles": profiles, "ranges": ranges}
+
+
+## Publish a merge ([method _compute_line_merge]'s [param result]): the parts and
+## profiles of its lines, each line re-registered when it came from the bake, then the regions' crossings with
+## their deck plans. Before the warm-up it only feeds the bake document the warm-up reads. Main thread.
+func _publish_line_merge(result: Dictionary) -> void:
+	var doc_lines: Dictionary = _grade_bake_doc.get("lines", {})
+	var profiles: Dictionary = result.get("profiles", {})
+	var parts: Dictionary = result.get("parts", {})
 	# feature_id → [merged profile, along-range of the knots just received]
 	var refined := {}
-	for f: int in received:
-		var parts := LineBake.coalesce((_line_parts.get(f, []) as Array) + (received[f] as Array))
-		_line_parts[f] = parts
-		var prof := LineBake.merged_profile(head_lines[f], _line_segments[f], parts)
+	for f: int in profiles:
+		_line_parts[f] = parts[f]
 		var entry: Dictionary = doc_lines.get(f, {})
 		if not entry.is_empty():
 			# _grade_baked holds these very entries (or a shallow copy of their table).
-			entry["profile"] = prof
+			entry["profile"] = profiles[f]
 		if _line_from_bake.has(f):
-			refined[f] = [prof, ranges[f]]
+			refined[f] = [profiles[f], (result["ranges"] as Dictionary)[f]]
+	var t0 := Time.get_ticks_usec()
 	if not refined.is_empty():
 		_grade_refine(refined)
-	for payload: Dictionary in payloads:
+	var t1 := Time.get_ticks_usec()
+	for payload: Dictionary in result.get("payloads", []):
 		_merge_line_crossings(payload)
+	_line_publish_usec = [t1 - t0, Time.get_ticks_usec() - t1]
+
+
+## A streamed bake's regions are merged on a worker, one merge at a time: a merge rebuilds each line it touches
+## whole, and one region of the ring railway cost 40-70 ms of a world entry's main thread (2026-12-04). Regions
+## downloaded meanwhile wait for the next merge (_line_merge_queued); the chunks that read them wait in the mesh
+## backlog ("lignes").
+var _line_merge_task := -1
+var _line_merge_regions: Array = []
+var _line_merge_result: Array = [{}]
+var _line_merge_queued: Dictionary = {}
+## How long the last publication spent re-planning the decks (_grade_refine) and taking the crossings (us).
+var _line_publish_usec: Array = [0, 0]
+
+
+## Start a merge of the queued regions on a worker, if none runs. Main thread.
+func _start_line_merge() -> void:
+	if _line_merge_task >= 0 or _line_merge_queued.is_empty():
+		return
+	var rs := _line_merge_take(_line_merge_queued.keys())
+	_line_merge_queued.clear()
+	if rs.is_empty():
+		return
+	var raws := _line_merge_raw(rs)
+	var parts := _line_parts.duplicate()
+	var result := _line_merge_result
+	result[0] = {}
+	_line_merge_regions = rs
+	_line_merge_task = PerfTasks.add_task("planet:line_merge",
+			func() -> void: result[0] = _compute_line_merge(raws, parts), false, "line regions")
+
+
+## Publish the merge running on a worker once it is done ([param block]: wait for it), then start the next one.
+## Main thread; the terrain calls it every frame. True when a merge was published.
+func poll_line_merge(block: bool = false) -> bool:
+	if _line_merge_task < 0:
+		return false
+	if not block and not WorkerThreadPool.is_task_completed(_line_merge_task):
+		return false
+	PerfTasks.wait(_line_merge_task, "planet_data")
+	_line_merge_task = -1
+	var n := _line_merge_regions.size()
+	_line_merge_regions = []
+	var t0 := Time.get_ticks_usec()
+	_publish_line_merge(_line_merge_result[0])
+	var t1 := Time.get_ticks_usec()
+	_line_merge_result[0] = {}
+	_start_line_merge()
+	var t2 := Time.get_ticks_usec()
+	# What is left of a merge on the main thread, when it shows in a frame.
+	if t2 - t0 >= 5000:
+		print("[LineBake] %d region(s) published in %.1f ms (refine %.1f, crossings %.1f), next merge started in %.1f ms"
+				% [n, (t1 - t0) / 1000.0, _line_publish_usec[0] / 1000.0, _line_publish_usec[1] / 1000.0,
+				(t2 - t1) / 1000.0])
+	return true
+
+
+## Wait for every line merge queued or running (the terrain leaving the tree, the tests).
+func join_line_merge() -> void:
+	while poll_line_merge(true):
+		pass
 
 
 ## The crossings of a region payload, the ones not taken yet.

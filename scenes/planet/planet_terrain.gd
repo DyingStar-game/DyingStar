@@ -2411,6 +2411,7 @@ func _join_worker_tasks() -> void:
 	_modifier_warm_tasks.clear()
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
+		planet_data.join_line_merge()
 
 
 ## Wait for a task that may still be running, from the main thread. A plain
@@ -2467,6 +2468,7 @@ func _physics_process(_delta: float) -> void:
 	# ── Server: poll async collision chunk loading ────────────────
 	if is_server:
 		_poll_starved_bridge_plans()
+		planet_data.poll_line_merge()
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
 			_server_poll_chunk_tasks()
@@ -2502,6 +2504,7 @@ func _physics_process(_delta: float) -> void:
 	var _tk := _perf_begin()
 	_poll_pending_recipes()
 	_collect_modifier_warm_tasks()
+	planet_data.poll_line_merge()
 	var _tkc := _perf_begin()
 	_poll_cache_loads()
 	_perf_end("asm:cache_poll", _tkc)
@@ -4775,6 +4778,9 @@ func _try_create_or_defer(info: Dictionary) -> void:
 				var _has_file := _chunk_cache != null \
 						and _chunk_cache.has_mesh(info.key, info.lod, int(info.get("stitch", 0)))
 				ChunkArrival.route(info, "lignes+fichier" if _has_file else "lignes")
+			# Waits in the mesh backlog; once its regions are merged it is read from the cache if it can be
+			# (_queue_mesh_task), not built: it used to be, file or not.
+			info["_lines_waited"] = true
 			_queue_mesh_task(info)
 			return
 		_tka = _perf_begin()
@@ -5566,6 +5572,13 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		return
 	for item in _assemble_queue:
 		if item.info.key == key:
+			return
+
+	# Sent here to wait for its line-bake regions (_try_create_or_defer): once they are merged its cache file is as
+	# good as a build, and reading it needs no mesh slot.
+	if info.get("_lines_waited", false) and planet_data.line_regions_ready(info.nside, info.ipix):
+		info.erase("_lines_waited")
+		if _request_cache_load(info):
 			return
 
 	var lane := _mesh_lane_for(info)
