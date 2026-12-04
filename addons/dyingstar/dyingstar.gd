@@ -238,13 +238,26 @@ func _open_exported_in_turntable(path: String) -> void:
 		await get_tree().process_frame  # the relinking reimport runs deferred
 		while files.is_scanning():
 			await get_tree().process_frame
+	# The scan may end before the file Blender just wrote is imported again: imported now, or the TurnTable would
+	# miss a new model, or show the previous export of one it knew.
+	if not ResourceLoader.exists(path) or _import_is_older(path):
+		files.update_file(path)
+		files.reimport_files(PackedStringArray([path]))
 	if not ResourceLoader.exists(path):
 		push_warning("DyingStar: %s was asked for in the TurnTable and is not in the project." % path)
 		return
+	# The editor keeps the scenes it loaded: the TurnTable would be handed the copy of the previous export.
+	ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_REPLACE)
 	_open_in_turntable(path)
 	var window := EditorInterface.get_base_control().get_window()
 	window.grab_focus()
 	DisplayServer.window_request_attention(window.get_window_id())
+
+
+## Whether the file at [param path] changed after its last import (its .import is rewritten by each import).
+static func _import_is_older(path: String) -> bool:
+	var settings := path + ".import"
+	return not FileAccess.file_exists(settings) 			or FileAccess.get_modified_time(path) > FileAccess.get_modified_time(settings)
 
 
 ## The project's files changed (a scan ended): build the library materials published since.
