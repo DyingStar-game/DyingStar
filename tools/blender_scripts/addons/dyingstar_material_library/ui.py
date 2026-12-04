@@ -24,6 +24,7 @@ from . import (
     map_extractor,
     orm_packer,
     preferences,
+    review_branch,
     shared_rules,
     tag_vocabulary,
 )
@@ -227,6 +228,19 @@ def _copy_of_library_material(name: str) -> str:
     return base if library is not None and (library / base / "material.json").is_file() else ""
 
 
+def send_pending(material):
+    """Whether the material's library folder has something to send: True, False (shared as it is), or None when it
+    is not in the library or git cannot say (the button stays, and says why when clicked)."""
+    library, root = preferences.materials_dir(), preferences.resolve_root()
+    if material is None or library is None or root is None:
+        return None
+    folder = library / material.name
+    if not (folder / "material.json").is_file():
+        return None
+    files = review_branch.changed_files(root, folder)
+    return None if files is None else bool(files)
+
+
 def publish_label(material) -> str:
     """The publishing button's name: Add to Library for a new material, Update in Library for a changed one, Up to
     date in Library for one as the library has it."""
@@ -316,7 +330,13 @@ class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
             # Nothing to publish while the material is as the library has it: greyed, and saying so.
             row.enabled = library_state.state(material) != library_state.SAME
             row.operator("dyingstar.export_material", text=publish_label(material), icon="EXPORT")
-        layout.operator("dyingstar.send_material_to_review", icon="URL")
+        row = layout.row()
+        pending = send_pending(material)
+        # A material shared as it is (on develop, unchanged) has nothing to send.
+        row.enabled = pending is not False
+        row.operator("dyingstar.send_material_to_review",
+                     text="Send to Review…" if pending is not False else "Shared with the team (nothing to send)",
+                     icon="URL")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 
 

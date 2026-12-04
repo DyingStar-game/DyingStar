@@ -268,6 +268,7 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
             )
         self._write_preview(material, result, written.folder)
         library_state.remember(material)
+        review_branch.forget_states()  # the folder changed: Send to Review asks git again
         if self.rebuild_library:
             self._rebuild_library()
         return {"FINISHED"}

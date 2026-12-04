@@ -901,6 +901,13 @@ def main():
     except review.ReviewError as error:
         assert "nothing new to send" in str(error), error
     assert bpy.ops.dyingstar.send_material_to_review.poll()
+    # Send to Review has something to send only for a folder that differs from the repository's commit.
+    review.forget_states()
+    assert review.changed_files(project, folder), "changed since the commit: something to send"
+    git("add", "-A")
+    git("commit", "-q", "-m", "shared")
+    review.forget_states()
+    assert review.changed_files(project, folder) == [], "committed as it is: nothing to send"
 
     # 22. Long actions run in steps (progress.py); without a window they run at once, waits included. Send to Review
     # asks Godot to build a material only when it is not built yet.

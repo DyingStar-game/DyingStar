@@ -56,10 +56,18 @@ class Prepared:
         return COMPARE_URL.format(branch=self.branch)
 
 
+# No console window flashing on Windows for each git call.
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Seconds a folder's git state is kept: the panel draws often, git is asked seldom.
+_STATE_SECONDS = 4.0
+_states: dict = {}
+
+
 def _git(root: Path, *args, env=None, timeout=GIT_TIMEOUT_SECONDS) -> str:
     try:
         completed = subprocess.run(
-            ["git", *args], cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout, check=False
+            ["git", *args], cwd=str(root), env=env, capture_output=True, text=True, timeout=timeout, check=False,
+            creationflags=_NO_WINDOW,
         )
     except FileNotFoundError as error:
         raise ReviewError("git is not installed or not on the PATH: install Git for Windows, then try again") \
@@ -70,6 +78,32 @@ def _git(root: Path, *args, env=None, timeout=GIT_TIMEOUT_SECONDS) -> str:
         message = (completed.stderr or completed.stdout).strip().splitlines()
         raise ReviewError(f"git {args[0]} failed: {message[-1] if message else completed.returncode}")
     return completed.stdout.strip()
+
+
+def changed_files(root: Path, folder: Path) -> list[str] | None:
+    """The files of the material folder that differ from the repository's current commit (new, changed, removed),
+    [] when it is shared as it is, None when git cannot say. Kept a few seconds: the panel asks at every draw."""
+    import time
+
+    key = str(folder)
+    now = time.monotonic()
+    kept = _states.get(key)
+    if kept is not None and now - kept[0] < _STATE_SECONDS:
+        return kept[1]
+    try:
+        relative = folder.resolve().relative_to(root.resolve()).as_posix()
+        output = _git(root, "status", "--porcelain", "--untracked-files=all", "--", relative)
+        # "XY path" lines; the first one's leading blank is trimmed with the output's.
+        files = [line[2:].strip() for line in output.splitlines() if line.strip()]
+    except (ReviewError, ValueError):
+        files = None
+    _states[key] = (now, files)
+    return files
+
+
+def forget_states() -> None:
+    """Ask git again at the next draw (after a publish or a branch made)."""
+    _states.clear()
 
 
 def missing_from_godot(folder: Path) -> list[str]:
@@ -146,6 +180,7 @@ def prepare(root: Path, folder: Path, fetch: bool = True) -> Prepared:
         message = f"feat(materials): {verb} {folder.name}\n\nPrepared from Blender (Dying Star > Send to Review).\n"
         commit = _git(root, "commit-tree", tree, "-p", parent, "-m", message)
         _git(root, "update-ref", f"refs/heads/{branch}", commit)
+        forget_states()
     finally:
         if os.path.exists(index):
             os.remove(index)
