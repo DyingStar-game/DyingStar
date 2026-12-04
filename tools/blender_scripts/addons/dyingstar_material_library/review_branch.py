@@ -106,7 +106,7 @@ def prepare(root: Path, folder: Path, fetch: bool = True) -> Prepared:
         raise ReviewError(
             f"Godot has not built {folder.name} yet ({', '.join(missing[:3])}"
             + ("…" if len(missing) > 3 else "")
-            + "): open the project in Godot, which builds it on its own, then send it again"
+            + "): Godot builds it when it sees it (Preview in TurnTable makes it do so at once), then send it again"
         )
     _git(root, "rev-parse", "--git-dir")
     fetched = False

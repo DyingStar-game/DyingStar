@@ -50,6 +50,7 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.export_material")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
         layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
+        layout.operator("dyingstar.refresh_asset_browser", icon="FILE_REFRESH")
         layout.operator("dyingstar.rebuild_library")
 
         layout.separator()

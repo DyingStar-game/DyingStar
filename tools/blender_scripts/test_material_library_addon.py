@@ -849,6 +849,24 @@ def main():
         assert "nothing new to send" in str(error), error
     assert bpy.ops.dyingstar.send_material_to_review.poll()
 
+    # 22. Long actions run in steps (progress.py); without a window they run at once, waits included. Send to Review
+    # asks Godot to build a material only when it is not built yet.
+    import dyingstar_material_library.progress as progress  # noqa: E402
+    import dyingstar_material_library.operators as ops  # noqa: E402
+    ticks = []
+    said = progress.run("probe", [
+        ("first", lambda: "one"),
+        ("wait", lambda: (lambda: ticks.append(1) or len(ticks) >= 3)),
+        ("last", lambda: "two"),
+    ])
+    assert said == ["one", "two"] and len(ticks) == 3 and not progress.busy(), (said, ticks)
+    labels = [label for label, _ in ops._review_steps(project, folder)]
+    assert labels == ["Preparing the review branch"], "a material Godot has built goes straight to the branch"
+    (folder / (sent + ".tres")).unlink()
+    labels = [label for label, _ in ops._review_steps(project, folder)]
+    assert labels[0] == "Waiting for Godot" and labels[-2] == f"Godot is building {sent}", labels
+    assert hasattr(bpy.types, "DYINGSTAR_OT_refresh_asset_browser") and bpy.ops.dyingstar.refresh_asset_browser.poll()
+
     assert addon_utils.disable(ADDON) is None
     assert not hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu leaves with the add-on"
     if top_bar is not None:

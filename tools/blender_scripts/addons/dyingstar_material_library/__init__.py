@@ -17,12 +17,12 @@ bl_info = {
     "category": "Material",
 }
 
-from . import handlers, menus, model_export, operators, preferences, properties, ui, visual_settings  # noqa: E402
+from . import handlers, menus, model_export, operators, preferences, progress, properties, ui, visual_settings  # noqa: E402
 
 # Order matters: preferences hold the repository path everything else reads,
 # properties declare what the panel draws and the handler fills, operators are
 # looked up by name at draw time.
-_MODULES = (preferences, properties, operators, ui, menus, visual_settings, handlers)
+_MODULES = (preferences, properties, operators, ui, menus, visual_settings, progress, handlers)
 
 
 def register() -> None:

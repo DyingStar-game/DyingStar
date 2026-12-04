@@ -124,6 +124,34 @@ def launch_editor(root: Path) -> Path:
     return editor
 
 
+def turntable_steps(root: Path, resource_path: str, said: list) -> list:
+    """The steps of asking Godot for resource_path, for progress.run: write the request, wait for an open editor
+    to take it (Blender stays usable meanwhile), else start one. said receives what happened."""
+    state = {}
+
+    def ask():
+        state["request"] = write_request(root, resource_path)
+        state["deadline"] = time.monotonic() + TAKEN_TIMEOUT_SECONDS
+
+        def taken() -> bool:
+            if not state["request"].exists():
+                state["taken"] = True
+                return True
+            return time.monotonic() >= state["deadline"]
+
+        return taken
+
+    def open_or_start():
+        if state.get("taken"):
+            said.append(f"Godot shows {resource_path.rsplit('/', 1)[-1]} in the TurnTable")
+        else:
+            editor = launch_editor(root)
+            said.append(f"Starting {editor.name}: it will open {resource_path.rsplit('/', 1)[-1]} in the TurnTable")
+        return said[-1]
+
+    return [("Waiting for Godot", ask), ("Opening the TurnTable", open_or_start)]
+
+
 def show_in_turntable(root: Path, resource_path: str) -> str:
     """Ask Godot to show resource_path in its TurnTable; what happened, for reporting.
 

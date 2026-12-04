@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import bpy
@@ -41,6 +42,40 @@ def build_script_path() -> Path | None:
 
     path = root.joinpath(*BUILD_SCRIPT_RELATIVE_PATH)
     return path if path.is_file() else None
+
+
+def start_rebuild():
+    """Start regenerating the library .blend in another Blender, without waiting for it.
+
+    Returns a poll for progress.run: True once that Blender has ended.
+
+    Raises:
+        BuildError: when the script is missing or Blender cannot be started.
+    """
+    script = build_script_path()
+    if script is None:
+        raise BuildError("build_asset_library.py not found. Check the repository root.")
+    command = [bpy.app.binary_path, "--background", "--factory-startup", "--python", str(script)]
+    try:
+        process = subprocess.Popen(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL
+        )
+    except OSError as error:
+        raise BuildError(f"Cannot run Blender: {error}") from error
+    started = time.monotonic()
+
+    def finished() -> bool:
+        if process.poll() is None:
+            if time.monotonic() - started > BUILD_TIMEOUT_SECONDS:
+                process.kill()
+                raise BuildError(f"The library rebuild timed out after {BUILD_TIMEOUT_SECONDS}s")
+            return False
+        if process.returncode != 0:
+            raise BuildError("The library rebuild failed: run Rebuild Library to see why")
+        refresh_asset_browsers()
+        return True
+
+    return finished
 
 
 def rebuild() -> str:

@@ -7,6 +7,8 @@ those live in map_extractor and exporter.
 
 from __future__ import annotations
 
+import time
+
 import bpy
 
 from . import (  # noqa: E402
@@ -21,6 +23,7 @@ from . import (  # noqa: E402
     orm_packer,
     preferences,
     preview_writer,
+    progress,
     properties,
     shared_rules,
     review_branch,
@@ -161,9 +164,24 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
     bl_description = "Copy the maps and write material.json into the library"
     bl_options = {"REGISTER"}
 
+    # Off when the caller rebuilds the Asset Browser library itself, once for several materials, in the background.
+    rebuild_library: bpy.props.BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+
     @classmethod
     def poll(cls, context) -> bool:
         return _editable_material(context) is not None
+
+    def invoke(self, context, event):
+        """Clicked: the work runs in steps with a progress bar, the library rebuilt in the background after."""
+        if not progress.interactive():
+            return self.execute(context)
+        obj, material = context.object, _active_material(context)
+        steps = [
+            (f"Adding {material.name} to the library",
+             _publish_step(obj.name, obj.active_material_index, material.name, "could not be added")),
+            ("Rebuilding the Asset Browser library", library_builder.start_rebuild),
+        ]
+        return _start(self, f"Add {material.name} to Library", steps)
 
     def execute(self, context):
         material = _active_material(context)
@@ -247,7 +265,8 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
                 + ", ".join(sorted(written.already_in_place)),
             )
         self._write_preview(material, result, written.folder)
-        self._rebuild_library()
+        if self.rebuild_library:
+            self._rebuild_library()
         return {"FINISHED"}
 
     def _write_preview(self, material, result, folder) -> None:
@@ -501,6 +520,33 @@ class _StoresFirst:
             stored = model_export.store(self.filepath)
             self.report({"INFO"}, f"Saved {stored}")
 
+    def _steps(self, context, turntable: bool) -> list:
+        """The steps of the export, for progress.run: each new library material added, the model exported, Godot
+        asked for it, the Asset Browser library rebuilt in the background when a material was added.
+
+        Raises:
+            model_export.ExportError: when the open file has no place in the game.
+        """
+        root = preferences.resolve_root()
+        target = model_export.current_target()
+        new = model_export.unpublished_materials(context.scene.objects)
+        steps = [
+            (f"Adding {material.name} to the library",
+             _publish_step(obj.name, index, material.name, "is not in the library and could not be added"))
+            for obj, index, material in new
+        ]
+
+        def export():
+            written, foreign = model_export.export(bpy.context)
+            return " ".join([f"Exported {written.name}."] + _export_warnings(foreign))
+
+        steps.append(("Exporting the model", export))
+        if turntable:
+            steps += godot_bridge.turntable_steps(root, model_export.resource_path(target, root), [])
+        if new:
+            steps.append(("Rebuilding the Asset Browser library", library_builder.start_rebuild))
+        return steps
+
     def _publish_new_materials(self, context) -> None:
         """Publish to the library the model's mat_… materials it does not hold yet, as Add to Library does.
 
@@ -513,23 +559,8 @@ class _StoresFirst:
                 the library's rules refuse): what Add to Library reported says why.
         """
         for obj, index, material in model_export.unpublished_materials(context.scene.objects):
-            kept = obj.active_material_index
-            obj.active_material_index = index
-            try:
-                with context.temp_override(object=obj, active_object=obj):
-                    outcome = bpy.ops.dyingstar.export_material()
-                reason = ""
-            except RuntimeError as error:
-                outcome, reason = {"CANCELLED"}, str(error).strip().splitlines()[-1].removeprefix("Error: ")
-            finally:
-                obj.active_material_index = kept
-            if outcome != {"FINISHED"}:
-                raise model_export.ExportError(
-                    f"{material.name} is not in the library and could not be published"
-                    + (f" ({reason})" if reason else "")
-                    + ": complete it in Material > Dying Star Library, then export again"
-                )
-            self.report({"INFO"}, f"{material.name} published to the library")
+            said = _publish_step(obj.name, index, material.name, "is not in the library and could not be published")()
+            self.report({"INFO"}, said)
 
 
 class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
@@ -546,6 +577,8 @@ class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     def execute(self, context):
         try:
             self._store()
+            if progress.interactive():
+                return _start(self, "Export for Dying Star", self._steps(context, turntable=False))
             self._publish_new_materials(context)
             target, foreign = model_export.export(context)
         except model_export.ExportError as error:
@@ -570,6 +603,8 @@ class DYINGSTAR_OT_open_in_turntable(_StoresFirst, bpy.types.Operator):
         root = preferences.resolve_root()
         try:
             self._store()
+            if progress.interactive():
+                return _start(self, "Open in the TurnTable", self._steps(context, turntable=True))
             self._publish_new_materials(context)
             target, foreign = model_export.export(context)
             outcome = godot_bridge.show_in_turntable(root, model_export.resource_path(target, root))
@@ -696,21 +731,66 @@ class DYINGSTAR_OT_send_material_to_review(bpy.types.Operator):
         if not name:
             self.report({"ERROR"}, "Select an object with a library material, or the material in the Asset Browser")
             return {"CANCELLED"}
+        root, folder = preferences.resolve_root(), preferences.materials_dir() / name
+        if progress.interactive():
+            return _start(self, f"Send {name} to Review", _review_steps(root, folder))
         try:
-            prepared = review_branch.prepare(preferences.resolve_root(), preferences.materials_dir() / name)
+            prepared = review_branch.prepare(root, folder)
         except review_branch.ReviewError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
-        context.window_manager.clipboard = f"{prepared.push_command}\n{prepared.pull_request_url}"
-        if not prepared.fetched:
-            self.report({"WARNING"}, "develop could not be fetched (offline?): the branch starts from the local one")
-        state = "updated" if prepared.updated else "ready"
-        self.report(
-            {"INFO"},
-            f"Branch {prepared.branch} {state} ({len(prepared.files)} files). Push it ({prepared.push_command}) "
-            "then open the pull request: both lines are in the clipboard",
-        )
+        for level, text in _review_messages(prepared):
+            self.report({level}, text)
         return {"FINISHED"}
+
+
+def _review_messages(prepared) -> list:
+    """What to say of a prepared review branch, and the clipboard filled with how to push it."""
+    bpy.context.window_manager.clipboard = f"{prepared.push_command}\n{prepared.pull_request_url}"
+    messages = []
+    if not prepared.fetched:
+        messages.append(("WARNING", "develop could not be fetched (offline?): the branch starts from the local one"))
+    state = "updated" if prepared.updated else "ready"
+    messages.append(("INFO", f"Branch {prepared.branch} {state} ({len(prepared.files)} files). Push it "
+                             f"({prepared.push_command}) then open the pull request: both lines are in the clipboard"))
+    return messages
+
+
+# How long Send to Review waits for Godot to build a material (a Godot started for it included).
+GODOT_BUILD_TIMEOUT_SECONDS = 180
+
+
+def _review_steps(root, folder) -> list:
+    """The steps of Send to Review, for progress.run. A material Godot has not built yet is asked of it first, through
+    the TurnTable (which builds a new material before showing it; Godot is started if it is not open), and waited
+    for; then the branch is prepared."""
+    steps = []
+    if (folder / "material.json").is_file() and review_branch.missing_from_godot(folder):
+        resource = "res://" + (folder / (folder.name + ".tres")).resolve().relative_to(root.resolve()).as_posix()
+        steps += godot_bridge.turntable_steps(root, resource, [])
+
+        def built():
+            deadline = time.monotonic() + GODOT_BUILD_TIMEOUT_SECONDS
+
+            def done() -> bool:
+                if not review_branch.missing_from_godot(folder):
+                    return True
+                if time.monotonic() > deadline:
+                    raise review_branch.ReviewError(
+                        f"Godot did not build {folder.name} within {GODOT_BUILD_TIMEOUT_SECONDS} s: see its console"
+                    )
+                return False
+
+            return done
+
+        steps.append((f"Godot is building {folder.name}", built))
+
+    def prepare() -> str:
+        messages = _review_messages(review_branch.prepare(root, folder))
+        return " ".join(text for _level, text in messages)
+
+    steps.append(("Preparing the review branch", prepare))
+    return steps
 
 
 class DYINGSTAR_OT_preview_material_in_turntable(bpy.types.Operator):
@@ -740,18 +820,28 @@ class DYINGSTAR_OT_preview_material_in_turntable(bpy.types.Operator):
             return {"CANCELLED"}
         library, root = preferences.materials_dir(), preferences.resolve_root()
         folder = library / name
-        if not (folder / "material.json").is_file():
-            material = _editable_material(context)
-            if material is None or material.name != name:
-                self.report({"ERROR"}, f"{name} is not in the library: Add to Library first")
-                return {"CANCELLED"}
+        resource = "res://" + (folder / (name + ".tres")).resolve().relative_to(root.resolve()).as_posix()
+        added = (folder / "material.json").is_file()
+        material = _editable_material(context)
+        if not added and (material is None or material.name != name):
+            self.report({"ERROR"}, f"{name} is not in the library: Add to Library first")
+            return {"CANCELLED"}
+        if progress.interactive():
+            steps = [] if added else [
+                (f"Adding {name} to the library",
+                 _publish_step(context.object.name, context.object.active_material_index, name, "could not be added")),
+            ]
+            steps += godot_bridge.turntable_steps(root, resource, [])
+            if not added:
+                steps.append(("Rebuilding the Asset Browser library", library_builder.start_rebuild))
+            return _start(self, f"Preview {name}", steps)
+        if not added:
             try:
                 if bpy.ops.dyingstar.export_material() != {"FINISHED"}:
                     return {"CANCELLED"}
             except RuntimeError as error:
                 self.report({"ERROR"}, str(error).strip().splitlines()[-1].removeprefix("Error: "))
                 return {"CANCELLED"}
-        resource = "res://" + (folder / (name + ".tres")).resolve().relative_to(root.resolve()).as_posix()
         try:
             outcome = godot_bridge.show_in_turntable(root, resource)
         except godot_bridge.BridgeError as error:
@@ -783,6 +873,76 @@ class DYINGSTAR_OT_open_export_rules(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _start(operator, title: str, steps: list):
+    """Run steps with the progress bar; the operator ends at once, the steps go on in the background."""
+    try:
+        progress.run(title, steps)
+    except RuntimeError as error:
+        operator.report({"ERROR"}, str(error))
+        return {"CANCELLED"}
+    return {"FINISHED"}
+
+
+def _publish_step(object_name: str, index: int, material_name: str, failure: str):
+    """A step adding the material in slot index of the object to the library (Add to Library), without the library
+    rebuild: the caller rebuilds it once, in the background.
+
+    The step raises model_export.ExportError, naming what to complete, when the material cannot be added.
+    """
+    def step() -> str:
+        obj = bpy.data.objects[object_name]
+        kept = obj.active_material_index
+        obj.active_material_index = index
+        overrides = {"object": obj, "active_object": obj}
+        windows = bpy.context.window_manager.windows
+        if bpy.context.window is None and windows:
+            overrides["window"] = windows[0]  # a step run by a timer has no window of its own
+        try:
+            with bpy.context.temp_override(**overrides):
+                outcome = bpy.ops.dyingstar.export_material(rebuild_library=False)
+            reason = ""
+        except RuntimeError as error:
+            outcome, reason = {"CANCELLED"}, str(error).strip().splitlines()[-1].removeprefix("Error: ")
+        finally:
+            obj.active_material_index = kept
+        if outcome != {"FINISHED"}:
+            raise model_export.ExportError(
+                f"{material_name} {failure}" + (f" ({reason})" if reason else "")
+                + ": complete it in Material > Dying Star Library, then try again"
+            )
+        return f"{material_name} added to the library"
+
+    return step
+
+
+def _export_warnings(foreign: list[str]) -> list[str]:
+    """What to say of the materials exported with their images."""
+    unpublished = [name for name in foreign if name.startswith(model_export.LIBRARY_PREFIX)]
+    own = [name for name in foreign if name not in unpublished]
+    warnings = []
+    if own:
+        warnings.append("Exported with their images, not being library materials (mat_…): " + ", ".join(own) + ".")
+    if unpublished:
+        warnings.append("Not in the library yet, exported with their images: " + ", ".join(unpublished) + ".")
+    return warnings
+
+
+class DYINGSTAR_OT_refresh_asset_browser(bpy.types.Operator):
+    """Read the material library again in every open Asset Browser."""
+
+    bl_idname = "dyingstar.refresh_asset_browser"
+    bl_label = "Refresh Asset Browser"
+    bl_description = "Read the material library again in every open Asset Browser (Rebuild Library regenerates it)"
+    bl_options = {"REGISTER"}
+
+    def execute(self, context):
+        if library_builder.refresh_asset_browsers():
+            self.report({"INFO"}, "Asset Browser refreshed")
+        else:
+            self.report({"WARNING"}, "No Asset Browser is open: Open the Asset Browser shows the library")
+        return {"FINISHED"}
+
+
 def _report_export(operator, target, foreign: list[str]) -> None:
     """Say what was exported, and which materials did not come from the library."""
     operator.report({"INFO"}, f"Exported {target}")
@@ -809,6 +969,7 @@ CLASSES = (
     DYINGSTAR_OT_open_export_rules,
     DYINGSTAR_OT_send_material_to_review,
     DYINGSTAR_OT_preview_material_in_turntable,
+    DYINGSTAR_OT_refresh_asset_browser,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,
