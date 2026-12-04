@@ -9,16 +9,26 @@ from __future__ import annotations
 
 import bpy
 
-from . import tag_vocabulary
+from . import credit, tag_vocabulary
 
-# Mirrors the license enum of material.schema.json. Kept short on purpose:
-# a longer list invites choices nobody validated.
+# The project's materials are CC0: the one licence offered (material.schema.json still reads older ones).
 LICENSE_ITEMS = (
-    ("AGPL-3.0", "AGPL-3.0", "Same license as the project"),
-    ("CC0-1.0", "CC0-1.0", "Public domain dedication"),
-    ("CC-BY-4.0", "CC-BY-4.0", "Attribution required"),
-    ("CC-BY-SA-4.0", "CC-BY-SA-4.0", "Attribution, share alike"),
+    (credit.LICENSE, credit.LICENSE, "Public domain dedication: required for the project's materials"),
 )
+
+
+def _compose_author(self, context) -> None:
+    """Write the author line from the fields of its kind, as the credit window of the TurnTable does."""
+    if self.author_kind == credit.MEMBER:
+        filled = self.author_pseudo.strip() or self.author_discord_id.strip()
+        self.author = credit.member_line(self.author_pseudo, self.author_discord_id) if filled else ""
+    elif self.author_kind == credit.SOURCE:
+        filled = self.author_name.strip() or self.author_url.strip()
+        self.author = credit.source_line(self.author_site, self.author_name, self.author_url) if filled else ""
+
+
+def _sites(self, context, edit_text):
+    return [site for site in credit.SITES if edit_text.lower() in site.lower()]
 
 # The manifest's alpha modes, plus NONE for an opaque material. The ids are the
 # manifest's values upper-cased (scissor -> SCISSOR).
@@ -54,15 +64,39 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
         description="Human-readable name shown in the Asset Browser",
         default="",
     )
+    # The credit line written to the manifest, made from the fields below (credit.py).
     author: bpy.props.StringProperty(
         name="Author",
-        description="Who made this material",
+        description="Who made this material, as a credit line of the project",
         default="",
+    )
+    author_kind: bpy.props.EnumProperty(
+        name="Author", description="Who made it: a member of the DyingStar Discord, or a site the textures come from",
+        items=credit.KIND_ITEMS, default=credit.MEMBER, update=_compose_author,
+    )
+    author_pseudo: bpy.props.StringProperty(
+        name="Pseudo", description="The author's name on the DyingStar Discord", update=_compose_author,
+    )
+    author_discord_id: bpy.props.StringProperty(
+        name="Discord id",
+        description="The long number: Discord > Settings > Advanced > Developer Mode, then right click the name > "
+        "Copy User ID",
+        update=_compose_author,
+    )
+    author_site: bpy.props.StringProperty(
+        name="Site", description="Where the textures come from", default=credit.SITES[0], search=_sites,
+        update=_compose_author,
+    )
+    author_name: bpy.props.StringProperty(
+        name="Author", description="The author's name on that site", update=_compose_author,
+    )
+    author_url: bpy.props.StringProperty(
+        name="URL", description="The page of the work (https://…)", update=_compose_author,
     )
     license: bpy.props.EnumProperty(
         name="License",
         items=LICENSE_ITEMS,
-        default="AGPL-3.0",
+        default=credit.LICENSE,
     )
     notes: bpy.props.StringProperty(
         name="Notes",
@@ -119,6 +153,16 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
     # Set once the handler has pre-filled this material, so the artist's own
     # edits are never overwritten on the next selection change.
     auto_loaded: bpy.props.BoolProperty(default=False)
+
+    def set_author_line(self, line: str) -> None:
+        """Show a manifest's author line in the fields of its kind; a line in none of the forms, as it is."""
+        fields = credit.parse(line)
+        self.author_kind = fields["kind"]
+        if fields["kind"] == credit.MEMBER:
+            self.author_pseudo, self.author_discord_id = fields["pseudo"], fields["id"]
+        elif fields["kind"] == credit.SOURCE:
+            self.author_site, self.author_name, self.author_url = fields["site"], fields["author"], fields["url"]
+        self.author = line
 
     def tag_list(self) -> list[str]:
         return [entry.name for entry in self.tags]

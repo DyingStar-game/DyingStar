@@ -53,7 +53,7 @@ static func manifest_path(material_name: String) -> String:
 
 
 ## Library materials whose resource is missing or older than their material.json: published (Blender's
-## Export to Library, a pull) and not built since. Godot cannot assign them to a model until they are built.
+## Add to Library, a pull) and not built since. Godot cannot assign them to a model until they are built.
 static func unbuilt_materials() -> PackedStringArray:
 	var names := PackedStringArray()
 	var dir := DirAccess.open(Resolver.MATERIALS_DIR)

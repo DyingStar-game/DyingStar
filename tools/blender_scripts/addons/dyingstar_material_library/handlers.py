@@ -22,7 +22,7 @@ _running = False
 def _apply_manifest(metadata, manifest: dict) -> None:
     """Copy a manifest into the panel properties."""
     metadata.display_name = manifest.get("display_name", "")
-    metadata.author = manifest.get("author", "")
+    metadata.set_author_line(manifest.get("author", ""))
     metadata.notes = manifest.get("notes", "")
 
     license_value = manifest.get("license")

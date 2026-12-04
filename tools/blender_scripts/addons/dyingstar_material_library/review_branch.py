@@ -100,7 +100,7 @@ def prepare(root: Path, folder: Path, fetch: bool = True) -> Prepared:
         ReviewError: when the material is not complete, git is missing, or the repository refuses.
     """
     if not (folder / MANIFEST).is_file():
-        raise ReviewError(f"{folder.name} is not in the library: publish it with Export to Library first")
+        raise ReviewError(f"{folder.name} is not in the library: publish it with Add to Library first")
     missing = missing_from_godot(folder)
     if missing:
         raise ReviewError(

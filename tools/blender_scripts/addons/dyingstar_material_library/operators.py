@@ -11,6 +11,7 @@ import bpy
 
 from . import (  # noqa: E402
     bpy_loader,
+    credit,
     exporter,
     godot_bridge,
     library_builder,
@@ -156,7 +157,7 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
     """Write this material into the shared library."""
 
     bl_idname = "dyingstar.export_material"
-    bl_label = "Export to Library"
+    bl_label = "Add to Library"
     bl_description = "Copy the maps and write material.json into the library"
     bl_options = {"REGISTER"}
 
@@ -316,8 +317,9 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
         missing = []
         if not metadata.display_name.strip():
             missing.append("Display Name")
-        if not metadata.author.strip():
-            missing.append("Author")
+        trouble = credit.problem(metadata.author)
+        if trouble:
+            missing.append(trouble)
         if not metadata.tag_list():
             missing.append("at least one tag")
         return missing
@@ -389,7 +391,7 @@ class DYINGSTAR_OT_load_from_library(bpy.types.Operator):
 
         metadata = material.dyingstar
         metadata.display_name = manifest.get("display_name", "")
-        metadata.author = manifest.get("author", "")
+        metadata.set_author_line(manifest.get("author", ""))
         metadata.notes = manifest.get("notes", "")
 
         license_value = manifest.get("license")
@@ -500,7 +502,7 @@ class _StoresFirst:
             self.report({"INFO"}, f"Saved {stored}")
 
     def _publish_new_materials(self, context) -> None:
-        """Publish to the library the model's mat_… materials it does not hold yet, as Export to Library does.
+        """Publish to the library the model's mat_… materials it does not hold yet, as Add to Library does.
 
         The model is then exported without images, and Godot finds every one of
         its materials in the library: a texture is never shipped twice, in the
@@ -508,7 +510,7 @@ class _StoresFirst:
 
         Raises:
             model_export.ExportError: when one of them cannot be published (a field of its panel to fill in, maps
-                the library's rules refuse): what Export to Library reported says why.
+                the library's rules refuse): what Add to Library reported says why.
         """
         for obj, index, material in model_export.unpublished_materials(context.scene.objects):
             kept = obj.active_material_index
@@ -711,6 +713,54 @@ class DYINGSTAR_OT_send_material_to_review(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class DYINGSTAR_OT_preview_material_in_turntable(bpy.types.Operator):
+    """Show this library material in Godot's Asset TurnTable, on the preview bust."""
+
+    bl_idname = "dyingstar.preview_material_in_turntable"
+    bl_label = "Preview in TurnTable"
+    bl_description = (
+        "Show this material in the TurnTable tab of the Godot editor, on the commemorative bust (rounded forms and "
+        "sharp edges). A material not in the library yet is added to it first"
+    )
+    bl_options = {"REGISTER"}
+
+    material_name: bpy.props.StringProperty(
+        name="Material", description="The library material to show; the active one when empty",
+        options={"SKIP_SAVE"},
+    )
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.materials_dir() is not None
+
+    def execute(self, context):
+        name = self.material_name or _material_named_in(context)
+        if not name:
+            self.report({"ERROR"}, "Select an object with a library material, or the material in the Asset Browser")
+            return {"CANCELLED"}
+        library, root = preferences.materials_dir(), preferences.resolve_root()
+        folder = library / name
+        if not (folder / "material.json").is_file():
+            material = _editable_material(context)
+            if material is None or material.name != name:
+                self.report({"ERROR"}, f"{name} is not in the library: Add to Library first")
+                return {"CANCELLED"}
+            try:
+                if bpy.ops.dyingstar.export_material() != {"FINISHED"}:
+                    return {"CANCELLED"}
+            except RuntimeError as error:
+                self.report({"ERROR"}, str(error).strip().splitlines()[-1].removeprefix("Error: "))
+                return {"CANCELLED"}
+        resource = "res://" + (folder / (name + ".tres")).resolve().relative_to(root.resolve()).as_posix()
+        try:
+            outcome = godot_bridge.show_in_turntable(root, resource)
+        except godot_bridge.BridgeError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        self.report({"INFO"}, outcome)
+        return {"FINISHED"}
+
+
 def _material_named_in(context) -> str:
     """The library material the context points at: an asset picked in the Asset Browser, else the active one."""
     asset = getattr(context, "asset", None)
@@ -748,7 +798,7 @@ def _report_export(operator, target, foreign: list[str]) -> None:
             operator.report(
                 {"WARNING"},
                 "Not in the library yet, exported with their images: " + ", ".join(unpublished)
-                + ". Publish them with Export to Library, then export the model again.",
+                + ". Publish them with Add to Library, then export the model again.",
             )
 
 
@@ -758,6 +808,7 @@ CLASSES = (
     DYINGSTAR_OT_export_with_preset,
     DYINGSTAR_OT_open_export_rules,
     DYINGSTAR_OT_send_material_to_review,
+    DYINGSTAR_OT_preview_material_in_turntable,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,

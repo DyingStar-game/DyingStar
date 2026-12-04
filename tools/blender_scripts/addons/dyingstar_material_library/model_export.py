@@ -240,7 +240,7 @@ def store(filepath: str) -> Path:
 
 
 def is_published(material, library: Path | None = None) -> bool:
-    """Whether the library holds the material: its folder has a material.json (Export to Library writes it)."""
+    """Whether the library holds the material: its folder has a material.json (Add to Library writes it)."""
     library = library if library is not None else preferences.materials_dir()
     return library is not None and (library / material.name / "material.json").is_file()
 
@@ -263,7 +263,7 @@ def foreign_materials(objects, library: Path | None = None) -> list[str]:
     """The names of the materials on objects that Godot will not find in the library, sorted.
 
     A material not named mat_…, and one named so that was never published:
-    its folder under library holds no material.json (Export to Library writes
+    its folder under library holds no material.json (Add to Library writes
     it). Godot finds neither, so their images must travel with the model.
     library defaults to the repository's material library.
     """
@@ -284,7 +284,7 @@ def export(context) -> tuple[Path, list[str]]:
 
     Returns the file written and the materials Godot will not find in the
     library (their images were exported with the model): not named mat_…, or
-    named so and never published with Export to Library.
+    named so and never published with Add to Library.
 
     Raises:
         ExportError: when the file has no place in the game or the export fails.

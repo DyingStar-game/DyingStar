@@ -4,7 +4,7 @@ Publishes a Blender material into the shared PBR library of the game:
 `assets/_universe/_shared/materials/<material id>/`.
 
 The panel is in **Properties > Material > Dying Star Library**. **Detect Maps**
-shows what the export will pick up, and every warning; **Export to Library**
+shows what the export will pick up, and every warning; **Add to Library**
 writes the files. Check the *Detected maps* box before exporting: a map that is
 not listed there is not published.
 
@@ -21,7 +21,8 @@ material:
 | **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **DyingStar Visual Settings** | A switch: Blender shows the frame as the game does (AgX tone mapping, the game's exposure, its vertical field of view on the 3D views and the scene camera), lit by the sky and sun of the Asset TurnTable's game lighting (Godot leaves them in `.godot/dyingstar/game_light/` each time that lighting changes, and Blender follows within a second), with a yellow banner at the top of each 3D view while it is on. Switched off, your own settings come back. The numbers are read from the game (`scenes/common/game_look.gd`, `SettingsManager.DEFAULT_FOV` or the player camera); the contrast and saturation the game adds after AgX do not cross over. |
 | **Viewport: EEVEE / Cycles** | The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE in Material Preview (quick, close to Godot), or Cycles in the Rendered view (path traced, slower). Kept with the file; the banner names it. |
-| **Send to Review…** | Also a right click on a material in the Asset Browser, and a button under *Export to Library*. Prepares a git branch `materials/<name>` from the latest `develop`, holding that material's library folder alone (its manifest, maps, preview, and the `.tres` and `.import` files Godot made of them), without touching your working copy, index or branch. Push it and open the pull request with your own tool: the push command and the pull request page are copied to the clipboard. Refused while Godot has not built the material: open the project in Godot, which builds it on its own. |
+| **Send to Review…** | Also a right click on a material in the Asset Browser, and a button under *Add to Library*. Prepares a git branch `materials/<name>` from the latest `develop`, holding that material's library folder alone (its manifest, maps, preview, and the `.tres` and `.import` files Godot made of them), without touching your working copy, index or branch. Push it and open the pull request with your own tool: the push command and the pull request page are copied to the clipboard. Refused while Godot has not built the material: open the project in Godot, which builds it on its own. |
+| **Preview in TurnTable** | Also a right click on a material in the Asset Browser, and a button under *Send to Review…*. Shows the material in the TurnTable tab of the Godot editor, on the commemorative bust; a material not in the library yet is added to it first, and Godot builds it before showing it. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 

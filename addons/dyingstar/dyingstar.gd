@@ -240,7 +240,9 @@ func _open_exported_in_turntable(path: String) -> void:
 			await get_tree().process_frame
 	# The scan may end before the file Blender just wrote is imported again: imported now, or the TurnTable would
 	# miss a new model, or show the previous export of one it knew.
-	if not ResourceLoader.exists(path) or _import_is_older(path):
+	# A material is a resource of the project, not an imported file: built above if new, never reimported.
+	var imported := path.get_extension().to_lower() not in ["tres", "res", "material"]
+	if imported and (not ResourceLoader.exists(path) or _import_is_older(path)):
 		files.update_file(path)
 		files.reimport_files(PackedStringArray([path]))
 	if not ResourceLoader.exists(path):
@@ -265,7 +267,7 @@ func _on_project_files_changed() -> void:
 	build_new_materials.call_deferred()
 
 
-## Build the library materials published since their resource was last written (Blender's Export to Library,
+## Build the library materials published since their resource was last written (Blender's Add to Library,
 ## a pull) and relink the models that use them: what "DyingStar > Rebuild shared materials" does, on its own,
 ## once per material.json. Returns whether a build ran.
 func build_new_materials() -> bool:

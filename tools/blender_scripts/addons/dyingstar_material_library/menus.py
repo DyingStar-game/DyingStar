@@ -48,6 +48,7 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.pack_orm")
         layout.operator("dyingstar.load_material_from_library")
         layout.operator("dyingstar.export_material")
+        layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
         layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
         layout.operator("dyingstar.rebuild_library")
 
@@ -62,11 +63,14 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
 
 
 def _draw_in_asset_context_menu(self, context) -> None:
-    """Right click on a material of the Asset Browser: send it to review."""
+    """Right click on a material of the Asset Browser: preview it in the TurnTable, send it to review."""
     asset = getattr(context, "asset", None)
     if asset is None or getattr(asset, "id_type", "") != "MATERIAL":
         return
     self.layout.separator()
+    preview = self.layout.operator("dyingstar.preview_material_in_turntable", text="Preview in TurnTable (Dying Star)",
+                                   icon="VIEW_CAMERA")
+    preview.material_name = asset.name
     item = self.layout.operator("dyingstar.send_material_to_review", text="Send to Review (Dying Star)…",
                                 icon="EXPORT")
     item.material_name = asset.name

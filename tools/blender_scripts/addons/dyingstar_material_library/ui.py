@@ -18,6 +18,7 @@ import bpy
 
 from . import (
     bpy_loader,
+    credit,
     exporter,
     map_extractor,
     orm_packer,
@@ -215,11 +216,32 @@ class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
 
         column = self.layout.column(align=True)
         column.prop(metadata, "display_name")
-        column.prop(metadata, "author")
-        column.prop(metadata, "license")
         column.prop(metadata, "notes")
+        self._draw_author(self.layout, metadata)
 
         self._draw_tags(self.layout, metadata)
+
+    @staticmethod
+    def _draw_author(layout, metadata) -> None:
+        """Who made it, in the credit forms of the project (the TurnTable's credit window), and its licence."""
+        box = layout.box()
+        box.prop(metadata, "author_kind")
+        column = box.column(align=True)
+        if metadata.author_kind == credit.MEMBER:
+            column.prop(metadata, "author_pseudo")
+            column.prop(metadata, "author_discord_id")
+        elif metadata.author_kind == credit.SOURCE:
+            column.prop(metadata, "author_site")
+            column.prop(metadata, "author_name")
+            column.prop(metadata, "author_url")
+        else:
+            column.prop(metadata, "author", text="Line")
+        trouble = credit.problem(metadata.author)
+        if metadata.author and not trouble:
+            box.label(text=metadata.author, icon="CHECKMARK")
+        elif metadata.author:
+            box.label(text=trouble, icon="ERROR")
+        box.label(text=f"License: {credit.LICENSE} (required for the project's materials)", icon="INFO")
 
     @staticmethod
     def _draw_tags(layout, metadata) -> None:
@@ -257,6 +279,7 @@ class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
         layout = self.layout
         layout.operator("dyingstar.export_material", icon="EXPORT")
         layout.operator("dyingstar.send_material_to_review", icon="URL")
+        layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 
 
 class DYINGSTAR_PT_material_maps(_MaterialSubPanel, bpy.types.Panel):

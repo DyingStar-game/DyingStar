@@ -167,6 +167,21 @@ class TestPairing(unittest.TestCase):
         self.assertEqual(credits[0].asset, "mat_rock")
         self.assertEqual(credits[0].url, "https://polyhaven.com/a/rock")
 
+    def test_material_author_written_as_a_credit_line(self) -> None:
+        # The Blender add-on writes the author in the forms of the credit files.
+        self._write("assets/mat_a/material.json", json.dumps(
+            {"author": "Discord - Kankan - 123456789012345678", "license": "CC0-1.0"}))
+        self._write("assets/mat_b/material.json", json.dumps(
+            {"author": "ambientCG - Lennart - https://ambientcg.com/a/Metal029 - CC0 1.0", "license": "CC0-1.0"}))
+        credits, errors = self._collect()
+        self.assertEqual(errors, [])
+        by_asset = {credit.asset: credit for credit in credits}
+        self.assertEqual((by_asset["mat_a"].source, by_asset["mat_a"].author, by_asset["mat_a"].id),
+                         ("Discord", "Kankan", "123456789012345678"))
+        self.assertEqual((by_asset["mat_b"].source, by_asset["mat_b"].author, by_asset["mat_b"].url),
+                         ("ambientCG", "Lennart", "https://ambientcg.com/a/Metal029"))
+        self.assertEqual(by_asset["mat_b"].license, "CC0-1.0", "the manifest's licence")
+
 
 class TestNewModelsAndTextures(unittest.TestCase):
     """--new-since: a model or texture added on the branch needs a credit; what was there before does not."""
