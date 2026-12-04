@@ -904,10 +904,13 @@ def main():
     # Send to Review has something to send only for a folder that differs from the repository's commit.
     review.forget_states()
     assert review.changed_files(project, folder), "changed since the commit: something to send"
+    library_dir = pathlib.Path(_export.materials_dir)
+    assert sent in review.unshared_materials(project, library_dir), "listed under To Send to Review"
     git("add", "-A")
     git("commit", "-q", "-m", "shared")
     review.forget_states()
     assert review.changed_files(project, folder) == [], "committed as it is: nothing to send"
+    assert sent not in review.unshared_materials(project, library_dir), "and no longer listed"
 
     # 22. Long actions run in steps (progress.py); without a window they run at once, waits included. Send to Review
     # asks Godot to build a material only when it is not built yet.

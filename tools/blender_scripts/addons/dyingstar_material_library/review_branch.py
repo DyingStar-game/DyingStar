@@ -101,6 +101,34 @@ def changed_files(root: Path, folder: Path) -> list[str] | None:
     return files
 
 
+def unshared_materials(root: Path, library: Path) -> list[str] | None:
+    """The library materials whose folder differs from the repository's commit (added and never sent, or changed),
+    by name, sorted; None when git cannot say. One git call for the whole library, kept a few seconds."""
+    import time
+
+    key = "library:" + str(library)
+    now = time.monotonic()
+    kept = _states.get(key)
+    if kept is not None and now - kept[0] < _STATE_SECONDS:
+        return kept[1]
+    try:
+        relative = library.resolve().relative_to(root.resolve()).as_posix()
+        output = _git(root, "status", "--porcelain", "--untracked-files=all", "--", relative)
+        names = set()
+        for line in output.splitlines():
+            path = line[2:].strip().strip('"')
+            if not path.startswith(relative + "/"):
+                continue
+            folder = path[len(relative) + 1:].split("/", 1)[0]
+            if folder.startswith("mat_") and (library / folder / MANIFEST).is_file():
+                names.add(folder)
+        found = sorted(names)
+    except (ReviewError, ValueError):
+        found = None
+    _states[key] = (now, found)
+    return found
+
+
 def forget_states() -> None:
     """Ask git again at the next draw (after a publish or a branch made)."""
     _states.clear()

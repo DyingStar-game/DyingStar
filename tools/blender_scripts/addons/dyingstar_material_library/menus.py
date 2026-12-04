@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bpy
 
-from . import library_state, preferences, ui, visual_settings
+from . import library_state, preferences, review_branch, ui, visual_settings
 
 # Blender's own row of menus (File, Edit, Render, Window, Help). Named rather
 # than imported, as in ui.py: a Blender without it must still enable the add-on.
@@ -41,6 +41,29 @@ class DYINGSTAR_MT_library_changes(bpy.types.Menu):
             item.material_name = material.name
 
 
+def _unshared() -> list:
+    root, library = preferences.resolve_root(), preferences.materials_dir()
+    if root is None or library is None:
+        return []
+    return review_branch.unshared_materials(root, library) or []
+
+
+class DYINGSTAR_MT_to_send(bpy.types.Menu):
+    """The library materials added or changed and not shared with the team yet: to send to review."""
+
+    bl_idname = "DYINGSTAR_MT_to_send"
+    bl_label = "To Send to Review"
+
+    def draw(self, context) -> None:
+        names = _unshared()
+        if not names:
+            self.layout.label(text="Every library material is shared", icon="CHECKMARK")
+            return
+        for name in names:
+            item = self.layout.operator("dyingstar.send_material_to_review", text=name, icon="URL")
+            item.material_name = name
+
+
 class DYINGSTAR_MT_main(bpy.types.Menu):
     bl_idname = "DYINGSTAR_MT_main"
     bl_label = "Dying Star"
@@ -62,7 +85,6 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.open_asset_browser", icon="ASSET_MANAGER")
         layout.operator("dyingstar.detect_material_maps")
         layout.operator("dyingstar.pack_orm")
-        layout.operator("dyingstar.load_material_from_library")
         obj = context.object
         material = obj.active_material if obj is not None else None
         row = layout.row()
@@ -73,6 +95,9 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         changed = len(library_state.changed_materials())
         layout.menu(DYINGSTAR_MT_library_changes.bl_idname, text=f"Library Changes ({changed})",
                     icon="ERROR" if changed else "CHECKMARK")
+        to_send = len(_unshared())
+        layout.menu(DYINGSTAR_MT_to_send.bl_idname, text=f"To Send to Review ({to_send})",
+                    icon="URL" if to_send else "CHECKMARK")
         layout.operator("dyingstar.refresh_asset_browser", icon="FILE_REFRESH")
         layout.operator("dyingstar.rebuild_library")
 
@@ -106,7 +131,7 @@ def _draw_in_top_bar(self, context) -> None:
     self.layout.menu(DYINGSTAR_MT_main.bl_idname, icon=_ICON)
 
 
-CLASSES = (DYINGSTAR_MT_library_changes, DYINGSTAR_MT_main)
+CLASSES = (DYINGSTAR_MT_library_changes, DYINGSTAR_MT_to_send, DYINGSTAR_MT_main)
 
 
 def register() -> None:
