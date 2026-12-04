@@ -6586,32 +6586,43 @@ const BIOME_UNBAKED := ["display_name", "description", "category", "surface_fami
 ## a biome was added or tuned (PlanetTerrain's cache key, "_bm"). "" without any biome.
 func biome_signature() -> String:
 	_auto_load_all_biomes()
-	var biomes: Array = []
 	_all_biomes_mutex.lock()
-	biomes.append_array(_all_biomes)
+	# The shared biomes' part once a session: walking ~80 property lists cost 27-42 ms of each body's
+	# creation (pl:cache_key, 2026-12-04). They are loaded once a session too (_auto_load_all_biomes).
+	if _shared_biome_parts.is_empty():
+		for bd: BiomeDefinition in _all_biomes:
+			if bd != null:
+				_shared_biome_parts.append(_biome_part(bd))
+	var parts := _shared_biome_parts.duplicate()
 	_all_biomes_mutex.unlock()
-	biomes.append_array(biome_definitions)
-	var parts := PackedStringArray()
-	for bd: BiomeDefinition in biomes:
-		if bd == null:
-			continue
-		var fields := PackedStringArray()
-		for prop: Dictionary in bd.get_property_list():
-			var usage := int(prop["usage"])
-			var name := str(prop["name"])
-			if usage & PROPERTY_USAGE_SCRIPT_VARIABLE == 0 or usage & PROPERTY_USAGE_STORAGE == 0 \
-					or BIOME_UNBAKED.has(name):
-				continue
-			var value: Variant = bd.get(name)
-			if value is Resource:
-				var res := value as Resource
-				value = res.resource_path if res.resource_path != "" else "<%s>" % res.get_class()
-			fields.append("%s=%s" % [name, str(value)])
-		parts.append(" ".join(fields))
+	for bd: BiomeDefinition in biome_definitions:
+		if bd != null:
+			parts.append(_biome_part(bd))
 	if parts.is_empty():
 		return ""
 	parts.sort()
 	return "\n".join(parts).md5_text().substr(0, 12)
+
+
+## The shared biomes' parts of [method biome_signature], made once a session.
+static var _shared_biome_parts := PackedStringArray()
+
+
+## One biome's part of [method biome_signature]: its exported properties but BIOME_UNBAKED, a resource by its path.
+static func _biome_part(bd: BiomeDefinition) -> String:
+	var fields := PackedStringArray()
+	for prop: Dictionary in bd.get_property_list():
+		var usage := int(prop["usage"])
+		var name := str(prop["name"])
+		if usage & PROPERTY_USAGE_SCRIPT_VARIABLE == 0 or usage & PROPERTY_USAGE_STORAGE == 0 \
+				or BIOME_UNBAKED.has(name):
+			continue
+		var value: Variant = bd.get(name)
+		if value is Resource:
+			var res := value as Resource
+			value = res.resource_path if res.resource_path != "" else "<%s>" % res.get_class()
+		fields.append("%s=%s" % [name, str(value)])
+	return " ".join(fields)
 
 
 func _build_biome_cache() -> void:
