@@ -1672,6 +1672,14 @@ func modifier_max_nside_for(kind: int) -> int:
 ## DECODE OUTSIDE IT (decoding is the expensive part and decode_tile() is pure),
 ## then re-check and insert — another worker thread may have decoded the same
 ## tile meanwhile.
+## Is the modifier-pack tile (nside, ipix) decoded already (get_chunk_modifiers answers at once)? From any thread.
+func has_decoded_modifier_tile(nside: int, ipix: int) -> bool:
+	_modifier_mutex.lock()
+	var hit := _modifier_tiles.has("mp_n%d_p%d" % [nside, ipix])
+	_modifier_mutex.unlock()
+	return hit
+
+
 func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	var pack = _ensure_modifier_pack()
 	if pack == null:
@@ -4280,9 +4288,9 @@ func _open_line_bake(pack: ModifierPack) -> void:
 	_grade_bake_doc = doc
 	var merged := 0
 	if not pack.is_streamed():
-		for r: int in pack.get_tile_ipix(LineBake.REGION_NSIDE):
-			_merge_line_region(r)
-			merged += 1
+		var all_regions: Array = Array(pack.get_tile_ipix(LineBake.REGION_NSIDE))
+		_merge_line_regions(all_regions)
+		merged = all_regions.size()
 	print("[PlanetData] line bake of '%s' by region: %d line(s), %d crossing(s), %s — %d ms"
 			% [planet_name, lines.size(), LineBake.star_spans(head).size(),
 			"streamed per region" if pack.is_streamed() else "%d region(s) merged" % merged,
@@ -4314,6 +4322,7 @@ func line_regions_ready(hp_nside: int, hp_ipix: int) -> bool:
 			wanted.append(nb)
 	var main := OS.get_thread_caller_id() == OS.get_main_thread_id()
 	var ready := true
+	var to_merge: Array = []
 	for r: int in wanted:
 		if _line_regions_done.has(r):
 			continue
@@ -4323,32 +4332,54 @@ func line_regions_ready(hp_nside: int, hp_ipix: int) -> bool:
 				_line_regions_done[r] = true
 			continue
 		if st == ModifierPack.TILE_READY and main:
-			_merge_line_region(r)
+			to_merge.append(r)
 			continue
 		ready = false
+	if not to_merge.is_empty():
+		_merge_line_regions(to_merge)
 	return ready
 
 
-## Merge region [param r] of the regional bake: the exact knots of its lines (each line then
-## re-registered when it came from the bake), and its crossings with their deck plans. Before the
+## Merge the regions [param rs] of the regional bake: the exact knots of their lines (each line then
+## re-registered when it came from the bake), and their crossings with their deck plans. Before the
 ## warm-up it only feeds the bake document the warm-up reads. Main thread.
-func _merge_line_region(r: int) -> void:
-	if _line_regions_done.has(r) or _line_pack == null:
-		return
-	_line_regions_done[r] = true
-	var payload := LineBake.decode(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
-	if payload.is_empty():
+##
+## All at once: a line's profile is rebuilt whole from its parts (merged_profile, the 42 000 km ring railway
+## among them), and region by region it was rebuilt up to nine times for one chunk (its region and its eight
+## neighbours) -- 30-200 ms of a world entry's admission per n16 chunk (2026-12-04).
+func _merge_line_regions(rs: Array) -> void:
+	if _line_pack == null:
 		return
 	var head_lines: Dictionary = _line_header.get("lines", {})
 	var doc_lines: Dictionary = _grade_bake_doc.get("lines", {})
-	var lines_in: Dictionary = payload.get("lines", {})
+	# feature_id → the knot stretches received, and their along-range
+	var received := {}
+	var ranges := {}
+	var payloads: Array = []
+	for r: int in rs:
+		if _line_regions_done.has(r):
+			continue
+		_line_regions_done[r] = true
+		var payload := LineBake.decode(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
+		if payload.is_empty():
+			continue
+		payloads.append(payload)
+		var lines_in: Dictionary = payload.get("lines", {})
+		for fid: Variant in lines_in:
+			var f := int(fid)
+			if not head_lines.has(f):
+				continue
+			(received.get_or_add(f, []) as Array).append_array(lines_in[fid] as Array)
+			var rng: Vector2 = ranges.get(f, Vector2(INF, -INF))
+			for p: Array in lines_in[fid]:
+				var ka: PackedFloat64Array = p[1]
+				if not ka.is_empty():
+					rng = Vector2(minf(rng.x, ka[0]), maxf(rng.y, ka[ka.size() - 1]))
+			ranges[f] = rng
 	# feature_id → [merged profile, along-range of the knots just received]
 	var refined := {}
-	for fid: Variant in lines_in:
-		var f := int(fid)
-		if not head_lines.has(f):
-			continue
-		var parts := LineBake.coalesce((_line_parts.get(f, []) as Array) + (lines_in[fid] as Array))
+	for f: int in received:
+		var parts := LineBake.coalesce((_line_parts.get(f, []) as Array) + (received[f] as Array))
 		_line_parts[f] = parts
 		var prof := LineBake.merged_profile(head_lines[f], _line_segments[f], parts)
 		var entry: Dictionary = doc_lines.get(f, {})
@@ -4356,15 +4387,11 @@ func _merge_line_region(r: int) -> void:
 			# _grade_baked holds these very entries (or a shallow copy of their table).
 			entry["profile"] = prof
 		if _line_from_bake.has(f):
-			var rng := Vector2(INF, -INF)
-			for p: Array in lines_in[fid]:
-				var ka: PackedFloat64Array = p[1]
-				if not ka.is_empty():
-					rng = Vector2(minf(rng.x, ka[0]), maxf(rng.y, ka[ka.size() - 1]))
-			refined[f] = [prof, rng]
+			refined[f] = [prof, ranges[f]]
 	if not refined.is_empty():
 		_grade_refine(refined)
-	_merge_line_crossings(payload)
+	for payload: Dictionary in payloads:
+		_merge_line_crossings(payload)
 
 
 ## The crossings of a region payload, the ones not taken yet.

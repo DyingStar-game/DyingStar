@@ -98,6 +98,11 @@ const SPEED_LOD_HOLD_MS := 2000
 ## 4 Hz update under 6 ms, it admitted ~175 chunks/s (~115 us each), so ground already in the disk cache
 ## took 5-6 s to come back after a move, each read then taking only ~60 ms (2026-11-05).
 const ADMIT_BUDGET_MS := 1.5
+## A slow frame raises the admission and assembly budgets in proportion (frame time / 16.7 ms), up to this many
+## times: they are a frame's, and at the 2-11 fps of a world entry (buildings and props arriving) the 486 chunks
+## of the ground, all in the disk cache, waited 6-14 s in admission behind 1.5 ms of it a frame (2026-12-04).
+## Spending the same share of a long frame changes nothing at 60 fps.
+const SLOW_FRAME_BUDGET_MAX_SCALE := 4.0
 ## Chunks read or read and waiting for assembly at once, beyond which admission waits: what it admits
 ## faster than the assembly takes would only pile up, and go stale there if the camera moves on.
 const ADMIT_MAX_UNASSEMBLED := 96
@@ -418,6 +423,12 @@ var _stat_cache_stand_in: int = 0
 var _stat_cache_ground_moved: int = 0
 ## Chronométrage voulu -> affiché de chaque chunk (client, debug_perf ou --perf) ; null éteint.
 var _arrival: ChunkArrival = null
+## How long the last frame took (ms), and when this one began (us): see _frame_budget_ms.
+var _last_frame_ms := 16.7
+var _frame_start_us := 0
+## The modifier-pack tiles a cached chunk's assembly reads (its volcanoes, its caves' zones), decoded on a worker
+## while the file is read: "mp_n<nside>_p<ipix>" → task id (_warm_modifier_tile).
+var _modifier_warm_tasks: Dictionary = {}
 ## Overflow queue when max_mesh_tasks is reached.
 var _mesh_task_backlog: Array[Dictionary] = []
 ## The keys in _mesh_task_backlog, for a duplicate test that does not walk it. It used to be scanned
@@ -2395,6 +2406,9 @@ func _join_worker_tasks() -> void:
 			if task_id >= 0:
 				join_task(task_id)
 		tasks.clear()
+	for id: int in _modifier_warm_tasks.values():
+		join_task(id)
+	_modifier_warm_tasks.clear()
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 
@@ -2481,8 +2495,13 @@ func _physics_process(_delta: float) -> void:
 	# Timed by ClientPerf (client.ini debug_perf): the heartbeat's hitch lines
 	# then say whether a long frame sat in the assembly of finished meshes
 	# (main-thread node creation + cache write) or in the LOD update below.
+	var _now_us := Time.get_ticks_usec()
+	if _frame_start_us > 0:
+		_last_frame_ms = (_now_us - _frame_start_us) / 1000.0
+	_frame_start_us = _now_us
 	var _tk := _perf_begin()
 	_poll_pending_recipes()
+	_collect_modifier_warm_tasks()
 	var _tkc := _perf_begin()
 	_poll_cache_loads()
 	_perf_end("asm:cache_poll", _tkc)
@@ -4826,9 +4845,11 @@ func _desired_all_active() -> bool:
 ## a frame always hands over at least one, so a long queue does drain, and none while ADMIT_MAX_UNASSEMBLED are
 ## between read and assembly. An entry is looked at again here: what it was queued for may have been served
 ## since, or no longer be wanted.
-func _admit_pending(budget_ms: float = ADMIT_BUDGET_MS) -> void:
+func _admit_pending(budget_ms: float = -1.0) -> void:
 	if _admit_queue.is_empty():
 		return
+	if budget_ms < 0.0:
+		budget_ms = _frame_budget_ms(ADMIT_BUDGET_MS)
 	var budget_us := budget_ms * 1000.0
 	var t0 := Time.get_ticks_usec()
 	var done := 0
@@ -5368,10 +5389,12 @@ func _arrival_miss_kind(info: Dictionary) -> String:
 	for other in STITCH_MASKS:
 		if other != st and _chunk_cache.has_mesh(info.key, lod, other):
 			return "autre_stitch"
+	# The other LODs at the common masks only: all 16 of each made a miss cost ~3 ms of admission (96 file tests)
+	# on a cold cache, 2026-12-04.
 	for other_lod in 5:
 		if other_lod == lod:
 			continue
-		for other in STITCH_MASKS:
+		for other in [0, st]:
 			if _chunk_cache.has_mesh(info.key, other_lod, other):
 				return "autre_lod"
 	return "jamais_construit"
@@ -5467,6 +5490,7 @@ func _request_cache_load(info: Dictionary) -> bool:
 		ChunkArrival.route(info, "cache" if read_st == st else "cache:autre_stitch")
 		ChunkArrival.stamp(info, "read0")
 	_cache_loads[info.key] = {"info": info, "path": path}
+	_warm_modifier_tile(info)
 	return true
 
 
@@ -5834,6 +5858,40 @@ func _poll_mesh_tasks() -> void:
 	_drain_backlog()
 
 
+## [param base_ms], a budget for a 60 fps frame, for the frame that just took _last_frame_ms: the same share of
+## it, up to SLOW_FRAME_BUDGET_MAX_SCALE times [param base_ms].
+func _frame_budget_ms(base_ms: float) -> float:
+	return base_ms * clampf(_last_frame_ms / 16.7, 1.0, SLOW_FRAME_BUDGET_MAX_SCALE)
+
+
+## Decode on a worker the modifier-pack tile the assembly of [param info] will read (PlanetData.get_chunk_modifiers:
+## its volcanoes, the zones of its caves). A chunk read from the disk cache never went through a worker, and its
+## assembly decoded that tile on the main thread: asm:volcano ~1 ms a chunk over a world entry, 2026-12-04.
+func _warm_modifier_tile(info: Dictionary) -> void:
+	var nside := int(info.get("nside", 0))
+	var ip := int(info.get("ipix", -1))
+	if is_server or nside <= 0 or ip < 0 or planet_data == null or not planet_data.mountains_active():
+		return
+	while nside > planet_data.export_nside:
+		ip >>= 2
+		nside >>= 1
+	var key := "mp_n%d_p%d" % [nside, ip]
+	if _modifier_warm_tasks.has(key) or planet_data.has_decoded_modifier_tile(nside, ip):
+		return
+	var pd := planet_data
+	_modifier_warm_tasks[key] = PerfTasks.add_task("terrain:modifier_warm",
+			func() -> void: pd.get_chunk_modifiers(nside, ip), false, "modifier tile")
+
+
+## Release the finished _warm_modifier_tile tasks.
+func _collect_modifier_warm_tasks() -> void:
+	for key: String in _modifier_warm_tasks.keys():
+		var id: int = _modifier_warm_tasks[key]
+		if WorkerThreadPool.is_task_completed(id):
+			PerfTasks.wait(id, "planet_terrain")
+			_modifier_warm_tasks.erase(key)
+
+
 ## Assemble up to MAX_ASSEMBLE_PER_FRAME chunks from _assemble_queue per call.
 ## Assembly creates the MeshInstance3D, MultiMeshes, and point-biome nodes
 ## on the main thread — none of those can be created from worker threads.
@@ -5847,8 +5905,9 @@ func _process_assemble_queue() -> void:
 	var assembled := 0
 	var waiting_caves: Array[Dictionary] = []
 	var _batch_t0 := Time.get_ticks_usec()
+	var _budget_ms := _frame_budget_ms(ASSEMBLE_BUDGET_MS)
 	while assembled < MAX_ASSEMBLE_PER_FRAME and not _assemble_queue.is_empty():
-		if assembled > 0 and (Time.get_ticks_usec() - _batch_t0) / 1000.0 >= ASSEMBLE_BUDGET_MS:
+		if assembled > 0 and (Time.get_ticks_usec() - _batch_t0) / 1000.0 >= _budget_ms:
 			break
 		var item: Dictionary = _assemble_queue.pop_back()
 		var info: Dictionary = item.info
@@ -8079,7 +8138,10 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 			or not planet_data.mountains_active():
 		return
 	var keys: Array = []
-	for v in planet_data.volcanoes_owned_by(int(info.get("nside", 0)), int(info.get("ipix", -1))):
+	var _otk := _perf_begin()
+	var owned := planet_data.volcanoes_owned_by(int(info.get("nside", 0)), int(info.get("ipix", -1)))
+	_perf_end("vol:owned", _otk)
+	for v in owned:
 		var vol: VolcanoRelief.Volcano = v
 		if not VolcanoFeatures.wants_node(vol, VolcanoActivityProfile.for_planet(planet_data.planet_name)):
 			continue
