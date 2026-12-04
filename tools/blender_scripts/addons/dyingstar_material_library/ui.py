@@ -228,8 +228,11 @@ def _copy_of_library_material(name: str) -> str:
 
 
 def publish_label(material) -> str:
-    """The publishing button's name: Update in Library for a material the library holds, Add to Library else."""
-    return "Update in Library" if material is not None and library_state.in_library(material) else "Add to Library"
+    """The publishing button's name: Add to Library for a new material, Update in Library for a changed one, Up to
+    date in Library for one as the library has it."""
+    if material is None or not library_state.in_library(material):
+        return "Add to Library"
+    return "Up to date in Library" if library_state.state(material) == library_state.SAME else "Update in Library"
 
 
 class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
@@ -309,7 +312,10 @@ class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
         # neither writes to it.
         material = context.object.active_material
         if not is_linked(material):
-            layout.operator("dyingstar.export_material", text=publish_label(material), icon="EXPORT")
+            row = layout.row()
+            # Nothing to publish while the material is as the library has it: greyed, and saying so.
+            row.enabled = library_state.state(material) != library_state.SAME
+            row.operator("dyingstar.export_material", text=publish_label(material), icon="EXPORT")
         layout.operator("dyingstar.send_material_to_review", icon="URL")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 

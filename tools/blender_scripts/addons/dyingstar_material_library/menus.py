@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bpy
 
-from . import library_state, preferences, visual_settings
+from . import library_state, preferences, ui, visual_settings
 
 # Blender's own row of menus (File, Edit, Render, Window, Help). Named rather
 # than imported, as in ui.py: a Blender without it must still enable the add-on.
@@ -65,9 +65,9 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.load_material_from_library")
         obj = context.object
         material = obj.active_material if obj is not None else None
-        layout.operator("dyingstar.export_material",
-                        text="Update in Library" if material is not None and library_state.in_library(material)
-                        else "Add to Library")
+        row = layout.row()
+        row.enabled = material is None or material.library is not None or             library_state.state(material) != library_state.SAME
+        row.operator("dyingstar.export_material", text=ui.publish_label(material))
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
         layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
         changed = len(library_state.changed_materials())
