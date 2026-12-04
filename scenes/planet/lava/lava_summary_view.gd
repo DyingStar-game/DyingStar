@@ -5,6 +5,7 @@ extends RefCounted
 ## the grid and its ground come once from the prop (LavaSummary.encode_grid), the values every few seconds.
 
 const Summary = preload("res://scenes/planet/lava/lava_summary.gd")
+const Smoke = preload("res://scenes/planet/lava/lava_edge_smoke.gd")
 
 var width := 0
 var height := 0
@@ -28,6 +29,9 @@ var volume_q := PackedInt64Array()
 var wet_indices := PackedInt32Array()
 var active_indices := PackedInt32Array()
 var visual_dirty := PackedInt32Array()
+## LavaSummaryNative configured on this grid (Configure + ConfigureView, see [method use_native]), or null: the
+## GDScript path.
+var native: RefCounted = null
 var _neighbors := PackedInt32Array()
 
 
@@ -64,6 +68,51 @@ static func from_grid(bytes: PackedByteArray) -> RefCounted:
 		view._neighbors[i * 4 + 2] = i - view.width if z > 0 else -1
 		view._neighbors[i * 4 + 3] = i + view.width if z < view.height - 1 else -1
 	return view
+
+
+## Hands [param twin] (a LavaSummaryNative made on the main thread) this grid; a worker may call it.
+func use_native(twin: RefCounted) -> void:
+	twin.Configure(positions, bed)
+	twin.ConfigureView(width, height, geometry_mode == 1, _neighbors)
+	native = twin
+
+
+## A summary's whole client job, on a worker: [param bytes] applied to this view and packed into [param surface]'s
+## next textures (ViscousLavaSurface.prepare, [param interval_s] of flow). Returns the hot edges for the smoke
+## (LavaEdgeSmoke.edges_of: [points, heat]), or [] when the bytes are malformed. The C# twin does it in one call
+## (~5 ms instead of ~30 for 3 200 wet cells); its view and textures stay on its side, the same bytes come out
+## (test_native_rebuild_matches_the_gdscript_one). Without [param surface], the GDScript path.
+func rebuild(bytes: PackedByteArray, surface: RefCounted, interval_s: float) -> Array:
+	if native != null and surface != null:
+		var raw := Summary.inflate_summary(bytes, positions.size())
+		var out: Dictionary = {} if raw.is_empty() else native.Rebuild(raw, interval_s)
+		if out.is_empty():
+			return []
+		tick = int(out.tick)
+		wet_indices = out.wet_indices
+		active_indices = wet_indices
+		volume_q = out.volume
+		depth = out.depth
+		temperature = out.temperature  # age, opacity and velocity stay on the C# side: only the renderer reads them
+		surface.take_prepared(out.state, out.phase, float(out.maximum), self, interval_s)
+		return [out.edges, out.heat]
+	var fields := reconstruct(bytes)
+	if fields.is_empty():
+		return []
+	apply(fields)
+	if surface != null:
+		surface.prepare(self, interval_s, true)
+	return Smoke.edges_of(self)
+
+
+## Every cell's values from the summary [param bytes] (see LavaSummary.reconstruct), {} when malformed. The C#
+## twin keeps each cell's interpolation stencil while the seeds stay the same: ~430 ms of GDScript a summary
+## for 3 200 wet cells otherwise.
+func reconstruct(bytes: PackedByteArray) -> Dictionary:
+	if native == null:
+		return Summary.reconstruct(bytes, positions, bed)
+	var raw := Summary.inflate_summary(bytes, positions.size())
+	return {} if raw.is_empty() else native.Reconstruct(raw)
 
 
 ## Takes the values of [param fields] (LavaSummary.reconstruct). Every cell wet before or now is marked for

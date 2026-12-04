@@ -19,12 +19,24 @@ void vertex() {
 }
 void fragment() {
 	vec4 state = state_at(field_uv);
+	if (state.r < 0.003) { discard; }  // no lava: out before the phase and the fade are read
 	vec4 phase = phase_at(field_uv);
-	if (state.r < 0.003 || hash21(floor(UV * 8.0)) >= phase.b) { discard; }
+	float cover = lava_cover(UV, phase.b);
+	if (lava_dissolved(UV, cover)) { discard; }
 	vec3 albedo;
 	vec3 emission;
 	float roughness;
 	vec3 normal_map;
-	lava_appearance(UV, phase.rg, state.g, state.b, albedo, emission, roughness, normal_map);
-	ALBEDO = albedo; EMISSION = emission; ROUGHNESS = roughness; NORMAL_MAP = normal_map;
+	vec3 detail_normal;
+	float detail;
+	float view_m = length(VERTEX);
+	vec4 look = warped_state(UV, state, view_m);
+	vec2 velocity = detail_fade(view_m) > 0.0 ? flow_velocity(field_uv) : vec2(0.0);
+	lava_appearance(UV, phase.rg, look.g, look.b, view_m, velocity, TIME, albedo, emission, roughness, normal_map,
+		detail_normal, detail);
+	lava_weathered(UV, cover, look.g, albedo, roughness);
+	ALBEDO = albedo; EMISSION = emission; ROUGHNESS = roughness;
+	vec3 far_normal = godot_normal_map(normal_map, NORMAL, TANGENT, BINORMAL);
+	vec3 patch_x = (VIEW_MATRIX * MODEL_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz;
+	NORMAL = normalize(mix(far_normal, detail_view_normal(detail_normal, NORMAL, patch_x), detail));
 }

@@ -179,6 +179,19 @@ func encode(core) -> PackedByteArray:
 	return _deflate(raw)
 
 
+## True when the summaries [param a] and [param b] (of [method encode]) show the same lava, whatever their ticks:
+## a cooled deposit waiting for its fade encodes the same summary again and again.
+static func same_lava(a: PackedByteArray, b: PackedByteArray) -> bool:
+	var limit := HEADER + MAX_SIDE * MAX_SIDE * (1 + SEED_BYTES)
+	var raw_a := _inflate(a, limit)
+	var raw_b := _inflate(b, limit)
+	if raw_a.is_empty() or raw_a.size() != raw_b.size():
+		return false
+	raw_a.encode_u32(8, 0)
+	raw_b.encode_u32(8, 0)
+	return raw_a == raw_b
+
+
 static func _deflate(raw: PackedByteArray) -> PackedByteArray:
 	var out := PackedByteArray()
 	out.resize(4)
@@ -366,6 +379,12 @@ static func reconstruct(bytes: PackedByteArray, positions: PackedVector2Array, b
 	return out
 
 
+## The raw bytes (header, wet mask, seeds) of a summary for a field of [param count] cells, or empty when
+## malformed: what LavaSummaryNative.Reconstruct reads.
+static func inflate_summary(bytes: PackedByteArray, count: int) -> PackedByteArray:
+	return _inflate(bytes, HEADER + (count + 7) / 8 + count * SEED_BYTES)
+
+
 ## Squared crater distance between cells [param i] and [param j] on the polar grid: sectors apart in seed
 ## spacings, and rings apart.
 static func _crater_d2(i: int, j: int, width: int, step: int) -> float:
@@ -375,7 +394,8 @@ static func _crater_d2(i: int, j: int, width: int, step: int) -> float:
 
 
 ## Up to NEAREST crater seeds closest to cell [param i] (see [method _crater_d2]): its ring and the next ones,
-## further while too few are found.
+## further while too few are found. Ties go in the order found: the engine's sort is not stable past 16
+## elements, crater distances (whole sectors and rings) tie often, and LavaSummaryNative must pick the same.
 static func _nearest_in_crater(i: int, width: int, crater_rows: int, seed_cells: PackedInt32Array,
 		ring_bins: Dictionary, step: int) -> PackedInt32Array:
 	var ring := i / width
@@ -393,7 +413,8 @@ static func _nearest_in_crater(i: int, width: int, crater_rows: int, seed_cells:
 			break
 		reach += 1
 	var order := range(found.size())
-	order.sort_custom(func(a: int, b: int) -> bool: return dist[a] < dist[b])
+	# Nearest first, ties in the order found (a lambda: a bound static call costs 50 % more here).
+	order.sort_custom(func(a: int, b: int) -> bool: return dist[a] < dist[b] or (dist[a] == dist[b] and a < b))
 	var out := PackedInt32Array()
 	for k in mini(NEAREST, order.size()):
 		out.append(found[order[k]])
@@ -422,7 +443,8 @@ static func _nearest(p: Vector2, zone: int, seed_pos: PackedVector2Array, bins: 
 			settled = true
 		reach += 1
 	var order := range(found.size())
-	order.sort_custom(func(a: int, b: int) -> bool: return dist[a] < dist[b])
+	# Nearest first, ties in the order found (a lambda: a bound static call costs 50 % more here).
+	order.sort_custom(func(a: int, b: int) -> bool: return dist[a] < dist[b] or (dist[a] == dist[b] and a < b))
 	var out := PackedInt32Array()
 	for k in mini(NEAREST, order.size()):
 		out.append(found[order[k]])

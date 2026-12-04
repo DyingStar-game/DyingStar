@@ -35,6 +35,12 @@ var _display_removed := 0
 var _restart_requested := false
 var _comparisons := 0
 var _mismatches := 0
+## Render tests: --lava-camera=near|mid frames the flow's front at ~6 / ~25 m, --lava-detail=0..3 sets the
+## close look's detail_mode on every lava material just before the capture.
+var _camera_mode := ""
+var _detail_mode := -1
+var _refocused := false
+const CAMERA_DISTANCE := {"near": 6.0, "mid": 25.0}
 
 
 func _ready() -> void:
@@ -57,6 +63,10 @@ func _ready() -> void:
 			_duration_s = clampf(float(argument.trim_prefix("--lava-duration=")), 10.0, 604800.0)
 		elif argument.begins_with("--lava-fast-forward="):
 			_fast_forward_s = clampf(float(argument.trim_prefix("--lava-fast-forward=")), 0.0, 604800.0)
+		elif argument.begins_with("--lava-camera="):
+			_camera_mode = argument.trim_prefix("--lava-camera=")
+		elif argument.begins_with("--lava-detail="):
+			_detail_mode = int(argument.trim_prefix("--lava-detail="))
 	_select_current.call_deferred()
 
 
@@ -179,9 +189,15 @@ func _process(delta: float) -> void:
 	) % [
 		phase, int(age) / 60, int(age) % 60, _time_rate, "IDENTIQUES" if _mismatches == 0 else "DIVERGENCE",
 		"reprendre l'apport" if _source_paused else "couper l'apport", _display_injected / 1000.0, _display_removed / 1000.0]
-	if not _capture_file.is_empty() and _capture_clock >= 12.0 and not _captured:
+	# A close camera is placed once the flow has spread, then the terrain gets a few seconds to stream in.
+	if CAMERA_DISTANCE.has(_camera_mode) and _capture_clock >= 6.0 and not _refocused:
+		_refocused = true
+		focus_patch()
+	var capture_at := 16.0 if CAMERA_DISTANCE.has(_camera_mode) else 12.0
+	if not _capture_file.is_empty() and _capture_clock >= capture_at and not _captured:
 		_captured = true
 		set_process(false)
+		_set_detail_mode()
 		_capture()
 		return
 	if _accumulator >= 0.1:
@@ -223,9 +239,15 @@ func focus_patch() -> void:
 	var crater: float = _packet.crater_radius_m
 	var target := frame * Vector3(0, center_height + 30.0, 0)
 	var eye := frame * Vector3(crater * 4.5, center_height + crater * 4.0, crater * 4.5)
+	var clearance := 10.0
+	var close := _front_view(solver)
+	if not close.is_empty():
+		target = frame * (close.target as Vector3)
+		eye = frame * (close.eye as Vector3)
+		clearance = 2.0
 	var data: PlanetData = world.body.planet_data
 	var up := eye.normalized()
-	var ground_eye := data.radius + data.sample_height_for_direction(up) + 10.0
+	var ground_eye := data.radius + data.sample_height_for_direction(up) + clearance
 	if eye.length() < ground_eye:
 		eye = up * ground_eye
 	world._anchor = eye
@@ -239,6 +261,43 @@ func focus_patch() -> void:
 	player.call_deferred("server_teleport_to", world.body, player.position)
 	world.flight_speed = 100.0
 	player.camera.fov = 65.0
+
+
+## Patch-local eye and target looking down the flow at a deep wet cell on the flanks (70th percentile of the
+## wet cells' rings), for --lava-camera. Empty without a camera mode or wet cells.
+func _front_view(solver) -> Dictionary:
+	if not CAMERA_DISTANCE.has(_camera_mode):
+		return {}
+	var cells: Array = []
+	for i in solver.wet_indices:
+		if solver.depth[i] > 0.3:
+			cells.append(i)
+	if cells.is_empty():
+		return {}
+	cells.sort_custom(func(a: int, b: int) -> bool: return a / solver.width < b / solver.width)
+	var cell: int = cells[int(cells.size() * 0.7)]
+	var x: int = cell % solver.width
+	var z: int = cell / solver.width
+	var point := Vector2(x, z) * solver.cell_m
+	var outward := Vector3(0, 0, 1)
+	if solver.geometry_mode == 1:
+		var angle := (x + 0.5) * TAU / solver.width
+		outward = Vector3(cos(angle), 0.0, sin(angle))
+		point = Vector2(outward.x, outward.z) * solver.radial_centres[z]
+	var distance: float = CAMERA_DISTANCE[_camera_mode]
+	var spot := Vector3(point.x, solver.bed[cell] + solver.depth[cell], point.y)
+	var side := outward.cross(Vector3.UP)
+	return {"target": spot + outward * distance * 0.4,
+		"eye": spot - outward * distance * 0.7 + side * distance * 0.3 + Vector3.UP * distance * 0.55}
+
+
+func _set_detail_mode() -> void:
+	if _detail_mode < 0:
+		return
+	for entry in _replica.patches.values():
+		for material in [entry.overlay, entry.mesh.material_override if entry.mesh else null]:
+			if material is ShaderMaterial:
+				material.set_shader_parameter("detail_mode", _detail_mode)
 
 
 func _start_preview() -> void:

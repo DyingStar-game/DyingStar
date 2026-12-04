@@ -122,6 +122,77 @@ func test_plan_scales_with_strength() -> void:
 	assert_eq(Builder.eruption_volume_q(800, _plan(2400.0, 0.0)), 1, "a zero strength still keeps the vent open")
 
 
+func test_next_eruption_start_skips_the_smoke_only_slots() -> void:
+	var profile := VolcanoActivityProfile.new()
+	var slots := _slots(profile, 80)
+	var checked := 0
+	for n in slots.size() - 1:
+		if not slots[n][2]:
+			continue
+		var end: float = slots[n][0] + slots[n][1]
+		var expected := -1.0
+		for m in range(n + 1, slots.size()):
+			if slots[m][2]:
+				expected = slots[m][0]
+				break
+		if expected < 0.0:
+			continue
+		assert_almost_eq(profile.next_eruption_start(end, SEED, KEY), expected, 0.001, "next eruption after slot %d" % n)
+		assert_almost_eq(float(profile.eruption_window(expected + 1.0, SEED, KEY).get("start_unix", -1.0)), expected,
+			0.001, "the schedule erupts then")
+		checked += 1
+	assert_gt(checked, 20)
+	profile.random_enabled = false
+	assert_eq(profile.next_eruption_start(0.0, SEED, KEY), -1.0, "no schedule, no next eruption")
+
+
+func test_deposit_fades_out_just_before_the_next_eruption() -> void:
+	var window := {"start_unix": 1000.0, "length_s": 2400.0, "strength": 1.0}
+	var packet := {"source_rate_q": 3000000}
+	var plan := Builder.eruption_plan(window, packet, 1000.0 + 2400.0 + 3000.0)
+	assert_eq(int(plan.fade_tick), 54000 - Core.FADE_DURATION_TICKS, "faded out when the next lava comes out")
+	assert_true(Builder.valid_plan(plan))
+	assert_eq(Builder.deposit_end_tick(plan), 54000 + Builder.STALE_MARGIN_TICKS, "its prop is stale after that")
+	var short_calm := Builder.eruption_plan(window, packet, 1000.0 + 2400.0 + 60.0)
+	assert_eq(int(short_calm.fade_tick), Builder.earliest_fade_tick(24000), "a calm too short: fades once cooled")
+	assert_eq(int(_plan().fade_tick), -1, "no next eruption known: fades once cooled")
+	var older := _plan()
+	older.erase("fade_tick")
+	assert_true(Builder.valid_plan(older), "the plan of an older server is still accepted")
+	assert_eq(Builder.deposit_end_tick(older), 24000 + Core.SOURCE_IDLE_TICKS + Core.FADE_DELAY_TICKS
+		+ Core.FADE_DURATION_TICKS + Builder.STALE_MARGIN_TICKS)
+	var early := plan.duplicate()
+	early.fade_tick = 100
+	assert_false(Builder.valid_plan(early), "a deposit cannot fade during its eruption")
+
+
+func test_cooled_deposit_stays_black_until_its_fade_tick() -> void:
+	var core := _core()
+	for tick in range(1, 11):
+		assert_true(core.advance_tick(tick, core.disc_commands(0, 0, 50000, 40000, 12000)))
+	core.fade_tick = 10 + Core.SOURCE_IDLE_TICKS + Core.COLD_AGE_TICKS + 1000
+	var volume := 0
+	for v in core.volume_q: volume += v
+	var parked := 0
+	for tick in range(11, core.fade_tick):
+		assert_true(core.advance_tick(tick))
+		parked += int(core.last_updated_cells == 0)
+	assert_eq(core.removed_q, 0, "nothing removed before the fade tick")
+	var kept := 0
+	for v in core.volume_q: kept += v
+	assert_eq(kept, volume, "the deposit keeps its lava")
+	for i in core.wet_indices:
+		assert_eq(core.current_energy_q(i), 0, "cell %d cooled down to the ambient" % i)
+	assert_gt(parked, 900, "a cold deposit costs no kernel step")
+	var tick := core.fade_tick
+	while not core.cleanup_complete() and tick < core.fade_tick + 3 * Core.FADE_DURATION_TICKS:
+		assert_true(core.advance_tick(tick))
+		tick += 1
+	assert_true(core.cleanup_complete(), "gone after its fade")
+	assert_between(tick - core.fade_tick, Core.FADE_DURATION_TICKS - 5, Core.FADE_DURATION_TICKS + 5,
+		"over FADE_DURATION_TICKS from the fade tick")
+
+
 ## A small polar field: 16 sectors, 8 rings of 20 m (4 in the crater), a bowl.
 func _core() -> Core:
 	var core := Core.new()
@@ -283,3 +354,129 @@ func test_replica_stops_on_a_wrong_digest_until_a_checkpoint_repairs_it() -> voi
 	assert_eq(runtime.patch_tick(description.key), stopped, "a diverged patch does not advance")
 	assert_true(runtime.install_patch(description), "a checkpoint replaces it")
 	assert_false(runtime.is_diverged(description.key))
+
+
+func test_lava_flows_until_its_deposit_has_cooled_down() -> void:
+	var plan := _plan(60.0)
+	var start := int(plan.start_unix_ms)
+	assert_true(Builder.flowing(plan, start + 10000), "during the eruption")
+	assert_true(Builder.flowing(plan, start + (Builder.cold_tick(plan) - 1) * 100), "still cooling down")
+	assert_false(Builder.flowing(plan, start + Builder.cold_tick(plan) * 100), "a cold deposit")
+	assert_true(Builder.flowing({"start_unix_ms": start}, start + 99000000), "a plan not known yet flows")
+
+
+func test_patch_budget_counts_flowing_lava_only() -> void:
+	var clock := [10000000]
+	var runtime := _runtime(clock)
+	runtime.max_patches = 1
+	var now := Builder.eruption_plan({"start_unix": 9990.0, "length_s": 60.0, "strength": 1.0}, {"source_rate_q": 20000})
+	var old := Builder.eruption_plan({"start_unix": 5000.0, "length_s": 60.0, "strength": 1.0}, {"source_rate_q": 20000})
+	assert_false(Builder.flowing(old, clock[0]))
+	var flowing := _description(now)
+	assert_true(runtime.install_patch(flowing), "a flowing eruption")
+	for n in 3:
+		var deposit := _description(old)
+		deposit.key = "planet/deposit%d" % n
+		assert_true(runtime.install_patch(deposit), "cooled deposit %d, beyond the budget" % n)
+	var second := _description(now)
+	second.key = "planet/second"
+	assert_false(runtime.install_patch(second), "a second flowing eruption waits for a slot")
+	var erupting := _description(now)
+	erupting.key = "planet/deposit0"
+	assert_false(runtime.install_patch(erupting), "a deposit's volcano erupting again waits too")
+	assert_true(runtime.install_patch(_description(now)), "the flowing patch itself may be replaced")
+	assert_eq(runtime.patches.size(), 4)
+	assert_eq(runtime.flowing_count(), 1)
+
+
+## Largest difference between two reconstructed fields (LavaSummary.reconstruct), over every value of every cell.
+func _fields_gap(a: Dictionary, b: Dictionary) -> float:
+	var gap := 0.0
+	for key in ["depth", "temperature", "age", "opacity"]:
+		for i in (a[key] as PackedFloat64Array).size():
+			gap = maxf(gap, absf(float(a[key][i]) - float(b[key][i])))
+	for i in (a.velocity as PackedVector2Array).size():
+		gap = maxf(gap, (a.velocity[i] - b.velocity[i]).length())
+	return gap
+
+
+func test_native_reconstruction_matches_the_gdscript_one() -> void:
+	var core := _core()
+	assert_true(core.advance_tick(1, core.disc_commands(0, 0, 50000, 400000, 12000)))
+	for tick in range(2, 60):
+		assert_true(core.advance_tick(tick, core.disc_commands(0, 0, 30000, 20000, 12000)))
+	var summary := Summary.new(40.0, 2)
+	summary.grow(core)
+	var view = SummaryView.from_grid(Summary.encode_grid(core))
+	var native: RefCounted = Runtime._summary_native(view)
+	if native == null:
+		pending("the C# assembly is not built (dotnet build DyingStar.csproj)")
+		return
+	view.native = native
+	var bytes := summary.encode(core)
+	var reference := Summary.reconstruct(bytes, view.positions, view.bed)
+	var fields: Dictionary = view.reconstruct(bytes)
+	assert_eq(fields.wet, reference.wet, "same wet cells")
+	assert_eq(int(fields.tick), int(reference.tick))
+	assert_lt(_fields_gap(fields, reference), 1e-9, "same values as the GDScript reference")
+	assert_gt(native.LastSearches, 0, "stencils found on the first summary")
+	for tick in range(60, 70):
+		assert_true(core.advance_tick(tick))
+	var later := summary.encode(core)
+	fields = view.reconstruct(later)
+	assert_eq(native.LastSearches, 0, "same seeds: the stencils are kept")
+	assert_lt(_fields_gap(fields, Summary.reconstruct(later, view.positions, view.bed)), 1e-9, "and still exact")
+	assert_true(view.reconstruct(PackedByteArray([1, 2, 3, 4, 5])).is_empty(), "malformed bytes are refused")
+
+
+func test_native_rebuild_matches_the_gdscript_one() -> void:
+	var core := _core()
+	var grid := Summary.encode_grid(core)
+	var reference = SummaryView.from_grid(grid)
+	var twin = SummaryView.from_grid(grid)
+	if Runtime._summary_native(twin) == null:
+		pending("the C# assembly is not built (dotnet build DyingStar.csproj)")
+		return
+	assert_true(twin.native != null, "the view uses the C# twin")
+	var surface_script: GDScript = load("res://scenes/planet/lava/viscous_lava_surface.gd")
+	var reference_surface = surface_script.new()
+	reference_surface.prepare_grid(reference)
+	var twin_surface = surface_script.new()
+	twin_surface.prepare_grid(twin)
+	var summary := Summary.new(40.0, 2)
+	# Spreading lava, then the source stops: cooling, fading, gone (cells drying up on the way).
+	var last_source := 60
+	var stops := [30, 60, last_source + Core.SOURCE_IDLE_TICKS + 1000,
+		last_source + Core.SOURCE_IDLE_TICKS + Core.FADE_DELAY_TICKS + 900]
+	var tick := 0
+	var hot_edges := 0
+	var dried := 0
+	var stage := 0
+	while stage <= stops.size():
+		tick += 1
+		var commands := core.disc_commands(0, 0, 30000, 40000, 12000) if tick <= last_source else PackedInt64Array()
+		assert_true(core.advance_tick(tick, commands))
+		var due: bool = core.cleanup_complete() if stage == stops.size() else tick == stops[stage]
+		if not due:
+			continue
+		stage += 1
+		summary.grow(core)
+		var bytes := summary.encode(core)
+		var wet_before: int = reference.wet_indices.size()
+		var expected: Array = reference.rebuild(bytes, reference_surface, 3.0)
+		var got: Array = twin.rebuild(bytes, twin_surface, 3.0)
+		assert_false(expected.is_empty(), "summary at tick %d rebuilt" % tick)
+		assert_eq(twin.tick, reference.tick)
+		assert_eq(twin.wet_indices, reference.wet_indices, "same wet cells at tick %d" % tick)
+		assert_eq(twin_surface._state_bytes, reference_surface._state_bytes, "same state texture at tick %d" % tick)
+		assert_eq(twin_surface._phase_bytes, reference_surface._phase_bytes, "same phase texture at tick %d" % tick)
+		assert_eq(twin_surface.bounds, reference_surface.bounds, "same bounds at tick %d" % tick)
+		assert_eq(got, expected, "same smoke edges at tick %d" % tick)
+		assert_eq(twin.volume_q, reference.volume_q, "the view keeps its wet cells")
+		assert_eq(twin.depth, reference.depth, "and its depths")
+		assert_eq(twin.temperature, reference.temperature, "and its temperatures")
+		hot_edges += (expected[0] as PackedVector3Array).size()
+		dried += maxi(0, wet_before - reference.wet_indices.size())
+	assert_gt(hot_edges, 0, "the comparison saw hot edges")
+	assert_gt(dried, 0, "and cells drying up")
+	assert_true(twin.rebuild(PackedByteArray([1, 2, 3, 4, 5]), twin_surface, 3.0).is_empty(), "malformed bytes")
