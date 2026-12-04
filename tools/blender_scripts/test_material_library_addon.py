@@ -568,6 +568,12 @@ def main():
     # (Named .001 here only: this file also holds the original it was published from.)
     assert made.name.startswith("mat_metal_plain_grey") and made.library is None, (made.name, made.library)
     assert bpy.ops.dyingstar.export_material.poll(), "editable again"
+    # It is the library's as long as it is not changed; a change shows in the panel and the Library Changes menu.
+    import dyingstar_material_library.library_state as library_state  # noqa: E402
+    assert made.dyingstar.library_fingerprint == library_state.fingerprint(made), "remembered as the library's"
+    principled_made = next(n for n in made.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    principled_made.inputs["Roughness"].default_value = 0.123
+    assert made.dyingstar.library_fingerprint != library_state.fingerprint(made), "a change shows"
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
 
@@ -813,6 +819,24 @@ def main():
     except RuntimeError as error:
         assert "Add to Library first" in str(error), error
     bridge.show_in_turntable = real_show
+
+    # 23. Library state: what Add to Library publishes is remembered; a change of a node, its settings or its
+    # metadata shows, moving a node on the canvas does not.
+    import dyingstar_material_library.library_state as state_of  # noqa: E402
+    probe = bpy.data.materials["mat_metal_plain_grey"]
+    state_of.remember(probe)
+    assert state_of.state(probe) == state_of.SAME
+    node = next(n for n in probe.node_tree.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled")
+    node.location.x += 300
+    assert state_of.state(probe) == state_of.SAME, "moved on the canvas: the same material"
+    node.inputs["Base Color"].default_value = (0.9, 0.1, 0.1, 1.0)
+    assert state_of.state(probe) == state_of.CHANGED and probe in state_of.changed_materials()
+    node.inputs["Base Color"].default_value = (0.2, 0.2, 0.2, 1.0)
+    assert state_of.state(probe) == state_of.SAME, "put back: the same again"
+    probe.dyingstar.notes = "changed"
+    assert state_of.state(probe) == state_of.CHANGED, "its metadata counts"
+    probe.dyingstar.notes = ""
+    assert state_of.state(bpy.data.materials.new("mat_metal_never_added")) == state_of.NOT_ADDED
 
     # 19. Send to Review: a branch materials/<id> from develop, holding the material's folder alone, made without
     # touching the artist's branch or index; refused while Godot has not built the material.

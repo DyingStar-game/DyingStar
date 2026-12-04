@@ -5,7 +5,7 @@ Publishes a Blender material into the shared PBR library of the game:
 
 The panel is in **Properties > Material > Dying Star Library**. **Detect Maps**
 shows what the export will pick up, and every warning; **Add to Library**
-writes the files. Check the *Detected maps* box before exporting: a map that is
+writes the files (**Update in Library** once the material is in the library). Check the *Detected maps* box before exporting: a map that is
 not listed there is not published.
 
 ## The Dying Star menu
@@ -30,6 +30,7 @@ material:
 | **Send to Review…** | Also a right click on a material in the Asset Browser, and a button under *Add to Library*. Prepares a git branch `materials/<name>` from the latest `develop`, holding that material's library folder alone (its manifest, maps, preview, and the `.tres` and `.import` files Godot made of them), without touching your working copy, index or branch. Push it and open the pull request with your own tool: the push command and the pull request page are copied to the clipboard. Refused while Godot has not built the material: Preview in TurnTable makes Godot build it. |
 | **Preview in TurnTable** | Also a right click on a material in the Asset Browser, and a button under *Send to Review…*. Shows the material in the TurnTable tab of the Godot editor, on the commemorative bust; a material not in the library yet is added to it first, and Godot builds it before showing it. |
 | **Make Local** | A right click on a material in the Asset Browser, or the button of a linked material's panel: the material becomes editable in this file (a linked copy made local, the objects using it keep it; otherwise appended from the library). |
+| **Library Changes (N)** | The materials of this file changed since they were added to the library or made local from it; a click selects an object using one, to add it again from its panel. The panel says it too: *In the library, unchanged* or *Changed since the library*. (The Asset Browser's tiles show the library, not this file: they cannot.) |
 | **Refresh Asset Browser** | Reads the material library again in every open Asset Browser. Add to Library refreshes it on its own once the library is rebuilt. |
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |

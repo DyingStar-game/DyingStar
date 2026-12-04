@@ -20,6 +20,7 @@ from . import (
     bpy_loader,
     credit,
     exporter,
+    library_state,
     map_extractor,
     orm_packer,
     preferences,
@@ -195,9 +196,24 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             row.label(text=family)
 
         if exporter.find_manifest(material_id) is not None:
-            box.label(text="Already in the library", icon="CHECKMARK")
+            now = library_state.state(material)
+            if is_linked(material):
+                box.label(text="Already in the library", icon="CHECKMARK")
+            elif now == library_state.CHANGED:
+                box.label(text="Changed since the library: Update in Library", icon="ERROR")
+            elif now == library_state.SAME:
+                box.label(text="In the library, unchanged", icon="CHECKMARK")
+            else:
+                box.label(text="In the library (not compared yet)", icon="INFO")
             if not is_linked(material):
                 box.operator("dyingstar.load_material_from_library", icon="IMPORT")
+        else:
+            box.label(text="Not in the library yet", icon="INFO")
+
+
+def publish_label(material) -> str:
+    """The publishing button's name: Update in Library for a material the library holds, Add to Library else."""
+    return "Update in Library" if material is not None and library_state.in_library(material) else "Add to Library"
 
 
 class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
@@ -275,8 +291,9 @@ class DYINGSTAR_PT_material_publish(_MaterialSubPanel, bpy.types.Panel):
         layout = self.layout
         # A material linked from the library cannot be changed, but it can still be sent to review and previewed:
         # neither writes to it.
-        if not is_linked(context.object.active_material):
-            layout.operator("dyingstar.export_material", icon="EXPORT")
+        material = context.object.active_material
+        if not is_linked(material):
+            layout.operator("dyingstar.export_material", text=publish_label(material), icon="EXPORT")
         layout.operator("dyingstar.send_material_to_review", icon="URL")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
 

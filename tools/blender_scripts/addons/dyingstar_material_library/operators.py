@@ -16,6 +16,8 @@ from . import (  # noqa: E402
     credit,
     exporter,
     godot_bridge,
+    handlers,
+    library_state,
     library_builder,
     map_baker,
     map_extractor,
@@ -265,6 +267,7 @@ class DYINGSTAR_OT_export_material(bpy.types.Operator):
                 + ", ".join(sorted(written.already_in_place)),
             )
         self._write_preview(material, result, written.folder)
+        library_state.remember(material)
         if self.rebuild_library:
             self._rebuild_library()
         return {"FINISHED"}
@@ -952,8 +955,39 @@ class DYINGSTAR_OT_make_material_local(bpy.types.Operator):
         except library_builder.BuildError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
+        try:
+            handlers.apply_manifest(material.dyingstar, exporter.load_manifest(exporter.slugify(material.name)))
+            material.dyingstar.auto_loaded = True
+        except exporter.ExportError:
+            pass
+        library_state.remember(material)  # as the library has it: what later edits are compared with
         self.report({"INFO"}, f"{material.name} is local: its Dying Star panel can be edited")
         return {"FINISHED"}
+
+
+class DYINGSTAR_OT_select_material_user(bpy.types.Operator):
+    """Select an object that uses this material, with the material active, to find it in the Material tab."""
+
+    bl_idname = "dyingstar.select_material_user"
+    bl_label = "Select a User"
+    bl_description = "Select an object using this material, with it as the active material, to see its panel"
+    bl_options = {"REGISTER", "UNDO"}
+
+    material_name: bpy.props.StringProperty(name="Material", options={"SKIP_SAVE"})
+
+    def execute(self, context):
+        for obj in context.view_layer.objects:
+            for index, slot in enumerate(getattr(obj, "material_slots", ())):
+                if slot.material is not None and slot.material.name == self.material_name:
+                    for other in context.view_layer.objects:
+                        other.select_set(False)
+                    obj.select_set(True)
+                    context.view_layer.objects.active = obj
+                    obj.active_material_index = index
+                    self.report({"INFO"}, f"{obj.name} uses {self.material_name}: see Material > Dying Star Library")
+                    return {"FINISHED"}
+        self.report({"WARNING"}, f"No object of this scene uses {self.material_name}")
+        return {"CANCELLED"}
 
 
 class DYINGSTAR_OT_refresh_asset_browser(bpy.types.Operator):
@@ -1000,6 +1034,7 @@ CLASSES = (
     DYINGSTAR_OT_preview_material_in_turntable,
     DYINGSTAR_OT_refresh_asset_browser,
     DYINGSTAR_OT_make_material_local,
+    DYINGSTAR_OT_select_material_user,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,

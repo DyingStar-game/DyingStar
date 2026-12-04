@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import bpy
 
-from . import preferences, visual_settings
+from . import library_state, preferences, visual_settings
 
 # Blender's own row of menus (File, Edit, Render, Window, Help). Named rather
 # than imported, as in ui.py: a Blender without it must still enable the add-on.
@@ -23,6 +23,22 @@ _ASSET_CONTEXT_MENU = "ASSETBROWSER_MT_context_menu"
 
 # The star stands for the project in a row of menus Blender leaves without colour.
 _ICON = "SOLO_ON"
+
+
+class DYINGSTAR_MT_library_changes(bpy.types.Menu):
+    """The materials of this file changed since the library: to add again, or to put back."""
+
+    bl_idname = "DYINGSTAR_MT_library_changes"
+    bl_label = "Library Changes"
+
+    def draw(self, context) -> None:
+        changed = library_state.changed_materials()
+        if not changed:
+            self.layout.label(text="No material changed since the library", icon="CHECKMARK")
+            return
+        for material in changed:
+            item = self.layout.operator("dyingstar.select_material_user", text=material.name, icon="ERROR")
+            item.material_name = material.name
 
 
 class DYINGSTAR_MT_main(bpy.types.Menu):
@@ -47,9 +63,16 @@ class DYINGSTAR_MT_main(bpy.types.Menu):
         layout.operator("dyingstar.detect_material_maps")
         layout.operator("dyingstar.pack_orm")
         layout.operator("dyingstar.load_material_from_library")
-        layout.operator("dyingstar.export_material")
+        obj = context.object
+        material = obj.active_material if obj is not None else None
+        layout.operator("dyingstar.export_material",
+                        text="Update in Library" if material is not None and library_state.in_library(material)
+                        else "Add to Library")
         layout.operator("dyingstar.preview_material_in_turntable", icon="VIEW_CAMERA")
         layout.operator("dyingstar.send_material_to_review", icon="EXPORT")
+        changed = len(library_state.changed_materials())
+        layout.menu(DYINGSTAR_MT_library_changes.bl_idname, text=f"Library Changes ({changed})",
+                    icon="ERROR" if changed else "CHECKMARK")
         layout.operator("dyingstar.refresh_asset_browser", icon="FILE_REFRESH")
         layout.operator("dyingstar.rebuild_library")
 
@@ -83,7 +106,7 @@ def _draw_in_top_bar(self, context) -> None:
     self.layout.menu(DYINGSTAR_MT_main.bl_idname, icon=_ICON)
 
 
-CLASSES = (DYINGSTAR_MT_main,)
+CLASSES = (DYINGSTAR_MT_library_changes, DYINGSTAR_MT_main)
 
 
 def register() -> None:

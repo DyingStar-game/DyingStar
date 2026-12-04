@@ -153,6 +153,8 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
     # Set once the handler has pre-filled this material, so the artist's own
     # edits are never overwritten on the next selection change.
     auto_loaded: bpy.props.BoolProperty(default=False)
+    # The material's fingerprint when it was last added to the library or made local from it (library_state.py).
+    library_fingerprint: bpy.props.StringProperty(default="", options={"HIDDEN"})
 
     def set_author_line(self, line: str) -> None:
         """Show a manifest's author line in the fields of its kind; a line in none of the forms, as it is."""

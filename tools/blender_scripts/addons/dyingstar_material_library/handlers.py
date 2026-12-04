@@ -12,11 +12,16 @@ from __future__ import annotations
 
 import bpy
 
-from . import exporter, properties
+from . import exporter, library_state, properties
 
 # Writing to a material inside a depsgraph handler triggers another depsgraph
 # update. Without this guard the handler re-enters itself indefinitely.
 _running = False
+
+
+def apply_manifest(metadata, manifest: dict) -> None:
+    """Copy a manifest into the panel properties (for callers outside the handler)."""
+    _apply_manifest(metadata, manifest)
 
 
 def _apply_manifest(metadata, manifest: dict) -> None:
@@ -69,6 +74,8 @@ def _load_active_material(context) -> None:
 
     _apply_manifest(material.dyingstar, manifest)
     material.dyingstar.auto_loaded = True
+    # Filled from the library as it is: the state the panel compares later edits with.
+    library_state.remember(material)
 
 
 @bpy.app.handlers.persistent
