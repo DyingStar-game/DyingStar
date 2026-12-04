@@ -69,6 +69,8 @@ def _draw_in_asset_context_menu(self, context) -> None:
     if asset is None or getattr(asset, "id_type", "") != "MATERIAL":
         return
     self.layout.separator()
+    local = self.layout.operator("dyingstar.make_material_local", text="Make Local (Dying Star)", icon="LINKED")
+    local.material_name = asset.name
     preview = self.layout.operator("dyingstar.preview_material_in_turntable", text="Preview in TurnTable (Dying Star)",
                                    icon="VIEW_CAMERA")
     preview.material_name = asset.name

@@ -927,6 +927,35 @@ def _export_warnings(foreign: list[str]) -> list[str]:
     return warnings
 
 
+class DYINGSTAR_OT_make_material_local(bpy.types.Operator):
+    """Make a library material editable in this file."""
+
+    bl_idname = "dyingstar.make_material_local"
+    bl_label = "Make Local"
+    bl_description = (
+        "Make this library material editable in this file: a linked copy becomes local (the objects using it keep "
+        "it), and a material the file does not hold is appended from the library"
+    )
+    bl_options = {"REGISTER", "UNDO"}
+
+    material_name: bpy.props.StringProperty(
+        name="Material", description="The library material; the active one when empty", options={"SKIP_SAVE"},
+    )
+
+    def execute(self, context):
+        name = self.material_name or _material_named_in(context)
+        if not name:
+            self.report({"ERROR"}, "Select an object with a library material, or the material in the Asset Browser")
+            return {"CANCELLED"}
+        try:
+            material = library_builder.make_local(name)
+        except library_builder.BuildError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+        self.report({"INFO"}, f"{material.name} is local: its Dying Star panel can be edited")
+        return {"FINISHED"}
+
+
 class DYINGSTAR_OT_refresh_asset_browser(bpy.types.Operator):
     """Read the material library again in every open Asset Browser."""
 
@@ -970,6 +999,7 @@ CLASSES = (
     DYINGSTAR_OT_send_material_to_review,
     DYINGSTAR_OT_preview_material_in_turntable,
     DYINGSTAR_OT_refresh_asset_browser,
+    DYINGSTAR_OT_make_material_local,
     DYINGSTAR_OT_toggle_visual_settings,
     DYINGSTAR_OT_set_visual_engine,
     DYINGSTAR_OT_add_tag,

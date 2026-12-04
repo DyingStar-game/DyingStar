@@ -24,6 +24,8 @@ from . import preferences
 BUILD_SCRIPT_RELATIVE_PATH = ("tools", "build_asset_library.py")
 # The folder the build writes the library .blend into, declared in Blender as an asset library.
 LIBRARY_DIR_RELATIVE_PATH = ("assets_blender", "_universe", "_shared", "materials")
+# The .blend build_asset_library.py writes in that folder.
+LIBRARY_FILE = "materials_library.blend"
 # The name the documentation gives that library: a second clone would otherwise show a second "materials".
 LIBRARY_NAME = "DyingStar Materials"
 
@@ -124,6 +126,42 @@ def _last_meaningful_line(output: str) -> str:
     """The last non-empty line, which is where the script reports its outcome."""
     lines = [line.strip() for line in (output or "").splitlines() if line.strip()]
     return lines[-1] if lines else "no output"
+
+
+def library_blend() -> Path | None:
+    """The library .blend the Asset Browser shows, or None when it was never built."""
+    folder = library_dir()
+    path = folder / LIBRARY_FILE if folder is not None else None
+    return path if path is not None and path.is_file() else None
+
+
+def make_local(name: str) -> bpy.types.Material:
+    """The library material called name, made editable in the open file.
+
+    A copy linked from the library becomes local, and everything that used the
+    linked one uses it; a material the file does not hold yet is appended from
+    the library .blend.
+
+    Raises:
+        BuildError: when the material is neither in the file nor in the library .blend.
+    """
+    linked = next((m for m in bpy.data.materials if m.name == name and m.library is not None), None)
+    if linked is not None:
+        local = linked.make_local()
+        if local is not linked:
+            linked.user_remap(local)
+        return local
+    present = bpy.data.materials.get(name)
+    if present is not None and present.library is None:
+        return present
+    blend = library_blend()
+    if blend is None:
+        raise BuildError("The library .blend was never built: Rebuild Library first")
+    with bpy.data.libraries.load(str(blend), link=False) as (source, target):
+        if name not in source.materials:
+            raise BuildError(f"{name} is not in {blend.name}: Rebuild Library, or Add to Library first")
+        target.materials = [name]
+    return target.materials[0]
 
 
 def library_dir() -> Path | None:

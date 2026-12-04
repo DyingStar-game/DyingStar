@@ -163,7 +163,7 @@ class DYINGSTAR_PT_material_library(_MaterialPanel, bpy.types.Panel):
             # Metadata, read from the library.
             layout.separator()
             layout.label(text="Linked from the library: read-only", icon="LINKED")
-            layout.label(text="Append it instead of linking to change it.")
+            layout.operator("dyingstar.make_material_local", text="Make Local (to edit it)", icon="UNLINKED")
 
     @staticmethod
     def _draw_identity(layout, material) -> None:

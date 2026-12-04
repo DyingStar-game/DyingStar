@@ -562,6 +562,12 @@ def main():
         assert operator.poll(), "%s writes nothing to it: on for a linked material" % operator.idname()
     import dyingstar_material_library.operators as linked_ops  # noqa: E402
     assert linked_ops._material_named_in(bpy.context) == "mat_metal_plain_grey", "it is sent by its name"
+    # Make Local: the linked copy becomes editable, and the object keeps using it.
+    assert bpy.ops.dyingstar.make_material_local() == {"FINISHED"}
+    made = obj.active_material
+    # (Named .001 here only: this file also holds the original it was published from.)
+    assert made.name.startswith("mat_metal_plain_grey") and made.library is None, (made.name, made.library)
+    assert bpy.ops.dyingstar.export_material.poll(), "editable again"
     obj.active_material = bpy.data.materials.new("mat_metal_local")
     assert bpy.ops.dyingstar.detect_material_maps.poll(), "and on again on a material of this file"
 
