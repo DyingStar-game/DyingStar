@@ -142,6 +142,51 @@ static func body_properties(system: String, key: String) -> Dictionary:
 	return root_properties(body_path(system, key))
 
 
+## [method body_properties] without its objects (planet_data, materials…): its numbers and texts, kept for the
+## session -- what a list of the bodies reads (the teleporter's: their names and masses). Loading the 19 scenes
+## for it cost a first teleporter seen 160-460 ms (2026-12-05): Warmup reads them at the menu
+## ([method remember_values]), on a loader thread, and keeps none of the scenes.
+static func body_values(system: String, key: String) -> Dictionary:
+	var path := body_path(system, key)
+	if not _values.has(path):
+		_values[path] = plain_values(root_properties(path))
+	return (_values[path] as Dictionary).duplicate()
+
+
+## What [method body_values] answers for the scene [param path], from [param packed] loaded elsewhere (Warmup).
+static func remember_values(path: String, packed: PackedScene) -> void:
+	if packed == null or _values.has(path):
+		return
+	var state: SceneState = packed.get_state()
+	var props := {}
+	if state.get_node_count() > 0:
+		for i: int in range(state.get_node_property_count(0)):
+			props[state.get_node_property_name(0, i)] = state.get_node_property_value(0, i)
+	_values[path] = plain_values(props)
+
+
+## [param props] without the values that are objects (resources, nodes): what may be kept for a session.
+static func plain_values(props: Dictionary) -> Dictionary:
+	var out := {}
+	for k: Variant in props:
+		if typeof(props[k]) != TYPE_OBJECT:
+			out[k] = props[k]
+	return out
+
+
+## The scene of every body of every system: what Warmup reads [method body_values] from.
+static func all_body_paths() -> Array[String]:
+	var out: Array[String] = []
+	for system: String in systems():
+		for key: String in body_keys(system):
+			out.append(body_path(system, key))
+	return out
+
+
+## Scene path → [method plain_values] of its root, for the session.
+static var _values: Dictionary = {}
+
+
 ## The body a moon orbits, by the naming convention — "tarsis_3_1" belongs to "tarsis_3" — which is
 ## how the scenes are laid out and what the network parenting mirrors. Empty for a planet.
 ## [param known] holds the keys already accepted, so a planet whose name merely contains an

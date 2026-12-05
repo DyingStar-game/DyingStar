@@ -39,6 +39,8 @@ const FLOOR_MAGIC := 0x4C465344
 const FLOOR_HEADER := 12
 ## Une entrée d'index : nside, ipix, offset, longueur, en uint32.
 const FLOOR_ENTRY := 16
+## [member last_http_code] d'un corps absent du canal servi : aucune requête n'a été faite pour lui.
+const HTTP_NOT_IN_CHANNEL := -1
 
 ## Base servie, sans slash final. Ex. "http://127.0.0.1/dist".
 var base_url: String = ""
@@ -269,8 +271,11 @@ static func for_planet(planet_name: String, queue_floor: bool = true) -> RemoteT
 	if not src.open_planet(url, planet_name):
 		# Le code compte : 0 = injoignable (DNS, port, TLS), 3xx = une base mal écrite
 		# (http:// pour un service qui redirige), 404 = corps absent du service.
-		print("[RemoteTileSource] indisponible pour '%s' (%s, http=%d) — pack local"
-				% [planet_name, url, src.last_http_code])
+		if src.last_http_code == HTTP_NOT_IN_CHANNEL:
+			print("[RemoteTileSource] '%s' absent du canal %s — pack local" % [planet_name, StreamChannel.configured_name()])
+		else:
+			print("[RemoteTileSource] indisponible pour '%s' (%s, http=%d) — pack local"
+					% [planet_name, url, src.last_http_code])
 		return null
 	# Les objets d'une version sont immuables, donc jamais périmés : le changement de
 	# version est le seul moment où l'on jette.
@@ -309,8 +314,15 @@ func open_planet(p_base_url: String, p_planet: String) -> bool:
 	# Le canal d'abord : un manifeste unique fixe la version des dix-neuf corps à la fois,
 	# donc client et serveur qui partagent le canal partagent les versions sans avoir rien
 	# à négocier. Le pointeur par corps reste le repli quand aucun canal n'est servi.
-	var d: Dictionary = StreamChannel.resolve(base_url, _request).get(planet, {})
+	var planets := StreamChannel.resolve(base_url, _request)
+	var d: Dictionary = planets.get(planet, {})
 	from_channel = not d.is_empty()
+	if not from_channel and not planets.is_empty():
+		# Un canal servi fait foi : un corps qui n'y est pas n'est pas publié pour lui. Le demander
+		# quand même par latest.json bloquait le thread principal sur des réponses inutiles (404,
+		# ou une version hors canal sans floor.bin) : ~400 ms par lune à l'arrivée, 2026-12-05.
+		last_http_code = HTTP_NOT_IN_CHANNEL
+		return false
 	if not from_channel:
 		var res: Array = _request("%s/%s/latest.json" % [base_url, planet])
 		last_http_code = int(res[0])

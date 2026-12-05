@@ -76,7 +76,7 @@ static func _read_bodies(system: String) -> Array[Dictionary]:
 	# body_keys() is sorted, so a parent is always seen before its moons — which is what makes the
 	# naming-convention lookup below reliable.
 	for key: String in SystemScenes.body_keys(system):
-		var props: Dictionary = SystemScenes.body_properties(system, key)
+		var props: Dictionary = SystemScenes.body_values(system, key)
 		var parent_key: String = SystemScenes.parent_key_of(key, known)
 		known[key] = true
 		out.append({
@@ -121,7 +121,7 @@ static func station_destinations(planet_name: String) -> Array[TeleportDestinati
 	var system: String = SystemScenes.system_of(planet_name)
 	if system == "":
 		return out
-	var props: Dictionary = SystemScenes.body_properties(system, planet_name)
+	var props: Dictionary = SystemScenes.body_values(system, planet_name)
 	for site: StationSite in StationSites.for_body(system, planet_name):
 		out.append(station_destination(site, planet_name, props))
 	return out

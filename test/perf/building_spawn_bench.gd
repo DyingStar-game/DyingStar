@@ -4,7 +4,10 @@ extends Node3D
 ## deferred work lands: CSG shapes are rebuilt there, in the `sync flush` of ClientPerf's hitch lines).
 ## The 2026-11-29 preprod log: town_hall 112 ms, garage 68 ms, teleporter 53 ms in one frame, with
 ## `sync flush` 80-100 ms and 167 CSGBox3D added in the garage's frame.
-##   <godot> --headless --path . res://test/perf/building_spawn_bench.tscn [-- near] [rawcsg]
+##   <godot> --headless --path . res://test/perf/building_spawn_bench.tscn [-- near] [rawcsg] [cold]
+## `cold`: no warm-up instance, the FIRST instance timed alone (TRIALS 1) -- what a world entry pays for each
+## building type the first time; run it windowed (no --headless) to count the render side (meshes uploaded,
+## materials and their shaders made), which the headless dummy renderer skips.
 ## Results also in user://building_spawn_bench.txt. parking_lot (CSG only, no screen) reads the CSG cost
 ## alone. A probe of 57 overlapping CSGBox3D (2026-11-29, Xeon E5-2670): plain MeshInstance3D ~0 ms, CSG
 ## union 15 ms, with 14 of them subtracted 35 ms. Freeing the CSG nodes before entering the tree is no
@@ -33,26 +36,29 @@ func _ready() -> void:
 	var near := OS.get_cmdline_user_args().has("near")
 	# `rawcsg`: the CSG blockouts worked out by Godot, not swapped for their baked meshes (CsgBake).
 	var raw_csg := OS.get_cmdline_user_args().has("rawcsg")
+	var cold := OS.get_cmdline_user_args().has("cold")
 	var camera := Camera3D.new()
 	add_child(camera)
 	camera.position = Vector3(0.0, 2.0, 5.0 if near else 1000.0)
 	camera.make_current()
 	var empty := await _empty_frame_ms()
-	var out := PackedStringArray([("building_spawn_bench, camera %s, CSG %s (ms: instantiate / enter tree / next 2 "
+	var trials := 1 if cold else TRIALS
+	var out := PackedStringArray([("building_spawn_bench, camera %s, CSG %s, %s (ms: instantiate / enter tree / next 2 "
 		+ "frames less 2 empty ones of %.1f ms; median of %d)") % ["near" if near else "1 km away",
-		"worked out" if raw_csg else "baked", empty, TRIALS]])
+		"worked out" if raw_csg else "baked", "COLD first instance" if cold else "warm", empty, trials]])
 	for path: String in SCENES:
 		var scene := load(path) as PackedScene
 		if scene == null:
 			out.append("%s: not loaded" % path)
 			continue
-		var warm := scene.instantiate()  # caches (meshes, materials, sub-scenes) warm before timing
-		add_child(warm)
-		await get_tree().process_frame
-		warm.free()
+		if not cold:
+			var warm := scene.instantiate()  # caches (meshes, materials, sub-scenes) warm before timing
+			add_child(warm)
+			await get_tree().process_frame
+			warm.free()
 		var steps: Array[PackedFloat64Array] = [PackedFloat64Array(), PackedFloat64Array(), PackedFloat64Array()]
 		var census := ""
-		for trial in TRIALS:
+		for trial in trials:
 			var t0 := Time.get_ticks_usec()
 			var b := scene.instantiate()
 			if not raw_csg:

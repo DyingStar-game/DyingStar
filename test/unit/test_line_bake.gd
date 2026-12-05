@@ -129,7 +129,9 @@ func test_a_chunk_waits_for_its_regions_then_reads_exact_knots() -> void:
 	assert_false(pack.asked.is_empty(), "and was asked for")
 	for r: int in pack.asked:
 		pack.allowed[r] = true
-	assert_true(d.line_regions_ready(8192, chunk), "merged once downloaded")
+	assert_false(d.line_regions_ready(8192, chunk), "downloaded: merged on a worker, not yet published")
+	d.join_line_merge()
+	assert_true(d.line_regions_ready(8192, chunk), "merged once published")
 	var back := d._grade_baked_profile(road)
 	for a: float in [at - 500.0, at, at + 700.0]:
 		assert_eq(GradeProfile.z_track_at(back, a), GradeProfile.z_track_at(prof, a),

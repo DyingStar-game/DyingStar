@@ -301,6 +301,10 @@ static func meshes_of(scene: PackedScene, seen: Dictionary = {}) -> Array:
 	return out
 
 
+## The bodies' scenes among the loads (SystemScenes.all_body_paths): read, never held.
+var _body_paths: Dictionary = {}
+
+
 func _ready() -> void:
 	_viewport = SubViewport.new()
 	_viewport.own_world_3d = true  # out of the game's world: nothing drawn here shows anywhere else
@@ -348,6 +352,11 @@ static func waits_for_menu_stage(tree: SceneTree) -> bool:
 func _request_loads() -> void:
 	for path in wanted():
 		if not _held.has(path) and ResourceLoader.exists(path):
+			_loading.append(path)
+	# Last: the bodies' scenes, read for their values only (SystemScenes.remember_values), never kept.
+	for path: String in SystemScenes.all_body_paths():
+		if not path in _loading and ResourceLoader.exists(path):
+			_body_paths[path] = true
 			_loading.append(path)
 	_wanted = _loading.size()
 	BootTrace.step("warmup: %d loads asked for, one at a time" % _wanted)
@@ -497,6 +506,11 @@ func _take_loaded() -> void:
 		_request_next()
 		if status == ResourceLoader.THREAD_LOAD_LOADED:
 			var loaded: Resource = ResourceLoader.load_threaded_get(path)
+			# A body's scene: its values read, the scene let go. Kept, it kept its PlanetData alive for the
+			# session, a body made again reused it, and the game corrupted its heap at quit (2026-11-24).
+			if _body_paths.has(path):
+				SystemScenes.remember_values(path, loaded as PackedScene)
+				return
 			_held[path] = loaded
 			if LAYOUTS.has(path):
 				_signs.append_array(LayoutData.of(path)["signs"])

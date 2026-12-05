@@ -98,9 +98,26 @@ const SPEED_LOD_HOLD_MS := 2000
 ## 4 Hz update under 6 ms, it admitted ~175 chunks/s (~115 us each), so ground already in the disk cache
 ## took 5-6 s to come back after a move, each read then taking only ~60 ms (2026-11-05).
 const ADMIT_BUDGET_MS := 1.5
+## A slow frame raises the admission and assembly budgets in proportion (frame time / 16.7 ms), up to this many
+## times: they are a frame's, and at the 2-11 fps of a world entry (buildings and props arriving) the 486 chunks
+## of the ground, all in the disk cache, waited 6-14 s in admission behind 1.5 ms of it a frame (2026-12-04).
+## Spending the same share of a long frame changes nothing at 60 fps.
+const SLOW_FRAME_BUDGET_MAX_SCALE := 4.0
 ## Chunks read or read and waiting for assembly at once, beyond which admission waits: what it admits
 ## faster than the assembly takes would only pile up, and go stale there if the camera moves on.
 const ADMIT_MAX_UNASSEMBLED := 96
+## Chunks this coarse or coarser (HEALPix nside) are the far shells: a handful covers a hemisphere, and with
+## Nova one costs 1-27 s on a worker (2026-12-04 flight over tarsis_3: hp_n4_p49 26.6 s). They held the mesh
+## slots, and every chunk near the camera that missed the cache waited 5-16 s behind them: they build in a lane
+## of their own (_mesh_lane_for). They were never cached then (lines on whatever regions were merged, every pad
+## of their area); they are now (PlanetData.get_grade_profile, RUNTIME_GROUND_MIN_NSIDE), built once per data.
+const FAR_MESH_MAX_NSIDE := 8
+## Far shells built at once, in their own lane.
+const FAR_MESH_SLOTS := 1
+## Threads from which the far lane comes on top of the near slots; below, it is one of them (_near_slot_count).
+const FAR_LANE_OWN_THREADS := 8
+## Every stitch mask (PlanetChunk.STITCH_LEFT | RIGHT | BOTTOM | TOP).
+const STITCH_MASKS := 16
 ## Most time (ms) a frame spends taking chunks off screen once what replaces them is there (_drain_retired).
 const RETIRE_BUDGET_MS := 1.5
 ## Step 2, each phase: examining the chunks no longer desired, then taking them off screen. One not yet
@@ -258,15 +275,24 @@ var _next_pad_retry_ms: int = 0
 var _grade_generation: int = 0
 ## Export tiles (and neighbours) of every line whose profile was born late.
 var _grade_reborn_tiles: Dictionary = {}
-## Finest-level pixels reached by a terrain pad that appeared, moved or went
-## since. A mesh task stamped with an older _pad_generation was built without
-## that pad, and its result is dropped rather than drawn as the slope the pad
-## replaced.
+## Finest-level pixels reached by a terrain pad that appeared, moved or went this session, and the counter of
+## those changes: what the client's rebuilds and the server's collision count on. Whether a mesh built in the
+## meantime is stale is told by what it lists (RUNTIME_GROUND_META, _runtime_ground_fits), not by them.
 var _pad_dirty_pixels: Dictionary = {}
 ## Its own counter, NOT _grade_generation: every building entering GORC range
 ## registers a pad, and a shared counter made each of those registrations drop
 ## every mesh in flight along the whole railway (hundreds of tiles) as well.
 var _pad_generation: int = 0
+## The mesh meta listing the ground laid at run time a chunk was built with (PlanetData.runtime_ground_of_chunk),
+## saved with it in the disk cache: see [method _runtime_ground_fits].
+const RUNTIME_GROUND_META := &"runtime_ground"
+## Ids (runtime_ground_of_chunk's) of the ground laid at run time that went away this session: a cached mesh
+## still listing one is drawn again without it. Session only -- what went away while the player was not
+## there was never heard of, and a client keeps a building that only left its zone (Client._retire).
+var _runtime_ground_gone: Dictionary = {}
+## [RuntimeGround] lines printed this session, and how many at most.
+var _runtime_ground_diff_lines := 0
+const RUNTIME_GROUND_DIFF_LINES := 60
 ## CLIENT: how often the chunks under newly registered pads are rebuilt (ms). A city's buildings enter
 ## GORC range one after the other: rebuilt per pad, the same chunks were thrown away and built again
 ## over and over. A pad on its own still goes at once; a burst waits for the next period, together.
@@ -378,6 +404,8 @@ var _mesh_tasks: Dictionary = {}
 var _assemble_queue: Array[Dictionary] = []
 ## Mesh tasks allowed at once, worked out on first use (_mesh_slot_count).
 var _mesh_slots: int = 0
+## Cached by _near_slot_count.
+var _near_slots: int = 0
 ## For ClientPerf: mesh tasks finished, their summed submit-to-collect time (µs), and chunks
 ## sent back to the backlog because their tiles were not on disk yet.
 var _stat_mesh_done: int = 0
@@ -389,6 +417,21 @@ var _stat_cache_absent: int = 0
 var _stat_cache_other_stitch: int = 0
 var _stat_cache_ineligible: int = 0
 var _stat_cache_rejected: int = 0
+## For ClientPerf: chunks drawn from a cache file of another stitch mask (_stand_in_stitch).
+var _stat_cache_stand_in: int = 0
+## For ClientPerf: cache files built without the ground laid at run time known there now (_runtime_ground_fits).
+var _stat_cache_ground_moved: int = 0
+## Chronométrage voulu -> affiché de chaque chunk (client, debug_perf ou --perf) ; null éteint.
+var _arrival: ChunkArrival = null
+## How long the last frame took (ms) without what the scaled budgets spent in it, and when this one began (us):
+## see _frame_budget_ms.
+var _last_frame_ms := 16.7
+var _frame_start_us := 0
+## What the assembly and the admission (the budgets _frame_budget_ms scales) spent of this frame (us).
+var _budgeted_us := 0
+## The modifier-pack tiles a cached chunk's assembly reads (its volcanoes, its caves' zones), decoded on a worker
+## while the file is read: "mp_n<nside>_p<ipix>" → task id (_warm_modifier_tile).
+var _modifier_warm_tasks: Dictionary = {}
 ## Overflow queue when max_mesh_tasks is reached.
 var _mesh_task_backlog: Array[Dictionary] = []
 ## The keys in _mesh_task_backlog, for a duplicate test that does not walk it. It used to be scanned
@@ -985,6 +1028,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 				_cache_version += "_np%d" % int(data.normal_probe_m)
 			if data.lod_morph:
 				_cache_version += "_gm3_rim1"
+			# "_rg1": the ground laid at run time (pads, villages, networked caves) is in the cached
+			# meshes, each listing what it was built with (RUNTIME_GROUND_META), and the chunks
+			# coarser than PlanetData.RUNTIME_GROUND_MIN_NSIDE take none of it, nor the lines' regions.
+			_cache_version += "_rg1"
 			# Nova meshes carry other vertex channels and no outcrop surface: their own folder,
 			# so turning Nova on or off never clears the regular cache.
 			if data.nova != null:
@@ -1001,8 +1048,27 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# constant and rule they are drawn with (PadSettings.signature, LEVEL_RULE included) re-keys the
 		# cache. Not in relief_signature: the persisted pad measures carry their own rule (talus_rule).
 		_cache_version += "_pd" + PadSettings.signature()
+		# Data the fields above leave out (2026-12-04): the modifier pack's own digest of all its parts
+		# (craters, rivers, radial features had no fingerprint here), the elevations the tile service
+		# serves when they are not the local manifest's (_dv), and the line bake's format. Not in
+		# relief_signature: they would ask every persisted pad measure to settle again.
+		var _mp := data.modifier_data_version()
+		if _mp != "":
+			_cache_version += "_mp" + _mp.substr(0, 12)
+		if data.remote_source != null and data.remote_source.version != "" \
+				and data.remote_source.version != data.chunk_data_version:
+			_cache_version += "_rv" + data.remote_source.version
+		if data.has_profiled_lines():
+			_cache_version += "_gb%d" % PlanetData.GRADE_BAKE_VERSION
+		# The biomes (BiomeDefinition .tres): colours, override materials, relief... baked into every mesh. A
+		# biome added or tuned re-keys the cache (PlanetData.biome_signature lists what it covers).
+		var _bm := data.biome_signature()
+		if _bm != "":
+			_cache_version += "_bm" + _bm
 		data.look_signature = _cache_version.md5_text().substr(0, 16)
 		_chunk_cache = ChunkDiskCache.new(data.planet_name, _cache_version, _cache_base)
+		if not server_mode and not Engine.is_editor_hint() and (PropNet.prof_on or ClientPerf.enabled):
+			_arrival = ChunkArrival.new(data.planet_name)
 
 	# The rail modules, loaded here on the main thread: the mesh tasks lay them (RailwayTrack.stamp_rails).
 	_pl = _pl_mark("cache_key", _pl)
@@ -2343,8 +2409,12 @@ func _join_worker_tasks() -> void:
 			if task_id >= 0:
 				join_task(task_id)
 		tasks.clear()
+	for id: int in _modifier_warm_tasks.values():
+		join_task(id)
+	_modifier_warm_tasks.clear()
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
+		planet_data.join_line_merge()
 
 
 ## Wait for a task that may still be running, from the main thread. A plain
@@ -2401,6 +2471,7 @@ func _physics_process(_delta: float) -> void:
 	# ── Server: poll async collision chunk loading ────────────────
 	if is_server:
 		_poll_starved_bridge_plans()
+		planet_data.poll_line_merge()
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
 			_server_poll_chunk_tasks()
@@ -2429,18 +2500,31 @@ func _physics_process(_delta: float) -> void:
 	# Timed by ClientPerf (client.ini debug_perf): the heartbeat's hitch lines
 	# then say whether a long frame sat in the assembly of finished meshes
 	# (main-thread node creation + cache write) or in the LOD update below.
+	var _now_us := Time.get_ticks_usec()
+	if _frame_start_us > 0:
+		# The frame without what the scaled budgets spent in it: counted in, a slow frame raised them, they made
+		# the next frame slower, and so on (40-75 ms of terrain a frame after a world entry, 2026-12-04).
+		_last_frame_ms = maxf((_now_us - _frame_start_us - _budgeted_us) / 1000.0, 0.0)
+	_frame_start_us = _now_us
+	_budgeted_us = 0
 	var _tk := _perf_begin()
 	_poll_pending_recipes()
+	_collect_modifier_warm_tasks()
+	planet_data.poll_line_merge()
 	var _tkc := _perf_begin()
 	_poll_cache_loads()
 	_perf_end("asm:cache_poll", _tkc)
 	_poll_mesh_tasks()
+	var _tb := Time.get_ticks_usec()
 	_process_assemble_queue()
+	_budgeted_us += Time.get_ticks_usec() - _tb
 	_perf_end("terrain_assemble", _tk)
 	_tk = _perf_begin()
 	_drain_retired()
 	_advance_morphs()
+	_tb = Time.get_ticks_usec()
 	_admit_pending()
+	_budgeted_us += Time.get_ticks_usec() - _tb
 	_perf_end("terrain_admit", _tk)
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
@@ -2607,6 +2691,8 @@ func _update_terrain() -> void:
 			ClientPerf.gauge("chunk_cache_other_stitch:" + who, _stat_cache_other_stitch)
 			ClientPerf.gauge("chunk_cache_ineligible:" + who, _stat_cache_ineligible)
 			ClientPerf.gauge("chunk_cache_rejected:" + who, _stat_cache_rejected)
+			ClientPerf.gauge("chunk_cache_stand_in:" + who, _stat_cache_stand_in)
+			ClientPerf.gauge("chunk_cache_ground_moved:" + who, _stat_cache_ground_moved)
 			ClientPerf.gauge("chunk_cache_reading:" + who, _cache_loads.size())
 	var cam_dist := local_cam.length()
 
@@ -2763,6 +2849,9 @@ func _update_terrain() -> void:
 	var _tks := _perf_begin()
 	for i in range(_new_keys.size() - 1, -1, -1):
 		_admit_queue.append(_new_keys[i])
+	if _arrival != null:
+		_arrival.wanted(_new_keys, desired, Time.get_ticks_msec())
+		_arrival.maybe_report(Time.get_ticks_msec(), _arrival_locator())
 	_perf_end("steps:new", _tks)
 	_tks = _perf_begin()
 
@@ -3811,6 +3900,7 @@ func remove_poi_zone(uuid: String) -> void:
 		return
 	var old: Dictionary = _poi_zones[uuid]
 	_poi_zones.erase(uuid)
+	_runtime_ground_went("poi:" + uuid)
 	_poi_zones_changed([old])
 
 
@@ -3819,8 +3909,9 @@ func _poi_zones_changed(changed: Array) -> void:
 	if planet_data == null:
 		return
 	var excl: Array = []
-	for z: Dictionary in _poi_zones.values():
-		excl.append({"dir": (z["local_pos"] as Vector3).normalized(), "radius": float(z["radius"])})
+	for uuid: String in _poi_zones:
+		var z: Dictionary = _poi_zones[uuid]
+		excl.append({"dir": (z["local_pos"] as Vector3).normalized(), "radius": float(z["radius"]), "id": uuid})
 	planet_data.set_dynamic_crack_exclusions(excl)
 	if not _initialized:
 		return  # no chunk built yet
@@ -3857,7 +3948,7 @@ func _poi_zones_changed(changed: Array) -> void:
 				var a := TAU * float(k) / float(steps)
 				var d := (centre + (east * cos(a) + north * sin(a)) * rr).normalized()
 				tiles[HEALPix.vec2pix_nest(nside, d)] = true
-	_rebuild_chunks_on_tiles(tiles, nside, "a POI zone")
+	_rebuild_chunks_on_tiles(tiles, nside, "a POI zone", {}, true)
 	_invalidate_nav_over(tiles, nside)
 
 
@@ -4687,12 +4778,33 @@ func _try_create_or_defer(info: Dictionary) -> void:
 		# Client: respect the mesh disk cache, otherwise mesh asynchronously. A chunk whose
 		# line-bake regions are not merged yet waits for them in the mesh backlog: assembled from
 		# the cache now, it would spawn none of its decks (their crossings come from the regions).
-		if not planet_data.line_regions_ready(info.nside, info.ipix):
+		var _tka := _perf_begin()
+		var _lines_ready := planet_data.line_regions_ready(info.nside, info.ipix)
+		_perf_end("adm:lines", _tka)
+		if _arrival != null:
+			ChunkArrival.step_cost(info, "lignes", _tka)
+		if not _lines_ready:
+			if _arrival != null:
+				var _has_file := _chunk_cache != null \
+						and _chunk_cache.has_mesh(info.key, info.lod, int(info.get("stitch", 0)))
+				ChunkArrival.route(info, "lignes+fichier" if _has_file else "lignes")
+			# Waits in the mesh backlog; once its regions are merged it is read from the cache if it can be
+			# (_queue_mesh_task), not built: it used to be, file or not.
+			info["_lines_waited"] = true
 			_queue_mesh_task(info)
 			return
-		if _request_cache_load(info):
+		_tka = _perf_begin()
+		var _from_cache := _request_cache_load(info)
+		_perf_end("adm:cache", _tka)
+		if _arrival != null:
+			ChunkArrival.step_cost(info, "cache", _tka)
+		if _from_cache:
 			return
+		_tka = _perf_begin()
 		_queue_mesh_task(info)
+		_perf_end("adm:mesh_task", _tka)
+		if _arrival != null:
+			ChunkArrival.step_cost(info, "tache", _tka)
 		return
 
 	if is_server:
@@ -4749,9 +4861,11 @@ func _desired_all_active() -> bool:
 ## a frame always hands over at least one, so a long queue does drain, and none while ADMIT_MAX_UNASSEMBLED are
 ## between read and assembly. An entry is looked at again here: what it was queued for may have been served
 ## since, or no longer be wanted.
-func _admit_pending(budget_ms: float = ADMIT_BUDGET_MS) -> void:
+func _admit_pending(budget_ms: float = -1.0) -> void:
 	if _admit_queue.is_empty():
 		return
+	if budget_ms < 0.0:
+		budget_ms = _frame_budget_ms(ADMIT_BUDGET_MS)
 	var budget_us := budget_ms * 1000.0
 	var t0 := Time.get_ticks_usec()
 	var done := 0
@@ -4770,7 +4884,13 @@ func _admit_pending(budget_ms: float = ADMIT_BUDGET_MS) -> void:
 		var info: Dictionary = wanted.duplicate()  # the pipeline writes into it (_swap)
 		if not active.is_empty():
 			info["_swap"] = true  # the old mesh stays on screen until the new quality is assembled
-		_try_create_or_defer(info)
+		if _arrival != null:
+			ChunkArrival.stamp(info, "admit")
+			var _t_adm := Time.get_ticks_usec()
+			_try_create_or_defer(info)
+			_arrival.admit_cost(Time.get_ticks_usec() - _t_adm, info)
+		else:
+			_try_create_or_defer(info)
 		done += 1
 
 
@@ -4897,13 +5017,116 @@ func _drain_retired() -> void:
 			removed += 1
 
 
+## May a mesh built with the ground laid at run time [param have] (its RUNTIME_GROUND_META) stand for a chunk
+## whose ground is [param now] (PlanetData.runtime_ground_of_chunk)? Yes while every element known now is in it
+## with the same signature, and none it has is known elsewhere (moved away) or went away this session
+## (_runtime_ground_gone). One it has and this session never heard of -- a building not received yet, out of
+## reach -- is no reason to rebuild: that is the file to draw when the building comes.
+##
+## A pad listed in both with the same place and shape but another level (PlanetData.pad_ground_sig) stands too
+## while the file holds pads this session has not received: the level comes from the pads around it
+## (PadLevels), and the file was built knowing more of them -- a village's chunk on screen was rebuilt for every
+## pad of the village arriving, then again (2026-12-04 flight: 17 pads in the mesh, 7 received). Once they
+## are all here, the level must match.
+func _runtime_ground_fits(have: Dictionary, now: Dictionary) -> bool:
+	var unheard := -1  # does [param have] hold a pad this session never heard of? Worked out once, if asked.
+	for id: String in now:
+		var h := str(have.get(id, ""))
+		var n := str(now[id])
+		if h == n:
+			continue
+		if h != "" and id.begins_with("pad:") and h.get_slice("/", 0) == n.get_slice("/", 0):
+			if unheard < 0:
+				unheard = 1 if _holds_unheard_pad(have, now) else 0
+			if unheard == 1:
+				continue
+		return false
+	# Every id of [param now] is in [param have]: only a longer list holds others.
+	if have.size() > now.size():
+		for id: String in have:
+			if not now.has(id) and (_runtime_ground_gone.has(id) or _runtime_ground_known(id)):
+				return false
+	return true
+
+
+## Does [param have] list a pad that [param now] does not, and that this session never heard of (not registered
+## anywhere, not gone)?
+func _holds_unheard_pad(have: Dictionary, now: Dictionary) -> bool:
+	for id: String in have:
+		if id.begins_with("pad:") and not now.has(id) and not _runtime_ground_gone.has(id) \
+				and not _runtime_ground_known(id):
+			return true
+	return false
+
+
+## Is the ground laid at run time listed under [param id] (PlanetData.runtime_ground_of_chunk) registered now,
+## wherever it stands?
+func _runtime_ground_known(id: String) -> bool:
+	if planet_data == null:
+		return false
+	var at := id.find(":")
+	var what := id.substr(at + 1)
+	match id.substr(0, at):
+		"pad":
+			return planet_data.has_pad(what)
+		"bed":
+			return planet_data.has_village_bed(what)
+		"vroads":
+			return not planet_data.village_roads_of(what).is_empty()
+		"poi":
+			return _poi_zones.has(what)
+		"cave":
+			return _runtime_cave_sigs.has(what)
+	return false
+
+
+## What keeps a mesh built with [param have] from standing for [param now] (_runtime_ground_fits), at most
+## [param limit] ids: "id file=<sig|absent> now=<sig|absent>". For the [RuntimeGround] lines (ChunkArrival on):
+## a pad absent from the file is a file built before it came (it heals once rebuilt), a signature that
+## differs for the same pad from one session to the next would be a bug.
+func _runtime_ground_diff(have: Dictionary, now: Dictionary, limit: int = 3) -> String:
+	var out := PackedStringArray()
+	for id: String in now:
+		if str(have.get(id, "")) != str(now[id]):
+			out.append("%s file=%s now=%s" % [id, str(have.get(id, "absent")), str(now[id])])
+			if out.size() >= limit:
+				return ", ".join(out)
+	for id: String in have:
+		if not now.has(id) and (_runtime_ground_gone.has(id) or _runtime_ground_known(id)):
+			out.append("%s file=%s now=%s" % [id, str(have[id]),
+					"gone" if _runtime_ground_gone.has(id) else "elsewhere"])
+			if out.size() >= limit:
+				break
+	return ", ".join(out)
+
+
+## Print why a cached or built mesh of [param info] does not fit the ground laid at run time now, the first
+## RUNTIME_GROUND_DIFF_LINES times in a session (ChunkArrival on).
+func _say_runtime_ground_diff(info: Dictionary, where: String, have: Dictionary, now: Dictionary) -> void:
+	if _arrival == null or _runtime_ground_diff_lines >= RUNTIME_GROUND_DIFF_LINES:
+		return
+	_runtime_ground_diff_lines += 1
+	print("[RuntimeGround] %s %s lod%d st%d (%d in the mesh, %d now): %s" % [where, str(info.key),
+			int(info.get("lod", -1)), int(info.get("stitch", 0)), have.size(), now.size(),
+			_runtime_ground_diff(have, now)])
+
+
+## Note that the ground laid at run time listed under [param id] went away (see _runtime_ground_gone).
+func _runtime_ground_went(id: String) -> void:
+	_runtime_ground_gone[id] = true
+
+
 ## Is this disk-cache read for a chunk or a quality the last LOD update no longer wants? Dropping it
 ## costs nothing, the file is still there: only built meshes are worth assembling whatever happens.
 func _read_went_stale(info: Dictionary) -> bool:
 	if not info.get("_from_disk_cache", false):
 		return false
 	var wanted: Dictionary = _desired_cache.get(info.key, {})
-	return wanted.is_empty() or _quality_differs(info, wanted)
+	if wanted.is_empty():
+		return true
+	# A stand-in file (_stand_in_stitch) was read for the stitch asked, not for the one it carries.
+	return int(info.lod) != int(wanted.lod) \
+			or int(info.get("_stitch_asked", info.get("stitch", 0))) != int(wanted.get("stitch", 0))
 
 
 ## Sanity-check cached chunk geometry against the live analytic surface.
@@ -5131,33 +5354,159 @@ func _poll_pending_recipes() -> void:
 # Async mesh generation (client only)
 # ------------------------------------------------------------------
 
+## For ChunkArrival's report: a callable telling where a wanted chunk waits. The queues that are arrays are
+## indexed once here (a report every 10 s), not walked for each key.
+func _arrival_locator() -> Callable:
+	var admit := {}
+	for k: String in _admit_queue:
+		admit[k] = true
+	var asm := {}
+	for item: Dictionary in _assemble_queue:
+		asm[item.info.key] = true
+	var backlog := {}
+	for item: Dictionary in _mesh_task_backlog:
+		backlog[item.key] = str(item.get("_ca_wait", "?"))
+	return func(key: String) -> String:
+		if _cache_loads.has(key):
+			return "lecture"
+		if _mesh_tasks.has(key):
+			return "construction"
+		if asm.has(key):
+			return "assemblage"
+		if backlog.has(key):
+			return "file:" + str(backlog[key])
+		if admit.has(key):
+			return "admission"
+		for ek: String in _recipe_waiters:
+			if (_recipe_waiters[ek] as Dictionary).has(key):
+				return "recette"
+		if _backlog_keys.has(key):
+			return "file:clé_seule"
+		var active: Dictionary = _active_chunks.get(key, {})
+		if not active.is_empty():
+			var want: Dictionary = _desired_cache.get(key, {})
+			if want.is_empty() or not _quality_differs(active, want):
+				return ChunkArrival.DRAWN
+			return "affiché:lod%d/st%d,voulu:lod%d/st%d" % [int(active.lod), int(active.get("stitch", 0)),
+					int(want.get("lod", -1)), int(want.get("stitch", 0))]
+		return "ailleurs"
+
+
+## For ChunkArrival: why [param info] has no cache file. Excluded from the cache (never written), or a file
+## for the same chunk at another stitch mask or another LOD (the cache keys on all three: crossing the same
+## ground on another line or at another height misses it), or never built here. Up to 16 + 5 file tests, on
+## a miss and with the probe on only.
+func _arrival_miss_kind(info: Dictionary) -> String:
+	var excluded := planet_data.chunk_cache_ineligible_reason(info.nside, info.ipix, true)
+	if excluded != "":
+		return "exclu:" + excluded
+	var lod := int(info.lod)
+	var st := int(info.get("stitch", 0))
+	for other in STITCH_MASKS:
+		if other != st and _chunk_cache.has_mesh(info.key, lod, other):
+			return "autre_stitch"
+	# The other LODs at the common masks only: all 16 of each made a miss cost ~3 ms of admission (96 file tests)
+	# on a cold cache, 2026-12-04.
+	for other_lod in 5:
+		if other_lod == lod:
+			continue
+		for other in [0, st]:
+			if _chunk_cache.has_mesh(info.key, other_lod, other):
+				return "autre_lod"
+	return "jamais_construit"
+
+
+## A stitch mask with a cache file for [param info] at its LOD when there is none at its own, -1 when there is
+## none at all or none may stand in. The cache keys on the chunk, its LOD AND its stitch mask (which edges
+## meet a coarser neighbour), and that mask follows the LOD rings around the camera: flying over the same
+## ground on another line or at another height asks for other masks, and known ground was rebuilt chunk after
+## chunk, 5-16 s each behind the mesh slots (2026-12-04 flight over tarsis_3 at 8.8 km: hp_n2048_p13435021 had
+## its st6 file, the pass asked st4). A file of another mask is the same ground with other seams: drawn at
+## once, it may leave a hairline at an edge until the right mask, queued as a swap by the next LOD update
+## (_quality_differs), replaces it. Never over a chunk already on screen (a swap): what is there stays until
+## the right one is ready. The mask sharing the most edges with the one asked for is preferred.
+func _stand_in_stitch(info: Dictionary) -> int:
+	if info.get("_swap", false) or _active_chunks.has(info.key):
+		return -1
+	var st := int(info.get("stitch", 0))
+	var best := -1
+	var best_shared := -1
+	for other in STITCH_MASKS:
+		if other == st or not _chunk_cache.has_mesh(info.key, info.lod, other):
+			continue
+		var shared := 4 - _bit_count(other ^ st)
+		if shared > best_shared:
+			best = other
+			best_shared = shared
+	return best
+
+
+static func _bit_count(v: int) -> int:
+	var n := 0
+	while v != 0:
+		n += v & 1
+		v >>= 1
+	return n
+
+
 ## Start reading the cached mesh of [param info] on ResourceLoader's threads;
 ## false when there is none to read (build it). [method _poll_cache_loads]
 ## takes the result to the assembly queue, or back to [method
 ## _try_create_or_defer] without the cache when the file is unusable.
 func _request_cache_load(info: Dictionary) -> bool:
 	if _chunk_cache == null or info.get("_skip_disk_cache", false):
+		if _arrival != null:
+			ChunkArrival.route(info, ("rejeté" + str(info.get("_skip_why", ""))) \
+					if info.get("_skip_disk_cache", false) else "sans_cache")
 		return false
 	if _cache_loads.has(info.key):
 		return true
 	var st: int = int(info.get("stitch", 0))
+	var read_st := st
 	if not _chunk_cache.has_mesh(info.key, info.lod, st):
-		if st != 0 and _chunk_cache.has_mesh(info.key, info.lod, 0):
-			_stat_cache_other_stitch += 1
-		else:
-			_stat_cache_absent += 1
-		return false
-	if planet_data.chunk_cache_ineligible(info.nside, info.ipix):
+		var _tks := _perf_begin()
+		read_st = _stand_in_stitch(info)
+		_perf_end("adm:stand_in", _tks)
+		if read_st < 0:
+			if st != 0 and _chunk_cache.has_mesh(info.key, info.lod, 0):
+				_stat_cache_other_stitch += 1
+			else:
+				_stat_cache_absent += 1
+			if _arrival != null:
+				ChunkArrival.route(info, _arrival_miss_kind(info))
+			return false
+	var _tki := _perf_begin()
+	if _arrival != null:
+		var _why := planet_data.chunk_cache_ineligible_reason(info.nside, info.ipix, true)
+		_perf_end("adm:ineligible", _tki)
+		if _why != "":
+			_stat_cache_ineligible += 1
+			ChunkArrival.route(info, "exclu:" + _why)
+			return false
+	elif planet_data.chunk_cache_ineligible(info.nside, info.ipix, true):
+		_perf_end("adm:ineligible", _tki)
 		_stat_cache_ineligible += 1
 		return false
+	else:
+		_perf_end("adm:ineligible", _tki)
 	var _tkc := _perf_begin()
-	var path := _chunk_cache.mesh_path(info.key, info.lod, st)
+	var path := _chunk_cache.mesh_path(info.key, info.lod, read_st)
 	var err := ResourceLoader.load_threaded_request(path, "", false,
 			ResourceLoader.CACHE_MODE_IGNORE)
 	_perf_end("steps:cache_load", _tkc)
 	if err != OK:
 		return false
+	if read_st != st:
+		# Drawn with the seams of the file; the stitch asked for is kept for what compares it with the LOD
+		# update (_read_went_stale), which queues the right one as a swap once this one is on screen.
+		info["_stitch_asked"] = st
+		info["stitch"] = read_st
+		_stat_cache_stand_in += 1
+	if _arrival != null:
+		ChunkArrival.route(info, "cache" if read_st == st else "cache:autre_stitch")
+		ChunkArrival.stamp(info, "read0")
 	_cache_loads[info.key] = {"info": info, "path": path}
+	_warm_modifier_tile(info)
 	return true
 
 
@@ -5186,9 +5535,25 @@ func _poll_cache_loads() -> void:
 		var entry: Dictionary = _cache_loads[key]
 		_cache_loads.erase(key)
 		var info: Dictionary = entry.info
+		if _arrival != null:
+			ChunkArrival.stamp(info, "read1")
 		var mesh: ArrayMesh = null
 		if ResourceLoader.load_threaded_get_status(entry.path) == ResourceLoader.THREAD_LOAD_LOADED:
 			mesh = ResourceLoader.load_threaded_get(entry.path) as ArrayMesh
+		# Built without a pad, a village or a cave this session knows of there (or with one that went away):
+		# the file is sound, it is the ground that moved. Built again, and written over.
+		var _rg_have: Dictionary = mesh.get_meta(RUNTIME_GROUND_META, {}) if mesh != null else {}
+		var _rg_now: Dictionary = planet_data.runtime_ground_of_chunk(info.nside, info.ipix) if mesh != null else {}
+		if mesh != null and not _runtime_ground_fits(_rg_have, _rg_now):
+			_say_runtime_ground_diff(info, "file", _rg_have, _rg_now)
+			_stat_cache_ground_moved += 1
+			info["_skip_disk_cache"] = true
+			info["_skip_why"] = ":sol_réseau"
+			if info.has("_stitch_asked"):
+				info["stitch"] = info["_stitch_asked"]
+				info.erase("_stitch_asked")
+			_try_create_or_defer(info)
+			continue
 		# A file found good once, or published from a good tile, is not checked again (ChunkDiskCache.trust).
 		if mesh != null and (_chunk_cache.is_trusted(entry.path) or _cached_mesh_valid(mesh, info)):
 			_chunk_cache.trust(entry.path)
@@ -5199,6 +5564,10 @@ func _poll_cache_loads() -> void:
 			_chunk_cache.distrust(entry.path)
 			_stat_cache_rejected += 1
 			info["_skip_disk_cache"] = true
+			# A stand-in file rejected: the chunk is built with the stitch it was asked with.
+			if info.has("_stitch_asked"):
+				info["stitch"] = info["_stitch_asked"]
+				info.erase("_stitch_asked")
 			_try_create_or_defer(info)
 	_chunk_cache.save_trusted()
 
@@ -5215,8 +5584,21 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		if item.info.key == key:
 			return
 
-	if _mesh_tasks.size() >= _mesh_slot_count():
+	# Its line-bake regions (LineBake): its rails, bed and decks read their exact knots. Asked ONCE here: asked
+	# again below, a merge published in between (poll_line_merge) built a chunk sent here to wait for them.
+	var lines_ready := planet_data.line_regions_ready(info.nside, info.ipix)
+	# Sent here to wait for its line-bake regions (_try_create_or_defer): once they are merged its cache file is as
+	# good as a build, and reading it needs no mesh slot.
+	if lines_ready and info.get("_lines_waited", false):
+		info.erase("_lines_waited")
+		if _request_cache_load(info):
+			return
+
+	var lane := _mesh_lane_for(info)
+	if lane == "":
 		# Backlog — kept in service order (_queue_insert), served by _drain_backlog.
+		if _arrival != null:
+			info["_ca_wait"] = "voie_lointaine" if _is_far_mesh(info) else "slots"
 		_backlog_push(info)
 		return
 
@@ -5224,9 +5606,9 @@ func _queue_mesh_task(info: Dictionary) -> void:
 	# backlog tant que ses tuiles manquent. Sans source distante, toujours true.
 	var tiles_ready := TileResidency.request_chunk_tiles(planet_data, info.nside, info.ipix,
 			int(info.get("stitch", 0)) != 0)
-	# Its line-bake regions too (LineBake): its rails, bed and decks read their exact knots.
-	var lines_ready := planet_data.line_regions_ready(info.nside, info.ipix)
 	if not tiles_ready or not lines_ready:
+		if _arrival != null:
+			info["_ca_wait"] = "tuiles" if not tiles_ready else "lignes"
 		_backlog_push(info)  # never twice the same chunk waiting
 		_stat_tile_waits += 1
 		return
@@ -5248,12 +5630,18 @@ func _queue_mesh_task(info: Dictionary) -> void:
 	var prof: Dictionary = {}
 	info["grade_gen"] = _grade_generation
 	info["pad_gen"] = _pad_generation
+	# What the build will read of the ground laid at run time, taken BEFORE it: one that comes during the build
+	# is then missing from the list, never listed without being built in (the assembly drops such a mesh).
+	var runtime_ground := planet_data.runtime_ground_of_chunk(nside, ipix)
+	if _arrival != null:
+		ChunkArrival.stamp(info, "task0")
 	var task_entry := {
 		"task_id": -1,
 		"result_ref": result_ref,
 		"info": info,
 		"prof": prof,
 		"t0": Time.get_ticks_usec(),
+		"lane": lane,
 	}
 	_mesh_tasks[key] = task_entry
 
@@ -5262,6 +5650,8 @@ func _queue_mesh_task(info: Dictionary) -> void:
 		func():
 			var mesh: ArrayMesh = PlanetChunk.generate_mesh_healpix(
 				pd, nside, ipix, res, chunk_center, prof, stitch)
+			if mesh != null:
+				mesh.set_meta(RUNTIME_GROUND_META, runtime_ground)
 			# Its rail modules too, here rather than in the assembly (RailwayTrack.RAILS_META).
 			if lod <= RailwaySettings.RAIL_MAX_LOD and pd.has_railways():
 				RailwayTrack.stamp_rails(mesh, pd, nside, ipix, chunk_center, lod)
@@ -5281,15 +5671,19 @@ func _drain_backlog() -> void:
 	# voisines, et le backlog peut contenir des centaines d'entrées. Il est rangé par priorité
 	# (build_priority), la meilleure en fin de liste, donc s'arrêter tôt sert d'abord ce qui est
 	# sous le joueur et devant lui.
-	var tries := mini(_mesh_task_backlog.size(), _mesh_slot_count() * 2)
+	var tries := mini(_mesh_task_backlog.size(), (_mesh_slot_count() + FAR_MESH_SLOTS) * 2)
 	if tries > 0:
 		_queue_refresh(_mesh_task_backlog, _backlog_rank_at)
 	# A chunk whose tiles are still missing goes back to the backlog — at the same priority, so still
 	# the best: put back at once, the next pop would take it again and spend every try on it. Those
 	# are held aside (_backlog_push) and go back in once the drain is done.
 	_backlog_draining = true
-	while tries > 0 and _mesh_tasks.size() < _mesh_slot_count() and not _mesh_task_backlog.is_empty():
-		var info: Dictionary = _mesh_task_backlog.pop_back()
+	while tries > 0 and not _mesh_task_backlog.is_empty():
+		var at := _backlog_next_servable()
+		if at < 0:
+			break
+		var info: Dictionary = _mesh_task_backlog[at]
+		_mesh_task_backlog.remove_at(at)
 		_backlog_keys.erase(info.key)
 		_queue_mesh_task(info)
 		tries -= 1
@@ -5297,6 +5691,54 @@ func _drain_backlog() -> void:
 	for info: Dictionary in _backlog_held:
 		_queue_insert(_mesh_task_backlog, info, info.center)
 	_backlog_held.clear()
+
+
+## Is [param info] one of the far shells, built in their own lane (FAR_MESH_MAX_NSIDE)?
+static func _is_far_mesh(info: Dictionary) -> bool:
+	return int(info.get("nside", 0)) <= FAR_MESH_MAX_NSIDE
+
+
+## The lane a build of [param info] may start in now: "near" (one of the [method _near_slot_count] slots),
+## "far" (the FAR_MESH_SLOTS lane), "" when none is free (it waits in the backlog). A far shell takes only the
+## far lane, so it never holds a slot the ground near the camera needs. A near chunk takes the far lane too
+## when it is free: a near build lasts a fraction of a second, a far shell waits no longer than that for it.
+func _mesh_lane_for(info: Dictionary) -> String:
+	var near_busy := 0
+	var far_busy := 0
+	for k: String in _mesh_tasks:
+		if str(_mesh_tasks[k].get("lane", "near")) == "far":
+			far_busy += 1
+		else:
+			near_busy += 1
+	if not _is_far_mesh(info) and near_busy < _near_slot_count():
+		return "near"
+	return "far" if far_busy < FAR_MESH_SLOTS else ""
+
+
+## The backlog entry a free lane can take, -1 when none: the best one (at the end) when its lane is free,
+## else the best of the other kind (a near chunk while the far lane is free, or the reverse).
+func _backlog_next_servable() -> int:
+	var last := _mesh_task_backlog.size() - 1
+	if last < 0:
+		return -1
+	if _mesh_lane_for(_mesh_task_backlog[last]) != "":
+		return last
+	var far := _is_far_mesh(_mesh_task_backlog[last])
+	for i in range(last - 1, -1, -1):
+		if _is_far_mesh(_mesh_task_backlog[i]) != far:
+			return i if _mesh_lane_for(_mesh_task_backlog[i]) != "" else -1
+	return -1
+
+
+## Slots for the near chunks: [method _mesh_slot_count], one fewer on a processor of fewer than
+## FAR_LANE_OWN_THREADS threads, where the far lane is taken out of them instead of added — as many builds at
+## once as before there. Not every player has 16 threads.
+func _near_slot_count() -> int:
+	if _near_slots == 0:
+		_near_slots = _mesh_slot_count()
+		if OS.get_processor_count() < FAR_LANE_OWN_THREADS:
+			_near_slots = maxi(_near_slots - 1, 1)
+	return _near_slots
 
 
 ## Mesh tasks allowed at once: [member max_mesh_tasks], unless client.ini forces another.
@@ -5417,6 +5859,8 @@ func _poll_mesh_tasks() -> void:
 		# waited for it forever (is_task_completed never says true for an id the pool no longer knows).
 		_mesh_tasks.erase(key)
 		_stat_mesh_done += 1
+		if _arrival != null:
+			ChunkArrival.stamp(entry.info, "task1")
 		_stat_mesh_usec += Time.get_ticks_usec() - int(entry.get("t0", 0))
 		# A chunk built by the GDScript vertex loop where the C# one exists: said in the log, with why.
 		var _gd_reason: String = str((entry.get("prof", {}) as Dictionary).get("gd_reason", ""))
@@ -5438,6 +5882,40 @@ func _poll_mesh_tasks() -> void:
 	_drain_backlog()
 
 
+## [param base_ms], a budget for a 60 fps frame, for the frame that just took _last_frame_ms: the same share of
+## it, up to SLOW_FRAME_BUDGET_MAX_SCALE times [param base_ms].
+func _frame_budget_ms(base_ms: float) -> float:
+	return base_ms * clampf(_last_frame_ms / 16.7, 1.0, SLOW_FRAME_BUDGET_MAX_SCALE)
+
+
+## Decode on a worker the modifier-pack tile the assembly of [param info] will read (PlanetData.get_chunk_modifiers:
+## its volcanoes, the zones of its caves). A chunk read from the disk cache never went through a worker, and its
+## assembly decoded that tile on the main thread: asm:volcano ~1 ms a chunk over a world entry, 2026-12-04.
+func _warm_modifier_tile(info: Dictionary) -> void:
+	var nside := int(info.get("nside", 0))
+	var ip := int(info.get("ipix", -1))
+	if is_server or nside <= 0 or ip < 0 or planet_data == null or not planet_data.mountains_active():
+		return
+	while nside > planet_data.export_nside:
+		ip >>= 2
+		nside >>= 1
+	var key := "mp_n%d_p%d" % [nside, ip]
+	if _modifier_warm_tasks.has(key) or planet_data.has_decoded_modifier_tile(nside, ip):
+		return
+	var pd := planet_data
+	_modifier_warm_tasks[key] = PerfTasks.add_task("terrain:modifier_warm",
+			func() -> void: pd.get_chunk_modifiers(nside, ip), false, "modifier tile")
+
+
+## Release the finished _warm_modifier_tile tasks.
+func _collect_modifier_warm_tasks() -> void:
+	for key: String in _modifier_warm_tasks.keys():
+		var id: int = _modifier_warm_tasks[key]
+		if WorkerThreadPool.is_task_completed(id):
+			PerfTasks.wait(id, "planet_terrain")
+			_modifier_warm_tasks.erase(key)
+
+
 ## Assemble up to MAX_ASSEMBLE_PER_FRAME chunks from _assemble_queue per call.
 ## Assembly creates the MeshInstance3D, MultiMeshes, and point-biome nodes
 ## on the main thread — none of those can be created from worker threads.
@@ -5451,13 +5929,16 @@ func _process_assemble_queue() -> void:
 	var assembled := 0
 	var waiting_caves: Array[Dictionary] = []
 	var _batch_t0 := Time.get_ticks_usec()
+	var _budget_ms := _frame_budget_ms(ASSEMBLE_BUDGET_MS)
 	while assembled < MAX_ASSEMBLE_PER_FRAME and not _assemble_queue.is_empty():
-		if assembled > 0 and (Time.get_ticks_usec() - _batch_t0) / 1000.0 >= ASSEMBLE_BUDGET_MS:
+		if assembled > 0 and (Time.get_ticks_usec() - _batch_t0) / 1000.0 >= _budget_ms:
 			break
 		var item: Dictionary = _assemble_queue.pop_back()
 		var info: Dictionary = item.info
 		var mesh: ArrayMesh = item.mesh
 		if _read_went_stale(info):
+			if _arrival != null:
+				_arrival.stale_read()
 			continue
 		if stargrot_registry != null and not stargrot_registry.ready_for_chunk(info.key):
 			# Keep the old ground visible until the cavity is ready. Reinsert after the drain so
@@ -5473,11 +5954,20 @@ func _process_assemble_queue() -> void:
 		# would otherwise take the old mesh off screen for a result we throw
 		# away. A chunk still on screen is queued again right here, as a swap —
 		# nothing else would: _update_terrain only builds what is not active.
-		var stale: bool = (int(info.get("grade_gen", _grade_generation)) != _grade_generation
-					and _chunk_touches_tiles(info.nside, info.ipix, _grade_reborn_tiles)) \
-				or (int(info.get("pad_gen", _pad_generation)) != _pad_generation
-					and _chunk_touches_tiles(info.nside, info.ipix, _pad_dirty_pixels,
-						1 << planet_data.max_quadtree_depth))
+		var stale: bool = int(info.get("grade_gen", _grade_generation)) != _grade_generation \
+					and _chunk_touches_tiles(info.nside, info.ipix, _grade_reborn_tiles)
+		# Or the ground laid at run time moved since the build or the read began (a pad, a village, a cave, a
+		# POI zone): what the mesh was built with (RUNTIME_GROUND_META) against what is there now. It replaces
+		# the pad generation test (pad_gen against every pixel a pad had moved this session), which only ever
+		# grew: flying over villages, each pad received elsewhere during a build made a village chunk stale,
+		# and rebuilt chunks were drawn but never written to the cache (2026-12-04 flights).
+		var runtime_ground: Dictionary = mesh.get_meta(RUNTIME_GROUND_META, {}) if mesh != null else {}
+		info["runtime_ground"] = runtime_ground
+		if not stale and planet_data != null and info.has("nside"):
+			var _rg_now := planet_data.runtime_ground_of_chunk(int(info.nside), int(info.get("ipix", -1)))
+			if not _runtime_ground_fits(runtime_ground, _rg_now):
+				_say_runtime_ground_diff(info, "assembly", runtime_ground, _rg_now)
+				stale = true
 		if stale and _active_chunks.has(info.key):
 			_requeue_as_swap(_active_chunks[info.key])
 			_drop_cache_write(info)
@@ -5501,6 +5991,8 @@ func _process_assemble_queue() -> void:
 			_remove_chunk(info.key)
 			info.erase("_swap")
 		_assemble_visual_chunk(info, mesh)
+		if _arrival != null:
+			_arrival.assembled(info, Time.get_ticks_msec())
 		_note_replaced(info)
 		# An assembly that returned before its cache section.
 		_drop_cache_write(info)
@@ -6569,7 +7061,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		# it carries the terrain-hugging ribbon now and the bed later.
 		var _ok := _ht.x >= 0 and planet_data.has_usable_tile(_ht.x, _ht.y) \
 				and _persistable(mesh) \
-				and not planet_data.chunk_cache_ineligible(info.nside, info.ipix)
+				and not planet_data.chunk_cache_ineligible(info.nside, info.ipix, true)
 		var _pending := String(info.get("_cache_pending", ""))
 		info.erase("_cache_pending")
 		if not _pending.is_empty():
@@ -6781,8 +7273,12 @@ func _chunk_touches_tiles(nside: int, ipix: int, tiles: Dictionary,
 ## the server's collision chunks (kept until the residency has reloaded them) and
 ## the tasks in flight on either side (their result is dropped, then
 ## queued again). Idempotent for anything not on the tiles.
+##
+## [param runtime_ground]: the rebuild is for the ground laid at run time (a pad, a village, a cave): a client
+## chunk on screen whose mesh already has it as it is now (drawn from a cache file built with it,
+## _runtime_ground_fits) stays.
 func _rebuild_chunks_on_tiles(tiles: Dictionary, tiles_nside: int = -1,
-		why: String = "a profiled line born late", skip: Dictionary = {}) -> void:
+		why: String = "a profiled line born late", skip: Dictionary = {}, runtime_ground: bool = false) -> void:
 	if tiles.is_empty():
 		return
 	# Out of the tree nothing is drawn any more, and _exit_tree has already joined every task. A village's
@@ -6824,16 +7320,27 @@ func _rebuild_chunks_on_tiles(tiles: Dictionary, tiles_nside: int = -1,
 		# ground under the player stayed a hole until the rebuild came back —
 		# seconds on a rail chunk. The old chunk stays until its replacement
 		# is assembled.
+		var kept := 0
 		for key: String in _active_chunks.keys().duplicate():
 			var info: Dictionary = _active_chunks[key]
 			if _chunk_touches_tiles(int(info.get("nside", 0)), int(info.get("ipix", -1)),
 					tiles, tiles_nside):
+				if runtime_ground:
+					var _rg_have: Dictionary = info.get("runtime_ground", {})
+					var _rg_now := planet_data.runtime_ground_of_chunk(int(info.nside), int(info.ipix))
+					if _runtime_ground_fits(_rg_have, _rg_now):
+						kept += 1
+						continue
+					_say_runtime_ground_diff(info, "on screen", _rg_have, _rg_now)
 				var k := "n%d/lod%d" % [int(info.get("nside", 0)), int(info.get("lod", -1))]
 				by_nside[k] = int(by_nside.get(k, 0)) + 1
 				_requeue_as_swap(info)
 				n += 1
 		# Tasks already running were stamped with the old generation and are
 		# dropped at assembly; the backlog is stamped when it is submitted.
+		if kept > 0 and n == 0:
+			print("[PlanetTerrain] %d chunk(s) of '%s' already drawn with %s — none rebuilt"
+					% [kept, planet_data.planet_name, why])
 	if n == 0:
 		return
 	print("[PlanetTerrain] %d chunk(s) of '%s' rebuilt on the %d tile(s) of %s %s — finest grid: n%d"
@@ -6861,7 +7368,8 @@ func _requeue_as_swap(info: Dictionary) -> void:
 		"depth": int(info.get("depth", 0)),
 		"center": info.center,
 		"lod": int(info.lod),
-		"stitch": int(info.get("stitch", 0)),
+		# Drawn from a stand-in file (_stand_in_stitch): rebuilt with the stitch it was asked with.
+		"stitch": int(info.get("_stitch_asked", info.get("stitch", 0))),
 		"_swap": true,
 	})
 
@@ -7065,12 +7573,15 @@ func unregister_terrain_pad(uuid: String) -> void:
 			_srv_pads.remove_at(i)  # waiting for its batch: it never registers
 	if planet_data == null:
 		return
+	_runtime_ground_went("pad:" + uuid)
 	_pads_changed(planet_data.unregister_pad(uuid))
 	_announce_caught_up_pads()
 
 
-## Finest-level pixels each cave registered at run time reaches, by placement id.
+## Finest-level pixels each cave registered at run time reaches, by placement id ("mine:<id>" for a mine's hole).
 var _runtime_cave_pixels: Dictionary = {}
+## The signature of each of them (CavePlacement.signature), by the same key: what a cached chunk lists it with.
+var _runtime_cave_sigs: Dictionary = {}
 ## Caves registered at run time that were refused, by placement id: [definition signature, reason]. The same
 ## definition is not tried again; a new one is.
 var _cave_refusals: Dictionary = {}
@@ -7115,6 +7626,7 @@ func register_cave_site(placement: CavePlacement) -> void:
 	_cave_refusals.erase(id)
 	var dirty: Dictionary = _runtime_cave_pixels.get(id, {})
 	_runtime_cave_pixels[id] = CavePlanetRegistry.site_tiles(planet_data, placement, 1 << planet_data.max_quadtree_depth)
+	_runtime_cave_sigs[id] = signature
 	dirty = dirty.merged(_runtime_cave_pixels[id])
 	_publish_runtime_cave_pixels()
 	_pads_changed(dirty, {}, "a cave")
@@ -7127,6 +7639,8 @@ func unregister_cave_site(id: String) -> void:
 		return
 	var dirty: Dictionary = _runtime_cave_pixels.get(id, {})
 	_runtime_cave_pixels.erase(id)
+	_runtime_cave_sigs.erase(id)
+	_runtime_ground_went("cave:" + id)
 	_publish_runtime_cave_pixels()
 	_pads_changed(dirty, {}, "a cave")
 
@@ -7149,6 +7663,7 @@ func register_mine_hole(placement: MinePlacement) -> void:
 	CavePlanetRegistry._collect_tiles(planet_data, placement.frame, -reach, reach, reach, tiles,
 			1 << planet_data.max_quadtree_depth)
 	_runtime_cave_pixels[key] = tiles
+	_runtime_cave_sigs[key] = placement.signature()
 	dirty = dirty.merged(tiles)
 	_publish_runtime_cave_pixels()
 	_pads_changed(dirty, {}, "a mine")
@@ -7163,6 +7678,8 @@ func unregister_mine_hole(id: String) -> void:
 	var key := "mine:" + id
 	var dirty: Dictionary = _runtime_cave_pixels.get(key, {})
 	_runtime_cave_pixels.erase(key)
+	_runtime_cave_sigs.erase(key)
+	_runtime_ground_went("cave:" + key)
 	_publish_runtime_cave_pixels()
 	_pads_changed(dirty, {}, "a mine")
 
@@ -7195,8 +7712,10 @@ func _refuse_cave_site(id: String, signature: String, error: String) -> void:
 
 func _publish_runtime_cave_pixels() -> void:
 	var union := {}
-	for pixels: Dictionary in _runtime_cave_pixels.values():
-		union.merge(pixels)
+	for key: String in _runtime_cave_pixels:
+		var sig := str(_runtime_cave_sigs.get(key, ""))
+		for p: int in _runtime_cave_pixels[key]:
+			(union.get_or_add(p, {}) as Dictionary)[key] = sig
 	planet_data.set_stargrot_runtime_pixels(union)
 
 
@@ -7327,7 +7846,7 @@ func _rebuild_under_pads(dirty: Dictionary, skip: Dictionary, why: String) -> vo
 	if not _initialized:
 		return  # warm-up: no chunk has been built yet
 	var nside: int = 1 << planet_data.max_quadtree_depth
-	_rebuild_chunks_on_tiles(dirty, nside, why, skip)
+	_rebuild_chunks_on_tiles(dirty, nside, why, skip, true)
 	_invalidate_nav_over(dirty, nside)
 
 
@@ -7643,7 +8162,10 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 			or not planet_data.mountains_active():
 		return
 	var keys: Array = []
-	for v in planet_data.volcanoes_owned_by(int(info.get("nside", 0)), int(info.get("ipix", -1))):
+	var _otk := _perf_begin()
+	var owned := planet_data.volcanoes_owned_by(int(info.get("nside", 0)), int(info.get("ipix", -1)))
+	_perf_end("vol:owned", _otk)
+	for v in owned:
 		var vol: VolcanoRelief.Volcano = v
 		if not VolcanoFeatures.wants_node(vol, VolcanoActivityProfile.for_planet(planet_data.planet_name)):
 			continue

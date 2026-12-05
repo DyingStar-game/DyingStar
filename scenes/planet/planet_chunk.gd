@@ -2683,7 +2683,7 @@ static func generate_mesh(
 			var _rd_rt := RoadTerrain.get_road_type(_rd_zone)
 			if GradeSettings.is_profiled(_rd_zone):
 				var _rw_prof: Dictionary = data.get_grade_profile(
-					int(_rd_zone.get("feature_id", -1)))
+					int(_rd_zone.get("feature_id", -1)), hp_nside)
 				if not _rw_prof.is_empty():
 					_rw_zones.append([_rd_zone, _rw_prof])
 					continue
@@ -2825,7 +2825,7 @@ static func generate_mesh(
 						"tint": _lv_tint, "tinted": true}
 				var _lv_grp := _road_group(road_groups, _lv_mat, LavaSettings.TILE_M,
 						RoadRibbon.UvMode.FLOW, true)
-				var _lv_prof := data.get_grade_profile(int(_lv_zone.get("feature_id", -1)))
+				var _lv_prof := data.get_grade_profile(int(_lv_zone.get("feature_id", -1)), hp_nside)
 				if not _lv_prof.is_empty():
 					_road_group_append_slab(road_groups, _lv_grp, _lv_surf, LavaSettings.TILE_M,
 							GradeBed.build_piece(_lv_cl, _lv_cum, _lv_prof, [], _rd_m_per_deg,
@@ -3376,7 +3376,7 @@ static func generate_mesh(
 
 	# Zéro = tous les sommets ont lu leur propre tuile ; le mesh est persistable.
 	mesh.set_meta("provisional_climbs", data.climb_count())
-	return CaveTerrainCut.mesh(mesh, chunk_center, data.stargrot_placements(), data,
+	return CaveTerrainCut.mesh(mesh, chunk_center, data.stargrot_placements_for_chunk(hp_nside), data,
 			_cell_m(data, hp_nside, resolution))
 
 

@@ -63,12 +63,21 @@ var mine_holes: Array[CavePlacement]:
 		_stargrot_mutex.unlock()
 		return out
 var _mine_holes: Array[CavePlacement] = []
-## Finest-level pixels reached by the caves registered at run time, and those pixels lifted to coarser levels on
-## demand (nside -> {ipix: true}): such caves are in no cache key, so their chunks stay out of the disk cache.
+## Finest-level pixels reached by the caves registered at run time ({ipix: {cave id: signature}}), and those
+## pixels lifted to coarser levels on demand (nside -> {ipix: {cave id: signature}}): such caves are in no cache
+## key, so a cached chunk lists the ones it was cut with (runtime_ground_of_chunk).
 var _stargrot_runtime_pixels: Dictionary = {}
 var _stargrot_runtime_levels: Dictionary = {}
 var _stargrot_mutex := Mutex.new()
 @export_group("General")
+
+
+## The cave cuts a chunk at [param hp_nside] takes: none on a chunk that takes no ground laid at run time
+## (runtime_ground_applies) -- an opening is metres wide, such a chunk's quads tens of km.
+func stargrot_placements_for_chunk(hp_nside: int) -> Array[CavePlacement]:
+	if not runtime_ground_applies(hp_nside):
+		return [] as Array[CavePlacement]
+	return stargrot_placements()
 
 
 func stargrot_placements() -> Array[CavePlacement]:
@@ -87,20 +96,27 @@ func stargrot_placements() -> Array[CavePlacement]:
 	return result
 
 
-## Publish the finest-level pixels the runtime caves reach (main thread).
+## Publish the finest-level pixels the runtime caves reach (main thread): {ipix: {cave id: signature}}.
 func set_stargrot_runtime_pixels(pixels: Dictionary) -> void:
 	_stargrot_mutex.lock()
 	_stargrot_runtime_pixels = pixels
 	_stargrot_runtime_levels = {}
 	_stargrot_mutex.unlock()
+	_runtime_ground_moved()
 
 
 ## Does a cave registered at run time reach the chunk (nside, ipix)? From any thread.
 func stargrot_runtime_touches(nside: int, ipix: int) -> bool:
+	return not stargrot_runtime_of(nside, ipix).is_empty()
+
+
+## The caves registered at run time that reach the chunk (nside, ipix): {cave id: signature}, {} for none.
+## From any thread; the result is shared, never edit it.
+func stargrot_runtime_of(nside: int, ipix: int) -> Dictionary:
 	var finest := 1 << max_quadtree_depth
 	_stargrot_mutex.lock()
 	var pixels := _stargrot_runtime_pixels
-	var hit := false
+	var hit: Dictionary = {}
 	if not pixels.is_empty() and nside > 0 and ipix >= 0:
 		if nside >= finest:
 			var p := ipix
@@ -108,7 +124,7 @@ func stargrot_runtime_touches(nside: int, ipix: int) -> bool:
 			while ns > finest:
 				p >>= 2
 				ns >>= 1
-			hit = pixels.has(p)
+			hit = pixels.get(p, {})
 		else:
 			if not _stargrot_runtime_levels.has(nside):
 				var shift := 0
@@ -118,9 +134,10 @@ func stargrot_runtime_touches(nside: int, ipix: int) -> bool:
 					ns <<= 1
 				var level := {}
 				for p: int in pixels:
-					level[p >> shift] = true
+					var caves: Dictionary = level.get_or_add(p >> shift, {})
+					caves.merge(pixels[p])
 				_stargrot_runtime_levels[nside] = level
-			hit = (_stargrot_runtime_levels[nside] as Dictionary).has(ipix)
+			hit = (_stargrot_runtime_levels[nside] as Dictionary).get(ipix, {})
 	_stargrot_mutex.unlock()
 	return hit
 
@@ -690,6 +707,9 @@ var _line_header: Dictionary = {}
 var _line_segments: Dictionary = {}
 ## feature_id → the exact knot stretches received so far (LineBake.coalesce).
 var _line_parts: Dictionary = {}
+## feature_id → the line's profile on the header's decimated knots alone, never refined: what a chunk
+## coarser than the regions draws (get_grade_profile), the same whichever regions this session merged.
+var _line_head_profiles: Dictionary = {}
 ## Region ipix (LineBake.REGION_NSIDE) → true once merged, or known to hold nothing.
 var _line_regions_done: Dictionary = {}
 ## Crossing keys already taken from a region: a crossing near a border is in several.
@@ -1652,6 +1672,14 @@ func modifier_max_nside_for(kind: int) -> int:
 ## DECODE OUTSIDE IT (decoding is the expensive part and decode_tile() is pure),
 ## then re-check and insert — another worker thread may have decoded the same
 ## tile meanwhile.
+## Is the modifier-pack tile (nside, ipix) decoded already (get_chunk_modifiers answers at once)? From any thread.
+func has_decoded_modifier_tile(nside: int, ipix: int) -> bool:
+	_modifier_mutex.lock()
+	var hit := _modifier_tiles.has("mp_n%d_p%d" % [nside, ipix])
+	_modifier_mutex.unlock()
+	return hit
+
+
 func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	var pack = _ensure_modifier_pack()
 	if pack == null:
@@ -3376,6 +3404,16 @@ func mountain_fingerprint() -> String:
 ## cached chunk from before a road re-export showed the road stopping at its edge (tarsis_3,
 ## 39.49 W 24.73 N, 2026-11-26). The part's own fingerprint (export_roads.py), else its whole
 ## manifest entry: generated_at changes at every export, so an older pack re-keys too.
+## The modifier pack's own digest of everything in it (manifest "data_version", link_modifiers.py), "" without
+## a pack or for a pack written before it: craters, rivers, radial features and every part no fingerprint of
+## its own keys reach the chunk cache through it.
+func modifier_data_version() -> String:
+	var pack = _ensure_modifier_pack()
+	if pack == null:
+		return ""
+	return str(pack.get_manifest().get("data_version", ""))
+
+
 func road_fingerprint() -> String:
 	var pack = _ensure_modifier_pack()
 	if pack == null:
@@ -3720,9 +3758,19 @@ func clear_grade_profiles() -> void:
 
 ## The profile of line [param fid], or {} when it has none (not profiled, or
 ## its terrain tiles were not available when the profiles were built).
-func get_grade_profile(fid: int) -> Dictionary:
+##
+## [param hp_nside], for a chunk builder: a chunk coarser than the line-bake regions (LineBake.REGION_NSIDE)
+## of a streamed bake gets the line on the header's knots alone (one every few km), never refined by the
+## regions merged since. It covers dozens of regions and cannot wait for them all, so on the merged knots
+## its ground changed with where the player had been, and it was kept out of the disk cache, rebuilt
+## 1-27 s at every arrival. At that scale (quads of tens of km) the two profiles look the same.
+func get_grade_profile(fid: int, hp_nside: int = 0) -> Dictionary:
 	if not has_profiled_lines():
 		return {}
+	if hp_nside > 0 and hp_nside < LineBake.REGION_NSIDE and _line_streamed() and _line_from_bake.has(fid):
+		var head: Dictionary = _line_head_profiles.get(fid, {})
+		if not head.is_empty():
+			return head
 	_ensure_grade_profiles()
 	_grade_pub_mutex.lock()
 	var profiles := _grade_profiles
@@ -4226,11 +4274,13 @@ func _open_line_bake(pack: ModifierPack) -> void:
 	_line_span_keys.clear()
 	_line_star_spans = []
 	var lines := {}
+	var head_profiles := {}
 	for fid: Variant in head.get("lines", {}):
 		var hl: Dictionary = head["lines"][fid]
 		_line_segments[int(fid)] = LineBake.unpack_rows(hl.get("seg", {}))
-		lines[int(fid)] = {"hash": str(hl.get("hash", "")),
-			"profile": LineBake.merged_profile(hl, _line_segments[int(fid)], [])}
+		head_profiles[int(fid)] = LineBake.merged_profile(hl, _line_segments[int(fid)], [])
+		lines[int(fid)] = {"hash": str(hl.get("hash", "")), "profile": head_profiles[int(fid)]}
+	_line_head_profiles = head_profiles
 	var doc := {"key": str(head.get("key", "")), "lines": lines}
 	if head.has("bridges"):
 		doc["bridges"] = {"key": str((head["bridges"] as Dictionary).get("key", "")),
@@ -4238,9 +4288,9 @@ func _open_line_bake(pack: ModifierPack) -> void:
 	_grade_bake_doc = doc
 	var merged := 0
 	if not pack.is_streamed():
-		for r: int in pack.get_tile_ipix(LineBake.REGION_NSIDE):
-			_merge_line_region(r)
-			merged += 1
+		var all_regions: Array = Array(pack.get_tile_ipix(LineBake.REGION_NSIDE))
+		_merge_line_regions(all_regions)
+		merged = all_regions.size()
 	print("[PlanetData] line bake of '%s' by region: %d line(s), %d crossing(s), %s — %d ms"
 			% [planet_name, lines.size(), LineBake.star_spans(head).size(),
 			"streamed per region" if pack.is_streamed() else "%d region(s) merged" % merged,
@@ -4252,9 +4302,10 @@ func _line_streamed() -> bool:
 
 
 ## Are the line-bake regions a chunk (nside, ipix) reads merged — its own and its eight
-## neighbours? Merges those just downloaded; queues the missing ones. Always true without a
+## neighbours? Starts the merge of those just downloaded on a worker (_start_line_merge: false until it
+## is published); queues the missing ones. Always true without a
 ## streamed regional bake, and for a chunk coarser than the regions (it reads the header's
-## decimated knots and is kept out of the geometry cache, see chunk_cache_ineligible).
+## decimated knots alone, see get_grade_profile).
 ##
 ## Main thread: a merge republishes the tables the mesh workers read (copy-on-write). From any
 ## other thread it only answers.
@@ -4271,58 +4322,190 @@ func line_regions_ready(hp_nside: int, hp_ipix: int) -> bool:
 		if nb >= 0:
 			wanted.append(nb)
 	var main := OS.get_thread_caller_id() == OS.get_main_thread_id()
+	if main:
+		poll_line_merge()
 	var ready := true
 	for r: int in wanted:
 		if _line_regions_done.has(r):
+			if _line_merge_regions.has(r):
+				ready = false  # in the merge running on a worker
 			continue
 		var st := _line_pack.tile_state(LineBake.REGION_NSIDE, r)
 		if st == ModifierPack.TILE_ABSENT:
 			if main:
 				_line_regions_done[r] = true
 			continue
-		if st == ModifierPack.TILE_READY and main:
-			_merge_line_region(r)
-			continue
 		ready = false
+		if st == ModifierPack.TILE_READY and main:
+			_line_merge_queued[r] = true
+	if main:
+		_start_line_merge()
 	return ready
 
 
-## Merge region [param r] of the regional bake: the exact knots of its lines (each line then
-## re-registered when it came from the bake), and its crossings with their deck plans. Before the
-## warm-up it only feeds the bake document the warm-up reads. Main thread.
-func _merge_line_region(r: int) -> void:
-	if _line_regions_done.has(r) or _line_pack == null:
+## Merge the regions [param rs] of the regional bake at once (the local bake, the tests): see
+## [method _compute_line_merge] and [method _publish_line_merge]. Main thread.
+func _merge_line_regions(rs: Array) -> void:
+	if _line_pack == null:
 		return
-	_line_regions_done[r] = true
-	var payload := LineBake.decode(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
-	if payload.is_empty():
-		return
+	var todo := _line_merge_take(rs)
+	if not todo.is_empty():
+		_publish_line_merge(_compute_line_merge(_line_merge_raw(todo), _line_parts.duplicate()))
+
+
+## The regions of [param rs] not merged yet, marked so (main thread): a region is merged once.
+func _line_merge_take(rs: Array) -> Array:
+	var out: Array = []
+	for r: int in rs:
+		if not _line_regions_done.has(r):
+			_line_regions_done[r] = true
+			out.append(r)
+	return out
+
+
+## The bytes of the regions [param rs] (main thread: the tile source is read where it always was).
+func _line_merge_raw(rs: Array) -> Array:
+	var out: Array = []
+	for r: int in rs:
+		out.append(_line_pack.read_tile(LineBake.REGION_NSIDE, r))
+	return out
+
+
+## The work of a merge, from any thread: decode the regions' bytes [param raws], add their exact knots to the
+## parts received so far ([param parts], feature_id → LineBake.coalesce parts, a copy the caller no longer
+## edits) and rebuild each line touched once (merged_profile: the line whole, the 42 000 km ring railway among
+## them). Reads only what the header set up (_line_header, _line_segments), never edited after.
+## {payloads, parts: {f: parts}, profiles: {f: profile}, ranges: {f: along-range received}}.
+func _compute_line_merge(raws: Array, parts: Dictionary, replan: Dictionary = {}) -> Dictionary:
 	var head_lines: Dictionary = _line_header.get("lines", {})
-	var doc_lines: Dictionary = _grade_bake_doc.get("lines", {})
-	var lines_in: Dictionary = payload.get("lines", {})
-	# feature_id → [merged profile, along-range of the knots just received]
-	var refined := {}
-	for fid: Variant in lines_in:
-		var f := int(fid)
-		if not head_lines.has(f):
+	var received := {}
+	var ranges := {}
+	var payloads: Array = []
+	for raw: PackedByteArray in raws:
+		var payload := LineBake.decode(raw)
+		if payload.is_empty():
 			continue
-		var parts := LineBake.coalesce((_line_parts.get(f, []) as Array) + (lines_in[fid] as Array))
-		_line_parts[f] = parts
-		var prof := LineBake.merged_profile(head_lines[f], _line_segments[f], parts)
-		var entry: Dictionary = doc_lines.get(f, {})
-		if not entry.is_empty():
-			# _grade_baked holds these very entries (or a shallow copy of their table).
-			entry["profile"] = prof
-		if _line_from_bake.has(f):
-			var rng := Vector2(INF, -INF)
+		payloads.append(payload)
+		var lines_in: Dictionary = payload.get("lines", {})
+		for fid: Variant in lines_in:
+			var f := int(fid)
+			if not head_lines.has(f):
+				continue
+			(received.get_or_add(f, []) as Array).append_array(lines_in[fid] as Array)
+			var rng: Vector2 = ranges.get(f, Vector2(INF, -INF))
 			for p: Array in lines_in[fid]:
 				var ka: PackedFloat64Array = p[1]
 				if not ka.is_empty():
 					rng = Vector2(minf(rng.x, ka[0]), maxf(rng.y, ka[ka.size() - 1]))
-			refined[f] = [prof, rng]
+			ranges[f] = rng
+	var out_parts := {}
+	var profiles := {}
+	for f: int in received:
+		var merged := LineBake.coalesce((parts.get(f, []) as Array) + (received[f] as Array))
+		out_parts[f] = merged
+		profiles[f] = LineBake.merged_profile(head_lines[f], _line_segments[f], merged)
+	var out := {"payloads": payloads, "parts": out_parts, "profiles": profiles, "ranges": ranges}
+	# [param replan]: what the deck plans are re-planned with, taken on the main thread ({} leaves it to the
+	# publication): {from_bake, spans, plans, profiled, radius}.
+	if not replan.is_empty():
+		var refined := {}
+		for f: int in profiles:
+			if (replan["from_bake"] as Dictionary).has(f):
+				refined[f] = [profiles[f], ranges[f]]
+		out["replanned"] = _replan_spans(refined, replan["spans"], replan["plans"], replan["profiled"],
+				float(replan["radius"]))
+	return out
+
+
+## Publish a merge ([method _compute_line_merge]'s [param result]): the parts and
+## profiles of its lines, each line re-registered when it came from the bake, then the regions' crossings with
+## their deck plans. Before the warm-up it only feeds the bake document the warm-up reads. Main thread.
+func _publish_line_merge(result: Dictionary) -> void:
+	var doc_lines: Dictionary = _grade_bake_doc.get("lines", {})
+	var profiles: Dictionary = result.get("profiles", {})
+	var parts: Dictionary = result.get("parts", {})
+	# feature_id → [merged profile, along-range of the knots just received]
+	var refined := {}
+	for f: int in profiles:
+		_line_parts[f] = parts[f]
+		var entry: Dictionary = doc_lines.get(f, {})
+		if not entry.is_empty():
+			# _grade_baked holds these very entries (or a shallow copy of their table).
+			entry["profile"] = profiles[f]
+		if _line_from_bake.has(f):
+			refined[f] = [profiles[f], (result["ranges"] as Dictionary)[f]]
+	var t0 := Time.get_ticks_usec()
 	if not refined.is_empty():
-		_grade_refine(refined)
-	_merge_line_crossings(payload)
+		_grade_refine(refined, result.get("replanned"))
+	var t1 := Time.get_ticks_usec()
+	for payload: Dictionary in result.get("payloads", []):
+		_merge_line_crossings(payload)
+	_line_publish_usec = [t1 - t0, Time.get_ticks_usec() - t1]
+
+
+## A streamed bake's regions are merged on a worker, one merge at a time: a merge rebuilds each line it touches
+## whole, and one region of the ring railway cost 40-70 ms of a world entry's main thread (2026-12-04). Regions
+## downloaded meanwhile wait for the next merge (_line_merge_queued); the chunks that read them wait in the mesh
+## backlog ("lignes").
+var _line_merge_task := -1
+var _line_merge_regions: Array = []
+var _line_merge_result: Array = [{}]
+var _line_merge_queued: Dictionary = {}
+## How long the last publication spent re-planning the decks (_grade_refine) and taking the crossings (us).
+var _line_publish_usec: Array = [0, 0]
+
+
+## Start a merge of the queued regions on a worker, if none runs. Main thread.
+func _start_line_merge() -> void:
+	if _line_merge_task >= 0 or _line_merge_queued.is_empty():
+		return
+	var rs := _line_merge_take(_line_merge_queued.keys())
+	_line_merge_queued.clear()
+	if rs.is_empty():
+		return
+	var raws := _line_merge_raw(rs)
+	var parts := _line_parts.duplicate()
+	# The deck plans are re-planned on the worker too, on the spans and plans published now (both replaced
+	# whole, never edited in place) and a copy of the line table (cleared in place when the lines are rebuilt).
+	_ensure_profiled_by_fid()
+	var replan := {"from_bake": _line_from_bake.duplicate(), "spans": _grade_spans, "plans": _grade_plans,
+			"profiled": _profiled_by_fid.duplicate(), "radius": radius}
+	var result := _line_merge_result
+	result[0] = {}
+	_line_merge_regions = rs
+	_line_merge_task = PerfTasks.add_task("planet:line_merge",
+			func() -> void: result[0] = _compute_line_merge(raws, parts, replan), false, "line regions")
+
+
+## Publish the merge running on a worker once it is done ([param block]: wait for it), then start the next one.
+## Main thread; the terrain calls it every frame. True when a merge was published.
+func poll_line_merge(block: bool = false) -> bool:
+	if _line_merge_task < 0:
+		return false
+	if not block and not WorkerThreadPool.is_task_completed(_line_merge_task):
+		return false
+	PerfTasks.wait(_line_merge_task, "planet_data")
+	_line_merge_task = -1
+	var n := _line_merge_regions.size()
+	_line_merge_regions = []
+	var t0 := Time.get_ticks_usec()
+	_publish_line_merge(_line_merge_result[0])
+	var t1 := Time.get_ticks_usec()
+	_line_merge_result[0] = {}
+	_start_line_merge()
+	var t2 := Time.get_ticks_usec()
+	# What is left of a merge on the main thread, when it shows in a frame.
+	if t2 - t0 >= 5000:
+		print("[LineBake] %d region(s) published in %.1f ms (refine %.1f, crossings %.1f), next merge started in %.1f ms"
+				% [n, (t1 - t0) / 1000.0, _line_publish_usec[0] / 1000.0, _line_publish_usec[1] / 1000.0,
+				(t2 - t1) / 1000.0])
+	return true
+
+
+## Wait for every line merge queued or running (the terrain leaving the tree, the tests).
+func join_line_merge() -> void:
+	while poll_line_merge(true):
+		pass
 
 
 ## The crossings of a region payload, the ones not taken yet.
@@ -4397,17 +4580,44 @@ func _merge_line_crossings(payload: Dictionary) -> void:
 ## depends on its knots: its viaduct spans and their bed exclusions come from its segments and its
 ## course, both whole in the header from the start, so they are already the bake's. One
 ## copy-on-write publish for the whole region. Main thread.
-func _grade_refine(refined: Dictionary) -> void:
-	if _profiled_by_fid.is_empty():
-		for r: Dictionary in _whole_profiled_lines():
-			_profiled_by_fid[int(r.get("feature_id", -1))] = r
+##
+## [param replanned]: the deck plans already worked out for them ([method _replan_spans], on the merge's worker);
+## null works them out here.
+func _grade_refine(refined: Dictionary, replanned: Variant = null) -> void:
+	_ensure_profiled_by_fid()
+	if replanned == null:
+		replanned = _replan_spans(refined, _grade_spans, _grade_plans, _profiled_by_fid, radius)
 	_grade_mutex.lock()
 	var profiles := _grade_profiles.duplicate()
 	var plans := _grade_plans.duplicate()
 	for f: int in refined:
 		profiles[f] = refined[f][0]
+	for key: String in replanned:
+		# A span without a plan was refused on its length, never on its knots: still refused.
+		if plans.has(key):
+			plans[key] = replanned[key]
+	_grade_pub_mutex.lock()
+	_grade_profiles = profiles
+	_grade_plans = plans
+	_grade_pub_mutex.unlock()
+	_grade_mutex.unlock()
+
+
+func _ensure_profiled_by_fid() -> void:
+	if _profiled_by_fid.is_empty():
+		for r: Dictionary in _whole_profiled_lines():
+			_profiled_by_fid[int(r.get("feature_id", -1))] = r
+
+
+## The deck plans of the viaduct spans [param spans] that the knots of [param refined] (feature_id → [profile,
+## along-range received]) reach, re-planned on those profiles: span key → plan. Only the spans [param planned]
+## has a plan for. Pure, from any thread: the 14 000 crossings of tarsis_3 walked and their decks re-planned
+## cost 9-100 ms of each merge on the main thread (2026-12-04).
+static func _replan_spans(refined: Dictionary, spans: Array, planned: Dictionary, profiled: Dictionary,
+		planet_radius: float) -> Dictionary:
+	var out := {}
 	var reach := GradeSettings.VIADUCT_ABUTMENT_M + 1.0
-	for sp: Dictionary in _grade_spans:
+	for sp: Dictionary in spans:
 		var f := int(sp.get("feature_id", -1))
 		if not refined.has(f):
 			continue
@@ -4416,15 +4626,10 @@ func _grade_refine(refined: Dictionary) -> void:
 				or float(sp.get("along_start", 0.0)) - reach > rng.y:
 			continue
 		var key := bridge_span_key(sp)
-		# A span without a plan was refused on its length, never on its knots: still refused.
-		if not plans.has(key):
+		if not planned.has(key):
 			continue
-		plans[key] = GradeProfile.plan_of(refined[f][0], sp, _profiled_by_fid.get(f, {}), radius)
-	_grade_pub_mutex.lock()
-	_grade_profiles = profiles
-	_grade_plans = plans
-	_grade_pub_mutex.unlock()
-	_grade_mutex.unlock()
+		out[key] = GradeProfile.plan_of(refined[f][0], sp, profiled.get(f, {}), planet_radius)
+	return out
 
 
 ## What the baked chasm crossings were computed from: everything the grade
@@ -4645,38 +4850,183 @@ func grade_chunk_provisional(nside: int, ipix: int) -> bool:
 ## May the chunk (nside, ipix) be read from, or written to, the geometry disk
 ## cache?
 ##
-## Two reasons it may not, and they are different:
-##   · a profiled line under it has no profile yet — the geometry WILL change
-##     (grade_chunk_provisional);
-##   · a terrain pad, or a cave registered at run time, reaches it. The cache key (PlanetTerrain._cache_version)
-##     describes the planet's baked data, and a pad is not baked data: it is
-##     registered at runtime by a building the editor placed, the server
-##     spawned or the client received through GORC. Folding a live pad into a
-##     planet-wide key would throw the whole cache away on every spawn, so a
-##     chunk holding a pad simply stays out of the cache — they are a handful
-##     per planet, and the chunk is rebuilt from scratch anyway the moment the
-##     pad appears or goes.
-func chunk_cache_ineligible(nside: int, ipix: int) -> bool:
+## A profiled line under it with no profile yet keeps it out: the geometry WILL change
+## (grade_chunk_provisional).
+##
+## The ground laid at run time — terrain pads, village grounds and roads, the POI spheres the cracks
+## spare, networked caves and mine holes — is no baked data: folding it into the planet-wide key would
+## throw the whole cache away on every spawn. The client's visual cache keys a file on it instead
+## ([param runtime_ground_keyed]: each mesh carries the list it was built with, see
+## [method runtime_ground_of_chunk]); the server's collision cache does not, and keeps a chunk it
+## reaches out of the cache.
+func chunk_cache_ineligible(nside: int, ipix: int, runtime_ground_keyed: bool = false) -> bool:
+	return chunk_cache_ineligible_reason(nside, ipix, runtime_ground_keyed) != ""
+
+
+## Why [method chunk_cache_ineligible] keeps the chunk out of the cache, "" when it does not: the first
+## rule that holds, in the order they are checked (ChunkArrival reports it).
+func chunk_cache_ineligible_reason(nside: int, ipix: int, runtime_ground_keyed: bool = false) -> String:
 	if grade_chunk_provisional(nside, ipix):
-		return true
-	# Coarser than the line-bake regions: its lines stand on whatever regions happen to be merged.
-	if nside < LineBake.REGION_NSIDE and _line_streamed() and has_profiled_lines():
-		return true
+		return "ligne_provisoire"
+	if runtime_ground_keyed:
+		return ""
 	# A networked POI zone (a village) is not baked data either: it arrives at run time, so a chunk
 	# its crack exclusion reaches is never served from, nor written to, the planet-wide cache.
 	var villages: Array = _crack_set.networked()
 	if not villages.is_empty() and not crack_pois_near(HEALPix.pix2vec_nest(nside, ipix),
 			HEALPix.pixel_side_length(nside, radius), villages).is_empty():
-		return true
+		return "village_poi"
 	# Nor is a village's ground (VillageBed) or the roads drawn in its layout (VillageRoadBed): laid
 	# at run time from the village's pose, it reaches further than the crack exclusion may.
 	if not village_beds_for_chunk(nside, ipix).is_empty() or not village_roads_for_chunk(nside, ipix).is_empty():
-		return true
+		return "village_sol"
 	# A cave registered at run time (a networked cave) is no baked data either.
 	if stargrot_runtime_touches(nside, ipix):
-		return true
+		return "grotte_reseau"
 	var pads := _pad_index()
-	return pads != null and not pads.is_empty() and not pads.gather(nside, ipix).is_empty()
+	if pads != null and not pads.is_empty() and not pads.gather(nside, ipix).is_empty():
+		return "pad"
+	return ""
+
+
+## The coarsest chunk that takes the ground laid at run time (pads, village grounds and roads, the
+## networked POI spheres of the cracks, networked caves, mine holes). Coarser ones — hundreds of km a
+## side, quads of tens of km — would show none of it, yet took every pad of their area: each building
+## coming within 800 km rebuilt them (1-27 s each with Nova), and they never matched a cache file.
+const RUNTIME_GROUND_MIN_NSIDE := 16
+
+
+## Does a chunk at [param nside] take the ground laid at run time? (See RUNTIME_GROUND_MIN_NSIDE.)
+## Off the HEALPix path (nside <= 0) it does.
+static func runtime_ground_applies(nside: int) -> bool:
+	return nside <= 0 or nside >= RUNTIME_GROUND_MIN_NSIDE
+
+
+## What the chunk ([param nside], [param ipix]) is built with of the ground laid at run time: id →
+## signature of its record as the builders read it ([method ground_sig]). Ids: "pad:<uuid>" (pads and
+## notches, with their settled level), "bed:<uuid>" (a village's ground), "vroads:<bed uuid>" (the
+## roads drawn in a village), "poi:<uuid>" (a networked POI sphere the cracks spare), "cave:<id>" and
+## "cave:mine:<id>". {} for a chunk that takes none ([method runtime_ground_applies]).
+##
+## A mesh carries it into the disk cache (PlanetTerrain.RUNTIME_GROUND_META): a file stands while every
+## element known now is in it with the same signature. One the file has and this session never heard of
+## (a building not received yet) is no reason to rebuild. From any thread.
+func runtime_ground_of_chunk(nside: int, ipix: int) -> Dictionary:
+	var out := {}
+	if nside <= 0 or ipix < 0 or not runtime_ground_applies(nside):
+		return out
+	# Asked at the read, the build and the assembly of a chunk, and over every chunk on screen when the ground
+	# moves: ~0.8 ms for a city chunk (150 pads, 118 villages), so answered once per chunk between two moves.
+	var memo_key := "%d/%d" % [nside, ipix]
+	_ground_sig_mutex.lock()
+	if _ground_chunk_memo_gen != _runtime_ground_gen or _ground_chunk_memo.size() > GROUND_CHUNK_MEMO_MAX:
+		_ground_chunk_memo.clear()
+		_ground_chunk_memo_gen = _runtime_ground_gen
+	var known: Variant = _ground_chunk_memo.get(memo_key)
+	if known != null:
+		_ground_sig_mutex.unlock()
+		return known
+	var gen := _runtime_ground_gen
+	if has_pads():
+		for rec: Dictionary in pads_for_chunk(nside, ipix):
+			var id := "pad:" + str(rec.get("uuid", ""))
+			out[id] = _memo_ground_sig(id, rec, SIG_PAD)
+	if has_village_beds():
+		for rec: Dictionary in village_beds_for_chunk(nside, ipix):
+			var id := "bed:" + str(rec.get("uuid", ""))
+			out[id] = _memo_ground_sig(id, rec)
+		var by_bed := {}
+		for z: Dictionary in village_roads_for_chunk(nside, ipix):
+			var bed := str(z.get("bed", ""))
+			var sigs: PackedStringArray = by_bed.get(bed, PackedStringArray())
+			sigs.append(_memo_ground_sig("vroad:%s:%d" % [bed, sigs.size()], z))
+			by_bed[bed] = sigs
+		for bed: String in by_bed:
+			out["vroads:" + bed] = ground_sig(by_bed[bed])
+	var pois: Array = _crack_set.networked()
+	if not pois.is_empty():
+		for p: Dictionary in crack_pois_near(HEALPix.pix2vec_nest(nside, ipix),
+				HEALPix.pixel_side_length(nside, radius), pois):
+			var id := "poi:" + str(p.get("id", ""))
+			out[id] = _memo_ground_sig(id, p, SIG_POI)
+	var caves := stargrot_runtime_of(nside, ipix)
+	for id: String in caves:
+		out["cave:" + id] = str(caves[id])
+	if gen == _runtime_ground_gen:
+		_ground_chunk_memo[memo_key] = out
+	_ground_sig_mutex.unlock()
+	return out
+
+
+## Count a change of the ground laid at run time (a publication of the pads, the village grounds or roads, the
+## networked POI spheres or caves): what [method runtime_ground_of_chunk] answered before is forgotten.
+## No lock: it is called with the pads' own held, and a reader that races it answers for the ground before.
+func _runtime_ground_moved() -> void:
+	_runtime_ground_gen += 1
+
+
+## id → [the record last signed under it, its signature]: a published record is never edited, only
+## replaced, so the same instance (is_same) has the same signature. A city chunk lists ~150 pads, and is
+## asked at every read, build and assembly of each of its LODs.
+var _ground_sig_memo: Dictionary = {}
+var _ground_sig_mutex := Mutex.new()
+## "nside/ipix" → what runtime_ground_of_chunk answered, while _runtime_ground_gen is _ground_chunk_memo_gen.
+## Shared with the callers: never edited.
+var _ground_chunk_memo: Dictionary = {}
+var _ground_chunk_memo_gen := -1
+var _runtime_ground_gen := 0
+const GROUND_CHUNK_MEMO_MAX := 8192
+
+
+## How [method _memo_ground_sig] signs a record: as it is, a pad ([method pad_ground_sig]), a POI sphere
+## ([method poi_ground_sig]).
+enum { SIG_PLAIN, SIG_PAD, SIG_POI }
+
+
+## The signature of [param rec] ([param how]: SIG_*), remembered under [param id] while it is the same instance.
+## Call with _ground_sig_mutex held.
+func _memo_ground_sig(id: String, rec: Dictionary, how: int = SIG_PLAIN) -> String:
+	var known: Array = _ground_sig_memo.get(id, [])
+	if not known.is_empty() and is_same(known[0], rec):
+		return known[1]
+	var sig: String
+	match how:
+		SIG_PAD:
+			sig = pad_ground_sig(rec)
+		SIG_POI:
+			sig = poi_ground_sig(rec)
+		_:
+			sig = ground_sig(rec)
+	_ground_sig_memo[id] = [rec, sig]
+	return sig
+
+
+## A pad's signature in two halves, "<where and what>/<level>": its record without its settled level (z,
+## talus_m), then that level. The level comes from the pads it leans on (PadLevels): while some of them are not
+## received yet it differs from the one a cache file was built with, and only that half does
+## (PlanetTerrain._runtime_ground_fits).
+static func pad_ground_sig(rec: Dictionary) -> String:
+	var shape := rec.duplicate()
+	shape.erase("z")
+	shape.erase("talus_m")
+	return ground_sig(shape) + "/" + ground_sig([rec.get("z", 0.0), rec.get("talus_m", 0.0)])
+
+
+## The signature of a networked POI sphere ({dir, radius, id}): its centre to 1e-6 degree (11 cm) and its radius
+## to the centimetre. The centre is the village's position brought into the planet's frame at each session, and
+## its last bits were never the same twice (2026-12-04 flight: every chunk of a village rejected).
+static func poi_ground_sig(p: Dictionary) -> String:
+	var ll := HEALPix.vec2lonlat(p.get("dir", Vector3.UP))
+	return ground_sig([str(p.get("id", "")), snappedf(ll.x, 1e-6), snappedf(ll.y, 1e-6),
+			snappedf(float(p.get("radius", 0.0)), 0.01)])
+
+
+## A short, stable signature of [param v] (a record, or a list of them): Godot's hash of its content, which has
+## no seed, so the same record gives the same string in every session. Records hold plain values only (the
+## derived "_" fields of a village road included, worked out the same way each time). Two records equal but for
+## the order their keys were written in sign differently: one rebuild too many, never a wrong ground.
+static func ground_sig(v: Variant) -> String:
+	return "%08x" % (hash(v) & 0xFFFFFFFF)
 
 
 ## Collect the profiles whose computation has finished, and submit the
@@ -4850,6 +5200,7 @@ func register_village_roads(bed_uuid: String, zones: Array) -> Dictionary:
 		r["_bbox"] = VillageRoadBed.bbox_of(r, radius * PI / 180.0)
 		next.append(r)
 	_village_roads = next
+	_runtime_ground_moved()
 	var dirty := {}
 	var finest: int = 1 << maxi(max_quadtree_depth, 0)
 	for z: Dictionary in old + zones:
@@ -4903,7 +5254,7 @@ func has_village_bed(bed_uuid: String) -> bool:
 ## ([param nside], [param ipix]).
 func village_roads_for_chunk(nside: int, ipix: int) -> Array:
 	var roads: Array = _village_roads
-	if roads.is_empty():
+	if roads.is_empty() or not runtime_ground_applies(nside):
 		return []
 	var out: Array = []
 	var c := HEALPix.pix2vec_nest(nside, ipix)
@@ -4950,7 +5301,7 @@ static func _same_roads(a: Array, b: Array) -> bool:
 ## their pieces meet end to end.
 func _village_road_pieces(nside: int, ipix: int) -> Array:
 	var roads: Array = _village_roads
-	if roads.is_empty():
+	if roads.is_empty() or not runtime_ground_applies(nside):
 		return []
 	var out: Array = []
 	var c := HEALPix.pix2vec_nest(nside, ipix)
@@ -5734,11 +6085,18 @@ func set_crack_exclusions(pois: Array) -> void:
 ## (set_poi_zone).
 func set_dynamic_crack_exclusions(pois: Array) -> void:
 	_crack_set.set_networked(pois)
+	_runtime_ground_moved()
 
 
 ## Every POI sphere, from any thread (never edited after publication).
 func crack_pois() -> Array:
 	return _crack_set.all()
+
+
+## The POI spheres a chunk at [param nside] spares from the cracks: every one, or the baked ones alone on a
+## chunk that takes no ground laid at run time (runtime_ground_applies). From any thread.
+func crack_pois_for_nside(nside: int) -> Array:
+	return _crack_set.all() if runtime_ground_applies(nside) else _crack_set.baked()
 
 
 ## The exclusions a chunk around [param center_dir] can meet: those whose
@@ -6212,6 +6570,59 @@ static func _auto_load_all_biomes_locked() -> void:
 
 	print("PlanetData: auto-loaded %d BiomeDefinitions from %s" % [
 		_all_biomes.size(), BIOMES_DIR])
+
+
+## BiomeDefinition properties that never reach a chunk's mesh or collision: text, gameplay, audio and what the
+## assembly places on top (vegetation). Every OTHER exported property is in [method biome_signature] -- a field
+## added later is in the chunk cache key unless it is listed here.
+const BIOME_UNBAKED := ["display_name", "description", "category", "surface_family", "supports_vegetation",
+	"default_vegetation_density", "default_tree_type", "ambient_sound", "wind_strength", "movement_speed_factor",
+	"damage_per_second", "vehicle_traversable"]
+
+
+## A fingerprint of every biome a chunk can be built with (the shared ones of BIOMES_DIR and this planet's
+## biome_definitions): each one's exported properties but BIOME_UNBAKED, a resource by its path. Their colours,
+## override materials, relief and the rest are baked into the cached meshes, and nothing re-keyed the cache when
+## a biome was added or tuned (PlanetTerrain's cache key, "_bm"). "" without any biome.
+func biome_signature() -> String:
+	_auto_load_all_biomes()
+	_all_biomes_mutex.lock()
+	# The shared biomes' part once a session: walking ~80 property lists cost 27-42 ms of each body's
+	# creation (pl:cache_key, 2026-12-04). They are loaded once a session too (_auto_load_all_biomes).
+	if _shared_biome_parts.is_empty():
+		for bd: BiomeDefinition in _all_biomes:
+			if bd != null:
+				_shared_biome_parts.append(_biome_part(bd))
+	var parts := _shared_biome_parts.duplicate()
+	_all_biomes_mutex.unlock()
+	for bd: BiomeDefinition in biome_definitions:
+		if bd != null:
+			parts.append(_biome_part(bd))
+	if parts.is_empty():
+		return ""
+	parts.sort()
+	return "\n".join(parts).md5_text().substr(0, 12)
+
+
+## The shared biomes' parts of [method biome_signature], made once a session.
+static var _shared_biome_parts := PackedStringArray()
+
+
+## One biome's part of [method biome_signature]: its exported properties but BIOME_UNBAKED, a resource by its path.
+static func _biome_part(bd: BiomeDefinition) -> String:
+	var fields := PackedStringArray()
+	for prop: Dictionary in bd.get_property_list():
+		var usage := int(prop["usage"])
+		var name := str(prop["name"])
+		if usage & PROPERTY_USAGE_SCRIPT_VARIABLE == 0 or usage & PROPERTY_USAGE_STORAGE == 0 \
+				or BIOME_UNBAKED.has(name):
+			continue
+		var value: Variant = bd.get(name)
+		if value is Resource:
+			var res := value as Resource
+			value = res.resource_path if res.resource_path != "" else "<%s>" % res.get_class()
+		fields.append("%s=%s" % [name, str(value)])
+	return " ".join(fields)
 
 
 func _build_biome_cache() -> void:
@@ -6797,7 +7208,7 @@ func has_village_beds() -> bool:
 ## comes within the chunk's half diagonal of its centre.
 func village_beds_for_chunk(nside: int, ipix: int) -> Array:
 	var beds: Array = _village_beds
-	if beds.is_empty():
+	if beds.is_empty() or not runtime_ground_applies(nside):
 		return []
 	var out: Array = []
 	var c := HEALPix.pix2vec_nest(nside, ipix)
@@ -6912,6 +7323,7 @@ func _apply_village_bed(rec: Dictionary, prepared: Dictionary) -> Dictionary:
 	next.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["uuid"]) < str(b["uuid"]))
 	var measures := _measures_still_true(prepared["measures"], prepared["beds"], next)
 	_village_beds = next
+	_runtime_ground_moved()
 	var index := _ensure_pads()
 	var dirty: Dictionary = index.pixels_of(fitted)
 	if not old.is_empty():
@@ -7231,7 +7643,11 @@ func register_pads(recs_in: Array) -> Dictionary:
 		_pad_alt[uuid] = stats
 		next.register(rec)
 		seeds.append_array([old, rec])
-		cuts[uuid] = rec
+		# A pad's road cuts follow its footprint only (PadBed.road_exclusion), never its level: a pad measured
+		# again keeps them. A village bed laid remeasured its ~100 pads and walked the roads of 9 pixels around
+		# each: 135 ms of a world entry's frame (2026-12-05).
+		if old.is_empty() or not PadBed.same_geometry(old, rec):
+			cuts[uuid] = rec
 	var changed: Array[String] = []
 	if not seeds.is_empty():
 		var t_settle := Time.get_ticks_usec()
@@ -7251,6 +7667,7 @@ func register_pads(recs_in: Array) -> Dictionary:
 		if (cuts[uuid] as Dictionary).is_empty():
 			_moved_pads.append(idx.get_rec(uuid))
 	_pads = next
+	_runtime_ground_moved()
 	var t_cuts := Time.get_ticks_usec()
 	_set_pads_road_cuts(cuts)
 	_pad_phase("cuts", t_cuts)
@@ -7324,6 +7741,7 @@ func unregister_pad(uuid: String) -> Dictionary:
 			_moved_pads.append(_pads.get_rec(u))
 			_moved_pads.append(next.get_rec(u))
 		_pads = next
+		_runtime_ground_moved()
 		_set_pad_road_cuts(uuid, {})
 	_pad_mutex.unlock()
 	return dirty
@@ -7343,12 +7761,18 @@ func _settle_pad_levels(next: PadIndex, published: PadIndex, seeds: Array) -> Ar
 	return changed
 
 
+## Is a pad registered under [param uuid] (measured, in the index)? From any thread.
+func has_pad(uuid: String) -> bool:
+	var pads := _pad_index()
+	return pads != null and not pads.get_rec(uuid).is_empty()
+
+
 ## The pads a chunk at (nside, ipix) must apply — its own HEALPix pixel and its
 ## eight neighbours, the same reach as GradeBed.gather_pieces. Read-only, and
 ## every record in it carries a settled `z`.
 func pads_for_chunk(nside: int, ipix: int) -> Array:
 	var pads := _pad_index()
-	if pads == null or pads.is_empty():
+	if pads == null or pads.is_empty() or not runtime_ground_applies(nside):
 		return []
 	return pads.gather(nside, ipix)
 
@@ -7513,11 +7937,12 @@ func _set_pad_road_cuts(uuid: String, rec: Dictionary) -> void:
 ## [method _set_pad_road_cuts] for many pads ({uuid: rec}, {} = it is gone), each feature re-merged once.
 func _set_pads_road_cuts(recs: Dictionary) -> void:
 	var touched := {}
+	var boxes := {}  # road piece → its lon/lat box, for every pad of the batch (_pad_cuts_of)
 	for uuid: String in recs:
 		var rec: Dictionary = recs[uuid]
 		for fid: int in _pad_road_cuts.get(uuid, {}):
 			touched[fid] = true
-		var cuts := _pad_cuts_of(rec) if not rec.is_empty() else {}
+		var cuts := _pad_cuts_of(rec, boxes) if not rec.is_empty() else {}
 		for fid: int in cuts:
 			touched[fid] = true
 		if cuts.is_empty():
@@ -7539,9 +7964,26 @@ func _set_pads_road_cuts(recs: Dictionary) -> void:
 	_pad_road_excl = out
 
 
+## The lon/lat box of the line [param cl], or false when it crosses the antimeridian (no box then: walked).
+static func _lonlat_box(cl: PackedVector2Array) -> Variant:
+	var lo := cl[0]
+	var hi := cl[0]
+	for p: Vector2 in cl:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	if hi.x - lo.x > 180.0:
+		return false
+	return Rect2(lo, hi - lo)
+
+
 ## feature_id → Array[Vector2] of the along-intervals ONE pad's footprint covers,
 ## unmerged. {} without roads.
-func _pad_cuts_of(rec: Dictionary) -> Dictionary:
+##
+## [param boxes] (piece key → its lon/lat box), shared by the pads of one batch: a piece whose box, grown by
+## what the pad can reach, does not hold the pad's centre is not walked. Pieces are kilometres long, and every
+## pad of a village walked every segment of the pieces of its nine pixels: 90-135 ms for the pads a village
+## bed lays (2026-12-05).
+func _pad_cuts_of(rec: Dictionary, boxes: Dictionary = {}) -> Dictionary:
 	var out := {}
 	# has_roads() opens the pack if it is not open yet — the guard must not be
 	# on _modifier_pack, which is still null the first time a pad registers.
@@ -7557,6 +7999,9 @@ func _pad_cuts_of(rec: Dictionary) -> Dictionary:
 		if int(nb) >= 0:
 			pix.append(int(nb))
 	var seen := {}
+	var lon0 := float(rec["lon"])
+	var lat0 := float(rec["lat"])
+	var east_m_per_deg := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
 	for ip: int in pix:
 		# Not a village's own roads: they run beside its buildings, by design. Cutting them into pieces
 		# here, to skip them, was 20 ms a pad (3.3 s for a city's 166, 2026-11-05).
@@ -7572,8 +8017,18 @@ func _pad_cuts_of(rec: Dictionary) -> Dictionary:
 			if seen.has(key):
 				continue
 			seen[key] = true
-			var cuts := PadBed.road_exclusion(rec, cl, cum, m_per_deg,
-					float(r.get("half_width_m", RoadTerrain.get_half_width_m(r))))
+			var half_w := float(r.get("half_width_m", RoadTerrain.get_half_width_m(r)))
+			# The reach road_exclusion itself works with: farther from the footprint's centre, no sample is in.
+			var reach_m := Vector2(float(rec["hx"]), float(rec["hy"])).length() + PadSettings.ROAD_CUT_MARGIN_M \
+					+ maxf(half_w, 0.0) + PadBed.ROAD_REJECT_SLACK_M + 1.0
+			var box: Variant = boxes.get(key)
+			if box == null:
+				box = _lonlat_box(cl)
+				boxes[key] = box
+			if box is Rect2 and not (box as Rect2).grow_individual(reach_m / east_m_per_deg,
+					reach_m / m_per_deg, reach_m / east_m_per_deg, reach_m / m_per_deg).has_point(Vector2(lon0, lat0)):
+				continue
+			var cuts := PadBed.road_exclusion(rec, cl, cum, m_per_deg, half_w)
 			if cuts.is_empty():
 				continue
 			if not out.has(fid):
