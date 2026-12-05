@@ -31,4 +31,18 @@ func _ready() -> void:
 		worst = maxf(worst, (Time.get_ticks_usec() - t) / 1000.0)
 	print("[PadSettle] %d pads one at a time: %.1f ms, worst %.1f ms, phases %s" % [n,
 			(Time.get_ticks_usec() - t0) / 1000.0, worst, str(data.take_pad_phases())])
+	# All measured again in one batch, as a village bed laid does (PlanetData._remeasure_pads_on): 257 ms in
+	# one frame of a world entry (2026-12-05).
+	var again: Array = []
+	rng.seed = 7
+	for k in n:
+		var rec := PadBed.record("prop:p%d" % k, rng.randf_range(0.0, side) / MPD, rng.randf_range(0.0, side) / MPD,
+				0.0, rng.randf_range(0.6, 35.0), rng.randf_range(0.6, 35.0), rng.randf_range(1.0, 8.0), 0.0)
+		rec["settled"] = {"z": rng.randf_range(89.0, 91.0), "span": 0.0, "talus_m": 6.0}
+		again.append(rec)
+	data._pad_alt.clear()  # what _remeasure_pads_on does: measured again, not answered from what it was
+	var t1 := Time.get_ticks_usec()
+	data.register_pads(again)
+	print("[PadSettle] %d pads measured again in one batch: %.1f ms, phases %s" % [n,
+			(Time.get_ticks_usec() - t1) / 1000.0, str(data.take_pad_phases())])
 	get_tree().quit()

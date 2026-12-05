@@ -7643,7 +7643,11 @@ func register_pads(recs_in: Array) -> Dictionary:
 		_pad_alt[uuid] = stats
 		next.register(rec)
 		seeds.append_array([old, rec])
-		cuts[uuid] = rec
+		# A pad's road cuts follow its footprint only (PadBed.road_exclusion), never its level: a pad measured
+		# again keeps them. A village bed laid remeasured its ~100 pads and walked the roads of 9 pixels around
+		# each: 135 ms of a world entry's frame (2026-12-05).
+		if old.is_empty() or not PadBed.same_geometry(old, rec):
+			cuts[uuid] = rec
 	var changed: Array[String] = []
 	if not seeds.is_empty():
 		var t_settle := Time.get_ticks_usec()
@@ -7933,11 +7937,12 @@ func _set_pad_road_cuts(uuid: String, rec: Dictionary) -> void:
 ## [method _set_pad_road_cuts] for many pads ({uuid: rec}, {} = it is gone), each feature re-merged once.
 func _set_pads_road_cuts(recs: Dictionary) -> void:
 	var touched := {}
+	var boxes := {}  # road piece → its lon/lat box, for every pad of the batch (_pad_cuts_of)
 	for uuid: String in recs:
 		var rec: Dictionary = recs[uuid]
 		for fid: int in _pad_road_cuts.get(uuid, {}):
 			touched[fid] = true
-		var cuts := _pad_cuts_of(rec) if not rec.is_empty() else {}
+		var cuts := _pad_cuts_of(rec, boxes) if not rec.is_empty() else {}
 		for fid: int in cuts:
 			touched[fid] = true
 		if cuts.is_empty():
@@ -7959,9 +7964,26 @@ func _set_pads_road_cuts(recs: Dictionary) -> void:
 	_pad_road_excl = out
 
 
+## The lon/lat box of the line [param cl], or false when it crosses the antimeridian (no box then: walked).
+static func _lonlat_box(cl: PackedVector2Array) -> Variant:
+	var lo := cl[0]
+	var hi := cl[0]
+	for p: Vector2 in cl:
+		lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
+		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
+	if hi.x - lo.x > 180.0:
+		return false
+	return Rect2(lo, hi - lo)
+
+
 ## feature_id → Array[Vector2] of the along-intervals ONE pad's footprint covers,
 ## unmerged. {} without roads.
-func _pad_cuts_of(rec: Dictionary) -> Dictionary:
+##
+## [param boxes] (piece key → its lon/lat box), shared by the pads of one batch: a piece whose box, grown by
+## what the pad can reach, does not hold the pad's centre is not walked. Pieces are kilometres long, and every
+## pad of a village walked every segment of the pieces of its nine pixels: 90-135 ms for the pads a village
+## bed lays (2026-12-05).
+func _pad_cuts_of(rec: Dictionary, boxes: Dictionary = {}) -> Dictionary:
 	var out := {}
 	# has_roads() opens the pack if it is not open yet — the guard must not be
 	# on _modifier_pack, which is still null the first time a pad registers.
@@ -7977,6 +7999,9 @@ func _pad_cuts_of(rec: Dictionary) -> Dictionary:
 		if int(nb) >= 0:
 			pix.append(int(nb))
 	var seen := {}
+	var lon0 := float(rec["lon"])
+	var lat0 := float(rec["lat"])
+	var east_m_per_deg := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
 	for ip: int in pix:
 		# Not a village's own roads: they run beside its buildings, by design. Cutting them into pieces
 		# here, to skip them, was 20 ms a pad (3.3 s for a city's 166, 2026-11-05).
@@ -7992,8 +8017,18 @@ func _pad_cuts_of(rec: Dictionary) -> Dictionary:
 			if seen.has(key):
 				continue
 			seen[key] = true
-			var cuts := PadBed.road_exclusion(rec, cl, cum, m_per_deg,
-					float(r.get("half_width_m", RoadTerrain.get_half_width_m(r))))
+			var half_w := float(r.get("half_width_m", RoadTerrain.get_half_width_m(r)))
+			# The reach road_exclusion itself works with: farther from the footprint's centre, no sample is in.
+			var reach_m := Vector2(float(rec["hx"]), float(rec["hy"])).length() + PadSettings.ROAD_CUT_MARGIN_M \
+					+ maxf(half_w, 0.0) + PadBed.ROAD_REJECT_SLACK_M + 1.0
+			var box: Variant = boxes.get(key)
+			if box == null:
+				box = _lonlat_box(cl)
+				boxes[key] = box
+			if box is Rect2 and not (box as Rect2).grow_individual(reach_m / east_m_per_deg,
+					reach_m / m_per_deg, reach_m / east_m_per_deg, reach_m / m_per_deg).has_point(Vector2(lon0, lat0)):
+				continue
+			var cuts := PadBed.road_exclusion(rec, cl, cum, m_per_deg, half_w)
 			if cuts.is_empty():
 				continue
 			if not out.has(fid):
