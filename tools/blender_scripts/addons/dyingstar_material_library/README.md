@@ -23,7 +23,7 @@ material:
 | Item | What it does |
 |---|---|
 | **Open in the TurnTable** | Exports the model (see below), then shows it in the *TurnTable* tab of the Godot editor. An editor open on the project takes the request within a second; if none does, one is started. |
-| **Export for Dying Star (Godot)** | Exports the model to its place in the game: `assets_blender/x.blend` goes to `assets/x.glb`. |
+| **Export for Dying Star (Godot)** | Exports the model to its place in the game: `3D-Assets/x.blend` on the team's Nextcloud goes to `assets/x.glb`. |
 | **Export As… (Blender project preset)** | Opens Blender's glTF export dialog with the project's settings loaded. |
 | **DyingStar Visual Settings** | A switch: Blender shows the frame as the game does (AgX tone mapping, the game's exposure, its vertical field of view on the 3D views and the scene camera), lit by the sky and sun of the Asset TurnTable's game lighting (Godot leaves them in `.godot/dyingstar/game_light/` each time that lighting changes, and Blender follows within a second), with a yellow banner at the top of each 3D view while it is on. Switched off, your own settings come back. The numbers are read from the game (`scenes/common/game_look.gd`, `SettingsManager.DEFAULT_FOV` or the player camera); the contrast and saturation the game adds after AgX do not cross over. |
 | **Viewport: EEVEE / Cycles** | The engine the 3D views are drawn with while DyingStar Visual Settings is on: EEVEE in Material Preview (quick, close to Godot), or Cycles in the Rendered view (path traced, slower). Kept with the file; the banner names it. |
@@ -37,19 +37,32 @@ material:
 | **Export Rules (documentation)** | Opens the export page of the developer documentation. |
 | **Open the Asset Browser** | Shows the material library in an Asset Browser: the one open in the window, else a new window. A library not declared yet in *Preferences > File Paths > Asset Libraries* is declared there first, as *DyingStar Materials*. |
 
-A file that is not saved under `assets_blender/` yet is not refused: the file
-browser opens, the file is saved where you say, and the action goes on. It
-opens on a guess, named after the model's main object: where a model of that
-name already is, else with the models of its category prefix (`truck_`,
-`container_`, `furn_`…, the art guide's naming), else in the folder chosen
-last, else `assets_blender/_universe/`.
+No `.blend` is kept in the repository: the models' Blender sources live on the
+team's Nextcloud, in `3D-Assets`, which mirrors the game's `assets/`. Name that
+folder once in the add-on's preferences (*Model Sources*). Its `_wip/` folder
+holds the drafts, and a file whose name ends with `_kit` holds several models
+worked on together: neither has a place in the game, neither is exported. A
+model of a kit is saved in a file of its own, named after the model.
+
+A file that is not saved at a place of the model sources yet (never saved, saved
+elsewhere, or a draft) is not refused: the file browser opens, the file is saved
+where you say, and the action goes on. It opens on a guess, named after the
+model's main object: where a model of that name already is, else with the models
+of its category prefix (`truck_`, `container_`, `furn_`…, the art guide's
+naming), else in the folder chosen last, else `3D-Assets/_universe/`. The name
+is the game's: lowercase, underscores, a dot only inside a number
+(`habitat_12x2.6`), no version suffix; another one is refused with the name to
+give.
 
 The export settings are not in the add-on: they are the project's glTF preset,
 `tools/blender_scripts/presets/export_scene.gltf/Godot_Export_Dying.py`, read
 from the repository and copied into Blender's preset folder when the add-on is
 enabled (*Operator Presets > Godot Export Dying* in the export dialog). The one
-thing the add-on changes is the images: left out when every material of the
-model is a library material (`mat_…`), since Godot assigns the library's own.
+thing the add-on changes is the images. A library material (`mat_…`) never
+carries its textures, even beside the model's own materials: it leaves with its
+name only, and Godot assigns the library's own. The model's own materials
+(`<model>_…`) keep their images, written as WebP, quality 90 (a fifth of the
+PNGs' weight, no visible loss).
 
 The Godot editor that is started is the **Godot Editor** of the add-on's
 preferences; left empty, `$GODOT_BIN`, else the newest .NET editor in a `Godot`

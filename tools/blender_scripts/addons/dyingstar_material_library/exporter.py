@@ -279,11 +279,19 @@ def export(
     descriptor = descriptor_from_id(material_id)
 
     folder = target_root / material_id
+    # A material made by hand in Godot (godot: handmade, a shader...) is only previewed here: publishing it from
+    # Blender would replace its manifest with one Godot would build into a plain material over the real one.
+    manifest_file = folder / MANIFEST_NAME
+    previous = json.loads(manifest_file.read_text(encoding="utf-8")) if manifest_file.is_file() else {}
+    if previous.get("godot") == "handmade":
+        raise ExportError(
+            f"{material_id} is made in Godot (a shader or a setting Blender cannot describe): change it in Godot. "
+            "Here it is a preview: put it on models as it is"
+        )
     folder.mkdir(parents=True, exist_ok=True)
 
     # Hash what is already published before overwriting it, so the version can
     # be moved only when the binaries actually change.
-    previous = load_manifest(material_id) if find_manifest(material_id) else {}
     before = _digest_maps(folder, previous.get("maps", {}))
 
     map_files: dict[str, str] = {}

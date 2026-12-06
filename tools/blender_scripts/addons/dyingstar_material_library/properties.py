@@ -1,8 +1,9 @@
-"""Per-material metadata stored in the .blend.
+"""Per-material metadata, and the model's credit, stored in the .blend.
 
 Single responsibility: declare the properties the artist fills in, attached to
-the material datablock so they survive saving and reopening. Knows nothing
-about node trees, export or the panel layout.
+the material datablock (and, for the model's credit, to the scene) so they
+survive saving and reopening. Knows nothing about node trees, export or the
+panel layout.
 """
 
 from __future__ import annotations
@@ -24,11 +25,18 @@ def _compose_author(self, context) -> None:
         self.author = credit.member_line(self.author_pseudo, self.author_discord_id) if filled else ""
     elif self.author_kind == credit.SOURCE:
         filled = self.author_name.strip() or self.author_url.strip()
-        self.author = credit.source_line(self.author_site, self.author_name, self.author_url) if filled else ""
+        # A material is CC0; a model's third-party source names its own licence.
+        licence = getattr(self, "author_licence", credit.LICENSE_IN_LINE)
+        line = credit.source_line(self.author_site, self.author_name, self.author_url, licence)
+        self.author = line if filled else ""
 
 
 def _sites(self, context, edit_text):
     return [site for site in credit.SITES if edit_text.lower() in site.lower()]
+
+
+def _licences(self, context, edit_text):
+    return [licence for licence in credit.LICENCES if edit_text.lower() in licence.lower()]
 
 # The manifest's alpha modes, plus NONE for an opaque material. The ids are the
 # manifest's values upper-cased (scissor -> SCISSOR).
@@ -56,22 +64,16 @@ class DYINGSTAR_MaterialTag(bpy.types.PropertyGroup):
     name: bpy.props.StringProperty(name="Tag")
 
 
-class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
-    """Everything the manifest needs that cannot be read from the node tree."""
+class _AuthorFields:
+    """Who made it, in the credit forms of the project: the line, made from the fields of its kind (credit.py)."""
 
-    display_name: bpy.props.StringProperty(
-        name="Display Name",
-        description="Human-readable name shown in the Asset Browser",
-        default="",
-    )
-    # The credit line written to the manifest, made from the fields below (credit.py).
     author: bpy.props.StringProperty(
         name="Author",
-        description="Who made this material, as a credit line of the project",
+        description="Who made it, as a credit line of the project",
         default="",
     )
     author_kind: bpy.props.EnumProperty(
-        name="Author", description="Who made it: a member of the DyingStar Discord, or a site the textures come from",
+        name="Author", description="Who made it: a member of the DyingStar Discord, or a site it comes from",
         items=credit.KIND_ITEMS, default=credit.MEMBER, update=_compose_author,
     )
     author_pseudo: bpy.props.StringProperty(
@@ -84,7 +86,7 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
         update=_compose_author,
     )
     author_site: bpy.props.StringProperty(
-        name="Site", description="Where the textures come from", default=credit.SITES[0], search=_sites,
+        name="Site", description="Where it comes from", default=credit.SITES[0], search=_sites,
         update=_compose_author,
     )
     author_name: bpy.props.StringProperty(
@@ -92,6 +94,37 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
     )
     author_url: bpy.props.StringProperty(
         name="URL", description="The page of the work (https://…)", update=_compose_author,
+    )
+
+    def set_author_line(self, line: str) -> None:
+        """Show an author line in the fields of its kind; a line in none of the forms, as it is."""
+        fields = credit.parse(line)
+        self.author_kind = fields["kind"]
+        if fields["kind"] == credit.MEMBER:
+            self.author_pseudo, self.author_discord_id = fields["pseudo"], fields["id"]
+        elif fields["kind"] == credit.SOURCE:
+            self.author_site, self.author_name, self.author_url = fields["site"], fields["author"], fields["url"]
+            if hasattr(self, "author_licence"):
+                self.author_licence = fields["licence"]
+        self.author = line
+
+
+class DYINGSTAR_ModelCredit(_AuthorFields, bpy.types.PropertyGroup):
+    """Who made the model of this file: the credit the export writes beside it in the game (<model>.txt)."""
+
+    author_licence: bpy.props.StringProperty(
+        name="Licence", description="The licence the work is given under on that site",
+        default=credit.LICENSE_IN_LINE, search=_licences, update=_compose_author,
+    )
+
+
+class DYINGSTAR_MaterialMetadata(_AuthorFields, bpy.types.PropertyGroup):
+    """Everything the manifest needs that cannot be read from the node tree."""
+
+    display_name: bpy.props.StringProperty(
+        name="Display Name",
+        description="Human-readable name shown in the Asset Browser",
+        default="",
     )
     license: bpy.props.EnumProperty(
         name="License",
@@ -156,16 +189,6 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
     # The material's fingerprint when it was last added to the library or made local from it (library_state.py).
     library_fingerprint: bpy.props.StringProperty(default="", options={"HIDDEN"})
 
-    def set_author_line(self, line: str) -> None:
-        """Show a manifest's author line in the fields of its kind; a line in none of the forms, as it is."""
-        fields = credit.parse(line)
-        self.author_kind = fields["kind"]
-        if fields["kind"] == credit.MEMBER:
-            self.author_pseudo, self.author_discord_id = fields["pseudo"], fields["id"]
-        elif fields["kind"] == credit.SOURCE:
-            self.author_site, self.author_name, self.author_url = fields["site"], fields["author"], fields["url"]
-        self.author = line
-
     def tag_list(self) -> list[str]:
         return [entry.name for entry in self.tags]
 
@@ -176,6 +199,7 @@ class DYINGSTAR_MaterialMetadata(bpy.types.PropertyGroup):
 CLASSES = (
     DYINGSTAR_MaterialTag,
     DYINGSTAR_MaterialMetadata,
+    DYINGSTAR_ModelCredit,
 )
 
 
@@ -185,9 +209,11 @@ def register() -> None:
     bpy.types.Material.dyingstar = bpy.props.PointerProperty(
         type=DYINGSTAR_MaterialMetadata
     )
+    bpy.types.Scene.dyingstar_model = bpy.props.PointerProperty(type=DYINGSTAR_ModelCredit)
 
 
 def unregister() -> None:
+    del bpy.types.Scene.dyingstar_model
     del bpy.types.Material.dyingstar
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

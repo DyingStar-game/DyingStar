@@ -501,8 +501,9 @@ class DYINGSTAR_OT_rebuild_library(bpy.types.Operator):
 class _StoresFirst:
     """An action on the model of the open file, which needs that file stored in the project.
 
-    A model's place in the game is the place of its .blend under
-    assets_blender/. From the menu, a file that has none is not refused: the
+    A model's place in the game is the place of its .blend in the model
+    sources (the Nextcloud's 3D-Assets, named in the preferences). From the
+    menu, a file that has none, or a draft under _wip/, is not refused: the
     file browser opens there, the file is saved where the artist says, and the
     action goes on. Called from a script, with no filepath, it is refused with
     the reason.
@@ -519,8 +520,12 @@ class _StoresFirst:
     def invoke(self, context, event):
         if model_export.has_place():
             return self.execute(context)
-        self.filepath = str(model_export.suggested_place(context))
-        self.report({"INFO"}, "Save this file in the project first: its folder there is its folder in the game")
+        place = model_export.suggested_place(context)
+        if place is None:
+            self.report({"ERROR"}, model_export.NO_SOURCES)
+            return {"CANCELLED"}
+        self.filepath = str(place)
+        self.report({"INFO"}, "Save this file in the model sources first: its folder there is its folder in the game")
         context.window_manager.fileselect_add(self)
         return {"RUNNING_MODAL"}
 
@@ -535,11 +540,13 @@ class _StoresFirst:
         asked for it, the Asset Browser library rebuilt in the background when a material was added.
 
         Raises:
-            model_export.ExportError: when the open file has no place in the game.
+            model_export.ExportError: when the open file has no place in the game, or nobody is credited for
+                its model.
         """
         root = preferences.resolve_root()
         target = model_export.current_target()
-        new = model_export.unpublished_materials(context.scene.objects)
+        model_export.require_credit(context.scene, target, root)
+        new = model_export.unpublished_materials(model_export.model_objects(context))
         steps = [
             (f"Adding {material.name} to the library",
              _publish_step(obj.name, index, material.name, "is not in the library and could not be added"))
@@ -568,7 +575,7 @@ class _StoresFirst:
             model_export.ExportError: when one of them cannot be published (a field of its panel to fill in, maps
                 the library's rules refuse): what Add to Library reported says why.
         """
-        for obj, index, material in model_export.unpublished_materials(context.scene.objects):
+        for obj, index, material in model_export.unpublished_materials(model_export.model_objects(context)):
             said = _publish_step(obj.name, index, material.name, "is not in the library and could not be published")()
             self.report({"INFO"}, said)
 
@@ -579,7 +586,7 @@ class DYINGSTAR_OT_export_model(_StoresFirst, bpy.types.Operator):
     bl_idname = "dyingstar.export_model"
     bl_label = "Export for Dying Star (Godot)"
     bl_description = (
-        "Export the model to its place in the game (assets_blender/x.blend to assets/x.glb) "
+        "Export the model to its place in the game (3D-Assets/x.blend on the Nextcloud to assets/x.glb) "
         "with the project's glTF export preset"
     )
     bl_options = {"REGISTER"}

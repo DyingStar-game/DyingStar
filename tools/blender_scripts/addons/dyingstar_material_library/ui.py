@@ -22,6 +22,7 @@ from . import (
     exporter,
     library_state,
     map_extractor,
+    model_export,
     orm_packer,
     preferences,
     review_branch,
@@ -116,6 +117,65 @@ def _draw_linked(layout, material) -> None:
         row.label(text=label)
         row.label(text=value)
     layout.label(text="Append it instead of linking to change it.", icon="INFO")
+
+
+def _draw_author(layout, fields, trouble: str):
+    """Who made it, in the credit forms of the project (the TurnTable's credit window): the fields of its kind,
+    then the line they make or what is wrong with it (trouble). Returns the box, for what follows."""
+    box = layout.box()
+    box.prop(fields, "author_kind")
+    column = box.column(align=True)
+    if fields.author_kind == credit.MEMBER:
+        column.prop(fields, "author_pseudo")
+        column.prop(fields, "author_discord_id")
+    elif fields.author_kind == credit.SOURCE:
+        column.prop(fields, "author_site")
+        column.prop(fields, "author_name")
+        column.prop(fields, "author_url")
+        if hasattr(fields, "author_licence"):
+            column.prop(fields, "author_licence")
+    else:
+        column.prop(fields, "author", text="Line")
+    if fields.author and not trouble:
+        box.label(text=fields.author, icon="CHECKMARK")
+    elif fields.author:
+        box.label(text=trouble, icon="ERROR")
+    return box
+
+
+class DYINGSTAR_PT_model(bpy.types.Panel):
+    """The model of this file: where it goes in the game, and who made it (asked before it is exported)."""
+
+    bl_label = "Dying Star Model"
+    bl_idname = "DYINGSTAR_PT_model"
+    bl_space_type = "PROPERTIES"
+    bl_region_type = "WINDOW"
+    bl_context = "scene"
+
+    @classmethod
+    def poll(cls, context) -> bool:
+        return preferences.resolve_root() is not None
+
+    def draw(self, context) -> None:
+        layout = self.layout
+        root = preferences.resolve_root()
+        try:
+            target = model_export.current_target()
+        except model_export.ExportError as error:
+            target = None
+            layout.label(text=str(error), icon="INFO")
+        if target is not None:
+            layout.label(text=f"Goes to {model_export.resource_path(target, root)}", icon="EXPORT")
+            if model_export.is_credited(target, root):
+                layout.label(text="Credited in the game: changed there, in the TurnTable's credit window",
+                             icon="CHECKMARK")
+                return
+        fields = context.scene.dyingstar_model
+        trouble = credit.model_problem(fields.author)
+        box = _draw_author(layout, fields, trouble)
+        if not fields.author:
+            box.label(text="Asked before the model is exported", icon="ERROR")
+        box.label(text="Written beside the model at its first export (<model>.txt)", icon="INFO")
 
 
 class _MaterialPanel:
@@ -266,31 +326,10 @@ class DYINGSTAR_PT_material_metadata(_MaterialSubPanel, bpy.types.Panel):
         column = self.layout.column(align=True)
         column.prop(metadata, "display_name")
         column.prop(metadata, "notes")
-        self._draw_author(self.layout, metadata)
+        box = _draw_author(self.layout, metadata, credit.problem(metadata.author))
+        box.label(text=f"License: {credit.LICENSE} (required for the project's materials)", icon="INFO")
 
         self._draw_tags(self.layout, metadata)
-
-    @staticmethod
-    def _draw_author(layout, metadata) -> None:
-        """Who made it, in the credit forms of the project (the TurnTable's credit window), and its licence."""
-        box = layout.box()
-        box.prop(metadata, "author_kind")
-        column = box.column(align=True)
-        if metadata.author_kind == credit.MEMBER:
-            column.prop(metadata, "author_pseudo")
-            column.prop(metadata, "author_discord_id")
-        elif metadata.author_kind == credit.SOURCE:
-            column.prop(metadata, "author_site")
-            column.prop(metadata, "author_name")
-            column.prop(metadata, "author_url")
-        else:
-            column.prop(metadata, "author", text="Line")
-        trouble = credit.problem(metadata.author)
-        if metadata.author and not trouble:
-            box.label(text=metadata.author, icon="CHECKMARK")
-        elif metadata.author:
-            box.label(text=trouble, icon="ERROR")
-        box.label(text=f"License: {credit.LICENSE} (required for the project's materials)", icon="INFO")
 
     @staticmethod
     def _draw_tags(layout, metadata) -> None:
@@ -463,6 +502,7 @@ def _draw_library_rebuild(self, context) -> None:
 
 
 CLASSES = (
+    DYINGSTAR_PT_model,
     DYINGSTAR_PT_material_library,
     DYINGSTAR_PT_material_metadata,
     DYINGSTAR_PT_material_maps,
