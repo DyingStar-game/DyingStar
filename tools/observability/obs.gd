@@ -41,8 +41,7 @@ func _ready() -> void:
 	if OS.has_feature("dedicated_server"):
 		_start_server_observability()
 		return
-	otel_manager = load("res://tools/observability/OpenTelemetryManager.cs").new()
-	otel_manager._ready()
+	otel_manager = _new_manager()
 	# Off unless asked: `enabled=true` in client.ini (developers) or Settings > Debug > Telemetry (a player
 	# asked to help, switched on and off while the game runs). Off, nothing is built, no socket is open,
 	# no line is forwarded: every call below returns at once.
@@ -59,13 +58,19 @@ func _ready() -> void:
 ## thread. Off unless the environment says where to send (DS_OBS_COLLECTOR, set by the chart per environment).
 ## ServerPerf is always there: it records the metrics when the export runs, and prints its `[ServerPerf]` line when it does not.
 func _start_server_observability() -> void:
-	otel_manager = load("res://tools/observability/OpenTelemetryManager.cs").new()
-	otel_manager._ready()
+	otel_manager = _new_manager()
 	if otel_manager.GDS_IsConfiguredOn() and otel_manager.GDS_Enable({"build.version": BuildInfo.version_text()}, false):
 		print("[Obs] dedicated server: exporting metrics, no logs")
 	else:
 		print("[Obs] dedicated server: no collector (DS_OBS_COLLECTOR unset): metrics off, logs on stdout only")
 	add_child(load("res://tools/observability/server_perf.gd").new())
+
+
+## The C# bridge, read from its config (client.ini, or the environment on a server): it starts nothing by itself.
+func _new_manager() -> Variant:
+	var manager: Variant = load("res://tools/observability/OpenTelemetryManager.cs").new()
+	manager._ready()
+	return manager
 
 
 ## True while logs, metrics and traces are being exported.
