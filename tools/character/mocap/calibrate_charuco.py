@@ -39,6 +39,7 @@ import time
 import cv2
 import numpy as np
 from scipy import sparse
+from scipy.optimize import least_squares
 from scipy.optimize._numdiff import approx_derivative, group_columns
 from scipy.sparse import coo_matrix
 from scipy.sparse.linalg import spsolve
@@ -54,6 +55,9 @@ STILL_PX = 1.0  # corner travel per frame of a board that counts as still for th
 POSE_MAX_ERROR_PX = 2.0
 CELLS = (4, 3)  # picture cells the lens views must spread over
 EYE_HEIGHT_RATIO = 0.936
+FLOOR_CLEARANCE_M = 0.5  # a floor board has every camera on one side of it, this far at least
+FLOOR_GROUP_M = 0.05  # flat board poses this close (and FLOOR_GROUP_DEG) are one resting place
+FLOOR_GROUP_DEG = 5.0
 BODY_WEIGHT = 0.15  # a body joint is placed to ~5 px, a board corner to ~0.3 px
 
 
@@ -739,61 +743,103 @@ def compact_body(body, ok):
 # ---------------------------------------------------------------------------------------------- world
 
 def camera_up(poses):
-    """Mean 'up' of the cameras (minus their picture's y axis): about the room's up for cameras held level."""
+    """Mean 'up' of the cameras (minus their picture's y axis): about the room's up for cameras held level
+    (only a fallback when there is no floor: it is sideways for cameras turned to portrait)."""
     up = np.mean([-R.T @ np.array([0.0, 1.0, 0.0]) for R, _ in poses], axis=0)
     return up / np.linalg.norm(up)
 
 
-def floor_from_board(inst_poses, refined, sheets, offsets, times, step_s, up, floor_time, thickness_m):
-    """A board lying still and flat (normal within 25 deg of up) for >= 2 s, the lowest one.
+def fit_board_pose(R0, t0, group_obs, sheets, offsets, poses, lenses):
+    """One pose (camera 0's frame) of a still board from every corner every camera saw of it: a board seen from
+    far and at a grazing angle gives each camera a poor pose, all of them together a good one.
+    Returns (R, t, rms px, cameras) or None."""
+    obj, cam, xy = [], [], []
+    for o in group_obs:
+        R_s, t_s = offsets[o["sheet"]]
+        obj.append(sheets[o["sheet"]].corners_m()[o["ids"]] @ R_s.T + t_s)
+        cam.append(np.full(len(o["ids"]), o["cam"]))
+        xy.append(o["xy"])
+    obj, cam, xy = np.concatenate(obj), np.concatenate(cam), np.concatenate(xy)
 
-    The run is found on inst_poses (every instant, one camera each); its pose is the mean of the bundle's
-    `refined` poses inside it (every camera at once) where there are some.
-    Returns (normal, origin on the floor, height, group, time s, still s) or None.
+    def residuals(x):
+        R = Rotation.from_rotvec(x[:3]).as_matrix()
+        out = np.empty_like(xy)
+        for c in np.unique(cam):
+            mine = cam == c
+            Rc, tc = compose(*poses[c], R, x[3:])
+            uv, _ = cv2.projectPoints(obj[mine], cv2.Rodrigues(Rc)[0], tc, lenses[c]["K"], lenses[c]["dist"])
+            out[mine] = uv.reshape(-1, 2) - xy[mine]
+        return out.ravel()
+
+    fit = least_squares(residuals, np.r_[Rotation.from_matrix(R0).as_rotvec(), t0], loss="huber", f_scale=1.0)
+    err = np.linalg.norm(fit.fun.reshape(-1, 2), axis=1)
+    inliers = err < max(3 * np.median(err), 1.0)
+    rms = float(np.sqrt(np.mean(err[inliers] ** 2)))
+    return Rotation.from_rotvec(fit.x[:3]).as_matrix(), fit.x[3:], rms, sorted(set(cam[inliers].tolist()))
+
+
+def floor_from_board(inst_poses, observations, sheets, offsets, times, step_s, poses, lenses, floor_time,
+                     thickness_m):
+    """A board lying still and flat for >= 2 s, the lowest one.
+
+    Flat = every camera on the same side of it, at least FLOOR_CLEARANCE_M away: a board held up in the middle
+    has cameras on both sides. That needs no idea of where "up" is, which a camera turned to portrait would get
+    wrong. The normal points towards the cameras; the lowest board is the one the cameras stand highest above.
+
+    Lying on the floor, the board is far from every camera and seen at a grazing angle: its pose per instant
+    (inst_poses, one camera each) wanders by centimetres and many instants have none. So the flat poses are
+    grouped (centre within FLOOR_GROUP_M, normal within FLOOR_GROUP_DEG), a group spanning >= 2 s is one
+    resting place, and its pose is fitted on every corner of every camera over that span.
+    Returns (normal, origin on the floor, height, group, time s, still s, rms px, cameras) or None.
     """
+    centres = np.array([-R.T @ t for R, t in poses])
     best = None
+    group_of = {s.index: s.group for s in sheets}
     for group, members in groups_of(sheets).items():
         pts = np.concatenate([sheets[s].corners_m() @ offsets[s][0].T + offsets[s][1]
                               for s in members if s in offsets])
         centre_g = pts.mean(axis=0)
-        runs, run = [], []
-
-        def close(run):
-            if len(run) * step_s >= 2.0:
-                runs.append(run)
-
-        for j in sorted(j for (j, g) in inst_poses if g == group):
+        places = []  # [[(j, R, t), ...], ...]
+        for j in sorted(j for (j, g) in inst_poses if g == group and j >= 0):
             R, t = inst_poses[(j, group)]
-            if abs(R[:, 2] @ up) < np.cos(np.radians(25)):
-                close(run)
-                run = []
-                continue
-            if run and j == run[-1][0] + 1:
-                _, Rp, tp = run[-1]
-                if np.linalg.norm(t - tp) < 0.003 and Rotation.from_matrix(R @ Rp.T).magnitude() < np.radians(0.5):
-                    run.append((j, R, t))
-                    continue
-            close(run)
-            run = [(j, R, t)]
-        close(run)
-        for run in runs:
-            j_mid = run[len(run) // 2][0]
-            if floor_time is not None and abs(times[j_mid] - floor_time) > max(1.0, len(run) * step_s / 2):
-                continue
-            better = [refined[(j, group)] for j, _, _ in run if (j, group) in refined]
-            chosen = better if better else [(r, t) for _, r, t in run]
-            R = Rotation.from_matrix(np.stack([r for r, _ in chosen])).mean().as_matrix()
-            t = np.median(np.stack([t for _, t in chosen]), axis=0)
-            normal = R[:, 2] * np.sign(R[:, 2] @ up)
             centre = R @ centre_g + t
-            height = centre @ up
+            heights = (centres - centre) @ R[:, 2]
+            if not (np.all(heights > FLOOR_CLEARANCE_M) or np.all(heights < -FLOOR_CLEARANCE_M)):
+                continue
+            for place in places:
+                _, Rp, tp = place[0]
+                if (np.linalg.norm(centre - (Rp @ centre_g + tp)) < FLOOR_GROUP_M
+                        and abs(R[:, 2] @ Rp[:, 2]) > np.cos(np.radians(FLOOR_GROUP_DEG))):
+                    place.append((j, R, t))
+                    break
+            else:
+                places.append([(j, R, t)])
+        for place in places:
+            first, last = place[0][0], place[-1][0]
+            span = (last - first) * step_s
+            if span < 2.0 or len(place) < 5:
+                continue
+            j_mid = place[len(place) // 2][0]
+            if floor_time is not None and abs(times[j_mid] - floor_time) > max(1.0, span / 2):
+                continue
+            R0 = Rotation.from_matrix(np.stack([r for _, r, _ in place])).mean().as_matrix()
+            t0 = np.median(np.stack([t for _, _, t in place]), axis=0)
+            group_obs = [o for o in observations
+                         if first <= o["inst"] <= last and group_of[o["sheet"]] == group and o["sheet"] in offsets]
+            R, t, rms, cams = fit_board_pose(R0, t0, group_obs, sheets, offsets, poses, lenses)
+            centre = R @ centre_g + t
+            normal = R[:, 2] * np.sign(np.mean((centres - centre) @ R[:, 2]))
+            height = -np.mean((centres - centre) @ normal)
             if best is None or height < best[2]:
-                best = (normal, centre - normal * thickness_m, height, group, times[j_mid], len(run) * step_s)
+                best = (normal, centre - normal * thickness_m, height, group, times[j_mid], span, rms, cams)
     return best
 
 
 def axes_from(normal, poses):
-    x_axis = poses[0][0].T @ np.array([1.0, 0, 0])
+    """World axes: Y = normal, X = the first camera's right across the floor (whatever its roll: from where it
+    looks, so a camera turned to portrait gives the same X as held level)."""
+    forward = poses[0][0].T @ np.array([0, 0, 1.0])
+    x_axis = np.cross(forward, normal)
     x_axis -= normal * (x_axis @ normal)
     x_axis /= np.linalg.norm(x_axis)
     z_axis = np.cross(x_axis, normal)
@@ -931,28 +977,29 @@ def main():
         lens["K"], lens["dist"] = refined, full["dist"][c, :full["n_dist"]].copy()
 
     # World frame. Every instant's board pose again, through the refined lenses, cameras and sheet placements.
-    up = camera_up(poses)
+    centres = np.array([-R.T @ t for R, t in poses])
     step_s = args.step / fps
     observations, _ = pose_observations(session, detections, sheets, lenses, args.step)
     all_poses = instant_poses(observations, group_views(observations, sheets, offsets), poses)
-    floor = floor_from_board(all_poses, inst_poses, sheets, offsets, times, step_s, up, args.floor_time,
-                             args.board_thickness_mm / 1000.0)
+    floor = floor_from_board(all_poses, observations, sheets, offsets, times, step_s, poses, lenses,
+                             args.floor_time, args.board_thickness_mm / 1000.0)
     floor_note, floor_rms = "", None
     if floor is not None:
         normal, origin = floor[0], floor[1]
-        floor_note = f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still)"
+        floor_note = (f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still, seen by "
+                      f"{', '.join(names[c] for c in floor[7])}, fit {floor[6]:.2f} px)")
     elif body is not None:
         from calibrate import plane_fit
         feet = body_points[body["floor"]]
         normal, offset, inliers = plane_fit(feet)
-        normal = normal * np.sign(normal @ up)
+        normal = normal * np.sign(np.mean(centres @ normal) - feet[inliers].mean(axis=0) @ normal)
         offset = feet[inliers].mean(axis=0) @ normal
         origin = feet[inliers].mean(axis=0)
         origin -= normal * (origin @ normal - offset)
         floor_rms = float(np.sqrt(np.mean((feet[inliers] @ normal - offset) ** 2)))
         floor_note = f"floor from the toes and heels (rms {100 * floor_rms:.1f} cm over {100 * inliers.mean():.0f} %)"
     else:
-        normal, origin = up, aim_point(poses)
+        normal, origin = camera_up(poses), aim_point(poses)
         floor_note = "NO FLOOR: Y = 0 is the cameras' aim point, not the floor (lay the board flat, or pass --body)"
         print(f"  WARNING: {floor_note}", file=sys.stderr)
     Rw = axes_from(normal, poses)

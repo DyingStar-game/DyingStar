@@ -5,7 +5,11 @@ For every frame of the first camera and every one of the 133 COCO-WholeBody poin
   - each view is read at the same instant (its sound delay, then refined: the delay that makes that view agree
     best with the others is searched within +-1.5 frames, the sound reaching each camera a few ms apart);
   - confidence-weighted linear triangulation (DLT) over the views that saw the point; the view that reprojects
-    worst is dropped while it is more than --max-error px off and two views remain;
+    worst is dropped while it is more than --max-error off and two views remain. The limits are angles
+    (milliradians = px per 1000 px of focal length), so they mean the same in 4K and in 1080p. They are loose on
+    purpose for the body: RTMW places a hip or a shoulder a few centimetres differently from the front and from
+    the side, and dropping the views that disagree leaves two close ones whose depth then jumps; all the views
+    together average that out (hip jitter 10 mm -> 1 mm on a 1080p idle);
   - gaps up to --max-gap frames are filled, then a zero-phase Butterworth low-pass (--cutoff Hz for the body,
     --hand-cutoff for the fingers) removes the jitter.
 With --start / --end (seconds on the first camera), only that window is kept, and with --loop the two frames
@@ -43,9 +47,10 @@ def views_at(session, take_dir, times, delays):
 
 
 def triangulate(cameras, views, min_score, max_error):
-    """Batch DLT. views: per camera (points (T, K, 2), scores (T, K)). Returns X (T, K, 3), valid, used views.
+    """Batch DLT. views: per camera (points (T, K, 2), scores (T, K)). Returns X (T, K, 3), valid, used views,
+    reprojection error (px).
 
-    max_error is a number (px) or an array (K,) of per-point limits.
+    max_error is a number (milliradians: px per 1000 px of focal length) or an array (K,) of per-point limits.
     """
     n_cams = len(cameras)
     T, K = views[0][1].shape
@@ -54,6 +59,7 @@ def triangulate(cameras, views, min_score, max_error):
         norm[c] = camera.undistort(points.reshape(-1, 2)).reshape(T, K, 2)
     weight = np.stack([np.where(s >= min_score, score_weight(s), 0.0) for _, s in views])  # (C, T, K)
     P = np.stack([cam.projection() for cam in cameras])  # (C, 3, 4)
+    focal_k = np.array([cam.K[0, 0] / 1000.0 for cam in cameras])  # px per milliradian
     use = weight > 0
     max_error = np.broadcast_to(np.asarray(max_error, np.float64), (K,))
     X = np.full((T, K, 3), np.nan)
@@ -80,8 +86,9 @@ def triangulate(cameras, views, min_score, max_error):
             depth = (flat @ camera.R.T + camera.tvec)[:, 2].reshape(T, K)
             e[depth <= 0] = np.inf
             err[c] = np.where(use[c], e, -1.0)
-        worst = np.argmax(err, axis=0)
-        worst_err = np.take_along_axis(err, worst[None], axis=0)[0]
+        angle = err / focal_k[:, None, None]
+        worst = np.argmax(angle, axis=0)
+        worst_err = np.take_along_axis(angle, worst[None], axis=0)[0]
         drop = (worst_err > max_error) & (use.sum(axis=0) > 2)
         if not drop.any():
             break
@@ -224,9 +231,13 @@ def main():
     parser.add_argument("--loop-window", type=float, default=0.5, help="seconds searched around each end")
     parser.add_argument("--min-score", type=float, default=3.0,
                         help="RTMW score below which a view is ignored (a seen point scores 4-7, a guess 0-2.5)")
-    parser.add_argument("--max-error", type=float, default=15.0, help="px; a worse view is dropped")
-    parser.add_argument("--head-max-error", type=float, default=40.0,
-                        help="px, for the head and face: front and back views place them differently")
+    parser.add_argument("--max-error", type=float, default=35.0,
+                        help="milliradians (px per 1000 px of focal: ~38 px in 1080p, ~95 px in 4K at 70 deg); a "
+                             "view that reprojects worse is dropped. Body and feet")
+    parser.add_argument("--head-max-error", type=float, default=55.0,
+                        help="milliradians, for the head and face: front and back views place them differently")
+    parser.add_argument("--hand-max-error", type=float, default=10.0,
+                        help="milliradians, for the fingers: small, a loose limit would let a wrong view bend them")
     parser.add_argument("--phalanx-tolerance", type=float, default=0.4,
                         help="a finger segment this far (fraction) from its median length drops its far point")
     parser.add_argument("--max-gap", type=int, default=10, help="frames; longer holes stay holes")
@@ -251,6 +262,7 @@ def main():
     views = views_at(session, take_dir, times, delays)
     limits = np.full(len(NAMES), args.max_error)
     limits[HEAD] = args.head_max_error
+    limits[HANDS] = args.hand_max_error
     X, valid, use, err = triangulate(cameras, views, args.min_score, limits)
     for c, camera in enumerate(cameras):
         e = err[c][np.isfinite(err[c])]

@@ -41,7 +41,11 @@ Measured with 4K cameras whose lens sees about 70 deg across (f ~ 2700 px), four
   and bottom. A camera that cuts the head leaves the head to the others: two cameras facing each other then
   measure its depth badly, and the 3D trembles.
 - Distance: about 3.2 m from the middle in landscape (2.6 m of height in the picture). In a smaller room, turn
-  the cameras to portrait at about 2 m (enough for moves on the spot, +-0.7 m).
+  the cameras to portrait at about 2 m (enough for moves on the spot, +-0.7 m). A camera that stores its portrait
+  pictures lying on their side (no rotation in the file) is fine: detect2d.py stands each view upright itself.
+- **Around the person, not on one side.** Each side of the body needs a camera that sees it: with no camera on
+  the person's right, every view guesses the right hip and shoulder from an angle, each a few centimetres
+  differently. Check from above that the four cameras surround the circle, about 90 deg apart.
 - Heights alternate: two cameras diagonally opposite at 2.0-2.2 m, tilted about 15 deg down (they see the
   shoulders, the hands and the top of the feet), the other two at 1.2-1.4 m. Every pair of neighbours is then
   one high, one low, and the cameras facing each other are no longer on one line.
@@ -116,6 +120,7 @@ $PY calibrate.py --out $WORK/calibration.json --height 1.80 $WORK/calib_1 $WORK/
 ```sh
 $PY sync.py --take Idle_Loop --out $WORK --root ~/Videos/Cam4k --index 0     # or list the videos
 $PY detect2d.py $WORK/Idle_Loop/session.json                                  # ~45 s per 20 s view, RTX 2060
+                                                       # stands each view upright, kept in session.json
 $PY triangulate.py $WORK/Idle_Loop --calibration $WORK/calibration.json --start 3 --end 17 --loop
 $PY overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json           # check by eye
 ```

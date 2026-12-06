@@ -7,7 +7,13 @@ overlaps the previous one most, else the largest). The pose model reads the full
 the resolution is not thrown away. Points the model places outside the picture (a head cut by a low camera)
 get a zero score: they are guesses.
 
-usage: detect2d.py <out>/<take>/session.json [--cameras cam1,cam3] [--every 1]
+A camera turned to portrait whose files carry no rotation stores the person lying on their side, and the
+detector and RTMW read a lying person badly. Each camera is first stood upright: the quarter turn (0, 90, 180 or
+270 deg clockwise) under which the person scores best with the head above the ankles (RTMW reads a person upside
+down almost as well) on a few frames spread over the take, unless --upright gives it. The pictures are turned
+for the models only; the points come back in the file's own pixels, those the calibration measured.
+
+usage: detect2d.py <out>/<take>/session.json [--cameras cam1,cam3] [--every 1] [--upright cam1=90,cam2=270]
 
 Writes <take>/<cam>_kp2d.npz: kp (T, 133, 2) pixels, score (T, 133), bbox (T, 5) x0 y0 x1 y1 score
 (NaN where nobody was found). Run with the mocap venv (see README.md).
@@ -23,6 +29,7 @@ import onnxruntime
 
 onnxruntime.preload_dlls()  # cuDNN / cuBLAS from the nvidia-* wheels, before rtmlib opens a session
 
+from mocap_common import TURNS, turn  # noqa: E402
 from rtmlib import RTMPose, YOLOX  # noqa: E402
 
 DET_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
@@ -30,6 +37,53 @@ DET_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk
 POSE_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/"
             "rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip")
 EDGE_PX = 4  # a keypoint closer than this to the frame border is a guess at what lies beyond it
+UPRIGHT_PROBES = 8  # frames tried per quarter turn
+BODY = slice(0, 17)
+NOSE, ANKLES = 0, [15, 16]
+
+
+def unturn_points(points, degrees, width, height):
+    """Pixels of the picture turned clockwise by degrees -> pixels of the stored picture (width x height)."""
+    x, y = points[..., 0], points[..., 1]
+    if degrees == 90:
+        x, y = y, height - 1 - x
+    elif degrees == 180:
+        x, y = width - 1 - x, height - 1 - y
+    elif degrees == 270:
+        x, y = width - 1 - y, x
+    return np.stack([x, y], axis=-1)
+
+
+def unturn_box(box, degrees, width, height):
+    corners = unturn_points(np.array([[box[0], box[1]], [box[2], box[3]]], np.float64), degrees, width, height)
+    return np.concatenate([corners.min(axis=0), corners.max(axis=0)])
+
+
+def upright_turn(camera, detector, pose):
+    """The quarter turn under which the person's body keypoints score best, on a few frames of the take."""
+    capture = cv2.VideoCapture(camera["video"])
+    totals = {degrees: 0.0 for degrees in TURNS}
+    for k in range(UPRIGHT_PROBES):
+        capture.set(cv2.CAP_PROP_POS_FRAMES, int((k + 0.5) * camera["frames"] / UPRIGHT_PROBES))
+        ok, image = capture.read()
+        if not ok:
+            continue
+        for degrees in TURNS:
+            turned = turn(image, degrees)
+            boxes = list(detector(turned))
+            box = pick(boxes, None)
+            if box is None:
+                continue
+            points, scores = pose(turned, bboxes=[box])
+            # RTMW scores a person upside down almost as well as upright; the head above the ankles decides.
+            head_up = np.mean(points[0][ANKLES, 1]) - points[0][NOSE, 1] > 0.25 * (box[3] - box[1])
+            totals[degrees] += float(np.mean(scores[0][BODY])) if head_up else 0.0
+    capture.release()
+    best = max(totals, key=totals.get)
+    shown = ", ".join(f"{d}: {totals[d] / UPRIGHT_PROBES:.2f}" for d in TURNS)
+    print(f"  {camera['name']}: upright = turned {best} deg clockwise (mean body score with the head up, per "
+          f"turn {shown})")
+    return best
 
 
 def iou(a, b):
@@ -52,7 +106,7 @@ def pick(boxes, previous):
     return boxes[int(np.argmax(areas))]
 
 
-def run_camera(camera, detector, pose, out_path, every):
+def run_camera(camera, detector, pose, out_path, every, upright):
     capture = cv2.VideoCapture(camera["video"])
     frames = camera["frames"]
     kp = np.full((frames, 133, 2), np.nan, np.float32)
@@ -68,19 +122,21 @@ def run_camera(camera, detector, pose, out_path, every):
         if frame % every:
             continue
         height, width = image.shape[:2]
-        boxes = detector(image)
+        turned = turn(image, upright)
+        boxes = detector(turned)
         box = pick(list(boxes), previous)
         if box is None:
             continue
         previous = box
-        points, scores = pose(image, bboxes=[box])
-        points, scores = points[0], scores[0]
+        points, scores = pose(turned, bboxes=[box])
+        points = unturn_points(points[0].astype(np.float64), upright, width, height)
+        scores = scores[0]
         outside = ((points[:, 0] < EDGE_PX) | (points[:, 1] < EDGE_PX)
                    | (points[:, 0] > width - 1 - EDGE_PX) | (points[:, 1] > height - 1 - EDGE_PX))
         scores = np.where(outside, 0.0, scores)
         kp[frame] = points
         score[frame] = scores
-        bbox[frame, :4] = box[:4]
+        bbox[frame, :4] = unturn_box(box, upright, width, height)
         bbox[frame, 4] = 1.0
         if frame % 100 == 0:
             rate = (frame + 1) / max(1e-6, time.time() - start)
@@ -97,6 +153,9 @@ def main():
     parser.add_argument("--cameras", default="", help="comma-separated camera names (default: all)")
     parser.add_argument("--every", type=int, default=1, help="keep one frame in N (calibration takes)")
     parser.add_argument("--device", default="cuda", help="cuda or cpu")
+    parser.add_argument("--upright", default="",
+                        help="cam=degrees,... quarter turn clockwise that stands a camera's picture upright "
+                             "(default: found on a few frames, kept in session.json)")
     args = parser.parse_args()
 
     with open(args.session) as f:
@@ -104,11 +163,22 @@ def main():
     wanted = [c for c in args.cameras.split(",") if c]
     detector = YOLOX(DET_URL, model_input_size=(640, 640), backend="onnxruntime", device=args.device)
     pose = RTMPose(POSE_URL, model_input_size=(288, 384), backend="onnxruntime", device=args.device)
+    given = {name: int(degrees) % 360 for name, degrees in
+             (item.split("=") for item in args.upright.split(",") if item)}
     take_dir = os.path.dirname(os.path.abspath(args.session))
     for camera in session["cameras"]:
         if wanted and camera["name"] not in wanted:
             continue
-        run_camera(camera, detector, pose, os.path.join(take_dir, f"{camera['name']}_kp2d.npz"), args.every)
+        upright = given.get(camera["name"])
+        if upright is None:
+            upright = upright_turn(camera, detector, pose)
+        elif upright not in TURNS:
+            raise SystemExit(f"--upright {camera['name']}={upright}: a quarter turn (0, 90, 180, 270)")
+        camera["upright_deg"] = upright
+        run_camera(camera, detector, pose, os.path.join(take_dir, f"{camera['name']}_kp2d.npz"), args.every,
+                   upright)
+    with open(args.session, "w") as f:
+        json.dump(session, f, indent=1)
 
 
 if __name__ == "__main__":

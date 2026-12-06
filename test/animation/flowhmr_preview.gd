@@ -10,6 +10,9 @@ extends Node3D
 ## the fingers, wrists and forearm twists at their mean.
 ## Add --in-place to drop the travel, --save=res://...res to keep the converted Animation,
 ## --finger-strength=0..1 to dose the fingers, --focus=RightHand --distance=0.6 to frame a hand, --yaw=0 to face it.
+## --quit-at-end closes Godot once the clip has played, so a video can be recorded with Godot's Movie Maker:
+##   godot --path . --write-movie /tmp/take.avi --resolution 1280x720 res://test/animation/flowhmr_preview.tscn -- \
+##       --keypoints=/path/to/take_kp3d.npz --quit-at-end
 
 const FlowHmrMotion := preload("res://test/animation/flowhmr_motion.gd")
 const KeypointsMotion := preload("res://test/animation/keypoints_motion.gd")
@@ -52,6 +55,8 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 ## Bone the camera looks at ("Hips" = whole body; "RightHand" / "LeftHand" with a short distance to
 ## judge the fingers).
 @export var focus_bone: StringName = &"Hips"
+## Close Godot when the clip has played once (to record it with --write-movie).
+@export var quit_at_end: bool = false
 
 var _camera: Camera3D
 var _focus: int = -1
@@ -61,6 +66,7 @@ var _player: AnimationPlayer
 var _points: MultiMeshInstance3D
 var _points_capture: RefCounted
 var _points_result: RefCounted
+var _last_position: float = 0.0
 
 
 func _ready() -> void:
@@ -170,6 +176,12 @@ func _update_points() -> void:
 
 func _process(delta: float) -> void:
 	_update_points()
+	if quit_at_end and _player != null:
+		var position: float = _player.current_animation_position
+		if position < _last_position or not _player.is_playing():
+			get_tree().quit()
+			return
+		_last_position = position
 	if _camera == null or _skeleton == null:
 		return
 	_orbit += orbit_deg_per_s * delta
@@ -192,6 +204,8 @@ func _read_command_line() -> void:
 			steady_hands = true
 		elif arg == "--in-place":
 			in_place = true
+		elif arg == "--quit-at-end":
+			quit_at_end = true
 		elif arg.begins_with("--save="):
 			save_path = arg.trim_prefix("--save=")
 		elif arg.begins_with("--finger-strength="):

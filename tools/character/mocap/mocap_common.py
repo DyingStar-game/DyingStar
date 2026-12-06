@@ -36,6 +36,14 @@ SCORE_FULL = 6.0
 UNDISTORT_CRITERIA = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 30, 1e-10)
 
 
+# Quarter turns clockwise that stand a camera's stored picture upright (session.json "upright_deg", detect2d.py).
+TURNS = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def turn(image, degrees):
+    return image if TURNS[degrees] is None else cv2.rotate(image, TURNS[degrees])
+
+
 def score_weight(score):
     return np.clip(np.asarray(score) / SCORE_FULL, 0.0, 1.0)
 

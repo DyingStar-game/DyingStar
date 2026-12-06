@@ -7,7 +7,8 @@ green, the calibration, the sync or that view's detection is wrong.
 
 usage: overlay.py <take_dir> --calibration calibration.json [--count 6]
 
-Writes <take_dir>/overlay_<frame>.jpg (the 4 views, 2 x 2, 1920 x 1080). Run with the mocap venv.
+Writes <take_dir>/overlay_<frame>.jpg: the views 720 px high, stood upright as detect2d.py found them (portrait
+views side by side, landscape ones 2 x 2). Run with the mocap venv.
 """
 import argparse
 import json
@@ -16,7 +17,9 @@ import os
 import cv2
 import numpy as np
 
-from mocap_common import load_calibration, load_kp2d, load_session
+from mocap_common import load_calibration, load_kp2d, load_session, turn
+
+TILE_H = 720
 
 EDGES = [(5, 7), (7, 9), (6, 8), (8, 10), (5, 6), (11, 12), (5, 11), (6, 12), (11, 13), (13, 15), (12, 14),
          (14, 16), (15, 19), (19, 17), (17, 18), (16, 22), (22, 20), (20, 21), (0, 1), (0, 2), (1, 3), (2, 4)]
@@ -81,12 +84,19 @@ def main():
             projected = np.zeros((X.shape[1], 2))
             projected[ok] = cam.project(X[row][ok].astype(np.float64))
             draw(image, projected, ok, (0, 140, 255), 3)
-            cv2.putText(image, f"{camera['name']} frame {index}", (40, 2100), cv2.FONT_HERSHEY_SIMPLEX, 3,
-                        (255, 255, 255), 6, cv2.LINE_AA)
-            tiles.append(cv2.resize(image, (960, 540), interpolation=cv2.INTER_AREA))
-        while len(tiles) < 4:
-            tiles.append(np.zeros_like(tiles[0]))
-        sheet = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:4])])
+            image = turn(image, camera.get("upright_deg", 0))
+            h, w = image.shape[:2]
+            cv2.putText(image, f"{camera['name']} frame {index}", (h // 50, h - h // 30), cv2.FONT_HERSHEY_SIMPLEX,
+                        h / 700, (255, 255, 255), max(2, h // 350), cv2.LINE_AA)
+            tiles.append(cv2.resize(image, (round(w * TILE_H / h), TILE_H), interpolation=cv2.INTER_AREA))
+        width = max(t.shape[1] for t in tiles)
+        tiles = [np.pad(t, ((0, 0), (0, width - t.shape[1]), (0, 0))) for t in tiles]
+        if width * len(tiles) <= 2 * 1920:
+            sheet = np.hstack(tiles)
+        else:
+            while len(tiles) < 4:
+                tiles.append(np.zeros_like(tiles[0]))
+            sheet = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:4])])
         out = os.path.join(take_dir, f"overlay_{source[row]:04d}.jpg")
         cv2.imwrite(out, sheet, [cv2.IMWRITE_JPEG_QUALITY, 88])
         print(f"wrote {out}")
