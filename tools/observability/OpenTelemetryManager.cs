@@ -158,7 +158,10 @@ public partial class OpenTelemetryManager : Node
             {
                 var uri = new Uri(_collectorHost);
                 var resourceBuilder = ResourceBuilder.CreateDefault()
-                    .AddService(SERVICE_NAME, SERVICE_TYPE)
+                    .AddService(SERVICE_NAME, SERVICE_TYPE, autoGenerateServiceInstanceId: false)
+                    // No service.instance.id: the SDK would generate a UUID per launch, which Prometheus turns into the
+                    // `instance` label and Loki into a stream label: one new series per session, and no more summing of
+                    // the players of one machine class.
                     .AddAttributes(new[]
                     {
                         new KeyValuePair<string, object>("origin", isServer ? "server" : "client"),
@@ -227,6 +230,9 @@ public partial class OpenTelemetryManager : Node
                     .AddView("dyingstar.client.primitives", Buckets(1e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7))
                     .AddView("dyingstar.client.nodes", Buckets(1e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5))
                     .AddView("dyingstar.client.orphan_nodes", Buckets(0, 1, 10, 100, 1000, 10000))
+                    .AddView("dyingstar.client.loading_seconds", Buckets(0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300))
+                    .AddView("dyingstar.client.auth_seconds", Buckets(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
+                    .AddView("dyingstar.client.connect_seconds", Buckets(0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
                     .AddView("dyingstar.client.physics_active", Buckets(10, 50, 100, 250, 500, 1000, 5000))
                     .AddOtlpExporter((options, readerOptions) =>
                     {

@@ -46,6 +46,10 @@ var _seen: int = 0
 var _windows: int = 0
 var _timer: Timer
 var _last_dropped: int = 0
+## The game state the open window belongs to (GameOrchestrator.GameStates), as the label every window metric carries:
+## the menu and the game run at very different framerates, and a median over both describes neither.
+var _state_value: Variant = null
+var _tags: Dictionary = {"state": "UNKNOWN"}
 
 
 func _ready() -> void:
@@ -56,6 +60,12 @@ func _ready() -> void:
 	Obs.create_metric(PREFIX + "hitches", "counter")
 	Obs.create_metric(PREFIX + "low_fps_windows", "counter")
 	Obs.create_metric(PREFIX + "dropped_logs", "counter")
+	# Why a player waits or fails: how often the game changes state (CONNEXION_ERROR in particular), and how long
+	# the loading splash, the login and the Horizon connection take (recorded where they happen, see
+	# GameOrchestrator, ServiceAuth and Client).
+	Obs.create_metric(PREFIX + "state_changes", "counter")
+	for name: String in ["loading_seconds", "auth_seconds", "connect_seconds"]:
+		Obs.create_metric(PREFIX + name, "histogram")
 	_frames.resize(MAX_FRAMES)
 	_frames.resize(0)
 	_timer = Timer.new()
@@ -68,6 +78,11 @@ func _ready() -> void:
 
 ## The whole per-frame cost. `delta` is the engine's own measure of the frame that just ended.
 func _process(delta: float) -> void:
+	# One comparison per frame. A change closes the window under the OLD state first, so a window is never half
+	# menu and half game.
+	var state: Variant = GameOrchestrator.current_state
+	if state != _state_value:
+		_enter_state(state)
 	var ms: float = delta * 1000.0
 	if ms > HITCH_MS:
 		_window_hitches += 1
@@ -77,6 +92,15 @@ func _process(delta: float) -> void:
 	# Full window (a very fast client): keep one frame in two rather than growing without bound.
 	elif _seen & 1 == 0:
 		_frames[_seen % MAX_FRAMES] = ms
+
+
+func _enter_state(state: Variant) -> void:
+	if _state_value != null:
+		_flush()
+	_state_value = state
+	var key: Variant = GameOrchestrator.GameStates.find_key(state)
+	_tags = {"state": str(key) if key != null else "NONE"}
+	Obs.add_to_metric(PREFIX + "state_changes", 1, _tags)
 
 
 func _flush() -> void:
@@ -96,24 +120,24 @@ func _flush() -> void:
 			"fps": 1000.0 * float(n) / maxf(total, 0.001),
 		}
 		for stat: String in FRAME_STATS:
-			Obs.add_to_record(PREFIX + stat, float(stats[stat]))
+			Obs.add_to_record(PREFIX + stat, float(stats[stat]), _tags)
 		if float(stats["fps"]) < LOW_FPS:
-			Obs.add_to_metric(PREFIX + "low_fps_windows", 1)
+			Obs.add_to_metric(PREFIX + "low_fps_windows", 1, _tags)
 	if _window_hitches > 0:
-		Obs.add_to_metric(PREFIX + "hitches", _window_hitches)
+		Obs.add_to_metric(PREFIX + "hitches", _window_hitches, _tags)
 		_hitches += _window_hitches
 	var readings: Dictionary = {}
 	for entry: Array in MONITORS:
 		var value: float = float(Performance.get_monitor(entry[0])) * float(entry[3])
 		readings[str(entry[1])] = value
-		Obs.add_to_record(PREFIX + str(entry[1]), value)
+		Obs.add_to_record(PREFIX + str(entry[1]), value, _tags)
 	var dropped: int = int(Obs.otel_manager.GDS_DroppedLogs())
 	if dropped > _last_dropped:
 		Obs.add_to_metric(PREFIX + "dropped_logs", dropped - _last_dropped)
 		_last_dropped = dropped
 	_windows += 1
 	if _windows % SUMMARY_EVERY == 0:
-		var tags: Dictionary = {"window.hitches": _hitches, "window.seconds": INTERVAL_S * SUMMARY_EVERY}
+		var tags: Dictionary = {"state": _tags["state"], "window.hitches": _hitches, "window.seconds": INTERVAL_S * SUMMARY_EVERY}
 		tags.merge(stats)
 		for key: String in readings:
 			tags[key] = snappedf(float(readings[key]), 0.1)

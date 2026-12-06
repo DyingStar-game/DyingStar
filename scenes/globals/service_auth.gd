@@ -136,6 +136,8 @@ func request_token() -> String:
 	if not is_configured():
 		return ""
 	_fetching = true
+	var auth_trace: String = Obs.start_trace("client.auth_token")
+	var auth_started_ms: int = Time.get_ticks_msec()
 	var form: String = _form_body()
 	var headers := PackedStringArray([
 		"Content-Type: application/x-www-form-urlencoded",
@@ -145,9 +147,16 @@ func request_token() -> String:
 	if err != OK:
 		_fetching = false
 		push_warning("[ServiceAuth] token request could not start (error %d)" % err)
+		Obs.stop_trace(auth_trace)
 		return ""
 	var response: Array = await _http.request_completed
 	_fetching = false
+	# Telemetry: how long the login takes and how it ends (the HTTP status, not the token).
+	var ok: bool = int(response[0]) == HTTPRequest.RESULT_SUCCESS and int(response[1]) == 200
+	var auth_tags: Dictionary = {"result": "ok" if ok else "failed", "http_status": int(response[1])}
+	Obs.add_tags_to_trace(auth_trace, auth_tags)
+	Obs.stop_trace(auth_trace)
+	Obs.add_to_record("dyingstar.client.auth_seconds", float(Time.get_ticks_msec() - auth_started_ms) / 1000.0, auth_tags)
 	return _store(response)
 
 
