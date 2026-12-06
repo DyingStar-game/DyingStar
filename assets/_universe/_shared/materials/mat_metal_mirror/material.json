@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_mirror",
+  "display_name": "Mirror",
+  "tags": [
+    "metal",
+    "polished",
+    "reflective"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.0,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Irong - 238210426100383744",
+  "ai_generated": false,
+  "notes": "Bathroom mirror: a perfect metal, roughness 0.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

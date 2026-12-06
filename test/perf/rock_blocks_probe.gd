@@ -13,7 +13,10 @@ extends Node3D
 ## ROCK_PROBE_TYPE = the rock type (RockFieldRelief.STYLES name, default chalk).
 
 const BIOME_MAT := "res://assets/_universe/environment/terrain/terrain_biome.tres"
-const SURFACE_MAT := "res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres"
+const SURFACE_MAT := (
+	"res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/"
+	+ "mat_mineral_corundum_outcrop_surface.tres"
+)
 const SIDE := 40.0
 const RES := 32
 

@@ -1,8 +1,6 @@
 [gd_scene format=3 uid="uid://cvov1kmmfnwql"]
 
 [ext_resource type="PackedScene" uid="uid://62owkh6ghwx1" path="res://assets/_universe/props/food/food_biscuit.glb" id="1_qdpmo"]
-[ext_resource type="Material" uid="uid://ho5sk1nm4wo2" path="res://assets/_universe/_shared/materials/food/biscuit_material.tres" id="2_7ul2k"]
-[ext_resource type="Material" uid="uid://dbpo3aspw1eb1" path="res://assets/_universe/_shared/materials/mat_metal_ares_decals/ares_logo_decal_material.tres" id="3_6ebdc"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="food_propsync"]
 [ext_resource type="Script" uid="uid://df11ppr1ft83" path="res://scenes/globals/generic_prop.gd" id="food_generic"]
 [ext_resource type="Resource" uid="uid://bbd8gcogr6hfd" path="res://scenes/common/prop_landing.tres" id="food_landing"]
@@ -28,12 +26,6 @@ mass = 0.05
 shape = SubResource("BoxShape3D_6ebdc")
 
 [node name="food_biscuit" parent="." unique_id=907486847 instance=ExtResource("1_qdpmo")]
-
-[node name="biscuits" parent="food_biscuit" index="0" unique_id=333035195]
-surface_material_override/0 = ExtResource("2_7ul2k")
-
-[node name="decal" parent="food_biscuit" index="1" unique_id=1746645973]
-surface_material_override/0 = ExtResource("3_6ebdc")
 
 [node name="PropSync" type="Node" parent="."]
 script = ExtResource("food_propsync")

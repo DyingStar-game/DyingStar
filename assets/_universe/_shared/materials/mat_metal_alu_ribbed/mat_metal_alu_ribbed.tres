@@ -1,0 +1,17 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://drwxh8d1wae6q"]
+
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_metal_alu_ribbed/tex_metal_alu_ribbed_orm.png" id="1_sd0ye"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_metal_alu_ribbed/tex_metal_alu_ribbed_normal.png" id="2_hg8un"]
+
+[resource]
+resource_name = "mat_metal_alu_ribbed"
+albedo_color = Color(0.70131457, 0.70131457, 0.70131457, 1)
+metallic = 0.9
+roughness = 0.55
+normal_enabled = true
+normal_texture = ExtResource("2_hg8un")
+ao_enabled = true
+ao_light_affect = 1.0
+ao_texture = ExtResource("1_sd0ye")
+uv1_scale = Vector3(10, 10, 10)
+uv1_triplanar = true

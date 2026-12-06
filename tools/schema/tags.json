@@ -30,7 +30,8 @@
       "dirt",
       "mud",
       "ground",
-      "energy"
+      "energy",
+      "lava"
     ],
     "condition": [
       "clean",

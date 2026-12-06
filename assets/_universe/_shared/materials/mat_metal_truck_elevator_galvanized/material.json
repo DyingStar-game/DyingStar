@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_truck_elevator_galvanized",
+  "display_name": "Galvanized steel (truck elevator)",
+  "tags": [
+    "metal",
+    "exterior"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.7736,
+    0.7797,
+    0.7858
+  ],
+  "roughness": 0.45,
+  "metallic": 0.9,
+  "license": "CC0-1.0",
+  "author": "Discord - Kankan - 415122592337362944",
+  "ai_generated": false,
+  "notes": "Truck elevator frame, double-sided.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

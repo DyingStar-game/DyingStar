@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_smart_painted_orange",
+  "display_name": "Painted metal, orange",
+  "tags": [
+    "metal",
+    "painted",
+    "scratched"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6667,
+    0.3919,
+    0.0706
+  ],
+  "roughness": 0.21,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Painted metal shader in Godot (painted_metal_smart.gdshader): the model's vertex colours mask the scratches, dirt and paint layer.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

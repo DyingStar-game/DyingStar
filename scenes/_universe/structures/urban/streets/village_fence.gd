@@ -14,6 +14,9 @@ extends LayoutLine
 ## In the editor the fence is previewed on flat ground (a child never saved with the scene), its gaps
 ## included; in the game it follows the village's ground.
 
+## Default of panel_material.
+const PANEL_MATERIAL := preload("res://assets/_universe/_shared/materials/mat_metal_wire_fence_panel/mat_metal_wire_fence_panel.tres")
+
 ## Height of the fence above the ground (m).
 @export_range(0.5, 6.0, 0.1, "suffix:m") var height_m: float = 2.2:
 	set(v):
@@ -26,12 +29,12 @@ extends LayoutLine
 		_line_changed()
 ## The panels' material: the wire mesh of the cargo depot by default, mapped on the panel's own UVs
 ## (the depot's copy is triplanar, which on a fence drew the mesh diagonally).
-@export var panel_material: Material = preload("res://assets/_universe/_shared/materials/urban_wire_fence_panel.tres"):
+@export var panel_material: Material = PANEL_MATERIAL:
 	set(v):
 		panel_material = v
 		_line_changed()
 ## The posts' material.
-@export var post_material: Material = preload("res://assets/_universe/_shared/materials/iron_001.tres"):
+@export var post_material: Material = preload("res://assets/_universe/_shared/materials/mat_metal_iron_001/mat_metal_iron_001.tres"):
 	set(v):
 		post_material = v
 		_line_changed()

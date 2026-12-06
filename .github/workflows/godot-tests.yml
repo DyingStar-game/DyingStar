@@ -286,6 +286,10 @@ jobs:
       - name: Credits generator unit tests
         run: python3 test/unit/test_generate_credits_py.py
 
+      # What Blender's material library previews of a material made by hand in Godot, read from its .tres.
+      - name: Godot material maps unit tests
+        run: python3 test/unit/test_godot_material_maps_py.py
+
       # The check that refuses a change to a Validated asset (asset-reviews.yml): which files a branch
       # changes and what it answers when the service is down. No network: a local server stands in.
       - name: Validated assets check unit tests

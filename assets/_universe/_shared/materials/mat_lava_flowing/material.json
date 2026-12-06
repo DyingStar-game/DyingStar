@@ -1,0 +1,30 @@
+{
+  "id": "mat_lava_flowing",
+  "display_name": "Flowing lava",
+  "tags": [
+    "lava",
+    "terrain",
+    "emissive"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.5118,
+    0.2548,
+    0.1684
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - ddurieux - 456525763215228948",
+  "ai_generated": false,
+  "notes": "Crusted lava, glowing through its cracks. Emission energy 1.5 in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

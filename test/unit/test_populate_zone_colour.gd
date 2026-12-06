@@ -48,7 +48,7 @@ func test_outcrop_biomes_carry_the_shared_rock_material() -> void:
 	var mat := bd.terrain_material_override as ShaderMaterial
 	assert_not_null(mat)
 	assert_eq(mat.resource_path,
-			"res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres")
+			"res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/mat_mineral_corundum_outcrop_surface.tres")
 	assert_almost_eq(float(mat.get_shader_parameter("vertex_color_strength")), 1.0, 1e-6,
 			"the texture is tinted by the vertex colour (the rock tint)")
 	var volcanic := load("res://scenes/planet/biomes/outcrop-volcanic.tres") as BiomeDefinition

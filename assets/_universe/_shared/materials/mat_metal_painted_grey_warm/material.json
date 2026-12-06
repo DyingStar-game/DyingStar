@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_painted_grey_warm",
+  "display_name": "Painted metal, warm grey",
+  "tags": [
+    "metal",
+    "painted",
+    "exterior"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.3229,
+    0.3204,
+    0.2873
+  ],
+  "roughness": 0.39,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Irong - 238210426100383744",
+  "ai_generated": false,
+  "notes": "Mining depot windbreaks and door.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

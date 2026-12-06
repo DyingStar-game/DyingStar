@@ -14,7 +14,8 @@ Nobody edits the list by hand: a pull request that touches a model gets it rewri
     python3 tools/generate_ld_catalog.py --check   # exit 1 when it is not up to date
 
 What counts as a model, under ROOTS:
-  * every .glb / .gltf;
+  * every .glb / .gltf but a collision model (only volumes never drawn: Platform_Colliders.glb), told by its
+    name as the Asset TurnTable does (addons/dyingstar/turntable/material_source.gd, is_collision_model);
   * a .tscn that shows something -- a mesh, a CSG node or another scene of its own -- and whose root is
     no 2D or interface node (a menu, a HUD). A scene's scripts never run in the library: it is copied
     as its meshes, collision and decals only (LdDecor.inert_copy).
@@ -34,6 +35,8 @@ ROOTS = ["assets", "scenes/_universe"]
 # Folders never searched (third-party tools, tests).
 SKIP_PARTS = {"addons", "test", "tests", ".godot"}
 MODEL_EXTENSIONS = {".glb", ".gltf"}
+# A collision model's file name: Col_…, or ending _Collider(s), _AreaDetection, -col, -colonly, -convcol(only).
+COLLISION_MODEL = re.compile(r"(^col_|[-_](coll?iders?|colilders?|areadetection|(conv)?col(only)?)$)", re.I)
 
 # A root node of these types is a 2D scene or an interface, not a model.
 UI_TYPES = {
@@ -69,7 +72,8 @@ def catalog() -> list:
                 continue
             suffix = path.suffix.lower()
             if suffix in MODEL_EXTENSIONS:
-                pass
+                if COLLISION_MODEL.search(path.stem):
+                    continue
             elif suffix == ".tscn":
                 if not is_model_scene(path.read_text(encoding="utf-8", errors="replace")):
                     continue

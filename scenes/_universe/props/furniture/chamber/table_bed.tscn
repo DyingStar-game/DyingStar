@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" uid="uid://c1dv6rpo1e6os" path="res://scenes/globals/net_static_body.gd" id="1_tx6w4"]
 [ext_resource type="PackedScene" uid="uid://bdi56gltsys6n" path="res://assets/_universe/props/furniture/chamber/table_bed.glb" id="2_lhmp7"]
-[ext_resource type="Material" uid="uid://b24pyc3nck5q7" path="res://assets/_universe/_shared/materials/mat_metal_smart_painted/mat_metal_smart_painted_blue.tres" id="3_wb7vr"]
+[ext_resource type="Material" uid="uid://b24pyc3nck5q7" path="res://assets/_universe/_shared/materials/mat_metal_smart_painted_blue/mat_metal_smart_painted_blue.tres" id="3_wb7vr"]
 [ext_resource type="Material" uid="uid://c71fgaq3itr5i" path="res://assets/_universe/_shared/materials/mat_metal_ares_misc_decal/mat_metal_ares_misc_decal.tres" id="4_fq1pg"]
 [ext_resource type="Script" uid="uid://8q12wied4qom" path="res://scenes/_universe/props/furniture/parts/light_switch.gd" id="part_light"]
 [ext_resource type="Script" uid="uid://c1q53e1a4jpjv" path="res://scenes/_universe/props/furniture/parts/moving_part.gd" id="part_moving"]

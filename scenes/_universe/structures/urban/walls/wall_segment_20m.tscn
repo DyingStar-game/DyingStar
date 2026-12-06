@@ -2,8 +2,8 @@
 
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="1_propsync"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="2_terrainpad"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_grey.tres" id="3_grey"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_dark.tres" id="4_dark"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_composite_placeholder_grey/mat_composite_placeholder_grey.tres" id="3_grey"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_composite_placeholder_dark/mat_composite_placeholder_dark.tres" id="4_dark"]
 
 [node name="WallSegment" type="Node3D"]
 

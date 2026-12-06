@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_iron_raw",
+  "display_name": "Raw iron",
+  "tags": [
+    "metal",
+    "ore",
+    "raw"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2177,
+    0.2177,
+    0.2177
+  ],
+  "roughness": 0.14,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "CC0 Textures, Irong",
+  "ai_generated": false,
+  "notes": "Iron ore in Godot. Source of the roughness: https://cc0-textures.com/t/cc0t-metal-041-a",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

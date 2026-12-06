@@ -1,7 +1,7 @@
 [gd_scene format=3 uid="uid://b0nvj345w1pd6"]
 
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="1_prop_sync"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_dark.tres" id="2_placeholder_"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_composite_placeholder_dark/mat_composite_placeholder_dark.tres" id="2_placeholder_"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="9_terrain_pad"]
 
 [node name="SpoilHeap" type="Node3D" unique_id=1564714661]

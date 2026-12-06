@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_truck_elevator_anthracite",
+  "display_name": "Anthracite painted steel (truck elevator)",
+  "tags": [
+    "metal",
+    "painted",
+    "panel"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2478,
+    0.2478,
+    0.2601
+  ],
+  "roughness": 0.6,
+  "metallic": 0.3,
+  "license": "CC0-1.0",
+  "author": "Discord - Kankan - 415122592337362944",
+  "ai_generated": false,
+  "notes": "Truck elevator dark parts, double-sided.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

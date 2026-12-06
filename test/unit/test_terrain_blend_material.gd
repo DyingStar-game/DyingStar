@@ -8,7 +8,7 @@
 ## godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_terrain_blend_material.gd
 extends GutTest
 
-const MATERIAL_PATH := "res://assets/_universe/_shared/materials/terrain_blend.tres"
+const MATERIAL_PATH := "res://assets/_universe/_shared/materials/mat_ground_terrain_blend/mat_ground_terrain_blend.tres"
 const SHADER_PATH := "res://assets/_universe/_shared/shaders/terrain_blend.gdshader"
 const TERRAIN_PATH := "res://assets/_universe/environment/terrain/terrain_biome.tres"
 
@@ -73,8 +73,7 @@ func test_the_flat_path_is_the_default() -> void:
 
 
 func _render_mode_line() -> String:
-	for line in FileAccess.get_file_as_string(SHADER_PATH).split("
-"):
+	for line in FileAccess.get_file_as_string(SHADER_PATH).split("\n"):
 		var t: String = line.strip_edges()
 		if t.begins_with("render_mode"):
 			return t

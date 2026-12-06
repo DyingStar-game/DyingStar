@@ -3,8 +3,6 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="1_sync"]
 [ext_resource type="Script" path="res://scenes/globals/generic_prop.gd" id="2_prop"]
 [ext_resource type="PackedScene" uid="uid://dx7d1bx2u5p3e" path="res://assets/_universe/props/handling/cargo_pallet_transporter.glb" id="3_model"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_smart_painted/mat_metal_smart_painted_yellow.tres" id="4_paint"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_ares_misc_decal/mat_metal_ares_misc_decal.tres" id="5_decal"]
 [ext_resource type="Resource" path="res://scenes/common/prop_landing.tres" id="6_landing"]
 
 [sub_resource type="PhysicsMaterial" id="PhysicsMaterial_wheels"]
@@ -38,22 +36,16 @@ type_name = "box"
 [node name="Model" parent="." instance=ExtResource("3_model")]
 
 [node name="Cube_002" parent="Model" index="0"]
-surface_material_override/0 = ExtResource("4_paint")
 
 [node name="Cube_004" parent="Model" index="1"]
-surface_material_override/0 = ExtResource("4_paint")
 
 [node name="Cube_006" parent="Model/Cube_004" index="0"]
-surface_material_override/0 = ExtResource("4_paint")
 
 [node name="Cylinder_003" parent="Model" index="2"]
-surface_material_override/0 = ExtResource("4_paint")
 
 [node name="square_003" parent="Model" index="3"]
-surface_material_override/0 = ExtResource("5_decal")
 
 [node name="triangle_007" parent="Model" index="4"]
-surface_material_override/0 = ExtResource("5_decal")
 
 [node name="Platform" type="CollisionShape3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.0875, -0.0395)

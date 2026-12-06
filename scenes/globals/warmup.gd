@@ -31,7 +31,7 @@ extends Node
 ## made there, and the game's load() finds them made. test_warmup lists every such material of the terrain.
 const NOISE_MATERIALS: Array[String] = [
 	"res://scenes/planet/terrain_mat.tres",
-	"res://assets/_universe/_shared/materials/terrain_blend.tres",
+	"res://assets/_universe/_shared/materials/mat_ground_terrain_blend/mat_ground_terrain_blend.tres",
 	"res://assets/_universe/environment/terrain/ocean_surface.tres",
 	"res://assets/_universe/environment/terrain/ocean_surface_shallow.tres",
 	"res://assets/_universe/environment/terrain/lake_surface.tres",

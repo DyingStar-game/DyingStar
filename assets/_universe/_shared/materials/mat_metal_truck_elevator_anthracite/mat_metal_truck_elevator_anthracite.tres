@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_truck_elevator_anthracite"
+cull_mode = 2
+albedo_color = Color(0.247801, 0.247801, 0.260067, 1)
+metallic = 0.3
+roughness = 0.6

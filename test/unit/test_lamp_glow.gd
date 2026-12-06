@@ -1,5 +1,5 @@
 extends GutTest
-## The truck's lamp glass (the model's emissive "Phare" material) glows only while its head lights are
+## The truck's lamp glass (the library's emissive "mat_energy_headlight" material) glows only while its head lights are
 ## on, and each truck has its own: one truck's lights never light another's.
 
 const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
@@ -9,7 +9,7 @@ func _glass_of(truck: Vehicle) -> BaseMaterial3D:
 	var body := truck.get_node("Model/Carrosserie") as MeshInstance3D
 	for i in body.mesh.get_surface_count():
 		var mat := body.get_active_material(i) as BaseMaterial3D
-		if mat != null and mat.resource_name == "Phare":
+		if mat != null and mat.resource_name == "mat_energy_headlight":
 			return mat
 	return null
 

@@ -1,0 +1,29 @@
+{
+  "id": "mat_composite_placeholder_grey",
+  "display_name": "Placeholder, grey",
+  "tags": [
+    "composite",
+    "wall"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.56,
+    0.57,
+    0.58
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Whitebox colour of the buildings in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

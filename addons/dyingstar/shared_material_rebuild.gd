@@ -63,6 +63,10 @@ static func unbuilt_materials() -> PackedStringArray:
 		var manifest := manifest_path(folder)
 		if not FileAccess.file_exists(manifest):
 			continue
+		# Made by hand in Godot: never built, so never waiting for a build.
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(manifest))
+		if parsed is Dictionary and str((parsed as Dictionary).get("godot", "")) == SharedMaterialBuilder.HANDMADE:
+			continue
 		var resource := Resolver.resource_path(folder)
 		if not FileAccess.file_exists(resource) 				or FileAccess.get_modified_time(manifest) > FileAccess.get_modified_time(resource):
 			names.append(folder)

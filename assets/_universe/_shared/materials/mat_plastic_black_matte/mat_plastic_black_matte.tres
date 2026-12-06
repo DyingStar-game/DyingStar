@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bga3t5m1eoal2"]
+
+[resource]
+resource_name = "mat_plastic_black_matte"
+albedo_color = Color(0.186459, 0.18645903, 0.18645903, 1)
+roughness = 0.6

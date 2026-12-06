@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_reflector",
+  "display_name": "Reflector",
+  "tags": [
+    "metal",
+    "polished",
+    "reflective"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 0.26,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Irong - 238210426100383744",
+  "ai_generated": false,
+  "notes": "Danger light cover and bulb, mining depot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

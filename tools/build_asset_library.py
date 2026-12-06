@@ -37,6 +37,7 @@ from asset_catalog import (  # noqa: E402
     write_catalog_file,
 )
 from material_builder import MaterialBuildError, build_material  # noqa: E402
+from godot_material_maps import handmade_manifest  # noqa: E402
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TAGS_PATH = REPO_ROOT / "tools" / "schema" / "tags.json"
@@ -83,6 +84,9 @@ def _mark_as_asset(
 
     asset_data = material.asset_data
     asset_data.description = manifest.get("notes", manifest["display_name"])
+    if manifest.get("godot") == "handmade":
+        # The real one is made in Godot (a shader, triplanar mapping...): this is its preview, linked by its name.
+        asset_data.description = "Made in Godot, preview here. " + asset_data.description
     asset_data.author = manifest["author"]
     asset_data.catalog_id = catalog_id
 
@@ -106,14 +110,16 @@ def _build_one(
         print(f"SKIP  {folder.name}: unreadable manifest ({error})")
         return None
 
+    # Made by hand in Godot: previewed with the maps and values its own .tres gives, where they are.
+    manifest = handmade_manifest(manifest, folder, REPO_ROOT)
+    # A manifest missing a field skips its material, never the whole library.
     try:
         material = build_material(manifest, folder)
+        catalog = catalog_path_for(manifest["tags"], family_tags)
+        _mark_as_asset(material, manifest, catalog_uuid(catalog))
     except (MaterialBuildError, KeyError) as error:
         print(f"SKIP  {folder.name}: {error}")
         return None
-
-    catalog = catalog_path_for(manifest["tags"], family_tags)
-    _mark_as_asset(material, manifest, catalog_uuid(catalog))
 
     print(f"OK    {material.name} -> {catalog}")
     return material.name, catalog

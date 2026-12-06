@@ -26,7 +26,7 @@ func _ready() -> void:
 	plane.subdivide_width = 64
 	ground.mesh = plane
 	ground.material_override = load(
-			"res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres")
+			"res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/mat_mineral_corundum_outcrop_surface.tres")
 	add_child(ground)
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-50.0, 30.0, 0.0)

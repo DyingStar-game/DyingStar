@@ -17,7 +17,7 @@ const SOURCE := "res://assets/_universe/props/containers/box.glb"
 const OUTPUT := "res://assets/_universe/props/containers/box_merged.res"
 ## Source node -> the material its surface gets.
 const SURFACES := {
-	"box": "res://assets/_universe/_shared/materials/mat_metal_smart_painted/mat_metal_smart_painted_yellow.tres",
+	"box": "res://assets/_universe/_shared/materials/mat_metal_smart_painted_yellow/mat_metal_smart_painted_yellow.tres",
 	"box_decals": "res://assets/_universe/_shared/materials/mat_metal_ares_misc_decal/mat_metal_ares_misc_decal.tres",
 }
 ## ImporterMesh.generate_lods angles (degrees), the importer's defaults.

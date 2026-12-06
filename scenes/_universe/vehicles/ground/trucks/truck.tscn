@@ -18,7 +18,7 @@
 [ext_resource type="Script" uid="uid://kbp6qag1idal" path="res://scenes/_universe/vehicles/vehicle_door_handle.gd" id="7_tuoiw"]
 [ext_resource type="AudioStream" uid="uid://be6qyh8j2x3rr" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-hum.ogg" id="10_4yw1w"]
 [ext_resource type="PackedScene" uid="uid://dkhxn2gfxhqol" path="res://scenes/_universe/vehicles/ground/trucks/flatbed_small_mini_truck.tscn" id="19_lnse2"]
-[ext_resource type="Material" uid="uid://b5jlo3uqwiput" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/clamping_chunk_black02.material" id="28_ygq8w"]
+[ext_resource type="Material" uid="uid://b5jlo3uqwiput" path="res://assets/_universe/_shared/materials/mat_metal_clamp_dark/mat_metal_clamp_dark.tres" id="28_ygq8w"]
 [ext_resource type="Resource" path="res://scenes/common/wheel_scrub.tres" id="90_scrub"]
 [ext_resource type="Resource" uid="uid://cr7m3w86e4bsq" path="res://scenes/_universe/vehicles/specs/engine_t1.tres" id="90_t1"]
 [ext_resource type="Resource" uid="uid://bw4ggp8iug06d" path="res://scenes/_universe/vehicles/specs/battery_t1.tres" id="91_battery"]
@@ -56,7 +56,7 @@ collision_mask = 13
 mass = 1425.0
 linear_damp_mode = 1
 script = ExtResource("1_vehicle")
-headlight_glass_materials = PackedStringArray("Phare")
+headlight_glass_materials = PackedStringArray("mat_energy_headlight")
 torque_response = 1.0
 brake_deceleration = 10.0
 factory_components = Array[ExtResource("92_component_spec")]([ExtResource("90_t1"), ExtResource("90_t1"), ExtResource("91_battery")])

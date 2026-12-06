@@ -1,7 +1,7 @@
 [gd_resource type="Resource" script_class="BiomeDefinition" format=3 uid="uid://b4ba3hkjl0g44"]
 
 [ext_resource type="Script" uid="uid://bb7d783yo3g5g" path="res://scenes/planet/biome_definition.gd" id="1"]
-[ext_resource type="Material" uid="uid://dcor0utcr0psrf" path="res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres" id="2"]
+[ext_resource type="Material" uid="uid://crixbiyq86br" path="res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/mat_mineral_corundum_outcrop_surface.tres" id="2"]
 
 [resource]
 script = ExtResource("1")

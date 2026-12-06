@@ -1,0 +1,29 @@
+{
+  "id": "mat_rubber_tyre",
+  "display_name": "Tyre rubber",
+  "tags": [
+    "rubber",
+    "prop"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2934,
+    0.2934,
+    0.2934
+  ],
+  "roughness": 0.92,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Tarcellos - 571991741763158016",
+  "ai_generated": false,
+  "notes": "Mini truck tyres.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

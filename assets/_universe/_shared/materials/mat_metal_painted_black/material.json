@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_painted_black",
+  "display_name": "Painted metal, black",
+  "tags": [
+    "metal",
+    "painted"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2478,
+    0.2478,
+    0.2478
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Tarcellos - 571991741763158016",
+  "ai_generated": false,
+  "notes": "Garage stairs, container habitat trims.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

@@ -106,12 +106,6 @@ const ENTRIES: Dictionary = {
 	"bollards": {
 		"name": "%%LD_DECOR_BOLLARDS", "scene": _SCENES + "structures/urban/streets/bollard_row_6m.tscn", "category": "furniture",
 	},
-	"habitat_6": {
-		"name": "%%LD_DECOR_HABITAT_6", "scene": _BUILDINGS + "buildings/habitat_6x2.6.glb", "category": "buildings",
-	},
-	"habitat_12": {
-		"name": "%%LD_DECOR_HABITAT_12", "scene": _BUILDINGS + "buildings/habitat_12x2.6.glb", "category": "buildings",
-	},
 	"garage": {
 		"name": "%%LD_DECOR_GARAGE", "scene": _SCENES + "structures/industrial/garage.tscn", "category": "buildings",
 	},
@@ -162,9 +156,6 @@ const ENTRIES: Dictionary = {
 	},
 	"man": {
 		"name": "%%LD_DECOR_MAN", "scene": _HUMANS + "man_ddurieux.glb", "category": "characters", "pose": "Idle",
-	},
-	"astronaut": {
-		"name": "%%LD_DECOR_ASTRONAUT", "scene": _HUMANS + "astronaut/astronaut.glb", "category": "characters",
 	},
 	"mannequin": {
 		"name": "%%LD_DECOR_MANNEQUIN", "scene": _MANNEQUIN, "category": "characters",

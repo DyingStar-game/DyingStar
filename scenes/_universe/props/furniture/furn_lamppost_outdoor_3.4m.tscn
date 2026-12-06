@@ -64,7 +64,7 @@ shape = SubResource("CylinderShape3D_pole")
 
 [node name="Glow" type="Node" parent="."]
 script = ExtResource("5_glow")
-glass_materials = PackedStringArray("Material.014")
+glass_materials = PackedStringArray("furn_lamppost_outdoor_3.4m_bulb")
 
 [node name="ShadowRangeLimit" type="Node" parent="."]
 script = ExtResource("6_shadow_range")
