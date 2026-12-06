@@ -75,6 +75,10 @@ const FINGER_SMOOTH_S := 0.1
 ## RTMW guesses the nose and ears and the head would nod for a few frames.
 const HEAD_SMOOTH_S := 0.15
 
+## A hand turned further than this (deg) outside its wrist's limits is a guess (fingers hidden behind a box, a
+## hand seen edge-on): it goes back to the forearm's line rather than to the edge of the limits.
+const HAND_TRUST_DEG := 30.0
+
 ## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
 ## [flexion min, flexion max, side swing (+-), twist about the bone (+-)]. Flexion turns the bone towards the
 ## body's front (spine, neck, head, shoulder, hip), the forearm towards the biceps, the shin backwards, the foot's
@@ -265,6 +269,8 @@ static func convert(
 			if joints.has(bone):
 				var kept: Array = limit_joint(rest_local, local, joints[bone])
 				local = kept[0]
+				if kept[1] > HAND_TRUST_DEG and (bone_name == &"LeftHand" or bone_name == &"RightHand"):
+					local = rest_local
 				if kept[1] > 0.5:
 					var before: Array = result.limited.get(String(bone_name), [0, 0.0, [0, 0, 0]])
 					var by_part: Array = (before[2] as Array).duplicate()
@@ -275,6 +281,7 @@ static func convert(
 			posed[bone] = parent_posed * local
 			if keyed.has(bone_name):
 				frame_locals[bone] = local
+		_reach_wrists(skeleton, order, posed, frame_locals, frame_points, scale)
 		locals.append(frame_locals)
 
 		var mid_hip: Vector3 = _mid(points, frame, L_HIP, R_HIP)
@@ -896,6 +903,62 @@ static func _ankle_height(points: PackedVector3Array, frames: int, up: Vector3) 
 		heights.append(minf(points[b + L_ANKLE].dot(up), points[b + R_ANKLE].dot(up)))
 	heights.sort()
 	return heights[heights.size() / 2]
+
+
+## Two-bone IK on each arm: the wrist goes where it was captured from the middle of the shoulders (scaled like the
+## legs), the elbow on the side it was seen. Copying the arms' angles alone puts the hands of a body whose
+## shoulders and arms differ from the filmed one somewhere else: RTMW's shoulders sit on the outside of the
+## shoulder, the rig's joints inside, and two hands holding a box ended up 12 cm closer and 10 cm higher. The
+## hand keeps its rotation relative to the forearm.
+static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
+		p: PackedVector3Array, scale: float) -> void:
+	var origins: Dictionary = {}
+	for bone in order:
+		var parent: int = skeleton.get_bone_parent(bone)
+		if parent == -1:
+			origins[bone] = Vector3.ZERO
+		else:
+			origins[bone] = (origins[parent] as Vector3) + (posed[parent] as Quaternion) * skeleton.get_bone_rest(bone).origin
+	var arms: Array[int] = []
+	for s in SIDES:
+		for part in ["UpperArm", "LowerArm", "Hand"]:
+			arms.append(skeleton.find_bone(StringName(s + part)))
+	if arms.has(-1):
+		return
+	var mid_rig: Vector3 = ((origins[arms[0]] as Vector3) + (origins[arms[3]] as Vector3)) * 0.5
+	var mid_capture: Vector3 = (p[L_SHOULDER] + p[R_SHOULDER]) * 0.5
+	for side in 2:
+		var upper: int = arms[side * 3]
+		var lower: int = arms[side * 3 + 1]
+		var hand: int = arms[side * 3 + 2]
+		var shoulder: Vector3 = origins[upper]
+		var l1: float = skeleton.get_bone_rest(lower).origin.length()
+		var l2: float = skeleton.get_bone_rest(hand).origin.length()
+		var target: Vector3 = mid_rig + (p[L_WRIST + side] - mid_capture) * scale - shoulder
+		var pole: Vector3 = mid_rig + (p[L_ELBOW + side] - mid_capture) * scale - shoulder
+		var reach: float = clampf(target.length(), absf(l1 - l2) + 1e-3, l1 + l2 - 1e-4)
+		if target.length_squared() < 1e-8:
+			continue
+		var along: Vector3 = target.normalized()
+		var bend: Vector3 = pole - along * pole.dot(along)
+		if bend.length_squared() < 1e-8:
+			bend = (origins[lower] as Vector3) - shoulder
+			bend -= along * bend.dot(along)
+		if bend.length_squared() < 1e-8:
+			continue
+		bend = bend.normalized()
+		var x: float = (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
+		var elbow: Vector3 = along * x + bend * sqrt(maxf(0.0, l1 * l1 - x * x))
+		var wrist: Vector3 = along * reach
+		var upper_now: Vector3 = (origins[lower] as Vector3) - shoulder
+		var turn_upper: Quaternion = Quaternion(upper_now.normalized(), elbow.normalized())
+		var new_upper: Quaternion = turn_upper * (posed[upper] as Quaternion)
+		var fore_now: Vector3 = turn_upper * ((origins[hand] as Vector3) - (origins[lower] as Vector3))
+		var turn_lower: Quaternion = Quaternion(fore_now.normalized(), (wrist - elbow).normalized())
+		var new_lower: Quaternion = turn_lower * turn_upper * (posed[lower] as Quaternion)
+		var parent_rotation: Quaternion = posed.get(skeleton.get_bone_parent(upper), Quaternion())
+		frame_locals[upper] = (parent_rotation.inverse() * new_upper).normalized()
+		frame_locals[lower] = (new_upper.inverse() * new_lower).normalized()
 
 
 ## Moving average (+- `half` frames) of the named bones' local rotations.
