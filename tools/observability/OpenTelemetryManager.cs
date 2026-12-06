@@ -211,14 +211,28 @@ public partial class OpenTelemetryManager : Node
                     })
                     .Build();
 
-                // Metrics, one export every METRIC_EXPORT_INTERVAL_MS.
+                // Metrics, one export every METRIC_EXPORT_INTERVAL_MS, in DELTA temporality. Every player of one machine
+                // class carries the same labels (no session or machine identity, on purpose: see obs.gd), so cumulative
+                // series would overwrite each other. Deltas ADD UP: Prometheus (otlp-deltatocumulative) sums them
+                // into one series per combination of labels.
                 _meterProvider = Sdk.CreateMeterProviderBuilder()
                     .SetResourceBuilder(resourceBuilder)
                     .AddMeter(SERVICE_NAME)
+                    // Default buckets (0..10000, tuned for request latencies) put every frame time between 10 and 25.
+                    .AddView("dyingstar.client.frame_*", Buckets(0.5, 1, 2, 4, 6, 8, 10, 12, 14, 16.7, 20, 25, 33, 50, 100, 250, 1000))
+                    .AddView("dyingstar.client.fps", Buckets(5, 10, 15, 20, 30, 45, 60, 75, 90, 120, 144, 165, 240))
+                    .AddView("dyingstar.client.memory_static", Buckets(256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384))
+                    .AddView("dyingstar.client.vram", Buckets(256, 512, 1024, 2048, 3072, 4096, 6144, 8192, 12288, 16384))
+                    .AddView("dyingstar.client.draw_calls", Buckets(100, 250, 500, 1000, 2000, 4000, 8000, 16000))
+                    .AddView("dyingstar.client.primitives", Buckets(1e5, 5e5, 1e6, 2e6, 5e6, 1e7, 2e7, 5e7))
+                    .AddView("dyingstar.client.nodes", Buckets(1e3, 5e3, 1e4, 2e4, 5e4, 1e5, 2e5, 5e5))
+                    .AddView("dyingstar.client.orphan_nodes", Buckets(0, 1, 10, 100, 1000, 10000))
+                    .AddView("dyingstar.client.physics_active", Buckets(10, 50, 100, 250, 500, 1000, 5000))
                     .AddOtlpExporter((options, readerOptions) =>
                     {
                         options.Endpoint = uri;
                         options.TimeoutMilliseconds = EXPORT_TIMEOUT_MS;
+                        readerOptions.TemporalityPreference = MetricReaderTemporalityPreference.Delta;
                         readerOptions.PeriodicExportingMetricReaderOptions.ExportIntervalMilliseconds = METRIC_EXPORT_INTERVAL_MS;
                     })
                     .Build();
@@ -287,6 +301,9 @@ public partial class OpenTelemetryManager : Node
     // ------------------------------------------------------------------------------------------------------
     // Metrics
     // ------------------------------------------------------------------------------------------------------
+
+    private static ExplicitBucketHistogramConfiguration Buckets(params double[] bounds)
+        => new ExplicitBucketHistogramConfiguration { Boundaries = bounds };
 
     public static MetricType ParseMetricType(string type)
     {
