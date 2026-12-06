@@ -13,12 +13,19 @@ func begin(root: Node) -> void:
 		"universe_scene": NetworkOrchestrator.universe_scene,
 		"time_scale": Globals.time_scale,
 		"debug_time_offset": Globals.debug_time_offset,
+		"sim_time": Globals.sim_time(),
 		"mouse_mode": Input.mouse_mode,
 	}
 	NetworkOrchestrator.universe_scene = root
 	# time_scale 0: sim_time() is then exactly debug_time_offset, which is how StageClock sets the hour.
 	Globals.time_scale = 0.0
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+## The universe's time when the stage began (Globals.sim_time(), seconds), before its clock was frozen: the
+## hour it really is in the game.
+func game_time() -> float:
+	return float(_saved.get("sim_time", Globals.sim_time()))
 
 
 func end() -> void:
