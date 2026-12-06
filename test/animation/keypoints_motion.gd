@@ -134,6 +134,9 @@ class Result extends RefCounted:
 	# bone name -> [frames brought back within JOINT_LIMITS, largest excess deg, [frames by flexion, side, twist]]
 	var limited: Dictionary = {}
 	var capture_to_rig: Basis = Basis()  # turns a capture point into skeleton space (before the scale)
+	# Capture (calibration world, metres) -> skeleton space, where the hips are put when not in place: a camera of
+	# the calibration carried through it films the character from where the real camera filmed the person.
+	var capture_to_skeleton: Transform3D = Transform3D()
 
 
 static func load_capture(path: String) -> Capture:
@@ -242,6 +245,10 @@ static func convert(
 	if hips_parent != -1:
 		parent_rest = skeleton.get_bone_global_rest(hips_parent)
 	var start_hip: Vector3 = _mid(points, 0, L_HIP, R_HIP)
+	var rest_ground: Vector3 = rest_mid_hip - up * rest_mid_hip.dot(up)
+	var start_ground: Vector3 = start_hip - up * start_hip.dot(up)
+	var offset: Vector3 = rest_ground - start_ground * scale + up * (rig_ankle - ankle_ref * scale)
+	result.capture_to_skeleton = Transform3D(to_rig.scaled(Vector3.ONE * scale), offset)
 
 	# Per frame: local rotation of every keyed bone, the hips' position.
 	var locals: Array = []  # per frame: Dictionary bone index -> Quaternion
@@ -905,11 +912,11 @@ static func _ankle_height(points: PackedVector3Array, frames: int, up: Vector3) 
 	return heights[heights.size() / 2]
 
 
-## Two-bone IK on each arm: the wrist goes where it was captured from the middle of the shoulders (scaled like the
-## legs), the elbow on the side it was seen. Copying the arms' angles alone puts the hands of a body whose
-## shoulders and arms differ from the filmed one somewhere else: RTMW's shoulders sit on the outside of the
-## shoulder, the rig's joints inside, and two hands holding a box ended up 12 cm closer and 10 cm higher. The
-## hand keeps its rotation relative to the forearm.
+## Two-bone IK on each arm: the wrist goes where it was captured from the middle of the hips (scaled like the
+## legs: the hips are where the capture put them), the elbow on the side it was seen. Copying the arms' angles
+## alone puts the hands of a body whose shoulders and arms differ from the filmed one somewhere else: RTMW's
+## shoulders sit on the outside of the shoulder and above the rig's joints, and two hands holding a box ended up
+## 12 cm closer and 10 cm off. The hand keeps its rotation relative to the forearm.
 static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
 		p: PackedVector3Array, scale: float) -> void:
 	var origins: Dictionary = {}
@@ -925,8 +932,12 @@ static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: 
 			arms.append(skeleton.find_bone(StringName(s + part)))
 	if arms.has(-1):
 		return
-	var mid_rig: Vector3 = ((origins[arms[0]] as Vector3) + (origins[arms[3]] as Vector3)) * 0.5
-	var mid_capture: Vector3 = (p[L_SHOULDER] + p[R_SHOULDER]) * 0.5
+	var left_leg: int = skeleton.find_bone(&"LeftUpperLeg")
+	var right_leg: int = skeleton.find_bone(&"RightUpperLeg")
+	if left_leg == -1 or right_leg == -1:
+		return
+	var mid_rig: Vector3 = ((origins[left_leg] as Vector3) + (origins[right_leg] as Vector3)) * 0.5
+	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
 	for side in 2:
 		var upper: int = arms[side * 3]
 		var lower: int = arms[side * 3 + 1]

@@ -123,7 +123,13 @@ $PY detect2d.py $WORK/Idle_Loop/session.json                                  # 
                                                        # stands each view upright, kept in session.json
 $PY triangulate.py $WORK/Idle_Loop --calibration $WORK/calibration.json --start 3 --end 17 --loop
 $PY overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json           # check by eye
+$PY model_overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json --godot <godot binary>
 ```
+
+`model_overlay.py` films the animated character from every calibrated camera (Godot, the preview scene's
+`--view-camera`) and lays it over that camera's undistorted video: where the character leaves the person, the
+animation (not the capture) is wrong. `overlay.py` checks the capture itself: the triangulated skeleton over the
+2D detections.
 
 Then in Godot:
 

@@ -10,6 +10,9 @@ extends Node3D
 ## the fingers, wrists and forearm twists at their mean.
 ## Add --in-place to drop the travel, --save=res://...res to keep the converted Animation,
 ## --finger-strength=0..1 to dose the fingers, --focus=RightHand --distance=0.6 to frame a hand, --yaw=0 to face it.
+## --view-calibration=<calibration.json> --view-camera=cam2 films a keypoints take (not in place) from where that
+## camera of the calibration stood, with its focal length and principal point, on a magenta background:
+## tools/character/mocap/model_overlay.py lays it over that camera's (undistorted) video.
 ## --quit-at-end closes Godot once the clip has played, so a video can be recorded with Godot's Movie Maker:
 ##   godot --path . --write-movie /tmp/take.avi --resolution 1280x720 res://test/animation/flowhmr_preview.tscn -- \
 ##       --keypoints=/path/to/take_kp3d.npz --quit-at-end
@@ -57,6 +60,11 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 @export var focus_bone: StringName = &"Hips"
 ## Close Godot when the clip has played once (to record it with --write-movie).
 @export var quit_at_end: bool = false
+## Keypoints only: calibration.json of the take's cameras; with view_camera, the view is that camera's.
+@export_global_file("*.json") var view_calibration: String = ""
+## Keypoints only: name of the calibrated camera (cam1...) to film from, on a magenta background (for
+## model_overlay.py); empty = the orbiting preview camera.
+@export var view_camera: String = ""
 
 var _camera: Camera3D
 var _focus: int = -1
@@ -67,6 +75,7 @@ var _points: MultiMeshInstance3D
 var _points_capture: RefCounted
 var _points_result: RefCounted
 var _last_position: float = 0.0
+var _fixed_view: bool = false
 
 
 func _ready() -> void:
@@ -138,7 +147,54 @@ func _convert_keypoints(prefix: String) -> RefCounted:
 				% [bone_name, entry[0], 100.0 * entry[0] / result.frames, entry[1], entry[2][0], entry[2][1], entry[2][2]])
 	if show_points:
 		_build_points(capture, result)
+	if view_camera != "":
+		_place_calibrated_camera(result)
 	return result
+
+
+## The camera where the calibration's camera stood, seeing what it saw: same pose, focal length and principal
+## point (no lens distortion: model_overlay.py undistorts the video instead).
+func _place_calibrated_camera(result: RefCounted) -> void:
+	var data = JSON.parse_string(FileAccess.get_file_as_string(view_calibration))
+	if not (data is Dictionary):
+		push_error("[Mocap] cannot read %s" % view_calibration)
+		return
+	var chosen: Dictionary = {}
+	for camera in data["cameras"]:
+		if camera["name"] == view_camera:
+			chosen = camera
+	if chosen.is_empty():
+		push_error("[Mocap] no camera %s in %s" % [view_camera, view_calibration])
+		return
+	var r: Array = chosen["rvec"]
+	var t: Array = chosen["tvec"]
+	var k: Array = chosen["K"]
+	var rvec: Vector3 = Vector3(r[0], r[1], r[2])
+	# OpenCV world -> camera rotation (x right, y down, z forward); its transpose turns camera axes into world ones.
+	var world_to_camera: Basis = Basis() if rvec.length() < 1e-12 else Basis(rvec.normalized(), rvec.length())
+	var camera_to_world: Basis = world_to_camera.transposed()
+	var centre: Vector3 = -(camera_to_world * Vector3(t[0], t[1], t[2]))
+	var axes: Basis = Basis(camera_to_world * Vector3.RIGHT, camera_to_world * Vector3.UP * -1.0,
+			camera_to_world * Vector3.BACK * -1.0)
+	var to_skeleton: Transform3D = result.capture_to_skeleton
+	var skeleton_global: Transform3D = _skeleton.global_transform
+	var basis: Basis = (skeleton_global.basis.orthonormalized() * result.capture_to_rig * axes).orthonormalized()
+	_camera.global_transform = Transform3D(basis, skeleton_global * (to_skeleton * centre))
+	var width: float = float(chosen["width"])
+	var height: float = float(chosen["height"])
+	var fx: float = float(k[0][0])
+	var fy: float = float(k[1][1])
+	var near: float = 0.05
+	var offset: Vector2 = Vector2((width * 0.5 - float(k[0][2])) / fx, -(height * 0.5 - float(k[1][2])) / fy) * near
+	_camera.keep_aspect = Camera3D.KEEP_HEIGHT
+	_camera.set_frustum(height / fy * near, offset, near, 100.0)
+	_fixed_view = true
+	for child in get_children():
+		if child is MeshInstance3D:
+			(child as MeshInstance3D).visible = false
+		elif child is WorldEnvironment:
+			(child as WorldEnvironment).environment.background_color = Color(1.0, 0.0, 1.0)
+	print("MOCAP view from %s at %s (window %dx%d)" % [view_camera, _camera.global_position, width, height])
 
 
 ## Spheres on the triangulated points, scaled like the character and set 1 m to its right.
@@ -175,7 +231,10 @@ func _update_points() -> void:
 	var scale: float = _points_result.height_scale
 	for k in count:
 		var p: Vector3 = Vector3(0.0, -100.0, 0.0)
-		if capture.valid[base + k] == 1:
+		if capture.valid[base + k] == 1 and _fixed_view:
+			# Filmed from a calibrated camera: the points where they were triangulated, over the person.
+			p = _points_result.capture_to_skeleton * capture.points[base + k]
+		elif capture.valid[base + k] == 1:
 			p = to_rig * (capture.points[base + k] - hips) * scale + Vector3(-1.0, 0.0, 0.0)
 		_points.multimesh.set_instance_transform(k, Transform3D(Basis(), _skeleton.to_global(p)))
 
@@ -189,6 +248,8 @@ func _process(delta: float) -> void:
 			return
 		_last_position = position
 	if _camera == null or _skeleton == null:
+		return
+	if _fixed_view:
 		return
 	_orbit += orbit_deg_per_s * delta
 	var target: Vector3 = _skeleton.to_global(_skeleton.get_bone_global_pose(_focus).origin)
@@ -212,6 +273,10 @@ func _read_command_line() -> void:
 			in_place = true
 		elif arg == "--quit-at-end":
 			quit_at_end = true
+		elif arg.begins_with("--view-calibration="):
+			view_calibration = arg.trim_prefix("--view-calibration=")
+		elif arg.begins_with("--view-camera="):
+			view_camera = arg.trim_prefix("--view-camera=")
 		elif arg.begins_with("--save="):
 			save_path = arg.trim_prefix("--save=")
 		elif arg.begins_with("--finger-strength="):
