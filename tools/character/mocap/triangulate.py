@@ -50,13 +50,15 @@ def triangulate(cameras, views, min_score, max_error):
     """Batch DLT. views: per camera (points (T, K, 2), scores (T, K)). Returns X (T, K, 3), valid, used views,
     reprojection error (px).
 
-    max_error is a number (milliradians: px per 1000 px of focal length) or an array (K,) of per-point limits.
+    max_error is a number (milliradians: px per 1000 px of focal length) or an array (K,) of per-point limits;
+    min_score too, a number or per point.
     """
     n_cams = len(cameras)
     T, K = views[0][1].shape
     norm = np.zeros((n_cams, T, K, 2))
     for c, (camera, (points, _)) in enumerate(zip(cameras, views)):
         norm[c] = camera.undistort(points.reshape(-1, 2)).reshape(T, K, 2)
+    min_score = np.broadcast_to(np.asarray(min_score, np.float64), (K,))
     weight = np.stack([np.where(s >= min_score, score_weight(s), 0.0) for _, s in views])  # (C, T, K)
     P = np.stack([cam.projection() for cam in cameras])  # (C, 3, 4)
     focal_k = np.array([cam.K[0, 0] / 1000.0 for cam in cameras])  # px per milliradian
@@ -229,6 +231,9 @@ def main():
     parser.add_argument("--end", type=float, help="last second kept (first camera's clock)")
     parser.add_argument("--loop", action="store_true", help="pick loop points within --loop-window of the ends")
     parser.add_argument("--loop-window", type=float, default=0.5, help="seconds searched around each end")
+    parser.add_argument("--head-min-score", type=float, default=4.0,
+                        help="RTMW score below which a view's head and face points are ignored: a camera behind the "
+                             "person guesses a nose (~3.3) on the back of the head, which flips the face round")
     parser.add_argument("--min-score", type=float, default=3.0,
                         help="RTMW score below which a view is ignored (a seen point scores 4-7, a guess 0-2.5)")
     parser.add_argument("--max-error", type=float, default=35.0,
@@ -263,7 +268,9 @@ def main():
     limits = np.full(len(NAMES), args.max_error)
     limits[HEAD] = args.head_max_error
     limits[HANDS] = args.hand_max_error
-    X, valid, use, err = triangulate(cameras, views, args.min_score, limits)
+    min_scores = np.full(len(NAMES), args.min_score)
+    min_scores[HEAD] = args.head_min_score
+    X, valid, use, err = triangulate(cameras, views, min_scores, limits)
     for c, camera in enumerate(cameras):
         e = err[c][np.isfinite(err[c])]
         body = err[c][:, CALIBRATION_POINTS]

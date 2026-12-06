@@ -71,6 +71,9 @@ const FINGER_SPREAD_DEG := 20.0
 ## The finger curls and spreads, and the thumb's rotations, are smoothed over this many seconds each side
 ## (a median first, so a single wrong frame does not bend a finger).
 const FINGER_SMOOTH_S := 0.1
+## The neck and head are smoothed over this many seconds each side: seen from behind (a person turning round),
+## RTMW guesses the nose and ears and the head would nod for a few frames.
+const HEAD_SMOOTH_S := 0.15
 
 ## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
 ## [flexion min, flexion max, side swing (+-), twist about the bone (+-)]. Flexion turns the bone towards the
@@ -82,8 +85,8 @@ const JOINT_LIMITS: Dictionary = {
 	"Spine": [-25.0, 40.0, 30.0, 30.0],
 	"Chest": [-20.0, 30.0, 25.0, 25.0],
 	"UpperChest": [-15.0, 25.0, 20.0, 20.0],
-	"Neck": [-40.0, 50.0, 35.0, 50.0],
-	"Head": [-40.0, 50.0, 35.0, 50.0],
+	"Neck": [-30.0, 40.0, 30.0, 45.0],
+	"Head": [-25.0, 35.0, 30.0, 45.0],
 	"UpperArm": [-180.0, 180.0, 180.0, 100.0],
 	"LowerArm": [-10.0, 150.0, 10.0, 120.0],
 	"Hand": [-75.0, 85.0, 35.0, 20.0],
@@ -292,6 +295,7 @@ static func convert(
 		for segment in THUMB_BONES:
 			thumbs.append(StringName(side + "Thumb" + segment))
 	_smooth_bones(locals, skeleton, thumbs, int(round(FINGER_SMOOTH_S * capture.fps)))
+	_smooth_bones(locals, skeleton, [&"Neck", &"Head"], int(round(HEAD_SMOOTH_S * capture.fps)))
 	if steady_hands:
 		_hold_mean_hands(locals, skeleton)
 	if capture.loop and loop_blend_s > 0.0:

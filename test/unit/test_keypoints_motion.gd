@@ -155,8 +155,10 @@ func test_the_loop_blend_closes_the_loop() -> void:
 	var capture = _capture(_pose({}), 30)
 	var turned: Dictionary = _pose({&"Head": _local_axis_rotation(&"Head", Vector3.UP, 30.0)})
 	var last = _capture(turned, 1)
-	for k in KeypointsMotion.POINT_COUNT:
-		capture.points[29 * KeypointsMotion.POINT_COUNT + k] = last.points[k]
+	# The last third of the clip turned (not one frame: the head is smoothed over a few).
+	for frame in range(20, 30):
+		for k in KeypointsMotion.POINT_COUNT:
+			capture.points[frame * KeypointsMotion.POINT_COUNT + k] = last.points[k]
 	capture.loop = true
 	var prefix: String = String(_body.get_path_to(_skeleton))
 	var result = KeypointsMotion.convert(capture, _skeleton, prefix, true, 1.0, 0.0, 0.5)
