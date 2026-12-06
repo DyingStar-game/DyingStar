@@ -143,6 +143,9 @@ func request_token() -> String:
 		"Content-Type: application/x-www-form-urlencoded",
 		"Accept: application/json",
 	])
+	var traceparent: String = Obs.traceparent(auth_trace)
+	if traceparent != "":
+		headers.append("traceparent: " + traceparent)  # Traefik and Keycloak hang their spans under this one
 	var err: int = _http.request(token_url(), headers, HTTPClient.METHOD_POST, form)
 	if err != OK:
 		_fetching = false

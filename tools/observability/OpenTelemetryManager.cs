@@ -254,6 +254,7 @@ public partial class OpenTelemetryManager : Node
                     .AddView("dyingstar.client.rtt_ms", Buckets(5, 10, 20, 30, 50, 80, 100, 150, 200, 300, 500, 1000))
                     .AddView("dyingstar.client.net_in_kbps", Buckets(1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000))
                     .AddView("dyingstar.client.net_out_kbps", Buckets(1, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000))
+                    .AddView("dyingstar.client.service_seconds", Buckets(0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20))
                     .AddView("dyingstar.client.loading_seconds", Buckets(0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300))
                     .AddView("dyingstar.client.auth_seconds", Buckets(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
                     .AddView("dyingstar.client.connect_seconds", Buckets(0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
@@ -465,6 +466,13 @@ public partial class OpenTelemetryManager : Node
         ActiveActivities[id] = activity;
         return id;
     }
+
+    /// <summary>
+    /// The W3C `traceparent` of an open span ("00-traceid-spanid-01"), to send as an HTTP header: Traefik and Keycloak then record their own
+    /// spans as children of this one. "" for an unknown or already closed span, which is also what an unsampled span gives.
+    /// </summary>
+    public static string GDS_GetTraceparent(string id)
+        => id != "" && ActiveActivities.TryGetValue(id, out var activity) ? (activity.Id ?? "") : "";
 
     public static void GDS_StopActivity(string id)
     {

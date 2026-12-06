@@ -38,7 +38,8 @@ What is sent (`tools/observability/`):
   orphans, draw calls, physics load, all labelled with the game `state`; `state_changes` (CONNEXION_ERROR rate), `loading_seconds`,
   `auth_seconds`, `connect_seconds`; and the link to Horizon: `rtt_ms` (QUIC's smoothed round trip), `net_in_kbps` / `net_out_kbps`, and
   `net_dropped{reason}` (the frames the link dropped). They come from `HorizonLink.get_rtt_ms()` / `get_stats()`: atomic counters read in Rust, once per window.
-- **Spans**: `client.auth_token`, `client.horizon_connect` (result, close kind and code), `client.loading`, `client.scene_load`.
+- **Spans**: `client.auth_token`, `client.service_call` (every call to a service, from `HttpClient`), `client.horizon_connect` (result, close kind and code), `client.loading`, `client.scene_load`.
+  The two HTTP spans put their W3C `traceparent` in the request header, so that Traefik and Keycloak record theirs under it (see `kubernetes/OBSERVABILITY.md`); `dyingstar.client.service_seconds{service,result}` is the same call as a latency metric (a fixed list of services).
 - **Logs**: basic tier = stderr and the engine's errors and warnings (max 20/s, with file, line and function); detailed tier = every print.
 - **The account id** (`player.id`, the Keycloak `sub`) on **logs and spans only**, never on a metric or a resource attribute. No name,
   no path, no command line (it carries the token). The switch's label says so.

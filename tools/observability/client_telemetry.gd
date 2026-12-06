@@ -71,7 +71,7 @@ func _ready() -> void:
 	# the loading splash, the login and the Horizon connection take (recorded where they happen, see
 	# GameOrchestrator, ServiceAuth and Client).
 	Obs.create_metric(PREFIX + "state_changes", "counter")
-	for name: String in ["loading_seconds", "auth_seconds", "connect_seconds"]:
+	for name: String in ["loading_seconds", "auth_seconds", "connect_seconds", "service_seconds"]:
 		Obs.create_metric(PREFIX + name, "histogram")
 	# The link to Horizon: what "it lags" is made of. Round trip, throughput, and the frames the client had to throw away.
 	for name: String in ["rtt_ms", "net_in_kbps", "net_out_kbps"]:

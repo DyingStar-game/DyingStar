@@ -349,6 +349,12 @@ func start_trace(trace_name: String,tags: Dictionary = {}) -> String:
 		return ""
 	return otel_manager.GDS_StartActivity(trace_name,tags)
 
+## The W3C `traceparent` header value of an open span, "" when there is none (export off, span not sampled).
+func traceparent(trace_id: String) -> String:
+	if otel_manager == null or trace_id == "":
+		return ""
+	return str(otel_manager.GDS_GetTraceparent(trace_id))
+
 func stop_trace(trace_id: String) -> void:
 	if otel_manager == null:
 		return
