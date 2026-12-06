@@ -84,6 +84,10 @@ const HEAD_SMOOTH_S := 0.15
 ## A hand turned further than this (deg) outside its wrist's limits is a guess (fingers hidden behind a box, a
 ## hand seen edge-on): it goes back to the forearm's line rather than to the edge of the limits.
 const HAND_TRUST_DEG := 30.0
+## The arms keep the captured angles (the elbow's bend is steady when the person's is); only the slow part of the
+## gap between where that puts the hands and where they were filmed, smoothed over this many seconds each side,
+## is closed by IK. Closing it frame by frame made the elbow fold and unfold by 50 deg within a second.
+const WRIST_OFFSET_SMOOTH_S := 0.5
 
 ## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
 ## [flexion min, flexion max, side swing (+-), twist about the bone (+-)]. Flexion turns the bone towards the
@@ -110,9 +114,13 @@ const JOINT_LIMITS: Dictionary = {
 	"Intermediate": [-10.0, 110.0, 4.0, 4.0],
 	"Distal": [-10.0, 85.0, 4.0, 4.0],
 }
-## The forearm's and the hand's twist come from the hand's knuckles, a few centimetres apart: their rotations
-## are averaged over this many seconds each side so a bad frame does not spin the wrist.
-const WRIST_SMOOTH_S := 0.2
+## The forearm's twist and the hand's rotation come from the hand's knuckles, a few centimetres apart and hidden
+## whenever the hand holds something: carrying a box, the forearm rolled 105 deg about itself while elbow and
+## wrist stayed put, and even on frames where the knuckles were triangulated the twist swung 50 deg within a
+## second. Both are read only on the frames where the wrist and the knuckles were triangulated (and the hand was
+## plausible), bridged in between, and only their slow trend is kept: a median then a mean over this many seconds
+## each side (the hand: WRIST_SMOOTH_S * 2/3). The elbow's bend, from the joints' positions, is kept as is.
+const WRIST_SMOOTH_S := 0.75
 
 
 ## Everything read from the .npz, or an error message.
@@ -258,12 +266,16 @@ static func convert(
 
 	# Per frame: local rotation of every keyed bone, the hips' position.
 	var locals: Array = []  # per frame: Dictionary bone index -> Quaternion
+	var hands_seen: Array[PackedByteArray] = [PackedByteArray(), PackedByteArray()]
+	var poseds: Array = []  # per frame: Dictionary bone index -> global rotation, before the arms' IK
+	var wrist_offsets: Array = []  # per frame: [left, right] captured wrist - the rig's wrist with copied angles
 	var hips_positions: Array[Vector3] = []
 	for frame in capture.frames:
 		var frame_points: PackedVector3Array = points.slice(frame * POINT_COUNT, (frame + 1) * POINT_COUNT)
 		var turns: Dictionary = _turns(_bone_frames(frame_points, seen, axes, false), rest_frames)
 		var posed: Dictionary = {}
 		var frame_locals: Dictionary = {}
+		var untrusted_hand: Array[bool] = [false, false]
 		for bone in order:
 			var parent: int = skeleton.get_bone_parent(bone)
 			var parent_posed: Quaternion = posed.get(parent, Quaternion())
@@ -284,6 +296,7 @@ static func convert(
 				local = kept[0]
 				if kept[1] > HAND_TRUST_DEG and (bone_name == &"LeftHand" or bone_name == &"RightHand"):
 					local = rest_local
+					untrusted_hand[0 if bone_name == &"LeftHand" else 1] = true
 				if kept[1] > 0.5:
 					var before: Array = result.limited.get(String(bone_name), [0, 0.0, [0, 0, 0]])
 					var by_part: Array = (before[2] as Array).duplicate()
@@ -294,8 +307,16 @@ static func convert(
 			posed[bone] = parent_posed * local
 			if keyed.has(bone_name):
 				frame_locals[bone] = local
-		_reach_wrists(skeleton, order, posed, frame_locals, frame_points, scale)
+		poseds.append(posed)
+		wrist_offsets.append(_wrist_offsets(skeleton, order, posed, frame_points, scale))
 		locals.append(frame_locals)
+		for side in 2:
+			var b: int = frame * POINT_COUNT
+			var hand_points: int = HAND_BASE[side]
+			var ok: bool = not untrusted_hand[side]
+			for k in [hand_points, hand_points + 5, hand_points + 9, hand_points + 17]:
+				ok = ok and capture.valid[b + k] == 1
+			hands_seen[side].append(1 if ok else 0)
 
 		var mid_hip: Vector3 = _mid(points, frame, L_HIP, R_HIP)
 		var moved: Vector3 = mid_hip - start_hip
@@ -308,8 +329,20 @@ static func convert(
 		var hips_turn: Quaternion = turns.get(&"Hips", Quaternion())
 		hips_positions.append(hip_center + hips_turn * hips_offset)
 
-	_smooth_bones(locals, skeleton, [&"LeftLowerArm", &"RightLowerArm", &"LeftHand", &"RightHand"],
-			int(round(WRIST_SMOOTH_S * capture.fps)))
+	var offset_half: int = int(round(WRIST_OFFSET_SMOOTH_S * capture.fps))
+	for side in 2:
+		for axis in 3:
+			var values: PackedFloat32Array = []
+			for frame in capture.frames:
+				values.append((wrist_offsets[frame][side] as Vector3)[axis])
+			values = _median_mean(values, offset_half)
+			for frame in capture.frames:
+				var v: Vector3 = wrist_offsets[frame][side]
+				v[axis] = values[frame]
+				wrist_offsets[frame][side] = v
+	for frame in capture.frames:
+		_reach_wrists(skeleton, order, poseds[frame], locals[frame], wrist_offsets[frame])
+	_steady_wrists(locals, skeleton, joints, hands_seen, int(round(WRIST_SMOOTH_S * capture.fps)))
 	var thumbs: Array = []
 	for side in SIDES:
 		for segment in THUMB_BONES:
@@ -983,13 +1016,8 @@ static func _ankle_height(points: PackedVector3Array, frames: int, up: Vector3) 
 	return heights[heights.size() / 2]
 
 
-## Two-bone IK on each arm: the wrist goes where it was captured from the middle of the hips (scaled like the
-## legs: the hips are where the capture put them), the elbow on the side it was seen. Copying the arms' angles
-## alone puts the hands of a body whose shoulders and arms differ from the filmed one somewhere else: RTMW's
-## shoulders sit on the outside of the shoulder and above the rig's joints, and two hands holding a box ended up
-## 12 cm closer and 10 cm off. The hand keeps its rotation relative to the forearm.
-static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
-		p: PackedVector3Array, scale: float) -> void:
+## Skeleton-space origin of every bone for the global rotations `posed` (the root at the origin).
+static func _origins(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary) -> Dictionary:
 	var origins: Dictionary = {}
 	for bone in order:
 		var parent: int = skeleton.get_bone_parent(bone)
@@ -997,50 +1025,126 @@ static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: 
 			origins[bone] = Vector3.ZERO
 		else:
 			origins[bone] = (origins[parent] as Vector3) + (posed[parent] as Quaternion) * skeleton.get_bone_rest(bone).origin
-	var arms: Array[int] = []
-	for s in SIDES:
-		for part in ["UpperArm", "LowerArm", "Hand"]:
-			arms.append(skeleton.find_bone(StringName(s + part)))
-	if arms.has(-1):
-		return
+	return origins
+
+
+## [left, right]: where the wrist was captured (from the middle of the hips, scaled like the legs: the hips are
+## where the capture put them) minus where the copied arm angles put the rig's wrist. RTMW's shoulders sit
+## outside and above the rig's joints, and the rig's arms are shorter: two hands holding a box ended up 12 cm
+## closer together and 10 cm off.
+static func _wrist_offsets(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, p: PackedVector3Array,
+		scale: float) -> Array:
+	var origins: Dictionary = _origins(skeleton, order, posed)
 	var left_leg: int = skeleton.find_bone(&"LeftUpperLeg")
 	var right_leg: int = skeleton.find_bone(&"RightUpperLeg")
+	var out: Array = [Vector3.ZERO, Vector3.ZERO]
 	if left_leg == -1 or right_leg == -1:
-		return
+		return out
 	var mid_rig: Vector3 = ((origins[left_leg] as Vector3) + (origins[right_leg] as Vector3)) * 0.5
 	var mid_capture: Vector3 = (p[L_HIP] + p[R_HIP]) * 0.5
 	for side in 2:
-		var upper: int = arms[side * 3]
-		var lower: int = arms[side * 3 + 1]
-		var hand: int = arms[side * 3 + 2]
+		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
+		if hand != -1:
+			out[side] = mid_rig + (p[L_WRIST + side] - mid_capture) * scale - (origins[hand] as Vector3)
+	return out
+
+
+## Two-bone IK on each arm towards the rig's wrist moved by `offsets` ([left, right]), the elbow staying in the
+## arm's own (captured) bend plane. The hand keeps its rotation relative to the forearm.
+static func _reach_wrists(skeleton: Skeleton3D, order: PackedInt32Array, posed: Dictionary, frame_locals: Dictionary,
+		offsets: Array) -> void:
+	var origins: Dictionary = _origins(skeleton, order, posed)
+	for side in 2:
+		var upper: int = skeleton.find_bone(StringName(SIDES[side] + "UpperArm"))
+		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
+		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
+		if upper == -1 or lower == -1 or hand == -1 or not frame_locals.has(upper) or not frame_locals.has(lower):
+			continue
 		var shoulder: Vector3 = origins[upper]
+		var elbow_now: Vector3 = (origins[lower] as Vector3) - shoulder
+		var wrist_now: Vector3 = (origins[hand] as Vector3) - shoulder
+		var target: Vector3 = wrist_now + (offsets[side] as Vector3)
 		var l1: float = skeleton.get_bone_rest(lower).origin.length()
 		var l2: float = skeleton.get_bone_rest(hand).origin.length()
-		var target: Vector3 = mid_rig + (p[L_WRIST + side] - mid_capture) * scale - shoulder
-		var pole: Vector3 = mid_rig + (p[L_ELBOW + side] - mid_capture) * scale - shoulder
-		var reach: float = clampf(target.length(), absf(l1 - l2) + 1e-3, l1 + l2 - 1e-4)
 		if target.length_squared() < 1e-8:
 			continue
+		var reach: float = clampf(target.length(), absf(l1 - l2) + 1e-3, l1 + l2 - 1e-4)
 		var along: Vector3 = target.normalized()
-		var bend: Vector3 = pole - along * pole.dot(along)
-		if bend.length_squared() < 1e-8:
-			bend = (origins[lower] as Vector3) - shoulder
-			bend -= along * bend.dot(along)
+		var bend: Vector3 = elbow_now - along * elbow_now.dot(along)
 		if bend.length_squared() < 1e-8:
 			continue
 		bend = bend.normalized()
 		var x: float = (l1 * l1 - l2 * l2 + reach * reach) / (2.0 * reach)
 		var elbow: Vector3 = along * x + bend * sqrt(maxf(0.0, l1 * l1 - x * x))
 		var wrist: Vector3 = along * reach
-		var upper_now: Vector3 = (origins[lower] as Vector3) - shoulder
-		var turn_upper: Quaternion = Quaternion(upper_now.normalized(), elbow.normalized())
+		var turn_upper: Quaternion = Quaternion(elbow_now.normalized(), elbow.normalized())
 		var new_upper: Quaternion = turn_upper * (posed[upper] as Quaternion)
-		var fore_now: Vector3 = turn_upper * ((origins[hand] as Vector3) - (origins[lower] as Vector3))
+		var fore_now: Vector3 = turn_upper * (wrist_now - elbow_now)
 		var turn_lower: Quaternion = Quaternion(fore_now.normalized(), (wrist - elbow).normalized())
 		var new_lower: Quaternion = turn_lower * turn_upper * (posed[lower] as Quaternion)
 		var parent_rotation: Quaternion = posed.get(skeleton.get_bone_parent(upper), Quaternion())
 		frame_locals[upper] = (parent_rotation.inverse() * new_upper).normalized()
 		frame_locals[lower] = (new_upper.inverse() * new_lower).normalized()
+
+
+## The forearms' twist and the hands' rotation taken only where the hand was seen (`seen` per side and frame),
+## bridged in between and smoothed over +-`half` frames; the forearms keep their bend.
+static func _steady_wrists(locals: Array, skeleton: Skeleton3D, joints: Dictionary, seen: Array[PackedByteArray],
+		half: int) -> void:
+	for side in 2:
+		var lower: int = skeleton.find_bone(StringName(SIDES[side] + "LowerArm"))
+		var hand: int = skeleton.find_bone(StringName(SIDES[side] + "Hand"))
+		if lower != -1 and joints.has(lower) and (locals[0] as Dictionary).has(lower):
+			var axis: Vector3 = joints[lower]["along"]
+			var rest: Quaternion = skeleton.get_bone_rest(lower).basis.get_rotation_quaternion()
+			var swings: Array[Quaternion] = []
+			var twists: PackedFloat32Array = []
+			for frame_locals in locals:
+				var delta: Quaternion = (rest.inverse() * (frame_locals[lower] as Quaternion)).normalized()
+				var twist: Quaternion = _twist(delta, axis)
+				swings.append((delta * twist.inverse()).normalized())
+				twists.append(wrapf(2.0 * atan2(Vector3(twist.x, twist.y, twist.z).dot(axis), twist.w), -PI, PI))
+			twists = _median_mean(_bridge(_unwrap(twists, seen[side]), seen[side]), half)
+			for frame in locals.size():
+				(locals[frame] as Dictionary)[lower] = (rest * swings[frame] * Quaternion(axis, twists[frame])).normalized()
+		if hand != -1 and (locals[0] as Dictionary).has(hand):
+			var bridged: Array[Quaternion] = _bridge_rotations(locals, hand, seen[side])
+			for frame in locals.size():
+				(locals[frame] as Dictionary)[hand] = bridged[frame]
+			_smooth_bones(locals, skeleton, [skeleton.get_bone_name(hand)], half * 2 / 3)
+
+
+## Angles (rad) made continuous over the `seen` ones: no jump of 2 pi between one seen angle and the next (the
+## others, never read, would carry their noise into whole turns).
+static func _unwrap(angles: PackedFloat32Array, seen: PackedByteArray) -> PackedFloat32Array:
+	var out: PackedFloat32Array = angles.duplicate()
+	var previous: int = -1
+	for i in out.size():
+		if seen[i] == 0:
+			continue
+		if previous != -1:
+			out[i] = out[previous] + wrapf(angles[i] - out[previous], -PI, PI)
+		previous = i
+	return out
+
+
+## One bone's local rotations where `seen`, slerped in between (held at the ends); unchanged if never seen.
+static func _bridge_rotations(locals: Array, bone: int, seen: PackedByteArray) -> Array[Quaternion]:
+	var out: Array[Quaternion] = []
+	for frame_locals in locals:
+		out.append(frame_locals[bone])
+	var previous: int = -1
+	for i in out.size():
+		if seen[i] == 0:
+			continue
+		var start: int = 0 if previous == -1 else previous + 1
+		for j in range(start, i):
+			out[j] = out[i] if previous == -1 else out[previous].slerp(out[i], float(j - previous) / float(i - previous))
+		previous = i
+	if previous != -1:
+		for j in range(previous + 1, out.size()):
+			out[j] = out[previous]
+	return out
 
 
 ## Moving average (+- `half` frames) of the named bones' local rotations.

@@ -101,6 +101,40 @@ def triangulate(cameras, views, min_score, max_error):
     return X, ~bad, use, np.where(use, err, np.nan)
 
 
+TORSO_MARGIN = 1.4  # the torso quad (shoulders, hips) widened this much: the body and arms are wider than its joints
+
+
+def hidden_hands(cameras, X):
+    """(C, T, 2) True where the torso stands between a camera and a hand (left, right).
+
+    RTMW draws a whole hand, with a confident score, where it expects one: seen from behind, a hand held in front
+    of the belly comes back as a sure hand on the person's back, and mixed with the cameras that really see it, it
+    pulls the knuckles, the forearm's twist and the fingers anywhere. The torso is well triangulated, so the
+    line from each camera to each wrist is tested against it: crossing the torso (shoulders and hips, widened by
+    TORSO_MARGIN) before reaching the wrist means that camera cannot see the hand.
+    """
+    T = X.shape[0]
+    ls, rs, lh, rh = X[:, 5], X[:, 6], X[:, 11], X[:, 12]
+    centre = (ls + rs + lh + rh) / 4.0
+    corners = [centre + TORSO_MARGIN * (q - centre) for q in (ls, rs, rh, lh)]
+    normal = np.cross(corners[1] - corners[0], corners[3] - corners[0])
+    hidden = np.zeros((len(cameras), T, 2), bool)
+    for c, camera in enumerate(cameras):
+        eye = camera.center
+        for side, wrist in enumerate((X[:, 9], X[:, 10])):
+            ray = wrist - eye
+            denom = (normal * ray).sum(axis=1)
+            with np.errstate(divide="ignore", invalid="ignore"):
+                t = (normal * (corners[0] - eye)).sum(axis=1) / denom
+            hit = eye + t[:, None] * ray
+            crosses = np.isfinite(t) & (t > 0.0) & (t < 0.97)
+            inside = np.ones(T, bool)
+            for a, b in zip(corners, corners[1:] + corners[:1]):
+                inside &= (np.cross(b - a, hit - a) * normal).sum(axis=1) >= 0.0
+            hidden[c, :, side] = crosses & inside & np.isfinite(wrist).all(axis=1)
+    return hidden
+
+
 def refine_delays(cameras, session, take_dir, times, delays, min_score, max_error):
     """Per camera (but the first), the delay within +-1.5 frames that reprojects the body best."""
     fps = session["fps"]
@@ -270,6 +304,18 @@ def main():
     limits[HANDS] = args.hand_max_error
     min_scores = np.full(len(NAMES), args.min_score)
     min_scores[HEAD] = args.head_min_score
+    X, valid, use, err = triangulate(cameras, views, min_scores, limits)
+    # A second pass without the hands the torso hides from a camera (see hidden_hands).
+    hidden = hidden_hands(cameras, X)
+    for c, (points, scores) in enumerate(views):
+        scores = scores.copy()
+        for side, hand in enumerate((LEFT_HAND, RIGHT_HAND)):
+            for k in hand + [9 + side]:
+                scores[hidden[c, :, side], k] = 0.0
+        views[c] = (points, scores)
+    for c, camera in enumerate(cameras):
+        print(f"{camera.name}: left hand hidden by the torso on {100 * hidden[c, :, 0].mean():.0f} % of the frames, "
+              f"right hand on {100 * hidden[c, :, 1].mean():.0f} %")
     X, valid, use, err = triangulate(cameras, views, min_scores, limits)
     for c, camera in enumerate(cameras):
         e = err[c][np.isfinite(err[c])]
