@@ -68,14 +68,17 @@ const FINGER_DIP_RATIO := 0.67
 const FINGER_CURL_RANGE_DEG := Vector2(-30.0, 90.0)
 ## Largest sideways spread of a finger from its rest (deg).
 const FINGER_SPREAD_DEG := 20.0
-## Fingers holding something do not move for frames on end, but their points do: a fingertip behind a box is
-## triangulated on half the frames, and its curl swings 6-20 deg within half a second. So a finger's curl is only
-## read on the frames where its knuckle and tip were triangulated (interpolated between them), the four fingers of
-## a hand share one grip smoothed over +-FINGER_SMOOTH_S (a median first, so a single wrong frame goes), and each
-## finger only adds its own difference to that grip, smoothed over +-FINGER_OWN_SMOOTH_S and within
-## +-FINGER_OWN_DEG. The thumb, its own curl, smoothed like the grip.
+## Fingers holding something do not move for seconds on end, but their points do: a fingertip behind a box is
+## triangulated on half the frames, and even smoothed its curl drifted 30-50 deg in a few seconds while the real
+## hand held still. In 1080p from 2 m only clear, lasting changes (a hand opening, closing) can be trusted. So a
+## finger's curl is only read on the frames where its knuckle and tip were triangulated (interpolated between
+## them); the four fingers of a hand share one grip, a median over +-FINGER_HOLD_S (a change shorter than that is
+## noise) then a mean over +-FINGER_SMOOTH_S; each finger adds its own difference to that grip, and its sideways
+## spread, as one value for the whole clip (their median over the frames that saw it), within +-FINGER_OWN_DEG.
+## The thumb: its own curl, like the grip; its base (metacarpal) turn, one mean rotation for the clip (it swung
+## 0-70 deg in a few seconds, averaged or not, while the real thumb held the box).
+const FINGER_HOLD_S := 1.0
 const FINGER_SMOOTH_S := 0.3
-const FINGER_OWN_SMOOTH_S := 0.5
 const FINGER_OWN_DEG := 20.0
 ## The neck and head are smoothed over this many seconds each side: seen from behind (a person turning round),
 ## RTMW guesses the nose and ears and the head would nod for a few frames.
@@ -347,7 +350,12 @@ static func convert(
 	for side in SIDES:
 		for segment in THUMB_BONES:
 			thumbs.append(StringName(side + "Thumb" + segment))
-	_smooth_bones(locals, skeleton, thumbs, int(round(FINGER_SMOOTH_S * capture.fps)))
+	for metacarpal in thumbs.slice(0, 1) + thumbs.slice(3, 4):
+		var bone: int = skeleton.find_bone(metacarpal)
+		if bone != -1 and (locals[0] as Dictionary).has(bone):
+			var mean: Quaternion = _mean_rotation(locals, bone)
+			for frame_locals in locals:
+				frame_locals[bone] = mean
 	_smooth_bones(locals, skeleton, [&"Neck", &"Head"], int(round(HEAD_SMOOTH_S * capture.fps)))
 	if steady_hands:
 		_hold_mean_hands(locals, skeleton)
@@ -746,7 +754,7 @@ static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, fr
 	var high: float = deg_to_rad(FINGER_CURL_RANGE_DEG.y)
 	var spread_limit: float = deg_to_rad(FINGER_SPREAD_DEG)
 	var half: int = int(round(FINGER_SMOOTH_S * fps))
-	var own_half: int = int(round(FINGER_OWN_SMOOTH_S * fps))
+	var hold: int = int(round(FINGER_HOLD_S * fps))
 	# Raw curl and spread of every finger, and the frames that measured it.
 	var raw: Dictionary = {}
 	for key in rest:
@@ -790,24 +798,26 @@ static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, fr
 					count += 1
 			grip.append(sum / count if count >= 2 else 0.0)
 			grip_seen.append(1 if count >= 2 else 0)
-		grip = _median_mean(_bridge(grip, grip_seen), half)
+		grip = _median_mean(_bridge(grip, grip_seen), hold, half)
 		for finger in FINGERS.size():
 			var key: int = side * 10 + finger
 			var chord: Dictionary = rest[key]
 			var entry: Dictionary = raw[key]
 			var curl: PackedFloat32Array
-			var spread: PackedFloat32Array = _median_mean(_bridge(entry["spread"], entry["seen"]), own_half)
+			var spread: PackedFloat32Array = []
+			spread.resize(frames)
+			spread.fill(_seen_median(entry["spread"], entry["seen"]))
 			if chord["thumb"]:
-				curl = _median_mean(_bridge(entry["curl"], entry["seen"]), half)
+				curl = _median_mean(_bridge(entry["curl"], entry["seen"]), hold, half)
 			else:
-				var own: PackedFloat32Array = []
+				var own_values: PackedFloat32Array = []
 				for frame in frames:
-					own.append((entry["curl"] as PackedFloat32Array)[frame] - grip[frame])
-				own = _median_mean(_bridge(own, entry["seen"]), own_half)
+					own_values.append((entry["curl"] as PackedFloat32Array)[frame] - grip[frame])
 				var own_limit: float = deg_to_rad(FINGER_OWN_DEG)
+				var own: float = clampf(_seen_median(own_values, entry["seen"]), -own_limit, own_limit)
 				curl = []
 				for frame in frames:
-					curl.append(clampf(grip[frame] + clampf(own[frame], -own_limit, own_limit), low, high))
+					curl.append(clampf(grip[frame] + own, low, high))
 			var bones: Array = chord["bones"]
 			for segment in bones.size():
 				if bones[segment] == -1:
@@ -854,8 +864,23 @@ static func _curled_phalanx(rest_local: Quaternion, joint: Dictionary, curl: Dic
 	return (rest_local * turn).normalized()
 
 
-## Median over +-`half` samples, then their mean over the same window: a lone wrong sample goes, the rest smooths.
-static func _median_mean(values: PackedFloat32Array, half: int) -> PackedFloat32Array:
+## Median of `values` over the `seen` samples (0 when none).
+static func _seen_median(values: PackedFloat32Array, seen: PackedByteArray) -> float:
+	var kept: Array = []
+	for i in values.size():
+		if seen[i] == 1:
+			kept.append(values[i])
+	if kept.is_empty():
+		return 0.0
+	kept.sort()
+	return kept[kept.size() / 2]
+
+
+## Median over +-`half` samples, then the mean over +-`mean_half` (default: the same): a change shorter than the
+## median's window goes, the rest smooths.
+static func _median_mean(values: PackedFloat32Array, half: int, mean_half: int = -1) -> PackedFloat32Array:
+	if mean_half < 0:
+		mean_half = half
 	if half < 1:
 		return values
 	var median: PackedFloat32Array = []
@@ -865,7 +890,7 @@ static func _median_mean(values: PackedFloat32Array, half: int) -> PackedFloat32
 		median.append(window[window.size() / 2])
 	var out: PackedFloat32Array = []
 	for i in median.size():
-		var window: PackedFloat32Array = median.slice(maxi(0, i - half), mini(median.size(), i + half + 1))
+		var window: PackedFloat32Array = median.slice(maxi(0, i - mean_half), mini(median.size(), i + mean_half + 1))
 		var sum: float = 0.0
 		for value in window:
 			sum += value
