@@ -46,6 +46,7 @@ func _ready() -> void:
 	if otel_manager.GDS_IsConfiguredOn():
 		set_enabled(true)
 	SettingsManager.debug.watch(&"telemetry", set_enabled)
+	SettingsManager.debug.watch(&"telemetry_verbose", set_verbose)
 	if SettingsManager.debug.is_on(&"telemetry"):
 		set_enabled(true)
 
@@ -65,10 +66,12 @@ func set_enabled(on: bool) -> void:
 			return
 		# The logger hands every printed line to the bridge: a bounded, non-blocking queue write.
 		_logger = CustomLogger.new()
+		_logger.verbose = SettingsManager.debug.is_on(&"telemetry_verbose")
 		OS.add_logger(_logger)
 		_sampler = load("res://tools/observability/client_telemetry.gd").new()
 		add_child(_sampler)
-		logs_info("engine", "telemetry on")
+		# The one place the exact machine is written down: a single event, found again by session id.
+		forward_event("client.machine", "machine and settings", machine_report())
 	else:
 		logs_info("engine", "telemetry off")
 		if _sampler != null:
@@ -80,31 +83,129 @@ func set_enabled(on: bool) -> void:
 		otel_manager.GDS_Disable()
 
 
-## What identifies the machine and the build, attached to every log, metric and span. The same facts as
-## the boot dump of ClientPerf. Nothing that identifies the player: no name, no account id, no path, no
-## command line (it carries the login token) -- only a random id for this session.
+## The detailed tier: also forward every printed line, not only the errors. Live, like the switch itself.
+func set_verbose(on: bool) -> void:
+	if _logger != null:
+		_logger.verbose = on
+
+
+## RESOURCE attributes: attached to every log, metric and span, and so what Prometheus and Loki index by.
+## Every value here comes from a SMALL SET (a few dozen combinations across all players): the exact GPU,
+## the driver and the resolution would each add series for every distinct machine, and the session id one
+## per session. Those live in machine_report(), a log, where detail costs nothing.
 func machine_attributes() -> Dictionary:
 	var mem: Dictionary = OS.get_memory_info()
-	var drv: PackedStringArray = OS.get_video_adapter_driver_info()
+	var ram_gb: float = float(mem.get("physical", 0)) / 1073741824.0
 	return {
-		"session.id": str(randi()) + "-" + str(Time.get_ticks_usec()),
 		"build.version": BuildInfo.version_text(),
-		"godot.version": str(Engine.get_version_info().get("string", "?")),
 		"os.name": OS.get_name(),
+		"gpu.vendor": _vendor_class(RenderingServer.get_video_adapter_vendor()),
+		"gpu.tier": GpuTier.detect(),
+		"gpu.integrated": int(RenderingServer.get_video_adapter_type()) == RenderingDevice.DEVICE_TYPE_INTEGRATED_GPU,
+		"render.method": RenderingServer.get_current_rendering_method(),
+		"ram.class": _ram_class(ram_gb),
+		"cpu.class": _cpu_class(OS.get_processor_count()),
+		"screen.class": _screen_class(DisplayServer.screen_get_size()),
+	}
+
+
+## Everything else about this machine, as ONE log event: the same facts as the boot dump of ClientPerf and
+## the bug report. Nothing that identifies the player: no name, no account id, no path, no command line
+## (it carries the login token). `session.id` is random and only here, to join this event to the
+## session's other logs.
+func machine_report() -> Dictionary:
+	var mem: Dictionary = OS.get_memory_info()
+	var drv: PackedStringArray = OS.get_video_adapter_driver_info()
+	var vp: Viewport = get_viewport()
+	var report: Dictionary = {
+		"session.id": "%x-%x" % [randi(), Time.get_ticks_usec()],
+		"godot.version": str(Engine.get_version_info().get("string", "?")),
 		"os.version": OS.get_version(),
+		"os.distribution": OS.get_distribution_name(),
 		"os.arch": Engine.get_architecture_name(),
 		"cpu.name": OS.get_processor_name(),
 		"cpu.count": OS.get_processor_count(),
 		"ram.physical_mb": int(float(mem.get("physical", 0)) / 1048576.0),
+		"ram.available_mb": int(float(mem.get("available", 0)) / 1048576.0),
 		"gpu.name": RenderingServer.get_video_adapter_name(),
-		"gpu.vendor": RenderingServer.get_video_adapter_vendor(),
 		"gpu.driver": " ".join(drv),
 		"gpu.api": RenderingServer.get_video_adapter_api_version(),
-		"gpu.type": int(RenderingServer.get_video_adapter_type()),
-		"render.method": RenderingServer.get_current_rendering_method(),
+		"screen.count": DisplayServer.get_screen_count(),
 		"screen.size": str(DisplayServer.screen_get_size()),
 		"screen.refresh_hz": int(DisplayServer.screen_get_refresh_rate()),
+		"window.size": str(DisplayServer.window_get_size()),
+		"window.mode": int(DisplayServer.window_get_mode()),
+		"vsync": int(DisplayServer.window_get_vsync_mode()),
+		"max_fps": Engine.max_fps,
+		"physics.ticks": Engine.physics_ticks_per_second,
+		"graphics": str(SettingsManager.render.describe()),
+		"settings": str(SettingsManager.load_settings()),
 	}
+	if vp != null:
+		report["viewport.scale3d"] = vp.scaling_3d_scale
+		report["viewport.msaa3d"] = int(vp.msaa_3d)
+	return report
+
+
+static func _vendor_class(vendor: String) -> String:
+	var v: String = vendor.to_lower()
+	if v.contains("nvidia"):
+		return "nvidia"
+	if v.contains("amd") or v.contains("ati") or v.contains("advanced micro"):
+		return "amd"
+	if v.contains("intel"):
+		return "intel"
+	if v.contains("apple"):
+		return "apple"
+	return "other"
+
+
+static func _ram_class(gb: float) -> String:
+	if gb < 7.5:
+		return "<8"
+	if gb < 15.5:
+		return "8-16"
+	if gb < 31.5:
+		return "16-32"
+	return "32+"
+
+
+static func _cpu_class(cores: int) -> String:
+	if cores <= 4:
+		return "<=4"
+	if cores <= 8:
+		return "5-8"
+	if cores <= 16:
+		return "9-16"
+	return "17+"
+
+
+static func _screen_class(size: Vector2i) -> String:
+	var h: int = size.y
+	if h <= 800:
+		return "<=800p"
+	if h <= 1080:
+		return "1080p"
+	if h <= 1440:
+		return "1440p"
+	return "4k+"
+
+
+## A one-off structured event (machine report, periodic summary): sent whatever the log level, still only
+## while the export is on.
+func forward_event(section: String, message: String, tags: Dictionary = {}) -> void:
+	if otel_manager != null:
+		otel_manager.GDS_LogEvent(section, message, tags)
+
+
+## An engine error or warning with where it happened (CustomLogger, which has the file and line).
+func forward_error(message: String, warning: bool, tags: Dictionary = {}) -> void:
+	if otel_manager == null:
+		return
+	if warning:
+		otel_manager.GDS_LogWarning("engine", message, tags)
+	else:
+		otel_manager.GDS_LogError("engine", message, tags)
 
 
 ## Quitting: unplug the logger while the scripts still run. Left in, the engine kept a script object

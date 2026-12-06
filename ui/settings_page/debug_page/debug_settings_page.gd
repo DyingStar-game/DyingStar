@@ -19,6 +19,7 @@ const SWITCHES : Dictionary = {
 	"NotificationDebug": &"notification_debug",
 	"ShadowAtlasDebug": &"shadow_atlas_debug",
 	"Telemetry": &"telemetry",
+	"TelemetryVerbose": &"telemetry_verbose",
 }
 
 @onready var _rows : VBoxContainer = $ScrollContainer/MarginContainer/VBoxContainer

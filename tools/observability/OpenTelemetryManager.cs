@@ -443,6 +443,20 @@ public partial class OpenTelemetryManager : Node
         }
     }
 
+    /// <summary>
+    /// A log that is an EVENT (the machine description, a periodic summary), not a line of output: it is
+    /// sent whatever `level` says, as long as the export is on. Same queue, same drop-on-full rule.
+    /// </summary>
+    public static void GDS_LogEvent(string section, string message, Godot.Collections.Dictionary tags = null)
+    {
+        if (!_enabled) return;
+        var queue = _logQueue;
+        if (queue == null) return;
+        var kvTags = tags != null && tags.Count > 0 ? ConvertTags(tags) : Array.Empty<KeyValuePair<string, object>>();
+        if (!queue.Writer.TryWrite(new LogItem(LogLevelType.Information, section, message, kvTags)))
+            Interlocked.Increment(ref _dropped);
+    }
+
     public static int GDS_GetLogLevelType()
     {
         return (int)CurrentLevel;
