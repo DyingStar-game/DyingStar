@@ -58,11 +58,45 @@ const LEG_BEND_FULL := 30.0
 ## RTMW places the points: its "ears" sit low on the head, so a level look puts the nose ABOVE them (-10,
 ## measured on a 4-camera idle take on 2026-11-28). head_pitch_up_deg corrects a capture that disagrees.
 const REST_NOSE_DROP_DEG := -10.0
-## No phalanx turns further than this (deg) from its rest: a farther one is a bad triangulation of a 2 cm segment.
-const FINGER_MAX_DEG := 100.0
-## The middle and end phalanges of the four fingers are hinges: they only turn about the hand's width, from
-## this much extension (deg, back) to FINGER_MAX_DEG of flexion (towards the palm).
-const FINGER_EXTENSION_DEG := 15.0
+## The fingers are driven by one curl each, measured on the chord from the knuckle to the fingertip (7-10 cm; the
+## thumb: from its second joint, its metacarpal keeping its own 4 cm segment), not by their phalanges: the middle
+## and end phalanges are 1-2 cm long, a dozen pixels in 1080p, and come back from the triangulation pointing
+## anywhere. The curl, counted from the rig's rest hand, spreads over the joints as a real hand does: the middle
+## joint as much as the knuckle, the end joint FINGER_DIP_RATIO of it (the thumb's two joints alike).
+const FINGER_DIP_RATIO := 0.67
+## Extra curl from the rest hand (deg): opening (negative) to a closed fist (positive).
+const FINGER_CURL_RANGE_DEG := Vector2(-30.0, 90.0)
+## Largest sideways spread of a finger from its rest (deg).
+const FINGER_SPREAD_DEG := 20.0
+## The finger curls and spreads, and the thumb's rotations, are smoothed over this many seconds each side
+## (a median first, so a single wrong frame does not bend a finger).
+const FINGER_SMOOTH_S := 0.1
+
+## What a human joint can do, per bone (its rotation from the rig's rest, relative to its parent), in degrees:
+## [flexion min, flexion max, side swing (+-), twist about the bone (+-)]. Flexion turns the bone towards the
+## body's front (spine, neck, head, shoulder, hip), the forearm towards the biceps, the shin backwards, the foot's
+## toes up, the hand and the phalanges towards the palm. Elbow, knee and phalanges count from the straight limb
+## (the rig's rest bend is taken off), the others from the rest pose. A turn outside comes from a bad triangulation (a phalanx
+## is a few pixels long in 1080p, a hidden wrist is guessed) and is brought back to the nearest possible one.
+const JOINT_LIMITS: Dictionary = {
+	"Spine": [-25.0, 40.0, 30.0, 30.0],
+	"Chest": [-20.0, 30.0, 25.0, 25.0],
+	"UpperChest": [-15.0, 25.0, 20.0, 20.0],
+	"Neck": [-40.0, 50.0, 35.0, 50.0],
+	"Head": [-40.0, 50.0, 35.0, 50.0],
+	"UpperArm": [-180.0, 180.0, 180.0, 100.0],
+	"LowerArm": [-10.0, 150.0, 10.0, 120.0],
+	"Hand": [-75.0, 85.0, 35.0, 20.0],
+	"UpperLeg": [-35.0, 130.0, 60.0, 50.0],
+	"LowerLeg": [-10.0, 150.0, 8.0, 30.0],
+	"Foot": [-55.0, 30.0, 30.0, 25.0],
+	"ThumbMetacarpal": [-50.0, 50.0, 50.0, 15.0],
+	"ThumbProximal": [-20.0, 70.0, 15.0, 15.0],
+	"ThumbDistal": [-20.0, 85.0, 8.0, 8.0],
+	"Proximal": [-25.0, 95.0, 25.0, 10.0],
+	"Intermediate": [-10.0, 110.0, 4.0, 4.0],
+	"Distal": [-10.0, 85.0, 4.0, 4.0],
+}
 ## The forearm's and the hand's twist come from the hand's knuckles, a few centimetres apart: their rotations
 ## are averaged over this many seconds each side so a bad frame does not spin the wrist.
 const WRIST_SMOOTH_S := 0.2
@@ -90,6 +124,8 @@ class Result extends RefCounted:
 	var loop_gap_deg: float = 0.0  # largest rotation the loop blend had to absorb
 	var loop_gap_bone: String = ""  # the bone that had to turn that much
 	var missing: PackedStringArray = []  # keypoint groups never seen
+	# bone name -> [frames brought back within JOINT_LIMITS, largest excess deg, [frames by flexion, side, twist]]
+	var limited: Dictionary = {}
 	var capture_to_rig: Basis = Basis()  # turns a capture point into skeleton space (before the scale)
 
 
@@ -178,7 +214,9 @@ static func convert(
 	all_seen.fill(1)
 	var rest_frames: Dictionary = _bone_frames(rest_points, all_seen, axes, true)
 	var keyed: Array[StringName] = _keyed_bones(skeleton, finger_strength > 0.0)
-	var hinges: Dictionary = _finger_hinges(skeleton, rest_points)
+	var joints: Dictionary = joint_frames(skeleton, rest_points, axes)
+	var finger_rest: Dictionary = _finger_rest(skeleton, rest_points)
+	var curls: Dictionary = _finger_curls(points, capture.frames, finger_rest, int(round(FINGER_SMOOTH_S * capture.fps)))
 	result.mapped_bones = keyed.size()
 
 	# Scale and ground: capture legs -> rig legs; the capture's floor is Y = 0, the rig's is its ankles' rest
@@ -219,8 +257,17 @@ static func convert(
 				# No point on the neck itself: it takes half the head's turn.
 				target = follow.slerp((turns[&"Head"] as Quaternion) * (global_rest[bone] as Quaternion), 0.5)
 			var local: Quaternion = (parent_posed.inverse() * target).normalized()
+			if curls.has(bone):
+				local = _curled_phalanx(rest_local, joints[bone], curls[bone], frame)
+			if joints.has(bone):
+				var kept: Array = limit_joint(rest_local, local, joints[bone])
+				local = kept[0]
+				if kept[1] > 0.5:
+					var before: Array = result.limited.get(String(bone_name), [0, 0.0, [0, 0, 0]])
+					var by_part: Array = (before[2] as Array).duplicate()
+					by_part[kept[2]] += 1
+					result.limited[String(bone_name)] = [before[0] + 1, maxf(before[1], kept[1]), by_part]
 			if _is_finger(bone_name):
-				local = _limit_finger(rest_local, local, hinges.get(bone, Vector3.ZERO))
 				local = local.slerp(rest_local, 1.0 - finger_strength).normalized()
 			posed[bone] = parent_posed * local
 			if keyed.has(bone_name):
@@ -240,6 +287,11 @@ static func convert(
 
 	_smooth_bones(locals, skeleton, [&"LeftLowerArm", &"RightLowerArm", &"LeftHand", &"RightHand"],
 			int(round(WRIST_SMOOTH_S * capture.fps)))
+	var thumbs: Array = []
+	for side in SIDES:
+		for segment in THUMB_BONES:
+			thumbs.append(StringName(side + "Thumb" + segment))
+	_smooth_bones(locals, skeleton, thumbs, int(round(FINGER_SMOOTH_S * capture.fps)))
 	if steady_hands:
 		_hold_mean_hands(locals, skeleton)
 	if capture.loop and loop_blend_s > 0.0:
@@ -450,48 +502,297 @@ static func _keyed_bones(skeleton: Skeleton3D, fingers: bool) -> Array[StringNam
 	return present
 
 
-## Per hinge phalanx (bone index): its flexion axis in its own rest frame, signed so that a positive turn
-## curls the finger the way the rig's rest hand already curls.
-static func _finger_hinges(skeleton: Skeleton3D, rest_points: PackedVector3Array) -> Dictionary:
-	var hinges: Dictionary = {}
+## Per limited bone (index): its anatomical axes in its own rest frame, and its JOINT_LIMITS entry:
+## {"along": the bone towards its child joint, "flex": the axis a flexion turns it about (positive = flexing),
+## "side": along x flex, "limits": [flex min, flex max, side, twist] in radians}.
+static func joint_frames(skeleton: Skeleton3D, rest_points: PackedVector3Array, axes: Basis) -> Dictionary:
+	var left: Vector3 = axes.x.normalized()
+	var up: Vector3 = axes.y.normalized()
+	var forward: Vector3 = axes.z.normalized()
+	var o: Callable = func(bone: String) -> Vector3: return MocapRig.bone_origin(skeleton, StringName(bone))
+	var out: Dictionary = {}
+	# name -> [along (skeleton space), the way the child end moves when the joint flexes(, the parent segment's
+	# direction, for the joints whose flexion counts from the straight limb)]
+	var spec: Dictionary = {
+		"Spine": [o.call("Chest") - o.call("Spine"), forward],
+		"Chest": [o.call("UpperChest") - o.call("Chest"), forward],
+		"UpperChest": [o.call("Neck") - o.call("UpperChest"), forward],
+		"Neck": [o.call("Head") - o.call("Neck"), forward],
+		"Head": [up, forward],
+	}
 	for side in 2:
+		var s: String = SIDES[side]
 		var hand: int = HAND_BASE[side]
 		var width: Vector3 = (rest_points[hand + 5] - rest_points[hand + 17]).normalized()
-		# Sign of the rest curl, summed over the four fingers (each bends only 7-21 deg at rest).
-		var curl: float = 0.0
+		# The palm's side: where the fingers curl to at rest (each bends 7-21 deg).
+		var palm: Vector3 = Vector3.ZERO
 		for finger in range(1, 5):
 			var a: Vector3 = rest_points[hand + 1 + finger * 4]
 			var b: Vector3 = rest_points[hand + 2 + finger * 4]
 			var c: Vector3 = rest_points[hand + 3 + finger * 4]
-			curl += (b - a).cross(c - b).dot(width)
-		var sign_curl: float = 1.0 if curl >= 0.0 else -1.0
+			palm += (c - b).normalized() - (b - a).normalized()
+		var along_hand: Vector3 = o.call(s + "MiddleProximal") - o.call(s + "Hand")
+		palm -= along_hand.normalized() * palm.dot(along_hand.normalized())
+		if palm.length_squared() < 1e-8:
+			palm = along_hand.cross(width)
+		spec[s + "UpperArm"] = [o.call(s + "LowerArm") - o.call(s + "UpperArm"), forward]
+		var fore: Vector3 = o.call(s + "Hand") - o.call(s + "LowerArm")
+		# The forearm flexes towards the biceps: the front of the upper arm, whatever the rest pose.
+		var biceps: Vector3 = forward - fore.normalized() * forward.dot(fore.normalized())
+		spec[s + "LowerArm"] = [fore, biceps, o.call(s + "LowerArm") - o.call(s + "UpperArm")]
+		spec[s + "Hand"] = [along_hand, palm]
+		spec[s + "UpperLeg"] = [o.call(s + "LowerLeg") - o.call(s + "UpperLeg"), forward]
+		spec[s + "LowerLeg"] = [o.call(s + "Foot") - o.call(s + "LowerLeg"), -forward,
+				o.call(s + "LowerLeg") - o.call(s + "UpperLeg")]
+		spec[s + "Foot"] = [rest_points[L_BIG_TOE + side * 3] - o.call(s + "Foot"), up]
+		for finger in FINGERS.size():
+			var bones: Array[String] = THUMB_BONES if finger == 0 else FINGER_BONES
+			for segment in 3:
+				var a: int = hand + 1 + finger * 4 + segment
+				var before: Vector3 = rest_points[a] - rest_points[hand if segment == 0 else a - 1]
+				spec[s + FINGERS[finger] + bones[segment]] = [rest_points[a + 1] - rest_points[a], palm, before]
+	for bone_name in spec:
+		var bone: int = skeleton.find_bone(StringName(bone_name))
+		var key: String = _limit_key(bone_name)
+		if bone == -1 or key == "":
+			continue
+		var along: Vector3 = spec[bone_name][0]
+		var towards: Vector3 = spec[bone_name][1]
+		if along.length_squared() < 1e-10:
+			continue
+		along = along.normalized()
+		var flex: Vector3 = along.cross(towards)
+		if flex.length_squared() < 1e-10:
+			flex = along.cross(left)
+		flex = flex.normalized()
+		var to_bone: Quaternion = skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion().inverse()
+		var limits: Array = []
+		for value in JOINT_LIMITS[key]:
+			limits.append(deg_to_rad(value))
+		var rest_bend: float = 0.0
+		if (spec[bone_name] as Array).size() > 2:
+			rest_bend = signed_angle((spec[bone_name][2] as Vector3), along, flex)
+			limits[0] -= rest_bend
+			limits[1] -= rest_bend
+		var along_b: Vector3 = (to_bone * along).normalized()
+		var flex_b: Vector3 = (to_bone * flex).normalized()
+		out[bone] = {"along": along_b, "flex": flex_b, "side": along_b.cross(flex_b), "limits": limits,
+				"rest_bend": rest_bend}
+	return out
+
+
+## Angle (rad) that turns `from` towards `to` about `axis` (positive when it is a positive turn about it).
+static func signed_angle(from: Vector3, to: Vector3, axis: Vector3) -> float:
+	var a: Vector3 = from - axis * from.dot(axis)
+	var b: Vector3 = to - axis * to.dot(axis)
+	if a.length_squared() < 1e-12 or b.length_squared() < 1e-12:
+		return 0.0
+	return atan2(a.cross(b).dot(axis), a.dot(b))
+
+
+## Per hand side and finger of the rig at rest (key side * 10 + finger, thumb = 0): its chord's points, phalanx
+## lengths, rest bends, chord spread, its bones and their share of the curl, and how the palm's normal
+## (index knuckle - wrist) x (little knuckle - wrist) relates to the palm's side.
+static func _finger_rest(skeleton: Skeleton3D, rest_points: PackedVector3Array) -> Dictionary:
+	var out: Dictionary = {}
+	for side in 2:
+		var hand: int = HAND_BASE[side]
+		# The rest fingers curl towards the palm: the side the palm normal must be flipped to, if needed.
+		var curl: Vector3 = Vector3.ZERO
 		for finger in range(1, 5):
-			for segment in ["Intermediate", "Distal"]:
-				var bone: int = skeleton.find_bone(StringName(SIDES[side] + FINGERS[finger] + segment))
-				if bone == -1:
-					continue
-				var rest: Quaternion = skeleton.get_bone_global_rest(bone).basis.get_rotation_quaternion()
-				hinges[bone] = rest.inverse() * (width * sign_curl)
-	return hinges
+			var a: Vector3 = rest_points[hand + 1 + finger * 4]
+			var b: Vector3 = rest_points[hand + 2 + finger * 4]
+			var c: Vector3 = rest_points[hand + 3 + finger * 4]
+			curl += (c - b).normalized() - (b - a).normalized()
+		var palm_sign: float = 1.0 if curl.dot(_hand_frame(rest_points, 0, hand, 1.0)["palm"]) >= 0.0 else -1.0
+		var frame: Dictionary = _hand_frame(rest_points, 0, hand, palm_sign)
+		for finger in FINGERS.size():
+			var thumb: bool = finger == 0
+			var first: int = hand + 1 + finger * 4 + (1 if thumb else 0)  # the first driven joint
+			var chord: Dictionary = {"from": hand + 1 if thumb else hand, "base": first, "tip": hand + 4 + finger * 4,
+					"thumb": thumb}
+			var lengths: PackedFloat32Array = []
+			var bends: PackedFloat32Array = []
+			var previous: Vector3 = rest_points[first] - rest_points[chord["from"]]
+			for joint in range(first, chord["tip"]):
+				var seg: Vector3 = rest_points[joint + 1] - rest_points[joint]
+				lengths.append(seg.length())
+				bends.append(signed_angle(previous, seg, previous.cross(frame["palm"]).normalized()))
+				previous = seg
+			var names: Array[String] = FINGER_BONES
+			if thumb:
+				names = THUMB_BONES.slice(1)
+			var bones: Array[int] = []
+			for segment in names:
+				bones.append(skeleton.find_bone(StringName(SIDES[side] + FINGERS[finger] + segment)))
+			var ratios: PackedFloat32Array = [1.0, 1.0, FINGER_DIP_RATIO]
+			if thumb:
+				ratios = PackedFloat32Array([1.0, 1.0])
+			chord["lengths"] = lengths
+			chord["bends"] = bends
+			chord["ratios"] = ratios
+			chord["bones"] = bones
+			chord["palm_sign"] = palm_sign
+			chord["spread"] = _chord_angles(rest_points, 0, chord, frame).y
+			out[side * 10 + finger] = chord
+	return out
 
 
-## The phalanx's local rotation brought back within FINGER_MAX_DEG of its rest one; a hinge phalanx
-## (`hinge` = its flexion axis, else zero) also loses every turn but its flexion, kept within
-## [-FINGER_EXTENSION_DEG, FINGER_MAX_DEG].
-static func _limit_finger(rest_local: Quaternion, local: Quaternion, hinge: Vector3) -> Quaternion:
+## A hand's frame at one frame of `points`: "palm" is the side the fingers curl to, "width" index -> little
+## knuckle.
+static func _hand_frame(points: PackedVector3Array, frame: int, hand: int, palm_sign: float) -> Dictionary:
+	var b: int = frame * POINT_COUNT
+	var wrist: Vector3 = points[b + hand]
+	var normal: Vector3 = (points[b + hand + 5] - wrist).cross(points[b + hand + 17] - wrist)
+	return {"palm": normal.normalized() * palm_sign, "width": (points[b + hand + 17] - points[b + hand + 5]).normalized()}
+
+
+## The finger's chord (first driven joint -> tip) against the segment before it: x = its bend towards the palm,
+## y = its spread across the hand (rad).
+static func _chord_angles(points: PackedVector3Array, frame: int, chord: Dictionary, hand_frame: Dictionary) -> Vector2:
+	var b: int = frame * POINT_COUNT
+	var base: Vector3 = points[b + int(chord["base"])]
+	var before: Vector3 = (base - points[b + int(chord["from"])]).normalized()
+	var line: Vector3 = points[b + int(chord["tip"])] - base
+	var palm: Vector3 = hand_frame["palm"]
+	palm = (palm - before * palm.dot(before)).normalized()
+	var x: float = line.dot(before)
+	var y: float = line.dot(palm)
+	var z: float = line.dot(before.cross(palm))
+	return Vector2(_unwrap_bend(atan2(y, x)), atan2(z, sqrt(x * x + y * y)))
+
+
+## A finger's chord bend in [-90, 270) deg rather than atan2's (-180, 180]: a fist folds it past 180 deg.
+static func _unwrap_bend(angle: float) -> float:
+	return angle + TAU if angle < -PI / 2.0 else angle
+
+
+## Chord bend (rad) of a finger curled `curl` (rad) beyond its rest: each joint bends its rest bend plus its
+## share of the curl.
+static func _chord_of_curl(chord: Dictionary, curl: float) -> float:
+	var lengths: PackedFloat32Array = chord["lengths"]
+	var bends: PackedFloat32Array = chord["bends"]
+	var ratios: PackedFloat32Array = chord["ratios"]
+	var angle: float = 0.0
+	var sum: Vector2 = Vector2.ZERO
+	for segment in lengths.size():
+		angle += bends[segment] + ratios[segment] * curl
+		sum += Vector2(cos(angle), sin(angle)) * lengths[segment]
+	return _unwrap_bend(atan2(sum.y, sum.x))
+
+
+## Per driven finger bone (index): {"curl": its extra bend per frame (rad), "spread": per frame (rad, the four
+## fingers' first joint only)}.
+static func _finger_curls(points: PackedVector3Array, frames: int, rest: Dictionary, half: int) -> Dictionary:
+	var out: Dictionary = {}
+	var low: float = deg_to_rad(FINGER_CURL_RANGE_DEG.x)
+	var high: float = deg_to_rad(FINGER_CURL_RANGE_DEG.y)
+	var spread_limit: float = deg_to_rad(FINGER_SPREAD_DEG)
+	for key in rest:
+		var side: int = key / 10
+		var chord: Dictionary = rest[key]
+		var hand: int = HAND_BASE[side]
+		var chord_low: float = _chord_of_curl(chord, low)
+		var chord_high: float = _chord_of_curl(chord, high)
+		var curl: PackedFloat32Array = []
+		var spread: PackedFloat32Array = []
+		for frame in frames:
+			var angles: Vector2 = _chord_angles(points, frame, chord, _hand_frame(points, frame, hand, chord["palm_sign"]))
+			var wanted: float = clampf(angles.x, minf(chord_low, chord_high), maxf(chord_low, chord_high))
+			var lo: float = low
+			var hi: float = high
+			for _step in 24:
+				var mid: float = (lo + hi) * 0.5
+				if _chord_of_curl(chord, mid) < wanted:
+					lo = mid
+				else:
+					hi = mid
+			curl.append((lo + hi) * 0.5)
+			spread.append(clampf(angles.y - float(chord["spread"]), -spread_limit, spread_limit))
+		curl = _median_mean(curl, half)
+		spread = _median_mean(spread, half)
+		var bones: Array = chord["bones"]
+		for segment in bones.size():
+			if bones[segment] == -1:
+				continue
+			var joint: PackedFloat32Array = []
+			for value in curl:
+				joint.append(value * (chord["ratios"] as PackedFloat32Array)[segment])
+			var keep_spread: bool = segment == 0 and not chord["thumb"]
+			out[bones[segment]] = {"curl": joint, "spread": spread if keep_spread else PackedFloat32Array()}
+	return out
+
+
+## The phalanx's local rotation: its rest one turned by its share of the curl (and the spread, for the first).
+static func _curled_phalanx(rest_local: Quaternion, joint: Dictionary, curl: Dictionary, frame: int) -> Quaternion:
+	var turn: Quaternion = Quaternion(joint["flex"], (curl["curl"] as PackedFloat32Array)[frame])
+	var spread: PackedFloat32Array = curl["spread"]
+	if not spread.is_empty():
+		turn = Quaternion(joint["side"], spread[frame]) * turn
+	return (rest_local * turn).normalized()
+
+
+## Median over +-`half` samples, then their mean over the same window: a lone wrong sample goes, the rest smooths.
+static func _median_mean(values: PackedFloat32Array, half: int) -> PackedFloat32Array:
+	if half < 1:
+		return values
+	var median: PackedFloat32Array = []
+	for i in values.size():
+		var window: Array = Array(values.slice(maxi(0, i - half), mini(values.size(), i + half + 1)))
+		window.sort()
+		median.append(window[window.size() / 2])
+	var out: PackedFloat32Array = []
+	for i in median.size():
+		var window: PackedFloat32Array = median.slice(maxi(0, i - half), mini(median.size(), i + half + 1))
+		var sum: float = 0.0
+		for value in window:
+			sum += value
+		out.append(sum / window.size())
+	return out
+
+
+## JOINT_LIMITS key of a bone name ("LeftIndexProximal" -> "Proximal", "RightThumbDistal" -> "ThumbDistal").
+static func _limit_key(bone_name: String) -> String:
+	var bare: String = bone_name.trim_prefix("Left").trim_prefix("Right")
+	if JOINT_LIMITS.has(bare):
+		return bare
+	for finger in range(1, FINGERS.size()):
+		if bare.begins_with(FINGERS[finger]):
+			return bare.trim_prefix(FINGERS[finger])
+	return ""
+
+
+## The bone's local rotation brought back within its joint's limits. Its turn from rest splits into a twist
+## about the bone and a swing of the bone (flexion about `flex`, side swing about `side`); each is clamped.
+## Returns [local rotation, how far outside the limits it was (deg, 0 when inside), which part was furthest out
+## (0 flexion, 1 side swing, 2 twist)].
+static func limit_joint(rest_local: Quaternion, local: Quaternion, joint: Dictionary) -> Array:
 	var delta: Quaternion = (rest_local.inverse() * local).normalized()
 	if delta.w < 0.0:
 		delta = -delta
-	if hinge != Vector3.ZERO:
-		var axis: Vector3 = hinge.normalized()
-		var flexion: float = 2.0 * atan2(Vector3(delta.x, delta.y, delta.z).dot(axis), delta.w)
-		flexion = wrapf(flexion, -PI, PI)
-		flexion = clampf(flexion, -deg_to_rad(FINGER_EXTENSION_DEG), deg_to_rad(FINGER_MAX_DEG))
-		return (rest_local * Quaternion(axis, flexion)).normalized()
-	var angle: float = rad_to_deg(delta.get_angle())
-	if angle <= FINGER_MAX_DEG:
-		return local
-	return rest_local * Quaternion().slerp(delta, FINGER_MAX_DEG / angle)
+	var along: Vector3 = joint["along"]
+	var twist: Quaternion = _twist(delta, along)
+	var swing: Quaternion = (delta * twist.inverse()).normalized()
+	if swing.w < 0.0:
+		swing = -swing
+	var twist_angle: float = 2.0 * atan2(Vector3(twist.x, twist.y, twist.z).dot(along), twist.w)
+	twist_angle = wrapf(twist_angle, -PI, PI)
+	var swing_vector: Vector3 = swing.get_axis() * swing.get_angle() if swing.get_angle() > 1e-6 else Vector3.ZERO
+	var flex: float = swing_vector.dot(joint["flex"])
+	var side: float = swing_vector.dot(joint["side"])
+	var limits: Array = joint["limits"]
+	var flex_c: float = clampf(flex, limits[0], limits[1])
+	var side_c: float = clampf(side, -limits[2], limits[2])
+	var twist_c: float = clampf(twist_angle, -limits[3], limits[3])
+	var parts: Array[float] = [absf(flex - flex_c), absf(side - side_c), absf(twist_angle - twist_c)]
+	var worst: int = parts.find(parts.max())
+	var excess: float = parts[worst]
+	if excess <= 0.0:
+		return [local, 0.0, -1]
+	var swing_v: Vector3 = (joint["flex"] as Vector3) * flex_c + (joint["side"] as Vector3) * side_c
+	var swing_q: Quaternion = Quaternion() if swing_v.length() < 1e-9 else Quaternion(swing_v.normalized(), swing_v.length())
+	var limited: Quaternion = (rest_local * swing_q * Quaternion(along, twist_c)).normalized()
+	return [limited, rad_to_deg(excess), worst]
 
 
 static func _is_finger(bone: StringName) -> bool:

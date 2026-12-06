@@ -170,6 +170,36 @@ func test_the_loop_blend_closes_the_loop() -> void:
 		assert_lt(_angle_deg(first, end), 0.1, "%s ends where it starts" % animation.track_get_path(track))
 
 
+func test_impossible_joints_are_brought_back() -> void:
+	# A finger bent sideways and backwards, an elbow bent the wrong way, a knee bent forwards: each comes back to
+	# the nearest turn a human joint can make, whatever the capture says.
+	var axes: Basis = KeypointsMotion.level_axes(_skeleton)
+	var joints: Dictionary = KeypointsMotion.joint_frames(_skeleton, KeypointsMotion.rest_keypoints(_skeleton), axes)
+	# bone -> [flexion, side swing, twist] (deg)
+	var cases: Dictionary = {
+		&"LeftIndexIntermediate": [-70.0, 50.0, 0.0],
+		&"LeftLowerArm": [-60.0, 0.0, 0.0],
+		&"RightLowerLeg": [-45.0, 0.0, 0.0],
+		&"Head": [0.0, 0.0, 120.0],
+	}
+	for bone_name in cases:
+		var bone: int = _skeleton.find_bone(bone_name)
+		var joint: Dictionary = joints[bone]
+		var rest_local: Quaternion = _skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		var spec: Array = cases[bone_name]
+		var turn: Quaternion = Quaternion(joint["flex"], deg_to_rad(spec[0])) * Quaternion(joint["side"], deg_to_rad(spec[1]))
+		turn = turn * Quaternion(joint["along"], deg_to_rad(spec[2]))
+		var kept: Array = KeypointsMotion.limit_joint(rest_local, rest_local * turn, joint)
+		assert_gt(kept[1], 5.0, "%s was outside its joint" % bone_name)
+		var again: Array = KeypointsMotion.limit_joint(rest_local, kept[0], joint)
+		assert_lt(again[1], 0.5, "%s is now inside its joint (%.1f deg out)" % [bone_name, again[1]])
+	# A bend a human makes is left alone.
+	var elbow: int = _skeleton.find_bone(&"LeftLowerArm")
+	var rest_elbow: Quaternion = _skeleton.get_bone_rest(elbow).basis.get_rotation_quaternion()
+	var bent: Quaternion = rest_elbow * Quaternion(joints[elbow]["flex"], deg_to_rad(60.0))
+	assert_lt(KeypointsMotion.limit_joint(rest_elbow, bent, joints[elbow])[1], 0.01, "a 60 deg elbow bend is kept")
+
+
 ## Rotation by `degrees` about a SKELETON-space axis, expressed in the bone's rest frame (applied after it).
 func _local_axis_rotation(bone_name: StringName, axis: Vector3, degrees: float) -> Quaternion:
 	var rest: Quaternion = _skeleton.get_bone_global_rest(_skeleton.find_bone(bone_name)).basis.get_rotation_quaternion()

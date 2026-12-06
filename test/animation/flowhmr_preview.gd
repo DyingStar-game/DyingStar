@@ -130,6 +130,12 @@ func _convert_keypoints(prefix: String) -> RefCounted:
 	print("MOCAP %d frames @ %.0f fps (%.2f s), loop %s (gap %.1f deg on %s), %d bones, height scale %.3f, travel %.2f m, never seen: %s"
 			% [result.frames, result.fps, result.animation.length, capture.loop, result.loop_gap_deg, result.loop_gap_bone, result.mapped_bones,
 			result.height_scale, result.travel_m, missing])
+	var limited: Array = result.limited.keys()
+	limited.sort_custom(func(x, y): return result.limited[x][0] > result.limited[y][0])
+	for bone_name in limited.slice(0, 12):
+		var entry: Array = result.limited[bone_name]
+		print("MOCAP limited %-22s %4d frames (%3.0f %%), up to %.0f deg past the joint (flexion %d, side %d, twist %d)"
+				% [bone_name, entry[0], 100.0 * entry[0] / result.frames, entry[1], entry[2][0], entry[2][1], entry[2][2]])
 	if show_points:
 		_build_points(capture, result)
 	return result
