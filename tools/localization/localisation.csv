@@ -45,7 +45,7 @@ keys,en,fr,es
 %%MENU_SAFETY_NET_DEBUG,Safety nets above the ground (red: fallback sphere / magenta: fall catch),Filets de sécurité au-dessus du sol (rouge : sphère de secours / magenta : rattrapage de chute),
 %%MENU_SCATTER_COLLISION_DEBUG,Rocks that collide (their collision shapes in cyan / count within 300 m),Rochers qui ont une collision (leurs formes de collision en cyan / nombre à moins de 300 m),
 %%MENU_SHADOW_ATLAS_DEBUG,Shadow atlas (which lights cast shadows),Atlas d'ombres (quelles lumières projettent une ombre),
-%%MENU_TELEMETRY,Send diagnostics to the studio (errors and performance),Envoyer des diagnostics au studio (erreurs et performances),
+%%MENU_TELEMETRY,Send diagnostics to the studio (errors, performance, account id),Envoyer des diagnostics au studio (erreurs, performances, identifiant du compte),
 %%MENU_TELEMETRY_VERBOSE,Detailed diagnostics (every log line),Diagnostics détaillés (toutes les lignes de log),
 %%MENU_NOTIFICATION_DEBUG,Test notification (every 10 s: sound / wrist light),Notification de test (toutes les 10 s : son / voyant du poignet),
 %%DEBUG_TEST_NOTIFICATION,Test notification (Settings > Debug),Notification de test (Paramètres > Debug),

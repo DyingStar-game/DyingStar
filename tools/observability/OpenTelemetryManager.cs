@@ -67,6 +67,11 @@ public partial class OpenTelemetryManager : Node
     private static MeterProvider _meterProvider;
     private static Channel<LogItem> _logQueue;
     private static long _dropped = 0;
+    /// <summary>
+    /// The account id (Keycloak `sub`) of the player, attached to LOGS and SPANS so that support can search one player.
+    /// Never a metric label or a resource attribute: one value per player would be one series per player.
+    /// </summary>
+    private static volatile string _playerId = "";
 
     // Sources for tracing and metrics. Static on purpose: they outlive an enable/disable cycle, the
     // providers (created per cycle) are what subscribe to them.
@@ -94,6 +99,15 @@ public partial class OpenTelemetryManager : Node
     {
         try
         {
+            // A dedicated server is configured by its environment only (DS_OBS_COLLECTOR, set by the chart): server.ini ships
+            // `enabled=true` with a localhost collector, which would make every server pod try to export to nothing.
+            var envCollector = System.Environment.GetEnvironmentVariable("DS_OBS_COLLECTOR");
+            if (isServer)
+            {
+                _collectorHost = envCollector ?? "";
+                _configuredOn = !string.IsNullOrEmpty(_collectorHost);
+                return;
+            }
             bool loaded = false;
             foreach (var path in ConfigCandidates())
             {
@@ -131,6 +145,9 @@ public partial class OpenTelemetryManager : Node
     // Start / stop, while the game runs
     // ------------------------------------------------------------------------------------------------------
 
+    /// <summary>Sets the account id carried by logs and spans from now on ("" removes it).</summary>
+    public static void GDS_SetPlayer(string id) => _playerId = id ?? "";
+
     /// <summary>`enabled=true` in the ini: the state to take at boot.</summary>
     public static bool GDS_IsConfiguredOn() => _configuredOn && _collectorHost != "";
 
@@ -144,7 +161,7 @@ public partial class OpenTelemetryManager : Node
     /// Starts the export. [param resourceAttrs] describes the machine and the build (see obs.gd): they are
     /// attached to every log, metric and span. Safe to call twice (the second call does nothing).
     /// </summary>
-    public static bool GDS_Enable(Godot.Collections.Dictionary resourceAttrs = null)
+    public static bool GDS_Enable(Godot.Collections.Dictionary resourceAttrs = null, bool withLogs = true)
     {
         lock (_gate)
         {
@@ -158,7 +175,8 @@ public partial class OpenTelemetryManager : Node
             {
                 var uri = new Uri(_collectorHost);
                 var resourceBuilder = ResourceBuilder.CreateDefault()
-                    .AddService(SERVICE_NAME, SERVICE_TYPE, autoGenerateServiceInstanceId: false)
+                    .AddService(SERVICE_NAME, SERVICE_TYPE, autoGenerateServiceInstanceId: false,
+                        serviceInstanceId: isServer ? System.Environment.GetEnvironmentVariable("HOSTNAME") : null)
                     // No service.instance.id: the SDK would generate a UUID per launch, which Prometheus turns into the
                     // `instance` label and Loki into a stream label: one new series per session, and no more summing of
                     // the players of one machine class.
@@ -170,30 +188,33 @@ public partial class OpenTelemetryManager : Node
                 if (resourceAttrs != null)
                     resourceBuilder.AddAttributes(ConvertTags(resourceAttrs));
 
-                // Logs. No JSON console sink any more: it echoed every forwarded line to stdout a second time.
-                _loggerFactory = LoggerFactory.Create(builder =>
+                if (withLogs)
                 {
-                    builder.AddOpenTelemetry(options =>
+                    // Logs. No JSON console sink any more: it echoed every forwarded line to stdout a second time.
+                    _loggerFactory = LoggerFactory.Create(builder =>
                     {
-                        options.SetResourceBuilder(resourceBuilder);
-                        options.IncludeScopes = true;
-                        options.IncludeFormattedMessage = true;
-                        options.AddOtlpExporter(otlp =>
+                        builder.AddOpenTelemetry(options =>
                         {
-                            otlp.Endpoint = uri;
-                            otlp.TimeoutMilliseconds = EXPORT_TIMEOUT_MS;
-                            otlp.BatchExportProcessorOptions = new()
+                            options.SetResourceBuilder(resourceBuilder);
+                            options.IncludeScopes = true;
+                            options.IncludeFormattedMessage = true;
+                            options.AddOtlpExporter(otlp =>
                             {
-                                MaxQueueSize = LOG_QUEUE_CAPACITY,
-                                MaxExportBatchSize = 512,
-                                ScheduledDelayMilliseconds = LOG_EXPORT_DELAY_MS,
-                                ExporterTimeoutMilliseconds = EXPORT_TIMEOUT_MS,
-                            };
+                                otlp.Endpoint = uri;
+                                otlp.TimeoutMilliseconds = EXPORT_TIMEOUT_MS;
+                                otlp.BatchExportProcessorOptions = new()
+                                {
+                                    MaxQueueSize = LOG_QUEUE_CAPACITY,
+                                    MaxExportBatchSize = 512,
+                                    ScheduledDelayMilliseconds = LOG_EXPORT_DELAY_MS,
+                                    ExporterTimeoutMilliseconds = EXPORT_TIMEOUT_MS,
+                                };
+                            });
                         });
+                        builder.SetMinimumLevel(LogLevel.Trace);
                     });
-                    builder.SetMinimumLevel(LogLevel.Trace);
-                });
-                _logger = _loggerFactory.CreateLogger<OpenTelemetryManager>();
+                    _logger = _loggerFactory.CreateLogger<OpenTelemetryManager>();
+                }
 
                 // Traces, sampled.
                 _tracerProvider = Sdk.CreateTracerProviderBuilder()
@@ -233,6 +254,8 @@ public partial class OpenTelemetryManager : Node
                     .AddView("dyingstar.client.loading_seconds", Buckets(0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300))
                     .AddView("dyingstar.client.auth_seconds", Buckets(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
                     .AddView("dyingstar.client.connect_seconds", Buckets(0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
+                    .AddView("dyingstar.server.frame_*", Buckets(0.5, 1, 2, 4, 8, 12, 16.7, 20, 25, 33, 50, 100, 250, 1000))
+                    .AddView("dyingstar.server.phys_max_ms", Buckets(0.5, 1, 2, 4, 8, 12, 16.7, 25, 50, 100, 250))
                     .AddView("dyingstar.client.physics_active", Buckets(10, 50, 100, 250, 500, 1000, 5000))
                     .AddOtlpExporter((options, readerOptions) =>
                     {
@@ -243,24 +266,27 @@ public partial class OpenTelemetryManager : Node
                     })
                     .Build();
 
-                // The worker that turns queued lines into ILogger calls, off the game's threads.
-                var queue = Channel.CreateBounded<LogItem>(new BoundedChannelOptions(LOG_QUEUE_CAPACITY)
+                if (withLogs)
                 {
-                    FullMode = BoundedChannelFullMode.DropWrite,
-                    SingleReader = true,
-                    SingleWriter = false,
-                });
-                _logQueue = queue;
-                var logger = _logger;
-                _ = Task.Run(async () =>
-                {
-                    try
+                    // The worker that turns queued lines into ILogger calls, off the game's threads.
+                    var queue = Channel.CreateBounded<LogItem>(new BoundedChannelOptions(LOG_QUEUE_CAPACITY)
                     {
-                        await foreach (var item in queue.Reader.ReadAllAsync())
-                            Emit(logger, item);
-                    }
-                    catch (Exception) { /* the queue was torn down */ }
-                });
+                        FullMode = BoundedChannelFullMode.DropWrite,
+                        SingleReader = true,
+                        SingleWriter = false,
+                    });
+                    _logQueue = queue;
+                    var logger = _logger;
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await foreach (var item in queue.Reader.ReadAllAsync())
+                                Emit(logger, item);
+                        }
+                        catch (Exception) { /* the queue was torn down */ }
+                    });
+                }
 
                 _enabled = true;
                 return true;
@@ -380,6 +406,26 @@ public partial class OpenTelemetryManager : Node
         RecordToHistogram(name, value, tags != null ? ConvertTags(tags) : Array.Empty<KeyValuePair<string, object>>());
     }
 
+    private static readonly ConcurrentDictionary<string, double> GaugeValues = new();
+
+    /// <summary>
+    /// Sets a gauge (a value that goes up and down: nodes, memory, TPS). The caller, on the main thread, only stores a
+    /// number; the SDK reads it from its own export thread, so no engine API is called off the main thread.
+    /// </summary>
+    public static void GDS_SetGauge(string name, double value)
+    {
+        if (!_enabled) return;
+        if (GaugeValues.TryAdd(name, value))
+        {
+            var key = name;
+            DynamicMetrics.TryAdd(name, Meter.CreateObservableGauge(name, () => new Measurement<double>(GaugeValues.TryGetValue(key, out var current) ? current : 0.0)));
+        }
+        else
+        {
+            GaugeValues[name] = value;
+        }
+    }
+
     private static KeyValuePair<string, object>[] ConvertTags(Godot.Collections.Dictionary tags)
     {
         var list = new List<KeyValuePair<string, object>>(tags.Count);
@@ -408,6 +454,8 @@ public partial class OpenTelemetryManager : Node
                 activity.SetTag(key.ToString(), tags[key].Obj);
             }
         }
+        var player = _playerId;
+        if (player != "") activity.SetTag("player.id", player);
 
         var id = Guid.NewGuid().ToString();
         ActiveActivities[id] = activity;
@@ -452,6 +500,8 @@ public partial class OpenTelemetryManager : Node
     private static void Emit(ILogger logger, LogItem item)
     {
         var scope = new List<KeyValuePair<string, object>>(item.Tags) { new("section", item.Section) };
+        var player = _playerId;
+        if (player != "") scope.Add(new("player.id", player));
         using (logger.BeginScope(scope))
         {
             switch (item.Level)

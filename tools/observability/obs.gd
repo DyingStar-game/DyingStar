@@ -30,13 +30,16 @@ var otel_manager = null
 var _logger: CustomLogger = null
 ## The metrics sampler, a child node that exists only while the export is on.
 var _sampler: Node = null
+## The account id sent with logs and spans (the Keycloak `sub`, the same id Horizon and the services know the player
+## by), "" until the login token is readable. Never sent as a metric label.
+var _player_id: String = ""
 
 
 func _ready() -> void:
 	if Globals.is_stargrot_explorer():
 		return
 	if OS.has_feature("dedicated_server"):
-		print("[Obs] dedicated server: observability bridge disabled")
+		_start_server_observability()
 		return
 	otel_manager = load("res://tools/observability/OpenTelemetryManager.cs").new()
 	otel_manager._ready()
@@ -49,6 +52,20 @@ func _ready() -> void:
 	SettingsManager.debug.watch(&"telemetry_verbose", set_verbose)
 	if SettingsManager.debug.is_on(&"telemetry"):
 		set_enabled(true)
+
+
+## The dedicated server exports METRICS (and later traces) only, never its logs: the bridge is kept off the server's prints
+## because forwarding them costs tick time, whereas a metric is a number aggregated in memory and sent in a batch from another
+## thread. Off unless the environment says where to send (DS_OBS_COLLECTOR, set by the chart per environment).
+## ServerPerf is always there: it records the metrics when the export runs, and prints its `[ServerPerf]` line when it does not.
+func _start_server_observability() -> void:
+	otel_manager = load("res://tools/observability/OpenTelemetryManager.cs").new()
+	otel_manager._ready()
+	if otel_manager.GDS_IsConfiguredOn() and otel_manager.GDS_Enable({"build.version": BuildInfo.version_text()}, false):
+		print("[Obs] dedicated server: exporting metrics, no logs")
+	else:
+		print("[Obs] dedicated server: no collector (DS_OBS_COLLECTOR unset): metrics off, logs on stdout only")
+	add_child(load("res://tools/observability/server_perf.gd").new())
 
 
 ## True while logs, metrics and traces are being exported.
@@ -64,6 +81,7 @@ func set_enabled(on: bool) -> void:
 	if on:
 		if not otel_manager.GDS_Enable(machine_attributes()):
 			return
+		refresh_player()
 		# The logger hands every printed line to the bridge: a bounded, non-blocking queue write.
 		_logger = CustomLogger.new()
 		_logger.verbose = SettingsManager.debug.is_on(&"telemetry_verbose")
@@ -81,6 +99,16 @@ func set_enabled(on: bool) -> void:
 			OS.remove_logger(_logger)
 			_logger = null
 		otel_manager.GDS_Disable()
+
+
+## Pick the account id up from the login token (called when the export starts, then until it is found: the token
+## may not be readable at boot). Cheap once found: one string test.
+func refresh_player() -> void:
+	if _player_id != "" or otel_manager == null:
+		return
+	_player_id = PlayerServices.token_subject()
+	if _player_id != "":
+		otel_manager.GDS_SetPlayer(_player_id)
 
 
 ## The detailed tier: also forward every printed line, not only the errors. Live, like the switch itself.
@@ -297,6 +325,12 @@ func add_to_metric(metric_name: String, value: int,tags: Dictionary = {}) -> voi
 	if otel_manager == null:
 		return
 	otel_manager.GDS_AddToMetric(metric_name,value,tags)
+
+## A value that goes up and down (nodes, memory, tick rate). Stored for the exporter, which reads it from its own thread.
+func set_gauge(metric_name: String, value: float) -> void:
+	if otel_manager == null:
+		return
+	otel_manager.GDS_SetGauge(metric_name, value)
 
 func add_to_record(metric_name: String, value: float,tags: Dictionary = {}) -> void:
 	if otel_manager == null:

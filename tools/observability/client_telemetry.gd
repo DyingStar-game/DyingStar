@@ -104,6 +104,7 @@ func _enter_state(state: Variant) -> void:
 
 
 func _flush() -> void:
+	Obs.refresh_player()
 	var n: int = _frames.size()
 	var stats: Dictionary = {}
 	if n > 0:
