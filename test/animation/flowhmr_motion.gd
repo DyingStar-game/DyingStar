@@ -244,7 +244,10 @@ static func convert(
 		var flat: Vector3 = axes * Vector3(moved.x, 0.0, moved.z) * scale
 		var hips_rig: Vector3 = rig_hips - rig_up * rig_hips.dot(rig_up)  # the hips' rest, on the floor plane
 		hips_rig += rig_up * (rig_ankle.dot(rig_up) + lift) + flat
-		animation.position_track_insert_key(hips_track, time, parent_rest.affine_inverse() * hips_rig)
+		# The skeleton multiplies position tracks by its motion_scale (0.968 on our rig): divide it out, or the hips
+		# land 3 % nearer the origin (3 cm low, and further off the further the character walks).
+		animation.position_track_insert_key(hips_track, time,
+				parent_rest.affine_inverse() * hips_rig / skeleton.motion_scale)
 		result.travel_m = maxf(result.travel_m, Vector2(moved.x, moved.z).length())
 
 	result.animation = animation

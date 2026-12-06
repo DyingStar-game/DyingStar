@@ -7,7 +7,7 @@ length and principal point, magenta background); this script undistorts each rea
 person, half transparent, the views side by side and upright.
 
 usage: model_overlay.py <take_dir> --calibration calibration.json [--godot <binary>] [--project <dir>]
-           [--alpha 0.55] [--out <take_dir>/<take>_model_overlay.mp4]
+           [--alpha 0.55] [--out <take_dir>/<take>_model_overlay.mp4] [--preview-args="--grip=45"]
 
 Renders <take_dir>/model_<cam>.avi with Godot first when missing (--godot: the editor binary of the project; a
 window opens while it records). Run with the mocap venv from this folder.
@@ -25,11 +25,12 @@ from mocap_common import load_calibration, load_session, turn
 TILE_H = 720
 
 
-def render(godot, project, take_dir, take, calibration, camera, out):
+def render(godot, project, take_dir, take, calibration, camera, out, extra):
     keypoints = os.path.join(take_dir, f"{take}_kp3d.npz")
     subprocess.run([godot, "--path", project, "--write-movie", out, "res://test/animation/flowhmr_preview.tscn",
                     "--", f"--keypoints={keypoints}", f"--view-calibration={calibration}",
-                    f"--view-camera={camera}", "--quit-at-end"], check=True, capture_output=True, timeout=1800)
+                    f"--view-camera={camera}", "--quit-at-end"] + extra, check=True, capture_output=True,
+                   timeout=1800)
 
 
 def magenta_mask(image):
@@ -47,6 +48,7 @@ def main():
                         help="Godot project folder")
     parser.add_argument("--alpha", type=float, default=0.55, help="opacity of the character over the video")
     parser.add_argument("--out", help="video to write (default <take_dir>/<take>_model_overlay.mp4)")
+    parser.add_argument("--preview-args", default="", help="more flowhmr_preview arguments, e.g. \"--grip=45\"")
     args = parser.parse_args()
 
     take_dir = os.path.abspath(os.path.expanduser(args.take))
@@ -66,7 +68,8 @@ def main():
             if not args.godot:
                 raise SystemExit(f"{path} is missing: pass --godot to render it")
             print(f"rendering {name} with Godot...", flush=True)
-            render(args.godot, args.project, take_dir, session["take"], calibration_path, name, path)
+            render(args.godot, args.project, take_dir, session["take"], calibration_path, name, path,
+                   args.preview_args.split())
         renders.append(cv2.VideoCapture(path))
         videos.append(cv2.VideoCapture(camera["video"]))
         cam = by_name[name]

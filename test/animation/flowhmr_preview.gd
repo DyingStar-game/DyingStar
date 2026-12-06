@@ -13,6 +13,7 @@ extends Node3D
 ## --view-calibration=<calibration.json> --view-camera=cam2 films a keypoints take (not in place) from where that
 ## camera of the calibration stood, with its focal length and principal point, on a magenta background:
 ## tools/character/mocap/model_overlay.py lays it over that camera's (undistorted) video.
+## --grip=45 (or --grip=45,30: left, right) closes the hands that much beyond rest instead of measuring them.
 ## --quit-at-end closes Godot once the clip has played, so a video can be recorded with Godot's Movie Maker:
 ##   godot --path . --write-movie /tmp/take.avi --resolution 1280x720 res://test/animation/flowhmr_preview.tscn -- \
 ##       --keypoints=/path/to/take_kp3d.npz --quit-at-end
@@ -60,6 +61,10 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 @export var focus_bone: StringName = &"Hips"
 ## Close Godot when the clip has played once (to record it with --write-movie).
 @export var quit_at_end: bool = false
+## Keypoints only: grip of the left (x) and right (y) hand, degrees of curl beyond the rest hand (45 holds a
+## box); negative = measured on the capture (in 1080p the finger points cannot tell a hand holding something
+## from a relaxed one). `--grip=45` or `--grip=45,30` on the command line.
+@export var grip_deg: Vector2 = Vector2(-1.0, -1.0)
 ## Keypoints only: calibration.json of the take's cameras; with view_camera, the view is that camera's.
 @export_global_file("*.json") var view_calibration: String = ""
 ## Keypoints only: name of the calibrated camera (cam1...) to film from, on a magenta background (for
@@ -130,7 +135,7 @@ func _convert_keypoints(prefix: String) -> RefCounted:
 		print("MOCAP error: %s" % capture.error)
 		return null
 	var result = KeypointsMotion.convert(capture, _skeleton, prefix, in_place, finger_strength,
-			keypoints_head_pitch_up_deg, loop_blend_s, steady_hands)
+			keypoints_head_pitch_up_deg, loop_blend_s, steady_hands, grip_deg)
 	if result.error != "":
 		push_error("[Mocap] %s" % result.error)
 		print("MOCAP error: %s" % result.error)
@@ -271,6 +276,9 @@ func _read_command_line() -> void:
 			steady_hands = true
 		elif arg == "--in-place":
 			in_place = true
+		elif arg.begins_with("--grip="):
+			var values: PackedStringArray = arg.trim_prefix("--grip=").split(",")
+			grip_deg = Vector2(float(values[0]), float(values[values.size() - 1]))
 		elif arg == "--quit-at-end":
 			quit_at_end = true
 		elif arg.begins_with("--view-calibration="):

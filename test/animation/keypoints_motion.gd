@@ -75,6 +75,8 @@ const FINGER_SPREAD_DEG := 20.0
 ## them); the four fingers of a hand share one grip, a median over +-FINGER_HOLD_S (a change shorter than that is
 ## noise) then a mean over +-FINGER_SMOOTH_S; each finger adds its own difference to that grip, and its sideways
 ## spread, as one value for the whole clip (their median over the frames that saw it), within +-FINGER_OWN_DEG.
+## `grip_deg` (left, right; negative = measured) gives a hand's grip instead: the finger points of a hand holding a
+## box said "relaxed" give or take 30 deg, the grip is the animator's to set.
 ## The thumb: its own curl, like the grip; its base (metacarpal) turn, one mean rotation for the clip (it swung
 ## 0-70 deg in a few seconds, averaged or not, while the real thumb held the box).
 const FINGER_HOLD_S := 1.0
@@ -202,7 +204,8 @@ static func convert(
 	finger_strength: float = 1.0,
 	head_pitch_up_deg: float = 0.0,
 	loop_blend_s: float = 0.0,
-	steady_hands: bool = false
+	steady_hands: bool = false,
+	grip_deg: Vector2 = Vector2(-1.0, -1.0)
 ) -> Result:
 	var result: Result = Result.new()
 	result.frames = capture.frames
@@ -243,7 +246,7 @@ static func convert(
 	var keyed: Array[StringName] = _keyed_bones(skeleton, finger_strength > 0.0)
 	var joints: Dictionary = joint_frames(skeleton, rest_points, axes)
 	var finger_rest: Dictionary = _finger_rest(skeleton, rest_points)
-	var curls: Dictionary = _finger_curls(points, capture.valid, capture.frames, finger_rest, capture.fps)
+	var curls: Dictionary = _finger_curls(points, capture.valid, capture.frames, finger_rest, capture.fps, grip_deg)
 	result.mapped_bones = keyed.size()
 
 	# Scale and ground: capture legs -> rig legs; the capture's floor is Y = 0, the rig's is its ankles' rest
@@ -379,7 +382,10 @@ static func convert(
 		var frame_locals: Dictionary = locals[frame]
 		for bone in frame_locals:
 			animation.rotation_track_insert_key(tracks[bone], time, frame_locals[bone])
-		animation.position_track_insert_key(hips_track, time, parent_rest.affine_inverse() * hips_positions[frame])
+		# The skeleton multiplies position tracks by its motion_scale (0.968 on our rig): divide it out, or the hips
+		# land 3 % nearer the origin (3 cm low, and further off the further the character walks).
+		animation.position_track_insert_key(hips_track, time,
+				parent_rest.affine_inverse() * hips_positions[frame] / skeleton.motion_scale)
 	result.animation = animation
 	return result
 
@@ -749,7 +755,7 @@ static func _chord_of_curl(chord: Dictionary, curl: float) -> float:
 ## Per driven finger bone (index): {"curl": its extra bend per frame (rad), "spread": per frame (rad, the four
 ## fingers' first joint only)}.
 static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, frames: int, rest: Dictionary,
-		fps: float) -> Dictionary:
+		fps: float, grip_deg: Vector2 = Vector2(-1.0, -1.0)) -> Dictionary:
 	var low: float = deg_to_rad(FINGER_CURL_RANGE_DEG.x)
 	var high: float = deg_to_rad(FINGER_CURL_RANGE_DEG.y)
 	var spread_limit: float = deg_to_rad(FINGER_SPREAD_DEG)
@@ -799,6 +805,11 @@ static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, fr
 			grip.append(sum / count if count >= 2 else 0.0)
 			grip_seen.append(1 if count >= 2 else 0)
 		grip = _median_mean(_bridge(grip, grip_seen), hold, half)
+		var forced: float = grip_deg.x if side == 0 else grip_deg.y
+		if forced >= 0.0:
+			# The animator's grip (a hand holding something): 1080p finger points cannot tell it from a relaxed
+			# hand, so it is given, not measured.
+			grip.fill(deg_to_rad(forced))
 		for finger in FINGERS.size():
 			var key: int = side * 10 + finger
 			var chord: Dictionary = rest[key]
