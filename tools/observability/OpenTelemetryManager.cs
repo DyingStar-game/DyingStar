@@ -255,6 +255,7 @@ public partial class OpenTelemetryManager : Node
                     .AddView("dyingstar.client.auth_seconds", Buckets(0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
                     .AddView("dyingstar.client.connect_seconds", Buckets(0.1, 0.25, 0.5, 1, 2, 5, 10, 30))
                     .AddView("dyingstar.server.frame_*", Buckets(0.5, 1, 2, 4, 8, 12, 16.7, 20, 25, 33, 50, 100, 250, 1000))
+                    .AddView("dyingstar.server.player_spawn_seconds", Buckets(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5))
                     .AddView("dyingstar.server.phys_max_ms", Buckets(0.5, 1, 2, 4, 8, 12, 16.7, 25, 50, 100, 250))
                     .AddView("dyingstar.client.physics_active", Buckets(10, 50, 100, 250, 500, 1000, 5000))
                     .AddOtlpExporter((options, readerOptions) =>

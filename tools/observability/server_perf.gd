@@ -35,6 +35,8 @@ func _ready() -> void:
 	for name: String in HISTOGRAMS:
 		Obs.create_metric(PREFIX + name, "histogram")
 	Obs.create_metric(PREFIX + "hitches", "counter")
+	# Recorded by Server.create_player: how long the server takes to build one arrival (label is_npc: two values).
+	Obs.create_metric(PREFIX + "player_spawn_seconds", "histogram")
 	_frames.resize(MAX_FRAMES)
 	_frames.resize(0)
 	_phys_frames_at_start = Engine.get_physics_frames()
