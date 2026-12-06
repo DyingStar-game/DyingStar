@@ -28,6 +28,8 @@ var levels :Dictionary= {
 var otel_manager = null
 ## The engine logger that hands every printed line to the bridge, while it is plugged in.
 var _logger: CustomLogger = null
+## The metrics sampler, a child node that exists only while the export is on.
+var _sampler: Node = null
 
 
 func _ready() -> void:
@@ -38,12 +40,71 @@ func _ready() -> void:
 		return
 	otel_manager = load("res://tools/observability/OpenTelemetryManager.cs").new()
 	otel_manager._ready()
-	# The logger hands every printed line to the bridge: 0.16 ms a line instead of 0.004, for nothing while
-	# the export is off (no [observability] enabled=true in client.ini: every player).
-	if otel_manager.GDS_IsEnabled():
+	# Off unless asked: `enabled=true` in client.ini (developers) or Settings > Debug > Telemetry (a player
+	# asked to help, switched on and off while the game runs). Off, nothing is built, no socket is open,
+	# no line is forwarded: every call below returns at once.
+	if otel_manager.GDS_IsConfiguredOn():
+		set_enabled(true)
+	SettingsManager.debug.watch(&"telemetry", set_enabled)
+	if SettingsManager.debug.is_on(&"telemetry"):
+		set_enabled(true)
+
+
+## True while logs, metrics and traces are being exported.
+func is_enabled() -> bool:
+	return otel_manager != null and bool(otel_manager.GDS_IsEnabled())
+
+
+## Switch the export on or off WHILE THE GAME RUNS. Never blocks: the exporters are built (or flushed and
+## disposed) on worker threads' time, and the game only ever hands them a measurement.
+func set_enabled(on: bool) -> void:
+	if otel_manager == null or on == is_enabled():
+		return
+	if on:
+		if not otel_manager.GDS_Enable(machine_attributes()):
+			return
+		# The logger hands every printed line to the bridge: a bounded, non-blocking queue write.
 		_logger = CustomLogger.new()
 		OS.add_logger(_logger)
-	Obs.logs_info("engine","Ready for obs")
+		_sampler = load("res://tools/observability/client_telemetry.gd").new()
+		add_child(_sampler)
+		logs_info("engine", "telemetry on")
+	else:
+		logs_info("engine", "telemetry off")
+		if _sampler != null:
+			_sampler.queue_free()
+			_sampler = null
+		if _logger != null:
+			OS.remove_logger(_logger)
+			_logger = null
+		otel_manager.GDS_Disable()
+
+
+## What identifies the machine and the build, attached to every log, metric and span. The same facts as
+## the boot dump of ClientPerf. Nothing that identifies the player: no name, no account id, no path, no
+## command line (it carries the login token) -- only a random id for this session.
+func machine_attributes() -> Dictionary:
+	var mem: Dictionary = OS.get_memory_info()
+	var drv: PackedStringArray = OS.get_video_adapter_driver_info()
+	return {
+		"session.id": str(randi()) + "-" + str(Time.get_ticks_usec()),
+		"build.version": BuildInfo.version_text(),
+		"godot.version": str(Engine.get_version_info().get("string", "?")),
+		"os.name": OS.get_name(),
+		"os.version": OS.get_version(),
+		"os.arch": Engine.get_architecture_name(),
+		"cpu.name": OS.get_processor_name(),
+		"cpu.count": OS.get_processor_count(),
+		"ram.physical_mb": int(float(mem.get("physical", 0)) / 1048576.0),
+		"gpu.name": RenderingServer.get_video_adapter_name(),
+		"gpu.vendor": RenderingServer.get_video_adapter_vendor(),
+		"gpu.driver": " ".join(drv),
+		"gpu.api": RenderingServer.get_video_adapter_api_version(),
+		"gpu.type": int(RenderingServer.get_video_adapter_type()),
+		"render.method": RenderingServer.get_current_rendering_method(),
+		"screen.size": str(DisplayServer.screen_get_size()),
+		"screen.refresh_hz": int(DisplayServer.screen_get_refresh_rate()),
+	}
 
 
 ## Quitting: unplug the logger while the scripts still run. Left in, the engine kept a script object
@@ -55,6 +116,7 @@ func _exit_tree() -> void:
 		OS.remove_logger(_logger)
 		_logger = null
 	if otel_manager != null:
+		otel_manager.GDS_Disable()
 		otel_manager.free()
 		otel_manager = null
 # LOG
