@@ -62,6 +62,10 @@ Measured with 4K cameras whose lens sees about 70 deg across (f ~ 2700 px), four
   window behind the person.
 - Sound recorded on every camera: the takes are synchronised by it; clap at the start of each take.
 - Fitted clothes that stand out from the room, elbows, wrists and ankles visible.
+- Hands: RTMW reads the whole body at 288 x 384, so detect2d.py reads each hand again on a crop of the frame at
+  its filmed size. Fingers are only as good as the hand's pixels: 70-190 px in 1080p at 2 m is enough for a hand
+  opening or closing, not for finger detail; for takes where the fingers matter, bring cameras closer to the
+  hands or film in 4K (the body needs no more than 1080p).
 
 ## The ChArUco boards (A4 printer)
 
@@ -120,7 +124,8 @@ $PY calibrate.py --out $WORK/calibration.json --height 1.80 $WORK/calib_1 $WORK/
 ```sh
 $PY sync.py --take Idle_Loop --out $WORK --root ~/Videos/Cam4k --index 0     # or list the videos
 $PY detect2d.py $WORK/Idle_Loop/session.json                                  # ~45 s per 20 s view, RTX 2060
-                                                       # stands each view upright, kept in session.json
+                                                       # stands each view upright, kept in session.json;
+                                                       # reads each hand again on a full-resolution crop
 $PY triangulate.py $WORK/Idle_Loop --calibration $WORK/calibration.json --start 3 --end 17 --loop
 $PY overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json           # check by eye
 $PY model_overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json --godot <godot binary>

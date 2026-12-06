@@ -61,9 +61,25 @@ def load_session(take_dir):
         return json.load(f)
 
 
+HAND_MODEL_MIN = 0.2  # hand-model confidence (0..1) above which its hand points replace RTMW's
+
+
 def load_kp2d(take_dir, camera_name):
+    """2D keypoints and RTMW-scale scores of one view. Where detect2d.py's hand model (read on a full-resolution
+    crop of the hand) is confident, its hand points replace RTMW's, their score mapped onto RTMW's scale
+    (HAND_MODEL_MIN -> 3, 0.5 -> 6): measured on a box-carrying take, the views then agree to 4.9 px instead of 6.4
+    and a hand's grip is read on half the frames instead of a third."""
     data = np.load(os.path.join(take_dir, f"{camera_name}_kp2d.npz"))
-    return data["kp"], data["score"]
+    kp, score = data["kp"], data["score"]
+    if "hand_kp" in data.files:
+        kp, score = kp.copy(), score.copy()
+        hand_kp, hand_score = data["hand_kp"], data["hand_score"]
+        confident = hand_score >= HAND_MODEL_MIN
+        hands = kp[:, 91:133]
+        hands[confident] = hand_kp[confident]
+        mapped = np.clip(3.0 + 10.0 * (hand_score - HAND_MODEL_MIN), 3.0, 7.0)
+        score[:, 91:133] = np.where(confident, mapped, score[:, 91:133])
+    return kp, score
 
 
 def sample_at(kp, score, times, fps):

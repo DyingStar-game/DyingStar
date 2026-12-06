@@ -13,10 +13,16 @@ detector and RTMW read a lying person badly. Each camera is first stood upright:
 down almost as well) on a few frames spread over the take, unless --upright gives it. The pictures are turned
 for the models only; the points come back in the file's own pixels, those the calibration measured.
 
+RTMW reads the whole person squeezed into 288 x 384 pixels: a hand is some 20 of them, a hand holding a box looks
+like a relaxed one. So each hand is read a second time by a hand model (RTMPose-m hand5, Apache 2.0) on a crop of
+the full-resolution frame around it, the hand at its filmed size; its points and scores are kept beside RTMW's
+(mocap_common.load_kp2d takes them where the hand model is confident).
+
 usage: detect2d.py <out>/<take>/session.json [--cameras cam1,cam3] [--every 1] [--upright cam1=90,cam2=270]
 
 Writes <take>/<cam>_kp2d.npz: kp (T, 133, 2) pixels, score (T, 133), bbox (T, 5) x0 y0 x1 y1 score
-(NaN where nobody was found). Run with the mocap venv (see README.md).
+(NaN where nobody was found), hand_kp (T, 42, 2) and hand_score (T, 42, 0..1) from the hand model (left then
+right, COCO-WholeBody hand order). Run with the mocap venv (see README.md).
 """
 import argparse
 import json
@@ -36,6 +42,11 @@ DET_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk
            "yolox_m_8xb8-300e_humanart-c2c7a14a.zip")
 POSE_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmw/onnx_sdk/"
             "rtmw-dw-x-l_simcc-cocktail14_270e-384x288_20231122.zip")
+HAND_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
+            "rtmpose-m_simcc-hand5_pt-aic-coco_210e-256x256-74fb594_20230320.zip")
+HAND_BASE = (91, 112)
+HAND_CROP = 1.6  # the hand crop: RTMW's hand points' box this many times wider (plus HAND_CROP_PX)
+HAND_CROP_PX = 24
 EDGE_PX = 4  # a keypoint closer than this to the frame border is a guess at what lies beyond it
 UPRIGHT_PROBES = 8  # frames tried per quarter turn
 BODY = slice(0, 17)
@@ -106,12 +117,22 @@ def pick(boxes, previous):
     return boxes[int(np.argmax(areas))]
 
 
-def run_camera(camera, detector, pose, out_path, every, upright):
+def hand_box(points):
+    """Square crop around RTMW's points of one hand (in the picture they were found in)."""
+    lo, hi = points.min(axis=0), points.max(axis=0)
+    centre = (lo + hi) / 2.0
+    size = float(max(hi - lo)) * HAND_CROP + HAND_CROP_PX
+    return np.array([centre[0] - size / 2, centre[1] - size / 2, centre[0] + size / 2, centre[1] + size / 2])
+
+
+def run_camera(camera, detector, pose, hand_pose, out_path, every, upright):
     capture = cv2.VideoCapture(camera["video"])
     frames = camera["frames"]
     kp = np.full((frames, 133, 2), np.nan, np.float32)
     score = np.zeros((frames, 133), np.float32)
     bbox = np.full((frames, 5), np.nan, np.float32)
+    hand_kp = np.full((frames, 42, 2), np.nan, np.float32)
+    hand_score = np.zeros((frames, 42), np.float32)
     previous = None
     start = time.time()
     for frame in range(frames):
@@ -129,6 +150,13 @@ def run_camera(camera, detector, pose, out_path, every, upright):
             continue
         previous = box
         points, scores = pose(turned, bboxes=[box])
+        for side, base in enumerate(HAND_BASE):
+            seen = points[0][base:base + 21]
+            if np.isfinite(seen).all():
+                found, confidence = hand_pose(turned, bboxes=[hand_box(seen)])
+                hand_kp[frame, side * 21:(side + 1) * 21] = unturn_points(found[0].astype(np.float64), upright,
+                                                                           width, height)
+                hand_score[frame, side * 21:(side + 1) * 21] = confidence[0]
         points = unturn_points(points[0].astype(np.float64), upright, width, height)
         scores = scores[0]
         outside = ((points[:, 0] < EDGE_PX) | (points[:, 1] < EDGE_PX)
@@ -142,7 +170,7 @@ def run_camera(camera, detector, pose, out_path, every, upright):
             rate = (frame + 1) / max(1e-6, time.time() - start)
             print(f"  {camera['name']}: frame {frame}/{frames} ({rate:.1f} fps)", flush=True)
     capture.release()
-    np.savez_compressed(out_path, kp=kp, score=score, bbox=bbox)
+    np.savez_compressed(out_path, kp=kp, score=score, bbox=bbox, hand_kp=hand_kp, hand_score=hand_score)
     seen = np.isfinite(bbox[:, 0]).sum()
     print(f"  {camera['name']}: person found on {seen}/{frames} frames, {time.time() - start:.0f} s -> {out_path}")
 
@@ -163,6 +191,7 @@ def main():
     wanted = [c for c in args.cameras.split(",") if c]
     detector = YOLOX(DET_URL, model_input_size=(640, 640), backend="onnxruntime", device=args.device)
     pose = RTMPose(POSE_URL, model_input_size=(288, 384), backend="onnxruntime", device=args.device)
+    hand_pose = RTMPose(HAND_URL, model_input_size=(256, 256), backend="onnxruntime", device=args.device)
     given = {name: int(degrees) % 360 for name, degrees in
              (item.split("=") for item in args.upright.split(",") if item)}
     take_dir = os.path.dirname(os.path.abspath(args.session))
@@ -175,7 +204,7 @@ def main():
         elif upright not in TURNS:
             raise SystemExit(f"--upright {camera['name']}={upright}: a quarter turn (0, 90, 180, 270)")
         camera["upright_deg"] = upright
-        run_camera(camera, detector, pose, os.path.join(take_dir, f"{camera['name']}_kp2d.npz"), args.every,
+        run_camera(camera, detector, pose, hand_pose, os.path.join(take_dir, f"{camera['name']}_kp2d.npz"), args.every,
                    upright)
     with open(args.session, "w") as f:
         json.dump(session, f, indent=1)
