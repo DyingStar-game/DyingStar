@@ -1,9 +1,9 @@
-"""Export the truck elevator model (truck_elevator_A.blend) to the GLB pieces the VehicleLift model
+"""Export the truck elevator model (truck_elevator_kit.blend) to the GLB pieces the VehicleLift model
 "truck_elevator" is built from (scenes/_universe/structures/industrial/truck_elevator/).
 
 Run headless, the .blend first; it is opened, never saved:
 
-    blender -b <path>/truck_elevator_A.blend --python tools/vehicle_lift/export_truck_elevator.py
+    blender -b <path>/truck_elevator_kit.blend --python tools/vehicle_lift/export_truck_elevator.py
 
 Each piece is one or more collections of the .blend, baked as they render (modifiers, geometry-nodes instances)
 into the lift's frame: origin on the face of the rails, at the platform's deck (or the piece's top), the platform

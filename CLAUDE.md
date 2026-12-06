@@ -42,6 +42,14 @@ for every change, not the state of a feature.
   The first is a community member (under the project's asset licence, `assets/LICENSE`, so no licence is written); the second a
   third-party source such as `Freesound - RescopicSound - https://freesound.org/s/750433/ - CC BY-NC 4.0`.
   One pseudo per Discord id. A shared material's credit is the `author` / `license` of its `material.json`.
+- **No `.blend` in the repository.** A model's Blender source lives on the team's Nextcloud, in
+  `3D-Assets/`, which mirrors `assets/`: `3D-Assets/x/crate.blend` is the source of `assets/x/crate.glb`
+  (one model a file, named like the model). `3D-Assets/_wip/` holds drafts, a `*_kit.blend` several models
+  worked on together, `3D-Assets/_third_party/` packs kept as they came: none is imported. The repository
+  keeps the exported `.glb` and its credit; the Asset TurnTable's "To import (Nextcloud)" list exports the
+  sources not in the game yet. The one exception is the material library,
+  `assets_blender/_universe/_shared/materials/materials_library.blend` (the sources link their materials
+  from it). `.github/workflows/no-blend.yml` (`python3 tools/check_no_blend.py`) enforces it.
 - **A model's material is a library one or named after the model.** A material reused elsewhere lives in
   the shared library and the `.glb` names it (`mat_<family>_<description>`); one only this model uses is
   named `<model>_<what>` (`town_hall_glass` in `town_hall.glb`). Enforced by `test/unit/test_glb_materials.gd`

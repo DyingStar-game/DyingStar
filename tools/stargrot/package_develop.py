@@ -27,7 +27,7 @@ VERSION = "0.9"
 PREFIXES = ("tools/stargrot/", "levels/stargrot/", "scenes/planet/cave/", "test/stargrot/",
             "test/unit/test_stargrot", "test/unit/stargrot_fixture")
 EXTENSIONS = {".gd", ".uid", ".cs", ".tres", ".tscn", ".gdshader", ".ps1", ".py"}
-# Imported rock models and their Blender source ship whole (.glb, .import, manifest, .blend, .gdignore).
+# Imported rock models ship whole (.glb, .import, manifest, .gdignore); their .blend is rebuilt by the scripts.
 ASSETS = ("scenes/planet/cave/assets/", "assets_blender/stargrot/")
 
 

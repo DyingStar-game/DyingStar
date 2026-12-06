@@ -6,7 +6,7 @@ Chaque modèle a son GLB, un maillage natif et une collision convexe partagés p
 
 La bibliothèque `scenes/planet/cave/libraries/cave_rock_exterior.tres` se branche dans **Entrance Library** d’une palette complète. Elle n’est pas une palette de murs et de sols à sélectionner seule. Cette ressource suppose la version courante du module StarGrotte et ses scripts `CaveAssetLibrary` et `CaveDecorationRule`.
 
-Source éditable : `assets_blender/stargrot/exterior/exterior_rocks.blend`. Reconstruction :
+Source : le script ci-dessous, qui enregistre aussi `assets_blender/stargrot/exterior/exterior_rocks.blend` en local (aucun `.blend` dans le dépôt). Reconstruction :
 
 1. Exécuter Blender en arrière-plan avec `--factory-startup --python tools/stargrot/build_exterior_rocks.py` depuis la racine du projet.
 2. Importer le projet dans Godot 4.7 Mono double précision.
