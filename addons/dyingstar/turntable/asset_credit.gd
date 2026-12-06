@@ -138,6 +138,46 @@ const LICENCES: PackedStringArray = ["CC0 1.0", "CC BY 4.0", "CC BY-SA 4.0", "CC
 		"MIT", "Royalty-free (see the page)"]
 
 
+## Every credit of the project, rebuilt from the credit files by tools/generate_credits.py: the authors already
+## known, offered while a credit is written.
+const CREDITS_LIST := "res://assets/credits.json"
+
+
+## The authors already credited in [param credits_text] (CREDITS_LIST's text): {members: [{pseudo, id}] one per
+## Discord id, sources: [{site, author, licence}] one per site and author, sites, licences} (SITES and LICENCES
+## first), each sorted by name. Empty lists when the text is not a credits list.
+static func known_authors(credits_text: String) -> Dictionary:
+	var members := {}
+	var sources := {}
+	var sites: PackedStringArray = SITES.duplicate()
+	var licences: PackedStringArray = LICENCES.duplicate()
+	var data: Variant = JSON.parse_string(credits_text) if credits_text != "" else null
+	if data is Dictionary:
+		for list: Variant in (data as Dictionary).values():
+			for credit: Variant in (list if list is Array else []):
+				if not credit is Dictionary:
+					continue
+				var source := String(credit.get("source", ""))
+				var author := String(credit.get("author", ""))
+				if source == "Discord" and String(credit.get("id", "")).is_valid_int():
+					if not members.has(credit["id"]):
+						members[credit["id"]] = {"pseudo": author, "id": String(credit["id"])}
+				elif source != "" and source != UNKNOWN and author != "":
+					var licence := String(credit.get("license", ""))
+					sources["%s|%s" % [source, author]] = {"site": source, "author": author, "licence": licence}
+					if not source in sites:
+						sites.append(source)
+					if licence != "" and not licence in licences:
+						licences.append(licence)
+	var by_name := func(key: String) -> Callable:
+		return func(a: Dictionary, b: Dictionary) -> bool: return String(a[key]).nocasecmp_to(String(b[key])) < 0
+	var member_list := members.values()
+	member_list.sort_custom(by_name.call("pseudo"))
+	var source_list := sources.values()
+	source_list.sort_custom(by_name.call("author"))
+	return {"members": member_list, "sources": source_list, "sites": sites, "licences": licences}
+
+
 ## [param line] split into its kind and fields: {kind, pseudo, id} for a member, {kind, site, author, url, licence}
 ## for a source, {kind} for Unknown, {kind: OTHER, text} for anything else; {} for an empty line.
 static func parse_line(line: String) -> Dictionary:

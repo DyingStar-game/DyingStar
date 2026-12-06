@@ -57,6 +57,15 @@ func test_planets_and_systems_are_not_assets_to_place() -> void:
 	assert_false(Catalog.make_entry(CRATE, &"PackedScene").is_empty(), "the rest of scenes/ is listed")
 
 
+func test_collision_models_are_not_listed() -> void:
+	var lift := "res://assets/_universe/structures/industrial/vehicle_lift/platform/"
+	assert_eq(Catalog.make_entry(lift + "Platform_Colliders.glb", &"PackedScene"), {}, "volumes never drawn")
+	assert_eq(Catalog.make_entry(lift + "Platform_AreaDetection.glb", &"PackedScene"), {})
+	assert_false(Catalog.make_entry(lift + "Platform.glb", &"PackedScene").is_empty(), "the model itself is")
+	assert_false(Catalog.make_entry(lift + "Platform_Colliders.tscn", &"PackedScene").is_empty(),
+			"a scene is never a collision model")
+
+
 func test_the_tags_are_the_folders_the_asset_sits_in() -> void:
 	assert_eq(Catalog.tags_of(GARAGE), PackedStringArray(["structures", "industrial"]))
 	assert_eq(Catalog.tags_of(STEP), PackedStringArray(["audio", "sfx", "footsteps", "metal"]), "every level")

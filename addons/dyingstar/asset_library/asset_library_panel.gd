@@ -17,13 +17,17 @@ const Grid := preload("res://addons/dyingstar/asset_library/asset_grid.gd")
 const Stage := preload("res://addons/dyingstar/asset_library/asset_stage.gd")
 const Thumbnailer := preload("res://addons/dyingstar/asset_library/asset_thumbnailer.gd")
 const AssetCredit := preload("res://addons/dyingstar/turntable/asset_credit.gd")
+const Lineage := preload("res://addons/dyingstar/asset_library/asset_lineage.gd")
 const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd")
+const ReviewStatuses := preload("res://addons/dyingstar/turntable/review_statuses.gd")
 
 ## "Open in TurnTable" was pressed for the model or 3D scene at [param path] (the plugin shows the TurnTable).
 signal turntable_requested(path: String)
 
 ## What the TurnTable shows: models and 3D scenes, and materials on its preview bust.
-const TURNTABLE_CATEGORIES: Array[StringName] = [Catalog.MODEL, Catalog.SCENE, Catalog.MATERIAL]
+const TURNTABLE_CATEGORIES: Array[StringName] = [Catalog.MODEL, Catalog.SCENE, Catalog.GENERATED, Catalog.MATERIAL]
+## Drawn on our own stage (thumbnail, preview) and added to a scene: the 3D ones.
+const STAGE_CATEGORIES: Array[StringName] = [Catalog.MODEL, Catalog.SCENE, Catalog.GENERATED]
 
 ## Height of the panel, in pixels at 100 % editor scale: enough for three rows of thumbnails.
 const PANEL_HEIGHT := 300
@@ -65,6 +69,15 @@ const LOD_LETTERS: PackedStringArray = [
 ## Empty cells around the word, and how many cells the thumbnail is wide: the size of the mark.
 const LOD_PADDING := 2
 const LOD_CELLS_ACROSS := 64
+## Width of the credit mark (a square), as a share of its thumbnail's; its letter, as a share of the square.
+const CREDIT_SHARE := 0.2
+const CREDIT_LETTER_SHARE := 0.8
+## Radius of the square's rounded corners, as a share of its width.
+const CREDIT_CORNER := 0.18
+const CREDIT_COLOURS := {&"ok": Color(0.08, 0.85, 0.08), &"fix": Color(1.0, 0.58, 0.0),
+		&"missing": Color(0.95, 0.15, 0.15)}
+## The name of a Validated asset (its post's tag in the Discord forum of asset reviews).
+const VALIDATED_COLOUR := Color(0.45, 0.9, 0.5)
 ## A small picture (the icon of a kind) is enlarged at most this many times on the canvas.
 const MAX_ICON_ENLARGEMENT := 6.0
 ## Thumbnails asked of the editor per frame: all at once would stall it on a long list.
@@ -94,11 +107,12 @@ var _stale := true
 var _pending: Array[int] = []
 ## folder -> its file names, read once per scan.
 var _folder_files: Dictionary = {}
-## The credit marks as images: {editor icon name: Image}.
+## Which files tools make from which assets (asset_lineage.gd), read at each scan.
+var _links: Array = []
+## The marks as images, made once: {editor icon name, "credit:<state>" or "kind:<category>": Image}.
 var _badges: Dictionary = {}
-## The editor icon marking a library material's credit (AssetCredit.material_mark): credited, to put in a credit
-## form, missing.
-const MATERIAL_CREDIT_MARKS := {&"ok": &"StatusSuccess", &"fix": &"StatusWarning", &"missing": &"StatusError"}
+## Where each asset stands in the reviews (the Validated ones are marked).
+var _reviews: ReviewStatuses
 ## The "LOD" mark, made on first use.
 var _lod_plate: Image = null
 
@@ -139,6 +153,11 @@ func _ready() -> void:
 		return
 	custom_minimum_size.y = PANEL_HEIGHT * _scale()
 	_build()
+	_reviews = ReviewStatuses.new()
+	_reviews.changed.connect(func() -> void:
+		if is_visible_in_tree():
+			_refresh_grid())
+	add_child(_reviews)
 	EditorInterface.get_resource_filesystem().filesystem_changed.connect(_on_files_changed)
 	visibility_changed.connect(_on_visibility_changed)
 	_on_visibility_changed()
@@ -158,7 +177,7 @@ func _process(_delta: float) -> void:
 		# A model or a scene is drawn on our own stage, framed and lit the same for all: the editor has
 		# no thumbnail for a model, and its thumbnail of a scene is whatever its viewport showed at the
 		# last save.
-		if entry["category"] in [Catalog.MODEL, Catalog.SCENE]:
+		if entry["category"] in STAGE_CATEGORIES:
 			_thumbnailer.request(entry["path"], _on_stage_thumbnail.bind(request))
 		else:
 			previewer.queue_resource_preview(entry["path"], self, &"_on_preview", request)
@@ -418,6 +437,8 @@ func _scan(forced: bool = false) -> void:
 	found.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return String(a["name"]).naturalnocasecmp_to(String(b["name"])) < 0)
 	found = Catalog.group_lods(found)
+	_links = Lineage.scan()
+	Lineage.mark(found, _links)
 	# The editor reports a change on every save: only rebuild when the list really differs.
 	if not forced and _signature(found) == _signature(_entries) and not _entries.is_empty():
 		return
@@ -537,8 +558,13 @@ func _refresh_grid() -> void:
 	for entry: Dictionary in _shown:
 		var index := _grid.add_item(entry["name"], _badged(_type_icon(entry), entry))
 		_grid.set_item_metadata(index, entry["path"])
+		var validated := ReviewStatuses.is_validated(entry["path"])
+		if validated:
+			_grid.set_item_custom_fg_color(index, VALIDATED_COLOUR)
 		_grid.set_item_tooltip(index, "%s\n%s\n%s" % [
-				entry["path"], ", ".join(entry["tags"] as PackedStringArray), _credit_line(entry)])
+				entry["path"], ", ".join(entry["tags"] as PackedStringArray), _credit_line(entry)]
+				+ ("\nValidated" if validated else "")
+				+ ("\n" + String(Lineage.describe(entry["path"], _links)["short"])).trim_suffix("\n"))
 		_pending.append(index)
 		if entry["path"] == selected_path:
 			_grid.select(index)
@@ -579,6 +605,8 @@ func _set_thumbnail(path: String, texture: Texture2D, request: Array) -> void:
 ## The library costs nothing while its tab is closed: no listing, no thumbnail. At the editor's start in
 ## particular, it waits to be opened.
 func _on_visibility_changed() -> void:
+	if is_visible_in_tree():
+		_reviews.refresh()
 	if is_visible_in_tree() and _stale:
 		_scan()
 
@@ -687,6 +715,9 @@ func _refresh_detail() -> void:
 	_name.text = _viewed["name"]
 	_info.text = "%s\n%s\n%s" % [
 			_viewed["type"], ", ".join(_viewed["tags"] as PackedStringArray), _credit_line(_viewed)]
+	var lineage := Lineage.describe(_viewed["path"], _links)
+	if lineage["long"] != "":
+		_info.text += "\n" + String(lineage["long"])
 	_stage_box.visible = false
 	_sound_row.visible = category == Catalog.SOUND
 	_refresh_lod_row()
@@ -697,7 +728,7 @@ func _refresh_detail() -> void:
 	_action.visible = category != Catalog.SOUND
 	_turntable.visible = category in TURNTABLE_CATEGORIES
 	match category:
-		Catalog.MODEL, Catalog.SCENE:
+		Catalog.MODEL, Catalog.SCENE, Catalog.GENERATED:
 			_action.text = "Add to scene"
 			_show_on_stage(_viewed["path"])
 		Catalog.MATERIAL:
@@ -749,7 +780,7 @@ func _run_action() -> void:
 	if _viewed.is_empty():
 		return
 	match _viewed["category"]:
-		Catalog.MODEL, Catalog.SCENE:
+		Catalog.MODEL, Catalog.SCENE, Catalog.GENERATED:
 			_add_to_scene(_viewed)
 		Catalog.MATERIAL:
 			_apply_material(_viewed)
@@ -863,25 +894,24 @@ func _icon(icon_name: StringName) -> Texture2D:
 	return null
 
 
-## [param texture] with the asset's marks in its corners. Top right, its credit: a green tick when the
-## project has it, a red cross when it needs one and has none. Bottom left, "LOD" when the asset has
-## several levels of detail. Top left, under "All", the icon of its category. Unchanged for an asset
-## with none of them.
+## [param texture] with the asset's marks in its corners. Top right, its credit: a "C", green when the
+## project has it, orange for a library material's credit to put in a credit form, red when it needs one
+## and has none. Bottom right, a green tick when the asset is Validated and its credit complete. Bottom
+## left, "LOD" when the asset has several levels of detail. Top left, under "All", the icon of its
+## category. Unchanged for an asset with none of them.
 func _badged(texture: Texture2D, entry: Dictionary) -> Texture2D:
 	var has_lods := (entry["lods"] as Array).size() > 1
 	# Under "All", two assets of one name sit side by side (a model and its scene): the kind tells them
 	# apart. Under a category, every tile is of that kind and the mark would say nothing.
 	var kind: Image = _kind_mark(entry["category"]) if _category == Catalog.ALL else null
-	var material_credit: StringName = entry.get("material_credit", &"")
-	if texture == null or not (entry["needs_credit"] or has_lods or kind != null or material_credit != &""):
+	var credit := credit_state(entry)
+	var mark: Image = _credit_mark(credit) if credit != &"" else null
+	var tick: Image = _badge(&"StatusSuccess") \
+			if ReviewStatuses.is_validated(entry["path"]) and credit in [&"", &"ok"] else null
+	if texture == null or not (mark != null or tick != null or has_lods or kind != null):
 		return texture
-	var mark: Image = null
-	if entry["needs_credit"]:
-		mark = _badge(&"StatusSuccess" if entry["credit"] != "" else &"StatusError")
-	elif material_credit != &"":
-		mark = _badge(MATERIAL_CREDIT_MARKS[material_credit])
 	var picture := texture.get_image()
-	if (mark == null and not has_lods and kind == null) or picture == null or picture.is_empty():
+	if picture == null or picture.is_empty():
 		return texture
 	if picture.is_compressed():
 		picture.decompress()
@@ -894,6 +924,8 @@ func _badged(texture: Texture2D, entry: Dictionary) -> Texture2D:
 	canvas.blit_rect(picture, Rect2i(Vector2i.ZERO, picture.get_size()), (Vector2i(side, side) - picture.get_size()) / 2)
 	if mark != null:
 		canvas.blend_rect(mark, Rect2i(Vector2i.ZERO, mark.get_size()), Vector2i(side - mark.get_width(), 0))
+	if tick != null:
+		canvas.blend_rect(tick, Rect2i(Vector2i.ZERO, tick.get_size()), Vector2i(side, side) - tick.get_size())
 	if kind != null:
 		canvas.blend_rect(kind, Rect2i(Vector2i.ZERO, kind.get_size()), Vector2i.ZERO)
 	if has_lods:
@@ -940,6 +972,70 @@ func _lod_mark() -> Image:
 					var corner := Vector2i(column + LOD_PADDING, row + LOD_PADDING) * cell
 					_lod_plate.fill_rect(Rect2i(corner, Vector2i(cell, cell)), Color.WHITE)
 	return _lod_plate
+
+
+## What the credit mark of [param entry] says: &"ok", &"fix" (a library material's credit to put in a credit
+## form), &"missing", or &"" for an asset that needs no credit.
+static func credit_state(entry: Dictionary) -> StringName:
+	if entry.get("needs_credit", false):
+		return &"ok" if String(entry.get("credit", "")) != "" else &"missing"
+	return StringName(entry.get("material_credit", &""))
+
+
+## The credit mark of [param state]: a white "C", in the editor's bold font, on a square of its colour.
+## Made once a state.
+func _credit_mark(state: StringName) -> Image:
+	var key := StringName("credit:%s" % state)
+	if not _badges.has(key):
+		var side := int(BADGE_CANVAS * CREDIT_SHARE)
+		var plate := Image.create(side, side, false, Image.FORMAT_RGBA8)
+		plate.fill(CREDIT_COLOURS.get(state, Color.GRAY))
+		var font: Font = get_theme_font(&"bold", &"EditorFonts")
+		var letter := letter_image("C", font if font != null else ThemeDB.fallback_font, int(side * CREDIT_LETTER_SHARE))
+		if letter != null:
+			plate.blend_rect(letter, Rect2i(Vector2i.ZERO, letter.get_size()), (plate.get_size() - letter.get_size()) / 2)
+		_round_corners(plate, side * CREDIT_CORNER)
+		_badges[key] = plate
+	return _badges[key]
+
+
+## [param text]'s first character in [param font] at [param size] pixels, white on transparent, cropped to the
+## letter: an image has no font to write with, so the glyph is copied from the font's own picture of it. Null
+## when the font draws it some other way (a distance field).
+static func letter_image(text: String, font: Font, size: int) -> Image:
+	var server := TextServerManager.get_primary_interface()
+	var fonts := font.get_rids() if font != null else []
+	if fonts.is_empty() or text.is_empty() or server.font_is_multichannel_signed_distance_field(fonts[0]):
+		return null
+	var rid: RID = fonts[0]
+	var at := Vector2i(size, 0)
+	var glyph := server.font_get_glyph_index(rid, size, text.unicode_at(0), 0)
+	server.font_render_glyph(rid, at, glyph)
+	var page := server.font_get_glyph_texture_idx(rid, at, glyph)
+	if page < 0:
+		return null
+	var atlas := server.font_get_texture_image(rid, at, page)
+	var area := Rect2i(server.font_get_glyph_uv_rect(rid, at, glyph))
+	if atlas == null or not area.has_area():
+		return null
+	var letter := atlas.get_region(area)
+	letter.convert(Image.FORMAT_RGBA8)
+	var used := letter.get_used_rect()
+	return letter.get_region(used) if used.has_area() else null
+
+
+## Clears the pixels of [param image] outside rounded corners of [param radius] pixels.
+static func _round_corners(image: Image, radius: float) -> void:
+	var size := image.get_size()
+	var reach := ceili(radius)
+	for y in mini(reach, size.y):
+		for x in mini(reach, size.x):
+			var outside := Vector2(radius - x - 0.5, radius - y - 0.5).length() > radius
+			if not outside:
+				continue
+			for pixel: Vector2i in [Vector2i(x, y), Vector2i(size.x - 1 - x, y), Vector2i(x, size.y - 1 - y),
+					Vector2i(size.x - 1 - x, size.y - 1 - y)]:
+				image.set_pixelv(pixel, Color.TRANSPARENT)
 
 
 ## One of the editor's status icons as an image of the mark's size, made once.

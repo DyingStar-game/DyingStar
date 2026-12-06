@@ -53,7 +53,7 @@ var _account_state := {"signed_in": false, "signing_in": false, "name": "", "rev
 func _init() -> void:
 	name = "Review"
 	var scale := EditorInterface.get_editor_scale() if Engine.is_editor_hint() else 1.0
-	var row := HBoxContainer.new()
+	var row := HFlowContainer.new()  # wraps on a narrow screen rather than widening the editor past it
 	add_child(row)
 	var title := Label.new()
 	title.text = "Validation"

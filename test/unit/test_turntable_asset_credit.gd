@@ -135,6 +135,26 @@ func test_no_validation_without_a_credit() -> void:
 	assert_eq(TurnTable.validation_refused(&"VALIDATED", {"state": Credit.NOT_ASKED}), "", "a scene's are its models'")
 
 
+func test_the_authors_already_credited_are_offered() -> void:
+	var credits := JSON.stringify({
+		"music": [{"author": "Koothka", "source": "Discord", "id": "311230863675359232", "license": "CC BY-NC-SA 4.0"}],
+		"models": [
+			{"author": "WarpZone", "source": "Discord", "id": "111043432687874048", "license": "CC BY-NC-SA 4.0"},
+			{"author": "WarpZone again", "source": "Discord", "id": "111043432687874048"},
+			{"author": "Bob", "source": "Blender Artists", "id": "", "license": "CC0"},
+			{"author": "", "source": "Unknown", "id": "", "license": "unknown"},
+		],
+	})
+	var known := Credit.known_authors(credits)
+	assert_eq(known["members"], [{"pseudo": "Koothka", "id": "311230863675359232"},
+			{"pseudo": "WarpZone", "id": "111043432687874048"}], "one per Discord id, sorted by name")
+	assert_eq(known["sources"], [{"site": "Blender Artists", "author": "Bob", "licence": "CC0"}])
+	assert_true("Blender Artists" in known["sites"], "a site already used is offered")
+	assert_true("Sketchfab" in known["sites"], "beside the usual ones")
+	assert_true("CC0" in known["licences"])
+	assert_eq(Credit.known_authors("")["members"], [], "no list yet: nothing offered")
+
+
 func test_the_file_is_written_one_author_a_line() -> void:
 	assert_eq(Credit.write(WRITTEN, "  %s  \n\n%s" % [MEMBER, SOURCE]), OK)
 	assert_eq(Credit.read(WRITTEN), MEMBER + "\n" + SOURCE + "\n", "trimmed, no empty line, a line feed after each")

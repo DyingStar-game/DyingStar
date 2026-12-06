@@ -1,7 +1,7 @@
 @tool
 extends Node3D
 
-## A person beside the TurnTable's asset, for its scale: the astronaut, brought to 1.80 m, standing on the floor
+## A person beside the TurnTable's asset, for its scale: the game's standing man, brought to 1.80 m, standing on the floor
 ## next to the asset's bounding box. A building is read against him at a glance.
 ##
 ## A guide, not part of the asset: it hangs under the guides that turn with the asset, never under the asset
@@ -9,8 +9,8 @@ extends Node3D
 
 const Stage := preload("res://addons/dyingstar/asset_library/asset_stage.gd")
 
-## The person shown: the game's astronaut.
-const MODEL := "res://assets/_universe/characters/humanoids/astronaut/astronaut.glb"
+## The person shown: the game's standing man (also the level design's "Character standing").
+const MODEL := "res://assets/_universe/characters/humanoids/man_ddurieux.glb"
 ## His height once scaled, metres: a standard person (the art guide's reference).
 const HEIGHT := 1.8
 ## Room between him and the asset's box, as a share of his height, with a floor of a few centimetres.

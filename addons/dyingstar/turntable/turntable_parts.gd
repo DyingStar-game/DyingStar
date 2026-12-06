@@ -2,8 +2,9 @@
 extends RefCounted
 
 ## Which parts of the asset on the TurnTable's stage are drawn: every level of detail as the game picks them
-## (by distance), or one level forced (the art guide's meshes named _LOD0 … _LOD3); and the asset's decals, on
-## or off.
+## (by distance), or one level forced (the art guide's meshes named _LOD0 … _LOD3); the asset's decals, on
+## or off; and its collision meshes (Col_cabin, crate-colonly…: boxes a scene hides or turns into shapes), hidden
+## as in the game unless asked for.
 ##
 ## Like the view modes, it only touches the copy on the stage, on node properties (visible, the visibility
 ## ranges) and on the stage's own mesh LOD threshold: what each node had is kept when the asset is taken in
@@ -15,6 +16,7 @@ const AUTO := -1
 var _stage: Viewport
 var _level := AUTO
 var _decals_on := true
+var _collisions_on := false
 ## The stage's own threshold for the engine's automatic mesh LODs, as it was built.
 var _lod_threshold := 1.0
 ## GeometryInstance3D -> {level, visible, begin, end, parent} as it was taken in; level is AUTO for a node that
@@ -23,6 +25,7 @@ var _kept: Dictionary = {}
 ## Decal -> visible, as it was taken in.
 var _decals: Dictionary = {}
 var _levels: Array[int] = []
+var _collision_count := 0
 
 
 func _init(stage: Viewport) -> void:
@@ -36,6 +39,7 @@ func take(root: Node3D) -> void:
 	_kept.clear()
 	_decals.clear()
 	_levels.clear()
+	_collision_count = 0
 	if root != null:
 		var pending: Array[Node] = [root]
 		while not pending.is_empty():
@@ -49,7 +53,9 @@ func take(root: Node3D) -> void:
 			var level := level_of(root, geometry)
 			if level != AUTO and not _levels.has(level):
 				_levels.append(level)
-			_kept[geometry] = {"level": level, "visible": geometry.visible,
+			var collision := is_collision(root, geometry)
+			_collision_count += 1 if collision else 0
+			_kept[geometry] = {"level": level, "visible": geometry.visible, "collision": collision,
 					"begin": geometry.visibility_range_begin, "end": geometry.visibility_range_end,
 					"parent": geometry.visibility_parent}
 		_levels.sort()
@@ -87,6 +93,32 @@ func set_decals(on: bool) -> void:
 	_apply()
 
 
+func has_collisions() -> bool:
+	return _collision_count > 0
+
+
+func collisions_shown() -> bool:
+	return _collisions_on
+
+
+func set_collisions(on: bool) -> void:
+	_collisions_on = on
+	_apply()
+
+
+## Whether [param node] is a collision mesh: its name or a parent's under [param root] starts with Col_ (as the
+## mini truck's Col_cabin), or ends with Godot's import hints -col, -colonly, -convcol, -convcolonly (or _ for -).
+static func is_collision(root: Node, node: Node) -> bool:
+	var pattern := RegEx.new()
+	pattern.compile("(?i)(^col_|[-_](conv)?col(only)?$)")
+	var current := node
+	while current != null and current != root:
+		if pattern.search(String(current.name)) != null:
+			return true
+		current = current.get_parent()
+	return false
+
+
 ## The named level [param node] belongs to: the first _LODn in its name or a parent's name under [param root]
 ## (the asset report counts levels the same way), [constant AUTO] for none.
 static func level_of(root: Node, node: Node) -> int:
@@ -110,7 +142,8 @@ func _apply() -> void:
 			continue
 		var kept: Dictionary = _kept[geometry]
 		var named: bool = kept["level"] != AUTO
-		geometry.visible = kept["visible"] and (not forced or not named or kept["level"] == _level)
+		var level_shown: bool = not forced or not named or kept["level"] == _level
+		geometry.visible = kept["visible"] and level_shown and (_collisions_on or not kept["collision"])
 		# The game swaps named levels by distance (visibility ranges): forced, the level stays at any distance.
 		var free_of_distance := forced and named
 		geometry.visibility_range_begin = 0.0 if free_of_distance else kept["begin"]
