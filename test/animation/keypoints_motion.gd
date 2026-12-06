@@ -68,9 +68,15 @@ const FINGER_DIP_RATIO := 0.67
 const FINGER_CURL_RANGE_DEG := Vector2(-30.0, 90.0)
 ## Largest sideways spread of a finger from its rest (deg).
 const FINGER_SPREAD_DEG := 20.0
-## The finger curls and spreads, and the thumb's rotations, are smoothed over this many seconds each side
-## (a median first, so a single wrong frame does not bend a finger).
-const FINGER_SMOOTH_S := 0.1
+## Fingers holding something do not move for frames on end, but their points do: a fingertip behind a box is
+## triangulated on half the frames, and its curl swings 6-20 deg within half a second. So a finger's curl is only
+## read on the frames where its knuckle and tip were triangulated (interpolated between them), the four fingers of
+## a hand share one grip smoothed over +-FINGER_SMOOTH_S (a median first, so a single wrong frame goes), and each
+## finger only adds its own difference to that grip, smoothed over +-FINGER_OWN_SMOOTH_S and within
+## +-FINGER_OWN_DEG. The thumb, its own curl, smoothed like the grip.
+const FINGER_SMOOTH_S := 0.3
+const FINGER_OWN_SMOOTH_S := 0.5
+const FINGER_OWN_DEG := 20.0
 ## The neck and head are smoothed over this many seconds each side: seen from behind (a person turning round),
 ## RTMW guesses the nose and ears and the head would nod for a few frames.
 const HEAD_SMOOTH_S := 0.15
@@ -226,7 +232,7 @@ static func convert(
 	var keyed: Array[StringName] = _keyed_bones(skeleton, finger_strength > 0.0)
 	var joints: Dictionary = joint_frames(skeleton, rest_points, axes)
 	var finger_rest: Dictionary = _finger_rest(skeleton, rest_points)
-	var curls: Dictionary = _finger_curls(points, capture.frames, finger_rest, int(round(FINGER_SMOOTH_S * capture.fps)))
+	var curls: Dictionary = _finger_curls(points, capture.valid, capture.frames, finger_rest, capture.fps)
 	result.mapped_bones = keyed.size()
 
 	# Scale and ground: capture legs -> rig legs; the capture's floor is Y = 0, the rig's is its ankles' rest
@@ -701,11 +707,15 @@ static func _chord_of_curl(chord: Dictionary, curl: float) -> float:
 
 ## Per driven finger bone (index): {"curl": its extra bend per frame (rad), "spread": per frame (rad, the four
 ## fingers' first joint only)}.
-static func _finger_curls(points: PackedVector3Array, frames: int, rest: Dictionary, half: int) -> Dictionary:
-	var out: Dictionary = {}
+static func _finger_curls(points: PackedVector3Array, valid: PackedByteArray, frames: int, rest: Dictionary,
+		fps: float) -> Dictionary:
 	var low: float = deg_to_rad(FINGER_CURL_RANGE_DEG.x)
 	var high: float = deg_to_rad(FINGER_CURL_RANGE_DEG.y)
 	var spread_limit: float = deg_to_rad(FINGER_SPREAD_DEG)
+	var half: int = int(round(FINGER_SMOOTH_S * fps))
+	var own_half: int = int(round(FINGER_OWN_SMOOTH_S * fps))
+	# Raw curl and spread of every finger, and the frames that measured it.
+	var raw: Dictionary = {}
 	for key in rest:
 		var side: int = key / 10
 		var chord: Dictionary = rest[key]
@@ -714,6 +724,7 @@ static func _finger_curls(points: PackedVector3Array, frames: int, rest: Diction
 		var chord_high: float = _chord_of_curl(chord, high)
 		var curl: PackedFloat32Array = []
 		var spread: PackedFloat32Array = []
+		var seen: PackedByteArray = []
 		for frame in frames:
 			var angles: Vector2 = _chord_angles(points, frame, chord, _hand_frame(points, frame, hand, chord["palm_sign"]))
 			var wanted: float = clampf(angles.x, minf(chord_low, chord_high), maxf(chord_low, chord_high))
@@ -727,17 +738,77 @@ static func _finger_curls(points: PackedVector3Array, frames: int, rest: Diction
 					hi = mid
 			curl.append((lo + hi) * 0.5)
 			spread.append(clampf(angles.y - float(chord["spread"]), -spread_limit, spread_limit))
-		curl = _median_mean(curl, half)
-		spread = _median_mean(spread, half)
-		var bones: Array = chord["bones"]
-		for segment in bones.size():
-			if bones[segment] == -1:
-				continue
-			var joint: PackedFloat32Array = []
-			for value in curl:
-				joint.append(value * (chord["ratios"] as PackedFloat32Array)[segment])
-			var keep_spread: bool = segment == 0 and not chord["thumb"]
-			out[bones[segment]] = {"curl": joint, "spread": spread if keep_spread else PackedFloat32Array()}
+			var b: int = frame * POINT_COUNT
+			var ok: bool = valid[b + hand] == 1 and valid[b + int(chord["base"])] == 1 and valid[b + int(chord["tip"])] == 1
+			seen.append(1 if ok else 0)
+		raw[key] = {"curl": curl, "spread": spread, "seen": seen}
+	# Per hand: the grip (the four fingers' mean curl where at least two were measured), then each finger's own part.
+	var out: Dictionary = {}
+	for side in 2:
+		var grip: PackedFloat32Array = []
+		var grip_seen: PackedByteArray = []
+		for frame in frames:
+			var sum: float = 0.0
+			var count: int = 0
+			for finger in range(1, 5):
+				var entry: Dictionary = raw[side * 10 + finger]
+				if (entry["seen"] as PackedByteArray)[frame] == 1:
+					sum += (entry["curl"] as PackedFloat32Array)[frame]
+					count += 1
+			grip.append(sum / count if count >= 2 else 0.0)
+			grip_seen.append(1 if count >= 2 else 0)
+		grip = _median_mean(_bridge(grip, grip_seen), half)
+		for finger in FINGERS.size():
+			var key: int = side * 10 + finger
+			var chord: Dictionary = rest[key]
+			var entry: Dictionary = raw[key]
+			var curl: PackedFloat32Array
+			var spread: PackedFloat32Array = _median_mean(_bridge(entry["spread"], entry["seen"]), own_half)
+			if chord["thumb"]:
+				curl = _median_mean(_bridge(entry["curl"], entry["seen"]), half)
+			else:
+				var own: PackedFloat32Array = []
+				for frame in frames:
+					own.append((entry["curl"] as PackedFloat32Array)[frame] - grip[frame])
+				own = _median_mean(_bridge(own, entry["seen"]), own_half)
+				var own_limit: float = deg_to_rad(FINGER_OWN_DEG)
+				curl = []
+				for frame in frames:
+					curl.append(clampf(grip[frame] + clampf(own[frame], -own_limit, own_limit), low, high))
+			var bones: Array = chord["bones"]
+			for segment in bones.size():
+				if bones[segment] == -1:
+					continue
+				var joint: PackedFloat32Array = []
+				for value in curl:
+					joint.append(value * (chord["ratios"] as PackedFloat32Array)[segment])
+				var keep_spread: bool = segment == 0 and not chord["thumb"]
+				out[bones[segment]] = {"curl": joint, "spread": spread if keep_spread else PackedFloat32Array()}
+	return out
+
+
+## `values` where `seen`, linearly bridged in between (held before the first and after the last); all zero when
+## nothing was seen (the rest hand).
+static func _bridge(values: PackedFloat32Array, seen: PackedByteArray) -> PackedFloat32Array:
+	var out: PackedFloat32Array = []
+	out.resize(values.size())
+	var previous: int = -1
+	for i in values.size():
+		if seen[i] == 0:
+			continue
+		if previous == -1:
+			for j in i:
+				out[j] = values[i]
+		else:
+			for j in range(previous + 1, i):
+				out[j] = lerpf(values[previous], values[i], float(j - previous) / float(i - previous))
+		out[i] = values[i]
+		previous = i
+	if previous == -1:
+		out.fill(0.0)
+		return out
+	for j in range(previous + 1, values.size()):
+		out[j] = values[previous]
 	return out
 
 
