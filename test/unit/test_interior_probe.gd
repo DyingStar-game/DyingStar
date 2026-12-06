@@ -49,6 +49,36 @@ func test_a_wide_margin_and_its_release() -> void:
 	assert_false(probe.visible, "51 m: past the release")
 
 
+## Godot 4.7 gives an atlas place back only when the probe leaves its scenario and never evicts one: past
+## reflection_count probes holding places it crashed (player dump 2026-12-06). A probe that turns off or leaves
+## the tree no longer counts, and no more than max_on are on at once.
+func test_probes_on_at_once_are_capped_and_counted() -> void:
+	var saved_max := InteriorProbe.max_on
+	var base := InteriorProbe.on_count
+	InteriorProbe.max_on = base + 2
+	var probes: Array[InteriorProbe] = []
+	for i in 3:
+		var probe := InteriorProbe.new()
+		probe.size = Vector3(4.0, 4.0, 4.0)
+		add_child_autofree(probe)
+		probes.append(probe)
+	for probe in probes:
+		probe.refresh(Vector3.ZERO)
+	assert_eq(probes.filter(func(p: InteriorProbe) -> bool: return p.visible).size(), 2, "the third stays off")
+	assert_eq(InteriorProbe.on_count, base + 2, "two on")
+	probes[0].refresh(Vector3(50.0, 0.0, 0.0))
+	assert_false(probes[0].visible, "the first turns off")
+	probes[2].refresh(Vector3.ZERO)
+	assert_true(probes[2].visible, "its place went to the third")
+	remove_child(probes[1])
+	assert_eq(InteriorProbe.on_count, base + 1, "a probe out of the tree gave its place back")
+	assert_false(probes[1].visible, "and waits for a refresh to come back on")
+	add_child(probes[1])
+	probes[2].free()
+	assert_eq(InteriorProbe.on_count, base, "a freed probe gave its place back")
+	InteriorProbe.max_on = saved_max
+
+
 func test_the_crusher_and_the_refinery_light_their_metal_from_outside() -> void:
 	for path: String in ["res://scenes/_universe/structures/industrial/mines/crusher.tscn",
 			"res://scenes/_universe/structures/industrial/refinery/refinery.tscn"]:
