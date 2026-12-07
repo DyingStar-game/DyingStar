@@ -110,3 +110,24 @@ func test_a_heavy_platform_pushed_harder_than_the_metal_holds_crushes_too() -> v
 		await wait_physics_frames(1)
 	var crushed := _got.filter(func(i: Dictionary) -> bool: return i.get("crush", false))
 	assert_gt(crushed.size(), 0, "a squeeze is measured")
+
+
+func test_a_platform_hung_from_a_moving_cart_crushes_by_the_cart_s_stroke() -> void:
+	# The lift: the cart (kinematic) goes down, the platform (dynamic) hangs under it from a joint, lands on
+	# the box and is stopped by it while the cart goes on.
+	var slab := _solid(RigidBody3D.new(), Vector3(3.0, 0.2, 3.0), Vector3(0.0, 1.15, 0.0)) as RigidBody3D
+	slab.mass = 4000.0
+	_press.position = Vector3(0.0, 1.6, 0.0)
+	var joint := Generic6DOFJoint3D.new()
+	add_child_autofree(joint)
+	joint.node_a = joint.get_path_to(_press)
+	joint.node_b = joint.get_path_to(slab)
+	await wait_physics_frames(10)
+	_got.clear()
+	await _lower(1.0)
+	var crushed := _got.filter(func(i: Dictionary) -> bool: return i.get("crush", false) and i.other == slab)
+	assert_gt(crushed.size(), 0, "the platform crushes the box")
+	var total := 0.0
+	for i: Dictionary in crushed:
+		total += float(i.share_j)
+	assert_gt(total, CharpyWatch.DEFAULT_STIFFNESS_N * PRESS_MS * 0.3, "about the cart's stroke: %.0f J" % total)

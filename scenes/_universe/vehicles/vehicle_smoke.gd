@@ -60,7 +60,9 @@ func _ready() -> void:
 	quad.size = Vector2.ONE * PUFF_M * 3.0
 	_material = StandardMaterial3D.new()
 	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	# Lit, like the volcanoes' ash and the dust: at night the smoke is as dark as the night around it.
+	_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
+	_material.roughness = 1.0
 	_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	_material.vertex_color_use_as_albedo = true
 	_material.albedo_texture = _puff_texture()

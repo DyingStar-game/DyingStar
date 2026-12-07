@@ -6,7 +6,9 @@ extends RefCounted
 ## its cart) and something on its other side (the holder), while the gap between the two closes. A rigid
 ## body stops a weaker driver dead, so a gap that keeps closing IS a push the body could not hold. (The
 ## contact forces are no measure: Jolt pushes interpenetrating bodies apart by moving them, and reports a
-## fraction of the push.) No speed is lost, so CharpyWatch's impacts read nothing; the energy the metal
+## fraction of the push.) A driver HUNG from a joint (the lift's platform, on a spring under its cart) is
+## stopped by the body it lands on while its anchor goes on, the joint stretching: then the gap is measured
+## from the ANCHOR, what really pushes. No speed is lost, so CharpyWatch's impacts read nothing; the energy the metal
 ## takes is the work of the force that crushes it: its crush force (charpy_stiffness, N) times how far the
 ## gap closed (m) -- plastic deformation, F x d.
 ##
@@ -27,6 +29,7 @@ const WINDOW_S := 0.25
 
 var _open: Dictionary = {}  # pair key -> the squeeze being gathered
 var _offset: Dictionary = {}  # pair key -> [driver - holder, physics frame, press (m/s)] at the last look
+var _anchors: Dictionary = {}  # driver instance id -> WeakRef to its anchor (null: none), found once
 
 
 ## Whether [param other] can drive a squeeze: it moves (an AnimatableBody3D, a rigid body), unlike a static
@@ -45,15 +48,17 @@ func scan(body: RigidBody3D, state: PhysicsDirectBodyState3D, crush_force_n: flo
 	var counted := {}  # pairs whose work this tick is in: a driver touches at several points
 	for i in count:
 		var driver := state.get_contact_collider_object(i)
-		if not drives(driver):
-			continue
+		if not drives(driver) or body.is_ancestor_of(driver as Node):
+			continue  # what rides the body (its load, its parts) moves with it: it squeezes nothing
 		var normal := state.get_contact_local_normal(i)  # from the driver towards the body
 		var holder := _holder(state, driver, normal)
 		if holder == null:
 			continue  # nothing behind: the driver only carries the body along
 		var key := "%d:%d" % [body.get_instance_id(), driver.get_instance_id()]
-		var press := _press(key, holder, driver as Node3D, normal, delta)
-		if press < MIN_PRESS_MS or press > MAX_PRESS_MS:
+		var anchor := _anchor_of(driver as Node3D)
+		var press := _press(key, holder, anchor if anchor != null else driver as Node3D, normal, delta)
+		# Faster, a free driver is a blow (measured as one); an anchor keeps pushing through what stops its body.
+		if press < MIN_PRESS_MS or (anchor == null and press > MAX_PRESS_MS):
 			continue
 		var squeeze: Dictionary = _open.get(key, {})
 		if squeeze.is_empty():
@@ -91,6 +96,7 @@ func due(clock: float) -> Array[Dictionary]:
 ## Forget [param body] (it is no longer watched).
 func forget(body: Object) -> void:
 	var prefix := "%d:" % body.get_instance_id()
+	_anchors.clear()  # cheap to find again
 	for dict: Dictionary in [_open, _offset]:
 		for key: String in dict.keys():
 			if key.begins_with(prefix):
@@ -113,6 +119,30 @@ func _press(key: String, holder: Node3D, driver: Node3D, normal: Vector3, delta:
 		press = (offset - (last[0] as Vector3)).dot(normal) / (delta * float(frame - int(last[1])))
 	_offset[key] = [offset, frame, press]
 	return press
+
+
+## What [param driver] hangs from, when it is a rigid body joined to something that moves on its own (a
+## Joint3D beside it whose other end is not a dynamic body): the lift's cart, for its platform. Null when
+## it hangs from nothing. Found once per driver.
+func _anchor_of(driver: Node3D) -> Node3D:
+	var id := driver.get_instance_id()
+	if _anchors.has(id):
+		var known: Variant = _anchors[id]
+		return (known as WeakRef).get_ref() as Node3D if known != null else null
+	var anchor: Node3D = null
+	var parent := driver.get_parent()
+	if driver is RigidBody3D and not (driver as RigidBody3D).freeze and parent != null:
+		for joint in parent.get_children():
+			if not (joint is Joint3D):
+				continue
+			var a := (joint as Joint3D).get_node_or_null((joint as Joint3D).node_a)
+			var b := (joint as Joint3D).get_node_or_null((joint as Joint3D).node_b)
+			var other: Node = b if a == driver else (a if b == driver else null)
+			if other is Node3D and not (other is RigidBody3D and not (other as RigidBody3D).freeze):
+				anchor = other as Node3D
+				break
+	_anchors[id] = weakref(anchor) if anchor != null else null
+	return anchor
 
 
 ## What holds the body on the far side from [param driver] ([param normal]): another body it touches there,
