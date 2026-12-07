@@ -3,7 +3,7 @@ extends Node3D
 ## CLIENT, admin: Charpy's hammer (key 3, or the Admin category of the spawn wheel). A beam from the hand
 ## to where the player looks; a left click on a vehicle asks the server for a blow there -- the shape and
 ## the speed chosen here (CharpyHammer), as if the vehicle had run into it. The wheel sets the speed, Shift
-## + the wheel the shape; the strip at the bottom of the screen says which, and the energy it makes.
+## + the wheel the shape; under the crosshair, their icon and figures (CharpyHammerReadout).
 ##
 ## Flow: aimed vehicle -> {"action": "admin_charpy_hit", uuid, shape, kmh, point and normal in the
 ## vehicle's frame} -> PlayerServer checks the admin role, builds the blow (CharpyHammer.impact_of) and
@@ -24,12 +24,12 @@ var _ray: RayCast3D = null
 var _line: MeshInstance3D = null
 var _line_mesh: ImmediateMesh = null
 var _line_mat: StandardMaterial3D = null
-var _strip: Label = null
+var _readout: CharpyHammerReadout = null
 var _active := false
 var _target: Vehicle = null
 
 
-## Wire the tool to the local player's camera and build its beam and strip (after add_child, like
+## Wire the tool to the local player's camera and build its beam and readout (after add_child, like
 ## AdminCleanupTool.setup).
 func setup(camera: Camera3D, player: Node) -> void:
 	_camera = camera
@@ -47,16 +47,9 @@ func setup(camera: Camera3D, player: Node) -> void:
 	add_child(_line)
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	_strip = Label.new()
-	_strip.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_strip.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_strip.offset_bottom = -90.0
-	_strip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_strip.add_theme_color_override("font_outline_color", Color.BLACK)
-	_strip.add_theme_constant_override("outline_size", 6)
-	_strip.visible = false
-	layer.add_child(_strip)
+	_readout = CharpyHammerReadout.new()
+	_readout.visible = false
+	layer.add_child(_readout)
 
 
 ## Whether the hammer is out (PlayerClient leaves the wheel to it then).
@@ -75,8 +68,8 @@ func set_active(on: bool) -> void:
 	if _line != null:
 		_line.visible = on
 		_line_mesh.clear_surfaces()
-	if _strip != null:
-		_strip.visible = on
+	if _readout != null:
+		_readout.visible = on
 	_target = null
 	if on:
 		if _player != null and _player.has_method("stow_mining_tool"):
@@ -130,13 +123,13 @@ func _update_target() -> void:
 		_say()
 
 
-## The strip: the shape, the speed, and the energy it makes on the aimed vehicle (or a 1.4 t truck).
+## Under the crosshair: the shape, the speed, and the energy it makes on the aimed vehicle (or a 1.4 t
+## truck).
 func _say() -> void:
-	if _strip == null:
+	if _readout == null:
 		return
 	var mass := _target.mass if _target != null else 1425.0
-	_strip.text = tr("%%CHARPY_HAMMER_STRIP") % [tr(str(CharpyHammer.SHAPES[shape].label)), kmh,
-			roundi(CharpyHammer.energy_j(shape, kmh, mass) / 1000.0)]
+	_readout.show_blow(shape, kmh, roundi(CharpyHammer.energy_j(shape, kmh, mass) / 1000.0), _target != null)
 
 
 ## Orange beam; white when it is on a vehicle the click would hit.

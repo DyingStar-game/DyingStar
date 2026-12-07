@@ -33,6 +33,21 @@ func test_the_wheel_steps_the_speed_and_cycles_the_shapes() -> void:
 	assert_eq(CharpyHammer.next_shape("pole", -1), CharpyHammer.SHAPES.keys().back())
 
 
+func test_the_readout_under_the_crosshair_shows_the_blow() -> void:
+	var readout := CharpyHammerReadout.new()
+	add_child_autofree(readout)
+	for shape: String in CharpyHammer.SHAPES:
+		readout.show_blow(shape, 50, 137, true)
+		await wait_process_frames(1)  # each icon drawn once
+	assert_string_contains(readout._speed.text, "50")
+	assert_string_contains(readout._line.text, "137")
+	assert_eq(readout.modulate.a, 1.0, "on a vehicle: bright")
+	readout.show_blow("pole", 20, 10, false)
+	assert_lt(readout.modulate.a, 1.0, "on nothing: faded")
+	assert_eq(CharpyHammerReadout.heat_colour(20), Color.WHITE)
+	assert_ne(CharpyHammerReadout.heat_colour(60), CharpyHammerReadout.heat_colour(120), "yellow, then red")
+
+
 func test_a_blow_has_what_the_vehicle_reads() -> void:
 	var truck := _truck()
 	var impact := CharpyHammer.impact_of(truck, "bumper", 50.0, Vector3(0, 1, -2), Vector3(0, 0, -1),
