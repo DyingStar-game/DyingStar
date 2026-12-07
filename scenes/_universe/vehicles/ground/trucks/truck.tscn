@@ -30,6 +30,20 @@
 [ext_resource type="AudioStream" uid="uid://lia20p6b58f5" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_4.ogg" id="95_susp4"]
 [ext_resource type="AudioStream" uid="uid://cj1ycuex1o141" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_5.ogg" id="95_susp5"]
 [ext_resource type="AudioStream" uid="uid://b3dk26hsgxwg6" path="res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_6.ogg" id="95_susp6"]
+[ext_resource type="AudioStream" uid="uid://r5hybhleskw3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-01.ogg" id="96_impact01"]
+[ext_resource type="AudioStream" uid="uid://ddxxs0q7ayuhh" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-02.ogg" id="96_impact02"]
+[ext_resource type="AudioStream" uid="uid://s6dxp00g35s3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-03.ogg" id="96_impact03"]
+[ext_resource type="AudioStream" uid="uid://bw2s2b5r4om0f" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-04.ogg" id="96_impact04"]
+[ext_resource type="AudioStream" uid="uid://bq5y47nimvl20" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-05.ogg" id="96_impact05"]
+[ext_resource type="AudioStream" uid="uid://dyqybn03hs42d" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-06.ogg" id="96_impact06"]
+[ext_resource type="AudioStream" uid="uid://drq4b2giv5nde" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-07.ogg" id="96_impact07"]
+[ext_resource type="AudioStream" uid="uid://dcouja17sexmj" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-08.ogg" id="96_impact08"]
+[ext_resource type="AudioStream" uid="uid://dsmirsd66xajv" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-09.ogg" id="96_impact09"]
+[ext_resource type="AudioStream" uid="uid://5vt3f41kyix3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-10.ogg" id="96_impact10"]
+[ext_resource type="AudioStream" uid="uid://dkbpls6rfh2nr" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-11.ogg" id="96_impact11"]
+[ext_resource type="AudioStream" uid="uid://d37tkgl5h83" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-12.ogg" id="96_impact12"]
+[ext_resource type="AudioStream" uid="uid://caaei43kobc1b" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-13.ogg" id="96_impact13"]
+[ext_resource type="AudioStream" uid="uid://u4mbmdjfottg" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-14.ogg" id="96_impact14"]
 [ext_resource type="Texture2D" uid="uid://dk46g0v1qyija" path="res://assets/textures/map_markers/truck.png" id="mm_icon"]
 [ext_resource type="Script" uid="uid://eaonkg3hk6kk" path="res://scenes/common/map_marker.gd" id="mm_script"]
 
@@ -108,6 +122,7 @@ sfx_wheel_roll_kmh = 5.0
 sfx_suspension_shocks = Array[AudioStream]([ExtResource("95_susp1"), ExtResource("95_susp4"), ExtResource("95_susp5"), ExtResource("95_susp3"), ExtResource("95_susp6")])
 sfx_suspension_soft_db = 11.0
 sfx_suspension_pitch_jitter = 0.1
+sfx_impacts = Array[AudioStream]([ExtResource("96_impact01"), ExtResource("96_impact02"), ExtResource("96_impact03"), ExtResource("96_impact04"), ExtResource("96_impact05"), ExtResource("96_impact06"), ExtResource("96_impact07"), ExtResource("96_impact08"), ExtResource("96_impact09"), ExtResource("96_impact10"), ExtResource("96_impact11"), ExtResource("96_impact12"), ExtResource("96_impact13"), ExtResource("96_impact14")])
 
 [node name="Model" parent="." unique_id=327486982 groups=["vehicle_model"] instance=ExtResource("7_d2vf6")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.10000000000582077, 0.4349999999976717, -0.5050000000046566)
