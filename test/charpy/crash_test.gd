@@ -218,7 +218,7 @@ func _cost(n: int, mode: String) -> void:
 			var t0 := Time.get_ticks_usec()
 			var rows: PackedFloat64Array = native.call("Gather", get_physics_process_delta_time(), gate, 4.0 / 3.6)
 			native_us += Time.get_ticks_usec() - t0
-			native_rows += rows.size() / 6
+			native_rows += rows.size() / CharpyContacts.ROW
 		var now := Time.get_ticks_usec()
 		if tick >= COST_WARMUP_TICKS:
 			samples.append(float(now - last) / 1000.0)
@@ -264,9 +264,22 @@ func _say_stance(truck: RigidBody3D) -> void:
 	var wheels := PackedStringArray()
 	for w in truck.find_children("*", "VehicleWheel3D", true, false):
 		var wheel := w as VehicleWheel3D
-		wheels.append("%s %s rest %.2f r %.2f y %.2f" % [wheel.name, "on" if wheel.is_in_contact() else "OFF",
-				wheel.wheel_rest_length, wheel.wheel_radius, wheel.position.y])
-	_say("  stance: origin %.3f m above the floor, %s" % [_set.to_local(truck.global_position).y, ", ".join(wheels)])
+		var mount: Transform3D = wheel.get_meta(&"wheel_mount", wheel.transform)
+		var low := INF
+		for m in wheel.find_children("*", "MeshInstance3D", true, false):
+			var mi := m as MeshInstance3D
+			var box := mi.global_transform * mi.get_aabb()
+			low = minf(low, _set.to_local(box.position).y)
+		wheels.append("mesh bottom %.3f" % low)
+		wheels.append("%s %s rest %.2f r %.2f travel %.2f mount %.3f centre %.3f contact %.3f" % [wheel.name,
+				"on" if wheel.is_in_contact() else "OFF", wheel.wheel_rest_length, wheel.wheel_radius,
+				wheel.suspension_travel, _set.to_local(truck.to_global(mount.origin)).y,
+				_set.to_local(wheel.global_position).y,
+				_set.to_local(wheel.get_contact_point()).y])
+	var bounds := _extent(truck)
+	_say("  stance: origin %.3f m above the floor, collision bottom %.3f, %s" % [
+			_set.to_local(truck.global_position).y, _set.to_local(truck.to_global(bounds.position)).y,
+			", ".join(wheels)])
 
 
 func _new_set() -> void:

@@ -698,6 +698,27 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## Shortest time (s) between two knocks of the same wheel: on a washboard track the suspension works
 ## all the time, and a sound per ripple would be a rattle.
 @export_range(0.0, 2.0, 0.01) var suspension_shock_cooldown_secs: float = 0.25
+@export_subgroup("Impacts (Charpy)")
+## A blow the body takes: a wall, another vehicle, a rock (VehicleImpacts, measured by CharpyWatch). Played
+## where it hit. List the samples from the SOFTEST to the HARDEST: a light blow plays one from the start of
+## the list, a hard one from its end. Empty = no sound (the sparks still fly).
+@export var sfx_impacts: Array[AudioStream] = []
+## Loudness in decibels of the lightest blow that is heard at all.
+@export_range(-40.0, 12.0, 0.5) var sfx_impact_soft_db: float = -6.0
+## Loudness in decibels of a full-strength blow (see impact_full_energy_j).
+@export_range(-40.0, 12.0, 0.5) var sfx_impact_hard_db: float = 10.0
+## Reference distance (m) at which a blow has its nominal volume; past it, it starts fading.
+@export_range(0.5, 200.0, 0.5) var sfx_impact_falloff: float = 8.0
+## Distance (m) past which a blow is no longer audible at all (hard cut-off).
+@export_range(1.0, 500.0, 1.0) var sfx_impact_distance: float = 120.0
+## Energy (J) the body must lose in a blow for it to be heard: ~1 kJ is this truck nudging a wall at
+## 8 km/h (crash-test bench, test/charpy/). Below it, the blow is only a contact.
+@export_range(10.0, 100000.0, 10.0) var impact_min_energy_j: float = 1000.0
+## Energy (J) of a full-strength blow: loudest, hardest sample. ~130 kJ is this truck into a wall at
+## 50 km/h. The scale between the two is logarithmic, like hearing.
+@export_range(100.0, 10000000.0, 100.0) var impact_full_energy_j: float = 150000.0
+## Strength (0..1) from which a blow against something hard (metal, rock, another vehicle) throws sparks.
+@export_range(0.0, 1.0, 0.01) var impact_sparks_min_strength: float = 0.35
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -922,6 +943,16 @@ var shocks: VehicleSuspensionShocks:
 			_shocks.cooldown_s = suspension_shock_cooldown_secs
 		return _shocks
 var _shocks: VehicleSuspensionShocks = null
+## The blows the body takes: measured by the server (CharpyWatch), heard and seen by the clients.
+var impacts: VehicleImpacts:
+	get:
+		if _impacts == null:
+			_impacts = VehicleImpacts.new()
+			_impacts.min_energy_j = impact_min_energy_j
+			_impacts.full_energy_j = impact_full_energy_j
+		return _impacts
+var _impacts: VehicleImpacts = null
+var _impact_last_sample: int = -1  # client: index of the last blow sample played, never twice in a row
 var _shock_last_sample: int = -1  # client: index of the last knock sample played, never twice in a row
 ## The batteries fitted and what the motors draw on them (VehicleEnergy): one at a time, in bay order.
 ## A property like bays, for the same reason.
@@ -1043,6 +1074,7 @@ func _ready() -> void:
 		# hopped on the mine's lift going down (playtest 2026-11-12, the 2026-11-11 fix covered the reparent only).
 		PropNet.apply_ride_freeze_mode(self)
 	_spawned = true  # from now on, replicated engine / hand brake changes are real events → they sound
+	_charpy_watch(true)
 
 ## CLIENT, under Settings > Debug "movement": how many positions after a change of frame are still traced.
 var _frame_trace_left := 0
@@ -2204,6 +2236,46 @@ func _log_knock() -> void:
 		parts.append(what)
 	print("[Vehicle knock] %s: %.1f -> %.1f m/s (dv %.1f), touching: %s" % [name, before.length(), v.length(),
 			(v - before).length(), ", ".join(parts) if not parts.is_empty() else "nothing"])
+
+
+## Where the physics runs (the game server, or this vehicle off the network on a bench): have CharpyWatch
+## measure the blows the body takes ([param on]), or stop.
+func _charpy_watch(on: bool) -> void:
+	if Engine.is_editor_hint() or not is_inside_tree() or (_is_networked() and not GameOrchestrator.is_server()):
+		return
+	if on:
+		CharpyWatch.of(get_tree()).watch(self)
+	else:
+		CharpyWatch.of(get_tree()).unwatch(self)
+
+
+## SERVER (CharpyWatch): a blow the body took. Recorded for the clients (VehicleImpacts) when it is strong
+## enough to be heard; a vehicle off the network plays it itself.
+func charpy_impact(impact: Dictionary) -> void:
+	var local := to_local(impact.point as Vector3)
+	var kind := VehicleImpacts.kind_of(str(impact.kind))
+	var hit := impacts.record(float(impact.energy_j), local, kind)
+	if hit > 0.0 and not _is_networked():
+		_play_impact(hit, local, kind)
+
+
+## CLIENT: a blow of [param strength] (0..1) at [param local] (m, the vehicle's frame) against [param kind]
+## (VehicleImpacts.Kind): its sound, softest to hardest sample, and sparks when it is hard and against
+## something hard.
+func _play_impact(strength: float, local: Vector3, kind: int) -> void:
+	if OS.has_feature("dedicated_server") or (_is_networked() and GameOrchestrator.is_server()):
+		return
+	if not _sfx_muted() and not sfx_impacts.is_empty():
+		var index: int = VehicleSuspensionShocks.pick_sample(strength, sfx_impacts.size(), _impact_last_sample, randf())
+		_impact_last_sample = index
+		Sfx3D.play_pitched(self, sfx_impacts[index], lerpf(sfx_impact_soft_db, sfx_impact_hard_db, strength),
+				sfx_impact_falloff, sfx_impact_distance, sfx_suspension_attenuation, randf_range(0.95, 1.05), local)
+	if strength >= impact_sparks_min_strength and kind != VehicleImpacts.Kind.RIGID:
+		var sparks := MachineSparks.new()
+		add_child(sparks)
+		sparks.position = local
+		sparks.set_running(true)
+		get_tree().create_timer(MachineSparks.LIFETIME_S).timeout.connect(sparks.queue_free)
 
 
 ## CLIENT: one suspension knock of [param strength] (0..1), heard where the suspension is: at the top
@@ -3377,7 +3449,7 @@ func _forget_sent() -> void:
 ## The state that replicates as parts of its own (VehicleNetPart): written by _replicate_transform,
 ## read back by client_channel_data_update and server_adopt_state.
 func _net_parts() -> Array[VehicleNetPart]:
-	return [odometer, limiter, cruise, shocks, screen_mode, chart_view, spawned_by]
+	return [odometer, limiter, cruise, shocks, impacts, screen_mode, chart_view, spawned_by]
 
 ## CLIENT: mirror the replicated bay table onto our own bays, so the HUD and the rev counter tell
 ## the truth about a truck someone else has been working on.
@@ -3492,6 +3564,8 @@ const WHEEL_MOUNT_META := &"wheel_mount"
 func _enter_tree() -> void:
 	server_reparenting = false
 	_restore_wheel_mounts()
+	if _spawned:
+		_charpy_watch(true)  # back from a reparent (a lift, the teleporter); the first time is _ready's
 
 
 ## Put every wheel back on its mount before the wheels enter the tree with us.
@@ -3514,6 +3588,7 @@ func _restore_wheel_mounts() -> void:
 func _exit_tree() -> void:
 	if Engine.is_editor_hint():
 		return
+	_charpy_watch(false)
 	if _dust != null:
 		_dust.release()  # its cloud lives in the parent's frame, not under us
 	if _is_networked() and GameOrchestrator.is_server() and _nav_parked:
@@ -3616,6 +3691,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 		_update_owner_plate()
 	for shot: Vector2i in shocks.take_heard():
 		_play_suspension_shock(shot.x, float(shot.y) / 100.0)
+	for blow: Dictionary in impacts.take_heard():
+		_play_impact(float(blow.strength), blow.position, int(blow.kind))
 	if data.has("position"):
 		var pos := Vector3(data["position"]["x"], data["position"]["y"], data["position"]["z"])
 		var rot := rotation
@@ -3915,6 +3992,7 @@ func server_adopt_state(data: Dictionary) -> void:
 	for part in _net_parts():
 		part.read(data)
 	shocks.take_heard()  # the sender's past knocks: its clients heard them, the server has no audio
+	impacts.take_heard()
 	if data.has("engine"):
 		set_engine(bool(data["engine"]))
 	if data.has("headlights"):

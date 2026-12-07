@@ -1,0 +1,219 @@
+class_name CharpyWatch
+extends Node
+## Charpy, layer 1 (measure): the one place where the blows bodies take are measured, where the physics
+## runs -- the game server, or a body off the network simulating itself on a bench.
+##
+## A body that should feel its blows calls watch(); every physics tick, CharpyContacts (C# when built)
+## reads the contacts of the bodies whose velocity jumped, and a contact closing faster than V0_MS opens
+## an IMPACT for that PAIR of bodies: whichever side sees it, a blow is measured once. It gathers the
+## next WINDOW_S, then its energy is what the pair really lost, sum of 1/2 * m * (v_before^2 - v_after^2)
+## over its moving bodies (an immovable one counts 0). On the crash-test bench that is the only measure
+## right in every case: against a wall the closing-speed formula agrees (-2 to +14 %), but a parked truck,
+## held by its hand brake, takes a blow almost like a wall and the formula's reduced mass halves it; and
+## Jolt's estimated impulse is off by up to +180 % (test/charpy/, R&D notes of 2026-12-07). A moving body
+## not watched (no velocity before the blow) falls back to the formula, CharpyImpact.energy_from_speed.
+##
+## The impact goes to the pair's watched body of lowest instance id, by its charpy_impact(impact) method
+## when it has one, and to impact_measured for whoever listens (a future injury module). Fields:
+## "energy_j", "closing_ms", "point" (global), "normal" (global, from the other body towards the
+## receiver), "shape" (the receiver's shape index: which col_* zone took it), "other" (Object),
+## "kind" ("static", "rigid" or "vehicle"), "bodies" (the pair), "measured" (false = the formula).
+
+## One measured impact, when its window closes.
+signal impact_measured(impact: Dictionary)
+
+## Closing speed (m/s) under which a contact is no blow: 4 km/h, the crush a car body springs back from.
+const V0_MS := 4.0 / 3.6
+## A body's contacts are read on a tick whose velocity jumped by this much (m/s, gravity taken out).
+const GATE_DV_MS := 0.5
+## How long (s) an impact gathers the ticks after its first.
+const WINDOW_S := 0.1
+## Contacts a watched body reports per tick: the crash-test bench peaked at 20 (a truck sandwiched
+## against a wall), and Godot keeps the deepest ones, not the most violent, past the limit.
+const MAX_CONTACTS := 32
+const META := &"charpy_watch"
+
+var _contacts: RefCounted = null  # CharpyContacts, or its C# twin behind CharpyContacts.NativeAdapter
+var _index_of: Dictionary = {}  # body instance id -> its index in _contacts
+var _body_at: Dictionary = {}  # index -> RigidBody3D
+var _open: Dictionary = {}  # pair key (_pair_key) -> impact
+var _clock: float = 0.0
+
+
+## The scene tree's watch, made (and added to the root) on first use.
+static func of(tree: SceneTree) -> CharpyWatch:
+	var root := tree.root
+	var found: Variant = root.get_meta(META) if root.has_meta(META) else null
+	if found is CharpyWatch and is_instance_valid(found):
+		return found
+	var made := CharpyWatch.new()
+	made.name = "CharpyWatch"
+	root.set_meta(META, made)
+	root.add_child.call_deferred(made)
+	return made
+
+
+func _init() -> void:
+	_contacts = CharpyContacts.make()
+
+
+## Watch [param body]'s blows: its contact reporting is turned on. Watching it twice changes nothing.
+func watch(body: RigidBody3D) -> void:
+	var id := body.get_instance_id()
+	if _index_of.has(id):
+		return
+	body.contact_monitor = true
+	body.max_contacts_reported = maxi(body.max_contacts_reported, MAX_CONTACTS)
+	var index: int = _contacts.call("watch", body.get_rid())
+	_index_of[id] = index
+	_body_at[index] = body
+
+
+## Stop watching [param body] (it leaves the tree, or the physics no longer runs here).
+func unwatch(body: RigidBody3D) -> void:
+	var id := body.get_instance_id()
+	if not _index_of.has(id):
+		return
+	var index: int = _index_of[id]
+	_contacts.call("unwatch", index)
+	_index_of.erase(id)
+	_body_at.erase(index)
+
+
+## Whether [param body] is watched.
+func is_watching(body: Object) -> bool:
+	return body != null and _index_of.has(body.get_instance_id())
+
+
+func _physics_process(delta: float) -> void:
+	_clock += delta
+	if _index_of.is_empty():
+		return
+	var rows: PackedFloat64Array = _contacts.call("gather", delta, GATE_DV_MS, V0_MS)
+	for r in range(0, rows.size(), CharpyContacts.ROW):
+		_take_row(int(rows[r]), int(rows[r + 1]), rows[r + 2])
+	_close_due()
+
+
+## A contact of watched body [param index] closing at [param closing] m/s: open its pair's impact, or
+## raise its peak.
+func _take_row(index: int, contact: int, closing: float) -> void:
+	var body: RigidBody3D = _body_at.get(index)
+	if body == null or not is_instance_valid(body):
+		return
+	var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+	if state == null or contact >= state.get_contact_count():
+		return
+	var other := state.get_contact_collider_object(contact)
+	var other_id := other.get_instance_id() if other != null else 0
+	var key := _pair_key(body.get_instance_id(), other_id)
+	var impact: Dictionary = _open.get(key, {})
+	if impact.is_empty():
+		impact = _open_impact(body, other)
+		_open[key] = impact
+	if closing <= impact.closing_ms:
+		return
+	impact.closing_ms = closing
+	impact.point = state.get_contact_local_position(contact)
+	impact.normal = state.get_contact_local_normal(contact)
+	impact.seen_by = body
+	impact.seen_shape = state.get_contact_local_shape(contact)
+
+
+## A new impact between [param body] and [param other]: who they are, and their velocities before it.
+func _open_impact(body: RigidBody3D, other: Object) -> Dictionary:
+	var bodies: Array = [body] if other == null else [body, other]
+	var before: Array[Vector3] = []
+	var measured := true
+	for b: Object in bodies:
+		if not _moves(b):
+			before.append(Vector3.ZERO)
+		elif is_watching(b):
+			before.append(_contacts.call("previous_velocity", _index_of[b.get_instance_id()]))
+		else:
+			before.append(Vector3.ZERO)
+			measured = false  # no velocity from before the blow: the formula will say
+	var kind := "static"
+	if other is VehicleBody3D:
+		kind = "vehicle"
+	elif _moves(other):
+		kind = "rigid"
+	return {"t": _clock, "until": _clock + WINDOW_S, "bodies": bodies, "before": before, "measured": measured,
+			"other": other, "kind": kind, "closing_ms": 0.0, "point": Vector3.ZERO, "normal": Vector3.ZERO,
+			"seen_by": body, "seen_shape": -1}
+
+
+## Finish the impacts whose window is over: energy, receiver, report.
+func _close_due() -> void:
+	for key: String in _open.keys():
+		var impact: Dictionary = _open[key]
+		if _clock < impact.until:
+			continue
+		_open.erase(key)
+		var bodies: Array = impact.bodies
+		var alive := true
+		for b: Variant in bodies:
+			alive = alive and is_instance_valid(b)
+		if not alive:
+			continue
+		impact.energy_j = _energy(impact)
+		var receiver := _receiver(bodies)
+		if receiver == null:
+			continue
+		impact.erase("until")
+		impact.erase("before")
+		# Seen from the receiver: its shape, and the normal pointing at it.
+		var flip: bool = impact.seen_by != receiver
+		impact.shape = -1 if flip else impact.seen_shape
+		if flip:
+			impact.normal = -(impact.normal as Vector3)
+			impact.other = impact.seen_by
+		impact.erase("seen_by")
+		impact.erase("seen_shape")
+		if OS.is_debug_build():
+			print("[Charpy] %s <- %s (%s): %.1f km/h, %.0f J%s, shape %d" % [receiver.name,
+					str(impact.other.name) if impact.other is Node else "?", impact.kind, impact.closing_ms * 3.6,
+					impact.energy_j, "" if impact.measured else " (formula)", impact.shape])
+		if receiver.has_method(&"charpy_impact"):
+			receiver.call(&"charpy_impact", impact)
+		impact_measured.emit(impact)
+
+
+## What the pair lost (J): measured from the velocities before and after, or the closing-speed formula.
+func _energy(impact: Dictionary) -> float:
+	var bodies: Array = impact.bodies
+	if impact.measured:
+		var lost := 0.0
+		for i in bodies.size():
+			var b: Object = bodies[i]
+			if not _moves(b):
+				continue
+			var after := (b as RigidBody3D).linear_velocity
+			lost += 0.5 * (b as RigidBody3D).mass * ((impact.before[i] as Vector3).length_squared()
+					- after.length_squared())
+		return maxf(lost, 0.0)
+	var inv := 0.0
+	for b: Object in bodies:
+		if _moves(b):
+			inv += 1.0 / maxf((b as RigidBody3D).mass, 0.001)
+	return CharpyImpact.energy_from_speed(CharpyImpact.pair_mass(inv, 0.0), impact.closing_ms, V0_MS)
+
+
+## The watched body of the pair with the lowest instance id (a blow is reported once).
+func _receiver(bodies: Array) -> RigidBody3D:
+	var best: RigidBody3D = null
+	for b: Object in bodies:
+		if is_watching(b) and (best == null or b.get_instance_id() < best.get_instance_id()):
+			best = b as RigidBody3D
+	return best
+
+
+## The key of the pair of instance ids [param a] and [param b], whatever their order (ids are 64-bit:
+## no Vector2i).
+static func _pair_key(a: int, b: int) -> String:
+	return "%d:%d" % [mini(a, b), maxi(a, b)]
+
+
+## Whether [param body] moves under the blow (a rigid body neither frozen nor asleep for good).
+static func _moves(body: Object) -> bool:
+	return body is RigidBody3D and not (body as RigidBody3D).freeze
