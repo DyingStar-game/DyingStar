@@ -117,6 +117,8 @@ const ADMIN_ENTRIES := {
 			"category": "%%SPAWN_WEATHER"},
 	"admin_spawn_dust_wall": {"label": "%%SPAWN_DUST_WALL", "action": "admin_spawn_dust_wall",
 			"category": "%%SPAWN_WEATHER"},
+	# The nearest vehicle as new (its Charpy damage cleared), until field and workshop repairs exist.
+	"admin_repair_vehicle": {"label": "%%SPAWN_REPAIR_VEHICLE", "action": "admin_repair_vehicle"},
 }
 ## The wheel's category of an admin entry that names none.
 const ADMIN_CATEGORY := "%%SPAWN_ADMIN"

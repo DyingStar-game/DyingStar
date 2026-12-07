@@ -247,6 +247,16 @@ func _cost(n: int, mode: String) -> void:
 ## One line per impact of the run, and the expected wall energy beside it.
 func _report_run(label: String, mass: float, released: bool) -> void:
 	_say("RUN %s (truck %.0f kg)%s: %d impact(s)" % [label, mass, "" if released else " NEVER RELEASED", _impacts.size()])
+	for truck in _set.find_children("*", "Vehicle", false, false):
+		var damage: VehicleDamage = truck.get("damage")
+		var zones := PackedStringArray()
+		for zone in damage.zones():
+			zones.append("%s %d %%" % [zone, roundi(damage.health(zone) * 100.0)])
+		var dents := PackedStringArray()
+		for dent in damage.dents():
+			dents.append("%s %.0f cm r %.0f cm" % [dent.zone, float(dent.depth) * 100.0, float(dent.radius) * 100.0])
+		_say("  damage %-8s zones: %s | dents: %s" % [truck.name, ", ".join(zones) if not zones.is_empty() else "none",
+				", ".join(dents) if not dents.is_empty() else "none"])
 	for rec in _impacts:
 		var impact: Dictionary = rec.impact
 		var v: float = impact.closing_ms
@@ -304,6 +314,8 @@ func _truck(label: String, z: float, y: float = 0.5) -> RigidBody3D:
 	truck.name = label
 	truck.position = Vector3(0.0, y, z)
 	_set.add_child(truck)
+	if DisplayServer.get_name() != "headless":
+		truck.call("_on_damage_debug_changed", true)  # the shots show the dents and the zones' health
 	var probe := CharpyProbe.new()
 	probe.name = "CharpyProbe"
 	truck.add_child(probe)

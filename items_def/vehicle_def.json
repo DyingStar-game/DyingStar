@@ -49,7 +49,8 @@
 				"mass",
 				"cargo_mass",
 				"suspension",
-				"odometer_km"
+				"odometer_km",
+				"damage"
 			]
 		},
 		{

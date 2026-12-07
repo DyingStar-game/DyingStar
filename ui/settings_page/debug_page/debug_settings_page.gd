@@ -6,6 +6,7 @@ extends Control
 const SWITCHES : Dictionary = {
 	"ShowDebug": &"show_debug",
 	"CargoDebug": &"cargo_debug",
+	"DamageDebug": &"damage_debug",
 	"CelestialGizmos": &"celestial_gizmos",
 	"SurfaceDebug": &"surface_debug",
 	"MusicDebug": &"music_debug",

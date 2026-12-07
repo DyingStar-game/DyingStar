@@ -76,7 +76,10 @@ const DEV_TOOL_OF_ACTION: Dictionary = {
 }
 ## Client actions only an admin may run (AdminRoles.grants_admin, on the realm roles Horizon verified in the
 ## player's token). Refused at the top of server_action_received, whatever the client shows or sends.
-const ADMIN_ACTIONS: Array[String] = ["admin_fill_shelves", "admin_village_alarm", "admin_spawn_dust_wall"]
+const ADMIN_ACTIONS: Array[String] = ["admin_fill_shelves", "admin_village_alarm", "admin_spawn_dust_wall",
+		"admin_repair_vehicle"]
+## How far (m) from a vehicle's origin an admin may stand to repair it.
+const _ADMIN_REPAIR_RANGE := 12.0
 ## How far (m) from a cargo depot's origin an admin may stand to fill its shelves.
 const _ADMIN_DEPOT_RANGE := 300.0
 ## Below the ground this close (m) to a village mine's dug air, a falling player is put back on the mine's floor
@@ -664,6 +667,9 @@ func server_action_received(data: Dictionary) -> void:
 		"admin_spawn_dust_wall":
 			# Admin: a dust wall called in upwind of the village we stand in, arriving in ForcedDustWall.LEAD_S.
 			_admin_spawn_dust_wall()
+		"admin_repair_vehicle":
+			# Admin: the nearest vehicle as new (Charpy damage cleared), until field and workshop repairs exist.
+			_admin_repair_vehicle()
 		"stock_ore":
 			# Dev spawn wheel (refused at the top while it is off): crates of crushed ore shelved in the depot
 			# we stand in, as if delivered.
@@ -1259,6 +1265,26 @@ func _admin_village_alarm() -> void:
 		return
 	village.server_alarm_drill()
 	print("[Admin] %s drills the storm alarm of %s" % [player.client_uuid, village.name])
+
+
+## Admin: the vehicle nearest the player (within _ADMIN_REPAIR_RANGE, in their world) as new: every zone
+## at full health, no dent (vehicle.server_repair, replicated and stored like any change of its state).
+func _admin_repair_vehicle() -> void:
+	var vehicle: Node3D = null
+	var best_d := _ADMIN_REPAIR_RANGE * _ADMIN_REPAIR_RANGE
+	for node in get_tree().get_nodes_in_group(&"vehicle"):
+		if not (node is Node3D) or not node.has_method("server_repair") \
+				or (node as Node3D).get_world_3d() != player.get_world_3d():
+			continue
+		var d: float = (node as Node3D).global_position.distance_squared_to(player.global_position)
+		if d < best_d:
+			best_d = d
+			vehicle = node
+	if vehicle == null:
+		print("[Admin] %s: no vehicle within %d m to repair" % [player.client_uuid, int(_ADMIN_REPAIR_RANGE)])
+		return
+	vehicle.server_repair()
+	print("[Admin] %s repaired %s" % [player.client_uuid, vehicle.name])
 
 
 ## Admin: a dust wall called in upwind of the village the player stands in (poi_villages.server_call_dust_wall),

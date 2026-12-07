@@ -13,11 +13,16 @@ extends Node
 ## Jolt's estimated impulse is off by up to +180 % (test/charpy/, R&D notes of 2026-12-07). A moving body
 ## not watched (no velocity before the blow) falls back to the formula, CharpyImpact.energy_from_speed.
 ##
-## The impact goes to the pair's watched body of lowest instance id, by its charpy_impact(impact) method
-## when it has one, and to impact_measured for whoever listens (a future injury module). Fields:
-## "energy_j", "closing_ms", "point" (global), "normal" (global, from the other body towards the
-## receiver), "shape" (the receiver's shape index: which col_* zone took it), "other" (Object),
-## "kind" ("static", "rigid" or "vehicle"), "bodies" (the pair), "measured" (false = the formula).
+## Each watched body of the pair gets the impact seen from its side, by its charpy_impact(impact) method
+## when it has one, and through impact_measured for whoever listens (a future injury module). The energy
+## is SHARED in inverse proportion to the bodies' stiffness (charpy_stiffness(), N, when they have one;
+## DEFAULT_STIFFNESS_N otherwise; infinite for what does not move): the softer takes more, two alike half
+## each, a wall nothing. Only one of them, the watched body of lowest instance id, is "audible" (plays the
+## sound of the blow, which is one blow). Fields: "energy_j" (what the pair lost), "share_j" (this body's
+## part), "audible", "closing_ms", "point" (global), "normal" (global, from the other body towards this
+## one), "shape" (this body's shape index: which col_* zone took it, -1 = unknown), "other" (Object or
+## null), "kind" ("static", "rigid" or "vehicle": what the other is), "bodies" (the pair), "measured"
+## (false = the formula).
 
 ## One measured impact, when its window closes.
 signal impact_measured(impact: Dictionary)
@@ -32,6 +37,8 @@ const WINDOW_S := 0.1
 ## against a wall), and Godot keeps the deepest ones, not the most violent, past the limit.
 const MAX_CONTACTS := 32
 const META := &"charpy_watch"
+## Stiffness (N) of a moving body that does not tell its own (charpy_stiffness): the truck's crush force.
+const DEFAULT_STIFFNESS_N := 260000.0
 
 var _contacts: RefCounted = null  # CharpyContacts, or its C# twin behind CharpyContacts.NativeAdapter
 var _index_of: Dictionary = {}  # body instance id -> its index in _contacts
@@ -111,13 +118,16 @@ func _take_row(index: int, contact: int, closing: float) -> void:
 	if impact.is_empty():
 		impact = _open_impact(body, other)
 		_open[key] = impact
+	# Each side's own shape where it closed fastest: the receiver's zone, whichever side saw the peak.
+	var seen: Array = impact.shapes.get(body.get_instance_id(), [-INF, -1])
+	if closing > float(seen[0]):
+		impact.shapes[body.get_instance_id()] = [closing, state.get_contact_local_shape(contact)]
 	if closing <= impact.closing_ms:
 		return
 	impact.closing_ms = closing
 	impact.point = state.get_contact_local_position(contact)
 	impact.normal = state.get_contact_local_normal(contact)
 	impact.seen_by = body
-	impact.seen_shape = state.get_contact_local_shape(contact)
 
 
 ## A new impact between [param body] and [param other]: who they are, and their velocities before it.
@@ -133,14 +143,9 @@ func _open_impact(body: RigidBody3D, other: Object) -> Dictionary:
 		else:
 			before.append(Vector3.ZERO)
 			measured = false  # no velocity from before the blow: the formula will say
-	var kind := "static"
-	if other is VehicleBody3D:
-		kind = "vehicle"
-	elif _moves(other):
-		kind = "rigid"
 	return {"t": _clock, "until": _clock + WINDOW_S, "bodies": bodies, "before": before, "measured": measured,
-			"other": other, "kind": kind, "closing_ms": 0.0, "point": Vector3.ZERO, "normal": Vector3.ZERO,
-			"seen_by": body, "seen_shape": -1}
+			"other": other, "kind": _kind_of(other), "closing_ms": 0.0, "point": Vector3.ZERO, "normal": Vector3.ZERO,
+			"seen_by": body, "shapes": {}}
 
 
 ## Finish the impacts whose window is over: energy, receiver, report.
@@ -156,27 +161,49 @@ func _close_due() -> void:
 			alive = alive and is_instance_valid(b)
 		if not alive:
 			continue
-		impact.energy_j = _energy(impact)
-		var receiver := _receiver(bodies)
-		if receiver == null:
+		var energy := _energy(impact)
+		var audible := _receiver(bodies)
+		if audible == null:
 			continue
-		impact.erase("until")
-		impact.erase("before")
-		# Seen from the receiver: its shape, and the normal pointing at it.
-		var flip: bool = impact.seen_by != receiver
-		impact.shape = -1 if flip else impact.seen_shape
-		if flip:
-			impact.normal = -(impact.normal as Vector3)
-			impact.other = impact.seen_by
-		impact.erase("seen_by")
-		impact.erase("seen_shape")
-		if OS.is_debug_build():
-			print("[Charpy] %s <- %s (%s): %.1f km/h, %.0f J%s, shape %d" % [receiver.name,
-					str(impact.other.name) if impact.other is Node else "?", impact.kind, impact.closing_ms * 3.6,
-					impact.energy_j, "" if impact.measured else " (formula)", impact.shape])
-		if receiver.has_method(&"charpy_impact"):
-			receiver.call(&"charpy_impact", impact)
-		impact_measured.emit(impact)
+		var softness := 0.0  # sum of 1 / stiffness over the pair
+		for b: Object in bodies:
+			softness += 1.0 / _stiffness(b)
+		for b: Object in bodies:
+			if is_watching(b):
+				var share := energy * (1.0 / _stiffness(b)) / softness if softness > 0.0 else 0.0
+				_deliver(impact, b as RigidBody3D, energy, share, b == audible)
+
+
+## Hand [param body] the impact seen from its side, with its [param share] (J) of [param energy].
+func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float, audible: bool) -> void:
+	var bodies: Array = impact.bodies
+	var other: Object = null
+	for b: Object in bodies:
+		if b != body:
+			other = b
+	var normal: Vector3 = impact.normal
+	var seen: RigidBody3D = impact.seen_by
+	var out := {"energy_j": energy, "share_j": share, "audible": audible, "closing_ms": impact.closing_ms,
+			"point": impact.point, "normal": normal if seen == body else -normal,
+			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
+			"other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t}
+	if OS.is_debug_build():
+		print("[Charpy] %s <- %s (%s): %.1f km/h, %.0f J, its share %.0f J%s, shape %d%s" % [body.name,
+				str(other.name) if other is Node else "?", out.kind, out.closing_ms * 3.6, energy, share,
+				"" if out.measured else " (formula)", out.shape, " (sound)" if audible else ""])
+	if body.has_method(&"charpy_impact"):
+		body.call(&"charpy_impact", out)
+	impact_measured.emit(out)
+
+
+## How stiff [param body] is (N): its own charpy_stiffness() when it has one, infinite when it does not
+## move (a wall, the ground: it takes no share), DEFAULT_STIFFNESS_N otherwise.
+static func _stiffness(body: Object) -> float:
+	if body == null or not _moves(body):
+		return INF
+	if body.has_method(&"charpy_stiffness"):
+		return maxf(float(body.call(&"charpy_stiffness")), 1.0)
+	return DEFAULT_STIFFNESS_N
 
 
 ## What the pair lost (J): measured from the velocities before and after, or the closing-speed formula.
@@ -199,7 +226,7 @@ func _energy(impact: Dictionary) -> float:
 	return CharpyImpact.energy_from_speed(CharpyImpact.pair_mass(inv, 0.0), impact.closing_ms, V0_MS)
 
 
-## The watched body of the pair with the lowest instance id (a blow is reported once).
+## The watched body of the pair with the lowest instance id: the one that plays the blow's sound.
 func _receiver(bodies: Array) -> RigidBody3D:
 	var best: RigidBody3D = null
 	for b: Object in bodies:
@@ -212,6 +239,15 @@ func _receiver(bodies: Array) -> RigidBody3D:
 ## no Vector2i).
 static func _pair_key(a: int, b: int) -> String:
 	return "%d:%d" % [mini(a, b), maxi(a, b)]
+
+
+## What [param other] is to the body it hit: "vehicle", "rigid" (anything else that moves) or "static".
+static func _kind_of(other: Object) -> String:
+	if other is VehicleBody3D:
+		return "vehicle"
+	if _moves(other):
+		return "rigid"
+	return "static"
 
 
 ## Whether [param body] moves under the blow (a rigid body neither frozen nor asleep for good).

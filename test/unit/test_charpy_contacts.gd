@@ -54,6 +54,8 @@ func test_a_box_into_a_wall_is_one_impact_with_its_energy() -> void:
 	var impact: Dictionary = got[0]
 	var ke := 0.5 * MASS * SPEED * SPEED
 	assert_eq(impact.kind, "static")
+	assert_true(impact.audible)
+	assert_almost_eq(float(impact.share_j), float(impact.energy_j), 1e-6, "a wall takes no share: the box all of it")
 	assert_true(impact.measured, "a watched body: velocities from before the blow")
 	assert_between(float(impact.energy_j), 0.5 * ke, 1.05 * ke, "what the box lost, at most its energy")
 	assert_almost_eq(float(impact.closing_ms), SPEED, 0.5)
@@ -68,14 +70,20 @@ func test_two_watched_boxes_meeting_are_one_impact() -> void:
 	(w[0] as CharpyWatch).watch(b)
 	await wait_physics_frames(40)
 	var got: Array = w[1]
-	assert_eq(got.size(), 1, "both see the contact, the pair is measured once")
-	if got.is_empty():
+	assert_eq(got.size(), 2, "the pair is measured once, and each body gets it from its side")
+	if got.size() != 2:
 		return
-	var impact: Dictionary = got[0]
-	assert_eq(impact.kind, "rigid")
 	var first: RigidBody3D = a if a.get_instance_id() < b.get_instance_id() else b
-	assert_eq((impact.bodies as Array).has(first), true)
-	assert_between(float(impact.energy_j), 0.0, 2.05 * 0.5 * MASS * SPEED * SPEED)
+	var audible := got.filter(func(i: Dictionary) -> bool: return i.audible)
+	assert_eq(audible.size(), 1, "one blow, one sound")
+	assert_eq(audible[0].get("other") != first, true, "the sound is the lowest id's: its other is not itself")
+	var energy: float = got[0].energy_j
+	assert_eq(got[1].energy_j, energy, "the same blow")
+	assert_between(energy, 0.0, 2.05 * 0.5 * MASS * SPEED * SPEED)
+	for impact: Dictionary in got:
+		assert_eq(impact.kind, "rigid")
+		assert_almost_eq(float(impact.share_j), energy / 2.0, energy * 0.01, "two boxes alike: half each")
+	assert_almost_eq((got[0].normal as Vector3).dot(got[1].normal), -1.0, 0.01, "each normal points at its body")
 
 
 func test_a_box_brushing_slowly_is_no_impact() -> void:
