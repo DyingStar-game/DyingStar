@@ -1706,6 +1706,96 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "canyon_block_l_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_l_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_block_m_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_m_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_block_s_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_s_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_craquele_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_craquele_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_craquele_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_craquele_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_galets_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_galets_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_galets_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_galets_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "cargo_depot.glb",
 			"path": "res://assets/_universe/structures/industrial/cargo_depot.glb",
 			"author": "WarpZone",
