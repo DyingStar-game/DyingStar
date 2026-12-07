@@ -22,7 +22,10 @@ extends Node
 ## part), "audible", "closing_ms", "point" (global), "normal" (global, from the other body towards this
 ## one), "shape" (this body's shape index: which col_* zone took it, -1 = unknown), "other" (Object or
 ## null), "kind" ("static", "rigid" or "vehicle": what the other is), "bodies" (the pair), "measured"
-## (false = the formula).
+## (false = the formula), "patch" (how wide the contact was: {"major": m, "minor": m, "axis": global unit
+## vector of the major extent}, from the spread of the contact points across the normal: a pole touches
+## along a line, a wall over the whole face) and "slide" (global, m/s: the other body's velocity relative
+## to this one along the surface, before the blow: a scrape rather than a head-on hit).
 
 ## One measured impact, when its window closes.
 signal impact_measured(impact: Dictionary)
@@ -39,6 +42,8 @@ const MAX_CONTACTS := 32
 const META := &"charpy_watch"
 ## Stiffness (N) of a moving body that does not tell its own (charpy_stiffness): the truck's crush force.
 const DEFAULT_STIFFNESS_N := 260000.0
+## Contact points an impact keeps to measure how wide the contact was.
+const MAX_PATCH_POINTS := 32
 
 var _contacts: RefCounted = null  # CharpyContacts, or its C# twin behind CharpyContacts.NativeAdapter
 var _index_of: Dictionary = {}  # body instance id -> its index in _contacts
@@ -119,6 +124,10 @@ func _take_row(index: int, contact: int, closing: float) -> void:
 		impact = _open_impact(body, other)
 		_open[key] = impact
 	# Each side's own shape where it closed fastest: the receiver's zone, whichever side saw the peak.
+	var points: PackedVector3Array = impact.points
+	if points.size() < MAX_PATCH_POINTS:
+		points.append(state.get_contact_local_position(contact))  # global, despite the name
+		impact.points = points
 	var seen: Array = impact.shapes.get(body.get_instance_id(), [-INF, -1])
 	if closing > float(seen[0]):
 		impact.shapes[body.get_instance_id()] = [closing, state.get_contact_local_shape(contact)]
@@ -145,7 +154,7 @@ func _open_impact(body: RigidBody3D, other: Object) -> Dictionary:
 			measured = false  # no velocity from before the blow: the formula will say
 	return {"t": _clock, "until": _clock + WINDOW_S, "bodies": bodies, "before": before, "measured": measured,
 			"other": other, "kind": _kind_of(other), "closing_ms": 0.0, "point": Vector3.ZERO, "normal": Vector3.ZERO,
-			"seen_by": body, "shapes": {}}
+			"seen_by": body, "shapes": {}, "points": PackedVector3Array()}
 
 
 ## Finish the impacts whose window is over: energy, receiver, report.
@@ -186,7 +195,8 @@ func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float
 	var out := {"energy_j": energy, "share_j": share, "audible": audible, "closing_ms": impact.closing_ms,
 			"point": impact.point, "normal": normal if seen == body else -normal,
 			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
-			"other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t}
+			"other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t,
+			"patch": patch_of(impact.points, normal), "slide": _slide(impact, body, normal)}
 	if OS.is_debug_build():
 		print("[Charpy] %s <- %s (%s): %.1f km/h, %.0f J, its share %.0f J%s, shape %d%s" % [body.name,
 				str(other.name) if other is Node else "?", out.kind, out.closing_ms * 3.6, energy, share,
@@ -194,6 +204,50 @@ func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float
 	if body.has_method(&"charpy_impact"):
 		body.call(&"charpy_impact", out)
 	impact_measured.emit(out)
+
+
+## How wide a contact was, from its [param points] (global) across [param normal]: the longest span
+## between two of them ("major", along "axis") and the widest across it ("minor"); zeros for one point.
+static func patch_of(points: PackedVector3Array, normal: Vector3) -> Dictionary:
+	var n := normal.normalized() if normal.length_squared() > 1e-8 else Vector3.UP
+	var flat := PackedVector3Array()
+	for p in points:
+		flat.append(p - n * p.dot(n))
+	var major := 0.0
+	var axis := Vector3.ZERO
+	for i in flat.size():
+		for j in range(i + 1, flat.size()):
+			var span := flat[j] - flat[i]
+			if span.length() > major:
+				major = span.length()
+				axis = span / major
+	var minor := 0.0
+	if major > 0.0:
+		var across := n.cross(axis)
+		var low := INF
+		var high := -INF
+		for p in flat:
+			low = minf(low, p.dot(across))
+			high = maxf(high, p.dot(across))
+		minor = high - low
+	return {"major": major, "minor": minor, "axis": axis}
+
+
+## The other body's velocity relative to [param body] along the surface (across [param normal]), before
+## the blow (m/s, global).
+static func _slide(impact: Dictionary, body: Object, normal: Vector3) -> Vector3:
+	var bodies: Array = impact.bodies
+	var before: Array = impact.before
+	var mine := Vector3.ZERO
+	var theirs := Vector3.ZERO
+	for i in bodies.size():
+		if bodies[i] == body:
+			mine = before[i]
+		else:
+			theirs = before[i]
+	var relative := theirs - mine
+	var n := normal.normalized() if normal.length_squared() > 1e-8 else Vector3.ZERO
+	return relative - n * relative.dot(n)
 
 
 ## How stiff [param body] is (N): its own charpy_stiffness() when it has one, infinite when it does not

@@ -9,28 +9,51 @@ extends VehicleNetPart
 ## Replicated as STATE (a player coming into range sees the dents), unlike the blows themselves
 ## (VehicleImpacts, an event).
 ##
-## On the wire: {"v": 1, "parts": [zone names], "hp": [health 0..255 per part], "dents": [[part, x, y, z
-## (cm, vehicle frame), dx, dy, dz (direction the metal was pushed, x127), radius (cm), depth (mm)]...]}.
-## Integers quantised by the server: every client decodes the same dent.
+## On the wire: {"v": 2, "parts": [zone names], "hp": [health 0..255 per part], "dents": [[part, x, y, z
+## (cm, vehicle frame), dx, dy, dz (direction the metal was pushed, x127), radius (cm, across), depth (mm),
+## angle (degrees, 0..179: the dent's long axis around the push, from CharpyDents.base_axis), aspect (%:
+## its length over its width, 100 = round)]...]}. Integers quantised by the server: every client decodes
+## the same dent. Version 1 (no angle, no aspect: round dents) is still read.
 ##
-## A blow of E joules pushes the metal in by E / crush_force_n (the mean force the panel resists with while
-## it crumples), capped at max_dent_m, and takes E / zone_energy_j of the zone's health. With the defaults,
-## the truck into a wall at 50 km/h (~130 kJ, crash-test bench) crumples ~0.5 m and loses ~45 % of its cab;
-## at 8 km/h (~5 kJ) a 2 cm dent and 2 %.
+## A blow of E joules pushes the metal in by E / crush force, capped at max_dent_m, and takes E /
+## zone_energy_j of the zone's health. The crush force is crush_force_n for a contact REFERENCE_WIDTH_M
+## wide, scaled by how wide the contact really was (the geometric mean of its two extents): a pole,
+## touching along a narrow line, punches a deep narrow dent where a wall flattens a wide shallow one. The
+## dent is as wide as the contact plus the metal dragged around it (more for a deeper dent, more again
+## past the depth cap: a harder blow folds a wider piece of the body), and longer along the contact's long
+## axis, or along the slide when the blow scraped more than it hit. With the defaults, the truck's front
+## into a wall at 50 km/h (~130 kJ, crash-test bench) crumples ~0.5 m and loses ~45 % of its cab; at
+## 8 km/h (~5 kJ) a 2 cm dent and 2 %; at 100 km/h (~600 kJ) 0.5 m deep but much wider, and the cab is
+## gone.
 
 const KEY := "damage"
-const VERSION := 1
+const VERSION := 2
 ## Dents kept per vehicle: past it, the two closest of a part merge.
 const MAX_DENTS := 16
-## Numbers per dent on the wire.
-const DENT_SIZE := 9
+## Numbers per dent on the wire (version 1: 9).
+const DENT_SIZE := 11
+const DENT_SIZE_V1 := 9
 const FULL_HP := 255
 ## Widest dent (cm), merged ones included.
-const MAX_RADIUS_CM := 120
+const MAX_RADIUS_CM := 150
+## Contact width (m) at which a blow meets crush_force_n; the force scales with the real width, between
+## WIDTH_SCALE_MIN and WIDTH_SCALE_MAX times.
+const REFERENCE_WIDTH_M := 1.5
+const WIDTH_SCALE_MIN := 0.25
+const WIDTH_SCALE_MAX := 1.5
+## A dent's half-width (m) = half the contact's + MIN_RADIUS_M + SPREAD_PER_DEPTH x its depth +
+## SPREAD_PAST_CAP x the crush the depth cap held back.
+const MIN_RADIUS_M := 0.2
+const SPREAD_PER_DEPTH := 0.4
+const SPREAD_PAST_CAP := 0.3
+## Longest dent, as its length over its width (%).
+const MAX_ASPECT_PCT := 400
+## A blow whose slide is faster than this share of its closing speed is drawn as a scrape, along the slide.
+const SCRAPE_RATIO := 0.5
 
 ## Mean force (N) a panel resists with while it crumples: dent depth = energy / this.
 var crush_force_n: float = 260000.0
-## Deepest dent (m), however hard the blow.
+## Deepest dent (m), however hard the blow (a harder one widens it).
 var max_dent_m: float = 0.5
 ## Energy (J) that takes a zone from full health to none.
 var zone_energy_j: float = 300000.0
@@ -48,8 +71,11 @@ var _sent: Variant = null
 
 
 ## SERVER: a blow of [param energy_j] J on [param zone] at [param local] (m, vehicle frame), the metal
-## pushed along [param push] (vehicle frame, towards the inside). Returns the dent depth (m), 0 = none.
-func hit(zone: String, energy_j: float, local: Vector3, push: Vector3) -> float:
+## pushed along [param push] (vehicle frame, towards the inside). [param contact], all in the vehicle frame
+## and optional: "major" / "minor" (m, the contact's extents), "axis" (unit vector along major), "slide"
+## (m/s, the other body's velocity along the surface) and "closing_ms" (as CharpyWatch measures them).
+## Without them the blow meets crush_force_n and leaves a round dent. Returns the dent depth (m), 0 = none.
+func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: Dictionary = {}) -> float:
 	if energy_j <= 0.0:
 		return 0.0
 	var part := _part_index(zone)
@@ -57,12 +83,26 @@ func hit(zone: String, energy_j: float, local: Vector3, push: Vector3) -> float:
 	_hp[part] = maxi(_hp[part] - maxi(loss, 1), 0)
 	_touched = true
 	changes += 1
-	var depth := minf(energy_j / maxf(crush_force_n, 1.0), max_dent_m)
+	var major := float(contact.get("major", 0.0))
+	var minor := float(contact.get("minor", 0.0))
+	var width := sqrt(maxf(major, 0.05) * maxf(minor, 0.05)) if contact.has("major") else REFERENCE_WIDTH_M
+	var force := crush_force_n * clampf(width / REFERENCE_WIDTH_M, WIDTH_SCALE_MIN, WIDTH_SCALE_MAX)
+	var crush := energy_j / maxf(force, 1.0)
+	var depth := minf(crush, max_dent_m)
 	if depth < min_dent_m:
 		return 0.0
-	var radius := clampf(0.2 + 1.5 * depth, 0.2, 0.9)
+	var spread := MIN_RADIUS_M + SPREAD_PER_DEPTH * depth + SPREAD_PAST_CAP * (crush - depth)
+	var max_r := MAX_RADIUS_CM / 100.0
+	var across := minf(0.5 * minor + spread, max_r)
+	var along := minf(maxf(0.5 * major + spread, across), max_r * MAX_ASPECT_PCT / 100.0)
+	var axis: Vector3 = contact.get("axis", Vector3.ZERO)
+	var slide: Vector3 = contact.get("slide", Vector3.ZERO)
+	var closing := maxf(float(contact.get("closing_ms", 0.0)), 0.1)
+	if slide.length() > SCRAPE_RATIO * closing:  # it scraped along more than it hit: drawn along the slide
+		axis = slide.normalized()
+		along = minf(maxf(along, across * (1.0 + slide.length() / closing)), across * MAX_ASPECT_PCT / 100.0)
 	var dir := push.normalized() if push.length_squared() > 1e-8 else Vector3.ZERO
-	var dent := _quantise(part, local, dir, radius, depth)
+	var dent := _quantise(part, local, dir, across, depth, axis, along / across)
 	var near := _dent_within(dent, 0.5)
 	if near >= 0:
 		_dents[near] = _merge(_dents[near], dent)
@@ -102,10 +142,13 @@ func is_damaged() -> bool:
 func dents() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for d in _dents:
+		var push := Vector3(d[4], d[5], d[6]) / 127.0
+		var base := CharpyDents.base_axis(push)
+		var angle := deg_to_rad(d[9])
 		out.append({"zone": _parts[d[0]] if d[0] < _parts.size() else "",
-				"position": Vector3(d[1], d[2], d[3]) / 100.0,
-				"push": Vector3(d[4], d[5], d[6]) / 127.0,
-				"radius": d[7] / 100.0, "depth": d[8] / 1000.0})
+				"position": Vector3(d[1], d[2], d[3]) / 100.0, "push": push,
+				"radius": d[7] / 100.0, "depth": d[8] / 1000.0,
+				"axis": base[0] * cos(angle) + base[1] * sin(angle), "aspect": d[10] / 100.0})
 	return out
 
 
@@ -130,9 +173,11 @@ func read(data: Dictionary) -> void:
 	if not data.has(KEY) or not (data[KEY] is Dictionary):
 		return
 	var value: Dictionary = data[KEY]
-	if int(value.get("v", 0)) != VERSION or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
+	var version := int(value.get("v", 0))
+	if version not in [1, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
 			or not (value.get("dents") is Array) or (value.parts as Array).size() != (value.hp as Array).size():
 		return
+	var size := DENT_SIZE if version == VERSION else DENT_SIZE_V1
 	var parts := PackedStringArray()
 	var hp := PackedInt32Array()
 	for i in (value.parts as Array).size():
@@ -140,11 +185,13 @@ func read(data: Dictionary) -> void:
 		hp.append(clampi(int(value.hp[i]), 0, FULL_HP))  # ints come back as floats from the JSON
 	var dents_in: Array[PackedInt32Array] = []
 	for raw: Variant in value.dents:
-		if not (raw is Array) or (raw as Array).size() != DENT_SIZE or int(raw[0]) >= parts.size():
+		if not (raw is Array) or (raw as Array).size() != size or int(raw[0]) >= parts.size():
 			continue
 		var d := PackedInt32Array()
 		for n: Variant in raw:
 			d.append(int(n))
+		if size == DENT_SIZE_V1:
+			d.append_array(PackedInt32Array([0, 100]))  # a version-1 dent: round
 		dents_in.append(d)
 	if _touched and parts == _parts and hp == _hp and dents_in == _dents:
 		return
@@ -172,10 +219,17 @@ func _part_index(zone: String) -> int:
 	return i
 
 
-static func _quantise(part: int, local: Vector3, dir: Vector3, radius: float, depth: float) -> PackedInt32Array:
-	return PackedInt32Array([part, roundi(local.x * 100.0), roundi(local.y * 100.0), roundi(local.z * 100.0),
+## One dent as integers. Its long [param axis] is written as an angle around the QUANTISED push, from
+## CharpyDents.base_axis of it: the clients decode it from the same integers.
+static func _quantise(part: int, local: Vector3, dir: Vector3, radius: float, depth: float,
+		axis: Vector3 = Vector3.ZERO, aspect: float = 1.0) -> PackedInt32Array:
+	var d := PackedInt32Array([part, roundi(local.x * 100.0), roundi(local.y * 100.0), roundi(local.z * 100.0),
 			roundi(dir.x * 127.0), roundi(dir.y * 127.0), roundi(dir.z * 127.0), roundi(radius * 100.0),
-			roundi(depth * 1000.0)])
+			roundi(depth * 1000.0), 0, clampi(roundi(aspect * 100.0), 100, MAX_ASPECT_PCT)])
+	var base := CharpyDents.base_axis(Vector3(d[4], d[5], d[6]) / 127.0)
+	if axis.length_squared() > 1e-8 and d[10] > 100:
+		d[9] = posmod(roundi(rad_to_deg(atan2(axis.dot(base[1]), axis.dot(base[0])))), 180)
+	return d
 
 
 ## Index of a dent of the same part whose centre is within [param share] of its radius from [param dent]'s
@@ -205,7 +259,7 @@ func _merge_closest() -> void:
 
 
 ## One dent from [param a] and [param b]: centre and direction weighted by depth, deeper than either (up
-## to max_dent_m), wide enough to cover both (up to MAX_RADIUS_CM).
+## to max_dent_m), wide enough to cover both (up to MAX_RADIUS_CM), shaped like the deeper one.
 func _merge(a: PackedInt32Array, b: PackedInt32Array) -> PackedInt32Array:
 	var wa := float(maxi(a[8], 1))
 	var wb := float(maxi(b[8], 1))
@@ -218,6 +272,9 @@ func _merge(a: PackedInt32Array, b: PackedInt32Array) -> PackedInt32Array:
 	out[6] = roundi(dir.z)
 	out[7] = mini(maxi(maxi(a[7], b[7]), roundi(_gap_cm(a, b) * 0.5) + mini(a[7], b[7])), MAX_RADIUS_CM)
 	out[8] = mini(maxi(a[8], b[8]) + roundi(mini(a[8], b[8]) * 0.5), roundi(max_dent_m * 1000.0))
+	if b[8] > a[8]:
+		out[9] = b[9]
+		out[10] = b[10]
 	return out
 
 

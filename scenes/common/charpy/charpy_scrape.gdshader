@@ -1,15 +1,22 @@
 // Charpy, layer 4 (look): paint scraped off a dented metal surface. A second pass (next_pass) drawn over
-// the surface's own material, transparent everywhere but where the paint came off: at the centre of a dent
-// (the metal that was hit) and at its rim (where it stretched and the paint cracked). Bare steel there,
-// ringed by a dark band of primer, with ragged edges and streaks from a noise.
+// the surface's own material, transparent everywhere but where the paint came off.
+// - Where the metal was hit: the dent's middle loses its paint in streaks along the dent's long axis (the
+//   contact's long side, or the way it scraped), ragged by a noise.
+// - Where it folded: only a few flakes on the dent's edge, never a whole ring.
+// Bare steel there, edged with a dark band of primer. Deeper dents scrape more. The outline is the dent's
+// own (ellipse and waves, the same formula as CharpyDents.displace), so the scrape follows the dent.
 // The dents come from CharpyDents (scenes/common/charpy/charpy_dents.gd), in the frame of the dented object.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
 
-// Per dent: centre (m, object frame) and radius (m) in w.
+// Per dent: centre (m, object frame) and radius across (m) in w.
 uniform vec4 dent_at[16];
 // Per dent: the way the metal was pushed (unit vector) and the dent's depth (m) in w.
 uniform vec4 dent_push[16];
+// Per dent: its long axis (unit vector across the push) and its aspect (length over width) in w.
+uniform vec4 dent_axis[16];
+// Per dent: the phases (rad) of its outline's waves.
+uniform vec4 dent_phase[16];
 uniform int dent_count = 0;
 // The mesh's vertices to the object frame.
 uniform mat4 mesh_to_frame;
@@ -21,6 +28,10 @@ uniform vec3 primer : source_color = vec3(0.16, 0.16, 0.15);
 uniform float full_depth = 0.06;
 // Overall amount of scraping: 0 none, 1 as designed, 2 twice as much.
 uniform float scrape_amount : hint_range(0.0, 2.0) = 1.0;
+// Share of the dent's edge that flakes (0 none, 1 a whole ring).
+uniform float edge_flakes : hint_range(0.0, 1.0) = 0.3;
+// How far the outline's waves move it, as CharpyDents.WARP.
+const float WARP = 0.22;
 
 varying vec3 v_frame;
 
@@ -54,19 +65,39 @@ void fragment() {
 		vec3 r = v_frame - dent_at[i].xyz;
 		vec3 push = dent_push[i].xyz;
 		float radius = max(dent_at[i].w, 0.01);
-		float along = dot(r, push);
-		float s = length(r - push * along) / radius;
-		if (s >= 1.15 || abs(along) >= 0.8 * radius) {
+		if (abs(dot(r, push)) >= 0.8 * radius) {
 			continue;
 		}
+		vec3 e = dent_axis[i].xyz;
+		vec3 f = cross(push, e);
+		float aspect = max(dent_axis[i].w, 1.0);
+		float u1 = dot(r, e) / (radius * aspect);
+		float u2 = dot(r, f) / radius;
+		float s0 = length(vec2(u1, u2));
+		if (s0 >= 1.0 + WARP) {
+			continue;
+		}
+		vec3 ph = dent_phase[i].xyz;
+		float theta = atan(u2, u1);
+		float wave = WARP * (0.5 * sin(3.0 * theta + ph.x) + 0.3 * sin(5.0 * theta + ph.y)
+				+ 0.2 * sin(7.0 * theta + ph.z));
+		float s = s0 / (1.0 + wave);
 		float severity = clamp(dent_push[i].w / full_depth, 0.0, 1.0);
-		float core = 1.0 - smoothstep(0.0, 0.5, s);
-		float rim = smoothstep(0.6, 0.85, s) * (1.0 - smoothstep(0.95, 1.12, s));
-		scrape = max(scrape, (core * 0.9 + rim * 0.75) * severity);
+		// The middle: streaks along the long axis (long along e, thin across it).
+		float streak = value_noise(vec3(dot(r, e) * 2.5, dot(r, f) * 40.0, ph.x * 3.0));
+		float core = (1.0 - smoothstep(0.15, 0.65, s)) * (0.45 + 0.75 * streak);
+		// The edge: a few flakes, where a coarse noise allows.
+		float band = smoothstep(0.7, 0.85, s) * (1.0 - smoothstep(0.95, 1.05, s));
+		float flake = smoothstep(1.0 - edge_flakes, 1.0 - edge_flakes + 0.08,
+				value_noise(r * 9.0 + ph * 2.0));
+		scrape = max(scrape, max(core, band * flake * 0.9) * severity);
 	}
-	// Streaks (long across, thin up the object) over a fine grain: ragged, scratched edges.
+	if (scrape <= 0.0) {
+		discard;
+	}
+	// A fine grain on top: ragged, scratched edges.
 	float grain = 0.6 * value_noise(v_frame * vec3(5.0, 38.0, 5.0)) + 0.4 * value_noise(v_frame * 70.0);
-	float chip = scrape * scrape_amount + (grain - 0.5) * 0.7;
+	float chip = scrape * scrape_amount + (grain - 0.5) * 0.6;
 	float metal = smoothstep(0.42, 0.5, chip);
 	float edge = smoothstep(0.3, 0.42, chip) * (1.0 - metal);
 	float alpha = max(metal, edge * 0.85);

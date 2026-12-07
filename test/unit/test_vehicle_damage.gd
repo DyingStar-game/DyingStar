@@ -2,6 +2,8 @@ extends GutTest
 ## VehicleDamage: what the blows did, kept as STATE -- zone health and at most 16 dents, written by the server,
 ## the same on every client, cleared by a repair.
 
+const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
+
 
 func _part() -> VehicleDamage:
 	var part := VehicleDamage.new()
@@ -36,7 +38,52 @@ func test_a_blow_dents_its_zone_and_takes_its_health() -> void:
 	assert_eq(dents[0].zone, "cab")
 	assert_almost_eq(dents[0].position as Vector3, Vector3(0.0, 1.2, -1.4), Vector3.ONE * 1e-6)
 	assert_almost_eq(dents[0].push as Vector3, Vector3(0, 0, 1), Vector3.ONE * 1e-6)
-	assert_almost_eq(float(dents[0].radius), 0.9, 1e-6, "0.2 + 1.5 * 0.5, capped at 0.9")
+	assert_almost_eq(float(dents[0].radius), 0.4, 1e-6, "no contact measured: 0.2 + 0.4 * 0.5")
+	assert_almost_eq(float(dents[0].aspect), 1.0, 1e-6, "and round")
+
+
+func test_a_harder_blow_widens_the_dent_past_the_depth_cap() -> void:
+	var part := _part()
+	var depth := part.hit("cab", 600000.0, Vector3(0.0, 1.2, -1.4), Vector3(0, 0, 1))
+	assert_almost_eq(depth, 0.5, 1e-6, "600 kJ / 260 kN = 2.3 m of crush: capped at 0.5 m deep")
+	var other := _part()
+	other.hit("cab", 250000.0, Vector3(0.0, 1.2, -1.4), Vector3(0, 0, 1))
+	assert_almost_eq(float(other.dents()[0].depth), 0.5, 1e-6, "250 kJ is as deep")
+	assert_lt(float(other.dents()[0].radius), float(part.dents()[0].radius) - 0.2,
+			"and narrower: the eye sees which blow was harder")
+
+
+func test_a_pole_punches_deep_and_narrow_a_wall_flattens_wide() -> void:
+	var pole := _part()
+	pole.hit("cab", 40000.0, Vector3(0.0, 1.2, -1.4), Vector3(0, 0, 1),
+			{"major": 1.2, "minor": 0.08, "axis": Vector3.UP, "closing_ms": 10.0})
+	var wall := _part()
+	wall.hit("cab", 40000.0, Vector3(0.0, 1.2, -1.4), Vector3(0, 0, 1),
+			{"major": 1.6, "minor": 1.2, "axis": Vector3.RIGHT, "closing_ms": 10.0})
+	var p: Dictionary = pole.dents()[0]
+	var w: Dictionary = wall.dents()[0]
+	assert_gt(float(p.depth), float(w.depth) * 2.0, "the same energy on a narrow line goes deeper")
+	assert_lt(float(p.radius), float(w.radius), "and narrower")
+	assert_gt(float(p.aspect), 1.5, "long like the pole")
+	assert_almost_eq(absf((p.axis as Vector3).dot(Vector3.UP)), 1.0, 0.02, "and along it")
+	assert_almost_eq(pole.health("cab"), wall.health("cab"), 1e-6, "the health only counts the energy")
+
+
+func test_a_scrape_is_drawn_along_its_slide() -> void:
+	var part := _part()
+	part.hit("bed_left", 20000.0, Vector3(-0.9, 0.8, 1.0), Vector3(1, 0, 0),
+			{"major": 0.3, "minor": 0.2, "axis": Vector3.UP, "slide": Vector3(0, 0, -8.0), "closing_ms": 2.0})
+	var d: Dictionary = part.dents()[0]
+	assert_gt(float(d.aspect), 2.0, "8 m/s along for 2 m/s in: long")
+	assert_almost_eq(absf((d.axis as Vector3).dot(Vector3.BACK)), 1.0, 0.02, "along the slide, not the contact")
+
+
+func test_a_version_one_value_is_still_read() -> void:
+	var client := _part()
+	client.read({VehicleDamage.KEY: {"v": 1, "parts": ["cab"], "hp": [200.0],
+			"dents": [[0.0, 10.0, 120.0, -140.0, 0.0, 0.0, 127.0, 40.0, 50.0]]}})
+	assert_eq(client.dents().size(), 1, "stored before the dents had a shape: still drawn")
+	assert_almost_eq(float(client.dents()[0].aspect), 1.0, 1e-6, "round")
 
 
 func test_a_light_blow_takes_health_but_leaves_no_dent() -> void:
@@ -137,7 +184,7 @@ func test_a_value_it_cannot_read_is_left_alone() -> void:
 	var part := _part()
 	part.hit("cab", 46000.0, Vector3.ZERO, Vector3.FORWARD)
 	var before := part.dents()
-	part.read({VehicleDamage.KEY: {"v": 2, "parts": [], "hp": [], "dents": []}})
+	part.read({VehicleDamage.KEY: {"v": 3, "parts": [], "hp": [], "dents": []}})
 	part.read({VehicleDamage.KEY: {"v": 1, "parts": ["cab"], "hp": [], "dents": []}})
 	part.read({VehicleDamage.KEY: "broken"})
 	assert_eq(part.dents(), before)
@@ -164,13 +211,34 @@ func test_the_key_is_whitelisted_by_horizon() -> void:
 
 
 func test_every_collision_zone_of_the_truck_is_named() -> void:
-	var truck := (load("res://scenes/_universe/vehicles/ground/trucks/truck.tscn") as PackedScene).instantiate() as Vehicle
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
 	add_child_autofree(truck)
 	await wait_physics_frames(2)
 	var zones: Array[String] = []
 	for i in truck._shape_count():
 		zones.append(truck.charpy_zone(i))
 	zones.sort()
-	assert_eq(zones, ["bed", "bed_left", "bed_rear", "bed_right", "cabin"] as Array[String],
-			"one zone per col_* piece of the model, named after it")
+	assert_eq(zones, ["bed", "bed_left", "bed_rear", "bed_right", "cabin", "front_l_door", "front_r_door",
+			"hatch_fl", "hatch_fr", "hatch_rl", "hatch_rr"] as Array[String],
+			"one zone per col_* piece of the model, named after it, and one per door")
 	assert_eq(truck.charpy_zone(-1), "body", "a blow whose shape is unknown still lands somewhere")
+
+
+func test_an_open_door_keeps_its_collision() -> void:
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
+	add_child_autofree(truck)
+	await wait_physics_frames(2)
+	var shape: CollisionShape3D = null
+	for child in truck.get_children():
+		if child is CollisionShape3D and str(child.get_meta(Vehicle.CHARPY_ZONE_META, "")) == "front_l_door":
+			shape = child
+	assert_not_null(shape, "the door has its own collision")
+	if shape == null:
+		return
+	var shut := shape.transform
+	truck.door_swing_secs = 0.0
+	truck.server_toggle_door("front_l_door")
+	assert_true(truck.is_door_open("front_l_door"))
+	assert_false(shape.transform.is_equal_approx(shut), "swung open with its door: what it meets stops")
+	truck.server_toggle_door("front_l_door")
+	assert_true(shape.transform.is_equal_approx(shut), "and back")

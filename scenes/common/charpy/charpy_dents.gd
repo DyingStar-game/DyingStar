@@ -4,10 +4,13 @@ extends RefCounted
 ## the dents as numbers (VehicleDamage), every client bends its copy of the meshes from them.
 ##
 ## A dent pushes the metal in along its push direction, deepest at its centre and fading to nothing at its
-## radius (a smooth bump, (1 - s^2)^2 of the distance s across the push), and fading too with the distance
-## ALONG the push, so a dent on the front of a cab never reaches its back wall. The lighting follows: each
-## vertex's normal and tangent are bent by the dent's slope (the exact gradient, not a recomputed average),
-## so a dent shows even where the light grazes it.
+## edge (a smooth bump, (1 - s^2)^2 of the distance s across the push), and fading too with the distance
+## ALONG the push, so a dent on the front of a cab never reaches its back wall. Its outline is an ellipse,
+## longer along its axis by its aspect (the contact's long side, or the way it scraped), made irregular
+## by a few waves around it whose phases come from the dent's position: no two dents alike, yet every
+## client draws the same one, and the scrape shader the same outline. The lighting follows: each vertex's
+## normal and tangent are bent by the dent's slope (the exact gradient, not a recomputed average), so a
+## dent shows even where the light grazes it.
 ##
 ## A mesh is copied the first time a dent reaches it (imported meshes are shared by every copy of the model)
 ## and rebuilt from its original vertices whenever the dents change: dents never pile up error. The copy
@@ -20,16 +23,21 @@ extends RefCounted
 ## at least one), so a blow never stalls a frame for every mesh of the vehicle at once.
 ##
 ## Dents are dictionaries as VehicleDamage.dents() gives them: {position (m), push (unit vector, the way the
-## metal moved), radius (m), depth (m)}, in the frame of the node given to the constructor.
+## metal moved), radius (m, across), depth (m), axis (unit vector across the push: the long side; optional),
+## aspect (length over width, 1 = round; optional)}, in the frame of the node given to the constructor.
 
 ## Most dents drawn (the scrape shader's array size; VehicleDamage keeps as many).
 const MAX_DENTS := 16
 ## Along the push, the dent is whole up to this share of its radius from the hit point, gone at AXIAL_END.
 const AXIAL_START := 0.3
 const AXIAL_END := 0.8
-## Paint scrapes on surfaces whose material is of these families (mat_<family>_<what>).
+## How far the outline's waves move it in and out, as a share of the dent's size.
+const WARP := 0.22
+## Paint scrapes on surfaces whose material is of these families (mat_<family>_<what>), and these crack.
 const SCRAPED_FAMILIES: Array[String] = ["metal"]
+const CRACKED_FAMILIES: Array[String] = ["glass"]
 const SCRAPE_SHADER := preload("res://scenes/common/charpy/charpy_scrape.gdshader")
+const CRACK_SHADER := preload("res://scenes/common/charpy/charpy_cracks.gdshader")
 ## Meta on a MeshInstance3D: what it was before any dent ({mesh, materials, arrays, aabb}).
 const ORIGINAL_META := &"charpy_original"
 
@@ -59,7 +67,9 @@ func set_targets(targets: Array[MeshInstance3D]) -> void:
 ## New dents: queues the meshes whose own dents changed (a new dent reaches them, or one that bent them
 ## went), so another blow elsewhere on the vehicle leaves them alone.
 func set_dents(dents: Array[Dictionary]) -> void:
-	_dents = dents.slice(0, MAX_DENTS)
+	_dents = []
+	for dent in dents.slice(0, MAX_DENTS):
+		_dents.append(shaped(dent))
 	_queue.clear()
 	cycle_stats = {"meshes": 0, "moved": 0, "usec": 0}
 	for mi in _targets:
@@ -101,6 +111,65 @@ func clear() -> void:
 # The dent itself: pure functions, in the dents' frame
 # ------------------------------------------------------------------------------
 
+## The two unit vectors across [param push] that a dent's axis angle is counted from: [e, f], f = push x e.
+## The server writes the angle from them and the clients read it back: same integers in, same axes out.
+static func base_axis(push: Vector3) -> Array[Vector3]:
+	var u := push.normalized() if push.length_squared() > 1e-8 else Vector3.BACK
+	var e := u.cross(Vector3.UP if absf(u.y) < 0.9 else Vector3.RIGHT).normalized()
+	return [e, u.cross(e)]
+
+
+## [param dent] with what drawing it needs: "e" (its long axis), "f" (across it), "aspect", "reach" (the
+## farthest any of its points is from its centre, across the push) and "phases" (of its outline's waves).
+static func shaped(dent: Dictionary) -> Dictionary:
+	if dent.has("e"):
+		return dent
+	var out := dent.duplicate()
+	var push: Vector3 = (dent.push as Vector3).normalized() if (dent.push as Vector3).length_squared() > 1e-8 \
+			else Vector3.BACK
+	var e: Vector3 = dent.get("axis", Vector3.ZERO)
+	e = e - push * e.dot(push)
+	e = e.normalized() if e.length_squared() > 1e-8 else base_axis(push)[0]
+	var aspect := maxf(float(dent.get("aspect", 1.0)), 1.0)
+	out.push = push
+	out.e = e
+	out.f = push.cross(e)
+	out.aspect = aspect
+	out.reach = float(dent.radius) * aspect * (1.0 + WARP)
+	var at: Vector3 = dent.position
+	out.phases = Vector3(_phase(at, 12.9898), _phase(at, 78.233), _phase(at, 37.719))
+	return out
+
+
+## A phase (rad) drawn from a dent's centre (to the centimetre, as the server sends it).
+static func _phase(at: Vector3, salt: float) -> float:
+	var seed := roundf(at.x * 100.0) * 0.137 + roundf(at.y * 100.0) * 0.291 + roundf(at.z * 100.0) * 0.413
+	var x := sin(seed * salt) * 43758.5453
+	return (x - floorf(x)) * TAU
+
+
+## Where [param point] (dents' frame) lies in [param dent]'s footprint: 0 at its centre, 1 on its outline
+## (waves included), more outside, INF past its reach along the push. What breaks under a dent (a lamp, a
+## window) asks this, so it agrees with the dent drawn.
+static func footprint(point: Vector3, dent: Dictionary) -> float:
+	var d := shaped(dent)
+	var radius: float = d.radius
+	var r: Vector3 = point - (d.position as Vector3)
+	if absf(r.dot(d.push as Vector3)) >= AXIAL_END * radius:
+		return INF
+	var u1 := r.dot(d.e as Vector3) / (radius * float(d.aspect))
+	var u2 := r.dot(d.f as Vector3) / radius
+	var theta := atan2(u2, u1)
+	var phases: Vector3 = d.phases
+	return sqrt(u1 * u1 + u2 * u2) / (1.0 + _wave(theta, phases))
+
+
+## The outline's waves at angle [param theta]: how far out (share of the dent's size) it goes there.
+static func _wave(theta: float, phases: Vector3) -> float:
+	return WARP * (0.5 * sin(3.0 * theta + phases.x) + 0.3 * sin(5.0 * theta + phases.y)
+			+ 0.2 * sin(7.0 * theta + phases.z))
+
+
 ## Displacement of [param point] by [param dents], and its Jacobian (d displacement / d point) as three
 ## columns: [displacement, column_x, column_y, column_z].
 static func displace(point: Vector3, dents: Array[Dictionary]) -> Array[Vector3]:
@@ -108,28 +177,49 @@ static func displace(point: Vector3, dents: Array[Dictionary]) -> Array[Vector3]
 	var gx := Vector3.ZERO
 	var gy := Vector3.ZERO
 	var gz := Vector3.ZERO
-	for dent in dents:
+	for raw in dents:
+		var dent := shaped(raw)
 		var radius: float = dent.radius
 		var r: Vector3 = point - (dent.position as Vector3)
-		if r.length_squared() >= radius * radius * 1.64:  # past R across and 0.8 R along: out of reach
+		var reach: float = dent.reach
+		if r.length_squared() >= reach * reach + (AXIAL_END * radius) ** 2:  # out of reach both ways
 			continue
 		var push: Vector3 = dent.push
-		var depth: float = dent.depth
 		var along := r.dot(push)
-		var across := r - push * along
-		var s := across.length() / radius
-		if s >= 1.0:
-			continue
 		var a := absf(along) / radius
 		if a >= AXIAL_END:
 			continue
+		# Elliptic coordinates across the push, then the outline's waves around them.
+		var e: Vector3 = dent.e
+		var f: Vector3 = dent.f
+		var long_r: float = radius * float(dent.aspect)
+		var u1 := r.dot(e) / long_r
+		var u2 := r.dot(f) / radius
+		var s0 := sqrt(u1 * u1 + u2 * u2)
+		if s0 >= 1.0 + WARP:
+			continue
+		var phases: Vector3 = dent.phases
+		var theta := atan2(u2, u1)
+		var wave := _wave(theta, phases)
+		var s := s0 / (1.0 + wave)
+		if s >= 1.0:
+			continue
+		var depth: float = dent.depth
 		var bump := (1.0 - s * s) * (1.0 - s * s)
 		var fade := 1.0 - _smooth(AXIAL_START, AXIAL_END, a)
 		moved += push * (depth * bump * fade)
-		# Gradient of depth * bump * fade: across the push from the bump, along it from the fade.
+		# Gradient of depth * bump * fade: across the push from the bump (through s0 and theta), along it
+		# from the fade.
 		var grad := Vector3.ZERO
-		if s > 1e-6:
-			grad += across / (s * radius) * (-4.0 * s * (1.0 - s * s) / radius) * fade
+		if s0 > 1e-6:
+			var wave_slope := WARP * (1.5 * cos(3.0 * theta + phases.x) + 1.5 * cos(5.0 * theta + phases.y)
+					+ 1.4 * cos(7.0 * theta + phases.z))
+			var d_u1 := e / long_r
+			var d_u2 := f / radius
+			var d_s0 := (d_u1 * u1 + d_u2 * u2) / s0
+			var d_theta := (d_u2 * u1 - d_u1 * u2) / (s0 * s0)
+			var d_s := d_s0 / (1.0 + wave) - d_theta * (s0 * wave_slope / ((1.0 + wave) * (1.0 + wave)))
+			grad += d_s * (-4.0 * s * (1.0 - s * s)) * fade
 		grad += push * (-signf(along) * _smooth_slope(AXIAL_START, AXIAL_END, a) / radius) * bump
 		grad *= depth
 		gx += push * grad.x
@@ -179,7 +269,7 @@ func _dents_of(mi: MeshInstance3D) -> Array[Dictionary]:
 	var local_box: AABB = mi.get_meta(ORIGINAL_META).aabb if mi.has_meta(ORIGINAL_META) else mi.mesh.get_aabb()
 	var box := _to_frame(mi) * local_box
 	for dent in _dents:
-		if box.grow(float(dent.radius)).has_point(dent.position as Vector3):
+		if box.grow(float(dent.reach)).has_point(dent.position as Vector3):
 			mine.append(dent)
 	return mine
 
@@ -292,20 +382,26 @@ func _restore(mi: MeshInstance3D) -> void:
 	mi.remove_meta(ORIGINAL_META)
 
 
-## Paint scraped off the metal surfaces of [param mi]: each gets its own material with the scrape pass.
+## Paint scraped off the metal surfaces of [param mi], cracks on its glass: each such surface gets its own
+## material with the pass.
 func _scrape(mi: MeshInstance3D, to_frame: Transform3D, dents: Array[Dictionary]) -> void:
 	var original: Dictionary = mi.get_meta(ORIGINAL_META)
-	var pass_material: ShaderMaterial = null
+	var passes := {}  # shader -> its material for this mesh
 	var scraped_surfaces: Array[int] = []
 	for i in mi.mesh.get_surface_count():
 		var base: Material = original.materials[i] if original.materials[i] != null \
 				else (original.mesh as ArrayMesh).surface_get_material(i)
-		if base == null or not scraped(base):
+		var shader: Shader = null
+		if base != null and of_family(base, SCRAPED_FAMILIES):
+			shader = SCRAPE_SHADER
+		elif base != null and of_family(base, CRACKED_FAMILIES):
+			shader = CRACK_SHADER
+		if shader == null:
 			continue
-		if pass_material == null:
-			pass_material = scrape_material(to_frame, dents)
+		if not passes.has(shader):
+			passes[shader] = dent_material(shader, to_frame, dents)
 		var own := base.duplicate() as Material  # the shared material stays clean for the other vehicles
-		own.next_pass = pass_material
+		own.next_pass = passes[shader]
 		mi.set_surface_override_material(i, own)
 		scraped_surfaces.append(i)
 	original["scraped"] = scraped_surfaces
@@ -313,29 +409,51 @@ func _scrape(mi: MeshInstance3D, to_frame: Transform3D, dents: Array[Dictionary]
 
 ## Whether paint scrapes off [param material] (a library material of a scraped family).
 static func scraped(material: Material) -> bool:
+	return of_family(material, SCRAPED_FAMILIES)
+
+
+## Whether [param material] is a library material (mat_<family>_<what>) of one of [param families].
+static func of_family(material: Material, families: Array[String]) -> bool:
 	var id := material.resource_name
 	if id.is_empty() and not material.resource_path.is_empty():
 		id = material.resource_path.get_file().get_basename()
 	var parts := id.split("_")
-	return parts.size() > 2 and parts[0] == "mat" and parts[1] in SCRAPED_FAMILIES
+	return parts.size() > 2 and parts[0] == "mat" and parts[1] in families
 
 
 ## The scrape pass for a mesh at [param to_frame] in the dents' frame.
 static func scrape_material(to_frame: Transform3D, dents: Array[Dictionary]) -> ShaderMaterial:
+	return dent_material(SCRAPE_SHADER, to_frame, dents)
+
+
+## A pass of [param shader] (scrape, cracks: both read the dents the same way) for a mesh at
+## [param to_frame] in the dents' frame.
+static func dent_material(shader: Shader, to_frame: Transform3D, dents: Array[Dictionary]) -> ShaderMaterial:
 	var mat := ShaderMaterial.new()
-	mat.shader = SCRAPE_SHADER
+	mat.shader = shader
 	var at := PackedVector4Array()
 	var push := PackedVector4Array()
-	for dent in dents:
+	var axis := PackedVector4Array()
+	var phase := PackedVector4Array()
+	for raw in dents:
+		var dent := shaped(raw)
 		var p: Vector3 = dent.position
 		var u: Vector3 = dent.push
+		var e: Vector3 = dent.e
+		var w: Vector3 = dent.phases
 		at.append(Vector4(p.x, p.y, p.z, float(dent.radius)))
 		push.append(Vector4(u.x, u.y, u.z, float(dent.depth)))
+		axis.append(Vector4(e.x, e.y, e.z, float(dent.aspect)))
+		phase.append(Vector4(w.x, w.y, w.z, 0.0))
 	while at.size() < MAX_DENTS:
 		at.append(Vector4.ZERO)
 		push.append(Vector4.ZERO)
+		axis.append(Vector4(1.0, 0.0, 0.0, 1.0))
+		phase.append(Vector4.ZERO)
 	mat.set_shader_parameter("dent_at", at)
 	mat.set_shader_parameter("dent_push", push)
+	mat.set_shader_parameter("dent_axis", axis)
+	mat.set_shader_parameter("dent_phase", phase)
 	mat.set_shader_parameter("dent_count", dents.size())
 	mat.set_shader_parameter("mesh_to_frame", Projection(to_frame))
 	return mat

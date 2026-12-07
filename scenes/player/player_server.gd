@@ -865,7 +865,7 @@ func server_action_received(data: Dictionary) -> void:
 				if side_ok and (handle_d == null or _can_see(handle_d)):
 					var door_id: String = str(data.get("door_id", ""))
 					if inside_d:
-						veh_d.server_toggle_door(door_id)  # from the seat: no gesture, at once
+						veh_d.server_toggle_door(door_id, true)  # from the seat: at once; a jammed door is shoved open
 					else:
 						# On foot: the reach-out gesture for everyone, and the door moves when the hand gets
 						# there -- not the instant the key is pressed, ahead of the arm. What the press asked

@@ -13,8 +13,11 @@ func test_a_dent_is_deepest_at_its_centre_and_gone_at_its_radius() -> void:
 	assert_almost_eq(CharpyDents.displace(Vector3.ZERO, dents)[0], Vector3(0, -0.1, 0), Vector3.ONE * 1e-6,
 			"the full depth, along the push")
 	var half: Vector3 = CharpyDents.displace(Vector3(0.25, 0, 0), dents)[0]
-	assert_almost_eq(half.y, -0.1 * 0.75 * 0.75, 1e-6, "(1 - s^2)^2 halfway out")
-	assert_eq(CharpyDents.displace(Vector3(0.5, 0, 0), dents)[0], Vector3.ZERO, "nothing at the radius")
+	var w := CharpyDents.WARP
+	assert_between(half.y, -0.1 * pow(1.0 - pow(0.5 / (1.0 + w), 2), 2), -0.1 * pow(1.0 - pow(0.5 / (1.0 - w), 2), 2),
+			"(1 - s^2)^2 halfway out, the outline's waves give or take")
+	assert_eq(CharpyDents.displace(Vector3(0.5 * (1.0 + w), 0, 0), dents)[0], Vector3.ZERO,
+			"nothing past the radius and its waves")
 	assert_eq(CharpyDents.displace(Vector3(0, -0.45, 0), dents)[0], Vector3.ZERO,
 			"nothing 0.9 radius deeper along the push: the far side of the body stays")
 	assert_eq(CharpyDents.displace(Vector3(0, -0.1, 0), dents)[0], Vector3(0, -0.1, 0),
@@ -22,7 +25,10 @@ func test_a_dent_is_deepest_at_its_centre_and_gone_at_its_radius() -> void:
 
 
 func test_the_slope_is_the_exact_gradient() -> void:
-	var dents: Array[Dictionary] = [_dent(Vector3(0.1, 0.2, 0), Vector3(0.3, -1, 0.2), 0.6, 0.12)]
+	var long_one := _dent(Vector3(0.1, 0.2, 0), Vector3(0.3, -1, 0.2), 0.4, 0.12)
+	long_one.axis = Vector3(1, 0, 0.3)
+	long_one.aspect = 1.8
+	var dents: Array[Dictionary] = [long_one]
 	var at := Vector3(0.3, 0.15, 0.1)
 	var d := CharpyDents.displace(at, dents)
 	var h := 1e-4
@@ -32,6 +38,29 @@ func test_the_slope_is_the_exact_gradient() -> void:
 		var behind: Vector3 = CharpyDents.displace(at - axes[k] * h, dents)[0]
 		assert_almost_eq(d[k + 1], (ahead - behind) / (2.0 * h), Vector3.ONE * 1e-5,
 				"column %d of the Jacobian against finite differences" % k)
+
+
+func test_a_long_dent_reaches_farther_along_its_axis() -> void:
+	var dent := _dent(Vector3.ZERO, Vector3.DOWN, 0.3, 0.1)
+	dent.axis = Vector3.RIGHT
+	dent.aspect = 3.0
+	var dents: Array[Dictionary] = [dent]
+	assert_lt(float(CharpyDents.displace(Vector3(0.6, 0, 0), dents)[0].y), -0.01, "0.6 m along: still dented")
+	assert_eq(CharpyDents.displace(Vector3(0, 0, 0.6), dents)[0], Vector3.ZERO, "0.6 m across: untouched")
+
+
+func test_the_outline_is_irregular_yet_the_same_for_everyone() -> void:
+	var a := CharpyDents.shaped(_dent(Vector3(0.1, 1.2, 2.0), Vector3.BACK, 0.5, 0.1))
+	var again := CharpyDents.shaped(_dent(Vector3(0.1, 1.2, 2.0), Vector3.BACK, 0.5, 0.1))
+	var b := CharpyDents.shaped(_dent(Vector3(-0.4, 0.9, 2.0), Vector3.BACK, 0.5, 0.1))
+	assert_eq(a.phases, again.phases, "drawn from the dent's centre: every client draws the same dent")
+	assert_ne(a.phases, b.phases, "two dents, two outlines")
+	var dents: Array[Dictionary] = [_dent(Vector3.ZERO, Vector3.DOWN, 0.5, 0.1)]
+	var depths: Array[float] = []
+	for i in 12:
+		var at := Vector3(cos(TAU * i / 12.0), 0, sin(TAU * i / 12.0)) * 0.4
+		depths.append(-float(CharpyDents.displace(at, dents)[0].y))
+	assert_gt(depths.max() - depths.min(), 0.002, "at the same distance from the centre, not the same depth")
 
 
 func test_a_flat_panel_tilts_its_normals_into_the_dent() -> void:
@@ -161,7 +190,8 @@ func test_the_truck_dents_its_body_not_its_wheels() -> void:
 			var box := col.transform * col.shape.get_debug_mesh().get_aabb()
 			roof = Vector3(box.get_center().x, box.end.y, box.get_center().z)
 	assert_ne(roof, Vector3.INF, "the cab's collision zone")
-	truck.damage.hit("cabin", 30000.0, roof, Vector3.DOWN)  # on its roof, pushed down
+	# On its roof, pushed down, by something 1 m by 0.8 m (as CharpyWatch measures a contact).
+	truck.damage.hit("cabin", 30000.0, roof, Vector3.DOWN, {"major": 1.0, "minor": 0.8, "axis": Vector3.RIGHT})
 	truck._update_dents()
 	while truck._dents_view.is_pending():
 		truck._update_dents()

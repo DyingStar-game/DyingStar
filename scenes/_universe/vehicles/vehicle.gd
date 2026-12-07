@@ -724,11 +724,19 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## 260 kN puts the truck's 50 km/h wall crash (~130 kJ) at ~0.5 m of crush, as real crash tests do; 8 km/h
 ## (~5 kJ) is a 2 cm dent. Lower = softer body, deeper dents.
 @export_range(1000.0, 10000000.0, 1000.0) var damage_crush_force_n: float = 260000.0
-## Deepest dent (m) a single zone can take, however hard the blow.
+## Deepest dent (m) a single blow leaves: a harder blow widens the dent instead (up to 1.5 m across the
+## push), so a 100 km/h crash still looks worse than a 50 km/h one. Higher = deeper wrecks.
 @export_range(0.01, 2.0, 0.01) var damage_max_dent_m: float = 0.5
 ## Energy (J) that takes a collision zone (col_cabin, col_bed...) from full health to none. 300 kJ: the
 ## 50 km/h wall crash costs the cab ~45 %. Lower = a more fragile vehicle.
 @export_range(1000.0, 10000000.0, 1000.0) var damage_zone_energy_j: float = 300000.0
+## A door (or bay hatch) whose zone has less health than this (0..1) is jammed: it stays as it is, open or
+## shut, and the wind cannot move it either; from inside, a shove still opens it (nobody is shut in).
+## Higher = doors jam sooner.
+@export_range(0.0, 1.0, 0.01) var damage_door_jam_health: float = 0.4
+## A head light under a dent at least this deep (m) is broken: it stays dark, switched on or not.
+## Lower = lamps break at lighter knocks.
+@export_range(0.0, 0.5, 0.005) var damage_lamp_break_depth_m: float = 0.03
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -978,6 +986,7 @@ var _damage_debug_node: Node3D = null
 var _dents_view: CharpyDents = null  # client: the dents drawn on the model's meshes
 var _dents_seen: int = -1  # damage.changes when the dents were last handed to _dents_view
 var _dents_started_usec: int = 0  # when the current dents' rebuild began (measurement line)
+var _damage_effects_seen: int = 0  # damage.changes when the lamps were last checked against the dents
 var _impact_last_sample: int = -1  # client: index of the last blow sample played, never twice in a row
 var _shock_last_sample: int = -1  # client: index of the last knock sample played, never twice in a row
 ## The batteries fitted and what the motors draw on them (VehicleEnergy): one at a time, in bay order.
@@ -1024,6 +1033,7 @@ var _net_doors: Dictionary = {}             # CLIENT: replicated door state
 ## door_id -> the Tween swinging it right now, so a second toggle can cancel the first one
 ## instead of stacking on top of it. Server and client both run these (see _swing_door).
 var _door_tweens: Dictionary = {}
+var _door_shapes: Dictionary = {}  # door_id -> [its CollisionShape3D, the door mesh it follows]
 ## CLIENT: the bay table as last received. Kept because a part named in it may not EXIST yet — props
 ## and their vehicle are created independently — so the table has to be re-applied until every part
 ## it names has turned up. Without that, a late part stays a loose dynamic body and falls out.
@@ -1176,6 +1186,7 @@ func _build_collision() -> void:
 	# Best: collision authored in the model (meshes named "col_*") — it matches the real shape exactly.
 	# If the model ships any, use them and skip the parametric boxes entirely.
 	if _build_model_collision():
+		_build_door_collision()
 		return
 	# Otherwise (blockout, or a model with no col_ meshes yet) build the parametric boxes. A real GLB is
 	# placed wherever it visually fits — usually offset from the vehicle origin (and so are the wheels,
@@ -1274,6 +1285,58 @@ func _build_model_collision() -> bool:
 	_bed_box = points_box(bed_points)
 	_bed_floor = bed_floor(bed_pieces)
 	return found
+
+## Each door (and bay hatch) its own collision, its mesh's convex hull, moved with the door as it swings
+## (_set_door_angle): an open door stops what it meets instead of letting it through, and a blow on a
+## door is a blow on that door's zone (Charpy), named after its door_id. A door mesh's scale is baked
+## into its hull (a collision shape must not be scaled), so only its rotation and place follow the door.
+func _build_door_collision() -> void:
+	_door_shapes.clear()
+	for id in door_ids():
+		var door := _door_mesh(id)
+		var mi := door as MeshInstance3D
+		if mi == null and door != null:
+			var meshes := door.find_children("*", "MeshInstance3D", true, false)
+			mi = meshes[0] as MeshInstance3D if not meshes.is_empty() else null
+		if mi == null or mi.mesh == null:
+			continue
+		var hull := mi.mesh.create_convex_shape(true, false) as ConvexPolygonShape3D
+		if hull == null or hull.points.is_empty():
+			continue
+		var scale_baked := _relative_transform(mi).basis.get_scale()
+		var points := PackedVector3Array()
+		for point in hull.points:
+			points.append(point * scale_baked)
+		hull.points = points
+		var col := CollisionShape3D.new()
+		col.name = "DoorCollision_%s" % id
+		col.set_meta(GENERATED, true)
+		col.set_meta(CHARPY_ZONE_META, id)
+		col.shape = hull
+		add_child(col)
+		_door_shapes[id] = [col, mi]
+		_place_door_shape(id)
+
+
+## Put door [param id]'s collision where its mesh is now.
+func _place_door_shape(id: String) -> void:
+	var entry: Array = _door_shapes.get(id, [])
+	if entry.is_empty() or not is_instance_valid(entry[0]) or not is_instance_valid(entry[1]):
+		return
+	var at := _relative_transform(entry[1] as Node3D)
+	(entry[0] as CollisionShape3D).transform = Transform3D(at.basis.orthonormalized(), at.origin)
+
+
+## [param node] in this vehicle's frame, by its parents' local transforms (exact far from the origin).
+func _relative_transform(node: Node3D) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	var n: Node = node
+	while n != null and n != self:
+		if n is Node3D:
+			t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t
+
 
 func _add_collision_box(box_size: Vector3, pos: Vector3) -> void:
 	var shape := CollisionShape3D.new()
@@ -2289,8 +2352,18 @@ func charpy_impact(impact: Dictionary) -> void:
 			_play_impact(hit, local, kind)
 	# The normal points from what hit us towards us: the way our metal was pushed, in our frame. Our dents
 	# take our share of the energy (CharpyWatch splits it by stiffness: two trucks alike, half each).
-	var push := global_transform.basis.inverse() * (impact.normal as Vector3)
-	damage.hit(charpy_zone(int(impact.shape), local), float(impact.get("share_j", impact.energy_j)), local, push)
+	var to_mine := global_transform.basis.inverse()
+	var push := to_mine * (impact.normal as Vector3)
+	# How wide the contact was and how much it slid: a pole punches, a wall flattens, a scrape drags.
+	var patch: Dictionary = impact.get("patch", {})
+	var contact := {"closing_ms": float(impact.get("closing_ms", 0.0)),
+			"slide": to_mine * (impact.get("slide", Vector3.ZERO) as Vector3)}
+	if not patch.is_empty():
+		contact.major = float(patch.major)
+		contact.minor = float(patch.minor)
+		contact.axis = to_mine * (patch.axis as Vector3)
+	damage.hit(charpy_zone(int(impact.shape), local), float(impact.get("share_j", impact.energy_j)), local, push,
+			contact)
 
 
 ## CharpyWatch: how stiff the body is (N), to share a blow's energy with what it hit -- the crush force
@@ -2630,12 +2703,16 @@ func _find_anim_player() -> AnimationPlayer:
 
 ## SERVER: flip a door's open state; _replicate_transform then pushes it to clients. A door handle
 ## is operated on foot by anyone nearby (not gated on the driver).
-func server_toggle_door(door_id: String) -> void:
+func server_toggle_door(door_id: String, from_inside: bool = false) -> void:
 	if not door_ids().has(door_id):
 		# Only this vehicle's doors: the id comes from a client, and whatever it names would otherwise
 		# be written into the state and kept in the database for good.
 		if door_id != "":
 			push_warning("Vehicle %s: no door '%s', toggle refused" % [uuid, door_id])
+		return
+	if is_door_jammed(door_id) and not (from_inside and not is_door_open(door_id)):
+		print("[Charpy] Vehicle %s: %s is jammed (%d %% health), it does not move" % [uuid, door_id,
+				roundi(damage.health(door_id) * 100.0)])
 		return
 	_door_state[door_id] = not is_door_open(door_id)
 	_apply_door(door_id, _door_state[door_id])
@@ -2793,6 +2870,12 @@ func is_occupied_by(player: Node) -> bool:
 func _seat_door_blocked(seat: Node) -> bool:
 	return "door_id" in seat and str(seat.door_id) != "" and not is_door_open(str(seat.door_id))
 
+## Whether door [param door_id] is jammed (Charpy): its zone is below damage_door_jam_health. Both
+## sides read it from the replicated damage, so a client can tell its player why the door holds.
+func is_door_jammed(door_id: String) -> bool:
+	return damage.health(door_id) < damage_door_jam_health
+
+
 ## True if the door is open — server reads _door_state, a client replica reads replicated _net_doors.
 func is_door_open(door_id: String) -> bool:
 	if _is_networked() and not GameOrchestrator.is_server():
@@ -2929,6 +3012,10 @@ func _set_door_angle(deg: float, door: Node3D, axis: Vector3) -> void:
 	t.basis = rest.rotated(axis.normalized(), deg_to_rad(deg))
 	door.transform = t
 	door.set_meta("swing_deg", deg)
+	for id: String in _door_shapes:  # its collision swings with it
+		var follows: Variant = (_door_shapes[id] as Array)[1]
+		if is_instance_valid(follows) and (follows == door or door.is_ancestor_of(follows)):
+			_place_door_shape(id)
 
 # ------------------------------------------------------------------------------
 # Audio SFX
@@ -3146,6 +3233,9 @@ func _process(delta: float) -> void:
 	if _damage_debug and damage.changes != _damage_debug_seen:  # also on the bench: before the guards below
 		_draw_damage_debug()
 	_update_dents()  # also on the bench, and on a parked replica
+	if damage.changes != _damage_effects_seen:  # a lamp under a new dent goes dark (and back after a repair)
+		_damage_effects_seen = damage.changes
+		set_headlights(_headlights_on)
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.
@@ -4561,12 +4651,15 @@ func _headlights() -> Array:
 func set_headlights(on: bool) -> void:
 	var flipped: bool = on != _headlights_on
 	_headlights_on = on
+	var lit := 0
 	for light in _headlights():
-		(light as Node3D).visible = on
+		var works := not is_lamp_broken(light as Node3D)
+		(light as Node3D).visible = on and works
+		lit += 1 if works else 0
 	if _lamp_glow == null and is_inside_tree():
 		_lamp_glow = LampGlow.of(_find_model_root(), headlight_glass_materials)
 	if _lamp_glow != null:
-		_lamp_glow.set_lit(on)
+		_lamp_glow.set_lit(on and (lit > 0 or _headlights().is_empty()))  # the glass dims with the last lamp
 	if not flipped or not _spawned:
 		return
 	if on:
@@ -4575,6 +4668,18 @@ func set_headlights(on: bool) -> void:
 	else:
 		_play_sfx(sfx_lights_off, sfx_lights_off_db, sfx_lights_off_falloff,
 				sfx_lights_off_distance, sfx_lights_off_attenuation)
+
+## Whether head light [param light] is broken (Charpy): a dent at least damage_lamp_break_depth_m deep
+## covers it. Read from the replicated damage on both sides, with the dent's own outline.
+func is_lamp_broken(light: Node3D) -> bool:
+	if not damage.is_damaged():
+		return false
+	var at := _relative_transform(light).origin
+	for dent in damage.dents():
+		if float(dent.depth) >= damage_lamp_break_depth_m and CharpyDents.footprint(at, dent) < 1.0:
+			return true
+	return false
+
 
 ## Server: flip the head lights; _replicate_transform then pushes the new state to clients.
 func toggle_headlights() -> void:
