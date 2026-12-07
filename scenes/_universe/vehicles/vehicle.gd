@@ -737,6 +737,13 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## A head light under a dent at least this deep (m) is broken: it stays dark, switched on or not.
 ## Lower = lamps break at lighter knocks.
 @export_range(0.0, 0.5, 0.005) var damage_lamp_break_depth_m: float = 0.03
+## A wheel whose health (0..1) falls under this is torn off: it is no longer drawn and no longer holds the
+## body up, so that corner drops onto the ground and drags. A blow takes a wheel's health like a zone's
+## (damage_zone_energy_j for all of it). Higher = wheels come off at lighter blows.
+@export_range(0.0, 1.0, 0.01) var damage_wheel_tear_health: float = 0.5
+## How far (m) past the tyre a blow still reaches a wheel, from its hub: a blow on the wing above it shakes
+## it too. Higher = more blows count against the wheels.
+@export_range(0.0, 2.0, 0.05) var damage_wheel_reach_m: float = 0.4
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -980,6 +987,18 @@ var damage: VehicleDamage:
 			_damage.zone_energy_j = damage_zone_energy_j
 		return _damage
 var _damage: VehicleDamage = null
+## What the damage breaks: jammed doors, broken lamps, torn-off wheels (Charpy, layer 5). Rules only, read
+## on both sides from the replicated damage.
+var failures: VehicleFailures:
+	get:
+		if _failures == null:
+			_failures = VehicleFailures.new(damage)
+			_failures.door_jam_health = damage_door_jam_health
+			_failures.lamp_break_depth_m = damage_lamp_break_depth_m
+			_failures.wheel_tear_health = damage_wheel_tear_health
+			_failures.wheel_reach_m = damage_wheel_reach_m
+		return _failures
+var _failures: VehicleFailures = null
 var _damage_debug: bool = false  # Settings > Debug: draw the dents and the zones' health
 var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was last built
 var _damage_debug_node: Node3D = null
@@ -1226,7 +1245,7 @@ func _collision_base_offset() -> Vector3:
 func _apply_wheel_tuning() -> void:
 	for wheel in _wheels:
 		wheel.suspension_stiffness = suspension_stiffness
-		wheel.suspension_max_force = suspension_max_force
+		wheel.suspension_max_force = _wheel_max_force(wheel)
 		wheel.damping_compression = suspension_damping_compression
 		wheel.damping_relaxation = suspension_damping_relaxation
 		wheel.wheel_roll_influence = wheel_roll_influence
@@ -2057,7 +2076,7 @@ func _make_wheel(wheel_name: String, pos: Vector3, is_front: bool, with_csg_tire
 	wheel.wheel_radius = wheel_radius
 	wheel.wheel_rest_length = suspension_rest
 	wheel.suspension_stiffness = suspension_stiffness
-	wheel.suspension_max_force = suspension_max_force
+	wheel.suspension_max_force = _wheel_max_force(wheel)  # a wheel rebuilt torn stays torn
 	wheel.damping_compression = suspension_damping_compression
 	wheel.damping_relaxation = suspension_damping_relaxation
 	wheel.wheel_roll_influence = wheel_roll_influence
@@ -2362,8 +2381,34 @@ func charpy_impact(impact: Dictionary) -> void:
 		contact.major = float(patch.major)
 		contact.minor = float(patch.minor)
 		contact.axis = to_mine * (patch.axis as Vector3)
-	damage.hit(charpy_zone(int(impact.shape), local), float(impact.get("share_j", impact.energy_j)), local, push,
-			contact)
+	var share := float(impact.get("share_j", impact.energy_j))
+	damage.hit(charpy_zone(int(impact.shape), local), share, local, push, contact)
+	failures.charge_wheels(_wheels, local, share)  # the wheels near the blow take it too (torn off past a threshold)
+
+
+## The force [param wheel]'s suspension may push with: none once it is torn off (no support, no grip, no
+## drive: VehicleBody3D caps the friction and the engine's push by it).
+func _wheel_max_force(wheel: VehicleWheel3D) -> float:
+	return 0.0 if failures.is_wheel_torn(wheel) else suspension_max_force
+
+
+## Both sides, when the damage changes: a torn wheel is no longer drawn and no longer holds the body up; a
+## repaired one is back. The body is woken, or a parked truck would float on its missing wheel.
+func _apply_torn_wheels() -> void:
+	for wheel in _wheels:
+		var torn := failures.is_wheel_torn(wheel)
+		wheel.suspension_max_force = _wheel_max_force(wheel)
+		var visual := _wheel_visual(wheel)
+		if visual != null:
+			visual.visible = not torn
+		if torn != wheel.has_meta(TORN_WHEEL_META):
+			if torn:
+				wheel.set_meta(TORN_WHEEL_META, true)
+				print("[Charpy] Vehicle %s: %s torn off (%d %% health)" % [uuid, wheel.name,
+						roundi(damage.health(VehicleFailures.wheel_zone(wheel)) * 100.0)])
+			else:
+				wheel.remove_meta(TORN_WHEEL_META)
+			sleeping = false
 
 
 ## CharpyWatch: how stiff the body is (N), to share a blow's energy with what it hit -- the crush force
@@ -2444,16 +2489,13 @@ func _update_dents() -> void:
 ## (the wheels, the steering wheel).
 func _dent_targets() -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
-	var root := _find_model_root()
-	if root == null:
-		return out
 	var alone: Array[Node] = []
 	alone.append_array(_real_wheel_meshes)
 	if is_instance_valid(_steering_wheel):
 		alone.append(_steering_wheel)
-	for n in root.find_children("*", "MeshInstance3D", true, false):
+	for n in find_children("*", "MeshInstance3D", true, false):
 		var mi := n as MeshInstance3D
-		if _strip_lod(mi.name).begins_with("col_"):
+		if _strip_lod(mi.name).begins_with("col_") or mi.top_level or not _is_own_mesh(mi):
 			continue
 		var moves_alone := false
 		for part in alone:
@@ -2462,6 +2504,19 @@ func _dent_targets() -> Array[MeshInstance3D]:
 		if not moves_alone:
 			out.append(mi)
 	return out
+
+
+## Whether [param mi] is part of this body: drawn (a mesh in a collision-only or debug branch is not),
+## and under no other body on the way up (a crate in the bed, a seated player, a riding prop).
+func _is_own_mesh(mi: MeshInstance3D) -> bool:
+	if mi.mesh == null or mi.has_meta(GENERATED) or mi == _damage_debug_node:
+		return false
+	var n: Node = mi.get_parent()
+	while n != null and n != self:
+		if n is CollisionObject3D or n.has_meta(GENERATED) or n == _damage_debug_node:
+			return false
+		n = n.get_parent()
+	return n == self
 
 
 ## Dev aid (Settings > Debug > damage): a ring per dent, across its push, yellow (shallow) to red (at
@@ -2710,7 +2765,7 @@ func server_toggle_door(door_id: String, from_inside: bool = false) -> void:
 		if door_id != "":
 			push_warning("Vehicle %s: no door '%s', toggle refused" % [uuid, door_id])
 		return
-	if is_door_jammed(door_id) and not (from_inside and not is_door_open(door_id)):
+	if failures.is_door_jammed(door_id) and not (from_inside and not is_door_open(door_id)):
 		print("[Charpy] Vehicle %s: %s is jammed (%d %% health), it does not move" % [uuid, door_id,
 				roundi(damage.health(door_id) * 100.0)])
 		return
@@ -2869,12 +2924,6 @@ func is_occupied_by(player: Node) -> bool:
 ## client gates this too, but the server is the source of truth — never trust the client).
 func _seat_door_blocked(seat: Node) -> bool:
 	return "door_id" in seat and str(seat.door_id) != "" and not is_door_open(str(seat.door_id))
-
-## Whether door [param door_id] is jammed (Charpy): its zone is below damage_door_jam_health. Both
-## sides read it from the replicated damage, so a client can tell its player why the door holds.
-func is_door_jammed(door_id: String) -> bool:
-	return damage.health(door_id) < damage_door_jam_health
-
 
 ## True if the door is open — server reads _door_state, a client replica reads replicated _net_doors.
 func is_door_open(door_id: String) -> bool:
@@ -3236,6 +3285,7 @@ func _process(delta: float) -> void:
 	if damage.changes != _damage_effects_seen:  # a lamp under a new dent goes dark (and back after a repair)
 		_damage_effects_seen = damage.changes
 		set_headlights(_headlights_on)
+		_apply_torn_wheels()
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.
@@ -3838,6 +3888,8 @@ func _seat_occupancy_now() -> Dictionary:
 const WHEEL_MOUNT_META := &"wheel_mount"
 ## On a CollisionShape3D built from a col_* mesh: the zone a blow there damages (charpy_zone).
 const CHARPY_ZONE_META := &"charpy_zone"
+## On a wheel torn off (Charpy): set when its state was applied, to tell a new tear from one already done.
+const TORN_WHEEL_META := &"charpy_torn"
 
 
 func _enter_tree() -> void:
@@ -4653,7 +4705,7 @@ func set_headlights(on: bool) -> void:
 	_headlights_on = on
 	var lit := 0
 	for light in _headlights():
-		var works := not is_lamp_broken(light as Node3D)
+		var works := not failures.is_lamp_broken(_relative_transform(light as Node3D).origin)
 		(light as Node3D).visible = on and works
 		lit += 1 if works else 0
 	if _lamp_glow == null and is_inside_tree():
@@ -4668,18 +4720,6 @@ func set_headlights(on: bool) -> void:
 	else:
 		_play_sfx(sfx_lights_off, sfx_lights_off_db, sfx_lights_off_falloff,
 				sfx_lights_off_distance, sfx_lights_off_attenuation)
-
-## Whether head light [param light] is broken (Charpy): a dent at least damage_lamp_break_depth_m deep
-## covers it. Read from the replicated damage on both sides, with the dent's own outline.
-func is_lamp_broken(light: Node3D) -> bool:
-	if not damage.is_damaged():
-		return false
-	var at := _relative_transform(light).origin
-	for dent in damage.dents():
-		if float(dent.depth) >= damage_lamp_break_depth_m and CharpyDents.footprint(at, dent) < 1.0:
-			return true
-	return false
-
 
 ## Server: flip the head lights; _replicate_transform then pushes the new state to clients.
 func toggle_headlights() -> void:

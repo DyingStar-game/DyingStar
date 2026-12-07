@@ -78,11 +78,7 @@ var _sent: Variant = null
 func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: Dictionary = {}) -> float:
 	if energy_j <= 0.0:
 		return 0.0
-	var part := _part_index(zone)
-	var loss := roundi(FULL_HP * energy_j / maxf(zone_energy_j, 1.0))
-	_hp[part] = maxi(_hp[part] - maxi(loss, 1), 0)
-	_touched = true
-	changes += 1
+	var part := wear(zone, energy_j)
 	var major := float(contact.get("major", 0.0))
 	var minor := float(contact.get("minor", 0.0))
 	var width := sqrt(maxf(major, 0.05) * maxf(minor, 0.05)) if contact.has("major") else REFERENCE_WIDTH_M
@@ -111,6 +107,19 @@ func hit(zone: String, energy_j: float, local: Vector3, push: Vector3, contact: 
 		if _dents.size() > MAX_DENTS:
 			_merge_closest()
 	return depth
+
+
+## SERVER: [param energy_j] J taken by [param zone]'s health alone, no dent (a wheel, a part with no
+## metal of its own to dent). Returns the zone's part index.
+func wear(zone: String, energy_j: float) -> int:
+	var part := _part_index(zone)
+	if energy_j <= 0.0:
+		return part
+	var loss := roundi(FULL_HP * energy_j / maxf(zone_energy_j, 1.0))
+	_hp[part] = maxi(_hp[part] - maxi(loss, 1), 0)
+	_touched = true
+	changes += 1
+	return part
 
 
 ## SERVER: as new (an admin's "repair", a workshop): every zone at full health, no dent.
