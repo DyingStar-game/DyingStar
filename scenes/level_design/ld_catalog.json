@@ -136,6 +136,7 @@
   "res://scenes/_universe/props/tools/mining_tool_prop.tscn",
   "res://scenes/_universe/props/vehicles/battery_t1.tscn",
   "res://scenes/_universe/props/vehicles/engine_t1.tscn",
+  "res://scenes/_universe/props/vehicles/loose_wheel.tscn",
   "res://scenes/_universe/structures/buildings/apartment_interior.tscn",
   "res://scenes/_universe/structures/buildings/civic/cemetery.tscn",
   "res://scenes/_universe/structures/buildings/civic/clinic.tscn",

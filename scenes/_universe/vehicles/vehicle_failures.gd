@@ -1,9 +1,10 @@
 class_name VehicleFailures
 extends RefCounted
-## Charpy, layer 5 (failures): what the damage breaks, read from the replicated VehicleDamage on both sides
-## -- a jammed door, a broken lamp, a torn-off wheel -- and which wheels a blow reaches. Rules only: it
-## knows the damage and its thresholds, never a node; the Vehicle applies what it says (hides a wheel,
-## cuts its suspension, keeps a door shut, darkens a lamp).
+## Charpy, layers 5 to 8 (failures): what the damage breaks, read from the replicated VehicleDamage on both
+## sides -- a jammed door, a broken lamp, a torn-off wheel, smoke, a wreck -- and what a blow knocks loose (the
+## wheels it reaches, a fitted part, the load). Rules only: it knows the damage and its thresholds, never a
+## node; the Vehicle applies what it says (hides a wheel, cuts its suspension, keeps a door shut, darkens a
+## lamp, throws a part out, refuses the ignition).
 
 ## A door (or bay hatch) zone under this health (0..1) is jammed.
 var door_jam_health: float = 0.4
@@ -13,6 +14,16 @@ var lamp_break_depth_m: float = 0.03
 var wheel_tear_health: float = 0.5
 ## How far (m) past its tyre a blow still reaches a wheel, from its hub.
 var wheel_reach_m: float = 0.4
+## A blow of at least this much energy (J) knocks a fitted part out of its bay...
+var component_eject_j: float = 80000.0
+## ...when it lands this close (m) to the bay.
+var component_reach_m: float = 0.8
+## A blow of at least this much energy (J) shakes the whole load loose.
+var cargo_spill_j: float = 50000.0
+## Damage summed over the zones (1 = one zone gone) from which the vehicle smokes.
+var smoke_from: float = 0.6
+## Damage summed over the zones from which the vehicle is a wreck: it no longer starts.
+var wreck_at: float = 2.5
 
 var _damage: VehicleDamage = null
 
@@ -62,3 +73,35 @@ func charge_wheels(wheels: Array[VehicleWheel3D], local: Vector3, energy_j: floa
 			_damage.wear(wheel_zone(wheel), energy_j)
 			reached.append(wheel)
 	return reached
+
+
+## SERVER: whether a blow of [param energy_j] J at [param local] knocks the part in a bay at [param bay]
+## (both m, vehicle frame) out of it.
+func ejects(bay: Vector3, local: Vector3, energy_j: float) -> bool:
+	return energy_j >= component_eject_j and bay.distance_to(local) <= component_reach_m
+
+
+## SERVER: whether a blow of [param energy_j] J shakes the load out of the bed.
+func spills_cargo(energy_j: float) -> bool:
+	return energy_j >= cargo_spill_j
+
+
+## The damage summed over every zone hit (0 = as new, 1 = one zone gone).
+func total_damage() -> float:
+	var total := 0.0
+	for zone in _damage.zones():
+		total += 1.0 - _damage.health(zone)
+	return total
+
+
+## How much the vehicle smokes, 0..1: none under smoke_from, all of it at wreck_at.
+func smoke_level() -> float:
+	if wreck_at <= smoke_from:
+		return 1.0 if is_wrecked() else 0.0
+	return clampf((total_damage() - smoke_from) / (wreck_at - smoke_from), 0.0, 1.0)
+
+
+## Whether the vehicle is a wreck: its damage reached wreck_at. A wreck never starts again until repaired;
+## it stays where it is, a prop like any other.
+func is_wrecked() -> bool:
+	return total_damage() >= wreck_at

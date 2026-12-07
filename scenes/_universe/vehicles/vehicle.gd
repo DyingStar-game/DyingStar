@@ -744,6 +744,21 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## How far (m) past the tyre a blow still reaches a wheel, from its hub: a blow on the wing above it shakes
 ## it too. Higher = more blows count against the wheels.
 @export_range(0.0, 2.0, 0.05) var damage_wheel_reach_m: float = 0.4
+## A blow of at least this energy (J, this vehicle's share) knocks a fitted part (motor, battery) out of its
+## bay when it lands within damage_component_reach_m of it: the part falls out, loose, and the bay is free.
+## Lower = parts come out at lighter blows.
+@export_range(1000.0, 10000000.0, 1000.0) var damage_component_eject_j: float = 80000.0
+## How close (m) to a bay a blow must land to knock its part out. Higher = more blows reach the parts.
+@export_range(0.0, 3.0, 0.05) var damage_component_reach_m: float = 0.8
+## A blow of at least this energy (J, this vehicle's share) shakes the whole load out of the bed, wherever
+## it lands, as a rollover does. Lower = the load spills at lighter blows.
+@export_range(1000.0, 10000000.0, 1000.0) var damage_cargo_spill_j: float = 50000.0
+## Damage summed over the zones (1 = one zone gone) from which the vehicle smokes, thicker as it nears
+## damage_wreck_at. Lower = it smokes sooner.
+@export_range(0.0, 20.0, 0.05) var damage_smoke_from: float = 0.6
+## Damage summed over the zones (1 = one zone gone) that makes the vehicle a wreck: the motor stalls and
+## never starts again until it is repaired, and it smokes black. Lower = a vehicle is written off sooner.
+@export_range(0.1, 20.0, 0.05) var damage_wreck_at: float = 2.5
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -997,8 +1012,14 @@ var failures: VehicleFailures:
 			_failures.lamp_break_depth_m = damage_lamp_break_depth_m
 			_failures.wheel_tear_health = damage_wheel_tear_health
 			_failures.wheel_reach_m = damage_wheel_reach_m
+			_failures.component_eject_j = damage_component_eject_j
+			_failures.component_reach_m = damage_component_reach_m
+			_failures.cargo_spill_j = damage_cargo_spill_j
+			_failures.smoke_from = damage_smoke_from
+			_failures.wreck_at = damage_wreck_at
 		return _failures
 var _failures: VehicleFailures = null
+var _smoke: VehicleSmoke = null  # client: the smoke of a damaged vehicle (Charpy, layer 8), built at the first puff
 var _damage_debug: bool = false  # Settings > Debug: draw the dents and the zones' health
 var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was last built
 var _damage_debug_node: Node3D = null
@@ -1901,6 +1922,12 @@ func _spill_cargo(body: Node) -> void:
 	if not _locked_cargo.has(body):
 		return  # spilled already: taking a load frees what lay on it, and a rollover goes through them all
 	release_cargo(body)  # remove from the load + stop ignoring it
+	_release_to_world(body)
+
+
+## Hand [param body] (a piece of the load, a part out of its bay) back to the world we stand in, loose and
+## dynamic: un-frozen, not carried, reparented to our parent and replicated there.
+func _release_to_world(body: Node) -> void:
 	if body is RigidBody3D:
 		(body as RigidBody3D).freeze = false
 	if body.has_method("set_carried"):
@@ -2383,7 +2410,48 @@ func charpy_impact(impact: Dictionary) -> void:
 		contact.axis = to_mine * (patch.axis as Vector3)
 	var share := float(impact.get("share_j", impact.energy_j))
 	damage.hit(charpy_zone(int(impact.shape), local), share, local, push, contact)
-	failures.charge_wheels(_wheels, local, share)  # the wheels near the blow take it too (torn off past a threshold)
+	_knock_loose(local, push, share)
+
+
+## Speed (m/s) a part knocked out of its bay leaves with, on top of the vehicle's: along the blow and upwards.
+const EJECT_SPEED_M_S := 2.5
+
+
+## SERVER: what a blow of [param energy_j] J at [param local] (m, our frame), pushing our metal along
+## [param push] (our frame), knocks loose. The wheels near it take it too: one it tears off falls on the
+## ground, a prop of its own. A part whose bay it lands by is thrown out; a strong one spills the whole
+## load; one that makes a wreck of us stalls the motor.
+func _knock_loose(local: Vector3, push: Vector3, energy_j: float) -> void:
+	var torn_before: Array[VehicleWheel3D] = []
+	for wheel in _wheels:
+		if failures.is_wheel_torn(wheel):
+			torn_before.append(wheel)
+	for wheel in failures.charge_wheels(_wheels, local, energy_j):
+		if failures.is_wheel_torn(wheel) and not torn_before.has(wheel):
+			VehicleDebris.drop_wheel(self, wheel, _is_networked())
+	for slot in bays.all():
+		if slot.occupant != null and failures.ejects(to_local(slot.global_position), local, energy_j):
+			_eject_component(slot, push)
+	if failures.spills_cargo(energy_j) and not _locked_cargo.is_empty():
+		print("[Charpy] Vehicle %s: the load is shaken loose (%.0f kJ)" % [uuid, energy_j / 1000.0])
+		for body in _locked_cargo.keys():
+			_spill_cargo(body)
+	if _engine_on and failures.is_wrecked():
+		set_engine(false)
+		print("[Charpy] Vehicle %s: wrecked, the motor stalls" % uuid)
+
+
+## SERVER: the part in [param slot] knocked out by a blow pushing along [param push] (our frame): out of
+## its bay, loose in the world, flying off along the blow.
+func _eject_component(slot: Node, push: Vector3) -> void:
+	var part: Node = bays.remove(slot)
+	if part == null:
+		return
+	part.remove_meta("component_slot_ref")
+	_release_to_world(part)
+	if part is RigidBody3D:
+		(part as RigidBody3D).linear_velocity = linear_velocity 				+ (global_basis * push + _gravity_up) * EJECT_SPEED_M_S
+	print("[Charpy] Vehicle %s: %s knocked out of %s" % [uuid, part.name, slot.name])
 
 
 ## The force [param wheel]'s suspension may push with: none once it is torn off (no support, no grip, no
@@ -2409,6 +2477,28 @@ func _apply_torn_wheels() -> void:
 			else:
 				wheel.remove_meta(TORN_WHEEL_META)
 			sleeping = false
+
+
+## CLIENT: the smoke of a damaged vehicle (Charpy, layer 8), set when the damage changes: none under
+## damage_smoke_from, thicker up to the wreck, black once it is one. It rises from the deepest dent, where
+## the blow crushed the most. A game server draws none.
+func _update_smoke() -> void:
+	if DisplayServer.get_name() == "headless" or (_is_networked() and GameOrchestrator.is_server()):
+		return
+	var level := failures.smoke_level()
+	if _smoke == null:
+		if level <= 0.0:
+			return
+		_smoke = VehicleSmoke.new()
+		add_child(_smoke)
+	var origin := Vector3.UP
+	var deepest := 0.0
+	for dent in damage.dents():
+		if float(dent.depth) > deepest:
+			deepest = float(dent.depth)
+			origin = dent.position
+	_smoke.position = origin
+	_smoke.show_level(level, failures.is_wrecked())
 
 
 ## CharpyWatch: how stiff the body is (N), to share a blow's energy with what it hit -- the crush force
@@ -3100,6 +3190,9 @@ func toggle_engine() -> void:
 	if not _engine_on and not energy.has_energy():
 		print("[Vehicle] ignition refused: no charge (%s)" % at)
 		return  # no charge left in any battery (or no battery at all): no ignition either
+	if not _engine_on and failures.is_wrecked():
+		print("[Vehicle] ignition refused: wrecked (%s)" % at)
+		return  # a wreck (Charpy) never starts again until it is repaired
 	set_engine(not _engine_on)
 	print("[Vehicle] ignition: %s (%s)" % ["on" if _engine_on else "off", at])
 
@@ -3286,6 +3379,7 @@ func _process(delta: float) -> void:
 		_damage_effects_seen = damage.changes
 		set_headlights(_headlights_on)
 		_apply_torn_wheels()
+		_update_smoke()
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.

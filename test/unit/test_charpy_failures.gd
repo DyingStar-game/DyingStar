@@ -1,5 +1,6 @@
 extends GutTest
-## Charpy, layer 5: light failures read from the damage -- a jammed door, a broken lamp, cracked glass.
+## Charpy, layers 5 to 8: failures read from the damage -- a jammed door, a broken lamp, cracked glass, a wheel
+## torn off and lying on the ground, a part knocked out of its bay, smoke, a wreck that no longer starts.
 
 const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
 
@@ -134,3 +135,124 @@ func test_a_scene_attached_to_the_vehicle_dents_too() -> void:
 	assert_gt(on_flatbed.size(), 0, "its meshes are dent targets")
 	for mi in targets:
 		assert_false(mi.name.to_lower().begins_with("col_"), "never a collision mesh: %s" % mi.name)
+
+
+## A pane of 1 x 1 m, its glass transparent (mat_glass_*), under [param frame].
+func _pane(frame: Node3D) -> MeshInstance3D:
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1, 1)
+	plane.subdivide_width = 4
+	plane.subdivide_depth = 4
+	var glass := StandardMaterial3D.new()
+	glass.resource_name = "mat_glass_pane_test"
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, plane.surface_get_arrays(0))
+	mesh.surface_set_material(0, glass)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	frame.add_child(mi)
+	return mi
+
+
+func _dent_pane(view: CharpyDents, depth: float) -> void:
+	view.set_dents([{"position": Vector3.ZERO, "push": Vector3.DOWN, "radius": 0.4, "depth": depth}]
+			as Array[Dictionary])
+	while view.is_pending():
+		view.process()
+
+
+func test_a_pane_does_not_bend_it_cracks_then_shatters() -> void:
+	var frame := Node3D.new()
+	add_child_autofree(frame)
+	var mi := _pane(frame)
+	var before := mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var view := CharpyDents.new(frame)
+	view.set_targets([mi] as Array[MeshInstance3D])
+	_dent_pane(view, 0.04)
+	var after := mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	assert_eq(after, before, "glass does not bend")
+	var own := mi.get_surface_override_material(0)
+	assert_true(own != null and own.next_pass is ShaderMaterial
+			and (own.next_pass as ShaderMaterial).shader == CharpyDents.CRACK_SHADER, "it cracks")
+	_dent_pane(view, 0.12)
+	assert_eq(mi.get_surface_override_material(0), CharpyDents.gone_material(), "deep enough: it shatters")
+	view.set_dents([] as Array[Dictionary])
+	while view.is_pending():
+		view.process()
+	assert_null(mi.get_surface_override_material(0), "repaired: the pane is back")
+
+
+func test_a_torn_off_wheel_falls_as_a_loose_wheel_once() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var wheel: VehicleWheel3D = truck._wheels[0]
+	var hub := VehicleFailures.wheel_hub(wheel)
+	truck._knock_loose(hub, Vector3.UP, 200000.0)
+	assert_true(truck.failures.is_wheel_torn(wheel), "200 kJ at the hub: torn off")
+	var loose := get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
+	assert_eq(loose.size(), 1, "it lies beside the truck, a prop of its own")
+	if not loose.is_empty():
+		var at: Vector3 = truck.to_global(hub)
+		assert_almost_eq((loose[0] as Node3D).global_position.distance_to(at), 0.0, 0.01, "where its hub was")
+		autofree(loose[0])
+	truck._knock_loose(hub, Vector3.UP, 200000.0)
+	loose = get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
+	assert_eq(loose.size(), 1, "a wheel already off does not fall twice")
+	for n in loose:
+		autofree(n)
+
+
+func test_a_hard_blow_by_a_bay_knocks_its_part_out() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var slot: Node = truck.bays.all()[0]
+	var part: Node = slot.occupant
+	if part == null:
+		part = (load("res://scenes/_universe/props/vehicles/engine_t1.tscn") as PackedScene).instantiate()
+		truck.add_child(part)
+		slot.occupant = part
+		slot.occupant_uuid = "part-0"
+	var at := truck.to_local(slot.global_position)
+	truck._knock_loose(at, Vector3.BACK, 20000.0)
+	assert_eq(slot.occupant, part, "20 kJ: the part holds")
+	truck._knock_loose(at + Vector3(0.0, 5.0, 0.0), Vector3.BACK, 200000.0)
+	assert_eq(slot.occupant, part, "a blow far from the bay leaves it")
+	truck._knock_loose(at, Vector3.BACK, 200000.0)
+	assert_null(slot.occupant, "200 kJ by the bay: knocked out")
+	assert_ne(part.get_parent(), truck, "loose in the world")
+	assert_false((part as RigidBody3D).freeze, "and dynamic")
+	if is_instance_valid(part) and part.get_parent() != truck:
+		autofree(part)
+
+
+func test_the_damage_makes_smoke_then_a_wreck_that_stalls() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var rules := truck.failures
+	assert_eq(rules.smoke_level(), 0.0, "as new: no smoke")
+	truck.damage.wear("cabin", truck.damage_zone_energy_j * 0.4)
+	assert_eq(rules.smoke_level(), 0.0, "a dent: still no smoke")
+	truck.damage.wear("bed", truck.damage_zone_energy_j * 0.9)
+	assert_gt(rules.smoke_level(), 0.0, "1.3 zones gone: it smokes")
+	assert_false(rules.is_wrecked())
+	truck._engine_on = true
+	truck.damage.wear("body", truck.damage_zone_energy_j)
+	truck.damage.wear("cabin", truck.damage_zone_energy_j)
+	assert_true(rules.is_wrecked(), "2.5 zones gone: a wreck")
+	assert_eq(rules.smoke_level(), 1.0, "smoking all it can")
+	truck._knock_loose(Vector3(0.0, 50.0, 0.0), Vector3.UP, 1.0)
+	assert_false(truck.is_engine_on(), "the motor stalls")
+	truck.toggle_engine()
+	assert_false(truck.is_engine_on(), "and never starts again")
+	truck.server_repair()
+	assert_false(rules.is_wrecked(), "until it is repaired")
+
+
+func test_the_load_spills_and_parts_fly_only_past_their_energy() -> void:
+	var rules := VehicleFailures.new(VehicleDamage.new())
+	assert_false(rules.spills_cargo(rules.cargo_spill_j - 1.0))
+	assert_true(rules.spills_cargo(rules.cargo_spill_j))
+	assert_true(rules.ejects(Vector3.ZERO, Vector3(0.5, 0.0, 0.0), rules.component_eject_j))
+	assert_false(rules.ejects(Vector3.ZERO, Vector3(0.5, 0.0, 0.0), rules.component_eject_j - 1.0))
+	assert_false(rules.ejects(Vector3.ZERO, Vector3(rules.component_reach_m + 0.1, 0.0, 0.0), 1e9))

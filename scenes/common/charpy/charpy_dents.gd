@@ -17,7 +17,10 @@ extends RefCounted
 ## keeps the original's index buffers, so its LODs stay; a shadow mesh, if any, is dropped (the shadows then
 ## use the dented mesh itself). Metal surfaces also get the paint scraped off where the metal was hit and
 ## where it stretched, at the dent's rim (charpy_scrape.gdshader, a second pass over the surface's own
-## material). A repair (no dents) puts back the original meshes and materials.
+## material). A pane (a transparent glass surface) never bends: it cracks (charpy_cracks.gdshader), and
+## under a dent at least SHATTER_DEPTH_M deep it shatters and is gone, leaving its frame empty. An opaque
+## glass (a dark panel of the body) bends and cracks with the body, and never shatters. A repair (no
+## dents) puts back the original meshes and materials.
 ##
 ## Rebuilding is spread over frames: process() rebuilds queued meshes until its time budget is spent (always
 ## at least one), so a blow never stalls a frame for every mesh of the vehicle at once.
@@ -38,6 +41,8 @@ const SCRAPED_FAMILIES: Array[String] = ["metal"]
 const CRACKED_FAMILIES: Array[String] = ["glass"]
 const SCRAPE_SHADER := preload("res://scenes/common/charpy/charpy_scrape.gdshader")
 const CRACK_SHADER := preload("res://scenes/common/charpy/charpy_cracks.gdshader")
+## A pane under a dent at least this deep (m) shatters.
+const SHATTER_DEPTH_M := 0.08
 ## Meta on a MeshInstance3D: what it was before any dent ({mesh, materials, arrays, aabb}).
 const ORIGINAL_META := &"charpy_original"
 
@@ -51,6 +56,7 @@ var _frame: Node3D
 var _targets: Array[MeshInstance3D] = []
 var _dents: Array[Dictionary] = []
 var _queue: Array[MeshInstance3D] = []
+static var _gone: StandardMaterial3D = null  # what a shattered pane is drawn with: nothing
 
 
 ## [param frame]: the node the dents' positions are written in (the vehicle).
@@ -292,10 +298,16 @@ func _rebuild(mi: MeshInstance3D) -> int:
 	var copy := ArrayMesh.new()
 	var out_surfaces: Array = []
 	var moved := 0
+	var shattered: Array[int] = []
 	for i in surfaces.size():
 		var arrays: Array = (original.arrays as Array)[i]
-		var dented := arrays.duplicate()  # shallow: the arrays below are replaced, not written into
 		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		if is_pane(_base_material(original, i)):  # glass does not bend: it cracks, or shatters
+			if _shatters(points, to_frame, mine):
+				shattered.append(i)
+			out_surfaces.append(surfaces[i])
+			continue
+		var dented := arrays.duplicate()  # shallow: the arrays below are replaced, not written into
 		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL] != null \
 				else PackedVector3Array()
 		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT] if arrays[Mesh.ARRAY_TANGENT] != null \
@@ -332,8 +344,45 @@ func _rebuild(mi: MeshInstance3D) -> int:
 	copy.set("_surfaces", out_surfaces)  # names and materials come with the surfaces
 	mi.mesh = copy
 	original["applied"] = mine
+	original["shattered"] = shattered
 	_scrape(mi, to_frame, mine)
 	return moved
+
+
+## Whether a pane of [param points] (its mesh's frame, [param to_frame] to the dents') shatters: a dent at
+## least SHATTER_DEPTH_M deep reaches one of its vertices.
+static func _shatters(points: PackedVector3Array, to_frame: Transform3D, dents: Array[Dictionary]) -> bool:
+	for dent in dents:
+		if float(dent.depth) < SHATTER_DEPTH_M:
+			continue
+		for p in points:
+			if footprint(to_frame * p, dent) < 1.0:
+				return true
+	return false
+
+
+## Whether [param material] is a pane: a glass one (mat_glass_*), transparent. An opaque glass is a dark
+## panel of the body.
+static func is_pane(material: Material) -> bool:
+	return material is BaseMaterial3D and of_family(material, CRACKED_FAMILIES) \
+			and (material as BaseMaterial3D).transparency != BaseMaterial3D.TRANSPARENCY_DISABLED
+
+
+## The material surface [param i] is drawn with, before any dent: its override, else the mesh's own.
+static func _base_material(original: Dictionary, i: int) -> Material:
+	var own: Material = original.materials[i]
+	return own if own != null else (original.mesh as ArrayMesh).surface_get_material(i)
+
+
+## What a shattered pane is drawn with: fully transparent, so nothing shows.
+static func gone_material() -> StandardMaterial3D:
+	if _gone == null:
+		_gone = StandardMaterial3D.new()
+		_gone.resource_name = "charpy_shattered"
+		_gone.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_gone.albedo_color = Color(1, 1, 1, 0)
+		_gone.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _gone
 
 
 ## The original surface [param surface] (as ArrayMesh's "_surfaces" holds it) with the vertices of
@@ -382,15 +431,19 @@ func _restore(mi: MeshInstance3D) -> void:
 	mi.remove_meta(ORIGINAL_META)
 
 
-## Paint scraped off the metal surfaces of [param mi], cracks on its glass: each such surface gets its own
-## material with the pass.
+## Paint scraped off the metal surfaces of [param mi], cracks on its glass, its shattered panes gone: each
+## such surface gets its own material.
 func _scrape(mi: MeshInstance3D, to_frame: Transform3D, dents: Array[Dictionary]) -> void:
 	var original: Dictionary = mi.get_meta(ORIGINAL_META)
 	var passes := {}  # shader -> its material for this mesh
 	var scraped_surfaces: Array[int] = []
+	var shattered: Array = original.get("shattered", [])
 	for i in mi.mesh.get_surface_count():
-		var base: Material = original.materials[i] if original.materials[i] != null \
-				else (original.mesh as ArrayMesh).surface_get_material(i)
+		var base: Material = _base_material(original, i)
+		if shattered.has(i):
+			mi.set_surface_override_material(i, gone_material())
+			scraped_surfaces.append(i)
+			continue
 		var shader: Shader = null
 		if base != null and of_family(base, SCRAPED_FAMILIES):
 			shader = SCRAPE_SHADER
