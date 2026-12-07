@@ -1,7 +1,8 @@
 extends GutTest
-## Charpy, layer 1b: a slow squeeze (a lift coming down on a body lying on the ground) is measured as the
-## work of the body's crush force, though no speed is lost; a driver that pushes the body along, with
-## nothing behind it, crushes nothing.
+## Charpy, layer 1b: a slow squeeze (a lift, kinematic or a heavy dynamic platform, coming down on a body
+## lying on the ground) is measured as the work of the body's crush force, though no speed is lost; a
+## driver that pushes the body along, with nothing behind it, crushes nothing, nor does a light load set
+## down on it.
 
 const PRESS_MS := 0.5  # how fast the platform comes down (m/s)
 
@@ -80,10 +81,32 @@ func test_a_driver_pushing_a_free_body_crushes_nothing() -> void:
 	assert_eq(crushed.size(), 0, "nothing behind it: not squeezed")
 
 
-func test_only_what_cannot_be_pushed_back_drives_a_squeeze() -> void:
+func test_what_moves_may_drive_a_squeeze_what_does_not_only_holds() -> void:
 	assert_true(CharpyCrush.drives(_press))
-	assert_false(CharpyCrush.drives(_box), "a dynamic body is pushed back")
+	assert_true(CharpyCrush.drives(_box), "a dynamic body may: it squeezes if nothing stops it")
 	assert_false(CharpyCrush.drives(_floor), "a static one does not move")
-	_box.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
-	_box.freeze = true
-	assert_true(CharpyCrush.drives(_box), "a frozen kinematic one does")
+
+
+func test_a_light_load_set_down_on_it_crushes_nothing() -> void:
+	var crate := _solid(RigidBody3D.new(), Vector3(0.6, 0.6, 0.6), Vector3(0.0, 1.32, 0.0)) as RigidBody3D
+	crate.mass = 80.0
+	_press.queue_free()
+	await wait_physics_frames(70)
+	var crushed := _got.filter(func(i: Dictionary) -> bool: return i.get("crush", false))
+	assert_eq(crushed.size(), 0, "an 80 kg crate settling on it: no squeeze")
+
+
+func test_a_heavy_platform_pushed_harder_than_the_metal_holds_crushes_too() -> void:
+	# The lift's platform: a DYNAMIC body dragged down by its cart (here: its speed forced every tick, a
+	# mass no box can hold back).
+	var slab := _solid(RigidBody3D.new(), Vector3(3.0, 0.2, 3.0), Vector3(0.0, 1.15, 0.0)) as RigidBody3D
+	slab.mass = 1000000.0
+	slab.gravity_scale = 0.0
+	_press.queue_free()
+	await wait_physics_frames(10)
+	_got.clear()
+	for i in Engine.physics_ticks_per_second:
+		slab.linear_velocity = Vector3.DOWN * PRESS_MS
+		await wait_physics_frames(1)
+	var crushed := _got.filter(func(i: Dictionary) -> bool: return i.get("crush", false))
+	assert_gt(crushed.size(), 0, "a squeeze is measured")

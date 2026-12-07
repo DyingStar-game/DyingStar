@@ -1,17 +1,25 @@
 class_name CharpyCrush
 extends RefCounted
 ## Charpy, layer 1b (slow crush): what a blow does not see. A lift coming down on a truck, a door closing on
-## it, a press: the body is not hit, it is SQUEEZED -- pushed by something that cannot be stopped (an
-## AnimatableBody3D, a kinematic body) against something on its other side. No speed is lost, so CharpyWatch's
-## impacts read nothing; the energy the metal takes is the work of the force that crushes it: its crush force
-## (charpy_stiffness, N) times how far the driver came on (m) -- plastic deformation, F x d.
+## it, a press: the body is not hit, it is SQUEEZED -- caught between something that moves (the driver: an
+## AnimatableBody3D, a kinematic body, or a dynamic one like the lift's platform, hung from a spring under
+## its cart) and something on its other side (the holder), while the gap between the two closes. A rigid
+## body stops a weaker driver dead, so a gap that keeps closing IS a push the body could not hold. (The
+## contact forces are no measure: Jolt pushes interpenetrating bodies apart by moving them, and reports a
+## fraction of the push.) No speed is lost, so CharpyWatch's impacts read nothing; the energy the metal
+## takes is the work of the force that crushes it: its crush force (charpy_stiffness, N) times how far the
+## gap closed (m) -- plastic deformation, F x d.
 ##
 ## scan() looks at one watched body's contacts every tick; while it is squeezed the work adds up, and due()
 ## hands it over every WINDOW_S, as an impact of the CharpyWatch format, so the body dents (and loses its
 ## wheels, its parts...) the way a blow would do it.
 
-## How fast (m/s) the driver must come on for the body to be squeezed (slower: the suspension, the tyres).
+## How fast (m/s) the gap must close for the body to be squeezed (slower: the suspension, the tyres).
 const MIN_PRESS_MS := 0.02
+## Faster than this (m/s) it is a blow, which CharpyWatch measures as one: not counted twice.
+const MAX_PRESS_MS := CharpyWatch.V0_MS
+## A squeeze worth less than this (J) is a load set down, not a crush: dropped.
+const MIN_ENERGY_J := 1000.0
 ## A contact on the other side of the body: its normal against the driver's at most this (cosine).
 const OPPOSED_DOT := -0.3
 ## How often (s) the work done is handed over while the squeeze lasts.
@@ -21,25 +29,23 @@ var _open: Dictionary = {}  # pair key -> the squeeze being gathered
 var _offset: Dictionary = {}  # pair key -> [driver - holder, physics frame, press (m/s)] at the last look
 
 
-## Whether [param other] drives the squeeze: it moves, but nothing pushes it back (AnimatableBody3D, a
-## frozen kinematic body).
+## Whether [param other] can drive a squeeze: it moves (an AnimatableBody3D, a rigid body), unlike a static
+## body, which can only hold.
 static func drives(other: Object) -> bool:
-	if other is AnimatableBody3D:
-		return true
-	return other is RigidBody3D and (other as RigidBody3D).freeze \
-			and (other as RigidBody3D).freeze_mode == RigidBody3D.FREEZE_MODE_KINEMATIC
+	return other is AnimatableBody3D or other is RigidBody3D
 
 
 ## Look at [param body]'s contacts this tick ([param delta] s, the watch's [param clock]): for each driver
-## that comes on while something holds the body on its other side, add the work of [param crush_force_n].
-func scan(body: RigidBody3D, state: PhysicsDirectBodyState3D, crush_force_n: float, delta: float, clock: float) -> void:
+## closing the gap to what holds the body on its other side, add the work of [param crush_force_n].
+func scan(body: RigidBody3D, state: PhysicsDirectBodyState3D, crush_force_n: float, delta: float,
+		clock: float) -> void:
 	var count := state.get_contact_count()
 	if count < 2:
 		return  # squeezed takes two contacts at least
 	var counted := {}  # pairs whose work this tick is in: a driver touches at several points
 	for i in count:
 		var driver := state.get_contact_collider_object(i)
-		if not drives(driver) or not (driver is Node3D):
+		if not drives(driver):
 			continue
 		var normal := state.get_contact_local_normal(i)  # from the driver towards the body
 		var holder := _holder(state, driver, normal)
@@ -47,7 +53,7 @@ func scan(body: RigidBody3D, state: PhysicsDirectBodyState3D, crush_force_n: flo
 			continue  # nothing behind: the driver only carries the body along
 		var key := "%d:%d" % [body.get_instance_id(), driver.get_instance_id()]
 		var press := _press(key, holder, driver as Node3D, normal, delta)
-		if press < MIN_PRESS_MS:
+		if press < MIN_PRESS_MS or press > MAX_PRESS_MS:
 			continue
 		var squeeze: Dictionary = _open.get(key, {})
 		if squeeze.is_empty():
@@ -68,6 +74,7 @@ func scan(body: RigidBody3D, state: PhysicsDirectBodyState3D, crush_force_n: flo
 
 ## The squeezes whose window is over at [param clock], each {body, other, energy_j (J), t, press_ms (m/s),
 ## point, normal (global, from the driver towards the body), shape (the body's shape index), points}.
+## One under MIN_ENERGY_J is dropped.
 func due(clock: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for key: String in _open.keys():
@@ -75,7 +82,8 @@ func due(clock: float) -> Array[Dictionary]:
 		if clock < float(squeeze.until):
 			continue
 		_open.erase(key)
-		if is_instance_valid(squeeze.body) and is_instance_valid(squeeze.other) and float(squeeze.energy_j) > 0.0:
+		if is_instance_valid(squeeze.body) and is_instance_valid(squeeze.other) \
+				and float(squeeze.energy_j) >= MIN_ENERGY_J:
 			out.append(squeeze)
 	return out
 
@@ -91,7 +99,7 @@ func forget(body: Object) -> void:
 
 ## How fast (m/s) [param driver] comes on towards [param holder], what holds the body on its far side,
 ## along [param normal]: how fast the gap the body is caught in closes. Not towards the body itself: the
-## physics lets an unstoppable driver push it into the ground, at nearly the driver's own speed. Measured
+## physics lets a driver it cannot stop push it into the ground, at nearly the driver's own speed. Measured
 ## as the change of where the driver is FROM the holder since the last physics frame -- relative, so the
 ## planet both ride on, moving at astronomic speed, cancels out. 0 at the first look.
 func _press(key: String, holder: Node3D, driver: Node3D, normal: Vector3, delta: float) -> float:
