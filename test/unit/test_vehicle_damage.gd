@@ -91,6 +91,23 @@ func test_the_state_crosses_the_wire_and_is_the_same_on_the_client() -> void:
 	assert_false(data.has(VehicleDamage.KEY), "nothing new, nothing sent")
 
 
+func test_the_same_value_again_changes_nothing() -> void:
+	var server := _part()
+	server.hit("cab", 46000.0, Vector3(-0.88, 1.7, -1.42), Vector3(0, 0, 1))
+	var data: Dictionary = {}
+	server.write_changes(data)
+	var client := _part()
+	client.read(_through_json(data))
+	var seen := client.changes
+	client.read(_through_json(data))
+	assert_eq(client.changes, seen, "a snapshot resent: the dents are not drawn again")
+	server.hit("bed", 12000.0, Vector3(0.84, 0.64, 2.18), Vector3(0, 0, -1))
+	data = {}
+	server.write_changes(data)
+	client.read(_through_json(data))
+	assert_gt(client.changes, seen, "a new blow is")
+
+
 func test_a_repair_clears_everything_and_is_sent() -> void:
 	var server := _part()
 	server.hit("cab", 46000.0, Vector3.ZERO, Vector3.FORWARD)

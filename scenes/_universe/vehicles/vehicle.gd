@@ -975,6 +975,9 @@ var _damage: VehicleDamage = null
 var _damage_debug: bool = false  # Settings > Debug: draw the dents and the zones' health
 var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was last built
 var _damage_debug_node: Node3D = null
+var _dents_view: CharpyDents = null  # client: the dents drawn on the model's meshes
+var _dents_seen: int = -1  # damage.changes when the dents were last handed to _dents_view
+var _dents_started_usec: int = 0  # when the current dents' rebuild began (measurement line)
 var _impact_last_sample: int = -1  # client: index of the last blow sample played, never twice in a row
 var _shock_last_sample: int = -1  # client: index of the last knock sample played, never twice in a row
 ## The batteries fitted and what the motors draw on them (VehicleEnergy): one at a time, in bay order.
@@ -2341,6 +2344,53 @@ func _on_damage_debug_changed(on: bool) -> void:
 		_damage_debug_node = null
 
 
+## CLIENT: the dents drawn on the model (Charpy, layer 4), handed over when the damage changes and rebuilt
+## a few meshes a frame. The server has no picture to draw: it only keeps the numbers.
+func _update_dents() -> void:
+	if damage.changes == _dents_seen and (_dents_view == null or not _dents_view.is_pending()):
+		return
+	if OS.has_feature("dedicated_server") or (_is_networked() and GameOrchestrator.is_server()):
+		_dents_seen = damage.changes
+		return
+	if _dents_view == null:
+		_dents_view = CharpyDents.new(self)
+	if damage.changes != _dents_seen:
+		_dents_seen = damage.changes
+		_dents_view.set_targets(_dent_targets())
+		_dents_view.set_dents(damage.dents())
+		_dents_started_usec = Time.get_ticks_usec()
+	_dents_view.process()
+	var stats := _dents_view.cycle_stats
+	if not _dents_view.is_pending() and stats.meshes > 0:  # a vehicle never hit draws nothing, says nothing
+		print("[Charpy] %s dents drawn: %d dent(s), %d mesh(es), %d vertices moved, %.1f ms of work over %.0f ms"
+				% [name, damage.dents().size(), stats.meshes, stats.moved, stats.usec / 1000.0,
+				(Time.get_ticks_usec() - _dents_started_usec) / 1000.0])
+
+
+## The model's meshes a dent may bend: not the collision-only ones, not the parts that move on their own
+## (the wheels, the steering wheel).
+func _dent_targets() -> Array[MeshInstance3D]:
+	var out: Array[MeshInstance3D] = []
+	var root := _find_model_root()
+	if root == null:
+		return out
+	var alone: Array[Node] = []
+	alone.append_array(_real_wheel_meshes)
+	if is_instance_valid(_steering_wheel):
+		alone.append(_steering_wheel)
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if _strip_lod(mi.name).begins_with("col_"):
+			continue
+		var moves_alone := false
+		for part in alone:
+			if is_instance_valid(part) and (part == mi or part.is_ancestor_of(mi)):
+				moves_alone = true
+		if not moves_alone:
+			out.append(mi)
+	return out
+
+
 ## Dev aid (Settings > Debug > damage): a ring per dent, across its push, yellow (shallow) to red (at
 ## damage_max_dent_m), a line as deep as the dent, and each zone's health above the vehicle.
 func _draw_damage_debug() -> void:
@@ -3095,6 +3145,7 @@ func _process(delta: float) -> void:
 	_update_horn(delta)
 	if _damage_debug and damage.changes != _damage_debug_seen:  # also on the bench: before the guards below
 		_draw_damage_debug()
+	_update_dents()  # also on the bench, and on a parked replica
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.

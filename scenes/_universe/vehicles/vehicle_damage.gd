@@ -125,6 +125,7 @@ func forget_sent() -> void:
 
 ## Both sides: the client shows what it got; the server, rebuilt from the database, carries on from it.
 ## A value it cannot read (another version, malformed) is left alone: better no dents than wrong ones.
+## The same value again (a snapshot resent) changes nothing: whoever draws the dents does not redraw.
 func read(data: Dictionary) -> void:
 	if not data.has(KEY) or not (data[KEY] is Dictionary):
 		return
@@ -145,6 +146,8 @@ func read(data: Dictionary) -> void:
 		for n: Variant in raw:
 			d.append(int(n))
 		dents_in.append(d)
+	if _touched and parts == _parts and hp == _hp and dents_in == _dents:
+		return
 	_parts = parts
 	_hp = hp
 	_dents = dents_in
