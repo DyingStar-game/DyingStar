@@ -119,6 +119,9 @@ const ADMIN_ENTRIES := {
 			"category": "%%SPAWN_WEATHER"},
 	# The nearest vehicle as new (its Charpy damage cleared), until field and workshop repairs exist.
 	"admin_repair_vehicle": {"label": "%%SPAWN_REPAIR_VEHICLE", "action": "admin_repair_vehicle"},
+	# Not an action: a tool the client takes in hand (tool_of) -- Charpy's hammer, blows on a vehicle whose
+	# shape and speed the admin picks (CharpyHammerTool); each blow is an admin action of its own.
+	"admin_charpy_hammer": {"label": "%%SPAWN_CHARPY_HAMMER", "tool": "charpy_hammer"},
 }
 ## The wheel's category of an admin entry that names none.
 const ADMIN_CATEGORY := "%%SPAWN_ADMIN"
@@ -153,6 +156,10 @@ static func entry(key: String) -> Dictionary:
 ## The action a wheel key stands for (an admin entry, or a dev entry that is no prop), or "" for a spawn key.
 static func action_of(key: String) -> String:
 	return str(ADMIN_ENTRIES.get(key, ENTRIES.get(key, {})).get("action", ""))
+
+## The client tool a wheel key takes in hand ("charpy_hammer"), or "" for a spawn or an action.
+static func tool_of(key: String) -> String:
+	return str(ADMIN_ENTRIES.get(key, {}).get("tool", ""))
 
 ## The options tree for the RadialMenu (see scenes/ui/radial_menu.gd), built from WHEEL + ENTRIES, plus
 ## the admin categories of ADMIN_ENTRIES when [param admin]: "Admin", and the one an entry names

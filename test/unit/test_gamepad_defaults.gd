@@ -8,7 +8,7 @@ extends GutTest
 const KEYBOARD_ONLY : Array[String] = [
 	"toggle_services", "datapad_missions",
 	"toggle_chat", "write_in_chat", "toggle_speaker", "toggle_microphone", "voice_push_to_talk", "game_record", "screenshot",
-	"screenshot_debug", "bug_report", "spawn_wheel", "god_mode", "god_mode_land", "zapette", "ld_teleport",
+	"screenshot_debug", "bug_report", "spawn_wheel", "god_mode", "god_mode_land", "zapette", "charpy_hammer", "ld_teleport",
 	# The level designers' zapette: a mouse-and-keyboard tool (LdTool).
 	"panel_pointer",  # the overlay panels' mouse (AltGr): a keyboard key by nature
 	"ld_wheel", "ld_undo", "ld_map", "ld_library", "ld_grid_cycle", "ld_rotate", "ld_remove", "ld_push", "ld_pull",

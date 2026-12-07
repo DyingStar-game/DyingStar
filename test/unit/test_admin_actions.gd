@@ -25,8 +25,12 @@ func test_admin_action_refused_without_the_role() -> void:
 
 func test_every_admin_wheel_entry_sends_an_admin_action() -> void:
 	for key in SpawnCatalog.ADMIN_ENTRIES:
+		if SpawnCatalog.tool_of(key) != "":
+			continue  # a tool taken in hand: its own actions are checked below
 		assert_true(PlayerServer.ADMIN_ACTIONS.has(SpawnCatalog.action_of(key)),
 				"%s sends an action the server gates" % key)
+	assert_eq(SpawnCatalog.tool_of("admin_charpy_hammer"), "charpy_hammer")
+	assert_true(PlayerServer.ADMIN_ACTIONS.has("admin_charpy_hit"), "the hammer's blows are gated too")
 	assert_eq(SpawnCatalog.action_of("hauling_box"), "", "a spawn key is no admin action")
 
 

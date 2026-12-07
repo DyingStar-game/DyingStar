@@ -77,9 +77,13 @@ const DEV_TOOL_OF_ACTION: Dictionary = {
 ## Client actions only an admin may run (AdminRoles.grants_admin, on the realm roles Horizon verified in the
 ## player's token). Refused at the top of server_action_received, whatever the client shows or sends.
 const ADMIN_ACTIONS: Array[String] = ["admin_fill_shelves", "admin_village_alarm", "admin_spawn_dust_wall",
-		"admin_repair_vehicle"]
+		"admin_repair_vehicle", "admin_charpy_hit"]
 ## How far (m) from a vehicle's origin an admin may stand to repair it.
 const _ADMIN_REPAIR_RANGE := 12.0
+## How far (m) from a vehicle's origin an admin may stand to strike it with Charpy's hammer (its beam's reach).
+const _ADMIN_HAMMER_RANGE := 300.0
+## How far (m) from a vehicle's origin the hammer's point may lie: on its body, not anywhere.
+const _ADMIN_HAMMER_POINT_M := 15.0
 ## How far (m) from a cargo depot's origin an admin may stand to fill its shelves.
 const _ADMIN_DEPOT_RANGE := 300.0
 ## Below the ground this close (m) to a village mine's dug air, a falling player is put back on the mine's floor
@@ -670,6 +674,9 @@ func server_action_received(data: Dictionary) -> void:
 		"admin_repair_vehicle":
 			# Admin: the nearest vehicle as new (Charpy damage cleared), until field and workshop repairs exist.
 			_admin_repair_vehicle()
+		"admin_charpy_hit":
+			# Admin: Charpy's hammer, a blow of a chosen shape and speed on the aimed vehicle (CharpyHammer).
+			_admin_charpy_hit(data)
 		"stock_ore":
 			# Dev spawn wheel (refused at the top while it is off): crates of crushed ore shelved in the depot
 			# we stand in, as if delivered.
@@ -1285,6 +1292,47 @@ func _admin_repair_vehicle() -> void:
 		return
 	vehicle.server_repair()
 	print("[Admin] %s repaired %s" % [player.client_uuid, vehicle.name])
+
+
+## Admin: Charpy's hammer (CharpyHammerTool). The client names the vehicle, the shape, the speed, and the
+## point, outward normal and look in the vehicle's frame; we check each, make the blow (CharpyHammer) and
+## hand it to the vehicle as CharpyWatch would -- dents, sound, doors and lamps follow, replicated and stored.
+func _admin_charpy_hit(data: Dictionary) -> void:
+	var vehicle := _vehicle_by_uuid(str(data.get("uuid", "")))
+	var shape := str(data.get("shape", ""))
+	var p := _vec_of(data.get("p"))
+	var n := _vec_of(data.get("n"))
+	var d := _vec_of(data.get("d"))
+	if vehicle == null or vehicle.get_world_3d() != player.get_world_3d() \
+			or vehicle.global_position.distance_to(player.global_position) > _ADMIN_HAMMER_RANGE:
+		print("[Admin] %s: hammer refused, no such vehicle in reach" % player.client_uuid)
+		return
+	if not CharpyHammer.SHAPES.has(shape) or p.length() > _ADMIN_HAMMER_POINT_M or n.length_squared() < 1e-6:
+		print("[Admin] %s: hammer refused, shape '%s' point %s" % [player.client_uuid, shape, str(p)])
+		return
+	var kmh := clampf(float(data.get("kmh", 0.0)), CharpyHammer.MIN_KMH, CharpyHammer.MAX_KMH)
+	var basis := vehicle.global_transform.basis
+	var impact := CharpyHammer.impact_of(vehicle, shape, kmh, vehicle.to_global(p), basis * n, basis * d)
+	vehicle.charpy_impact(impact)
+	print("[Admin] %s: hammer %s at %d km/h on %s (%.0f kJ)" % [player.client_uuid, shape, roundi(kmh),
+			vehicle.name, float(impact.energy_j) / 1000.0])
+
+
+## The live vehicle [param uuid] names, or null.
+func _vehicle_by_uuid(uuid: String) -> Vehicle:
+	if uuid == "":
+		return null
+	for node in get_tree().get_nodes_in_group(&"vehicle"):
+		if node is Vehicle and (node as Vehicle).uuid == uuid:
+			return node
+	return null
+
+
+## {x, y, z} from a client as a Vector3 (zero when it is anything else).
+static func _vec_of(value: Variant) -> Vector3:
+	if not (value is Dictionary):
+		return Vector3.ZERO
+	return Vector3(float(value.get("x", 0.0)), float(value.get("y", 0.0)), float(value.get("z", 0.0)))
 
 
 ## Admin: a dust wall called in upwind of the village the player stands in (poi_villages.server_call_dust_wall),

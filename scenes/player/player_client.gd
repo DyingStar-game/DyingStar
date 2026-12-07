@@ -402,6 +402,11 @@ func setup() -> void:
 		player.admin_cleanup_tool = AdminCleanupTool.new()
 		player.add_child(player.admin_cleanup_tool)
 		player.admin_cleanup_tool.setup(player.camera, player)
+	# Charpy's admin hammer (key 3, or the spawn wheel's Admin category): built for everyone, it comes out only
+	# for a player whose token holds an admin role (and the server checks the role again).
+	player.charpy_hammer = CharpyHammerTool.new()
+	player.add_child(player.charpy_hammer)
+	player.charpy_hammer.setup(player.camera, player)
 
 	_me = _me_mark("wheels_budgets", _me)
 	# Hauling: the white disc on the aim ray showing where E will put the carried crate down. Hides
@@ -1723,7 +1728,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	# Mouse wheel spins a CARRIED object around its vertical axis, so you can orient a crate before
 	# dropping it. Server-authoritative (it owns the held body): we only send the step. Gated on
 	# actually carrying so the wheel is free for other uses otherwise.
-	if player._owner_carrying:
+	if player.charpy_hammer != null and player.charpy_hammer.is_active() and _is_wheel(event):
+		pass  # the hammer's speed and shape (CharpyHammerTool), not the walk speed
+	elif player._owner_carrying:
 		if InputCombo.pressed(event, "carry_rotate_cw"):
 			player.client_send_action_to_server({"action": "carry_rotate", "dir": 1})
 		elif InputCombo.pressed(event, "carry_rotate_ccw"):
@@ -1781,6 +1788,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			if player.admin_cleanup_tool != null:
 				player.admin_cleanup_tool.set_active(false)  # stow the admin tool when equipping the perforator
+			if player.charpy_hammer != null:
+				player.charpy_hammer.set_active(false)
 			player.mining_tool.toggle_equip()
 
 	if InputCombo.pressed(event, "action") and is_instance_valid(player.lying_on):
@@ -2151,6 +2160,9 @@ func _driven_vehicle() -> Vehicle:
 ## its LOCAL position with WORLD axes, so the prop flew off in a skewed direction on a rotated parent;
 ## and it named the scene, which let any tampered client instance anything anywhere.
 func _on_spawn_selected(key) -> void:
+	if SpawnCatalog.tool_of(str(key)) == "charpy_hammer" and player.charpy_hammer != null:
+		player.charpy_hammer.set_active(true)  # a tool to take in hand, nothing for the server yet
+		return
 	var action: String = SpawnCatalog.action_of(str(key))
 	if action != "":
 		player.client_send_action_to_server({"action": action})  # the server checks the role or the tool

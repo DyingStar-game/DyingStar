@@ -479,6 +479,8 @@ var hands_item: Node3D = null
 
 # Admin cleanup tool (key 2). Built at runtime for the local player only (see _ready).
 var admin_cleanup_tool: AdminCleanupTool = null
+# Charpy's admin hammer (key 3): blows on a vehicle, for tuning the damage. Local player only (PlayerClient).
+var charpy_hammer: CharpyHammerTool = null
 
 ## The player property saying whether they own a mining tool: replicated, and persisted with the
 ## player like every property the server sends (it is read back at login, Server.create_player).
