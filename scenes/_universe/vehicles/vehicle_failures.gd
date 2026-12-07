@@ -14,6 +14,11 @@ var lamp_break_depth_m: float = 0.03
 var wheel_tear_health: float = 0.5
 ## How far (m) past its tyre a blow still reaches a wheel, from its hub.
 var wheel_reach_m: float = 0.4
+## A wheel or a fitted part whose mount -- the zone it is bolted to -- falls under this health (0..1) comes
+## off, wherever the blow landed: nothing holds it any more.
+var mount_loose_health: float = 0.25
+## The zone each wheel and each bay is bolted to, by its name (the Vehicle fills it: the nearest zone).
+var mounts: Dictionary = {}
 ## A blow of at least this much energy (J) knocks a fitted part out of its bay...
 var component_eject_j: float = 80000.0
 ## ...when it lands this close (m) to the bay.
@@ -59,9 +64,14 @@ static func wheel_hub(wheel: VehicleWheel3D) -> Vector3:
 	return wheel.position + wheel.transform.basis * Vector3(0.0, -wheel.wheel_rest_length, 0.0)
 
 
-## Whether [param wheel] is torn off: its health is under wheel_tear_health.
+## Whether [param wheel] is torn off: its health is under wheel_tear_health, or its mount is gone.
 func is_wheel_torn(wheel: VehicleWheel3D) -> bool:
-	return _damage.health(wheel_zone(wheel)) < wheel_tear_health
+	return _damage.health(wheel_zone(wheel)) < wheel_tear_health or is_mount_gone(wheel_zone(wheel))
+
+
+## Whether the zone [param part] (a wheel's or a bay's name) is bolted to is under mount_loose_health.
+func is_mount_gone(part: String) -> bool:
+	return mounts.has(part) and _damage.health(str(mounts[part])) < mount_loose_health
 
 
 ## SERVER: a blow of [param energy_j] J at [param local] (m, vehicle frame) taken by every one of

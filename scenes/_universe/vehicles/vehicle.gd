@@ -759,6 +759,10 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## Damage summed over the zones (1 = one zone gone) that makes the vehicle a wreck: the motor stalls and
 ## never starts again until it is repaired, and it smokes black. Lower = a vehicle is written off sooner.
 @export_range(0.1, 20.0, 0.05) var damage_wreck_at: float = 2.5
+## A wheel or a fitted part comes off once the zone it is bolted to (the nearest one: the cab for the front
+## wheels, the bed for the rear ones) falls under this health (0..1), wherever the blows landed. Higher =
+## they come off sooner.
+@export_range(0.0, 1.0, 0.01) var damage_mount_loose_health: float = 0.25
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -1017,6 +1021,7 @@ var failures: VehicleFailures:
 			_failures.cargo_spill_j = damage_cargo_spill_j
 			_failures.smoke_from = damage_smoke_from
 			_failures.wreck_at = damage_wreck_at
+			_failures.mount_loose_health = damage_mount_loose_health
 		return _failures
 var _failures: VehicleFailures = null
 var _smoke: VehicleSmoke = null  # client: the smoke of a damaged vehicle (Charpy, layer 8), built at the first puff
@@ -2422,15 +2427,18 @@ const EJECT_SPEED_M_S := 2.5
 ## ground, a prop of its own. A part whose bay it lands by is thrown out; a strong one spills the whole
 ## load; one that makes a wreck of us stalls the motor.
 func _knock_loose(local: Vector3, push: Vector3, energy_j: float) -> void:
+	_learn_mounts()
 	var torn_before: Array[VehicleWheel3D] = []
 	for wheel in _wheels:
 		if failures.is_wheel_torn(wheel):
 			torn_before.append(wheel)
-	for wheel in failures.charge_wheels(_wheels, local, energy_j):
+	failures.charge_wheels(_wheels, local, energy_j)
+	for wheel in _wheels:  # this blow may also have broken the mount of a wheel it did not reach
 		if failures.is_wheel_torn(wheel) and not torn_before.has(wheel):
 			VehicleDebris.drop_wheel(self, wheel, _is_networked())
 	for slot in bays.all():
-		if slot.occupant != null and failures.ejects(to_local(slot.global_position), local, energy_j):
+		if slot.occupant != null and (failures.is_mount_gone(str(slot.name))
+				or failures.ejects(to_local(slot.global_position), local, energy_j)):
 			_eject_component(slot, push)
 	if failures.spills_cargo(energy_j) and not _locked_cargo.is_empty():
 		print("[Charpy] Vehicle %s: the load is shaken loose (%.0f kJ)" % [uuid, energy_j / 1000.0])
@@ -2439,6 +2447,17 @@ func _knock_loose(local: Vector3, push: Vector3, energy_j: float) -> void:
 	if _engine_on and failures.is_wrecked():
 		set_engine(false)
 		print("[Charpy] Vehicle %s: wrecked, the motor stalls" % uuid)
+
+
+## Both sides: the zone each wheel and each bay is bolted to (the nearest one), told to the failure rules
+## once.
+func _learn_mounts() -> void:
+	if not failures.mounts.is_empty():
+		return
+	for wheel in _wheels:
+		failures.mounts[VehicleFailures.wheel_zone(wheel)] = charpy_zone(-1, VehicleFailures.wheel_hub(wheel))
+	for slot in bays.all():
+		failures.mounts[str(slot.name)] = charpy_zone(-1, to_local(slot.global_position))
 
 
 ## SERVER: the part in [param slot] knocked out by a blow pushing along [param push] (our frame): out of
@@ -2450,7 +2469,8 @@ func _eject_component(slot: Node, push: Vector3) -> void:
 	part.remove_meta("component_slot_ref")
 	_release_to_world(part)
 	if part is RigidBody3D:
-		(part as RigidBody3D).linear_velocity = linear_velocity 				+ (global_basis * push + _gravity_up) * EJECT_SPEED_M_S
+		(part as RigidBody3D).linear_velocity = linear_velocity \
+				+ (global_basis * push + _gravity_up) * EJECT_SPEED_M_S
 	print("[Charpy] Vehicle %s: %s knocked out of %s" % [uuid, part.name, slot.name])
 
 
@@ -2463,6 +2483,7 @@ func _wheel_max_force(wheel: VehicleWheel3D) -> float:
 ## Both sides, when the damage changes: a torn wheel is no longer drawn and no longer holds the body up; a
 ## repaired one is back. The body is woken, or a parked truck would float on its missing wheel.
 func _apply_torn_wheels() -> void:
+	_learn_mounts()
 	for wheel in _wheels:
 		var torn := failures.is_wheel_torn(wheel)
 		wheel.suspension_max_force = _wheel_max_force(wheel)

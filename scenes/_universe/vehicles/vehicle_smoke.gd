@@ -1,8 +1,9 @@
 class_name VehicleSmoke
 extends Node3D
 ## Charpy, layer 8 (smoke): the smoke a damaged vehicle gives off, on the clients. One particle system,
-## built in code, rising along the vehicle's own up: grey and thin while it is only damaged, thick and black
-## once it is a wreck. The Vehicle places it (at the deepest dent) and tells it how much to smoke.
+## built in code, rising straight up -- away from the planet's centre, however the vehicle lies: grey and
+## thin while it is only damaged, thick and black once it is a wreck. The Vehicle places it (at the deepest
+## dent) and tells it how much to smoke.
 
 ## Puffs alive at once at full smoke.
 const PUFFS := 48
@@ -67,6 +68,23 @@ func _ready() -> void:
 	_particles.draw_pass_1 = quad
 	_particles.emitting = false
 	add_child(_particles)
+
+
+## Keep the emitter's +Y on the sky's vertical, the vehicle on its side or on its roof: its puffs rise
+## along +Y. Local particles turn with it, so they rise straight from where they are too.
+func _process(_delta: float) -> void:
+	if _particles == null or not _particles.emitting:
+		return
+	var planet: Node3D = Planet.of(self)
+	if planet == null:
+		return  # deep space: no up, the smoke spreads along the vehicle's
+	var out: Vector3 = global_position - planet.global_position  # subtracted first: exact far out
+	if out.length_squared() < 1.0:
+		return
+	var up := out.normalized()
+	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
+	var x := up.cross(ref).normalized()
+	global_basis = Basis(x, up, x.cross(up))
 
 
 ## [param level] 0..1: how much it smokes (0 = none); [param wrecked]: black smoke instead of grey.

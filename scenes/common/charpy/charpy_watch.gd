@@ -26,6 +26,9 @@ extends Node
 ## vector of the major extent}, from the spread of the contact points across the normal: a pole touches
 ## along a line, a wall over the whole face) and "slide" (global, m/s: the other body's velocity relative
 ## to this one along the surface, before the blow: a scrape rather than a head-on hit).
+##
+## A slow SQUEEZE (a lift coming down on a truck) loses no speed and opens no impact: CharpyCrush measures it
+## (the work of the body's crush force) and it is delivered the same way, "kind" "static", "crush" true.
 
 ## One measured impact, when its window closes.
 signal impact_measured(impact: Dictionary)
@@ -50,6 +53,7 @@ var _index_of: Dictionary = {}  # body instance id -> its index in _contacts
 var _body_at: Dictionary = {}  # index -> RigidBody3D
 var _open: Dictionary = {}  # pair key (_pair_key) -> impact
 var _clock: float = 0.0
+var _crush := CharpyCrush.new()
 
 
 ## The scene tree's watch, made (and added to the root) on first use.
@@ -90,6 +94,7 @@ func unwatch(body: RigidBody3D) -> void:
 	_contacts.call("unwatch", index)
 	_index_of.erase(id)
 	_body_at.erase(index)
+	_crush.forget(body)
 
 
 ## Whether [param body] is watched.
@@ -105,6 +110,25 @@ func _physics_process(delta: float) -> void:
 	for r in range(0, rows.size(), CharpyContacts.ROW):
 		_take_row(int(rows[r]), int(rows[r + 1]), rows[r + 2])
 	_close_due()
+	_scan_squeezes(delta)
+
+
+## The slow squeezes (CharpyCrush): looked for on every awake watched body touching two things or more,
+## delivered as impacts when their window is over.
+func _scan_squeezes(delta: float) -> void:
+	for body: RigidBody3D in _body_at.values():
+		if not is_instance_valid(body) or body.sleeping:
+			continue
+		var state := PhysicsServer3D.body_get_direct_state(body.get_rid())
+		if state != null:
+			_crush.scan(body, state, _stiffness(body), delta, _clock)
+	for squeeze in _crush.due(_clock):
+		var body: RigidBody3D = squeeze.body
+		var impact := {"t": squeeze.t, "bodies": [body, squeeze.other], "before": [Vector3.ZERO, Vector3.ZERO],
+				"measured": true, "closing_ms": squeeze.press_ms, "point": squeeze.point, "normal": squeeze.normal,
+				"seen_by": body, "shapes": {body.get_instance_id(): [0.0, squeeze.shape]}, "points": squeeze.points,
+				"crush": true}
+		_deliver(impact, body, squeeze.energy_j, squeeze.energy_j, true)
 
 
 ## A contact of watched body [param index] closing at [param closing] m/s: open its pair's impact, or
@@ -196,10 +220,12 @@ func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float
 			"point": impact.point, "normal": normal if seen == body else -normal,
 			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
 			"other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t,
-			"patch": patch_of(impact.points, normal), "slide": _slide(impact, body, normal)}
+			"patch": patch_of(impact.points, normal), "slide": _slide(impact, body, normal),
+			"crush": impact.get("crush", false)}
 	if OS.is_debug_build():
-		print("[Charpy] %s <- %s (%s): %.1f km/h, %.0f J, its share %.0f J%s, shape %d%s" % [body.name,
-				str(other.name) if other is Node else "?", out.kind, out.closing_ms * 3.6, energy, share,
+		print("[Charpy] %s <- %s (%s%s): %.1f km/h, %.0f J, its share %.0f J%s, shape %d%s" % [body.name,
+				str(other.name) if other is Node else "?", out.kind, ", crushed" if out.crush else "", out.closing_ms * 3.6,
+				energy, share,
 				"" if out.measured else " (formula)", out.shape, " (sound)" if audible else ""])
 	if body.has_method(&"charpy_impact"):
 		body.call(&"charpy_impact", out)

@@ -3,6 +3,7 @@ extends GutTest
 ## torn off and lying on the ground, a part knocked out of its bay, smoke, a wreck that no longer starts.
 
 const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
+const ENGINE := "res://scenes/_universe/props/vehicles/engine_t1.tscn"
 
 
 func _truck() -> Vehicle:
@@ -209,7 +210,7 @@ func test_a_hard_blow_by_a_bay_knocks_its_part_out() -> void:
 	var slot: Node = truck.bays.all()[0]
 	var part: Node = slot.occupant
 	if part == null:
-		part = (load("res://scenes/_universe/props/vehicles/engine_t1.tscn") as PackedScene).instantiate()
+		part = (load(ENGINE) as PackedScene).instantiate()
 		truck.add_child(part)
 		slot.occupant = part
 		slot.occupant_uuid = "part-0"
@@ -256,3 +257,34 @@ func test_the_load_spills_and_parts_fly_only_past_their_energy() -> void:
 	assert_true(rules.ejects(Vector3.ZERO, Vector3(0.5, 0.0, 0.0), rules.component_eject_j))
 	assert_false(rules.ejects(Vector3.ZERO, Vector3(0.5, 0.0, 0.0), rules.component_eject_j - 1.0))
 	assert_false(rules.ejects(Vector3.ZERO, Vector3(rules.component_reach_m + 0.1, 0.0, 0.0), 1e9))
+
+
+func test_a_wheel_and_a_part_come_off_once_their_mount_is_gone() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	truck._learn_mounts()
+	var wheel: VehicleWheel3D = truck._wheels[0]
+	var mount := str(truck.failures.mounts.get(VehicleFailures.wheel_zone(wheel), ""))
+	assert_ne(mount, "", "the wheel is bolted to a zone")
+	assert_ne(mount, "body", "the nearest col_* zone, not the fallback")
+	var slot: Node = truck.bays.all()[0]
+	var part: Node = slot.occupant
+	if part == null:
+		part = (load(ENGINE) as PackedScene).instantiate()
+		truck.add_child(part)
+		slot.occupant = part
+		slot.occupant_uuid = "part-0"
+	var far := Vector3(0.0, 50.0, 0.0)
+	truck.damage.wear(mount, truck.damage_zone_energy_j * 0.7)
+	truck._knock_loose(far, Vector3.UP, 1.0)
+	assert_false(truck.failures.is_wheel_torn(wheel), "its mount at 30 %: still on")
+	truck.damage.wear(mount, truck.damage_zone_energy_j * 0.1)
+	truck._knock_loose(far, Vector3.UP, 1.0)
+	assert_true(truck.failures.is_wheel_torn(wheel), "its mount at 20 %: off, though no blow reached it")
+	var bay_mount := str(truck.failures.mounts[str(slot.name)])
+	truck.damage.wear(bay_mount, truck.damage_zone_energy_j)
+	truck._knock_loose(far, Vector3.UP, 1.0)
+	assert_null(slot.occupant, "its bay's mount gone: the part falls out")
+	for n in get_children():
+		if n.name.begins_with("LooseWheel") or n == part:
+			autofree(n)
