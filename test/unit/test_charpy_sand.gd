@@ -106,3 +106,14 @@ func test_a_dust_wall_crossing_wears_about_a_third() -> void:
 	assert_between(crossing, 0.2, 0.4, "one wall leaves the paint visibly pitted, a few take it off")
 	var clear := CharpySand.wear_per_s(12.0, 6.0, 1.0, 7200.0) * 180.0
 	assert_lt(clear, 0.05, "the same wind without the wall's dust: barely a trace")
+
+
+func test_a_body_freed_while_exposed_is_dropped_quietly() -> void:
+	var weathering := CharpyWeathering.new()
+	add_child_autofree(weathering)
+	var body := Node3D.new()
+	add_child(body)
+	weathering.expose(body)
+	body.free()  # torn down at once, never unexposed
+	weathering.weather_all(10.0)
+	assert_eq(weathering._bodies.size(), 0, "forgotten, with no engine error (GUT fails on one)")

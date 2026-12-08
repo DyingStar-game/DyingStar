@@ -61,11 +61,13 @@ func _physics_process(delta: float) -> void:
 
 ## Wear every exposed body by [param seconds] of the weather as it is now.
 func weather_all(seconds: float) -> void:
-	for body in _bodies.duplicate():
-		if not is_instance_valid(body) or not body.is_inside_tree():
-			_bodies.erase(body)
+	# Index by index from the end: a freed body cannot be handed to erase() (a typed array refuses it).
+	for i in range(_bodies.size() - 1, -1, -1):
+		var body: Variant = _bodies[i]
+		if not is_instance_valid(body) or not (body as Node3D).is_inside_tree():
+			_bodies.remove_at(i)
 			continue
-		weather_one(body, seconds)
+		weather_one(body as Node3D, seconds)
 
 
 ## Wear [param body] by [param seconds] of the weather where it stands. Returns the wear (0..1).
