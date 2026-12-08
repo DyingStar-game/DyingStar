@@ -19,6 +19,8 @@ const NODE_NAME := "CharpyBody"
 const GROUP := &"charpy_body"
 ## Mass (kg) a blow is worked out for on a body without one of its own (a structure): a 1.4 t truck.
 const DEFAULT_HIT_MASS_KG := 1425.0
+## GameServer.ZONE_FROZEN_META (a prop another server simulates), copied so clients do not compile the server.
+const ZONE_FROZEN_META := "_zone_frozen"
 
 ## The damage zone the prop's blows go to (one for the whole prop).
 @export var zone: String = "body"
@@ -51,6 +53,7 @@ var _host: Node3D = null
 var _dents: CharpyDents = null  # client: the dents drawn
 var _sand: CharpySandView = null  # client: the sand wear drawn
 var _seen: int = 0  # damage.changes when the drawing was last handed the damage
+var _restored := false  # server: the database's damage was read (or a newer one published)
 
 
 ## The CharpyBody of [param body], or null.
@@ -161,6 +164,7 @@ func server_repair() -> void:
 
 ## SERVER: the damage, as it changed, to the clients and the database (and to our own drawing, on a bench).
 func _publish() -> void:
+	_restored = true  # what we hold now is newer than anything the database could still send
 	_wake()
 	var data := {}
 	damage.write_changes(data)
@@ -170,12 +174,31 @@ func _publish() -> void:
 		sync.server_prop_update(data)
 
 
-## The replicated properties: a client draws what it got; the server takes back what the database kept, at
-## boot, before the prop is networked -- never its own echo afterwards (it would roll a newer blow back).
+## SERVER: a prop handed over by another server (GameServer._adopt_transferred_prop) carries its damage.
+func server_adopt_state(data: Dictionary) -> void:
+	damage.read(data)
+	impacts.read(data)
+	impacts.take_heard()  # the sender's clients heard its blows; the server has no audio
+	_restored = true
+
+
+## Whether the replicated properties [param data] come to be read. A client always reads them. A server reads
+## the first ones it gets (the database's, at boot or when the prop wakes up from streaming: they reach the
+## prop once it is networked, its uuid set, so the uuid cannot tell them from an echo) and those of a prop
+## another server simulates (frozen here for its zone); never its own echo afterwards, which would roll a
+## newer blow back.
+static func takes_data(on_server: bool, networked: bool, restored: bool, simulated_elsewhere: bool) -> bool:
+	return not on_server or not networked or not restored or simulated_elsewhere
+
+
+## The replicated properties: a client draws what it got; the server takes back what the database kept.
 func _on_data(data: Dictionary) -> void:
 	var sync := PropSync.of(_host)
-	if GameOrchestrator.is_server() and sync != null and sync.uuid != "":
+	if not takes_data(GameOrchestrator.is_server(), sync != null and sync.uuid != "", _restored,
+			_host.has_meta(ZONE_FROZEN_META)):
 		return
+	if sync != null and sync.uuid != "":
+		_restored = true
 	damage.read(data)
 	impacts.read(data)
 	for blow: Dictionary in impacts.take_heard():

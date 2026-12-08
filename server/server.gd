@@ -2477,6 +2477,8 @@ func _adopt_transferred_prop(prop: Node3D, object_data: Dictionary) -> void:
 		prop.angular_velocity = Vector3.ZERO
 	if prop.has_method("server_adopt_state"):
 		prop.server_adopt_state(object_data)
+	elif CharpyBody.of(prop) != null:  # a damageable prop: its dents come with it
+		CharpyBody.of(prop).server_adopt_state(object_data)
 	# Frozen for its missing ground when it was built (a hand-over's vehicle is built asleep during
 	# the warm-up, often before its chunk): the zone unfreeze below does not lift that one, and a
 	# vehicle is not cullable, so nothing else would — the truck stayed frozen under its driver, no

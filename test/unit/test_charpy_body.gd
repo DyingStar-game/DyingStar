@@ -124,6 +124,29 @@ func test_the_shared_set_is_the_truck_s_metal_blows() -> void:
 			"a material not named after its family yet sounds like metal, the game's commonest")
 
 
+func test_a_server_reads_the_database_s_damage_then_never_its_own_echo() -> void:
+	# Restored at boot or when the prop wakes from streaming: the data reaches it once networked.
+	assert_true(CharpyBody.takes_data(true, true, false, false), "the database's first word, uuid already set")
+	assert_false(CharpyBody.takes_data(true, true, true, false), "then its own echo: ignored")
+	assert_true(CharpyBody.takes_data(true, true, true, true), "unless another server simulates it")
+	assert_true(CharpyBody.takes_data(true, false, true, false), "off the network: a bench")
+	assert_true(CharpyBody.takes_data(false, true, true, false), "a client always reads")
+	assert_eq(CharpyBody.ZONE_FROZEN_META, GameServer.ZONE_FROZEN_META, "the copy of the server's meta")
+
+
+func test_a_prop_handed_over_keeps_its_dents() -> void:
+	var source := _spawn(CRATE)
+	var taker := _spawn(CRATE)
+	await wait_physics_frames(1)
+	var hit := CharpyBody.of(source)
+	hit.damage.hit(hit.zone, 30000.0, Vector3(0.0, 0.5, 0.4), Vector3.FORWARD)
+	var data := {}
+	hit.damage.write_changes(data)
+	CharpyBody.of(taker).server_adopt_state(JSON.parse_string(JSON.stringify(data)))
+	assert_eq(CharpyBody.of(taker).damage.dents().size(), 1)
+	assert_almost_eq(CharpyBody.of(taker).damage.health("body"), hit.damage.health("body"), 0.01)
+
+
 func _scenes(dir: String) -> Array[String]:
 	var out: Array[String] = []
 	for f in DirAccess.get_files_at(dir):
