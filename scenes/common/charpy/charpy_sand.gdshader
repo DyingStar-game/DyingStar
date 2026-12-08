@@ -55,10 +55,11 @@ void fragment() {
 	}
 	// The haze: patchy, a coarse noise breaking it up so it reads as wear, not paint.
 	float blotch = 0.65 + 0.35 * value_noise(v_frame * 3.0);
-	float haze = smoothstep(0.0, 0.6, exposure) * haze_opacity * blotch;
+	// Seen from the first percents: a matte veil that is clear at 10 %, full at 40 %.
+	float haze = smoothstep(0.0, 0.4, sqrt(exposure) * 0.63) * haze_opacity * blotch;
 	// The pits: a fine speckle that grows with the wear, bare metal where it bit through.
 	float speck = value_noise(v_frame * 140.0) * 0.7 + value_noise(v_frame * 37.0) * 0.3;
-	float pit = smoothstep(1.0 - 0.45 * exposure, 1.02 - 0.45 * exposure, speck) * step(0.15, exposure);
+	float pit = smoothstep(1.0 - 0.45 * exposure, 1.02 - 0.45 * exposure, speck) * step(0.05, exposure);
 	float alpha = max(haze, pit);
 	if (alpha < 0.01) {
 		discard;
