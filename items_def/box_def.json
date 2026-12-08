@@ -27,7 +27,9 @@
 				"qrcode",
 				"symbol",
 				"parcel_number",
-				"weight"
+				"weight",
+				"damage",
+				"impacts"
 			]
 		},
 		{

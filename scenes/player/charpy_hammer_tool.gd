@@ -26,7 +26,7 @@ var _line_mesh: ImmediateMesh = null
 var _line_mat: StandardMaterial3D = null
 var _readout: CharpyHammerReadout = null
 var _active := false
-var _target: Vehicle = null
+var _target: Node3D = null  # a Vehicle, or a prop with a CharpyBody (CharpyBody.target_of)
 
 
 ## Wire the tool to the local player's camera and build its beam and readout (after add_child, like
@@ -116,10 +116,8 @@ func _update_target() -> void:
 	_target = null
 	_ray.force_raycast_update()
 	if _ray.is_colliding():
-		var node: Node = _ray.get_collider()
-		while node != null and not (node is Vehicle):
-			node = node.get_parent()
-		if node != null and (node as Vehicle).uuid != "":
+		var node := CharpyBody.target_of(_ray.get_collider())
+		if node != null and CharpyBody.uuid_of(node) != "":
 			_target = node
 	if _target != before:
 		_say()
@@ -130,7 +128,7 @@ func _update_target() -> void:
 func _say() -> void:
 	if _readout == null:
 		return
-	var mass := _target.mass if _target != null else 1425.0
+	var mass := CharpyBody.hit_mass_of(_target)
 	_readout.show_blow(shape, kmh, roundi(CharpyHammer.energy_j(shape, kmh, mass) / 1000.0), _target != null)
 
 
@@ -158,7 +156,7 @@ func _strike() -> void:
 	var p := to_mine * _ray.get_collision_point()
 	var n := to_mine.basis * _ray.get_collision_normal()
 	var d := to_mine.basis * -_camera.global_transform.basis.z
-	_player.client_send_action_to_server({"action": "admin_charpy_hit", "uuid": _target.uuid, "shape": shape,
+	_player.client_send_action_to_server({"action": "admin_charpy_hit", "uuid": CharpyBody.uuid_of(_target), "shape": shape,
 			"kmh": kmh, "p": {"x": p.x, "y": p.y, "z": p.z}, "n": {"x": n.x, "y": n.y, "z": n.z},
 			"d": {"x": d.x, "y": d.y, "z": d.z}})
 	print("[Charpy] hammer: %s at %d km/h on %s" % [shape, kmh, _target.name])

@@ -202,20 +202,26 @@ func _close_due() -> void:
 		for b: Object in bodies:
 			softness += 1.0 / _stiffness(b)
 		for b: Object in bodies:
-			if is_watching(b):
+			if is_watching(b) or _is_static_taker(b):
 				var share := energy * (1.0 / _stiffness(b)) / softness if softness > 0.0 else 0.0
-				_deliver(impact, b as RigidBody3D, energy, share, b == audible)
+				_deliver(impact, b as Node3D, energy, share, b == audible)
+
+
+## Whether [param body] does not move yet takes its share of the blows it is hit by: a structure with a
+## CharpyBody (a container, a building's panel). It is never watched: the moving body that hits it is.
+static func _is_static_taker(body: Object) -> bool:
+	return not _moves(body) and body is Node and CharpyBody.of(body as Node) != null
 
 
 ## Hand [param body] the impact seen from its side, with its [param share] (J) of [param energy].
-func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float, audible: bool) -> void:
+func _deliver(impact: Dictionary, body: Node3D, energy: float, share: float, audible: bool) -> void:
 	var bodies: Array = impact.bodies
 	var other: Object = null
 	for b: Object in bodies:
 		if b != body:
 			other = b
 	var normal: Vector3 = impact.normal
-	var seen: RigidBody3D = impact.seen_by
+	var seen: Object = impact.seen_by
 	var out := {"energy_j": energy, "share_j": share, "audible": audible, "closing_ms": impact.closing_ms,
 			"point": impact.point, "normal": normal if seen == body else -normal,
 			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
@@ -227,9 +233,20 @@ func _deliver(impact: Dictionary, body: RigidBody3D, energy: float, share: float
 				str(other.name) if other is Node else "?", out.kind, ", crushed" if out.crush else "", out.closing_ms * 3.6,
 				energy, share,
 				"" if out.measured else " (formula)", out.shape, " (sound)" if audible else ""])
-	if body.has_method(&"charpy_impact"):
-		body.call(&"charpy_impact", out)
+	var taker := receiver(body)
+	if taker != null and taker.has_method(&"charpy_impact"):
+		taker.call(&"charpy_impact", out)
 	impact_measured.emit(out)
+
+
+## Who takes [param body]'s blows: the body itself when it has charpy_impact (a Vehicle), else its
+## CharpyBody component (any prop), else null.
+static func receiver(body: Object) -> Object:
+	if body == null:
+		return null
+	if body.has_method(&"charpy_impact"):
+		return body
+	return CharpyBody.of(body as Node) if body is Node else null
 
 
 ## How wide a contact was, from its [param points] (global) across [param normal]: the longest span
@@ -276,13 +293,15 @@ static func _slide(impact: Dictionary, body: Object, normal: Vector3) -> Vector3
 	return relative - n * relative.dot(n)
 
 
-## How stiff [param body] is (N): its own charpy_stiffness() when it has one, infinite when it does not
+## How stiff [param body] is (N): its own charpy_stiffness() when it has one -- a structure that does not
+## move but crumples (a container, _is_static_taker) included --, infinite for anything else that does not
 ## move (a wall, the ground: it takes no share), DEFAULT_STIFFNESS_N otherwise.
 static func _stiffness(body: Object) -> float:
-	if body == null or not _moves(body):
+	if body == null or (not _moves(body) and not _is_static_taker(body)):
 		return INF
-	if body.has_method(&"charpy_stiffness"):
-		return maxf(float(body.call(&"charpy_stiffness")), 1.0)
+	var taker := receiver(body)
+	if taker != null and taker.has_method(&"charpy_stiffness"):
+		return maxf(float(taker.call(&"charpy_stiffness")), 1.0)
 	return DEFAULT_STIFFNESS_N
 
 

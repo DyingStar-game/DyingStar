@@ -20,6 +20,11 @@ extends VehicleNetPart
 ## scraped off nor the glass cracked around it (both drawn from the scar). A dent taken all the way out stays,
 ## 0 mm deep, as its scar; only a workshop's repair (repair, restore) clears it.
 ##
+## Version 4 adds "sand": [percent, dx, dy, dz] -- how far the wind's sand wore the body (Charpy, layer 10:
+## the paint dulled and pitted, the glass frosted), 0..100, and the side it came from (unit vector, vehicle
+## frame, x127). Worn in real time by the weather (CharpyWeathering), never by a field repair; a workshop's
+## repair clears it. Versions 1 to 3 read as no sand.
+##
 ## A blow of E joules pushes the metal in by E / crush force, capped at max_dent_m, and takes E /
 ## zone_energy_j of the zone's health. The crush force is crush_force_n for a contact REFERENCE_WIDTH_M
 ## wide, scaled by how wide the contact really was (the geometric mean of its two extents): a pole,
@@ -32,7 +37,7 @@ extends VehicleNetPart
 ## gone.
 
 const KEY := "damage"
-const VERSION := 3
+const VERSION := 4
 ## Dents kept per vehicle: past it, the two closest of a part merge.
 const MAX_DENTS := 16
 ## Numbers per dent on the wire (version 1: 9, version 2: 11).
@@ -74,6 +79,8 @@ var _hp: PackedInt32Array = PackedInt32Array()
 var _dents: Array[PackedInt32Array] = []
 var _touched: bool = false  # hit or repaired since spawned: from then on the key is always sent
 var _sent: Variant = null
+var _sand: float = 0.0  # 0..1, worn by the wind's sand (the wire keeps it to the percent)
+var _sand_from: Vector3 = Vector3.ZERO  # the side it came from (unit, vehicle frame), weighted by what it wore
 
 
 ## SERVER: a blow of [param energy_j] J on [param zone] at [param local] (m, vehicle frame), the metal
@@ -133,8 +140,46 @@ func repair() -> void:
 	_parts = PackedStringArray()
 	_hp = PackedInt32Array()
 	_dents.clear()
+	_sand = 0.0
+	_sand_from = Vector3.ZERO
 	_touched = true
 	changes += 1
+
+
+## SERVER: the wind's sand wore [param amount] (0..1 of a body worn out) more, blowing from [param from_side]
+## (unit vector, vehicle frame: the side it hit). Returns whether what the clients see changed (a new
+## percent, or a new side): only then is the key sent again.
+func sandblast(amount: float, from_side: Vector3) -> bool:
+	if amount <= 0.0 or _sand >= 1.0:
+		return false
+	var before := _sand_value()
+	var side := from_side.normalized() if from_side.length_squared() > 1e-8 else Vector3.ZERO
+	_sand_from = (_sand_from * _sand + side * amount).normalized() if _sand + amount > 0.0 else side
+	_sand = minf(_sand + amount, 1.0)
+	if _sand_value() == before:
+		return false
+	_touched = true
+	changes += 1
+	return true
+
+
+## How far the wind's sand wore the body, 0..1 (to the percent, as every client has it).
+func sand() -> float:
+	return _sand_value()[0] / 100.0
+
+
+## The side the wind's sand came from (unit vector, vehicle frame; ZERO with no sand).
+func sand_from() -> Vector3:
+	var v := _sand_value()
+	return Vector3(v[1], v[2], v[3]) / 127.0 if v[0] > 0 else Vector3.ZERO
+
+
+func _sand_value() -> Array:
+	var percent := roundi(_sand * 100.0)
+	if percent == 0:
+		return [0, 0, 0, 0]  # nothing to see: no side either
+	var d := (_sand_from * 127.0).round()
+	return [percent, int(d.x), int(d.y), int(d.z)]
 
 
 ## SERVER: one stroke of a field repair (Charpy, layer 9) on [param zone] at [param local] (m, vehicle frame):
@@ -196,7 +241,7 @@ func zones() -> PackedStringArray:
 
 ## Whether the vehicle carries any damage.
 func is_damaged() -> bool:
-	return not _dents.is_empty() or Array(_hp).any(func(hp: int) -> bool: return hp < FULL_HP)
+	return not _dents.is_empty() or _sand_value()[0] > 0 			or Array(_hp).any(func(hp: int) -> bool: return hp < FULL_HP)
 
 
 ## The dents, decoded: {zone, position (m, vehicle frame), push (unit vector), radius (m), depth (m)}.
@@ -236,10 +281,10 @@ func read(data: Dictionary) -> void:
 		return
 	var value: Dictionary = data[KEY]
 	var version := int(value.get("v", 0))
-	if version not in [1, 2, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
+	if version not in [1, 2, 3, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
 			or not (value.get("dents") is Array) or (value.parts as Array).size() != (value.hp as Array).size():
 		return
-	var size := DENT_SIZE if version == VERSION else (DENT_SIZE_V2 if version == 2 else DENT_SIZE_V1)
+	var size := DENT_SIZE if version >= 3 else (DENT_SIZE_V2 if version == 2 else DENT_SIZE_V1)
 	var parts := PackedStringArray()
 	var hp := PackedInt32Array()
 	for i in (value.parts as Array).size():
@@ -257,11 +302,16 @@ func read(data: Dictionary) -> void:
 		if size != DENT_SIZE:
 			d.append(d[8])  # before the scar: as deep as the dent
 		dents_in.append(d)
-	if _touched and parts == _parts and hp == _hp and dents_in == _dents:
+	var sand_in: Array = [0, 0, 0, 0]
+	if value.get("sand") is Array and (value.sand as Array).size() == 4:
+		sand_in = [clampi(int(value.sand[0]), 0, 100), int(value.sand[1]), int(value.sand[2]), int(value.sand[3])]
+	if _touched and parts == _parts and hp == _hp and dents_in == _dents and sand_in == _sand_value():
 		return
 	_parts = parts
 	_hp = hp
 	_dents = dents_in
+	_sand = sand_in[0] / 100.0
+	_sand_from = Vector3(sand_in[1], sand_in[2], sand_in[3]) / 127.0
 	_touched = true
 	changes += 1
 	_sent = _value()
@@ -271,7 +321,7 @@ func _value() -> Dictionary:
 	var dents_out: Array = []
 	for d in _dents:
 		dents_out.append(Array(d))
-	return {"v": VERSION, "parts": Array(_parts), "hp": Array(_hp), "dents": dents_out}
+	return {"v": VERSION, "parts": Array(_parts), "hp": Array(_hp), "dents": dents_out, "sand": _sand_value()}
 
 
 func _part_index(zone: String) -> int:
@@ -323,13 +373,16 @@ func _merge_closest() -> void:
 
 
 ## One dent from [param a] and [param b]: centre and direction weighted by depth, deeper than either (up
-## to max_dent_m), wide enough to cover both (up to MAX_RADIUS_CM), shaped like the deeper one.
+## to max_dent_m), wide enough to cover both (up to MAX_RADIUS_CM), shaped like the deeper one. A blow [param b]
+## landing INSIDE dent [param a] deepens it where it is: its centre stays, and with it the outline and the marks
+## drawn from it (CharpyDents' phases), which would otherwise jump at every blow on the same spot.
 func _merge(a: PackedInt32Array, b: PackedInt32Array) -> PackedInt32Array:
 	var wa := float(maxi(a[8], 1))
 	var wb := float(maxi(b[8], 1))
 	var out := PackedInt32Array(a)
-	for k in range(1, 4):
-		out[k] = roundi((a[k] * wa + b[k] * wb) / (wa + wb))
+	if _gap_cm(a, b) > a[7]:
+		for k in range(1, 4):
+			out[k] = roundi((a[k] * wa + b[k] * wb) / (wa + wb))
 	var dir := (Vector3(a[4], a[5], a[6]) * wa + Vector3(b[4], b[5], b[6]) * wb).normalized() * 127.0
 	out[4] = roundi(dir.x)
 	out[5] = roundi(dir.y)

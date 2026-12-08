@@ -16,7 +16,9 @@
 			"frequency": 5.0,
 			"properties": [
 				"scenename",
-				"terrain_settled"
+				"terrain_settled",
+				"damage",
+				"impacts"
 			]
 		}
 	]

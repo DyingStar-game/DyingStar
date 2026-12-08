@@ -105,6 +105,16 @@ func test_a_second_blow_on_the_same_spot_deepens_the_dent() -> void:
 	assert_eq(part.dents().size(), 2, "elsewhere: a new dent")
 
 
+func test_blows_inside_a_dent_keep_its_centre_and_marks_in_place() -> void:
+	var part := _part()
+	part.hit("cab", 40000.0, Vector3(0.0, 1.0, -1.4), Vector3(0, 0, 1))
+	var centre: Vector3 = part.dents()[0].position
+	for i in 6:  # a hammer on the same spot, a few centimetres off each time
+		part.hit("cab", 40000.0, Vector3(0.03 * (i % 3 - 1), 1.0 + 0.02 * (i % 2), -1.4), Vector3(0, 0, 1))
+	assert_eq(part.dents().size(), 1)
+	assert_eq(part.dents()[0].position, centre, "the scratches drawn from its centre stay where they were")
+
+
 func test_past_sixteen_dents_the_closest_merge() -> void:
 	var part := _part()
 	for i in 20:

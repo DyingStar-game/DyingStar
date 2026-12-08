@@ -699,18 +699,13 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## all the time, and a sound per ripple would be a rattle.
 @export_range(0.0, 2.0, 0.01) var suspension_shock_cooldown_secs: float = 0.25
 @export_subgroup("Impacts (Charpy)")
-## A blow the body takes: a wall, another vehicle, a rock (VehicleImpacts, measured by CharpyWatch). Played
-## where it hit. List the samples from the SOFTEST to the HARDEST: a light blow plays one from the start of
-## the list, a hard one from its end. Empty = no sound (the sparks still fly).
-@export var sfx_impacts: Array[AudioStream] = []
-## Loudness in decibels of the lightest blow that is heard at all.
-@export_range(-40.0, 12.0, 0.5) var sfx_impact_soft_db: float = -6.0
-## Loudness in decibels of a full-strength blow (see impact_full_energy_j).
-@export_range(-40.0, 12.0, 0.5) var sfx_impact_hard_db: float = 10.0
-## Reference distance (m) at which a blow has its nominal volume; past it, it starts fading.
-@export_range(0.5, 200.0, 0.5) var sfx_impact_falloff: float = 8.0
-## Distance (m) past which a blow is no longer audible at all (hard cut-off).
-@export_range(1.0, 500.0, 1.0) var sfx_impact_distance: float = 120.0
+## The sound of a blow the body takes: a wall, another vehicle, a rock (VehicleImpacts, measured by
+## CharpyWatch), played where it hit, by the family of what the body is made of. Empty = the game's shared
+## set (CharpyImpactSounds.SHARED_PATH, the truck's metal blows), like every damageable prop.
+@export var sfx_impact_sounds: CharpyImpactSounds
+## The material family the blows sound like ("metal", "plastic"...). Empty = the family most of the
+## vehicle's meshes are made of (their mat_<family>_... materials).
+@export var impact_family: StringName = &""
 ## Energy (J) the body must lose in a blow for it to be heard: ~1 kJ is this truck nudging a wall at
 ## 8 km/h (crash-test bench, test/charpy/). Below it, the blow is only a contact.
 @export_range(10.0, 100000.0, 10.0) var impact_min_energy_j: float = 1000.0
@@ -763,6 +758,9 @@ const OWNER_PLATE_GROUP := &"prop_owner_label"
 ## wheels, the bed for the rear ones) falls under this health (0..1), wherever the blows landed. Higher =
 ## they come off sooner.
 @export_range(0.0, 1.0, 0.01) var damage_mount_loose_health: float = 0.25
+## Seconds of a full sand storm (the wind at twice the ground's threshold) that wear the paint and the glass
+## out on the windward side (Charpy, layer 10; real time, CharpyWeathering). Lower = the sand wears it sooner.
+@export_range(60.0, 1000000.0, 60.0) var damage_sand_full_s: float = 7200.0
 
 @export_group("Ground dust")
 ## How much dust each kind of ground gives up under the tyres (see SurfaceDust). Null = no dust.
@@ -1036,10 +1034,10 @@ var _damage_debug: bool = false  # Settings > Debug: draw the dents and the zone
 var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was last built
 var _damage_debug_node: Node3D = null
 var _dents_view: CharpyDents = null  # client: the dents drawn on the model's meshes
+var _sand_view: CharpySandView = null  # client: the wind's sand wear drawn on them (Charpy, layer 10)
 var _dents_seen: int = -1  # damage.changes when the dents were last handed to _dents_view
 var _dents_started_usec: int = 0  # when the current dents' rebuild began (measurement line)
 var _damage_effects_seen: int = 0  # damage.changes when the lamps were last checked against the dents
-var _impact_last_sample: int = -1  # client: index of the last blow sample played, never twice in a row
 var _shock_last_sample: int = -1  # client: index of the last knock sample played, never twice in a row
 ## The batteries fitted and what the motors draw on them (VehicleEnergy): one at a time, in bay order.
 ## A property like bays, for the same reason.
@@ -2395,8 +2393,23 @@ func _charpy_watch(on: bool) -> void:
 		return
 	if on:
 		CharpyWatch.of(get_tree()).watch(self)
+		CharpyWeathering.of(get_tree()).expose(self)
 	else:
 		CharpyWatch.of(get_tree()).unwatch(self)
+		CharpyWeathering.of(get_tree()).unexpose(self)
+
+
+## SERVER (CharpyWeathering): the wind's sand wore [param amount] (0..1) more of the body, from
+## [param from_side] (our frame). Replicated and stored with the damage when the clients would see it.
+func charpy_weather(amount: float, from_side: Vector3) -> void:
+	if damage.sandblast(amount, from_side):
+		print("[Charpy] Vehicle %s: sand-worn %d %% (from %s)" % [uuid, roundi(damage.sand() * 100.0),
+				damage.sand_from()])
+
+
+## CharpyWeathering: seconds of a full sand storm that wear the body out.
+func charpy_full_wear_s() -> float:
+	return damage_sand_full_s
 
 
 ## SERVER (CharpyWatch): a blow the body took. Recorded for the clients (VehicleImpacts) when it is strong
@@ -2564,6 +2577,19 @@ func _update_smoke() -> void:
 				% [uuid, origin, deepest, damage.dents().size(), level])
 	_smoke.position = origin
 	_smoke.show_level(level, failures.is_wrecked())
+
+
+## CLIENT: the wind's sand wear (Charpy, layer 10) on the model's meshes, set when the damage changes. A game
+## server draws none.
+func _update_sand() -> void:
+	if DisplayServer.get_name() == "headless" or (_is_networked() and GameOrchestrator.is_server()):
+		return
+	if _sand_view == null:
+		if damage.sand() <= 0.0:
+			return
+		_sand_view = CharpySandView.new(self)
+		_sand_view.set_targets(_dent_targets())
+	_sand_view.show_wear(damage.sand(), damage.sand_from())
 
 
 ## Where the smoke rises from (m, our frame): the deepest dent ever made there (its scar: a dent the wrench
@@ -2735,6 +2761,8 @@ func _draw_damage_debug() -> void:
 	var lines := PackedStringArray()
 	for zone in damage.zones():
 		lines.append("%s %d %%" % [zone, roundi(damage.health(zone) * 100.0)])
+	if damage.sand() > 0.0:
+		lines.append("sand %d %%" % roundi(damage.sand() * 100.0))
 	if mesh.get_surface_count() > 0:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh
@@ -2758,11 +2786,11 @@ func _draw_damage_debug() -> void:
 func _play_impact(strength: float, local: Vector3, kind: int) -> void:
 	if OS.has_feature("dedicated_server") or (_is_networked() and GameOrchestrator.is_server()):
 		return
-	if not _sfx_muted() and not sfx_impacts.is_empty():
-		var index: int = VehicleSuspensionShocks.pick_sample(strength, sfx_impacts.size(), _impact_last_sample, randf())
-		_impact_last_sample = index
-		Sfx3D.play_pitched(self, sfx_impacts[index], lerpf(sfx_impact_soft_db, sfx_impact_hard_db, strength),
-				sfx_impact_falloff, sfx_impact_distance, sfx_suspension_attenuation, randf_range(0.95, 1.05), local)
+	if not _sfx_muted():
+		var sounds := sfx_impact_sounds if sfx_impact_sounds != null else CharpyImpactSounds.shared()
+		if impact_family == &"":
+			impact_family = SurfaceProbe.dominant_family(self)
+		sounds.play(self, impact_family, strength, local)
 	if strength >= impact_sparks_min_strength and kind != VehicleImpacts.Kind.RIGID:
 		var sparks := MachineSparks.new()
 		add_child(sparks)
@@ -3476,6 +3504,7 @@ func _process(delta: float) -> void:
 		_apply_torn_wheels()
 		_apply_torn_doors()
 		_update_smoke()
+		_update_sand()
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.
 	# Drawn as a replica that has not heard yet: the rest pose, rolling with the moves it is given.

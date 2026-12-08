@@ -130,6 +130,9 @@ const ADMIN_ENTRIES := {
 			"category": "%%SPAWN_WEATHER"},
 	# The nearest vehicle as new (its Charpy damage cleared), until field and workshop repairs exist.
 	"admin_repair_vehicle": {"label": "%%SPAWN_REPAIR_VEHICLE", "action": "admin_repair_vehicle"},
+	# The nearest vehicle worn by a storm's sand (Charpy, layer 10), without waiting for the storm.
+	"admin_sandblast_vehicle": {"label": "%%SPAWN_SANDBLAST_VEHICLE", "action": "admin_sandblast_vehicle",
+			"category": "%%SPAWN_WEATHER"},
 	# Not an action: a tool the client takes in hand (tool_of) -- Charpy's hammer, blows on a vehicle whose
 	# shape and speed the admin picks (CharpyHammerTool); each blow is an admin action of its own.
 	"admin_charpy_hammer": {"label": "%%SPAWN_CHARPY_HAMMER", "tool": "charpy_hammer"},

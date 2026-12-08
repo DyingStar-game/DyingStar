@@ -77,9 +77,11 @@ const DEV_TOOL_OF_ACTION: Dictionary = {
 ## Client actions only an admin may run (AdminRoles.grants_admin, on the realm roles Horizon verified in the
 ## player's token). Refused at the top of server_action_received, whatever the client shows or sends.
 const ADMIN_ACTIONS: Array[String] = ["admin_fill_shelves", "admin_village_alarm", "admin_spawn_dust_wall",
-		"admin_repair_vehicle", "admin_charpy_hit"]
+		"admin_repair_vehicle", "admin_charpy_hit", "admin_sandblast_vehicle"]
 ## How far (m) from a vehicle's origin an admin may stand to repair it.
 const _ADMIN_REPAIR_RANGE := 12.0
+## How much more sand wear (0..1) one admin sandblast gives the nearest vehicle.
+const _ADMIN_SAND_STEP := 0.1
 ## How far (m) from a vehicle's origin an admin may stand to strike it with Charpy's hammer (its beam's reach).
 const _ADMIN_HAMMER_RANGE := 300.0
 ## How far (m) from a vehicle's origin the hammer's point may lie: on its body, not anywhere.
@@ -679,6 +681,9 @@ func server_action_received(data: Dictionary) -> void:
 		"admin_repair_vehicle":
 			# Admin: the nearest vehicle as new (Charpy damage cleared), until field and workshop repairs exist.
 			_admin_repair_vehicle()
+		"admin_sandblast_vehicle":
+			# Admin: the nearest vehicle worn by a storm's sand, from our side (Charpy, layer 10: a test).
+			_admin_sandblast_vehicle()
 		"drop_tool":
 			# The tool out in the hand put down in front of the player (G): the perforator or the wrench.
 			if not _server_drop_tool():
@@ -1291,35 +1296,63 @@ func _admin_village_alarm() -> void:
 ## Admin: the vehicle nearest the player (within _ADMIN_REPAIR_RANGE, in their world) as new: every zone
 ## at full health, no dent (vehicle.server_repair, replicated and stored like any change of its state).
 func _admin_repair_vehicle() -> void:
-	var vehicle: Node3D = null
+	var target := _admin_nearest_damageable("repair")
+	if target != null:
+		CharpyWatch.receiver(target).server_repair()
+		print("[Admin] %s repaired %s" % [player.client_uuid, target.name])
+
+
+## Admin: the vehicle nearest the player worn by _ADMIN_SAND_STEP more of a storm's sand, blowing from the
+## player's side (as CharpyWeathering would, without waiting for a storm).
+func _admin_sandblast_vehicle() -> void:
+	var target := _admin_nearest_damageable("sandblast")
+	if target != null:
+		var taker := CharpyWatch.receiver(target)
+		taker.charpy_weather(_ADMIN_SAND_STEP, target.to_local(player.global_position).normalized())
+		print("[Admin] %s sandblasted %s: %d %%" % [player.client_uuid, target.name,
+				roundi(float(taker.damage.sand()) * 100.0)])
+
+
+## The damageable body (a vehicle, a prop with a CharpyBody) nearest the player within _ADMIN_REPAIR_RANGE,
+## in their world; null (and a log line saying what for: [param what]) when there is none.
+func _admin_nearest_damageable(what: String) -> Node3D:
+	var found: Node3D = null
 	var best_d := _ADMIN_REPAIR_RANGE * _ADMIN_REPAIR_RANGE
-	for node in get_tree().get_nodes_in_group(&"vehicle"):
-		if not (node is Node3D) or not node.has_method("server_repair") \
-				or (node as Node3D).get_world_3d() != player.get_world_3d():
+	for node in CharpyBody.all_in(get_tree()):
+		if node.get_world_3d() != player.get_world_3d():
 			continue
-		var d: float = (node as Node3D).global_position.distance_squared_to(player.global_position)
+		var d: float = node.global_position.distance_squared_to(player.global_position)
 		if d < best_d:
 			best_d = d
-			vehicle = node
-	if vehicle == null:
-		print("[Admin] %s: no vehicle within %d m to repair" % [player.client_uuid, int(_ADMIN_REPAIR_RANGE)])
-		return
-	vehicle.server_repair()
-	print("[Admin] %s repaired %s" % [player.client_uuid, vehicle.name])
+			found = node
+	if found == null:
+		print("[Admin] %s: nothing damageable within %d m to %s" % [player.client_uuid, int(_ADMIN_REPAIR_RANGE),
+				what])
+	return found
+
+
+## The damageable body (CharpyBody.all_in) of network [param uuid] in this server, or null.
+func _charpy_target_by_uuid(uuid: String) -> Node3D:
+	if uuid == "":
+		return null
+	for node in CharpyBody.all_in(get_tree()):
+		if CharpyBody.uuid_of(node) == uuid:
+			return node
+	return null
 
 
 ## Admin: Charpy's hammer (CharpyHammerTool). The client names the vehicle, the shape, the speed, and the
 ## point, outward normal and look in the vehicle's frame; we check each, make the blow (CharpyHammer) and
 ## hand it to the vehicle as CharpyWatch would -- dents, sound, doors and lamps follow, replicated and stored.
 func _admin_charpy_hit(data: Dictionary) -> void:
-	var vehicle := _vehicle_by_uuid(str(data.get("uuid", "")))
+	var vehicle := _charpy_target_by_uuid(str(data.get("uuid", "")))
 	var shape := str(data.get("shape", ""))
 	var p := _vec_of(data.get("p"))
 	var n := _vec_of(data.get("n"))
 	var d := _vec_of(data.get("d"))
 	if vehicle == null or vehicle.get_world_3d() != player.get_world_3d() \
 			or vehicle.global_position.distance_to(player.global_position) > _ADMIN_HAMMER_RANGE:
-		print("[Admin] %s: hammer refused, no such vehicle in reach" % player.client_uuid)
+		print("[Admin] %s: hammer refused, nothing damageable of that uuid in reach" % player.client_uuid)
 		return
 	if not CharpyHammer.SHAPES.has(shape) or p.length() > _ADMIN_HAMMER_POINT_M or n.length_squared() < 1e-6:
 		print("[Admin] %s: hammer refused, shape '%s' point %s" % [player.client_uuid, shape, str(p)])
@@ -1327,7 +1360,7 @@ func _admin_charpy_hit(data: Dictionary) -> void:
 	var kmh := clampf(float(data.get("kmh", 0.0)), CharpyHammer.MIN_KMH, CharpyHammer.MAX_KMH)
 	var basis := vehicle.global_transform.basis
 	var impact := CharpyHammer.impact_of(vehicle, shape, kmh, vehicle.to_global(p), basis * n, basis * d)
-	vehicle.charpy_impact(impact)
+	CharpyWatch.receiver(vehicle).charpy_impact(impact)
 	print("[Admin] %s: hammer %s at %d km/h on %s (%.0f kJ)" % [player.client_uuid, shape, roundi(kmh),
 			vehicle.name, float(impact.energy_j) / 1000.0])
 

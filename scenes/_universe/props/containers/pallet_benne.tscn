@@ -6,6 +6,7 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
 [ext_resource type="AudioStream" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="sfx_pick"]
 [ext_resource type="Resource" path="res://scenes/common/prop_landing.tres" id="sfx_landing"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_benne"]
 size = Vector3(1.2, 1, 0.8)
@@ -39,3 +40,6 @@ monitoring = false
 [node name="CollisionShape3D" type="CollisionShape3D" parent="CarryArea" unique_id=780001005]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 0)
 shape = SubResource("BoxShape3D_benne")
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")

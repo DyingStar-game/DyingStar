@@ -91,15 +91,17 @@ void fragment() {
 		float s = s0 / (1.0 + wave);
 		float severity = clamp(dent_push[i].w / full_depth, 0.0, 1.0);
 		// The middle: streaks along the long axis (long along e, thin across it).
-		float streak = value_noise(vec3(dot(r, e) * 2.5, dot(r, f) * 40.0, ph.x * 3.0));
+		// Every noise reads the metal's own position (v_frame), not the dent's: a dent that grows or merges
+		// keeps the marks already on the paint where they were.
+		float streak = value_noise(vec3(dot(v_frame, e) * 2.5, dot(v_frame, f) * 40.0, 0.0));
 		float core = (1.0 - smoothstep(0.15, 0.65, s)) * (0.45 + 0.75 * streak);
 		// The edge: a few flakes, where a coarse noise allows.
 		float band = smoothstep(0.7, 0.85, s) * (1.0 - smoothstep(0.95, 1.05, s));
 		float flake = smoothstep(1.0 - edge_flakes, 1.0 - edge_flakes + 0.08,
-				value_noise(r * 9.0 + ph * 2.0));
+				value_noise(v_frame * 9.0));
 		scrape = max(scrape, max(core, band * flake * 0.9) * severity);
 		// The scuff: dense in the middle, gone a little past the dent's edge, broken up by a coarse noise.
-		float rub = 0.55 + 0.45 * value_noise(r * 4.0 + ph);
+		float rub = 0.55 + 0.45 * value_noise(v_frame * 4.0 + 17.0);
 		scuff = max(scuff, (1.0 - smoothstep(0.35, 1.15, s)) * rub * sqrt(severity));
 	}
 	if (scrape <= 0.0 && scuff <= 0.0) {

@@ -55,11 +55,11 @@ static func energy_j(shape: String, kmh: float, mass_kg: float) -> float:
 ## The blow, in the CharpyWatch form Vehicle.charpy_impact reads (world frame), of [param body] (its
 ## mass and its up) running into [param shape] at [param kmh], at [param point] where its surface faces
 ## [param outward]. [param aim]: the way the admin looks -- along it a glancing blow slides.
-static func impact_of(body: RigidBody3D, shape: String, kmh: float, point: Vector3, outward: Vector3,
+static func impact_of(body: Node3D, shape: String, kmh: float, point: Vector3, outward: Vector3,
 		aim: Vector3) -> Dictionary:
 	var n := outward.normalized()
 	var s := speeds(shape, kmh)
-	var energy := energy_j(shape, kmh, body.mass)
+	var energy := energy_j(shape, kmh, CharpyBody.hit_mass_of(body))
 	var up := body.global_transform.basis.y.normalized()
 	var across := up.cross(n)  # level across the face: a bumper and a wall lie that way
 	if across.length_squared() < 1e-4:  # the roof or the floor: across the body

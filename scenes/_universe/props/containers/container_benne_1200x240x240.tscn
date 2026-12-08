@@ -5,6 +5,7 @@
 [ext_resource type="Material" uid="uid://iu6yviv6ftqn" path="res://assets/_universe/_shared/materials/mat_metal_yellow_hauling/mat_metal_yellow_hauling.tres" id="3_yellow"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
 [ext_resource type="Texture2D" path="res://assets/textures/decals/ares_logo/ares_logo_decal_crop.png" id="ares_logo"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_nyfv5"]
 size = Vector3(12, 2.5, 2.4)
@@ -57,3 +58,9 @@ surface_material_override/0 = ExtResource("3_yellow")
 surface_material_override/0 = ExtResource("3_yellow")
 
 [editable path="container_benne_1200x240x241"]
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")
+crush_force_n = 250000.0
+max_dent_m = 0.3
+zone_energy_j = 400000.0
