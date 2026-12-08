@@ -692,9 +692,9 @@ func server_action_received(data: Dictionary) -> void:
 			# The wrench taken out or put away (RepairTool): only says what E with nothing aimed does.
 			_wrench_out = bool(data.get("out", false)) and player.owns_repair_tool
 			player.server_send_properties_to_client({Player.REPAIR_TOOL_OUT_KEY: _wrench_out})  # seen in hand
-		"repair_vehicle":
+		"repair_stroke":
 			# A stroke of the repair wrench on a vehicle (Charpy, layer 9): checked, then VehicleRepair.mend.
-			_repair_vehicle(data)
+			_repair_stroke(data)
 		"admin_charpy_hit":
 			# Admin: Charpy's hammer, a blow of a chosen shape and speed on the aimed vehicle (CharpyHammer).
 			_admin_charpy_hit(data)
@@ -1361,38 +1361,32 @@ func _admin_charpy_hit(data: Dictionary) -> void:
 	var basis := vehicle.global_transform.basis
 	var impact := CharpyHammer.impact_of(vehicle, shape, kmh, vehicle.to_global(p), basis * n, basis * d)
 	CharpyWatch.receiver(vehicle).charpy_impact(impact)
+	InfraDamages.after_blow(vehicle, "")  # an admin's blow: reported, nobody fined
 	print("[Admin] %s: hammer %s at %d km/h on %s (%.0f kJ)" % [player.client_uuid, shape, roundi(kmh),
 			vehicle.name, float(impact.energy_j) / 1000.0])
 
 
-## A stroke of the repair wrench (RepairTool): the player owns one, the vehicle is in this world, the point
-## (its frame) on its body and within VehicleRepair.REACH_M of the player, no faster than STROKE_S.
-func _repair_vehicle(data: Dictionary) -> void:
+## A stroke of the repair wrench (RepairTool) on a damageable body (a vehicle, a prop with a CharpyBody): the
+## player owns one, the body is in this world, the point (its frame) on it and within VehicleRepair.REACH_M of
+## the player, no faster than STROKE_S. Back to the wrench's ceiling, ARES Infra hears of it (InfraDamages).
+func _repair_stroke(data: Dictionary) -> void:
 	var now := Time.get_ticks_msec()
 	if not player.owns_repair_tool or now - _last_stroke_ms < int(VehicleRepair.STROKE_S * 1000.0) - 50:
 		return
-	var vehicle := _vehicle_by_uuid(str(data.get("uuid", "")))
-	if vehicle == null or vehicle.get_world_3d() != player.get_world_3d():
+	if is_instance_valid(player._seat_node):  # seated: the wrench does not reach out of the cab
+		return
+	var target := _charpy_target_by_uuid(str(data.get("uuid", "")))
+	if target == null or target.get_world_3d() != player.get_world_3d():
 		return
 	var p := _vec_of(data.get("p"))
 	if p.length() > _ADMIN_HAMMER_POINT_M \
-			or vehicle.to_global(p).distance_to(player.global_position) > VehicleRepair.REACH_M + 0.5:
+			or target.to_global(p).distance_to(player.global_position) > VehicleRepair.REACH_M + 0.5:
 		return
 	_last_stroke_ms = now
-	if VehicleRepair.mend(vehicle, p):
-		var zone := vehicle.charpy_zone(-1, p)
-		print("[Repair] %s: a stroke on %s (%s, %d %%)" % [player.client_uuid, vehicle.name, zone,
-				roundi(vehicle.damage.health(zone) * 100.0)])
-
-
-## The live vehicle [param uuid] names, or null.
-func _vehicle_by_uuid(uuid: String) -> Vehicle:
-	if uuid == "":
-		return null
-	for node in get_tree().get_nodes_in_group(&"vehicle"):
-		if node is Vehicle and (node as Vehicle).uuid == uuid:
-			return node
-	return null
+	if VehicleRepair.mend_target(target, p):
+		print("[Repair] %s: a stroke on %s (worst part %d %%)" % [player.client_uuid, target.name,
+				roundi(CharpyHealth.of(target) * 100.0)])
+		InfraDamages.note_mended(target, player.client_uuid)
 
 
 ## {x, y, z} from a client as a Vector3 (zero when it is anything else).
@@ -3442,6 +3436,7 @@ func _server_drop_carried_item() -> void:
 		return
 	var item: RigidBody3D = player.hands_item as RigidBody3D
 	WarehouseDelivery.note_dropped_by(item, player)  # who deposits it, whoever shelves it later
+	CharpyBlame.note(item, player.client_uuid)  # what it breaks as it lands is theirs (ARES Infra's fines)
 	# Use the placement the PHYSICS TICK resolved (at most one frame old), never a fresh query: E
 	# arrives on the network dispatch, OUTSIDE the physics step, where the space state gives nothing —
 	# the ray would silently miss and drop the crate at the end of the ray instead of on its disc.

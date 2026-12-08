@@ -43,6 +43,9 @@ const ZONE_FROZEN_META := "_zone_frozen"
 ## The material family its blows sound like ("metal", "plastic"...). Empty = the family most of its meshes
 ## are made of (their mat_<family>_... materials).
 @export var impact_family: StringName = &""
+## What the prop is, named in ARES Infra's repair missions (services ADR 0022): a slug the universe simulator
+## names in both languages (crate, pallet, container, pallet_transporter, lamppost). Empty = "object".
+@export var repair_kind: StringName = &""
 
 ## What the blows and the weather did to the prop.
 var damage := VehicleDamage.new()
@@ -156,6 +159,17 @@ func charpy_full_wear_s() -> float:
 	return sand_full_s
 
 
+## SERVER: one stroke of the repair wrench at [param local] (m, the host's frame): the nearest dent taken in
+## and some health back, up to the field ceiling (VehicleRepair, the vehicle's rules). Returns whether anything
+## was mended.
+func server_mend(local: Vector3) -> bool:
+	if not damage.mend(zone, local, VehicleRepair.HEALTH_STEP, VehicleRepair.FIELD_CEILING,
+			VehicleRepair.DENT_STEP_M, VehicleRepair.DENT_REACH_M):
+		return false
+	_publish()
+	return true
+
+
 ## SERVER: as new (a workshop, an admin).
 func server_repair() -> void:
 	damage.repair()
@@ -199,10 +213,13 @@ func _on_data(data: Dictionary) -> void:
 		return
 	if sync != null and sync.uuid != "":
 		_restored = true
+	var before: Dictionary = CharpyRepairSound.snapshot(damage) if data.has(VehicleDamage.KEY) else {}
 	damage.read(data)
 	impacts.read(data)
 	for blow: Dictionary in impacts.take_heard():
 		_play_impact(float(blow.strength), blow.position)
+	if not before.is_empty():
+		CharpyRepairSound.play_if_struck(_host, before, damage)
 	_wake()
 
 

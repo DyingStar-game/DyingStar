@@ -6,6 +6,7 @@
 [ext_resource type="Script" uid="uid://ivchuymhmqm0" path="res://scenes/common/photocell.gd" id="4_photocell"]
 [ext_resource type="Script" path="res://scenes/_universe/props/lighting/emissive_glow.gd" id="5_glow"]
 [ext_resource type="Script" path="res://scenes/common/shadow_range_limit.gd" id="6_shadow_range"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_base"]
 size = Vector3(0.8, 0.22, 0.9)
@@ -69,3 +70,10 @@ glass_materials = PackedStringArray("Material.014")
 [node name="ShadowRangeLimit" type="Node" parent="."]
 script = ExtResource("6_shadow_range")
 end_m = 60.0
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")
+repair_kind = &"lamppost"
+crush_force_n = 40000.0
+max_dent_m = 0.25
+zone_energy_j = 60000.0

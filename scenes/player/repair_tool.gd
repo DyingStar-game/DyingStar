@@ -1,13 +1,14 @@
 class_name RepairTool
 extends Node3D
 ## CLIENT: the repair wrench (key 4), once the player owns one (taken from the ground, a ToolProp of kind
-## "repair"). Aimed at a vehicle within VehicleRepair.REACH_M, holding the left button strikes a stroke every
-## VehicleRepair.STROKE_S: the server takes the nearest dent in and gives the zone some health back, up to
-## VehicleRepair.FIELD_CEILING. Under the crosshair, what the stroke would do (VehicleRepair.readout).
+## "repair"). Aimed at a damageable body (a vehicle, a prop with a CharpyBody) within VehicleRepair.REACH_M,
+## holding the left button strikes a stroke every VehicleRepair.STROKE_S: the server takes the nearest dent in
+## and gives the zone some health back, up to VehicleRepair.FIELD_CEILING. Under the crosshair, what the stroke
+## would do (VehicleRepair.readout).
 ##
 ## Flow: key 4 -> {"action": "repair_tool_hold", "out"} (the server learns the wrench is out: E with nothing
-## aimed then puts it down) -> held click -> {"action": "repair_vehicle", uuid, "p" in the vehicle's frame}
-## -> PlayerServer checks ownership, reach and pace, then VehicleRepair.mend.
+## aimed then puts it down) -> held click -> {"action": "repair_stroke", uuid, "p" in the body's frame}
+## -> PlayerServer checks ownership, reach and pace, then VehicleRepair.mend_target.
 
 ## Where the readout's top sits under the screen's centre (px).
 const BELOW_CROSSHAIR := 34.0
@@ -21,7 +22,7 @@ var _label: Label = null
 var _active := false
 var _holding := false
 var _next_stroke_ms := 0
-var _target: Vehicle = null
+var _target: Node3D = null
 var _point := Vector3.ZERO
 
 
@@ -98,20 +99,19 @@ func _physics_process(_delta: float) -> void:
 	if _holding and _target != null and Time.get_ticks_msec() >= _next_stroke_ms:
 		_next_stroke_ms = Time.get_ticks_msec() + int(VehicleRepair.STROKE_S * 1000.0)
 		var p := _target.to_local(_point)
-		_player.client_send_action_to_server({"action": "repair_vehicle", "uuid": _target.uuid,
+		_player.client_send_action_to_server({"action": "repair_stroke", "uuid": CharpyBody.uuid_of(_target),
 				"p": {"x": p.x, "y": p.y, "z": p.z}})
 
 
-## The vehicle under the crosshair within reach of the player's body, and what a stroke would do there.
+## The damageable body under the crosshair within reach of the player's body, and what a stroke would do there.
+## None while seated: the ray would only find the cab the player sits in.
 func _update_target() -> void:
 	_target = null
 	_ray.force_raycast_update()
-	if _ray.is_colliding() and _player is Node3D \
+	if not is_seated(_player) and _ray.is_colliding() and _player is Node3D \
 			and _ray.get_collision_point().distance_to((_player as Node3D).global_position) <= VehicleRepair.REACH_M:
-		var node: Node = _ray.get_collider()
-		while node != null and not (node is Vehicle):
-			node = node.get_parent()
-		if node != null and (node as Vehicle).uuid != "":
+		var node := CharpyBody.target_of(_ray.get_collider() as Node)
+		if node != null and CharpyBody.uuid_of(node) != "":
 			_target = node
 			_point = _ray.get_collision_point()
 	_label.visible = _target != null
@@ -119,16 +119,35 @@ func _update_target() -> void:
 		_label.text = readout_text(_target, _target.to_local(_point))
 
 
-## The readout's line for [param vehicle] at [param local] (its frame): the zone's health and how far a field
-## repair goes, or what is missing.
-static func readout_text(vehicle: Vehicle, local: Vector3) -> String:
-	var ceiling := roundi(VehicleRepair.FIELD_CEILING * 100.0)
+## Whether [param player] sits in a vehicle's seat (the wrench aims at nothing then).
+static func is_seated(player: Node) -> bool:
+	return player != null and is_instance_valid(player.get("_seat_node"))
+
+
+## The readout's line for [param target] at [param local] (its frame): the health of the part aimed at and how
+## far a field repair goes, or what is missing; on a vehicle, how many parts are still to repair.
+static func readout_text(target: Node3D, local: Vector3) -> String:
+	if not (target is Vehicle):
+		var charpy := CharpyBody.of(target)
+		return part_text(charpy.damage.health(charpy.zone) if charpy != null else 1.0)
+	var vehicle := target as Vehicle
+	var line: String
 	match VehicleRepair.readout(vehicle, local):
 		"wheel":
-			return TranslationServer.translate("%%REPAIR_WHEEL_MISSING")
+			line = TranslationServer.translate("%%REPAIR_WHEEL_MISSING")
 		"mount":
-			return TranslationServer.translate("%%REPAIR_MOUNT_BROKEN")
-		"done":
-			return TranslationServer.translate("%%REPAIR_FIELD_DONE") % ceiling
-	var health := roundi(vehicle.damage.health(vehicle.charpy_zone(-1, local)) * 100.0)
-	return TranslationServer.translate("%%REPAIR_HEALTH") % [health, ceiling]
+			line = TranslationServer.translate("%%REPAIR_MOUNT_BROKEN")
+		_:
+			line = part_text(vehicle.damage.health(vehicle.charpy_zone(-1, local)))
+	var left := CharpyHealth.zones_to_mend(vehicle.damage, vehicle.failures.parts)
+	if left > 0:
+		line += "\n" + TranslationServer.translate("%%REPAIR_ZONES_LEFT") % left
+	return line
+
+
+## The readout's line for a part at [param health] (0..1): repaired as far as the field goes, or how far it is.
+static func part_text(health: float) -> String:
+	var ceiling := roundi(VehicleRepair.FIELD_CEILING * 100.0)
+	if health >= CharpyHealth.REPAIRED_AT:
+		return TranslationServer.translate("%%REPAIR_FIELD_DONE") % ceiling
+	return TranslationServer.translate("%%REPAIR_HEALTH") % [roundi(health * 100.0), ceiling]

@@ -31,7 +31,7 @@ const NOTIFICATION_UNKNOWN_NAME: String = "%%NOTIF_UNKNOWN_NAME"
 ## The notification types that are good news of a job: a mission done and ready to hand in, a mission
 ## paid, goods sold. They chime once (WristDatapadModel.chime) where the others beep until read.
 const GAIN_TYPES: Array[String] = ["mission.ready", "mission.completed", "mission.partially_completed",
-		"warehouse.sale"]
+		"warehouse.sale", "infra.compensation"]
 
 
 ## The notification types that are no news to the player: the mission service counted a crate for a
@@ -103,6 +103,9 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 		"warehouse.sale":
 			# The federation bought goods the player shelved without a mission (services ADR 0016).
 			return sale_text(data)
+		"infra.fine", "infra.compensation":
+			# Charpy's repairs (services ADR 0022): the culprit fined, the holder beaten to the repair paid.
+			return infra_text(type, data)
 		"place_name_approved":
 			# ARES (the admins) approved the name a discoverer proposed (Discovery): the place, not a who.
 			return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % str(data.get("name", ""))
@@ -128,6 +131,20 @@ static func mission_step_text(data: Dictionary) -> String:
 		"delivered":
 			return TranslationServer.translate("%%NOTIF_MISSION_STEP_DELIVERED") % title
 	return TranslationServer.translate("%%NOTIF_MISSION_PROGRESS") % title
+
+
+## A fine for damage, or the compensation of a repair mission somebody else did first (services ADR 0022). Pure.
+static func infra_text(type: String, data: Dictionary) -> String:
+	var village := str(data.get("village", ""))
+	var currency := str(data.get("currency", ""))
+	var amount := int(float(data.get("amount", 0)))
+	if type == "infra.compensation":
+		return TranslationServer.translate("%%NOTIF_INFRA_COMPENSATION") % [amount, currency, village]
+	var unpaid := int(float(data.get("unpaid", 0)))
+	if unpaid <= 0:
+		return TranslationServer.translate("%%NOTIF_INFRA_FINE") % [amount, currency, village]
+	return TranslationServer.translate("%%NOTIF_INFRA_FINE_UNPAID") % [village, amount, currency, unpaid, currency,
+			int(float(data.get("standing", 0)))]
 
 
 ## "Sold at M0001: 120 kg of Crushed gold ore, +1500 credits", in the player's language. A warehouse

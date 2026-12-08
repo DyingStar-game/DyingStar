@@ -33,6 +33,15 @@ static func mend(vehicle: Vehicle, local: Vector3) -> bool:
 	return vehicle.damage.mend(zone, local, HEALTH_STEP, FIELD_CEILING, DENT_STEP_M, DENT_REACH_M)
 
 
+## SERVER: one stroke of the wrench on [param target] at [param local] (m, its frame): a vehicle (mend) or the
+## host of a CharpyBody (its one zone). Returns whether anything was mended.
+static func mend_target(target: Node3D, local: Vector3) -> bool:
+	if target is Vehicle:
+		return mend(target as Vehicle, local)
+	var charpy := CharpyBody.of(target)
+	return charpy != null and charpy.server_mend(local)
+
+
 ## The torn-off wheel of [param vehicle] whose hub is within WHEEL_FIT_M of [param world_point], ready to
 ## take a wheel back (its mount holds again); null when none.
 static func wheel_to_refit(vehicle: Vehicle, world_point: Vector3) -> VehicleWheel3D:
@@ -54,7 +63,7 @@ static func readout(vehicle: Vehicle, local: Vector3) -> String:
 		var wheel := node as VehicleWheel3D
 		if vehicle.failures.is_wheel_torn(wheel) and VehicleFailures.wheel_hub(wheel).distance_to(local) <= WHEEL_FIT_M:
 			return "mount" if vehicle.failures.is_mount_gone(VehicleFailures.wheel_zone(wheel)) else "wheel"
-	return "done" if vehicle.damage.health(vehicle.charpy_zone(-1, local)) >= FIELD_CEILING - 0.005 else "mend"
+	return "done" if vehicle.damage.health(vehicle.charpy_zone(-1, local)) >= CharpyHealth.REPAIRED_AT else "mend"
 
 
 ## SERVER: [param wheel] of [param vehicle] bolted back on: its zone as new.

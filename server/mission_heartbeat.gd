@@ -37,6 +37,8 @@ extends Node
 ## The server-side helpers this autoload calls, loaded on use and never named by class: an autoload that
 ## names a gameplay class compiles and loads most of the game at boot, before its first frame (2026-11-19).
 const MACHINE_BREAKDOWNS_SCRIPT := "res://server/machine_breakdowns.gd"
+const INFRA_DAMAGES_SCRIPT := "res://server/infra_damages.gd"
+const REPAIR_MISSION_SCRIPT := "res://server/repair_mission.gd"
 const INSPECTION_GROUND_SCRIPT := "res://server/inspection_ground.gd"
 ## Planet.GROUP, spelt out for the same reason (test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
@@ -51,6 +53,11 @@ const GROUND_INTERVAL_S: float = 300.0
 const GROUND_FIRST_S: float = 45.0
 ## How often the simulator is told the machines loaded and asked which are broken down (s).
 const BREAKDOWN_INTERVAL_S: float = 60.0
+## How often the simulator is told the objects damaged, repaired and gone, and asked which reports are open
+## (s); a blow that took an object under the threshold asks sooner (request_damage_sync).
+const DAMAGE_INTERVAL_S: float = 60.0
+## How soon (s) after such a blow: the blows of one crash come together.
+const DAMAGE_SOON_S: float = 5.0
 ## Request timeout, shorter than the beat so a hung call can never overlap the next one.
 const TIMEOUT_S: float = 3.0
 ## The schema's `maxItems` on the batch array: a roster larger than this is sent in several calls,
@@ -119,6 +126,9 @@ var _last_error: String = ""
 var _dormant_noted: String = ""
 ## How many machines were broken at the last look, so the line only prints when it changes.
 var _broken_reported: int = -1
+var _damages_reported: int = -1
+var _damage_sync_soon := false  # a sync is due DAMAGE_SOON_S after a blow
+var _damage_syncing := false  # one runs: its calls await the services
 ## How many states the last accepted flush carried, so the line only prints when it changes.
 var _last_reported: int = -1
 
@@ -147,6 +157,11 @@ func _ready() -> void:
 	breakdowns.autostart = true
 	breakdowns.timeout.connect(_sync_breakdowns)
 	add_child(breakdowns)
+	var damages := Timer.new()
+	damages.wait_time = DAMAGE_INTERVAL_S
+	damages.autostart = true
+	damages.timeout.connect(_sync_damages)
+	add_child(damages)
 
 
 func _load_config() -> void:
@@ -365,6 +380,31 @@ func _sync_breakdowns() -> void:
 	if broken != _broken_reported:
 		_broken_reported = broken
 		print("[Breakdown] %d machine(s) broken down" % broken)
+
+
+## Tell the simulator the damaged objects soon (InfraDamages, services ADR 0022): once, DAMAGE_SOON_S from the
+## first ask, whatever asks in between.
+func request_damage_sync() -> void:
+	if _damage_sync_soon or not is_inside_tree():
+		return
+	_damage_sync_soon = true
+	get_tree().create_timer(DAMAGE_SOON_S).timeout.connect(func() -> void:
+		_damage_sync_soon = false
+		_sync_damages())
+
+
+## Tell the simulator the objects damaged, repaired and gone, and take the reports open (services ADR 0022).
+## One at a time: a sync asked while one runs is the next one's.
+func _sync_damages() -> void:
+	if _usim_url == "" or not _is_active() or _damage_syncing:
+		return
+	_damage_syncing = true
+	var confirm := Callable(load(REPAIR_MISSION_SCRIPT), "confirm")
+	var open: int = await load(INFRA_DAMAGES_SCRIPT).sync(usim_internal, confirm, get_tree())
+	_damage_syncing = false
+	if open != _damages_reported:
+		_damages_reported = open
+		print("[InfraDamages] %d damaged object(s) reported" % open)
 
 
 ## Lay on the ground the inspection sites the simulator made since the last look (services ADR 0019).
