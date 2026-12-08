@@ -120,7 +120,8 @@ func test_the_shared_set_is_the_truck_s_metal_blows() -> void:
 	var sounds := CharpyImpactSounds.shared()
 	assert_false(sounds.samples_of(&"metal").is_empty(), "metal is the truck's 14 blows")
 	assert_eq(sounds.samples_of(&"metal").size(), 14)
-	assert_true(sounds.samples_of(&"no_such_family").is_empty(), "an unknown family is silent, not an error")
+	assert_eq(sounds.samples_of(&"no_such_family"), sounds.samples_of(&"metal"),
+			"a material not named after its family yet sounds like metal, the game's commonest")
 
 
 func _scenes(dir: String) -> Array[String]:

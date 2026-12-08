@@ -5,8 +5,9 @@ extends SurfaceSounds
 ## damageable body of the game, vehicles and props alike (SHARED_PATH); a body may name its own.
 ##
 ## A family's samples are listed from the SOFTEST to the HARDEST: a light blow plays one from the start of the
-## list, a hard one from its end. A family with no samples is silent (default_samples, when filled, stands in
-## for it): a blow is not worth the missing-sound marker.
+## list, a hard one from its end. A family with no samples plays default_samples (the shared set: metal, what
+## most of the game and every material not yet named mat_<family>_... is made of); silent when that is empty
+## too: a blow is not worth the missing-sound marker.
 
 ## The set every damageable body plays unless it names its own.
 const SHARED_PATH := "res://scenes/common/charpy/charpy_impacts.tres"

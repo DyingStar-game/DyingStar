@@ -95,7 +95,12 @@ func due(clock: float) -> Array[Dictionary]:
 
 ## Forget [param body] (it is no longer watched).
 func forget(body: Object) -> void:
-	var prefix := "%d:" % body.get_instance_id()
+	forget_id(body.get_instance_id())
+
+
+## As forget, by the body's instance id: what is left of a body already freed.
+func forget_id(id: int) -> void:
+	var prefix := "%d:" % id
 	_anchors.clear()  # cheap to find again
 	for dict: Dictionary in [_open, _offset]:
 		for key: String in dict.keys():

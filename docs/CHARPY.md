@@ -34,7 +34,7 @@ Materials: **CharpyMaterial** gives every library material six physical numbers 
 
 One shared set, `scenes/common/charpy/charpy_impacts.tres`, by material family, each family's samples listed from
 the softest to the hardest blow. A body's family is the one most of its meshes' materials say
-(`SurfaceProbe.dominant_family`), or its `impact_family` export. A family with no samples is silent. Adding a
+(`SurfaceProbe.dominant_family`), or its `impact_family` export. A family with no samples plays the default, metal. Adding a
 family is filling a slot of the resource in the Inspector.
 
 ## Weather

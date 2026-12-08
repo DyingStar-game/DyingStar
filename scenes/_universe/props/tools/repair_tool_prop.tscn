@@ -4,7 +4,7 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="3_propsync"]
 [ext_resource type="Resource" uid="uid://bbd8gcogr6hfd" path="res://scenes/common/prop_landing.tres" id="4_landing"]
 [ext_resource type="AudioStream" uid="uid://dc3vhkdoy0k5j" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="5_pick"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_grey_satin/mat_metal_grey_satin.tres" id="6_metal"]
+[ext_resource type="Material" uid="uid://uwdsv4o1gqj2" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_railing.material" id="6_metal"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_handle"]
 material = ExtResource("6_metal")

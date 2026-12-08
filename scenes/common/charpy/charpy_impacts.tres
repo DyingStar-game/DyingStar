@@ -21,4 +21,5 @@ script = ExtResource("1")
 by_family = {
 &"metal": [ExtResource("i01"), ExtResource("i02"), ExtResource("i03"), ExtResource("i04"), ExtResource("i05"), ExtResource("i06"), ExtResource("i07"), ExtResource("i08"), ExtResource("i09"), ExtResource("i10"), ExtResource("i11"), ExtResource("i12"), ExtResource("i13"), ExtResource("i14")]
 }
+default_samples = Array[AudioStream]([ExtResource("i01"), ExtResource("i02"), ExtResource("i03"), ExtResource("i04"), ExtResource("i05"), ExtResource("i06"), ExtResource("i07"), ExtResource("i08"), ExtResource("i09"), ExtResource("i10"), ExtResource("i11"), ExtResource("i12"), ExtResource("i13"), ExtResource("i14")])
 pitch_jitter = 0.05

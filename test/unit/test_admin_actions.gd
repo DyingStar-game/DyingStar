@@ -47,7 +47,7 @@ func test_the_weather_tools_are_their_own_category() -> void:
 	var weather: Array = SpawnCatalog.build_wheel(true).filter(func(o): return o["text"] == "%%SPAWN_WEATHER")
 	assert_eq(weather.size(), 1)
 	var keys: Array = (weather[0]["submenu"] as Array).map(func(c): return c["data"])
-	assert_eq(keys, ["admin_village_alarm", "admin_spawn_dust_wall"])
+	assert_eq(keys, ["admin_village_alarm", "admin_spawn_dust_wall", "admin_sandblast_vehicle"])
 	for option: Dictionary in SpawnCatalog.build_wheel(true):
 		for child: Dictionary in option.get("submenu", []):
 			assert_false(child.has("submenu"), "one level of submenus only: %s" % child["text"])

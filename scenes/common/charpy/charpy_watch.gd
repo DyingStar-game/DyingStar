@@ -87,14 +87,25 @@ func watch(body: RigidBody3D) -> void:
 
 ## Stop watching [param body] (it leaves the tree, or the physics no longer runs here).
 func unwatch(body: RigidBody3D) -> void:
-	var id := body.get_instance_id()
+	_forget(body.get_instance_id())
+
+
+func _forget(id: int) -> void:
 	if not _index_of.has(id):
 		return
 	var index: int = _index_of[id]
 	_contacts.call("unwatch", index)
 	_index_of.erase(id)
 	_body_at.erase(index)
-	_crush.forget(body)
+	_crush.forget_id(id)
+
+
+## The bodies freed without being unwatched (a scene torn down at once, a test): forgotten before anything
+## reads them, a freed instance being an error the moment a typed variable holds it.
+func _forget_freed() -> void:
+	for id: int in _index_of.keys():
+		if not is_instance_id_valid(id):
+			_forget(id)
 
 
 ## Whether [param body] is watched.
@@ -104,6 +115,7 @@ func is_watching(body: Object) -> bool:
 
 func _physics_process(delta: float) -> void:
 	_clock += delta
+	_forget_freed()
 	if _index_of.is_empty():
 		return
 	var rows: PackedFloat64Array = _contacts.call("gather", delta, GATE_DV_MS, V0_MS)

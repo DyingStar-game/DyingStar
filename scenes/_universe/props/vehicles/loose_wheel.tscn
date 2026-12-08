@@ -4,8 +4,8 @@
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
 [ext_resource type="AudioStream" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="sfx_pick"]
 [ext_resource type="Resource" path="res://scenes/common/prop_landing.tres" id="sfx_landing"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_rubber_tyre/mat_rubber_tyre.tres" id="mat_tyre"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_grey_satin/mat_metal_grey_satin.tres" id="mat_rim"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_dark.tres" id="mat_tyre"]
+[ext_resource type="Material" uid="uid://uwdsv4o1gqj2" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_railing.material" id="mat_rim"]
 
 [sub_resource type="CylinderMesh" id="CylinderMesh_tyre"]
 material = ExtResource("mat_tyre")
