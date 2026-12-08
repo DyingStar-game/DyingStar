@@ -38,6 +38,8 @@
 				"carry_prompt",
 				"screen_event",
 				"mining_tool",
+				"repair_tool",
+				"repair_tool_out",
 				"ld_return",
 				"scenename",
 				"name",
