@@ -1326,6 +1326,132 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "truck-impact-01.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-01.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-02.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-02.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-03.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-03.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-04.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-04.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-05.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-05.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-06.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-06.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-07.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-07.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-08.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-08.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-09.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-09.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-10.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-10.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-11.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-11.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-12.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-12.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-13.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-13.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-14.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-14.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "vault-high.ogg",
 			"path": "res://assets/_universe/audio/sfx/characters/vault-high.ogg",
 			"author": "tanweraman",
@@ -2291,6 +2417,15 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "loose_wheel.png",
+			"path": "res://assets/_universe/props/vehicles/icons/loose_wheel.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "man_ddurieux.glb",
 			"path": "res://assets/_universe/characters/humanoids/man_ddurieux.glb",
 			"author": "Data Collection AB",
@@ -2869,6 +3004,15 @@
 		{
 			"asset": "refinery.png",
 			"path": "res://assets/textures/map_markers/refinery.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "repair_tool.png",
+			"path": "res://assets/_universe/props/tools/icons/repair_tool.png",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
