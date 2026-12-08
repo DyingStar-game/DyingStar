@@ -85,7 +85,7 @@ static func weather_one(body: Node3D, seconds: float) -> float:
 		return 0.0
 	var full_s: float = taker.call(&"charpy_full_wear_s") if taker.has_method(&"charpy_full_wear_s") else 7200.0
 	var wear := CharpySand.wear_per_s(wind.length(), float(sample.get("lift_threshold_m_s", 0.0)),
-			float(shelter.get("wind_factor", 1.0)), full_s) * seconds
+			float(shelter.get("wind_factor", 1.0)), full_s, float(sample.get("dust_tau", 0.0))) * seconds
 	if wear > 0.0:
 		taker.call(&"charpy_weather", wear, CharpySand.from_side(wind, body.global_basis))
 	return wear

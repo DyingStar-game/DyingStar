@@ -7,6 +7,7 @@ const TRUCK := "res://scenes/_universe/vehicles/ground/trucks/truck.tscn"
 
 func test_calm_air_and_breezes_wear_nothing_a_storm_does() -> void:
 	assert_eq(CharpySand.wear_per_s(0.0, 6.0, 1.0, 7200.0), 0.0, "calm air")
+	assert_eq(CharpySand.wear_per_s(3.0, 6.0, 1.0, 7200.0, 8.0), 0.0, "dusty air with no wind to drive it: nothing")
 	assert_eq(CharpySand.wear_per_s(3.0, 6.0, 1.0, 7200.0), 0.0, "a breeze under the threshold lifts no sand")
 	assert_almost_eq(CharpySand.wear_per_s(12.0, 6.0, 1.0, 7200.0), 1.0 / 7200.0, 1e-7,
 			"a full storm (twice the threshold) wears it out in full_wear_s")
@@ -97,3 +98,11 @@ func test_a_truck_takes_the_sand_and_is_weathered_where_it_simulates() -> void:
 	assert_eq(CharpyWeathering.weather_one(truck, 60.0), 0.0, "off a planet: no weather, no wear")
 	truck.server_repair()
 	assert_eq(truck.damage.sand(), 0.0, "repaired")
+
+
+func test_a_dust_wall_crossing_wears_about_a_third() -> void:
+	# ~3 min of the wall's thick part (tau 8) in a wind at twice the threshold, out in the open.
+	var crossing := CharpySand.wear_per_s(12.0, 6.0, 1.0, 7200.0, 8.0) * 180.0
+	assert_between(crossing, 0.2, 0.4, "one wall leaves the paint visibly pitted, a few take it off")
+	var clear := CharpySand.wear_per_s(12.0, 6.0, 1.0, 7200.0) * 180.0
+	assert_lt(clear, 0.05, "the same wind without the wall's dust: barely a trace")
