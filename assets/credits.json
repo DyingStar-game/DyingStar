@@ -957,6 +957,15 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "repair-wrench-strike.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/repair-wrench-strike.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "rock-cracking-rumble-loop.ogg",
 			"path": "res://assets/_universe/audio/sfx/environment/volcano/rock-cracking-rumble-loop.ogg",
 			"author": "Paglop",
