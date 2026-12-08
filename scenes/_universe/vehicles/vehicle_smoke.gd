@@ -17,9 +17,11 @@ const PUFF_M := 0.6
 const GREY := Color(0.55, 0.55, 0.55, 0.45)
 ## Black smoke: a wreck.
 const BLACK := Color(0.08, 0.08, 0.08, 0.75)
+## The puff's shader: lit with the sky's vertical as its normal, so the camera's pitch leaves its shade alone.
+const SHADER := preload("res://scenes/_universe/vehicles/vehicle_smoke.gdshader")
 
 var _particles: GPUParticles3D = null
-var _material: StandardMaterial3D = null
+var _material: ShaderMaterial = null
 
 
 func _ready() -> void:
@@ -58,14 +60,10 @@ func _ready() -> void:
 	_particles.process_material = process
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE * PUFF_M * 3.0
-	_material = StandardMaterial3D.new()
-	_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	# Lit, like the volcanoes' ash and the dust: at night the smoke is as dark as the night around it.
-	_material.shading_mode = BaseMaterial3D.SHADING_MODE_PER_VERTEX
-	_material.roughness = 1.0
-	_material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	_material.vertex_color_use_as_albedo = true
-	_material.albedo_texture = _puff_texture()
+	_material = ShaderMaterial.new()
+	_material.shader = SHADER
+	_material.set_shader_parameter("puff", _puff_texture())
 	quad.material = _material
 	_particles.draw_pass_1 = quad
 	_particles.emitting = false
@@ -87,6 +85,7 @@ func _process(_delta: float) -> void:
 	var ref := Vector3.FORWARD if absf(up.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
 	var x := up.cross(ref).normalized()
 	global_basis = Basis(x, up, x.cross(up))
+	_material.set_shader_parameter("sky_up", up)
 
 
 ## [param level] 0..1: how much it smokes (0 = none); [param wrecked]: black smoke instead of grey.
@@ -95,7 +94,7 @@ func show_level(level: float, wrecked: bool) -> void:
 		return
 	_particles.emitting = level > 0.0
 	_particles.amount_ratio = clampf(level, 0.1, 1.0)
-	_material.albedo_color = BLACK if wrecked else GREY
+	_material.set_shader_parameter("albedo", BLACK if wrecked else GREY)
 
 
 static func _curve_texture(curve: Curve) -> CurveTexture:
@@ -104,7 +103,7 @@ static func _curve_texture(curve: Curve) -> CurveTexture:
 	return tex
 
 
-## A soft round puff: white in the middle, fading to nothing at the edge (the colour comes from albedo_color).
+## A soft round puff: white in the middle, fading to nothing at the edge (the colour comes from the shader's albedo).
 static func _puff_texture() -> GradientTexture2D:
 	var soft := Gradient.new()
 	soft.set_color(0, Color(1.0, 1.0, 1.0, 1.0))

@@ -1022,8 +1022,15 @@ var failures: VehicleFailures:
 			_failures.smoke_from = damage_smoke_from
 			_failures.wreck_at = damage_wreck_at
 			_failures.mount_loose_health = damage_mount_loose_health
+		if _parts_wheels != _wheels.size():  # the wheels are found as the vehicle is set up, not all at once
+			_parts_wheels = _wheels.size()
+			for wheel in _wheels:
+				_failures.parts[VehicleFailures.wheel_zone(wheel)] = true
+			for id in door_ids():
+				_failures.parts[id] = true
 		return _failures
 var _failures: VehicleFailures = null
+var _parts_wheels: int = -1  # how many wheels failures.parts was filled with (and the doors' zones)
 var _smoke: VehicleSmoke = null  # client: the smoke of a damaged vehicle (Charpy, layer 8), built at the first puff
 var _damage_debug: bool = false  # Settings > Debug: draw the dents and the zones' health
 var _damage_debug_seen: int = -1  # damage.changes when the debug drawing was last built
@@ -2414,8 +2421,9 @@ func charpy_impact(impact: Dictionary) -> void:
 		contact.minor = float(patch.minor)
 		contact.axis = to_mine * (patch.axis as Vector3)
 	var share := float(impact.get("share_j", impact.energy_j))
+	var on_hubs := _wheels_on_hubs()  # before the blow: a wheel it brings to none in one go still falls
 	damage.hit(charpy_zone(int(impact.shape), local), share, local, push, contact)
-	_knock_loose(local, push, share)
+	_knock_loose(local, push, share, on_hubs)
 
 
 ## Speed (m/s) a part knocked out of its bay leaves with, on top of the vehicle's: along the blow and upwards.
@@ -2426,15 +2434,18 @@ const EJECT_SPEED_M_S := 2.5
 ## [param push] (our frame), knocks loose. The wheels near it take it too: one it tears off falls on the
 ## ground, a prop of its own. A part whose bay it lands by is thrown out; a strong one spills the whole
 ## load; one that makes a wreck of us stalls the motor.
-func _knock_loose(local: Vector3, push: Vector3, energy_j: float) -> void:
+func _knock_loose(local: Vector3, push: Vector3, energy_j: float, on_hubs: Array[VehicleWheel3D]) -> void:
 	_learn_mounts()
-	var torn_before: Array[VehicleWheel3D] = []
-	for wheel in _wheels:
-		if failures.is_wheel_torn(wheel):
-			torn_before.append(wheel)
 	failures.charge_wheels(_wheels, local, energy_j)
-	for wheel in _wheels:  # this blow may also have broken the mount of a wheel it did not reach
-		if failures.is_wheel_torn(wheel) and not torn_before.has(wheel):
+	# Every wheel still on its hub before the blow (on_hubs) and torn now -- by this blow, or by its mount,
+	# broken by this blow's dent -- falls. Taken before: a blow that wears its zone to none at once (a wheel
+	# hit square on) must not pass for one fallen long ago.
+	for wheel in on_hubs:
+		var zone := VehicleFailures.wheel_zone(wheel)
+		if failures.is_wheel_torn(wheel):
+			# Gone for good: its own zone at none, so mending the mount it fell off brings back no wheel --
+			# only a wheel refitted on the hub does (VehicleRepair.refit).
+			damage.wear(zone, damage.zone_energy_j)
 			VehicleDebris.drop_wheel(self, wheel, _is_networked())
 	for slot in bays.all():
 		if slot.occupant != null and (failures.is_mount_gone(str(slot.name))
@@ -2449,15 +2460,25 @@ func _knock_loose(local: Vector3, push: Vector3, energy_j: float) -> void:
 		print("[Charpy] Vehicle %s: wrecked, the motor stalls" % uuid)
 
 
+## SERVER: the wheels still on their hub: a wheel that fell off has its own zone at none (_knock_loose),
+## until one is refitted (VehicleRepair.refit).
+func _wheels_on_hubs() -> Array[VehicleWheel3D]:
+	var on: Array[VehicleWheel3D] = []
+	for wheel in _wheels:
+		if damage.health(VehicleFailures.wheel_zone(wheel)) > 0.0:
+			on.append(wheel)
+	return on
+
+
 ## Both sides: the zone each wheel and each bay is bolted to (the nearest one), told to the failure rules
 ## once.
 func _learn_mounts() -> void:
 	if not failures.mounts.is_empty():
 		return
 	for wheel in _wheels:
-		failures.mounts[VehicleFailures.wheel_zone(wheel)] = charpy_zone(-1, VehicleFailures.wheel_hub(wheel))
+		failures.mounts[VehicleFailures.wheel_zone(wheel)] = charpy_zone(-1, VehicleFailures.wheel_hub(wheel), false)
 	for slot in bays.all():
-		failures.mounts[str(slot.name)] = charpy_zone(-1, to_local(slot.global_position))
+		failures.mounts[str(slot.name)] = charpy_zone(-1, to_local(slot.global_position), false)
 
 
 ## SERVER: the part in [param slot] knocked out by a blow pushing along [param push] (our frame): out of
@@ -2466,6 +2487,11 @@ func _eject_component(slot: Node, push: Vector3) -> void:
 	var part: Node = bays.remove(slot)
 	if part == null:
 		return
+	var hatch := str(slot.door_id)
+	if hatch != "" and not failures.is_door_torn(hatch):
+		# What threw the part out of its bay took the hatch with it: its zone to none, torn off.
+		damage.wear(hatch, damage.zone_energy_j)
+		print("[Charpy] Vehicle %s: %s torn off with the part of %s" % [uuid, hatch, slot.name])
 	part.remove_meta("component_slot_ref")
 	_release_to_world(part)
 	if part is RigidBody3D:
@@ -2500,6 +2526,23 @@ func _apply_torn_wheels() -> void:
 			sleeping = false
 
 
+## Both sides: each door (or bay hatch) torn off -- its zone at none (VehicleFailures.is_door_torn) -- is
+## gone: not drawn, no collision, no handle to open it; its seat or bay stands open. Back once repaired.
+func _apply_torn_doors() -> void:
+	for id in door_ids():
+		var torn := failures.is_door_torn(id)
+		var door := _door_mesh(id)
+		if door != null:
+			door.visible = not torn
+		var entry: Array = _door_shapes.get(id, [])
+		if not entry.is_empty() and is_instance_valid(entry[0]):
+			(entry[0] as CollisionShape3D).set_deferred("disabled", torn)
+		var handle := _door_handle(id)
+		if handle != null:
+			for col in handle.find_children("*", "CollisionShape3D", false, false):
+				(col as CollisionShape3D).set_deferred("disabled", torn)
+
+
 ## CLIENT: the smoke of a damaged vehicle (Charpy, layer 8), set when the damage changes: none under
 ## damage_smoke_from, thicker up to the wreck, black once it is one. It rises from the deepest dent, where
 ## the blow crushed the most. A game server draws none.
@@ -2512,14 +2555,38 @@ func _update_smoke() -> void:
 			return
 		_smoke = VehicleSmoke.new()
 		add_child(_smoke)
-	var origin := Vector3.UP
+	var origin := _smoke_origin()
 	var deepest := 0.0
 	for dent in damage.dents():
-		if float(dent.depth) > deepest:
-			deepest = float(dent.depth)
-			origin = dent.position
+		deepest = maxf(deepest, float(dent.get("scar", dent.depth)))
+	if _smoke.position != origin:
+		print("[Charpy] smoke of %s from %s (vehicle frame), deepest dent %.2f m of %d, level %.2f"
+				% [uuid, origin, deepest, damage.dents().size(), level])
 	_smoke.position = origin
 	_smoke.show_level(level, failures.is_wrecked())
+
+
+## Where the smoke rises from (m, our frame): the deepest dent ever made there (its scar: a dent the wrench
+## flattened still marks where the blow went in), else the middle of the body zone that took the most.
+func _smoke_origin() -> Vector3:
+	var origin := Vector3.INF
+	var deepest := -1.0
+	for dent in damage.dents():
+		var scar := float(dent.get("scar", dent.depth))
+		if scar > deepest:
+			deepest = scar
+			origin = dent.position
+	if origin != Vector3.INF:
+		return origin
+	var worst := ""
+	for zone in damage.zones():
+		if not failures.parts.has(zone) and (worst == "" or damage.health(zone) < damage.health(worst)):
+			worst = zone
+	for child in get_children():
+		var col := child as CollisionShape3D
+		if col != null and col.shape != null and str(col.get_meta(CHARPY_ZONE_META, "")) == worst:
+			return (col.transform * col.shape.get_debug_mesh().get_aabb()).get_center()
+	return Vector3.UP
 
 
 ## CharpyWatch: how stiff the body is (N), to share a blow's energy with what it hit -- the crush force
@@ -2531,8 +2598,9 @@ func charpy_stiffness() -> float:
 ## The collision zone of our shape [param shape_index] (a contact's local shape): the name of the col_*
 ## mesh it was built from ("cabin", "bed_left"...), or "body" for a shape that names none. Unknown shape
 ## (-1: CharpyWatch read only the other body's contacts, ours barely moved): the zone whose shape is
-## nearest [param local] (m, our frame), if one is given.
-func charpy_zone(shape_index: int, local: Variant = null) -> String:
+## nearest [param local] (m, our frame), if one is given: never a door torn off (its shape is off), nor any door
+## when [param doors] is false (what a wheel or a bay is bolted to is the body, never a hatch).
+func charpy_zone(shape_index: int, local: Variant = null, doors: bool = true) -> String:
 	if shape_index >= 0 and shape_index < _shape_count():
 		var owner_node := shape_owner_get_owner(shape_find_owner(shape_index))
 		return str(owner_node.get_meta(CHARPY_ZONE_META, "body")) if owner_node != null else "body"
@@ -2542,7 +2610,9 @@ func charpy_zone(shape_index: int, local: Variant = null) -> String:
 	var best_gap := INF
 	for child in get_children():
 		var col := child as CollisionShape3D
-		if col == null or col.shape == null or not col.has_meta(CHARPY_ZONE_META):
+		if col == null or col.shape == null or col.disabled or not col.has_meta(CHARPY_ZONE_META):
+			continue
+		if not doors and _door_shapes.has(str(col.get_meta(CHARPY_ZONE_META))):
 			continue
 		var box := col.transform * col.shape.get_debug_mesh().get_aabb()
 		var gap := (local as Vector3).distance_to((local as Vector3).clamp(box.position, box.end))  # 0 inside
@@ -2876,6 +2946,8 @@ func server_toggle_door(door_id: String, from_inside: bool = false) -> void:
 		if door_id != "":
 			push_warning("Vehicle %s: no door '%s', toggle refused" % [uuid, door_id])
 		return
+	if failures.is_door_torn(door_id):
+		return  # torn off: nothing left to swing
 	if failures.is_door_jammed(door_id) and not (from_inside and not is_door_open(door_id)):
 		print("[Charpy] Vehicle %s: %s is jammed (%d %% health), it does not move" % [uuid, door_id,
 				roundi(damage.health(door_id) * 100.0)])
@@ -3038,6 +3110,8 @@ func _seat_door_blocked(seat: Node) -> bool:
 
 ## True if the door is open — server reads _door_state, a client replica reads replicated _net_doors.
 func is_door_open(door_id: String) -> bool:
+	if failures.is_door_torn(door_id):
+		return true  # torn off: nothing closes it any more
 	if _is_networked() and not GameOrchestrator.is_server():
 		return bool(_net_doors.get(door_id, false))
 	return bool(_door_state.get(door_id, false))
@@ -3400,6 +3474,7 @@ func _process(delta: float) -> void:
 		_damage_effects_seen = damage.changes
 		set_headlights(_headlights_on)
 		_apply_torn_wheels()
+		_apply_torn_doors()
 		_update_smoke()
 	# Frozen and off the network — a set piece (the main menu's stage): no physics hangs the wheels
 	# and no server sends them, so they would sit on their mounts, a whole rest length up in the body.

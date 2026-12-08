@@ -189,17 +189,30 @@ func test_a_torn_off_wheel_falls_as_a_loose_wheel_once() -> void:
 	await wait_physics_frames(2)
 	var wheel: VehicleWheel3D = truck._wheels[0]
 	var hub := VehicleFailures.wheel_hub(wheel)
-	truck._knock_loose(hub, Vector3.UP, 200000.0)
+	_blow(truck, hub, Vector3.UP, 200000.0)
 	assert_true(truck.failures.is_wheel_torn(wheel), "200 kJ at the hub: torn off")
 	var loose := get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
 	assert_eq(loose.size(), 1, "it lies beside the truck, a prop of its own")
 	if not loose.is_empty():
-		var at: Vector3 = truck.to_global(hub)
-		assert_almost_eq((loose[0] as Node3D).global_position.distance_to(at), 0.0, 0.01, "where its hub was")
+		var at: Vector3 = truck.to_global(VehicleDebris.born_at(wheel))
+		assert_almost_eq((loose[0] as Node3D).global_position.distance_to(at), 0.0, 0.01, "by its hub")
+		assert_gt(absf(VehicleDebris.born_at(wheel).x), absf(hub.x), "out from under the body, along the axle")
 		autofree(loose[0])
-	truck._knock_loose(hub, Vector3.UP, 200000.0)
+	_blow(truck, hub, Vector3.UP, 200000.0)
 	loose = get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
 	assert_eq(loose.size(), 1, "a wheel already off does not fall twice")
+	for n in loose:
+		autofree(n)
+
+
+func test_a_wheel_hit_to_none_at_once_still_falls() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var wheel: VehicleWheel3D = truck._wheels[1]
+	_blow(truck, VehicleFailures.wheel_hub(wheel), Vector3.UP, truck.damage_zone_energy_j * 2.0)
+	assert_eq(truck.damage.health(VehicleFailures.wheel_zone(wheel)), 0.0, "square on, twice its zone: none left")
+	var loose := get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
+	assert_eq(loose.size(), 1, "it was on its hub before the blow: it falls, it does not vanish")
 	for n in loose:
 		autofree(n)
 
@@ -215,14 +228,49 @@ func test_a_hard_blow_by_a_bay_knocks_its_part_out() -> void:
 		slot.occupant = part
 		slot.occupant_uuid = "part-0"
 	var at := truck.to_local(slot.global_position)
-	truck._knock_loose(at, Vector3.BACK, 20000.0)
+	_blow(truck, at, Vector3.BACK, 20000.0)
 	assert_eq(slot.occupant, part, "20 kJ: the part holds")
-	truck._knock_loose(at + Vector3(0.0, 5.0, 0.0), Vector3.BACK, 200000.0)
+	_blow(truck, at + Vector3(0.0, 5.0, 0.0), Vector3.BACK, 200000.0)
 	assert_eq(slot.occupant, part, "a blow far from the bay leaves it")
-	truck._knock_loose(at, Vector3.BACK, 200000.0)
+	_blow(truck, at, Vector3.BACK, 200000.0)
 	assert_null(slot.occupant, "200 kJ by the bay: knocked out")
 	assert_ne(part.get_parent(), truck, "loose in the world")
 	assert_false((part as RigidBody3D).freeze, "and dynamic")
+	if is_instance_valid(part) and part.get_parent() != truck:
+		autofree(part)
+
+
+func test_a_part_knocked_out_tears_its_hatch_off() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var slot: Node = truck.bays.all()[0]
+	var hatch := str(slot.door_id)
+	assert_ne(hatch, "", "the truck's bays have hatches")
+	if slot.occupant == null:
+		var engine := (load(ENGINE) as PackedScene).instantiate()
+		truck.add_child(engine)
+		slot.occupant = engine
+		slot.occupant_uuid = "part-0"
+	var part: Node = slot.occupant
+	assert_false(truck.is_door_open(hatch), "shut to begin with")
+	_blow(truck, truck.to_local(slot.global_position), Vector3.BACK, 200000.0)
+	assert_null(slot.occupant, "knocked out")
+	assert_true(truck.failures.is_door_torn(hatch), "and its hatch with it")
+	assert_true(truck.is_door_open(hatch), "the bay stands open")
+	truck.server_toggle_door(hatch)
+	assert_true(truck.is_door_open(hatch), "nothing left to shut")
+	truck._apply_torn_doors()
+	await wait_physics_frames(1)
+	var door := truck._door_mesh(hatch)
+	if door != null:
+		assert_false(door.visible, "not drawn")
+	var entry: Array = truck._door_shapes.get(hatch, [])
+	if not entry.is_empty():
+		assert_true((entry[0] as CollisionShape3D).disabled, "no collision")
+	assert_ne(truck.charpy_zone(-1, truck.to_local(slot.global_position)), hatch, "the wrench mends no hatch back")
+	truck.server_repair()
+	assert_false(truck.failures.is_door_torn(hatch), "a full repair puts it back")
+	assert_false(truck.is_door_open(hatch), "shut again")
 	if is_instance_valid(part) and part.get_parent() != truck:
 		autofree(part)
 
@@ -242,12 +290,37 @@ func test_the_damage_makes_smoke_then_a_wreck_that_stalls() -> void:
 	truck.damage.wear("cabin", truck.damage_zone_energy_j)
 	assert_true(rules.is_wrecked(), "2.5 zones gone: a wreck")
 	assert_eq(rules.smoke_level(), 1.0, "smoking all it can")
-	truck._knock_loose(Vector3(0.0, 50.0, 0.0), Vector3.UP, 1.0)
+	_blow(truck, Vector3(0.0, 50.0, 0.0), Vector3.UP, 1.0)
 	assert_false(truck.is_engine_on(), "the motor stalls")
 	truck.toggle_engine()
 	assert_false(truck.is_engine_on(), "and never starts again")
 	truck.server_repair()
 	assert_false(rules.is_wrecked(), "until it is repaired")
+
+
+func test_lost_wheels_and_hatches_make_no_wreck() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	for wheel in truck._wheels:
+		truck.damage.wear(VehicleFailures.wheel_zone(wheel), truck.damage_zone_energy_j)
+	for id in truck.door_ids():
+		truck.damage.wear(id, truck.damage_zone_energy_j)
+	assert_eq(truck.failures.total_damage(), 0.0, "parts to put back, not damage to the body")
+	assert_false(truck.failures.is_wrecked(), "no wreck")
+	assert_eq(truck.failures.smoke_level(), 0.0, "no smoke")
+
+
+func test_the_smoke_rises_where_the_blow_went_in_even_mended() -> void:
+	var truck := _truck()
+	await wait_physics_frames(2)
+	var at := Vector3(0.6, 1.2, -1.5)
+	truck.damage.hit("cabin", 80000.0, at, Vector3.BACK)
+	var dent: Dictionary = truck.damage.dents()[0]
+	assert_almost_eq(truck._smoke_origin().distance_to(dent.position), 0.0, 0.01, "from the dent")
+	while truck.damage.mend("cabin", dent.position, 1.0, 1.0, 1.0, 1.0):
+		pass
+	assert_eq(float(truck.damage.dents()[0].depth), 0.0, "flattened by the wrench")
+	assert_almost_eq(truck._smoke_origin().distance_to(dent.position), 0.0, 0.01, "its scar still says where")
 
 
 func test_the_load_spills_and_parts_fly_only_past_their_energy() -> void:
@@ -276,15 +349,26 @@ func test_a_wheel_and_a_part_come_off_once_their_mount_is_gone() -> void:
 		slot.occupant_uuid = "part-0"
 	var far := Vector3(0.0, 50.0, 0.0)
 	truck.damage.wear(mount, truck.damage_zone_energy_j * 0.7)
-	truck._knock_loose(far, Vector3.UP, 1.0)
+	_blow(truck, far, Vector3.UP, 1.0)
 	assert_false(truck.failures.is_wheel_torn(wheel), "its mount at 30 %: still on")
 	truck.damage.wear(mount, truck.damage_zone_energy_j * 0.1)
-	truck._knock_loose(far, Vector3.UP, 1.0)
+	_blow(truck, far, Vector3.UP, 1.0)
 	assert_true(truck.failures.is_wheel_torn(wheel), "its mount at 20 %: off, though no blow reached it")
+	var fallen := get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
+	assert_eq(fallen.size(), 1, "and it lies on the ground (the mount broken by the blow's own dent, before)")
+	assert_eq(truck.damage.health(VehicleFailures.wheel_zone(wheel)), 0.0, "gone for good: no wheel by magic")
+	_blow(truck, far, Vector3.UP, 1.0)
+	fallen = get_children().filter(func(n: Node) -> bool: return n.name.begins_with("LooseWheel"))
+	assert_eq(fallen.size(), 1, "it falls once")
 	var bay_mount := str(truck.failures.mounts[str(slot.name)])
 	truck.damage.wear(bay_mount, truck.damage_zone_energy_j)
-	truck._knock_loose(far, Vector3.UP, 1.0)
+	_blow(truck, far, Vector3.UP, 1.0)
 	assert_null(slot.occupant, "its bay's mount gone: the part falls out")
 	for n in get_children():
 		if n.name.begins_with("LooseWheel") or n == part:
 			autofree(n)
+
+
+## A blow on [param truck] past its dent: what it knocks loose (Vehicle.charpy_impact, after damage.hit).
+func _blow(truck: Vehicle, at: Vector3, push: Vector3, energy_j: float) -> void:
+	truck._knock_loose(at, push, energy_j, truck._wheels_on_hubs())

@@ -11,6 +11,15 @@ const LOOSE_WHEEL_SCENE := "res://scenes/_universe/props/vehicles/loose_wheel.ts
 const LOOSE_WHEEL_TYPE := "box"
 ## How long (s) a piece torn off ignores the vehicle, to get clear of it.
 const CLEAR_S := 1.5
+## How far (m) over its hub, along the vehicle's up, a torn-off wheel is born: the hub sits at the
+## suspension's rest length, and the loose wheel's tyre is wider than the wheel's ray (0.34 vs 0.3 m), so
+## born on the hub it started a few cm into the ground -- and the terrain, solid from above only, let it
+## fall through the planet.
+const LIFT_M := 0.15
+## How far (m) out from its hub, along the axle (away from the vehicle's middle), a torn-off wheel is born:
+## on its hub it lay under the corner that drops once it is gone, pinned there, and the body pressed it
+## through the ground.
+const OUT_M := 0.45
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 
 
@@ -18,7 +27,8 @@ const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 ## by the vehicle's speed, never shoving the vehicle. [param networked] false (the bench) puts it straight in
 ## the scene. Returns its node, or null when this server does not hold it.
 static func drop_wheel(vehicle: VehicleBody3D, wheel: VehicleWheel3D, networked: bool) -> RigidBody3D:
-	var at := vehicle.global_transform * Transform3D(wheel.transform.basis, VehicleFailures.wheel_hub(wheel))
+	var hub := born_at(wheel)
+	var at := vehicle.global_transform * Transform3D(wheel.transform.basis, hub)
 	var node: RigidBody3D = null
 	if networked:
 		var data := spawn_data(vehicle, at, LOOSE_WHEEL_SCENE, LOOSE_WHEEL_TYPE)
@@ -33,10 +43,29 @@ static func drop_wheel(vehicle: VehicleBody3D, wheel: VehicleWheel3D, networked:
 		# each other; then solid again (it can be loaded in the bed like any prop).
 		node.add_collision_exception_with(vehicle)
 		node.linear_velocity = vehicle.linear_velocity
+		node.continuous_cd = true  # thrown at the vehicle's speed: never through the ground
+		# Weak: either may be freed before the timer runs (a wheel picked up and refitted, a vehicle gone).
+		var node_ref: WeakRef = weakref(node)
+		var vehicle_ref: WeakRef = weakref(vehicle)
+		var wheel_name := str(wheel.name)
 		node.get_tree().create_timer(CLEAR_S, false).timeout.connect(func() -> void:
-			if is_instance_valid(node) and is_instance_valid(vehicle):
-				node.remove_collision_exception_with(vehicle))
+			var loose := node_ref.get_ref() as RigidBody3D
+			var body := vehicle_ref.get_ref() as VehicleBody3D
+			if loose != null and body != null:
+				loose.remove_collision_exception_with(body)
+				var rel: Vector3 = body.to_local(loose.global_position)
+				print("[Charpy] loose %s: %.2f m from %s, %.2f m over its origin" % [wheel_name,
+						rel.length(), body.name, rel.y]))
+	else:
+		push_warning("[Charpy] loose %s: no node built here" % wheel.name)
 	return node
+
+
+## Where (m, vehicle frame) a torn-off [param wheel] is born: over its hub, out along the axle.
+static func born_at(wheel: VehicleWheel3D) -> Vector3:
+	var hub := VehicleFailures.wheel_hub(wheel)
+	var side := signf(hub.x) if absf(hub.x) > 0.01 else 1.0
+	return hub + Vector3.UP * LIFT_M + Vector3.RIGHT * side * OUT_M
 
 
 ## SERVER: the node this server just built for the prop [param uuid] of [param type] (Server.props_list), or

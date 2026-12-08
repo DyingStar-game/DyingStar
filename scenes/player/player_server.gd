@@ -115,6 +115,11 @@ var _los_ray: RayCast3D = null
 ## Where a put-down tool appears, in the player's frame: in front, at waist height, from where it falls.
 const TOOL_DROP_AT := Vector3(0.0, 1.0, -0.8)
 var _carry_prompt_timer: float = 0.0
+## Whether the player says their repair wrench is out (RepairTool, "repair_tool_hold"): E with nothing aimed
+## then puts it down. Only ever true while they own one.
+var _wrench_out: bool = false
+## When (ms) this player's last wrench stroke was taken: one per VehicleRepair.STROKE_S.
+var _last_stroke_ms: int = -100000
 ## Orientation of the carried crate ON ITS MOUNT, in BODY-local space: the wheel notch and the
 ## middle-mouse free rotate accumulate into it, _server_update_carried_item re-applies it every tick,
 ## and it survives the drop as the crate's spin about the placement surface normal. Reset per pickup.
@@ -674,6 +679,17 @@ func server_action_received(data: Dictionary) -> void:
 		"admin_repair_vehicle":
 			# Admin: the nearest vehicle as new (Charpy damage cleared), until field and workshop repairs exist.
 			_admin_repair_vehicle()
+		"drop_tool":
+			# The tool out in the hand put down in front of the player (G): the perforator or the wrench.
+			if not _server_drop_tool():
+				_server_drop_wrench()
+		"repair_tool_hold":
+			# The wrench taken out or put away (RepairTool): only says what E with nothing aimed does.
+			_wrench_out = bool(data.get("out", false)) and player.owns_repair_tool
+			player.server_send_properties_to_client({Player.REPAIR_TOOL_OUT_KEY: _wrench_out})  # seen in hand
+		"repair_vehicle":
+			# A stroke of the repair wrench on a vehicle (Charpy, layer 9): checked, then VehicleRepair.mend.
+			_repair_vehicle(data)
 		"admin_charpy_hit":
 			# Admin: Charpy's hammer, a blow of a chosen shape and speed on the aimed vehicle (CharpyHammer).
 			_admin_charpy_hit(data)
@@ -986,14 +1002,12 @@ func server_action_received(data: Dictionary) -> void:
 				var can_grab: bool = _stance == 0 and parent_node != null and parent_node.has_method("interact") \
 						and not _component_locked(parent_node) \
 						and parent_node.interact(player) and not _is_blocked_by_geometry(parent_node)
-				# A tool is not carried: it goes into the kit (ToolProp). With nothing to take and the tool
-				# out, `action` puts it down. Either way the client's predicted stow is undone.
+				# A tool is not carried: it goes into the kit (ToolProp), and the client's predicted stow is
+				# undone. It is put down with its own key (`drop_tool`), not this one.
 				var kit_handled: bool = false
 				if can_grab and parent_node is ToolProp:
 					kit_handled = _server_take_tool(parent_node)
 					can_grab = false
-				elif parent_node == null:
-					kit_handled = _server_drop_tool()
 				if kit_handled:
 					picked_up = true
 					player.server_send_properties_to_client({"carrying": false})
@@ -1316,6 +1330,26 @@ func _admin_charpy_hit(data: Dictionary) -> void:
 	vehicle.charpy_impact(impact)
 	print("[Admin] %s: hammer %s at %d km/h on %s (%.0f kJ)" % [player.client_uuid, shape, roundi(kmh),
 			vehicle.name, float(impact.energy_j) / 1000.0])
+
+
+## A stroke of the repair wrench (RepairTool): the player owns one, the vehicle is in this world, the point
+## (its frame) on its body and within VehicleRepair.REACH_M of the player, no faster than STROKE_S.
+func _repair_vehicle(data: Dictionary) -> void:
+	var now := Time.get_ticks_msec()
+	if not player.owns_repair_tool or now - _last_stroke_ms < int(VehicleRepair.STROKE_S * 1000.0) - 50:
+		return
+	var vehicle := _vehicle_by_uuid(str(data.get("uuid", "")))
+	if vehicle == null or vehicle.get_world_3d() != player.get_world_3d():
+		return
+	var p := _vec_of(data.get("p"))
+	if p.length() > _ADMIN_HAMMER_POINT_M \
+			or vehicle.to_global(p).distance_to(player.global_position) > VehicleRepair.REACH_M + 0.5:
+		return
+	_last_stroke_ms = now
+	if VehicleRepair.mend(vehicle, p):
+		var zone := vehicle.charpy_zone(-1, p)
+		print("[Repair] %s: a stroke on %s (%s, %d %%)" % [player.client_uuid, vehicle.name, zone,
+				roundi(vehicle.damage.health(zone) * 100.0)])
 
 
 ## The live vehicle [param uuid] names, or null.
@@ -3398,6 +3432,20 @@ func _server_drop_carried_item() -> void:
 	# Drop INTO a bed -> load it onto that truck. We load it if we stand in the bed, OR if we
 	# drop it from outside but it lands inside a nearby truck's cargo bay.
 	if item != null:
+		var refit := _wheel_refit_for_drop(place["position"], item)
+		if not refit.is_empty():
+			VehicleRepair.refit(refit.vehicle, refit.wheel)
+			print("[Repair] %s refitted %s on %s" % [player.client_uuid, refit.wheel.name, refit.vehicle.name])
+			# Out of the hands first: a client ignores the delete of an object under a player still carrying
+			# (a carried crate must not vanish over distance, client.gd delete_object), so the wheel stayed
+			# drawn in the hands. Hands empty and the wheel in the world, then gone.
+			var wheel_parent = player.get_parent()
+			item.server_parent_change(wheel_parent)
+			item.send_properties_to_client(str(wheel_parent.uuid) if "uuid" in wheel_parent else "")
+			player.hands_item = null
+			player.server_send_properties_to_client({"carrying": false})
+			_server_delete_prop(item, VehicleDebris.LOOSE_WHEEL_TYPE, str(item.uuid))
+			return
 		var bay_hit: Dictionary = _component_bay_for_drop(place["position"], item)
 		if not bay_hit.is_empty():
 			bay_hit["vehicle"].bays.install(bay_hit["slot"], item)
@@ -3635,8 +3683,9 @@ func _compute_carry_prompt() -> String:
 		# The PLACEMENT point decides, not where the crate rides: it sits on our chest now, while E
 		# puts it down on the disc under the crosshair (which may be metres away, in a bed or a slot).
 		var point: Vector3 = _place["position"] if _place.has("position") else player.global_position
-		if not _component_bay_for_drop(point, player.hands_item).is_empty():
-			return "install"  # dropping here bolts it into a vehicle bay
+		if not _component_bay_for_drop(point, player.hands_item).is_empty() \
+				or not _wheel_refit_for_drop(point, player.hands_item).is_empty():
+			return "install"  # dropping here bolts it into a vehicle bay, or a loose wheel back on its hub
 		if _cargo_bed_for_drop(point) != null:
 			return "cargo"  # dropping here loads it into the bed (sticks)
 		if _place.get("shelf") != null:
@@ -3650,35 +3699,34 @@ func _compute_carry_prompt() -> String:
 		return "locked"  # a part of a running vehicle: the HUD says why it stays in
 	var grabbable: bool = prop != null and prop.has_method("interact") and prop.interact(player) \
 			and not _is_blocked_by_geometry(prop)
-	var tool: String = tool_prompt(prop is ToolProp, prop != null, grabbable, _stance == 0,
-			player.owns_mining_tool, player.mining_tool != null and player.mining_tool.is_equipped())
+	var owns: bool = player.owns_tool(prop.kind) if prop is ToolProp else false
+	var tool: String = tool_prompt(prop is ToolProp, grabbable, _stance == 0, owns)
 	if tool != "":
 		return tool
 	return grab_prompt(grabbable, _stance == 0, prop is VehicleComponent)
 
 
-## The prompt for the mining tool, "" when it has nothing to say: "take" a tool aimed at (in reach,
-## standing), "tool_owned" when the player already has one, "drop_tool" with the tool out
-## ([param tool_out]) and nothing aimed at ([param aimed]).
-static func tool_prompt(is_tool: bool, aimed: bool, grabbable: bool, standing: bool, owns: bool,
-		tool_out: bool) -> String:
-	if is_tool:
-		if not grabbable or not standing:
-			return ""
-		return "tool_owned" if owns else "take"
-	if not aimed and owns and tool_out:
-		return "drop_tool"
-	return ""
+## The prompt for a tool aimed at ([param is_tool]), "" when it has nothing to say: "take" it (in reach,
+## standing), "tool_owned" when the player already has one of its kind. A tool is put down with its own key
+## (drop_tool, in the controls help), with no prompt.
+static func tool_prompt(is_tool: bool, grabbable: bool, standing: bool, owns: bool) -> String:
+	if not is_tool or not grabbable or not standing:
+		return ""
+	return "tool_owned" if owns else "take"
 
 
 ## SERVER: take the aimed tool into the player's kit: the prop is gone, the tool is out in their hands.
 ## False (refused) when they already own one.
 func _server_take_tool(tool: Node) -> bool:
-	if player.owns_mining_tool:
+	var kind: String = str(tool.get("kind"))
+	if player.owns_tool(kind):
 		return false
 	_server_delete_prop(tool, ToolProp.TYPE, str(tool.uuid))
-	player.server_set_owns_mining_tool(true)
-	print("[Tool] %s took a mining tool" % player.client_uuid)
+	if kind == ToolProp.REPAIR:
+		player.server_set_owns_repair_tool(true)
+	else:
+		player.server_set_owns_mining_tool(true)
+	print("[Tool] %s took a %s tool" % [player.client_uuid, kind])
 	return true
 
 
@@ -3695,6 +3743,36 @@ func _server_drop_tool() -> bool:
 	player.server_set_owns_mining_tool(false)
 	print("[Tool] %s put a mining tool down" % player.client_uuid)
 	return true
+
+
+## SERVER: put the repair wrench down in front of the player when it is out (_wrench_out). False otherwise.
+func _server_drop_wrench() -> bool:
+	if not player.owns_repair_tool or not _wrench_out:
+		return false
+	var at := Marker3D.new()
+	player.add_child(at)
+	at.position = TOOL_DROP_AT
+	MarkerSpawn.spawn(load(ToolProp.scene_of(ToolProp.REPAIR)), ToolProp.TYPE, at)
+	at.free()
+	_wrench_out = false
+	player.server_set_owns_repair_tool(false)
+	print("[Tool] %s put a repair wrench down" % player.client_uuid)
+	return true
+
+
+## Where a loose wheel ([param item], VehicleRepair.is_loose_wheel) put down at [param world_point] goes back
+## on: {vehicle, wheel} for the torn-off wheel whose hub is near and whose mount holds, else {}.
+func _wheel_refit_for_drop(world_point: Vector3, item: Node) -> Dictionary:
+	if not VehicleRepair.is_loose_wheel(item):
+		return {}
+	for node in get_tree().get_nodes_in_group(&"vehicle"):
+		if not (node is Vehicle) or (node as Vehicle).get_world_3d() != player.get_world_3d() \
+				or (node as Vehicle).global_position.distance_to(world_point) > 10.0:
+			continue
+		var wheel: VehicleWheel3D = VehicleRepair.wheel_to_refit(node, world_point)
+		if wheel != null:
+			return {"vehicle": node, "wheel": wheel}
+	return {}
 
 
 ## The prompt for a prop in reach with empty hands: "carry" when it can be taken; "" when it cannot,

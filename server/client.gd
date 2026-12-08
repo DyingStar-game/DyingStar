@@ -977,8 +977,9 @@ func delete_object(event: Dictionary) -> void:
 					return
 				# A carried object is parented to a player and follows it locally; its GORC zone
 				# position goes stale while carried, so ignore this despawn (otherwise it vanishes
-				# from the carrier's hands over distance). It is freed with its player anyway.
-				if prop_instance.get_parent() is Player:
+				# from the carrier's hands over distance). It is freed with its player anyway. Not once the
+				# carrier has put it down (a wheel refitted on its hub): then the delete is meant.
+				if prop_instance.get_parent() is Player and (prop_instance.get_parent() as Player).still_carries():
 					return
 				_retire(prop_instance)
 				props_list[type].erase(event["object_id"])

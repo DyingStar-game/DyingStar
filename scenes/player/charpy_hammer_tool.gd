@@ -74,6 +74,8 @@ func set_active(on: bool) -> void:
 	if on:
 		if _player != null and _player.has_method("stow_mining_tool"):
 			_player.stow_mining_tool()  # one tool in hand at a time
+		if _player != null and _player.has_method("stow_repair_tool"):
+			_player.stow_repair_tool()
 		if _player != null and _player.get("admin_cleanup_tool") != null:
 			_player.admin_cleanup_tool.set_active(false)
 		_say()

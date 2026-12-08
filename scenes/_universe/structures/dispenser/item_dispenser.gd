@@ -39,6 +39,9 @@ const VEHICLE_CATALOGUE: String = "res://scenes/_universe/vehicles/terminal_item
 @export var brand: AresBrand.Subsidiary = AresBrand.Subsidiary.HAULING
 ## The folder of the items it offers (DispenserCatalog): vehicle component specs, DispenserItem .tres.
 @export_dir var catalogue_dir: String = "res://scenes/_universe/vehicles/specs/"
+## A second folder of items offered after those of catalogue_dir (a garage's parts dispenser: the repair
+## wrench, spare wheels). Empty: none.
+@export_dir var extra_catalogue_dir: String = ""
 ## What the machine is when it breaks down, the word the repair mission names it by (services ADR 0020):
 ## "dispenser", "terminal" for the vehicle terminal. Empty: it never breaks down.
 @export var breakdown_kind: String = "dispenser"
@@ -129,7 +132,7 @@ func _build_ui() -> void:
 	_ui_built = true
 	_ui.dispense_key = dispense_key
 	_ui.tray_full_key = tray_full_key
-	_ui.setup(brand, title_key, DispenserCatalog.all(catalogue_dir))
+	_ui.setup(brand, title_key, items())
 	_ui.dispense_requested.connect(_on_dispense_requested)
 	if _tray_full:
 		_ui.set_tray_full(true)
@@ -152,9 +155,12 @@ func update_screen(data: Dictionary) -> void:
 	if reason != "":
 		_refuse(reason)
 		return
-	var spec: Resource = DispenserCatalog.find(catalogue_dir, str(data.get("spec", "")))
+	var spec: Resource = find_item(str(data.get("spec", "")))
 	if spec == null:
 		push_warning("[Dispenser] refused: '%s' is not in the catalogue" % str(data.get("spec", "")))
+		return
+	if owns_tool_of(_actor, spec):
+		_refuse("%%DISPENSER_ALREADY_OWNED")  # one tool of a kind per player (DispenserItem.tool_kind)
 		return
 	_pending = spec
 	_pending_for = str(_actor.name) if is_instance_valid(_actor) else ""
@@ -167,11 +173,11 @@ func update_screen(data: Dictionary) -> void:
 ## SERVER: order the first item of the catalogue for [param actor], as its screen's button would -- for a
 ## caller with no screen: an NPC pressing the garage's old truck kiosk (PlayerServer, "kiosk_spawn").
 func server_order_first(actor: Player) -> void:
-	var items: Array[Resource] = DispenserCatalog.all(catalogue_dir)
-	if items.is_empty():
+	var offered: Array[Resource] = items()
+	if offered.is_empty():
 		return
 	set_screen_actor(actor)
-	update_screen({"state": STATE, "spec": items[0].resource_path})
+	update_screen({"state": STATE, "spec": offered[0].resource_path})
 
 
 ## The vehicle terminal inside [param building], or null when it has none.
@@ -182,6 +188,28 @@ static func vehicle_terminal_of(building: Node) -> ItemDispenser:
 		if (found as ItemDispenser).catalogue_dir == VEHICLE_CATALOGUE:
 			return found
 	return null
+
+
+## What the machine offers: the items of catalogue_dir, then those of extra_catalogue_dir.
+func items() -> Array[Resource]:
+	var all: Array[Resource] = DispenserCatalog.all(catalogue_dir).duplicate()
+	if extra_catalogue_dir != "":
+		all.append_array(DispenserCatalog.all(extra_catalogue_dir))
+	return all
+
+
+## The offered item saved at [param path], or null: what a client asks for is checked against the catalogue.
+func find_item(path: String) -> Resource:
+	var item: Resource = DispenserCatalog.find(catalogue_dir, path)
+	if item == null and extra_catalogue_dir != "":
+		item = DispenserCatalog.find(extra_catalogue_dir, path)
+	return item
+
+
+## Whether [param actor] already owns the tool [param item] is (DispenserItem.tool_kind): one per player.
+static func owns_tool_of(actor: Player, item: Resource) -> bool:
+	var kind: String = str(item.get("tool_kind")) if "tool_kind" in item else ""
+	return kind != "" and is_instance_valid(actor) and actor.owns_tool(kind)
 
 
 ## SERVER: why [param actor] may not have an item from this machine, as a translation key; "" when

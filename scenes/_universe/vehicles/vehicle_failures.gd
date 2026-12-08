@@ -8,6 +8,9 @@ extends RefCounted
 
 ## A door (or bay hatch) zone under this health (0..1) is jammed.
 var door_jam_health: float = 0.4
+## The zones of parts that come off whole (wheels, doors, hatches): one lost is a part to put back, not
+## damage the body took, so total_damage leaves them out. zone name -> true, set by the Vehicle.
+var parts: Dictionary = {}
 ## A lamp under a dent at least this deep (m) is broken.
 var lamp_break_depth_m: float = 0.03
 ## A wheel under this health (0..1) is torn off.
@@ -37,6 +40,12 @@ func _init(damage: VehicleDamage) -> void:
 	_damage = damage
 
 
+## Whether door [param door_id] (a cab door or a bay hatch) is torn off: its zone at none -- worn out by
+## blows, or thrown off with the part of its bay (Vehicle._eject_component).
+func is_door_torn(door_id: String) -> bool:
+	return _damage.health(door_id) <= 0.0
+
+
 ## Whether door [param door_id] is jammed: its zone is under door_jam_health.
 func is_door_jammed(door_id: String) -> bool:
 	return _damage.health(door_id) < door_jam_health
@@ -48,7 +57,7 @@ func is_lamp_broken(at: Vector3) -> bool:
 	if not _damage.is_damaged():
 		return false
 	for dent in _damage.dents():
-		if float(dent.depth) >= lamp_break_depth_m and CharpyDents.footprint(at, dent) < 1.0:
+		if float(dent.get("scar", dent.depth)) >= lamp_break_depth_m and CharpyDents.footprint(at, dent) < 1.0:
 			return true
 	return false
 
@@ -96,11 +105,12 @@ func spills_cargo(energy_j: float) -> bool:
 	return energy_j >= cargo_spill_j
 
 
-## The damage summed over every zone hit (0 = as new, 1 = one zone gone).
+## The damage the body took, summed over every zone hit but the parts' (0 = as new, 1 = one zone gone).
 func total_damage() -> float:
 	var total := 0.0
 	for zone in _damage.zones():
-		total += 1.0 - _damage.health(zone)
+		if not parts.has(zone):
+			total += 1.0 - _damage.health(zone)
 	return total
 
 

@@ -80,6 +80,8 @@ const ACTION_GROUPS : Dictionary = {
 		"toggle_torch_uv": "%%ACT_TOGGLE_TORCH_UV",
 		"emote_wheel": "%%ACT_EMOTE_WHEEL",
 		"toggle_tool": "%%ACT_TOGGLE_TOOL",
+		"repair_tool": "%%ACT_REPAIR_TOOL",
+		"drop_tool": "%%ACT_DROP_TOOL",
 		"aim": "%%ACT_AIM",
 		"perforate": "%%ACT_PERFORATE",
 		"carry_rotate_cw": "%%ACT_CARRY_ROTATE_CW",

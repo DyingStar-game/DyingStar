@@ -2238,6 +2238,7 @@ func create_player(event: Dictionary) -> void:
 
 	# What the player owns, as persisted with them: the mining tool is no longer given to everyone.
 	spawned_entity_instance.owns_mining_tool = bool(player_data.get(Player.MINING_TOOL_KEY, false))
+	spawned_entity_instance.owns_repair_tool = bool(player_data.get(Player.REPAIR_TOOL_KEY, false))
 	# Away in the level designers' sandbox when they left: the way back (LdTravel).
 	var ld_return: Variant = player_data.get(LdTravel.RETURN_KEY, {})
 	spawned_entity_instance.ld_return = ld_return if ld_return is Dictionary else {}

@@ -353,7 +353,7 @@ func _rebuild(mi: MeshInstance3D) -> int:
 ## least SHATTER_DEPTH_M deep reaches one of its vertices.
 static func _shatters(points: PackedVector3Array, to_frame: Transform3D, dents: Array[Dictionary]) -> bool:
 	for dent in dents:
-		if float(dent.depth) < SHATTER_DEPTH_M:
+		if float(dent.get("scar", dent.depth)) < SHATTER_DEPTH_M:  # a pane mended in the field stays broken
 			continue
 		for p in points:
 			if footprint(to_frame * p, dent) < 1.0:
@@ -495,7 +495,7 @@ static func dent_material(shader: Shader, to_frame: Transform3D, dents: Array[Di
 		var e: Vector3 = dent.e
 		var w: Vector3 = dent.phases
 		at.append(Vector4(p.x, p.y, p.z, float(dent.radius)))
-		push.append(Vector4(u.x, u.y, u.z, float(dent.depth)))
+		push.append(Vector4(u.x, u.y, u.z, float(dent.get("scar", dent.depth))))  # paint and glass: not mended
 		axis.append(Vector4(e.x, e.y, e.z, float(dent.aspect)))
 		phase.append(Vector4(w.x, w.y, w.z, 0.0))
 	while at.size() < MAX_DENTS:

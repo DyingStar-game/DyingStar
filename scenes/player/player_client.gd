@@ -216,6 +216,9 @@ var _poking: bool = false  # VR: the hand is pressing the screen it touches (_vr
 var _hold_said_ms: int = 0
 var _last_tap_sound: AudioStream = null  # never the same tap sound twice running
 var _last_seat_action: String = ""  # last "seat:/unseat:" seen (sit pose + optimistic-entry revert)
+## The seat role the last "seat:" event put this body in, "" since an "unseat": a refused exit (door shut)
+## is answered with the seat we are still in, which must not rustle as if we sat down again.
+var _seated_announced: String = ""
 var _last_vault_action: String = ""  # last "vault:<key>:<n>" seen, so a re-broadcast isn't re-triggered
 var _last_ld_action: String = ""  # last "ld:<reason>:<n>" seen (a refused level-design request)
 ## The level designers' kit (LdClient), or null where the level-design tool is off.
@@ -407,6 +410,10 @@ func setup() -> void:
 	player.charpy_hammer = CharpyHammerTool.new()
 	player.add_child(player.charpy_hammer)
 	player.charpy_hammer.setup(player.camera, player)
+	# The repair wrench (key 4): built for everyone, out only once the player owns one (taken from the ground).
+	player.repair_tool = RepairTool.new()
+	player.add_child(player.repair_tool)
+	player.repair_tool.setup(player.camera, player)
 
 	_me = _me_mark("wheels_budgets", _me)
 	# Hauling: the white disc on the aim ray showing where E will put the carried crate down. Hides
@@ -925,7 +932,9 @@ func _process(_delta: float) -> void:
 			player.interact_label.modulate = SettingsStyle.GOOD_COLOR
 			player.interact_label.show()
 		elif player._carry_prompt == "tool_owned":
-			player.interact_label.text = tr("%%HUD_TOOL_OWNED")
+			var owned = player._aimed_carriable()
+			player.interact_label.text = tr("%%HUD_WRENCH_OWNED" if owned is ToolProp and owned.kind == ToolProp.REPAIR
+					else "%%HUD_TOOL_OWNED")
 			player.interact_label.modulate = SettingsStyle.ALERT_COLOR
 			player.interact_label.show()
 		elif player._carry_prompt == "drop_tool" and player._aimed_carriable() == null:
@@ -1790,7 +1799,20 @@ func _unhandled_input(event: InputEvent) -> void:
 				player.admin_cleanup_tool.set_active(false)  # stow the admin tool when equipping the perforator
 			if player.charpy_hammer != null:
 				player.charpy_hammer.set_active(false)
+			player.stow_repair_tool()
 			player.mining_tool.toggle_equip()
+
+	if InputCombo.pressed(event, "drop_tool") and not player._owner_carrying:
+		# The tool out in the hand, put down in front of us (the server checks there is one).
+		if (player.mining_tool != null and player.mining_tool.is_equipped()) \
+				or (player.repair_tool != null and player.repair_tool.is_active()):
+			player.client_send_action_to_server({"action": "drop_tool"})
+
+	if InputCombo.pressed(event, "repair_tool"):
+		if not player.owns_repair_tool:
+			_flash_prompt(tr("%%HUD_NO_REPAIR_TOOL"))
+		elif player.repair_tool != null:
+			player.repair_tool.set_active(not player.repair_tool.is_active())
 
 	if InputCombo.pressed(event, "action") and is_instance_valid(player.lying_on):
 		player.interact_ray.force_raycast_update()
@@ -2451,7 +2473,12 @@ func _offer_play_hints() -> void:
 			func() -> bool: return is_instance_valid(player.lying_on), 20)
 	PlayHints.provide(self, &"mining_tool", [
 		PlayHints.row(&"aim"), PlayHints.row(&"perforate"), PlayHints.row(&"toggle_tool"),
+		PlayHints.row(&"drop_tool"),
 	], func() -> bool: return player.mining_tool != null and player.mining_tool.is_equipped(), 20)
+	PlayHints.provide(self, &"repair_tool", [
+		PlayHints.row(&"perforate", "%%HINT_REPAIR_STROKE"), PlayHints.row(&"repair_tool"),
+		PlayHints.row(&"drop_tool"),
+	], func() -> bool: return player.repair_tool != null and player.repair_tool.is_active(), 20)
 
 
 ## The system chart is modal: while it is up the mouse belongs to it, so gameplay input is frozen the
@@ -2994,6 +3021,15 @@ func client_channel_data_update(data: Dictionary) -> void:
 		if _sfx_live and player.remote_player and owns and not player.owns_mining_tool:
 			_play_clothes_sfx(false)  # took a tool (the owner heard it on the key: _predict_carry_stow)
 		player.owns_mining_tool = owns  # the server's say, owner and remotes
+	if data.has(Player.REPAIR_TOOL_KEY):
+		var owns_wrench := bool(data[Player.REPAIR_TOOL_KEY])
+		if _sfx_live and player.remote_player and owns_wrench and not player.owns_repair_tool:
+			_play_clothes_sfx(false)
+		player.owns_repair_tool = owns_wrench
+		if not owns_wrench and player.repair_tool != null and not player.remote_player:
+			player.repair_tool.set_active(false)  # put down: out of our hands
+	if data.has(Player.REPAIR_TOOL_OUT_KEY) and player.remote_player and player.repair_held != null:
+		player.repair_held.show_held(bool(data[Player.REPAIR_TOOL_OUT_KEY]))  # ours is shown at once
 	if data.has("screen_event") and data["screen_event"] is Dictionary:
 		# What a 3D screen near this player is doing (ScreenTarget.announce), whoever used it: every
 		# client around shows it. Stamped, so a re-broadcast of an old one is ignored.
@@ -3063,14 +3099,17 @@ func client_channel_data_update(data: Dictionary) -> void:
 			player.emote_key = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
 		elif action.begins_with("seat:") and action != _last_seat_action:
 			_last_seat_action = action
-			if _sfx_live:
-				_play_clothes_sfx(true)  # sitting down
+			var seat_role: String = action.split(":")[1]
+			if _sfx_live and seat_role != _seated_announced:
+				_play_clothes_sfx(true)  # sitting down (not a refused exit telling us we still sit)
+			_seated_announced = seat_role
 			if player.remote_player:
 				player.seated_role = action.split(":")[1]  # "seat:<role>:<n>" -> drive/passenger sit pose
 			else:
 				_unseated_ms = 0  # the server seats us: its state is to be believed again (_keep_seat_true)
 		elif action.begins_with("unseat") and action != _last_seat_action:
 			_last_seat_action = action
+			_seated_announced = ""
 			if _sfx_live:
 				_play_clothes_sfx(true)  # getting up
 			if player.remote_player:

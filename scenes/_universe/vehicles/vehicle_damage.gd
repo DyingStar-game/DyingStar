@@ -12,8 +12,13 @@ extends VehicleNetPart
 ## On the wire: {"v": 2, "parts": [zone names], "hp": [health 0..255 per part], "dents": [[part, x, y, z
 ## (cm, vehicle frame), dx, dy, dz (direction the metal was pushed, x127), radius (cm, across), depth (mm),
 ## angle (degrees, 0..179: the dent's long axis around the push, from CharpyDents.base_axis), aspect (%:
-## its length over its width, 100 = round)]...]}. Integers quantised by the server: every client decodes
-## the same dent. Version 1 (no angle, no aspect: round dents) is still read.
+## its length over its width, 100 = round), scar (mm: the deepest it ever was)]...]}. Integers quantised by
+## the server: every client decodes the same dent. Versions 1 (no angle, no aspect: round dents) and 2 (no
+## scar: as deep as the dent) are still read.
+##
+## The scar is what a field repair leaves: the wrench takes the metal back out (the depth), not the paint
+## scraped off nor the glass cracked around it (both drawn from the scar). A dent taken all the way out stays,
+## 0 mm deep, as its scar; only a workshop's repair (repair, restore) clears it.
 ##
 ## A blow of E joules pushes the metal in by E / crush force, capped at max_dent_m, and takes E /
 ## zone_energy_j of the zone's health. The crush force is crush_force_n for a contact REFERENCE_WIDTH_M
@@ -27,12 +32,13 @@ extends VehicleNetPart
 ## gone.
 
 const KEY := "damage"
-const VERSION := 2
+const VERSION := 3
 ## Dents kept per vehicle: past it, the two closest of a part merge.
 const MAX_DENTS := 16
-## Numbers per dent on the wire (version 1: 9).
-const DENT_SIZE := 11
+## Numbers per dent on the wire (version 1: 9, version 2: 11).
+const DENT_SIZE := 12
 const DENT_SIZE_V1 := 9
+const DENT_SIZE_V2 := 11
 const FULL_HP := 255
 ## Widest dent (cm), merged ones included.
 const MAX_RADIUS_CM := 150
@@ -131,6 +137,52 @@ func repair() -> void:
 	changes += 1
 
 
+## SERVER: one stroke of a field repair (Charpy, layer 9) on [param zone] at [param local] (m, vehicle frame):
+## the zone's health back up by [param health_step] (0..1), never past [param ceiling] (a field repair is
+## not a new part); the dent nearest [param local], if it is within [param reach_m] of its edge, less deep
+## by [param dent_step_m] (m), flat once shallower than min_dent_m -- its scar stays (the paint is not
+## mended). Returns whether anything changed.
+func mend(zone: String, local: Vector3, health_step: float, ceiling: float, dent_step_m: float,
+		reach_m: float) -> bool:
+	var changed := false
+	var part := _parts.find(zone)
+	if part >= 0 and _hp[part] < roundi(FULL_HP * ceiling):
+		_hp[part] = mini(_hp[part] + roundi(FULL_HP * health_step), roundi(FULL_HP * ceiling))
+		changed = true
+	var nearest := -1
+	var nearest_gap := INF
+	for i in _dents.size():
+		var d := _dents[i]
+		var gap := local.distance_to(Vector3(d[1], d[2], d[3]) / 100.0) - d[7] / 100.0
+		if d[8] > 0 and gap <= reach_m and gap < nearest_gap:  # a flat one (a scar) has nothing to mend
+			nearest_gap = gap
+			nearest = i
+	if nearest >= 0:
+		var dent := _dents[nearest]  # a packed array: a copy, written back
+		dent[8] -= roundi(dent_step_m * 1000.0)
+		if dent[8] < roundi(min_dent_m * 1000.0):
+			dent[8] = 0  # flat: the scar is what is left
+		_dents[nearest] = dent
+		changed = true
+	if changed:
+		_touched = true
+		changes += 1
+	return changed
+
+
+## SERVER: [param zone] as new, its dents gone (a part replaced: a wheel refitted).
+func restore(zone: String) -> void:
+	var part := _parts.find(zone)
+	if part < 0:
+		return
+	_hp[part] = FULL_HP
+	for i in range(_dents.size() - 1, -1, -1):
+		if _dents[i][0] == part:
+			_dents.remove_at(i)
+	_touched = true
+	changes += 1
+
+
 ## Health of [param zone], 0..1 (1 = never hit).
 func health(zone: String) -> float:
 	var i := _parts.find(zone)
@@ -157,7 +209,8 @@ func dents() -> Array[Dictionary]:
 		out.append({"zone": _parts[d[0]] if d[0] < _parts.size() else "",
 				"position": Vector3(d[1], d[2], d[3]) / 100.0, "push": push,
 				"radius": d[7] / 100.0, "depth": d[8] / 1000.0,
-				"axis": base[0] * cos(angle) + base[1] * sin(angle), "aspect": d[10] / 100.0})
+				"axis": base[0] * cos(angle) + base[1] * sin(angle), "aspect": d[10] / 100.0,
+				"scar": maxi(d[11], d[8]) / 1000.0})
 	return out
 
 
@@ -183,10 +236,10 @@ func read(data: Dictionary) -> void:
 		return
 	var value: Dictionary = data[KEY]
 	var version := int(value.get("v", 0))
-	if version not in [1, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
+	if version not in [1, 2, VERSION] or not (value.get("parts") is Array) or not (value.get("hp") is Array) \
 			or not (value.get("dents") is Array) or (value.parts as Array).size() != (value.hp as Array).size():
 		return
-	var size := DENT_SIZE if version == VERSION else DENT_SIZE_V1
+	var size := DENT_SIZE if version == VERSION else (DENT_SIZE_V2 if version == 2 else DENT_SIZE_V1)
 	var parts := PackedStringArray()
 	var hp := PackedInt32Array()
 	for i in (value.parts as Array).size():
@@ -201,6 +254,8 @@ func read(data: Dictionary) -> void:
 			d.append(int(n))
 		if size == DENT_SIZE_V1:
 			d.append_array(PackedInt32Array([0, 100]))  # a version-1 dent: round
+		if size != DENT_SIZE:
+			d.append(d[8])  # before the scar: as deep as the dent
 		dents_in.append(d)
 	if _touched and parts == _parts and hp == _hp and dents_in == _dents:
 		return
@@ -234,7 +289,7 @@ static func _quantise(part: int, local: Vector3, dir: Vector3, radius: float, de
 		axis: Vector3 = Vector3.ZERO, aspect: float = 1.0) -> PackedInt32Array:
 	var d := PackedInt32Array([part, roundi(local.x * 100.0), roundi(local.y * 100.0), roundi(local.z * 100.0),
 			roundi(dir.x * 127.0), roundi(dir.y * 127.0), roundi(dir.z * 127.0), roundi(radius * 100.0),
-			roundi(depth * 1000.0), 0, clampi(roundi(aspect * 100.0), 100, MAX_ASPECT_PCT)])
+			roundi(depth * 1000.0), 0, clampi(roundi(aspect * 100.0), 100, MAX_ASPECT_PCT), roundi(depth * 1000.0)])
 	var base := CharpyDents.base_axis(Vector3(d[4], d[5], d[6]) / 127.0)
 	if axis.length_squared() > 1e-8 and d[10] > 100:
 		d[9] = posmod(roundi(rad_to_deg(atan2(axis.dot(base[1]), axis.dot(base[0])))), 180)
@@ -284,6 +339,7 @@ func _merge(a: PackedInt32Array, b: PackedInt32Array) -> PackedInt32Array:
 	if b[8] > a[8]:
 		out[9] = b[9]
 		out[10] = b[10]
+	out[11] = maxi(maxi(a[11], b[11]), out[8])
 	return out
 
 

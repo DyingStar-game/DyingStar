@@ -75,9 +75,19 @@ const ENTRIES := {
 		"label": "%%SPAWN_BATTERY_T1", "scene": "res://scenes/_universe/props/vehicles/battery_t1.tscn",
 		"type": "vehicle_component", "distance": 2.0, "origin_height": 0.3,
 	},
+	"loose_wheel": {
+		# A truck wheel, as one torn off leaves it (VehicleDebris): put down on an empty hub, it is refitted.
+		"label": "%%SPAWN_LOOSE_WHEEL", "scene": "res://scenes/_universe/props/vehicles/loose_wheel.tscn",
+		"type": "box", "distance": 2.0, "origin_height": 0.4,
+	},
 	"mining_tool": {
 		# The perforator the cargo depot's ARES Mining machine hands out, without the trip to fetch it.
 		"label": "%%SPAWN_MINING_TOOL", "scene": "res://scenes/_universe/props/tools/mining_tool_prop.tscn",
+		"type": "tool", "distance": 1.5, "origin_height": 0.4,
+	},
+	"repair_tool": {
+		# The repair wrench (RepairTool): field repairs of a vehicle's dents and zones (Charpy, layer 9).
+		"label": "%%SPAWN_REPAIR_TOOL", "scene": "res://scenes/_universe/props/tools/repair_tool_prop.tscn",
 		"type": "tool", "distance": 1.5, "origin_height": 0.4,
 	},
 	# Not a prop: an action (action_of). Stocks the depot the player stands in with crates of crushed ore,
@@ -100,10 +110,11 @@ const WHEEL := [
 	{"text": "%%SPAWN_ROCK", "keys": ["rock", "rock_medium", "rock_large"]},
 	{"text": "%%SPAWN_CRATE", "keys": ["hauling_box", "crate_crushed", "crate_ingot", "stock_ore", "crate_container",
 			"pallet_plate", "pallet_crate", "pallet_benne", "pallet_liquid"]},
-	{"text": "%%SPAWN_COMPONENTS_T1", "keys": ["engine_t1", "battery_t1"]},
+	{"text": "%%SPAWN_COMPONENTS_T1", "keys": ["engine_t1", "battery_t1", "loose_wheel"]},
 	{"key": "truck"},
 	{"key": "ship"},
-	{"key": "mining_tool"},
+	# Every tool a player takes in their kit (ToolProp), one category: a new tool goes here.
+	{"text": "%%SPAWN_TOOLS", "keys": ["mining_tool", "repair_tool"]},
 ]
 
 ## Admin entries of the wheel, shown only to a player whose token holds an admin role

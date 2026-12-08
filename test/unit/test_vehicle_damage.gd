@@ -184,7 +184,7 @@ func test_a_value_it_cannot_read_is_left_alone() -> void:
 	var part := _part()
 	part.hit("cab", 46000.0, Vector3.ZERO, Vector3.FORWARD)
 	var before := part.dents()
-	part.read({VehicleDamage.KEY: {"v": 3, "parts": [], "hp": [], "dents": []}})
+	part.read({VehicleDamage.KEY: {"v": VehicleDamage.VERSION + 1, "parts": [], "hp": [], "dents": []}})
 	part.read({VehicleDamage.KEY: {"v": 1, "parts": ["cab"], "hp": [], "dents": []}})
 	part.read({VehicleDamage.KEY: "broken"})
 	assert_eq(part.dents(), before)
