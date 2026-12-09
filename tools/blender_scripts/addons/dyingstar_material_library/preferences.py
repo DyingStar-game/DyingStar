@@ -34,6 +34,16 @@ class DYINGSTAR_AddonPreferences(bpy.types.AddonPreferences):
         subtype="DIR_PATH",
         default="",
     )
+    model_sources: bpy.props.StringProperty(
+        name="Model Sources",
+        description=(
+            "The folder that holds the models' Blender sources: 3D-Assets on the team's Nextcloud. "
+            "It mirrors the game's assets/ (3D-Assets/x.blend is exported to assets/x.glb): "
+            "no .blend is kept in the repository"
+        ),
+        subtype="DIR_PATH",
+        default="",
+    )
     godot_executable: bpy.props.StringProperty(
         name="Godot Editor",
         description=(
@@ -47,6 +57,7 @@ class DYINGSTAR_AddonPreferences(bpy.types.AddonPreferences):
     def draw(self, context) -> None:
         layout = self.layout
         layout.prop(self, "repository_root")
+        layout.prop(self, "model_sources")
         layout.prop(self, "godot_executable")
 
         root = resolve_root()
@@ -60,6 +71,8 @@ class DYINGSTAR_AddonPreferences(bpy.types.AddonPreferences):
             )
         else:
             layout.label(text=f"Library: {materials_dir()}", icon="CHECKMARK")
+        if model_sources_dir() is None:
+            layout.label(text="Set the model sources (the Nextcloud's 3D-Assets) to export models", icon="INFO")
 
 
 def resolve_root() -> Path | None:
@@ -75,6 +88,18 @@ def resolve_root() -> Path | None:
 
     root = Path(bpy.path.abspath(raw))
     return root if root.is_dir() else None
+
+
+def model_sources_dir() -> Path | None:
+    """The folder of the models' Blender sources as configured, or None when unset or invalid."""
+    try:
+        raw = bpy.context.preferences.addons[ADDON_PACKAGE].preferences.model_sources.strip()
+    except KeyError:
+        return None
+    if not raw:
+        return None
+    sources = Path(bpy.path.abspath(raw))
+    return sources if sources.is_dir() else None
 
 
 def godot_executable() -> str:

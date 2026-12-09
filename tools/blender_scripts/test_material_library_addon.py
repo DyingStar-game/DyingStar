@@ -17,6 +17,7 @@ import sys
 import tempfile
 import traceback
 
+import bmesh
 import bpy
 import numpy as np
 
@@ -583,6 +584,8 @@ def main():
     import dyingstar_material_library.godot_bridge as bridge  # noqa: E402
     import dyingstar_material_library.menus as menus  # noqa: E402
     import dyingstar_material_library.model_export as model_export  # noqa: E402
+    import dyingstar_material_library.preferences as preferences  # noqa: E402
+    import dyingstar_material_library.credit as credit  # noqa: E402
     assert hasattr(bpy.types, "DYINGSTAR_MT_main"), "the menu is registered"
     top_bar = getattr(bpy.types, "TOPBAR_MT_editor_menus", None)
     if top_bar is not None:
@@ -598,19 +601,48 @@ def main():
     assert installed is not None and installed.name == "Godot_Export_Dying.py" and installed.is_file(), installed
     assert "filepath" not in installed.read_text(encoding="utf-8"), "no path of one machine in the preset"
 
-    # 13. assets_blender/x.blend is the source of assets/x.glb; a file anywhere else has no place in the game.
-    source = project / "assets_blender" / "props" / "crate" / "crate.blend"
-    target = model_export.target_path(str(source), project)
+    # 13. No .blend is kept in the repository: the sources live in the folder the preferences name (3D-Assets on
+    # the team's Nextcloud), which mirrors assets/. <sources>/x.blend is the source of assets/x.glb; a file
+    # anywhere else has no place in the game, and neither has a draft, under the sources' _wip/.
+    sources = pathlib.Path(scratch, "nextcloud", "3D-Assets")
+    source = sources / "props" / "crate" / "crate.blend"
+    target = model_export.target_path(str(source), project, sources)
     assert target == project / "assets" / "props" / "crate" / "crate.glb", target
     assert model_export.resource_path(target, project) == "res://assets/props/crate/crate.glb"
-    assert model_export.target_path(str(pathlib.Path(scratch, "elsewhere.blend")), project) is None
-    assert model_export.target_path("", project) is None
+    assert model_export.target_path(str(pathlib.Path(scratch, "elsewhere.blend")), project, sources) is None
+    assert model_export.target_path(str(project / "assets_blender" / "crate.blend"), project, sources) is None
+    assert model_export.target_path("", project, sources) is None
+    assert model_export.target_path(str(source), project, None) is None, "no sources named: no place"
+    draft = sources / "_wip" / "crate" / "crate.blend"
+    assert model_export.is_draft(str(draft), sources) and not model_export.is_draft(str(source), sources)
+    assert model_export.target_path(str(draft), project, sources) is None, "a draft is not exported"
+    pack = sources / "_third_party" / "universal_animation_library" / "UAL1.blend"
+    assert model_export.target_path(str(pack), project, sources) is None, "a third-party pack is not exported"
+    kit = sources / "props" / "crate" / "crates_kit.blend"
+    assert model_export.is_kit(str(kit)) and model_export.is_kit("Chamber_KIT.blend") and not model_export.is_kit(str(source))
+    assert model_export.target_path(str(kit), project, sources) is None, "a kit holds several models: not exported"
     assert bpy.ops.dyingstar.export_model.poll(), "available without a material"
+    try:
+        model_export.current_target()
+        raise AssertionError("with no model sources named, nothing has a place in the game")
+    except model_export.ExportError as error:
+        assert "Set the model sources" in str(error), error
+    assert model_export.suggested_place() is None, "nowhere to offer either"
+    sources.mkdir(parents=True)
+    bpy.context.preferences.addons[ADDON].preferences.model_sources = str(sources)
+    assert preferences.model_sources_dir() == sources
     try:
         model_export.current_target()
         raise AssertionError("a file never saved has no place in the game")
     except model_export.ExportError as error:
         assert "Save this file" in str(error), error
+    # The game's file names: lowercase, underscores, a dot only inside a number, no version suffix.
+    for name in ("crate", "habitat_12x2.6", "iron_plate_0.5x0.3", "outdoor_lamppost_2.2m_001"):
+        assert model_export.is_tidy(name) and model_export.tidy_name(name) == name, name
+    for name, tidy in (("Astronaut.02", "astronaut_02"), ("hab 12.20m.Frame", "hab_12.20m_frame"),
+                       ("hammerdrill-v2", "hammerdrill_v2"), ("garage.002", "garage_002"), ("...", "untitled")):
+        assert not model_export.is_tidy(name) and model_export.tidy_name(name) == tidy, model_export.tidy_name(name)
+        assert model_export.is_tidy(tidy), tidy
 
     # 14. A model made of library materials is exported without its images: the .glb names the materials and
     # Godot assigns the library's own. One material from elsewhere, and the images travel with the model.
@@ -624,20 +656,61 @@ def main():
     painted = bpy.data.materials["mat_metal_tinted"]
     assert any(node.bl_idname == "ShaderNodeTexImage" for node in painted.node_tree.nodes), "a material with an image"
     mesh.materials.append(painted)
-    # The file has no place yet. From the menu, the file browser opens under assets_blender/ and the export
-    # goes on from the place chosen there; a place outside the sources saves nothing.
+    # The file has no place yet. From the menu, the file browser opens in the model sources and the export goes
+    # on from the place chosen there; a place outside them, among the drafts, or a name that is not the game's
+    # saves nothing.
     assert not model_export.has_place()
     assert model_export.model_name(bpy.context) == "crate", "named after its object while the file has no name"
-    assert model_export.suggested_place() == project / "assets_blender" / "_universe" / "crate.blend"
+    assert model_export.suggested_place() == sources / "_universe" / "crate.blend"
+    for refused, reason in ((pathlib.Path(scratch, "elsewhere.blend"), "Choose a folder under"),
+                            (project / "assets_blender" / "props" / "crate.blend", "Choose a folder under"),
+                            (draft, "Choose a folder under"), (kit, "Choose a folder under"),
+                            (source.with_name("Crate.002.blend"), "crate_002.blend")):
+        try:
+            bpy.ops.dyingstar.export_model(filepath=str(refused))
+            raise AssertionError("%s is refused" % refused)
+        except RuntimeError as error:
+            assert reason in str(error), error
+        assert not bpy.data.filepath and not refused.exists(), "nothing was saved"
+    # A model is not exported without its credit: the file is stored at its place, and the export waits for
+    # the artist to say who made it (Properties > Scene > Dying Star Model). The credit is then written beside
+    # the model, in the forms of the project's credit files.
+    model_credit, credit_txt = bpy.context.scene.dyingstar_model, target.with_suffix(".txt")
     try:
-        bpy.ops.dyingstar.export_model(filepath=str(pathlib.Path(scratch, "elsewhere.blend")))
-        raise AssertionError("a place outside assets_blender/ is refused")
+        bpy.ops.dyingstar.export_model(filepath=str(source))
+        raise AssertionError("a model nobody is credited for is not exported")
     except RuntimeError as error:
-        assert "Choose a folder under" in str(error), error
-    assert not bpy.data.filepath and not pathlib.Path(scratch, "elsewhere.blend").exists(), "nothing was saved"
-    assert bpy.ops.dyingstar.export_model(filepath=str(source)) == {"FINISHED"}
+        assert "Say who made the model" in str(error) and "Dying Star Model" in str(error), error
     assert pathlib.Path(bpy.data.filepath) == source and source.is_file(), "stored where the artist chose"
     assert model_export.has_place()
+    assert not target.exists() and not credit_txt.exists(), "nothing went to the game"
+    model_credit.author_pseudo = "tester"
+    try:
+        bpy.ops.dyingstar.export_model()
+        raise AssertionError("half a credit is not one")
+    except RuntimeError as error:
+        assert "none of the credit forms" in str(error), error
+    model_credit.author_discord_id = "123456789012345678"
+    assert model_credit.author == TESTER and model_export.credit_problem(bpy.context.scene, target, project) == ""
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert credit_txt.read_text(encoding="utf-8") == TESTER + "\n", "the credit, beside the model"
+    assert model_export.is_credited(target, project)
+    # The game's credit is the one that counts from then on (the TurnTable's credit window edits it): a later
+    # export never writes over it, and a model the game credits is exported whatever the file says.
+    credit_txt.write_text(TESTER + "\nSketchfab - Rob - https://sketchfab.com/x - CC BY 4.0\n", encoding="utf-8")
+    model_credit.author_kind = "SOURCE"
+    model_credit.author_name, model_credit.author_url = "Rob", "https://sketchfab.com/x"
+    model_credit.author_licence = "CC BY 4.0"
+    assert model_credit.author == "ambientCG - Rob - https://sketchfab.com/x - CC BY 4.0", model_credit.author
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert credit_txt.read_text(encoding="utf-8").count("\n") == 2, "the game's credit is left as it is"
+    model_credit.author_kind, model_credit.author_pseudo, model_credit.author_discord_id = "MEMBER", "", ""
+    assert model_credit.author == "" and bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    # A third-party model names its own licence (a material is CC0 only); several authors, one line each.
+    assert credit.model_problem("Sketchfab - Rob - https://sketchfab.com/x - CC BY 4.0\n" + TESTER) == ""
+    assert "who made the model" in credit.model_problem("  \n")
+    assert "none of the credit forms" in credit.model_problem(TESTER + "\nRob")
+    assert not list(project.rglob("*.blend")), "no .blend in the repository"
     declared = _glb_json(target)
     assert [material["name"] for material in declared["materials"]] == ["mat_metal_tinted"], declared["materials"]
     assert not declared.get("images"), "library materials travel by name: %s" % declared.get("images")
@@ -648,6 +721,23 @@ def main():
     assert model_export.foreign_materials(bpy.context.scene.objects) == ["crate_label"]
     assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
     assert _glb_json(target).get("images"), "a material of the model's own keeps its images"
+    assert {image.get("mimeType") for image in _glb_json(target)["images"]} == {"image/webp"}, "as WebP"
+    # A model wearing both: only its own material's images travel. The library material (its texture is the
+    # artist's preview) goes by name alone, Godot lays the library's own on it.
+    mixed = bmesh.new()
+    mixed.from_mesh(mesh)
+    mixed.faces.new([mixed.verts.new(co) for co in ((0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1))])
+    mixed.to_mesh(mesh)
+    mixed.free()
+    mesh.materials.append(painted)
+    mesh.polygons[0].material_index, mesh.polygons[1].material_index = 0, len(mesh.materials) - 1
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    declared = _glb_json(target)
+    assert sorted(material["name"] for material in declared["materials"]) == ["crate_label", "mat_metal_tinted"], (
+        declared["materials"], [s.material.name for s in crate.material_slots], [p.material_index for p in mesh.polygons])
+    assert [image.get("name") for image in declared["images"]] == ["crate_label"], declared["images"]
+    tinted = next(material for material in declared["materials"] if material["name"] == "mat_metal_tinted")
+    assert "baseColorTexture" not in tinted.get("pbrMetallicRoughness", {}), tinted
     # A library material never published (no material.json in the library) is not there for Godot either. The
     # export publishes it first, as Add to Library does, and the model leaves without images: a texture is
     # never shipped twice. One that cannot be published (a field of its panel empty) stops the export.
@@ -665,20 +755,90 @@ def main():
     assert pathlib.Path(_export.materials_dir, own.name, "material.json").is_file(), "published by the export"
     assert not _glb_json(target).get("images"), "and the model leaves without images"
     assert model_export.foreign_materials(bpy.context.scene.objects) == []
+    # A hidden object (a test terrain, a palette kept in an excluded collection) is not exported: its own material
+    # neither makes the library's images travel with the model nor is published.
+    palette = bpy.data.objects.new("palette", mesh.copy())
+    bpy.context.scene.collection.objects.link(palette)
+    palette.data.materials.clear()
+    _, palette_tree, palette_principled = _material(palette, "palette_paint")
+    palette_tree.links.new(_texture(palette_tree, _image("palette_paint", True)).outputs["Color"],
+                           palette_principled.inputs["Base Color"])
+    palette.hide_set(True)
+    assert palette not in model_export.model_objects(bpy.context) and crate in model_export.model_objects(bpy.context)
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert not _glb_json(target).get("images"), "a hidden object's material ships no image"
+    bpy.data.objects.remove(palette)
+    # A slot no face uses (left over after a material was swapped) is not exported either: same.
+    mesh.polygons[0].material_index = 0
+    crate.data.materials.append(None)
+    crate.active_material_index = len(crate.material_slots) - 1
+    _, spare_tree, spare_principled = _material(crate, "crate_spare")
+    spare_tree.links.new(_texture(spare_tree, _image("crate_spare", True)).outputs["Color"],
+                         spare_principled.inputs["Base Color"])
+    assert model_export.foreign_materials(bpy.context.scene.objects) == []
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert not _glb_json(target).get("images"), "an unused slot's material ships no image"
+    crate.data.materials.pop()
+    # A material made by hand in Godot (a shader the library does not build in Blender) is in the library with its
+    # manifest ("godot": "handmade") beside its .tres: the export neither publishes it again nor ships it as the
+    # model's own, and leaves its manifest as it is.
+    painted = pathlib.Path(_export.materials_dir, "mat_metal_painted_green")
+    painted.mkdir(parents=True, exist_ok=True)
+    (painted / "mat_metal_painted_green.tres").write_text("[gd_resource type=\"ShaderMaterial\" format=3]\n")
+    handmade_manifest = json.dumps({"id": "mat_metal_painted_green", "godot": "handmade"})
+    (painted / "material.json").write_text(handmade_manifest)
+    own.name = "mat_metal_painted_green"
+    assert model_export.unpublished_materials(bpy.context.scene.objects) == [], "in the library: nothing to publish"
+    assert model_export.foreign_materials(bpy.context.scene.objects) == []
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    assert (painted / "material.json").read_text() == handmade_manifest, "its manifest left as it is"
+    assert "mat_metal_painted_green" in [m["name"] for m in _glb_json(target)["materials"]]
+    # Vertex colours are data for Godot's shaders (the painted metal's scratches, dirt, paint layer and light): the
+    # model's colour attribute goes out as COLOR_0, alone, even when nobody marked it active (as in the props'
+    # sources) and whatever the material reads. Otherwise the exporter wrote a white COLOR_0 and the mask as COLOR_1.
+    colours = mesh.color_attributes.new("Color", "FLOAT_COLOR", "CORNER")
+    for item in colours.data:
+        item.color = (0.25, 0.0, 0.0, 0.0)
+    mesh.color_attributes.active_color_name = ""
+    assert not mesh.color_attributes.active_color_name, "the case of the sources: no active attribute"
+    assert bpy.ops.dyingstar.export_model() == {"FINISHED"}
+    attributes = _glb_json(target)["meshes"][0]["primitives"][0]["attributes"]
+    assert "COLOR_0" in attributes and "COLOR_1" not in attributes, "the mask is COLOR_0, alone: %s" % attributes
+    assert mesh.color_attributes.active_color_name == "Color", "made active for the export"
+    # A material made by hand in Godot (godot: handmade: a shader, triplanar mapping...) is only previewed in
+    # Blender: publishing it from here is refused, its manifest left alone, and Godot keeps the real one.
+    import dyingstar_material_library.exporter as material_exporter  # noqa: E402
+    handmade = pathlib.Path(_export.materials_dir, "mat_metal_handmade")
+    handmade.mkdir(parents=True, exist_ok=True)
+    (handmade / "material.json").write_text(json.dumps({"id": "mat_metal_handmade", "godot": "handmade"}))
+    try:
+        material_exporter.export("mat_metal_handmade", {}, {"albedo_color": (0.5, 0.5, 0.5)},
+                                 pathlib.Path(_export.materials_dir))
+        raise AssertionError("a material made in Godot is never published from Blender")
+    except material_exporter.ExportError as error:
+        assert "made in Godot" in str(error), error
+    assert json.loads((handmade / "material.json").read_text())["godot"] == "handmade", "its manifest is left alone"
 
-    # 14a. The folder offered is guessed from the project's own files: a model of that name is where it is, a
-    # new one goes with the models and sources of its category prefix; nothing to go by, the last folder chosen.
-    tree = pathlib.Path(scratch, "tree")
-    for relative in ("assets/_universe/vehicles/ground/truck_flatbed.glb", "assets/_universe/vehicles/ground/truck_cab.glb",
-                     "assets_blender/_universe/vehicles/ground/truck_cab.blend", "assets/_wip/truck_test.glb",
-                     "assets/_universe/props/containers/container_lg.glb"):
-        (tree / relative).parent.mkdir(parents=True, exist_ok=True)
-        (tree / relative).write_bytes(b"")
-    ground = tree / "assets_blender" / "_universe" / "vehicles" / "ground"
-    assert model_export.folder_for("truck_tanker", tree) == ground, model_export.folder_for("truck_tanker", tree)
-    assert model_export.folder_for("truck_test", tree) == tree / "assets_blender" / "_wip", "a model already there"
-    assert model_export.folder_for("container_sm", tree) == tree / "assets_blender" / "_universe" / "props" / "containers"
-    assert model_export.folder_for("cube", tree) is None and model_export.folder_for("ship_a", tree) is None
+    # 14a. The folder offered is guessed from the game's models and their sources: a model of that name is where
+    # it is, a new one goes with the models and sources of its category prefix; nothing to go by, the last folder
+    # chosen. The drafts tell nothing: _wip/ is not where a model belongs.
+    tree, drawers = pathlib.Path(scratch, "tree"), pathlib.Path(scratch, "tree_sources")
+    for top, relative in ((tree, "assets/_universe/vehicles/ground/truck_flatbed.glb"),
+                          (tree, "assets/_universe/vehicles/ground/truck_cab.glb"),
+                          (drawers, "_universe/vehicles/ground/truck_cab.blend"),
+                          (drawers, "_universe/structures/buildings/silo_a.blend"),
+                          (drawers, "_wip/trucks/truck_test.blend"), (drawers, "_wip/trucks/truck_idea.blend"),
+                          (drawers, "_wip/trucks/truck_other.blend"),
+                          (tree, "assets/_universe/props/containers/container_lg.glb")):
+        (top / relative).parent.mkdir(parents=True, exist_ok=True)
+        (top / relative).write_bytes(b"")
+    ground = drawers / "_universe" / "vehicles" / "ground"
+    assert model_export.folder_for("truck_tanker", tree, drawers) == ground, "with the trucks, not with the drafts"
+    assert model_export.folder_for("truck_test", tree, drawers) == ground, "a draft of that name places nothing"
+    assert model_export.folder_for("truck_cab", tree, drawers) == ground, "a model already there"
+    assert model_export.folder_for("silo_b", tree, drawers) == drawers / "_universe" / "structures" / "buildings"
+    assert model_export.folder_for("container_sm", tree, drawers) == drawers / "_universe" / "props" / "containers"
+    assert model_export.folder_for("cube", tree, drawers) is None and model_export.folder_for("ship_a", tree, drawers) is None
     assert model_export._last_folder == source.parent, "the next model nothing places is offered beside this one"
 
     # 15. Open in the TurnTable leaves a request for the Godot editor, and starts one when nobody took it.

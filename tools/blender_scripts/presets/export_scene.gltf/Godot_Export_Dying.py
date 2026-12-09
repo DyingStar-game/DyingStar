@@ -40,7 +40,11 @@ op.export_tangents = False
 op.export_materials = 'EXPORT'
 op.export_unused_images = False
 op.export_unused_textures = False
-op.export_vertex_color = 'MATERIAL'
+# The active colour attribute goes out as COLOR_0: in this project vertex colours are data for Godot's shaders
+# (painted_metal_smart.gdshader reads scratches, dirt, paint layer and light from COLOR_0). 'MATERIAL' (Blender
+# 5.1) wrote a white COLOR_0 and the mask as COLOR_1, unread, even when the artist's material read it through a
+# node group: the painted props came out bare and dirty. Export for Dying Star makes a lone attribute active.
+op.export_vertex_color = 'ACTIVE'
 op.export_vertex_color_name = 'Color'
 op.export_all_vertex_colors = True
 op.export_active_vertex_color_when_no_material = True
