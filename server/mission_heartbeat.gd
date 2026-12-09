@@ -623,8 +623,10 @@ func _note_sent(size: int, updated: int) -> void:
 		_last_reported = size
 		print("[MissionHeartbeat] player-states OK (%d)" % size)
 	if updated >= 0 and updated != size:
-		push_warning("[MissionHeartbeat] player-states accepted %d of %d — those players are missing "
-				+ "from their mission zones" % [updated, size])
+		# The whole text in brackets: `%` binds tighter than `+`, and formatted the second half alone, which
+		# has no placeholder -- an error in place of the warning.
+		push_warning(("[MissionHeartbeat] player-states accepted %d of %d — those players are missing "
+				+ "from their mission zones") % [updated, size])
 
 
 ## The service's `updated` count, or -1 when the answer does not carry a readable one.

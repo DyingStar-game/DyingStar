@@ -328,3 +328,11 @@ func test_two_places_with_unreadable_coordinates_do_not_move() -> void:
 	assert_true(MISSION_HEARTBEAT.place_moved(before,
 			{"system": "t", "scene": "s", "x": 9.0, "y": 9.0, "z": 9.0}),
 			"but a real coordinate after an unreadable one IS a move")
+
+
+## The service took fewer states than sent: a warning that says how many, not a format error (`%` bound to
+## the second half of the text alone).
+func test_a_short_answer_is_said_with_its_counts() -> void:
+	var heartbeat: Node = autofree(MISSION_HEARTBEAT.new())
+	heartbeat._note_sent(3, 2)
+	assert_eq(heartbeat._last_reported, 3)
