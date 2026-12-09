@@ -681,6 +681,9 @@ var _grade_tiles_by_fid: Dictionary = {}
 ## handled exactly like a starved one: its chunks are provisional, and they
 ## are rebuilt by PlanetTerrain when the profile is born.
 var _grade_pending: Dictionary = {}
+## Raised while join_grade_jobs waits: the profiles being computed stop reading the terrain (their sampler
+## answers 0 at once) and end in a moment, their result thrown away.
+var _grade_stop: bool = false
 ## The baked profiles (grade_profiles.pack next to the modifier pack, written
 ## by tools/bake_grade_profiles.tscn): feature_id → {hash, profile}, only when
 ## the file's key matches this planet — see grade_bake_key(). Loaded once.
@@ -1600,7 +1603,6 @@ func _ensure_modifier_pack():
 		return _modifier_pack
 	_modifier_pack_mutex.lock()
 	if not _modifier_pack_tried:
-		_modifier_pack_tried = true
 		if use_modifier_pack and chunk_heightmaps_dir != "":
 			var pack = remote_modifiers
 			var path := ""
@@ -1646,6 +1648,10 @@ func _ensure_modifier_pack():
 							+ "export_roads.py / export_biomes.py (they relink the pack).")
 				print("[PlanetData] terrainmodifier.pack opened: %s (levels %s)"
 						% [path, str(pack.get_levels())])
+		# Last, the pack already in place: the test above the lock is read without it, and a thread that
+		# found this true before the pack was set took null for "this planet has none" -- a chunk built
+		# without its roads, craters and caves.
+		_modifier_pack_tried = true
 	_modifier_pack_mutex.unlock()
 	return _modifier_pack
 
@@ -3721,6 +3727,26 @@ func warm_grade_profiles() -> void:
 	_ensure_grade_profiles()
 
 
+## Wait for the profiles being computed and the line bake being read, before the planet goes
+## (PlanetTerrain._join_worker_tasks). They run on this object: left running while it is freed, they read
+## freed memory, and nothing ever waited for them. A profile is seconds of terrain reading: it is cut short
+## (_grade_stop), thrown away, and its line set aside again as starved -- profiled anew if a terrain comes
+## back to this planet.
+func join_grade_jobs() -> void:
+	if _bake_read_task >= 0:
+		PerfTasks.wait(_bake_read_task, "planet_data")
+		_bake_read_task = -1
+	if _grade_pending.is_empty():
+		return
+	_grade_stop = true
+	for fid: int in _grade_pending.keys():
+		var entry: Dictionary = _grade_pending[fid]
+		PerfTasks.wait(int(entry["task_id"]), "planet_data")
+		_grade_starved.append({"road": entry["road"], "tiles": entry["tiles"]})
+	_grade_pending.clear()
+	_grade_stop = false
+
+
 func clear_grade_profiles() -> void:
 	# A task in flight cannot be cancelled: let it finish, then forget it.
 	for fid: int in _grade_pending.keys():
@@ -4101,7 +4127,9 @@ func _grade_submit(road: Dictionary, tiles: Dictionary) -> void:
 	var task_id := PerfTasks.add_task("terrain:grade",
 		func():
 			var t0 := Time.get_ticks_msec()
-			result_ref[0] = GradeProfile.compute(road, grade_height_sampler())
+			var sampler := grade_height_sampler()
+			result_ref[0] = GradeProfile.compute(road, func(dir: Vector3) -> float:
+				return 0.0 if _grade_stop else float(sampler.call(dir)))
 			result_ref[1] = Time.get_ticks_msec() - t0,
 		false, "grade profile %s fid %d" % [planet_name, fid])
 	_grade_pending[fid] = {"task_id": task_id, "result_ref": result_ref,
