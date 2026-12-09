@@ -37,10 +37,7 @@ static func _refresh(tree: SceneTree) -> void:
 	var wanted: Dictionary = {}  # mission id -> {"depot", "good", "kg", "name", "ids"}
 	var checked: Dictionary = {}  # mission ids known, held or not, for the release
 	var seen: Dictionary = {}
-	for player: Node in tree.get_nodes_in_group("player"):
-		if bool(player.get("is_npc")) or str(player.get("client_uuid")) == "":
-			continue
-		var player_id := str(player.get("client_uuid"))
+	for player_id: String in _live_player_ids(tree):
 		var result: Dictionary = await MissionHeartbeat.mission_internal(HTTPClient.METHOD_GET,
 				"/players/%s/missions?limit=100" % player_id.uri_encode(), null)
 		for row: Dictionary in ServiceTypes.mission_rows(result.get("data")):
@@ -61,6 +58,18 @@ static func _refresh(tree: SceneTree) -> void:
 	var on_way := on_their_way(wanted, checked)
 	for depot: Node in live_depots(tree):
 		apply(depot, wanted, checked, on_way)
+
+
+## The uuids of the human players on this server, read before any await: _refresh waits on the mission
+## service for each of them, a player who quits meanwhile is freed, and a Node kept across that await is
+## then a dangling pointer -- release templates do not check it, the server crashed (preprod 2026-12-09).
+static func _live_player_ids(tree: SceneTree) -> Array[String]:
+	var out: Array[String] = []
+	for player: Node in tree.get_nodes_in_group("player"):
+		var player_id := str(player.get("client_uuid"))
+		if not bool(player.get("is_npc")) and player_id != "":
+			out.append(player_id)
+	return out
 
 
 ## The metal (kg) each mission of [param wanted] already has on its way: the crates taken off a shelf for it

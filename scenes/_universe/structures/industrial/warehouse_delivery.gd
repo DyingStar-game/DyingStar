@@ -108,8 +108,8 @@ static func on_stored(crate: Node, shelf: Node, player: Node = null) -> void:
 	var delivered := await _deliver(crate, shelf, depot_uuid, depositor)
 	if is_instance_valid(crate):
 		crate.remove_meta(DELIVERING_META)
-	if not delivered:
-		return
+	if not delivered or not is_instance_valid(shelf):
+		return  # the shelf may have streamed out while the services answered
 	var owner: Dictionary = await WarehouseOwner.owner_of(shelf.get_parent())
 	if not is_instance_valid(crate):
 		return

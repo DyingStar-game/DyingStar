@@ -148,6 +148,8 @@ static func reconcile(depot: Node) -> void:
 			_take(crates, taken, good, depot.name)
 		elif not fills.is_empty():
 			await _add(depot, good, fills)
+			if not is_instance_valid(depot):
+				return  # streamed out while the owner was read: the next good would read a freed node
 	if is_instance_valid(depot):
 		_reported[depot.get_instance_id()] = true
 		_said.erase(depot.get_instance_id())  # reconciled: a later reason is said again
