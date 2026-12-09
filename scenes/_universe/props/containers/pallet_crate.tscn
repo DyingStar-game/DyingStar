@@ -43,3 +43,4 @@ shape = SubResource("BoxShape3D_crate")
 
 [node name="CharpyBody" type="Node" parent="."]
 script = ExtResource("charpy_body")
+repair_kind = &"pallet"

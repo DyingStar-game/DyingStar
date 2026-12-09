@@ -28,3 +28,4 @@ shape = SubResource("BoxShape3D_oaklb")
 
 [node name="CharpyBody" type="Node" parent="."]
 script = ExtResource("charpy_body")
+repair_kind = &"container"

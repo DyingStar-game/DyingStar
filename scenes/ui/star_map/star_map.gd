@@ -3584,28 +3584,36 @@ func _focus_local_place(body: int, at: Vector3, altitude_m: float) -> bool:
 	return true
 
 
-## Frame the chart on the machine [param machine_id] (MachineBreakdown.machine_id, a repair mission's
-## `machineId`), when it is loaded around the player: the mission only knows its village, and "the
-## lift of M0001" is one of several. False when the machine is not loaded here -- the caller then
-## shows the village's point instead.
+## Frame the chart on the machine [param machine_id] (a repair mission's `machineId`: a broken machine's
+## MachineBreakdown.machine_id, or the uuid of a damaged object ARES Infra wants repaired), when it is loaded
+## around the player: the mission only knows its village, and "the lift of M0001" is one of several. False
+## when the machine is not loaded here -- the caller then shows the village's point instead.
 func focus_machine(machine_id: String) -> bool:
 	if machine_id == "" or not is_instance_valid(_camera) or not is_inside_tree():
 		return false
+	var machine_host := _machine_host(machine_id)
+	var planet: Planet = SurfaceProbe.planet_of(machine_host) if machine_host != null else null
+	if planet == null:
+		return false
+	for body: int in _bodies.size():
+		var key := str(_bodies[body]["key"])
+		if _live_planet(key) != planet:
+			continue
+		return _focus_local_place(body, planet.local_dir_of(machine_host.global_position), MACHINE_FOCUS_ALTITUDE_M)
+	return false
+
+
+## The loaded body a repair mission's `machineId` names: a machine's host, else a damageable body of that uuid;
+## null when neither is loaded here.
+func _machine_host(machine_id: String) -> Node3D:
 	for node: Node in get_tree().get_nodes_in_group(MachineBreakdown.GROUP):
 		var breakdown := node as MachineBreakdown
-		if breakdown == null or breakdown.machine_id() != machine_id:
-			continue
-		var machine_host: Node3D = breakdown.host()
-		var planet: Planet = SurfaceProbe.planet_of(machine_host) if machine_host != null else null
-		if planet == null:
-			return false
-		for body: int in _bodies.size():
-			var key := str(_bodies[body]["key"])
-			if _live_planet(key) != planet:
-				continue
-			return _focus_local_place(body, planet.local_dir_of(machine_host.global_position), MACHINE_FOCUS_ALTITUDE_M)
-		return false
-	return false
+		if breakdown != null and breakdown.machine_id() == machine_id:
+			return breakdown.host()
+	for target: Node3D in CharpyBody.all_in(get_tree()):
+		if CharpyBody.uuid_of(target) == machine_id:
+			return target
+	return null
 
 
 ## Show a mission's place: the first of [param targets] (MissionLocate.targets, the step under way's

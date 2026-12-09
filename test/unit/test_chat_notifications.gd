@@ -123,3 +123,27 @@ func test_a_body_without_a_title_prints_no_leading_dash() -> void:
 func test_title_and_body_are_joined() -> void:
 	var text: String = CHAT_NETWORK.notification_text({"type": "x", "title": "Alice", "body": "Hi"})
 	assert_true(text.contains("Alice") and text.contains("Hi"), "both parts: %s" % text)
+
+# ── ARES Infra (universe simulator, ADR 0022) ────────────────────────────────
+
+func test_a_fine_says_how_much_and_where() -> void:
+	var text: String = CHAT_NETWORK.notification_text(envelope("infra.fine",
+			{"amount": 2550, "unpaid": 0, "standing": 0, "currency": "credits", "village": "M0001", "kind": "crate"}))
+	assert_string_contains(text, "2550")
+	assert_string_contains(text, "M0001")
+	assert_false(text.contains("%"), "every blank filled: %s" % text)
+
+
+func test_an_unpaid_fine_says_what_it_cost_in_standing() -> void:
+	var text: String = CHAT_NETWORK.notification_text(envelope("infra.fine",
+			{"amount": 300, "unpaid": 1200, "standing": 12, "currency": "credits", "village": "M0001"}))
+	assert_string_contains(text, "300")
+	assert_string_contains(text, "1200")
+	assert_string_contains(text, "12")
+
+
+func test_a_compensation_says_what_the_trip_was_paid() -> void:
+	var text: String = CHAT_NETWORK.notification_text(envelope("infra.compensation",
+			{"amount": 1275, "currency": "credits", "village": "M0001"}))
+	assert_string_contains(text, "1275")
+	assert_string_contains(text, "M0001")

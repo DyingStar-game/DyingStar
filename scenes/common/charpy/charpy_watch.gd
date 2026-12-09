@@ -237,7 +237,7 @@ func _deliver(impact: Dictionary, body: Node3D, energy: float, share: float, aud
 	var out := {"energy_j": energy, "share_j": share, "audible": audible, "closing_ms": impact.closing_ms,
 			"point": impact.point, "normal": normal if seen == body else -normal,
 			"shape": int((impact.shapes.get(body.get_instance_id(), [0.0, -1]) as Array)[1]),
-			"other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t,
+			"body": body, "other": other, "kind": _kind_of(other), "bodies": bodies, "measured": impact.measured, "t": impact.t,
 			"patch": patch_of(impact.points, normal), "slide": _slide(impact, body, normal),
 			"crush": impact.get("crush", false)}
 	if OS.is_debug_build():

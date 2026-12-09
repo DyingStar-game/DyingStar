@@ -48,6 +48,7 @@ distance_fade_length = 20.0
 
 [node name="CharpyBody" type="Node" parent="."]
 script = ExtResource("charpy_body")
+repair_kind = &"container"
 crush_force_n = 250000.0
 max_dent_m = 0.3
 zone_energy_j = 400000.0

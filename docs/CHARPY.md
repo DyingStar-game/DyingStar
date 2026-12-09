@@ -49,7 +49,31 @@ the windward side out; one crossing of a dust wall's thick part takes about a th
 **VehicleFailures** decides discrete states from zone health: stuck doors, dead headlights, cracked then broken
 glass, torn-off wheels (a `loose_wheel` prop), parts knocked out of their bays with their hatch, smoke, a wreck
 that no longer starts. **VehicleRepair** and the repair wrench mend a zone up to 80 % and flatten its dents; the
-paint keeps its scars. A wheel put down on its hub is bolted back on.
+paint keeps its scars. A wheel put down on its hub is bolted back on. The wrench mends a damageable prop too
+(its one zone), and its readout says how many of a vehicle's parts are still to repair.
+
+## Repair missions (ARES Infra)
+
+The universe simulator turns real damage into missions (services `docs/adr/0022-infra-repairs.md`):
+
+1. **Report.** A body whose worst zone falls under 60 % (`CharpyHealth`: a vehicle's wheels and doors left out) is
+   noted by the game server at the blow (`InfraDamages.on_impact`) with the player who caused it (`CharpyBlame`:
+   the driver of the damaged vehicle, else the driver of what hit it, else whoever set what hit it moving in the
+   last 15 s). It is sent to the simulator within 5 s, then listed again every minute (`MissionHeartbeat`,
+   `PUT /api/internal/damages`). A sleeping prop keeps its report: only a repair, a deletion or a long silence
+   closes it.
+2. **Mission.** The simulator offers it from the nearest village, paid by ARES (`manual` objective, `machineId` =
+   the object's uuid, so the star map's "Locate" frames it). A vehicle is offered only once nobody has driven it
+   for 10 minutes.
+3. **Repair.** The wrench brings the body back to 80 %. If the repairer holds the mission, its objective is
+   confirmed (`RepairMission.confirm`) and the mission service pays. If another player holds it, the mission is
+   cancelled and that player is paid a compensation for the trip; the repairer is not paid.
+4. **Fine.** The culprit pays what ARES actually paid (the reward or the compensation): what their wallet lacks
+   lowers their standing. No culprit (weather, an admin's hammer): no fine.
+
+A prop names itself in the missions by its `CharpyBody.repair_kind` (crate, pallet, container, pallet_transporter,
+lamppost; `test_infra_damages` fails on a damageable prop scene without one). Parts to bring are for later: the
+detachable parts left out of the health are the room kept for them.
 
 ## Admin and debug tools
 

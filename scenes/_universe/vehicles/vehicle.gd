@@ -1932,6 +1932,7 @@ func _spill_cargo(body: Node) -> void:
 	if not _locked_cargo.has(body):
 		return  # spilled already: taking a load frees what lay on it, and a rollover goes through them all
 	release_cargo(body)  # remove from the load + stop ignoring it
+	CharpyBlame.note(body, pilot_uuid)  # what the spilled load breaks is the driver's (ARES Infra's fines)
 	_release_to_world(body)
 
 
@@ -4235,8 +4236,11 @@ func client_channel_data_update(data: Dictionary) -> void:
 	# Below the return on purpose: a networked server must not take its own echo back (it would
 	# roll the odometer back to what it sent a moment ago), while the persistence restore at boot
 	# still arrives here — it runs before the uuid is set, so _is_networked() is still false.
+	var before: Dictionary = CharpyRepairSound.snapshot(damage) if data.has(VehicleDamage.KEY) else {}
 	for part in _net_parts():
 		part.read(data)
+	if not before.is_empty():
+		CharpyRepairSound.play_if_struck(self, before, damage)
 	if data.has(VehicleSpawnedBy.KEY):
 		_update_owner_plate()
 	for shot: Vector2i in shocks.take_heard():

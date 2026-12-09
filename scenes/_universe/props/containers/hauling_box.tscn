@@ -99,3 +99,4 @@ script = ExtResource("plate_1")
 
 [node name="CharpyBody" type="Node" parent="."]
 script = ExtResource("charpy_body")
+repair_kind = &"crate"
