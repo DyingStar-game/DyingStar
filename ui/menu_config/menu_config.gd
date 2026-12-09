@@ -80,6 +80,8 @@ const ACTION_GROUPS : Dictionary = {
 		"toggle_torch_uv": "%%ACT_TOGGLE_TORCH_UV",
 		"emote_wheel": "%%ACT_EMOTE_WHEEL",
 		"toggle_tool": "%%ACT_TOGGLE_TOOL",
+		"repair_tool": "%%ACT_REPAIR_TOOL",
+		"drop_tool": "%%ACT_DROP_TOOL",
 		"aim": "%%ACT_AIM",
 		"perforate": "%%ACT_PERFORATE",
 		"carry_rotate_cw": "%%ACT_CARRY_ROTATE_CW",
@@ -149,6 +151,7 @@ const ACTION_GROUPS : Dictionary = {
 		"god_mode": "%%ACT_GOD_MODE",
 		"god_mode_land": "%%ACT_GOD_MODE_LAND",
 		"zapette": "%%ACT_ZAPETTE",
+		"charpy_hammer": "%%ACT_CHARPY_HAMMER",
 		"%%KM_SECTION_LEVEL_DESIGN": {
 			"ld_teleport": "%%ACT_LD_TELEPORT",
 			"ld_wheel": "%%ACT_LD_WHEEL",

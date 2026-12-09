@@ -1,18 +1,17 @@
 extends GutTest
 ## The mining tool: nobody starts with one; an ARES Mining machine hands it out (one per player), taken
-## into the kit with `action`, put down with `action`.
+## into the kit with `action`, put down with `drop_tool`.
 
 const TOOL_ITEMS := "res://scenes/_universe/props/tools/dispenser_items/"
 const SCENE := "res://scenes/_universe/structures/dispenser/tool_dispenser.tscn"
 
 
 func test_the_prompt_for_the_tool() -> void:
-	assert_eq(PlayerServer.tool_prompt(true, true, true, true, false, false), "take", "a tool in reach: take it")
-	assert_eq(PlayerServer.tool_prompt(true, true, true, true, true, true), "tool_owned", "one already: refused")
-	assert_eq(PlayerServer.tool_prompt(true, true, true, false, false, false), "", "crouched: nothing")
-	assert_eq(PlayerServer.tool_prompt(false, false, false, true, true, true), "drop_tool", "out, nothing aimed: put it down")
-	assert_eq(PlayerServer.tool_prompt(false, false, false, true, true, false), "", "put away: nothing to put down")
-	assert_eq(PlayerServer.tool_prompt(false, true, true, true, true, true), "", "a crate aimed: the crate's prompt")
+	assert_eq(PlayerServer.tool_prompt(true, true, true, false), "take", "a tool in reach: take it")
+	assert_eq(PlayerServer.tool_prompt(true, true, true, true), "tool_owned", "one already: refused")
+	assert_eq(PlayerServer.tool_prompt(true, true, false, false), "", "crouched: nothing")
+	assert_eq(PlayerServer.tool_prompt(false, true, true, true), "", "no tool aimed: no prompt (G puts one down)")
+	assert_true(InputMap.has_action(&"drop_tool"), "its own key, in the controls")
 
 
 func test_the_tool_on_the_ground_is_a_networked_prop() -> void:

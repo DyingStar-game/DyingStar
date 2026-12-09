@@ -8,6 +8,7 @@
 [ext_resource type="Resource" uid="uid://bbd8gcogr6hfd" path="res://scenes/common/prop_landing.tres" id="sfx_landing"]
 [ext_resource type="AudioStream" uid="uid://dc3vhkdoy0k5j" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="sfx_pick"]
 [ext_resource type="Resource" path="res://scenes/common/dormancy/crate.tres" id="dormancy_kind"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_t7ntl"]
 size = Vector3(0.8018728, 0.95316833, 1.1382587)
@@ -47,3 +48,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.47012952, 0)
 shape = SubResource("BoxShape3D_t7ntl")
 
 [editable path="crate_container"]
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")

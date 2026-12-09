@@ -17,7 +17,9 @@
 			"frequency": 3.0,
 			"properties": [
 				"scenename",
-				"content"
+				"content",
+				"damage",
+				"impacts"
 			]
 		}
 	]

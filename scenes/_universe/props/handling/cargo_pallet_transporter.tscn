@@ -4,6 +4,7 @@
 [ext_resource type="Script" path="res://scenes/globals/generic_prop.gd" id="2_prop"]
 [ext_resource type="PackedScene" uid="uid://dx7d1bx2u5p3e" path="res://assets/_universe/props/handling/cargo_pallet_transporter.glb" id="3_model"]
 [ext_resource type="Resource" path="res://scenes/common/prop_landing.tres" id="6_landing"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="PhysicsMaterial" id="PhysicsMaterial_wheels"]
 friction = 0.3
@@ -64,3 +65,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.97, -0.793)
 shape = SubResource("BoxShape3D_handle")
 
 [editable path="Model"]
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")

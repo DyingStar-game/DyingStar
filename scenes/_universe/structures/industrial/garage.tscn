@@ -201,15 +201,19 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -3.8, 7.899950982233173, -36.
 
 [node name="ItemDispenser" parent="." unique_id=875294262 instance=ExtResource("disp_scene")]
 transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -14.28729467483291)
+extra_catalogue_dir = "res://scenes/_universe/props/garage_items/"
 
 [node name="ItemDispenser2" parent="." unique_id=1089814030 instance=ExtResource("disp_scene")]
 transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -25.31689751360224)
+extra_catalogue_dir = "res://scenes/_universe/props/garage_items/"
 
 [node name="ItemDispenser3" parent="." unique_id=1631768257 instance=ExtResource("disp_scene")]
 transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -31.5335827499995)
+extra_catalogue_dir = "res://scenes/_universe/props/garage_items/"
 
 [node name="ItemDispenser4" parent="." unique_id=447734562 instance=ExtResource("disp_scene")]
 transform = Transform3D(6.123032e-17, 0, 1, 0, 1, 0, -1, 0, 6.123032e-17, -15.030244222750913, 0.01096325825641919, -37.58315279186995)
+extra_catalogue_dir = "res://scenes/_universe/props/garage_items/"
 
 [node name="MapMarker" type="Node3D" parent="." unique_id=315086025]
 script = ExtResource("mm_script")

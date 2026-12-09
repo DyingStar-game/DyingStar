@@ -7,6 +7,7 @@
 [ext_resource type="Resource" path="res://scenes/common/metal_box_landing.tres" id="sfx_landing"]
 [ext_resource type="AudioStream" uid="uid://dxmlv4wa1gkx7" path="res://assets/_universe/audio/sfx/props/metal-box-pick-up.mp3" id="sfx_pick"]
 [ext_resource type="Resource" path="res://scenes/common/dormancy/crate.tres" id="dormancy_kind"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_urcx6"]
 size = Vector3(0.3953384826854745, 0.4112716205195284, 0.4039184679659229)
@@ -95,3 +96,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.063, 0.1925)
 cast_shadow = 0
 visibility_range_end = 4.0
 script = ExtResource("plate_1")
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")

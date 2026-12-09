@@ -1,0 +1,64 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" uid="uid://cgcsstx5wc1a5" path="res://scenes/_universe/props/tools/tool_prop.gd" id="1_tool"]
+[ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="3_propsync"]
+[ext_resource type="Resource" uid="uid://bbd8gcogr6hfd" path="res://scenes/common/prop_landing.tres" id="4_landing"]
+[ext_resource type="AudioStream" uid="uid://dc3vhkdoy0k5j" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="5_pick"]
+[ext_resource type="Material" uid="uid://uwdsv4o1gqj2" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_railing.material" id="6_metal"]
+
+[sub_resource type="BoxMesh" id="BoxMesh_handle"]
+material = ExtResource("6_metal")
+size = Vector3(0.3, 0.035, 0.015)
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+material = ExtResource("6_metal")
+size = Vector3(0.07, 0.08, 0.02)
+
+[sub_resource type="BoxMesh" id="BoxMesh_jaw"]
+material = ExtResource("6_metal")
+size = Vector3(0.03, 0.035, 0.02)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_wrench"]
+size = Vector3(0.4, 0.08, 0.03)
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_wrench_aim"]
+radius = 0.3
+
+[node name="RepairToolProp" type="RigidBody3D"]
+collision_layer = 8
+collision_mask = 13
+mass = 1.2
+script = ExtResource("1_tool")
+kind = "repair"
+id_type = "TOOL"
+id_short_display = true
+sfx_pick_up = ExtResource("5_pick")
+sfx_landing = ExtResource("4_landing")
+
+[node name="Handle" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.05, 0, 0)
+mesh = SubResource("BoxMesh_handle")
+
+[node name="Head" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.13, 0, 0)
+mesh = SubResource("BoxMesh_head")
+
+[node name="Jaw" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.18, 0.0225, 0)
+mesh = SubResource("BoxMesh_jaw")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("BoxShape3D_wrench")
+
+[node name="PropSync" type="Node" parent="."]
+script = ExtResource("3_propsync")
+type_name = "tool"
+enable_carry = true
+
+[node name="Area3D" type="Area3D" parent="."]
+collision_layer = 32
+monitoring = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Area3D"]
+shape = SubResource("SphereShape3D_wrench_aim")

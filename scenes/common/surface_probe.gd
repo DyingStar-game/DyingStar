@@ -324,6 +324,30 @@ static func family_of_material(mat: Material) -> StringName:
 	return _family_from_id(mat.resource_path.get_file().get_basename())
 
 
+## The family most of an object is made of: every surface of every mesh under [param root], weighted by the
+## size of its mesh's bounds (a truck is its metal body more than its glass). Empty when none says its
+## family. A body hit is heard by this (CharpyImpactSounds); the answer is fixed, so callers keep it.
+static func dominant_family(root: Node) -> StringName:
+	var weight: Dictionary = {}  # family -> summed size
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_node := node as MeshInstance3D
+		if mesh_node.mesh == null:
+			continue
+		var size := mesh_node.get_aabb().size.length()
+		for s in mesh_node.mesh.get_surface_count():
+			var mat: Material = mesh_node.material_override
+			if mat == null:
+				mat = mesh_node.get_active_material(s)
+			var family := family_of_material(mat)
+			if family != &"":
+				weight[family] = float(weight.get(family, 0.0)) + size
+	var best: StringName = &""
+	for family: StringName in weight:
+		if best == &"" or float(weight[family]) > float(weight[best]):
+			best = family
+	return best
+
+
 ## Pull the family out of a `mat_<family>_<name>` id. Empty when the string is not one.
 static func _family_from_id(id: String) -> StringName:
 	if not id.begins_with(MATERIAL_ID_PREFIX):

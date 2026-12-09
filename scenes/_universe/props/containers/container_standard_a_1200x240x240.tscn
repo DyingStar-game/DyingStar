@@ -4,6 +4,7 @@
 [ext_resource type="PackedScene" uid="uid://bk68xyhicvhwh" path="res://assets/_universe/props/containers/container_standard_1220x260x260_a_rework.glb" id="5_pbj6n"]
 [ext_resource type="Texture2D" uid="uid://dch5uq2s5ejv6" path="res://assets/textures/decals/ares_logo/ares_logo_decal_crop.png" id="ares_logo"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_eljka"]
 size = Vector3(12.2, 2.6, 2.6)
@@ -56,3 +57,9 @@ distance_fade_begin = 180.0
 distance_fade_length = 20.0
 
 [editable path="container_standard_1220x260x260_a_rework"]
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")
+crush_force_n = 250000.0
+max_dent_m = 0.3
+zone_energy_j = 400000.0

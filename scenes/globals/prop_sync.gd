@@ -15,6 +15,9 @@ extends Node
 
 signal hs_server_prop_update
 signal hs_server_prop_delete
+## The replicated properties received for the host (a client's update, or the server's restore from the
+## database at boot), for the components that keep a part of its state (CharpyBody).
+signal data_received(data: Dictionary)
 
 ## Networked type key (was `type_name` on each body). Set per-prop on this node in the scene.
 @export var type_name: String = "generic_prop"
@@ -449,6 +452,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 		terrain_settled = data["terrain_settled"]
 	if body != null and body.has_method("apply_prop_data"):
 		body.apply_prop_data(data)
+	data_received.emit(data)
 
 ## Client, smooth_transform: record the replicated LOCAL pose as the interpolation target (the same
 ## _ride_local_* fields apply_client_transform fills, so a later ride_pin still has the right pose).

@@ -18,6 +18,10 @@ const BUTTON_FONT: int = 34
 const ROW_FONT: int = 26
 const STATUS_FONT: int = 24
 const ROW_PX: int = 84
+## The least a row shrinks to (px) so that every item and DISPENSE fit the screen; past that the list scrolls.
+const ROW_MIN_PX: int = 56
+## Gap (px) between two rows.
+const ROW_GAP_PX: int = 8
 ## Height (px) of the subsidiary's logo in the header.
 const LOGO_PX: float = 56.0
 const ICON_PX: int = 72
@@ -31,6 +35,8 @@ const ANSWER_WAIT_S: float = 2.0
 const REFUSAL_SHOWN_S: float = 3.0
 
 var _rows: VBoxContainer
+## The rows' frame: what is left of the screen between the header and DISPENSE, scrolling past ROW_MIN_PX.
+var _list: ScrollContainer
 var _group := ButtonGroup.new()
 var _status: Label
 var _dispense: Button
@@ -77,7 +83,7 @@ func _process(_delta: float) -> void:
 		if left <= 0.0:
 			_delivery_end_ms = 0
 			_ring.visible = false
-			_rows.visible = true
+			_list.visible = true
 	if _waiting and now > _waiting_until_ms:
 		_waiting = false  # no news: refused, the button comes back
 		_show_status()
@@ -111,7 +117,7 @@ func start_delivery(left_s: float, total_s: float) -> void:
 	_delivery_end_ms = Time.get_ticks_msec() + int(left_s * 1000.0)
 	_waiting = true
 	_waiting_until_ms = _delivery_end_ms + int(ANSWER_WAIT_S * 1000.0)
-	_rows.visible = false
+	_list.visible = false
 	_ring.visible = true
 	_ring.show_left(left_s, total_s)
 	_show_status()
@@ -120,12 +126,14 @@ func start_delivery(left_s: float, total_s: float) -> void:
 ## One row per item of [param items] (DispenserCatalog.all); the first one chosen.
 func show_items(items: Array[Resource]) -> void:
 	for child in _rows.get_children():
+		_rows.remove_child(child)  # out now: _fit_rows counts the new rows only
 		child.queue_free()
 	var first: Button = null
 	for item: Resource in items:
 		var row := _item_row(item)
 		_rows.add_child(row)
 		first = row if first == null else first
+	_fit_rows()
 	if first != null:
 		first.button_pressed = true
 	_show_status()
@@ -210,10 +218,18 @@ func _build(subsidiary: AresBrand.Subsidiary, title_key: String) -> void:
 	rule.color = _accent
 	rule.custom_minimum_size = Vector2(0, 4)
 	column.add_child(rule)
+	# The rows take what is left and never push DISPENSE off the screen: they shrink to fit (_fit_rows),
+	# down to ROW_MIN_PX, then scroll.
+	_list = ScrollContainer.new()
+	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_list.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_list.custom_minimum_size = Vector2(0, ROW_MIN_PX)
+	_list.resized.connect(_fit_rows)
+	column.add_child(_list)
 	_rows = VBoxContainer.new()
-	_rows.add_theme_constant_override("separation", 8)
-	_rows.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(_rows)
+	_rows.add_theme_constant_override("separation", ROW_GAP_PX)
+	_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_list.add_child(_rows)
 	_ring = ProgressRing.new()
 	_ring.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_ring.visible = false
@@ -247,6 +263,20 @@ func _header(subsidiary: AresBrand.Subsidiary, title_key: String) -> Control:
 	title.custom_minimum_size = Vector2(1, 0)  # may shrink: the screen is narrow
 	line.add_child(title)
 	return line
+
+
+## Every row as tall as the list leaves room for, between ROW_MIN_PX and ROW_PX, its pictogram with it.
+func _fit_rows() -> void:
+	if _rows == null:
+		return  # the frame resized while the screen is being built
+	var rows := _rows.get_children()
+	if rows.is_empty() or _list.size.y <= 0.0:
+		return
+	var room := (_list.size.y - ROW_GAP_PX * (rows.size() - 1)) / rows.size()
+	var height := clampi(floori(room), ROW_MIN_PX, ROW_PX)
+	for row: Node in rows:
+		(row as Button).custom_minimum_size.y = height
+		(row as Button).add_theme_constant_override("icon_max_width", mini(ICON_PX, height - 12))
 
 
 ## An item's row: its pictogram and translated name, a flat toggle of the items' group.

@@ -25,8 +25,12 @@ func test_admin_action_refused_without_the_role() -> void:
 
 func test_every_admin_wheel_entry_sends_an_admin_action() -> void:
 	for key in SpawnCatalog.ADMIN_ENTRIES:
+		if SpawnCatalog.tool_of(key) != "":
+			continue  # a tool taken in hand: its own actions are checked below
 		assert_true(PlayerServer.ADMIN_ACTIONS.has(SpawnCatalog.action_of(key)),
 				"%s sends an action the server gates" % key)
+	assert_eq(SpawnCatalog.tool_of("admin_charpy_hammer"), "charpy_hammer")
+	assert_true(PlayerServer.ADMIN_ACTIONS.has("admin_charpy_hit"), "the hammer's blows are gated too")
 	assert_eq(SpawnCatalog.action_of("hauling_box"), "", "a spawn key is no admin action")
 
 
@@ -43,7 +47,7 @@ func test_the_weather_tools_are_their_own_category() -> void:
 	var weather: Array = SpawnCatalog.build_wheel(true).filter(func(o): return o["text"] == "%%SPAWN_WEATHER")
 	assert_eq(weather.size(), 1)
 	var keys: Array = (weather[0]["submenu"] as Array).map(func(c): return c["data"])
-	assert_eq(keys, ["admin_village_alarm", "admin_spawn_dust_wall"])
+	assert_eq(keys, ["admin_village_alarm", "admin_spawn_dust_wall", "admin_sandblast_vehicle"])
 	for option: Dictionary in SpawnCatalog.build_wheel(true):
 		for child: Dictionary in option.get("submenu", []):
 			assert_false(child.has("submenu"), "one level of submenus only: %s" % child["text"])

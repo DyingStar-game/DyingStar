@@ -17,3 +17,6 @@ extends Resource
 ## Where it lies from the hatch's marker (m, in the marker's frame; -Z = the way a vehicle faces). Zero: on
 ## the marker. The ship is moved forward, its rear ramp opening clear of the garage's terminal behind it.
 @export var spawn_offset: Vector3 = Vector3.ZERO
+## The tool it is, when it is one a player owns only one of (ToolProp.kind: "mining", "repair"): a player
+## who owns one is refused. Empty: anyone may take as many as they like.
+@export var tool_kind: String = ""

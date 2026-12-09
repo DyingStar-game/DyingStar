@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://ju6172ea8onc" path="res://scenes/_universe/props/containers/generic_storagebox.gd" id="1_kpms3"]
 [ext_resource type="PackedScene" uid="uid://c8vdlxx3q061o" path="res://assets/_universe/props/containers/container_liquid_1200x240x240.glb" id="2_kpms3"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_wt53u"]
 size = Vector3(12, 2.5, 2.4)
@@ -21,3 +22,9 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.25, 0)
 shape = SubResource("BoxShape3D_wt53u")
 
 [editable path="container_liquid_1200x240x241"]
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")
+crush_force_n = 250000.0
+max_dent_m = 0.3
+zone_energy_j = 400000.0

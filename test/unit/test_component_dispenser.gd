@@ -83,7 +83,7 @@ func test_the_screen_shows_the_delivery_as_a_filling_ring() -> void:
 	add_child_autofree(ui)
 	ui.setup(AresBrand.Subsidiary.HAULING, "%%DISPENSER_TITLE", DispenserCatalog.all(SPECS))
 	ui.start_delivery(3.2, 5.0)
-	assert_false(ui._rows.visible, "the parts give way")
+	assert_false(ui._list.visible, "the parts give way")
 	assert_true(ui._ring.visible, "to the ring")
 	assert_eq(ui._ring.seconds, 4, "the whole seconds left in its middle")
 	assert_almost_eq(ui._ring.progress, 0.36, 0.001, "filled as far as the delivery went")
@@ -166,3 +166,20 @@ func test_a_batch_lies_side_by_side_across_the_hatch() -> void:
 func test_each_subsidiary_has_its_colour_and_name() -> void:
 	assert_eq(AresBrand.colour(AresBrand.Subsidiary.MINING), Color(1.0, 0.4, 0.0), "Mining: orange")
 	assert_eq(AresBrand.name_of(AresBrand.Subsidiary.ENERGY), "ENERGY")
+
+
+func test_dispense_stays_on_the_screen_however_many_items() -> void:
+	var screen := SubViewport.new()
+	screen.size = Vector2i(560, 560)  # component_dispenser.tscn's screen
+	add_child_autofree(screen)
+	var ui := ItemDispenserUI.new()
+	screen.add_child(ui)
+	var items := DispenserCatalog.all(SPECS)
+	items.append_array(DispenserCatalog.all("res://scenes/_universe/props/garage_items/"))
+	items.append_array(items.duplicate())  # twice over: more than fit, even at ROW_MIN_PX
+	ui.setup(AresBrand.Subsidiary.HAULING, "%%DISPENSER_TITLE", items)
+	await wait_process_frames(3)
+	var bottom := ui._dispense.get_global_rect().end.y
+	assert_lte(bottom, 560.0, "DISPENSE is still on the screen with %d items" % items.size())
+	var row := ui._rows.get_child(0) as Control
+	assert_gte(row.size.y, float(ItemDispenserUI.ROW_MIN_PX), "rows shrink no further than ROW_MIN_PX: the list scrolls")

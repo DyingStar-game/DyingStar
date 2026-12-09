@@ -75,9 +75,19 @@ const ENTRIES := {
 		"label": "%%SPAWN_BATTERY_T1", "scene": "res://scenes/_universe/props/vehicles/battery_t1.tscn",
 		"type": "vehicle_component", "distance": 2.0, "origin_height": 0.3,
 	},
+	"loose_wheel": {
+		# A truck wheel, as one torn off leaves it (VehicleDebris): put down on an empty hub, it is refitted.
+		"label": "%%SPAWN_LOOSE_WHEEL", "scene": "res://scenes/_universe/props/vehicles/loose_wheel.tscn",
+		"type": "box", "distance": 2.0, "origin_height": 0.4,
+	},
 	"mining_tool": {
 		# The perforator the cargo depot's ARES Mining machine hands out, without the trip to fetch it.
 		"label": "%%SPAWN_MINING_TOOL", "scene": "res://scenes/_universe/props/tools/mining_tool_prop.tscn",
+		"type": "tool", "distance": 1.5, "origin_height": 0.4,
+	},
+	"repair_tool": {
+		# The repair wrench (RepairTool): field repairs of a vehicle's dents and zones (Charpy, layer 9).
+		"label": "%%SPAWN_REPAIR_TOOL", "scene": "res://scenes/_universe/props/tools/repair_tool_prop.tscn",
 		"type": "tool", "distance": 1.5, "origin_height": 0.4,
 	},
 	# Not a prop: an action (action_of). Stocks the depot the player stands in with crates of crushed ore,
@@ -100,10 +110,11 @@ const WHEEL := [
 	{"text": "%%SPAWN_ROCK", "keys": ["rock", "rock_medium", "rock_large"]},
 	{"text": "%%SPAWN_CRATE", "keys": ["hauling_box", "crate_crushed", "crate_ingot", "stock_ore", "crate_container",
 			"pallet_plate", "pallet_crate", "pallet_benne", "pallet_liquid"]},
-	{"text": "%%SPAWN_COMPONENTS_T1", "keys": ["engine_t1", "battery_t1"]},
+	{"text": "%%SPAWN_COMPONENTS_T1", "keys": ["engine_t1", "battery_t1", "loose_wheel"]},
 	{"key": "truck"},
 	{"key": "ship"},
-	{"key": "mining_tool"},
+	# Every tool a player takes in their kit (ToolProp), one category: a new tool goes here.
+	{"text": "%%SPAWN_TOOLS", "keys": ["mining_tool", "repair_tool"]},
 ]
 
 ## Admin entries of the wheel, shown only to a player whose token holds an admin role
@@ -117,6 +128,14 @@ const ADMIN_ENTRIES := {
 			"category": "%%SPAWN_WEATHER"},
 	"admin_spawn_dust_wall": {"label": "%%SPAWN_DUST_WALL", "action": "admin_spawn_dust_wall",
 			"category": "%%SPAWN_WEATHER"},
+	# The nearest vehicle as new (its Charpy damage cleared), until field and workshop repairs exist.
+	"admin_repair_vehicle": {"label": "%%SPAWN_REPAIR_VEHICLE", "action": "admin_repair_vehicle"},
+	# The nearest vehicle worn by a storm's sand (Charpy, layer 10), without waiting for the storm.
+	"admin_sandblast_vehicle": {"label": "%%SPAWN_SANDBLAST_VEHICLE", "action": "admin_sandblast_vehicle",
+			"category": "%%SPAWN_WEATHER"},
+	# Not an action: a tool the client takes in hand (tool_of) -- Charpy's hammer, blows on a vehicle whose
+	# shape and speed the admin picks (CharpyHammerTool); each blow is an admin action of its own.
+	"admin_charpy_hammer": {"label": "%%SPAWN_CHARPY_HAMMER", "tool": "charpy_hammer"},
 }
 ## The wheel's category of an admin entry that names none.
 const ADMIN_CATEGORY := "%%SPAWN_ADMIN"
@@ -151,6 +170,10 @@ static func entry(key: String) -> Dictionary:
 ## The action a wheel key stands for (an admin entry, or a dev entry that is no prop), or "" for a spawn key.
 static func action_of(key: String) -> String:
 	return str(ADMIN_ENTRIES.get(key, ENTRIES.get(key, {})).get("action", ""))
+
+## The client tool a wheel key takes in hand ("charpy_hammer"), or "" for a spawn or an action.
+static func tool_of(key: String) -> String:
+	return str(ADMIN_ENTRIES.get(key, {}).get("tool", ""))
 
 ## The options tree for the RadialMenu (see scenes/ui/radial_menu.gd), built from WHEEL + ENTRIES, plus
 ## the admin categories of ADMIN_ENTRIES when [param admin]: "Admin", and the one an entry names

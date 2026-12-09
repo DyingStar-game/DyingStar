@@ -3,6 +3,7 @@
 [ext_resource type="Script" uid="uid://ju6172ea8onc" path="res://scenes/_universe/props/containers/generic_storagebox.gd" id="1_oaklb"]
 [ext_resource type="PackedScene" uid="uid://bjv6ascpidolr" path="res://assets/_universe/props/containers/container_plate_1200x240x30.glb" id="2_jm2yu"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_oaklb"]
 size = Vector3(12, 0.3, 2.4)
@@ -24,3 +25,6 @@ enable_carry = false
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=884342632]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.14999999999417923, 0)
 shape = SubResource("BoxShape3D_oaklb")
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")

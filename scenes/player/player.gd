@@ -479,6 +479,12 @@ var hands_item: Node3D = null
 
 # Admin cleanup tool (key 2). Built at runtime for the local player only (see _ready).
 var admin_cleanup_tool: AdminCleanupTool = null
+# Charpy's admin hammer (key 3): blows on a vehicle, for tuning the damage. Local player only (PlayerClient).
+var charpy_hammer: CharpyHammerTool = null
+# The repair wrench (key 4), once owned: mends a vehicle's dents and zones (Charpy, layer 9). Local player only.
+var repair_tool: RepairTool = null
+# The wrench drawn in this player's hand while it is out, on every client (RepairToolHeld).
+var repair_held: RepairToolHeld = null
 
 ## The player property saying whether they own a mining tool: replicated, and persisted with the
 ## player like every property the server sends (it is read back at login, Server.create_player).
@@ -487,6 +493,13 @@ const MINING_TOOL_KEY: String = "mining_tool"
 ## Mining dispenser (or from the ground) and put down with `action` (ToolProp). SERVER-authoritative;
 ## a client mirrors it from MINING_TOOL_KEY.
 var owns_mining_tool: bool = false
+## The player property saying whether they own a repair wrench: replicated and persisted like MINING_TOOL_KEY.
+const REPAIR_TOOL_KEY: String = "repair_tool"
+## Whether the player owns a repair wrench (ToolProp of kind "repair"): taken from the ground, put down with
+## `action`. SERVER-authoritative; a client mirrors it from REPAIR_TOOL_KEY.
+var owns_repair_tool: bool = false
+## The player property saying the wrench is out in their hand (RepairTool): replicated, not persisted.
+const REPAIR_TOOL_OUT_KEY: String = "repair_tool_out"
 
 ## SERVER: where the player left from to visit the level designers' sandbox — {} when they are not away
 ## (LdTravel). Replicated and persisted as LdTravel.RETURN_KEY, read back at login (Server.create_player).
@@ -734,6 +747,10 @@ func _ready() -> void:
 	# Mining tool: build its equipment mount + perforator from our camera rig, and
 	# relay its replicated-state requests to the server + its aim signal to the UI.
 	mining_tool.setup(camera_pivot, camera)
+	repair_held = RepairToolHeld.new()
+	repair_held.name = "RepairToolHeld"
+	add_child(repair_held)
+	repair_held.setup(camera_pivot)
 	mining_tool.sync_requested.connect(client_send_action_to_server)
 	if vr_rig != null:
 		vr_rig.hold_tool(mining_tool)  # in VR the aiming hand holds and aims it
@@ -755,6 +772,15 @@ func _ready() -> void:
 ## see PlayerClient._predict_carry_stow) on its client.
 func is_carrying() -> bool:
 	return hands_item != null if GameOrchestrator.is_server() else _owner_carrying
+
+
+## CLIENT: whether this body still holds a load, owner or remote: a prop under it whose delete arrives
+## while it does is only out of its GORC zone (client.gd delete_object keeps it); once it is put down, the
+## delete is real (a wheel bolted back on its hub, gone from the hands).
+func still_carries() -> bool:
+	if remote_player and _role is PlayerClient:
+		return (_role as PlayerClient)._remote_carrying
+	return _owner_carrying
 
 
 ## The id Horizon knows this body by: what it writes as the occupant of a home
@@ -1127,6 +1153,27 @@ func server_send_properties_to_client(data: Dictionary):
 func stow_mining_tool() -> void:
 	if mining_tool != null:
 		mining_tool.set_equipped(false)
+
+
+## Put the repair wrench away (tool exclusivity, like stow_mining_tool).
+func stow_repair_tool() -> void:
+	if repair_tool != null:
+		repair_tool.set_active(false)
+
+
+## SERVER: give the player a repair wrench ([param owns] true) or take it away (put down): replicated and
+## persisted as REPAIR_TOOL_KEY.
+func server_set_owns_repair_tool(owns: bool) -> void:
+	owns_repair_tool = owns
+	var data := {REPAIR_TOOL_KEY: owns}
+	if not owns:
+		data[REPAIR_TOOL_OUT_KEY] = false  # put down: out of the hand too
+	server_send_properties_to_client(data)
+
+
+## Whether the player owns a tool of [param kind] (ToolProp.MINING or ToolProp.REPAIR).
+func owns_tool(kind: String) -> bool:
+	return owns_repair_tool if kind == ToolProp.REPAIR else owns_mining_tool
 
 
 ## Stows performed, so each one is a NEW value on the `action` field (see server_stow_tools).

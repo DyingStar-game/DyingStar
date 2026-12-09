@@ -19,6 +19,8 @@ const DEFAULTS : Dictionary = {
 	&"vehicle_hud": true,
 	# Draw a green envelope around items REALLY locked into a vehicle bed.
 	&"cargo_debug": false,
+	# Vehicles' damage (Charpy): a ring per dent, yellow to red with its depth, and each zone's health.
+	&"damage_debug": false,
 	# Labelled markers pointing at the star and every planet / moon (orientation aid).
 	&"celestial_gizmos": false,
 	# Speed, walk tier, animation clip, vault / step probe.
