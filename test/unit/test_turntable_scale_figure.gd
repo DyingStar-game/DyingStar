@@ -33,9 +33,9 @@ func test_the_box_of_a_model_is_read_from_its_transforms() -> void:
 	assert_almost_eq(bounds.size.y, 2.0, 0.0001, "the mesh's box, moved by its node, before any tree")
 
 
-func test_the_astronaut_is_brought_to_one_metre_eighty() -> void:
+func test_the_person_is_brought_to_one_metre_eighty() -> void:
 	if not ResourceLoader.exists(ScaleFigure.MODEL):
-		pass_test("the astronaut is not imported in this checkout")
+		pass_test("the person is not imported in this checkout")
 		return
 	var figure: ScaleFigure = autofree(ScaleFigure.new())
 	assert_true(figure.place(AABB(Vector3(-1.0, 0.0, -1.0), Vector3(2.0, 2.0, 2.0)), 0.0), "the model loads")

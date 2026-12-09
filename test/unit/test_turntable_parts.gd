@@ -1,6 +1,6 @@
 extends GutTest
 ## The Asset TurnTable's parts switch (addons/dyingstar/turntable/turntable_parts.gd) forces one level of detail
-## or hides the decals on the copy of the asset on show. These checks build a small asset by hand: the named
+## or hides the decals or the collision meshes on the copy of the asset on show. These checks build a small asset by hand: the named
 ## levels it finds, what a forced level shows and hides, and that "as in the game" puts back exactly what the
 ## copy had (visibility, distance ranges, decals).
 ##
@@ -114,3 +114,26 @@ func test_the_switches_carry_over_to_the_next_asset() -> void:
 	switch.take(plain)
 	switch.take(other)
 	assert_eq(switch.level(), Parts.AUTO, "an asset without levels on the way resets the choice")
+
+
+func test_collision_meshes_are_hidden_unless_asked() -> void:
+	var body := _mesh("Carrosserie", _root)
+	var cabin := _mesh("Col_cabin", body)
+	var hint := _mesh("wall-colonly", _root)
+	var convex := _mesh("bed_convcol", _root)
+	var column := _mesh("Column_01", _root)
+	assert_true(Parts.is_collision(_root, cabin), "Col_…")
+	assert_true(Parts.is_collision(_root, hint), "…-colonly")
+	assert_true(Parts.is_collision(_root, convex), "…_convcol")
+	assert_false(Parts.is_collision(_root, column), "a name that only begins like it")
+	assert_false(Parts.is_collision(_root, body))
+	var switch := Parts.new(_stage)
+	switch.take(_root)
+	assert_true(switch.has_collisions())
+	assert_false(switch.collisions_shown(), "hidden as in the game to start with")
+	assert_false(cabin.visible)
+	assert_true(body.visible and column.visible)
+	switch.set_collisions(true)
+	assert_true(cabin.visible and hint.visible and convex.visible)
+	switch.set_collisions(false)
+	assert_false(hint.visible)

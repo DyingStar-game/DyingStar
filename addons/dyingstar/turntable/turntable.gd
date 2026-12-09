@@ -13,7 +13,7 @@ extends VBoxContainer
 ##   asset_report.gd       what the asset is made of (pure)
 ##   inspector_panel.gd    that report, in tabs
 ##   turntable_view_modes.gd  wireframe, normals, faces, materials, UV checker… on the copy only
-##   turntable_parts.gd    one level of detail forced, decals on or off, on the copy only
+##   turntable_parts.gd    one level of detail forced, decals and collision meshes on or off, on the copy only
 ##   turntable_lighting.gd the game's sky and sun (scenes/common/game_look.gd), and inspection lightings
 ##   quality_rules.gd / quality_check.gd / quality_panel.gd  the automatic check and its "Quality" tab
 ##   review_store.gd / review_service.gd / review_client.gd  the asset's review, kept in the Discord forum of
@@ -42,6 +42,8 @@ const ReviewService := preload("res://addons/dyingstar/turntable/review_service.
 const ReviewClient := preload("res://addons/dyingstar/turntable/review_client.gd")
 const AssetCredit := preload("res://addons/dyingstar/turntable/asset_credit.gd")
 const CreditDialog := preload("res://addons/dyingstar/turntable/credit_dialog.gd")
+const Lineage := preload("res://addons/dyingstar/asset_library/asset_lineage.gd")
+const MaterialSource := preload("res://addons/dyingstar/turntable/material_source.gd")
 const Capture := preload("res://addons/dyingstar/turntable/turntable_capture.gd")
 const Catalog := preload("res://addons/dyingstar/asset_library/asset_catalog.gd")
 const Parts := preload("res://addons/dyingstar/turntable/turntable_parts.gd")
@@ -89,6 +91,7 @@ var _review: ReviewPanel
 var _parts: Parts
 var _lod_picker: OptionButton
 var _decals: CheckButton
+var _collisions: CheckButton
 ## The dimensions guide's switch in the wireframe views and in the others (ViewModes.WIREFRAMES): their labels
 ## sit on the lines a wireframe is read for, so those views start without them; the Guides menu brings them back.
 var _dimensions_in := {true: false, false: true}
@@ -104,6 +107,12 @@ var _reviews: ReviewClient
 var _credit: Button
 var _credit_status: Dictionary = {}
 var _credit_dialog: CreditDialog
+## What a tool makes of the asset, or what it was made from (asset_lineage.gd), and the other file to open.
+var _lineage: Button
+var _lineage_other := ""
+## Shown for a model with no material of its own; opens the first scene that dresses it.
+var _no_material: Button
+var _dressing_scene := ""
 ## A message is on its way to the forum: no second one meanwhile.
 var _sending := false
 
@@ -215,6 +224,7 @@ func _build() -> void:
 	_reviews.restore.call_deferred()
 	_status = Label.new()
 	_status.modulate.a = 0.7
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # a long message wraps, never widens the editor
 	_status.text = "Pick a model in the list, or use \"Open in TurnTable\" in the asset library."
 	add_child(_status)
 
@@ -250,7 +260,9 @@ func _build_view() -> Control:
 
 
 func _build_toolbar() -> Control:
-	var bar := HBoxContainer.new()
+	# A row that wraps: on one line, the two bars asked more width than a 1080p screen leaves between the editor's
+	# docks, and the editor grew past the screen (its bottom out of sight).
+	var bar := HFlowContainer.new()
 	_title = Label.new()
 	_title.text = "No asset"
 	_title.custom_minimum_size.x = 220 * _scale()
@@ -261,6 +273,22 @@ func _build_toolbar() -> Control:
 	_credit.visible = false
 	_credit.pressed.connect(_on_credit_pressed)
 	bar.add_child(_credit)
+	_lineage = Button.new()
+	_lineage.flat = true
+	_lineage.visible = false
+	_lineage.modulate = Color(0.6, 0.8, 1.0)
+	_lineage.pressed.connect(func() -> void:
+		if _lineage_other != "":
+			open(_lineage_other))
+	bar.add_child(_lineage)
+	_no_material = Button.new()
+	_no_material.flat = true
+	_no_material.visible = false
+	_no_material.modulate = Color(0.98, 0.72, 0.25)
+	_no_material.pressed.connect(func() -> void:
+		if _dressing_scene != "":
+			open(_dressing_scene))
+	bar.add_child(_no_material)
 	bar.add_child(VSeparator.new())
 	_spin = Button.new()
 	_spin.toggle_mode = true
@@ -333,7 +361,7 @@ func _build_toolbar() -> Control:
 ## The second row: how the asset is lit. The game's daylight first (planet, height and bearing of its star),
 ## then the inspection lightings; every change rebuilds the stage's own lighting, nothing else.
 func _build_lighting_bar() -> Control:
-	var bar := HBoxContainer.new()
+	var bar := HFlowContainer.new()  # wraps, as the toolbar does
 	var title := Label.new()
 	title.text = "Lighting"
 	bar.add_child(title)
@@ -385,11 +413,15 @@ func _build_lighting_bar() -> Control:
 	_decals.button_pressed = true
 	_decals.toggled.connect(func(on: bool) -> void: _parts.set_decals(on))
 	bar.add_child(_decals)
+	_collisions = CheckButton.new()
+	_collisions.text = "Collisions"
+	_collisions.toggled.connect(func(on: bool) -> void: _parts.set_collisions(on))
+	bar.add_child(_collisions)
 	_show_parts()
 	return bar
 
 
-## The level picker and the decals switch, for the asset on show.
+## The level picker, the decals and the collisions switches, for the asset on show.
 func _show_parts() -> void:
 	_lod_picker.clear()
 	_lod_picker.add_item("LOD: as in the game")
@@ -409,6 +441,10 @@ func _show_parts() -> void:
 	_decals.set_pressed_no_signal(_parts.decals_shown())
 	_decals.tooltip_text = ("Show or hide the asset's decals (logos, markings projected on its surfaces)."
 			if _parts.has_decals() else "This asset has no decal.")
+	_collisions.disabled = not _parts.has_collisions()
+	_collisions.set_pressed_no_signal(_parts.collisions_shown())
+	_collisions.tooltip_text = ("Show or hide the asset's collision meshes (named Col_… or …-colonly): the game hides "
+			+ "them or turns them into shapes." if _parts.has_collisions() else "This asset has no collision mesh.")
 
 
 func _on_lod_picked(level: int) -> void:
@@ -438,7 +474,7 @@ func _show_sun_controls(on: bool) -> void:
 		control.visible = on
 
 
-func _labelled_slider(bar: HBoxContainer, caption: String, low: float, high: float, start: float,
+func _labelled_slider(bar: Container, caption: String, low: float, high: float, start: float,
 		tip: String) -> HSlider:
 	var label := Label.new()
 	label.text = caption
@@ -479,6 +515,8 @@ func _on_asset_shown(node: Node3D, bounds: AABB) -> void:
 	_issues = Check.check(_report, Rules.load_rules(), _facts(_path))
 	_show_issues()
 	_show_credit()
+	_show_lineage()
+	_show_material_source()
 	_record = ReviewService.offline_record(_path, ReviewPanel.READING)
 	_show_record()
 	_reviews.load_record(_path)
@@ -493,6 +531,8 @@ func _on_asset_cleared() -> void:
 	_issues = []
 	_show_issues()
 	_credit.visible = false
+	_lineage.visible = false
+	_no_material.visible = false
 	_record = {}
 	_show_record()
 
@@ -551,6 +591,39 @@ func _show_credit() -> void:
 			_credit.disabled = true
 			_credit.tooltip_text = "The credits check asks a credit of the sounds, models (.glb, .blend…) and textures " \
 					+ "under res://assets/. A scene's credits, or a .mesh's, are those of the models they come from."
+
+
+## Whether the asset was made by a tool from another (edit that one) or is the source of one (run the tool after
+## a change): read from the tools at each asset, a few dozen small scripts.
+func _show_lineage() -> void:
+	var said := Lineage.describe(_path, Lineage.scan())
+	_lineage.visible = said["short"] != ""
+	_lineage.text = said["short"]
+	_lineage_other = String(said["other"])
+	_lineage.tooltip_text = String(said["long"]) + ("\nClick to open %s." % _lineage_other.get_file()
+			if _lineage_other != "" else "")
+	_lineage.disabled = _lineage_other == ""
+
+
+## A model exported with no material at all shows white here, as the file is: say so, and name the scene that
+## lays its materials on it when there is one (the vehicle lift's), to open that one instead.
+func _show_material_source() -> void:
+	_dressing_scene = ""
+	_no_material.visible = MaterialSource.has_no_material(_path)
+	if not _no_material.visible:
+		return
+	var scenes := MaterialSource.scan(_path)
+	if scenes.is_empty():
+		_no_material.text = "⚠ No material"
+		_no_material.disabled = true
+		_no_material.tooltip_text = "This model was exported without any material, and no scene lays one on it: it " \
+				+ "is white in the game too. Export it again from Blender with its materials (the library's mat_…)."
+		return
+	_dressing_scene = scenes[0]
+	_no_material.disabled = false
+	_no_material.text = "⚠ No material: see %s" % _dressing_scene.get_file()
+	_no_material.tooltip_text = ("This model was exported without any material: its look is set in its scene%s (%s). "
+			+ "Click to open %s.") % ["s" if scenes.size() > 1 else "", ", ".join(scenes), _dressing_scene.get_file()]
 
 
 func _on_credit_pressed() -> void:

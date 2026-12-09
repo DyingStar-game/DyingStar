@@ -14,10 +14,14 @@ const ROOTS: PackedStringArray = ["res://assets", "res://scenes"]
 ## Left out of them: planets and whole systems are worlds, not something to place in one. A planet's
 ## scene also generates its terrain as soon as it is instanced, which is no way to look at an asset.
 const EXCLUDED_FOLDERS: PackedStringArray = ["res://scenes/systems/", "res://scenes/planet/"]
+## Tells a collision model by its name (Platform_Colliders.glb): only volumes never drawn, nothing to look at.
+const MaterialSource := preload("res://addons/dyingstar/turntable/material_source.gd")
 
 const ALL := &"all"
 const MODEL := &"model"
 const SCENE := &"scene"
+## A file a tool makes from another asset (asset_lineage.gd): not edited by hand, its source is.
+const GENERATED := &"generated"
 const MATERIAL := &"material"
 const TEXTURE := &"texture"
 const ICON := &"icon"
@@ -29,6 +33,7 @@ const CATEGORIES: Array = [
 	[ALL, "All", &"FileList"],
 	[MODEL, "3D models", &"MeshInstance3D"],
 	[SCENE, "Scenes", &"PackedScene"],
+	[GENERATED, "Made by tools", &"Tools"],
 	[MATERIAL, "Materials", &"StandardMaterial3D"],
 	[TEXTURE, "Textures", &"ImageTexture"],
 	[ICON, "Icons & markers", &"TextureRect"],
@@ -84,7 +89,7 @@ static func make_entry(path: String, type: StringName) -> Dictionary:
 		if path.begins_with(folder):
 			return {}
 	var category := category_of(type, path)
-	if category == &"":
+	if category == &"" or (category == MODEL and MaterialSource.is_collision_model(path)):
 		return {}
 	return {
 		"path": path,
