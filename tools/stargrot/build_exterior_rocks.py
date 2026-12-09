@@ -2,6 +2,9 @@
 
 Blender --background --factory-startup --python tools/stargrot/build_exterior_rocks.py
 Metres, Blender Z up. Fractured blocks, slabs, wedges, erratics and layered outcrops.
+The .blend it saves under assets_blender/stargrot/exterior/ is a local by-product, never committed
+(no .blend in the repository: tools/check_no_blend.py); the script is the source. Each model's credit is
+written beside its .glb.
 """
 from pathlib import Path
 import json
@@ -116,7 +119,6 @@ for family_index, (kind, dimensions) in enumerate(families):
 credit = "Procedural - StarGrotte (Codex) - https://github.com/DyingStar-game/DyingStar - CC BY-NC-SA 4.0\n"
 for obj in objects:
     (TARGET / (obj.name + ".txt")).write_text(credit, encoding="utf-8")
-(SOURCE / "exterior_rocks.txt").write_text(credit, encoding="utf-8")
 (TARGET / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 bpy.ops.wm.save_as_mainfile(filepath=str(SOURCE / "exterior_rocks.blend"))
 print("STARGROT EXTERIOR ART", len(objects), "new meshes")

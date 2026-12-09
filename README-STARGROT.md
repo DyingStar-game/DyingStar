@@ -49,7 +49,7 @@ Les nouveaux brouillons **Roche** utilisent le premier lot artistique : trois bl
 
 Les six décors sculptés utilisent maintenant **Rock029**, la texture déjà employée par les rochers natifs de Dying Star : couleur, normales et rugosité dans `assets/textures/grounds/rock/`. Leur matériau partagé conserve les teintes des sommets et emploie une projection triplanaire, sans copier les images ni modifier les rochers du jeu de base. Réimporter les modèles conserve ce matériau.
 
-Source Blender : `assets_blender/stargrot/stargrot_rock_pilot.blend`. Voir `assets_blender/stargrot/README.md` pour les retouches. Le jeu charge les ressources natives et réutilise ses secteurs ; Blender n’est pas nécessaire pour jouer. Les blocs ont des collisions simples, les petites formations restent visuelles.
+Source Blender : `tools/stargrot/build_rock_assets.py`, qui refait `assets_blender/stargrot/stargrot_rock_pilot.blend` en local (pas dans le dépôt). Voir `assets_blender/stargrot/README.md` pour les retouches. Le jeu charge les ressources natives et réutilise ses secteurs ; Blender n’est pas nécessaire pour jouer. Les blocs ont des collisions simples, les petites formations restent visuelles.
 
 ## Habillage procédural et anciennes grottes
 

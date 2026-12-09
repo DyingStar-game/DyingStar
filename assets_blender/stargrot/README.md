@@ -4,7 +4,9 @@ Direction artistique retenue le 15 octobre 2026 : environnement stylisé, dans l
 avec des formes sculptées lisibles, des cassures larges, des arêtes adoucies et peu de petits détails.
 Ce sont six modèles originaux créés pour StarGrotte, sans extraction de contenu du jeu de référence.
 
-Ouvrir **stargrot_rock_pilot.blend** dans Blender 5.1. La collection **01_ASSETS_METRES** contient les
+Le `.blend` n'est pas dans le dépôt (aucun `.blend` hors bibliothèque de matériaux) : le refaire avec
+`blender --background --factory-startup --python tools/stargrot/build_rock_assets.py`, qui l'enregistre ici,
+puis ouvrir **stargrot_rock_pilot.blend** dans Blender 5.1. La collection **01_ASSETS_METRES** contient les
 six modèles modifiables, nommés explicitement et marqués comme assets Blender. La collection
 **02_PRESENTATION_NON_EXPORT** contient les socles, textes, caméra et lumières de présentation.
 

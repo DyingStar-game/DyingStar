@@ -19,6 +19,12 @@ mono_crash.*.json
 
 # Blender-specific ignores
 *.blend1
+# No .blend in the repository: the models' sources live on the team's Nextcloud (3D-Assets), mirroring assets/.
+# The material library is the one exception (tools/check_no_blend.py, run on every pull request).
+*.blend
+!assets_blender/_universe/_shared/materials/materials_library.blend
+# Work folder of Nova's rock generators (tools/nova/): rebuilt by their scripts, never committed.
+/assets_blender/nova/
 
 # Python
 __pycache__/

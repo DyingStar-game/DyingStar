@@ -2,7 +2,8 @@
 
 Run with Blender --background --factory-startup --python <this file>.
 Metres, Z up in Blender; glTF converts to Godot's Y up. No external assets.
-The .blend remains editable. Rebuilding intentionally replaces this pilot only.
+The .blend it saves under assets_blender/stargrot/ is a local by-product to look at, never committed (no .blend
+in the repository: tools/check_no_blend.py); the script is the source. Rebuilding replaces this pilot only.
 """
 from pathlib import Path
 import json

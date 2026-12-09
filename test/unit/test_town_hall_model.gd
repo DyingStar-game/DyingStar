@@ -1,8 +1,9 @@
 extends GutTest
-## The town hall's modelled building (assets/_universe/structures/buildings/civic/town_hall.glb, source
-## in assets_blender/): no CSG placeholder left, collision boxes that are bodies and not walls to look
-## at, the shared materials from the game's library, a glow that never goes out (the gold trims
-## and the ARES mark off by day), the neon sign under the mark and the ground pad under the plaza.
+## The town hall's modelled building (assets/_universe/structures/buildings/civic/town_hall.glb, source on the team's
+## Nextcloud, 3D-Assets/_universe/structures/buildings/civic/town_hall.blend): no CSG placeholder left, collision
+## boxes that are bodies and not walls to look at, the shared materials from the game's library, a glow that never
+## goes out (the gold trims and the ARES mark off by day), the neon sign under the mark and the ground pad under the
+## plaza.
 
 const TOWN_HALL := "res://scenes/_universe/structures/buildings/civic/town_hall.tscn"
 const LIBRARY := "res://assets/_universe/_shared/materials/"
