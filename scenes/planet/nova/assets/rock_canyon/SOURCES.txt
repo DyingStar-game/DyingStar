@@ -1,1 +1,0 @@
-Canyon floor scatter for Tarsis 3, made for Nova (Dying Star) by the project: sculpted and textured procedurally in Blender with the pipeline of tools/nova/build_sculpted_rocks.py, requested by Discord - hugolisoir. No third-party source. Project asset licence (assets/LICENSE).

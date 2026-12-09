@@ -22,6 +22,7 @@ const ROOTS: PackedStringArray = ["res://assets", "res://scenes"]
 const OUTSIDE: PackedStringArray = [
 	"res://assets/_universe/environment/terrain/",
 	"res://scenes/planet/",
+	"res://assets/planets/tarsis_3/environment/canyon/",
 	"res://assets/_universe/characters/",
 	"res://assets/Universal Animation Library/",
 ]
