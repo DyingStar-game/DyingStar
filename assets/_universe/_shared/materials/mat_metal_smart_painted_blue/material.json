@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_smart_painted_blue",
+  "display_name": "Painted metal, blue",
+  "tags": [
+    "metal",
+    "painted",
+    "scratched"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.4524,
+    0.4983,
+    0.52
+  ],
+  "roughness": 0.81,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Painted metal shader in Godot (painted_metal_smart.gdshader): the model's vertex colours mask the scratches, dirt and paint layer.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

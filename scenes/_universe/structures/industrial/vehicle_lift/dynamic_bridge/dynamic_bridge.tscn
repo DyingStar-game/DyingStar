@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://dxy75eubflyid"]
 
 [ext_resource type="ArrayMesh" uid="uid://4ehg70ebkvs6" path="res://assets/_universe/structures/industrial/vehicle_lift/dynamic_bridge/dynamic_bridge_lod0.mesh" id="1_ur314"]
-[ext_resource type="Material" uid="uid://dvj28cdo3457a" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_principal.material" id="3_hkg67"]
-[ext_resource type="Material" uid="uid://drwxh8d1wae6q" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_walk.material" id="4_2jqiv"]
+[ext_resource type="Material" uid="uid://dvj28cdo3457a" path="res://assets/_universe/_shared/materials/mat_metal_painted_ochre/mat_metal_painted_ochre.tres" id="3_hkg67"]
+[ext_resource type="Material" uid="uid://drwxh8d1wae6q" path="res://assets/_universe/_shared/materials/mat_metal_alu_ribbed/mat_metal_alu_ribbed.tres" id="4_2jqiv"]
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_fti8b"]
 size = Vector3(6.47, 0.25, 0.75)

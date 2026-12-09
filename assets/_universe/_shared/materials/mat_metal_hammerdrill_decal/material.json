@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_hammerdrill_decal",
+  "display_name": "Hammer drill decal",
+  "tags": [
+    "metal",
+    "decal"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.5716,
+    0.5716,
+    0.5716
+  ],
+  "roughness": 0.6,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "irong",
+  "ai_generated": false,
+  "notes": "Decal in Godot, tinted maps of mat_metal_ares_misc_decal.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

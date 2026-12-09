@@ -139,7 +139,7 @@ static var _live: Array[MineSite] = []
 ## Material of the floors.
 @export var floor_material: Material = preload("res://scenes/planet/cave/libraries/gabarits/rock_floor.tres")
 ## Material of the fresh rock inside the cracks of a broken layer, and of its blocks' broken sides.
-@export var crack_material: Material = preload("res://scenes/_universe/structures/industrial/mines/shaft/mine_crack.tres")
+@export var crack_material: Material = preload("res://assets/_universe/_shared/materials/mat_rock_mine_crack/mat_rock_mine_crack.tres")
 ## The caves' rock style (CaveMineralStyle): with it the mine's walls, floor and broken blocks are the StarGrotte's
 ## milky rock, tinted toward the planet's rock at the mine (the same as a cave beside it), without crystals, and lit
 ## by no sun nor sky past the shaft's first metres. Empty = the three materials above, as they are.

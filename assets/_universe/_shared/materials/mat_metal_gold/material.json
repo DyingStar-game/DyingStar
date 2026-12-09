@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_gold",
+  "display_name": "Gold",
+  "tags": [
+    "metal",
+    "ore",
+    "polished"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.5548,
+    0.4611,
+    0.2009
+  ],
+  "roughness": 0.14,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Gold ore in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

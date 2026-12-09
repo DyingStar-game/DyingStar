@@ -198,7 +198,7 @@ func test_the_files_list_offers_the_game_s_models_and_the_server_takes_only_thos
 	for path in files:
 		assert_true(path.begins_with("res://"), path)
 		assert_true(path.get_extension().to_lower() in ["glb", "gltf", "tscn"], path)
-	# A file no named decor shows: a named one (the astronaut's glb) is found again under its key.
+	# A file no named decor shows: a named one (the standing man's glb) is found again under its key.
 	var a_file: String = LdLibrary.file_entries(true)[0]["key"]
 	assert_eq(LdDecor.valid_key(a_file), a_file, "a model of the list may be put down")
 	assert_eq(LdDecor.valid_key("res://scenes/main.tscn"), "", "a scene off the list may not")

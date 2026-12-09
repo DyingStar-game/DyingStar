@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scenes/_universe/props/vehicles/vehicle_battery.gd" id="1_battery"]
 [ext_resource type="Resource" path="res://scenes/_universe/vehicles/specs/battery_t1.tres" id="2_spec"]
-[ext_resource type="Material" uid="uid://p707b21svvtm" path="res://assets/_universe/_shared/materials/iron_001.tres" id="6_0088b"]
+[ext_resource type="Material" uid="uid://p707b21svvtm" path="res://assets/_universe/_shared/materials/mat_metal_iron_001/mat_metal_iron_001.tres" id="6_0088b"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
 [ext_resource type="Resource" path="res://scenes/common/metal_box_landing.tres" id="sfx_landing"]
 [ext_resource type="AudioStream" path="res://assets/_universe/audio/sfx/props/metal-box-pick-up.mp3" id="sfx_pick"]

@@ -94,6 +94,10 @@
       "description": "Free-form rationale for deliberate deviations (art direction choices, known limitations).",
       "type": "string"
     },
+    "godot": {
+      "description": "handmade: the Godot resource <id>.tres is made by hand in Godot (a shader, triplanar mapping, parallax... that this manifest cannot describe). Godot keeps it as it is; the manifest's maps and values only make the Blender library's preview, and the name links the two.",
+      "enum": ["handmade"]
+    },
     "delivery": {
       "description": "Where the binary maps come from.",
       "oneOf": [

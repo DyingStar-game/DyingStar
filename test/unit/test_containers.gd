@@ -10,7 +10,7 @@ const KINDS: Array[String] = ["benne", "liquid", "standard_a", "standard_b"]
 const YELLOW := "res://assets/_universe/_shared/materials/mat_metal_yellow_hauling/mat_metal_yellow_hauling.tres"
 ## The reworked standard_a (12.2 x 2.6 x 2.6 m, three levels of detail) wears the smart painted metal, whose
 ## vertex colours' alpha is its light mask: 0 on its every vertex, or it is drawn black.
-const SMART_YELLOW := "res://assets/_universe/_shared/materials/mat_metal_smart_painted/mat_metal_smart_painted_yellow.tres"
+const SMART_YELLOW := "res://assets/_universe/_shared/materials/mat_metal_smart_painted_yellow/mat_metal_smart_painted_yellow.tres"
 ## Each model: its levels of detail, its paint, its height (m, floor at y = 0: what a container on it
 ## stands up by).
 const MODELS := {

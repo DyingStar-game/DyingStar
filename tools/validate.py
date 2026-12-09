@@ -262,6 +262,16 @@ def _check_folder_layout(folder: Path, manifest: dict) -> list[Issue]:
             Issue("error", "preview_missing", f"{PREVIEW_NAME} is required")
         )
 
+    # A material made by hand in Godot has no resource to build: the one by hand must be there.
+    if manifest.get("godot") == "handmade" and declared_id and not (folder / f"{declared_id}.tres").is_file():
+        issues.append(
+            Issue(
+                "error",
+                "handmade_resource_missing",
+                f"godot is 'handmade' but {declared_id}.tres is not in the folder",
+            )
+        )
+
     return issues
 
 

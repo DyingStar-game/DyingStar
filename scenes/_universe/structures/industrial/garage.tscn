@@ -2,7 +2,6 @@
 
 [ext_resource type="PackedScene" uid="uid://c17mvq7136cgs" path="res://assets/_universe/structures/industrial/garage.glb" id="1_wl12i"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="2_dtmlv"]
-[ext_resource type="Material" uid="uid://dkxs53ephoysf" path="res://assets/_universe/_shared/materials/mat_concrete_wall_smooth/mat_concrete_wall_smooth.tres" id="2_qn3cl"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="3_dtmlv"]
 [ext_resource type="Texture2D" uid="uid://bkdgy355wbt83" path="res://assets/_universe/_shared/materials/mat_metal_ares_decals/floor/hazard_stripes.jpg" id="6_5left"]
 [ext_resource type="Script" uid="uid://db0rt5lmk5ogb" path="res://scenes/_universe/vehicles/charging_zone.gd" id="7_5iueg"]
@@ -49,9 +48,6 @@ size = Vector3(1.9300036668046232, 0.982875679677818, 4.008007256641804)
 [node name="garage" parent="." unique_id=1594753760 instance=ExtResource("1_wl12i")]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.00040201531804373, 0, -0.00181337476357157)
 collision_mask = 0
-
-[node name="Murs New" parent="garage" index="2" unique_id=272819036]
-material_override = ExtResource("2_qn3cl")
 
 [node name="CollisionShapeFloor" type="CollisionShape3D" parent="garage" unique_id=1188942111]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -7.544735670089722, -0.4890367858145761, -20.37022089958191)

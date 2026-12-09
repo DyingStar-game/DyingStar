@@ -138,6 +138,18 @@ class TestAPublishedFolder(unittest.TestCase):
         issues = self._validate(_manifest({}, albedo_color=[0.4845, 0.4845, 0.4845]))
         self.assertEqual(_codes(issues), ["preview_missing"])
 
+    def test_a_material_made_by_hand_in_godot_keeps_its_resource(self) -> None:
+        Image.new("RGB", (64, 64), (124, 124, 124)).save(self.folder / validate.PREVIEW_NAME)
+        handmade = _manifest({}, albedo_color=[0.6, 0.5, 0.1], godot="handmade")
+        self.assertEqual(_codes(self._validate(handmade)), ["handmade_resource_missing"], "its .tres must be there")
+        (self.folder / "mat_metal_test.tres").write_text("[gd_resource type=\"ShaderMaterial\" format=3]\n")
+        self.assertEqual(self._validate(handmade), [])
+
+    def test_godot_takes_only_handmade(self) -> None:
+        Image.new("RGB", (64, 64), (124, 124, 124)).save(self.folder / validate.PREVIEW_NAME)
+        issues = self._validate(_manifest({}, albedo_color=[0.6, 0.5, 0.1], godot="shader"))
+        self.assertEqual(_codes(issues), ["schema"])
+
 
 if __name__ == "__main__":
     unittest.main()

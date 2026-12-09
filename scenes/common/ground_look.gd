@@ -11,7 +11,7 @@
 class_name GroundLook
 extends RefCounted
 
-const MATERIAL_PATH := "res://assets/_universe/_shared/materials/terrain_blend.tres"
+const MATERIAL_PATH := "res://assets/_universe/_shared/materials/mat_ground_terrain_blend/mat_ground_terrain_blend.tres"
 ## What the biome map gives where it has nothing (PlanetData.ground_albedo_at).
 const NO_SAMPLE := Color(0, 0, 0, 0)
 ## The swing of the band's height on a Nova ground (terrain_blend.gdshader's blend_noise_strength): see

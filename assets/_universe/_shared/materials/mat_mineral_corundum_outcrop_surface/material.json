@@ -1,0 +1,29 @@
+{
+  "id": "mat_mineral_corundum_outcrop_surface",
+  "display_name": "Corundum outcrop surface",
+  "tags": [
+    "mineral",
+    "terrain"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.8214,
+    0.8187,
+    0.7977
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "WarpZone, Poly Haven",
+  "ai_generated": false,
+  "notes": "Planet surface shader in Godot (planet_surface.gdshader), from the maps of mat_mineral_corundum_pure and mat_mineral_corundum_outcrop_marble_01.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

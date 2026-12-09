@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_reflector"
+metallic = 1.0
+roughness = 0.26

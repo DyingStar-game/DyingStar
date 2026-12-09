@@ -42,6 +42,10 @@ for every change, not the state of a feature.
   The first is a community member (under the project's asset licence, `assets/LICENSE`, so no licence is written); the second a
   third-party source such as `Freesound - RescopicSound - https://freesound.org/s/750433/ - CC BY-NC 4.0`.
   One pseudo per Discord id. A shared material's credit is the `author` / `license` of its `material.json`.
+- **A model's material is a library one or named after the model.** A material reused elsewhere lives in
+  the shared library and the `.glb` names it (`mat_<family>_<description>`); one only this model uses is
+  named `<model>_<what>` (`town_hall_glass` in `town_hall.glb`). Enforced by `test/unit/test_glb_materials.gd`
+  (planets' rocks and ground, characters and the animation pack left out).
 - **`assets/credits.json` is generated** by `python3 tools/generate_credits.py` (the main menu's Credits shows
   it); never edit it by hand. On a pull request, `.github/workflows/credits.yml` rewrites it and fails on a
   malformed credit file or on a model / texture the pull request adds with no credit (those already in

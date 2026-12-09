@@ -1,0 +1,30 @@
+{
+  "id": "mat_stone_marble_plaque",
+  "display_name": "White marble with plaque",
+  "tags": [
+    "stone",
+    "polished",
+    "decal"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.8072,
+    0.8055,
+    0.9201
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Lyr_Cor - 188061617009852417",
+  "ai_generated": false,
+  "notes": "The white marble with the bust's engraved plaque as a second pass, in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

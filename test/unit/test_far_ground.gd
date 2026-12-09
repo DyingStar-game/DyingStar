@@ -7,7 +7,7 @@ const FAR_GROUND := preload("res://scenes/planet/far_ground.gd")
 const BIOMES := "res://scenes/planet/biomes/"
 const SYSTEM := "res://scenes/systems/tarsis/"
 const SAND := "res://assets/_universe/environment/terrain/terrain_biome.tres"
-const CORUNDUM := "res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres"
+const CORUNDUM := "res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/mat_mineral_corundum_outcrop_surface.tres"
 const GRASS := "res://assets/_universe/environment/terrain/grass_ground.tres"
 
 

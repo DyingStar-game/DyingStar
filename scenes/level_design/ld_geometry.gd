@@ -7,8 +7,8 @@ extends RefCounted
 ## Plain meshes and primitive shapes for an uncut volume: nothing to compute, nothing to rebuild. CSG only
 ## where a percement cuts: its result is computed once per change of that volume or of a cutter in it.
 
-const GRID_MATERIAL: Material = preload("res://scenes/level_design/materials/ld_grid.tres")
-const CUTTER_MATERIAL: Material = preload("res://scenes/level_design/materials/ld_cutter.tres")
+const GRID_MATERIAL: Material = preload("res://assets/_universe/_shared/materials/mat_energy_ld_grid/mat_energy_ld_grid.tres")
+const CUTTER_MATERIAL: Material = preload("res://assets/_universe/_shared/materials/mat_energy_ld_cutter/mat_energy_ld_cutter.tres")
 ## The percements' colour (ld_cutter.tres's), for what draws one before it exists (the ghost).
 const CUTTER_COLOUR := Color(1.0, 0.3, 0.25)
 ## How far (m) a percement reaches past a face of its own that lies ON the solid's surface when it cuts

@@ -3,13 +3,7 @@
 [ext_resource type="Script" path="res://scenes/_universe/structures/industrial/mines/crusher.gd" id="1_7mukx"]
 [ext_resource type="Script" uid="uid://cly0t0h3ms4xx" path="res://scenes/_universe/structures/buildings/interior_probe.gd" id="interior_probe"]
 [ext_resource type="PackedScene" uid="uid://cqyfghsr1mby3" path="res://assets/_universe/structures/industrial/mines/miningdepot.glb" id="1_x63ok"]
-[ext_resource type="Material" uid="uid://b5h6r38he3bla" path="res://assets/_universe/_shared/materials/mat_metal_ares_decals/mat_metal_panel_trim.tres" id="2_8a0gq"]
 [ext_resource type="PackedScene" uid="uid://0nqpcxfh8upf" path="res://scenes/ui/rock_depot_ui.tscn" id="3_75ksl"]
-[ext_resource type="Texture2D" uid="uid://rc1ha8s5x4sq" path="res://assets/textures/decals/wall_panels/wall_panels_displace.exr" id="3_kxw7v"]
-[ext_resource type="Material" uid="uid://ds1x4el0ic0p4" path="res://assets/_universe/_shared/materials/mat_metal_ares_decals/mat_metal_panel_trim_anim.tres" id="3_vptbq"]
-[ext_resource type="Texture2D" uid="uid://bkd2hcfntw0yh" path="res://assets/textures/decals/wall_panels/wall_panels_normal.png" id="4_7mukx"]
-[ext_resource type="Material" uid="uid://dx5ukeqhwunps" path="res://assets/_universe/_shared/materials/mat_concrete_wall_rough/mat_concrete_wall_rough.tres" id="4_l0nxu"]
-[ext_resource type="Material" uid="uid://p707b21svvtm" path="res://assets/_universe/_shared/materials/iron_001.tres" id="6_8icya"]
 [ext_resource type="PackedScene" uid="uid://cwhwra3b8ixvn" path="res://scenes/interactables/gui_3d.tscn" id="7_l8wts"]
 [ext_resource type="PackedScene" uid="uid://cynv06ddhi8kr" path="res://scenes/_universe/props/furniture/furn_danger_light.tscn" id="8_cywas"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="14_8icya"]
@@ -42,120 +36,6 @@ friction = 0.3
 
 [sub_resource type="BoxShape3D" id="BoxShape3D_8a0gq"]
 size = Vector3(7.607163847887705, 0.41846464102309255, 1.9079390917577257)
-
-[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_8a0gq"]
-albedo_color = Color(0.32291666, 0.320374, 0.28731957, 1)
-roughness = 0.39
-
-[sub_resource type="Shader" id="Shader_kxw7v"]
-code = "// NOTE: Shader automatically converted from Godot Engine 4.5.1.stable.mono.double's StandardMaterial3D.
-
-shader_type spatial;
-render_mode blend_mix, depth_draw_opaque, cull_back, diffuse_burley, specular_schlick_ggx;
-
-uniform vec4 albedo : source_color;
-uniform sampler2D texture_albedo : source_color, filter_linear_mipmap, repeat_enable;
-uniform ivec2 albedo_texture_size;
-uniform float point_size : hint_range(0.1, 128.0, 0.1);
-
-uniform float roughness : hint_range(0.0, 1.0);
-uniform sampler2D texture_metallic : hint_default_white, filter_linear_mipmap, repeat_enable;
-uniform vec4 metallic_texture_channel;
-uniform sampler2D texture_roughness : hint_roughness_r, filter_linear_mipmap, repeat_enable;
-
-uniform float specular : hint_range(0.0, 1.0, 0.01);
-uniform float metallic : hint_range(0.0, 1.0, 0.01);
-
-uniform sampler2D texture_normal : hint_roughness_normal, filter_linear_mipmap, repeat_enable;
-uniform float normal_scale : hint_range(-16.0, 16.0);
-
-uniform sampler2D texture_heightmap : hint_default_black, filter_linear_mipmap, repeat_enable;
-uniform float heightmap_scale : hint_range(-16.0, 16.0, 0.001);
-uniform int heightmap_min_layers : hint_range(1, 64);
-uniform int heightmap_max_layers : hint_range(1, 64);
-uniform vec2 heightmap_flip;
-
-uniform vec3 uv1_scale;
-uniform vec3 uv1_offset;
-uniform vec3 uv2_scale;
-uniform vec3 uv2_offset;
-
-void vertex() {
-	UV = UV * uv1_scale.xy + uv1_offset.xy;
-}
-
-void fragment() {
-	vec2 base_uv = UV;
-
-	{
-		// Height: Enabled
-		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));
-
-		// Height Deep Parallax: Enabled
-		float num_layers = mix(float(heightmap_max_layers), float(heightmap_min_layers), abs(dot(vec3(0.0, 0.0, 1.0), view_dir)));
-		float layer_depth = 1.0 / num_layers;
-		float current_layer_depth = 0.0;
-		vec2 p = view_dir.xy * heightmap_scale * 0.01;
-		vec2 delta = p / num_layers;
-		vec2 ofs = base_uv;
-		float depth = 1.0 - texture(texture_heightmap, ofs).r;
-
-		float current_depth = 0.0;
-		while (current_depth < depth) {
-			ofs -= delta;
-			depth = 1.0 - texture(texture_heightmap, ofs).r;
-
-			current_depth += layer_depth;
-		}
-
-		vec2 prev_ofs = ofs + delta;
-		float after_depth = depth - current_depth;
-		float before_depth = (1.0 - texture(texture_heightmap, prev_ofs).r) - current_depth + layer_depth;
-
-		float weight = after_depth / (after_depth - before_depth);
-		ofs = mix(ofs, prev_ofs, weight);
-		base_uv = ofs;
-	}
-
-	vec4 albedo_tex = texture(texture_albedo, base_uv);
-	ALBEDO = albedo.rgb * albedo_tex.rgb;
-
-	float metallic_tex = dot(texture(texture_metallic, base_uv), metallic_texture_channel);
-	METALLIC = metallic_tex * metallic;
-	SPECULAR = specular;
-
-	vec4 roughness_texture_channel = vec4(1.0, 0.0, 0.0, 0.0);
-	float roughness_tex = dot(texture(texture_roughness, base_uv), roughness_texture_channel);
-	ROUGHNESS = roughness_tex * roughness;
-
-	// Normal Map: Enabled
-	NORMAL_MAP = texture(texture_normal, base_uv).rgb;
-	NORMAL_MAP_DEPTH = normal_scale;
-}
-"
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_7mukx"]
-resource_name = "panel_trim"
-render_priority = 0
-shader = SubResource("Shader_kxw7v")
-shader_parameter/albedo = Color(0.37217352, 0.37217352, 0.37217352, 1)
-shader_parameter/albedo_texture_size = Vector2i(0, 0)
-shader_parameter/point_size = 1.0
-shader_parameter/roughness = 0.5692521
-shader_parameter/metallic_texture_channel = Vector4(1, 0, 0, 0)
-shader_parameter/specular = 0.5
-shader_parameter/metallic = 1.0
-shader_parameter/texture_normal = ExtResource("4_7mukx")
-shader_parameter/normal_scale = 1.0
-shader_parameter/texture_heightmap = ExtResource("3_kxw7v")
-shader_parameter/heightmap_scale = 5.0
-shader_parameter/heightmap_min_layers = 8
-shader_parameter/heightmap_max_layers = 32
-shader_parameter/heightmap_flip = Vector2(1, 1)
-shader_parameter/uv1_scale = Vector3(1, 1, 1)
-shader_parameter/uv1_offset = Vector3(0, 0, 0)
-shader_parameter/uv2_scale = Vector3(1, 1, 1)
-shader_parameter/uv2_offset = Vector3(0, 0, 0)
 
 [sub_resource type="QuadMesh" id="QuadMesh_l8wts"]
 size = Vector2(1.5, 0.95)
@@ -261,57 +141,18 @@ debug_fill = false
 
 [node name="platform" parent="miningdepot" index="0" unique_id=314715664]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.9539688, -0.48168185, 0.0100966267457414)
-material_override = ExtResource("4_l0nxu")
-
-[node name="ramps" parent="miningdepot" index="1" unique_id=1414579629]
-material_override = ExtResource("4_l0nxu")
-
-[node name="platform_001" parent="miningdepot" index="2" unique_id=1137766412]
-material_override = ExtResource("2_8a0gq")
-
-[node name="depot_body" parent="miningdepot" index="3" unique_id=1904203158]
-material_override = ExtResource("6_8icya")
 
 [node name="tunnel" parent="miningdepot" index="4" unique_id=1409592733]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 2.7469350385747564, 1.6120414183236524, 2.6484101392328268)
-material_override = ExtResource("2_8a0gq")
-
-[node name="trim_panel_seam_small" parent="miningdepot" index="5" unique_id=365256890]
-material_override = ExtResource("2_8a0gq")
-
-[node name="trim_panel_seam_small_001" parent="miningdepot" index="6" unique_id=1279024617]
-material_override = ExtResource("2_8a0gq")
-
-[node name="windbreaks" parent="miningdepot" index="7" unique_id=247183446]
-material_override = SubResource("StandardMaterial3D_8a0gq")
-
-[node name="screen" parent="miningdepot" index="8" unique_id=219574188]
-material_override = ExtResource("2_8a0gq")
-
-[node name="conveyorbelt_002" parent="miningdepot" index="9" unique_id=1535854786]
-material_override = ExtResource("2_8a0gq")
-material_overlay = SubResource("ShaderMaterial_7mukx")
 
 [node name="conveyorbelt_003" parent="miningdepot" index="10" unique_id=424469146]
-material_override = ExtResource("3_vptbq")
 instance_shader_parameters/animation_speed = 0.0
 
-[node name="tunnel_001" parent="miningdepot" index="11" unique_id=1508401700]
-material_override = ExtResource("2_8a0gq")
-
-[node name="trim_panel_seam_small_002" parent="miningdepot" index="12" unique_id=1785484130]
-material_override = ExtResource("2_8a0gq")
-
-[node name="conveyorbelt" parent="miningdepot" index="13" unique_id=638531053]
-material_override = ExtResource("2_8a0gq")
-
 [node name="conveyorbelt_001" parent="miningdepot" index="14" unique_id=242254191]
-material_override = ExtResource("3_vptbq")
 instance_shader_parameters/animation_speed = 0.0
 
 [node name="door" parent="miningdepot" index="15" unique_id=2139455478]
 transform = Transform3D(1.1779184, 0, 0, 0, 1.1779184, 0, 0, 0, 1.1779184, 3.2296023, 3.2643256, -2.5604084)
-material_override = SubResource("StandardMaterial3D_8a0gq")
 
 [node name="screen_001" parent="miningdepot" index="16" unique_id=1716016259]
 visible = false

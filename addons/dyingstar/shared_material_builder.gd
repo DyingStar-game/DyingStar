@@ -29,6 +29,8 @@ extends RefCounted
 const Resolver := preload("res://addons/dyingstar/shared_material_resolver.gd")
 
 const MANIFEST_NAME := "material.json"
+## The manifest's "godot" value of a material whose resource is made by hand in Godot (material.schema.json).
+const HANDMADE := "handmade"
 const IMPORT_EXTENSION := ".import"
 
 ## Values of the "roughness/mode" import option, whose enum reads
@@ -146,6 +148,15 @@ func _build_material(folder_name: String, report: Report, write: bool) -> void:
 			"%s declares id '%s'. The folder name and the id must match."
 			% [manifest_path, material_id]
 		)
+		return
+
+	# Made by hand in Godot (a shader, triplanar mapping, parallax...): the manifest cannot describe it, so the
+	# resource on disk is the material, never rebuilt nor compared; its maps and values only make Blender's preview.
+	if str(manifest.get("godot", "")) == HANDMADE:
+		var handmade_path := Resolver.resource_path(material_id)
+		if not ResourceLoader.exists(handmade_path) or not ResourceLoader.load(handmade_path) is Material:
+			report.errors.append("%s is made by hand in Godot (godot: handmade), but %s is not a material."
+					% [manifest_path, handmade_path])
 		return
 
 	_pin_import_settings(folder_path, manifest, report, write)

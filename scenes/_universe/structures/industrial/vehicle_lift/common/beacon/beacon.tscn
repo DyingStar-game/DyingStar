@@ -2,11 +2,11 @@
 
 [ext_resource type="Script" uid="uid://c0rjpefga5nwo" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/beacon/beacon.gd" id="1_sw0ti"]
 [ext_resource type="ArrayMesh" uid="uid://c5y48bq0u5ay3" path="res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/beacon_p01_lod0.mesh" id="2_ls06l"]
-[ext_resource type="Material" uid="uid://c7yvs1lgxt444" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/beacon_orange_transparent_plastic.material" id="3_s0a1d"]
-[ext_resource type="Material" uid="uid://bga3t5m1eoal2" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/beacon_black_mat_plastic.material" id="4_dt58n"]
+[ext_resource type="Material" uid="uid://c7yvs1lgxt444" path="res://assets/_universe/_shared/materials/mat_plastic_orange_translucent/mat_plastic_orange_translucent.tres" id="3_s0a1d"]
+[ext_resource type="Material" uid="uid://bga3t5m1eoal2" path="res://assets/_universe/_shared/materials/mat_plastic_black_matte/mat_plastic_black_matte.tres" id="4_dt58n"]
 [ext_resource type="ArrayMesh" uid="uid://diqani0huau4o" path="res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/beacon_p01_lod1.mesh" id="5_dt58n"]
 [ext_resource type="ArrayMesh" uid="uid://cy0nurvd5fpns" path="res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/beacon_p03_lod0.mesh" id="5_ijh3e"]
-[ext_resource type="Material" uid="uid://dlktdpj4lvd5a" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_shiny_metal.material" id="6_0jyak"]
+[ext_resource type="Material" uid="uid://dlktdpj4lvd5a" path="res://assets/_universe/_shared/materials/mat_metal_chrome/mat_metal_chrome.tres" id="6_0jyak"]
 [ext_resource type="ArrayMesh" uid="uid://bmoaq6k2utn1r" path="res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/beacon_p03_lod1.mesh" id="8_ijh3e"]
 
 [sub_resource type="CapsuleShape3D" id="CapsuleShape3D_fti8b"]

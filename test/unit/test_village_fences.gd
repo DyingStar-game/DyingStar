@@ -62,7 +62,7 @@ func test_on_a_slope_the_texture_stays_level() -> void:
 ## The cargo depot's triplanar wire mesh, picked for a fence, is drawn from a copy mapped on the
 ## panels' UVs: triplanar projects along the planet's axes and drew the mesh diagonally.
 func test_a_triplanar_material_is_mapped_on_the_panels() -> void:
-	var depot: BaseMaterial3D = load("res://assets/_universe/_shared/materials/urban_wire_fence.tres")
+	var depot: BaseMaterial3D = load("res://assets/_universe/_shared/materials/mat_metal_wire_fence/mat_metal_wire_fence.tres")
 	assert_true(depot.uv1_triplanar, "the depot's material is triplanar")
 	var on_panels := LayoutFences.on_panel_uv(depot) as BaseMaterial3D
 	assert_false(on_panels.uv1_triplanar, "the fence's copy is not")

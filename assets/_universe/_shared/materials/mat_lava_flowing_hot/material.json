@@ -1,0 +1,30 @@
+{
+  "id": "mat_lava_flowing_hot",
+  "display_name": "Flowing lava (hot)",
+  "tags": [
+    "lava",
+    "terrain",
+    "emissive"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.5167,
+    0.1957,
+    0.0429
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - ddurieux - 456525763215228948",
+  "ai_generated": false,
+  "notes": "Molten lava, brighter glow. Emission energy 1.5 in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

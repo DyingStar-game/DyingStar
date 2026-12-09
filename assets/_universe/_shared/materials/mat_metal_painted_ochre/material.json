@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_painted_ochre",
+  "display_name": "Painted metal, ochre",
+  "tags": [
+    "metal",
+    "painted",
+    "exterior"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6706,
+    0.5373,
+    0.0706
+  ],
+  "roughness": 0.21,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - The_Moye - 215147560246050816",
+  "ai_generated": false,
+  "notes": "Vehicle lift main colour.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

@@ -4,7 +4,10 @@ extends GutTest
 ## The fringe once showed the bare texture, white marble on every corundum plateau, and the dust off
 ## those plateaus took a colour darker than the ground (2026-10-11).
 
-const CORUNDUM_SURFACE := "res://assets/_universe/_shared/materials/mat_mineral_corundum_pure/corundum_outcrop_surface.tres"
+const CORUNDUM_SURFACE := (
+	"res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface/"
+	+ "mat_mineral_corundum_outcrop_surface.tres"
+)
 
 
 func test_the_shown_colour_is_the_mean_times_the_tint_by_its_strength() -> void:

@@ -42,8 +42,8 @@ func test_a_material_without_an_id_is_unknown() -> void:
 
 
 func test_the_placeholder_blockout_materials_are_rock() -> void:
-	for path: String in ["res://assets/_universe/_shared/materials/placeholder_grey.tres",
-			"res://assets/_universe/_shared/materials/placeholder_dark.tres"]:
+	for path: String in ["res://assets/_universe/_shared/materials/mat_composite_placeholder_grey/mat_composite_placeholder_grey.tres",
+			"res://assets/_universe/_shared/materials/mat_composite_placeholder_dark/mat_composite_placeholder_dark.tres"]:
 		assert_eq(SurfaceProbe.family_of_material(load(path)), &"rock", path.get_file())
 
 
@@ -54,7 +54,7 @@ func test_a_csg_blockout_answers_with_the_primitive_under_the_point() -> void:
 	root.use_collision = true
 	var floor_box := CSGBox3D.new()
 	floor_box.size = Vector3(10.0, 1.0, 10.0)
-	floor_box.material = load("res://assets/_universe/_shared/materials/placeholder_grey.tres")
+	floor_box.material = load("res://assets/_universe/_shared/materials/mat_composite_placeholder_grey/mat_composite_placeholder_grey.tres")
 	root.add_child(floor_box)
 	var post := CSGCylinder3D.new()
 	post.position = Vector3(20.0, 0.0, 0.0)

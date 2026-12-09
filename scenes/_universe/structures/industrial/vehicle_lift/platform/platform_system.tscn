@@ -2,8 +2,8 @@
 
 [ext_resource type="Script" uid="uid://dac0gs8klexye" path="res://scenes/_universe/structures/industrial/vehicle_lift/platform/platform_system.gd" id="1_0oqjj"]
 [ext_resource type="ArrayMesh" uid="uid://kq4qc3idx18w" path="res://assets/_universe/structures/industrial/vehicle_lift/platform/platform_cart_lod0.mesh" id="1_yqudl"]
-[ext_resource type="Material" uid="uid://dlktdpj4lvd5a" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_shiny_metal.material" id="2_0oqjj"]
-[ext_resource type="Material" uid="uid://dvj28cdo3457a" path="res://scenes/_universe/structures/industrial/vehicle_lift/common/materials/platform_principal.material" id="3_6yhhl"]
+[ext_resource type="Material" uid="uid://dlktdpj4lvd5a" path="res://assets/_universe/_shared/materials/mat_metal_chrome/mat_metal_chrome.tres" id="2_0oqjj"]
+[ext_resource type="Material" uid="uid://dvj28cdo3457a" path="res://assets/_universe/_shared/materials/mat_metal_painted_ochre/mat_metal_painted_ochre.tres" id="3_6yhhl"]
 [ext_resource type="ArrayMesh" uid="uid://bjvuw43a1wg0g" path="res://assets/_universe/structures/industrial/vehicle_lift/platform/platform_cart_lod1.mesh" id="5_arn6u"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="26_j51iy"]
 [ext_resource type="Script" uid="uid://q5rm52iyeiak" path="res://scenes/common/ambient_loop_3d.gd" id="30_hum"]

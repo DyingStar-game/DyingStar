@@ -3,8 +3,8 @@
 [ext_resource type="Script" path="res://scenes/_universe/structures/industrial/mines/shaft/mine_site.gd" id="1_mine"]
 [ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="2_sync"]
 [ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="3_pad"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_grey.tres" id="4_grey"]
-[ext_resource type="Material" path="res://assets/_universe/_shared/materials/placeholder_dark.tres" id="5_dark"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_composite_placeholder_grey/mat_composite_placeholder_grey.tres" id="4_grey"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_composite_placeholder_dark/mat_composite_placeholder_dark.tres" id="5_dark"]
 
 [node name="MineSite" type="Node3D"]
 script = ExtResource("1_mine")

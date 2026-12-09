@@ -1,8 +1,8 @@
 [gd_scene format=3 uid="uid://sn4ohukiewv6"]
 
 [ext_resource type="Material" uid="uid://cfw4xedexidi0" path="res://assets/_universe/environment/terrain/regolith_grey_simple.tres" id="2_xg6ju"]
-[ext_resource type="Material" uid="uid://5haip4wcx6f0" path="res://assets/_universe/_shared/materials/floor/concrete_floor_001.tres" id="3_gm21b"]
-[ext_resource type="Material" uid="uid://c0at27ib77dy6" path="res://assets/_universe/_shared/materials/urban_wire_fence.tres" id="5_8j60v"]
+[ext_resource type="Material" uid="uid://5haip4wcx6f0" path="res://assets/_universe/_shared/materials/mat_concrete_floor_001/mat_concrete_floor_001.tres" id="3_gm21b"]
+[ext_resource type="Material" uid="uid://c0at27ib77dy6" path="res://assets/_universe/_shared/materials/mat_metal_wire_fence/mat_metal_wire_fence.tres" id="5_8j60v"]
 [ext_resource type="PackedScene" uid="uid://b2qwb6wo5x1bi" path="res://scenes/_universe/props/lighting/led_panel_1x1m.tscn" id="5_53ejv"]
 [ext_resource type="PackedScene" uid="uid://bj6b574fct2mo" path="res://scenes/_universe/props/lighting/led_panel_1x0.3m.tscn" id="5_yil1r"]
 [ext_resource type="ArrayMesh" uid="uid://btkgth6gr4huf" path="res://scenes/_universe/structures/industrial/reception_desk_mesh.tres" id="9_afwdq"]

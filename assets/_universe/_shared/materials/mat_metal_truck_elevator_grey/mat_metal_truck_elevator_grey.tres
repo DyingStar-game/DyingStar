@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_truck_elevator_grey"
+cull_mode = 2
+albedo_color = Color(0.62621, 0.62621, 0.634253, 1)
+metallic = 0.2
+roughness = 0.6

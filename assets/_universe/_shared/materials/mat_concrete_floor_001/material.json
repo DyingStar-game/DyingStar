@@ -1,0 +1,29 @@
+{
+  "id": "mat_concrete_floor_001",
+  "display_name": "Concrete floor 001",
+  "tags": [
+    "concrete",
+    "floor"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6044,
+    0.606,
+    0.6001
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "WarpZone",
+  "ai_generated": false,
+  "notes": "Triplanar parallax concrete in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

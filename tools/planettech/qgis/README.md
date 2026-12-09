@@ -538,7 +538,7 @@ of one flat colour.
 
 An **outcrop** biome (`outcrop-plateau`, `outcrop-volcanic`) also carries a
 `terrain_material_override` — the hex-tiled corundum rock of SandboxCapital,
-saved as `mat_mineral_corundum_pure/corundum_outcrop_surface.tres` with
+saved as `mat_mineral_corundum_outcrop_surface/mat_mineral_corundum_outcrop_surface.tres` with
 `vertex_color_strength = 1`: `PlanetChunk` emits the quads of such zones as a
 separate mesh surface with that material, and the rock tint in COLOR multiplies
 the (white) texture. Region edges are hard between the two surfaces for now.
