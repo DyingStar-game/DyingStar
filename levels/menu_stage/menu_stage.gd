@@ -22,9 +22,6 @@ const WORLD_SCENE : String = "res://levels/menu_stage/menu_stage_world.tscn"
 const PLANET_NAME : String = "tarsis_3"
 ## The planet's node in WORLD_SCENE.
 const PLANET_NODE : StringName = &"Tarsis3"
-## Sunrise: the sun just clear of the horizon in the morning — long shadows, a warm sky, the lamps
-## still on. Set by the sun's height rather than an hour, which could fall in the dark in winter.
-const MENU_SUN_ELEVATION_DEG : float = 5.0
 ## Longest wait for the first ground and a settled sun before the menu shows anyway.
 const READY_TIMEOUT_S : float = 10.0
 ## Far tiles keep arriving after the first ground: the props are put back on it for this long.
@@ -44,8 +41,6 @@ var _planet : Planet = null
 var _rig : StageRig = null
 var _outpost : StageOutpost = null
 var _anchor : Vector3 = Vector3.ZERO
-## The sunrise hour, solved once (a hundred placements of the planet).
-var _sunrise_hour : float = -1.0
 var _hour : float = 12.0
 var _live : bool = false
 var _resnap_left : float = 0.0
@@ -184,7 +179,7 @@ func _build() -> void:
 	if home != null:
 		_rig.frame_view(home.transform)
 	ClientSky.attach(_rig)
-	_sunrise()
+	_game_hour()
 	var waited : float = 0.0
 	# Only the ground: the sun's `settled` waits for a player's BODY to align with the vertical, which
 	# a camera rig aiming at a point never does.
@@ -327,13 +322,14 @@ func _queried_ground(dir: Vector3) -> float:
 	return data.carved_surface_dist(dir) + BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
 
 
-## The menu's light: the sun just risen (MENU_SUN_ELEVATION_DEG), whatever the season. Solved on
-## the first call; later calls set the hour found, one placement instead of a hundred.
-func _sunrise() -> void:
-	if _sunrise_hour < 0.0:
-		var found : float = StageClock.set_sun_elevation(_planet, _anchor, MENU_SUN_ELEVATION_DEG)
-		_sunrise_hour = found if found >= 0.0 else 12.0
-	set_hour(_sunrise_hour)
+## The menu's light: the hour it really is in the game at the outpost (the village players start in), as the
+## menu opened; the clock then stays frozen there. Night is night, with its lamps on. Settings > Graphics' hour
+## slider moves it from there.
+func _game_hour() -> void:
+	Globals.debug_time_offset = _session.game_time()  # time_scale 0: sim_time() is this offset
+	_planet.place_now()
+	var reached : float = _planet.get_local_solar_time(_planet.to_global(_anchor))
+	_hour = reached if reached >= 0.0 else 12.0
 
 
 ## The loading splash, saying just "Loading…" while the menu builds; its own "Loading the

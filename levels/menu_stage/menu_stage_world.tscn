@@ -1,6 +1,6 @@
 [gd_scene format=3 uid="uid://dnsn1bltth3xg"]
 
-[ext_resource type="PackedScene" path="res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn" id="1_furn_lamppos"]
+[ext_resource type="PackedScene" uid="uid://uoeedtve2rkg" path="res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn" id="1_furn_lamppos"]
 [ext_resource type="PackedScene" uid="uid://p8lbfuk68g7s" path="res://scenes/_universe/vehicles/ground/trucks/truck.tscn" id="2_truck"]
 [ext_resource type="PackedScene" uid="uid://nc8eir5a4h68" path="res://scenes/_universe/props/containers/container_standard_b_1200x240x240.tscn" id="4_container_st"]
 [ext_resource type="PackedScene" uid="uid://ddr43a2c4deep" path="res://scenes/_universe/props/containers/container_liquid_1200x240x240.tscn" id="5_container_li"]
@@ -14,10 +14,9 @@
 [ext_resource type="Script" uid="uid://cqt8ujoqmkb13" path="res://levels/menu_stage/stage_driver.gd" id="14_stage_driver"]
 [ext_resource type="Script" uid="uid://ceqx7jc8w4vn8" path="res://levels/menu_stage/stage_station.gd" id="15_stage_statio"]
 [ext_resource type="Script" uid="uid://b8h05c0adxq6d" path="res://levels/menu_stage/stage_outpost.gd" id="16_stage_outpos"]
-[ext_resource type="PackedScene" uid="uid://bmk1yx4q5cewg" path="res://assets/_universe/props/furniture/CommemorativeBust/commemorativebust.res" id="17_s6f0h"]
+[ext_resource type="PackedScene" path="res://assets/_universe/props/furniture/CommemorativeBust/commemorativebust.res" id="17_s6f0h"]
 [ext_resource type="PackedScene" uid="uid://vsepjo7bgp7v" path="res://scenes/_universe/environment/space/star.tscn" id="17_star"]
 [ext_resource type="PackedScene" uid="uid://dvwggfmy7o52p" path="res://scenes/systems/tarsis/tarsis_3.tscn" id="18_tarsis_3"]
-[ext_resource type="PackedScene" uid="uid://dk07ej5iwa2mg" path="res://scenes/_universe/structures/industrial/garage.tscn" id="20_burqa"]
 [ext_resource type="PackedScene" uid="uid://d14u2bcesufk6" path="res://scenes/_universe/structures/buildings/spawn_building.tscn" id="21_spawn_building"]
 
 [node name="MenuStageWorld" type="Node3D" unique_id=1917159811]
@@ -154,7 +153,7 @@ clockwise = false
 [node name="Stations" type="Node3D" parent="Tarsis3/Outpost" unique_id=698440148]
 
 [node name="home" type="Camera3D" parent="Tarsis3/Outpost/Stations" unique_id=966002051]
-transform = Transform3D(0.5289662739075273, 0.6467462018090271, -0.5494670431554418, -0.8478853459115869, 0.37541215026141744, -0.3743743549236348, -0.0358485879327978, 0.6639164615233576, 0.7469469933412465, 4450722.590568506, 2674215.207854592, 3675589.155390311)
+transform = Transform3D(0.6352457359853483, 0.691564953391752, -0.3438033888033929, -0.7325702223167656, 0.3986026839162465, -0.5517760141121844, -0.24454799996564597, 0.6023734851527154, 0.7598305469627905, 4450728.16313581, 2674212.137310222, 3675583.8615952185)
 far = 10000000000000.0
 script = ExtResource("15_stage_statio")
 key = &"home"
@@ -191,9 +190,6 @@ transform = Transform3D(-0.4077761681927117, 0.6996199082444395, -0.586728711281
 
 [node name="container_liquid_1200x240x241" parent="Tarsis3/Outpost" unique_id=1769169717 instance=ExtResource("5_container_li")]
 transform = Transform3D(-0.34428188728696346, 0.701560721008573, -0.6239251051400785, -0.508940592409146, 0.4189840145312802, 0.751952039006132, 0.7889546599674496, 0.5764242797672414, 0.21280412169519297, 4450720.660973, 2674230.997337, 3675574.025394)
-
-[node name="Garage" parent="Tarsis3/Outpost" unique_id=1534038917 instance=ExtResource("20_burqa")]
-transform = Transform3D(-0.32062795096101865, 0.6996666679224772, -0.6384859206441416, -0.5492911311863334, 0.4118127492219027, 0.7271103855525212, 0.7716715429913015, 0.5838465666393489, 0.2522820175138677, 4450719.359577186, 2674271.499291747, 3675547.127641033)
 
 [node name="HabitatContainers" parent="Tarsis3/Outpost" unique_id=793026275 instance=ExtResource("21_spawn_building")]
 transform = Transform3D(-0.32062795096101865, 0.6996666679224772, -0.6384859206441416, -0.5492911311863334, 0.4118127492219027, 0.7271103855525212, 0.7716715429913015, 0.5838465666393489, 0.2522820175138677, 4450758.619536353, 2674222.2177714156, 3675534.839949627)
