@@ -67,15 +67,16 @@ func test_truck_leaves_the_works_with_two_t1_motors_and_a_battery() -> void:
 
 func test_masses_close_the_sheet() -> void:
 	# The sheet's mVide INCLUDES the modules (confirmed by its author), so the scene carries the
-	# BARE chassis and the factory fit makes up the rest: 1425 + 3 x 25 (2 motors, 1 battery) = 1500. Payload is
-	# mCharge - mVide, so a fully loaded truck weighs 2700 exactly like the sheet says.
+	# BARE chassis and the factory fit makes up the rest: 1425 + 3 x 25 (2 motors, 1 battery) = 1500. The payload
+	# is the 1 300 kg the missions are sized on (universesimulator ADR 0015, team decision 2026-12-09), not the
+	# sheet's mCharge - mVide (1 200): the simulator's truckload and the truck's limit must agree.
 	assert_almost_eq(_truck.mass, 1425.0, 0.1, "bare chassis, modules excluded")
 	var fitted: float = 0.0
 	for c in _truck.factory_components:
 		fitted += c.mass_kg
 	assert_almost_eq(e_mass_of(_truck), 25.0, 0.01, "a T1 weighs 25 kg — light enough to carry")
 	assert_almost_eq(_truck.mass + fitted, SHEET_EMPTY_MASS, 0.1, "chassis + modules = mVide")
-	assert_almost_eq(_truck.max_payload, 2700.0 - SHEET_EMPTY_MASS, 0.1, "payload = mCharge - mVide")
+	assert_almost_eq(_truck.max_payload, 1300.0, 0.1, "the payload the missions are sized on")
 
 
 ## Mass of one factory part.

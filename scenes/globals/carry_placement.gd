@@ -38,6 +38,8 @@ const FOOT_REACH := 3.0
 const WALL_GAP := 0.02
 ## Bodies that may be put down against a wall or a ceiling (a poster, a sign).
 const WALL_MOUNTABLE_GROUP := &"wall_mountable"
+## Vehicles whose origin is further than this (m) from the eye are not looked at for a bay to aim into.
+const BAY_SEARCH_M := 12.0
 
 ## Resolve the placement under the crosshair. [param eye] is the camera pivot's global transform
 ## (-Z = gaze), [param up] the player's up_direction, [param exclude] the RIDs to ignore (the player
@@ -59,14 +61,21 @@ static func resolve(space: PhysicsDirectSpaceState3D, eye: Transform3D, up: Vect
 	var query := PhysicsRayQueryParameters3D.create(from, to, Globals.MASK_OBSTACLE, exclude)
 	query.collide_with_areas = false
 	var hit: Dictionary = space.intersect_ray(query)
-	if hit.is_empty():
-		return result
-	var pos: Vector3 = hit["position"]
 	# Float32 artefact guard (same reason as PropSpawn.ground_point): at this project's astronomic
 	# coordinates the ray origin is imprecise in Jolt's narrowphase, so a ray can "catch" a collider
 	# far away. A hit well beyond the ray's own length is nonsense — treat it as a miss.
-	if pos.distance_to(from) > RAY_LENGTH * 1.5:
+	if not hit.is_empty() and (hit["position"] as Vector3).distance_to(from) > RAY_LENGTH * 1.5:
+		hit = {}
+	var bay: Node = _bay_on_aim(tree, from, to if hit.is_empty() else hit["position"], held)
+	if bay != null:
+		result["position"] = (bay as Node3D).global_position
+		result["on_surface"] = true
+		result["snapped"] = true
+		result["bay"] = bay
 		return result
+	if hit.is_empty():
+		return result
+	var pos: Vector3 = hit["position"]
 	var normal: Vector3 = (hit["normal"] as Vector3).normalized()
 	if not stands_on(normal, up) and not wall_mountable(held):
 		return _foot_of_wall(result, space, pos, normal, up, exclude, tree, held)
@@ -76,6 +85,21 @@ static func resolve(space: PhysicsDirectSpaceState3D, eye: Transform3D, up: Vect
 	result["collider"] = hit.get("collider")
 	_snap(result, tree, held, up)
 	return result
+
+## The vehicle bay a held vehicle part ([param held], one with a `spec`) is aimed into, from [param from] to
+## [param to] (the ray's hit, or its end): the disc goes to the bay itself, so the drop fits the part
+## (VehicleComponentBays.slot_on_aim). Null for anything else, or with no free, open bay on the aim.
+static func _bay_on_aim(tree: SceneTree, from: Vector3, to: Vector3, held: Node3D) -> Node:
+	if tree == null or held == null or not ("spec" in held) or held.get("spec") == null:
+		return null
+	for v in tree.get_nodes_in_group(&"vehicle"):
+		if not (v is Node3D) or not ("bays" in v) or v.get("bays") == null \
+				or (v as Node3D).global_position.distance_to(from) > BAY_SEARCH_M:
+			continue
+		var slot: Node = v.bays.slot_on_aim(from, to, held.spec)
+		if slot != null:
+			return slot
+	return null
 
 ## True when a load can stand on a surface of this [param normal]: no steeper than MAX_SLOPE_DEG from
 ## [param up]. A wall, an overhang or a ceiling is not.

@@ -1,0 +1,28 @@
+{
+  "id": "mat_glass_clear",
+  "display_name": "Glass",
+  "tags": [
+    "glass",
+    "clean"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "alpha": {
+    "mode": "blend"
+  },
+  "roughness": 0.05,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - WarpZone - 111043432687874048",
+  "ai_generated": false,
+  "notes": "Clear, lightly tinted glass for windows and windscreens: a small albedo map (the tint, alpha about 0.28 with faint smudges), blended.",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {
+    "albedo": "tex_glass_clear_albedo.png"
+  }
+}

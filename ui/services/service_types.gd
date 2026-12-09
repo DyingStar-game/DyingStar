@@ -769,6 +769,10 @@ static func transport_steps(objective: Variant) -> PackedStringArray:
 		if i == 0 and counted and not loaded and taken > 0:
 			sentence += " (%d / %d)" % [taken, target]
 		lines.append("%s %d. %s" % ["✓" if bool(step[2]) else "•", i + 1, sentence])
+	# Part of it loaded: the source may hold no more of it (the stock shared with other missions), and the
+	# players waited at an empty depot not knowing a partial turn-in pays what they carry (playtest 2026-12-09).
+	if counted and not loaded and taken > 0:
+		lines.append(TranslationServer.translate("%%MISSION_STEP_LOAD_SHORT"))
 	return lines
 
 

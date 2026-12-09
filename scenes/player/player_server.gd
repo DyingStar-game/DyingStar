@@ -32,6 +32,9 @@ const GROUND_SEARCH := 30.0
 const _DIALOG_LINE_INTERVAL := 4.0
 ## Max distance (m) between the player and a shelf for a drop to snap into it (see _shelf_for_drop).
 const _SHELF_DROP_RANGE := 4.0
+## Seconds a refitted loose wheel rests on its hub before it is deleted: many replication flushes (one every
+## 2 physics ticks), so every client has taken it out of the carrier's hands when the delete arrives.
+const REFIT_DELETE_DELAY_S := 0.4
 ## Max distance (m) between the player and a garage's vehicle terminal for a "kiosk_spawn" to order a truck:
 ## the reach the truck kiosk it replaced had.
 const _KIOSK_RANGE := 4.0
@@ -1470,6 +1473,33 @@ func _server_delete_prop(prop: Node, type: String, uuid: String) -> void:
 		prop.queue_free()
 	if NetworkOrchestrator.network_agent.has_method("_on_prop_delete"):
 		NetworkOrchestrator.network_agent._on_prop_delete(uuid, type)
+
+
+## SERVER: delete [param prop] (no child props: a loose wheel) once [param delay_s] has passed, so the updates
+## queued for it reach the clients first. Held by its uuid and a weak reference, never by this player, who may
+## leave before the timer runs.
+static func _delete_prop_later(prop: Node, type: String, delay_s: float) -> void:
+	var uuid := str(prop.uuid)
+	var prop_ref: WeakRef = weakref(prop)
+	prop.get_tree().create_timer(delay_s, false).timeout.connect(func() -> void:
+		var node := prop_ref.get_ref() as Node
+		if node != null:
+			node.queue_free()
+		if NetworkOrchestrator.network_agent.has_method("_on_prop_delete"):
+			NetworkOrchestrator.network_agent._on_prop_delete(uuid, type))
+
+
+## SERVER: a refitted loose wheel waiting to be deleted sits still on its hub, touching nothing (it lies inside
+## the wheel well) and taken by nobody (still marked carried).
+static func _park_refitted_wheel(wheel: RigidBody3D) -> void:
+	wheel.collision_layer = 0
+	wheel.collision_mask = 0
+	wheel.freeze_mode = RigidBody3D.FREEZE_MODE_STATIC
+	wheel.freeze = true
+	wheel.linear_velocity = Vector3.ZERO
+	wheel.angular_velocity = Vector3.ZERO
+	if wheel.has_method("set_carried"):
+		wheel.set_carried(true)
 
 
 ## A part its bay will not give back right now (VehicleComponentBays.removal_refused): any part, while
@@ -3466,13 +3496,15 @@ func _server_drop_carried_item() -> void:
 			print("[Repair] %s refitted %s on %s" % [player.client_uuid, refit.wheel.name, refit.vehicle.name])
 			# Out of the hands first: a client ignores the delete of an object under a player still carrying
 			# (a carried crate must not vanish over distance, client.gd delete_object), so the wheel stayed
-			# drawn in the hands. Hands empty and the wheel in the world, then gone.
+			# drawn in the hands. Hands empty and the wheel resting on its hub, sent, and only then gone:
+			# deleted in the same tick, the delete erased the reparent before it left (Server.props_update).
 			var wheel_parent = player.get_parent()
 			item.server_parent_change(wheel_parent)
+			_park_refitted_wheel(item)
 			item.send_properties_to_client(str(wheel_parent.uuid) if "uuid" in wheel_parent else "")
 			player.hands_item = null
 			player.server_send_properties_to_client({"carrying": false})
-			_server_delete_prop(item, VehicleDebris.LOOSE_WHEEL_TYPE, str(item.uuid))
+			_delete_prop_later(item, VehicleDebris.LOOSE_WHEEL_TYPE, REFIT_DELETE_DELAY_S)
 			return
 		var bay_hit: Dictionary = _component_bay_for_drop(place["position"], item)
 		if not bay_hit.is_empty():

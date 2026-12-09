@@ -39,7 +39,7 @@ func test_the_plate_of_a_mission_crate_says_mission_and_still_fits() -> void:
 
 
 func test_a_mission_with_crates_on_their_way_keeps_no_more_for_them() -> void:
-	var need := {"depot": "", "good": "ore.gold", "kg": CrateContent.metal_kg(_crushed()), "name": "orin",
+	var need := {"depot": "", "good": "ore.gold", "kg": TransportReservations.counted_kg(_crushed()), "name": "orin",
 			"ids": ["o"], "title": "T"}
 	var crate := _shelved_crate()
 	TransportReservations.apply(crate.get_parent().get_parent(), {"m1": need}, {"m1": true})
@@ -47,6 +47,29 @@ func test_a_mission_with_crates_on_their_way_keeps_no_more_for_them() -> void:
 	crate = _shelved_crate()
 	TransportReservations.apply(crate.get_parent().get_parent(), {"m1": need}, {"m1": true}, {"m1": need["kg"]})
 	assert_false((crate.get("content") as Dictionary).has("reserved_for"), "covered by what is on its way")
+
+
+func test_a_mission_the_shelves_cannot_cover_is_said_short() -> void:
+	# 80 kg asked, one crate on the shelves: its players found too few crates and nothing said why (playtest
+	# 2026-12-09).
+	var one := TransportReservations.counted_kg(_crushed())
+	var need := {"depot": "", "good": "ore.gold", "kg": one + 50.0, "name": "orin", "ids": ["o"], "title": "T"}
+	var crate := _shelved_crate()
+	TransportReservations.apply(crate.get_parent().get_parent(), {"short-m": need}, {"short-m": true})
+	assert_true((crate.get("content") as Dictionary).get("reserved_for") is Dictionary, "the one crate is kept")
+	assert_almost_eq(float(TransportReservations._short_said.get("short-m", 0.0)), 50.0, 0.01, "50 kg short, said")
+	TransportReservations.apply(crate.get_parent().get_parent(), {"short-m": need}, {"short-m": true}, {"short-m": 50.0})
+	assert_false(TransportReservations._short_said.has("short-m"), "covered once the rest is on its way")
+
+
+func test_a_crate_counts_its_units_whatever_its_ore_weighs_now() -> void:
+	# Filled when the rocks weighed five times less: 12 units, an ore volume worth 60 kg today. It counted 60
+	# and two of them covered an 80 kg delivery (playtest 2026-12-09).
+	var old := _crushed()
+	old["units"] = 12
+	assert_gt(CrateContent.metal_kg(old), 12.0, "the fixture's ore is worth more than its units")
+	assert_eq(TransportReservations.counted_kg(old), 12.0, "counted as the mission counts it")
+	assert_eq(TransportReservations.counted_kg(null), 0.0)
 
 
 ## A crate shelved in a depot of its own (no PropSync: the depot's uuid and the crate's mark are both "").

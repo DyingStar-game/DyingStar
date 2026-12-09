@@ -652,8 +652,11 @@ func host_in(slot: Control) -> void:
 	# The service's POIs belong to the player, so they arrive AFTER the chart is built: on open, and
 	# again whenever a POI is created, edited or deleted. Answering `changed` rather than polling is
 	# the same contract the services terminal keeps.
-	open_changed.connect(_on_open_changed)
-	PlayerServices.changed.connect(_on_services_changed)
+	# Once: the chart is hosted again each time the DataPad shows its tab, and a second connect logs an error.
+	if not open_changed.is_connected(_on_open_changed):
+		open_changed.connect(_on_open_changed)
+	if not PlayerServices.changed.is_connected(_on_services_changed):
+		PlayerServices.changed.connect(_on_services_changed)
 
 
 ## Something the player owns changed in a service: its points of interest, or its missions (which name points).

@@ -167,7 +167,7 @@ func _process(delta: float) -> void:
 	_speed.text = "%.0f" % absf(_vehicle.get_wheel_kmh())
 	var speed: float = _vehicle.get_display_speed_kmh()
 	_odometer.text = "%s km" % _km_text(_vehicle.odometer.km())
-	_lights.modulate = light_colour(_vehicle.is_headlights_on())
+	_lights.modulate = light_colour(_vehicle.is_headlights_on(), _vehicle.headlights_broken)
 	_handbrake.modulate = handbrake_colour(_vehicle.is_handbraked(), speed, Time.get_ticks_msec() * 0.001)
 	_show_speed_cell(speed)
 	_load.modulate = load_colour(_vehicle.is_overloaded())
@@ -190,7 +190,7 @@ func _process(delta: float) -> void:
 func _show_ship() -> void:
 	var speed: float = _vehicle.get_display_speed_kmh()
 	_speed.text = "%.0f" % absf(speed)
-	_lights.modulate = light_colour(_vehicle.is_headlights_on())
+	_lights.modulate = light_colour(_vehicle.is_headlights_on(), _vehicle.headlights_broken)
 	_show_speed_cell(speed)
 	_motor.modulate = GREEN
 	var share: float = _vehicle.get_power_share()
@@ -287,8 +287,10 @@ static func power_colour(share: float) -> Color:
 	return AMBER.lerp(RED, (s - 0.5) * 2.0)
 
 
-## The headlights' light: green on, faint off.
-static func light_colour(on: bool) -> Color:
+## The headlights' light: red while a lamp is broken (on or off, a fault light), else green on, faint off.
+static func light_colour(on: bool, broken: bool = false) -> Color:
+	if broken:
+		return RED
 	return GREEN if on else OFF_COLOR
 
 

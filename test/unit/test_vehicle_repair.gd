@@ -110,6 +110,30 @@ func test_a_garage_hands_out_the_wrench_and_wheels() -> void:
 	assert_false(ItemDispenser.owns_tool_of(null, wrench), "nobody: nothing owned")
 
 
+func test_a_refitted_wheel_rests_on_its_hub_before_it_is_deleted() -> void:
+	# Deleted in the tick it left the hands, its reparent never reached the clients: the wheel stayed drawn
+	# in the carrier's hands (playtest 2026-12-09).
+	var wheel := (load(VehicleDebris.LOOSE_WHEEL_SCENE) as PackedScene).instantiate() as RigidBody3D
+	add_child(wheel)
+	wheel.uuid = "refitted-wheel"
+	var agent := Node.new()
+	agent.set_script(load("res://test/unit/fixtures/prop_delete_agent.gd"))
+	autofree(agent)
+	var before = NetworkOrchestrator.network_agent
+	NetworkOrchestrator.network_agent = agent
+	PlayerServer._park_refitted_wheel(wheel)
+	assert_true(wheel.freeze, "still on its hub")
+	assert_eq(wheel.collision_layer, 0, "touching nothing in the wheel well")
+	assert_true(wheel.carried, "nobody takes it meanwhile")
+	PlayerServer._delete_prop_later(wheel, VehicleDebris.LOOSE_WHEEL_TYPE, 0.1)
+	assert_eq(agent.deleted.size(), 0, "not in the tick it was put down")
+	await wait_seconds(0.25)
+	assert_eq(agent.deleted.size(), 1, "then deleted, once")
+	assert_eq(agent.deleted[0] if not agent.deleted.is_empty() else "", "refitted-wheel")
+	assert_false(is_instance_valid(wheel), "and freed")
+	NetworkOrchestrator.network_agent = before
+
+
 ## A blow on [param truck] past its dent: what it knocks loose (Vehicle.charpy_impact, after damage.hit).
 func _blow(truck: Vehicle, at: Vector3, push: Vector3, energy_j: float) -> void:
 	truck._knock_loose(at, push, energy_j, truck._wheels_on_hubs())

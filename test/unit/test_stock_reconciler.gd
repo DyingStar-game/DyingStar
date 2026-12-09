@@ -23,15 +23,23 @@ func test_new_crates_weigh_between_the_least_and_full() -> void:
 	rng.seed = 11
 	var fills := StockReconciler.fills_for(100, 20, rng)
 	var total := 0
-	for fill: float in fills:
-		assert_between(fill, StockReconciler.MIN_FILL - 0.0001, 1.0, "never lighter than the least")
-		total += roundi(20 * fill)
-	assert_between(total, 100 - ceili(20 * StockReconciler.MIN_FILL), 100, "what is missing, to a crate")
+	for i: int in fills.size():
+		if i < fills.size() - 1:
+			assert_between(fills[i], StockReconciler.MIN_FILL - 0.0001, 1.0, "never lighter than the least")
+		total += roundi(20 * fills[i])
+	assert_between(total, 100 - ceili(20 * StockReconciler.LEAST_LAST_FILL) + 1, 100, "what is missing, to a few kg")
 	assert_gt(fills.size(), 4, "not all full")
 
 
-func test_less_than_the_lightest_crate_missing_adds_nothing() -> void:
-	assert_eq(StockReconciler.fills_for(11, 20, RandomNumberGenerator.new()).size(), 0, "11 < 12 kg")
+func test_less_than_the_lightest_crate_missing_is_one_light_crate() -> void:
+	# The stock a whole lightest crate above the shelves left a delivery short (playtest 2026-12-09).
+	var fills := StockReconciler.fills_for(11, 20, RandomNumberGenerator.new())
+	assert_eq(fills.size(), 1, "11 kg missing, under the lightest crate's 12: one crate all the same")
+	assert_almost_eq(fills[0] if not fills.is_empty() else 0.0, 11.0 / 20.0, 0.001, "holding exactly that")
+
+
+func test_a_few_kg_missing_add_nothing() -> void:
+	assert_eq(StockReconciler.fills_for(1, 20, RandomNumberGenerator.new()).size(), 0, "under a tenth of a crate")
 	assert_eq(StockReconciler.fills_for(100, 0, RandomNumberGenerator.new()).size(), 0, "no crate size")
 
 
@@ -44,9 +52,23 @@ func test_stock_of_reads_the_holder_view() -> void:
 func test_the_planned_crates_are_taken() -> void:
 	var kept := _crate({"units": 40, "reserved_for": {"mission": "m1"}})
 	var free := _crate({"units": 40})
-	StockReconciler._take([free, kept], [0] as Array[int], "ore.gold", "M0001")
+	StockReconciler._take([free, kept], [0] as Array[int], "ore.gold", "M0001", "consumed")
 	assert_true(free.is_queued_for_deletion(), "the free crate goes")
 	assert_false(kept.is_queued_for_deletion(), "the one out of the plan stays")
+
+
+func test_crates_packed_at_the_old_ore_weight_are_repacked() -> void:
+	# Playtest 2026-12-09: crates counting 12 kg of a gold that weighs 60 kg now (factor 25 -> 5).
+	var plan := StockReconciler.old_pack_plan([12, 76, 15, 1], [60.0, 76.0, 75.0, 0.4], [false, false, true, false])
+	assert_eq(plan, [0] as Array[int], "the old light one; not today's, not one kept for a transport, not a crumb")
+
+
+func test_today_s_crates_are_left_as_they_are() -> void:
+	var full := StockReconciler._new_content("ore.gold", {})
+	var light := StockReconciler._new_content("ingot.gold", {}, 0.1)
+	var plan := StockReconciler.old_pack_plan([int(full["units"]), int(light["units"])],
+			[CrateContent.metal_kg(full), CrateContent.metal_kg(light)], [false, false])
+	assert_true(plan.is_empty(), "units and metal agree on a crate packed now, full or light")
 
 
 func test_a_depot_just_stocked_is_left_alone() -> void:

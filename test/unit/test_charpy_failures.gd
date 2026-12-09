@@ -46,6 +46,8 @@ func test_a_lamp_under_a_dent_stays_dark() -> void:
 	var at := truck._relative_transform(lamp).origin
 	truck.damage.hit("cabin", 30000.0, at, Vector3(0, 0, 1), {"major": 0.3, "minor": 0.3, "axis": Vector3.RIGHT})
 	assert_true(_broken(truck, lamp), "a dent right on it")
+	truck.set_headlights(false)
+	assert_true(truck.headlights_broken, "broken even switched off: the dashboard's fault light")
 	truck.set_headlights(true)
 	assert_false(lamp.visible, "switched on, it stays dark")
 	var others_lit := false
@@ -56,6 +58,7 @@ func test_a_lamp_under_a_dent_stays_dark() -> void:
 	truck.server_repair()
 	truck.set_headlights(true)
 	assert_true(lamp.visible, "repaired, it lights again")
+	assert_false(truck.headlights_broken, "and the fault light goes out")
 
 
 func test_a_shallow_dent_breaks_no_lamp() -> void:
@@ -257,6 +260,10 @@ func test_a_part_knocked_out_tears_its_hatch_off() -> void:
 	assert_null(slot.occupant, "knocked out")
 	assert_true(truck.failures.is_door_torn(hatch), "and its hatch with it")
 	assert_true(truck.is_door_open(hatch), "the bay stands open")
+	assert_eq(truck.open_doors_wind_kmh().x, 0.0, "no door left open to warn about: the hatch is gone")
+	truck.server_toggle_door("front_l_door", true)
+	assert_eq(truck.open_doors_wind_kmh().x, 1.0, "a cab door left open still warns")
+	truck.server_toggle_door("front_l_door", false)
 	truck.server_toggle_door(hatch)
 	assert_true(truck.is_door_open(hatch), "nothing left to shut")
 	truck._apply_torn_doors()

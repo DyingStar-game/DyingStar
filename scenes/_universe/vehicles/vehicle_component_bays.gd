@@ -232,6 +232,29 @@ func slot_for_point(world_point: Vector3, spec: VehicleComponentSpec) -> Node:
 	return best
 
 
+## The free bay behind an open hatch that the aim from [param from] to [param to] passes within its snap
+## range of, the nearest the eye; null when none, or when the chassis refuses [param spec]. Aimed into a
+## bay, the ray meets its back or side wall, and the placement disc fell to the ground at the foot of it,
+## out of the bay's reach: E offered to drop the part instead of fitting it (playtest 2026-12-09).
+func slot_on_aim(from: Vector3, to: Vector3, spec: VehicleComponentSpec) -> Node:
+	var best: Node = null
+	var best_d: float = INF
+	for s in all():
+		if not s.is_free() or not hatch_open(s):
+			continue
+		var at: Vector3 = s.global_position
+		var on_ray: Vector3 = Geometry3D.get_closest_point_to_segment(at, from, to)
+		if on_ray.distance_to(at) > s.snap_range:
+			continue
+		var d: float = from.distance_to(on_ray)
+		if d < best_d:
+			best_d = d
+			best = s
+	if best != null and refuse_reason(spec) != "":
+		return null
+	return best
+
+
 ## Re-establish the link between a bay and the part that came back inside it after a restart.
 ##
 ## Persistence returns the part parented to the vehicle with the right pose, but nothing says which

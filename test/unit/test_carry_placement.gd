@@ -4,6 +4,8 @@ extends GutTest
 ## against it; only a wall-mountable body (a poster) keeps the wall.
 
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
+const BayVehicle := preload("res://test/unit/fixtures/bay_vehicle.gd")
+const SpecHolder := preload("res://test/unit/fixtures/spec_holder.gd")
 ## The wall's face, along +Z, standing on the floor (top at y = 0).
 const WALL_Z := 2.0
 
@@ -74,6 +76,41 @@ func test_a_poster_keeps_the_wall() -> void:
 	assert_true(place["on_surface"])
 	assert_almost_eq((place["normal"] as Vector3).dot(Vector3.FORWARD), 1.0, 0.001, "against the wall")
 	assert_eq(place["collider"], _wall)
+
+
+## A vehicle with one free bay just in front of the wall, at mid-height: aimed into it, the ray meets
+## the wall behind the bay (playtest 2026-12-09).
+func _bay_by_the_wall() -> VehicleComponentSlot:
+	var vehicle: Node3D = BayVehicle.new()
+	_root.add_child(vehicle)
+	var slot := VehicleComponentSlot.new()
+	vehicle.add_child(slot)
+	slot.position = Vector3(0.0, 1.0, WALL_Z - 0.2)
+	return slot
+
+
+func test_a_part_aimed_into_a_bay_goes_to_the_bay() -> void:
+	var slot := _bay_by_the_wall()
+	var part: Node3D = SpecHolder.new()
+	add_child_autofree(part)
+	var place := _resolve(Vector3(0.0, 1.0, 0.5), Vector3(0.0, 1.0, WALL_Z), part)
+	assert_eq(place.get("bay"), slot, "the bay claims the part, not the floor at the wall's foot")
+	assert_almost_eq((place["position"] as Vector3).distance_to(slot.global_position), 0.0, 0.001)
+
+
+func test_a_crate_aimed_into_a_bay_still_goes_to_the_floor() -> void:
+	_bay_by_the_wall()
+	var place := _resolve(Vector3(0.0, 1.0, 0.5), Vector3(0.0, 1.0, WALL_Z))
+	assert_null(place.get("bay"))
+	assert_almost_eq(_root.to_local(place["position"]).y, 0.0, 0.001, "a crate is freight, not a part")
+
+
+func test_a_taken_bay_is_not_aimed_into() -> void:
+	var slot := _bay_by_the_wall()
+	slot.occupant_uuid = "already-fitted"
+	var part: Node3D = SpecHolder.new()
+	add_child_autofree(part)
+	assert_null(_resolve(Vector3(0.0, 1.0, 0.5), Vector3(0.0, 1.0, WALL_Z), part).get("bay"))
 
 
 func test_stands_on_stops_at_the_slope_limit() -> void:

@@ -92,9 +92,13 @@ func test_the_load_step_is_ticked_once_everything_is_loaded() -> void:
 	var first: String = ServiceTypes.transport_steps(objective)[0]
 	assert_true(first.begins_with("•"), "one crate of ten: not done")
 	assert_string_contains(first, "(24 / 240)", "and how far it is")
+	var steps := ServiceTypes.transport_steps(objective)
+	assert_eq(steps[steps.size() - 1], tr("%%MISSION_STEP_LOAD_SHORT"), "and what to do if no crate is left")
+	assert_false(ServiceTypes.is_done_step(steps[steps.size() - 1]), "a note, not a step")
 	objective["state"]["loaded"] = 240
 	first = ServiceTypes.transport_steps(objective)[0]
 	assert_true(first.begins_with("✓"), "everything left the warehouse")
+	assert_eq(ServiceTypes.transport_steps(objective).size(), 2, "no note once loaded")
 	assert_false(first.contains("/ 240"), "a done step counts nothing")
 	objective["state"]["loaded"] = 24
 	objective["currentProgress"] = 240

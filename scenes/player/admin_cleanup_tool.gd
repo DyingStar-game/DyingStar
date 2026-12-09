@@ -73,6 +73,8 @@ func set_active(on: bool) -> void:
 		_target = null
 	elif _player != null and _player.has_method("stow_mining_tool"):
 		_player.stow_mining_tool()  # put the previous tool away before showing this one
+		if _player.has_method("stow_repair_tool"):
+			_player.stow_repair_tool()
 	print("🧹 Admin cleanup tool: %s" % ("ON (click to delete rock/box/depot)" if on else "OFF"))
 
 func _physics_process(_delta: float) -> void:

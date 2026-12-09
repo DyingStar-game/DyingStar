@@ -1,0 +1,9 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://caib3nqfqir7r"]
+
+[ext_resource type="Texture2D" uid="uid://clhjslwsllhmi" path="res://assets/_universe/_shared/materials/mat_glass_clear/tex_glass_clear_albedo.png" id="1_ngd0g"]
+
+[resource]
+resource_name = "mat_glass_clear"
+transparency = 1
+albedo_texture = ExtResource("1_ngd0g")
+roughness = 0.05
