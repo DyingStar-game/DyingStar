@@ -129,6 +129,19 @@ func on_player_left(player_id: String) -> void:
 	_leave(player_id, delta)
 
 
+## A live player was handed over to another game server (GameServer: out of our zones, or frozen): the
+## playtime earned here since the last accepted delta is posted, and they are forgotten. No presence: the
+## next server's beat has them online. Left here, their base waited for them: back on this server, all the
+## time spent elsewhere, or offline, was counted as played (on_player_joined keeps a base it finds).
+func on_player_handed_over(player_id: String) -> void:
+	if not _playtime_base.has(player_id):
+		return
+	var delta: int = _unix_now() - int(_playtime_base[player_id])
+	_playtime_base.erase(player_id)
+	if delta > 0 and _is_active():
+		_post_stats(player_id, delta)
+
+
 ## Ask for a beat now. Joins use it so a fresh player is visible before the next timer tick; the
 ## timer uses it on schedule. A beat already in flight just gets a follow-up when it lands, since
 ## the join it missed may be the reason for the call.
@@ -189,8 +202,13 @@ func _beat() -> void:
 		var delta: int = now - int(_playtime_base[player_id])
 		if delta <= 0:
 			continue
-		if await _post_stats(str(player_id), delta):
-			_playtime_base[player_id] = _unix_now()
+		# The base moves BEFORE the post, and back only if it failed and nothing touched it meanwhile. Moved
+		# after, a player who quit during the post had the same seconds posted again by on_player_left,
+		# and was then put back here by this line, gone: their next login counted the time away as played.
+		var base: int = int(_playtime_base[player_id])
+		_playtime_base[player_id] = now
+		if not await _post_stats(str(player_id), delta) and int(_playtime_base.get(player_id, -1)) == now:
+			_playtime_base[player_id] = base
 
 
 ## A detached quit flush: remaining playtime first, then the explicit offline presence.

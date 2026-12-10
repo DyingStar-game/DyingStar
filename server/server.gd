@@ -1758,6 +1758,7 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 		# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
 		# left this server inside every zone until the service's 30 s TTL expired.
 		MissionHeartbeat.forget(client_uuid)
+		SocialHeartbeat.on_player_handed_over(client_uuid)  # their playtime here is posted, not kept for later
 		_release_carried_for_transfer(player)
 		_unseat_for_transfer(player)
 		player.queue_free()
@@ -4262,6 +4263,7 @@ func freeze_object(event: Dictionary, append = true) -> bool:
 		if players_list.has(object["object_uuid"]):
 			var player = players_list[object["object_uuid"]]
 			print("erase player (1): %s" % object["object_uuid"])
+			SocialHeartbeat.on_player_handed_over(str(object["object_uuid"]))
 			players_list.erase(object["object_uuid"])
 			_forget_player_moves(str(object["object_uuid"]))
 			_release_carried_for_transfer(player)
