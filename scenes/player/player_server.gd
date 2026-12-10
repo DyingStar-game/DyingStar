@@ -12,6 +12,15 @@ const GOD_MODE := preload("res://scenes/player/god_mode.gd")
 ## How long a body waits for the ground under it before being released anyway. Generous: a cold start
 ## regenerates every chunk on worker threads, and being released early is exactly the bug.
 const SPAWN_GROUND_TIMEOUT: float = 20.0
+## Farthest (m) from the eye the server lets a client act on what it names (pick up, drill, a door handle).
+## A bound against acting from afar, not the reach itself: the client's rays are 2 to 4 m long and stop on a
+## surface, the server measures to an origin or an aim point, which a big body has farther in.
+const REACH_GUARD_M: float = 8.0
+## The same for a vehicle's door that has no handle to measure to: to the vehicle's origin, a truck's length away.
+const VEHICLE_REACH_GUARD_M: float = 15.0
+## What a client may write on its own player through `update_property` (client_writable): its tool out, the
+## drill running, where its head and eyes look, a VR player's hands.
+const CLIENT_WRITABLE: Array[String] = ["tools", "perforating", "head", "head_yaw", "eye", "vr_hands"]
 ## Kept in sync with Player.JUMP — a `match` pattern needs a compile-time constant, so we can't read
 ## `player.JUMP` here.
 const JUMP: String = "jump"
@@ -600,9 +609,7 @@ func server_action_received(data: Dictionary) -> void:
 		"update_property":
 			# Generic player-property update (tech-debt A): apply the authoritative side-effects we
 			# know about, then replicate every property to nearby clients.
-			var props: Dictionary = data.duplicate()
-			props.erase("action")
-			props.erase("appearance")  # only through set_appearance, which validates it
+			var props: Dictionary = client_writable(data)
 			if props.has("tools"):
 				if str(props["tools"]) != "" and not player.owns_mining_tool:
 					props["tools"] = ""  # no tool to take out: the owner's client is told it stays away
@@ -624,11 +631,10 @@ func server_action_received(data: Dictionary) -> void:
 			# Authoritative fracture: cut the targeted rock along the aimed fault.
 			var rock = _find_mining_rock(str(data.get("uuid", "")))
 			if rock and rock.has_method("server_perforate") and player.owns_mining_tool:
-				var h: Dictionary = data.get("hit", {})
-				var dd: Dictionary = data.get("dir", {})
-				rock.server_perforate(
-					Vector3(h.get("x", 0.0), h.get("y", 0.0), h.get("z", 0.0)),
-					Vector3(dd.get("x", 0.0), dd.get("y", 0.0), dd.get("z", 0.0)))
+				var hit_local := vector_of(data.get("hit"))
+				# The point the client says it drilled, where the server has the rock: within reach of the eye.
+				if rock is Node3D and _in_reach((rock as Node3D).to_global(hit_local)):
+					rock.server_perforate(hit_local, vector_of(data.get("dir")))
 		"perforate_mine_face":
 			# Authoritative layer fall: the mine checks the layer, the fault and the reach (MineSite).
 			var mine := MineSite.find(str(data.get("uuid", "")))
@@ -890,7 +896,12 @@ func server_action_received(data: Dictionary) -> void:
 				var inside_d: bool = veh_d.has_method("is_occupied_by") and veh_d.is_occupied_by(player)
 				var claimed_side: String = str(data.get("side", ""))
 				var side_ok: bool = claimed_side == "" or claimed_side == ("indoor" if inside_d else "outdoor")
-				if side_ok and (handle_d == null or _can_see(handle_d)):
+				# On foot the handle is within reach as well as in sight: sight alone has no length, and a door
+				# shut from afar locks its occupants in (server_exit refuses behind a shut door).
+				var near_d: bool = inside_d or _in_reach(
+						handle_d.global_position if handle_d != null else (veh_d as Node3D).global_position,
+						REACH_GUARD_M if handle_d != null else VEHICLE_REACH_GUARD_M)
+				if side_ok and near_d and (handle_d == null or _can_see(handle_d)):
 					var door_id: String = str(data.get("door_id", ""))
 					if inside_d:
 						veh_d.server_toggle_door(door_id, true)  # from the seat: at once; a jammed door is shoved open
@@ -1004,7 +1015,11 @@ func server_action_received(data: Dictionary) -> void:
 				var picked_up := false
 				# Server-authoritative: same gate as the client — grabbable (not already carried) AND a
 				# clear line of sight, so a thin wall can't be exploited to grab through it.
+				# ... and within reach, on foot: the sight ray has no length and sees whatever nothing hides (a
+				# crate on another body, across ground whose collision is not loaded), so sight alone let a
+				# client take any carriable it could name.
 				var can_grab: bool = _stance == 0 and parent_node != null and parent_node.has_method("interact") \
+						and not player.piloting and parent_node is Node3D and _in_reach(_aim_point_of(parent_node)) \
 						and not _component_locked(parent_node) \
 						and parent_node.interact(player) and not _is_blocked_by_geometry(parent_node)
 				# A tool is not carried: it goes into the kit (ToolProp), and the client's predicted stow is
@@ -3399,6 +3414,41 @@ func _furniture_refusal(target: FurnitureTarget) -> String:
 	return ""
 
 ## May this player sit in [param seat] now: within the seat's reach of the eye, and in sight of it.
+## The keys of an `update_property` message its sender may write on their own player, the rest dropped.
+## Everything else a player replicates is the server's to say: what was relayed as sent let a client name
+## itself, speak past the chat's checks (`conversation`), claim a seat, or have `mining_tool` stored on
+## its player and read back as owned at its next login. Pure, for the tests.
+static func client_writable(data: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in CLIENT_WRITABLE:
+		if data.has(key):
+			out[key] = data[key]
+	return out
+
+
+## A {x, y, z} sent by a client as a Vector3; anything else (absent, null, not numbers) is zero. Pure.
+static func vector_of(sent: Variant) -> Vector3:
+	if not (sent is Dictionary):
+		return Vector3.ZERO
+	var out := Vector3.ZERO
+	for i in 3:
+		var value: Variant = (sent as Dictionary).get(["x", "y", "z"][i])
+		if value is float or value is int:
+			out[i] = float(value)
+	return out
+
+
+## Whether [param point] (world) is within [param reach_m] of the player's eye: the server's bound on what
+## a client says it acts on. Wider than the client's own reach, which it does not replace.
+func _in_reach(point: Vector3, reach_m: float = REACH_GUARD_M) -> bool:
+	return player.interact_ray.global_position.distance_to(point) <= reach_m
+
+
+## Where [param target] is aimed at: the point it names (a rock piece: its middle), else its origin.
+func _aim_point_of(target: Node) -> Vector3:
+	return target.aim_point() if target.has_method("aim_point") else (target as Node3D).global_position
+
+
 func _can_board(seat: VehicleSeat) -> bool:
 	return seat.within_reach(player.interact_ray.global_position) and _can_see(seat)
 

@@ -1514,7 +1514,6 @@ func is_on_fault(hit_local: Vector3) -> bool:
 ## `push_dir_local` = drill direction, kept in the signature (PlayerServer sends it) but NOT applied:
 ## the two halves separate under their own new centres of mass, no scripted impulse.
 func server_perforate(hit_local: Vector3, _push_dir_local: Vector3 = Vector3.ZERO) -> void:
-	print("YOLO")
 	if not OS.has_feature("dedicated_server"):
 		return
 	# Find the last un-fractured crack plane — only one can be active at a time.

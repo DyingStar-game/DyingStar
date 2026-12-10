@@ -200,8 +200,11 @@ static func full_goods(data: Dictionary) -> Array:
 ## The goods of [param crate] into [param depot_uuid]'s stock: true when they are there.
 static func _deliver(crate: Node, shelf: Node, depot_uuid: String, depositor: String) -> bool:
 	if not await may_deposit(crate, depositor):
-		print("[Warehouse] %s refused: %s may not deposit %s's crate" % [_crate_id(crate), depositor,
-			CrateContent.holder_of(crate.get("content"))])
+		# The mission service was asked meanwhile: a crate freed since (its depot streamed out, deleted) is a
+		# dangling pointer in a release build, not to be read for the sake of a log line.
+		if is_instance_valid(crate):
+			print("[Warehouse] %s refused: %s may not deposit %s's crate" % [_crate_id(crate), depositor,
+				CrateContent.holder_of(crate.get("content"))])
 		return false
 	# Still on that shelf once the mission service answered: taken back meanwhile, it is no delivery.
 	if not is_instance_valid(crate) or crate.get_parent() != shelf:

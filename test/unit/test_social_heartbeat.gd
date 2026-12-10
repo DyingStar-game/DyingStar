@@ -86,3 +86,13 @@ func test_unknown_ids_of_a_batch_answer() -> void:
 	assert_eq(SOCIAL_HEARTBEAT._unknown_ids_of({"data": {"accepted": ["a"]}}), "")
 	assert_eq(SOCIAL_HEARTBEAT._unknown_ids_of({"data": null}), "")
 	assert_eq(SOCIAL_HEARTBEAT._unknown_ids_of(null), "")
+
+
+## Handed over to another server, a player's playtime base does not wait for them here: found again when
+## they came back, all the time spent elsewhere was counted as played.
+func test_a_player_handed_over_leaves_no_playtime_base() -> void:
+	var heartbeat: Node = autofree(SOCIAL_HEARTBEAT.new())
+	heartbeat._playtime_base["p"] = 1
+	heartbeat.on_player_handed_over("p")
+	assert_false(heartbeat._playtime_base.has("p"))
+	heartbeat.on_player_handed_over("never-here")  # nothing to do, no error

@@ -145,3 +145,18 @@ func test_an_empty_server_asks_until_horizon_answers() -> void:
 	_interest._last_publish_ms -= _interest.ANSWER_GRACE_MS
 	_interest.tick()
 	assert_eq(_published().size(), 2, "answered: only a change publishes now")
+
+
+## Horizon back to whole zones acknowledges no publish: those waiting are dropped, not kept for good.
+func test_whole_zones_keeps_no_publish_waiting() -> void:
+	_interest._in_flight = {1: [], 2: []}
+	_interest.on_ready({"mode": "zones"})
+	assert_true(_interest._in_flight.is_empty())
+
+
+## A Horizon that never answers: the publishes waiting are bounded, the oldest goes as one comes in.
+func test_publishes_never_acknowledged_are_bounded() -> void:
+	for i in 100:
+		_interest._publish({}, i)
+	assert_eq(_interest._in_flight.size(), _interest.IN_FLIGHT_MAX)
+	assert_true(_interest._in_flight.has(_interest._seq), "the latest is kept")
