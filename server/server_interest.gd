@@ -20,6 +20,10 @@ extends RefCounted
 const ANSWER_GRACE_MS := 10000
 ## Bodies of these types still moving are points too: what they roll into must exist.
 const MOVING_TYPES: Array[String] = ["vehicle"]
+## Most publishes kept waiting for their acknowledgement. Horizon answers the latest within a publish or
+## two; one that never answers (an older Horizon) left every publish here, each with every point, for the
+## server's lifetime.
+const IN_FLIGHT_MAX: int = 16
 
 ## The game server (server.gd), untyped: an autoload-free RefCounted must not name gameplay classes.
 var agent: Node = null
@@ -125,6 +129,7 @@ func _publish(points: Dictionary, now: int) -> void:
 		wire.append({"planet": str(points[k][0]), "x": p.x, "y": p.y, "z": p.z})
 		frames.append(points[k])
 	_in_flight[_seq] = frames
+	_in_flight.erase(_seq - IN_FLIGHT_MAX)  # one in, the oldest out: seqs are consecutive
 	ServerNetwork.send_message({"namespace": "props", "event": "interest",
 		"data": {"seq": _seq, "points": wire}}, "interest")
 
@@ -138,6 +143,7 @@ func on_ready(data: Dictionary) -> void:
 		if active:
 			print("[Interest] Horizon sends whole zones again")
 		active = false
+		_in_flight.clear()  # whole zones: no publish will be acknowledged, and they kept piling up
 		return
 	if not active:
 		print("[Interest] Horizon sends what lies near this server's points (interest mode)")

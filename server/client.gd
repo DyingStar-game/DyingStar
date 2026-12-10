@@ -1788,11 +1788,26 @@ func delete_player(event: Dictionary) -> void:
 		var remote_player = players_list[event["object_id"]]
 		players_list.erase(event["object_id"])
 		if is_instance_valid(remote_player):  # may already be freed with a deleted parent
+			_set_down_carried(remote_player)
 			remote_player.queue_free()
 		NetworkOrchestrator.set_gameserver_number_players.emit(players_list.size() - 1)
 		print("Player %s has been removed." % event["object_id"])
 	else:
 		print("Player to delete %s not found." % event)
+
+## What a leaving player carries, set down where it is before their body is freed: a carried prop is a child
+## of that body here. Horizon tells us a player left before the game server's drop of their load reaches us
+## (8 ms after, 2026-12-10): freed with the body, the crate was gone from this client while it lay on the
+## ground for everyone else, until the zone was entered again. The drop that follows places it as usual.
+func _set_down_carried(remote_player: Node) -> void:
+	var ground: Node = remote_player.get_parent()
+	if ground == null:
+		return
+	for child: Node in remote_player.get_children():
+		var net := PropSync.of(child)
+		if net != null:
+			net.client_parent_change(ground)
+
 
 ## The clocks a move came with, unix ms (-1 when absent): the game server's simulation time, then
 ## Horizon's on receiving it and on sending it to us.

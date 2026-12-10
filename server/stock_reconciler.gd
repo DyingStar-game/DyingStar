@@ -66,7 +66,10 @@ static func tick(tree: SceneTree) -> void:
 			_seen_ms.erase(id)  # gone to sleep: its grace starts over when it wakes again
 			_reported.erase(id)
 			_said.erase(id)
-	for depot: Node in depots:
+	# Untyped on purpose: each reconcile waits on the services, and a depot streamed out meanwhile is still in
+	# this list. Typed, the loop's own assignment of a freed object fails before is_instance_valid can say
+	# so, the coroutine stops there and _running stays true: no warehouse was reconciled again.
+	for depot: Variant in depots:
 		if is_instance_valid(depot) and _settled(depot):
 			await reconcile(depot)
 	_running = false
