@@ -2266,10 +2266,7 @@ func refresh_stargrot_sites(placements: Array[CavePlacement]) -> void:
 	assert(Globals.is_stargrot_explorer())
 	await quiesce_stargrot()
 	_join_lod_task()
-	_join_worker_tasks()
-	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
-		join_task(int(job["id"]))
-	_pad_jobs.clear()
+	_join_worker_tasks()  # the pad measures with the rest
 	for entry: Dictionary in _pad_queue.values():
 		entry["sent"] = false  # measured again if this terrain comes back
 	if _pad_pumping and get_tree().process_frame.is_connected(_pump_pad_queue):
@@ -2329,7 +2326,7 @@ func quiesce_offline() -> void:
 	for tasks: Dictionary in [_mesh_tasks, _pending_recipes, _server_chunk_tasks, _bridge_tasks]:
 		for entry: Dictionary in tasks.values():
 			var id := int(entry.get("task_id", -1))
-			if id >= 0:
+			if id > 0:  # 0 is no task (see _join_worker_tasks): asked about, it is never completed
 				pending.append(id)
 	while pending.any(func(id: int): return not WorkerThreadPool.is_task_completed(id)):
 		await get_tree().process_frame
@@ -2406,15 +2403,30 @@ func _join_worker_tasks() -> void:
 	for tasks: Dictionary in [_mesh_tasks, _pending_recipes, _server_chunk_tasks, _bridge_tasks]:
 		for entry: Dictionary in tasks.values():
 			var task_id : int = int(entry.get("task_id", -1))
-			if task_id >= 0:
+			if task_id > 0:  # 0: a recipe answered without a task (_submit_recipe_task), nothing to wait for
 				join_task(task_id)
 		tasks.clear()
+	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
+		join_task(int(job["id"]))
+	_pad_jobs.clear()
+	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
+	# as join_task waits: a mesh being loaded is made through the RenderingServer, which answers another
+	# thread only when this one flushes it.
+	for key: String in _cache_loads:
+		var path: String = _cache_loads[key].path
+		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			RenderingServer.force_sync()
+			OS.delay_usec(500)
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
+	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
 	_modifier_warm_tasks.clear()
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 		planet_data.join_line_merge()
+		planet_data.join_grade_jobs()
 
 
 ## Wait for a task that may still be running, from the main thread. A plain
@@ -5280,7 +5292,11 @@ func _poll_pending_recipes() -> void:
 		if task_id < 0 or not entry.get("done", false):
 			continue
 
-		if WorkerThreadPool.is_task_completed(task_id):
+		# 0: answered without a task. A real one sets `done` as its last line, before it returns: taken on the
+		# next poll, once it can be waited for -- dropped now, nothing ever released it.
+		if task_id > 0:
+			if not WorkerThreadPool.is_task_completed(task_id):
+				continue
 			PerfTasks.wait(task_id, "planet_terrain")
 		completed_keys.append(export_key)
 

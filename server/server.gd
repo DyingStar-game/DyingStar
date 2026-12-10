@@ -1758,6 +1758,7 @@ func _on_player_move(client_uuid: String, position: Vector3, rotation: Vector3) 
 		# on_player_live. Forget only the bookkeeping — a state left here would keep a body that has
 		# left this server inside every zone until the service's 30 s TTL expired.
 		MissionHeartbeat.forget(client_uuid)
+		SocialHeartbeat.on_player_handed_over(client_uuid)  # their playtime here is posted, not kept for later
 		_release_carried_for_transfer(player)
 		_unseat_for_transfer(player)
 		player.queue_free()
@@ -2154,6 +2155,7 @@ func create_player(event: Dictionary) -> void:
 		players_list_last_parent.erase(player_uuid)
 		players_list_creationdate.erase(player_uuid)
 		if is_instance_valid(old_player):
+			_release_for_good(old_player)  # the stale body may carry a crate, or sit in a truck
 			old_player.queue_free()
 		# Clear any stale pending messages for this player
 		for msg in pending_messages_player_parenting.duplicate():
@@ -3472,6 +3474,27 @@ func _unseat_for_transfer(player: Node) -> void:
 		holder.remove_child(player)
 
 
+## A player about to be freed for good (they quit, or a reconnection replaces their stale body), not handed
+## over: nothing they hold may go with them.
+##   - What they carry is put down where they stand. It hangs from them: freed with them, PropSync reported
+##     it to Horizon as DESTROYED, and the crate left the world and the base while its goods stayed "carried"
+##     in the inventory service. Whatever could not be put down is at least not reported as destroyed.
+##   - Their seat is left as on foot (server_exit); behind a shut door server_exit refuses, and the body was
+##     then freed inside the vehicle with its seat still held -- the sequence _unseat_for_transfer describes.
+##     It takes over there: seat released, body out of the vehicle, whatever the door.
+func _release_for_good(player: Node) -> void:
+	var role: Variant = player.get("_role")
+	if player.get("hands_item") != null and player.is_inside_tree() \
+			and role is Object and (role as Object).has_method("_server_drop_carried_item"):
+		(role as Object).call("_server_drop_carried_item")
+	_release_carried_for_transfer(player)
+	if "_seat_node" in player and is_instance_valid(player._seat_node):
+		var vehicle: Node = player._seat_node.get_parent()
+		if vehicle != null and vehicle.has_method("server_exit"):
+			vehicle.server_exit(player)
+		_unseat_for_transfer(player)  # nothing left to do when server_exit let them out
+
+
 ## Horizon sends us what lies near our players, not our whole zones (server/server_interest.gd): what we do
 ## not hold may still exist. Spawns then go `if_absent` (NetworkOrchestrator.spawn_prop_authoritative).
 func interest_active() -> bool:
@@ -4215,10 +4238,7 @@ func remove_player(event: Dictionary) -> void:
 		# collision-less body straight out of a VehicleBody3D's frame is the sequence that preceded
 		# the 2026-09-13 preprod flood of invalid-ObjectID errors and the crash that followed.
 		# players_list no longer holds the uuid, so the move this emits is dropped by _on_player_move.
-		if "_seat_node" in player and is_instance_valid(player._seat_node):
-			var vehicle: Node = player._seat_node.get_parent()
-			if vehicle != null and vehicle.has_method("server_exit"):
-				vehicle.server_exit(player)
+		_release_for_good(player)
 		player.queue_free()
 	# Clear any pending spawn messages for this player
 	for msg in pending_messages_player_parenting.duplicate():
@@ -4243,6 +4263,7 @@ func freeze_object(event: Dictionary, append = true) -> bool:
 		if players_list.has(object["object_uuid"]):
 			var player = players_list[object["object_uuid"]]
 			print("erase player (1): %s" % object["object_uuid"])
+			SocialHeartbeat.on_player_handed_over(str(object["object_uuid"]))
 			players_list.erase(object["object_uuid"])
 			_forget_player_moves(str(object["object_uuid"]))
 			_release_carried_for_transfer(player)

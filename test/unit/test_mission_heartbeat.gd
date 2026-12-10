@@ -336,3 +336,22 @@ func test_a_short_answer_is_said_with_its_counts() -> void:
 	var heartbeat: Node = autofree(MISSION_HEARTBEAT.new())
 	heartbeat._note_sent(3, 2)
 	assert_eq(heartbeat._last_reported, 3)
+
+
+## An answer on its way when the player left (a carried read-back, a batch of states) does not write them
+## back: the entry stayed for good, and was pushed as what they carry if they came back.
+func test_an_answer_for_a_player_who_left_is_not_adopted() -> void:
+	var heartbeat: Node = autofree(MISSION_HEARTBEAT.new())
+	heartbeat._carried["p"] = {"ore.gold": 3}
+	heartbeat.forget("p")
+	heartbeat._adopt_carried("p", "ore.gold", 5)
+	assert_false(heartbeat._carried.has("p"), "gone: nothing is kept of them")
+	heartbeat.on_player_live("p", null)
+	assert_false(heartbeat._gone.has("p"), "back: what is read of them is theirs again")
+
+
+func test_those_who_left_long_ago_are_not_remembered() -> void:
+	var heartbeat: Node = autofree(MISSION_HEARTBEAT.new())
+	heartbeat._gone["old"] = Time.get_ticks_msec() - heartbeat.GONE_KEPT_MS - 1
+	heartbeat.forget("p")
+	assert_eq(heartbeat._gone.keys(), ["p"])
