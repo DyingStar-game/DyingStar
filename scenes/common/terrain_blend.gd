@@ -83,7 +83,9 @@ func refresh() -> void:
 	if _ablated():
 		_clear()
 		return
-	if _targets.is_empty():
+	# A mesh of the list gone since it was collected: the object changed its own meshes (a mined rock swaps
+	# its CSG for a MeshInstance3D and back on each cut), so the list is collected again, new meshes and all.
+	if _targets.is_empty() or _lost_a_target():
 		_collect_targets()
 	var planet: Planet = _planet()
 	if planet == null or _targets.is_empty():
@@ -533,6 +535,14 @@ const NO_FRINGE_GROUP := &"no_ground_fringe"
 ## A part of an object that is a box of its own -- one container of a row of homes -- is in this group: its
 ## meshes tell their outer walls from their inner ones against ITS box, not the whole object's (box_owner_of).
 const BOX_GROUP := &"ground_fringe_box"
+
+
+## Whether a mesh of the list was freed, or taken out of the object, since it was collected.
+func _lost_a_target() -> bool:
+	for gi in _targets:
+		if not is_instance_valid(gi) or not gi.is_inside_tree():
+			return true
+	return false
 
 
 func _collect_targets() -> void:
