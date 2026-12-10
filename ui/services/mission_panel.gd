@@ -1000,9 +1000,15 @@ func _reset_contract(box: VBoxContainer) -> void:
 
 ## Load one mission and render it as a document in [param box].
 func _open_contract(box: VBoxContainer, mission_id: String) -> void:
+	# Every caller comes here after the services answered, and the answer is waited for again below: the
+	# card this box belongs to may have been rebuilt meanwhile (a refresh, another tab), the box freed.
+	if not is_instance_valid(box):
+		return
 	_close_popover(box)
 	_clear_contract(box)
 	var result: Dictionary = await PlayerServices.mission_get(mission_id)
+	if not is_instance_valid(box):
+		return
 	if not bool(result.get("ok", false)):
 		box.add_child(_label(HttpClient.describe_error(result), WARN))
 		return
@@ -1803,7 +1809,10 @@ func _invite_player(mission_id: String, contract: VBoxContainer, picker: Service
 		return
 	var target := {"playerId": player_id}
 	if _report(await PlayerServices.mission_invite(mission_id, target), tr("%%SVC_MSG_MISSION_INVITED")):
-		picker.clear_pick()
+		# The picker lives in the share popover, emptied when it closes (_close_popover): another card
+		# opened, or Share pressed again, while the invitation was on its way.
+		if is_instance_valid(picker):
+			picker.clear_pick()
 		await _open_contract(contract, mission_id)
 
 

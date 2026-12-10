@@ -4369,6 +4369,11 @@ func server_enter(player: Node, seat_name: String = "", force: bool = false) -> 
 		return
 	if not force and (not seat.is_free() or _seat_door_blocked(seat)):
 		return
+	# One seat at a time. Seated already (here or in the truck parked alongside, both within reach), the
+	# player held two seats: leaving freed one only, and the other vehicle kept them as its pilot, driven
+	# from afar by whoever sat elsewhere.
+	if not force and "_seat_node" in player and is_instance_valid(player._seat_node):
+		return
 	# Both hands are on what you carry: put it down before you climb in. Refused here rather than
 	# silently dropping the load, because dropping someone's crate for them -- possibly into the
 	# scenery, or under the truck -- is not a decision the game should take on their behalf.

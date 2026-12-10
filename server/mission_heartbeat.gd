@@ -92,6 +92,8 @@ const DEFAULT_USIM_URL: String = "http://service-universesimulator:9600"
 const KEYED_ATTEMPTS: int = 3
 const KEYED_RETRY_S: float = 2.0
 ## The holder kind this node writes under. Only a player can be the server's own actor: a crate of
+## How long (ms) a player who left is remembered as gone (forget): longer than any answer still on its way.
+const GONE_KEPT_MS: int = 600_000
 ## ore credited to a corporation is the corporation's good, not the miner stepping on the pedal.
 const PLAYER_HOLDER: String = "player"
 ## service-inventory's goods vocabulary for mined ore: a mineral id prefixed with this.
@@ -115,6 +117,8 @@ var _carried: Dictionary = {}
 ## player uuid -> the exact entry the service last accepted, so a hook-triggered push can tell a
 ## change from a restatement.
 var _sent: Dictionary = {}
+## player uuid -> ticks msec they left at (forget), for GONE_KEPT_MS or until they are live again.
+var _gone: Dictionary = {}
 
 ## One flush at a time: HTTPRequest serves a single request, and a flush is a chain of them.
 var _flush_running: bool = false
@@ -203,6 +207,7 @@ func _carried_is_active() -> bool:
 ## which re-seats a seated hand-over BEFORE this is called — so the seat read here is the one the
 ## player actually landed in, not the dormant body's.
 func on_player_live(player_id: String, node: Node3D) -> void:
+	_gone.erase(player_id)  # back: what is read of them is theirs again
 	if not _accepts(player_id, node):
 		return
 	_seat[player_id] = seat_state_of(node)
@@ -234,6 +239,13 @@ func forget(player_id: String) -> void:
 	_seat.erase(player_id)
 	_carried.erase(player_id)
 	_sent.erase(player_id)
+	# An answer still on its way for them (a carried read-back, a batch of states) is not to write them
+	# back: it did, and the entry stayed for good -- pushed as what they carry if they came back.
+	var now: int = Time.get_ticks_msec()
+	for id: String in _gone.keys():
+		if now - int(_gone[id]) > GONE_KEPT_MS:
+			_gone.erase(id)
+	_gone[player_id] = now
 
 
 ## What this player physically has with them, as {goodType: quantity}. A full snapshot, not a delta:
@@ -491,6 +503,8 @@ static func carried_of(view: Variant) -> int:
 
 ## Write one good's quantity into [member _carried] and push if that moved anything.
 func _adopt_carried(player_id: String, good_type: String, units: int) -> void:
+	if _gone.has(player_id):
+		return  # they left while the inventory answered
 	var entry: Dictionary = (_carried.get(player_id, {}) as Dictionary).duplicate()
 	if units > 0:
 		entry[good_type] = units
@@ -609,7 +623,8 @@ func _send_chunk(chunk: Array) -> bool:
 		return false
 	_note_error("", "player-states")
 	for entry: Dictionary in chunk:
-		_sent[str(entry.get("playerId", ""))] = entry
+		if not _gone.has(str(entry.get("playerId", ""))):  # left while the batch was on its way
+			_sent[str(entry.get("playerId", ""))] = entry
 	_note_sent(chunk.size(), _updated_count(result))
 	return true
 
@@ -623,8 +638,10 @@ func _note_sent(size: int, updated: int) -> void:
 		_last_reported = size
 		print("[MissionHeartbeat] player-states OK (%d)" % size)
 	if updated >= 0 and updated != size:
-		push_warning("[MissionHeartbeat] player-states accepted %d of %d — those players are missing "
-				+ "from their mission zones" % [updated, size])
+		# The whole text in brackets: `%` binds tighter than `+`, and formatted the second half alone, which
+		# has no placeholder -- an error in place of the warning.
+		push_warning(("[MissionHeartbeat] player-states accepted %d of %d — those players are missing "
+				+ "from their mission zones") % [updated, size])
 
 
 ## The service's `updated` count, or -1 when the answer does not carry a readable one.

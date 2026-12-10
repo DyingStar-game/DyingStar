@@ -146,6 +146,9 @@ static func ensure_loaded() -> bool:
 	_loaded = true
 	var result: Dictionary = await PlayerServices.poi_list(PICK_LIMIT, 0)
 	if not bool(result.get("ok", false)):
+		# Not loaded: the next caller asks again. Left true, one failed fetch answered "loaded" with an
+		# empty list to every picker until the end of the session.
+		_loaded = false
 		return false
 	var fetched: Array = ServicePage.items_of(result)
 	# Keep whatever this session created: the endpoint is not expected to list them, and a builder

@@ -11,14 +11,24 @@ on:
   workflow_dispatch:
     inputs:
       no_cache:
-        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime, gdb)"
+        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime)"
+        required: false
+        default: false
+        type: boolean
+      with_gdb:
+        description: "Install gdb in the image (crash backtraces with DEBUG_GDB=1 in the pod)"
         required: false
         default: false
         type: boolean
   workflow_call:
     inputs:
       no_cache:
-        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime, gdb)"
+        description: "Disable the Docker layer cache (the system layers: apt, .NET runtime)"
+        required: false
+        default: false
+        type: boolean
+      with_gdb:
+        description: "Install gdb in the image (crash backtraces with DEBUG_GDB=1 in the pod)"
         required: false
         default: false
         type: boolean
@@ -145,12 +155,20 @@ jobs:
         run: tools/ci/export_server.sh build/server
 
       # The context is the export: what changes at each build comes last (.docker/Dockerfile), so its system
-      # layers (apt, .NET runtime, gdb) come from the cache. A pull request reads it but does not write it.
+      # layers (apt, .NET runtime) come from the cache. A pull request reads it but does not write it. The ISO
+      # week is a build arg of the apt layer: it is rebuilt, with the Debian security updates, once a week.
+      - name: ISO week of the system layer
+        id: week
+        run: echo "week=$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
           context: build/server
           file: .docker/Dockerfile
+          build-args: |
+            APT_CACHE_WEEK=${{ steps.week.outputs.week }}
+            WITH_GDB=${{ inputs.with_gdb == true }}
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ env.IMAGE_NAME }}:${{ env.IMAGE_TAG }}
           no-cache: ${{ inputs.no_cache == true }}
