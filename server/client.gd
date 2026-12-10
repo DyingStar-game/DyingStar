@@ -297,6 +297,9 @@ func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
 		return
 	link = ClassDB.instantiate("HorizonLink")
+	var connect_started_ms: int = Time.get_ticks_msec()
+	var connect_trace: String = Obs.start_trace("client.horizon_connect",
+			{"transport": "webtransport", "compression": horizon_compression})
 	var err: int = link.connect_to_url(horizon_url, {
 		"compression": horizon_compression,
 		"tls_verify": horizon_tls_verify,
@@ -305,6 +308,7 @@ func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 	})
 	if err != OK:
 		push_error("connect_to_url returned error: %d" % err)
+		_end_connect_span(connect_trace, connect_started_ms, "start_failed")
 		remove_loading_node()
 		GameOrchestrator.change_game_state(GameOrchestrator.GameStates.CONNEXION_ERROR)
 		return
@@ -316,10 +320,12 @@ func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 			_backlog.push(event)
 		await get_tree().process_frame
 	if link == null:
+		_end_connect_span(connect_trace, connect_started_ms, "cancelled")
 		return  # shut down while connecting
 
 	if link.get_status() == link.STATUS_OPEN:
 		print("Horizon session OPEN (WebTransport)")
+		_end_connect_span(connect_trace, connect_started_ms, "ok")
 		set_process(true)
 		# Initialization request to the server (player name + spawn point)
 		_send_event("player", "init", {
@@ -328,6 +334,8 @@ func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 			"move_clocks": ClientConfig.get_bool("debug_move_clocks", false),
 		})
 	else:
+		_end_connect_span(connect_trace, connect_started_ms, "failed",
+				{"close_kind": str(link.get_close_kind()), "close_code": int(link.get_close_code())})
 		remove_loading_node()
 		push_error("Unable to connect to %s: %s %d %s"
 				% [horizon_url, link.get_close_kind(), link.get_close_code(), link.get_close_reason()])
@@ -342,6 +350,16 @@ func start_client(receveid_universe_scene: Node, _ip, _port) -> void:
 	# same bus: two unaligned copies of the same voice summed together (~+6 dB, comb filtering) and
 	# the input device stayed open even without voice chat. `audio/driver/enable_input`, which that
 	# code also forced, is already set in project.godot.
+
+
+## Close the "client.horizon_connect" span and record how long the connection took, by outcome (telemetry).
+## [param result] ok, failed (with the close kind and code), start_failed or cancelled.
+func _end_connect_span(trace: String, started_ms: int, result: String, extra: Dictionary = {}) -> void:
+	var tags: Dictionary = {"result": result}
+	tags.merge(extra)
+	Obs.add_tags_to_trace(trace, tags)
+	Obs.stop_trace(trace)
+	Obs.add_to_record("dyingstar.client.connect_seconds", float(Time.get_ticks_msec() - started_ms) / 1000.0, tags)
 
 
 func _load_client_ini_file() -> void:

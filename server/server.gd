@@ -2136,7 +2136,22 @@ static func spawn_is_npc(player_data: Dictionary) -> bool:
 	return true
 
 
+## Creates the player's body on this server. Timed as a trace span and a histogram (telemetry, off unless the export runs):
+## how long the server spends building an arrival is what a player feels as a hitch for everyone else. NPCs are told apart
+## (`is_npc`), so that hundreds of them do not hide what the humans cost.
 func create_player(event: Dictionary) -> void:
+	var data: Dictionary = event.get("data", {})
+	var object_data: Dictionary = data.get("object_data", {}) if data.get("object_data", {}) is Dictionary else {}
+	var tags: Dictionary = {"is_npc": spawn_is_npc(object_data), "player.id": str(data.get("object_uuid", ""))}
+	var trace: String = Obs.start_trace("server.player_spawn", tags)
+	var started_us: int = Time.get_ticks_usec()
+	_create_player_untraced(event)
+	Obs.stop_trace(trace)
+	Obs.add_to_record("dyingstar.server.player_spawn_seconds", float(Time.get_ticks_usec() - started_us) / 1000000.0,
+			{"is_npc": tags["is_npc"]})
+
+
+func _create_player_untraced(event: Dictionary) -> void:
 	var player_uuid = ""
 	if event["data"].has("object_uuid"):
 		player_uuid = event["data"]["object_uuid"]
