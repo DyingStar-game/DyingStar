@@ -72,7 +72,6 @@ suspension_damping_compression = 0.38
 suspension_damping_relaxation = 0.8
 wheel_roll_influence = 0.05
 debug_color_driven_wheels = false
-max_payload = 1200.0
 debug_show_cargo_bay = false
 sfx_door_open = ExtResource("2_urxpd")
 sfx_door_open_db = -10.0

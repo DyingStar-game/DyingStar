@@ -70,6 +70,16 @@ static func _refresh(tree: SceneTree) -> void:
 		apply(depot, wanted, checked, on_way)
 
 
+## What a crate counts for in a mission: its `units`, the kilograms WarehouseDelivery moves in and out of the
+## warehouses and the mission service adds up. Worked out again from the ore's volume (CrateContent.metal_kg),
+## a crate filled before the rocks weighed five times more (2026-12-01) counted five times its units: two crates
+## of 12 kg covered an 80 kg delivery, and no third was kept (playtest 2026-12-09, 24 / 80 loaded at M0001).
+static func counted_kg(content: Variant) -> float:
+	if not (content is Dictionary):
+		return 0.0
+	return float(int((content as Dictionary).get("units", 0)))
+
+
 ## Sort a player's mission [param rows] into [param held] (an active assignment) and [param dropped] (any
 ## other). Every row counts: stopping at the first one seen of a mission, a partner who had left it hid the
 ## one still holding it, and the mission lost its crates. Pure, for the tests.
@@ -132,7 +142,7 @@ static func on_their_way(wanted: Dictionary, checked: Dictionary, refineries: Ar
 			continue
 		var mission := str(((content as Dictionary)["for_mission"] as Dictionary).get("id", ""))
 		if wanted.has(mission):
-			out[mission] = float(out.get(mission, 0.0)) + CrateContent.metal_kg(content)
+			out[mission] = float(out.get(mission, 0.0)) + counted_kg(content)
 		elif checked.has(mission):
 			var c: Dictionary = (content as Dictionary).duplicate()
 			c.erase("for_mission")
@@ -210,6 +220,9 @@ static func _source_depot(objective: Dictionary, params: Dictionary) -> String:
 	return str((metadata as Dictionary).get("persistence", "")) if metadata is Dictionary else ""
 
 
+## Mission id -> the kg it was last logged short (_say_short).
+static var _short_said: Dictionary = {}
+
 ## Bring the marks on [param depot]'s shelved crates in line with [param wanted] (mission id -> need):
 ## lift those of missions [param checked] says are no longer held, then reserve, per need on this depot,
 ## crates of its good until their metal covers what is left (shelf order, the board's).
@@ -228,7 +241,7 @@ static func apply(depot: Node, wanted: Dictionary, checked: Dictionary, on_way: 
 		if lift or (not need.is_empty() and float(held_kg.get(mission, 0.0)) >= float(need["kg"])):
 			_mark(crate, {})
 		else:
-			held_kg[mission] = float(held_kg.get(mission, 0.0)) + CrateContent.metal_kg(content)
+			held_kg[mission] = float(held_kg.get(mission, 0.0)) + counted_kg(content)
 			# Kept, and for whoever holds the mission NOW: a partner who joined after the crate was kept
 			# was not in its `ids`, and could not take it.
 			if not need.is_empty() and reserved != _reservation(mission, need):
@@ -244,7 +257,23 @@ static func apply(depot: Node, wanted: Dictionary, checked: Dictionary, on_way: 
 			if content.get("reserved_for") is Dictionary or CrateContent.good_type(content) != str(need["good"]):
 				continue
 			_mark(crate, _reservation(mission, need))
-			held_kg[mission] = float(held_kg.get(mission, 0.0)) + CrateContent.metal_kg(content)
+			held_kg[mission] = float(held_kg.get(mission, 0.0)) + counted_kg(content)
+		_say_short(depot, mission, float(need["kg"]) - float(held_kg.get(mission, 0.0)))
+
+
+## Log, once each time it changes, that [param depot]'s shelves cannot cover [param mission]: [param short_kg]
+## of its goods are on no free crate (a mission sized on the stock, other missions holding the crates). Its
+## players found too few crates to load and nothing said why (playtest 2026-12-09).
+static func _say_short(depot: Node, mission: String, short_kg: float) -> void:
+	var said := float(_short_said.get(mission, 0.0))
+	if short_kg <= 0.0:
+		_short_said.erase(mission)
+		return
+	if is_equal_approx(said, short_kg):
+		return
+	_short_said[mission] = short_kg
+	print("[Transport] %s: mission %s is %.0f kg short, no free crate of its goods left on the shelves" % [
+			depot.name, mission, short_kg])
 
 
 ## The crates shelved in [param depot] (delivered there), in shelf-label order.

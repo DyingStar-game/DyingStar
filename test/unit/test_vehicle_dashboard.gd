@@ -24,6 +24,8 @@ func test_the_power_bar_turns_red_as_the_motor_gives_all() -> void:
 func test_the_lights_colours() -> void:
 	assert_eq(VehicleDashboard.light_colour(true), VehicleDashboard.GREEN)
 	assert_eq(VehicleDashboard.light_colour(false), VehicleDashboard.OFF_COLOR, "off: faint, still in place")
+	assert_eq(VehicleDashboard.light_colour(true, true), VehicleDashboard.RED, "a lamp broken: red")
+	assert_eq(VehicleDashboard.light_colour(false, true), VehicleDashboard.RED, "a fault light: red even off")
 	assert_eq(VehicleDashboard.handbrake_colour(true, 0.0, 0.7), VehicleDashboard.RED, "parked: steady red")
 	var blink: Array = [VehicleDashboard.handbrake_colour(true, 20.0, 0.1), VehicleDashboard.handbrake_colour(true, 20.0, 0.3)]
 	assert_ne(blink[0], blink[1], "driven against it: it blinks")

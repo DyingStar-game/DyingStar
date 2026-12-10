@@ -21,6 +21,14 @@ const CRATE_CATALOG_KEY := "hauling_box"
 ## The least a stocked crate is filled to (of a full one): its weight is drawn between that and full, so
 ## the crates of a warehouse do not all weigh the same (playtest 2026-11-09).
 const MIN_FILL := 0.6
+## The least the last crate stocked holds (of a full one): below it, what is missing is left to the next goods
+## shelved. Missing more is stocked down to it, so the shelves hold what the stock says to a few kg -- a
+## mission counted on the stock, and a whole lightest crate short (up to 45 kg once a crate held 76) left a
+## delivery unable to load (playtest 2026-12-09).
+const LEAST_LAST_FILL := 0.1
+## A crate packed while ores weighed a 25th of their real weight (before 2026-12-01) counts a fifth of the
+## metal it holds now (its units were reckoned then): units under this share of today's metal give it away.
+const OLD_PACK_UNITS_SHARE := 0.5
 ## Depot meta: ticks msec until which crates just spawned there are on their way through Horizon --
 ## counted by nobody yet, so the depot is not reconciled before (hold_off).
 const HOLD_META := &"stock_hold_until_ms"
@@ -137,10 +145,18 @@ static func reconcile(depot: Node) -> void:
 		var full := int(_new_content(good, {}).get("units", 0))
 		var units: Array = []
 		var kept: Array = []
+		var metal: Array = []
 		for crate: Node in crates:
 			var content: Dictionary = crate.get("content")
 			units.append(int(content.get("units", 0)))
 			kept.append(content.get("reserved_for") is Dictionary)
+			metal.append(CrateContent.metal_kg(content))
+		# Old light crates go first, the stock untouched: the next cycle stocks what they held in crates of
+		# today's weight. A truck took 16 of them for a solo mission, and 16 of today's, 2.4 t, it cannot move.
+		var repack := old_pack_plan(units, metal, kept)
+		if not repack.is_empty():
+			_take(crates, repack, good, depot.name, "packed at the old ore weight, repacked")
+			continue
 		var have := int(stock.get(good, 0))
 		var taken := take_plan(units, kept, sum - have)
 		var fills := fills_for(have - sum, full, _rng)
@@ -148,7 +164,7 @@ static func reconcile(depot: Node) -> void:
 			print("[Stock] %s: %s stock %d, crates %d kg (%d) -> -%d / +%d crate(s)" % [depot.name, good,
 					have, sum, crates.size(), taken.size(), fills.size()])
 		if not taken.is_empty():
-			_take(crates, taken, good, depot.name)
+			_take(crates, taken, good, depot.name, "consumed")
 		elif not fills.is_empty():
 			await _add(depot, good, fills)
 			if not is_instance_valid(depot):
@@ -184,18 +200,31 @@ static func take_plan(units: Array, kept: Array, excess: int) -> Array[int]:
 	return out
 
 
+## Which crates (indices in [param units], their units; [param metal], the metal each holds at today's weight,
+## game kg) were packed at the old weight (OLD_PACK_UNITS_SHARE), never one [param kept] for a transport. Pure.
+static func old_pack_plan(units: Array, metal: Array, kept: Array) -> Array[int]:
+	var out: Array[int] = []
+	for i: int in units.size():
+		if (i < kept.size() and bool(kept[i])) or i >= metal.size():
+			continue
+		if float(metal[i]) >= 2.0 and float(units[i]) < float(metal[i]) * OLD_PACK_UNITS_SHARE:
+			out.append(i)
+	return out
+
+
 ## The fills (of a full crate, worth [param full] units) of the crates to stock for [param missing] units:
-## each drawn by [param rng] between MIN_FILL and full, the last cut to what is missing, and none once less
-## than the lightest crate is missing. Pure but for the draw.
+## each drawn by [param rng] between MIN_FILL and full, the last cut to what is missing (lighter than the
+## others when less than the lightest crate is left), and none once less than LEAST_LAST_FILL of a crate is
+## missing. Pure but for the draw.
 static func fills_for(missing: int, full: int, rng: RandomNumberGenerator) -> Array[float]:
 	var out: Array[float] = []
 	if full <= 0:
 		return out
-	var least := ceili(full * MIN_FILL)
+	var least := maxi(1, ceili(full * LEAST_LAST_FILL))
 	while missing >= least:
 		var fill := minf(rng.randf_range(MIN_FILL, 1.0), float(missing) / float(full))
 		out.append(fill)
-		missing -= roundi(full * fill)
+		missing -= maxi(1, roundi(full * fill))
 	return out
 
 
@@ -209,8 +238,9 @@ static func crates_of_good(depot: Node, good: String) -> Array:
 	return out
 
 
-## Take the crates of [param crates] at [param indices] (take_plan) off their shelves for good.
-static func _take(crates: Array, indices: Array[int], good: String, depot_name: String) -> void:
+## Take the crates of [param crates] at [param indices] (take_plan, old_pack_plan) off their shelves for good,
+## logged with [param why]. The stock is not touched.
+static func _take(crates: Array, indices: Array[int], good: String, depot_name: String, why: String) -> void:
 	var taken := 0
 	for i: int in indices:
 		var crate: Node = crates[i]
@@ -224,7 +254,7 @@ static func _take(crates: Array, indices: Array[int], good: String, depot_name: 
 		if NetworkOrchestrator.network_agent != null and NetworkOrchestrator.network_agent.has_method("_on_prop_delete"):
 			NetworkOrchestrator.network_agent._on_prop_delete(uuid, CRATE_TYPE)
 		taken += 1
-	print("[Stock] %s: %d crate(s) of %s taken off the shelves (consumed)" % [depot_name, taken, good])
+	print("[Stock] %s: %d crate(s) of %s taken off the shelves (%s)" % [depot_name, taken, good, why])
 
 
 ## Put a crate of [param good] per fill of [param fills] on free slots of [param depot]'s shelves, as if

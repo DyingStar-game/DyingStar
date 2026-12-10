@@ -171,7 +171,8 @@ static func _paper_for(lit: bool) -> StandardMaterial3D:
 static func paper_pair(material: Material) -> Array:
 	if material == null or _paper.is_empty():
 		return []
-	if _paper.has(material):
+	# Typed: asked about a shader material (a drawing, a sand pass), has() logs an error. Not paper either way.
+	if material is StandardMaterial3D and _paper.has(material):
 		return [_paper[0], _paper[1]]
 	# A drawn plate falling asleep far off: its batch draws blank paper (the text is not read from there, and
 	# the drawing's viewport goes once no plate wears it).

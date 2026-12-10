@@ -908,6 +908,9 @@ var _handbrake: bool = true  # server: hand brake engaged — vehicles SPAWN par
 var _net_handbrake: bool = false  # client: replicated hand brake state (for the HUD)
 var _headlights_on: bool = false  # server: head lights on/off
 var _lamp_glow: LampGlow  # this vehicle's own lamp glass, found once in the tree (set_headlights)
+## True when a head lamp is broken (Charpy: a dent over it), switched on or not -- the dashboard's fault light.
+## Worked out from the replicated damage on every side, each time it changes (set_headlights). Read only.
+var headlights_broken: bool = false
 var _interp := NetInterpolator.new()  # client-side smoothing of the replica
 var _powertrain := VehiclePowertrain.new()
 ## What is bolted into this vehicle, and what the chassis will take. Kept out of this file on
@@ -3002,7 +3005,7 @@ func _wind_on_doors() -> void:
 	var air_local : Vector3 = to_local_basis * (wind_world - linear_velocity)
 	var rho : float = air_density_now()
 	for handle: VehicleDoorHandle in _wind_handles:
-		if not is_door_open(handle.door_id):
+		if not _door_swings_open(handle.door_id):
 			continue
 		var leaf : Vector2 = door_leaf(handle)
 		if leaf.x <= 0.0:
@@ -3031,8 +3034,8 @@ func open_doors_wind_kmh() -> Vector2:
 	var lowest: float = INF
 	var rho: float = -1.0
 	for handle: VehicleDoorHandle in _wind_handles:
-		if not is_door_open(handle.door_id):
-			continue
+		if not _door_swings_open(handle.door_id):
+			continue  # shut, or torn off: nothing left to close, no light nor alarm for it
 		any_open = true
 		var leaf: Vector2 = door_leaf(handle)
 		if leaf.x <= 0.0:
@@ -3136,6 +3139,11 @@ func is_occupied_by(player: Node) -> bool:
 ## client gates this too, but the server is the source of truth — never trust the client).
 func _seat_door_blocked(seat: Node) -> bool:
 	return "door_id" in seat and str(seat.door_id) != "" and not is_door_open(str(seat.door_id))
+
+## True if the door is open and still on its hinges: what the wind can swing and the dashboard warns about
+## (a torn-off door counts as open for boarding and loading, never as one left open).
+func _door_swings_open(door_id: String) -> bool:
+	return not failures.is_door_torn(door_id) and is_door_open(door_id)
 
 ## True if the door is open — server reads _door_state, a client replica reads replicated _net_doors.
 func is_door_open(door_id: String) -> bool:
@@ -4936,6 +4944,7 @@ func set_headlights(on: bool) -> void:
 		var works := not failures.is_lamp_broken(_relative_transform(light as Node3D).origin)
 		(light as Node3D).visible = on and works
 		lit += 1 if works else 0
+	headlights_broken = lit < _headlights().size()
 	if _lamp_glow == null and is_inside_tree():
 		_lamp_glow = LampGlow.of(_find_model_root(), headlight_glass_materials)
 	if _lamp_glow != null:
@@ -4959,7 +4968,6 @@ func toggle_headlights() -> void:
 ## (the dashboard reads this). set_headlights keeps _headlights_on in sync on both sides.
 func is_headlights_on() -> bool:
 	return _headlights_on
-
 ## Forward speed in km/h (positive when driving toward the cab, -Z).
 ## The full brake, as VehicleBody3D takes it: the most impulse (N·s) each wheel may apply in one step
 ## of [param delta] s, so that all of them together decelerate the vehicle's CURRENT mass at
