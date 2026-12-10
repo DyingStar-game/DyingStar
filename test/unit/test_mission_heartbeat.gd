@@ -330,6 +330,14 @@ func test_two_places_with_unreadable_coordinates_do_not_move() -> void:
 			"but a real coordinate after an unreadable one IS a move")
 
 
+## The service took fewer states than sent: a warning that says how many, not a format error (`%` bound to
+## the second half of the text alone).
+func test_a_short_answer_is_said_with_its_counts() -> void:
+	var heartbeat: Node = autofree(MISSION_HEARTBEAT.new())
+	heartbeat._note_sent(3, 2)
+	assert_eq(heartbeat._last_reported, 3)
+
+
 ## An answer on its way when the player left (a carried read-back, a batch of states) does not write them
 ## back: the entry stayed for good, and was pushed as what they carry if they came back.
 func test_an_answer_for_a_player_who_left_is_not_adopted() -> void:

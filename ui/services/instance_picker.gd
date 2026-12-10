@@ -120,6 +120,7 @@ func _load() -> void:
 	if bool(result.get("ok", false)):
 		fill(result)
 	else:
+		_loaded = false  # asked again the next time it is opened, not empty for good
 		_say(HttpClient.describe_error(result), ServiceStyle.WARN)
 
 
