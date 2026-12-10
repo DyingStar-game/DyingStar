@@ -56,6 +56,10 @@ var _pipelines : PipelineMarker = null
 
 func _ready() -> void:
 	add_to_group(GROUP)
+	# The menu is clicked: the cursor free, whatever the session before it left. The live stage frees it too
+	# (StageSession), but a still image (stage off, tile service unreachable) kept the cursor a session left
+	# captured -- back from the game through the pause menu, no mouse on the menu.
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_menu.screen_changed.connect(go_to)
 	BootTrace.start(get_tree())  # the start, step by step, in the log (BootTrace)
 	Warmup.start(get_tree())  # what the game needs first, loaded while the menu shows (stage on or off)
