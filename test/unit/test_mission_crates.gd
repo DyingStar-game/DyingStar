@@ -109,3 +109,27 @@ func test_a_missions_plate_is_drawn_from_farther() -> void:
 	assert_eq(CratePlate.render_range(content), CratePlate.RENDER_RANGE_M)
 	content["for_mission"] = {"id": "m1"}
 	assert_eq(CratePlate.render_range(content), CratePlate.MISSION_RENDER_RANGE_M)
+
+
+class FakePlayer:
+	extends Node
+	var is_npc := false
+	var client_uuid := ""
+
+
+## The refresh waits on the mission service once per player: it takes their uuids first and keeps no
+## player node across those awaits -- a player who quit meanwhile was freed, and reading it crashed the
+## server (preprod 2026-12-09). NPCs and players not yet known to the services are left out.
+func test_the_refresh_reads_the_players_uuids_before_waiting() -> void:
+	var players: Array[Node] = []
+	for spec: Array in [["human-1", false], ["", false], ["npc-1", true], ["human-2", false]]:
+		var p := FakePlayer.new()
+		p.client_uuid = spec[0]
+		p.is_npc = spec[1]
+		p.add_to_group("player")
+		add_child_autofree(p)
+		players.append(p)
+	var ids := TransportReservations._live_player_ids(get_tree())
+	assert_eq(ids, ["human-1", "human-2"] as Array[String])
+	players[0].free()
+	assert_eq(ids, ["human-1", "human-2"] as Array[String], "plain strings: nothing points at a freed player")
