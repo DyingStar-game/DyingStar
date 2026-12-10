@@ -57,6 +57,12 @@ var _quitting: bool = false
 ## them, so the room sees us go. That wait alone did not stop the crash at quit: LiveKit's threads outlive
 ## every room, and only pinning its library does (_pin_voice_library).
 var voice_rooms_leaving: Array = []
+## The open "client.loading" span (see _show_loading_splash), "" when none.
+var _loading_trace: String = ""
+## When the splash came up and for which stage, for the loading_seconds metric (see _remove_loading_splash).
+var _loading_started_ms: int = 0
+var _loading_stage: String = ""
+
 
 func _enter_tree() -> void:
 	# In editor mode, skip replacing the SceneTree script.
@@ -225,6 +231,11 @@ func change_game_state(new_state) -> int:
 ## Show the loading splash saying [param text_key], [param status_key] under its bar. A spawn or a failed session
 ## frees it (see _remove_loading_splash): rebuilt here then. Deferred, like the rebuilt splash's add_child.
 func _show_loading_splash(text_key: String, status_key: String) -> void:
+	# A span for what the player waits through (telemetry; "" and free when it is off or the span is not sampled).
+	Obs.stop_trace(_loading_trace)
+	_loading_trace = Obs.start_trace("client.loading", {"stage": text_key})
+	_loading_started_ms = Time.get_ticks_msec()
+	_loading_stage = text_key
 	if get_tree().root.get_node_or_null("Loading") == null:
 		get_tree().root.add_child.call_deferred(LOADING_SCENE.instantiate())
 	LoadingSplash.show.call_deferred(get_tree(), text_key)
@@ -238,11 +249,13 @@ func _change_scene_behind_splash(path: String) -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw  # the splash painted once
 	var started_ms: int = Time.get_ticks_msec()
+	var load_trace: String = Obs.start_trace("client.scene_load", {"scene": path.get_file()})
 	var scene: PackedScene = null
 	if ResourceLoader.load_threaded_request(path, "", false) == OK:
 		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			await get_tree().process_frame
 		scene = ResourceLoader.load_threaded_get(path) as PackedScene
+	Obs.stop_trace(load_trace)
 	print("[Boot] %.1f s  %s loaded on a worker in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
 			(Time.get_ticks_msec() - started_ms) / 1000.0])
 	# Called by name: SceneTreeExtended overrides both, and only its versions say scene_changed_custom (which
@@ -255,6 +268,12 @@ func _change_scene_behind_splash(path: String) -> void:
 
 ## Drop the loading splash if it is still up. Safe to call when there is none.
 func _remove_loading_splash() -> void:
+	Obs.stop_trace(_loading_trace)
+	_loading_trace = ""
+	if _loading_started_ms > 0:
+		Obs.add_to_record("dyingstar.client.loading_seconds",
+				float(Time.get_ticks_msec() - _loading_started_ms) / 1000.0, {"stage": _loading_stage})
+		_loading_started_ms = 0
 	var loading_node: Node = get_tree().root.get_node_or_null("Loading")
 	if loading_node != null:
 		loading_node.queue_free()

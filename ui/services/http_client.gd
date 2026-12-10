@@ -17,6 +17,10 @@ signal slot_free
 
 const DEFAULT_TIMEOUT_S: float = 20.0
 
+## The services the player's client calls, for the `service` label of the latency metric: a fixed list, never the URL.
+const KNOWN_SERVICES: Array[String] = ["social", "mission", "economie", "market", "inventory", "resourcesdynamic", "universesimulator",
+		"persistence", "npc"]
+
 var _http: HTTPRequest
 var _busy: bool = false
 
@@ -46,11 +50,38 @@ func _do(method: int, url: String, headers: PackedStringArray, body: Variant) ->
 				break
 		if not has_ct:
 			send_headers.append("Content-Type: application/json")
+	# Telemetry (nothing when it is off): a span for the call, the W3C header that lets Traefik and Keycloak hang their own spans under it,
+	# and how long the call took as the player sees it.
+	var service: String = service_of(url)
+	var trace: String = Obs.start_trace("client.service_call", {"service": service})
+	var started_us: int = Time.get_ticks_usec()
+	var traceparent: String = Obs.traceparent(trace)
+	if traceparent != "":
+		send_headers.append("traceparent: " + traceparent)
 	var err: int = _http.request(url, send_headers, method, payload)
 	if err != OK:
-		return _failure(0, HTTPRequest.RESULT_CANT_CONNECT, "REQUEST_FAILED_%d" % err)
+		var refused: Dictionary = _failure(0, HTTPRequest.RESULT_CANT_CONNECT, "REQUEST_FAILED_%d" % err)
+		_finish_call(trace, started_us, service, refused)
+		return refused
 	var r: Array = await _http.request_completed
-	return _from_completed(r)
+	var out: Dictionary = _from_completed(r)
+	_finish_call(trace, started_us, service, out)
+	return out
+
+## Which of the player's services a URL belongs to ("other" when none): the label of the latency metric, so a fixed list.
+static func service_of(url: String) -> String:
+	var lower: String = url.to_lower()
+	for name: String in KNOWN_SERVICES:
+		if lower.contains("/" + name):
+			return name
+	return "other"
+
+func _finish_call(trace: String, started_us: int, service: String, result: Dictionary) -> void:
+	var outcome: String = "ok" if bool(result.get("ok", false)) else "failed"
+	Obs.add_tags_to_trace(trace, {"result": outcome, "http_status": int(result.get("status", 0))})
+	Obs.stop_trace(trace)
+	Obs.add_to_record("dyingstar.client.service_seconds", float(Time.get_ticks_usec() - started_us) / 1000000.0,
+			{"service": service, "result": outcome})
 
 func _from_completed(r: Array) -> Dictionary:
 	if r.size() < 4:

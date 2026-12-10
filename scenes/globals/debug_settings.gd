@@ -45,6 +45,12 @@ const DEFAULTS : Dictionary = {
 	# The shadow atlas drawn instead of the scene (which lights hold a shadow slot), plus a light count
 	# in the console.
 	&"shadow_atlas_debug": false,
+	# Send logs, metrics and traces (with this machine's description) to the studio's collector, to help
+	# diagnose a problem. Off by default: nothing is built, sent or forwarded while it is off.
+	&"telemetry": false,
+	# Telemetry, detailed: also forward every printed line, not only the errors and warnings. Heavier on the
+	# network: for one precise diagnostic session.
+	&"telemetry_verbose": false,
 }
 ## Switches a dedicated server reads from its own ini ([section, key]), since it never loads
 ## settings.ini: the movement trace is the server's to give, collision being server-only.

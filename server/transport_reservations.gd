@@ -6,7 +6,9 @@ extends RefCounted
 ## player who took a transport from that warehouse is let at enough crates of the good to cover what is
 ## left to deliver: they are marked `reserved_for` {mission, name, ids} (the taker and their partners),
 ## so the taker sees which ones on the depot's board (CargoDepot) and only they may take them. The marks
-## are lifted when the mission is no longer held by anyone here.
+## are lifted when the mission service says the mission is held by nobody any more, or is done. A taker who
+## leaves (quits, another server) keeps theirs: nothing is known of their mission here, and their crates
+## wait for them (decided 2026-12-09).
 ##
 ## Every REFRESH_S: the live players' active missions are read from the mission service, each transport
 ## objective that loads from a warehouse (`via: warehouse`, its source a depot) is matched against the
@@ -18,6 +20,10 @@ const REFRESH_S: float = 10.0
 const DEPOTS_GROUP := &"cargo_depots"
 ## The network type of a hauling crate.
 const CRATE_TYPE := "crate_container"
+## The group every refinery is in (Refinery.STOCK_GROUP).
+const REFINERIES_GROUP := &"refinery_stock"
+## What _source_depot answers when the inventory service could not be read: not "no depot".
+const DEPOT_UNREAD := "?"
 
 static var _next_ms: int = 0
 static var _running: bool = false
@@ -35,30 +41,31 @@ static func tick(tree: SceneTree) -> void:
 
 static func _refresh(tree: SceneTree) -> void:
 	var wanted: Dictionary = {}  # mission id -> {"depot", "good", "kg", "name", "ids"}
-	var checked: Dictionary = {}  # mission ids known, held or not, for the release
-	var seen: Dictionary = {}
-	for player: Node in tree.get_nodes_in_group("player"):
-		if bool(player.get("is_npc")) or str(player.get("client_uuid")) == "":
-			continue
-		var player_id := str(player.get("client_uuid"))
+	var held: Dictionary = {}  # mission ids a live player holds an active assignment of
+	var dropped: Dictionary = {}  # mission ids seen with an assignment that is not active
+	var all_read := true
+	for player_id: String in _live_player_ids(tree):
 		var result: Dictionary = await MissionHeartbeat.mission_internal(HTTPClient.METHOD_GET,
 				"/players/%s/missions?limit=100" % player_id.uri_encode(), null)
-		for row: Dictionary in ServiceTypes.mission_rows(result.get("data")):
-			var mission_id := str((row.get("assignment") as Dictionary).get("missionId", "")) \
-					if row.get("assignment") is Dictionary else ""
-			if mission_id == "" or seen.has(mission_id):
-				continue
-			seen[mission_id] = true
-			checked[mission_id] = true
-			if not ServiceTypes.is_active_assignment(row.get("assignment")):
-				continue
-			var detail: Dictionary = await MissionHeartbeat.mission_internal(HTTPClient.METHOD_GET,
-					"/missions/%s" % mission_id.uri_encode(), null)
-			if bool(detail.get("ok", false)) and detail.get("data") is Dictionary:
-				var need := await need_of(detail["data"])
-				if not need.is_empty():
-					wanted[mission_id] = need
-	var on_way := on_their_way(wanted, checked)
+		all_read = all_read and bool(result.get("ok", false))
+		note_rows(ServiceTypes.mission_rows(result.get("data")), held, dropped)
+	# Mission ids known for sure, held or not, for the release. A mission is in it only on an ANSWER: one
+	# the services could not be read about keeps its marks as they are. It was noted before its detail was
+	# read, and a single failed request lifted every crate kept for it and took `for_mission` off the
+	# crates already on their way.
+	var checked: Dictionary = released(held, dropped, all_read)
+	for mission_id: String in held:
+		var detail: Dictionary = await MissionHeartbeat.mission_internal(HTTPClient.METHOD_GET,
+				"/missions/%s" % mission_id.uri_encode(), null)
+		if not bool(detail.get("ok", false)) or not (detail.get("data") is Dictionary):
+			continue
+		var need := await need_of(detail["data"])
+		if need.has("unread"):
+			continue
+		checked[mission_id] = true
+		if not need.is_empty():
+			wanted[mission_id] = need
+	var on_way := on_their_way(wanted, checked, tree.get_nodes_in_group(REFINERIES_GROUP))
 	for depot: Node in live_depots(tree):
 		apply(depot, wanted, checked, on_way)
 
@@ -73,12 +80,62 @@ static func counted_kg(content: Variant) -> float:
 	return float(int((content as Dictionary).get("units", 0)))
 
 
+## Sort a player's mission [param rows] into [param held] (an active assignment) and [param dropped] (any
+## other). Every row counts: stopping at the first one seen of a mission, a partner who had left it hid the
+## one still holding it, and the mission lost its crates. Pure, for the tests.
+static func note_rows(rows: Array, held: Dictionary, dropped: Dictionary) -> void:
+	for row: Variant in rows:
+		var assignment: Variant = (row as Dictionary).get("assignment") if row is Dictionary else null
+		var mission_id := str((assignment as Dictionary).get("missionId", "")) if assignment is Dictionary else ""
+		if mission_id == "":
+			continue
+		if ServiceTypes.is_active_assignment(assignment):
+			held[mission_id] = true
+		else:
+			dropped[mission_id] = true
+
+
+## The missions nobody here holds any more, for sure: [param dropped] by someone and [param held] by no
+## one -- and only when every player's list was read ([param all_read]): the one still holding it may be
+## the player whose list failed. Pure, for the tests.
+static func released(held: Dictionary, dropped: Dictionary, all_read: bool) -> Dictionary:
+	var out: Dictionary = {}
+	if not all_read:
+		return out
+	for mission_id: String in dropped:
+		if not held.has(mission_id):
+			out[mission_id] = true
+	return out
+
+
+## The uuids of the human players on this server, read before any await: _refresh waits on the mission
+## service for each of them, a player who quits meanwhile is freed, and a Node kept across that await is
+## then a dangling pointer -- release templates do not check it, the server crashed (preprod 2026-12-09).
+static func _live_player_ids(tree: SceneTree) -> Array[String]:
+	var out: Array[String] = []
+	for player: Node in tree.get_nodes_in_group("player"):
+		var player_id := str(player.get("client_uuid"))
+		if not bool(player.get("is_npc")) and player_id != "":
+			out.append(player_id)
+	return out
+
+
 ## The metal (kg) each mission of [param wanted] already has on its way: the crates taken off a shelf for it
 ## and not delivered yet (`for_mission`), wherever they are -- in hands, in a truck, on the ground. Without
 ## them, a crate taken left the need uncovered and another was kept for it on the next refresh (playtest
 ## 2026-11-09). A crate of a mission [param checked] says nobody holds any more loses its mark.
-static func on_their_way(wanted: Dictionary, checked: Dictionary) -> Dictionary:
+##
+## The mission's metal waiting in [param refineries] (Refinery.mission_stock) counts as well: between the
+## crates of ore going in and the ingots coming out it is in no crate, the need looked uncovered and more
+## crates were kept for it at the source.
+static func on_their_way(wanted: Dictionary, checked: Dictionary, refineries: Array = []) -> Dictionary:
 	var out: Dictionary = {}
+	for refinery: Variant in refineries:
+		if not is_instance_valid(refinery) or not (refinery as Object).has_method("mission_stock"):
+			continue
+		var stock: Dictionary = (refinery as Object).call("mission_stock")
+		if wanted.has(str(stock.get("id", ""))):
+			out[stock["id"]] = float(out.get(stock["id"], 0.0)) + float(stock.get("kg", 0.0))
 	for crate: Node in _all_crates():
 		var content: Variant = crate.get("content")
 		if not (content is Dictionary) or not ((content as Dictionary).get("for_mission") is Dictionary):
@@ -108,7 +165,8 @@ static func _all_crates() -> Array:
 
 ## What a mission's detail asks of a warehouse: the first transport objective not done that loads from
 ## a depot — {"depot", "good", "kg" left to deliver, "name" of the taker, "ids" of the players holding
-## it} — or {} for any other mission.
+## it} — or {} for any other mission, or {"unread": true} when the inventory service could not say where
+## it loads from.
 static func need_of(detail: Dictionary) -> Dictionary:
 	var objectives: Array = detail.get("objectives") if detail.get("objectives") is Array else []
 	for objective: Variant in objectives:
@@ -119,12 +177,15 @@ static func need_of(detail: Dictionary) -> Dictionary:
 		if str(params.get("via", "")) != "warehouse":
 			continue
 		var depot := await _source_depot(objective, params)
+		if depot == DEPOT_UNREAD:
+			return {"unread": true}  # not "no need": the marks stay as they are
 		if depot == "":
 			continue
 		var ids: Array = []
 		var name := ""
 		var names: Dictionary = detail.get("players") if detail.get("players") is Dictionary else {}
-		for assignment: Variant in detail.get("assignments", []):
+		var assignments: Array = detail.get("assignments") if detail.get("assignments") is Array else []
+		for assignment: Variant in assignments:
 			if assignment is Dictionary and ServiceTypes.is_active_assignment(assignment):
 				var id := str(assignment.get("playerId", ""))
 				ids.append(id)
@@ -152,7 +213,9 @@ static func _source_depot(objective: Dictionary, params: Dictionary) -> String:
 		return ""
 	var result: Dictionary = await MissionHeartbeat.inventory_internal(HTTPClient.METHOD_GET,
 			"/pois/%s" % poi_id.uri_encode(), null)
-	var poi: Variant = result.get("data") if bool(result.get("ok", false)) else null
+	if not bool(result.get("ok", false)):
+		return DEPOT_UNREAD
+	var poi: Variant = result.get("data")
 	var metadata: Variant = (poi as Dictionary).get("metadata") if poi is Dictionary else null
 	return str((metadata as Dictionary).get("persistence", "")) if metadata is Dictionary else ""
 
@@ -179,6 +242,10 @@ static func apply(depot: Node, wanted: Dictionary, checked: Dictionary, on_way: 
 			_mark(crate, {})
 		else:
 			held_kg[mission] = float(held_kg.get(mission, 0.0)) + counted_kg(content)
+			# Kept, and for whoever holds the mission NOW: a partner who joined after the crate was kept
+			# was not in its `ids`, and could not take it.
+			if not need.is_empty() and reserved != _reservation(mission, need):
+				_mark(crate, _reservation(mission, need))
 	for mission: String in wanted:
 		var need: Dictionary = wanted[mission]
 		if str(need["depot"]) != depot_uuid:
@@ -189,7 +256,7 @@ static func apply(depot: Node, wanted: Dictionary, checked: Dictionary, on_way: 
 			var content: Dictionary = crate.get("content")
 			if content.get("reserved_for") is Dictionary or CrateContent.good_type(content) != str(need["good"]):
 				continue
-			_mark(crate, {"mission": mission, "title": need.get("title", ""), "name": need["name"], "ids": need["ids"]})
+			_mark(crate, _reservation(mission, need))
 			held_kg[mission] = float(held_kg.get(mission, 0.0)) + counted_kg(content)
 		_say_short(depot, mission, float(need["kg"]) - float(held_kg.get(mission, 0.0)))
 
@@ -234,6 +301,11 @@ static func crates_of(depot: Node) -> Array:
 			if content is Dictionary and str((content as Dictionary).get("delivered_to", "")) == depot_uuid:
 				out.append(crate)
 	return out
+
+
+## The mark kept on a crate for [param mission] and its [param need].
+static func _reservation(mission: String, need: Dictionary) -> Dictionary:
+	return {"mission": mission, "title": need.get("title", ""), "name": need["name"], "ids": need["ids"]}
 
 
 static func _mark(crate: Node, reservation: Dictionary) -> void:

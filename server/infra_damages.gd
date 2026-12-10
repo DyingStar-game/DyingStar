@@ -80,6 +80,7 @@ static func note_mended(target: Node3D, player_id: String) -> void:
 	var uuid := CharpyBody.uuid_of(target)
 	if not is_known(uuid) or _repaired.has(uuid) or CharpyHealth.of(target) < CharpyHealth.REPAIRED_AT:
 		return
+	var target_name := str(target.name)  # read now: the body may be freed while the mission is read
 	var entry := {"scene": scene_of(uuid), "playerId": player_id, "holderId": "", "mission": "", "tries": 0}
 	_repaired[uuid] = entry
 	_noted.erase(uuid)
@@ -95,7 +96,7 @@ static func note_mended(target: Node3D, player_id: String) -> void:
 				entry.mission = mission
 		else:
 			entry.mission = mission  # unread: the confirmation will tell (it reads the mission itself)
-	print("[InfraDamages] %s repaired by %s%s" % [target.name, player_id,
+	print("[InfraDamages] %s repaired by %s%s" % [target_name, player_id,
 			" (mission held by %s)" % entry.holderId if entry.holderId != "" else ""])
 	MissionHeartbeat.request_damage_sync()
 
@@ -171,6 +172,11 @@ static func sync(call: Callable, confirm: Callable, tree: SceneTree) -> int:
 			if refused != "":
 				push_warning("[InfraDamages] the repair of %s was not confirmed: %s" % [uuid, refused])
 			entry.mission = ""
+	# The confirmations awaited the services: a body freed meanwhile (streamed out, deleted) is no longer
+	# live -- read, it would be a dangling pointer (release templates do not check it). Its noted facts stand.
+	for uuid: String in live.keys():
+		if not is_instance_valid(live[uuid]):
+			live.erase(uuid)
 	var facts: Array = []
 	for uuid: String in live:
 		var target: Node3D = live[uuid]
