@@ -133,3 +133,82 @@ func test_the_refresh_reads_the_players_uuids_before_waiting() -> void:
 	assert_eq(ids, ["human-1", "human-2"] as Array[String])
 	players[0].free()
 	assert_eq(ids, ["human-1", "human-2"] as Array[String], "plain strings: nothing points at a freed player")
+
+
+func _row(mission: String, status: String) -> Dictionary:
+	return {"assignment": {"missionId": mission, "status": status}}
+
+
+## Two partners here, one of whom left the mission: whoever is read first, it is still held. The first row
+## seen of a mission used to decide, and a partner gone hid the one still holding it.
+func test_a_mission_one_partner_left_is_still_held_by_the_other() -> void:
+	for order: Array in [["abandoned", "active"], ["active", "abandoned"]]:
+		var held: Dictionary = {}
+		var dropped: Dictionary = {}
+		TransportReservations.note_rows([_row("m1", order[0])], held, dropped)
+		TransportReservations.note_rows([_row("m1", order[1]), _row("m2", "completed")], held, dropped)
+		assert_true(held.has("m1"), "held, read %s first" % order[0])
+		assert_eq(TransportReservations.released(held, dropped, true), {"m2": true}, "only the one nobody holds")
+
+
+## A player's list that could not be read says nothing: the one still holding a mission may be them.
+func test_nothing_is_released_when_a_list_could_not_be_read() -> void:
+	assert_eq(TransportReservations.released({}, {"m1": true}, false), {})
+
+
+## A mission the services could not be read about is in neither `wanted` nor `checked`: its crates keep
+## their marks, on the shelf and on their way. One failed request used to lift them all.
+func test_a_mission_not_read_keeps_its_marks() -> void:
+	var crate := _shelved_crate()
+	var need := {"depot": "", "good": "ore.gold", "kg": CrateContent.metal_kg(_crushed()), "name": "orin",
+			"ids": ["o"], "title": "T"}
+	var depot := crate.get_parent().get_parent()
+	TransportReservations.apply(depot, {"m1": need}, {"m1": true})
+	assert_true((crate.get("content") as Dictionary).get("reserved_for") is Dictionary, "kept")
+	TransportReservations.apply(depot, {}, {})
+	assert_true((crate.get("content") as Dictionary).get("reserved_for") is Dictionary, "not read: still kept")
+	TransportReservations.apply(depot, {}, {"m1": true})
+	assert_false((crate.get("content") as Dictionary).has("reserved_for"), "known to be over: lifted")
+
+
+## A partner who joins the mission after its crates were kept may take them: the mark follows who holds
+## the mission now.
+func test_a_kept_crate_follows_who_holds_the_mission() -> void:
+	var crate := _shelved_crate()
+	var need := {"depot": "", "good": "ore.gold", "kg": CrateContent.metal_kg(_crushed()), "name": "orin",
+			"ids": ["o"], "title": "T"}
+	var depot := crate.get_parent().get_parent()
+	TransportReservations.apply(depot, {"m1": need}, {"m1": true})
+	need["ids"] = ["o", "k"]
+	TransportReservations.apply(depot, {"m1": need}, {"m1": true})
+	assert_eq(((crate.get("content") as Dictionary)["reserved_for"] as Dictionary)["ids"], ["o", "k"])
+
+
+class RefineryDouble:
+	extends Node
+	var stock: Dictionary = {}
+
+	func mission_stock() -> Dictionary:
+		return stock
+
+
+## The mission's ore inside a refinery is on its way too: in no crate between the ore going in and the
+## ingots coming out, it left the need uncovered and more crates were kept at the source.
+func test_the_ore_in_a_refinery_is_on_its_way() -> void:
+	var refinery: RefineryDouble = autofree(RefineryDouble.new())
+	refinery.stock = {"id": "m1", "kg": 40.0}
+	var idle: RefineryDouble = autofree(RefineryDouble.new())
+	assert_eq(TransportReservations.on_their_way({"m1": {}}, {}, [refinery, idle]), {"m1": 40.0})
+	assert_eq(TransportReservations.on_their_way({}, {}, [refinery]), {}, "a mission nobody needs: not counted")
+
+
+func test_a_refinery_says_what_it_holds_of_a_mission() -> void:
+	var stock: Dictionary = {}
+	var ore := _crushed()
+	ore["for_mission"] = {"id": "m1", "title": "Haul", "name": "kira", "ids": ["k"]}
+	Refinery.add_to_stock(stock, ore)
+	Refinery.add_to_stock(stock, _crushed())  # the player's own ore on top: not the mission's
+	var held := Refinery.mission_stock_of(stock)
+	assert_eq(held["id"], "m1")
+	assert_almost_eq(float(held["kg"]), CrateContent.metal_kg(ore), 0.001)
+	assert_eq(Refinery.mission_stock_of({}), {})

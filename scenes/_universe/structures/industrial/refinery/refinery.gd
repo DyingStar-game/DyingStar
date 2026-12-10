@@ -6,6 +6,8 @@ extends OreProcessor
 ## ingots, or a partial one before 100 %. The stock is ONE mineral of ONE holder (or a partner on the
 ## same mission): their crate of ingots, the miner kept.
 
+## The group every refinery is in: whoever counts what the refineries hold walks it (TransportReservations).
+const STOCK_GROUP := &"refinery_stock"
 ## Why the belt is refused, for the screen.
 const BLOCKED_NOT_CRUSHED := "not_crushed"
 const BLOCKED_MIXED_OWNERS := "mixed_owners"
@@ -123,6 +125,27 @@ static func fill_of(stock: Dictionary, crate_m3: float) -> float:
 ## in — no warehouse anybody draws on.
 static func consumed_holder(refinery_uuid: String) -> Dictionary:
 	return {"holderType": "system", "holderId": refinery_uuid}
+
+
+## SERVER: the mission's metal waiting in this refinery -- {"id": mission, "kg": metal} -- or {} for none.
+## TransportReservations counts it as on its way: the ore went in as crates and comes out as ingots, and
+## in between it is in no crate at all.
+func mission_stock() -> Dictionary:
+	return mission_stock_of(_stock)
+
+
+## The same, of a [param stock] (see add_to_stock). Static for the tests.
+static func mission_stock_of(stock: Dictionary) -> Dictionary:
+	var mission: Variant = stock.get("for_mission")
+	var m3 := float(stock.get("mission_m3", 0.0))
+	if not (mission is Dictionary) or m3 <= 0.0:
+		return {}
+	return {"id": str((mission as Dictionary).get("id", "")),
+			"kg": CrateContent.game_mass(str(stock.get("mineral", "")), m3, 0.0)}
+
+
+func _enter_tree() -> void:
+	add_to_group(STOCK_GROUP)
 
 
 ## Any metal in: EXTRACT may take a partial crate.
