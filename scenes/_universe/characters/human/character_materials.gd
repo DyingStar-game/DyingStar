@@ -340,6 +340,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			if zone == "Face":
 				mat.set_shader_parameter(&"wrinkle_texture", load(SKIN_DIR + "skin_detail_face_wrinkles.webp"))
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
+				mat.set_shader_parameter(&"stubble_texture", load(SKIN_DIR + "skin_detail_face_stubble.webp"))
 				mat.set_shader_parameter(&"smile_map", 1.0)
 				mat.set_shader_parameter(&"lip_box", LIP_BOX)
 				if near:

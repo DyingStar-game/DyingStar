@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The skin's detail maps, generated from the Vitruvian body's own geometry (nothing photographed).
 
-    python3 tools/character/skin_detail/make_skin_detail.py build/character/human_bank.npz .
+    python3 tools/character/skin_detail/make_skin_detail.py build/character/human_bank.npz . [build/character/hair_head.npz]
 
 For each skin zone (face, torso, arms, legs) the neutral body is rasterised into the zone's UV square: every
 texel learns where it is on the body (a position map). Anatomical regions and wrinkle lines are then drawn as
@@ -17,11 +17,15 @@ Writes assets/_universe/characters/human/skin/:
   skin_detail_face_wrinkles.webp   the expression lines: forehead, frown lines, crow's feet, under the eyes,
         nasolabial folds, marionette lines, neck. RG = a tangent-space normal's x and y (OpenGL convention, as
         convert_textures.py makes them), B = how deep the crease is there (1 = smooth skin, 0 = the deepest):
-        human_skin.gdshader adds the relief and shades the creases with the person's wrinkles. Not imported as a
-        normal map (that keeps two channels): VRAM compressed, high quality.
+        human_skin.gdshader adds the relief and shades the creases with the person's wrinkles. A = 0 on the
+        forehead and between the brows, 1 elsewhere: the lines a woman's face shows less of (the shader's
+        brow_lines_female). Not imported as a normal map (that keeps two channels): VRAM compressed, high quality.
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
+  skin_detail_face_stubble.webp    grey, where a man's beard grows (1 = where it is thickest: moustache and chin,
+        less on the cheeks and the neck), from the head's beard zones (hair_head.npz, groom.py's; written only
+        when it is given): human_skin.gdshader darkens a shaven man's skin there.
   skin_detail.txt                  credit (the prefix covers every skin_detail_* file).
 """
 import os
@@ -36,6 +40,10 @@ CREDIT = "Discord - ddurieux - 456525763215228948\n"
 WRINKLE_SLOPE_P99 = 0.55
 SMILE_FOLD_SLOPE = 0.7  # steepest slope of a smile's folds (tangent space)
 DIMPLE_SLOPE = 0.8
+STUBBLE_SIZE = 512
+# How thick the beard is in each of its zones (BeardCut.ZONES: moustache, chin, cheeks, neck), over its thickest.
+STUBBLE_ZONES = (1.0, 1.0, 0.8, 0.6)
+STUBBLE_BLUR = 5  # texels: the beard's edge is no line
 
 
 def smoothstep(a, b, x):
@@ -211,7 +219,8 @@ def strokes(t, rng, present):
 
 
 def wrinkles(p, lm, rng):
-    """Height map (0 = smooth, negative = a crease, -1 the deepest) of the expression lines, at points p of the face.
+    """Height map (0 = smooth, negative = a crease, -1 the deepest) of the expression lines, at points p of the face,
+    and where the forehead's and the frown's are (1 there, 0 elsewhere).
 
     No line is clean: each wavers, comes and goes along its length and has its own depth, and the two sides of the
     face differ -- parallel even lines read as drawn on the skin."""
@@ -222,17 +231,19 @@ def wrinkles(p, lm, rng):
     side = np.sign(sx)
     h = np.zeros(x.shape)
     front = smoothstep(0.02, 0.045, z)
-    # Forehead: horizontal lines across it, each its own -- wavering, broken, fading at the temples.
+    # Forehead: horizontal lines across it, each its own -- wavering, broken, fading at the temples. Shallow and a
+    # millimetre and a half wide: deeper and finer, five of them read as a waffle pressed on the skin.
     fade = smoothstep(0.058, 0.03, x) * front
     for k in range(5):
         level = lm.brow_y + 0.015 + k * 0.0092 + rng.uniform(-0.002, 0.002) + 0.0022 * waver(sx, rng, 50.0, 170.0) \
             + 0.004 * (x / 0.05) ** 2
-        depth = rng.uniform(0.45, 1.0) * (1.0 - 0.1 * k)
-        h -= groove(y - level, rng.uniform(0.0010, 0.0015)) * fade * depth * strokes(sx, rng, rng.uniform(0.55, 0.85))
-    # Frown lines: short verticals between the brows, one side deeper than the other.
-    for at, depth in ((0.0055, 1.0), (0.0095, 0.55)):
+        depth = rng.uniform(0.5, 1.0) * (1.0 - 0.1 * k)
+        h -= groove(y - level, rng.uniform(0.0013, 0.0021)) * fade * depth * strokes(sx, rng, rng.uniform(0.4, 0.75))
+    # Frown lines: short verticals between the brows, one side deeper than the other. Soft: at the forehead's depth
+    # they knit every brow past forty, and made a man of a woman.
+    for at, depth in ((0.0055, 0.7), (0.0095, 0.35)):
         for which in (-1.0, 1.0):
-            line = groove(sx * which - at - 0.002 * (y - lm.brow_y) / 0.02 - 0.0006 * waver(y, rng, 150.0, 400.0), 0.0009)
+            line = groove(sx * which - at - 0.002 * (y - lm.brow_y) / 0.02 - 0.0006 * waver(y, rng, 150.0, 400.0), 0.0013)
             h -= line * smoothstep(lm.brow_y - 0.012, lm.brow_y - 0.004, y) * (sx * which > 0.0) * front \
                 * smoothstep(lm.brow_y + rng.uniform(0.011, 0.018), lm.brow_y + 0.006, y) * depth * rng.uniform(0.5, 1.0)
     # Crow's feet: lines fanning out from the eye's outer corner, not the same on both sides.
@@ -266,7 +277,7 @@ def wrinkles(p, lm, rng):
     # Fine creases everywhere, in two crossing directions (the skin's own grain): never quite smooth.
     grain = np.sin(x * 2400.0 + y * 900.0 + np.sin(y * 300.0) * 2.0) * np.sin(y * 2600.0 - x * 700.0 + np.sin(x * 260.0) * 2.0)
     h -= np.clip(grain, 0.0, 1.0) ** 6 * 0.12 * smoothstep(-0.02, 0.02, z)
-    return h
+    return h, smoothstep(lm.brow_y - 0.016, lm.brow_y - 0.006, y) * front
 
 
 def smile(p, lm):
@@ -311,6 +322,22 @@ def segment_groove(x, y, a, b, bow, width):
     return groove(np.hypot(x - px, y - py), width) * taper
 
 
+def stubble(head):
+    """Where the beard grows, in the face's UV square (STUBBLE_SIZE, 0..1), from the head's beard zones."""
+    zones = head["beard_zones"].reshape(-1, 4).astype(np.float64)
+    thick = np.clip((zones * np.array(STUBBLE_ZONES)).sum(1), 0.0, 1.0)[head["beard_shell_vertex"]]
+    grown, _seen = rasterise(head["beard_shell_uv"].astype(np.float64), head["beard_shell_index"].reshape(-1, 3),
+            thick[:, None], STUBBLE_SIZE)
+    grown = grown[..., 0]
+    for _ in range(3):  # three box blurs: near a Gaussian
+        for axis in (0, 1):
+            acc = np.zeros_like(grown)
+            for shift in range(-STUBBLE_BLUR, STUBBLE_BLUR + 1):
+                acc += np.roll(grown, shift, axis=axis)
+            grown = acc / (2 * STUBBLE_BLUR + 1)
+    return grown
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
@@ -333,11 +360,13 @@ def main():
         Image.fromarray((np.clip(regions, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
             os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, method=6)
         if zone == "Face":
-            height = wrinkles(posmap, lm, rng)
+            height, brow_lines = wrinkles(posmap, lm, rng)
             height = dilate(height[..., None], seen)[..., 0]
+            brow_lines = dilate(brow_lines[..., None], seen)[..., 0]
             lines = normal_from_height(height, WRINKLE_SLOPE_P99)
             lines[..., 2] = 1.0 - np.clip(-height, 0.0, 1.0)
-            Image.fromarray((lines * 255 + 0.5).astype(np.uint8), "RGB").save(
+            lines = np.concatenate([lines, 1.0 - np.clip(brow_lines[..., None], 0.0, 1.0)], -1)
+            Image.fromarray((lines * 255 + 0.5).astype(np.uint8), "RGBA").save(
                 os.path.join(out, "skin_detail_face_wrinkles.webp"), "WEBP", quality=95, method=6)
             fold, dimple = smile(posmap, lm)
             fold = dilate(fold[..., None], seen)[..., 0]
@@ -348,6 +377,10 @@ def main():
             if os.environ.get("SKIN_DEBUG"):  # a folder for the height map and the regions, to look at
                 Image.fromarray((np.clip(1.0 + height * 1.2, 0, 1) * 255).astype(np.uint8), "L").save(
                     os.path.join(os.environ["SKIN_DEBUG"], "face_wrinkle_height.png"))
+    if len(sys.argv) > 3:
+        grown = stubble(np.load(sys.argv[3], allow_pickle=True))
+        Image.fromarray((np.clip(grown, 0, 1) * 255 + 0.5).astype(np.uint8), "L").save(
+                os.path.join(out, "skin_detail_face_stubble.webp"), "WEBP", quality=90, method=6)
     with open(os.path.join(out, "skin_detail.txt"), "w") as f:
         f.write(CREDIT)
     print("written to", out)
