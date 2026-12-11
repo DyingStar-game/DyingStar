@@ -43,6 +43,12 @@ cd ~/datasets/ffhq
    `age_measure.py`: what age and sex do to a face's proportions (lips, mouth, jaw, lower face, eyes, brows) on
    FFHQ's neutral front adults, beside our plain faces of the same ages (`photo_pairs.tscn --plain`; `--mods`
    shows what one slider does): what `HumanMacros.AGE_FEATURES` are set on.
+   `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
+   (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
+   shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones
+   do; the lips, the eyes' opening, the brows' height and the nose's width about half as much -- the bank keeps
+   FLAME's first 50 directions. The creator has sliders for the lips, the mouth's width and the eyes' size (drawn
+   narrowly since); none moves the brows' height, the lids' opening or the nose's width alone.
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
@@ -165,7 +171,9 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio, `--light=day` that sun under a daylight sky (the
    studio's sky is black: nothing for a wet eye to reflect, no light in the shade);
    `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
-   (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds.
+   (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds
+   (`--random=100:60:2`: the first 60 from seed 100 of origin 2). Each run writes `faces.tsv` (name, female, years,
+   origin).
    Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest
    features of `HumanMacros` (lids, mouth corners, brows) were measured.
 2. `photo_pairs_sheet.py photos.tsv DIR SHEETS`: photo | front | three-quarter, one image per photo.

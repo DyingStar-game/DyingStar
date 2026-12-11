@@ -10,7 +10,7 @@ extends Control
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
 ##       [--light=creator|sun|soft|day] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
-##       [--random=<first seed>:<count>] [--mods=<name>=<slider key>:<weight>,...;...]
+##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -30,7 +30,8 @@ extends Control
 ## (--mods="wide=Mouth_Lips_Length:1;soft=Jaw_Definition:-1,Chin_Width:0.5": what a shape does to a face), written as
 ## <name>_<set>_<view>.png beside the look as it is.
 ## --random draws CharacterAppearance.random()'s faces for a run of seeds (r<seed>), framed as the photos' are: what
-## landmarks measured on them can be compared with those of photos.
+## landmarks measured on them can be compared with those of photos; with an origin index, the first <count> seeds
+## from <first seed> whose face is mostly of that origin. Every run writes <out>/faces.tsv: name, female, years, origin.
 ## photo_pairs_sheet.py lays each photo beside its renders.
 
 ## Name -> yaw (rad).
@@ -85,8 +86,12 @@ func _ready() -> void:
 			looks[cols[0]] = base
 	elif args.has("random"):
 		var span: PackedStringArray = String(args["random"]).split(":")
-		for seed_value in range(int(span[0]), int(span[0]) + int(span[1])):
-			looks["r%03d" % seed_value] = CharacterAppearance.random(seed_value)
+		var seed_value: int = int(span[0])
+		while looks.size() < int(span[1]):
+			var drawn_look: CharacterAppearance = CharacterAppearance.random(seed_value)
+			if span.size() < 3 or _main_origin(drawn_look) == int(span[2]):
+				looks["r%03d" % seed_value] = drawn_look
+			seed_value += 1
 	else:
 		looks = _fit(String(args.get("list", "")))
 	var fields: Dictionary = {}
@@ -165,6 +170,12 @@ func _ready() -> void:
 		var file := FileAccess.open(out.path_join("looks.json"), FileAccess.WRITE)
 		file.store_string(JSON.stringify(encoded, "\t"))
 		file.close()
+	var who := FileAccess.open(out.path_join("faces.tsv"), FileAccess.WRITE)
+	for name: String in looks:
+		if looks[name] != null:
+			var look: CharacterAppearance = looks[name]
+			who.store_line("%s\t%d\t%.1f\t%d" % [name, int(look.is_female()), look.years(), _main_origin(look)])
+	who.close()
 	print("photo pairs: %d in %s" % [encoded.size(), out])
 	get_tree().quit()
 
@@ -186,6 +197,15 @@ func _set_parameters(zones: Dictionary) -> Array:
 				value = Vector4(value[0], value[1], value[2], value[3])
 			material.set_shader_parameter(parameter, value)
 	return undo
+
+
+## The origin [param look] has most of (catalogue index).
+func _main_origin(look: CharacterAppearance) -> int:
+	var main: int = 0
+	for i in look.origins.size():
+		if look.origins[i] > look.origins[main]:
+			main = i
+	return main
 
 
 ## The looks FaceFromPhoto makes of the list's photos, by the photo's base name.

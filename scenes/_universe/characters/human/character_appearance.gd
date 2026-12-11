@@ -79,12 +79,24 @@ const ORIGIN_WHITE: int = 2
 ## real faces along one of FLAME's identity directions; a slider's full travel reaches FLAME_RANGE of them.
 const FLAME_PREFIX: String = "FLAME_Identity_"
 const FLAME_RANGE: float = 3.0
-## A random face is FLAME's alone: every one of its directions drawn as real faces spread along them (1 sd each),
-## no catalogue face slider. Drawn at random, those sliders pouted the lips, rounded the eyes into a doll's and
+## A random face is FLAME's first: every one of its directions drawn as real faces spread along them (1 sd each).
+## Drawn at random over their travel, the catalogue's face sliders pouted the lips, rounded the eyes into a doll's and
 ## puffed the cheeks -- where faces fitted to photos, FLAME's alone, looked real (rated by eye against random
-## European faces, 2026-11-20). Directions past the first 20 add little, but what they add is real.
+## European faces, 2026-11-20). Directions past the first 20 add little, but what they add is real. A few sliders are
+## drawn after them, narrowly: RANDOM_FEATURES.
 const RANDOM_FLAME_DIRECTIONS: int = 50
 const RANDOM_FLAME_SPREAD: float = 1.0
+## What a random face draws of its own besides FLAME's directions: [slider key, spread (of the slider's travel, a
+## normal draw around what the face already has)]. The bank keeps FLAME's first 50 directions: they carry the skull
+## and the face's proportions, which random faces spread 0.8-0.9 as much as real ones, but not the small shapes that
+## tell two mouths or two pairs of eyes apart. Against FFHQ's neutral front photos (head within 5 degrees, mouth shut;
+## variety_measure.py, 2026-12-11) the lips' thickness spread 0.55 of the photos', the mouth's width 0.7, the eyes'
+## opening 0.45 and their width 0.7. Each spread is what brings its measure to about 0.85 of the photos' (the rest of
+## theirs is the pose and the expression); measured after: lips 0.8, mouth 0.9, eye opening 0.6, eye width 0.85. A
+## slider drawn over its whole travel made dolls (RANDOM_FLAME_DIRECTIONS); these stay within a fifth of it, and under
+## CreatorLimits.
+const RANDOM_FEATURES: Array = [["Mouth_Lips_Height", 0.125], ["Mouth_Lips_Length", 0.15], ["Mouth_Lips_UpperLipArch", 0.2],
+		["Eye_Size", 0.14]]
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
@@ -668,6 +680,18 @@ static func random(seed_value: int) -> CharacterAppearance:
 			var typed_id: int = modifier_id(key)
 			if typed_id != -1:
 				a.modifiers[typed_id] = clampf(float(typed["values"][key]), -1.0, 1.0)
+	# The small shapes FLAME's first directions leave alike from face to face (RANDOM_FEATURES) -- from numbers of
+	# their own: the draws above and after stay put.
+	var featured := RandomNumberGenerator.new()
+	featured.seed = hash([seed_value, "features"])
+	for feature: Array in RANDOM_FEATURES:
+		var feature_id: int = modifier_id(String(feature[0]))
+		var drawn: float = 0.0
+		for _draw in 4:
+			drawn += float(featured.randi() & 0xFFFFFF) / 16777216.0
+		if feature_id != -1:
+			a.modifiers[feature_id] = clampf(float(a.modifiers.get(feature_id, 0.0))
+					+ (drawn - 2.0) * 1.7320508 * float(feature[1]), -1.0, 1.0)
 	var sliders: Array = catalogue()["modifiers"]
 	var face_tabs: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears", "flame"]
 	var body_ids: Array[int] = []
@@ -702,11 +726,9 @@ static func random(seed_value: int) -> CharacterAppearance:
 	# Garments from their own numbers: the catalogue's garments grow, and a draw among them must leave the face be.
 	a.garments = random_garments(hash([seed_value, "garments"]), "female" if female else "male")
 	a.canonicalise()
-	if typed_face:
-		# Types drawn together may, rarely, sum past the creator's budget (as fitted: strength 1, whatever it is set to
-		# now, so that a seed always gives the same look): shown as it would be, and stored so.
-		a = CreatorLimits.limit(a, 1.0)
-	return a
+	# Types and features drawn together may, rarely, sum past the creator's budget (as fitted: strength 1, whatever it
+	# is set to now, so that a seed always gives the same look): shown as it would be, and stored so.
+	return CreatorLimits.limit(a, 1.0)
 
 
 ## A plausible outfit for [param gender] ("male" / "female"), the same for the same seed: [[position, 0]...].
