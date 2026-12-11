@@ -20,8 +20,8 @@ set "GODOT_EXE=C:\Godot\godot_console.exe"
 test\volcano\launch.cmd
 ```
 
-Choisir le binaire Godot **4.7 .NET double précision** utilisé par le jeu,
-avec le runtime .NET 9 et l'assembly C# construit. Les données de terrain
+Choisir le binaire Godot **4.8 .NET double précision** utilisé par le jeu,
+avec le runtime .NET 10 et l'assembly C# construit. Les données de terrain
 complètes améliorent la validation visuelle ; le pack des volcans de Tarsis III
 est celui du dépôt. Aucun exécutable Godot n'est ajouté à cette contribution.
 

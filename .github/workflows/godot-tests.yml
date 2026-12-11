@@ -20,9 +20,9 @@ concurrency:
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 env:
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
-  GODOT_RELEASE: 4.7.2-stable-ds4
+  GODOT_RELEASE: 4.8-stable-ds1
   # The C# twins against their GDScript reference, bit for bit. Data-free: what needs tarsis_3's tile
   # cache goes pending, and test_the_whole_sphere_samples_identically_without_data covers every face.
   NATIVE_TESTS: res://test/unit/test_tile_frame_native.gd,res://test/unit/test_crack_voronoi_native.gd,res://test/unit/test_native_script.gd,res://test/unit/test_rock_impurity_native.gd,res://test/unit/test_chunk_native_normals.gd,res://test/unit/test_chunk_native_verts.gd
@@ -51,13 +51,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up .NET 9.0
+      - name: Set up .NET 10.0
         uses: actions/setup-dotnet@v4
         env:
           # The ARC runner runs as an unprivileged user and cannot write to /usr/share/dotnet.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       # Same key and path as build-client.yaml: one cached engine for both.
       - name: Cache Godot binary
@@ -149,15 +149,15 @@ jobs:
         shell: pwsh
     env:
       # The version as GODOT_VERSION: the env context cannot be read here.
-      GODOT: ${{ github.workspace }}\..\godot\Godot_v4.7.2-stable_mono_win64\Godot_v4.7.2-stable_mono_win64_console.exe
+      GODOT: ${{ github.workspace }}\..\godot\Godot_v4.8-stable_mono_win64\Godot_v4.8-stable_mono_win64_console.exe
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up .NET 9.0
+      - name: Set up .NET 10.0
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Cache Godot binary
         id: cache-godot
@@ -215,11 +215,11 @@ jobs:
           - os: ubuntu-latest
             platform: linux
             archive: linux_x86_64
-            executable: Godot_v4.7.2-stable_mono_linux_x86_64/Godot_v4.7.2-stable_mono_linux.x86_64
+            executable: Godot_v4.8-stable_mono_linux_x86_64/Godot_v4.8-stable_mono_linux.x86_64
           - os: windows-latest
             platform: win64
             archive: win64
-            executable: Godot_v4.7.2-stable_mono_win64/Godot_v4.7.2-stable_mono_win64_console.exe
+            executable: Godot_v4.8-stable_mono_win64/Godot_v4.8-stable_mono_win64_console.exe
     defaults:
       run:
         shell: pwsh
@@ -227,7 +227,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
       - name: Cache existing game engine
         id: lava-engine
         uses: actions/cache@v4
@@ -264,7 +264,7 @@ jobs:
 
       # No pip step on purpose: the checker is Python 3 stdlib only, so it runs on
       # the ubuntu-latest image as-is. Neither the self-hosted runner nor the custom
-      # Godot 4.7 build is needed — it reads .tscn files as text.
+      # Godot 4.8 build is needed — it reads .tscn files as text.
       #
       # What it guards: an Area3D left with `monitoring` on (the engine default) also
       # keeps `collision_mask = 1`, the `world` layer, and queries the planet terrain

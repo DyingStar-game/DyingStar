@@ -14,7 +14,7 @@ $lavaRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $lavaRuntime = [IO.Path]::GetFullPath((Join-Path $lavaRepo '..\runtime'))
 $lavaGodot = $env:GODOT_EXE
 if (-not $lavaGodot) {
-    $lavaGodot = Join-Path $lavaRuntime 'godot\Godot_v4.7-stable_mono_win64_console.exe'
+    $lavaGodot = Join-Path $lavaRuntime 'godot\Godot_v4.8-stable_mono_win64_console.exe'
     if (-not (Test-Path -LiteralPath $lavaGodot)) { $lavaGodot = 'godot.exe' }
 }
 # Stage only the versioned experiment into the repository's ignored cache.

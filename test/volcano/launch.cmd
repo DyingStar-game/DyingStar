@@ -3,15 +3,15 @@ setlocal
 title DyingStar - Volcans de Tarsis III
 set "VOLCANO_PROJECT=%~dp0..\.."
 if not defined GODOT_EXE (
-    if exist "%~dp0..\..\..\runtime\godot\Godot_v4.7-stable_mono_win64_console.exe" (
-        set "GODOT_EXE=%~dp0..\..\..\runtime\godot\Godot_v4.7-stable_mono_win64_console.exe"
+    if exist "%~dp0..\..\..\runtime\godot\Godot_v4.8-stable_mono_win64_console.exe" (
+        set "GODOT_EXE=%~dp0..\..\..\runtime\godot\Godot_v4.8-stable_mono_win64_console.exe"
     ) else (
         set "GODOT_EXE=godot.exe"
     )
 )
 if not defined DOTNET_ROOT (
-    if exist "%~dp0..\..\..\runtime\dotnet9\dotnet.exe" (
-        set "DOTNET_ROOT=%~dp0..\..\..\runtime\dotnet9"
+    if exist "%~dp0..\..\..\runtime\dotnet10\dotnet.exe" (
+        set "DOTNET_ROOT=%~dp0..\..\..\runtime\dotnet10"
     )
 )
 if defined DOTNET_ROOT set "PATH=%DOTNET_ROOT%;%PATH%"

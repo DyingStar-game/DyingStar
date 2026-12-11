@@ -8,10 +8,10 @@ on:
 env:
   HARBOR_REGISTRY: harbor.dyingstar-game.space
   IMAGE_NAME: harbor.dyingstar-game.space/dyingstar/godotserver
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. It keys the engine, templates and
   # import caches, shared with build-client.yaml: keep the two in step.
-  GODOT_RELEASE: 4.7.2-stable-ds4
+  GODOT_RELEASE: 4.8-stable-ds1
 
 jobs:
   build-and-push:
@@ -24,13 +24,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up .NET 9.0
+      - name: Set up .NET 10.0
         uses: actions/setup-dotnet@v4
         env:
           # The ARC runner runs as an unprivileged user and cannot write to /usr/share/dotnet.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       # Same keys and paths as build-client.yaml: one cached engine and one set of templates for both.
       - name: Cache Godot binary

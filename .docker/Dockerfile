@@ -30,7 +30,7 @@ RUN echo "apt cache week: ${APT_CACHE_WEEK}" \
         libstdc++6 \
         libicu76 \
         libtbbmalloc2 \
-        dotnet-runtime-9.0 \
+        dotnet-runtime-10.0 \
         $(if [ "${WITH_GDB}" = "true" ]; then echo gdb; fi) \
     && rm -rf /var/lib/apt/lists/*
 

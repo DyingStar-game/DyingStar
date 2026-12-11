@@ -6,11 +6,11 @@ $lavaProject = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $lavaRuntime = [IO.Path]::GetFullPath((Join-Path $lavaProject '..\runtime'))
 $lavaGodot = $env:GODOT_EXE
 if (-not $lavaGodot) {
-    $lavaGodot = Join-Path $lavaRuntime 'godot\Godot_v4.7-stable_mono_win64_console.exe'
+    $lavaGodot = Join-Path $lavaRuntime 'godot\Godot_v4.8-stable_mono_win64_console.exe'
     if (-not (Test-Path -LiteralPath $lavaGodot)) { $lavaGodot = 'godot.exe' }
 }
-if (-not $env:DOTNET_ROOT -and (Test-Path -LiteralPath (Join-Path $lavaRuntime 'dotnet9'))) {
-    $env:DOTNET_ROOT = Join-Path $lavaRuntime 'dotnet9'
+if (-not $env:DOTNET_ROOT -and (Test-Path -LiteralPath (Join-Path $lavaRuntime 'dotnet10'))) {
+    $env:DOTNET_ROOT = Join-Path $lavaRuntime 'dotnet10'
 }
 # Refresh the integer accelerator when its source is newer than the local assembly.
 # Cached dependencies only: a failed offline build leaves the reference solver usable.

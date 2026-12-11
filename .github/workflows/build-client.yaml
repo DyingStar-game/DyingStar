@@ -41,9 +41,9 @@ on:
         default: false
 
 env:
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
-  GODOT_RELEASE: 4.7.2-stable-ds4
+  GODOT_RELEASE: 4.8-stable-ds1
 
 jobs:
   version:
@@ -147,14 +147,14 @@ jobs:
           key: godot-imported-${{ env.GODOT_RELEASE }}-${{ github.sha }}
           restore-keys: godot-imported-${{ env.GODOT_RELEASE }}-
 
-      - name: Set up .NET 9.0
+      - name: Set up .NET 10.0
         uses: actions/setup-dotnet@v4
         env:
           # The self-hosted ARC runner runs as an unprivileged user and cannot
           # write to the default /usr/share/dotnet. Install into a writable dir.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       - name: Cache Godot binary
         id: cache-godot
@@ -250,10 +250,11 @@ jobs:
         run: |
           # Drop any cached single-precision GodotSharp/Godot.NET.Sdk so they get
           # restored from the local nupkg source instead.
-          rm -rf ~/.nuget/packages/godotsharp/${{ env.GODOT_VERSION }} \
-                 ~/.nuget/packages/godotsharpeditor/${{ env.GODOT_VERSION }} \
-                 ~/.nuget/packages/godot.net.sdk/${{ env.GODOT_VERSION }} \
-                 ~/.nuget/packages/godot.sourcegenerators/${{ env.GODOT_VERSION }}
+          # The wildcard: the packages are 4.8.0 where GODOT_VERSION is 4.8.
+          rm -rf ~/.nuget/packages/godotsharp/${{ env.GODOT_VERSION }}* \
+                 ~/.nuget/packages/godotsharpeditor/${{ env.GODOT_VERSION }}* \
+                 ~/.nuget/packages/godot.net.sdk/${{ env.GODOT_VERSION }}* \
+                 ~/.nuget/packages/godot.sourcegenerators/${{ env.GODOT_VERSION }}*
           # On the runner host's GPU, so that the shaders are baked into the game: see the script.
           tools/ci/export_client.sh "${{ matrix.preset }}" "$GITHUB_WORKSPACE/${{ matrix.output_file }}"
 

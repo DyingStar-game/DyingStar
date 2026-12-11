@@ -641,7 +641,7 @@ ponts, ciel, poussière, étoile, et le joueur avec son mode dieu.
 - Manquent par rapport au jeu en ligne : les villages et les villes (envoyés par le serveur), les PNJ, les
   autres joueurs. Le personnage n'est pas animé (son animation vient du client réseau).
 - L'éditeur compile le C# avant de lancer le jeu, avec le `dotnet` qu'il trouve dans le PATH :
-  `Ouvrir-Nova.cmd` y met le kit .NET 9 fourni à côté du projet. Sans lui, le lancement échoue.
+  `Ouvrir-Nova.cmd` y met le kit .NET 10 fourni à côté du projet. Sans lui, le lancement échoue.
 
 ### Mode vol et marche
 
