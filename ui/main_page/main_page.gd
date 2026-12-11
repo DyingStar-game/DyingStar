@@ -123,7 +123,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _enter_universe() -> void:
-	GameOrchestrator.change_game_state(GameOrchestrator.GameStates.PLAYING)
+	GameOrchestrator.enter_universe()  # through the intro the first time
 
 
 ## The character creator, in the overlay's place (Esc or the bar's arrow close it, as the settings).

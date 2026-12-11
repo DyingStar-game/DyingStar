@@ -23,6 +23,15 @@ const GAME_STATES_SCENES_PATHS: Dictionary = {
 }
 
 const LOADING_SCENE: PackedScene = preload("res://ui/loading.tscn")
+## The intro (an ARES shuttle down to the mining village): the first "Enter the universe" plays it, played on this
+## machine only, and its end enters the universe (enter_universe / intro_finished); Settings > General can ask
+## for it again at the next entry (replay_intro_next). INTRO_ENABLED is its one switch: false, and "Enter the
+## universe" enters straight away, nothing loads it. Everything else of it lives in levels/intro_shuttle/
+## (has_intro: gone with that folder too).
+const INTRO_ENABLED: bool = true
+const INTRO_SCENE: String = "res://levels/intro_shuttle/intro_shuttle.tscn"
+## Whether this machine's player has seen the intro: a record of play, not a setting (as PlayHintsMemory).
+const INTRO_SEEN_FILE: String = "user://intro.cfg"
 ## The voice nodes (LiveKitAudio): quit_game leaves their rooms first. Named here and not in livekit.gd,
 ## which this autoload must never load: the dedicated server's export leaves the LiveKit extension out,
 ## so livekit.gd does not compile there.
@@ -227,6 +236,45 @@ func change_game_state(new_state) -> int:
 		_:
 			return_state = ChangeStateReturns.ERROR
 	return return_state
+
+## Whether the intro can be played: switched on, and its scene in the build.
+func has_intro() -> bool:
+	return INTRO_ENABLED and ResourceLoader.exists(INTRO_SCENE)
+
+
+## "Enter the universe": through the intro the first time (has_intro, not seen yet), straight in after.
+func enter_universe() -> void:
+	if has_intro() and not intro_seen():
+		# The refugee's papers checked as they board ARES's shuttle: the intro's world loads meanwhile.
+		_show_loading_splash("%%MENU_STAGE_LOADING", "%%INTRO_LOADING_STATUS")
+		_change_scene_behind_splash(INTRO_SCENE)
+		return
+	change_game_state(GameStates.PLAYING)
+
+
+## The intro is over (its end, or skipped): seen now, and into the universe. The state never left
+## UNIVERSE_MENU, so the entry goes as from the menu.
+func intro_finished() -> void:
+	_set_intro_seen(true)
+	change_game_state(GameStates.PLAYING)
+
+
+## Whether this machine's player has seen the intro.
+func intro_seen() -> bool:
+	var record := ConfigFile.new()
+	return record.load(INTRO_SEEN_FILE) == OK and bool(record.get_value("intro", "seen", false))
+
+
+## The intro again at the next "Enter the universe" (Settings > General).
+func replay_intro_next() -> void:
+	_set_intro_seen(false)
+
+
+func _set_intro_seen(seen: bool) -> void:
+	var record := ConfigFile.new()
+	record.set_value("intro", "seen", seen)
+	record.save(INTRO_SEEN_FILE)
+
 
 ## Show the loading splash saying [param text_key], [param status_key] under its bar. A spawn or a failed session
 ## frees it (see _remove_loading_splash): rebuilt here then. Deferred, like the rebuilt splash's add_child.
