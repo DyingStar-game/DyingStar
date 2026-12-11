@@ -43,11 +43,12 @@ const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.8}
 ## Width (m) of a hair of each kind drawn as hairs (human_hair_strands.gdshader); a head of hair's is
 ## HairStrands.HAIR_WIDTH.
 ## An eyebrow hair is ~0.1 mm thick at its root (a hair under a pixel covers its share of it:
-## human_hair_strands.gdshader): drawn at its true width, and never fainter than a fifth of a pixel, a brow is
-## the dark band a photo shows (FFHQ faces beside ours, 2026-12-11) -- at 0.05 mm, as they were first set by
-## eye, every brow was a plucked, pencilled line. An eyelash ~0.15 mm at its root, tapering: drawn thinner, the lashes made no dark
-## line along the lid where a photo has one.
-const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0006, "eyebrows": 0.00012, "eyelashes": 0.00018}
+## human_hair_strands.gdshader), and a brow has more of them than the bank's styles carry: drawn at 0.17 mm, a
+## man's brow has the height and the darkness of the band a photo shows (tools/character/face_survey/
+## brow_measure.py: FFHQ men 0.11 of the distance between the pupils high at mid-brow, ours 0.09 against 0.076
+## at 0.12 mm; a woman's is FEMALE_WIDTH_BY_KIND). An eyelash ~0.15 mm at its root, tapering: drawn thinner, the
+## lashes made no dark line along the lid where a photo has one.
+const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0006, "eyebrows": 0.00017, "eyelashes": 0.00018}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
 const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}
@@ -57,8 +58,9 @@ const GREY_SHARE_BY_KIND: Dictionary = {"eyebrows": 0.55, "eyelashes": 0.15}
 ## Share of its length each kind keeps on a man (human_hair_strands.gdshader male_kept), when not all of it: the
 ## model's lashes are a made-up woman's.
 const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.55}
-## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same.
-const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.5}
+## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same:
+## FFHQ women's brows are three quarters as high as men's at mid-brow and two thirds at the tail (brow_measure.py).
+const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.7}
 ## Least opacity of a hair's strip of each kind (human_hair_strands.gdshader min_coverage), when not the
 ## shader's: eyebrows and lashes keep all their hairs at any distance, so a thin one may stay faint.
 const MIN_COVERAGE_BY_KIND: Dictionary = {"eyebrows": 0.16, "eyelashes": 0.18}
