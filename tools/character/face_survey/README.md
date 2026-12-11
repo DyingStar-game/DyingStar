@@ -37,6 +37,9 @@ cd ~/datasets/ffhq
    -- --npz=corr.npz --model=model_views.npz` ships it in `face_fit.res`, for the game's photo-to-character
    (`FaceFit`: the learned shape, the sliders fitted to it, then the landmark fit for the expression and pose).
 6. `skin_measure.py`: relative skin numbers per photo (tone, redness, shadows, spots, creases, evenness).
+   `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
+   (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
+   or on our renders (`photo_pairs.tscn`), to set the eye shaders and the bank's eyebrows on FFHQ's numbers.
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
