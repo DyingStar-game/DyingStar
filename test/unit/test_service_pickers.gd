@@ -364,11 +364,10 @@ func test_the_point_of_a_closed_contract_is_not_offered() -> void:
 func test_a_village_outlives_the_contracts_raised_there() -> void:
 	# The zone of every repair at M0001 is M0001's own point: a finished repair closed it, and every repair
 	# after it lost its Locate on the DataPad (preprod 2026-12-11). Only a contract's own point dies with it.
+	# A village is public: it comes with the list of the player's points, not as a contract's.
 	MissionPoiCache.clear()
-	MissionPoiCache.add({"id": "village-outlives", "name": "M0001", "ownerType": "political"},
-			MissionPoiCache.ORIGIN_CONTRACT)
-	MissionPoiCache.add({"id": "delivery-dies", "name": "Livraison", "ownerType": "mission"},
-			MissionPoiCache.ORIGIN_CONTRACT)
+	MissionPoiCache.add({"id": "village-outlives", "name": "M0001", "ownerType": "political"})
+	MissionPoiCache.add({"id": "delivery-dies", "name": "Livraison", "ownerType": "mission"})
 	MissionPoiCache.set_mission_roles([], [], ["village-outlives", "delivery-dies", "unknown-dies"])
 	assert_false(MissionPoiCache.is_closed("village-outlives"), "a village is nobody's contract")
 	assert_true(MissionPoiCache.is_closed("delivery-dies"), "a mission's own point goes with it")
