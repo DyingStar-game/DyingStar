@@ -104,6 +104,12 @@ const FLYAWAY_STIFF: float = 0.3
 const FLYAWAY_FRIZZ: float = 0.35
 ## A flyaway's length, as a share of the cut's (drawn between the two).
 const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
+## Along the hairline grow the short fine hairs that never grow out. Where the hair's density at the root is under
+## BABY_EDGE (0..1, in the hairline's fade), a share of the hairs -- all of them at its very edge, none at
+## BABY_EDGE -- are no longer than BABY_LENGTH (m, at the edge .. at BABY_EDGE): without them a hairline is the rim
+## of a wig, every hair of it as long as the cut. Longer than HairCut.SHELL_ONLY_BELOW: none is left out for it.
+const BABY_EDGE: float = 0.6
+const BABY_LENGTH := Vector2(0.014, 0.04)
 ## How much of the comb a quiff's hairs are spared at the root (none at the tip): they stand, then lie back.
 const QUIFF_COMB_DELAY: float = 1.0
 ## A guide is drawn with more points than it is grown with (_smoothed), on the smooth curve through them: no
@@ -548,6 +554,8 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		if fringe > 0.0 and rel.z > 0.045 and absf(rel.x) < 0.06:
 			length = fringe * _range(0.85, 1.1)
 		var layer: float = _uniform()
+		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
+			length = minf(length, lerpf(BABY_LENGTH.x, BABY_LENGTH.y, root_density / BABY_EDGE))
 		if length < HairCut.SHELL_ONLY_BELOW:
 			continue  # shaved there: the shell is the hair
 		# Without a fringe the front is combed back all along, or it falls over the forehead.

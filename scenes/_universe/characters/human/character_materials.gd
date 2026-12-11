@@ -234,6 +234,7 @@ static func _set_lod(mat: ShaderMaterial, lod: Dictionary) -> void:
 	mat.set_shader_parameter(&"lod_box_size", bounds.size)
 	mat.set_shader_parameter(&"lod_errors", errors)
 	mat.set_shader_parameter(&"lod_shares", shares)
+	mat.set_shader_parameter(&"style_length", float(lod.get("longest", 0.0)))
 
 
 ## What the strands shader needs to move a head of hair's hairs with the strands HairMotion simulates (its

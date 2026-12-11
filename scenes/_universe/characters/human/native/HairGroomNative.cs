@@ -62,6 +62,8 @@ public partial class HairGroomNative : RefCounted
         return s;
     }
     private const double ShellOnlyBelow = 0.012;
+    // HairGroom.BABY_EDGE, BABY_LENGTH: the hairline's short fine hairs.
+    private const double BabyEdge = 0.6, BabyLengthMin = 0.014, BabyLengthMax = 0.04;
     private const double FaceHalfWidth = 0.072;
     private const double FaceTopFromCentre = 0.0306;
     private const double FringeTopFromCentre = 0.0166;
@@ -263,6 +265,10 @@ public partial class HairGroomNative : RefCounted
             if (fringe > 0.0 && rel.Z > 0.045 && Math.Abs((double)rel.X) < 0.06)
                 length = fringe * Range(0.85, 1.1);
             double layer = Uniform();
+            if (rootDensity < BabyEdge && layer > rootDensity / BabyEdge)
+            {
+                length = Math.Min(length, BabyLengthMin + (BabyLengthMax - BabyLengthMin) * (rootDensity / BabyEdge));
+            }
             if (length < ShellOnlyBelow)
                 continue;
             double reach = style[CombReach];
