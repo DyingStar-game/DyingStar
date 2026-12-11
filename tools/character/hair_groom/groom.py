@@ -163,6 +163,12 @@ BROW_HALF_HEIGHT = (0.0038, 0.0018)
 # Share of the hairs left out at the very tail, thinning from half way: a real brow fades out there (FFHQ: its
 # tail is 0.59 as dark as hairs hiding the skin, its body 0.78), ours ended as dark as it began.
 BROW_TAIL_THIN = 0.65
+# A brow shorter than BROW_MIN_LENGTH (m, from its head to its tail along the face's width) is stretched to
+# BROW_SPAN, how far from the middle of the face a brow's head and its tail are (m; the medians of the model's
+# other styles). One model style (Eyebrows009) is 21 mm from above the pupil outwards: grown as it came it read
+# as a brow cut in half, the others span 33 to 41 mm.
+BROW_MIN_LENGTH = 0.033
+BROW_SPAN = (0.015, 0.0525)
 # Which way a brow's hairs grow: up (and a little out) at its head; along its body the lower ones up and out, the
 # upper ones down and out, meeting in its middle (a herringbone); down and out at its tail. Tilt of the body's
 # rows (up per unit out), and how much of the model's own direction is kept.
@@ -631,9 +637,32 @@ def strand_set(points, ptr, a, b):
     return np.stack([resample(points[ptr[i]:ptr[i + 1]].astype(np.float64), RIBBON_SEGMENTS + 1) for i in range(a, b)])
 
 
+def stretched_brow(head, model):
+    """The model's brow strands, a brow shorter than BROW_MIN_LENGTH stretched to BROW_SPAN and laid back on
+    the skin; a brow long enough comes back untouched."""
+    model = model.copy()
+    for side in (-1.0, 1.0):
+        on = np.sign(model[:, 0, 0]) == side
+        if not on.any():
+            continue
+        ax = np.abs(model[on, 0, 0])
+        lo, hi = np.percentile(ax, [2, 98])
+        if hi - lo >= BROW_MIN_LENGTH or hi - lo < 1e-6:
+            continue
+        roots = model[on, 0].copy()
+        roots[:, 0] = side * (BROW_SPAN[0] + (ax - lo) * (BROW_SPAN[1] - BROW_SPAN[0]) / (hi - lo))
+        for _pass in range(3):  # the forehead curves: back at the height off the skin the model had
+            distance, normal, _q = head.surface(roots)
+            roots -= normal * distance[:, None]
+        distance, normal, _q = head.surface(model[on, 0])
+        roots += head.surface(roots)[1] * distance[:, None]
+        model[on] += (roots - model[on, 0])[:, None]
+    return model
+
+
 def eyebrows(head, raw, style, rng):
     a, b = raw["brow_style_ptr"][style], raw["brow_style_ptr"][style + 1]
-    model = strand_set(raw["brow_points"], raw["brow_strand_ptr"], a, b)
+    model = stretched_brow(head, strand_set(raw["brow_points"], raw["brow_strand_ptr"], a, b))
     count = len(model) * BROW_CHILDREN
     roots = np.repeat(model[:, 0], BROW_CHILDREN, 0) + rng.normal(0.0, BROW_ROOT_JITTER, (count, 3))
     # Where along its brow each root is: 0 at the head (nearest the nose), 1 at the tail.
