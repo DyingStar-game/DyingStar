@@ -246,3 +246,25 @@ func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	for i in at_rest.size():
 		moved = maxf(moved, at_rest[i].distance_to(blink[i]))
 	assert_gt(moved, 0.003, "the lashes come down with the lid")
+
+
+func test_a_shaven_beard_shows_on_dark_haired_men_only() -> void:
+	var look := CharacterAppearance.new()
+	look.macros["gender"] = 1.0
+	look.skin_tone = 0.15
+	look.hair_eumelanin = 1.0
+	var dark: float = HumanAppearance.stubble_of(look)
+	assert_gt(dark, 0.5, "dark hair under a light skin: the shadow shows")
+	assert_lte(dark, 1.0)
+	look.hair_eumelanin = 0.1
+	assert_lt(HumanAppearance.stubble_of(look), 0.3 * dark, "a blond beard hardly shows")
+	look.hair_eumelanin = 1.0
+	look.hair_grey = 1.0
+	assert_almost_eq(HumanAppearance.stubble_of(look), 0.0, 0.05, "nor a white one")
+	look.hair_grey = 0.0
+	look.skin_tone = 0.9
+	assert_lt(HumanAppearance.stubble_of(look), 0.6 * dark, "less on a dark skin")
+	look.skin_tone = 0.15
+	look.macros["gender"] = 0.0
+	assert_eq(HumanAppearance.stubble_of(look), 0.0, "none on a woman")
+	assert_eq(HumanAppearance.stubble_of(null), 0.0)
