@@ -104,6 +104,7 @@ var _voice: float = 0.0
 var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
+var _lid_room: float = 1.0  # what a blink has left to close: the lids rest part-way down (HumanMacros.lids_at_rest)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
 var _holding: float = 0.0  # 0..1: how far into a held expression (not neutral) the face is
 
@@ -131,6 +132,7 @@ func _exit_tree() -> void:
 func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
+	_lid_room = 1.0 - HumanMacros.lids_at_rest(_looks.appearance.macros)
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.shape_hash()
 	var kind: float = temper.randf()
@@ -175,7 +177,10 @@ func _process(delta: float) -> void:
 	for shape: StringName in _indices:
 		var index: int = _indices[shape]
 		if index != -1:
-			head.set_blend_shape_value(index, clampf(_values.get(shape, 0.0), 0.0, MAX_SHAPE_WEIGHT))
+			var weight: float = clampf(_values.get(shape, 0.0), 0.0, MAX_SHAPE_WEIGHT)
+			if shape == &"blink_left" or shape == &"blink_right":
+				weight *= _lid_room
+			head.set_blend_shape_value(index, weight)
 	_looks.set_smile(clampf(folds, 0.0, 1.0))
 	ClientPerf.scope_end("face:shapes", tok)
 

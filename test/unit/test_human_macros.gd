@@ -27,7 +27,46 @@ func test_age_is_adult_and_old_age_comes_late() -> void:
 	assert_almost_eq(HumanMacros.years_of(0.0), 18.0, 1e-6, "the youngest body is an adult")
 	assert_almost_eq(HumanMacros.years_of(HumanMacros.age_of(47.0)), 47.0, 1e-4)
 	assert_false(_stack({"age": HumanMacros.age_of(25.0)}).has("Age_Old"))
-	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0)})["Age_Old"]), 1.0, 1e-4)
+	var old_man: Dictionary = _stack({"age": HumanMacros.age_of(85.0), "gender": 1.0})
+	assert_almost_eq(float(old_man["Age_Old"]), HumanMacros.OLD_SHAPE_GAIN, 1e-4)
+	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})["Age_Old"]),
+			HumanMacros.OLD_SHAPE_GAIN_FEMALE, 1e-4, "the old-age key is an old man's: lighter on a woman")
+
+
+func test_age_shapes_the_features_and_youth_leaves_them() -> void:
+	var young: Dictionary = _stack({"age": HumanMacros.age_of(25.0)})
+	var old: Dictionary = _stack({"age": HumanMacros.age_of(85.0), "gender": 1.0})
+	var midway: Dictionary = _stack({"age": HumanMacros.age_of(57.5), "gender": 1.0})
+	for key: String in HumanMacros.AGE_FEATURES:
+		if HumanMacros.REST_FEATURES.has(key):
+			continue
+		assert_false(young.has(key), "%s is age's alone" % key)
+		assert_almost_eq(float(old[key]), HumanMacros.AGE_FEATURES[key], 1e-4, key)
+		assert_almost_eq(float(midway[key]), 0.5 * HumanMacros.AGE_FEATURES[key], 1e-4, "%s grows with the years" % key)
+	assert_false(old.has("Face_FrontalBone_BrowRidge"), "a man keeps the brow age gives him")
+	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})["Face_FrontalBone_BrowRidge"]),
+			HumanMacros.AGE_FEATURES_FEMALE["Face_FrontalBone_BrowRidge"], 1e-4)
+
+
+func test_every_face_rests_with_its_lids_part_way_down() -> void:
+	var young: Dictionary = _stack({"age": HumanMacros.age_of(25.0)})
+	var old: Dictionary = _stack({"age": HumanMacros.age_of(85.0)})
+	for key in HumanMacros.LID_KEYS:
+		assert_almost_eq(float(young[key]), HumanMacros.REST_LIDS, 1e-4, "the base model stares")
+		assert_almost_eq(float(old[key]), HumanMacros.REST_LIDS + HumanMacros.OLD_LIDS, 1e-4, "lids slacken with age")
+	assert_almost_eq(HumanMacros.lids_at_rest({"age": HumanMacros.age_of(85.0)}), float(old[HumanMacros.LID_KEYS[0]]), 1e-6)
+	for key: String in HumanMacros.REST_FEATURES:
+		assert_almost_eq(float(young[key]), HumanMacros.REST_FEATURES[key], 1e-6, "%s: whatever the sliders" % key)
+
+
+func test_a_lopsided_face_has_one_lid_lower_than_the_other() -> void:
+	var one: Dictionary = {}
+	for pair: Array in HumanMacros.asymmetry_stack(0.5):
+		one[pair[0]] = pair[1]
+	assert_almost_eq(float(one[HumanMacros.LID_KEYS[0]]), 0.5 * HumanMacros.ASYMMETRY_LIDS, 1e-6)
+	assert_almost_eq(float(one[HumanMacros.LID_KEYS[0]]) + float(one[HumanMacros.LID_KEYS[1]]), 0.0, 1e-6,
+			"what one lid closes the other opens")
+	assert_lt(HumanMacros.ASYMMETRY_LIDS, HumanMacros.REST_LIDS, "never opened past the base model's eyes")
 
 
 func test_the_height_slider_is_a_height_between_160_and_190_cm() -> void:

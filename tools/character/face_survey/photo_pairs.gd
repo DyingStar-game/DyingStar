@@ -1,0 +1,217 @@
+extends Control
+
+## Real faces against ours, close up: per photo, the character the creator's "From photos" makes of it
+## (FaceFromPhoto.make over a base of the photo's sex and age), drawn through the creator's own preview (its lights,
+## its portrait lens) from the front and three-quarter, large enough to judge the skin and the features beside the
+## photo. A dev tool: photos and what is made of them stay beside the photos (~/datasets), never in the project.
+##
+## Needs a GPU (not --headless):
+##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
+##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
+##       [--light=creator|sun|soft] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
+##       [--random=<first seed>:<count>]
+##
+## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
+## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
+## read again: the looks of an earlier run are drawn as they are (a change of shader or texture, compared on the
+## same faces). --set: per name, CharacterAppearance fields to overwrite before drawing ({"03066": {"skin_tone": 0.2,
+## "eye_colour": 0}}: what the photo's colours should have read as, to judge the skin under the right tone).
+## --bare draws them without hair nor beard (the skin and the shape alone). --variants: shader settings to try, drawn
+## one after the other on each look ({"shiny": {"Face": {"roughness_floor": 0.1}}}: per variant, per body zone of
+## CharacterMaterials, shader parameters), written as <name>_<variant>_<view>.png -- the zones' shared materials are
+## changed for this run only. --view is the height of the scene the image shows at the face (m; a head is ~0.24),
+## --sweep draws each look once per value of one of its fields (--sweep=eyebrows:0,1,2: the eyebrow styles), written
+## as <name>_<field><value>_<view>.png. --lift and --side move what its centre looks at up and to the image's right
+## (m): --view=0.10 --lift=-0.012 is the eyes.
+## --plain draws no photo's face but plain ones, no slider moved (--plain="m25:0:25:2;m70:0:70:2": what age alone does
+## to a man's face).
+## --random draws CharacterAppearance.random()'s faces for a run of seeds (r<seed>), framed as the photos' are: what
+## landmarks measured on them can be compared with those of photos.
+## photo_pairs_sheet.py lays each photo beside its renders.
+
+## Name -> yaw (rad).
+const VIEWS: Dictionary = {"front": 0.0, "three_quarter": 0.6}
+## Frames drawn before a capture, once the look and the camera are set.
+const SETTLE_FRAMES: int = 6
+## The outfit everyone wears (an outfit of the first catalogue: the garments it became).
+const OUTFIT: int = 1
+## The base's gender macro for a woman and a man, and its main origin's weight (as fit_photos.gd).
+const WOMAN: float = 0.1
+const MAN: float = 0.9
+const ORIGIN_WEIGHT: float = 0.9
+
+var _preview: CreatorPreview
+
+
+func _ready() -> void:
+	var args: Dictionary = {}
+	for a in OS.get_cmdline_user_args():
+		var kv: PackedStringArray = a.trim_prefix("--").split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	var out: String = String(args.get("out", "user://photo_pairs"))
+	var size: int = int(args.get("size", "1024"))
+	# Height of the scene the image shows at the face (m): a head is ~0.24.
+	var view: float = float(args.get("view", "0.30"))
+	var shift := Vector2(float(args.get("side", "0")), float(args.get("lift", "0")))
+	DirAccess.make_dir_recursive_absolute(out)
+	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
+	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_preview)
+	_preview.set_process(false)
+	_preview.stretch = false
+	_preview._viewport.size = Vector2i(size, size)
+	_preview._viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_relight(String(args.get("light", "creator")))
+	await get_tree().process_frame
+	var looks: Dictionary = {}
+	if args.has("looks"):
+		var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(args["looks"]))
+		if stored is Dictionary:
+			for name: String in stored:
+				looks[name] = CharacterAppearance.decode(String(stored[name]))
+	elif args.has("plain"):
+		for spec: String in String(args["plain"]).split(";", false):
+			var cols: PackedStringArray = spec.split(":")
+			var base := CharacterAppearance.new()
+			base.macros["gender"] = WOMAN if cols[1] == "1" else MAN
+			base.macros["age"] = HumanMacros.age_of(float(cols[2]))
+			base.origins[int(cols[3])] = ORIGIN_WEIGHT
+			base.skin_tone = CharacterAppearance.ORIGIN_TONES[int(cols[3])]
+			base.wrinkles = CharacterAppearance.wrinkles_at(base.years())
+			looks[cols[0]] = base
+	elif args.has("random"):
+		var span: PackedStringArray = String(args["random"]).split(":")
+		for seed_value in range(int(span[0]), int(span[0]) + int(span[1])):
+			looks["r%03d" % seed_value] = CharacterAppearance.random(seed_value)
+	else:
+		looks = _fit(String(args.get("list", "")))
+	var fields: Dictionary = {}
+	if args.has("set"):
+		var given: Variant = JSON.parse_string(FileAccess.get_file_as_string(args["set"]))
+		if given is Dictionary:
+			fields = given
+	var variants: Dictionary = {"": {}}
+	if args.has("variants"):
+		var tried: Variant = JSON.parse_string(FileAccess.get_file_as_string(args["variants"]))
+		if tried is Dictionary:
+			variants = tried
+	var encoded: Dictionary = {}
+	var drawn: Dictionary = {}
+	for name: String in looks:
+		if looks[name] == null:
+			continue
+		encoded[name] = (looks[name] as CharacterAppearance).encode()
+		if not args.has("sweep"):
+			drawn[name] = looks[name]
+			continue
+		var sweep: PackedStringArray = String(args["sweep"]).split(":")
+		for value: String in sweep[1].split(","):
+			var swept: CharacterAppearance = CharacterAppearance.decode(encoded[name])
+			swept.set(sweep[0], int(value) if value.is_valid_int() else float(value))
+			drawn["%s_%s%s" % [name, sweep[0], value]] = swept
+			fields["%s_%s%s" % [name, sweep[0], value]] = (fields.get(name, {}) as Dictionary).duplicate()
+			fields["%s_%s%s" % [name, sweep[0], value]].erase(sweep[0])
+	for name: String in drawn:
+		var look: CharacterAppearance = drawn[name]
+		var shown: CharacterAppearance = CharacterAppearance.decode(look.encode())
+		shown.garments = CharacterAppearance.outfit_garments(OUTFIT).map(func(i: int) -> Array: return [i, 0])
+		for field: String in fields.get(name, {}):
+			shown.set(field, fields[name][field])
+		if args.has("bare"):
+			shown.hair = 0
+			shown.beard = 0
+		_preview._looks.set_appearance_now(shown)
+		for player: Node in _preview.find_children("*", "AnimationPlayer", true, false):
+			(player as AnimationPlayer).stop()
+		for face: Node in _preview.find_children("*", "FaceLife", true, false):
+			face.set_process(false)
+		var motion: HairMotion = HairMotion.of(_preview)
+		if motion != null:
+			motion.set_process(false)
+		_preview.focus(&"face")
+		for variant: String in variants:
+			var undo: Array = _set_parameters(variants[variant])
+			for view_name: String in VIEWS:
+				_preview._yaw = VIEWS[view_name]
+				_preview._zoom = 1.0
+				for i in SETTLE_FRAMES:
+					_preview._place_camera(1.0)
+					_preview._camera.fov = rad_to_deg(2.0 * atan(view * 0.5 / CreatorPreview.FACE_DISTANCE))
+					_preview._camera.global_position += _preview._camera.global_basis * Vector3(shift.x, shift.y, 0.0)
+					await get_tree().process_frame
+				RenderingServer.force_draw(false)
+				var file: String = "%s_%s.png" % [name, view_name] if variant.is_empty() else "%s_%s_%s.png" % [name, variant, view_name]
+				_preview._viewport.get_texture().get_image().save_png(out.path_join(file))
+			for entry: Array in undo:
+				(entry[0] as ShaderMaterial).set_shader_parameter(entry[1], entry[2])
+		print("photo pairs: %s" % name)
+	if not args.has("looks"):
+		var file := FileAccess.open(out.path_join("looks.json"), FileAccess.WRITE)
+		file.store_string(JSON.stringify(encoded, "\t"))
+		file.close()
+	print("photo pairs: %d in %s" % [encoded.size(), out])
+	get_tree().quit()
+
+
+## Set a variant's shader parameters ({zone: {parameter: value}}) on the zones' close-up materials; returns what to
+## put back: [material, parameter, former value] each.
+func _set_parameters(zones: Dictionary) -> Array:
+	var undo: Array = []
+	for zone: String in zones:
+		var material := CharacterMaterials.human_material(StringName(zone), null) as ShaderMaterial
+		if material == null:
+			continue
+		for parameter: String in zones[zone]:
+			undo.append([material, parameter, material.get_shader_parameter(parameter)])
+			var value: Variant = zones[zone][parameter]
+			if value is Array and (value as Array).size() == 3:
+				value = Vector3(value[0], value[1], value[2])
+			elif value is Array and (value as Array).size() == 4:
+				value = Vector4(value[0], value[1], value[2], value[3])
+			material.set_shader_parameter(parameter, value)
+	return undo
+
+
+## The looks FaceFromPhoto makes of the list's photos, by the photo's base name.
+func _fit(list: String) -> Dictionary:
+	var looks: Dictionary = {}
+	if list.is_empty() or not FaceFromPhoto.available():
+		push_error("needs --list=<photos.tsv> (or --looks=<looks.json>) and the C# detector and solver")
+		return looks
+	for line in FileAccess.get_file_as_string(list).split("\n", false):
+		var cols: PackedStringArray = line.split("\t")
+		if cols.size() < 3:
+			continue
+		var image: Image = Image.load_from_file(cols[0])
+		if image == null:
+			continue
+		var base := CharacterAppearance.new()
+		base.macros["gender"] = WOMAN if cols[1] == "1" else MAN
+		base.macros["age"] = HumanMacros.age_of(float(cols[2]))
+		base.macros["height"] = 0.5
+		base.origins[int(cols[3]) if cols.size() > 3 else 2] = ORIGIN_WEIGHT
+		var made: Dictionary = FaceFromPhoto.make(base, [image] as Array[Image])
+		if made["look"] == null:
+			push_warning("no face in %s" % cols[0])
+			continue
+		looks[cols[0].get_file().get_basename()] = made["look"]
+	return looks
+
+
+## Other lights than the creator's studio, to judge the skin as the game shows it: "sun" a hard sun from the side
+## and a dim sky (a planet's noon), "soft" an overcast sky alone.
+func _relight(light: String) -> void:
+	if light == "creator":
+		return
+	var lamps: Array[Node] = _preview._viewport.find_children("*", "DirectionalLight3D", true, false)
+	for i in lamps.size():
+		var lamp := lamps[i] as DirectionalLight3D
+		if light == "sun":
+			lamp.visible = i == 0
+			lamp.rotation_degrees = Vector3(-50.0, -60.0, 0.0)
+			lamp.light_energy = 3.0
+		else:
+			lamp.visible = false
+	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
+	world.environment.ambient_light_energy = 0.5 if light == "sun" else 1.6

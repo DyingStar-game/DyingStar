@@ -21,6 +21,17 @@ uniform float whiten : hint_range(0.0, 1.0) = 0.0;
 // eye, which the engine's shadows and SSAO are too coarse to catch. Measured on 2 582 FFHQ eyes, the lit
 // white of the eye is 0.75-1.1 times as bright as the skin under it (not brighter).
 uniform float socket_light : hint_range(0.0, 1.0) = 0.33;
+// The upper lid's shade on the eye under it, 0..1 (how dark at the lid), and the lower lid's: an eye evenly lit
+// from lid to lid is a glass ball set in the face. Laid by how much the eye's surface faces up or down -- the
+// lids hide what faces further.
+uniform float upper_lid_shade : hint_range(0.0, 1.0) = 0.45;
+uniform float lower_lid_shade : hint_range(0.0, 1.0) = 0.15;
+
+varying float facing_up;
+
+void vertex() {
+	facing_up = NORMAL.y;
+}
 
 void fragment() {
 	vec4 texel = texture(albedo_texture, UV);
@@ -29,7 +40,9 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	float r = length(UV - vec2(0.5)) * 2.0;
 	vec3 white = mix(texel.rgb, vec3(dot(texel.rgb, vec3(0.3333))) * vec3(1.02, 1.0, 0.98), whiten);
-	ALBEDO = white * socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r));
+	float lids = mix(1.0, 1.0 - upper_lid_shade, smoothstep(0.02, 0.42, facing_up))
+			* mix(1.0, 1.0 - lower_lid_shade, smoothstep(-0.2, -0.5, facing_up));
+	ALBEDO = white * socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r)) * lids;
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
 	NORMAL_MAP_DEPTH = 0.5;
 	ROUGHNESS = roughness_base;
