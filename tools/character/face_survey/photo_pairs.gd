@@ -10,7 +10,7 @@ extends Control
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
 ##       [--light=creator|sun|soft|day] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
-##       [--random=<first seed>:<count>]
+##       [--random=<first seed>:<count>] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -26,6 +26,9 @@ extends Control
 ## (m): --view=0.10 --lift=-0.012 is the eyes.
 ## --plain draws no photo's face but plain ones, no slider moved (--plain="m25:0:25:2;m70:0:70:2": what age alone does
 ## to a man's face).
+## --mods draws each look once more per set of sliders added to it, the weights in their shape keys' units
+## (--mods="wide=Mouth_Lips_Length:1;soft=Jaw_Definition:-1,Chin_Width:0.5": what a shape does to a face), written as
+## <name>_<set>_<view>.png beside the look as it is.
 ## --random draws CharacterAppearance.random()'s faces for a run of seeds (r<seed>), framed as the photos' are: what
 ## landmarks measured on them can be compared with those of photos.
 ## photo_pairs_sheet.py lays each photo beside its renders.
@@ -112,6 +115,18 @@ func _ready() -> void:
 			drawn["%s_%s%s" % [name, sweep[0], value]] = swept
 			fields["%s_%s%s" % [name, sweep[0], value]] = (fields.get(name, {}) as Dictionary).duplicate()
 			fields["%s_%s%s" % [name, sweep[0], value]].erase(sweep[0])
+	if args.has("mods"):
+		for name: String in drawn.keys():
+			for spec: String in String(args["mods"]).split(";", false):
+				var named: PackedStringArray = spec.split("=", true, 1)
+				var moved: CharacterAppearance = CharacterAppearance.decode((drawn[name] as CharacterAppearance).encode())
+				for pair: String in named[1].split(",", false):
+					var key: String = pair.get_slice(":", 0)
+					var id: int = CharacterAppearance.modifier_id(key)
+					var value: float = float(pair.get_slice(":", 1)) / CharacterAppearance.slider_range(key)
+					moved.modifiers[id] = float(moved.modifiers.get(id, 0.0)) + value
+				drawn["%s_%s" % [name, named[0]]] = moved
+				fields["%s_%s" % [name, named[0]]] = fields.get(name, {})
 	for name: String in drawn:
 		var look: CharacterAppearance = drawn[name]
 		var shown: CharacterAppearance = CharacterAppearance.decode(look.encode())
