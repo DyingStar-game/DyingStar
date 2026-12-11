@@ -146,3 +146,22 @@ What `CharacterAppearance.random()` draws for an origin FFHQ shows enough of (`F
 Measured 2026-11-21 (MediaPipe, frontal neutral FFHQ photos of the same origin, the same seeds with and without
 types): the types keep the variety (two thirds of the photos' in 2D, as FLAME alone) and widen the face by 0.2-0.9
 sd, the women's most -- less once the fit bias is off; the rest is the photos' own (perspective, silhouette).
+
+## Real faces beside ours, close up (realism)
+
+To judge the skin, the eyes, the brows and the lips against photos rather than by memory:
+
+1. `photo_pairs.tscn -- --list=photos.tsv --out=DIR` (needs a GPU): per photo, the character the creator's "From
+   photos" makes of it, drawn through the creator's preview from the front and three-quarter, 1024 px on the
+   head, and `DIR/looks.json`. `--looks=DIR/looks.json` draws those looks again without reading the photos (a
+   shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
+   photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
+   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio;
+   `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
+   (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds.
+   Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest
+   features of `HumanMacros` (lids, mouth corners, brows) were measured.
+2. `photo_pairs_sheet.py photos.tsv DIR SHEETS`: photo | front | three-quarter, one image per photo.
+
+The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
+`bake_face_ao.py`, the latter run by Blender).

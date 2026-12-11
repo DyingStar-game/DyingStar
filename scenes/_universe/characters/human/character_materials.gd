@@ -41,17 +41,25 @@ const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.8}
 ## Width (m) of a hair of each kind drawn as hairs (human_hair_strands.gdshader); a head of hair's is
 ## HairStrands.HAIR_WIDTH.
 ## An eyebrow hair is ~0.1 mm thick at its root (a hair under a pixel covers its share of it:
-## human_hair_strands.gdshader), but the brows were set by eye while every hair covered only min_coverage (the
-## shader's negative pixel size): drawn 0.05 mm, they keep that look -- at their true width they came out
-## twice as dark and heavy. An eyelash ~0.15 mm at its root, tapering: drawn thinner, the lashes made no dark
+## human_hair_strands.gdshader): drawn at its true width, and never fainter than a fifth of a pixel, a brow is
+## the dark band a photo shows (FFHQ faces beside ours, 2026-12-11) -- at 0.05 mm, as they were first set by
+## eye, every brow was a plucked, pencilled line. An eyelash ~0.15 mm at its root, tapering: drawn thinner, the lashes made no dark
 ## line along the lid where a photo has one.
-const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0006, "eyebrows": 0.00005, "eyelashes": 0.00018}
+const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0006, "eyebrows": 0.00012, "eyelashes": 0.00018}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
 const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}
+## Share of the hair's grey each kind takes (human_hair_strands.gdshader grey_share), when not all of it: eyebrows
+## grey after the hair, eyelashes hardly ever.
+const GREY_SHARE_BY_KIND: Dictionary = {"eyebrows": 0.55, "eyelashes": 0.15}
+## Share of its length each kind keeps on a man (human_hair_strands.gdshader male_kept), when not all of it: the
+## model's lashes are a made-up woman's.
+const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.55}
+## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same.
+const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.5}
 ## Least opacity of a hair's strip of each kind (human_hair_strands.gdshader min_coverage), when not the
 ## shader's: eyebrows and lashes keep all their hairs at any distance, so a thin one may stay faint.
-const MIN_COVERAGE_BY_KIND: Dictionary = {"eyebrows": 0.05, "eyelashes": 0.18}
+const MIN_COVERAGE_BY_KIND: Dictionary = {"eyebrows": 0.16, "eyelashes": 0.18}
 ## Tiles of the shell's dot texture across the skin's UV for each kind (human_hair_shell.gdshader tiling, default
 ## 4): a beard's stubble and a scalp's are finer than 1.5 mm dots, read as a shadow, not as spots (at a hairline, a
 ## dark ragged rim).
@@ -278,6 +286,10 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 	if SPEC_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"spec_strength", SPEC_BY_KIND[String(asset.kind)])
 	mat.set_shader_parameter(&"is_beard", 1.0 if asset.kind == &"beard" else 0.0)
+	if not shell:
+		mat.set_shader_parameter(&"grey_share", GREY_SHARE_BY_KIND.get(String(asset.kind), 1.0))
+		mat.set_shader_parameter(&"male_kept", MALE_KEPT_BY_KIND.get(String(asset.kind), 1.0))
+		mat.set_shader_parameter(&"female_width", FEMALE_WIDTH_BY_KIND.get(String(asset.kind), 1.0))
 	_cache[key] = mat
 	return mat
 
@@ -326,13 +338,17 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
 				mat.set_shader_parameter(&"smile_map", 1.0)
 				mat.set_shader_parameter(&"lip_box", LIP_BOX)
+				if near:
+					mat.set_shader_parameter(&"occlusion_texture", load(SKIN_DIR + "skin_detail_face_ao.webp"))
 			else:  # a face's square is a head, a limb's a whole limb: same freckle and mole size everywhere
 				mat.set_shader_parameter(&"freckle_scale", 360.0)
 				mat.set_shader_parameter(&"mole_scale", 48.0)
 			if near:
 				mat.set_shader_parameter(&"micro_detail_texture", load(SKIN_DIR + "humanshaders_micro_detail.png"))
 				# The face's map covers a head, the others a whole limb or trunk: same pore size on all.
-				mat.set_shader_parameter(&"micro_scale", 45.0 if zone == "Face" else 110.0)
+				mat.set_shader_parameter(&"micro_scale", 100.0 if zone == "Face" else 240.0)
+				mat.set_shader_parameter(&"grain_texture", load(SKIN_DIR + "skin_detail_grain.png"))
+				mat.set_shader_parameter(&"grain_scale", 6.0 if zone == "Face" else 15.0)
 			made = mat
 		"Iris":
 			var iris := ShaderMaterial.new()

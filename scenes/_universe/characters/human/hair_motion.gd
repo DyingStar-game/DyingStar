@@ -98,6 +98,7 @@ class Entry:
 	var has_last: bool = false
 	var hair_value := Vector4(-1.0, 0.0, 0.0, 0.0)  # the hair_motion last set on the hair (set again only when it changes)
 	var wind := Vector3.ZERO  # frame space
+	var sheltered: bool = false  # the air around it goes where it goes (a seat, no planet): the wind is the air's own
 	var frame: Node3D = null  # its planet (Planet.of), found when its tier is chosen
 	var still_set: bool = false  # still, and its hair and beard told so
 	var id: int = 0  # its number in HairMotionNative
@@ -240,9 +241,10 @@ func _step_native(delta: float) -> void:
 			var frame: Node3D = e.frame if is_instance_valid(e.frame) else null
 			if read_wind or e.reset:
 				var to_frame: Transform3D = frame.global_transform.affine_inverse() if frame != null else Transform3D.IDENTITY
+				e.sheltered = _sheltered(e, frame)
 				e.wind = _wind(e, frame, to_frame, _head_world(e).origin)
 				e.reset = false
-			_native.call("Steer", e.id, e.want, frame, e.wind, _double_hair(e))
+			_native.call("Steer", e.id, e.want, frame, e.wind, e.sheltered, _double_hair(e))
 			e.tier = e.want  # what it is heading for: the tiers' hysteresis reads it (the native side eases there)
 	_native.call("Tune", PackedFloat64Array([damping, drag, shape_root, shape_tip, gravity_scale, margin, iterations]))
 	_native.call("TuneSwing", swing_stiffness, swing_damping, fixed_length)
@@ -329,6 +331,7 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 	var head_world: Transform3D = _head_world(e)
 	var head: Transform3D = to_frame * head_world
 	if read_wind or e.reset:
+		e.sheltered = _sheltered(e, frame)
 		e.wind = _wind(e, frame, to_frame, head_world.origin)
 	# The head's speed and acceleration, in the frame (a planet's spin is not the head's motion).
 	var accel := Vector3.ZERO
@@ -359,7 +362,8 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 		e.amount = minf(e.amount + step, 1.0)
 	var down: Vector3 = to_frame.basis * (-e.skeleton.global_basis.y.normalized()) * GRAVITY
 	# The swing as one (the beard always; the hair when not simulated): a damped spring the head drags along.
-	var force: Vector3 = (-accel + (e.wind - e.speed) * SWING_AIR) * SWING_LEVER
+	var air: Vector3 = e.speed + e.wind if e.sheltered else e.wind
+	var force: Vector3 = (-accel + (air - e.speed) * SWING_AIR) * SWING_LEVER
 	e.swing_speed += (force - e.swing * swing_stiffness - e.swing_speed * swing_damping) * delta
 	e.swing += e.swing_speed * delta
 	if e.swing.length() > MAX_SWING:
@@ -377,7 +381,7 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 		return
 	if e.tier == Tier.SIM:
 		_set_hair_motion(e, Vector4(e.row + 1, 0.0, 0.0, 0.0))
-		_inputs(e, inputs, to_frame, down, head_world)
+		_inputs(e, inputs, to_frame, down, head_world, air)
 	elif e.tier == Tier.SWING:
 		var mesh: Vector3 = (to_frame * head_world * e.hair.transform).basis.inverse() * shown
 		_set_hair_motion(e, Vector4(0.0, mesh.x, mesh.y, mesh.z))
@@ -387,12 +391,13 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 
 
 ## The simulated avatar's line of Step's inputs (HairMotionNative.Step).
-func _inputs(e: Entry, inputs: PackedFloat64Array, to_frame: Transform3D, down: Vector3, head_world: Transform3D) -> void:
+func _inputs(e: Entry, inputs: PackedFloat64Array, to_frame: Transform3D, down: Vector3, head_world: Transform3D,
+		air: Vector3) -> void:
 	var to_parent: Transform3D = to_frame * head_world * e.hair.transform
 	inputs.append_array([e.row, 1.0 if e.reset else 0.0, e.amount])
 	for axis in [to_parent.basis.x, to_parent.basis.y, to_parent.basis.z, to_parent.origin]:
 		inputs.append_array([axis.x, axis.y, axis.z])
-	inputs.append_array([down.x, down.y, down.z, e.wind.x, e.wind.y, e.wind.z, float(e.colliders.size())])
+	inputs.append_array([down.x, down.y, down.z, air.x, air.y, air.z, float(e.colliders.size())])
 	var skeleton_to_frame: Transform3D = to_frame * e.skeleton.global_transform
 	for c: Array in e.colliders:
 		var pose: Transform3D = skeleton_to_frame * e.skeleton.get_bone_global_pose(c[0])
@@ -401,14 +406,25 @@ func _inputs(e: Entry, inputs: PackedFloat64Array, to_frame: Transform3D, down: 
 		inputs.append_array([a.x, a.y, a.z, b.x, b.y, b.z, c[3]])
 
 
-## The air going past the avatar (frame space): its planet's wind, none in a seat (a cab) or on no planet but the
-## breeze (gusting).
-func _wind(e: Entry, frame: Node3D, to_frame: Transform3D, at: Vector3) -> Vector3:
+## Whether the air around the avatar goes where it goes: in a seat (a cab's air rides with the cab), or on no planet
+## (a ship's, a station's -- [param frame] is then the world, where they move). Its hair feels no wind of its own
+## speed: a seated avatar's took its truck's 30 m/s as a gale.
+func _sheltered(e: Entry, frame: Node3D) -> bool:
+	if not (frame is Planet):
+		return true
 	var node: Node = e.skeleton
 	while node != null:
 		if "seated_role" in node and String(node.get("seated_role")) != "":
-			return Vector3.ZERO
+			return true
 		node = node.get_parent()
+	return false
+
+
+## The wind at the avatar (m/s, frame space): its planet's, none in a seat (a cab) or on no planet but the breeze
+## (gusting) -- there, the wind past the air that goes with it (_sheltered).
+func _wind(e: Entry, frame: Node3D, to_frame: Transform3D, at: Vector3) -> Vector3:
+	if frame is Planet and e.sheltered:
+		return Vector3.ZERO
 	if frame is Planet:
 		return to_frame.basis * (frame as Planet).wind_world_at(at)
 	var g: float = 1.0 + gust * (0.6 * sin(_time * 1.3) + 0.4 * sin(_time * 3.7 + 1.0))

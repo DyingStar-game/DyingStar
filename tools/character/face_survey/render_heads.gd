@@ -135,7 +135,7 @@ func _render(look: CharacterAppearance, yaw: float, stem: String, size: int, pit
 	head.mesh = baked.head_mesh
 	for s in baked.head_mesh.get_surface_count():
 		head.set_surface_override_material(s, CharacterMaterials.human_material(baked.head_surface_assets[s], look, true))
-	head.set_instance_shader_parameter(&"skin_look", Vector3(look.skin_tone, look.skin_warmth, 0.0))
+	head.set_instance_shader_parameter(&"skin_look", Vector4(look.skin_tone, look.skin_warmth, 0.0, 0.5))
 	var hair: Color = look.hair_colour().srgb_to_linear()
 	head.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
 	var eye: Color = look.eye_tint().srgb_to_linear()

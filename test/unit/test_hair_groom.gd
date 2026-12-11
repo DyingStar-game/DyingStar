@@ -42,6 +42,28 @@ func test_every_preset_grows_hair_on_the_scalp_and_out_of_the_head() -> void:
 		gut.p("%s: %d guides x %d points, %d ms" % [id, guides, strands.strand_size, ms])
 
 
+func test_the_styles_past_the_catalogue_grow_and_name_a_style_of_it() -> void:
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var catalogue: Array = []
+	for entry: Dictionary in CharacterAppearance.catalogue()["assets"].get("hair", []):
+		catalogue.append(String(entry["id"]))
+	var creator: GDScript = load("res://ui/character_creator/character_creator.gd")
+	var labels: Dictionary = creator.get_script_constant_map()["HAIR_PRESET_LABELS"]
+	var seen := {}
+	for id: String in HairCut.MORE_PRESETS:
+		assert_false(HairCut.PRESETS.has(id), "%s: not a catalogue style's name" % id)
+		assert_true(catalogue.has(String(HairCut.MORE_PRESETS[id]["base"])), "%s: stored as a style of the catalogue" % id)
+		assert_true(labels.has(id), "%s: the creator names it" % id)
+		var cut := HairCut.preset(id)
+		assert_false(seen.has(cut.to_bytes().hex_encode()), "%s: a cut of its own" % id)
+		seen[cut.to_bytes().hex_encode()] = true
+		assert_eq(HairCut.from_bytes(cut.to_bytes()).to_bytes(), cut.to_bytes(), "%s: a look stores it whole" % id)
+		var made: Array[HumanAssetData] = HairGroom.new(head).grow(cut)
+		assert_eq(made.size(), 2, "%s: a scalp or a shell, and strands" % id)
+		assert_gt(HairStrands.guide_count(made[1]), 300, "%s: guides" % id)
+
+
 func test_a_cut_is_the_same_hair_every_time() -> void:
 	var head: HairHead = HairHead.shared()
 	var a: Array[HumanAssetData] = HairGroom.new(head).grow(HairCut.preset("medium_wavy"))
@@ -83,6 +105,61 @@ func test_the_csharp_twin_grows_the_same_hair() -> void:
 		assert_eq(fast[1].color, slow[1].color, "%s: same guides' colours" % id)
 		assert_eq(fast[1].refs, slow[1].refs, "%s: same roots" % id)
 		gut.p("%s: C# %.0f ms" % [id, fast_ms])
+
+
+## The turns (deg) between the consecutive segments of every guide of [param strands], sorted.
+func _turns(strands: HumanAssetData) -> Array:
+	var n: int = strands.strand_size
+	var out: Array = []
+	for k in strands.strand_points.size() / n:
+		for i in range(1, n - 1):
+			var a: Vector3 = strands.strand_points[k * n + i] - strands.strand_points[k * n + i - 1]
+			var b: Vector3 = strands.strand_points[k * n + i + 1] - strands.strand_points[k * n + i]
+			if a.length() > 1e-5 and b.length() > 1e-5:
+				out.append(rad_to_deg(a.angle_to(b)))
+	out.sort()
+	return out
+
+
+func test_long_and_curly_hair_is_drawn_round() -> void:
+	# Drawn with the points it was grown with, long hair fell in 3 cm straight lines with corners (a turn in ten over
+	# 20 degrees) and a curl was 4 or 5 segments a turn: squares.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for id: String in ["long_straight", "medium_wavy", "curly", "bob"]:
+		var cut := HairCut.preset(id)
+		var style: Dictionary = HairGroom.style_of(cut)
+		var strands: HumanAssetData = HairGroom.new(head).grow(cut)[1]
+		var drawn: int = strands.strand_size - 1
+		assert_eq(drawn, int(style["draw_seg"]), "%s: drawn with its style's segments" % id)
+		assert_gt(drawn, int(style["strand_seg"]), "%s: more points than it is grown with" % id)
+		assert_eq(drawn % 4, 0, "%s: the far levels of detail draw every second and fourth point" % id)
+		assert_lte(drawn, HairGroom.MAX_DRAW_SEGMENTS, "%s: within the budget" % id)
+		var turns: Array = _turns(strands)
+		var p90: float = turns[int(turns.size() * 0.9)]
+		gut.p("%s: %d -> %d segments, turns p50 %.1f p90 %.1f deg" % [id, int(style["strand_seg"]), drawn,
+				turns[turns.size() / 2], p90])
+		if cut.curl < 0.15:
+			assert_lt(p90, 16.0, "%s: straight hair bends a little at a time (%.1f deg)" % [id, p90])
+		elif id == "curly":
+			assert_lt(p90, 40.0, "%s: a curl is many short turns (%.1f deg)" % [id, p90])
+	# A short cut is left as it is grown: its points are close enough.
+	var crop: Dictionary = HairGroom.style_of(HairCut.preset("short_crop"))
+	assert_eq(int(crop["draw_seg"]), int(crop["strand_seg"]), "a short crop needs no more points")
+
+
+func test_a_smoothed_strand_goes_through_the_points_it_was_grown_with() -> void:
+	var grown := PackedVector3Array([Vector3.ZERO, Vector3(0.0, 0.03, 0.0), Vector3(0.02, 0.05, 0.0), Vector3(0.05, 0.05, 0.01),
+			Vector3(0.07, 0.03, 0.02)])
+	var fine: PackedVector3Array = HairGroom._smoothed(grown, 17)
+	assert_eq(fine.size(), 17)
+	for i in grown.size():
+		assert_almost_eq(fine[i * 4], grown[i], Vector3.ONE * 1e-9, "its own point %d is on the curve" % i)
+	# Between them, on the outside of the corner: the curve does not cut it as the chord did.
+	var chord: Vector3 = (grown[1] + grown[2]) * 0.5
+	assert_gt(fine[6].distance_to(chord), 0.001, "a curve between two points, not their chord")
+	assert_lt(fine[6].distance_to(chord), 0.01, "and near it")
+	assert_same(HairGroom._smoothed(grown, 5), grown, "as many points: itself")
 
 
 func test_every_beard_preset_grows_on_the_face() -> void:

@@ -90,8 +90,14 @@ const RANDOM_FLAME_SPREAD: float = 1.0
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
 const WRINKLES_FROM_YEARS: float = 22.0
 const WRINKLES_FULL_AT_YEARS: float = 70.0
-## Sliders a random look leaves alone: a lopsided face or a cleft chin is a choice, not a draw; and the skull's
-## bumps, which a head of hair -- one rigid mesh carried by an affine fit (HairStrands.fit) -- cannot follow.
+## How lopsided a random face is: its asymmetry slider is drawn around 0 with this spread, and kept within the
+## limit. Nobody's face is its own mirror image, and one that is reads as made; 0.35 is seen without being noticed,
+## 0.7 is somebody with a crooked face.
+const RANDOM_ASYMMETRY_SPREAD: float = 0.3
+const RANDOM_ASYMMETRY_LIMIT: float = 0.7
+## Sliders the draw among the body's sliders leaves alone: a cleft chin is a choice, not a draw; the asymmetry has its
+## own draw (RANDOM_ASYMMETRY_SPREAD); and the skull's bumps, which a head of hair -- one rigid mesh carried by an
+## affine fit (HairStrands.fit) -- cannot follow.
 const RANDOM_LEFT_ALONE: Array[String] = ["Generic_Assymetry", "Chin_ChinCleft", "Mouth_NoTeeth", "Head_TopScalpPotrusion",
 		"Head_SideScalpPotrusion", "Head_BackScalpPotrusion"]
 const MAX_BYTES: int = HEADER_BYTES + 2 * MAX_MODIFIERS + 1 + 3 * MAX_GARMENTS
@@ -459,6 +465,8 @@ func modifier_stack() -> Array:
 		if id < sliders.size():
 			var key := String(sliders[id]["key"])
 			out.append([key, float(modifiers[id]) * slider_range(key)])
+			if key == HumanMacros.ASYMMETRY_KEY:
+				out.append_array(HumanMacros.asymmetry_stack(float(modifiers[id])))
 	return out
 
 
@@ -484,8 +492,8 @@ func skin_tint() -> Color:
 ## hazel, grey-blue, blue -- far less saturated than painted eyes, ~0.06 (brown) to ~0.2 (blue) as bright as
 ## the white beside them; their colour is the measured one against the white, a little stronger (a photo dulls it).
 const EYE_TINTS: Array[Color] = [
-	Color(0.274, 0.128, 0.076),
-	Color(0.337, 0.185, 0.100),
+	Color(0.225, 0.125, 0.085),
+	Color(0.305, 0.185, 0.115),
 	Color(0.280, 0.253, 0.150),
 	Color(0.247, 0.279, 0.251),
 	Color(0.240, 0.294, 0.337),
@@ -670,6 +678,16 @@ static func random(seed_value: int) -> CharacterAppearance:
 		var id: int = body_ids[rng.randi() % body_ids.size()]
 		var v: float = bell.call(-0.7, 0.7)
 		a.modifiers[id] = absf(v) if sliders[id]["unipolar"] else v
+	# A face a little lopsided, as every face is -- from numbers of its own: the draws above and after stay put.
+	var asymmetry_id: int = modifier_id(HumanMacros.ASYMMETRY_KEY)
+	if asymmetry_id != -1:
+		var lopsided := RandomNumberGenerator.new()
+		lopsided.seed = hash([seed_value, "asymmetry"])
+		var spread: float = 0.0
+		for _draw in 4:
+			spread += float(lopsided.randi() & 0xFFFFFF) / 16777216.0
+		a.modifiers[asymmetry_id] = clampf((spread - 2.0) * 1.7320508 * RANDOM_ASYMMETRY_SPREAD,
+				-RANDOM_ASYMMETRY_LIMIT, RANDOM_ASYMMETRY_LIMIT)
 	# The skin: freckles on fair skin, mostly with red or light hair; lines and shadows that come with age.
 	var fair: float = clampf(1.0 - a.skin_tone / 0.35, 0.0, 1.0)
 	var freckle_chance: float = fair * (0.75 if a.hair_pheomelanin > 0.4 else 0.25)

@@ -7,7 +7,7 @@ extends RefCounted
 ## hundreds of level combinations):
 ##
 ##   gender   0 = woman .. 0.5 = the neutral body .. 1 = man     -> Gender_Female / Gender_Male
-##   age      0 = 18 years .. 1 = 90 years                        -> Age_Old, from 30 years on
+##   age      0 = 18 years .. 1 = 90 years                        -> Age_Old and AGE_FEATURES, from 30 years on
 ##   origins  one weight per origin shape (HumanBank.macro_config "origins"), their sum kept <= 1
 ##   height   0..1 = MIN_HEIGHT_M..MAX_HEIGHT_M standing (height_m()), soles to crown: HumanBuilder scales the
 ##            whole body, once its other sliders have shaped it, to that height -- not a target
@@ -41,6 +41,11 @@ const MAX_STATURE: float = MAX_HEIGHT_M / BASE_HEIGHT_M
 ## 2026-11-16), pushed past it the bridge sank into a groove between the eyes (African, East Asian: 37-47 % of those
 ## faces rejected for it) or ran out of the forehead like a beak (Middle Eastern: 42 %), the East Asian lids folded
 ## shut -- where European and Hispanic faces, within it, had none.
+## The lips of the origins no photo set calibrates (Hispanic, Middle Eastern, the South Asian ones) were guesses, at 0.5
+## to 1.5: measured as REST_FEATURES was, their plain faces' lips were 1.2 to 2.8 sd thicker than FFHQ's (the
+## European's, calibrated, 0) -- a pout on every face. Hence about half.
+## The East Asian cheekbone too (2026-12-11): at 1.8, the upper cheek at 1.3, it stood out as a shelf, a hard edge across
+## the cheek under the eye.
 ## The European mouth and nose are measured (MediaPipe, 80 random European faces against 2 236 frontal neutral adults
 ## of FFHQ, 2026-11-20): a narrow pinched nose (-2 sd), a narrow mouth (-1.1 sd women, -1.8 men) with a thin
 ## lower lip, pursed (lips rolled in on a quarter of the faces, 5 % of photos) -- no other origin was. Hence an
@@ -52,7 +57,7 @@ const MAX_STATURE: float = MAX_HEIGHT_M / BASE_HEIGHT_M
 ## eyes of their own size -- the width made up, half the opening: no shape key opens the lids alone.
 const ORIGIN_FEATURES: Dictionary = {
 	"Race_African": {
-		"Nose_NasalBone_AnteriorNasalAperature": 2.4, "Nose_BridgeProminence": -0.8, "Nose_NasalBone": -0.6,
+		"Nose_NasalBone_AnteriorNasalAperature": 1.9, "Nose_BridgeProminence": -0.8, "Nose_NasalBone": -0.6,
 		"Nose_Potrusion": -1.0, "Nose_Tip_Potrusion": -0.6, "Mouth_Lips_Height": 0.8, "Mouth_Lips_UpperLipDepth": 1.2,
 		"Mouth_Lips_BottomLipDepth": 1.3, "Face_Maxilla": 1.1, "Face_Zygomatic_Bone": 0.5,
 		"Face_FrontalBone_BrowRidge": -0.4, "Head_BackScalpPotrusion": 0.5, "Head_SideScalpPotrusion": -0.3,
@@ -60,7 +65,7 @@ const ORIGIN_FEATURES: Dictionary = {
 	},
 	"Race_EastAsian": {
 		"Nose_BridgeProminence": -0.9, "Nose_NasalBone": -0.7, "Nose_Potrusion": -1.2, "Nose_Tip_Potrusion": -0.6,
-		"Nose_NasalBone_AnteriorNasalAperature": 0.7, "Face_Zygomatic_Bone": 1.8, "Cheeks_UpperCheek_Bone": 1.3,
+		"Nose_NasalBone_AnteriorNasalAperature": 0.7, "Face_Zygomatic_Bone": 1.0, "Cheeks_UpperCheek_Bone": 0.8,
 		"Face_EyeSocket_Potrusion": 1.2, "Eyes_EyelidsAngle": 0.8, "Eyes_EyelidsCrease": -1.0,
 		"Face_FrontalBone_BrowRidge": -1.2, "Head_SideScalpPotrusion": 0.6, "Head_BackScalpPotrusion": -0.6,
 		"Face_Maxilla": -0.3, "Mouth_Lips_Height": 0.4, "Jaw_Mandible_GonialAngle": 0.4,
@@ -72,45 +77,86 @@ const ORIGIN_FEATURES: Dictionary = {
 	},
 	"Race_Hispanic": {
 		"Nose_BridgeProminence": 0.3, "Nose_NasalBone_AnteriorNasalAperature": 0.9, "Face_Zygomatic_Bone": 1.0,
-		"Cheeks_UpperCheek_Bone": 0.6, "Mouth_Lips_Height": 0.8, "Face_FrontalBone_BrowRidge": 0.3,
+		"Cheeks_UpperCheek_Bone": 0.6, "Mouth_Lips_Height": 0.4, "Face_FrontalBone_BrowRidge": 0.3,
 		"Head_SideScalpPotrusion": 0.4, "Eyes_EyelidsAngle": 0.5, "Nose_Potrusion": -0.3,
 	},
 	"Race_MiddleEastern": {
 		"Nose_BridgeProminence": 1.0, "Nose_NasalBone": 0.8, "Nose_NoseHeight": 0.5, "Nose_NasalAngle": 0.8,
-		"Nose_Potrusion": 1.0, "Face_FrontalBone_BrowRidge": 0.9, "Mouth_Lips_Height": 0.5, "Chin_Portrusion": 0.3,
+		"Nose_Potrusion": 1.0, "Face_FrontalBone_BrowRidge": 0.9, "Mouth_Lips_Height": 0.3, "Chin_Portrusion": 0.3,
 		"Eye_Size": 0.4, "Face_Zygomatic_Bone": -0.2,
 	},
 	"Race_Bengali": {
-		"Nose_BridgeProminence": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5, "Mouth_Lips_Height": 1.0,
+		"Nose_BridgeProminence": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5, "Mouth_Lips_Height": 0.5,
 		"Eye_Size": 0.6, "Jaw_Mandible": -0.5, "Head_SideScalpPotrusion": 0.4, "Chin_Portrusion": -0.3,
 	},
 	"Race_Tamil": {
-		"Nose_BridgeProminence": 0.3, "Nose_NasalBone_AnteriorNasalAperature": 1.2, "Mouth_Lips_Height": 1.5,
-		"Mouth_Lips_BottomLipDepth": 0.8, "Face_Maxilla": 0.5, "Eye_Size": 0.6, "Jaw_Mandible": -0.4,
+		"Nose_BridgeProminence": 0.3, "Nose_NasalBone_AnteriorNasalAperature": 1.2, "Mouth_Lips_Height": 0.6,
+		"Mouth_Lips_BottomLipDepth": 0.3, "Face_Maxilla": 0.5, "Eye_Size": 0.6, "Jaw_Mandible": -0.4,
 	},
 	"Race_Punjabi": {
 		"Nose_BridgeProminence": 1.0, "Nose_NasalBone": 0.8, "Nose_NoseHeight": 0.3, "Face_FrontalBone_BrowRidge": 0.6,
-		"Mouth_Lips_Height": 0.5, "Eye_Size": 0.4, "Chin_Portrusion": 0.3,
+		"Mouth_Lips_Height": 0.4, "Eye_Size": 0.4, "Chin_Portrusion": 0.3,
 	},
 	"Race_Marathi": {
-		"Nose_BridgeProminence": 0.7, "Nose_NasalBone_AnteriorNasalAperature": 0.4, "Mouth_Lips_Height": 0.8,
+		"Nose_BridgeProminence": 0.7, "Nose_NasalBone_AnteriorNasalAperature": 0.4, "Mouth_Lips_Height": 0.45,
 		"Eye_Size": 0.5, "Jaw_Mandible": -0.4, "Face_Zygomatic_Bone": -0.2,
 	},
 	"Race_Telegu": {
-		"Nose_BridgeProminence": 0.4, "Nose_NasalBone_AnteriorNasalAperature": 0.8, "Mouth_Lips_Height": 1.1,
+		"Nose_BridgeProminence": 0.4, "Nose_NasalBone_AnteriorNasalAperature": 0.8, "Mouth_Lips_Height": 0.55,
 		"Face_Zygomatic_Bone": 0.4, "Eye_Size": 0.5, "Jaw_Mandible": -0.3,
 	},
 	"Race_Sinhalese": {
-		"Nose_BridgeProminence": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.6, "Mouth_Lips_Height": 1.3,
+		"Nose_BridgeProminence": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.6, "Mouth_Lips_Height": 0.6,
 		"Eye_Size": 0.8, "Jaw_Mandible": -0.5, "Chin_Portrusion": -0.2,
 	},
 	"Race_Kannada": {
-		"Nose_BridgeProminence": 0.8, "Nose_NasalBone_AnteriorNasalAperature": 0.5, "Mouth_Lips_Height": 0.9,
+		"Nose_BridgeProminence": 0.8, "Nose_NasalBone_AnteriorNasalAperature": 0.5, "Mouth_Lips_Height": 0.5,
 		"Eye_Size": 0.5, "Chin_Portrusion": 0.3, "Face_Zygomatic_Bone": 0.2,
 	},
 }
 ## Scales every weight of ORIGIN_FEATURES: 0 = the base model's origin keys alone, higher = stronger types.
 const ORIGIN_FEATURE_GAIN: float = 1.0
+
+
+## How far every face's upper lids come down at rest (the blink's own shapes, 0 = the base model's eyes, 1 = shut),
+## and how much further at full old age. The base model stares: its whole iris shows, where a face at rest hides the
+## top of it under the lid -- more with age, as the lid's skin slackens.
+const REST_LIDS: float = 0.1
+const OLD_LIDS: float = 0.12
+## What every face is given at rest besides, whatever its sliders: the base model's own expression taken off, and its
+## nose opened. Measured (MediaPipe, 2026-12-11) on the 24 plain faces -- each origin, a man and a woman -- and 60
+## random ones, framed as photos are, against FFHQ's 5 195 frontal neutral adults, in their standard deviations: the
+## mouth's corners hung 1.0 below its line (a sad mouth), the brows' inner ends stood 1.3 above their outer ends (a
+## worried brow), and the nose was 1.0 to 1.7 too narrow in every origin but the African, whose own widening is that
+## much less. Each is brought a third to a half of the way: past it the brows turn stern and the mouth smirks (its
+## corners lifted by the frown's shape taken backwards, at 0.5 the cheeks bunched over them on random faces).
+const REST_FEATURES: Dictionary = {
+	"FACS_Frown_Left": -0.35, "FACS_Frown_Right": -0.35, "Eyes_EyebrowsAngle": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5,
+}
+## The old-age key's weight at OLD_AT_YEARS, for a man and for a woman. Above 1 for him: at 1 a face of 60 (half of
+## it) still read as 40 beside photos of that age -- its brow, jowls and neck had hardly moved. Below for her: the key
+## is an old man's (a heavy brow, a wide jaw), and at his weight an old woman was one.
+const OLD_SHAPE_GAIN: float = 1.15
+const OLD_SHAPE_GAIN_FEMALE: float = 0.85
+## What age does to a face beyond the old-age key, which leaves the features themselves young: feature shapes (the
+## catalogue's sliders and the face's own units) and how far each is pushed at full old age -- hooded, narrower
+## eyes with bags under them, hollower cheeks over the fold that runs from the nose, thinner lips rolled in, and the
+## nose and ears that never stop growing. Judged by eye against photos of people of 58 and 59 (2026-12-11). A person's
+## own sliders add to them.
+const AGE_FEATURES: Dictionary = {
+	"FACS_Eyes_Squint": 0.45, "Eyes_EyebrowsDroop": 0.5, "Eyes_EyeBagsProminence": 1.0, "Eyes_EyeBagsSize": 0.5,
+	"Cheeks_BoneDefinition": 1.4, "Mouth_Lips_Height": -1.4, "FACS_Lips_Up_In": 0.35, "FACS_Lips_Dn_In": 0.35,
+	"Nose_Tip_Potrusion": 0.8, "Ear_Length": 0.7, "Ears_Lobe": 0.5,
+}
+## What a woman's face is given back at full old age, for the same reason: the brow the old-age key thickens.
+const AGE_FEATURES_FEMALE: Dictionary = {"Face_FrontalBone_BrowRidge": -0.55}
+## The lids' shapes REST_LIDS and OLD_LIDS weigh: a blink's (HumanBuilder.LIFE_SHAPES), so that a blink over them still
+## ends shut (FaceLife closes what is left).
+const LID_KEYS: Array[String] = ["FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]
+## The slider that makes a face lopsided, and what one of its units does to the lids beyond its own shape (which
+## leaves the eyes alike): one closes by that much of a blink, the other opens as much.
+const ASYMMETRY_KEY: String = "Generic_Assymetry"
+const ASYMMETRY_LIDS: float = 0.09
 
 
 ## Age in years of an age slider value.
@@ -121,6 +167,17 @@ static func years_of(age: float) -> float:
 ## The age slider value of an age in years.
 static func age_of(years: float) -> float:
 	return clampf(inverse_lerp(MIN_YEARS, MAX_YEARS, years), 0.0, 1.0)
+
+
+## How old-aged a body is, 0 (OLD_FROM_YEARS and younger) .. 1 (OLD_AT_YEARS), from its macro sliders.
+static func old_of(macros: Dictionary) -> float:
+	var years: float = years_of(float(macros.get("age", DEFAULTS["age"])))
+	return clampf(inverse_lerp(OLD_FROM_YEARS, OLD_AT_YEARS, years), 0.0, 1.0)
+
+
+## How closed a face's lids are at rest, 0..1 of a blink, from its macro sliders.
+static func lids_at_rest(macros: Dictionary) -> float:
+	return REST_LIDS + OLD_LIDS * old_of(macros)
 
 
 ## Standing height (m) of a height slider value; a saved value off the slider stays in the range.
@@ -139,10 +196,18 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 		out.append([String(config["female"]), female])
 	if male > 0.0:
 		out.append([String(config["male"]), male])
-	var years: float = years_of(float(macros.get("age", DEFAULTS["age"])))
-	var old: float = clampf(inverse_lerp(OLD_FROM_YEARS, OLD_AT_YEARS, years), 0.0, 1.0)
+	var old: float = old_of(macros)
 	if old > 0.0:
-		out.append([String(config["old"]), old])
+		out.append([String(config["old"]), old * lerpf(OLD_SHAPE_GAIN, OLD_SHAPE_GAIN_FEMALE, female)])
+		for key: String in AGE_FEATURES:
+			out.append([key, AGE_FEATURES[key] * old])
+		if female > 0.0:
+			for key: String in AGE_FEATURES_FEMALE:
+				out.append([key, AGE_FEATURES_FEMALE[key] * old * female])
+	for key in LID_KEYS:
+		out.append([key, lids_at_rest(macros)])
+	for key: String in REST_FEATURES:
+		out.append([key, REST_FEATURES[key]])
 	var names: Array = config["origins"]
 	var total: float = 0.0
 	for w in origins:
@@ -156,3 +221,8 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 			for key: String in features:
 				out.append([key, features[key] * w * ORIGIN_FEATURE_GAIN])
 	return out
+
+
+## [[target key, weight]] of what a lopsided face has beyond its slider's shape, for the slider's value (-1..1).
+static func asymmetry_stack(amount: float) -> Array:
+	return [[LID_KEYS[0], ASYMMETRY_LIDS * amount], [LID_KEYS[1], -ASYMMETRY_LIDS * amount]]

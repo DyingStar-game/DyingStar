@@ -234,6 +234,7 @@ func test_random_garments_suit_the_body() -> void:
 # 2026-11-21: npc-0001 is an East Asian man: his face is now drawn from FFHQ's East Asian types (FaceTypes), the
 # rest of the look as before.
 # Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABECN8TFhQBFSkWIBoBHQ85" \
-		+ "EkL_Q_lEM0aiRyVI6VASXPZd-l7cXxRgBWEnYixj22TRZQNmMWdQaBZp72rRay1sMm0Lbt5vNnATccdy3XOvdNx12nYcd_d4LHkdevB7BHzTfTt-" \
-		+ "6n84gOaB5ILvg8-EKoX-hqqHHIj3iQqKM4sxjJeNjo4mj_iQ-AIEAAAFAAA"
+# Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABFAOEI3xMWFAEVKRYgGgEd" \
+		+ "DzkSQv9D-UQzRqJHJUjpUBJc9l36XtxfFGAFYSdiLGPbZNFlA2YxZ1BoFmnvatFrLWwybQtu3m82cBNxx3Ldc6903HXadhx3" \
+		+ "93gseR168HsEfNN9O37qfziA5oHkgu-Dz4Qqhf6GqocciPeJCoozizGMl42OjiaP-JD4AgQAAAUAAA"

@@ -44,11 +44,12 @@ uniform float transmittance_depth = 0.08;
 uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
-// x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full).
+// x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
+// w = how much of a man the body is (0 a woman .. 1 a man).
 // instance_index is explicit (Godot allows 0..15): the instance uniform buffer is shared by every
 // material of an instance, and indexless uniforms collide (see terrain_blend.gdshader, which holds
 // 11..15). The characters own 8..10.
-instance uniform vec3 skin_look : instance_index(8) = vec3(0.2, 0.5, 0.0);
+instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 #include "human_skin_detail.gdshaderinc"
 
