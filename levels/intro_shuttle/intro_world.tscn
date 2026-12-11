@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" uid="uid://vsepjo7bgp7v" path="res://scenes/_universe/environment/space/star.tscn" id="1_star"]
+[ext_resource type="PackedScene" uid="uid://dvwggfmy7o52p" path="res://scenes/systems/tarsis/tarsis_3.tscn" id="2_tarsis_3"]
+
+[node name="IntroWorld" type="Node3D"]
+
+[node name="Star" parent="." instance=ExtResource("1_star")]
+
+[node name="Tarsis3" parent="." instance=ExtResource("2_tarsis_3")]

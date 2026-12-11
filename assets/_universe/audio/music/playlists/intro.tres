@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="MusicPlaylist" format=3]
+
+[ext_resource type="Script" uid="uid://drdv53naeb0gp" path="res://scenes/audio/music/music_playlist.gd" id="1"]
+[ext_resource type="AudioStream" path="res://assets/_universe/audio/music/the_requiem_of_stars.mp3" id="2"]
+
+[resource]
+script = ExtResource("1")
+tracks = Array[AudioStream]([ExtResource("2")])
+shuffle = false
+gap_min_s = 900.0
+gap_max_s = 900.0

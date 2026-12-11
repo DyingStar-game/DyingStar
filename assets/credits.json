@@ -217,6 +217,15 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "the_requiem_of_stars.mp3",
+			"path": "res://assets/_universe/audio/music/the_requiem_of_stars.mp3",
+			"author": "ONECinematicStudio",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/music/orchestral-the-requiem-of-stars-epic-operatic-amp-cosmic-orchestral-finale-529074/",
+			"license": "Pixabay Content License"
+		},
+		{
 			"asset": "tin_can.ogg",
 			"path": "res://assets/_universe/audio/music/tin_can.ogg",
 			"author": "Solstium",
@@ -1074,6 +1083,24 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "ship-fly-by.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-fly-by.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-fly-by.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-fly-by.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
+		},
+		{
 			"asset": "ship-main-thrust-loop-1.ogg",
 			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-main-thrust-loop-1.ogg",
 			"author": "WarpZone",
@@ -1144,6 +1171,42 @@
 			"id": "111043432687874048",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-flames.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-flames.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-flames.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-flames.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
+		},
+		{
+			"asset": "ship-reentry-hull.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-hull.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-hull.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-hull.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
 		},
 		{
 			"asset": "special-lee-horn.ogg",
@@ -1708,6 +1771,15 @@
 		{
 			"asset": "ares_logo_mark.png",
 			"path": "res://assets/textures/decals/ares_logo/ares_logo_mark.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ares_shuttle.glb",
+			"path": "res://assets/_universe/vehicles/spaceship/ares_shuttle.glb",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
@@ -3877,6 +3949,51 @@
 		{
 			"asset": "water_tank.png",
 			"path": "res://assets/textures/map_markers/water_tank.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_devils.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_devils.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_sea.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_sea.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_veil.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_veil.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_wall_above.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_wall_above.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_wall_lightning.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_wall_lightning.jpg",
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",

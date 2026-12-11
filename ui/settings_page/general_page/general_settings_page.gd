@@ -27,11 +27,31 @@ func _ready() -> void:
 	# Forget what the player learnt: every play hint shows again (see PlayHintsMemory).
 	(_rows.get_node("PlayHintsReset/Button") as Button).pressed.connect(func() -> void:
 		PlayHintsMemory.shared().reset())
+	_add_intro_replay()
 	# VR comfort: in a headset only (`--xr-mode on`), the lines a flat screen has no use for.
 	if XRMode.is_active():
 		VrComfortRows.build(_rows, SettingsManager.vr)
 	# Last: this reparents each row, so it must come after the node paths above are resolved.
 	SettingsRow.wrap_rows(_rows)
+
+## "Replay the introduction": shaped like the play hints' reset row, under it; asks the intro again at the next
+## "Enter the universe" (GameOrchestrator.replay_intro_next). Only when the game has its intro.
+func _add_intro_replay() -> void:
+	if not GameOrchestrator.has_intro():
+		return
+	var model : Node = _rows.get_node("PlayHintsReset")
+	# Not its signals: the model's button forgets the play hints, this one must not.
+	var row : Node = model.duplicate(Node.DUPLICATE_GROUPS | Node.DUPLICATE_SCRIPTS)
+	row.name = "IntroReplay"
+	(row.get_node("Label") as Label).text = "%%MENU_INTRO_REPLAY"
+	var button := row.get_node("Button") as Button
+	button.text = "%%MENU_INTRO_REPLAY_BUTTON"
+	button.disabled = not GameOrchestrator.intro_seen()
+	button.pressed.connect(func() -> void:
+		GameOrchestrator.replay_intro_next()
+		button.disabled = true)
+	_rows.add_child(row)
+	_rows.move_child(row, model.get_index() + 1)
 
 ## Fill the picker: "Automatic" first, then every shipped language in its own words. The language
 ## CODE rides as item metadata instead of being read back from the visible text, which is a display
