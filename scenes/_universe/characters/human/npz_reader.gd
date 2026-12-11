@@ -54,8 +54,14 @@ func array(name: String) -> Array:
 		var width: int = int(descr.substr(2)) * 4
 		var out: Array = []
 		for k in payload.size() / maxi(width, 1):
-			# Fixed-width UTF-32: shorter strings are padded with NULs, which must not stay in the name.
-			out.append(payload.slice(k * width, (k + 1) * width).get_string_from_utf32().get_slice(char(0), 0))
+			# Fixed-width UTF-32: shorter strings are padded with NULs, which must not stay in the name. They are cut
+			# off as bytes, before decoding: Godot 4.8 refuses char(0) at compile time and get_string_from_utf32()
+			# reports each NUL as an error (replaced by U+FFFD).
+			var cell: PackedByteArray = payload.slice(k * width, (k + 1) * width)
+			var used := 0
+			while used + 4 <= cell.size() and cell.decode_u32(used) != 0:
+				used += 4
+			out.append(cell.slice(0, used).get_string_from_utf32())
 		return out
 	push_error("unsupported dtype %s in %s" % [descr, name])
 	return []

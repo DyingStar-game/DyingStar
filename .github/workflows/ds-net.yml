@@ -32,9 +32,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
-  GODOT_RELEASE: 4.7.2-stable-ds4
+  GODOT_RELEASE: 4.8-stable-ds1
 
 jobs:
   build:
@@ -75,7 +75,7 @@ jobs:
           fi
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
-      # The bindings are generated from the project's own engine (4.7, double precision).
+      # The bindings are generated from the project's own engine (4.8, double precision).
       - name: Cache Godot binary
         if: steps.pin.outputs.stale == 'true'
         id: cache-godot

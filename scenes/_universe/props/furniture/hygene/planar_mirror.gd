@@ -60,7 +60,10 @@ func _ready() -> void:
 		return
 	_on_screen = VisibleOnScreenNotifier3D.new()
 	_on_screen.aabb = AABB(Vector3(-size.x * 0.5, -size.y * 0.5, -0.01), Vector3(size.x, size.y, 0.02))
-	add_child(_on_screen)
+	# Internal, like the glass and the viewport: made at run time, they are no part of the scene, and a copy
+	# of the building (duplicate()) must not take them (Godot 4.8 then looks for them by their generated name
+	# in the copy and fails: "Child node disappeared while duplicating"). The copy's _ready makes its own.
+	add_child(_on_screen, false, Node.INTERNAL_MODE_BACK)
 	# Only a mirror on screen looks for the eye: 60 of them in the furnished homes around asked every frame.
 	_on_screen.screen_entered.connect(set_process.bind(true))
 	_on_screen.screen_exited.connect(_on_screen_exited)
@@ -71,7 +74,7 @@ func _ready() -> void:
 	_glass.mesh = quad
 	_glass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_glass.visible = false  # the model's own glass shows until this mirror reflects
-	add_child(_glass)
+	add_child(_glass, false, Node.INTERNAL_MODE_BACK)
 
 
 func _exit_tree() -> void:
@@ -153,7 +156,7 @@ func _start(eye_camera: Camera3D) -> void:
 	_viewport.size = Vector2i(roundi(resolution * size.x / size.y), resolution)
 	_viewport.positional_shadow_atlas_size = 0  # the lamps' shadows are not worth it in a mirror
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	add_child(_viewport)
+	add_child(_viewport, false, Node.INTERNAL_MODE_BACK)
 	_camera = Camera3D.new()
 	_camera.projection = Camera3D.PROJECTION_FRUSTUM
 	_camera.keep_aspect = Camera3D.KEEP_HEIGHT

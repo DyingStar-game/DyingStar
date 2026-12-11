@@ -37,9 +37,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  GODOT_VERSION: 4.7.2
+  GODOT_VERSION: 4.8
   # The engine release (DyingStar-game/godotandaddons): Godot + our patches. Its name keys the caches.
-  GODOT_RELEASE: 4.7.2-stable-ds4
+  GODOT_RELEASE: 4.8-stable-ds1
   SNAPS_FILE: assets/qgis/export/layout_snaps.json
 
 jobs:
@@ -65,13 +65,13 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
           token: ${{ secrets.LAYOUT_SNAPS_BOT_TOKEN || github.token }}
 
-      - name: Set up .NET 9.0
+      - name: Set up .NET 10.0
         uses: actions/setup-dotnet@v4
         env:
           # The ARC runner runs as an unprivileged user and cannot write to /usr/share/dotnet.
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet
         with:
-          dotnet-version: '9.0.x'
+          dotnet-version: '10.0.x'
 
       # Same key and path as godot-tests.yml and build-client.yaml: one cached engine for all.
       - name: Cache Godot binary
