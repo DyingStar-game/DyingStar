@@ -16,6 +16,12 @@
  "caps": {
   "BodyType_Emaciated": {
    "+": 0.8
+  },
+  "Eyes_EyebrowsHeight": {
+   "+": 0.75
+  },
+  "Nose_Width": {
+   "-": 0.75
   }
  },
  "budget": 0.381,
