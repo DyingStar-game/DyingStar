@@ -8,7 +8,8 @@ extends Control
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/hair_groom/hair_motion_bench.tscn -- --out=/tmp/motion
-##       [--fixed=0.03,0.05,0.07,0.10] [--only=long_straight,ponytail]
+##       [--fixed=0.03,0.05,0.07,0.10] [--only=long_straight,ponytail] [--wind=30]
+## `--wind` the gust's speed (m/s; 7 without): 30 is a gale, where a strand must fly out without getting longer.
 ## hair_motion_report.py turns it into side-by-side animations, one per cut.
 
 ## [name, hair preset, beard length (0..1, 0 = none)].
@@ -27,6 +28,7 @@ var _out: String = ""
 var _preview: CreatorPreview
 var _motion: HairMotion
 var _metrics: Array = []
+var _wind: float = 7.0
 
 
 func _ready() -> void:
@@ -39,6 +41,7 @@ func _ready() -> void:
 	for f in String(args.get("fixed", "0.03,0.05,0.07,0.10")).split(",", false):
 		fixed.append(float(f))
 	var only: PackedStringArray = String(args.get("only", "")).split(",", false)
+	_wind = float(args.get("wind", "7"))
 	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
 	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_preview)
@@ -106,7 +109,7 @@ func _run(job: Array, fixed: float) -> void:
 	for n in steps:
 		var t: float = n * DT
 		_pose(puppet, t)
-		_motion.breeze = Vector3(7.0, 0.0, 0.0) * (0.8 + 0.2 * sin(t * 5.0)) if t >= DART_UNTIL and t < WIND_UNTIL else Vector3.ZERO
+		_motion.breeze = Vector3(_wind, 0.0, 0.0) * (0.8 + 0.2 * sin(t * 5.0)) if t >= DART_UNTIL and t < WIND_UNTIL else Vector3.ZERO
 		_motion.step(DT)
 		var m: Array = _measure(binding)
 		tip = maxf(tip, m[0])

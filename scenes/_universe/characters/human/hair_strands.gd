@@ -18,6 +18,11 @@ const HAIR_WIDTH: float = 0.0008
 ## (times the viewport's mesh_lod_threshold). A head of hair's shader thins its hairs out smoothly ahead of
 ## the level the engine draws and widens those left by as much, so the hair covers as much at any level.
 const LODS: Array = [[0.0015, 0.5], [0.004, 0.25], [0.009, 0.12], [0.02, 0.05]]
+## Per level, the hairs' points it draws: every one, every second, every fourth. A long or curly hair has the points
+## of its curves seen close (HairGroom.DRAW_SPACING); from 3 m its segments are a few pixels, and half of them draw
+## the same hair. A hair keeps at least LOD_MIN_SEGMENTS, and a stride that does not divide its segments is halved.
+const LOD_STRIDES: Array[int] = [1, 2, 2, 4]
+const LOD_MIN_SEGMENTS: int = 6
 
 ## How a head of hair's vertices are stored: 20 bytes where the plain layout took 32 (video memory: 9 to 23 MiB a
 ## head of hair, one per avatar met, 2026-11-27). The engine's compression: the position in 16 bits over the hair's
@@ -30,16 +35,31 @@ const PACKED_FORMAT: int = (Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
 		| (Mesh.ARRAY_CUSTOM_RGBA8_SNORM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
 
 static var _meshes: Dictionary = {}  # asset instance id -> ArrayMesh
+static var _building: Dictionary = {}  # asset instance id -> true while a thread makes its mesh
 static var _lock := Mutex.new()
 
 
-## The mesh of a style's hairs, made on first use (some 0.3 s; any thread).
+## The mesh of a style's hairs, made on first use (some 0.3 s; any thread). Made outside the lock: held while a
+## mesh was made, it stalled every other style's bake and the main thread, which asks what is made (volume_of,
+## lod_of, motion_of) for each avatar's materials -- up to a second when a crowd arrived. A thread that wants a
+## style another is making waits for it.
 static func mesh_of(asset: HumanAssetData) -> ArrayMesh:
+	var id: int = asset.get_instance_id()
 	_lock.lock()
-	var mesh: ArrayMesh = _meshes.get(asset.get_instance_id())
+	while _building.has(id):
+		_lock.unlock()
+		OS.delay_msec(2)
+		_lock.lock()
+	var mesh: ArrayMesh = _meshes.get(id)
 	if mesh == null:
-		mesh = build(asset)
-		_meshes[asset.get_instance_id()] = mesh
+		_building[id] = true
+	_lock.unlock()
+	if mesh != null:
+		return mesh
+	mesh = build(asset)
+	_lock.lock()
+	_meshes[id] = mesh
+	_building.erase(id)
 	_lock.unlock()
 	return mesh
 
@@ -243,6 +263,38 @@ static func build(asset: HumanAssetData, native: bool = true) -> ArrayMesh:
 	return _mesh(asset, guides, children, pos, nrm, tan, uv, col, index)
 
 
+## The points a level of detail skips to (LOD_STRIDES), for hairs of [param segments] segments.
+static func lod_stride(level: int, segments: int) -> int:
+	var stride: int = LOD_STRIDES[level] if level < LOD_STRIDES.size() else 1
+	while stride > 1 and (segments % stride != 0 or segments / stride < LOD_MIN_SEGMENTS):
+		stride /= 2
+	return stride
+
+
+## The triangles of the first [param hairs] hairs ([param size] points each, two vertices a point, hair after hair)
+## drawn every [param stride] points. Any thread; the C# twin when there is one.
+static func stride_index(hairs: int, size: int, stride: int, native: bool = true) -> PackedInt32Array:
+	var twin: Object = HairGroom.native_twin() if native else null
+	if twin != null:
+		return twin.call("StrideIndex", hairs, size, stride)
+	var steps: int = (size - 1) / stride
+	var index := PackedInt32Array()
+	index.resize(hairs * steps * 6)
+	var t: int = 0
+	for h in hairs:
+		for i in steps:
+			var a: int = (h * size + i * stride) * 2
+			var b: int = a + stride * 2
+			index[t] = a
+			index[t + 1] = b
+			index[t + 2] = a + 1
+			index[t + 3] = a + 1
+			index[t + 4] = b
+			index[t + 5] = b + 1
+			t += 6
+	return index
+
+
 ## CUSTOM0 of PACKED_FORMAT from the plain arrays: per vertex, the direction (tangent xyz) and the share along the
 ## hair (uv.y), as signed bytes. Any thread; the C# twin when there is one.
 static func pack(tan: PackedFloat32Array, uv: PackedVector2Array, native: bool = true) -> PackedByteArray:
@@ -265,6 +317,21 @@ static func _snorm(x: float) -> int:
 	return clampi(roundi(x * 127.0), -127, 127)
 
 
+## The levels of detail of a mesh of [param hairs] hairs of [param size] points, [param index] its triangles: by
+## screen error (LODS), the triangles of that level's share of the hairs, every lod_stride()-th point of each.
+static func lod_indices(index: PackedInt32Array, hairs: int, size: int) -> Dictionary:
+	var lods: Dictionary = {}
+	if hairs <= 0 or size < 2:
+		return lods
+	for level in LODS.size():
+		var lod: Array = LODS[level]
+		var kept: int = maxi(int(hairs * float(lod[1])), 1)
+		if kept * (size - 1) * 6 < index.size():
+			var stride: int = lod_stride(level, size - 1)
+			lods[float(lod[0])] = index.slice(0, kept * (size - 1) * 6) if stride == 1 else stride_index(kept, size, stride)
+	return lods
+
+
 static func _mesh(asset: HumanAssetData, guides: int, children: int, pos: PackedVector3Array, nrm: PackedVector3Array,
 		tan: PackedFloat32Array, uv: PackedVector2Array, col: PackedColorArray, index: PackedInt32Array) -> ArrayMesh:
 	var size: int = asset.strand_size
@@ -275,14 +342,8 @@ static func _mesh(asset: HumanAssetData, guides: int, children: int, pos: Packed
 	arrays[Mesh.ARRAY_COLOR] = col
 	arrays[Mesh.ARRAY_CUSTOM0] = pack(tan, uv)
 	arrays[Mesh.ARRAY_INDEX] = index
-	var lods: Dictionary = {}
-	var per_child: int = guides * (size - 1) * 6
-	for lod: Array in LODS:
-		var kept: int = maxi(int(children * guides * float(lod[1])), 1) * (size - 1) * 6
-		if kept < index.size() and per_child > 0:
-			lods[float(lod[0])] = index.slice(0, kept)
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods, PACKED_FORMAT)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lod_indices(index, guides * children, size), PACKED_FORMAT)
 	mesh.surface_set_name(0, "hair:%s" % asset.id)
 	# What the shader needs to keep the hair's coverage whatever level of detail is drawn (lod_of()).
 	mesh.set_meta(&"hair_lod", {"hairs": guides * children, "guides": guides, "vertices_per_hair": size * 2,

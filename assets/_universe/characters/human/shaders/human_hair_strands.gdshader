@@ -48,6 +48,15 @@ uniform float tip_fade : hint_range(0.0, 1.0) = 0.15;
 uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
 // How much darker than the hair colour, 0..1 (0 = the hair colour itself).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
+// How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
+// hardly ever -- at 1 an old man's lashes were as white as his hair.
+uniform float grey_share : hint_range(0.0, 1.0) = 1.0;
+// Share of their length these hairs keep on a man (hair_look.w), 0..1: a man's lashes are shorter and less curled
+// than the model's, a woman's made-up ones; all of it everywhere at 1.
+uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
+// These hairs' width on a woman over a man's (hair_look.w), and their least opacity's, 0..1: a woman's brows are
+// finer, more often shaped.
+uniform float female_width : hint_range(0.0, 1.0) = 1.0;
 // Strength of the highlights (R, TT and TRT together), 0..2: 1 = Karis' hair, 0 = matt (eyelashes). 0.7 with
 // the hairs' shade on each other (extinction_scale 0.06) keeps the hair's median brightness of the former
 // lighting, on which hair_colour() and the photo reader were set (FFHQ): higher = glossier, brighter hair.
@@ -120,14 +129,18 @@ uniform float free_blend : hint_range(0.0, 0.2) = 0.05;
 // How far from its root a beard's hair stays put (m): only the end of a long beard swings.
 uniform float beard_fixed : hint_range(0.0, 0.2) = 0.05;
 // Every moving avatar's row (HairMotion): per simulated strand, its SAMPLES points' displacements from rest (xyz, m,
-// in the mesh's frame), evenly over its free part: the first where it stops staying put, the last its tip.
+// in the mesh's frame), evenly over its free part: the first where it stops staying put, the last its tip; a = that
+// free part's length (m; 0 = not given).
 global uniform sampler2D hair_motion_rows : filter_nearest, repeat_disable;
 const int MOTION_SAMPLES = 8;
+// The most a hair's swing is a simulated strand's, when it is the longer of the two.
+const float MOTION_REACH = 1.5;
 
 // ── Per avatar ──────────────────────────────────────────────────────────────────────────────────────
 // Linear hair colour (CharacterAppearance.hair_colour). Index 9, the characters' 8..11.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
-// x = how much of the style's length is kept, 0..1 (1 = uncut).
+// x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
+// (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
@@ -165,6 +178,14 @@ float lod_share(float allowed) {
 	return from_share;
 }
 
+// A simulated strand's displacement at its sample [param j], as the swing of a hair whose free part is [param free]
+// m long: a strand swings about where it stops staying put, so its points move as far as they are from there -- a
+// short hair given a long strand's displacement as it is was drawn several times its length.
+vec3 motion_sample(int strand, int j, int row, float free) {
+	vec4 d = texelFetch(hair_motion_rows, ivec2(strand * MOTION_SAMPLES + j, row), 0);
+	return d.xyz * (d.a > 0.0 ? min(free / d.a, MOTION_REACH) : 1.0);
+}
+
 // Where a head of hair's hair is moved to: past its guide's fixed length, as the two simulated strands it follows
 // are, at the same share of their free part. [param tangent] turns with it.
 vec3 hair_moved(vec3 rest, inout vec3 tangent, int vertex_id, int vertices, float share, int row) {
@@ -179,16 +200,30 @@ vec3 hair_moved(vec3 rest, inout vec3 tangent, int vertex_id, int vertices, floa
 	int sa = pair / 64;
 	int sb = pair - sa * 64;
 	// The simulated strands' samples span their free part, from where they stop staying put to their tip.
-	float at = clamp((share * b.x - free_from) / max(b.x - free_from, 1e-3), 0.0, 1.0) * float(MOTION_SAMPLES - 1);
+	float free = max(b.x - free_from, 1e-3);
+	float at = clamp((share * b.x - free_from) / free, 0.0, 1.0) * float(MOTION_SAMPLES - 1);
 	int j = min(int(at), MOTION_SAMPLES - 2);
 	float u = at - float(j);
-	vec3 d0 = mix(texelFetch(hair_motion_rows, ivec2(sb * MOTION_SAMPLES + j, row), 0).xyz,
-			texelFetch(hair_motion_rows, ivec2(sa * MOTION_SAMPLES + j, row), 0).xyz, b.w);
-	vec3 d1 = mix(texelFetch(hair_motion_rows, ivec2(sb * MOTION_SAMPLES + j + 1, row), 0).xyz,
-			texelFetch(hair_motion_rows, ivec2(sa * MOTION_SAMPLES + j + 1, row), 0).xyz, b.w);
+	vec3 d0 = mix(motion_sample(sb, j, row, free), motion_sample(sa, j, row, free), b.w);
+	vec3 d1 = mix(motion_sample(sb, j + 1, row, free), motion_sample(sa, j + 1, row, free), b.w);
 	// The strand's turn between its samples, over their spacing.
-	tangent = normalize(tangent + weight * (d1 - d0) / max((b.x - free_from) / float(MOTION_SAMPLES - 1), 1e-3));
+	tangent = normalize(tangent + weight * (d1 - d0) / (free / float(MOTION_SAMPLES - 1)));
 	return rest + mix(d0, d1, u) * weight;
+}
+
+// Where a hair swinging as one goes: [param past] m past where it stops staying put, turned about there towards
+// [param swing] (the sine of the turn: m of swing per m past). A turn, not a shift: shifted, a hair hanging down
+// grew by as much as it swung down (a jump's landing drew it up to 80 % longer) -- so only the swing across the
+// hair counts, and what it moves aside it gives up along itself.
+vec3 hair_swung(vec3 tangent, vec3 swing, float past) {
+	vec3 along = normalize(tangent);
+	vec3 aside = swing - along * dot(swing, along);
+	float sine = length(aside);
+	if (sine < 1e-5) {
+		return vec3(0.0);
+	}
+	float turned = min(sine, 0.9);
+	return past * (aside * (turned / sine) - along * (1.0 - sqrt(1.0 - turned * turned)));
 }
 
 void vertex() {
@@ -206,11 +241,11 @@ void vertex() {
 		int guide = (VERTEX_ID / vertices_per_hair) % guide_count;
 		vec4 b = texelFetch(motion_binding, ivec2(guide % 256, guide / 256), 0);
 		float past = max(strip_uv.y * b.x - (b.y < 0.0 ? fixed_length * -b.y : b.y), 0.0);
-		VERTEX += hair_motion.yzw * smoothstep(0.0, free_blend, past) * (past / 0.1);
+		VERTEX += hair_swung(TANGENT, hair_motion.yzw * (smoothstep(0.0, free_blend, past) / 0.1), past);
 	} else if (is_beard > 0.5 && hair_motion.w > 0.0) {
 		// A long beard's end swings: past beard_fixed, as much as it is past it.
 		float past = max(COLOR.r * hair_motion.w - beard_fixed, 0.0);
-		VERTEX += hair_motion.xyz * smoothstep(0.0, free_blend, past) * (past / 0.1);
+		VERTEX += hair_swung(TANGENT, hair_motion.xyz * (smoothstep(0.0, free_blend, past) / 0.1), past);
 	}
 	view_to_model = inverse(mat3(MODEL_MATRIX)) * mat3(INV_VIEW_MATRIX);
 	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -242,7 +277,7 @@ void vertex() {
 	}
 	// Where the hair thins out (the hairline: COLOR.a, the density at the root) its hairs are finer too.
 	float fine = mix(hairline_width, 1.0, smoothstep(0.2, 0.9, COLOR.a));
-	true_half = 0.5 * hair_width * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
+	true_half = 0.5 * hair_width * mix(female_width, 1.0, hair_look.w) * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
 	drawn_half = max(true_half, 0.5) + expand_pixels;
 	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
@@ -272,15 +307,29 @@ void fragment() {
 	float cover = clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
 	if (true_half < 0.5) {
 		// Where the hair thins out (the hairline) its hairs are finer, the floor lower: the skin shows through.
-		float floor_cover = lod_compensate > 0.5 ? 0.0 : min_coverage * mix(0.35, 1.0, smoothstep(0.2, 0.9, COLOR.a));
+		float floor_cover = lod_compensate > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)
+				* mix(0.35, 1.0, smoothstep(0.2, 0.9, COLOR.a));
 		cover *= max(2.0 * true_half / (1.0 + expand_pixels), floor_cover);
 	}
 	// The tip fades, and so does the end of a cut hair.
-	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(1.0 - tip_fade, 1.0, strip_uv.y) : 1.0;
+	// A man's share of these hairs' length (male_kept): they end sooner along the strip, tapering there.
+	float strip_end = mix(1.0, male_kept, hair_look.w);
+	if (strip_uv.y > strip_end) {
+		discard;
+	}
+	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
 	// Even black hair is not black: its hairs catch light, each a little differently.
-	vec3 base = mix(max(hair_colour.rgb, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	vec3 coloured = hair_colour.rgb;
+	if (grey_share < 0.999 && hair_look.z > 0.001) {
+		// The pigment's colour back from under the grey (CharacterAppearance.hair_colour mixes them), then only
+		// this kind's share of the grey over it.
+		vec3 grey = vec3(0.479, 0.462, 0.434);
+		vec3 pigment = clamp((coloured - grey * hair_look.z) / max(1.0 - hair_look.z, 0.08), vec3(0.0), vec3(1.0));
+		coloured = mix(pigment, grey, hair_look.z * grey_share);
+	}
+	vec3 base = mix(max(coloured, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
 	if (has_volume > 0.5) {
 		// The ambient light that gets in between the hairs to this one.

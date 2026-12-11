@@ -65,6 +65,37 @@ func test_a_style_becomes_strips_of_hair() -> void:
 	HairStrands.clear()
 
 
+func test_far_levels_of_detail_draw_fewer_points_of_fewer_hairs() -> void:
+	# A long hair has the points of its curves seen close; from 3 m half of them draw the same hair.
+	assert_eq(HairStrands.lod_stride(0, 24), 1, "the first level thins the hairs only")
+	assert_eq(HairStrands.lod_stride(1, 24), 2)
+	assert_eq(HairStrands.lod_stride(3, 24), 4)
+	assert_eq(HairStrands.lod_stride(3, 16), 2, "a hair keeps %d segments at least" % HairStrands.LOD_MIN_SEGMENTS)
+	assert_eq(HairStrands.lod_stride(1, 7), 1, "a stride that does not divide the segments is not taken")
+	assert_eq(HairStrands.lod_stride(3, 8), 1)
+	HumanBuilder.prepare()
+	for native: bool in [true, false]:
+		var index: PackedInt32Array = HairStrands.stride_index(3, 9, 4, native)
+		assert_eq(index.size(), 3 * 2 * 6, "two segments a hair, two triangles each")
+		# The second hair's first segment: from its root (point 0) to its point 4, two vertices a point.
+		assert_eq(Array(index.slice(12, 18)), [18, 26, 19, 19, 26, 27], "C#" if native else "GDScript")
+		assert_eq(index[index.size() - 1], (2 * 9 + 8) * 2 + 1, "the last hair ends on its tip")
+	assert_eq(HairStrands.stride_index(40, 25, 2, true), HairStrands.stride_index(40, 25, 2, false), "the twins agree")
+	# A long cut: each level's triangles are its share of the hairs, every stride-th point.
+	var segments: int = 24
+	var hairs: int = 400
+	var lods: Dictionary = HairStrands.lod_indices(HairStrands.stride_index(hairs, segments + 1, 1), hairs, segments + 1)
+	assert_eq(lods.size(), HairStrands.LODS.size())
+	for level in HairStrands.LODS.size():
+		var kept: int = maxi(int(hairs * float(HairStrands.LODS[level][1])), 1)
+		var stride: int = HairStrands.lod_stride(level, segments)
+		var found: PackedInt32Array = PackedInt32Array()
+		for error: float in lods:
+			if is_equal_approx(error, float(HairStrands.LODS[level][0])):
+				found = lods[error]
+		assert_eq(found.size(), kept * (segments / stride) * 6, "level %d: %d hairs, every %d point" % [level, kept, stride])
+
+
 func test_fit_carries_roots_to_a_head() -> void:
 	var from := PackedVector3Array()
 	var to := PackedVector3Array()
