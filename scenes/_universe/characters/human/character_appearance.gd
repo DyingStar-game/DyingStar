@@ -93,10 +93,19 @@ const RANDOM_FLAME_SPREAD: float = 1.0
 ## variety_measure.py, 2026-12-11) the lips' thickness spread 0.55 of the photos', the mouth's width 0.7, the eyes'
 ## opening 0.45 and their width 0.7. Each spread is what brings its measure to about 0.85 of the photos' (the rest of
 ## theirs is the pose and the expression); measured after: lips 0.8, mouth 0.9, eye opening 0.6, eye width 0.85. A
-## slider drawn over its whole travel made dolls (RANDOM_FLAME_DIRECTIONS); these stay within a fifth of it, and under
-## CreatorLimits.
+## slider drawn over its whole travel made dolls (RANDOM_FLAME_DIRECTIONS); these stay within a quarter of it, and
+## under CreatorLimits. The last three are shapes no slider moved alone before (face_survey/feature_keys.py): how high
+## the eyebrows sit (a deviation of the draw is 1.5 mm), how far the lids open (0.5 mm) and how wide the nose's wings
+## are (0.7 mm a side) -- about what real faces add to what FLAME's directions already vary. New features go at the
+## end: each takes its own draws, the ones before keep theirs.
 const RANDOM_FEATURES: Array = [["Mouth_Lips_Height", 0.125], ["Mouth_Lips_Length", 0.15], ["Mouth_Lips_UpperLipArch", 0.2],
-		["Eye_Size", 0.14]]
+		["Eye_Size", 0.14], ["Eyes_EyebrowsHeight", 0.22], ["Eyes_EyelidsOpening", 0.22], ["Nose_Width", 0.17]]
+## The slider that opens or lowers the lids at rest, and what a blink gains to close per unit of its shape key (0..1
+## of a blink; lost when the slider lowers them): its shape is 0.234 of the bank's closed-eyes key, measured on the
+## upper lids' margin (feature_keys.py's mix at its gain; shut, the lids then meet within 0.5 mm over the slider's
+## whole travel, 1.7 mm apart or through each other without it).
+const LID_OPENING_KEY: String = "Eyes_EyelidsOpening"
+const LID_OPENING_ROOM: float = 0.234
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
@@ -466,6 +475,13 @@ static func fnv1a(data: PackedByteArray) -> int:
 
 
 # --- what the builder reads ----------------------------------------------------------------------------
+
+## What a blink has left to close, in the blink shape's units: 1, less what the lids already rest down with age
+## (HumanMacros.lids_at_rest), more or less what the lid slider opens or lowers them (LID_OPENING_KEY).
+func lid_room() -> float:
+	var opened: float = float(modifiers.get(modifier_id(LID_OPENING_KEY), 0.0)) * slider_range(LID_OPENING_KEY)
+	return 1.0 - HumanMacros.lids_at_rest(macros) + LID_OPENING_ROOM * opened
+
 
 ## [[target key, weight]] of the face and body sliders: each is one shape key, weighted by its value.
 func modifier_stack() -> Array:

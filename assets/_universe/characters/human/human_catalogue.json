@@ -882,6 +882,24 @@
    "tab": "nose",
    "label": "%%CHAR_MOD_NOSE_DORSUM_CURVE",
    "unipolar": false
+  },
+  {
+   "key": "Eyes_EyebrowsHeight",
+   "tab": "eyes",
+   "label": "%%CHAR_MOD_EYES_EYEBROWSHEIGHT",
+   "unipolar": false
+  },
+  {
+   "key": "Eyes_EyelidsOpening",
+   "tab": "eyes",
+   "label": "%%CHAR_MOD_EYES_EYELIDSOPENING",
+   "unipolar": false
+  },
+  {
+   "key": "Nose_Width",
+   "tab": "nose",
+   "label": "%%CHAR_MOD_NOSE_WIDTH",
+   "unipolar": false
   }
  ],
  "assets": {

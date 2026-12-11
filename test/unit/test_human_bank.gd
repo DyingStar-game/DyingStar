@@ -51,6 +51,61 @@ func test_every_slider_target_is_in_the_bank() -> void:
 			assert_true(known.has(key), "slider %s needs target %s" % [entry["key"], key])
 
 
+func _moved(points: PackedVector3Array, more_than: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for v in points.size():
+		if points[v].distance_to(_bank.base[v]) > more_than:
+			out.append(v)
+	return out
+
+
+func test_the_fine_feature_sliders_move_the_face_only() -> void:
+	# Made of the model's expression keys (tools/character/face_survey/feature_keys.py), which also carry about a
+	# millimetre of noise on the arms: a slider of the face must not reach below the neck.
+	var morph := HumanMorph.new(_bank)
+	for key: String in ["Eyes_EyebrowsHeight", "Eyes_EyelidsOpening", "Nose_Width"]:
+		var slot: int = _bank.target_index(key)
+		assert_ne(slot, -1, "%s is in the bank" % key)
+		if slot == -1:
+			continue
+		var points: PackedVector3Array = morph.morph_gd(PackedInt32Array([slot]), PackedFloat32Array([1.0]))
+		var moved: PackedInt32Array = _moved(points, 1e-5)
+		assert_gt(moved.size(), 100, "%s moves the face" % key)
+		var lowest: float = INF
+		var furthest: float = 0.0
+		for v: int in moved:
+			lowest = minf(lowest, _bank.base[v].y)
+			furthest = maxf(furthest, points[v].distance_to(_bank.base[v]))
+		assert_gt(lowest, 1.5, "%s stays above the neck (m)" % key)
+		assert_between(furthest, 0.002, 0.008, "%s: a slider's end moves the skin by millimetres" % key)
+
+
+func test_a_blink_shuts_the_eyes_wherever_the_lid_slider_is() -> void:
+	# CharacterAppearance.lid_room: with the lids opened or lowered by their slider, a blink of that weight brings
+	# the upper lids back where a plain face's blink brings them.
+	var morph := HumanMorph.new(_bank)
+	var slider: int = _bank.target_index(CharacterAppearance.LID_OPENING_KEY)
+	var shut := PackedInt32Array([_bank.target_index(HumanMacros.LID_KEYS[0]), _bank.target_index(HumanMacros.LID_KEYS[1])])
+	assert_false(slider == -1 or shut[0] == -1 or shut[1] == -1, "the lid slider and the closed-eyes keys are in the bank")
+	if slider == -1 or shut[0] == -1 or shut[1] == -1:
+		return
+	var plain: PackedVector3Array = morph.morph_gd(shut, PackedFloat32Array([1.0, 1.0]))
+	var lids: PackedInt32Array = _moved(plain, 0.005)
+	assert_gt(lids.size(), 50, "the upper lids' margin")
+	for weight: float in [-1.0, 1.0]:
+		var room: float = 1.0 + CharacterAppearance.LID_OPENING_ROOM * weight
+		var targets := PackedInt32Array([slider, shut[0], shut[1]])
+		var blinked: PackedVector3Array = morph.morph_gd(targets, PackedFloat32Array([weight, room, room]))
+		var naive: PackedVector3Array = morph.morph_gd(targets, PackedFloat32Array([weight, 1.0, 1.0]))
+		var worst: float = 0.0
+		var worst_naive: float = 0.0
+		for v: int in lids:
+			worst = maxf(worst, blinked[v].distance_to(plain[v]))
+			worst_naive = maxf(worst_naive, naive[v].distance_to(plain[v]))
+		assert_lt(worst, 0.001, "slider %+.0f: shut within a millimetre" % weight)
+		assert_gt(worst_naive, 0.0015, "slider %+.0f: a whole blink would miss by more" % weight)
+
+
 func test_every_asset_choice_has_a_mesh() -> void:
 	for kind in _bank.asset_catalogue:
 		if kind == "outfit":
