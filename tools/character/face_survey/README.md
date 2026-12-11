@@ -149,8 +149,13 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    slider was swept alone (`--sweep=0.4,0.6,0.8,1`) and each tab's moved together (`--combos=shape,torso,hips,arms,legs
    --levels=0.5,1,2,3`), 2026-11-21. Only `BodyType_Emaciated` broke a body alone (passed at 0.8, broke at 1):
    `--cap BodyType_Emaciated:+:0.8` stops it there, outside the load.
+   The three sliders of step 12 swept alone (2026-12-11: each at 0.5, 0.75 and 1, both ways, on 7 random faces, among
+   274 untouched random faces that draw them narrowly): 2 faces in 400 judged not human, both at a slider's end --
+   the brows raised whole (1 of 7) and the nose's wings pinched whole (1 of 7); none at 0.75, none of the untouched.
+   Both ends are capped at 0.75 (the lids' slider and the other ways are not).
    Current file: `fit_limits.py` on series eu2 (`:clip`), eu3, eu4, eu5 (verdicts 2026-11-20c..f) `--target 0.03
-   --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8`.
+   --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8 --cap Eyes_EyebrowsHeight:+:0.75
+   --cap Nose_Width:-:0.75`.
 
 ## Face types per origin (random faces)
 

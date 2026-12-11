@@ -108,6 +108,18 @@ func test_a_look_past_the_limits_may_always_come_back() -> void:
 	assert_eq(CreatorLimits.max_move(look, mouth, -0.5), 0.0, "past 0 the other way: no room left")
 
 
+func test_the_fine_feature_sliders_stop_where_faces_stayed_human() -> void:
+	# Swept alone (2026-12-11), brows raised whole and a nose pinched whole each broke 1 face in 7; none at 0.75.
+	var plain := CharacterAppearance.new()
+	var nose: int = _id("Nose_Width")
+	var brows: int = _id("Eyes_EyebrowsHeight")
+	assert_between(CreatorLimits.cap(nose, -1.0), 0.7, 0.75, "the nose's wings pinched: capped at 0.75, on the stored grid")
+	assert_between(CreatorLimits.cap(brows, 1.0), 0.7, 0.75, "the brows raised: capped at 0.75")
+	assert_eq(CreatorLimits.max_move(plain, nose, -1.0), -CreatorLimits.cap(nose, -1.0), "the slider stops at its cap")
+	assert_eq(CreatorLimits.max_move(plain, nose, 1.0), 1.0, "the other way is free")
+	assert_true(is_inf(CreatorLimits.cap(_id("Eyes_EyelidsOpening"), 1.0)), "the lids' slider has no cap of its own")
+
+
 func test_an_emaciated_body_stops_at_its_cap() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(9)
 	var emaciated: int = _id("BodyType_Emaciated")
