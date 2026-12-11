@@ -120,6 +120,20 @@ func test_random_faces_draw_a_mouth_and_eyes_of_their_own() -> void:
 		assert_lt(float(feature[1]), 0.25, "%s: narrow -- over a slider's whole travel, random faces were dolls" % feature[0])
 
 
+func test_the_lid_slider_changes_what_a_blink_closes() -> void:
+	var id: int = CharacterAppearance.modifier_id(CharacterAppearance.LID_OPENING_KEY)
+	assert_ne(id, -1, "the lid slider is in the catalogue")
+	var plain := CharacterAppearance.new()
+	var opened := CharacterAppearance.new()
+	opened.modifiers[id] = 1.0
+	var lowered := CharacterAppearance.new()
+	lowered.modifiers[id] = -1.0
+	assert_almost_eq(plain.lid_room(), 1.0 - HumanMacros.lids_at_rest(plain.macros), 1e-6, "untouched: as before the slider")
+	assert_gt(opened.lid_room(), plain.lid_room(), "lids opened wider: a blink closes more")
+	assert_lt(lowered.lid_room(), plain.lid_room(), "lids lowered: a blink closes less")
+	assert_gt(lowered.lid_room(), 0.5, "lowered lids still blink")
+
+
 func test_random_is_deterministic_and_pinned() -> void:
 	assert_eq(CharacterAppearance.random(42).encode(), CharacterAppearance.random(42).encode())
 	assert_ne(CharacterAppearance.random(42).encode(), CharacterAppearance.random(43).encode())
@@ -255,6 +269,6 @@ func test_random_garments_suit_the_body() -> void:
 # rest of the look as before.
 # Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
 # Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABJAOEI3xMWFAEVKRYgGgEd" \
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
 		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
-		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPgCBAAABQAA"
+		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"

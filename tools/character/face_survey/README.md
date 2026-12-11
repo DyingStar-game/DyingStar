@@ -48,7 +48,8 @@ cd ~/datasets/ffhq
    shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones
    do; the lips, the eyes' opening, the brows' height and the nose's width about half as much -- the bank keeps
    FLAME's first 50 directions. The creator has sliders for the lips, the mouth's width and the eyes' size (drawn
-   narrowly since); none moves the brows' height, the lids' opening or the nose's width alone.
+   narrowly since); none moved the brows' height, the lids' opening or the nose's width alone before
+   `feature_keys.py` (step 12).
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
@@ -105,6 +106,17 @@ cd ~/datasets/ffhq
     prototype and judge on NoW (19 people with a real profile): the nose 1.445 -> 1.37 mm, the face 1.565 -> 1.56,
     15 of 19 better or alike (the scan's own outline: 1.30); the nine older nose sliders fitted the same way made it
     worse. `ava/ava_profile.py` asked the same of a reader learnt on Ava's profiles: barely better (1.43).
+12. Three fine features as sliders (`feature_keys.py`, then pack the bank): `Eyes_EyebrowsHeight`,
+    `Eyes_EyelidsOpening` and `Nose_Width`, each a mix of the model's expression keys (brows raised minus lowered,
+    upper lids up minus eyes closed, nostrils flared minus pinched sideways), both sides together, cut down to the
+    head (those keys carry ~1 mm of noise on the arms) and without the eyeballs. A slider's end is 7 mm of brow,
+    2.3 mm of upper lid, 4 mm of nose wing a side: set by eye on `photo_pairs.tscn --mods` sweeps so that both ends
+    stay faces one meets, about 2.5 to 3 deviations of real faces by anthropometry's orders of magnitude (brow height
+    and lid opening spread ~1-2.5 mm, the nose's width ~2-3 mm). MediaPipe's landmarks read the brows' move nearly
+    whole on our renders (2.1 photo deviations a slider unit) but a third of the lids' and a sixth of the nose's:
+    `variety_measure.py` shows the brows' gain (0.55 -> 0.70 of the photos' spread once drawn by
+    `CharacterAppearance.RANDOM_FEATURES`) and next to nothing of the two others, which are judged by eye. A blink
+    closes what the lid slider leaves (`CharacterAppearance.lid_room`).
 
 ## What a player can make (creator survey)
 
@@ -120,7 +132,8 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    a zero-shot guess per sample, its threshold set on the controls, and the age CLIP reads -> `clip.json`.
 3. `random_faces_sheets.py DIR --subject face|body --out SHEETS --prefix face|body`: contact sheets for the
    rating page, where the guesses are corrected by hand.
-   `--sweep=0.4,0.7,1` moves one control per sample instead (every control, both ways, each level);
+   `--sweep=0.4,0.7,1` moves one control per sample instead (every control, both ways, each level; `--keys=A,B`
+   only those sliders, `--repeat=N` each move on N faces: how new sliders are judged);
    `--combos=mouth,eyes --levels=0.5,1,1.5,2,3` moves 2 to 5 sliders of one tab together, at a set sum of squares.
    400 samples is what one rating session gets through. CLIP disagreed with the eye on 75 of 78 corrected faces
    (2026-11-20): later series start every sample OK and are rated by hand alone.

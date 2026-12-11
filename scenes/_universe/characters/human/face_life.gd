@@ -104,7 +104,7 @@ var _voice: float = 0.0
 var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
-var _lid_room: float = 1.0  # what a blink has left to close: the lids rest part-way down (HumanMacros.lids_at_rest)
+var _lid_room: float = 1.0  # what a blink has left to close (CharacterAppearance.lid_room)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
 var _holding: float = 0.0  # 0..1: how far into a held expression (not neutral) the face is
 
@@ -132,7 +132,7 @@ func _exit_tree() -> void:
 func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
-	_lid_room = 1.0 - HumanMacros.lids_at_rest(_looks.appearance.macros)
+	_lid_room = _looks.appearance.lid_room()
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.shape_hash()
 	var kind: float = temper.randf()

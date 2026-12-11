@@ -64,6 +64,9 @@ NAMES = {
     "Nose_BottomFlatness": ("Nose: flat base", "Nez : base plate"), "Nose_BridgeProminence": ("Nose: bridge height", "Nez : hauteur de l'arête"),
     "Nose_Dorsum_Hump": ("Nose: bridge hump", "Nez : bosse de l'arête"),  # tools/character/face_survey/ava/ava_dorsum.py
     "Nose_Dorsum_Curve": ("Nose: bridge, full top / full bottom", "Nez : arête pleine en haut / en bas"),
+    # tools/character/face_survey/feature_keys.py
+    "Nose_Width": ("Nose: width of the wings", "Nez : largeur des ailes"), "Eyes_EyebrowsHeight": ("Eyebrows: height", "Sourcils : hauteur"),
+    "Eyes_EyelidsOpening": ("Eyelids: opening", "Paupières : ouverture"),
     "Mouth_Lips_Length": ("Mouth: width", "Bouche : largeur"), "Mouth_Lips_Height": ("Lips: thickness", "Lèvres : épaisseur"),
     "Mouth_Lips_BottomLipDepth": ("Lower lip: fullness", "Lèvre inférieure : volume"),
     "Mouth_Lips_UpperLipDepth": ("Upper lip: fullness", "Lèvre supérieure : volume"),
