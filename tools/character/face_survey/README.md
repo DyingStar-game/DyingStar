@@ -40,6 +40,9 @@ cd ~/datasets/ffhq
    `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
    (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
    or on our renders (`photo_pairs.tscn`), to set the eye shaders and the bank's eyebrows on FFHQ's numbers.
+   `age_measure.py`: what age and sex do to a face's proportions (lips, mouth, jaw, lower face, eyes, brows) on
+   FFHQ's neutral front adults, beside our plain faces of the same ages (`photo_pairs.tscn --plain`; `--mods`
+   shows what one slider does): what `HumanMacros.AGE_FEATURES` are set on.
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
