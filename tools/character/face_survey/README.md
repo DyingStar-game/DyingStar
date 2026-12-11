@@ -156,7 +156,8 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    head, and `DIR/looks.json`. `--looks=DIR/looks.json` draws those looks again without reading the photos (a
    shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
-   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio;
+   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio, `--light=day` that sun under a daylight sky (the
+   studio's sky is black: nothing for a wet eye to reflect, no light in the shade);
    `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
    (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds.
    Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest

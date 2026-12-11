@@ -8,7 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun|soft] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--light=creator|sun|soft|day] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>]
 ##
@@ -200,18 +200,29 @@ func _fit(list: String) -> Dictionary:
 
 
 ## Other lights than the creator's studio, to judge the skin as the game shows it: "sun" a hard sun from the side
-## and a dim sky (a planet's noon), "soft" an overcast sky alone.
+## and a dim sky (a planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone.
 func _relight(light: String) -> void:
 	if light == "creator":
 		return
 	var lamps: Array[Node] = _preview._viewport.find_children("*", "DirectionalLight3D", true, false)
 	for i in lamps.size():
 		var lamp := lamps[i] as DirectionalLight3D
-		if light == "sun":
+		if light == "sun" or light == "day":
 			lamp.visible = i == 0
 			lamp.rotation_degrees = Vector3(-50.0, -60.0, 0.0)
 			lamp.light_energy = 3.0
+			# The sun's disc: a point light's shine on a wet eye is smaller than a pixel.
+			lamp.light_angular_distance = 0.5 if light == "day" else 0.0
 		else:
 			lamp.visible = false
 	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
 	world.environment.ambient_light_energy = 0.5 if light == "sun" else 1.6
+	if light == "day":
+		# Out of doors, as in the game: a sky that lights the shade and that a wet eye reflects (the studio's is black).
+		var sky := (world.environment.sky.sky_material as ProceduralSkyMaterial)
+		sky.sky_top_color = Color(0.25, 0.42, 0.75)
+		sky.sky_horizon_color = Color(0.65, 0.72, 0.8)
+		sky.ground_horizon_color = Color(0.5, 0.45, 0.4)
+		sky.ground_bottom_color = Color(0.25, 0.2, 0.17)
+		world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		world.environment.ambient_light_energy = 1.0

@@ -20,7 +20,7 @@ uniform float whiten : hint_range(0.0, 1.0) = 0.0;
 // The socket's shade, 0..1: the brow, the lids and the nose hide most of the sky (and often the sun) from the
 // eye, which the engine's shadows and SSAO are too coarse to catch. Measured on 2 582 FFHQ eyes, the lit
 // white of the eye is 0.75-1.1 times as bright as the skin under it (not brighter).
-uniform float socket_light : hint_range(0.0, 1.0) = 0.33;
+uniform float socket_light : hint_range(0.0, 1.0) = 0.62;
 // The upper lid's shade on the eye under it, 0..1 (how dark at the lid), and the lower lid's: an eye evenly lit
 // from lid to lid is a glass ball set in the face. Laid by how much the eye's surface faces up or down -- the
 // lids hide what faces further.

@@ -17,6 +17,8 @@ const SKIN_SHADER := preload("res://assets/_universe/characters/human/shaders/hu
 const SKIN_FAR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin_far.gdshader")
 const EYE_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye.gdshader")
 const EYE_WET_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye_wet.gdshader")
+## Where the cornea's rim is on the sclera's map, from its centre (0) to its edge (1): the black disc cut out of it.
+const CORNEA_RIM: float = 0.26
 const IRIS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_iris.gdshader")
 const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair.gdshader")
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
@@ -368,7 +370,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			sclera.shader = EYE_SHADER
 			sclera.set_shader_parameter(&"albedo_texture", load(SKIN_DIR + "vitruvian_sclera_colour.webp"))
 			sclera.set_shader_parameter(&"normal_texture", load(SKIN_DIR + "vitruvian_sclera_normal.webp"))
-			sclera.next_pass = _wet_film() if near else null
+			sclera.next_pass = _wet_film(true) if near else null
 			made = sclera
 		"Mouth":
 			var mouth: StandardMaterial3D = _plain(load(SKIN_DIR + "vitruvian_mouth_colour.webp"),
@@ -387,13 +389,20 @@ static func _zone_material(zone: String, near: bool) -> Material:
 	return made
 
 
-## The eyes' tear film (additive shine), one for every eye.
-static func _wet_film() -> ShaderMaterial:
-	if not _zones.has("wet"):
+## The eyes' tear film (additive shine), one for every eye: the tear line's, or with [param cornea] the eyeball's,
+## whose shine bulges over the cornea.
+static func _wet_film(cornea: bool = false) -> ShaderMaterial:
+	var key: String = "wet_cornea" if cornea else "wet"
+	if not _zones.has(key):
 		var wet := ShaderMaterial.new()
 		wet.shader = EYE_WET_SHADER
-		_zones["wet"] = wet
-	return _zones["wet"]
+		if cornea:
+			wet.set_shader_parameter(&"cornea_rim", CORNEA_RIM)
+		else:
+			# The tear line is a thin ridge: with the cornea's wide catch-light the sun drew it as a white bar.
+			wet.set_shader_parameter(&"glint_roughness", 0.08)
+		_zones[key] = wet
+	return _zones[key]
 
 
 static func _plain(albedo: Texture2D, normal: Texture2D, roughness: float) -> StandardMaterial3D:
