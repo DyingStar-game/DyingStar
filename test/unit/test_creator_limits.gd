@@ -77,7 +77,7 @@ func test_strength_zero_lifts_the_limits() -> void:
 
 
 func test_a_slider_stops_where_the_budget_ends() -> void:
-	var look: CharacterAppearance = CharacterAppearance.random(9)
+	var look := CharacterAppearance.new()  # no slider moved: a random look already spends some of the budget
 	var mouth: int = _id("Mouth_Lips_Height")
 	var reach: float = CreatorLimits.max_move(look, mouth, 1.0)
 	assert_between(reach, 0.3, 0.99, "one mouth slider alone stops short of its end")

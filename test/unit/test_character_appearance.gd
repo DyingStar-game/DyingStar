@@ -100,6 +100,26 @@ func test_wire_size_is_small() -> void:
 		assert_lt(text.length(), 300, "a random look stays a short string (%d chars)" % text.length())
 
 
+func test_random_faces_draw_a_mouth_and_eyes_of_their_own() -> void:
+	var count: int = 400
+	var sums: Dictionary = {}
+	var squares: Dictionary = {}
+	for seed_value in count:
+		var look: CharacterAppearance = CharacterAppearance.random(seed_value)
+		for feature: Array in CharacterAppearance.RANDOM_FEATURES:
+			var v: float = float(look.modifiers.get(CharacterAppearance.modifier_id(String(feature[0])), 0.0))
+			sums[feature[0]] = float(sums.get(feature[0], 0.0)) + v
+			squares[feature[0]] = float(squares.get(feature[0], 0.0)) + v * v
+	for feature: Array in CharacterAppearance.RANDOM_FEATURES:
+		assert_ne(CharacterAppearance.modifier_id(String(feature[0])), -1, "%s is a creator slider" % feature[0])
+		var mean: float = float(sums[feature[0]]) / count
+		var spread: float = sqrt(float(squares[feature[0]]) / count - mean * mean)
+		assert_almost_eq(mean, 0.0, 0.03, "%s: drawn around the face it had" % feature[0])
+		# The creator's limits shrink the few faces that sum past the budget: a little under the draw's spread.
+		assert_between(spread, 0.75 * float(feature[1]), 1.1 * float(feature[1]), "%s: its spread" % feature[0])
+		assert_lt(float(feature[1]), 0.25, "%s: narrow -- over a slider's whole travel, random faces were dolls" % feature[0])
+
+
 func test_random_is_deterministic_and_pinned() -> void:
 	assert_eq(CharacterAppearance.random(42).encode(), CharacterAppearance.random(42).encode())
 	assert_ne(CharacterAppearance.random(42).encode(), CharacterAppearance.random(43).encode())
@@ -235,6 +255,6 @@ func test_random_garments_suit_the_body() -> void:
 # rest of the look as before.
 # Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
 # Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABFAOEI3xMWFAEVKRYgGgEd" \
-		+ "DzkSQv9D-UQzRqJHJUjpUBJc9l36XtxfFGAFYSdiLGPbZNFlA2YxZ1BoFmnvatFrLWwybQtu3m82cBNxx3Ldc6903HXadhx3" \
-		+ "93gseR168HsEfNN9O37qfziA5oHkgu-Dz4Qqhf6GqocciPeJCoozizGMl42OjiaP-JD4AgQAAAUAAA"
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABJAOEI3xMWFAEVKRYgGgEd" \
+		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
+		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPgCBAAABQAA"
