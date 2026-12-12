@@ -126,7 +126,7 @@ func test_long_and_curly_hair_is_drawn_round() -> void:
 	# 20 degrees) and a curl was 4 or 5 segments a turn: squares.
 	HumanBuilder.prepare()
 	var head: HairHead = HairHead.shared()
-	for id: String in ["long_straight", "medium_wavy", "curly", "bob"]:
+	for id: String in ["long_straight", "medium_wavy", "curly", "bob", "long_curly", "long_wavy", "afro"]:
 		var cut := HairCut.preset(id)
 		var style: Dictionary = HairGroom.style_of(cut)
 		var strands: HumanAssetData = HairGroom.new(head).grow(cut)[1]
@@ -143,9 +143,51 @@ func test_long_and_curly_hair_is_drawn_round() -> void:
 			assert_lt(p90, 16.0, "%s: straight hair bends a little at a time (%.1f deg)" % [id, p90])
 		elif id == "curly":
 			assert_lt(p90, 40.0, "%s: a curl is many short turns (%.1f deg)" % [id, p90])
+		else:
+			# At 32 segments at most a long curl was 4.6 to 5.7 points a turn: a zigzag from the side.
+			var a_turn: float = float(drawn) * float(style["pitch"]) / float(style["top"])
+			assert_gte(a_turn, HairGroom.MIN_CURL_POINTS, "%s: %.1f points a turn of its curl" % [id, a_turn])
+			if id != "afro":  # a coil's corners are its frizz (0.9 of a step's direction), not its curl's
+				assert_lt(p90, 45.0, "%s: a long curl is round too (%.1f deg)" % [id, p90])
+		# More points a hair, fewer hairs: the vertices of straight hair.
+		var straight: float = HairGroom.GUIDES * lerpf(0.6, 1.4, cut.density) * HairGroom.BUDGET_DRAW_SEGMENTS
+		assert_lte(float(int(style["guides"]) * maxi(drawn, HairGroom.BUDGET_DRAW_SEGMENTS)), straight + drawn,
+				"%s: no more vertices than straight hair" % id)
 	# A short cut is left as it is grown: its points are close enough.
 	var crop: Dictionary = HairGroom.style_of(HairCut.preset("short_crop"))
 	assert_eq(int(crop["draw_seg"]), int(crop["strand_seg"]), "a short crop needs no more points")
+
+
+func test_a_curl_too_tight_to_draw_is_opened() -> void:
+	# A coil grown long, or tied flat (12 segments): turns of 2 or 3 points were noise, not curls.
+	for tie: int in [HairCut.Tie.LOOSE, HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]:
+		var cut := HairCut.preset("afro")
+		cut.length = 0.9
+		cut.tie = tie as HairCut.Tie
+		var style: Dictionary = HairGroom.style_of(cut)
+		var a_turn: float = float(style["draw_seg"]) * float(style["pitch"]) / float(style["top"])
+		assert_gte(a_turn, HairGroom.MIN_CURL_POINTS - 1e-6, "tie %d: %.1f points a turn" % [tie, a_turn])
+
+
+func test_a_curl_stays_round_where_a_hair_hangs_straight() -> void:
+	# What a curl winds around was taken at each point from the path and the vertical: on a hair hanging (or
+	# standing) almost straight it spun round from one point to the next, and the curl had corners everywhere.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	groom._seed(PackedByteArray([1, 2, 3]))
+	var strand := PackedVector3Array()
+	var from: Vector3 = head.centre + Vector3(0.5, 0.5, 0.0)  # clear of the head and of the shoulders
+	for k in 65:
+		# Down, swaying a third of a millimetre round the vertical.
+		strand.append(from + Vector3(0.0003 * sin(k * 0.9), -0.004 * k, 0.0003 * cos(k * 1.3)))
+	var style := {"pitch": 0.04, "curl": 0.006}
+	var curled: PackedVector3Array = groom._curl(strand, style, 0.002)
+	var worst: float = 0.0
+	for k in range(9, 64):  # past the root, where the curl opens
+		worst = maxf(worst, rad_to_deg((curled[k] - curled[k - 1]).angle_to(curled[k + 1] - curled[k])))
+	# 10 points a turn at most (pitch 4 cm x 0.8, 4 mm apart): turns of some 40 degrees.
+	assert_lt(worst, 60.0, "no corner in a hanging curl (%.1f deg)" % worst)
 
 
 func test_a_smoothed_strand_goes_through_the_points_it_was_grown_with() -> void:
