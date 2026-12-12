@@ -14,8 +14,11 @@ extends GutTest
 const Resolver := preload("res://addons/dyingstar/shared_material_resolver.gd")
 
 const ROOTS: PackedStringArray = ["res://assets", "res://scenes"]
-## Materials of the planets' ground and caves, put on the terrain by code.
-const OUTSIDE: PackedStringArray = ["res://assets/_universe/environment/terrain/", "res://scenes/planet/"]
+## Materials of the planets' ground and caves, put on the terrain by code, and of the scattered rocks, dunes and
+## scree of the biomes (one per model, wired in its .glb.import: its baked textures are its own).
+const OUTSIDE: PackedStringArray = ["res://assets/_universe/environment/terrain/", "res://scenes/planet/",
+		"res://assets/planets/tarsis_3/environment/rocks/", "res://assets/planets/tarsis_3/environment/sand_desert/",
+		"res://assets/planets/tarsis_3/environment/dusty_plain/", "res://assets/planets/tarsis_3/environment/raw_mountain/"]
 ## Waiting for their author's source and licence (CC0 only): who to ask, then the material. Empty since 2026-12-04,
 ## when the last 25 moved in; a material that cannot come in yet is listed here by its author.
 const WAITING := {}

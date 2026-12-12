@@ -21,9 +21,12 @@ const NOT_AXES := ["name", "color_hex", "biome_type", "biome_index", "coverage",
 ## Bump when what a chunk bakes for Nova changes (vertex channels, routing).
 const BAKE_VERSION := 5
 ## Columns of the parameter texture, one RGBA float texel each (see terrain_biome.gdshader, nova_*).
-const PARAM_COLUMNS := 8
+const PARAM_COLUMNS := 13
 ## The ground shader with Nova's code compiled in (terrain_biome.gdshader leaves it out, for every other body).
 const NOVA_SHADER := "res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader"
+## The micro-grain every ground can lay over itself close to the camera ("ground/grain_*", "ground/sparkle_*"),
+## made by tools/nova/make_grain_texture.py: normal in R, G, brightness in B, height in A.
+const GRAIN_TEXTURE := "res://assets/_universe/_shared/materials/mat_nova_grain/tex_nova_grain.png"
 ## The settings that name an albedo texture, and those that name a normal map: one array of each for all.
 const ALBEDO_KEYS: Array[String] = ["ground/albedo_texture", "ground/layer2_albedo", "ground/layer3_albedo"]
 const NORMAL_KEYS: Array[String] = ["ground/normal_texture", "ground/layer2_normal", "ground/layer3_normal"]
@@ -477,7 +480,8 @@ func _read_look(id: int) -> Dictionary:
 			"albedo_layer": _albedo_paths.find(str(resolve(id, "ground/albedo_texture"))),
 			"orh_layer": _orh_paths.find(str(resolve(id, "ground/orh_texture"))),
 			"scale": snap_scale(1.0 / maxf(float(resolve(id, "ground/tile_m")), 0.01)), "share": 1.0,
-			"patch_scale": 0.0, "offset": -1, "gain": float(resolve(id, "ground/texture_gain"))}]
+			"patch_scale": 0.0, "offset": -1, "gain": float(resolve(id, "ground/texture_gain")),
+			"tint": _colour_of(resolve(id, "ground/tint"))}]
 	for k in 2:
 		var key := "ground/layer%d_" % (k + 2)
 		var tex := _texture_at(id, key + "albedo")
@@ -489,7 +493,7 @@ func _read_look(id: int) -> Dictionary:
 				"orh_layer": _orh_paths.find(str(resolve(id, key + "orh"))),
 				"scale": snap_scale(1.0 / maxf(float(resolve(id, key + "tile_m")), 0.01)), "share": share,
 				"patch_scale": snap_scale(1.0 / maxf(float(resolve(id, key + "patch_m")), 1.0)), "offset": k,
-				"gain": float(resolve(id, key + "gain"))})
+				"gain": float(resolve(id, key + "gain")), "tint": _colour_of(resolve(id, key + "tint"))})
 	var fine_tile := float(resolve(id, "ground/detail_tile_m"))
 	return {
 		"id": id,
@@ -499,9 +503,15 @@ func _read_look(id: int) -> Dictionary:
 		"fine_far": fine_tile * DETAIL_FAR,
 		"strength": float(resolve(id, "ground/texture_strength")),
 		"contrast": float(resolve(id, "ground/texture_contrast")),
+		"own_color": float(resolve(id, "ground/own_color")),
 		"macro_strength": float(resolve(id, "ground/macro_strength")),
 		"macro_scale": snap_scale(1.0 / maxf(float(resolve(id, "ground/macro_size_m")), 1.0)),
 	}
+
+
+## A tint setting as a Color: white when it is not one (an older file, a default).
+static func _colour_of(v: Variant) -> Color:
+	return v if v is Color else Color.WHITE
 
 
 ## The texture variant [param id] names at [param key], null when it names none or the file is gone (the ground
@@ -638,7 +648,9 @@ static func layer_factor(look: Dictionary, i: int) -> Color:
 	var g := float(l.gain)
 	var c := Color.WHITE.lerp(Color(mean.r * g, mean.g * g, mean.b * g), clampf(float(look.strength), 0.0, 1.0))
 	var ao := ao_factor(l)
-	return Color(c.r * ao, c.g * ao, c.b * ao)
+	# Its tint (ground/tint, ground/layerN_tint), multiplied as the shader does; white without one.
+	var t: Color = l.get("tint", Color.WHITE)
+	return Color(c.r * ao * t.r, c.g * ao * t.g, c.b * ao * t.b)
 
 
 ## mix(1, the occlusion image's mean, AO_WEIGHT): what a layer's hollows darken it by on average; 1 without one.
@@ -654,6 +666,12 @@ static func shown_colour(look: Dictionary, tint: Color, weights: PackedFloat32Ar
 	for i in mini(weights.size(), (look.get("layers", []) as Array).size()):
 		var f := layer_factor(look, i)
 		sum += Color(f.r * weights[i], f.g * weights[i], f.b * weights[i])
+	# Its own colour (ground/own_color): the shader divides the rock's hue out by that share, so the tints are the
+	# colour (cols *= mix(1, 1 / max(biome_color, 0.02), own)).
+	var own := clampf(float(look.get("own_color", 0.0)), 0.0, 1.0)
+	if own > 0.0:
+		sum = Color(sum.r * lerpf(1.0, 1.0 / maxf(tint.r, 0.02), own), sum.g * lerpf(1.0, 1.0 / maxf(tint.g, 0.02), own),
+				sum.b * lerpf(1.0, 1.0 / maxf(tint.b, 0.02), own))
 	return Color(clampf(tint.r * sum.r * macro, 0.0, 1.0), clampf(tint.g * sum.g * macro, 0.0, 1.0),
 			clampf(tint.b * sum.b * macro, 0.0, 1.0))
 
@@ -749,6 +767,7 @@ func build_material(base: Material) -> ShaderMaterial:
 	material.shader = load(NOVA_SHADER)
 	material.set_shader_parameter("nova_on", true)
 	if Engine.is_editor_hint():
+		material.set_shader_parameter("nova_grain", grain_texture())
 		refresh_textures()
 	else:
 		_refresh_textures_later()
@@ -764,7 +783,10 @@ func _refresh_textures_later() -> void:
 	_textures_pending = true
 	var spec := _arrays_spec()
 	_textures_task = PerfTasks.add_task("nova:textures", func() -> void:
-		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(_texture_arrays(spec))), false, "nova textures")
+		# The micro-grain (one 1024 px image, loaded once per process) with the arrays, off the main thread too.
+		var made := _texture_arrays(spec)
+		made["nova_grain"] = grain_texture()
+		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(made)), false, "nova textures")
 
 
 ## Wait for the texture arrays still being made, from the main thread (PlanetTerrain._exit_tree, before the body
@@ -787,6 +809,30 @@ func _set_arrays(made: Dictionary) -> void:
 		return
 	for parameter: String in made:
 		material.set_shader_parameter(parameter, made[parameter])
+
+
+static var _grain: Texture2D
+
+
+## The micro-grain texture ([constant GRAIN_TEXTURE]) with its mipmaps, loaded once per process; a flat
+## grain (no relief, mean brightness) when the file is missing.
+static func grain_texture() -> Texture2D:
+	if _grain == null:
+		var img: Image = null
+		if ResourceLoader.exists(GRAIN_TEXTURE):
+			var tex := load(GRAIN_TEXTURE) as Texture2D
+			img = tex.get_image() if tex != null else null
+		if img == null:
+			img = Image.create(4, 4, false, Image.FORMAT_RGBA8)
+			img.fill(Color(0.5, 0.5, 0.5, 0.5))
+		img = img.duplicate()
+		if img.is_compressed():
+			img.decompress()
+		img.clear_mipmaps()
+		img.convert(Image.FORMAT_RGBA8)
+		img.generate_mipmaps()
+		_grain = ImageTexture.create_from_image(img)
+	return _grain
 
 
 ## Whether the ground's textures are on its material: false from build_material until the arrays made on a
@@ -835,9 +881,21 @@ func refresh_ground() -> void:
 					float(resolve(id, layer + "gain")), _orh_paths.find(str(resolve(id, layer + "orh"))),
 					float(resolve(id, "ground/detail_tile_m")) if k == 0
 					else (1.0 if bool(resolve(id, "ground/hex_tiling")) else 0.0)))
-		# The depth of the steep parallax, in metres; the textures' contrast round their mean colour.
+		# The depth of the steep parallax (m), the textures' contrast round their mean colour, the micro-grain's tile
+		# (m), the share of its own colour. The micro-grain's strength is in column 12.
 		_params_img.set_pixel(7, id, Color(float(resolve(id, "ground/parallax_cm")) * 0.01,
-				float(resolve(id, "ground/texture_contrast")), 0.0, 0.0))
+				float(resolve(id, "ground/texture_contrast")), float(resolve(id, "ground/grain_tile_cm")) * 0.01,
+				float(resolve(id, "ground/own_color"))))
+		# The tints of the three materials; beside them the sparkle and the two others' roughness offsets.
+		var tint: Color = resolve(id, "ground/tint")
+		_params_img.set_pixel(8, id, Color(tint.r, tint.g, tint.b, float(resolve(id, "ground/sparkle_strength"))))
+		for k in 2:
+			var layer := "ground/layer%d_" % (k + 2)
+			var lt: Color = resolve(id, layer + "tint")
+			_params_img.set_pixel(9 + k, id, Color(lt.r, lt.g, lt.b, float(resolve(id, layer + "roughness"))))
+		# Column 11 is unused. Then the sparkle's density, the first material's roughness offset, the grain's strength.
+		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
+				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))
 	if _params_tex == null:
 		_params_tex = ImageTexture.create_from_image(_params_img)
 		material.set_shader_parameter("nova_params", _params_tex)
