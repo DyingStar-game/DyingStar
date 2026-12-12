@@ -34,6 +34,8 @@ var _since_log := 0.0
 var _last_cost_us := 0
 var _last_said: String = ""
 var _reach_m: float = 1000.0
+## Where the citizens were at the last look: their headings come from it.
+var _last: PackedVector3Array = PackedVector3Array()
 
 
 func _ready() -> void:
@@ -128,15 +130,15 @@ func _players_near() -> Array:
 
 func _update() -> void:
 	var started := Time.get_ticks_usec()
-	var hour := hour_now()
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
-	var players := _players_near()
-	for citizen in _multimesh.instance_count:
-		var plan := _snapshot.plan(citizen, hour, _places, _routes)
-		if not players.is_empty() and not bool(plan["hidden"]):
-			plan["pos"] = (plan["pos"] as Vector3) + CrowdAvoid.offset(plan["pos"], players)
+	var scene := CrowdScene.positions(_snapshot, _places, _routes, hour_now(), _players_near(), _last)
+	_last = scene["pos"]
+	var pos: PackedVector3Array = scene["pos"]
+	var hidden: PackedByteArray = scene["hidden"]
+	var activity: PackedInt32Array = scene["activity"]
+	for citizen in mini(_multimesh.instance_count, pos.size()):
 		# Asleep in their room (where a player may be), or at work inside: not drawn.
-		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if bool(plan["hidden"]) else Basis.IDENTITY
-		_multimesh.set_instance_transform(citizen, Transform3D(shown, (plan["pos"] as Vector3) + lift))
-		_multimesh.set_instance_color(citizen, ACTIVITY_COLORS[int(plan["activity"])])
+		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if hidden[citizen] != 0 else Basis.IDENTITY
+		_multimesh.set_instance_transform(citizen, Transform3D(shown, pos[citizen] + lift))
+		_multimesh.set_instance_color(citizen, ACTIVITY_COLORS[activity[citizen]])
 	_last_cost_us = Time.get_ticks_usec() - started

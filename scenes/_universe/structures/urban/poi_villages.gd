@@ -591,9 +591,8 @@ func server_crowd_bodies_tick() -> void:
 	var now := Time.get_ticks_msec() / 1000.0
 	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
 	_crowd_bodies_at = now
-	var wanted := CrowdBodies.wanted(snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
-			global_transform, CrowdPlan.hour_at(Globals.reference_time()), near)
-	_crowd_bodies.apply(get_world_3d().space, wanted, dt)
+	_crowd_bodies.step(get_world_3d().space, snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
+			global_transform, CrowdPlan.hour_at(Globals.reference_time()), near, dt)
 
 
 ## The world positions of the human players within reach of this village's crowd.

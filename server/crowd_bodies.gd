@@ -21,27 +21,25 @@ var _shape: RID = RID()
 var _bodies: Dictionary = {}  # citizen -> RID
 var _last: Dictionary = {}  # citizen -> the world position it had
 var _spare: Array[RID] = []
+## The citizens' positions at the last beat (their headings come from it).
+var _last_scene: PackedVector3Array = PackedVector3Array()
 
 
-## Pure: the citizens that need a body and where (world), among those drawn: `{ citizen: Vector3 }`. [param players] are
-## world positions, [param xform] the village's transform (its places are local to it), [param hour] the crowd's hour.
-static func wanted(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, xform: Transform3D, hour: float,
-		players: Array, reach: float = REACH_M) -> Dictionary:
+## Pure: the citizens that need a body and where (world), among those of [param scene] (CrowdScene.positions: where the
+## drawn citizens are, in the village's frame, asleep and indoors ones left out): `{ citizen: Vector3 }`. [param players]
+## are world positions, [param xform] the village's transform.
+static func wanted(scene: Dictionary, xform: Transform3D, players: Array, reach: float = REACH_M) -> Dictionary:
 	var out: Dictionary = {}
-	if places.is_empty() or players.is_empty():
+	if players.is_empty():
 		return out
 	var reach2 := reach * reach
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
-	var inverse := xform.affine_inverse()
-	var locals: Array = players.map(func(p: Vector3) -> Vector3: return inverse * p)
-	for citizen in snapshot.drawn():
-		var plan := snapshot.plan(citizen, hour, places, routes)
-		if bool(plan["hidden"]):
+	var pos: PackedVector3Array = scene["pos"]
+	var hidden: PackedByteArray = scene["hidden"]
+	for citizen in pos.size():
+		if hidden[citizen] != 0:
 			continue  # asleep in their room (a player's too, maybe) or inside at work: nobody to bump into
-		# They step aside for the players they would walk into, as the clients draw them do (CrowdAvoid).
-		var at: Vector3 = (plan["pos"] as Vector3) + lift
-		at += CrowdAvoid.offset(at, locals)
-		var world: Vector3 = xform * at
+		var world: Vector3 = xform * (pos[citizen] + lift)
 		for p: Vector3 in players:
 			if world.distance_squared_to(p) <= reach2:
 				out[citizen] = world
@@ -49,6 +47,17 @@ static func wanted(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, 
 		if out.size() >= POOL_MAX:
 			break
 	return out
+
+
+## One beat: where the drawn citizens are now (they step aside for the [param players], and from each other), and a body
+## for those near a player.
+func step(space: RID, snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, xform: Transform3D, hour: float,
+		players: Array, dt: float) -> void:
+	var inverse := xform.affine_inverse()
+	var locals: Array = players.map(func(p: Vector3) -> Vector3: return inverse * p)
+	var scene := CrowdScene.positions(snapshot, places, routes, hour, locals, _last_scene)
+	_last_scene = scene["pos"]
+	apply(space, wanted(scene, xform, players), dt)
 
 
 ## Gives the citizens of [param wanted] their bodies in [param space] (moved to where they are, with the speed that gets
