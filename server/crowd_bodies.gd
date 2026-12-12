@@ -34,6 +34,8 @@ static func wanted(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, 
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
 	for citizen in snapshot.drawn():
 		var plan := snapshot.plan(citizen, hour, places, routes)
+		if int(plan["activity"]) == CrowdPlan.Activity.SLEEPING:
+			continue  # in their room, which may be a player's too: no body there
 		var world: Vector3 = xform * ((plan["pos"] as Vector3) + lift)
 		for p: Vector3 in players:
 			if world.distance_squared_to(p) <= reach2:

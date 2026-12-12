@@ -23,6 +23,7 @@ var _adj: Array = []
 var _ids: Dictionary = {}
 var _anchors: Dictionary = {}
 var _routes: Dictionary = {}
+var _paths: Dictionary = {}
 
 
 ## The streets of [param roads] (`{ points: PackedVector2Array }` in the layout's x, z, as LayoutRoads lists them).
@@ -164,7 +165,7 @@ func _dijkstra(from_id: int, to_id: int) -> PackedInt32Array:
 ## The way from place [param i] (at [param a]) to place [param j] (at [param b]): `{ points, cum }`, the points of the
 ## walk and the distance reached at each. Kept.
 func route(i: int, a: Vector3, j: int, b: Vector3) -> Dictionary:
-	var key := i * 100003 + j
+	var key := [i, j, a, b]
 	if _routes.has(key):
 		return _routes[key]
 	var pts := PackedVector3Array([a])
@@ -172,7 +173,10 @@ func route(i: int, a: Vector3, j: int, b: Vector3) -> Dictionary:
 	var ni := nearest_node(a)
 	var nj := nearest_node(b)
 	if ni >= 0 and nj >= 0:
-		ids = _dijkstra(ni, nj)
+		var pair := Vector2i(ni, nj)
+		if not _paths.has(pair):
+			_paths[pair] = _dijkstra(ni, nj)
+		ids = _paths[pair]
 	for id in ids:
 		pts.append(Vector3(_nodes[id].x, a.y, _nodes[id].z))
 	pts.append(b)

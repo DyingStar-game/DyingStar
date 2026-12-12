@@ -72,3 +72,45 @@ func test_citizens_are_spread_around_their_place_not_stacked_on_it() -> void:
 	assert_gt(spots.size(), 150, "nearly every citizen has a spot of their own")
 	assert_eq(CrowdPlan.scatter(s, 7), CrowdPlan.scatter(s, 7), "and the same one on every machine")
 	assert_eq(CrowdPlan.plan(s, 7, 3.0, PLACES)["pos"], PLACES[CrowdPlan.plan(s, 7, 3.0, PLACES)["to"]]["pos"], "asleep: at home itself")
+
+
+const ROOMS_PLACES: Array = [
+	{ "kind": "home", "pos": Vector3(1.2, 0.15, 5), "rooms": [
+		{ "room": Vector3(-4.75, 0.15, 0.85), "front": Vector3(1.2, 0.15, 1.3) },
+		{ "room": Vector3(-4.75, 0.15, 3.45), "front": Vector3(1.2, 0.15, 3.9) },
+	] },
+	{ "kind": "work", "pos": Vector3(100, 0, 0) },
+]
+
+
+func test_a_citizen_with_a_room_sleeps_in_it_leaves_by_its_door_and_comes_back() -> void:
+	var s := 321
+	var found := 0
+	for citizen in 40:
+		var asleep := CrowdPlan.plan(s, citizen, 3.0, ROOMS_PLACES)
+		assert_eq(asleep["activity"], CrowdPlan.Activity.SLEEPING)
+		var room: Vector3 = asleep["pos"]
+		assert_true(room == (ROOMS_PLACES[0]["rooms"][0]["room"] as Vector3) or room == (ROOMS_PLACES[0]["rooms"][1]["room"] as Vector3),
+				"asleep in one of the building's rooms, nowhere else")
+		# Just after the wake-up they are on the way out: between the room and its door.
+		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
+		var leaving := CrowdPlan.plan(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_HOURS * 0.5, ROOMS_PLACES)
+		assert_eq(leaving["activity"], CrowdPlan.Activity.COMMUTING)
+		assert_gt((leaving["pos"] as Vector3).x, room.x, "out of the room, towards the door")
+		# And before the night they step back in.
+		var back := CrowdPlan.plan(s, citizen, CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.DOOR_HOURS * 0.5, ROOMS_PLACES)
+		assert_eq(back["activity"], CrowdPlan.Activity.COMMUTING)
+		found += 1
+	assert_eq(found, 40)
+
+
+func test_the_rooms_of_a_building_are_the_places_a_player_would_spawn_in() -> void:
+	var data := { "rows": 2, "cols": 2, "x_spacing": -6.1, "z_spacing": 2.6, "spawn_point": Vector3(-4.75, 0.15, 0.85) }
+	var rooms := CrowdPlaces.rooms_of(data)
+	assert_eq(rooms.size(), 4, "two rows of two, the ground floor")
+	assert_eq(rooms[0]["room"], Vector3(-4.75, 0.15, 0.85), "apartment 0-0-0: the spawn point itself")
+	assert_almost_eq(rooms[1]["room"], Vector3(-4.75, 0.15, 0.85 + 2.6), Vector3(0.001, 0.001, 0.001), "next column along z")
+	# Row 1 is turned half round at 2 x_spacing, and its point mirrored (Horizon: x_spacing - spawn_x, z_spacing - spawn_z).
+	assert_almost_eq(rooms[2]["room"], Vector3(-6.1 - -4.75 + -6.1, 0.15, 2.6 - 0.85), Vector3(0.001, 0.001, 0.001))
+	assert_gt((rooms[0]["front"] as Vector3).x, 0.0, "row 0's door is at x = 0, out is +x")
+	assert_lt((rooms[2]["front"] as Vector3).x, -12.2, "row 1's door is at 2 x_spacing, out is -x")
