@@ -29,9 +29,10 @@ float hair_gauss(float b, float x) {
 
 // The three highlights (R + TT + TRT), times the light's colour and visibility by the caller.
 // roughness 0..1 (the longitudinal width is roughness^2 rad), tilt = the scales' tilt (rad),
-// strength scales all three, transmission the TT path alone.
+// strength scales all three, transmission the TT path alone; through_hairs = how many hairs' worth of pigment
+// the TT path crosses (1 = a lone hair's).
 vec3 hair_highlights(vec3 t, vec3 v, vec3 l, vec3 colour, float roughness, float tilt, float strength,
-		float transmission) {
+		float transmission, float through_hairs) {
 	float sin_l = clamp(dot(t, l), -1.0, 1.0);
 	float sin_v = clamp(dot(t, v), -1.0, 1.0);
 	float cos_d = cos(0.5 * abs(asin(sin_v) - asin(sin_l)));
@@ -57,7 +58,7 @@ vec3 hair_highlights(vec3 t, vec3 v, vec3 l, vec3 colour, float roughness, float
 	float a = 1.0 / n_prime;
 	float h = cos_half_phi * (1.0 + a * (0.6 - 0.8 * cos_phi));
 	float f_tt = hair_fresnel(cos_d * sqrt(clamp(1.0 - h * h, 0.0, 1.0)));
-	vec3 t_tt = pow(c, vec3(0.5 * sqrt(max(0.0, 1.0 - h * h * a * a)) / cos_d));
+	vec3 t_tt = pow(c, vec3(through_hairs * 0.5 * sqrt(max(0.0, 1.0 - h * h * a * a)) / cos_d));
 	float n_tt = exp(-3.65 * cos_phi - 3.98);
 	spec += m_tt * n_tt * (1.0 - f_tt) * (1.0 - f_tt) * t_tt * transmission;
 	// TRT: the coloured highlight, broader, shifted towards the tip.

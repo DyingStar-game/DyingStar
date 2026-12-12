@@ -228,6 +228,16 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	assert_lt(moustache.index.size(), full.index.size(), "a moustache is less hair than a full beard")
 
 
+## A beard has no volume to shade its hairs from each other: the light through them crosses several hairs' pigment
+## (the strands shader's through_hairs), or a black beard turns white on the side a lamp grazes.
+func test_the_light_through_a_beard_crosses_several_hairs() -> void:
+	var beard: HumanAssetData = BeardGroom.new(HairHead.shared()).grow(BeardCut.preset("full"))[1]
+	var mat := CharacterMaterials.human_material(beard, null) as ShaderMaterial
+	var uniforms: Array = mat.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u["name"])
+	assert_has(uniforms, "through_hairs", "the strands shader takes it")
+	assert_gt(float(mat.get_shader_parameter(&"through_hairs")), 1.5, "a beard's hairs stop each other's glow")
+
+
 ## Under the jaw and down the neck the skin follows the neck's bones as well as the head's: a beard hung on the head
 ## alone parted from the skin there (bare patches with torn edges from the ear down).
 func test_a_beard_follows_the_bones_of_the_skin_under_it() -> void:

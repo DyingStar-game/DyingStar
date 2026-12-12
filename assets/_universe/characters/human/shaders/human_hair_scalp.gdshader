@@ -33,9 +33,9 @@ uniform float scalp_cover : hint_range(0.0, 1.0) = 0.85;
 uniform float cover_curve : hint_range(0.3, 3.0) = 1.3;
 // Share of that cover a stubble keeps, 0..1: with no hairs over it (COLOR.r = 0, a stubble's shade) the layer is
 // all there is of the beard under its dots, and hairs a few millimetres long seen end-on shade the skin far less
-// than a beard does. Whole, a dark stubble was a block painted over the lip: 0.72 of the way from the skin's
+// than a beard does. Whole, a dark stubble was a block painted over the lip: 0.73 of the way from the skin's
 // lightness to the hair's under the nose, where FFHQ's dark-haired men with a short beard measure 0.18 (their full
-// beards 0.55). At 0.2: 0.27 under the nose, 0.15 on the chin (PhotoBeard's measures, shaven faces taken off).
+// beards 0.55). At 0.2: 0.27 under the nose, 0.13 on the chin (PhotoBeard's measures, shaven faces taken off).
 uniform float stubble_cover : hint_range(0.0, 1.0) = 0.2;
 // The same for a stubble of fair hair (white or blond; grey between the two): the layer is the hairs' colour, and
 // under a white or grey stubble it was a grey mask painted round the mouth.
@@ -87,5 +87,5 @@ void light() {
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
 	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness, radians(3.0),
-			spec_strength, 1.0);
+			spec_strength, 1.0, 1.0);
 }

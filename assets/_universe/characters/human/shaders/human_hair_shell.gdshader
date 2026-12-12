@@ -99,5 +99,5 @@ void light() {
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
 	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
-			radians(cuticle_tilt), spec_strength, 1.0);
+			radians(cuticle_tilt), spec_strength, 1.0, 1.0);
 }

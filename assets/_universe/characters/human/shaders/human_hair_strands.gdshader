@@ -64,6 +64,11 @@ uniform float female_width : hint_range(0.0, 1.0) = 1.0;
 uniform float spec_strength : hint_range(0.0, 2.0) = 0.7;
 // Strength of the light through the hair (TT: blond hair glowing against the sun), 0..2.
 uniform float transmission : hint_range(0.0, 2.0) = 1.0;
+// How many hairs' worth of pigment the light through the hair crosses (TT), 1..6: 1 = a lone hair's, right where a
+// volume stops the light on its way (a head of hair). Hairs with none (a beard) take all of a light from the side
+// or from behind, each as if it stood alone: a black beard turned white on that side, its moustache against the
+// sun. Higher = dark hair lets nothing through, fair hair a dimmer, deeper glow.
+uniform float through_hairs : hint_range(1.0, 6.0) = 1.0;
 // How rough the hair's surface is, 0..1: lower = thinner, brighter highlight bands (glossy, combed hair),
 // higher = broad, soft ones (dry, frizzy hair). The bands' width is roughness^2 radians.
 uniform float roughness : hint_range(0.1, 1.0) = 0.4;
@@ -380,5 +385,5 @@ void light() {
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);
 	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
-			radians(cuticle_tilt), spec_strength, transmission);
+			radians(cuticle_tilt), spec_strength, transmission, through_hairs);
 }
