@@ -116,10 +116,17 @@ const QUIFF_COMB_DELAY: float = 1.0
 ## further apart than DRAW_SPACING (m) -- a hair goes round the head and the shoulders (~8 cm) in turns of ~13
 ## degrees -- nor than a CURL_POINTS-th of a turn of its curl, up to MAX_DRAW_SEGMENTS segments (HairStrands makes
 ## two triangles per segment and hair). Grown as drawn (3 cm steps on long hair, 4 or 5 a turn of a curl), hair
-## fell in straight lines with corners, and curls were squares (2026-12-11).
+## fell in straight lines with corners, and curls were squares (2026-12-11) -- as they still were at 32 segments
+## at most, 4.6 to 5.7 points a turn on a long curly or coily head: a zigzag from the side (2026-12-12).
+## A head of hair is GUIDES guides of BUDGET_DRAW_SEGMENTS segments at most: drawn with more, it has as many fewer
+## guides, and costs the vertices (and the video memory) of straight hair -- curls fill a head with half the hairs.
+## A curl too tight for its hair's length to draw (a coil grown long, a curly head tied flat: 12 segments) is
+## opened until a turn has MIN_CURL_POINTS points: fewer turns, each of them round.
 const DRAW_SPACING: float = 0.018
 const CURL_POINTS: float = 9.0
-const MAX_DRAW_SEGMENTS: int = 32
+const MAX_DRAW_SEGMENTS: int = 64
+const BUDGET_DRAW_SEGMENTS: int = 32
+const MIN_CURL_POINTS: float = 6.0
 ## A tied head of hair's segments (the scalp's hairs lie flat to the tie; a bun's wind round it), and the most and
 ## the spacing (m) of a tail's, which hangs.
 const TIED_DRAW_SEGMENTS: int = 12
@@ -300,6 +307,8 @@ static func style_of(cut: HairCut) -> Dictionary:
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
 			s["bun"] = (0.028 + 0.012 * smoothstep(0.1, 0.5, top)) * lerpf(0.9, 1.3, cut.volume)
 	s["draw_seg"] = _draw_segments(s, cut.tie)
+	if float(s["curl"]) > 0.0:
+		s["pitch"] = maxf(float(s["pitch"]), float(s["top"]) * MIN_CURL_POINTS / float(s["draw_seg"]))
 	# How hairs gather round a guide: straight -> wavy -> curly -> coily.
 	var k: float = c * 3.0
 	var i: int = mini(int(k), 2)
@@ -307,7 +316,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["clump"] = lerpf(KINDS[i][0], KINDS[i + 1][0], f)
 	s["clump_tip"] = lerpf(KINDS[i][1], KINDS[i + 1][1], f)
 	s["kind_frizz"] = lerpf(KINDS[i][2], KINDS[i + 1][2], f)
-	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density))
+	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density) * minf(1.0, float(BUDGET_DRAW_SEGMENTS) / float(s["draw_seg"])))
 	s["shell_height"] = clampf(cut.side_length(), 0.0015, 0.0045)
 	# Under short hair (or shaved sides) the shell is the hair itself, seen end-on: many layers.
 	s["shell_layers"] = 8 if cut.side_length() < HairCut.SHELL_ONLY_BELOW else 2
@@ -687,7 +696,9 @@ static func _smoothed(strand: PackedVector3Array, count: int) -> PackedVector3Ar
 	return out
 
 
-## A strand wound around its own path: a helix opening from the root (groom.curl).
+## A strand wound around its own path: a helix opening from the root (groom.curl). What it winds around is
+## carried from one point to the next (the last one's, set square to the path again): taken at each point from the
+## path and the vertical, it spun round wherever a hair hangs or stands straight -- corners in every curl.
 func _curl(strand: PackedVector3Array, style: Dictionary, clear: float) -> PackedVector3Array:
 	var n: int = strand.size()
 	var phase: float = _range(0.0, TAU)
@@ -695,14 +706,16 @@ func _curl(strand: PackedVector3Array, style: Dictionary, clear: float) -> Packe
 	var radius_scale: float = float(style["curl"]) * _range(0.6, 1.3)
 	var out := PackedVector3Array(strand)
 	var arc: float = 0.0
+	var side := Vector3.ZERO
 	for k in range(1, n):
 		arc += strand[k].distance_to(strand[k - 1])
 		var tangent: Vector3 = (strand[mini(k + 1, n - 1)] - strand[k - 1]).normalized()
-		var e1: Vector3 = tangent.cross(Vector3(0.001, 1.001, 0.001)).normalized()
-		var e2: Vector3 = tangent.cross(e1)
+		var across: Vector3 = side - tangent * side.dot(tangent)
+		side = across.normalized() if across.length_squared() > 1e-12 else tangent.cross(Vector3(0.001, 1.001, 0.001)).normalized()
+		var e2: Vector3 = tangent.cross(side)
 		var angle: float = arc * turns + phase
 		var radius: float = radius_scale * smoothstep(0.0, 0.03, arc)
-		out[k] = _clear_of_head(strand[k] + e1 * cos(angle) * radius + e2 * sin(angle) * radius, clear * 0.5)
+		out[k] = _clear_of_head(strand[k] + side * cos(angle) * radius + e2 * sin(angle) * radius, clear * 0.5)
 	return out
 
 
