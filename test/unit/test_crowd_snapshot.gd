@@ -86,8 +86,22 @@ func test_the_server_keeps_the_latest_step_and_never_goes_back() -> void:
 	var now := CrowdSnapshot.from_facts(_facts(100, 5))
 	assert_true(VillageCrowds.taken(null, now))
 	assert_true(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(100, 6))))
-	assert_false(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(100, 5))), "same step: nothing to change")
+	assert_true(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(300, 5))), "same step, other figures: a village started over")
 	assert_false(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(90, 4))), "a late answer is not taken back")
+
+
+func test_a_village_started_over_at_the_same_step_is_taken_and_told_once() -> void:
+	VillageCrowds.clear()
+	var answers := { "n": 0 }
+	var call := func(_method: int, _path: String, _body: Dictionary) -> Dictionary:
+		answers["n"] += 1
+		var size: int = 100 if answers["n"] == 1 else 300
+		return { "ok": true, "data": _facts(size, 0) }
+	assert_eq(await VillageCrowds.sync(call, [VILLAGE]), [VILLAGE])
+	assert_eq(await VillageCrowds.sync(call, [VILLAGE]), [VILLAGE], "same step, another size: told")
+	assert_eq(VillageCrowds.of(VILLAGE).size, 300)
+	assert_eq(await VillageCrowds.sync(call, [VILLAGE]), [] as Array[String], "same figures: nothing to tell")
+	VillageCrowds.clear()
 
 
 func test_sync_reads_the_service_and_keeps_what_it_had_when_it_does_not_answer() -> void:

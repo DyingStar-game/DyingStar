@@ -62,16 +62,19 @@ static func sync(call: Callable, village_ids: Array) -> Array[String]:
 		if not bool(answer.get("ok", false)):
 			continue
 		var fresh := CrowdSnapshot.from_facts(answer.get("data"))
-		if fresh != null and fresh.village_id == village and taken(_known.get(village), fresh):
+		var held: CrowdSnapshot = _known.get(village) as CrowdSnapshot
+		if fresh != null and fresh.village_id == village and taken(held, fresh):
 			_known[village] = fresh
-			changed.append(village)
+			if not fresh.same_as(held):
+				changed.append(village)
 	return changed
 
 
-## Whether [param fresh] replaces [param held]: nothing held, or a later step. The same step changes nothing; an
-## older one (a slow answer that came late) is never taken back. Pure.
+## Whether [param fresh] replaces [param held]: nothing held, or the same step or a later one. The same step may
+## carry other figures (a village started over at another size does not move the simulator's clock); an older one
+## (a slow answer that came late) is never taken back. Pure.
 static func taken(held: Variant, fresh: CrowdSnapshot) -> bool:
-	return held == null or fresh.revision > (held as CrowdSnapshot).revision
+	return held == null or fresh.revision >= (held as CrowdSnapshot).revision
 
 
 ## The uuids of the villages among [param nodes] (poi_villages): the ones this server holds, those a player is near
