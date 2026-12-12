@@ -32,6 +32,7 @@ const BODY_RADIUS_M := 0.25
 
 var _snapshot: CrowdSnapshot = null
 var _places: Array = []
+var _routes: CrowdRoutes = null
 var _multimesh := MultiMesh.new()
 var _instance := MultiMeshInstance3D.new()
 var _since_update := 0.0
@@ -58,9 +59,11 @@ func _ready() -> void:
 
 ## Draw [param snapshot] over [param places] of the village [param village_name] whose radius is [param radius_m]; a
 ## size that did not change moves nothing but the citizens. What it is made of is said once, and again when it changes.
-func show_crowd(snapshot: CrowdSnapshot, places: Array, village_name: String = "", radius_m: float = 0.0) -> void:
+func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = null, village_name: String = "",
+		radius_m: float = 0.0) -> void:
 	_snapshot = snapshot
 	_places = places
+	_routes = routes
 	var budget := snapshot.draw_cap if snapshot.draw_cap > 0 else max_drawn
 	var count := mini(snapshot.size, budget) if not places.is_empty() else 0
 	if _multimesh.instance_count != count:
@@ -77,7 +80,9 @@ func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int
 	var kinds := { "home": 0, "work": 0, "leisure": 0 }
 	for place: Dictionary in _places:
 		kinds[place["kind"]] += 1
-	var line := "[VillageCrowd] %s: crowd %d, budget %d, %d drawn, places %s" % [village_name, snapshot.size, budget, count, kinds]
+	var streets := _routes.node_count() if _routes != null else 0
+	var line := "[VillageCrowd] %s: crowd %d, budget %d, %d drawn, places %s, %d street nodes" % [
+			village_name, snapshot.size, budget, count, kinds, streets]
 	if line == _last_said:
 		return
 	_last_said = line
@@ -116,7 +121,7 @@ func _update() -> void:
 	var hour := hour_now()
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
 	for citizen in _multimesh.instance_count:
-		var plan := _snapshot.plan(citizen, hour, _places)
+		var plan := _snapshot.plan(citizen, hour, _places, _routes)
 		_multimesh.set_instance_transform(citizen, Transform3D(Basis.IDENTITY, (plan["pos"] as Vector3) + lift))
 		_multimesh.set_instance_color(citizen, ACTIVITY_COLORS[int(plan["activity"])])
 	_last_cost_us = Time.get_ticks_usec() - started

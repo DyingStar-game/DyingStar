@@ -30,6 +30,10 @@ const COMMUTE_HOURS := 0.5
 ## A citizen stands and walks within this many metres (each way, a square) of their place, at their own spot: a
 ## village's crowd is spread over its places instead of stacked on one point. Sleeping, they are at the home itself.
 const SCATTER_M := 6.0
+## With streets (CrowdRoutes): a citizen stands within this of their place's street node, and walks within this of
+## the middle of the street.
+const STAND_M := 3.0
+const WALK_M := 1.2
 
 
 ## 32-bit mix of two integers (SplitMix-style): the one source of "randomness" of the plan.
@@ -73,7 +77,7 @@ static func place_of(village_seed: int, citizen: int, kind: String, places: Arra
 ## The plan of one citizen at `hour` (0..24, the village's local hour): `{ "activity": Activity, "pos": Vector3,
 ## "from": int, "to": int }` (`from`/`to`: indices of the places walked between, -1 when none).
 ## A village with no home returns the origin; one with no workplace keeps its citizens at leisure.
-static func plan(village_seed: int, citizen: int, hour: float, places: Array) -> Dictionary:
+static func plan(village_seed: int, citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	var home := place_of(village_seed, citizen, KIND_HOME, places, 1)
 	var work := place_of(village_seed, citizen, KIND_WORK, places, 2)
 	var leisure := place_of(village_seed, citizen, KIND_LEISURE, places, 3)
@@ -85,6 +89,9 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array) ->
 		leisure = home
 	var shift := (unit(village_seed, citizen, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS
 	var spot := scatter(village_seed, citizen)
+	var streets := routes != null and routes.has_roads()
+	var stand := spot * (STAND_M / SCATTER_M) if streets else spot
+	var walk := spot * (WALK_M / SCATTER_M) if streets else spot
 	var h := fposmod(hour, 24.0)
 	var wake := WAKE_HOUR + shift
 	var start := WORK_START_HOUR + shift
@@ -93,23 +100,27 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array) ->
 	if h < wake or h >= sleep:
 		return _at(Activity.SLEEPING, home, places)
 	if h < start - COMMUTE_HOURS:
-		return _at(Activity.LEISURE, home, places, spot)
+		return _at(Activity.LEISURE, home, places, stand, routes)
 	if h < start:
-		return _walk(home, work, (h - (start - COMMUTE_HOURS)) / COMMUTE_HOURS, places, spot)
+		return _walk(home, work, (h - (start - COMMUTE_HOURS)) / COMMUTE_HOURS, places, walk, routes)
 	if h < end:
-		return _at(Activity.WORKING, work, places, spot)
+		return _at(Activity.WORKING, work, places, stand, routes)
 	if h < end + COMMUTE_HOURS:
-		return _walk(work, leisure, (h - end) / COMMUTE_HOURS, places, spot)
+		return _walk(work, leisure, (h - end) / COMMUTE_HOURS, places, walk, routes)
 	if h < sleep - COMMUTE_HOURS:
-		return _at(Activity.LEISURE, leisure, places, spot)
-	return _walk(leisure, home, (h - (sleep - COMMUTE_HOURS)) / COMMUTE_HOURS, places, spot)
+		return _at(Activity.LEISURE, leisure, places, stand, routes)
+	return _walk(leisure, home, (h - (sleep - COMMUTE_HOURS)) / COMMUTE_HOURS, places, walk, routes)
 
 
-static func _at(activity: int, place: int, places: Array, spot: Vector3 = Vector3.ZERO) -> Dictionary:
-	return { "activity": activity, "pos": (places[place]["pos"] as Vector3) + spot, "from": -1, "to": place }
+static func _at(activity: int, place: int, places: Array, spot: Vector3 = Vector3.ZERO, routes: CrowdRoutes = null) -> Dictionary:
+	var at: Vector3 = places[place]["pos"]
+	if routes != null and routes.has_roads() and activity != Activity.SLEEPING:
+		at = routes.anchor_of(place, at)  # on the street in front of the building, not inside it
+	return { "activity": activity, "pos": at + spot, "from": -1, "to": place }
 
 
-static func _walk(from: int, to: int, t: float, places: Array, spot: Vector3) -> Dictionary:
+static func _walk(from: int, to: int, t: float, places: Array, spot: Vector3, routes: CrowdRoutes = null) -> Dictionary:
 	var a: Vector3 = places[from]["pos"]
 	var b: Vector3 = places[to]["pos"]
-	return { "activity": Activity.COMMUTING, "pos": a.lerp(b, clampf(t, 0.0, 1.0)) + spot, "from": from, "to": to }
+	var at := routes.point_at(from, a, to, b, t) if routes != null and routes.has_roads() else a.lerp(b, clampf(t, 0.0, 1.0))
+	return { "activity": Activity.COMMUTING, "pos": at + spot, "from": from, "to": to }

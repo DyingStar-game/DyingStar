@@ -492,7 +492,7 @@ func _show_crowd() -> void:
 		add_child(view)
 	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
 	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene),
-			"%s (%s)" % [name, spawn_scene], float(radius_m))
+			CrowdPlaces.routes_of_scene(spawn_scene), "%s (%s)" % [name, spawn_scene], float(radius_m))
 
 
 ## SERVER: forecast the weather at the village's centre (VillageAlarm.danger_at over LOOKAHEAD_S) and step its

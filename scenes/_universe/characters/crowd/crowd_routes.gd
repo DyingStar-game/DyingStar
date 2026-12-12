@@ -1,0 +1,199 @@
+class_name CrowdRoutes
+extends RefCounted
+
+## The streets a village's background crowd walks along, read from the roads its layout draws (LayoutRoads: the file the
+## server and every client already hold), so a citizen goes from one place to the next by the streets instead of in a
+## straight line through whatever stands between. Pure: the same roads give the same graph, the same routes and the same
+## positions on every machine -- nodes are numbered in the order the roads list them, ties are broken by that number, and
+## only sums, products and square roots are used.
+##
+## A road's end that lies within [constant JOIN_M] of another road's line joins it (the branch is cut into the other).
+## A place is reached from the street node nearest to it: the last few metres, from the street to the building's
+## origin, are a straight line (the layout does not say where a door is). With no road, or none that links two places,
+## the walk is the straight line it was.
+
+## A road's end this close to another road's line (m) is a branch of it.
+const JOIN_M := 1.0
+## Street nodes closer than this (m) are the same node.
+const KEY_M := 0.05
+
+var _nodes: Array[Vector3] = []
+## Per node: [[neighbour, length], ...].
+var _adj: Array = []
+var _ids: Dictionary = {}
+var _anchors: Dictionary = {}
+var _routes: Dictionary = {}
+
+
+## The streets of [param roads] (`{ points: PackedVector2Array }` in the layout's x, z, as LayoutRoads lists them).
+static func from_roads(roads: Array) -> CrowdRoutes:
+	var out := CrowdRoutes.new()
+	var segs: Array = []  # [a, b, road index]
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri]["points"]
+		for k in range(pts.size() - 1):
+			if pts[k].distance_squared_to(pts[k + 1]) > 1e-8:
+				segs.append([pts[k], pts[k + 1], ri])
+	var splits: Array = []
+	for _s in segs.size():
+		splits.append([])
+	var joins: Array = []  # [the end, where it meets the other road]
+	for ri in roads.size():
+		var pts: PackedVector2Array = roads[ri]["points"]
+		if pts.size() < 2:
+			continue
+		for end: Vector2 in [pts[0], pts[pts.size() - 1]]:
+			var best := JOIN_M
+			var hit := -1
+			var hit_t := 0.0
+			var hit_p := Vector2.ZERO
+			for si in segs.size():
+				if int(segs[si][2]) == ri:
+					continue
+				var a: Vector2 = segs[si][0]
+				var ab: Vector2 = (segs[si][1] as Vector2) - a
+				var t := clampf((end - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+				var p := a + ab * t
+				var d := end.distance_to(p)
+				if d < best:
+					best = d
+					hit = si
+					hit_t = t
+					hit_p = p
+			if hit >= 0:
+				(splits[hit] as Array).append([hit_t, hit_p])
+				joins.append([end, hit_p])
+	for si in segs.size():
+		var cuts: Array = splits[si]
+		cuts.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0] or (x[0] == y[0] and (x[1] as Vector2).x < (y[1] as Vector2).x))
+		var chain: Array[Vector2] = [segs[si][0]]
+		for c: Array in cuts:
+			chain.append(c[1])
+		chain.append(segs[si][1])
+		for k in range(chain.size() - 1):
+			out._edge(out._id(chain[k]), out._id(chain[k + 1]))
+	for j: Array in joins:
+		out._edge(out._id(j[0]), out._id(j[1]))
+	return out
+
+
+func has_roads() -> bool:
+	return not _nodes.is_empty()
+
+
+## Number of street nodes (for tests and the log).
+func node_count() -> int:
+	return _nodes.size()
+
+
+func _id(v: Vector2) -> int:
+	var key := Vector2i(roundi(v.x / KEY_M), roundi(v.y / KEY_M))
+	if not _ids.has(key):
+		_ids[key] = _nodes.size()
+		_nodes.append(Vector3(v.x, 0.0, v.y))
+		_adj.append([])
+	return _ids[key]
+
+
+func _edge(a: int, b: int) -> void:
+	if a == b:
+		return
+	var length := _nodes[a].distance_to(_nodes[b])
+	(_adj[a] as Array).append([b, length])
+	(_adj[b] as Array).append([a, length])
+
+
+## The street node nearest to [param pos] (the first of them on a tie), or -1 without streets. Only x and z count.
+func nearest_node(pos: Vector3) -> int:
+	var best := -1
+	var best_d := INF
+	for k in _nodes.size():
+		var d := Vector2(_nodes[k].x - pos.x, _nodes[k].z - pos.z).length_squared()
+		if d < best_d:
+			best_d = d
+			best = k
+	return best
+
+
+## Where place [param place] (at [param pos]) is entered from: its street node, or [param pos] without streets. Kept.
+func anchor_of(place: int, pos: Vector3) -> Vector3:
+	if not _anchors.has(place):
+		var n := nearest_node(pos)
+		_anchors[place] = pos if n < 0 else Vector3(_nodes[n].x, pos.y, _nodes[n].z)
+	return _anchors[place]
+
+
+func _dijkstra(from_id: int, to_id: int) -> PackedInt32Array:
+	var n := _nodes.size()
+	var dist := PackedFloat64Array()
+	dist.resize(n)
+	dist.fill(INF)
+	var prev := PackedInt32Array()
+	prev.resize(n)
+	prev.fill(-1)
+	var done := PackedByteArray()
+	done.resize(n)
+	dist[from_id] = 0.0
+	for _step in n:
+		var u := -1
+		var best := INF
+		for k in n:
+			if done[k] == 0 and dist[k] < best:
+				best = dist[k]
+				u = k
+		if u < 0 or u == to_id:
+			break
+		done[u] = 1
+		for e: Array in _adj[u]:
+			var v: int = e[0]
+			var nd: float = dist[u] + float(e[1])
+			if nd < dist[v]:
+				dist[v] = nd
+				prev[v] = u
+	if dist[to_id] == INF:
+		return PackedInt32Array()
+	var path := PackedInt32Array()
+	var at := to_id
+	while at != -1:
+		path.append(at)
+		at = prev[at]
+	path.reverse()
+	return path
+
+
+## The way from place [param i] (at [param a]) to place [param j] (at [param b]): `{ points, cum }`, the points of the
+## walk and the distance reached at each. Kept.
+func route(i: int, a: Vector3, j: int, b: Vector3) -> Dictionary:
+	var key := i * 100003 + j
+	if _routes.has(key):
+		return _routes[key]
+	var pts := PackedVector3Array([a])
+	var ids := PackedInt32Array()
+	var ni := nearest_node(a)
+	var nj := nearest_node(b)
+	if ni >= 0 and nj >= 0:
+		ids = _dijkstra(ni, nj)
+	for id in ids:
+		pts.append(Vector3(_nodes[id].x, a.y, _nodes[id].z))
+	pts.append(b)
+	var cum := PackedFloat64Array([0.0])
+	for k in range(1, pts.size()):
+		cum.append(cum[k - 1] + pts[k - 1].distance_to(pts[k]))
+	_routes[key] = { "points": pts, "cum": cum }
+	return _routes[key]
+
+
+## The point at the fraction [param t] (0..1) of the way from place [param i] to place [param j].
+func point_at(i: int, a: Vector3, j: int, b: Vector3, t: float) -> Vector3:
+	var r := route(i, a, j, b)
+	var pts: PackedVector3Array = r["points"]
+	var cum: PackedFloat64Array = r["cum"]
+	var total: float = cum[cum.size() - 1]
+	if total <= 0.0:
+		return a
+	var at := clampf(t, 0.0, 1.0) * total
+	for k in range(1, pts.size()):
+		if at <= cum[k]:
+			var span: float = cum[k] - cum[k - 1]
+			return pts[k - 1] if span <= 0.0 else pts[k - 1].lerp(pts[k], (at - cum[k - 1]) / span)
+	return b

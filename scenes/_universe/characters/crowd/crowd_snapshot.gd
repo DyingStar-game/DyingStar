@@ -96,12 +96,12 @@ func village_seed() -> int:
 	return CrowdPlan.seed_of(identity_seed)
 
 
-## The plan of citizen [param citizen] (0..size-1) at [param hour] (0..24) over the village's [param places].
-## An empty plan (the origin, sleeping) for a number the crowd does not have.
-func plan(citizen: int, hour: float, places: Array) -> Dictionary:
+## The plan of citizen [param citizen] (0..size-1) at [param hour] (0..24) over the village's [param places], along
+## its streets when [param routes] has some. An empty plan (the origin, sleeping) for a number the crowd does not have.
+func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	if citizen < 0 or citizen >= size:
 		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1 }
-	return CrowdPlan.plan(village_seed(), citizen, hour, places)
+	return CrowdPlan.plan(village_seed(), citizen, hour, places, routes)
 
 
 ## Whether [param other] is the very same crowd (same village, seed, size and step).

@@ -26,6 +26,9 @@ const LEISURE_TYPES: PackedStringArray = []
 ## The layout reader whose spawn rules decide which items count (top_items), as LayoutFootprint reads it.
 const PoiVillagesScript := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
 
+## Layout path -> its streets, read once.
+static var _routes_cache: Dictionary = {}
+
 ## Layout path -> its places, read once: a layout is not read again for each village that uses it.
 static var _cache: Dictionary = {}
 
@@ -69,3 +72,12 @@ static func of_scene(scene_path: String) -> Array:
 	layout.free()
 	_cache[path] = from_items(items)
 	return _cache[path]
+
+
+## The streets of the layout at [param scene_path] (its roads, LayoutRoads), for the crowd to walk along; read once per
+## path. Without roads (or a layout that cannot be read) it has none, and the crowd walks straight.
+static func routes_of_scene(scene_path: String) -> CrowdRoutes:
+	var path := scene_path if scene_path.begins_with("res://") else "res://" + scene_path
+	if not _routes_cache.has(path):
+		_routes_cache[path] = CrowdRoutes.from_roads(LayoutRoads.of(path))
+	return _routes_cache[path]
