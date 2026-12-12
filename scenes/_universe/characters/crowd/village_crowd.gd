@@ -33,6 +33,7 @@ var _since_update := 0.0
 var _since_log := 0.0
 var _last_cost_us := 0
 var _last_said: String = ""
+var _reach_m: float = 1000.0
 
 
 func _ready() -> void:
@@ -65,6 +66,7 @@ func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = nu
 	# The instances move every beat, and the renderer's own bounds of them may lag a frame behind (nothing drawn
 	# until it catches up): bound the whole village once, a flat box around its centre.
 	var reach := radius_m if radius_m > 0.0 else 1000.0
+	_reach_m = reach
 	_instance.custom_aabb = AABB(Vector3(-reach, -50.0, -reach), Vector3(2.0 * reach, 150.0, 2.0 * reach))
 	_say(village_name, snapshot, budget, count)
 	_update()
@@ -110,12 +112,29 @@ func hour_now() -> float:
 	return CrowdPlan.hour_at(Globals.reference_time())
 
 
+## The positions, in this village's frame, of the players (and characters) close enough to be walked into.
+func _players_near() -> Array:
+	var out: Array = []
+	var reach := _reach_m + 30.0
+	for node: Node in get_tree().get_nodes_in_group("player"):
+		var body := node as Node3D
+		if body == null:
+			continue
+		var local := to_local(body.global_position)
+		if local.length() <= reach:
+			out.append(local)
+	return out
+
+
 func _update() -> void:
 	var started := Time.get_ticks_usec()
 	var hour := hour_now()
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
+	var players := _players_near()
 	for citizen in _multimesh.instance_count:
 		var plan := _snapshot.plan(citizen, hour, _places, _routes)
+		if not players.is_empty() and not bool(plan["hidden"]):
+			plan["pos"] = (plan["pos"] as Vector3) + CrowdAvoid.offset(plan["pos"], players)
 		# Asleep in their room (where a player may be), or at work inside: not drawn.
 		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if bool(plan["hidden"]) else Basis.IDENTITY
 		_multimesh.set_instance_transform(citizen, Transform3D(shown, (plan["pos"] as Vector3) + lift))

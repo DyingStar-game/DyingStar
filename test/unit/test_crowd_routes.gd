@@ -71,7 +71,7 @@ func test_citizens_in_the_plan_walk_on_the_street_and_stand_on_it() -> void:
 		if p["activity"] == CrowdPlan.Activity.COMMUTING:
 			walkers += 1
 			var d := minf(absf(p["pos"].z), absf(p["pos"].x - 100.0))
-			assert_lt(d, CrowdPlan.WALK_M * 1.5 + 8.0, "a commuter is by the street (or in the last stretch to the door)")
+			assert_lt(d, CrowdPlan.WORK_SPREAD_M * 1.5 + 8.0, "a commuter is by the street (or in the last stretch to the door)")
 	assert_gt(walkers, 0, "at that hour some are on their way")
 	for citizen in 50:
 		var w := CrowdPlan.plan(seed, citizen, 12.0, places, r)

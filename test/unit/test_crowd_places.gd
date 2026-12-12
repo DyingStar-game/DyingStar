@@ -57,3 +57,20 @@ func test_the_mining_village_layout_has_homes_and_work() -> void:
 	assert_gt(kinds["leisure"], 0, "a dispenser or the teleporter to gather at")
 	assert_eq(CrowdPlaces.of_scene(MINING_LAYOUT), places, "read once, the same list")
 	gut.p("mining village places: %s" % kinds)
+
+
+func test_a_village_with_a_dormitory_lodges_its_crowd_there_not_in_the_players_habs() -> void:
+	var items: Array = [
+		{ "key": "hab", "type": "spawnbuilding", "scene": "res://x/spawn_building.tscn", "pos": Vector3(1, 0, 0) },
+		{ "key": "dorm", "type": "simple_building", "scene": "res://x/dormitory.tscn", "pos": Vector3(2, 0, 0) },
+		{ "key": "depot", "type": "cargo_depot", "scene": "res://x/cargo_depot.tscn", "pos": Vector3(3, 0, 0) },
+	]
+	var places := CrowdPlaces.from_items(items)
+	var homes := places.filter(func(p: Dictionary) -> bool: return p["kind"] == "home")
+	assert_eq(homes.size(), 1)
+	assert_eq(homes[0]["pos"], Vector3(2, 0, 0), "the dormitory, not the hab")
+	# Without a dormitory the habs are all there is.
+	var only_habs := CrowdPlaces.from_items([items[0]])
+	assert_eq(only_habs.size(), 1)
+	assert_true(CrowdPlaces.is_fallback_home("spawnbuilding", ""))
+	assert_false(CrowdPlaces.is_fallback_home("simple_building", "res://x/dormitory.tscn"))

@@ -32,11 +32,16 @@ static func wanted(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, 
 		return out
 	var reach2 := reach * reach
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
+	var inverse := xform.affine_inverse()
+	var locals: Array = players.map(func(p: Vector3) -> Vector3: return inverse * p)
 	for citizen in snapshot.drawn():
 		var plan := snapshot.plan(citizen, hour, places, routes)
 		if bool(plan["hidden"]):
 			continue  # asleep in their room (a player's too, maybe) or inside at work: nobody to bump into
-		var world: Vector3 = xform * ((plan["pos"] as Vector3) + lift)
+		# They step aside for the players they would walk into, as the clients draw them do (CrowdAvoid).
+		var at: Vector3 = (plan["pos"] as Vector3) + lift
+		at += CrowdAvoid.offset(at, locals)
+		var world: Vector3 = xform * at
 		for p: Vector3 in players:
 			if world.distance_squared_to(p) <= reach2:
 				out[citizen] = world

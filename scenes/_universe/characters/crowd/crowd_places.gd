@@ -13,13 +13,16 @@ extends RefCounted
 ## is scenery. The positions are local to the village (its layout's frame).
 
 ## The scenes (file name without extension) by what the crowd does there.
-const HOME_SCENES: PackedStringArray = ["spawn_building"]
+const HOME_SCENES: PackedStringArray = ["dormitory"]
+## Where players live (their hab's apartments are theirs): the crowd lives there only when a village has no dormitory.
+const HOME_FALLBACK_SCENES: PackedStringArray = ["spawn_building"]
 const WORK_SCENES: PackedStringArray = [
 	"cargo_depot", "garage", "mine_portal", "mine_site", "mine_administration", "mine_maintenance", "changing_rooms",
 ]
 const LEISURE_SCENES: PackedStringArray = ["food_dispenser", "teleporter"]
 ## The types of networked props that say it by themselves.
-const HOME_TYPES: PackedStringArray = ["spawnbuilding"]
+const HOME_FALLBACK_TYPES: PackedStringArray = ["spawnbuilding"]
+const HOME_TYPES: PackedStringArray = []
 const WORK_TYPES: PackedStringArray = ["cargo_depot", "mine"]
 const LEISURE_TYPES: PackedStringArray = []
 
@@ -29,6 +32,13 @@ const PoiVillagesScript := preload("res://scenes/_universe/structures/urban/poi_
 ## How far (m) out of its door the front of a room is: where a citizen steps out onto the walkway or the ground.
 const ROOM_FRONT_M := 1.2
 
+## The scenes whose rooms are behind named doors: the names of the door nodes in the scene, and which way is out (in the
+## scene's own frame). A dormitory is two wings with a door each at the end; the citizen is put just inside it, so they
+## come out of and go back into the door, the whole wing behind it being a blockout nobody sees.
+const DOOR_SCENES := { "dormitory": { "doors": ["Wing1Door", "Wing2Door"], "out": Vector3(0.0, 0.0, -1.0) } }
+## How far inside (m) the room of such a door is.
+const ROOM_INSIDE_M := 1.5
+
 ## Layout path -> its streets, read once.
 static var _routes_cache: Dictionary = {}
 
@@ -36,11 +46,17 @@ static var _routes_cache: Dictionary = {}
 static var _cache: Dictionary = {}
 
 
+## Whether a prop is a home only for want of a dormitory (a hab: where players live).
+static func is_fallback_home(type_name: String, scene_path: String = "") -> bool:
+	var scene := scene_path.get_file().get_basename()
+	return (scene != "" and HOME_FALLBACK_SCENES.has(scene)) or HOME_FALLBACK_TYPES.has(type_name)
+
+
 ## "home", "work", "leisure", or "" for a prop that is scenery: by its scene first, then by its type.
 static func kind_of(type_name: String, scene_path: String = "") -> String:
 	var scene := scene_path.get_file().get_basename()
-	for entry: Array in [[HOME_SCENES, HOME_TYPES, CrowdPlan.KIND_HOME], [WORK_SCENES, WORK_TYPES, CrowdPlan.KIND_WORK],
-			[LEISURE_SCENES, LEISURE_TYPES, CrowdPlan.KIND_LEISURE]]:
+	for entry: Array in [[HOME_SCENES, HOME_TYPES, CrowdPlan.KIND_HOME], [HOME_FALLBACK_SCENES, HOME_FALLBACK_TYPES, CrowdPlan.KIND_HOME],
+			[WORK_SCENES, WORK_TYPES, CrowdPlan.KIND_WORK], [LEISURE_SCENES, LEISURE_TYPES, CrowdPlan.KIND_LEISURE]]:
 		if (scene != "" and (entry[0] as PackedStringArray).has(scene)) or (entry[1] as PackedStringArray).has(type_name):
 			return str(entry[2])
 	return ""
@@ -70,6 +86,22 @@ static func rooms_of(data: Dictionary) -> Array:
 	return out
 
 
+## The rooms behind the named doors of [param item] (a layout item of a scene listed in [constant DOOR_SCENES]), in the
+## layout's frame ([param frame]: the item's own): one `{ room, front }` per door found.
+static func door_rooms_of(item: Node, frame: Transform3D) -> Array:
+	var spec: Dictionary = DOOR_SCENES.get(item.scene_file_path.get_file().get_basename(), {})
+	var out: Array = []
+	for door_name: String in spec.get("doors", []):
+		var door := item.find_child(door_name, true, false) as Node3D
+		if door == null:
+			continue
+		var at: Vector3 = frame * (LayoutLine.frame_in(door, item) as Transform3D).origin
+		var outward: Vector3 = (frame.basis * (spec["out"] as Vector3)).normalized()
+		var ground := Vector3(at.x, frame.origin.y + 0.15, at.z)
+		out.append({ "room": ground - outward * ROOM_INSIDE_M, "front": ground + outward * ROOM_FRONT_M })
+	return out
+
+
 ## The places of [param items] (`{ "key": String, "type": String, "pos": Vector3 }`, as the layout lists them):
 ## scenery left out, and the rest in the order of their key, whatever order they came in. Pure.
 static func from_items(items: Array) -> Array:
@@ -77,10 +109,14 @@ static func from_items(items: Array) -> Array:
 	for item: Dictionary in items:
 		var kind := kind_of(str(item.get("type", "")), str(item.get("scene", "")))
 		if kind != "":
-			var place := { "key": str(item.get("key", "")), "kind": kind, "pos": item.get("pos", Vector3.ZERO) }
+			var place := { "key": str(item.get("key", "")), "kind": kind, "pos": item.get("pos", Vector3.ZERO),
+					"fallback": is_fallback_home(str(item.get("type", "")), str(item.get("scene", ""))) }
 			if item.has("rooms"):
 				place["rooms"] = item["rooms"]
 			kept.append(place)
+	# A village with a dormitory houses its crowd there: the habs are the players'.
+	if kept.any(func(p: Dictionary) -> bool: return p["kind"] == CrowdPlan.KIND_HOME and not p["fallback"]):
+		kept = kept.filter(func(p: Dictionary) -> bool: return not (p["kind"] == CrowdPlan.KIND_HOME and p["fallback"]))
 	kept.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["key"]) < str(b["key"]))
 	return kept.map(func(p: Dictionary) -> Dictionary:
 		var out := { "kind": p["kind"], "pos": p["pos"] }
@@ -103,7 +139,11 @@ static func of_scene(scene_path: String) -> Array:
 	for item: Node in PoiVillagesScript.top_items(layout):
 		var frame: Transform3D = LayoutLine.frame_in(item, layout)
 		var entry := { "key": str(item.name), "type": PropSync.of(item).type_name, "scene": item.scene_file_path, "pos": frame.origin }
-		if kind_of(entry["type"], entry["scene"]) == CrowdPlan.KIND_HOME:
+		var door_rooms := door_rooms_of(item, frame)
+		if not door_rooms.is_empty():
+			entry["rooms"] = door_rooms
+			entry["pos"] = (door_rooms[0]["front"] as Vector3).lerp(door_rooms[door_rooms.size() - 1]["front"], 0.5)
+		elif kind_of(entry["type"], entry["scene"]) == CrowdPlan.KIND_HOME:
 			var rooms: Array = []
 			var data := { "rows": item.get("rows"), "cols": item.get("cols"), "x_spacing": item.get("x_spacing"),
 					"z_spacing": item.get("z_spacing"), "spawn_point": item.get("spawn_point") }

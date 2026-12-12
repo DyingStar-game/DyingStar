@@ -97,16 +97,27 @@ func test_the_evening_is_a_walk_that_spreads_the_citizens_along_the_paths_not_a_
 	assert_lt(near_the_dispenser, seen.size() * 0.4, "no pool at the one leisure place")
 
 
-func test_a_stroll_starts_and_ends_at_the_leisure_place_so_the_walk_home_has_no_jump() -> void:
+func test_a_citizen_never_jumps_between_a_walk_and_a_stroll() -> void:
+	# Every change from one kind of movement to the next is continuous: a step of 0.01 h (0.6 s) moves under 2 m.
 	var s := 91
 	for citizen in 40:
-		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
-		var from_h := CrowdPlan.WORK_END_HOUR + shift + CrowdPlan.COMMUTE_HOURS
-		var to_h := CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.COMMUTE_HOURS
-		var spot := CrowdPlan.scatter(s, citizen)
-		var tol := CrowdPlan.SCATTER_M * 1.5
-		assert_lte(CrowdPlan.plan(s, citizen, from_h + 0.0001, PLACES)["pos"].distance_to((PLACES[3]["pos"] as Vector3) + spot), tol)
-		assert_lte(CrowdPlan.plan(s, citizen, to_h - 0.0001, PLACES)["pos"].distance_to((PLACES[3]["pos"] as Vector3) + spot), tol)
+		var before := CrowdPlan.plan(s, citizen, 16.0, PLACES)
+		var h := 16.0
+		while h < 23.0:
+			h += 0.01
+			var now := CrowdPlan.plan(s, citizen, h, PLACES)
+			if not before["hidden"] and not now["hidden"]:
+				assert_lte((now["pos"] as Vector3).distance_to(before["pos"]), 2.0, "citizen %d at hour %.2f" % [citizen, h])
+			before = now
+
+
+func test_a_trip_takes_as_long_as_its_length_asks() -> void:
+	var near := CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(20, 0, 0))
+	var far := CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(120, 0, 0))
+	assert_gt(far, near)
+	assert_almost_eq(far / near, 6.0, 0.05, "six times the way, six times the time: the same pace")
+	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(5000, 0, 0)), CrowdPlan.MAX_WALK_HOURS, "bounded")
+	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3.ZERO), CrowdPlan.MIN_WALK_HOURS)
 
 
 const ROOMS_PLACES: Array = [
