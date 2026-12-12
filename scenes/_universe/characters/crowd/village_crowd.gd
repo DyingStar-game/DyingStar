@@ -9,7 +9,8 @@ extends Node3D
 ##
 ## Child of the village (poi_villages.gd): the places are local to it.
 
-## How many citizens are drawn at most, whatever the village's crowd: the number to move to measure the cost.
+## How many citizens are drawn at most when the simulator gives no budget for the village (its `crowd_draw_cap`,
+## replicated with the crowd): the figure to move, from the simulator, to measure the cost by tier.
 @export var max_drawn: int = 300
 ## Length of a day of the crowd's life (s). The hour of the day comes from the shared reference clock, the same on
 ## every machine; shorter = the crowd lives faster (a test sees a whole day in a few minutes).
@@ -39,10 +40,6 @@ var _last_cost_us := 0
 
 
 func _ready() -> void:
-	# A test tier from the command line's environment, without touching the scene: DS_CROWD_MAX_DRAWN=2000.
-	var from_env := OS.get_environment("DS_CROWD_MAX_DRAWN")
-	if from_env.is_valid_int() and int(from_env) >= 0:
-		max_drawn = int(from_env)
 	var mesh := CapsuleMesh.new()
 	mesh.height = BODY_HEIGHT_M
 	mesh.radius = BODY_RADIUS_M
@@ -62,7 +59,8 @@ func _ready() -> void:
 func show_crowd(snapshot: CrowdSnapshot, places: Array) -> void:
 	_snapshot = snapshot
 	_places = places
-	var count := mini(snapshot.size, max_drawn) if not places.is_empty() else 0
+	var budget := snapshot.draw_cap if snapshot.draw_cap > 0 else max_drawn
+	var count := mini(snapshot.size, budget) if not places.is_empty() else 0
 	if _multimesh.instance_count != count:
 		_multimesh.instance_count = count
 	_update()

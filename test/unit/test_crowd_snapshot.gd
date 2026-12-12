@@ -46,8 +46,7 @@ func test_two_machines_with_the_same_snapshot_draw_the_same_crowd() -> void:
 func test_a_client_gets_only_the_seed_and_the_size_and_draws_the_same_crowd() -> void:
 	var server := CrowdSnapshot.from_facts(_facts(300, 7))
 	var wire := server.to_wire()
-	assert_eq(wire.keys().size(), 2, "two properties, no revision")
-	assert_eq(wire.keys(), [CrowdSnapshot.PROP_SEED, CrowdSnapshot.PROP_SIZE])
+	assert_eq(wire.keys(), [CrowdSnapshot.PROP_SEED, CrowdSnapshot.PROP_SIZE, CrowdSnapshot.PROP_CAP], "three properties, no revision")
 	var client := CrowdSnapshot.from_wire(VILLAGE, wire)
 	assert_false(client.differs_from_wire(wire))
 	for citizen in 300:
@@ -134,6 +133,7 @@ func test_the_village_definition_replicates_the_crowd_properties_on_both_sides()
 		named.append_array(channel["properties"])
 	assert_true(named.has(CrowdSnapshot.PROP_SEED), "crowd_seed is replicated")
 	assert_true(named.has(CrowdSnapshot.PROP_SIZE), "crowd_size is replicated")
+	assert_true(named.has(CrowdSnapshot.PROP_CAP), "crowd_cap is replicated")
 
 
 func test_the_villages_a_server_holds_are_the_ones_it_asks_for() -> void:
@@ -146,3 +146,18 @@ func test_the_forced_tiers_are_read_from_name_size_pairs() -> void:
 	assert_eq(VillageCrowds.parse_forced(" M0001 = 12 "), { "M0001": 12 })
 	assert_eq(VillageCrowds.parse_forced(""), {})
 	assert_eq(VillageCrowds.parse_forced("M0001,=5,A=x,B=-1,C=1=2"), {}, "not a name and a size >= 0: left out")
+
+
+func test_the_simulators_display_budget_travels_with_the_crowd() -> void:
+	var facts := _facts(5000, 3)
+	facts["drawCap"] = 900
+	var server := CrowdSnapshot.from_facts(facts)
+	assert_eq(server.draw_cap, 900)
+	var client := CrowdSnapshot.from_wire(VILLAGE, server.to_wire())
+	assert_eq(client.draw_cap, 900)
+	assert_false(client.differs_from_wire(server.to_wire()))
+	var raised := _facts(5000, 4)
+	raised["drawCap"] = 1500
+	assert_true(client.differs_from_wire(CrowdSnapshot.from_facts(raised).to_wire()), "a new budget is told like a new size")
+	assert_eq(CrowdSnapshot.from_facts(_facts(10, 1)).draw_cap, 0, "no budget given: the client's default")
+	assert_false(CrowdSnapshot.from_facts(facts).same_as(CrowdSnapshot.from_facts(raised)))

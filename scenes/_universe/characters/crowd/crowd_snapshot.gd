@@ -17,6 +17,9 @@ var village_id: String = ""
 var identity_seed: String = ""
 ## Background citizens: numbered 0..size-1.
 var size: int = 0
+## The most of them a client draws (the simulator's `crowd_draw_cap` for the village): a display budget, not part
+## of who the citizens are. 0 = the client's own default.
+var draw_cap: int = 0
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
 var revision: int = 0
 
@@ -40,6 +43,7 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	out.identity_seed = identity
 	out.size = int(crowd)
 	out.revision = int(rev)
+	out.draw_cap = maxi(0, int(d.get("drawCap", 0)))
 	return out
 
 
@@ -49,10 +53,11 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 ## the size changes and to whoever comes within range of the village, never on a timer of its own.
 const PROP_SEED := "crowd_seed"
 const PROP_SIZE := "crowd_size"
+const PROP_CAP := "crowd_cap"
 
 
 func to_wire() -> Dictionary:
-	return { PROP_SEED: identity_seed, PROP_SIZE: size }
+	return { PROP_SEED: identity_seed, PROP_SIZE: size, PROP_CAP: draw_cap }
 
 
 ## A snapshot of [param village] from the properties [method to_wire] sent (revision 0: it does not know it).
@@ -61,17 +66,19 @@ static func from_wire(village: String, wire: Dictionary) -> CrowdSnapshot:
 	out.village_id = village
 	out.identity_seed = str(wire.get(PROP_SEED, ""))
 	out.size = maxi(0, int(wire.get(PROP_SIZE, 0)))
+	out.draw_cap = maxi(0, int(wire.get(PROP_CAP, 0)))
 	return out
 
 
 ## Whether [param wire] says something a holder of this snapshot does not know yet.
 func differs_from_wire(wire: Dictionary) -> bool:
-	return str(wire.get(PROP_SEED, "")) != identity_seed or int(wire.get(PROP_SIZE, 0)) != size
+	return (str(wire.get(PROP_SEED, "")) != identity_seed or int(wire.get(PROP_SIZE, 0)) != size
+			or int(wire.get(PROP_CAP, 0)) != draw_cap)
 
 
 ## The snapshot as a plain dictionary (all four fields), for the server's own bookkeeping, and back.
 func to_dict() -> Dictionary:
-	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision }
+	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision, "draw_cap": draw_cap }
 
 
 static func from_dict(d: Dictionary) -> CrowdSnapshot:
@@ -80,6 +87,7 @@ static func from_dict(d: Dictionary) -> CrowdSnapshot:
 	out.identity_seed = str(d.get("identity_seed", ""))
 	out.size = maxi(0, int(d.get("size", 0)))
 	out.revision = maxi(0, int(d.get("revision", 0)))
+	out.draw_cap = maxi(0, int(d.get("draw_cap", 0)))
 	return out
 
 
@@ -99,4 +107,4 @@ func plan(citizen: int, hour: float, places: Array) -> Dictionary:
 ## Whether [param other] is the very same crowd (same village, seed, size and step).
 func same_as(other: CrowdSnapshot) -> bool:
 	return (other != null and village_id == other.village_id and identity_seed == other.identity_seed
-			and size == other.size and revision == other.revision)
+			and size == other.size and revision == other.revision and draw_cap == other.draw_cap)

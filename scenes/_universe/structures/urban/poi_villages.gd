@@ -29,6 +29,8 @@ var dust_light: float = 1.0
 ## when the size changes (the simulator moves it on a fixed grid, so rarely) and once after the node is made.
 var crowd_seed: String = ""
 var crowd_size: int = 0
+## How many of them a client draws at most (0 = its own default): the simulator's budget for this village.
+var crowd_cap: int = 0
 
 ## The group the villages are in: the admin tools find the one a player stands in (PlayerServer).
 const GROUP := &"poi_villages"
@@ -121,7 +123,9 @@ func apply_prop_data(data: Dictionary) -> void:
 		crowd_seed = str(data[CrowdSnapshot.PROP_SEED])
 	if data.has(CrowdSnapshot.PROP_SIZE):
 		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
-	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE):
+	if data.has(CrowdSnapshot.PROP_CAP):
+		crowd_cap = int(data[CrowdSnapshot.PROP_CAP])
+	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE) or data.has(CrowdSnapshot.PROP_CAP):
 		_show_crowd.call_deferred()
 
 	# A client registers the villages it receives. The server already knows them all from their data
@@ -475,8 +479,8 @@ func _show_crowd() -> void:
 		view = VillageCrowd.new()
 		view.name = "VillageCrowd"
 		add_child(view)
-	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size }),
-			CrowdPlaces.of_scene(spawn_scene))
+	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
+	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene))
 
 
 ## SERVER: forecast the weather at the village's centre (VillageAlarm.danger_at over LOOKAHEAD_S) and step its
@@ -536,11 +540,13 @@ func server_crowd_tick() -> void:
 	if snapshot == null:
 		return
 	var wire := snapshot.to_wire()
-	if _crowd_told and not snapshot.differs_from_wire({ CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size }):
+	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
+	if _crowd_told and not snapshot.differs_from_wire(held):
 		return
 	_crowd_told = true
 	crowd_seed = str(wire[CrowdSnapshot.PROP_SEED])
 	crowd_size = int(wire[CrowdSnapshot.PROP_SIZE])
+	crowd_cap = int(wire[CrowdSnapshot.PROP_CAP])
 	s.server_prop_update(wire)
 	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
 

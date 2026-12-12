@@ -27,7 +27,8 @@
 				"alarm_since",
 				"dust_light",
 				"crowd_seed",
-				"crowd_size"
+				"crowd_size",
+				"crowd_cap"
 			]
 		}
 	]
