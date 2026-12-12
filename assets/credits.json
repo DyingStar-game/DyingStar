@@ -2147,6 +2147,60 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "dm_falaise_geante_g3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/dm_falaise_geante_g3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_albedo.jpg",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_albedo.jpg",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_bruit.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_bruit.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_mineraux.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_mineraux.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_mineraux.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_mineraux.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "door.png",
 			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/door.png",
 			"author": "WarpZone",
@@ -2161,6 +2215,177 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},
@@ -3470,6 +3695,105 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "mountain_blade_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_blade_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_blade_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_blade_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_dyke_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_dyke_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_dyke_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_dyke_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_plug_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_plug_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_plug_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_plug_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_shard_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_shard_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_shard_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_shard_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "mouse_back.png",
 			"path": "res://assets/textures/input/mouse/mouse_back.png",
 			"author": "WarpZone",
@@ -3713,6 +4037,348 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "rocky_block_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_crust_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_crust_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_crust_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_crust_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_dome_l_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_dome_l_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_hematite_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_hematite_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_hematite_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_hematite_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_monolith_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_monolith_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_rubble_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_rubble_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_barchan_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_barchan_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_barchan_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_barchan_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_small_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_small_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_transverse_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_transverse_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "school.png",
 			"path": "res://assets/textures/map_markers/school.png",
 			"author": "WarpZone",
@@ -3785,6 +4451,69 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "tex_corundum_dust_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_dust_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_corundum_polished_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_corundum_rock_chameleon/tex_corundum_polished_mask.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_corundum_slab_milky_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_slab_milky_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_crystal_sand_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_crust_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_crust_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_powder_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_powder_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_veil_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_veil_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "tex_gravel_slate_040_*",
 			"path": "res://assets/_universe/_shared/materials/mat_gravel_slate_040/tex_gravel_slate_040_albedo.png",
 			"author": "ambientCG",
@@ -3803,6 +4532,51 @@
 			"license": "CC0 1.0"
 		},
 		{
+			"asset": "tex_mountain_bedrock_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_bedrock_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_mountain_emery_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_emery_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_mountain_scree_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_scree_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_nova_grain.png",
+			"path": "res://assets/_universe/_shared/materials/mat_nova_grain/tex_nova_grain.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_reg_pavement_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_reg_pavement_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "tex_rock_cracked_062_*",
 			"path": "res://assets/_universe/_shared/materials/mat_rock_cracked_062/tex_rock_cracked_062_albedo.png",
 			"author": "ambientCG",
@@ -3810,6 +4584,15 @@
 			"id": "",
 			"url": "https://ambientcg.com/a/Rock062",
 			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_sand_ripple_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "tool_dispenser.png",
