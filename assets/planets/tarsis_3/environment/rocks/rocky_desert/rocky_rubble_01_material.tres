@@ -1,0 +1,25 @@
+[gd_resource type="ShaderMaterial" load_steps=7 format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_3/_shared/materials/mat_corundum_rock_chameleon/corundum_rock_chameleon.gdshader" id="1_sh"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_01_rocky_rubble_01_basecolor.png" id="2_a"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_01_rocky_rubble_01_normal.png" id="3_n"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_01_rocky_rubble_01_orm.png" id="4_o"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_corundum_rock_chameleon/tex_corundum_polished_mask.png" id="5_m"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_corundum_rock_chameleon/tex_corundum_polished_normal.png" id="6_d"]
+
+[resource]
+shader = ExtResource("1_sh")
+shader_parameter/albedo_tex = ExtResource("2_a")
+shader_parameter/normal_tex = ExtResource("3_n")
+shader_parameter/orm_tex = ExtResource("4_o")
+shader_parameter/detail_mask = ExtResource("5_m")
+shader_parameter/detail_normal = ExtResource("6_d")
+shader_parameter/detail_tile_m = 1.6
+shader_parameter/fine_tile_m = 0.5
+shader_parameter/own_share = 0.6
+shader_parameter/top_dust = 0.15
+shader_parameter/foot_dust_m = 0.03
+shader_parameter/foot_dust_scaled = 0.5
+shader_parameter/vein_strength = 0.3
+shader_parameter/clearcoat_strength = 0.6
+shader_parameter/own_mean = 0.504

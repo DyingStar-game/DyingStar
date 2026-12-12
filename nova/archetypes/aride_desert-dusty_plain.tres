@@ -1,0 +1,52 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/albedo_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_powder_albedo.png",
+"ground/normal_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_powder_normal.png",
+"ground/orh_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_powder_orh.png",
+"ground/own_color": 1.0,
+"ground/tint": Color(0.56, 0.52, 0.96, 1),
+"ground/tile_m": 12.0,
+"ground/detail_tile_m": 3.0,
+"ground/hex_tiling": true,
+"ground/anti_tiling": 0.0,
+"ground/texture_gain": 2.6,
+"ground/texture_strength": 1.0,
+"ground/texture_contrast": 1.3,
+"ground/normal_strength": 1.7,
+"ground/roughness": 0.95,
+"ground/parallax_cm": 1.0,
+"ground/grain_strength": 0.6,
+"ground/grain_tile_cm": 20.0,
+"ground/sparkle_strength": 0.15,
+"ground/sparkle_density": 0.2,
+"ground/macro_strength": 0.35,
+"ground/macro_size_m": 500.0,
+"ground/transition_m": 300.0,
+"ground/layer2_share": 0.25,
+"ground/layer2_patch_m": 150.0,
+"ground/layer2_albedo": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_veil_albedo.png",
+"ground/layer2_normal": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_veil_normal.png",
+"ground/layer2_orh": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_veil_orh.png",
+"ground/layer2_tile_m": 6.0,
+"ground/layer2_gain": 2.4,
+"ground/layer2_tint": Color(0.5, 0.76, 0.76, 1),
+"ground/layer2_roughness": 0.0,
+"ground/layer3_share": 0.12,
+"ground/layer3_patch_m": 20.0,
+"ground/layer3_albedo": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_crust_albedo.png",
+"ground/layer3_normal": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_crust_normal.png",
+"ground/layer3_orh": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_crust_orh.png",
+"ground/layer3_tile_m": 2.5,
+"ground/layer3_gain": 2.3,
+"ground/layer3_tint": Color(0.56, 0.52, 0.94, 1),
+"ground/layer3_roughness": -0.1,
+"ground/relief_min_m": -2.0,
+"ground/relief_max_m": 6.0,
+"ground/relief_wavelength_m": 500.0
+}
+note = "Plaine poussiereuse : poudre de corindon lilas tres fine (tuilage hexagonal), voiles vert d'eau peignes par le vent, plaques de croute craquelee ; longues ondulations molles de 500 m, sans cretes."
