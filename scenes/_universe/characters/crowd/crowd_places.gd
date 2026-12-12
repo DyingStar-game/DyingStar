@@ -7,30 +7,33 @@ extends RefCounted
 ## places in the same order, which [CrowdPlan] needs: a citizen's home is "the n-th home", and two lists in two
 ## orders would send the same citizen to two houses.
 ##
-## What counts as what is by the type of the networked prop the layout places: a spawnbuilding houses people, a
-## depot, a mine or a garage is where they work, a dispenser or the teleporter is where they gather. A type that is
-## none of these (a lamppost, a crate) is scenery. The positions are local to the village (its layout's frame).
+## What counts as what is by the scene of the prop the layout places (its file's name), and for the few props that
+## have a type of their own, by that type. Not by type alone: a garage, a mine's portal and the teleporter are all
+## a `simple_building` there, and a dispenser inherits its type. A scene that is none of these (a lamppost, a crate)
+## is scenery. The positions are local to the village (its layout's frame).
 
-## The layout reader whose spawn rules decide which items count (top_items), as LayoutFootprint reads it.
-const PoiVillagesScript := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
-
-## Types of networked props (their PropSync type_name) by what the crowd does there.
+## The scenes (file name without extension) by what the crowd does there.
+const HOME_SCENES: PackedStringArray = ["spawn_building"]
+const WORK_SCENES: PackedStringArray = [
+	"cargo_depot", "garage", "mine_portal", "mine_site", "mine_administration", "mine_maintenance", "changing_rooms",
+]
+const LEISURE_SCENES: PackedStringArray = ["food_dispenser", "teleporter"]
+## The types of networked props that say it by themselves.
 const HOME_TYPES: PackedStringArray = ["spawnbuilding"]
-const WORK_TYPES: PackedStringArray = ["cargo_depot", "mining_depot", "mine_portal", "mine_site", "garage"]
-const LEISURE_TYPES: PackedStringArray = ["food_dispenser", "teleporter"]
+const WORK_TYPES: PackedStringArray = ["cargo_depot", "mine"]
+const LEISURE_TYPES: PackedStringArray = []
 
 ## Layout path -> its places, read once: a layout is not read again for each village that uses it.
 static var _cache: Dictionary = {}
 
 
-## "home", "work", "leisure", or "" for a type that is scenery.
-static func kind_of(type_name: String) -> String:
-	if HOME_TYPES.has(type_name):
-		return CrowdPlan.KIND_HOME
-	if WORK_TYPES.has(type_name):
-		return CrowdPlan.KIND_WORK
-	if LEISURE_TYPES.has(type_name):
-		return CrowdPlan.KIND_LEISURE
+## "home", "work", "leisure", or "" for a prop that is scenery: by its scene first, then by its type.
+static func kind_of(type_name: String, scene_path: String = "") -> String:
+	var scene := scene_path.get_file().get_basename()
+	for entry: Array in [[HOME_SCENES, HOME_TYPES, CrowdPlan.KIND_HOME], [WORK_SCENES, WORK_TYPES, CrowdPlan.KIND_WORK],
+			[LEISURE_SCENES, LEISURE_TYPES, CrowdPlan.KIND_LEISURE]]:
+		if (scene != "" and (entry[0] as PackedStringArray).has(scene)) or (entry[1] as PackedStringArray).has(type_name):
+			return str(entry[2])
 	return ""
 
 
@@ -39,7 +42,7 @@ static func kind_of(type_name: String) -> String:
 static func from_items(items: Array) -> Array:
 	var kept: Array = []
 	for item: Dictionary in items:
-		var kind := kind_of(str(item.get("type", "")))
+		var kind := kind_of(str(item.get("type", "")), str(item.get("scene", "")))
 		if kind != "":
 			kept.append({ "key": str(item.get("key", "")), "kind": kind, "pos": item.get("pos", Vector3.ZERO) })
 	kept.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["key"]) < str(b["key"]))
@@ -59,7 +62,7 @@ static func of_scene(scene_path: String) -> Array:
 	var items: Array = []
 	for item: Node in PoiVillagesScript.top_items(layout):
 		var frame: Transform3D = LayoutLine.frame_in(item, layout)
-		items.append({ "key": str(item.name), "type": PropSync.of(item).type_name, "pos": frame.origin })
+		items.append({ "key": str(item.name), "type": PropSync.of(item).type_name, "scene": item.scene_file_path, "pos": frame.origin })
 	layout.free()
 	_cache[path] = from_items(items)
 	return _cache[path]

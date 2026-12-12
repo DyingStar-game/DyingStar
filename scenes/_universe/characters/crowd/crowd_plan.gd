@@ -27,6 +27,9 @@ const SLEEP_HOUR := 22.0
 const MAX_SHIFT_HOURS := 1.5
 ## Hours spent walking from one place to the next.
 const COMMUTE_HOURS := 0.5
+## A citizen stands and walks within this many metres (each way, a square) of their place, at their own spot: a
+## village's crowd is spread over its places instead of stacked on one point. Sleeping, they are at the home itself.
+const SCATTER_M := 6.0
 
 
 ## 32-bit mix of two integers (SplitMix-style): the one source of "randomness" of the plan.
@@ -48,6 +51,12 @@ static func seed_of(village_uuid: String) -> int:
 ## A float in [0, 1) for (seed, citizen, salt).
 static func unit(village_seed: int, citizen: int, salt: int) -> float:
 	return float(mix(mix(village_seed, citizen), salt)) / 4294967296.0
+
+
+## The citizen's own spot around the places they go to. Plain products and sums only (no trigonometry, which two
+## machines do not promise to answer to the last bit).
+static func scatter(village_seed: int, citizen: int) -> Vector3:
+	return Vector3((unit(village_seed, citizen, 5) * 2.0 - 1.0) * SCATTER_M, 0.0, (unit(village_seed, citizen, 6) * 2.0 - 1.0) * SCATTER_M)
 
 
 ## Index of the place of `kind` that a citizen belongs to, or -1 when the village has none of that kind.
@@ -75,6 +84,7 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array) ->
 	if leisure < 0:
 		leisure = home
 	var shift := (unit(village_seed, citizen, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS
+	var spot := scatter(village_seed, citizen)
 	var h := fposmod(hour, 24.0)
 	var wake := WAKE_HOUR + shift
 	var start := WORK_START_HOUR + shift
@@ -83,23 +93,23 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array) ->
 	if h < wake or h >= sleep:
 		return _at(Activity.SLEEPING, home, places)
 	if h < start - COMMUTE_HOURS:
-		return _at(Activity.LEISURE, home, places)
+		return _at(Activity.LEISURE, home, places, spot)
 	if h < start:
-		return _walk(home, work, (h - (start - COMMUTE_HOURS)) / COMMUTE_HOURS, places)
+		return _walk(home, work, (h - (start - COMMUTE_HOURS)) / COMMUTE_HOURS, places, spot)
 	if h < end:
-		return _at(Activity.WORKING, work, places)
+		return _at(Activity.WORKING, work, places, spot)
 	if h < end + COMMUTE_HOURS:
-		return _walk(work, leisure, (h - end) / COMMUTE_HOURS, places)
+		return _walk(work, leisure, (h - end) / COMMUTE_HOURS, places, spot)
 	if h < sleep - COMMUTE_HOURS:
-		return _at(Activity.LEISURE, leisure, places)
-	return _walk(leisure, home, (h - (sleep - COMMUTE_HOURS)) / COMMUTE_HOURS, places)
+		return _at(Activity.LEISURE, leisure, places, spot)
+	return _walk(leisure, home, (h - (sleep - COMMUTE_HOURS)) / COMMUTE_HOURS, places, spot)
 
 
-static func _at(activity: int, place: int, places: Array) -> Dictionary:
-	return { "activity": activity, "pos": places[place]["pos"], "from": -1, "to": place }
+static func _at(activity: int, place: int, places: Array, spot: Vector3 = Vector3.ZERO) -> Dictionary:
+	return { "activity": activity, "pos": (places[place]["pos"] as Vector3) + spot, "from": -1, "to": place }
 
 
-static func _walk(from: int, to: int, t: float, places: Array) -> Dictionary:
+static func _walk(from: int, to: int, t: float, places: Array, spot: Vector3) -> Dictionary:
 	var a: Vector3 = places[from]["pos"]
 	var b: Vector3 = places[to]["pos"]
-	return { "activity": Activity.COMMUTING, "pos": a.lerp(b, clampf(t, 0.0, 1.0)), "from": from, "to": to }
+	return { "activity": Activity.COMMUTING, "pos": a.lerp(b, clampf(t, 0.0, 1.0)) + spot, "from": from, "to": to }

@@ -8,14 +8,23 @@ extends GutTest
 const MINING_LAYOUT := "res://scenes/_universe/structures/urban/villages/ares_village_mining.tscn"
 
 
-func test_the_type_of_a_prop_says_what_the_crowd_does_there() -> void:
+func test_the_scene_of_a_prop_says_what_the_crowd_does_there() -> void:
+	# Its scene first: a garage, a mine's portal and the teleporter are all a `simple_building`.
+	assert_eq(CrowdPlaces.kind_of("spawnbuilding", "res://scenes/_universe/structures/buildings/spawn_building.tscn"), "home")
+	assert_eq(CrowdPlaces.kind_of("cargo_depot", "res://x/cargo_depot.tscn"), "work")
+	assert_eq(CrowdPlaces.kind_of("simple_building", "res://x/garage.tscn"), "work")
+	assert_eq(CrowdPlaces.kind_of("simple_building", "res://x/mines/mine_portal.tscn"), "work")
+	assert_eq(CrowdPlaces.kind_of("", "res://x/dispenser/food_dispenser.tscn"), "leisure")
+	assert_eq(CrowdPlaces.kind_of("simple_building", "res://x/teleporter/teleporter.tscn"), "leisure")
+	assert_eq(CrowdPlaces.kind_of("simple_building", "res://x/mines/spoil_heap.tscn"), "", "scenery")
+	assert_eq(CrowdPlaces.kind_of("crate_container", "res://x/crate_container.tscn"), "")
+	assert_eq(CrowdPlaces.kind_of("", ""), "")
+
+
+func test_a_type_is_enough_when_there_is_no_scene() -> void:
 	assert_eq(CrowdPlaces.kind_of("spawnbuilding"), "home")
-	assert_eq(CrowdPlaces.kind_of("cargo_depot"), "work")
-	assert_eq(CrowdPlaces.kind_of("mine_portal"), "work")
-	assert_eq(CrowdPlaces.kind_of("food_dispenser"), "leisure")
-	assert_eq(CrowdPlaces.kind_of("teleporter"), "leisure")
-	assert_eq(CrowdPlaces.kind_of("lamppost"), "", "scenery")
-	assert_eq(CrowdPlaces.kind_of(""), "")
+	assert_eq(CrowdPlaces.kind_of("mine"), "work")
+	assert_eq(CrowdPlaces.kind_of("simple_building"), "")
 
 
 func test_scenery_is_left_out_and_the_rest_is_in_the_order_of_the_keys() -> void:
@@ -44,6 +53,7 @@ func test_the_mining_village_layout_has_homes_and_work() -> void:
 	for place: Dictionary in places:
 		kinds[place["kind"]] += 1
 	assert_gt(kinds["home"], 0, "habs to live in")
-	assert_gt(kinds["work"], 0, "a depot or a mine to work at")
+	assert_gt(kinds["work"], 1, "a depot, a garage, a mine to work at")
+	assert_gt(kinds["leisure"], 0, "a dispenser or the teleporter to gather at")
 	assert_eq(CrowdPlaces.of_scene(MINING_LAYOUT), places, "read once, the same list")
 	gut.p("mining village places: %s" % kinds)
