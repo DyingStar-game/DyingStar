@@ -23,6 +23,13 @@ var alarm_since: float = 0.0
 ## the daylight they read (Planet.daylight_through_weather_at), the same on every client.
 var dust_light: float = 1.0
 
+## The village's background crowd as the server replicates it (CrowdSnapshot.to_wire): the seed its citizens are
+## drawn from and how many there are, numbered 0..crowd_size-1. The same two values on every machine that holds
+## the village, so the server's collision bodies and the clients' drawings are the same citizens. Written only
+## when the size changes (the simulator moves it on a fixed grid, so rarely) and once after the node is made.
+var crowd_seed: String = ""
+var crowd_size: int = 0
+
 ## The group the villages are in: the admin tools find the one a player stands in (PlayerServer).
 const GROUP := &"poi_villages"
 ## How often the server forecasts the weather of its village for the alarm (s): a wall takes minutes to cross
@@ -69,6 +76,8 @@ var _alarm := VillageAlarm.new()
 var _alarm_told: bool = false
 ## SERVER: whether dust_light was told since this node was made (the same reason as _alarm_told).
 var _dust_light_told: bool = false
+## SERVER: whether the crowd was told since this node was made (the same reason as _alarm_told).
+var _crowd_told: bool = false
 ## CLIENT: the loudspeaker, made the first time the alarm sounds.
 var _siren: VillageSiren = null
 
@@ -84,6 +93,7 @@ func _ready() -> void:
 	timer.timeout.connect(server_alarm_tick)
 	add_child(timer)
 	server_alarm_tick.call_deferred()
+	server_crowd_tick.call_deferred()
 
 
 func apply_prop_data(data: Dictionary) -> void:
@@ -107,6 +117,10 @@ func apply_prop_data(data: Dictionary) -> void:
 		_show_alarm()
 	if data.has("dust_light"):
 		dust_light = float(data["dust_light"])  # 1 and 0 come back from Horizon's JSON as ints
+	if data.has(CrowdSnapshot.PROP_SEED):
+		crowd_seed = str(data[CrowdSnapshot.PROP_SEED])
+	if data.has(CrowdSnapshot.PROP_SIZE):
+		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
 
 	# A client registers the villages it receives. The server already knows them all from their data
 	# (server.gd), but one awake has a body around: registered from the node too, as the client does, its
@@ -452,6 +466,7 @@ func _show_alarm() -> void:
 func server_alarm_tick() -> void:
 	if not is_inside_tree():
 		return
+	server_crowd_tick()
 	var planet := _planet()
 	var weather := planet.current_weather_source() as ClimateWeather if planet != null else null
 	if weather == null or weather.profile == null or not weather.profile.has_atmosphere:
@@ -487,6 +502,27 @@ func _server_dust_light(light: float) -> void:
 	_dust_light_told = true
 	dust_light = light
 	s.server_prop_update({"dust_light": dust_light})
+
+
+## SERVER: replicate the crowd the simulator states for this village (VillageCrowds, read by the heartbeat) when it
+## differs from what is told, and once after the node is made. Called when a new snapshot is taken and at each alarm
+## tick (so a node woken after the last snapshot tells its own once, as the alarm does). Nothing when no snapshot is
+## held yet: a village that has none draws no crowd.
+func server_crowd_tick() -> void:
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		return  # told at the next tick, once networked
+	var snapshot: CrowdSnapshot = VillageCrowds.of(s.uuid)
+	if snapshot == null:
+		return
+	var wire := snapshot.to_wire()
+	if _crowd_told and not snapshot.differs_from_wire({ CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size }):
+		return
+	_crowd_told = true
+	crowd_seed = str(wire[CrowdSnapshot.PROP_SEED])
+	crowd_size = int(wire[CrowdSnapshot.PROP_SIZE])
+	s.server_prop_update(wire)
+	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
 
 
 ## SERVER, admin: a drill of the alarm through the normal replication: VillageAlarm.DRILL_WARNING_S of warning,

@@ -40,6 +40,7 @@ const MACHINE_BREAKDOWNS_SCRIPT := "res://server/machine_breakdowns.gd"
 const INFRA_DAMAGES_SCRIPT := "res://server/infra_damages.gd"
 const REPAIR_MISSION_SCRIPT := "res://server/repair_mission.gd"
 const INSPECTION_GROUND_SCRIPT := "res://server/inspection_ground.gd"
+const VILLAGE_CROWDS_SCRIPT := "res://server/village_crowds.gd"
 ## Planet.GROUP, spelt out for the same reason (test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
 const HTTP_CLIENT := preload("res://ui/services/http_client.gd")
@@ -51,6 +52,10 @@ const INTERVAL_S: float = 10.0
 ## and before the first, once the planets are there: sites are made once per village, rarely one waits.
 const GROUND_INTERVAL_S: float = 300.0
 const GROUND_FIRST_S: float = 45.0
+## How often the simulator is asked the crowd of the villages this server holds (s). Its figures move once a step of
+## its clock (an hour of game), and the crowd on a grid, so a minute is quick enough and a village woken meanwhile
+## waits at most that.
+const CROWD_INTERVAL_S: float = 60.0
 ## How often the simulator is told the machines loaded and asked which are broken down (s).
 const BREAKDOWN_INTERVAL_S: float = 60.0
 ## How often the simulator is told the objects damaged, repaired and gone, and asked which reports are open
@@ -161,6 +166,11 @@ func _ready() -> void:
 	breakdowns.autostart = true
 	breakdowns.timeout.connect(_sync_breakdowns)
 	add_child(breakdowns)
+	var crowds := Timer.new()
+	crowds.wait_time = CROWD_INTERVAL_S
+	crowds.autostart = true
+	crowds.timeout.connect(_sync_crowds)
+	add_child(crowds)
 	var damages := Timer.new()
 	damages.wait_time = DAMAGE_INTERVAL_S
 	damages.autostart = true
@@ -392,6 +402,19 @@ func _sync_breakdowns() -> void:
 	if broken != _broken_reported:
 		_broken_reported = broken
 		print("[Breakdown] %d machine(s) broken down" % broken)
+
+
+## Ask the simulator the crowd of the villages this server holds (VillageCrowds), and have those whose crowd
+## changed replicate it (PoiVillages.server_crowd_tick): the clients and the server then draw and collide with the
+## same citizens, and the only traffic is a village's two properties when its crowd really changed.
+func _sync_crowds() -> void:
+	if _usim_url == "" or not _is_active():
+		return
+	var changed: Array = await load(VILLAGE_CROWDS_SCRIPT).sync_tree(usim_internal, get_tree())
+	if changed.is_empty():
+		return
+	for village: Node in get_tree().get_nodes_in_group(&"poi_villages"):
+		village.server_crowd_tick()
 
 
 ## Tell the simulator the damaged objects soon (InfraDamages, services ADR 0022): once, DAMAGE_SOON_S from the

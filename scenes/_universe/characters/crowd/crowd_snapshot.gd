@@ -43,25 +43,30 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	return out
 
 
-## What a client needs, and nothing more (about 60 bytes): the seed and the size. The revision orders the snapshots
-## on the SERVER (it never goes back to an older one); a client has no use for it. Sent when the size changes
-## and to a client that comes within range of the village, never on a timer.
+## The two properties a village replicates (items_def/poi_village_def.json, channel 6: to the clients and servers
+## near it, once a second at most, and only what changed): the seed and the size. About 60 bytes. The revision
+## orders the snapshots on the SERVER (it never goes back to an older one); a client has no use for it. Sent when
+## the size changes and to whoever comes within range of the village, never on a timer of its own.
+const PROP_SEED := "crowd_seed"
+const PROP_SIZE := "crowd_size"
+
+
 func to_wire() -> Dictionary:
-	return { "seed": identity_seed, "size": size }
+	return { PROP_SEED: identity_seed, PROP_SIZE: size }
 
 
-## A client's snapshot of [param village] from what [method to_wire] sent (revision 0: it does not know it).
+## A snapshot of [param village] from the properties [method to_wire] sent (revision 0: it does not know it).
 static func from_wire(village: String, wire: Dictionary) -> CrowdSnapshot:
 	var out := CrowdSnapshot.new()
 	out.village_id = village
-	out.identity_seed = str(wire.get("seed", ""))
-	out.size = maxi(0, int(wire.get("size", 0)))
+	out.identity_seed = str(wire.get(PROP_SEED, ""))
+	out.size = maxi(0, int(wire.get(PROP_SIZE, 0)))
 	return out
 
 
-## Whether [param wire] says something a client holding this snapshot does not know yet.
+## Whether [param wire] says something a holder of this snapshot does not know yet.
 func differs_from_wire(wire: Dictionary) -> bool:
-	return str(wire.get("seed", "")) != identity_seed or int(wire.get("size", 0)) != size
+	return str(wire.get(PROP_SEED, "")) != identity_seed or int(wire.get(PROP_SIZE, 0)) != size
 
 
 ## The snapshot as a plain dictionary (all four fields), for the server's own bookkeeping, and back.

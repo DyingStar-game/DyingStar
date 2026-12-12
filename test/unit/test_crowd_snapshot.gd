@@ -46,7 +46,8 @@ func test_two_machines_with_the_same_snapshot_draw_the_same_crowd() -> void:
 func test_a_client_gets_only_the_seed_and_the_size_and_draws_the_same_crowd() -> void:
 	var server := CrowdSnapshot.from_facts(_facts(300, 7))
 	var wire := server.to_wire()
-	assert_eq(wire.keys().size(), 2, "two fields on the wire, no revision")
+	assert_eq(wire.keys().size(), 2, "two properties, no revision")
+	assert_eq(wire.keys(), [CrowdSnapshot.PROP_SEED, CrowdSnapshot.PROP_SIZE])
 	var client := CrowdSnapshot.from_wire(VILLAGE, wire)
 	assert_false(client.differs_from_wire(wire))
 	for citizen in 300:
@@ -109,3 +110,18 @@ func test_sync_reads_the_service_and_keeps_what_it_had_when_it_does_not_answer()
 	assert_eq(later, [VILLAGE])
 	assert_eq([VillageCrowds.of(VILLAGE).size, VillageCrowds.of(VILLAGE).revision], [120, 6])
 	VillageCrowds.clear()
+
+
+func test_the_village_definition_replicates_the_crowd_properties_on_both_sides() -> void:
+	# The game's definition and Horizon's copy name the same properties, or the crowd never leaves the server.
+	var def: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://items_def/poi_village_def.json"))
+	var named: Array = []
+	for channel: Dictionary in def["channels"]:
+		named.append_array(channel["properties"])
+	assert_true(named.has(CrowdSnapshot.PROP_SEED), "crowd_seed is replicated")
+	assert_true(named.has(CrowdSnapshot.PROP_SIZE), "crowd_size is replicated")
+
+
+func test_the_villages_a_server_holds_are_the_ones_it_asks_for() -> void:
+	assert_eq(VillageCrowds.uuids_of([]), [] as Array[String])
+	assert_eq(VillageCrowds.uuids_of([null, Node.new()]), [] as Array[String], "a node with no network identity is skipped")

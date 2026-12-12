@@ -42,6 +42,22 @@ static func taken(held: Variant, fresh: CrowdSnapshot) -> bool:
 	return held == null or fresh.revision > (held as CrowdSnapshot).revision
 
 
+## The uuids of the villages among [param nodes] (poi_villages): the ones this server holds, those a player is near
+## (Horizon sends a server what lies near its players). Pure.
+static func uuids_of(nodes: Array) -> Array[String]:
+	var out: Array[String] = []
+	for node: Variant in nodes:
+		var sync: PropSync = PropSync.of(node as Node) if node is Node else null
+		if sync != null and sync.uuid != "" and not out.has(sync.uuid):
+			out.append(sync.uuid)
+	return out
+
+
+## [method sync] for the villages this server holds in [param tree]: nobody near a village, no call for it.
+static func sync_tree(call: Callable, tree: SceneTree) -> Array[String]:
+	return await sync(call, uuids_of(tree.get_nodes_in_group(&"poi_villages")))
+
+
 ## Forget everything (a test, or a server that loads another planet).
 static func clear() -> void:
 	_known.clear()
