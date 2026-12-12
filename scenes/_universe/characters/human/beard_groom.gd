@@ -16,6 +16,20 @@ const CAPACITY: int = 16
 const ZONE_THICKNESS: Array[float] = [1.25, 0.8, 0.55, 0.55]
 ## Levels of detail of the hairs (error in m, share kept): groom.CARD_LODS.
 const LODS: Array = [0.004, 0.5, 0.010, 0.25, 0.025, 0.125]
+## The ear on the neutral head (m): above the lobe's bottom and behind the tragus' front, what stands out of the
+## cheek or does not face sideways, and the skin in the ear's hollow (higher and further back). The cheeks' zone
+## runs back under it (the jaw's angle): a stubble dotted the lobe, the tragus and the hollow.
+const EAR_ABOVE: float = 1.574
+const EAR_BEHIND: float = -0.012
+const EAR_OUT: float = 0.0685
+const EAR_FACING: float = 0.7
+const EAR_HOLLOW_ABOVE: float = 1.583
+const EAR_HOLLOW_BEHIND: float = -0.02
+## Above this height (m, neutral head: the upper half of the lip's skin), the moustache is whole from this much
+## of its zone (0..1). The zone fades in over 6 mm under the nose: a stubble began 4 mm under it, at a straight
+## line across bare skin, where a moustache grows from the nostrils' sill.
+const MOUSTACHE_TOP: float = 1.5795
+const MOUSTACHE_TOP_FULL: float = 0.3
 
 static var _cache: Dictionary = {}  # beard key -> Array[HumanAssetData]
 static var _order: Array[String] = []
@@ -60,11 +74,16 @@ func grow(cut: BeardCut) -> Array[HumanAssetData]:
 	density.resize(_head.beard_vertex.size())
 	under_nose.resize(density.size())
 	for v in density.size():
+		var p: Vector3 = _head.beard_position[v]
+		if _on_ear(p, _head.beard_normal[v]):
+			continue
 		var d: float = 0.0
 		for z in BeardCut.ZONES.size():
-			d = maxf(d, _head.beard_zones[v * 4 + z] * cut.coverage(z) * ZONE_THICKNESS[z])
+			var zone: float = _head.beard_zones[v * 4 + z]
+			if z == 0 and p.y > MOUSTACHE_TOP:
+				zone = minf(zone / MOUSTACHE_TOP_FULL, 1.0)
+			d = maxf(d, zone * cut.coverage(z) * ZONE_THICKNESS[z])
 		# The sides of the mouth (in the chin's zone, beside the lips) join the moustache to the chin.
-		var p: Vector3 = _head.beard_position[v]
 		var mouth_side: float = smoothstep(0.018, 0.026, absf(p.x)) * smoothstep(0.048, 0.036, absf(p.x))
 		if mouth_side > 0.0 and _head.beard_zones[v * 4 + 1] > 0.0:
 			d = minf(d, lerpf(0.0, 1.0, cut.connect) + (1.0 - mouth_side))
@@ -79,6 +98,42 @@ func grow(cut: BeardCut) -> Array[HumanAssetData]:
 		if hairs != null:
 			out.append(hairs)
 	return out
+
+
+static func _on_ear(p: Vector3, normal: Vector3) -> bool:
+	if p.y < EAR_ABOVE or p.z > EAR_BEHIND:
+		return false
+	return absf(p.x) > EAR_OUT or absf(normal.x) < EAR_FACING or (p.y > EAR_HOLLOW_ABOVE and p.z < EAR_HOLLOW_BEHIND)
+
+
+## The skin's own bones and weights at beard vertices [param at] (positions in HairHead.beard_vertex), blended by
+## [param share]: [4 bones, 4 weights]. Under the jaw and down the neck the skin follows the neck's bones too: a
+## beard hung on the head alone parted from it there as soon as the head turned -- bare patches with torn edges
+## from the ear down, where the skin came through the beard's shade.
+func _skin_weights(at: PackedInt32Array, share: PackedFloat32Array) -> Array:
+	var bank: HumanBank = HumanMorph.shared().bank
+	var sum: Dictionary = {}  # bone -> weight
+	for i in at.size():
+		var compact: int = _head.beard_vertex[at[i]]
+		for k in 4:
+			var w: float = bank.skin_weights[compact * 4 + k] * share[i]
+			if w > 0.0:
+				var bone: int = bank.skin_bones[compact * 4 + k]
+				sum[bone] = float(sum.get(bone, 0.0)) + w
+	var bones: Array = sum.keys()
+	bones.sort_custom(func(a: int, b: int) -> bool: return float(sum[a]) > float(sum[b]) or (sum[a] == sum[b] and a < b))
+	bones.resize(mini(bones.size(), 4))
+	var total: float = 0.0
+	for bone: int in bones:
+		total += float(sum[bone])
+	var out_bones := PackedByteArray([0, 0, 0, 0])
+	var out_weights := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+	if total <= 0.0:
+		return [PackedByteArray([_head.head_bone, 0, 0, 0]), PackedFloat32Array([1.0, 0.0, 0.0, 0.0])]
+	for k in bones.size():
+		out_bones[k] = bones[k]
+		out_weights[k] = float(sum[bones[k]]) / total
+	return [out_bones, out_weights]
 
 
 ## The face's triangles where the beard grows, lifted off the skin. [param shade]: the skin seen through the
@@ -102,6 +157,9 @@ func _shell(cut: BeardCut, density: PackedFloat32Array, shade: bool) -> HumanAss
 	asset.albedo = load("res://assets/_universe/characters/human/hair/hair_shell.png")
 	asset.scale_pairs = PackedInt32Array([-1, -1, -1, -1, -1, -1])
 	asset.scale_ref = PackedFloat32Array([1.0, 1.0, 1.0])
+	var skin: Array = []  # per beard vertex: [bones, weights]
+	for v in _head.beard_vertex.size():
+		skin.append(_skin_weights(PackedInt32Array([v]), PackedFloat32Array([1.0])))
 	var tris := PackedInt32Array()
 	for t in _head.beard_shell_index.size() / 3:
 		var any: bool = false
@@ -122,8 +180,8 @@ func _shell(cut: BeardCut, density: PackedFloat32Array, shade: bool) -> HumanAss
 			asset.vertex.append(layer * render + r)
 			asset.uv.append(_head.beard_shell_uv[r])
 			asset.tangent.append_array(_head.beard_shell_tangent.slice(r * 4, r * 4 + 4))
-			asset.bones.append_array([_head.head_bone, 0, 0, 0])
-			asset.bone_weights.append_array([1.0, 0.0, 0.0, 0.0])
+			asset.bones.append_array(skin[v][0])
+			asset.bone_weights.append_array(skin[v][1])
 			asset.color.append(Color(over, _rng.randf(), t, density[v] * cover))
 	for layer in heights.size():
 		for k in tris.size():
@@ -214,6 +272,8 @@ func _skinned(cut: BeardCut, strands: Array[PackedVector3Array], roots: Array, n
 		var compact := PackedInt32Array([_head.beard_vertex[r[0]], _head.beard_vertex[r[1]], _head.beard_vertex[r[2]]])
 		var bary: Vector3 = r[3]
 		var root_point: Vector3 = strands[s][0]
+		# A hair is stiff: all of it follows the bones of the skin at its root.
+		var skin: Array = _skin_weights(PackedInt32Array([r[0], r[1], r[2]]), PackedFloat32Array([bary.x, bary.y, bary.z]))
 		for child in CHILDREN:
 			var shift: Vector3 = Vector3.ZERO if child == 0 else Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()) * 0.0012
 			var g: float = _rng.randf()
@@ -235,8 +295,8 @@ func _skinned(cut: BeardCut, strands: Array[PackedVector3Array], roots: Array, n
 					asset.uv.append(Vector2(side, float(k) / (n - 1)))
 					asset.tangent.append_array([along.x, along.y, along.z, 1.0])
 					asset.normal_fixed.append(r[4])
-					asset.bones.append_array([_head.head_bone, 0, 0, 0])
-					asset.bone_weights.append_array([1.0, 0.0, 0.0, 0.0])
+					asset.bones.append_array(skin[0])
+					asset.bone_weights.append_array(skin[1])
 					asset.color.append(Color(clampf(arc / (hair * 1.15), 0.0, 1.0), g, r[6], r[5]))
 			var block := PackedInt32Array()
 			for k in n - 1:
