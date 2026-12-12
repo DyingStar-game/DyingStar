@@ -224,6 +224,30 @@ func test_random_heads_wear_a_fringe_or_none() -> void:
 		assert_true(f == 0.0 or f >= CharacterAppearance.FRINGE_PARTIAL.x - 0.01, "no fringe, or one that shows (%f)" % f)
 
 
+func test_random_heads_wear_no_loose_crest() -> void:
+	# The statistics' crest is the label of a few bun renders (in every family it comes as often as the bun). Drawn
+	# apart from the tie, it gave random heads a long mohawk worn loose: hair standing a hand high all round.
+	var heads: int = 0
+	var crests: int = 0
+	var loose: int = 0
+	var partings: Dictionary = {}
+	for seed_value in 1500:
+		var a: CharacterAppearance = CharacterAppearance.random(seed_value)
+		if a.hair == 0:
+			continue
+		heads += 1
+		if a.cut.tie == HairCut.Tie.LOOSE:
+			partings[a.cut.part] = int(partings.get(a.cut.part, 0)) + 1
+		if a.cut.part == HairCut.Part.CREST:
+			crests += 1
+			loose += 1 if a.cut.tie == HairCut.Tie.LOOSE else 0
+	gut.p("crests: %d of %d heads, %d of them loose; loose heads by parting %s" % [crests, heads, loose, partings])
+	assert_eq(loose, 0, "no random head wears a crest loose")
+	assert_gt(crests, 0, "a tied head keeps the parting drawn for it")
+	for part: int in [HairCut.Part.CROWN, HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT, HairCut.Part.BACK, HairCut.Part.UP]:
+		assert_gt(int(partings.get(part, 0)), 20, "loose heads still wear parting %d" % part)
+
+
 func test_a_look_of_the_first_body_is_refused() -> void:
 	# Version 1 described the MakeHuman body: its sliders mean nothing on this one.
 	var old := PackedByteArray()

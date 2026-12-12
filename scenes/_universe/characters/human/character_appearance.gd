@@ -147,7 +147,7 @@ const FIRST_HAIR_FIELDS: int = 8
 ## a short fringe, a third of them hair down to the brows (hair_measure.py: a bare forehead under 0.3 eye distances
 ## on the midline) where 15 % of FFHQ's women have, and 11 % a fringe that leaves more of the forehead bare (men:
 ## 4 % and 9 %). A head whose hair is tied or combed back shows no fringe and gets none.
-const FRINGE_CHANCE := Vector2(2.7, 1.8)
+const FRINGE_CHANCE := Vector2(2.2, 1.8)
 ## Of the fringes worn, the share that come down to the brows (a man's, a woman's), and the HairCut.fringe of those
 ## and of the shorter ones (lowest, highest).
 const FRINGE_FULL_SHARE := Vector2(0.3, 0.6)
@@ -688,7 +688,22 @@ static func random(seed_value: int) -> CharacterAppearance:
 	if not worn.is_empty():
 		while band < worn["age_bands"].size() - 1 and a.years() >= float(worn["age_bands"][band][1]):
 			band += 1
-		_draw_cut(a, worn["hair"]["female" if female else "male"][band], u, bell, main, seed_value)
+		var by_age: Array = worn["hair"]["female" if female else "male"]
+		if not (by_age[band] as Array).is_empty():
+			_draw_cut(a, by_age[band], u, bell, main, seed_value)
+		else:
+			# Too few photos of this sex at this age to tell families (women over 60): those of the nearest age that
+			# has some. They wore any of the catalogue's cuts -- an afro, a crest. From numbers of their own: from the
+			# look's, every draw after them would shift and these people would change faces.
+			var near: int = band
+			while near > 0 and (by_age[near] as Array).is_empty():
+				near -= 1
+			var aged := RandomNumberGenerator.new()
+			aged.seed = hash([seed_value, "hair_of_nearest_age"])
+			var aged_u := func() -> float: return float(aged.randi() & 0xFFFFFF) / 16777216.0
+			var aged_bell := func(lo: float, hi: float) -> float:
+				return lo + (hi - lo) * (aged_u.call() + aged_u.call() + aged_u.call()) / 3.0
+			_draw_cut(a, by_age[near], aged_u, aged_bell, main, seed_value)
 	a.eyebrows = rng.randi() % maxi(choice_count("eyebrows"), 1)
 	a.eyelashes = rng.randi() % maxi(choice_count("eyelashes"), 1)
 	a.beard = 1 + rng.randi() % maxi(choice_count("beard") - 1, 1) if not female and u.call() < 0.4 else 0
@@ -951,6 +966,12 @@ static func _draw_cut(a: CharacterAppearance, families: Array, u: Callable, bell
 	cut.flyaways = late.randf() * 0.5 if late.randf() < 0.5 else 0.0
 	# A fringe or none (FRINGE_CHANCE), drawn last from those numbers: the family's fringe is a mean over both.
 	var fringe_rolls: Array = [late.randf(), late.randf(), late.randf()]
+	# A crest goes with a tie: the statistics' crest is the label of a few bun renders (in every family it comes as
+	# often as the bun), and no photo matched a crest worn loose. Drawn apart from the tie, one random head in
+	# fourteen wore a long mohawk, hair standing a hand high all round. Worn loose, another of the family's partings.
+	var part_roll: float = late.randf()
+	if cut.part == HairCut.Part.CREST and cut.tie == HairCut.Tie.LOOSE:
+		cut.part = _pick_other_index(family["part"], HairCut.Part.CREST, part_roll, HairCut.Part.BACK)
 	var woman: float = 1.0 if a.is_female() else 0.0
 	var shows: bool = cut.tie == HairCut.Tie.LOOSE and cut.part < HairCut.Part.BACK
 	if not shows or fringe_rolls[0] >= cut.fringe * lerpf(FRINGE_CHANCE.x, FRINGE_CHANCE.y, woman):
@@ -1006,6 +1027,20 @@ static func _pick_index(weights: Array, roll: float) -> int:
 		if roll <= 0.0:
 			return i
 	return weights.size() - 1
+
+
+## An index drawn by [param weights] with [param skipped] left out ([param roll] in 0..1); [param fallback] when
+## the others weigh nothing.
+static func _pick_other_index(weights: Array, skipped: int, roll: float, fallback: int) -> int:
+	var others: Array = weights.duplicate()
+	others[skipped] = 0.0
+	var total: float = 0.0
+	for w: float in others:
+		total += w
+	if total <= 0.0:
+		return fallback
+	var index: int = _pick_index(others, roll * total)
+	return fallback if index == skipped else index
 
 
 ## The position of one of [param ids] in a kind's list, drawn at random; [param fallback] if none is there.
