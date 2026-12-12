@@ -84,7 +84,8 @@ func set_enabled(on: bool) -> void:
 	if otel_manager == null or on == is_enabled():
 		return
 	if on:
-		if not otel_manager.GDS_Enable(machine_attributes()):
+		# Both arguments, always: a C# method's default values do not exist for GDScript, which must give them all.
+		if not otel_manager.GDS_Enable(machine_attributes(), true):
 			return
 		refresh_player()
 		# The logger hands every printed line to the bridge: a bounded, non-blocking queue write.
