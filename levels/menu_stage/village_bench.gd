@@ -13,6 +13,9 @@ extends Node
 ## `--bench-hide=shell,lights,...` takes a family out of the village before each window (HIDE), so a run
 ## with it against one without says what that family costs. `--bench-set=wind_dust:0,ssil:0` turns
 ## graphics options for the run only (RenderSettings.set_transient: nothing is saved).
+##
+## `--bench-faces=<looks.json>` takes pictures of characters instead of measuring (FACE_SPOTS, FACE_SHOTS): faces
+## under the game's own sun, sky and lamps, where the creator shows them in a studio.
 
 const ARG := "--village-bench"
 const HIDE_ARG := "--bench-hide="
@@ -30,6 +33,12 @@ const PERF_ARG := "--bench-perf"
 const VIEWS_ARG := "--bench-views"
 ## Bounce light inside the furnished places: a VoxelGI baked for each building of PLACES (InteriorGi).
 const VOXELGI_ARG := "--bench-voxelgi"
+## Pictures of faces where the game shows them, then quit: a JSON of name -> encoded look (the looks.json that
+## tools/character/face_survey/photo_pairs.tscn writes), each stood at every spot of FACE_SPOTS and taken from every
+## shot of FACE_SHOTS, in user://benchmarks/faces/<spot>_<name>_<shot>.png.
+const FACES_ARG := "--bench-faces="
+## Only these spots of FACE_SPOTS (--bench-face-spots=sun,hall): a second look at one light.
+const FACE_SPOTS_ARG := "--bench-face-spots="
 ## By path, not by class name: a class added without a re-import is not known by its name yet.
 const InteriorGiScript := preload("res://scenes/common/interior_gi.gd")
 ## Name -> [eye, look], in the village's frame: over the roofs of tarsis_4-1001, its home 0-0-0's ceiling,
@@ -84,6 +93,41 @@ const PLACES := {
 	"hall": ["CivilAdmin", Vector3(0.0, 1.7, -4.0), Vector3(0.0, 2.5, 10.6)],
 	"garage": ["Garage", Vector3(-7.5, 1.7, -14.0), Vector3(-10.8, 1.2, -31.0)],
 }
+
+## Where a face is looked at: [name, the sun's height (degrees), building whose frame the points are in ("" = ANCHOR),
+## where the feet stand, what the face is turned to, the viewer's head torch lit, a wall between the sun and the
+## face]. Out of doors the face is turned to the sun's bearing plus these degrees (40: the sun on three quarters of
+## the face, 90: from the side, 180: behind, the face lit by the sky alone); indoors, to a point.
+const FACE_SPOTS := [
+	["sun", 35.0, "", Vector3(-4.0, 0.0, -32.0), 40.0, false, false],
+	["sun_side", 35.0, "", Vector3(-4.0, 0.0, -32.0), 90.0, false, false],
+	["backlit", 35.0, "", Vector3(-4.0, 0.0, -32.0), 180.0, false, false],
+	["shade", 35.0, "", Vector3(-4.0, 0.0, -32.0), 40.0, false, true],
+	["garage", 35.0, "Garage", Vector3(-9.0, 0.0, -22.0), Vector3(-7.5, 0.0, -14.0), false, false],
+	["hall", 35.0, "CivilAdmin", Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, -4.0), false, false],
+	["low_sun", 7.0, "", Vector3(-4.0, 0.0, -32.0), 40.0, false, false],
+	["night_hall", -25.0, "CivilAdmin", Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, -4.0), false, false],
+	["night_torch", -25.0, "", Vector3(-4.0, 0.0, -32.0), 40.0, true, false],
+]
+## The wall that shades a spot: how far from the feet towards the sun it stands, and its size (m).
+const FACE_WALL_AT_M := 3.0
+const FACE_WALL_SIZE := Vector3(6.0, 7.0, 0.2)
+## How it is looked at: [name, distance (m), degrees to the side of the face, the camera's field of view (degrees;
+## 0 = the player's)]. "talk" is what a player sees of someone they speak to; the narrow fields are that picture
+## enlarged (the light and the level of detail of 1.2 m, a face large enough to judge).
+const FACE_SHOTS := [
+	["body", 3.0, 0.0, 0.0],
+	["talk", 1.2, 0.0, 0.0],
+	["front", 1.2, 0.0, 20.0],
+	["side", 1.2, 35.0, 20.0],
+]
+## Seconds a look is given to bake its live head and grow its hair before the first picture, and a pose to settle
+## (the screen effects that gather several frames).
+const FACE_BAKE_S := 3.0
+const FACE_POSE_S := 0.4
+## The puppet of the player's scene, and the outfit everyone wears when their look names none (as photo_pairs).
+const PUPPET := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
+const FACE_OUTFIT := 1
 
 ## The report's columns: one window a line.
 const ROW_HEAD := "%-14s %7s %7s %7s %7s %7s %7s %7s %5s %7s %7s %7s %7s %6s %7s %9s %6s %6s %5s"
@@ -184,6 +228,10 @@ func _run() -> void:
 		await _views()
 		get_tree().quit()
 		return
+	if not _arg_list(FACES_ARG).is_empty():
+		await _faces(_arg_list(FACES_ARG)[0])
+		get_tree().quit()
+		return
 	var quick: bool = not _arg_list(QUICK_ARG).is_empty() or QUICK_ARG in OS.get_cmdline_user_args()
 	var sun: PackedStringArray = _arg_list(SUN_ARG)
 	for light: Array in (LIGHTS.slice(0, 1) if quick else LIGHTS):
@@ -213,13 +261,110 @@ func _views() -> void:
 ## The frame on screen, saved as user://benchmarks/shots/<file_name>.png with the colours the player
 ## sees: through ScreenReadback, as F7 does, since the window holds LINEAR colour (hdr_2d) and a raw
 ## read of it comes out far darker than the screen.
-func _save_shot(file_name: String) -> void:
+func _save_shot(file_name: String, folder: String = "shots") -> void:
 	if _readback == null:
 		_readback = ScreenReadback.new()
 		add_child(_readback)
-	DirAccess.make_dir_recursive_absolute("user://benchmarks/shots")
+	DirAccess.make_dir_recursive_absolute("user://benchmarks/%s" % folder)
 	var image: Image = await _readback.capture(get_viewport())
-	image.save_png("user://benchmarks/shots/%s.png" % file_name)
+	image.save_png("user://benchmarks/%s/%s.png" % [folder, file_name])
+
+
+## Pictures of the looks of [param looks_path] at each spot of FACE_SPOTS, in user://benchmarks/faces.
+func _faces(looks_path: String) -> void:
+	var stored: Variant = JSON.parse_string(FileAccess.get_file_as_string(looks_path))
+	if not stored is Dictionary or (stored as Dictionary).is_empty():
+		push_error("[VillageBench] no look in %s" % looks_path)
+		return
+	var only: PackedStringArray = _arg_list(FACE_SPOTS_ARG)
+	var figure := (load(PUPPET) as PackedScene).instantiate() as Node3D
+	_village.add_child(figure)
+	var looks := figure.get_node(^"HumanAppearance") as HumanAppearance
+	looks.face_life = true
+	# A face that holds still for its picture: eyes straight ahead, no blink after the first.
+	var life := figure.get_node(^"FaceLife") as FaceLife
+	life.blink_min_s = 1e6
+	life.blink_max_s = 1e6
+	life.gaze_wander_deg = 0.0
+	life.has_gaze_point = true
+	var clip := figure.get_node(^"AnimationPlayer") as AnimationPlayer
+	clip.play(&"Idle")
+	clip.seek(0.0, true)
+	clip.pause()
+	# The player's head torch (player.tscn's Torch), worn by who looks: what lights a face met at night.
+	var torch := SpotLight3D.new()
+	torch.light_energy = 2.0
+	torch.shadow_enabled = true
+	torch.spot_range = 25.0
+	torch.spot_angle = 41.4
+	torch.visible = false
+	_rig.camera.add_child(torch)
+	# A building's shade without looking for a building where the sun is: a wall of its own.
+	var wall := MeshInstance3D.new()
+	wall.mesh = BoxMesh.new()
+	(wall.mesh as BoxMesh).size = FACE_WALL_SIZE
+	wall.visible = false
+	_village.add_child(wall)
+	var levelled: bool = false
+	var sun_at: float = INF
+	for spot: Array in FACE_SPOTS:
+		if not only.is_empty() and not spot[0] in only:
+			continue
+		var building := _village.get_node_or_null(spot[2] if spot[2] != "" else ANCHOR) as Node3D
+		if building == null:
+			push_warning("[VillageBench] no %s in the village: spot %s skipped" % [spot[2], spot[0]])
+			continue
+		if float(spot[1]) != sun_at:
+			sun_at = float(spot[1])
+			StageClock.set_sun_elevation(_planet, _village.position, sun_at)
+			await _wait(SHOT_SETTLE_S)  # the sun's light follows its star over a few frames: read below
+		torch.visible = bool(spot[5])
+		var in_world: Transform3D = _village.global_transform * building.transform
+		var feet: Vector3 = in_world * (spot[3] as Vector3)
+		var up: Vector3 = (feet - _planet.global_position).normalized()
+		var facing: Vector3
+		if spot[4] is Vector3:
+			facing = (in_world * (spot[4] as Vector3) - feet).slide(up).normalized()
+		else:
+			# A directional light shines along its -Z: the sun is on its +Z side.
+			var to_sun: Vector3 = (_rig.get_node("PlayerSunLight") as Node3D).global_basis.z.slide(up).normalized()
+			facing = to_sun.rotated(up, deg_to_rad(float(spot[4])))
+			wall.global_transform = Transform3D(Basis(up.cross(to_sun), up, to_sun),
+					feet + to_sun * FACE_WALL_AT_M + up * FACE_WALL_SIZE.y * 0.5)
+		wall.visible = bool(spot[6])
+		# The puppet faces its +Z.
+		figure.global_transform = Transform3D(Basis(up.cross(facing), up, facing), feet)
+		# The camera where the pictures will be taken from while the place furnishes and the sky settles.
+		_rig.frame(_planet.to_local(feet + up * 1.6 + facing * 1.2), _planet.to_local(feet + up * 1.6))
+		await _wait(SHOT_SETTLE_S)
+		for look_name: String in stored:
+			var look: CharacterAppearance = CharacterAppearance.decode(String(stored[look_name]))
+			if look.garments.is_empty():
+				look.garments = CharacterAppearance.outfit_garments(FACE_OUTFIT).map(func(i: int) -> Array: return [i, 0])
+			looks.set_appearance(look)
+			await _wait(FACE_BAKE_S)
+			if not looks.is_live():
+				push_warning("[VillageBench] %s at %s: the live head is not baked yet" % [look_name, spot[0]])
+			var skeleton: Skeleton3D = looks.skeleton()
+			if not levelled:
+				# The idle clip bows the head (in the game the player's camera aims it): level, as someone spoken to.
+				skeleton.add_child(CreatorPreview.LevelHead.new())
+				levelled = true
+				await get_tree().process_frame
+			var aim: Vector3 = (skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("Head")).origin
+					+ up * CreatorPreview.FACE_AIM_ABOVE_HEAD)
+			life.gaze_point = aim + facing * 50.0
+			for shot: Array in FACE_SHOTS:
+				var from: Vector3 = aim + facing.rotated(up, deg_to_rad(float(shot[2]))) * float(shot[1])
+				_rig.camera.fov = float(shot[3]) if float(shot[3]) > 0.0 else SettingsManager.get_fov()
+				_rig.frame(_planet.to_local(from), _planet.to_local(aim))
+				await _wait(FACE_POSE_S)
+				await _save_shot("%s_%s_%s" % [spot[0], look_name, shot[0]], "faces")
+		print("[VillageBench] faces: %s done" % spot[0])
+	_rig.camera.fov = SettingsManager.get_fov()
+	torch.queue_free()
+	wall.queue_free()
+	figure.queue_free()
 
 
 ## A turn on the spot in the street between the rows.

@@ -8,7 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun|soft|day] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--light=creator|sun|soft|day] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
@@ -67,6 +67,8 @@ func _ready() -> void:
 	_preview._viewport.size = Vector2i(size, size)
 	_preview._viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	_relight(String(args.get("light", "creator")))
+	if args.has("linear"):
+		_measured()
 	await get_tree().process_frame
 	var looks: Dictionary = {}
 	if args.has("looks"):
@@ -232,6 +234,17 @@ func _fit(list: String) -> Dictionary:
 			continue
 		looks[cols[0].get_file().get_basename()] = made["look"]
 	return looks
+
+
+## Pictures to measure, not to look at: no tone curve nor colour adjustment, so that a pixel is proportional to the
+## light it sends back (a quarter of it, for the sun not to clip). Under --light=soft, a pixel over the ambient light
+## is the share of that light a surface returns: what tells a material that answers the sky and a lamp differently.
+func _measured() -> void:
+	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
+	world.environment.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	world.environment.tonemap_exposure = 0.25
+	world.environment.adjustment_enabled = false
+	world.environment.glow_enabled = false
 
 
 ## Other lights than the creator's studio, to judge the skin as the game shows it: "sun" a hard sun from the side

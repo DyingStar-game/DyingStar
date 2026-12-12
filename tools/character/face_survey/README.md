@@ -195,6 +195,18 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest
    features of `HumanMacros` (lids, mouth corners, brows) were measured.
 2. `photo_pairs_sheet.py photos.tsv DIR SHEETS`: photo | front | three-quarter, one image per photo.
+3. The same faces where the game shows them: `godot --path . -- --village-bench --bench-faces=DIR/looks.json`
+   (`levels/menu_stage/village_bench.gd`; needs the tile service, ~2 min before the first picture). Each look of
+   `looks.json` stands in the mining village under the player's own sky -- sun on the face, from the side, behind,
+   a wall's shade, the garage, the town hall by day and by night, a low sun, the viewer's torch at night
+   (`FACE_SPOTS`) -- and is taken at 3 m, at talking distance and enlarged (`FACE_SHOTS`), in
+   `user://benchmarks/faces/<spot>_<name>_<shot>.png`. `--bench-face-spots=sun,shade` for some spots only. Out
+   of direct light the game shows a face at some 7 % of its sunlit level (2026-12-12), and that dark is the
+   game's own, not a fault to light away: judge there that a face stays itself, not that it stays bright.
+4. Before blaming a material for what a picture shows in the dark, measure without the tone curve:
+   `photo_pairs.tscn ... --light=soft --linear` then `--light=sun --linear` (pixels proportional to the light).
+   The game's curve (AgX) deepens and saturates what is dim and pales what is bright: through it, fair hair
+   in the shade read 20 times darker than in the sun against the skin beside it; measured, 1.5 times.
 
 The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
 `bake_face_ao.py`, the latter run by Blender).
