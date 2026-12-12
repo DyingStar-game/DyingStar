@@ -47,8 +47,11 @@ const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.8}
 ## man's brow has the height and the darkness of the band a photo shows (tools/character/face_survey/
 ## brow_measure.py: FFHQ men 0.11 of the distance between the pupils high at mid-brow, ours 0.09 against 0.076
 ## at 0.12 mm; a woman's is FEMALE_WIDTH_BY_KIND). An eyelash ~0.15 mm at its root, tapering: drawn thinner, the
-## lashes made no dark line along the lid where a photo has one.
-const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0006, "eyebrows": 0.00017, "eyelashes": 0.00018}
+## lashes made no dark line along the lid where a photo has one. A beard's hair is the thickest of the body, ~0.15
+## mm, and a beard has far more of them than BeardGroom grows: at 0.4 mm they still fill it (the skin's shade under
+## them carries its darkness: PhotoBeard's measures do not move from 0.6 mm), where at 0.6 mm they read as the
+## bristles of a brush up close.
+const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0004, "eyebrows": 0.00017, "eyelashes": 0.00018}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
 const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}

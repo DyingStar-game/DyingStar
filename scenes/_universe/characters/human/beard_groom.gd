@@ -30,6 +30,22 @@ const EAR_HOLLOW_BEHIND: float = -0.02
 ## line across bare skin, where a moustache grows from the nostrils' sill.
 const MOUSTACHE_TOP: float = 1.5795
 const MOUSTACHE_TOP_FULL: float = 0.3
+## Which way a moustache is combed on the face's right (x outwards, y up, z forwards), and how far (m) over its own
+## clearance a hair of it may stand off the skin: down and out along the lip, lying on the face round the mouth's
+## corners. Combed more sideways and left free, its ends stood out in the air past the corners, like whiskers.
+const MOUSTACHE_COMB := Vector3(1.0, -0.85, 0.05)
+const MOUSTACHE_LIFT: float = 0.0015
+## A moustache is trimmed along the lip: over the mouth (this far each side of the face's middle, m) the hairs
+## rooted above the lip end at its edge, this much (m) over it at most. Grown their whole length, they lay across
+## the lips like straw. The edge is the lowest skin of the moustache's zone (from LIP_ZONE of it, 0..1; under it,
+## down to LIP_FRINGE, is the lip's rim, where none grows), read every LIP_BIN (m) from the middle; a hair cut
+## shorter than HAIR_MIN (m) is left to the shade under the beard.
+const MOUTH_HALF: float = 0.027
+const LIP_OVERHANG: float = 0.001
+const LIP_ZONE: float = 0.5
+const LIP_FRINGE: float = 0.05
+const LIP_BIN: float = 0.003
+const HAIR_MIN: float = 0.0015
 
 static var _cache: Dictionary = {}  # beard key -> Array[HumanAssetData]
 static var _order: Array[String] = []
@@ -210,6 +226,7 @@ func _hairs(cut: BeardCut, density: PackedFloat32Array, under_nose: PackedFloat3
 	var count: int = roundi(GUIDES * total / full * 1.6 * lerpf(0.5, 1.5, cut.density))
 	var seg: int = clampi(3 + int(hair / 0.025), 3, 8)
 	var n: int = seg + 1
+	var lip: PackedFloat32Array = _lip_line()
 	var strands: Array[PackedVector3Array] = []
 	var roots: Array = []  # [i0, i1, i2, bary, normal, root density, layer]
 	for _s in count:
@@ -223,15 +240,22 @@ func _hairs(cut: BeardCut, density: PackedFloat32Array, under_nose: PackedFloat3
 		var root: Vector3 = _head.beard_position[i0] * bary.x + _head.beard_position[i1] * bary.y + _head.beard_position[i2] * bary.z
 		var normal: Vector3 = (_head.beard_normal[i0] * bary.x + _head.beard_normal[i1] * bary.y + _head.beard_normal[i2] * bary.z).normalized()
 		var root_density: float = density[i0] * bary.x + density[i1] * bary.y + density[i2] * bary.z
-		var nose: bool = under_nose[i0] * bary.x + under_nose[i1] * bary.y + under_nose[i2] * bary.z > 0.5
+		var nose_share: float = under_nose[i0] * bary.x + under_nose[i1] * bary.y + under_nose[i2] * bary.z
+		var nose: bool = nose_share > 0.5
 		var side: float = 1.0 if root.x >= 0.0 else -1.0
-		var comb: Vector3 = (Vector3(side * 1.3, -0.55, 0.05) if nose else Vector3(side * 0.25, -1.0, 0.1)).normalized()
+		var comb: Vector3 = (MOUSTACHE_COMB * Vector3(side, 1.0, 1.0) if nose else Vector3(side * 0.25, -1.0, 0.1)).normalized()
 		var length: float = hair * (0.75 if nose else 1.0) * _rng.randf_range(0.65, 1.1)
 		var layer: float = _rng.randf()
 		var clear: float = 0.0008 + 0.0035 * layer
 		var direction: Vector3 = (normal * 0.4 + comb * 0.6).normalized()
 		var point: Vector3 = root
 		var strand := PackedVector3Array([root])
+		# How far above the lip's edge the hair is: rooted over the mouth, whatever its zone (those under the
+		# nostrils and beside the nose are combed straight down), it ends where that reaches 0. One rooted on
+		# the lip's very rim (the last of the moustache's zone) does not grow.
+		var above: float = _above_lip(lip, root)
+		var trimmed: bool = absf(root.x) < MOUTH_HALF and (above > 0.0 or nose_share > LIP_FRINGE)
+		var cut_short: bool = trimmed and above <= 0.0
 		for k in seg:
 			var t_along: float = float(k + 1) / seg
 			# A long beard hangs; its bottom gathers to a point, or stays square.
@@ -243,16 +267,79 @@ func _hairs(cut: BeardCut, density: PackedFloat32Array, under_nose: PackedFloat3
 				gather = Vector3(0.0, -0.6, 0.0) * hang
 			var want: Vector3 = direction * 0.6 + comb * 0.45 + Vector3.DOWN * hang + gather \
 					+ Vector3(_rng.randfn(), _rng.randfn(), _rng.randfn()) * 0.14
+			if cut_short:
+				continue  # the random draws above still made: the other hairs keep their place
 			var previous: Vector3 = point
 			point += want.normalized() * length / seg
 			var s: Array = _head.surface(point)
 			if float(s[0]) < clear:
 				point += (s[1] as Vector3) * (clear - float(s[0]))
+			elif nose and float(s[0]) > clear + MOUSTACHE_LIFT:
+				point -= (s[1] as Vector3) * (float(s[0]) - clear - MOUSTACHE_LIFT)
+			if trimmed:
+				var now: float = _above_lip(lip, point)
+				if now <= 0.0:
+					point = previous.lerp(point, above / (above - now))
+					cut_short = true
+				above = now
 			direction = (point - previous).normalized()
 			strand.append(point)
+		if cut_short:
+			strand = _resampled(strand, n)
+			if strand.is_empty():
+				continue
 		strands.append(strand)
 		roots.append([i0, i1, i2, bary, normal, root_density, layer])
 	return _skinned(cut, strands, roots, n, hair)
+
+
+## The height of the upper lip's edge (m, neutral head) every LIP_BIN from the face's middle outwards: the lowest
+## skin of the moustache's zone there.
+func _lip_line() -> PackedFloat32Array:
+	var line := PackedFloat32Array()
+	line.resize(ceili(MOUTH_HALF / LIP_BIN) + 1)
+	line.fill(INF)
+	for v in _head.beard_vertex.size():
+		var p: Vector3 = _head.beard_position[v]
+		var bin: int = int(absf(p.x) / LIP_BIN)
+		if bin < line.size() and _head.beard_zones[v * 4] >= LIP_ZONE:
+			line[bin] = minf(line[bin], p.y)
+	# A bin with no vertex of its own takes its inner neighbour's.
+	for bin in range(1, line.size()):
+		if line[bin] == INF:
+			line[bin] = line[bin - 1]
+	return line
+
+
+## How far (m) [param p] is above where a moustache's hair ends over the mouth (the lip's edge less
+## LIP_OVERHANG); past the mouth's corners a hair goes on down, whatever its height.
+func _above_lip(line: PackedFloat32Array, p: Vector3) -> float:
+	var x: float = absf(p.x)
+	if x >= MOUTH_HALF or line[0] == INF:
+		return 1.0
+	var at: float = maxf(x / LIP_BIN - 0.5, 0.0)
+	var bin: int = mini(int(at), line.size() - 2)
+	return p.y - (lerpf(line[bin], line[bin + 1], clampf(at - bin, 0.0, 1.0)) - LIP_OVERHANG)
+
+
+## [param strand] as [param n] points evenly spaced along it; none if it is shorter than HAIR_MIN.
+static func _resampled(strand: PackedVector3Array, n: int) -> PackedVector3Array:
+	var total: float = 0.0
+	for k in range(1, strand.size()):
+		total += strand[k].distance_to(strand[k - 1])
+	var out := PackedVector3Array()
+	if total < HAIR_MIN:
+		return out
+	var k: int = 1
+	var before: float = 0.0
+	for i in n:
+		var want: float = total * i / (n - 1)
+		while k < strand.size() - 1 and before + strand[k].distance_to(strand[k - 1]) < want:
+			before += strand[k].distance_to(strand[k - 1])
+			k += 1
+		var step: float = strand[k].distance_to(strand[k - 1])
+		out.append(strand[k - 1].lerp(strand[k], clampf((want - before) / maxf(step, 1e-9), 0.0, 1.0)))
+	return out
 
 
 ## The hairs as strips riding the skin (groom.skinned_strands): CHILDREN around each grown strand, two

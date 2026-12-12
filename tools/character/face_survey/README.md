@@ -48,7 +48,7 @@ cd ~/datasets/ffhq
    on FFHQ's dark-haired men by their facial hair labels and on our renders of the same faces shaven and bearded:
    what the stubble's shade is set on (`human_hair_scalp.gdshader` `stubble_cover`). FFHQ: 0.18 / 0.11 / 0.11 for a
    short beard, 0.55 / 0.35 / 0.28 for a beard (most of them trimmed ones; a quarter over 0.71 / 0.57 / 0.53); our
-   stubble 0.27 / 0.13 / 0.34, our full beard (2 cm, dense) 0.84 / 0.63 / 0.45.
+   stubble 0.27 / 0.13 / 0.34, our full beard (2 cm, dense) 0.85 / 0.62 / 0.45.
    `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
    (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
    shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones

@@ -238,6 +238,37 @@ func test_the_light_through_a_beard_crosses_several_hairs() -> void:
 	assert_gt(float(mat.get_shader_parameter(&"through_hairs")), 1.5, "a beard's hairs stop each other's glow")
 
 
+## A moustache is trimmed along the lip: grown their whole length, a long beard's lay across the mouth. A hair
+## rooted over the mouth ends at the lip's edge (its copies stray a few millimetres); past the corners it goes down.
+func test_a_moustache_stops_at_the_lip() -> void:
+	var head: HairHead = HairHead.shared()
+	var groom := BeardGroom.new(head)
+	var lip: PackedFloat32Array = groom._lip_line()
+	assert_almost_eq(lip[0], 1.5735, 0.001, "the lip's edge under the nose")
+	assert_lt(lip[lip.size() - 2], lip[0] - 0.004, "lower towards the mouth's corners")
+	var place: Dictionary = {}
+	for v in head.beard_vertex.size():
+		place[head.beard_vertex[v]] = head.beard_position[v]
+	var long_beard := BeardCut.preset("full")
+	long_beard.length = 0.6
+	for cut: BeardCut in [BeardCut.preset("full"), BeardCut.preset("moustache"), long_beard]:
+		var hairs: HumanAssetData = BeardGroom.new(head).grow(cut)[1]
+		var over_the_mouth: int = 0
+		var lowest: float = 1.0
+		for v in hairs.vertex.size():
+			var root := Vector3.ZERO
+			for k in 3:
+				root += (place[hairs.refs[v * 3 + k]] as Vector3) * hairs.weights[v * 3 + k]
+			var p: Vector3 = root + hairs.offsets[v]
+			if absf(root.x) > BeardGroom.MOUTH_HALF - 0.002 or groom._above_lip(lip, root) <= 0.0 \
+					or absf(p.x) > BeardGroom.MOUTH_HALF - 0.003:
+				continue
+			over_the_mouth += 1
+			lowest = minf(lowest, groom._above_lip(lip, p))
+		assert_gt(over_the_mouth, 500, "%s: a moustache over the mouth" % cut.key())
+		assert_gt(lowest, -0.005, "%s: none of it across the lips" % cut.key())
+
+
 ## Under the jaw and down the neck the skin follows the neck's bones as well as the head's: a beard hung on the head
 ## alone parted from the skin there (bare patches with torn edges from the ear down).
 func test_a_beard_follows_the_bones_of_the_skin_under_it() -> void:
