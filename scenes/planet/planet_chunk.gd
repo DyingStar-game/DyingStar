@@ -947,7 +947,8 @@ static func generate_mesh_healpix(
 	var _crack_masked := false
 	if data.corundum_default_biome and hp_mode:
 		_crack_pois = _frame.crack_pois
-		_crack_masked = not _crack_pois.is_empty() or data.mountains_active()
+		# The pack's canyon lines keep it off their walls too (PlanetData.crack_factor).
+		_crack_masked = not _crack_pois.is_empty() or data.mountains_active() or data.has_pack_canyons()
 	if data.corundum_default_biome:
 		_corundum_bd = data.get_biome_by_type(
 				ArideDesertCorundumPlateauTerrain.BIOME_TYPE)
@@ -1563,12 +1564,19 @@ static func generate_mesh_healpix(
 		prof["verts"] = _now - _t_phase
 		_t_phase = _now
 	# --- indices (two triangles per quad) -----------------------------------
+	# A pack canyon's cells (GradeRefine.pack_samples / pack_flips): the diagonal along the break of slope, as the
+	# collision builder cuts them; the refinement reads the same samples.
+	var _pk_samples := PackedFloat64Array()
+	if hp_mode and res > 0 and _frame != null:
+		_pk_samples = GradeRefine.pack_samples(data, hp_nside, hp_ipix, res, grid_dirs,
+				{"frame": _frame, "ipix": _export_ipix, "nside": _sample_nside, "spacing": _crack_vtx_spacing})
+	var _pk_flips := GradeRefine.pack_flips(res, _pk_samples)
 	indices.resize(res * res * 6)
 	var ii := 0
 	for yi in res:
 		for xi in res:
 			var i := yi * (res + 1) + xi
-			if _quad_takes_other_diagonal(_carved, i, res):
+			if _quad_flips(_carved, i, res, _pk_flips, yi * res + xi):
 				indices[ii]     = i + 1
 				indices[ii + 1] = i
 				indices[ii + 2] = i + res + 2
@@ -2145,7 +2153,9 @@ static func generate_mesh_healpix(
 			_rw_world[_wi] = _vdirs[_wi] * (data.radius + _rw_h[_wi])
 		_rw_ref = GradeRefine.build(data, hp_nside, hp_ipix,
 				GradeRefine.Grid.new(res, grid_dirs, _rw_h, _rw_band, _rw_skip, _rw_world), _rw_ctx,
-				_rw_ref_sampler, true, prof)
+				_rw_ref_sampler, true, prof,
+				{"frame": _frame, "ipix": _export_ipix, "nside": _sample_nside, "spacing": _crack_vtx_spacing},
+				_pk_samples)
 		if _ph: _ot = _lap(prof, "o_refine", _ot)
 	var _rw_ref_quads: PackedByteArray = _rw_ref.get("quads", PackedByteArray())
 	# A refined override quad is drawn by its patch triangles, not by the
@@ -2297,8 +2307,42 @@ static func generate_mesh_healpix(
 	# in a chunk a field reaches: a mesh without CUSTOM1 reads zero there, i.e.
 	# no rock. Every final vertex (skirt, patch, wall copies too) from its own
 	# surface position.
+	# --- canyons: the colour pass ----------------------------------------------------------
+	# Each final vertex of a chunk the pack's canyon lines reach (CanyonLines) takes in COLOR.a how much of it is
+	# canyon wall and how much canyon floor (CanyonLines.encode_pack_alpha; every other vertex keeps a = 1 and the
+	# shaders' canyon_strata_albedo() leaves it untouched), from its own surface position (patch sub-vertices too).
+	# The shaders colour the strata by the vertex's own altitude: CUSTOM1.w carries it plus CanyonLines.SHADER_FLAG,
+	# which tells them the vertex is canyon ground.
+	var _cy_chunk := false
+	var _cy_shift := PackedFloat32Array()
+	if hp_mode and data.has_pack_canyons():
+		var _pc: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix,
+				1.5 * HEALPix.pixel_side_length(hp_nside, data.radius))
+		if _pc != null:
+			_cy_chunk = true
+			_cy_shift.resize(vertices.size())
+			for _ci in vertices.size():
+				var _csp := cc_f32 + vertices[_ci] + Vector3(skirt_offsets[_ci * 3],
+						skirt_offsets[_ci * 3 + 1], skirt_offsets[_ci * 3 + 2])
+				_cy_shift[_ci] = -PlanetData.CanyonLinesScript.SHADER_FLAG
+				# At the vertex's own altitude: a floor profile line colours no wall past its mouth.
+				var _cs: Vector4 = _pc.ShadeAt(_csp.normalized(), _csp.length() - data.radius)
+				if _cs.x <= 0.0 and _cs.y <= 0.0:
+					continue
+				var _cc := colors[_ci]
+				# x: canyon weight, w: floor weight (sand, wash), linear across the walls' foot: the sand's edge is
+				# shaped per pixel by the shader whatever the size of the triangle.
+				_cc.a = PlanetData.CanyonLinesScript.encode_pack_alpha(_cs.x, _cs.w)
+				colors[_ci] = _cc
 	var rock_custom := PackedFloat32Array()
-	if _frame != null and not _frame.rck.is_empty():
+	if _cy_chunk and (_frame == null or _frame.rck.is_empty()):
+		# No rocky field here: CUSTOM1 carries the altitude alone (x = 0: no rock block drawn).
+		rock_custom.resize(vertices.size() * 4)
+		for _ri in vertices.size():
+			var _sp := cc_f32 + vertices[_ri] + Vector3(skirt_offsets[_ri * 3],
+					skirt_offsets[_ri * 3 + 1], skirt_offsets[_ri * 3 + 2])
+			rock_custom[_ri * 4 + 3] = _sp.length() - data.radius - _cy_shift[_ri]
+	elif _frame != null and not _frame.rck.is_empty():
 		rock_custom.resize(vertices.size() * 4)
 		var _rock_any := false
 		for _ri in vertices.size():
@@ -2310,8 +2354,10 @@ static func generate_mesh_healpix(
 			rock_custom[_ri * 4] = _rs.x
 			rock_custom[_ri * 4 + 1] = _rs.y
 			rock_custom[_ri * 4 + 2] = _rs.z
-			rock_custom[_ri * 4 + 3] = _sp.length() - data.radius
-		if not _rock_any:
+			# A canyon chunk: the altitude plus the canyon flag.
+			rock_custom[_ri * 4 + 3] = _sp.length() - data.radius - (_cy_shift[_ri] if _cy_chunk else 0.0)
+		# A canyon chunk keeps its CUSTOM1 for the strata even where no rock block is drawn.
+		if not _rock_any and not _cy_chunk:
 			rock_custom = PackedFloat32Array()
 
 	# --- LOD morph: where each vertex stands on the next coarser grid --------
@@ -2332,6 +2378,9 @@ static func generate_mesh_healpix(
 	arrays[Mesh.ARRAY_CUSTOM0] = skirt_offsets
 
 	var mesh := ArrayMesh.new()
+	# A canyon's chunk with its refined sub-grid casts its shadow through a plain twin (PlanetTerrain._canyon_shadow_twin).
+	if _cy_chunk and not _rw_ref.is_empty():
+		mesh.set_meta("canyon_refined", true)
 	var _c0_fmt := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	if not lod_morph_offsets.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
@@ -3510,7 +3559,7 @@ static func generate_collision_shape(
 		CrackCarve.prepare_frame(data, _frame, hp_nside, hp_ipix)
 		if data.corundum_default_biome:
 			_col_crack_pois = _frame.crack_pois
-			_col_crack_masked = not _col_crack_pois.is_empty() or data.mountains_active()
+			_col_crack_masked = not _col_crack_pois.is_empty() or data.mountains_active() or data.has_pack_canyons()
 
 	for yi in res + 1:
 		for xi in res + 1:
@@ -3798,11 +3847,17 @@ static func generate_collision_shape(
 	var faces := PackedVector3Array()
 	faces.resize(res * res * 6)
 	var fi := 0
+	# The mesh's pack-canyon diagonals (GradeRefine.pack_flips), from the same samples.
+	var _col_pk_samples := PackedFloat64Array()
+	if hp_mode and res > 0 and _frame != null:
+		_col_pk_samples = GradeRefine.pack_samples(data, hp_nside, hp_ipix, res, grid_dirs,
+				{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing})
+	var _col_pk_flips := GradeRefine.pack_flips(res, _col_pk_samples)
 	for yi in res:
 		for xi in res:
 			var i := yi * (res + 1) + xi
 			# The mesh's diagonal, by the same rule on the same carve.
-			if _quad_takes_other_diagonal(_col_carved, i, res):
+			if _quad_flips(_col_carved, i, res, _col_pk_flips, yi * res + xi):
 				faces[fi]     = grid[i + 1]       - col_origin
 				faces[fi + 1] = grid[i]           - col_origin
 				faces[fi + 2] = grid[i + res + 2] - col_origin
@@ -3849,7 +3904,9 @@ static func generate_collision_shape(
 		if not _col_rw_ctx.is_empty():
 			var _rw_ref := GradeRefine.build(data, hp_nside, hp_ipix,
 					GradeRefine.Grid.new(res, grid_dirs, _col_rw_h, _col_rw_band, PackedByteArray(), grid),
-					_col_rw_ctx, _rw_ref_sampler, _rw_outward)
+					_col_rw_ctx, _rw_ref_sampler, _rw_outward, {},
+					{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing},
+					_col_pk_samples)
 			if not _rw_ref.is_empty():
 				var _rq: PackedByteArray = _rw_ref["quads"]
 				var _kept := PackedVector3Array()
@@ -4701,6 +4758,15 @@ static func _snap_lands_on_wall(data: PlanetData, grid_dir: Vector3, snap: Vecto
 ## alike. A flipped quad is written [i10, i00, i11, i11, i00, i01], so slots
 ## 0, 1, 2 and 5 still hold its four corners (the overlay passes read them)
 ## and both triangles keep the default's winding.
+## The diagonal of grid cell [param qi] (corner [param i]): the crack rule where the crack network carved one of its
+## corners, else a pack canyon's break-of-slope rule ([param pk_flips], GradeRefine.pack_flips; empty: none), else
+## the grid's own. The mesh and the collision builders ask it alike.
+static func _quad_flips(carved: PackedByteArray, i: int, res: int, pk_flips: PackedByteArray, qi: int) -> bool:
+	if pk_flips.is_empty() or carved[i] + carved[i + 1] + carved[i + res + 1] + carved[i + res + 2] != 0:
+		return _quad_takes_other_diagonal(carved, i, res)
+	return pk_flips[qi] == 1
+
+
 static func _quad_takes_other_diagonal(carved: PackedByteArray, i: int, res: int) -> bool:
 	var c00 := carved[i]
 	var c10 := carved[i + 1]

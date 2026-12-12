@@ -899,6 +899,18 @@ nova_cam_rest={
 "type": "vec3",
 "value": Vector3(0, 0, 0)
 }
+canyon_bed_color={
+"type": "vec4",
+"value": Vector4(0.85, 0.77, 0.64, 1)
+}
+canyon_pack_lut={
+"type": "sampler2D",
+"value": ""
+}
+canyon_pack_range={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
 
 [threading]
 

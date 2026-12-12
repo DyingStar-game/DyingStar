@@ -197,6 +197,22 @@ public partial class TileFrameNative : RefCounted
         _zonesSet = true;
     }
 
+    /// <summary>The body's dune fields (DuneFieldNative, shared read-only by every frame), null without any.</summary>
+    public void SetDunes(GodotObject dunes)
+    {
+        _dunes = dunes as DuneFieldNative;
+    }
+
+    private DuneFieldNative _dunes;
+
+    /// <summary>The pack's canyon lines (CanyonTilesNative, one registry per body), null without any.</summary>
+    public void SetCanyonTiles(GodotObject tiles)
+    {
+        _canyonTiles = tiles as CanyonTilesNative;
+    }
+
+    private CanyonTilesNative _canyonTiles;
+
     /// <summary>The frame's mountain set, and the floor of the mountains' LOD gate.</summary>
     public void SetMountains(GodotObject set, double finestSpacing)
     {
@@ -255,6 +271,44 @@ public partial class TileFrameNative : RefCounted
             // PlanetData.sample_height_for_direction's order.
             if (_hasRock)
                 h = h + _mountains.Rock(dir, _radius, eff, h);
+        }
+        // The dune fields (DuneFieldNative), laid on the relief before the canyons cut it (NaN: the mask of that
+        // tile is not registered yet, the GDScript builds it and answers) — PlanetData.sample_height_for_direction's order.
+        if (_dunes != null)
+        {
+            double dune = _dunes.OffsetD(dir.X, dir.Y, dir.Z, vtxSpacing);
+            if (double.IsNaN(dune))
+                return dune;
+            h = h + dune;
+        }
+        // The pack's canyon lines, relative to the ground so far, answered by the tile this sample reads (NaN: that
+        // tile is not registered yet, the GDScript registers it and answers).
+        if (_canyonTiles != null)
+        {
+            if (!_canyonTiles.TryGetSet(ipix, nside, out var cset))
+                return double.NaN;
+            // The pack's cliffs first: they sharpen the step the ground has between their feet, read here (the
+            // elevation, each from its own canonical tile) — PlanetData.sample_height_for_direction's order.
+            if (cset != null && cset.HasCliffs())
+            {
+                Vector3[] feet = cset.CliffFeet(dir);
+                if (feet.Length > 0)
+                {
+                    var hf = new double[feet.Length];
+                    for (int k = 0; k < feet.Length; k++)
+                    {
+                        Vector3 f = feet[k];
+                        long fip = HealpixNative.Vec2PixNest(nside, f.X, f.Y, f.Z);
+                        double fb = Base(f, fip, nside);
+                        if (double.IsNaN(fb))
+                            return fb;
+                        hf[k] = fb;
+                    }
+                    h = h + cset.CliffOffset(dir, hf, vtxSpacing);
+                }
+            }
+            double cy = cset == null ? 0.0 : cset.Offset(dir, h, vtxSpacing);
+            h = h + cy;
         }
         if (cracks == CracksNone || !_cracksOn)
             return h;
@@ -391,10 +445,23 @@ public partial class TileFrameNative : RefCounted
             double s = SmoothStep(r, r + _poiMargin, dM);
             w = w < s ? w : s;
         }
-        if (w <= 0.0 || !_mountainPlanet)
+        if (w <= 0.0 || (!_mountainPlanet && _canyonTiles == null))
             return w;
-        double mask = _mountains != null ? _mountains.Mask(dir, _radius, _mountainFade) : 0.0;
-        return w * (1.0 - mask);
+        if (_mountainPlanet)
+        {
+            double mask = _mountains != null ? _mountains.Mask(dir, _radius, _mountainFade) : 0.0;
+            w = w * (1.0 - mask);
+        }
+        // The pack's canyon lines keep the network off their walls (CanyonTilesNative.CrackMask; NaN: its tile is not
+        // registered yet, the GDScript answers).
+        if (_canyonTiles != null)
+        {
+            double cm = _canyonTiles.CrackMask(dir);
+            if (double.IsNaN(cm))
+                return cm;
+            w = w * (1.0 - cm);
+        }
+        return w;
     }
 
     /// <summary>The engine's smoothstep (Math::smoothstep, Godot 4.3+).</summary>

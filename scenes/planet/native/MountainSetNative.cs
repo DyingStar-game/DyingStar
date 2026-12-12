@@ -2,6 +2,15 @@ using System;
 using System.Collections.Generic;
 using Godot;
 
+/// <summary>One volcano as the set sums it: VolcanoRelief's cone (MountainVolcanoNative) or a
+/// Dying Mountain volcano (DmVolcanNative). One list keeps the GDScript order of the sum.</summary>
+internal interface IVolcanoNative
+{
+    double OffsetD(double x, double y, double z, double radius, double effSpacing);
+    double CoreD(double x, double y, double z, double radius);
+    double MaskD(double x, double y, double z, double radius, double fadeM);
+}
+
 /// <summary>
 /// The mountain features of one pack tile (or of a chunk frame), summed in a
 /// single call per sample — MountainRelief.offset in C#. Built once (Add*),
@@ -13,7 +22,7 @@ public partial class MountainSetNative : RefCounted
     private readonly List<MountainRidgeNative> _ridges = new();
     /// <summary>Volcanoes (VolcanoRelief), summed AFTER the zones and the ridges —
     /// the order MountainRelief keeps too. They need no lon/lat.</summary>
-    private readonly List<MountainVolcanoNative> _volcanoes = new();
+    private readonly List<IVolcanoNative> _volcanoes = new();
     /// <summary>Rocky terrain fields (RockFieldRelief), evaluated by Rock() over the
     /// ground the mountains give — not part of Offset().</summary>
     private readonly List<RockFieldNative> _rocks = new();
@@ -38,9 +47,8 @@ public partial class MountainSetNative : RefCounted
 
     public void AddVolcano(GodotObject volcano)
     {
-        var v = volcano as MountainVolcanoNative;
-        if (v == null) return;
-        _volcanoes.Add(v);
+        if (volcano is IVolcanoNative v)
+            _volcanoes.Add(v);
     }
 
     public void AddRockField(GodotObject field)

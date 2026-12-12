@@ -9,8 +9,14 @@ using Godot;
 /// every chunk worker. The centre arrives already computed (the record's
 /// cx/cy/cz): nothing here calls a trigonometric function.
 /// </summary>
-public partial class MountainVolcanoNative : RefCounted
+public partial class MountainVolcanoNative : RefCounted, IVolcanoNative
 {
+    double IVolcanoNative.OffsetD(double x, double y, double z, double radius, double effSpacing)
+        => OffsetD(x, y, z, radius, effSpacing);
+    double IVolcanoNative.CoreD(double x, double y, double z, double radius) => CoreD(x, y, z, radius);
+    double IVolcanoNative.MaskD(double x, double y, double z, double radius, double fadeM)
+        => MaskD(x, y, z, radius, fadeM);
+
     // VolcanoRelief constants.
     private const double GullyFreq = 14.0;
     private const double GullyDepth = 0.35;

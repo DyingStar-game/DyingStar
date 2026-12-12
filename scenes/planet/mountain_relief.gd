@@ -108,6 +108,12 @@ class Ridge:
 	var name := ""
 	## MountainRidgeNative, null without the assembly.
 	var native: RefCounted = null
+	## A Dying Mountain chain (record `relief` = VolcanoRelief.RELIEF_DM): the DmChainNative that shapes its fine
+	## mesh (DmFineField), null for any other ridge. Its terrain layer then adds nothing: the ground under it
+	## stays the base, and the chain is the fine mesh the client draws and the server collides with.
+	var dm: RefCounted = null
+	## Names the chain's fine mesh field: one field a chain, whatever the tiles its record is repeated in.
+	var dm_key := ""
 
 	## Farthest a point can be from the line and still be moved by it (m).
 	func reach_m() -> float:
@@ -155,6 +161,18 @@ static func prepare_ridge(z: Dictionary, m_per_deg: float) -> Ridge:
 	out.impurity = clampf(float(z.get("impurity_intensity", 1.0)), 0.0, IMPURITY_MAX)
 	var cl: PackedVector2Array = z.get("polygon", PackedVector2Array())
 	out.centerline = cl
+	if str(z.get("relief", "")) == VolcanoRelief.RELIEF_DM and cl.size() >= 2 and dm_chain_available():
+		var dirs := PackedVector3Array()
+		for p in cl:
+			dirs.append(HEALPix.lonlat2vec(p.x, p.y))
+		var radius_m := m_per_deg * 180.0 / PI
+		var family := chain_family(dirs[0], radius_m, out.seed)
+		var chain: RefCounted = _dm_chain_script.new()
+		chain.ConfigureFamily(dirs, radius_m, out.height_m, out.width_m, out.seed, family)
+		out.dm = chain
+		out.dm_key = "%s_%d_%.5f_%.5f_f%d" % [out.name, out.seed, cl[0].x, cl[0].y, family]
+		# The whole height goes to the fine mesh: the terrain layer of this ridge adds nothing.
+		out.height_m = 0.0
 	out.cum.resize(cl.size())
 	var acc := 0.0
 	for i in cl.size():
@@ -172,6 +190,41 @@ static func prepare_ridge(z: Dictionary, m_per_deg: float) -> Ridge:
 				out.impurity)
 		out.native = nr
 	return out
+
+
+## Bump when the terrain under a Dying Mountain chain changes (PlanetTerrain's "_dc" key suffix). 1: a ridge
+## record marked Dying Mountain adds nothing to the terrain, its fine mesh is the surface.
+const DM_CHAIN_VERSION := 1
+
+static var _dm_chain_tried := false
+static var _dm_chain_script: Script = null
+
+
+## The family (1 to 5, DmChainShape) a Dying Mountain chain is shaped by: fixed geographic provinces of 75 km
+## give the region its dominant family, the chain's seed its accent. A function of the chain's first point and
+## seed alone: the same on the client and the server, whatever the order the tiles load in. Family 6 (fractured
+## tablelands) is left out of the mix.
+static func chain_family(direction: Vector3, radius: float, seed_value: int) -> int:
+	var p := direction * (radius / 75000.0)
+	var province := posmod(hash(Vector3i(floori(p.x), floori(p.y), floori(p.z))), 100)
+	var accent := posmod(hash(seed_value), 100)
+	if accent < 4:
+		return 5 if province < 40 else 3
+	if province < 40:
+		return 1 if accent < 78 else 2
+	if province < 68:
+		return 2 if accent < 80 else 4
+	return 4 if accent < 50 else 2
+
+
+## Is the C# half of the Dying Mountain chains there (DmChainNative)? Without it a chain record keeps the
+## ridge's terrain layer.
+static func dm_chain_available() -> bool:
+	if not _dm_chain_tried:
+		_dm_chain_tried = true
+		_dm_chain_script = NativeScript.load_usable("res://scenes/planet/native/DmChainNative.cs",
+				["ConfigureFamily", "BuildTile", "TouchesTile"])
+	return _dm_chain_script != null
 
 
 ## A MountainSetNative summing [param zones], [param ridges] and

@@ -126,6 +126,18 @@ const KIND_FUMAROLE := 10
 ## Rocky terrain (RockFieldRelief): POPULATE polygon records laid over the
 ## mountains — they ride the tile's mountain_set.
 const KIND_ROCKY := 11
+## Canyon floor lines (export_canyons.py, layout "clipped_v2"): POPULATE records whose vertex list is an open
+## polyline piece, with along_start_m / along_end_m / line_length_m.
+## A line with an absolute floor profile repeats the keys of LIST_PROPS, one value per profile point (CanyonLines).
+const KIND_CANYON := 13
+## The POPULATE props a record may repeat: decoded, in their order, into one PackedFloat64Array per key (the f32 and
+## s32 values exactly). Any other repeated key keeps its last value (an older reader keeps the last of these too).
+const LIST_PROPS := {"floor_z": true, "floor_w": true}
+## Canyon zones (export_canyons.py): POPULATE polygon records. Not drawn yet: no mask holds them, every reader skips
+## their block.
+const KIND_CANYON_ZONE := 12
+## Cliff crest lines (export_canyons.py, "clipped_v2"): the same layout, high side on the line's left.
+const KIND_CLIFF := 14
 
 ## Bit masks for decode_tile()'s kind_mask (1 << kind).
 const MASK_CRATER := 1 << KIND_CRATER
@@ -141,6 +153,10 @@ const MASK_FUMAROLE := 1 << KIND_FUMAROLE
 const MASK_ROCKY := 1 << KIND_ROCKY
 const MASK_ALL := MASK_CRATER | MASK_LINEAR | MASK_RADIAL | MASK_POPULATE | MASK_ROAD \
 		| MASK_MOUNTAIN | MASK_RIDGE | MASK_VOLCANO | MASK_LAVA | MASK_FUMAROLE | MASK_ROCKY
+## Not in MASK_ALL: only the sampler asks for the canyon lines (PlanetData.get_chunk_modifiers, when the body carves
+## them), the other readers of a tile (the scatter, the star map) do not pay for them.
+const MASK_CANYON := 1 << KIND_CANYON
+const MASK_CLIFF := 1 << KIND_CLIFF
 
 ## LAVA record header size (layout 1).
 const LAVA_HEADER_SIZE := 32
@@ -376,6 +392,9 @@ static func kind_name(kind: int) -> String:
 		KIND_LAVA: return "lava"
 		KIND_FUMAROLE: return "fumarole"
 		KIND_ROCKY: return "rocky"
+		KIND_CANYON: return "canyon"
+		KIND_CLIFF: return "cliff"
+		KIND_CANYON_ZONE: return "canyon_zone"
 	return ""
 
 
@@ -513,6 +532,8 @@ func decode_tile(bytes: PackedByteArray, m_per_deg: float = 0.0,
 		"lava_flows": [],
 		"fumaroles": [],
 		"rock_fields": [],
+		"canyon_lines": [],
+		"cliff_lines": [],
 		"_raw_bytes": bytes.size(),
 	}
 	if bytes.size() < 4:
@@ -582,6 +603,11 @@ func decode_tile(bytes: PackedByteArray, m_per_deg: float = 0.0,
 				for z in _decode_populate(bytes, start, record_count):
 					rf.append(RockFieldRelief.prepare(z))
 				out["rock_fields"] = rf
+			KIND_CANYON:
+				# Raw records: CanyonLines.lines_from_records stitches and filters them for the sampler.
+				out["canyon_lines"] = _decode_populate(bytes, start, record_count)
+			KIND_CLIFF:
+				out["cliff_lines"] = _decode_populate(bytes, start, record_count)
 	if not out["mountain_zones"].is_empty() or not out["ridge_lines"].is_empty() \
 			or not out["volcanoes"].is_empty() or not out["rock_fields"].is_empty():
 		out["mountain_set"] = MountainRelief.build_set(out["mountain_zones"], out["ridge_lines"],
@@ -828,15 +854,25 @@ func _decode_populate(b: PackedByteArray, off: int, count: int) -> Array:
 			"coverage": _coverage_name(coverage_code),
 			"_rank": rank,
 		}
+		var lists := {}
 		for _pi in prop_count:
 			var key := _sid(b.decode_u16(p))
 			var vtype := b.decode_u8(p + 2)
 			if key != "":
-				match vtype:
-					0: zone[key] = b.decode_float(p + 4)
-					1: zone[key] = _sid(b.decode_u16(p + 4))
-					2: zone[key] = b.decode_s32(p + 4)
+				if LIST_PROPS.has(key) and vtype != 1:
+					if not lists.has(key):
+						lists[key] = PackedFloat64Array()
+					var lv: PackedFloat64Array = lists[key]
+					lv.append(b.decode_float(p + 4) if vtype == 0 else float(b.decode_s32(p + 4)))
+					lists[key] = lv
+				else:
+					match vtype:
+						0: zone[key] = b.decode_float(p + 4)
+						1: zone[key] = _sid(b.decode_u16(p + 4))
+						2: zone[key] = b.decode_s32(p + 4)
 			p += 8
+		for lk: String in lists:
+			zone[lk] = lists[lk]
 
 		if coverage_code == COVERAGE_POINT:
 			zone["lon"] = b.decode_s32(p) * COORD_SCALE

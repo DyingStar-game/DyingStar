@@ -400,6 +400,9 @@ func default_rock() -> String:
 ## Read roads, craters, rivers, caves and biome zones from the modifier pack (streamed as
 ## <planet>.mod). Turn off to run the planet without any modifier: an A/B switch for comparing.
 @export var use_modifier_pack: bool = true
+## Carve the canyon lines of the modifier pack (kind 13, CanyonLines: the regional staircase canyons for now) into the
+## ground, mesh and collision alike. Only where the pack has a canyon part: elsewhere nothing changes, keys included.
+@export var pack_canyons: bool = true
 
 @export_group("Mining zones")
 ## Let the server seed mining zones across this planet on its own (MiningZonePlanner). OFF by
@@ -573,7 +576,10 @@ var _modifier_tick: Dictionary = {}
 var _modifier_seq: int = 0
 var _modifier_bytes: int = 0
 var _modifier_mutex: Mutex = Mutex.new()
-const MAX_MODIFIER_CACHE_BYTES: int = 64 * 1024 * 1024
+## 256 MiB, not 64: on a body with canyon lines an n1 tile alone is 2 MB packed, 12 MiB counted, and the tiles a view
+## from orbit reads (6 n1, 24 n2, their n4...) come to ~200 MiB counted. Under 64 MiB the n1 tiles were evicted and
+## decoded again 387 times in 3 minutes of flight, 242 ms each: stalls of 0.3 to 1 s at every climb and descent.
+const MAX_MODIFIER_CACHE_BYTES: int = 256 * 1024 * 1024
 ## Populate zones of a tile merged with its ancestors' FULL zones ([method populate_zones_at]),
 ## keyed "pz_nN_pP", under [member _modifier_mutex]. Arrays of references to zones the decoded tiles
 ## already hold, so cheap; wiped whole past [constant MAX_POPULATE_MERGED] rather than ranked.
@@ -1235,6 +1241,10 @@ class TileFrame:
 			native.SetCracks(data.corundum_default_biome, data.crack_spacing_m, data.crack_width_m,
 					data.crack_depth_m, data._has_mountains == 1, data.crack_mountain_fade_m,
 					data.crack_noise().native)
+			if data._dune_native != null:
+				native.SetDunes(data._dune_native)
+			if data._cy_tiles != null:
+				native.SetCanyonTiles(data._cy_tiles)
 			native_ok = data._native_frame_ok(self)
 
 	## Loaded lazily: without the assembly, the GDScript path (as MountainRelief's twins do).
@@ -1245,7 +1255,8 @@ class TileFrame:
 					["Configure", "SetMountains", "SetCracks", "SetCrackFrame", "SetCrackZones", "AddTile",
 					"Redirect", "Sample", "SampleBoundary", "Sample4", "SetNormalRelief", "SetNormalGrade", "Normals",
 					"NormalsServed", "SetVertZones", "SetVertRoads", "SetVertStitch", "SetVertGrade", "SetVertPads",
-					"VertsBegin", "VertsRun", "VertsDir", "VertsResult"])
+					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "SetDunes",
+					"SetCanyonTiles"])
 		return _native_script != null
 
 	## Tout ce qui ne dépend que de la tuile, calculé au premier accès.
@@ -1288,6 +1299,8 @@ func make_tile_frame() -> TileFrame:
 func _native_frame_ok(frame: TileFrame) -> bool:
 	if frame.native == null:
 		return false
+	if _dunes_on and _dune_native == null:
+		return false  # dunes without their C# twin (DuneRelief.use_native off): the GDScript adds them
 	if _has_mountains != 1:
 		return true
 	return frame.mtn_ready and (frame.mtn_set != null
@@ -1705,7 +1718,9 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 	var raw: PackedByteArray = pack.read_tile(nside, ipix)
 	if raw.is_empty():
 		return {}
-	var decoded: Dictionary = pack.decode_tile(raw, radius * PI / 180.0)
+	# The canyon lines only for a body that carves them (prepare_pack_canyons): the mask is set before any chunk.
+	var mask: int = ModifierPack.MASK_ALL | (ModifierPack.MASK_CANYON | ModifierPack.MASK_CLIFF if _cy_tiles != null else 0)
+	var decoded: Dictionary = pack.decode_tile(raw, radius * PI / 180.0, mask)
 	# Still this thread's alone: the derived fields the mesh tasks would otherwise insert
 	# into the shared copy (see PlanetChunk.prepare_linear_zone).
 	for zone: Dictionary in decoded.get("linear_features", []):
@@ -2430,7 +2445,18 @@ func modifiers_pending_at(ipix: int, nside: int) -> bool:
 	while ns > export_nside:
 		ns >>= 1
 		ip >>= 2
-	return pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING
+	if pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING:
+		return true
+	# A tile with canyon lines also needs the tiles across its borders: its border vertices are answered by them
+	# (CanyonTilesNative). One without any needs nothing more — a line that carves near its border is in its records.
+	if _cy_tiles != null and _has_pack_lines(get_chunk_modifiers(ns, ip)):
+		for side: Variant in HEALPix.get_neighbors_nest(ns, ip).values():
+			if int(side) >= 0 and pack.tile_state(ns, int(side)) == ModifierPack.TILE_PENDING:
+				return true
+	# A tile with dunes reads the zones and roads of the tiles round it for its mask (DuneRelief.build_mask).
+	if _dunes_on and ns == export_nside and _dune_tile_has_zone(ip) and _dune_tiles_pending(ip):
+		return true
+	return false
 
 
 ## Modifier records of one kind for an export-level chunk: the pack's tile,
@@ -3452,6 +3478,27 @@ func volcano_fingerprint() -> String:
 	return str((parts.get("volcano", {}) as Dictionary).get("fingerprint", ""))
 
 
+## What the Dying Mountain volcanoes add to the chunk cache key and to the line bake's: "" on a planet without
+## any (its keys stay byte for byte), VolcanoRelief.DM_VERSION otherwise.
+func dm_volcano_signature() -> String:
+	if volcano_fingerprint() == "":
+		return ""
+	for ip in 12:
+		for v: VolcanoRelief.Volcano in get_chunk_volcanoes(1, ip):
+			if v.dm != null:
+				return "_dmv%d" % VolcanoRelief.DM_VERSION
+	return ""
+
+
+## Identity of the ridge part ("" without one): PlanetTerrain keys the Dying Mountain chains' terrain on it.
+func ridge_fingerprint() -> String:
+	var pack = _ensure_modifier_pack()
+	if pack == null:
+		return ""
+	var parts: Dictionary = pack.get_manifest().get("parts", {})
+	return str((parts.get("ridge", {}) as Dictionary).get("fingerprint", ""))
+
+
 ## Prepared mountain_range zones for the pack tile ([param level], [param ipix])
 ## — `level` ≤ export_nside, the kind is baked n1..export_nside. Overrides
 ## replace the pack wholesale (debug / tests).
@@ -3497,6 +3544,19 @@ func get_chunk_mountain_set(level: int, ipix: int) -> RefCounted:
 func prepare_mountain_frame(frame: TileFrame, hp_nside: int, hp_ipix: int) -> void:
 	if frame == null:
 		return
+	if _cy_tiles != null and hp_nside > 0 and hp_ipix >= 0:
+		# The pack's canyon lines of this chunk's tile and of the tiles across its borders (the canonical tile of a
+		# border vertex, the normals' probes): registered now, the C# half answers every sample without a miss.
+		prepare_pack_canyons_around(hp_ipix, hp_nside)
+	if _dunes_on and hp_nside >= export_nside and hp_ipix >= 0:
+		# The dune mask of this chunk's export tile, registered now: the C# half answers without a miss (the tiles
+		# across its borders register on their first sample).
+		var dune_ip := hp_ipix
+		var dune_ns := hp_nside
+		while dune_ns > export_nside:
+			dune_ip >>= 2
+			dune_ns >>= 1
+		dune_mask(dune_ip)
 	if _has_mountains != 1 or hp_nside <= 0 or hp_ipix < 0:
 		frame.mtn_ready = true
 		return
@@ -3673,8 +3733,10 @@ func volcanoes_owned_by(hp_nside: int, hp_ipix: int) -> Array:
 ## the ground at the crater's centre — the crater floor — plus lake_fill_m.
 ## Relief only (no crack), full detail: the same number on every machine.
 func volcano_lake_level(v: VolcanoRelief.Volcano) -> float:
+	# A Dying Mountain volcano's terrain lies sink() under its crater floor (the fine mesh is the surface).
+	var sunk := v.dm.sink() if v.dm != null else 0.0
 	return sample_height_for_direction(v.c, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0,
-			CrackCarve.NONE) + v.fill
+			CrackCarve.NONE) + sunk + v.fill
 
 
 ## Does this planet carry any road at all (the pack's road part has features)?
@@ -4158,6 +4220,8 @@ func grade_bake_key() -> String:
 	# other planets keep their key.
 	if rocky_fingerprint() != "" or debug_rock_enabled:
 		key += "|rk%d" % RockFieldRelief.ALGO_VERSION
+	# Dying Mountain volcanoes, only where there is one.
+	key += dm_volcano_signature().replace("_", "|")
 	return key
 
 
@@ -5423,9 +5487,464 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 		else:
 			h = h + _mountain_offset(dir, frame, vtx_spacing_m)
 			h = h + _rock_offset(dir, frame, vtx_spacing_m, h)
+	if _dunes_on:
+		# The dune fields (DuneRelief), laid on the relief before the canyons cut it: TileFrameNative.Sample's order.
+		h = h + _dune_offset(dir, vtx_spacing_m)
+	if _cy_tiles != null:
+		# The pack's canyon lines, answered by the tile this sample reads (TileFrameNative.Sample's order and tile).
+		var cy_ns := nside if nside > 0 else export_nside
+		var cy_ip := known_export_ipix if known_export_ipix >= 0 else HEALPix.vec2pix_nest(cy_ns, dir)
+		var simple: float = _cy_tiles.SimpleHeight(cy_ip, cy_ns, dir, h, vtx_spacing_m)
+		if not is_nan(simple):
+			h = simple
+		else:
+			var cy_key: int = _cy_tiles.Key(cy_ip, cy_ns)
+			if not _cy_tiles.Has(cy_key):
+				pack_canyon_set(cy_ip, cy_ns)
+			var feet: PackedVector3Array = _cy_tiles.FeetAt(cy_key, dir)
+			var hf := PackedFloat64Array()
+			for f: Vector3 in feet:
+				var fb := _base_height_for_direction(f, -1, -1, Vector2i(-1, -1), null, cy_ns, frame)
+				hf.append(fb)
+			var carved: float = _cy_tiles.CarveAt(cy_key, dir, h, vtx_spacing_m, hf)
+			if not is_nan(carved):
+				h = carved
+			else:
+				# A still streaming tile or concurrent registry reset.
+				var cy_set: RefCounted = pack_canyon_set(cy_ip, cy_ns)
+				# Its cliffs first: they sharpen the step the ground has between their feet (elevation there).
+				if cy_set != null and bool(cy_set.HasCliffs()):
+					var temp_feet: PackedVector3Array = cy_set.CliffFeet(dir)
+					if not temp_feet.is_empty():
+						var temp_hf := PackedFloat64Array()
+						for f: Vector3 in temp_feet:
+							var fb := _base_height_for_direction(f, -1, -1, Vector2i(-1, -1), null, cy_ns, frame)
+							temp_hf.append(fb)
+						h = h + float(cy_set.CliffOffset(dir, temp_hf, vtx_spacing_m))
+				h = h + (float(cy_set.Offset(dir, h, vtx_spacing_m)) if cy_set != null else 0.0)
 	if cracks != CrackCarve.NONE and corundum_default_biome:
 		h = h + CrackCarve.offset(self, dir, frame, vtx_spacing_m, cracks)
 	return h
+
+
+# ── Canyon lines of the modifier pack (CanyonLines) ─────────────────────
+
+## The canyon lines of the modifier pack (kind 13, CanyonLines): the registry of
+## their per-tile sets (CanyonTilesNative), null when this body carves none — no pack canyon part, pack_canyons off,
+## or no C# assembly. Set once by [method prepare_pack_canyons], read-only afterwards (the registry is thread-safe).
+var _cy_tiles: RefCounted = null
+var _cy_signature := ""
+## The fine sub-grid (GradeRefine) on the pack canyons' walls (CaveRefine.zones): on; off only to measure what it costs.
+var pack_canyon_refine := true
+## How steep a cell near a pack canyon's wall must be to be refined (CaveRefine.PACK_STEEP_TAN; probes may vary it).
+var pack_canyon_steep_tan := CaveRefine.PACK_STEEP_TAN
+## The relief of the pack canyons (CanyonLines.RELIEF): on; off only to compare with the plain staircase (probes).
+var pack_canyon_relief := true
+const CanyonLinesScript := preload("res://scenes/planet/canyon/canyon_lines.gd")
+
+
+## Turns the pack's canyon lines on when [member pack_canyons] is set and the pack has a canyon part. Main thread,
+## before the cache key and the first chunk (PlanetTerrain.initialize).
+func prepare_pack_canyons() -> void:
+	_cy_tiles = null
+	_cy_signature = ""
+	if not pack_canyons:
+		return
+	var pack = _ensure_modifier_pack()
+	if pack == null:
+		return
+	var parts: Variant = pack.get_manifest().get("parts", {})
+	var part: Variant = (parts as Dictionary).get("canyon", null) if parts is Dictionary else null
+	var cliff_part: Variant = (parts as Dictionary).get("cliff", null) if parts is Dictionary else null
+	if not (part is Dictionary) and not (cliff_part is Dictionary):
+		return
+	var reg: RefCounted = CanyonLinesScript.make_registry(export_nside)
+	if reg == null:
+		push_warning("[PlanetData] %s: the C# assembly is not usable, the pack's canyons are not carved" % planet_name)
+		return
+	_cy_tiles = reg
+	var fp := ""
+	if part is Dictionary:
+		fp = str((part as Dictionary).get("fingerprint", ""))
+		if fp == "":
+			fp = JSON.stringify(part, "", true).sha1_text()
+	_cy_signature = "_pc%d_%s" % [CanyonLinesScript.ALGO_VERSION, fp.substr(0, 12)]
+	# The relief's constants and the C# revision of its code: a tuning changes the ground, so the chunk cache must see it.
+	if pack_canyon_relief:
+		_cy_signature += "_r%s" % CanyonLinesScript.relief_signature()
+	# The cliffs (kind 14): their part's fingerprint too.
+	if cliff_part is Dictionary:
+		var cf := str((cliff_part as Dictionary).get("fingerprint", ""))
+		if cf == "":
+			cf = JSON.stringify(cliff_part, "", true).sha1_text()
+		_cy_signature += "_cl%s" % cf.substr(0, 12)
+
+
+## Does this body carve the pack's canyon lines?
+func has_pack_canyons() -> bool:
+	return _cy_tiles != null
+
+
+## What the pack's canyon lines add to the chunk cache key and relief_signature: "" without any.
+func pack_canyon_signature() -> String:
+	return _cy_signature
+
+
+## What the pack's canyon lines take off the ground (≤ 0, m) at unit [param dir] sampled from elevation tile
+## ([param ipix], [param nside]) on a grid of pitch [param vtx_spacing_m]: the C# registry's answer
+## (TileFrameNative.Sample asks the same), or, for a tile not registered yet, the same set's once built. Any thread.
+func pack_canyon_offset(dir: Vector3, h: float, ipix: int, nside: int, vtx_spacing_m: float) -> float:
+	if _cy_tiles == null:
+		return 0.0
+	var c: float = _cy_tiles.Offset(dir, h, ipix, nside, vtx_spacing_m)
+	if not is_nan(c):
+		return c
+	var set: RefCounted = pack_canyon_set(ipix, nside)
+	return float(set.Offset(dir, h, vtx_spacing_m)) if set != null else 0.0
+
+
+## How much the pack's canyons keep the crack network off at unit [param dir] (0..1; 0 without any): the C# registry's
+## answer (TileFrameNative.Factor asks the same), or the same set's once built. The export-level tile holding dir
+## answers, whoever asks. Any thread.
+func pack_canyon_crack_mask(dir: Vector3) -> float:
+	if _cy_tiles == null:
+		return 0.0
+	var c: float = _cy_tiles.CrackMask(dir)
+	if not is_nan(c):
+		return c
+	var set: RefCounted = pack_canyon_set(HEALPix.vec2pix_nest(export_nside, dir), export_nside)
+	return float(_cy_tiles.MaskOf(set, dir)) if set != null else 0.0
+
+
+## The pack canyon set of chunk ([param hp_nside], [param hp_ipix]) when one of its lines' WALLS comes within
+## [param reach_m] of the chunk's centre (the colour pass, the refinement, the LOD split), else null.
+func pack_canyon_chunk_set(hp_nside: int, hp_ipix: int, reach_m: float) -> RefCounted:
+	if _cy_tiles == null or hp_nside <= 0 or hp_ipix < 0:
+		return null
+	var set: RefCounted = pack_canyon_set(hp_ipix, hp_nside)
+	if set == null:
+		return null
+	# Near asked of the registry (CanyonTilesNative.NearOf), not of the tile's set: that call from the scatter's worker
+	# tasks threw "Handle is not initialized" (Nova's game view by a canyon, 2026-12-05). A tile still streaming is not
+	# registered (-1): its set answers, any failure counting as "not near".
+	var dir := HEALPix.pix2vec_nest(hp_nside, hp_ipix)
+	var near_i: int = int(_cy_tiles.NearOf(hp_ipix, hp_nside, dir, reach_m))
+	if near_i == 0:
+		return null
+	if near_i < 0:
+		var near: Variant = set.Near(dir, reach_m)
+		if not (near is bool and near):
+			return null
+	return set
+
+
+## The strata LUT of the pack canyons (CanyonLines.build_lut over this body's altitudes) as shader globals
+## (canyon_strata.gdshaderinc: canyon_pack_lut, canyon_pack_range). Main thread, client only, once.
+func apply_pack_canyon_globals() -> void:
+	if _cy_tiles == null:
+		return
+	var set: RefCounted = CanyonLinesScript.stack_set(CanyonLinesScript.DEFAULT_STACK)
+	if set == null:
+		return
+	var lo := height_offset * terrain_exaggeration - 200.0
+	var hi := (height_offset + max_height) * terrain_exaggeration + 200.0
+	var lut: Array = CanyonLinesScript.build_lut(CanyonLinesScript.stack(CanyonLinesScript.LUT_STACK), set, lo, hi)
+	RenderingServer.global_shader_parameter_set(&"canyon_pack_lut", lut[0])
+	RenderingServer.global_shader_parameter_set(&"canyon_pack_range", Vector4(float(lut[1]), float(lut[2]), 1.0,
+			CanyonLinesScript.FLAT_STRATA))
+
+
+## The set carving the pack tile that answers for elevation tile ([param ipix], [param nside]) (null: no line there),
+## built from that tile's records (and registered when it is not yet). Any thread.
+func pack_canyon_set(ipix: int, nside: int) -> RefCounted:
+	if _cy_tiles == null:
+		return null
+	var level := nside
+	var ip := ipix
+	while level > export_nside:
+		level >>= 1
+		ip >>= 2
+	var key: int = (level << 32) | ip
+	if _cy_tiles.Has(key):
+		return _cy_tiles.Get(key)
+	return _pack_canyon_tile(ip, level)
+
+
+## Does a decoded modifier tile hold canyon or cliff lines?
+static func _has_pack_lines(mods: Dictionary) -> bool:
+	return not (mods.get("canyon_lines", []) as Array).is_empty() or not (mods.get("cliff_lines", []) as Array).is_empty()
+
+
+func _pack_canyon_tile(ip: int, level: int) -> RefCounted:
+	var key: int = (level << 32) | ip
+	# A streamed tile still on its way reads as empty: answer without it, but do not remember that answer (the chunks
+	# that need it wait meanwhile, modifiers_pending_at).
+	var pack = _ensure_modifier_pack()
+	var pending: bool = pack != null and pack.tile_state(level, ip) == ModifierPack.TILE_PENDING
+	var mods: Dictionary = get_chunk_modifiers(level, ip)
+	var recs: Array = mods.get("canyon_lines", [])
+	var cliffs: Array = mods.get("cliff_lines", [])
+	var set: RefCounted = null
+	if not recs.is_empty() or not cliffs.is_empty():
+		var mpd := radius * PI / 180.0
+		set = CanyonLinesScript.build_set(CanyonLinesScript.lines_from_records(recs, mpd, PackedFloat64Array()), mpd,
+				CanyonLinesScript.cliffs_from_records(cliffs, mpd, PackedFloat64Array()),
+				CanyonLinesScript.RELIEF if pack_canyon_relief else {})
+	if not pending and not _cy_tiles.Has(key):
+		_cy_tiles.Put(key, set)
+	elif not pending:
+		# Another thread registered this tile meanwhile: answer with ITS set (the same lines, the same answers).
+		_cy_tiles.Hold(set)
+		return _cy_tiles.Get(key)
+	elif set != null:
+		# A tile still streaming: this set is answered with but not registered. Held by the C# side a while, or its
+		# managed instance goes to the collector while chunk tasks still call it (CanyonTilesNative.Hold).
+		_cy_tiles.Hold(set)
+	return set
+
+
+## Registers the canyon tile of chunk ([param ipix], [param nside]) and, when it has lines, its neighbours
+## (prepare_mountain_frame): what the chunk's samples, border vertices and probes will ask.
+func prepare_pack_canyons_around(ipix: int, nside: int) -> void:
+	var level := nside
+	var ip := ipix
+	while level > export_nside:
+		level >>= 1
+		ip >>= 2
+	if not _cy_tiles.Has((level << 32) | ip):
+		_pack_canyon_tile(ip, level)
+	if not _has_pack_lines(get_chunk_modifiers(level, ip)):
+		return
+	for side: Variant in HEALPix.get_neighbors_nest(level, ip).values():
+		var n := int(side)
+		if n >= 0 and not _cy_tiles.Has((level << 32) | n):
+			_pack_canyon_tile(n, level)
+
+# ── Dune fields (DuneRelief) ─────────────────────────────────────────────
+
+## Does this body carry dune fields ([method prepare_dunes])? Read by the samplers on every thread.
+var _dunes_on := false
+## Its DuneFieldNative: the C# field and the registry of the mask tiles, shared by every frame; null without the
+## assembly (the GDScript then answers everything).
+var _dune_native: RefCounted = null
+## Export ipix → mask (DuneRelief.build_mask), under _dune_mutex.
+var _dune_masks: Dictionary = {}
+var _dune_mutex := Mutex.new()
+## Floor of the dunes' LOD gate: the finest vertex pitch of the body.
+var _dune_finest := 0.0
+## Stand-in zones per export tile (set_dune_overrides), empty in the game.
+var _dune_zone_overrides: Dictionary = {}
+
+
+## Turns the dune fields on when a biome with BiomeDefinition.dune_fields has zones in the pack. Main thread, after
+## set_crack_exclusions (the mask keeps off the baked POIs) and before the cache key and the first chunk
+## (PlanetTerrain.initialize). A PlanetData never prepared has no dunes.
+func prepare_dunes() -> void:
+	_dunes_on = false
+	_dune_native = null
+	_dune_mutex.lock()
+	_dune_masks = {}
+	_dune_mutex.unlock()
+	var pack = _ensure_modifier_pack()
+	if pack == null or export_nside <= 0:
+		return
+	var strings: Array = pack.get_manifest().get("strings", [])
+	_auto_load_all_biomes()
+	var found := false
+	for bd in _all_biomes:
+		if bd != null and bd.dune_fields and strings.has(bd.biome_type):
+			found = true
+			break
+	if not found:
+		return
+	_dune_finest = terrain_vertex_spacing_m()
+	_dune_native = DuneRelief.make_native(export_nside, radius, _dune_finest)
+	_dunes_on = true
+
+
+func has_dunes() -> bool:
+	return _dunes_on
+
+
+## Tests / tools: dune fields on a body without a pack, over stand-in zones — {export ipix: [zone, …]} in
+## first-match order (a tile left out has none). Main thread only; call before any chunk is built.
+func set_dune_overrides(zones_by_tile: Dictionary) -> void:
+	_dune_zone_overrides = zones_by_tile
+	for zones: Array in zones_by_tile.values():
+		for zone: Dictionary in zones:
+			PlanetChunk.index_populate_zone(zone)
+	_dune_mutex.lock()
+	_dune_masks = {}
+	_dune_mutex.unlock()
+	_dune_finest = terrain_vertex_spacing_m()
+	_dune_native = DuneRelief.make_native(export_nside, radius, _dune_finest)
+	_dunes_on = not zones_by_tile.is_empty()
+
+
+## The zones the dune mask reads for export tile [param ipix], in first-match order.
+func dune_zones_at(ipix: int) -> Array:
+	if not _dune_zone_overrides.is_empty():
+		return _dune_zone_overrides.get(ipix, [])
+	return populate_zones_at(export_nside, ipix)
+
+
+## What the dune fields add to the chunk cache key and relief_signature: "" without any (every other body keeps its
+## key byte for byte). The biomes' dune_fields flag reaches the key through biome_signature, the zones through the
+## populate fingerprint, the roads through theirs.
+func dune_signature() -> String:
+	return "_dn%d" % DuneRelief.ALGO_VERSION if _dunes_on else ""
+
+
+## The POI spheres the dunes keep off: the baked ones (never the networked: the mask is built once).
+func dune_pois() -> Array:
+	return _crack_set.baked()
+
+
+## The dune mask of export tile [param ipix] (DuneRelief.build_mask), built on first ask and remembered — unless a
+## streamed tile it reads is still on its way: the answer is then provisional and not kept. Any thread.
+func dune_mask(ipix: int) -> PackedFloat32Array:
+	_dune_mutex.lock()
+	var hit: Variant = _dune_masks.get(ipix)
+	_dune_mutex.unlock()
+	if hit != null:
+		return hit
+	var pending := _dune_tiles_pending(ipix)
+	var mask := DuneRelief.build_mask(self, ipix)
+	if pending:
+		return mask
+	_dune_mutex.lock()
+	var raced: Variant = _dune_masks.get(ipix)
+	if raced != null:
+		mask = raced
+	else:
+		_dune_masks[ipix] = mask
+	_dune_mutex.unlock()
+	if _dune_native != null and not bool(_dune_native.Has(ipix)):
+		_dune_native.Put(ipix, mask)
+	return mask
+
+
+## Has export tile [param ipix] a zone of a dune biome?
+func _dune_tile_has_zone(ipix: int) -> bool:
+	for z: Dictionary in dune_zones_at(ipix):
+		if DuneRelief.zone_has_dunes(self, z):
+			return true
+	return false
+
+
+## Is a streamed modifier tile the mask of export tile [param ipix] reads (itself, the eight round it, their
+## ancestors: the zones inherit) still on its way?
+func _dune_tiles_pending(ipix: int) -> bool:
+	var pack = _ensure_modifier_pack()
+	if pack == null or not pack.is_streamed():
+		return false
+	var levels: PackedInt64Array = pack.get_levels()
+	var coarsest: int = int(levels[0]) if not levels.is_empty() else 1
+	var tiles: Array = [ipix]
+	tiles.append_array(HEALPix.get_neighbors_nest(export_nside, ipix).values())
+	for t: Variant in tiles:
+		var ip := int(t)
+		if ip < 0:
+			continue
+		var ns := export_nside
+		while ns >= coarsest:
+			if pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING:
+				return true
+			ns >>= 1
+			ip >>= 2
+	return false
+
+
+## What the dune fields add (m, ≥ 0) at unit [param dir] on a grid of pitch [param vtx_spacing_m]: the mask of
+## dir's export tile × DuneRelief.field. The C# twin answers when it holds the mask (TileFrameNative.Sample asks
+## the same object); else the mask is built here, registered, and the twin asked again. Any thread.
+func _dune_offset(dir: Vector3, vtx_spacing_m: float) -> float:
+	var eff := maxf(vtx_spacing_m, _dune_finest)
+	if eff >= DuneRelief.GATE_ALL_M:
+		return 0.0
+	if _dune_native != null:
+		var fast: float = _dune_native.Offset(dir, vtx_spacing_m)
+		if not is_nan(fast):
+			return fast
+	var ipix := HEALPix.vec2pix_nest(export_nside, dir)
+	var mask := dune_mask(ipix)
+	if _dune_native != null and bool(_dune_native.Has(ipix)):
+		return _dune_native.Offset(dir, vtx_spacing_m)
+	var w: float
+	if mask.size() == 1:
+		w = mask[0]
+	else:
+		var uv := _direction_to_pixel_uv(dir, ipix, export_nside)
+		w = DuneRelief.mask_at(mask, uv.x, uv.y)
+	if w <= 0.0:
+		return 0.0
+	return w * DuneRelief.field(dir.x, dir.y, dir.z, radius, eff)
+
+
+## The dunes (m, ≥ 0) at unit [param dir] for a mesh FINER than the terrain, of pitch [param pitch_m]: the same
+## surface as [method _dune_offset], read between the terrain's vertices (the terrain's finest pitch is no floor
+## here). The GDScript reference of DuneFieldNative.Fine, which a fine mesh laid over the terrain reads through
+## DuneFineHeightNative ([method make_dune_fine_height]). 0 on a body without dunes. Any thread.
+func dune_fine_offset(dir: Vector3, pitch_m: float) -> float:
+	if not _dunes_on or pitch_m >= DuneRelief.GATE_ALL_M:
+		return 0.0
+	var ipix := HEALPix.vec2pix_nest(export_nside, dir)
+	var mask := dune_mask(ipix)
+	var w: float
+	if mask.size() == 1:
+		w = mask[0]
+	else:
+		var uv := _direction_to_pixel_uv(dir, ipix, export_nside)
+		w = DuneRelief.mask_at(mask, uv.x, uv.y)
+	if w <= 0.0:
+		return 0.0
+	return w * DuneRelief.field(dir.x, dir.y, dir.z, radius, pitch_m)
+
+
+## East and north unit vectors of the tangent plane at unit [param centre] (the frame of DuneFineHeightNative and of
+## the Dying Mountain reliefs): east = normalise(Y × centre), north = centre × east.
+static func dune_plane_axes(centre: Vector3) -> Array[Vector3]:
+	var l := sqrt(centre.z * centre.z + centre.x * centre.x)
+	var east := Vector3(1.0, 0.0, 0.0) if l < 1e-12 else Vector3(centre.z / l, 0.0, -centre.x / l)
+	return [east, centre.cross(east)]
+
+
+## Unit direction of the point ([param x] east, [param y] north, m) of the tangent plane at [param centre].
+func dune_plane_dir(centre: Vector3, x: float, y: float) -> Vector3:
+	var axes := dune_plane_axes(centre)
+	return (centre + (axes[0] * x + axes[1] * y) / radius).normalized()
+
+
+## Registers the dune masks of every export tile within [param reach_m] of unit [param centre], so the C# half
+## answers there without a miss. Call before reading a patch ([method make_dune_fine_height]). Any thread.
+func prepare_dune_patch(centre: Vector3, reach_m: float) -> void:
+	if not _dunes_on:
+		return
+	# Half a tile's side between probes: no tile the square touches is skipped.
+	var step := 0.5 * HEALPix.pixel_side_length(export_nside, radius)
+	var n := int(ceil(reach_m / step))
+	var seen := {}
+	for iy in range(-n, n + 1):
+		for ix in range(-n, n + 1):
+			var ipix := HEALPix.vec2pix_nest(export_nside, dune_plane_dir(centre, ix * step, iy * step))
+			if not seen.has(ipix):
+				seen[ipix] = true
+				dune_mask(ipix)
+
+
+## The dunes within [param reach_m] of unit [param centre] as a relief a fine mesh reads (DuneFineHeightNative:
+## Reach, Height(x east, y north, pitch)), its mask tiles registered; null without dunes or without the C# half.
+func make_dune_fine_height(centre: Vector3, reach_m: float) -> RefCounted:
+	if not _dunes_on or _dune_native == null:
+		return null
+	var script := NativeScript.load_usable("res://scenes/planet/native/DuneFineHeightNative.cs",
+			["Configure", "Height", "Dir", "East", "North"])
+	if script == null:
+		return null
+	var patch: RefCounted = script.new()
+	prepare_dune_patch(centre, reach_m)
+	patch.Configure(_dune_native, centre, reach_m)
+	return patch
 
 
 ## The heightmap alone (pack tiles, pyramid climb, equirect fallback) — the
@@ -6165,9 +6684,15 @@ func crack_clearance(dir: Vector3, pois: Array = crack_pois()) -> float:
 ## carve paths and the normal probes all multiply the same carve by it.
 func crack_factor(dir: Vector3, pois: Array = crack_pois(), frame: TileFrame = null) -> float:
 	var w := crack_clearance(dir, pois)
-	if w <= 0.0 or _has_mountains != 1:
+	if w <= 0.0 or (_has_mountains != 1 and _cy_tiles == null):
 		return w
-	return w * (1.0 - mountain_mask(dir, frame))
+	if _has_mountains == 1:
+		w = w * (1.0 - mountain_mask(dir, frame))
+	# The pack's canyon lines keep the network off their walls, as the POI spheres do (TileFrameNative.Factor's
+	# order).
+	if _cy_tiles != null:
+		w = w * (1.0 - pack_canyon_crack_mask(dir))
+	return w
 
 
 var _crack_noise: CrackNoise = null
