@@ -164,6 +164,16 @@ const SHORT_GUIDES: float = 2.0
 ## roots' distance: a fringe was a lattice of ropes with the forehead between them.
 ## CURL_LOCKS: the waves do not run level round the head, they shift from one lock to the next -- by .z of a pitch
 ## at most, over half a cycle of .x (across the head) and .y (front to back) cycles per metre, by the place too.
+## How far along a hair the comb holds it (m), then its weight takes over: a share of the cut's length, between
+## COMB_REACH_MIN and COMB_REACH_MAX. It was the whole hair up to 18 cm and a third of it past that: a mid-length
+## cut with a parting was combed sideways to its tips and stood out from the head in wings, where the same cut
+## 1 cm longer fell.
+const COMB_OVER: float = 0.054
+const COMB_REACH_MIN: float = 0.3
+const COMB_REACH_MAX: float = 2.0
+## A crest or a quiff is held by its comb to the tip up to this length (m), and over its first third past it, as
+## they were: left to its weight past COMB_OVER, it falls apart in spikes.
+const COMB_HELD_BELOW: float = 0.18
 const CURL_TOGETHER := Vector3(0.85, 0.45, 0.8)
 const CURL_LOCKS := Vector3(7.0, 6.0, 0.35)
 const DRAW_SPACING: float = 0.018
@@ -311,7 +321,9 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["lift"] = lerpf(0.25, 0.12, smoothstep(0.03, 0.2, top)) + 0.1 * curly + 0.45 * coily
 	s["gravity"] = lerpf(0.35, 1.1, long_hair) * (1.0 - 0.95 * coily)
 	s["comb"] = lerpf(0.7, 1.0, smoothstep(0.03, 0.12, top)) * (1.0 - 0.9 * coily)
-	s["comb_reach"] = 0.3 if top > 0.18 else 2.0
+	s["comb_reach"] = clampf(COMB_OVER / top, COMB_REACH_MIN, COMB_REACH_MAX)
+	if cut.part == HairCut.Part.UP or cut.part == HairCut.Part.CREST:
+		s["comb_reach"] = COMB_REACH_MIN if top > COMB_HELD_BELOW else COMB_REACH_MAX
 	s["stiff"] = 0.5 - 0.2 * coily
 	s["volume"] = lerpf(0.007, 0.016, cut.volume) + 0.03 * coily
 	s["frizz"] = 0.03 + 0.04 * c + 0.85 * coily
@@ -724,6 +736,7 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var point: Vector3 = root
 	var out := PackedVector3Array([root])
 	var own_reach: float = float(style["comb_reach"])
+	var bare_front: bool = float(style["fringe"]) <= 0.0
 	var over: float = 0.0
 	var carry: float = float(style.get("frizz_carry", 0.0))
 	var push := Vector3.ZERO
@@ -732,6 +745,10 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 		# A front hair combed aside all along (_strands: so it does not fall over the face) is, once beside the face,
 		# combed no further than the cut's: it falls with the others. Combed on, a long hair went on sideways to its
 		# tip and stood out diagonally from the side of the head.
+		# Over a forehead worn bare, a hair is combed off it wherever it is rooted: one from further back, its comb
+		# spent (COMB_OVER), went on forward and hung over the forehead.
+		if bare_front and point.z - _head.centre.z > 0.03 and absf(point.x - _head.centre.x) < 0.07:
+			reach = maxf(reach, COMB_REACH_MAX)
 		if reach > own_reach and absf(point.x - _head.centre.x) > FACE_HALF_WIDTH:
 			reach = own_reach
 		var drawn: Vector3 = _normal3()

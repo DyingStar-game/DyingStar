@@ -493,6 +493,74 @@ func test_a_hair_cut_above_the_eyes_keeps_its_points_along_it() -> void:
 			assert_eq(heaped, 0, "%s: no hair has two points in one place" % id)
 
 
+func test_mid_length_hair_falls_beside_the_head() -> void:
+	# The comb held a hair to its tip up to 18 cm of length, and over its first third past that: a mid-length cut
+	# with a parting was combed sideways all along and stood out from the head in wings at the jaw, where the same
+	# cut 1 cm longer fell. Its comb spent, a hair from further back also went on forward and hung over a forehead
+	# worn bare (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for part: int in [HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.CROWN, HairCut.Part.BACK]:
+		var cut := HairCut.new()
+		cut.length = 0.5
+		cut.sides = 0.6
+		cut.part = part
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var falls: Array = []
+			var widths: Array = []
+			var over: int = 0
+			for k in HairStrands.guide_count(made):
+				var tip: Vector3 = made.strand_points[k * n + n - 1] - head.centre
+				over += 1 if tip.z > 0.04 and absf(tip.x) < HairGroom.FACE_HALF_WIDTH and tip.y < 0.08 else 0
+				if tip.y > -0.02 or tip.z > 0.04:
+					continue  # ends on the head, or in front of the face
+				var from: Vector3 = made.strand_points[k * n + n - 1 - n / 4] - head.centre
+				falls.append(-(tip - from).normalized().y)
+				widths.append(Vector2(tip.x, tip.z).length())
+			falls.sort()
+			widths.sort()
+			var steep: float = falls[falls.size() / 4]
+			var wide: float = widths[widths.size() * 9 / 10]
+			gut.p("parting %d C# %s: %d hairs hang, a quarter fall less steeply than %.2f, a tenth end over %.3f m from the "
+					% [part, native, falls.size(), steep, wide] + "head's axis, %d end over the forehead" % over)
+			assert_gt(falls.size(), 300, "hairs hanging beside the head to measure")
+			assert_gt(steep, 0.97, "parting %d: the tips hang down" % part)
+			assert_lt(wide, 0.137, "parting %d: the hair stays by the head" % part)
+			assert_lt(over, 30, "parting %d: the forehead is bare" % part)
+	# Long hair worn without a fringe: the tuft that hung on one side of the forehead, cut square above the eyes.
+	var parted := HairCut.preset("long_wavy")
+	parted.length = 0.64
+	parted.sides = 0.55
+	parted.volume = 0.3
+	parted.recession = 0.25
+	for part: int in [HairCut.Part.LEFT, HairCut.Part.RIGHT, HairCut.Part.CENTRE]:
+		parted.part = part
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(parted, native)[1]
+			var n: int = made.strand_size
+			var over: int = 0
+			for k in HairStrands.guide_count(made):
+				for i in n:
+					var at: Vector3 = made.strand_points[k * n + i] - head.centre
+					if at.z > 0.06 and absf(at.x) < 0.045 and at.y > HairGroom.FACE_TOP_FROM_CENTRE and at.y < 0.07:
+						over += 1
+						break
+			gut.p("long hair, parting %d C# %s: %d hairs pass in front of the forehead" % [part, native, over])
+			assert_lt(over, 2, "parting %d: the forehead is bare" % part)
+	# No step at a length: a cut a little longer is combed nearly as far.
+	var shorter := HairCut.new()
+	var longer := HairCut.new()
+	shorter.set_top_length(HairGroom.COMB_HELD_BELOW - 0.002)
+	longer.set_top_length(HairGroom.COMB_HELD_BELOW + 0.002)
+	var reach := func(cut: HairCut) -> float: return float(HairGroom.style_of(cut)["comb_reach"]) * cut.top_length()
+	assert_almost_eq(float(reach.call(shorter)), float(reach.call(longer)), 0.005, "as far along the hair, either side of 18 cm")
+	# A quiff and a crest are held to the tip, as they were.
+	for id: String in ["quiff", "crest", "mohawk"]:
+		assert_eq(float(HairGroom.style_of(HairCut.preset(id))["comb_reach"]), HairGroom.COMB_REACH_MAX, "%s is combed to its tip" % id)
+
+
 func test_a_greying_beard_is_white_hairs_among_dark_ones() -> void:
 	var head: HairHead = HairHead.shared()
 	var beard: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]

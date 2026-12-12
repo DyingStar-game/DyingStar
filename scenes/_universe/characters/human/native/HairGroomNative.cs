@@ -79,6 +79,7 @@ public partial class HairGroomNative : RefCounted
     private const double FringeFront = 0.045;
     private const double FringeReach = 1.4;
     private const double FringeShare = 0.1, FringeGainMax = 6.0;  // HairGroom.FRINGE_SHARE, FRINGE_GAIN_MAX
+    private const double CombReachMax = 2.0;  // HairGroom.COMB_REACH_MAX
     private const double FringeFallsFrom = 0.033;
     private const double FringeFallsFully = 0.041;
     // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
@@ -425,12 +426,16 @@ public partial class HairGroomNative : RefCounted
         var output = new Vector3[n];
         output[0] = root;
         double ownReach = style[CombReach];
+        bool bareFront = style[Fringe] <= 0.0;
         double over = 0.0;
         double carry = style[FrizzCarry];
         Vector3 push = Vector3.Zero;
         for (int k = 0; k < seg; k++)
         {
             double t = (double)(k + 1) / seg;
+            // Over a forehead worn bare, a hair is combed off it wherever it is rooted (HairGroom.COMB_REACH_MAX).
+            if (bareFront && (double)point.Z - (double)_centre.Z > 0.03 && Math.Abs((double)point.X - (double)_centre.X) < 0.07)
+                reach = Math.Max(reach, CombReachMax);
             // A front hair combed aside all along is, once beside the face, combed no further than the cut's.
             if (reach > ownReach && Math.Abs((double)point.X - (double)_centre.X) > FaceHalfWidth)
                 reach = ownReach;
