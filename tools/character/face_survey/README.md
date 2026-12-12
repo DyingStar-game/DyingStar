@@ -43,6 +43,11 @@ cd ~/datasets/ffhq
    `age_measure.py`: what age and sex do to a face's proportions (lips, mouth, jaw, lower face, eyes, brows) on
    FFHQ's neutral front adults, beside our plain faces of the same ages (`photo_pairs.tscn --plain`; `--mods`
    shows what one slider does): what `HumanMacros.AGE_FEATURES` are set on.
+   `stubble_measure.py`: how much a beard darkens the skin under the nose, on the chin and on the cheeks, as a share
+   of the way from the skin's lightness to the hair's (`measure_beards.tscn`'s numbers, a shaven face's taken off),
+   on FFHQ's dark-haired men by their facial hair labels and on our renders of the same faces shaven and bearded:
+   what the stubble's shade is set on (`human_hair_scalp.gdshader` `stubble_cover`). FFHQ: 0.18 / 0.11 / 0.11 for a
+   short beard, 0.55 / 0.35 / 0.28 for a beard; our stubble 0.27 / 0.15 / 0.33, our full beard 1.00 / 0.67 / 0.47.
    `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
    (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
    shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones

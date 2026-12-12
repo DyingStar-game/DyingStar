@@ -31,10 +31,14 @@ uniform float scalp_cover : hint_range(0.0, 1.0) = 0.85;
 // How the cover follows the density, from the hairline in: 1 = in proportion, higher = the cover comes in
 // later (more skin at the hairline), lower = sooner.
 uniform float cover_curve : hint_range(0.3, 3.0) = 1.3;
-// Share of that cover a stubble of fair hair keeps, 0..1 (white or blond; dark hair keeps it all, grey part of
-// it): with no hairs over it (COLOR.r = 0, a stubble's shade) the layer is all there is of the beard's colour, and
-// fair hairs seen end-on barely shade the skin -- under a white or grey stubble it was a grey mask painted round
-// the mouth.
+// Share of that cover a stubble keeps, 0..1: with no hairs over it (COLOR.r = 0, a stubble's shade) the layer is
+// all there is of the beard under its dots, and hairs a few millimetres long seen end-on shade the skin far less
+// than a beard does. Whole, a dark stubble was a block painted over the lip: 0.72 of the way from the skin's
+// lightness to the hair's under the nose, where FFHQ's dark-haired men with a short beard measure 0.18 (their full
+// beards 0.55). At 0.2: 0.27 under the nose, 0.15 on the chin (PhotoBeard's measures, shaven faces taken off).
+uniform float stubble_cover : hint_range(0.0, 1.0) = 0.2;
+// The same for a stubble of fair hair (white or blond; grey between the two): the layer is the hairs' colour, and
+// under a white or grey stubble it was a grey mask painted round the mouth.
 uniform float fair_stubble_cover : hint_range(0.0, 1.0) = 0.15;
 // How much darker than the hair colour the roots are, 0..1: the light barely reaches the skin under the hair.
 uniform float root_shadow : hint_range(0.0, 1.0) = 0.45;
@@ -69,7 +73,7 @@ void fragment() {
 	ALPHA = scalp_cover * pow(clamp(density, 0.0, 1.0), cover_curve);
 	// (Linear luminance: 0.003 black, 0.05 mid brown, 0.36 blond, 0.48 white.)
 	float fair = smoothstep(0.03, 0.3, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
-	ALPHA *= mix(mix(1.0, fair_stubble_cover, fair), 1.0, COLOR.r);
+	ALPHA *= mix(mix(stubble_cover, fair_stubble_cover, fair), 1.0, COLOR.r);
 	vec3 base = mix(max(hair_colour.rgb, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (grain - 0.5) * 2.0 * strand_variation;
 	ALBEDO = base * (1.0 - root_shadow);
