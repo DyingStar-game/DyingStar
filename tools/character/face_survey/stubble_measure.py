@@ -117,9 +117,16 @@ def main():
         faces = {os.path.basename(p).split("_")[0]: v for p, v in rows.items()}
         for letter in sorted({k[0] for k in faces} - {"s"}):
             pairs = [(v, faces["s" + k[1:]]) for k, v in faces.items() if k[0] == letter and "s" + k[1:] in faces]
+            if not pairs:
+                continue  # no shaven render of these faces in this file
             worn, bare = np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs])
             shaven = {z: bare[:, names.index(z + "_dl50")] for z in ZONES}
-            # The span is the shaven render's: a beard's own hairs are not what its skin is compared with.
+            # Same face, same light: the bearded render is read against the shaven one's skin, not its own (a beard
+            # reaches the cheeks the skin's lightness is taken on, and moved it by up to 8 L* from one run to the
+            # next). The span is the shaven render's too.
+            moved = worn[:, names.index("ref_l")] - bare[:, names.index("ref_l")]
+            for z in ZONES:
+                worn[:, names.index(z + "_dl50")] += moved
             worn[:, names.index("ref_l")], worn[:, names.index("hair_l")] = bare[:, names.index("ref_l")], bare[:, names.index("hair_l")]
             line("%s %s" % (os.path.basename(path), letter), len(pairs), shares(names, worn, shaven))
 
