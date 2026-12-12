@@ -112,8 +112,15 @@ const FLYAWAY_GRAVITY: float = 0.9
 const FLYAWAY_COMB: float = 0.15
 const FLYAWAY_STIFF: float = 0.3
 const FLYAWAY_FRIZZ: float = 0.35
+## How much of a flyaway's random push carries from one step of its growth to the next (0..1; the cut's own hairs:
+## 0, a push drawn anew at each step -- a coil's kinks). Drawn anew, a flyaway of a few long steps was a broken
+## line down the forehead, turning 39 degrees at a tenth of its points; carried, it bends one way, then another.
+const FLYAWAY_CARRY: float = 0.7
 ## A flyaway's length, as a share of the cut's (drawn between the two).
 const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
+## Above the forehead a flyaway is a short wisp, this long at most (m, by its layer): as long as the cut, it lay
+## down the forehead to the brows, a dark line across the face. Those of the temples and the back keep their length.
+const FLYAWAY_FRONT := Vector2(0.015, 0.04)
 ## Along the hairline grow the short fine hairs that never grow out. Where the hair's density at the root is under
 ## BABY_EDGE (0..1, in the hairline's fade), a share of the hairs -- all of them at its very edge, none at
 ## BABY_EDGE -- are no longer than BABY_LENGTH (m, at the edge .. at BABY_EDGE): without them a hairline is the rim
@@ -161,7 +168,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len", "draw_seg"]
+		"flyaways", "loose_len", "draw_seg", "frizz_carry"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -511,6 +518,7 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["comb"] = FLYAWAY_COMB
 	s["stiff"] = FLYAWAY_STIFF
 	s["frizz"] = float(style["frizz"]) + FLYAWAY_FRIZZ
+	s["frizz_carry"] = FLYAWAY_CARRY
 	s["quiff"] = 0.0
 	return s
 
@@ -606,6 +614,8 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		if float(style["flyaways"]) > 0.0 and _uniform() < float(style["flyaways"]) * (FLYAWAY_SHARE + FLYAWAY_EDGE * (1.0 - root_density)):
 			loose = true
 			length = float(style["loose_len"]) * _range(FLYAWAY_LENGTH.x, FLYAWAY_LENGTH.y)
+			if rel.z > 0.03 and absf(rel.x) < 0.07:
+				length = minf(length, lerpf(FLYAWAY_FRONT.x, FLYAWAY_FRONT.y, layer))
 			grow_style = _loose_style(style)
 		var strand: PackedVector3Array = _smoothed(_grow_one(root, normal, length, layer, grow_style, reach), n)
 		if style["curl"] > 0.0:
@@ -667,6 +677,8 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var out := PackedVector3Array([root])
 	var own_reach: float = float(style["comb_reach"])
 	var over: float = 0.0
+	var carry: float = float(style.get("frizz_carry", 0.0))
+	var push := Vector3.ZERO
 	for k in seg:
 		var t: float = float(k + 1) / seg
 		# A front hair combed aside all along (_strands: so it does not fall over the face) is, once beside the face,
@@ -674,10 +686,12 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 		# tip and stood out diagonally from the side of the head.
 		if reach > own_reach and absf(point.x - _head.centre.x) > FACE_HALF_WIDTH:
 			reach = own_reach
+		var drawn: Vector3 = _normal3()
+		push = drawn if k == 0 or carry <= 0.0 else push * carry + drawn * sqrt(1.0 - carry * carry)
 		var want: Vector3 = direction * stiff + Vector3.DOWN * gravity * (0.4 + 0.6 * t) \
 				+ _flow(style["flow"], point, style) * float(style["comb"]) * maxf(0.0, 1.0 - t / reach) \
 				* (1.0 - QUIFF_COMB_DELAY * quiff * (1.0 - t)) \
-				+ _normal3() * float(style["frizz"])
+				+ push * float(style["frizz"])
 		var previous: Vector3 = point
 		point += want.normalized() * step
 		var off: float = clear * minf(1.0, 0.5 + 0.5 * t * seg)

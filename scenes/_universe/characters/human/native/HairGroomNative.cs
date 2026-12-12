@@ -28,10 +28,15 @@ public partial class HairGroomNative : RefCounted
     // Style fields, in HairGroom.NATIVE_STYLE order.
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
-        Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23;
+        Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
+        FrizzCarry = 24;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
     private const double FlyawayShare = 0.015, FlyawayEdge = 0.25, FlyawayLift = 0.2, FlyawayGravity = 0.9, FlyawayComb = 0.15,
         FlyawayStiff = 0.3, FlyawayFrizz = 0.35, FlyawayLengthMin = 0.25, FlyawayLengthMax = 0.8;
+    // HairGroom.FLYAWAY_CARRY: how much of a flyaway's random push carries from one step to the next.
+    private const double FlyawayCarry = 0.7;
+    // HairGroom.FLYAWAY_FRONT: above the forehead a flyaway is a short wisp.
+    private const double FlyawayFrontMin = 0.015, FlyawayFrontMax = 0.04;
     // HairGroom.QUIFF_LIFT, QUIFF_STIFF, QUIFF_HOLD, QUIFF_COMB_DELAY, QUIFF_Z.
     private const double QuiffLift = 0.95, QuiffStiff = 0.95, QuiffHold = 1.0, QuiffCombDelay = 1.0;
     private const double QuiffFromZ = -0.01, QuiffToZ = 0.035;
@@ -58,6 +63,7 @@ public partial class HairGroomNative : RefCounted
         s[Comb] = FlyawayComb;
         s[Stiff] = FlyawayStiff;
         s[Frizz] = style[Frizz] + FlyawayFrizz;
+        s[FrizzCarry] = FlyawayCarry;
         s[Quiff] = 0.0;
         return s;
     }
@@ -292,6 +298,8 @@ public partial class HairGroomNative : RefCounted
             {
                 loose = true;
                 length = style[LooseLen] * Range(FlyawayLengthMin, FlyawayLengthMax);
+                if ((double)rel.Z > 0.03 && Math.Abs((double)rel.X) < 0.07)
+                    length = Math.Min(length, FlyawayFrontMin + (FlyawayFrontMax - FlyawayFrontMin) * layer);
                 growStyle = LooseStyle(style);
                 growFlow = FlowCrown;
             }
@@ -382,16 +390,20 @@ public partial class HairGroomNative : RefCounted
         output[0] = root;
         double ownReach = style[CombReach];
         double over = 0.0;
+        double carry = style[FrizzCarry];
+        Vector3 push = Vector3.Zero;
         for (int k = 0; k < seg; k++)
         {
             double t = (double)(k + 1) / seg;
             // A front hair combed aside all along is, once beside the face, combed no further than the cut's.
             if (reach > ownReach && Math.Abs((double)point.X - (double)_centre.X) > FaceHalfWidth)
                 reach = ownReach;
+            Vector3 drawn = Normal3();
+            push = k == 0 || carry <= 0.0 ? drawn : Mul(push, carry) + Mul(drawn, Math.Sqrt(1.0 - carry * carry));
             Vector3 want = Mul(direction, stiff) + Mul(Mul(Vector3.Down, gravity), 0.4 + 0.6 * t)
                 + Mul(Mul(Mul(Flow(flow, point, style, tie), style[Comb]), Math.Max(0.0, 1.0 - t / reach)),
                     1.0 - QuiffCombDelay * quiff * (1.0 - t))
-                + Mul(Normal3(), style[Frizz]);
+                + Mul(push, style[Frizz]);
             Vector3 previous = point;
             point += Mul(want.Normalized(), step);
             double off = clear * Math.Min(1.0, 0.5 + 0.5 * t * seg);

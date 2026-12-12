@@ -305,6 +305,51 @@ func test_a_short_top_is_a_full_head_of_hair() -> void:
 	assert_eq(int(HairGroom.style_of(cut)["guides"]), plain, "long hair keeps its guides")
 
 
+func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
+	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
+	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for tie: int in [HairCut.Tie.BUN, HairCut.Tie.TOP_BUN]:
+		var cut := HairCut.preset("bun")
+		cut.tie = tie
+		cut.flyaways = 1.0
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var turns: Array[float] = []
+			var loose: int = 0
+			for k in HairStrands.guide_count(made):
+				if made.color[k].r < 0.5:
+					continue  # tied: only a flyaway is loose on this head
+				loose += 1
+				for i in range(1, n - 1):
+					var a: Vector3 = made.strand_points[k * n + i] - made.strand_points[k * n + i - 1]
+					var b: Vector3 = made.strand_points[k * n + i + 1] - made.strand_points[k * n + i]
+					if a.length() > 1e-5 and b.length() > 1e-5:
+						turns.append(rad_to_deg(a.angle_to(b)))
+			turns.sort()
+			assert_gt(loose, 20, "tie %d: flyaways to measure" % tie)
+			if turns.is_empty():
+				continue
+			var p90: float = turns[turns.size() * 9 / 10]
+			gut.p("tie %d C# %s: %d flyaways x %d points, turns p50 %.1f p90 %.1f max %.1f deg" % [tie, native, loose, n,
+					turns[turns.size() / 2], p90, turns[-1]])
+			# 39 degrees with a push drawn anew at each step.
+			assert_lt(p90, 27.0, "tie %d: a flyaway bends a little at a time (%.1f deg)" % [tie, p90])
+			# And above the forehead it is a wisp, not a strand down to the brows.
+			for k in HairStrands.guide_count(made):
+				var rel: Vector3 = made.strand_points[k * n] - head.centre
+				if made.color[k].r < 0.5 or rel.z <= 0.03 or absf(rel.x) >= 0.07:
+					continue
+				var length: float = 0.0
+				for i in n - 1:
+					length += made.strand_points[k * n + i].distance_to(made.strand_points[k * n + i + 1])
+				if length > HairGroom.FLYAWAY_FRONT.y * 1.05:
+					fail_test("tie %d: a flyaway of %.0f mm above the forehead" % [tie, length * 1000.0])
+					break
+
+
 func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 	HumanBuilder.prepare()  # makes the C# twin on this (main) thread
 	var head: HairHead = HairHead.shared()
