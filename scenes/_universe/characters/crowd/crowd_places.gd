@@ -11,6 +11,9 @@ extends RefCounted
 ## depot, a mine or a garage is where they work, a dispenser or the teleporter is where they gather. A type that is
 ## none of these (a lamppost, a crate) is scenery. The positions are local to the village (its layout's frame).
 
+## The layout reader whose spawn rules decide which items count (top_items), as LayoutFootprint reads it.
+const PoiVillagesScript := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
+
 ## Types of networked props (their PropSync type_name) by what the crowd does there.
 const HOME_TYPES: PackedStringArray = ["spawnbuilding"]
 const WORK_TYPES: PackedStringArray = ["cargo_depot", "mining_depot", "mine_portal", "mine_site", "garage"]
@@ -54,7 +57,7 @@ static func of_scene(scene_path: String) -> Array:
 		return []
 	var layout: Node = packed.instantiate()
 	var items: Array = []
-	for item: Node in PoiVillages.top_items(layout):
+	for item: Node in PoiVillagesScript.top_items(layout):
 		var frame: Transform3D = LayoutLine.frame_in(item, layout)
 		items.append({ "key": str(item.name), "type": PropSync.of(item).type_name, "pos": frame.origin })
 	layout.free()
