@@ -228,6 +228,83 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	assert_lt(moustache.index.size(), full.index.size(), "a moustache is less hair than a full beard")
 
 
+## Under the jaw and down the neck the skin follows the neck's bones as well as the head's: a beard hung on the head
+## alone parted from the skin there (bare patches with torn edges from the ear down).
+func test_a_beard_follows_the_bones_of_the_skin_under_it() -> void:
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var bank: HumanBank = HumanMorph.shared().bank
+	for id: String in ["stubble", "full"]:
+		var made: Array[HumanAssetData] = BeardGroom.new(head).grow(BeardCut.preset(id))
+		var shade: HumanAssetData = made[0]
+		var off_head: int = 0
+		var wrong: int = 0
+		for r in shade.vertex.size():
+			var compact: int = shade.refs[r * 3]
+			for k in 4:
+				var weight: float = shade.bone_weights[r * 4 + k]
+				if weight <= 0.0:
+					continue
+				var bone: int = shade.bones[r * 4 + k]
+				var skin: float = 0.0
+				for j in 4:
+					if bank.skin_bones[compact * 4 + j] == bone:
+						skin += bank.skin_weights[compact * 4 + j]
+				if absf(skin - weight) > 1e-4:
+					wrong += 1
+				if bone != head.head_bone and weight > 0.2 and shade.color[r].a > 0.05:
+					off_head += 1
+		assert_eq(wrong, 0, "%s: its shade has the skin's own weights" % id)
+		assert_gt(off_head, 10, "%s: where it grows down the neck, it follows the neck" % id)
+		var worn: HumanAssetData = made[1]
+		var sums_off: int = 0
+		var neck: int = 0
+		for r in worn.vertex.size():
+			var sum: float = 0.0
+			for k in 4:
+				sum += worn.bone_weights[r * 4 + k]
+				if worn.bones[r * 4 + k] != head.head_bone and worn.bone_weights[r * 4 + k] > 0.2:
+					neck += 1
+			if absf(sum - 1.0) > 1e-4:
+				sums_off += 1
+		assert_eq(sums_off, 0, "%s: weights that sum to one" % id)
+		assert_gt(neck, 10, "%s: what is worn over the shade follows the neck too" % id)
+
+
+## The cheeks' zone runs back under the ear, to the jaw's angle: a stubble dotted the lobe and the tragus. And it began
+## 4 mm under the nose, at a straight line: a moustache grows from the nostrils' sill.
+func test_a_beard_keeps_off_the_ear_and_reaches_the_nose() -> void:
+	var head: HairHead = HairHead.shared()
+	var cut := BeardCut.preset("stubble")
+	cut.neck = 1.0
+	var shade: HumanAssetData = BeardGroom.new(head).grow(cut)[0]
+	var ear: int = 0
+	var on_ear: int = 0
+	var cheek: float = 0.0
+	var mid_lip: float = 0.0
+	var under_nose: float = 1.0
+	for r in shade.vertex.size():
+		var v: int = head.beard_shell_vertex[r]
+		var p: Vector3 = head.beard_position[v]
+		var grown: float = shade.color[r].a
+		# What stands out of the head behind the cheek is the ear and nothing else (the cheekbone, further forward).
+		if absf(p.x) > 0.072 and p.z < -0.015 and p.y > 1.578:
+			ear += 1
+			on_ear += 1 if grown > 0.0 else 0
+		elif p.z > 0.0 and p.z < 0.03 and p.y > 1.54 and p.y < 1.58:
+			cheek = maxf(cheek, grown)
+		if absf(p.x) < 0.01 and head.beard_zones[v * 4] > 0.0:
+			if p.y > 1.576 and p.y < 1.579:
+				mid_lip = maxf(mid_lip, grown)
+			elif p.y > 1.5825 and p.y < 1.5838:
+				under_nose = minf(under_nose, grown)
+	assert_gt(ear, 50, "the head's beard vertices reach the ear")
+	assert_eq(on_ear, 0, "no beard on the ear")
+	assert_gt(cheek, 0.3, "the cheek in front of it keeps its beard")
+	assert_gt(mid_lip, 0.5, "a moustache at the middle of the lip")
+	assert_almost_eq(under_nose, mid_lip, 0.01, "as thick 2 mm under the nose as at the middle of the lip")
+
+
 func test_a_beard_round_trips_through_its_bytes() -> void:
 	var cut := BeardCut.preset("goatee")
 	cut.shape = BeardCut.Shape.POINTED
