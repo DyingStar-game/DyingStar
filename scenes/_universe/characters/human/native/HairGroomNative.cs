@@ -29,7 +29,9 @@ public partial class HairGroomNative : RefCounted
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
         Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
-        FrizzCarry = 24;
+        FrizzCarry = 24, CurlTogether = 25;
+    // HairGroom.CURL_LOCKS (a Vector3 there: single precision, hence 0.35f).
+    private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
     private const double FlyawayShare = 0.015, FlyawayEdge = 0.25, FlyawayLift = 0.2, FlyawayGravity = 0.9, FlyawayComb = 0.15,
         FlyawayStiff = 0.3, FlyawayFrizz = 0.35, FlyawayLengthMin = 0.25, FlyawayLengthMax = 0.8;
@@ -457,11 +459,20 @@ public partial class HairGroomNative : RefCounted
         return output;
     }
 
+    /// <summary>HairGroom._lock_wave.</summary>
+    private static double LockWave(double u)
+    {
+        double s = Math.Abs((u - Math.Floor(u)) * 2.0 - 1.0);
+        return s * s * (3.0 - 2.0 * s);
+    }
+
     private Vector3[] CurlStrand(Vector3[] strand, double[] style, double clear)
     {
         int n = strand.Length;
-        double phase = Range(0.0, Math.Tau);
-        double turns = Math.Tau / style[Pitch] * Range(0.8, 1.25);
+        double together = style[CurlTogether];
+        double phase = Range(0.0, Math.Tau) * (1.0 - together);
+        double drawnTurns = Range(0.8, 1.25);
+        double turns = Math.Tau / style[Pitch] * (drawnTurns + (1.0 - drawnTurns) * together);
         double radiusScale = style[Curl] * Range(0.6, 1.3);
         var output = (Vector3[])strand.Clone();
         double arc = 0.0;
@@ -473,7 +484,12 @@ public partial class HairGroomNative : RefCounted
             Vector3 across = side - Mul(tangent, side.Dot(tangent));
             side = across.LengthSquared() > 1e-12 ? across.Normalized() : tangent.Cross(new Vector3(0.001, 1.001, 0.001)).Normalized();
             Vector3 e2 = tangent.Cross(side);
-            double angle = arc * turns + phase;
+            // HairGroom._curl: wavy hairs lying together wave together (by the place, not by each one's length).
+            Vector3 at = strand[k] - _centre;
+            double lockShift = (LockWave((double)at.X * CurlLocksX) + LockWave((double)at.Z * CurlLocksZ + 0.3)) * 0.5;
+            double placed = strand[k].DistanceTo(_crown) + lockShift * CurlLocksShift * style[Pitch];
+            double along = arc + (placed - arc) * together;
+            double angle = along * turns + phase;
             double radius = radiusScale * Smoothstep(0.0, 0.03, arc);
             output[k] = ClearOfHead(strand[k] + Mul(Mul(side, Math.Cos(angle)), radius) + Mul(Mul(e2, Math.Sin(angle)), radius), clear * 0.5);
         }

@@ -350,6 +350,55 @@ func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 					break
 
 
+## How far hairs lying together go different ways: the angles (deg) between the directions of two guides of
+## [param strands] passing through the same 4 mm of space, past their first third, sorted.
+func _crossings(strands: HumanAssetData) -> Array:
+	var n: int = strands.strand_size
+	var cells: Dictionary = {}
+	var out: Array = []
+	for k in HairStrands.guide_count(strands):
+		for i in range(n / 3, n - 1):
+			var p: Vector3 = strands.strand_points[k * n + i]
+			var d: Vector3 = strands.strand_points[k * n + i + 1] - p
+			if d.length() < 1e-5:
+				continue
+			var cell := Vector3i((p / 0.004).floor())
+			if not cells.has(cell):
+				cells[cell] = [k, d]
+			elif cells[cell][0] != k:
+				out.append(rad_to_deg(d.angle_to(cells[cell][1])))
+	out.sort()
+	return out
+
+
+func test_wavy_hairs_lying_together_wave_together() -> void:
+	# A hair's wave was counted along it from its root, with a phase and a pitch of its own: two wavy hairs through
+	# the same place were out of step there and crossed -- a lattice of ropes, the forehead showing through a fringe
+	# (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var straight: Array = _crossings(HairGroom.new(head).grow(HairCut.preset("long_straight"))[1])
+	gut.p("long_straight: %d crossings, p50 %.1f p90 %.1f deg" % [straight.size(), straight[straight.size() / 2],
+			straight[straight.size() * 9 / 10]])
+	for id: String in ["medium_wavy", "long_wavy"]:
+		var cut := HairCut.preset(id)
+		cut.fringe = 0.5
+		assert_lt(cut.curl, HairGroom.CURL_TOGETHER.y, "%s: a wave, not a curl" % id)
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var got: Array = _crossings(made)
+			assert_gt(got.size(), 2000, "%s: hairs lying together to measure" % id)
+			var p50: float = got[got.size() / 2]
+			var p90: float = got[got.size() * 9 / 10]
+			gut.p("%s C# %s: %d crossings, p50 %.1f p90 %.1f deg" % [id, native, got.size(), p50, p90])
+			# 28 to 32 degrees between two neighbours (one in ten over 50) with a wave of each hair's own; straight
+			# hair: 2.3.
+			assert_lt(p50, 22.0, "%s: wavy hairs side by side go the same way (%.1f deg)" % [id, p50])
+			assert_lt(p90, 44.0, "%s: few wavy hairs cross (%.1f deg)" % [id, p90])
+	# A curl coils by itself: nothing of its place in it.
+	assert_eq(float(HairGroom.style_of(HairCut.preset("afro"))["curl_together"]), 0.0, "a coil is each hair's own")
+
+
 func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 	HumanBuilder.prepare()  # makes the C# twin on this (main) thread
 	var head: HairHead = HairHead.shared()

@@ -151,6 +151,15 @@ const QUIFF_COMB_DELAY: float = 1.0
 ## hairs cover each other and more of them show little.
 const SHORT_BELOW := Vector2(0.012, 0.03)
 const SHORT_GUIDES: float = 2.0
+## Wavy hair waves in locks: hairs lying together bend together. CURL_TOGETHER.x of a hair's wave is its place's
+## (how far from the whorl a point is sets where the wave is there, at a common pitch), the rest its own (a phase
+## and a pitch drawn per hair, counted along it), up to a curl of .y; none past .z, where each hair coils by
+## itself. Counted along each hair from its root, two wavy hairs crossing a place were out of step there by their
+## roots' distance: a fringe was a lattice of ropes with the forehead between them.
+## CURL_LOCKS: the waves do not run level round the head, they shift from one lock to the next -- by .z of a pitch
+## at most, over half a cycle of .x (across the head) and .y (front to back) cycles per metre, by the place too.
+const CURL_TOGETHER := Vector3(0.85, 0.45, 0.8)
+const CURL_LOCKS := Vector3(7.0, 6.0, 0.35)
 const DRAW_SPACING: float = 0.018
 const CURL_POINTS: float = 9.0
 const MAX_DRAW_SEGMENTS: int = 64
@@ -168,7 +177,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len", "draw_seg", "frizz_carry"]
+		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -302,6 +311,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["frizz"] = 0.03 + 0.04 * c + 0.85 * coily
 	s["curl"] = 0.0 if c < 0.15 else lerpf(0.004, 0.009, curly) * (1.0 - 0.7 * coily)
 	s["pitch"] = lerpf(0.08, 0.045, curly) * (1.0 - 0.6 * coily)
+	s["curl_together"] = CURL_TOGETHER.x * (1.0 - smoothstep(CURL_TOGETHER.y, CURL_TOGETHER.z, c))
 	s["front"] = (lerpf(1.0, 0.75, smoothstep(0.1, 0.3, top)) if cut.fringe < 0.02 else 1.0) * (1.0 - 0.45 * curly)
 	s["fringe"] = lerpf(0.02, 0.07, cut.fringe) if cut.fringe >= 0.02 else 0.0
 	s["flow"] = ["crown", "part_centre", "part_left", "part_right", "back", "back", "back"][cut.part]
@@ -743,8 +753,9 @@ static func _smoothed(strand: PackedVector3Array, count: int) -> PackedVector3Ar
 ## path and the vertical, it spun round wherever a hair hangs or stands straight -- corners in every curl.
 func _curl(strand: PackedVector3Array, style: Dictionary, clear: float) -> PackedVector3Array:
 	var n: int = strand.size()
-	var phase: float = _range(0.0, TAU)
-	var turns: float = TAU / float(style["pitch"]) * _range(0.8, 1.25)
+	var together: float = float(style.get("curl_together", 0.0))
+	var phase: float = _range(0.0, TAU) * (1.0 - together)
+	var turns: float = TAU / float(style["pitch"]) * lerpf(_range(0.8, 1.25), 1.0, together)
 	var radius_scale: float = float(style["curl"]) * _range(0.6, 1.3)
 	var out := PackedVector3Array(strand)
 	var arc: float = 0.0
@@ -755,10 +766,21 @@ func _curl(strand: PackedVector3Array, style: Dictionary, clear: float) -> Packe
 		var across: Vector3 = side - tangent * side.dot(tangent)
 		side = across.normalized() if across.length_squared() > 1e-12 else tangent.cross(Vector3(0.001, 1.001, 0.001)).normalized()
 		var e2: Vector3 = tangent.cross(side)
-		var angle: float = arc * turns + phase
+		# Where the wave is at this point: by the hair's own length to it, or by the place (CURL_TOGETHER).
+		var at: Vector3 = strand[k] - _head.centre
+		var lock: float = (_lock_wave(at.x * CURL_LOCKS.x) + _lock_wave(at.z * CURL_LOCKS.y + 0.3)) * 0.5
+		var placed: float = strand[k].distance_to(_head.crown) + lock * CURL_LOCKS.z * float(style["pitch"])
+		var along: float = lerpf(arc, placed, together)
+		var angle: float = along * turns + phase
 		var radius: float = radius_scale * smoothstep(0.0, 0.03, arc)
 		out[k] = _clear_of_head(strand[k] + side * cos(angle) * radius + e2 * sin(angle) * radius, clear * 0.5)
 	return out
+
+
+## A smooth wave of period 1 between 0 and 1 (no sine: the twins must agree to the last bit).
+static func _lock_wave(u: float) -> float:
+	var s: float = absf(fposmod(u, 1.0) * 2.0 - 1.0)
+	return s * s * (3.0 - 2.0 * s)
 
 
 ## The hair past its tie: a tail hanging from it or a bun wound around it (groom.gathered): [strands].
