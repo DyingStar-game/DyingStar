@@ -80,6 +80,8 @@ var _alarm_told: bool = false
 var _dust_light_told: bool = false
 ## SERVER: whether the crowd was told since this node was made (the same reason as _alarm_told).
 var _crowd_told: bool = false
+## CLIENT: whether a retry of the crowd's drawing is set (the village has no network identity yet).
+var _crowd_retry_pending: bool = false
 ## CLIENT: the loudspeaker, made the first time the alarm sounds.
 var _siren: VillageSiren = null
 
@@ -87,6 +89,8 @@ var _siren: VillageSiren = null
 func _ready() -> void:
 	add_to_group(GROUP)
 	if not GameOrchestrator.is_server():
+		# The crowd's properties may have arrived with the village, before it was in the tree: draw it now.
+		_show_crowd.call_deferred()
 		return
 	var timer := Timer.new()
 	timer.name = "AlarmTimer"
@@ -469,10 +473,17 @@ func _show_alarm() -> void:
 ## layout. Nothing on the server (no drawing there: its bodies are another matter) nor before the village is a real
 ## networked frame. Deferred: the first update runs before the uuid.
 func _show_crowd() -> void:
-	if GameOrchestrator.is_server() or not is_inside_tree() or crowd_seed == "" or spawn_scene == "":
-		return
+	if GameOrchestrator.is_server() or crowd_seed == "" or spawn_scene == "" or not is_inside_tree():
+		return  # called again from _ready, and by the next update
 	var s := PropSync.of(self)
 	if s == null or s.uuid == "":
+		# The village is not yet a networked frame (its uuid comes after it enters the tree): the properties may
+		# never be sent again, so ask again shortly rather than wait for an update that may not come.
+		if not _crowd_retry_pending:
+			_crowd_retry_pending = true
+			get_tree().create_timer(0.5).timeout.connect(func() -> void:
+				_crowd_retry_pending = false
+				_show_crowd())
 		return
 	var view := get_node_or_null("VillageCrowd") as VillageCrowd
 	if view == null:
@@ -480,7 +491,8 @@ func _show_crowd() -> void:
 		view.name = "VillageCrowd"
 		add_child(view)
 	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
-	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene))
+	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene),
+			"%s (%s)" % [name, spawn_scene], float(radius_m))
 
 
 ## SERVER: forecast the weather at the village's centre (VillageAlarm.danger_at over LOOKAHEAD_S) and step its

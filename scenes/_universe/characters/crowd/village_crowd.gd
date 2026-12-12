@@ -37,6 +37,7 @@ var _instance := MultiMeshInstance3D.new()
 var _since_update := 0.0
 var _since_log := 0.0
 var _last_cost_us := 0
+var _last_said: String = ""
 
 
 func _ready() -> void:
@@ -55,15 +56,35 @@ func _ready() -> void:
 	add_child(_instance)
 
 
-## Draw [param snapshot] over [param places]; a size that did not change moves nothing but the citizens.
-func show_crowd(snapshot: CrowdSnapshot, places: Array) -> void:
+## Draw [param snapshot] over [param places] of the village [param village_name] whose radius is [param radius_m]; a
+## size that did not change moves nothing but the citizens. What it is made of is said once, and again when it changes.
+func show_crowd(snapshot: CrowdSnapshot, places: Array, village_name: String = "", radius_m: float = 0.0) -> void:
 	_snapshot = snapshot
 	_places = places
 	var budget := snapshot.draw_cap if snapshot.draw_cap > 0 else max_drawn
 	var count := mini(snapshot.size, budget) if not places.is_empty() else 0
 	if _multimesh.instance_count != count:
 		_multimesh.instance_count = count
+	# The instances move every beat, and the renderer's own bounds of them may lag a frame behind (nothing drawn
+	# until it catches up): bound the whole village once, a flat box around its centre.
+	var reach := radius_m if radius_m > 0.0 else 1000.0
+	_instance.custom_aabb = AABB(Vector3(-reach, -50.0, -reach), Vector3(2.0 * reach, 150.0, 2.0 * reach))
+	_say(village_name, snapshot, budget, count)
 	_update()
+
+
+func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int) -> void:
+	var kinds := { "home": 0, "work": 0, "leisure": 0 }
+	for place: Dictionary in _places:
+		kinds[place["kind"]] += 1
+	var line := "[VillageCrowd] %s: crowd %d, budget %d, %d drawn, places %s" % [village_name, snapshot.size, budget, count, kinds]
+	if line == _last_said:
+		return
+	_last_said = line
+	if _places.is_empty():
+		push_warning(line + " -- NO PLACE: nobody is drawn (the village's layout was not read or lists none)")
+	else:
+		print(line)
 
 
 ## How many citizens are drawn now.
