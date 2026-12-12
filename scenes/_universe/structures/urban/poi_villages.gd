@@ -121,6 +121,8 @@ func apply_prop_data(data: Dictionary) -> void:
 		crowd_seed = str(data[CrowdSnapshot.PROP_SEED])
 	if data.has(CrowdSnapshot.PROP_SIZE):
 		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
+	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE):
+		_show_crowd.call_deferred()
 
 	# A client registers the villages it receives. The server already knows them all from their data
 	# (server.gd), but one awake has a body around: registered from the node too, as the client does, its
@@ -457,6 +459,24 @@ func _show_alarm() -> void:
 		_siren.name = "VillageSiren"
 		add_child(_siren)
 	_siren.show_alarm(StringName(alarm), alarm_since)
+
+
+## CLIENT: draw the crowd the server replicated (VillageCrowd, child of this village), from the places of its
+## layout. Nothing on the server (no drawing there: its bodies are another matter) nor before the village is a real
+## networked frame. Deferred: the first update runs before the uuid.
+func _show_crowd() -> void:
+	if GameOrchestrator.is_server() or not is_inside_tree() or crowd_seed == "" or spawn_scene == "":
+		return
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		return
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	if view == null:
+		view = VillageCrowd.new()
+		view.name = "VillageCrowd"
+		add_child(view)
+	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size }),
+			CrowdPlaces.of_scene(spawn_scene))
 
 
 ## SERVER: forecast the weather at the village's centre (VillageAlarm.danger_at over LOOKAHEAD_S) and step its
