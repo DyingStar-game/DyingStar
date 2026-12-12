@@ -23,6 +23,9 @@ const HOME_TYPES: PackedStringArray = ["spawnbuilding"]
 const WORK_TYPES: PackedStringArray = ["cargo_depot", "mine"]
 const LEISURE_TYPES: PackedStringArray = []
 
+## The layout reader whose spawn rules decide which items count (top_items), as LayoutFootprint reads it.
+const PoiVillagesScript := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
+
 ## Layout path -> its places, read once: a layout is not read again for each village that uses it.
 static var _cache: Dictionary = {}
 
