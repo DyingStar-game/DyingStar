@@ -18,6 +18,7 @@ render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_sch
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // One dot per hair, tiling (hair_shell.png): G = a random value per hair. Read filtered: from a few pixels
 // away a scalp's roots are a shade, not specks.
@@ -71,7 +72,7 @@ void fragment() {
 }
 
 void light() {
-	vec3 lit = LIGHT_COLOR * ATTENUATION / PI;
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
 	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness, radians(3.0),
 			spec_strength, 1.0);

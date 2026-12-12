@@ -187,7 +187,9 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
    `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio, `--light=day` that sun under a daylight sky (the
-   studio's sky is black: nothing for a wet eye to reflect, no light in the shade);
+   studio's sky is black: nothing for a wet eye to reflect, no light in the shade), `--light=top` a lamp overhead
+   in a dim room (`top:16`: 16 degrees behind the head), `--light=panel` the game's LED panel there (an
+   `AreaLight3D`, which a shader's `light()` gets only through `human_lamp.gdshaderinc`: the interiors' light);
    `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
    (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds
    (`--random=100:60:2`: the first 60 from seed 100 of origin 2). Each run writes `faces.tsv` (name, female, years,
