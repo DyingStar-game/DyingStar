@@ -1,0 +1,79 @@
+# La foule de fond (crowd)
+
+Les habitants d'un village qui ne sont pas des PNJ à part entière : des centaines de silhouettes qui dorment, sortent du
+dortoir, vont travailler, se promènent le soir. Prototype, mesuré sur **M0001** (village minier, `ares_village_mining.tscn`).
+
+**Principe : rien n'est envoyé citoyen par citoyen.** Un citoyen est une fonction pure de
+`(graine du village, numéro, heure, lieux, rues)`. Le serveur (qui place les corps de collision) et chaque client (qui
+dessine) calculent donc la même chose. Ce qui circule : trois propriétés du village, quand elles changent.
+
+## La chaîne
+
+```
+universesimulator ──GET /api/internal/villages/{id}/population──▶ serveur Godot (MissionHeartbeat, 1 fois/min,
+   (population vivante, notables,                                  et 3 s après le réveil d'un village)
+    crowd_draw_cap)                                                       │ server_prop_update
+                                                                          ▼
+                                       Horizon ── canal 6 de poi_village (items_def/poi_village_def.json) ──▶ clients
+                                       propriétés : crowd_seed, crowd_size, crowd_cap
+```
+
+- Le simulateur dit **combien** (`crowd` = habitants − notables, sur une grille fixe pour que la valeur bouge peu),
+  **quelle graine** (`identitySeed`), **quel budget d'affichage** (`drawCap`, réglage `crowd_draw_cap`, 300 par défaut) et
+  **à quel pas** (`revision`). Lecture atomique (le tick écrit cohortes + horloge dans une transaction).
+- Le serveur ne remplace un instantané que par un `revision` **supérieur ou égal** (un reset de palier ne bouge pas l'horloge).
+- Les clients ne questionnent jamais le service eux-mêmes : ils lisent les propriétés du village.
+- `DS_CROWD_FORCE=M0001=5000` (env du serveur) force une taille sans simulateur (outil de mesure).
+
+## Les fichiers (`scenes/_universe/characters/crowd/`, `server/`)
+
+| Fichier | Rôle |
+|---|---|
+| `crowd_plan.gd` | **Le cœur, pur.** Journée d'un citoyen : dort dans sa chambre → sort par sa porte → marche jusqu'au travail → travaille (3/4 à l'intérieur, cachés) → promenade du soir le long des rues → rentre. `DAY_LENGTH_S` = 1440 s (jour de 24 min). Durée d'un trajet = longueur / 1,4 m/s (`leg_hours`). Aucune trigonométrie (déterminisme entre machines). |
+| `crowd_places.gd` | Lieux d'un village lus **dans son layout** (le fichier que serveur et clients ont) : par **scène** (`dormitory` = logement, `cargo_depot`/`garage`/`mine_*`… = travail, `food_dispenser`/`teleporter` = loisir). Les chambres = les deux portes du dortoir ; repli sur les habs (appartements de joueurs) s'il n'y a pas de dortoir. |
+| `crowd_routes.gd` | Graphe des rues (`LayoutRoads`), Dijkstra à égalité déterministe, point à la fraction t d'un trajet. Sans route : ligne droite. |
+| `crowd_snapshot.gd` | La foule d'un village (graine, taille, plafond, révision), `to_wire`/`from_wire` (3 propriétés), `drawn()`. |
+| `crowd_scene.gd` | **Où sont les citoyens dessinés maintenant** : plan + pas de côté pour les joueurs + écartement entre eux. Une seule source pour le client et le serveur. |
+| `crowd_avoid.gd` | Un citoyen s'écarte d'un joueur (finit à ≥ 0,9 m de son centre, continu dès 1,6 m). |
+| `crowd_separation.gd` | Deux citoyens ne s'interpénètrent jamais : celui qui marche passe à sa droite (donc deux qui se croisent de face passent de côtés opposés), celui qui est immobile est repoussé. Grille de 1 m. |
+| `village_crowd.gd` | **Client** : un `MultiMesh` de capsules, une couleur par activité (sombre = dort, jaune = en marche, bleu = travaille, vert = loisir), enfant du village. Journal `[VillageCrowd] …`. |
+| `server/village_crowds.gd` | **Serveur** : lit les faits du simulateur, garde l'instantané, `DS_CROWD_FORCE`. |
+| `server/crowd_bodies.gd` | **Serveur** : corps cinématiques (serveur de physique, sans nœud) pour les citoyens à < 12 m d'un joueur, 96 au plus par village, couche joueur, déplacés toutes les 0,2 s avec leur vitesse. Ni les endormis ni ceux qui travaillent à l'intérieur n'ont de corps. |
+| `poi_villages.gd` | Branche le tout : réplique `crowd_*` côté serveur, crée `VillageCrowd` côté client (`_ready` + nouvel essai si le village n'a pas encore son uuid), minuterie des corps. |
+| `mission_heartbeat.gd` | `_sync_crowds` (60 s) et `request_crowd_sync` (3 s après le réveil d'un village). |
+| `items_def/poi_village_def.json` | Doit lister `crowd_seed`, `crowd_size`, `crowd_cap`. **Une copie existe côté Horizon** (`ds_genericprops/props/`, image `horizon-data`). |
+
+Tests GUT : `test/unit/test_crowd_*.gd` (**jamais lancés** par l'auteur : pas de Godot dans son environnement).
+
+## Mettre en route (dev local, k3d + Telepresence)
+
+1. **Rescan des classes** après tout `class_name` nouveau : `godot --headless --path . --import` (le serveur lancé par le
+   panneau tourne sans éditeur et ignore sinon les classes ajoutées : cascade de « Failed to compile depended scripts »).
+2. Simulateur reconstruit (migrations 0019 à 0022) et déployé ; `./universesimulator import seeds/tarsis_3-ares.json` dans le pod ;
+   moteur allumé (`population_state.enabled`).
+3. `horizon-data` reconstruit **et pod Horizon supprimé** (les définitions de propriétés sont dans l'image).
+4. `server.ini` du serveur Godot : section `[auth]` (client `svc-game`) : **sans identité de service, le battement est endormi**
+   et le serveur ne lit jamais le simulateur. Ne pas committer ce changement local.
+5. Telepresence : jeu `server-idle` (`./scripts_linux/sets-dev.sh add server-idle`), une seule interception.
+6. Palier : `POST /api/admin/population/reset { "villageId": "<uuid>", "perVillage": 5000, "confirm": true }` (ou en base),
+   plafond d'affichage : réglage `crowd_draw_cap` du village. Voir `universesimulator/docs/reflexions/2026-12-10-plan-implementation-population.md`.
+
+## Pièges rencontrés
+
+- Propriétés reçues **avant** que le village soit dans l'arbre : un appel différé les perdait pour toujours.
+- `preload` de `poi_villages.gd` (pas de `class_name`) obligatoire dans `crowd_places.gd`.
+- Les types de props ne disent pas tout (`garage`, portail de mine, téléporteur = `simple_building`) : on lit les **scènes**.
+- Une méthode C# appelée depuis GDScript doit recevoir **tous** ses arguments (les valeurs par défaut n'existent pas) : `GDS_Enable`.
+- Le client lancé par le panneau n'a aucune option : tout réglage doit venir du simulateur/serveur.
+
+## Reste à faire
+
+- **Lissage du mouvement** : le client déplace les citoyens à 4 Hz sans interpolation (bonds de 35 cm). Piste : vitesse en
+  `INSTANCE_CUSTOM` + décalage dans un shader (aucun coût CPU par image).
+- **Événements** (rassemblements voulus) : aucun mécanisme ; les amas ne doivent exister que sur événement.
+- **Bâtiments** : les derniers mètres (rue → origine du bâtiment) traversent les murs ; piste : emprises `LayoutFootprint`
+  et points d'entrée.
+- **Étages** des habs (non utilisés : passerelles et escaliers), **cimetière** (pas un lieu de la foule), **nourriture** (le jeu n'en a pas).
+- **Mesure de performance côté Godot** (coût du dessin, du serveur de physique, du recalcul des plans à 900+ citoyens) : jamais faite.
+- Pousser les branches (rien n'est poussé) : `DyingStar` `feat/crowd-prototype`, `horizonserver` `develop` (2 commits),
+  `services` `feat/npc-llm-lore`, `kubernetes` `feat/npc-usim-client`.
