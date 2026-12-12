@@ -186,7 +186,8 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    head, and `DIR/looks.json`. `--looks=DIR/looks.json` draws those looks again without reading the photos (a
    shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
-   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio, `--light=day` that sun under a daylight sky (the
+   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio (`sun:40`: 40
+   degrees to the side instead of 60, its shadow's edge on the cheek), `--light=day` that sun under a daylight sky (the
    studio's sky is black: nothing for a wet eye to reflect, no light in the shade), `--light=top` a lamp overhead
    in a dim room (`top:16`: 16 degrees behind the head), `--light=panel` the game's LED panel there (an
    `AreaLight3D`, which a shader's `light()` gets only through `human_lamp.gdshaderinc`: the interiors' light);

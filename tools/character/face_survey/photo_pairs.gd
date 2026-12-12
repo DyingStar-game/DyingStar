@@ -8,7 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun|soft|day|top|panel] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--light=creator|sun[:deg]|soft|day|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
@@ -247,8 +247,9 @@ func _measured() -> void:
 	world.environment.glow_enabled = false
 
 
-## Other lights than the creator's studio, to judge the skin as the game shows it: "sun" a hard sun from the side
-## and a dim sky (a planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone,
+## Other lights than the creator's studio, to judge the skin as the game shows it: "sun[:degrees to the side]" a
+## hard sun from the side (60 degrees by default; less, and its shadow's edge falls on the cheek) and a dim sky (a
+## planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone,
 ## "top[:degrees behind]" a lamp overhead in a dim room: it grazes the forehead and the cheeks, where a relief shows
 ## the most; "panel[:metres above the head]" the game's LED panel there instead (3 m by default).
 func _relight(light: String) -> void:
@@ -263,9 +264,9 @@ func _relight(light: String) -> void:
 			lamp.visible = i == 0
 			lamp.rotation_degrees = Vector3(-90.0 - float(light.get_slice(":", 1)), 0.0, 0.0)
 			lamp.light_energy = 3.0
-		elif light == "sun" or light == "day":
+		elif light.begins_with("sun") or light == "day":
 			lamp.visible = i == 0
-			lamp.rotation_degrees = Vector3(-50.0, -60.0, 0.0)
+			lamp.rotation_degrees = Vector3(-50.0, -float(light.get_slice(":", 1)) if light.contains(":") else -60.0, 0.0)
 			lamp.light_energy = 3.0
 			# The sun's disc: a point light's shine on a wet eye is smaller than a pixel.
 			lamp.light_angular_distance = 0.5 if light == "day" else 0.0
@@ -273,7 +274,7 @@ func _relight(light: String) -> void:
 			lamp.visible = false
 	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
 	var dim: bool = light.begins_with("top") or light.begins_with("panel")
-	world.environment.ambient_light_energy = 0.1 if dim else (0.5 if light == "sun" else 1.6)
+	world.environment.ambient_light_energy = 0.1 if dim else (0.5 if light.begins_with("sun") else 1.6)
 	if light.begins_with("panel"):
 		# The game's own ceiling lamp (an AreaLight3D, which a shader's light() only gets if it asks for it).
 		var panel: Node3D = (load("res://scenes/_universe/props/lighting/led_panel_1x1m.tscn") as PackedScene).instantiate()
