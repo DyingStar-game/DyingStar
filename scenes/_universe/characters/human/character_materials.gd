@@ -63,6 +63,9 @@ const THROUGH_HAIRS_BY_KIND: Dictionary = {"beard": 3.0}
 ## Share of the hair's grey each kind takes (human_hair_strands.gdshader grey_share), when not all of it: eyebrows
 ## grey after the hair, eyelashes hardly ever.
 const GREY_SHARE_BY_KIND: Dictionary = {"eyebrows": 0.55, "eyelashes": 0.15}
+## How many real hairs a drawn hair of each kind stands for where the hair greys (human_hair_strands.gdshader
+## hairs_per_strand), when not the shader's (a head of hair's): these are seen one by one, each white or coloured.
+const HAIRS_PER_STRAND_BY_KIND: Dictionary = {"beard": 1.0, "eyebrows": 1.0, "eyelashes": 1.0}
 ## Share of its length each kind keeps on a man (human_hair_strands.gdshader male_kept), when not all of it: the
 ## model's lashes are a made-up woman's.
 const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.55}
@@ -310,6 +313,8 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"male_kept", MALE_KEPT_BY_KIND.get(String(asset.kind), 1.0))
 		mat.set_shader_parameter(&"female_width", FEMALE_WIDTH_BY_KIND.get(String(asset.kind), 1.0))
 		mat.set_shader_parameter(&"through_hairs", THROUGH_HAIRS_BY_KIND.get(String(asset.kind), 1.0))
+		if HAIRS_PER_STRAND_BY_KIND.has(String(asset.kind)):
+			mat.set_shader_parameter(&"hairs_per_strand", HAIRS_PER_STRAND_BY_KIND[String(asset.kind)])
 	_cache[key] = mat
 	return mat
 

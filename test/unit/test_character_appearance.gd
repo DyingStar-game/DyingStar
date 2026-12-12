@@ -178,6 +178,31 @@ func test_random_looks_are_varied_and_plausible() -> void:
 	assert_between(bearded_men, int(men * 0.25), int(men * 0.55), "about 40 % of men are bearded")
 
 
+## Hair greys from an age of each person's own, as in photos (FFHQ men at 50-55: a tenth still dark, a tenth
+## white): everyone greying from 38 made a crowd where every head past 50 was grey and none before 40.
+func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
+	var young: Array = []
+	var fifties: Array = []
+	var old: Array = []
+	for seed_value in 4000:
+		var a: CharacterAppearance = CharacterAppearance.random(seed_value)
+		if a.years() < 30.0:
+			young.append(a.hair_grey)
+		elif a.years() >= 50.0 and a.years() < 60.0:
+			fifties.append(a.hair_grey)
+		elif a.years() >= 68.0:
+			old.append(a.hair_grey)
+	assert_gt(fifties.size(), 150, "enough people in their fifties to tell")
+	assert_gt(old.size(), 20, "and of old ones")
+	var share := func(of: Array, from: float, to: float) -> float:
+		return float(of.filter(func(g: float) -> bool: return g >= from and g <= to).size()) / of.size()
+	assert_lt(share.call(young, 0.1, 1.0), 0.03, "hardly anyone greys before 30")
+	assert_between(share.call(fifties, 0.0, 0.05), 0.12, 0.4, "in their fifties some have no grey hair yet")
+	assert_between(share.call(fifties, 0.5, 1.0), 0.08, 0.35, "and some are mostly white")
+	assert_gt(share.call(old, 0.5, 1.0), 0.6, "most old people's hair is mostly white")
+	assert_lt(share.call(old, 0.999, 1.0), 0.5, "not all of it on every head")
+
+
 func test_a_look_of_the_first_body_is_refused() -> void:
 	# Version 1 described the MakeHuman body: its sliders mean nothing on this one.
 	var old := PackedByteArray()
@@ -269,6 +294,7 @@ func test_random_garments_suit_the_body() -> void:
 # rest of the look as before.
 # Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
 # Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SY7_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
+# Then (2026-12-12): hair greys from an age of each person's own (GREY_FROM_YEARS): at 37 his is not grey yet.
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
 		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
 		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"

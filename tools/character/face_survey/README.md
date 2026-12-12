@@ -49,6 +49,13 @@ cd ~/datasets/ffhq
    what the stubble's shade is set on (`human_hair_scalp.gdshader` `stubble_cover`). FFHQ: 0.18 / 0.11 / 0.11 for a
    short beard, 0.55 / 0.35 / 0.28 for a beard (most of them trimmed ones; a quarter over 0.71 / 0.57 / 0.53); our
    stubble 0.27 / 0.13 / 0.34, our full beard (2 cm, dense) 0.85 / 0.62 / 0.45.
+   `hair_measure.py --grey`: the hair's lightness by age, on FFHQ (ages from ffhq-features) and on our random
+   people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): what
+   the age hair greys from is set on (`CharacterAppearance.GREY_FROM_YEARS`, 44 give or take 10 from a person to the
+   next, white 34 years later). FFHQ men's L\* (10th / median / 90th percentile): 6 / 21 / 48 at 40-50, 13 / 37 / 67
+   at 50-60, 26 / 53 / 73 at 60-70; ours 16 / 20 / 39, 20 / 41 / 62 and 17 / 45 / 63 (n = 43, 21, 7; every one of
+   ours past 50 was grey before, 42 / 54 / 64 at 50-60). Women's hair in photos is dyed: ours grey as men's. The
+   ages are an estimator's, which white hair makes older: the photos' slope is, if anything, steeper than life's.
    `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
    (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
    shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones

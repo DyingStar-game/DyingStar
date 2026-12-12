@@ -266,6 +266,22 @@ func test_the_light_through_a_beard_crosses_several_hairs() -> void:
 	assert_gt(float(mat.get_shader_parameter(&"through_hairs")), 1.5, "a beard's hairs stop each other's glow")
 
 
+## Greying hair is white hairs among coloured ones. A head's drawn hairs each stand for several real ones (the
+## strands shader's hairs_per_strand) and take their mean; a beard's and a brow's are seen one by one, each white
+## or coloured.
+func test_a_greying_beard_is_white_hairs_among_dark_ones() -> void:
+	var head: HairHead = HairHead.shared()
+	var beard: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]
+	var mat := CharacterMaterials.human_material(beard, null) as ShaderMaterial
+	var uniforms: Array = mat.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u["name"])
+	assert_has(uniforms, "hairs_per_strand", "the strands shader takes it")
+	assert_eq(float(mat.get_shader_parameter(&"hairs_per_strand")), 1.0, "a beard's hair is one hair")
+	var hair: HumanAssetData = HairGroom.new(head).grow(HairCut.preset("medium_wavy"))[1]
+	assert_ne(hair.style, &"scalp")
+	var hair_mat := CharacterMaterials.human_material(hair, null) as ShaderMaterial
+	assert_null(hair_mat.get_shader_parameter(&"hairs_per_strand"), "a head's drawn hair is the shader's several: no stripes")
+
+
 ## A moustache is trimmed along the lip: grown their whole length, a long beard's lay across the mouth. A hair
 ## rooted over the mouth ends at the lip's edge (its copies stray a few millimetres); past the corners it goes down.
 func test_a_moustache_stops_at_the_lip() -> void:

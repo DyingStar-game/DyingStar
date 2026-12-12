@@ -11,7 +11,7 @@ extends Control
 ##       [--light=creator|sun[:deg]|soft|day|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--turn=<degrees>]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
-##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
+##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -34,7 +34,9 @@ extends Control
 ## <name>_<set>_<view>.png beside the look as it is.
 ## --random draws CharacterAppearance.random()'s faces for a run of seeds (r<seed>), framed as the photos' are: what
 ## landmarks measured on them can be compared with those of photos; with an origin index, the first <count> seeds
-## from <first seed> whose face is mostly of that origin. Every run writes <out>/faces.tsv: name, female, years, origin.
+## from <first seed> whose face is mostly of that origin (-1: of any), and with <years> only those at least that old
+## (--random=8000:150:-1:40: what age does to hair, few random people being old). Every run writes <out>/faces.tsv:
+## name, female, years, origin.
 ## photo_pairs_sheet.py lays each photo beside its renders.
 
 ## Name -> yaw (rad).
@@ -96,7 +98,8 @@ func _ready() -> void:
 		var seed_value: int = int(span[0])
 		while looks.size() < int(span[1]):
 			var drawn_look: CharacterAppearance = CharacterAppearance.random(seed_value)
-			if span.size() < 3 or _main_origin(drawn_look) == int(span[2]):
+			var of_origin: bool = span.size() < 3 or int(span[2]) < 0 or _main_origin(drawn_look) == int(span[2])
+			if of_origin and (span.size() < 4 or drawn_look.years() >= float(span[3])):
 				looks["r%03d" % seed_value] = drawn_look
 			seed_value += 1
 	else:

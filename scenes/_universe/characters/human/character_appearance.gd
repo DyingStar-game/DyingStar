@@ -67,6 +67,15 @@ const BEARD_CUT_AT: int = 48
 ## The skin's details, each 0..1, in their byte order (30..35).
 ## Share of people with cheek dimples (random()).
 const DIMPLE_CHANCE: float = 0.25
+## When a random person's hair turns grey: from an age of their own, GREY_FROM_YEARS give or take GREY_FROM_SPREAD
+## (one standard deviation, years), to white GREY_OVER_YEARS later. Set on the lightness of FFHQ men's hair by age
+## (hair_measure.py, 2 304 men; women's is dyed): at 50-55 it runs from 10 (still dark) to 62 (white) between the
+## tenth and the ninetieth percentile, median 29, and at 65-72 from 32 to 78, median 57. Everyone turning grey from
+## 38, give or take 2.5 years, made every random person past 50 grey (lightness 42 to 64 at 50-60, where photos run
+## from 12 to 67) and white by 68.
+const GREY_FROM_YEARS: float = 44.0
+const GREY_FROM_SPREAD: float = 10.0
+const GREY_OVER_YEARS: float = 34.0
 const SKIN_DETAILS: Array[StringName] = [&"freckles", &"moles", &"wrinkles", &"redness", &"eye_bags", &"unevenness"]
 const ORIGINS: int = 12
 ## Sliders an appearance may move (the creator offers ~100; nobody needs them all moved at once).
@@ -657,7 +666,9 @@ static func random(seed_value: int) -> CharacterAppearance:
 			if not ["afro", "curly", "medium_wavy"].has(String(catalogue()["assets"]["hair"][a.hair]["id"])):
 				break
 			a.hair = random_choice(rng, "hair", "female" if female else "male", 0.0)
-	a.hair_grey = clampf((a.years() - 38.0) / 30.0 + bell.call(-0.25, 0.25), 0.0, 1.0)
+	# One draw of three, as before: every draw after it stays what it was (from_uuid's faces).
+	var grey_from: float = GREY_FROM_YEARS + GREY_FROM_SPREAD * bell.call(-3.0, 3.0)
+	a.hair_grey = clampf((a.years() - grey_from) / GREY_OVER_YEARS, 0.0, 1.0)
 	a.cut = a.style_cut(a.hair, a.hair_length)
 	a.hair_length = 1.0
 	var worn: Dictionary = hair_stats()
