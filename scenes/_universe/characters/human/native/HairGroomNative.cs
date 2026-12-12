@@ -78,6 +78,7 @@ public partial class HairGroomNative : RefCounted
     private const double FringeFrom = 0.037;  // HairGroom.FRINGE_FROM, FRINGE_FRONT, FRINGE_REACH, FRINGE_FALLS
     private const double FringeFront = 0.045;
     private const double FringeReach = 1.4;
+    private const double FringeShare = 0.1, FringeGainMax = 6.0;  // HairGroom.FRINGE_SHARE, FRINGE_GAIN_MAX
     private const double FringeFallsFrom = 0.033;
     private const double FringeFallsFully = 0.041;
     // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
@@ -226,6 +227,42 @@ public partial class HairGroomNative : RefCounted
 
     // --- growing ---------------------------------------------------------------------------------------
 
+    /// <summary>HairGroom._root_weight: a scalp triangle's area by its density.</summary>
+    private double RootWeight(int t, float[] density)
+    {
+        Vector3 a = _scalpPosition[_triangles[t * 3]];
+        Vector3 b = _scalpPosition[_triangles[t * 3 + 1]];
+        Vector3 c = _scalpPosition[_triangles[t * 3 + 2]];
+        double dens = ((double)density[_triangles[t * 3]] + density[_triangles[t * 3 + 1]] + density[_triangles[t * 3 + 2]]) / 3.0;
+        return (double)(b - a).Cross(c - a).Length() * dens;
+    }
+
+    /// <summary>HairGroom._in_fringe: the triangle's middle is in a fringe's section.</summary>
+    private bool InFringe(int t)
+    {
+        Vector3 a = _scalpPosition[_triangles[t * 3]];
+        Vector3 b = _scalpPosition[_triangles[t * 3 + 1]];
+        Vector3 c = _scalpPosition[_triangles[t * 3 + 2]];
+        return ((double)a.Z + (double)b.Z + (double)c.Z) / 3.0 - (double)_centre.Z > FringeFrom
+            && Math.Abs(((double)a.X + (double)b.X + (double)c.X) / 3.0 - (double)_centre.X) < 0.06;
+    }
+
+    /// <summary>HairGroom._fringe_gain: how many times more roots a fringe's section takes for its area.</summary>
+    private double FringeGain(float[] density)
+    {
+        double all = 0.0, section = 0.0;
+        for (int t = 0; t < _triangles.Length / 3; t++)
+        {
+            double w = RootWeight(t, density);
+            all += w;
+            if (InFringe(t))
+                section += w;
+        }
+        if (section <= 0.0 || all <= section)
+            return 1.0;
+        return Math.Clamp(FringeShare * (all - section) / (section * (1.0 - FringeShare)), 1.0, FringeGainMax);
+    }
+
     /// <summary>
     /// HairGroom._strands, from the random state after the shell. Returns [points (Vector3[]), colours (Color[]),
     /// refs (int[]), weights (float[]), offsets (Vector3[]), state (long)], the guides already shuffled; empty
@@ -236,14 +273,15 @@ public partial class HairGroomNative : RefCounted
         _state = state;
         int triCount = _triangles.Length / 3;
         var cumulative = new double[triCount];
+        double fringe = style[Fringe];
+        double gain = fringe > 0.0 ? FringeGain(density) : 1.0;
         double total = 0.0;
         for (int t = 0; t < triCount; t++)
         {
-            Vector3 a = _scalpPosition[_triangles[t * 3]];
-            Vector3 b = _scalpPosition[_triangles[t * 3 + 1]];
-            Vector3 c = _scalpPosition[_triangles[t * 3 + 2]];
-            double dens = ((double)density[_triangles[t * 3]] + density[_triangles[t * 3 + 1]] + density[_triangles[t * 3 + 2]]) / 3.0;
-            total += (double)(b - a).Cross(c - a).Length() * dens;
+            double w = RootWeight(t, density);
+            if (gain > 1.0 && InFringe(t))
+                w *= gain;
+            total += w;
             cumulative[t] = total;
         }
         if (total <= 0.0)
@@ -252,7 +290,6 @@ public partial class HairGroomNative : RefCounted
         int n = (int)style[DrawSeg] + 1;
         double top = style[Top];
         double sideLen = style[Side];
-        double fringe = style[Fringe];
         var points = new List<Vector3>(count * n);
         var colours = new List<Color>(count);
         var refs = new List<int>(count * 3);
@@ -310,26 +347,23 @@ public partial class HairGroomNative : RefCounted
                 strand = CurlStrand(strand, style, 0.0015 + style[Volume] * layer);
             // Aside on the side the hair came from, not its root's (a hair combed over a side parting crossed the face).
             double aside = FaceHalfWidth * (1.0 + 0.12 * layer);
-            bool ended = false;
+            int ended = -1;
             for (int k = 0; k < strand.Length; k++)
             {
                 Vector3 q = strand[k];
-                if (ended)
-                    strand[k] = strand[k - 1];
-                else if ((double)q.Z - (double)_centre.Z > 0.04 && q.Y < faceTop && Math.Abs((double)q.X - (double)_centre.X) < FaceHalfWidth)
+                if ((double)q.Z - (double)_centre.Z > 0.04 && q.Y < faceTop && Math.Abs((double)q.X - (double)_centre.X) < FaceHalfWidth)
                 {
                     if (k > 0 && Math.Abs((double)strand[k - 1].X - (double)_centre.X) < FaceHalfWidth * 0.8)
                     {
-                        ended = true;
-                        strand[k] = strand[k - 1];
+                        ended = k - 1;
+                        break;
                     }
-                    else
-                    {
-                        double from = k > 0 ? (double)strand[k - 1].X : (double)root.X;
-                        strand[k] = new Vector3(from >= 0.0 ? aside : -aside, q.Y, q.Z);
-                    }
+                    double from = k > 0 ? (double)strand[k - 1].X : (double)root.X;
+                    strand[k] = new Vector3(from >= 0.0 ? aside : -aside, q.Y, q.Z);
                 }
             }
+            if (ended >= 0)
+                strand = CutAt(strand, ended);
             points.AddRange(strand);
             double g = Uniform();
             colours.Add(new Color(loose || tie == TieLoose ? 1.0f : 0.0f, (float)g, (float)layer, (float)rootDensity));
@@ -456,6 +490,37 @@ public partial class HairGroomNative : RefCounted
         }
         output[0] = strand[0];
         output[count - 1] = strand[n - 1];
+        return output;
+    }
+
+    /// <summary>HairGroom._cut_at: the strand cut at its point [last], as many points evenly along what is left.</summary>
+    private static Vector3[] CutAt(Vector3[] strand, int last)
+    {
+        int n = strand.Length;
+        var output = new Vector3[n];
+        var arcs = new double[last + 1];
+        double total = 0.0;
+        for (int i = 1; i <= last; i++)
+        {
+            total += strand[i].DistanceTo(strand[i - 1]);
+            arcs[i] = total;
+        }
+        if (total <= 0.0)
+        {
+            Array.Fill(output, strand[0]);
+            return output;
+        }
+        int seg = 1;
+        for (int j = 0; j < n; j++)
+        {
+            double at = total * j / (n - 1);
+            while (seg < last && arcs[seg] < at)
+                seg++;
+            double span = arcs[seg] - arcs[seg - 1];
+            output[j] = strand[seg - 1].Lerp(strand[seg], (float)(span > 0.0 ? (at - arcs[seg - 1]) / span : 0.0));
+        }
+        output[0] = strand[0];
+        output[n - 1] = strand[last];
         return output;
     }
 

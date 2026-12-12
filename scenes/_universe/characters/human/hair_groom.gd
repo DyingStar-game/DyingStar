@@ -33,6 +33,12 @@ const FRINGE_FROM: float = 0.037
 const FRINGE_FRONT: float = 0.045
 const FRINGE_REACH: float = 1.4
 const FRINGE_FALLS := Vector2(0.033, 0.041)
+## A fringe hangs over bare skin, where the rest of the hair lies on hair: its section gets FRINGE_SHARE of the
+## guides (taken from the rest of the head, which keeps the others), by rooting up to FRINGE_GAIN_MAX times more of
+## them there. By its area alone it had 1 to 3 in a hundred -- 23 to 76 guides: the teeth of a rake down the
+## forehead.
+const FRINGE_SHARE: float = 0.1
+const FRINGE_GAIN_MAX: float = 6.0
 const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
 ## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
 ## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
@@ -562,13 +568,14 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	# Roots: drawn on the scalp's triangles by area x density (groom.Head.roots).
 	var cumulative := PackedFloat64Array()
 	cumulative.resize(tri_count)
+	var fringe: float = style["fringe"]
+	var gain: float = _fringe_gain(density) if fringe > 0.0 else 1.0
 	var total: float = 0.0
 	for t in tri_count:
-		var a: Vector3 = _head.scalp_position[tris[t * 3]]
-		var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
-		var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
-		var dens: float = (density[tris[t * 3]] + density[tris[t * 3 + 1]] + density[tris[t * 3 + 2]]) / 3.0
-		total += (b - a).cross(c - a).length() * dens
+		var w: float = _root_weight(t, density)
+		if gain > 1.0 and _in_fringe(t):
+			w *= gain
+		total += w
 		cumulative[t] = total
 	if total <= 0.0:
 		return null
@@ -576,7 +583,6 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	var n: int = int(style["draw_seg"]) + 1
 	var top: float = style["top"]
 	var side_len: float = style["side"]
-	var fringe: float = style["fringe"]
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
 	var refs := PackedInt32Array()
@@ -635,18 +641,17 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		# came from: by its root's side, a hair combed over the parting (a side part) was thrown from one cheek to
 		# the other in one segment -- lines across the face.
 		var aside: float = FACE_HALF_WIDTH * (1.0 + 0.12 * layer)
-		var ended: bool = false
+		var ended: int = -1
 		for k in strand.size():
 			var q: Vector3 = strand[k]
-			if ended:
-				strand[k] = strand[k - 1]
-			elif q.z - _head.centre.z > 0.04 and q.y < face_top and absf(q.x - _head.centre.x) < FACE_HALF_WIDTH:
+			if q.z - _head.centre.z > 0.04 and q.y < face_top and absf(q.x - _head.centre.x) < FACE_HALF_WIDTH:
 				if k > 0 and absf(strand[k - 1].x - _head.centre.x) < FACE_HALF_WIDTH * 0.8:
-					ended = true
-					strand[k] = strand[k - 1]
-				else:
-					var from: float = strand[k - 1].x if k > 0 else root.x
-					strand[k] = Vector3(aside if from >= 0.0 else -aside, q.y, q.z)
+					ended = k - 1
+					break
+				var from: float = strand[k - 1].x if k > 0 else root.x
+				strand[k] = Vector3(aside if from >= 0.0 else -aside, q.y, q.z)
+		if ended >= 0:
+			strand = _cut_at(strand, ended)
 		points.append_array(strand)
 		colours.append(Color(1.0 if loose or cut.tie == HairCut.Tie.LOOSE else 0.0, _uniform(), layer, root_density))
 		refs.append_array([_head.scalp_vertex[i0], _head.scalp_vertex[i1], _head.scalp_vertex[i2]])
@@ -666,6 +671,39 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		if cut.tie == HairCut.Tie.PONYTAIL:
 			longest = maxf(longest, float(style["tail"]) * 1.05)
 	return _strand_asset(cut, points, n, colours, refs, weights, style, longest)
+
+
+## How many roots scalp triangle [param t] takes: its area by its density.
+func _root_weight(t: int, density: PackedFloat32Array) -> float:
+	var tris: PackedInt32Array = _head.scalp_triangles
+	var a: Vector3 = _head.scalp_position[tris[t * 3]]
+	var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
+	var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
+	var dens: float = (density[tris[t * 3]] + density[tris[t * 3 + 1]] + density[tris[t * 3 + 2]]) / 3.0
+	return (b - a).cross(c - a).length() * dens
+
+
+## Whether scalp triangle [param t] (its middle) is in a fringe's section (FRINGE_FROM).
+func _in_fringe(t: int) -> bool:
+	var tris: PackedInt32Array = _head.scalp_triangles
+	var a: Vector3 = _head.scalp_position[tris[t * 3]]
+	var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
+	var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
+	return (a.z + b.z + c.z) / 3.0 - _head.centre.z > FRINGE_FROM and absf((a.x + b.x + c.x) / 3.0 - _head.centre.x) < 0.06
+
+
+## How many times more roots a fringe's section takes for its area (FRINGE_SHARE); 1 when nothing grows there.
+func _fringe_gain(density: PackedFloat32Array) -> float:
+	var all: float = 0.0
+	var section: float = 0.0
+	for t in _head.scalp_triangles.size() / 3:
+		var w: float = _root_weight(t, density)
+		all += w
+		if _in_fringe(t):
+			section += w
+	if section <= 0.0 or all <= section:
+		return 1.0
+	return clampf(FRINGE_SHARE * (all - section) / (section * (1.0 - FRINGE_SHARE)), 1.0, FRINGE_GAIN_MAX)
 
 
 ## One guide strand of [param n] points from its root (groom.grow, for one strand).
@@ -745,6 +783,35 @@ static func _smoothed(strand: PackedVector3Array, count: int) -> PackedVector3Ar
 				+ (p1 * 3.0 - p0 - p2 * 3.0 + p3) * (t * t * t)) * 0.5
 	out[0] = strand[0]
 	out[count - 1] = strand[n - 1]
+	return out
+
+
+## [param strand] cut at its point [param last]: as many points, evenly along what is left of it. Left where they
+## were with the rest heaped on the cut, a fringe's hairs kept most of their points at their tip: what goes by a
+## hair's points (how it moves, how much shorter the hairs around it are) took all the hair for its root -- a fringe
+## stiff as a comb in the wind with a tick at its very tip, every lock cut square.
+static func _cut_at(strand: PackedVector3Array, last: int) -> PackedVector3Array:
+	var n: int = strand.size()
+	var out := PackedVector3Array()
+	out.resize(n)
+	var arcs := PackedFloat64Array()
+	arcs.resize(last + 1)
+	var total: float = 0.0
+	for i in range(1, last + 1):
+		total += strand[i].distance_to(strand[i - 1])
+		arcs[i] = total
+	if total <= 0.0:
+		out.fill(strand[0])
+		return out
+	var seg: int = 1
+	for j in n:
+		var at: float = total * j / (n - 1)
+		while seg < last and arcs[seg] < at:
+			seg += 1
+		var span: float = arcs[seg] - arcs[seg - 1]
+		out[j] = strand[seg - 1].lerp(strand[seg], (at - arcs[seg - 1]) / span if span > 0.0 else 0.0)
+	out[0] = strand[0]
+	out[n - 1] = strand[last]
 	return out
 
 

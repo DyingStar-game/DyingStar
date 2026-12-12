@@ -434,6 +434,65 @@ func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 ## Greying hair is white hairs among coloured ones. A head's drawn hairs each stand for several real ones (the
 ## strands shader's hairs_per_strand) and take their mean; a beard's and a brow's are seen one by one, each white
 ## or coloured.
+func test_a_fringe_takes_a_tenth_of_the_guides() -> void:
+	# A fringe hangs over bare skin: rooted by its section's area alone it was 1 to 3 guides in a hundred (23 to
+	# 76), the teeth of a rake down the forehead (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for spec: Array in [["medium_wavy", 0.22, 0.0], ["long_straight", 0.45, 0.0], ["medium_wavy", 0.85, 0.3]]:
+		var cut := HairCut.preset(spec[0])
+		var plain: int = HairStrands.guide_count(HairGroom.new(head).grow(cut)[1])
+		cut.fringe = spec[1]
+		cut.recession = spec[2]
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var total: int = HairStrands.guide_count(made)
+			var section: int = 0
+			for k in total:
+				var rel: Vector3 = made.strand_points[k * n] - head.centre
+				if rel.z > HairGroom.FRINGE_FROM and absf(rel.x) < 0.06:
+					section += 1
+			var share: float = float(section) / total
+			gut.p("%s fringe %.2f recession %.1f C# %s: %d of %d guides in the fringe (%.1f %%)" % [spec[0], spec[1], spec[2],
+					native, section, total, share * 100.0])
+			assert_eq(total, plain, "%s: a fringe is taken from the cut's guides, not added to them" % spec[0])
+			# A hairline receded to the fringe's section leaves little to root in: FRINGE_GAIN_MAX holds it.
+			assert_gt(share, 0.085 if spec[2] == 0.0 else 0.05, "%s: its fringe's share of the guides" % spec[0])
+			assert_lt(share, HairGroom.FRINGE_SHARE * 1.25, "%s: and the rest of the head keeps its hair" % spec[0])
+
+
+func test_a_hair_cut_above_the_eyes_keeps_its_points_along_it() -> void:
+	# A hair falling over the forehead is cut where it would cross the eyes. Its points were left where they were, the
+	# rest heaped on the cut: what goes by a hair's points (HairMotion, the shorter hairs around a guide) took the
+	# whole hair for its root -- under a fringe, strands stiff as a comb in the wind with a tick at their very tip,
+	# every lock cut square (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for id: String in ["bob", "long_fringe"]:
+		var cut := HairCut.preset(id)
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var over: int = 0
+			var heaped: int = 0
+			for k in HairStrands.guide_count(made):
+				var shortest: float = INF
+				var longest: float = 0.0
+				for i in n - 1:
+					var step: float = made.strand_points[k * n + i].distance_to(made.strand_points[k * n + i + 1])
+					shortest = minf(shortest, step)
+					longest = maxf(longest, step)
+				if longest < 1e-6:
+					continue  # cut at its root: no hair
+				heaped += 1 if shortest < 1e-6 else 0
+				var tip: Vector3 = made.strand_points[k * n + n - 1] - head.centre
+				over += 1 if tip.z > 0.04 and absf(tip.x) < HairGroom.FACE_HALF_WIDTH else 0
+			gut.p("%s C# %s: %d guides end over the forehead, %d with points heaped" % [id, native, over, heaped])
+			assert_gt(over, 100, "%s: hairs over the forehead to measure" % id)
+			assert_eq(heaped, 0, "%s: no hair has two points in one place" % id)
+
+
 func test_a_greying_beard_is_white_hairs_among_dark_ones() -> void:
 	var head: HairHead = HairHead.shared()
 	var beard: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]
