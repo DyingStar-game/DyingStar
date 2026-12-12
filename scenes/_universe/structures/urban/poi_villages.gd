@@ -37,6 +37,9 @@ const GROUP := &"poi_villages"
 ## How often the server forecasts the weather of its village for the alarm (s): a wall takes minutes to cross
 ## its 10 min lookahead, a beat of 10 s is heard as on time.
 const ALARM_TICK_S := 10.0
+## How often the server moves the crowd's collision bodies (s): a citizen walks about 1.4 m/s, so a beat of 0.2 s keeps
+## it within 30 cm of where the clients draw it.
+const CROWD_BODIES_TICK_S := 0.2
 ## How far past radius_m a player still counts as in the village for the admin tools (m): its edge is drawn
 ## loosely, and a small village's radius is a few hundred metres.
 const ADMIN_REACH_M := 300.0
@@ -82,6 +85,9 @@ var _dust_light_told: bool = false
 var _crowd_told: bool = false
 ## CLIENT: whether a retry of the crowd's drawing is set (the village has no network identity yet).
 var _crowd_retry_pending: bool = false
+## SERVER: the collision bodies of the crowd's citizens near players (CrowdBodies), and when they were last moved.
+var _crowd_bodies: CrowdBodies = null
+var _crowd_bodies_at: float = 0.0
 ## CLIENT: the loudspeaker, made the first time the alarm sounds.
 var _siren: VillageSiren = null
 
@@ -98,6 +104,12 @@ func _ready() -> void:
 	timer.autostart = true
 	timer.timeout.connect(server_alarm_tick)
 	add_child(timer)
+	var bodies := Timer.new()
+	bodies.name = "CrowdBodiesTimer"
+	bodies.wait_time = CROWD_BODIES_TICK_S
+	bodies.autostart = true
+	bodies.timeout.connect(server_crowd_bodies_tick)
+	add_child(bodies)
 	server_alarm_tick.call_deferred()
 	server_crowd_tick.call_deferred()
 
@@ -290,6 +302,7 @@ func _spawn_done() -> bool:
 
 
 func _exit_tree() -> void:
+	_release_crowd_bodies()
 	if _spawn_steps.is_empty():
 		return
 	# Gone before its spawn ended (a released server): the items out so far stay registered, by the uuids
@@ -561,6 +574,43 @@ func server_crowd_tick() -> void:
 	crowd_cap = int(wire[CrowdSnapshot.PROP_CAP])
 	s.server_prop_update(wire)
 	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
+
+
+## SERVER: give the crowd's citizens near a player their collision bodies (CrowdBodies), where [CrowdPlan] puts them now
+## (the clients draw them there from the same plan); none, and the pool given back, when nobody is near the village.
+func server_crowd_bodies_tick() -> void:
+	var s := PropSync.of(self)
+	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(s.uuid, str(name)) if s != null and s.uuid != "" else null
+	var near := _players_near_crowd()
+	if snapshot == null or spawn_scene == "" or near.is_empty() or not is_inside_tree():
+		_release_crowd_bodies()
+		return
+	if _crowd_bodies == null:
+		_crowd_bodies = CrowdBodies.new()
+	var now := Time.get_ticks_msec() / 1000.0
+	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
+	_crowd_bodies_at = now
+	var wanted := CrowdBodies.wanted(snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
+			global_transform, CrowdPlan.hour_at(Globals.reference_time()), near)
+	_crowd_bodies.apply(get_world_3d().space, wanted, dt)
+
+
+## The world positions of the human players within reach of this village's crowd.
+func _players_near_crowd() -> Array:
+	var out: Array = []
+	var reach := float(radius_m) + CrowdBodies.REACH_M
+	for node: Node in get_tree().get_nodes_in_group("player"):
+		var body := node as Node3D
+		if body != null and not bool(node.get("is_npc")) and body.global_position.distance_to(global_position) <= reach:
+			out.append(body.global_position)
+	return out
+
+
+func _release_crowd_bodies() -> void:
+	if _crowd_bodies != null:
+		_crowd_bodies.release()
+		_crowd_bodies = null
+		_crowd_bodies_at = 0.0
 
 
 ## SERVER, admin: a drill of the alarm through the normal replication: VillageAlarm.DRILL_WARNING_S of warning,

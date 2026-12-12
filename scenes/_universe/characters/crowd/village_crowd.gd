@@ -9,12 +9,6 @@ extends Node3D
 ##
 ## Child of the village (poi_villages.gd): the places are local to it.
 
-## How many citizens are drawn at most when the simulator gives no budget for the village (its `crowd_draw_cap`,
-## replicated with the crowd): the figure to move, from the simulator, to measure the cost by tier.
-@export var max_drawn: int = 300
-## Length of a day of the crowd's life (s). The hour of the day comes from the shared reference clock, the same on
-## every machine; shorter = the crowd lives faster (a test sees a whole day in a few minutes).
-@export var day_length_s: float = 1440.0
 ## How many times a second the citizens are moved. Higher = smoother and dearer.
 @export var update_hz: float = 4.0
 ## Every this many seconds the cost of the crowd is printed (drawn, update time); 0 = never.
@@ -64,8 +58,8 @@ func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = nu
 	_snapshot = snapshot
 	_places = places
 	_routes = routes
-	var budget := snapshot.draw_cap if snapshot.draw_cap > 0 else max_drawn
-	var count := mini(snapshot.size, budget) if not places.is_empty() else 0
+	var budget := snapshot.drawn()
+	var count := budget if not places.is_empty() else 0
 	if _multimesh.instance_count != count:
 		_multimesh.instance_count = count
 	# The instances move every beat, and the renderer's own bounds of them may lag a frame behind (nothing drawn
@@ -113,7 +107,7 @@ func _process(delta: float) -> void:
 
 ## The hour of the village's day (0..24) at the shared reference time.
 func hour_now() -> float:
-	return fposmod(Globals.reference_time() / maxf(day_length_s, 1.0), 1.0) * 24.0
+	return CrowdPlan.hour_at(Globals.reference_time())
 
 
 func _update() -> void:

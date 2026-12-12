@@ -11,6 +11,9 @@ extends RefCounted
 ## could hold the next step's figures and draw someone the server has no body for. A citizen's number is stable:
 ## when the size changes only the tail comes or goes, never an identity.
 
+## How many citizens are drawn (and given a body) when the simulator gives no budget for the village.
+const DEFAULT_DRAW_CAP := 300
+
 ## The village's POI uuid.
 var village_id: String = ""
 ## The simulator's `identitySeed` (a string): [method CrowdPlan.seed_of] turns it into the integer every plan hashes.
@@ -89,6 +92,12 @@ static func from_dict(d: Dictionary) -> CrowdSnapshot:
 	out.revision = maxi(0, int(d.get("revision", 0)))
 	out.draw_cap = maxi(0, int(d.get("draw_cap", 0)))
 	return out
+
+
+## How many of the crowd are drawn, and so have a body: the simulator's budget, else [constant DEFAULT_DRAW_CAP], never
+## more than the crowd. The citizens are numbered 0..drawn()-1 whoever asks, client or server.
+func drawn() -> int:
+	return mini(size, draw_cap if draw_cap > 0 else DEFAULT_DRAW_CAP)
 
 
 ## The integer every [CrowdPlan] of this village hashes.

@@ -18,6 +18,10 @@ const KIND_HOME := "home"
 const KIND_WORK := "work"
 const KIND_LEISURE := "leisure"
 
+## Length of a day of the crowd's life (s). The hour of the day is the shared reference clock over this: every machine,
+## the server that places the bodies and the clients that draw the citizens, reads the same hour.
+const DAY_LENGTH_S := 1440.0
+
 ## Hours of the day (0..24) between which a citizen sleeps, works and walks, before each one's own offset.
 const WAKE_HOUR := 6.0
 const WORK_START_HOUR := 8.0
@@ -34,6 +38,11 @@ const SCATTER_M := 6.0
 ## the middle of the street.
 const STAND_M := 3.0
 const WALK_M := 1.2
+
+
+## The hour of the crowd's day (0..24) at [param reference_time] (Globals.reference_time(), seconds).
+static func hour_at(reference_time: float) -> float:
+	return fposmod(reference_time / DAY_LENGTH_S, 1.0) * 24.0
 
 
 ## 32-bit mix of two integers (SplitMix-style): the one source of "randomness" of the plan.

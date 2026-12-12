@@ -161,3 +161,17 @@ func test_the_simulators_display_budget_travels_with_the_crowd() -> void:
 	assert_true(client.differs_from_wire(CrowdSnapshot.from_facts(raised).to_wire()), "a new budget is told like a new size")
 	assert_eq(CrowdSnapshot.from_facts(_facts(10, 1)).draw_cap, 0, "no budget given: the client's default")
 	assert_false(CrowdSnapshot.from_facts(facts).same_as(CrowdSnapshot.from_facts(raised)))
+
+
+func test_the_drawn_count_is_the_budget_else_the_default_never_more_than_the_crowd() -> void:
+	assert_eq(CrowdSnapshot.from_facts(_facts(5000, 1)).drawn(), CrowdSnapshot.DEFAULT_DRAW_CAP)
+	var capped := _facts(5000, 1)
+	capped["drawCap"] = 900
+	assert_eq(CrowdSnapshot.from_facts(capped).drawn(), 900)
+	assert_eq(CrowdSnapshot.from_facts(_facts(40, 1)).drawn(), 40, "a small crowd is all drawn")
+
+
+func test_the_hour_of_the_crowd_is_the_shared_clock() -> void:
+	assert_eq(CrowdPlan.hour_at(0.0), 0.0)
+	assert_almost_eq(CrowdPlan.hour_at(CrowdPlan.DAY_LENGTH_S * 0.5), 12.0, 0.0001)
+	assert_almost_eq(CrowdPlan.hour_at(CrowdPlan.DAY_LENGTH_S * 3.25), 6.0, 0.0001, "the day repeats")
