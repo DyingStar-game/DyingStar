@@ -149,10 +149,11 @@ func test_long_and_curly_hair_is_drawn_round() -> void:
 			assert_gte(a_turn, HairGroom.MIN_CURL_POINTS, "%s: %.1f points a turn of its curl" % [id, a_turn])
 			if id != "afro":  # a coil's corners are its frizz (0.9 of a step's direction), not its curl's
 				assert_lt(p90, 45.0, "%s: a long curl is round too (%.1f deg)" % [id, p90])
-		# More points a hair, fewer hairs: the vertices of straight hair.
+		# More points a hair, fewer hairs: the vertices of straight hair. Short hair has more hairs, of few points.
 		var straight: float = HairGroom.GUIDES * lerpf(0.6, 1.4, cut.density) * HairGroom.BUDGET_DRAW_SEGMENTS
-		assert_lte(float(int(style["guides"]) * maxi(drawn, HairGroom.BUDGET_DRAW_SEGMENTS)), straight + drawn,
-				"%s: no more vertices than straight hair" % id)
+		assert_lte(float(int(style["guides"]) * drawn), straight + drawn, "%s: no more vertices than straight hair" % id)
+		if float(style["top"]) >= HairGroom.SHORT_BELOW.y:
+			assert_lte(int(style["guides"]), roundi(HairGroom.GUIDES * lerpf(0.6, 1.4, cut.density)), "%s: no more guides" % id)
 	# A short cut is left as it is grown: its points are close enough.
 	var crop: Dictionary = HairGroom.style_of(HairCut.preset("short_crop"))
 	assert_eq(int(crop["draw_seg"]), int(crop["strand_seg"]), "a short crop needs no more points")
@@ -268,6 +269,42 @@ func test_the_light_through_a_beard_crosses_several_hairs() -> void:
 
 ## Under a fringe, every hair cut to the fringe's length falls over the forehead, whichever side the rest is combed
 ## to: with a parting, those behind the hairline's thin edge lay aside along it -- a few strands across a bare forehead.
+func test_a_short_top_is_a_full_head_of_hair() -> void:
+	# A top of 13 mm lost every hair drawn shorter than 12 (four in ten), and had the guides of long hair, which
+	# lies on itself: sparse bristles over the skull (2026-12-12).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var cut := HairCut.new()
+	cut.length = 0.09
+	cut.sides = 1.0
+	cut.curl = 0.0
+	assert_between(cut.top_length(), 0.0125, 0.014, "a top just over what the shell alone draws")
+	var style: Dictionary = HairGroom.style_of(cut)
+	var plain: int = roundi(HairGroom.GUIDES * lerpf(0.6, 1.4, cut.density))
+	assert_gt(int(style["guides"]), plain * 3 / 2, "a short top has more guides than long hair")
+	assert_lte(int(style["guides"]) * int(style["draw_seg"]), plain * HairGroom.BUDGET_DRAW_SEGMENTS, "within its vertices")
+	for native: bool in [true, false]:
+		var started: int = Time.get_ticks_msec()
+		var made: Array[HumanAssetData] = HairGroom.new(head).grow(cut, native)
+		gut.p("C# %s: %d guides x %d points, %d ms" % [native, HairStrands.guide_count(made[1]), made[1].strand_size,
+				Time.get_ticks_msec() - started])
+		assert_eq(HairStrands.guide_count(made[1]), int(style["guides"]), "no hair of it is dropped (C# %s)" % native)
+	# Shaved sides are still the shell's: fewer strands, none of them low on the head.
+	cut.sides = 0.3
+	assert_lt(cut.side_length(), HairCut.SHELL_ONLY_BELOW)
+	var shaved: HumanAssetData = HairGroom.new(head).grow(cut)[1]
+	var kept: int = HairStrands.guide_count(shaved)
+	assert_between(kept, int(style["guides"]) / 20, int(style["guides"]) * 2 / 3, "the top alone has strands")
+	for k in kept:
+		var rel: Vector3 = shaved.strand_points[k * shaved.strand_size] - head.centre
+		if rel.normalized().y < 0.25:
+			fail_test("a strand rooted on a shaved side (%s)" % rel)
+			break
+	cut.length = 0.5
+	cut.sides = 1.0
+	assert_eq(int(HairGroom.style_of(cut)["guides"]), plain, "long hair keeps its guides")
+
+
 func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 	HumanBuilder.prepare()  # makes the C# twin on this (main) thread
 	var head: HairHead = HairHead.shared()

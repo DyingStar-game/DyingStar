@@ -265,16 +265,22 @@ public partial class HairGroomNative : RefCounted
             double onTop = Smoothstep(0.25, 0.85, height);
             if (part == PartCrest)
                 onTop = Smoothstep(0.66, 0.74, height) * Smoothstep(0.04, 0.03, Math.Abs((double)rel.X));
-            double length = (sideLen + (top - sideLen) * onTop) * Range(0.8, 1.1);
+            double own = Range(0.8, 1.1);
+            double length = (sideLen + (top - sideLen) * onTop) * own;
             length *= 1.0 + (style[Front] - 1.0) * Smoothstep(0.035, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0);
+            // Shaved there by the cut's length at this place, not by this hair's own (hair_groom.gd).
+            bool shaved = length < ShellOnlyBelow * own;
             if (fringe > 0.0 && rel.Z > FringeFrom && Math.Abs((double)rel.X) < 0.06)
+            {
                 length = (fringe + FringeReach * Math.Max(FringeFront - (double)rel.Z, 0.0)) * Range(0.85, 1.1);
+                shaved = false;
+            }
             double layer = Uniform();
             if (rootDensity < BabyEdge && layer > rootDensity / BabyEdge)
             {
                 length = Math.Min(length, BabyLengthMin + (BabyLengthMax - BabyLengthMin) * (rootDensity / BabyEdge));
             }
-            if (length < ShellOnlyBelow)
+            if (shaved)
                 continue;
             double reach = style[CombReach];
             if (fringe <= 0.0 && rel.Z > 0.03 && Math.Abs((double)rel.X) < 0.07)

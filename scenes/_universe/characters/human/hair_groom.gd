@@ -138,6 +138,12 @@ const QUIFF_COMB_DELAY: float = 1.0
 ## guides, and costs the vertices (and the video memory) of straight hair -- curls fill a head with half the hairs.
 ## A curl too tight for its hair's length to draw (a coil grown long, a curly head tied flat: 12 segments) is
 ## opened until a turn has MIN_CURL_POINTS points: fewer turns, each of them round.
+## Short hair stands on the head instead of lying on the hair under it, and a hair of 15 mm covers little: a top of
+## SHORT_BELOW.x (m) has SHORT_GUIDES times the guides, one of .y and longer no more, within the same budget (its
+## hairs are a few segments each). At GUIDES a short top was sparse bristles over a visible skull; past 2 cm the
+## hairs cover each other and more of them show little.
+const SHORT_BELOW := Vector2(0.012, 0.03)
+const SHORT_GUIDES: float = 2.0
 const DRAW_SPACING: float = 0.018
 const CURL_POINTS: float = 9.0
 const MAX_DRAW_SEGMENTS: int = 64
@@ -332,7 +338,9 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["clump"] = lerpf(KINDS[i][0], KINDS[i + 1][0], f)
 	s["clump_tip"] = lerpf(KINDS[i][1], KINDS[i + 1][1], f)
 	s["kind_frizz"] = lerpf(KINDS[i][2], KINDS[i + 1][2], f)
-	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density) * minf(1.0, float(BUDGET_DRAW_SEGMENTS) / float(s["draw_seg"])))
+	var short: float = 1.0 - smoothstep(SHORT_BELOW.x, SHORT_BELOW.y, float(s["top"]))
+	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density)
+			* minf(lerpf(1.0, SHORT_GUIDES, short), float(BUDGET_DRAW_SEGMENTS) / float(s["draw_seg"])))
 	s["shell_height"] = clampf(cut.side_length(), 0.0015, 0.0045)
 	# Under short hair (or shaved sides) the shell is the hair itself, seen end-on: many layers.
 	s["shell_layers"] = 8 if cut.side_length() < HairCut.SHELL_ONLY_BELOW else 2
@@ -573,15 +581,20 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		var on_top: float = smoothstep(0.25, 0.85, height)
 		if cut.part == HairCut.Part.CREST:  # only the middle strip is long
 			on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
-		var length: float = (side_len + (top - side_len) * on_top) * _range(0.8, 1.1)
+		var own: float = _range(0.8, 1.1)
+		var length: float = (side_len + (top - side_len) * on_top) * own
 		length *= 1.0 + (float(style["front"]) - 1.0) * smoothstep(0.035, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
+		# Shaved there by the cut's length at this place, not by this hair's own: a top of 13 mm lost every hair
+		# drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
+		var shaved: bool = length < HairCut.SHELL_ONLY_BELOW * own
 		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
 			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * _range(0.85, 1.1)
+			shaved = false
 		var layer: float = _uniform()
 		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
 			length = minf(length, lerpf(BABY_LENGTH.x, BABY_LENGTH.y, root_density / BABY_EDGE))
-		if length < HairCut.SHELL_ONLY_BELOW:
-			continue  # shaved there: the shell is the hair
+		if shaved:
+			continue  # the shell is the hair
 		# Without a fringe the front is combed back all along, or it falls over the forehead.
 		var reach: float = float(style["comb_reach"])
 		if fringe <= 0.0 and rel.z > 0.03 and absf(rel.x) < 0.07:
