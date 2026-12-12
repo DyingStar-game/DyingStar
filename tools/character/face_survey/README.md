@@ -37,6 +37,19 @@ cd ~/datasets/ffhq
    -- --npz=corr.npz --model=model_views.npz` ships it in `face_fit.res`, for the game's photo-to-character
    (`FaceFit`: the learned shape, the sliders fitted to it, then the landmark fit for the expression and pose).
 6. `skin_measure.py`: relative skin numbers per photo (tone, redness, shadows, spots, creases, evenness).
+   `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
+   (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
+   or on our renders (`photo_pairs.tscn`), to set the eye shaders and the bank's eyebrows on FFHQ's numbers.
+   `age_measure.py`: what age and sex do to a face's proportions (lips, mouth, jaw, lower face, eyes, brows) on
+   FFHQ's neutral front adults, beside our plain faces of the same ages (`photo_pairs.tscn --plain`; `--mods`
+   shows what one slider does): what `HumanMacros.AGE_FEATURES` are set on.
+   `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
+   (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
+   shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones
+   do; the lips, the eyes' opening, the brows' height and the nose's width about half as much -- the bank keeps
+   FLAME's first 50 directions. The creator has sliders for the lips, the mouth's width and the eyes' size (drawn
+   narrowly since); none moved the brows' height, the lids' opening or the nose's width alone before
+   `feature_keys.py` (step 12).
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
@@ -93,6 +106,17 @@ cd ~/datasets/ffhq
     prototype and judge on NoW (19 people with a real profile): the nose 1.445 -> 1.37 mm, the face 1.565 -> 1.56,
     15 of 19 better or alike (the scan's own outline: 1.30); the nine older nose sliders fitted the same way made it
     worse. `ava/ava_profile.py` asked the same of a reader learnt on Ava's profiles: barely better (1.43).
+12. Three fine features as sliders (`feature_keys.py`, then pack the bank): `Eyes_EyebrowsHeight`,
+    `Eyes_EyelidsOpening` and `Nose_Width`, each a mix of the model's expression keys (brows raised minus lowered,
+    upper lids up minus eyes closed, nostrils flared minus pinched sideways), both sides together, cut down to the
+    head (those keys carry ~1 mm of noise on the arms) and without the eyeballs. A slider's end is 7 mm of brow,
+    2.3 mm of upper lid, 4 mm of nose wing a side: set by eye on `photo_pairs.tscn --mods` sweeps so that both ends
+    stay faces one meets, about 2.5 to 3 deviations of real faces by anthropometry's orders of magnitude (brow height
+    and lid opening spread ~1-2.5 mm, the nose's width ~2-3 mm). MediaPipe's landmarks read the brows' move nearly
+    whole on our renders (2.1 photo deviations a slider unit) but a third of the lids' and a sixth of the nose's:
+    `variety_measure.py` shows the brows' gain (0.55 -> 0.70 of the photos' spread once drawn by
+    `CharacterAppearance.RANDOM_FEATURES`) and next to nothing of the two others, which are judged by eye. A blink
+    closes what the lid slider leaves (`CharacterAppearance.lid_room`).
 
 ## What a player can make (creator survey)
 
@@ -108,7 +132,8 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    a zero-shot guess per sample, its threshold set on the controls, and the age CLIP reads -> `clip.json`.
 3. `random_faces_sheets.py DIR --subject face|body --out SHEETS --prefix face|body`: contact sheets for the
    rating page, where the guesses are corrected by hand.
-   `--sweep=0.4,0.7,1` moves one control per sample instead (every control, both ways, each level);
+   `--sweep=0.4,0.7,1` moves one control per sample instead (every control, both ways, each level; `--keys=A,B`
+   only those sliders, `--repeat=N` each move on N faces: how new sliders are judged);
    `--combos=mouth,eyes --levels=0.5,1,1.5,2,3` moves 2 to 5 sliders of one tab together, at a set sum of squares.
    400 samples is what one rating session gets through. CLIP disagreed with the eye on 75 of 78 corrected faces
    (2026-11-20): later series start every sample OK and are rated by hand alone.
@@ -124,8 +149,13 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    slider was swept alone (`--sweep=0.4,0.6,0.8,1`) and each tab's moved together (`--combos=shape,torso,hips,arms,legs
    --levels=0.5,1,2,3`), 2026-11-21. Only `BodyType_Emaciated` broke a body alone (passed at 0.8, broke at 1):
    `--cap BodyType_Emaciated:+:0.8` stops it there, outside the load.
+   The three sliders of step 12 swept alone (2026-12-11: each at 0.5, 0.75 and 1, both ways, on 7 random faces, among
+   274 untouched random faces that draw them narrowly): 2 faces in 400 judged not human, both at a slider's end --
+   the brows raised whole (1 of 7) and the nose's wings pinched whole (1 of 7); none at 0.75, none of the untouched.
+   Both ends are capped at 0.75 (the lids' slider and the other ways are not).
    Current file: `fit_limits.py` on series eu2 (`:clip`), eu3, eu4, eu5 (verdicts 2026-11-20c..f) `--target 0.03
-   --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8`.
+   --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8 --cap Eyes_EyebrowsHeight:+:0.75
+   --cap Nose_Width:-:0.75`.
 
 ## Face types per origin (random faces)
 
@@ -156,12 +186,31 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    head, and `DIR/looks.json`. `--looks=DIR/looks.json` draws those looks again without reading the photos (a
    shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
-   `--sweep=eyebrows:0,1,2` one field's values; `--light=sun` a hard sun instead of the studio;
+   `--sweep=eyebrows:0,1,2` one field's values; `--turn=-77` the second view turned to a profile (an ear, a jaw, the
+   neck under a beard: what neither the front nor the three-quarter shows); `--light=sun` a hard sun instead of the studio (`sun:40`: 40
+   degrees to the side instead of 60, its shadow's edge on the cheek), `--light=day` that sun under a daylight sky (the
+   studio's sky is black: nothing for a wet eye to reflect, no light in the shade), `--light=top` a lamp overhead
+   in a dim room (`top:16`: 16 degrees behind the head), `--light=panel` the game's LED panel there (an
+   `AreaLight3D`, which a shader's `light()` gets only through `human_lamp.gdshaderinc`: the interiors' light);
    `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
-   (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds.
+   (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds
+   (`--random=100:60:2`: the first 60 from seed 100 of origin 2). Each run writes `faces.tsv` (name, female, years,
+   origin).
    Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest
    features of `HumanMacros` (lids, mouth corners, brows) were measured.
 2. `photo_pairs_sheet.py photos.tsv DIR SHEETS`: photo | front | three-quarter, one image per photo.
+3. The same faces where the game shows them: `godot --path . -- --village-bench --bench-faces=DIR/looks.json`
+   (`levels/menu_stage/village_bench.gd`; needs the tile service, ~2 min before the first picture). Each look of
+   `looks.json` stands in the mining village under the player's own sky -- sun on the face, from the side, behind,
+   a wall's shade, the garage, the town hall by day and by night, a low sun, the viewer's torch at night
+   (`FACE_SPOTS`) -- and is taken at 3 m, at talking distance and enlarged (`FACE_SHOTS`), in
+   `user://benchmarks/faces/<spot>_<name>_<shot>.png`. `--bench-face-spots=sun,shade` for some spots only. Out
+   of direct light the game shows a face at some 7 % of its sunlit level (2026-12-12), and that dark is the
+   game's own, not a fault to light away: judge there that a face stays itself, not that it stays bright.
+4. Before blaming a material for what a picture shows in the dark, measure without the tone curve:
+   `photo_pairs.tscn ... --light=soft --linear` then `--light=sun --linear` (pixels proportional to the light).
+   The game's curve (AgX) deepens and saturates what is dim and pales what is bright: through it, fair hair
+   in the shade read 20 times darker than in the sun against the skin beside it; measured, 1.5 times.
 
 The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
 `bake_face_ao.py`, the latter run by Blender).

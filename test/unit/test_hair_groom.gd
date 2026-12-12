@@ -126,7 +126,7 @@ func test_long_and_curly_hair_is_drawn_round() -> void:
 	# 20 degrees) and a curl was 4 or 5 segments a turn: squares.
 	HumanBuilder.prepare()
 	var head: HairHead = HairHead.shared()
-	for id: String in ["long_straight", "medium_wavy", "curly", "bob"]:
+	for id: String in ["long_straight", "medium_wavy", "curly", "bob", "long_curly", "long_wavy", "afro"]:
 		var cut := HairCut.preset(id)
 		var style: Dictionary = HairGroom.style_of(cut)
 		var strands: HumanAssetData = HairGroom.new(head).grow(cut)[1]
@@ -143,9 +143,51 @@ func test_long_and_curly_hair_is_drawn_round() -> void:
 			assert_lt(p90, 16.0, "%s: straight hair bends a little at a time (%.1f deg)" % [id, p90])
 		elif id == "curly":
 			assert_lt(p90, 40.0, "%s: a curl is many short turns (%.1f deg)" % [id, p90])
+		else:
+			# At 32 segments at most a long curl was 4.6 to 5.7 points a turn: a zigzag from the side.
+			var a_turn: float = float(drawn) * float(style["pitch"]) / float(style["top"])
+			assert_gte(a_turn, HairGroom.MIN_CURL_POINTS, "%s: %.1f points a turn of its curl" % [id, a_turn])
+			if id != "afro":  # a coil's corners are its frizz (0.9 of a step's direction), not its curl's
+				assert_lt(p90, 45.0, "%s: a long curl is round too (%.1f deg)" % [id, p90])
+		# More points a hair, fewer hairs: the vertices of straight hair.
+		var straight: float = HairGroom.GUIDES * lerpf(0.6, 1.4, cut.density) * HairGroom.BUDGET_DRAW_SEGMENTS
+		assert_lte(float(int(style["guides"]) * maxi(drawn, HairGroom.BUDGET_DRAW_SEGMENTS)), straight + drawn,
+				"%s: no more vertices than straight hair" % id)
 	# A short cut is left as it is grown: its points are close enough.
 	var crop: Dictionary = HairGroom.style_of(HairCut.preset("short_crop"))
 	assert_eq(int(crop["draw_seg"]), int(crop["strand_seg"]), "a short crop needs no more points")
+
+
+func test_a_curl_too_tight_to_draw_is_opened() -> void:
+	# A coil grown long, or tied flat (12 segments): turns of 2 or 3 points were noise, not curls.
+	for tie: int in [HairCut.Tie.LOOSE, HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]:
+		var cut := HairCut.preset("afro")
+		cut.length = 0.9
+		cut.tie = tie as HairCut.Tie
+		var style: Dictionary = HairGroom.style_of(cut)
+		var a_turn: float = float(style["draw_seg"]) * float(style["pitch"]) / float(style["top"])
+		assert_gte(a_turn, HairGroom.MIN_CURL_POINTS - 1e-6, "tie %d: %.1f points a turn" % [tie, a_turn])
+
+
+func test_a_curl_stays_round_where_a_hair_hangs_straight() -> void:
+	# What a curl winds around was taken at each point from the path and the vertical: on a hair hanging (or
+	# standing) almost straight it spun round from one point to the next, and the curl had corners everywhere.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	groom._seed(PackedByteArray([1, 2, 3]))
+	var strand := PackedVector3Array()
+	var from: Vector3 = head.centre + Vector3(0.5, 0.5, 0.0)  # clear of the head and of the shoulders
+	for k in 65:
+		# Down, swaying a third of a millimetre round the vertical.
+		strand.append(from + Vector3(0.0003 * sin(k * 0.9), -0.004 * k, 0.0003 * cos(k * 1.3)))
+	var style := {"pitch": 0.04, "curl": 0.006}
+	var curled: PackedVector3Array = groom._curl(strand, style, 0.002)
+	var worst: float = 0.0
+	for k in range(9, 64):  # past the root, where the curl opens
+		worst = maxf(worst, rad_to_deg((curled[k] - curled[k - 1]).angle_to(curled[k + 1] - curled[k])))
+	# 10 points a turn at most (pitch 4 cm x 0.8, 4 mm apart): turns of some 40 degrees.
+	assert_lt(worst, 60.0, "no corner in a hanging curl (%.1f deg)" % worst)
 
 
 func test_a_smoothed_strand_goes_through_the_points_it_was_grown_with() -> void:
@@ -184,6 +226,83 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	var moustache: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("moustache"))[1]
 	var full: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]
 	assert_lt(moustache.index.size(), full.index.size(), "a moustache is less hair than a full beard")
+
+
+## Under the jaw and down the neck the skin follows the neck's bones as well as the head's: a beard hung on the head
+## alone parted from the skin there (bare patches with torn edges from the ear down).
+func test_a_beard_follows_the_bones_of_the_skin_under_it() -> void:
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var bank: HumanBank = HumanMorph.shared().bank
+	for id: String in ["stubble", "full"]:
+		var made: Array[HumanAssetData] = BeardGroom.new(head).grow(BeardCut.preset(id))
+		var shade: HumanAssetData = made[0]
+		var off_head: int = 0
+		var wrong: int = 0
+		for r in shade.vertex.size():
+			var compact: int = shade.refs[r * 3]
+			for k in 4:
+				var weight: float = shade.bone_weights[r * 4 + k]
+				if weight <= 0.0:
+					continue
+				var bone: int = shade.bones[r * 4 + k]
+				var skin: float = 0.0
+				for j in 4:
+					if bank.skin_bones[compact * 4 + j] == bone:
+						skin += bank.skin_weights[compact * 4 + j]
+				if absf(skin - weight) > 1e-4:
+					wrong += 1
+				if bone != head.head_bone and weight > 0.2 and shade.color[r].a > 0.05:
+					off_head += 1
+		assert_eq(wrong, 0, "%s: its shade has the skin's own weights" % id)
+		assert_gt(off_head, 10, "%s: where it grows down the neck, it follows the neck" % id)
+		var worn: HumanAssetData = made[1]
+		var sums_off: int = 0
+		var neck: int = 0
+		for r in worn.vertex.size():
+			var sum: float = 0.0
+			for k in 4:
+				sum += worn.bone_weights[r * 4 + k]
+				if worn.bones[r * 4 + k] != head.head_bone and worn.bone_weights[r * 4 + k] > 0.2:
+					neck += 1
+			if absf(sum - 1.0) > 1e-4:
+				sums_off += 1
+		assert_eq(sums_off, 0, "%s: weights that sum to one" % id)
+		assert_gt(neck, 10, "%s: what is worn over the shade follows the neck too" % id)
+
+
+## The cheeks' zone runs back under the ear, to the jaw's angle: a stubble dotted the lobe and the tragus. And it began
+## 4 mm under the nose, at a straight line: a moustache grows from the nostrils' sill.
+func test_a_beard_keeps_off_the_ear_and_reaches_the_nose() -> void:
+	var head: HairHead = HairHead.shared()
+	var cut := BeardCut.preset("stubble")
+	cut.neck = 1.0
+	var shade: HumanAssetData = BeardGroom.new(head).grow(cut)[0]
+	var ear: int = 0
+	var on_ear: int = 0
+	var cheek: float = 0.0
+	var mid_lip: float = 0.0
+	var under_nose: float = 1.0
+	for r in shade.vertex.size():
+		var v: int = head.beard_shell_vertex[r]
+		var p: Vector3 = head.beard_position[v]
+		var grown: float = shade.color[r].a
+		# What stands out of the head behind the cheek is the ear and nothing else (the cheekbone, further forward).
+		if absf(p.x) > 0.072 and p.z < -0.015 and p.y > 1.578:
+			ear += 1
+			on_ear += 1 if grown > 0.0 else 0
+		elif p.z > 0.0 and p.z < 0.03 and p.y > 1.54 and p.y < 1.58:
+			cheek = maxf(cheek, grown)
+		if absf(p.x) < 0.01 and head.beard_zones[v * 4] > 0.0:
+			if p.y > 1.576 and p.y < 1.579:
+				mid_lip = maxf(mid_lip, grown)
+			elif p.y > 1.5825 and p.y < 1.5838:
+				under_nose = minf(under_nose, grown)
+	assert_gt(ear, 50, "the head's beard vertices reach the ear")
+	assert_eq(on_ear, 0, "no beard on the ear")
+	assert_gt(cheek, 0.3, "the cheek in front of it keeps its beard")
+	assert_gt(mid_lip, 0.5, "a moustache at the middle of the lip")
+	assert_almost_eq(under_nose, mid_lip, 0.01, "as thick 2 mm under the nose as at the middle of the lip")
 
 
 func test_a_beard_round_trips_through_its_bytes() -> void:

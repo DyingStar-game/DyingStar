@@ -77,7 +77,7 @@ func test_strength_zero_lifts_the_limits() -> void:
 
 
 func test_a_slider_stops_where_the_budget_ends() -> void:
-	var look: CharacterAppearance = CharacterAppearance.random(9)
+	var look := CharacterAppearance.new()  # no slider moved: a random look already spends some of the budget
 	var mouth: int = _id("Mouth_Lips_Height")
 	var reach: float = CreatorLimits.max_move(look, mouth, 1.0)
 	assert_between(reach, 0.3, 0.99, "one mouth slider alone stops short of its end")
@@ -106,6 +106,18 @@ func test_a_look_past_the_limits_may_always_come_back() -> void:
 	assert_eq(CreatorLimits.max_move(look, mouth, 0.4), 0.4, "towards 0: allowed")
 	assert_eq(CreatorLimits.max_move(look, mouth, 1.0), 1.0, "staying where it was: allowed")
 	assert_eq(CreatorLimits.max_move(look, mouth, -0.5), 0.0, "past 0 the other way: no room left")
+
+
+func test_the_fine_feature_sliders_stop_where_faces_stayed_human() -> void:
+	# Swept alone (2026-12-11), brows raised whole and a nose pinched whole each broke 1 face in 7; none at 0.75.
+	var plain := CharacterAppearance.new()
+	var nose: int = _id("Nose_Width")
+	var brows: int = _id("Eyes_EyebrowsHeight")
+	assert_between(CreatorLimits.cap(nose, -1.0), 0.7, 0.75, "the nose's wings pinched: capped at 0.75, on the stored grid")
+	assert_between(CreatorLimits.cap(brows, 1.0), 0.7, 0.75, "the brows raised: capped at 0.75")
+	assert_eq(CreatorLimits.max_move(plain, nose, -1.0), -CreatorLimits.cap(nose, -1.0), "the slider stops at its cap")
+	assert_eq(CreatorLimits.max_move(plain, nose, 1.0), 1.0, "the other way is free")
+	assert_true(is_inf(CreatorLimits.cap(_id("Eyes_EyelidsOpening"), 1.0)), "the lids' slider has no cap of its own")
 
 
 func test_an_emaciated_body_stops_at_its_cap() -> void:

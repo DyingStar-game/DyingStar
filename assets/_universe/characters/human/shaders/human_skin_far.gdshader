@@ -61,7 +61,8 @@ void fragment() {
 	vec3 dark = texture(albedo_dark, UV).rgb;
 	vec3 albedo = mix(light, dark, pow(skin_look.x, TONE_CURVE));
 	float warmth = skin_look.y - 0.5;
-	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false);
+	float lips;
+	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false, lips);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;

@@ -20,7 +20,8 @@ extends Control
 ## look of that origin alone (seeds offset + id, then + ORIGIN_SEED_STRIDE...), and no gesture moves an origin.
 ## --sweep=0.4,0.7,1 replaces the categories: each sample moves ONE control, one way (a 0..1 control: up), to one of
 ## these levels -- every control, both ways, at every level, in a shuffled order (sweep_plan): where each control alone
-## stops looking human, one control at a time. Ids past the plan are controls.
+## stops looking human, one control at a time. Ids past the plan are controls. --keys=A,B keeps the sweep to those
+## sliders (new ones, say) and --repeat=N gives each of its moves N samples (N base faces).
 ## --limits=S renders through the creator's limits at strength S (CreatorLimits.strength; default 0: none -- a survey
 ## shows what was asked for; 1 checks the limits themselves): a slider then stops where the creator's would.
 ## --controls replaces them too: every sample is a control, random()'s look as it is (to judge random() alone).
@@ -34,7 +35,8 @@ extends Control
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/creator_survey.tscn -- --subject=face --out=/tmp/s --from=1
-##   --count=800 [--ids=3,17] [--origin=2] [--sweep=0.4,0.7,1] [--combos=mouth,eyes --levels=1,2] [--controls]
+##   --count=800 [--ids=3,17] [--origin=2] [--sweep=0.4,0.7,1 [--keys=A,B] [--repeat=N]]
+##   [--combos=mouth,eyes --levels=1,2] [--controls]
 ## random_faces_sheets.py --views packs the images into contact sheets; clip_judge.py pre-sorts them.
 
 ## Per subject: views (name -> yaw, rad), image size (px), framing, camera zoom, seed offset of the base look.
@@ -112,16 +114,19 @@ static func base_seed(subject: String, id: int, origin: int = -1) -> int:
 
 ## Every control of [param subject] one way at each of [param levels] (0..1): [[control, value]...], shuffled the
 ## same way every run. A -1..1 control both ways; a 0..1 one up only.
-static func sweep_plan(subject: String, origin: int, levels: Array) -> Array:
+static func sweep_plan(subject: String, origin: int, levels: Array, keys: Array = [], repeat: int = 1) -> Array:
 	var plan: Array = []
 	var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
 	for control: Array in controls(subject, origin):
+		if not keys.is_empty() and not (control[0] == "slider" and keys.has(control[1])):
+			continue
 		var both: bool = control[0] == "axis" \
 				or (control[0] == "slider" and not sliders[CharacterAppearance.modifier_id(control[1])]["unipolar"])
 		for level: float in levels:
-			plan.append([control, level])
-			if both:
-				plan.append([control, -level])
+			for _copy in maxi(repeat, 1):
+				plan.append([control, level])
+				if both:
+					plan.append([control, -level])
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([subject, "creator_survey_sweep"])
 	for i in range(plan.size() - 1, 0, -1):
@@ -277,7 +282,8 @@ func _ready() -> void:
 	var count: int = int(args.get("count", "800"))
 	if args.has("sweep"):
 		var levels: Array = Array(String(args["sweep"]).split(",", false)).map(func(v: String) -> float: return float(v))
-		_plan = sweep_plan(_subject, _origin, levels)
+		_plan = sweep_plan(_subject, _origin, levels, Array(String(args.get("keys", "")).split(",", false)),
+				int(args.get("repeat", "1")))
 		print("creator survey: sweep of %d samples" % _plan.size())
 	if args.has("combos"):
 		_combos = {"tabs": Array(String(args["combos"]).split(",", false)),

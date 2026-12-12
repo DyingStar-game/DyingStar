@@ -62,6 +62,8 @@ public partial class HairGroomNative : RefCounted
         return s;
     }
     private const double ShellOnlyBelow = 0.012;
+    // HairGroom.BABY_EDGE, BABY_LENGTH: the hairline's short fine hairs.
+    private const double BabyEdge = 0.6, BabyLengthMin = 0.014, BabyLengthMax = 0.04;
     private const double FaceHalfWidth = 0.072;
     private const double FaceTopFromCentre = 0.0306;
     private const double FringeTopFromCentre = 0.0166;
@@ -263,6 +265,10 @@ public partial class HairGroomNative : RefCounted
             if (fringe > 0.0 && rel.Z > 0.045 && Math.Abs((double)rel.X) < 0.06)
                 length = fringe * Range(0.85, 1.1);
             double layer = Uniform();
+            if (rootDensity < BabyEdge && layer > rootDensity / BabyEdge)
+            {
+                length = Math.Min(length, BabyLengthMin + (BabyLengthMax - BabyLengthMin) * (rootDensity / BabyEdge));
+            }
             if (length < ShellOnlyBelow)
                 continue;
             double reach = style[CombReach];
@@ -436,15 +442,17 @@ public partial class HairGroomNative : RefCounted
         double radiusScale = style[Curl] * Range(0.6, 1.3);
         var output = (Vector3[])strand.Clone();
         double arc = 0.0;
+        Vector3 side = Vector3.Zero;  // carried along the strand (HairGroom._curl): no spin where a hair hangs straight
         for (int k = 1; k < n; k++)
         {
             arc += strand[k].DistanceTo(strand[k - 1]);
             Vector3 tangent = (strand[Math.Min(k + 1, n - 1)] - strand[k - 1]).Normalized();
-            Vector3 e1 = tangent.Cross(new Vector3(0.001, 1.001, 0.001)).Normalized();
-            Vector3 e2 = tangent.Cross(e1);
+            Vector3 across = side - Mul(tangent, side.Dot(tangent));
+            side = across.LengthSquared() > 1e-12 ? across.Normalized() : tangent.Cross(new Vector3(0.001, 1.001, 0.001)).Normalized();
+            Vector3 e2 = tangent.Cross(side);
             double angle = arc * turns + phase;
             double radius = radiusScale * Smoothstep(0.0, 0.03, arc);
-            output[k] = ClearOfHead(strand[k] + Mul(Mul(e1, Math.Cos(angle)), radius) + Mul(Mul(e2, Math.Sin(angle)), radius), clear * 0.5);
+            output[k] = ClearOfHead(strand[k] + Mul(Mul(side, Math.Cos(angle)), radius) + Mul(Mul(e2, Math.Sin(angle)), radius), clear * 0.5);
         }
         return output;
     }

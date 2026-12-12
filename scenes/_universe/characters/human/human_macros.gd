@@ -134,22 +134,36 @@ const REST_FEATURES: Dictionary = {
 	"FACS_Frown_Left": -0.35, "FACS_Frown_Right": -0.35, "Eyes_EyebrowsAngle": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5,
 }
 ## The old-age key's weight at OLD_AT_YEARS, for a man and for a woman. Above 1 for him: at 1 a face of 60 (half of
-## it) still read as 40 beside photos of that age -- its brow, jowls and neck had hardly moved. Below for her: the key
-## is an old man's (a heavy brow, a wide jaw), and at his weight an old woman was one.
+## it) still read as 40 beside photos of that age -- its brow, jowls and neck had hardly moved. Half for her: the key
+## is an old man's (a heavy, knitted brow over deep eyes), and near his weight an old woman was one; under half she
+## loses her jowls and her neck with it.
 const OLD_SHAPE_GAIN: float = 1.15
-const OLD_SHAPE_GAIN_FEMALE: float = 0.85
+const OLD_SHAPE_GAIN_FEMALE: float = 0.5
 ## What age does to a face beyond the old-age key, which leaves the features themselves young: feature shapes (the
 ## catalogue's sliders and the face's own units) and how far each is pushed at full old age -- hooded, narrower
-## eyes with bags under them, hollower cheeks over the fold that runs from the nose, thinner lips rolled in, and the
-## nose and ears that never stop growing. Judged by eye against photos of people of 58 and 59 (2026-12-11). A person's
-## own sliders add to them.
+## eyes with bags under them, hollower cheeks over the fold that runs from the nose, thinner lips rolled in, a chin
+## that hangs lower, and the nose and ears that never stop growing. Judged by eye against photos of people of 58 and
+## 59 (2026-12-11), then set on what age does to FFHQ's 5 195 frontal neutral adults, by sex, from 22-38 years to
+## 40-54, 55-69 and over (MediaPipe, 96 plain faces of ours -- each origin, a man and a woman, at 30, 47, 62 and 77
+## -- in the photos' standard deviations): real lips lose 0.7 to 1.0 where ours lost 1.3 to 2.0, a real mouth keeps
+## its width (ours narrowed by 0.8, and its corners rose by 0.8 to 1.3: the thinner lips' doing, hence the mouth's
+## length and the frown), and the face under the eyes grows by 0.3 where ours shrank by 0.4. A person's own sliders
+## add to them.
 const AGE_FEATURES: Dictionary = {
-	"FACS_Eyes_Squint": 0.45, "Eyes_EyebrowsDroop": 0.5, "Eyes_EyeBagsProminence": 1.0, "Eyes_EyeBagsSize": 0.5,
-	"Cheeks_BoneDefinition": 1.4, "Mouth_Lips_Height": -1.4, "FACS_Lips_Up_In": 0.35, "FACS_Lips_Dn_In": 0.35,
+	"FACS_Eyes_Squint": 0.3, "Eyes_EyebrowsDroop": 0.5, "Eyes_EyeBagsProminence": 1.0, "Eyes_EyeBagsSize": 0.5,
+	"Cheeks_BoneDefinition": 1.4, "Mouth_Lips_Height": -0.7, "FACS_Lips_Up_In": 0.15, "FACS_Lips_Dn_In": 0.15,
+	"Mouth_Lips_Length": 0.6, "FACS_Frown_Left": 0.35, "FACS_Frown_Right": 0.35, "Chin_PosZ": -0.7,
 	"Nose_Tip_Potrusion": 0.8, "Ear_Length": 0.7, "Ears_Lobe": 0.5,
 }
-## What a woman's face is given back at full old age, for the same reason: the brow the old-age key thickens.
-const AGE_FEATURES_FEMALE: Dictionary = {"Face_FrontalBone_BrowRidge": -0.55}
+## What a woman's face is given besides at full old age, added to AGE_FEATURES: the brow the old-age key thickens and
+## knits taken back, and an old woman's face kept soft where an old man's turns to bone -- cheeks half as hollow, a
+## smaller nose tip, a jaw's edge and an under-chin that fill out (photos of women of 45 to 75 beside ours,
+## 2026-12-11: at a man's values each of them read as a man).
+const AGE_FEATURES_FEMALE: Dictionary = {
+	"Face_FrontalBone_BrowRidge": -0.8, "FACS_Eyebrows_Frown_Left": -0.3, "FACS_Eyebrows_Frown_Right": -0.3,
+	"Cheeks_BoneDefinition": -0.9, "Nose_Tip_Potrusion": -0.4,
+	"Jaw_Definition": -0.5, "Neck_ChinConnection": 0.5,
+}
 ## The lids' shapes REST_LIDS and OLD_LIDS weigh: a blink's (HumanBuilder.LIFE_SHAPES), so that a blink over them still
 ## ends shut (FaceLife closes what is left).
 const LID_KEYS: Array[String] = ["FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]

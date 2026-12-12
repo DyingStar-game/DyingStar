@@ -53,6 +53,10 @@ uniform float grain_sheen : hint_range(0.0, 0.5) = 0.12;
 uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, repeat_disable;
 // How much of that shade dims the lights too (the ambient light takes all of it), 0..1.
 uniform float occlusion_on_lights : hint_range(0.0, 1.0) = 0.45;
+// How much warmer the skin's colour is in that shade, 0..1: light that reaches into a fold has bounced off skin
+// on its way, and comes out redder -- grey shade in the nostrils' rim, the lips' corners and the ears' folds is
+// what clay has.
+uniform float occlusion_warmth : hint_range(0.0, 1.0) = 0.5;
 // How much of that shade is kept, 0..1. It is the neutral face's: on a nose made wide or a jaw made heavy the folds
 // it darkens are no longer there, and at full strength it drew a dark band across the nose's wings.
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
@@ -76,6 +80,11 @@ uniform vec4 transmittance_color : source_color = vec4(0.85, 0.3, 0.22, 1.0);
 uniform float transmittance_depth = 0.08;
 // Extra back light passed through thin parts, 0..1.
 uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
+// The lips' own sheen: how much of their roughness is taken off (they are wet, the skin around them is not), 0..1.
+uniform float lip_sheen : hint_range(0.0, 1.0) = 0.3;
+// How much further the red of a sun's light reaches into its shadow's edge than its green and blue, 0..1: the
+// light that enters the skin beside a shadow comes out inside it, red.
+uniform float shadow_bleed : hint_range(0.0, 1.0) = 0.3;
 // Roughness added towards the silhouette (alpha, at the very edge): 0 = a wet rim under a back light.
 uniform float grazing_roughness : hint_range(0.0, 1.0) = 0.5;
 // Roughness added where the relief changes within a pixel (alpha per unit of the normal's variance): 0 = sparkles.
@@ -84,9 +93,14 @@ uniform float spec_antialias : hint_range(0.0, 4.0) = 1.0;
 uniform float fuzz : hint_range(0.0, 1.0) = 0.12;
 // How much the old-age wrinkles' relief is deepened over its map (which is shy), 1 = as painted.
 uniform float age_relief : hint_range(0.0, 6.0) = 1.4;
-// How much of that relief the sides and back of a head keep (the face's map only), 0..1: its map wrinkles the
-// temples and the scalp as deeply as the face, and a light from behind drew them as ridges of bark.
-uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.3;
+// How much of that relief the sides and back of a head keep (the face's map only), 0..1, from past the eyes'
+// outer corners: its map wrinkles the temples and the scalp as deeply as the face, a light from behind drew them
+// as ridges of bark, and any light drew those before the ear as scars down the cheek.
+uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.12;
+// How much of the wrinkles', the expression lines' and a smile's folds' relief the light scattered in the skin
+// follows, 0..1 (red three quarters of it: it spreads the furthest). At 0 they are in the lights' shine alone,
+// thin bright lines, and an old face is smooth under any lamp.
+uniform float line_scatter : hint_range(0.0, 1.0) = 0.5;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
@@ -97,6 +111,7 @@ uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.3;
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 #include "human_skin_detail.gdshaderinc"
+#include "human_lamp.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
@@ -104,10 +119,12 @@ const float TONE_CURVE = 0.6;
 varying mat3 tangent_frame;
 varying vec3 lit_albedo;
 varying vec2 micro_slope;
+varying vec2 line_slope;
 varying float melanin;
 varying float spec_variance;
 varying float spec_occlusion;
 varying vec3 surface_normal;
+varying float lip_here;
 
 // A tangent-space slope (xy of a normal map, -1..1) as a view-space normal.
 vec3 to_view(vec2 slope) {
@@ -121,7 +138,9 @@ void fragment() {
 	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, pow(melanin, TONE_CURVE));
 	float warmth = skin_look.y - 0.5;
 	albedo *= vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
-	albedo = skin_details_colour(albedo, UV, melanin, true);
+	float lips;
+	albedo = skin_details_colour(albedo, UV, melanin, true, lips);
+	lip_here = lips;
 	// The grain, read twice: as it is, and wider (turned, so the two never line up) for the blotches of a few
 	// centimetres a face has. More of it with age and with an uneven tone; a dark skin shows its blood less.
 	vec4 grain = texture(grain_texture, UV * grain_scale);
@@ -135,9 +154,12 @@ void fragment() {
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength);
 	albedo *= skin_details_occlusion(UV);
+	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
+	float open_sky = baked_shade * skin_details_occlusion(UV);
+	// Warmer in the shade, less so on a dark skin (melanin takes the bounced light before it tints anything).
+	albedo *= mix(vec3(1.0), vec3(1.1, 0.86, 0.8), (1.0 - baked_shade) * occlusion_warmth * mix(1.0, 0.4, melanin));
 	ALBEDO = albedo;
 	lit_albedo = albedo;
-	float open_sky = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength) * skin_details_occlusion(UV);
 	AO = open_sky;
 	AO_LIGHT_AFFECT = occlusion_on_lights;
 	spec_occlusion = open_sky * (1.0 - line_dullness * skin_details_crease(UV));
@@ -147,16 +169,17 @@ void fragment() {
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength;
 	float age_slope = skin_look.z * age_relief;
 	if (smile_map > 0.5) {
-		age_slope *= mix(age_relief_sides, 1.0, smoothstep(0.42, 0.26, abs(UV.x - 0.5)));
+		age_slope *= mix(age_relief_sides, 1.0, smoothstep(0.3, 0.2, abs(UV.x - 0.5)));
 	}
-	vec3 n = normalize(vec3(base.xy + aged.xy * age_slope + skin_details_slope(UV) + micro_slope, base.z));
+	line_slope = aged.xy * age_slope + skin_details_slope(UV);
+	vec3 n = normalize(vec3(base.xy + line_slope + micro_slope, base.z));
 	vec3 n_dx = dFdx(n);
 	vec3 n_dy = dFdy(n);
 	spec_variance = min(spec_antialias * normal_strength * normal_strength * (dot(n_dx, n_dx) + dot(n_dy, n_dy)), 0.25);
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
-	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor
-			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3, 0.05, 1.0);
+	ROUGHNESS = clamp((texture(roughness_texture, UV).r * roughness_scale + roughness_floor
+			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3) * (1.0 - lip_sheen * lips), 0.05, 1.0);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin);
@@ -176,12 +199,14 @@ float geometry_ggx(float n_dot_l, float n_dot_v, float alpha) {
 }
 
 void light() {
-	vec3 light_colour = LIGHT_COLOR / PI;
+	// A ceiling panel's light too (human_lamp): unasked for, it never came here.
+	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT));
 	// Diffuse: one normal per channel, red the most blurred (it scatters the furthest), each wrapped
 	// past the terminator. The pores stay on green and blue.
-	vec2 slope_r = textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0;
-	vec2 slope_g = textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0 + micro_slope;
-	vec2 slope_b = textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0 + micro_slope;
+	vec2 lines = line_slope * line_scatter;
+	vec2 slope_r = textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0 + lines * 0.75;
+	vec2 slope_g = textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0 + micro_slope + lines;
+	vec2 slope_b = textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0 + micro_slope + lines;
 	float wrap = 0.5;
 	float sf = falloff_softness;
 	// Melanin absorbs the scattered light: a dark skin's channels fall off together.
@@ -190,7 +215,12 @@ void light() {
 		smoothstep(mix(0.44, 0.4, spread) / sf, 1.2 * sf, dot(to_view(slope_r * normal_strength), LIGHT) * wrap + (1.0 - wrap)),
 		smoothstep(mix(0.44, 0.425, spread) / sf, 1.2 * sf, dot(to_view(slope_g * normal_strength), LIGHT) * wrap + (1.0 - wrap)),
 		smoothstep(0.44 / sf, 1.2 * sf, dot(to_view(slope_b * normal_strength), LIGHT) * wrap + (1.0 - wrap)));
-	DIFFUSE_LIGHT += wrapped * ATTENUATION * light_colour;
+	// A sun's shadow edge, red a little further in.
+	vec3 reach = vec3(ATTENUATION);
+	if (LIGHT_IS_DIRECTIONAL) {
+		reach.r = pow(ATTENUATION, 1.0 - shadow_bleed * mix(1.0, 0.35, melanin));
+	}
+	DIFFUSE_LIGHT += wrapped * reach * light_colour;
 
 	// Specular: two GGX lobes, a sharp one over a broad one. Rougher where the relief is finer than the pixels
 	// (spec_variance: else its facets sparkle), and towards the silhouette: skin seen edge-on is down and
@@ -210,7 +240,7 @@ void light() {
 	// No shine from a light the surface itself turns its back to: a bump's facet that faces it is in the
 	// surface's own shade (a light behind the head drew white scratches along every wrinkle of the cheek).
 	float horizon = smoothstep(-0.02, 0.22, dot(surface_normal, LIGHT));
-	SPECULAR_LIGHT += max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * horizon * spec_occlusion * LIGHT_COLOR * ATTENUATION;
+	SPECULAR_LIGHT += max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * horizon * spec_occlusion * light_colour * PI * ATTENUATION;
 	// The down on a face: lit from behind or the side, it glows softly along the silhouette.
 	float fuzz_light = fuzz * edge * edge * edge * smoothstep(-0.2, 0.6, dot(NORMAL, LIGHT));
 	DIFFUSE_LIGHT += fuzz_light * ATTENUATION * light_colour;

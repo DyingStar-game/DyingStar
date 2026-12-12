@@ -29,6 +29,7 @@ render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // Width of a hair (m) at its root.
 uniform float hair_width : hint_range(0.0001, 0.005) = 0.0008;
@@ -73,6 +74,12 @@ uniform float cuticle_tilt : hint_range(0.0, 10.0) = 3.0;
 uniform float wrap : hint_range(0.0, 1.0) = 0.45;
 // How much lighter or darker one hair may be than its neighbour, 0..1.
 uniform float strand_variation : hint_range(0.0, 1.0) = 0.4;
+// How much warmer or ashier one hair may be than its neighbour, 0..1: a head of hair of one flat tint is a wig's.
+uniform float tint_variation : hint_range(0.0, 1.0) = 0.5;
+// The style's longest strand (m; 0 = not a head of hair: COLOR.r is the share of it), and how much lighter long
+// hair is at 45 cm from its root than at 10, 0..1: its ends are years older, and the sun has had them that long.
+uniform float style_length = 0.0;
+uniform float tip_lighten : hint_range(0.0, 1.0) = 0.3;
 // How dark the hair gets against the head and at its roots, 0..1 (0 = flat): hairs with no volume of their
 // own (a beard, eyebrows); a head of hair is shaded by its volume.
 uniform float inner_shadow : hint_range(0.0, 1.0) = 0.35;
@@ -331,6 +338,9 @@ void fragment() {
 	}
 	vec3 base = mix(max(coloured, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
+	float pigmented = 1.0 - hair_look.z;
+	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * pigmented * vec3(0.1, 0.0, -0.16);
+	base *= 1.0 + tip_lighten * pigmented * smoothstep(0.1, 0.45, COLOR.r * style_length) * vec3(1.0, 0.94, 0.8);
 	if (has_volume > 0.5) {
 		// The ambient light that gets in between the hairs to this one.
 		float depth = texture(density_volume, (model_pos - volume_origin) / volume_size).g;
@@ -366,7 +376,7 @@ void light() {
 		}
 		through = exp(-extinction_scale * tau * volume_cell);
 	}
-	vec3 lit = LIGHT_COLOR * ATTENUATION * head_block / PI;
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);
 	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,

@@ -15,6 +15,14 @@ func _stack(macros: Dictionary, origins: Array = [0.0, 0.0, 0.0]) -> Dictionary:
 	return out
 
 
+## What each target weighs in all, a key the stack names twice counted twice (as the builder adds them).
+func _summed(macros: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for pair: Array in HumanMacros.target_stack(CONFIG, macros, PackedFloat32Array([0.0, 0.0, 0.0])):
+		out[pair[0]] = float(out.get(pair[0], 0.0)) + float(pair[1])
+	return out
+
+
 func test_gender_goes_from_woman_through_neutral_to_man() -> void:
 	assert_almost_eq(float(_stack({"gender": 0.0})["Gender_Female"]), 1.0, 1e-6)
 	assert_false(_stack({"gender": 0.0}).has("Gender_Male"))
@@ -46,6 +54,21 @@ func test_age_shapes_the_features_and_youth_leaves_them() -> void:
 	assert_false(old.has("Face_FrontalBone_BrowRidge"), "a man keeps the brow age gives him")
 	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})["Face_FrontalBone_BrowRidge"]),
 			HumanMacros.AGE_FEATURES_FEMALE["Face_FrontalBone_BrowRidge"], 1e-4)
+
+
+func test_an_old_woman_keeps_a_softer_face_than_an_old_man() -> void:
+	var man: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 1.0})
+	var woman: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 0.0})
+	for key: String in ["Cheeks_BoneDefinition", "Nose_Tip_Potrusion"]:
+		assert_gt(float(woman[key]), 0.0, "%s: age still shows on her" % key)
+		assert_lt(float(woman[key]), float(man[key]), "%s: less than on him" % key)
+	assert_almost_eq(float(woman["Cheeks_BoneDefinition"]),
+			HumanMacros.AGE_FEATURES["Cheeks_BoneDefinition"] + HumanMacros.AGE_FEATURES_FEMALE["Cheeks_BoneDefinition"], 1e-4)
+	assert_false(man.has("Jaw_Definition"), "an old man keeps his jaw's edge")
+	assert_lt(float(woman["Jaw_Definition"]), 0.0)
+	var young: Dictionary = _summed({"age": HumanMacros.age_of(25.0), "gender": 0.0})
+	for key: String in HumanMacros.AGE_FEATURES_FEMALE:
+		assert_false(young.has(key) and not HumanMacros.REST_FEATURES.has(key), "%s is age's alone" % key)
 
 
 func test_every_face_rests_with_its_lids_part_way_down() -> void:

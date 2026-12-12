@@ -203,7 +203,7 @@ func set_face_shape(shape: StringName, weight: float) -> void:
 ## How much the face smiles now, 0..1: the skin folds (nasolabial folds, dimples) with it.
 func set_smile(amount: float) -> void:
 	if _head != null:
-		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, 0.0, 0.0, 0.0))
+		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, stubble_of(appearance), 0.0, 0.0))
 
 
 func _process(_delta: float) -> void:
@@ -243,7 +243,7 @@ func _take_bakes() -> bool:
 	if live != null:
 		_show_live(live, weights)
 		if folds != null:
-			_head.set_instance_shader_parameter(&"face_motion", folds)
+			_head.set_instance_shader_parameter(&"face_motion", Vector4((folds as Vector4).x, stubble_of(appearance), 0.0, 0.0))
 	return true
 
 
@@ -394,6 +394,20 @@ func _dress(instance: MeshInstance3D, assets: Array) -> void:
 			a.dimples))
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
+	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),
+			stubble_of(a), 0.0, 0.0))
+
+
+## How dark a person's shaven beard shows under the skin, 0..1 (human_skin_detail face_motion.y): none on a woman,
+## the most where dark hair lies under a light skin, none left once the hair is white; and by a third from one
+## man to the next, as beards are more or less thick.
+static func stubble_of(look: CharacterAppearance) -> float:
+	if look == null:
+		return 0.0
+	var male: float = clampf(2.0 * float(look.macros["gender"]) - 1.0, 0.0, 1.0)
+	var dark: float = smoothstep(0.45, 0.9, 1.0 - look.hair_colour().get_luminance())
+	var own: float = lerpf(0.65, 1.0, float(look.shape_hash() % 613) / 613.0)
+	return male * dark * own * lerpf(1.0, 0.4, look.skin_tone)
 
 
 ## The skeleton the puppet's skinned body hangs on (never a mirror's double).

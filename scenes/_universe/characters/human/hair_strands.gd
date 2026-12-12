@@ -76,8 +76,9 @@ static func volume_of(asset: HumanAssetData) -> HairVolume:
 
 
 ## What a style's material needs to keep its coverage across the levels of detail (the strands shader's
-## lod_* parameters): {hairs, vertices_per_hair, bounds (the hairs' box, before the room the shader gives
-## them)}; empty while the mesh is not made (never builds it).
+## lod_* parameters), and to know how long its hair is (style_length): {hairs, vertices_per_hair, bounds (the
+## hairs' box, before the room the shader gives them), longest (m, the style's longest strand)}; empty while the
+## mesh is not made (never builds it).
 static func lod_of(asset: HumanAssetData) -> Dictionary:
 	_lock.lock()
 	var mesh: ArrayMesh = _meshes.get(asset.get_instance_id())
@@ -347,7 +348,7 @@ static func _mesh(asset: HumanAssetData, guides: int, children: int, pos: Packed
 	mesh.surface_set_name(0, "hair:%s" % asset.id)
 	# What the shader needs to keep the hair's coverage whatever level of detail is drawn (lod_of()).
 	mesh.set_meta(&"hair_lod", {"hairs": guides * children, "guides": guides, "vertices_per_hair": size * 2,
-			"bounds": mesh.get_aabb()})
+			"bounds": mesh.get_aabb(), "longest": maxf(float(asset.strand_params.get("longest", 0.1)), 0.001)})
 	# The strips have no width until the shader gives them one: room for it, and for the affine fit -- and for
 	# the hairs' swing when they move (motion_of()).
 	var room: float = 0.01
