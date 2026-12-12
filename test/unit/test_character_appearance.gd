@@ -203,6 +203,27 @@ func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
 	assert_lt(share.call(old, 0.999, 1.0), 0.5, "not all of it on every head")
 
 
+## A random head wears a fringe or none, about as often as in photos (FFHQ: a quarter of women, an eighth of men):
+## the statistics' fringe is a mean over both, and worn as drawn it gave nine women in ten a short one.
+func test_random_heads_wear_a_fringe_or_none() -> void:
+	var women: Array = []
+	var men: Array = []
+	for seed_value in 1500:
+		var a: CharacterAppearance = CharacterAppearance.random(seed_value)
+		if a.hair > 0:
+			(women if a.is_female() else men).append(a.cut.fringe)
+	var worn := func(of: Array, from: float) -> float:
+		return float(of.filter(func(f: float) -> bool: return f >= from).size()) / of.size()
+	gut.p("fringes: women %.2f (to the brows %.2f), men %.2f (%.2f)" % [worn.call(women, 0.01), worn.call(women, 0.45),
+			worn.call(men, 0.01), worn.call(men, 0.45)])
+	assert_between(worn.call(women, 0.01), 0.18, 0.36, "women with a fringe")
+	assert_between(worn.call(women, 0.45), 0.09, 0.24, "women with one down to the brows")
+	assert_between(worn.call(men, 0.01), 0.06, 0.2, "men with a fringe")
+	assert_lt(worn.call(men, 0.45), 0.08, "few men with one down to the brows")
+	for f: float in women + men:
+		assert_true(f == 0.0 or f >= CharacterAppearance.FRINGE_PARTIAL.x - 0.01, "no fringe, or one that shows (%f)" % f)
+
+
 func test_a_look_of_the_first_body_is_refused() -> void:
 	# Version 1 described the MakeHuman body: its sliders mean nothing on this one.
 	var old := PackedByteArray()
@@ -295,6 +316,7 @@ func test_random_garments_suit_the_body() -> void:
 # Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
 # Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
 # Then (2026-12-12): hair greys from an age of each person's own (GREY_FROM_YEARS): at 37 his is not grey yet.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBFHCNhZ4ZdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
+# Then: a fringe or none (FRINGE_CHANCE) -- his is a short one, where the statistics' mean gave everyone a fringe.
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBFHCNhZ4pdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
 		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
 		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"

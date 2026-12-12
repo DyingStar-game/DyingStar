@@ -56,6 +56,12 @@ cd ~/datasets/ffhq
    at 50-60, 26 / 53 / 73 at 60-70; ours 16 / 20 / 39, 20 / 41 / 62 and 17 / 45 / 63 (n = 43, 21, 7; every one of
    ours past 50 was grey before, 42 / 54 / 64 at 50-60). Women's hair in photos is dyed: ours grey as men's. The
    ages are an estimator's, which white hair makes older: the photos' slope is, if anything, steeper than life's.
+   `hair_measure.py --summary` on a `photo_pairs.tscn --random` run (landmarks first, features `-`): the bare
+   forehead and the fringe of our random people beside FFHQ's, what how often a random head wears a fringe is set
+   on (`CharacterAppearance.FRINGE_CHANCE`). Women with hair down to the brows (a bare forehead under 0.3 eye
+   distances on the midline): FFHQ 16 %, ours 20 % (36 % before: `hair_stats.json`'s fringe is a mean over heads
+   with one and without, and worn as drawn it gave nine women in ten a short one); men 4 % and 4 % (n = 64 and 56).
+   Without a fringe our foreheads are the photos' (0.94 to 0.97 eye distances against 0.97).
    `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
    (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
    shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones

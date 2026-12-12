@@ -141,6 +141,18 @@ const HAIR_STATS_PATH: String = "res://assets/_universe/characters/human/hair_st
 ## The hair settings hair_stats.json first had (length .. crown_bald): drawn from the look's own numbers; later
 ## ones (low_line) from their own, so that a new field leaves every NPC's face as it was.
 const FIRST_HAIR_FIELDS: int = 8
+## How often a random head wears a fringe: the chance of one per unit of its family's fringe (hair_stats.json), for
+## a man (x) and a woman (y). That number is a mean over heads with a fringe and heads without (0.2 to 0.3 for most
+## families, men's as women's), and HairGroom cuts a fringe from 0.02: worn as drawn, nine random women in ten had
+## a short fringe, a third of them hair down to the brows (hair_measure.py: a bare forehead under 0.3 eye distances
+## on the midline) where 15 % of FFHQ's women have, and 11 % a fringe that leaves more of the forehead bare (men:
+## 4 % and 9 %). A head whose hair is tied or combed back shows no fringe and gets none.
+const FRINGE_CHANCE := Vector2(2.7, 1.8)
+## Of the fringes worn, the share that come down to the brows (a man's, a woman's), and the HairCut.fringe of those
+## and of the shorter ones (lowest, highest).
+const FRINGE_FULL_SHARE := Vector2(0.3, 0.6)
+const FRINGE_FULL := Vector2(0.5, 1.0)
+const FRINGE_PARTIAL := Vector2(0.05, 0.3)
 ## Skin tone a body of each origin tends to (catalogue "origins" order), for random looks.
 const ORIGIN_TONES: Array[float] = [0.85, 0.3, 0.12, 0.4, 0.4, 0.6, 0.7, 0.5, 0.55, 0.6, 0.65, 0.6]
 
@@ -937,6 +949,16 @@ static func _draw_cut(a: CharacterAppearance, families: Array, u: Callable, bell
 		cut.curl = minf(cut.curl, bell.call(0.0, 0.15))
 	# Loose hairs, from the same numbers as the late fields: not in the statistics (photos cannot tell them).
 	cut.flyaways = late.randf() * 0.5 if late.randf() < 0.5 else 0.0
+	# A fringe or none (FRINGE_CHANCE), drawn last from those numbers: the family's fringe is a mean over both.
+	var fringe_rolls: Array = [late.randf(), late.randf(), late.randf()]
+	var woman: float = 1.0 if a.is_female() else 0.0
+	var shows: bool = cut.tie == HairCut.Tie.LOOSE and cut.part < HairCut.Part.BACK
+	if not shows or fringe_rolls[0] >= cut.fringe * lerpf(FRINGE_CHANCE.x, FRINGE_CHANCE.y, woman):
+		cut.fringe = 0.0
+	else:
+		var full: bool = fringe_rolls[1] < lerpf(FRINGE_FULL_SHARE.x, FRINGE_FULL_SHARE.y, woman)
+		var span: Vector2 = FRINGE_FULL if full else FRINGE_PARTIAL
+		cut.fringe = lerpf(span.x, span.y, fringe_rolls[2])
 	a.cut = cut
 	a.hair = maxi(a.hair, 1)
 

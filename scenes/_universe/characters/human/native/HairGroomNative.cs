@@ -67,6 +67,11 @@ public partial class HairGroomNative : RefCounted
     private const double FaceHalfWidth = 0.072;
     private const double FaceTopFromCentre = 0.0306;
     private const double FringeTopFromCentre = 0.0166;
+    private const double FringeFrom = 0.037;  // HairGroom.FRINGE_FROM, FRINGE_FRONT, FRINGE_REACH, FRINGE_FALLS
+    private const double FringeFront = 0.045;
+    private const double FringeReach = 1.4;
+    private const double FringeFallsFrom = 0.033;
+    private const double FringeFallsFully = 0.041;
     // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
     private const double PartFade = 0.04, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
     private const double ShoulderAcross = 0.3, ShoulderDown = 0.15, LandingBelow = 0.08, ShoulderSideways = 0.5;
@@ -191,7 +196,7 @@ public partial class HairGroomNative : RefCounted
                 f = Mul(f, 1.0 - behind) + Mul(new Vector3(side * 0.2, -1.0, -0.25), behind);
                 if (style[Fringe] > 0.0)
                 {
-                    double front = Smoothstep(0.03, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.06 ? 1.0 : 0.0);
+                    double front = Smoothstep(FringeFallsFrom, FringeFallsFully, rel.Z) * (Math.Abs((double)rel.X) < 0.06 ? 1.0 : 0.0);
                     f = Mul(f, 1.0 - front) + Mul(new Vector3(0.0, -0.8, 0.75), front);
                 }
                 break;
@@ -262,8 +267,8 @@ public partial class HairGroomNative : RefCounted
                 onTop = Smoothstep(0.66, 0.74, height) * Smoothstep(0.04, 0.03, Math.Abs((double)rel.X));
             double length = (sideLen + (top - sideLen) * onTop) * Range(0.8, 1.1);
             length *= 1.0 + (style[Front] - 1.0) * Smoothstep(0.035, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0);
-            if (fringe > 0.0 && rel.Z > 0.045 && Math.Abs((double)rel.X) < 0.06)
-                length = fringe * Range(0.85, 1.1);
+            if (fringe > 0.0 && rel.Z > FringeFrom && Math.Abs((double)rel.X) < 0.06)
+                length = (fringe + FringeReach * Math.Max(FringeFront - (double)rel.Z, 0.0)) * Range(0.85, 1.1);
             double layer = Uniform();
             if (rootDensity < BabyEdge && layer > rootDensity / BabyEdge)
             {

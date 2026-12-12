@@ -23,6 +23,16 @@ const RAISED_LINE_LEAD: float = 0.004
 const FACE_HALF_WIDTH: float = 0.072
 const FACE_TOP_FROM_CENTRE: float = 0.0306  # above the brows, from the skull's centre (groom FACE_TOP)
 const FRINGE_TOP_FROM_CENTRE: float = 0.0166  # just above the eyes, under a fringe (groom FACE_TOP_FRINGE)
+## A fringe's section: the hairs rooted this far forward of the skull's centre (m) or more, over the forehead's
+## width. They are cut to the fringe's length, measured at FRINGE_FRONT (where the section started before): a hair
+## rooted behind it has that much farther to go (FRINGE_REACH per metre), and ends level with the others. On a
+## parted head they fall over the forehead, the others aside (FRINGE_FALLS: from, fully). Started at FRINGE_FRONT,
+## the section was the hairline's thin edge, and its hairs fell fully forward from 7 cm only: a parted fringe was a
+## few strands across a bare forehead.
+const FRINGE_FROM: float = 0.037
+const FRINGE_FRONT: float = 0.045
+const FRINGE_REACH: float = 1.4
+const FRINGE_FALLS := Vector2(0.033, 0.041)
 const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
 ## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
 ## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
@@ -460,7 +470,7 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 			var behind: float = smoothstep(0.0, PART_FADE, _head.crown.z - p.z)
 			f = f * (1.0 - behind) + Vector3(side * 0.2, -1.0, -0.25) * behind
 			if style["fringe"] > 0.0:  # the front falls forward over the forehead
-				var front: float = smoothstep(0.03, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
+				var front: float = smoothstep(FRINGE_FALLS.x, FRINGE_FALLS.y, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
 				f = f * (1.0 - front) + Vector3(0.0, -0.8, 0.75) * front
 		_:  # "crown": away from the whorl, with a twist
 			var away: Vector3 = (p - _head.crown).normalized()
@@ -565,8 +575,8 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 			on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
 		var length: float = (side_len + (top - side_len) * on_top) * _range(0.8, 1.1)
 		length *= 1.0 + (float(style["front"]) - 1.0) * smoothstep(0.035, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
-		if fringe > 0.0 and rel.z > 0.045 and absf(rel.x) < 0.06:
-			length = fringe * _range(0.85, 1.1)
+		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
+			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * _range(0.85, 1.1)
 		var layer: float = _uniform()
 		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
 			length = minf(length, lerpf(BABY_LENGTH.x, BABY_LENGTH.y, root_density / BABY_EDGE))
@@ -885,7 +895,7 @@ func _free_from(cut: HairCut, points: PackedVector3Array, n: int, colours: Packe
 		if cut.tie != HairCut.Tie.LOOSE and on_tie:
 			free[k] = HairMotionBinding.TAIL_FIXED if cut.tie == HairCut.Tie.PONYTAIL else HairMotionBinding.BUN_FIXED
 		elif cut.tie == HairCut.Tie.LOOSE or colours[k].r > 0.5:
-			var fringe: bool = cut.fringe >= 0.02 and rel.z > 0.045 and absf(rel.x) < 0.06
+			var fringe: bool = cut.fringe >= 0.02 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06
 			free[k] = HairMotionBinding.FRINGE_FIXED if fringe else HairMotionBinding.GLOBAL_FIXED
 		else:
 			free[k] = HairMotionBinding.RIGID

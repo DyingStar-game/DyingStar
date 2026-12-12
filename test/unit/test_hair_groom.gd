@@ -266,6 +266,40 @@ func test_the_light_through_a_beard_crosses_several_hairs() -> void:
 	assert_gt(float(mat.get_shader_parameter(&"through_hairs")), 1.5, "a beard's hairs stop each other's glow")
 
 
+## Under a fringe, every hair cut to the fringe's length falls over the forehead, whichever side the rest is combed
+## to: with a parting, those behind the hairline's thin edge lay aside along it -- a few strands across a bare forehead.
+func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
+	HumanBuilder.prepare()  # makes the C# twin on this (main) thread
+	var head: HairHead = HairHead.shared()
+	for part: int in [HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT]:
+		var cut: HairCut = HairCut.preset("bob")
+		cut.part = part
+		cut.fringe = 0.7
+		var slow: HumanAssetData = HairGroom.new(head).grow(cut, false)[1]
+		var fast: HumanAssetData = HairGroom.new(head).grow(cut, true)[1]
+		assert_eq(fast.strand_points.size(), slow.strand_points.size(), "part %d: the C# twin grows as many" % part)
+		var differ: int = 0
+		for k in mini(fast.strand_points.size(), slow.strand_points.size()):
+			differ += 1 if fast.strand_points[k].distance_to(slow.strand_points[k]) > 1e-5 else 0
+		assert_lt(differ, slow.strand_points.size() / 100, "part %d: and the same fringe (%d points differ)" % [part, differ])
+		var n: int = slow.strand_size
+		var cut_short: int = 0
+		var forward: int = 0
+		var longest: float = 0.0
+		for k in slow.strand_points.size() / n:
+			var root: Vector3 = slow.strand_points[k * n] - head.centre
+			if root.z < HairGroom.FRINGE_FROM + 0.001 or absf(root.x) > 0.055:
+				continue
+			cut_short += 1
+			var tip: Vector3 = slow.strand_points[k * n + n - 1] - head.centre
+			forward += 1 if tip.z > root.z + 0.01 and absf(tip.x - root.x) < 0.02 else 0
+			longest = maxf(longest, root.y - tip.y)
+		gut.p("part %d: %d hairs in the fringe, %d forward, longest fall %.3f m" % [part, cut_short, forward, longest])
+		assert_lt(longest, 0.12, "part %d: all cut at the fringe's level, none hanging down the face" % part)
+		assert_gt(cut_short, 50, "part %d: the hairs of a fringe, more than the hairline's edge" % part)
+		assert_gt(float(forward) / cut_short, 0.8, "part %d: they fall forward, not aside (%d of %d)" % [part, forward, cut_short])
+
+
 ## Greying hair is white hairs among coloured ones. A head's drawn hairs each stand for several real ones (the
 ## strands shader's hairs_per_strand) and take their mean; a beard's and a brow's are seen one by one, each white
 ## or coloured.
