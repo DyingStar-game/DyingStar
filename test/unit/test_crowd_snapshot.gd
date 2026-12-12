@@ -125,3 +125,10 @@ func test_the_village_definition_replicates_the_crowd_properties_on_both_sides()
 func test_the_villages_a_server_holds_are_the_ones_it_asks_for() -> void:
 	assert_eq(VillageCrowds.uuids_of([]), [] as Array[String])
 	assert_eq(VillageCrowds.uuids_of([null, Node.new()]), [] as Array[String], "a node with no network identity is skipped")
+
+
+func test_the_forced_tiers_are_read_from_name_size_pairs() -> void:
+	assert_eq(VillageCrowds.parse_forced("M0001=5000,F0001=300"), { "M0001": 5000, "F0001": 300 })
+	assert_eq(VillageCrowds.parse_forced(" M0001 = 12 "), { "M0001": 12 })
+	assert_eq(VillageCrowds.parse_forced(""), {})
+	assert_eq(VillageCrowds.parse_forced("M0001,=5,A=x,B=-1,C=1=2"), {}, "not a name and a size >= 0: left out")

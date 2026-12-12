@@ -532,7 +532,7 @@ func server_crowd_tick() -> void:
 	var s := PropSync.of(self)
 	if s == null or s.uuid == "":
 		return  # told at the next tick, once networked
-	var snapshot: CrowdSnapshot = VillageCrowds.of(s.uuid)
+	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(s.uuid, str(name))
 	if snapshot == null:
 		return
 	var wire := snapshot.to_wire()

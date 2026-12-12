@@ -13,6 +13,38 @@ extends RefCounted
 ## Village uuid -> CrowdSnapshot.
 static var _known: Dictionary = {}
 
+## Test tiers without the simulator: `DS_CROWD_FORCE=M0001=5000,F0001=300` gives those villages (by name) that many
+## citizens, whatever the simulator says (or does not, when it is not deployed). A debugging aid for measuring the
+## cost of a crowd; unset in normal operation.
+const ENV_FORCE := "DS_CROWD_FORCE"
+static var _forced: Dictionary = {}
+static var _forced_read: bool = false
+
+
+## `name=size` pairs separated by commas -> { name: size }; what is not a pair of a name and a size >= 0 is left out. Pure.
+static func parse_forced(text: String) -> Dictionary:
+	var out: Dictionary = {}
+	for pair: String in text.split(",", false):
+		var parts := pair.split("=")
+		if parts.size() == 2 and parts[0].strip_edges() != "" and parts[1].strip_edges().is_valid_int() and int(parts[1]) >= 0:
+			out[parts[0].strip_edges()] = int(parts[1])
+	return out
+
+
+## The snapshot to give village [param village_id] named [param village_name]: the forced one when its name is in
+## DS_CROWD_FORCE (revision 0, a seed made of its uuid), else the simulator's, else null.
+static func snapshot_for(village_id: String, village_name: String) -> CrowdSnapshot:
+	if not _forced_read:
+		_forced = parse_forced(OS.get_environment(ENV_FORCE))
+		_forced_read = true
+	if _forced.has(village_name):
+		var out := CrowdSnapshot.new()
+		out.village_id = village_id
+		out.identity_seed = "forced:" + village_id
+		out.size = int(_forced[village_name])
+		return out
+	return of(village_id)
+
 
 ## The snapshot held for [param village_id], or null.
 static func of(village_id: String) -> CrowdSnapshot:

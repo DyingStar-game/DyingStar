@@ -39,6 +39,10 @@ var _last_cost_us := 0
 
 
 func _ready() -> void:
+	# A test tier from the command line's environment, without touching the scene: DS_CROWD_MAX_DRAWN=2000.
+	var from_env := OS.get_environment("DS_CROWD_MAX_DRAWN")
+	if from_env.is_valid_int() and int(from_env) >= 0:
+		max_drawn = int(from_env)
 	var mesh := CapsuleMesh.new()
 	mesh.height = BODY_HEIGHT_M
 	mesh.radius = BODY_RADIUS_M
