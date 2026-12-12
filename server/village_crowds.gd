@@ -20,7 +20,8 @@ static func of(village_id: String) -> CrowdSnapshot:
 
 
 ## Reads the villages [param village_ids] through [param call], the simulator's internal API:
-## func(method, path, body) -> {ok, data | error} (MissionHeartbeat.usim_internal: the path is under `/api/internal`). Returns the villages whose crowd changed (a later revision).
+## func(method, path, body) -> {ok, data | error} (MissionHeartbeat.usim_internal: the path is under
+## `/api/internal`). Returns the villages whose crowd changed (a later revision).
 static func sync(call: Callable, village_ids: Array) -> Array[String]:
 	var changed: Array[String] = []
 	for id: Variant in village_ids:
