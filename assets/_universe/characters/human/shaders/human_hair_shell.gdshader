@@ -18,6 +18,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // One dot per hair, tiling: R = the hair's height under the texel, G = a random value per hair, B = the
 // hair's full height (hair_shell.png).
@@ -95,8 +96,8 @@ void fragment() {
 }
 
 void light() {
-	vec3 lit = LIGHT_COLOR * ATTENUATION;
-	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) / PI;
-	SPECULAR_LIGHT += lit / PI * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
+	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
+	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
 			radians(cuticle_tilt), spec_strength, 1.0);
 }

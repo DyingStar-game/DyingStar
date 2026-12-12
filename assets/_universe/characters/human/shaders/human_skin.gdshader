@@ -97,6 +97,10 @@ uniform float age_relief : hint_range(0.0, 6.0) = 1.4;
 // outer corners: its map wrinkles the temples and the scalp as deeply as the face, a light from behind drew them
 // as ridges of bark, and any light drew those before the ear as scars down the cheek.
 uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.12;
+// How much of the wrinkles', the expression lines' and a smile's folds' relief the light scattered in the skin
+// follows, 0..1 (red three quarters of it: it spreads the furthest). At 0 they are in the lights' shine alone,
+// thin bright lines, and an old face is smooth under any lamp.
+uniform float line_scatter : hint_range(0.0, 1.0) = 0.5;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // x = skin tone (0 lightest .. 1 darkest), y = warmth (0.5 neutral), z = age wrinkles (0 none .. 1 full),
@@ -107,6 +111,7 @@ uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.12;
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 #include "human_skin_detail.gdshaderinc"
+#include "human_lamp.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
@@ -114,6 +119,7 @@ const float TONE_CURVE = 0.6;
 varying mat3 tangent_frame;
 varying vec3 lit_albedo;
 varying vec2 micro_slope;
+varying vec2 line_slope;
 varying float melanin;
 varying float spec_variance;
 varying float spec_occlusion;
@@ -165,7 +171,8 @@ void fragment() {
 	if (smile_map > 0.5) {
 		age_slope *= mix(age_relief_sides, 1.0, smoothstep(0.3, 0.2, abs(UV.x - 0.5)));
 	}
-	vec3 n = normalize(vec3(base.xy + aged.xy * age_slope + skin_details_slope(UV) + micro_slope, base.z));
+	line_slope = aged.xy * age_slope + skin_details_slope(UV);
+	vec3 n = normalize(vec3(base.xy + line_slope + micro_slope, base.z));
 	vec3 n_dx = dFdx(n);
 	vec3 n_dy = dFdy(n);
 	spec_variance = min(spec_antialias * normal_strength * normal_strength * (dot(n_dx, n_dx) + dot(n_dy, n_dy)), 0.25);
@@ -192,12 +199,14 @@ float geometry_ggx(float n_dot_l, float n_dot_v, float alpha) {
 }
 
 void light() {
-	vec3 light_colour = LIGHT_COLOR / PI;
+	// A ceiling panel's light too (human_lamp): unasked for, it never came here.
+	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT));
 	// Diffuse: one normal per channel, red the most blurred (it scatters the furthest), each wrapped
 	// past the terminator. The pores stay on green and blue.
-	vec2 slope_r = textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0;
-	vec2 slope_g = textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0 + micro_slope;
-	vec2 slope_b = textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0 + micro_slope;
+	vec2 lines = line_slope * line_scatter;
+	vec2 slope_r = textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0 + lines * 0.75;
+	vec2 slope_g = textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0 + micro_slope + lines;
+	vec2 slope_b = textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0 + micro_slope + lines;
 	float wrap = 0.5;
 	float sf = falloff_softness;
 	// Melanin absorbs the scattered light: a dark skin's channels fall off together.
@@ -231,7 +240,7 @@ void light() {
 	// No shine from a light the surface itself turns its back to: a bump's facet that faces it is in the
 	// surface's own shade (a light behind the head drew white scratches along every wrinkle of the cheek).
 	float horizon = smoothstep(-0.02, 0.22, dot(surface_normal, LIGHT));
-	SPECULAR_LIGHT += max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * horizon * spec_occlusion * LIGHT_COLOR * ATTENUATION;
+	SPECULAR_LIGHT += max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * horizon * spec_occlusion * light_colour * PI * ATTENUATION;
 	// The down on a face: lit from behind or the side, it glows softly along the silhouette.
 	float fuzz_light = fuzz * edge * edge * edge * smoothstep(-0.2, 0.6, dot(NORMAL, LIGHT));
 	DIFFUSE_LIGHT += fuzz_light * ATTENUATION * light_colour;

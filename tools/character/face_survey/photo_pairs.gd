@@ -8,7 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun|soft|day] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--light=creator|sun|soft|day|top|panel] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
@@ -248,14 +248,22 @@ func _measured() -> void:
 
 
 ## Other lights than the creator's studio, to judge the skin as the game shows it: "sun" a hard sun from the side
-## and a dim sky (a planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone.
+## and a dim sky (a planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone,
+## "top[:degrees behind]" a lamp overhead in a dim room: it grazes the forehead and the cheeks, where a relief shows
+## the most; "panel[:metres above the head]" the game's LED panel there instead (3 m by default).
 func _relight(light: String) -> void:
 	if light == "creator":
 		return
 	var lamps: Array[Node] = _preview._viewport.find_children("*", "DirectionalLight3D", true, false)
 	for i in lamps.size():
 		var lamp := lamps[i] as DirectionalLight3D
-		if light == "sun" or light == "day":
+		if light.begins_with("panel"):
+			lamp.visible = false
+		elif light.begins_with("top"):
+			lamp.visible = i == 0
+			lamp.rotation_degrees = Vector3(-90.0 - float(light.get_slice(":", 1)), 0.0, 0.0)
+			lamp.light_energy = 3.0
+		elif light == "sun" or light == "day":
 			lamp.visible = i == 0
 			lamp.rotation_degrees = Vector3(-50.0, -60.0, 0.0)
 			lamp.light_energy = 3.0
@@ -264,7 +272,14 @@ func _relight(light: String) -> void:
 		else:
 			lamp.visible = false
 	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
-	world.environment.ambient_light_energy = 0.5 if light == "sun" else 1.6
+	var dim: bool = light.begins_with("top") or light.begins_with("panel")
+	world.environment.ambient_light_energy = 0.1 if dim else (0.5 if light == "sun" else 1.6)
+	if light.begins_with("panel"):
+		# The game's own ceiling lamp (an AreaLight3D, which a shader's light() only gets if it asks for it).
+		var panel: Node3D = (load("res://scenes/_universe/props/lighting/led_panel_1x1m.tscn") as PackedScene).instantiate()
+		lamps[0].get_parent().add_child(panel)
+		var above: float = maxf(float(light.get_slice(":", 1)), 0.0)
+		panel.position = Vector3(0.0, 1.7 + (above if above > 0.0 else 3.0), 0.0)
 	if light == "day":
 		# Out of doors, as in the game: a sky that lights the shade and that a wet eye reflects (the studio's is black).
 		var sky := (world.environment.sky.sky_material as ProceduralSkyMaterial)

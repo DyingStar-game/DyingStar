@@ -29,6 +29,7 @@ render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // Width of a hair (m) at its root.
 uniform float hair_width : hint_range(0.0001, 0.005) = 0.0008;
@@ -375,7 +376,7 @@ void light() {
 		}
 		through = exp(-extinction_scale * tau * volume_cell);
 	}
-	vec3 lit = LIGHT_COLOR * ATTENUATION * head_block / PI;
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);
 	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
