@@ -143,6 +143,9 @@ CATEGORY.add(Layer(
         Field("terrace_width", "double", "Share of each step taken by the wall, 0.02–1",
               widget=_opt(0.02, 1.0, 0.02)),
         Field("seed", "integer", "Noise seed", widget=_opt(0, 1000000, 1)),
+        Field("relief", "string", "Shape: NULL = Godot's ridge, dying_mountain = a Dying Mountain rocky chain "
+              "(crest, summits, spurs) laid as a fine mesh over a flat ground, on height_m / width_m / seed",
+              widget=ValueMap([("Ridge — Godot's ridge", ""), ("Dying Mountain — rocky chain", "dying_mountain")])),
         Field("impurity_intensity", "double",
               "Ore / colour richness: NULL = from the position (0.6-1.4), 0 = sterile, 2 = twice",
               widget=_opt(0.0, 2.0, 0.05)),

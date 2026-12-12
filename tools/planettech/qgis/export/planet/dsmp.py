@@ -143,6 +143,14 @@ KIND_FUMAROLE = 10
 #: Rocky terrain (scenes/planet/rock_field_relief.gd): POPULATE polygons whose
 #: props are the resolved ruggedness preset + the centre / wind / dip vectors.
 KIND_ROCKY = 11
+#: Canyons and cliffs (export_canyons.py): POPULATE records like the
+#: mountains — CANYON_ZONE = canyon_zone polygons (expanded clip box, like
+#: MOUNTAIN), CANYON / CLIFF = open polyline pieces clipped to each tile.
+#: The game carves CANYON and CLIFF (scenes/planet/canyon/canyon_lines.gd);
+#: CANYON_ZONE is stored but not drawn yet.
+KIND_CANYON_ZONE = 12
+KIND_CANYON = 13
+KIND_CLIFF = 14
 
 KIND_NAMES = {
     KIND_CRATER: "crater",
@@ -156,6 +164,9 @@ KIND_NAMES = {
     KIND_LAVA: "lava",
     KIND_FUMAROLE: "fumarole",
     KIND_ROCKY: "rocky",
+    KIND_CANYON_ZONE: "canyon_zone",
+    KIND_CANYON: "canyon",
+    KIND_CLIFF: "cliff",
 }
 KIND_BY_NAME = {v: k for k, v in KIND_NAMES.items()}
 

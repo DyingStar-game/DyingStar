@@ -1572,6 +1572,168 @@ class TestPublishGuard(TestLinker):
         link_modifiers.link(self.planet, self.export_dir, verbose=False)
 
 
+# ── Canyon / cliff line parts (kinds 13 / 14, layout clipped_v2) ─────────
+
+def _line_records_of(payload):
+    """[(feature number, props {key: value}, [(lon, lat), …]), …] of a canyon / cliff tile."""
+    _count, blob = dsmp.split_part_tile(payload)
+    out = []
+    p = 0
+    while p < len(blob):
+        _sid, cov, nprops, bidx, nverts, _rsv = struct.unpack_from("<HBBiHH", blob, p)
+        p += 12
+        props = {}
+        for _ in range(nprops):
+            key, vtype, _pad = struct.unpack_from("<HBB", blob, p)
+            raw = blob[p + 4:p + 8]
+            props[key] = (struct.unpack("<f", raw)[0] if vtype == dsmp.VTYPE_F32
+                          else struct.unpack("<I", raw)[0] if vtype == dsmp.VTYPE_SID
+                          else struct.unpack("<i", raw)[0])
+            p += 8
+        verts = []
+        for _ in range(nverts):
+            a, b = struct.unpack_from("<ii", blob, p)
+            verts.append((a * dsmp.COORD_SCALE, b * dsmp.COORD_SCALE))
+            p += 8
+        out.append((bidx, props, verts))
+    return out
+
+
+def _dist_to_polyline_m(lon, lat, verts):
+    best = float("inf")
+    clat = math.cos(math.radians(lat))
+    px, py = lon * clat * MPD, lat * MPD
+    for (a0, a1), (b0, b1) in zip(verts[:-1], verts[1:]):
+        ax, ay = a0 * clat * MPD, a1 * MPD
+        bx, by = b0 * clat * MPD, b1 * MPD
+        dx, dy = bx - ax, by - ay
+        seg = dx * dx + dy * dy
+        t = 0.0 if seg <= 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / seg))
+        best = min(best, math.hypot(px - (ax + t * dx), py - (ay + t * dy)))
+    return best
+
+
+class TestCanyonLineParts(unittest.TestCase):
+    """The canyon / cliff line records are clipped to the tile + reach, keep the
+    abscissa along the whole line, lose no feature and stay continuous."""
+
+    @staticmethod
+    def _meander(lon0, lat0, lon1, lat1, n, amp_deg):
+        out = []
+        for i in range(n + 1):
+            t = i / float(n)
+            lon = lon0 + (lon1 - lon0) * t
+            lat = lat0 + (lat1 - lat0) * t + amp_deg * math.sin(t * 9.0 * math.pi)
+            out.append((lon, lat))
+        return out
+
+    def setUp(self):
+        from export.planet import canyons as canyons_mod
+        self.cm = canyons_mod
+        self.lines = [
+            # a long regional canyon, 2 km wide
+            {"points": self._meander(10.0, 5.0, 28.0, 14.0, 400, 0.4),
+             "props": {"depth": 600.0, "width_top": 2000.0, "width_bottom": 150.0, "profile": "staircase"}},
+            # a 150 km wide trough
+            {"points": self._meander(-40.0, -20.0, -30.0, -18.0, 120, 0.3),
+             "props": {"depth": 2800.0, "width_top": 150000.0, "width_bottom": 100000.0, "profile": "u"}},
+        ]
+        self.cliffs = [{"points": self._meander(60.0, 30.0, 64.0, 33.0, 80, 0.1),
+                        "props": {"height": 400.0, "shape": "fractured"}}]
+
+    def _build(self, kind, lines, export_nside=64):
+        table = StringTable()
+        levels, man = self.cm.build_line_part(kind, lines, RADIUS, export_nside, export_nside,
+                                              table, verbose=False)
+        return levels, man, table.as_list()
+
+    def test_high_latitude_line_through_curved_coarse_tiles(self):
+        """A long line at 55-72 N crosses the curved edges of the n1..n16 tiles: the corner box of a
+        tile misses their bulge, the conservative box must not (no tile under the line without a piece)."""
+        lines = [{"points": self._meander(-150.0, 55.0, 150.0, 72.0, 900, 1.5),
+                  "props": {"depth": 900.0, "width_top": 6000.0, "width_bottom": 600.0, "profile": "staircase"}},
+                 {"points": self._meander(-100.0, -70.0, 80.0, -58.0, 700, 1.0),
+                  "props": {"depth": 2000.0, "width_top": 60000.0, "width_bottom": 40000.0, "profile": "u"}}]
+        self._check_cover("canyon", lines)
+
+    def test_line_next_to_the_seam(self):
+        """Cliffs at 178.2-179.4 W: the seam tile's corner box came out in 180..360 deg and missed them."""
+        cliffs = [{"points": self._meander(-179.4, -0.6, -178.4, 0.4, 60, 0.05),
+                   "props": {"height": 300.0, "shape": "eroded"}},
+                  {"points": self._meander(-179.35, 66.8, -178.2, 67.4, 60, 0.05),
+                   "props": {"height": 300.0, "shape": "eroded"}}]
+        self._check_cover("cliff", cliffs)
+
+    def test_reach_is_half_width_plus_capped_wander(self):
+        self.assertAlmostEqual(self.cm.line_reach_m("canyon", {"width_top": 2000.0}), 2000.0)
+        self.assertAlmostEqual(self.cm.line_reach_m("canyon", {"width_top": 150000.0}),
+                               75000.0 + self.cm.CANYON_WANDER_MAX_M)
+        self.assertAlmostEqual(self.cm.line_reach_m("cliff", {"height": 400.0}), 1200.0)
+
+    def test_wide_trough_values_survive(self):
+        levels, man, strings = self._build("canyon", self.lines)
+        self.assertEqual(man["line_records"], "clipped_v2")
+        k = {s: i for i, s in enumerate(strings)}
+        seen = set()
+        for _nside, tiles in levels:
+            for _ipix, payload in tiles:
+                for bidx, props, _verts in _line_records_of(payload):
+                    if bidx == 1:
+                        self.assertEqual(props[k["width_top"]], 150000.0)
+                        self.assertEqual(props[k["width_bottom"]], 100000.0)
+                        seen.add(bidx)
+        self.assertEqual(seen, {1})
+
+    def _check_cover(self, kind, lines):
+        levels, man, strings = self._build(kind, lines)
+        k = {s: i for i, s in enumerate(strings)}
+        for nside, tiles in levels:
+            by_tile = {ipix: _line_records_of(payload) for ipix, payload in tiles}
+            for li, ln in enumerate(lines):
+                along = mg.with_cumulative(ln["points"], MPD)
+                L = along[-1][2]
+                fields = self.cm.resolve_preset(ln["props"], "profile" if kind == "canyon" else "shape",
+                                                self.cm.CANYON_PRESETS if kind == "canyon"
+                                                else self.cm.CLIFF_PRESETS, "v" if kind == "canyon" else "eroded")
+                eps = self.cm.line_eps_m(nside, RADIUS, self.cm.line_reach_m(kind, fields))
+                # (1) no feature lost: the pieces' abscissae cover [0, L] without a gap
+                spans = sorted((p[k["along_start_m"]], p[k["along_end_m"]])
+                               for recs in by_tile.values() for b, p, _v in recs if b == li)
+                self.assertTrue(spans, "feature %d missing at n%d" % (li, nside))
+                self.assertAlmostEqual(spans[0][0], 0.0, delta=1.0)
+                reach = 0.0
+                for a, b in spans:
+                    self.assertLessEqual(a, reach + 1.0, "gap in feature %d at n%d" % (li, nside))
+                    reach = max(reach, b)
+                self.assertAlmostEqual(reach, L, delta=max(1.0, 1e-6 * L))
+                for recs in by_tile.values():
+                    for b, p, _v in recs:
+                        if b == li:
+                            self.assertAlmostEqual(p[k["line_length_m"]], L, delta=max(1.0, 1e-6 * L))
+                # (2) continuity: wherever the line passes, the tile under it holds a piece within eps
+                for lon, lat in mg._densify(ln["points"], 0.25 * mg.pixel_side_deg(nside)):
+                    ipix = mg.pix_of(nside, lon, lat)
+                    recs = [v for b, _p, v in by_tile.get(ipix, []) if b == li]
+                    self.assertTrue(recs, "n%d tile %d lost feature %d" % (nside, ipix, li))
+                    d = min(_dist_to_polyline_m(lon, lat, v) for v in recs)
+                    self.assertLessEqual(d, eps + 0.05, "n%d: piece %.1f m off the line" % (nside, d))
+        return levels
+
+    def test_canyons_cover_and_continuity(self):
+        self._check_cover("canyon", self.lines)
+
+    def test_cliffs_cover_and_continuity(self):
+        self._check_cover("cliff", self.cliffs)
+
+    def test_clipped_much_smaller_than_whole_lines(self):
+        levels, _man, _strings = self._build("canyon", self.lines[:1])
+        clipped = sum(len(payload) for _n, tiles in levels for _i, payload in tiles)
+        whole_rec = len(dsmp.pack_populate(0, 0, dsmp.COVERAGE_PARTIAL, [(0, dsmp.VTYPE_F32, 0.0)] * 7,
+                                           vertices=self.lines[0]["points"], min_vertices=2))
+        whole = sum(whole_rec * len(tiles) for _n, tiles in levels)
+        self.assertLess(clipped, 0.25 * whole, "clipped %d B vs whole-line %d B" % (clipped, whole))
+
+
 if __name__ == "__main__":
     print("canonical tile SHA-256: %s" % CANONICAL_TILE_SHA256)
     unittest.main(verbosity=2)

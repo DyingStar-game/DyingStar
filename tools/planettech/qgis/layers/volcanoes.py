@@ -26,6 +26,12 @@ flanks and in the crater — and its lava a darker crust of that same rock.
     ``flank_exponent``: 0.5 convex (dome, shield), 1 straight cone, 2 concave
     (strato).  Only 0.5 / 1 / 1.5 / 2 / 3 are kept — other values are snapped.
 
+    ``relief``: NULL draws the cone above; ``dying_mountain`` shapes the same
+    volcano with Dying Mountain (DmVolcanRelief: lobed rim, offset ramparts, a
+    breach, radial ravines, a scree apron), on its dimensions and seed — for a
+    volcano with a crater, tuned on cinder cones (0.8 to 2.2 km).  The dm_*
+    fields tune it; NULL takes the cinder cone study's values.
+
 ``volcanic_region`` (Region)
     The outline of a volcanic province — the area the volcanoes, flows and
     fumaroles of one zone belong to.  Only drawn for now: no exporter reads
@@ -76,6 +82,11 @@ EXPONENTS = [
     ("1.5 — slightly concave", "1.5"),
     ("2 — concave (stratovolcano)", "2"),
     ("3 — very concave", "3"),
+]
+
+RELIEFS = [
+    ("Cone — Godot's cone and crater", ""),
+    ("Dying Mountain — sculpted rim, breach, ravines", "dying_mountain"),
 ]
 
 ACTIVITIES = [
@@ -145,6 +156,22 @@ CATEGORY.add(Layer(
         Field("impurity_intensity", "double",
               "Ore / colour richness: NULL = from the position (0.6-1.4), 0 = sterile, 2 = twice",
               widget=_opt(0.0, 2.0, 0.05)),
+        Field("relief", "string", "Shape: NULL = Godot's cone, dying_mountain = Dying Mountain",
+              widget=ValueMap(RELIEFS)),
+        Field("dm_breche", "double", "Dying Mountain: rim lowered toward the breach (m)",
+              widget=_opt(0, 2000, 1)),
+        Field("dm_effondrement", "double", "Dying Mountain: flank collapsed toward the breach, 0–1",
+              widget=_opt(0.0, 1.0, 0.05)),
+        Field("dm_dentelure", "double", "Dying Mountain: notched rim, 0 = smooth, 1 = jagged",
+              widget=_opt(0.0, 1.5, 0.05)),
+        Field("dm_largeur", "double", "Dying Mountain: breach width (angle share), 0.05–0.4",
+              widget=_opt(0.05, 0.4, 0.01)),
+        Field("dm_deformation", "double", "Dying Mountain: wobble of the outlines, 0–1",
+              widget=_opt(0.0, 1.0, 0.05)),
+        Field("dm_roughness", "double", "Dying Mountain: grain of the slopes, 0–1",
+              widget=_opt(0.0, 1.0, 0.01)),
+        Field("dm_gullies", "double", "Dying Mountain: ravine depth, 0–1",
+              widget=_opt(0.0, 1.0, 0.05)),
     ],
 ))
 
