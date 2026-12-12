@@ -71,6 +71,9 @@ extends Resource
 ## How the asset is drawn when its kind does not say: "cards" (ribbons of hair) or "shell" (hair seen
 ## end-on, in layers over the skin); empty for the others.
 @export var style: StringName
+## For a shell: the share of the skin its lowest layer hides where the hair is dense, 0..1 (human_hair_shell.gdshader
+## cap_share): lower = more skin between the short hairs. 0 = not said, its kind's (CharacterMaterials).
+@export var shell_cover: float = 0.0
 ## Compact body vertices hidden under this asset (their triangles are dropped from the body).
 @export var delete: PackedInt32Array
 ## Colour texture (alpha = coverage for hair, brows and lashes).

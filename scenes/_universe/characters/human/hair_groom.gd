@@ -109,6 +109,12 @@ const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
 ## BABY_EDGE -- are no longer than BABY_LENGTH (m, at the edge .. at BABY_EDGE): without them a hairline is the rim
 ## of a wig, every hair of it as long as the cut. Longer than HairCut.SHELL_ONLY_BELOW: none is left out for it.
 const BABY_EDGE: float = 0.6
+## Share of the skin a shell of short hair hides where the hair is dense (human_hair_shell.gdshader cap_share),
+## from the shortest cut (HairCut.TOP_SHORTEST) to HairCut.SHELL_ONLY_BELOW, where strands take over with the
+## scalp seen through them (human_hair_scalp.gdshader scalp_cover, 0.85). Whole at any length, a buzz cut was a
+## black cap painted on the skull: 4 L* for black hair cut at 6 mm, where our longer hair measures 15 to 19 and
+## FFHQ's dark-haired men 13.5 (PhotoBeard's hair lightness). With these, 14.5 at 6 mm.
+const SHELL_COVER := Vector2(0.35, 0.85)
 const BABY_LENGTH := Vector2(0.014, 0.04)
 ## How much of the comb a quiff's hairs are spared at the root (none at the tip): they stand, then lie back.
 const QUIFF_COMB_DELAY: float = 1.0
@@ -925,6 +931,11 @@ func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> Hum
 	asset.id = StringName("cut_" + cut.key())
 	asset.gender = &"any"
 	asset.style = &"scalp" if scalp else &"shell"
+	if not scalp:
+		# The shorter the hair, the more skin between it: a buzz cut's own length, shaved sides' under longer hair.
+		var short_hair: float = cut.top_length() if cut.shell_only() else cut.side_length()
+		asset.shell_cover = lerpf(SHELL_COVER.x, SHELL_COVER.y, clampf(inverse_lerp(HairCut.TOP_SHORTEST,
+				HairCut.SHELL_ONLY_BELOW, short_hair), 0.0, 1.0))
 	asset.albedo = load("res://assets/_universe/characters/human/hair/hair_shell.png")
 	asset.scale_pairs = PackedInt32Array([-1, -1, -1, -1, -1, -1])
 	asset.scale_ref = PackedFloat32Array([1.0, 1.0, 1.0])

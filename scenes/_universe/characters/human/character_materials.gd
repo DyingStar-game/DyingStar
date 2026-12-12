@@ -86,6 +86,9 @@ const SCALP_CURVE_BY_KIND: Dictionary = {"beard": 0.7}
 ## Share of the dots a shell's cap keeps where the hair is dense (human_hair_shell.gdshader cap_share), when not
 ## the shader's: a stubble shows skin between its dots, over the shade under them.
 const CAP_SHARE_BY_KIND: Dictionary = {"beard": 0.4}
+## A shell that says its own share (HumanAssetData.shell_cover: a buzz cut's, by its length) has it rounded to this:
+## the shells of a crowd share a handful of materials.
+const SHELL_COVER_STEP: float = 0.05
 ## The lips' box in the face's UV square (u0, v0, u1, v1; human_skin_detail.gdshaderinc lip_box): measured on the
 ## bank's face, the nostrils just above it, the eyes far off.
 const LIP_BOX := Vector4(0.36, 0.6, 0.64, 0.71)
@@ -206,7 +209,8 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 		if made != null:
 			return made
 	var shader: Shader = _hair_shader(asset)
-	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0]
+	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
+			snappedf(asset.shell_cover, SHELL_COVER_STEP) if shell else 0.0]
 	if volume != null:
 		var shared: Material = _hair_material_of(asset, key, shell)
 		var mat := shared.duplicate() as ShaderMaterial
@@ -289,7 +293,9 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		if asset.style == &"scalp" and SCALP_COVER_BY_KIND.has(kind):
 			mat.set_shader_parameter(&"scalp_cover", SCALP_COVER_BY_KIND[kind])
 			mat.set_shader_parameter(&"cover_curve", SCALP_CURVE_BY_KIND[kind])
-		if asset.style == &"shell" and CAP_SHARE_BY_KIND.has(kind):
+		if asset.style == &"shell" and asset.shell_cover > 0.0:
+			mat.set_shader_parameter(&"cap_share", snappedf(asset.shell_cover, SHELL_COVER_STEP))
+		elif asset.style == &"shell" and CAP_SHARE_BY_KIND.has(kind):
 			mat.set_shader_parameter(&"cap_share", CAP_SHARE_BY_KIND[kind])
 	else:
 		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH))

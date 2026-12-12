@@ -228,6 +228,34 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	assert_lt(moustache.index.size(), full.index.size(), "a moustache is less hair than a full beard")
 
 
+## A buzz cut is not a cap painted on the skull: the shorter the hair, the more skin shows between it (the shell's
+## own share of cover, which its material takes), up to where strands take over.
+func test_a_buzz_cut_shows_more_skin_the_shorter_it_is() -> void:
+	var head: HairHead = HairHead.shared()
+	var shaved := HairCut.preset("buzz")
+	shaved.length = 0.0
+	var grown := HairCut.preset("buzz")
+	grown.length = 0.075
+	assert_true(grown.shell_only(), "11 mm: still the shell alone")
+	var covers: Array[float] = []
+	for cut: HairCut in [shaved, HairCut.preset("buzz"), grown]:
+		var shell: HumanAssetData = HairGroom.new(head).grow(cut)[0]
+		assert_eq(shell.style, &"shell")
+		covers.append(shell.shell_cover)
+		var mat := CharacterMaterials.human_material(shell, null) as ShaderMaterial
+		assert_almost_eq(float(mat.get_shader_parameter(&"cap_share")), shell.shell_cover, 0.03,
+				"%s: its material hides that share of the skin" % cut.key())
+	assert_almost_eq(covers[0], HairGroom.SHELL_COVER.x, 0.001, "the shortest cut: the most skin")
+	assert_between(covers[1], 0.4, 0.6, "a buzz cut (6 mm): about half")
+	assert_gt(covers[2], covers[1] + 0.2, "longer: fuller")
+	assert_lt(covers[2], HairGroom.SHELL_COVER.y + 0.001, "never more than under strands")
+	var scalp: HumanAssetData = HairGroom.new(head).grow(HairCut.preset("medium_wavy"))[0]
+	assert_eq(scalp.style, &"scalp")
+	assert_eq(scalp.shell_cover, 0.0, "the scalp under strands keeps its own shader's cover")
+	var stubble: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("stubble"))[1]
+	assert_eq(stubble.shell_cover, 0.0, "a stubble's shell keeps its kind's")
+
+
 ## A beard has no volume to shade its hairs from each other: the light through them crosses several hairs' pigment
 ## (the strands shader's through_hairs), or a black beard turns white on the side a lamp grazes.
 func test_the_light_through_a_beard_crosses_several_hairs() -> void:
