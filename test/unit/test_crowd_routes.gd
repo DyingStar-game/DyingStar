@@ -76,4 +76,7 @@ func test_citizens_in_the_plan_walk_on_the_street_and_stand_on_it() -> void:
 	for citizen in 50:
 		var w := CrowdPlan.plan(seed, citizen, 12.0, places, r)
 		assert_eq(w["activity"], CrowdPlan.Activity.WORKING)
-		assert_lt(w["pos"].distance_to(r.anchor_of(1, B)), CrowdPlan.STAND_M * 1.5, "standing in front of the building, on the street")
+		if w["hidden"]:
+			assert_eq(w["pos"], B, "inside the building")
+		else:
+			assert_lt(w["pos"].distance_to(r.anchor_of(1, B)), CrowdPlan.WORK_SPREAD_M * 1.5, "outdoors, on the street in front of it")

@@ -109,7 +109,7 @@ func village_seed() -> int:
 ## its streets when [param routes] has some. An empty plan (the origin, sleeping) for a number the crowd does not have.
 func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	if citizen < 0 or citizen >= size:
-		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1 }
+		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
 	return CrowdPlan.plan(village_seed(), citizen, hour, places, routes)
 
 

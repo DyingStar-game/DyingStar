@@ -116,8 +116,8 @@ func _update() -> void:
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
 	for citizen in _multimesh.instance_count:
 		var plan := _snapshot.plan(citizen, hour, _places, _routes)
-		# Asleep, they are in their room (where a player may be): not drawn there.
-		var shown: Basis = Basis.IDENTITY if int(plan["activity"]) != CrowdPlan.Activity.SLEEPING else Basis.IDENTITY.scaled(Vector3.ZERO)
+		# Asleep in their room (where a player may be), or at work inside: not drawn.
+		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if bool(plan["hidden"]) else Basis.IDENTITY
 		_multimesh.set_instance_transform(citizen, Transform3D(shown, (plan["pos"] as Vector3) + lift))
 		_multimesh.set_instance_color(citizen, ACTIVITY_COLORS[int(plan["activity"])])
 	_last_cost_us = Time.get_ticks_usec() - started

@@ -187,6 +187,12 @@ func route(i: int, a: Vector3, j: int, b: Vector3) -> Dictionary:
 	return _routes[key]
 
 
+## The length (m) of the walk from place [param i] to place [param j].
+func route_length(i: int, a: Vector3, j: int, b: Vector3) -> float:
+	var cum: PackedFloat64Array = route(i, a, j, b)["cum"]
+	return cum[cum.size() - 1]
+
+
 ## The point at the fraction [param t] (0..1) of the way from place [param i] to place [param j].
 func point_at(i: int, a: Vector3, j: int, b: Vector3, t: float) -> Vector3:
 	var r := route(i, a, j, b)

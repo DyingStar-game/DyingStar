@@ -57,21 +57,56 @@ func test_a_village_without_home_or_work_does_not_crash() -> void:
 	assert_eq(CrowdPlan.plan(1, 1, 12.0, [])["pos"], Vector3.ZERO)
 	var only_home := [{ "kind": "home", "pos": Vector3(4, 0, 4) }]
 	var near: Vector3 = CrowdPlan.plan(1, 1, 12.0, only_home)["pos"]
-	assert_lte(absf(near.x - 4.0), CrowdPlan.SCATTER_M)
-	assert_lte(absf(near.z - 4.0), CrowdPlan.SCATTER_M)
+	assert_lte(absf(near.x - 4.0), CrowdPlan.WORK_SPREAD_M)
+	assert_lte(absf(near.z - 4.0), CrowdPlan.WORK_SPREAD_M)
 
 
-func test_citizens_are_spread_around_their_place_not_stacked_on_it() -> void:
+func test_at_work_most_are_inside_and_the_few_outdoors_are_spread_not_stacked() -> void:
 	var s := CrowdPlan.seed_of("0f2f6a1e-8c0a-4c43-9d0e-2a3a8f8f0001")
+	var inside := 0
 	var spots := {}
-	for citizen in 200:
+	for citizen in 400:
 		var p := CrowdPlan.plan(s, citizen, 12.0, PLACES)
 		assert_eq(p["activity"], CrowdPlan.Activity.WORKING)
-		assert_lte(absf(p["pos"].x - 100.0), CrowdPlan.SCATTER_M, "within the scatter of the workplace")
-		spots[p["pos"]] = true
-	assert_gt(spots.size(), 150, "nearly every citizen has a spot of their own")
-	assert_eq(CrowdPlan.scatter(s, 7), CrowdPlan.scatter(s, 7), "and the same one on every machine")
+		if p["hidden"]:
+			inside += 1
+			assert_eq(p["pos"], PLACES[2]["pos"], "inside the workplace itself")
+		else:
+			assert_lte(absf(p["pos"].x - 100.0), CrowdPlan.WORK_SPREAD_M, "within the spread of the workplace")
+			spots[p["pos"]] = true
+	assert_gt(inside, 400 * 0.6, "most of a village at work is indoors")
+	assert_lt(inside, 400 * 0.9, "but some are outdoors")
+	assert_eq(spots.size(), 400 - inside, "each of those outdoors has a spot of their own")
+	assert_eq(CrowdPlan.scatter(s, 7), CrowdPlan.scatter(s, 7), "the same on every machine")
 	assert_eq(CrowdPlan.plan(s, 7, 3.0, PLACES)["pos"], PLACES[CrowdPlan.plan(s, 7, 3.0, PLACES)["to"]]["pos"], "asleep: at home itself")
+
+
+func test_the_evening_is_a_walk_that_spreads_the_citizens_along_the_paths_not_a_gathering() -> void:
+	var s := 777
+	var seen := {}
+	var near_the_dispenser := 0
+	for citizen in 300:
+		# 19.5 is inside every citizen's leisure window, whatever their shift of up to 1.5 h.
+		var p := CrowdPlan.plan(s, citizen, 19.5, PLACES)
+		if p["activity"] == CrowdPlan.Activity.LEISURE:
+			assert_false(p["hidden"], "strolling outdoors")
+			seen[p["pos"]] = true
+			if (p["pos"] as Vector3).distance_to(PLACES[3]["pos"]) < 10.0:
+				near_the_dispenser += 1
+	assert_gt(seen.size(), 100, "each strolls at their own point")
+	assert_lt(near_the_dispenser, seen.size() * 0.4, "no pool at the one leisure place")
+
+
+func test_a_stroll_starts_and_ends_at_the_leisure_place_so_the_walk_home_has_no_jump() -> void:
+	var s := 91
+	for citizen in 40:
+		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
+		var from_h := CrowdPlan.WORK_END_HOUR + shift + CrowdPlan.COMMUTE_HOURS
+		var to_h := CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.COMMUTE_HOURS
+		var spot := CrowdPlan.scatter(s, citizen)
+		var tol := CrowdPlan.SCATTER_M * 1.5
+		assert_lte(CrowdPlan.plan(s, citizen, from_h + 0.0001, PLACES)["pos"].distance_to((PLACES[3]["pos"] as Vector3) + spot), tol)
+		assert_lte(CrowdPlan.plan(s, citizen, to_h - 0.0001, PLACES)["pos"].distance_to((PLACES[3]["pos"] as Vector3) + spot), tol)
 
 
 const ROOMS_PLACES: Array = [
