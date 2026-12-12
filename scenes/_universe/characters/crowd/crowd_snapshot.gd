@@ -1,0 +1,76 @@
+class_name CrowdSnapshot
+extends RefCounted
+
+## What a village's background crowd is made of, as the simulator states it at one step: the seed the identities
+## are drawn from, how many citizens (numbered 0..size-1) and the step (`revision`) the figures belong to.
+##
+## Everyone who draws or collides with the crowd MUST hold the same snapshot: the same seed and size give, through
+## [CrowdPlan], the same citizens in the same places on every machine. The simulator publishes it in one consistent
+## reading (`GET /api/internal/villages/{id}/population`); the game SERVER is the one that reads it and hands it to
+## the clients, because the server is who places the collision bodies -- a client that asked the service on its own
+## could hold the next step's figures and draw someone the server has no body for. A citizen's number is stable:
+## when the size changes only the tail comes or goes, never an identity.
+
+## The village's POI uuid.
+var village_id: String = ""
+## The simulator's `identitySeed` (a string): [method CrowdPlan.seed_of] turns it into the integer every plan hashes.
+var identity_seed: String = ""
+## Background citizens: numbered 0..size-1.
+var size: int = 0
+## The simulation step of these figures (0 while the engine is off: nothing moves).
+var revision: int = 0
+
+
+## A snapshot from the simulator's answer ([param facts]: the village population facts), or null when it is not one:
+## no village, no seed, a negative figure.
+static func from_facts(facts: Variant) -> CrowdSnapshot:
+	if not facts is Dictionary:
+		return null
+	var d: Dictionary = facts
+	var village: String = str(d.get("villageId", ""))
+	var identity: String = str(d.get("identitySeed", ""))
+	var crowd: Variant = d.get("crowd")
+	var rev: Variant = d.get("revision")
+	if village == "" or identity == "" or not (crowd is int or crowd is float) or not (rev is int or rev is float):
+		return null
+	if int(crowd) < 0 or int(rev) < 0:
+		return null
+	var out := CrowdSnapshot.new()
+	out.village_id = village
+	out.identity_seed = identity
+	out.size = int(crowd)
+	out.revision = int(rev)
+	return out
+
+
+## The snapshot as a plain dictionary, to replicate it to the clients, and back.
+func to_dict() -> Dictionary:
+	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision }
+
+
+static func from_dict(d: Dictionary) -> CrowdSnapshot:
+	var out := CrowdSnapshot.new()
+	out.village_id = str(d.get("village_id", ""))
+	out.identity_seed = str(d.get("identity_seed", ""))
+	out.size = maxi(0, int(d.get("size", 0)))
+	out.revision = maxi(0, int(d.get("revision", 0)))
+	return out
+
+
+## The integer every [CrowdPlan] of this village hashes.
+func village_seed() -> int:
+	return CrowdPlan.seed_of(identity_seed)
+
+
+## The plan of citizen [param citizen] (0..size-1) at [param hour] (0..24) over the village's [param places].
+## An empty plan (the origin, sleeping) for a number the crowd does not have.
+func plan(citizen: int, hour: float, places: Array) -> Dictionary:
+	if citizen < 0 or citizen >= size:
+		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1 }
+	return CrowdPlan.plan(village_seed(), citizen, hour, places)
+
+
+## Whether [param other] is the very same crowd (same village, seed, size and step).
+func same_as(other: CrowdSnapshot) -> bool:
+	return (other != null and village_id == other.village_id and identity_seed == other.identity_seed
+			and size == other.size and revision == other.revision)

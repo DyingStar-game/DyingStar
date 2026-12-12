@@ -1,0 +1,98 @@
+extends GutTest
+
+## CrowdSnapshot / VillageCrowds: every machine that holds the same snapshot draws the same crowd, and the server
+## keeps the snapshot the clients are given.
+##
+## Run:
+##   godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_crowd_snapshot.gd
+
+const VILLAGE := "0f2f6a1e-8c0a-4c43-9d0e-2a3a8f8f0001"
+const PLACES: Array = [
+	{ "kind": "home", "pos": Vector3(0, 0, 0) },
+	{ "kind": "home", "pos": Vector3(10, 0, 0) },
+	{ "kind": "work", "pos": Vector3(100, 0, 0) },
+	{ "kind": "leisure", "pos": Vector3(50, 0, 50) },
+]
+
+
+func _facts(crowd: int, revision: int) -> Dictionary:
+	return { "villageId": VILLAGE, "identitySeed": "42:" + VILLAGE, "crowd": crowd, "revision": revision, "total": crowd + 10 }
+
+
+func test_the_snapshot_reads_the_simulator_facts() -> void:
+	var s := CrowdSnapshot.from_facts(_facts(240, 7))
+	assert_not_null(s)
+	assert_eq([s.village_id, s.identity_seed, s.size, s.revision], [VILLAGE, "42:" + VILLAGE, 240, 7])
+
+
+func test_what_is_not_the_facts_is_refused() -> void:
+	assert_null(CrowdSnapshot.from_facts(null))
+	assert_null(CrowdSnapshot.from_facts("x"))
+	assert_null(CrowdSnapshot.from_facts({ "villageId": VILLAGE }))
+	assert_null(CrowdSnapshot.from_facts(_facts(-1, 0)))
+	assert_null(CrowdSnapshot.from_facts({ "villageId": VILLAGE, "identitySeed": "", "crowd": 5, "revision": 0 }))
+
+
+func test_two_machines_with_the_same_snapshot_draw_the_same_crowd() -> void:
+	# The server reads the service and replicates a dictionary; the client rebuilds the snapshot from it.
+	var server := CrowdSnapshot.from_facts(_facts(300, 7))
+	var client := CrowdSnapshot.from_dict(server.to_dict())
+	assert_true(server.same_as(client))
+	for citizen in 300:
+		for hour in [0.0, 6.5, 8.2, 12.0, 17.6, 21.9]:
+			assert_eq(server.plan(citizen, hour, PLACES), client.plan(citizen, hour, PLACES))
+
+
+func test_when_the_size_changes_only_the_tail_comes_or_goes() -> void:
+	var small := CrowdSnapshot.from_facts(_facts(100, 7))
+	var large := CrowdSnapshot.from_facts(_facts(140, 8))
+	for citizen in 100:
+		assert_eq(small.plan(citizen, 9.0, PLACES), large.plan(citizen, 9.0, PLACES), "citizen %d kept its life" % citizen)
+
+
+func test_a_number_the_crowd_does_not_have_is_nobody() -> void:
+	var s := CrowdSnapshot.from_facts(_facts(10, 1))
+	assert_eq(s.plan(10, 9.0, PLACES)["pos"], Vector3.ZERO)
+	assert_eq(s.plan(-1, 9.0, PLACES)["pos"], Vector3.ZERO)
+
+
+func test_another_village_or_seed_is_another_crowd() -> void:
+	var a := CrowdSnapshot.from_facts(_facts(50, 1))
+	var other_facts := _facts(50, 1)
+	other_facts["identitySeed"] = "43:" + VILLAGE
+	var b := CrowdSnapshot.from_facts(other_facts)
+	assert_false(a.same_as(b))
+	var differs := false
+	for citizen in 50:
+		differs = differs or a.plan(citizen, 12.0, PLACES) != b.plan(citizen, 12.0, PLACES)
+	assert_true(differs, "a new seed draws other citizens")
+
+
+func test_the_server_keeps_the_latest_step_and_never_goes_back() -> void:
+	var now := CrowdSnapshot.from_facts(_facts(100, 5))
+	assert_true(VillageCrowds.taken(null, now))
+	assert_true(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(100, 6))))
+	assert_false(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(100, 5))), "same step: nothing to change")
+	assert_false(VillageCrowds.taken(now, CrowdSnapshot.from_facts(_facts(90, 4))), "a late answer is not taken back")
+
+
+func test_sync_reads_the_service_and_keeps_what_it_had_when_it_does_not_answer() -> void:
+	VillageCrowds.clear()
+	var answers := { "n": 0 }
+	var call := func(_method: int, _path: String, _body: Dictionary) -> Dictionary:
+		answers["n"] += 1
+		if answers["n"] == 1:
+			return { "ok": true, "data": _facts(100, 5) }
+		if answers["n"] == 2:
+			return { "ok": false, "error": "down" }
+		return { "ok": true, "data": _facts(120, 6) }
+	var first: Array[String] = await VillageCrowds.sync(call, [VILLAGE])
+	assert_eq(first, [VILLAGE])
+	assert_eq(VillageCrowds.of(VILLAGE).size, 100)
+	var down: Array[String] = await VillageCrowds.sync(call, [VILLAGE])
+	assert_eq(down, [] as Array[String], "the simulator did not answer")
+	assert_eq(VillageCrowds.of(VILLAGE).size, 100, "the crowd it had is kept")
+	var later: Array[String] = await VillageCrowds.sync(call, [VILLAGE])
+	assert_eq(later, [VILLAGE])
+	assert_eq([VillageCrowds.of(VILLAGE).size, VillageCrowds.of(VILLAGE).revision], [120, 6])
+	VillageCrowds.clear()
