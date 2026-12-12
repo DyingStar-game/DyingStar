@@ -9,6 +9,7 @@ extends Control
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
 ##       [--light=creator|sun[:deg]|soft|day|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--turn=<degrees>]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##
@@ -23,7 +24,9 @@ extends Control
 ## changed for this run only. --view is the height of the scene the image shows at the face (m; a head is ~0.24),
 ## --sweep draws each look once per value of one of its fields (--sweep=eyebrows:0,1,2: the eyebrow styles), written
 ## as <name>_<field><value>_<view>.png. --lift and --side move what its centre looks at up and to the image's right
-## (m): --view=0.10 --lift=-0.012 is the eyes.
+## (m): --view=0.10 --lift=-0.012 is the eyes. --turn is how far the second view (written as three_quarter) is turned,
+## in degrees: 75 is a profile, -75 the other one (--turn=-77 --view=0.15 --side=-0.02 --lift=-0.05: an ear and the
+## jaw under it).
 ## --plain draws no photo's face but plain ones, no slider moved (--plain="m25:0:25:2;m70:0:70:2": what age alone does
 ## to a man's face).
 ## --mods draws each look once more per set of sliders added to it, the weights in their shape keys' units
@@ -58,6 +61,8 @@ func _ready() -> void:
 	# Height of the scene the image shows at the face (m): a head is ~0.24.
 	var view: float = float(args.get("view", "0.30"))
 	var shift := Vector2(float(args.get("side", "0")), float(args.get("lift", "0")))
+	# How far the second view is turned (deg): the three-quarter view, a profile near 75, its other side when negative.
+	var turn: float = deg_to_rad(float(args.get("turn", "0"))) if args.has("turn") else float(VIEWS["three_quarter"])
 	DirAccess.make_dir_recursive_absolute(out)
 	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
 	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -155,7 +160,7 @@ func _ready() -> void:
 		for variant: String in variants:
 			var undo: Array = _set_parameters(variants[variant])
 			for view_name: String in VIEWS:
-				_preview._yaw = VIEWS[view_name]
+				_preview._yaw = turn if view_name == "three_quarter" else VIEWS[view_name]
 				_preview._zoom = 1.0
 				for i in SETTLE_FRAMES:
 					_preview._place_camera(1.0)
