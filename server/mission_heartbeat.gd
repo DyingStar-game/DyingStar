@@ -56,6 +56,9 @@ const GROUND_FIRST_S: float = 45.0
 ## its clock (an hour of game), and the crowd on a grid, so a minute is quick enough and a village woken meanwhile
 ## waits at most that.
 const CROWD_INTERVAL_S: float = 60.0
+## How soon (s) a village that just woke on this server asks for its crowd (request_crowd_sync), instead of waiting for
+## the next minute: without it, the first minute near a village has a crowd to draw and no body to bump into.
+const CROWD_SOON_S: float = 3.0
 ## How often the simulator is told the machines loaded and asked which are broken down (s).
 const BREAKDOWN_INTERVAL_S: float = 60.0
 ## How often the simulator is told the objects damaged, repaired and gone, and asked which reports are open
@@ -136,6 +139,8 @@ var _dormant_noted: String = ""
 ## How many machines were broken at the last look, so the line only prints when it changes.
 var _broken_reported: int = -1
 var _damages_reported: int = -1
+var _crowd_sync_soon := false  # a crowd sync is due CROWD_SOON_S after a village woke
+var _crowd_syncing := false
 var _damage_sync_soon := false  # a sync is due DAMAGE_SOON_S after a blow
 var _damage_syncing := false  # one runs: its calls await the services
 ## How many states the last accepted flush carried, so the line only prints when it changes.
@@ -408,13 +413,26 @@ func _sync_breakdowns() -> void:
 ## changed replicate it (PoiVillages.server_crowd_tick): the clients and the server then draw and collide with the
 ## same citizens, and the only traffic is a village's two properties when its crowd really changed.
 func _sync_crowds() -> void:
-	if _usim_url == "" or not _is_active():
+	if _usim_url == "" or not _is_active() or _crowd_syncing:
 		return
+	_crowd_syncing = true
 	var changed: Array = await load(VILLAGE_CROWDS_SCRIPT).sync_tree(usim_internal, get_tree())
+	_crowd_syncing = false
 	if changed.is_empty():
 		return
 	for village: Node in get_tree().get_nodes_in_group(&"poi_villages"):
 		village.server_crowd_tick()
+
+
+## A village woke on this server: its crowd is asked CROWD_SOON_S later (once, whatever the number of villages that woke
+## in between), not at the next minute's beat.
+func request_crowd_sync() -> void:
+	if _crowd_sync_soon or not is_inside_tree():
+		return
+	_crowd_sync_soon = true
+	get_tree().create_timer(CROWD_SOON_S).timeout.connect(func() -> void:
+		_crowd_sync_soon = false
+		_sync_crowds())
 
 
 ## Tell the simulator the damaged objects soon (InfraDamages, services ADR 0022): once, DAMAGE_SOON_S from the

@@ -110,6 +110,7 @@ func _ready() -> void:
 	bodies.autostart = true
 	bodies.timeout.connect(server_crowd_bodies_tick)
 	add_child(bodies)
+	MissionHeartbeat.request_crowd_sync()
 	server_alarm_tick.call_deferred()
 	server_crowd_tick.call_deferred()
 
