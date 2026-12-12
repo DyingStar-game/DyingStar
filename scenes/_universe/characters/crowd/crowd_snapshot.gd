@@ -43,7 +43,28 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	return out
 
 
-## The snapshot as a plain dictionary, to replicate it to the clients, and back.
+## What a client needs, and nothing more (about 60 bytes): the seed and the size. The revision orders the snapshots
+## on the SERVER (it never goes back to an older one); a client has no use for it. Sent when the size changes
+## and to a client that comes within range of the village, never on a timer.
+func to_wire() -> Dictionary:
+	return { "seed": identity_seed, "size": size }
+
+
+## A client's snapshot of [param village] from what [method to_wire] sent (revision 0: it does not know it).
+static func from_wire(village: String, wire: Dictionary) -> CrowdSnapshot:
+	var out := CrowdSnapshot.new()
+	out.village_id = village
+	out.identity_seed = str(wire.get("seed", ""))
+	out.size = maxi(0, int(wire.get("size", 0)))
+	return out
+
+
+## Whether [param wire] says something a client holding this snapshot does not know yet.
+func differs_from_wire(wire: Dictionary) -> bool:
+	return str(wire.get("seed", "")) != identity_seed or int(wire.get("size", 0)) != size
+
+
+## The snapshot as a plain dictionary (all four fields), for the server's own bookkeeping, and back.
 func to_dict() -> Dictionary:
 	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision }
 

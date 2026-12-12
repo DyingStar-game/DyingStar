@@ -43,6 +43,19 @@ func test_two_machines_with_the_same_snapshot_draw_the_same_crowd() -> void:
 			assert_eq(server.plan(citizen, hour, PLACES), client.plan(citizen, hour, PLACES))
 
 
+func test_a_client_gets_only_the_seed_and_the_size_and_draws_the_same_crowd() -> void:
+	var server := CrowdSnapshot.from_facts(_facts(300, 7))
+	var wire := server.to_wire()
+	assert_eq(wire.keys().size(), 2, "two fields on the wire, no revision")
+	var client := CrowdSnapshot.from_wire(VILLAGE, wire)
+	assert_false(client.differs_from_wire(wire))
+	for citizen in 300:
+		assert_eq(server.plan(citizen, 9.5, PLACES), client.plan(citizen, 9.5, PLACES))
+	# A later step with the same crowd says nothing new; a new size does.
+	assert_false(client.differs_from_wire(CrowdSnapshot.from_facts(_facts(300, 8)).to_wire()))
+	assert_true(client.differs_from_wire(CrowdSnapshot.from_facts(_facts(400, 9)).to_wire()))
+
+
 func test_when_the_size_changes_only_the_tail_comes_or_goes() -> void:
 	var small := CrowdSnapshot.from_facts(_facts(100, 7))
 	var large := CrowdSnapshot.from_facts(_facts(140, 8))
