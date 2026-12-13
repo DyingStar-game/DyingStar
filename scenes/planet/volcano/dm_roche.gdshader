@@ -38,11 +38,20 @@ varying float verticale;
 varying vec3 pm;      // position dans le repere de la piece, en metres
 varying vec3 nm;      // normale dans le repere de la piece
 varying float relief_h;   // hauteur du relief au-dessus du sol / 250 m (COLOR.r de DmFineMesh.BuildTile ; 1 sans)
+varying vec3 teinte_sol;   // massif : la couleur de la plaine autour (COLOR.gba de DmMassifNative.BuildTile)
 // Fondu au pied (12/12) : sous fondu_pied (en part de 250 m) la roche prend la couleur du sol du jeu.
 uniform vec3 sol_couleur : source_color = vec3(0.0);
 uniform vec2 fondu_pied = vec2(0.02, 0.22);
 
 instance uniform vec3 dm_tile_origin = vec3(0.0);
+// Pieces semees sur un massif (NovaScatter) : la couleur de la plaine et la hauteur a laquelle les teinter, par bloc
+// (pas de COLOR dans ces maillages). x < 0 = lire COLOR comme le maillage fin.
+instance uniform vec3 teinte_instance = vec3(-1.0);
+instance uniform float relief_instance = 4.0;
+// Massif Dying Mountain (13/12, retours d'Hugo : roche grise et uniforme, pied sans eboulis) : 1 = la roche varie
+// a l'echelle du massif (provinces de plusieurs km, etages de roche selon la hauteur, strates lisibles de loin) et
+// les pentes moyennes du bas portent des tabliers d'eboulis. 0 = chaines et volcans, inchanges.
+uniform float massif = 0.0;
 
 void vertex() {
 	// The mesh is built in the planet's frame, unscaled: its own coordinates are metres.
@@ -52,7 +61,8 @@ void vertex() {
 	nm = NORMAL;
 	site = (monde_vers_site * vec4(pv, 1.0)).xyz;
 	verticale = (mat3(monde_vers_site) * NORMAL).y;
-	relief_h = COLOR.r;
+	relief_h = teinte_instance.x >= 0.0 ? relief_instance : COLOR.r;
+	teinte_sol = teinte_instance.x >= 0.0 ? teinte_instance : COLOR.gba;
 }
 
 vec2 pose(vec2 uv, float tuile, float rot, vec2 dec) {
@@ -115,6 +125,34 @@ void fragment() {
 
 	// Poussiere et grain communs a tous les objets, y compris les blocs inclines.
 	vec3 depot = bruit(site, 55.0);
+	float eboulis = 0.0;
+	if (massif > 0.0) {
+		float h_m = relief_h * 250.0;                          // hauteur au-dessus de la plaine (m)
+		vec3 prov = bruit(site, 7600.0);                       // provinces de roche, plusieurs km
+		col *= mix(vec3(0.80, 0.77, 0.80), vec3(1.16, 1.02, 0.86), smoothstep(0.2, 0.8, prov.r)) * (0.86 + 0.28 * prov.g);
+		// Etages : roche chaude et oxydee en bas, froide et claire vers les sommets.
+		float etage = smoothstep(350.0, 2300.0, h_m + 380.0 * (prov.b - 0.5) + 160.0 * (modulation - 0.5));
+		col *= mix(vec3(1.10, 0.90, 0.76), vec3(0.94, 0.98, 1.08), etage);
+		// Grandes strates (env. 170 m) lisibles jusqu'a 16 km, plus marquees sur les parois.
+		float gb = texture(t_bruit, vec2((site.y + 60.0 * (prov.r - 0.5) + 0.05 * site.x) / 170.0, 0.7 + (site.x - site.z) / 9000.0)).b;
+		float paroi = 1.0 - smoothstep(0.42, 0.86, verticale);
+		col = mix(col, col * mix(vec3(0.70, 0.68, 0.70), vec3(1.20, 1.14, 1.06), smoothstep(0.15, 0.85, gb)),
+				0.42 * paroi * (1.0 - smoothstep(9000.0, 16000.0, dist)));
+		// Tabliers d'eboulis : pentes moyennes du bas, bord irregulier.
+		float pente = smoothstep(0.50, 0.66, verticale) * (1.0 - smoothstep(0.86, 0.95, verticale));
+		float bas = 1.0 - smoothstep(180.0, 900.0, h_m + 260.0 * (depot.r - 0.5) + 200.0 * (prov.g - 0.5));
+		eboulis = 0.7 * pente * bas * smoothstep(0.25, 0.6, bruit(site, 90.0).g + 0.3);
+		vec3 gravier = mix(col * 1.12, poussiere * 1.15, 0.35) * (0.82 + 0.36 * depot.b);
+		col = mix(col, gravier, eboulis);
+		// Teinte du biome (Hugo, 13/12) : la roche prend la teinte de la plaine qui l'entoure, franche au pied, de
+		// moins en moins vers les sommets ; la texture reste (la teinte multiplie, sa clarte est normalisee).
+		float lum_sol = max(dot(teinte_sol, vec3(0.299, 0.587, 0.114)), 0.04);
+		vec3 teinte_biome = clamp(teinte_sol / lum_sol, vec3(0.3), vec3(2.2));
+		float part = mix(0.75, 0.18, smoothstep(60.0, 1600.0, h_m + 250.0 * (prov.b - 0.5)));
+		col *= mix(vec3(1.0), teinte_biome, part);
+		// Clarte : le pied se rapproche de celle de la plaine (sol clair = roche plus claire en bas).
+		col *= mix(1.0, clamp(lum_sol / max(dot(col, vec3(0.299, 0.587, 0.114)), 0.02), 0.6, 2.4), 0.45 * part);
+	}
 	float plat = smoothstep(0.66,0.95,verticale + 0.23*(depot.r-.5));
 	plat *= mix(.52,1.0,smoothstep(.1,.9,bruit(site,11.0).g));
 	if (pied.y > pied.x) {
@@ -165,16 +203,19 @@ void fragment() {
 	plat = mix(plat,max(plat,ledge*(0.35+0.50*depot.g)),wear);
 	// Au loin le maillage grossier adoucit les pentes : moins de poussiere, la roche dessine la silhouette (12/12).
 	plat *= 1.0 - 0.6 * smoothstep(6000.0, 20000.0, dist);
+	// Massif : la roche domine, la poussiere ne garde que les vrais replats (sinon tout le massif vire au sable).
+	plat *= 1.0 - 0.45 * massif;
 	ALBEDO = mix(col, pous, plat);
 	if (sol_couleur.r + sol_couleur.g + sol_couleur.b > 0.0) {
 		// Le pied se fond dans le sol : plus de liseré de roche ni de poussière grise sur la plaine.
 		float pied_sol = 1.0 - smoothstep(fondu_pied.x, fondu_pied.y, relief_h + 0.05 * (depot.g - 0.5));
-		ALBEDO = mix(ALBEDO, sol_couleur * (0.9 + 0.2 * modulation), pied_sol);
+		vec3 sol_ici = massif > 0.0 ? teinte_sol : sol_couleur;
+		ALBEDO = mix(ALBEDO, sol_ici * (0.9 + 0.2 * modulation), pied_sol);
 	}
 	ROUGHNESS = mix(0.86, 0.95, plat);
 	METALLIC = 0.0;
 	AO = mix(ao, 1.0, plat);
 	AO_LIGHT_AFFECT = 0.45;
-	vec3 nf = normalize(n + dn * (1.0 - 0.84 * plat));
+	vec3 nf = normalize(n + dn * (1.0 - 0.84 * plat) * (1.0 - 0.5 * eboulis));
 	NORMAL = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(nf, 0.0))).xyz);
 }

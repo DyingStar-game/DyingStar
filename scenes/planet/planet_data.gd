@@ -3334,7 +3334,7 @@ func set_mountain_overrides(zones: Array, ridges: Array, volcanoes: Array = [],
 	_mtn_override_rocks.clear()
 	var mpd := radius * PI / 180.0
 	for z in zones:
-		_mtn_override_zones.append(MountainRelief.prepare_zone(z))
+		_mtn_override_zones.append(MountainRelief.prepare_zone(z, mpd))
 	for r in ridges:
 		_mtn_override_ridges.append(MountainRelief.prepare_ridge(r, mpd))
 	for v in volcanoes:
@@ -3476,6 +3476,18 @@ func volcano_fingerprint() -> String:
 		return ""
 	var parts: Dictionary = pack.get_manifest().get("parts", {})
 	return str((parts.get("volcano", {}) as Dictionary).get("fingerprint", ""))
+
+
+## What the Dying Mountain massifs add to the chunk cache key: "" on a planet without any (its key stays byte for
+## byte), MountainRelief.DM_MASSIF_VERSION otherwise. The coarsest level of the pack holds every massif.
+func dm_massif_signature() -> String:
+	if mountain_fingerprint() == "":
+		return ""
+	for ip in 12:
+		for z: MountainRelief.Zone in get_chunk_mountain_zones(1, ip):
+			if z.dm != null:
+				return "_dmm%d" % MountainRelief.DM_MASSIF_VERSION
+	return ""
 
 
 ## What the Dying Mountain volcanoes add to the chunk cache key and to the line bake's: "" on a planet without

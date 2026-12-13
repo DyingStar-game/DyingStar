@@ -858,6 +858,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# The dune fields (DuneRelief): DuneRelief.ALGO_VERSION, "" on a body without any. In _mt, so in the
 		# chunk key and in relief_signature alike.
 		_mt += data.dune_signature()
+		# The Dying Mountain massifs (their terrain layer adds nothing): "" on a body without any.
+		_mt += data.dm_massif_signature()
 		# The pack's canyon lines: their part's fingerprint and CanyonLines.ALGO_VERSION, "" without any.
 		_mt += data.pack_canyon_signature()
 		# Rocky terrain: same rule, its algorithm keyed only where it is.
@@ -2206,6 +2208,10 @@ func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
 		var crel: RefCounted = field.relief_of_chain(planet_data, rr)
 		if crel != null:
 			reliefs.append(crel)
+	for zz in planet_data.get_chunk_mountain_zones(planet_data.export_nside, etile):
+		var mrel: RefCounted = field.relief_of_massif(planet_data, zz)
+		if mrel != null:
+			reliefs.append(_dm_massif_relief(mrel))
 	if reliefs.is_empty():
 		return
 	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
@@ -2224,6 +2230,18 @@ func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
 			mine.append(tkey)
 	if not mine.is_empty():
 		_dm_collision_of_chunk[key] = mine
+
+
+## Server: one Relief a massif, whatever the chunk that asks (its touch cache is shared).
+var _dm_massif_reliefs: Dictionary = {}
+
+
+func _dm_massif_relief(rel: RefCounted) -> RefCounted:
+	var known: RefCounted = _dm_massif_reliefs.get(rel.key)
+	if known == null:
+		_dm_massif_reliefs[rel.key] = rel
+		known = rel
+	return known
 
 
 func _dm_collision_built(entry: Dictionary, shape: ConcavePolygonShape3D, at: Vector3, tkey: String) -> void:
@@ -8401,6 +8419,21 @@ func _acquire_dm_chains(info: Dictionary) -> void:
 			_dm_chain_nodes[ridge.dm_key] = entry
 		(entry["chunks"] as Dictionary)[info.key] = true
 		keys.append(ridge.dm_key)
+	# The Dying Mountain massifs (mountain_range records with relief = dying_mountain): one field a massif too.
+	for zz in planet_data.get_chunk_mountain_zones(level, ip):
+		var zone: MountainRelief.Zone = zz
+		if zone.dm == null:
+			continue
+		var mentry: Dictionary = _dm_chain_nodes.get(zone.dm_key, {})
+		if mentry.is_empty():
+			var mfield: GDScript = load(_DM_FIELD)
+			var mrel: RefCounted = mfield.relief_of_massif(planet_data, zone)
+			var mnode: Node3D = mfield.build_chain(mrel, HEALPix.vec2lonlat(zone.dm.Centre()))
+			_chunks_node.add_child(mnode)
+			mentry = {"node": mnode, "chunks": {}}
+			_dm_chain_nodes[zone.dm_key] = mentry
+		(mentry["chunks"] as Dictionary)[info.key] = true
+		keys.append(zone.dm_key)
 	if not keys.is_empty():
 		info["dm_chain_keys"] = keys
 

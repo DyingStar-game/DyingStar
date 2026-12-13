@@ -574,7 +574,7 @@ func decode_tile(bytes: PackedByteArray, m_per_deg: float = 0.0,
 			KIND_MOUNTAIN:
 				var mz: Array = []
 				for z in _decode_populate(bytes, start, record_count):
-					mz.append(MountainRelief.prepare_zone(z))
+					mz.append(MountainRelief.prepare_zone(z, m_per_deg))
 				out["mountain_zones"] = mz
 			KIND_RIDGE:
 				var rl: Array = []

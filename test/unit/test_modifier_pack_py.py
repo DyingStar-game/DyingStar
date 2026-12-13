@@ -918,6 +918,29 @@ class TestMountainParts(unittest.TestCase):
             return
         self.fail("notch tile not emitted")
 
+    def test_a_dying_mountain_massif_names_its_centre_in_every_piece(self):
+        table = StringTable()
+        zone = {"ring": self.SQUARE, "props": {"style": "alpine", "feather_m": 250.0, "relief": "dying_mountain",
+                                               "name": "Massif"}}
+        levels, _m = mountains_mod.build_mountain_part(
+            [zone], 3467000.0, export_nside=64, max_quadtree_nside=64, table=table, verbose=False)
+        lon, lat = mountains_mod._ring_centre(self.SQUARE)
+        _n, tiles = levels[-1]
+        seen = 0
+        for _ipix, payload in tiles:
+            for _cov, _bidx, props, _nverts in _records_of(payload):
+                named = self._named(table, props)
+                self.assertAlmostEqual(named["dm_lon"][1], lon, places=4)
+                self.assertAlmostEqual(named["dm_lat"][1], lat, places=4)
+                self.assertGreaterEqual(named["feather_m"][1], mountains_mod.DM_FEATHER_MIN_M)
+                seen += 1
+        self.assertGreater(seen, 1, "the massif is cut into several pieces")
+
+    def test_ring_centre_unwraps_the_antimeridian(self):
+        lon, lat = mountains_mod._ring_centre([(179.0, 0.0), (-179.0, 0.0), (-179.0, 2.0), (179.0, 2.0)])
+        self.assertAlmostEqual(abs(lon), 180.0, places=6)
+        self.assertAlmostEqual(lat, 1.0, places=6)
+
     def test_ridge_part_carries_the_whole_line_in_every_tile(self):
         table = StringTable()
         pts = [(-40.0 + 0.05 * i, 25.0 + 0.01 * i) for i in range(30)]

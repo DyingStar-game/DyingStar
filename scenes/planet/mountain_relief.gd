@@ -77,9 +77,16 @@ class Zone:
 	var name := ""
 	## MountainZoneNative, null without the assembly.
 	var native: RefCounted = null
-
-
-## One prepared ridge record.
+	## A Dying Mountain massif (record `relief` = VolcanoRelief.RELIEF_DM): the DmMassifNative that shapes its fine
+	## mesh (DmFineField), null for any other zone. Its terrain layer then adds nothing (lift and amplitude 0): the
+	## ground under it stays the base, and the massif is the fine mesh the client draws and the server collides with.
+	## The record's outline still tells where it stands (envelope: its mask).
+	var dm: RefCounted = null
+	## Names the massif's fine mesh field: one field a massif, whatever the tiles its record is cut into.
+	var dm_key := ""
+	## A plain inside a Dying Mountain massif (record `relief` = RELIEF_DM_HOLE): the key of the massif it opens,
+	## "" for any other zone. Its envelope is taken out of the massif's mask; its terrain layer adds nothing.
+	var dm_hole_of := ""
 class Ridge:
 	extends RefCounted
 	var centerline := PackedVector2Array()
@@ -121,14 +128,36 @@ class Ridge:
 
 
 ## Prepare a decoded mountain_range record (ModifierPack._decode_populate
-## output) — pure, so the pack decoder can do it outside its lock.
-static func prepare_zone(z: Dictionary) -> Zone:
+## output) — pure, so the pack decoder can do it outside its lock. [param m_per_deg] = radius·π/180 (a Dying
+## Mountain massif's plane; 0 = Tarsis 3's).
+static func prepare_zone(z: Dictionary, m_per_deg: float = 0.0) -> Zone:
 	var out := Zone.new()
 	out.prm = MountainNoise.Params.from_zone(z)
 	out.prm.feather_m = maxf(out.prm.feather_m, FEATHER_MIN_M)
 	out.name = str(z.get("name", ""))
 	out.impurity = clampf(float(z.get("impurity_intensity", 1.0)), 0.0, IMPURITY_MAX)
 	var poly: PackedVector2Array = z.get("polygon", PackedVector2Array())
+	if str(z.get("relief", "")) == RELIEF_DM_HOLE:
+		out.dm_hole_of = "%s_%d_%.5f_%.5f" % [out.name, out.prm.seed, float(z.get("dm_lon", 0.0)),
+				float(z.get("dm_lat", 0.0))]
+		out.prm.lift_m = 0.0
+		out.prm.amplitude_m = 0.0
+	elif str(z.get("relief", "")) == VolcanoRelief.RELIEF_DM and dm_massif_available():
+		# The exporter names the whole outline's centre on every piece (dm_lon / dm_lat): one plane a massif.
+		var centre := Vector2(float(z.get("dm_lon", 0.0)), float(z.get("dm_lat", 0.0)))
+		if not z.has("dm_lon") and poly.size() >= 3:
+			centre = _bounds(poly, 0.0).get_center()
+		var height := maxf(out.prm.amplitude_m + out.prm.lift_m, 1.0)
+		var massif: RefCounted = _dm_massif_script.new()
+		massif.Configure(HEALPix.lonlat2vec(centre.x, centre.y), (m_per_deg * 180.0 / PI if m_per_deg > 0.0 else DM_RADIUS_DEFAULT_M), height,
+				maxf(out.prm.wavelength_m, 200.0), out.prm.seed)
+		out.dm = massif
+		out.dm_key = "%s_%d_%.5f_%.5f" % [out.name, out.prm.seed, centre.x, centre.y]
+		# The whole height goes to the fine mesh: the terrain layer of this massif adds nothing, nor does it tint the
+		# ground (its ore colour would draw a grey band on the plain along its foot).
+		out.prm.lift_m = 0.0
+		out.prm.amplitude_m = 0.0
+		out.impurity = 0.0
 	if str(z.get("coverage", "partial")) == "full" or poly.size() < 3:
 		out.full = true
 		poly = PackedVector2Array()
@@ -215,6 +244,109 @@ static func chain_family(direction: Vector3, radius: float, seed_value: int) -> 
 	if province < 68:
 		return 2 if accent < 80 else 4
 	return 4 if accent < 50 else 2
+
+
+## Bump when the terrain under a Dying Mountain massif changes (PlanetData.dm_massif_signature). 1: a
+## mountain_range record marked Dying Mountain adds nothing to the terrain, its fine mesh is the surface.
+const DM_MASSIF_VERSION := 2  # 2: no ore colour on the ground under a massif
+## A mountain_range record with this `relief` is a plain inside a Dying Mountain massif (same name, seed and
+## dm_lon / dm_lat as the massif): its outline, the plain grown by its feather, opens the massif's mask.
+const RELIEF_DM_HOLE := "dying_mountain_hole"
+## The planet radius a massif is configured with when the caller does not pass one (Tarsis 3's, m).
+const DM_RADIUS_DEFAULT_M := 6356000.0
+
+static var _dm_massif_tried := false
+static var _dm_massif_script: Script = null
+
+
+## Level of the pack a massif's mask is read at (tiles of ~100 km on Tarsis 3): a handful of tiles covers the whole
+## view, and the outline piece of a coarse tile tells the same envelope inside it.
+const DM_MASK_NSIDE := 64
+## Around a volcano a massif opens over this distance beyond the volcano's reach (m).
+const DM_VOLCANO_CLEAR_M := 2500.0
+
+
+## Where a Dying Mountain massif stands at unit direction [param d] of [param data]'s planet: 0 off it, rising over its
+## feather to 1 in its heart — its outline's envelope, opened by the plains inside it and around each volcano. Massif
+## [param key] (Zone.dm_key) only, or the highest of all with "". Worker-thread safe: the client's mesh, the server's
+## collision and the scatter (NovaSites) read the same mask.
+static func dm_massif_mask(data: RefCounted, d: Vector3, key := "") -> float:
+	return float(dm_massif_at(data, d, key)[0])
+
+
+## [mask, Zone] of the Dying Mountain massif at unit direction [param d] (dm_massif_mask; the zone whose DmMassifNative
+## shapes it, null off every massif).
+static func dm_massif_at(data: RefCounted, d: Vector3, key := "") -> Array:
+	var level := mini(int(data.export_nside), DM_MASK_NSIDE)
+	var tile := HEALPix.vec2pix_nest(level, d)
+	var ll := HEALPix.vec2lonlat(d)
+	var mpd: float = data.radius * PI / 180.0
+	var best := {}
+	var hole := {}
+	var zone_of := {}
+	for zz in data.get_chunk_mountain_zones(level, tile):
+		var z: Zone = zz
+		var k := z.dm_key if z.dm != null else z.dm_hole_of
+		if k == "" or (key != "" and k != key):
+			continue
+		var e: float = z.native.Envelope(ll.x, ll.y, mpd, -1.0) if z.native != null else envelope(ll, z, mpd)
+		if z.dm != null:
+			best[k] = maxf(float(best.get(k, 0.0)), e)
+			zone_of[k] = z
+		else:
+			hole[k] = maxf(float(hole.get(k, 0.0)), e)
+	var out := 0.0
+	var winner: Zone = null
+	for k: String in best:
+		# A plain inside the massif: its record is the plain grown by the feather, so the mask falls to 0 over that band
+		# and stays 0 across the plain.
+		var m := float(best[k]) * (1.0 - float(hole.get(k, 0.0)))
+		if m > out:
+			out = m
+			winner = zone_of[k]
+	if out <= 0.0:
+		return [0.0, null]
+	# A volcano inside the massif (Hugo, 13/12 : « un volcan peut se trouver au sein d'un massif ») stands in a hollow
+	# of it: the mask falls to 0 within its reach and comes back over DM_VOLCANO_CLEAR_M beyond.
+	for vv in data.get_chunk_volcanoes(level, tile):
+		var v: VolcanoRelief.Volcano = vv
+		var dist_m: float = d.angle_to(v.c) * data.radius
+		var r := v.reach_m()
+		if dist_m < r + DM_VOLCANO_CLEAR_M:
+			out *= smoothstep(r, r + DM_VOLCANO_CLEAR_M, dist_m)
+	return [out, winner if out > 0.0 else null]
+
+
+## The rock of the Dying Mountain massif at unit direction [param d]: Vector4(height over the ground (m), its unit
+## normal xyz), Vector4.ZERO off every massif. The scatter lays objects on it (NovaSites, MassifSite).
+static func dm_massif_surface(data: RefCounted, d: Vector3) -> Vector4:
+	var at := dm_massif_at(data, d)
+	var m := float(at[0])
+	if m <= 0.0 or at[1] == null:
+		return Vector4.ZERO
+	var native: RefCounted = (at[1] as Zone).dm
+	var radius: float = data.radius
+	const STEP_M := 6.0
+	var e := Vector3.UP.cross(d)
+	if e.length_squared() < 1e-8:
+		e = Vector3.RIGHT
+	e = e.normalized()
+	var n := d.cross(e).normalized()
+	var h := float(native.HeightAt(d, radius, 2.0, m))
+	var he := float(native.HeightAt((d + e * (STEP_M / radius)).normalized(), radius, 2.0, m))
+	var hn := float(native.HeightAt((d + n * (STEP_M / radius)).normalized(), radius, 2.0, m))
+	var normal := (d - e * ((he - h) / STEP_M) - n * ((hn - h) / STEP_M)).normalized()
+	return Vector4(h, normal.x, normal.y, normal.z)
+
+
+## Is the C# half of the Dying Mountain massifs there (DmMassifNative)? Without it a massif record keeps the
+## zone's terrain layer.
+static func dm_massif_available() -> bool:
+	if not _dm_massif_tried:
+		_dm_massif_tried = true
+		_dm_massif_script = NativeScript.load_usable("res://scenes/planet/native/DmMassifNative.cs",
+				["Configure", "BuildTile", "HeightAt"])
+	return _dm_massif_script != null
 
 
 ## Is the C# half of the Dying Mountain chains there (DmChainNative)? Without it a chain record keeps the

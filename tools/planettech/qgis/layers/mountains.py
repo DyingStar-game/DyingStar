@@ -111,6 +111,15 @@ CATEGORY.add(Layer(
         Field("impurity_intensity", "double",
               "Ore / colour richness: NULL = from the position (0.6-1.4), 0 = sterile, 2 = twice",
               widget=_opt(0.0, 2.0, 0.05)),
+        Field("relief", "string", "Shape: NULL = Godot's noise massif, dying_mountain = a Dying Mountain massif "
+              "(branching ridges, summits, valleys) laid as a fine mesh over a flat ground: summits up to "
+              "amplitude_m, main ridges wavelength_m apart, rising over feather_m (min 1500 m) from the outline; "
+              "dying_mountain_hole = a plain inside a Dying Mountain massif (same name, seed, dm_lon, dm_lat as "
+              "the massif; the outline is the plain grown by feather_m)",
+              widget=ValueMap([("Massif — Godot's noise", ""), ("Dying Mountain — rocky massif", "dying_mountain"),
+                               ("Dying Mountain — plain inside a massif", "dying_mountain_hole")])),
+        Field("dm_lon", "double", "(Dying Mountain) Longitude of the massif's plane; NULL = the outline's centre"),
+        Field("dm_lat", "double", "(Dying Mountain) Latitude of the massif's plane; NULL = the outline's centre"),
     ],
 ))
 
