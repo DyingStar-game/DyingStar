@@ -359,7 +359,8 @@ func _say(message: String) -> bool:
 		return false
 	# The SAME action an NPC's lines use ("dialog"): every game server already understands it, and the
 	# line then follows the NPC path to the end (queue, `conversation`, bubble over the head).
-	me.client_send_action_to_server({"action": "dialog", "text": text})
+	# `lang`: the language of the game, for an NPC that answers in the language it is spoken to.
+	me.client_send_action_to_server({"action": "dialog", "text": text, "lang": TranslationServer.get_locale()})
 	receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, Globals.player_name))
 	return true
 

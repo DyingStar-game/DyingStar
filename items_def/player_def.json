@@ -47,6 +47,7 @@
 				"spawn_appartment_id",
 				"is_npc",
 				"conversation",
+				"conversation_lang",
 				"npc_arrived"
 			]
 		},

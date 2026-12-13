@@ -62,6 +62,22 @@ const _MESSAGE_KEYS: Dictionary = {
 }
 
 
+## The language of a line: the primary subtag of a locale the speaker sent ("fr_FR" -> "fr", "en-US" -> "en"),
+## lower case, two or three letters; "" when absent or not a locale. It is a hint for whoever reads the line
+## (an NPC answers in it), never trusted for anything else. Pure.
+static func language_of(sent: Variant) -> String:
+	if typeof(sent) != TYPE_STRING:
+		return ""
+	var primary: String = str(sent).strip_edges().to_lower().split("_")[0].split("-")[0]
+	if primary.length() < 2 or primary.length() > 3:
+		return ""
+	for i in primary.length():
+		var code := primary.unicode_at(i)
+		if code < 97 or code > 122:
+			return ""
+	return primary
+
+
 ## Localisation key of the message shown to the speaker for a rejection reason.
 static func message_key(error: String) -> String:
 	return str(_MESSAGE_KEYS.get(error, "%%CHAT_SAY_REJECTED_EMPTY"))
