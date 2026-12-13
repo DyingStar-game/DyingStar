@@ -39,6 +39,9 @@ const DOOR_SCENES := { "dormitory": { "doors": ["Wing1Door", "Wing2Door"], "out"
 ## How far inside (m) the room of such a door is.
 const ROOM_INSIDE_M := 1.5
 
+## How far (m) outside the wall of a building its entry is.
+const ENTRY_OUT_M := 0.4
+
 ## Layout path -> its streets, read once.
 static var _routes_cache: Dictionary = {}
 
@@ -86,6 +89,38 @@ static func rooms_of(data: Dictionary) -> Array:
 	return out
 
 
+## Where a citizen goes in or out of a building whose ground is [param bounds] (x, z, in the layout's frame) when they come
+## from the street at [param toward]: the nearest point of its edge, [constant ENTRY_OUT_M] outside, at height [param y].
+## So the last metres of a trip end at a wall instead of crossing the building to its origin. Pure.
+static func entry_toward(bounds: Rect2, toward: Vector3, y: float) -> Vector3:
+	var p := Vector2(toward.x, toward.z)
+	var q := Vector2(clampf(p.x, bounds.position.x, bounds.end.x), clampf(p.y, bounds.position.y, bounds.end.y))
+	var out: Vector2
+	if q.is_equal_approx(p):
+		# Inside the ground: out through the nearest edge.
+		var to_left := p.x - bounds.position.x
+		var to_right := bounds.end.x - p.x
+		var to_top := p.y - bounds.position.y
+		var to_bottom := bounds.end.y - p.y
+		var least := minf(minf(to_left, to_right), minf(to_top, to_bottom))
+		if least == to_left:
+			q.x = bounds.position.x
+			out = Vector2.LEFT
+		elif least == to_right:
+			q.x = bounds.end.x
+			out = Vector2.RIGHT
+		elif least == to_top:
+			q.y = bounds.position.y
+			out = Vector2.UP
+		else:
+			q.y = bounds.end.y
+			out = Vector2.DOWN
+	else:
+		out = (p - q).normalized()
+	q += out * ENTRY_OUT_M
+	return Vector3(q.x, y, q.y)
+
+
 ## The rooms behind the named doors of [param item] (a layout item of a scene listed in [constant DOOR_SCENES]), in the
 ## layout's frame ([param frame]: the item's own): one `{ room, front }` per door found.
 static func door_rooms_of(item: Node, frame: Transform3D) -> Array:
@@ -113,6 +148,8 @@ static func from_items(items: Array) -> Array:
 					"fallback": is_fallback_home(str(item.get("type", "")), str(item.get("scene", ""))) }
 			if item.has("rooms"):
 				place["rooms"] = item["rooms"]
+			if item.has("bounds"):
+				place["bounds"] = item["bounds"]
 			kept.append(place)
 	# A village with a dormitory houses its crowd there: the habs are the players'.
 	if kept.any(func(p: Dictionary) -> bool: return p["kind"] == CrowdPlan.KIND_HOME and not p["fallback"]):
@@ -122,6 +159,8 @@ static func from_items(items: Array) -> Array:
 		var out := { "kind": p["kind"], "pos": p["pos"] }
 		if p.has("rooms"):
 			out["rooms"] = p["rooms"]
+		if p.has("bounds"):
+			out["bounds"] = p["bounds"]
 		return out)
 
 
@@ -156,6 +195,15 @@ static func of_scene(scene_path: String) -> Array:
 				entry["rooms"] = rooms
 				# The place itself is its facade, in front of the middle of the first row.
 				entry["pos"] = rooms[mini(int(int(data.get("cols", 1)) * 0.5), rooms.size() - 1)]["front"]
+		if kind_of(entry["type"], entry["scene"]) == CrowdPlan.KIND_WORK:
+			var corners: Array[Vector3] = LayoutFootprint.ground_of(item, layout)
+			if not corners.is_empty():
+				var lo := Vector2(INF, INF)
+				var hi := Vector2(-INF, -INF)
+				for c: Vector3 in corners:
+					lo = Vector2(minf(lo.x, c.x), minf(lo.y, c.z))
+					hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.z))
+				entry["bounds"] = Rect2(lo, hi - lo)
 		items.append(entry)
 	layout.free()
 	_cache[path] = from_items(items)

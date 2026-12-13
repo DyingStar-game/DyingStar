@@ -124,6 +124,11 @@ func set_detail(near: bool) -> void:
 	_apply_look()
 
 
+## True once the body of the look asked for is shown (not the imported one, nor the previous look's).
+func shows_wanted() -> bool:
+	return _shown_shape != -1 and _shown_shape == _wanted_shape
+
+
 ## True once a baked body is shown (not the imported one).
 func is_applied() -> bool:
 	return _shown_shape != -1
@@ -404,27 +409,33 @@ func _apply_look() -> void:
 func _dress(instance: MeshInstance3D, assets: Array) -> void:
 	for s in instance.mesh.get_surface_count():
 		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
-	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
-	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
-	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, appearance.skin_warmth, wrinkles, male))
-	var hair: Color = appearance.hair_colour().srgb_to_linear()
+	dress_params(instance, appearance)
+	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),
+			stubble_of(appearance), 0.0, 0.0))
+
+
+## The per-person colours of [param look] on [param instance] (instance uniforms: the materials are shared). Also what
+## the background crowd (CrowdFar) sets on its MultiMesh instances.
+static func dress_params(instance: GeometryInstance3D, look: CharacterAppearance) -> void:
+	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, look.years()), 0.0, 1.0)
+	var male: float = clampf(2.0 * float(look.macros["gender"]) - 1.0, 0.0, 1.0)
+	instance.set_instance_shader_parameter(&"skin_look", Vector4(look.skin_tone, look.skin_warmth, wrinkles, male))
+	var hair: Color = look.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
-	var brow: Color = appearance.brow_colour().srgb_to_linear()
-	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, 1.0 if appearance.brow_shade > 0 else 0.0))
-	var lips: Color = appearance.lip_tint()
+	var brow: Color = look.brow_colour().srgb_to_linear()
+	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, 1.0 if look.brow_shade > 0 else 0.0))
+	var lips: Color = look.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	instance.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
-	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, appearance.hair_length),
-			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
-	var a: CharacterAppearance = appearance
+	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, look.hair_length),
+			lerpf(MIN_HAIR_KEPT, 1.0, look.beard_length), look.hair_grey, male))
+	var a: CharacterAppearance = look
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.wrinkles, a.redness))
 	# The seed of this person's freckles and moles: their shape, so the same person keeps the same spots.
-	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.shape_hash() % 997) / 997.0,
-			a.dimples))
-	var eye: Color = appearance.eye_tint().srgb_to_linear()
+	instance.set_instance_shader_parameter(&"skin_marks", Vector4(look.eye_bags, look.unevenness,
+			float(look.shape_hash() % 997) / 997.0, look.dimples))
+	var eye: Color = look.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
-	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),
-			stubble_of(a), 0.0, 0.0))
 
 
 ## How dark a person's shaven beard shows under the skin, 0..1 (human_skin_detail face_motion.y): none on a woman,

@@ -36,6 +36,9 @@ universesimulator ──GET /api/internal/villages/{id}/population──▶ serv
 | `crowd_scene.gd` | **Où sont les citoyens dessinés maintenant** : plan + pas de côté pour les joueurs + écartement entre eux. Une seule source pour le client et le serveur. |
 | `crowd_avoid.gd` | Un citoyen s'écarte d'un joueur (finit à ≥ 0,9 m de son centre, continu dès 1,6 m). |
 | `crowd_separation.gd` | Deux citoyens ne s'interpénètrent jamais : celui qui marche passe à sa droite (donc deux qui se croisent de face passent de côtés opposés), celui qui est immobile est repoussé. Grille de 1 m. |
+| `crowd_looks.gd` | **Qui ressemble à qui, pur.** 24 apparences par village (`CharacterAppearance.random`, graine tirée de `crowd_seed`), un citoyen en porte une (hachage entier) avec une taille à ±5 %. Rien n'est envoyé. |
+| `crowd_far.gd` | **Client, de loin** : un corps cuit par apparence (`HumanMeshCache`, 24 au plus), dessiné par un `MultiMesh` par partie (corps+vêtements, tête, cheveux) pour tous ceux qui la portent. Pose du modèle (pas de cycle de marche). Glissement CPU entre deux calculs (`far_hz`). |
+| `crowd_near.gd` | **Client, de près** : jusqu'à `pool_size` (24) vrais `human_puppet` (Walk/Idle de la bibliothèque) pour les citoyens à moins de `radius_m` (35 m) de la caméra, dans la même apparence que leur copie lointaine, qu'ils masquent une fois leur corps cuit. |
 | `village_crowd.gd` | **Client** : un `MultiMesh` de capsules, une couleur par activité (sombre = dort, jaune = en marche, bleu = travaille, vert = loisir), enfant du village. Journal `[VillageCrowd] …`. |
 | `server/village_crowds.gd` | **Serveur** : lit les faits du simulateur, garde l'instantané, `DS_CROWD_FORCE`. |
 | `server/crowd_bodies.gd` | **Serveur** : corps cinématiques (serveur de physique, sans nœud) pour les citoyens à < 12 m d'un joueur, 96 au plus par village, couche joueur, déplacés toutes les 0,2 s avec leur vitesse. Ni les endormis ni ceux qui travaillent à l'intérieur n'ont de corps. |
@@ -66,13 +69,24 @@ Tests GUT : `test/unit/test_crowd_*.gd` (**jamais lancés** par l'auteur : pas d
 - Une méthode C# appelée depuis GDScript doit recevoir **tous** ses arguments (les valeurs par défaut n'existent pas) : `GDS_Enable`.
 - Le client lancé par le panneau n'a aucune option : tout réglage doit venir du simulateur/serveur.
 
+## Apparences (deux niveaux)
+
+Les capsules restent en repli : un citoyen n'en est plus une dès que le corps de son apparence est cuit. **Non testé dans
+Godot** (écrit sans le moteur) : à vérifier d'abord le sens des corps (`-Z` = devant, comme les mannequins), la place des
+cheveux de loin (`baked.rests[Head] * hair_transform`), les couleurs de peau (paramètres d'instance du `MultiMesh`) et
+le journal `[VillageCrowd] … far … (n/24 looks baked), … puppets`. Réglages : `far_hz`, `CrowdNear.pool_size/radius_m`,
+`CrowdLooks.VARIANTS`. Le cache de corps (`HumanMeshCache.CAPACITY` = 48) est partagé avec les joueurs : 24 apparences
+en laissent 24. Augmenter la population (`crowd_draw_cap`) seulement une fois ces chiffres bons.
+
 ## Reste à faire
 
-- **Lissage du mouvement** : le client déplace les citoyens à 4 Hz sans interpolation (bonds de 35 cm). Piste : vitesse en
-  `INSTANCE_CUSTOM` + décalage dans un shader (aucun coût CPU par image).
+- **Lissage** : fait (capsules : shader `progress` ; corps lointains : interpolation CPU à `far_hz`), non vu dans Godot.
+- **Marche des corps lointains** : pose figée ; piste : textures de squelette ou animation par sommets.
+- **Visage vivant** des citoyens les plus proches (`HumanAppearance.set_life`).
 - **Événements** (rassemblements voulus) : aucun mécanisme ; les amas ne doivent exister que sur événement.
-- **Bâtiments** : les derniers mètres (rue → origine du bâtiment) traversent les murs ; piste : emprises `LayoutFootprint`
-  et points d'entrée.
+- **Bâtiments** : les lieux de travail portent l'emprise de leur terrain (`bounds`, `LayoutFootprint.ground_of`) ; ceux qui travaillent
+  à l'intérieur entrent par le point du mur le plus proche de la rue (`CrowdPlaces.entry_toward`) au lieu de traverser jusqu'à
+  l'origine. Reste : bâtiments sans terrain (repli sur l'origine), emprise = boîte alignée aux axes, loisirs/dortoir non concernés.
 - **Étages** des habs (non utilisés : passerelles et escaliers), **cimetière** (pas un lieu de la foule), **nourriture** (le jeu n'en a pas).
 - **Mesure de performance côté Godot** (coût du dessin, du serveur de physique, du recalcul des plans à 900+ citoyens) : jamais faite.
 - Pousser les branches (rien n'est poussé) : `DyingStar` `feat/crowd-prototype`, `horizonserver` `develop` (2 commits),

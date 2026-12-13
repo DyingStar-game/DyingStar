@@ -11,6 +11,8 @@ extends Node3D
 
 ## How many times a second the citizens are moved. Higher = smoother and dearer.
 @export var update_hz: float = 4.0
+## How many times a second the far bodies (CrowdFar) are slid between two looks of the plan: they are moved by the CPU.
+@export var far_hz: float = 15.0
 ## Every this many seconds the cost of the crowd is printed (drawn, update time); 0 = never.
 @export var log_every_s: float = 5.0
 
@@ -23,12 +25,30 @@ const ACTIVITY_COLORS: Array[Color] = [
 ## A citizen's body: a capsule this tall and wide (m), its centre this high above the ground it stands on.
 const BODY_HEIGHT_M := 1.7
 const BODY_RADIUS_M := 0.25
+## A citizen who moved farther than this between two looks (m) did not walk it (a new hour, a reset): shown there at once.
+const JUMP_M := 4.0
+
+## Smoothing, on the graphics card: each instance is drawn at where it was at the previous look and its custom data
+## holds the way to where it is now; `progress` (0..1, set once per frame) slides it along. The crowd is therefore
+## shown one beat late (0.25 s at 4 Hz) but moves every frame with no CPU cost per citizen.
+const SHADER_CODE := """
+shader_type spatial;
+render_mode cull_back;
+uniform float progress = 1.0;
+void vertex() {
+	VERTEX += INSTANCE_CUSTOM.xyz * progress;
+}
+void fragment() {
+	ALBEDO = COLOR.rgb;
+}
+"""
 
 var _snapshot: CrowdSnapshot = null
 var _places: Array = []
 var _routes: CrowdRoutes = null
 var _multimesh := MultiMesh.new()
 var _instance := MultiMeshInstance3D.new()
+var _material := ShaderMaterial.new()
 var _since_update := 0.0
 var _since_log := 0.0
 var _last_cost_us := 0
@@ -36,22 +56,35 @@ var _last_said: String = ""
 var _reach_m: float = 1000.0
 ## Where the citizens were at the last look: their headings come from it.
 var _last: PackedVector3Array = PackedVector3Array()
+var _before: PackedVector3Array = PackedVector3Array()
+var _yaw := PackedFloat32Array()
+var _far := CrowdFar.new()
+var _near := CrowdNear.new()
+var _since_far := 0.0
+var _since_look_s := 1.0
+var _far_cost_us := 0
 
 
 func _ready() -> void:
 	var mesh := CapsuleMesh.new()
 	mesh.height = BODY_HEIGHT_M
 	mesh.radius = BODY_RADIUS_M
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	mesh.material = material
+	var shader := Shader.new()
+	shader.code = SHADER_CODE
+	_material.shader = shader
+	mesh.material = _material
 	_multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	_multimesh.use_colors = true
+	_multimesh.use_custom_data = true
 	_multimesh.mesh = mesh
 	_instance.multimesh = _multimesh
 	_instance.name = "Citizens"
 	_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_instance)
+	_far.name = "Far"
+	add_child(_far)
+	_near.name = "Near"
+	add_child(_near)
 
 
 ## Draw [param snapshot] over [param places] of the village [param village_name] whose radius is [param radius_m]; a
@@ -70,6 +103,7 @@ func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = nu
 	var reach := radius_m if radius_m > 0.0 else 1000.0
 	_reach_m = reach
 	_instance.custom_aabb = AABB(Vector3(-reach, -50.0, -reach), Vector3(2.0 * reach, 150.0, 2.0 * reach))
+	_far.configure(snapshot.village_seed(), count, reach)
 	_say(village_name, snapshot, budget, count)
 	_update()
 
@@ -99,14 +133,26 @@ func _process(delta: float) -> void:
 	if _snapshot == null or _multimesh.instance_count == 0:
 		return
 	_since_update += delta
+	_since_look_s += delta
+	_far.poll_bakes()
+	_near.glide(delta)
+	_since_far += delta
+	if _since_far >= 1.0 / maxf(far_hz, 1.0):
+		_since_far = 0.0
+		var started := Time.get_ticks_usec()
+		_far.place(clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0))
+		_far_cost_us = Time.get_ticks_usec() - started
 	if _since_update >= 1.0 / maxf(update_hz, 0.1):
 		_since_update = 0.0
 		_update()
+	_material.set_shader_parameter("progress", clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0))
 	if log_every_s > 0.0:
 		_since_log += delta
 		if _since_log >= log_every_s:
 			_since_log = 0.0
-			print("[VillageCrowd] %s: %d drawn of %d, moved in %d us" % [get_parent().name, drawn(), _snapshot.size, _last_cost_us])
+			print("[VillageCrowd] %s: %d drawn of %d, moved in %d us, far %d us (%d/%d looks baked), %d puppets (%d shown)" % [
+					get_parent().name, drawn(), _snapshot.size, _last_cost_us, _far_cost_us, _far.ready_count(),
+					CrowdLooks.VARIANTS, _near.active_count(), _near.shown_count()])
 
 
 ## The hour of the village's day (0..24) at the shared reference time.
@@ -128,17 +174,52 @@ func _players_near() -> Array:
 	return out
 
 
+## The real bodies: heading and speed of each citizen, the puppets of the nearest, the far copies of the others.
+func _tiers(before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByteArray) -> void:
+	var n := pos.size()
+	var dt := maxf(_since_look_s, 0.05)
+	_since_look_s = 0.0
+	if _yaw.size() != n:
+		_yaw.resize(n)
+		_yaw.fill(0.0)
+	var speed := PackedFloat32Array()
+	speed.resize(n)
+	for c in n:
+		if c < before.size():
+			var way := Vector3(pos[c].x - before[c].x, 0.0, pos[c].z - before[c].z)
+			var length := way.length()
+			if length > CrowdScene.STILL_M and length < JUMP_M:
+				_yaw[c] = atan2(-way.x, -way.z)
+				speed[c] = length / dt
+	var camera := get_viewport().get_camera_3d()
+	var viewer := to_local(camera.global_position) if camera != null else Vector3(1e9, 0.0, 1e9)
+	_near.update(_snapshot.village_seed(), viewer, pos, hidden, speed, _yaw, _far.variant_of, _far.height_of)
+	_far.retarget(before if before.size() == n else pos, pos, hidden, _near.covered(), _yaw)
+	_since_far = 1.0  # place at once
+
+
 func _update() -> void:
 	var started := Time.get_ticks_usec()
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
 	var scene := CrowdScene.positions(_snapshot, _places, _routes, hour_now(), _players_near(), _last)
+	var before: PackedVector3Array = _last
 	_last = scene["pos"]
 	var pos: PackedVector3Array = scene["pos"]
 	var hidden: PackedByteArray = scene["hidden"]
 	var activity: PackedInt32Array = scene["activity"]
+	_tiers(before, pos, hidden)
 	for citizen in mini(_multimesh.instance_count, pos.size()):
 		# Asleep in their room (where a player may be), or at work inside: not drawn.
-		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if hidden[citizen] != 0 else Basis.IDENTITY
-		_multimesh.set_instance_transform(citizen, Transform3D(shown, pos[citizen] + lift))
+		# Not drawn as a capsule when asleep or inside, nor once a real body stands for them (far or near).
+		var by_body: bool = _far.is_ready(_far.variant_of(citizen))
+		var shown: Basis = Basis.IDENTITY.scaled(Vector3.ZERO) if (hidden[citizen] != 0 or by_body) else Basis.IDENTITY
+		# Drawn at the previous look, slid to this one by the shader; no slide from nowhere, nor over a jump.
+		var from: Vector3 = before[citizen] if citizen < before.size() else pos[citizen]
+		var way := pos[citizen] - from
+		if hidden[citizen] != 0 or way.length() > JUMP_M:
+			from = pos[citizen]
+			way = Vector3.ZERO
+		_multimesh.set_instance_transform(citizen, Transform3D(shown, from + lift))
+		_multimesh.set_instance_custom_data(citizen, Color(way.x, way.y, way.z, 0.0))
 		_multimesh.set_instance_color(citizen, ACTIVITY_COLORS[activity[citizen]])
 	_last_cost_us = Time.get_ticks_usec() - started

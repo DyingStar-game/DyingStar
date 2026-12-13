@@ -136,8 +136,15 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array, ro
 	var outdoors := unit(village_seed, citizen, 9) < OUTSIDE_SHARE
 	var yard := spot * (WORK_SPREAD_M / SCATTER_M)
 	var work_pos: Vector3 = places[work]["pos"]
-	# At work: indoors they come and go through the building's own point; outdoors, by the street in front of it.
-	var work_at := routes.anchor_of(work, work_pos) if outdoors and streets else work_pos
+	# At work: outdoors, by the street in front of the building; indoors, at its wall nearest to that street when the
+	# building's ground is known (else its own point), where they go in and out.
+	var work_at := work_pos
+	if streets:
+		var street := routes.anchor_of(work, work_pos)
+		if outdoors:
+			work_at = street
+		elif places[work].has("bounds"):
+			work_at = CrowdPlaces.entry_toward(places[work]["bounds"], street, work_pos.y)
 	var work_spot := yard if outdoors else Vector3.ZERO
 	var leisure_pos: Vector3 = places[leisure]["pos"]
 	var h := fposmod(hour, 24.0)
@@ -160,7 +167,7 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array, ro
 		return _walk(home, work, (h - leave) / to_work, door, work_at, doorstep, work_spot, routes)
 	if h < end:
 		if not outdoors:
-			return _inside(Activity.WORKING, work, work_pos)
+			return _inside(Activity.WORKING, work, work_at)
 		return _stand(Activity.WORKING, work, work_at, yard, routes, false)
 	if h < end + to_leisure:
 		return _walk(work, leisure, (h - end) / to_leisure, work_at, leisure_pos, work_spot, walk, routes)
