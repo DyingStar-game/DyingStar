@@ -84,6 +84,13 @@ func test_a_photos_colours_are_read_back_on_the_creators_scales() -> void:
 		var b: float = light / (exp(m.y) + exp(m.z) + 1.0)
 		var iris := Vector3(b * exp(m.y), b * exp(m.z), b)
 		assert_eq(PhotoAppearance.eye_family(iris, Vector3.ONE), f, "family %d told from its mean" % f)
+	# A dark eye in a shaded socket: its near-black iris has the noise's hue, the white beside it the lid's.
+	assert_eq(PhotoAppearance.eye_family(Vector3(0.004, 0.005, 0.008), Vector3(0.2, 0.15, 0.1)), 0, "an iris too dark for a hue is brown")
+	var brown_iris := Vector3(0.04, 0.022, 0.014)
+	assert_eq(PhotoAppearance.eye_family(brown_iris, Vector3(0.9, 0.5, 0.2)), 0, "a brown iris beside a yellowed white stays brown")
+	assert_eq(PhotoAppearance.eye_family(brown_iris * Vector3(1.6, 1.0, 0.7), Vector3(0.8, 0.5, 0.35)), 0, "and under a warm light")
+	assert_eq(PhotoAppearance.eye_family(Vector3(0.06, 0.07, 0.075) * Vector3(1.6, 1.0, 0.7), Vector3(0.8, 0.5, 0.35)), 2,
+			"where a blue one stays blue")
 	var look := CharacterAppearance.new()
 	for pigments in [Vector2(0.1, 0.0), Vector2(0.5, 1.0), Vector2(0.9, 0.1)]:
 		look.hair_eumelanin = pigments.x
@@ -106,6 +113,45 @@ func test_a_photos_colours_are_read_back_on_the_creators_scales() -> void:
 	gut.p("estimate on our render: %s" % estimate)
 	for key in ["skin_tone", "skin_warmth", "redness", "eye_colour", "hair_eumelanin", "hair_pheomelanin"]:
 		assert_true(estimate.has(key), "the render tells " + key)
+	var seen: Dictionary = PhotoAppearance.measure(image, detector.call("Detect", image, true))
+	assert_between(float(seen.get("hair_thin", -1.0)), 0.0, 1.0, "and how much of its hair's mask is hair")
+	assert_true(seen.get("lips", Vector3.ZERO) != Vector3.ZERO, "and its lips' colour")
+	assert_lt(float(estimate["skin_tone"]), 0.45, "our fair render is told a light skin")
+
+
+# Was (2026-12-13, 184 FFHQ photos remade): the tone came from the cheeks' lightness, the camera's exposure as much as
+# the skin: 16 of 31 African-origin faces came out light-skinned, underexposed East Asian ones brown.
+func test_the_skin_tone_does_not_follow_the_photos_exposure() -> void:
+	var white := Vector3(0.6, 0.58, 0.55)
+	var fair := {"skin": Vector3(0.45, 0.25, 0.19), "sclera": white, "lips": Vector3(0.36, 0.11, 0.1)}
+	var dark := {"skin": Vector3(0.16, 0.075, 0.045), "sclera": white, "lips": Vector3(0.15, 0.065, 0.05)}
+	for gain in [0.4, 1.0, 1.6]:
+		var fair_shot: Dictionary = {}
+		var dark_shot: Dictionary = {}
+		for key: String in fair:
+			fair_shot[key] = (fair[key] as Vector3) * gain
+			dark_shot[key] = (dark[key] as Vector3) * gain
+		assert_lt(PhotoAppearance.skin_tone_for(fair_shot), 0.35, "a fair skin exposed %.1f times is fair" % gain)
+		assert_gt(PhotoAppearance.skin_tone_for(dark_shot), 0.6, "a dark skin exposed %.1f times is dark" % gain)
+	# The origins chosen tell where the photo does not.
+	var unsure := {"skin": Vector3(0.2, 0.1, 0.07), "sclera": Vector3(0.24, 0.22, 0.2), "lips": Vector3(0.19, 0.07, 0.06)}
+	assert_between(PhotoAppearance.dark_skin(unsure["skin"], unsure["sclera"], unsure["lips"]), 0.3, 0.7, "a photo that tells neither")
+	assert_gt(PhotoAppearance.skin_tone_for(unsure, 0.85), 0.6, "leaves the tone of a dark-skinned origin")
+	assert_lt(PhotoAppearance.skin_tone_for(unsure, 0.12), 0.3, "and of a fair one")
+	assert_gt(PhotoAppearance.skin_tone_for(dark, 0.12), 0.6, "a photo that is sure is believed over the origin")
+	assert_almost_eq(PhotoAppearance.skin_tone_for({"skin": fair["skin"]}, 0.3), 0.3, 1e-6, "no eyes, no lips read: the origin's")
+	# A dark skin's eyes are brown, whatever a shaded iris shows.
+	var blue := {"iris": Vector3(0.06, 0.07, 0.075), "sclera": white}
+	assert_gt(int(PhotoAppearance.estimate(blue)["eye_colour"]), 3, "a blue iris is a blue eye")
+	blue.merge(dark)
+	assert_lt(int(PhotoAppearance.estimate(blue)["eye_colour"]), 2, "but a brown one on a dark skin")
+	# And its hair dark: cropped black hair shows as much scalp as hair.
+	var cropped := {"hair": Vector3(0.09, 0.06, 0.045), "hair_thin": 1.0}
+	assert_lt(float(PhotoAppearance.estimate(cropped)["hair_eumelanin"]), 0.8, "hair of the scalp's colour reads brown")
+	cropped.merge(dark)
+	var on_dark: Dictionary = PhotoAppearance.estimate(cropped)
+	assert_gte(float(on_dark["hair_eumelanin"]), PhotoAppearance.DARK_SKIN_HAIR.x, "on a dark skin it is dark hair")
+	assert_lte(float(on_dark["hair_pheomelanin"]), PhotoAppearance.DARK_SKIN_HAIR.y, "and not red")
 
 
 ## A linear RGB colour of a Lab one (D65): lab_of's inverse.
@@ -120,11 +166,50 @@ func _linear_of_lab(lab: Vector3) -> Vector3:
 	return Vector3(3.2406 * x - 1.5372 * y - 0.4986 * z, -0.9689 * x + 1.8758 * y + 0.0415 * z, 0.0557 * x - 0.2040 * y + 1.0570 * z)
 
 
+# Was (2026-12-13, 184 FFHQ photos remade): golden blond hair matched with red for its chroma alone, and with grey past
+# 35 years (pheomelanin 1.0, grey 0.45 for a blond woman of 38); a short cut's scalp showing through read auburn.
+func test_hair_is_red_or_grey_only_where_it_shows() -> void:
+	var lab_colour := func(lightness: float, chroma: float, hue: float) -> Vector3:
+		return _linear_of_lab(Vector3(lightness, chroma * cos(deg_to_rad(hue)), chroma * sin(deg_to_rad(hue))))
+	var blond: Dictionary = PhotoAppearance.hair_pigments(lab_colour.call(52.0, 22.0, 77.0), 1.0)
+	assert_lte(float(blond["hair_pheomelanin"]), PhotoAppearance.GOLDEN_RED + 0.001, "golden blond is not red: golden at most")
+	assert_gt(float(blond["hair_pheomelanin"]), 0.1, "but it is golden, not ash")
+	assert_almost_eq(float(blond["hair_grey"]), 0.0, 0.01, "nor grey, whatever the age: it has its colour")
+	assert_lt(float(blond["hair_eumelanin"]), 0.4, "it is blond")
+	var pale: Vector3 = lab_colour.call(62.0, 4.0, 60.0)
+	assert_gt(float(PhotoAppearance.hair_pigments(pale, 1.0)["hair_grey"]), 0.4, "pale hair with no colour left is grey")
+	assert_almost_eq(float(PhotoAppearance.hair_pigments(pale, 0.0)["hair_grey"]), 0.0, 0.01, "but on nobody too young for it")
+	assert_lte(float(PhotoAppearance.hair_pigments(pale, 0.25)["hair_grey"]), 0.25, "and no more than the age allows")
+	var years := func(age: float) -> float:
+		return float(PhotoAppearance.estimate({"hair": pale}, age)["hair_grey"])
+	assert_almost_eq(years.call(PhotoAppearance.GREY_YEARS.x), 0.0, 0.01, "the age grey hair starts from: none yet")
+	assert_gt(years.call(PhotoAppearance.GREY_YEARS.y), 0.4, "the age it may be all grey")
+	assert_lt(years.call(40.0), years.call(PhotoAppearance.GREY_YEARS.y), "and less in between")
+	var copper: Vector3 = lab_colour.call(40.0, 34.0, 55.0)
+	assert_gt(float(PhotoAppearance.hair_pigments(copper)["hair_pheomelanin"]), 0.6, "copper hair is red")
+	# A short cut on fair skin: the scalp's hue, half its chroma.
+	var scalp: Vector3 = lab_colour.call(40.0, 20.0, 47.0)
+	assert_gt(float(PhotoAppearance.hair_pigments(scalp, 0.0, 0.0)["hair_pheomelanin"]), 0.3, "thick hair of that colour is auburn")
+	assert_almost_eq(float(PhotoAppearance.hair_pigments(scalp, 0.0, 1.0)["hair_pheomelanin"]), 0.0, 0.01,
+			"a short cut's is the scalp showing through")
+	assert_gt(float(PhotoAppearance.hair_pigments(copper, 0.0, 1.0)["hair_pheomelanin"]), 0.6, "a red-haired short cut stays red")
+	# The values tried reach the most a pigment may be, and never pass it.
+	assert_eq(PhotoAppearance._range(0.5, 0.5, 0.1, 0.0), [0.0] as Array[float], "a pigment that may not show is not tried")
+	var tried: Array[float] = PhotoAppearance._range(0.5, 0.5, 0.1, 0.37)
+	assert_almost_eq(tried[-1], 0.37, 1e-6, "the cap itself is tried")
+	assert_lt(tried[-2], 0.37, "nothing past it")
+
+
 func test_a_look_is_made_from_a_photo() -> void:
 	if not FaceFromPhoto.available():
 		fail_test("FaceFromPhoto needs the C# detector and solver (rebuild the C#)")
 		return
 	var base: CharacterAppearance = CharacterAppearance.preset("default_female")
+	base.macros["age"] = HumanMacros.age_of(62.0)  # the skin left a young woman's: the look made must not keep it
+	var heavy: int = CharacterAppearance.modifier_id("BodyType_Fat")
+	var jaw: int = CharacterAppearance.modifier_id("Chin_ChinCleft")
+	base.modifiers[heavy] = 0.5  # the body chosen: kept
+	base.modifiers[jaw] = 1.0  # a face slider the photo does not set: the face is the photo's, not the base's
 	var photos: Array[Image] = [load(FACE).get_image()]
 	var t0: int = Time.get_ticks_msec()
 	var result: Dictionary = FaceFromPhoto.make(base, photos)
@@ -135,9 +220,184 @@ func test_a_look_is_made_from_a_photo() -> void:
 		return
 	assert_false(made.modifiers.is_empty(), "the face's sliders fitted")
 	assert_eq(made.macros["gender"], base.macros["gender"], "the body chosen is kept")
+	assert_almost_eq(float(made.modifiers.get(heavy, 0.0)), 0.5, 0.01, "its sliders too: a heavy character stays heavy")
+	assert_almost_eq(float(made.modifiers.get(jaw, 0.0)), 0.0, 0.01, "the base's face sliders are not")
+	assert_lt(base.wrinkles, 0.3, "the base's skin is a young face's")
+	var detection: Dictionary = FaceFromPhoto.detector().call("Detect", photos[0], false)
+	assert_eq(made.eyebrows, PhotoBrows.style_for(PhotoBrows.measure(photos[0], detection), true), "the eyebrows are the photo's")
+	assert_almost_eq(made.wrinkles, CharacterAppearance.wrinkles_at(62.0), 0.02, "the skin's lines are those of the chosen age")
+	assert_almost_eq(made.eye_bags, CharacterAppearance.eye_bags_at(62.0), 0.02, "and the shadows under the eyes")
 	assert_eq(CharacterAppearance.decode(made.encode()).encode(), made.encode(), "a canonical look")
 	var nothing: Dictionary = FaceFromPhoto.make(base, [Image.create(64, 64, false, Image.FORMAT_RGB8)] as Array[Image])
 	assert_true(nothing["look"] == null, "no look without a face")
+
+
+# Was (2026-12-13): what the fit adds to any face (the nose's bridge sunk, the jaw widened) was taken off the faces
+# the types are made of, and left on the player's.
+func test_the_fits_own_lean_is_taken_off_the_face() -> void:
+	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+	var bias: Dictionary = FaceFit.bias_of(look)
+	assert_false(bias.is_empty(), "the fit's bias for a European man (fit_bias.py --pack)")
+	if bias.is_empty():
+		return
+	assert_ne(bias, FaceFit.bias_of(CharacterAppearance.preset("default_female")), "a woman's is her own")
+	var african := CharacterAppearance.new()
+	african.origins[CharacterAppearance.ORIGIN_AFRICAN] = 0.9
+	african.macros["gender"] = look.macros["gender"]
+	assert_ne(FaceFit.bias_of(african), bias, "and an origin's its own")
+	var other := CharacterAppearance.new()
+	other.origins[5] = 0.9
+	assert_false(FaceFit.bias_of(other).is_empty(), "an origin without a table has the origins' mean")
+	assert_eq(FaceFit.bias_of(CharacterAppearance.new()), FaceFit.bias_of(other), "as a face of no origin has")
+	var key: String = ""
+	for k: String in bias:
+		if CharacterAppearance.modifier_id(k) != -1 and (key == "" or absf(float(bias[k])) > absf(float(bias[key]))):
+			key = k
+	var id: int = CharacterAppearance.modifier_id(key)
+	look.modifiers[id] = 0.25
+	var plain: CharacterAppearance = FaceFit.without_bias(look)
+	assert_almost_eq(float(plain.modifiers.get(id, 0.0)), clampf(0.25 - float(bias[key]), -1.0, 1.0), 0.01,
+			"%s moves back by what the fit adds to it" % key)
+	assert_almost_eq(float(look.modifiers[id]), 0.25, 0.01, "the look given is left as it was")
+	assert_eq(CharacterAppearance.decode(plain.encode()).encode(), plain.encode(), "a canonical look")
+
+
+## A face of class 3 on a mask of [param size] px: an ellipse [param half] wide and high about the middle, the eyes'
+## corners 100 px apart above it, the landmarks' oval on its edge; [param beside]: the class around it.
+func _outline_detection(size: int, half: Vector2, beside: int = 0, oval_scale: float = 1.0) -> Dictionary:
+	var mask: Image = Image.create(size, size, false, Image.FORMAT_L8)
+	mask.fill(Color8(beside, beside, beside))
+	var centre := Vector2(size * 0.5, size * 0.5)
+	for y in size:
+		for x in size:
+			var d: Vector2 = (Vector2(x, y) - centre) / half
+			if d.length_squared() <= 1.0:
+				mask.set_pixel(x, y, Color8(PhotoOutline.CLASS_FACE_SKIN, 0, 0))
+	var points := PackedVector3Array()
+	points.resize(FaceFitData.LANDMARKS)
+	points.fill(Vector3(centre.x, centre.y, 0.0))
+	points[PhotoOutline.EYE_L] = Vector3(centre.x - 50.0, centre.y - 60.0, 0.0)
+	points[PhotoOutline.EYE_R] = Vector3(centre.x + 50.0, centre.y - 60.0, 0.0)
+	points[PhotoOutline.HEIGHTS[0]] = Vector3(centre.x, centre.y, 0.0)
+	points[PhotoOutline.HEIGHTS[1]] = Vector3(centre.x, centre.y + 20.0, 0.0)
+	for i in FaceFit.FACE_OVAL.size():
+		var angle: float = TAU * i / FaceFit.FACE_OVAL.size()
+		points[FaceFit.FACE_OVAL[i]] = Vector3(centre.x + cos(angle) * half.x * oval_scale, centre.y + sin(angle) * half.y * oval_scale, 0.0)
+	return {"found": true, "points": points, "mask": mask}
+
+
+func test_a_faces_width_is_read_on_its_outline() -> void:
+	# An ellipse 80 px wide a side at the mouth: 1.6 of the 100 px between the eyes' corners.
+	var free: Dictionary = PhotoOutline.measure(_outline_detection(320, Vector2(80.0, 110.0)))
+	assert_almost_eq(float(free["widths"][0]), 1.6, 0.03, "the width at the mouth, in distances between the eyes' corners")
+	assert_lt(float(free["widths"][1]), float(free["widths"][0]), "narrower at the lower lip, down the ellipse")
+	assert_eq(free["floor"], [false, false], "the background beside it: the face's true edge")
+	var wide: Dictionary = PhotoOutline.measure(_outline_detection(320, Vector2(95.0, 110.0)))
+	assert_almost_eq(float(wide["widths"][0]), 1.9, 0.03, "a fuller face reads wider")
+	var haired: Dictionary = PhotoOutline.measure(_outline_detection(320, Vector2(80.0, 110.0), PhotoHair.CLASS_HAIR))
+	assert_eq(haired["floor"], [true, true], "hair beside it: the face is at least that wide")
+	var hidden: Dictionary = PhotoOutline.measure(_outline_detection(320, Vector2(80.0, 110.0), 0, 1.25))
+	assert_eq(hidden["floor"], [true, true], "an edge well inside the landmarks' oval: a covered cheek")
+	var other: Dictionary = PhotoOutline.measure(_outline_detection(320, Vector2(80.0, 110.0), 0, 0.7))
+	assert_eq(float(other["widths"][0]), -1.0, "an edge far outside the oval is not the face's")
+	# A turned face: the mouth off the outline's middle. Past MAX_LEAN nothing is read.
+	var turned: Dictionary = _outline_detection(320, Vector2(80.0, 110.0))
+	var moved: PackedVector3Array = turned["points"]
+	for mark: int in PhotoOutline.HEIGHTS:
+		moved[mark] += Vector3(16.0, 0.0, 0.0)
+	turned["points"] = moved
+	var seen: Dictionary = PhotoOutline.measure(turned)
+	assert_between(float(seen["widths"][0]), 1.5, float(free["widths"][0]) - 0.005,
+			"a slightly turned face: its outline over eyes that look nearer each other, a little narrower")
+	for mark: int in PhotoOutline.HEIGHTS:
+		moved[mark] += Vector3(30.0, 0.0, 0.0)
+	turned["points"] = moved
+	assert_eq(float(PhotoOutline.measure(turned)["widths"][0]), -1.0, "too turned to tell a width")
+	assert_true(PhotoOutline.measure({"found": true, "points": turned["points"]}).is_empty(), "no mask, no width")
+	# What is asked of our head: the photo's width less the mask's own, nothing where a covered face is no wider.
+	var ours := PackedFloat32Array([1.5, 1.4])
+	var gap: PackedFloat32Array = PhotoOutline.gaps({"widths": PackedFloat32Array([1.7, -1.0]), "floor": [false, false]}, ours)
+	assert_almost_eq(gap[0], 0.2 - PhotoOutline.MASK_OVER_MESH[0], 0.001, "wider by the gap")
+	assert_true(is_nan(gap[1]), "a height not read is left free")
+	assert_true(PhotoOutline.gaps({"widths": PackedFloat32Array([1.3, 1.2]), "floor": [true, true]}, ours).is_empty(),
+			"a covered face no wider than ours tells nothing")
+	assert_lt(PhotoOutline.gaps({"widths": PackedFloat32Array([1.3, 1.2]), "floor": [false, false]}, ours)[0], 0.0,
+			"a free one that is narrower does")
+	assert_almost_eq(PhotoOutline.gaps({"widths": PackedFloat32Array([2.6, 1.4]), "floor": [false, false]}, ours)[0], PhotoOutline.MAX_GAP,
+			0.001, "a gap is bounded")
+
+
+func test_the_outlines_gap_is_closed_by_the_keys_cheapest_move() -> void:
+	# Two keys widen both heights alike, the second at four times the cost; a third only moves landmarks.
+	var moves: Array[PackedFloat32Array] = [PackedFloat32Array([0.1, 0.1]), PackedFloat32Array([0.1, 0.1]), PackedFloat32Array([0.0, 0.0])]
+	var costs := PackedFloat32Array([1.0, 4.0, 1.0])
+	var steps: PackedFloat32Array = PhotoOutline.solve(moves, costs, PackedFloat32Array([0.2, 0.2]))
+	assert_almost_eq(steps[0], 4.0 * steps[1], 0.001, "the cheaper key moves the more")
+	assert_eq(steps[2], 0.0, "a key that moves no width stays")
+	var reached: float = 0.1 * steps[0] + 0.1 * steps[1]
+	assert_between(reached, 0.14, 0.2, "most of a gap both heights share is closed")
+	var torn: PackedFloat32Array = PhotoOutline.solve(moves, costs, PackedFloat32Array([0.2, -0.2]))
+	assert_almost_eq(torn[0], 0.0, 0.001, "a gap the heights disagree on moves keys that cannot tell them apart nowhere")
+	var one: PackedFloat32Array = PhotoOutline.solve(moves, costs, PackedFloat32Array([NAN, 0.2]))
+	assert_between(0.1 * one[0] + 0.1 * one[1], 0.14, 0.2, "one height read alone is followed")
+	# On a real head: a photo 0.15 wider than it at both heights widens it there, and hardly moves its features.
+	if FaceFitData.load_shared() == null:
+		pending("the landmark correspondences are not packed")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var before: PackedFloat32Array = _outline_widths(look)
+	assert_between(before[0], 1.2, 1.8, "our head's width at the mouth")
+	var seen: Dictionary = {"widths": PackedFloat32Array([before[0] + 0.15 + PhotoOutline.MASK_OVER_MESH[0],
+			before[1] + 0.15 + PhotoOutline.MASK_OVER_MESH[1]]), "floor": [false, false]}
+	var fuller: CharacterAppearance = PhotoOutline.fit(look, seen)
+	var after: PackedFloat32Array = _outline_widths(fuller)
+	assert_between(after[0] - before[0], 0.08, 0.17, "the mouth's height widened by most of the gap")
+	assert_between(after[1] - before[1], 0.08, 0.17, "and the lower lip's")
+	assert_eq(fuller.body_modifiers(), look.body_modifiers(), "the body's sliders are not what widens a face")
+	assert_eq(CharacterAppearance.decode(fuller.encode()).encode(), fuller.encode(), "a canonical look")
+	seen["floor"] = [true, true]
+	seen["widths"] = PackedFloat32Array([before[0] - 0.2, before[1] - 0.2])
+	assert_eq(PhotoOutline.fit(look, seen).encode(), look.encode(), "a covered face that reads narrower is left as fitted")
+	assert_eq(PhotoOutline.fit(look, {}).encode(), look.encode(), "as is one no width was read on")
+
+
+func _outline_widths(look: CharacterAppearance) -> PackedFloat32Array:
+	var morph: HumanMorph = HumanBuilder.prepare()
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
+	var marks: PackedVector3Array = FaceFitData.load_shared().landmarks(points)
+	return PhotoOutline.widths_of(points, marks, PhotoOutline.band_triangles(morph.bank, points, marks))
+
+
+func test_the_eyebrows_are_matched_to_a_style() -> void:
+	var styles: int = CharacterAppearance.choice_count("eyebrows")
+	assert_eq(PhotoBrows.STYLE_MASS_FEMALE.size(), styles, "a woman's measure per eyebrow style (PhotoBrows.STYLE_MASS_FEMALE)")
+	assert_eq(PhotoBrows.STYLE_MASS_MALE.size(), styles, "a man's measure per eyebrow style")
+	for female in [true, false]:
+		var table: Array[Vector3] = PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE
+		for k in table.size():
+			assert_eq(PhotoBrows.style_for({"head": table[k].x, "body": table[k].y, "tail": table[k].z}, female), k,
+					"style %d found again from its own measure" % k)
+	assert_eq(PhotoBrows.style_for({"head": -1.0, "body": -1.0, "tail": 0.05}, true), -1, "no style from brows that were not read")
+	assert_eq(PhotoBrows.style_for({}, false), -1)
+	# A heavy brow and a faint one do not take the same style, and a woman's is not the heaviest by default.
+	var heavy: int = PhotoBrows.style_for({"head": 0.12, "body": 0.1}, true)
+	var faint: int = PhotoBrows.style_for({"head": 0.03, "body": 0.03}, true)
+	assert_ne(heavy, faint)
+	assert_gt(PhotoBrows.STYLE_MASS_FEMALE[heavy].x + PhotoBrows.STYLE_MASS_FEMALE[heavy].y,
+			PhotoBrows.STYLE_MASS_FEMALE[faint].x + PhotoBrows.STYLE_MASS_FEMALE[faint].y + 0.08)
+	var script: Script = NativeScript.load_usable("res://scenes/_universe/characters/human/native/FaceDetectNative.cs", ["Detect"])
+	if script == null:
+		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
+		return
+	var detector: Object = script.new()
+	detector.call("Load", "res://assets/_universe/characters/human/face_models")
+	var image: Image = load(FACE).get_image()
+	var read: Dictionary = PhotoBrows.measure(image, detector.call("Detect", image, false))
+	gut.p("brows of our render: %s" % read)
+	for station in ["head", "body", "tail"]:
+		assert_between(float(read.get(station, -1.0)), 0.01, 0.2, "the %s of the brows read on our render" % station)
+	assert_true(PhotoBrows.measure(image, {"found": false}).is_empty(), "nothing without a face")
 
 
 func test_a_beard_is_read_from_a_photo() -> void:
@@ -205,10 +465,108 @@ func test_a_cut_is_matched_from_its_measures() -> void:
 	assert_true(PhotoHair.match_cut(profile) == null, "a true profile alone tells the library nothing")
 
 
+# Was (2026-12-13, 184 FFHQ photos remade): the cut was the mean of the five nearest renders', its sides and volume a
+# plain cut's -- 48 men of 96 wore hair below the jaw (7 on the photos), a fringe grew on 30 % of the women with none.
+func test_the_cut_is_a_whole_one_the_most_like_its_neighbours() -> void:
+	var kept: Dictionary = PhotoHair._library
+	var seen: Dictionary = {"turn": 0.0, "amount": 1.0, "crown": 1.0, "forehead": 0.7, "fringe": 0.2, "temples": -0.3,
+			"below_chin": -1.0, "width": 2.0}
+	var entry := func(cut: HairCut, amount: float, below: float = -1.0) -> Dictionary:
+		var view: Dictionary = seen.duplicate()
+		view["amount"] = amount
+		view["below_chin"] = below
+		return {"cut": cut.to_bytes().hex_encode(), "views": {"0": view, "45": view}}
+	var cuts: Array = []
+	var receding := HairCut.new()
+	receding.length = 0.2
+	receding.recession = 0.8
+	receding.crown_bald = 0.8
+	cuts.append(entry.call(receding, 1.0))  # the nearest of all
+	for k in 4:
+		var full := HairCut.new()
+		full.length = 0.14 + 0.02 * k
+		full.sides = 0.3 + 0.03 * k
+		full.volume = 0.2 + 0.05 * k
+		cuts.append(entry.call(full, 1.02 + 0.01 * k))
+	var bun := HairCut.new()
+	bun.length = 0.6
+	bun.tie = HairCut.Tie.BUN
+	cuts.append(entry.call(bun, 1.0))  # tied back, as near as the nearest
+	var long := HairCut.new()
+	long.length = 0.8
+	cuts.append(entry.call(long, 4.0, 2.0))
+	var spread: Dictionary = {}
+	for key: String in PhotoHair.FEATURES:
+		spread[key] = 1.0
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": cuts}
+	var found: HairCut = PhotoHair.match_cut([seen] as Array[Dictionary])
+	assert_lt(found.recession, 0.1, "one receding render among full hairlines does not make the head bald")
+	assert_eq(found.tie, HairCut.Tie.LOOSE, "from the front alone no hair is tied")
+	assert_lt(found.length, 0.3, "nor is a bun's front a short cut's: its long hair is not taken")
+	var whole := false
+	for k in range(1, 5):
+		whole = whole or found.to_bytes() == HairCut.from_bytes(String(cuts[k]["cut"]).hex_decode()).to_bytes()
+	assert_true(whole, "the cut is one of the renders', its sides and volume with its length")
+	# With a side photo a tie can be told: the bun's renders are matched too.
+	var side: Dictionary = seen.duplicate()
+	side["turn"] = 0.6
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [cuts[5], cuts[6]]}
+	assert_eq(PhotoHair.match_cut([seen, side] as Array[Dictionary]).tie, HairCut.Tie.BUN, "a side photo lets the tied renders in")
+	assert_eq(PhotoHair.match_cut([seen] as Array[Dictionary]).tie, HairCut.Tie.LOOSE, "which the front alone leaves out")
+	# A hairline goes back only where nearly all the nearest renders' does: a high forehead measures the same.
+	var balding: Array = []
+	for k in 5:
+		var cut := HairCut.new()
+		cut.length = 0.15
+		cut.recession = 0.6 if k < 3 else 0.0
+		balding.append(entry.call(cut, 1.0 + 0.01 * k))
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": balding}
+	assert_lt(PhotoHair.match_cut([seen] as Array[Dictionary]).recession, 0.1, "three receding renders of five: the hairline stays")
+	for k in 5:
+		var cut := HairCut.new()
+		cut.length = 0.15
+		cut.recession = 0.5 + 0.05 * k
+		balding[k] = entry.call(cut, 1.0 + 0.01 * k)
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": balding}
+	assert_gt(PhotoHair.match_cut([seen] as Array[Dictionary]).recession, 0.45, "all five: it recedes")
+	# Hair the frame cuts is at least that long: the long render is as near as the photo can tell.
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [cuts[1], cuts[6]]}
+	var cropped: Dictionary = seen.duplicate()
+	cropped["amount"] = 2.8
+	cropped["below_chin"] = 0.0
+	assert_lt(PhotoHair.match_cut([cropped] as Array[Dictionary]).length, 0.3, "hair seen to end at the chin is not the long cut's")
+	cropped["cropped"] = 1.0
+	assert_almost_eq(PhotoHair.match_cut([cropped] as Array[Dictionary]).length, 0.8, 0.01, "cut by the frame there, it may be")
+	PhotoHair._library = kept
+
+
+# Was: the texture was one of the measures matched against our renders', whose strands read more ordered than hair --
+# 10 % of the Europeans' hair came out straight, a third of the East Asians' curly.
+func test_the_hairs_texture_tells_its_curl() -> void:
+	var straight: Array[Dictionary] = [{"coherence": 0.6}]
+	var wavy: Array[Dictionary] = [{"coherence": 0.45}]
+	var curly: Array[Dictionary] = [{"coherence": 0.2}]
+	var unknown: Array[Dictionary] = [{"coherence": -1.0}]
+	assert_almost_eq(PhotoHair.curl_for(0.4, straight), PhotoHair.STRAIGHT_CURL, 1e-6,
+			"strands running together: a wavy render's curl comes down")
+	assert_almost_eq(PhotoHair.curl_for(0.05, straight), 0.05, 1e-6, "a straight one's stays")
+	assert_almost_eq(PhotoHair.curl_for(0.1, curly), PhotoHair.CURLY_CURL, 1e-6, "no order: the hair curls, whatever the render's")
+	assert_almost_eq(PhotoHair.curl_for(0.9, curly), 0.9, 1e-6, "a curly render's stays")
+	assert_between(PhotoHair.curl_for(0.0, wavy), PhotoHair.WAVY_CURL.x, PhotoHair.WAVY_CURL.y, "in between it waves")
+	assert_between(PhotoHair.curl_for(1.0, wavy), PhotoHair.WAVY_CURL.x, PhotoHair.WAVY_CURL.y, "from either side")
+	assert_almost_eq(PhotoHair.curl_for(0.7, unknown), 0.7, 1e-6, "no texture read (too dark, too soft, too small): the render's curl")
+	assert_almost_eq(PhotoHair.curl_for(0.7, [unknown[0], straight[0]] as Array[Dictionary]), PhotoHair.STRAIGHT_CURL, 1e-6,
+			"the first photo that shows a texture tells")
+	assert_false(PhotoHair.FEATURES.has("coherence"), "the texture does not choose the cut")
+
+
 func test_one_receding_neighbour_does_not_push_a_hairline_back() -> void:
 	assert_eq(PhotoHair.weighted_median([[0.0, 1.0], [0.0, 1.0], [0.6, 1.5]]), 0.0, "the weight of the bare-front ones wins")
 	assert_eq(PhotoHair.weighted_median([[0.6, 1.0], [0.0, 0.5], [0.2, 0.4]]), 0.6, "unless the receding one weighs more")
 	assert_eq(PhotoHair.weighted_median([]), 0.0, "none: no recession")
+	assert_eq(PhotoHair.weighted_quantile([[0.7, 1.0], [0.6, 1.0], [0.0, 1.0], [0.5, 1.0]], 0.25), 0.0,
+			"the lower quarter: one head of hair among four balding ones")
+	assert_eq(PhotoHair.weighted_quantile([[0.7, 1.0], [0.6, 1.0], [0.4, 1.0], [0.5, 1.0]], 0.25), 0.4, "all balding: the least of them")
 
 
 func test_the_landmark_fit_alone_finds_a_known_face_again_from_three_views() -> void:

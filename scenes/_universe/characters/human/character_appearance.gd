@@ -153,6 +153,8 @@ const FRINGE_CHANCE := Vector2(2.2, 1.8)
 const FRINGE_FULL_SHARE := Vector2(0.3, 0.6)
 const FRINGE_FULL := Vector2(0.5, 1.0)
 const FRINGE_PARTIAL := Vector2(0.05, 0.3)
+## The catalogue's slider tabs that shape the head; the others shape the body.
+const FACE_TABS: Array[String] = ["head", "eyes", "nose", "mouth", "jaw", "ears", "flame"]
 ## Skin tone a body of each origin tends to (catalogue "origins" order), for random looks.
 const ORIGIN_TONES: Array[float] = [0.85, 0.3, 0.12, 0.4, 0.4, 0.6, 0.7, 0.5, 0.55, 0.6, 0.65, 0.6]
 
@@ -617,6 +619,11 @@ static func wrinkles_at(age: float) -> float:
 	return clampf((age - WRINKLES_FROM_YEARS) / (WRINKLES_FULL_AT_YEARS - WRINKLES_FROM_YEARS), 0.0, 1.0)
 
 
+## The shadows under the eyes of a typical face of [param age] years (0..1): they deepen from 30 to 70.
+static func eye_bags_at(age: float) -> float:
+	return 0.2 + 0.4 * clampf((age - 30.0) / 40.0, 0.0, 1.0)
+
+
 ## Skin details that suit the body as it is (age, tone): a look made before they existed, a preset.
 func skin_defaults() -> void:
 	var age: float = years()
@@ -624,8 +631,29 @@ func skin_defaults() -> void:
 	moles = 0.3
 	wrinkles = wrinkles_at(age)
 	redness = 0.35 * (1.0 - skin_tone * 0.7)
-	eye_bags = 0.2 + 0.4 * clampf((age - 30.0) / 40.0, 0.0, 1.0)
+	eye_bags = eye_bags_at(age)
 	unevenness = 0.3
+
+
+## The look's sliders of the body (those of no FACE_TABS tab): { id: value }. What a face made from a photo keeps of
+## the character it is made over.
+func body_modifiers() -> Dictionary:
+	var sliders: Array = catalogue()["modifiers"]
+	var out: Dictionary = {}
+	for id: int in modifiers:
+		if id >= 0 and id < sliders.size() and not FACE_TABS.has(sliders[id]["tab"]):
+			out[id] = modifiers[id]
+	return out
+
+
+## The skin tone the look's origins tend to (ORIGIN_TONES, by their weights; a middle one with no origin chosen).
+func origin_tone() -> float:
+	var tone: float = 0.0
+	var weight: float = 0.0
+	for i in ORIGINS:
+		tone += origins[i] * ORIGIN_TONES[i]
+		weight += origins[i]
+	return lerpf(0.2, tone / maxf(weight, 0.001), clampf(weight, 0.0, 1.0))
 
 
 # --- random looks --------------------------------------------------------------------------------------
@@ -652,13 +680,7 @@ static func random(seed_value: int) -> CharacterAppearance:
 		var other: int = rng.randi() % ORIGINS
 		if other != main:
 			a.origins[other] = bell.call(0.1, 0.35)
-	var tone: float = 0.0
-	var weight: float = 0.0
-	for i in ORIGINS:
-		tone += a.origins[i] * ORIGIN_TONES[i]
-		weight += a.origins[i]
-	tone = lerpf(0.2, tone / maxf(weight, 0.001), clampf(weight, 0.0, 1.0))
-	a.skin_tone = clampf(tone + bell.call(-0.12, 0.12), 0.0, 1.0)
+	a.skin_tone = clampf(a.origin_tone() + bell.call(-0.12, 0.12), 0.0, 1.0)
 	a.skin_warmth = bell.call(0.38, 0.62)
 	# Eyes: brown wherever the skin is dark; any colour among light-skinned people.
 	var eyes: int = maxi((catalogue()["eye_colours"] as Array).size(), 1)
@@ -747,10 +769,9 @@ static func random(seed_value: int) -> CharacterAppearance:
 			a.modifiers[feature_id] = clampf(float(a.modifiers.get(feature_id, 0.0))
 					+ (drawn - 2.0) * 1.7320508 * float(feature[1]), -1.0, 1.0)
 	var sliders: Array = catalogue()["modifiers"]
-	var face_tabs: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears", "flame"]
 	var body_ids: Array[int] = []
 	for id in sliders.size():
-		if not String(sliders[id]["key"]) in RANDOM_LEFT_ALONE and not face_tabs.has(sliders[id]["tab"]):
+		if not String(sliders[id]["key"]) in RANDOM_LEFT_ALONE and not FACE_TABS.has(sliders[id]["tab"]):
 			body_ids.append(id)
 	for _body in mini(6 + rng.randi() % 4, body_ids.size()):
 		var id: int = body_ids[rng.randi() % body_ids.size()]

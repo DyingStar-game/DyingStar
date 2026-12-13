@@ -4,7 +4,11 @@ extends Node
 ## FacePhotoCheck.measure) and writes the numbers and the settings they give (PhotoAppearance.estimate), to check
 ## it on real photos. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=<paths.txt> --out=<measures.json>
-##       [--years=30]
+##       [--years=30] [--only=brows|hair]
+## --only=brows writes the eyebrows' measures alone (PhotoBrows.measure, and the styles they give a woman and a man): fast, the face is
+## not segmented. What PhotoBrows.STYLE_MASS is made with, on our renders of each style.
+## --only=hair writes the hair's shape alone (PhotoHair.measure, as "hair_shape"), without the colours, which take most of
+## the time: what pack_hair_library.py makes the hair library with, on our renders of its cuts.
 
 const DETECTOR: String = "res://scenes/_universe/characters/human/native/FaceDetectNative.cs"
 
@@ -27,7 +31,15 @@ func _ready() -> void:
 		var image: Image = Image.load_from_file(path.strip_edges())
 		if image == null:
 			continue
+		if args.get("only", "") == "brows":
+			var brows: Dictionary = PhotoBrows.measure(image, detector.call("Detect", image, false))
+			out.append({"path": path.strip_edges(), "brows": brows, "style_female": PhotoBrows.style_for(brows, true),
+					"style_male": PhotoBrows.style_for(brows, false)})
+			continue
 		var detection: Dictionary = detector.call("Detect", image, true)
+		if args.get("only", "") == "hair":
+			out.append({"path": path.strip_edges(), "hair_shape": PhotoHair.measure(image, detection, detector)})
+			continue
 		var colours: Dictionary = PhotoAppearance.measure(image, detection)
 		var entry: Dictionary = {"path": path.strip_edges(), "check": FacePhotoCheck.measure(image, detection),
 				"estimate": PhotoAppearance.estimate(colours, float(args.get("years", "30")))}

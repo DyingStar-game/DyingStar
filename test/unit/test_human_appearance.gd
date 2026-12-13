@@ -188,6 +188,23 @@ func test_animator_follows_the_new_rests() -> void:
 	assert_almost_eq(rig._arms[0].length, expected, 1e-6)
 
 
+func test_a_beard_no_zone_wears_adds_no_surface() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(61)
+	look.macros["gender"] = 0.9
+	look.beard = 4  # the stubble, a shell alone
+	look.beard_length = 1.0
+	look.beard_cut = BeardCut.preset("stubble")
+	var worn: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	for zone: StringName in BeardCut.ZONES:
+		look.beard_cut.set(zone, 0.0)
+	var bare: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	for baked: HumanBuilder.Baked in [worn, bare]:
+		assert_eq(baked.head_mesh.get_surface_count(), baked.head_surface_assets.size(), "one asset per surface of the head")
+		for s in baked.head_mesh.get_surface_count():
+			assert_gt(baked.head_mesh.surface_get_array_len(s), 0, "no empty surface")
+	assert_lt(bare.head_mesh.get_surface_count(), worn.head_mesh.get_surface_count(), "the bare beard brings none")
+
+
 func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.hair = 2  # a style with a scalp shell and hair

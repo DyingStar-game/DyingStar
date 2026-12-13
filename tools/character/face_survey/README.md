@@ -186,7 +186,8 @@ What `CharacterAppearance.random()` draws for an origin FFHQ shows enough of (`F
 2. `fit_photos.tscn --origin=<i>` (headless, the creator's "From photos" fit over a base of that origin): per photo its
    FLAME, jaw and nose weights.
 3. `fit_bias.py`: renders of known random faces (`creator_survey.tscn --controls --no-types`) fitted the same way ->
-   what the fit adds to any face (the nose's bridge sunk, the jaw moved...), taken off every photo.
+   what the fit adds to any face (the nose's bridge sunk, the jaw moved...), taken off every photo. `--pack` gathers
+   the origins' files into the game's table (`fit_bias.json`), which `FaceFit.without_bias` takes off a player's face.
 4. `face_types.py --origin <name> --fit-bias <json> [--reject SEX:TRAIT:TYPE] [--min-photos N]`: per sex, trait and age
    band the types (k-means of the trait's landmark shapes), kept until they cover 70 % of the band. A sex under 600
    photos is left out (East Asian men: 300); Indian, Latino and Middle Eastern adults are too few in FFHQ: no file.

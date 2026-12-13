@@ -3,9 +3,12 @@ extends RefCounted
 
 ## A character from photos, in the game (the creator's "From photos"): the front photo first, then the side ones.
 ## Each photo is checked (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), then the face's shape is
-## fitted to the front one's landmarks and read from them all by the reader learnt on real faces (FaceFit), its
-## colours read from the front one (PhotoAppearance), its beard too (PhotoBeard), and its hair matched to our
-## library of cuts (PhotoHair). The photos are only read: nothing of them is kept or sent, only the look made.
+## fitted to the front one's landmarks and read from them all by the reader learnt on real faces (FaceFit; the body's
+## sliders are the base's, and what the fit adds to any face is taken off), then made as full as the front one's
+## outline (PhotoOutline), its colours read from the front one (PhotoAppearance; the skin's tone with the origins
+## chosen where the photo leaves a doubt), its eyebrows (PhotoBrows) and its beard too (PhotoBeard), and its hair
+## matched to our library of cuts (PhotoHair). The skin's lines are the chosen age's. The photos are only read:
+## nothing of them is kept or sent, only the look made.
 
 const DETECTOR_PATH: String = "res://scenes/_universe/characters/human/native/FaceDetectNative.cs"
 const MODELS: String = "res://assets/_universe/characters/human/face_models"
@@ -102,17 +105,33 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 		for key: String in read:
 			mixed[key] = blend * float(read[key]) + (1.0 - blend) * float(fit["weights"].get(key, 0.0))
 		look = FaceFit.with_weights(look, mixed)
+	# Less what the fit adds to any face, as it was taken off the faces the types are made of.
+	look = FaceFit.without_bias(look)
+	# How full the face is, which the landmarks hardly tell: our head's outline brought to the photo's. Not under a
+	# beard, hair to the segmenter: its edge is not the jaw's.
+	var smiling: bool = float(reads[0]["check"].get("smile", 0.0)) >= FacePhotoCheck.MAX_SMILE
+	var beard: Dictionary = PhotoBeard.read(photos[0], reads[0]["detection"], not base.is_female(), smiling)
+	var bearded: bool = not (beard["scores"] as Dictionary).is_empty() and int(beard["slot"]) != 0
+	if not bearded:
+		look = PhotoOutline.fit(look, PhotoOutline.measure(reads[0]["detection"]))
 	# The bridge, which only a profile shows (on NoW's real profiles the nose 1.45 -> 1.37 mm).
 	if not profile_read.is_empty() and (profile_read["problems"] as Array).is_empty():
 		var bridge: Dictionary = FaceFit.fit_profile(look, profile_read["profile"])
 		if not bridge.is_empty():
 			look = FaceFit.with_weights(look, bridge["weights"])
 			out["profile"] = bridge
-	var colours: Dictionary = PhotoAppearance.estimate(PhotoAppearance.measure(photos[0], reads[0]["detection"]), base.years())
+	var seen: Dictionary = PhotoAppearance.measure(photos[0], reads[0]["detection"])
+	var colours: Dictionary = PhotoAppearance.estimate(seen, base.years(), base.origin_tone())
 	for key: String in colours:
 		look.set(key, colours[key])
-	var smiling: bool = float(reads[0]["check"].get("smile", 0.0)) >= FacePhotoCheck.MAX_SMILE
-	var beard: Dictionary = PhotoBeard.read(photos[0], reads[0]["detection"], not base.is_female(), smiling)
+	# What no photo tells reliably, the skin's lines and the shadows under the eyes, is the chosen age's: left at the
+	# base's (a new character's: those of 25 years), a face of 60 read from a photo looked 30.
+	look.wrinkles = CharacterAppearance.wrinkles_at(base.years())
+	look.eye_bags = CharacterAppearance.eye_bags_at(base.years())
+	# The eyebrows: the catalogue's style that measures the nearest the photo's (none read: the base's stay).
+	var brows: int = PhotoBrows.style_for(PhotoBrows.measure(photos[0], reads[0]["detection"]), base.is_female())
+	if brows >= 0:
+		look.eyebrows = brows
 	if not (beard["scores"] as Dictionary).is_empty():
 		look.beard = beard["slot"]
 		look.beard_length = 1.0
@@ -120,10 +139,11 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 			look.beard_cut = beard["cut"]
 	out["beard"] = beard["scores"]
 	var shapes: Array[Dictionary] = []
+	var dark: bool = seen.has("hair") and PhotoAppearance.luminance(seen["hair"]) < PhotoHair.TEXTURE_MIN_LUMINANCE
 	for i in used:
 		var shape: Dictionary = PhotoHair.measure(photos[i], reads[i]["detection"], detector())
-		if not shape.is_empty() and float(reads[i]["check"].get("sharpness", 1.0)) < PhotoHair.TEXTURE_MIN_SHARPNESS:
-			shape["coherence"] = -1.0  # too soft to read the hair's texture
+		if not shape.is_empty() and (dark or float(reads[i]["check"].get("sharpness", 1.0)) < PhotoHair.TEXTURE_MIN_SHARPNESS):
+			shape["coherence"] = -1.0  # too soft, or too dark, to read the hair's texture
 		if not shape.is_empty():
 			shapes.append(shape)
 	if not shapes.is_empty() and float(shapes[0].get("amount", 1.0)) < BALD_AMOUNT:
@@ -131,6 +151,7 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 	else:
 		var cut: HairCut = PhotoHair.match_cut(shapes)
 		if cut != null:
+			cut.curl = PhotoHair.curl_for(cut.curl, shapes)
 			look.hair = maxi(look.hair, 1)
 			look.cut = cut
 	look.canonicalise()

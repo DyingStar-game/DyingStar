@@ -4,10 +4,12 @@ extends RefCounted
 ## A head of hair from photos (the photo-to-character, no Python): each photo's hair, as the segmenter sees it, is
 ## measured as the face survey measured FFHQ's (tools/character/face_survey/hair_measure.py), but in half face
 ## heights (forehead's top to chin: a turned head keeps it, while the distance between the eyes it was measured in
-## shrinks to nothing on a profile), then matched against a library of our own renders of random cuts, measured the
-## same way from the front and turned 45 degrees each way (hair_library.json, tools/character/face_survey/
-## pack_hair_library.py): the nearest renders' settings, averaged, are the cut. The side photos tell what the front
-## hides: the length and the volume at the back, a bun or a ponytail.
+## shrinks to nothing on a profile), then matched against a library of our own renders of the cuts people wear
+## (those CharacterAppearance.random() draws), measured the same way from the front and turned 45 degrees each way
+## (hair_library.json, tools/character/face_survey/pack_hair_library.py): the cut is one of the nearest renders',
+## whole -- its length, sides, volume and fringe go together, where their means made a cut nobody wears. The shape
+## chooses the cut; the hair's texture then tells its curl (curl_for). The side photos tell what the front hides:
+## the length and the volume at the back, a bun or a ponytail.
 
 const LIBRARY_PATH: String = "res://assets/_universe/characters/human/hair_library.json"
 const CLASS_HAIR: int = 1
@@ -19,13 +21,19 @@ const BROW_OUT_R: int = 300
 const CHIN: int = 152
 const EAR_L: int = 132  # the jaw's back, about the ear lobes' height
 const EAR_R: int = 361
-## The measures a match compares, and how much each counts (the hairline's and the length's most).
+## The measures a match compares, and how much each counts (the hairline's and the length's most). The texture is
+## not one of them: our renders' is not a photo's (short or straight, a render's strands read more ordered than
+## hair does), and counted here it chose the cut -- a bald crown for a crew cut whose texture no short render had.
 const FEATURES: Dictionary = {
 	"amount": 1.0, "crown": 1.0, "forehead": 1.5, "fringe": 1.5, "temples": 1.0, "below_chin": 1.5, "width": 1.0,
-	"coherence": 1.0,
 }
-## How many of the nearest renders make the cut.
+## How many of the nearest renders the cut is chosen among: the one whose settings are the most like the others'.
 const NEIGHBOURS: int = 5
+## How far apart two cuts are, per setting, when the nearest renders' most typical one is looked for (the settings
+## that show the most; a hairline counts double, one receding neighbour must not push a full one back).
+const SETTING_SPREAD: Dictionary = {
+	"length": 0.25, "sides": 0.3, "volume": 0.3, "curl": 0.3, "fringe": 0.3, "recession": 0.15, "crown_bald": 0.15,
+}
 ## The library's views: a photo's turn() (FaceFit) past this is a side one; past the second, too far turned for
 ## the library's 45 degrees (about 0.6) to stand for it (a true profile measured nothing like them).
 const SIDE_TURN: float = 0.2
@@ -34,15 +42,23 @@ const MAX_TURN: float = 1.0
 ## and its part is the crown's (on short hair a part hardly shows, and a neighbour's crest or swept-up one looked
 ## like a costume).
 const TIE_LENGTH: float = 0.35
-## The settings the library does not tell better than their mean (left out, held out: sides 0.26 against 0.25,
-## volume 0.26 / 0.26, density 0.12 / 0.12): a match's are a plain cut's (HairCut's defaults), not its neighbours'
-## (whose short sides made a shaven band).
-const UNREAD: Array[String] = ["sides", "volume", "density"]
-## The settings taken as the neighbours' weighted median, not their mean: they rest at 0 on most heads, and a mean
-## of five can only climb from there -- one receding neighbour pushed back a full hairline. Held out on the
-## library, on hairlines with no recession: recession made up past 0.1 on 27 % of them with the mean, 14 % with
-## the median; crown_bald 17 % -> 1 %, low_line 17 % -> 8 % (and a smaller error overall).
-const BY_MEDIAN: Array[String] = ["recession", "crown_bald", "low_line"]
+## A photo's hair texture (measure()'s "coherence": how parallel its strands run) from which the hair is straight,
+## and under which it is curly; in between it waves. On 184 FFHQ photos (2026-12-13) East Asian and European heads'
+## median is 0.6, African-origin men's 0.27; matched against our renders' texture instead, 10 % of the Europeans came
+## out straight and a third of the East Asians curly.
+const STRAIGHT_COHERENCE: float = 0.53
+const CURLY_COHERENCE: float = 0.36
+## A hairline is pushed back, a crown bared, no further than this share of the nearest renders show it (their
+## weighted quantile): a high forehead measures as a receding one's, and a head of hair shown balding is the worse
+## mistake of the two.
+const BALDING_QUANTILE: float = 0.25
+## The curl of straight hair at most, of waving hair (least, most) and of curly hair at least (HairCut.curl).
+const STRAIGHT_CURL: float = 0.2
+const WAVY_CURL := Vector2(0.3, 0.55)
+const CURLY_CURL: float = 0.65
+## Hair darker than this (linear luminance, PhotoAppearance's "hair") shows no strands to read a texture from: black
+## hair in the shade read as curly (coherence 0.13 to 0.35 on straight East Asian hair).
+const TEXTURE_MIN_LUMINANCE: float = 0.01
 ## The shortest cut a photo gives (FaceFromPhoto takes a shaven head apart): under about 0.08 the hair is the
 ## shell alone (HairCut.SHELL_ONLY_BELOW), which on dark hair looked painted on; a short crop's strands instead.
 const MIN_LENGTH: float = 0.12
@@ -153,14 +169,25 @@ static func view_of(turn: float) -> String:
 
 
 ## The cut whose renders measure nearest the photos' [param views] (each measure()'s), or null without a library:
-## the NEIGHBOURS nearest renders' continuous settings averaged (the nearer the more), their part and tie the nearest's.
+## among the NEIGHBOURS nearest renders, the one whose settings are the most like the others' (their weighted
+## medians), taken whole but for its hairline and crown, no barer than BALDING_QUANTILE of them. Its curl is the
+## render's: curl_for() sets a photo's from its texture.
 static func match_cut(views: Array[Dictionary]) -> HairCut:
 	var lib: Dictionary = library()
 	if lib.is_empty() or views.is_empty():
 		return null
+	# A tie shows from the side only (from the front, hair tied back looks short): without a side photo, the renders
+	# of tied hair are left out -- a man's short cut matched a bun's front, and wore long hair behind.
+	var side := false
+	for view: Dictionary in views:
+		var turn: float = absf(float(view.get("turn", 0.0)))
+		side = side or (turn >= SIDE_TURN and turn <= MAX_TURN)
 	var spread: Dictionary = lib["spread"]
 	var scored: Array = []
 	for entry: Dictionary in lib["cuts"]:
+		var cut: HairCut = HairCut.from_bytes(String(entry["cut"]).hex_decode())
+		if not side and cut.tie != HairCut.Tie.LOOSE:
+			continue
 		var d := 0.0
 		var n := 0
 		for view: Dictionary in views:
@@ -172,66 +199,70 @@ static func match_cut(views: Array[Dictionary]) -> HairCut:
 			for key: String in FEATURES:
 				var a: float = float(view.get(key, -1.0))
 				var b: float = float(rendered.get(key, -1.0))
-				if key == "coherence" and (a < 0.0 or b < 0.0):
-					continue
+				# Hair the frame cuts: how far below it goes is not known, a render's longer hair is as near as can be told.
+				if key == "below_chin" and float(view.get("cropped", 0.0)) > 0.5:
+					b = minf(b, a)
 				d += float(FEATURES[key]) * pow((a - b) / maxf(float(spread.get(key, 1.0)), 1e-3), 2.0)
 				n += 1
 		if n > 0:
-			scored.append([d / n, entry["cut"]])
+			scored.append([d / n, cut])
 	if scored.is_empty():
 		return null
 	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
-	var nearest: HairCut = HairCut.from_bytes(String(scored[0][1]).hex_decode())
-	var out: HairCut = HairCut.from_bytes(nearest.to_bytes())
-	var sums: Dictionary = {}
-	var total := 0.0
-	var parts: Dictionary = {}
-	var ranked: Dictionary = {}  # field -> [[value, weight], ...] for BY_MEDIAN
-	for k in mini(NEIGHBOURS, scored.size()):
-		var weight: float = 1.0 / (0.05 + float(scored[k][0]))
-		var cut: HairCut = HairCut.from_bytes(String(scored[k][1]).hex_decode())
-		for field in ["length", "curl", "fringe", "recession", "crown_bald", "low_line", "flyaways"]:
-			sums[field] = float(sums.get(field, 0.0)) + weight * float(cut.get(field))
-		for field: String in BY_MEDIAN:
-			if not ranked.has(field):
-				ranked[field] = []
-			(ranked[field] as Array).append([float(cut.get(field)), weight])
-		parts[cut.part] = float(parts.get(cut.part, 0.0)) + weight
-		total += weight
-	for field: String in sums:
-		out.set(field, float(sums[field]) / total)
-	for field: String in ranked:
-		out.set(field, weighted_median(ranked[field]))
+	var near: Array = scored.slice(0, NEIGHBOURS)
+	var typical: Dictionary = {}  # setting -> the neighbours' weighted median
+	for field: String in SETTING_SPREAD:
+		var ranked: Array = []
+		for pair: Array in near:
+			ranked.append([float((pair[1] as HairCut).get(field)), 1.0 / (0.05 + float(pair[0]))])
+		typical[field] = weighted_median(ranked)
+	var chosen: HairCut = near[0][1]
+	var least: float = INF
+	for pair: Array in near:  # the nearest first: of two as typical, it stays
+		var gap := 0.0
+		for field: String in SETTING_SPREAD:
+			gap += pow((float((pair[1] as HairCut).get(field)) - float(typical[field])) / float(SETTING_SPREAD[field]), 2.0)
+		if gap < least:
+			least = gap
+			chosen = pair[1]
+	var out: HairCut = HairCut.from_bytes(chosen.to_bytes())
 	out.length = maxf(out.length, MIN_LENGTH)
-	var plain := HairCut.new()
-	for field in UNREAD:
-		out.set(field, plain.get(field))
-	# The curl is told by the hair's texture: without it on any photo, the neighbours' curl is a guess -- straight.
-	var textured := false
-	for view: Dictionary in views:
-		textured = textured or float(view.get("coherence", -1.0)) >= 0.0
-	if not textured:
-		out.curl = plain.curl
-	# The part the neighbours most wear (weighted), on hair long enough to show one.
-	out.part = HairCut.Part.CROWN
-	if out.length >= TIE_LENGTH:
-		var best := -1.0
-		for part: int in parts:
-			if float(parts[part]) > best:
-				best = parts[part]
-				out.part = part
-	# A tie shows from the side only (from the front, hair combed back looks tied): none without a side photo.
-	var side := false
-	for view: Dictionary in views:
-		var turn: float = absf(float(view.get("turn", 0.0)))
-		side = side or (turn >= SIDE_TURN and turn <= MAX_TURN)
-	if out.length < TIE_LENGTH or not side:
+	for field: String in ["recession", "crown_bald"]:
+		var ranked: Array = []
+		for pair: Array in near:
+			ranked.append([float((pair[1] as HairCut).get(field)), 1.0 / (0.05 + float(pair[0]))])
+		out.set(field, minf(float(out.get(field)), weighted_quantile(ranked, BALDING_QUANTILE)))
+	if out.length < TIE_LENGTH:
 		out.tie = HairCut.Tie.LOOSE
+		out.part = HairCut.Part.CROWN
 	return out
+
+
+## The curl of a cut on a head whose photos' texture is [param views]' (each measure()'s "coherence", -1 unknown):
+## [param curl], the matched render's, brought within what the first known texture tells -- straight, waving or
+## curly (STRAIGHT_COHERENCE, CURLY_COHERENCE). With no texture known the render's stays: it was matched by the
+## hair's shape, and a round mass of hair is a curly cut's.
+static func curl_for(curl: float, views: Array[Dictionary]) -> float:
+	for view: Dictionary in views:
+		var coherence: float = float(view.get("coherence", -1.0))
+		if coherence < 0.0:
+			continue
+		if coherence >= STRAIGHT_COHERENCE:
+			return minf(curl, STRAIGHT_CURL)
+		if coherence < CURLY_COHERENCE:
+			return maxf(curl, CURLY_CURL)
+		return clampf(curl, WAVY_CURL.x, WAVY_CURL.y)
+	return curl
 
 
 ## The value of [param pairs] ([value, weight] each) that half the total weight reaches, the values sorted.
 static func weighted_median(pairs: Array) -> float:
+	return weighted_quantile(pairs, 0.5)
+
+
+## The value of [param pairs] ([value, weight] each) that the share [param share] of the total weight reaches, the
+## values sorted.
+static func weighted_quantile(pairs: Array, share: float) -> float:
 	if pairs.is_empty():
 		return 0.0
 	var sorted: Array = pairs.duplicate()
@@ -242,7 +273,7 @@ static func weighted_median(pairs: Array) -> float:
 	var reached := 0.0
 	for pair: Array in sorted:
 		reached += float(pair[1])
-		if reached >= 0.5 * total:
+		if reached >= share * total:
 			return float(pair[0])
 	return float(sorted[-1][0])
 

@@ -4,16 +4,18 @@ extends RefCounted
 ## A character's colours from a photo (the photo-to-character, no Python): the skin's tone, warmth and redness,
 ## the eyes' colour, the hair's pigments. The creator's own colours were set from real photos (the face survey on
 ## FFHQ: hair_colour()'s poles, EYE_TINTS, the skin's tone curve), so a photo is read back on the same scales:
-##   - the skin's tone by its Individual Typology Angle (ITA, from L* and b* of the cheeks), against the ITA of
-##     our skin's albedo along the tone (a camera exposes a mid grey about as its albedo: a gain of 1 fitted
-##     three photos whose tone was set by eye within 0.08);
+##   - the skin's tone by what a photo's exposure leaves alone, the cheeks against the white of the eye and against
+##     the lips (a light skin is as light as the white beside it and less red than its lips; a dark one neither), and
+##     where that leaves a doubt by the tone of the origins the player chose;
 ##   - its warmth by its hue, about the photos' usual hue (a photo's white balance moves it as much as warmth
 ##     does, so only a little);
 ##   - its redness by the cheeks' a* over the forehead's (the survey's measure);
 ##   - the eyes by the iris' colour against the white of the eye beside it (the lids shade both alike), matched to
-##     EYE_TINTS mostly by hue;
-##   - the hair by its colour (sheen and deepest shade dropped), whose pigments hair_colour() is searched for (a
-##     render saturates hair 1.27x its albedo, so a photo's chroma is divided by that first).
+##     EYE_TINTS mostly by hue; an iris too dark to show one is brown;
+##   - the hair by its colour (sheen and deepest shade dropped; on short hair, where the segmenter's "hair" is as
+##     much scalp and background, its darker pixels alone), whose pigments hair_colour() is searched for (a render
+##     saturates hair 1.27x its albedo, so a photo's chroma is divided by that first): red only at a red hue, grey
+##     only where the colour is gone.
 ## Freckles are not read: on photos they come out smoothed away or mistaken for stubble (the survey's spot
 ## count put a freckled face at the 16th percentile, a stubbled one at the 71st). The photos never leave memory.
 
@@ -24,6 +26,9 @@ const EYES: Array = [
 ]
 const CHEEKS: Array[int] = [205, 425]
 const FOREHEAD: int = 151
+## The lips' outer and inner outlines.
+const LIPS_OUTER: Array[int] = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185]
+const LIPS_INNER: Array[int] = [78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191]
 ## Patches' radius, over the distance between the irises.
 const PATCH: float = 0.22
 ## The segmenter's classes (FaceDetectNative).
@@ -34,6 +39,21 @@ const CLASS_FACE_SKIN: int = 3
 const SKIN_LIGHT := Vector3(0.578, 0.27, 0.198)
 const SKIN_DARK := Vector3(0.061, 0.021, 0.012)
 const TONE_CURVE: float = 0.6
+## How dark a photo's skin is, told by what its exposure leaves alone: the odds of a dark skin (DARK_TONE) against a
+## light one (LIGHT_TONE) are e to the power of x + y * the log of the cheeks' luminance over the white of the eye's +
+## z * the lips' a* (Lab) less the cheeks'. Fitted on 88 FFHQ photos whose tone was set by eye against renders of our
+## tones (2026-12-13): the lightness of the cheeks alone (their ITA against our albedo's) is the camera's exposure as
+## much as the skin, and 16 of 31 African-origin faces came out light, 13 of 153 others dark (2 and 8 with this and the
+## origin chosen, the tones' error 0.28 -> 0.10; 12 and 8 over a new character's origin, 0.19).
+const DARK_SKIN := Vector3(1.447, -2.04, -0.442)
+const LIGHT_TONE: float = 0.2
+const DARK_TONE: float = 0.72
+## The skin tone from which the eyes are brown whatever the iris shows (none of 31 dark-skinned photos' were not, and
+## 7 of them still read blue: 150 -> 156 of 173 eyes told right), and the hair as dark as DARK_SKIN_HAIR at least
+## (its eumelanin; its pheomelanin at most .y): a short cut's colour is half the scalp's, and black cropped hair read
+## light brown (eumelanin 0.42 and 0.55 on two of them). As random() draws them.
+const DARK_SKIN_TONE: float = 0.6
+const DARK_SKIN_HAIR := Vector2(0.9, 0.15)
 ## A photo's skin hue (Lab, degrees) at warmth 0.5, and warmth per degree: photos of four people gave 50-55.
 const WARMTH_HUE: float = 50.0
 const WARMTH_PER_DEGREE: float = 0.04
@@ -60,15 +80,50 @@ const EYE_FAMILY_MEANS: Array[Vector3] = [Vector3(-2.54468, 0.53074, 0.32804), V
 		Vector3(-1.82505, -0.04414, 0.08945)]
 const EYE_FAMILY_SPREAD := Basis(Vector3(3.99344, 2.44947, -2.22383), Vector3(2.44947, 12.95833, -8.91843),
 		Vector3(-2.22383, -8.91843, 12.23052))
+## An iris this dark (linear luminance) is brown whatever its hue, a near-black's being the noise's: in shaded
+## sockets, 18 of 31 African-origin faces came out blue-eyed, their irises at 0.002 to 0.009 where the darkest blue
+## ones of 59 are at 0.010.
+const DARK_IRIS: float = 0.01
+## The most the white of an eye may be redder than blue (the log of its red over its blue) for its cast to be taken
+## off the iris: past it it is no white (a yellowed or veined one, the lid's shade on it), and taking all of it off
+## turned brown eyes blue. With DARK_IRIS: 150 of 173 FFHQ eyes labelled by eye (2026-12-13) told right, from 131
+## (brown 84 of 93 from 69, hazel 15 of 21 from 11, blue 51 of 59 as before).
+const WHITE_CAST: float = 0.8
 ## A render's saturation of hair against its albedo (hair_colour()).
 const HAIR_SATURATION: float = 1.27
-## Years from which a photo's pale hair may be grey rather than blond.
-const GREY_FROM_YEARS: float = 35.0
+## Years from which a photo's colourless hair may be grey, and from which it may be all grey: a dark head's sheen has
+## no colour either, and read as a fifth of grey hair at 36. A head all white at 50 is, and must stay so.
+const GREY_YEARS := Vector2(35.0, 50.0)
+## Grey hair has lost its colour: it may be all grey under the first chroma (Lab, as measured), not at all past the
+## second. Told by the age alone, blond women past 35 came out grey (their hair's chroma: 22 to 34; grey heads': 1 to
+## 12), 40 of 111 photos of that age read grey past 0.3 where about 22 are.
+const GREY_CHROMA := Vector2(10.0, 16.0)
+## Red hair is told by its hue (Lab, degrees): it may be all red under the first, and from the second no more than
+## GOLDEN_RED, what makes our pale blond a golden one (with none, golden heads came out ash white). Golden blond (hue
+## 65 to 85, more vivid than our blond) was matched with red for its chroma alone: 34 of 184 photos read pheomelanin
+## past 0.5, where 3 people are red-haired. Under RED_MIN_CHROMA a hue tells nothing (black, grey).
+const RED_HUE := Vector2(59.0, 72.0)
+const GOLDEN_RED: float = 0.3
+const RED_MIN_CHROMA: float = 8.0
+## The hair's amount (PhotoHair's: its pixels over the half face height squared) under which the segmenter's "hair"
+## is as much scalp and background as hair (a short cut, a receding head), and from which it is hair alone.
+const THIN_AMOUNT := Vector2(1.0, 2.5)
+## The quantiles of luminance the hair's colour is the mean of: thick hair's (sheen and deepest shade out, as the
+## creator's colours were measured), and thin hair's -- its darker third, the scalp between the hairs and the
+## background around them being lighter (short black hair read brown or blond: eumelanin 0.73 where the same
+## people's long hair read 0.86; 0.89 with this band).
+const HAIR_BAND := Vector2(0.1, 0.8)
+const HAIR_BAND_THIN := Vector2(0.05, 0.35)
+## On thin hair, red needs a chroma no skin showing through gives: none under the first, any past the second.
+const THIN_RED_CHROMA := Vector2(20.0, 30.0)
+## The forehead's top and the chin, on the face's outline (the half face height, PhotoHair's unit).
+const FACE_TOP: int = 10
+const CHIN: int = 152
 
 
 ## The colours measured on a photo ([param image], FaceDetectNative.Detect's [param detection], with its mask):
-## { "skin", "forehead", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough hair) }, {} without a
-## face.
+## { "skin", "forehead", "lips", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough hair), "hair_thin": how
+## much of the hair's mask is scalp and background (0 thick hair .. 1 a short cut) }, {} without a face.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	if not detection.get("found", false):
 		return {}
@@ -89,21 +144,29 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 		skin.append_array(_patch(img, mask, _xy(points[c]), PATCH * iod, CLASS_FACE_SKIN))
 	out["skin"] = _band_mean(skin, 0.25, 0.75)
 	out["forehead"] = _band_mean(_patch(img, mask, _xy(points[FOREHEAD]), PATCH * iod, CLASS_FACE_SKIN), 0.25, 0.75)
+	out["lips"] = _band_mean(_lips(img, points), 0.25, 0.75)
 	if mask != null:
 		var hair: Array[Vector3] = _class_pixels(img, mask, CLASS_HAIR)
 		if hair.size() > 50:
-			out["hair"] = _band_mean(hair, 0.1, 0.8)  # the sheen and the deepest shade out (hair_measure.py)
+			# _class_pixels reads every other pixel each way: a quarter of the hair's.
+			var unit: float = 0.5 * _xy(points[FACE_TOP]).distance_to(_xy(points[CHIN]))
+			var amount: float = 4.0 * hair.size() / maxf(unit * unit, 1.0)
+			var thin: float = 1.0 - clampf((amount - THIN_AMOUNT.x) / (THIN_AMOUNT.y - THIN_AMOUNT.x), 0.0, 1.0)
+			var band: Vector2 = HAIR_BAND.lerp(HAIR_BAND_THIN, thin)
+			out["hair"] = _band_mean(hair, band.x, band.y)
+			out["hair_thin"] = thin
 	return out
 
 
-## The settings the measures of a photo give ([param years]: the player's age, for grey hair): { "skin_tone",
+## The settings the measures of a photo give ([param years]: the player's age, for grey hair; [param origin_tone]: the
+## skin tone of the origins they chose, CharacterAppearance.origin_tone(), or -1 for the photo alone): { "skin_tone",
 ## "skin_warmth", "redness", "eye_colour", "hair_eumelanin", "hair_pheomelanin", "hair_grey" }, those it can tell.
-static func estimate(measures: Dictionary, years: float = 30.0) -> Dictionary:
+static func estimate(measures: Dictionary, years: float = 30.0, origin_tone: float = -1.0) -> Dictionary:
 	var out: Dictionary = {}
 	var skin: Vector3 = measures.get("skin", Vector3.ZERO)
 	if skin != Vector3.ZERO:
 		var lab: Vector3 = lab_of(skin)
-		out["skin_tone"] = tone_for_ita(ita(lab))
+		out["skin_tone"] = skin_tone_for(measures, origin_tone)
 		var hue: float = rad_to_deg(atan2(lab.z, lab.y))
 		out["skin_warmth"] = clampf(0.5 + (hue - WARMTH_HUE) * WARMTH_PER_DEGREE, 0.3, 0.7)
 		var forehead: Vector3 = measures.get("forehead", Vector3.ZERO)
@@ -113,11 +176,39 @@ static func estimate(measures: Dictionary, years: float = 30.0) -> Dictionary:
 	var iris: Vector3 = measures.get("iris", Vector3.ZERO)
 	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
 	if iris != Vector3.ZERO and sclera != Vector3.ZERO:
+		var family: int = 0 if float(out.get("skin_tone", 0.0)) >= DARK_SKIN_TONE else eye_family(iris, sclera)
 		out["eye_colour"] = eye_colour_for(Vector3(iris.x / maxf(sclera.x, 1e-4), iris.y / maxf(sclera.y, 1e-4),
-				iris.z / maxf(sclera.z, 1e-4)), EYE_FAMILIES[eye_family(iris, sclera)])
+				iris.z / maxf(sclera.z, 1e-4)), EYE_FAMILIES[family])
 	if measures.has("hair"):
-		out.merge(hair_pigments(measures["hair"], years >= GREY_FROM_YEARS))
+		var may_grey: float = clampf((years - GREY_YEARS.x) / (GREY_YEARS.y - GREY_YEARS.x), 0.0, 1.0)
+		out.merge(hair_pigments(measures["hair"], may_grey, float(measures.get("hair_thin", 0.0))))
+		if float(out.get("skin_tone", 0.0)) >= DARK_SKIN_TONE:
+			out["hair_eumelanin"] = maxf(float(out["hair_eumelanin"]), DARK_SKIN_HAIR.x)
+			out["hair_pheomelanin"] = minf(float(out["hair_pheomelanin"]), DARK_SKIN_HAIR.y)
 	return out
+
+
+## The skin tone a photo's [param measures] (measure()'s) show: between LIGHT_TONE and DARK_TONE by dark_skin(), and
+## from [param origin_tone] (the chosen origins', if not negative) only as far as the photo is sure -- a photo that
+## tells neither a light skin nor a dark one leaves the origins'. Without the white of the eyes or the lips, the
+## origins' tone, or the cheeks' lightness as it is (tone_for_ita).
+static func skin_tone_for(measures: Dictionary, origin_tone: float = -1.0) -> float:
+	var skin: Vector3 = measures.get("skin", Vector3.ZERO)
+	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
+	var lips: Vector3 = measures.get("lips", Vector3.ZERO)
+	if sclera == Vector3.ZERO or lips == Vector3.ZERO:
+		return origin_tone if origin_tone >= 0.0 else tone_for_ita(ita(lab_of(skin)))
+	var dark: float = dark_skin(skin, sclera, lips)
+	var seen: float = lerpf(LIGHT_TONE, DARK_TONE, dark)
+	return seen if origin_tone < 0.0 else lerpf(origin_tone, seen, absf(2.0 * dark - 1.0))
+
+
+## How likely a dark skin is (0 a light one .. 1 a dark one), from the cheeks', the white of the eyes' and the lips'
+## colours (linear): DARK_SKIN.
+static func dark_skin(skin: Vector3, sclera: Vector3, lips: Vector3) -> float:
+	var over_white: float = log(maxf(luminance(skin), 1e-4) / maxf(luminance(sclera), 1e-4))
+	var lips_red: float = lab_of(lips).y - lab_of(skin).y
+	return 1.0 / (1.0 + exp(-(DARK_SKIN.x + DARK_SKIN.y * over_white + DARK_SKIN.z * lips_red)))
 
 
 ## The skin tone whose albedo has this ITA (degrees), the light end for any fairer skin.
@@ -144,10 +235,14 @@ static func ita(lab: Vector3) -> float:
 
 
 ## The family of an iris ([param iris] and the [param sclera] beside it, linear): brown, hazel/green or blue/grey
-## (EYE_FAMILIES' index), the nearest by the linear discriminant of EYE_FAMILY_MEANS.
+## (EYE_FAMILIES' index), the nearest by the linear discriminant of EYE_FAMILY_MEANS; brown for an iris too dark to
+## have a hue (DARK_IRIS).
 static func eye_family(iris: Vector3, sclera: Vector3) -> int:
+	if luminance(iris) < DARK_IRIS:
+		return 0
 	var ratio := Vector3(iris.x / maxf(sclera.x, 1e-4), iris.y / maxf(sclera.y, 1e-4), iris.z / maxf(sclera.z, 1e-4))
-	var v := Vector3(log(maxf((ratio.x + ratio.y + ratio.z) / 3.0, 1e-4)), log(maxf(ratio.x, 1e-4) / maxf(ratio.z, 1e-4)),
+	var cast: float = minf(log(maxf(sclera.x, 1e-4) / maxf(sclera.z, 1e-4)), WHITE_CAST)
+	var v := Vector3(log(maxf((ratio.x + ratio.y + ratio.z) / 3.0, 1e-4)), log(maxf(iris.x, 1e-4) / maxf(iris.z, 1e-4)) - cast,
 			log(maxf(iris.y, 1e-4) / maxf(iris.z, 1e-4)))
 	var best := 0
 	var best_d: float = INF
@@ -180,22 +275,28 @@ static func eye_colour_for(ratio: Vector3, among: Array = []) -> int:
 
 
 ## The pigments whose hair_colour() is nearest a photo's hair colour (linear), in Lab, its chroma brought back to an
-## albedo's: { "hair_eumelanin", "hair_pheomelanin", "hair_grey" } (grey only when [param may_grey]).
-static func hair_pigments(colour: Vector3, may_grey: bool = false) -> Dictionary:
+## albedo's: { "hair_eumelanin", "hair_pheomelanin", "hair_grey" }. Grey at most [param may_grey] (0 on a young head ..
+## 1 on an old one), and only where the colour is gone (GREY_CHROMA); red only at a red hue (RED_HUE) and, on
+## [param thin] hair (measure()'s "hair_thin"), at a chroma the scalp showing through does not give (THIN_RED_CHROMA).
+static func hair_pigments(colour: Vector3, may_grey: float = 0.0, thin: float = 0.0) -> Dictionary:
 	var want: Vector3 = lab_of(colour)
+	var chroma: float = Vector2(want.y, want.z).length()
+	var hue: float = rad_to_deg(atan2(want.z, want.y))
+	var max_grey: float = may_grey * clampf((GREY_CHROMA.y - chroma) / (GREY_CHROMA.y - GREY_CHROMA.x), 0.0, 1.0)
+	var max_red := 0.0
+	if chroma > RED_MIN_CHROMA:
+		max_red = maxf(GOLDEN_RED, clampf((RED_HUE.y - hue) / (RED_HUE.y - RED_HUE.x), 0.0, 1.0))
+	max_red *= lerpf(1.0, clampf((chroma - THIN_RED_CHROMA.x) / (THIN_RED_CHROMA.y - THIN_RED_CHROMA.x), 0.0, 1.0), thin)
 	want = Vector3(want.x, want.y / HAIR_SATURATION, want.z / HAIR_SATURATION)
 	var a := CharacterAppearance.new()
-	var best := Vector3(0.5, 0.5, 0.5 if may_grey else 0.0)  # the first pass spans the whole cube
+	var best := Vector3(0.5, 0.5, 0.5)  # the first pass spans the whole cube
 	var best_d: float = INF
 	for step in [0.1, 0.025]:
 		var centre: Vector3 = best
 		var span: float = 0.5 if step == 0.1 else 0.1
-		var greys: Array[float] = [0.0]
-		if may_grey:
-			greys = _range(centre.z, span, step)
-		for eu in _range(centre.x, span, step):
-			for ph in _range(centre.y, span, step):
-				for gr in greys:
+		for eu in _range(centre.x, span, step, 1.0):
+			for ph in _range(centre.y, span, step, max_red):
+				for gr in _range(centre.z, span, step, max_grey):
 					a.hair_eumelanin = eu
 					a.hair_pheomelanin = ph
 					a.hair_grey = gr
@@ -253,6 +354,28 @@ static func _eye(img: Image, points: PackedVector3Array, eye: Array, sclera: Arr
 				iris.append(_linear_rgb(img, x, y))
 
 
+## The lips' pixels, every other one each way: inside their outer outline, outside the inner one (an open mouth's
+## teeth and shade).
+static func _lips(img: Image, points: PackedVector3Array) -> Array[Vector3]:
+	var outer := PackedVector2Array()
+	for i in LIPS_OUTER:
+		outer.append(_xy(points[i]))
+	var inner := PackedVector2Array()
+	for i in LIPS_INNER:
+		inner.append(_xy(points[i]))
+	var box := Rect2(outer[0], Vector2.ZERO)
+	for p in outer:
+		box = box.expand(p)
+	var area := Rect2i(box).intersection(Rect2i(Vector2i.ZERO, img.get_size()))
+	var out: Array[Vector3] = []
+	for y in range(area.position.y, area.end.y, 2):
+		for x in range(area.position.x, area.end.x, 2):
+			var p := Vector2(x + 0.5, y + 0.5)
+			if Geometry2D.is_point_in_polygon(p, outer) and not Geometry2D.is_point_in_polygon(p, inner):
+				out.append(_linear_rgb(img, x, y))
+	return out
+
+
 ## A disc's pixels of class [param cls] (all when there is no mask).
 static func _patch(img: Image, mask: Image, centre: Vector2, radius: float, cls: int) -> Array[Vector3]:
 	var out: Array[Vector3] = []
@@ -285,7 +408,7 @@ static func _band_mean(colours: Array[Vector3], low: float, high: float) -> Vect
 	if colours.is_empty():
 		return Vector3.ZERO
 	var sorted: Array[Vector3] = colours.duplicate()
-	sorted.sort_custom(func(a: Vector3, b: Vector3) -> bool: return _luma(a) < _luma(b))
+	sorted.sort_custom(func(a: Vector3, b: Vector3) -> bool: return luminance(a) < luminance(b))
 	var from: int = int(low * sorted.size())
 	var to: int = clampi(int(high * sorted.size()), from + 1, sorted.size())
 	var sum := Vector3.ZERO
@@ -294,7 +417,8 @@ static func _band_mean(colours: Array[Vector3], low: float, high: float) -> Vect
 	return sum / float(to - from)
 
 
-static func _luma(c: Vector3) -> float:
+## The luminance of a linear RGB colour.
+static func luminance(c: Vector3) -> float:
 	return 0.2126 * c.x + 0.7152 * c.y + 0.0722 * c.z
 
 
@@ -312,10 +436,14 @@ static func _split(l: Vector3) -> Array:
 	return [mean, l - Vector3(mean, mean, mean)]
 
 
-static func _range(centre: float, span: float, step: float) -> Array[float]:
+## The values tried around [param centre], [param step] apart within [param span] of it, none past [param top] (which is
+## tried too: the most a pigment may be).
+static func _range(centre: float, span: float, step: float, top: float = 1.0) -> Array[float]:
 	var out: Array[float] = []
-	var v: float = maxf(centre - span, 0.0)
-	while v <= minf(centre + span, 1.0) + 1e-6:
+	var v: float = maxf(minf(centre, top) - span, 0.0)
+	while v <= minf(centre + span, top) + 1e-6:
 		out.append(v)
 		v += step
+	if out.is_empty() or out[-1] < top - 1e-6 and centre + span >= top:
+		out.append(top)
 	return out
