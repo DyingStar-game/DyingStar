@@ -41,15 +41,18 @@ uniform vec4 lip_box = vec4(0.0);
 // ~0.3, 1): how much of the painted blush a redness of 0 takes off, and how fast redness adds.
 const float FACE_BLUSH_PAINTED = 1.25;
 const float FACE_REDNESS_GAIN = 1.6;
-// What the lips' colour is multiplied by: FFHQ's unmade lips are 12 L darker than the cheek and redder (a +8..10,
-// b -4); the painted ones were 1-4 L darker, a +3..4.
-uniform vec3 lip_tint : source_color = vec3(0.72, 0.55, 0.6);
+// What the lips' colour is multiplied by: FFHQ's unmade lips are 12 to 15 L darker than the cheek, redder and pinker
+// (a +7..11, b -4); the painted ones were 1-4 L darker, a +3..4. Measured as the photo reader measures them
+// (PhotoAppearance.measure), under the creator's light, on 10 women under 40 remade from their photo: 18 L darker,
+// a +12.6, b -3.8, where the former (0.72, 0.55, 0.6) gave a dark brown red (22 L darker, a +8, b -2.5).
+uniform vec3 lip_tint : source_color = vec3(0.906, 0.68, 0.854);
 // Where the painted skin is read as the skin beside the lips (a cheek, in the face's UV): the painted lips' colour
 // over it is what makes them lips, taken off where they are to show less.
 uniform vec2 lip_skin_uv = vec2(0.3, 0.52);
 // How much of their colour the lips of a man keep, and those of an old face (skin_look.w, .z), 0..1: a man's lips
 // are nearer his skin's colour than the painted ones, which read as lipstick on him, and lips pale with age.
-uniform float lip_male : hint_range(0.0, 1.0) = 0.45;
+// At 0.6 a man's are 12 L darker than his cheek and a +8.4 (FFHQ's men: 15 L, a +8); at 0.45, a +5.6.
+uniform float lip_male : hint_range(0.0, 1.0) = 0.6;
 uniform float lip_old : hint_range(0.0, 1.0) = 0.6;
 // The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
 uniform float lip_crease_scale = 380.0;
