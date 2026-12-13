@@ -25,6 +25,9 @@ var size: int = 0
 var draw_cap: int = 0
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
 var revision: int = 0
+## Length of the village's day (s): the planet's (PoiVillages.crowd_day_length_s). Not on the wire: each machine reads its
+## own planet, which is the same one. Set by whoever holds the snapshot before asking for plans.
+var day_s: float = CrowdPlan.DAY_LENGTH_S
 
 
 ## A snapshot from the simulator's answer ([param facts]: the village population facts), or null when it is not one:
@@ -110,7 +113,7 @@ func village_seed() -> int:
 func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	if citizen < 0 or citizen >= size:
 		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
-	return CrowdPlan.plan(village_seed(), citizen, hour, places, routes)
+	return CrowdPlan.plan(village_seed(), citizen, hour, places, routes, day_s)
 
 
 ## Whether [param other] is the very same crowd (same village, seed, size and step).

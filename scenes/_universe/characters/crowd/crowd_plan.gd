@@ -18,8 +18,10 @@ const KIND_HOME := "home"
 const KIND_WORK := "work"
 const KIND_LEISURE := "leisure"
 
-## Length of a day of the crowd's life (s). The hour of the day is the shared reference clock over this: every machine,
-## the server that places the bodies and the clients that draw the citizens, reads the same hour.
+## Length of a day of the crowd's life (s) when nothing says otherwise (tests, a village on no spinning planet). In the game
+## it is the planet's day (PoiVillages.crowd_day_length_s: the rotation the sky and the NPC clock follow), so the crowd and
+## the NPCs are at the same hour. The hour of the day is the shared reference clock over it: every machine, the server that
+## places the bodies and the clients that draw the citizens, reads the same hour.
 const DAY_LENGTH_S := 1440.0
 
 ## Hours of the day (0..24) of a citizen's day, before each one's own offset: they wake, set off for work as soon as they
@@ -36,11 +38,11 @@ const SCATTER_M := 6.0
 ## the middle of the street.
 const STAND_M := 3.0
 const WALK_M := 1.2
-## Leaving the room in the morning and going back to it in the evening take this long (hours of the crowd's day: about
-## six seconds of a 24-minute day). A home with no room listed has no such step.
-const DOOR_HOURS := 0.1
-## A citizen waits this long (hours) at their door before setting off: a few seconds, not a gathering.
-const DEPART_DELAY_HOURS := 0.05
+## Leaving the room in the morning and going back to it in the evening take this long (s, whatever the length of the day).
+## A home with no room listed has no such step.
+const DOOR_S := 6.0
+## A citizen waits this long (s) at their door before setting off: a few seconds, not a gathering.
+const DEPART_DELAY_S := 3.0
 ## A citizen lingers within this of their own door (m), at home.
 const DOORSTEP_M := 0.9
 ## At work, this share of the citizens is outdoors (a yard, a loading bay, the street in front); the others are inside
@@ -49,15 +51,20 @@ const OUTSIDE_SHARE := 0.25
 ## Those outdoors are spread this wide around their workplace (m), not stacked at its door.
 const WORK_SPREAD_M := 9.0
 ## How fast a citizen walks (m/s): a trip takes as long as its length asks, whatever the hour it is (a long way is not a
-## run, a short one is not a crawl), within these bounds (hours of the crowd's day).
+## run, a short one is not a crawl), within these bounds (s).
 const WALK_SPEED_M_S := 1.4
-const MIN_WALK_HOURS := 0.05
-const MAX_WALK_HOURS := 1.5
+const MIN_WALK_S := 3.0
+const MAX_WALK_S := 90.0
 
 
 ## The hour of the crowd's day (0..24) at [param reference_time] (Globals.reference_time(), seconds).
-static func hour_at(reference_time: float) -> float:
-	return fposmod(reference_time / DAY_LENGTH_S, 1.0) * 24.0
+static func hour_at(reference_time: float, day_s: float = DAY_LENGTH_S) -> float:
+	return fposmod(reference_time / day_s, 1.0) * 24.0
+
+
+## Seconds of one hour of a crowd's day of [param day_s] seconds.
+static func hour_s(day_s: float = DAY_LENGTH_S) -> float:
+	return day_s / 24.0
 
 
 ## 32-bit mix of two integers (SplitMix-style): the one source of "randomness" of the plan.
@@ -100,9 +107,10 @@ static func place_of(village_seed: int, citizen: int, kind: String, places: Arra
 
 ## How long (hours of the crowd's day) the walk from [param a] to [param b] takes at WALK_SPEED_M_S, along the streets of
 ## [param routes] when there are some: its length over the pace, within the bounds above. Pure.
-static func leg_hours(from: int, a: Vector3, to: int, b: Vector3, routes: CrowdRoutes = null) -> float:
+static func leg_hours(from: int, a: Vector3, to: int, b: Vector3, routes: CrowdRoutes = null, day_s: float = DAY_LENGTH_S) -> float:
 	var length := routes.route_length(from, a, to, b) if routes != null and routes.has_roads() else a.distance_to(b)
-	return clampf(length / (WALK_SPEED_M_S * DAY_LENGTH_S / 24.0), MIN_WALK_HOURS, MAX_WALK_HOURS)
+	var seconds := clampf(length / WALK_SPEED_M_S, MIN_WALK_S, MAX_WALK_S)
+	return seconds / hour_s(day_s)
 
 
 ## The plan of one citizen at `hour` (0..24, the village's local hour): `{ "activity": Activity, "pos": Vector3,
@@ -112,7 +120,8 @@ static func leg_hours(from: int, a: Vector3, to: int, b: Vector3, routes: CrowdR
 ## their own: they sleep in it, come out of its door in the morning, live at their doorstep, and go back in at night.
 ## A trip lasts as long as its length asks (leg_hours), so a citizen walks at one pace, and every change of movement
 ## starts where the last one ended.
-static func plan(village_seed: int, citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
+static func plan(village_seed: int, citizen: int, hour: float, places: Array, routes: CrowdRoutes = null,
+		day_s: float = DAY_LENGTH_S) -> Dictionary:
 	var home := place_of(village_seed, citizen, KIND_HOME, places, 1)
 	var work := place_of(village_seed, citizen, KIND_WORK, places, 2)
 	var leisure := place_of(village_seed, citizen, KIND_LEISURE, places, 3)
@@ -151,12 +160,12 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array, ro
 	var wake := WAKE_HOUR + shift
 	var end := WORK_END_HOUR + shift
 	var sleep := SLEEP_HOUR + shift
-	var door_h := DOOR_HOURS if has_room else 0.0
+	var door_h := DOOR_S / hour_s(day_s) if has_room else 0.0
 	var home_at := sleep - door_h
-	var to_work := leg_hours(home, door, work, work_at, routes)
-	var to_leisure := leg_hours(work, work_at, leisure, leisure_pos, routes)
-	var to_home := leg_hours(leisure, leisure_pos, home, door, routes)
-	var leave := wake + door_h + DEPART_DELAY_HOURS
+	var to_work := leg_hours(home, door, work, work_at, routes, day_s)
+	var to_leisure := leg_hours(work, work_at, leisure, leisure_pos, routes, day_s)
+	var to_home := leg_hours(leisure, leisure_pos, home, door, routes, day_s)
+	var leave := wake + door_h + DEPART_DELAY_S / hour_s(day_s)
 	if h < wake:
 		return _asleep(home, places, room)
 	if h < wake + door_h:
@@ -172,7 +181,7 @@ static func plan(village_seed: int, citizen: int, hour: float, places: Array, ro
 	if h < end + to_leisure:
 		return _walk(work, leisure, (h - end) / to_leisure, work_at, leisure_pos, work_spot, walk, routes)
 	if h < home_at - to_home:
-		return _stroll(village_seed, citizen, places, leisure, end + to_leisure, h, home_at - to_home, walk, routes)
+		return _stroll(village_seed, citizen, places, leisure, end + to_leisure, h, home_at - to_home, walk, routes, day_s)
 	if h < home_at:
 		return _walk(leisure, home, (h - (home_at - to_home)) / to_home, leisure_pos, door, walk, doorstep, routes)
 	if h < sleep:
@@ -209,7 +218,7 @@ static func _inside(activity: int, place: int, base: Vector3) -> Dictionary:
 ## route and the pace make the period, rounded so that the citizen is back at the start when the evening ends and sets
 ## off home from it). Each walks on their own, so the village's evening is spread along its streets, not gathered.
 static func _stroll(village_seed: int, citizen: int, places: Array, leisure: int, from_h: float, h: float, to_h: float,
-		walk: Vector3, routes: CrowdRoutes) -> Dictionary:
+		walk: Vector3, routes: CrowdRoutes, day_s: float = DAY_LENGTH_S) -> Dictionary:
 	var to := int(unit(village_seed, citizen, 10) * places.size()) % places.size()
 	if to == leisure:
 		to = (to + 1) % places.size()
@@ -219,7 +228,7 @@ static func _stroll(village_seed: int, citizen: int, places: Array, leisure: int
 	if window <= 0.02:
 		return _stand(Activity.LEISURE, leisure, places[leisure]["pos"], walk, routes, true)
 	var length := routes.route_length(leisure, a, to, b) if routes != null and routes.has_roads() else a.distance_to(b)
-	var per_hour := WALK_SPEED_M_S * DAY_LENGTH_S / 24.0
+	var per_hour := WALK_SPEED_M_S * hour_s(day_s)
 	var loops := maxi(1, roundi(window / maxf(2.0 * length / per_hour, 0.05)))
 	var x := (h - from_h) / (window / loops)
 	var out := _walk(leisure, to, 1.0 - absf(2.0 * fposmod(x, 1.0) - 1.0), a, b, walk, walk, routes)

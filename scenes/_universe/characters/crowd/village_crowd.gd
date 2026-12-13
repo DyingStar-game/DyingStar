@@ -92,6 +92,9 @@ func _ready() -> void:
 func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = null, village_name: String = "",
 		radius_m: float = 0.0) -> void:
 	_snapshot = snapshot
+	var village := get_parent()
+	if village != null and village.has_method(&"crowd_day_length_s"):
+		_snapshot.day_s = float(village.call(&"crowd_day_length_s"))
 	_places = places
 	_routes = routes
 	var budget := snapshot.drawn()
@@ -157,7 +160,7 @@ func _process(delta: float) -> void:
 
 ## The hour of the village's day (0..24) at the shared reference time.
 func hour_now() -> float:
-	return CrowdPlan.hour_at(Globals.reference_time())
+	return CrowdPlan.hour_at(Globals.reference_time(), _snapshot.day_s if _snapshot != null else CrowdPlan.DAY_LENGTH_S)
 
 
 ## The positions, in this village's frame, of the players (and characters) close enough to be walked into.

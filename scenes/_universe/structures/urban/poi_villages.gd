@@ -586,13 +586,24 @@ func server_crowd_bodies_tick() -> void:
 	if snapshot == null or spawn_scene == "" or near.is_empty() or not is_inside_tree():
 		_release_crowd_bodies()
 		return
+	snapshot.day_s = crowd_day_length_s()
 	if _crowd_bodies == null:
 		_crowd_bodies = CrowdBodies.new()
 	var now := Time.get_ticks_msec() / 1000.0
 	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
 	_crowd_bodies_at = now
 	_crowd_bodies.step(get_world_3d().space, snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
-			global_transform, CrowdPlan.hour_at(Globals.reference_time()), near, dt)
+			global_transform, CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), near, dt)
+
+
+## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts
+## (`planetary_hour = (unix / 3600) mod rotation_h`), so the crowd and the NPCs are at the same hour. A planet that does not
+## spin (or no planet) gives the crowd's own short day. To watch a whole day while testing, shorten the planet's
+## `rotation_period_hours`.
+func crowd_day_length_s() -> float:
+	var planet := _planet()
+	var hours: float = float(planet.get("rotation_period_hours")) if planet != null else 0.0
+	return hours * 3600.0 if hours > 0.0 else CrowdPlan.DAY_LENGTH_S
 
 
 ## The world positions of the human players within reach of this village's crowd.

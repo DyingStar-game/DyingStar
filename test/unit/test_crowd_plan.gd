@@ -116,8 +116,8 @@ func test_a_trip_takes_as_long_as_its_length_asks() -> void:
 	var far := CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(120, 0, 0))
 	assert_gt(far, near)
 	assert_almost_eq(far / near, 6.0, 0.05, "six times the way, six times the time: the same pace")
-	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(5000, 0, 0)), CrowdPlan.MAX_WALK_HOURS, "bounded")
-	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3.ZERO), CrowdPlan.MIN_WALK_HOURS)
+	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3(5000, 0, 0)), CrowdPlan.MAX_WALK_S / CrowdPlan.hour_s(), "bounded")
+	assert_eq(CrowdPlan.leg_hours(0, Vector3.ZERO, 1, Vector3.ZERO), CrowdPlan.MIN_WALK_S / CrowdPlan.hour_s())
 
 
 const ROOMS_PLACES: Array = [
@@ -140,11 +140,11 @@ func test_a_citizen_with_a_room_sleeps_in_it_leaves_by_its_door_and_comes_back()
 				"asleep in one of the building's rooms, nowhere else")
 		# Just after the wake-up they are on the way out: between the room and its door.
 		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
-		var leaving := CrowdPlan.plan(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_HOURS * 0.5, ROOMS_PLACES)
+		var leaving := CrowdPlan.plan(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5, ROOMS_PLACES)
 		assert_eq(leaving["activity"], CrowdPlan.Activity.COMMUTING)
 		assert_gt((leaving["pos"] as Vector3).x, room.x, "out of the room, towards the door")
 		# And before the night they step back in.
-		var back := CrowdPlan.plan(s, citizen, CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.DOOR_HOURS * 0.5, ROOMS_PLACES)
+		var back := CrowdPlan.plan(s, citizen, CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5, ROOMS_PLACES)
 		assert_eq(back["activity"], CrowdPlan.Activity.COMMUTING)
 		found += 1
 	assert_eq(found, 40)
