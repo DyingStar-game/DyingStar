@@ -19,6 +19,10 @@ const SITES := [
 	["canyon/bed", "Canyon : milieu du lit"],
 	# "!landform": everywhere but on that landform (a biome's own rocks kept off the canyons that cross it).
 	["!canyon", "Hors des canyons"],
+	["massif", "Massif"],
+	["massif/foot", "Massif : pied des parois"],
+	["massif/slope", "Massif : pentes"],
+	["massif/crest", "Massif : arêtes et sommets"],
 ]
 
 ## The landforms that tell a point's zone, each a script with two static functions:
@@ -27,7 +31,8 @@ const SITES := [
 ##   zone(state: Variant, up: Vector3, altitude_m: float) -> String   the site at unit [param up] on the ground the
 ##       chunk draws there ([param altitude_m] over the planet's radius), "" when none.
 const PackCanyonSite := preload("res://scenes/planet/nova/sites/pack_canyon_site.gd")
-const PROVIDERS := [PackCanyonSite]
+const MassifSite := preload("res://scenes/planet/nova/sites/massif_site.gd")
+const PROVIDERS := [PackCanyonSite, MassifSite]
 
 ## The labels of SITES, in order (the Nova editor's list).
 static func labels() -> Array:
@@ -62,6 +67,18 @@ static func chunk_context(data: RefCounted, nside: int, ipix: int) -> Array:
 		if state != null:
 			out.append([provider, state])
 	return out
+
+
+## The rock an object of site [param here] stands on when that landform carries one (a massif's slopes and crests are
+## its fine mesh, high over the ground the chunk draws): Vector4(height over that ground (m), unit normal xyz), or
+## Vector4.ZERO to stand on the ground. Any thread.
+static func lift_at(context: Array, up: Vector3, here: String) -> Vector4:
+	if not (here == "massif/slope" or here == "massif/crest"):
+		return Vector4.ZERO
+	for entry: Array in context:
+		if entry[0] == MassifSite:
+			return MassifSite.surface(entry[1], up)
+	return Vector4.ZERO
 
 
 ## The site at unit [param up] and [param altitude_m] among the landforms of [param context] (chunk_context): the

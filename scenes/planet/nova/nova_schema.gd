@@ -7,7 +7,7 @@ class_name NovaSchema
 ## The dock builds its widgets from this table; the runtime reads defaults from it.
 
 ## Number of scatter layers each variant has (s1 … sN).
-const SCATTER_SLOTS := 8
+const SCATTER_SLOTS := 12
 
 ## Value kinds.
 const T_FLOAT := "float"
@@ -181,14 +181,18 @@ const SCATTER := [
 	["view_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance de vue (m)",
 		"Au-delà, la couche n'est ni posée ni dessinée. 0 = automatique (120 fois la taille de l'objet). "
 		+ "Une valeur courte permet une couche dense de petits débris autour du joueur."],
-	["site", T_ENUM, 0, 0, 4, "Où",
+	["site", T_ENUM, 0, 0, 8, "Où",
 		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
 		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
 		+ "cônes d'éboulis, talus, replats et bord du lit contre les parois (blocs tombés, sable) ; milieu du lit = "
 		+ "le fond loin des parois (galets, boue séchée). Réglée dans « Sol hors zone », une couche de relief "
 		+ "vaut pour tout le corps, quel que soit le biome traversé. Hors des canyons = la couche du biome n'est "
-		+ "pas posée dans les canyons qui le traversent (leurs propres couches y sont). Liste : nova_sites.gd.",
-		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons"]],
+		+ "pas posée dans les canyons qui le traversent (leurs propres couches y sont). Massif = sous un massif Dying "
+		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
+		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
+		+ "ses arêtes et sommets. Liste : nova_sites.gd.",
+		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons", "Massif",
+				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets"]],
 	["seed", T_INT, 0, 0, 999999, "Graine",
 		"Change la disposition sans changer la densité. Même graine = mêmes positions pour tous."],
 ]

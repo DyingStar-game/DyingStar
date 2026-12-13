@@ -34,6 +34,19 @@ const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
 ## A canyon layer's dressed model: tinted for the canyon's walls (CanyonLines.stack_rubble_color), not the ground
 ## it lies on (_tint_block leaves it as it is).
 const CANYON_TINT_META := &"nova_canyon_tint"
+## A massif layer's dressed model (sites "massif…"): made in the massif's rock colour (MASSIF_ROCK), each block then
+## takes only part of the ground's hue, as the massif's rock does (dm_roche.gdshader), and a hue of its own.
+const MASSIF_TINT_META := &"nova_massif_tint"
+## The massif's rock as its fine mesh draws it at mid-height (dm_roche.gdshader, linear).
+const MASSIF_ROCK := Color(0.30, 0.20, 0.13)
+## How much of the ground's hue a massif block takes (the rock's own share at its foot, dm_roche "part").
+const MASSIF_GROUND_SHARE := 0.65
+## How far a massif block's hue strays from its neighbours', per channel.
+const MASSIF_HUE_SPREAD := 0.12
+## The share of its length a piece on a massif's slope reaches into the rock, up the slope.
+const MASSIF_INTO_SLOPE := 0.35
+## How far (rad, in all) a massif piece's heading strays from straight up the slope.
+const MASSIF_YAW_SPREAD := 0.5
 ## load_mesh's meshes by path, in the game ([mesh or null]); guarded: the scatter's layers are read on a worker.
 static var _meshes_read: Dictionary = {}
 static var _meshes_mutex := Mutex.new()
@@ -282,6 +295,30 @@ static func _canyon_tint(m: Mesh, body: NovaBody, id: int) -> void:
 	m.set_meta(CANYON_TINT_META, true)
 
 
+static var _massif_rock: Material = null
+
+
+## The massif's rock (DmFineMeshNode.material in massif mode) for the untextured pieces laid on it; one for all.
+static func massif_rock_material() -> Material:
+	if _massif_rock == null:
+		var field: GDScript = load("res://scenes/planet/volcano/dm_fine_mesh.gd")
+		var m: ShaderMaterial = field.material(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, Color(0.45, 0.42, 0.40))
+		m.set_shader_parameter("massif", 1.0)
+		_massif_rock = m
+	return _massif_rock
+
+
+## Dressed mesh [param m] of a massif layer: its rock surfaces take the massif's rock colour (MASSIF_ROCK) at variant
+## [param id]'s ground gain; _tint_block then gives each block part of the ground's hue and a hue of its own.
+static func _massif_tint(m: Mesh, body: NovaBody, id: int) -> void:
+	var colour := tint_colour(MASSIF_ROCK, float(body.resolve(id, "ground/texture_gain")) * ROCK_ALBEDO_MULT)
+	for surface in m.get_surface_count():
+		var mat := m.surface_get_material(surface) as ShaderMaterial
+		if mat != null and mat.shader == ROCK_SHADER:
+			mat.set_shader_parameter("tint", colour)
+	m.set_meta(MASSIF_TINT_META, true)
+
+
 ## A material's colour for [param tint] × [param gain]. The ground's tint reaches its shader as a vertex
 ## colour, read as it is (no sRGB decoding); a material's colour is decoded. Encoded first, both end up with
 ## the same numbers — without this the rocks came out darker and redder than the ground they stand on.
@@ -523,6 +560,14 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 					# A canyon layer's rocks fell from its walls: they wear the walls' rubble colour.
 					if NovaSites.id_of(int(of.call("site"))).begins_with("canyon"):
 						_canyon_tint(m, body, id)
+					# A massif layer's rocks are the massif's: its rock colour, not the plain's.
+					elif NovaSites.id_of(int(of.call("site"))).begins_with("massif"):
+						_massif_tint(m, body, id)
+						# An untextured piece (the massif's buttresses and pillars, made by Dying Mountain) wears the
+						# massif's own rock (dm_roche.gdshader), not the plain's ground.
+						for surface in m.get_surface_count():
+							if m.surface_get_material(surface) == look:
+								m.surface_set_material(surface, massif_rock_material())
 				meshes.append(m)
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
 				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
@@ -874,8 +919,25 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var rad: float = r00 + tx * (r10 - r00) + ty * (r01 - r00) if tx + ty <= 1.0 \
 					else r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11)
 			var site := int(d.get("site", 0))
-			if site != 0 and not NovaSites.keeps(site, NovaSites.site_at(sites, up, rad - sites_radius)):
-				continue
+			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
+			var band := -1  # on a massif's rock: its height over the plain in 250 m steps (dm_roche's colour)
+			if site != 0:
+				var here := NovaSites.site_at(sites, up, rad - sites_radius)
+				if not NovaSites.keeps(site, here):
+					continue
+				# On a massif's slopes and crests the rock is its fine mesh, high over this ground: the object goes onto it.
+				var lift := NovaSites.lift_at(sites, up, here)
+				if lift.x > 0.0:
+					var ln := Vector3(lift.y, lift.z, lift.w)
+					if ln.dot(up) < d.cos_slope:
+						continue
+					rad += lift.x
+					n = ln
+					wide = false
+					uphill = -(ln - up * ln.dot(up))
+					if uphill.length_squared() > 1e-10:
+						uphill = uphill.normalized()
+					band = roundi(lift.x / 250.0)
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
 				var fit := footprint_fit(ground_at, up, ground_radius, float(d.reaches[mi]) * sc)
@@ -888,11 +950,18 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				rad += minf(float(fit.drop), 0.0)
 			var p := Vector3(float(up.x) * rad - float(center.x), float(up.y) * rad - float(center.y),
 					float(up.z) * rad - float(center.z))
+			# A piece on a massif's slope reaches into the mountain: a share of its length up the slope, so its high end
+			# grows out of the rock instead of standing on it (Hugo, 13/12).
+			if uphill != Vector3.ZERO:
+				p += uphill * (MASSIF_INTO_SLOPE * float(d.reaches[mi]) * sc)
 			var axis := up.slerp(n, d.align).normalized()
 			var mesh: Mesh = d.meshes[mi]
 			var wind_align := float(d.get("wind_align", 0.0))
 			var basis: Basis
-			if wind_align > 0.0:
+			if uphill != Vector3.ZERO:
+				# Its high end (+X, as Dying Mountain exports its pieces) up the mountain, within a few degrees.
+				basis = _basis_to_wind(axis, uphill, (cell_rows[at + 5] - 0.5) * MASSIF_YAW_SPREAD).scaled(Vector3.ONE * sc)
+			elif wind_align > 0.0:
 				basis = _basis_to_wind(axis, NovaWind.prevailing(up),
 						(cell_rows[at + 5] - 0.5) * TAU * (1.0 - wind_align)).scaled(Vector3.ONE * sc)
 			else:
@@ -900,6 +969,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var origin: Vector3 = p - axis * (float(d.sink) * float(d.heights[mi]) * sc)
 			@warning_ignore("integer_division")
 			var key := [mesh, cx * blocks / r + (cy * blocks / r) * blocks, float(d.view_limit), layer]
+			if band >= 0:
+				key.append(band)
 			var rows: PackedFloat32Array = out.get(key, PackedFloat32Array())
 			rows.append_array([basis.x.x, basis.y.x, basis.z.x, origin.x,
 					basis.x.y, basis.y.y, basis.z.y, origin.y,
@@ -1113,6 +1184,9 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 		COLLISION_DEBUG.on_block(mmi, rows)
 	if (key[0] as Mesh).has_meta(BASE_TINT_META):
 		mmi.ready.connect(_tint_block.bind(mmi, center), CONNECT_ONE_SHOT)
+	# On a massif's rock: the height its colour is drawn for (dm_roche: the rock's colour changes with it).
+	if key.size() > 4:
+		mmi.set_instance_shader_parameter("relief_instance", float(key[4]))
 	return mmi
 
 
@@ -1130,7 +1204,24 @@ static func _tint_block(mmi: MultiMeshInstance3D, center: Vector3) -> void:
 	if vertex == Color(0, 0, 0, 0):  # nothing sampled there (GroundLook.NO_SAMPLE)
 		return
 	var base: Color = mmi.multimesh.mesh.get_meta(BASE_TINT_META)
-	mmi.set_instance_shader_parameter("ground_ratio", ground_ratio(planet.planet_data.nova.biome_tint(vertex), base))
+	var ratio := ground_ratio(planet.planet_data.nova.biome_tint(vertex), base)
+	if mmi.multimesh.mesh.has_meta(MASSIF_TINT_META):
+		ratio = massif_ratio(ratio, center)
+		# The massif's own rock on its untextured pieces (dm_roche): the plain's colour and a hue of the block's own.
+		var g := planet.planet_data.nova.biome_tint(vertex)
+		var hue := massif_ratio(Vector3.ONE, center)
+		mmi.set_instance_shader_parameter("teinte_instance", Vector3(g.r * hue.x, g.g * hue.y, g.b * hue.z))
+	mmi.set_instance_shader_parameter("ground_ratio", ratio)
+
+
+## A massif block's tint: part of the ground's [param ratio] (MASSIF_GROUND_SHARE) and a hue of its own, from the
+## block's centre [param center] (the same on every machine).
+static func massif_ratio(ratio: Vector3, center: Vector3) -> Vector3:
+	var h := hash(Vector3i(roundi(center.x / 97.0), roundi(center.y / 97.0), roundi(center.z / 97.0)))
+	var spread := Vector3(float(h & 255), float((h >> 8) & 255), float((h >> 16) & 255)) / 255.0 * 2.0 - Vector3.ONE
+	var warm := float((h >> 24) & 127) / 127.0 * 2.0 - 1.0
+	return Vector3.ONE.lerp(ratio, MASSIF_GROUND_SHARE) * (Vector3.ONE + spread * (0.4 * MASSIF_HUE_SPREAD)
+			+ Vector3(1.0, 0.2, -0.8) * (warm * MASSIF_HUE_SPREAD))
 
 
 ## The tint that takes a material made for ground colour [param base] to ground colour [param here], per
