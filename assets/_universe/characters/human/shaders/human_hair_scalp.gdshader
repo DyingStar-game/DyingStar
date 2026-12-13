@@ -74,7 +74,8 @@ void fragment() {
 	// (Linear luminance: 0.003 black, 0.05 mid brown, 0.36 blond, 0.48 white.)
 	float fair = smoothstep(0.03, 0.3, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
 	ALPHA *= mix(mix(stubble_cover, fair_stubble_cover, fair), 1.0, COLOR.r);
-	vec3 base = mix(max(hair_colour.rgb, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	// The blackest hair's colour, as the strands' (human_hair_strands).
+	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (grain - 0.5) * 2.0 * strand_variation;
 	ALBEDO = base * (1.0 - root_shadow);
 	AO = 1.0 - ambient_shade;

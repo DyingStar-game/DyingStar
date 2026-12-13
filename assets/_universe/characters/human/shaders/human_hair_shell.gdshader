@@ -86,7 +86,8 @@ void fragment() {
 	if (cap < 0.5 && (layer < 0.01 || height < layer)) {
 		discard;
 	}
-	vec3 base = mix(max(hair_colour.rgb, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	// The blackest hair's colour, as the strands' (human_hair_strands).
+	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (hair.g - 0.5) * 2.0 * strand_variation;
 	// Light reaches the skin between sparse hairs: the root shadow comes in with the density.
 	ALBEDO = base * mix(1.0 - root_shadow * sparse, 1.0, layer);

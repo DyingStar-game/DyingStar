@@ -5,7 +5,7 @@ extends RefCounted
 ## the nose), its body and its tail, measured as the face survey measured FFHQ's (tools/character/face_survey/
 ## brow_measure.py), then matched to the catalogue's eyebrow style whose own renders measure the nearest
 ## (STYLE_MASS). Left at the base's, every face read from a photo wore the first style, the heaviest at the head:
-## heavier there than nine women in ten (FFHQ, 84 women: 0.109 at their 90th percentile, the style 0.110).
+## heavier there than nine women in ten (FFHQ, 84 women: 0.109 at their 90th percentile, the style as much).
 ##
 ## MediaPipe's brow landmarks only say where a brow is: the band is found again on the pixels. At each station the
 ## light is read down a line across the brow, from the forehead to the lid; the skin's light under the hairs is
@@ -36,16 +36,16 @@ const MIN_PUPILS_PX: float = 40.0
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.100, 0.071, 0.072), Vector3(0.070, 0.048, 0.053), Vector3(0.089, 0.074, 0.079),
-	Vector3(0.090, 0.089, 0.064), Vector3(0.067, 0.095, 0.064), Vector3(0.048, 0.046, 0.037),
-	Vector3(0.030, 0.026, 0.053), Vector3(0.078, 0.091, 0.066), Vector3(0.079, 0.021, 0.036),
-	Vector3(0.042, 0.052, 0.022), Vector3(0.052, 0.046, 0.042), Vector3(0.069, 0.075, 0.026),
+	Vector3(0.109, 0.077, 0.077), Vector3(0.077, 0.052, 0.055), Vector3(0.097, 0.079, 0.085),
+	Vector3(0.096, 0.094, 0.069), Vector3(0.072, 0.102, 0.070), Vector3(0.051, 0.051, 0.040),
+	Vector3(0.031, 0.028, 0.056), Vector3(0.085, 0.098, 0.070), Vector3(0.085, 0.023, 0.039),
+	Vector3(0.046, 0.055, 0.025), Vector3(0.056, 0.051, 0.046), Vector3(0.075, 0.080, 0.029),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.117, 0.082, 0.081), Vector3(0.090, 0.060, 0.066), Vector3(0.107, 0.084, 0.091),
-	Vector3(0.108, 0.098, 0.077), Vector3(0.082, 0.105, 0.077), Vector3(0.064, 0.059, 0.047),
-	Vector3(0.048, 0.038, 0.064), Vector3(0.092, 0.102, 0.073), Vector3(0.094, 0.040, 0.046),
-	Vector3(0.058, 0.065, 0.034), Vector3(0.074, 0.066, 0.055), Vector3(0.083, 0.088, 0.038),
+	Vector3(0.127, 0.088, 0.088), Vector3(0.098, 0.063, 0.069), Vector3(0.116, 0.090, 0.097),
+	Vector3(0.117, 0.104, 0.083), Vector3(0.088, 0.111, 0.081), Vector3(0.069, 0.063, 0.050),
+	Vector3(0.051, 0.041, 0.069), Vector3(0.099, 0.106, 0.079), Vector3(0.101, 0.041, 0.048),
+	Vector3(0.065, 0.071, 0.039), Vector3(0.076, 0.071, 0.058), Vector3(0.092, 0.096, 0.040),
 ]
 
 

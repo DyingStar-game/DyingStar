@@ -348,7 +348,6 @@ void fragment() {
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
-	// Even black hair is not black: its hairs catch light, each a little differently.
 	vec3 coloured = hair_colour.rgb;
 	float pigmented = 1.0;
 	if (hair_look.z > 0.001) {
@@ -375,7 +374,11 @@ void fragment() {
 		coloured = mix(shade, mix(pigment, white, whites), known);
 		pigmented = mix(1.0 - hair_look.z * grey_share, 1.0 - whites, known);
 	}
-	vec3 base = mix(max(coloured, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	// The blackest hair's own colour, no lighter: its grey comes from the highlights (hair_highlights' white one), each
+	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker
+	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
+	// faces remade, 2026-12-13); 0.07 with this.
+	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
 	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * pigmented * vec3(0.1, 0.0, -0.16);
 	base *= 1.0 + tip_lighten * pigmented * smoothstep(0.1, 0.45, COLOR.r * style_length) * vec3(1.0, 0.94, 0.8);
