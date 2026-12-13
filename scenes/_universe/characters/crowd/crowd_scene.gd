@@ -12,6 +12,12 @@ const STILL_M := 0.03
 const JUMP_M := 4.0
 
 
+## The bounds of a village's crowd for the renderer: a flat box of [param reach_m] around the village's centre. Its
+## instances move every look and the renderer's own bounds may lag a frame behind (nothing drawn until they catch up).
+static func bounds(reach_m: float) -> AABB:
+	return AABB(Vector3(-reach_m, -50.0, -reach_m), Vector3(2.0 * reach_m, 150.0, 2.0 * reach_m))
+
+
 ## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array, dir: PackedVector3Array }` (dir: where
 ## each one is heading, flat and unit, zero when still or on the first call) for the citizens 0..snapshot.drawn()-1,
 ## in the village's frame ([param players_local]: the players' positions in it). [param prev]: the `pos` of the last call

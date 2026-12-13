@@ -6,8 +6,8 @@ extends RefCounted
 
 ## How close (m) the ray passes to a citizen's axis for it to be them (a body is about 0.25 m wide; a little more is forgiving).
 const RADIUS_M := 0.45
-## A citizen is this tall (m): the ray may pass anywhere from their feet to their head.
-const HEIGHT_M := 1.8
+## A citizen is this tall (m): the ray may pass anywhere from their feet to their head (the body the server gives them).
+const HEIGHT_M := CrowdBodies.BODY_HEIGHT_M
 
 
 ## The index of the citizen the ray [param from] -> [param dir] (unit) meets within [param max_m], or -1. [param pos]: their

@@ -14,6 +14,8 @@ extends Node
 ## for them is named so). Bound by server.gd: `crowd_borrow := CrowdBorrowServer.new()`, added as a child.
 ## NOT TESTED in the engine yet (written without it): see docs/CROWD.md.
 
+## The villages (their group, PoiVillages.GROUP).
+const POI_VILLAGES := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
 ## The NPCs that may play a citizen are named after this.
 const PARLEUR_PREFIX := "Parleur"
 ## A player must stand within this of the citizen to talk to them (m, world).
@@ -90,7 +92,7 @@ func _tick() -> void:
 	var now := _now()
 	# Words and walking away.
 	for npc_id: String in _origin.keys():
-		var borrow := _table.borrow_of_player(npc_id)
+		var borrow := _table.borrow_of_npc(npc_id)
 		var npc := _player(npc_id)
 		if borrow.is_empty() or npc == null:
 			continue
@@ -184,7 +186,7 @@ func _sync_parleurs() -> void:
 
 
 func _village(uuid: String) -> Node3D:
-	for node: Node in get_tree().get_nodes_in_group(&"poi_villages"):
+	for node: Node in get_tree().get_nodes_in_group(POI_VILLAGES.GROUP):
 		var s := PropSync.of(node)
 		if s != null and s.uuid == uuid:
 			return node as Node3D

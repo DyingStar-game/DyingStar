@@ -513,7 +513,9 @@ func _show_crowd() -> void:
 		add_child(view)
 	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
 	view.set_held(CrowdBorrows.held_from_wire(crowd_held))
-	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene),
+	var snapshot := CrowdSnapshot.from_wire(s.uuid, held)
+	snapshot.day_s = crowd_day_length_s()
+	view.show_crowd(snapshot, CrowdPlaces.of_scene(spawn_scene),
 			CrowdPlaces.routes_of_scene(spawn_scene), "%s (%s)" % [name, spawn_scene], float(radius_m))
 
 

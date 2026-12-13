@@ -49,12 +49,11 @@ func _ready() -> void:
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
-## [param count] capsules, bounded by a flat box of [param reach_m] around the village's centre (the instances move every
-## look and the renderer's own bounds may lag a frame behind: nothing drawn until they catch up).
+## [param count] capsules, within [param reach_m] of the village's centre (CrowdScene.bounds).
 func setup(count: int, reach_m: float) -> void:
 	if multimesh.instance_count != count:
 		multimesh.instance_count = count
-	custom_aabb = AABB(Vector3(-reach_m, -50.0, -reach_m), Vector3(2.0 * reach_m, 150.0, 2.0 * reach_m))
+	custom_aabb = CrowdScene.bounds(reach_m)
 
 
 func count() -> int:

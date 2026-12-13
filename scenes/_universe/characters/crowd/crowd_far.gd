@@ -186,7 +186,7 @@ func _part(v: Look, mesh: Mesh, assets: Array, look: CharacterAppearance, count:
 	instance.multimesh = multimesh
 	instance.name = "Look%d_%d" % [_variants.find(v), v.parts.size()]
 	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	instance.custom_aabb = AABB(Vector3(-_reach_m, -50.0, -_reach_m), Vector3(2.0 * _reach_m, 150.0, 2.0 * _reach_m))
+	instance.custom_aabb = CrowdScene.bounds(_reach_m)
 	HumanAppearance.dress_params(instance, look)
 	add_child(instance)
 	v.parts.append(instance)

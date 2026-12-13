@@ -52,9 +52,6 @@ func _ready() -> void:
 func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = null, village_name: String = "",
 		radius_m: float = 0.0) -> void:
 	_snapshot = snapshot
-	var village := get_parent()
-	if village != null and village.has_method(&"crowd_day_length_s"):
-		_snapshot.day_s = float(village.call(&"crowd_day_length_s"))
 	_places = places
 	_routes = routes
 	var budget := snapshot.drawn()
@@ -114,12 +111,12 @@ func _process(delta: float) -> void:
 	if _since_far >= 1.0 / maxf(far_hz, 1.0):
 		_since_far = 0.0
 		var started := Time.get_ticks_usec()
-		_far.place(clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0))
+		_far.place(_progress())
 		_far_cost_us = Time.get_ticks_usec() - started
 	if _since_update >= 1.0 / maxf(update_hz, 0.1):
 		_since_update = 0.0
 		_update()
-	_capsules.slide(clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0))
+	_capsules.slide(_progress())
 	if log_every_s > 0.0:
 		_since_log += delta
 		if _since_log >= log_every_s:
@@ -127,6 +124,11 @@ func _process(delta: float) -> void:
 			print("[VillageCrowd] %s: %d drawn of %d, moved in %d us, far %d us (%d/%d looks baked), %d puppets (%d shown)" % [
 					get_parent().name, drawn(), _snapshot.size, _last_cost_us, _far_cost_us, _far.ready_count(),
 					CrowdLooks.VARIANTS, _near.active_count(), _near.shown_count()])
+
+
+## How far (0..1) the crowd is between the last look of the plan and the next.
+func _progress() -> float:
+	return clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0)
 
 
 ## The hour of the village's day (0..24) at the shared reference time.
