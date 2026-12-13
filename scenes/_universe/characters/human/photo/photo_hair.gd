@@ -59,9 +59,6 @@ const CURLY_CURL: float = 0.65
 ## Hair darker than this (linear luminance, PhotoAppearance's "hair") shows no strands to read a texture from: black
 ## hair in the shade read as curly (coherence 0.13 to 0.35 on straight East Asian hair).
 const TEXTURE_MIN_LUMINANCE: float = 0.01
-## The shortest cut a photo gives (FaceFromPhoto takes a shaven head apart): under about 0.08 the hair is the
-## shell alone (HairCut.SHELL_ONLY_BELOW), which on dark hair looked painted on; a short crop's strands instead.
-const MIN_LENGTH: float = 0.12
 ## The hair's texture (coherence, which tells the curl) is only read on a face this large (half its height, px)
 ## and this sharp (FacePhotoCheck's sharpness, checked by FaceFromPhoto): a small or soft webcam frame's hair reads
 ## as curly.
@@ -226,7 +223,6 @@ static func match_cut(views: Array[Dictionary]) -> HairCut:
 			least = gap
 			chosen = pair[1]
 	var out: HairCut = HairCut.from_bytes(chosen.to_bytes())
-	out.length = maxf(out.length, MIN_LENGTH)
 	for field: String in ["recession", "crown_bald"]:
 		var ranked: Array = []
 		for pair: Array in near:

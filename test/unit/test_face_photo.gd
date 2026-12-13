@@ -537,6 +537,16 @@ func test_the_cut_is_a_whole_one_the_most_like_its_neighbours() -> void:
 	assert_lt(PhotoHair.match_cut([cropped] as Array[Dictionary]).length, 0.3, "hair seen to end at the chin is not the long cut's")
 	cropped["cropped"] = 1.0
 	assert_almost_eq(PhotoHair.match_cut([cropped] as Array[Dictionary]).length, 0.8, 0.01, "cut by the frame there, it may be")
+	# A buzz cut stays one: the nearest renders' length is not brought up to a crop's.
+	var buzz: Array = []
+	for k in 5:
+		var cut := HairCut.new()
+		cut.length = 0.03 + 0.005 * k
+		buzz.append(entry.call(cut, 1.0 + 0.01 * k))
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": buzz}
+	var shorn: HairCut = PhotoHair.match_cut([seen] as Array[Dictionary])
+	assert_lt(shorn.length, 0.06, "a head that measures as our buzz cuts wears one")
+	assert_true(shorn.shell_only(), "its hair the stubble's, with no strands")
 	PhotoHair._library = kept
 
 
