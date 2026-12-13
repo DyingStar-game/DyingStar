@@ -42,6 +42,12 @@ const MAX_TURN: float = 1.0
 ## and its part is the crown's (on short hair a part hardly shows, and a neighbour's crest or swept-up one looked
 ## like a costume).
 const TIE_LENGTH: float = 0.35
+## Where hair ends against the chin ("below_chin", in half face heights) tells nothing more once it ends higher than
+## this: a photo of short hair shows the nape and the sideburns down to the ear lobes (-0.2 to -0.8), our renders'
+## short cuts stop at the ears' top (-1.2), and the render nearest in that measure was long hair combed back, hanging
+## unseen behind the head (-0.3 to -0.9). On FFHQ's men facing the camera (2026-12-13) 6 % were read that way, most
+## of them short-haired or balding; see match_cut's hidden_short.
+const BELOW_CHIN_FLOOR: float = -0.5
 ## A photo's hair texture (measure()'s "coherence": how parallel its strands run) from which the hair is straight,
 ## and under which it is curly; in between it waves. On 184 FFHQ photos (2026-12-13) East Asian and European heads'
 ## median is 0.6, African-origin men's 0.27; matched against our renders' texture instead, 10 % of the Europeans came
@@ -168,8 +174,11 @@ static func view_of(turn: float) -> String:
 ## The cut whose renders measure nearest the photos' [param views] (each measure()'s), or null without a library:
 ## among the NEIGHBOURS nearest renders, the one whose settings are the most like the others' (their weighted
 ## medians), taken whole but for its hairline and crown, no barer than BALDING_QUANTILE of them. Its curl is the
-## render's: curl_for() sets a photo's from its texture.
-static func match_cut(views: Array[Dictionary]) -> HairCut:
+## render's: curl_for() sets a photo's from its texture. [param hidden_short]: hair a photo from the front does not
+## show is taken to be short (BELOW_CHIN_FLOOR) -- a man's; left false, hair that could as well be long behind the
+## head may be read long, as a woman's combed or tied back most often is. A side photo shows it, and the choice is
+## not made.
+static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> HairCut:
 	var lib: Dictionary = library()
 	if lib.is_empty() or views.is_empty():
 		return null
@@ -199,6 +208,9 @@ static func match_cut(views: Array[Dictionary]) -> HairCut:
 				# Hair the frame cuts: how far below it goes is not known, a render's longer hair is as near as can be told.
 				if key == "below_chin" and float(view.get("cropped", 0.0)) > 0.5:
 					b = minf(b, a)
+				if key == "below_chin" and hidden_short and not side:
+					a = maxf(a, BELOW_CHIN_FLOOR)
+					b = maxf(b, BELOW_CHIN_FLOOR)
 				d += float(FEATURES[key]) * pow((a - b) / maxf(float(spread.get(key, 1.0)), 1e-3), 2.0)
 				n += 1
 		if n > 0:

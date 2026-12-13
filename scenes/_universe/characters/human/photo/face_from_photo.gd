@@ -149,7 +149,7 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 	if not shapes.is_empty() and float(shapes[0].get("amount", 1.0)) < BALD_AMOUNT:
 		look.hair = 0
 	else:
-		var cut: HairCut = PhotoHair.match_cut(shapes)
+		var cut: HairCut = PhotoHair.match_cut(shapes, not base.is_female())
 		if cut != null:
 			cut.curl = PhotoHair.curl_for(cut.curl, shapes)
 			look.hair = maxi(look.hair, 1)

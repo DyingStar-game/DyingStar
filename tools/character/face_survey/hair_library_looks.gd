@@ -6,8 +6,31 @@ extends Node
 ## segmenter reads best), no beard. Drawn uniformly over the settings, as the first library was, most of its cuts were
 ## ones nobody wears, and a photo's nearest ones were as often long as short. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/hair_library_looks.tscn -- --out=<dir> [--count=200] [--seed=9000]
+##       [--short=0]
 ## Writes <dir>/looks.json (name -> look: "f0000", "m0000"..., for photo_pairs.tscn --looks) and <dir>/cuts.txt
 ## ("<name> <female 0|1> <cut bytes, hex>" a line, for pack_hair_library.py); --count is per sex. No person's data.
+## --short adds that many short cuts on the man's head ("s0000"...), drawn evenly over what a short cut can be (SHORT_*)
+## instead of from random(): what random() draws comes from statistics that were themselves read through this library,
+## so a cut it does not hold is never read, never learnt, and never drawn -- no render was short with a receding
+## hairline, and such a man's photo matched the one receding render there was, long hair combed back (2026-12-13).
+## With --count=0 the short cuts alone are written, to add to a library's renders.
+
+## A short cut's hair on top (m), drawn evenly: from just past the stubble to what still stands clear of the ears.
+const SHORT_TOP := Vector2(0.012, 0.08)
+## Its sides against the top, how far it stands off the head, how thick it is, and how low its hairline comes.
+const SHORT_SIDES := Vector2(0.1, 0.75)
+const SHORT_VOLUME := Vector2(0.05, 0.6)
+const SHORT_DENSITY := Vector2(0.4, 0.7)
+const SHORT_LOW_LINE := Vector2(0.0, 0.15)
+## Its curl, one of these as likely as another: straight twice, waving, curly, coily.
+const SHORT_CURLS: Array[float] = [0.05, 0.15, 0.35, 0.65, 0.9]
+## The share of short cuts with a fringe, a receding hairline and a balding crown, and how far each goes.
+const SHORT_FRINGE_SHARE: float = 0.25
+const SHORT_FRINGE := Vector2(0.1, 0.5)
+const SHORT_RECEDING_SHARE: float = 0.5
+const SHORT_RECEDING := Vector2(0.1, 0.7)
+const SHORT_BALDING_SHARE: float = 0.3
+const SHORT_BALDING := Vector2(0.1, 0.6)
 
 func _ready() -> void:
 	var args: Dictionary = {}
@@ -40,6 +63,32 @@ func _ready() -> void:
 		looks[name] = look.encode()
 		lines.append("%s %d %s" % [name, female, look.cut.to_bytes().hex_encode()])
 		made[female] += 1
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	for i: int in int(args.get("short", "0")):
+		var cut := HairCut.new()
+		cut.set_top_length(rng.randf_range(SHORT_TOP.x, SHORT_TOP.y))
+		cut.sides = rng.randf_range(SHORT_SIDES.x, SHORT_SIDES.y)
+		cut.volume = rng.randf_range(SHORT_VOLUME.x, SHORT_VOLUME.y)
+		cut.density = rng.randf_range(SHORT_DENSITY.x, SHORT_DENSITY.y)
+		cut.low_line = rng.randf_range(SHORT_LOW_LINE.x, SHORT_LOW_LINE.y)
+		cut.curl = SHORT_CURLS[rng.randi() % SHORT_CURLS.size()]
+		var fringed: bool = rng.randf() < SHORT_FRINGE_SHARE
+		var fringe: float = rng.randf_range(SHORT_FRINGE.x, SHORT_FRINGE.y)
+		var receding: bool = rng.randf() < SHORT_RECEDING_SHARE
+		var recession: float = rng.randf_range(SHORT_RECEDING.x, SHORT_RECEDING.y)
+		var balding: bool = rng.randf() < SHORT_BALDING_SHARE
+		var crown_bald: float = rng.randf_range(SHORT_BALDING.x, SHORT_BALDING.y)
+		cut.fringe = fringe if fringed else 0.0
+		cut.recession = recession if receding else 0.0
+		cut.crown_bald = crown_bald if balding else 0.0
+		var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+		look.hair = 1
+		look.cut = HairCut.from_bytes(cut.to_bytes())
+		look.beard = 0
+		var name: String = "s%04d" % i
+		looks[name] = look.encode()
+		lines.append("%s 0 %s" % [name, look.cut.to_bytes().hex_encode()])
 	DirAccess.make_dir_recursive_absolute(String(args["out"]))
 	var file := FileAccess.open(String(args["out"]).path_join("looks.json"), FileAccess.WRITE)
 	file.store_string(JSON.stringify(looks, "\t"))

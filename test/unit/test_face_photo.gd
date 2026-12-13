@@ -547,6 +547,28 @@ func test_the_cut_is_a_whole_one_the_most_like_its_neighbours() -> void:
 	var shorn: HairCut = PhotoHair.match_cut([seen] as Array[Dictionary])
 	assert_lt(shorn.length, 0.06, "a head that measures as our buzz cuts wears one")
 	assert_true(shorn.shell_only(), "its hair the stubble's, with no strands")
+	# What the front hides behind the head: a short cut's nape and sideburns show down to the ear lobes on a photo,
+	# our short renders stop at the ears' top, and the render nearest there was long hair combed back (FFHQ's men,
+	# 2026-12-13: 6 % read so, most of them short-haired or balding). A man's is taken to be short.
+	var crop := HairCut.new()
+	crop.length = 0.2
+	var combed := HairCut.new()
+	combed.length = 0.5
+	combed.part = HairCut.Part.BACK
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [entry.call(crop, 1.0, -1.2), entry.call(combed, 1.1, -0.6)]}
+	var nape: Dictionary = seen.duplicate()
+	nape["below_chin"] = -0.6
+	assert_almost_eq(PhotoHair.match_cut([nape] as Array[Dictionary]).length, 0.5, 0.01, "as it measures, long hair combed back")
+	assert_almost_eq(PhotoHair.match_cut([nape] as Array[Dictionary], true).length, 0.2, 0.01, "hidden hair taken short: the crop")
+	var bob: Dictionary = seen.duplicate()
+	bob["below_chin"] = -0.2
+	bob["amount"] = 1.1
+	PhotoHair._library["cuts"][1] = entry.call(combed, 1.1, -0.2)
+	assert_almost_eq(PhotoHair.match_cut([bob] as Array[Dictionary], true).length, 0.5, 0.01, "hair seen down to the jaw is not hidden")
+	var beside: Dictionary = nape.duplicate()
+	beside["turn"] = 0.6
+	PhotoHair._library["cuts"][1] = entry.call(combed, 1.1, -0.6)
+	assert_almost_eq(PhotoHair.match_cut([nape, beside] as Array[Dictionary], true).length, 0.5, 0.01, "a side photo shows it")
 	PhotoHair._library = kept
 
 

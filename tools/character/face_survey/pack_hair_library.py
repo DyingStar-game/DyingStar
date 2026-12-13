@@ -4,7 +4,7 @@ PhotoHair.match_cut: our own renders of the cuts CharacterAppearance.random() dr
 a woman's head and a man's on a man's), each seen from the front and turned 45 degrees each way, measured by the
 game itself (measure_photos.tscn --only=hair: PhotoHair.measure), with the cut's settings.
 
-    godot --headless --path . res://tools/character/face_survey/hair_library_looks.tscn -- --out=<dir> --count=200
+    godot --headless --path . res://tools/character/face_survey/hair_library_looks.tscn -- --out=<dir> --count=200 --short=200
     for turn in 45 -45; do                             # the front view comes with each: one is kept
       godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --looks=<dir>/looks.json \
           --out=<dir>/turn_$turn --turn=$turn --light=day --view=0.5 --size=1024
@@ -59,8 +59,9 @@ def main():
         values = [v[f] for e in kept for v in e["views"].values() if f in v and not (f == "coherence" and v[f] < 0)]
         spread[f] = round(float(np.std(values)), 4) if values else 1.0
     library = {
-        "_doc": "Our renders of the hair cuts CharacterAppearance.random() draws (hair_library_looks.tscn), measured from the "
-                "front and turned 45 degrees each way by PhotoHair.measure; pack_hair_library.py. No person's data.",
+        "_doc": "Our renders of the hair cuts CharacterAppearance.random() draws and of short cuts drawn evenly "
+                "(hair_library_looks.tscn), measured from the front and turned 45 degrees each way by PhotoHair.measure; "
+                "pack_hair_library.py. No person's data.",
         "turn_45": "45" if np.median(turns) > 0 else "-45",
         "spread": spread,
         "cuts": kept,
