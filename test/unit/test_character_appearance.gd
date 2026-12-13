@@ -341,6 +341,8 @@ func test_random_garments_suit_the_body() -> void:
 # Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
 # Then (2026-12-12): hair greys from an age of each person's own (GREY_FROM_YEARS): at 37 his is not grey yet.
 # Then: a fringe or none (FRINGE_CHANCE) -- his is a short one, where the statistics' mean gave everyone a fringe.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBFHCNhZ4pdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
+# Then (2026-12-13): the hair statistics learnt again through the game's own photo reader (hair_stats.py): his cut
+# alone changes, as every random head's does -- the face and all else are the same bytes.
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBdmE-KIYAdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
 		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
 		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"

@@ -143,11 +143,13 @@ const HAIR_STATS_PATH: String = "res://assets/_universe/characters/human/hair_st
 const FIRST_HAIR_FIELDS: int = 8
 ## How often a random head wears a fringe: the chance of one per unit of its family's fringe (hair_stats.json), for
 ## a man (x) and a woman (y). That number is a mean over heads with a fringe and heads without (0.2 to 0.3 for most
-## families, men's as women's), and HairGroom cuts a fringe from 0.02: worn as drawn, nine random women in ten had
-## a short fringe, a third of them hair down to the brows (hair_measure.py: a bare forehead under 0.3 eye distances
-## on the midline) where 15 % of FFHQ's women have, and 11 % a fringe that leaves more of the forehead bare (men:
-## 4 % and 9 %). A head whose hair is tied or combed back shows no fringe and gets none.
-const FRINGE_CHANCE := Vector2(2.2, 1.8)
+## women's families, 0.07 to 0.23 for men's by age), and HairGroom cuts a fringe from 0.02: worn as drawn, nine
+## random women in ten had a short fringe, a third of them hair down to the brows (hair_measure.py: a bare forehead
+## under 0.3 eye distances on the midline) where 15 % of FFHQ's women have, and 11 % a fringe that leaves more of the
+## forehead bare (men: 4 % and 9 %). A head whose hair is tied or combed back shows no fringe and gets none. Set
+## again when hair_stats.json is (2.2 and 1.8 until men's cuts became short ones, whose fringe shows: 2026-12-13):
+## random men 14 % with a fringe and 4 % to the brows, women 27 % and 16 % (4 000 heads).
+const FRINGE_CHANCE := Vector2(0.9, 1.1)
 ## Of the fringes worn, the share that come down to the brows (a man's, a woman's), and the HairCut.fringe of those
 ## and of the shorter ones (lowest, highest).
 const FRINGE_FULL_SHARE := Vector2(0.3, 0.6)
@@ -711,12 +713,15 @@ static func random(seed_value: int) -> CharacterAppearance:
 		while band < worn["age_bands"].size() - 1 and a.years() >= float(worn["age_bands"][band][1]):
 			band += 1
 		var by_age: Array = worn["hair"]["female" if female else "male"]
-		if not (by_age[band] as Array).is_empty():
+		# Women over 60 had no families in the first statistics (too few photos) and drew none of the look's
+		# numbers for their hair: they still draw none, now that they have families.
+		var own_numbers: bool = female and band == worn["age_bands"].size() - 1
+		if not own_numbers and not (by_age[band] as Array).is_empty():
 			_draw_cut(a, by_age[band], u, bell, main, seed_value)
 		else:
-			# Too few photos of this sex at this age to tell families (women over 60): those of the nearest age that
-			# has some. They wore any of the catalogue's cuts -- an afro, a crest. From numbers of their own: from the
-			# look's, every draw after them would shift and these people would change faces.
+			# Their own age's families, or with too few photos of this sex at this age to tell any, those of the
+			# nearest age that has some. From numbers of their own: from the look's, every draw after them would
+			# shift and these people would change faces.
 			var near: int = band
 			while near > 0 and (by_age[near] as Array).is_empty():
 				near -= 1

@@ -234,3 +234,39 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
 
 The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
 `bake_face_ao.py`, the latter run by Blender).
+
+## The hair people wear (random heads)
+
+`assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from:
+per sex and age band, eight families of cuts and how often each is worn. It is learnt through the game's own photo
+reader, so that a random head wears what a photo of somebody would have been read as:
+
+```bash
+# photos.tsv: "<path>\t<female 0|1>\t<years>\t<yaw>", FFHQ adults facing the camera (|yaw| < 20), as many per sex and
+# age band (400 each, every woman over 60: 3 045), heads under a hat left out (features/json: accessories' headwear,
+# hair.invisible -- 237 of them; the reader takes a cap for a shaven head)
+godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=paths.txt --out=m.json --only=hair
+godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=m.json --out=cuts.json --only=cuts
+python3 hair_stats.py cuts.json photos.tsv ~/datasets/ffhq/survey/hair.npz . --seen=seen.json
+```
+
+`--only=hair` takes ~7 s a photo on one core (ten lists side by side: an hour). `seen.json` is what the photos
+cannot tell and an eye can: from the front, hair tied back reads as a short cut, and a hat the labels missed as a
+shaven head. Contact sheets of the women read under 12 cm on top (229 of 1 355) gave 82 tied and 30 covered; of
+the men read long and combed back, 3 tied. Women whose tied hair still reads long are not counted: the 4 % of
+random women with tied hair is a floor (it was 3 %, and 21 % of the men, most of them in a bun).
+
+What the statistics were wrong about (2026-12-13, 4 000 random heads before and after): men's hair on top had a
+median of 12.4 cm, 63 % of them 10 cm or more, and 21 % wore it tied; now 3.2 cm, 28 % and under 1 %. The first
+statistics came from a Python measure of the hair's outline; the library the reader matches against was drawn from
+them, and held no short cut with a receding hairline -- so `hair_library_looks.tscn --short=200` adds short cuts
+drawn evenly rather than from `random()` (pack them with the others' measures: `pack_hair_library.py`), and
+`PhotoHair.match_cut(views, hidden_short)` takes what a man's front photo hides behind the head to be short.
+After `hair_stats.py`: set `CharacterAppearance.FRINGE_CHANCE` again (`test_random_heads_wear_a_fringe_or_none`:
+14 % of random men and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
+`test_character_appearance.gd` -- its hair alone may change (a new field or family must not move the look's own
+draws: women over 60 keep theirs apart).
+
+Known limit: of 36 men read at random, 5 with short hair still came out with a bob or long hair combed back
+(thick short hair, a busy background); about one random man in five wears hair over the ears, twice what the
+photos show by eye.
