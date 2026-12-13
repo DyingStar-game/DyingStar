@@ -17,6 +17,8 @@ class Look:
 	extends RefCounted
 	var baked: HumanBuilder.Baked
 	var parts: Array[MultiMeshInstance3D] = []
+	## The part that wears the hair (its instances are placed apart: the hair hangs on the head), or null.
+	var hair_part: MultiMeshInstance3D = null
 	var hair_offset := Transform3D.IDENTITY
 	var citizens := PackedInt32Array()  # everyone who wears it (drawn by this look when shown)
 	var buffer := PackedFloat32Array()
@@ -48,12 +50,18 @@ func configure(crowd_seed: int, count: int, reach_m: float) -> void:
 	_height.resize(count)
 	_yaw.resize(count)
 	_yaw.fill(0.0)
+	var lists: Array = []
 	for k in CrowdLooks.VARIANTS:
-		_variants.append(Look.new())
+		lists.append([])
 	for c in count:
 		_of[c] = CrowdLooks.variant_of(crowd_seed, c)
 		_height[c] = CrowdLooks.height_of(crowd_seed, c)
-		_variants[_of[c]].citizens.append(c)
+		(lists[_of[c]] as Array).append(c)
+	# Built apart then given: a Packed*Array reached through a property is a copy, changing it changes nothing.
+	for k in CrowdLooks.VARIANTS:
+		var look := Look.new()
+		look.citizens = PackedInt32Array(lists[k])
+		_variants.append(look)
 	_from.resize(count)
 	_to.resize(count)
 	_hidden.resize(count)
@@ -113,51 +121,37 @@ func place(progress: float) -> void:
 	for v in _variants:
 		if v.baked == null:
 			continue
+		# Taken out of the look so that they are the only reference: written in place, not copied at each write.
+		var body := v.buffer
+		var hair := v.hair_buffer
+		v.buffer = PackedFloat32Array()
+		v.hair_buffer = PackedFloat32Array()
 		var shown := 0
 		for c in v.citizens:
 			if _hidden[c] != 0 or _skip[c] != 0:
 				continue
 			var at: Vector3 = _from[c].lerp(_to[c], progress)
-			var s: float = _height[c]
-			var sn := sin(_yaw[c]) * s
-			var cs := cos(_yaw[c]) * s
+			var placed := Transform3D(Basis(Vector3.UP, _yaw[c]).scaled(Vector3.ONE * _height[c]), at)
 			var o := shown * STRIDE
-			v.buffer[o] = cs
-			v.buffer[o + 1] = 0.0
-			v.buffer[o + 2] = sn
-			v.buffer[o + 3] = at.x
-			v.buffer[o + 4] = 0.0
-			v.buffer[o + 5] = s
-			v.buffer[o + 6] = 0.0
-			v.buffer[o + 7] = at.y
-			v.buffer[o + 8] = -sn
-			v.buffer[o + 9] = 0.0
-			v.buffer[o + 10] = cs
-			v.buffer[o + 11] = at.z
-			if v.hair_buffer.size() > 0:
-				var placed := Transform3D(Basis(Vector3.UP, _yaw[c]).scaled(Vector3.ONE * s), at) * v.hair_offset
-				_write(v.hair_buffer, o, placed)
+			var row := _row(placed)
+			for i in STRIDE:
+				body[o + i] = row[i]
+			if not hair.is_empty():
+				row = _row(placed * v.hair_offset)
+				for i in STRIDE:
+					hair[o + i] = row[i]
 			shown += 1
-		for k in v.parts.size():
-			var part := v.parts[k]
-			var buf := v.hair_buffer if (k == 2) else v.buffer
-			part.multimesh.buffer = buf
+		v.buffer = body
+		v.hair_buffer = hair
+		for part in v.parts:
+			part.multimesh.buffer = hair if part == v.hair_part else body
 			part.multimesh.visible_instance_count = shown
 
 
-static func _write(buf: PackedFloat32Array, o: int, t: Transform3D) -> void:
-	buf[o] = t.basis.x.x
-	buf[o + 1] = t.basis.y.x
-	buf[o + 2] = t.basis.z.x
-	buf[o + 3] = t.origin.x
-	buf[o + 4] = t.basis.x.y
-	buf[o + 5] = t.basis.y.y
-	buf[o + 6] = t.basis.z.y
-	buf[o + 7] = t.origin.y
-	buf[o + 8] = t.basis.x.z
-	buf[o + 9] = t.basis.y.z
-	buf[o + 10] = t.basis.z.z
-	buf[o + 11] = t.origin.z
+## A transform as a MultiMesh buffer holds it: three rows of the basis, each followed by the origin's coordinate.
+static func _row(t: Transform3D) -> PackedFloat32Array:
+	return PackedFloat32Array([t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x, t.basis.x.y, t.basis.y.y, t.basis.z.y,
+			t.origin.y, t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z])
 
 
 func _build(index: int, baked: HumanBuilder.Baked) -> void:
@@ -165,24 +159,22 @@ func _build(index: int, baked: HumanBuilder.Baked) -> void:
 	v.baked = baked
 	var look := CrowdLooks.appearance(_seed, index)
 	var count: int = v.citizens.size()
-	v.buffer.resize(count * STRIDE)
-	v.buffer.fill(0.0)
+	v.buffer = _zeros(count * STRIDE)
 	_part(v, baked.mesh, baked.surface_assets, look, count)
 	_part(v, baked.head_mesh, baked.head_surface_assets, look, count)
 	if baked.hair_mesh != null:
 		var bone: int = HumanMorph.shared().bank.bone_names.find("Head")
 		var head: Transform3D = baked.rests[bone] if bone != -1 else Transform3D.IDENTITY
 		v.hair_offset = head * baked.hair_transform
-		v.hair_buffer.resize(count * STRIDE)
-		v.hair_buffer.fill(0.0)
-		_part(v, baked.hair_mesh, [baked.hair_asset], look, count)
+		v.hair_buffer = _zeros(count * STRIDE)
+		v.hair_part = _part(v, baked.hair_mesh, [baked.hair_asset], look, count)
 
 
 ## One MultiMesh of the variant. Its materials are put on the (shared) mesh: the avatars set their own on their instances,
 ## which come first, so they are not changed.
-func _part(v: Look, mesh: Mesh, assets: Array, look: CharacterAppearance, count: int) -> void:
+func _part(v: Look, mesh: Mesh, assets: Array, look: CharacterAppearance, count: int) -> MultiMeshInstance3D:
 	if mesh == null:
-		return
+		return null
 	for s in mesh.get_surface_count():
 		mesh.surface_set_material(s, CharacterMaterials.human_material(assets[s], look, false))
 	var multimesh := MultiMesh.new()
@@ -198,3 +190,11 @@ func _part(v: Look, mesh: Mesh, assets: Array, look: CharacterAppearance, count:
 	HumanAppearance.dress_params(instance, look)
 	add_child(instance)
 	v.parts.append(instance)
+	return instance
+
+
+static func _zeros(size: int) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(size)
+	out.fill(0.0)
+	return out

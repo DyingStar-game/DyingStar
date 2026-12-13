@@ -25,6 +25,16 @@ const TICK_S := 1.0
 ## A citizen's return is not seen if no player is within this of where they were lent (m).
 const WATCH_M := 70.0
 
+## Hooks into the server, bound by server.gd (a group scan by default, for tests and tools).
+## func(uuid: String) -> Node3D: the body of a player or NPC, null when it is not on this server.
+var body_of: Callable = func(uuid: String) -> Node3D:
+	for node: Node in bodies.call():
+		if str(node.get("client_uuid")) == uuid:
+			return node as Node3D
+	return null
+## func() -> Array: every body (players and NPCs) on this server.
+var bodies: Callable = func() -> Array: return get_tree().get_nodes_in_group("player")
+
 var _table := CrowdBorrows.new()
 ## npc uuid -> where it was and how it looked, to put it back: { parent: Node, local: Vector3, look: String }.
 var _origin: Dictionary = {}
@@ -80,8 +90,8 @@ func _tick() -> void:
 	var now := _now()
 	# Words and walking away.
 	for npc_id: String in _origin.keys():
-		var borrow := _table.borrow_of_npc(npc_id)
-		var npc := _npc(npc_id)
+		var borrow := _table.borrow_of_player(npc_id)
+		var npc := _player(npc_id)
 		if borrow.is_empty() or npc == null:
 			continue
 		var said := str(npc.get("conversation"))
@@ -107,7 +117,7 @@ func _watched(village: String, citizen: int) -> bool:
 	var at: Variant = _spots.get(CrowdBorrows.key_of(village, citizen))
 	if at == null:
 		return false
-	for node: Node in get_tree().get_nodes_in_group("player"):
+	for node: Node in bodies.call():
 		var body := node as Node3D
 		if body != null and not bool(node.get("is_npc")) and body.global_position.distance_to(at) <= WATCH_M:
 			return true
@@ -116,7 +126,7 @@ func _watched(village: String, citizen: int) -> bool:
 
 ## Put the parleur [param npc_id] where [param seen] says the citizen stands, as them, and tell it who it is.
 func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: int, seen: Dictionary) -> bool:
-	var npc := _npc(npc_id)
+	var npc := _player(npc_id)
 	if npc == null:
 		return false
 	var seed_value := snapshot.village_seed()
@@ -135,7 +145,7 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 
 ## The talk is over: the parleur is itself again and goes back where it was.
 func _hand_back(npc_id: String) -> void:
-	var npc := _npc(npc_id)
+	var npc := _player(npc_id)
 	var origin: Dictionary = _origin.get(npc_id, {})
 	_origin.erase(npc_id)
 	_said.erase(npc_id)
@@ -149,22 +159,10 @@ func _hand_back(npc_id: String) -> void:
 			_set_look(npc, str(origin["look"]))
 
 
-## Where the citizen is now: `{ local, world }` (village frame and world), the clients' own plan.
+## Where the citizen is now: `{ local, world }` (village frame and world), as the clients draw them; {} when not seen.
 func _where(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionary:
-	var spawn_scene := str(village.get("spawn_scene"))
-	if spawn_scene == "":
-		return {}
-	snapshot.day_s = float(village.call("crowd_day_length_s"))
-	var inverse := village.global_transform.affine_inverse()
-	var locals: Array = []
-	for node: Node in get_tree().get_nodes_in_group("player"):
-		var body := node as Node3D
-		if body != null and not bool(node.get("is_npc")):
-			locals.append(inverse * body.global_position)
-	var scene := CrowdScene.positions(snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
-			CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), locals, PackedVector3Array(),
-			_table.held(str(PropSync.of(village).uuid)))
-	if (scene["hidden"] as PackedByteArray)[citizen] != 0:
+	var scene: Dictionary = village.call("crowd_scene_now", snapshot)
+	if scene.is_empty() or (scene["hidden"] as PackedByteArray)[citizen] != 0:
 		return {}
 	var local: Vector3 = (scene["pos"] as PackedVector3Array)[citizen]
 	return { "local": local, "world": village.global_transform * local }
@@ -173,7 +171,7 @@ func _where(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionar
 ## Register the NPCs that are parleurs, forget those that went.
 func _sync_parleurs() -> void:
 	var here: Dictionary = {}
-	for node: Node in get_tree().get_nodes_in_group("player"):
+	for node: Node in bodies.call():
 		if bool(node.get("is_npc")) and str(node.name).begins_with(PARLEUR_PREFIX):
 			here[str(node.get("client_uuid"))] = true
 	for id: String in here:
@@ -193,15 +191,8 @@ func _village(uuid: String) -> Node3D:
 	return null
 
 
-func _npc(uuid: String) -> Node3D:
-	return _player(uuid)
-
-
 func _player(uuid: String) -> Node3D:
-	for node: Node in get_tree().get_nodes_in_group("player"):
-		if str(node.get("client_uuid")) == uuid:
-			return node as Node3D
-	return null
+	return body_of.call(uuid)
 
 
 ## The look an NPC wears now (its replicated `appearance`), to give it back.
@@ -211,9 +202,7 @@ func _look_of(npc: Node) -> String:
 
 
 func _set_look(npc: Node, text: String) -> void:
-	var role: Variant = npc.get("_role")
-	if role != null and role.has_method("_set_appearance"):
-		role.call("_set_appearance", text)
+	npc.call("server_set_appearance", text)
 
 
 func _tell(player: Node, answer: Dictionary) -> void:

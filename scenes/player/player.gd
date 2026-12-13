@@ -1360,6 +1360,13 @@ func server_teleport_to(destination: Node, local_pos: Vector3) -> void:
 	_role.teleport_to(destination, local_pos)
 
 
+## Wear the look [param text] (CharacterAppearance.encode), replicated to everyone near, as a client's own request is (and
+## within the same pace). Server only: what the server decides a body looks like (a parleur playing a citizen of the crowd).
+func server_set_appearance(text: String) -> void:
+	if _role != null and _role.has_method("_set_appearance"):
+		_role._set_appearance(text)
+
+
 ## A screen's button answers a press with its blip, at [param p] (this body's frame): on the owner as it
 ## clicks (ScreenTarget.blip), on the others by the server's "blip:" event.
 func play_screen_blip(p: Vector3) -> void:

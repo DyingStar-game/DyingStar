@@ -251,6 +251,10 @@ func _ready() -> void:
 		NetworkOrchestrator.protected_prop_uuids[str(data["uuid"])] = true
 		NetworkOrchestrator.spawn_prop_authoritative(data, false)
 	add_child(discoveries)
+	crowd_borrow.body_of = func(uuid: String) -> Node3D:
+		var body: Variant = players_list.get(uuid)
+		return body as Node3D if is_instance_valid(body) else null
+	crowd_borrow.bodies = func() -> Array: return players_list.values().filter(func(b: Variant) -> bool: return is_instance_valid(b))
 	add_child(crowd_borrow)
 	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
 	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())

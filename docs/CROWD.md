@@ -39,7 +39,9 @@ universesimulator ──GET /api/internal/villages/{id}/population──▶ serv
 | `crowd_looks.gd` | **Qui ressemble à qui, pur.** 24 apparences par village (`CharacterAppearance.random`, graine tirée de `crowd_seed`), un citoyen en porte une (hachage entier) avec une taille à ±5 %. Rien n'est envoyé. |
 | `crowd_far.gd` | **Client, de loin** : un corps cuit par apparence (`HumanMeshCache`, 24 au plus), dessiné par un `MultiMesh` par partie (corps+vêtements, tête, cheveux) pour tous ceux qui la portent. Pose du modèle (pas de cycle de marche). Glissement CPU entre deux calculs (`far_hz`). |
 | `crowd_near.gd` | **Client, de près** : jusqu'à `pool_size` (24) vrais `human_puppet` (Walk/Idle de la bibliothèque) pour les citoyens à moins de `radius_m` (35 m) de la caméra, dans la même apparence que leur copie lointaine, qu'ils masquent une fois leur corps cuit. |
-| `village_crowd.gd` | **Client** : un `MultiMesh` de capsules, une couleur par activité (sombre = dort, jaune = en marche, bleu = travaille, vert = loisir), enfant du village. Journal `[VillageCrowd] …`. |
+| `village_crowd.gd` | **Client** : chef d'orchestre, enfant du village : demande au plan où est chacun et le passe à `CrowdNear`, `CrowdFar`, `CrowdCapsules`. Journal `[VillageCrowd] …`. |
+| `crowd_capsules.gd` | **Client** : capsules (une couleur par activité), mesure et repli tant qu'un corps n'est pas cuit ; glissement dans le shader. |
+| `crowd_borrows.gd`, `crowd_pick.gd` | Emprunt d'un citoyen par un parleur (pur) ; citoyen visé par un joueur (pur). |
 | `server/village_crowds.gd` | **Serveur** : lit les faits du simulateur, garde l'instantané, `DS_CROWD_FORCE`. |
 | `server/crowd_bodies.gd` | **Serveur** : corps cinématiques (serveur de physique, sans nœud) pour les citoyens à < 12 m d'un joueur, 96 au plus par village, couche joueur, déplacés toutes les 0,2 s avec leur vitesse. Ni les endormis ni ceux qui travaillent à l'intérieur n'ont de corps. |
 | `poi_villages.gd` | Branche le tout : réplique `crowd_*` côté serveur, crée `VillageCrowd` côté client (`_ready` + nouvel essai si le village n'a pas encore son uuid), minuterie des corps. |

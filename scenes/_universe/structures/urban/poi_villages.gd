@@ -620,15 +620,34 @@ func server_crowd_bodies_tick() -> void:
 	if snapshot == null or spawn_scene == "" or near.is_empty() or not is_inside_tree():
 		_release_crowd_bodies()
 		return
-	snapshot.day_s = crowd_day_length_s()
+	var plan := _crowd_inputs(snapshot)
 	if _crowd_bodies == null:
 		_crowd_bodies = CrowdBodies.new()
 	var now := Time.get_ticks_msec() / 1000.0
 	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
 	_crowd_bodies_at = now
-	_crowd_bodies.step(get_world_3d().space, snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
-			global_transform, CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), near, dt,
-			CrowdBorrows.held_from_wire(crowd_held))
+	_crowd_bodies.step(get_world_3d().space, snapshot, plan["places"], plan["routes"], global_transform, plan["hour"], near, dt,
+			plan["held"])
+
+
+## SERVER: where the crowd of this village is now (CrowdScene.positions, as the clients draw it), {} without a layout. For
+## what asks once (a player who wants to talk to a citizen: CrowdBorrowServer), not each beat as the bodies do.
+func crowd_scene_now(snapshot: CrowdSnapshot) -> Dictionary:
+	if spawn_scene == "":
+		return {}
+	var plan := _crowd_inputs(snapshot)
+	var inverse := global_transform.affine_inverse()
+	var locals: Array = _players_near_crowd().map(func(p: Vector3) -> Vector3: return inverse * p)
+	return CrowdScene.positions(snapshot, plan["places"], plan["routes"], plan["hour"], locals, PackedVector3Array(),
+			plan["held"])
+
+
+## SERVER: what the crowd's plan reads now (its places, streets, hour on its planet's day, the citizens held): one place
+## for the server's readers of the crowd.
+func _crowd_inputs(snapshot: CrowdSnapshot) -> Dictionary:
+	snapshot.day_s = crowd_day_length_s()
+	return { "places": CrowdPlaces.of_scene(spawn_scene), "routes": CrowdPlaces.routes_of_scene(spawn_scene),
+			"hour": CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), "held": CrowdBorrows.held_from_wire(crowd_held) }
 
 
 ## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts

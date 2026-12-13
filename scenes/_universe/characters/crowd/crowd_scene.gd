@@ -8,9 +8,12 @@ extends RefCounted
 
 ## A citizen that moved less than this since the last look has no heading (m).
 const STILL_M := 0.03
+## A citizen who moved farther than this between two looks (m) did not walk it (a new hour, a reset): shown there at once.
+const JUMP_M := 4.0
 
 
-## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array }` for the citizens 0..snapshot.drawn()-1,
+## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array, dir: PackedVector3Array }` (dir: where
+## each one is heading, flat and unit, zero when still or on the first call) for the citizens 0..snapshot.drawn()-1,
 ## in the village's frame ([param players_local]: the players' positions in it). [param prev]: the `pos` of the last call
 ## (empty the first time), from which each one's heading comes. [param held]: the citizens lent to a talking NPC
 ## (CrowdBorrows): they are not drawn (nor given a body), their place is the NPC's.
@@ -42,4 +45,4 @@ static func positions(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoute
 	var eased := CrowdSeparation.offsets(pos, dir, hidden)
 	for c in n:
 		pos[c] += eased[c]
-	return { "pos": pos, "hidden": hidden, "activity": activity }
+	return { "pos": pos, "hidden": hidden, "activity": activity, "dir": dir }
