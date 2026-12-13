@@ -34,7 +34,7 @@ func test_scenery_is_left_out_and_the_rest_is_in_the_order_of_the_keys() -> void
 		{ "key": "a", "type": "spawnbuilding", "pos": Vector3(2, 0, 0) },
 	]
 	var places := CrowdPlaces.from_items(items)
-	assert_eq(places, [{ "kind": "home", "pos": Vector3(2, 0, 0) }, { "kind": "work", "pos": Vector3(1, 0, 0) }])
+	assert_eq(places, [{ "kind": "home", "pos": Vector3(2, 0, 0), "scene": "" }, { "kind": "work", "pos": Vector3(1, 0, 0), "scene": "" }])
 
 
 func test_the_order_the_layout_was_read_in_changes_nothing() -> void:

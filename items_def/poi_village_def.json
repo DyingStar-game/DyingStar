@@ -28,7 +28,8 @@
 				"dust_light",
 				"crowd_seed",
 				"crowd_size",
-				"crowd_cap"
+				"crowd_cap",
+				"crowd_held"
 			]
 		}
 	]

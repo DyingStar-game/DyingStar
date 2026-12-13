@@ -12,9 +12,10 @@ const STILL_M := 0.03
 
 ## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array }` for the citizens 0..snapshot.drawn()-1,
 ## in the village's frame ([param players_local]: the players' positions in it). [param prev]: the `pos` of the last call
-## (empty the first time), from which each one's heading comes.
+## (empty the first time), from which each one's heading comes. [param held]: the citizens lent to a talking NPC
+## (CrowdBorrows): they are not drawn (nor given a body), their place is the NPC's.
 static func positions(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, hour: float, players_local: Array,
-		prev: PackedVector3Array) -> Dictionary:
+		prev: PackedVector3Array, held: PackedInt32Array = PackedInt32Array()) -> Dictionary:
 	var n := snapshot.drawn() if not places.is_empty() else 0
 	var pos := PackedVector3Array()
 	var dir := PackedVector3Array()
@@ -35,6 +36,9 @@ static func positions(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoute
 		if prev.size() == n:
 			var moved := Vector3(at.x - prev[c].x, 0.0, at.z - prev[c].z)
 			dir[c] = moved.normalized() if moved.length() > STILL_M else Vector3.ZERO
+	for c in held:
+		if c >= 0 and c < n:
+			hidden[c] = 1
 	var eased := CrowdSeparation.offsets(pos, dir, hidden)
 	for c in n:
 		pos[c] += eased[c]

@@ -31,6 +31,8 @@ var crowd_seed: String = ""
 var crowd_size: int = 0
 ## How many of them a client draws at most (0 = its own default): the simulator's budget for this village.
 var crowd_cap: int = 0
+## The citizens lent to a talking NPC right now ("3,17"): not drawn, their place is the NPC's (CrowdBorrows).
+var crowd_held: String = ""
 
 ## The group the villages are in: the admin tools find the one a player stands in (PlayerServer).
 const GROUP := &"poi_villages"
@@ -142,6 +144,11 @@ func apply_prop_data(data: Dictionary) -> void:
 		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
 	if data.has(CrowdSnapshot.PROP_CAP):
 		crowd_cap = int(data[CrowdSnapshot.PROP_CAP])
+	if data.has(CrowdSnapshot.PROP_HELD):
+		crowd_held = str(data[CrowdSnapshot.PROP_HELD])
+		var view := get_node_or_null("VillageCrowd") as VillageCrowd
+		if view != null:
+			view.set_held(CrowdBorrows.held_from_wire(crowd_held))
 	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE) or data.has(CrowdSnapshot.PROP_CAP):
 		_show_crowd.call_deferred()
 
@@ -505,6 +512,7 @@ func _show_crowd() -> void:
 		view.name = "VillageCrowd"
 		add_child(view)
 	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
+	view.set_held(CrowdBorrows.held_from_wire(crowd_held))
 	view.show_crowd(CrowdSnapshot.from_wire(s.uuid, held), CrowdPlaces.of_scene(spawn_scene),
 			CrowdPlaces.routes_of_scene(spawn_scene), "%s (%s)" % [name, spawn_scene], float(radius_m))
 
@@ -577,6 +585,32 @@ func server_crowd_tick() -> void:
 	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
 
 
+## CLIENT: the citizen of this village a ray (the player's look) meets, or -1.
+func crowd_citizen_at(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	return view.pick(world_from, world_dir, max_m) if view != null else -1
+
+
+## CLIENT: ask the server to let [param player] talk to [param citizen] of this village (CrowdBorrowServer answers with the
+## player's `crowd_talk` property: `{ ok, npc }` or `{ ok: false, why }`).
+func client_talk_to(player: Node, citizen: int) -> void:
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "" or citizen < 0:
+		return
+	player.client_send_action_to_server({ "action": "crowd_talk", "village": s.uuid, "citizen": citizen })
+
+
+## SERVER: tell the clients which citizens are lent to a talking NPC ([param wire]: CrowdBorrows.held_wire), when it changed.
+func server_set_crowd_held(wire: String) -> void:
+	if wire == crowd_held:
+		return
+	var s := PropSync.of(self)
+	if s == null or s.uuid == "":
+		return
+	crowd_held = wire
+	s.server_prop_update({ CrowdSnapshot.PROP_HELD: wire })
+
+
 ## SERVER: give the crowd's citizens near a player their collision bodies (CrowdBodies), where [CrowdPlan] puts them now
 ## (the clients draw them there from the same plan); none, and the pool given back, when nobody is near the village.
 func server_crowd_bodies_tick() -> void:
@@ -593,7 +627,8 @@ func server_crowd_bodies_tick() -> void:
 	var dt := now - _crowd_bodies_at if _crowd_bodies_at > 0.0 else CROWD_BODIES_TICK_S
 	_crowd_bodies_at = now
 	_crowd_bodies.step(get_world_3d().space, snapshot, CrowdPlaces.of_scene(spawn_scene), CrowdPlaces.routes_of_scene(spawn_scene),
-			global_transform, CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), near, dt)
+			global_transform, CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), near, dt,
+			CrowdBorrows.held_from_wire(crowd_held))
 
 
 ## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts

@@ -145,6 +145,7 @@ static func from_items(items: Array) -> Array:
 		var kind := kind_of(str(item.get("type", "")), str(item.get("scene", "")))
 		if kind != "":
 			var place := { "key": str(item.get("key", "")), "kind": kind, "pos": item.get("pos", Vector3.ZERO),
+					"scene": str(item.get("scene", "")).get_file().get_basename(),
 					"fallback": is_fallback_home(str(item.get("type", "")), str(item.get("scene", ""))) }
 			if item.has("rooms"):
 				place["rooms"] = item["rooms"]
@@ -156,7 +157,7 @@ static func from_items(items: Array) -> Array:
 		kept = kept.filter(func(p: Dictionary) -> bool: return not (p["kind"] == CrowdPlan.KIND_HOME and p["fallback"]))
 	kept.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["key"]) < str(b["key"]))
 	return kept.map(func(p: Dictionary) -> Dictionary:
-		var out := { "kind": p["kind"], "pos": p["pos"] }
+		var out := { "kind": p["kind"], "pos": p["pos"], "scene": p["scene"] }
 		if p.has("rooms"):
 			out["rooms"] = p["rooms"]
 		if p.has("bounds"):

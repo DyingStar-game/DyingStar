@@ -14,6 +14,8 @@ const PIN_PROP_TYPES: Array[String] = ["box50cm", "box4m"]
 var _mining_planner := MiningZonePlanner.new()
 ## Who discovered which place first, and the names they propose (server/discoveries.gd).
 var discoveries := Discoveries.new()
+## Lends citizens of a village's background crowd to the talking NPCs, the "parleurs" (server/crowd_borrow_server.gd).
+var crowd_borrow := CrowdBorrowServer.new()
 ## The lava of the volcanoes' eruptions, simulated here and published as LavaFlow props (server/lava_eruptions.gd).
 var lava_eruptions := LavaEruptions.new()
 ## Stops stepping the physics space of every planet with nothing in it that can move (see the class).
@@ -249,6 +251,7 @@ func _ready() -> void:
 		NetworkOrchestrator.protected_prop_uuids[str(data["uuid"])] = true
 		NetworkOrchestrator.spawn_prop_authoritative(data, false)
 	add_child(discoveries)
+	add_child(crowd_borrow)
 	lava_eruptions.planets = func() -> Dictionary: return props_list["planets"]
 	lava_eruptions.viewers = func() -> Dictionary: return LavaEruptions.viewer_positions(players_list.values())
 	lava_eruptions.registry_data = discoveries.registry_data

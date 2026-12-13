@@ -612,6 +612,12 @@ func server_action_received(data: Dictionary) -> void:
 							% [player.client_uuid, str(data.get("uuid", "")), refused])
 		"set_appearance":
 			_set_appearance(str(data.get("appearance", "")))
+		"crowd_talk":
+			# A player asks to talk to a citizen of a village's background crowd: the server checks it against the
+			# plan and lends the citizen to a parleur NPC (CrowdBorrowServer). Never from an NPC.
+			var agent: Node = NetworkOrchestrator.network_agent
+			if not player.is_npc and agent != null and "crowd_borrow" in agent:
+				agent.crowd_borrow.talk(player, data)
 		"update_property":
 			# Generic player-property update (tech-debt A): apply the authoritative side-effects we
 			# know about, then replicate every property to nearby clients.

@@ -52,10 +52,10 @@ static func wanted(scene: Dictionary, xform: Transform3D, players: Array, reach:
 ## One beat: where the drawn citizens are now (they step aside for the [param players], and from each other), and a body
 ## for those near a player.
 func step(space: RID, snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes, xform: Transform3D, hour: float,
-		players: Array, dt: float) -> void:
+		players: Array, dt: float, held: PackedInt32Array = PackedInt32Array()) -> void:
 	var inverse := xform.affine_inverse()
 	var locals: Array = players.map(func(p: Vector3) -> Vector3: return inverse * p)
-	var scene := CrowdScene.positions(snapshot, places, routes, hour, locals, _last_scene)
+	var scene := CrowdScene.positions(snapshot, places, routes, hour, locals, _last_scene, held)
 	_last_scene = scene["pos"]
 	apply(space, wanted(scene, xform, players), dt)
 

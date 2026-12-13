@@ -56,6 +56,9 @@ var _last_said: String = ""
 var _reach_m: float = 1000.0
 ## Where the citizens were at the last look: their headings come from it.
 var _last: PackedVector3Array = PackedVector3Array()
+## The citizens lent to a talking NPC (PoiVillages.crowd_held): not drawn.
+var _held := PackedInt32Array()
+var _hidden_now := PackedByteArray()
 var _before: PackedVector3Array = PackedVector3Array()
 var _yaw := PackedFloat32Array()
 var _far := CrowdFar.new()
@@ -125,6 +128,21 @@ func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int
 		push_warning(line + " -- NO PLACE: nobody is drawn (the village's layout was not read or lists none)")
 	else:
 		print(line)
+
+
+## The citizens lent to a talking NPC: they are not drawn while it is them (CrowdBorrows).
+func set_held(held: PackedInt32Array) -> void:
+	_held = held
+	if _snapshot != null:
+		_update()
+
+
+## The citizen a player looks at (a ray in the world's frame), or -1: citizens have no collision on the client, so they are
+## picked by the plan's positions (CrowdPick).
+func pick(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
+	if _last.is_empty():
+		return -1
+	return CrowdPick.along(to_local(world_from), (global_basis.inverse() * world_dir).normalized(), max_m, _last, _hidden_now)
 
 
 ## How many citizens are drawn now.
@@ -204,12 +222,13 @@ func _tiers(before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedB
 func _update() -> void:
 	var started := Time.get_ticks_usec()
 	var lift := Vector3(0.0, BODY_HEIGHT_M * 0.5, 0.0)
-	var scene := CrowdScene.positions(_snapshot, _places, _routes, hour_now(), _players_near(), _last)
+	var scene := CrowdScene.positions(_snapshot, _places, _routes, hour_now(), _players_near(), _last, _held)
 	var before: PackedVector3Array = _last
 	_last = scene["pos"]
 	var pos: PackedVector3Array = scene["pos"]
 	var hidden: PackedByteArray = scene["hidden"]
 	var activity: PackedInt32Array = scene["activity"]
+	_hidden_now = hidden
 	_tiers(before, pos, hidden)
 	for citizen in mini(_multimesh.instance_count, pos.size()):
 		# Asleep in their room (where a player may be), or at work inside: not drawn.

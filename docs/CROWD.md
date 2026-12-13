@@ -78,6 +78,30 @@ le journal `[VillageCrowd] … far … (n/24 looks baked), … puppets`. Réglag
 `CrowdLooks.VARIANTS`. Le cache de corps (`HumanMeshCache.CAPACITY` = 48) est partagé avec les joueurs : 24 apparences
 en laissent 24. Augmenter la population (`crowd_draw_cap`) seulement une fois ces chiffres bons.
 
+## Parler à un citoyen (emprunt) — écrit, non testé dans Godot
+
+Un citoyen n'est pas un objet réseau : pour lui parler, un **PNJ « parleur »** de ce serveur prend sa place le temps de la
+conversation. Le cerveau reste dans le client du cluster NPC (la gateway ne fait que relayer).
+
+```
+joueur vise un citoyen (VillageCrowd.pick) ─ action "crowd_talk" ─▶ PlayerServer ─▶ CrowdBorrowServer (serveur Godot)
+   valide avec CrowdScene (même plan que les clients, ≤ 4,5 m) ─▶ CrowdBorrows (pur : un parleur libre, partage, délais)
+   ─▶ parleur téléporté à la place du citoyen (server_teleport_to), son apparence (CrowdLooks) + propriété `lent`
+   ─▶ village `crowd_held` ("3,17") : le citoyen n'est plus dessiné chez personne
+   gateway : Me.lent ─▶ client du cluster (client/citizen.rs : nom, caractère, métier tirés de la graine) ─▶ llm_turn
+fin (90 s sans parole, 10 min au plus, joueur parti) : parleur renvoyé + apparence rendue ; le citoyen revient quand plus
+personne ne voit sa place du plan (ou après 2 min).
+```
+
+- **Parleurs** : les PNJ dont le nom commence par `Parleur` (`CrowdBorrowServer.PARLEUR_PREFIX`). Dans le client du cluster :
+  une définition nommée `Parleur` avec `count: N` (N = réglage ; un parleur coûte une session NPC et du LLM). Un parleur ne
+  sert que les villages de **son** serveur.
+- **À faire** : touche/visée dans le client (`PoiVillages.crowd_citizen_at` + `client_talk_to` existent, rien ne les appelle),
+  affichage du refus (`crowd_talk.why` : `too_far`, `no_parleur`, `player_limit`, `ending`, `unknown`), nom au-dessus de la tête
+  (le parleur affiche encore son propre nom), orientation du parleur, fichier `poi_village_def.json` côté Horizon
+  (`crowd_held` y est ajouté dans le dépôt `horizonserver`, **à construire/déployer**), vérifier qu'Horizon et la gateway
+  acceptent le déplacement d'un PNJ décidé par le serveur.
+
 ## Reste à faire
 
 - **Lissage** : fait (capsules : shader `progress` ; corps lointains : interpolation CPU à `far_hz`), non vu dans Godot.

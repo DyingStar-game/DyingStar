@@ -60,6 +60,8 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 const PROP_SEED := "crowd_seed"
 const PROP_SIZE := "crowd_size"
 const PROP_CAP := "crowd_cap"
+## The citizens lent to a talking NPC ("3,17", CrowdBorrows.held_wire): replicated apart, it changes with each talk.
+const PROP_HELD := "crowd_held"
 
 
 func to_wire() -> Dictionary:
