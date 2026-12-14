@@ -8,7 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun[:deg]|soft|day|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
+##       [--light=creator|sun[:deg]|soft|day[:deg]|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
 ##       [--turn=<degrees>]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
@@ -49,6 +49,12 @@ const OUTFIT: int = 1
 const WOMAN: float = 0.1
 const MAN: float = 0.9
 const ORIGIN_WEIGHT: float = 0.9
+const GameLook := preload("res://scenes/common/game_look.gd")
+## --light=day: the air of the planet the game is played on (Sandbox) and the height of its plateau over the
+## planet's sphere (m), as the Asset TurnTable's game lighting; the sky's ray-march steps ("High").
+const DAY_PROFILE: String = "res://scenes/planet/atmospheres/tarsis_3.tres"
+const DAY_ALTITUDE: float = 5634.0
+const DAY_SKY_STEPS := Vector2i(32, 8)
 
 var _preview: CreatorPreview
 
@@ -255,9 +261,50 @@ func _measured() -> void:
 	world.environment.glow_enabled = false
 
 
+## --light=day: out of doors as the game shows it -- its sky shader over Sandbox's air, [param sun] tinted and dimmed
+## by that air, the team's look of the frame (GameLook: the numbers the game itself reads, as the Asset TurnTable's
+## game lighting does). A sky that lights the shade and that a wet eye reflects (the studio's is black). A sky and
+## a sun of this tool's own drew a skin grey and pink (the cheeks' hue 25 degrees in Lab, where the game's village
+## shows 57).
+func _game_day(env: Environment, sun: DirectionalLight3D) -> void:
+	var profile: AtmosphereProfile = load(DAY_PROFILE)
+	var to_star: Vector3 = sun.global_basis.z.normalized()
+	var lit: Dictionary = GameLook.sun_light(profile, DAY_ALTITUDE, to_star.y)
+	sun.light_color = lit["color"]
+	sun.light_energy = lit["energy"]
+	sun.shadow_opacity = GameLook.SUN_SHADOW_OPACITY
+	sun.shadow_blur = GameLook.SUN_SHADOW_BLUR
+	var material := ShaderMaterial.new()
+	material.shader = load("res://scenes/_universe/environment/sky.gdshader")
+	var values: Dictionary = GameLook.sky_uniforms(profile)
+	values.merge(GameLook.haze_uniforms(profile), true)
+	values.merge({
+		"planet_center": Vector3(0.0, -(profile.planet_radius + DAY_ALTITUDE), 0.0),
+		"to_star": to_star,
+		"view_steps": DAY_SKY_STEPS.x,
+		"light_steps": DAY_SKY_STEPS.y,
+		"sky_exposure": GameLook.sky_exposure(profile, GameLook.SUN_ENERGY),
+		"use_transmittance_lut": false,
+		"sky_bounce": Vector3.ZERO,
+		"star_angular_diameter": profile.star_angular_diameter,
+		"star_brightness": 1.0,
+		"star_limb_softness": 0.5,
+		"star_disc_dust": 1.0,
+	}, true)
+	for key: String in values:
+		material.set_shader_parameter(key, values[key])
+	var sky := Sky.new()
+	sky.sky_material = material
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 1.0
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	GameLook.apply_look(env)
+
+
 ## Other lights than the creator's studio, to judge the skin as the game shows it: "sun[:degrees to the side]" a
 ## hard sun from the side (60 degrees by default; less, and its shadow's edge falls on the cheek) and a dim sky (a
-## planet's noon), "day" that sun with its disc under a daylight sky, "soft" an overcast sky alone,
+## planet's noon), "day[:degrees to the side]" the game's own day (_game_day), "soft" an overcast sky alone,
 ## "top[:degrees behind]" a lamp overhead in a dim room: it grazes the forehead and the cheeks, where a relief shows
 ## the most; "panel[:metres above the head]" the game's LED panel there instead (3 m by default).
 func _relight(light: String) -> void:
@@ -272,12 +319,12 @@ func _relight(light: String) -> void:
 			lamp.visible = i == 0
 			lamp.rotation_degrees = Vector3(-90.0 - float(light.get_slice(":", 1)), 0.0, 0.0)
 			lamp.light_energy = 3.0
-		elif light.begins_with("sun") or light == "day":
+		elif light.begins_with("sun") or light.begins_with("day"):
 			lamp.visible = i == 0
 			lamp.rotation_degrees = Vector3(-50.0, -float(light.get_slice(":", 1)) if light.contains(":") else -60.0, 0.0)
 			lamp.light_energy = 3.0
 			# The sun's disc: a point light's shine on a wet eye is smaller than a pixel.
-			lamp.light_angular_distance = 0.5 if light == "day" else 0.0
+			lamp.light_angular_distance = 0.5 if light.begins_with("day") else 0.0
 		else:
 			lamp.visible = false
 	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
@@ -289,12 +336,5 @@ func _relight(light: String) -> void:
 		lamps[0].get_parent().add_child(panel)
 		var above: float = maxf(float(light.get_slice(":", 1)), 0.0)
 		panel.position = Vector3(0.0, 1.7 + (above if above > 0.0 else 3.0), 0.0)
-	if light == "day":
-		# Out of doors, as in the game: a sky that lights the shade and that a wet eye reflects (the studio's is black).
-		var sky := (world.environment.sky.sky_material as ProceduralSkyMaterial)
-		sky.sky_top_color = Color(0.25, 0.42, 0.75)
-		sky.sky_horizon_color = Color(0.65, 0.72, 0.8)
-		sky.ground_horizon_color = Color(0.5, 0.45, 0.4)
-		sky.ground_bottom_color = Color(0.25, 0.2, 0.17)
-		world.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		world.environment.ambient_light_energy = 1.0
+	if light.begins_with("day"):
+		_game_day(world.environment, lamps[0] as DirectionalLight3D)

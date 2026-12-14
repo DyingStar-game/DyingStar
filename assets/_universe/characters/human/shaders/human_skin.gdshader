@@ -62,6 +62,13 @@ uniform float occlusion_warmth : hint_range(0.0, 1.0) = 0.5;
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
 // Relief strength: 1 = as baked, lower = smoother skin.
 uniform float normal_strength : hint_range(0.0, 2.0) = 1.5;
+// How much of the sculpt's relief, and of the pores' (their micro relief and their pits), a woman's skin keeps, 0..1
+// of a man's (skin_look.w): hers is finer, and with a man's relief her cheek sparkled under a lamp. The cheeks'
+// lightness high-passed at 3 % of the distance between the eyes, on European faces of FFHQ remade from their
+// photo: 0.87 on the photos of 28 women and 1.16 on those of 14 men, 1.47 and 1.38 on their renders with one relief
+// for all, 1.01 and 1.29 with these (1.15 for the women at 0.75 and 0.4).
+uniform float female_relief : hint_range(0.0, 1.0) = 0.6;
+uniform float female_pores : hint_range(0.0, 1.0) = 0.3;
 // Roughness multiplier over the map: lower = oilier, shinier skin.
 uniform float roughness_scale : hint_range(0.0, 2.0) = 1.0;
 // Roughness added to the map: the sculpt's map alone reads as wet skin under a hard sun.
@@ -125,6 +132,7 @@ varying float spec_variance;
 varying float spec_occlusion;
 varying vec3 surface_normal;
 varying float lip_here;
+varying float sculpt_relief;
 
 // A tangent-space slope (xy of a normal map, -1..1) as a view-space normal.
 vec3 to_view(vec2 slope) {
@@ -150,9 +158,11 @@ void fragment() {
 	albedo *= 1.0 - blood * vec3(0.022, 0.15, 0.13);
 	float pigment = ((grain.g - 0.5) * 1.6 + (grain_wide.g - 0.5) * 0.8) * grain_pigment * uneven_gain;
 	albedo *= 1.0 - pigment * vec3(0.09, 0.11, 0.135);
-	albedo *= mix(1.0, grain.b, grain_pores);
+	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
+	float pores = mix(female_pores, 1.0, skin_look.w);
+	albedo *= mix(1.0, grain.b, grain_pores * pores);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
-	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength);
+	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);
 	albedo *= skin_details_occlusion(UV);
 	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
 	float open_sky = baked_shade * skin_details_occlusion(UV);
@@ -166,13 +176,13 @@ void fragment() {
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;
-	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength;
+	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
 	float age_slope = skin_look.z * age_relief;
 	if (smile_map > 0.5) {
 		age_slope *= mix(age_relief_sides, 1.0, smoothstep(0.3, 0.2, abs(UV.x - 0.5)));
 	}
 	line_slope = aged.xy * age_slope + skin_details_slope(UV);
-	vec3 n = normalize(vec3(base.xy + line_slope + micro_slope, base.z));
+	vec3 n = normalize(vec3(base.xy * sculpt_relief + line_slope + micro_slope, base.z));
 	vec3 n_dx = dFdx(n);
 	vec3 n_dy = dFdy(n);
 	spec_variance = min(spec_antialias * normal_strength * normal_strength * (dot(n_dx, n_dx) + dot(n_dy, n_dy)), 0.25);
@@ -204,9 +214,9 @@ void light() {
 	// Diffuse: one normal per channel, red the most blurred (it scatters the furthest), each wrapped
 	// past the terminator. The pores stay on green and blue.
 	vec2 lines = line_slope * line_scatter;
-	vec2 slope_r = textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0 + lines * 0.75;
-	vec2 slope_g = textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0 + micro_slope + lines;
-	vec2 slope_b = textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0 + micro_slope + lines;
+	vec2 slope_r = (textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0) * sculpt_relief + lines * 0.75;
+	vec2 slope_g = (textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
+	vec2 slope_b = (textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
 	float wrap = 0.5;
 	float sf = falloff_softness;
 	// Melanin absorbs the scattered light: a dark skin's channels fall off together.

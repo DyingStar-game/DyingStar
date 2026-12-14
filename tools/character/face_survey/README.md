@@ -208,7 +208,8 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
    `--sweep=eyebrows:0,1,2` one field's values; `--turn=-77` the second view turned to a profile (an ear, a jaw, the
    neck under a beard: what neither the front nor the three-quarter shows); `--light=sun` a hard sun instead of the studio (`sun:40`: 40
-   degrees to the side instead of 60, its shadow's edge on the cheek), `--light=day` that sun under a daylight sky (the
+   degrees to the side instead of 60, its shadow's edge on the cheek), `--light=day` the game's own day (tarsis_3's sky, sun
+   and exposure through `GameLook`, the sun 60 degrees to the side, `day:30` 30: what a face is under outdoors; the
    studio's sky is black: nothing for a wet eye to reflect, no light in the shade), `--light=top` a lamp overhead
    in a dim room (`top:16`: 16 degrees behind the head), `--light=panel` the game's LED panel there (an
    `AreaLight3D`, which a shader's `light()` gets only through `human_lamp.gdshaderinc`: the interiors' light);

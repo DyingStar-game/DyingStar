@@ -12,6 +12,7 @@ extends SubViewportContainer
 ## hour of the stage, and the creator works with the stage switched off too.
 
 const PUPPET := preload("res://scenes/_universe/characters/humanoids/human_puppet.tscn")
+const GameLook := preload("res://scenes/common/game_look.gd")
 ## Radians the figure turns per pixel dragged.
 const TURN_PER_PX: float = 0.01
 ## How fast the camera eases to its framing (per second).
@@ -33,9 +34,10 @@ const FACE_RISE: float = -0.06
 ## Ambient light: low, so the key light models the face (cheekbones, the jaw's shadow); flat, it made every
 ## face a mask of one colour.
 const AMBIENT: float = 0.35
-## AgX greys colours as it compresses them: skin came out a third paler than its texture and than FFHQ's
-## photos (chroma ~16 against ~25). Given back after it.
-const SATURATION: float = 1.2
+## AgX greys colours as it compresses them, the more the brighter they are: skin came out a quarter greyer than
+## FFHQ's photos (128 European faces remade from their photo, the cheeks' chroma in Lab: 20 against 26; 25 with this),
+## and hair with it (9 against 11). Given back after it.
+const SATURATION: float = 1.5
 const MIN_ZOOM: float = 0.5
 const MAX_ZOOM: float = 1.6
 
@@ -85,12 +87,14 @@ func _ready() -> void:
 	_viewport.add_child(stage)
 	stage.add_child(_environment())
 	# Key (front left and above, casts: a portrait's light, it models the cheekbones and shades under the
-	# jaw), fill (right, low: one side of the face a little darker than the other), rim (behind, low: from
+	# jaw; from 38 degrees up it lit the forehead 11 L over the cheeks and left the eyes in their sockets'
+	# shade, where 128 photos' foreheads are 4 over -- 7 from 24 degrees), fill (right, low: one side of the
+	# face a little darker than the other), rim (behind, low: from
 	# higher up it lit the crown of the hair white). The rim casts too: else it lit whatever faces back
 	# through the head -- the side of the nose in the crease of its wing, the corner of the eye -- and its
 	# grazing shine drew white lines there. Half the key's strength at most: stronger, it caught the ridge
 	# of a hollow cheek in a white streak.
-	for light: Array in [[Vector3(-38.0, -35.0, 0.0), 1.8, true], [Vector3(-10.0, 60.0, 0.0), 0.2, false],
+	for light: Array in [[Vector3(-24.0, -30.0, 0.0), 1.6, true], [Vector3(-10.0, 60.0, 0.0), 0.2, false],
 			[Vector3(-4.0, 165.0, 0.0), 0.4, true]]:
 		var lamp := DirectionalLight3D.new()
 		lamp.rotation_degrees = light[0]
@@ -282,6 +286,9 @@ func _environment() -> WorldEnvironment:
 	env.ambient_light_energy = AMBIENT
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	# The game's own exposure of the frame: without it a face was shown a third darker here than the game's sun
+	# shows it, and than a photo shows a skin of that tone (the cheeks 9 L under those of 128 photos).
+	env.tonemap_exposure = GameLook.LOOK_EXPOSURE
 	env.adjustment_enabled = true
 	env.adjustment_saturation = SATURATION
 	var world := WorldEnvironment.new()
