@@ -91,6 +91,12 @@ extends Resource
 @export_group("")
 
 
+## Dune fields computed in the relief of this biome's zones (DuneRelief): sand sheets, barchans, transverse,
+## longitudinal and mega dunes up to ~200 m, turned to the prevailing wind, in the mesh and the collision alike.
+## Off = the ground stays the heightmap's.
+@export var dune_fields: bool = false
+
+
 ## Does this biome displace the ground with a relief noise?
 func has_relief() -> bool:
 	return relief_max_m > relief_min_m and relief_wavelength_m > 0.0

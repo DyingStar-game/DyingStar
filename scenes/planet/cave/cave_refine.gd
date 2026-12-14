@@ -16,6 +16,10 @@ extends RefCounted
 const MARGIN_M := 10.0
 ## Slack (m) on a cave's extent around its entrance point, before its openings are worked out.
 const SITE_SLACK_M := 500.0
+## A cell near a pack canyon's wall is refined when its corners stand more than this x the pitch apart (tan 60 deg:
+## a cliff band; a talus of 30-35 deg is drawn well enough by the grid; tan 50 deg refined twice as many cells,
+## measured). GradeRefine.
+const PACK_STEEP_TAN := 1.73
 
 
 ## The plan rectangles of [param placement]'s openings, in its surface frame (x, z), not grown. A porch, bored
@@ -49,13 +53,18 @@ static func footprints(placement: CavePlacement) -> Array[Rect2]:
 static func zones(data: PlanetData, hp_nside: int, hp_ipix: int, pitch_m: float) -> Array:
     if hp_nside <= 0 or not GradeBed.carve_enabled(data, hp_nside, pitch_m):
         return []
-    var placements := data.stargrot_placements()
-    if placements.is_empty():
-        return []
     var center := HEALPix.pix2vec_nest(hp_nside, hp_ipix)
     # A pixel's corner is within 1.5 sides of its centre, even where HEALPix pixels are thin rhombi.
     var chunk_reach := 1.5 * HEALPix.pixel_side_length(hp_nside, data.radius) + 2.0 * pitch_m + MARGIN_M
     var result: Array = []
+    # The pack's canyon lines (CanyonLines) refine their cells the same way: the chunk's set, when one of its WALLS
+    # comes near (CanyonPackSetNative.Near leaves the floor and the plateau to the grid).
+    var pack_set: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix, chunk_reach)
+    if pack_set != null and data.pack_canyon_refine:
+        result.append({"canyon": pack_set, "pack": true, "steep_tan": data.pack_canyon_steep_tan})
+    var placements := data.stargrot_placements()
+    if placements.is_empty():
+        return result
     for placement in placements:
         if placement == null or not placement.refines_ground():
             continue
@@ -82,6 +91,9 @@ static func zone(site: Transform3D, rects: Array[Rect2]) -> Dictionary:
 ## GradeRefine passes one pitch: a cell overlapping a footprint has a corner within its half-diagonal of it.
 static func near(zones: Array, direction: Vector3, reach_m: float) -> bool:
     for zone: Dictionary in zones:
+        if zone.has("pack"):
+            # A pack canyon's record refines by its own rule (GradeRefine: near_pack and the cell's steepness).
+            continue
         var up: Vector3 = zone.up
         var along := direction.dot(up)
         if along <= 0.0:
@@ -91,4 +103,21 @@ static func near(zones: Array, direction: Vector3, reach_m: float) -> bool:
         for rect: Rect2 in zone.rects:
             if rect.grow(reach_m).has_point(plan):
                 return true
+    return false
+
+
+## How steep (corner height range over the pitch) a cell near a pack canyon's wall must be to be refined: the first
+## pack record's (one per chunk), -1 without any.
+static func pack_steep_tan(zones: Array) -> float:
+    for zone: Dictionary in zones:
+        if zone.has("pack"):
+            return float(zone.get("steep_tan", PACK_STEEP_TAN))
+    return -1.0
+
+
+## [method near] for the pack canyon records alone (their WALL bands, CanyonPackSetNative.Near).
+static func near_pack(zones: Array, direction: Vector3, reach_m: float) -> bool:
+    for zone: Dictionary in zones:
+        if zone.has("pack") and (zone.canyon as RefCounted).Near(direction, reach_m):
+            return true
     return false

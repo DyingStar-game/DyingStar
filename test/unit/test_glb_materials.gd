@@ -23,6 +23,10 @@ const OUTSIDE: PackedStringArray = [
 	"res://assets/_universe/environment/terrain/",
 	"res://scenes/planet/",
 	"res://assets/planets/tarsis_3/environment/canyon/",
+	"res://assets/planets/tarsis_3/environment/rocks/",
+	"res://assets/planets/tarsis_3/environment/sand_desert/",
+	"res://assets/planets/tarsis_3/environment/dusty_plain/",
+	"res://assets/planets/tarsis_3/environment/raw_mountain/",
 	"res://assets/_universe/characters/",
 	"res://assets/Universal Animation Library/",
 ]

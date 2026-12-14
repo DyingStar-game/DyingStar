@@ -1,0 +1,51 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/albedo_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_albedo.png",
+"ground/normal_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_normal.png",
+"ground/orh_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_orh.png",
+"ground/own_color": 1.0,
+"ground/tint": Color(0.82, 0.78, 0.7, 1),
+"ground/tile_m": 4.0,
+"ground/hex_tiling": false,
+"ground/detail_tile_m": 0.0,
+"ground/texture_gain": 2.4,
+"ground/texture_strength": 1.0,
+"ground/texture_contrast": 1.2,
+"ground/normal_strength": 1.3,
+"ground/roughness": 0.9,
+"ground/anti_tiling": 0.0,
+"ground/parallax_cm": 1.5,
+"ground/grain_strength": 0.6,
+"ground/grain_tile_cm": 20.0,
+"ground/sparkle_strength": 0.6,
+"ground/sparkle_density": 0.35,
+"ground/macro_strength": 0.3,
+"ground/macro_size_m": 400.0,
+"ground/transition_m": 300.0,
+"ground/layer2_share": 0.25,
+"ground/layer2_patch_m": 160.0,
+"ground/layer2_albedo": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
+"ground/layer2_normal": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_normal.png",
+"ground/layer2_orh": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_orh.png",
+"ground/layer2_tile_m": 1.5,
+"ground/layer2_gain": 3.0,
+"ground/layer2_tint": Color(0.3, 0.68, 0.62, 1),
+"ground/layer2_roughness": -0.3,
+"ground/layer3_share": 0.1,
+"ground/layer3_patch_m": 150.0,
+"ground/layer3_albedo": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_dust_albedo.png",
+"ground/layer3_normal": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_dust_normal.png",
+"ground/layer3_orh": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_dust_orh.png",
+"ground/layer3_tile_m": 3.5,
+"ground/layer3_gain": 2.6,
+"ground/layer3_tint": Color(1.04, 1.02, 1.0, 1),
+"ground/relief_min_m": -3.0,
+"ground/relief_max_m": 10.0,
+"ground/relief_wavelength_m": 300.0
+}
+note = "Desert sablonneux de corindon : sable fin laiteux ride par le vent, plages de gros cristaux bleu-vert scintillants dans les creux, voile de poussiere ; ondulations de 250 m dans le maillage."

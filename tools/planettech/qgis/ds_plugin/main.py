@@ -17,13 +17,14 @@ PLUGIN_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGE = __name__.split(".")[0]
 JOBS = f"{PACKAGE}.ds_plugin.jobs"
 
-#: The five exporters of the modifier pack, in the order "Export everything" runs them.
+#: The six exporters of the modifier pack, in the order "Export everything" runs them.
 MODIFIER_EXPORTS = [
     ("export_roads", "Routes"),
     ("export_biomes", "Régions"),
     ("export_mountains", "Massifs"),
     ("export_volcanoes", "Volcans"),
     ("export_rocky_terrain", "Terrain rocheux"),
+    ("export_canyons", "Canyons et falaises"),
 ]
 
 
@@ -63,7 +64,8 @@ class DyingStarPlugin:
         for module, label in MODIFIER_EXPORTS:
             self._add(exp, label, lambda _=False, m=module, l=label: self._export(m, l))
         self._add(exp, "Tout le pack de modificateurs", self.export_all_modifiers,
-                  tip="Routes, régions, massifs, volcans, terrain rocheux, puis un seul lien.")
+                  tip="Routes, régions, massifs, volcans, terrain rocheux, canyons, puis un "
+                      "seul lien.")
         exp.addSeparator()
         self._add(exp, "POI et régions nommées", lambda: self._export("export_poi", "POI"))
         self._add(exp, "Grottes", lambda: self._export("export_cave_sites", "Grottes"))

@@ -555,6 +555,20 @@ func _make_editor(key: String, f: Array) -> Control:
 			var c := CheckBox.new()
 			c.toggled.connect(func(on: bool) -> void: _on_value(key, on))
 			return c
+		NovaSchema.T_ENUM:
+			var o := OptionButton.new()
+			var names: Array = f[7] if f.size() > 7 else []
+			for n in names.size():
+				o.add_item(str(names[n]), n)
+			o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			o.item_selected.connect(func(i: int) -> void: _on_value(key, i))
+			return o
+		NovaSchema.T_COLOR:
+			var pick := ColorPickerButton.new()
+			pick.edit_alpha = false
+			pick.tooltip_text = "Cliquer pour choisir la couleur. Blanc = aucune teinte."
+			pick.color_changed.connect(func(c: Color) -> void: _on_value(key, c))
+			return pick
 		NovaSchema.T_TEXTURE:
 			var h := HBoxContainer.new()
 			var preview := TextureRect.new()
@@ -609,6 +623,10 @@ func _show_value(key: String) -> void:
 			(ed as EditorSpinSlider).value = float(value)
 		NovaSchema.T_BOOL:
 			(ed as CheckBox).button_pressed = bool(value)
+		NovaSchema.T_ENUM:
+			(ed as OptionButton).select(int(value))
+		NovaSchema.T_COLOR:
+			(ed as ColorPickerButton).color = NovaSchema.coerce(key, value)
 		NovaSchema.T_TEXTURE:
 			(ed.get_node("Path") as LineEdit).text = str(value)
 			var tex: Texture2D = null

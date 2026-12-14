@@ -176,6 +176,19 @@ def _expanded_box(nside, ipix, margin_m, radius_m):
     return (lon_min - m_deg / clat, lon_max + m_deg / clat, lat_min - m_deg, lat_max + m_deg)
 
 
+#: A Dying Mountain massif rises from its outline over at least this (m): no wall standing on the plain.
+DM_FEATHER_MIN_M = 1500.0
+
+
+def _ring_centre(ring):
+    """(lon, lat) of a ring's vertex mean, the ring unwrapped across the antimeridian."""
+    lon0 = ring[0][0]
+    lons = [lon0 + ((p[0] - lon0 + 180.0) % 360.0 - 180.0) for p in ring]
+    lon = sum(lons) / len(lons)
+    lon = (lon + 180.0) % 360.0 - 180.0
+    return float(lon), float(sum(p[1] for p in ring) / len(ring))
+
+
 def build_mountain_part(zones, radius_m, export_nside, max_quadtree_nside, table,
                         verbose=True, planet_name=""):
     """Build the MOUNTAIN part's levels and manifest.
@@ -196,6 +209,13 @@ def build_mountain_part(zones, radius_m, export_nside, max_quadtree_nside, table
             continue
         fields = resolve_style(z.get("props", {}), PRESETS, "alpine")
         fields["feather_m"] = max(float(fields.get("feather_m", FEATHER_MIN_M)), FEATHER_MIN_M)
+        if fields.get("relief") in ("dying_mountain", "dying_mountain_hole"):
+            # A Dying Mountain massif (scenes/planet/native/DmMassifShape.cs) rises over its feather, and every
+            # piece of it names the same plane: the centre of the whole outline (a hole, a plain the massif
+            # surrounds, names its massif's: same name, seed, dm_lon and dm_lat).
+            fields["feather_m"] = max(fields["feather_m"], DM_FEATHER_MIN_M)
+            if fields.get("dm_lon") is None or fields.get("dm_lat") is None:
+                fields["dm_lon"], fields["dm_lat"] = _ring_centre(ring)
         fields["impurity_intensity"] = resolve_impurity(
             fields.get("impurity_intensity"), ring, planet_name)
         prepared.append({

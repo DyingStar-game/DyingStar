@@ -7,7 +7,7 @@ class_name NovaSchema
 ## The dock builds its widgets from this table; the runtime reads defaults from it.
 
 ## Number of scatter layers each variant has (s1 … sN).
-const SCATTER_SLOTS := 6
+const SCATTER_SLOTS := 12
 
 ## Value kinds.
 const T_FLOAT := "float"
@@ -17,6 +17,10 @@ const T_BOOL := "bool"
 const T_TEXTURE := "texture"
 ## A list of resource paths to meshes or scenes (.glb, .tscn, .res, .mesh).
 const T_MESHES := "meshes"
+## A colour (RGB, no alpha), white = no change.
+const T_COLOR := "color"
+## One choice among named ones, stored as its number (0 = the first): the row's 8th field lists the names.
+const T_ENUM := "enum"
 
 ## Ground settings: [key, kind, default, min, max, label, help].
 const GROUND := [
@@ -45,6 +49,16 @@ const GROUND := [
 		"Intensité de la normal map. 0 = sol lisse sous la lumière."],
 	["ground/roughness", T_FLOAT, 0.85, 0.0, 1.0, "Rugosité",
 		"0 = sol brillant (reflets nets) ; 1 = sol mat."],
+	["ground/roughness_offset", T_FLOAT, 0.0, -1.0, 1.0, "Écart de rugosité",
+		"Ajouté à la rugosité de la matière principale (après sa carte et « Rugosité ») : positif = plus mate, "
+		+ "négatif = plus brillante. 0 = la sienne. Un sable sec est mat (0,9 et plus)."],
+	["ground/tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Teinte de la matière",
+		"Couleur multipliée à la matière principale. Blanc = aucune. Avec « Couleur propre » à 1, c'est la "
+		+ "couleur même du sol (la texture n'apporte que ses clairs et ses sombres)."],
+	["ground/own_color", T_FLOAT, 0.0, 0.0, 1.0, "Couleur propre",
+		"0 = la couleur vient de la roche de la zone (rocks.json), multipliée par les teintes de ce sol ; "
+		+ "1 = la roche ne compte plus, les teintes de ce sol sont sa couleur. Un sable pâle reste pâle "
+		+ "quelle que soit la roche ; la luminosité finale passe encore par albedo_multiplier (0,4)."],
 	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
@@ -80,6 +94,10 @@ const GROUND := [
 		"Taille au sol d'une répétition de la seconde texture."],
 	["ground/layer2_gain", T_FLOAT, 1.6, 0.0, 4.0, "Seconde matière : gain",
 		"Multiplie la seconde texture : plus clair ou plus sombre que la première."],
+	["ground/layer2_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Seconde matière : teinte",
+		"Couleur multipliée à la seconde matière (par exemple plus brune pour un sable humide). Blanc = aucune."],
+	["ground/layer2_roughness", T_FLOAT, 0.0, -1.0, 1.0, "Seconde matière : écart de rugosité",
+		"Ajouté à la rugosité de la seconde matière : négatif = plus brillante, positif = plus mate. 0 = la sienne."],
 	["ground/layer3_share", T_FLOAT, 0.0, 0.0, 1.0, "Troisième matière : part du sol",
 		"Part du sol couverte par une troisième matière (graviers, poussière…), par plages, par-dessus les "
 		+ "deux premières. 0 = aucune."],
@@ -95,6 +113,23 @@ const GROUND := [
 		"Taille au sol d'une répétition de la troisième texture."],
 	["ground/layer3_gain", T_FLOAT, 1.6, 0.0, 4.0, "Troisième matière : gain",
 		"Multiplie la troisième texture : plus clair ou plus sombre que les autres."],
+	["ground/layer3_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Troisième matière : teinte",
+		"Couleur multipliée à la troisième matière. Blanc = aucune."],
+	["ground/layer3_roughness", T_FLOAT, 0.0, -1.0, 1.0, "Troisième matière : écart de rugosité",
+		"Ajouté à la rugosité de la troisième matière : négatif = plus brillante, positif = plus mate."],
+	["ground/grain_strength", T_FLOAT, 0.0, 0.0, 2.0, "Grain fin : force",
+		"Un grain de quelques millimètres (une texture commune à tous les sols, tools/nova/make_grain_texture.py) "
+		+ "posé sur le sol près de la caméra : son relief et ses grains clairs et sombres, plein jusqu'à 20 fois "
+		+ "la taille de son motif, disparu à 75 fois (4 m et 15 m pour 20 cm). 0 = aucun."],
+	["ground/grain_tile_cm", T_FLOAT, 20.0, 5.0, 100.0, "Grain fin : taille du motif (cm)",
+		"Taille au sol d'une répétition du grain. 20 cm = grains d'environ 1,2 mm et quelques gros grains de "
+		+ "5 mm. Arrondie pour que le motif se referme tous les 16 m."],
+	["ground/sparkle_strength", T_FLOAT, 0.0, 0.0, 1.0, "Scintillement : force",
+		"Quelques grains font miroir et renvoient le soleil quand l'œil, le grain et le soleil s'alignent : "
+		+ "des éclats qui s'allument et s'éteignent quand on bouge, fixés au sol, éteints au-delà de 30 m. "
+		+ "La lumière vient du vrai soleil (ombres comprises). 0 = aucun."],
+	["ground/sparkle_density", T_FLOAT, 0.3, 0.0, 1.0, "Scintillement : densité",
+		"Part des grains qui peuvent scintiller. Seule une petite partie d'entre eux brille à un instant donné."],
 	["ground/relief_min_m", T_FLOAT, 0.0, -20.0, 0.0, "Relief : creux (m)",
 		"Le sol ondule entre ce creux et la bosse ci-dessous (vrai relief : maillage et collision). "
 		+ "Aplani sur les routes, nivelé sous les bâtiments. Creux = bosse = 0 : le relief du biome. "
@@ -122,6 +157,14 @@ const SCATTER := [
 		"Part de la hauteur de l'objet enfoncée dans le sol, pour qu'il ne flotte pas sur une pente."],
 	["align", T_FLOAT, 0.6, 0.0, 1.0, "Alignement sur le sol",
 		"0 = droit (vertical de la planète) ; 1 = couché sur la pente du sol."],
+	["wind_align", T_FLOAT, 0.0, 0.0, 1.0, "Orientation au vent",
+		"0 = chaque objet est tourné au hasard. 1 = l'avant du modèle (son axe +X) pointe là où souffle le vent "
+		+ "dominant du lieu (alizés, vents d'ouest, vents polaires selon la latitude : NovaWind) ; entre les deux, "
+		+ "l'objet s'en écarte d'autant plus. Pour les dunes, les traînées de sable, les pierres taillées par le vent."],
+	["regular", T_FLOAT, 0.0, 0.0, 1.0, "Régularité de l'espacement",
+		"0 = l'objet est posé n'importe où dans sa cellule (deux voisins peuvent se toucher). 1 = au milieu de sa "
+		+ "cellule : les objets sont espacés régulièrement de l'« Espacement » et ne se chevauchent pas s'ils sont "
+		+ "plus petits que lui. Pour un champ de dunes, des rangées de cultures, des dalles."],
 	["max_slope_deg", T_FLOAT, 35.0, 0.0, 90.0, "Pente max (°)",
 		"Pas d'objet sur une pente plus raide que cet angle."],
 	["clump_m", T_FLOAT, 0.0, 0.0, 5000.0, "Taille des amas (m)",
@@ -138,6 +181,18 @@ const SCATTER := [
 	["view_m", T_FLOAT, 0.0, 0.0, 20000.0, "Distance de vue (m)",
 		"Au-delà, la couche n'est ni posée ni dessinée. 0 = automatique (120 fois la taille de l'objet). "
 		+ "Une valeur courte permet une couche dense de petits débris autour du joueur."],
+	["site", T_ENUM, 0, 0, 8, "Où",
+		"Partout = la couche est posée sur toute la variante, fonds de canyon compris. Sinon elle n'est posée que dans "
+		+ "ce relief, ou dans une de ses zones : Canyon = tout son fond (talus, replats, lit) ; pied des parois = "
+		+ "cônes d'éboulis, talus, replats et bord du lit contre les parois (blocs tombés, sable) ; milieu du lit = "
+		+ "le fond loin des parois (galets, boue séchée). Réglée dans « Sol hors zone », une couche de relief "
+		+ "vaut pour tout le corps, quel que soit le biome traversé. Hors des canyons = la couche du biome n'est "
+		+ "pas posée dans les canyons qui le traversent (leurs propres couches y sont). Massif = sous un massif Dying "
+		+ "Mountain (rien n'y paraît, sa roche le recouvre) ; Massif : pied des parois = la bande où le massif sort "
+		+ "de la plaine (gros blocs, éboulis) ; pentes et arêtes = posée sur la roche du massif, sur ses pentes ou sur "
+		+ "ses arêtes et sommets. Liste : nova_sites.gd.",
+		["Partout", "Canyon", "Canyon : pied des parois", "Canyon : milieu du lit", "Hors des canyons", "Massif",
+				"Massif : pied des parois", "Massif : pentes", "Massif : arêtes et sommets"]],
 	["seed", T_INT, 0, 0, 999999, "Graine",
 		"Change la disposition sans changer la densité. Même graine = mêmes positions pour tous."],
 ]
@@ -187,12 +242,14 @@ static func coerce(key: String, value: Variant) -> Variant:
 	match f[1]:
 		T_FLOAT:
 			return clampf(float(value), float(f[3]), float(f[4]))
-		T_INT:
+		T_INT, T_ENUM:
 			return clampi(int(value), int(f[3]), int(f[4]))
 		T_BOOL:
 			return bool(value)
 		T_TEXTURE:
 			return str(value) if value != null else ""
+		T_COLOR:
+			return _color(value)
 		T_MESHES:
 			var out: Array = []
 			if value is Array or value is PackedStringArray:
@@ -201,3 +258,16 @@ static func coerce(key: String, value: Variant) -> Variant:
 						out.append(str(p))
 			return out
 	return value
+
+
+## A colour from a Color, "#rrggbb" (or a named colour) or [r, g, b] (0..1), opaque, each channel in 0..1.
+## Anything else is white.
+static func _color(value: Variant) -> Color:
+	var c := Color(1.0, 1.0, 1.0)
+	if value is Color:
+		c = value
+	elif value is String or value is StringName:
+		c = Color.from_string(str(value), Color(1.0, 1.0, 1.0))
+	elif (value is Array or value is PackedFloat32Array or value is PackedFloat64Array) and value.size() >= 3:
+		c = Color(float(value[0]), float(value[1]), float(value[2]))
+	return Color(clampf(c.r, 0.0, 1.0), clampf(c.g, 0.0, 1.0), clampf(c.b, 0.0, 1.0), 1.0)

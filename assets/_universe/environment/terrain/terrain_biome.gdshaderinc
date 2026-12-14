@@ -121,11 +121,31 @@ uniform bool nova_on = true;
 #else
 const bool nova_on = false;
 #endif
+// The micro-grain: nova_fine_pos wraps every NOVA_FINE_WRAP metres, so the grain's tile and the sparkle's
+// cells are whole fractions of it. The grain shows whole up to NEAR of its tiles from the camera and is gone
+// by FAR (4 m and 15 m for a 20 cm tile).
+const float NOVA_FINE_WRAP = 16.0;
+const float NOVA_GRAIN_NEAR = 20.0;
+const float NOVA_GRAIN_FAR = 75.0;
+// Sparkle: mirror grains on cells of at least NOVA_GLINT_CELL metres, never finer than NOVA_GLINT_PIXELS
+// screen pixels (a cell smaller than a pixel would flicker); full up to NEAR metres, none past FAR; the
+// largest tilt of a mirror grain off the ground (rad), how close to the sun's reflection its facet must
+// be to glint (rad), and its roughness. A glinting grain also reflects twice the light of the ground
+// (SPECULAR 1 instead of 0.5: a clean mineral face).
+const float NOVA_GLINT_CELL = 16.0 / 8192.0;
+const float NOVA_GLINT_PIXELS = 2.0;
+const float NOVA_GLINT_NEAR = 10.0;
+const float NOVA_GLINT_FAR = 30.0;
+const float NOVA_GLINT_TILT = 0.45;
+const float NOVA_GLINT_LOBE = 0.12;
+const float NOVA_GLINT_ROUGH = 0.25;
 // One row per variant id, NovaBody.PARAM_COLUMNS RGBA float texels (see NovaBody.refresh_ground):
 // 0 = albedo layer, normal layer, tile (m), texture strength; 1 = gain, normal strength, roughness,
 // blend sharpness; 2 = macro strength, macro size (m), anti-tiling, occlusion / roughness / height layer;
 // 3-4 and 5-6 = the second and third materials (4.w = close-up tile, 6.w = hex tiling); 7 = parallax depth,
-// texture contrast.
+// texture contrast, grain tile (m), own colour; 8 = tint, sparkle strength; 9 and 10 = the second and third
+// materials' tints and roughness offsets; 11 = unused; 12 = sparkle density, the first material's roughness offset,
+// grain strength.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
 uniform sampler2DArray nova_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray nova_normal : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -135,6 +155,8 @@ uniform sampler2DArray nova_normal : filter_linear_mipmap_anisotropic, repeat_en
 const vec2 NOVA_FLIP_V = vec2(1.0, -1.0);
 // Occlusion (R), roughness (G) and height (B) of the same grounds.
 uniform sampler2DArray nova_orh : filter_linear_mipmap_anisotropic, repeat_enable;
+// The micro-grain shared by every ground (NovaBody.GRAIN_TEXTURE): normal (R, G), brightness (B), height (A).
+uniform sampler2D nova_grain : filter_linear_mipmap_anisotropic, repeat_enable;
 
 // Far lighting (terrain_far_light.gdshaderinc) is included by terrain_biome.gdshader and
 // terrain_biome_nova.gdshader themselves, before this body: FarGround.lights_itself looks for that
@@ -166,9 +188,14 @@ varying vec4 nova_w;  // CUSTOM3: Nova weight of each palette slot
 // the mesh). After the indices terrain_far_light fixes for every ground shader.
 instance uniform vec4 nova_palette : instance_index(7);
 varying vec3 nova_view;  // fragment -> camera, model space (steep parallax)
+// The surface position wrapped every NOVA_FINE_WRAP metres (tri_pos wraps every 8192 m, where a float32 is
+// a millimetre coarse): the micro-grain and the sparkle are read there.
+varying vec3 nova_fine_pos;
 
 // Rocky terrain blocks below the mesh pitch (CUSTOM1) — rock_blocks().
 #include "res://scenes/planet/rock_blocks.gdshaderinc"
+// Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
+#include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
 
 // Snap a tiling scale to the seamless 1/WRAP grid (minimum one repeat/WRAP).
 float snap_scale(float raw) {
@@ -413,13 +440,15 @@ vec2 nova_plane(vec3 q, vec3 axis) {
 
 // Steep parallax occlusion mapping on the projection of `axis`: p slid along the view ray (v: towards the
 // camera, model space, unit) down to the height field of image `layer` (blue of nova_orh, 1 = top) at
-// tiling s, depth_m metres deep along the axis. With hex tiling the heights are those of the read that
-// weighs most at p.
-vec3 nova_parallax_axis(vec3 p, vec3 dx, vec3 dy, vec3 v, vec3 axis, float layer, float s, bool hex,
+// tiling s, depth_m metres deep under the ground (n: its geometric normal). The slide lies in the ground's
+// own plane, never in the projection's (up to 55 degrees off the ground on a planet, where it would slide
+// a depth or more even looking straight down, in streaks): looking straight down, nothing slides. With hex
+// tiling the heights are those of the read that weighs most at p.
+vec3 nova_parallax_axis(vec3 p, vec3 dx, vec3 dy, vec3 v, vec3 n, vec3 axis, float layer, float s, bool hex,
 		float depth_m) {
-	float vn = dot(v, axis);
+	float vn = dot(v, n);
 	// At grazing angles the slide is held to NOVA_POM_MAX_SLIDE depths: beyond, the steps show.
-	vec3 slide = -(v - axis * vn) / max(abs(vn), 1.0 / NOVA_POM_MAX_SLIDE) * depth_m;
+	vec3 slide = -(v - n * vn) / max(abs(vn), 1.0 / NOVA_POM_MAX_SLIDE) * depth_m;
 	vec2 gx = nova_plane(dx, axis) * s;
 	vec2 gy = nova_plane(dy, axis) * s;
 	vec2 off = hex ? nova_hex_top_offset(nova_plane(p, axis) * s, WRAP * s) : vec2(0.0);
@@ -449,18 +478,18 @@ vec3 nova_parallax_axis(vec3 p, vec3 dx, vec3 dy, vec3 v, vec3 axis, float layer
 // The position each of the three projections is read at (columns: the X, Y and Z planes), each slid in
 // its own plane. The planet's ground faces no axis over most of its surface, so the projections that
 // share it each get their parallax; one that does not count (w) keeps p.
-mat3 nova_parallax(vec3 p, vec3 dx, vec3 dy, vec3 view_m, vec3 w, float layer, float s, bool hex,
+mat3 nova_parallax(vec3 p, vec3 dx, vec3 dy, vec3 view_m, vec3 w, vec3 n, float layer, float s, bool hex,
 		float depth_m) {
 	vec3 v = normalize(view_m);
 	mat3 pm = mat3(p, p, p);
 	if (w.x > 0.01) {
-		pm[0] = nova_parallax_axis(p, dx, dy, v, vec3(1.0, 0.0, 0.0), layer, s, hex, depth_m);
+		pm[0] = nova_parallax_axis(p, dx, dy, v, n, vec3(1.0, 0.0, 0.0), layer, s, hex, depth_m);
 	}
 	if (w.y > 0.01) {
-		pm[1] = nova_parallax_axis(p, dx, dy, v, vec3(0.0, 1.0, 0.0), layer, s, hex, depth_m);
+		pm[1] = nova_parallax_axis(p, dx, dy, v, n, vec3(0.0, 1.0, 0.0), layer, s, hex, depth_m);
 	}
 	if (w.z > 0.01) {
-		pm[2] = nova_parallax_axis(p, dx, dy, v, vec3(0.0, 0.0, 1.0), layer, s, hex, depth_m);
+		pm[2] = nova_parallax_axis(p, dx, dy, v, n, vec3(0.0, 0.0, 1.0), layer, s, hex, depth_m);
 	}
 	return pm;
 }
@@ -474,6 +503,57 @@ vec3 nova_whiteout(vec2 tx, vec2 ty, vec2 tz, vec3 w, vec3 n) {
 	ny.z *= sign(n.y);
 	nz.z *= sign(n.z);
 	return normalize(nx.zyx * w.x + ny.xzy * w.y + nz.xyz * w.z);
+}
+
+// The micro-grain at p (nova_fine_pos, screen derivatives dx, dy), tiling s, triplanar weights w, around the shading normal n: its
+// brightness (0.5 = none) and the normal it bends n to (strength k). A second, coarser read with swapped
+// axes hides the repetition of the small tile.
+void nova_grain_read(vec3 p, vec3 dx, vec3 dy, float s, vec3 w, vec3 n, float k, out float tone, out vec3 nrm) {
+	float s2 = max(round(s * 0.613 * NOVA_FINE_WRAP), 1.0) / NOVA_FINE_WRAP;
+	// A projection weighing less than NOVA_PLANE_MIN is not read (neutral: no tone, no bend).
+	vec4 ax = vec4(1.0);
+	vec4 ay = vec4(1.0);
+	vec4 az = vec4(1.0);
+	if (w.x > NOVA_PLANE_MIN) {
+		ax = textureGrad(nova_grain, p.zy * s, dx.zy * s, dy.zy * s)
+				+ textureGrad(nova_grain, p.yz * s2, dx.yz * s2, dy.yz * s2);
+	}
+	if (w.y > NOVA_PLANE_MIN) {
+		ay = textureGrad(nova_grain, p.xz * s, dx.xz * s, dy.xz * s)
+				+ textureGrad(nova_grain, p.zx * s2, dx.zx * s2, dy.zx * s2);
+	}
+	if (w.z > NOVA_PLANE_MIN) {
+		az = textureGrad(nova_grain, p.xy * s, dx.xy * s, dy.xy * s)
+				+ textureGrad(nova_grain, p.yx * s2, dx.yx * s2, dy.yx * s2);
+	}
+	tone = (ax.b * w.x + ay.b * w.y + az.b * w.z) * 0.5;
+	nrm = nova_whiteout((ax.rg - 1.0) * k, (ay.rg - 1.0) * k, (az.rg - 1.0) * k, w, n);
+}
+
+// A mirror grain at p (nova_fine_pos) on the projection of the strongest weight of w, 0..1: how well it
+// reflects the sun into the eye, h being the half vector of the sun and the eye (model space). A cell is a
+// mirror grain at `density`, its facet tilted at random up to NOVA_GLINT_TILT off the shading normal n; it
+// glints when that facet is within NOVA_GLINT_LOBE of h, and only then does it bend the normal (to h, in
+// the caller): the other grains keep their light, no checker of tilted cells. The cells are as small as the
+// pixel allows (foot: a pixel's size on the ground, metres), two sizes apart by a factor 2, each cell of
+// the larger choosing one size once: no blend that would dull a glint. Fixed on the ground: they do not
+// swim when the camera moves, only light up and go out as the eye and the sun line up with them.
+float nova_glint(vec3 p, vec3 w, vec3 n, vec3 h, float foot, float density) {
+	vec2 q = w.x >= w.y && w.x >= w.z ? p.zy : (w.y >= w.z ? p.xz : p.xy);
+	float lvl = max(log2(foot * NOVA_GLINT_PIXELS / NOVA_GLINT_CELL), 0.0);
+	float big = NOVA_GLINT_CELL * exp2(floor(lvl) + 1.0);
+	float cell = nova_hash(vec3(floor(q / big), floor(lvl) + 41.0)) < fract(lvl) ? big : big * 0.5;
+	vec2 c = floor(q / cell);
+	float salt = log2(cell / NOVA_GLINT_CELL);
+	if (nova_hash(vec3(c, salt + 3.0)) >= density) {
+		return 0.0;
+	}
+	float tilt = NOVA_GLINT_TILT * sqrt(nova_hash(vec3(c.yx, salt + 17.0)));
+	float turn = 6.2831853 * nova_hash(vec3(c + 0.37, salt + 29.0));
+	vec3 t = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+	vec3 b = cross(n, t);
+	vec3 facet = n * cos(tilt) + (t * cos(turn) + b * sin(turn)) * sin(tilt);
+	return smoothstep(cos(NOVA_GLINT_LOBE), cos(NOVA_GLINT_LOBE * 0.4), dot(facet, h));
 }
 
 // A ground material's three images at p (derivatives dx, dy), tiling s, with hex tiling on the projections
@@ -560,6 +640,9 @@ void vertex() {
 	detail_layer = UV2.x;    // integer layer index (0 = blank)
 	detail_scale = UV2.y;    // per-biome tiling scale (world-space)
 	nova_w     = CUSTOM3;
+#ifdef NOVA
+	nova_fine_pos = mod(chunk_origin_mod, NOVA_FINE_WRAP) + VERTEX + CUSTOM0.xyz;
+#endif
 	// VERTEX already stores the final geometry position (dropped for
 	// skirt vertices, surface for terrain) — no displacement needed.
 }
@@ -609,6 +692,13 @@ void fragment() {
 	// hex tiling read with them under branches that differ from pixel to pixel.
 	vec3 tri_dx = dFdx(tri_pos);
 	vec3 tri_dy = dFdy(tri_pos);
+	// The same for the micro-grain and the sparkle (nova_fine_pos), Nova only.
+	vec3 fine_dx = vec3(0.0);
+	vec3 fine_dy = vec3(0.0);
+#ifdef NOVA
+	fine_dx = dFdx(nova_fine_pos);
+	fine_dy = dFdy(nova_fine_pos);
+#endif
 	// Under Nova's ground the detail octaves are not read where Nova's look is the whole look (27 to 45
 	// texture reads a pixel, all thrown away by the mix with st_sum = 1).
 	bool nova_owns = false;
@@ -718,6 +808,8 @@ void fragment() {
 	float st_sum = nova_on ? dot(nova_w, vec4(1.0)) : 0.0;
 	vec3 st_col = vec3(1.0);
 	float st_rough = roughness;
+	// How much of the fragment is a glinting grain (sparkle, below).
+	float glint_on = 0.0;
 	float mod_detail = mod;
 	vec3 sn_detail = sn_m;
 	if (st_sum > 0.004) {
@@ -731,6 +823,12 @@ void fragment() {
 		float rgh[4];
 		float wsum = 0.0;
 		// Plain arrays: indexing a vector with a loop variable is not portable to every backend.
+		// What each variant asks of the micro-grain (strength, tile) and the sparkle (strength, density),
+		// blended after the loop.
+		float grain_s[4];
+		float grain_t[4];
+		float glint_s[4];
+		float glint_d[4];
 		float w_in[4] = float[](nova_w.x, nova_w.y, nova_w.z, nova_w.w);
 		float id_in[4] = float[](nova_palette.x, nova_palette.y, nova_palette.z, nova_palette.w);
 		for (int i = 0; i < 4; i++) {
@@ -738,6 +836,10 @@ void fragment() {
 			nrms[i] = sn_detail;
 			rgh[i] = roughness;
 			wts[i] = 0.0;
+			grain_s[i] = 0.0;
+			grain_t[i] = 0.2;
+			glint_s[i] = 0.0;
+			glint_d[i] = 0.0;
 			float wi = w_in[i];
 			int id = int(id_in[i]);
 			if (wi < 0.004 || id <= 0) {
@@ -746,6 +848,9 @@ void fragment() {
 			vec4 p0 = nova_param(id, 0);
 			vec4 p1 = nova_param(id, 1);
 			vec4 p2 = nova_param(id, 2);
+			vec4 p7 = nova_param(id, 7);
+			vec4 p8 = nova_param(id, 8);
+			vec4 p12 = nova_param(id, 12);
 			float s = snap_scale(1.0 / max(p0.z, 0.01));
 			// Close to the camera the same textures are read again at a finer tile: the large tile, which
 			// does not repeat seen from afar, is a few dozen texels a metre underfoot.
@@ -760,7 +865,7 @@ void fragment() {
 			mat3 pm = mat3(tri_pos, tri_pos, tri_pos);
 			// The overlays' patch noise, read here for the parallax and kept for the overlays below (-1: not read).
 			float where_kept[2] = float[](-1.0, -1.0);
-			float pom_m = nova_param(id, 7).x;
+			float pom_m = p7.x;
 			float pom_k = pom_m > 0.0 ? 1.0 - smoothstep(NOVA_POM_NEAR, NOVA_POM_FAR, cam_dist) : 0.0;
 			if (pom_k > 0.0) {
 				float pom_layer = p2.w;
@@ -782,7 +887,7 @@ void fragment() {
 					}
 				}
 				if (pom_layer >= 0.0) {
-					pm = nova_parallax(tri_pos, tri_dx, tri_dy, nova_view, tw, pom_layer, pom_s,
+					pm = nova_parallax(tri_pos, tri_dx, tri_dy, nova_view, tw, nrm_m, pom_layer, pom_s,
 							nova_param(id, 6).w > 0.5, pom_m * pom_k);
 				}
 			}
@@ -833,6 +938,7 @@ void fragment() {
 				tex = nova_contrast(tex, p0.x, contrast);
 			}
 			cols[i] = p0.x >= 0.0 ? mix(vec3(1.0), tex * p1.x, p0.w) : vec3(mod_detail);
+			cols[i] *= p8.rgb;
 			// Occlusion, roughness and height of the ground, when it has the image for them: the hollows
 			// darken, the surface shines or not point by point, and "low" is a real height instead of a
 			// dark texel. Without the image: no occlusion, the one roughness, the texel's brightness.
@@ -844,7 +950,9 @@ void fragment() {
 					orh = mix(orh, nova_tri_orh(p2.w, pm, sd, tw, tri_dx, tri_dy), fine);
 				}
 				cols[i] *= mix(1.0, orh.r, NOVA_AO);
-				rough_i = clamp(orh.g * p1.z / NOVA_ROUGH_REF, 0.04, 1.0);
+				rough_i = clamp(orh.g * p1.z / NOVA_ROUGH_REF + p12.y, 0.04, 1.0);
+			} else if (p12.y != 0.0) {
+				rough_i = clamp(p1.z + p12.y, 0.04, 1.0);
 			}
 			// The second and third materials (sand, gravel, dust…), in patches, one over the other: a slow
 			// noise of its own says where each lies, and it takes the hollows of the first material first
@@ -883,10 +991,14 @@ void fragment() {
 						}
 					}
 					tex_b = nova_contrast(tex_b, pa.x, contrast);
-					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w);
+					// Its tint and roughness offset (column 9 for the second, 10 for the third).
+					vec4 pt = nova_param(id, 9 + k);
+					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w) * pt.rgb;
 					if (pb.z >= 0.0) {
 						col_b *= mix(1.0, orh_b.r, NOVA_AO);
-						rough_i = mix(rough_i, clamp(orh_b.g * p1.z / NOVA_ROUGH_REF, 0.04, 1.0), over[k]);
+						rough_i = mix(rough_i, clamp(orh_b.g * p1.z / NOVA_ROUGH_REF + pt.a, 0.04, 1.0), over[k]);
+					} else if (pt.a != 0.0) {
+						rough_i = mix(rough_i, clamp(p1.z + pt.a, 0.04, 1.0), over[k]);
 					}
 					cols[i] = mix(cols[i], col_b, over[k]);
 				}
@@ -896,6 +1008,11 @@ void fragment() {
 				float m = nova_noise(pp * sm, WRAP * sm) * 0.65
 						+ nova_noise(pp * sm * 2.0, WRAP * sm * 2.0) * 0.35;
 				cols[i] *= 1.0 + (m - 0.5) * 2.0 * p2.x;
+			}
+			// Its own colour: the rock's hue (biome_color, which multiplies everything below) divided out by
+			// that share, so the tints are the colour.
+			if (p7.w > 0.0) {
+				cols[i] *= mix(vec3(1.0), 1.0 / max(biome_color, vec3(0.02)), p7.w);
 			}
 			if (p0.y >= 0.0 && p1.y > 0.0) {
 				nrms[i] = hex ? hex_nrm : nova_tri_normal(p0.y, pm, s, tw, nrm_m, p1.y, tri_dx, tri_dy);
@@ -911,6 +1028,10 @@ void fragment() {
 				}
 			}
 			rgh[i] = rough_i;
+			grain_s[i] = p12.z;
+			grain_t[i] = p7.z;
+			glint_s[i] = p8.a;
+			glint_d[i] = p12.x;
 			float h = orh.b;
 			float edge = 1.0;
 			if (wi < 0.996 && cam_dist < NOVA_EDGE_FAR) {
@@ -928,17 +1049,52 @@ void fragment() {
 			vec3 c = vec3(0.0);
 			vec3 nn = vec3(0.0);
 			float r = 0.0;
+			float gs = 0.0;
+			float gt = 0.2;
+			float ks = 0.0;
+			float kd = 0.0;
+			float top = -1.0;
 			for (int i = 0; i < 4; i++) {
 				float k = wts[i] / wsum;
 				c += cols[i] * k;
 				nn += nrms[i] * k;
 				r += rgh[i] * k;
+				gs += grain_s[i] * k;
+				ks += glint_s[i] * k;
+				kd += glint_d[i] * k;
+				if (k > top) {
+					top = k;
+					gt = grain_t[i];
+				}
 			}
 			st_sum = clamp(st_sum, 0.0, 1.0);
 			st_col = mix(vec3(1.0), c, st_sum);
 			st_rough = r;
 			mod = mix(mod_detail, 1.0, st_sum);
 			sn_m = normalize(mix(sn_detail, normalize(nn), st_sum));
+			// The micro-grain close to the camera (the tile of the ground that weighs most): its light and
+			// dark grains and its relief.
+			float grain_k = gs > 0.0
+					? gs * st_sum * (1.0 - smoothstep(gt * NOVA_GRAIN_NEAR, gt * NOVA_GRAIN_FAR, cam_dist)) : 0.0;
+			if (grain_k > 0.0) {
+				float sg = max(round(NOVA_FINE_WRAP / max(gt, 0.01)), 1.0) / NOVA_FINE_WRAP;
+				float tone;
+				vec3 gn;
+				nova_grain_read(nova_fine_pos, fine_dx, fine_dy, sg, tw, sn_m, grain_k, tone, gn);
+				st_col *= max(1.0 + (tone - 0.5) * 2.0 * grain_k, 0.0);
+				sn_m = gn;
+			}
+			// Mirror grains: the sun's own light, through the lighting (its shadows too), glints off them.
+			float glint_k = ks > 0.0
+					? ks * st_sum * (1.0 - smoothstep(NOVA_GLINT_NEAR, NOVA_GLINT_FAR, cam_dist)) : 0.0;
+			if (glint_k > 0.0) {
+				// The half vector of the star (star_dir_world: the sun of the player's body) and the eye.
+				vec3 h = normalize(w2m * star_dir_world + normalize(nova_view));
+				float foot = max(length(fine_dx), length(fine_dy));
+				glint_on = nova_glint(nova_fine_pos, tw, sn_m, h, foot, kd) * glint_k;
+				sn_m = normalize(mix(sn_m, h, glint_on));
+				st_rough = mix(st_rough, NOVA_GLINT_ROUGH, glint_on);
+			}
 		} else {
 			st_sum = 0.0;
 		}
@@ -951,10 +1107,17 @@ void fragment() {
 	mod *= rock_blocks(rock, tri_pos, nrm_m, w2m * planet_up, cam_dist, sn_m);
 	shaded_normal = normalize(m2w * sn_m);
 	ALBEDO = clamp(biome_color * st_col * mod * albedo_multiplier, vec3(0.0), vec3(1.0));
+	// Canyon strata (canyon_strata.gdshaderinc): the layer's colour in place of the zone's tint, on canyon ground only,
+	// at the vertex's altitude (CUSTOM1.w); its rubble rougher than its cliffs.
+	float cy_rough = 0.0;
+	ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
+			canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, cy_rough);
 
 	// Increase roughness on steep cliff faces for a more matte rock look.
 	ROUGHNESS = mix(mix(roughness, st_rough, st_sum), min(roughness + 0.1, 1.0), cliff_factor);
+	ROUGHNESS = clamp(ROUGHNESS + cy_rough, 0.0, 1.0);
 	METALLIC  = metallic;
+	SPECULAR  = 0.5 + 0.5 * glint_on;
 
 	// Far terrain: shade on the TRUE smooth planet radial (world space) so distant coarse chunks light on
 	// a clean sphere normal (crisp great-circle terminator) instead of their wandering vertex normals (the

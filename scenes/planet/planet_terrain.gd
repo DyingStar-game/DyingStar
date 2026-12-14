@@ -636,6 +636,13 @@ var _server_feature_nodes: Dictionary = {}
 ## key -> {"node": Node3D, "chunks": {chunk key: true}} — refcounted by the
 ## chunks that own the summit, so overlapping LODs never draw two lakes.
 var _volcano_nodes: Dictionary = {}
+## Client: the fine mesh fields of the Dying Mountain chains (_acquire_dm_chains),
+## chain key -> {"node": DmFineField, "chunks": {chunk key: true}}.
+var _dm_chain_nodes: Dictionary = {}
+## Server: the fine collision tiles of the Dying Mountain volcanoes and chains (_dm_collision_acquire),
+## tile key -> {"body": StaticBody3D or null, "chunks": {chunk key: true}, "dead": bool}, and chunk key -> its tile keys.
+var _dm_collision_tiles: Dictionary = {}
+var _dm_collision_of_chunk: Dictionary = {}
 ## Canonical, bounded lava patches installed by authority; independent of chunk LOD.
 var lava_runtime: Node3D
 ## A volcano's lake and plume show on chunks of this LOD or finer.
@@ -734,7 +741,20 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	# POIs (POI villages, set_poi_zone) arrive later and are in no key: a chunk one reaches stays out of
 	# the disk cache.
 	_static_pois = StarMapPoi.load_for(data.planet_name)
+	# The canyon lines of the modifier pack (kind 13, CanyonLines): before the key. No canyon part in the pack:
+	# nothing changes.
+	data.prepare_pack_canyons()
+	if data.has_pack_canyons():
+		print("[canyon] %s: the pack's canyon lines are carved (%s)" % [data.planet_name, data.pack_canyon_signature()])
+		# Their strata colours: the regional stack's LUT over this body's altitudes (canyon_strata.gdshaderinc).
+		if not server_mode:
+			data.apply_pack_canyon_globals()
 	data.set_crack_exclusions(poi_crack_exclusions(data.planet_name))
+	# The dune fields (DuneRelief) of the biomes that ask for them: after the baked POIs (the dunes keep off them),
+	# before the key. No such biome on the body: nothing changes.
+	data.prepare_dunes()
+	if data.has_dunes():
+		print("[dunes] %s: dune fields are computed in the relief (%s)" % [data.planet_name, data.dune_signature()])
 	_pl = _pl_mark("pois", _pl)
 
 	# Initialize chunk disk cache (skipped in editor mode)
@@ -830,6 +850,18 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 			_mt += "_vr%d" % VolcanoRelief.ALGO_VERSION
 			if not LavaSettings.runtime_policy.is_empty():
 				_mt += "_" + LavaSettings.runtime_policy
+			_mt += data.dm_volcano_signature()
+		# Ridges: a record marked Dying Mountain leaves the terrain flat under its fine mesh (MountainRelief,
+		# DM_CHAIN_VERSION), keyed only when the planet has a ridge part (byte-identical key otherwise).
+		if data.ridge_fingerprint() != "":
+			_mt += "_dc%d" % MountainRelief.DM_CHAIN_VERSION
+		# The dune fields (DuneRelief): DuneRelief.ALGO_VERSION, "" on a body without any. In _mt, so in the
+		# chunk key and in relief_signature alike.
+		_mt += data.dune_signature()
+		# The Dying Mountain massifs (their terrain layer adds nothing): "" on a body without any.
+		_mt += data.dm_massif_signature()
+		# The pack's canyon lines: their part's fingerprint and CanyonLines.ALGO_VERSION, "" without any.
+		_mt += data.pack_canyon_signature()
 		# Rocky terrain: same rule, its algorithm keyed only where it is.
 		if data.rocky_fingerprint() != "" or data.debug_rock_enabled:
 			_mt += "_rk%d" % RockFieldRelief.ALGO_VERSION
@@ -1526,6 +1558,7 @@ func _unload_chunk(key: String) -> void:
 			if is_instance_valid(n):
 				(n as Node).queue_free()
 		_server_feature_nodes.erase(key)
+	_dm_collision_release(key)
 	if _server_chunk_tasks.has(key):
 		_server_chunk_tasks[key]["evicted"] = true
 
@@ -2108,6 +2141,7 @@ func _server_assemble_chunk(key: String, nside: int, ipix: int,
 	# sub-chunks pinned under bodies don't duplicate them.
 	if nside == planet_data.export_nside:
 		_spawn_chunk_features(key, nside, ipix)
+	_dm_collision_acquire(key, nside, ipix)
 	# Rail modules stand on their own box colliders (RailwayTrack): the bed is
 	# in the chunk shape, the rails are not. Built at the collision level, where
 	# the chunk's pieces partition the track exactly once.
@@ -2152,6 +2186,89 @@ static func _parse_nside_from_key(key: String) -> int:
 	if not n_part.begins_with("n"):
 		return 0
 	return int(n_part.substr(1))
+
+
+## Server: the fine collision of the Dying Mountain volcanoes and chains under chunk [param key] — the tiles of
+## DmFineField its ground touches, each built once on a worker (the same C# arrays as the client's mesh), shared by
+## the chunks that touch it and freed with the last of them. Their terrain lies sunk under them
+## (DmVolcanRelief.sink) or flat (a chain): these tiles ARE the ground there.
+func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
+	if not planet_data.mountains_active():
+		return
+	var dir := HEALPix.pix2vec_nest(nside, ipix)
+	# The export tile under the chunk's centre lists every volcano and ridge whose reach touches it.
+	var etile := HEALPix.vec2pix_nest(planet_data.export_nside, dir)
+	var field: GDScript = load(_DM_FIELD)
+	var reliefs: Array = []
+	for vv in planet_data.get_chunk_volcanoes(planet_data.export_nside, etile):
+		var vrel: RefCounted = field.relief_of_volcano(planet_data, vv)
+		if vrel != null:
+			reliefs.append(vrel)
+	for rr in planet_data.get_chunk_ridges(planet_data.export_nside, etile):
+		var crel: RefCounted = field.relief_of_chain(planet_data, rr)
+		if crel != null:
+			reliefs.append(crel)
+	for zz in planet_data.get_chunk_mountain_zones(planet_data.export_nside, etile):
+		var mrel: RefCounted = field.relief_of_massif(planet_data, zz)
+		if mrel != null:
+			reliefs.append(_dm_massif_relief(mrel))
+	if reliefs.is_empty():
+		return
+	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
+	var mine: Array = []
+	for rel in reliefs:
+		for t: Vector2i in field.tiles_near(rel, dir, half):
+			var tkey := "%s_%d_%d" % [rel.key, t.x, t.y]
+			var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
+			if entry.is_empty():
+				entry = {"body": null, "chunks": {}, "dead": false}
+				_dm_collision_tiles[tkey] = entry
+				PerfTasks.add_task("dm:fine_collision", func() -> void:
+					var shape: ConcavePolygonShape3D = field.collision_shape(rel, t.x, t.y)
+					_dm_collision_built.call_deferred(entry, shape, rel.origin_of(t.x * field.TILE_M, t.y * field.TILE_M), tkey))
+			(entry["chunks"] as Dictionary)[key] = true
+			mine.append(tkey)
+	if not mine.is_empty():
+		_dm_collision_of_chunk[key] = mine
+
+
+## Server: one Relief a massif, whatever the chunk that asks (its touch cache is shared).
+var _dm_massif_reliefs: Dictionary = {}
+
+
+func _dm_massif_relief(rel: RefCounted) -> RefCounted:
+	var known: RefCounted = _dm_massif_reliefs.get(rel.key)
+	if known == null:
+		_dm_massif_reliefs[rel.key] = rel
+		known = rel
+	return known
+
+
+func _dm_collision_built(entry: Dictionary, shape: ConcavePolygonShape3D, at: Vector3, tkey: String) -> void:
+	if entry["dead"]:
+		return
+	var body := StaticBody3D.new()
+	body.name = "DmCol_" + tkey
+	var cs := CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	body.position = at
+	add_child(body)
+	entry["body"] = body
+
+
+func _dm_collision_release(key: String) -> void:
+	for tkey: String in _dm_collision_of_chunk.get(key, []):
+		var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
+		if entry.is_empty():
+			continue
+		(entry["chunks"] as Dictionary).erase(key)
+		if (entry["chunks"] as Dictionary).is_empty():
+			entry["dead"] = true
+			if entry["body"] != null and is_instance_valid(entry["body"]):
+				(entry["body"] as Node).queue_free()
+			_dm_collision_tiles.erase(tkey)
+	_dm_collision_of_chunk.erase(key)
 
 
 ## Spawn cave/fumarole/volcano collision nodes from this chunk's populate
@@ -2756,6 +2873,8 @@ func _update_terrain() -> void:
 				var cmi: MeshInstance3D = _active_chunks[ck].get("mesh_instance")
 				if is_instance_valid(cmi):
 					cmi.layers = layer
+					if cmi.has_meta(&"canyon_shadow") and is_instance_valid(cmi.get_meta(&"canyon_shadow")):
+						(cmi.get_meta(&"canyon_shadow") as MeshInstance3D).layers = layer
 					cmi.set_instance_shader_parameter("star_dir_world", _star_dir_world)
 					if layer_changed:
 						FAR_GROUND.apply(cmi, want_celestial)  # native distant materials
@@ -5000,6 +5119,45 @@ func _lod_morph_edges(info: Dictionary) -> Array:
 	return [mask, start]
 
 
+## A LOD morph uniform of a chunk, set on its ground and on a canyon chunk's shadow twin alike (_canyon_shadow_twin).
+static func _set_morph_param(mi: MeshInstance3D, param: StringName, value: Variant) -> void:
+	mi.set_instance_shader_parameter(param, value)
+	if mi.has_meta(&"canyon_shadow"):
+		var twin: Variant = mi.get_meta(&"canyon_shadow")
+		if is_instance_valid(twin):
+			(twin as MeshInstance3D).set_instance_shader_parameter(param, value)
+
+
+## A canyon's refined chunk (PlanetChunk: mesh meta "canyon_refined") casts its shadow through a twin of the same mesh
+## with a plain shader (canyon_shadow.gdshader), SHADOWS_ONLY, while the chunk itself casts none: the same triangles
+## (so the same shadows) without the terrain shader in every shadow cascade — the refined chunks' shadows were 13 ms
+## of the frame on the rim and 35 ms on the floor (RTX 4080), about 1 ms through their twins. Only canyon chunks: every
+## other chunk of every body casts as it always did. Kept in mi's meta "canyon_shadow".
+const CANYON_SHADOW_SHADER := preload("res://scenes/planet/canyon/canyon_shadow.gdshader")
+static var _canyon_shadow_mat: ShaderMaterial = null
+
+
+func _canyon_shadow_twin(mi: MeshInstance3D, mesh: ArrayMesh) -> void:
+	if not bool(mesh.get_meta("canyon_refined", false)):
+		return
+	if _canyon_shadow_mat == null:
+		_canyon_shadow_mat = ShaderMaterial.new()
+		_canyon_shadow_mat.shader = CANYON_SHADOW_SHADER
+	var twin := MeshInstance3D.new()
+	twin.name = "canyon_shadow"
+	twin.mesh = mesh
+	twin.material_override = _canyon_shadow_mat
+	twin.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	twin.layers = mi.layers
+	for p: StringName in [&"lod_morph", &"lod_morph_edges"]:
+		var v: Variant = mi.get_instance_shader_parameter(p)
+		if v != null:
+			twin.set_instance_shader_parameter(p, v)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.add_child(twin)
+	mi.set_meta(&"canyon_shadow", twin)
+
+
 ## Every easing chunk one step on: smoothstep from 1 to 0 over LOD_MORPH_MS.
 func _advance_morphs() -> void:
 	if _morphing.is_empty():
@@ -5012,7 +5170,7 @@ func _advance_morphs() -> void:
 			_morphing.erase(key)
 			continue
 		var t := clampf(float(now - int(_morphing[key])) / LOD_MORPH_MS, 0.0, 1.0)
-		mi.set_instance_shader_parameter("lod_morph", 1.0 - t * t * (3.0 - 2.0 * t))
+		_set_morph_param(mi, &"lod_morph", 1.0 - t * t * (3.0 - 2.0 * t))
 		if t >= 1.0:
 			_morphing.erase(key)
 
@@ -6841,6 +6999,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	# Its air, at the body's current level of detail (see AtmosphereLod).
 	if _atmosphere_lod != null:
 		_set_far_air(mi, AtmosphereLod.chunk_params(planet_data.atmosphere_profile, _atmosphere_lod.level))
+	_canyon_shadow_twin(mi, mesh)
 	_chunks_node.add_child(mi)
 	info["mesh_instance"] = mi
 	_nova_dress_chunk(info, mesh, mi)
@@ -7024,6 +7183,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	_perf_end("asm:caves", _ztk)
 	_ztk = _perf_begin()
 	_acquire_volcano_nodes(info)
+	_acquire_dm_chains(info)
 	_perf_end("asm:volcano", _ztk)
 	_ztk = _perf_begin()
 	# Fumarole vents: decoration of the finest LOD (FumaroleSpawner).
@@ -8143,6 +8303,7 @@ func _remove_chunk(key: String) -> void:
 	var info: Dictionary = _active_chunks[key]
 	_release_bridges(key)
 	_release_volcano_nodes(key, info)
+	_release_dm_chains(key, info)
 	if info.has("mesh_instance") and info.mesh_instance:
 		info.mesh_instance.queue_free()
 	if info.has("vegetation") and info.vegetation:
@@ -8185,14 +8346,24 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 	_perf_end("vol:owned", _otk)
 	for v in owned:
 		var vol: VolcanoRelief.Volcano = v
-		if not VolcanoFeatures.wants_node(vol, VolcanoActivityProfile.for_planet(planet_data.planet_name)):
+		var wants_fx := VolcanoFeatures.wants_node(vol, VolcanoActivityProfile.for_planet(planet_data.planet_name))
+		if not wants_fx and vol.dm == null:
 			continue
 		var vkey := VolcanoFeatures.key_of(vol)
 		var entry: Dictionary = _volcano_nodes.get(vkey, {})
 		if entry.is_empty():
 			# vol:build / vol:enter (debug_perf): its nodes made, then entering the tree (the plume's _ready).
 			var _vtk := _perf_begin()
-			var node := VolcanoFeatures.build(planet_data, vol)
+			var node: Node3D = VolcanoFeatures.build(planet_data, vol) if wants_fx else null
+			# A Dying Mountain volcano: its fine mesh over the terrain, held with its lake and plume.
+			var fine: Node3D = _dm_field_of_volcano(vol)
+			if fine != null:
+				var both := Node3D.new()
+				both.name = "DmVolcano"
+				if node != null:
+					both.add_child(node)
+				both.add_child(fine)
+				node = both
 			_perf_end("vol:build", _vtk)
 			if node == null:
 				continue
@@ -8205,6 +8376,78 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 		keys.append(vkey)
 	if not keys.is_empty():
 		info["volcano_keys"] = keys
+
+
+## By path: DmFineField is loaded where a Dying Mountain relief is first met, not with the terrain.
+const _DM_FIELD := "res://scenes/planet/volcano/dm_fine_field.gd"
+
+
+## The fine mesh field of a Dying Mountain volcano (DmFineField), null for a cone.
+func _dm_field_of_volcano(vol: VolcanoRelief.Volcano) -> Node3D:
+	var field: GDScript = load(_DM_FIELD)
+	var rel: RefCounted = field.relief_of_volcano(planet_data, vol)
+	if rel == null:
+		return null
+	var foot: Vector3 = (vol.c + rel.east * (vol.reach_m() / planet_data.radius)).normalized()
+	return field.build(rel, DmFineMeshNode.material(rel.east, rel.c, rel.north, planet_data.ground_albedo_at(foot),
+			vol.h, vol.rc))
+
+
+## Client: the fine mesh fields of the Dying Mountain chains (ridge records with relief = dying_mountain) whose
+## reach touches chunk [param info] — one field a chain, shared by the chunks that touch it.
+func _acquire_dm_chains(info: Dictionary) -> void:
+	if is_server or int(info.get("lod", 99)) > VOLCANO_FEATURE_MAX_LOD or not planet_data.mountains_active():
+		return
+	# The chunk's export tile, as prepare_mountain_frame reads it: sampling only the centre child misses distant crests.
+	var level := int(info.get("nside", 1))
+	var ip := int(info.get("ipix", 0))
+	while level > planet_data.export_nside:
+		level >>= 1
+		ip >>= 2
+	var keys: Array = []
+	for rr in planet_data.get_chunk_ridges(level, ip):
+		var ridge: MountainRelief.Ridge = rr
+		if ridge.dm == null:
+			continue
+		var entry: Dictionary = _dm_chain_nodes.get(ridge.dm_key, {})
+		if entry.is_empty():
+			var field: GDScript = load(_DM_FIELD)
+			var rel: RefCounted = field.relief_of_chain(planet_data, ridge)
+			var node: Node3D = field.build_chain(rel, ridge.centerline[0])
+			_chunks_node.add_child(node)
+			entry = {"node": node, "chunks": {}}
+			_dm_chain_nodes[ridge.dm_key] = entry
+		(entry["chunks"] as Dictionary)[info.key] = true
+		keys.append(ridge.dm_key)
+	# The Dying Mountain massifs (mountain_range records with relief = dying_mountain): one field a massif too.
+	for zz in planet_data.get_chunk_mountain_zones(level, ip):
+		var zone: MountainRelief.Zone = zz
+		if zone.dm == null:
+			continue
+		var mentry: Dictionary = _dm_chain_nodes.get(zone.dm_key, {})
+		if mentry.is_empty():
+			var mfield: GDScript = load(_DM_FIELD)
+			var mrel: RefCounted = mfield.relief_of_massif(planet_data, zone)
+			var mnode: Node3D = mfield.build_chain(mrel, HEALPix.vec2lonlat(zone.dm.Centre()))
+			_chunks_node.add_child(mnode)
+			mentry = {"node": mnode, "chunks": {}}
+			_dm_chain_nodes[zone.dm_key] = mentry
+		(mentry["chunks"] as Dictionary)[info.key] = true
+		keys.append(zone.dm_key)
+	if not keys.is_empty():
+		info["dm_chain_keys"] = keys
+
+
+func _release_dm_chains(key: String, info: Dictionary) -> void:
+	for ckey in info.get("dm_chain_keys", []):
+		var entry: Dictionary = _dm_chain_nodes.get(ckey, {})
+		if entry.is_empty():
+			continue
+		(entry["chunks"] as Dictionary).erase(key)
+		if (entry["chunks"] as Dictionary).is_empty():
+			if is_instance_valid(entry["node"]):
+				(entry["node"] as Node).queue_free()
+			_dm_chain_nodes.erase(ckey)
 
 
 ## Rebuild only VFX after an offline profile edit; terrain geometry is unchanged.

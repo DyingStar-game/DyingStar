@@ -249,9 +249,18 @@ public partial class TileFrameNative
             Vector4 snap = crackLod
                 ? _crackNoise.Snap(dir, _radius, _crackSpacing, _crackWidth, _vSpacing, stitched ? 0.0 : _vMaxMove, _vFoot)
                 : new Vector4(dir.X, dir.Y, dir.Z, double.PositiveInfinity);
-            if (_vMasked && !(snap.X == dir.X && snap.Y == dir.Y && snap.Z == dir.Z)
-                && !(Factor(new Vector3(snap.X, snap.Y, snap.Z)) > 0.0))
-                snap = new Vector4(dir.X, dir.Y, dir.Z, double.PositiveInfinity);
+            if (_vMasked && !(snap.X == dir.X && snap.Y == dir.Y && snap.Z == dir.Z))
+            {
+                double sw = Factor(new Vector3(snap.X, snap.Y, snap.Z));
+                // NaN: a pack canyon tile not registered yet (CanyonTilesNative.CrackMask): the GDScript decides.
+                if (double.IsNaN(sw))
+                {
+                    _vState[idx] = VertGdscript;
+                    return true;
+                }
+                if (!(sw > 0.0))
+                    snap = new Vector4(dir.X, dir.Y, dir.Z, double.PositiveInfinity);
+            }
             var moved = new Vector3(snap.X, snap.Y, snap.Z);
             if (moved != dir)
                 snapped = 1;
@@ -317,6 +326,11 @@ public partial class TileFrameNative
         if (crackHere)
         {
             double cw = _vMasked ? Factor(dir) : 1.0;
+            if (double.IsNaN(cw))
+            {
+                _vState[idx] = VertGdscript;
+                return true;
+            }
             if (cw > 0.0)
             {
                 double edgeOff = (_crackDepth <= 0.0 || _crackWidth <= 0.0 || crackD >= _crackWidth * 0.5) ? 0.0 : -_crackDepth;

@@ -90,6 +90,23 @@ class Job extends RefCounted:
 	var local_cache := {}
 
 
+## The sub-grid of a chunk refined for the pack canyons' walls alone (GradeSettings.REFINE_K elsewhere).
+static var pack_refine_k := 4
+## Such a chunk's patch is built by the frame's C# half (TileFrameNative.RefinePackPrepare / Finish) when its
+## caller names the sampler (build's [param native]); false = the GDScript below, the reference
+## (test_pack_refine_native).
+static var use_native_pack := true
+## How many patches the C# half has built (the parity test checks that it served).
+static var native_pack_patches := 0
+## The pack canyons' saw-teeth: a cell of a chunk a pack canyon's
+## band reaches is refined when the surface at its centre stands more than this off the mean of its corners (a floor
+## edge, a bench, a ravine, a butte its corners do not see), on top of the steep-cell rule; 0 = off.
+static var pack_centre_tol_m := 3.0
+## ... and every such cell left on the grid takes the diagonal whose midpoint lies nearer its centre (the one along the
+## break of slope), at every level, in the mesh and the collision alike (pack_flips); false = the grid's own diagonal.
+static var pack_break_diagonal := true
+
+
 ## Build the patch for chunk (hp_nside, hp_ipix) on the coarse [param grid] (Grid.new):
 ##
 ## [code]res[/code] — the grid resolution; [code]dirs[/code] — the coarse grid directions;
@@ -114,7 +131,8 @@ class Job extends RefCounted:
 ##     tris: PackedInt32Array — indices < (res+1)² are coarse vertices,
 ##           (res+1)² + i is sub-vertex i }.
 static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_ctx: Dictionary,
-		sampler: Callable, outward: bool, laps: Dictionary = {}) -> Dictionary:
+		sampler: Callable, outward: bool, laps: Dictionary = {}, native: Dictionary = {},
+		pk_samples: PackedFloat64Array = PackedFloat64Array()) -> Dictionary:
 	var res := grid.res
 	var grid_dirs := grid.dirs
 	var grid_h := grid.h
@@ -175,6 +193,28 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 	var timed := not laps.is_empty()
 	var t_lap := Time.get_ticks_usec() if timed else 0
 	var pad_corners := 0
+	# The pack's canyon lines (CanyonLines): their walls are refined only where the grid cannot draw them — a cell
+	# near a wall whose corners stand more than CaveRefine.pack_steep_tan x pitch apart (a cliff band, not a talus).
+	var pk_tan := CaveRefine.pack_steep_tan(caves) if not caves.is_empty() else -1.0
+	# A chunk refined for the pack canyons' walls alone: the frame's C# half (TileFrameNative.RefinePackPrepare /
+	# Finish) builds the same patch, bit for bit, when [param native] names [param sampler]'s frame, tile, level and
+	# pitch.
+	if use_native_pack and not native.is_empty():
+		var fast := _build_pack_native(data, hp_nside, hp_ipix, grid, rw_ctx, outward, native, pitch, caves,
+				pk_samples)
+		if int(fast.get("status", 2)) == 0:
+			return {}
+		if int(fast.get("status", 2)) == 1:
+			native_pack_patches += 1
+			var fast_pos: Array[Vector3] = []
+			fast_pos.assign(fast["pos"] as PackedVector3Array)
+			return {"quads": fast["quads"], "pos": fast_pos, "dirs": fast["dirs"], "normals": fast["normals"],
+					"quad_of": fast["quad_of"], "frac": fast["frac"], "tris": fast["tris"]}
+	var near_pk := PackedByteArray()
+	if pk_tan > 0.0:
+		near_pk.resize(n_coarse)
+	var pk_cell := PackedByteArray()
+	pk_cell.resize(res * res)
 	for yi in res + 1:
 		for xi in res + 1:
 			var idx := yi * (res + 1) + xi
@@ -187,6 +227,8 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 			if not pads.is_empty() and PadBed.near(pads, ll, mpd, pitch, pad_frames):
 				near_track[idx] = 1
 				pad_corners += 1
+			if pk_tan > 0.0 and CaveRefine.near_pack(caves, grid_dirs[yi][xi], pitch):
+				near_pk[idx] = 1
 			if not caves.is_empty() and CaveRefine.near(caves, grid_dirs[yi][xi], pitch):
 				near_track[idx] = 1
 			if pieces.is_empty():
@@ -243,6 +285,13 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 					or near_portal[c01] == 1 or near_portal[c11] == 1:
 				quads[qi] = 1
 				any = true
+			elif pk_tan > 0.0 and (near_pk[c00] == 1 or near_pk[c10] == 1 or near_pk[c01] == 1 or near_pk[c11] == 1):
+				var lo := minf(minf(grid_h[c00], grid_h[c10]), minf(grid_h[c01], grid_h[c11]))
+				var hi := maxf(maxf(grid_h[c00], grid_h[c10]), maxf(grid_h[c01], grid_h[c11]))
+				if hi - lo > pk_tan * pitch or pack_centre_off(pk_samples, res, qi, grid_h, c00, c10, c01, c11):
+					quads[qi] = 1
+					pk_cell[qi] = 1
+					any = true
 	if not any:
 		return {}
 	if timed:
@@ -251,6 +300,18 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 		laps["r_n_pads"] = float(pads.size())
 		laps["r_n_pad_corners"] = float(pad_corners)
 	var spent0 := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) if timed else 0
+	# A chunk refined for the pack canyons' walls alone takes a sub-grid of pack_refine_k (6 m at Tarsis 3's finest
+	# grid): their bands are tens of metres, not a road's centimetres, and a cell costs (k + 1)^2 sampled sub-vertices.
+	# Every refined cell of the chunk then has that k: the shared cell edges stay crack-free (the border edges of pack
+	# cells are interpolated, never re-sampled, on both chunks).
+	if pk_tan > 0.0:
+		var only_pack := true
+		for qi in res * res:
+			if quads[qi] == 1 and pk_cell[qi] == 0:
+				only_pack = false
+				break
+		if only_pack:
+			k = pack_refine_k
 
 	# The lines that have a tunnel, and the widest bore of them (_cell_bore_pieces).
 	var tunnel_pieces: Array = []
@@ -430,6 +491,12 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 					if nn.dot(d) < 0.0:
 						nn = -nn
 					normals[si] = nn.normalized() if nn.length_squared() > 0.0 else d
+			# A canyon's cell: each sub-quad is cut along its shorter diagonal in 3D. A cliff 30 m high stands on a
+			# few sub-cells; cut always the same way, its foot and its top zigzagged across the grid — dark saw-teeth
+			# at the foot of every steep wall. The shorter diagonal follows the crease (the two corners on the floor
+			# are joined, not a floor corner to one high on the cliff). Inside the sub-quad only: the edges, shared
+			# with the neighbours, do not change.
+			var shortest := pk_cell[yi * res + xi] == 1
 			# The bore test's lines for this cell: none when no tunnel can reach it, else the segments
 			# that can be the nearest to one of its vertices.
 			var cell_pieces: Array = []
@@ -448,8 +515,12 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 					var p01: Vector3 = cell_pos[(b + 1) * (k + 1) + a]
 					var p11: Vector3 = cell_pos[(b + 1) * (k + 1) + a + 1]
 					var t_tri := Time.get_ticks_usec() if timed else 0
-					_tri(job, v00, v01, v10, p00, p01, p10, bore, cell_pieces)
-					_tri(job, v10, v01, v11, p10, p01, p11, bore, cell_pieces)
+					if shortest and p00.distance_squared_to(p11) < p10.distance_squared_to(p01) - 1e-6:
+						_tri(job, v00, v01, v11, p00, p01, p11, bore, cell_pieces)
+						_tri(job, v00, v11, v10, p00, p11, p10, bore, cell_pieces)
+					else:
+						_tri(job, v00, v01, v10, p00, p01, p10, bore, cell_pieces)
+						_tri(job, v10, v01, v11, p10, p01, p11, bore, cell_pieces)
 					if timed:
 						_lap(laps, "r_bore", t_tri)
 	if timed:
@@ -478,6 +549,115 @@ static func _near_track(q: Dictionary, prof: Dictionary, floor_margin: float,
 		return false
 	var kind := int(seg["kind"])
 	return kind == GradeSettings.Kind.GROUND or kind == GradeSettings.Kind.GORGE
+
+
+## The keys of a context that refines for the pack canyons' walls alone (CaveRefine.zones' "pack" records): no
+## profiled line, pad, village or cave opening, so GradeBed.apply leaves every height as sampled.
+const PACK_ONLY_KEYS := ["m_per_deg", "floor_margin", "caves"]
+
+
+## [method build] through TileFrameNative.RefinePackPrepare / Finish: {"status": 2} when this chunk is not
+## refined for the pack canyons' walls alone, or the C# could not finish it (GDScript then builds the patch), 0 when
+## no cell is refined, 1 with the patch. [param native]: {frame, ipix, nside, spacing} of the sampler, which reads with CrackCarve.AUTO.
+static func _build_pack_native(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_ctx: Dictionary,
+		outward: bool, native: Dictionary, pitch: float, caves: Array,
+		pk_samples: PackedFloat64Array = PackedFloat64Array()) -> Dictionary:
+	var frame: PlanetData.TileFrame = native.get("frame", null)
+	if frame == null or not frame.native_ok or PropNet.prof_on or caves.is_empty() \
+			or int(native.get("nside", -1)) <= 0:
+		return {"status": 2}
+	for key: Variant in rw_ctx:
+		if not PACK_ONLY_KEYS.has(key):
+			return {"status": 2}
+	var sets: Array[RefCounted] = []
+	for zone: Dictionary in caves:
+		if not zone.has("pack"):
+			return {"status": 2}
+		sets.append(zone.canyon)
+	var flat := PackedVector3Array()
+	for row: PackedVector3Array in grid.dirs:
+		flat.append_array(row)
+	var fxy := HEALPix.pix2face_xy(hp_nside, hp_ipix)
+	var nv = frame.native
+	var phis: PackedFloat64Array = nv.RefinePackPrepare(flat, grid.res, grid.h, grid.band, grid.skip_quads,
+			PackedVector3Array(grid.world), sets, CaveRefine.pack_steep_tan(caves), pack_refine_k, int(fxy["face"]),
+			float(fxy["ix"]), float(fxy["iy"]), hp_nside, pitch, data.radius, outward, int(native["ipix"]),
+			int(native["nside"]), float(native["spacing"]), pk_samples, pack_centre_tol_m)
+	var status: int = nv.RefinePackStatus()
+	if status != 1:
+		return {"status": status}
+	# The engine's sine and cosine (HEALPix._face_xy_to_vec's): .NET's differ from them by an ulp now and then.
+	var sines := PackedFloat64Array()
+	var cosines := PackedFloat64Array()
+	sines.resize(phis.size())
+	cosines.resize(phis.size())
+	for i in phis.size():
+		sines[i] = sin(phis[i])
+		cosines[i] = cos(phis[i])
+	return nv.RefinePackFinish(sines, cosines)
+
+
+## does the surface at cell [param qi]'s centre ([param samples], pack_samples) stand more than
+## pack_centre_tol_m off the mean of its corners [param grid_h]? TileFrameNative.CentreOff, the same arithmetic.
+static func pack_centre_off(samples: PackedFloat64Array, res: int, qi: int, grid_h: PackedFloat64Array, c00: int,
+		c10: int, c01: int, c11: int) -> bool:
+	if pack_centre_tol_m <= 0.0 or samples.size() < res * res:
+		return false
+	var hc := samples[qi]
+	if is_nan(hc):
+		return false
+	var mean := (((grid_h[c00] + grid_h[c10]) + grid_h[c01]) + grid_h[c11]) * 0.25
+	return absf(hc - mean) > pack_centre_tol_m
+
+
+## the sampler's heights a chunk's pack-canyon cells are judged by (TileFrameNative.PackCellSamples: the
+## centre of every cell with a corner in a pack canyon's band, then those cells' corners), or an empty array when no
+## pack canyon reaches the chunk or the frame cannot answer (the chunk is then meshed as before). [param native]:
+## {frame, ipix, nside, spacing}, the sampler the refinement reads with. The mesh and the collision builders ask it
+## with the same grid and sampler, so they cut every cell alike.
+static func pack_samples(data: PlanetData, hp_nside: int, hp_ipix: int, res: int, grid_dirs: Array,
+		native: Dictionary) -> PackedFloat64Array:
+	if not (pack_break_diagonal or pack_centre_tol_m > 0.0) or res < 1 or not data.has_pack_canyons():
+		return PackedFloat64Array()
+	var frame: PlanetData.TileFrame = native.get("frame", null)
+	if frame == null or not frame.native_ok or int(native.get("nside", -1)) <= 0:
+		return PackedFloat64Array()
+	var pitch: float = (grid_dirs[0][0] as Vector3).angle_to(grid_dirs[0][1]) * data.radius
+	var reach := 1.5 * HEALPix.pixel_side_length(hp_nside, data.radius) + 2.0 * pitch
+	var cset: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix, reach)
+	if cset == null:
+		return PackedFloat64Array()
+	var flat := PackedVector3Array()
+	for row: PackedVector3Array in grid_dirs:
+		flat.append_array(row)
+	var sets: Array[RefCounted] = [cset]
+	return frame.native.PackCellSamples(flat, res, sets, pitch, int(native["ipix"]), int(native["nside"]),
+			float(native["spacing"]))
+
+
+## which grid cells take the other diagonal (corners 00-11 instead of the grid's 10-01): those of
+## [param samples] (pack_samples) whose centre lies nearer the midpoint of 00-11 than of 10-01 by more than a
+## centimetre — the diagonal along the break of slope (the floor's edge, a bench, the rim). Empty: none.
+static func pack_flips(res: int, samples: PackedFloat64Array) -> PackedByteArray:
+	var flips := PackedByteArray()
+	if not pack_break_diagonal or samples.size() != res * res + (res + 1) * (res + 1):
+		return flips
+	flips.resize(res * res)
+	var n := res * res
+	for yi in res:
+		for xi in res:
+			var qi := yi * res + xi
+			var hc := samples[qi]
+			if is_nan(hc):
+				continue
+			var c00 := n + yi * (res + 1) + xi
+			var h00 := samples[c00]
+			var h10 := samples[c00 + 1]
+			var h01 := samples[c00 + res + 1]
+			var h11 := samples[c00 + res + 2]
+			if absf(hc - 0.5 * (h00 + h11)) < absf(hc - 0.5 * (h10 + h01)) - 0.01:
+				flips[qi] = 1
+	return flips
 
 
 ## Is the border edge of cell (xi, yi) re-sampled rather than interpolated?

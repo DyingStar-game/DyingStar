@@ -345,3 +345,116 @@ func test_a_model_is_read_once_for_every_variant() -> void:
 	var first := NovaScatter.load_mesh(path)
 	assert_not_null(first, "the model gives a mesh")
 	assert_same(NovaScatter.load_mesh(path), first, "read once: the same mesh the second time")
+
+
+func test_the_sand_settings_change_nothing_by_default() -> void:
+	var white := Color(1.0, 1.0, 1.0)
+	for key: String in ["ground/tint", "ground/layer2_tint", "ground/layer3_tint"]:
+		assert_eq(NovaSchema.default_of(key), white, "%s: white, no tint" % key)
+	for key: String in ["ground/own_color", "ground/roughness_offset", "ground/layer2_roughness", "ground/layer3_roughness",
+			"ground/grain_strength", "ground/sparkle_strength"]:
+		assert_eq(NovaSchema.default_of(key), 0.0, "%s: off" % key)
+
+
+func test_colours_are_coerced_from_a_color_text_or_list() -> void:
+	assert_eq(NovaSchema.coerce("ground/tint", Color(0.9, 0.8, 0.7, 0.2)), Color(0.9, 0.8, 0.7, 1.0), "opaque")
+	assert_eq(NovaSchema.coerce("ground/tint", "#ff8000"), Color(1.0, 128.0 / 255.0, 0.0, 1.0))
+	assert_eq(NovaSchema.coerce("ground/layer2_tint", [0.5, 2.0, -1.0]), Color(0.5, 1.0, 0.0, 1.0), "clamped")
+	assert_eq(NovaSchema.coerce("ground/layer3_tint", 3), Color(1.0, 1.0, 1.0), "anything else is white")
+
+
+func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
+	var body := _body_with([{"biome_type": "test-nova_biome"}])
+	var own := body.profile_for_edit(NovaBody.body_biome_path(BODY, "test-nova_biome"))
+	var values := {"ground/parallax_cm": 1.5, "ground/grain_strength": 0.8, "ground/grain_tile_cm": 25.0,
+			"ground/own_color": 0.75, "ground/tint": Color(0.9, 0.85, 0.7), "ground/sparkle_strength": 0.4,
+			"ground/layer2_tint": Color(0.7, 0.6, 0.5), "ground/layer2_roughness": -0.3,
+			"ground/layer3_tint": Color(0.5, 0.5, 0.5), "ground/layer3_roughness": 0.2,
+			"ground/sparkle_density": 0.35, "ground/roughness_offset": 0.3}
+	for k: String in values:
+		own.set_own(k, values[k])
+	var mat := body.build_material(null)
+	var img: Image = body._params_img
+	assert_eq(img.get_width(), NovaBody.PARAM_COLUMNS)
+	var near := func(a: Color, b: Color, what: String) -> void:
+		for c in 4:
+			assert_almost_eq(a[c], b[c], 1e-5, "%s (channel %d)" % [what, c])
+	near.call(img.get_pixel(7, 2), Color(0.015, 1.0, 0.25, 0.75), "7: parallax (m), texture contrast, grain tile (m), own colour")
+	near.call(img.get_pixel(8, 2), Color(0.9, 0.85, 0.7, 0.4), "8: tint, sparkle")
+	near.call(img.get_pixel(9, 2), Color(0.7, 0.6, 0.5, -0.3), "9: second material's tint, roughness offset")
+	near.call(img.get_pixel(10, 2), Color(0.5, 0.5, 0.5, 0.2), "10: third material's")
+	assert_almost_eq(img.get_pixel(12, 2).r, 0.35, 1e-5, "12: sparkle density")
+	assert_almost_eq(img.get_pixel(12, 2).g, 0.3, 1e-5, "12: the first material's roughness offset")
+	assert_almost_eq(img.get_pixel(12, 2).b, 0.8, 1e-5, "12: the micro-grain's strength (7.y is the texture contrast)")
+	near.call(img.get_pixel(8, 1), Color(1.0, 1.0, 1.0, 0.0), "a variant left alone: white, no sparkle")
+	# In the game the micro-grain comes with the texture arrays, from a worker (NovaBody._refresh_textures_later).
+	body.join_textures()
+	await get_tree().process_frame
+	assert_not_null(mat.get_shader_parameter("nova_grain"), "the micro-grain texture")
+
+
+func test_a_model_with_levels_of_detail_is_one_mesh_with_its_levels() -> void:
+	# The art guide's _LOD0 … _LOD3 meshes: one mesh (LOD0) carrying the others as its own levels, not the four
+	# merged and drawn on top of each other.
+	var root := Node3D.new()
+	var tris := {}
+	for n in 3:
+		var sphere := SphereMesh.new()
+		sphere.radial_segments = 32 >> n
+		sphere.rings = 16 >> n
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, sphere.get_mesh_arrays())
+		var mi := MeshInstance3D.new()
+		mi.name = "rock_LOD%d" % n
+		mi.mesh = mesh
+		if n == 2:
+			mi.set_meta(&"extras", {"lod_error_m": 0.25})
+		root.add_child(mi)
+		tris[n] = (sphere.get_mesh_arrays()[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3
+	var levels := NovaScatter.lod_levels(root.get_children())
+	assert_eq(levels.size(), 3, "three levels found by name")
+	var whole := NovaScatter.with_lods(levels)
+	assert_eq(whole.get_surface_count(), 1, "one surface, like LOD0")
+	var arrays := whole.surface_get_arrays(0)
+	assert_eq((arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3, tris[0], "drawn close as LOD0")
+	var surface := RenderingServer.mesh_get_surface(whole.get_rid(), 0)
+	assert_eq((surface["lods"] as Array).size(), 2, "LOD1 and LOD2 as its levels")
+	assert_true(NovaScatter.lod_error(root.get_child(2)) == 0.25, "the exporter's error is used when given")
+	assert_eq(NovaScatter.lod_levels([root.get_child(1)]), {}, "no LOD0, no levels")
+	root.free()
+
+
+func test_a_layer_kept_to_a_landform_lies_in_its_zones() -> void:
+	# A layer's "site" (NovaSites): everywhere, a landform, or one of its zones.
+	var sites := preload("res://scenes/planet/nova/nova_sites.gd")
+	var canyon: int = sites.SITES.map(func(e: Array) -> String: return e[0]).find("canyon")
+	var foot: int = sites.SITES.map(func(e: Array) -> String: return e[0]).find("canyon/wall_foot")
+	var bed: int = sites.SITES.map(func(e: Array) -> String: return e[0]).find("canyon/bed")
+	assert_true(sites.keeps(0, ""), "an ordinary layer lies anywhere")
+	assert_true(sites.keeps(0, "canyon/bed"), "the canyons included")
+	assert_false(sites.keeps(canyon, ""), "a canyon layer: not off the canyons")
+	assert_true(sites.keeps(canyon, "canyon/wall_foot"), "but on any zone of theirs")
+	assert_true(sites.keeps(foot, "canyon/wall_foot"), "a zone's layer on its zone")
+	assert_false(sites.keeps(foot, "canyon/bed"), "not on another")
+	assert_false(sites.keeps(bed, "canyonx/bed"), "a landform is its whole name")
+	var off: int = sites.SITES.map(func(e: Array) -> String: return e[0]).find("!canyon")
+	assert_true(sites.keeps(off, ""), "a layer kept off the canyons lies off them")
+	assert_false(sites.keeps(off, "canyon/bed"), "not in their bed")
+	assert_false(sites.keeps(off, "canyon/wall_foot"), "nor at their walls' foot")
+	assert_true(sites.keeps(off, "canyonx"), "a landform is its whole name")
+	assert_true(sites.is_exclusion(off) and not sites.is_exclusion(canyon), "it is the only exclusion")
+	assert_eq(sites.PackCanyonSite.canyon_zone(0.85), "canyon/wall_foot", "a talus is a wall's foot")
+	assert_eq(sites.PackCanyonSite.canyon_zone(0.3), "canyon/bed", "the floor far from the walls is the bed")
+	assert_eq(sites.PackCanyonSite.canyon_zone(0.0), "", "a cliff is nowhere")
+	# The editor's list is the registry's, in its order (a layer stores the index).
+	var row := NovaSchema.field(NovaSchema.scatter_key(1, "site"))
+	assert_eq(Array(row[7]), sites.labels(), "the Nova editor lists the declared sites")
+	assert_eq(int(row[4]), sites.SITES.size() - 1, "and all of them")
+	# A pack canyon's point (CanyonPackSetNative.ShadeAt: canyon weight, floor weight, band).
+	var pack: GDScript = sites.PackCanyonSite
+	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.95, 0.0, 0.0))), "canyon/bed", "its bed")
+	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.1, 0.0, 0.0))), "canyon/wall_foot",
+			"its floor against the walls")
+	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.0, 4.0, 0.0))), "canyon/wall_foot", "a cone")
+	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.0, 1.0, 0.0))), "", "not a cliff")
+	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(0.0, 0.0, 5.0, 0.0))), "", "nor the plateau")

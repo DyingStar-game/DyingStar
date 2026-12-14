@@ -30,6 +30,10 @@ class_name VolcanoRelief
 ## Bump when the relief below changes: re-keys the chunk cache of every
 ## planet with a volcano (PlanetTerrain's "_vr" suffix).
 const ALGO_VERSION := 2
+## Bump when the relief of a Dying Mountain volcano changes (DmVolcanRelief, its terrain sunk under the fine mesh,
+## no crack within the fade of its foot): keyed only on a planet that has one (PlanetData.dm_volcano_signature),
+## so the chunk cache and the published line bake of every other planet stand.
+const DM_VERSION := 1
 ## The crater rim on the side a lava flow leaves the lake sinks to this much
 ## above the lake: the rim is TILTED toward the flow (tilt_m, f), so the lava
 ## spills over it instead of cutting a canyon through it.
@@ -71,8 +75,14 @@ const PRESETS := {
 			"gullies": 0.0, "irregularity": 0.2, "lake_fill_m": 0.0},
 }
 
+## A record whose `relief` field holds this is shaped by Dying Mountain (DmVolcanRelief / DmVolcanNative)
+## instead of the cone below; any other value, or none, keeps the cone.
+const RELIEF_DM := "dying_mountain"
+
 static var _native_tried := false
 static var _script: Script = null
+static var _dm_tried := false
+static var _dm_script: Script = null
 
 
 static func native_available() -> bool:
@@ -118,11 +128,15 @@ class Volcano:
 	var name := ""
 	## Detail fBm on the flanks.
 	var prm: MountainNoise.Params
-	## MountainVolcanoNative, null without the assembly.
+	## MountainVolcanoNative (or DmVolcanNative), null without the assembly.
 	var native: RefCounted = null
+	## The Dying Mountain shape, when the record asks for it (relief = RELIEF_DM); null for the cone.
+	var dm: DmVolcanRelief = null
 
 	## Farthest a point can be from the centre and still be moved (m).
 	func reach_m() -> float:
+		if dm != null:
+			return dm.reach
 		return rb * (1.0 + irr)
 
 
@@ -167,6 +181,17 @@ static func prepare(z: Dictionary) -> Volcano:
 	p.seed = v.seed + 31
 	p.finalize()
 	v.prm = p
+	if str(z.get("relief", "")) == RELIEF_DM:
+		var rec := dm_recipe(z, v)
+		if not rec.is_empty():
+			v.dm = DmVolcanRelief.new(rec, v.c, v.impurity)
+			if dm_native_available():
+				var dn: RefCounted = _dm_script.new()
+				dn.Configure(v.c, rec, v.impurity)
+				v.native = dn
+			return v
+		push_warning("volcano %s: relief %s needs a crater (crater depth below the height) — drawn as a cone"
+				% [v.name, RELIEF_DM])
 	if native_available():
 		var n: RefCounted = _script.new()
 		n.Configure(v.c, v.rb, v.h, v.rc, v.dc, v.floor_frac, v.e, v.rough, v.gullies, v.irr,
@@ -174,6 +199,40 @@ static func prepare(z: Dictionary) -> Volcano:
 				v.f, v.tilt)
 		v.native = n
 	return v
+
+
+static func dm_native_available() -> bool:
+	if not _dm_tried:
+		_dm_tried = true
+		_dm_script = NativeScript.load_usable("res://scenes/planet/native/DmVolcanNative.cs",
+				["Configure", "Offset", "Core", "Mask"])
+	return _dm_script != null
+
+
+## The Dying Mountain recipe of a prepared record (DmVolcanRelief's input): the
+## record's own dimensions, and the Dying Mountain style fields when the record
+## carries them (dm_*), else the values of its cinder cone study "scories". The
+## base is shrunk so the lobed outline stays inside the record's reach (the
+## exporter tiles the record that far, no farther). Empty when the volcano has
+## no crater to shape.
+static func dm_recipe(z: Dictionary, v: Volcano) -> Dictionary:
+	var reach := v.rb * (1.0 + v.irr)
+	var rb := (reach - 60.0) / (1.0 + 1.75 * v.irr + 0.14)
+	var ff := v.floor_frac if v.floor_frac > 0.0 and v.floor_frac < 0.9 else 0.2
+	if v.rc <= 0.0 or v.rc >= rb or v.dc <= 0.0 or v.dc >= v.h - 10.0:
+		return {}
+	return {
+		"base_diameter_m": 2.0 * rb, "height_m": v.h, "crater_diameter_m": 2.0 * v.rc,
+		"crater_depth_m": v.dc, "floor_frac": ff, "flank_exponent": v.e, "irregularity": v.irr,
+		"seed": float(v.seed), "reach_max_m": reach,
+		"roughness": float(z.get("dm_roughness", 0.13)),
+		"gullies": float(z.get("dm_gullies", maxf(v.gullies, 0.15))),
+		"breche": float(z.get("dm_breche", 0.047 * v.h)),
+		"largeur": float(z.get("dm_largeur", 0.1)),
+		"dentelure": float(z.get("dm_dentelure", 0.42)),
+		"deformation": float(z.get("dm_deformation", 0.32)),
+		"effondrement": float(z.get("dm_effondrement", 0.0)),
+	}
 
 
 ## The nearest exponent of the exact pow_fast set.
@@ -190,6 +249,8 @@ static func snap_exponent(e: float) -> float:
 ## reaches half its base radius, the crater when it reaches the crater
 ## radius — never faded: a coarser grid draws a coarser volcano.
 static func offset(dir: Vector3, radius: float, v: Volcano, eff_spacing_m: float) -> float:
+	if v.dm != null:
+		return v.dm.offset(dir, radius, eff_spacing_m)
 	if eff_spacing_m >= 0.5 * v.rb:
 		return 0.0
 	var d := dir - v.c
@@ -239,6 +300,8 @@ static func offset(dir: Vector3, radius: float, v: Volcano, eff_spacing_m: float
 ## 0 at the foot, the impurity at the rim, more in the crater. Pure and
 ## LOD-free (no pitch), pinned equal to the C# Core.
 static func core(dir: Vector3, radius: float, v: Volcano) -> float:
+	if v.dm != null:
+		return v.dm.core(dir, radius)
 	if v.impurity <= 0.0:
 		return 0.0
 	var d := dir - v.c
@@ -258,6 +321,8 @@ static func core(dir: Vector3, radius: float, v: Volcano) -> float:
 ## How much [param dir] belongs to the volcano, in [0, 1]: 0 on its lobed
 ## foot, 1 [param fade_m] inside — what the crack network fades out under.
 static func mask(dir: Vector3, radius: float, v: Volcano, fade_m: float) -> float:
+	if v.dm != null:
+		return v.dm.mask(dir, radius, fade_m)
 	var d := dir - v.c
 	var dl := d.length()
 	var r := dl * radius

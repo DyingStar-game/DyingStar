@@ -74,6 +74,10 @@ DEFAULT_TYPE = "stratovolcano"
 
 #: MountainNoise.pow_fast's exact exponent set (VolcanoRelief.EXPONENTS).
 EXPONENTS = (0.5, 1.0, 1.5, 2.0, 3.0)
+#: The record's `relief` value of a Dying Mountain volcano (VolcanoRelief.RELIEF_DM).
+RELIEF_DM = "dying_mountain"
+#: PlanetData.crack_mountain_fade_m: how far past a Dying Mountain volcano's foot the cracks fade out.
+CRACK_MARGIN_M = 600.0
 #: VolcanoRelief.prepare clamps the crater to this share of the base radius.
 CRATER_MAX_FRAC = 0.9
 _VOLCANO_INT_FIELDS = ("seed", "has_lava_lake")
@@ -164,6 +168,11 @@ def build_volcano_part(points, radius_m, export_nside, max_quadtree_nside, table
         fields["cx"], fields["cy"], fields["cz"] = float(c[0]), float(c[1]), float(c[2])
         fields.update(lake_breach(p, flows, radius_m))
         reach = 0.5 * fields["base_diameter_m"] * (1.0 + fields["irregularity"])
+        if str(fields.get("relief") or "") == RELIEF_DM:
+            # A Dying Mountain volcano reaches further (DmVolcanRelief: base_r (1 + 1.75 irr + 0.14) + 60) and keeps
+            # the plateau's cracks off its foot over the crack fade beyond it: filed in every tile it can touch.
+            reach = max(reach, 0.5 * fields["base_diameter_m"] * (1.14 + 1.75 * fields["irregularity"]) + 60.0) \
+                + CRACK_MARGIN_M
         prepared.append({
             "lon": lon, "lat": lat, "index": vi, "fields": fields, "centre": c,
             "reach_m": reach,

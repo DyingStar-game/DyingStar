@@ -478,6 +478,8 @@ vec3 plain_plane(vec2 p, float s, out vec2 nxy, out float rough) {
 
 // Rocky terrain blocks below the mesh pitch (CUSTOM1) — rock_blocks().
 #include "res://scenes/planet/rock_blocks.gdshaderinc"
+// Canyon strata by altitude (COLOR.a < 1 only on canyon ground) — canyon_strata().
+#include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
 
 /*
 	-------------------------------------------------------------
@@ -577,7 +579,12 @@ void fragment() {
 	}
 
 	ALBEDO    = albedo * rock_mul * mix(vec3(1.0), COLOR.rgb, vertex_color_strength);
-	ROUGHNESS = clamp(rough * roughness, 0.0, 1.0);
+	// Canyon strata (canyon_strata.gdshaderinc): the layer's colour in place of the zone's tint, on canyon ground only.
+	float cy_rough = 0.0;
+	float cy_up = dot(normalize(world_normal), normalize(planet_up_w));
+	ALBEDO    = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, cy_up,
+			canyon_face_up(dpx, dpy, w2m * normalize(planet_up_w), cy_up), length(VERTEX), cy_rough);
+	ROUGHNESS = clamp(rough * roughness + cy_rough, 0.0, 1.0);
 	METALLIC  = metallic;
 	NORMAL    = normalize((VIEW_MATRIX * vec4(shaded_normal, 0.0)).xyz);
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);

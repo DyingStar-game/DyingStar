@@ -18,6 +18,9 @@ Reassemble <planet>_chunks/terrainmodifier.pack from the per-kind parts.
             lava_flows.dsmpart      written by export_volcanoes.py
             fumaroles.dsmpart       written by export_volcanoes.py
             rocky_terrain.dsmpart   written by export_rocky_terrain.py
+            canyon_zones.dsmpart    written by export_canyons.py
+            canyons.dsmpart         written by export_canyons.py
+            cliffs.dsmpart          written by export_canyons.py
 
 Each exporter rewrites only its own part and then calls link(), so exporting
 roads cannot disturb craters. That is the whole reason the pack is a derived
@@ -567,6 +570,9 @@ _PART_BASENAMES = {
     "lava": "lava_flows",
     "fumarole": "fumaroles",
     "rocky": "rocky_terrain",
+    "canyon_zone": "canyon_zones",
+    "canyon": "canyons",
+    "cliff": "cliffs",
 }
 
 
