@@ -94,12 +94,6 @@ func _planet_data(planet: String) -> PlanetData:
 	return HeadlessPlanet.planet_data(planet)
 
 
-## The crack exclusion spheres PlanetTerrain hands the sampler, read from the
-## planet's <planet>_poi.json (PlanetTerrain.poi_crack_exclusions).
-func _scene_crack_pois(planet: String) -> Array:
-	return PlanetTerrain.poi_crack_exclusions(planet)
-
-
 func _bake(planet: String) -> bool:
 	var t_start := Time.get_ticks_msec()
 	_say("[GradeBake] === %s ===" % planet)
@@ -124,9 +118,14 @@ func _bake(planet: String) -> bool:
 	# Compute, never read back an older bake while doing so.
 	data._grade_bake_tried = true
 	data._bridge_bake_checked = true
-	# The crack network spares the POI spheres: set them as PlanetTerrain
-	# does, BEFORE the crossings are walked (bridge_bake_key holds them).
-	data.set_crack_exclusions(_scene_crack_pois(planet))
+	# The pack's canyon lines, the POI spheres the crack network spares (BEFORE the crossings are
+	# walked: bridge_bake_key holds them) and the dune fields, as PlanetTerrain prepares them: the
+	# sampler lays canyons and dunes only once prepared, and the key sees them only then.
+	HeadlessPlanet.prepare_ground(data, planet)
+	if data.has_pack_canyons():
+		_say("[GradeBake] %s: the pack's canyon lines are carved (%s)" % [planet, data.pack_canyon_signature()])
+	if data.has_dunes():
+		_say("[GradeBake] %s: dune fields are in the relief (%s)" % [planet, data.dune_signature()])
 	data.warm_mountains()
 	data.warm_fumaroles()
 	data.has_lava()

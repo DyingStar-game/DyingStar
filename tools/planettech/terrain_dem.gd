@@ -104,7 +104,8 @@ func _run(args: Dictionary) -> int:
 		if data.remote_modifiers == null:
 			_say("[TerrainDem] %s: the service serves no modifiers — heightmap only" % planet)
 			modifiers = "none"
-	data.set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet))
+	# The pack's canyon lines, the POIs the cracks spare and the dune fields, as the game prepares them.
+	HeadlessPlanet.prepare_ground(data, planet)
 	# The lazy caches the sampler reads, resolved here and not raced by the workers.
 	data.warm_mountains()
 	data.warm_fumaroles()

@@ -4234,6 +4234,10 @@ func grade_bake_key() -> String:
 		key += "|rk%d" % RockFieldRelief.ALGO_VERSION
 	# Dying Mountain volcanoes, only where there is one.
 	key += dm_volcano_signature().replace("_", "|")
+	# The Dying Mountain massifs' algorithm, the pack's canyon lines and the dune fields, each only where there is
+	# some (prepare_pack_canyons / prepare_dunes run before the key, as for the chunk cache's): the sampler lays
+	# them all.
+	key += (dm_massif_signature() + pack_canyon_signature() + dune_signature()).replace("_", "|")
 	return key
 
 

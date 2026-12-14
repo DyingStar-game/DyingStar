@@ -8,6 +8,7 @@ extends GutTest
 ##     godot --headless -s addons/gut/gut_cmdln.gd \
 ##       -gtest=res://test/unit/test_grade_profile_bake.gd
 
+const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
 const RADIUS := 6356000.0
 const LAT := 24.8
 const LON0 := -39.6
@@ -147,8 +148,9 @@ func test_grade_profiles_bake_fresh() -> void:
 			continue
 		data.apply_chunk_manifest()
 		data.connect_tile_service()
-		# The crossings: the POI spheres set first, as PlanetTerrain does.
-		data.set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet))
+		# The crossings: the POI spheres set first, with the pack's canyon lines and the dune fields
+		# (both in the key), as PlanetTerrain and the bake do.
+		HeadlessPlanet.prepare_ground(data, planet)
 		# Prepared like the bake and the game: a lava line's course follows the mountains and the
 		# volcanoes, so read cold its hash is not the one either of them computes.
 		data.warm_mountains()
