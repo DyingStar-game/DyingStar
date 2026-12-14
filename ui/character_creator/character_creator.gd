@@ -83,6 +83,11 @@ const EYE_SWATCHES: Dictionary = {
 }
 ## The swatch of bare lips, among the colours they may wear (CharacterAppearance.LIP_TINTS).
 const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
+## The names of the lips' colours, in CharacterAppearance.LIP_TINTS' order. Written whole: the localisation's test reads
+## the keys a script names, and one put together from LIP_NAMES is a key it cannot see.
+const LIP_LABELS: Array[String] = ["%%CHAR_LIPS_ROSEWOOD", "%%CHAR_LIPS_NUDE", "%%CHAR_LIPS_PEACH", "%%CHAR_LIPS_CORAL",
+	"%%CHAR_LIPS_PINK", "%%CHAR_LIPS_ROSE", "%%CHAR_LIPS_MAUVE", "%%CHAR_LIPS_RED", "%%CHAR_LIPS_DEEP_RED", "%%CHAR_LIPS_WINE",
+	"%%CHAR_LIPS_PLUM", "%%CHAR_LIPS_BROWN", "%%CHAR_LIPS_FUCHSIA", "%%CHAR_LIPS_ORANGE_RED", "%%CHAR_LIPS_DARK"]
 ## The outfit tab: one group per GDD zone (the first zone of a garment's code), in this order.
 const GARMENT_ZONES: Array = [["1", "%%CHAR_GARMENT_HEAD"], ["3", "%%CHAR_GARMENT_TORSO"], ["4", "%%CHAR_GARMENT_ARMS"],
 	["5", "%%CHAR_GARMENT_HANDS"], ["8", "%%CHAR_GARMENT_LEGS"], ["9", "%%CHAR_GARMENT_FEET"], ["0", "%%CHAR_GARMENT_BODY"]]
@@ -399,7 +404,7 @@ func _skin_rows() -> void:
 	_rows.add_child(lips_line)
 	var lips: Array = [[LIPS_BARE_SWATCH, "%%CHAR_LIPS_BARE"]]
 	for i in CharacterAppearance.LIP_TINTS.size():
-		lips.append([CharacterAppearance.LIP_TINTS[i], "%%CHAR_LIPS_" + CharacterAppearance.LIP_NAMES[i].to_upper()])
+		lips.append([CharacterAppearance.LIP_TINTS[i], LIP_LABELS[i]])
 	_swatch_grid(lips, look.lip_colour, func(i: int) -> void: look.lip_colour = i, 8)
 
 
