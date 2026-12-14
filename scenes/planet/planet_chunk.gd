@@ -106,10 +106,18 @@ static func prepare_linear_zone(zone: Dictionary, radius: float) -> void:
 ## Hands the frame's C# half what the vertex loop decides once per populate zone, and the chunk's roads,
 ## LOD stitch, cuttings and pads. False when it cannot serve a single vertex of this chunk. Fills
 ## [param slugs] with the rocks its slots index, in the order of [member _imp_slugs].
-static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, zones: Array,  # gdlint: ignore=function-arguments-number
-		corundum_bd: BiomeDefinition, surface_mat_index: Dictionary, relief_index: Dictionary, relief_bds: Array,
-		relief_roads: Array, spacing: float, st_edge: Dictionary, st_blend: Dictionary, vert_count: int,
-		grade_ctx: Dictionary, slugs: Array[String]) -> bool:
+## [param relief_set]: the biome relief, {index: bd instance id → relief slot, bds: the slots' biomes, roads: the
+## roads it is shaved along}. [param stitch]: the LOD stitch, {edge: vertex → height on a coarser neighbour's
+## chord, blend: vertex → (weight, height), vert_count: the chunk's vertices}.
+static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, zones: Array,
+		corundum_bd: BiomeDefinition, surface_mat_index: Dictionary, relief_set: Dictionary, spacing: float,
+		stitch: Dictionary, grade_ctx: Dictionary, slugs: Array[String]) -> bool:
+	var relief_index: Dictionary = relief_set["index"]
+	var relief_bds: Array = relief_set["bds"]
+	var relief_roads: Array = relief_set["roads"]
+	var st_edge: Dictionary = stitch["edge"]
+	var st_blend: Dictionary = stitch["blend"]
+	var vert_count: int = stitch["vert_count"]
 	# What the C# leaves to GDScript by reach: the pads, and the ground of a village.
 	var by_reach: Array = grade_ctx.get("pads", []) + grade_ctx.get("villages", [])
 	var grade_args: Array = GradeBed.native_args(_without_pads(grade_ctx))
@@ -1044,8 +1052,10 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 	if _gd_reason == "":
 		var _rw_native: Dictionary = _rw_ctx if not _rw_ctx.is_empty() else _rw_shave
 		var _v_slugs: Array[String] = []
-		if _native_verts_setup(data, _frame, _pz_zones, _corundum_bd, _surface_mat_index, _relief_index, _relief_bds,
-				_relief_roads, _crack_vtx_spacing, _st_edge, _st_blend, vert_count, _rw_native, _v_slugs):
+		var _v_relief := {"index": _relief_index, "bds": _relief_bds, "roads": _relief_roads}
+		var _v_stitch := {"edge": _st_edge, "blend": _st_blend, "vert_count": vert_count}
+		if _native_verts_setup(data, _frame, _pz_zones, _corundum_bd, _surface_mat_index, _v_relief,
+				_crack_vtx_spacing, _v_stitch, _rw_native, _v_slugs):
 			var _nv = _frame.native
 			var _flat := PackedVector3Array()
 			for _row: PackedVector3Array in grid_dirs:
