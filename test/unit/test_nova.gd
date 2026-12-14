@@ -283,7 +283,7 @@ func test_a_cancelled_chunk_lays_nothing() -> void:
 	var vid := PackedInt32Array([0, 0, 0, 0])
 	var desc := {"variant": 0, "nside": 8192 << 2, "cell_side_m": 5.0, "view_m": 100.0}
 	assert_false(NovaScatter.chunk_cells(8192, 0, desc.nside).is_empty(), "the layer has cells on the chunk")
-	assert_eq(NovaScatter.lay_chunk([desc], 8192, 0, 1, grid, vid, Vector3.ZERO, {}, [true]), {})
+	assert_eq(NovaScatter.lay_chunk([desc], 8192, 0, NovaScatter.Ground.new(1, grid, vid, Vector3.ZERO), {}, [true]), {})
 
 
 func test_the_atlas_places_are_inside_their_variant() -> void:

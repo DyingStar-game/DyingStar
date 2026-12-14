@@ -49,8 +49,8 @@ static func lay(descs: Array, data: PlanetData, body: NovaBody, nside: int, ipix
 	var vid := PackedInt32Array()
 	vid.resize(grid.size())  # the zones answer (zone_context); the grid's ids are only a fallback
 	var zones := NovaScatter.zone_context(data, nside, ipix, body)
-	return NovaScatter.solid_parts(NovaScatter.lay_chunk(descs, nside, ipix, res, grid, vid, origin, zones,
-			cancel, true))
+	return NovaScatter.solid_parts(NovaScatter.lay_chunk(descs, nside, ipix,
+			NovaScatter.Ground.new(res, grid, vid, origin), zones, cancel, true))
 
 
 ## A StaticBody3D at [param origin] holding [param parts] (lay's: [transform, shape, …]), or null when there

@@ -569,10 +569,28 @@ static func _read_mesh(path: String) -> Mesh:
 	return null
 
 
+## The ground of one chunk the layers are laid on (lay_chunk): what its mesh carries in the metas nova_res,
+## nova_grid and nova_vid, and where it stands.
+class Ground extends RefCounted:
+	## The chunk's grid resolution: (res+1)² vertices.
+	var res: int
+	## The chunk-local surface positions of its grid, row-major (yi * (res+1) + xi).
+	var grid: PackedVector3Array
+	## The variant id of each grid vertex.
+	var vid: PackedInt32Array
+	## The chunk's centre, planet-local.
+	var center: Vector3
+
+	func _init(p_res: int, p_grid: PackedVector3Array, p_vid: PackedInt32Array, p_center: Vector3) -> void:
+		res = p_res
+		grid = p_grid
+		vid = p_vid
+		center = p_center
+
+
 ## Lays every layer on one chunk. Pure, thread-safe: returns {[mesh, block of the chunk, the layer's view
 ## limit, the layer's index in [param descs]]: PackedFloat32Array of MultiMesh rows (ROW floats each)}.
-## [param grid]: the chunk-local surface positions of its (res+1)² grid, row-major (yi * (res+1) + xi).
-## [param vid]: the variant id of each grid vertex. [param center]: chunk centre, planet-local.
+## [param ground]: the chunk's grid, its variants and its centre (Ground).
 ## [param zones]: from zone_context — the variant at an exact direction and the variants the chunk's
 ## export tile can hold. Without it the grid answers, which depends on the LOD (tests only).
 ## [param cancel]: [false] the caller sets to true to stop the laying where it is (an empty answer then).
@@ -580,9 +598,12 @@ static func _read_mesh(path: String) -> Mesh:
 ## [param masks]: per layer, the blocks to lay (bit bx + by × blocks, layer_blocks): the client lays the blocks
 ## it draws, and more as the camera nears the others; 0 lays nothing of the layer. Empty: every block. A block
 ## comes out the same whether laid alone or with the whole chunk.
-static func lay_chunk(descs: Array, nside: int, ipix: int, res: int, grid: PackedVector3Array,  # gdlint: ignore=function-arguments-number
-		vid: PackedInt32Array, center: Vector3, zones: Dictionary = {}, cancel: Array = [],
+static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones: Dictionary = {}, cancel: Array = [],
 		solid_only := false, masks := PackedInt64Array()) -> Dictionary:
+	var res := ground.res
+	var grid := ground.grid
+	var vid := ground.vid
+	var center := ground.center
 	var out := {}
 	if grid.size() != (res + 1) * (res + 1) or vid.size() != grid.size():
 		return out

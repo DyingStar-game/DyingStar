@@ -51,7 +51,8 @@ func _ready() -> void:
 		var cgrid: PackedVector3Array = mesh.get_meta("nova_grid")
 		var res := int(mesh.get_meta("nova_res"))
 		var zones := NovaScatter.zone_context(data, nside, ipix)
-		var laid := NovaScatter.lay_chunk(cdescs, nside, ipix, res, cgrid, mesh.get_meta("nova_vid"), center, zones)
+		var laid := NovaScatter.lay_chunk(cdescs, nside, ipix,
+				NovaScatter.Ground.new(res, cgrid, mesh.get_meta("nova_vid"), center), zones)
 		var client := NovaScatter.solid_parts(laid)
 		var diff := 0
 		for k in mini(sgrid.size(), cgrid.size()):

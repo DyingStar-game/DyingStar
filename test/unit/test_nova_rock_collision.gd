@@ -43,9 +43,9 @@ func test_solid_scale_is_where_the_rule_turns() -> void:
 
 func test_the_server_lays_the_rocks_the_client_flags() -> void:
 	var setup := _chunk()
-	var client := NovaScatter.lay_chunk([setup.desc], NSIDE, IPIX, RES, setup.grid, setup.vid, setup.center)
-	var server := NovaScatter.lay_chunk([setup.desc], NSIDE, IPIX, RES, setup.grid, setup.vid, setup.center, {}, [],
-			true)
+	var ground := NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center)
+	var client := NovaScatter.lay_chunk([setup.desc], NSIDE, IPIX, ground)
+	var server := NovaScatter.lay_chunk([setup.desc], NSIDE, IPIX, ground, {}, [], true)
 	var flagged := 0
 	var all := 0
 	var mesh: Mesh = setup.desc.meshes[0]

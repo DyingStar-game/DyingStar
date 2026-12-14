@@ -30,8 +30,8 @@ func _ready() -> void:
 	mi.set_instance_shader_parameter("chunk_center_local", center)
 	add_child(mi)
 	var descs := NovaScatter.layer_descs(data.nova, data.radius)
-	var laid := NovaScatter.lay_chunk(descs, NSIDE, IPIX, int(mesh.get_meta("nova_res")),
-			mesh.get_meta("nova_grid"), mesh.get_meta("nova_vid"), center,
+	var laid := NovaScatter.lay_chunk(descs, NSIDE, IPIX, NovaScatter.Ground.new(int(mesh.get_meta("nova_res")),
+			mesh.get_meta("nova_grid"), mesh.get_meta("nova_vid"), center),
 			NovaScatter.zone_context(data, NSIDE, IPIX))
 	for key: Array in laid:
 		mi.add_child(NovaScatter.build_node(key, laid[key], 1, center))

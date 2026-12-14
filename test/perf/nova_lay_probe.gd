@@ -48,7 +48,7 @@ func _ready() -> void:
 		for d: Dictionary in descs:
 			var cells := NovaScatter.chunk_cells(nside, ipix, int(d.nside))
 			t = Time.get_ticks_usec()
-			var laid := NovaScatter.lay_chunk([d], nside, ipix, res, grid, vid, origin, zones)
+			var laid := NovaScatter.lay_chunk([d], nside, ipix, NovaScatter.Ground.new(res, grid, vid, origin), zones)
 			var ms := (Time.get_ticks_usec() - t) / 1000.0
 			total += ms
 			var objects := 0
