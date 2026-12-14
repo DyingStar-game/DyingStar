@@ -65,6 +65,12 @@ const AXES: Array[String] = ["throttle", "strafe", "lift", "roll", "pitch", "yaw
 ## Key of a flight input set by apply_cruise: the forward axis is held by the cruise control, so the
 ## flight assist leaves it alone (flight_force).
 const HOLD_FORWARD := "hold_forward"
+## The engine trails: their nozzles' places at the back of the hull (its rear face at z 3.43), their width
+## and their length at full thrust (m).
+const EngineTrailsScript := preload("res://scenes/_universe/vehicles/spaceship/engine_trails.gd")
+const TRAIL_MOUTHS: Array[Vector3] = [Vector3(-1.1, 1.2, 3.5), Vector3(1.1, 1.2, 3.5)]
+const TRAIL_WIDTH_M := 0.9
+const TRAIL_LENGTH_M := 40.0
 
 ## SERVER: the pilot's last flight input (see flight_input), cleared when nobody is at the controls.
 var _flight: Dictionary = {}
@@ -76,6 +82,20 @@ var _applied: Dictionary = {}
 func _ready() -> void:
 	super._ready()
 	_handbrake = false  # no parking brake: the hull rests on the ground, the hover holds it in the air
+	if not GameOrchestrator.is_server() and not OS.has_feature("dedicated_server"):
+		_add_engine_trails()
+
+
+## CLIENT: the trails out of the hull's back (EngineTrails), as long as the thrust asked (the power gauge's
+## share, replicated): seen behind a ship flying past, none with the engine off.
+func _add_engine_trails() -> void:
+	var trails: Node3D = EngineTrailsScript.new()
+	trails.mouths.assign(TRAIL_MOUTHS)
+	trails.width_m = TRAIL_WIDTH_M
+	trails.length_full_m = TRAIL_LENGTH_M
+	trails.length_least_m = TRAIL_LENGTH_M * 0.2
+	trails.thrust_source = func() -> float: return get_power_share() if is_engine_on() else 0.0
+	add_child(trails)
 
 
 ## SERVER: store the pilot's relayed flight input (PlayerServer "vehicle_input").
