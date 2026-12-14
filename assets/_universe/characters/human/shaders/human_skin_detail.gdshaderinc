@@ -6,17 +6,22 @@
 // Where each detail may show (skin_detail_<zone>_regions): R redness, G freckles, B under-eye shadow,
 // A marks allowed (not on the lips, the lids' rims, in the nostrils).
 uniform sampler2D region_texture : filter_linear_mipmap, repeat_disable;
-// Expression lines (tangent-space normal map); the face's only, the other zones keep the flat default.
-uniform sampler2D wrinkle_texture : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
+// Expression lines: RG = their relief (a tangent-space normal's x and y), B = how deep the crease is (1 = smooth
+// skin, 0 = the deepest). The face's only (smile_map = 1 there).
+uniform sampler2D wrinkle_texture : filter_linear_mipmap_anisotropic, repeat_disable;
 // What a smile does to the skin (tangent-space slopes, 0.5 = flat): RG = its folds (nasolabial folds, the
 // cheek over them, crow's feet), BA = dimples. The face's only (smile_map = 1 there).
 uniform sampler2D smile_texture : filter_linear_mipmap_anisotropic, repeat_disable;
-// 1 where smile_texture is set (the face), 0 elsewhere: an unset texture reads as steep slopes.
+// 1 where wrinkle_texture and smile_texture are set (the face), 0 elsewhere: an unset texture reads as steep slopes.
 uniform float smile_map : hint_range(0.0, 1.0) = 0.0;
 // How much of the dimples shows on a face at rest, 0..1 (all of them as it smiles).
 uniform float dimple_at_rest : hint_range(0.0, 1.0) = 0.12;
 // How much a smile's folds and dimples darken the skin in them (light reaches less into a crease), 0..1.
 uniform float smile_occlusion : hint_range(0.0, 1.0) = 0.35;
+// How much the deepest expression line darkens the skin in it, and how much of the lights' shine it keeps out, 0..1:
+// a crease is a shadow before it is a relief -- its relief alone drew a thin line of light along each one.
+uniform float line_occlusion : hint_range(0.0, 1.0) = 0.35;
+uniform float line_dullness : hint_range(0.0, 1.0) = 0.9;
 // Freckles across the zone's UV square: higher = smaller, more numerous (a face's square is a head).
 uniform float freckle_scale = 115.0;
 // Moles across the zone's UV square: higher = more, smaller.
@@ -35,6 +40,16 @@ const float FACE_REDNESS_GAIN = 1.6;
 // What the lips' colour is multiplied by: FFHQ's unmade lips are 12 L darker than the cheek and redder (a +8..10,
 // b -4); the painted ones were 1-4 L darker, a +3..4.
 uniform vec3 lip_tint : source_color = vec3(0.72, 0.55, 0.6);
+// Where the painted skin is read as the skin beside the lips (a cheek, in the face's UV): the painted lips' colour
+// over it is what makes them lips, taken off where they are to show less.
+uniform vec2 lip_skin_uv = vec2(0.3, 0.52);
+// How much of their colour the lips of a man keep, and those of an old face (skin_look.w, .z), 0..1: a man's lips
+// are nearer his skin's colour than the painted ones, which read as lipstick on him, and lips pale with age.
+uniform float lip_male : hint_range(0.0, 1.0) = 0.45;
+uniform float lip_old : hint_range(0.0, 1.0) = 0.6;
+// The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
+uniform float lip_crease_scale = 380.0;
+uniform float lip_crease_relief : hint_range(0.0, 1.0) = 0.45;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // x = freckles, y = moles, z = expression lines, w = redness; 0..1. Index 12 (the characters own 8..13).
@@ -112,7 +127,15 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
 		vec3 painted = texture(albedo_light, uv).rgb;
 		float lip_red = (painted.r - painted.g) / (painted.r + painted.g + painted.b + 1e-4);
 		float lip = (1.0 - region.a) * smoothstep(0.29, 0.34, lip_red) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
-		albedo = mix(albedo, albedo * lip_tint, lip * mix(1.0, 0.5, melanin));
+		// The lips as skin (the painted lips' own red taken off), then as much of their colour as this face shows.
+		vec3 beside = texture(albedo_light, lip_skin_uv).rgb;
+		vec3 as_skin = albedo * clamp(beside / max(painted, vec3(1e-3)), vec3(0.5), vec3(2.0));
+		float kept = mix(1.0, lip_male, skin_look.w) * mix(1.0, lip_old, skin_look.z);
+		vec3 as_lips = mix(albedo, albedo * lip_tint, mix(1.0, 0.5, melanin));
+		albedo = mix(albedo, mix(as_skin, as_lips, kept), lip);
+		// Their creases, a little darker in the hollow of each.
+		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
+		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);
 	}
 	// Shadows under the eyes: darker, a little violet.
 	albedo = mix(albedo, albedo * vec3(0.8, 0.74, 0.8), region.b * skin_marks.x * 0.85);
@@ -136,7 +159,18 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
 
 // The expression lines' slope (tangent space, -1..1), at this person's amount.
 vec2 skin_details_slope(vec2 uv) {
-	vec2 slope = (texture(wrinkle_texture, uv).rg * 2.0 - 1.0) * skin_detail.z;
+	vec2 slope = vec2(0.0);
+	if (smile_map > 0.5) {
+		slope = (texture(wrinkle_texture, uv).rg * 2.0 - 1.0) * skin_detail.z;
+	}
+	if (uv.x > lip_box.x && uv.x < lip_box.z && uv.y > lip_box.y && uv.y < lip_box.w) {
+		// The lips' creases run across them: the same noise as their colour's, its slope along the mouth.
+		float lips = (1.0 - texture(region_texture, uv).a) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
+		float at = skin_marks.z * 7.0;
+		float step_u = 0.35 / lip_crease_scale;
+		slope.x += (detail_noise(vec2((uv.x + step_u) * lip_crease_scale, uv.y * 28.0 + at))
+				- detail_noise(vec2((uv.x - step_u) * lip_crease_scale, uv.y * 28.0 + at))) * 2.0 * lip_crease_relief * lips;
+	}
 	if (smile_map > 0.5) {
 		vec4 s = texture(smile_texture, uv) * 2.0 - 1.0;
 		float smiling = clamp(face_motion.x, 0.0, 1.0);
@@ -145,7 +179,15 @@ vec2 skin_details_slope(vec2 uv) {
 	return slope;
 }
 
-// How much light reaches the skin, 0..1: a smile's folds and dimples are a little in shadow.
+// How deep in an expression line the skin is, 0..1, at this person's amount (the face's only).
+float skin_details_crease(vec2 uv) {
+	if (smile_map < 0.5) {
+		return 0.0;
+	}
+	return (1.0 - texture(wrinkle_texture, uv).b) * skin_detail.z;
+}
+
+// How much light reaches the skin, 0..1: the expression lines, a smile's folds and dimples are a little in shadow.
 float skin_details_occlusion(vec2 uv) {
 	if (smile_map < 0.5) {
 		return 1.0;
@@ -153,5 +195,5 @@ float skin_details_occlusion(vec2 uv) {
 	vec4 s = texture(smile_texture, uv) * 2.0 - 1.0;
 	float smiling = clamp(face_motion.x, 0.0, 1.0);
 	float crease = length(s.rg) * smiling + length(s.ba) * skin_marks.w * mix(dimple_at_rest, 1.0, smiling);
-	return 1.0 - smile_occlusion * clamp(crease, 0.0, 1.0);
+	return (1.0 - line_occlusion * skin_details_crease(uv)) * (1.0 - smile_occlusion * clamp(crease, 0.0, 1.0));
 }

@@ -11,8 +11,10 @@ using Godot;
 ///   building or vehicle). Each strand is SAMPLES points from its root; those within its fixed length ride the head,
 ///   the others fall under gravity, are dragged by the air going past them, keep their spacing, are pulled back
 ///   towards the cut's shape (less towards the tip) and are pushed out of the head (HairHead's distance field, in the
-///   mesh's frame) and out of the capsules of the neck, chest, shoulders and arms (worn clothes included). Out come
-///   the displacements from rest, in the mesh's frame, one texture row per avatar (the strands shader reads them).
+///   mesh's frame) and out of the capsules of the neck, chest, shoulders and arms (worn clothes included); then no
+///   point is left further from the one before than at rest (Stretch): a hair does not get longer, whatever pulls
+///   it. Out come the displacements from rest, in the mesh's frame, one texture row per avatar (the strands shader
+///   reads them), with each strand's free length beside them (the shader scales them to the hair it moves).
 /// No GDScript twin of Step: without this class the hair swings as a pendulum (HairMotion), or stays put.
 /// </summary>
 public partial class HairMotionNative : RefCounted
@@ -20,6 +22,14 @@ public partial class HairMotionNative : RefCounted
     /// <summary>Points along a simulated strand (HairMotionBinding.SAMPLES).</summary>
     public const int Samples = 8;
     private const double Rigid = 99.0;
+    /// <summary>
+    /// How much further than at rest a strand's point may be from the one before, as a share of their spacing. The
+    /// solver's passes alone let a strand grow with what pulled it: +0.6 m in 30 m/s of air (a gale, a ride on a
+    /// truck), +1 m at 50 m/s, whatever its length (2026-12-11).
+    /// </summary>
+    private const double Stretch = 0.02;
+    /// <summary>Turns of collisions then length a step ends with.</summary>
+    private const int CollisionRounds = 3;
 
     private float[] _sdf = Array.Empty<float>();
     private Vector3 _sdfOrigin;
@@ -300,32 +310,49 @@ public partial class HairMotionNative : RefCounted
                     a.Pos[k] += (target[k] - a.Pos[k]) * (a.Pull[j] * shapeStep);
                 }
             }
-            // Collisions once the constraints are met: out of the capsules, then out of the head.
-            for (int k = 0; k < count; k++)
+            // Out of the capsules and out of the head, and no longer than at rest: in turns, each undoing a little of
+            // the other where they disagree (a hair blown onto the head, a tip on an arm), the length last. The
+            // collisions last, a strand the air pulled through the head was drawn out of it 65 % longer; the length
+            // alone after them, a tip went back into the arm it lay on.
+            for (int round = 0; round < CollisionRounds; round++)
             {
-                if (k % Samples == 0)
-                    continue;
-                Vector3 p = a.Pos[k];
-                for (int c = 0; c < caps; c++)
+                for (int k = 0; k < count; k++)
                 {
-                    double t = Math.Clamp((p - capA[c]).Dot(capAb[c]) * capInv[c], 0.0, 1.0);
-                    Vector3 q = capA[c] + capAb[c] * t;
-                    Vector3 off = p - q;
-                    double dist = off.LengthSquared();
-                    if (dist < capR[c] * capR[c] && dist > 1e-18)
-                        p = q + off * (capR[c] / Math.Sqrt(dist));
-                }
-                if (_sdf.Length > 0)
-                {
-                    Vector3 m = toMesh * p;
-                    if (m.Y >= _sdfMinY)
+                    if (k % Samples == 0)
+                        continue;
+                    Vector3 p = a.Pos[k];
+                    for (int c = 0; c < caps; c++)
                     {
-                        var (dist, normal) = Surface(m);
-                        if (dist < a.RestClear[k])
-                            p = toParent * (m + normal * (a.RestClear[k] - dist));
+                        double t = Math.Clamp((p - capA[c]).Dot(capAb[c]) * capInv[c], 0.0, 1.0);
+                        Vector3 q = capA[c] + capAb[c] * t;
+                        Vector3 off = p - q;
+                        double dist = off.LengthSquared();
+                        if (dist < capR[c] * capR[c] && dist > 1e-18)
+                            p = q + off * (capR[c] / Math.Sqrt(dist));
                     }
+                    if (_sdf.Length > 0)
+                    {
+                        Vector3 m = toMesh * p;
+                        if (m.Y >= _sdfMinY)
+                        {
+                            var (dist, normal) = Surface(m);
+                            if (dist < a.RestClear[k])
+                                p = toParent * (m + normal * (a.RestClear[k] - dist));
+                        }
+                    }
+                    a.Pos[k] = p;
                 }
-                a.Pos[k] = p;
+                // A hair does not get longer: root first, each point back within its spacing of the one before.
+                for (int k = 0; k < count; k++)
+                {
+                    if (k % Samples == 0)
+                        continue;
+                    Vector3 d = a.Pos[k] - a.Pos[k - 1];
+                    double len = d.Length();
+                    double most = a.Spacing[k] * a.Scale * (1.0 + Stretch);
+                    if (len > most)
+                        a.Pos[k] = a.Pos[k - 1] + d * (most / len);
+                }
             }
         }
     }
@@ -364,6 +391,9 @@ public partial class HairMotionNative : RefCounted
             output[o] = (float)d.X;
             output[o + 1] = (float)d.Y;
             output[o + 2] = (float)d.Z;
+            // The strand's free length (m, the mesh's): what its displacements are a swing of.
+            int s = k / Samples;
+            output[o + 3] = (float)(a.Length[s] - a.Free[s]);
         }
     }
 
@@ -385,8 +415,8 @@ public partial class HairMotionNative : RefCounted
         public float[] SimFree = Array.Empty<float>(), SimLength = Array.Empty<float>();
         public int Tier = Still, Want = Still, Row = -1;
         public double Amount;
-        public bool Reset = true, StillSet, HasLast;
-        public Vector3 Swing, SwingSpeed, Last, Speed, Accel, Wind;
+        public bool Reset = true, StillSet, HasLast, Sheltered;
+        public Vector3 Swing, SwingSpeed, Last, Speed, Accel, Wind, Air;
         public Vector4 HairValue = new(-1, 0, 0, 0), HeadValue = new(-1, 0, 0, 0);
         public bool Moves => SimFree.Length > 0 && GodotObject.IsInstanceValid(Hair);
     }
@@ -458,15 +488,17 @@ public partial class HairMotionNative : RefCounted
 
     /// <summary>
     /// What HairMotion chose for avatar [id] (four times a second): the tier it wants, its frame (its planet, or null),
-    /// the air going past it (m/s, frame space) and its mirror double's hair (or null).
+    /// the wind there (m/s, frame space), whether the air around it goes where it goes ([sheltered]: in a seat, or
+    /// on no planet -- the wind is then the air's own speed past it) and its mirror double's hair (or null).
     /// </summary>
-    public void Steer(int id, int want, Node3D frame, Vector3 wind, MeshInstance3D doubleHair)
+    public void Steer(int id, int want, Node3D frame, Vector3 wind, bool sheltered, MeshInstance3D doubleHair)
     {
         if (!_tracked.TryGetValue(id, out Tracked t))
             return;
         t.Want = want;
         t.Frame = frame;
         t.Wind = wind;
+        t.Sheltered = sheltered;
         t.Double = doubleHair;
     }
 
@@ -538,8 +570,11 @@ public partial class HairMotionNative : RefCounted
             }
             else
                 t.Amount = Math.Min(t.Amount + step, 1.0);
+            // The air around the head: the wind, or what it rides in (a cab's air goes at the cab's speed: a seated
+            // avatar's hair took its truck's 30 m/s as a gale).
+            t.Air = t.Sheltered ? t.Speed + t.Wind : t.Wind;
             // The swing as one (the beard always; the hair when not simulated): a damped spring the head drags along.
-            Vector3 force = (-accel + (t.Wind - t.Speed) * _air) * _lever;
+            Vector3 force = (-accel + (t.Air - t.Speed) * _air) * _lever;
             t.SwingSpeed += (force - t.Swing * _swingStiffness - t.SwingSpeed * _swingDamping) * dt;
             t.Swing += t.SwingSpeed * dt;
             if (t.Swing.Length() > _maxSwing)
@@ -598,7 +633,7 @@ public partial class HairMotionNative : RefCounted
         Parallel.For(0, jobs.Count, j =>
         {
             var (t, a, toParent, down, capA, capB) = jobs[j];
-            Simulate(a, h, t.Reset, toParent, down, t.Wind, capA, capB, t.CapR);
+            Simulate(a, h, t.Reset, toParent, down, t.Air, capA, capB, t.CapR);
             Write(a, t.Amount, toParent, output, t.Row * _width * 4, _width);
         });
         foreach (var job in jobs)

@@ -381,11 +381,12 @@ func _dress(instance: MeshInstance3D, assets: Array) -> void:
 	for s in instance.mesh.get_surface_count():
 		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
 	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
-	instance.set_instance_shader_parameter(&"skin_look", Vector3(appearance.skin_tone, appearance.skin_warmth, wrinkles))
+	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
+	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, appearance.skin_warmth, wrinkles, male))
 	var hair: Color = appearance.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
 	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, appearance.hair_length),
-			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), 0.0, 0.0))
+			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
 	var a: CharacterAppearance = appearance
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.wrinkles, a.redness))
 	# The seed of this person's freckles and moles: their shape, so the same person keeps the same spots.

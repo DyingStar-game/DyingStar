@@ -28,7 +28,7 @@ public partial class HairGroomNative : RefCounted
     // Style fields, in HairGroom.NATIVE_STYLE order.
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
-        Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22;
+        Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
     private const double FlyawayShare = 0.015, FlyawayEdge = 0.25, FlyawayLift = 0.2, FlyawayGravity = 0.9, FlyawayComb = 0.15,
         FlyawayStiff = 0.3, FlyawayFrizz = 0.35, FlyawayLengthMin = 0.25, FlyawayLengthMax = 0.8;
@@ -65,6 +65,10 @@ public partial class HairGroomNative : RefCounted
     private const double FaceHalfWidth = 0.072;
     private const double FaceTopFromCentre = 0.0306;
     private const double FringeTopFromCentre = 0.0166;
+    // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
+    private const double PartFade = 0.04, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
+    private const double ShoulderAcross = 0.3, ShoulderDown = 0.15, LandingBelow = 0.08, ShoulderSideways = 0.5;
+    private const int LandingRounds = 2;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -154,7 +158,12 @@ public partial class HairGroomNative : RefCounted
     private Vector3 ClearOfHead(Vector3 p, double clear)
     {
         var (d, n) = Surface(p);
-        return d < clear ? p + Mul(n, clear - d) : p;
+        if (d >= clear)
+            return p;
+        // Under the neck the body pushes a hair up, forward or back, and less sideways (HairGroom.SHOULDER_BELOW).
+        if ((double)p.Y < (double)_centre.Y - ShoulderBelow)
+            return p + Mul(new Vector3((double)n.X * ShoulderSideways, n.Y, n.Z), clear - d);
+        return p + Mul(n, clear - d);
     }
 
     private Vector3 Flow(int kind, Vector3 p, double[] style, int tie)
@@ -176,6 +185,8 @@ public partial class HairGroomNative : RefCounted
                 double partX = kind == FlowCentre ? 0.0 : (kind == FlowLeft ? 0.028 : -0.028);
                 double side = rel.X >= partX ? 1.0 : -1.0;
                 f = new Vector3((side * 0.95), -0.7, -0.2);
+                double behind = Smoothstep(0.0, PartFade, (double)_crown.Z - (double)p.Z);
+                f = Mul(f, 1.0 - behind) + Mul(new Vector3(side * 0.2, -1.0, -0.25), behind);
                 if (style[Fringe] > 0.0)
                 {
                     double front = Smoothstep(0.03, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.06 ? 1.0 : 0.0);
@@ -223,7 +234,7 @@ public partial class HairGroomNative : RefCounted
         if (total <= 0.0)
             return new Godot.Collections.Array { Array.Empty<Vector3>(), Array.Empty<Color>(), Array.Empty<int>(), Array.Empty<float>(), Array.Empty<Vector3>(), _state };
         int count = (int)style[Guides];
-        int n = (int)style[StrandSeg] + 1;
+        int n = (int)style[DrawSeg] + 1;
         double top = style[Top];
         double sideLen = style[Side];
         double fringe = style[Fringe];
@@ -267,7 +278,7 @@ public partial class HairGroomNative : RefCounted
                 growStyle = LooseStyle(style);
                 growFlow = FlowCrown;
             }
-            Vector3[] strand = GrowOne(root, normal, length, layer, growStyle, growFlow, tie, reach);
+            Vector3[] strand = Smoothed(GrowOne(root, normal, length, layer, growStyle, growFlow, tie, reach), n);
             if (style[Curl] > 0.0)
                 strand = CurlStrand(strand, style, 0.0015 + style[Volume] * layer);
             // Aside on the side the hair came from, not its root's (a hair combed over a side parting crossed the face).
@@ -304,12 +315,12 @@ public partial class HairGroomNative : RefCounted
         }
         if (tie != TieLoose)
         {
-            List<Vector3[]> extra = Gathered(style, n, tie);
+            List<Vector3[]> extra = Gathered(style, (int)style[StrandSeg] + 1, tie);
             Vector3 tiePoint = _centre + TiePoint(tie);
             int[] near = NearestScalp(tiePoint);
             foreach (Vector3[] e in extra)
             {
-                points.AddRange(e);
+                points.AddRange(Smoothed(e, n));
                 double g = Uniform();
                 double l = Uniform();
                 colours.Add(new Color(tie == TiePonytail ? 1.0f : 0.0f, (float)g, (float)l, 1.0f));
@@ -353,6 +364,7 @@ public partial class HairGroomNative : RefCounted
         var output = new Vector3[n];
         output[0] = root;
         double ownReach = style[CombReach];
+        double over = 0.0;
         for (int k = 0; k < seg; k++)
         {
             double t = (double)(k + 1) / seg;
@@ -365,11 +377,54 @@ public partial class HairGroomNative : RefCounted
                 + Mul(Normal3(), style[Frizz]);
             Vector3 previous = point;
             point += Mul(want.Normalized(), step);
+            double off = clear * Math.Min(1.0, 0.5 + 0.5 * t * seg);
             for (int pass = 0; pass < 2; pass++)
-                point = ClearOfHead(point, clear * Math.Min(1.0, 0.5 + 0.5 * t * seg));
+                point = ClearOfHead(point, off);
+            // A hair landed on a shoulder goes on over it, to the front or to the back, and falls from its edge.
+            if ((double)point.Y < (double)_centre.Y - ShoulderBelow && point.DistanceTo(previous) < step * ShoulderStops)
+            {
+                Vector3 up = Surface(point).Item2;
+                if (over == 0.0)
+                    over = (double)point.Z - (double)_centre.Z > ShoulderZ ? 1.0 : -1.0;
+                var slide = new Vector3(0.0, (double)up.Y * (double)up.Y - 1.0 - ShoulderDown,
+                    (double)up.Y * (double)up.Z + over * ShoulderAcross);
+                point = previous + Mul(slide.Normalized(), step);
+                for (int pass = 0; pass < 2; pass++)
+                    point = ClearOfHead(point, off);
+            }
             direction = (point - previous).Normalized();
             output[k + 1] = point;
         }
+        // Where a hair lands on the body it bends, it does not fold.
+        double under = (double)_centre.Y - LandingBelow;
+        for (int round = 0; round < LandingRounds; round++)
+            for (int i = 1; i < seg; i++)
+                if ((double)output[i].Y < under)
+                    output[i] = ClearOfHead(Mul(output[i], 0.5) + Mul(output[i - 1] + output[i + 1], 0.25), clear);
+        return output;
+    }
+
+    /// <summary>HairGroom._smoothed: the strand as [count] points on the smooth curve through its own.</summary>
+    private static Vector3[] Smoothed(Vector3[] strand, int count)
+    {
+        int n = strand.Length;
+        if (count == n || n < 2)
+            return strand;
+        var output = new Vector3[count];
+        for (int j = 0; j < count; j++)
+        {
+            double at = (double)j * (double)(n - 1) / (double)(count - 1);
+            int i = Math.Min((int)at, n - 2);
+            double t = at - i;
+            Vector3 p1 = strand[i];
+            Vector3 p2 = strand[i + 1];
+            Vector3 p0 = i > 0 ? strand[i - 1] : Mul(p1, 2.0) - p2;
+            Vector3 p3 = i + 2 < n ? strand[i + 2] : Mul(p2, 2.0) - p1;
+            output[j] = Mul(Mul(p1, 2.0) + Mul(p2 - p0, t) + Mul(Mul(p0, 2.0) - Mul(p1, 5.0) + Mul(p2, 4.0) - p3, t * t)
+                + Mul(Mul(p1, 3.0) - p0 - Mul(p2, 3.0) + p3, t * t * t), 0.5);
+        }
+        output[0] = strand[0];
+        output[count - 1] = strand[n - 1];
         return output;
     }
 
@@ -630,6 +685,30 @@ public partial class HairGroomNative : RefCounted
             }
         }
         return new Godot.Collections.Array { pos, nrm, tan, uv, col, index };
+    }
+
+    /// <summary>HairStrands.stride_index: the first [hairs] hairs' triangles, drawn every [stride] points.</summary>
+    public int[] StrideIndex(int hairs, int size, int stride)
+    {
+        int steps = (size - 1) / stride;
+        var index = new int[hairs * steps * 6];
+        int t = 0;
+        for (int h = 0; h < hairs; h++)
+        {
+            for (int i = 0; i < steps; i++)
+            {
+                int a = (h * size + i * stride) * 2;
+                int b = a + stride * 2;
+                index[t] = a;
+                index[t + 1] = b;
+                index[t + 2] = a + 1;
+                index[t + 3] = a + 1;
+                index[t + 4] = b;
+                index[t + 5] = b + 1;
+                t += 6;
+            }
+        }
+        return index;
     }
 
     /// <summary>

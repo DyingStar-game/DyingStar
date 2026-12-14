@@ -14,9 +14,11 @@ Writes assets/_universe/characters/human/skin/:
         G = freckles (nose bridge and cheeks first, then forehead; shoulders, upper back, forearms)
         B = shadows under the eyes
         A = marks allowed (freckles, moles): not on the lips, the eyelids' rims, inside the nostrils
-  skin_detail_face_wrinkles.webp   tangent-space normal map (OpenGL convention, as convert_textures.py makes
-        them) of expression lines: forehead, frown lines, crow's feet, under the eyes, nasolabial folds,
-        marionette lines, neck. human_skin.gdshader adds it with the person's wrinkles.
+  skin_detail_face_wrinkles.webp   the expression lines: forehead, frown lines, crow's feet, under the eyes,
+        nasolabial folds, marionette lines, neck. RG = a tangent-space normal's x and y (OpenGL convention, as
+        convert_textures.py makes them), B = how deep the crease is there (1 = smooth skin, 0 = the deepest):
+        human_skin.gdshader adds the relief and shades the creases with the person's wrinkles. Not imported as a
+        normal map (that keeps two channels): VRAM compressed, high quality.
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
@@ -195,46 +197,72 @@ def body_regions(p, zone):
     return np.stack([knees, np.full(knees.shape, 0.2), np.zeros_like(knees), np.ones_like(knees)], -1)
 
 
+def waver(t, rng, low, high, count=3):
+    """An irregular wave of t (m), -1..1: a few sines of random frequency (rad/m, low..high) and phase."""
+    out = np.zeros_like(t)
+    for f in rng.uniform(low, high, count):
+        out += np.sin(t * f + rng.uniform(0.0, 2.0 * np.pi))
+    return out / count
+
+
+def strokes(t, rng, present):
+    """Where a line shows along its length t (m), 0..1: it comes and goes, `present` of it there (0..1)."""
+    return smoothstep(-0.2, 0.2, waver(t, rng, 30.0, 110.0) + (present - 0.5) * 1.4)
+
+
 def wrinkles(p, lm, rng):
-    """Height map (0 = smooth, negative = a crease) of the expression lines, at points p of the face."""
+    """Height map (0 = smooth, negative = a crease, -1 the deepest) of the expression lines, at points p of the face.
+
+    No line is clean: each wavers, comes and goes along its length and has its own depth, and the two sides of the
+    face differ -- parallel even lines read as drawn on the skin."""
     q = p.copy()
     q[..., 0] = np.abs(q[..., 0])
+    sx = p[..., 0]  # signed: what must not mirror
     x, y, z = q[..., 0], q[..., 1], q[..., 2]
+    side = np.sign(sx)
     h = np.zeros(x.shape)
     front = smoothstep(0.02, 0.045, z)
-    # Forehead: four horizontal lines, a little wavy, fading at the temples.
+    # Forehead: horizontal lines across it, each its own -- wavering, broken, fading at the temples.
     fade = smoothstep(0.058, 0.03, x) * front
-    for k in range(4):
-        level = lm.brow_y + 0.017 + k * 0.0105 + 0.0025 * np.sin(x * 70.0 + k * 1.7) + 0.004 * (x / 0.05) ** 2
-        h -= groove(y - level, 0.0011) * fade * (1.0 - 0.15 * k) * smoothstep(0.0, 0.006, x + 0.004)
-    # Frown lines: two short verticals between the brows.
-    for side in (0.0055, 0.0095):
-        h -= groove(x - side - 0.002 * (y - lm.brow_y) / 0.02, 0.0008) * smoothstep(lm.brow_y - 0.012, lm.brow_y - 0.004, y) \
-            * smoothstep(lm.brow_y + 0.016, lm.brow_y + 0.006, y) * front * (1.0 if side < 0.007 else 0.6)
-    # Crow's feet: lines fanning out from the eye's outer corner.
+    for k in range(5):
+        level = lm.brow_y + 0.015 + k * 0.0092 + rng.uniform(-0.002, 0.002) + 0.0022 * waver(sx, rng, 50.0, 170.0) \
+            + 0.004 * (x / 0.05) ** 2
+        depth = rng.uniform(0.45, 1.0) * (1.0 - 0.1 * k)
+        h -= groove(y - level, rng.uniform(0.0010, 0.0015)) * fade * depth * strokes(sx, rng, rng.uniform(0.55, 0.85))
+    # Frown lines: short verticals between the brows, one side deeper than the other.
+    for at, depth in ((0.0055, 1.0), (0.0095, 0.55)):
+        for which in (-1.0, 1.0):
+            line = groove(sx * which - at - 0.002 * (y - lm.brow_y) / 0.02 - 0.0006 * waver(y, rng, 150.0, 400.0), 0.0009)
+            h -= line * smoothstep(lm.brow_y - 0.012, lm.brow_y - 0.004, y) * (sx * which > 0.0) * front \
+                * smoothstep(lm.brow_y + rng.uniform(0.011, 0.018), lm.brow_y + 0.006, y) * depth * rng.uniform(0.5, 1.0)
+    # Crow's feet: lines fanning out from the eye's outer corner, not the same on both sides.
     dx, dy = x - (lm.eye_outer[0] + 0.004), y - lm.eye_outer[1]
     radius = np.hypot(dx, dy)
     angle = np.arctan2(dy, np.maximum(dx, 1e-6))
     beside_eye = smoothstep(0.0, 0.02, z)  # the face's side, not the back of the head
     for k, a in enumerate((-0.55, -0.22, 0.08, 0.38)):
-        h -= groove(radius * (angle - a), 0.0007) * smoothstep(0.0015, 0.004, radius) * smoothstep(0.022, 0.012, radius) \
-            * (dx > -0.001) * (0.9 - 0.12 * k) * beside_eye
-    # Under the eyes: the lid's crease and the bag's lower line.
+        own = 1.0 + side * rng.uniform(-0.35, 0.35)
+        reach = rng.uniform(0.016, 0.024)
+        h -= groove(radius * (angle - a - 0.05 * side * rng.uniform(-1.0, 1.0)), 0.0008) * smoothstep(0.0015, 0.004, radius) \
+            * smoothstep(reach, reach - 0.01, radius) * (dx > -0.001) * (0.8 - 0.1 * k) * own * beside_eye
+    # Under the eyes: the lid's crease, and the bag's lower edge -- a soft valley, never a clean arc.
     ey = (y - (lm.eye[1] - lm.eye_half_height)) / 0.009
     ex = (x - lm.eye[0]) / 0.017
     ring = np.hypot(ex, np.minimum(ey, 0.0))
-    h -= groove(ring - 1.0, 0.07) * (ey < 0.0) * smoothstep(1.4, 0.6, np.abs(ex)) * 0.7 * front
-    wobble = 0.08 * np.sin(ex * 9.0) + 0.05 * np.sin(ex * 23.0 + 1.3)  # a bag's line is never a clean arc
-    h -= groove(ring - 1.75 - wobble, 0.16) * (ey < 0.0) * smoothstep(1.1, 0.3, np.abs(ex)) * 0.22 * front
-    # Nasolabial folds: from the nose's wing to past the mouth's corner, bowed outward.
+    h -= groove(ring - 1.0 - 0.05 * waver(sx, rng, 300.0, 900.0), 0.09) * (ey < 0.0) * smoothstep(1.4, 0.6, np.abs(ex)) \
+        * 0.4 * front * (0.6 + 0.4 * strokes(sx, rng, 0.7))
+    wobble = 0.1 * waver(sx, rng, 400.0, 1400.0, 4)
+    h -= groove(ring - 1.75 - wobble, 0.22) * (ey < 0.0) * smoothstep(1.1, 0.3, np.abs(ex)) * 0.16 * front
+    # Nasolabial folds: from the nose's wing to past the mouth's corner, bowed outward; a fold, wider than a line.
     a, b = np.array([lm.nose_wing[0] + 0.002, lm.nose_wing[1] + 0.001]), np.array([lm.mouth_corner[0] + 0.011, lm.mouth_corner[1] - 0.006])
-    h -= segment_groove(x, y, a, b, 0.0025, 0.0013) * front * 0.8
+    h -= segment_groove(x, y, a, b, 0.0025, 0.0021) * front * (0.55 + 0.1 * side)
     # Marionette lines: from the mouth's corner down.
     a2, b2 = np.array([lm.mouth_corner[0] + 0.008, lm.mouth_corner[1] - 0.009]), np.array([lm.mouth_corner[0] + 0.011, lm.chin[1] + 0.012])
-    h -= segment_groove(x, y, a2, b2, -0.001, 0.0010) * front * 0.45
+    h -= segment_groove(x, y, a2, b2, -0.001, 0.0014) * front * (0.38 - 0.08 * side)
     # Neck: two rings under the jaw, at the front.
     for level in (lm.chin[1] - 0.045, lm.chin[1] - 0.07):
-        h -= groove(y - level - 0.004 * (x / 0.05) ** 2, 0.0016) * smoothstep(-0.01, 0.03, z) * (y < lm.chin[1] - 0.02) * 0.6
+        line = groove(y - level - 0.004 * (x / 0.05) ** 2 - 0.002 * waver(sx, rng, 40.0, 130.0), 0.0018)
+        h -= line * smoothstep(-0.01, 0.03, z) * (y < lm.chin[1] - 0.02) * 0.55 * strokes(sx, rng, 0.8)
     # Fine creases everywhere, in two crossing directions (the skin's own grain): never quite smooth.
     grain = np.sin(x * 2400.0 + y * 900.0 + np.sin(y * 300.0) * 2.0) * np.sin(y * 2600.0 - x * 700.0 + np.sin(x * 260.0) * 2.0)
     h -= np.clip(grain, 0.0, 1.0) ** 6 * 0.12 * smoothstep(-0.02, 0.02, z)
@@ -307,8 +335,9 @@ def main():
         if zone == "Face":
             height = wrinkles(posmap, lm, rng)
             height = dilate(height[..., None], seen)[..., 0]
-            normal = normal_from_height(height, WRINKLE_SLOPE_P99)
-            Image.fromarray((normal * 255 + 0.5).astype(np.uint8), "RGB").save(
+            lines = normal_from_height(height, WRINKLE_SLOPE_P99)
+            lines[..., 2] = 1.0 - np.clip(-height, 0.0, 1.0)
+            Image.fromarray((lines * 255 + 0.5).astype(np.uint8), "RGB").save(
                 os.path.join(out, "skin_detail_face_wrinkles.webp"), "WEBP", quality=95, method=6)
             fold, dimple = smile(posmap, lm)
             fold = dilate(fold[..., None], seen)[..., 0]

@@ -8,6 +8,7 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/hair_groom/hair_bench.tscn -- --out=/tmp/bench_a
 ## `--quick` one colour and the front view only; `--only=swept_back,bob` the cuts whose name holds one of those;
+## `--more` the creator's styles past the catalogue's instead (HairCut.MORE_PRESETS);
 ## `--colours=black,blond` and `--views=front,profile` those only;
 ## `--param=strands.spec_strength:0,shell.wrap:0.5` hair shader parameters set for the run (strands, shell, scalp).
 ## `--motion=0.05,0,0` every moving hair displaced that much (m, in its mesh's frame) past its fixed length, through
@@ -83,9 +84,12 @@ func _run(args: Dictionary) -> void:
 	if args.has("views"):
 		views = Array(String(args["views"]).split(","))
 	var jobs: Array = []  # [name, base preset, HairCut or null, BeardCut or null]
-	for cut: String in CUTS:
+	if args.has("more"):
+		for cut: String in HairCut.MORE_PRESETS:
+			jobs.append([cut, "default_female", HairCut.preset(cut), null])
+	for cut: String in ([] if args.has("more") else CUTS):
 		jobs.append([cut, "default_female", HairCut.preset(cut), null])
-	for beard: String in BEARDS:
+	for beard: String in ([] if args.has("more") else BEARDS):
 		jobs.append(["beard_" + beard, "default_male", HairCut.preset("short_crop"), BeardCut.preset(beard)])
 	var refs: Dictionary = {}  # base preset + view -> [empty image, bald image]
 	for job: Array in jobs:
@@ -153,7 +157,9 @@ func _shoot(view: String, light: String, file: String) -> void:
 			(hair as MeshInstance3D).set_instance_shader_parameter(&"hair_motion", Vector4(1.0, 0.0, 0.0, 0.0))
 	for i in SETTLE_FRAMES:
 		_place(view)
-		await RenderingServer.frame_post_draw
+		# Drawn here, not awaited: a window out of sight is not drawn, and frame_post_draw never came (the bench hung).
+		await get_tree().process_frame
+		RenderingServer.force_draw(false)
 	var image: Image = _preview._viewport.get_texture().get_image()
 	image.save_png(_out.path_join(file))
 

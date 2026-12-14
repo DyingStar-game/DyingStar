@@ -14,6 +14,8 @@ uniform float limbal_ring : hint_range(0.0, 1.0) = 0.7;
 // Brightness of the iris against the chosen colour: it sits in the socket's shade (see human_eye.gdshader
 // socket_light). Measured on 2 582 FFHQ eyes, an iris is ~0.1 times as bright as the skin under the eye.
 uniform float brightness : hint_range(0.0, 4.0) = 0.45;
+// The upper lid's and the lashes' shade on the top of the iris, 0..1 (how dark at its upper rim).
+uniform float lid_shade : hint_range(0.0, 1.0) = 0.6;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // Linear eye colour. Index 10: the characters own 8..10 (see human_skin.gdshader).
@@ -24,6 +26,7 @@ void fragment() {
 	float shade = clamp(dot(fibres, vec3(0.2126, 0.7152, 0.0722)) / fibre_luminance, 0.0, 3.0);
 	float r = length(UV - vec2(0.5)) * 2.0;
 	ALBEDO = eye_colour * shade * brightness * mix(1.0, 1.0 - limbal_ring, smoothstep(0.72, 0.98, r));
+	ALBEDO *= mix(1.0, 1.0 - lid_shade, smoothstep(0.55, 0.05, UV.y));
 	NORMAL_MAP = texture(normal_texture, UV).rgb;
 	ROUGHNESS = 0.45;
 	SPECULAR = 0.3;

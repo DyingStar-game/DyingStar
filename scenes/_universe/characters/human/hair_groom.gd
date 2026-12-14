@@ -24,6 +24,28 @@ const FACE_HALF_WIDTH: float = 0.072
 const FACE_TOP_FROM_CENTRE: float = 0.0306  # above the brows, from the skull's centre (groom FACE_TOP)
 const FRINGE_TOP_FROM_CENTRE: float = 0.0166  # just above the eyes, under a fringe (groom FACE_TOP_FRINGE)
 const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
+## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
+## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
+## player sees their own character).
+const PART_FADE: float = 0.04
+## Under the neck (this far under the skull's centre, m), a hair the body stops short of SHOULDER_STOPS of its step
+## has landed on a shoulder or on the back: it goes on down the slope it landed on, a whole step at a time, never
+## sideways, and over a level shoulder to the front or to the back -- the side of SHOULDER_Z (from the centre, m)
+## it landed on, as its neighbours do -- to fall from its edge. Left to the push of the body alone, the
+## rest of its length piled up where it landed (a dark knot on each shoulder) or crept out along the neutral
+## body's spread arm (wisps flying level from a body whose arms hang). The body's own push keeps SHOULDER_SIDEWAYS
+## of its sideways part there (_clear_of_head): down the slope from the neck to the shoulder, hairs ran slantwise
+## across those hanging down the back.
+const SHOULDER_SIDEWAYS: float = 0.5
+const SHOULDER_BELOW: float = 0.13
+const SHOULDER_Z: float = -0.035
+const SHOULDER_STOPS: float = 0.7
+## How much a level shoulder sends a hair on across it (against 1 for a wall's own slope), and down.
+const SHOULDER_OVER := Vector2(0.3, 0.15)
+## Where a hair lands on the body it bends, it does not fold: under LANDING_BELOW (m under the skull's centre) its
+## points are drawn towards the middle of their neighbours, this many times.
+const LANDING_BELOW: float = 0.08
+const LANDING_ROUNDS: int = 2
 ## The front hairline (sine of the elevation from the skull's centre): level across the forehead at FRONT_LINE
 ## (groom.HAIRLINE_FRONT 0.50 raised 0.28 for FFHQ's foreheads) out to FRONT_LINE_FLAT (azimuth, rad), then down
 ## the temples by FRONT_LINE_DROP at FRONT_LINE_SIDE, where the bank's own line (nape, behind the ears) takes over.
@@ -84,6 +106,19 @@ const FLYAWAY_FRIZZ: float = 0.35
 const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
 ## How much of the comb a quiff's hairs are spared at the root (none at the tip): they stand, then lie back.
 const QUIFF_COMB_DELAY: float = 1.0
+## A guide is drawn with more points than it is grown with (_smoothed), on the smooth curve through them: no
+## further apart than DRAW_SPACING (m) -- a hair goes round the head and the shoulders (~8 cm) in turns of ~13
+## degrees -- nor than a CURL_POINTS-th of a turn of its curl, up to MAX_DRAW_SEGMENTS segments (HairStrands makes
+## two triangles per segment and hair). Grown as drawn (3 cm steps on long hair, 4 or 5 a turn of a curl), hair
+## fell in straight lines with corners, and curls were squares (2026-12-11).
+const DRAW_SPACING: float = 0.018
+const CURL_POINTS: float = 9.0
+const MAX_DRAW_SEGMENTS: int = 32
+## A tied head of hair's segments (the scalp's hairs lie flat to the tie; a bun's wind round it), and the most and
+## the spacing (m) of a tail's, which hangs.
+const TIED_DRAW_SEGMENTS: int = 12
+const TAIL_DRAW_SEGMENTS: int = 16
+const TAIL_DRAW_SPACING: float = 0.025
 ## How hairs gather around their guide (HairStrands): clump (m), clump_tip, frizz (m), per kind of hair.
 const KINDS: Array = [[0.004, 0.92, 0.0008], [0.005, 0.75, 0.002], [0.003, 0.7, 0.001], [0.006, 1.0, 0.004]]
 
@@ -91,7 +126,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len"]
+		"flyaways", "loose_len", "draw_seg"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -258,6 +293,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["bun"] = 0.03 + 0.015 * smoothstep(0.1, 0.5, top)
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
 			s["bun"] = (0.028 + 0.012 * smoothstep(0.1, 0.5, top)) * lerpf(0.9, 1.3, cut.volume)
+	s["draw_seg"] = _draw_segments(s, cut.tie)
 	# How hairs gather round a guide: straight -> wavy -> curly -> coily.
 	var k: float = c * 3.0
 	var i: int = mini(int(k), 2)
@@ -270,6 +306,23 @@ static func style_of(cut: HairCut) -> Dictionary:
 	# Under short hair (or shaved sides) the shell is the hair itself, seen end-on: many layers.
 	s["shell_layers"] = 8 if cut.side_length() < HairCut.SHELL_ONLY_BELOW else 2
 	return s
+
+
+## The segments a guide of style [param s] is drawn with (DRAW_SPACING): what it is grown with when that is
+## enough, else a multiple of 4 (HairStrands' far levels of detail draw every second or fourth point).
+static func _draw_segments(s: Dictionary, tie: int) -> int:
+	var grown: int = int(s["strand_seg"])
+	var want: int = grown
+	if tie == HairCut.Tie.PONYTAIL:
+		want = clampi(ceili(float(s["tail"]) / TAIL_DRAW_SPACING), TIED_DRAW_SEGMENTS, TAIL_DRAW_SEGMENTS)
+	elif tie != HairCut.Tie.LOOSE:
+		want = TIED_DRAW_SEGMENTS
+	else:
+		var spacing: float = DRAW_SPACING
+		if float(s["curl"]) > 0.0:
+			spacing = minf(spacing, float(s["pitch"]) / CURL_POINTS)
+		want = mini(ceili(float(s["top"]) / spacing), MAX_DRAW_SEGMENTS)
+	return grown if want <= grown else (want + 3) / 4 * 4
 
 
 # --- growing --------------------------------------------------------------------------------------------
@@ -383,6 +436,8 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 			var part_x: float = {"part_centre": 0.0, "part_left": 0.028, "part_right": -0.028}[kind]
 			var side: float = 1.0 if rel.x >= part_x else -1.0
 			f = Vector3(side * 0.95, -0.7, -0.2)
+			var behind: float = smoothstep(0.0, PART_FADE, _head.crown.z - p.z)
+			f = f * (1.0 - behind) + Vector3(side * 0.2, -1.0, -0.25) * behind
 			if style["fringe"] > 0.0:  # the front falls forward over the forehead
 				var front: float = smoothstep(0.03, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
 				f = f * (1.0 - front) + Vector3(0.0, -0.8, 0.75) * front
@@ -425,7 +480,13 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 func _clear_of_head(p: Vector3, clear: float) -> Vector3:
 	var s: Array = _head.surface(p)
 	var d: float = s[0]
-	return p + (s[1] as Vector3) * (clear - d) if d < clear else p
+	if d >= clear:
+		return p
+	var n: Vector3 = s[1]
+	if p.y < _head.centre.y - SHOULDER_BELOW:
+		# Under the neck the body pushes a hair up, forward or back, and less sideways (SHOULDER_BELOW).
+		return p + Vector3(n.x * SHOULDER_SIDEWAYS, n.y, n.z) * (clear - d)
+	return p + n * (clear - d)
 
 
 func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> HumanAssetData:
@@ -438,7 +499,7 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		_state = got[5]
 		if (got[1] as PackedColorArray).is_empty():
 			return null
-		return _wrap(cut, got[0], int(style["strand_seg"]) + 1, got[1], got[2], got[3], got[4], style)
+		return _wrap(cut, got[0], int(style["draw_seg"]) + 1, got[1], got[2], got[3], got[4], style)
 	var tris: PackedInt32Array = _head.scalp_triangles
 	var tri_count: int = tris.size() / 3
 	# Roots: drawn on the scalp's triangles by area x density (groom.Head.roots).
@@ -455,7 +516,7 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	if total <= 0.0:
 		return null
 	var count: int = style["guides"]
-	var n: int = int(style["strand_seg"]) + 1
+	var n: int = int(style["draw_seg"]) + 1
 	var top: float = style["top"]
 	var side_len: float = style["side"]
 	var fringe: float = style["fringe"]
@@ -501,7 +562,7 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 			loose = true
 			length = float(style["loose_len"]) * _range(FLYAWAY_LENGTH.x, FLYAWAY_LENGTH.y)
 			grow_style = _loose_style(style)
-		var strand: PackedVector3Array = _grow_one(root, normal, length, layer, grow_style, reach)
+		var strand: PackedVector3Array = _smoothed(_grow_one(root, normal, length, layer, grow_style, reach), n)
 		if style["curl"] > 0.0:
 			strand = _curl(strand, style, 0.0015 + float(style["volume"]) * layer)
 		# Hair frames a face, it does not hang across it: what falls in front of it is drawn aside -- or, coming
@@ -529,11 +590,11 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	if float(style["flyaways"]) > 0.0:
 		longest = maxf(longest, float(style["loose_len"]) * 1.05)
 	if cut.tie != HairCut.Tie.LOOSE:
-		var extra: Array = _gathered(style, n)
+		var extra: Array = _gathered(style, int(style["strand_seg"]) + 1)
 		var tie_point: Vector3 = _head.centre + _tie_point(cut.tie)
 		var near: Array = _nearest_scalp(tie_point)
 		for e: PackedVector3Array in extra[0]:
-			points.append_array(e)
+			points.append_array(_smoothed(e, n))
 			colours.append(Color(1.0 if cut.tie == HairCut.Tie.PONYTAIL else 0.0, _uniform(), _uniform(), 1.0))
 			refs.append_array(near)
 			weights.append_array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0])
@@ -560,6 +621,7 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var point: Vector3 = root
 	var out := PackedVector3Array([root])
 	var own_reach: float = float(style["comb_reach"])
+	var over: float = 0.0
 	for k in seg:
 		var t: float = float(k + 1) / seg
 		# A front hair combed aside all along (_strands: so it does not fall over the face) is, once beside the face,
@@ -573,10 +635,47 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 				+ _normal3() * float(style["frizz"])
 		var previous: Vector3 = point
 		point += want.normalized() * step
+		var off: float = clear * minf(1.0, 0.5 + 0.5 * t * seg)
 		for _pass in 2:
-			point = _clear_of_head(point, clear * minf(1.0, 0.5 + 0.5 * t * seg))
+			point = _clear_of_head(point, off)
+		if point.y < _head.centre.y - SHOULDER_BELOW and point.distance_to(previous) < step * SHOULDER_STOPS:
+			var up: Vector3 = _head.surface(point)[1]
+			if over == 0.0:
+				over = 1.0 if point.z - _head.centre.z > SHOULDER_Z else -1.0
+			var slide := Vector3(0.0, up.y * up.y - 1.0 - SHOULDER_OVER.y, up.y * up.z + over * SHOULDER_OVER.x)
+			point = previous + slide.normalized() * step
+			for _pass in 2:
+				point = _clear_of_head(point, off)
 		direction = (point - previous).normalized()
 		out.append(point)
+	var under: float = _head.centre.y - LANDING_BELOW
+	for _round in LANDING_ROUNDS:
+		for i in range(1, seg):
+			if out[i].y < under:
+				out[i] = _clear_of_head(out[i] * 0.5 + (out[i - 1] + out[i + 1]) * 0.25, clear)
+	return out
+
+
+## [param strand] as [param count] points: on the smooth curve through its own (Catmull-Rom, its ends carried on
+## straight), evenly along them; itself when it has that many.
+static func _smoothed(strand: PackedVector3Array, count: int) -> PackedVector3Array:
+	var n: int = strand.size()
+	if count == n or n < 2:
+		return strand
+	var out := PackedVector3Array()
+	out.resize(count)
+	for j in count:
+		var at: float = float(j) * float(n - 1) / float(count - 1)
+		var i: int = mini(int(at), n - 2)
+		var t: float = at - float(i)
+		var p1: Vector3 = strand[i]
+		var p2: Vector3 = strand[i + 1]
+		var p0: Vector3 = strand[i - 1] if i > 0 else p1 * 2.0 - p2
+		var p3: Vector3 = strand[i + 2] if i + 2 < n else p2 * 2.0 - p1
+		out[j] = (p1 * 2.0 + (p2 - p0) * t + (p0 * 2.0 - p1 * 5.0 + p2 * 4.0 - p3) * (t * t)
+				+ (p1 * 3.0 - p0 - p2 * 3.0 + p3) * (t * t * t)) * 0.5
+	out[0] = strand[0]
+	out[count - 1] = strand[n - 1]
 	return out
 
 

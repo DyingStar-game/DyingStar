@@ -234,6 +234,58 @@ func test_the_swing_dies_out_without_wind() -> void:
 	assert_lt(still, 0.0005, "4 s after the wind, it has settled (%.5f m per frame)" % still)
 
 
+## How much longer than at rest the simulated strands are with displacements [param d]: the worst strand's length
+## over its own at rest (its samples' chain).
+func _stretch(b: HairMotionBinding, d: PackedVector3Array) -> float:
+	var worst: float = 0.0
+	for s in b.sims.size():
+		var rest: float = 0.0
+		var now: float = 0.0
+		for j in range(1, HairMotionBinding.SAMPLES):
+			var r0: Vector3 = _sample_rest(b, s, j - 1)
+			var r1: Vector3 = _sample_rest(b, s, j)
+			rest += r0.distance_to(r1)
+			now += (r0 + d[s * HairMotionBinding.SAMPLES + j - 1]).distance_to(r1 + d[s * HairMotionBinding.SAMPLES + j])
+		if rest > 0.005:
+			worst = maxf(worst, now / rest)
+	return worst
+
+
+func test_no_strand_gets_longer_whatever_pulls_it() -> void:
+	# The solver's passes alone let a strand grow with the air's pull: +0.6 m in 30 m/s of it (a gale, a ride on a
+	# truck), +1 m at 50 m/s, a bob's hairs as much as a waist-long head's -- players' hair a metre long behind them.
+	var down := Vector3(0.0, -9.81, 0.0)
+	for preset: String in ["long_straight", "bob", "swept_back"]:
+		var b: HairMotionBinding = HairMotionBinding.build(_grown(preset))
+		for scene: Array in [["a 60 m/s gale", Vector3(0.0, 0.0, 60.0), 0.0], ["a 50 m/s ride", Vector3.ZERO, 50.0]]:
+			var sim: Object = _sim(b)
+			_step(sim, Transform3D.IDENTITY, down, Vector3.ZERO, [], true)
+			var worst: float = 0.0
+			var blown: float = 0.0
+			for i in 120:
+				var at := Transform3D(Basis.IDENTITY, Vector3(float(scene[2]) / 60.0 * (i + 1), 0.0, 0.0))
+				var d: PackedVector3Array = _step(sim, at, down, scene[1])
+				worst = maxf(worst, _stretch(b, d))
+				for p in d:
+					blown = maxf(blown, p.length())
+			assert_lt(worst, 1.03, "%s in %s: no strand over 3 %% longer than at rest (x%.2f)" % [preset, scene[0], worst])
+			assert_gt(blown, 0.02, "%s in %s: the hair still flies (%.3f m)" % [preset, scene[0], blown])
+
+
+func test_a_row_says_how_long_each_strand_swings() -> void:
+	# What the strands shader scales a strand's displacements by, for a hair shorter or longer than it.
+	var b: HairMotionBinding = HairMotionBinding.build(_grown("bob"))
+	var sim: Object = _sim(b)
+	var v := PackedFloat64Array([0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0])
+	v.append_array([0.0, -9.81, 0.0, 0.0, 0.0, 0.0, 0.0])
+	var floats: PackedFloat32Array = (sim.call("Step", 1.0 / 60.0, v, 1, WIDTH) as PackedByteArray).to_float32_array()
+	for s in b.sims.size():
+		var free: float = minf(HairMotionBinding.free_length(b.sim_free[s], HairMotionBinding.FIXED_LENGTH), b.sim_length[s])
+		for j in HairMotionBinding.SAMPLES:
+			assert_almost_eq(floats[(s * HairMotionBinding.SAMPLES + j) * 4 + 3], b.sim_length[s] - free, 1e-5,
+					"strand %d: its free length beside each of its displacements" % s)
+
+
 # --- the body's capsules (HumanBuilder._hair_colliders) ---------------------------------------------------------------
 
 func test_a_dressed_body_gives_its_hair_capsules_round_its_neck_and_shoulders() -> void:

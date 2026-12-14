@@ -166,7 +166,7 @@ func test_colour_change_keeps_the_mesh() -> void:
 	b.skin_tone = 0.9
 	looks.set_appearance(b)
 	assert_same(looks.body_mesh().mesh, mesh, "same shape: no new bake, no new mesh")
-	var look: Vector3 = looks.body_mesh().get_instance_shader_parameter(&"skin_look")
+	var look: Vector4 = looks.body_mesh().get_instance_shader_parameter(&"skin_look")
 	assert_almost_eq(look.x, b.skin_tone, 1e-6, "the skin tone is a per-avatar value")
 
 

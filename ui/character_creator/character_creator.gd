@@ -57,7 +57,13 @@ const HAIR_PRESET_LABELS: Dictionary = {"none": "%%CHAR_NONE", "buzz": "%%CHAR_H
 	"short_crop": "%%CHAR_HAIR_PRESET_SHORT_CROP", "side_part": "%%CHAR_HAIR_PRESET_SIDE_PART",
 	"swept_back": "%%CHAR_HAIR_PRESET_SWEPT_BACK", "bob": "%%CHAR_HAIR_PRESET_BOB", "medium_wavy": "%%CHAR_HAIR_PRESET_MEDIUM_WAVY",
 	"long_straight": "%%CHAR_HAIR_PRESET_LONG_STRAIGHT", "ponytail": "%%CHAR_HAIR_PRESET_PONYTAIL", "bun": "%%CHAR_HAIR_PRESET_BUN",
-	"curly": "%%CHAR_HAIR_PRESET_CURLY", "afro": "%%CHAR_HAIR_PRESET_AFRO", "crest": "%%CHAR_HAIR_PRESET_CREST"}
+	"curly": "%%CHAR_HAIR_PRESET_CURLY", "afro": "%%CHAR_HAIR_PRESET_AFRO", "crest": "%%CHAR_HAIR_PRESET_CREST",
+	"pixie": "%%CHAR_HAIR_PRESET_PIXIE", "undercut": "%%CHAR_HAIR_PRESET_UNDERCUT", "quiff": "%%CHAR_HAIR_PRESET_QUIFF",
+	"mohawk": "%%CHAR_HAIR_PRESET_MOHAWK", "short_coils": "%%CHAR_HAIR_PRESET_SHORT_COILS",
+	"shoulder_length": "%%CHAR_HAIR_PRESET_SHOULDER_LENGTH", "long_fringe": "%%CHAR_HAIR_PRESET_LONG_FRINGE",
+	"long_swept_back": "%%CHAR_HAIR_PRESET_LONG_SWEPT_BACK", "long_wavy": "%%CHAR_HAIR_PRESET_LONG_WAVY",
+	"long_curly": "%%CHAR_HAIR_PRESET_LONG_CURLY", "top_bun": "%%CHAR_HAIR_PRESET_TOP_BUN",
+	"messy_bun": "%%CHAR_HAIR_PRESET_MESSY_BUN"}
 ## The beard's settings shown as sliders, 0..1 (BeardCut fields), after its length; its shapes' labels.
 const BEARD_SLIDERS: Array = [["moustache", "%%CHAR_BEARD_MOUSTACHE_ZONE"], ["chin", "%%CHAR_BEARD_CHIN"],
 	["cheeks", "%%CHAR_BEARD_CHEEKS"], ["neck", "%%CHAR_BEARD_NECK"], ["connect", "%%CHAR_BEARD_CONNECT"],
@@ -425,18 +431,35 @@ func _hair_rows() -> void:
 				"prop:eyelashes")
 
 
-## The style a head of hair starts from (HairCut.PRESETS, by catalogue id), or none: picking one sets
-## every setting below to it.
+## The style a head of hair starts from (HairCut.PRESETS, by catalogue id, then HairCut.MORE_PRESETS), or none:
+## picking one sets every setting below to it.
 func _hair_style_row() -> void:
 	var line: HBoxContainer = _factory.row("%%CHAR_HAIR_STYLE")
 	var picker: OptionButton = _factory.option_button()
-	for entry: Dictionary in CharacterAppearance.catalogue()["assets"].get("hair", []):
+	var styles: Array = CharacterAppearance.catalogue()["assets"].get("hair", [])
+	for entry: Dictionary in styles:
 		picker.add_item(tr(HAIR_PRESET_LABELS.get(entry["id"], "%%CHAR_HAIR_STYLE")))
-	picker.select(look.hair)
+	# The styles past the catalogue's: a look stores their settings and the catalogue's nearest style, so one shows
+	# as picked while the cut is still its own.
+	var more: Array = HairCut.MORE_PRESETS.keys()
+	var picked: int = look.hair
+	for k in more.size():
+		picker.add_item(tr(HAIR_PRESET_LABELS.get(more[k], "%%CHAR_HAIR_STYLE")))
+		if look.hair > 0 and look.cut != null and look.cut.to_bytes() == HairCut.preset(more[k]).to_bytes():
+			picked = styles.size() + k
+	picker.select(picked)
 	SettingsRowFactory.fit_names(picker)
 	picker.item_selected.connect(func(i: int) -> void:
-		look.hair = i
-		look.cut = look.style_cut(i)
+		if i < styles.size():
+			look.hair = i
+			look.cut = look.style_cut(i)
+		else:
+			var id: String = more[i - styles.size()]
+			look.hair = 1
+			for slot in styles.size():
+				if String(styles[slot]["id"]) == String(HairCut.MORE_PRESETS[id]["base"]):
+					look.hair = slot
+			look.cut = HairCut.preset(id)
 		_changed()
 		_build_rows.call_deferred(true))
 	line.add_child(picker)

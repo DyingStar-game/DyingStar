@@ -67,10 +67,33 @@ const PRESETS: Dictionary = {
 }
 
 
+## More styles a head of hair may start from, past the catalogue's (the creator lists them after those). Settings
+## only: the catalogue's list is the bank's and holds positions that looks store and random looks draw among, so it
+## is left alone -- a look wearing one of these stores its settings, and as its style the catalogue's nearest
+## ("base").
+const MORE_PRESETS: Dictionary = {
+	"pixie": {"base": "short_crop", "length": 0.27, "sides": 0.5, "volume": 0.4, "curl": 0.05, "fringe": 0.35},
+	"undercut": {"base": "swept_back", "length": 0.42, "sides": 0.0, "volume": 0.4, "part": Part.BACK},
+	"quiff": {"base": "swept_back", "length": 0.34, "sides": 0.3, "volume": 0.8, "part": Part.UP},
+	"mohawk": {"base": "crest", "length": 0.46, "sides": 0.0, "volume": 0.8, "part": Part.CREST},
+	"short_coils": {"base": "afro", "length": 0.2, "sides": 0.6, "volume": 0.6, "curl": 1.0},
+	"shoulder_length": {"base": "bob", "length": 0.7, "sides": 0.85, "volume": 0.45, "part": Part.RIGHT},
+	"long_fringe": {"base": "long_straight", "length": 0.84, "sides": 0.9, "volume": 0.4, "fringe": 0.7, "part": Part.CENTRE},
+	"long_swept_back": {"base": "long_straight", "length": 0.78, "sides": 0.9, "volume": 0.25, "part": Part.BACK},
+	"long_wavy": {"base": "medium_wavy", "length": 0.9, "sides": 0.9, "volume": 0.6, "curl": 0.35, "part": Part.LEFT},
+	"long_curly": {"base": "curly", "length": 0.72, "sides": 0.9, "volume": 0.9, "curl": 0.65, "part": Part.CENTRE},
+	"top_bun": {"base": "bun", "length": 0.7, "sides": 1.0, "volume": 0.5, "tie": Tie.TOP_BUN, "flyaways": 0.3},
+	"messy_bun": {"base": "bun", "length": 0.7, "sides": 1.0, "volume": 0.4, "tie": Tie.BUN, "flyaways": 0.9},
+}
+
+
+## The cut of style [param id] (PRESETS, MORE_PRESETS); the default cut for any other.
 static func preset(id: String) -> HairCut:
 	var cut := HairCut.new()
-	for key: String in PRESETS.get(id, {}):
-		cut.set(key, PRESETS[id][key])
+	var settings: Dictionary = PRESETS.get(id, MORE_PRESETS.get(id, {}))
+	for key: String in settings:
+		if key != "base":
+			cut.set(key, settings[key])
 	return cut
 
 
