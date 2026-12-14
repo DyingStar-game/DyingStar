@@ -361,6 +361,46 @@ func test_the_point_of_a_closed_contract_is_not_offered() -> void:
 	MissionPoiCache.clear()
 
 
+func test_a_village_outlives_the_contracts_raised_there() -> void:
+	# The zone of every repair at M0001 is M0001's own point: a finished repair closed it, and every repair
+	# after it lost its Locate on the DataPad (preprod 2026-12-11). Only a contract's own point dies with it.
+	# A village is public: it comes with the list of the player's points, not as a contract's.
+	MissionPoiCache.clear()
+	MissionPoiCache.add({"id": "village-outlives", "name": "M0001", "ownerType": "political"})
+	MissionPoiCache.add({"id": "delivery-dies", "name": "Livraison", "ownerType": "mission"})
+	MissionPoiCache.set_mission_roles([], [], ["village-outlives", "delivery-dies", "unknown-dies"])
+	assert_false(MissionPoiCache.is_closed("village-outlives"), "a village is nobody's contract")
+	assert_true(MissionPoiCache.is_closed("delivery-dies"), "a mission's own point goes with it")
+	assert_true(MissionPoiCache.is_closed("unknown-dies"), "a point the cache does not hold: as before")
+	var offered: Array = MissionPoiCache.entries().map(func(poi: Dictionary) -> String: return str(poi["id"]))
+	assert_true(offered.has("village-outlives"), "the village is still offered and drawn")
+	assert_false(offered.has("delivery-dies"))
+	MissionPoiCache.set_mission_roles([], [], [])
+	MissionPoiCache.clear()
+
+
+func test_a_point_a_live_contract_names_is_not_closed() -> void:
+	# Two contracts at the same place, one over and one taken: the place is the live one's.
+	MissionPoiCache.set_mission_roles([], ["shared-live"], ["shared-live"])
+	assert_false(MissionPoiCache.is_closed("shared-live"), "the contract held still goes there")
+	MissionPoiCache.set_mission_roles([], [], [])
+	assert_true(MissionPoiCache.is_closed("shared-live"), "once no live contract names it, it is closed")
+
+
+func test_a_repair_keeps_its_locate_when_its_village_is_closed() -> void:
+	# The chart frames a repair's truck by its machine or its position, without asking for its village: a
+	# closed point takes away only the targets that have nothing else.
+	MissionPoiCache.set_mission_roles([], [], ["closed-village"])
+	var repair := MissionLocate.make(MissionLocate.WHY_REPAIR, "closed-village", "m-1", Vector3.ZERO, "tarsis_3",
+			"M0001", "M0001")
+	var spot := MissionLocate.make(MissionLocate.WHY_REPAIR, "closed-village", "", Vector3(1.0, 2.0, 3.0),
+			"tarsis_3", "M0001", "M0001")
+	var zone := MissionLocate.make(MissionLocate.WHY_ZONE, "closed-village", "", Vector3.ZERO, "", "M0001", "")
+	assert_eq(MISSION_PANEL._reachable_targets([repair, spot, zone]), [repair, spot],
+			"the machine and the position stay, the zone alone goes")
+	assert_true(MISSION_PANEL._reachable_targets([zone]).is_empty(), "nothing left: no button")
+
+
 func test_the_two_kinds_of_contract_are_told_apart() -> void:
 	# A point of a mission the player raised and a point of a contract they took on are not the same
 	# thing, and the chart says so by tinting them apart.

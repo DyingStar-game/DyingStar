@@ -1497,11 +1497,10 @@ func _confirm(mission_id: String, objective_id: String, contract: VBoxContainer)
 ## [param row]: the places the kiosk's Locate shows, in the same order (MissionLocate) -- the step under
 ## way's first, so a hauling mission shows its source warehouse until the goods are loaded, its
 ## destination after. null when the mission names no place, or only points gone with a contract that is
-## over (MissionPoiCache.is_closed).
+## over (_reachable_targets).
 func _locate_button(row: Control, mission: Dictionary, objectives: Array) -> Button:
 	var request := MissionLocate.request(mission, objectives)
-	var targets: Array = (request["targets"] as Array).filter(func(t: Dictionary) -> bool:
-		return str(t["poi"]) == "" or not MissionPoiCache.is_closed(str(t["poi"])))
+	var targets: Array = _reachable_targets(request["targets"])
 	if targets.is_empty():
 		return null
 	request["targets"] = targets
@@ -1515,6 +1514,16 @@ func _locate_button(row: Control, mission: Dictionary, objectives: Array) -> But
 			name = str(first["name"]) if str(first["name"]) != "" else tr("%%SVC_LBL_POI")
 		text = tr("%%SVC_FMT_MISSION_SHOW_ON_CHART") % name
 	return _action_button(row, text, func() -> void: _show_place(request))
+
+
+## The [param targets] (MissionLocate's) the chart can still be sent to: all but those whose only place is
+## a point gone with a contract that is over (MissionPoiCache.is_closed). A target that also carries a
+## machine or a position keeps them: the chart frames a repair's truck without asking for its village, and
+## a closed village took the Locate off every repair raised there (preprod 2026-12-11).
+static func _reachable_targets(targets: Array) -> Array:
+	return targets.filter(func(t: Dictionary) -> bool:
+		return str(t["poi"]) == "" or not MissionPoiCache.is_closed(str(t["poi"])) \
+				or str(t["machine"]) != "" or not (t["position"] as Vector3).is_zero_approx())
 
 
 ## Footer: contextual lifecycle actions + the group share line.

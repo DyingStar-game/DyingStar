@@ -18,6 +18,10 @@ extends RefCounted
 ## of a mission that is finished is a point nobody should be sent to — and the two kinds of live
 ## contract are told apart on the chart, so a delivery point of your own making and one you took on
 ## are not the same colour.
+##
+## Only a point that BELONGS to a contract dies with it (see [method is_closed]). A village's point, or a
+## player's own, is named by one mission after another and outlives them all: a finished repair at a
+## village closed that village for every repair after it (preprod 2026-12-11).
 
 static var _shared: Array = []
 static var _loaded: bool = false
@@ -38,7 +42,7 @@ static func entries() -> Array:
 	var live: Array = []
 	for poi: Dictionary in _shared:
 		var id := str(poi.get("id", ""))
-		if _closed.has(id):
+		if is_closed(id):
 			continue
 		if str(poi.get("origin", "")) == ORIGIN_CONTRACT and not _roles.has(id):
 			continue
@@ -54,7 +58,8 @@ static func entries() -> Array:
 ## stops being offered. A point named by both is the player's own making, and says so.
 ##
 ## The closed ones ACCUMULATE: the service sweeps a point with its contract, so a closed contract's
-## point is gone for good and nothing has to un-close it.
+## point is gone for good and nothing has to un-close it. A point that is NOT the contract's own is in
+## that list too, and [method is_closed] is what tells the two apart.
 static func set_mission_roles(created: Array, accepted: Array, closed: Array) -> void:
 	_roles.clear()
 	for id: Variant in created:
@@ -121,9 +126,31 @@ static func role_of(poi_id: String) -> String:
 	return str(_roles.get(poi_id, ""))
 
 
-## Is [param poi_id] the point of a contract that is over?
+## Is [param poi_id] a point that went with a contract that is over?
+##
+## Not when a live contract names it, and not when it is known to outlive its contracts: the same
+## village is the zone of every repair, breakdown and inspection raised there, so one of them ending
+## says nothing about the place. Asked on reading, not on closing: the point's record may reach the
+## cache after the contract that closed it.
 static func is_closed(poi_id: String) -> bool:
-	return _closed.has(poi_id)
+	return _closed.has(poi_id) and not _roles.has(poi_id) and not _outlives_contracts(poi_id)
+
+
+## The owner type of a point the mission service makes for one contract and sweeps with it (the
+## inventory service's `ownerType`).
+const OWNER_MISSION: String = "mission"
+
+
+## Whether the cache holds [param poi_id] as a point that is not a contract's own: a player's, a
+## corporation's, a village's. A point it does not hold, or one whose owner it was not told, is taken
+## for a contract's — what every closed point was before.
+static func _outlives_contracts(poi_id: String) -> bool:
+	for poi: Dictionary in _shared:
+		if str(poi.get("id", "")) != poi_id:
+			continue
+		var owner: Variant = poi.get("ownerType")
+		return owner != null and str(owner) != "" and str(owner) != OWNER_MISSION
+	return false
 
 
 ## Does this cache already hold the point [param poi_id]?
