@@ -10,8 +10,11 @@ extends RefCounted
 ##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
 ##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ...},
 ##    "eyes": {"colour": id}, "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
-##    "eyebrows": id, "eyelashes": id, "beard": {style, length, "cut": {..., shape}},
+##    "eyebrows": id, "eyebrow_shade": 0..15, "eyelashes": id, "lips": name, "beard": {style, length, "cut": {..., shape}},
 ##    "garments": [{"id": id, "tint": 0..255}, ...], "sliders": {key: value}}
+##
+## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
+## new version: a document without them has brows of the hair's colour and bare lips.
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
 ##
@@ -23,6 +26,8 @@ extends RefCounted
 const FORMAT: String = "dyingstar.character"
 ## The document's current version: 1 + CharacterMigrations.steps().size() (a test holds them together).
 const VERSION: int = 2
+## "lips" of a look that wears no colour on them.
+const BARE_LIPS: String = "bare"
 ## Decimals kept on every value.
 const DECIMALS: float = 1000.0
 const HAIR_CUT_FIELDS: Array[String] = ["length", "sides", "volume", "curl", "density", "fringe", "recession",
@@ -67,6 +72,8 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 				"pheomelanin": _r(look.hair_pheomelanin), "grey": _r(look.hair_grey), "length": _r(look.hair_length),
 				"cut": hair_cut},
 		"eyebrows": _asset("eyebrows", look.eyebrows), "eyelashes": _asset("eyelashes", look.eyelashes),
+		"eyebrow_shade": look.brow_shade,
+		"lips": BARE_LIPS if look.lip_colour == 0 else CharacterAppearance.LIP_NAMES[look.lip_colour - 1],
 		"beard": {"style": _asset("beard", look.beard), "length": _r(look.beard_length), "cut": beard_cut},
 		"garments": _garments(look),
 		"sliders": sliders,
@@ -120,6 +127,12 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.cut.tie = _enum(HairCut.Tie, hair_cut.get("tie"), look.cut.tie, "tie", warnings)
 	look.eyebrows = _find_asset("eyebrows", d.get("eyebrows"), warnings)
 	look.eyelashes = _find_asset("eyelashes", d.get("eyelashes"), warnings)
+	look.brow_shade = int(d.get("eyebrow_shade", 0)) if typeof(d.get("eyebrow_shade")) in [TYPE_INT, TYPE_FLOAT] else 0
+	var lips: Variant = d.get("lips", BARE_LIPS)
+	if typeof(lips) == TYPE_STRING and String(lips) != BARE_LIPS:
+		look.lip_colour = CharacterAppearance.LIP_NAMES.find(String(lips)) + 1
+		if look.lip_colour == 0:
+			warnings.append("unknown lips colour '%s'" % lips)
 	var beard: Dictionary = _dict(d, "beard")
 	look.beard = _find_asset("beard", beard.get("style"), warnings)
 	look.beard_length = _f(beard, "length", look.beard_length)

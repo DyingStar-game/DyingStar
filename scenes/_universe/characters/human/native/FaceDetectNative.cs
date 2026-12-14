@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using Godot;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
@@ -344,29 +345,121 @@ public partial class FaceDetectNative : RefCounted
         if (image == null || mask == null || image.GetSize() != mask.GetSize())
             return -1.0f;
         Rgb rgb = Rgb.From(image);
+        Tensor(rgb, sigma, out float[] jxx, out float[] jyy, out float[] jxy);
+        return Coherence(jxx, jyy, jxy, Erode(Inside(mask, cls), rgb.W, rgb.H, erode, false));
+    }
+
+    /// <summary>
+    /// A photo's hair texture, read once: its "coherence" (HairCoherence, the hair eroded [erode] times) and which
+    /// way its strands run above the row [bottom], column by column from [x0] to [x1] (PhotoHair reads a parting
+    /// from them): per column, "count" the hair's pixels (the class eroded [flowErode] times; the image's edges do
+    /// not erode it, hair the frame cuts counts), "weight" the sum of their coherence, "across" the sum of
+    /// coherence x -cos 2t and "lean" that of coherence x sin 2t, t the strand's angle from the vertical, positive
+    /// when it leans to the image's right going down: "across" over "weight" is 1 where strands lie level and -1
+    /// where they stand, "lean" over "weight" 1 where they slant like a backslash and -1 like a slash. Empty when
+    /// the image and the mask do not match.
+    /// </summary>
+    public Godot.Collections.Dictionary HairFlow(Image image, Image mask, int cls, float sigma, int erode, int flowErode,
+        int x0, int x1, int bottom)
+    {
+        var result = new Godot.Collections.Dictionary();
+        if (image == null || mask == null || image.GetSize() != mask.GetSize() || x1 < x0)
+            return result;
+        Rgb rgb = Rgb.From(image);
         int w = rgb.W, h = rgb.H;
+        Tensor(rgb, sigma, out float[] jxx, out float[] jyy, out float[] jxy);
+        bool[] hair = Inside(mask, cls);
+        result["coherence"] = Coherence(jxx, jyy, jxy, Erode(hair, w, h, erode, false));
+        bool[] inside = Erode(hair, w, h, flowErode, true);
+        int columns = x1 - x0 + 1;
+        var count = new float[columns];
+        var weight = new float[columns];
+        var across = new float[columns];
+        var lean = new float[columns];
+        int rows = Math.Clamp(bottom, 0, h);
+        for (int c = 0; c < columns; c++)
+        {
+            int x = x0 + c;
+            if (x < 0 || x >= w)
+                continue;
+            for (int y = 0; y < rows; y++)
+            {
+                int i = y * w + x;
+                if (!inside[i])
+                    continue;
+                count[c] += 1.0f;
+                float trace = jxx[i] + jyy[i];
+                if (trace <= 1e-4f)
+                    continue;
+                float root = MathF.Sqrt((jxx[i] - jyy[i]) * (jxx[i] - jyy[i]) + 4.0f * jxy[i] * jxy[i]);
+                weight[c] += root / trace;
+                // The tensor's main direction is the gradient's, a quarter turn from the strand's.
+                across[c] += (jyy[i] - jxx[i]) / trace;
+                lean[c] += -2.0f * jxy[i] / trace;
+            }
+        }
+        result["count"] = count;
+        result["weight"] = weight;
+        result["across"] = across;
+        result["lean"] = lean;
+        return result;
+    }
+
+    /// <summary>The pixels of [mask] of the class [cls].</summary>
+    private static bool[] Inside(Image mask, int cls)
+    {
         byte[] m = mask.GetData();
-        var inside = new bool[w * h];
-        for (int i = 0; i < w * h; i++)
+        var inside = new bool[m.Length];
+        for (int i = 0; i < m.Length; i++)
             inside[i] = m[i] == cls;
-        for (int it = 0; it < erode; it++)
+        return inside;
+    }
+
+    /// <summary>
+    /// [inside] eroded [times] times (a pixel stays while its eight neighbours do); what lies past the image's edge
+    /// counts as [edge]: false, the edge erodes like an outline.
+    /// </summary>
+    private static bool[] Erode(bool[] inside, int w, int h, int times, bool edge)
+    {
+        for (int it = 0; it < times; it++)
         {
             var next = new bool[w * h];
-            for (int y = 1; y < h - 1; y++)
-                for (int x = 1; x < w - 1; x++)
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
                 {
                     int i = y * w + x;
-                    next[i] = inside[i] && inside[i - 1] && inside[i + 1] && inside[i - w] && inside[i + w]
+                    if (!inside[i])
+                        continue;
+                    if (x == 0 || x == w - 1 || y == 0 || y == h - 1)
+                    {
+                        bool keep = edge;
+                        for (int dy = -1; dy <= 1 && keep; dy++)
+                            for (int dx = -1; dx <= 1 && keep; dx++)
+                            {
+                                int nx = x + dx, ny = y + dy;
+                                keep = nx < 0 || nx >= w || ny < 0 || ny >= h || inside[ny * w + nx];
+                            }
+                        next[i] = keep;
+                        continue;
+                    }
+                    next[i] = inside[i - 1] && inside[i + 1] && inside[i - w] && inside[i + w]
                         && inside[i - w - 1] && inside[i - w + 1] && inside[i + w - 1] && inside[i + w + 1];
                 }
             inside = next;
         }
+        return inside;
+    }
+
+    /// <summary>The image's structure tensor: the products of its grey gradients, blurred at [sigma] pixels.</summary>
+    private static void Tensor(Rgb rgb, float sigma, out float[] jxx, out float[] jyy, out float[] jxy)
+    {
+        int w = rgb.W, h = rgb.H;
         var grey = new float[w * h];
         for (int i = 0; i < w * h; i++)
             grey[i] = (0.299f * rgb.Data[i * 3] + 0.587f * rgb.Data[i * 3 + 1] + 0.114f * rgb.Data[i * 3 + 2]) / 255.0f;
-        var jxx = new float[w * h];
-        var jyy = new float[w * h];
-        var jxy = new float[w * h];
+        jxx = new float[w * h];
+        jyy = new float[w * h];
+        jxy = new float[w * h];
         for (int y = 1; y < h - 1; y++)
             for (int x = 1; x < w - 1; x++)
             {
@@ -380,8 +473,13 @@ public partial class FaceDetectNative : RefCounted
         Blur(jxx, w, h, sigma);
         Blur(jyy, w, h, sigma);
         Blur(jxy, w, h, sigma);
+    }
+
+    /// <summary>The median coherence of a structure tensor over the textured pixels of [inside], -1 under 200.</summary>
+    private static float Coherence(float[] jxx, float[] jyy, float[] jxy, bool[] inside)
+    {
         var values = new List<float>();
-        for (int i = 0; i < w * h; i++)
+        for (int i = 0; i < inside.Length; i++)
         {
             float trace = jxx[i] + jyy[i];
             if (!inside[i] || trace <= 1e-4f)
@@ -395,7 +493,11 @@ public partial class FaceDetectNative : RefCounted
         return values[values.Count / 2];
     }
 
-    /// <summary>A separable Gaussian blur, in place (edges clamped).</summary>
+    /// <summary>
+    /// A separable Gaussian blur, in place (edges clamped). Each pixel sums its taps in the kernel's order, a tap
+    /// at a time over a whole row: the same floats as a loop per pixel, a hundred times sooner (a 1024 px photo's
+    /// three blurs at 13 px took 6 s, most of what reading a photo cost).
+    /// </summary>
     private static void Blur(float[] data, int w, int h, float sigma)
     {
         int r = Math.Max(1, (int)Math.Ceiling(3.0f * sigma));
@@ -406,22 +508,52 @@ public partial class FaceDetectNative : RefCounted
         for (int i = 0; i < k.Length; i++)
             k[i] /= sum;
         var tmp = new float[w * h];
-        for (int y = 0; y < h; y++)
+        // Along the rows: the middle of a row reads no clamped pixel, its ends do.
+        int inner0 = Math.Min(r, w), inner1 = Math.Max(inner0, w - r);
+        Parallel.For(0, h, y =>
+        {
+            int row = y * w;
+            for (int i = 0; i < k.Length; i++)
+                AddScaled(tmp, row + inner0, data, row + inner0 + i - r, inner1 - inner0, k[i]);
             for (int x = 0; x < w; x++)
             {
+                if (x >= inner0 && x < inner1)
+                {
+                    x = inner1 - 1;
+                    continue;
+                }
                 float v = 0.0f;
                 for (int i = -r; i <= r; i++)
-                    v += k[i + r] * data[y * w + Math.Clamp(x + i, 0, w - 1)];
-                tmp[y * w + x] = v;
+                    v += k[i + r] * data[row + Math.Clamp(x + i, 0, w - 1)];
+                tmp[row + x] = v;
             }
-        for (int y = 0; y < h; y++)
-            for (int x = 0; x < w; x++)
+        });
+        // Along the columns.
+        Array.Clear(data, 0, w * h);
+        Parallel.For(0, h, y =>
+        {
+            for (int i = -r; i <= r; i++)
+                AddScaled(data, y * w, tmp, Math.Clamp(y + i, 0, h - 1) * w, w, k[i + r]);
+        });
+    }
+
+    /// <summary>[into] += [scale] x [from] over [count] values, eight at a time where the processor can.</summary>
+    private static void AddScaled(float[] into, int at, float[] from, int source, int count, float scale)
+    {
+        int x = 0;
+        if (System.Numerics.Vector.IsHardwareAccelerated)
+        {
+            int step = System.Numerics.Vector<float>.Count;
+            var factor = new System.Numerics.Vector<float>(scale);
+            for (; x <= count - step; x += step)
             {
-                float v = 0.0f;
-                for (int i = -r; i <= r; i++)
-                    v += k[i + r] * tmp[Math.Clamp(y + i, 0, h - 1) * w + x];
-                data[y * w + x] = v;
+                var sum = new System.Numerics.Vector<float>(into, at + x)
+                    + factor * new System.Numerics.Vector<float>(from, source + x);
+                sum.CopyTo(into, at + x);
             }
+        }
+        for (; x < count; x++)
+            into[at + x] += scale * from[source + x];
     }
 
     // --- the API ---------------------------------------------------------------------------------------

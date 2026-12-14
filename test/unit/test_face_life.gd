@@ -108,8 +108,8 @@ func test_face_life_drives_the_shapes() -> void:
 	face.voice_level = 1.0
 	var jaw: float = 0.0
 	var blinked: bool = false
-	# The lids rest part-way down (HumanMacros.lids_at_rest): a blink closes what is left.
-	var room: float = 1.0 - HumanMacros.lids_at_rest(looks.appearance.macros)
+	# The lids rest part-way down (CharacterAppearance.lid_room): a blink closes what is left.
+	var room: float = looks.appearance.lid_room()
 	face.blink()
 	for _i in 30:
 		face._process(1.0 / 60.0)
@@ -210,7 +210,7 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 		face._process(1.0 / 60.0)
 		if _i > 30:
 			shut = minf(shut, shape.call(&"blink_left"))
-	assert_almost_eq(shut, 1.0 - HumanMacros.lids_at_rest(looks.appearance.macros), 1e-4,
+	assert_almost_eq(shut, looks.appearance.lid_room(), 1e-4,
 			"a wink's eye stays shut through the blinks (shut: what its lids at rest left to close)")
 	face.expression = &"laugh"
 	var jaw := Vector2(INF, -INF)

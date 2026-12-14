@@ -86,6 +86,30 @@ public partial class FaceFitNative : RefCounted
         return new Godot.Collections.Dictionary { ["weights"] = weights, ["poses"] = poseArray, ["rms"] = rms };
     }
 
+    /// <summary>
+    /// Where a head's landmarks fall on a photo, the head as it is (no key solved): [head] its N landmarks (m),
+    /// [normals] and [landmarkWeights] as Fit's, [points] the photo's (pixels, as Fit's views). Returns N points in the
+    /// photo's pixels (x right, y down), the head posed on the photo as Fit poses it. What a fitted face still misses
+    /// of its photo, to draw over it (FaceFit.placed).
+    /// </summary>
+    public Vector2[] Place(Vector3[] head, Vector3[] normals, float[] landmarkWeights, Vector3[] points)
+    {
+        int n = head.Length;
+        var obs = new Vector3[n];
+        for (int i = 0; i < n; i++)
+            obs[i] = new Vector3(points[i].X, -points[i].Y, -points[i].Z);
+        var pose = Similarity(head, obs, landmarkWeights);
+        float[] seen = Visible(normals, landmarkWeights, pose.Item2);
+        pose = Similarity(head, obs, seen);
+        var placed = new Vector2[n];
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 p = (float)pose.Item1 * (pose.Item2 * head[i]) + pose.Item3;
+            placed[i] = new Vector2(p.X, -p.Y);
+        }
+        return placed;
+    }
+
     /// <summary>Per landmark, its weight on a photo seen from [r]: as its skin faces the camera.</summary>
     private static float[] Visible(Vector3[] normals, float[] weights, Basis r)
     {

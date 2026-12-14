@@ -80,6 +80,9 @@ static func read(image: Image, detection: Dictionary, male: bool, smiling: bool 
 		id = "moustache"
 	elif cheeks < ZONE_WORN:
 		id = "goatee"
+	# Something on the whole, nothing on any zone: no beard to grow (a stubble covering no zone is no hair at all).
+	if id == "stubble" and maxf(cover.call("moustache"), maxf(chin, cheeks)) <= 0.0:
+		return out
 	var cut: BeardCut = BeardCut.preset(id)
 	if id != "moustache":
 		cut.moustache = cover.call("moustache")

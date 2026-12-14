@@ -155,17 +155,27 @@ BEARD_CHILDREN = 4  # hairs around each grown strand of a beard
 # directions a little apart, BROW_LENGTH long, lying on the skin and rising off it towards the tip.
 BROW_CHILDREN = 12
 BROW_ROOT_JITTER = 0.0008  # m
-# The model's roots lie in a thin line: grown there, a brow was a 1.5 mm stroke where a real one is a band ~5 mm
-# high at its head, tapering to ~1.5 mm at its tail. Roots are spread across the brow by this half height (m),
-# from the head (inner end) to the tail.
-BROW_HALF_HEIGHT = (0.0024, 0.0008)
+# The model's roots lie in a thin line: grown there, a brow was a 1.5 mm stroke. Roots are spread across the brow
+# by this half height (m), from the head (inner end) to the tail. Measured on 1 500 FFHQ faces (face_survey/
+# brow_measure.py), the band is 0.114 / 0.100 / 0.082 of the distance between the pupils high at its head, body
+# and tail (7 / 6 / 5 mm); with (2.4, 0.8) mm ours measured 0.064 / 0.07 / 0.054.
+BROW_HALF_HEIGHT = (0.0038, 0.0018)
+# Share of the hairs left out at the very tail, thinning from half way: a real brow fades out there (FFHQ: its
+# tail is 0.59 as dark as hairs hiding the skin, its body 0.78), ours ended as dark as it began.
+BROW_TAIL_THIN = 0.65
+# A brow shorter than BROW_MIN_LENGTH (m, from its head to its tail along the face's width) is stretched to
+# BROW_SPAN, how far from the middle of the face a brow's head and its tail are (m; the medians of the model's
+# other styles). One model style (Eyebrows009) is 21 mm from above the pupil outwards: grown as it came it read
+# as a brow cut in half, the others span 33 to 41 mm.
+BROW_MIN_LENGTH = 0.033
+BROW_SPAN = (0.015, 0.0525)
 # Which way a brow's hairs grow: up (and a little out) at its head; along its body the lower ones up and out, the
 # upper ones down and out, meeting in its middle (a herringbone); down and out at its tail. Tilt of the body's
 # rows (up per unit out), and how much of the model's own direction is kept.
 BROW_HERRINGBONE = 0.5
 BROW_MODEL_DIRECTION = 0.3
 BROW_TURN = 0.12  # spread of a hair's direction around its strand's (~7 degrees)
-BROW_LENGTH = (0.0035, 0.007)  # m
+BROW_LENGTH = (0.0045, 0.0085)  # m
 BROW_LIFT = (0.0003, 0.0008)  # height off the skin at the root and at the tip (m)
 RIBBON_SEGMENTS = 4
 # The lower lid's lashes are fewer, shorter and finer than the upper's (~75 of 6-8 mm against ~120 of 8-12 mm);
@@ -627,9 +637,32 @@ def strand_set(points, ptr, a, b):
     return np.stack([resample(points[ptr[i]:ptr[i + 1]].astype(np.float64), RIBBON_SEGMENTS + 1) for i in range(a, b)])
 
 
+def stretched_brow(head, model):
+    """The model's brow strands, a brow shorter than BROW_MIN_LENGTH stretched to BROW_SPAN and laid back on
+    the skin; a brow long enough comes back untouched."""
+    model = model.copy()
+    for side in (-1.0, 1.0):
+        on = np.sign(model[:, 0, 0]) == side
+        if not on.any():
+            continue
+        ax = np.abs(model[on, 0, 0])
+        lo, hi = np.percentile(ax, [2, 98])
+        if hi - lo >= BROW_MIN_LENGTH or hi - lo < 1e-6:
+            continue
+        roots = model[on, 0].copy()
+        roots[:, 0] = side * (BROW_SPAN[0] + (ax - lo) * (BROW_SPAN[1] - BROW_SPAN[0]) / (hi - lo))
+        for _pass in range(3):  # the forehead curves: back at the height off the skin the model had
+            distance, normal, _q = head.surface(roots)
+            roots -= normal * distance[:, None]
+        distance, normal, _q = head.surface(model[on, 0])
+        roots += head.surface(roots)[1] * distance[:, None]
+        model[on] += (roots - model[on, 0])[:, None]
+    return model
+
+
 def eyebrows(head, raw, style, rng):
     a, b = raw["brow_style_ptr"][style], raw["brow_style_ptr"][style + 1]
-    model = strand_set(raw["brow_points"], raw["brow_strand_ptr"], a, b)
+    model = stretched_brow(head, strand_set(raw["brow_points"], raw["brow_strand_ptr"], a, b))
     count = len(model) * BROW_CHILDREN
     roots = np.repeat(model[:, 0], BROW_CHILDREN, 0) + rng.normal(0.0, BROW_ROOT_JITTER, (count, 3))
     # Where along its brow each root is: 0 at the head (nearest the nose), 1 at the tail.
@@ -648,7 +681,7 @@ def eyebrows(head, raw, style, rng):
     out = unit(np.cross(up, skin_normal) * np.sign(roots[:, 0])[:, None])
     out *= np.sign((out[:, 0] * np.sign(roots[:, 0]))[:, None] + 1e-9)
     across = rng.uniform(-1.0, 1.0, count)  # -1 the brow's lower edge .. 1 its upper
-    taper = BROW_HALF_HEIGHT[0] + (BROW_HALF_HEIGHT[1] - BROW_HALF_HEIGHT[0]) * pos ** 1.5
+    taper = BROW_HALF_HEIGHT[0] + (BROW_HALF_HEIGHT[1] - BROW_HALF_HEIGHT[0]) * pos
     roots = roots + up * (across * taper)[:, None]
     head_part = 1.0 - np.clip(pos / 0.2, 0.0, 1.0)
     tail_part = np.clip((pos - 0.7) / 0.3, 0.0, 1.0)
@@ -664,9 +697,12 @@ def eyebrows(head, raw, style, rng):
     lift = np.tile(BROW_LIFT[0] + (BROW_LIFT[1] - BROW_LIFT[0]) * t, count)
     flat = flat + normal * (lift - distance)[:, None]  # lying on the skin, never under it
     strands = flat.reshape(count, n, 3)
+    normal = normal.reshape(count, n, 3)
+    kept = rng.random(count) >= BROW_TAIL_THIN * np.clip((pos - 0.5) / 0.5, 0.0, 1.0)
+    strands, normal, count = strands[kept], normal[kept], int(kept.sum())
     colour = np.broadcast_to(np.array([0.0, 0.5, 1.0, 1.0]), (count, n, 4)).copy()
     colour[:, :, 1] = rng.random((count, 1))
-    return [(skinned_strands(head, strands, colour, normal.reshape(count, n, 3), FINE_LODS, rng), "hairs", None)]
+    return [(skinned_strands(head, strands, colour, normal, FINE_LODS, rng), "hairs", None)]
 
 
 def eyelashes(head, raw, rng):

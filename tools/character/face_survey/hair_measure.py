@@ -4,6 +4,7 @@ curly, who has a fringe, how hairlines recede with age), never to copy a person'
 
     python hair_measure.py <segmenter.tflite> <landmarks.npz> <features dir|-> <out.npz> [--count 8000]
     python hair_measure.py --summary <out.npz>
+    python hair_measure.py --grey <out.npz> [<faces.tsv>]
 
 The hair is MediaPipe's multiclass selfie segmenter's "hair" class; the face is placed by MediaPipe's face landmarks
 and everything is measured in IOD (the distance between the irises' centres), so a measure lands on the same anatomy
@@ -26,6 +27,10 @@ Per photo (the measure's name, then what it is):
                    low = curls and coils
   hair_rgb         median linear RGB of the hair (highlights dropped); skin_rgb the face's, to compare
   bald, moustache, beard, sideburns, age, male   ffhq-features (Azure Face API) when given
+--grey prints the hair's lightness (L* of hair_rgb) by age, men and women apart: how hair greys, and at how
+different an age from a person to the next (CharacterAppearance.GREY_FROM_YEARS). The ages are ffhq-features', or
+for our renders photo_pairs' faces.tsv (the landmarks' images named as its lines are). White hair is the segmenter's
+weak spot, on photos as on renders: a head it misses is left out.
 Needs opencv (cv2), numpy and mediapipe: run with the MediaPipe venv.
 """
 import argparse
@@ -196,8 +201,32 @@ def summarise(rows):
             print(f"  beard > 0.5 {np.nanmean(col['beard'][s] > 0.5):.2f}   moustache > 0.5 {np.nanmean(col['moustache'][s] > 0.5):.2f}")
 
 
+def grey_by_age(out, faces):
+    z = np.load(out, allow_pickle=True)
+    col = {k: z["rows"][:, j] for j, k in enumerate(MEASURES)}
+    age, male = col["age"], col["male"]
+    if faces:
+        who = {line.split("\t")[0]: line.split("\t") for line in open(faces, encoding="utf-8")}
+        names = [os.path.basename(str(p)).split("_")[0] for p in np.load(out[:-len("_hair.npz")] + "_lm.npz",
+                                                                         allow_pickle=True)["paths"][z["index"]]]
+        age = np.array([float(who[n][2]) for n in names])
+        male = np.array([1.0 - float(who[n][1]) for n in names])
+    y = z["colours"][:, :3] @ (0.2126, 0.7152, 0.0722)
+    light = np.where(y > 0.008856, 116.0 * np.cbrt(y) - 16.0, 903.3 * y)
+    for sex, name in ((1.0, "men"), (0.0, "women")):
+        print(f"-- {name}: the hair's L* by age (10th / 25th / median / 75th / 90th percentile), share over 45")
+        for lo, hi in ((18, 30), (30, 40), (40, 50), (50, 60), (60, 70), (70, 120)):
+            v = light[(male == sex) & (age >= lo) & (age < hi) & np.isfinite(light)]
+            if len(v) < 3:
+                continue
+            print(f"  {lo:3d}-{hi:<3d} " + " / ".join(f"{x:5.1f}" for x in np.percentile(v, [10, 25, 50, 75, 90]))
+                  + f"   {np.mean(v > 45):.2f}  (n={len(v)})")
+
+
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--summary":
         summarise(np.load(sys.argv[2])["rows"])
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == "--grey":
+        grey_by_age(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else None)
     else:
         main()

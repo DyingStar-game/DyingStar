@@ -22,7 +22,43 @@ const RAISED_LINE_LEAD: float = 0.004
 ## What hangs in front of the face is kept this far from the middle (m) and under FACE_TOP (groom.py).
 const FACE_HALF_WIDTH: float = 0.072
 const FACE_TOP_FROM_CENTRE: float = 0.0306  # above the brows, from the skull's centre (groom FACE_TOP)
+## A curtain: long hair parted (in the middle or on a side) and worn loose without a fringe falls from its parting
+## over the forehead's corners, and leaves it bare in an arch; combed back off the whole forehead as short hair is,
+## it bared a rectangle as wide as the face. From a top of CURTAIN_LENGTH.x (m) on, wholly at .y: shorter, a hair
+## does not reach from the parting to the temple. It then hangs beside the eyes CURTAIN_COVER (m) nearer the middle
+## than FACE_HALF_WIDTH, back to it CURTAIN_COVER_FADE (m) under the brows; a hair that would fall across the face
+## before it is past its edge is combed to that edge, CURTAIN_ABOVE (m, for the outermost layer) over the brows at
+## most. On ten photos of women wearing a parting (2026-12-13) the forehead is bare 0.70 of half a face's height in
+## the middle, 0.47 at 4.2 cm from it and 0.21 at 5.2 cm; our renders of them 0.73, 0.56 and 0.45, and 0.67, 0.43
+## and 0.21 with the curtain.
+const CURTAIN_LENGTH := Vector2(0.1, 0.16)
+const CURTAIN_COVER: float = 0.01
+const CURTAIN_COVER_FADE: float = 0.04
+const CURTAIN_ABOVE: float = 0.012
+## Long hair stands off the top of the head by this much more (m, at no volume and at the most; the outermost
+## layer), from a point TOP_VOLUME_FROM of the way up the skull to TOP_VOLUME_FULLY: its roots lift it there, and
+## its weight lays it against the sides. Laid as close on top as on the sides, a head of long hair was the skull's own height
+## -- 1.08 of half a face's height over the brows where 30 FFHQ women's loose hair stands 1.16 (2026-12-13).
+const TOP_VOLUME := Vector2(0.004, 0.02)
+const TOP_VOLUME_FROM: float = 0.6
+const TOP_VOLUME_FULLY: float = 0.92
 const FRINGE_TOP_FROM_CENTRE: float = 0.0166  # just above the eyes, under a fringe (groom FACE_TOP_FRINGE)
+## A fringe's section: the hairs rooted this far forward of the skull's centre (m) or more, over the forehead's
+## width. They are cut to the fringe's length, measured at FRINGE_FRONT (where the section started before): a hair
+## rooted behind it has that much farther to go (FRINGE_REACH per metre), and ends level with the others. On a
+## parted head they fall over the forehead, the others aside (FRINGE_FALLS: from, fully). Started at FRINGE_FRONT,
+## the section was the hairline's thin edge, and its hairs fell fully forward from 7 cm only: a parted fringe was a
+## few strands across a bare forehead.
+const FRINGE_FROM: float = 0.037
+const FRINGE_FRONT: float = 0.045
+const FRINGE_REACH: float = 1.4
+const FRINGE_FALLS := Vector2(0.033, 0.041)
+## A fringe hangs over bare skin, where the rest of the hair lies on hair: its section gets FRINGE_SHARE of the
+## guides (taken from the rest of the head, which keeps the others), by rooting up to FRINGE_GAIN_MAX times more of
+## them there. By its area alone it had 1 to 3 in a hundred -- 23 to 76 guides: the teeth of a rake down the
+## forehead.
+const FRINGE_SHARE: float = 0.1
+const FRINGE_GAIN_MAX: float = 6.0
 const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
 ## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
 ## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
@@ -102,18 +138,69 @@ const FLYAWAY_GRAVITY: float = 0.9
 const FLYAWAY_COMB: float = 0.15
 const FLYAWAY_STIFF: float = 0.3
 const FLYAWAY_FRIZZ: float = 0.35
+## How much of a flyaway's random push carries from one step of its growth to the next (0..1; the cut's own hairs:
+## 0, a push drawn anew at each step -- a coil's kinks). Drawn anew, a flyaway of a few long steps was a broken
+## line down the forehead, turning 39 degrees at a tenth of its points; carried, it bends one way, then another.
+const FLYAWAY_CARRY: float = 0.7
 ## A flyaway's length, as a share of the cut's (drawn between the two).
 const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
+## Above the forehead a flyaway is a short wisp, this long at most (m, by its layer): as long as the cut, it lay
+## down the forehead to the brows, a dark line across the face. Those of the temples and the back keep their length.
+const FLYAWAY_FRONT := Vector2(0.015, 0.04)
+## Along the hairline grow the short fine hairs that never grow out. Where the hair's density at the root is under
+## BABY_EDGE (0..1, in the hairline's fade), a share of the hairs -- all of them at its very edge, none at
+## BABY_EDGE -- are no longer than BABY_LENGTH (m, at the edge .. at BABY_EDGE): without them a hairline is the rim
+## of a wig, every hair of it as long as the cut. Longer than HairCut.SHELL_ONLY_BELOW: none is left out for it.
+const BABY_EDGE: float = 0.6
+## Share of the skin a shell of short hair hides where the hair is dense (human_hair_shell.gdshader cap_share),
+## from the shortest cut (HairCut.TOP_SHORTEST) to HairCut.SHELL_ONLY_BELOW, where strands take over with the
+## scalp seen through them (human_hair_scalp.gdshader scalp_cover, 0.85). Whole at any length, a buzz cut was a
+## black cap painted on the skull: 4 L* for black hair cut at 6 mm, where our longer hair measures 15 to 19 and
+## FFHQ's dark-haired men 13.5 (PhotoBeard's hair lightness). With these, 14.5 at 6 mm.
+const SHELL_COVER := Vector2(0.35, 0.85)
+const BABY_LENGTH := Vector2(0.014, 0.04)
 ## How much of the comb a quiff's hairs are spared at the root (none at the tip): they stand, then lie back.
 const QUIFF_COMB_DELAY: float = 1.0
 ## A guide is drawn with more points than it is grown with (_smoothed), on the smooth curve through them: no
 ## further apart than DRAW_SPACING (m) -- a hair goes round the head and the shoulders (~8 cm) in turns of ~13
 ## degrees -- nor than a CURL_POINTS-th of a turn of its curl, up to MAX_DRAW_SEGMENTS segments (HairStrands makes
 ## two triangles per segment and hair). Grown as drawn (3 cm steps on long hair, 4 or 5 a turn of a curl), hair
-## fell in straight lines with corners, and curls were squares (2026-12-11).
+## fell in straight lines with corners, and curls were squares (2026-12-11) -- as they still were at 32 segments
+## at most, 4.6 to 5.7 points a turn on a long curly or coily head: a zigzag from the side (2026-12-12).
+## A head of hair is GUIDES guides of BUDGET_DRAW_SEGMENTS segments at most: drawn with more, it has as many fewer
+## guides, and costs the vertices (and the video memory) of straight hair -- curls fill a head with half the hairs.
+## A curl too tight for its hair's length to draw (a coil grown long, a curly head tied flat: 12 segments) is
+## opened until a turn has MIN_CURL_POINTS points: fewer turns, each of them round.
+## Short hair stands on the head instead of lying on the hair under it, and a hair of 15 mm covers little: a top of
+## SHORT_BELOW.x (m) has SHORT_GUIDES times the guides, one of .y and longer no more, within the same budget (its
+## hairs are a few segments each). At GUIDES a short top was sparse bristles over a visible skull; past 2 cm the
+## hairs cover each other and more of them show little.
+const SHORT_BELOW := Vector2(0.012, 0.03)
+const SHORT_GUIDES: float = 2.0
+## Wavy hair waves in locks: hairs lying together bend together. CURL_TOGETHER.x of a hair's wave is its place's
+## (how far from the whorl a point is sets where the wave is there, at a common pitch), the rest its own (a phase
+## and a pitch drawn per hair, counted along it), up to a curl of .y; none past .z, where each hair coils by
+## itself. Counted along each hair from its root, two wavy hairs crossing a place were out of step there by their
+## roots' distance: a fringe was a lattice of ropes with the forehead between them.
+## CURL_LOCKS: the waves do not run level round the head, they shift from one lock to the next -- by .z of a pitch
+## at most, over half a cycle of .x (across the head) and .y (front to back) cycles per metre, by the place too.
+## How far along a hair the comb holds it (m), then its weight takes over: a share of the cut's length, between
+## COMB_REACH_MIN and COMB_REACH_MAX. It was the whole hair up to 18 cm and a third of it past that: a mid-length
+## cut with a parting was combed sideways to its tips and stood out from the head in wings, where the same cut
+## 1 cm longer fell.
+const COMB_OVER: float = 0.054
+const COMB_REACH_MIN: float = 0.3
+const COMB_REACH_MAX: float = 2.0
+## A crest or a quiff is held by its comb to the tip up to this length (m), and over its first third past it, as
+## they were: left to its weight past COMB_OVER, it falls apart in spikes.
+const COMB_HELD_BELOW: float = 0.18
+const CURL_TOGETHER := Vector3(0.85, 0.45, 0.8)
+const CURL_LOCKS := Vector3(7.0, 6.0, 0.35)
 const DRAW_SPACING: float = 0.018
 const CURL_POINTS: float = 9.0
-const MAX_DRAW_SEGMENTS: int = 32
+const MAX_DRAW_SEGMENTS: int = 64
+const BUDGET_DRAW_SEGMENTS: int = 32
+const MIN_CURL_POINTS: float = 6.0
 ## A tied head of hair's segments (the scalp's hairs lie flat to the tie; a bun's wind round it), and the most and
 ## the spacing (m) of a tail's, which hangs.
 const TIED_DRAW_SEGMENTS: int = 12
@@ -126,7 +213,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len", "draw_seg"]
+		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -254,15 +341,21 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["lift"] = lerpf(0.25, 0.12, smoothstep(0.03, 0.2, top)) + 0.1 * curly + 0.45 * coily
 	s["gravity"] = lerpf(0.35, 1.1, long_hair) * (1.0 - 0.95 * coily)
 	s["comb"] = lerpf(0.7, 1.0, smoothstep(0.03, 0.12, top)) * (1.0 - 0.9 * coily)
-	s["comb_reach"] = 0.3 if top > 0.18 else 2.0
+	s["comb_reach"] = clampf(COMB_OVER / top, COMB_REACH_MIN, COMB_REACH_MAX)
+	if cut.part == HairCut.Part.UP or cut.part == HairCut.Part.CREST:
+		s["comb_reach"] = COMB_REACH_MIN if top > COMB_HELD_BELOW else COMB_REACH_MAX
 	s["stiff"] = 0.5 - 0.2 * coily
 	s["volume"] = lerpf(0.007, 0.016, cut.volume) + 0.03 * coily
+	s["top_volume"] = lerpf(TOP_VOLUME.x, TOP_VOLUME.y, cut.volume) * long_hair * (1.0 - coily)
 	s["frizz"] = 0.03 + 0.04 * c + 0.85 * coily
 	s["curl"] = 0.0 if c < 0.15 else lerpf(0.004, 0.009, curly) * (1.0 - 0.7 * coily)
 	s["pitch"] = lerpf(0.08, 0.045, curly) * (1.0 - 0.6 * coily)
+	s["curl_together"] = CURL_TOGETHER.x * (1.0 - smoothstep(CURL_TOGETHER.y, CURL_TOGETHER.z, c))
 	s["front"] = (lerpf(1.0, 0.75, smoothstep(0.1, 0.3, top)) if cut.fringe < 0.02 else 1.0) * (1.0 - 0.45 * curly)
 	s["fringe"] = lerpf(0.02, 0.07, cut.fringe) if cut.fringe >= 0.02 else 0.0
 	s["flow"] = ["crown", "part_centre", "part_left", "part_right", "back", "back", "back"][cut.part]
+	var parted: bool = cut.part == HairCut.Part.CENTRE or cut.part == HairCut.Part.LEFT or cut.part == HairCut.Part.RIGHT
+	s["curtain"] = smoothstep(CURTAIN_LENGTH.x, CURTAIN_LENGTH.y, top) if parted and cut.fringe < 0.02 else 0.0
 	s["quiff"] = 0.0
 	if cut.part == HairCut.Part.UP:  # the front swept up off the forehead, then back
 		s["quiff"] = lerpf(0.5, 1.0, cut.volume)
@@ -289,11 +382,15 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["stiff"] = 0.3
 		s["front"] = 1.0
 		s["fringe"] = 0.0
+		s["curtain"] = 0.0
+		s["top_volume"] = 0.0
 		s["tail"] = maxf(top * 0.9, 0.12)
 		s["bun"] = 0.03 + 0.015 * smoothstep(0.1, 0.5, top)
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
 			s["bun"] = (0.028 + 0.012 * smoothstep(0.1, 0.5, top)) * lerpf(0.9, 1.3, cut.volume)
 	s["draw_seg"] = _draw_segments(s, cut.tie)
+	if float(s["curl"]) > 0.0:
+		s["pitch"] = maxf(float(s["pitch"]), float(s["top"]) * MIN_CURL_POINTS / float(s["draw_seg"]))
 	# How hairs gather round a guide: straight -> wavy -> curly -> coily.
 	var k: float = c * 3.0
 	var i: int = mini(int(k), 2)
@@ -301,7 +398,9 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["clump"] = lerpf(KINDS[i][0], KINDS[i + 1][0], f)
 	s["clump_tip"] = lerpf(KINDS[i][1], KINDS[i + 1][1], f)
 	s["kind_frizz"] = lerpf(KINDS[i][2], KINDS[i + 1][2], f)
-	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density))
+	var short: float = 1.0 - smoothstep(SHORT_BELOW.x, SHORT_BELOW.y, float(s["top"]))
+	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density)
+			* minf(lerpf(1.0, SHORT_GUIDES, short), float(BUDGET_DRAW_SEGMENTS) / float(s["draw_seg"])))
 	s["shell_height"] = clampf(cut.side_length(), 0.0015, 0.0045)
 	# Under short hair (or shaved sides) the shell is the hair itself, seen end-on: many layers.
 	s["shell_layers"] = 8 if cut.side_length() < HairCut.SHELL_ONLY_BELOW else 2
@@ -439,15 +538,20 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 			var behind: float = smoothstep(0.0, PART_FADE, _head.crown.z - p.z)
 			f = f * (1.0 - behind) + Vector3(side * 0.2, -1.0, -0.25) * behind
 			if style["fringe"] > 0.0:  # the front falls forward over the forehead
-				var front: float = smoothstep(0.03, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
+				var front: float = smoothstep(FRINGE_FALLS.x, FRINGE_FALLS.y, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
 				f = f * (1.0 - front) + Vector3(0.0, -0.8, 0.75) * front
 		_:  # "crown": away from the whorl, with a twist
 			var away: Vector3 = (p - _head.crown).normalized()
+			# Along the head, never off it: beside the skull, away from the whorl is out into the air, and a long
+			# hair was combed there level, up to 6 cm off the head before it fell -- arches of stiff hairs standing
+			# over the top of long hair worn without a parting (2026-12-14).
+			var off_head: Vector3 = rel.normalized()
+			away = (away - off_head * maxf(away.dot(off_head), 0.0)).normalized()
 			f = away + 0.3 * Vector3.UP.cross(away)
 	if style["fringe"] <= 0.0 and kind != "back" and kind != "tie":
 		# Without a fringe the front is combed back and aside, off the forehead (FFHQ: a bare forehead of
 		# ~0.8 eye distances under hair worn without one).
-		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
+		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
 		f = f * (1.0 - front) + Vector3((1.0 if rel.x >= 0.0 else -1.0) * 0.6, 0.25, -0.8) * front
 	return f.normalized()
 
@@ -472,7 +576,10 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["comb"] = FLYAWAY_COMB
 	s["stiff"] = FLYAWAY_STIFF
 	s["frizz"] = float(style["frizz"]) + FLYAWAY_FRIZZ
+	s["frizz_carry"] = FLYAWAY_CARRY
 	s["quiff"] = 0.0
+	s["curtain"] = 0.0
+	s["top_volume"] = 0.0
 	return s
 
 
@@ -505,13 +612,14 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	# Roots: drawn on the scalp's triangles by area x density (groom.Head.roots).
 	var cumulative := PackedFloat64Array()
 	cumulative.resize(tri_count)
+	var fringe: float = style["fringe"]
+	var gain: float = _fringe_gain(density) if fringe > 0.0 else 1.0
 	var total: float = 0.0
 	for t in tri_count:
-		var a: Vector3 = _head.scalp_position[tris[t * 3]]
-		var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
-		var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
-		var dens: float = (density[tris[t * 3]] + density[tris[t * 3 + 1]] + density[tris[t * 3 + 2]]) / 3.0
-		total += (b - a).cross(c - a).length() * dens
+		var w: float = _root_weight(t, density)
+		if gain > 1.0 and _in_fringe(t):
+			w *= gain
+		total += w
 		cumulative[t] = total
 	if total <= 0.0:
 		return null
@@ -519,7 +627,6 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	var n: int = int(style["draw_seg"]) + 1
 	var top: float = style["top"]
 	var side_len: float = style["side"]
-	var fringe: float = style["fringe"]
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
 	var refs := PackedInt32Array()
@@ -542,16 +649,24 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		var on_top: float = smoothstep(0.25, 0.85, height)
 		if cut.part == HairCut.Part.CREST:  # only the middle strip is long
 			on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
-		var length: float = (side_len + (top - side_len) * on_top) * _range(0.8, 1.1)
+		var own: float = _range(0.8, 1.1)
+		var length: float = (side_len + (top - side_len) * on_top) * own
 		length *= 1.0 + (float(style["front"]) - 1.0) * smoothstep(0.035, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
-		if fringe > 0.0 and rel.z > 0.045 and absf(rel.x) < 0.06:
-			length = fringe * _range(0.85, 1.1)
+		# Shaved there by the cut's length at this place, not by this hair's own: a top of 13 mm lost every hair
+		# drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
+		var shaved: bool = length < HairCut.SHELL_ONLY_BELOW * own
+		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
+			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * _range(0.85, 1.1)
+			shaved = false
 		var layer: float = _uniform()
-		if length < HairCut.SHELL_ONLY_BELOW:
-			continue  # shaved there: the shell is the hair
-		# Without a fringe the front is combed back all along, or it falls over the forehead.
+		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
+			length = minf(length, lerpf(BABY_LENGTH.x, BABY_LENGTH.y, root_density / BABY_EDGE))
+		if shaved:
+			continue  # the shell is the hair
+		# Without a fringe the front is combed back all along, or it falls over the forehead -- but for a curtain's,
+		# which falls from its parting (CURTAIN_LENGTH).
 		var reach: float = float(style["comb_reach"])
-		if fringe <= 0.0 and rel.z > 0.03 and absf(rel.x) < 0.07:
+		if fringe <= 0.0 and float(style["curtain"]) < 0.5 and rel.z > 0.03 and absf(rel.x) < 0.07:
 			reach = 2.0
 		# A flyaway: a hair escaping the cut, more of them along the hairline (no draw at all without flyaways, so
 		# every other cut keeps its hairs).
@@ -560,6 +675,8 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		if float(style["flyaways"]) > 0.0 and _uniform() < float(style["flyaways"]) * (FLYAWAY_SHARE + FLYAWAY_EDGE * (1.0 - root_density)):
 			loose = true
 			length = float(style["loose_len"]) * _range(FLYAWAY_LENGTH.x, FLYAWAY_LENGTH.y)
+			if rel.z > 0.03 and absf(rel.x) < 0.07:
+				length = minf(length, lerpf(FLYAWAY_FRONT.x, FLYAWAY_FRONT.y, layer))
 			grow_style = _loose_style(style)
 		var strand: PackedVector3Array = _smoothed(_grow_one(root, normal, length, layer, grow_style, reach), n)
 		if style["curl"] > 0.0:
@@ -567,20 +684,21 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		# Hair frames a face, it does not hang across it: what falls in front of it is drawn aside -- or, coming
 		# from its middle (a fringe), ends there: drawn aside, it would cross the eyes. Aside on the side the hair
 		# came from: by its root's side, a hair combed over the parting (a side part) was thrown from one cheek to
-		# the other in one segment -- lines across the face.
-		var aside: float = FACE_HALF_WIDTH * (1.0 + 0.12 * layer)
-		var ended: bool = false
+		# the other in one segment -- lines across the face. A curtain hangs nearer the eyes (CURTAIN_COVER).
+		var cover: float = CURTAIN_COVER * float(grow_style["curtain"])
+		var ended: int = -1
 		for k in strand.size():
 			var q: Vector3 = strand[k]
-			if ended:
-				strand[k] = strand[k - 1]
-			elif q.z - _head.centre.z > 0.04 and q.y < face_top and absf(q.x - _head.centre.x) < FACE_HALF_WIDTH:
-				if k > 0 and absf(strand[k - 1].x - _head.centre.x) < FACE_HALF_WIDTH * 0.8:
-					ended = true
-					strand[k] = strand[k - 1]
-				else:
-					var from: float = strand[k - 1].x if k > 0 else root.x
-					strand[k] = Vector3(aside if from >= 0.0 else -aside, q.y, q.z)
+			var half: float = FACE_HALF_WIDTH - cover * smoothstep(face_top - CURTAIN_COVER_FADE, face_top, q.y)
+			if q.z - _head.centre.z > 0.04 and q.y < face_top and absf(q.x - _head.centre.x) < half:
+				if k > 0 and absf(strand[k - 1].x - _head.centre.x) < half * 0.8:
+					ended = k - 1
+					break
+				var from: float = strand[k - 1].x if k > 0 else root.x
+				var aside: float = half * (1.0 + 0.12 * layer)
+				strand[k] = Vector3(aside if from >= 0.0 else -aside, q.y, q.z)
+		if ended >= 0:
+			strand = _cut_at(strand, ended)
 		points.append_array(strand)
 		colours.append(Color(1.0 if loose or cut.tie == HairCut.Tie.LOOSE else 0.0, _uniform(), layer, root_density))
 		refs.append_array([_head.scalp_vertex[i0], _head.scalp_vertex[i1], _head.scalp_vertex[i2]])
@@ -602,6 +720,39 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	return _strand_asset(cut, points, n, colours, refs, weights, style, longest)
 
 
+## How many roots scalp triangle [param t] takes: its area by its density.
+func _root_weight(t: int, density: PackedFloat32Array) -> float:
+	var tris: PackedInt32Array = _head.scalp_triangles
+	var a: Vector3 = _head.scalp_position[tris[t * 3]]
+	var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
+	var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
+	var dens: float = (density[tris[t * 3]] + density[tris[t * 3 + 1]] + density[tris[t * 3 + 2]]) / 3.0
+	return (b - a).cross(c - a).length() * dens
+
+
+## Whether scalp triangle [param t] (its middle) is in a fringe's section (FRINGE_FROM).
+func _in_fringe(t: int) -> bool:
+	var tris: PackedInt32Array = _head.scalp_triangles
+	var a: Vector3 = _head.scalp_position[tris[t * 3]]
+	var b: Vector3 = _head.scalp_position[tris[t * 3 + 1]]
+	var c: Vector3 = _head.scalp_position[tris[t * 3 + 2]]
+	return (a.z + b.z + c.z) / 3.0 - _head.centre.z > FRINGE_FROM and absf((a.x + b.x + c.x) / 3.0 - _head.centre.x) < 0.06
+
+
+## How many times more roots a fringe's section takes for its area (FRINGE_SHARE); 1 when nothing grows there.
+func _fringe_gain(density: PackedFloat32Array) -> float:
+	var all: float = 0.0
+	var section: float = 0.0
+	for t in _head.scalp_triangles.size() / 3:
+		var w: float = _root_weight(t, density)
+		all += w
+		if _in_fringe(t):
+			section += w
+	if section <= 0.0 or all <= section:
+		return 1.0
+	return clampf(FRINGE_SHARE * (all - section) / (section * (1.0 - FRINGE_SHARE)), 1.0, FRINGE_GAIN_MAX)
+
+
 ## One guide strand of [param n] points from its root (groom.grow, for one strand).
 func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, style: Dictionary, reach: float) -> PackedVector3Array:
 	var n: int = int(style["strand_seg"]) + 1
@@ -620,21 +771,51 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var point: Vector3 = root
 	var out := PackedVector3Array([root])
 	var own_reach: float = float(style["comb_reach"])
+	# A curtain: the front falls from the parting, to the edge of the face on its root's side of it (CURTAIN_LENGTH).
+	var curtain: float = float(style["curtain"])
+	var bare_front: bool = float(style["fringe"]) <= 0.0 and curtain < 0.5
+	var edge: float = FACE_HALF_WIDTH - CURTAIN_COVER * curtain
+	var edge_y: float = _head.centre.y + FACE_TOP_FROM_CENTRE + CURTAIN_ABOVE * layer
+	var part_x: float = 0.028 if style["flow"] == "part_left" else (-0.028 if style["flow"] == "part_right" else 0.0)
+	var part_side: float = 1.0 if rel.x >= part_x else -1.0
+	var top_volume: float = float(style["top_volume"]) * layer
 	var over: float = 0.0
+	var carry: float = float(style.get("frizz_carry", 0.0))
+	var push := Vector3.ZERO
 	for k in seg:
 		var t: float = float(k + 1) / seg
 		# A front hair combed aside all along (_strands: so it does not fall over the face) is, once beside the face,
 		# combed no further than the cut's: it falls with the others. Combed on, a long hair went on sideways to its
 		# tip and stood out diagonally from the side of the head.
+		# Over a forehead worn bare, a hair is combed off it wherever it is rooted: one from further back, its comb
+		# spent (COMB_OVER), went on forward and hung over the forehead.
+		if bare_front and point.z - _head.centre.z > 0.03 and absf(point.x - _head.centre.x) < 0.07:
+			reach = maxf(reach, COMB_REACH_MAX)
 		if reach > own_reach and absf(point.x - _head.centre.x) > FACE_HALF_WIDTH:
 			reach = own_reach
+		var drawn: Vector3 = _normal3()
+		push = drawn if k == 0 or carry <= 0.0 else push * carry + drawn * sqrt(1.0 - carry * carry)
 		var want: Vector3 = direction * stiff + Vector3.DOWN * gravity * (0.4 + 0.6 * t) \
 				+ _flow(style["flow"], point, style) * float(style["comb"]) * maxf(0.0, 1.0 - t / reach) \
 				* (1.0 - QUIFF_COMB_DELAY * quiff * (1.0 - t)) \
-				+ _normal3() * float(style["frizz"])
+				+ push * float(style["frizz"])
+		if curtain > 0.0 and point.z - _head.centre.z > 0.03 and absf(point.x - _head.centre.x) < edge:
+			# Over the forehead a curtain's hair falls no steeper than straight to the face's edge: along the skin,
+			# and level once it is as low as it may come.
+			var to_edge: float = edge - part_side * (point.x - _head.centre.x)
+			var room: float = maxf(point.y - edge_y, 0.0)
+			var falling: Vector3 = want.normalized()
+			if -falling.y * to_edge > room * part_side * falling.x:
+				var skin: Vector3 = _head.surface(point)[1]
+				var along := Vector3(part_side * to_edge, -room, 0.0)
+				along -= skin * along.dot(skin)
+				want = falling.lerp(along.normalized(), curtain)
 		var previous: Vector3 = point
 		point += want.normalized() * step
 		var off: float = clear * minf(1.0, 0.5 + 0.5 * t * seg)
+		if top_volume > 0.0:
+			off += top_volume * minf(1.0, 0.5 + 0.5 * t * seg) \
+					* smoothstep(TOP_VOLUME_FROM, TOP_VOLUME_FULLY, (point - _head.centre).normalized().y)
 		for _pass in 2:
 			point = _clear_of_head(point, off)
 		if point.y < _head.centre.y - SHOULDER_BELOW and point.distance_to(previous) < step * SHOULDER_STOPS:
@@ -678,23 +859,68 @@ static func _smoothed(strand: PackedVector3Array, count: int) -> PackedVector3Ar
 	return out
 
 
-## A strand wound around its own path: a helix opening from the root (groom.curl).
+## [param strand] cut at its point [param last]: as many points, evenly along what is left of it. Left where they
+## were with the rest heaped on the cut, a fringe's hairs kept most of their points at their tip: what goes by a
+## hair's points (how it moves, how much shorter the hairs around it are) took all the hair for its root -- a fringe
+## stiff as a comb in the wind with a tick at its very tip, every lock cut square.
+static func _cut_at(strand: PackedVector3Array, last: int) -> PackedVector3Array:
+	var n: int = strand.size()
+	var out := PackedVector3Array()
+	out.resize(n)
+	var arcs := PackedFloat64Array()
+	arcs.resize(last + 1)
+	var total: float = 0.0
+	for i in range(1, last + 1):
+		total += strand[i].distance_to(strand[i - 1])
+		arcs[i] = total
+	if total <= 0.0:
+		out.fill(strand[0])
+		return out
+	var seg: int = 1
+	for j in n:
+		var at: float = total * j / (n - 1)
+		while seg < last and arcs[seg] < at:
+			seg += 1
+		var span: float = arcs[seg] - arcs[seg - 1]
+		out[j] = strand[seg - 1].lerp(strand[seg], (at - arcs[seg - 1]) / span if span > 0.0 else 0.0)
+	out[0] = strand[0]
+	out[n - 1] = strand[last]
+	return out
+
+
+## A strand wound around its own path: a helix opening from the root (groom.curl). What it winds around is
+## carried from one point to the next (the last one's, set square to the path again): taken at each point from the
+## path and the vertical, it spun round wherever a hair hangs or stands straight -- corners in every curl.
 func _curl(strand: PackedVector3Array, style: Dictionary, clear: float) -> PackedVector3Array:
 	var n: int = strand.size()
-	var phase: float = _range(0.0, TAU)
-	var turns: float = TAU / float(style["pitch"]) * _range(0.8, 1.25)
+	var together: float = float(style.get("curl_together", 0.0))
+	var phase: float = _range(0.0, TAU) * (1.0 - together)
+	var turns: float = TAU / float(style["pitch"]) * lerpf(_range(0.8, 1.25), 1.0, together)
 	var radius_scale: float = float(style["curl"]) * _range(0.6, 1.3)
 	var out := PackedVector3Array(strand)
 	var arc: float = 0.0
+	var side := Vector3.ZERO
 	for k in range(1, n):
 		arc += strand[k].distance_to(strand[k - 1])
 		var tangent: Vector3 = (strand[mini(k + 1, n - 1)] - strand[k - 1]).normalized()
-		var e1: Vector3 = tangent.cross(Vector3(0.001, 1.001, 0.001)).normalized()
-		var e2: Vector3 = tangent.cross(e1)
-		var angle: float = arc * turns + phase
+		var across: Vector3 = side - tangent * side.dot(tangent)
+		side = across.normalized() if across.length_squared() > 1e-12 else tangent.cross(Vector3(0.001, 1.001, 0.001)).normalized()
+		var e2: Vector3 = tangent.cross(side)
+		# Where the wave is at this point: by the hair's own length to it, or by the place (CURL_TOGETHER).
+		var at: Vector3 = strand[k] - _head.centre
+		var lock: float = (_lock_wave(at.x * CURL_LOCKS.x) + _lock_wave(at.z * CURL_LOCKS.y + 0.3)) * 0.5
+		var placed: float = strand[k].distance_to(_head.crown) + lock * CURL_LOCKS.z * float(style["pitch"])
+		var along: float = lerpf(arc, placed, together)
+		var angle: float = along * turns + phase
 		var radius: float = radius_scale * smoothstep(0.0, 0.03, arc)
-		out[k] = _clear_of_head(strand[k] + e1 * cos(angle) * radius + e2 * sin(angle) * radius, clear * 0.5)
+		out[k] = _clear_of_head(strand[k] + side * cos(angle) * radius + e2 * sin(angle) * radius, clear * 0.5)
 	return out
+
+
+## A smooth wave of period 1 between 0 and 1 (no sine: the twins must agree to the last bit).
+static func _lock_wave(u: float) -> float:
+	var s: float = absf(fposmod(u, 1.0) * 2.0 - 1.0)
+	return s * s * (3.0 - 2.0 * s)
 
 
 ## The hair past its tie: a tail hanging from it or a bun wound around it (groom.gathered): [strands].
@@ -858,7 +1084,7 @@ func _free_from(cut: HairCut, points: PackedVector3Array, n: int, colours: Packe
 		if cut.tie != HairCut.Tie.LOOSE and on_tie:
 			free[k] = HairMotionBinding.TAIL_FIXED if cut.tie == HairCut.Tie.PONYTAIL else HairMotionBinding.BUN_FIXED
 		elif cut.tie == HairCut.Tie.LOOSE or colours[k].r > 0.5:
-			var fringe: bool = cut.fringe >= 0.02 and rel.z > 0.045 and absf(rel.x) < 0.06
+			var fringe: bool = cut.fringe >= 0.02 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06
 			free[k] = HairMotionBinding.FRINGE_FIXED if fringe else HairMotionBinding.GLOBAL_FIXED
 		else:
 			free[k] = HairMotionBinding.RIGID
@@ -904,6 +1130,11 @@ func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> Hum
 	asset.id = StringName("cut_" + cut.key())
 	asset.gender = &"any"
 	asset.style = &"scalp" if scalp else &"shell"
+	if not scalp:
+		# The shorter the hair, the more skin between it: a buzz cut's own length, shaved sides' under longer hair.
+		var short_hair: float = cut.top_length() if cut.shell_only() else cut.side_length()
+		asset.shell_cover = lerpf(SHELL_COVER.x, SHELL_COVER.y, clampf(inverse_lerp(HairCut.TOP_SHORTEST,
+				HairCut.SHELL_ONLY_BELOW, short_hair), 0.0, 1.0))
 	asset.albedo = load("res://assets/_universe/characters/human/hair/hair_shell.png")
 	asset.scale_pairs = PackedInt32Array([-1, -1, -1, -1, -1, -1])
 	asset.scale_ref = PackedFloat32Array([1.0, 1.0, 1.0])

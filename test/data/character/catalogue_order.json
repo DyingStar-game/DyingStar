@@ -147,7 +147,10 @@
   "FLAME_Identity_48",
   "FLAME_Identity_49",
   "Nose_Dorsum_Hump",
-  "Nose_Dorsum_Curve"
+  "Nose_Dorsum_Curve",
+  "Eyes_EyebrowsHeight",
+  "Eyes_EyelidsOpening",
+  "Nose_Width"
  ],
  "eye_colours": [
   "brown",

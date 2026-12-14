@@ -83,6 +83,30 @@ func test_unknown_names_are_skipped_with_a_warning() -> void:
 	assert_eq(look.cut.tie, HairCut.Tie.LOOSE, "an unknown tie: the default one")
 
 
+func test_lips_and_brows_colours_are_kept_by_name() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(11)
+	look.lip_colour = 1 + CharacterAppearance.LIP_NAMES.find("red")
+	look.brow_shade = 12
+	var doc: Dictionary = CharacterDocument.to_document(look)
+	assert_eq(doc["lips"], "red", "the lips' colour by its name")
+	assert_eq(doc["eyebrow_shade"], 12)
+	var back: Dictionary = CharacterDocument.parse(CharacterDocument.stringify(doc))
+	assert_eq(back["warnings"], [])
+	assert_eq((back["look"] as CharacterAppearance).encode(), look.encode(), "and back the same")
+	assert_eq(CharacterDocument.to_document(CharacterAppearance.random(11))["lips"], CharacterDocument.BARE_LIPS)
+	# A document written before them (no new version): bare lips, brows of the hair's colour.
+	doc.erase("lips")
+	doc.erase("eyebrow_shade")
+	back = CharacterDocument.from_document(doc)
+	assert_eq(back["warnings"], [], "a document without them is read as before")
+	assert_eq((back["look"] as CharacterAppearance).lip_colour, 0)
+	assert_eq((back["look"] as CharacterAppearance).brow_shade, 0)
+	doc["lips"] = "retired_colour"
+	back = CharacterDocument.from_document(doc)
+	assert_eq((back["warnings"] as Array).size(), 1, "an unknown colour: bare lips and a warning")
+	assert_eq((back["look"] as CharacterAppearance).lip_colour, 0)
+
+
 func test_missing_fields_take_their_defaults() -> void:
 	var back: Dictionary = CharacterDocument.from_document({"format": CharacterDocument.FORMAT, "version": 1})
 	assert_eq(back["error"], "")

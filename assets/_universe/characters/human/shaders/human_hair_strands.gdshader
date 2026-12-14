@@ -29,6 +29,7 @@ render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // Width of a hair (m) at its root.
 uniform float hair_width : hint_range(0.0001, 0.005) = 0.0008;
@@ -46,11 +47,17 @@ uniform float min_coverage : hint_range(0.0, 1.0) = 0.6;
 uniform float tip_fade : hint_range(0.0, 1.0) = 0.15;
 // 1 = this is a beard: its length is the avatar's beard length (hair_look.y), not its hair's.
 uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
+// 1 = these are eyebrows: they take their own colour when the avatar has one (brow_colour).
+uniform float is_brow : hint_range(0.0, 1.0) = 0.0;
 // How much darker than the hair colour, 0..1 (0 = the hair colour itself).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
 // How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
 // hardly ever -- at 1 an old man's lashes were as white as his hair.
 uniform float grey_share : hint_range(0.0, 1.0) = 1.0;
+// How many real hairs one drawn hair stands for, where the hair turns grey: a head's are drawn far wider than a
+// hair and each is the mean of that many, white or coloured by chance; at 1 (a beard's, a brow's: hairs one sees
+// one by one) each is white or coloured. Higher = a smoother grey, lower = more contrast from a hair to the next.
+uniform float hairs_per_strand : hint_range(1.0, 30.0) = 10.0;
 // Share of their length these hairs keep on a man (hair_look.w), 0..1: a man's lashes are shorter and less curled
 // than the model's, a woman's made-up ones; all of it everywhere at 1.
 uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
@@ -63,6 +70,11 @@ uniform float female_width : hint_range(0.0, 1.0) = 1.0;
 uniform float spec_strength : hint_range(0.0, 2.0) = 0.7;
 // Strength of the light through the hair (TT: blond hair glowing against the sun), 0..2.
 uniform float transmission : hint_range(0.0, 2.0) = 1.0;
+// How many hairs' worth of pigment the light through the hair crosses (TT), 1..6: 1 = a lone hair's, right where a
+// volume stops the light on its way (a head of hair). Hairs with none (a beard) take all of a light from the side
+// or from behind, each as if it stood alone: a black beard turned white on that side, its moustache against the
+// sun. Higher = dark hair lets nothing through, fair hair a dimmer, deeper glow.
+uniform float through_hairs : hint_range(1.0, 6.0) = 1.0;
 // How rough the hair's surface is, 0..1: lower = thinner, brighter highlight bands (glossy, combed hair),
 // higher = broad, soft ones (dry, frizzy hair). The bands' width is roughness^2 radians.
 uniform float roughness : hint_range(0.1, 1.0) = 0.4;
@@ -73,6 +85,12 @@ uniform float cuticle_tilt : hint_range(0.0, 10.0) = 3.0;
 uniform float wrap : hint_range(0.0, 1.0) = 0.45;
 // How much lighter or darker one hair may be than its neighbour, 0..1.
 uniform float strand_variation : hint_range(0.0, 1.0) = 0.4;
+// How much warmer or ashier one hair may be than its neighbour, 0..1: a head of hair of one flat tint is a wig's.
+uniform float tint_variation : hint_range(0.0, 1.0) = 0.5;
+// The style's longest strand (m; 0 = not a head of hair: COLOR.r is the share of it), and how much lighter long
+// hair is at 45 cm from its root than at 10, 0..1: its ends are years older, and the sun has had them that long.
+uniform float style_length = 0.0;
+uniform float tip_lighten : hint_range(0.0, 1.0) = 0.3;
 // How dark the hair gets against the head and at its roots, 0..1 (0 = flat): hairs with no volume of their
 // own (a beard, eyebrows); a head of hair is shaded by its volume.
 uniform float inner_shadow : hint_range(0.0, 1.0) = 0.35;
@@ -142,10 +160,25 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 // x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
+// rgb = the eyebrows' own linear colour (CharacterAppearance.brow_colour, the grey mixed in as hair_colour's), a = 1
+// when the avatar's brows have one, 0 when they are the hair's. Index 6.
+instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
 // length (m).
 instance uniform vec4 hair_motion : instance_index(15) = vec4(0.0);
+
+// A white hair's colour (sRGB): what CharacterAppearance.hair_colour mixes into the pigment's with the grey.
+const vec3 WHITE_HAIR = vec3(0.72, 0.71, 0.69);
+const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 to_srgb(vec3 c) {
+	return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+vec3 to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
 
 // The point in the mesh's frame (the volume's), and the view-to-mesh rotation (a light's direction), for light().
 varying vec3 model_pos;
@@ -320,17 +353,40 @@ void fragment() {
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
-	// Even black hair is not black: its hairs catch light, each a little differently.
-	vec3 coloured = hair_colour.rgb;
-	if (grey_share < 0.999 && hair_look.z > 0.001) {
-		// The pigment's colour back from under the grey (CharacterAppearance.hair_colour mixes them), then only
-		// this kind's share of the grey over it.
-		vec3 grey = vec3(0.479, 0.462, 0.434);
-		vec3 pigment = clamp((coloured - grey * hair_look.z) / max(1.0 - hair_look.z, 0.08), vec3(0.0), vec3(1.0));
-		coloured = mix(pigment, grey, hair_look.z * grey_share);
+	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);
+	float pigmented = 1.0;
+	if (hair_look.z > 0.001) {
+		// Greying hair is white hairs among coloured ones, not every hair a little greyer. The pigment's colour
+		// back from under the grey (CharacterAppearance.hair_colour mixes them, in sRGB), then this kind's shade
+		// (its share of the grey) as the mean of its hairs: that share of them white, the others the pigment's.
+		// Seen from too far to tell a hair from the next, the head is the shade it was.
+		vec3 pigment_srgb = clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.z) / max(1.0 - hair_look.z, 0.08),
+				vec3(0.0), vec3(1.0));
+		vec3 pigment = to_linear(pigment_srgb);
+		vec3 white = to_linear(WHITE_HAIR);
+		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, hair_look.z * grey_share));
+		float lighter = dot(white - pigment, LUMINANCE);
+		// A blond's hairs are as light as white ones: their share cannot be told from the shade, it is the grey's.
+		float share = mix(hair_look.z * grey_share, clamp(dot(shade - pigment, LUMINANCE) / max(lighter, 1e-3), 0.0, 1.0),
+				smoothstep(0.03, 0.12, lighter));
+		// A drawn hair stands for several (hairs_per_strand): as many of them white as chance gives it, its
+		// colour their mean -- drawn all white or all coloured, a head's wide hairs were a zebra's stripes.
+		float chance = (fract(ident * 157.6) + fract(ident * 311.7 + 0.37) - 1.0) / 0.408;
+		float whites = hairs_per_strand < 1.5 ? step(fract(ident * 157.6), share)
+				: clamp(share + sqrt(share * (1.0 - share) / hairs_per_strand) * chance, 0.0, 1.0);
+		// Nearly white, the pigment under the grey is no longer known: the shade itself.
+		float known = 1.0 - smoothstep(0.9, 1.0, hair_look.z);
+		coloured = mix(shade, mix(pigment, white, whites), known);
+		pigmented = mix(1.0 - hair_look.z * grey_share, 1.0 - whites, known);
 	}
-	vec3 base = mix(max(coloured, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	// The blackest hair's own colour, no lighter: its grey comes from the highlights (hair_highlights' white one), each
+	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker
+	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
+	// faces remade, 2026-12-13); 0.07 with this.
+	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
+	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * pigmented * vec3(0.1, 0.0, -0.16);
+	base *= 1.0 + tip_lighten * pigmented * smoothstep(0.1, 0.45, COLOR.r * style_length) * vec3(1.0, 0.94, 0.8);
 	if (has_volume > 0.5) {
 		// The ambient light that gets in between the hairs to this one.
 		float depth = texture(density_volume, (model_pos - volume_origin) / volume_size).g;
@@ -366,9 +422,9 @@ void light() {
 		}
 		through = exp(-extinction_scale * tau * volume_cell);
 	}
-	vec3 lit = LIGHT_COLOR * ATTENUATION * head_block / PI;
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);
 	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
-			radians(cuticle_tilt), spec_strength, transmission);
+			radians(cuticle_tilt), spec_strength, transmission, through_hairs);
 }

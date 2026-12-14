@@ -188,6 +188,23 @@ func test_animator_follows_the_new_rests() -> void:
 	assert_almost_eq(rig._arms[0].length, expected, 1e-6)
 
 
+func test_a_beard_no_zone_wears_adds_no_surface() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(61)
+	look.macros["gender"] = 0.9
+	look.beard = 4  # the stubble, a shell alone
+	look.beard_length = 1.0
+	look.beard_cut = BeardCut.preset("stubble")
+	var worn: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	for zone: StringName in BeardCut.ZONES:
+		look.beard_cut.set(zone, 0.0)
+	var bare: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	for baked: HumanBuilder.Baked in [worn, bare]:
+		assert_eq(baked.head_mesh.get_surface_count(), baked.head_surface_assets.size(), "one asset per surface of the head")
+		for s in baked.head_mesh.get_surface_count():
+			assert_gt(baked.head_mesh.surface_get_array_len(s), 0, "no empty surface")
+	assert_lt(bare.head_mesh.get_surface_count(), worn.head_mesh.get_surface_count(), "the bare beard brings none")
+
+
 func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.hair = 2  # a style with a scalp shell and hair
@@ -246,3 +263,25 @@ func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	for i in at_rest.size():
 		moved = maxf(moved, at_rest[i].distance_to(blink[i]))
 	assert_gt(moved, 0.003, "the lashes come down with the lid")
+
+
+func test_a_shaven_beard_shows_on_dark_haired_men_only() -> void:
+	var look := CharacterAppearance.new()
+	look.macros["gender"] = 1.0
+	look.skin_tone = 0.15
+	look.hair_eumelanin = 1.0
+	var dark: float = HumanAppearance.stubble_of(look)
+	assert_gt(dark, 0.5, "dark hair under a light skin: the shadow shows")
+	assert_lte(dark, 1.0)
+	look.hair_eumelanin = 0.1
+	assert_lt(HumanAppearance.stubble_of(look), 0.3 * dark, "a blond beard hardly shows")
+	look.hair_eumelanin = 1.0
+	look.hair_grey = 1.0
+	assert_almost_eq(HumanAppearance.stubble_of(look), 0.0, 0.05, "nor a white one")
+	look.hair_grey = 0.0
+	look.skin_tone = 0.9
+	assert_lt(HumanAppearance.stubble_of(look), 0.6 * dark, "less on a dark skin")
+	look.skin_tone = 0.15
+	look.macros["gender"] = 0.0
+	assert_eq(HumanAppearance.stubble_of(look), 0.0, "none on a woman")
+	assert_eq(HumanAppearance.stubble_of(null), 0.0)

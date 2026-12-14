@@ -7,7 +7,8 @@
 // A marks allowed (not on the lips, the lids' rims, in the nostrils).
 uniform sampler2D region_texture : filter_linear_mipmap, repeat_disable;
 // Expression lines: RG = their relief (a tangent-space normal's x and y), B = how deep the crease is (1 = smooth
-// skin, 0 = the deepest). The face's only (smile_map = 1 there).
+// skin, 0 = the deepest), A = 0 on the forehead and between the brows (brow_lines_female). The face's only
+// (smile_map = 1 there).
 uniform sampler2D wrinkle_texture : filter_linear_mipmap_anisotropic, repeat_disable;
 // What a smile does to the skin (tangent-space slopes, 0.5 = flat): RG = its folds (nasolabial folds, the
 // cheek over them, crow's feet), BA = dimples. The face's only (smile_map = 1 there).
@@ -22,6 +23,9 @@ uniform float smile_occlusion : hint_range(0.0, 1.0) = 0.35;
 // a crease is a shadow before it is a relief -- its relief alone drew a thin line of light along each one.
 uniform float line_occlusion : hint_range(0.0, 1.0) = 0.35;
 uniform float line_dullness : hint_range(0.0, 1.0) = 0.9;
+// How much of the forehead's lines and of the frown's a woman's face shows, 0..1 of a man's (skin_look.w): a
+// forehead as lined as his, a brow as knit, and a woman of sixty read as a man.
+uniform float brow_lines_female : hint_range(0.0, 1.0) = 0.5;
 // Freckles across the zone's UV square: higher = smaller, more numerous (a face's square is a head).
 uniform float freckle_scale = 115.0;
 // Moles across the zone's UV square: higher = more, smaller.
@@ -37,27 +41,59 @@ uniform vec4 lip_box = vec4(0.0);
 // ~0.3, 1): how much of the painted blush a redness of 0 takes off, and how fast redness adds.
 const float FACE_BLUSH_PAINTED = 1.25;
 const float FACE_REDNESS_GAIN = 1.6;
-// What the lips' colour is multiplied by: FFHQ's unmade lips are 12 L darker than the cheek and redder (a +8..10,
-// b -4); the painted ones were 1-4 L darker, a +3..4.
-uniform vec3 lip_tint : source_color = vec3(0.72, 0.55, 0.6);
+// The painted face blushes on its cheeks, not down its middle: what is given back there (the nose, the chin) of what
+// FACE_BLUSH_PAINTED takes off: taken off the nose too, a nose was no redder than the forehead (a* +0.2 on 54 FFHQ
+// faces of every origin remade from their photo, whose own noses are +4.7), and a face without it is a mask. At
+// 0.8, +4.1 (the women under 35 +5.1 for +5.8, the men +3.7 for +2.9); at 1.25, all of it given back, +6.4.
+uniform float nose_blush : hint_range(0.0, 3.0) = 0.8;
+// Half the width of that middle, in the face's UV: all of it within .x, none of it past .y (the cheeks' blush
+// starts at 0.07).
+const vec2 NOSE_HALF_WIDTH = vec2(0.045, 0.075);
+// What the lips' colour is multiplied by: FFHQ's unmade lips are 12 to 15 L darker than the cheek, redder and pinker
+// (a +7..11, b -4); the painted ones were 1-4 L darker, a +3..4. Measured as the photo reader measures them
+// (PhotoAppearance.measure), under the creator's light, on 10 women under 40 remade from their photo: 18 L darker,
+// a +12.6, b -3.8, where the former (0.72, 0.55, 0.6) gave a dark brown red (22 L darker, a +8, b -2.5).
+// Then the creator's studio was given the game's exposure and the photos' saturation (CreatorPreview), and the
+// same lips came out 16 L darker and a +17.6 on 18 European women under 35 of FFHQ remade from their photo, whose
+// own are 10 L darker, a +8.7 (the cheeks' patches against the lips', in Lab): 13 L and a +14 with this, a +8 under
+// the game's day.
+uniform vec3 lip_tint : source_color = vec3(0.964, 0.891, 0.945);
 // Where the painted skin is read as the skin beside the lips (a cheek, in the face's UV): the painted lips' colour
 // over it is what makes them lips, taken off where they are to show less.
 uniform vec2 lip_skin_uv = vec2(0.3, 0.52);
 // How much of their colour the lips of a man keep, and those of an old face (skin_look.w, .z), 0..1: a man's lips
 // are nearer his skin's colour than the painted ones, which read as lipstick on him, and lips pale with age.
-uniform float lip_male : hint_range(0.0, 1.0) = 0.45;
+// At 0.6 a man's are 12 L darker than his cheek and a +8.4 (FFHQ's men: 15 L, a +8); at 0.45, a +5.6.
+uniform float lip_male : hint_range(0.0, 1.0) = 0.6;
 uniform float lip_old : hint_range(0.0, 1.0) = 0.6;
 // The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
 uniform float lip_crease_scale = 380.0;
 uniform float lip_crease_relief : hint_range(0.0, 1.0) = 0.45;
+// Where a man's beard grows (skin_detail_face_stubble: 1 = where it is thickest, 0 = none). The face's only.
+uniform sampler2D stubble_texture : hint_default_black, filter_linear_mipmap, repeat_disable;
+// What a shaven beard multiplies the skin's colour by where it is thickest, on the man who shows it most (dark
+// hair under a light skin, face_motion.y = 1): the cut hairs seen through the skin, darker and bluer.
+uniform vec3 stubble_tint = vec3(0.62, 0.67, 0.73);
+// The cut hairs' own grain, seen close: how many across the face's UV square, and how far the shadow varies
+// from one to the next (+-), 0..1.
+uniform float stubble_scale = 520.0;
+uniform float stubble_grain : hint_range(0.0, 1.0) = 0.3;
+// Age spots across the zone's UV square (higher = smaller, more numerous), and how much the darkest darkens the
+// skin of the oldest face, 0..1: flat brown patches a face and the back of a hand gather from fifty on.
+uniform float age_spot_scale = 30.0;
+uniform float age_spot_darkness : hint_range(0.0, 1.0) = 0.3;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // x = freckles, y = moles, z = expression lines, w = redness; 0..1. Index 12 (the characters own 8..13).
 instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.2, 0.3);
 // x = shadows under the eyes, y = uneven tone, z = this person's seed (0..1), w = dimples (0..1).
 instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0);
-// x = how much the face smiles now, 0..1 (FaceLife's smile and happy shapes). Index 14.
+// x = how much the face smiles now, 0..1 (FaceLife's smile and happy shapes), y = how dark this person's shaven
+// beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman). Index 14.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
+// rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
+// the lips it covers, 0 (bare lips) .. 1. Index 7.
+instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
 
 // Two random numbers 0..1 per point, without sin(): a GPU's sin() loses its precision on the hundreds of
 // cells a zone has, and the dots then cluster or vanish ("hash without sine", Dave Hoskins, MIT).
@@ -106,10 +142,12 @@ vec2 detail_spots(vec2 uv, float scale, float density, float size, float seed) {
 	return best;
 }
 
-// The person's own skin over the painted one. melanin = skin tone (0 light .. 1 dark).
-vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
+// The person's own skin over the painted one. melanin = skin tone (0 light .. 1 dark). lips = how much of a lip
+// this point is, 0..1.
+vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips) {
 	vec4 region = texture(region_texture, uv);
 	float seed = skin_marks.z;
+	lips = 0.0;
 	// Uneven tone: broad blotches of slightly darker, redder or yellower skin.
 	float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
 	float uneven = skin_marks.y * (blotch - 0.5) * 2.0;
@@ -119,6 +157,7 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
 	// blush (its cheeks 5 a* over its forehead, FFHQ's median is 3): there the amount is centred on it, a low redness
 	// taking some off (at the same luminance), a high one adding (FACE_BLUSH_PAINTED, FACE_REDNESS_GAIN).
 	float amount = base_redness + skin_detail.w * mix(0.85, FACE_REDNESS_GAIN, smile_map) - smile_map * FACE_BLUSH_PAINTED;
+	amount += smile_map * nose_blush * smoothstep(NOSE_HALF_WIDTH.y, NOSE_HALF_WIDTH.x, abs(uv.x - 0.5));
 	float red = region.r * clamp(amount, -1.0, 1.0) * mix(1.0, 0.35, melanin);
 	red *= 0.8 + 0.4 * detail_noise(uv * 60.0 + seed * 3.0);
 	albedo = red >= 0.0 ? mix(albedo, albedo * vec3(1.06, 0.8, 0.8), red) : mix(albedo, albedo * vec3(0.794, 1.056, 1.056), -red);
@@ -133,9 +172,20 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
 		float kept = mix(1.0, lip_male, skin_look.w) * mix(1.0, lip_old, skin_look.z);
 		vec3 as_lips = mix(albedo, albedo * lip_tint, mix(1.0, 0.5, melanin));
 		albedo = mix(albedo, mix(as_skin, as_lips, kept), lip);
+		// A colour worn over them, whoever wears it.
+		albedo = mix(albedo, lip_paint.rgb, lip * lip_paint.a);
 		// Their creases, a little darker in the hollow of each.
 		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
 		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);
+		lips = lip;
+	}
+	// A shaven beard: its hairs, cut at the skin, still darken it.
+	if (smile_map > 0.5 && face_motion.y > 0.0) {
+		float stubble = texture(stubble_texture, uv).r * face_motion.y * region.a;
+		if (spots) {
+			stubble *= 1.0 + stubble_grain * (detail_noise(uv * stubble_scale + seed * 11.0) * 2.0 - 1.0);
+		}
+		albedo *= mix(vec3(1.0), stubble_tint, clamp(stubble, 0.0, 1.0));
 	}
 	// Shadows under the eyes: darker, a little violet.
 	albedo = mix(albedo, albedo * vec3(0.8, 0.74, 0.8), region.b * skin_marks.x * 0.85);
@@ -153,15 +203,30 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots) {
 		// Moles: few, larger, darker, anywhere marks are allowed.
 		vec2 mole = detail_spots(uv, mole_scale, skin_detail.y * 0.22 * region.a, 0.11, seed + 0.37);
 		albedo = mix(albedo, albedo * vec3(0.42, 0.3, 0.24), mole.x * (0.7 + 0.3 * mole.y));
+		// Age spots: where the sun reaches (the freckles' places), from fifty on, more on an uneven skin; hardly
+		// seen on a dark one.
+		float aged = smoothstep(0.35, 1.0, skin_look.z);
+		if (aged > 0.0) {
+			float spot_density = aged * (0.05 + 0.12 * skin_marks.y) * (0.4 + 0.6 * region.g) * region.a;
+			vec2 spot = detail_spots(uv, age_spot_scale * freckle_scale / 115.0, spot_density, 0.34, seed + 0.71);
+			albedo = mix(albedo, albedo * vec3(0.74, 0.62, 0.52), spot.x * age_spot_darkness * (0.5 + 0.5 * spot.y) * aged
+					* mix(1.0, 0.3, melanin));
+		}
 	}
 	return albedo;
+}
+
+// How much of its expression lines this person's face shows at a texel of their map, 0..1.
+float skin_details_lines(vec4 lines) {
+	return skin_detail.z * mix(mix(brow_lines_female, 1.0, skin_look.w), 1.0, lines.a);
 }
 
 // The expression lines' slope (tangent space, -1..1), at this person's amount.
 vec2 skin_details_slope(vec2 uv) {
 	vec2 slope = vec2(0.0);
 	if (smile_map > 0.5) {
-		slope = (texture(wrinkle_texture, uv).rg * 2.0 - 1.0) * skin_detail.z;
+		vec4 lines = texture(wrinkle_texture, uv);
+		slope = (lines.rg * 2.0 - 1.0) * skin_details_lines(lines);
 	}
 	if (uv.x > lip_box.x && uv.x < lip_box.z && uv.y > lip_box.y && uv.y < lip_box.w) {
 		// The lips' creases run across them: the same noise as their colour's, its slope along the mouth.
@@ -184,7 +249,8 @@ float skin_details_crease(vec2 uv) {
 	if (smile_map < 0.5) {
 		return 0.0;
 	}
-	return (1.0 - texture(wrinkle_texture, uv).b) * skin_detail.z;
+	vec4 lines = texture(wrinkle_texture, uv);
+	return (1.0 - lines.b) * skin_details_lines(lines);
 }
 
 // How much light reaches the skin, 0..1: the expression lines, a smile's folds and dimples are a little in shadow.

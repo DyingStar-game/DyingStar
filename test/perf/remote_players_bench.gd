@@ -4,12 +4,14 @@ extends Node3D
 ## Run WITH a display:
 ##   godot --path . res://test/perf/remote_players_bench.tscn -- count=30 [move=0] [dist=14] [noanim] [notag]
 ##       [nopuppet] [noshadow] [nophys] [noskel] [noscript] [sharedtag] [torch] [budget] [behind] [sun=0] [trimesh] [origin=3.3e10] [area=0]
+##       [look=<look code>]
 ## The avatars walk in small circles (move=1, default) fed at 30 Hz through net_set_target, like the
 ## network does, so the walk animation, interpolation and footsteps all run. Prints one line
 ## `PROBE count=… frame_ms=… proc_ms=… phys_ms=… rcpu_ms=… rgpu_ms=… draws=… prims=…` and appends it
 ## to user://remote_players_bench.txt. Each avatar wears a look of its own (HumanAppearance, seeded by its
-## name): the measure starts once every body is baked -- `bake_wait` counts the extra warm-up frames,
-## `warm_max` is the longest frame while they arrived and baked.
+## name; with look=, all of them that one, to cost a cut or a garment): the measure starts once every body
+## is baked -- `bake_wait` counts the extra warm-up frames, `warm_max` is the longest frame while they
+## arrived and baked.
 const WARMUP := 120
 const FRAMES := 300
 const PLAYER_SCENE := preload("res://scenes/player/player.tscn")
@@ -21,6 +23,7 @@ var _count := 30
 var _move := true
 var _dist := 14.0
 var _origin := 0.0
+var _look := ""
 var _flags: Dictionary = {}
 var _players: Array[Node3D] = []
 var _origins: Array[Vector3] = []
@@ -49,6 +52,8 @@ func _ready() -> void:
 			_move = int(a.substr(5)) != 0
 		elif a.begins_with("dist="):
 			_dist = float(a.substr(5))  # camera distance (m) to the crowd's first row
+		elif a.begins_with("look="):
+			_look = a.substr(5)  # every avatar wears this look, as if the server held it for them
 		elif a.begins_with("origin="):
 			_origin = float(a.substr(7))  # world offset (m) of the whole rig, e.g. 3.3e10 = a planet
 		else:
@@ -126,6 +131,8 @@ func _ready() -> void:
 		_origins.append(origin)
 	# Bisection switches, applied after setup() built the remote presentation.
 	for p in _players:
+		if _look != "":
+			p.get_node("Role").call("_wear_appearance", _look)
 		if _flags.has("nopuppet"):
 			p.puppet.visible = false
 		if _flags.has("noanim"):

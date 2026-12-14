@@ -435,6 +435,8 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 		if topology.is_empty():  # grown at runtime (HairGroom): not in the bank
 			topology = _topology_of(asset)
 		var drawn: PackedInt32Array = topology[0]
+		if drawn.is_empty():  # nothing grown (a beard no zone wears): no surface, which the engine refuses empty
+			continue
 		if under.has(asset.get_instance_id()):
 			drawn = morph.visible_triangles(drawn, asset.vertex, under[asset.get_instance_id()])
 			if drawn.is_empty():

@@ -133,7 +133,7 @@ static func model(look: CharacterAppearance) -> Dictionary:
 	var morph: HumanMorph = HumanBuilder.prepare()
 	var bank: HumanBank = morph.bank
 	var plain: CharacterAppearance = look.duplicate_appearance()
-	plain.modifiers = {}
+	plain.modifiers = look.body_modifiers()
 	var order: HumanBuilder.Order = HumanBuilder.order_for(plain, false)
 	var points: PackedVector3Array = morph.morph(order.targets, order.weights)
 	# The scale of the body the look is worn with, its sliders counted: they change its height.
@@ -183,10 +183,12 @@ static func landmark_weights() -> PackedFloat32Array:
 ## (FaceDetectNative "points": pixels, MediaPipe's depth), the front photo first. Returns { "look": the fitted
 ## CharacterAppearance, "weights": { key: weight }, "rms": the landmarks' residual (m), "poses": per photo }; {}
 ## without the solver. [param learn]: start from the learned shape (when packed); [param refine]: then fit the
-## landmarks about it (also what finds the expression and the poses).
+## landmarks about it (also what finds the expression and the poses). [param centre]: { key: weight } the fit starts
+## from and its ridge pulls towards, in place of the base face (the keys it leaves out: 0); not with [param learn].
+## [param prior_scale]: the ridge's strength over its own (under 1 follows the landmarks closer).
 static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 		view_weights: PackedFloat32Array = PackedFloat32Array(), prior_scale: float = 1.0, learn: bool = true,
-		refine: bool = true) -> Dictionary:
+		refine: bool = true, centre: Dictionary = {}) -> Dictionary:
 	var solver: Object = native()
 	if solver == null or FaceFitData.load_shared() == null or views.is_empty():
 		return {}
@@ -208,6 +210,9 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 		upper.append(reach)
 		prior.append(_prior(key) * prior_scale * hold)
 	var learned: PackedFloat32Array = _learned_weights(solver, m, views, lower, upper) if learn else PackedFloat32Array()
+	if not learn and not centre.is_empty():
+		for j in used.size():
+			learned.append(0.0 if is_expression(used[j]) else clampf(float(centre.get(used[j], 0.0)), lower[j], upper[j]))
 	var view_list: Array = []
 	for v in views.size():
 		view_list.append({"points": views[v], "weight": view_weights[v] if v < view_weights.size() else 1.0})
@@ -218,7 +223,9 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 	var weights: PackedFloat32Array = result["weights"]
 	weights.resize(used.size())  # the learned weights alone stop before the expressions: 0
 	var fitted: CharacterAppearance = look.duplicate_appearance()
-	fitted.modifiers = {}  # the model was the body without its face sliders: the fitted face replaces them
+	# The model was the body without its face sliders: the fitted face replaces them, the body's stay (emptied with
+	# them, a heavy or a muscular character came out of its photo with the default body).
+	fitted.modifiers = look.body_modifiers()
 	var by_key: Dictionary = {}
 	for j in used.size():
 		by_key[used[j]] = weights[j]
@@ -335,6 +342,27 @@ static func with_weights(look: CharacterAppearance, weights: Dictionary) -> Char
 			out.modifiers[id] = clampf(float(weights[key]) / CharacterAppearance.slider_range(key), -1.0, 1.0)
 	out.canonicalise()
 	return out
+
+
+## Where [param look]'s own landmarks fall on the photo whose landmarks are [param points] (FaceDetectNative
+## "points"), the head posed on it as fit() poses one: 478 points in the photo's pixels; empty without the solver.
+## [param expression]: the photo's (fit()'s "weights": only its expression keys are worn), without which a smile reads
+## as a gap of the mouth's shape. What a look made from a photo still misses of it: both sets drawn over the photo
+## (photo_pairs --overlay) tell a head that could not follow its photo (they part) from one that follows it and still
+## looks like anyone (they meet: the keys lack reach, or what tells a face apart is not in the landmarks).
+static func placed(look: CharacterAppearance, points: PackedVector3Array, expression: Dictionary = {}) -> PackedVector2Array:
+	var solver: Object = native()
+	var data: FaceFitData = FaceFitData.load_shared()
+	if solver == null or data == null or not solver.has_method("Place"):
+		return PackedVector2Array()
+	var morph: HumanMorph = HumanBuilder.prepare()
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var body: PackedVector3Array = morph.morph(order.targets, order.weights)
+	for key: String in expression:
+		var slot: int = morph.bank.target_index(key) if is_expression(key) else -1
+		if slot != -1 and absf(float(expression[key])) > 0.001:
+			body = morph.with_target(body, slot, float(expression[key]))
+	return solver.call("Place", data.landmarks(body), data.normals(body), landmark_weights(), points)
 
 
 ## The bridge's sliders (PROFILE_KEYS) read on a profile photo: our head as [param look] has it (the other photos'

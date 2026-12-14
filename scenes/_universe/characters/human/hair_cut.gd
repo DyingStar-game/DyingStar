@@ -18,6 +18,8 @@ const V4_BYTES: int = 10
 const V5_BYTES: int = 11
 ## Under this length (m, on top) the hair is a stubble: the shell alone, no strands.
 const SHELL_ONLY_BELOW: float = 0.012
+## The hair on top at its shortest (m): top_length() at a length of 0.
+const TOP_SHORTEST: float = 0.004
 
 ## 0..1: how long the hair is on top, from shaved (0) to the waist (1); see top_length().
 var length: float = 0.3
@@ -99,7 +101,7 @@ static func preset(id: String) -> HairCut:
 
 ## The hair on top (m): shaved to ~0.55 m, finer steps where hair is short.
 func top_length() -> float:
-	return 0.004 + 0.55 * pow(length, 1.7)
+	return TOP_SHORTEST + 0.55 * pow(length, 1.7)
 
 
 ## Sets [member length] so that the hair on top is [param metres] long.

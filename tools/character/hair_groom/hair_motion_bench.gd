@@ -8,13 +8,16 @@ extends Control
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/hair_groom/hair_motion_bench.tscn -- --out=/tmp/motion
-##       [--fixed=0.03,0.05,0.07,0.10] [--only=long_straight,ponytail] [--wind=30]
+##       [--fixed=0.03,0.05,0.07,0.10] [--only=long_straight,ponytail] [--wind=30] [--zoom=0.45 --yaw=0.3]
 ## `--wind` the gust's speed (m/s; 7 without): 30 is a gale, where a strand must fly out without getting longer.
+## `--zoom` and `--yaw` (radians) frame the head closer and from another side (1.25 and 0.8 without): 0.45 and 0.3
+## show a fringe.
 ## hair_motion_report.py turns it into side-by-side animations, one per cut.
 
 ## [name, hair preset, beard length (0..1, 0 = none)].
 const JOBS: Array = [["long_straight", "long_straight", 0.0], ["medium_wavy", "medium_wavy", 0.0],
-		["ponytail", "ponytail", 0.0], ["bob", "bob", 0.0], ["long_beard", "short_crop", 0.9]]
+		["ponytail", "ponytail", 0.0], ["bob", "bob", 0.0], ["long_fringe", "long_fringe", 0.0],
+		["long_beard", "short_crop", 0.9]]
 const DT: float = 1.0 / 60.0
 ## The scene (s): the head turns, the body darts, the wind blows from the side, the air goes still.
 const TURN_UNTIL: float = 2.0
@@ -29,6 +32,8 @@ var _preview: CreatorPreview
 var _motion: HairMotion
 var _metrics: Array = []
 var _wind: float = 7.0
+var _zoom: float = 1.25
+var _yaw: float = 0.8
 
 
 func _ready() -> void:
@@ -42,6 +47,8 @@ func _ready() -> void:
 		fixed.append(float(f))
 	var only: PackedStringArray = String(args.get("only", "")).split(",", false)
 	_wind = float(args.get("wind", "7"))
+	_zoom = float(args.get("zoom", "1.25"))
+	_yaw = float(args.get("yaw", "0.8"))
 	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
 	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_preview)
@@ -94,8 +101,8 @@ func _run(job: Array, fixed: float) -> void:
 				mat.set_shader_parameter(&"fixed_length", fixed)
 	_motion.track(_preview._looks)
 	_preview.focus(&"hair")
-	_preview._yaw = 0.8
-	_preview._zoom = 1.25
+	_preview._yaw = _yaw
+	_preview._zoom = _zoom
 	for i in 3:
 		_preview._place_camera(1.0)
 		await get_tree().process_frame
@@ -105,6 +112,9 @@ func _run(job: Array, fixed: float) -> void:
 	var binding: HairMotionBinding = HairStrands.motion_of(_preview._looks.hair_asset()) if _preview._looks.hair_asset() != null else null
 	var tip: float = 0.0
 	var crown: float = 0.0
+	var fringe: float = 0.0
+	var fringe_gust: float = 0.0
+	var gust_steps: int = 0
 	var steps: int = int(END / DT)
 	for n in steps:
 		var t: float = n * DT
@@ -114,14 +124,20 @@ func _run(job: Array, fixed: float) -> void:
 		var m: Array = _measure(binding)
 		tip = maxf(tip, m[0])
 		crown = maxf(crown, m[1])
+		fringe = maxf(fringe, m[2])
+		if t >= DART_UNTIL + 0.5 and t < WIND_UNTIL:  # the gust, once the hair has taken it
+			fringe_gust += m[3]
+			gust_steps += 1
 		# Drawn here, not awaited: a window out of sight is not drawn, and frame_post_draw never came (the bench hung).
 		await get_tree().process_frame
 		if n % CAPTURE_EVERY == 0:
 			RenderingServer.force_draw(false)
 			_preview._viewport.get_texture().get_image().save_png(_out.path_join(name).path_join("%03d.png" % (n / CAPTURE_EVERY)))
 	var moving: float = _moving_share(binding, fixed)
-	_metrics.append({"job": job[0], "fixed": fixed, "dir": name, "tip_max": tip, "crown_max": crown, "moving_share": moving})
-	print("%s: tip %.3f m, crown %.4f m, moving %.0f %%" % [name, tip, crown, moving * 100.0])
+	_metrics.append({"job": job[0], "fixed": fixed, "dir": name, "tip_max": tip, "crown_max": crown, "fringe_max": fringe,
+			"fringe_gust": fringe_gust / maxi(gust_steps, 1), "moving_share": moving})
+	print("%s: tip %.3f m, crown %.4f m, fringe %.4f m (%.4f m in the gust), moving %.0f %%" % [name, tip, crown, fringe,
+			fringe_gust / maxi(gust_steps, 1), moving * 100.0])
 
 
 ## The scene's motion at [param t] s: the head (the whole figure) turning, then the body darting sideways.
@@ -132,17 +148,21 @@ func _pose(puppet: Node3D, t: float) -> void:
 	puppet.position.x = 0.15 * sin(TAU * 0.8 * (t - TURN_UNTIL)) if t >= TURN_UNTIL and t < DART_UNTIL else 0.0
 
 
-## [the largest tip displacement, the largest displacement within 10 cm of a root on the crown] of the simulated
-## strands this frame (m), read back from HairMotion's row texture.
+## [the largest tip displacement, the largest displacement within 10 cm of a root on the crown, the largest tip
+## displacement of a fringe's strands, their mean one] of the simulated strands this frame (m), read back from
+## HairMotion's row texture.
 func _measure(binding: HairMotionBinding) -> Array:
 	if binding == null or _motion._image == null:
-		return [0.0, 0.0]
+		return [0.0, 0.0, 0.0, 0.0]
 	var rows: Array[int] = _motion.rows()
 	if rows.is_empty():
-		return [0.0, 0.0]
+		return [0.0, 0.0, 0.0, 0.0]
 	var row: int = rows[0]
 	var tip: float = 0.0
 	var crown: float = 0.0
+	var fringe: float = 0.0
+	var fringe_sum: float = 0.0
+	var fringe_count: int = 0
 	var top_y: float = HairHead.shared().centre.y + 0.07
 	for s in binding.sims.size():
 		var length: float = binding.sim_length[s]
@@ -152,10 +172,14 @@ func _measure(binding: HairMotionBinding) -> Array:
 			var d: float = Vector3(c.r, c.g, c.b).length()
 			if j == HairMotionBinding.SAMPLES - 1:
 				tip = maxf(tip, d)
+				if is_equal_approx(binding.sim_free[s], HairMotionBinding.FRINGE_FIXED):
+					fringe = maxf(fringe, d)
+					fringe_sum += d
+					fringe_count += 1
 			var arc: float = free + (length - free) * j / (HairMotionBinding.SAMPLES - 1)
 			if binding.sim_rest[s * HairMotionBinding.DENSE].y > top_y and arc < 0.1:
 				crown = maxf(crown, d)
-	return [tip, crown]
+	return [tip, crown, fringe, fringe_sum / maxi(fringe_count, 1)]
 
 
 ## The share of the style's hair length that lies past its fixed length (what may move).

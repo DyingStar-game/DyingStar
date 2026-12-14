@@ -18,6 +18,7 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
 
 #include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
 
 // One dot per hair, tiling: R = the hair's height under the texel, G = a random value per hair, B = the
 // hair's full height (hair_shell.png).
@@ -85,7 +86,8 @@ void fragment() {
 	if (cap < 0.5 && (layer < 0.01 || height < layer)) {
 		discard;
 	}
-	vec3 base = mix(max(hair_colour.rgb, vec3(0.022, 0.019, 0.017)), vec3(0.012, 0.01, 0.009), darken);
+	// The blackest hair's colour, as the strands' (human_hair_strands).
+	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (hair.g - 0.5) * 2.0 * strand_variation;
 	// Light reaches the skin between sparse hairs: the root shadow comes in with the density.
 	ALBEDO = base * mix(1.0 - root_shadow * sparse, 1.0, layer);
@@ -95,8 +97,8 @@ void fragment() {
 }
 
 void light() {
-	vec3 lit = LIGHT_COLOR * ATTENUATION;
-	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) / PI;
-	SPECULAR_LIGHT += lit / PI * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
-			radians(cuticle_tilt), spec_strength, 1.0);
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
+	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
+	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
+			radians(cuticle_tilt), spec_strength, 1.0, 1.0);
 }

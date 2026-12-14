@@ -57,6 +57,14 @@ func test_every_category_has_its_lines() -> void:
 			assert_gt(controls, 0, "%s / %s has something to set" % [tab, sub])
 
 
+func test_every_lip_colour_has_its_name() -> void:
+	# The names are written whole in the creator (the localisation's test only sees a key a script names): they
+	# must stay the look's colours, in their order.
+	assert_eq(CharacterCreator.LIP_LABELS.size(), CharacterAppearance.LIP_TINTS.size(), "a label per lip colour")
+	for i in mini(CharacterCreator.LIP_LABELS.size(), CharacterAppearance.LIP_NAMES.size()):
+		assert_eq(CharacterCreator.LIP_LABELS[i], "%%CHAR_LIPS_" + CharacterAppearance.LIP_NAMES[i].to_upper())
+
+
 func test_every_face_and_body_slider_is_offered() -> void:
 	var creator: CharacterCreator = _creator()
 	var offered: int = 0
