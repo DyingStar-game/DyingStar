@@ -121,6 +121,17 @@ var _radius_m: float = 0.0
 var _laid_through: PlanetData = null
 
 
+## The piece of a way one tile holds (add_span_signs).
+class Piece extends RefCounted:
+	## Its points, unit directions.
+	var way: PackedVector3Array
+	## How far along the WHOLE line each point is, in metres.
+	var along: PackedFloat64Array
+
+	func _init(p_way: PackedVector3Array, p_along: PackedFloat64Array) -> void:
+		way = p_way
+		along = p_along
+
 
 ## The pack for this body, opened once. A body with no pack is an ordinary answer — most of them have
 ## none — and it is remembered as such so the disk is not searched again every quarter second.
@@ -376,7 +387,7 @@ static func _lay_tile(pack: ModifierPack, nside: int, ipix: int, place: Callable
 				continue
 			var before: int = points.size()
 			var beds: int = strips.size()
-			add_span_signs(points, colours, way, along, here, sign_step, step, place, sort[1],
+			add_span_signs(points, colours, Piece.new(way, along), here, sign_step, step, place, sort[1],
 					0.0, strips if sort[2] else null)
 			for n: int in range(beds, strips.size()):
 				strip_colours.append(TUNNEL_BED)
@@ -486,8 +497,8 @@ static func add_sleepers(points: PackedVector3Array, colours: PackedColorArray,
 ## The sign of a tunnel or of a bridge on one piece of a way: a line either side of it for as long as
 ## it lasts, splayed outward at each end — what a map has for both, told apart by [param colour].
 ##
-## [param way] is the piece one tile holds and [param along] how far along the WHOLE line each of its
-## points is, in metres; [param spans] where that line is in a tunnel (or on a bridge), as
+## [param piece] is the piece one tile holds, with how far along the WHOLE line each of its points is,
+## in metres; [param spans] where that line is in a tunnel (or on a bridge), as
 ## Vector2(from, to) in the same metres. One running on into the next tile is drawn up to the edge and
 ## has no end here; one shorter than [param shortest_m] is not drawn at all.
 ## [param step] sizes the sign; no stretch of it is drawn longer than [param max_piece].
@@ -496,10 +507,11 @@ static func add_sleepers(points: PackedVector3Array, colours: PackedColorArray,
 ## height of the way: the darker ground of a tunnel. It shows UNDER the way because strips are drawn
 ## before lines (StarMapTileLines), not because it lies lower: sunk under the way it went into the
 ## hillside on whichever side the ground rose, and half of it was missing.
-static func add_span_signs(points: PackedVector3Array, colours: PackedColorArray,  # gdlint: ignore=function-arguments-number
-		way: PackedVector3Array, along: PackedFloat64Array, spans: Array, step: float,
-		max_piece: float, place: Callable, colour: Color, shortest_m: float = 0.0,
+static func add_span_signs(points: PackedVector3Array, colours: PackedColorArray, piece: Piece, spans: Array,
+		step: float, max_piece: float, place: Callable, colour: Color, shortest_m: float = 0.0,
 		beds: Variant = null) -> void:
+	var way := piece.way
+	var along := piece.along
 	if along.size() != way.size() or way.size() < 2:
 		return
 	var first: float = along[0]
