@@ -76,9 +76,13 @@ func test_the_csharp_twin_grows_the_same_hair() -> void:
 	HumanBuilder.prepare()  # makes the C# twin on this (main) thread
 	assert_true(HairGroom.native_instance() != null, "HairGroomNative.cs must load, or this tests nothing (rebuild the C#)")
 	var head: HairHead = HairHead.shared()
-	for id in ["short_crop", "medium_wavy", "afro", "ponytail", "bun", "crest", "quiff", "top_bun", "flyaways", "side_parted"]:
-		var cut := HairCut.preset({"quiff": "short_crop", "top_bun": "bun", "flyaways": "medium_wavy"}.get(id, id)) \
-				if id != "side_parted" else _side_parted(HairCut.Part.LEFT)
+	for id in ["short_crop", "medium_wavy", "afro", "ponytail", "bun", "crest", "quiff", "top_bun", "flyaways", "side_parted",
+			"long_straight", "side_curtain"]:
+		var cut := HairCut.preset({"quiff": "short_crop", "top_bun": "bun", "flyaways": "medium_wavy",
+				"side_curtain": "long_straight"}.get(id, id)) if id != "side_parted" else _side_parted(HairCut.Part.LEFT)
+		if id == "side_curtain":
+			cut.part = HairCut.Part.RIGHT
+			cut.volume = 1.0
 		if id == "quiff":
 			cut.part = HairCut.Part.UP
 			cut.volume = 0.8
@@ -541,14 +545,26 @@ func test_mid_length_hair_falls_beside_the_head() -> void:
 			var made: HumanAssetData = HairGroom.new(head).grow(parted, native)[1]
 			var n: int = made.strand_size
 			var over: int = 0
+			var low: int = 0
+			var ends: int = 0
 			for k in HairStrands.guide_count(made):
+				var tip: Vector3 = made.strand_points[k * n + n - 1] - head.centre
+				ends += 1 if tip.z > 0.04 and absf(tip.x) < 0.06 and tip.y < 0.08 else 0
+				var seen: int = 0
 				for i in n:
 					var at: Vector3 = made.strand_points[k * n + i] - head.centre
 					if at.z > 0.06 and absf(at.x) < 0.045 and at.y > HairGroom.FACE_TOP_FROM_CENTRE and at.y < 0.07:
-						over += 1
-						break
-			gut.p("long hair, parting %d C# %s: %d hairs pass in front of the forehead" % [part, native, over])
-			assert_lt(over, 2, "parting %d: the forehead is bare" % part)
+						seen |= 1
+						if at.y < HairGroom.FACE_TOP_FROM_CENTRE + 0.02:
+							seen |= 2
+				over += seen & 1
+				low += seen >> 1
+			gut.p("long hair, parting %d C# %s: %d hairs pass in front of the forehead, %d low, %d end there" % [part, native, over, low, ends])
+			# A curtain (HairGroom.CURTAIN_LENGTH): a side parting's hair sweeps across the forehead's top to the far
+			# temple, none hangs down its middle nor ends there; a centre parting's leaves the middle bare.
+			assert_lt(over, 2 if part == HairCut.Part.CENTRE else 40, "parting %d: the forehead is bare" % part)
+			assert_lt(low, 5, "parting %d: no hair hangs down to the brows" % part)
+			assert_lt(ends, 8, "parting %d: no tuft ends over the forehead" % part)
 	# No step at a length: a cut a little longer is combed nearly as far.
 	var shorter := HairCut.new()
 	var longer := HairCut.new()
@@ -716,3 +732,129 @@ func test_hair_combed_over_a_side_parting_never_crosses_the_face() -> void:
 					if a.x * b.x < 0.0 and absf(a.x - b.x) > HairGroom.FACE_HALF_WIDTH and maxf(a.z, b.z) > 0.04:
 						across += 1
 			assert_eq(across, 0, "part %d, %s: no hair segment goes from one cheek to the other" % [part, "C#" if native else "GDScript"])
+
+
+## How many of [param made]'s guides pass in front of the forehead's corners: 5 to 7 cm from the middle, up to
+## 3 cm over the brows (looked for every quarter of a segment).
+func _over_the_corners(made: HumanAssetData, head: HairHead) -> int:
+	var n: int = made.strand_size
+	var count: int = 0
+	for k in HairStrands.guide_count(made):
+		var passes := false
+		for i in range(1, n):
+			for part in 4:
+				var at: Vector3 = made.strand_points[k * n + i - 1].lerp(made.strand_points[k * n + i], part / 4.0) - head.centre
+				passes = passes or (at.z > 0.0 and absf(at.x) > 0.05 and absf(at.x) < 0.07
+						and at.y > HairGroom.FACE_TOP_FROM_CENTRE and at.y < HairGroom.FACE_TOP_FROM_CENTRE + 0.03)
+		count += 1 if passes else 0
+	return count
+
+
+func test_long_parted_hair_falls_from_its_parting_over_the_foreheads_corners() -> void:
+	# Combed back off the whole forehead as short hair is, long hair with a parting bared a rectangle as wide as
+	# the face: on ten photos of women wearing one (2026-12-13) the hair covers the forehead's corners, bare 0.21 of
+	# half a face's height at 5.2 cm from the middle where our renders showed 0.45.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for part: int in [HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT]:
+		var cut := HairCut.preset("long_straight")
+		cut.part = part
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var across: int = 0
+			for k in HairStrands.guide_count(made):
+				for i in range(1, n):
+					var at: Vector3 = made.strand_points[k * n + i] - head.centre
+					var half: float = HairGroom.FACE_HALF_WIDTH - HairGroom.CURTAIN_COVER
+					if at.z > 0.04 and at.y < HairGroom.FACE_TOP_FROM_CENTRE and at.y > -0.1 and absf(at.x) < half - 0.002:
+						across += 1
+						break
+			var corners: int = _over_the_corners(made, head)
+			gut.p("parting %d C# %s: %d guides of %d over the forehead's corners, %d in front of the face"
+					% [part, native, corners, HairStrands.guide_count(made), across])
+			assert_gt(corners, 40, "parting %d: the hair falls over the forehead's corners" % part)
+			assert_eq(across, 0, "parting %d: no hair hangs in front of the face" % part)
+	# Not what is combed back, short, or worn with a fringe (which falls over the forehead its own way).
+	var back := HairCut.preset("long_straight")
+	back.part = HairCut.Part.BACK
+	var bare: int = _over_the_corners(HairGroom.new(head).grow(back, true)[1], head)
+	gut.p("combed back: %d guides over the forehead's corners" % bare)
+	assert_lt(bare, 10, "combed back: the corners are bare")
+	assert_eq(float(HairGroom.style_of(back)["curtain"]), 0.0, "combed back: no curtain")
+	var short := HairCut.preset("short_crop")
+	short.part = HairCut.Part.LEFT
+	assert_eq(float(HairGroom.style_of(short)["curtain"]), 0.0, "short hair does not reach from the parting to the temple")
+	assert_eq(float(HairGroom.style_of(HairCut.preset("long_fringe"))["curtain"]), 0.0, "a fringe: no curtain")
+	var tied := HairCut.preset("long_straight")
+	tied.tie = HairCut.Tie.PONYTAIL
+	assert_eq(float(HairGroom.style_of(tied)["curtain"]), 0.0, "tied back: no curtain")
+
+
+## How far over the skull's centre [param cut]'s hair stands at most (m), and the widest it is from the head's
+## axis at the ears' height (m).
+func _top_and_width(cut: HairCut, head: HairHead) -> Vector2:
+	var made: HumanAssetData = HairGroom.new(head).grow(cut, true)[1]
+	var top: float = 0.0
+	var wide: float = 0.0
+	for p: Vector3 in made.strand_points:
+		var at: Vector3 = p - head.centre
+		top = maxf(top, at.y)
+		if absf(at.y) < 0.02 and absf(at.z) < 0.03:
+			wide = maxf(wide, absf(at.x))
+	return Vector2(top, wide)
+
+
+func test_long_hair_stands_off_the_top_of_the_head() -> void:
+	# Laid as close on top as on the sides, a head of long hair was the skull's own height: 1.08 of half a face's
+	# height over the brows where 30 FFHQ women's loose hair stands 1.16 (2026-12-13), and its volume moved it 4 mm.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var skull: float = 0.0
+	for p: Vector3 in head.scalp_position:
+		skull = maxf(skull, p.y - head.centre.y)
+	var flat := HairCut.preset("long_straight")
+	flat.volume = 0.0
+	var full := HairCut.preset("long_straight")
+	full.volume = 1.0
+	var low: Vector2 = _top_and_width(flat, head)
+	var high: Vector2 = _top_and_width(full, head)
+	gut.p("skull %.3f m over its centre; hair %.3f at no volume, %.3f at the most; at the ears %.3f and %.3f from the axis"
+			% [skull, low.x, high.x, low.y, high.y])
+	assert_gt(low.x - skull, 0.003, "long hair stands off the top of the head, even flat")
+	assert_gt(high.x - low.x, 0.012, "and by its volume")
+	assert_lt(high.x - skull, 0.045, "not a helmet")
+	assert_lt(high.y - low.y, high.x - low.x, "its volume lifts the top more than it widens the sides")
+	var short := HairCut.preset("short_crop")
+	assert_lt(float(HairGroom.style_of(short)["top_volume"]), 0.001, "short hair stands by itself")
+
+
+
+func test_long_hair_without_a_parting_lies_on_the_head() -> void:
+	# Combed away from the whorl, a long hair went on level past the skull's side, up to 6 cm off the head before
+	# it fell: arches of stiff hairs standing over the top (2026-12-14; one hair in twenty over 4 cm off it).
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var cut := HairCut.new()
+	cut.set_top_length(0.45)
+	cut.sides = 0.5
+	cut.volume = 0.7
+	cut.curl = 0.2
+	cut.part = HairCut.Part.CROWN
+	for native: bool in [true, false]:
+		var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+		var n: int = made.strand_size
+		var count: int = HairStrands.guide_count(made)
+		var standing: int = 0
+		for k in count:
+			for i in n:
+				var p: Vector3 = made.strand_points[k * n + i]
+				if p.y < head.centre.y + 0.06:
+					continue
+				var s: Array = head.surface(p)
+				if (s[1] as Vector3).y > 0.5 and float(s[0]) > 0.04:
+					standing += 1
+					break
+		gut.p("C# %s: %d of %d hairs over 4 cm off the top of the head" % [native, standing, count])
+		assert_gt(count, 500, "hairs to measure")
+		assert_lt(standing * 100, count * 3 / 2, "long hair lies on the head, not in arches over it")

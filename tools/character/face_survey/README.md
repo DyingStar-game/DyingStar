@@ -263,6 +263,10 @@ statistics came from a Python measure of the hair's outline; the library the rea
 them, and held no short cut with a receding hairline -- so `hair_library_looks.tscn --short=200` adds short cuts
 drawn evenly rather than from `random()` (pack them with the others' measures: `pack_hair_library.py`), and
 `PhotoHair.match_cut(views, hidden_short)` takes what a man's front photo hides behind the head to be short.
+Long hair had the same hole (2026-12-13): it lay flat on the skull, the tallest renders were the un-parted ones
+combed back, every photo of full hair matched those, and the statistics held next to no centre parting -- so
+`--long=240` adds long cuts worn loose, drawn evenly too (four in six parted), and long parted hair falls over the
+forehead's corners (`hair_groom.gd`'s curtain). The library is 840 cuts: 400 of `random()`, 200 short, 240 long.
 After `hair_stats.py`: set `CharacterAppearance.FRINGE_CHANCE` again (`test_random_heads_wear_a_fringe_or_none`:
 14 % of random men and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
 `test_character_appearance.gd` -- its hair alone may change (a new field or family must not move the look's own

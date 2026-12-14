@@ -343,6 +343,9 @@ func test_random_garments_suit_the_body() -> void:
 # Then: a fringe or none (FRINGE_CHANCE) -- his is a short one, where the statistics' mean gave everyone a fringe.
 # Then (2026-12-13): the hair statistics learnt again through the game's own photo reader (hair_stats.py): his cut
 # alone changes, as every random head's does -- the face and all else are the same bytes.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBdmE-KIYAdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
+# Then (2026-12-14): learnt once more, through the library of 840 cuts whose long parted hair falls over the
+# forehead's corners (hair_groom.gd's curtain): again his cut alone.
+# Then: and again, hair without a parting lying along the head (the cuts' renders are slimmer): his cut alone.
+const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBTUVmLX8pdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
 		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
 		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"
