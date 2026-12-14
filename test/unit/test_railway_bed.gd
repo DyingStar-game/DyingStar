@@ -68,7 +68,7 @@ func _bed(f: Callable, want_visual := true, outward := true) -> Dictionary:
 	var prof := GradeProfile.compute(road, _sampler(f), false)
 	assert_true(prof["ok"])
 	return GradeBed.build_piece(road["centerline"], road["_cum_lengths"], prof, [],
-			MPD, RADIUS, _sampler(f), 10.0, _origin, want_visual, outward)
+			RoadRibbon.Target.new(MPD, RADIUS, _origin, want_visual, outward), _sampler(f), 10.0)
 
 
 func test_top_sits_on_the_profile_and_skirts_reach_under_the_ground() -> void:
@@ -131,11 +131,11 @@ func test_bed_is_deterministic() -> void:
 func test_bed_stops_at_a_viaduct_exclusion() -> void:
 	var road := _road(1000.0)
 	var prof := GradeProfile.compute(road, _sampler(_flat), false)
+	var target := RoadRibbon.Target.new(MPD, RADIUS, _origin, false, true)
 	var whole := GradeBed.build_piece(road["centerline"], road["_cum_lengths"], prof, [],
-			MPD, RADIUS, _sampler(_flat), 10.0, _origin, false, true)
+			target, _sampler(_flat), 10.0)
 	var cut := GradeBed.build_piece(road["centerline"], road["_cum_lengths"], prof,
-			[Vector2(400.0, 600.0)], MPD, RADIUS, _sampler(_flat), 10.0, _origin,
-			false, true)
+			[Vector2(400.0, 600.0)], target, _sampler(_flat), 10.0)
 	assert_lt((cut["faces"] as PackedVector3Array).size(),
 			(whole["faces"] as PackedVector3Array).size())
 	for v in (cut["faces"] as PackedVector3Array):

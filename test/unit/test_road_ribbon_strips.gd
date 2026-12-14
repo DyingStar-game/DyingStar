@@ -42,9 +42,8 @@ func _r(v: Vector3) -> float:
 func _strip(strip: Vector2, want_visual := true, uv_mode := RoadRibbon.UvMode.FLOW,
 		tint := Callable(), height := Callable()) -> Dictionary:
 	var p := _piece(500.0)
-	return RoadRibbon.emit_strip(p[0], p[1], strip, MPD, RADIUS, PITCH_DEG,
-			height if height.is_valid() else _flat, _origin, want_visual, true,
-			uv_mode, 8.0, tint)
+	return RoadRibbon.emit_strip(p[0], p[1], strip, RoadRibbon.Target.new(MPD, RADIUS, _origin, want_visual, true),
+			PITCH_DEG, height if height.is_valid() else _flat, uv_mode, 8.0, tint)
 
 
 func test_slab_top_and_flank_bottom_altitudes() -> void:
@@ -167,14 +166,14 @@ func test_slab_follows_the_ground() -> void:
 
 func test_legacy_piece_without_cum_starts_at_zero() -> void:
 	var p := _piece(500.0, false)
-	var slab := RoadRibbon.emit_strip(p[0], p[1], Vector2(-3.0, 3.0), MPD, RADIUS,
-			PITCH_DEG, _flat, _origin, true, true)
+	var slab := RoadRibbon.emit_strip(p[0], p[1], Vector2(-3.0, 3.0),
+			RoadRibbon.Target.new(MPD, RADIUS, _origin, true, true), PITCH_DEG, _flat)
 	assert_almost_eq((slab["uvs"] as PackedVector2Array)[0].x, 0.0, 1e-6)
 	assert_gt((slab["verts"] as PackedVector3Array).size(), 0)
 
 
 func test_degenerate_input_is_empty() -> void:
 	var slab := RoadRibbon.emit_strip(PackedVector2Array([Vector2(1, 1)]),
-			PackedFloat64Array(), Vector2(-1, 1), MPD, RADIUS, PITCH_DEG, _flat,
-			Vector3.ZERO, true, true)
+			PackedFloat64Array(), Vector2(-1, 1), RoadRibbon.Target.new(MPD, RADIUS, Vector3.ZERO, true, true),
+			PITCH_DEG, _flat)
 	assert_eq((slab["faces"] as PackedVector3Array).size(), 0)

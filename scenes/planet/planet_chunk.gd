@@ -2644,7 +2644,8 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 	# Material selection: highways/roads → fixed asphalt; paths/trails →
 	# biome-adaptive (e.g. path_grass in meadow, path_dirt in forest).
 	if has_road_overlap and _road_overlay_wanted:
-		var _rd_m_per_deg := data.radius * PI / 180.0
+		# Every slab and bed of the mesh: local to the chunk centre, visual too, wound outward.
+		var _rd_target := RoadRibbon.Target.new(data.radius * PI / 180.0, data.radius, cc_f32, true, true)
 		var _rd_cbb: Array[Vector2]
 		if hp_mode:
 			_rd_cbb = _cbb  # Reuse HEALPix bbox computed earlier.
@@ -2739,12 +2740,10 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 				for _rd_strip in _rd_layout["strips"]:
 					_road_group_append_slab(road_groups, grp, _rd_surf, _rd_tile_m,
 							RoadRibbon.emit_strip(
-									_rd_piece[0], _rd_piece[1], _rd_strip, _rd_m_per_deg,
-									data.radius, _max_seg_deg,
+									_rd_piece[0], _rd_piece[1], _rd_strip, _rd_target, _max_seg_deg,
 									PlanetChunk.sunk(_rd_village_at, _rd_zone) if bool(_rd_zone.get("village", false))
-											else _rd_height_at, cc_f32,
-									true, true, _rd_surf["uv_mode"], _rd_tile_m,
-									_rd_surf["tint"]))
+											else _rd_height_at,
+									_rd_surf["uv_mode"], _rd_tile_m, _rd_surf["tint"]))
 
 		# --- profiled bed: level top on the profile, skirts to the ground -----
 		# Railways (ballast) and graded roads (asphalt, or melted corundum on
@@ -2780,8 +2779,7 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 						_rw_surf["tinted"])
 				var _rw_bed := GradeBed.build_piece(_rw_cl, _rw_cum,
 					_rw_prof, data.get_grade_exclusions_for_feature(_rw_fid),
-					_rd_m_per_deg, data.radius, _rw_sampler, _rw_step_m, cc_f32,
-					true, true, _rw_surf["uv_mode"], _rw_surf["tint"])
+					_rd_target, _rw_sampler, _rw_step_m, _rw_surf["uv_mode"], _rw_surf["tint"])
 				_road_group_append_slab(road_groups, _rw_grp, _rw_surf,
 						RoadTerrain.get_tile_size(_rw_rt), _rw_bed)
 				var _rw_median: Dictionary = _rw_bed["median"]
@@ -2829,15 +2827,14 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 				var _lv_prof := data.get_grade_profile(int(_lv_zone.get("feature_id", -1)), hp_nside)
 				if not _lv_prof.is_empty():
 					_road_group_append_slab(road_groups, _lv_grp, _lv_surf, LavaSettings.TILE_M,
-							GradeBed.build_piece(_lv_cl, _lv_cum, _lv_prof, [], _rd_m_per_deg,
-									data.radius, _lv_sampler, _lv_step_m, cc_f32, true, true,
-									RoadRibbon.UvMode.FLOW, _lv_tint))
+							GradeBed.build_piece(_lv_cl, _lv_cum, _lv_prof, [], _rd_target,
+									_lv_sampler, _lv_step_m, RoadRibbon.UvMode.FLOW, _lv_tint))
 				else:
 					var _lv_hw := float(_lv_zone.get("half_width_m", 10.0))
 					_road_group_append_slab(road_groups, _lv_grp, _lv_surf, LavaSettings.TILE_M,
 							RoadRibbon.emit_strip(_lv_cl, _lv_cum, Vector2(-_lv_hw, _lv_hw),
-									_rd_m_per_deg, data.radius, _max_seg_deg, _rd_height_at, cc_f32,
-									true, true, RoadRibbon.UvMode.FLOW, LavaSettings.TILE_M, _lv_tint))
+									_rd_target, _max_seg_deg, _rd_height_at,
+									RoadRibbon.UvMode.FLOW, LavaSettings.TILE_M, _lv_tint))
 
 		# Offset flow-aligned UVs per group so values stay near zero
 		# (prevents GPU float32 precision artifacts on large planets). Both
@@ -3902,7 +3899,9 @@ static func generate_collision_shape(
 			_rw_outward = _rw_n.dot(HEALPix.pix2vec_nest(hp_nside, hp_ipix)) > 0.0
 		var _rw_step_m := HEALPix.pixel_side_length(hp_nside, data.radius) \
 				/ float(res) * 0.5
-		var _rw_mpd := data.radius * PI / 180.0
+		# The collision's slabs and beds: faces only, local to its origin, wound like its grid.
+		var _col_target := RoadRibbon.Target.new(data.radius * PI / 180.0, data.radius, col_origin, false,
+				_rw_outward)
 		# The canonical tile on an export-tile border, as the mesh's samplers.
 		# Crack carved for the refinement patch only (CrackCarve.AUTO, see
 		# generate_mesh); the bed's skirts and the road slabs read the plateau
@@ -3942,8 +3941,7 @@ static func generate_collision_shape(
 			var _rw_cum: PackedFloat64Array = _rw_zone.get("_cum_lengths", PackedFloat64Array())
 			var _rw_bed := GradeBed.build_piece(_rw_cl, _rw_cum, _rw_pair[1],
 				data.get_grade_exclusions_for_feature(int(_rw_zone.get("feature_id", -1))),
-				_rw_mpd, data.radius, _rw_sampler, _rw_step_m, col_origin,
-				false, _rw_outward)
+				_col_target, _rw_sampler, _rw_step_m)
 			faces.append_array(_rw_bed["faces"])
 			if not _col_rw_ctx.is_empty():
 				var _rw_tun := GradeTunnel.build_piece(_rw_cl, _rw_cum, _rw_pair[1],
@@ -3973,11 +3971,9 @@ static func generate_collision_shape(
 				for _rd_piece in _rd_pieces:
 					for _rd_strip in _rd_layout["strips"]:
 						faces.append_array(RoadRibbon.emit_strip(
-								_rd_piece[0], _rd_piece[1], _rd_strip, _rw_mpd,
-								data.radius, _rd_pitch,
+								_rd_piece[0], _rd_piece[1], _rd_strip, _col_target, _rd_pitch,
 								PlanetChunk.sunk(_rd_village_col, _rd_zone) if bool(_rd_zone.get("village", false))
-										else _rw_sampler, col_origin,
-								false, _rw_outward)["faces"])
+										else _rw_sampler)["faces"])
 
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.

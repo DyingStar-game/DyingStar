@@ -4,7 +4,7 @@ class_name RoadRibbon
 ## the centerline as a top face RoadTerrain.SURFACE_THICKNESS_M above the
 ## ground with two flanks buried RoadTerrain.RIBBON_BURY_M below it.
 ##
-## Shared by the chunk's visual mesh (generate_mesh) and its collision shape
+## Shared by the chunk's visual mesh (generate_mesh_healpix) and its collision shape
 ## (generate_collision_shape): both call [method emit_strip] with the same
 ## stations, the same height sampler and the same lateral interval, so the
 ## slab the player sees is the slab the server collides with — the contract
@@ -24,6 +24,29 @@ enum UvMode {
 	## 0..n_lanes and the tile's dashed edge lines land on every lane edge.
 	LANE = 1,
 }
+
+
+## Where a chunk's road slabs and beds go, the same for all its pieces (emit_strip, GradeBed.build_piece).
+class Target extends RefCounted:
+	## Metres per degree of lon/lat on the body.
+	var m_per_deg: float
+	## The body's radius, the heights being above it.
+	var radius: float
+	## Every position is emitted local to it, snapped to float32 (the chunk centre for the mesh, the
+	## collision origin for the shape).
+	var origin: Vector3
+	## False builds only the collision faces.
+	var want_visual: bool
+	## Collision winding, see GradeBed.build_piece.
+	var outward: bool
+
+	func _init(p_m_per_deg: float, p_radius: float, p_origin: Vector3, p_want_visual: bool,
+			p_outward: bool) -> void:
+		m_per_deg = p_m_per_deg
+		radius = p_radius
+		origin = p_origin
+		want_visual = p_want_visual
+		outward = p_outward
 
 
 ## Top-face UV at [param along_m] metres from the road's start and
@@ -73,13 +96,11 @@ static func flank_uv(mode: int, along_m: float, drop_m: float, tile_m: float) ->
 ## legacy zone without `cum` accumulates from the piece's start instead.
 ## [param strip]: (lo, hi) lateral offsets in metres, RoadTerrain.lane_layout
 ## convention — positive is the `+perp` side.
+## [param target]: the body's scale, the origin the positions are local to, and
+## what to build (Target).
 ## [param max_seg_deg]: station pitch, in degrees along the centerline.
 ## [param height_at]: func(dir: Vector3) -> float, terrain altitude above
-## [param radius] — the SAME sampler on the visual and the collision side.
-## [param origin]: every position is emitted local to it, snapped to float32
-## (the chunk centre for the mesh, the collision origin for the shape).
-## [param want_visual]: false builds only the collision faces.
-## [param outward]: collision winding, see GradeBed.build_piece.
+## the radius — the SAME sampler on the visual and the collision side.
 ## [param tint]: func(dir: Vector3, surface_height: float) -> Color baked into the vertex colour, or
 ## an invalid Callable for WHITE.
 ##
@@ -89,11 +110,14 @@ static func flank_uv(mode: int, along_m: float, drop_m: float, tile_m: float) ->
 ## `side_indices` the flanks' (same vertex arrays; the engraved surface is
 ## for the top only, so a caller can give the flanks another material), and
 ## 3 collision quads per station pair (top, hi flank, lo flank).
-static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array,  # gdlint: ignore=function-arguments-number
-		strip: Vector2, m_per_deg: float, radius: float, max_seg_deg: float,
-		height_at: Callable, origin: Vector3, want_visual: bool, outward: bool,
-		uv_mode: int = UvMode.FLOW, tile_m: float = 8.0,
+static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: Vector2, target: Target,
+		max_seg_deg: float, height_at: Callable, uv_mode: int = UvMode.FLOW, tile_m: float = 8.0,
 		tint: Callable = Callable()) -> Dictionary:
+	var m_per_deg := target.m_per_deg
+	var radius := target.radius
+	var origin := target.origin
+	var want_visual := target.want_visual
+	var outward := target.outward
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()
