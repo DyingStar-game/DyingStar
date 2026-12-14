@@ -711,6 +711,120 @@ func test_the_cut_is_a_whole_one_the_most_like_its_neighbours() -> void:
 	PhotoHair._library = kept
 
 
+## A head of hair as FaceDetectNative.HairFlow reads it, 200 px to half a face's height and 401 columns centred on
+## x = 1000: per column the strands' lean and how far they lie across, by [param strands] (half face heights from the
+## middle -> Vector2(lean, across)), [param rows] hair pixels each, all of them coherent.
+func _flow(strands: Callable, rows: float = 60.0) -> Dictionary:
+	var count := PackedFloat32Array()
+	var weight := PackedFloat32Array()
+	var across := PackedFloat32Array()
+	var lean := PackedFloat32Array()
+	for i in 401:
+		var pair: Vector2 = strands.call((i - 200) / 200.0)
+		count.append(rows)
+		weight.append(rows)
+		lean.append(rows * pair.x)
+		across.append(rows * pair.y)
+	return {"coherence": 0.7, "count": count, "weight": weight, "across": across, "lean": lean}
+
+
+# Was (2026-12-14): the parting was that of the render whose outline measured the nearest, and the outline does not
+# show it -- of 85 women wearing one on the photos noted, 22 came out with it on the right side of the head.
+func test_the_strands_above_the_forehead_tell_the_parting() -> void:
+	var read := func(strands: Callable, rows: float = 60.0) -> Vector2:
+		return PhotoHair.parting(_flow(strands, rows), 800, 200.0, 1000.0)
+	# Hair falls away from its parting: slanting like a slash on its left, like a backslash on its right.
+	var falls := func(at: float) -> Callable:
+		return func(x: float) -> Vector2: return Vector2(-0.7 if x < at else 0.7, 0.5)
+	var middle: Vector2 = read.call(falls.call(0.0))
+	assert_eq(middle.x, 1.0, "strands leaning away from each other: a parting")
+	assert_almost_eq(middle.y, 0.0, 0.02, "where they change sides")
+	assert_almost_eq((read.call(falls.call(-0.4)) as Vector2).y, -0.4, 0.02, "on the image's left")
+	assert_almost_eq((read.call(falls.call(0.3)) as Vector2).y, 0.3, 0.02, "or on its right")
+	# Near its parting hair rises from the roots before it falls, and leans the wrong way: the scalp's line, upright
+	# between strands lying across, places it.
+	var lifted := func(x: float) -> Vector2:
+		if absf(x - 0.1) < 0.02:
+			return Vector2(0.0, -0.6)  # the line
+		var away: float = -1.0 if x < 0.1 else 1.0
+		return Vector2(-0.5 * away if absf(x - 0.1) < 0.12 else 0.8 * away, 0.9)
+	assert_almost_eq((read.call(lifted) as Vector2).y, 0.1, 0.02, "the scalp's line, not where the lean turns beside it")
+	assert_eq((read.call(lifted) as Vector2).x, 1.0)
+	# Hair combed back stands upright above the forehead, curls lean every way: no parting.
+	assert_eq((read.call(func(x: float) -> Vector2: return Vector2(0.2 * signf(x), -0.8)) as Vector2).x, 0.0, "combed back")
+	assert_eq((read.call(func(x: float) -> Vector2: return Vector2(0.6 * sin(40.0 * x), 0.0)) as Vector2).x, 0.0, "curls")
+	assert_eq((read.call(func(_x: float) -> Vector2: return Vector2(0.8, 0.3)) as Vector2).x, 0.0,
+			"strands all leaning one way: none to be seen")
+	# Too little hair to tell (the frame cuts the head at the forehead), or none coherent.
+	assert_eq((read.call(falls.call(0.0), 5.0) as Vector2).x, -1.0, "a strip of hair is not read")
+	var tangled: Dictionary = _flow(falls.call(0.0))
+	for i in 401:
+		tangled["weight"][i] *= 0.2
+		tangled["lean"][i] *= 0.2
+		tangled["across"][i] *= 0.2
+	assert_eq(PhotoHair.parting(tangled, 800, 200.0, 1000.0).x, -1.0, "nor are tangled strands")
+	# The front photo's reading names the cut's parting: the head's own left is the image's right.
+	var view := func(parted: float, where: float, turn: float = 0.0) -> Dictionary:
+		return {"turn": turn, "parted": parted, "parting": where}
+	assert_eq(PhotoHair.part_read([view.call(1.0, 0.05)] as Array[Dictionary]), HairCut.Part.CENTRE)
+	assert_eq(PhotoHair.part_read([view.call(1.0, 0.3)] as Array[Dictionary]), HairCut.Part.LEFT, "on the image's right")
+	assert_eq(PhotoHair.part_read([view.call(1.0, -0.3)] as Array[Dictionary]), HairCut.Part.RIGHT)
+	assert_eq(PhotoHair.part_read([view.call(0.0, 0.3)] as Array[Dictionary]), PhotoHair.NO_PARTING)
+	assert_eq(PhotoHair.part_read([view.call(-1.0, 0.3)] as Array[Dictionary]), PhotoHair.PARTING_UNREAD)
+	assert_eq(PhotoHair.part_read([{"turn": 0.0}] as Array[Dictionary]), PhotoHair.PARTING_UNREAD, "a measure from before the reading")
+	assert_eq(PhotoHair.part_read([view.call(1.0, 0.3, 0.6)] as Array[Dictionary]), PhotoHair.PARTING_UNREAD,
+			"a turned head's strands are not read")
+	assert_eq(PhotoHair.part_read([view.call(-1.0, 0.0), view.call(1.0, 0.3, 0.6), view.call(1.0, -0.3, 0.1)] as Array[Dictionary]),
+			HairCut.Part.RIGHT, "the first photo from the front that tells")
+
+
+func test_the_cut_wears_the_parting_read() -> void:
+	var kept: Dictionary = PhotoHair._library
+	var seen: Dictionary = {"turn": 0.0, "amount": 3.0, "crown": 1.0, "forehead": 0.6, "fringe": 0.4, "temples": -0.5,
+			"below_chin": 0.5, "width": 2.5}
+	var entry := func(part: int, amount: float, length: float = 0.7) -> Dictionary:
+		var cut := HairCut.new()
+		cut.length = length
+		cut.part = part
+		var view: Dictionary = seen.duplicate()
+		view["amount"] = amount
+		return {"cut": cut.to_bytes().hex_encode(), "views": {"0": view}}
+	var spread: Dictionary = {}
+	for key: String in PhotoHair.FEATURES:
+		spread[key] = 1.0
+	# Five renders combed back, the nearest; one parted in the middle and one on the left, a little further.
+	var cuts: Array = []
+	for k in 5:
+		cuts.append(entry.call(HairCut.Part.BACK, 3.0 + 0.02 * k))
+	cuts.append(entry.call(HairCut.Part.CENTRE, 3.3))
+	cuts.append(entry.call(HairCut.Part.LEFT, 3.3))
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": cuts}
+	var with := func(parted: float, where: float) -> Array[Dictionary]:
+		var view: Dictionary = seen.duplicate()
+		view["parted"] = parted
+		view["parting"] = where
+		return [view] as Array[Dictionary]
+	assert_eq(PhotoHair.match_cut([seen] as Array[Dictionary]).part, HairCut.Part.BACK, "no parting read: the nearest renders'")
+	assert_eq(PhotoHair.match_cut(with.call(-1.0, 0.0)).part, HairCut.Part.BACK, "nor one that could not be")
+	assert_eq(PhotoHair.match_cut(with.call(1.0, 0.0)).part, HairCut.Part.CENTRE, "a parting in the middle read: the cut wears it")
+	assert_eq(PhotoHair.match_cut(with.call(1.0, 0.3)).part, HairCut.Part.LEFT)
+	assert_eq(PhotoHair.match_cut(with.call(1.0, -0.3)).part, HairCut.Part.RIGHT, "even where no render does")
+	# The renders measured with the parting read come first: of two cuts as near, the parted one's length is taken.
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [entry.call(HairCut.Part.BACK, 3.0, 0.9),
+			entry.call(HairCut.Part.CENTRE, 3.05, 0.5)]}
+	assert_almost_eq(PhotoHair.match_cut([seen] as Array[Dictionary]).length, 0.9, 0.01)
+	assert_almost_eq(PhotoHair.match_cut(with.call(1.0, 0.0)).length, 0.5, 0.01, "the render that wears the parting read")
+	# Strands that show no parting: the parted renders are left out.
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [entry.call(HairCut.Part.CENTRE, 3.0),
+			entry.call(HairCut.Part.LEFT, 3.0), entry.call(HairCut.Part.CROWN, 3.4)]}
+	assert_eq(PhotoHair.match_cut([seen] as Array[Dictionary]).part, HairCut.Part.CENTRE)
+	assert_eq(PhotoHair.match_cut(with.call(0.0, 0.0)).part, HairCut.Part.CROWN, "hair combed back is not given a parting")
+	# Short hair shows no parting, whatever was read.
+	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [entry.call(HairCut.Part.CROWN, 3.0, 0.2)]}
+	assert_eq(PhotoHair.match_cut(with.call(1.0, 0.3)).part, HairCut.Part.CROWN, "a crop stays combed from its whorl")
+	PhotoHair._library = kept
+
+
 # Was: the texture was one of the measures matched against our renders', whose strands read more ordered than hair --
 # 10 % of the Europeans' hair came out straight, a third of the East Asians' curly.
 func test_the_hairs_texture_tells_its_curl() -> void:

@@ -8,8 +8,9 @@ extends RefCounted
 ## (those CharacterAppearance.random() draws), measured the same way from the front and turned 45 degrees each way
 ## (hair_library.json, tools/character/face_survey/pack_hair_library.py): the cut is one of the nearest renders',
 ## whole -- its length, sides, volume and fringe go together, where their means made a cut nobody wears. The shape
-## chooses the cut; the hair's texture then tells its curl (curl_for). The side photos tell what the front hides:
-## the length and the volume at the back, a bun or a ponytail.
+## chooses the cut; the hair's texture then tells its curl (curl_for), and the way the strands run above the forehead
+## its parting (parting(), part_read()), which the hair's outline does not show. The side photos tell what the front
+## hides: the length and the volume at the back, a bun or a ponytail.
 
 const LIBRARY_PATH: String = "res://assets/_universe/characters/human/hair_library.json"
 const CLASS_HAIR: int = 1
@@ -70,13 +71,57 @@ const TEXTURE_MIN_LUMINANCE: float = 0.01
 ## as curly.
 const TEXTURE_MIN_UNIT: float = 100.0
 const TEXTURE_MIN_SHARPNESS: float = 0.2
+## What part_read() tells besides a HairCut.Part: strands that show no parting, and strands that could not be read.
+const NO_PARTING: int = -2
+const PARTING_UNREAD: int = -1
+## The parting is read from the strands (FaceDetectNative.HairFlow) this far each side of the brows' middle and
+## from this far above the brows upwards (half face heights), the hair's outline eroded by PARTING_ERODE: the top
+## of the head, without the hair hanging beside the face.
+const PARTING_REACH: float = 1.0
+const PARTING_ABOVE: float = 0.35
+const PARTING_ERODE: float = 0.03
+## The smallest face (half its height, px) a parting is read on. Under TEXTURE_MIN_UNIT, or on a photo softer than
+## TEXTURE_MIN_SHARPNESS (FaceFromPhoto), strands that show no parting tell nothing, though: on the same 152 photos
+## shrunk to 80 px, as many partings are placed right (67 of 85 for 71; 64 of 81 once blurred to a sharpness of 0.1
+## to 0.2) but the curls and the hair combed back of 67 heads without one read as parted for 36, where 19 did full
+## size.
+const PARTING_MIN_UNIT: float = 40.0
+## Too little hair there (half face heights squared: a frame cut at the forehead, a shaven head), or strands too
+## tangled (their mean coherence: curls, coils, a blurred photo), and no parting is read.
+const PARTING_MIN_HAIR: float = 0.3
+const PARTING_MIN_COHERENCE: float = 0.3
+## How much of the strands' lean a parting must explain -- they slant one way on its left, the other on its right:
+## 1 when all do -- for the hair to be parted. Hair combed back or up stands upright there, and leans little. On
+## 152 photos of women noted by eye (2026-12-14), 80 of the 85 partings pass and 21 of the 67 heads without one.
+const PARTING_MIN_SPLIT: float = 0.5
+## Strands all leaning one way to this far from the middle show no parting (a fringe swept across still does, from
+## where it starts).
+const PARTING_EDGE: float = 0.95
+## A parting nearer the middle than this is one in the middle (the game's side parting lies 0.3 from it).
+const PARTING_CENTRE: float = 0.15
+## The scalp's line, which places a parting better than the strands' lean (near it hair rises from its roots before
+## it falls, and leans the wrong way): strands standing upright over PARTING_LINE_WIDTH each side of a column,
+## between two flanks (from, to) where they lie across (their "across" PARTING_FLANK_ACROSS at least), by
+## PARTING_LINE_DROP at least under the lower flank; looked for this far from the middle.
+const PARTING_LINE_SPAN: float = 0.6
+const PARTING_LINE_WIDTH: float = 0.015
+const PARTING_LINE_FLANK := Vector2(0.05, 0.2)
+const PARTING_FLANK_ACROSS: float = 0.5
+const PARTING_LINE_DROP: float = 0.35
+## The hair each flank must hold (half face heights squared).
+const PARTING_FLANK_HAIR: float = 0.01
+## What a render whose parting is not the photo's is set back by in match_cut (the mean squared gap of its measures,
+## about what separates the nearest renders): a cut measured with the parting read is preferred to one that is
+## given it afterwards.
+const PARTING_PENALTY: float = 0.1
 
 static var _library: Dictionary = {}
 
 
 ## A photo's hair measures ([param image], FaceDetectNative.Detect's [param detection] with its mask, the
 ## [param detector] for the hair's texture): { "turn", "amount", "crown", "forehead", "fringe", "fringe_side",
-## "temples", "below_chin", "cropped", "width", "coherence" (-1 unknown) }, {} without a face.
+## "temples", "below_chin", "cropped", "width", "coherence" (-1 unknown), "parted" and "parting" (parting()) },
+## {} without a face.
 static func measure(image: Image, detection: Dictionary, detector: Object = null) -> Dictionary:
 	if not detection.get("found", false) or detection.get("mask", null) == null:
 		return {}
@@ -144,9 +189,106 @@ static func measure(image: Image, detection: Dictionary, detector: Object = null
 				last = maxi(last, x)
 	out["width"] = (last - first) / unit if last >= 0 else 0.0
 	out["coherence"] = -1.0
-	if detector != null and unit >= TEXTURE_MIN_UNIT:
-		out["coherence"] = float(detector.call("HairCoherence", image, mask, CLASS_HAIR, maxf(1.0, 0.04 * unit), maxi(1, int(0.08 * unit))))
+	out["parted"] = -1.0
+	out["parting"] = 0.0
+	if detector != null and unit >= PARTING_MIN_UNIT:
+		var from: int = int(mid_x - PARTING_REACH * unit)
+		var flow: Dictionary = detector.call("HairFlow", image, mask, CLASS_HAIR, maxf(1.0, 0.04 * unit), maxi(1, int(0.08 * unit)),
+				maxi(1, int(PARTING_ERODE * unit)), from, int(mid_x + PARTING_REACH * unit), int(maxf(0.0, brow_y - PARTING_ABOVE * unit)))
+		if not flow.is_empty():
+			var read: Vector2 = parting(flow, from, unit, mid_x)
+			if unit >= TEXTURE_MIN_UNIT:
+				out["coherence"] = float(flow["coherence"])
+			elif read.x < 0.5:
+				read.x = -1.0
+			out["parted"] = read.x
+			out["parting"] = read.y
 	return out
+
+
+## The parting a photo's strands show above the forehead ([param flow]: FaceDetectNative.HairFlow's columns, the
+## first at the pixel [param from]; [param unit] half the face's height and [param mid_x] the brows' middle, px), as
+## (parted, where): parted -1 when the strands cannot be read (PARTING_MIN_HAIR, PARTING_MIN_COHERENCE), 0 when
+## they show no parting (PARTING_MIN_SPLIT, PARTING_EDGE), 1 when they show one, [code]where[/code] half face
+## heights from the brows' middle, positive on the image's right. Hair falls away from its parting: left of it the
+## strands slant like a slash, right of it like a backslash, so the parting is where the columns' lean, summed from
+## the left, is lowest -- or, when it shows, at the scalp's line (PARTING_LINE_SPAN). On the 85 partings of 152
+## photos of women noted by eye (2026-12-14) the side read (left, middle, right) is the eye's for 71; the hair's
+## outline, which match_cut alone went by, gave 22.
+static func parting(flow: Dictionary, from: int, unit: float, mid_x: float) -> Vector2:
+	var count: PackedFloat32Array = flow["count"]
+	var weight: PackedFloat32Array = flow["weight"]
+	var across: PackedFloat32Array = flow["across"]
+	var lean: PackedFloat32Array = flow["lean"]
+	var columns: int = count.size()
+	# Running sums, for any span of columns: [i] holds the columns before i.
+	var hairs := PackedFloat64Array([0.0])
+	var weights := PackedFloat64Array([0.0])
+	var acrosses := PackedFloat64Array([0.0])
+	var leans := PackedFloat64Array([0.0])
+	var lowest := 0.0
+	var split := 0
+	for i in columns:
+		hairs.append(hairs[i] + count[i])
+		weights.append(weights[i] + weight[i])
+		acrosses.append(acrosses[i] + across[i])
+		leans.append(leans[i] + lean[i])
+		if leans[i + 1] < lowest:
+			lowest = leans[i + 1]
+			split = i + 1
+	var total: float = weights[columns]
+	if total <= 0.0 or hairs[columns] / (unit * unit) < PARTING_MIN_HAIR or total / hairs[columns] < PARTING_MIN_COHERENCE:
+		return Vector2(-1.0, 0.0)
+	var where: float = (from + split - mid_x) / unit if split < columns else PARTING_REACH
+	var explained: float = (leans[columns] - 2.0 * lowest) / total
+	var span := func(sums: PackedFloat64Array, first: int, past: int) -> float:
+		return sums[clampi(past, 0, columns)] - sums[clampi(first, 0, columns)] if past > first else 0.0
+	var half: int = maxi(0, int(PARTING_LINE_WIDTH * unit))
+	var near: int = int(PARTING_LINE_FLANK.x * unit)
+	var far: int = int(PARTING_LINE_FLANK.y * unit)
+	var drop: float = -INF
+	var line := 0.0
+	for i in columns:
+		var at: float = (from + i - mid_x) / unit
+		if absf(at) > PARTING_LINE_SPAN:
+			continue
+		var here: float = span.call(weights, i - half, i + half + 1)
+		var left: float = span.call(weights, i - far, i - near + 1)
+		var right: float = span.call(weights, i + near, i + far + 1)
+		if here <= 0.0 or left <= 0.0 or right <= 0.0:
+			continue
+		if minf(span.call(hairs, i - far, i - near + 1), span.call(hairs, i + near, i + far + 1)) < PARTING_FLANK_HAIR * unit * unit:
+			continue
+		var flank: float = minf(span.call(acrosses, i - far, i - near + 1) / left, span.call(acrosses, i + near, i + far + 1) / right)
+		if flank < PARTING_FLANK_ACROSS:
+			continue
+		var under: float = flank - span.call(acrosses, i - half, i + half + 1) / here
+		if under > drop:
+			drop = under
+			line = at
+	var lined: bool = drop >= PARTING_LINE_DROP
+	if lined:
+		where = line
+	if explained < PARTING_MIN_SPLIT or (not lined and absf(where) >= PARTING_EDGE):
+		return Vector2(0.0, where)
+	return Vector2(1.0, where)
+
+
+## The parting the front photo among [param views] (each measure()'s) shows: HairCut.Part.CENTRE, LEFT or RIGHT
+## (the head's own left, on the image's right), NO_PARTING, or PARTING_UNREAD when none of them tells (a turned
+## head's strands are not read: the brows' middle is no longer the head's).
+static func part_read(views: Array[Dictionary]) -> int:
+	for view: Dictionary in views:
+		var parted: float = float(view.get("parted", -1.0))
+		if absf(float(view.get("turn", 0.0))) >= SIDE_TURN or parted < 0.0:
+			continue
+		if parted < 0.5:
+			return NO_PARTING
+		var where: float = float(view.get("parting", 0.0))
+		if absf(where) < PARTING_CENTRE:
+			return HairCut.Part.CENTRE
+		return HairCut.Part.LEFT if where > 0.0 else HairCut.Part.RIGHT
+	return PARTING_UNREAD
 
 
 ## Bare pixels from [param y_from] upwards at column [param x] until hair (or [param limit] pixels).
@@ -174,7 +316,9 @@ static func view_of(turn: float) -> String:
 ## The cut whose renders measure nearest the photos' [param views] (each measure()'s), or null without a library:
 ## among the NEIGHBOURS nearest renders, the one whose settings are the most like the others' (their weighted
 ## medians), taken whole but for its hairline and crown, no barer than BALDING_QUANTILE of them. Its curl is the
-## render's: curl_for() sets a photo's from its texture. [param hidden_short]: hair a photo from the front does not
+## render's: curl_for() sets a photo's from its texture. Its parting is the one the front photo's strands show
+## (part_read()): the renders with another are set back (PARTING_PENALTY), those with a parting left out where the
+## strands show none, and the cut chosen wears the parting read. [param hidden_short]: hair a photo from the front does not
 ## show is taken to be short (BELOW_CHIN_FLOOR) -- a man's; left false, hair that could as well be long behind the
 ## head may be read long, as a woman's combed or tied back most often is. A side photo shows it, and the choice is
 ## not made.
@@ -189,10 +333,13 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 		var turn: float = absf(float(view.get("turn", 0.0)))
 		side = side or (turn >= SIDE_TURN and turn <= MAX_TURN)
 	var spread: Dictionary = lib["spread"]
+	var parting: int = part_read(views)
 	var scored: Array = []
 	for entry: Dictionary in lib["cuts"]:
 		var cut: HairCut = HairCut.from_bytes(String(entry["cut"]).hex_decode())
 		if not side and cut.tie != HairCut.Tie.LOOSE:
+			continue
+		if parting == NO_PARTING and (cut.part == HairCut.Part.CENTRE or cut.part == HairCut.Part.LEFT or cut.part == HairCut.Part.RIGHT):
 			continue
 		var d := 0.0
 		var n := 0
@@ -214,7 +361,7 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 				d += float(FEATURES[key]) * pow((a - b) / maxf(float(spread.get(key, 1.0)), 1e-3), 2.0)
 				n += 1
 		if n > 0:
-			scored.append([d / n, cut])
+			scored.append([d / n + (PARTING_PENALTY if parting >= 0 and cut.part != parting else 0.0), cut])
 	if scored.is_empty():
 		return null
 	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
@@ -243,6 +390,8 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 	if out.length < TIE_LENGTH:
 		out.tie = HairCut.Tie.LOOSE
 		out.part = HairCut.Part.CROWN
+	elif parting >= 0:
+		out.part = parting
 	return out
 
 

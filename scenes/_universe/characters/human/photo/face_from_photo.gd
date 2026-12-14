@@ -168,6 +168,8 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 		var soft: bool = float(reads[i]["check"].get("sharpness", 1.0)) < PhotoHair.TEXTURE_MIN_SHARPNESS
 		if not shape.is_empty() and (dark or soft):
 			shape["coherence"] = -1.0  # too soft, or too dark, to read the hair's texture
+		if not shape.is_empty() and soft and float(shape.get("parted", -1.0)) == 0.0:
+			shape["parted"] = -1.0  # nor to tell there is no parting; one it shows is read (PARTING_MIN_UNIT)
 		if not shape.is_empty():
 			shapes.append(shape)
 	if not shapes.is_empty() and float(shapes[0].get("amount", 1.0)) < BALD_AMOUNT:

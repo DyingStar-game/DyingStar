@@ -275,3 +275,16 @@ draws: women over 60 keep theirs apart).
 Known limit: of 36 men read at random, 5 with short hair still came out with a bob or long hair combed back
 (thick short hair, a busy background); about one random man in five wears hair over the ears, twice what the
 photos show by eye.
+
+The parting is not read from the outline (2026-12-14): the renders nearest a photo's outline wear any parting, and
+of 85 women with one on the photos noted by eye, 22 came out with theirs. `PhotoHair.parting()` reads it from the
+way the strands run above the forehead (`FaceDetectNative.HairFlow`, the structure tensor the texture is read from):
+hair slants away from its parting on either side, and the scalp's line shows between strands lying across. On those
+photos the side is right for 71 of 85 (the middle, the image's left or right), and 48 of 67 heads without a parting
+are read as such (hair combed back, curls). `match_cut` prefers the renders that wear the parting read and gives it
+to the cut; cuts under `TIE_LENGTH` stay combed from the whorl. Through the whole chain (`photo_pairs`, the study's
+70 women noted), 32 of 41 partings come out on their side (11 before) and 21 of 29 heads without one stay so (12);
+the outline follows a little less (hair amount: r 0.85 to 0.82). A small or soft photo (a face under 200 px, a
+sharpness under 0.2) still tells a parting's side (64 of 81) but not its absence, which is left unread there. The
+statistics `hair_stats.py` draws random heads from were read before it: measure the photos again
+(`measure_photos.tscn --only=hair`, then `--only=cuts`) for their partings to follow.
