@@ -339,13 +339,14 @@ static func _shell(acc: Dictionary, frames: Array, stations: PackedFloat64Array,
 			var u1: float = stations[k + 1] / tile
 			var v0 := 0.0
 			var v1 := edge.length() / tile
-			_emit_quad(acc, a0, a1, b0, b1, na, nb, Vector2(u0, v0), Vector2(u1, v0),
-					Vector2(u0, v1), Vector2(u1, v1))
+			_emit_quad(acc, a0, a1, b0, b1, na, nb,
+					PackedVector2Array([Vector2(u0, v0), Vector2(u1, v0), Vector2(u0, v1), Vector2(u1, v1)]))
 
 
 ## Close the wall base between the inner and outer feet, both sides.
 static func _feet(acc: Dictionary, frames: Array, inner: PackedVector2Array,
 		outer: PackedVector2Array, origin: Vector3) -> void:
+	var no_uvs := _no_uvs()
 	for side in [[0, 0], [inner.size() - 1, outer.size() - 1]]:
 		var p_in: Vector2 = inner[side[0]]
 		var po: Vector2 = outer[side[1]]
@@ -355,8 +356,7 @@ static func _feet(acc: Dictionary, frames: Array, inner: PackedVector2Array,
 			var down_a: Vector3 = -(fa["up"] as Vector3)
 			var down_b: Vector3 = -(fb["up"] as Vector3)
 			_emit_quad(acc, _at(fa, p_in, origin), _at(fb, p_in, origin),
-					_at(fa, po, origin), _at(fb, po, origin), down_a, down_b,
-					Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+					_at(fa, po, origin), _at(fb, po, origin), down_a, down_b, no_uvs)
 
 
 ## A thick ring in the plane of the track at [param centre_along]: front
@@ -387,11 +387,11 @@ static func _headwall(acc: Dictionary, cl: PackedVector2Array, cum: PackedFloat6
 		# Front ring quad (inner edge → collar edge).
 		_emit_quad(acc, _at(f_front, i0, origin), _at(f_front, i1, origin),
 				_at(f_front, o0, origin), _at(f_front, o1, origin), n_front, n_front,
-				i0 / tile, i1 / tile, o0 / tile, o1 / tile)
+				PackedVector2Array([i0 / tile, i1 / tile, o0 / tile, o1 / tile]))
 		# Back ring quad.
 		_emit_quad(acc, _at(f_back, i1, origin), _at(f_back, i0, origin),
 				_at(f_back, o1, origin), _at(f_back, o0, origin), n_back, n_back,
-				i1 / tile, i0 / tile, o1 / tile, o0 / tile)
+				PackedVector2Array([i1 / tile, i0 / tile, o1 / tile, o0 / tile]))
 		# Rim between the two planes along the collar edge.
 		var rim_edge := o1 - o0
 		var rn2 := Vector2(rim_edge.y, -rim_edge.x).normalized()
@@ -400,29 +400,34 @@ static func _headwall(acc: Dictionary, cl: PackedVector2Array, cum: PackedFloat6
 		var rn: Vector3 = ((f["n"] as Vector3) * rn2.x + (f["up"] as Vector3) * rn2.y).normalized()
 		_emit_quad(acc, _at(f_front, o0, origin), _at(f_back, o0, origin),
 				_at(f_front, o1, origin), _at(f_back, o1, origin), rn, rn,
-				Vector2.ZERO, Vector2(HEADWALL_THICKNESS_M / tile, 0.0),
-				Vector2(0.0, rim_edge.length() / tile),
-				Vector2(HEADWALL_THICKNESS_M / tile, rim_edge.length() / tile))
+				PackedVector2Array([Vector2.ZERO, Vector2(HEADWALL_THICKNESS_M / tile, 0.0),
+					Vector2(0.0, rim_edge.length() / tile),
+					Vector2(HEADWALL_THICKNESS_M / tile, rim_edge.length() / tile)]))
 	# Close the ring's bottom rim (between the two feet) so the block is solid.
 	var o_first := collar[0]
 	var o_last := collar[m - 1]
 	var i_first := inner[0]
 	var i_last := inner[m - 1]
 	var down: Vector3 = -(f["up"] as Vector3)
+	var no_uvs := _no_uvs()
 	_emit_quad(acc, _at(f_front, o_first, origin), _at(f_back, o_first, origin),
-			_at(f_front, i_first, origin), _at(f_back, i_first, origin), down, down,
-			Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+			_at(f_front, i_first, origin), _at(f_back, i_first, origin), down, down, no_uvs)
 	_emit_quad(acc, _at(f_front, i_last, origin), _at(f_back, i_last, origin),
-			_at(f_front, o_last, origin), _at(f_back, o_last, origin), down, down,
-			Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO)
+			_at(f_front, o_last, origin), _at(f_back, o_last, origin), down, down, no_uvs)
+
+
+## The UVs of a quad no texture is read on (the feet and the headwalls' bottom rim).
+static func _no_uvs() -> PackedVector2Array:
+	return PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 
 ## One quad a0→a1 (along) × b0→b1: visual (with normals/uvs) and collision.
 ## [param na] is the surface normal at a0/b0, pointing OUT of the solid; the
 ## collision winding is chosen so the geometric normal agrees with it when the
-## caller asked for `outward`, and is reversed otherwise.
-static func _emit_quad(acc: Dictionary, a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3,  # gdlint: ignore=function-arguments-number
-		na: Vector3, nb: Vector3, uva0: Vector2, uva1: Vector2, uvb0: Vector2, uvb1: Vector2) -> void:
+## caller asked for `outward`, and is reversed otherwise. [param uvs] are the
+## UVs of a0, a1, b0 and b1, in that order.
+static func _emit_quad(acc: Dictionary, a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3,
+		na: Vector3, nb: Vector3, uvs: PackedVector2Array) -> void:
 	var faces: PackedVector3Array = acc["faces"]
 	var geo_out: bool = (a1 - a0).cross(b0 - a0).dot(na) >= 0.0
 	var want_out: bool = bool(acc["outward"]) == geo_out
@@ -436,12 +441,12 @@ static func _emit_quad(acc: Dictionary, a0: Vector3, a1: Vector3, b0: Vector3, b
 		return
 	var verts: PackedVector3Array = acc["verts"]
 	var norms: PackedVector3Array = acc["norms"]
-	var uvs: PackedVector2Array = acc["uvs"]
+	var out_uvs: PackedVector2Array = acc["uvs"]
 	var indices: PackedInt32Array = acc["indices"]
 	var base := verts.size()
-	verts.append(a0); norms.append(na); uvs.append(uva0)
-	verts.append(a1); norms.append(nb); uvs.append(uva1)
-	verts.append(b0); norms.append(na); uvs.append(uvb0)
-	verts.append(b1); norms.append(nb); uvs.append(uvb1)
+	verts.append(a0); norms.append(na); out_uvs.append(uvs[0])
+	verts.append(a1); norms.append(nb); out_uvs.append(uvs[1])
+	verts.append(b0); norms.append(na); out_uvs.append(uvs[2])
+	verts.append(b1); norms.append(nb); out_uvs.append(uvs[3])
 	indices.append(base); indices.append(base + 1); indices.append(base + 2)
 	indices.append(base + 2); indices.append(base + 1); indices.append(base + 3)

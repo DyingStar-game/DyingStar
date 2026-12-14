@@ -44,16 +44,22 @@ const COL_DEBRIS := Color(0.25, 0.20, 0.15)
 const COL_DEBRIS_STAIN := Color(0.65, 0.60, 0.20)
 
 
+## The vent's one surface while it is built: its triangles' vertices, with a normal, a colour and a UV
+## each.
+class Surface extends RefCounted:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var c := PackedColorArray()
+	var uv := PackedVector2Array()
+
+
 # ── Public API ─────────────────────────────────────────────────────
 
 ## Build the complete fumarole vent geometry.
 ## All geometry is local space: Y-up, origin at the base of the vent
 ## (where it meets the planet surface depression).
 static func generate() -> Dictionary:
-	var verts := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	var uvs := PackedVector2Array()
+	var surf := Surface.new()
 
 	# ── 1. Outer crater slope (ground level → rim top) ────────────
 	# A cone that rises from ground at ~RIM_RADIUS * 1.3 to RIM_HEIGHT at RIM_RADIUS.
@@ -74,9 +80,9 @@ static func generate() -> Dictionary:
 		# Colour: basalt with some sulfur stain near the top.
 		var col_bottom := COL_BASALT.lerp(COL_DEBRIS, 0.3)
 		var col_top := COL_BASALT.lerp(COL_SULFUR, 0.5)
-		_add_quad_col2(verts, normals, colors, uvs,
+		_add_quad_col2(surf,
 			b0, b1, t1, t0,
-			n_out, n_out, n_out, n_out,
+			n_out,
 			col_bottom, col_top,
 			Vector2(float(si) / SEGMENTS, 0.0),
 			Vector2(float(si + 1) / SEGMENTS, 1.0))
@@ -89,7 +95,7 @@ static func generate() -> Dictionary:
 		var r_out1 := Vector3(cos(a1) * RIM_RADIUS, RIM_HEIGHT, sin(a1) * RIM_RADIUS)
 		var r_in0 := Vector3(cos(a0) * THROAT_RADIUS * 1.3, RIM_HEIGHT, sin(a0) * THROAT_RADIUS * 1.3)
 		var r_in1 := Vector3(cos(a1) * THROAT_RADIUS * 1.3, RIM_HEIGHT, sin(a1) * THROAT_RADIUS * 1.3)
-		_add_quad_flat(verts, normals, colors, uvs,
+		_add_quad_flat(surf,
 			r_out0, r_out1, r_in1, r_in0,
 			Vector3.UP, COL_RIM,
 			Vector2(float(si) / SEGMENTS, 0.85),
@@ -112,9 +118,9 @@ static func generate() -> Dictionary:
 
 		var col_top := COL_SULFUR.lerp(COL_RIM, 0.3)
 		var col_bot := COL_THROAT
-		_add_quad_col2(verts, normals, colors, uvs,
+		_add_quad_col2(surf,
 			top0, top1, bot1, bot0,
-			n_in, n_in, n_in, n_in,
+			n_in,
 			col_top, col_bot,
 			Vector2(float(si) / SEGMENTS, 0.5),
 			Vector2(float(si + 1) / SEGMENTS, 0.0))
@@ -126,9 +132,9 @@ static func generate() -> Dictionary:
 		var a1 := TAU * float(si + 1) / float(SEGMENTS)
 		var e0 := Vector3(cos(a0) * THROAT_RADIUS, throat_bottom_y, sin(a0) * THROAT_RADIUS)
 		var e1 := Vector3(cos(a1) * THROAT_RADIUS, throat_bottom_y, sin(a1) * THROAT_RADIUS)
-		_add_tri(verts, normals, colors, uvs,
+		_add_tri(surf,
 			center_bot, e0, e1,
-			Vector3.UP, Vector3.UP, Vector3.UP,
+			Vector3.UP,
 			COL_THROAT,
 			Vector2(0.5, 0.0), Vector2(float(si) / SEGMENTS, 0.0), Vector2(float(si + 1) / SEGMENTS, 0.0))
 
@@ -141,22 +147,22 @@ static func generate() -> Dictionary:
 		var base := Vector3(cos(jitter_a) * jitter_r, 0.0, sin(jitter_a) * jitter_r)
 		var boulder_size := 0.5 + fmod(float(di) * 1.7, 1.5)
 		var col := COL_DEBRIS.lerp(COL_DEBRIS_STAIN, fmod(float(di) * 0.37, 1.0) * 0.6)
-		_add_boulder(verts, normals, colors, uvs, base, boulder_size, col)
+		_add_boulder(surf, base, boulder_size, col)
 
 	# ── Build mesh ────────────────────────────────────────────────
 	var mesh := ArrayMesh.new()
-	if verts.size() > 0:
+	if surf.v.size() > 0:
 		var arrays: Array = []
 		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = verts
-		arrays[Mesh.ARRAY_NORMAL] = normals
-		arrays[Mesh.ARRAY_COLOR] = colors
-		arrays[Mesh.ARRAY_TEX_UV] = uvs
+		arrays[Mesh.ARRAY_VERTEX] = surf.v
+		arrays[Mesh.ARRAY_NORMAL] = surf.n
+		arrays[Mesh.ARRAY_COLOR] = surf.c
+		arrays[Mesh.ARRAY_TEX_UV] = surf.uv
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 
 	# ── Collision shape ───────────────────────────────────────────
 	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(verts)
+	shape.set_faces(surf.v)
 
 	return {
 		"mesh": mesh,
@@ -184,55 +190,43 @@ static func create_vent_material() -> Material:
 
 # ── Internal geometry helpers ──────────────────────────────────────
 
-## Append a quad with per-vertex colour gradient (col_bottom for v0/v1, col_top for v2/v3).
-static func _add_quad_col2(  # gdlint: ignore=function-arguments-number
-		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
-		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-		n0: Vector3, n1: Vector3, n2: Vector3, n3: Vector3,
-		col_bottom: Color, col_top: Color,
-		uv_min: Vector2, uv_max: Vector2) -> void:
+## Append a quad facing [param normal], with a colour gradient (col_bottom for v0/v1, col_top for v2/v3)
+## and UVs from [param uv_min] (v0) to [param uv_max] (v2).
+static func _add_quad_col2(surf: Surface, v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
+		normal: Vector3, col_bottom: Color, col_top: Color, uv_min: Vector2, uv_max: Vector2) -> void:
 	# Triangle 1: v0, v1, v2
-	v.append(v0); v.append(v1); v.append(v2)
-	n.append(n0); n.append(n1); n.append(n2)
-	c.append(col_bottom); c.append(col_bottom); c.append(col_top)
-	uv.append(Vector2(uv_min.x, uv_min.y))
-	uv.append(Vector2(uv_max.x, uv_min.y))
-	uv.append(Vector2(uv_max.x, uv_max.y))
+	surf.v.append(v0); surf.v.append(v1); surf.v.append(v2)
+	surf.n.append(normal); surf.n.append(normal); surf.n.append(normal)
+	surf.c.append(col_bottom); surf.c.append(col_bottom); surf.c.append(col_top)
+	surf.uv.append(Vector2(uv_min.x, uv_min.y))
+	surf.uv.append(Vector2(uv_max.x, uv_min.y))
+	surf.uv.append(Vector2(uv_max.x, uv_max.y))
 	# Triangle 2: v0, v2, v3
-	v.append(v0); v.append(v2); v.append(v3)
-	n.append(n0); n.append(n2); n.append(n3)
-	c.append(col_bottom); c.append(col_top); c.append(col_top)
-	uv.append(Vector2(uv_min.x, uv_min.y))
-	uv.append(Vector2(uv_max.x, uv_max.y))
-	uv.append(Vector2(uv_min.x, uv_max.y))
+	surf.v.append(v0); surf.v.append(v2); surf.v.append(v3)
+	surf.n.append(normal); surf.n.append(normal); surf.n.append(normal)
+	surf.c.append(col_bottom); surf.c.append(col_top); surf.c.append(col_top)
+	surf.uv.append(Vector2(uv_min.x, uv_min.y))
+	surf.uv.append(Vector2(uv_max.x, uv_max.y))
+	surf.uv.append(Vector2(uv_min.x, uv_max.y))
 
 
 ## Append a quad with uniform colour and normal.
-static func _add_quad_flat(  # gdlint: ignore=function-arguments-number
-		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
-		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-		normal: Vector3, col: Color,
-		uv_min: Vector2, uv_max: Vector2) -> void:
-	_add_quad_col2(v, n, c, uv, v0, v1, v2, v3, normal, normal, normal, normal, col, col, uv_min, uv_max)
+static func _add_quad_flat(surf: Surface, v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
+		normal: Vector3, col: Color, uv_min: Vector2, uv_max: Vector2) -> void:
+	_add_quad_col2(surf, v0, v1, v2, v3, normal, col, col, uv_min, uv_max)
 
 
-## Append a single triangle.
-static func _add_tri(  # gdlint: ignore=function-arguments-number
-		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
-		v0: Vector3, v1: Vector3, v2: Vector3,
-		n0: Vector3, n1: Vector3, n2: Vector3,
-		col: Color,
+## Append a single triangle facing [param normal].
+static func _add_tri(surf: Surface, v0: Vector3, v1: Vector3, v2: Vector3, normal: Vector3, col: Color,
 		uv0: Vector2, uv1: Vector2, uv2: Vector2) -> void:
-	v.append(v0); v.append(v1); v.append(v2)
-	n.append(n0); n.append(n1); n.append(n2)
-	c.append(col); c.append(col); c.append(col)
-	uv.append(uv0); uv.append(uv1); uv.append(uv2)
+	surf.v.append(v0); surf.v.append(v1); surf.v.append(v2)
+	surf.n.append(normal); surf.n.append(normal); surf.n.append(normal)
+	surf.c.append(col); surf.c.append(col); surf.c.append(col)
+	surf.uv.append(uv0); surf.uv.append(uv1); surf.uv.append(uv2)
 
 
 ## Generate a low-poly boulder (irregular octahedron-ish shape).
-static func _add_boulder(
-		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
-		base: Vector3, size: float, col: Color) -> void:
+static func _add_boulder(surf: Surface, base: Vector3, size: float, col: Color) -> void:
 	# Build an irregular 6-point shape: top, bottom, 4 equatorial points.
 	var top := base + Vector3(0.0, size * 0.9, 0.0)
 	var bot := base + Vector3(0.0, -size * 0.2, 0.0)
@@ -250,7 +244,7 @@ static func _add_boulder(
 		if face_n.y < 0.0:
 			face_n = -face_n
 		var face_col := col.lerp(COL_SULFUR, fmod(float(i) * 0.27, 1.0) * 0.3)
-		_add_tri(v, n, c, uv, top, pts[i], pts[i2], face_n, face_n, face_n, face_col,
+		_add_tri(surf, top, pts[i], pts[i2], face_n, face_col,
 			Vector2(0.5, 1.0), Vector2(0.0, 0.5), Vector2(1.0, 0.5))
 	# Bottom faces.
 	for i in 4:
@@ -258,5 +252,5 @@ static func _add_boulder(
 		var face_n := (pts[i2] - bot).cross(pts[i] - bot).normalized()
 		if face_n.y > 0.0:
 			face_n = -face_n
-		_add_tri(v, n, c, uv, bot, pts[i2], pts[i], face_n, face_n, face_n, col,
+		_add_tri(surf, bot, pts[i2], pts[i], face_n, col,
 			Vector2(0.5, 0.0), Vector2(1.0, 0.5), Vector2(0.0, 0.5))
