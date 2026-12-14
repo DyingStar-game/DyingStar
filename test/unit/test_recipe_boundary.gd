@@ -317,7 +317,7 @@ func test_heightmap_edge_pixels_match_vertical() -> void:
 func test_full_pipeline_vertex_heights_match_at_shared_edge() -> void:
 	## The complete test: generate heightmaps from adjacent recipes,
 	## load them into PlanetData, then sample vertex heights using the
-	## same code path as generate_mesh.  Heights at the shared edge
+	## same code path as generate_mesh_healpix.  Heights at the shared edge
 	## directions must agree.
 	var pair := _find_same_face_horizontal_pair()
 	var recipe_A := _load_recipe(pair[0])
@@ -454,13 +454,7 @@ func test_skirt_vertices_extend_below_surface() -> void:
 	var res := 8
 	var cc := HEALPix.pix2vec_nest(nside, ipix) * pd.radius
 
-	# generate_mesh returns ArrayMesh directly; pass hp_nside + hp_ipix
-	# so it computes the grid internally.
-	# Signature: (data, face, u_min, u_max, v_min, v_max, resolution,
-	#             chunk_center, hp_nside, hp_ipix)
-	var mesh: ArrayMesh = PlanetChunk.generate_mesh(
-		pd, -1, 0.0, 0.0, 0.0, 0.0, res,
-		cc, nside, ipix)
+	var mesh: ArrayMesh = PlanetChunk.generate_mesh_healpix(pd, nside, ipix, res, cc)
 
 	if mesh == null or mesh.get_surface_count() == 0:
 		pending("No mesh surface — skipping")

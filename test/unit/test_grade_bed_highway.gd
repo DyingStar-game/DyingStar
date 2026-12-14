@@ -45,7 +45,7 @@ func _bed(road: Dictionary, want_visual := true, uv_mode := RoadRibbon.UvMode.FL
 	var prof := GradeProfile.compute(road, _flat, false)
 	assert_true(prof["ok"])
 	return GradeBed.build_piece(road["centerline"], road["_cum_lengths"], prof, [],
-			MPD, RADIUS, _flat, 10.0, _origin, want_visual, true, uv_mode, tint)
+			RoadRibbon.Target.new(MPD, RADIUS, _origin, want_visual, true), _flat, 10.0, uv_mode, tint)
 
 
 func test_profile_carries_the_lane_count_and_lane_width() -> void:

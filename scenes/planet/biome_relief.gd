@@ -6,7 +6,7 @@ class_name BiomeRelief
 ##
 ## Same contract as the corundum cracks: [method offset] is a PURE function of
 ## the surface direction and the biome's constants — no height, no time, no
-## RNG — so PlanetChunk.generate_mesh (client) and generate_collision_shape
+## RNG — so PlanetChunk.generate_mesh_healpix (client) and generate_collision_shape
 ## (server) get bit-identical values for the same vertex, and the normal probes
 ## can evaluate it at their own directions.
 ##

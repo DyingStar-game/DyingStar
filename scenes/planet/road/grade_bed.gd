@@ -383,13 +383,14 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## [param cl]/[param cum] — the piece (absolute along-metres).
 ## [param profile] — the railway's profile; [param exclusions] — the viaduct
 ## intervals of that railway (the bed stops at a deck).
+## [param target] — RoadRibbon.Target: the body's scale; the float32-snapped
+## local origin the vertices are stated in; whether to also build
+## vertices/normals/uvs/indices (want_visual); and whether to wind the collision
+## faces so their geometric normal points OUT of the bed (outward true) or into
+## it (false): the caller matches the chunk grid's own winding, which
+## PlanetTerrain flips once for the navmesh.
 ## [param sampler] — `func(dir) -> altitude`, for the skirt bottoms.
 ## [param max_step_m] — longest run between two stations.
-## [param origin] — float32-snapped local origin the vertices are stated in.
-## [param want_visual] — also build vertices/normals/uvs/indices.
-## [param outward] — wind the collision faces so their geometric normal
-## points OUT of the bed (true) or into it (false): the caller matches the
-## chunk grid's own winding, which PlanetTerrain flips once for the navmesh.
 ## [param uv_mode] / [param tint] — the top's texturing, see RoadRibbon
 ## (a highway on the corundum plateau: lane UVs, vertex-tinted).
 ##
@@ -397,15 +398,18 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## the first five for a road group (indices are 0-based on `verts`; `indices`
 ## the top's triangles, `side_indices` the skirts' — so the engraved corundum
 ## can stay on the top), `faces` the collision triangles, both local to
-## [param origin]. `median` is the
+## the origin. `median` is the
 ## {verts, norms, uvs, indices} of a highway's central strip, for the
 ## STRUCTURE material's group (empty arrays when the road has no median).
 ## The collision is always the whole bed: one slab across the median.
-static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,
-		profile: Dictionary, exclusions: Array, m_per_deg: float,
-		radius: float, sampler: Callable, max_step_m: float, origin: Vector3,
-		want_visual: bool, outward: bool, uv_mode: int = RoadRibbon.UvMode.FLOW,
-		tint: Callable = Callable()) -> Dictionary:
+static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile: Dictionary,
+		exclusions: Array, target: RoadRibbon.Target, sampler: Callable, max_step_m: float,
+		uv_mode: int = RoadRibbon.UvMode.FLOW, tint: Callable = Callable()) -> Dictionary:
+	var m_per_deg := target.m_per_deg
+	var radius := target.radius
+	var origin := target.origin
+	var want_visual := target.want_visual
+	var outward := target.outward
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var uvs := PackedVector2Array()

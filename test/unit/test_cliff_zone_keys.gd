@@ -6,7 +6,7 @@ extends GutTest
 ##     (tools/planettech/qgis/export/planet/recipe.py)
 ##   · PlanetData.inject_biome_feature() wrote `polygon` — a PackedVector2Array
 ##
-## The client cliff displacement (PlanetChunk.generate_mesh) read `polygon`
+## The client cliff displacement (PlanetChunk.generate_mesh_healpix) read `polygon`
 ## while the server collision path (PlanetChunk.generate_collision_shape) read
 ## `vertices`, so recipe-sourced cliffs were carved on the server and NOT on the
 ## client — a silent divergence of up to RockyLandformCliffTerrain.DROP_M (50 m)

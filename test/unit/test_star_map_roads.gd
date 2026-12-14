@@ -243,7 +243,7 @@ func test_a_tunnel_is_a_line_either_side_of_the_way_splayed_at_its_mouths() -> v
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
 	var step: float = 0.002
-	StarMapRoads.add_span_signs(points, colours, _way(), PackedFloat64Array([0.0, 1000.0]),
+	StarMapRoads.add_span_signs(points, colours, StarMapRoads.Piece.new(_way(), PackedFloat64Array([0.0, 1000.0])),
 			[Vector2(250.0, 500.0)], step, 1.0, _flat, StarMapRoads.TUNNEL_COLOUR)
 	assert_eq(points.size(), 12, "each side: its line and a splay at either mouth")
 	for colour: Color in colours:
@@ -263,12 +263,12 @@ func test_a_tunnel_is_a_line_either_side_of_the_way_splayed_at_its_mouths() -> v
 func test_a_tunnel_running_on_into_the_next_tile_has_no_mouth_here() -> void:
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
-	StarMapRoads.add_span_signs(points, colours, _way(), PackedFloat64Array([2000.0, 3000.0]),
+	StarMapRoads.add_span_signs(points, colours, StarMapRoads.Piece.new(_way(), PackedFloat64Array([2000.0, 3000.0])),
 			[Vector2(1500.0, 2400.0)], 0.002, 1.0, _flat, StarMapRoads.TUNNEL_COLOUR)
 	assert_eq(points.size(), 8, "each side: its line, and one splay at the mouth that IS here")
 	points.clear()
 	colours.clear()
-	StarMapRoads.add_span_signs(points, colours, _way(), PackedFloat64Array([2000.0, 3000.0]),
+	StarMapRoads.add_span_signs(points, colours, StarMapRoads.Piece.new(_way(), PackedFloat64Array([2000.0, 3000.0])),
 			[Vector2(100.0, 900.0), Vector2(3500.0, 3600.0)], 0.002, 1.0, _flat, StarMapRoads.TUNNEL_COLOUR)
 	assert_eq(points.size(), 0, "a tunnel elsewhere on the line draws nothing on this piece")
 
@@ -310,11 +310,11 @@ func test_a_short_span_is_not_marked_and_a_tunnel_has_a_bed() -> void:
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
 	var beds := PackedVector3Array()
-	StarMapRoads.add_span_signs(points, colours, _way(), PackedFloat64Array([0.0, 1000.0]),
+	StarMapRoads.add_span_signs(points, colours, StarMapRoads.Piece.new(_way(), PackedFloat64Array([0.0, 1000.0])),
 			[Vector2(250.0, 500.0)], 0.002, 1.0, _flat, StarMapRoads.TUNNEL_COLOUR, 300.0, beds)
 	assert_eq(points.size(), 0, "250 m of tunnel where 300 is the least worth a sign")
 	assert_eq(beds.size(), 0)
-	StarMapRoads.add_span_signs(points, colours, _way(), PackedFloat64Array([0.0, 1000.0]),
+	StarMapRoads.add_span_signs(points, colours, StarMapRoads.Piece.new(_way(), PackedFloat64Array([0.0, 1000.0])),
 			[Vector2(250.0, 500.0)], 0.002, 1.0, _flat, StarMapRoads.TUNNEL_COLOUR, 200.0, beds)
 	assert_eq(points.size(), 12, "marked once it is long enough")
 	assert_eq(beds.size(), 6, "with its bed: one strip, two triangles")

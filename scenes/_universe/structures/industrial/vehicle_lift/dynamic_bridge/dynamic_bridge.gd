@@ -19,7 +19,6 @@ var _central_indices: Array[PackedInt32Array] = []
 @export_range(0.0, 4.0, 0.01, "suffix:m") var z_offset: float = 0.0:
 	set(value):
 		if value != z_offset and _is_initialized:
-			var delta: float = value - z_offset
 			z_offset = max(0.0, value)
 
 			update_length(z_offset)

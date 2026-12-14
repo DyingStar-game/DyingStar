@@ -1200,9 +1200,9 @@ static func _emit(spec: Dictionary, ctx: Dictionary, sources: Array[Dictionary],
                 "size": Vector3(maxf(lobe.size.x, cell * 1.5), maxf(lobe.size.y, cell * 2.0), maxf(lobe.size.z, cell * 1.5))})
     if not ctx.doline:
         # The shared boundary is stitched exactly; v9 no longer needs a smooth artificial entry tube.
-        _path(volumes, links, [Vector3(0, 0, entry_end - 3), Vector3(0, 0, entry_end + 8)], float(spec.width_m),
-            float(spec.height_m), rough * 0.6 if ctx.v9 else 0.0, 0.16, ctx, false, false, "walk", false,
-            erode * 0.65 if ctx.v9 else 0.0)
+        _path(volumes, links, [Vector3(0, 0, entry_end - 3), Vector3(0, 0, entry_end + 8)],
+            _gallery(float(spec.width_m), float(spec.height_m), rough * 0.6 if ctx.v9 else 0.0, 0.16, false, "walk",
+                false, erode * 0.65 if ctx.v9 else 0.0), ctx, false)
     for link in descriptors:
         var width := maxf(float(link.width), cell * 2.2)
         var height := maxf(float(link.height), cell * 1.8)
@@ -1234,26 +1234,26 @@ static func _emit(spec: Dictionary, ctx: Dictionary, sources: Array[Dictionary],
                 var top := rim + outward * (radius + 3.0 + float(sources[upper].radius) * 0.25 if upper >= 0 else 0.0)
                 top.z = clampf(top.z, float(ctx.entry_end) + radius + 8.0, maxf(float(ctx.entry_end) + radius + 8.0,
                     float(ctx.network_end) - radius - 8.0))
-                _path(volumes, links, [rim, top], width, height, amp, freq, ctx, false, true, "walk", false, erode)
+                _path(volumes, links, [rim, top], _gallery(width, height, amp, freq, false, "walk", false, erode), ctx, true)
                 volumes.append({"kind": "shaft", "a": top, "b": bottom, "size": Vector3.ONE * radius, "amp": amp, "freq": freq})
                 links.append({"a": top, "b": bottom, "points": [top, bottom], "width": radius * 2.0,
                     "height": top.distance_to(bottom), "dead_end": dead_end, "drop": true, "kind": "shaft"})
             "spiral":
-                _path(volumes, links, _spiral(a, b, width), width, height, amp, freq, ctx, dead_end, true, "spiral",
-                    false, erode)
+                _path(volumes, links, _spiral(a, b, width),
+                    _gallery(width, height, amp, freq, dead_end, "spiral", false, erode), ctx, true)
             "perched":
-                points = _route(volumes, links, a, b + Vector3.UP * float(link.perch), width, height, amp, freq, ctx,
-                    dead_end, "perched", false, erode, land_a)
+                points = _route(volumes, links, a, b + Vector3.UP * float(link.perch),
+                    _gallery(width, height, amp, freq, dead_end, "perched", false, erode), ctx, land_a)
             "pit":
-                points = _route(volumes, links, a, b, width, height, amp, freq, ctx, dead_end, "pit", false, erode,
-                    land_a, land_b)
+                points = _route(volumes, links, a, b, _gallery(width, height, amp, freq, dead_end, "pit", false, erode),
+                    ctx, land_a, land_b)
                 var middle := points[points.size() / 2]
                 volumes.append({"kind": "shaft", "a": middle + Vector3.UP * 0.5,
                     "b": middle + Vector3.DOWN * float(link.pit_depth), "size": Vector3.ONE * maxf(float(link.pit_radius), width * 0.75),
                     "amp": amp * 0.5, "freq": freq})
             _:
-                points = _route(volumes, links, a, b, width, height, amp, freq, ctx, dead_end, str(link.kind), entrance,
-                    erode, land_a, land_b)
+                points = _route(volumes, links, a, b,
+                    _gallery(width, height, amp, freq, dead_end, str(link.kind), entrance, erode), ctx, land_a, land_b)
                 if link.has("pit_pass") and points.size() >= 3:
                     passable.append({"link": link, "points": points, "width": width, "amp": amp, "freq": freq})
         if str(link.get("section", "")) == "keyhole" and not points.is_empty():
@@ -1261,8 +1261,8 @@ static func _emit(spec: Dictionary, ctx: Dictionary, sources: Array[Dictionary],
             var raised: Array[Vector3] = []
             for point in points:
                 raised.append(point + Vector3.UP * height * 0.55)
-            _path(volumes, links, raised, maxf(float(link.tube_width), cell * 2.2), maxf(float(link.tube_height), cell * 1.8),
-                amp, freq, ctx, dead_end, false, "keyhole", false, erode)
+            _path(volumes, links, raised, _gallery(maxf(float(link.tube_width), cell * 2.2),
+                maxf(float(link.tube_height), cell * 1.8), amp, freq, dead_end, "keyhole", false, erode), ctx, false)
     var pits: Array[Dictionary] = []
     for pending in passable:
         _passable_pit(volumes, spans, pits, links, pending)
@@ -1292,11 +1292,11 @@ static func _emit(spec: Dictionary, ctx: Dictionary, sources: Array[Dictionary],
         tail_floor = -float(spec.depth_m) if bool(spec.exit_open) else float(last.a.y)
         var exit_point := Vector3(0, tail_floor, network_end + 3)
         var before_exit := exit_point - Vector3(0, 0, 11)
-        _path(volumes, links, [last.a, before_exit], float(spec.width_m), float(spec.height_m),
-            rough * 0.3, 0.2, ctx, false, false)
+        _path(volumes, links, [last.a, before_exit],
+            _gallery(float(spec.width_m), float(spec.height_m), rough * 0.3, 0.2), ctx, false)
         _path(volumes, links, [before_exit, exit_point],
-            float(spec.width_m if bool(ctx.has_crawls) else spec.exit_width_m),
-            float(spec.height_m if bool(ctx.has_crawls) else spec.exit_height_m), 0.0, 0.2, ctx, false, false)
+            _gallery(float(spec.width_m if bool(ctx.has_crawls) else spec.exit_width_m),
+                float(spec.height_m if bool(ctx.has_crawls) else spec.exit_height_m), 0.0, 0.2), ctx, false)
     var bounds := AABB(Vector3(-float(spec.width_m), -1, entry_end), Vector3(float(spec.width_m) * 2, 2, 1))
     for volume in volumes:
         bounds = bounds.merge(_support(volume))
@@ -1404,11 +1404,21 @@ static func _flat(a: Vector3, b: Vector3) -> float:
     return Vector2(b.x - a.x, b.z - a.z).length()
 
 
-## A meandering gallery from doorway [param a] to doorway [param b]. Version 9 passes through the chamber walls
-## it crosses ([param land_a], [param land_b], see _landing): the grade and the meanders lie between them.
-static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vector3, b: Vector3, width: float,
-        height: float, amp: float, freq: float, ctx: Dictionary, dead_end: bool, kind: String,
-        entrance: bool = false, erode: float = 0.0, land_a: Variant = null, land_b: Variant = null) -> Array[Vector3]:
+## What a gallery is cut with: its [param width] and [param height], its walls' noise ([param amp],
+## [param freq]), the [param kind] and [param dead_end] its link record carries, whether it is the
+## [param entrance] gallery, and its [param erode] (version 9) erosion.
+static func _gallery(width: float, height: float, amp: float, freq: float, dead_end: bool = false,
+        kind: String = "walk", entrance: bool = false, erode: float = 0.0) -> Dictionary:
+    return {"width": width, "height": height, "amp": amp, "freq": freq, "dead_end": dead_end, "kind": kind,
+        "entrance": entrance, "erode": erode}
+
+
+## A meandering [param gallery] (_gallery) from doorway [param a] to doorway [param b]. Version 9 passes through
+## the chamber walls it crosses ([param land_a], [param land_b], see _landing): the grade and the meanders lie
+## between them.
+static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vector3, b: Vector3, gallery: Dictionary,
+        ctx: Dictionary, land_a: Variant = null, land_b: Variant = null) -> Array[Vector3]:
+    var width: float = gallery.width
     var control: Array[Vector3] = [a]
     var start := a
     var finish := b
@@ -1430,15 +1440,21 @@ static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vect
     if finish != b:
         control.append(finish)
     control.append(b)
-    return _path(volumes, links, control, width, height, amp, freq, ctx, dead_end, true, kind, entrance, erode)
+    return _path(volumes, links, control, gallery, ctx, true)
 
 
-## Catmull-Rom through the control points, every ~5 m. Interior points stay clear of the entrance and far
-## end planes: only the entrance stub and the exit may cross them, or the portals would be corrupted.
-## [param erode] (version 9) is the gallery erosion; the entrance gallery fades it in over ERODE_RAMP_M.
-static func _path(volumes: Array[Dictionary], links: Array[Dictionary], control: Array, width: float, height: float,
-        amp: float, freq: float, ctx: Dictionary, dead_end: bool, clamp_z: bool, kind: String = "walk",
-        entrance: bool = false, erode: float = 0.0) -> Array[Vector3]:
+## Catmull-Rom through the control points, every ~5 m, cut as [param gallery] (_gallery). Interior points
+## stay clear of the entrance and far end planes ([param clamp_z]): only the entrance stub and the exit may cross
+## them, or the portals would be corrupted. The gallery's erosion (version 9) fades in over ERODE_RAMP_M on the
+## entrance gallery.
+static func _path(volumes: Array[Dictionary], links: Array[Dictionary], control: Array, gallery: Dictionary,
+        ctx: Dictionary, clamp_z: bool) -> Array[Vector3]:
+    var width: float = gallery.width
+    var height: float = gallery.height
+    var amp: float = gallery.amp
+    var freq: float = gallery.freq
+    var entrance: bool = gallery.entrance
+    var erode: float = gallery.erode
     var points: Array[Vector3] = [control[0]]
     for segment in control.size() - 1:
         var a: Vector3 = control[maxi(0, segment - 1)]
@@ -1478,7 +1494,7 @@ static func _path(volumes: Array[Dictionary], links: Array[Dictionary], control:
             run = next
         volumes.append(volume)
     links.append({"a": control[0], "b": control[-1], "points": points, "width": width, "height": height,
-        "dead_end": dead_end, "kind": kind})
+        "dead_end": gallery.dead_end, "kind": gallery.kind})
     return points
 
 

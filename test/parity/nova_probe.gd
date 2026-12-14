@@ -116,8 +116,8 @@ func _laid_dirs(data: PlanetData, descs: Array, nside: int, ipix: int) -> Array[
 	var out: Array[Vector3] = []
 	if not mesh.has_meta("nova_grid"):
 		return out
-	var laid := NovaScatter.lay_chunk(descs, nside, ipix, int(mesh.get_meta("nova_res")),
-			mesh.get_meta("nova_grid"), mesh.get_meta("nova_vid"), center,
+	var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(int(mesh.get_meta("nova_res")),
+			mesh.get_meta("nova_grid"), mesh.get_meta("nova_vid"), center),
 			NovaScatter.zone_context(data, nside, ipix))
 	for rows: PackedFloat32Array in laid.values():
 		for i in range(0, rows.size(), NovaScatter.ROW):

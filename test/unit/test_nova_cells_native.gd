@@ -89,10 +89,10 @@ func test_lay_chunk_lays_the_same_rows_either_way() -> void:
 			"candidates": {0: true}}
 	for solid_only: bool in [false, true]:
 		NovaScatter.native_cells = false
-		var gd := NovaScatter.lay_chunk(descs, NSIDE, IPIX, RES, setup.grid, setup.vid, setup.center, zones, [],
+		var gd := NovaScatter.lay_chunk(descs, NSIDE, IPIX, NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center), zones, [],
 				solid_only)
 		NovaScatter.native_cells = true
-		var cs := NovaScatter.lay_chunk(descs, NSIDE, IPIX, RES, setup.grid, setup.vid, setup.center, zones, [],
+		var cs := NovaScatter.lay_chunk(descs, NSIDE, IPIX, NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center), zones, [],
 				solid_only)
 		assert_false(gd.is_empty(), "something is laid (solid_only %s)" % solid_only)
 		assert_eq(cs.keys(), gd.keys(), "the same blocks (solid_only %s)" % solid_only)
@@ -108,10 +108,10 @@ func test_a_chunk_laid_block_by_block_is_the_chunk_laid_whole() -> void:
 	d["view_limit"] = 30.0
 	var blocks := NovaScatter.layer_blocks(d, nside, IPIX)
 	assert_gt(blocks, 1, "the chunk is cut in blocks")
-	var whole := NovaScatter.lay_chunk([d], nside, IPIX, RES, setup.grid, setup.vid, setup.center)
+	var whole := NovaScatter.lay_chunk([d], nside, IPIX, NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center))
 	var pieced := {}
 	for b in blocks * blocks:
-		var one := NovaScatter.lay_chunk([d], nside, IPIX, RES, setup.grid, setup.vid, setup.center, {}, [], false,
+		var one := NovaScatter.lay_chunk([d], nside, IPIX, NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center), {}, [], false,
 				PackedInt64Array([1 << b]))
 		for key: Array in one:
 			assert_eq(int(key[1]), b, "a laying of block %d lays nothing else" % b)
@@ -120,7 +120,7 @@ func test_a_chunk_laid_block_by_block_is_the_chunk_laid_whole() -> void:
 	assert_eq(pieced.keys().size(), whole.keys().size(), "the same blocks")
 	for key: Array in whole:
 		assert_true(pieced.has(key) and pieced[key] == whole[key], "block %d: the same rows" % int(key[1]))
-	assert_eq(NovaScatter.lay_chunk([d], nside, IPIX, RES, setup.grid, setup.vid, setup.center, {}, [], false,
+	assert_eq(NovaScatter.lay_chunk([d], nside, IPIX, NovaScatter.Ground.new(RES, setup.grid, setup.vid, setup.center), {}, [], false,
 			PackedInt64Array([0])), {}, "mask 0: nothing")
 
 

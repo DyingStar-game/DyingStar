@@ -2,7 +2,7 @@ using System;
 using Godot;
 
 /// <summary>
-/// The vertex loop of PlanetChunk.generate_mesh over a whole chunk, in C#. GDScript decides once what depends
+/// The vertex loop of PlanetChunk.generate_mesh_healpix over a whole chunk, in C#. GDScript decides once what depends
 /// on its tables (per populate zone: SetVertZones) and the C# does every vertex those rules cover, bit for
 /// bit as the GDScript loop would — which stays the reference and does the rest:
 ///   · a zone it was told to leave (a liquid, a cliff, a cave... : VertGdscript), and a vertex a pad can

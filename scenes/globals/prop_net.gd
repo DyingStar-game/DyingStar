@@ -164,7 +164,7 @@ static var prof_chunk_unloads: int = 0
 # fausse la mesure qu'il prétend faire. Ces compteurs découpent la génération pour savoir si le
 # streaming touche seulement à ce coût, et si oui par où.
 #
-# Les phases suivent les sections `# --- ... ---` de PlanetChunk.generate_mesh :
+# Les phases suivent les sections `# --- ... ---` de PlanetChunk.generate_mesh_healpix :
 #   prepare  : zones/rivières/routes, grille de directions HEALPix  (avant `# --- vertices`)
 #   verts    : la double boucle sommets = échantillonnage hauteur + zone modifiers + couleurs
 #   index    : indices + correction de winding
@@ -176,7 +176,7 @@ static var prof_chunk_unloads: int = 0
 # la part du coût qu'un passage en streaming déplacerait sur le réseau. C'est LE ratio que la
 # phase 0 doit produire.
 #
-# Écriture : generate_mesh tourne sur WorkerThreadPool et n'écrit RIEN ici — il remplit un
+# Écriture : generate_mesh_healpix tourne sur WorkerThreadPool et n'écrit RIEN ici — il remplit un
 # Dictionary local à l'appel, que le thread principal reverse dans ces compteurs
 # (planet_terrain _poll_mesh_tasks). Les statics ne sont donc touchés que depuis le main thread.
 static var prof_chunk_calls: int = 0

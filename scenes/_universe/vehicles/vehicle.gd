@@ -1,3 +1,5 @@
+# gdlint: disable=max-public-methods
+# The vehicle's public surface (seats, bays, network state, its static helpers) is called from many scripts.
 @tool
 class_name Vehicle
 extends VehicleBody3D

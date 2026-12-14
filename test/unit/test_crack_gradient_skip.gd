@@ -1,5 +1,5 @@
 extends GutTest
-## Sûreté du saut des Voronoï dans le calcul des normales (PlanetChunk.generate_mesh).
+## Sûreté du saut des Voronoï dans le calcul des normales (PlanetChunk.generate_mesh_healpix).
 ##
 ## Le calcul des normales évaluait crack_offset() QUATRE fois par sommet, pour carver le
 ## réseau de cracks dans les échantillons de gradient. Chaque appel lance un Voronoï 3D
@@ -101,7 +101,7 @@ func test_degenerate_parameters_carve_nothing() -> void:
 
 func test_far_vertices_have_four_zero_gradient_offsets() -> void:
 	# LA propriété. Pour chaque sommet jugé « loin », on reconstruit exactement les
-	# quatre directions de gradient de generate_mesh et on vérifie que leurs offsets
+	# quatre directions de gradient de generate_mesh_healpix et on vérifie que leurs offsets
 	# sont nuls — c'est-à-dire que ne pas les calculer ne change rien.
 	var eps_rad := _eps_rad()
 	var skip_m: float = WIDTH * 0.5 + 2.0 * eps_rad * RADIUS

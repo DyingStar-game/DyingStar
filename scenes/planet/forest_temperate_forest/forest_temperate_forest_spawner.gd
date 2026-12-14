@@ -40,16 +40,12 @@ static var _meshes_loaded := false
 ## Instance transforms are relative to [param chunk_center] so the
 ## [MultiMeshInstance3D] can be placed there, keeping GPU float32
 ## values small.
-static func scatter_trees(
+static func scatter_trees_hp(
 		planet_data: PlanetData,
 		biome_query,           # BiomeQuery (nullable when populate_zones provided)
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
+		hp_nside: int, hp_ipix: int,
 		chunk_center: Vector3,
 		chunk_lod: int = 0,
-		hp_nside: int = 0,
-		hp_ipix: int = -1,
 		populate_zones: Array = [],
 		linear_features: Array = []) -> MultiMesh:
 
@@ -74,10 +70,6 @@ static func scatter_trees(
 		if not biome_query.chunk_overlaps_biome_hp(hp_nside, hp_ipix,
 				ForestTemperateForestTerrain.BIOME_TYPE):
 			return null
-	else:
-		if not biome_query.chunk_overlaps_biome(face, u_min, u_max,
-				v_min, v_max, ForestTemperateForestTerrain.BIOME_TYPE):
-			return null
 
 	# Clamp LOD to valid range for tree tiers.
 	var lod_tier := clampi(chunk_lod, 0,
@@ -87,12 +79,6 @@ static func scatter_trees(
 	var chunk_size: float
 	if hp_mode:
 		chunk_size = HEALPix.pixel_side_length(hp_nside, planet_data.radius)
-	else:
-		var corner_a := PlanetData.cube_to_sphere(
-			face, u_min, v_min) * planet_data.radius
-		var corner_b := PlanetData.cube_to_sphere(
-			face, u_max, v_max) * planet_data.radius
-		chunk_size = corner_a.distance_to(corner_b)
 	var spacing := maxf(ForestTemperateForestTerrain.TREE_MIN_SPACING_M, 0.5)
 	var grid_from_spacing := clampi(int(chunk_size / spacing), 2, 300)
 	var base_budget: int = ForestTemperateForestTerrain.get_tree_budget(lod_tier)
@@ -104,9 +90,6 @@ static func scatter_trees(
 	var center_dir: Vector3
 	if hp_mode:
 		center_dir = HEALPix.pix2vec_nest(hp_nside, hp_ipix)
-	else:
-		center_dir = PlanetData.cube_to_sphere(
-			face, (u_min + u_max) * 0.5, (v_min + v_max) * 0.5)
 	var _rep_zone: Dictionary = {}
 	if _use_pz:
 		var _pz_at_center := PlanetChunk._query_zones_at_direction(center_dir, populate_zones)
@@ -123,9 +106,6 @@ static func scatter_trees(
 		else ForestTemperateForestTerrain.DEFAULT_VEGETATION_DENSITY
 	var budget: int = maxi(1, int(base_budget * _rep_density))
 
-	var u_step := (u_max - u_min) / float(grid_steps)
-	var v_step := (v_max - v_min) / float(grid_steps)
-
 	# HEALPix pixel face-local coordinates for grid iteration.
 	var _hp_face := 0
 	var _hp_ix := 0
@@ -140,8 +120,6 @@ static func scatter_trees(
 	var rng := RandomNumberGenerator.new()
 	if hp_mode:
 		rng.seed = hash(Vector2i(hp_nside, hp_ipix)) ^ 0x74726565  # "tree"
-	else:
-		rng.seed = hash(Vector4(u_min, v_min, u_max, v_max)) ^ 0x74726565  # "tree"
 
 	# Road query — suppress trees on road surfaces.
 	# The chunk's modifier tile already holds only THIS chunk's road pieces, so
@@ -164,9 +142,6 @@ static func scatter_trees(
 	elif hp_mode:
 		has_river_overlap = biome_query.chunk_overlaps_biome_hp(
 			hp_nside, hp_ipix, "maritime_river-river")
-	else:
-		has_river_overlap = biome_query.chunk_overlaps_biome(
-			face, u_min, u_max, v_min, v_max, "maritime_river-river")
 
 	# ── Phase 1: collect forest_temperate candidates ────────────
 	var candidates: Array[Vector2] = []
@@ -181,13 +156,6 @@ static func scatter_trees(
 				fy = clampf(fy, float(_hp_iy), float(_hp_iy + 1) - 1e-6)
 				dir = HEALPix._face_xy_to_vec(_hp_face, fx, fy, hp_nside)
 				cand = Vector2(fx, fy)
-			else:
-				var u := u_min + (float(xi) + rng.randf()) * u_step
-				var v := v_min + (float(yi) + rng.randf()) * v_step
-				u = clampf(u, u_min, u_max)
-				v = clampf(v, v_min, v_max)
-				dir = PlanetData.cube_to_sphere(face, u, v)
-				cand = Vector2(u, v)
 			var zone: Dictionary = {}
 			if _use_pz:
 				var _pz_at := PlanetChunk._query_zones_at_direction(dir, populate_zones)
@@ -261,10 +229,6 @@ static func scatter_trees(
 		if hp_mode:
 			dir = HEALPix._face_xy_to_vec(_hp_face, uv.x, uv.y, hp_nside)
 			height = planet_data.sample_height_for_direction(dir)
-		else:
-			dir = PlanetData.cube_to_sphere(face, uv.x, uv.y)
-			height = planet_data.sample_height_for_chunk(
-					face, uv.x, uv.y, u_min, u_max, v_min, v_max)
 		var pos := dir * (planet_data.radius + height) - chunk_center
 
 		# Orient Y-up to planet surface normal (≈ dir on a sphere).
@@ -305,20 +269,6 @@ static func scatter_trees(
 		mm.set_instance_transform(i, transforms[i])
 
 	return mm
-
-
-## HEALPix convenience wrapper — delegates to [method scatter_trees].
-static func scatter_trees_hp(
-		planet_data: PlanetData,
-		biome_query,
-		nside: int, ipix: int,
-		chunk_center: Vector3,
-		chunk_lod: int = 0,
-		populate_zones: Array = [],
-		linear_features: Array = []) -> MultiMesh:
-	return scatter_trees(planet_data, biome_query, 0,
-			0.0, 0.0, 0.0, 0.0, chunk_center, chunk_lod,
-			nside, ipix, populate_zones, linear_features)
 
 
 # ==================================================================

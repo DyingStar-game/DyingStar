@@ -2,7 +2,7 @@
 class_name PlanetVegetation
 ## Static helpers for scattering vegetation on terrain chunks.
 ##
-## Given a terrain chunk's UV bounds, sample the biomemap at a grid of points.
+## Given a HEALPix terrain chunk, sample the biomemap at a grid of points.
 ## For each point that matches a [VegetationRule], add a tree transform.
 ## Returns a [MultiMesh] ready to attach to a [MultiMeshInstance3D].
 
@@ -19,15 +19,12 @@ static var _geojson_log_count: int = 0
 ## transforms are stored *relative* to this point so the
 ## [MultiMeshInstance3D] can be positioned there, keeping GPU
 ## float32 values small and avoiding precision loss.
-static func scatter_chunk(
+static func scatter_chunk_hp(
 		planet_data: PlanetData,
 		rules: Array,  # Array[VegetationRule]
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
+		hp_nside: int,
+		hp_ipix: int,
 		chunk_center: Vector3 = Vector3.ZERO,
-		hp_nside: int = 0,
-		hp_ipix: int = -1,
 		populate_zones: Array = []) -> MultiMesh:
 
 	var hp_mode := hp_nside > 0
@@ -45,22 +42,19 @@ static func scatter_chunk(
 		var chunk_dir: Vector3
 		if hp_mode:
 			chunk_dir = HEALPix.pix2vec_nest(hp_nside, hp_ipix)
-		else:
-			chunk_dir = PlanetData.cube_to_sphere(face,
-					(u_min + u_max) * 0.5, (v_min + v_max) * 0.5)
 		var lonlat := Vector2(
 				rad_to_deg(atan2(-chunk_dir.z, chunk_dir.x)),
 				rad_to_deg(asin(clampf(chunk_dir.y, -1.0, 1.0))))
 		print("[VEG_DIAG] use_geojson=%s  populate_zones=%d  biomemap=%s" % [
 			use_geojson, populate_zones.size(), planet_data.get_biomemap_image() != null])
-		print("[VEG_DIAG] first chunk: face=%d uv=(%.3f..%.3f, %.3f..%.3f) → lonlat=(%.1f, %.1f)" % [
-			face, u_min, u_max, v_min, v_max, lonlat.x, lonlat.y])
+		print("[VEG_DIAG] first chunk: nside=%d ipix=%d → lonlat=(%.1f, %.1f)" % [
+			hp_nside, hp_ipix, lonlat.x, lonlat.y])
 		for r: VegetationRule in rules:
 			print("[VEG_DIAG] rule '%s': biome_type='%s' spawn_lods=%s mesh=%s scene=%s" % [
 				r.rule_name, r.biome_type, r.spawn_lod_levels, r.mesh, r.mesh_scene])
 
 	if not use_geojson and planet_data.get_biomemap_image() == null:
-		push_warning("[PlanetVegetation] scatter_chunk: no biome source for '%s'" % planet_data.planet_name)
+		push_warning("[PlanetVegetation] scatter_chunk_hp: no biome source for '%s'" % planet_data.planet_name)
 		return null
 
 	# Collect transforms for every rule
@@ -77,12 +71,9 @@ static func scatter_chunk(
 		var transforms: Array[Transform3D]
 		if use_geojson and not rule.biome_type.is_empty():
 			transforms = _scatter_for_rule_geojson(planet_data, null,
-					rule, face, u_min, u_max, v_min, v_max, chunk_center,
-					hp_nside, hp_ipix, populate_zones)
+					rule, hp_nside, hp_ipix, chunk_center, populate_zones)
 		else:
-			transforms = _scatter_for_rule(planet_data, rule, face,
-					u_min, u_max, v_min, v_max, chunk_center,
-					hp_nside, hp_ipix)
+			transforms = _scatter_for_rule(planet_data, rule, hp_nside, hp_ipix, chunk_center)
 		if transforms.is_empty():
 			continue
 
@@ -97,8 +88,8 @@ static func scatter_chunk(
 	if all_transforms.is_empty() or merged_mesh == null:
 		return null
 
-	print("[PlanetVegetation] Chunk face=%d: %d instances, mesh surfaces=%d" % [
-		face, all_transforms.size(), merged_mesh.get_surface_count()])
+	print("[PlanetVegetation] Chunk %d/%d: %d instances, mesh surfaces=%d" % [
+		hp_nside, hp_ipix, all_transforms.size(), merged_mesh.get_surface_count()])
 
 	# Build the MultiMesh
 	var mm := MultiMesh.new()
@@ -116,12 +107,9 @@ static func scatter_chunk(
 static func _scatter_for_rule(
 		planet_data: PlanetData,
 		rule: VegetationRule,
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
-		chunk_center: Vector3 = Vector3.ZERO,
-		hp_nside: int = 0,
-		hp_ipix: int = -1) -> Array[Transform3D]:
+		hp_nside: int,
+		hp_ipix: int,
+		chunk_center: Vector3 = Vector3.ZERO) -> Array[Transform3D]:
 
 	var hp_mode := hp_nside > 0
 	var results: Array[Transform3D] = []
@@ -129,14 +117,11 @@ static func _scatter_for_rule(
 	if planet_data.get_biomemap_image() == null:
 		return results
 
-	var grid_steps := _compute_grid_steps(planet_data, rule, face,
-			u_min, u_max, v_min, v_max, hp_nside, hp_ipix)
+	var grid_steps := _compute_grid_steps(planet_data, rule, hp_nside)
 
 	var rng := RandomNumberGenerator.new()
 	if hp_mode:
 		rng.seed = hash(Vector2i(hp_nside, hp_ipix))
-	else:
-		rng.seed = hash(Vector4(u_min, v_min, u_max, v_max))
 
 	# HEALPix pixel face-local coordinates for grid iteration.
 	var _hp_face := 0
@@ -161,24 +146,13 @@ static func _scatter_for_rule(
 				fy = clampf(fy, float(_hp_iy), float(_hp_iy + 1) - 1e-6)
 				dir = HEALPix._face_xy_to_vec(_hp_face, fx, fy, hp_nside)
 				cand = Vector2(fx, fy)
-			else:
-				var u_step := (u_max - u_min) / float(grid_steps)
-				var v_step := (v_max - v_min) / float(grid_steps)
-				var u := u_min + (xi + rng.randf()) * u_step
-				var v := v_min + (yi + rng.randf()) * v_step
-				u = clampf(u, u_min, u_max)
-				v = clampf(v, v_min, v_max)
-				dir = PlanetData.cube_to_sphere(face, u, v)
-				cand = Vector2(u, v)
 
 			var biome_col: Color = planet_data.sample_biome_at(dir)
 			if rule.matches_color(biome_col):
 				candidates.append(cand)
 
 	# Phase 2 & 3: thin + build transforms
-	return _finalize_candidates(planet_data, rule, face,
-			u_min, u_max, v_min, v_max, candidates, rng, chunk_center,
-			hp_nside, hp_ipix)
+	return _finalize_candidates(planet_data, rule, candidates, rng, chunk_center, hp_nside, hp_ipix)
 
 
 ## Scatter transforms for a single [VegetationRule] across the chunk
@@ -188,12 +162,9 @@ static func _scatter_for_rule_geojson(
 		planet_data: PlanetData,
 		biome_query,  # BiomeQuery (nullable when populate_zones provided)
 		rule: VegetationRule,
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
+		hp_nside: int,
+		hp_ipix: int,
 		chunk_center: Vector3 = Vector3.ZERO,
-		hp_nside: int = 0,
-		hp_ipix: int = -1,
 		populate_zones: Array = []) -> Array[Transform3D]:
 
 	var hp_mode := hp_nside > 0
@@ -212,19 +183,12 @@ static func _scatter_for_rule_geojson(
 		if not biome_query.chunk_overlaps_biome_hp(hp_nside, hp_ipix,
 				rule.biome_type):
 			return []
-	else:
-		if not biome_query.chunk_overlaps_biome(face, u_min, u_max,
-				v_min, v_max, rule.biome_type):
-			return []
 
-	var grid_steps := _compute_grid_steps(planet_data, rule, face,
-			u_min, u_max, v_min, v_max, hp_nside, hp_ipix)
+	var grid_steps := _compute_grid_steps(planet_data, rule, hp_nside)
 
 	var rng := RandomNumberGenerator.new()
 	if hp_mode:
 		rng.seed = hash(Vector2i(hp_nside, hp_ipix))
-	else:
-		rng.seed = hash(Vector4(u_min, v_min, u_max, v_max))
 
 	# HEALPix pixel face-local coordinates for grid iteration.
 	var _hp_face := 0
@@ -240,9 +204,6 @@ static func _scatter_for_rule_geojson(
 	var _mid_d: Vector3
 	if hp_mode:
 		_mid_d = HEALPix.pix2vec_nest(hp_nside, hp_ipix)
-	else:
-		_mid_d = PlanetData.cube_to_sphere(face,
-				(u_min + u_max) * 0.5, (v_min + v_max) * 0.5)
 	var _ll := Vector2(
 			rad_to_deg(atan2(-_mid_d.z, _mid_d.x)),
 			rad_to_deg(asin(clampf(_mid_d.y, -1.0, 1.0))))
@@ -262,15 +223,6 @@ static func _scatter_for_rule_geojson(
 				fy = clampf(fy, float(_hp_iy), float(_hp_iy + 1) - 1e-6)
 				dir = HEALPix._face_xy_to_vec(_hp_face, fx, fy, hp_nside)
 				cand = Vector2(fx, fy)
-			else:
-				var u_step := (u_max - u_min) / float(grid_steps)
-				var v_step := (v_max - v_min) / float(grid_steps)
-				var u := u_min + (xi + rng.randf()) * u_step
-				var v := v_min + (yi + rng.randf()) * v_step
-				u = clampf(u, u_min, u_max)
-				v = clampf(v, v_min, v_max)
-				dir = PlanetData.cube_to_sphere(face, u, v)
-				cand = Vector2(u, v)
 
 			var zone: Dictionary = {}
 			if _use_pz:
@@ -293,17 +245,14 @@ static func _scatter_for_rule_geojson(
 					candidates.append(cand)
 
 	if _near_swamp:
-		print("[VEG_SWAMP_DBG] face=%d rule=%s grid=%d candidates=%d/%d lonlat=(%.6f,%.6f) uv=(%.8f..%.8f,%.8f..%.8f) first_query=%s" % [
-			face, rule.biome_type, grid_steps, candidates.size(), grid_steps * grid_steps,
-			_ll.x, _ll.y, u_min, u_max, v_min, v_max, _dbg_first_query_result])
+		print("[VEG_SWAMP_DBG] chunk=%d/%d rule=%s grid=%d candidates=%d/%d lonlat=(%.6f,%.6f) first_query=%s" % [
+			hp_nside, hp_ipix, rule.biome_type, grid_steps, candidates.size(), grid_steps * grid_steps,
+			_ll.x, _ll.y, _dbg_first_query_result])
 
 	# Log the first few chunks so we can diagnose matching issues.
 	var mid_dir: Vector3
 	if hp_mode:
 		mid_dir = HEALPix.pix2vec_nest(hp_nside, hp_ipix)
-	else:
-		mid_dir = PlanetData.cube_to_sphere(face,
-				(u_min + u_max) * 0.5, (v_min + v_max) * 0.5)
 	var ll := Vector2(
 			rad_to_deg(atan2(-mid_dir.z, mid_dir.x)),
 			rad_to_deg(asin(clampf(mid_dir.y, -1.0, 1.0))))
@@ -313,14 +262,12 @@ static func _scatter_for_rule_geojson(
 	if _geojson_log_count < 40 or candidates.size() > 0 or near_swamp:
 		if _geojson_log_count < 40:
 			_geojson_log_count += 1
-		print("[VEG_GEO] face=%d grid=%d candidates=%d/%d lonlat=(%.4f,%.4f) uv=(%.8f..%.8f,%.8f..%.8f) rule=%s" % [
-			face, grid_steps, candidates.size(), grid_steps * grid_steps,
-			ll.x, ll.y, u_min, u_max, v_min, v_max, rule.biome_type])
+		print("[VEG_GEO] chunk=%d/%d grid=%d candidates=%d/%d lonlat=(%.4f,%.4f) rule=%s" % [
+			hp_nside, hp_ipix, grid_steps, candidates.size(), grid_steps * grid_steps,
+			ll.x, ll.y, rule.biome_type])
 
 	# Phase 2 & 3: thin + build transforms
-	return _finalize_candidates(planet_data, rule, face,
-			u_min, u_max, v_min, v_max, candidates, rng, chunk_center,
-			hp_nside, hp_ipix)
+	return _finalize_candidates(planet_data, rule, candidates, rng, chunk_center, hp_nside, hp_ipix)
 
 
 # ---------------------------------------------------------------------------
@@ -328,21 +275,8 @@ static func _scatter_for_rule_geojson(
 # ---------------------------------------------------------------------------
 
 ## Compute the grid resolution for candidate scanning.
-static func _compute_grid_steps(
-		planet_data: PlanetData,
-		rule: VegetationRule,
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
-		hp_nside: int = 0,
-		_hp_ipix: int = -1) -> int:
-	var chunk_size: float
-	if hp_nside > 0:
-		chunk_size = HEALPix.pixel_side_length(hp_nside, planet_data.radius)
-	else:
-		var corner_a := PlanetData.cube_to_sphere(face, u_min, v_min) * planet_data.radius
-		var corner_b := PlanetData.cube_to_sphere(face, u_max, v_max) * planet_data.radius
-		chunk_size = corner_a.distance_to(corner_b)
+static func _compute_grid_steps(planet_data: PlanetData, rule: VegetationRule, hp_nside: int) -> int:
+	var chunk_size := HEALPix.pixel_side_length(hp_nside, planet_data.radius)
 	var spacing := maxf(rule.min_spacing, 1.0)
 	var grid_from_spacing := clampi(int(chunk_size / spacing), 2, 128)
 	var grid_from_budget  := ceili(sqrt(float(rule.max_per_chunk) * 2.5))
@@ -353,14 +287,11 @@ static func _compute_grid_steps(
 static func _finalize_candidates(
 		planet_data: PlanetData,
 		rule: VegetationRule,
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
 		candidates: Array[Vector2],
 		rng: RandomNumberGenerator,
 		chunk_center: Vector3,
-		hp_nside: int = 0,
-		hp_ipix: int = -1) -> Array[Transform3D]:
+		hp_nside: int,
+		hp_ipix: int) -> Array[Transform3D]:
 
 	var hp_mode := hp_nside > 0
 	# For HEALPix: reconstruct face-local coords for direction lookup.
@@ -386,10 +317,6 @@ static func _finalize_candidates(
 		if hp_mode:
 			dir = HEALPix._face_xy_to_vec(_hp_face, uv.x, uv.y, hp_nside)
 			height = planet_data.sample_height_for_direction(dir)
-		else:
-			dir = PlanetData.cube_to_sphere(face, uv.x, uv.y)
-			height = planet_data.sample_height_for_chunk(
-					face, uv.x, uv.y, u_min, u_max, v_min, v_max)
 		var pos := dir * (planet_data.radius + height) - chunk_center
 
 		# Build an oriented transform:  Y-up = surface normal (= dir)
@@ -414,18 +341,6 @@ static func _finalize_candidates(
 		results.append(Transform3D(basis, pos))
 
 	return results
-
-
-## HEALPix variant of [method scatter_chunk].
-static func scatter_chunk_hp(
-		planet_data: PlanetData,
-		rules: Array,
-		nside: int,
-		ipix: int,
-		chunk_center: Vector3 = Vector3.ZERO,
-		populate_zones: Array = []) -> MultiMesh:
-	return scatter_chunk(planet_data, rules, 0, 0.0, 0.0, 0.0, 0.0,
-			chunk_center, nside, ipix, populate_zones)
 
 
 ## Resolve the mesh for a rule: prefer cached mesh, else merge from scene.

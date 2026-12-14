@@ -222,8 +222,8 @@ func _patch(res: int, f: Callable, outward: bool = true, snap_m: float = 0.0) ->
 				var ll := HEALPix.vec2lonlat(grid_dirs[yi][xi])
 				var moved := ll.y + (snap_m / MPD if xi % 2 == 1 else 0.0)
 				world.append(RoadBridge.lonlat_to_dir(ll.x, moved) * (RADIUS + grid_h[yi * (res + 1) + xi]))
-	var out := GradeRefine.build(pd, 8192, ipix, res, grid_dirs, grid_h, band, ctx,
-			PackedByteArray(), sampler, outward, world)
+	var out := GradeRefine.build(pd, 8192, ipix,
+			GradeRefine.Grid.new(res, grid_dirs, grid_h, band, PackedByteArray(), world), ctx, sampler, outward)
 	return {"patch": out, "profile": p, "grid_h": grid_h, "grid_dirs": grid_dirs, "band": band,
 			"world": world}
 
@@ -371,5 +371,5 @@ func test_patch_is_deterministic() -> void:
 func test_no_railway_no_patch() -> void:
 	var pd := PlanetData.new()
 	pd.radius = RADIUS
-	assert_true(GradeRefine.build(pd, 8192, 0, 4, [], PackedFloat64Array(), PackedByteArray(),
-			{}, PackedByteArray(), Callable(), true).is_empty())
+	assert_true(GradeRefine.build(pd, 8192, 0, GradeRefine.Grid.new(4, [], PackedFloat64Array(), PackedByteArray()),
+			{}, Callable(), true).is_empty())

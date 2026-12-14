@@ -656,7 +656,7 @@ func test_same_face_vertically_adjacent_chunks_share_edge_directions() -> void:
 
 
 func test_adjacent_chunk_edge_world_positions_match() -> void:
-	## Simulate the generate_mesh pipeline for two adjacent chunks with
+	## Simulate the generate_mesh_healpix pipeline for two adjacent chunks with
 	## elevation data and verify that the reconstructed GPU world positions
 	## for shared edge vertices are identical (or within sub-mm tolerance).
 	##
@@ -699,7 +699,7 @@ func test_adjacent_chunk_edge_world_positions_match() -> void:
 	var cc_A := HEALPix.pix2vec_nest(nside, ipix_A) * pd.radius
 	var cc_B := HEALPix.pix2vec_nest(nside, ipix_B) * pd.radius
 
-	# Snap to float32 like generate_mesh does.
+	# Snap to float32 like generate_mesh_healpix does.
 	var _tmp := PackedFloat32Array([cc_A.x, cc_A.y, cc_A.z])
 	var cc_f32_A := Vector3(_tmp[0], _tmp[1], _tmp[2])
 	_tmp = PackedFloat32Array([cc_B.x, cc_B.y, cc_B.z])
@@ -716,7 +716,7 @@ func test_adjacent_chunk_edge_world_positions_match() -> void:
 		var dir_A: Vector3 = grid_A[vi][res]
 		var dir_B: Vector3 = grid_B[vi][0]
 
-		# Sample heights the same way generate_mesh does for boundary vertices.
+		# Sample heights the same way generate_mesh_healpix does for boundary vertices.
 		var h_A := pd.sample_height_boundary(dir_A, exp_A)
 		var h_B := pd.sample_height_boundary(dir_B, exp_B)
 
@@ -724,7 +724,7 @@ func test_adjacent_chunk_edge_world_positions_match() -> void:
 		var world_A := dir_A * (pd.radius + h_A)
 		var world_B := dir_B * (pd.radius + h_B)
 
-		# Snap to chunk-local float32 (like generate_mesh _world_to_local).
+		# Snap to chunk-local float32 (like generate_mesh_healpix _world_to_local).
 		var local_A := _snap_to_local(world_A, cc_f32_A)
 		var local_B := _snap_to_local(world_B, cc_f32_B)
 
@@ -968,7 +968,7 @@ func test_parent_child_lod_edge_positions_match() -> void:
 
 func test_f64_chunk_center_causes_seam_without_snap() -> void:
 	## Prove that using float64 chunk_center for mi.position while
-	## generate_mesh internally snaps to float32 causes a measurable seam.
+	## generate_mesh_healpix internally snaps to float32 causes a measurable seam.
 	## Then verify that snap_to_f32 fixes it.
 	##
 	## At radius ~1.96 M metres (near 2^21), the float32 ULP is ~0.25 m.
@@ -986,7 +986,7 @@ func test_f64_chunk_center_causes_seam_without_snap() -> void:
 	var cc_f64_A := HEALPix.pix2vec_nest(nside, ipix_A) * radius
 	var cc_f64_B := HEALPix.pix2vec_nest(nside, ipix_B) * radius
 
-	# Snap to float32 as generate_mesh does internally.
+	# Snap to float32 as generate_mesh_healpix does internally.
 	var cc_f32_A := PlanetChunk.snap_to_f32(cc_f64_A)
 	var cc_f32_B := PlanetChunk.snap_to_f32(cc_f64_B)
 

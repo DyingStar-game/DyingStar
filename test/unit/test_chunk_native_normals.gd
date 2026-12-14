@@ -165,7 +165,7 @@ func _frame(pd: PlanetData, nside: int, ipix: int) -> PlanetData.TileFrame:
 	return frame
 
 
-## The chunk's grid as generate_mesh's arrays hold it, every tile it reads registered through the GDScript.
+## The chunk's grid as generate_mesh_healpix's arrays hold it, every tile it reads registered through the GDScript.
 func _grid(pd: PlanetData, frame: PlanetData.TileFrame, nside: int, ipix: int, pitch: float) -> PackedVector3Array:
 	var dirs := PackedVector3Array()
 	for row: PackedVector3Array in HEALPix.get_pixel_grid(nside, ipix, RES):

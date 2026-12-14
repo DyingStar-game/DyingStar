@@ -34,6 +34,27 @@ const STATION_EPS_M := 0.01
 const RAMP_UNDERSIDE_BURY_M := 0.30
 
 
+## One surface being built: its triangles' vertices, with a normal, a UV and a colour each.
+class Acc extends RefCounted:
+	var v := PackedVector3Array()
+	var n := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var col := PackedColorArray()
+
+
+## What every strip of one bridge shares: the frames at its [member stations] (along-road metres), the
+## [member origin] its vertices are stated from, the tile its structural UVs run over, the collision
+## [member faces], the structure's surface, and the road's {layout, uv_mode, tint} for its top.
+class Deck extends RefCounted:
+	var frames: Array
+	var origin: Vector3
+	var stations: PackedFloat64Array
+	var tile_m: float
+	var faces := PackedVector3Array()
+	var struct := Acc.new()
+	var road_ctx: Dictionary
+
+
 ## Build the geometry for [param plan].
 ##
 ## [param sampler] is the same terrain Callable BridgePlan was given — the ramp
@@ -74,24 +95,25 @@ static func build(profile: BridgeProfile, plan: Dictionary, road: Dictionary,
 		"tint": tint,
 	}
 
-	var frames := _frames(cl, cum, stations)
-	var origin := PlanetChunk.snap_to_f32(
+	var deck := Deck.new()
+	deck.frames = _frames(cl, cum, stations)
+	deck.origin = PlanetChunk.snap_to_f32(
 			(plan["mid_dir"] as Vector3) * (radius + float(plan["rim_alt_m"])))
+	deck.stations = stations
+	deck.tile_m = tile_m
+	deck.road_ctx = road_ctx
 
 	# Deck: the slab the road runs on, half-width covering the road plus the two
 	# parapets standing on it, flared where it dives into the ground.
 	var deck_hw := PackedFloat64Array()
 	var top_r := PackedFloat64Array()
 	var bot_r := PackedFloat64Array()
-	_profiles(profile, plan, radius, sampler, stations, frames,
+	_profiles(profile, plan, radius, sampler, stations, deck.frames,
 			road_w, deck_hw, top_r, bot_r)
 
-	var top := _acc()      # surface 0 — asphalt
-	var struct := _acc()   # surface 1 — sides, underside, parapets
-	var faces := PackedVector3Array()
+	var top := Acc.new()   # surface 0 — asphalt; deck.struct is surface 1 — sides, underside, parapets
 
-	_prism(frames, origin, deck_hw, top_r, bot_r, stations, tile_m,
-			top, struct, faces, true, 0.0, road_ctx)
+	_prism(deck, deck_hw, top_r, bot_r, top, true)
 
 	# Parapets: outer face flush with the unflared deck edge, so they border the
 	# road rather than eat into it. Their thickness is a PHYSICS budget — a
@@ -110,24 +132,23 @@ static func build(profile: BridgeProfile, plan: Dictionary, road: Dictionary,
 				hw.append(0.5 * pw)
 				pt.append(top_r[i] + ph)
 				pb.append(top_r[i])
-			_prism(frames, origin, hw, pt, pb, stations, tile_m,
-					struct, struct, faces, false, side * centre)
+			_prism(deck, hw, pt, pb, deck.struct, false, side * centre)
 
 	# Stations are ABSOLUTE along-road distances, so U can reach ~16 000 tiles on
 	# a hundred-kilometre road. That is past float32's useful precision for a
 	# texture coordinate and the asphalt visibly swims; shift both surfaces back
 	# to near zero, exactly as the ribbon does for the same reason.
 	_recenter_uvs(top)
-	_recenter_uvs(struct)
+	_recenter_uvs(deck.struct)
 	var mesh := ArrayMesh.new()
 	_commit(mesh, top)
-	_commit(mesh, struct)
+	_commit(mesh, deck.struct)
 	var shape := ConcavePolygonShape3D.new()
-	shape.set_faces(faces)
+	shape.set_faces(deck.faces)
 	# Solid from both sides: a deck a body can reach from underneath (a crate
 	# dropped in the gorge, a vehicle bouncing) must not be a one-way surface.
 	shape.backface_collision = true
-	return {"mesh": mesh, "shape": shape, "origin": origin,
+	return {"mesh": mesh, "shape": shape, "origin": deck.origin,
 			"stations": stations}
 
 
@@ -257,86 +278,80 @@ static func _profiles(profile: BridgeProfile, plan: Dictionary, radius: float,
 		bot_out.append(bottom)
 
 
-## Emit one closed prism: top, underside, two flanks and two end caps.
+## Emit one closed prism of [param deck]: top, underside, two flanks and two end caps, the top to
+## [param top_acc] and the rest to the structure, [param hw] its half-width and [param top_r] /
+## [param bot_r] its top and bottom radii at each station.
 ##
 ## [param lateral] shifts the whole prism sideways along the frame normal, which
 ## is how the two parapets are placed without a second code path.
-## [param top_is_road] routes the top strip to the asphalt accumulator and gives
-## it the ribbon's own flow-aligned UVs; [param road_ctx] {layout, uv_mode,
-## tint} then splits it into the lane layout's strips (the median strip going
-## to [param side_acc], the structure).
-static func _prism(frames: Array, origin: Vector3, hw: PackedFloat64Array,
-		top_r: PackedFloat64Array, bot_r: PackedFloat64Array,
-		stations: PackedFloat64Array, tile_m: float, top_acc: Dictionary,
-		side_acc: Dictionary, faces: PackedVector3Array, top_is_road: bool,
-		lateral: float = 0.0, road_ctx: Dictionary = {}) -> void:
-	var n := stations.size()
+## [param top_is_road] gives the top strip the ribbon's own flow-aligned UVs, and the deck's road_ctx
+## {layout, uv_mode, tint} then splits it into the lane layout's strips (the median strip going to the
+## structure).
+static func _prism(deck: Deck, hw: PackedFloat64Array, top_r: PackedFloat64Array,
+		bot_r: PackedFloat64Array, top_acc: Acc, top_is_road: bool, lateral: float = 0.0) -> void:
+	var side_acc := deck.struct
+	var n := deck.stations.size()
 	var tl := PackedVector3Array()
 	var tr := PackedVector3Array()
 	var bl := PackedVector3Array()
 	var br := PackedVector3Array()
 	for i in n:
-		var f: Dictionary = frames[i]
+		var f: Dictionary = deck.frames[i]
 		var u: Vector3 = f["up"]
 		var nn: Vector3 = f["n"]
 		var c: Vector3 = nn * lateral
 		# n is the LEFT of travel: the `l` row is the right-hand edge, which
 		# keeps every strip below in its CW-front order.
-		tl.append(_local(u * top_r[i] + c - nn * hw[i], origin))
-		tr.append(_local(u * top_r[i] + c + nn * hw[i], origin))
-		bl.append(_local(u * bot_r[i] + c - nn * hw[i], origin))
-		br.append(_local(u * bot_r[i] + c + nn * hw[i], origin))
+		tl.append(_local(u * top_r[i] + c - nn * hw[i], deck.origin))
+		tr.append(_local(u * top_r[i] + c + nn * hw[i], deck.origin))
+		bl.append(_local(u * bot_r[i] + c - nn * hw[i], deck.origin))
+		br.append(_local(u * bot_r[i] + c + nn * hw[i], deck.origin))
 
 	for i in n - 1:
-		var f0: Dictionary = frames[i]
-		var f1: Dictionary = frames[i + 1]
+		var f0: Dictionary = deck.frames[i]
+		var f1: Dictionary = deck.frames[i + 1]
 		var u0: Vector3 = f0["up"]
 		var u1: Vector3 = f1["up"]
 		var n0: Vector3 = f0["n"]
 		var n1: Vector3 = f1["n"]
 		# Top — outward is +up, so the geometric normal comes out -up: CW-front.
 		if top_is_road:
-			_road_top(frames, origin, hw, top_r, stations, tile_m, top_acc,
-					side_acc, faces, i, road_ctx)
+			_road_top(deck, hw, top_r, top_acc, i)
 		else:
-			_strip_plain(top_acc, faces, tl[i], tr[i], tl[i + 1], tr[i + 1],
-					u0, u1, stations, i, tile_m)
+			_strip_plain(deck, top_acc, PackedVector3Array([tl[i], tr[i], tl[i + 1], tr[i + 1]]), u0, u1, i)
 		# Underside.
-		_strip_plain(side_acc, faces, br[i], bl[i], br[i + 1], bl[i + 1],
-				-u0, -u1, stations, i, tile_m)
+		_strip_plain(deck, side_acc, PackedVector3Array([br[i], bl[i], br[i + 1], bl[i + 1]]), -u0, -u1, i)
 		# Flanks.
-		_strip_plain(side_acc, faces, bl[i], tl[i], bl[i + 1], tl[i + 1],
-				-n0, -n1, stations, i, tile_m)
-		_strip_plain(side_acc, faces, tr[i], br[i], tr[i + 1], br[i + 1],
-				n0, n1, stations, i, tile_m)
+		_strip_plain(deck, side_acc, PackedVector3Array([bl[i], tl[i], bl[i + 1], tl[i + 1]]), -n0, -n1, i)
+		_strip_plain(deck, side_acc, PackedVector3Array([tr[i], br[i], tr[i + 1], br[i + 1]]), n0, n1, i)
 
 	var last := n - 1
-	var ft: Dictionary = frames[0]
-	var lt: Dictionary = frames[last]
+	var ft: Dictionary = deck.frames[0]
+	var lt: Dictionary = deck.frames[last]
 	# Caps, wound so the geometric normal points into the prism at both ends.
-	_tri(side_acc, faces, tl[0], bl[0], br[0], -(ft["t"] as Vector3))
-	_tri(side_acc, faces, tl[0], br[0], tr[0], -(ft["t"] as Vector3))
-	_tri(side_acc, faces, tl[last], tr[last], br[last], lt["t"] as Vector3)
-	_tri(side_acc, faces, tl[last], br[last], bl[last], lt["t"] as Vector3)
+	_tri(deck, side_acc, tl[0], bl[0], br[0], -(ft["t"] as Vector3))
+	_tri(deck, side_acc, tl[0], br[0], tr[0], -(ft["t"] as Vector3))
+	_tri(deck, side_acc, tl[last], tr[last], br[last], lt["t"] as Vector3)
+	_tri(deck, side_acc, tl[last], br[last], bl[last], lt["t"] as Vector3)
 
 
 ## The driving surface between stations [param i] and i+1: one strip per
 ## carriageway of the lane layout (outer edges following the deck's own,
 ## flared, half-width; inner edges on the median), the median strip to the
 ## structure. Without a layout, the whole width as one strip.
-static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,
-		top_r: PackedFloat64Array, stations: PackedFloat64Array, tile_m: float,
-		top_acc: Dictionary, side_acc: Dictionary, faces: PackedVector3Array,
-		i: int, road_ctx: Dictionary) -> void:
-	var f0: Dictionary = frames[i]
-	var f1: Dictionary = frames[i + 1]
+static func _road_top(deck: Deck, hw: PackedFloat64Array, top_r: PackedFloat64Array, top_acc: Acc,
+		i: int) -> void:
+	var f0: Dictionary = deck.frames[i]
+	var f1: Dictionary = deck.frames[i + 1]
 	var u0: Vector3 = f0["up"]
 	var u1: Vector3 = f1["up"]
 	var n0: Vector3 = f0["n"]
 	var n1: Vector3 = f1["n"]
-	var layout: Dictionary = road_ctx.get("layout", {})
-	var uv_mode: int = int(road_ctx.get("uv_mode", RoadRibbon.UvMode.FLOW))
-	var tint: Callable = road_ctx.get("tint", Callable())
+	var origin := deck.origin
+	var tile_m := deck.tile_m
+	var layout: Dictionary = deck.road_ctx.get("layout", {})
+	var uv_mode: int = int(deck.road_ctx.get("uv_mode", RoadRibbon.UvMode.FLOW))
+	var tint: Callable = deck.road_ctx.get("tint", Callable())
 	var strips: Array = layout.get("strips", [])
 	var median: Vector2 = layout.get("median", Vector2.ZERO)
 	var c0 := Color.WHITE
@@ -344,8 +359,8 @@ static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,
 	if tint.is_valid():
 		c0 = tint.call(u0)
 		c1 = tint.call(u1)
-	var s0: float = stations[i]
-	var s1: float = stations[i + 1]
+	var s0: float = deck.stations[i]
+	var s1: float = deck.stations[i + 1]
 	if strips.is_empty():
 		strips = [Vector2(-INF, INF)]
 	var last := strips.size() - 1
@@ -359,84 +374,83 @@ static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,
 		var hi1: float = hw[i + 1] if si == last else sv.y
 		var uv_strip := sv if sv.x > -INF else Vector2(lo0, hi0)
 		# Right-hand (lo, n being the left) edge first: CW-front from above.
-		_strip(top_acc, faces,
-				_local(u0 * top_r[i] + n0 * lo0, origin),
-				_local(u0 * top_r[i] + n0 * hi0, origin),
-				_local(u1 * top_r[i + 1] + n1 * lo1, origin),
-				_local(u1 * top_r[i + 1] + n1 * hi1, origin),
+		_strip(deck, top_acc,
+				PackedVector3Array([
+					_local(u0 * top_r[i] + n0 * lo0, origin),
+					_local(u0 * top_r[i] + n0 * hi0, origin),
+					_local(u1 * top_r[i + 1] + n1 * lo1, origin),
+					_local(u1 * top_r[i + 1] + n1 * hi1, origin)]),
 				u0, u1,
-				RoadRibbon.surface_uv(uv_mode, s0, lo0, uv_strip, tile_m),
-				RoadRibbon.surface_uv(uv_mode, s0, hi0, uv_strip, tile_m),
-				RoadRibbon.surface_uv(uv_mode, s1, lo1, uv_strip, tile_m),
-				RoadRibbon.surface_uv(uv_mode, s1, hi1, uv_strip, tile_m),
+				PackedVector2Array([
+					RoadRibbon.surface_uv(uv_mode, s0, lo0, uv_strip, tile_m),
+					RoadRibbon.surface_uv(uv_mode, s0, hi0, uv_strip, tile_m),
+					RoadRibbon.surface_uv(uv_mode, s1, lo1, uv_strip, tile_m),
+					RoadRibbon.surface_uv(uv_mode, s1, hi1, uv_strip, tile_m)]),
 				c0, c1)
 	if median != Vector2.ZERO:
-		_strip(side_acc, faces,
-				_local(u0 * top_r[i] + n0 * median.x, origin),
-				_local(u0 * top_r[i] + n0 * median.y, origin),
-				_local(u1 * top_r[i + 1] + n1 * median.x, origin),
-				_local(u1 * top_r[i + 1] + n1 * median.y, origin),
+		_strip(deck, deck.struct,
+				PackedVector3Array([
+					_local(u0 * top_r[i] + n0 * median.x, origin),
+					_local(u0 * top_r[i] + n0 * median.y, origin),
+					_local(u1 * top_r[i + 1] + n1 * median.x, origin),
+					_local(u1 * top_r[i + 1] + n1 * median.y, origin)]),
 				u0, u1,
-				Vector2(s0 / tile_m, 1.0), Vector2(s0 / tile_m, 0.0),
-				Vector2(s1 / tile_m, 1.0), Vector2(s1 / tile_m, 0.0))
+				PackedVector2Array([Vector2(s0 / tile_m, 1.0), Vector2(s0 / tile_m, 0.0),
+					Vector2(s1 / tile_m, 1.0), Vector2(s1 / tile_m, 0.0)]))
 
 
-## One quad of a strip, as two CW-front triangles. [param a]/[param b] are the
-## near pair and [param c]/[param d] the far one; the outward normal is the
-## cross product implied by that order (see the class header).
-## [param ca]/[param cc] tint the near and the far pair.
-static func _strip(acc: Dictionary, faces: PackedVector3Array,
-		a: Vector3, b: Vector3, c: Vector3, d: Vector3,
-		na: Vector3, nc: Vector3,
-		ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2,
-		ca: Color = Color.WHITE, cc: Color = Color.WHITE) -> void:
-	_push(acc, faces, a, b, c, na, na, nc, ua, ub, uc, ca, ca, cc)
-	_push(acc, faces, b, d, c, na, nc, nc, ub, ud, uc, ca, cc, cc)
+## One quad of a strip, as two CW-front triangles. [param quad] holds the near
+## pair and then the far one (a, b, c, d); the outward normal is the cross
+## product implied by that order (see the class header). [param na] / [param nc]
+## are the near and far normals, [param uvs] the four corners' UVs, and
+## [param ca] / [param cc] tint the near and the far pair.
+static func _strip(deck: Deck, acc: Acc, quad: PackedVector3Array, na: Vector3, nc: Vector3,
+		uvs: PackedVector2Array, ca: Color = Color.WHITE, cc: Color = Color.WHITE) -> void:
+	var a := quad[0]
+	var b := quad[1]
+	var c := quad[2]
+	var d := quad[3]
+	var v := acc.v
+	var n := acc.n
+	var uv := acc.uv
+	var col := acc.col
+	var faces := deck.faces
+	v.append(a); v.append(b); v.append(c); v.append(b); v.append(d); v.append(c)
+	n.append(na); n.append(na); n.append(nc); n.append(na); n.append(nc); n.append(nc)
+	uv.append(uvs[0]); uv.append(uvs[1]); uv.append(uvs[2])
+	uv.append(uvs[1]); uv.append(uvs[3]); uv.append(uvs[2])
+	col.append(ca); col.append(ca); col.append(cc); col.append(ca); col.append(cc); col.append(cc)
+	faces.append(a); faces.append(b); faces.append(c); faces.append(b); faces.append(d); faces.append(c)
 
 
-## Same, with structural UVs: along the road over the tile size, across the
-## section by index. The structure is never read as a texture flow, so this only
-## has to be stable and non-degenerate.
-static func _strip_plain(acc: Dictionary, faces: PackedVector3Array,
-		a: Vector3, b: Vector3, c: Vector3, d: Vector3,
-		na: Vector3, nc: Vector3, stations: PackedFloat64Array, i: int,
-		tile_m: float) -> void:
-	var u0: float = stations[i] / tile_m
-	var u1: float = stations[i + 1] / tile_m
-	_strip(acc, faces, a, b, c, d, na, nc,
-			Vector2(u0, 0.0), Vector2(u0, 1.0), Vector2(u1, 0.0), Vector2(u1, 1.0))
+## Same, with structural UVs between stations [param i] and i+1: along the road over the tile size,
+## across the section by index. The structure is never read as a texture flow, so this only has to be
+## stable and non-degenerate.
+static func _strip_plain(deck: Deck, acc: Acc, quad: PackedVector3Array, na: Vector3, nc: Vector3,
+		i: int) -> void:
+	var u0: float = deck.stations[i] / deck.tile_m
+	var u1: float = deck.stations[i + 1] / deck.tile_m
+	_strip(deck, acc, quad, na, nc,
+			PackedVector2Array([Vector2(u0, 0.0), Vector2(u0, 1.0), Vector2(u1, 0.0), Vector2(u1, 1.0)]))
 
 
-static func _tri(acc: Dictionary, faces: PackedVector3Array,
-		a: Vector3, b: Vector3, c: Vector3, outward: Vector3) -> void:
-	_push(acc, faces, a, b, c, outward, outward, outward,
-			Vector2.ZERO, Vector2(1.0, 0.0), Vector2(1.0, 1.0))
-
-
-static func _push(acc: Dictionary, faces: PackedVector3Array,
-		a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3,
-		nc: Vector3, ua: Vector2, ub: Vector2, uc: Vector2,
-		ca: Color = Color.WHITE, cb: Color = Color.WHITE,
-		cc: Color = Color.WHITE) -> void:
-	var v: PackedVector3Array = acc["v"]
-	var nrm: PackedVector3Array = acc["n"]
-	var uv: PackedVector2Array = acc["uv"]
-	var col: PackedColorArray = acc["col"]
+static func _tri(deck: Deck, acc: Acc, a: Vector3, b: Vector3, c: Vector3, outward: Vector3) -> void:
+	var v := acc.v
+	var n := acc.n
+	var uv := acc.uv
+	var col := acc.col
+	var faces := deck.faces
 	v.append(a); v.append(b); v.append(c)
-	nrm.append(na); nrm.append(nb); nrm.append(nc)
-	uv.append(ua); uv.append(ub); uv.append(uc)
-	col.append(ca); col.append(cb); col.append(cc)
-	acc["v"] = v
-	acc["n"] = nrm
-	acc["uv"] = uv
-	acc["col"] = col
+	n.append(outward); n.append(outward); n.append(outward)
+	uv.append(Vector2.ZERO); uv.append(Vector2(1.0, 0.0)); uv.append(Vector2(1.0, 1.0))
+	col.append(Color.WHITE); col.append(Color.WHITE); col.append(Color.WHITE)
 	faces.append(a); faces.append(b); faces.append(c)
 
 
 ## Shift an accumulator's UVs by whole tiles so they sit near the origin. Whole
 ## tiles only, so a tiling texture is unchanged.
-static func _recenter_uvs(acc: Dictionary) -> void:
-	var uv: PackedVector2Array = acc["uv"]
+static func _recenter_uvs(acc: Acc) -> void:
+	var uv := acc.uv
 	if uv.is_empty():
 		return
 	var min_u := uv[0].x
@@ -449,23 +463,18 @@ static func _recenter_uvs(acc: Dictionary) -> void:
 		return
 	for i in uv.size():
 		uv[i] -= off
-	acc["uv"] = uv
-
-
-static func _acc() -> Dictionary:
-	return {"v": PackedVector3Array(), "n": PackedVector3Array(),
-			"uv": PackedVector2Array(), "col": PackedColorArray()}
+	acc.uv = uv
 
 
 ## Add one accumulator to [param mesh] as a surface, with tangents — the road
 ## materials are normal-mapped and SurfaceTool is what generates them.
-static func _commit(mesh: ArrayMesh, acc: Dictionary) -> void:
-	var v: PackedVector3Array = acc["v"]
+static func _commit(mesh: ArrayMesh, acc: Acc) -> void:
+	var v := acc.v
 	if v.is_empty():
 		return
-	var nrm: PackedVector3Array = acc["n"]
-	var uv: PackedVector2Array = acc["uv"]
-	var col: PackedColorArray = acc["col"]
+	var nrm := acc.n
+	var uv := acc.uv
+	var col := acc.col
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i in v.size():

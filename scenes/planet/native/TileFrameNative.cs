@@ -459,7 +459,7 @@ public partial class TileFrameNative : RefCounted
     }
 
     /// <summary>
-    /// The relief of PlanetChunk.generate_mesh's probes for the next Normals: per vertex its biome
+    /// The relief of PlanetChunk.generate_mesh_healpix's probes for the next Normals: per vertex its biome
     /// (0 = none, k = entry k - 1 of the tables, one per relief biome of the chunk) and road weight.
     /// </summary>
     public void SetNormalRelief(int[] vertex, float[] roadWeight, double[] minM, double[] maxM, double[] wavelengthM)
@@ -486,7 +486,7 @@ public partial class TileFrameNative : RefCounted
     }
 
     /// <summary>
-    /// The analytical normal pass of PlanetChunk.generate_mesh over a whole chunk, in one call instead of
+    /// The analytical normal pass of PlanetChunk.generate_mesh_healpix over a whole chunk, in one call instead of
     /// one Sample4 per vertex plus the tangent frame in GDScript. A vertex it cannot answer exactly (a
     /// probe NaN, see Sample; a band vertex under pads) keeps its direction here and 0 in NormalsServed,
     /// and the caller does that one the usual way, which registers what was missing.

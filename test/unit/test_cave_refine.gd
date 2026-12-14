@@ -89,7 +89,7 @@ func test_the_ground_round_an_opening_follows_the_relief() -> void:
             grid_h[yi * (RES + 1) + xi] = data.swell(dir)
             world[yi * (RES + 1) + xi] = dir * (RADIUS + grid_h[yi * (RES + 1) + xi])
     var ctx := {"m_per_deg": RADIUS * PI / 180.0, "caves": zones}
-    var ref := GradeRefine.build(data, NSIDE, ipix, RES, grid_dirs, grid_h, band, ctx, PackedByteArray(), sampler, true)
+    var ref := GradeRefine.build(data, NSIDE, ipix, GradeRefine.Grid.new(RES, grid_dirs, grid_h, band), ctx, sampler, true)
     assert_false(ref.is_empty(), "the opening refines its cells")
     if ref.is_empty():
         return
@@ -150,7 +150,7 @@ func _patch(pd: PlanetData, ipix: int, ctx: Dictionary, sampler: Callable) -> Di
     for yi in RES + 1:
         for xi in RES + 1:
             grid_h[yi * (RES + 1) + xi] = sampler.call(grid_dirs[yi][xi])
-    return GradeRefine.build(pd, NSIDE, ipix, RES, grid_dirs, grid_h, band, ctx, PackedByteArray(), sampler, true)
+    return GradeRefine.build(pd, NSIDE, ipix, GradeRefine.Grid.new(RES, grid_dirs, grid_h, band), ctx, sampler, true)
 
 
 ## Two chunks sharing a border re-sample the sub-vertices of its edges, or both interpolate them: a small opening

@@ -154,8 +154,8 @@ func test_bed_follows_the_width_and_the_collision_is_the_visual() -> void:
 	var mpd := RADIUS * PI / 180.0
 	var sampler := _sampler(_bumpy)
 	var origin := HEALPix.lonlat2vec(LON0, LAT) * RADIUS
-	var bed := GradeBed.build_piece(z["centerline"], z["_cum_lengths"], prof, [], mpd, RADIUS,
-			sampler, 10.0, origin, true, true, RoadRibbon.UvMode.FLOW,
+	var bed := GradeBed.build_piece(z["centerline"], z["_cum_lengths"], prof, [],
+			RoadRibbon.Target.new(mpd, RADIUS, origin, true, true), sampler, 10.0, RoadRibbon.UvMode.FLOW,
 			func(_d: Vector3, _h: float = NAN) -> Color: return Color(0.1, 0.2, 0.5))
 	assert_gt((bed["faces"] as PackedVector3Array).size(), 0)
 	var verts: PackedVector3Array = bed["verts"]

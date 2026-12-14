@@ -770,8 +770,6 @@ func spawn_prop(proptype,data: Dictionary ) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_player(_player_scene_path: String = "", _spawn_point: int = 0):
-	var senderid = universe_scene.multiplayer.get_remote_sender_id()
-
 	if not multiplayer.is_server():
 		return
 

@@ -3,7 +3,7 @@ extends Node
 ##
 ## Loads the real planet (its scene's PlanetData: cracks, corundum, pack), warms
 ## it like PlanetTerrain.initialize does — timing each step — then builds the
-## mesh and the collision of chunks on the features, with the generate_mesh
+## mesh and the collision of chunks on the features, with the generate_mesh_healpix
 ## phase profile (PropNet.prof_on), next to a plain chunk of the same body.
 ##
 ## Run with:

@@ -1,3 +1,5 @@
+# gdlint: disable=max-public-methods
+# The terrain manager's public surface, static helpers included, is what the rest of the planet calls.
 @tool
 class_name PlanetTerrain
 extends Node3D
@@ -4135,7 +4137,7 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 				lod = lod_full
 		var key := _chunk_key_hp(nside, ipix)
 		# Snap centre to float32 so mi.position matches the cc_f32 used
-		# inside generate_mesh.  Without this, the float64→float32 delta
+		# inside generate_mesh_healpix.  Without this, the float64→float32 delta
 		# (~0.12 m per component at planet radius) shifts adjacent chunks'
 		# shared-edge vertices apart, creating visible seams.
 		p.out[key] = {
@@ -6608,7 +6610,8 @@ func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> vo
 				# The zones and the ground kept clear round the chunk, read here and not on the main thread: their
 				# modifier tiles may be decoded, the roads, pads and village beds gathered (as the chunk builders do).
 				var zones := NovaScatter.zone_context(data, nside, ipix)
-				var laid := NovaScatter.lay_chunk(descs, nside, ipix, res, grid, vid, center, zones, cancel, false, masks)
+				var laid := NovaScatter.lay_chunk(descs, nside, ipix, NovaScatter.Ground.new(res, grid, vid, center), zones,
+						cancel, false, masks)
 				PerfTasks.deferred("nova:scatter_done", _nova_scatter_done.bind(slot, job_id, mi_id, gen, epoch, cancel, masks,
 						laid)))
 			_nova_scatter_tasks[slot[0]] = cancel
@@ -6849,7 +6852,6 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	# Editor, bare preview (editor_bare): the ground alone, none of the decor below.
 	var decor := not (editor_bare and Engine.is_editor_hint())
 	# ---------- Vegetation MultiMesh ----------
-	var res := planet_data.get_resolution_for_lod(lod, info.get("nside", 0))
 	if decor and not planet_data.vegetation_rules.is_empty():
 		var dominated_lods: Array[int] = []
 		for rule: VegetationRule in planet_data.vegetation_rules:
@@ -7052,7 +7054,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	_tk = _perf_begin()
 	# Save terrain mesh to disk cache for future restarts — but ONLY if the
 	# chunk's export elevation tile is actually available. If the .r32 tile was
-	# missing/unreadable when the mesh was built, generate_mesh sampled the flat
+	# missing/unreadable when the mesh was built, generate_mesh_healpix sampled the flat
 	# equirect fallback, collapsing high plateaus toward sea level (the tarsis_3
 	# "terrain 3-6 km below the props" bug). Persisting such a mesh makes the bad
 	# bake "valid" forever, while the editor (fresh regen) and server collision
@@ -8033,7 +8035,7 @@ func _sweep_orphan_bridges() -> void:
 
 
 ## Move the road surfaces of [param mesh] (meta "road_surfaces", set by
-## PlanetChunk.generate_mesh) to a MeshInstance3D of their own under
+## PlanetChunk.generate_mesh_healpix) to a MeshInstance3D of their own under
 ## [param mi], kept in info["roads_mi"]. The chunk mesh itself is left whole.
 func _split_road_surfaces(info: Dictionary, mi: MeshInstance3D, mesh: ArrayMesh,
 		prebuilt: ArrayMesh = null) -> void:

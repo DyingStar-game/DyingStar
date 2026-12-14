@@ -144,10 +144,7 @@ static func generate(entrance_radius: float = ENTRANCE_RADIUS,
 			# Occasional damp patches.
 			if _wall_noise(float(si) * 3.0, float(ri) * 2.0, 0.5) > 0.3:
 				seg_col = seg_col.lerp(col_wet, 0.3)
-			_add_quad(verts, normals, colors,
-				r0[si], r0[si + 1], r1[si + 1], r1[si],
-				n0[si], n0[si + 1], n1[si + 1], n1[si],
-				seg_col)
+			_add_ring_quad(verts, normals, colors, r0, r1, n0, n1, si, seg_col)
 
 	# Tunnel floor (flat strip along the bottom of the arch).
 	for ri in TUNNEL_RINGS:
@@ -163,11 +160,10 @@ static func generate(entrance_radius: float = ENTRANCE_RADIUS,
 		var r1x := lerpf(entrance_radius, chamber_radius * 0.65, t1)
 		# Floor colour gets darker deeper.
 		var floor_col := col_floor.lerp(col_rock_dark, t0 * 0.5)
-		_add_quad(verts, normals, colors,
+		_add_quad_flat(verts, normals, colors,
 			Vector3(-r0x, y0, z0), Vector3(r0x, y0, z0),
 			Vector3(r1x, y1, z1), Vector3(-r1x, y1, z1),
-			Vector3.UP, Vector3.UP, Vector3.UP, Vector3.UP,
-			floor_col)
+			Vector3.UP, floor_col)
 
 	# ── Tunnel stalactites ────────────────────────────────────────
 	# Cone-shaped rock formations hanging from the tunnel ceiling.
@@ -246,10 +242,7 @@ static func generate(entrance_radius: float = ENTRANCE_RADIUS,
 			# Occasional wet/mineral streaks.
 			if _wall_noise(float(si) * 2.0, float(ri) * 3.0 + 50.0, 0.4) > 0.25:
 				dome_col = dome_col.lerp(col_wet, 0.35)
-			_add_quad(verts, normals, colors,
-				r0[si], r0[si + 1], r1[si + 1], r1[si],
-				n0[si], n0[si + 1], n1[si + 1], n1[si],
-				dome_col)
+			_add_ring_quad(verts, normals, colors, r0, r1, n0, n1, si, dome_col)
 
 	# Chamber floor (disc with slight unevenness).
 	for si in SEGMENTS:
@@ -281,10 +274,9 @@ static func generate(entrance_radius: float = ENTRANCE_RADIUS,
 		var wall_bot1 := ch_centre + Vector3(cos(theta1) * chamber_radius, 0.0,
 				sin(theta1) * chamber_radius)
 		var wn := -Vector3(cos(theta0), 0.0, sin(theta0)).normalized()
-		_add_quad(verts, normals, colors,
+		_add_quad_flat(verts, normals, colors,
 			wall_bot0, wall_bot1, wall_top1, wall_top0,
-			wn, wn, wn, wn,
-			col_rock_dark)
+			wn, col_rock_dark)
 
 	# ── 3. Chamber stalactites (large, dramatic formations) ──────
 	for ci in CHAMBER_STALACTITE_COUNT:
@@ -466,19 +458,35 @@ static func _wall_noise(s: float, r: float, scale: float) -> float:
 		+ sin(s * 13.3 + r * 5.7) * 0.2) * scale
 
 
-## Append two triangles forming a quad (v0→v1→v2→v3 CCW).
-static func _add_quad(
+## Append two triangles forming a quad (v0→v1→v2→v3 CCW), all four corners facing [param normal].
+static func _add_quad_flat(
 		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray,
 		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
-		n0: Vector3, n1: Vector3, n2: Vector3, n3: Vector3,
-		col: Color) -> void:
+		normal: Vector3, col: Color) -> void:
 	# Triangle 1: v0, v1, v2
 	v.append(v0); v.append(v1); v.append(v2)
-	n.append(n0); n.append(n1); n.append(n2)
+	n.append(normal); n.append(normal); n.append(normal)
 	c.append(col); c.append(col); c.append(col)
 	# Triangle 2: v0, v2, v3
 	v.append(v0); v.append(v2); v.append(v3)
-	n.append(n0); n.append(n2); n.append(n3)
+	n.append(normal); n.append(normal); n.append(normal)
+	c.append(col); c.append(col); c.append(col)
+
+
+## Append the quad that stitches segment [param si] of ring [param r0] to the same segment of the next
+## ring [param r1] (r0[si] → r0[si+1] → r1[si+1] → r1[si], CCW), each corner with its ring's normal
+## ([param n0], [param n1]).
+static func _add_ring_quad(
+		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray,
+		r0: PackedVector3Array, r1: PackedVector3Array, n0: PackedVector3Array, n1: PackedVector3Array,
+		si: int, col: Color) -> void:
+	# Triangle 1: v0, v1, v2
+	v.append(r0[si]); v.append(r0[si + 1]); v.append(r1[si + 1])
+	n.append(n0[si]); n.append(n0[si + 1]); n.append(n1[si + 1])
+	c.append(col); c.append(col); c.append(col)
+	# Triangle 2: v0, v2, v3
+	v.append(r0[si]); v.append(r1[si + 1]); v.append(r1[si])
+	n.append(n0[si]); n.append(n1[si + 1]); n.append(n1[si])
 	c.append(col); c.append(col); c.append(col)
 
 
@@ -571,7 +579,7 @@ static func _add_pillar(
 			var v2 := base_pos + Vector3(cos(theta1) * r1, y1, sin(theta1) * r1)
 			var v3 := base_pos + Vector3(cos(theta0) * r1, y1, sin(theta0) * r1)
 			var fn := Vector3(cos(theta0), 0.0, sin(theta0)).normalized()
-			_add_quad(v, n, c, v0, v1, v2, v3, fn, fn, fn, fn, ring_col)
+			_add_quad_flat(v, n, c, v0, v1, v2, v3, fn, ring_col)
 
 	# Top and bottom caps.
 	for si in sides:

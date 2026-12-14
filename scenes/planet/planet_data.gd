@@ -1031,7 +1031,7 @@ func sample_nside_for(hp_nside: int) -> int:
 # cache de meshes — jamais par mesure directe. Ce compteur est la mesure directe : c'est lui qui
 # dimensionne le bundle, le budget de cache et l'egress si on passe au streaming.
 #
-# Écrit depuis les tâches WorkerThreadPool (load_chunk_heightmap est appelé dans generate_mesh), donc
+# Écrit depuis les tâches WorkerThreadPool (load_chunk_heightmap est appelé dans generate_mesh_healpix), donc
 # protégé par son propre mutex — surtout pas _cache_mutex, dont le chemin serveur (_server_no_evict)
 # se passe délibérément.
 static var prof_tile_requests: int = 0
@@ -1041,7 +1041,7 @@ static var prof_tile_disk_reads: int = 0
 static var prof_tile_usec: int = 0
 ## "hp_n<nside>_p<ipix>" -> nombre de demandes. Sa TAILLE est le chiffre recherché.
 static var prof_tiles_seen: Dictionary = {}
-## Temps de lecture de tuile CUMULÉ PAR THREAD, pour que generate_mesh puisse mesurer sa PROPRE
+## Temps de lecture de tuile CUMULÉ PAR THREAD, pour que generate_mesh_healpix puisse mesurer sa PROPRE
 ## part plutôt que le total global.
 ##
 ## Sans ça, la ligne clé de la phase 0 est fausse : le premier relevé client affichait
@@ -1050,7 +1050,7 @@ static var prof_tiles_seen: Dictionary = {}
 ## spawners — pendant que le dénominateur ne couvrait que les 3 meshes réellement générés.
 ## Une part relative n'a de sens que si numérateur et dénominateur parlent du même travail.
 ##
-## generate_mesh lit ce compteur au début et à la fin de son propre thread et prend la différence :
+## generate_mesh_healpix lit ce compteur au début et à la fin de son propre thread et prend la différence :
 ## chaque tâche worker a son entrée, personne ne partage rien. Même modèle que les FileAccess
 ## par thread de [HeightPack].
 static var _prof_tile_usec_by_thread: Dictionary = {}
@@ -6758,7 +6758,7 @@ func get_river_material() -> Material:
 
 ## Load (and memoise) a road material by resource path — thread-safe.
 ##
-## PlanetChunk.generate_mesh() runs on WorkerThreadPool tasks and used to do the
+## PlanetChunk.generate_mesh_healpix() runs on WorkerThreadPool tasks and used to do the
 ## has/load/store dance on _road_material_cache inline, unsynchronised: several
 ## mesh tasks could call ResourceLoader.load() for the same path and write the
 ## Dictionary concurrently. Negative results are cached too, so a missing .tres

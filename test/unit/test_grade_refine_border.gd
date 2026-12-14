@@ -40,8 +40,7 @@ func _patch(pd: PlanetData, ipix: int, ctx: Dictionary) -> Dictionary:
 			if h != raw:
 				band[yi * (RES + 1) + xi] = 1
 	# The sampler is the RAW relief: the patch carves its re-sampled sub-vertices itself.
-	return GradeRefine.build(pd, NSIDE, ipix, RES, grid_dirs, grid_h, band, ctx,
-			PackedByteArray(), f, true)
+	return GradeRefine.build(pd, NSIDE, ipix, GradeRefine.Grid.new(RES, grid_dirs, grid_h, band), ctx, f, true)
 
 
 func _key(p: Vector3) -> String:
@@ -143,8 +142,8 @@ func test_a_slid_corner_takes_its_cells_along() -> void:
 	var slid_dir: Vector3 = ((grid_dirs[cy][cx] as Vector3)
 			+ toward.normalized() * (0.4 * pitch / RADIUS)).normalized()
 	world[c] = slid_dir * (RADIUS + grid_h[c])
-	var ref := GradeRefine.build(pd, NSIDE, ipix, RES, grid_dirs, grid_h, band, ctx,
-			PackedByteArray(), f, true, world)
+	var ref := GradeRefine.build(pd, NSIDE, ipix,
+			GradeRefine.Grid.new(RES, grid_dirs, grid_h, band, PackedByteArray(), world), ctx, f, true)
 	assert_false(ref.is_empty(), "the pad refines its cells")
 	if ref.is_empty():
 		return
