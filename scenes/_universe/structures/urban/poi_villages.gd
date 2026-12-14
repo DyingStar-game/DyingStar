@@ -56,6 +56,8 @@ var _spawn_todo: Array = []
 var _spawn_item_at: int = 0
 var _spawn_pads: Array = []
 var _spawn_holds_stream: bool = false
+## SERVER: the spawn cannot happen (no spawn_scene, or one that cannot be found or loaded): nothing to wait for.
+var _spawn_gave_up: bool = false
 
 ## First time spawn_items found the ground unreadable (0 = it has not), and whether a retry is set.
 var _ground_wait_since_ms: int = 0
@@ -117,6 +119,16 @@ func apply_prop_data(data: Dictionary) -> void:
 		PerfTasks.deferred("poi_villages:spawn_items", spawn_items)
 
 
+## SERVER: must this village stay awake? Horizon asked for its habs (spawn_requested) and they are not all out
+## yet: it waits for its ground (up to GROUND_WAIT_MAX_MS) or is spawning them. Put to sleep meanwhile (the
+## streamer's dormant delay, 10 s, is shorter than that wait), it never spawned them and nothing woke it again:
+## M0002, woken while the server was loading, held every new player out (2026-12-14).
+func awaits_spawn() -> bool:
+	if not spawn_requested or _spawn_gave_up:
+		return false
+	return not is_spawned or not _spawn_steps.is_empty()
+
+
 func spawn_items() -> void:
 	# The first apply_prop_data runs before add_child and before the uuid is assigned: wait for the
 	# second one, when the village is a real networked frame its items can be parented to.
@@ -127,10 +139,12 @@ func spawn_items() -> void:
 		return
 	if spawn_scene == "":
 		push_warning("[PoiVillages] %s: no spawn_scene, nothing to spawn" % name)
+		_spawn_gave_up = true
 		return
 	var path: String = spawn_scene if spawn_scene.begins_with("res://") else "res://" + spawn_scene
 	if not ResourceLoader.exists(path):
 		push_warning("[PoiVillages] %s: spawn_scene '%s' not found" % [name, path])
+		_spawn_gave_up = true
 		return
 	# Stand on the ground FIRST: every item's pose is composed with ours below, so a village stored
 	# kilometres above or under its ground (startup_items.json) spawns all of it there. The buildings
@@ -170,6 +184,7 @@ func _spawn_read_layout() -> bool:
 				return true
 	push_warning("[PoiVillages] %s: spawn_scene '%s' could not be loaded" % [name, _spawn_path])
 	is_spawned = false
+	_spawn_gave_up = true
 	_spawn_steps = [_spawn_nothing]
 	return false
 

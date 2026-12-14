@@ -3431,6 +3431,11 @@ func _stream_capture(uuid: String) -> void:
 			od["parent_id"] = pid
 	od["position"] = {"x": body.position.x, "y": body.position.y, "z": body.position.z}
 	od["rotation"] = {"x": body.rotation.x, "y": body.rotation.y, "z": body.rotation.z}
+	if body.has_method("awaits_spawn"):
+		# A village: whether its items are out, which its own data (from Horizon) does not know yet when it sleeps.
+		od["is_spawned"] = bool(body.get("is_spawned"))
+		if not bool(body.call("awaits_spawn")) and not od["is_spawned"]:
+			od["_spawn_gave_up"] = true  # nothing it can spawn: not woken again for it (_awaits_village_spawn)
 	e["event"]["data"]["object_data"] = od
 
 
@@ -3447,6 +3452,8 @@ func _stream_sleep(uuid: String) -> bool:
 		return false
 	if (node as Node).has_meta(ZONE_FROZEN_META) or _stream_holds_player(node):
 		return false
+	if (node as Node).has_method("awaits_spawn") and bool(node.call("awaits_spawn")):
+		return false  # a village spawning the habs Horizon asked for: asleep now, it would never spawn them
 	var subtree: Array = prop_registry.subtree(uuid)
 	for u in subtree:
 		_stream_capture(u)
@@ -3547,6 +3554,11 @@ func _interest_release_sweep() -> void:
 		var e: Dictionary = prop_registry.get_entry(u)
 		if e.is_empty():
 			continue
+		if _awaits_village_spawn(e):
+			# Its habs are still to spawn, wherever the players are: never let go of it, and woken if it sleeps.
+			e.erase("release_since")
+			_stream_wake_requested_village(u)
+			continue
 		if waited.has(u) or _interest_wants(e, points):
 			e.erase("release_since")
 			continue
@@ -3563,6 +3575,19 @@ func _interest_release_sweep() -> void:
 		if _heap_trimmer != null:  # null until _ready (a test drives the sweep on a bare server)
 			_heap_trimmer.note_released(released.size())
 	_release_stat_usec += Time.get_ticks_usec() - t0
+
+
+## Is [param e] a poi_village whose habs Horizon asked for (spawn_requested) and that has not spawned them yet?
+## Its node knows when it is awake (PoiVillages.awaits_spawn), its data else.
+func _awaits_village_spawn(e: Dictionary) -> bool:
+	if str(e.get("type", "")) != "poi_village":
+		return false
+	var node = e.get("node")
+	if node != null and is_instance_valid(node) and (node as Node).has_method("awaits_spawn"):
+		return bool(node.call("awaits_spawn"))
+	var od: Dictionary = e["event"]["data"].get("object_data", {})
+	return bool(od.get("spawn_requested", false)) and not bool(od.get("is_spawned", false)) \
+			and not bool(od.get("_spawn_gave_up", false))
 
 
 ## The registry entries joining players wait for (pending_messages_player_parenting): their parent and
