@@ -84,6 +84,10 @@ var _billows: Texture3D = null
 var _noise_task := -1
 var _noise_images: Array = []  # written by the task: [the grain's Image, the billows' Array[Image]]
 var _wall_grounds := {}  # a wall's id → the ground under it (WallGround)
+## The grounds of walls gone from the view whose read still runs on a worker: kept until it is done, then joined
+## (_drop_retired). Joining them at once held the frame until a worker took the task: 22-24 s in the intro of
+## 2026-12-14, the pool full of terrain chunks.
+var _retired_grounds: Array[WallGround] = []
 var _open_air := 1.0  # 1 in the open, 0 with the eye in a cave (CAVE_*)
 var _wall_sounds := {}  # a wall's id → its sound (DustWallSound), client only
 var _tints := {}  # id → [the ground's dust colour now, the one eased toward, when it is read next (s)]
@@ -158,6 +162,7 @@ func _process(delta: float) -> void:
 	var over_ground := NAN  # the eye's height over the ground, read once a frame when a wall's sound needs it
 	# `weather:advance` / `weather:refresh` on the [CPerf+] line: this script's 15-25 ms frames
 	# (2026-11-29 preprod log) are one or the other.
+	_drop_retired()
 	var tok: int = ClientPerf.scope_begin()
 	for entry: Array in _shown.values():
 		(entry[0] as Node3D).position += (entry[1] as Vector3) * delta
@@ -175,7 +180,13 @@ func _process(delta: float) -> void:
 		return
 	_since = 0.0
 	tok = ClientPerf.scope_begin()
+	# The devils' and walls' ground may lag a dune mask still to build (PlanetData.begin_dune_lag).
+	var lag_data: PlanetData = _planet.planet_data if _planet != null else null
+	if lag_data != null:
+		lag_data.begin_dune_lag()
 	_refresh(camera_now)
+	if lag_data != null:
+		lag_data.end_dune_lag()
 	ClientPerf.scope_end("weather:refresh", tok)
 
 
@@ -187,10 +198,22 @@ func _refresh(camera: Node3D) -> void:
 			and _planet.to_local(camera.global_position).length() < _planet.planet_data.radius * EYE_RADII_MAX:
 		_open_air = smoothstep(CAVE_GONE_M, CAVE_FULL_M, _planet.surface_altitude_of(camera.global_position))
 		var at := HEALPix.vec2lonlat(_planet.to_local(camera.global_position).normalized())
-		for devil: Dictionary in weather.devils_near(_planet, at, DEVIL_RANGE_M):
+		# weather:devils / weather:walls (debug_perf): working them out, then laying them on the ground. A refresh
+		# took 1.8-4.9 s at the intro's village, under a worker pool full of terrain, and 5-100 ms offline (2026-12-14).
+		var tok: int = ClientPerf.scope_begin()
+		var devils: Array = weather.devils_near(_planet, at, DEVIL_RANGE_M)
+		ClientPerf.scope_end("weather:devils", tok)
+		tok = ClientPerf.scope_begin()
+		for devil: Dictionary in devils:
 			_show(seen, devil, _make_devil, _devil_frame(devil))
-		for wall: Dictionary in weather.walls_near(_planet, at):
+		ClientPerf.scope_end("weather:devil_frames", tok)
+		tok = ClientPerf.scope_begin()
+		var walls: Array = weather.walls_near(_planet, at)
+		ClientPerf.scope_end("weather:walls", tok)
+		tok = ClientPerf.scope_begin()
+		for wall: Dictionary in walls:
 			_show(seen, wall, _make_wall, _wall_frame(wall))
+		ClientPerf.scope_end("weather:wall_frames", tok)
 	for id: int in _shown.keys():
 		if not seen.has(id):
 			_forget(id)
@@ -203,7 +226,11 @@ func _forget(id: int) -> void:
 	if entry[2] != null:
 		(entry[2] as Node).queue_free()
 	if _wall_grounds.has(id):
-		(_wall_grounds[id] as WallGround).finish()
+		var under: WallGround = _wall_grounds[id]
+		if under.reading():
+			_retired_grounds.append(under)
+		else:
+			under.finish()
 		_wall_grounds.erase(id)
 	_tints.erase(id)
 	if _wall_sounds.has(id):
@@ -212,9 +239,20 @@ func _forget(id: int) -> void:
 	_shown.erase(id)
 
 
+## Joins the reads of the grounds _forget put aside once a worker has run them.
+func _drop_retired() -> void:
+	for i in range(_retired_grounds.size() - 1, -1, -1):
+		if not _retired_grounds[i].reading():
+			_retired_grounds[i].finish()
+			_retired_grounds.remove_at(i)
+
+
 func _exit_tree() -> void:
 	for under: WallGround in _wall_grounds.values():
 		under.finish()
+	for under: WallGround in _retired_grounds:
+		under.finish()
+	_retired_grounds.clear()
 	if _noise_task >= 0:
 		PerfTasks.wait(_noise_task, "weather_phenomena")
 		_noise_task = -1

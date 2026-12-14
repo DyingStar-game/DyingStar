@@ -229,6 +229,11 @@ var _built := 0
 var _built_ms := 0.0
 var _last_view := Vector2.INF
 var _altitude := -INF
+## The worker working out the wanted tiles (_collect_wanted), -1 when none, and what it hands back ("wanted"). On the
+## main thread, a massif's mask read on a grid of points for each new quadtree tile took up to 3.9 s of a frame of the
+## intro's descent, the view moving past REFRESH_M every frame (2026-12-14).
+var _collect_task := -1
+var _collect_out := {}
 
 
 ## The field of [param rel] with material [param mat]; it sits at the planet's centre (every tile carries its
@@ -250,22 +255,35 @@ func _process(_delta: float) -> void:
 	var eye := to_local(cam.global_position)
 	var view := _rel.plane_of(eye)
 	var altitude := maxf(0.0, eye.length() - _rel.data.radius)
+	if _collect_task >= 0 and WorkerThreadPool.is_task_completed(_collect_task):
+		WorkerThreadPool.wait_for_task_completion(_collect_task)
+		_collect_task = -1
+		var tok: int = ClientPerf.scope_begin()
+		_apply_collect(_collect_out.get("wanted", {}))
+		ClientPerf.scope_end("dm:apply", tok)
 	# Keep all close levels on high peaks. Above them, stop refining invisible detail.
-	if view.distance_to(_last_view) > REFRESH_M or absf(altitude - _altitude) > maxf(REFRESH_M, altitude * 0.02):
-		_collect(view, altitude)
+	if _collect_task < 0 and (view.distance_to(_last_view) > REFRESH_M
+			or absf(altitude - _altitude) > maxf(REFRESH_M, altitude * 0.02)):
+		_last_view = view
+		_altitude = altitude
+		_collect_out = {}
+		_collect_task = PerfTasks.add_task("dm:collect", _collect_wanted.bind(_collect_out, view, altitude))
 	# Rebuild the priority list only when the view changes. Once settled there is
 	# no scan of resident tiles, even if several reliefs are visible at once.
 	if not _joins_dirty:
 		return
 	var started := 0
+	# dm:start / dm:joins (debug_perf): the material's first ground read and the tiles started, then the seams.
+	var tok_start: int = ClientPerf.scope_begin()
 	while not _queue.is_empty() and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
-			_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, _rel.data.ground_albedo_at(dir))
+			var albedo := _rel.data.ground_albedo_at(dir)
+			_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
 			if _rel.zone_key != "":
 				_mat.set_shader_parameter("massif", 1.0)
 				# A massif's foot fades to the plain's own colour, not darkened: its band is kilometres long.
-				_mat.set_shader_parameter("sol_couleur", _rel.data.ground_albedo_at(dir))
+				_mat.set_shader_parameter("sol_couleur", albedo)
 		var key: String = _queue.pop_back()
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
@@ -273,7 +291,9 @@ func _process(_delta: float) -> void:
 		started += 1
 		_running += 1
 		t.job = PerfTasks.add_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
+	ClientPerf.scope_end("dm:start", tok_start)
 	if _queue.is_empty() and _running == 0:
+		var tok_joins: int = ClientPerf.scope_begin()
 		for key: String in _tiles.keys():
 			if not _wanted.has(key):
 				var t: Dictionary = _tiles[key]
@@ -283,32 +303,40 @@ func _process(_delta: float) -> void:
 				_tiles.erase(key)
 		_update_joins()
 		_joins_dirty = false
+		ClientPerf.scope_end("dm:joins", tok_joins)
 
 
 # Tiles can still be sampling the field when the last chunk releases it on teleport.
 func _exit_tree() -> void:
+	if _collect_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_collect_task)
+		_collect_task = -1
 	for t in _tiles.values():
 		if t.has("job"):
 			WorkerThreadPool.wait_for_task_completion(t.job)
 			t.erase("job")
 
 
-func _collect(view: Vector2, altitude: float) -> void:
-	_joins_dirty = true
-	_last_view = view
-	_altitude = altitude
-	_wanted.clear()
+## Worker: the tiles wanted from [param view] at [param altitude], into [param out] ("wanted": "level_ix_iy" ->
+## [x0, y0, level, distance]). Reads only the relief, whose mask and C# object are worker-thread safe.
+func _collect_wanted(out: Dictionary, view: Vector2, altitude: float) -> void:
+	var wanted := {}
 	var root: float = LEVELS[0][0]
 	# Include the complete outer ring of root tiles on both sides.
 	var limit := FAR_M
 	var span := limit + root
-	if _chain_anchor.is_finite() and _rel.zone_key == "" \
-			and not _rel.native.TouchesTile(view.x - span, view.y - span, 2.0 * span):
-		_queue.clear()
-		return
-	for iy in range(floori((view.y - limit) / root), floori((view.y + limit) / root) + 1):
-		for ix in range(floori((view.x - limit) / root), floori((view.x + limit) / root) + 1):
-			_want(0, ix, iy, view)
+	if not (_chain_anchor.is_finite() and _rel.zone_key == ""
+			and not _rel.native.TouchesTile(view.x - span, view.y - span, 2.0 * span)):
+		for iy in range(floori((view.y - limit) / root), floori((view.y + limit) / root) + 1):
+			for ix in range(floori((view.x - limit) / root), floori((view.x + limit) / root) + 1):
+				_want(wanted, altitude, 0, ix, iy, view)
+	out["wanted"] = wanted
+
+
+## Main thread: [param wanted] (_collect_wanted) becomes the field's, the tiles it lacks queued, nearest last.
+func _apply_collect(wanted: Dictionary) -> void:
+	_joins_dirty = true
+	_wanted = wanted
 	_queue.clear()
 	for key: String in _wanted:
 		if not _tiles.has(key):
@@ -317,7 +345,7 @@ func _collect(view: Vector2, altitude: float) -> void:
 
 
 ## Quadtree descent: tile (ix, iy) of [param level] is wanted whole, or split in four nearer the viewer.
-func _want(level: int, ix: int, iy: int, view: Vector2) -> void:
+func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, view: Vector2) -> void:
 	var size: float = LEVELS[level][0]
 	var x0 := ix * size
 	var y0 := iy * size
@@ -328,12 +356,12 @@ func _want(level: int, ix: int, iy: int, view: Vector2) -> void:
 		return
 	# A massif fills the whole view: finer tiles further out, or its mid-distance slopes look faceted.
 	var split := SPLIT * (MASSIF_SPLIT if _rel.zone_key != "" else 1.0)
-	if level < LEVELS.size() - 1 and maxf(d, _altitude - 16000.0) < split * size:
+	if level < LEVELS.size() - 1 and maxf(d, altitude - 16000.0) < split * size:
 		for j in 2:
 			for i in 2:
-				_want(level + 1, ix * 2 + i, iy * 2 + j, view)
+				_want(wanted, altitude, level + 1, ix * 2 + i, iy * 2 + j, view)
 		return
-	_wanted["%d_%d_%d" % [level, ix, iy]] = [x0, y0, level, d]
+	wanted["%d_%d_%d" % [level, ix, iy]] = [x0, y0, level, d]
 
 
 ## Worker: the tile's ground grid, then its arrays (C#).

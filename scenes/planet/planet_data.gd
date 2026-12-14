@@ -5692,6 +5692,26 @@ static func _has_pack_lines(mods: Dictionary) -> bool:
 
 
 func _pack_canyon_tile(ip: int, level: int) -> RefCounted:
+	var tok := _main_scope()
+	var out := _pack_canyon_tile_built(ip, level)
+	_main_scope_end("canyon:tile", tok)
+	return out
+
+
+## A ClientPerf scope (debug_perf) opened on the main thread only, 0 elsewhere and in the editor: what a ground
+## reading builds there (a tile's dune mask, canyon set) shows on the hitch lines; the workers build them too.
+static func _main_scope() -> int:
+	if Engine.is_editor_hint() or OS.get_thread_caller_id() != OS.get_main_thread_id():
+		return 0
+	return ClientPerf.scope_begin()
+
+
+static func _main_scope_end(scope_name: String, token: int) -> void:
+	if token != 0:
+		ClientPerf.scope_end(scope_name, token)
+
+
+func _pack_canyon_tile_built(ip: int, level: int) -> RefCounted:
 	var key: int = (level << 32) | ip
 	# A streamed tile still on its way reads as empty: answer without it, but do not remember that answer (the chunks
 	# that need it wait meanwhile, modifiers_pending_at).
@@ -5745,6 +5765,20 @@ var _dunes_on := false
 var _dune_native: RefCounted = null
 ## Export ipix → mask (DuneRelief.build_mask), under _dune_mutex.
 var _dune_masks: Dictionary = {}
+## Export ipix → [the tiles still streaming it read (_dune_pending_sig), the mask built without them], under
+## _dune_mutex: kept while those same tiles are on their way, the mask is built again only when one of them lands.
+## Built again at every reading before, a ground reading on the main thread under the intro's streaming took
+## 0.3-0.7 s (dust:eye, atmo:sea, 2026-12-14).
+var _dune_provisional: Dictionary = {}
+## Export ipix → the pool task building its mask (_dune_build_later), under _dune_mutex; joined by the main thread.
+var _dune_building: Dictionary = {}
+## Main thread: > 0 while a reader that may do without the dunes reads the ground ([method begin_dune_lag]).
+var _dune_lag := 0
+## Main thread: how many masks were answered as "no dunes" under [method begin_dune_lag] because none was built
+## yet. A cache of what was read compares it before and after its reading, and keeps nothing when it moved
+## (ClimateWeather.relief_at).
+var dune_lagged := 0
+const _NO_DUNES := [0.0]
 var _dune_mutex := Mutex.new()
 ## Floor of the dunes' LOD gate: the finest vertex pitch of the body.
 var _dune_finest := 0.0
@@ -5758,8 +5792,10 @@ var _dune_zone_overrides: Dictionary = {}
 func prepare_dunes() -> void:
 	_dunes_on = false
 	_dune_native = null
+	_join_dune_builds()
 	_dune_mutex.lock()
 	_dune_masks = {}
+	_dune_provisional = {}
 	_dune_mutex.unlock()
 	var pack = _ensure_modifier_pack()
 	if pack == null or export_nside <= 0:
@@ -5789,8 +5825,10 @@ func set_dune_overrides(zones_by_tile: Dictionary) -> void:
 	for zones: Array in zones_by_tile.values():
 		for zone: Dictionary in zones:
 			PlanetChunk.index_populate_zone(zone)
+	_join_dune_builds()
 	_dune_mutex.lock()
 	_dune_masks = {}
+	_dune_provisional = {}
 	_dune_mutex.unlock()
 	_dune_finest = terrain_vertex_spacing_m()
 	_dune_native = DuneRelief.make_native(export_nside, radius, _dune_finest)
@@ -5817,27 +5855,135 @@ func dune_pois() -> Array:
 
 
 ## The dune mask of export tile [param ipix] (DuneRelief.build_mask), built on first ask and remembered — unless a
-## streamed tile it reads is still on its way: the answer is then provisional and not kept. Any thread.
+## streamed tile it reads is still on its way: the answer is then provisional, kept only until one of them lands.
+## Any thread. The main thread never builds a mask a worker can: when the tiles it read have landed since, it keeps
+## the last provisional answer while a worker builds the new one ([method _dune_build_later]), it waits for a build
+## already running, and the first mask of a tile sends the eight round it to the workers. Built there each time a
+## tile landed, the weather and the dust read 0.8-1.9 s of masks a frame in the intro's descent (2026-12-14).
+## The chunks (workers) still build every mask they read: only the main thread's readings may lag a landing.
 func dune_mask(ipix: int) -> PackedFloat32Array:
 	_dune_mutex.lock()
 	var hit: Variant = _dune_masks.get(ipix)
+	var held: Variant = _dune_provisional.get(ipix)
 	_dune_mutex.unlock()
 	if hit != null:
 		return hit
-	var pending := _dune_tiles_pending(ipix)
-	var mask := DuneRelief.build_mask(self, ipix)
-	if pending:
-		return mask
+	var sig := _dune_pending_sig(ipix)
+	if sig != 0 and held != null and int(held[0]) == sig:
+		return held[1]
+	var main := OS.get_thread_caller_id() == OS.get_main_thread_id()
+	if main:
+		_reap_dune_builds()
+		if held != null:
+			_dune_build_later(ipix)
+			return held[1]
+		if _dune_lag > 0:
+			_dune_build_later(ipix)
+			dune_lagged += 1
+			return PackedFloat32Array(_NO_DUNES)
+		_dune_mutex.lock()
+		var running: Variant = _dune_building.get(ipix)
+		_dune_building.erase(ipix)
+		_dune_mutex.unlock()
+		if running != null:
+			PerfTasks.wait(int(running), "planet_data.gd")
+			_dune_mutex.lock()
+			hit = _dune_masks.get(ipix)
+			held = _dune_provisional.get(ipix)
+			_dune_mutex.unlock()
+			if hit != null:
+				return hit
+			if held != null:
+				return held[1]
+	var tok := _main_scope()
+	var mask := _dune_store(ipix, sig, DuneRelief.build_mask(self, ipix))
+	_main_scope_end("dune:mask", tok)
+	if main:
+		for nb: Variant in HEALPix.get_neighbors_nest(export_nside, ipix).values():
+			if int(nb) >= 0:
+				_dune_build_later(int(nb))
+	return mask
+
+
+## Main thread: the ground readings until [method end_dune_lag] may do without the dunes of a tile whose mask is not
+## built yet — read as none while a worker builds it, rather than built here. For what only the client draws from
+## the ground around the eye (the weather, the dust, the dust sea): their first readings of a tile whose modifier
+## tiles just landed (decoded on first reading) took 0.3-1.9 s a frame at the intro's village (2026-12-14). Never
+## around a reading that places anything, nor on the server.
+func begin_dune_lag() -> void:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		_dune_lag += 1
+
+
+func end_dune_lag() -> void:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		_dune_lag = maxi(_dune_lag - 1, 0)
+
+
+## Keeps [param mask], built for export tile [param ipix] while the tiles of signature [param sig] were streaming
+## (_dune_pending_sig, 0: none), and returns the mask to answer with (one a racing thread kept first wins).
+func _dune_store(ipix: int, sig: int, mask: PackedFloat32Array) -> PackedFloat32Array:
 	_dune_mutex.lock()
 	var raced: Variant = _dune_masks.get(ipix)
 	if raced != null:
 		mask = raced
+	elif sig != 0:
+		_dune_provisional[ipix] = [sig, mask]
 	else:
+		_dune_provisional.erase(ipix)
 		_dune_masks[ipix] = mask
 	_dune_mutex.unlock()
-	if _dune_native != null and not bool(_dune_native.Has(ipix)):
+	if sig == 0 and _dune_native != null and not bool(_dune_native.Has(ipix)):
 		_dune_native.Put(ipix, mask)
 	return mask
+
+
+## Builds the mask of export tile [param ipix] on a worker, once at a time, unless it is known for good or for the
+## tiles streaming now. Main thread.
+func _dune_build_later(ipix: int) -> void:
+	_dune_mutex.lock()
+	var known: bool = _dune_masks.has(ipix) or _dune_building.has(ipix)
+	var held: Variant = _dune_provisional.get(ipix)
+	_dune_mutex.unlock()
+	if known:
+		return
+	if held != null:
+		var sig := _dune_pending_sig(ipix)
+		if sig != 0 and int(held[0]) == sig:
+			return
+	var task := PerfTasks.add_task("dune:mask", _dune_build_task.bind(self, ipix), false, "dune:mask")
+	_dune_mutex.lock()
+	_dune_building[ipix] = task
+	_dune_mutex.unlock()
+
+
+## A worker's [method _dune_build_later]: bound to [param data] itself (a method Callable would not hold it).
+static func _dune_build_task(data: PlanetData, ipix: int) -> void:
+	var sig := data._dune_pending_sig(ipix)
+	data._dune_store(ipix, sig, DuneRelief.build_mask(data, ipix))
+
+
+## Joins every mask build, done or not: what they build is about to be thrown away. Main thread.
+func _join_dune_builds() -> void:
+	_dune_mutex.lock()
+	var tasks: Array = _dune_building.values()
+	_dune_building = {}
+	_dune_mutex.unlock()
+	for task: Variant in tasks:
+		WorkerThreadPool.wait_for_task_completion(int(task))
+
+
+## Joins the mask builds that are done (each task is waited on once). Main thread.
+func _reap_dune_builds() -> void:
+	_dune_mutex.lock()
+	var done: Array = []
+	for ipix: Variant in _dune_building.keys():
+		if WorkerThreadPool.is_task_completed(int(_dune_building[ipix])):
+			done.append(_dune_building[ipix])
+			_dune_building.erase(ipix)
+	_dune_mutex.unlock()
+	for task: Variant in done:
+		WorkerThreadPool.wait_for_task_completion(int(task))
 
 
 ## Has export tile [param ipix] a zone of a dune biome?
@@ -5851,11 +5997,18 @@ func _dune_tile_has_zone(ipix: int) -> bool:
 ## Is a streamed modifier tile the mask of export tile [param ipix] reads (itself, the eight round it, their
 ## ancestors: the zones inherit) still on its way?
 func _dune_tiles_pending(ipix: int) -> bool:
+	return _dune_pending_sig(ipix) != 0
+
+
+## Which of the modifier tiles the dune mask of export tile [param ipix] reads are still streaming (_dune_tiles_pending),
+## as a hash of their levels and indices: 0 when none is.
+func _dune_pending_sig(ipix: int) -> int:
 	var pack = _ensure_modifier_pack()
 	if pack == null or not pack.is_streamed():
-		return false
+		return 0
 	var levels: PackedInt64Array = pack.get_levels()
 	var coarsest: int = int(levels[0]) if not levels.is_empty() else 1
+	var sig := 0
 	var tiles: Array = [ipix]
 	tiles.append_array(HEALPix.get_neighbors_nest(export_nside, ipix).values())
 	for t: Variant in tiles:
@@ -5865,10 +6018,10 @@ func _dune_tiles_pending(ipix: int) -> bool:
 		var ns := export_nside
 		while ns >= coarsest:
 			if pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING:
-				return true
+				sig = hash([sig, ns, ip]) | 1  # never 0 once a tile is pending
 			ns >>= 1
 			ip >>= 2
-	return false
+	return sig
 
 
 ## What the dune fields add (m, ≥ 0) at unit [param dir] on a grid of pitch [param vtx_spacing_m]: the mask of

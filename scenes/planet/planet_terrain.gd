@@ -116,6 +116,10 @@ const ADMIT_MAX_UNASSEMBLED := 96
 const FAR_MESH_MAX_NSIDE := 8
 ## Far shells built at once, in their own lane.
 const FAR_MESH_SLOTS := 1
+## Near slots a far shell never borrows (_mesh_lane_for): kept for the ground the camera comes down to. A far shell
+## borrows the others while no near chunk waits — from orbit, with a cold cache, a dozen shells of 1-2 min each
+## went through the one far lane in turn and the planet stayed white for minutes (intro, 2026-12-14).
+const NEAR_SLOTS_KEPT := 2
 ## Threads from which the far lane comes on top of the near slots; below, it is one of them (_near_slot_count).
 const FAR_LANE_OWN_THREADS := 8
 ## Every stitch mask (PlanetChunk.STITCH_LEFT | RIGHT | BOTTOM | TOP).
@@ -633,9 +637,15 @@ var _stale_cursor: int = 0
 ## so we can free them when the chunk is unloaded.  key → Array[Node3D].
 var _server_feature_nodes: Dictionary = {}
 ## Client / editor: one lava-lake + plume node per volcano (VolcanoFeatures),
-## key -> {"node": Node3D, "chunks": {chunk key: true}} — refcounted by the
-## chunks that own the summit, so overlapping LODs never draw two lakes.
+## key -> {"node": Node3D, "chunks": {chunk key: true}, "vol": its Volcano, "fx": its lake and plume wanted} —
+## refcounted by the chunks that own the summit, so overlapping LODs never draw two lakes. "node" stays null
+## while the volcano waits in _volcano_build_queue.
 var _volcano_nodes: Dictionary = {}
+## Keys of _volcano_nodes whose node is still to build (_pump_volcano_builds), a few a frame, nearest first.
+var _volcano_build_queue: Dictionary = {}
+## Key of _volcano_build_queue -> {"task": pool id (-1 once joined), "out": VolcanoFeatures.ground_of}: what its
+## lake reads of the ground, worked out on a worker before it is built (VOLCANO_GROUND_TASKS at a time).
+var _volcano_grounds: Dictionary = {}
 ## Client: the fine mesh fields of the Dying Mountain chains (_acquire_dm_chains),
 ## chain key -> {"node": DmFineField, "chunks": {chunk key: true}}.
 var _dm_chain_nodes: Dictionary = {}
@@ -647,6 +657,14 @@ var _dm_collision_of_chunk: Dictionary = {}
 var lava_runtime: Node3D
 ## A volcano's lake and plume show on chunks of this LOD or finer.
 const VOLCANO_FEATURE_MAX_LOD := 4
+## Main-thread time (ms) a frame spends building volcano nodes (_pump_volcano_builds), at least one a frame: a volcano
+## costs ~100 ms (the ground's albedo, the lake's level), and a chunk of the Dying Mountain owns 50-90 of them —
+## built in its assembly, they froze the intro 9-19 s at a time (2026-12-14).
+const VOLCANO_BUILD_BUDGET_MS := 4.0
+## Volcano ground readings (_start_volcano_grounds) running on the workers at once: the first reading of a tile
+## costs 10-350 ms (its heights, Nova, the dune mask), which took the main thread at every volcano built until
+## (vol:albedo, 2026-12-14); a few at a time leave the pool to the chunks.
+const VOLCANO_GROUND_TASKS := 2
 ## GPU bisection switches (client.ini, measurement only — they CHANGE WHAT YOU
 ## SEE): debug_no_volcano_fx hides the volcanoes' lava lakes, plumes and lights;
 ## debug_no_road_surfaces hides every road / lava crust surface. Read once.
@@ -1014,6 +1032,9 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# grade profiles re-baked: meshes built on the old relief must not be served.
 		# v68 → v69: tarsis_3 roads re-exported from QGIS — the road part has no
 		# fingerprint in the key, meshes built on the old roads must not be served.
+		# v69 → v70: no coarse-LOD shave on grids coarser than
+		# GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M (the far shells): their ground no
+		# longer flattens tens of km around every line.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1022,7 +1043,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v69%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v70%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -2477,6 +2498,7 @@ func _exit_tree() -> void:
 	if _editor_ground_task >= 0:
 		join_task(_editor_ground_task)
 		_editor_ground_task = -1
+	_reap_volcano_grounds(true)
 	for task_id: int in _nova_scatter_tasks:
 		var stop: Variant = _nova_scatter_tasks[task_id]
 		if stop is Array:
@@ -2660,6 +2682,11 @@ func _physics_process(_delta: float) -> void:
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
 	_perf_end("bridge_queue", _tk)
+	_tk = _perf_begin()
+	_tb = Time.get_ticks_usec()
+	_pump_volcano_builds()
+	_budgeted_us += Time.get_ticks_usec() - _tb
+	_perf_end("vol:queue", _tk)
 	# Nova's scatter, every frame: its node and relay budgets are a frame's. Called from the 4 Hz update
 	# below, they made 3 to 4 nodes every 0.25 s — a chunk's few hundred took a minute, and a truck ran into
 	# a boulder laid 3 m ahead and still without its node (2026-11-28).
@@ -5875,20 +5902,39 @@ static func _is_far_mesh(info: Dictionary) -> bool:
 
 
 ## The lane a build of [param info] may start in now: "near" (one of the [method _near_slot_count] slots),
-## "far" (the FAR_MESH_SLOTS lane), "" when none is free (it waits in the backlog). A far shell takes only the
-## far lane, so it never holds a slot the ground near the camera needs. A near chunk takes the far lane too
-## when it is free: a near build lasts a fraction of a second, a far shell waits no longer than that for it.
+## "far" (the FAR_MESH_SLOTS lane), "borrowed" (a near slot lent to a far shell), "" when none is free (it waits
+## in the backlog). A far shell takes the far lane, and a near slot only while no near chunk waits and more than
+## NEAR_SLOTS_KEPT of them are free: it never holds a slot the ground near the camera needs. A near chunk takes
+## the far lane too when it is free: a near build lasts a fraction of a second, a far shell waits no longer than
+## that for it.
 func _mesh_lane_for(info: Dictionary) -> String:
 	var near_busy := 0
 	var far_busy := 0
+	var borrowed := 0
 	for k: String in _mesh_tasks:
-		if str(_mesh_tasks[k].get("lane", "near")) == "far":
-			far_busy += 1
-		else:
-			near_busy += 1
-	if not _is_far_mesh(info) and near_busy < _near_slot_count():
+		match str(_mesh_tasks[k].get("lane", "near")):
+			"far":
+				far_busy += 1
+			"borrowed":
+				borrowed += 1
+			_:
+				near_busy += 1
+	var far := _is_far_mesh(info)
+	if not far and near_busy + borrowed < _near_slot_count():
 		return "near"
-	return "far" if far_busy < FAR_MESH_SLOTS else ""
+	if far_busy < FAR_MESH_SLOTS:
+		return "far"
+	if far and near_busy + borrowed < _near_slot_count() - NEAR_SLOTS_KEPT and not _backlog_has_near():
+		return "borrowed"
+	return ""
+
+
+## Does a near chunk (not a far shell) wait in the backlog.
+func _backlog_has_near() -> bool:
+	for info: Dictionary in _mesh_task_backlog:
+		if not _is_far_mesh(info):
+			return true
+	return false
 
 
 ## The backlog entry a free lane can take, -1 when none: the best one (at the end) when its lane is free,
@@ -8352,30 +8398,113 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 		var vkey := VolcanoFeatures.key_of(vol)
 		var entry: Dictionary = _volcano_nodes.get(vkey, {})
 		if entry.is_empty():
-			# vol:build / vol:enter (debug_perf): its nodes made, then entering the tree (the plume's _ready).
-			var _vtk := _perf_begin()
-			var node: Node3D = VolcanoFeatures.build(planet_data, vol) if wants_fx else null
-			# A Dying Mountain volcano: its fine mesh over the terrain, held with its lake and plume.
-			var fine: Node3D = _dm_field_of_volcano(vol)
-			if fine != null:
-				var both := Node3D.new()
-				both.name = "DmVolcano"
-				if node != null:
-					both.add_child(node)
-				both.add_child(fine)
-				node = both
-			_perf_end("vol:build", _vtk)
-			if node == null:
-				continue
-			_vtk = _perf_begin()
-			_chunks_node.add_child(node)
-			_perf_end("vol:enter", _vtk)
-			entry = {"node": node, "chunks": {}}
+			# Built later, a few a frame (_pump_volcano_builds).
+			entry = {"node": null, "chunks": {}, "vol": vol, "fx": wants_fx}
 			_volcano_nodes[vkey] = entry
+			_volcano_build_queue[vkey] = true
 		(entry["chunks"] as Dictionary)[info.key] = true
 		keys.append(vkey)
 	if not keys.is_empty():
 		info["volcano_keys"] = keys
+
+
+## Builds the nodes of the volcanoes _acquire_volcano_nodes queued, nearest the camera first, for
+## VOLCANO_BUILD_BUDGET_MS a frame (at least one). A volcano whose chunks all left meanwhile is not built.
+func _pump_volcano_builds() -> void:
+	_reap_volcano_grounds()
+	if _volcano_build_queue.is_empty():
+		return
+	var eye := Vector3.ZERO
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	if cam != null:
+		eye = _chunks_node.to_local(cam.global_position).normalized()
+	_start_volcano_grounds(eye)
+	var t0 := Time.get_ticks_usec()
+	var budget_ms := _frame_budget_ms(VOLCANO_BUILD_BUDGET_MS)
+	var built := 0
+	while not _volcano_build_queue.is_empty():
+		if built > 0 and (Time.get_ticks_usec() - t0) / 1000.0 >= budget_ms:
+			break
+		var vkey: Variant = null
+		var best := -INF
+		for k: Variant in _volcano_build_queue:
+			var e: Dictionary = _volcano_nodes.get(k, {})
+			if not e.is_empty() and bool(e["fx"]) and int((_volcano_grounds.get(k, {"task": 0}) as Dictionary)["task"]) >= 0:
+				continue  # its ground is still being read
+			var near := (e["vol"] as VolcanoRelief.Volcano).c.dot(eye) if not e.is_empty() else INF
+			if near > best:
+				best = near
+				vkey = k
+		if vkey == null:
+			break
+		_volcano_build_queue.erase(vkey)
+		var ground: Dictionary = (_volcano_grounds.get(vkey, {}) as Dictionary).get("out", {})
+		_volcano_grounds.erase(vkey)
+		var entry: Dictionary = _volcano_nodes.get(vkey, {})
+		if entry.is_empty():
+			continue  # released before its turn
+		built += 1
+		var vol: VolcanoRelief.Volcano = entry["vol"]
+		# vol:build / vol:enter (debug_perf): its nodes made, then entering the tree (the plume's _ready).
+		var _vtk := _perf_begin()
+		var node: Node3D = VolcanoFeatures.build(planet_data, vol, ground) if bool(entry["fx"]) else null
+		# A Dying Mountain volcano: its fine mesh over the terrain, held with its lake and plume.
+		var fine: Node3D = _dm_field_of_volcano(vol)
+		if fine != null:
+			var both := Node3D.new()
+			both.name = "DmVolcano"
+			if node != null:
+				both.add_child(node)
+			both.add_child(fine)
+			node = both
+		_perf_end("vol:build", _vtk)
+		if node == null:
+			continue
+		_vtk = _perf_begin()
+		_chunks_node.add_child(node)
+		_perf_end("vol:enter", _vtk)
+		entry["node"] = node
+
+
+## Starts reading the ground of the queued volcanoes with a lake or a plume (VolcanoFeatures.ground_of) on the
+## workers, nearest [param eye] (unit, in the planet's frame) first, VOLCANO_GROUND_TASKS at a time.
+func _start_volcano_grounds(eye: Vector3) -> void:
+	var running := 0
+	for k: Variant in _volcano_grounds:
+		if int(_volcano_grounds[k]["task"]) >= 0:
+			running += 1
+	while running < VOLCANO_GROUND_TASKS:
+		var vkey: Variant = null
+		var best := -INF
+		for k: Variant in _volcano_build_queue:
+			if _volcano_grounds.has(k):
+				continue
+			var e: Dictionary = _volcano_nodes.get(k, {})
+			if e.is_empty() or not bool(e["fx"]):
+				continue
+			var near := (e["vol"] as VolcanoRelief.Volcano).c.dot(eye)
+			if near > best:
+				best = near
+				vkey = k
+		if vkey == null:
+			return
+		var out := {}
+		var vol: VolcanoRelief.Volcano = _volcano_nodes[vkey]["vol"]
+		var job := func() -> void: out.merge(VolcanoFeatures.ground_of(planet_data, vol))
+		_volcano_grounds[vkey] = {"task": PerfTasks.add_task("vol:ground", job, false, "vol:ground"), "out": out}
+		running += 1
+
+
+## Joins the ground readings that are done (each task once); [param all]: every one, done or not.
+func _reap_volcano_grounds(all := false) -> void:
+	for k: Variant in _volcano_grounds.keys():
+		var g: Dictionary = _volcano_grounds[k]
+		var task := int(g["task"])
+		if task >= 0 and (all or WorkerThreadPool.is_task_completed(task)):
+			PerfTasks.wait(task, "planet_terrain")
+			g["task"] = -1
+		if int(g["task"]) < 0 and (all or not _volcano_build_queue.has(k) or not _volcano_nodes.has(k)):
+			_volcano_grounds.erase(k)
 
 
 ## By path: DmFineField is loaded where a Dying Mountain relief is first met, not with the terrain.

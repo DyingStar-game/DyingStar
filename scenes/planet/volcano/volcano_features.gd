@@ -36,19 +36,29 @@ static func wants_node(v: VolcanoRelief.Volcano, profile: VolcanoActivityProfile
 	return v.lake or v.activity != "dormant" or (profile != null and profile.has_events(key_of(v)))
 
 
+## What [method build] reads of the ground at the summit of [param v]: {"crust": the lake's crust colour,
+## "level": the lake's level (PlanetData.volcano_lake_level)}. Any thread: PlanetTerrain works it out on a worker,
+## a first reading of a tile not sampled yet costing 10-350 ms (vol:albedo in the intro of 2026-12-14).
+static func ground_of(data: PlanetData, v: VolcanoRelief.Volcano) -> Dictionary:
+	return {"crust": data.ground_albedo_at(v.c).darkened(CRUST_DARKEN), "level": data.volcano_lake_level(v)}
+
+
 ## The lake + plume of [param v], positioned in the planet's frame (the parent
 ## is PlanetTerrain's chunk node, centred on the planet). Null when it needs none.
-static func build(data: PlanetData, v: VolcanoRelief.Volcano) -> Node3D:
+## [param ground]: its [method ground_of] when worked out already, else read here.
+static func build(data: PlanetData, v: VolcanoRelief.Volcano, ground: Dictionary = {}) -> Node3D:
 	var profile := VolcanoActivityProfile.for_planet(data.planet_name)
 	if not wants_node(v, profile):
 		return null
 	var root := Node3D.new()
 	root.name = "Volcano_%s" % (v.name if v.name != "" else str(v.seed))
-	var tok: int = 0 if Engine.is_editor_hint() else ClientPerf.scope_begin()
-	var crust := data.ground_albedo_at(v.c).darkened(CRUST_DARKEN)
-	if tok != 0:
-		ClientPerf.scope_end("vol:albedo", tok)
-	var level := data.volcano_lake_level(v)
+	if ground.is_empty():
+		var tok: int = 0 if Engine.is_editor_hint() else ClientPerf.scope_begin()
+		ground = ground_of(data, v)
+		if tok != 0:
+			ClientPerf.scope_end("vol:albedo", tok)
+	var crust: Color = ground["crust"]
+	var level: float = ground["level"]
 	if v.lake:
 		# Never over the rim: the lake stays inside the crater it fills.
 		var floor_h := level - v.fill

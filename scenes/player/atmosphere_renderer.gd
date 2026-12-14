@@ -623,7 +623,15 @@ func _update_atmosphere(_delta: float) -> void:
 	var star_direction: Vector3 = sun.star_direction
 	if star_direction == Vector3.ZERO:
 		return  # the sun has not found the star yet; leave last frame's sky rather than flash black
+	# The dust and the dust sea read the ground round the eye: they may lag a dune mask still to build
+	# (PlanetData.begin_dune_lag) rather than build it in this frame.
+	var under_body: Planet = current_body()
+	var lag_data: PlanetData = under_body.planet_data if under_body != null else null
+	if lag_data != null:
+		lag_data.begin_dune_lag()
 	_update_wind_dust(_delta)
+	if lag_data != null:
+		lag_data.end_dune_lag()
 	var profile: AtmosphereProfile = current_profile()
 	_show_star_mesh(profile == null)
 	storm_tau_above = DustLight.glide_tau(storm_tau_above, _storm_tau_target, _delta)
@@ -643,7 +651,11 @@ func _update_atmosphere(_delta: float) -> void:
 		_push_airless(star_direction)
 		return
 	var tok: int = ClientPerf.scope_begin()
-	dust_sea.animate(self, current_body(), player.camera, _delta)
+	if lag_data != null:
+		lag_data.begin_dune_lag()
+	dust_sea.animate(self, under_body, player.camera, _delta)
+	if lag_data != null:
+		lag_data.end_dune_lag()
 	ClientPerf.scope_end("atmo:sea", tok)
 	tok = ClientPerf.scope_begin()
 	_push_profile(profile, star_direction)

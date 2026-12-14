@@ -74,11 +74,24 @@ func test_a_stand_in_read_is_judged_on_the_stitch_asked() -> void:
 
 # --- B: far lane ----------------------------------------------------------
 
-func test_a_far_shell_takes_only_the_far_lane() -> void:
+func test_a_far_shell_takes_the_far_lane_then_borrows_spare_near_slots() -> void:
 	assert_eq(_t._mesh_lane_for(_info("hp_n4_p49", 4)), "far")
 	_busy(["far"])
-	assert_eq(_t._mesh_lane_for(_info("hp_n8_p227", 8)), "", "one far shell at a time")
-	assert_eq(_t._mesh_lane_for(_info("hp_n16_p1", 16)), "near", "near ground never waits behind it")
+	# 4 near slots, NEAR_SLOTS_KEPT (2) never lent: two more shells at once (the white planet of the intro).
+	assert_eq(_t._mesh_lane_for(_info("hp_n8_p227", 8)), "borrowed", "a spare near slot while no near chunk waits")
+	_t._mesh_tasks.clear()
+	_busy(["far", "borrowed", "borrowed"])
+	assert_eq(_t._mesh_lane_for(_info("hp_n8_p228", 8)), "", "the kept near slots are never lent")
+	assert_eq(_t._mesh_lane_for(_info("hp_n16_p1", 16)), "near", "near ground never waits behind them")
+
+
+func test_a_far_shell_borrows_nothing_while_a_near_chunk_waits() -> void:
+	_busy(["far"])
+	_t._mesh_task_backlog.append(_info("hp_n2048_p1", 2048))
+	assert_eq(_t._mesh_lane_for(_info("hp_n8_p227", 8)), "")
+	_t._mesh_task_backlog.clear()
+	_busy(["far", "near", "near"])
+	assert_eq(_t._mesh_lane_for(_info("hp_n8_p227", 8)), "", "the near slots left are the kept ones")
 
 
 func test_a_near_chunk_borrows_the_free_far_lane() -> void:

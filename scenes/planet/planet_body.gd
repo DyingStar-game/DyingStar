@@ -848,8 +848,14 @@ func current_weather_source() -> WeatherSource:
 
 
 ## The wind at [param world_pos] as a world vector (m/s), along the ground: the source's east and north
-## parts laid on the local axes there. ZERO in calm or airless places.
+## parts laid on the local axes there. ZERO in calm or airless places, and over the top of the atmosphere without
+## asking the source: the weather there is the ground's under it, and a first sample in a new place costs
+## 10-350 ms (the relief, the walls and the devils around it) — asked every frame by each passenger's hair in the
+## intro's shuttle, crossing a new place every frame at hundreds of km/s.
 func wind_world_at(world_pos: Vector3) -> Vector3:
+	var profile: AtmosphereProfile = planet_data.atmosphere_profile if planet_data != null else null
+	if profile != null and profile.atmosphere_top > 0.0 and elevation_of(world_pos) > profile.atmosphere_top:
+		return Vector3.ZERO
 	var sample: Dictionary = weather_at(world_pos)
 	if sample.is_empty():
 		return Vector3.ZERO

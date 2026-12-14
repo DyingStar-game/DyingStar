@@ -384,11 +384,9 @@ func _ready() -> void:
 	_ash.sounds = sounds
 	add_child(_ash)
 	ClientPerf.scope_end("snd:ash", tok)
-	tok = ClientPerf.scope_begin()
-	# In the plume's frame (+Y up), so the flakes fall down.
-	_ash_visual = AshVisual.new()
-	_plume.add_child(_ash_visual)
-	ClientPerf.scope_end("snd:ash_visual", tok)
+	# The ash's particles are made when ash first falls on the eye (_process): 0.5-1.3 s of a frame the first times
+	# (their GPU particles and shader), for each of the 50-90 volcanoes a chunk of the Dying Mountain brings in,
+	# most of which never rain ash on the player (intro, 2026-12-14).
 
 
 func _exit_tree() -> void:
@@ -412,7 +410,14 @@ func _process(delta: float) -> void:
 	_shake(cam, delta)
 	if _shock_blur != null:
 		_shock_blur.step(delta, _blast_origin(cam))
-	_ash_visual.update(_plume.to_local(cam.global_position), cam.global_position, _ash.level, _height, _ash_wind)
+	if not is_instance_valid(_ash_visual) and _ash.level > 0.01:
+		var tok: int = ClientPerf.scope_begin()
+		# In the plume's frame (+Y up), so the flakes fall down.
+		_ash_visual = AshVisual.new()
+		_plume.add_child(_ash_visual)
+		ClientPerf.scope_end("snd:ash_visual", tok)
+	if is_instance_valid(_ash_visual):
+		_ash_visual.update(_plume.to_local(cam.global_position), cam.global_position, _ash.level, _height, _ash_wind)
 	_elapsed += delta
 	_air_elapsed += delta
 	if _elapsed < UPDATE_S:

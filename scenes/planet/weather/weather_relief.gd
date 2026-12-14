@@ -415,7 +415,7 @@ static func devil_effect(devil: Dictionary, at: Vector2, radius_m: float) -> Arr
 ## each cell's draw and where its wall falls from, by cell and day: pass the same Dictionary again. [param air_of]:
 ## Callable(lon_deg, lat_deg) -> the service's weather there (WeatherSampler's keys).
 static func walls_near(profile: ClimateProfile, at: Vector2, t: float, substellar_lon_deg: float,
-		terrain_of: Callable, known: Dictionary, air_of: Callable) -> Array:
+		terrain_of: Callable, known: Dictionary, air_of: Callable, missing: Callable = Callable()) -> Array:
 	var out := []
 	var r := profile.radius_m
 	var day_s := maxf(profile.rotation_period_s, 1.0)
@@ -443,6 +443,11 @@ static func walls_near(profile: ClimateProfile, at: Vector2, t: float, substella
 			continue
 		var key := [cell[0], cell[1], day]
 		if not known.has(key):
+			if missing.is_valid():
+				# Its source worked out elsewhere ([param missing] (key, cell, draws) puts it in [param known]): the
+				# wall is left out until then.
+				missing.call(key, cell, draws)
+				continue
 			known[key] = _wall_source(cell, draws, terrain_of, r)
 		var source: Array = known[key]
 		if source.is_empty():
