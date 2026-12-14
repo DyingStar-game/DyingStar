@@ -7,10 +7,16 @@ extends RefCounted
 ## by 0.17 of the distance between the eyes' outer corners from a person to the next, our fitted heads followed it
 ## with r = 0.63 only). Here the width is read where it shows, on the segmenter's face-skin class at the mouth's and
 ## the lower lip's heights (measure), and the face's shape keys are moved the least that brings our own head's
-## outline, seen from the front, to it (fit). Hair or a collar over a cheek hides the true edge: such a width only
-## tells that the face is at least that wide. A beard is hair to the segmenter: the caller leaves bearded faces out.
+## outline, seen from the front, to it (fit). A collar, a hand or a strand over a cheek hides the true edge: such a
+## width only tells that the face is at least that wide. Hair hanging beside the cheeks does not: on 1 200 FFHQ photos
+## (2026-12-13), sex and age being equal, a side read against hair is as wide as one read against the background
+## (0.007 of the unit narrower, give or take 0.011, the spread between people the same 0.15), once the edges well
+## inside the landmarks' oval are left out. Taken as covered, most women's faces kept an average jaw: a slim face
+## framed by its hair came out a tenth wider at the mouth than its photo. A beard is hair to the segmenter too: the
+## caller leaves bearded faces out.
 
 const CLASS_BACKGROUND: int = 0
+const CLASS_HAIR: int = 1
 const CLASS_FACE_SKIN: int = 3
 const EYE_L: int = 33  # the eyes' outer corners: the widths' unit
 const EYE_R: int = 263
@@ -61,7 +67,7 @@ const EAR_R: int = 454
 ## The face's widths on a photo (FaceDetectNative.Detect's [param detection], with its mask): { "widths":
 ## PackedFloat32Array (per HEIGHTS, in distances between the eyes' outer corners; -1 where none could be read: no
 ## face skin there, its two halves too unlike, or an edge far outside the landmarks' oval), "floor": Array[bool]
-## (per height, true where something else than the background bounds the face -- hair, cloth, a neck or a hand --
+## (per height, true where something else than the background or hair bounds the face -- cloth, a neck or a hand --
 ## or its edge is well inside the oval: the face is at least that wide) }; {} without a mask.
 static func measure(detection: Dictionary) -> Dictionary:
 	var mask: Image = detection.get("mask", null)
@@ -93,7 +99,7 @@ static func measure(detection: Dictionary) -> Dictionary:
 			if l.x <= 0.0 or r.x <= 0.0:
 				read = false
 				break
-			covered = covered or int(l.y) != CLASS_BACKGROUND or int(r.y) != CLASS_BACKGROUND
+			covered = covered or not _shows_edge(int(l.y)) or not _shows_edge(int(r.y))
 			covered = covered or l.x < OVAL_COVERED * oval.x or r.x < OVAL_COVERED * oval.y
 			if l.x < left:
 				left = l.x
@@ -108,6 +114,11 @@ static func measure(detection: Dictionary) -> Dictionary:
 		widths.append((left + right) / unit / (1.0 + TURN_WIDENS * lean * lean) if read else -1.0)
 		floors.append(covered)
 	return {"widths": widths, "floor": floors}
+
+
+## Whether the face's skin ending against [param beside] (a segmenter's class) ends at the face's own edge.
+static func _shows_edge(beside: int) -> bool:
+	return beside == CLASS_BACKGROUND or beside == CLASS_HAIR
 
 
 ## From [param centre] along [param step] (a pixel long): how far the face's skin goes (pixels; 0 when there is none)

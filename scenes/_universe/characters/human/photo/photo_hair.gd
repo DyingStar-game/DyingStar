@@ -63,7 +63,7 @@ const STRAIGHT_CURL: float = 0.2
 const WAVY_CURL := Vector2(0.3, 0.55)
 const CURLY_CURL: float = 0.65
 ## Hair darker than this (linear luminance, PhotoAppearance's "hair") shows no strands to read a texture from: black
-## hair in the shade read as curly (coherence 0.13 to 0.35 on straight East Asian hair).
+## hair in the shade read as curly (coherence 0.13 to 0.35 on straight East Asian hair). See texture_shows().
 const TEXTURE_MIN_LUMINANCE: float = 0.01
 ## The hair's texture (coherence, which tells the curl) is only read on a face this large (half its height, px)
 ## and this sharp (FacePhotoCheck's sharpness, checked by FaceFromPhoto): a small or soft webcam frame's hair reads
@@ -246,11 +246,24 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 	return out
 
 
+## Whether hair of the colour [param hair] (PhotoAppearance's "hair", linear) on a skin of the tone
+## [param skin_tone] shows a texture to read: not where it is too dark for its strands to show
+## (TEXTURE_MIN_LUMINANCE) -- but on a dark skin all the same: black there is the hair's own colour, not a shade over
+## it, and three afros of the 31 dark-skinned FFHQ photos remade (coherence 0.11 to 0.16, the curliest read) came out
+## straight bobs (2026-12-14).
+static func texture_shows(hair: Vector3, skin_tone: float) -> bool:
+	return PhotoAppearance.luminance(hair) >= TEXTURE_MIN_LUMINANCE or skin_tone >= PhotoAppearance.DARK_SKIN_TONE
+
+
 ## The curl of a cut on a head whose photos' texture is [param views]' (each measure()'s "coherence", -1 unknown):
 ## [param curl], the matched render's, brought within what the first known texture tells -- straight, waving or
-## curly (STRAIGHT_COHERENCE, CURLY_COHERENCE). With no texture known the render's stays: it was matched by the
-## hair's shape, and a round mass of hair is a curly cut's.
-static func curl_for(curl: float, views: Array[Dictionary]) -> float:
+## curly (STRAIGHT_COHERENCE, CURLY_COHERENCE). With no texture known (too small, too soft or too dark a photo) the
+## hair is straight at most where [param unread_straight], else the render's curl stays. The render was matched by
+## the hair's shape, which does not tell its texture: on 3 045 FFHQ heads (2026-12-13) the curl of the render matched
+## without the texture was the texture's own class for 23 % of the women with hair to show it and 42 % of the men --
+## it waved for two in three -- while 77 % and 62 % of them have straight hair. The caller asks for it where straight
+## hair is the rule; on a dark skin, where it is not, the render's curl is the better guess.
+static func curl_for(curl: float, views: Array[Dictionary], unread_straight: bool = false) -> float:
 	for view: Dictionary in views:
 		var coherence: float = float(view.get("coherence", -1.0))
 		if coherence < 0.0:
@@ -260,7 +273,7 @@ static func curl_for(curl: float, views: Array[Dictionary]) -> float:
 		if coherence < CURLY_COHERENCE:
 			return maxf(curl, CURLY_CURL)
 		return clampf(curl, WAVY_CURL.x, WAVY_CURL.y)
-	return curl
+	return minf(curl, STRAIGHT_CURL) if unread_straight else curl
 
 
 ## The value of [param pairs] ([value, weight] each) that half the total weight reaches, the values sorted.

@@ -5,10 +5,10 @@ extends RefCounted
 ## Each photo is checked (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), then the face's shape is
 ## fitted to the front one's landmarks and read from them all by the reader learnt on real faces (FaceFit; the body's
 ## sliders are the base's, and what the fit adds to any face is taken off), then made as full as the front one's
-## outline (PhotoOutline), its colours read from the front one (PhotoAppearance; the skin's tone with the origins
-## chosen where the photo leaves a doubt), its eyebrows (PhotoBrows) and its beard too (PhotoBeard), and its hair
-## matched to our library of cuts (PhotoHair). The skin's lines are the chosen age's. The photos are only read:
-## nothing of them is kept or sent, only the look made.
+## outline (PhotoOutline), less what our renders show against photos (RENDER_LEAN), its colours read from the front
+## one (PhotoAppearance; the skin's tone with the origins chosen where the photo leaves a doubt), its eyebrows
+## (PhotoBrows) and its beard too (PhotoBeard), and its hair matched to our library of cuts (PhotoHair). The skin's
+## lines are the chosen age's. The photos are only read: nothing of them is kept or sent, only the look made.
 
 const DETECTOR_PATH: String = "res://scenes/_universe/characters/human/native/FaceDetectNative.cs"
 const MODELS: String = "res://assets/_universe/characters/human/face_models"
@@ -16,6 +16,15 @@ const MODELS: String = "res://assets/_universe/characters/human/face_models"
 const LEARN_SHAPE: bool = false
 ## A head with less hair than this (PhotoHair "amount", in half face heights squared) is shaven.
 const BALD_AMOUNT: float = 0.3
+## What a face made from a photo still shows against its photo once drawn, taken off (stored slider values, added to
+## the fit's). The fit lands our head's eye and mouth corners where the photo's are (184 FFHQ photos remade,
+## 2026-12-13: the eye 0.427 of the distance between the pupils wide on our head, 0.424 on the photos; the mouth
+## 0.781 and 0.788), but the same detector on the renders reads the eye that shows between its lids narrower (0.405)
+## and less open (0.126 where the photos have 0.136), the mouth wider (0.835) and the lower lip thicker (0.165 for
+## 0.144), whatever the sex, the age or the origin. With these, on the same photos: the eye's width from 0.89 of the
+## spread between people under the photo's to 0.33, its opening from 0.34 under to level, the mouth's width from
+## 0.64 over to 0.14, the lower lip from 0.44 over to 0.15. Men past 55 keep a mouth wider than their photo's.
+const RENDER_LEAN: Dictionary = {"Eye_Size": 0.2, "Mouth_Lips_Length": -0.2, "Mouth_Lips_LowerAngle": 0.2}
 
 static var _detector: Object = null
 
@@ -34,6 +43,18 @@ static func detector() -> Object:
 
 static func available() -> bool:
 	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
+
+
+## [param look] with RENDER_LEAN taken off: its eyes, its mouth's length and its lower lip moved by what our renders
+## show of them against the photos'.
+static func without_render_lean(look: CharacterAppearance) -> CharacterAppearance:
+	var out: CharacterAppearance = look.duplicate_appearance()
+	for key: String in RENDER_LEAN:
+		var id: int = CharacterAppearance.modifier_id(key)
+		if id != -1:
+			out.modifiers[id] = clampf(float(out.modifiers.get(id, 0.0)) + float(RENDER_LEAN[key]), -1.0, 1.0)
+	out.canonicalise()
+	return out
 
 
 ## One photo, read: { "detection": FaceDetectNative's, "check": FacePhotoCheck.measure's, "problems":
@@ -114,6 +135,8 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 	var bearded: bool = not (beard["scores"] as Dictionary).is_empty() and int(beard["slot"]) != 0
 	if not bearded:
 		look = PhotoOutline.fit(look, PhotoOutline.measure(reads[0]["detection"]))
+	# What the face drawn would still show against the photo (after the outline: its unit is the eyes' corners).
+	look = without_render_lean(look)
 	# The bridge, which only a profile shows (on NoW's real profiles the nose 1.45 -> 1.37 mm).
 	if not profile_read.is_empty() and (profile_read["problems"] as Array).is_empty():
 		var bridge: Dictionary = FaceFit.fit_profile(look, profile_read["profile"])
@@ -139,10 +162,11 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 			look.beard_cut = beard["cut"]
 	out["beard"] = beard["scores"]
 	var shapes: Array[Dictionary] = []
-	var dark: bool = seen.has("hair") and PhotoAppearance.luminance(seen["hair"]) < PhotoHair.TEXTURE_MIN_LUMINANCE
+	var dark: bool = seen.has("hair") and not PhotoHair.texture_shows(seen["hair"], look.skin_tone)
 	for i in used:
 		var shape: Dictionary = PhotoHair.measure(photos[i], reads[i]["detection"], detector())
-		if not shape.is_empty() and (dark or float(reads[i]["check"].get("sharpness", 1.0)) < PhotoHair.TEXTURE_MIN_SHARPNESS):
+		var soft: bool = float(reads[i]["check"].get("sharpness", 1.0)) < PhotoHair.TEXTURE_MIN_SHARPNESS
+		if not shape.is_empty() and (dark or soft):
 			shape["coherence"] = -1.0  # too soft, or too dark, to read the hair's texture
 		if not shape.is_empty():
 			shapes.append(shape)
@@ -151,7 +175,7 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 	else:
 		var cut: HairCut = PhotoHair.match_cut(shapes, not base.is_female())
 		if cut != null:
-			cut.curl = PhotoHair.curl_for(cut.curl, shapes)
+			cut.curl = PhotoHair.curl_for(cut.curl, shapes, look.skin_tone < PhotoAppearance.DARK_SKIN_TONE)
 			look.hair = maxi(look.hair, 1)
 			look.cut = cut
 	look.canonicalise()

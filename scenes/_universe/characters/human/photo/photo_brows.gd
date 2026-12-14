@@ -24,8 +24,11 @@ const STATIONS: Array[float] = [0.2, 0.5, 0.8]
 ## distances between the pupils.
 const REACH: float = 0.15
 const HALF_WIDTH: float = 0.02
-## A face smaller than this between the pupils (px) has no brow to read.
-const MIN_PUPILS_PX: float = 40.0
+## A face smaller than this between the pupils (px) has no brow to read. It was 40: a portrait whose face is 90 px
+## high (30 px between the pupils) kept the base's style, the heaviest. On 183 FFHQ photos shrunk to 29 and to 21 px
+## between the pupils, the masses still follow the full-size photo's (r = 0.97 and 0.96 at the head, 0.95 at the
+## body) and 119 and 120 take the same style, where 144 do at 43 px.
+const MIN_PUPILS_PX: float = 18.0
 ## The catalogue's eyebrow styles as this measure reads them on our own renders (x the head's mass, y the body's,
 ## z the tail's), on a woman's face and on a man's (a woman's brows are drawn thinner and her brow bone shades them
 ## less: the same style reads 0.01 to 0.02 lighter): each style drawn on plain faces of 25 and of 62 years, fair skin,
