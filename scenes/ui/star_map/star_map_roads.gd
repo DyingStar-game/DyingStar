@@ -496,7 +496,7 @@ static func add_sleepers(points: PackedVector3Array, colours: PackedColorArray,
 ## height of the way: the darker ground of a tunnel. It shows UNDER the way because strips are drawn
 ## before lines (StarMapTileLines), not because it lies lower: sunk under the way it went into the
 ## hillside on whichever side the ground rose, and half of it was missing.
-static func add_span_signs(points: PackedVector3Array, colours: PackedColorArray,
+static func add_span_signs(points: PackedVector3Array, colours: PackedColorArray,  # gdlint: ignore=function-arguments-number
 		way: PackedVector3Array, along: PackedFloat64Array, spans: Array, step: float,
 		max_piece: float, place: Callable, colour: Color, shortest_m: float = 0.0,
 		beds: Variant = null) -> void:

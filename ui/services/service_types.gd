@@ -1,3 +1,5 @@
+# gdlint: disable=max-public-methods
+# One static formatter per kind of payload is the point of this file: splitting it would scatter one surface.
 class_name ServiceTypes
 extends RefCounted
 

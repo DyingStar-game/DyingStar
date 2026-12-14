@@ -1,3 +1,5 @@
+# gdlint: disable=max-public-methods
+# The terrain manager's public surface, static helpers included, is what the rest of the planet calls.
 @tool
 class_name PlanetTerrain
 extends Node3D
@@ -6849,7 +6851,6 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	# Editor, bare preview (editor_bare): the ground alone, none of the decor below.
 	var decor := not (editor_bare and Engine.is_editor_hint())
 	# ---------- Vegetation MultiMesh ----------
-	var res := planet_data.get_resolution_for_lod(lod, info.get("nside", 0))
 	if decor and not planet_data.vegetation_rules.is_empty():
 		var dominated_lods: Array[int] = []
 		for rule: VegetationRule in planet_data.vegetation_rules:

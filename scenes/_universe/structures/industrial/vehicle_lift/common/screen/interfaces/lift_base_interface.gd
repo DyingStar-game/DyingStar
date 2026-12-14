@@ -126,8 +126,6 @@ func display_progress(progress: float, eta: int = 0, status: String = "Stopped")
 	if active_segment_index >= segment_controls.size():
 		active_segment_index = segment_controls.size() - 1
 
-	var active_segment_control = segment_controls[active_segment_index]
-
 	var desaturate_amount: float = 0.0
 	for i in range(segment_controls.size()):
 		if segment_controls[i]:

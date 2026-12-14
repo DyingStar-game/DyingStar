@@ -520,7 +520,6 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	var top: float = style["top"]
 	var side_len: float = style["side"]
 	var fringe: float = style["fringe"]
-	var down := Vector3(0.0, -1.0, 0.0)
 	var points := PackedVector3Array()
 	var colours := PackedColorArray()
 	var refs := PackedInt32Array()

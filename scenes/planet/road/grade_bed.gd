@@ -401,7 +401,7 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## {verts, norms, uvs, indices} of a highway's central strip, for the
 ## STRUCTURE material's group (empty arrays when the road has no median).
 ## The collision is always the whole bed: one slab across the median.
-static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,
+static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,  # gdlint: ignore=function-arguments-number
 		profile: Dictionary, exclusions: Array, m_per_deg: float,
 		radius: float, sampler: Callable, max_step_m: float, origin: Vector3,
 		want_visual: bool, outward: bool, uv_mode: int = RoadRibbon.UvMode.FLOW,

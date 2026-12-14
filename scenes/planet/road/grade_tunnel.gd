@@ -421,7 +421,7 @@ static func _headwall(acc: Dictionary, cl: PackedVector2Array, cum: PackedFloat6
 ## [param na] is the surface normal at a0/b0, pointing OUT of the solid; the
 ## collision winding is chosen so the geometric normal agrees with it when the
 ## caller asked for `outward`, and is reversed otherwise.
-static func _emit_quad(acc: Dictionary, a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3,
+static func _emit_quad(acc: Dictionary, a0: Vector3, a1: Vector3, b0: Vector3, b1: Vector3,  # gdlint: ignore=function-arguments-number
 		na: Vector3, nb: Vector3, uva0: Vector2, uva1: Vector2, uvb0: Vector2, uvb1: Vector2) -> void:
 	var faces: PackedVector3Array = acc["faces"]
 	var geo_out: bool = (a1 - a0).cross(b0 - a0).dot(na) >= 0.0

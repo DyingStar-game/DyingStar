@@ -443,10 +443,10 @@ func _process(delta: float) -> void:
 			print("[livekit][debug] No active audio bridges (no remote audio subscribed)")
 		else:
 			for key in _audio_bridges.keys():
-				var bridge: Dictionary = _audio_bridges[key]
-				var player = bridge["player"]
-				var is_playing: bool = is_instance_valid(player) and player.playing
-				var frames_pushed: int = _debug_frames_pushed.get(key, 0)
+				# var bridge: Dictionary = _audio_bridges[key]
+				# var player = bridge["player"]
+				# var is_playing: bool = is_instance_valid(player) and player.playing
+				# var frames_pushed: int = _debug_frames_pushed.get(key, 0)
 				# print("[livekit][debug] Bridge '%s': playing=%s, frames_pushed_last_%ds=%d" % [
 				# 	key, is_playing, int(_DEBUG_INTERVAL), frames_pushed
 				# ])

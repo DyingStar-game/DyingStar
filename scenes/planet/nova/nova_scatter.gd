@@ -580,7 +580,7 @@ static func _read_mesh(path: String) -> Mesh:
 ## [param masks]: per layer, the blocks to lay (bit bx + by × blocks, layer_blocks): the client lays the blocks
 ## it draws, and more as the camera nears the others; 0 lays nothing of the layer. Empty: every block. A block
 ## comes out the same whether laid alone or with the whole chunk.
-static func lay_chunk(descs: Array, nside: int, ipix: int, res: int, grid: PackedVector3Array,
+static func lay_chunk(descs: Array, nside: int, ipix: int, res: int, grid: PackedVector3Array,  # gdlint: ignore=function-arguments-number
 		vid: PackedInt32Array, center: Vector3, zones: Dictionary = {}, cancel: Array = [],
 		solid_only := false, masks := PackedInt64Array()) -> Dictionary:
 	var out := {}

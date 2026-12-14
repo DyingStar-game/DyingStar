@@ -19,7 +19,7 @@ static var _geojson_log_count: int = 0
 ## transforms are stored *relative* to this point so the
 ## [MultiMeshInstance3D] can be positioned there, keeping GPU
 ## float32 values small and avoiding precision loss.
-static func scatter_chunk(
+static func scatter_chunk(  # gdlint: ignore=function-arguments-number
 		planet_data: PlanetData,
 		rules: Array,  # Array[VegetationRule]
 		face: int,
@@ -184,7 +184,7 @@ static func _scatter_for_rule(
 ## Scatter transforms for a single [VegetationRule] across the chunk
 ## using GeoJSON polygon zones.  Each candidate point is tested against
 ## the polygon boundaries — no colour sampling needed.
-static func _scatter_for_rule_geojson(
+static func _scatter_for_rule_geojson(  # gdlint: ignore=function-arguments-number
 		planet_data: PlanetData,
 		biome_query,  # BiomeQuery (nullable when populate_zones provided)
 		rule: VegetationRule,
@@ -350,7 +350,7 @@ static func _compute_grid_steps(
 
 
 ## Phase 2+3: thin candidates to max_per_chunk, then build transforms.
-static func _finalize_candidates(
+static func _finalize_candidates(  # gdlint: ignore=function-arguments-number
 		planet_data: PlanetData,
 		rule: VegetationRule,
 		face: int,

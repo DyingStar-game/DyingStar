@@ -467,7 +467,7 @@ static func _wall_noise(s: float, r: float, scale: float) -> float:
 
 
 ## Append two triangles forming a quad (v0→v1→v2→v3 CCW).
-static func _add_quad(
+static func _add_quad(  # gdlint: ignore=function-arguments-number
 		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray,
 		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
 		n0: Vector3, n1: Vector3, n2: Vector3, n3: Vector3,

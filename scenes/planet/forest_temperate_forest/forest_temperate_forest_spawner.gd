@@ -40,7 +40,7 @@ static var _meshes_loaded := false
 ## Instance transforms are relative to [param chunk_center] so the
 ## [MultiMeshInstance3D] can be placed there, keeping GPU float32
 ## values small.
-static func scatter_trees(
+static func scatter_trees(  # gdlint: ignore=function-arguments-number
 		planet_data: PlanetData,
 		biome_query,           # BiomeQuery (nullable when populate_zones provided)
 		face: int,

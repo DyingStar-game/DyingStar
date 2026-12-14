@@ -1406,8 +1406,8 @@ static func _flat(a: Vector3, b: Vector3) -> float:
 
 ## A meandering gallery from doorway [param a] to doorway [param b]. Version 9 passes through the chamber walls
 ## it crosses ([param land_a], [param land_b], see _landing): the grade and the meanders lie between them.
-static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vector3, b: Vector3, width: float,
-        height: float, amp: float, freq: float, ctx: Dictionary, dead_end: bool, kind: String,
+static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vector3, b: Vector3,  # gdlint: ignore=function-arguments-number
+        width: float, height: float, amp: float, freq: float, ctx: Dictionary, dead_end: bool, kind: String,
         entrance: bool = false, erode: float = 0.0, land_a: Variant = null, land_b: Variant = null) -> Array[Vector3]:
     var control: Array[Vector3] = [a]
     var start := a
@@ -1436,8 +1436,8 @@ static func _route(volumes: Array[Dictionary], links: Array[Dictionary], a: Vect
 ## Catmull-Rom through the control points, every ~5 m. Interior points stay clear of the entrance and far
 ## end planes: only the entrance stub and the exit may cross them, or the portals would be corrupted.
 ## [param erode] (version 9) is the gallery erosion; the entrance gallery fades it in over ERODE_RAMP_M.
-static func _path(volumes: Array[Dictionary], links: Array[Dictionary], control: Array, width: float, height: float,
-        amp: float, freq: float, ctx: Dictionary, dead_end: bool, clamp_z: bool, kind: String = "walk",
+static func _path(volumes: Array[Dictionary], links: Array[Dictionary], control: Array,  # gdlint: ignore=function-arguments-number
+        width: float, height: float, amp: float, freq: float, ctx: Dictionary, dead_end: bool, clamp_z: bool, kind: String = "walk",
         entrance: bool = false, erode: float = 0.0) -> Array[Vector3]:
     var points: Array[Vector3] = [control[0]]
     for segment in control.size() - 1:

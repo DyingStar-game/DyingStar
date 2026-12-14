@@ -265,7 +265,7 @@ static func _profiles(profile: BridgeProfile, plan: Dictionary, radius: float,
 ## it the ribbon's own flow-aligned UVs; [param road_ctx] {layout, uv_mode,
 ## tint} then splits it into the lane layout's strips (the median strip going
 ## to [param side_acc], the structure).
-static func _prism(frames: Array, origin: Vector3, hw: PackedFloat64Array,
+static func _prism(frames: Array, origin: Vector3, hw: PackedFloat64Array,  # gdlint: ignore=function-arguments-number
 		top_r: PackedFloat64Array, bot_r: PackedFloat64Array,
 		stations: PackedFloat64Array, tile_m: float, top_acc: Dictionary,
 		side_acc: Dictionary, faces: PackedVector3Array, top_is_road: bool,
@@ -324,7 +324,7 @@ static func _prism(frames: Array, origin: Vector3, hw: PackedFloat64Array,
 ## carriageway of the lane layout (outer edges following the deck's own,
 ## flared, half-width; inner edges on the median), the median strip to the
 ## structure. Without a layout, the whole width as one strip.
-static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,
+static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,  # gdlint: ignore=function-arguments-number
 		top_r: PackedFloat64Array, stations: PackedFloat64Array, tile_m: float,
 		top_acc: Dictionary, side_acc: Dictionary, faces: PackedVector3Array,
 		i: int, road_ctx: Dictionary) -> void:
@@ -385,7 +385,7 @@ static func _road_top(frames: Array, origin: Vector3, hw: PackedFloat64Array,
 ## near pair and [param c]/[param d] the far one; the outward normal is the
 ## cross product implied by that order (see the class header).
 ## [param ca]/[param cc] tint the near and the far pair.
-static func _strip(acc: Dictionary, faces: PackedVector3Array,
+static func _strip(acc: Dictionary, faces: PackedVector3Array,  # gdlint: ignore=function-arguments-number
 		a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 		na: Vector3, nc: Vector3,
 		ua: Vector2, ub: Vector2, uc: Vector2, ud: Vector2,
@@ -397,7 +397,7 @@ static func _strip(acc: Dictionary, faces: PackedVector3Array,
 ## Same, with structural UVs: along the road over the tile size, across the
 ## section by index. The structure is never read as a texture flow, so this only
 ## has to be stable and non-degenerate.
-static func _strip_plain(acc: Dictionary, faces: PackedVector3Array,
+static func _strip_plain(acc: Dictionary, faces: PackedVector3Array,  # gdlint: ignore=function-arguments-number
 		a: Vector3, b: Vector3, c: Vector3, d: Vector3,
 		na: Vector3, nc: Vector3, stations: PackedFloat64Array, i: int,
 		tile_m: float) -> void:
@@ -413,7 +413,7 @@ static func _tri(acc: Dictionary, faces: PackedVector3Array,
 			Vector2.ZERO, Vector2(1.0, 0.0), Vector2(1.0, 1.0))
 
 
-static func _push(acc: Dictionary, faces: PackedVector3Array,
+static func _push(acc: Dictionary, faces: PackedVector3Array,  # gdlint: ignore=function-arguments-number
 		a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3,
 		nc: Vector3, ua: Vector2, ub: Vector2, uc: Vector2,
 		ca: Color = Color.WHITE, cb: Color = Color.WHITE,

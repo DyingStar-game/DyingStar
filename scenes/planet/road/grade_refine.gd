@@ -65,7 +65,7 @@ class_name GradeRefine
 ##     frac: PackedVector2Array (a/k, b/k of each sub-vertex in its cell),
 ##     tris: PackedInt32Array — indices < (res+1)² are coarse vertices,
 ##           (res+1)² + i is sub-vertex i }.
-static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,
+static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gdlint: ignore=function-arguments-number
 		grid_dirs: Array, grid_h: PackedFloat64Array, band: PackedByteArray,
 		rw_ctx: Dictionary, skip_quads: PackedByteArray, sampler: Callable,
 		outward: bool, coarse_world: Array[Vector3] = [], laps: Dictionary = {}) -> Dictionary:
@@ -429,7 +429,7 @@ static func _near_track(q: Dictionary, prof: Dictionary, floor_margin: float,
 ## corners it shares with us plus its two outer corners (gx0, gy0) /
 ## (gx1, gy1) on the extended grid. Both chunks run this same test on the
 ## same four directions, so both re-sample or neither does.
-static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, yi: int,
+static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, yi: int,  # gdlint: ignore=function-arguments-number
 		gx0: int, gy0: int, gx1: int, gy1: int, outer_nt: Dictionary,
 		grid_dirs: Array, pieces: Array, profiles: Dictionary, pads: Array,
 		caves: Array, mpd: float, floor_margin: float, pitch: float) -> bool:
@@ -471,7 +471,7 @@ static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, 
 ## where the neighbour's grid is rotated and its face coordinates are not
 ## ours. The neighbour extrapolates OUR inner corners the same way, so both
 ## sides run the threshold test on the same points.
-static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, pieces: Array,
+static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, pieces: Array,  # gdlint: ignore=function-arguments-number
 		profiles: Dictionary, pads: Array, caves: Array, mpd: float, floor_margin: float,
 		pitch: float) -> bool:
 	var near: Vector3
@@ -505,7 +505,7 @@ static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, piec
 	return _near_track(q, prof, floor_margin, pitch)
 
 
-static func _resample(face: int, base_ix: float, base_iy: float, nside: int,
+static func _resample(face: int, base_ix: float, base_iy: float, nside: int,  # gdlint: ignore=function-arguments-number
 		xi: int, yi: int, a: int, b: int, inv_res: float, inv_k: float,
 		radius: float, sampler: Callable, rw_ctx: Dictionary, laps: Dictionary,
 		slide: Vector3) -> Vector3:
@@ -573,7 +573,7 @@ static func _cell_bore_pieces(cell_pos: Array[Vector3], pieces: Array, tunnel_pi
 
 
 ## Append one sub-triangle unless it crosses a bore.
-static func _tri(tris: PackedInt32Array, i0: int, i1: int, i2: int,
+static func _tri(tris: PackedInt32Array, i0: int, i1: int, i2: int,  # gdlint: ignore=function-arguments-number
 		p0: Vector3, p1: Vector3, p2: Vector3, outward: bool, has_portal: bool,
 		pieces: Array, profiles: Dictionary, mpd: float, radius: float,
 		local_cache: Dictionary) -> void:

@@ -89,7 +89,7 @@ static func flank_uv(mode: int, along_m: float, drop_m: float, tile_m: float) ->
 ## `side_indices` the flanks' (same vertex arrays; the engraved surface is
 ## for the top only, so a caller can give the flanks another material), and
 ## 3 collision quads per station pair (top, hi flank, lo flank).
-static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array,
+static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array,  # gdlint: ignore=function-arguments-number
 		strip: Vector2, m_per_deg: float, radius: float, max_seg_deg: float,
 		height_at: Callable, origin: Vector3, want_visual: bool, outward: bool,
 		uv_mode: int = UvMode.FLOW, tile_m: float = 8.0,

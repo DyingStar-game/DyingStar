@@ -185,7 +185,7 @@ static func create_vent_material() -> Material:
 # ── Internal geometry helpers ──────────────────────────────────────
 
 ## Append a quad with per-vertex colour gradient (col_bottom for v0/v1, col_top for v2/v3).
-static func _add_quad_col2(
+static func _add_quad_col2(  # gdlint: ignore=function-arguments-number
 		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
 		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
 		n0: Vector3, n1: Vector3, n2: Vector3, n3: Vector3,
@@ -208,7 +208,7 @@ static func _add_quad_col2(
 
 
 ## Append a quad with uniform colour and normal.
-static func _add_quad_flat(
+static func _add_quad_flat(  # gdlint: ignore=function-arguments-number
 		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
 		v0: Vector3, v1: Vector3, v2: Vector3, v3: Vector3,
 		normal: Vector3, col: Color,
@@ -217,7 +217,7 @@ static func _add_quad_flat(
 
 
 ## Append a single triangle.
-static func _add_tri(
+static func _add_tri(  # gdlint: ignore=function-arguments-number
 		v: PackedVector3Array, n: PackedVector3Array, c: PackedColorArray, uv: PackedVector2Array,
 		v0: Vector3, v1: Vector3, v2: Vector3,
 		n0: Vector3, n1: Vector3, n2: Vector3,

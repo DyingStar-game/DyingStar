@@ -803,9 +803,6 @@ func _process(_delta: float) -> void:
 
 	var current_depth_in_meter: float = (platform_progress_ratio / 100.0) * descent_depth
 	var target_depth_in_meter: float = (_target_ratio / 100.0) * descent_depth
-	var distance_to_target: float = abs(target_depth_in_meter - current_depth_in_meter)
-
-	var stopping_distance = (_current_speed * _current_speed) / (2.0 * acceleration)
 
 	var display_direction: float = 1.0 if target_depth_in_meter >= current_depth_in_meter else -1.0
 

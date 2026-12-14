@@ -106,7 +106,7 @@ static func prepare_linear_zone(zone: Dictionary, radius: float) -> void:
 ## Hands the frame's C# half what the vertex loop decides once per populate zone, and the chunk's roads,
 ## LOD stitch, cuttings and pads. False when it cannot serve a single vertex of this chunk. Fills
 ## [param slugs] with the rocks its slots index, in the order of [member _imp_slugs].
-static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, zones: Array,
+static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, zones: Array,  # gdlint: ignore=function-arguments-number
 		corundum_bd: BiomeDefinition, surface_mat_index: Dictionary, relief_index: Dictionary, relief_bds: Array,
 		relief_roads: Array, spacing: float, st_edge: Dictionary, st_blend: Dictionary, vert_count: int,
 		grade_ctx: Dictionary, slugs: Array[String]) -> bool:
@@ -528,7 +528,7 @@ static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
 	return [weights, palette]
 
 
-static func generate_mesh(
+static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		data: PlanetData,
 		face: int,
 		u_min: float, u_max: float,

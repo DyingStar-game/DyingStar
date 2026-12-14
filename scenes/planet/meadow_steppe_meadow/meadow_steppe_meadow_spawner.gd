@@ -48,7 +48,7 @@ static var _grass_meshes: Array[ArrayMesh] = []
 ## Instance transforms are relative to [param chunk_center] so the
 ## [MultiMeshInstance3D] can be placed there, keeping GPU float32
 ## values small.
-static func scatter_grass(
+static func scatter_grass(  # gdlint: ignore=function-arguments-number
 		planet_data: PlanetData,
 		biome_query,           # BiomeQuery (nullable when populate_zones provided)
 		face: int,
