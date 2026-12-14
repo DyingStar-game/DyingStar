@@ -385,6 +385,11 @@ func _dress(instance: MeshInstance3D, assets: Array) -> void:
 	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, appearance.skin_warmth, wrinkles, male))
 	var hair: Color = appearance.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
+	var brow: Color = appearance.brow_colour().srgb_to_linear()
+	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, 1.0 if appearance.brow_shade > 0 else 0.0))
+	var lips: Color = appearance.lip_tint()
+	var lips_linear: Color = lips.srgb_to_linear()
+	instance.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
 	instance.set_instance_shader_parameter(&"hair_look", Vector4(lerpf(MIN_HAIR_KEPT, 1.0, appearance.hair_length),
 			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
 	var a: CharacterAppearance = appearance

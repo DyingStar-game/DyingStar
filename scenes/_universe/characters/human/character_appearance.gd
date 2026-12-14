@@ -17,7 +17,9 @@ extends RefCounted
 ##           length (cut off its tips: 1 since version 4, whose length is the cut's)
 ##   25..26  eyebrows, eyelashes
 ##   27..28  beard (0 = none, else the style it started from: assets.beard), length (cut: 1 since v4)
-##   29      reserved, 0 (the outfit until version 6: a suit and its shoes, now garments)
+##   29      the lips' colour (low 4 bits: 0 = bare, else LIP_TINTS) and the eyebrows' shade (high 4 bits: 0 = the
+##           hair's, else BROW_SHADES from the lightest); 0 on every look made before them, the byte being reserved
+##           (and the outfit until version 6: a suit and its shoes, now garments)
 ##   30..35  skin details (SKIN_DETAILS order): freckles, moles, wrinkles, redness, eye bags, unevenness
 ##   36..47  the head of hair's settings (HairCut.to_bytes)
 ##   48..55  the beard's settings (BeardCut.to_bytes)
@@ -197,6 +199,11 @@ var eye_bags: float = 0.3
 var unevenness: float = 0.3
 ## Cheek dimples, 0 (none) .. 1 (deep): they show as the face smiles (human_skin_detail, face_motion).
 var dimples: float = 0.0
+## The lips' colour: 0 = their own, bare; else LIP_TINTS[lip_colour - 1], worn over them (a lipstick, a tint).
+var lip_colour: int = 0
+## The eyebrows' shade: 0 = the hair's; else their own, 1 (the lightest blond) .. BROW_SHADES (black). Dyed or bleached
+## hair leaves the brows their colour, and many brows are darker than the head's hair.
+var brow_shade: int = 0
 ## Slider id -> value (-1..1, or 0..1 for a one-sided slider).
 var modifiers: Dictionary = {}
 
@@ -311,7 +318,7 @@ func to_bytes() -> PackedByteArray:
 	out[26] = eyelashes
 	out[27] = beard
 	out[28] = _u8(beard_length)
-	out[29] = 0
+	out[29] = lip_colour | (brow_shade << 4)
 	for i in SKIN_DETAILS.size():
 		out[30 + i] = _u8(get(SKIN_DETAILS[i]))
 	var cut_bytes: PackedByteArray = cut.to_bytes()
@@ -374,6 +381,8 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 	a.beard = data[27]
 	a.beard_length = data[28] / 255.0
 	if data[0] >= 7:
+		a.lip_colour = data[29] & 0x0F
+		a.brow_shade = data[29] >> 4
 		for k in data[g_at]:
 			var at: int = g_at + 1 + 3 * k
 			a.garments.append([data[at] | (data[at + 1] << 8), data[at + 2]])
@@ -429,6 +438,8 @@ func canonicalise() -> void:
 	skin_tone = _q(skin_tone)
 	skin_warmth = _q(skin_warmth)
 	dimples = _q(dimples)
+	lip_colour = clampi(lip_colour, 0, LIP_TINTS.size())
+	brow_shade = clampi(brow_shade, 0, BROW_SHADES)
 	eye_colour = _slot(eye_colour, (cat["eye_colours"] as Array).size())
 	hair = _slot(hair, choice_count("hair"))
 	hair_eumelanin = _q(hair_eumelanin)
@@ -476,7 +487,8 @@ func shape_hash() -> int:
 	var shape := PackedByteArray()
 	shape.append_array(b.slice(1, 16))
 	shape.append(b[20])
-	shape.append_array(b.slice(24, 30))
+	shape.append_array(b.slice(24, 29))
+	shape.append(0)  # byte 29, reserved when the hash was made: the lips' and the brows' colours since, no shape
 	shape.append_array(b.slice(HAIR_CUT_AT, BEARD_CUT_AT + BeardCut.BYTES))
 	# the sliders (the skin details are colours: no new mesh), then the garments without their tints
 	var g_at: int = HEADER_BYTES + 2 * b[HEADER_BYTES - 1]
@@ -540,6 +552,21 @@ func skin_tint() -> Color:
 	return Color(c.r * (1.0 + w * 0.1), c.g * (1.0 + w * 0.02), c.b * (1.0 - w * 0.3))
 
 
+## The colours lips may wear (sRGB albedos), lip_colour - 1 their position: append only, a look stores the position.
+## From natural shades darker or pinker than the bare lips' to lipsticks; LIP_NAMES names them in a character's document.
+const LIP_TINTS: Array[Color] = [
+	Color(0.50, 0.28, 0.29), Color(0.60, 0.40, 0.36), Color(0.70, 0.43, 0.38), Color(0.66, 0.27, 0.24),
+	Color(0.68, 0.34, 0.43), Color(0.56, 0.22, 0.29), Color(0.50, 0.27, 0.34), Color(0.50, 0.04, 0.06),
+	Color(0.36, 0.03, 0.06), Color(0.30, 0.07, 0.14), Color(0.28, 0.11, 0.20), Color(0.36, 0.19, 0.16),
+	Color(0.58, 0.10, 0.30), Color(0.60, 0.13, 0.06), Color(0.15, 0.06, 0.07),
+]
+const LIP_NAMES: Array[String] = ["rosewood", "nude", "peach", "coral", "pink", "rose", "mauve", "red", "deep_red", "wine",
+		"plum", "brown", "fuchsia", "orange_red", "dark"]
+## How much of the lips a colour worn covers, 0..1: their own shows through a little, with their creases.
+const LIP_COVER: float = 0.85
+## How many shades eyebrows may have of their own (brow_shade 1..BROW_SHADES: eumelanin 0 .. 1).
+const BROW_SHADES: int = 15
+
 ## The iris colour of each catalogue eye colour (sRGB), in "eye_colours" order: an albedo, as dark as an iris
 ## is. From 2 582 FFHQ eyes (face_survey/eye_measure.py): irises gather in a few families -- dark brown, amber,
 ## hazel, grey-blue, blue -- far less saturated than painted eyes, ~0.06 (brown) to ~0.2 (blue) as bright as
@@ -601,6 +628,26 @@ func style_cut(slot: int, kept: float = 1.0) -> HairCut:
 
 ## Hair colour from its pigments: eumelanin (blond -> black), pheomelanin (red), grey (age).
 func hair_colour() -> Color:
+	return pigment_colour(hair_eumelanin, hair_pheomelanin, hair_grey)
+
+
+## The eyebrows' colour (sRGB) before their own darkening (CharacterMaterials): the hair's, or their own shade's
+## (brow_shade: its eumelanin, with the hair's red and grey).
+func brow_colour() -> Color:
+	if brow_shade == 0:
+		return hair_colour()
+	return pigment_colour(float(brow_shade - 1) / float(BROW_SHADES - 1), hair_pheomelanin, hair_grey)
+
+
+## The lips' colour worn (sRGB, an albedo) and how much of the lips it covers (alpha); alpha 0 for bare lips.
+func lip_tint() -> Color:
+	if lip_colour == 0:
+		return Color(0.0, 0.0, 0.0, 0.0)
+	return Color(LIP_TINTS[lip_colour - 1], LIP_COVER)
+
+
+## The colour (sRGB) of hair of these pigments.
+static func pigment_colour(hair_eumelanin: float, hair_pheomelanin: float, hair_grey: float) -> Color:
 	# Blond to dark at FFHQ's chroma and hue for each lightness (hair_measure.py colour, 5 513 adults; chroma 18 at
 	# L 64 hue 68 down to 6 at L 10 hue 45), the lightness along eumelanin kept: the old golden ends rendered 1.5-2.8x
 	# as saturated, at hue 79 whatever the shade.

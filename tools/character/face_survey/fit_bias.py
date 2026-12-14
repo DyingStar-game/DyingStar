@@ -8,13 +8,6 @@ Found 2026-11-21: the types' mean face was 0.5-1 sd wider (face, cheekbones, jaw
 measured with MediaPipe -- the fit's outline, not the photos.
 
     python3 fit_bias.py --fits '<renders>/fit_*.jsonl' --samples <dir>/samples.json [--samples ...] --out bias.json
-
-The game takes it off the faces it makes from photos too (FaceFit.without_bias): --pack gathers the origins' files into
-its table, assets/_universe/characters/human/fit_bias.json, by catalogue origin index, with their mean for the origins
-that have none ("other"). Only what the fit does to our own renders: no photo's nor any person's numbers.
-
-    python3 fit_bias.py --pack 0=fit_bias_african.json 1=fit_bias_east_asian.json 2=fit_bias_european.json \
-        --out assets/_universe/characters/human/fit_bias.json
 """
 import argparse
 import glob
@@ -29,41 +22,12 @@ sys.path.insert(0, HERE)
 from face_types import FLAME_PREFIX, JAW_KEYS, NOSE_KEYS  # noqa: E402
 
 
-def pack(pairs, out_path):
-    """The game's table: per origin index and sex, { key: bias }; "other" their mean (a key one lacks counts as 0)."""
-    origins = {}
-    for pair in pairs:
-        index, path = pair.split("=", 1)
-        origins[str(int(index))] = json.load(open(os.path.expanduser(path)))
-    other = {}
-    for sex in ("female", "male"):
-        keys = sorted({k for b in origins.values() for k in b.get(sex, {})})
-        mean = {k: float(np.mean([b.get(sex, {}).get(k, 0.0) for b in origins.values()])) for k in keys}
-        other[sex] = {k: round(v, 4) for k, v in mean.items() if abs(v) >= 0.005}
-    table = {
-        "_doc": "What the photo fit adds to any face, in stored slider values, per catalogue origin index and sex "
-                "(FaceFit.without_bias takes it off); 'other' for the origins without a table. Made by "
-                "tools/character/face_survey/fit_bias.py --pack from fits of our own renders: no person's data.",
-        "origins": origins, "other": other,
-    }
-    with open(out_path, "w") as f:
-        json.dump(table, f, separators=(",", ":"), sort_keys=True)
-        f.write("\n")
-    print("wrote", out_path, {k: {s: len(v) for s, v in b.items()} for k, b in origins.items()})
-    return 0
-
-
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--fits", help="glob of fit_photos.tscn's JSON lines, over the renders")
-    ap.add_argument("--samples", action="append", help="the renders' samples.json (one per folder)")
-    ap.add_argument("--pack", nargs="+", metavar="ORIGIN=BIAS.json", help="gather origins' bias files into the game's table")
+    ap.add_argument("--fits", required=True, help="glob of fit_photos.tscn's JSON lines, over the renders")
+    ap.add_argument("--samples", action="append", required=True, help="the renders' samples.json (one per folder)")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    if a.pack:
-        return pack(a.pack, a.out)
-    if not a.fits or not a.samples:
-        ap.error("--fits and --samples, or --pack")
     truth = {}
     for f in a.samples:
         d = os.path.dirname(os.path.abspath(os.path.expanduser(f)))

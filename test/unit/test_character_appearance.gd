@@ -149,6 +149,8 @@ func test_colours_do_not_change_the_shape() -> void:
 	b.hair_eumelanin = 0.0
 	b.hair_grey = 1.0
 	b.eye_colour = 3
+	b.lip_colour = 4
+	b.brow_shade = 9
 	assert_eq(a.shape_hash(), b.shape_hash(), "colours never rebuild a mesh")
 	assert_ne(a.look_hash(), b.look_hash())
 	b.garments = a.garments.map(func(g: Array) -> Array: return [g[0], 77])
@@ -159,6 +161,38 @@ func test_colours_do_not_change_the_shape() -> void:
 	b.garments = [[CharacterAppearance.garment_index(other), 0]]
 	b.canonicalise()
 	assert_ne(a.shape_hash(), b.shape_hash(), "other garments are another mesh")
+
+
+# Was (2026-12-14): brows could only be the hair's colour and lips their own -- a face made from the photo of a blonde
+# with brown brows wore white ones, and a red lipstick came out a pale pink.
+func test_lips_and_brows_wear_colours_of_their_own() -> void:
+	assert_eq(CharacterAppearance.LIP_NAMES.size(), CharacterAppearance.LIP_TINTS.size(), "a name per lip colour")
+	assert_lte(CharacterAppearance.LIP_TINTS.size(), 15, "the lips' colour travels on four bits")
+	assert_lte(CharacterAppearance.BROW_SHADES, 15, "the brows' shade too")
+	var a: CharacterAppearance = CharacterAppearance.random(9)
+	a.hair_eumelanin = 0.1
+	a.hair_grey = 0.0
+	a.canonicalise()
+	assert_eq(a.lip_colour, 0, "a random look's lips are bare")
+	assert_eq(a.brow_shade, 0, "and its brows of its hair's colour")
+	assert_eq(a.lip_tint().a, 0.0, "bare lips wear nothing")
+	assert_eq(a.brow_colour(), a.hair_colour())
+	var b: CharacterAppearance = a.duplicate_appearance()
+	b.lip_colour = 8
+	b.brow_shade = CharacterAppearance.BROW_SHADES
+	var back: CharacterAppearance = CharacterAppearance.decode(b.encode())
+	assert_eq(back.lip_colour, 8, "the lips' colour travels")
+	assert_eq(back.brow_shade, CharacterAppearance.BROW_SHADES, "the brows' shade too")
+	assert_eq(a.encode().length(), b.encode().length(), "on the byte that was reserved: a look is no longer")
+	assert_eq(a.shape_hash(), b.shape_hash(), "they never rebuild a mesh")
+	assert_ne(a.look_hash(), b.look_hash(), "and are another look")
+	assert_eq(b.lip_tint(), Color(CharacterAppearance.LIP_TINTS[7], CharacterAppearance.LIP_COVER))
+	assert_lt(b.brow_colour().get_luminance(), 0.5 * a.brow_colour().get_luminance(), "a blond head's black brows are dark")
+	b.lip_colour = 99
+	b.brow_shade = 99
+	b.canonicalise()
+	assert_eq(b.lip_colour, CharacterAppearance.LIP_TINTS.size(), "an unknown colour is brought back to a known one")
+	assert_eq(b.brow_shade, CharacterAppearance.BROW_SHADES)
 
 
 func test_random_looks_are_varied_and_plausible() -> void:

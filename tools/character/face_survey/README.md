@@ -97,8 +97,12 @@ cd ~/datasets/ffhq
    `ava/ava_learn.py` learns a ridge from the photos' landmarks (aligned per view as `FaceFitNative.Read` does) to
    those sliders, per base and set of views, judges it on NoW (independent people) and `--export`s it for
    `pack_face_fit.tscn --reader=`. On NoW (metrical, 20 people): the reader alone 1.72 mm from the front, 1.64
-   with both sides; half the reader and half the landmark fit (the game's, `FaceFitData.reader_blend`) 1.61 from
+   with both sides; half the reader and half the landmark fit (the game's until 2026-12-14) 1.61 from
    the front, 1.59 with the sides -- against 1.78 for the landmark fit alone and 1.96 for the base face.
+   Since then the game fits the front photo's landmarks about the reader's sliders (`FaceFromPhoto.shape_of`, its
+   ridge at `SHAPE_PRIOR` of its strength): halved with the reader, the fit no longer landed on its photo, and every
+   face came out near the same one. `photo_pairs.tscn --overlay` shows it per photo (below); `shape_of`'s comment
+   has the figures on FFHQ photos and on NoW through the whole chain.
    The targets are fitted with a ridge of 0.01 (`AVA_RIDGE`) over FaceFit's keys, the creator's nine nose sliders
    among them: with 0.001 FLAME's directions chased the meshes' details (rms 1.44 on NoW's scans, 7 % at their
    bounds) and the reader learnt those extremes -- a pointed nose on a webcam photo; the nose sliders bring the
@@ -184,10 +188,13 @@ What `CharacterAppearance.random()` draws for an origin FFHQ shows enough of (`F
 1. `ethnicity.py` (FairFace, `~/datasets/ffhq/.torch`): the origin FFHQ's adults read as -> `ethnicity.npz`; the photos
    of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
 2. `fit_photos.tscn --origin=<i>` (headless, the creator's "From photos" fit over a base of that origin): per photo its
-   FLAME, jaw and nose weights.
+   FLAME, jaw and nose weights. The types in the game were made with the fit of 2026-11 (about the base face, half the
+   reader's sliders); `fit_photos` now runs the game's present one (`FaceFromPhoto.shape_of`, about the reader):
+   before making types again, measure the next step's bias with it too, and check the types against FFHQ as below.
 3. `fit_bias.py`: renders of known random faces (`creator_survey.tscn --controls --no-types`) fitted the same way ->
-   what the fit adds to any face (the nose's bridge sunk, the jaw moved...), taken off every photo. `--pack` gathers
-   the origins' files into the game's table (`fit_bias.json`), which `FaceFit.without_bias` takes off a player's face.
+   what the fit adds to any face (the nose's bridge sunk, the jaw moved...), taken off every photo. For the types
+   only: off a player's photo it made the face worse against NoW's scans once the fit is about the reader (1.69 mm
+   without, 1.96 with), what the reader gives our renders being what it knows of real faces.
 4. `face_types.py --origin <name> --fit-bias <json> [--reject SEX:TRAIT:TYPE] [--min-photos N]`: per sex, trait and age
    band the types (k-means of the trait's landmark shapes), kept until they cover 70 % of the band. A sex under 600
    photos is left out (East Asian men: 300); Indian, Latino and Middle Eastern adults are too few in FFHQ: no file.
@@ -207,7 +214,11 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    shader change compared on the same faces); `--set=fields.json` overwrites fields of a look (the colours a
    photo's exposure made it read wrong); `--variants=variants.json` tries shader settings side by side;
    `--sweep=eyebrows:0,1,2` one field's values; `--turn=-77` the second view turned to a profile (an ear, a jaw, the
-   neck under a beard: what neither the front nor the three-quarter shows); `--light=sun` a hard sun instead of the studio (`sun:40`: 40
+   neck under a beard: what neither the front nor the three-quarter shows); `--overlay` writes per photo
+   `<name>_overlay.png` -- the photo's landmarks (green) and the made head's own, set on the photo as the fit poses it
+   (red; `FaceFit.placed`) -- and `overlay.tsv`, their mean gap in hundredths of the distance between the eyes: a
+   head that could not follow its photo (they part) told from one that follows it and still looks like anyone (they
+   meet: the keys lack reach, or what tells the face apart is not in the landmarks); `--light=sun` a hard sun instead of the studio (`sun:40`: 40
    degrees to the side instead of 60, its shadow's edge on the cheek), `--light=day` the game's own day (tarsis_3's sky, sun
    and exposure through `GameLook`, the sun 60 degrees to the side, `day:30` 30: what a face is under outdoors; the
    studio's sky is black: nothing for a wet eye to reflect, no light in the shade), `--light=top` a lamp overhead
@@ -232,6 +243,14 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    `photo_pairs.tscn ... --light=soft --linear` then `--light=sun --linear` (pixels proportional to the light).
    The game's curve (AgX) deepens and saturates what is dim and pales what is bright: through it, fair hair
    in the shade read 20 times darker than in the sun against the skin beside it; measured, 1.5 times.
+
+5. What `FaceFromPhoto` reads against tables of our own renders must be measured again when the renders change (the
+   skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles and shades
+   (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`: the commands are in `photo_brows.gd`) and the lips' colours
+   (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="f25:1:25:2;f45:1:45:2;f30e:1:30:1" --sweep=lip_colour:0,1,...,15
+   --bare`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
+   `PhotoAppearance.lips_over_skin` gives them). `LIPS_NATURAL` and its spread are the same measure on photos of bare
+   lips (the study's 166 fair-skinned FFHQ photos).
 
 The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
 `bake_face_ao.py`, the latter run by Blender).

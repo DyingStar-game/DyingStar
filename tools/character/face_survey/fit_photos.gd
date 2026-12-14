@@ -1,12 +1,12 @@
 extends Node
 
-## Many photos' face shapes, as the creator's "From photos" makes them (FaceFromPhoto.make's shape: FaceFit's fit of
-## the front photo's landmarks, blended with the reader learnt on real faces), over a base of the photo's sex and age
+## Many photos' face shapes, as the creator's "From photos" makes them (FaceFromPhoto.shape_of: FaceFit's fit of the
+## front photo's landmarks about the sliders of the reader learnt on real faces), over a base of the photo's sex and age
 ## and of one origin -- for face_types.py, which learns European faces' types from FFHQ. The colours, beard and hair
 ## are not read. A dev tool: what it writes stays beside the photos (~/datasets), never in the project.
 ##
 ##   godot --headless --path . res://tools/character/face_survey/fit_photos.tscn -- --list=<photos.tsv> --out=<fits.jsonl>
-##       [--origin=2]
+##       [--origin=2] [--prior=<the ridge's strength: FaceFromPhoto.SHAPE_PRIOR by default, to compare others>]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>". fits.jsonl: per photo a JSON line {path, rms, smile,
 ## weights: {key: stored slider value}, expression: {key: weight}}; a photo with no face, {path, found: false}.
@@ -29,6 +29,7 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	var origin: int = int(args.get("origin", "2"))
+	var prior: float = float(args.get("prior", str(FaceFromPhoto.SHAPE_PRIOR)))
 	var done: Dictionary = {}
 	if FileAccess.file_exists(args["out"]):
 		for line in FileAccess.get_file_as_string(args["out"]).split("\n", false):
@@ -37,7 +38,6 @@ func _ready() -> void:
 				done[row["path"]] = true
 	var out := FileAccess.open(args["out"], FileAccess.READ_WRITE if FileAccess.file_exists(args["out"]) else FileAccess.WRITE)
 	out.seek_end()
-	var blend: float = FaceFitData.load_shared().reader_blend
 	var lines: PackedStringArray = FileAccess.get_file_as_string(args["list"]).split("\n", false)
 	var count: int = 0
 	var started: int = Time.get_ticks_msec()
@@ -58,18 +58,11 @@ func _ready() -> void:
 			base.macros["height"] = 0.5
 			base.origins[origin] = ORIGIN_WEIGHT
 			var front: PackedVector3Array = detection["points"]
-			var fit: Dictionary = FaceFit.fit(base, [front] as Array[PackedVector3Array], PackedFloat32Array(), 1.0,
-					FaceFromPhoto.LEARN_SHAPE)
+			var fit: Dictionary = FaceFromPhoto.shape_of(base, front, [] as Array[PackedVector3Array], prior)
 			if fit.is_empty():
 				row["found"] = false
 			else:
 				var look: CharacterAppearance = fit["look"]
-				var read: Dictionary = FaceFit.read(front, [] as Array[PackedVector3Array], female)
-				if not read.is_empty():
-					var mixed: Dictionary = {}
-					for key: String in read:
-						mixed[key] = blend * float(read[key]) + (1.0 - blend) * float(fit["weights"].get(key, 0.0))
-					look = FaceFit.with_weights(look, mixed)
 				var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
 				var weights: Dictionary = {}
 				for id: int in look.modifiers:

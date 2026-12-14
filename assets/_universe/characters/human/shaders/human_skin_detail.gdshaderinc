@@ -91,6 +91,9 @@ instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0)
 // x = how much the face smiles now, 0..1 (FaceLife's smile and happy shapes), y = how dark this person's shaven
 // beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman). Index 14.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
+// rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
+// the lips it covers, 0 (bare lips) .. 1. Index 7.
+instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
 
 // Two random numbers 0..1 per point, without sin(): a GPU's sin() loses its precision on the hundreds of
 // cells a zone has, and the dots then cluster or vanish ("hash without sine", Dave Hoskins, MIT).
@@ -169,6 +172,8 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		float kept = mix(1.0, lip_male, skin_look.w) * mix(1.0, lip_old, skin_look.z);
 		vec3 as_lips = mix(albedo, albedo * lip_tint, mix(1.0, 0.5, melanin));
 		albedo = mix(albedo, mix(as_skin, as_lips, kept), lip);
+		// A colour worn over them, whoever wears it.
+		albedo = mix(albedo, lip_paint.rgb, lip * lip_paint.a);
 		// Their creases, a little darker in the hollow of each.
 		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
 		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);

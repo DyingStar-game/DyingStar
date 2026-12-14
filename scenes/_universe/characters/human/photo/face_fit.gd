@@ -13,8 +13,6 @@ extends RefCounted
 ## pose, the side photos' depth).
 
 const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/FaceFitNative.cs"
-## What the fit adds to any face (tools/character/face_survey/fit_bias.py --pack): without_bias().
-const BIAS_PATH: String = "res://assets/_universe/characters/human/fit_bias.json"
 const FLAME_KEYS: int = 50
 ## Creator sliders fitted beside FLAME's directions: what they miss, the jaw (photo_fit --extra).
 const EXTRA_KEYS: Array[String] = ["Jaw_Mandible", "Jaw_Mandible_GonialAngle", "Jaw_Definition", "Chin_Width"]
@@ -72,7 +70,6 @@ const TURNED: float = 0.2
 const SIDE_TURN: float = 0.75
 
 static var _native: Object = null
-static var _bias: Dictionary = {}
 
 
 ## The solver (C#), or null when the C# assembly is not there (the feature is then off).
@@ -186,10 +183,12 @@ static func landmark_weights() -> PackedFloat32Array:
 ## (FaceDetectNative "points": pixels, MediaPipe's depth), the front photo first. Returns { "look": the fitted
 ## CharacterAppearance, "weights": { key: weight }, "rms": the landmarks' residual (m), "poses": per photo }; {}
 ## without the solver. [param learn]: start from the learned shape (when packed); [param refine]: then fit the
-## landmarks about it (also what finds the expression and the poses).
+## landmarks about it (also what finds the expression and the poses). [param centre]: { key: weight } the fit starts
+## from and its ridge pulls towards, in place of the base face (the keys it leaves out: 0); not with [param learn].
+## [param prior_scale]: the ridge's strength over its own (under 1 follows the landmarks closer).
 static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 		view_weights: PackedFloat32Array = PackedFloat32Array(), prior_scale: float = 1.0, learn: bool = true,
-		refine: bool = true) -> Dictionary:
+		refine: bool = true, centre: Dictionary = {}) -> Dictionary:
 	var solver: Object = native()
 	if solver == null or FaceFitData.load_shared() == null or views.is_empty():
 		return {}
@@ -211,6 +210,9 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 		upper.append(reach)
 		prior.append(_prior(key) * prior_scale * hold)
 	var learned: PackedFloat32Array = _learned_weights(solver, m, views, lower, upper) if learn else PackedFloat32Array()
+	if not learn and not centre.is_empty():
+		for j in used.size():
+			learned.append(0.0 if is_expression(used[j]) else clampf(float(centre.get(used[j], 0.0)), lower[j], upper[j]))
 	var view_list: Array = []
 	for v in views.size():
 		view_list.append({"points": views[v], "weight": view_weights[v] if v < view_weights.size() else 1.0})
@@ -342,40 +344,25 @@ static func with_weights(look: CharacterAppearance, weights: Dictionary) -> Char
 	return out
 
 
-## [param look] less what the photo fit adds to any face (BIAS_PATH: per origin and sex, the sliders the fit gives a
-## face whose own are 0 -- the nose's bridge sunk, the jaw and the chin widened; the table of the look's main origin,
-## or the origins' mean). Taken off the faces the types were made of since 2026-11-21, and not off the player's: on 40
-## photos, what their renders' proportions kept of the fit's lean went from 0.39 to 0.35 of the spread between people,
-## what was left of each person's own gap from 0.82 to 0.74.
-static func without_bias(look: CharacterAppearance) -> CharacterAppearance:
-	var bias: Dictionary = bias_of(look)
-	if bias.is_empty():
-		return look
-	var out: CharacterAppearance = look.duplicate_appearance()
-	for key: String in bias:
-		var id: int = CharacterAppearance.modifier_id(key)
-		if id != -1:
-			out.modifiers[id] = clampf(float(out.modifiers.get(id, 0.0)) - float(bias[key]), -1.0, 1.0)
-	out.canonicalise()
-	return out
-
-
-## The fit's bias for [param look]: { slider key: stored value }, {} without the table.
-static func bias_of(look: CharacterAppearance) -> Dictionary:
-	if _bias.is_empty() and FileAccess.file_exists(BIAS_PATH):
-		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(BIAS_PATH))
-		if parsed is Dictionary:
-			_bias = parsed
-	if _bias.is_empty():
-		return {}
-	var main := 0
-	for i in look.origins.size():
-		if look.origins[i] > look.origins[main]:
-			main = i
-	var table: Dictionary = _bias.get("other", {})
-	if look.origins[main] > 0.0:
-		table = (_bias.get("origins", {}) as Dictionary).get(str(main), table)
-	return table.get("female" if look.is_female() else "male", {})
+## Where [param look]'s own landmarks fall on the photo whose landmarks are [param points] (FaceDetectNative
+## "points"), the head posed on it as fit() poses one: 478 points in the photo's pixels; empty without the solver.
+## [param expression]: the photo's (fit()'s "weights": only its expression keys are worn), without which a smile reads
+## as a gap of the mouth's shape. What a look made from a photo still misses of it: both sets drawn over the photo
+## (photo_pairs --overlay) tell a head that could not follow its photo (they part) from one that follows it and still
+## looks like anyone (they meet: the keys lack reach, or what tells a face apart is not in the landmarks).
+static func placed(look: CharacterAppearance, points: PackedVector3Array, expression: Dictionary = {}) -> PackedVector2Array:
+	var solver: Object = native()
+	var data: FaceFitData = FaceFitData.load_shared()
+	if solver == null or data == null or not solver.has_method("Place"):
+		return PackedVector2Array()
+	var morph: HumanMorph = HumanBuilder.prepare()
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var body: PackedVector3Array = morph.morph(order.targets, order.weights)
+	for key: String in expression:
+		var slot: int = morph.bank.target_index(key) if is_expression(key) else -1
+		if slot != -1 and absf(float(expression[key])) > 0.001:
+			body = morph.with_target(body, slot, float(expression[key]))
+	return solver.call("Place", data.landmarks(body), data.normals(body), landmark_weights(), points)
 
 
 ## The bridge's sliders (PROFILE_KEYS) read on a profile photo: our head as [param look] has it (the other photos'

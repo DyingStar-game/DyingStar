@@ -52,9 +52,6 @@ const LANDMARKS: int = 478
 ## "feature_mean" / "feature_std": PackedFloat32Array (features), "beta": PackedFloat32Array (features x sliders,
 ## row-major), "weight_mean": PackedFloat32Array (sliders) }.
 @export var reader_sets: Array[Dictionary] = []
-## The share of the reader's sliders in the face made (0..1), the rest the landmark fit's: on the NoW benchmark's
-## real scans each alone did worse than their half and half (front 1.72 and 1.78 mm, together 1.61).
-@export var reader_blend: float = 0.5
 
 
 static func load_shared() -> FaceFitData:

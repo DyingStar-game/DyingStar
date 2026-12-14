@@ -330,7 +330,25 @@ func test_a_look_is_made_from_a_photo() -> void:
 	assert_almost_eq(float(made.modifiers.get(jaw, 0.0)), 0.0, 0.01, "the base's face sliders are not")
 	assert_lt(base.wrinkles, 0.3, "the base's skin is a young face's")
 	var detection: Dictionary = FaceFromPhoto.detector().call("Detect", photos[0], false)
-	assert_eq(made.eyebrows, PhotoBrows.style_for(PhotoBrows.measure(photos[0], detection), true), "the eyebrows are the photo's")
+	var brows: Dictionary = PhotoBrows.look_for(PhotoBrows.measure(photos[0], detection), true, made.hair_eumelanin)
+	assert_eq(made.eyebrows, brows["style"], "the eyebrows are the photo's")
+	assert_eq(made.brow_shade, brows["shade"], "and their shade")
+	assert_eq(made.lip_colour, PhotoAppearance.lip_colour_for(PhotoAppearance.measure(photos[0],
+			FaceFromPhoto.detector().call("Detect", photos[0], true))), "the lips' colour too")
+	var placed: PackedVector2Array = FaceFit.placed(made, result["landmarks"], result["weights"])
+	assert_eq(placed.size(), (result["landmarks"] as PackedVector3Array).size(), "the made head's landmarks, set on the photo")
+	var seen: PackedVector3Array = result["landmarks"]
+	var pupils: float = Vector2(seen[468].x, seen[468].y).distance_to(Vector2(seen[473].x, seen[473].y))
+	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	var gap: float = 0.0
+	var count: int = 0
+	for i in weights.size():
+		if weights[i] > 0.0 and not FaceFit.FACE_OVAL.has(i):  # the landmarks our head has, inside the face's outline
+			gap += placed[i].distance_to(Vector2(seen[i].x, seen[i].y))
+			count += 1
+	gap /= maxi(count, 1)
+	gut.p("the made head's landmarks are %.3f of the distance between the pupils from the photo's" % (gap / pupils))
+	assert_lt(gap / pupils, 0.04, "the head made lands on its photo's landmarks")
 	assert_almost_eq(made.wrinkles, CharacterAppearance.wrinkles_at(62.0), 0.02, "the skin's lines are those of the chosen age")
 	assert_almost_eq(made.eye_bags, CharacterAppearance.eye_bags_at(62.0), 0.02, "and the shadows under the eyes")
 	assert_eq(CharacterAppearance.decode(made.encode()).encode(), made.encode(), "a canonical look")
@@ -355,36 +373,6 @@ func test_what_our_renders_show_against_photos_is_taken_off() -> void:
 	assert_almost_eq(float(made.modifiers[mouth]), -1.0, 1e-5, "a slider stays within its reach")
 	assert_almost_eq(float(look.modifiers[eyes]), 0.1, 0.005, "the look given is left as it was")
 	assert_eq(CharacterAppearance.decode(made.encode()).encode(), made.encode(), "a canonical look")
-
-
-# Was (2026-12-13): what the fit adds to any face (the nose's bridge sunk, the jaw widened) was taken off the faces
-# the types are made of, and left on the player's.
-func test_the_fits_own_lean_is_taken_off_the_face() -> void:
-	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
-	var bias: Dictionary = FaceFit.bias_of(look)
-	assert_false(bias.is_empty(), "the fit's bias for a European man (fit_bias.py --pack)")
-	if bias.is_empty():
-		return
-	assert_ne(bias, FaceFit.bias_of(CharacterAppearance.preset("default_female")), "a woman's is her own")
-	var african := CharacterAppearance.new()
-	african.origins[CharacterAppearance.ORIGIN_AFRICAN] = 0.9
-	african.macros["gender"] = look.macros["gender"]
-	assert_ne(FaceFit.bias_of(african), bias, "and an origin's its own")
-	var other := CharacterAppearance.new()
-	other.origins[5] = 0.9
-	assert_false(FaceFit.bias_of(other).is_empty(), "an origin without a table has the origins' mean")
-	assert_eq(FaceFit.bias_of(CharacterAppearance.new()), FaceFit.bias_of(other), "as a face of no origin has")
-	var key: String = ""
-	for k: String in bias:
-		if CharacterAppearance.modifier_id(k) != -1 and (key == "" or absf(float(bias[k])) > absf(float(bias[key]))):
-			key = k
-	var id: int = CharacterAppearance.modifier_id(key)
-	look.modifiers[id] = 0.25
-	var plain: CharacterAppearance = FaceFit.without_bias(look)
-	assert_almost_eq(float(plain.modifiers.get(id, 0.0)), clampf(0.25 - float(bias[key]), -1.0, 1.0), 0.01,
-			"%s moves back by what the fit adds to it" % key)
-	assert_almost_eq(float(look.modifiers[id]), 0.25, 0.01, "the look given is left as it was")
-	assert_eq(CharacterAppearance.decode(plain.encode()).encode(), plain.encode(), "a canonical look")
 
 
 ## A face of class 3 on a mask of [param size] px: an ellipse [param half] wide and high about the middle, the eyes'
@@ -537,6 +525,56 @@ func test_the_eyebrows_are_matched_to_a_style() -> void:
 		assert_almost_eq(float(read_small.get(station, -1.0)), float(read[station]), 0.03, "a small face's brows read as heavy at the " + station)
 	var points_only: Dictionary = {"found": true, "points": points * Transform3D(Basis.from_scale(Vector3.ONE * 10.0 / pupils), Vector3.ZERO)}
 	assert_true(PhotoBrows.measure(image, points_only).is_empty(), "and none on a face too small to show them")
+
+
+# Was (2026-12-14, the ten photos of the series): every face made from a photo wore brows of its hair's colour -- a
+# blonde's brown brows came out white, grey hair's dark ones grey.
+func test_the_eyebrows_shade_is_read_with_their_style() -> void:
+	var styles: int = CharacterAppearance.choice_count("eyebrows")
+	assert_eq(PhotoBrows.STYLE_DEPTH_FEMALE.size(), styles, "a woman's depth per eyebrow style")
+	assert_eq(PhotoBrows.STYLE_DEPTH_MALE.size(), styles, "a man's")
+	assert_eq(PhotoBrows.SHADE_DEPTH.size(), CharacterAppearance.BROW_SHADES, "what each shade keeps of a dark brow's depth")
+	assert_eq(PhotoBrows.SHADE_MASS.size(), CharacterAppearance.BROW_SHADES, "and of its mass")
+	for female in [true, false]:
+		var mass: Vector3 = (PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE)[0]
+		var depth: float = (PhotoBrows.STYLE_DEPTH_FEMALE if female else PhotoBrows.STYLE_DEPTH_MALE)[0]
+		var dark: Dictionary = {"head": mass.x, "body": mass.y, "tail": mass.z, "depth": depth}
+		assert_eq(PhotoBrows.look_for(dark, female, 0.9), {"style": 0, "shade": 0}, "dark brows under dark hair are the hair's colour")
+		var blonde: Dictionary = PhotoBrows.look_for(dark, female, 0.15)
+		assert_eq(blonde["style"], 0, "the same brows under blond hair keep their style")
+		assert_gte(blonde["shade"], 12, "and take a dark shade of their own")
+		# The palest brows read, under black hair: a light shade of their own (a deeper pale band is as well a thin
+		# style of the hair's colour, and keeps it).
+		var k: int = PhotoBrows.FIRST_SHADE - 1
+		var pale: Dictionary = PhotoBrows.look_for({"head": mass.x * PhotoBrows.SHADE_MASS[k], "body": mass.y * PhotoBrows.SHADE_MASS[k],
+				"depth": depth * PhotoBrows.SHADE_DEPTH[k]}, female, 0.95)
+		assert_between(int(pale["shade"]), PhotoBrows.FIRST_SHADE, PhotoBrows.FIRST_SHADE + 3, "pale brows under black hair: a light shade")
+		assert_eq(PhotoBrows.look_for({"head": mass.x, "body": mass.y}, female, 0.15),
+				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0}, "no depth read: the style alone")
+	assert_eq(PhotoBrows.look_for({}, true, 0.5), {"style": -1, "shade": 0}, "nothing from brows that were not read")
+
+
+# Was (2026-12-14): a photo's vivid red lipstick came out our pale pink lips.
+func test_a_lipstick_is_read_only_far_from_bare_lips() -> void:
+	assert_eq(PhotoAppearance.LIPS_DRAWN.size(), CharacterAppearance.LIP_TINTS.size() + 1,
+			"our renders' measure of bare lips and of each colour")
+	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_NATURAL), 0, "the photos' usual bare lips are bare")
+	var red: int = 1 + CharacterAppearance.LIP_NAMES.find("red")
+	# Lips that show against real bare ones what our red shows against our bare ones.
+	var as_red: Vector3 = PhotoAppearance.LIPS_NATURAL + PhotoAppearance.LIPS_DRAWN[red] - PhotoAppearance.LIPS_DRAWN[0]
+	assert_eq(PhotoAppearance.lip_colour_of(as_red), red, "a red lipstick is red")
+	var nude: int = 1 + CharacterAppearance.LIP_NAMES.find("nude")
+	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_NATURAL + PhotoAppearance.LIPS_DRAWN[nude] - PhotoAppearance.LIPS_DRAWN[0]),
+			0, "a colour as near bare lips as one mouth is from the next is left bare")
+	# On colours: the same lips whatever the photo's exposure, and none where the lips or the cheeks were not read.
+	var skin := Vector3(0.45, 0.25, 0.18)
+	var bare := Vector3(0.78, 0.62, 0.72) * skin
+	var painted := Vector3(0.7, 0.12, 0.15) * skin
+	for light: float in [0.4, 1.0, 2.0]:
+		assert_eq(PhotoAppearance.lip_colour_for({"skin": skin * light, "lips": bare * light}), 0, "bare lips, light x%.1f" % light)
+		assert_eq(PhotoAppearance.lip_colour_for({"skin": skin * light, "lips": painted * light}), red, "red lips, light x%.1f" % light)
+	assert_eq(PhotoAppearance.lip_colour_for({"skin": skin}), 0)
+	assert_eq(PhotoAppearance.lip_colour_for({}), 0)
 
 
 func test_a_beard_is_read_from_a_photo() -> void:

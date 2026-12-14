@@ -12,6 +12,7 @@ extends Control
 ##       [--turn=<degrees>]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
+##       [--overlay]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -37,6 +38,11 @@ extends Control
 ## from <first seed> whose face is mostly of that origin (-1: of any), and with <years> only those at least that old
 ## (--random=8000:150:-1:40: what age does to hair, few random people being old). Every run writes <out>/faces.tsv:
 ## name, female, years, origin.
+## --overlay also writes, per photo, <name>_overlay.png: the face of the photo with its landmarks (green) and those of
+## the head made of it set on the photo (red, FaceFit.placed), a line from each to the other, and <out>/overlay.tsv:
+## per photo, the mean gap of the face's inside and of its outline, in hundredths of the distance between the eyes.
+## Landmarks that meet under a face that looks like anyone say the head follows its photo and the likeness is lost
+## elsewhere; landmarks that part say where the fit did not follow.
 ## photo_pairs_sheet.py lays each photo beside its renders.
 
 ## Name -> yaw (rad).
@@ -55,6 +61,13 @@ const GameLook := preload("res://scenes/common/game_look.gd")
 const DAY_PROFILE: String = "res://scenes/planet/atmospheres/tarsis_3.tres"
 const DAY_ALTITUDE: float = 5634.0
 const DAY_SKY_STEPS := Vector2i(32, 8)
+## --overlay: the side of the picture written (px), the margin kept round the face's landmarks (share of their box)
+## and the colours of the photo's landmarks, of the head's and of the line between them.
+const OVERLAY_SIZE: int = 1024
+const OVERLAY_MARGIN: float = 0.3
+const OVERLAY_PHOTO := Color(0.1, 1.0, 0.2)
+const OVERLAY_HEAD := Color(1.0, 0.15, 0.1)
+const OVERLAY_LINK := Color(1.0, 0.9, 0.1)
 
 var _preview: CreatorPreview
 
@@ -109,7 +122,7 @@ func _ready() -> void:
 				looks["r%03d" % seed_value] = drawn_look
 			seed_value += 1
 	else:
-		looks = _fit(String(args.get("list", "")))
+		looks = _fit(String(args.get("list", "")), out if args.has("overlay") else "")
 	var fields: Dictionary = {}
 	if args.has("set"):
 		var given: Variant = JSON.parse_string(FileAccess.get_file_as_string(args["set"]))
@@ -224,9 +237,11 @@ func _main_origin(look: CharacterAppearance) -> int:
 	return main
 
 
-## The looks FaceFromPhoto makes of the list's photos, by the photo's base name.
-func _fit(list: String) -> Dictionary:
+## The looks FaceFromPhoto makes of the list's photos, by the photo's base name. [param overlay]: where to write each
+## photo's landmarks against its look's (--overlay), or empty.
+func _fit(list: String, overlay: String = "") -> Dictionary:
 	var looks: Dictionary = {}
+	var gaps: PackedStringArray = []
 	if list.is_empty() or not FaceFromPhoto.available():
 		push_error("needs --list=<photos.tsv> (or --looks=<looks.json>) and the C# detector and solver")
 		return looks
@@ -246,8 +261,69 @@ func _fit(list: String) -> Dictionary:
 		if made["look"] == null:
 			push_warning("no face in %s" % cols[0])
 			continue
-		looks[cols[0].get_file().get_basename()] = made["look"]
+		var name: String = cols[0].get_file().get_basename()
+		looks[name] = made["look"]
+		if not overlay.is_empty():
+			var gap: Vector2 = _overlay(image, made, overlay.path_join(name + "_overlay.png"))
+			gaps.append("%s\t%.1f\t%.1f" % [name, gap.x * 100.0, gap.y * 100.0])
+	if not overlay.is_empty():
+		var file := FileAccess.open(overlay.path_join("overlay.tsv"), FileAccess.WRITE)
+		file.store_string("\n".join(gaps) + "\n")
+		file.close()
 	return looks
+
+
+## Writes the face of [param photo] with its landmarks and those of the look [param made] of it (FaceFromPhoto.make's)
+## set on the photo, wearing the photo's expression. Returns the mean gap between the two over the face's inside (x) and
+## over its outline (y), in shares of the distance between the eyes.
+func _overlay(photo: Image, made: Dictionary, path: String) -> Vector2:
+	var seen: PackedVector3Array = made["landmarks"]
+	var ours: PackedVector2Array = FaceFit.placed(made["look"], seen, made["weights"])
+	if ours.is_empty():
+		return Vector2.ZERO
+	var box := Rect2(seen[0].x, seen[0].y, 0.0, 0.0)
+	for p: Vector3 in seen:
+		box = box.expand(Vector2(p.x, p.y))
+	var side: float = maxf(box.size.x, box.size.y) * (1.0 + 2.0 * OVERLAY_MARGIN)
+	var corner: Vector2 = box.get_center() - Vector2(side, side) * 0.5
+	var picture := Image.create_empty(OVERLAY_SIZE, OVERLAY_SIZE, false, Image.FORMAT_RGB8)
+	var source: Image = photo.duplicate()
+	source.convert(Image.FORMAT_RGB8)
+	var cut := Rect2i(Vector2i(corner.floor()), Vector2i(ceili(side), ceili(side))).intersection(
+			Rect2i(Vector2i.ZERO, source.get_size()))
+	var face: Image = source.get_region(cut)
+	var scale: float = OVERLAY_SIZE / side
+	face.resize(maxi(roundi(cut.size.x * scale), 1), maxi(roundi(cut.size.y * scale), 1), Image.INTERPOLATE_CUBIC)
+	picture.blit_rect(face, Rect2i(Vector2i.ZERO, face.get_size()), Vector2i(((Vector2(cut.position) - corner) * scale).round()))
+	var eyes: float = ((seen[33] + seen[133]) * 0.5).distance_to((seen[362] + seen[263]) * 0.5)
+	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	var inside := Vector2.ZERO  # the gaps' sum, how many
+	var outline := Vector2.ZERO
+	for i in seen.size():
+		if weights[i] <= 0.0:
+			continue
+		var from: Vector2 = (Vector2(seen[i].x, seen[i].y) - corner) * scale
+		var to: Vector2 = (ours[i] - corner) * scale
+		var gap: float = Vector2(seen[i].x, seen[i].y).distance_to(ours[i]) / eyes
+		if FaceFit.FACE_OVAL.has(i):
+			outline += Vector2(gap, 1.0)
+		else:
+			inside += Vector2(gap, 1.0)
+		for step in ceili(from.distance_to(to)) + 1:
+			_dot(picture, from.move_toward(to, step), 0, OVERLAY_LINK)
+		_dot(picture, from, 2, OVERLAY_PHOTO)
+		_dot(picture, to, 2, OVERLAY_HEAD)
+	picture.save_png(path)
+	return Vector2(inside.x / maxf(inside.y, 1.0), outline.x / maxf(outline.y, 1.0))
+
+
+## A square dot of [param radius] px round [param at] on [param picture].
+func _dot(picture: Image, at: Vector2, radius: int, colour: Color) -> void:
+	for dy in range(-radius, radius + 1):
+		for dx in range(-radius, radius + 1):
+			var p := Vector2i(roundi(at.x) + dx, roundi(at.y) + dy)
+			if p.x >= 0 and p.y >= 0 and p.x < picture.get_width() and p.y < picture.get_height():
+				picture.set_pixelv(p, colour)
 
 
 ## Pictures to measure, not to look at: no tone curve nor colour adjustment, so that a pixel is proportional to the

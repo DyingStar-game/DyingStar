@@ -81,6 +81,8 @@ const EYE_SWATCHES: Dictionary = {
 	"deepblue": [Color(0.15, 0.25, 0.55), "%%CHAR_EYE_DEEPBLUE"], "grey": [Color(0.55, 0.58, 0.6), "%%CHAR_EYE_GREY"],
 	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"],
 }
+## The swatch of bare lips, among the colours they may wear (CharacterAppearance.LIP_TINTS).
+const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
 ## The outfit tab: one group per GDD zone (the first zone of a garment's code), in this order.
 const GARMENT_ZONES: Array = [["1", "%%CHAR_GARMENT_HEAD"], ["3", "%%CHAR_GARMENT_TORSO"], ["4", "%%CHAR_GARMENT_ARMS"],
 	["5", "%%CHAR_GARMENT_HANDS"], ["8", "%%CHAR_GARMENT_LEGS"], ["9", "%%CHAR_GARMENT_FEET"], ["0", "%%CHAR_GARMENT_BODY"]]
@@ -391,6 +393,14 @@ func _skin_rows() -> void:
 				func(v: float) -> void: look.set(detail, v), "prop:" + String(detail))
 	_slider_row("%%CHAR_SKIN_DIMPLES", 0.0, 1.0, 1.0 / 255.0, look.dimples, _percent,
 			func(v: float) -> void: look.dimples = v, "prop:dimples")
+	_rows.add_child(_factory.header("%%CHAR_LIPS"))
+	var lips_line: HBoxContainer = _factory.row("%%CHAR_LIPS_COLOUR")
+	_row_tools(lips_line, "prop:lip_colour")
+	_rows.add_child(lips_line)
+	var lips: Array = [[LIPS_BARE_SWATCH, "%%CHAR_LIPS_BARE"]]
+	for i in CharacterAppearance.LIP_TINTS.size():
+		lips.append([CharacterAppearance.LIP_TINTS[i], "%%CHAR_LIPS_" + CharacterAppearance.LIP_NAMES[i].to_upper()])
+	_swatch_grid(lips, look.lip_colour, func(i: int) -> void: look.lip_colour = i, 8)
 
 
 func _hair_rows() -> void:
@@ -426,6 +436,10 @@ func _hair_rows() -> void:
 	if CharacterAppearance.choice_count("eyebrows") > 0:
 		_rows.add_child(_factory.header("%%CHAR_EYEBROWS"))
 		_choice_row("%%CHAR_EYEBROWS", "eyebrows", look.eyebrows, func(i: int) -> void: look.eyebrows = i, "prop:eyebrows")
+		# Their own shade, or the hair's (0): 1 the lightest blond .. the darkest.
+		_slider_row("%%CHAR_EYEBROW_SHADE", 0.0, float(CharacterAppearance.BROW_SHADES), 1.0, float(look.brow_shade),
+				func(v: float) -> String: return tr("%%CHAR_EYEBROW_AS_HAIR") if roundi(v) == 0 else "%d" % roundi(v),
+				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
 	if CharacterAppearance.choice_count("eyelashes") > 0:
 		_choice_row("%%CHAR_EYELASHES", "eyelashes", look.eyelashes, func(i: int) -> void: look.eyelashes = i,
 				"prop:eyelashes")
@@ -506,27 +520,35 @@ func _eye_rows() -> void:
 	var tools_line: HBoxContainer = _factory.row("%%CHAR_EYE_COLOUR")
 	_row_tools(tools_line, "prop:eye_colour")
 	_rows.add_child(tools_line)
+	var swatches: Array = []
+	for colour: Variant in CharacterAppearance.catalogue()["eye_colours"]:
+		swatches.append(EYE_SWATCHES.get(colour, [Color.GRAY, "%%CHAR_EYE_COLOUR"]))
+	_swatch_grid(swatches, look.eye_colour, func(i: int) -> void: look.eye_colour = i, 5)
+
+
+## A grid of round colour buttons, [param columns] a line: [param swatches] are [Color, tooltip] each, [param current]
+## the one worn, [param apply] takes the position of the one picked.
+func _swatch_grid(swatches: Array, current: int, apply: Callable, columns: int) -> void:
 	var grid := GridContainer.new()
-	grid.columns = 5
+	grid.columns = columns
 	grid.add_theme_constant_override("h_separation", 10)
 	grid.add_theme_constant_override("v_separation", 10)
-	var colours: Array = CharacterAppearance.catalogue()["eye_colours"]
-	for i in colours.size():
-		var swatch: Array = EYE_SWATCHES.get(colours[i], [Color.GRAY, "%%CHAR_EYE_COLOUR"])
+	for i in swatches.size():
+		var swatch: Array = swatches[i]
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(56.0, 56.0)
 		button.tooltip_text = swatch[1]
 		button.toggle_mode = true
-		button.button_pressed = look.eye_colour == i
+		button.button_pressed = current == i
 		var face := StyleBoxFlat.new()
 		face.bg_color = swatch[0]
 		face.set_corner_radius_all(28)
-		face.set_border_width_all(3 if look.eye_colour == i else 0)
+		face.set_border_width_all(3 if current == i else 0)
 		face.border_color = SettingsStyle.ACTIVE_COLOR
 		for state in ["normal", "hover", "pressed", "focus", "hover_pressed"]:
 			button.add_theme_stylebox_override(state, face)
 		button.pressed.connect(func() -> void:
-			look.eye_colour = i
+			apply.call(i)
 			_changed()
 			_build_rows(true))
 		grid.add_child(button)

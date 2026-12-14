@@ -47,6 +47,8 @@ uniform float min_coverage : hint_range(0.0, 1.0) = 0.6;
 uniform float tip_fade : hint_range(0.0, 1.0) = 0.15;
 // 1 = this is a beard: its length is the avatar's beard length (hair_look.y), not its hair's.
 uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
+// 1 = these are eyebrows: they take their own colour when the avatar has one (brow_colour).
+uniform float is_brow : hint_range(0.0, 1.0) = 0.0;
 // How much darker than the hair colour, 0..1 (0 = the hair colour itself).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
 // How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
@@ -158,6 +160,9 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 // x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
+// rgb = the eyebrows' own linear colour (CharacterAppearance.brow_colour, the grey mixed in as hair_colour's), a = 1
+// when the avatar's brows have one, 0 when they are the hair's. Index 6.
+instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
 // length (m).
@@ -348,7 +353,7 @@ void fragment() {
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
-	vec3 coloured = hair_colour.rgb;
+	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);
 	float pigmented = 1.0;
 	if (hair_look.z > 0.001) {
 		// Greying hair is white hairs among coloured ones, not every hair a little greyer. The pigment's colour

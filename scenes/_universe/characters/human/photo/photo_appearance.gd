@@ -15,7 +15,8 @@ extends RefCounted
 ##   - the hair by its colour (sheen and deepest shade dropped; on short hair, where the segmenter's "hair" is as
 ##     much scalp and background, its darker pixels alone), whose pigments hair_colour() is searched for (a render
 ##     saturates hair 1.27x its albedo, so a photo's chroma is divided by that first): red only at a red hue, grey
-##     only where the colour is gone.
+##     only where the colour is gone;
+##   - a woman's lipstick by her lips against her cheek, where they are far from every bare mouth's (lip_colour_for).
 ## Freckles are not read: on photos they come out smoothed away or mistaken for stubble (the survey's spot
 ## count put a freckled face at the 16th percentile, a stubbled one at the 71st). The photos never leave memory.
 
@@ -151,6 +152,29 @@ const IRIS_MIN_RADIUS: float = 6.0
 const IRIS_MAX_ZOOM: int = 4
 ## Pixels kept around an eye enlarged (what the resampling reads past its edge).
 const IRIS_ZOOM_MARGIN: int = 2
+## Lipstick. The lips are measured against the cheek beside them, as an albedo: their colour over the cheek's on this
+## skin (linear), less that skin, in Lab -- what the photo's light and exposure leave alone.
+const LIP_SKIN := Vector3(0.55, 0.30, 0.22)
+## That measure on our renders of each lip colour (CharacterAppearance.lip_colour: bare first, then LIP_TINTS), on
+## three women's fair faces in the creator's light (2026-12-14).
+const LIPS_DRAWN: Array[Vector3] = [
+	Vector3(-14.9, 16.3, 1.7), Vector3(-17.5, 17.5, -1.2), Vector3(-10.0, 10.1, 1.6), Vector3(-6.9, 13.2, 4.6),
+	Vector3(-13.1, 28.8, 13.5), Vector3(-10.7, 23.6, -8.4), Vector3(-17.9, 28.9, -1.1), Vector3(-18.1, 19.6, -9.9),
+	Vector3(-22.7, 36.2, 16.8), Vector3(-28.6, 25.3, 6.1), Vector3(-30.1, 18.9, -4.6), Vector3(-29.8, 15.5, -12.4),
+	Vector3(-25.0, 14.4, 2.7), Vector3(-19.6, 39.3, -5.7), Vector3(-17.5, 37.9, 23.3), Vector3(-33.2, 7.9, -5.4)]
+## The same measure on photos' bare lips: its median on the 166 fair-skinned FFHQ photos remade, and the inverse of its
+## spread. A photo's lips are painted only LIPS_AWAY of those spreads from that median or more (a Mahalanobis
+## distance), and with the colour that is nearer what the photo shows than our bare lips by LIPS_MARGIN (Lab) at
+## least -- the photo's measure moved by what our bare lips show against real ones. At 2.5: 4 of those photos' 72
+## women, the four who wear lipstick; of the ten of 2026-12-13 the one in vivid red (6.3 away), and none of the three
+## in a discreet rose or peach (1.7 to 2.0, among the bare lips: under 2.0 two bare mouths were painted). Fair skins
+## only (the drawn colours were measured on them), and not men's: a moustache's shade read as a dark lipstick on 9
+## of 94.
+const LIPS_NATURAL := Vector3(-16.7, 8.9, -5.0)
+const LIPS_NATURAL_SPREAD := Basis(Vector3(0.0257, 0.0023, 0.0018), Vector3(0.0023, 0.0315, -0.016),
+		Vector3(0.0018, -0.016, 0.0576))
+const LIPS_AWAY: float = 2.5
+const LIPS_MARGIN: float = 3.0
 ## The forehead's top and the chin, on the face's outline (the half face height, PhotoHair's unit).
 const FACE_TOP: int = 10
 const CHIN: int = 152
@@ -283,6 +307,40 @@ static func tone_for_ita(angle: float) -> float:
 ## Our skin's albedo on the cheeks at [param tone] (warmth 0.5).
 static func skin_albedo(tone: float) -> Vector3:
 	return SKIN_LIGHT.lerp(SKIN_DARK, pow(tone, TONE_CURVE))
+
+
+## The lips against the cheek beside them ([param lips] and [param skin], linear): their colour over the cheek's
+## on LIP_SKIN, less that skin, in Lab.
+static func lips_over_skin(lips: Vector3, skin: Vector3) -> Vector3:
+	var painted := Vector3(lips.x / maxf(skin.x, 1e-4), lips.y / maxf(skin.y, 1e-4), lips.z / maxf(skin.z, 1e-4)) * LIP_SKIN
+	return lab_of(painted) - lab_of(LIP_SKIN)
+
+
+## The lip colour (CharacterAppearance.lip_colour) a photo's [param measures] (measure()'s) show on a fair-skinned
+## woman: lip_colour_of() her lips against her cheek, bare (0) where either was not read.
+static func lip_colour_for(measures: Dictionary) -> int:
+	var lips: Vector3 = measures.get("lips", Vector3.ZERO)
+	var skin: Vector3 = measures.get("skin", Vector3.ZERO)
+	if lips == Vector3.ZERO or skin == Vector3.ZERO:
+		return 0
+	return lip_colour_of(lips_over_skin(lips, skin))
+
+
+## The lip colour of lips that measure [param over_skin] on a photo (lips_over_skin()): 0, bare lips, unless they are
+## far from every bare mouth's (LIPS_AWAY) and a colour of ours is nearer them than our bare lips (LIPS_MARGIN).
+static func lip_colour_of(over_skin: Vector3) -> int:
+	var off: Vector3 = over_skin - LIPS_NATURAL
+	if sqrt(maxf(off.dot(LIPS_NATURAL_SPREAD * off), 0.0)) <= LIPS_AWAY:
+		return 0
+	var want: Vector3 = off + LIPS_DRAWN[0]
+	var best := 0
+	var best_d: float = INF
+	for k in LIPS_DRAWN.size():
+		var d: float = want.distance_to(LIPS_DRAWN[k])
+		if d < best_d:
+			best_d = d
+			best = k
+	return best if want.distance_to(LIPS_DRAWN[0]) - best_d > LIPS_MARGIN else 0
 
 
 ## The Individual Typology Angle (degrees) of a Lab colour: high fair, low dark.
