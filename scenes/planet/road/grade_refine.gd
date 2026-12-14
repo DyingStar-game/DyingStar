@@ -40,22 +40,70 @@ class_name GradeRefine
 ## cutting the patch border may show a step.
 
 
-## Build the patch for chunk (hp_nside, hp_ipix) at grid resolution [param res].
+## The coarse grid a patch refines (see build).
+class Grid extends RefCounted:
+	var res: int
+	var dirs: Array
+	var h: PackedFloat64Array
+	var band: PackedByteArray
+	var skip_quads: PackedByteArray
+	var world: Array[Vector3]
+
+	func _init(p_res: int, p_dirs: Array, p_h: PackedFloat64Array, p_band: PackedByteArray,
+			p_skip_quads := PackedByteArray(), p_world: Array[Vector3] = []) -> void:
+		res = p_res
+		dirs = p_dirs
+		h = p_h
+		band = p_band
+		skip_quads = p_skip_quads
+		world = p_world
+
+
+## What the cells of one build share. One per call: build runs on worker threads.
+class Job extends RefCounted:
+	# Is a corner near a line, a pad or a cave (the neighbour chunks' outer corners included).
+	var near_track: PackedByteArray
+	var res: int
+	var grid_dirs: Array
+	var outer_nt := {}
+	var pieces: Array
+	var profiles: Dictionary
+	var pads: Array
+	var caves: Array
+	var mpd: float
+	var floor_margin: float
+	var pitch: float
+	# Where a sub-vertex stands, and how it is carved.
+	var face: int
+	var base_ix: float
+	var base_iy: float
+	var nside: int
+	var inv_res: float
+	var inv_k: float
+	var radius: float
+	var sampler: Callable
+	var rw_ctx: Dictionary
+	var laps: Dictionary
+	# The sub-triangles, and the bore test's track coordinates per vertex index.
+	var tris := PackedInt32Array()
+	var outward: bool
+	var local_cache := {}
+
+
+## Build the patch for chunk (hp_nside, hp_ipix) on the coarse [param grid] (Grid.new):
 ##
-## [param grid_dirs] — the coarse grid directions; [param grid_h] — the
-## coarse vertices' FINAL heights (after every modifier), (res+1)² entries.
-## [param band] — 1 for every coarse vertex the railway rule moved.
-## [param rw_ctx] — GradeBed.make_ctx() of this chunk (non-empty).
-## [param skip_quads] — cells that must stay coarse (overlay-covered), may be
-## empty. [param sampler] — `func(dir) -> height`, crack carved, before the
-## railway rule. [param outward] — wind the sub-triangles with the geometric
-## normal pointing out of the planet.
-## [param coarse_world] — where the coarse vertices really stand (world,
-## double, (res+1)² entries): the crack rim snap slides them up to 1.6 pitches
-## off [param grid_dirs], and a refined cell's edge interpolated between the
-## GRID corners left a strip open against the unrefined neighbour drawn
-## between the snapped ones (cells a road refines beside a crack rim, on
-## tarsis_3). Empty = grid_dirs × (radius + grid_h), for a grid nothing moved.
+## [code]res[/code] — the grid resolution; [code]dirs[/code] — the coarse grid directions;
+## [code]h[/code] — the coarse vertices' FINAL heights (after every modifier), (res+1)² entries;
+## [code]band[/code] — 1 for every coarse vertex the railway rule moved; [code]skip_quads[/code] —
+## cells that must stay coarse (overlay-covered), may be empty; [code]world[/code] — where the coarse
+## vertices really stand (world, double, (res+1)² entries): the crack rim snap slides them up to 1.6
+## pitches off the grid directions, and a refined cell's edge interpolated between the GRID corners left
+## a strip open against the unrefined neighbour drawn between the snapped ones (cells a road refines
+## beside a crack rim, on tarsis_3). Empty = dirs × (radius + h), for a grid nothing moved.
+##
+## [param rw_ctx] — GradeBed.make_ctx() of this chunk (non-empty). [param sampler] — `func(dir) ->
+## height`, crack carved, before the railway rule. [param outward] — wind the sub-triangles with the
+## geometric normal pointing out of the planet.
 ##
 ## Returns {} when nothing is refined, else
 ##   { quads: PackedByteArray (res*res, 1 = refined),
@@ -65,10 +113,14 @@ class_name GradeRefine
 ##     frac: PackedVector2Array (a/k, b/k of each sub-vertex in its cell),
 ##     tris: PackedInt32Array — indices < (res+1)² are coarse vertices,
 ##           (res+1)² + i is sub-vertex i }.
-static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gdlint: ignore=function-arguments-number
-		grid_dirs: Array, grid_h: PackedFloat64Array, band: PackedByteArray,
-		rw_ctx: Dictionary, skip_quads: PackedByteArray, sampler: Callable,
-		outward: bool, coarse_world: Array[Vector3] = [], laps: Dictionary = {}) -> Dictionary:
+static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_ctx: Dictionary,
+		sampler: Callable, outward: bool, laps: Dictionary = {}) -> Dictionary:
+	var res := grid.res
+	var grid_dirs := grid.dirs
+	var grid_h := grid.h
+	var band := grid.band
+	var skip_quads := grid.skip_quads
+	var coarse_world := grid.world
 	if rw_ctx.is_empty() or res < 1 or band.size() != (res + 1) * (res + 1):
 		return {}
 	var n_coarse := (res + 1) * (res + 1)
@@ -221,15 +273,30 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 	var normals := PackedVector3Array()
 	var quad_of := PackedInt32Array()
 	var frac := PackedVector2Array()
-	var tris := PackedInt32Array()
 	# Shared edge sub-vertices: key → global index.
 	var edge_cache := {}
-	# near_track of the neighbour chunks' corners one row past our border,
-	# keyed "gx_gy" on the extended grid (gx or gy = -1 or res + 1).
-	var outer_nt := {}
-	# Track coordinates per vertex index, for the bore test (a vertex is
-	# shared by up to six triangles).
-	var local_cache := {}
+	var job := Job.new()
+	job.near_track = near_track
+	job.res = res
+	job.grid_dirs = grid_dirs
+	job.pieces = pieces
+	job.profiles = profiles
+	job.pads = pads
+	job.caves = caves
+	job.mpd = mpd
+	job.floor_margin = floor_margin
+	job.pitch = pitch
+	job.face = face
+	job.base_ix = base_ix
+	job.base_iy = base_iy
+	job.nside = hp_nside
+	job.inv_res = inv_res
+	job.inv_k = inv_k
+	job.radius = radius
+	job.sampler = sampler
+	job.rw_ctx = rw_ctx
+	job.laps = laps
+	job.outward = outward
 
 	# Coarse world positions (double), for interpolation and normals: the
 	# vertices the unrefined neighbours are drawn with, rim snap included.
@@ -307,9 +374,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 								# extended grid — not its cell row (res), which read the
 								# top-right corner's column instead (p214960188, M0001).
 								var gy := -1 if oy < 0 else res + 1
-								other_refined = _border_cell_shared(near_track, res, xi, yi,
-										xi, gy, xi + 1, gy, outer_nt, grid_dirs, pieces,
-										profiles, pads, caves, mpd, floor_margin, pitch)
+								other_refined = _border_cell_shared(job, xi, yi, xi, gy, xi + 1, gy)
 						else:
 							c_from = yi * (res + 1) + (xi + a_end)
 							c_to = c_from + res + 1
@@ -319,18 +384,14 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 								other_refined = quads[yi * res + ox] == 1
 							else:
 								var gx := -1 if ox < 0 else res + 1
-								other_refined = _border_cell_shared(near_track, res, xi, yi,
-										gx, yi, gx, yi + 1, outer_nt, grid_dirs, pieces,
-										profiles, pads, caves, mpd, floor_margin, pitch)
+								other_refined = _border_cell_shared(job, xi, yi, gx, yi, gx, yi + 1)
 						var key := (c_from * n_coarse + c_to) * (k + 1) + j
 						if edge_cache.has(key):
 							gidx = int(edge_cache[key])
 							p = pos[gidx - n_coarse]
 						else:
 							if other_refined:
-								p = _resample(face, base_ix, base_iy, hp_nside, xi, yi, a, b,
-										inv_res, inv_k, radius, sampler, rw_ctx, laps if timed else {},
-										_slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
+								p = _resample(job, xi, yi, a, b, _slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
 							else:
 								p = coarse_pos[c_from].lerp(coarse_pos[c_to], float(j) * inv_k)
 							gidx = n_coarse + pos.size()
@@ -341,9 +402,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 							frac.append(Vector2(float(a) * inv_k, float(b) * inv_k))
 							edge_cache[key] = gidx
 					else:
-						p = _resample(face, base_ix, base_iy, hp_nside, xi, yi, a, b,
-								inv_res, inv_k, radius, sampler, rw_ctx, laps if timed else {},
-								_slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
+						p = _resample(job, xi, yi, a, b, _slide_at(slid, s00, s10, s01, s11, a, b, inv_k))
 						gidx = n_coarse + pos.size()
 						pos.append(p)
 						dirs.append(p.normalized())
@@ -389,10 +448,8 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 					var p01: Vector3 = cell_pos[(b + 1) * (k + 1) + a]
 					var p11: Vector3 = cell_pos[(b + 1) * (k + 1) + a + 1]
 					var t_tri := Time.get_ticks_usec() if timed else 0
-					_tri(tris, v00, v01, v10, p00, p01, p10, outward, bore,
-							cell_pieces, profiles, mpd, radius, local_cache)
-					_tri(tris, v10, v01, v11, p10, p01, p11, outward, bore,
-							cell_pieces, profiles, mpd, radius, local_cache)
+					_tri(job, v00, v01, v10, p00, p01, p10, bore, cell_pieces)
+					_tri(job, v10, v01, v11, p10, p01, p11, bore, cell_pieces)
 					if timed:
 						_lap(laps, "r_bore", t_tri)
 	if timed:
@@ -400,7 +457,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, res: int,  # gd
 		var spent := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) - spent0
 		_lap(laps, "r_tris", t_lap + spent)
 	return {"quads": quads, "pos": pos, "dirs": dirs, "normals": normals,
-			"quad_of": quad_of, "frac": frac, "tris": tris}
+			"quad_of": quad_of, "frac": frac, "tris": job.tris}
 
 
 ## Does the corner described by [param q] (GradeGeom.nearest_on_pieces) sit
@@ -428,11 +485,12 @@ static func _near_track(q: Dictionary, prof: Dictionary, floor_margin: float,
 ## hold the bed (near_track), the neighbour's cell being judged from the two
 ## corners it shares with us plus its two outer corners (gx0, gy0) /
 ## (gx1, gy1) on the extended grid. Both chunks run this same test on the
-## same four directions, so both re-sample or neither does.
-static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, yi: int,  # gdlint: ignore=function-arguments-number
-		gx0: int, gy0: int, gx1: int, gy1: int, outer_nt: Dictionary,
-		grid_dirs: Array, pieces: Array, profiles: Dictionary, pads: Array,
-		caves: Array, mpd: float, floor_margin: float, pitch: float) -> bool:
+## same four directions, so both re-sample or neither does. The outer corners'
+## answers are kept in the job's outer_nt, keyed "gx_gy".
+static func _border_cell_shared(job: Job, xi: int, yi: int, gx0: int, gy0: int, gx1: int, gy1: int) -> bool:
+	var near_track := job.near_track
+	var res := job.res
+	var outer_nt := job.outer_nt
 	# Our cell — by near_track alone, never by a carved corner: the neighbour
 	# judges our cell from these same four directions.
 	var c00 := yi * (res + 1) + xi
@@ -456,8 +514,7 @@ static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, 
 	for g in [Vector2i(gx0, gy0), Vector2i(gx1, gy1)]:
 		var key := "%d_%d" % [g.x, g.y]
 		if not outer_nt.has(key):
-			outer_nt[key] = _outer_near_track(g.x, g.y, res, grid_dirs, pieces, profiles,
-					pads, caves, mpd, floor_margin, pitch)
+			outer_nt[key] = _outer_near_track(job, g.x, g.y)
 		if bool(outer_nt[key]):
 			return true
 	return false
@@ -471,9 +528,14 @@ static func _border_cell_shared(near_track: PackedByteArray, res: int, xi: int, 
 ## where the neighbour's grid is rotated and its face coordinates are not
 ## ours. The neighbour extrapolates OUR inner corners the same way, so both
 ## sides run the threshold test on the same points.
-static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, pieces: Array,  # gdlint: ignore=function-arguments-number
-		profiles: Dictionary, pads: Array, caves: Array, mpd: float, floor_margin: float,
-		pitch: float) -> bool:
+static func _outer_near_track(job: Job, gx: int, gy: int) -> bool:
+	var res := job.res
+	var grid_dirs := job.grid_dirs
+	var pieces := job.pieces
+	var pads := job.pads
+	var caves := job.caves
+	var mpd := job.mpd
+	var pitch := job.pitch
 	var near: Vector3
 	var next: Vector3
 	if gy < 0:
@@ -499,19 +561,22 @@ static func _outer_near_track(gx: int, gy: int, res: int, grid_dirs: Array, piec
 	var q := GradeGeom.nearest_on_pieces(pieces, ll, mpd)
 	if not q["hit"]:
 		return false
-	var prof: Dictionary = profiles.get(int(q["fid"]), {})
+	var prof: Dictionary = job.profiles.get(int(q["fid"]), {})
 	if prof.is_empty():
 		return false
-	return _near_track(q, prof, floor_margin, pitch)
+	return _near_track(q, prof, job.floor_margin, pitch)
 
 
-static func _resample(face: int, base_ix: float, base_iy: float, nside: int,  # gdlint: ignore=function-arguments-number
-		xi: int, yi: int, a: int, b: int, inv_res: float, inv_k: float,
-		radius: float, sampler: Callable, rw_ctx: Dictionary, laps: Dictionary,
-		slide: Vector3) -> Vector3:
-	var fx := base_ix + (float(xi) + float(a) * inv_k) * inv_res
-	var fy := base_iy + (float(yi) + float(b) * inv_k) * inv_res
-	var dir := HEALPix._face_xy_to_vec(face, fx, fy, nside)
+## Sub-node (a, b) of cell (xi, yi), sampled and carved, moved by [param slide] (_slide_at).
+static func _resample(job: Job, xi: int, yi: int, a: int, b: int, slide: Vector3) -> Vector3:
+	var inv_k := job.inv_k
+	var radius := job.radius
+	var sampler := job.sampler
+	var rw_ctx := job.rw_ctx
+	var laps := job.laps
+	var fx := job.base_ix + (float(xi) + float(a) * inv_k) * job.inv_res
+	var fy := job.base_iy + (float(yi) + float(b) * inv_k) * job.inv_res
+	var dir := HEALPix._face_xy_to_vec(job.face, fx, fy, job.nside)
 	if slide != Vector3.ZERO:
 		dir = (dir + slide).normalized()
 	if laps.is_empty():
@@ -572,12 +637,15 @@ static func _cell_bore_pieces(cell_pos: Array[Vector3], pieces: Array, tunnel_pi
 	return GradeGeom.pieces_near(pieces, ll, reach_m, mpd)
 
 
-## Append one sub-triangle unless it crosses a bore.
-static func _tri(tris: PackedInt32Array, i0: int, i1: int, i2: int,  # gdlint: ignore=function-arguments-number
-		p0: Vector3, p1: Vector3, p2: Vector3, outward: bool, has_portal: bool,
-		pieces: Array, profiles: Dictionary, mpd: float, radius: float,
-		local_cache: Dictionary) -> void:
+## Append one sub-triangle to the job's, unless it crosses a bore of [param pieces] (when
+## [param has_portal]).
+static func _tri(job: Job, i0: int, i1: int, i2: int, p0: Vector3, p1: Vector3, p2: Vector3,
+		has_portal: bool, pieces: Array) -> void:
 	if has_portal:
+		var local_cache := job.local_cache
+		var profiles := job.profiles
+		var mpd := job.mpd
+		var radius := job.radius
 		var l0 := _local(local_cache, i0, p0, pieces, profiles, mpd, radius)
 		var l1 := _local(local_cache, i1, p1, pieces, profiles, mpd, radius)
 		var l2 := _local(local_cache, i2, p2, pieces, profiles, mpd, radius)
@@ -586,8 +654,9 @@ static func _tri(tris: PackedInt32Array, i0: int, i1: int, i2: int,  # gdlint: i
 			return
 	var n := (p1 - p0).cross(p2 - p0)
 	var is_out := n.dot(p0) > 0.0
+	var tris := job.tris
 	tris.append(i0)
-	if is_out == outward:
+	if is_out == job.outward:
 		tris.append(i1)
 		tris.append(i2)
 	else:

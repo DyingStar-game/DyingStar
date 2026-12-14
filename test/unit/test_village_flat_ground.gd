@@ -136,7 +136,7 @@ func _refine(pd: PlanetData, ctx: Dictionary, bed: Dictionary, off_at: Callable)
 			var ll := HEALPix.vec2lonlat(grid_dirs[yi][xi])
 			grid_h[yi * (RES + 1) + xi] = VillageBed.floor_at(ll, [bed], MPD) + float(off_at.call(xi, yi))
 	var sampler := func(_d: Vector3) -> float: return 100.0
-	return GradeRefine.build(pd, NSIDE, ipix, RES, grid_dirs, grid_h, band, ctx, PackedByteArray(), sampler, true)
+	return GradeRefine.build(pd, NSIDE, ipix, GradeRefine.Grid.new(RES, grid_dirs, grid_h, band), ctx, sampler, true)
 
 
 func _refined_cells(patch: Dictionary) -> int:

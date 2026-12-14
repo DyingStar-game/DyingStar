@@ -2206,8 +2206,9 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		_rw_world.resize(_rw_h.size())
 		for _wi in _rw_h.size():
 			_rw_world[_wi] = _vdirs[_wi] * (data.radius + _rw_h[_wi])
-		_rw_ref = GradeRefine.build(data, hp_nside, hp_ipix, res, grid_dirs, _rw_h,
-				_rw_band, _rw_ctx, _rw_skip, _rw_ref_sampler, true, _rw_world, prof)
+		_rw_ref = GradeRefine.build(data, hp_nside, hp_ipix,
+				GradeRefine.Grid.new(res, grid_dirs, _rw_h, _rw_band, _rw_skip, _rw_world), _rw_ctx,
+				_rw_ref_sampler, true, prof)
 		if _ph: _ot = _lap(prof, "o_refine", _ot)
 	var _rw_ref_quads: PackedByteArray = _rw_ref.get("quads", PackedByteArray())
 	# A refined override quad is drawn by its patch triangles, not by the
@@ -3917,9 +3918,9 @@ static func generate_collision_shape(
 		# The same patch the mesh builder gets (same grid, same inputs): the
 		# refined cells' coarse faces are dropped and the patch's appended.
 		if not _col_rw_ctx.is_empty():
-			var _rw_ref := GradeRefine.build(data, hp_nside, hp_ipix, res, grid_dirs,
-					_col_rw_h, _col_rw_band, _col_rw_ctx, PackedByteArray(),
-					_rw_ref_sampler, _rw_outward, grid)
+			var _rw_ref := GradeRefine.build(data, hp_nside, hp_ipix,
+					GradeRefine.Grid.new(res, grid_dirs, _col_rw_h, _col_rw_band, PackedByteArray(), grid),
+					_col_rw_ctx, _rw_ref_sampler, _rw_outward)
 			if not _rw_ref.is_empty():
 				var _rq: PackedByteArray = _rw_ref["quads"]
 				var _kept := PackedVector3Array()
