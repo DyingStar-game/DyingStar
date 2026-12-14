@@ -6,7 +6,7 @@
 ## génération. Ce banc le reproduit hors du jeu pour qu'on puisse l'attribuer.
 ##
 ## Ce qu'il fait : une grille de chunk complète, 5 échantillons par sommet (le sommet plus
-## les 4 points du gradient analytique), exactement comme PlanetChunk.generate_mesh. Les
+## les 4 points du gradient analytique), exactement comme PlanetChunk.generate_mesh_healpix. Les
 ## tuiles sont synthétiques et en RAM — c'est le cas réel : le relevé en jeu compte
 ## 1,29 million de demandes pour 29 tuiles distinctes, donc ce qui est mesuré est la
 ## mécanique de lookup et le noyau bilinéaire, pas de l'entrée/sortie.
@@ -162,7 +162,7 @@ func _measure(pd, export_ipix: int, hp_ipix: int, label: String) -> void:
 						nbrs, sample_nside)
 	_report("précalculs passés à la main", t, n)
 
-	# Le cadre est créé UNE fois par chunk, comme dans generate_mesh.
+	# Le cadre est créé UNE fois par chunk, comme dans generate_mesh_healpix.
 	t = Time.get_ticks_usec()
 	var framed := 0.0
 	for r in REPS:
@@ -239,7 +239,7 @@ func _measure(pd, export_ipix: int, hp_ipix: int, label: String) -> void:
 
 
 ## Surcoût des montagnes procédurales (MountainRelief) sur le même chunk, chemin du cadre
-## comme generate_mesh, puis le chemin gameplay (sans cadre, pas 0 = plein détail). Cibles
+## comme generate_mesh_healpix, puis le chemin gameplay (sans cadre, pas 0 = plein détail). Cibles
 ## du plan : (b) ≤ +40 % du chemin de base, (c) ≤ +60 %, (d) ≤ +50 %, (e) ≤ 10 µs/appel.
 func _measure_mountains(pd, export_ipix: int, hp_ipix: int) -> void:
 	pd.max_quadtree_depth = 13

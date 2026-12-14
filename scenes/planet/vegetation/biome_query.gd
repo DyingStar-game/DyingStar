@@ -59,7 +59,7 @@ var _crater_radii: PackedFloat32Array = []        ## metres
 var _crater_biome_indices: PackedInt32Array = []
 
 # ── Thread safety for spatial tile lazy-loading ────────────────────────────
-# Tile files are loaded lazily from generate_mesh() which runs on
+# Tile files are loaded lazily from generate_mesh_healpix() which runs on
 # WorkerThreadPool threads.  ResourceLoader.load() on a worker thread can
 # re-enter the pool (executing other queued tasks), causing recursive
 # modification of _zones / _crater_* arrays → heap corruption.

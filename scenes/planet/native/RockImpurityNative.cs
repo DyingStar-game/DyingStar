@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using Godot;
 
 /// <summary>
-/// RockImpurity.tint over a whole chunk in one call: the impurity pass of PlanetChunk.generate_mesh, 33-41 ms
+/// RockImpurity.tint over a whole chunk in one call: the impurity pass of PlanetChunk.generate_mesh_healpix, 33-41 ms
 /// a chunk in GDScript and about 2 ms here (tarsis_3, 33² vertices). The catalogue is copied in once on the
 /// main thread (RockImpurity.warm), then read by every chunk worker: no state changes after AddRock.
 ///

@@ -97,12 +97,6 @@ static func prepare_linear_zone(zone: Dictionary, radius: float) -> void:
 			RockyLandformCanyonTerrain.prepare_zone(zone, radius)
 
 
-## Generate a visual [ArrayMesh] for one terrain chunk.
-## [param data] — planet configuration (heightmap, radius, etc.)
-## [param face] — cube face index 0–5
-## [param u_min] / [param u_max] — horizontal bounds on the face (−1 … 1)
-## [param v_min] / [param v_max] — vertical bounds on the face (−1 … 1)
-## [param resolution] — number of quads per edge (vertex count = res + 1)
 ## Hands the frame's C# half what the vertex loop decides once per populate zone, and the chunk's roads,
 ## LOD stitch, cuttings and pads. False when it cannot serve a single vertex of this chunk. Fills
 ## [param slugs] with the rocks its slots index, in the order of [member _imp_slugs].
@@ -536,15 +530,15 @@ static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
 	return [weights, palette]
 
 
-static func generate_mesh(  # gdlint: ignore=function-arguments-number
+## Generate a visual [ArrayMesh] for one HEALPix terrain chunk ([param hp_nside], [param hp_ipix]).
+## [param data] — planet configuration (heightmap, radius, etc.)
+## [param resolution] — number of quads per edge (vertex count = res + 1)
+static func generate_mesh_healpix(
 		data: PlanetData,
-		face: int,
-		u_min: float, u_max: float,
-		v_min: float, v_max: float,
+		hp_nside: int,
+		hp_ipix: int,
 		resolution: int,
 		chunk_center: Vector3 = Vector3.ZERO,
-		hp_nside: int = 0,
-		hp_ipix: int = -1,
 		prof: Dictionary = {},
 		stitch: int = 0) -> ArrayMesh:
 
@@ -590,8 +584,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 	skirt_offsets.resize(vert_count * 3)  # initialized to 0.0 for surface verts
 
 	var hp_mode := hp_nside > 0
-	var u_step := (u_max - u_min) / float(res) if not hp_mode else 0.0
-	var v_step := (v_max - v_min) / float(res) if not hp_mode else 0.0
 
 	# HEALPix direction grid (replaces cube-sphere u/v iteration).
 	var grid_dirs: Array[PackedVector3Array] = []
@@ -987,13 +979,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 				_crater_ipix = _crater_ipix * 4
 				_cur_nside *= 2
 			recipe_craters = data.get_chunk_craters(_crater_ipix)
-		else:
-			var _cpe := int(pow(2, data.chunk_export_depth))
-			var _u_mid := (u_min + u_max) * 0.5
-			var _v_mid := (v_min + v_max) * 0.5
-			var _eu := clampi(int((_u_mid + 1.0) * 0.5 * _cpe), 0, _cpe - 1)
-			var _ev := clampi(int((_v_mid + 1.0) * 0.5 * _cpe), 0, _cpe - 1)
-			recipe_craters = []  # Legacy cube-sphere: craters only stored via HEALPix export
 
 	# ── Pre-query compact craters for this chunk ───────────────────
 	# Recipe craters are already cached; no BiomeQuery needed.
@@ -1131,18 +1116,9 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 			var dir: Vector3
 			var height: float
 			var _is_border := xi == 0 or xi == res or yi == 0 or yi == res
-			# Cube-sphere (legacy) grid: snap boundary vertices to exact
-			# u_min/u_max/v_min/v_max so shared edges between adjacent chunks
-			# sample identical heights.
-			var u: float = 0.0
-			var v: float = 0.0
 			var _vt: int = Time.get_ticks_usec() if _pf else 0  # v_* timers (profiling rig): where a vertex goes
 			if hp_mode:
 				dir = grid_dirs[yi][xi]
-			else:
-				u = u_min if xi == 0 else (u_max if xi == res else u_min + xi * u_step)
-				v = v_min if yi == 0 else (v_max if yi == res else v_min + yi * v_step)
-				dir = PlanetData.cube_to_sphere(face, u, v)
 
 			if _pf: _vt = _lap(prof, "v_dir", _vt)
 			# ── Single biome query per vertex (from populate zones) ──────
@@ -1219,9 +1195,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 					if _st_blend.has(idx):
 						var _sb: Vector2 = _st_blend[idx]
 						height = lerpf(height, _sb.y, _sb.x)
-			else:
-				height = data.sample_height_for_chunk(
-						face, u, v, u_min, u_max, v_min, v_max)
 
 			# The surface as sampled (relief + mountains, before any carve):
 			# what the carve depth of the impurity provenance is measured from.
@@ -1626,8 +1599,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		var outward_ref: Vector3
 		if hp_mode:
 			outward_ref = grid_dirs[0][0]
-		else:
-			outward_ref = PlanetData.cube_to_sphere(face, u_min, v_min)
 		var tri_n := Vector3.ZERO
 		for _t0 in range(0, mini(indices.size(), res * res * 6), 3):
 			var v0: Vector3 = vertices[indices[_t0]]
@@ -1822,50 +1793,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		if _pf:
 			prof["normals_sample"] = _t_sm
 			prof["normals_crack"] = _t_ck
-	else:
-		# Cube-sphere path: analytical normals for all vertices too.
-		var _eps_u := u_step * 0.25
-		var _eps_v := v_step * 0.25
-		for yi in res + 1:
-			for xi in res + 1:
-				var idx := yi * (res + 1) + xi
-				var u: float
-				if xi == 0:
-					u = u_min
-				elif xi == res:
-					u = u_max
-				else:
-					u = u_min + xi * u_step
-				var v: float
-				if yi == 0:
-					v = v_min
-				elif yi == res:
-					v = v_max
-				else:
-					v = v_min + yi * v_step
-				var u_l := maxf(u - _eps_u, -1.0)
-				var u_r := minf(u + _eps_u, 1.0)
-				var v_b := maxf(v - _eps_v, -1.0)
-				var v_t := minf(v + _eps_v, 1.0)
-				var h_l: float = data.sample_height_for_chunk(face, u_l, v, u_min, u_max, v_min, v_max)
-				var h_r: float = data.sample_height_for_chunk(face, u_r, v, u_min, u_max, v_min, v_max)
-				var h_b: float = data.sample_height_for_chunk(face, u, v_b, u_min, u_max, v_min, v_max)
-				var h_t: float = data.sample_height_for_chunk(face, u, v_t, u_min, u_max, v_min, v_max)
-				var dir_l: Vector3 = PlanetData.cube_to_sphere(face, u_l, v) * (data.radius + h_l)
-				var dir_r: Vector3 = PlanetData.cube_to_sphere(face, u_r, v) * (data.radius + h_r)
-				var dir_b: Vector3 = PlanetData.cube_to_sphere(face, u, v_b) * (data.radius + h_b)
-				var dir_t: Vector3 = PlanetData.cube_to_sphere(face, u, v_t) * (data.radius + h_t)
-				var tangent_u: Vector3 = dir_r - dir_l
-				var tangent_v: Vector3 = dir_t - dir_b
-				var n: Vector3 = tangent_u.cross(tangent_v)
-				# Cube face winding varies — flip if the normal points inward.
-				var _outward: Vector3 = PlanetData.cube_to_sphere(face, u, v)
-				if n.dot(_outward) < 0.0:
-					n = -n
-				if n.length_squared() > 0.0:
-					normals[idx] = n.normalized()
-				else:
-					normals[idx] = _outward
 
 	if _ph:
 		var _now := Time.get_ticks_usec()
@@ -2659,9 +2586,6 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		var _rd_cbb: Array[Vector2]
 		if hp_mode:
 			_rd_cbb = _cbb  # Reuse HEALPix bbox computed earlier.
-		else:
-			_rd_cbb = BiomeQuery._chunk_lonlat_bbox(
-				face, u_min, u_max, v_min, v_max)
 		# Group slab geometry by material path — see _road_group().
 		var road_groups: Dictionary = {}
 
@@ -2677,12 +2601,8 @@ static func generate_mesh(  # gdlint: ignore=function-arguments-number
 		# The slab's height sampler — the one the collision builder uses too,
 		# so the slab the client draws is the slab the server collides with.
 		var _rd_height_at := func(d: Vector3) -> float:
-			if hp_mode:
-				return data.sample_height_boundary(d, _export_ipix,
-						-1, Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
-			var _fuv := PlanetData.sphere_to_cube(d)
-			return data.sample_height_for_chunk(
-				_fuv["face"], _fuv["u"], _fuv["v"], u_min, u_max, v_min, v_max)
+			return data.sample_height_boundary(d, _export_ipix,
+					-1, Vector2i(-1, -1), null, _sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
 		var _max_seg_deg := _ribbon_pitch_deg(_rd_cbb, res)
 		# A village road (VillageRoad) lies on the village's ground: the plane of its bed and the pads
 		# on it, which the raw relief knows nothing of — on a slope the ribbon floated metres above.
@@ -3514,7 +3434,7 @@ static func generate_collision_shape(
 	var has_cliff_overlap := false
 	var has_river_overlap := false
 	var _col_river_zones: Array[Dictionary] = []
-	# Biome relief (same gate, same roads, same call as generate_mesh).
+	# Biome relief (same gate, same roads, same call as generate_mesh_healpix).
 	var has_relief_overlap := false
 
 	# Populate zones (polygon/point biomes).
@@ -3578,7 +3498,7 @@ static func generate_collision_shape(
 	var _col_carved := PackedByteArray()
 	_col_carved.resize((res + 1) * (res + 1))
 
-	# Même cadre que le constructeur visuel (voir generate_mesh). Il remplace les trois
+	# Même cadre que le constructeur visuel (voir generate_mesh_healpix). Il remplace les trois
 	# précalculs passés à la main : ceux-ci décrivaient la tuile DEMANDÉE, et restaient en
 	# place quand un pack creux faisait remonter l'échantillonnage à un ancêtre — la
 	# collision lisait alors le terrain à côté du rendu. Le cadre est indexé par tuile,
@@ -3914,7 +3834,7 @@ static func generate_collision_shape(
 				_rw_outward)
 		# The canonical tile on an export-tile border, as the mesh's samplers.
 		# Crack carved for the refinement patch only (CrackCarve.AUTO, see
-		# generate_mesh); the bed's skirts and the road slabs read the plateau
+		# generate_mesh_healpix); the bed's skirts and the road slabs read the plateau
 		# (NONE) like the mesh's: with the canyon floor, a bed running under a
 		# deck dropped two 180 m skirts into the gorge — invisible walls under
 		# the bridge (tarsis_3, 39.561 W 24.842 N).
@@ -4007,20 +3927,6 @@ static func generate_collision_shape(
 	return shape
 
 
-## Generate a visual [ArrayMesh] for one HEALPix terrain chunk.
-## Delegates to [method generate_mesh] with HEALPix mode enabled.
-static func generate_mesh_healpix(
-		data: PlanetData,
-		nside: int,
-		ipix: int,
-		resolution: int,
-		chunk_center: Vector3 = Vector3.ZERO,
-		prof: Dictionary = {},
-		stitch: int = 0) -> ArrayMesh:
-	return generate_mesh(data, 0, 0.0, 0.0, 0.0, 0.0, resolution,
-			chunk_center, nside, ipix, prof, stitch)
-
-
 # ------------------------------------------------------------------
 # LOD-seam stitch
 # ------------------------------------------------------------------
@@ -4074,7 +3980,7 @@ static func _stitch_edge_heights(data: PlanetData, hp_nside: int, hp_ipix: int,
 	var p_nside: int = hp_nside / 2
 	var p_sample := data.sample_nside_for(p_nside)
 	# Chain ipix at the parent's sample level — same resolution rule as the
-	# chunk's own _export_ipix in generate_mesh, one level up.
+	# chunk's own _export_ipix in generate_mesh_healpix, one level up.
 	var p_chain: int = -1
 	if p_nside >= data.export_nside:
 		p_chain = hp_ipix >> 2
@@ -4241,7 +4147,7 @@ static func _ribbon_pitch_deg(cbb: Array[Vector2], res: int) -> float:
 
 
 # ------------------------------------------------------------------
-# Road surface groups (generate_mesh)
+# Road surface groups (generate_mesh_healpix)
 # ------------------------------------------------------------------
 
 ## The road_groups entry for [param mat_path], created on first use: one
@@ -4415,7 +4321,7 @@ static func road_ground_tint(data: PlanetData, d: Vector3, zone: Dictionary,
 
 ## Snap a Vector3 to float32 precision.
 ## Use this to ensure mi.position matches the cc_f32 used internally
-## by generate_mesh, eliminating the float64↔float32 chunk-center
+## by generate_mesh_healpix, eliminating the float64↔float32 chunk-center
 ## mismatch that causes sub-metre vertex seams between adjacent chunks.
 ## For each vertex of a (res + 1)² grid: xyz the step from where it stands to where the next coarser grid
 ## draws that point, w the STITCH_* bits of the edges it lies on; empty if the grid is not one. The coarser chunk

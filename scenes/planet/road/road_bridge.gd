@@ -17,7 +17,7 @@ class_name RoadBridge
 ## property the crack carving itself already relies on.
 ##
 ## Why the road ribbon needs a bridge at all: it samples the RAW heightmap
-## (PlanetChunk.generate_mesh does not apply the crack offset), so it already
+## (PlanetChunk.generate_mesh_healpix does not apply the crack offset), so it already
 ## flies over every gorge at the rim altitude. The server collision, on the
 ## other hand, DOES carve them. Without a bridge you drive along a ribbon
 ## suspended over nothing and fall through it.

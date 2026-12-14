@@ -93,7 +93,7 @@ triangle, de LOD, de couleur, de route ni de biome.
 
 ### Le mesh — la sortie
 
-Ce que `PlanetChunk.generate_mesh()` construit pour **un** chunk à **un** LOD. À
+Ce que `PlanetChunk.generate_mesh_healpix()` construit pour **un** chunk à **un** LOD. À
 `chunk_resolution = 32` : 33×33 = 1089 sommets portant
 (`planet_chunk.gd:1196-1203`) `ARRAY_VERTEX` (12 o) + `ARRAY_NORMAL` (12 o) +
 `ARRAY_TANGENT` (16 o) + `ARRAY_TEX_UV` (8 o) + `ARRAY_TEX_UV2` (8 o) +
@@ -629,7 +629,7 @@ tuiles=Y% du temps mesh (Z.ZZms/mesh) | asm=n×ms col=n×ms | cache save=n×ms l
 tuiles distinctes=D (R demandes, L lectures disque) | n1:3 n8:20 n16:35 …
 ```
 
-- Les phases suivent les sections `# --- ... ---` de `PlanetChunk.generate_mesh`.
+- Les phases suivent les sections `# --- ... ---` de `PlanetChunk.generate_mesh_healpix`.
 - **`tuiles=Y%` est la ligne qui décide de la phase 3** : c'est exactement la part du
   coût qu'un passage en streaming déplacerait sur le réseau. Le reste ne bougerait pas.
   Si Y est marginal, le streaming ne touchera jamais au coût CPU et il faut chercher
@@ -642,13 +642,13 @@ tuiles distinctes=D (R demandes, L lectures disque) | n1:3 n8:20 n16:35 …
 
 | point de mesure | fichier |
 |---|---|
-| 7 bornes de phase dans `generate_mesh` | `planet_chunk.gd` |
+| 7 bornes de phase dans `generate_mesh_healpix` | `planet_chunk.gd` |
 | recensement + chrono des tuiles | `planet_data.gd` (`load_chunk_heightmap`, mutex dédié) |
 | assemblage main-thread, collision serveur | `planet_terrain.gd` |
 | `ResourceSaver` / `ResourceLoader` du cache | `chunk_disk_cache.gd` |
 | compteurs partagés | `prop_net.gd` (`prof_chunk_*`, `prof_asm_*`, `prof_col_*`, `prof_cache_*`) |
 
-**Modèle de threads** : `generate_mesh` tourne sur `WorkerThreadPool` et n'écrit dans
+**Modèle de threads** : `generate_mesh_healpix` tourne sur `WorkerThreadPool` et n'écrit dans
 aucun compteur partagé — il remplit un `Dictionary` local à l'appel, que le thread
 principal reverse via `TerrainProfiler.commit_mesh()` après complétion de la tâche. Le
 recensement de tuiles, lui, est écrit depuis les workers et porte son propre mutex.
@@ -700,7 +700,7 @@ distinctes sur 11 597 demandes. Onze relectures seulement (évictions LRU).
 était le compteur GLOBAL — incluant les 488 chunks servis par le cache, les requêtes de
 gameplay et les spawners — pendant que le dénominateur ne couvrait que les 3 meshes
 générés. Le temps de tuile est désormais mesuré **par thread, à l'intérieur de
-`generate_mesh`** (`PlanetData.prof_thread_tile_usec()`), donc comparable au temps mesh.
+`generate_mesh_healpix`** (`PlanetData.prof_thread_tile_usec()`), donc comparable au temps mesh.
 La ligne des phases porte aussi le taux de cache, sans lequel `mean=28.99ms` se lit
 comme le coût d'un chunk alors que 99,4 % des chunks ne le paient jamais.
 
@@ -787,7 +787,7 @@ poste restant côté génération.
 Les 144,8 ms d'échantillonnage laissées par la passe précédente (57 % du temps d'un
 chunk) sont maintenant attribuées, sur un banc reproductible hors du jeu :
 `test/perf/bench_height_sampling.gd`. Il rejoue une grille de chunk entière — 1 089
-sommets, 5 échantillons chacun, comme `generate_mesh` — sur des tuiles synthétiques
+sommets, 5 échantillons chacun, comme `generate_mesh_healpix` — sur des tuiles synthétiques
 gardées en RAM, ce qui est le cas réel : le relevé à froid comptait 1,29 million de
 demandes pour 29 tuiles distinctes.
 
@@ -810,7 +810,7 @@ Deux correctifs, tous deux à sortie **bit-identique** (vérifiée par le banc e
 
 **Correctif 1 — le constructeur visuel remplit enfin les précalculs qu'il recevait.**
 `sample_height_for_direction()` accepte depuis toujours face, position entière et voisines
-de la tuile ; `generate_collision_mesh` les remplit, `generate_mesh` passait `null`. Il les
+de la tuile ; `generate_collision_mesh` les remplit, `generate_mesh_healpix` passait `null`. Il les
 résout maintenant une fois par chunk. 101 → 58 µs par échantillon sur le chunk de bord.
 
 **Correctif 2 — le cache de tuiles ne formate plus de clé et ne parcourt plus de liste.**

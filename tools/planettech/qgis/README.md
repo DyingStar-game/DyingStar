@@ -446,7 +446,7 @@ the export's file resets them to "not fitted".
 ## Roads pipeline (`export_roads.py`)
 
 Unlike the POI pipeline, **the Godot side needs no button**: roads are generated
-inside `PlanetChunk.generate_mesh()`, so they appear as soon as the data file
+inside `PlanetChunk.generate_mesh_healpix()`, so they appear as soon as the data file
 exists — in the running game *and* in the editor preview, which calls the same
 mesh generator.
 
@@ -950,7 +950,7 @@ link_modifiers.explode('tarsis_4')
 
 ### Why roads are stored per chunk
 
-A road used to be stored **once, globally**. `PlanetChunk.generate_mesh()` then
+A road used to be stored **once, globally**. `PlanetChunk.generate_mesh_healpix()` then
 walked its entire centerline in *every* chunk whose bounding box touched it — a
 13 km road with 1177 points, rebuilt in dozens of chunks. Worse, neighbouring
 chunks at different LODs sample terrain height at different pyramid levels

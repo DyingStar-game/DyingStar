@@ -4137,7 +4137,7 @@ func _traverse(p: LodPass, nside: int, ipix: int, depth: int) -> void:
 				lod = lod_full
 		var key := _chunk_key_hp(nside, ipix)
 		# Snap centre to float32 so mi.position matches the cc_f32 used
-		# inside generate_mesh.  Without this, the float64→float32 delta
+		# inside generate_mesh_healpix.  Without this, the float64→float32 delta
 		# (~0.12 m per component at planet radius) shifts adjacent chunks'
 		# shared-edge vertices apart, creating visible seams.
 		p.out[key] = {
@@ -7053,7 +7053,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 	_tk = _perf_begin()
 	# Save terrain mesh to disk cache for future restarts — but ONLY if the
 	# chunk's export elevation tile is actually available. If the .r32 tile was
-	# missing/unreadable when the mesh was built, generate_mesh sampled the flat
+	# missing/unreadable when the mesh was built, generate_mesh_healpix sampled the flat
 	# equirect fallback, collapsing high plateaus toward sea level (the tarsis_3
 	# "terrain 3-6 km below the props" bug). Persisting such a mesh makes the bad
 	# bake "valid" forever, while the editor (fresh regen) and server collision
@@ -8034,7 +8034,7 @@ func _sweep_orphan_bridges() -> void:
 
 
 ## Move the road surfaces of [param mesh] (meta "road_surfaces", set by
-## PlanetChunk.generate_mesh) to a MeshInstance3D of their own under
+## PlanetChunk.generate_mesh_healpix) to a MeshInstance3D of their own under
 ## [param mi], kept in info["roads_mi"]. The chunk mesh itself is left whole.
 func _split_road_surfaces(info: Dictionary, mi: MeshInstance3D, mesh: ArrayMesh,
 		prebuilt: ArrayMesh = null) -> void:

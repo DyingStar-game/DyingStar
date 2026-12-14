@@ -23,7 +23,7 @@ extends RefCounted
 ## [code]DS_PERF=1[/code], ou [code][debug] perf[/code] dans l'ini. Éteint, le coût est d'un test
 ## booléen par section instrumentée.
 ##
-## [b]Modèle de threads.[/b] [method PlanetChunk.generate_mesh] tourne sur [WorkerThreadPool] et
+## [b]Modèle de threads.[/b] [method PlanetChunk.generate_mesh_healpix] tourne sur [WorkerThreadPool] et
 ## n'écrit jamais dans un compteur partagé : il remplit un [Dictionary] local à l'appel, que le
 ## thread principal reverse ici via [method commit_mesh] une fois la tâche terminée. Le recensement
 ## de tuiles, lui, est écrit depuis les workers et porte son propre mutex dans [PlanetData].
@@ -184,7 +184,7 @@ static func report_now() -> void:
 
 
 ## Découpage par phase, en pourcentage du temps mesh. Les phases suivent les sections
-## [code]# --- ... ---[/code] de [method PlanetChunk.generate_mesh].
+## [code]# --- ... ---[/code] de [method PlanetChunk.generate_mesh_healpix].
 static func phase_line() -> String:
 	var n := maxi(PropNet.prof_chunk_calls, 1)
 	var tot := maxi(PropNet.prof_chunk_total_usec, 1)
@@ -221,7 +221,7 @@ static func cost_line() -> String:
 		var n := PropNet.prof_chunk_calls
 		var tot := maxi(PropNet.prof_chunk_total_usec, 1)
 		# prof_chunk_tile_usec, PAS le compteur global : seul le temps de tuile mesuré
-		# DANS generate_mesh est comparable au temps mesh (cf. le 144 % du premier relevé).
+		# DANS generate_mesh_healpix est comparable au temps mesh (cf. le 144 % du premier relevé).
 		head = "tuiles=%.1f%% du temps mesh (%.2fms/mesh)" % [
 			_pc(tot, PropNet.prof_chunk_tile_usec),
 			float(PropNet.prof_chunk_tile_usec) / float(n) / 1000.0]

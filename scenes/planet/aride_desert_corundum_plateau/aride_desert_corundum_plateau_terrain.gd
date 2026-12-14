@@ -27,7 +27,7 @@ const CATEGORY := "terrestrial"
 #
 # crack_offset() is a PURE, DETERMINISTIC function of the surface direction
 # only — it never reads height, time, or RNG state.  Because the client
-# visual mesh (generate_mesh) and the server collision shape
+# visual mesh (generate_mesh_healpix) and the server collision shape
 # (generate_collision_shape) both call it with the SAME PlanetData params,
 # the cracks are guaranteed bit-for-bit identical on both sides: any crack
 # you can fall into on the server is visible on the client, and vice-versa.

@@ -3,7 +3,7 @@ extends GutTest
 ## rendered twice, the upper copy floating ~2 m above the lower one.
 ##
 ## The cause was that a road was stored ONCE, globally, and
-## PlanetChunk.generate_mesh() walked its entire centerline in EVERY chunk whose
+## PlanetChunk.generate_mesh_healpix() walked its entire centerline in EVERY chunk whose
 ## bounding box touched it. Neighbouring chunks at different LODs sample terrain
 ## height at different pyramid levels (sample_nside_for() clamps hp_nside to
 ## [export_nside_min, export_nside]), so the duplicate ribbons landed at

@@ -160,7 +160,7 @@ func test_precomputed_tile_position_matches_the_resolved_one() -> void:
 
 
 func test_a_whole_chunk_samples_identically_with_and_without_precompute() -> void:
-	# Le vrai garde : une grille de chunk entière, comme generate_mesh la parcourt, bords
+	# Le vrai garde : une grille de chunk entière, comme generate_mesh_healpix la parcourt, bords
 	# compris — c'est là que sample_height_boundary et la marge de mélange s'arment.
 	var export_ipix := NSIDE * NSIDE * 4 + 23
 	var hp_ipix := export_ipix

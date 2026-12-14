@@ -71,7 +71,7 @@ func test_commit_mesh_ignores_empty_dict() -> void:
 
 
 func test_commit_mesh_tolerates_partial_dict() -> void:
-	# generate_mesh peut sortir par une branche qui n'a pas franchi toutes les bornes.
+	# generate_mesh_healpix peut sortir par une branche qui n'a pas franchi toutes les bornes.
 	TerrainProfiler.commit_mesh({"total": 500})
 	assert_eq(PropNet.prof_chunk_calls, 1)
 	assert_eq(PropNet.prof_chunk_verts_usec, 0, "phase absente = 0, pas une erreur")
@@ -186,7 +186,7 @@ func test_cost_line_ignores_tile_reads_outside_mesh_generation() -> void:
 	# mesh". Le numérateur était le compteur GLOBAL — qui inclut les 488 chunks servis
 	# par le cache disque, les requêtes de gameplay et les spawners — pendant que le
 	# dénominateur ne couvrait que les 3 meshes réellement générés. Seul le temps de
-	# tuile mesuré DANS generate_mesh est comparable au temps mesh.
+	# tuile mesuré DANS generate_mesh_healpix est comparable au temps mesh.
 	TerrainProfiler.commit_mesh({"total": 10000, "tile": 2000})
 	PlanetData.prof_tile_usec = 999_999  # bruit hors génération
 	var line := TerrainProfiler.cost_line()

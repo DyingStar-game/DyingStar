@@ -11,7 +11,7 @@ class_name RockFieldScree
 ##
 ## Two halves, so almost nothing of it runs on the main thread:
 ##   · [method place] then [method pack], in the chunk WORKER
-##     (PlanetChunk.generate_mesh), from the chunk's own grid — positions,
+##     (PlanetChunk.generate_mesh_healpix), from the chunk's own grid — positions,
 ##     normals and the rock mask (CUSTOM1) interpolated over each quad — into
 ##     the mesh's "rock_scree" meta: one ready MultiMesh buffer per variant,
 ##     which the disk cache keeps with the mesh;
