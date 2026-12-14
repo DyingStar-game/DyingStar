@@ -25,7 +25,7 @@ public partial class TileFrameNative
     /// gridH: the coarse vertices' final heights; band: the railway rule's moved vertices (must be all 0);
     /// skip: cells that stay coarse (may be empty); coarseWorld: where the coarse vertices stand (empty: grid ×
     /// (radius + h)); packSets: the CanyonPackSetNative of the "pack" records; steepTan, k: CaveRefine.pack_steep_tan
-    /// and GradeRefine.PACK_REFINE_K; face, baseIx, baseIy: the chunk's HEALPix face and corner; pitch: the grid's
+    /// and GradeRefine.pack_refine_k; face, baseIx, baseIy: the chunk's HEALPix face and corner; pitch: the grid's
     /// own pitch (m); sampleIpix / sampleNside / spacing: the sampler's (CrackCarve.AUTO). Returns the angles whose
     /// engine sin() and cos() RefinePackFinish needs, in order; RefinePackStatus tells 0 (no cell refined), 1 (go on
     /// with RefinePackFinish) or 2 (hand the chunk back to GDScript).

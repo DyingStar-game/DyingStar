@@ -228,13 +228,13 @@ func test_other_refinements_stay_gdscript() -> void:
 			["no pack record", {"caves": [cave]}]]:
 		var ctx := base.duplicate()
 		ctx.merge(case[1])
-		var out := GradeRefine._build_pack_native(pd, ns, ip, 32, grid, h, band, ctx, PackedByteArray(), true, [],
+		var out := GradeRefine._build_pack_native(pd, ns, ip, GradeRefine.Grid.new(32, grid, h, band), ctx, true,
 				native, 25.0, ctx["caves"])
 		assert_eq(int(out.get("status", -1)), 2, "%s: back to GDScript" % case[0])
 	var moved := band.duplicate()
 	moved[100] = 1
 	var ctx2 := base.duplicate()
 	ctx2["caves"] = [pack]
-	var out2 := GradeRefine._build_pack_native(pd, ns, ip, 32, grid, h, moved, ctx2, PackedByteArray(), true, [],
+	var out2 := GradeRefine._build_pack_native(pd, ns, ip, GradeRefine.Grid.new(32, grid, h, moved), ctx2, true,
 			native, 25.0, [pack])
 	assert_eq(int(out2.get("status", -1)), 2, "a vertex the railway rule moved: back to GDScript")

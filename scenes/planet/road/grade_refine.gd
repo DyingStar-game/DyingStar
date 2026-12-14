@@ -91,7 +91,7 @@ class Job extends RefCounted:
 
 
 ## The sub-grid of a chunk refined for the pack canyons' walls alone (GradeSettings.REFINE_K elsewhere).
-static var PACK_REFINE_K := 4
+static var pack_refine_k := 4
 ## Such a chunk's patch is built by the frame's C# half (TileFrameNative.RefinePackPrepare / Finish) when its
 ## caller names the sampler (build's [param native]); false = the GDScript below, the reference
 ## (test_pack_refine_native).
@@ -200,8 +200,8 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 	# Finish) builds the same patch, bit for bit, when [param native] names [param sampler]'s frame, tile, level and
 	# pitch.
 	if use_native_pack and not native.is_empty():
-		var fast := _build_pack_native(data, hp_nside, hp_ipix, res, grid_dirs, grid_h, band, rw_ctx, skip_quads,
-				outward, coarse_world, native, pitch, caves, pk_samples)
+		var fast := _build_pack_native(data, hp_nside, hp_ipix, grid, rw_ctx, outward, native, pitch, caves,
+				pk_samples)
 		if int(fast.get("status", 2)) == 0:
 			return {}
 		if int(fast.get("status", 2)) == 1:
@@ -300,7 +300,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 		laps["r_n_pads"] = float(pads.size())
 		laps["r_n_pad_corners"] = float(pad_corners)
 	var spent0 := int(laps.get("r_sample", 0)) + int(laps.get("r_bed", 0)) if timed else 0
-	# A chunk refined for the pack canyons' walls alone takes a sub-grid of PACK_REFINE_K (6 m at Tarsis 3's finest
+	# A chunk refined for the pack canyons' walls alone takes a sub-grid of pack_refine_k (6 m at Tarsis 3's finest
 	# grid): their bands are tens of metres, not a road's centimetres, and a cell costs (k + 1)^2 sampled sub-vertices.
 	# Every refined cell of the chunk then has that k: the shared cell edges stay crack-free (the border edges of pack
 	# cells are interpolated, never re-sampled, on both chunks).
@@ -311,7 +311,7 @@ static func build(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_
 				only_pack = false
 				break
 		if only_pack:
-			k = PACK_REFINE_K
+			k = pack_refine_k
 
 	# The lines that have a tunnel, and the widest bore of them (_cell_bore_pieces).
 	var tunnel_pieces: Array = []
@@ -559,9 +559,8 @@ const PACK_ONLY_KEYS := ["m_per_deg", "floor_margin", "caves"]
 ## [method build] through TileFrameNative.RefinePackPrepare / Finish: {"status": 2} when this chunk is not
 ## refined for the pack canyons' walls alone, or the C# could not finish it (GDScript then builds the patch), 0 when
 ## no cell is refined, 1 with the patch. [param native]: {frame, ipix, nside, spacing} of the sampler, which reads with CrackCarve.AUTO.
-static func _build_pack_native(data: PlanetData, hp_nside: int, hp_ipix: int, res: int, grid_dirs: Array,
-		grid_h: PackedFloat64Array, band: PackedByteArray, rw_ctx: Dictionary, skip_quads: PackedByteArray,
-		outward: bool, coarse_world: Array[Vector3], native: Dictionary, pitch: float, caves: Array,
+static func _build_pack_native(data: PlanetData, hp_nside: int, hp_ipix: int, grid: Grid, rw_ctx: Dictionary,
+		outward: bool, native: Dictionary, pitch: float, caves: Array,
 		pk_samples: PackedFloat64Array = PackedFloat64Array()) -> Dictionary:
 	var frame: PlanetData.TileFrame = native.get("frame", null)
 	if frame == null or not frame.native_ok or PropNet.prof_on or caves.is_empty() \
@@ -576,12 +575,12 @@ static func _build_pack_native(data: PlanetData, hp_nside: int, hp_ipix: int, re
 			return {"status": 2}
 		sets.append(zone.canyon)
 	var flat := PackedVector3Array()
-	for row: PackedVector3Array in grid_dirs:
+	for row: PackedVector3Array in grid.dirs:
 		flat.append_array(row)
 	var fxy := HEALPix.pix2face_xy(hp_nside, hp_ipix)
 	var nv = frame.native
-	var phis: PackedFloat64Array = nv.RefinePackPrepare(flat, res, grid_h, band, skip_quads,
-			PackedVector3Array(coarse_world), sets, CaveRefine.pack_steep_tan(caves), PACK_REFINE_K, int(fxy["face"]),
+	var phis: PackedFloat64Array = nv.RefinePackPrepare(flat, grid.res, grid.h, grid.band, grid.skip_quads,
+			PackedVector3Array(grid.world), sets, CaveRefine.pack_steep_tan(caves), pack_refine_k, int(fxy["face"]),
 			float(fxy["ix"]), float(fxy["iy"]), hp_nside, pitch, data.radius, outward, int(native["ipix"]),
 			int(native["nside"]), float(native["spacing"]), pk_samples, pack_centre_tol_m)
 	var status: int = nv.RefinePackStatus()
@@ -625,13 +624,13 @@ static func pack_samples(data: PlanetData, hp_nside: int, hp_ipix: int, res: int
 		return PackedFloat64Array()
 	var pitch: float = (grid_dirs[0][0] as Vector3).angle_to(grid_dirs[0][1]) * data.radius
 	var reach := 1.5 * HEALPix.pixel_side_length(hp_nside, data.radius) + 2.0 * pitch
-	var set: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix, reach)
-	if set == null:
+	var cset: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix, reach)
+	if cset == null:
 		return PackedFloat64Array()
 	var flat := PackedVector3Array()
 	for row: PackedVector3Array in grid_dirs:
 		flat.append_array(row)
-	var sets: Array[RefCounted] = [set]
+	var sets: Array[RefCounted] = [cset]
 	return frame.native.PackCellSamples(flat, res, sets, pitch, int(native["ipix"]), int(native["nside"]),
 			float(native["spacing"]))
 

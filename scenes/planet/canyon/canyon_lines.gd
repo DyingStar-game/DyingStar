@@ -31,8 +31,8 @@ const NATIVE_METHODS: Array[String] = ["SetStack", "SetOrigin", "SetPlanNoise", 
 		"SurfaceAt", "Shade", "Near", "CrackMask", "BedAt", "BedBounds", "StationZ", "LineCount", "IsReady", "AddCliff",
 		"HasCliffs", "CliffFeet", "CliffOffset", "CliffCount", "DetCos", "AddLineProfile", "ShadeAt"]
 const TILES_PATH := "res://scenes/planet/native/CanyonTilesNative.cs"
-const TILES_METHODS: Array[String] = ["SimpleHeight", "FeetAt", "CarveAt", "Configure", "Key", "Put", "Has", "Get", "Count", "Clear", "Offset", "Hold", "HeldCount", "NearOf",
-		"CrackMask", "MaskOf"]
+const TILES_METHODS: Array[String] = ["SimpleHeight", "FeetAt", "CarveAt", "Configure", "Key", "Put", "Has", "Get",
+		"Count", "Clear", "Offset", "Hold", "HeldCount", "NearOf", "CrackMask", "MaskOf"]
 ## In the chunk cache key with the part's fingerprint (PlanetData.pack_canyon_signature): bump on any change of what
 ## a set carves or colours (class filter, stack, taper, noise, build). 2: the absolute stack, the plan noise, the strata
 ## colours, the refined walls and the crack mask (2026-12-03). 3: the relief (RELIEF: meander, varying station, side
@@ -159,8 +159,9 @@ const LUT_STACK := "rocky_desert"
 ##   retreat / retreat_len (x wall): each soft bed's own retreat; bench_vary: the platforms' width along the canyon;
 ##   main_share: the share of the width the beds leave that the main wall takes (the rest: side canyons), slope_take
 ##   of it widening its talus slopes, the remainder its platforms;
-##   fret (x wall): spurs and bays of the upper wall at three scales, ramped from the wall's foot; gully_cell / gully_share: one side feature per cell of
-##   that length per side, this share of the cells (side canyons 50 %, hanging alcoves 30 %, bays with a butte 20 %);
+##   fret (x wall): spurs and bays of the upper wall at three scales, ramped from the wall's foot;
+##   gully_cell / gully_share: one side feature per cell of that length per side, this share of the cells
+##   (side canyons 50 %, hanging alcoves 30 %, bays with a butte 20 %);
 ##   floor_cap (x depth): the floor's width at most (0 = the record's width_bottom); gorge (x depth, <= 80 m): the
 ##   dry wash's channel; apron (x depth): talus at the wall feet; cone_*, slump_*, flute_*,
 ##   bench_tilt_deg, bump_m: the hand-made canyon's erosion (tarsis_3_canyons.json "erosion"), scaled to these canyons;
@@ -172,8 +173,9 @@ const LUT_STACK := "rocky_desert"
 ##   lod_filter: on a grid coarser than CanyonPackSetNative.ExactMaxSpacing (the far levels), each vertex takes the
 ##   mean over an n x n box of its own spacing (0 = the point value; stage 6: no benches or ravines aliased into spikes);
 ##   fine_m / fine_len_m, retreat2 / retreat2_len_m, flute_m: the hand-made canyon's fine terms (crumbly walls, seen
-##   on the refined walls); bench_scale: the beds' own benches; narrow_vary: how far the band between the walls pinches (share of the record's width); plan_warp (x wall): the
-##   plan's multi-octave warp (no straight outline); ease: the cliffs' rounded foot and top; gully_curve: their bow.
+##   on the refined walls); bench_scale: the beds' own benches; narrow_vary: how far the band between the walls pinches
+##   (share of the record's width); plan_warp (x wall): the plan's multi-octave warp (no straight outline); ease: the
+##   cliffs' rounded foot and top; gully_curve: their bow.
 const RELIEF := {"on": true,
 	"meander_share": 0.15, "meander_len": 1.7, "meander_max_m": 1500.0,
 	"width_vary": 0.14, "floor_vary": 0.35, "depth_vary": 0.1, "vary_len": 2.5,
@@ -533,10 +535,10 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 	var script := native_script()
 	if script == null:
 		return null
-	var set: RefCounted = script.new()
+	var cset: RefCounted = script.new()
 	# One stack per set (one LUT per body for now): the first line's, the others follow it (DESIGN stage 2, A).
 	var first: Dictionary = lines[0] if not lines.is_empty() else cliffs[0]
-	_apply_stack(set, stack(str(first.get("stack", DEFAULT_STACK))))
+	_apply_stack(cset, stack(str(first.get("stack", DEFAULT_STACK))))
 	var c := Vector2.ZERO
 	var n := 0
 	for line: Dictionary in lines + cliffs:
@@ -544,15 +546,15 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 			c += p
 			n += 1
 	c /= float(n)
-	set.SetOrigin(c.x, c.y, m_per_deg)
-	set.SetPlanNoise(PLAN_NOISE_SHARE, PLAN_NOISE_LEN_M, PLAN_NOISE_MAX_M)
-	set.SetRelief(relief)
+	cset.SetOrigin(c.x, c.y, m_per_deg)
+	cset.SetPlanNoise(PLAN_NOISE_SHARE, PLAN_NOISE_LEN_M, PLAN_NOISE_MAX_M)
+	cset.SetRelief(relief)
 	# The relief's floor at most floor_cap x the depth (the regional lines' floors are ~1 x their depth, the hand-made
 	# canyon's 0.1-0.2 x): from the record's own fields, so every tile holding a piece of the line agrees.
 	var floor_cap := float(relief.get("floor_cap", 0.0)) if bool(relief.get("on", false)) else 0.0
 	for line: Dictionary in lines:
 		if line.has("prof"):
-			_add_profile_line(set, line, lines, floor_cap)
+			_add_profile_line(cset, line, lines, floor_cap)
 			continue
 		var ends := free_ends(line, lines)
 		var length := float(line["length"])
@@ -579,7 +581,7 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 			if floor_cap > 0.0:
 				bottom = minf(bottom, floor_cap * float(line["depth"]))
 			wb.append(0.5 * bottom)
-		set.AddLineEx(lon, lat, dep, wt, wb, al, length, int(line["id"]))
+		cset.AddLineEx(lon, lat, dep, wt, wb, al, length, int(line["id"]))
 	for cliff: Dictionary in cliffs:
 		var ends := free_ends(cliff, cliffs)
 		var length := float(cliff["length"])
@@ -608,14 +610,14 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 					f = minf(f, maxf(length - al[i], 0.0) / taper)
 			sh.append(f)
 		var shape: Array = CLIFF_SHAPES.get(str(cliff.get("shape", "eroded")), CLIFF_SHAPES["eroded"])
-		set.AddCliff(lon, lat, hh, sh, float(shape[0]), float(shape[1]))
-	set.Finish()
-	return set if bool(set.IsReady()) else null
+		cset.AddCliff(lon, lat, hh, sh, float(shape[0]), float(shape[1]))
+	cset.Finish()
+	return cset if bool(cset.IsReady()) else null
 
 
 ## A line with an absolute floor profile (profile_of): its vertices and abscissa as they are (the free ends' taper is
 ## the set's, read at each sample's abscissa), the profile's points, the nominal fields, how its ends end (ends_mode).
-static func _add_profile_line(set: RefCounted, line: Dictionary, lines: Array, floor_cap: float) -> void:
+static func _add_profile_line(cset: RefCounted, line: Dictionary, lines: Array, floor_cap: float) -> void:
 	var pts: PackedVector2Array = line["points"]
 	var lon := PackedFloat64Array()
 	var lat := PackedFloat64Array()
@@ -639,12 +641,12 @@ static func _add_profile_line(set: RefCounted, line: Dictionary, lines: Array, f
 	if floor_cap > 0.0:
 		nom_bottom = minf(nom_bottom, floor_cap * float(line["depth"]))
 	var modes := ends_mode(line, lines)
-	set.AddLineProfile(lon, lat, line["along"], float(line["length"]), int(line["id"]), int(pr["i0"]), float(pr["ds"]),
+	cset.AddLineProfile(lon, lat, line["along"], float(line["length"]), int(line["id"]), int(pr["i0"]), float(pr["ds"]),
 			z, d, ht, hf, 0.5 * float(line["width_top"]), 0.5 * nom_bottom, float(line["depth"]),
 			TAPER_WIDTH_SHARE * float(line["width_top"]), HEAD_SHARE, int(modes[0]), int(modes[1]))
 
 
-static func _apply_stack(set: RefCounted, st: Dictionary) -> void:
+static func _apply_stack(cset: RefCounted, st: Dictionary) -> void:
 	var scale := float(st.get("scale", 1.0))
 	var thick := PackedFloat64Array()
 	var kinds := PackedInt32Array()
@@ -655,7 +657,7 @@ static func _apply_stack(set: RefCounted, st: Dictionary) -> void:
 		kinds.append(0 if str(layer["kind"]) == "cliff" else 1)
 		angles.append(float(layer["angle_deg"]))
 		benches.append(float(layer.get("bench_m", 0.0)) * scale)
-	set.SetStack(float(st["datum_m"]), thick, kinds, angles, benches, float(st.get("vary", 0.0)), int(st.get("seed", 1)),
+	cset.SetStack(float(st["datum_m"]), thick, kinds, angles, benches, float(st.get("vary", 0.0)), int(st.get("seed", 1)),
 			float(st.get("talus_exponent", 1.25)))
 
 
@@ -665,9 +667,9 @@ static func stack_set(name: String) -> RefCounted:
 	var script := native_script()
 	if script == null:
 		return null
-	var set: RefCounted = script.new()
-	_apply_stack(set, stack(name))
-	return set
+	var cset: RefCounted = script.new()
+	_apply_stack(cset, stack(name))
+	return cset
 
 
 ## The cliff records of one tile (kind 14) as lines: {id, points, along, length, height, shape, stack}, pieces of one
@@ -734,11 +736,11 @@ static func stack_name_of(rec: Dictionary) -> String:
 
 
 ## The strata LUT of a stack over altitudes [param lo]..[param hi] (m): [ImageTexture, lo, hi], one texel per
-## LUT_STEP_M at best (coarser past LUT_MAX_TEXELS). The beds are read from a set built on the stack ([param set], any
+## LUT_STEP_M at best (coarser past LUT_MAX_TEXELS). The beds are read from a set built on the stack ([param cset], any
 ## CanyonPackSetNative of it: BedAt), so the colours change exactly where the walls' beds do. Each bed takes its layer's
 ## colour, sub-beds of 0.6 to 4 m of their own value (and colour2 on alternate ones), alpha 1 on a cliff-forming bed:
 ## Main thread (PlanetTerrain), once per body.
-static func build_lut(st: Dictionary, set: RefCounted, lo: float, hi: float) -> Array:
+static func build_lut(st: Dictionary, cset: RefCounted, lo: float, hi: float) -> Array:
 	var layers: Array = st["layers"]
 	var span := maxf(hi - lo, 1.0)
 	var step := maxf(LUT_STEP_M, span / float(LUT_MAX_TEXELS - 1))
@@ -766,7 +768,7 @@ static func build_lut(st: Dictionary, set: RefCounted, lo: float, hi: float) -> 
 		var alt := hi - float(i) * step
 		while bi + 1 < bed_lo.size() and alt < bed_lo[bi]:
 			bi += 1
-		var bed: Vector4 = set.BedAt(alt)
+		var bed: Vector4 = cset.BedAt(alt)
 		var li := posmod(int(bed.x), nl)
 		var layer: Dictionary = layers[li]
 		var col := _bed_color(cols[li], cols2[li], clampf(float(layer.get("color2_share", 0.45)), 0.0, 1.0),

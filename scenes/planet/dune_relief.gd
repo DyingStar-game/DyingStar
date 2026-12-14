@@ -357,7 +357,7 @@ static func recipe_weights(dx: float, dy: float, dz: float, radius: float) -> Pa
 
 ## The dunes of ONE patch at a direction: the patch's site (sx, sy, sz, in PATCH_M units from the centre)
 ## gives the tangent frame, turned to the prevailing wind there, and lattice cell (ix, iy, iz) its origin.
-static func patch_height(dx: float, dy: float, dz: float, radius: float, eff: float,
+static func patch_height(dx: float, dy: float, dz: float, radius: float, eff: float,  # gdlint: ignore=function-arguments-number
 		sx: float, sy: float, sz: float, ix: int, iy: int, iz: int, w: PackedFloat64Array) -> float:
 	var sl := sqrt(sx * sx + sy * sy + sz * sz)
 	var ux := sx / sl

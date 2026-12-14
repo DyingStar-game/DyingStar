@@ -5611,8 +5611,8 @@ func pack_canyon_offset(dir: Vector3, h: float, ipix: int, nside: int, vtx_spaci
 	var c: float = _cy_tiles.Offset(dir, h, ipix, nside, vtx_spacing_m)
 	if not is_nan(c):
 		return c
-	var set: RefCounted = pack_canyon_set(ipix, nside)
-	return float(set.Offset(dir, h, vtx_spacing_m)) if set != null else 0.0
+	var cset: RefCounted = pack_canyon_set(ipix, nside)
+	return float(cset.Offset(dir, h, vtx_spacing_m)) if cset != null else 0.0
 
 
 ## How much the pack's canyons keep the crack network off at unit [param dir] (0..1; 0 without any): the C# registry's
@@ -5624,8 +5624,8 @@ func pack_canyon_crack_mask(dir: Vector3) -> float:
 	var c: float = _cy_tiles.CrackMask(dir)
 	if not is_nan(c):
 		return c
-	var set: RefCounted = pack_canyon_set(HEALPix.vec2pix_nest(export_nside, dir), export_nside)
-	return float(_cy_tiles.MaskOf(set, dir)) if set != null else 0.0
+	var cset: RefCounted = pack_canyon_set(HEALPix.vec2pix_nest(export_nside, dir), export_nside)
+	return float(_cy_tiles.MaskOf(cset, dir)) if cset != null else 0.0
 
 
 ## The pack canyon set of chunk ([param hp_nside], [param hp_ipix]) when one of its lines' WALLS comes within
@@ -5633,8 +5633,8 @@ func pack_canyon_crack_mask(dir: Vector3) -> float:
 func pack_canyon_chunk_set(hp_nside: int, hp_ipix: int, reach_m: float) -> RefCounted:
 	if _cy_tiles == null or hp_nside <= 0 or hp_ipix < 0:
 		return null
-	var set: RefCounted = pack_canyon_set(hp_ipix, hp_nside)
-	if set == null:
+	var cset: RefCounted = pack_canyon_set(hp_ipix, hp_nside)
+	if cset == null:
 		return null
 	# Near asked of the registry (CanyonTilesNative.NearOf), not of the tile's set: that call from the scatter's worker
 	# tasks threw "Handle is not initialized" (Nova's game view by a canyon, 2026-12-05). A tile still streaming is not
@@ -5644,10 +5644,10 @@ func pack_canyon_chunk_set(hp_nside: int, hp_ipix: int, reach_m: float) -> RefCo
 	if near_i == 0:
 		return null
 	if near_i < 0:
-		var near: Variant = set.Near(dir, reach_m)
+		var near: Variant = cset.Near(dir, reach_m)
 		if not (near is bool and near):
 			return null
-	return set
+	return cset
 
 
 ## The strata LUT of the pack canyons (CanyonLines.build_lut over this body's altitudes) as shader globals
@@ -5655,12 +5655,12 @@ func pack_canyon_chunk_set(hp_nside: int, hp_ipix: int, reach_m: float) -> RefCo
 func apply_pack_canyon_globals() -> void:
 	if _cy_tiles == null:
 		return
-	var set: RefCounted = CanyonLinesScript.stack_set(CanyonLinesScript.DEFAULT_STACK)
-	if set == null:
+	var cset: RefCounted = CanyonLinesScript.stack_set(CanyonLinesScript.DEFAULT_STACK)
+	if cset == null:
 		return
 	var lo := height_offset * terrain_exaggeration - 200.0
 	var hi := (height_offset + max_height) * terrain_exaggeration + 200.0
-	var lut: Array = CanyonLinesScript.build_lut(CanyonLinesScript.stack(CanyonLinesScript.LUT_STACK), set, lo, hi)
+	var lut: Array = CanyonLinesScript.build_lut(CanyonLinesScript.stack(CanyonLinesScript.LUT_STACK), cset, lo, hi)
 	RenderingServer.global_shader_parameter_set(&"canyon_pack_lut", lut[0])
 	RenderingServer.global_shader_parameter_set(&"canyon_pack_range", Vector4(float(lut[1]), float(lut[2]), 1.0,
 			CanyonLinesScript.FLAT_STRATA))
@@ -5696,23 +5696,23 @@ func _pack_canyon_tile(ip: int, level: int) -> RefCounted:
 	var mods: Dictionary = get_chunk_modifiers(level, ip)
 	var recs: Array = mods.get("canyon_lines", [])
 	var cliffs: Array = mods.get("cliff_lines", [])
-	var set: RefCounted = null
+	var cset: RefCounted = null
 	if not recs.is_empty() or not cliffs.is_empty():
 		var mpd := radius * PI / 180.0
-		set = CanyonLinesScript.build_set(CanyonLinesScript.lines_from_records(recs, mpd, PackedFloat64Array()), mpd,
+		cset = CanyonLinesScript.build_set(CanyonLinesScript.lines_from_records(recs, mpd, PackedFloat64Array()), mpd,
 				CanyonLinesScript.cliffs_from_records(cliffs, mpd, PackedFloat64Array()),
 				CanyonLinesScript.RELIEF if pack_canyon_relief else {})
 	if not pending and not _cy_tiles.Has(key):
-		_cy_tiles.Put(key, set)
+		_cy_tiles.Put(key, cset)
 	elif not pending:
 		# Another thread registered this tile meanwhile: answer with ITS set (the same lines, the same answers).
-		_cy_tiles.Hold(set)
+		_cy_tiles.Hold(cset)
 		return _cy_tiles.Get(key)
-	elif set != null:
+	elif cset != null:
 		# A tile still streaming: this set is answered with but not registered. Held by the C# side a while, or its
 		# managed instance goes to the collector while chunk tasks still call it (CanyonTilesNative.Hold).
-		_cy_tiles.Hold(set)
-	return set
+		_cy_tiles.Hold(cset)
+	return cset
 
 
 ## Registers the canyon tile of chunk ([param ipix], [param nside]) and, when it has lines, its neighbours
