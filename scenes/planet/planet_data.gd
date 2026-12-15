@@ -6872,6 +6872,28 @@ func crack_noise() -> CrackNoise:
 	return _crack_noise
 
 
+## The crack network painted by the ground shader on the chunks too coarse to carve it (terrain_biome.gdshaderinc,
+## crack_paint): this body's network given to [param material], so that the far ground shows the cracks before the
+## carved chunks arrive, and past them. A body with no corundum network leaves the material alone (crack_paint 0).
+## Main thread, client only.
+func apply_crack_paint(material: Material) -> void:
+	var sm := material as ShaderMaterial
+	if sm == null or not corundum_default_biome or crack_width_m <= 0.0 or crack_spacing_m <= 0.0:
+		return
+	var nz := crack_noise()
+	sm.set_shader_parameter("crack_paint", 1.0)
+	sm.set_shader_parameter("crack_body_radius", radius)
+	sm.set_shader_parameter("crack_spacing_m", crack_spacing_m)
+	sm.set_shader_parameter("crack_width_m", crack_width_m)
+	sm.set_shader_parameter("crack_depth_m", crack_depth_m)
+	sm.set_shader_parameter("crack_seed", nz.seed_value)
+	sm.set_shader_parameter("crack_meander_amp_m", nz.meander_amp_m)
+	sm.set_shader_parameter("crack_meander_wavelength_m", nz.meander_wavelength_m)
+	sm.set_shader_parameter("crack_rim_amp_m", nz.rim_amp_m)
+	sm.set_shader_parameter("crack_rim_wavelength_m", nz.rim_wavelength_m)
+	sm.set_shader_parameter("crack_finest_m", nz.finest_m)
+
+
 ## Re-keys the chunk cache: the BAKED exclusions are baked geometry (the
 ## networked ones are in no key, see chunk_cache_ineligible).
 func crack_exclusion_fingerprint() -> String:

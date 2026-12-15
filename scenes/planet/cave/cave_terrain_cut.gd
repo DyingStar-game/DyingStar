@@ -513,6 +513,17 @@ static func _mesh(source: ArrayMesh, origin: Vector3, placements: Array[CavePlac
             # Native chunks encode skirt offsets as CUSTOM0 RGB_FLOAT. Preserve
             # those offsets as well as UV2; both are read by terrain shaders.
             var custom: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0] if arrays[Mesh.ARRAY_CUSTOM0] != null else PackedFloat32Array()
+            # A chunk that paints the crack network carries CUSTOM0 as RGBA (PlanetChunk, crack_paint_w): the
+            # offsets read here are its first three channels.
+            var _verts_n: int = (arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
+            if _verts_n > 0 and custom.size() == _verts_n * 4:
+                var c3 := PackedFloat32Array()
+                c3.resize(_verts_n * 3)
+                for _ci in _verts_n:
+                    c3[_ci * 3] = custom[_ci * 4]
+                    c3[_ci * 3 + 1] = custom[_ci * 4 + 1]
+                    c3[_ci * 3 + 2] = custom[_ci * 4 + 2]
+                custom = c3
             var rocks: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM1] if arrays[Mesh.ARRAY_CUSTOM1] != null else PackedFloat32Array()
             # Nova's weight of each palette slot (CUSTOM3, RGBA8): dropped here, a chunk with a mine's hole lost
             # Nova's ground (the shader keeps its base look without them) — the mining village's three chunks

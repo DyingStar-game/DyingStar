@@ -1993,7 +1993,14 @@ static func generate_mesh_healpix(
 	# kilometre-deep walls and crushing overdraw; the seam mismatch is only a
 	# couple of cells of slope, so max_step × 6 (+ margin) covers it cheaply.
 	# Build switch (Globals.ENABLED_DEV_TOOLS): OFF bakes the bare grid, seams exposed.
-	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts"):
+	# The chunks too coarse to carve the crack network (pitch in [width/2, 8 widths): resolutions change with the
+	# LOD, so a carving neighbour can be several pitches finer) border chunks that carve it up to the shared edge:
+	# there the crack's floor meets the edge crack_depth under this chunk's ground, and with skirts off the gap
+	# showed the sky through it (white triangles at the crack ends seen from the air). Those chunks hang a skirt a
+	# crack deep, skirts on or off.
+	var _crack_ring := _corundum_bd != null and data.crack_width_m > 0.0 \
+			and _crack_vtx_spacing >= data.crack_width_m * 0.5 and _crack_vtx_spacing < data.crack_width_m * 8.0
+	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts") or _crack_ring:
 		var _max_step := 0.0
 		var _stride := res + 1
 		for _yi in res + 1:
@@ -2010,6 +2017,8 @@ static func generate_mesh_healpix(
 		# seams).  A LOD-seam mismatch never exceeds the crack depth, so cap it there.
 		if _corundum_bd:
 			skirt_drop = minf(skirt_drop, data.crack_depth_m * 1.5 + 40.0)
+		if _crack_ring:
+			skirt_drop = maxf(skirt_drop, data.crack_depth_m + 40.0)
 		var skirt_nudge := 0.1  # metres along surface, outward from chunk interior
 		var edge_indices_list: Array[int] = []
 		# Bottom edge (yi == 0, all xi)
@@ -2524,6 +2533,34 @@ static func generate_mesh_healpix(
 	if _cy_chunk and not _rw_ref.is_empty():
 		mesh.set_meta("canyon_refined", true)
 	var _c0_fmt := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	# A chunk too coarse to carve the crack network lets the ground shader paint it (terrain_biome crack_paint): each
+	# vertex says in CUSTOM0.w how much of the network's depth the ground keeps there, by the carve's own rule — the
+	# zone (cracks_apply_to_zone, first populate zone holding the vertex, as the vertex loop finds it) and
+	# crack_factor (the POI spheres, the massifs, the canyons' walls), so the paint never climbs a mountain nor runs
+	# along a canyon.
+	if _corundum_bd != null and hp_mode and data.crack_width_m > 0.0 \
+			and _crack_vtx_spacing >= data.crack_width_m * 0.5:
+		var _c4 := PackedFloat32Array()
+		var _nv_all := vertices.size()
+		_c4.resize(_nv_all * 4)
+		for _vi in _nv_all:
+			var _off := Vector3(skirt_offsets[_vi * 3], skirt_offsets[_vi * 3 + 1], skirt_offsets[_vi * 3 + 2])
+			var _d := (cc_f32 + vertices[_vi] + _off).normalized()
+			var _fz: Dictionary = {}
+			for _zi in _pz_zones.size():
+				if _dir_in_populate_zone(_d, _pz_zones[_zi]):
+					_fz = _pz_zones[_zi]
+					break
+			var _w := 0.0
+			if data.cracks_apply_to_zone(_fz):
+				_w = data.crack_factor(_d, _crack_pois, _frame) if _crack_masked else 1.0
+			_c4[_vi * 4] = _off.x
+			_c4[_vi * 4 + 1] = _off.y
+			_c4[_vi * 4 + 2] = _off.z
+			_c4[_vi * 4 + 3] = _w
+		arrays[Mesh.ARRAY_CUSTOM0] = _c4
+		_c0_fmt = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+		mesh.set_meta("crack_paint_w", true)
 	if not lod_morph_offsets.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
 		_c0_fmt |= Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT
@@ -2591,7 +2628,8 @@ static func generate_mesh_healpix(
 		_so_arrays[Mesh.ARRAY_TEX_UV]  = uvs
 		_so_arrays[Mesh.ARRAY_TEX_UV2] = uv2s
 		_so_arrays[Mesh.ARRAY_COLOR]   = colors
-		_so_arrays[Mesh.ARRAY_CUSTOM0] = skirt_offsets
+		# The base's CUSTOM0, RGBA on a chunk that paints the cracks: _c0_fmt says which.
+		_so_arrays[Mesh.ARRAY_CUSTOM0] = arrays[Mesh.ARRAY_CUSTOM0]
 		if not rock_custom.is_empty():
 			_so_arrays[Mesh.ARRAY_CUSTOM1] = rock_custom
 		if not lod_morph_offsets.is_empty():
