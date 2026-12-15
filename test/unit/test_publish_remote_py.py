@@ -182,6 +182,16 @@ class PublishOverSsh(unittest.TestCase):
         line = [c for c in self.server.calls if c[0] == "ssh" and "publish_tiles.py" in c[-1]][-1]
         self.assertNotIn("--compress", line[-1], "the bake is zstd already")
 
+    def test_the_dust_sea_map_goes_under_its_own_body(self):
+        bake = os.path.join(self.chunks, "dust_sea_map.bin")
+        with open(bake, "wb") as fh:
+            fh.write(b"tint" * 50)
+        self.assertEqual(PR.publish(bake, self.cfg, run=self.server.run, verify=False,
+                                    rsync=False), 0)
+        with open(os.path.join(self.dist, "modplanet.dust", PT.file_version(bake),
+                               "dust_sea_map.bin"), "rb") as fh:
+            self.assertEqual(PT.read_tile_blob(fh.read()), b"tint" * 50)
+
     def test_a_regional_line_bake_goes_out_as_tiles_under_the_same_body(self):
         bake = os.path.join(self.chunks, "grade_profiles.pack")
         dsmp.write_pack(bake, [(1, [(0, b"header")]), (16, [(9, b"region-9")])],

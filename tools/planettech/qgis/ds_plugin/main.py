@@ -95,7 +95,8 @@ class DyingStarPlugin:
                   tip="Après chaque publication du pack de modificateurs : profils des voies "
                       "ferrées et routes à pente, ponts sur crevasse (Godot headless, ~10 min), "
                       "puis publication. Sans ça, le jeu les recalcule en jouant : routes "
-                      "coupées à un bord de chunk, trous le long des tranchées.")
+                      "coupées à un bord de chunk, trous le long des tranchées. Recuit ensuite "
+                      "la teinte de la mer de poussière, si la planète en a une.")
         pub.addSeparator()
         self._add(pub, "Récupérer les parts du serveur", lambda: self._job(
             "Récupérer les parts", [Step(JOBS, "pull")]))
@@ -248,7 +249,7 @@ class DyingStarPlugin:
                                                   bodies=bodies)])
 
     def bake_lines(self):
-        self._job("Profils des lignes", [Step("bake_lines")], busy_cursor=False)
+        self._job("Profils des lignes", [Step("bake_lines"), Step("bake_dust")], busy_cursor=False)
 
     def open_log(self):
         if hasattr(self.iface, "openMessageLog"):
@@ -345,7 +346,8 @@ class PromoteDialog(QDialog):
         form = QFormLayout()
         form.addRow("Vers le canal", self.channel)
         for body, label in ((planet, "Élévation"), (f"{planet}.mod", "Modificateurs"),
-                            (f"{planet}.lines", "Profils des lignes")):
+                            (f"{planet}.lines", "Profils des lignes"),
+                            (f"{planet}.dust", "Teinte de la mer de poussière")):
             box = QCheckBox(body)
             state = QLabel()
             state.setTextFormat(Qt.TextFormat.RichText)
@@ -405,7 +407,7 @@ class PromoteDialog(QDialog):
                 state.setText(f"<span style='color:#3a9d23'>à jour</span> ({a[:8]})")
             else:
                 box.setEnabled(True)
-                box.setChecked(box.text().endswith((".mod", ".lines")))
+                box.setChecked(box.text().endswith((".mod", ".lines", ".dust")))
                 state.setText(f"{src} <b>{a[:8]}</b> → {to} {b[:8] or '—'}")
         chunks = link_modifiers.chunks_dir_for(self.planet, link_modifiers.resolve_export_dir())
         self.lines_ok = channels.lines_verdict(chunks, self.planet, self.served[src])

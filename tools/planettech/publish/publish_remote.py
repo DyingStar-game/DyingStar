@@ -12,7 +12,7 @@ le pack (un seul fichier, quelques centaines de Mo) puis lancer publish_tiles.py
 crée ces fichiers là où ils seront servis. rsync, quand les deux côtés l'ont, ne renvoie que les
 blocs d'un pack qui ont changé depuis l'envoi précédent.
 
-Étapes, pour un fichier (heights.pack, terrainmodifier.pack ou grade_profiles.pack) :
+Étapes, pour un fichier (heights.pack, terrainmodifier.pack, grade_profiles.pack ou dust_sea_map.bin) :
   1. copie du code de publication dans <workdir> sur le serveur (quelques Ko, à chaque fois :
      le serveur publie avec la version du format qui va avec ce poste) ;
   2. envoi du fichier dans <workdir>/<planète>_chunks/ ;
@@ -34,15 +34,15 @@ tools/planettech/qgis/export_config.ini, section [publish] (variables d'environn
     channel  = unstable                                 ; $DS_PUBLISH_CHANNEL
     http     = https://planettech.dyingstar-game.space  ; $DS_PUBLISH_HTTP (défaut : client.ini)
 
-Les exporteurs QGIS (link_modifiers.link, export_elevation.py) et le bake des profils
-(tools/bake_grade_profiles.gd) l'appellent d'eux-mêmes en arrière-plan quand `ssh` est configuré.
+Les exporteurs QGIS (link_modifiers.link, export_elevation.py) et les bakes
+(tools/bake_grade_profiles.gd, tools/bake_dust_sea_map.gd) l'appellent d'eux-mêmes en arrière-plan quand `ssh` est configuré.
 
 USAGE
 -----
     python3 tools/planettech/publish/publish_remote.py --check
     python3 tools/planettech/publish/publish_remote.py assets/qgis/export/tarsis_3_chunks/terrainmodifier.pack
     python3 tools/planettech/publish/publish_remote.py <fichier> --background     # rend la main, journal à côté
-    python3 tools/planettech/publish/publish_remote.py --promote dev --planet tarsis_3.mod tarsis_3.lines
+    python3 tools/planettech/publish/publish_remote.py --promote dev --planet tarsis_3.mod tarsis_3.lines tarsis_3.dust
     python3 tools/planettech/publish/publish_remote.py --gc            # mesure ; --gc --yes supprime
     python3 tools/planettech/publish/publish_remote.py --adopt --planet tarsis_3   # publié avant les canaux
     python3 tools/planettech/publish/publish_remote.py --pull tarsis_3      # parts du serveur
@@ -86,7 +86,7 @@ REMOTE_CODE = (
 )
 
 #: Fichiers qu'un export produit et que ce script sait publier.
-PUBLISHABLE = ("heights.pack", "terrainmodifier.pack", "grade_profiles.pack")
+PUBLISHABLE = ("heights.pack", "terrainmodifier.pack", "grade_profiles.pack", "dust_sea_map.bin")
 
 #: Le pack dont le serveur garde les parts (voir LES PARTS VIVENT SUR LE SERVEUR).
 PARTS_PACK = "terrainmodifier.pack"
@@ -595,7 +595,7 @@ def _locked(path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("files", nargs="*", help="heights.pack, terrainmodifier.pack, grade_profiles.pack")
+    ap.add_argument("files", nargs="*", help=", ".join(PUBLISHABLE))
     ap.add_argument("--check", action="store_true", help="teste ssh, python3 et l'écriture dans dist")
     ap.add_argument("--background", action="store_true",
                     help="rend la main, publie détaché (journal publish.log à côté du fichier)")

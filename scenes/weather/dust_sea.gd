@@ -216,7 +216,7 @@ func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, del
 		_refresh_at = -INF
 		renderer.set_dust_param(&"sea_map_on", 0)
 	var colour: Callable = func(d: Vector3) -> Color: return GroundLook.colour_at(data, d, WeatherSky.BLOW_FALLBACK_COLOUR)
-	if _map.update(colour, DustSeaMap.cache_key(data)):
+	if not _map.ready and _update_map(data, colour):
 		renderer.set_dust_param(&"sea_map", _map.texture)
 		renderer.set_dust_param(&"sea_map_on", 1)
 	var to_planet: Basis = planet.global_basis.orthonormalized().inverse()
@@ -407,6 +407,18 @@ func storm_light_tau(sample: Dictionary) -> float:
 	if not _on or not bool(sample.get("weather_field", false)):
 		return tau
 	return maxf(tau - (tau_above(_ground_m) - sea_tau_above(_ground_m)), 0.0)
+
+
+## One step towards the map of [param data]'s ground, the published one first. True the frame it is complete.
+func _update_map(data: PlanetData, colour: Callable) -> bool:
+	var bake: DustSeaMap.PublishedMap = DustSeaMap.published(data.planet_name)
+	if not _map.update(colour, DustSeaMap.cache_key(data), bake):
+		return false
+	if not bake.texels.is_empty() and bake.source != DustSeaMap.source_of(data):
+		print("[DustSeaMap] %s: the published map was baked from other data (%s; now %s): its tint may be slightly off. "
+				% [data.planet_name, bake.source, DustSeaMap.source_of(data)]
+				+ "Bake again: res://tools/bake_dust_sea_map.tscn")
+	return true
 
 
 ## The ground under the eye, its dust's colour, the wind at the sea's top, and the weather's thickness factor.

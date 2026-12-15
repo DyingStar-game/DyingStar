@@ -193,13 +193,21 @@ The whole chain, without leaving QGIS:
    - **Do not skip it.** Every modifier publication makes the previous profiles stale. The game
      then recomputes them while you play, and builds chunks before their road's profile lands:
      roads cut off at a chunk edge, holes along the cuttings.
+   - On a planet with a dust sea (tarsis_3), it then bakes the colour the ground gives that sea,
+     and publishes it as `<planet>.dust`. Without it, every player's game works it out for
+     minutes. An older one still serves: the game uses it and says so in its log.
+     About 15 minutes after a new modifier pack (over 100 000 small tiles to download, under a
+     minute of computing), about 6 when the tiles are already there.
+   - That colour also comes from the game's biomes and Nova settings: bake again after a clear
+     change of their colours, even with no new export.
 5. **Test on `unstable`.** Set `channel=unstable` in the `[stream]` section of `client.ini`, or
    start the game with `-- --tile-channel=unstable`.
 6. **Publication ▸ Promouvoir…**, to `dev` (then `preprod`, `prod`). For each body, the
    dialog shows what the source channel and the target channel serve:
    - `tarsis_3`: the elevation;
    - `tarsis_3.mod`: the modifiers;
-   - `tarsis_3.lines`: the line profiles.
+   - `tarsis_3.lines`: the line profiles;
+   - `tarsis_3.dust`: the dust sea's tint.
 
    A body already up to date is unticked. The dialog warns in red, and asks again on *OK*, when:
    - the modifiers would go up without their line profiles;
@@ -281,7 +289,7 @@ reads. `test/unit/test_qgis_plugin_package_py.py` checks the zip and the manifes
 ### Tests
 
 The Python tests of the plugin run without QGIS:
-- `test_qgis_plugin_package_py`, `test_publish_log_py`, `test_bake_lines_py`;
+- `test_qgis_plugin_package_py`, `test_publish_log_py`, `test_bake_lines_py`, `test_bake_dust_py`;
 - the exporters: `test_modifier_pack_py`, `test_terrain_grid_py`, `test_grade_profile_py`,
   `test_route_search_py`…
 
@@ -298,6 +306,7 @@ write into your real QGIS profile.
 | `setup_planet_project.py` | Projet planète… | Creates/refreshes a planet's QGIS project + PostGIS schema. Interactive: asks the planet name/radius, then which layers (and which per-planet values, e.g. rock types) to create. |
 | `ds_plugin/` | plugin | The menu (`main.py`), the background runner (`runner.py`), the settings (`settings.py`), the publication steps (`jobs.py`), the publication journal and its notices (`publish_log.py`), the road tools' toolbar (`roads_ui.py`), the profile panel (`profile_dock.py`) and the route map tool (`route_tool.py`). |
 | `bake_lines.py` | Publication ▸ Recuire les profils des lignes | Runs `tools/bake_grade_profiles.tscn` without a window on the publication channel, copies the bake into the export folder, records the modifier pack it was baked for (`grade_profiles.json`) and publishes it. |
+| `bake_dust.py` | Publication ▸ Recuire les profils des lignes (second step) | Runs `tools/bake_dust_sea_map.tscn` the same way and publishes `dust_sea_map.bin`; nothing to do on a planet without a dust sea. |
 | `channels.py` | library | What each channel serves, read over HTTP like the game; whether a channel's line profiles were baked for its modifiers (*Promouvoir…*). |
 | `zone_terrain.py` | Routes ▸ Terrain de la zone | Altitude, contours, slope classes and chasms of the area on screen: quick source (contours + `mountain_preview.py`) or exact (`tools/planettech/terrain_dem.tscn`). |
 | `road_profile.py` | Routes ▸ Profil en long | The profile of a drawn road over the zone terrain, for the panel. |
@@ -880,12 +889,16 @@ python3 tools/planettech/publish/publish_tiles.py \
     assets/qgis/export/tarsis_3_chunks/terrainmodifier.pack --out <dist> --compress
 # 2. bake the line profiles FROM the published tiles
 godot --headless --path . res://tools/bake_grade_profiles.tscn -- --planet=tarsis_3 --tile-channel=unstable
-# 3. publish the bake (its own body, its own version)
+godot --headless --path . res://tools/bake_dust_sea_map.tscn -- --planet=tarsis_3 --tile-channel=unstable
+# 3. publish the bakes (each its own body, its own version)
 python3 tools/planettech/publish/publish_tiles.py \
     assets/qgis/export/tarsis_3_chunks/grade_profiles.pack --out <dist>
-# 4. play on unstable (--tile-channel=unstable), then promote both bodies
+python3 tools/planettech/publish/publish_tiles.py \
+    assets/qgis/export/tarsis_3_chunks/dust_sea_map.bin --out <dist>
+# 4. play on unstable (--tile-channel=unstable), then promote the three bodies
 python3 tools/planettech/publish/stream_channels.py --dist <dist> --to dev --planet tarsis_3.mod
 python3 tools/planettech/publish/stream_channels.py --dist <dist> --to dev --planet tarsis_3.lines
+python3 tools/planettech/publish/stream_channels.py --dist <dist> --to dev --planet tarsis_3.dust
 ```
 
 **Publishing straight to the server.** With a publication target (§2; outside QGIS:
@@ -893,7 +906,7 @@ python3 tools/planettech/publish/stream_channels.py --dist <dist> --to dev --pla
 publishes by itself, in the background (`<planet>_chunks/publish.log`, shown live by
 *Publication ▸ Journal de publication*):
 - `link_modifiers.link()` and `export_elevation.py`, at the end of an export;
-- `bake_grade_profiles.gd`, after a complete bake (the plugin's *Recuire* passes `--no-publish`
+- `bake_grade_profiles.gd` and `bake_dust_sea_map.gd`, after a complete bake (the plugin's *Recuire* passes `--no-publish`
   and publishes the copy in its export folder itself).
 
 `tools/planettech/publish/publish_remote.py` sends the pack ONCE over SSH (rsync when both
@@ -904,7 +917,7 @@ unchanged export is not sent again. By hand:
 ```
 python3 tools/planettech/publish/publish_remote.py --check                 # ssh, python3, dist writable
 python3 tools/planettech/publish/publish_remote.py <chunks>/terrainmodifier.pack
-python3 tools/planettech/publish/publish_remote.py --promote dev --planet tarsis_3.mod tarsis_3.lines
+python3 tools/planettech/publish/publish_remote.py --promote dev --planet tarsis_3.mod tarsis_3.lines tarsis_3.dust
 python3 tools/planettech/publish/publish_remote.py --gc                    # --gc --yes deletes
 python3 tools/planettech/publish/publish_remote.py --adopt --planet tarsis_3  # published before channels
 ```
