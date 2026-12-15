@@ -8,7 +8,7 @@ extends RefCounted
 ## is a broad wash, a texel ~150 km wide at the equator is plenty). The query reads only what the planet
 ## loaded (GroundLook.colour_at, as the chunk workers do), and is asked once on the main thread first so
 ## whatever it builds lazily is built before the worker starts. The job's result is its own object, held
-## by the job's closure, and a map freed mid-job waits for it.
+## by the job's closure, and a map freed mid-job stops it, then waits for the texel under way.
 ##
 ## Kept on disk once built (CACHE_DIR, keyed by the planet's look_signature): 32 768 ground colours took one
 ## worker ~110 s at every arrival on tarsis_3 (2026-11-27), for the same map each time.
@@ -33,10 +33,16 @@ var _key: String = ""
 
 class JobResult extends RefCounted:
 	var texels: PackedFloat32Array = PackedFloat32Array()
+	## Set by the main thread when nobody wants the map any more: the worker gives up at its next texel.
+	var stopped: bool = false
 
 
+## Freed mid-build (entering the universe frees the menu's planet, and its sea with it): the build is cut short.
+## Waited for to its end, it froze the game at "Loading the Universe…" for the minutes a map takes, at every start:
+## the player killed the game, so the map was never kept (2026-12-15).
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
+		_job.stopped = true
 		PerfTasks.wait(_task, "dust_sea_map")
 
 
@@ -114,18 +120,23 @@ func _start(colour: Callable) -> void:
 		var texels := PackedFloat32Array()
 		texels.resize(WIDTH * HEIGHT * 3)
 		for j in HEIGHT:
-			DustSeaMap.build_row(texels, j, colour)
+			if not DustSeaMap.build_row(texels, j, colour, result):
+				return
 		result.texels = texels, false, "dust sea map")
 
 
-## Row [param j] of [param texels] (WIDTH x HEIGHT x 3): each texel's dust albedo.
-static func build_row(texels: PackedFloat32Array, j: int, colour: Callable) -> void:
+## Row [param j] of [param texels] (WIDTH x HEIGHT x 3): each texel's dust albedo. False when [param job] was
+## stopped on the way (asked at every texel: a row is up to seconds of ground readings).
+static func build_row(texels: PackedFloat32Array, j: int, colour: Callable, job: JobResult) -> bool:
 	for i in WIDTH:
+		if job.stopped:
+			return false
 		var albedo: Vector3 = WeatherSky.blow_albedo_of(colour.call(direction_of(i, j)))
 		var k: int = (j * WIDTH + i) * 3
 		texels[k] = albedo.x
 		texels[k + 1] = albedo.y
 		texels[k + 2] = albedo.z
+	return true
 
 
 ## The planet-local unit direction at the centre of texel ([param i], [param j]): the inverse of
