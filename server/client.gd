@@ -1311,13 +1311,13 @@ func _player_side_channel(object_id: String, data: Dictionary) -> void:
 		_player_side_channels[object_id] = {}
 	(_player_side_channels[object_id] as Dictionary).merge(data, true)
 
-## Is this object already waiting on a missing parent? Guards the queue against duplicates now that
-## repeated updates for an unbuilt object also reach the create path.
-func _is_pending_generic_object(object_id: String) -> bool:
+## The event of an object already waiting on a missing parent, {} if it is not. Repeated updates for an
+## unbuilt object also reach the create path: they go into that event, the queue holds an object once.
+func _pending_generic_object(object_id: String) -> Dictionary:
 	for m in pending_messages_generic_objects_parenting:
 		if str(m.get("object_id", "")) == object_id:
-			return true
-	return false
+			return m
+	return {}
 
 func create_generic_object(event: Dictionary) -> void:
 	# for better readability, we store in variable couple key/values
@@ -1365,6 +1365,10 @@ func create_generic_object(event: Dictionary) -> void:
 		# The item does not exist yet. Merge any channel data buffered earlier so we decide
 		# instantiation with the full picture (replication channels can arrive in any order).
 		var merged: Dictionary = event["object_data"].duplicate()
+		# Complete but waiting for its parent: what came since goes over what it was queued with.
+		var queued: Dictionary = _pending_generic_object(object_id)
+		if not queued.is_empty():
+			merged.merge(queued["object_data"])
 		if props_pre_creations.has(object_id):
 			for channel in props_pre_creations[object_id]["channels"]:
 				merged.merge(props_pre_creations[object_id]["channels"][channel])
@@ -1385,10 +1389,14 @@ func create_generic_object(event: Dictionary) -> void:
 					# parent object not created yet -> wait for it. Queued ONCE: this path is now also
 					# reached from update_generic_object, which fires many times a second, and stacking
 					# a duplicate per update would grow the queue without bound.
-					if not _is_pending_generic_object(object_id):
+					if queued.is_empty():
 						pending_messages_generic_objects_parenting.append(event)
 						print("Pending message for object %s because parent_id %s not found yet" % [object_id, object_data["parent_id"]])
+					else:
+						queued["object_data"] = merged
 					return
+			if not queued.is_empty():
+				pending_messages_generic_objects_parenting.erase(queued)  # its new parent is here: built now
 
 			var prop_scene: PackedScene
 			# And by scene (`spawn:<file>`, `spawn_load:<file>` the first time it is read): which buildings
@@ -1500,7 +1508,14 @@ func create_generic_object(event: Dictionary) -> void:
 					"type": object_type,
 					"channels": {}
 				}
-			props_pre_creations[object_id]["channels"][event["channel"]] = event["object_data"]
+			# ADDED to what the channel already brought, never in its place: the zone entry carries the whole
+			# channel, an update only what changed. Horizon writes an arriving player in their building's
+			# `apartments` while that building is still coming in: replaced, its channel lost parent_id, which
+			# is never sent again, and the player could not spawn (ERREUR 1337, preprod 2026-12-15).
+			var channels: Dictionary = props_pre_creations[object_id]["channels"]
+			if not channels.has(event["channel"]):
+				channels[event["channel"]] = {}
+			(channels[event["channel"]] as Dictionary).merge(event["object_data"], true)
 			if not props_pre_creations[object_id].has("since"):
 				props_pre_creations[object_id]["since"] = Time.get_ticks_msec()
 
