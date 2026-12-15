@@ -231,7 +231,9 @@ class DsmpPack:
 ## (grade_profiles.pack) part sous <dist>/tarsis_3.lines/<version>/. Un corps à lui, versionné sur
 ## ses propres octets : il se cuit APRÈS la publication des tuiles (l'outil de bake les lit en
 ## HTTP), et le ranger dans la version .mod republierait toutes les tuiles à chaque re-cuisson.
-FILE_BODY_SUFFIX = {"grade_profiles.pack": ".lines"}
+## dust_sea_map.bin (tools/bake_dust_sea_map.gd : la teinte du sol sous la mer de poussière) suit la même
+## règle, sous <planète>.dust.
+FILE_BODY_SUFFIX = {"grade_profiles.pack": ".lines", "dust_sea_map.bin": ".dust"}
 
 
 def is_whole_file(path):
@@ -291,7 +293,7 @@ def verify_file(path, out_root, body, version):
 
 
 def _main_file(args):
-    """Mode fichier : un fichier entier (grade_profiles.pack) sous <planète><suffixe>."""
+    """Mode fichier : un fichier entier (grade_profiles.pack, dust_sea_map.bin) sous <planète><suffixe>."""
     name = os.path.basename(args.pack)
     planet = args.planet or planet_of_file(args.pack)
     if not planet:

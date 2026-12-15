@@ -1555,6 +1555,10 @@ de biomes, pour deux raisons mesurées sur la part (`biomes.dsmpart`) :
   (vue orbitale) lit les nœuds décimés sans attendre et reste hors du cache disque. Un ancien
   bake encore servi en `dataset: "file"` est lu entier comme avant. Le GeoJSON de
   routes hérité (92 Mo, `*_roads_buffered.json`) n'est plus chargé ni embarqué.
+- `dust_sea_map.bin` (la teinte que le sol donne à la mer de poussière, `DustSeaMap`) est publié de la
+  même façon sous `<planète>.dust`, en un seul fichier. Cuit par `tools/bake_dust_sea_map.tscn`. À la
+  différence du bake des lignes, une carte cuite sur d'autres données reste utilisée, avec une ligne
+  dans le journal : seul un client sans carte publiée la calcule lui-même.
 - **HTTP uniquement** : le jeu, le serveur, la carte stellaire et les outils ne lisent plus aucun
   pack local (`heights.pack`, `terrainmodifier.pack`, `grade_profiles.pack`), même présent sur
   disque — seulement le cache `user://tile_cache/` alimenté par le service. Seuls les

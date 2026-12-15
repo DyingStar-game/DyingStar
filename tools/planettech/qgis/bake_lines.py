@@ -13,6 +13,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 _THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -42,15 +43,16 @@ def _progress(f):
         PROGRESS(f)
 
 
-def command(planet, channel, log):
+def command(planet, channel, log, scene="bake_grade_profiles.tscn"):
+    """The headless Godot run of tools/[scene] (bake_dust.py runs another one)."""
     import zone_terrain
     repo = link_modifiers.repo_root()
     if repo is None:
         raise RuntimeError("DyingStar checkout not found: set it in the plugin settings")
-    if not os.path.exists(os.path.join(repo, "tools", "bake_grade_profiles.tscn")):
-        raise RuntimeError(f"{repo} has no tools/bake_grade_profiles.tscn")
+    if not os.path.exists(os.path.join(repo, "tools", scene)):
+        raise RuntimeError(f"{repo} has no tools/{scene}")
     return [zone_terrain.godot_binary(), "--headless", "--path", repo,
-            "res://tools/bake_grade_profiles.tscn", "--", f"--planet={planet}",
+            f"res://tools/{scene}", "--", f"--planet={planet}",
             f"--tile-channel={channel}", f"--log={log}", "--no-publish"]
 
 
@@ -71,38 +73,12 @@ def prepare(channel=None):
         # the profiles on a channel go with its modifiers.
         mod = _mod_on(channel, planet)
         print(f"  modifiers on {channel}: {planet}.mod {mod or '?'}")
-        if os.path.exists(log):
-            os.remove(log)
-        started = time.time()
-        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-        seen, reached, state = 0, 0.0, {}
-        try:
-            while proc.poll() is None:
-                time.sleep(0.5)
-                seen, reached = _relay(log, seen, reached, state)
-            seen, reached = _relay(log, seen, reached, state)
-        except BaseException:
-            proc.kill()
-            proc.wait()
-            raise
-        err = proc.stderr.read() if proc.stderr else ""
-        if proc.returncode != 0:
-            tail = "\n".join(line for line in err.splitlines()[-15:] if line.strip())
-            raise RuntimeError(f"bake_grade_profiles failed (exit {proc.returncode}); see {log}"
-                               f"\n{tail}")
-        # Exit 0 = a complete bake (lines and crossings) or nothing to bake: an incomplete one
-        # makes the tool fail, and stays local.
-        if "nothing to bake" in _text(log):
+        # A complete bake (lines and crossings) or nothing to bake: an incomplete one makes the
+        # tool fail, and stays local.
+        target = run_bake(cmd, log, planet, out_dir, BAKE_FILE, progress_of, _progress)
+        if target is None:
             print(f"  · {planet}: no profiled line and no chasm crossing — nothing to bake")
             return None
-        baked = os.path.join(link_modifiers.repo_root(), "assets", "qgis", "export",
-                             f"{planet}_chunks", BAKE_FILE)
-        if not os.path.exists(baked) or os.path.getmtime(baked) < started - 1.0:
-            raise RuntimeError(f"the bake did not write {baked}; see {log}")
-        target = os.path.join(out_dir, BAKE_FILE)
-        if not (os.path.exists(target) and os.path.samefile(baked, target)):
-            shutil.copyfile(baked, target)
-            print(f"  → {target}")
         after = _mod_on(channel, planet)
         if mod and after and after != mod:
             print(f"  ! {planet}.mod changed on {channel} during the bake ({mod} → {after}): "
@@ -116,6 +92,46 @@ def prepare(channel=None):
         else:
             print(f"  ✓ {planet}: line profiles baked — no publication target configured")
     return work
+
+
+def run_bake(cmd, log, planet, out_dir, bake_file, progress_of_line, progress):
+    """Run the bake [cmd], its [log] relayed and turned into [progress] by [progress_of_line], and
+    copy what it wrote ([bake_file], in the checkout's export folder) into [out_dir]. The copy's
+    path, or None when the planet had nothing to bake; raises when the bake failed."""
+    if os.path.exists(log):
+        os.remove(log)
+    started = time.time()
+    # A file, not a pipe: nobody reads it before the end, and a full pipe stops the bake (a network
+    # cut is a warning per tile).
+    with tempfile.TemporaryFile("w+", encoding="utf-8", errors="replace") as errors:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=errors)
+        seen, reached, state = 0, 0.0, {}
+        try:
+            while proc.poll() is None:
+                time.sleep(0.5)
+                seen, reached = _relay(log, seen, reached, state, progress_of_line, progress)
+            seen, reached = _relay(log, seen, reached, state, progress_of_line, progress)
+        except BaseException:
+            proc.kill()
+            proc.wait()
+            raise
+        errors.seek(0)
+        err = errors.read()
+    if proc.returncode != 0:
+        tail = "\n".join(line for line in err.splitlines()[-15:] if line.strip())
+        raise RuntimeError(f"the bake of {bake_file} failed (exit {proc.returncode}); see {log}"
+                           f"\n{tail}")
+    if "nothing to bake" in _text(log):
+        return None
+    baked = os.path.join(link_modifiers.repo_root(), "assets", "qgis", "export",
+                         f"{planet}_chunks", bake_file)
+    if not os.path.exists(baked) or os.path.getmtime(baked) < started - 1.0:
+        raise RuntimeError(f"the bake did not write {baked}; see {log}")
+    target = os.path.join(out_dir, bake_file)
+    if not (os.path.exists(target) and os.path.samefile(baked, target)):
+        shutil.copyfile(baked, target)
+        print(f"  → {target}")
+    return target
 
 
 def _mod_on(channel, planet):
@@ -134,10 +150,9 @@ def _text(path):
         return ""
 
 
-def _relay(path, seen, reached, state=None):
+def _relay(path, seen, reached, state, progress_of_line, progress):
     """Print the bake's new log lines; its phases become the task's progress."""
-    state = {} if state is None else state
-    _progress(reached)   # also the cancellation point
+    progress(reached)   # also the cancellation point
     try:
         with open(path, encoding="utf-8") as fh:
             lines = fh.read().splitlines()
@@ -145,8 +160,8 @@ def _relay(path, seen, reached, state=None):
         return seen, reached
     for line in lines[seen:]:
         print("  " + line)
-        reached = max(reached, progress_of(line, state))
-    _progress(reached)
+        reached = max(reached, progress_of_line(line, state))
+    progress(reached)
     return len(lines), reached
 
 

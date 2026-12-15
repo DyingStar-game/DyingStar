@@ -67,6 +67,8 @@ terrainmodifier.pack
 assets/qgis/export/*_chunks/parts/
 # Baked by tools/bake_grade_profiles.gd, published as body <planet>.lines (publish_tiles.py file mode).
 grade_profiles.pack
+# Baked by tools/bake_dust_sea_map.gd, published as body <planet>.dust (file mode).
+dust_sea_map.bin
 # publish_remote.py bookkeeping beside the exports
 publish.log
 .published.json
