@@ -1,7 +1,7 @@
 extends GutTest
 ## DustSeaMap's disk cache: a map built once for a planet's look is read back the next time, bit for bit,
 ## without building it again; another look builds again and drops the old file; a planet's file never
-## takes another planet's along (tarsis_3 / tarsis_30).
+## takes another planet's along (tarsis_3 / tarsis_30). A map freed mid-build does not hold the main thread.
 
 const KEY := "gut_planet_3_0123456789abcdef"
 const OTHER_PLANET := "gut_planet_30_0123456789abcdef"
@@ -63,3 +63,24 @@ func test_no_key_no_file() -> void:
 	_build("", calls)
 	assert_eq(DustSeaMap.cache_key(null), "")
 	assert_false(DirAccess.get_files_at(DustSeaMap.CACHE_DIR).has(DustSeaMap.cache_path("").get_file()))
+
+
+## The menu's planet freed as the player enters the universe, its map still building: waited for to its end, the
+## game stayed frozen on the loading splash for minutes (2026-12-15).
+func test_a_map_freed_mid_build_does_not_wait_for_the_whole_map() -> void:
+	var calls := [0]
+	var colour := func(d: Vector3) -> Color:
+		calls[0] += 1
+		OS.delay_usec(1000)  # 32 768 of them: over 30 s for the whole map
+		return Color(absf(d.x), absf(d.y), absf(d.z))
+	var map := DustSeaMap.new()
+	map.update(colour, KEY)
+	var deadline := Time.get_ticks_msec() + 10000
+	while calls[0] < 10 and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(1)
+	assert_gt(calls[0], 9, "the worker is building")
+	var started := Time.get_ticks_msec()
+	map = null
+	assert_lt(Time.get_ticks_msec() - started, 2000, "freed at once")
+	assert_lt(calls[0], DustSeaMap.WIDTH * DustSeaMap.HEIGHT / 2, "the build was cut short")
+	assert_false(FileAccess.file_exists(DustSeaMap.cache_path(KEY)), "and no unfinished map is kept")
