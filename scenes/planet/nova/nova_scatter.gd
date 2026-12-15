@@ -615,6 +615,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
 				"site": int(of.call("site")),
+				# Kept to a massif or one of its zones: the only layers laid on the massif's rock (lay_chunk).
+				"on_massif": NovaSites.id_of(int(of.call("site"))).begins_with("massif"),
 				# Kept to a landform in the body's own file (the ground outside any zone): the landform's layer
 				# on the whole body, whatever biome it crosses — set once, not in every biome.
 				"body_wide": int(of.call("site")) != 0 and not NovaSites.is_exclusion(int(of.call("site")))
@@ -928,6 +930,10 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 				# On a massif's slopes and crests the rock is its fine mesh, high over this ground: the object goes onto it.
 				var lift := NovaSites.lift_at(sites, up, here)
 				if lift.x > 0.0:
+					# Only a layer kept to the massif climbs onto it: a biome's own rocks ("!canyon" keeps the massif
+					# too) would stand on its slopes in the plain's colour, and under its rock they are never seen.
+					if not bool(d.get("on_massif", false)):
+						continue
 					var ln := Vector3(lift.y, lift.z, lift.w)
 					if ln.dot(up) < d.cos_slope:
 						continue
