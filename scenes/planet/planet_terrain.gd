@@ -1035,6 +1035,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# v69 → v70: no coarse-LOD shave on grids coarser than
 		# GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M (the far shells): their ground no
 		# longer flattens tens of km around every line.
+		# v70 → v71: a chunk too coarse to carve the cracks carries their depth factor in CUSTOM0.w (crack_paint).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1043,7 +1044,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v70%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v71%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -6374,6 +6375,9 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 		_nova_read_rock_descs(data, body)
 		return
 	body.build_material(data.terrain_material)
+	# The crack network painted on the far ground (the chunks too coarse to carve it): on Nova's own material, the
+	# body's terrain material being one file every body shares.
+	data.apply_crack_paint(body.material)
 	tk = _pl_mark("nova_material", tk)
 	data.nova = body
 	_nova_read_descs(data)
@@ -7038,6 +7042,12 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		_morphing[key] = edges[1]
 	# Star direction for the shader's celestial-layer star lighting (see _star_dir_world).
 	mi.set_instance_shader_parameter("star_dir_world", _star_dir_world)
+	# The chunk's vertex pitch (m), as PlanetChunk gates its features on it: where the crack network is too narrow
+	# for this chunk to carve it, the ground shader paints it instead (terrain_biome.gdshaderinc, crack_paint).
+	var pitch_nside := int(info.get("nside", 0))
+	if pitch_nside > 0:
+		mi.set_instance_shader_parameter("chunk_pitch_m", HEALPix.pixel_side_length(pitch_nside, planet_data.radius)
+				/ float(maxi(planet_data.get_resolution_for_lod(lod, pitch_nside), 1)))
 	# Born on the celestial layer when this planet is currently a distant body (star-lit), else local.
 	mi.layers = GlobalsDefs.RENDER_MASK_CELESTIAL if _chunks_on_celestial else GlobalsDefs.RENDER_MASK_LOCAL
 	if _chunks_on_celestial:

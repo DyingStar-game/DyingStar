@@ -182,6 +182,8 @@ varying flat float detail_layer;
 varying float detail_scale;
 varying float cam_dist;  // camera -> fragment distance (m), for the far-distance radial normal blend
 varying vec3 planet_radial_world;  // true smooth sphere normal (world space): terminator + star NdotL
+varying float crack_w;  // CUSTOM0.w on a chunk that paints the crack network: the depth it keeps there (PlanetChunk)
+varying vec3 body_pos;  // the surface point in the body's frame (chunk_center_local + surface): the painted cracks' lookup
 varying vec4 rock;  // CUSTOM1: rocky terrain intensity × envelope, small-block size (m), level + 8 × type, altitude (m)
 varying vec4 nova_w;  // CUSTOM3: Nova weight of each palette slot
 // The chunk's palette of variant ids (0 = empty slot), one for the whole chunk (PlanetTerrain sets it from
@@ -196,6 +198,208 @@ varying vec3 nova_fine_pos;
 #include "res://scenes/planet/rock_blocks.gdshaderinc"
 // Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
 #include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
+
+
+// ── The crack network painted where it is not carved (2026-12-06) ──
+// The corundum crack network (PlanetData.crack_*, CrackCarve) is carved only into chunks whose vertex pitch is under
+// half its width (ArideDesertCorundumPlateauTerrain.crack_edge_distance_m): past that ring the network stopped dead,
+// a frontier that moved with the camera. On those coarser chunks the shader reads the SAME network (the same integer
+// hash, value noise, meander, Voronoi and rim noise, ported from crack_noise.gd / mountain_noise.gd) and paints it:
+// the crack's shaded chasm as a dark line, with the coverage of a pixel. crack_paint 0 = off. Where it runs comes
+// from the chunk (CUSTOM0.w, PlanetChunk): how much of the network's depth the ground keeps there (0 off the corundum,
+// under the mountains, along the canyons' walls).
+instance uniform float chunk_pitch_m : instance_index(15);
+group_uniforms crack_paint;
+uniform float crack_paint : hint_range(0.0, 1.0, 0.05) = 0.0;
+uniform float crack_body_radius = 6356000.0;
+uniform float crack_spacing_m = 4000.0;
+uniform float crack_width_m = 250.0;
+uniform float crack_depth_m = 180.0;
+uniform int crack_seed = 0;
+uniform float crack_meander_amp_m = 0.0;
+uniform float crack_meander_wavelength_m = 1500.0;
+uniform float crack_rim_amp_m = 0.0;
+uniform float crack_rim_wavelength_m = 400.0;
+uniform float crack_finest_m = 0.0;
+// How dark the chasm reads from above (its floor in the walls' shade) and its colour's share of the ground's.
+uniform float crack_paint_shade : hint_range(0.0, 1.0, 0.01) = 0.28;
+group_uniforms;
+
+
+// MountainNoise.hash_i: the 32-bit products and xors are uint arithmetic, as GDScript masks them.
+uint crack_hash(ivec3 i, int seed) {
+	uint h = (uint(i.x) * 0x8DA6B343u) ^ (uint(i.y) * 0xD8163841u) ^ (uint(i.z) * 0xCB1AB31Fu)
+			^ (uint(seed) * 0x9E3779B1u) ^ 0x27D4EB2Fu;
+	h ^= h >> 16u;
+	h *= 0x7FEB352Du;
+	h ^= h >> 15u;
+	h *= 0x846CA68Bu;
+	h ^= h >> 16u;
+	return h;
+}
+
+
+float crack_cellv(ivec3 i, int seed) {
+	return float(crack_hash(i, seed) >> 8u) / 16777216.0;
+}
+
+
+// MountainNoise.snoise: quintic value noise, -1..1.
+float crack_snoise(vec3 p, int seed) {
+	vec3 fl = floor(p);
+	ivec3 i = ivec3(fl);
+	vec3 t = p - fl;
+	vec3 w = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+	float x00 = mix(crack_cellv(i, seed), crack_cellv(i + ivec3(1, 0, 0), seed), w.x);
+	float x10 = mix(crack_cellv(i + ivec3(0, 1, 0), seed), crack_cellv(i + ivec3(1, 1, 0), seed), w.x);
+	float x01 = mix(crack_cellv(i + ivec3(0, 0, 1), seed), crack_cellv(i + ivec3(1, 0, 1), seed), w.x);
+	float x11 = mix(crack_cellv(i + ivec3(0, 1, 1), seed), crack_cellv(i + ivec3(1, 1, 1), seed), w.x);
+	return mix(mix(x00, x10, w.y), mix(x01, x11, w.y), w.z) * 2.0 - 1.0;
+}
+
+
+vec3 crack_jitter(ivec3 i) {
+	int s = crack_seed * 16 + 1;
+	return vec3(crack_cellv(i, s), crack_cellv(i, s + 1), crack_cellv(i, s + 2));
+}
+
+
+// ArideDesertCorundumPlateauTerrain._edge_distance: metres from [param dir] to the nearest rim, for a pitch [param eff].
+float crack_edge_m(vec3 dir, float eff, out vec3 edge_n) {
+	edge_n = vec3(0.0);
+	float radius = crack_body_radius;
+	vec3 q = dir * radius;
+	if (crack_meander_amp_m > 0.0) {
+		vec3 wv = vec3(0.0);
+		float lam = crack_meander_wavelength_m;
+		float w = 1.0;
+		float norm = 0.0;
+		for (int o = 0; o < 2; o++) {
+			norm += w;
+			if (lam >= 2.0 * eff) {
+				vec3 s = dir * (radius / lam);
+				int k = crack_seed * 16 + 5 + o * 3;
+				wv += w * vec3(crack_snoise(s, k), crack_snoise(s, k + 1), crack_snoise(s, k + 2));
+			}
+			lam *= 0.5;
+			w *= 0.5;
+		}
+		q += wv * (crack_meander_amp_m / norm);
+	}
+	vec3 x = q / crack_spacing_m;
+	vec3 n = floor(x);
+	vec3 f = x - n;
+	ivec3 ib = ivec3(n);
+	vec3 mr = vec3(0.0);
+	ivec3 mg = ivec3(0);
+	float md = 1.0e9;
+	for (int k = -1; k <= 1; k++) {
+		for (int j = -1; j <= 1; j++) {
+			for (int i = -1; i <= 1; i++) {
+				ivec3 g = ivec3(i, j, k);
+				vec3 r = vec3(g) + crack_jitter(ib + g) - f;
+				float d = dot(r, r);
+				if (d < md) {
+					md = d;
+					mr = r;
+					mg = g;
+				}
+			}
+		}
+	}
+	float edge = 1.0e9;
+	for (int k = -1; k <= 1; k++) {
+		for (int j = -1; j <= 1; j++) {
+			for (int i = -1; i <= 1; i++) {
+				ivec3 g = mg + ivec3(i, j, k);
+				vec3 r = vec3(g) + crack_jitter(ib + g) - f;
+				vec3 diff = r - mr;
+				if (dot(diff, diff) > 1.0e-5) {
+					vec3 nd = normalize(diff);
+					float e = dot(0.5 * (mr + r), nd);
+					if (e < edge) {
+						edge = e;
+						edge_n = nd;
+					}
+				}
+			}
+		}
+	}
+	float d_m = edge * crack_spacing_m;
+	if (crack_rim_amp_m > 0.0) {
+		float total = 0.0;
+		float lam = crack_rim_wavelength_m;
+		float w = 1.0;
+		float norm = 0.0;
+		for (int o = 0; o < 3; o++) {
+			norm += w;
+			if (lam >= 2.0 * eff) {
+				total += w * crack_snoise(dir * (radius / lam), crack_seed * 16 + 11 + o);
+			}
+			lam *= 0.5;
+			w *= 0.5;
+		}
+		d_m -= crack_rim_amp_m * total / norm;
+	}
+	return d_m;
+}
+
+
+// The painted crack's light. The section is the carved one (ArideDesertCorundumPlateauTerrain.crack_offset_from_edge):
+// vertical walls crack_depth_m high, a flat floor crack_width_m wide. Across the crack, u runs from the near cell's rim
+// (-w/2) to the far one's (+w/2) along the edge normal n. With the star at height e over the ground and its
+// horizontal share l along n, the wall on the star's side shades the floor over depth * |l| / e; the wall facing the
+// star is lit at |l|, the other dark; a wall shows to the eye over depth * |v_n| / v_up, the one facing the eye. Each
+// part is lit here from the real star direction, so the cracks turn with the day like the carved ones.
+// Returns the albedo factor over the crack (1 = the ground as it is) and its coverage of the pixel in .y.
+vec2 crack_paint_light(vec3 bp, float pixel_m, vec3 up_w, vec3 sun_w, vec3 eye_w, mat3 body_to_world, float slope) {
+	if (crack_paint <= 0.0 || chunk_pitch_m < crack_width_m * 0.5) {
+		return vec2(1.0, 0.0);  // off, or this chunk carves the network itself
+	}
+	vec3 dir = normalize(bp);
+	// Where the network runs, by the carve's own rule, read at the chunk's vertices (CUSTOM0.w): the zone, the
+	// POIs, the massifs, the canyons' walls.
+	float mask = clamp(crack_w, 0.0, 1.0);
+	if (mask <= 0.01) {
+		return vec2(1.0, 0.0);
+	}
+	vec3 n_body;
+	float d = crack_edge_m(dir, max(chunk_pitch_m, crack_finest_m), n_body);
+	float half_w = crack_width_m * 0.5;
+	float soft = max(pixel_m, 1.0);
+	float cover = (1.0 - smoothstep(half_w - soft * 0.5, half_w + soft * 0.5, d)) * clamp(mask * 2.0, 0.0, 1.0);
+	if (cover <= 0.0) {
+		return vec2(1.0, 0.0);
+	}
+	// The edge normal, horizontal, in world space.
+	vec3 n = body_to_world * n_body;
+	n = normalize(n - up_w * dot(n, up_w));
+	float u = -d;  // this pixel is on the near cell's side
+	float e = max(dot(sun_w, up_w), 0.0);
+	float l = dot(sun_w, n);
+	float ve = max(dot(eye_w, up_w), 0.05);
+	float vn = dot(eye_w, n);
+	float depth = crack_depth_m;
+	// The floor's shadow: cast by the wall on the star's side, reaching depth |l| / e across.
+	float shadow_m = depth * abs(l) / max(e, 0.02);
+	float lit_from = l > 0.0 ? half_w - shadow_m : -half_w + shadow_m;  // floor lit on the far side of the shadow
+	float floor_lit = l > 0.0 ? 1.0 - smoothstep(lit_from - soft * 0.5, lit_from + soft * 0.5, u)
+			: smoothstep(lit_from - soft * 0.5, lit_from + soft * 0.5, u);
+	floor_lit *= step(0.0, half_w * 2.0 - shadow_m);
+	// The walls the eye sees: the one facing it, over depth |v_n| / v_up from its rim.
+	float wall_m = min(depth * abs(vn) / ve, crack_width_m);
+	float wall_rim = vn > 0.0 ? -half_w : half_w;  // the wall facing +n sits at -w/2
+	float on_wall = 1.0 - smoothstep(wall_m - soft * 0.5, wall_m + soft * 0.5, abs(u - wall_rim));
+	// That wall faces +n (at -w/2) or -n (at +w/2): lit by the star's share toward its face.
+	float wall_face = vn > 0.0 ? l : -l;
+	float wall_light = clamp(wall_face, 0.0, 1.0) / max(e + 0.15, 0.2);
+	// In the shade: the sky's light only, bluer and weak.
+	float shade = crack_paint_shade;
+	float floor_k = mix(shade, 1.0, floor_lit) * 0.85;  // the floor's rubble a little darker than the rim
+	float k = mix(floor_k, mix(shade, 1.25, clamp(wall_light, 0.0, 1.0)), on_wall);
+	// Far, where the crack is a pixel or less, its parts average: the factor is taken whole, its coverage shrinks.
+	return vec2(k, clamp(cover, 0.0, 1.0) * crack_paint);
+}
 
 // Snap a tiling scale to the seamless 1/WRAP grid (minimum one repeat/WRAP).
 float snap_scale(float raw) {
@@ -637,6 +841,8 @@ void vertex() {
 	// precise) rotated by the model's linear part (the planet's world rotation; w=0 drops the ~3e10
 	// translation, so no float32 blow-up). Smooth sphere normal for the far terminator + star lighting.
 	planet_radial_world = far_light_radial(MODEL_MATRIX, VERTEX + CUSTOM0.xyz);
+	body_pos = chunk_center_local + VERTEX + CUSTOM0.xyz;
+	crack_w = CUSTOM0.w;
 	detail_layer = UV2.x;    // integer layer index (0 = blank)
 	detail_scale = UV2.y;    // per-biome tiling scale (world-space)
 	nova_w     = CUSTOM3;
@@ -1112,6 +1318,16 @@ void fragment() {
 	float cy_rough = 0.0;
 	ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
 			canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, cy_rough);
+	// The crack network painted where this chunk is too coarse to carve it, lit by the star (crack_paint_light).
+	if (crack_paint > 0.0) {
+		float pixel_m = length(fwidth(body_pos));
+		vec3 eye_w = normalize((INV_VIEW_MATRIX * vec4(-VERTEX, 0.0)).xyz);
+		vec2 ck = crack_paint_light(body_pos, pixel_m, planet_radial_world, star_dir_world, eye_w,
+				mat3(MODEL_MATRIX), dot(normalize(world_normal), planet_radial_world));
+		// The shade is the sky's: a little bluer than the ground's own colour.
+		vec3 tint = mix(vec3(0.82, 0.88, 1.0), vec3(1.0), clamp(ck.x, 0.0, 1.0));
+		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y);
+	}
 
 	// Increase roughness on steep cliff faces for a more matte rock look.
 	ROUGHNESS = mix(mix(roughness, st_rough, st_sum), min(roughness + 0.1, 1.0), cliff_factor);
