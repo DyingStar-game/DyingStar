@@ -44,6 +44,15 @@ static var _resolved_for: String = ""
 static var _mutex: Mutex = Mutex.new()
 
 
+## _mutex, created on first use: this script is not @tool, so where its static initializers
+## never run (the editor, an editor plugin opening a Nova body) _mutex is null, and every
+## resolve died on .lock() (CI, 2026-12-15) — RemoteTileSource._net_lock has the same guard.
+static func _lock() -> Mutex:
+	if _mutex == null:
+		_mutex = Mutex.new()
+	return _mutex
+
+
 ## Nom du canal, par la cascade habituelle du streaming :
 ## --tile-channel=, puis DS_TILE_CHANNEL, puis [stream] channel du .ini, puis
 ## l'estampille de build, puis DEFAULT_CHANNEL.
@@ -110,10 +119,10 @@ static func url(base_url: String, channel: String) -> String:
 static func resolve(base_url: String, fetch: Callable) -> Dictionary:
 	var channel := configured_name()
 	var key := "%s|%s" % [base_url.rstrip("/"), channel]
-	_mutex.lock()
+	_lock().lock()
 	if _resolved_for == key:
 		var known := _resolved
-		_mutex.unlock()
+		_lock().unlock()
 		return known
 	var res: Array = fetch.call(url(base_url, channel))
 	var planets := {}
@@ -124,16 +133,16 @@ static func resolve(base_url: String, fetch: Callable) -> Dictionary:
 			planets = got
 	_resolved = planets
 	_resolved_for = key
-	_mutex.unlock()
+	_lock().unlock()
 	return planets
 
 
 ## Bloc d'un corps dans le canal résolu, ou {} s'il n'y figure pas.
 ## {} est normal : un corps peut n'avoir jamais été promu jusqu'à ce cran.
 static func entry_for(planet: String) -> Dictionary:
-	_mutex.lock()
+	_lock().lock()
 	var e: Variant = _resolved.get(planet, {})
-	_mutex.unlock()
+	_lock().unlock()
 	return e if typeof(e) == TYPE_DICTIONARY else {}
 
 
@@ -144,9 +153,9 @@ static func entry_for(planet: String) -> Dictionary:
 ## sur des canaux DIFFÉRENTS. Cette ligne, dans les deux journaux, le montre sans qu'il
 ## faille comparer dix-neuf versions à la main ni ajouter un message réseau.
 static func fingerprint() -> String:
-	_mutex.lock()
+	_lock().lock()
 	var names: Array = _resolved.keys()
-	_mutex.unlock()
+	_lock().unlock()
 	names.sort()
 	var acc := ""
 	for n: String in names:
@@ -158,7 +167,7 @@ static func fingerprint() -> String:
 ## Oublie le manifeste résolu. Pour les tests, et pour un changement de service en cours
 ## d'exécution.
 static func reset() -> void:
-	_mutex.lock()
+	_lock().lock()
 	_resolved = {}
 	_resolved_for = ""
-	_mutex.unlock()
+	_lock().unlock()
