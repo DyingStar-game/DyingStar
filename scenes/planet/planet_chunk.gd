@@ -280,6 +280,9 @@ const NOVA_MIN_REACH_PITCHES := 2.5
 ## second: two zones drawn side by side in QGIS rarely share their outline to the metre, and the sliver of
 ## bare ground left between them drew a grey line along every frontier.
 const NOVA_SLIVER_SHARES := [0.12, 0.45]
+## nova_lookup's grid: columns (and rows) per square root of the tile's outlined zones, and at most.
+const NOVA_LOOKUP_CELLS_PER_ROOT := 2.0
+const NOVA_LOOKUP_MAX_SIDE := 64
 
 
 ## Nova: the share of each variant around grid vertices, {vertex index: {variant id: share}},
@@ -386,6 +389,144 @@ static func nova_variant_in(entries: Array, dir: Vector3) -> int:
 	return 1
 
 
+## A tile's [param entries] (nova_entries) made ready for the many samples of a frontier (_nova_shares): the
+## entries with an outline sorted into a grid over their boxes, so a sample tries only those whose box reaches its
+## cell — at the coarse levels a tile holds hundreds of zones, and the samples of one hp_n2 chunk went through
+## 16 million entries for 450 000 outline tests (2026-12-14). [outlined entries, has a whole-tile zone, its
+## variant, lon min, lat min, cell width, cell height (deg), columns, rows, cells (Array of entry indices, in the
+## entries' order), lon max, lat max] (the last two only with outlined entries). nova_variant_at answers as
+## nova_variant_in on the entries, bit for bit.
+static func nova_lookup(entries: Array) -> Array:
+	var outlined: Array = []
+	var whole := false
+	var whole_id := 1
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for e: Array in entries:
+		if (e[1] as Array).is_empty():
+			whole = true
+			whole_id = e[0]
+			break  # nova_entries puts nothing after it
+		outlined.append(e)
+		lo = Vector2(minf(lo.x, e[2]), minf(lo.y, e[4]))
+		hi = Vector2(maxf(hi.x, e[3]), maxf(hi.y, e[5]))
+	if outlined.is_empty():
+		return [outlined, whole, whole_id, 0.0, 0.0, 1.0, 1.0, 0, 0, []]
+	var cols := clampi(ceili(sqrt(float(outlined.size())) * NOVA_LOOKUP_CELLS_PER_ROOT), 1, NOVA_LOOKUP_MAX_SIDE)
+	var rows := cols
+	var cw := maxf((hi.x - lo.x) / cols, 1e-9)
+	var ch := maxf((hi.y - lo.y) / rows, 1e-9)
+	var cells: Array = []
+	cells.resize(cols * rows)
+	for i in cells.size():
+		cells[i] = []
+	for k in outlined.size():
+		var e: Array = outlined[k]
+		var c0 := clampi(floori((float(e[2]) - lo.x) / cw), 0, cols - 1)
+		var c1 := clampi(floori((float(e[3]) - lo.x) / cw), 0, cols - 1)
+		var r0 := clampi(floori((float(e[4]) - lo.y) / ch), 0, rows - 1)
+		var r1 := clampi(floori((float(e[5]) - lo.y) / ch), 0, rows - 1)
+		for r in range(r0, r1 + 1):
+			for c in range(c0, c1 + 1):
+				(cells[r * cols + c] as Array).append(k)
+	return [outlined, whole, whole_id, lo.x, lo.y, cw, ch, cols, rows, cells, hi.x, hi.y]
+
+
+## The variant at [param dir] in a tile's [param lookup] (nova_lookup): nova_variant_in's answer.
+static func nova_variant_at(lookup: Array, dir: Vector3) -> int:
+	var outlined: Array = lookup[0]
+	if not outlined.is_empty():
+		var lonlat := BiomeQuery._dir_to_lonlat(dir)
+		# Outside every box no outline holds the point: only the whole-tile zone, if any, can.
+		if lonlat.x >= lookup[3] and lonlat.x <= lookup[10] and lonlat.y >= lookup[4] and lonlat.y <= lookup[11]:
+			var cols: int = lookup[7]
+			var c := mini(floori((lonlat.x - float(lookup[3])) / float(lookup[5])), cols - 1)
+			var r := mini(floori((lonlat.y - float(lookup[4])) / float(lookup[6])), int(lookup[8]) - 1)
+			for k: int in lookup[9][r * cols + c]:
+				var e: Array = outlined[k]
+				if lonlat.x < e[2] or lonlat.x > e[3] or lonlat.y < e[4] or lonlat.y > e[5]:
+					continue
+				if _outline_holds(e[6], lonlat.x, lonlat.y):
+					return e[0]
+	return lookup[2] if lookup[1] else 1
+
+
+## A chunk's populate [param zones] made ready for its vertices (the vertex loop's first zone holding each one):
+## the zones with an outline sorted into a grid over their boxes, so a vertex tests only those whose box reaches its
+## cell. A far shell's tile holds hundreds of zones, and each vertex of hp_n1 went through them in order: 21 s of its
+## 30 s of vertices (2026-12-14). [zone indices with an outline (before the first whole-coverage zone), their boxes
+## (PackedFloat64Array, lon min, lon max, lat min, lat max each, padded by CLIP_EDGE_TOL_DEG), the first
+## whole-coverage zone's index (-1: none), lon min, lat min, cell width, cell height (deg), columns, rows, cells
+## (Array of Arrays, positions in the first array, ascending), lon max, lat max]. first_populate_zone_at
+## answers as the loop over _dir_in_populate_zone, bit for bit.
+static func populate_zone_lookup(zones: Array) -> Array:
+	var outlined := PackedInt32Array()
+	var boxes := PackedFloat64Array()
+	var full := -1
+	var lo := Vector2(INF, INF)
+	var hi := Vector2(-INF, -INF)
+	for zi in zones.size():
+		var z: Dictionary = zones[zi]
+		var coverage: String = z.get("coverage", "")
+		if coverage == "full":
+			full = zi
+			break  # a zone after it never answers first
+		if coverage == "point":
+			continue
+		var outline: Array = z.get("vertices", [])
+		if outline.size() < 3:
+			continue
+		var b := [INF, -INF, INF, -INF]
+		for v in outline:
+			b[0] = minf(b[0], v[0])
+			b[1] = maxf(b[1], v[0])
+			b[2] = minf(b[2], v[1])
+			b[3] = maxf(b[3], v[1])
+		outlined.append(zi)
+		boxes.append_array(PackedFloat64Array([b[0] - CLIP_EDGE_TOL_DEG, b[1] + CLIP_EDGE_TOL_DEG,
+				b[2] - CLIP_EDGE_TOL_DEG, b[3] + CLIP_EDGE_TOL_DEG]))
+		lo = Vector2(minf(lo.x, b[0] - CLIP_EDGE_TOL_DEG), minf(lo.y, b[2] - CLIP_EDGE_TOL_DEG))
+		hi = Vector2(maxf(hi.x, b[1] + CLIP_EDGE_TOL_DEG), maxf(hi.y, b[3] + CLIP_EDGE_TOL_DEG))
+	if outlined.is_empty():
+		return [outlined, boxes, full, 0.0, 0.0, 1.0, 1.0, 0, 0, [], 0.0, 0.0]
+	var cols := clampi(ceili(sqrt(float(outlined.size())) * NOVA_LOOKUP_CELLS_PER_ROOT), 1, NOVA_LOOKUP_MAX_SIDE)
+	var rows := cols
+	var cw := maxf((hi.x - lo.x) / cols, 1e-9)
+	var ch := maxf((hi.y - lo.y) / rows, 1e-9)
+	var cells: Array = []
+	cells.resize(cols * rows)
+	for i in cells.size():
+		cells[i] = []
+	for k in outlined.size():
+		var c0 := clampi(floori((boxes[4 * k] - lo.x) / cw), 0, cols - 1)
+		var c1 := clampi(floori((boxes[4 * k + 1] - lo.x) / cw), 0, cols - 1)
+		var r0 := clampi(floori((boxes[4 * k + 2] - lo.y) / ch), 0, rows - 1)
+		var r1 := clampi(floori((boxes[4 * k + 3] - lo.y) / ch), 0, rows - 1)
+		for r in range(r0, r1 + 1):
+			for c in range(c0, c1 + 1):
+				(cells[r * cols + c] as Array).append(k)
+	return [outlined, boxes, full, lo.x, lo.y, cw, ch, cols, rows, cells, hi.x, hi.y]
+
+
+## The index in its zones of the first populate zone holding [param dir] (-1: none), from their [param lookup]
+## (populate_zone_lookup): the first _dir_in_populate_zone answers true for.
+static func first_populate_zone_at(lookup: Array, zones: Array, dir: Vector3) -> int:
+	var outlined: PackedInt32Array = lookup[0]
+	if not outlined.is_empty():
+		var at := BiomeQuery._dir_to_lonlat(dir)
+		if at.x >= lookup[3] and at.x <= lookup[10] and at.y >= lookup[4] and at.y <= lookup[11]:
+			var boxes: PackedFloat64Array = lookup[1]
+			var cols: int = lookup[7]
+			var c := mini(floori((at.x - float(lookup[3])) / float(lookup[5])), cols - 1)
+			var r := mini(floori((at.y - float(lookup[4])) / float(lookup[6])), int(lookup[8]) - 1)
+			for k: int in (lookup[9][r * cols + c] as Array):
+				if at.x < boxes[4 * k] or at.x > boxes[4 * k + 1] or at.y < boxes[4 * k + 2] or at.y > boxes[4 * k + 3]:
+					continue
+				if _dir_in_populate_zone(dir, zones[outlined[k]]):
+					return outlined[k]
+	return lookup[2]
+
+
 ## The variant a tile is wholly made of, 0 when it holds a frontier: 1 (the ground outside zones) for a
 ## tile without zones, the first zone's when that zone covers the whole tile (the first zone holding a
 ## point is the point's variant).
@@ -448,8 +589,8 @@ static func _nova_shares(data: PlanetData, d: Vector3, own: int, reach: float, l
 			var s := (d + (t1 * cos(a) + t2 * sin(a)) * r).normalized()
 			var tile := HEALPix.vec2pix_nest(level, s)
 			if not cache.has(tile):
-				cache[tile] = nova_entries(data.nova, nova_zones_of(data, level, tile))
-			var id := nova_variant_in(cache[tile], s)
+				cache[tile] = nova_lookup(nova_entries(data.nova, nova_zones_of(data, level, tile)))
+			var id := nova_variant_at(cache[tile], s)
 			shares[id] = float(shares.get(id, 0.0)) + 1.0
 			total += 1.0
 		if ri == 0 and shares.size() == 1:
@@ -1109,6 +1250,8 @@ static func generate_mesh_healpix(
 		_gd_reason = "partial"  # the C# left vertices to the GDScript loop
 	if hp_mode and _gd_reason != "":
 		prof["gd_reason"] = _gd_reason
+	# The vertex loop's zones by cell (populate_zone_lookup), built at its first vertex.
+	var _pz_lookup: Array = []
 	for yi in res + 1:
 		for xi in res + 1:
 			var idx := yi * (res + 1) + xi
@@ -1130,14 +1273,13 @@ static func generate_mesh_healpix(
 			var zone_color_hex: String = ""
 			var first_zone: Dictionary = {}
 			# The first zone holding the vertex (_query_zones_at_direction's first answer), the others untested.
-			var _first_zi := -1
-			for _zi in _pz_zones.size():
-				if _dir_in_populate_zone(dir, _pz_zones[_zi]):
-					_first_zi = _zi
-					first_zone = _pz_zones[_zi]
-					bd = _pz_bds[_zi]
-					zone_color_hex = first_zone.get("color_hex", "")
-					break
+			if _pz_lookup.is_empty():
+				_pz_lookup = populate_zone_lookup(_pz_zones)
+			var _first_zi := first_populate_zone_at(_pz_lookup, _pz_zones, dir)
+			if _first_zi >= 0:
+				first_zone = _pz_zones[_first_zi]
+				bd = _pz_bds[_first_zi]
+				zone_color_hex = first_zone.get("color_hex", "")
 			if not nova_vid.is_empty():
 				nova_vid[idx] = _pz_nova[_first_zi] if _first_zi >= 0 else _nova_bare
 			# The corundum default yields to a zone that names a known biome —

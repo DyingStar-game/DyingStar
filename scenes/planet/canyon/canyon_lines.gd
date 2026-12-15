@@ -451,20 +451,57 @@ static func merge_profiles(a: Dictionary, b: Dictionary) -> Dictionary:
 
 ## How each end of [param line] ends, [head, mouth]: 0 a piece's end inside the line, 1 a free end (the line's true end
 ## and no other line of [param lines] has a vertex there), 2 a junction (its true end on another line's vertex).
-static func ends_mode(line: Dictionary, lines: Array) -> Array:
+## [param index]: vertex_index(lines), built here when not given (a caller asking for many lines builds it once).
+static func ends_mode(line: Dictionary, lines: Array, index: Dictionary = {}) -> Array:
 	var pts: PackedVector2Array = line["points"]
 	var al: PackedFloat64Array = line["along"]
 	var head := 1 if al[0] <= ALONG_TOL_M else 0
 	var mouth := 1 if al[al.size() - 1] >= float(line["length"]) - ALONG_TOL_M else 0
-	for other: Dictionary in lines:
-		if int(other["id"]) == int(line["id"]):
-			continue
-		for q: Vector2 in (other["points"] as PackedVector2Array):
-			if head == 1 and _same(q, pts[0]):
-				head = 2
-			if mouth == 1 and _same(q, pts[pts.size() - 1]):
-				mouth = 2
+	if head == 0 and mouth == 0:
+		return [head, mouth]
+	if index.is_empty():
+		index = vertex_index(lines)
+	var id := int(line["id"])
+	if head == 1 and _vertex_of_other(index, pts[0], id):
+		head = 2
+	if mouth == 1 and _vertex_of_other(index, pts[pts.size() - 1], id):
+		mouth = 2
 	return [head, mouth]
+
+
+## Every vertex of [param lines] by cell of SAME_VERTEX_DEG: {cell key: [id, point, id, point…]}. Two vertices that
+## _same() matches lie in the same cell or in adjacent ones, so free_ends / ends_mode read 9 cells instead of every
+## vertex of every line: a pack tile n1 (~600 lines, ~1 400 cliffs) took 7 s per set to build, the far shell
+## of the intro 26 s (2026-12-14).
+static func vertex_index(lines: Array) -> Dictionary:
+	var index: Dictionary = {}
+	for line: Dictionary in lines:
+		var id := int(line["id"])
+		for q: Vector2 in (line["points"] as PackedVector2Array):
+			var key := _vertex_cell(floori(q.x / SAME_VERTEX_DEG), floori(q.y / SAME_VERTEX_DEG))
+			var cell: Array = index.get(key, [])
+			if cell.is_empty():
+				index[key] = cell
+			cell.append(id)
+			cell.append(q)
+	return index
+
+
+static func _vertex_cell(cx: int, cy: int) -> int:
+	return cx * 4294967296 + cy
+
+
+## Does a line other than [param id] have a vertex _same() as [param p] in [param index] (vertex_index)?
+static func _vertex_of_other(index: Dictionary, p: Vector2, id: int) -> bool:
+	var cx := floori(p.x / SAME_VERTEX_DEG)
+	var cy := floori(p.y / SAME_VERTEX_DEG)
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var cell: Array = index.get(_vertex_cell(cx + dx, cy + dy), [])
+			for k in range(0, cell.size(), 2):
+				if int(cell[k]) != id and _same(cell[k + 1], p):
+					return true
+	return false
 
 
 static func _meets(piece: Dictionary, box: PackedFloat64Array, m_per_deg: float) -> bool:
@@ -479,19 +516,21 @@ static func _meets(piece: Dictionary, box: PackedFloat64Array, m_per_deg: float)
 ## Which ends of [param line] are free, [head, mouth]: the line's true end (abscissa 0 or its length) and no other
 ## line of [param lines] has a vertex there. A chained reach continues the line, a tributary meets its trunk at a
 ## shared vertex (the exporter cuts the trees at their junctions): those ends are not tapered.
-static func free_ends(line: Dictionary, lines: Array) -> Array:
+## [param index]: vertex_index(lines), built here when not given (a caller asking for many lines builds it once).
+static func free_ends(line: Dictionary, lines: Array, index: Dictionary = {}) -> Array:
 	var pts: PackedVector2Array = line["points"]
 	var al: PackedFloat64Array = line["along"]
 	var head := al[0] <= ALONG_TOL_M
 	var mouth := al[al.size() - 1] >= float(line["length"]) - ALONG_TOL_M
-	for other: Dictionary in lines:
-		if int(other["id"]) == int(line["id"]):
-			continue
-		for q: Vector2 in (other["points"] as PackedVector2Array):
-			if head and _same(q, pts[0]):
-				head = false
-			if mouth and _same(q, pts[pts.size() - 1]):
-				mouth = false
+	if not head and not mouth:
+		return [head, mouth]
+	if index.is_empty():
+		index = vertex_index(lines)
+	var id := int(line["id"])
+	if head and _vertex_of_other(index, pts[0], id):
+		head = false
+	if mouth and _vertex_of_other(index, pts[pts.size() - 1], id):
+		mouth = false
 	return [head, mouth]
 
 
@@ -552,11 +591,12 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 	# The relief's floor at most floor_cap x the depth (the regional lines' floors are ~1 x their depth, the hand-made
 	# canyon's 0.1-0.2 x): from the record's own fields, so every tile holding a piece of the line agrees.
 	var floor_cap := float(relief.get("floor_cap", 0.0)) if bool(relief.get("on", false)) else 0.0
+	var line_index := vertex_index(lines)
 	for line: Dictionary in lines:
 		if line.has("prof"):
-			_add_profile_line(cset, line, lines, floor_cap)
+			_add_profile_line(cset, line, lines, floor_cap, line_index)
 			continue
-		var ends := free_ends(line, lines)
+		var ends := free_ends(line, lines, line_index)
 		var length := float(line["length"])
 		var taper := TAPER_WIDTH_SHARE * float(line["width_top"])
 		var breaks: Array = []
@@ -582,8 +622,9 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 				bottom = minf(bottom, floor_cap * float(line["depth"]))
 			wb.append(0.5 * bottom)
 		cset.AddLineEx(lon, lat, dep, wt, wb, al, length, int(line["id"]))
+	var cliff_index := vertex_index(cliffs)
 	for cliff: Dictionary in cliffs:
-		var ends := free_ends(cliff, cliffs)
+		var ends := free_ends(cliff, cliffs, cliff_index)
 		var length := float(cliff["length"])
 		var taper := minf(CLIFF_TAPER_HEIGHTS * float(cliff["height"]), 0.5 * length)
 		var breaks: Array = []
@@ -617,7 +658,8 @@ static func build_set(lines: Array, m_per_deg: float, cliffs: Array = [], relief
 
 ## A line with an absolute floor profile (profile_of): its vertices and abscissa as they are (the free ends' taper is
 ## the set's, read at each sample's abscissa), the profile's points, the nominal fields, how its ends end (ends_mode).
-static func _add_profile_line(cset: RefCounted, line: Dictionary, lines: Array, floor_cap: float) -> void:
+static func _add_profile_line(cset: RefCounted, line: Dictionary, lines: Array, floor_cap: float,
+		index: Dictionary = {}) -> void:
 	var pts: PackedVector2Array = line["points"]
 	var lon := PackedFloat64Array()
 	var lat := PackedFloat64Array()
@@ -640,7 +682,7 @@ static func _add_profile_line(cset: RefCounted, line: Dictionary, lines: Array, 
 	var nom_bottom := float(line["width_bottom"])
 	if floor_cap > 0.0:
 		nom_bottom = minf(nom_bottom, floor_cap * float(line["depth"]))
-	var modes := ends_mode(line, lines)
+	var modes := ends_mode(line, lines, index)
 	cset.AddLineProfile(lon, lat, line["along"], float(line["length"]), int(line["id"]), int(pr["i0"]), float(pr["ds"]),
 			z, d, ht, hf, 0.5 * float(line["width_top"]), 0.5 * nom_bottom, float(line["depth"]),
 			TAPER_WIDTH_SHARE * float(line["width_top"]), HEAD_SHARE, int(modes[0]), int(modes[1]))

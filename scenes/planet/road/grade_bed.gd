@@ -156,10 +156,12 @@ static func make_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 ## runs, so the bed is not pierced by an uncarved surface interpolated from
 ## vertices metres above it. Visual only — the collision is always built on
 ## the fine grid with make_ctx() — and never wider than the true cutting
-## would be at that pitch. {} when nothing is nearby or the fine carve applies.
+## would be at that pitch. {} when nothing is nearby, the fine carve applies or the grid is coarser than
+## GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M.
 static func make_coarse_ctx(data: PlanetData, hp_nside: int, hp_ipix: int,
 		vtx_spacing_m: float) -> Dictionary:
-	if not has_work(data) or vtx_spacing_m <= 0.0 or carve_enabled(data, hp_nside, vtx_spacing_m):
+	if not has_work(data) or vtx_spacing_m <= 0.0 or carve_enabled(data, hp_nside, vtx_spacing_m) \
+			or vtx_spacing_m > GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M:
 		return {}
 	var ctx := _gather_ctx(data, hp_nside, hp_ipix)
 	if not ctx.is_empty():

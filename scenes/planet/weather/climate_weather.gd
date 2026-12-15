@@ -61,6 +61,8 @@ const SAMPLES_KEPT_MAX := 64
 
 var _relief := {}  # [cell x, cell y] → WeatherRelief's terrain
 var _wall_sources := {}
+## Wall sources being worked out on a worker (_wall_source_later): key -> its task id, under _mutex.
+var _wall_pending := {}
 var _kept := {}  # [planet id, relief cell x, y] → the sample, for the time step _kept_slot
 var _kept_slot := -1
 var _kept_epoch := 0  # one more at each feed: a sample computed before it is not kept
@@ -294,6 +296,7 @@ func relief_at(data: PlanetData, lon_deg: float, lat_deg: float) -> Dictionary:
 		return known
 	var at := Vector2(lon_deg, lat_deg)
 	var heights := PackedFloat64Array()
+	var lagged := data.dune_lagged
 	for arm: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.LEFT, Vector2.DOWN, Vector2.UP]:
 		var place := WeatherRelief.moved(at, arm * SLOPE_ARM_M, profile.radius_m)
 		heights.append(data.sample_height_for_direction(HEALPix.lonlat2vec(place.x, place.y), -1, -1, Vector2i(-1, -1),
@@ -301,6 +304,8 @@ func relief_at(data: PlanetData, lon_deg: float, lat_deg: float) -> Dictionary:
 	# Vector2.DOWN is +y: north here.
 	var out := {"height_m": heights[0],
 			"upslope": Vector2(heights[1] - heights[2], heights[3] - heights[4]) / (2.0 * SLOPE_ARM_M)}
+	if data.dune_lagged != lagged:
+		return out  # read without a dune mask not built yet (PlanetData.begin_dune_lag): asked again next time
 	_mutex.lock()
 	if _relief.size() >= KEPT_MAX:
 		_relief.clear()
@@ -423,9 +428,11 @@ func computed_devils(lonlat: Vector2, range_m: float, t: float, sun: Vector2, li
 	return out
 
 
-## The dust walls running now that may reach a place of [param planet] (WeatherRelief.walls_near).
+## The dust walls running now that may reach a place of [param planet] (WeatherRelief.walls_near). A wall whose
+## source is not known yet is left out while a worker finds it (computed_walls_at, wait false): what the weather
+## around the eye reads every frame, which must not wait for it.
 func walls_near(planet: Planet, lonlat: Vector2) -> Array:
-	return walls_at(planet, lonlat, now())
+	return walls_at(planet, lonlat, now(), false)
 
 
 ## The dust walls running at [param t] (this machine's clock, [method now]) that may reach a place of
@@ -433,10 +440,11 @@ func walls_near(planet: Planet, lonlat: Vector2) -> Array:
 ## the planet (ForcedDustWall, WeatherRelief.forced_wall), so that every presenter and the village alarm see
 ## both. A later [param t] is a forecast: the walls are deterministic, only the service's air they run in is
 ## taken as it is now.
-func walls_at(planet: Planet, lonlat: Vector2, t: float) -> Array:
+## [param wait] false: as computed_walls_at's.
+func walls_at(planet: Planet, lonlat: Vector2, t: float, wait: bool = true) -> Array:
 	# In a networked game the natural walls are the server's props (ForcedDustWall, age0 0), read below with the
 	# called-in ones; offline they are drawn here.
-	var out := [] if networked() else computed_walls_at(planet, lonlat, t)
+	var out := [] if networked() else computed_walls_at(planet, lonlat, t, 0.0, wait)
 	_mutex.lock()
 	var forced := _forced
 	_mutex.unlock()
@@ -459,8 +467,11 @@ func walls_at(planet: Planet, lonlat: Vector2, t: float) -> Array:
 ## (WeatherRelief.walls_near), whether networked or not: what the server's WeatherSeeder makes props of, and the
 ## walls offline. A later [param t] is a forecast: the sun has turned on by then (the solar hour the walls are drawn
 ## at), the service's air the walls run in is taken as it is now. [param hours_ahead]: the solar hour moved on by
-## so many hours on top (the server's `[debug] wall_hour` test switch, WeatherSeeder), 0 in play.
-func computed_walls_at(planet: Planet, lonlat: Vector2, t: float, hours_ahead: float = 0.0) -> Array:
+## so many hours on top (the server's `[debug] wall_hour` test switch, WeatherSeeder), 0 in play. [param wait] false:
+## a wall whose source (the steepest of its cell's tries) is not known yet is left out, its source worked out on a
+## worker — 6 tries of 5 ground readings at full detail across a 30 km cell, ~300 ms a wall the first time: a wall
+## coming up froze the intro's village 1-2.6 s on the main thread (2026-12-14).
+func computed_walls_at(planet: Planet, lonlat: Vector2, t: float, hours_ahead: float = 0.0, wait: bool = true) -> Array:
 	var data: PlanetData = planet.planet_data
 	var sun := sun_over(planet)
 	# The star stands over the longitude the planet's turn has brought under it: westward as the hours pass.
@@ -469,10 +480,36 @@ func computed_walls_at(planet: Planet, lonlat: Vector2, t: float, hours_ahead: f
 	_mutex.lock()
 	if _wall_sources.size() >= KEPT_MAX:
 		_wall_sources.clear()
+	_reap_wall_sources()
 	var out := WeatherRelief.walls_near(profile, lonlat, t, sun.x,
-			func(lon: float, lat: float) -> Dictionary: return relief_at(data, lon, lat), _wall_sources, air)
+			func(lon: float, lat: float) -> Dictionary: return relief_at(data, lon, lat), _wall_sources, air,
+			Callable() if wait else _wall_source_later.bind(data))
 	_mutex.unlock()
 	return out
+
+
+## Starts working out the source of wall [param key] ([param cell], [param draws]: WeatherRelief.walls_near's) on a
+## worker, once; it lands in _wall_sources. Under _mutex.
+func _wall_source_later(key: Array, cell: Array, draws: PackedFloat64Array, data: PlanetData) -> void:
+	if _wall_pending.has(key):
+		return
+	var r := profile.radius_m
+	var job := func() -> void:
+		var source := WeatherRelief._wall_source(cell, draws,
+				func(lon: float, lat: float) -> Dictionary: return relief_at(data, lon, lat), r)
+		_mutex.lock()
+		_wall_sources[key] = source
+		_mutex.unlock()
+	_wall_pending[key] = WorkerThreadPool.add_task(job, false, "weather:wall_source")
+
+
+## Joins the source tasks that are done (each task is waited on once). Under _mutex.
+func _reap_wall_sources() -> void:
+	for key: Variant in _wall_pending.keys():
+		var task: int = _wall_pending[key]
+		if WorkerThreadPool.is_task_completed(task):
+			WorkerThreadPool.wait_for_task_completion(task)
+			_wall_pending.erase(key)
 
 
 ## The weather systems over [param planet] as they will stand at [param t] (WeatherSystem.state_at: walked

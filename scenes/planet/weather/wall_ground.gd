@@ -137,7 +137,13 @@ func height_at(point: Vector3) -> float:
 	return _heights[j * SIZE.x + i]
 
 
-## Waits for the read under way, if any (before the planet goes).
+## Whether a read is still running (or waiting for a thread) on the worker pool.
+func reading() -> bool:
+	return _task >= 0 and not WorkerThreadPool.is_task_completed(_task)
+
+
+## Waits for the read under way, if any (before the planet goes). Blocks the main thread until a worker has run
+## it: a wall merely leaving the view does not call this while reading() (WeatherPhenomena._forget).
 func finish() -> void:
 	if _task >= 0:
 		PerfTasks.wait(_task, "wall_ground")

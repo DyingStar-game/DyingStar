@@ -116,3 +116,29 @@ func test_an_empty_world_says_so_rather_than_hashing_nothing() -> void:
 	StreamChannel.resolve("http://h", func(_u: String) -> Array:
 		return [404, PackedByteArray()])
 	assert_string_contains(StreamChannel.fingerprint(), "vide")
+
+
+## Two bodies opened at once (the main thread's tarsis_3, a worker's tarsis_3.lines) resolved
+## together, each writing the manifest while the other read it: the client died (2026-12-15).
+## The second must wait for the first's manifest, not fetch and write its own.
+func test_two_threads_resolving_at_once_fetch_the_manifest_once() -> void:
+	var calls := [0]
+	var body := JSON.stringify({"planets": {"tarsis_3": {"data_version": "a"},
+			"tarsis_3.lines": {"data_version": "b"}}}).to_utf8_buffer()
+	var fetch := func(_url: String) -> Array:
+		calls[0] += 1
+		OS.delay_msec(50)
+		return [200, body]
+	var got: Array = [{}, {}]
+	var threads: Array[Thread] = []
+	for i in 2:
+		var t := Thread.new()
+		t.start(func() -> void:
+			got[i] = StreamChannel.resolve("http://h", fetch)
+			StreamChannel.fingerprint())
+		threads.append(t)
+	for t in threads:
+		t.wait_to_finish()
+	assert_eq(calls[0], 1, "the second caller must take the first's manifest")
+	assert_eq(got[0].get("tarsis_3.lines", {}).get("data_version"), "b")
+	assert_eq(got[1].get("tarsis_3.lines", {}).get("data_version"), "b")

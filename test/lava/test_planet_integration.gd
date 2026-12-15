@@ -3,6 +3,7 @@ const Builder = preload("res://scenes/planet/lava/lava_planet_patch.gd")
 const Runtime = preload("res://scenes/planet/lava/lava_planet_runtime.gd")
 const CoreScript = preload("res://scenes/planet/lava/lava_fixed_core.gd")
 const CacheRules = preload("res://scenes/planet/lava/lava_terrain_cache.gd")
+const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
 ## Longest wait (s) for a volcano's elevation and modifier tiles: the planet is read from the tile service only, and a
 ## runner starts with an empty cache.
 const TERRAIN_WAIT_S := 180.0
@@ -19,6 +20,9 @@ func _ready() -> void:
 	var data: PlanetData = SystemScenes.root_properties("res://scenes/systems/tarsis/tarsis_3.tscn").planet_data.duplicate(true)
 	data.apply_chunk_manifest()
 	data.connect_tile_service()
+	# The pack canyons and the dune fields before the line bake key, as PlanetTerrain.initialize does: without them
+	# the key misses their parts and the published bake is rejected whole (no profile survives).
+	HeadlessPlanet.prepare_ground(data, "tarsis_3")
 	data.warm_mountains()
 	data.has_lava()
 	data.warm_grade_profiles()

@@ -130,7 +130,9 @@ func _ready() -> void:
 	var tok_head: int = ClientPerf.scope_begin()
 	_alive.append(self)
 	_planet = SurfaceProbe.planet_of(self)
-	_update_wind(clock())
+	# No wind sampled here: the first frame that draws the plume does (_process). The weather's first sample in a new
+	# place costs 100-265 ms, and a chunk of the Dying Mountain brought 50-90 volcanoes in at once: 3-13 s in one
+	# frame of the intro, for smoke that is only drawn for the MAX_FULL nearest (2026-12-14).
 	ClientPerf.scope_end("plume:head", tok_head)
 	_a.resize(VolcanoPlumeModel.COUNT)
 	_b.resize(VolcanoPlumeModel.COUNT)
@@ -252,9 +254,6 @@ func _impact_ground_albedo(contact: Vector3) -> Color:
 func _process(delta: float) -> void:
 	var fresh := _join_model(false)
 	_wind_tick -= delta
-	if _wind_tick <= 0.0 and _task < 0:  # the wind history is the model's: never while a worker updates it
-		_wind_tick = 0.5
-		_update_wind(clock())
 	var viewport := get_viewport()
 	var cam: Camera3D = viewport.get_camera_3d() if viewport != null else null
 	if cam == null:
@@ -276,6 +275,11 @@ func _process(delta: float) -> void:
 		vent_glow.update(delta, eye, false, 0.0, 1.0)
 		_model_elapsed = 1.0
 		return
+	# The wind only for a drawn plume (its puffs, their ash fall and the stones' trails read it), twice a second: a
+	# plume first drawn starts a steady history (VolcanoPlumeModel.sample_wind).
+	if _wind_tick <= 0.0 and _task < 0:  # the wind history is the model's: never while a worker updates it
+		_wind_tick = 0.5
+		_update_wind(clock())
 	var t := clock()
 	_frame_no += 1
 	_model_elapsed += delta

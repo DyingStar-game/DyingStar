@@ -415,11 +415,21 @@ func _refresh(planet: Planet, camera: Camera3D, to_planet: Basis) -> void:
 	var dir: Vector3 = planet.local_dir_of(camera.global_position)
 	if dir.is_zero_approx():
 		return
+	# sea:ground / sea:wind / sea:colour / sea:weather (debug_perf): atmo:sea took 0.3-1.8 s of a frame, many times,
+	# in the intro's descent (2026-12-14).
+	var tok: int = ClientPerf.scope_begin()
 	_ground_m = data.crack_aware_surface_dist(dir) - data.radius
+	ClientPerf.scope_end("sea:ground", tok)
 	var top: Vector3 = planet.global_position + planet.global_basis.orthonormalized() * dir * (data.radius + SEA_TOP_M)
+	tok = ClientPerf.scope_begin()
 	_wind_planet = to_planet * planet.wind_world_at(top)
+	ClientPerf.scope_end("sea:wind", tok)
+	tok = ClientPerf.scope_begin()
 	_eye_dust = _albedo_colour(GroundLook.colour_at(data, dir, WeatherSky.BLOW_FALLBACK_COLOUR))
+	ClientPerf.scope_end("sea:colour", tok)
+	tok = ClientPerf.scope_begin()
 	var sample: Dictionary = planet.weather_at(camera.global_position)
+	ClientPerf.scope_end("sea:weather", tok)
 	_last_sample = sample
 	var column_m: float = SEA_TOP_M - _ground_m
 	if bool(sample.get("weather_field", false)) and column_m >= MIN_COLUMN_M:
