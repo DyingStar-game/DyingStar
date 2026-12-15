@@ -1993,7 +1993,14 @@ static func generate_mesh_healpix(
 	# kilometre-deep walls and crushing overdraw; the seam mismatch is only a
 	# couple of cells of slope, so max_step × 6 (+ margin) covers it cheaply.
 	# Build switch (Globals.ENABLED_DEV_TOOLS): OFF bakes the bare grid, seams exposed.
-	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts"):
+	# The chunks too coarse to carve the crack network (pitch in [width/2, 8 widths): resolutions change with the
+	# LOD, so a carving neighbour can be several pitches finer) border chunks that carve it up to the shared edge:
+	# there the crack's floor meets the edge crack_depth under this chunk's ground, and with skirts off the gap
+	# showed the sky through it (white triangles at the crack ends seen from the air). Those chunks hang a skirt a
+	# crack deep, skirts on or off.
+	var _crack_ring := _corundum_bd != null and data.crack_width_m > 0.0 \
+			and _crack_vtx_spacing >= data.crack_width_m * 0.5 and _crack_vtx_spacing < data.crack_width_m * 8.0
+	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts") or _crack_ring:
 		var _max_step := 0.0
 		var _stride := res + 1
 		for _yi in res + 1:
@@ -2010,6 +2017,8 @@ static func generate_mesh_healpix(
 		# seams).  A LOD-seam mismatch never exceeds the crack depth, so cap it there.
 		if _corundum_bd:
 			skirt_drop = minf(skirt_drop, data.crack_depth_m * 1.5 + 40.0)
+		if _crack_ring:
+			skirt_drop = maxf(skirt_drop, data.crack_depth_m + 40.0)
 		var skirt_nudge := 0.1  # metres along surface, outward from chunk interior
 		var edge_indices_list: Array[int] = []
 		# Bottom edge (yi == 0, all xi)

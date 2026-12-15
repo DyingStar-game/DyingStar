@@ -1036,6 +1036,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M (the far shells): their ground no
 		# longer flattens tens of km around every line.
 		# v70 → v71: a chunk too coarse to carve the cracks carries their depth factor in CUSTOM0.w (crack_paint).
+		# Next to the chunks that carve them, it hangs a skirt a crack deep (PlanetChunk, _crack_ring): the gap at
+		# the crack ends showed the sky through.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
