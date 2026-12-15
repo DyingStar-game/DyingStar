@@ -50,6 +50,28 @@ static func prepare_ground(data: PlanetData, planet: String) -> void:
 	data.prepare_dunes()
 
 
+## Keep every tile on disk until [method release_tiles]: the cache's budget is a player's, and a bake reads more of a
+## planet than it holds. Call it once the planet's sources are open, before anything is downloaded.
+static func hold_tiles(data: PlanetData) -> void:
+	for src in _cached_sources(data):
+		src.lru.hold()
+
+
+## The bake has read its tiles: the cache goes back under its budget.
+static func release_tiles(data: PlanetData) -> void:
+	for src in _cached_sources(data):
+		src.lru.release()
+
+
+static func _cached_sources(data: PlanetData) -> Array[RemoteTileSource]:
+	var out: Array[RemoteTileSource] = []
+	if data.remote_source != null and data.remote_source.lru != null:
+		out.append(data.remote_source)
+	if data.remote_modifiers != null and data.remote_modifiers.source.lru != null:
+		out.append(data.remote_modifiers.source)
+	return out
+
+
 ## Download [param tiles] (level [param nside], the export level by default) with
 ## [param fetchers] connections of their own: RemoteTileSource.fetch_now shares one connection
 ## per source, so one source per fetcher. Returns how many are on disk afterwards.
@@ -123,6 +145,7 @@ static func fetch_chains(src: RemoteTileSource, nside: int, tiles: Array, fetche
 	for k in fetchers:
 		var s := RemoteTileSource.new()
 		if s.open_planet(src.base_url, src.planet):
+			s.lru = src.lru  # what it downloads counts in the planet's cache
 			srcs.append(s)
 	if srcs.is_empty():
 		srcs.append(src)
@@ -206,12 +229,15 @@ static func wait_tiles(data: PlanetData, tiles: Dictionary, what: String, say: C
 		var missing := int(state["missing"])
 		if missing == 0:
 			return true
-		if fewest < 0 or missing < fewest:
+		var progress := fewest < 0 or missing < fewest
+		if Time.get_ticks_msec() >= next_report:
+			_report(data, tiles, what, missing, say)
+			next_report = Time.get_ticks_msec() + 10000
+		# From here, not from before the report: over a whole planet it takes longer than the timeout, and the
+		# wait gave up without having looked a second time.
+		if progress:
 			fewest = missing
 			deadline = Time.get_ticks_msec() + timeout_ms
-		if Time.get_ticks_msec() >= next_report:
-			next_report = Time.get_ticks_msec() + 10000
-			_report(data, tiles, what, missing, say)
 		if bool(state["hopeless"]):
 			err.call("%s: %d tile(s) can never be read" % [what, missing])
 			return false
@@ -257,6 +283,7 @@ static func _sources(data: PlanetData, fetchers: int) -> Array:
 	for k in fetchers:
 		var s := RemoteTileSource.new()
 		if s.open_planet(base, data.planet_name):
+			s.lru = data.remote_source.lru  # what it downloads counts in the planet's cache
 			srcs.append(s)
 	if srcs.is_empty():
 		srcs.append(data.remote_source)

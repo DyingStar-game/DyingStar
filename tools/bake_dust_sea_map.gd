@@ -78,6 +78,7 @@ func _open(data: PlanetData, planet: String) -> bool:
 		_err("[DustSeaBake] %s: the tile service does not serve its elevation and modifiers on channel %s (client.ini)"
 				% [planet, StreamChannel.configured_name()])
 		return false
+	HeadlessPlanet.hold_tiles(data)
 	# What one sees is Nova's textures where it dresses the ground (GroundLook.colour_at).
 	if NovaBody.is_enabled_for(planet):
 		var nova := NovaBody.open_body(planet)
@@ -106,6 +107,7 @@ func _bake(planet: String) -> bool:
 	if not _open(data, planet):
 		return false
 	var baked := _bake_open(data, t_start)
+	HeadlessPlanet.release_tiles(data)
 	data.remote_source.stop()
 	return baked
 

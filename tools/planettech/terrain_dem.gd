@@ -104,6 +104,7 @@ func _run(args: Dictionary) -> int:
 		if data.remote_modifiers == null:
 			_say("[TerrainDem] %s: the service serves no modifiers — heightmap only" % planet)
 			modifiers = "none"
+	HeadlessPlanet.hold_tiles(data)
 	# The pack's canyon lines, the POIs the cracks spare and the dune fields, as the game prepares them.
 	HeadlessPlanet.prepare_ground(data, planet)
 	# The lazy caches the sampler reads, resolved here and not raced by the workers.
@@ -247,6 +248,7 @@ func _run(args: Dictionary) -> int:
 		return 1
 	fh.store_string(JSON.stringify(meta, " ", true))
 	fh.close()
+	HeadlessPlanet.release_tiles(data)
 	if data.remote_source != null:
 		data.remote_source.stop()
 	_say("[TerrainDem] done: %s.f32 — %.0f … %.0f m, %d s in all"

@@ -579,6 +579,11 @@ Le budget s'exprime en **mébioctets** — les chiffres ci-dessus viennent de `d
 divisions par 1048576, tout est binaire. Réglable par `--tile-cache-mb=`, `DS_TILE_CACHE_MB`, ou `[stream] tile_cache_mb` du
 `.ini` — la cascade habituelle. `0` désactive l'éviction.
 
+**Les bakes le suspendent.** Celui de la mer de poussière lit environ 110 000 tuiles de
+`tarsis_3.mod` d'un coup, presque tout le budget (131 072) : l'éviction effaçait des tuiles
+déjà vérifiées et pas encore lues. `HeadlessPlanet.hold_tiles` l'arrête le temps du bake,
+`release_tiles` ramène ensuite le cache sous son budget.
+
 ### Niveaux épinglés plutôt que LRU
 
 **n1…n16 n'est jamais évincé** : 4 095 tuiles, 16 Mio, la planète entière à 12,7 km par
