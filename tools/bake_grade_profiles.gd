@@ -115,6 +115,7 @@ func _bake(planet: String) -> bool:
 				+ "publish the linked terrainmodifier.pack first (publish_tiles.py), then bake "
 				+ "with --tile-channel=unstable")
 		return false
+	HeadlessPlanet.hold_tiles(data)
 	# Compute, never read back an older bake while doing so.
 	data._grade_bake_tried = true
 	data._bridge_bake_checked = true
@@ -255,6 +256,7 @@ func _bake(planet: String) -> bool:
 			"baked" if bridges_read else "NOT baked",
 			float(size) / 1048576.0, (Time.get_ticks_msec() - t_start) / 1000])
 	_say_regions(planet, data.grade_bake_path())
+	HeadlessPlanet.release_tiles(data)
 	if data.remote_source != null:
 		data.remote_source.stop()
 	var complete := readable == baked_lines.size() and baked_lines.size() == lines.size() \

@@ -41,6 +41,8 @@ const EVICT_TO := 0.9
 @warning_ignore("integer_division")
 var budget_tiles: int = DEFAULT_BUDGET_MB * 1024 * 1024 / BLOCK_BYTES
 var pin_nside_max: int = PIN_NSIDE_MAX
+## Nothing is evicted while true ([method hold]).
+var _held: bool = false
 
 ## Chemin relatif à [member dir] → date d'usage. Ne contient que les tuiles évinçables.
 var _use: Dictionary = {}
@@ -118,7 +120,24 @@ func admit(nside: int, path: String) -> int:
 	if nside <= pin_nside_max or budget_tiles <= 0:
 		return 0
 	_mutex.lock()
-	var over: bool = _use.size() > budget_tiles
+	var over: bool = not _held and _use.size() > budget_tiles
+	_mutex.unlock()
+	return _evict() if over else 0
+
+
+## Evict nothing until [method release]: for a tool that needs more tiles at once than the budget keeps. A whole-planet
+## bake lost tiles it had checked and not read yet (2026-12-15).
+func hold() -> void:
+	_mutex.lock()
+	_held = true
+	_mutex.unlock()
+
+
+## Ends [method hold], and brings the cache back under its budget. Returns how many files were deleted.
+func release() -> int:
+	_mutex.lock()
+	_held = false
+	var over: bool = budget_tiles > 0 and _use.size() > budget_tiles
 	_mutex.unlock()
 	return _evict() if over else 0
 

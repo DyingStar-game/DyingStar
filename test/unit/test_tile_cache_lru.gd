@@ -88,6 +88,18 @@ func test_a_zero_budget_disables_eviction() -> void:
 	assert_eq(_files_at(64), 30, "budget nul : rien n'est supprimé")
 
 
+func test_a_held_cache_evicts_nothing_until_released() -> void:
+	# A whole-planet bake needs more tiles at once than a player's budget keeps.
+	var c := _lru(10)
+	c.hold()
+	for i in 40:
+		c.admit(64, _write(64, i))
+	assert_eq(_files_at(64), 40, "held: every tile stays")
+	assert_gt(c.release(), 0, "released: back under the budget")
+	assert_lte(_files_at(64), 10)
+	assert_true(FileAccess.file_exists("%sn64/f0/f39.bin" % DIR), "the last ones used are kept")
+
+
 # ===================================================================
 # 2. Les niveaux épinglés
 # ===================================================================
