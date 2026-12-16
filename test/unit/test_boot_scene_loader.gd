@@ -19,7 +19,7 @@ func test_no_threaded_request_behind_the_splash() -> void:
 
 func test_a_scene_loads_on_a_plain_thread() -> void:
 	var loader := Thread.new()
-	assert_eq(loader.start(GameOrchestrator._load_scene.bind(SCENE)), OK)
+	assert_eq(loader.start(GameOrchestrator._load_resource.bind(SCENE)), OK)
 	while loader.is_alive():
 		await get_tree().process_frame
 	assert_not_null(loader.wait_to_finish() as PackedScene)

@@ -78,6 +78,13 @@ const SCENES: Array[String] = [
 	ELEVATOR + "section.tscn",
 	ELEVATOR + "platform.tscn",
 ]
+## What the intro is made of, when it will be played (GameOrchestrator.enter_universe): its scene, which brings its
+## scripts, the shuttle and its passengers.
+const INTRO_SCENES: Array[String] = [
+	"res://levels/intro_shuttle/intro_shuttle.tscn",
+	"res://assets/_universe/vehicles/spaceship/ares_shuttle.glb",
+	"res://levels/menu_stage/mannequin.tscn",
+]
 const ELEVATOR := "res://scenes/_universe/structures/industrial/truck_elevator/"
 ## The mines' rock, which no scene names either (MineSite gives it the caves' milky rock at run time, CaveMineral),
 ## and the dust of a fallen layer: 72 pipelines compiled in one 10.7 s frame the first time a shaft was looked into
@@ -98,13 +105,15 @@ const ROCK_SHADER := preload("res://assets/_universe/environment/terrain/rocks/r
 ## (BuildingWalkways): the first one built waited 212 ms for their shaders on arrival (2026-11-28).
 const RUNTIME_SURFACES: Array[String] = [
 	"res://scenes/_universe/structures/buildings/walkways/building_walkways.gd",
-	# Nothing to draw: starts the smoke's and stones' noise volumes on workers (NoiseVolume), ~1 s at once on
+	# The stones' impacts; and starts the smoke's and stones' noise volumes on workers (NoiseVolume), ~1 s at once on
 	# the main thread at the first volcano met otherwise (2026-11-28).
 	"res://scenes/planet/volcano/volcano_plume.gd",
 	# The carried crate's landing disc (CarryPlacementMarker): its materials, made as the player appears.
 	"res://scenes/player/carry_placement_marker.gd",
 	# The star chart's flat materials (StarMap), made with its face as the player appears.
 	"res://scenes/ui/star_map/star_map.gd",
+	# The arrival on a planet: its ground, the massifs' rock, the dust, the shuttle's fire.
+	"res://scenes/globals/arrival_surfaces.gd",
 ]
 ## Shaders compiled on the main thread when a material first uses them, on no mesh the warm-up draws: the
 ## sky and the aerial perspective, with their tables. The first player in the world paid them as it appeared,
@@ -146,9 +155,15 @@ const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.
 const SSS_PRIMER := preload("res://assets/_universe/characters/human/shaders/sss_primer.gdshader")
 ## Meshes put out at a time; the next ones wait until their pipelines are compiled.
 const MESHES_PER_BATCH := 8
+## What one of the first meshes weighs in the progress, a scene or another mesh being 1: a person's shaders are the
+## longest to compile. The first 23 took a quarter of the whole on 4 and on 16 threads (2026-12-17).
+const OWN_WEIGHT := 7.0
 ## Main-thread time (ms) a frame spends putting meshes out before it stops: a material's first use translates
 ## its shader on this thread (0.2-0.5 s for a person's), and a scene taken in reads its meshes and layout.
 const FRAME_BUDGET_MS := 50
+
+## By path, not by class name: a class added without a re-import is not known by its name yet.
+const PrimerScript := preload("res://scenes/globals/render_primer.gd")
 
 ## What was loaded, kept for the session (path -> resource).
 static var _held: Dictionary = {}
@@ -168,10 +183,15 @@ var _batch: Array[Node] = []
 var _viewport: SubViewport
 var _wanted: int = 0
 var _meshes_done: int = 0
+## Of them, those put out first, before any scene is loaded: the people's shaders and the mines' meshes.
+var _own: int = 0
 ## The neon signs of the layouts still to trace (NeonSign.mesh_params), one a frame.
 var _signs: Array = []
 var _label: Label
 var _primer: MeshInstance3D = null
+## The picture's effects turned on one by one once SSS_PRIMER is drawn (RenderPrimer), null when done.
+var _picture: PrimerScript = null
+var _done: bool = false
 var _person: Node = null
 var _person_look: CharacterAppearance = null
 ## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 far materials to put out,
@@ -198,13 +218,22 @@ static func person_shaders() -> Array[Shader]:
 	]
 
 
-## Start the warm-up once per session, where something is drawn.
-static func start(tree: SceneTree) -> void:
+## Start the warm-up once per session, where something is drawn; [param trace]: with the start's trace in the log
+## (BootTrace), when no menu stage has started it.
+static func start(tree: SceneTree, trace := false) -> void:
 	if DisplayServer.get_name() == "headless" or tree.root.has_node(^"Warmup"):
 		return
+	if trace:
+		BootTrace.start(tree)
 	var warmup := Warmup.new()
 	warmup.name = "Warmup"
 	tree.root.add_child.call_deferred(warmup)
+
+
+## Whether this session's warm-up is over: run behind the splash (shader_stage.gd), or behind an earlier menu.
+static func ran(tree: SceneTree) -> bool:
+	var warmup := tree.root.get_node_or_null(^"Warmup") as Warmup
+	return warmup != null and warmup.is_done()
 
 
 ## Everything to load: the NOISE_MATERIALS, the biomes, the BODY_RESOURCES and the SCRIPT_DIRS' scripts first (what
@@ -216,6 +245,8 @@ static func wanted() -> Array[String]:
 	for dir: String in SCRIPT_DIRS:
 		paths.append_array(folder_resources(dir, ".gd"))
 	paths.append_array(SCENES)
+	if GameOrchestrator.has_intro() and not GameOrchestrator.intro_seen():
+		paths.append_array(INTRO_SCENES)
 	paths.append_array(RUNTIME_SURFACES)
 	paths.append_array(BY_USE_SHADERS)
 	for dir: String in CATALOGUES:
@@ -365,6 +396,7 @@ func _request_loads() -> void:
 	_to_draw.append_array(mine_meshes())
 	for shader in person_shaders():
 		_to_draw.append([_stand_in, [shader]])  # its material made when put out (_material)
+	_own = _to_draw.size()
 
 
 func _process(_delta: float) -> void:
@@ -383,6 +415,12 @@ func _process(_delta: float) -> void:
 			_primer.visible = true  # its pipelines are ready: drawn this frame, the SSS turned on
 			BootTrace.step("warmup: drawing the SSS primer")
 			return
+		if _picture == null:
+			_picture = PrimerScript.new(_viewport, _viewport.get_camera_3d(), get_tree().root,
+					PrimerScript.effects_of(SettingsManager.render))
+		if _picture.advance():
+			return
+		_picture = null
 		_primer.queue_free()  # drawn: the shaders and pipelines it made Godot redo were queued in that render
 		_primer = null
 		_put_out_at = _frames - 1
@@ -425,6 +463,7 @@ func _process(_delta: float) -> void:
 			and _signs.is_empty() and _put_out_at == -1:
 		print("[Warmup] %d scenes ready, their pipelines compiled" % _held.size())
 		BootTrace.finish(get_tree(), "warmup: done, %d scenes ready" % _held.size())
+		_done = true
 		_viewport.queue_free()
 		if _label != null:
 			_label.get_parent().queue_free()
@@ -601,11 +640,25 @@ func _step_person() -> void:
 			_person_step = 6
 
 
-## How far it is (0..1): the scenes loaded for one half, the meshes drawn for the other. Pure.
-static func progress(wanted: int, loading: int, drawn: int, to_draw: int) -> float:
-	var loaded: float = 1.0 if wanted == 0 else float(wanted - loading) / float(wanted)
-	var compiled: float = 1.0 if drawn + to_draw == 0 else float(drawn) / float(drawn + to_draw)
-	return 0.5 * loaded + 0.5 * (compiled if loading == 0 else 0.0)
+## How far it is (0..1): a share per scene loaded and per mesh drawn, OWN_WEIGHT of them for the [param own] first
+## meshes. While scenes are left to load, their meshes are not all known: as many as the scenes are counted. Pure.
+static func progress(wanted: int, loading: int, drawn: int, to_draw: int, own: int = 0) -> float:
+	var theirs: int = maxi(drawn + to_draw - own, 0)
+	if loading > 0:
+		theirs = maxi(theirs, wanted)
+	var total: float = OWN_WEIGHT * own + wanted + theirs
+	if total <= 0.0:
+		return 1.0
+	return (OWN_WEIGHT * mini(drawn, own) + (wanted - loading) + maxi(drawn - own, 0)) / total
+
+
+## How far this warm-up is (0..1), for the shaders' stage (shader_stage.gd).
+func fraction() -> float:
+	return progress(_wanted, _loading.size(), _meshes_done, _to_draw.size(), _own) if _requested else 0.0
+
+
+func is_done() -> bool:
+	return _done
 
 
 ## The line in the menu's corner: shown while the menu is up, gone in the game (the work goes on).
@@ -630,7 +683,7 @@ func _show_progress() -> void:
 		return
 	var line: String = tr("%%MENU_WARMUP")
 	if "%d" in line:  # a translation not imported yet comes back as its key, with nothing to fill
-		line = line % roundi(100.0 * progress(_wanted, _loading.size(), _meshes_done, _to_draw.size()))
+		line = line % roundi(100.0 * fraction())
 	_label.text = line
 
 

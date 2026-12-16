@@ -166,10 +166,7 @@ func _init(plume: VolcanoPlumeModel, relief_height: Callable, ground_albedo := C
 	mat.set_shader_parameter("gravity", GRAVITY)
 	rock_mat.shader = load(SHADER_DIR + "rock.gdshader")
 	crack_texture().when_ready(_set_cracks)
-	if _shared_meshes.is_empty():
-		for variant in ROCK_VARIANTS:
-			_shared_meshes.append(make_rock(28, 14, variant))
-		_shared_flying_mesh = make_rock(9, 5, 99)
+	_prepare_meshes()
 	_rock_meshes = _shared_meshes
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -818,6 +815,22 @@ static func _aim_impact_particles(
 	# Godot rotates local +Z into the emission normal at each point.
 	emitter.direction = Vector3.BACK
 	emitter.spread = 12.0
+
+
+static func _prepare_meshes() -> void:
+	if not _shared_meshes.is_empty():
+		return
+	for variant in ROCK_VARIANTS:
+		_shared_meshes.append(make_rock(28, 14, variant))
+	_shared_flying_mesh = make_rock(9, 5, 99)
+
+
+## What every field shares, made ahead, and what of it draws in its own materials: an impact's dust and clods
+## (VolcanoPlume.warm_surfaces). The stones' own shaders are ArrivalSurfaces'.
+static func warm_surfaces() -> Array:
+	_prepare_meshes()
+	_prepare_impact_resources()
+	return [[_shared_dust_mesh, []], [_shared_flying_mesh, [_shared_clod_material]]]
 
 
 static func _prepare_impact_resources() -> void:
