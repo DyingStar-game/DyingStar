@@ -99,6 +99,28 @@ static func _serve_until_done(id: int, is_done: Callable) -> void:
 		sleep_us = mini(sleep_us * 2, SERVE_SLEEP_MAX_US)
 
 
+## [param action] on a thread of its own, timed under [param site]: for work that waits for the main thread (a mesh
+## read back, saved to the disk). In the pool such tasks can hold every worker at once, and the engine's own waits
+## on the main thread (occlusion culling, physics) need one free: they answer no read-back, the game froze there
+## for good (2026-12-16, 4 CPUs, four chunks being saved). Waiting on its own thread, the work costs no worker.
+## Null when the thread cannot be started. Join it with [method wait_thread].
+static func start_thread(site: String, action: Callable) -> Thread:
+	var thread := Thread.new()
+	if thread.start(_timed.bind(site, action) if on else action) != OK:
+		return null
+	return thread
+
+
+## Main thread: join a [method start_thread], answering its read-backs while it still runs.
+static func wait_thread(thread: Thread) -> void:
+	if thread == null or not thread.is_started():
+		return
+	while thread.is_alive():
+		RenderingServer.force_sync()
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+	thread.wait_to_finish()
+
+
 static func _given_out(id: int) -> int:
 	_mutex.lock()
 	_unjoined[id] = true

@@ -177,13 +177,16 @@ func mesh_path(chunk_key: String, lod: int, stitch: int = 0) -> String:
 	return _res_path(chunk_key, lod, "mesh", stitch)
 
 
-## WORKER-SAFE half of an asynchronous save: write [param mesh] to a unique
+## THREAD-SAFE half of an asynchronous save: write [param mesh] to a unique
 ## temporary file next to its cache path and return that path ("" on failure
 ## or without a cache). Nothing reads it until [method commit_pending] renames
 ## it — the main thread decides THEN whether the chunk may be cached. Saving
 ## on the main thread cost 10-50 ms a chunk (GPU readback + compression +
-## write), ~190 ms a second while the terrain rebuilt near a lava flow; from a
-## worker the main thread never waits (measured on the RTX 2060).
+## write), ~190 ms a second while the terrain rebuilt near a lava flow; from
+## another thread the main thread never waits (measured on the RTX 2060). That
+## thread is one of its own ([method PerfTasks.start_thread]), never a pool
+## worker: the read-back waits for the main thread, and four of them at once
+## left the pool no worker for what the main thread itself waited for.
 func write_mesh_pending(chunk_key: String, lod: int, mesh: ArrayMesh, stitch: int = 0) -> String:
 	if not _enabled or mesh == null:
 		return ""

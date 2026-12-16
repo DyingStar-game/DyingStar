@@ -2549,6 +2549,8 @@ func _join_worker_tasks() -> void:
 			var task_id : int = int(entry.get("task_id", -1))
 			if task_id > 0:  # 0: a recipe answered without a task (_submit_recipe_task), nothing to wait for
 				join_task(task_id)
+			if is_same(tasks, _mesh_tasks):  # the thread its build left writing the cache file
+				PerfTasks.wait_thread(entry.result_ref[2])
 		tasks.clear()
 	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
 		join_task(int(job["id"]))
@@ -5819,8 +5821,9 @@ func _queue_mesh_task(info: Dictionary) -> void:
 	var ipix: int = info.ipix
 
 	# result_ref[0] will be set to the ArrayMesh (or null on failure),
-	# result_ref[1] to the unpublished disk-cache copy (see _publish_cache_write).
-	var result_ref: Array = [null, ""]
+	# result_ref[1] to the unpublished disk-cache copy (see _publish_cache_write),
+	# result_ref[2] to the Thread that writes it, started by the task as it ends.
+	var result_ref: Array = [null, "", null]
 	var cache := _chunk_cache
 	# Découpage par phase du coût de génération (phase 0 de PLANET_CHUNK_STREAMING).
 	# Un Dictionary PAR TÂCHE : seul le thread de cette tâche y écrit, et le thread
@@ -5853,11 +5856,13 @@ func _queue_mesh_task(info: Dictionary) -> void:
 			# Its rail modules too, here rather than in the assembly (RailwayTrack.RAILS_META).
 			if lod <= RailwaySettings.RAIL_MAX_LOD and pd.has_railways():
 				RailwayTrack.stamp_rails(mesh, pd, nside, ipix, chunk_center, lod)
-			# The cache write here, while the mesh is still this thread's
-			# alone: once assembled, _split_road_surfaces edits it.
-			if cache != null and _persistable(mesh):
-				result_ref[1] = cache.write_mesh_pending(key, lod, mesh, stitch)
 			result_ref[0] = mesh
+			# The cache write before the mesh is handed over: once assembled,
+			# _split_road_surfaces edits it. On its own thread, not this worker:
+			# it reads the mesh back (PerfTasks.start_thread).
+			if cache != null and _persistable(mesh):
+				result_ref[2] = PerfTasks.start_thread("terrain:mesh_save", func() -> void:
+					result_ref[1] = cache.write_mesh_pending(key, lod, mesh, stitch))
 	)
 	task_entry["task_id"] = task_id
 
@@ -6070,6 +6075,10 @@ func _poll_mesh_tasks() -> void:
 			continue
 		if not WorkerThreadPool.is_task_completed(task_id):
 			continue
+		var writer: Thread = entry.result_ref[2]
+		if writer != null and writer.is_alive():
+			continue  # built, its cache file still being written
+		PerfTasks.wait_thread(writer)
 		PerfTasks.wait(task_id, "planet_terrain")
 		# Out of the table at once: a task id can be waited for only once. Left in until the end of this loop,
 		# an error below kept a spent id there for good — its slot never freed, and _exit_tree's join_task

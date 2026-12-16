@@ -70,6 +70,59 @@ func test_nothing_is_kept_of_a_task_waited_for() -> void:
 	assert_eq(PerfTasks._unjoined.size(), before)
 
 
+func test_a_thread_that_reads_a_mesh_back_is_answered() -> void:
+	var mesh := _quad()
+	var read := [0]
+	var thread: Thread = PerfTasks.start_thread("test:thread", func() -> void:
+		read[0] = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX].size())
+	PerfTasks.wait_thread(thread)
+	assert_eq(read[0], 3, "the thread got its arrays")
+	assert_false(thread.is_started(), "joined")
+	PerfTasks.wait_thread(thread)  # joined already, or never started: nothing to wait for
+	PerfTasks.wait_thread(null)
+
+
+## The terrain keeps the thread in the very array its action writes to: joined, it must let go of it, or no chunk's
+## mesh would ever be freed.
+func test_a_joined_thread_lets_go_of_its_action() -> void:
+	assert_null(_saved_then_dropped().get_ref(), "freed with its array")
+
+
+func _saved_then_dropped() -> WeakRef:
+	var mesh := _quad()
+	var result: Array = [mesh, null]
+	result[1] = PerfTasks.start_thread("test:cycle", func() -> void: result[0].surface_get_arrays(0))
+	PerfTasks.wait_thread(result[1])
+	return weakref(mesh)
+
+
+## More threads reading back than the pool has workers: the engine's own waits, which answer no read-back, still
+## find a worker. WorkerThreadPool's wait stands for them here (it hangs when the pool is held).
+func test_threads_reading_back_leave_the_pool_free() -> void:
+	var mesh := _quad()
+	var threads: Array[Thread] = []
+	for i in CROWD:
+		threads.append(PerfTasks.start_thread("test:crowd", func() -> void: mesh.surface_get_arrays(0)))
+	var ran := [0]
+	var group := WorkerThreadPool.add_group_task(func(_i: int) -> void: ran[0] = 1, 1, -1, true)
+	WorkerThreadPool.wait_for_group_task_completion(group)
+	assert_eq(ran[0], 1)
+	for thread in threads:
+		PerfTasks.wait_thread(thread)
+
+
+## A chunk's cache file is written off the pool: write_mesh_pending called inside a pool task is the freeze above.
+func test_the_terrain_saves_its_meshes_off_the_pool() -> void:
+	var source := FileAccess.get_file_as_string("res://scenes/planet/planet_terrain.gd")
+	var lines := source.split("\n")
+	var calls := 0
+	for i in lines.size():
+		if "write_mesh_pending(" in lines[i].get_slice("#", 0):
+			calls += 1
+			assert_string_contains(lines[i - 1], "PerfTasks.start_thread(")
+	assert_gt(calls, 0, "the save is still made there")
+
+
 ## The pool's own waits, in a script of the game, are the fault above waiting to come back.
 func test_the_game_waits_through_perf_tasks() -> void:
 	var found: PackedStringArray = []
