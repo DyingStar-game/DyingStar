@@ -5970,7 +5970,7 @@ func _join_dune_builds() -> void:
 	_dune_building = {}
 	_dune_mutex.unlock()
 	for task: Variant in tasks:
-		WorkerThreadPool.wait_for_task_completion(int(task))
+		PerfTasks.wait(int(task), "planet_data")
 
 
 ## Joins the mask builds that are done (each task is waited on once). Main thread.
@@ -5983,7 +5983,7 @@ func _reap_dune_builds() -> void:
 			_dune_building.erase(ipix)
 	_dune_mutex.unlock()
 	for task: Variant in done:
-		WorkerThreadPool.wait_for_task_completion(int(task))
+		PerfTasks.wait(int(task), "planet_data")
 
 
 ## Has export tile [param ipix] a zone of a dune biome?

@@ -2554,7 +2554,7 @@ func _join_worker_tasks() -> void:
 		join_task(int(job["id"]))
 	_pad_jobs.clear()
 	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
-	# as join_task waits: a mesh being loaded is made through the RenderingServer, which answers another
+	# as PerfTasks.wait waits: a mesh being loaded is made through the RenderingServer, which answers another
 	# thread only when this one flushes it.
 	for key: String in _cache_loads:
 		var path: String = _cache_loads[key].path
@@ -2573,17 +2573,9 @@ func _join_worker_tasks() -> void:
 		planet_data.join_grade_jobs()
 
 
-## Wait for a task that may still be running, from the main thread. A plain
-## wait_for_task_completion can deadlock: a mesh task writing the disk cache
-## (ChunkDiskCache.write_mesh_pending) reads its mesh back through the
-## RenderingServer, which answers other threads only when the main thread
-## flushes its queue — so the main thread waited for a task waiting for it, and
-## the client froze entering the universe from the menu. Keeping that queue
-## moving while waiting lets the read-back through.
+## Wait for a task that may still be running, from the main thread (PerfTasks.wait keeps the workers' read-backs
+## answered meanwhile).
 static func join_task(task_id: int) -> void:
-	while not WorkerThreadPool.is_task_completed(task_id):
-		RenderingServer.force_sync()
-		OS.delay_usec(500)
 	PerfTasks.wait(task_id, "planet_terrain")
 
 

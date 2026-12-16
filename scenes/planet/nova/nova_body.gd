@@ -790,14 +790,10 @@ func _refresh_textures_later() -> void:
 
 
 ## Wait for the texture arrays still being made, from the main thread (PlanetTerrain._exit_tree, before the body
-## goes). Their textures' images are read through the RenderingServer, which answers another thread only when
-## this one flushes it: the queue is kept moving meanwhile, as PlanetTerrain.join_task does.
+## goes).
 func join_textures() -> void:
 	if _textures_task < 0:
 		return
-	while not WorkerThreadPool.is_task_completed(_textures_task):
-		RenderingServer.force_sync()
-		OS.delay_usec(500)
 	PerfTasks.wait(_textures_task, "nova_body")
 	_textures_task = -1
 

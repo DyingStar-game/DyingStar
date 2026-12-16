@@ -11,6 +11,15 @@ extends RefCounted
 ## no per-thread CPU clock. With no more workers than cores the two agree; [CPerfT] gives the CPU side.
 ## A task still running when a window closes counts the part of the window it ran in, so a 20 s Nova chunk
 ## shows in every window it spans rather than in the one it ends in.
+##
+## Waiting goes through here too (wait, wait_group), profiling or not: the main thread answers the workers'
+## read-backs while it waits (_serve_until_done). WorkerThreadPool's own waits are for the workers' side only;
+## test_perf_tasks_wait keeps them out of the game's scripts.
+
+## How long (us) the main thread sleeps between two looks at the task it waits for: from the first, doubled up
+## to the second. Short at first, as most waits are for a task all but done.
+const SERVE_SLEEP_MIN_US := 50
+const SERVE_SLEEP_MAX_US := 500
 
 ## Set by ClientPerf when the heartbeat is on. Read on the main thread when a task is added.
 static var on: bool = false
@@ -24,44 +33,90 @@ static var _busy: Dictionary = {}
 static var _done: Dictionary = {}
 static var _window_start: int = 0
 static var _next_token: int = 0
+## The tasks and groups given out here and not waited for yet (id -> true; the pool numbers both in one series).
+## The pool says "not completed" of an id it does not know, for ever: only one listed here is polled.
+static var _unjoined: Dictionary = {}
 
 
 ## WorkerThreadPool.add_task, timed under [param site]. Returns the pool's task id.
 static func add_task(site: String, action: Callable, high_priority: bool = false, description: String = "") -> int:
 	if not on:
-		return WorkerThreadPool.add_task(action, high_priority, description)
-	return WorkerThreadPool.add_task(func() -> void: _timed(site, action), high_priority, description)
+		return _given_out(WorkerThreadPool.add_task(action, high_priority, description))
+	return _given_out(WorkerThreadPool.add_task(func() -> void: _timed(site, action), high_priority, description))
 
 
 ## WorkerThreadPool.add_group_task, each element timed under [param site]. Returns the pool's group id.
 static func add_group_task(site: String, action: Callable, elements: int, tasks_needed: int = -1,
 		high_priority: bool = false, description: String = "") -> int:
 	if not on:
-		return WorkerThreadPool.add_group_task(action, elements, tasks_needed, high_priority, description)
-	return WorkerThreadPool.add_group_task(func(i: int) -> void: _timed(site, action, [i]),
-			elements, tasks_needed, high_priority, description)
+		return _given_out(WorkerThreadPool.add_group_task(action, elements, tasks_needed, high_priority, description))
+	return _given_out(WorkerThreadPool.add_group_task(func(i: int) -> void: _timed(site, action, [i]),
+			elements, tasks_needed, high_priority, description))
 
 
 ## WorkerThreadPool.wait_for_task_completion, the main thread's wait put to [param site] (the caller's file):
 ## a task joined before it is done holds the frame -- and so does a pool kept full by long tasks, which the
 ## physics step's own jobs (Jolt) then queue behind. Returns its Error.
 static func wait(task_id: int, site: String = "") -> Error:
-	if not on or OS.get_thread_caller_id() != OS.get_main_thread_id():
-		return WorkerThreadPool.wait_for_task_completion(task_id)
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		var answer := WorkerThreadPool.wait_for_task_completion(task_id)
+		_joined(task_id)
+		return answer
 	var start: int = Time.get_ticks_usec()
+	_serve_until_done(task_id, WorkerThreadPool.is_task_completed)
 	var err := WorkerThreadPool.wait_for_task_completion(task_id)
-	_add_wait(site, Time.get_ticks_usec() - start)
+	_joined(task_id)
+	if on:
+		_add_wait(site, Time.get_ticks_usec() - start)
 	return err
 
 
 ## WorkerThreadPool.wait_for_group_task_completion, timed as [method wait].
 static func wait_group(group_id: int, site: String = "") -> void:
-	if not on or OS.get_thread_caller_id() != OS.get_main_thread_id():
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
 		WorkerThreadPool.wait_for_group_task_completion(group_id)
+		_joined(group_id)
 		return
 	var start: int = Time.get_ticks_usec()
+	_serve_until_done(group_id, WorkerThreadPool.is_group_task_completed)
 	WorkerThreadPool.wait_for_group_task_completion(group_id)
-	_add_wait(site, Time.get_ticks_usec() - start)
+	_joined(group_id)
+	if on:
+		_add_wait(site, Time.get_ticks_usec() - start)
+
+
+## Main thread: hold until [param is_done] says the task or group [param id] is over, answering the workers
+## meanwhile. A worker that reads a mesh back (surface_get_arrays, saving a mesh to the disk) or an image goes
+## through the RenderingServer, which answers another thread only when the main thread flushes its queue. Held in
+## the pool's own wait the main thread never does: the game froze for good as soon as such workers took every
+## thread the task waited for could have run on. With 4 CPUs, 3 tasks run at a time: both cold starts measured
+## on 2026-12-16 ended so, one as the intro was made, one on its way.
+static func _serve_until_done(id: int, is_done: Callable) -> void:
+	var sleep_us: int = SERVE_SLEEP_MIN_US
+	while _is_unjoined(id) and not is_done.call(id):
+		RenderingServer.force_sync()
+		OS.delay_usec(sleep_us)
+		sleep_us = mini(sleep_us * 2, SERVE_SLEEP_MAX_US)
+
+
+static func _given_out(id: int) -> int:
+	_mutex.lock()
+	_unjoined[id] = true
+	_mutex.unlock()
+	return id
+
+
+static func _joined(id: int) -> void:
+	_mutex.lock()
+	_unjoined.erase(id)
+	_mutex.unlock()
+
+
+static func _is_unjoined(id: int) -> bool:
+	_mutex.lock()
+	var listed: bool = _unjoined.has(id)
+	_mutex.unlock()
+	return listed
 
 
 ## [param action] called on the main thread at its next message-queue flush (call_deferred), its time put to
