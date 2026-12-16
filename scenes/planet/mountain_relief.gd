@@ -339,6 +339,45 @@ static func dm_massif_surface(data: RefCounted, d: Vector3) -> Vector4:
 	return Vector4(h, normal.x, normal.y, normal.z)
 
 
+## The massif's wall under a wide piece centred at unit [param d], reaching [param reach] (m) from its middle along the
+## rock: [height over the plain (m), unit normal, how far the rock lies behind that plane at the worst sample (m)], the
+## plane fitted to 9 heights spread over the piece. [] off every massif and on flat ground. [param from]: the rock at
+## [param d] (dm_massif_surface). Any thread, the same on every machine.
+static func dm_massif_wall(data: RefCounted, d: Vector3, reach: float, from: Vector4) -> Array:
+	var at := dm_massif_at(data, d)
+	var m := float(at[0])
+	var here := Vector3(from.y, from.z, from.w)
+	var down := here - d * here.dot(d)
+	if m <= 0.0 or at[1] == null or reach <= 0.0 or down.length_squared() < 1e-4:
+		return []
+	var native: RefCounted = (at[1] as Zone).dm
+	var radius: float = data.radius
+	down = down.normalized()
+	var along := d.cross(down).normalized()
+	# The piece lies on the slope: seen from above it is shorter down the slope than along it.
+	var a := 0.85 * reach * clampf(here.dot(d), 0.35, 1.0)
+	var b := 0.85 * reach
+	var hs := PackedFloat64Array()
+	var mean := 0.0
+	var fall := 0.0
+	var tilt := 0.0
+	for i in 9:
+		@warning_ignore("integer_division")
+		var x := float(i / 3 - 1)
+		var y := float(i % 3 - 1)
+		var h := float(native.HeightAt((d + (down * (x * a) + along * (y * b)) / radius).normalized(), radius, 2.0, m))
+		hs.append(h)
+		mean += h / 9.0
+		fall += x * h / 6.0
+		tilt += y * h / 6.0
+	var normal := (d - down * (fall / a) - along * (tilt / b)).normalized()
+	var gap := 0.0
+	for i in 9:
+		@warning_ignore("integer_division")
+		gap = maxf(gap, mean + fall * float(i / 3 - 1) + tilt * float(i % 3 - 1) - hs[i])
+	return [mean, normal, gap * normal.dot(d)]
+
+
 ## Is the C# half of the Dying Mountain massifs there (DmMassifNative)? Without it a massif record keeps the
 ## zone's terrain layer.
 static func dm_massif_available() -> bool:

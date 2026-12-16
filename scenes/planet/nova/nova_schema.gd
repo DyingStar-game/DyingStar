@@ -167,6 +167,10 @@ const SCATTER := [
 		+ "plus petits que lui. Pour un champ de dunes, des rangées de cultures, des dalles."],
 	["max_slope_deg", T_FLOAT, 35.0, 0.0, 90.0, "Pente max (°)",
 		"Pas d'objet sur une pente plus raide que cet angle."],
+	["min_slope_deg", T_FLOAT, 0.0, 0.0, 90.0, "Pente min (°)",
+		"0 = pas de minimum. Sinon la couche est faite de morceaux de falaise : posés seulement sur les parois d'un massif "
+		+ "plus raides que cet angle, couchés contre la roche (l'avant du modèle, +X, vers le haut de la pente). "
+		+ "À régler avec « Où » = Massif."],
 	["clump_m", T_FLOAT, 0.0, 0.0, 5000.0, "Taille des amas (m)",
 		"0 = semis uniforme. Sinon les objets se regroupent en amas de cette taille, séparés par du sol dégagé."],
 	["clump_share", T_FLOAT, 0.35, 0.05, 1.0, "Part du sol en amas",

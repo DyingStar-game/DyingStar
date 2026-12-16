@@ -35,18 +35,26 @@ const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
 ## it lies on (_tint_block leaves it as it is).
 const CANYON_TINT_META := &"nova_canyon_tint"
 ## A massif layer's dressed model (sites "massif…"): made in the massif's rock colour (MASSIF_ROCK), each block then
-## takes only part of the ground's hue, as the massif's rock does (dm_roche.gdshader), and a hue of its own.
+## takes only part of the ground's hue, as the massif's rock does (dm_massif.gdshader), and a hue of its own.
 const MASSIF_TINT_META := &"nova_massif_tint"
-## The massif's rock as its fine mesh draws it at mid-height (dm_roche.gdshader, linear).
+## A massif layer's block: where its first object stands (m, planet frame).
+const MASSIF_AT_META := &"nova_massif_at"
+## The massif's rock as its fine mesh draws it at mid-height (dm_massif.gdshader, linear).
 const MASSIF_ROCK := Color(0.30, 0.20, 0.13)
-## How much of the ground's hue a massif block takes (the rock's own share at its foot, dm_roche "part").
+## How much of the ground's hue a massif block takes (about the rock's own at its foot, dm_massif.gdshader "share").
 const MASSIF_GROUND_SHARE := 0.65
 ## How far a massif block's hue strays from its neighbours', per channel.
 const MASSIF_HUE_SPREAD := 0.12
 ## The share of its length a piece on a massif's slope reaches into the rock, up the slope.
 const MASSIF_INTO_SLOPE := 0.35
+## A piece of cliff ("min_slope_deg") is laid on a wall at least this high over the plain (m), and whose rock lies behind
+## the plane of the piece by no more than this share of its reach: its buried part covers that much.
+const WALL_MIN_M := 60.0
+const WALL_GAP_SHARE := 0.2
 ## How far (rad, in all) a massif piece's heading strays from straight up the slope.
 const MASSIF_YAW_SPREAD := 0.5
+## The same for a piece of cliff: neighbours of one wall line up into one band.
+const WALL_YAW_SPREAD := 0.2
 ## load_mesh's meshes by path, in the game ([mesh or null]); guarded: the scatter's layers are read on a worker.
 static var _meshes_read: Dictionary = {}
 static var _meshes_mutex := Mutex.new()
@@ -295,17 +303,54 @@ static func _canyon_tint(m: Mesh, body: NovaBody, id: int) -> void:
 	m.set_meta(CANYON_TINT_META, true)
 
 
-static var _massif_rock: Material = null
+static var _massif_rocks := {}
+static var _massif_turn := Basis.IDENTITY
 
 
-## The massif's rock (DmFineMeshNode.material in massif mode) for the untextured pieces laid on it; one for all.
-static func massif_rock_material() -> Material:
-	if _massif_rock == null:
+## The massif's rock (DmFineMeshNode.massif_material) for the untextured pieces laid on it, one per massif [param zone]
+## of [param data], in the massif's own frame: the stone runs on from its fine mesh. Without one: what a piece's model
+## is made with, until its block is laid on a massif.
+static func massif_rock_material(data: RefCounted = null, zone: MountainRelief.Zone = null) -> Material:
+	var id := zone.dm_key if zone != null else ""
+	if not _massif_rocks.has(id):
 		var field: GDScript = load("res://scenes/planet/volcano/dm_fine_mesh.gd")
-		var m: ShaderMaterial = field.material(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, Color(0.45, 0.42, 0.40))
-		m.set_shader_parameter("massif", 1.0)
-		_massif_rock = m
-	return _massif_rock
+		var dust := Color(0.45, 0.42, 0.40)
+		var m: ShaderMaterial
+		if zone == null:
+			m = field.massif_material(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, dust, 0)
+		else:
+			m = field.massif_material(zone.dm.East(), zone.dm.Centre(), zone.dm.North(), dust, zone.prm.seed)
+			m.set_shader_parameter("planet_radius", data.radius)
+		m.set_shader_parameter("monde_vers_planete", _massif_turn)
+		_massif_rocks[id] = m
+	return _massif_rocks[id]
+
+
+## The planet turns: [param to_planet], world axes to the planet's, for the pieces' rock (dm_massif.gdshader reads it
+## where they stand). Every frame, from PlanetTerrain; written only when it moved.
+static func turn_massif_rocks(to_planet: Basis) -> void:
+	if to_planet.is_equal_approx(_massif_turn):
+		return
+	_massif_turn = to_planet
+	for m: ShaderMaterial in _massif_rocks.values():
+		m.set_shader_parameter("monde_vers_planete", to_planet)
+
+
+## The pieces of [param mmi] (a chunk centred at [param center], planet frame) take the rock of the massif they stand on
+## (MASSIF_AT_META: where the first of them is).
+static func _wear_massif_rock(mmi: MultiMeshInstance3D, data: RefCounted, center: Vector3) -> void:
+	var mesh := mmi.multimesh.mesh
+	for surface in mesh.get_surface_count():
+		if mesh.surface_get_material(surface) != massif_rock_material():
+			return
+	var first: Vector3 = mmi.get_meta(MASSIF_AT_META)
+	var zone: MountainRelief.Zone = MountainRelief.dm_massif_at(data, first.normalized())[1]
+	if zone == null:
+		return
+	mmi.material_override = massif_rock_material(data, zone)
+	mmi.set_instance_shader_parameter("dm_tile_origin", center - zone.dm.Centre() * data.radius)
+	mmi.set_instance_shader_parameter("plaine_instance",
+			first.length() - data.radius - MountainRelief.dm_massif_surface(data, first.normalized()).x)
 
 
 ## Dressed mesh [param m] of a massif layer: its rock surfaces take the massif's rock colour (MASSIF_ROCK) at variant
@@ -564,7 +609,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 					elif NovaSites.id_of(int(of.call("site"))).begins_with("massif"):
 						_massif_tint(m, body, id)
 						# An untextured piece (the massif's buttresses and pillars, made by Dying Mountain) wears the
-						# massif's own rock (dm_roche.gdshader), not the plain's ground.
+						# massif's own rock (dm_massif.gdshader), not the plain's ground.
 						for surface in m.get_surface_count():
 							if m.surface_get_material(surface) == look:
 								m.surface_set_material(surface, massif_rock_material())
@@ -608,6 +653,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"wind_align": float(of.call("wind_align")),
 				"regular": float(of.call("regular")),
 				"cos_slope": cos(deg_to_rad(float(of.call("max_slope_deg")))),
+				# Over 0: pieces of cliff, laid against a massif's walls steeper than that only.
+				"wall_cos": cos(deg_to_rad(float(of.call("min_slope_deg")))) if float(of.call("min_slope_deg")) > 0.0 else 0.0,
 				"meshes": meshes,
 				"heights": heights,
 				"reaches": reaches,
@@ -922,14 +969,29 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					else r11 + (1.0 - tx) * (r01 - r11) + (1.0 - ty) * (r10 - r11)
 			var site := int(d.get("site", 0))
 			var uphill := Vector3.ZERO  # on a massif's rock: the way up its slope (the piece's +X turns to it)
-			var band := -1  # on a massif's rock: its height over the plain in 250 m steps (dm_roche's colour)
+			var on_rock := false  # on a massif's rock: a block of its own (MASSIF_AT_META)
+			var wall_cos := float(d.get("wall_cos", 0.0))
 			if site != 0:
 				var here := NovaSites.site_at(sites, up, rad - sites_radius)
 				if not NovaSites.keeps(site, here):
 					continue
 				# On a massif's slopes and crests the rock is its fine mesh, high over this ground: the object goes onto it.
 				var lift := NovaSites.lift_at(sites, up, here)
-				if lift.x > 0.0:
+				if wall_cos > 0.0:
+					# A piece of cliff: on the plane of the wall under all of it, none where the wall is too gentle, or so
+					# broken that a side of the piece would stand off the rock.
+					var wall := NovaSites.wall_at(sites, up, float(d.reaches[mi]) * sc, lift) if lift.x > WALL_MIN_M else []
+					if wall.is_empty():
+						continue
+					n = wall[1]
+					if n.dot(up) > wall_cos or n.dot(up) < d.cos_slope \
+							or float(wall[2]) > WALL_GAP_SHARE * float(d.reaches[mi]) * sc:
+						continue
+					rad += float(wall[0])
+					wide = false
+					on_rock = true
+					uphill = (up * n.dot(up) - n).normalized()
+				elif lift.x > 0.0:
 					# Only a layer kept to the massif climbs onto it: a biome's own rocks ("!canyon" keeps the massif
 					# too) would stand on its slopes in the plain's colour, and under its rock they are never seen.
 					if not bool(d.get("on_massif", false)):
@@ -943,7 +1005,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					uphill = -(ln - up * ln.dot(up))
 					if uphill.length_squared() > 1e-10:
 						uphill = uphill.normalized()
-					band = roundi(lift.x / 250.0)
+					on_rock = true
 			if wide:
 				var sunk := float(d.sink) * float(d.heights[mi]) * sc
 				var fit := footprint_fit(ground_at, up, ground_radius, float(d.reaches[mi]) * sc)
@@ -958,7 +1020,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 					float(up.z) * rad - float(center.z))
 			# A piece on a massif's slope reaches into the mountain: a share of its length up the slope, so its high end
 			# grows out of the rock instead of standing on it (Hugo, 13/12).
-			if uphill != Vector3.ZERO:
+			if uphill != Vector3.ZERO and wall_cos <= 0.0:
 				p += uphill * (MASSIF_INTO_SLOPE * float(d.reaches[mi]) * sc)
 			var axis := up.slerp(n, d.align).normalized()
 			var mesh: Mesh = d.meshes[mi]
@@ -966,7 +1028,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var basis: Basis
 			if uphill != Vector3.ZERO:
 				# Its high end (+X, as Dying Mountain exports its pieces) up the mountain, within a few degrees.
-				basis = _basis_to_wind(axis, uphill, (cell_rows[at + 5] - 0.5) * MASSIF_YAW_SPREAD).scaled(Vector3.ONE * sc)
+				var spread := MASSIF_YAW_SPREAD if wall_cos <= 0.0 else WALL_YAW_SPREAD
+				basis = _basis_to_wind(axis, uphill, (cell_rows[at + 5] - 0.5) * spread).scaled(Vector3.ONE * sc)
 			elif wind_align > 0.0:
 				basis = _basis_to_wind(axis, NovaWind.prevailing(up),
 						(cell_rows[at + 5] - 0.5) * TAU * (1.0 - wind_align)).scaled(Vector3.ONE * sc)
@@ -975,8 +1038,8 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			var origin: Vector3 = p - axis * (float(d.sink) * float(d.heights[mi]) * sc)
 			@warning_ignore("integer_division")
 			var key := [mesh, cx * blocks / r + (cy * blocks / r) * blocks, float(d.view_limit), layer]
-			if band >= 0:
-				key.append(band)
+			if on_rock:
+				key.append(true)
 			var rows: PackedFloat32Array = out.get(key, PackedFloat32Array())
 			rows.append_array([basis.x.x, basis.y.x, basis.z.x, origin.x,
 					basis.x.y, basis.y.y, basis.z.y, origin.y,
@@ -1190,9 +1253,8 @@ static func build_node(key: Array, rows: PackedFloat32Array, layers: int, center
 		COLLISION_DEBUG.on_block(mmi, rows)
 	if (key[0] as Mesh).has_meta(BASE_TINT_META):
 		mmi.ready.connect(_tint_block.bind(mmi, center), CONNECT_ONE_SHOT)
-	# On a massif's rock: the height its colour is drawn for (dm_roche: the rock's colour changes with it).
 	if key.size() > 4:
-		mmi.set_instance_shader_parameter("relief_instance", float(key[4]))
+		mmi.set_meta(MASSIF_AT_META, center + Vector3(rows[3], rows[7], rows[11]))
 	return mmi
 
 
@@ -1213,10 +1275,12 @@ static func _tint_block(mmi: MultiMeshInstance3D, center: Vector3) -> void:
 	var ratio := ground_ratio(planet.planet_data.nova.biome_tint(vertex), base)
 	if mmi.multimesh.mesh.has_meta(MASSIF_TINT_META):
 		ratio = massif_ratio(ratio, center)
-		# The massif's own rock on its untextured pieces (dm_roche): the plain's colour and a hue of the block's own.
+		# The massif's own rock on its untextured pieces (dm_massif): the plain's colour and a hue of the block's own.
 		var g := planet.planet_data.nova.biome_tint(vertex)
 		var hue := massif_ratio(Vector3.ONE, center)
 		mmi.set_instance_shader_parameter("teinte_instance", Vector3(g.r * hue.x, g.g * hue.y, g.b * hue.z))
+		if mmi.has_meta(MASSIF_AT_META):
+			_wear_massif_rock(mmi, planet.planet_data, center)
 	mmi.set_instance_shader_parameter("ground_ratio", ratio)
 
 

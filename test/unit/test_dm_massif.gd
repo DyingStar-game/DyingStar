@@ -225,3 +225,84 @@ func test_the_scatter_knows_the_foot_of_the_walls() -> void:
 	var sites: GDScript = load("res://scenes/planet/nova/nova_sites.gd")
 	var foot: int = sites.SITES.map(func(e: Array) -> String: return e[0]).find("massif/foot")
 	assert_true(sites.keeps(foot, "massif/foot") and not sites.keeps(foot, "massif"), "a foot layer lies at the foot only")
+
+
+## What the scatter asks of a planet's data, with one massif on it.
+class OneMassif extends RefCounted:
+	var export_nside := 1024
+	var radius := RADIUS
+	var zones: Array = []
+
+	func get_chunk_mountain_zones(_nside: int, _ipix: int) -> Array:
+		return zones
+
+	func get_chunk_volcanoes(_nside: int, _ipix: int) -> Array:
+		return []
+
+
+func test_the_pieces_of_cliff_lie_on_the_steep_walls_only() -> void:
+	if not MountainRelief.dm_massif_available() or not MountainRelief.native_available():
+		return
+	const SIDE := 8192
+	const RES := 4
+	const REACH := 48.0
+	var data := OneMassif.new()
+	data.zones = [MountainRelief.prepare_zone(_record(), _mpd)]
+	var zones := {"sites": [[load("res://scenes/planet/nova/sites/massif_site.gd"), data]], "radius": RADIUS}
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(2.0 * REACH, 30.0, 2.0 * REACH)
+	var nside := SIDE << 4
+	var desc := {"variant": 0, "slot": 11, "seed": 7, "nside": nside, "clump_cells": 1, "clump_share": 1.0,
+		"cell_side_m": HEALPix.pixel_side_length(nside, RADIUS), "view_m": 2600.0, "view_limit": 0.0, "spill": 0.0,
+		"density": 1.0, "scale_min": 0.6, "scale_max": 1.5, "sink": 0.15, "align": 1.0, "cos_slope": cos(deg_to_rad(78.0)),
+		"wall_cos": cos(deg_to_rad(50.0)), "site": 5, "on_massif": true, "meshes": [mesh],
+		"heights": PackedFloat32Array([30.0]), "reaches": PackedFloat32Array([REACH]),
+		"solid_scales": PackedFloat32Array([NovaScatter.solid_scale(mesh.get_aabb(), 0.15)])}
+	# The chunks of a few of its steep walls.
+	var chunks := {}
+	for i in 1600:
+		@warning_ignore("integer_division")
+		var d := HEALPix.lonlat2vec(CENTRE.x + (i % 40 - 20) * 0.005, CENTRE.y + (i / 40 - 20) * 0.005)
+		var rock := MountainRelief.dm_massif_surface(data, d)
+		var wall := MountainRelief.dm_massif_wall(data, d, REACH, rock)
+		if chunks.size() < 12 and not wall.is_empty() and (wall[1] as Vector3).dot(d) < cos(deg_to_rad(52.0)):
+			chunks[HEALPix.vec2pix_nest(SIDE, d)] = true
+	var laid := 0
+	for ipix: int in chunks:
+		var dirs: Array = HEALPix.get_pixel_grid(SIDE, ipix, RES)
+		var center := PlanetChunk.snap_to_f32(HEALPix.pix2vec_nest(SIDE, ipix) * RADIUS)
+		var grid := PackedVector3Array()
+		for yi in RES + 1:
+			for xi in RES + 1:
+				grid.append((dirs[yi][xi] as Vector3) * RADIUS - center)
+		var vid := PackedInt32Array()
+		vid.resize(grid.size())
+		var ground := NovaScatter.Ground.new(RES, grid, vid, center)
+		var client := NovaScatter.lay_chunk([desc], SIDE, ipix, ground, zones)
+		assert_eq(NovaScatter.lay_chunk([desc], SIDE, ipix, ground, zones, [], true), client, "the server lays the same cliffs")
+		for key: Array in client:
+			var rows: PackedFloat32Array = client[key]
+			for at in range(0, rows.size(), NovaScatter.ROW):
+				laid += 1
+				var piece := NovaScatter.row_transform(rows, at)
+				var up := (center + piece.origin).normalized()
+				var slope := rad_to_deg(piece.basis.y.normalized().angle_to(up))
+				assert_between(slope, 49.9, 78.1, "against a steep wall")
+				assert_gt(piece.basis.x.dot(up), 0.0, "its head up the wall")
+	assert_gt(laid, 10, "the massif's walls carry cliffs")
+
+
+func test_the_pieces_of_cliff_are_solid_and_carry_their_look() -> void:
+	var folder := "res://assets/planets/tarsis_3/environment/massif_cliff/"
+	var names := ["band_01", "band_02", "band_03", "band_04", "spur_01", "spur_02", "spur_03", "roof_01", "roof_02", "roof_03"]
+	for piece: String in names:
+		var path := folder + "massif_cliff_%s.glb" % piece
+		var mesh := NovaScatter.load_mesh(path)
+		if mesh == null:
+			fail_test("%s is missing" % path)
+			continue
+		mesh.set_meta("nova_path", path)
+		var shapes := NovaScatter.solid_shapes(mesh)
+		assert_eq(shapes.size(), 1, "%s: one shape" % piece)
+		assert_true(shapes[0][0] is ConcavePolygonShape3D, "%s: its overhangs collide as they are drawn, no hull" % piece)
+		assert_ne(mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR], null, "%s: its cracks and blocks are in its colours" % piece)
