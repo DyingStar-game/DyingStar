@@ -17,7 +17,7 @@ using System;
 /// DmDet's polynomials; nothing depends on a neighbour, so the client's mesh, the server's collision and every
 /// thread get the same value. Octaves too fine for the caller's spacing are faded, never dropped abruptly.
 /// </summary>
-internal sealed class DmMassifShape
+internal sealed partial class DmMassifShape
 {
     private const int Octaves = 9;
 
@@ -53,6 +53,7 @@ internal sealed class DmMassifShape
             _rot[o + 3] = b * a * t + c * s; _rot[o + 4] = co + b * b * t; _rot[o + 5] = b * c * t - a * s;
             _rot[o + 6] = c * a * t - b * s; _rot[o + 7] = c * b * t + a * s; _rot[o + 8] = co + c * c * t;
         }
+        SetJoints();
     }
 
     // Twelve cube-edge gradients (and four repeats), Perlin's improved noise.
@@ -114,26 +115,36 @@ internal sealed class DmMassifShape
 
     /// <summary>Height (m) at a point of the sphere (m, planet frame): the same whatever the plane.</summary>
     public double HeightAt(double px, double py, double pz, double spacing, double mask)
+        => HeightAt(px, py, pz, spacing, mask, out _);
+
+    /// <summary>The same height, and which broken block the point is on: facet in [0, 1], one number a block (for the
+    /// rock's drawing, DmMassifLook).</summary>
+    public double HeightAt(double px, double py, double pz, double spacing, double mask, out double facet)
     {
+        facet = 0.5;
         if (mask <= 0.0) return 0.0;
         double rise = DmDet.Smooth(mask);
         double h = Base(px, py, pz, spacing, rise, out double u, out double v, out double w);
 
         // Buttresses, ribs and needles (13/12, Hugo : « de vrais contreforts et piliers de 100 a 400 m ») carved in the
         // relief itself, so they wear the massif's rock and face down its slopes everywhere.
+        double slope = 0.0;
         if (spacing <= ButtressMaxSpacing && h > 120.0)
-            h += Buttresses(px, py, pz, h, rise, spacing);
+            h += Buttresses(px, py, pz, h, rise, spacing, out slope);
 
-        // Rock: joints and inclined beds on the high ground (the chains' texture).
+        // Rock: broken along its joints into faces, blocks and flakes (DmMassifBreak.cs). The soft joints and beds it
+        // replaces only remain as a trace: alone they hung on the walls like a pleated curtain.
         double rock = DmDet.Clamp01(h / 120.0);
         if (rock > 0)
         {
+            if (slope > 0.0)
+                h += Break(px, py, pz, h, slope, rise, spacing, out facet);
             double joint = N(u + 0.32 * v, 0.24 * v, w, 32, 12, spacing);
             double cut = N(u + 0.32 * v, 0.25 * v, w, 13, 13, spacing);
             double rough = N(px, py, pz, 6, 14, spacing);
-            h += rock * (15 * joint + 7 * cut + 3 * rough);
+            h += rock * (3 * joint + 1.5 * cut + 1.2 * rough);
             double phase = h + 0.31 * u - 0.17 * v + 0.11 * w + 45 * N(u, v, w, 355, 16, spacing);
-            h += rock * (Bed(phase, 102, 3.4, spacing) + Bed(phase, 43, 1.7, spacing) + Bed(phase, 17, 0.65, spacing));
+            h += rock * (Bed(phase, 102, 1.6, spacing) + Bed(phase, 43, 0.6, spacing));
         }
         // Scree at the foot of the slopes: lumpy, gentle.
         // Not on the outer band of the feather: there the mesh must stay under the plain (no patches of rock poking
@@ -201,9 +212,11 @@ internal sealed class DmMassifShape
     private const double SlopeStep = 70.0;
 
     /// <summary>Height (m) the buttresses add at a point of relief height [param h]: ribs running down the steep faces,
-    /// broken into spurs, and needles on the high crests. Faded in with the grid so tiles of two pitches agree.</summary>
-    private double Buttresses(double px, double py, double pz, double h, double rise, double spacing)
+    /// broken into spurs, and needles on the high crests. Faded in with the grid so tiles of two pitches agree.
+    /// slope: the smooth relief's own there (0 where the grid is too coarse for buttresses).</summary>
+    private double Buttresses(double px, double py, double pz, double h, double rise, double spacing, out double slope)
     {
+        slope = 0.0;
         double fadeIn = 1.0 - DmDet.Smooth((spacing - 0.5 * ButtressMaxSpacing) / (0.5 * ButtressMaxSpacing));
         if (fadeIn <= 0.0) return 0.0;
         // The tangent plane at the point: east (Y x p) and north.
@@ -219,7 +232,7 @@ internal sealed class DmMassifShape
         double hE = Base(px + ex * SlopeStep, py + ey * SlopeStep, pz + ez * SlopeStep, cs, rise, out _, out _, out _);
         double hN = Base(px + nx * SlopeStep, py + ny * SlopeStep, pz + nz * SlopeStep, cs, rise, out _, out _, out _);
         double ge = (hE - h0) / SlopeStep, gn = (hN - h0) / SlopeStep;
-        double slope = Math.Sqrt(ge * ge + gn * gn);
+        slope = Math.Sqrt(ge * ge + gn * gn);
         double steep = DmDet.Smooth((slope - 0.45) / 0.7);
         double add = 0.0;
         if (steep > 0.0)
@@ -306,5 +319,12 @@ internal sealed class DmMaskedMassif : IDmHeight
         return lo + (hi - lo) * ty;
     }
 
-    public double Height(double x, double y, double spacing) => _shape.Height(x, y, spacing, Mask(x, y));
+    public double Height(double x, double y, double spacing) => Height(x, y, spacing, out _);
+
+    /// <summary>Height and the broken block the point is on (DmMassifShape.HeightAt).</summary>
+    public double Height(double x, double y, double spacing, out double facet)
+    {
+        _shape.Point(x, y, out double px, out double py, out double pz);
+        return _shape.HeightAt(px, py, pz, spacing, Mask(x, y), out facet);
+    }
 }

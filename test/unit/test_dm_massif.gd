@@ -123,8 +123,79 @@ func test_a_tile_is_a_function_of_its_coordinates() -> void:
 	assert_eq((a[0] as PackedVector3Array).size(), 65 * 65 + 4 * 64, "65 × 65 vertices and the skirt")
 	assert_eq(a[0], b[0], "the same tile twice")
 	var col: Color = (a[3] as PackedColorArray)[0]
-	assert_almost_eq(col.g, 0.8, 1e-5, "the plain's colour rides in COLOR.gba (dm_roche tints the rock with it)")
+	assert_almost_eq(col.g, 0.8, 1e-5, "the plain's colour rides in COLOR.gba (dm_massif tints the rock with it)")
 	assert_almost_eq(col.a, 0.4, 1e-5)
+
+
+func test_the_rock_reads_the_real_height_and_joins_across_tiles() -> void:
+	if not MountainRelief.dm_massif_available():
+		return
+	var m := _native(CENTRE)
+	var gn := 7
+	var flat := PackedFloat64Array()
+	flat.resize(gn * gn)
+	var mask := flat.duplicate()
+	mask.fill(1.0)
+	var tint := PackedFloat64Array()
+	tint.resize(3 * gn * gn)
+	var origin := HEALPix.lonlat2vec(CENTRE.x, CENTRE.y) * RADIUS
+	var top := 0.0
+	for pitch: float in [4.0, 64.0]:
+		var gp := 16.0 * pitch
+		var looks := []
+		for x0: float in [0.0, 64.0 * pitch]:
+			var arr: Array = m.BuildDrawnTile(RADIUS, x0, 0.0, 64, pitch, flat, gn, x0 - gp, -gp, gp, mask, tint, origin, 8.0, 6.0)
+			var solid: Array = m.BuildTile(RADIUS, x0, 0.0, 64, pitch, flat, gn, x0 - gp, -gp, gp, mask, tint, origin, 8.0, 6.0)
+			assert_eq(arr[0], solid[0], "the client draws the very ground the server collides with")
+			var look: PackedColorArray = arr[4]
+			assert_eq(look.size(), (arr[0] as PackedVector3Array).size(), "one look a vertex, skirt included")
+			looks.append(look)
+		var apart := 0.0
+		for j in 65:
+			var west: Color = looks[0][j * 65 + 64]
+			var east: Color = looks[1][j * 65]
+			apart = maxf(apart, maxf(absf(west.r - east.r), maxf(absf(west.g - east.g), maxf(absf(west.b - east.b), absf(west.a - east.a)))))
+			top = maxf(top, west.r)
+		assert_lt(apart, 1e-3, "two tiles agree on their shared edge (pitch %.0f m)" % pitch)
+	assert_gt(top, 250.0, "the height is in metres, not clamped at 250 m")
+
+
+func test_the_rock_is_broken_into_blocks() -> void:
+	if not MountainRelief.dm_massif_available():
+		return
+	# Read on three 4 m tiles of the massif: many different blocks.
+	var m := _native(CENTRE)
+	var gn := 7
+	var flat := PackedFloat64Array()
+	flat.resize(gn * gn)
+	var mask := flat.duplicate()
+	mask.fill(1.0)
+	var origin := HEALPix.lonlat2vec(CENTRE.x, CENTRE.y) * RADIUS
+	var blocks := {}
+	var sky_low := 1.0
+	var sound := true
+	for x0: float in [0.0, 1024.0, 2048.0]:
+		var arr: Array = m.BuildDrawnTile(RADIUS, x0, 0.0, 64, 4.0, flat, gn, x0 - 64.0, -64.0, 64.0, mask, PackedFloat64Array(),
+				origin, 8.0, 6.0)
+		for c: Color in arr[4]:
+			sound = sound and is_finite(c.r) and absf(c.g) <= 1.0 and c.b >= 0.0 and c.b <= 1.0 and c.a >= 0.0 and c.a <= 1.0
+			blocks[roundi(c.b * 100.0)] = true
+			sky_low = minf(sky_low, c.a)
+	assert_true(sound, "every number in its range")
+	assert_gt(blocks.size(), 8, "blocks of many kinds (%d)" % blocks.size())
+	assert_lt(sky_low, 0.8, "corners the sky hardly reaches (%.2f)" % sky_low)
+
+
+func test_each_massif_has_its_own_rock() -> void:
+	var node: GDScript = load("res://scenes/planet/volcano/dm_fine_mesh.gd")
+	var dust := Color(0.45, 0.42, 0.40)
+	var palettes := {}
+	for look_seed in range(1, 60):
+		var a: ShaderMaterial = node.massif_material(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, dust, look_seed)
+		var b: ShaderMaterial = node.massif_material(Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, dust, look_seed)
+		assert_eq(a.get_shader_parameter("massif_offset"), b.get_shader_parameter("massif_offset"), "the seed alone decides")
+		palettes[a.get_shader_parameter("rock_rust")] = true
+	assert_eq(palettes.size(), node.MASSIF_PALETTES.size(), "every palette is drawn")
 
 
 func test_a_plain_inside_names_its_massif() -> void:

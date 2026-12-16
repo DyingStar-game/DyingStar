@@ -46,6 +46,8 @@ class Relief:
 	## A massif's key (MountainRelief.Zone.dm_key), "" for any other relief: where it stands is its record's
 	## outline feathered inwards (mask_at), read from the pack tile under each point.
 	var zone_key := ""
+	## Massif: what its rock is drawn from (DmFineMeshNode.massif_material): its own palette and patches.
+	var look_seed := 0
 	## Massif: [level, ix, iy] -> whether that quadtree tile touches it (the mask is read on a grid of points).
 	var _touch := {}
 	var _touch_lock := Mutex.new()
@@ -127,6 +129,7 @@ static func relief_of_massif(data: PlanetData, zone: MountainRelief.Zone) -> Rel
 	r.north = zone.dm.North()
 	r.native = zone.dm
 	r.zone_key = zone.dm_key
+	r.look_seed = zone.prm.seed
 	return r
 
 
@@ -144,9 +147,10 @@ static func relief_of_chain(data: PlanetData, ridge: MountainRelief.Ridge) -> Re
 
 
 ## The arrays of the tile whose south-west corner is (x0, y0), of [param size] metres a side at [param pitch]:
-## [vertices, normals, indices] relative to rel.origin_of(x0, y0). Worker-thread safe; the client's mesh and the
-## server's collision both come from here.
-static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: float) -> Array:
+## [vertices, normals, indices, colours] relative to rel.origin_of(x0, y0). Worker-thread safe; the client's
+## mesh and the server's collision both come from here. [param with_look]: a massif's tile also carries what its rock
+## is drawn from (DmMassifNative.BuildDrawnTile), the client's only.
+static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: float, with_look := false) -> Array:
 	# The ground without the relief is smooth: 4 cells a tile side, one more ring around (reading it is the cost of a tile).
 	var gp := size / 4.0
 	var gn := 4 + 3
@@ -165,15 +169,20 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 				var mx := x0 + (i - 1) * gp
 				var my := y0 + (j - 1) * gp
 				mask[j * gn + i] = rel.mask_at(mx, my)
-				# The plain's colour there (the biome the massif stands on): the rock takes its hue (dm_roche).
+				# The plain's colour there (the biome the massif stands on): the rock takes its hue (dm_massif.gdshader).
 				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(mx, my))
 				tint[3 * (j * gn + i)] = gc.r
 				tint[3 * (j * gn + i) + 1] = gc.g
 				tint[3 * (j * gn + i) + 2] = gc.b
 		# A massif's foot runs for kilometres over a plain the coarse ground grid only follows from afar (cracks,
 		# dunes): where it has not risen yet its mesh sinks deep enough to stay under the real ground at that pitch.
-		return rel.native.BuildTile(rel.data.radius, x0, y0, int(round(size / pitch)), pitch, ground, gn, x0 - gp,
-				y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), RIM_SINK_M + MASSIF_SINK_PER_PITCH * pitch, SKIRT_M)
+		var cells := int(round(size / pitch))
+		var sink := RIM_SINK_M + MASSIF_SINK_PER_PITCH * pitch
+		if with_look:
+			return rel.native.BuildDrawnTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
+					y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), sink, SKIRT_M)
+		return rel.native.BuildTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
+				y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), sink, SKIRT_M)
 	return rel.native.BuildTile(rel.data.radius, x0, y0, int(round(size / pitch)), pitch, ground, gn, x0 - gp, y0 - gp, gp,
 			rel.origin_of(x0, y0), RIM_SINK_M, SKIRT_M)
 
@@ -279,11 +288,8 @@ func _process(_delta: float) -> void:
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
 			var albedo := _rel.data.ground_albedo_at(dir)
-			_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
-			if _rel.zone_key != "":
-				_mat.set_shader_parameter("massif", 1.0)
-				# A massif's foot fades to the plain's own colour, not darkened: its band is kilometres long.
-				_mat.set_shader_parameter("sol_couleur", albedo)
+			_mat = (DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo) if _rel.zone_key == ""
+					else DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed))
 		var key: String = _queue.pop_back()
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
@@ -368,7 +374,7 @@ func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, vi
 func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
 	var t0 := Time.get_ticks_usec()
 	var size: float = LEVELS[level][0]
-	var arr := tile_arrays(_rel, x0, y0, size, float(LEVELS[level][1]))
+	var arr := tile_arrays(_rel, x0, y0, size, float(LEVELS[level][1]), true)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = arr[0]
@@ -376,12 +382,26 @@ func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
 	arrays[Mesh.ARRAY_INDEX] = arr[2]
 	if arr.size() > 3:
 		arrays[Mesh.ARRAY_COLOR] = arr[3]  # the relief's height over the ground (dm_roche.gdshader: fade at the foot)
+	var edges := {"verts": _edges(arr[0]), "norms": _edges(arr[1])}
+	if arr.size() > 4:
+		edges["colors"] = _edges(arr[3])
+		edges["looks"] = _edges(arr[4])
+	var mesh := _mesh(arrays, arr[4] if arr.size() > 4 else PackedColorArray())
+	_tile_built.call_deferred(t, mesh, edges, _rel.origin_of(x0, y0), (Time.get_ticks_usec() - t0) / 1000.0)
+
+
+## A mesh of [param arrays]; [param look] (a massif's, DmMassifNative.BuildDrawnTile) rides in CUSTOM0 for dm_massif.gdshader.
+static func _mesh(arrays: Array, look: PackedColorArray) -> ArrayMesh:
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_tile_built.call_deferred(t, mesh, _edges(arr[0]), _edges(arr[1]), _rel.origin_of(x0, y0), (Time.get_ticks_usec() - t0) / 1000.0)
+	var flags := 0
+	if not look.is_empty():
+		arrays[Mesh.ARRAY_CUSTOM0] = look.to_byte_array().to_float32_array()
+		flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	return mesh
 
 
-func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Array, edge_normals: Array, origin: Vector3, ms: float) -> void:
+func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vector3, ms: float) -> void:
 	_running -= 1
 	_built += 1
 	_built_ms += ms
@@ -400,15 +420,16 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Array, edge_normals: Arr
 	add_child(mi)
 	t.node = mi
 	t.edges = edges
-	t.edge_normals = edge_normals
 	if _running == 0:
 		print("[DmFine] %s: %d tile(s) shown, %d built so far, %.1f ms a tile (worker)" % [name, _tiles.size(), _built,
 				_built_ms / _built])
 
 
 # Edges run west to east or south to north. Keep only the perimeter on the CPU.
-static func _edges(vertices: PackedVector3Array) -> Array:
-	var result := [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+# [param vertices]: one value a vertex (positions, normals, colours).
+static func _edges(vertices: Variant) -> Array:
+	var empty: Variant = vertices.slice(0, 0)
+	var result := [empty, empty.duplicate(), empty.duplicate(), empty.duplicate()]
 	for i in 65:
 		result[0].append(vertices[i])
 		result[1].append(vertices[i * 65 + 64])
@@ -456,15 +477,23 @@ func _update_joins() -> void:
 		var verts := PackedVector3Array()
 		var idx := PackedInt32Array()
 		var norms := PackedVector3Array()
+		var colors := PackedColorArray()
+		var looks := PackedColorArray()
 		for side in 4:
 			if adjacent[side] == "":
 				continue
 			var other: Dictionary = _tiles[adjacent[side]]
 			var shift := (other.node as Node3D).position - mi.position
 			var start := 32 * ((ix if side % 2 == 0 else iy) & 1)
-			_bridge(tile.edges[side], other.edges[(side+2)%4], start, shift, verts, idx)
-			norms.append_array(tile.edge_normals[side])
-			norms.append_array(other.edge_normals[(side+2)%4].slice(start, start+33))
+			var facing := (side + 2) % 4
+			_bridge(tile.edges.verts[side], other.edges.verts[facing], start, shift, verts, idx)
+			norms.append_array(tile.edges.norms[side])
+			norms.append_array(other.edges.norms[facing].slice(start, start+33))
+			if tile.edges.has("looks"):
+				colors.append_array(tile.edges.colors[side])
+				colors.append_array(other.edges.colors[facing].slice(start, start + 33))
+				looks.append_array(tile.edges.looks[side])
+				looks.append_array(other.edges.looks[facing].slice(start, start + 33))
 		if verts.is_empty():
 			continue
 
@@ -473,9 +502,10 @@ func _update_joins() -> void:
 		arrays[Mesh.ARRAY_VERTEX] = verts
 		arrays[Mesh.ARRAY_NORMAL] = norms
 		arrays[Mesh.ARRAY_INDEX] = idx
+		if not colors.is_empty():
+			arrays[Mesh.ARRAY_COLOR] = colors
 		var join := MeshInstance3D.new()
-		join.mesh = ArrayMesh.new()
-		join.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		join.mesh = _mesh(arrays, looks)
 		join.material_override = _mat
 		join.set_instance_shader_parameter("dm_tile_origin", mi.position - _rel.c * _rel.data.radius)
 		mi.add_child(join)
