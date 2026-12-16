@@ -20,6 +20,9 @@ extends RefCounted
 ## to the second. Short at first, as most waits are for a task all but done.
 const SERVE_SLEEP_MIN_US := 50
 const SERVE_SLEEP_MAX_US := 500
+## A wait of the main thread this long (s) is written to the log, once: the game looks frozen, and the line names
+## who waits and whether the task ever started.
+const LONG_WAIT_S := 5.0
 
 ## Set by ClientPerf when the heartbeat is on. Read on the main thread when a task is added.
 static var on: bool = false
@@ -36,6 +39,34 @@ static var _next_token: int = 0
 ## The tasks and groups given out here and not waited for yet (id -> true; the pool numbers both in one series).
 ## The pool says "not completed" of an id it does not know, for ever: only one listed here is polled.
 static var _unjoined: Dictionary = {}
+## The tasks of [method add_claimable_task] not waited for yet: id -> its [_Claim].
+static var _claims: Dictionary = {}
+## Tasks the main thread did itself ([method wait]), that the pool has still to go through: released when it has.
+static var _done_here: Array[int] = []
+
+
+## A task's work, for the first that takes it: the worker the pool gives it to, or the main thread waiting for it.
+class _Claim:
+	extends RefCounted
+	var _action: Callable
+	var _mutex: Mutex = Mutex.new()
+
+	func _init(action: Callable) -> void:
+		_action = action
+
+	## The work, once; null when it was taken already.
+	func take() -> Variant:
+		_mutex.lock()
+		var action: Variant = _action if _action.is_valid() else null
+		_action = Callable()
+		_mutex.unlock()
+		return action
+
+	func is_taken() -> bool:
+		_mutex.lock()
+		var taken: bool = not _action.is_valid()
+		_mutex.unlock()
+		return taken
 
 
 ## WorkerThreadPool.add_task, timed under [param site]. Returns the pool's task id.
@@ -43,6 +74,58 @@ static func add_task(site: String, action: Callable, high_priority: bool = false
 	if not on:
 		return _given_out(WorkerThreadPool.add_task(action, high_priority, description))
 	return _given_out(WorkerThreadPool.add_task(func() -> void: _timed(site, action), high_priority, description))
+
+
+## [method add_task] (low priority), for a task the main thread may need at once: when [method wait] finds that no
+## worker has started it, the main thread does it itself instead of waiting for its turn. That turn is behind every
+## task queued before it (up to 42 s a wait at 4 CPUs, 2026-12-16), and it never comes when the running tasks wait
+## for the main thread themselves: the game froze for good there.
+## Only for [param action] that does the same on either thread: it must not read which thread it runs on, nor take
+## a lock that another task holds while it waits for the main thread (a mesh read back, a load).
+static func add_claimable_task(site: String, action: Callable, description: String = "") -> int:
+	_release_done_here()
+	var claim := _Claim.new(action)
+	var id: int = add_task(site, _run_claim.bind(claim), false, description)
+	_mutex.lock()
+	_claims[id] = claim
+	_mutex.unlock()
+	return id
+
+
+static func _run_claim(claim: _Claim) -> void:
+	var action: Variant = claim.take()
+	if action != null:
+		(action as Callable).call()
+
+
+## Main thread: do the task [param id] here if it may be ([method add_claimable_task]) and no worker has started it.
+## True when done: the pool still has its empty turn to give, released later (_release_done_here).
+static func _claimed_here(id: int) -> bool:
+	_mutex.lock()
+	var claim: _Claim = _claims.get(id)
+	_mutex.unlock()
+	var action: Variant = claim.take() if claim != null else null
+	if action == null:
+		return false
+	(action as Callable).call()
+	_joined(id)
+	_mutex.lock()
+	_done_here.append(id)
+	_mutex.unlock()
+	return true
+
+
+## Releases the tasks done by the main thread whose turn in the pool has passed since.
+static func _release_done_here() -> void:
+	_mutex.lock()
+	var passed: Array[int] = []
+	for i in range(_done_here.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_done_here[i]):
+			passed.append(_done_here[i])
+			_done_here.remove_at(i)
+	_mutex.unlock()
+	for id: int in passed:
+		WorkerThreadPool.wait_for_task_completion(id)
 
 
 ## WorkerThreadPool.add_group_task, each element timed under [param site]. Returns the pool's group id.
@@ -56,16 +139,19 @@ static func add_group_task(site: String, action: Callable, elements: int, tasks_
 
 ## WorkerThreadPool.wait_for_task_completion, the main thread's wait put to [param site] (the caller's file):
 ## a task joined before it is done holds the frame -- and so does a pool kept full by long tasks, which the
-## physics step's own jobs (Jolt) then queue behind. Returns its Error.
+## physics step's own jobs (Jolt) then queue behind. A task of [method add_claimable_task] that no worker has started
+## is done here, at once. Returns its Error.
 static func wait(task_id: int, site: String = "") -> Error:
 	if OS.get_thread_caller_id() != OS.get_main_thread_id():
 		var answer := WorkerThreadPool.wait_for_task_completion(task_id)
 		_joined(task_id)
 		return answer
 	var start: int = Time.get_ticks_usec()
-	_serve_until_done(task_id, WorkerThreadPool.is_task_completed)
-	var err := WorkerThreadPool.wait_for_task_completion(task_id)
-	_joined(task_id)
+	var err: Error = OK
+	if not _claimed_here(task_id):
+		_serve_until_done(task_id, WorkerThreadPool.is_task_completed, site)
+		err = WorkerThreadPool.wait_for_task_completion(task_id)
+		_joined(task_id)
 	if on:
 		_add_wait(site, Time.get_ticks_usec() - start)
 	return err
@@ -78,7 +164,7 @@ static func wait_group(group_id: int, site: String = "") -> void:
 		_joined(group_id)
 		return
 	var start: int = Time.get_ticks_usec()
-	_serve_until_done(group_id, WorkerThreadPool.is_group_task_completed)
+	_serve_until_done(group_id, WorkerThreadPool.is_group_task_completed, site)
 	WorkerThreadPool.wait_for_group_task_completion(group_id)
 	_joined(group_id)
 	if on:
@@ -91,9 +177,14 @@ static func wait_group(group_id: int, site: String = "") -> void:
 ## the pool's own wait the main thread never does: the game froze for good as soon as such workers took every
 ## thread the task waited for could have run on. With 4 CPUs, 3 tasks run at a time: both cold starts measured
 ## on 2026-12-16 ended so, one as the intro was made, one on its way.
-static func _serve_until_done(id: int, is_done: Callable) -> void:
+static func _serve_until_done(id: int, is_done: Callable, site: String) -> void:
 	var sleep_us: int = SERVE_SLEEP_MIN_US
+	var start: int = Time.get_ticks_usec()
+	var said: bool = false
 	while _is_unjoined(id) and not is_done.call(id):
+		if not said and Time.get_ticks_usec() - start > LONG_WAIT_S * 1_000_000.0:
+			said = true
+			print("[PerfTasks] the main thread has waited %.0f s for a task of %s" % [LONG_WAIT_S, site])
 		RenderingServer.force_sync()
 		OS.delay_usec(sleep_us)
 		sleep_us = mini(sleep_us * 2, SERVE_SLEEP_MAX_US)
@@ -131,6 +222,7 @@ static func _given_out(id: int) -> int:
 static func _joined(id: int) -> void:
 	_mutex.lock()
 	_unjoined.erase(id)
+	_claims.erase(id)
 	_mutex.unlock()
 
 

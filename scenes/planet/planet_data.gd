@@ -3808,8 +3808,7 @@ func warm_grade_profiles() -> void:
 ## back to this planet.
 func join_grade_jobs() -> void:
 	if _bake_read_task >= 0:
-		PerfTasks.wait(_bake_read_task, "planet_data")
-		_bake_read_task = -1
+		_wait_line_bake()
 	if _grade_pending.is_empty():
 		return
 	_grade_stop = true
@@ -4314,14 +4313,21 @@ func _warn_no_line_bake(what: String) -> void:
 func start_reading_line_bake() -> void:
 	if _bake_read_task >= 0 or _grade_bake_doc_read or chunk_heightmaps_dir == "":
 		return
-	_bake_read_task = PerfTasks.add_task("planet:line_bake", func() -> void: _load_grade_bake_doc(), false,
+	_bake_read_task = PerfTasks.add_claimable_task("planet:line_bake", func() -> void: _load_grade_bake_doc(),
 			"line bake")
+
+
+## Main thread: the reading over, done here if no worker had started it. It is forgotten first: _load_grade_bake_doc,
+## which the reading runs, waits on this thread for a reading it knows of.
+func _wait_line_bake() -> void:
+	var task := _bake_read_task
+	_bake_read_task = -1
+	PerfTasks.wait(task, "planet_data")
 
 
 func _load_grade_bake_doc() -> Dictionary:
 	if _bake_read_task >= 0 and OS.get_thread_caller_id() == OS.get_main_thread_id():
-		PerfTasks.wait(_bake_read_task, "planet_data")
-		_bake_read_task = -1
+		_wait_line_bake()
 	_grade_bake_doc_mutex.lock()
 	if not _grade_bake_doc_read:
 		_grade_bake_doc_read = true
@@ -5858,8 +5864,9 @@ func dune_pois() -> Array:
 ## streamed tile it reads is still on its way: the answer is then provisional, kept only until one of them lands.
 ## Any thread. The main thread never builds a mask a worker can: when the tiles it read have landed since, it keeps
 ## the last provisional answer while a worker builds the new one ([method _dune_build_later]), it waits for a build
-## already running, and the first mask of a tile sends the eight round it to the workers. Built there each time a
-## tile landed, the weather and the dust read 0.8-1.9 s of masks a frame in the intro's descent (2026-12-14).
+## already running (one still queued it does itself: PerfTasks.add_claimable_task), and the first mask of a tile
+## sends the eight round it to the workers. Built there each time a tile landed, the weather and the dust read
+## 0.8-1.9 s of masks a frame in the intro's descent (2026-12-14).
 ## The chunks (workers) still build every mask they read: only the main thread's readings may lag a landing.
 func dune_mask(ipix: int) -> PackedFloat32Array:
 	_dune_mutex.lock()
@@ -5951,7 +5958,7 @@ func _dune_build_later(ipix: int) -> void:
 		var sig := _dune_pending_sig(ipix)
 		if sig != 0 and int(held[0]) == sig:
 			return
-	var task := PerfTasks.add_task("dune:mask", _dune_build_task.bind(self, ipix), false, "dune:mask")
+	var task := PerfTasks.add_claimable_task("dune:mask", _dune_build_task.bind(self, ipix), "dune:mask")
 	_dune_mutex.lock()
 	_dune_building[ipix] = task
 	_dune_mutex.unlock()

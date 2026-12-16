@@ -336,6 +336,24 @@ func test_sampler_adds_the_dunes_and_native_and_gdscript_agree() -> void:
 		assert_lt(worst_script, 1.0e-6)
 
 
+## A reading that places something waits for the mask: queued behind a pool held up, it is built here.
+func test_a_mask_still_queued_is_built_by_the_reader() -> void:
+	var ipix := _tile()
+	var pd := _planet_with(ipix, _all_sand(ipix))
+	var gate := Semaphore.new()
+	var held: Array[int] = []
+	for i in 64:
+		held.append(PerfTasks.add_task("test:hold", gate.wait))
+	OS.delay_msec(50)
+	pd._dune_build_later(ipix)
+	assert_eq(Array(pd.dune_mask(ipix)), [1.0], "built, the pool still held")
+	for i in held.size():
+		gate.post()
+	for id in held:
+		PerfTasks.wait(id, "test")
+	pd._join_dune_builds()
+
+
 func test_a_body_without_dunes_is_untouched() -> void:
 	var ipix := _tile()
 	var pd := _planet_with(ipix, {})

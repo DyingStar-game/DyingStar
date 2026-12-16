@@ -52,6 +52,55 @@ func test_a_group_that_reads_meshes_back_is_answered() -> void:
 	assert_eq(sum[0], 3 * CROWD)
 
 
+## Tasks that hold every place the pool has for them until [param gate] is posted [constant CROWD] times: what is
+## queued behind them does not start. Returns their ids once the pool is full.
+func _hold_the_pool(gate: Semaphore) -> Array[int]:
+	var ids: Array[int] = []
+	for i in CROWD:
+		ids.append(PerfTasks.add_task("test:hold", gate.wait))
+	OS.delay_msec(50)
+	return ids
+
+
+func _let_go(gate: Semaphore, ids: Array[int]) -> void:
+	for i in CROWD:
+		gate.post()
+	for id in ids:
+		PerfTasks.wait(id, "test")
+
+
+## The running tasks wait for the main thread, the main thread for a task queued behind them: the game froze for
+## good (2026-12-16, 2 CPUs, as the intro was made). Waited for, a claimable one is done by the main thread.
+func test_a_claimable_task_no_worker_started_is_done_by_the_main_thread() -> void:
+	var gate := Semaphore.new()
+	var held := _hold_the_pool(gate)
+	var by: Array[int] = []
+	var id: int = PerfTasks.add_claimable_task("test:claimed", func() -> void: by.append(OS.get_thread_caller_id()))
+	assert_eq(PerfTasks.wait(id, "test"), OK)
+	assert_eq(by, [OS.get_main_thread_id()] as Array[int], "done here, the pool still held")
+	assert_false(PerfTasks._claims.has(id) or PerfTasks._unjoined.has(id), "nothing kept of it")
+	_let_go(gate, held)
+	# Its turn in the pool comes now: not done twice, and the pool's own record of it released.
+	while not WorkerThreadPool.is_task_completed(id):
+		OS.delay_msec(1)
+	assert_eq(by.size(), 1, "done once")
+	PerfTasks.wait(PerfTasks.add_claimable_task("test:next", func() -> void: pass), "test")
+	assert_false(PerfTasks._done_here.has(id), "released")
+
+
+func test_a_claimable_task_a_worker_started_is_waited_for() -> void:
+	var started := Semaphore.new()
+	var by: Array[int] = []
+	var id: int = PerfTasks.add_claimable_task("test:started", func() -> void:
+		started.post()
+		OS.delay_msec(30)
+		by.append(OS.get_thread_caller_id()))
+	started.wait()
+	assert_eq(PerfTasks.wait(id, "test"), OK)
+	assert_eq(by.size(), 1, "done once")
+	assert_ne(by[0], OS.get_main_thread_id(), "by the worker that had it")
+
+
 ## The pool answers "not completed" for ever of a task already waited for: the wait must not poll it.
 func test_waiting_twice_comes_back() -> void:
 	var id: int = PerfTasks.add_task("test:twice", func() -> void: pass)
