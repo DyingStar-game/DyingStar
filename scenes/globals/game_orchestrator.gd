@@ -71,6 +71,8 @@ var _loading_trace: String = ""
 ## When the splash came up and for which stage, for the loading_seconds metric (see _remove_loading_splash).
 var _loading_started_ms: int = 0
 var _loading_stage: String = ""
+## The thread loading the next scene behind the splash (_change_scene_behind_splash), null when none is.
+var _scene_loader: Thread = null
 
 
 func _enter_tree() -> void:
@@ -121,6 +123,7 @@ func _ready():
 ## Every way out of the process passes here, the server's and the tests' get_tree().quit() included, while the
 ## engine's singletons are still alive: join the tile service's download threads now (RemoteTileSource.stop_all).
 func _exit_tree() -> void:
+	PerfTasks.wait_thread(_scene_loader)  # the game closed behind the splash: no thread outlives it
 	RemoteTileSource.stop_all()
 
 
@@ -290,21 +293,29 @@ func _show_loading_splash(text_key: String, status_key: String) -> void:
 	LoadingSplash.status.call_deferred(get_tree(), status_key)
 
 
-## Load the scene at [param path] on a worker while the splash paints (its ring turns, its tips go on), then
-## change to it. Changed to by path, the scene loaded on the main thread: the window froze, ring and all, for
-## as long as it took. One thread without sub-threads, as the menu stage loads its world (MenuStage._load_world).
+## Load the scene at [param path] beside the main thread while the splash paints (its ring turns, its tips go on),
+## then change to it. Changed to by path, the scene loaded on the main thread: the window froze, ring and all, for
+## as long as it took.
+##
+## On a thread of its own, never as a task of the worker pool (load_threaded_request): inside a pool task the
+## engine hands every preload() of the scripts it compiles to a SECOND task, and the two can hold each other for
+## good -- one has the GDScript lock and waits for a resource, the other loads that resource and waits for the
+## lock; or, with 2 CPUs, both workers are taken while a shader's compilation needs one. The game then never left
+## its splash (2026-12-16: every start with 2 CPUs). On a plain thread the preloads load in that same thread.
 func _change_scene_behind_splash(path: String) -> void:
 	await get_tree().process_frame
 	await RenderingServer.frame_post_draw  # the splash painted once
 	var started_ms: int = Time.get_ticks_msec()
 	var load_trace: String = Obs.start_trace("client.scene_load", {"scene": path.get_file()})
 	var scene: PackedScene = null
-	if ResourceLoader.load_threaded_request(path, "", false) == OK:
-		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	_scene_loader = Thread.new()
+	if _scene_loader.start(_load_scene.bind(path)) == OK:
+		while _scene_loader.is_alive():
 			await get_tree().process_frame
-		scene = ResourceLoader.load_threaded_get(path) as PackedScene
+		scene = _scene_loader.wait_to_finish() as PackedScene
+	_scene_loader = null
 	Obs.stop_trace(load_trace)
-	print("[Boot] %.1f s  %s loaded on a worker in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
+	print("[Boot] %.1f s  %s loaded beside the splash in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
 			(Time.get_ticks_msec() - started_ms) / 1000.0])
 	# Called by name: SceneTreeExtended overrides both, and only its versions say scene_changed_custom (which
 	# starts the client in the game's scene). A typed call goes straight to the engine's and says nothing.
@@ -312,6 +323,11 @@ func _change_scene_behind_splash(path: String) -> void:
 		get_tree().call_deferred("change_scene_to_packed", scene)
 	else:
 		get_tree().call_deferred("change_scene_to_file", path)  # says why it does not load
+
+
+## The loading thread's work (_change_scene_behind_splash).
+static func _load_scene(path: String) -> PackedScene:
+	return ResourceLoader.load(path) as PackedScene
 
 
 ## Drop the loading splash if it is still up. Safe to call when there is none.
