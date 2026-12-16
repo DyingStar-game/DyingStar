@@ -225,6 +225,11 @@ var _editor_biome_focus: Node3D = null
 ## distance by that much and stopped the quadtree from ever reaching its
 ## finest depth (so the render could never match the always-finest collision).
 var _cam_alt_above_surface: float = 0.0
+## Client: the last ground read whole under the camera (distance from the centre, m), and the camera there.
+## See [method _ground_under_camera].
+var _cam_ground_m: float = 0.0
+var _cam_ground_at: Vector3 = Vector3.INF
+const CAM_GROUND_KEPT_M := 1000.0
 
 ## Graphics > Terrain distance: stretches (> 1) or compresses (< 1) the LOD distance of every chunk
 ## BEYOND this radius around the camera. Inside it the ground is always cut at full detail, so the
@@ -2800,6 +2805,27 @@ func _compute_star_dir() -> Vector3:
 	return to_star.normalized()
 
 
+## Distance from the centre of the ground under the camera at [param local_cam] (the body's frame), for the LOD's
+## altitude. On a client it never waits for a dune mask (PlanetData.begin_dune_lag): read four times a second, it
+## held the main thread 43-138 s of a cold intro at 4 CPUs, up to 42 s at once (2026-12-16). Until that mask is
+## built the last ground read whole stands, the camera still near it (so a walk into a dune tile does not lift the
+## altitude by a dune's height); further away, the relief without its dunes.
+func _ground_under_camera(local_cam: Vector3) -> float:
+	var dir := local_cam.normalized()
+	if is_server:
+		return planet_data.crack_aware_surface_dist(dir)
+	var lagged := planet_data.dune_lagged
+	planet_data.begin_dune_lag()
+	var ground: float = planet_data.crack_aware_surface_dist(dir)
+	planet_data.end_dune_lag()
+	if planet_data.dune_lagged == lagged:
+		_cam_ground_m = ground
+		_cam_ground_at = local_cam
+	elif _cam_ground_at.distance_to(local_cam) < CAM_GROUND_KEPT_M:
+		return _cam_ground_m
+	return ground
+
+
 func _update_terrain() -> void:
 	var camera_pos := _get_reference_position()
 	if camera_pos == Vector3.INF:
@@ -2857,8 +2883,7 @@ func _update_terrain() -> void:
 		_editor_measure_ground(local_cam / cam_dist)
 		_cam_alt_above_surface = maxf(cam_dist - _editor_ground_r, 0.0)
 	elif cam_dist > 0.0:
-		var _cam_surf_r: float = planet_data.crack_aware_surface_dist(local_cam / cam_dist)
-		_cam_alt_above_surface = maxf(cam_dist - _cam_surf_r, 0.0)
+		_cam_alt_above_surface = maxf(cam_dist - _ground_under_camera(local_cam), 0.0)
 	else:
 		_cam_alt_above_surface = 0.0
 	if not is_server:
