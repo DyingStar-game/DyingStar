@@ -138,6 +138,10 @@ const LIST_PROPS := {"floor_z": true, "floor_w": true}
 const KIND_CANYON_ZONE := 12
 ## Cliff crest lines (export_canyons.py, "clipped_v2"): the same layout, high side on the line's left.
 const KIND_CLIFF := 14
+## Shore cliffs (Dying Cliffs, export_canyons.py → export/planet/shore_cliffs.py, layout "whole_line_v1"): POPULATE
+## records, each a WHOLE open line, at level n1 only. Read once by PlanetData.prepare_shores (ShoreCliffNative.
+## AddLinesPack), never by decode_tile: no mask holds them.
+const KIND_SHORE_CLIFF := 15
 
 ## Bit masks for decode_tile()'s kind_mask (1 << kind).
 const MASK_CRATER := 1 << KIND_CRATER
@@ -394,6 +398,7 @@ static func kind_name(kind: int) -> String:
 		KIND_ROCKY: return "rocky"
 		KIND_CANYON: return "canyon"
 		KIND_CLIFF: return "cliff"
+		KIND_SHORE_CLIFF: return "shore_cliff"
 		KIND_CANYON_ZONE: return "canyon_zone"
 	return ""
 
@@ -494,6 +499,27 @@ func _thread_handle() -> FileAccess:
 # ── Decoding ────────────────────────────────────────────────────────────
 
 ## Resolve a u16 string id through the pack's string table.
+## The string id of [param s] in this pack's table, or -1.
+func string_id(s: String) -> int:
+	return _strings.find(s)
+
+
+## Where kind [param kind]'s block lies in pack tile payload [param bytes]: (offset, record count, bytes), or
+## (-1, 0, 0) when the tile has none.
+static func kind_block(bytes: PackedByteArray, kind: int) -> Vector3i:
+	if bytes.size() < 4:
+		return Vector3i(-1, 0, 0)
+	var kinds := bytes.decode_u16(2)
+	var off := 4 + kinds * 8
+	for i in kinds:
+		var d := 4 + i * 8
+		var size := int(bytes.decode_u32(d + 4))
+		if bytes.decode_u8(d) == kind:
+			return Vector3i(off, bytes.decode_u16(d + 2), size) if off + size <= bytes.size() else Vector3i(-1, 0, 0)
+		off += size
+	return Vector3i(-1, 0, 0)
+
+
 func _sid(i: int) -> String:
 	if i == SID_NONE or i < 0 or i >= _strings.size():
 		return ""

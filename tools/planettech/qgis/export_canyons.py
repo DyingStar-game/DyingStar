@@ -1,6 +1,6 @@
 """
-Export the canyons and cliffs to `parts/canyon_zones.dsmpart`, `parts/canyons.dsmpart`
-and `parts/cliffs.dsmpart`, and relink the pack.
+Export the canyons and cliffs to `parts/canyon_zones.dsmpart`, `parts/canyons.dsmpart`,
+`parts/cliffs.dsmpart` and `parts/shore_cliffs.dsmpart`, and relink the pack.
 =======================================================================================
 
 The three layers of layers/biomes/rocky_landform.py drawn in the massifs stage —
@@ -14,11 +14,17 @@ The game carves the `canyon` lines (kind 13, scenes/planet/canyon/canyon_lines.g
 and the `cliff` lines (kind 14) when PlanetData.pack_canyons is on; the
 `canyon_zone` polygons (kind 12) are stored but not drawn yet.
 
+The `shore_cliff` lines (Dying Cliffs, kind 15) are stored WHOLE at level n1
+(export/planet/shore_cliffs.py): the game raises the plateau to a lip and drops a
+wall into the dust sea along each of them (PlanetData.prepare_shores). No
+shore_cliff layer, or an empty one: no part, the pack is unchanged.
+
 Outputs
 -------
     <planet>_chunks/parts/canyon_zones.dsmpart
     <planet>_chunks/parts/canyons.dsmpart
-    <planet>_chunks/parts/cliffs.dsmpart          then merged into
+    <planet>_chunks/parts/cliffs.dsmpart
+    <planet>_chunks/parts/shore_cliffs.dsmpart    (only with shore_cliff lines)  then merged into
     <planet>_chunks/terrainmodifier.pack          by link_modifiers.link()
 
 Run from QGIS: DyingStar ▸ Export (the plugin). From the Python console:
@@ -44,6 +50,7 @@ import link_modifiers                                   # noqa: E402
 import ds_project                                       # noqa: E402
 from export.planet import dsmp                          # noqa: E402
 from export.planet import canyons as canyons_lib        # noqa: E402
+from export.planet import shore_cliffs as shore_lib     # noqa: E402
 from export.planet.dsmp_strings import StringTable      # noqa: E402
 
 # ============================================================
@@ -194,10 +201,32 @@ def collect_lines(layers):
     return lines
 
 
+def collect_shore_lines(layers):
+    """The shore cliff lines with their table id (the game's line id): a MultiLineString row gives one line per
+    part, the first keeps the id, the next ones are refused (the id would repeat)."""
+    lines = []
+    for layer in layers:
+        n = 0
+        has_id = layer.fields().indexOf("id") >= 0
+        for feat in layer.getFeatures():
+            props = _fields_of(feat)
+            parts = _lines(feat.geometry())
+            if len(parts) > 1:
+                raise ValueError(f"shore_cliff {feat.id()}: a MultiLineString of {len(parts)} parts — one line a row")
+            lid = feat["id"] if has_id and not _is_null(feat["id"]) else feat.id()
+            for pts in parts:
+                lines.append({"id": int(lid), "points": pts, "props": props})
+                n += 1
+        print(f"  {layer.name():<32} {n} line(s)")
+    return lines
+
+
 # ============================================================
 # Export
 # ============================================================
-def export_parts(zones, canyons, cliffs):
+def export_parts(zones, canyons, cliffs, shores=None):
+    """shores: the shore_cliff lines, or None when the project has no shore_cliff layer (its part is then left as
+    it is: a project without the layer must not take the team's shores off the map)."""
     # The team's parts and string table first: this export rewrites only its own parts.
     link_modifiers.pull_parts(PLANET_NAME, EXPORT_DIR)
     parts_dir = link_modifiers.parts_dir_for(PLANET_NAME, EXPORT_DIR)
@@ -231,6 +260,18 @@ def export_parts(zones, canyons, cliffs):
         dsmp.write_part(p, code, levels, manifest)
         print(f"  ✓ {p} ({os.path.getsize(p) / 1024.0:.1f} KB)")
 
+    p = link_modifiers.part_path(PLANET_NAME, "shore_cliff", EXPORT_DIR)
+    if shores:
+        print("  Building shore_cliff part (whole lines, n1)")
+        levels, manifest = shore_lib.build_part(shores, PLANET_RADIUS, table)
+        manifest.update(stamp, source_layer="shore_cliff")
+        dsmp.write_part(p, dsmp.KIND_SHORE_CLIFF, levels, manifest)
+        print(f"  ✓ {p} ({os.path.getsize(p) / 1024.0:.1f} KB)")
+    elif shores is not None and os.path.exists(p):
+        # The layer was emptied: its old part would keep shores the map no longer has.
+        os.remove(p)
+        print(f"  ✓ {p} removed (no shore_cliff line)")
+
     table.assert_extends(baseline)
     table.save(parts_dir)
 
@@ -249,18 +290,21 @@ def prepare(no_link=False):
     zone_layers = find_layers("canyon_zone", Qgis.GeometryType.Polygon)
     canyon_layers = find_layers("canyon", Qgis.GeometryType.Line)
     cliff_layers = find_layers("cliff", Qgis.GeometryType.Line)
-    if not zone_layers and not canyon_layers and not cliff_layers:
-        print("  ✗ No canyon_zone / canyon / cliff layer in the project (re-run "
+    shore_layers = find_layers("shore_cliff", Qgis.GeometryType.Line)
+    if not zone_layers and not canyon_layers and not cliff_layers and not shore_layers:
+        print("  ✗ No canyon_zone / canyon / cliff / shore_cliff layer in the project (re-run "
               "Mettre à jour les couches to create them).")
         return None
     zones = collect_zones(zone_layers)
     canyons = collect_lines(canyon_layers)
     cliffs = collect_lines(cliff_layers)
+    shores = collect_shore_lines(shore_layers) if shore_layers else None
     print("-" * 64)
-    print(f"  {len(zones)} canyon zone(s), {len(canyons)} canyon(s), {len(cliffs)} cliff(s)")
+    print(f"  {len(zones)} canyon zone(s), {len(canyons)} canyon(s), {len(cliffs)} cliff(s), "
+          f"{len(shores or ())} shore cliff(s)")
 
     def work():
-        export_parts(zones, canyons, cliffs)
+        export_parts(zones, canyons, cliffs, shores)
         print("=" * 64)
         print("  ✓ Done.")
         print("=" * 64)

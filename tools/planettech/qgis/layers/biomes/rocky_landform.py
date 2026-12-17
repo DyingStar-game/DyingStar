@@ -158,6 +158,43 @@ CATEGORY.add(Layer(
     ],
 ))
 
+# Not a biome: the shore cliffs of Dying Cliffs (export/planet/shore_cliffs.py, kind 15). Each line is stored whole;
+# the game raises the plateau to the lip and drops a wall below the dust sea along it. The lines come from the
+# generator tools/planettech/shore_cliffs (one id per line: the game's); hand edits are welcome, keep the land on
+# the LEFT.
+CATEGORY.add(Layer(
+    "shore_cliff", "LineString",
+    color="#b0563a",
+    description="Shore cliff of the plateau over the dust sea, land on the LEFT (see export/planet/shore_cliffs.py)",
+    terrain_modifier=True,
+    properties={"ds_kind": "shore_cliff"},
+    stage=STAGE_MASSIFS,
+    direction_marker=True,
+    symbol={"width": "0.8"},
+    fields=[
+        Field("name", "string", "(Optional) Line name"),
+        Field("lip_m", "double", "Absolute altitude of the cliff lip (metres)", widget=Range(0, 20000, 1)),
+        Field("drop_m", "double", "Wall height, from the lip down to the foot under the dust sea (metres)",
+              widget=Range(1, 5000, 1)),
+        Field("land_flat_m", "double", "Width of the flat raised plateau behind the lip (metres)",
+              widget=Range(0, 20000, 10)),
+        Field("land_blend_m", "double", "Width of the land-side ramp back to the natural ground (metres)",
+              widget=Range(0, 20000, 10)),
+        Field("sea_flat_m", "double", "Width of the flat foot on the sea side (metres)", widget=Range(0, 20000, 10)),
+        Field("sea_blend_m", "double", "Width of the sea-side blend back to the natural ground (metres)",
+              widget=Range(0, 20000, 10)),
+        Field("end_taper_m", "double", "Fade of the cliff to the ordinary shore at a closed end (metres)",
+              widget=Range(0, 20000, 10)),
+        Field("seed", "integer", "Noise seed of the wall and coast details — change it to redraw them",
+              widget=Range(0, 1000000000, 1)),
+        Field("open_start", "integer", "1 = the line goes on in another line at its first point (no fade there)",
+              widget=Range(0, 1, 1), default="0"),
+        Field("open_end", "integer", "1 = the line goes on in another line at its last point (no fade there)",
+              widget=Range(0, 1, 1), default="0"),
+        Field("source", "string", "Where the line comes from (generator, file and its hash, or hand-drawn)"),
+    ],
+))
+
 CATEGORY.biome(
     61, 'pressure_canyon', '#4a3a2a',
     ('A deep rift where atmospheric pressure is higher than at the surface. Temperature '

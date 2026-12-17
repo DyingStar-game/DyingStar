@@ -2,13 +2,15 @@
 
 Where the corundum plateau (`outcrop-plateau`) of Tarsis 3 meets the dust sea, the game can raise a cliff along a
 line: the plateau is lifted to a lip, then a wall drops below the sea's surface (Dying Cliffs). The game reads those
-lines from `assets/qgis/export/<planet>_shores.json` (`PlanetData.prepare_shores`, `SHORE_LINES_PATH`); without
-that file nothing changes, the chunk cache key included.
+lines from the MAP: the `shore_cliff` part of the modifier pack (kind 15, whole lines at level n1,
+`tools/planettech/qgis/export/planet/shore_cliffs.py`), exported by `export_canyons.py` from the QGIS layer
+`shore_cliff` (table `<planet>.shore_cliff`), read by `PlanetData.prepare_shores`. Without that part nothing
+changes, the chunk cache key included.
 
-This folder is the command-line tool that traces those lines along **every** shore of the plateau. It is an
-**interim generator**: how these lines are stored and published (as lines of the modifier pack, like the cliffs of
-kind 14, or as a file of their own) is still to be decided with the map team. Until then, this tool writes the JSON
-file the game already reads.
+This folder is the command-line tool that traces those lines along **every** shore of the plateau. It writes a
+lines file (JSON, format 5); the lines reach the QGIS table once (an SQL insert by the table's owner, or by hand in
+QGIS), and from there the map, like every other line of the map. The game itself no longer reads this file
+(`PlanetData.prepare_shores_from` still does, for tests and tools).
 
 - [What it reads and writes](#what-it-reads-and-writes)
 - [Pipeline](#pipeline)

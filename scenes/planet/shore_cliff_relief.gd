@@ -411,7 +411,7 @@ func Configure(radius: float) -> void:
 	_radius = radius
 
 
-## Every line of a shore lines file (PlanetData.SHORE_LINES_PATH): ShoreCliffNative.AddLinesJson's defaults. Returns
+## Every line of a shore lines file (the generator's JSON, tests and tools): ShoreCliffNative.AddLinesJson's defaults. Returns
 ## the number of lines added.
 func AddLinesJson(text: String) -> int:
 	var doc: Variant = JSON.parse_string(text)
@@ -435,6 +435,53 @@ func AddLinesJson(text: String) -> int:
 				float(line.get("end_taper_m", 300.0)), int(line.get("seed", 0)))
 		l.open_start = line.get("open_start", false) == true
 		l.open_end = line.get("open_end", false) == true
+		_lines.append(l)
+		added += 1
+	return added
+
+
+## ShoreCliffNative.AddLinesPack: the SHORE_CLIFF block (kind 15, "whole_line_v1") of a modifier pack tile, the
+## same bytes read the same way (i32 1e-7 degree, millimetres over 1000.0). Returns the number of lines added.
+func AddLinesPack(block: PackedByteArray, count: int, key_sids: PackedInt32Array) -> int:
+	if key_sids.size() < 10:
+		return 0
+	const DEFAULTS_MM: Array[int] = [3345000, 200000, 160000, 360000, 140000, 420000, 300000]
+	var added := 0
+	var p := 0
+	for _r in count:
+		if p + 12 > block.size():
+			break
+		var coverage := block.decode_u8(p + 2)
+		var props := block.decode_u8(p + 3)
+		var id := block.decode_s32(p + 4)
+		var n := block.decode_u16(p + 8)
+		p += 12
+		var v: Array[int] = DEFAULTS_MM.duplicate()
+		v.append_array([0, 0, 0])
+		for _q in props:
+			if block.decode_u8(p + 2) == 2:
+				var slot := key_sids.find(block.decode_u16(p))
+				if slot >= 0 and slot < 10:
+					v[slot] = block.decode_s32(p + 4)
+			p += 8
+		if coverage != 1:
+			continue
+		if p + n * 8 > block.size():
+			break
+		var lon := PackedFloat64Array()
+		var lat := PackedFloat64Array()
+		lon.resize(n)
+		lat.resize(n)
+		for i in n:
+			lon[i] = block.decode_s32(p) * 1.0e-7
+			lat[i] = block.decode_s32(p + 4) * 1.0e-7
+			p += 8
+		if n < 2:
+			continue
+		var l := Line.new(id, lon, lat, _radius, v[0] / 1000.0, v[1] / 1000.0, v[2] / 1000.0, v[3] / 1000.0,
+				v[4] / 1000.0, v[5] / 1000.0, v[6] / 1000.0, v[7])
+		l.open_start = v[8] != 0
+		l.open_end = v[9] != 0
 		_lines.append(l)
 		added += 1
 	return added

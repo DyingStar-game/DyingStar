@@ -37,7 +37,7 @@ public partial class ShoreCliffNative : RefCounted
         if (_lines.Count > 0) _lines[_lines.Count - 1].SetOpenEnds(start, end);
     }
 
-    /// <summary>Every line of a shore lines file (the JSON of PlanetData.SHORE_LINES_PATH), parsed here: a planet's
+    /// <summary>Every line of a shore lines file (the generator's JSON, tests and tools), parsed here: a planet's
     /// file holds a million vertices. Returns the number of lines added.</summary>
     public int AddLinesJson(string text)
     {
@@ -63,6 +63,55 @@ public partial class ShoreCliffNative : RefCounted
             if (_lines.Count > before)
             {
                 SetOpenEnds(B("open_start"), B("open_end"));
+                added++;
+            }
+        }
+        return added;
+    }
+
+    /// <summary>The metre fields a record leaves out take AddLinesJson's defaults (mm).</summary>
+    private static readonly int[] PackDefaultsMm = { 3345000, 200000, 160000, 360000, 140000, 420000, 300000 };
+
+    /// <summary>Every line of the SHORE_CLIFF block (kind 15, layout "whole_line_v1", export/planet/shore_cliffs.py)
+    /// of a modifier pack tile: [param count] POPULATE records, each a whole open line, biome_index its id, the i32
+    /// props lip_mm … end_taper_mm (mm), seed, open_start, open_end. [param keySids] gives the string id of those ten
+    /// keys in that order (-1: not in the pack's table). Coordinates are i32 in 1e-7 degree. Returns the number of
+    /// lines added. ShoreCliffRelief.AddLinesPack reads the same bytes the same way.</summary>
+    public int AddLinesPack(byte[] block, int count, int[] keySids)
+    {
+        if (block == null || keySids == null || keySids.Length < 10) return 0;
+        int added = 0, p = 0;
+        var v = new int[10];
+        for (int r = 0; r < count; r++)
+        {
+            if (p + 12 > block.Length) break;
+            int coverage = block[p + 2], props = block[p + 3];
+            int id = BitConverter.ToInt32(block, p + 4);
+            int n = BitConverter.ToUInt16(block, p + 8);
+            p += 12;
+            for (int k = 0; k < 7; k++) v[k] = PackDefaultsMm[k];
+            v[7] = 0; v[8] = 0; v[9] = 0;
+            for (int q = 0; q < props; q++, p += 8)
+            {
+                int key = BitConverter.ToUInt16(block, p);
+                if (block[p + 2] != 2) continue;   // VTYPE_I32 only
+                int slot = Array.IndexOf(keySids, key);
+                if (slot >= 0 && slot < 10) v[slot] = BitConverter.ToInt32(block, p + 4);
+            }
+            if (coverage != 1) continue;           // COVERAGE_PARTIAL: the vertices follow
+            if (p + n * 8 > block.Length) break;
+            var lon = new double[n]; var lat = new double[n];
+            for (int i = 0; i < n; i++, p += 8)
+            {
+                lon[i] = BitConverter.ToInt32(block, p) * 1.0e-7;
+                lat[i] = BitConverter.ToInt32(block, p + 4) * 1.0e-7;
+            }
+            int before = _lines.Count;
+            AddLine(id, lon, lat, v[0] / 1000.0, v[1] / 1000.0, v[2] / 1000.0, v[3] / 1000.0, v[4] / 1000.0,
+                    v[5] / 1000.0, v[6] / 1000.0, v[7]);
+            if (_lines.Count > before)
+            {
+                SetOpenEnds(v[8] != 0, v[9] != 0);
                 added++;
             }
         }
