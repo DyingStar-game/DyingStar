@@ -20,6 +20,8 @@ const MediumBenchScript := preload("res://levels/menu_stage/medium_bench.gd")
 ## The set: edit it in Godot (move, add, remove props, figures, trucks and viewpoints).
 const WORLD_SCENE : String = "res://levels/menu_stage/menu_stage_world.tscn"
 const PLANET_NAME : String = "tarsis_3"
+## The planet's own scene, the one WORLD_SCENE instances.
+const PLANET_SCENE : String = "res://scenes/systems/tarsis/tarsis_3.tscn"
 ## The planet's node in WORLD_SCENE.
 const PLANET_NODE : StringName = &"Tarsis3"
 ## Longest wait for the first ground and a settled sun before the menu shows anyway.
@@ -46,8 +48,6 @@ var _live : bool = false
 var _resnap_left : float = 0.0
 var _resnap_tick : float = 0.0
 var _ground : DrawnGround = null
-## The WorkerThreadPool task this stage waits for (_load_world, _pipelines_compiled), -1 when none runs.
-var _pending_task : int = -1
 ## The wait for the stage's pipelines (_pipelines_compiled), null when none.
 var _pipelines : PipelineMarker = null
 
@@ -70,6 +70,7 @@ func _ready() -> void:
 			% (" (off by default on this machine)" if SettingsManager.render.is_weak_machine() else ""))
 		BootTrace.step("menu stage off: still image")
 		_splash(false)  # GameOrchestrator showed it while this scene loaded: the menu is ready
+		_prepare_planet_ahead()
 		return
 	# The splash first, over the menu: its buttons appear with the stage, not before it.
 	_splash(true)
@@ -83,9 +84,6 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _probe != null:
 		_probe.wait()
-	if _pending_task != -1:
-		PerfTasks.wait(_pending_task, "menu_stage")
-		_pending_task = -1
 	if _pipelines != null:
 		_pipelines.release()
 	_session.end()
@@ -234,8 +232,33 @@ func _build() -> void:
 		add_child(medium)
 
 
-## The world scene, loaded on a worker thread, then its planet's data prepared on another
-## (PlanetData.prepare_off_main_thread): frames go on meanwhile. Null when left before the end, or when
+## The planet's scene of a menu without its stage, held until the next scene takes it: its PlanetData is the one the
+## intro and the game get.
+static var _planet_ahead : PackedScene = null
+
+
+## Without the stage (a weak machine), what it would have made of the planet is made all the same while the menu shows:
+## the intro waits for what is left of it only. Not in a headless run, which has no planet to show.
+func _prepare_planet_ahead() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if _planet_ahead == null:
+		if ResourceLoader.load_threaded_request(PLANET_SCENE, "", false) != OK:
+			return
+		while ResourceLoader.load_threaded_get_status(PLANET_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				return  # the game was entered: the intro loads it, and prepares it
+		_planet_ahead = ResourceLoader.load_threaded_get(PLANET_SCENE) as PackedScene
+	if _planet_ahead == null:
+		return
+	var data : PlanetData = _planet_data_property(_planet_ahead.get_state(), 0)
+	if data != null:
+		data.start_preparing()
+
+
+## The world scene, loaded on a worker thread, then its planet's data prepared on a thread of its own
+## (PlanetData.start_preparing): frames go on meanwhile. Null when left before the end, or when
 ## the scene does not load.
 ## One loading thread, without sub-threads: with them, on 2 or 4 worker threads, the load hung for good on
 ## the mannequin's or the bust's materials (a worker waiting for shaders ran another sub-load, which waited
@@ -261,16 +284,14 @@ func _load_world() -> PackedScene:
 		push_error("[MenuStage] %s did not load" % WORLD_SCENE)
 		return null
 	var data : PlanetData = planet_data_of(scene)
-	BootTrace.step("menu stage: world loaded, preparing the planet's data on a worker")
+	BootTrace.step("menu stage: world loaded, preparing the planet's data on a thread")
 	_status("%%LOADING_PLANET_DATA")
 	if data != null:
-		_pending_task = PerfTasks.add_task("menu_stage:planet_data", data.prepare_off_main_thread, true, "MenuStage planet data")
-		while not WorkerThreadPool.is_task_completed(_pending_task):
+		data.start_preparing()
+		while data.is_preparing():
 			await get_tree().process_frame
 			if not is_inside_tree():
-				return null  # _exit_tree waits for the task
-		PerfTasks.wait(_pending_task, "menu_stage")
-		_pending_task = -1
+				return null  # the preparation goes on, for the next scene of this planet
 	BootTrace.step("menu stage: planet data ready")
 	_progress(0.4)
 	return scene

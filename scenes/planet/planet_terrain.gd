@@ -497,8 +497,6 @@ static var lod_morph_enabled := true
 ## Nova scatter tasks still running (task id → true, or a chunk's stop flag: NovaScatter.lay_chunk's cancel),
 ## stopped and joined before the terrain goes (_exit_tree).
 var _nova_scatter_tasks := {}
-## The threads reading what the layers lay (_nova_read_descs), until joined.
-var _nova_descs_threads: Array[Thread] = []
 ## Laying tasks (lay_chunk) running at once, at most. Each holds a core for seconds — a village's chunk for tens
 ## of seconds — and four of them for two minutes after an arrival left the main thread 23 → 32 ms a frame
 ## beside them (2026-11-27: session logs, [CPerfW] nova:scatter_chunk=400%). The nearest chunk goes first.
@@ -652,9 +650,11 @@ var _stale_cursor: int = 0
 var _server_feature_nodes: Dictionary = {}
 ## Client / editor: one lava-lake + plume node per volcano (VolcanoFeatures),
 ## key -> {"node": Node3D, "chunks": {chunk key: true}, "vol": its Volcano, "fx": its lake and plume wanted} —
-## refcounted by the chunks that own the summit, so overlapping LODs never draw two lakes. "node" stays null
-## while the volcano waits in _volcano_build_queue.
+## refcounted by the chunks that own the summit, so overlapping LODs never draw two lakes. "node" is null while the
+## volcano is too far to be seen (_look_at_volcanoes) or waits in _volcano_build_queue; "nothing": it has none to build.
 var _volcano_nodes: Dictionary = {}
+## Time (µs) of the next _look_at_volcanoes.
+var _volcano_look_at: int = 0
 ## Keys of _volcano_nodes whose node is still to build (_pump_volcano_builds), a few a frame, nearest first.
 var _volcano_build_queue: Dictionary = {}
 ## Key of _volcano_build_queue -> {"task": pool id (-1 once joined), "out": VolcanoFeatures.ground_of}: what its
@@ -681,6 +681,8 @@ const VOLCANO_BUILD_BUDGET_MS := 4.0
 ## costs 10-350 ms (its heights, Nova, the dune mask), which took the main thread at every volcano built until
 ## (vol:albedo, 2026-12-14); a few at a time leave the pool to the chunks.
 const VOLCANO_GROUND_TASKS := 2
+## Seconds between two looks at which volcanoes are near enough to have their nodes (_look_at_volcanoes).
+const VOLCANO_LOOK_S := 0.25
 ## GPU bisection switches (client.ini, measurement only — they CHANGE WHAT YOU
 ## SEE): debug_no_volcano_fx hides the volcanoes' lava lakes, plumes and lights;
 ## debug_no_road_surfaces hides every road / lava crust surface. Read once.
@@ -738,6 +740,8 @@ var _server_chunk_queue: Array[Dictionary] = []
 func initialize(data: PlanetData, server_mode: bool) -> void:
 	# pl:* (debug_perf): a body's terrain made, step by step (_pl_mark) -- 3.3 s in one frame for tarsis_3.
 	var _pl := _perf_begin()
+	data.join_preparation()  # what follows reads what it made (PlanetData.start_preparing)
+	_pl = _pl_mark("preparation", _pl)
 	planet_data = data
 	is_server = server_mode
 	if data.cave_catalog != null:
@@ -752,7 +756,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# anything samples a height or opens the modifiers (the cache key below reads their
 		# fingerprints). Null without a reachable service: the planet then runs on the global map.
 		_pl = _pl_mark("start_manifest", _pl)
-		data.remote_source = RemoteTileSource.for_planet(data.planet_name)
+		var prepared := data.take_prepared_source()
+		data.remote_source = prepared if prepared != null else RemoteTileSource.for_planet(data.planet_name)
 		_pl = _pl_mark("start_tile_source", _pl)
 		_warn_version_mismatch(data)
 		data.attach_remote_modifiers()
@@ -2542,14 +2547,13 @@ func _exit_tree() -> void:
 	for task_id: int in _nova_scatter_tasks:
 		join_task(task_id)
 	_nova_scatter_tasks.clear()
-	for thread in _nova_descs_threads:
-		PerfTasks.wait_thread(thread)
-	_nova_descs_threads.clear()
 	_nova_scatter_waiting.clear()
 	_nova_scatter_started.clear()
 	_nova_scatter_running = 0
-	if planet_data != null and planet_data.nova != null:
+	# In the game the body outlives this terrain (PlanetData.nova_kept): what it still reads is the next one's.
+	if Engine.is_editor_hint() and planet_data != null and planet_data.nova != null:
 		planet_data.nova.join_textures()
+		planet_data.nova.join_scatter()
 	if stargrot_registry != null:
 		stargrot_registry.retire()
 	_join_lod_task()
@@ -2586,21 +2590,14 @@ func _join_worker_tasks() -> void:
 			if task_id > 0:  # 0: a recipe answered without a task (_submit_recipe_task), nothing to wait for
 				join_task(task_id)
 			if is_same(tasks, _mesh_tasks):  # the thread its build left writing the cache file
-				PerfTasks.wait_thread(entry.result_ref[2])
+				PerfTasks.wait_thread(entry.result_ref[2], "terrain_mesh_save")
 		tasks.clear()
 	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
 		join_task(int(job["id"]))
 	_pad_jobs.clear()
-	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
-	# as PerfTasks.wait waits: a mesh being loaded is made through the RenderingServer, which answers another
-	# thread only when this one flushes it.
+	# The disk-cache reads in flight touch nothing of the planet: left to end by themselves.
 	for key: String in _cache_loads:
-		var path: String = _cache_loads[key].path
-		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			RenderingServer.force_sync()
-			OS.delay_usec(500)
-		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
-			ResourceLoader.load_threaded_get(path)
+		PerfTasks.leave_load(_cache_loads[key].path)
 	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
@@ -6142,7 +6139,7 @@ func _poll_mesh_tasks() -> void:
 		var writer: Thread = entry.result_ref[2]
 		if writer != null and writer.is_alive():
 			continue  # built, its cache file still being written
-		PerfTasks.wait_thread(writer)
+		PerfTasks.wait_thread(writer, "terrain_mesh_save")
 		PerfTasks.wait(task_id, "planet_terrain")
 		# Out of the table at once: a task id can be waited for only once. Left in until the end of this loop,
 		# an error below kept a spent id there for good — its slot never freed, and _exit_tree's join_task
@@ -6433,7 +6430,14 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	if not NovaBody.is_enabled_for(data.planet_name) or data.chunk_heightmaps_dir == "":
 		return
 	var tk := _perf_begin()
-	var body := NovaBody.open_body(data.planet_name)
+	# In the game a client keeps the body from one scene to the next (the menu, the intro, the game): its material, its
+	# textures and the rocks it laid are the same. Read anew in the editor, whose dock edits its settings.
+	var kept: NovaBody = null if server_mode or Engine.is_editor_hint() else data.nova_kept
+	if kept != null:
+		var pack := NovaBody.pack_for(data.planet_name)
+		if kept.read_from != (pack.get_path() if pack != null else ""):
+			kept = null  # another version of the planet, or the tile service answers at last
+	var body := kept if kept != null else NovaBody.open_body(data.planet_name)
 	tk = _pl_mark("nova_open", tk)
 	data.nova_relief = body
 	if server_mode:
@@ -6441,7 +6445,9 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 		# scatter drawn, no link to the dock.
 		_nova_read_rock_descs(data, body)
 		return
-	body.build_material(data.terrain_material)
+	if kept == null:
+		body.build_material(data.terrain_material)
+		data.nova_kept = body
 	# The crack network painted on the far ground (the chunks too coarse to carve it): on Nova's own material, the
 	# body's terrain material being one file every body shares.
 	data.apply_crack_paint(body.material)
@@ -6458,30 +6464,15 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	print("[Nova] %s: %d variants" % [data.planet_name, body.variants.size()])
 
 
-## Reads what every chunk lays (NovaScatter.layer_descs) on a thread of its own (it reads models and images back:
-## PerfTasks.start_thread; as a pool task it held a worker 4 min 40 with 2 CPUs), then lays it on the chunks shown.
-## Loading the rocks' models is a second of work on tarsis_3: on the main thread it froze the editor when
-## the body opened and at every scatter setting changed in the dock. Until the answer comes the chunks keep
-## what they have; a newer request drops an older answer.
-func _nova_read_descs(data: PlanetData) -> void:
+## Asks the body for what every chunk lays (NovaBody.read_scatter, read on a thread), then lays it on the chunks
+## shown. Until the answer comes the chunks keep what they have; a newer request drops an older answer.
+## [param again]: the scatter settings changed, what was read no longer stands.
+func _nova_read_descs(data: PlanetData, again := false) -> void:
 	_nova_scatter_gen += 1
-	var gen := _nova_scatter_gen
-	var body := data.nova
-	var radius := data.radius
-	var rock := data.default_rock()
-	var slot := [null]  # the thread, known only once it is started
-	var read := func() -> void:
-		PerfTasks.deferred("nova:descs_read", _nova_descs_read.bind(slot, gen, NovaScatter.layer_descs(body, radius, rock)))
-	slot[0] = PerfTasks.start_thread("nova:read_descs", read)
-	if slot[0] == null:
-		read.call()
-	else:
-		_nova_descs_threads.append(slot[0])
+	data.nova.read_scatter(data.radius, data.default_rock(), _nova_descs_read.bind(_nova_scatter_gen), again)
 
 
-func _nova_descs_read(slot: Array, gen: int, descs: Array) -> void:
-	PerfTasks.wait_thread(slot[0])
-	_nova_descs_threads.erase(slot[0])
+func _nova_descs_read(descs: Array, gen: int) -> void:
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
@@ -7071,7 +7062,7 @@ func _nova_view_changed() -> void:
 func nova_refresh_scatter() -> void:
 	if planet_data == null or planet_data.nova == null:
 		return
-	_nova_read_descs(planet_data)
+	_nova_read_descs(planet_data, true)
 
 
 ## Assemble a client-side visual chunk from a pre-computed [param mesh].
@@ -8481,26 +8472,48 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 		var vkey := VolcanoFeatures.key_of(vol)
 		var entry: Dictionary = _volcano_nodes.get(vkey, {})
 		if entry.is_empty():
-			# Built later, a few a frame (_pump_volcano_builds).
-			entry = {"node": null, "chunks": {}, "vol": vol, "fx": wants_fx}
+			# Built once the eye is near (_look_at_volcanoes), a few a frame (_pump_volcano_builds).
+			entry = {"node": null, "chunks": {}, "vol": vol, "fx": wants_fx, "nothing": false}
 			_volcano_nodes[vkey] = entry
-			_volcano_build_queue[vkey] = true
+			_volcano_look_at = 0
 		(entry["chunks"] as Dictionary)[info.key] = true
 		keys.append(vkey)
 	if not keys.is_empty():
 		info["volcano_keys"] = keys
 
 
-## Builds the nodes of the volcanoes _acquire_volcano_nodes queued, nearest the camera first, for
+## Queues the volcanoes that came near enough to be seen or heard (VolcanoFeatures.in_reach) and frees the nodes of
+## those left behind. [param eye]: the camera in the planet's frame (m).
+func _look_at_volcanoes(eye: Vector3) -> void:
+	for vkey: Variant in _volcano_nodes:
+		var entry: Dictionary = _volcano_nodes[vkey]
+		var node: Variant = entry["node"]
+		if VolcanoFeatures.in_reach(entry["vol"], eye, planet_data.radius, node != null):
+			if node == null and not bool(entry["nothing"]):
+				_volcano_build_queue[vkey] = true
+			continue
+		_volcano_build_queue.erase(vkey)
+		if node != null:
+			if is_instance_valid(node):
+				(node as Node).queue_free()
+			entry["node"] = null
+
+
+## Builds the nodes of the volcanoes _look_at_volcanoes queued, nearest the camera first, for
 ## VOLCANO_BUILD_BUDGET_MS a frame (at least one). A volcano whose chunks all left meanwhile is not built.
 func _pump_volcano_builds() -> void:
 	_reap_volcano_grounds()
-	if _volcano_build_queue.is_empty():
+	var now := Time.get_ticks_usec()
+	var looks := now >= _volcano_look_at and not _volcano_nodes.is_empty()
+	if not looks and _volcano_build_queue.is_empty():
 		return
-	var eye := Vector3.ZERO
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
-	if cam != null:
-		eye = _chunks_node.to_local(cam.global_position).normalized()
+	# The editor looks through its own camera, which the chunks' update follows.
+	var eye := _last_local_cam if cam == null or Engine.is_editor_hint() else _chunks_node.to_local(cam.global_position)
+	if looks:
+		_volcano_look_at = now + int(VOLCANO_LOOK_S * 1e6)
+		_look_at_volcanoes(eye)
+	eye = eye.normalized()
 	_start_volcano_grounds(eye)
 	var t0 := Time.get_ticks_usec()
 	var budget_ms := _frame_budget_ms(VOLCANO_BUILD_BUDGET_MS)
@@ -8542,6 +8555,7 @@ func _pump_volcano_builds() -> void:
 			node = both
 		_perf_end("vol:build", _vtk)
 		if node == null:
+			entry["nothing"] = true
 			continue
 		_vtk = _perf_begin()
 		_chunks_node.add_child(node)

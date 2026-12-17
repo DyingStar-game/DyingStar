@@ -68,6 +68,8 @@ const STAR_NODE := ^"Star"
 const POI_FILE := "res://assets/qgis/export/tarsis_3_poi.json"
 const VILLAGE_POI := "M0001"
 const VILLAGE_SCENE := "res://scenes/_universe/structures/urban/villages/ares_village_mining.tscn"
+## How long a frame places the village's pieces, behind the splash (ms): more builds it sooner, the splash less smooth.
+const PLACE_BUDGET_MS := 30
 ## The intro's music, set over the table's choice from the opening shot on: one track, then silence (the
 ## playlist's gap outlasts the way). Before it, while the intro loads and its title stands, silence.
 const MUSIC := "res://assets/_universe/audio/music/playlists/intro.tres"
@@ -195,10 +197,11 @@ var _seats: Node = null
 var _pointer: Node = null
 var _overlay: CanvasLayer = null
 var _village_local: Vector3 = Vector3.ZERO
+## The thread of _warm_ground, joined on leaving.
+var _ground_thread: Thread = null
 var _t: float = 0.0
 var _running: bool = false
 var _ending: bool = false
-var _pending_task: int = -1
 ## The wait for the first picture's pipelines (_pipelines_compiled), null when none.
 var _pipelines: PipelineMarker = null
 var _fade: ColorRect = null
@@ -228,11 +231,9 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _probe != null:
 		_probe.wait()
-	if _pending_task != -1:
-		PerfTasks.wait(_pending_task, "intro_shuttle")
-		_pending_task = -1
 	if _pipelines != null:
 		_pipelines.release()
+	PerfTasks.wait_thread(_ground_thread, "intro_ground")
 	MusicDirector.set_override(null)
 	_session.end()
 
@@ -309,9 +310,13 @@ func _build() -> void:
 		_planet.planet_terrain.initial_chunks_ready.connect(func() -> void: ground_ready[0] = true, CONNECT_ONE_SHOT)
 		_planet.planet_terrain.unseen = true
 	var village_dir: Vector3 = _village_dir()
+	await _warm_ground(village_dir)
+	if not is_inside_tree():
+		return
 	_village_local = village_dir * _ground(village_dir)
 	_set_clock()
-	_place_village(village_dir)
+	if not await _place_village(village_dir):
+		return
 	_approach = ApproachScript.new()
 	_approach.duration_s = float(_args.get("duration", _approach.duration_s))
 	_approach.radius = _planet.planet_data.radius
@@ -546,16 +551,45 @@ func _village_dir() -> Vector3:
 
 
 ## The game's mining village, as a local copy: no server sends its apartments, nothing in it simulates.
-func _place_village(village_dir: Vector3) -> void:
+## Its pieces enter the tree one after the other, PLACE_BUDGET_MS a frame, behind the splash: its 13 900 nodes at once
+## held the main thread 3 to 5 s. The game brings them one by one too (PoiVillages). False when left meanwhile.
+func _place_village(village_dir: Vector3) -> bool:
+	var scene: PackedScene = await _load_scene(VILLAGE_SCENE)
+	if scene == null:
+		return is_inside_tree()
+	var village := scene.instantiate() as Node3D
+	await get_tree().process_frame
+	if not is_inside_tree():
+		village.free()
+		return false
 	var frame := SurfaceFrame.new(_village_local, _planet.planet_data.radius, _ground)
-	var village := (load(VILLAGE_SCENE) as PackedScene).instantiate() as Node3D
 	village.name = "VillageCopy"
 	village.transform = Transform3D(frame.basis_at(village_dir, 0.0), _village_local)
-	for piece: Node in village.get_children():
+	# The layout's own pads first: a building's pad stands down only if it finds them there (inside_another_pad).
+	var pieces: Array[Node] = village.get_children().filter(func(n: Node) -> bool: return n is TerrainPad)
+	pieces.append_array(village.get_children().filter(func(n: Node) -> bool: return not n is TerrainPad))
+	for piece in pieces:
+		village.remove_child(piece)
+	# The village at the origin while it is built: frames go by, and at its place on the orbit (1e11 m) the physics
+	# engine's boxes, single precision, would all overlap.
+	_world.transform = (_planet.transform * village.transform).affine_inverse()
+	_planet.add_child(village)
+	var frame_start: int = Time.get_ticks_usec()
+	for i in pieces.size():
+		var piece: Node = pieces[i]
 		if piece is SpawnBuilding:
 			(piece as SpawnBuilding).build_on_ready = true
 		ReplicaDress.prepare(piece, true)
-	_planet.add_child(village)
+		village.add_child(piece)
+		if Time.get_ticks_usec() - frame_start > PLACE_BUDGET_MS * 1000:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				for left: Node in pieces.slice(i + 1):
+					left.free()  # in no tree: nothing else frees them
+				return false
+			frame_start = Time.get_ticks_usec()
+	_world.transform = Transform3D.IDENTITY  # what follows reads the universe where it is
+	return true
 
 
 ## The clock frozen at the director's hour: the evening's low sun at the village, or --intro-hour.
@@ -581,6 +615,18 @@ func _sun_dir() -> Vector3:
 func _ground(dir: Vector3) -> float:
 	var data: PlanetData = _planet.planet_data
 	return data.carved_surface_dist(dir) + BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
+
+
+## Reads the ground at [param dir] a first time on a thread: the tiles and the dune mask it makes (0.2 to 0.4 s) are
+## kept for the readings that follow.
+func _warm_ground(dir: Vector3) -> void:
+	var data: PlanetData = _planet.planet_data
+	_ground_thread = PerfTasks.start_thread("intro:ground", func() -> void: data.carved_surface_dist(dir))
+	while _ground_thread != null and _ground_thread.is_alive():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return  # _exit_tree has joined it
+	PerfTasks.wait_thread(_ground_thread, "intro_ground")
 
 
 ## Bearing (degrees from north) at [param from_dir] towards [param to_dir].
@@ -774,29 +820,33 @@ func _save_shot(folder: String, shot_name: String) -> void:
 	image.save_png(folder.path_join(shot_name + ".png"))
 
 
-func _load_world() -> PackedScene:
-	if ResourceLoader.load_threaded_request(WORLD_SCENE, "", false) != OK:
-		push_error("[IntroShuttle] cannot load %s" % WORLD_SCENE)
+## The scene at [param path], loaded beside the main thread. Null when left meanwhile, or when it does not load.
+func _load_scene(path: String) -> PackedScene:
+	if ResourceLoader.load_threaded_request(path, "", false) != OK:
+		push_error("[IntroShuttle] cannot load %s" % path)
 		return null
-	while ResourceLoader.load_threaded_get_status(WORLD_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return null
-	var scene := ResourceLoader.load_threaded_get(WORLD_SCENE) as PackedScene
+	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
 	if scene == null:
-		push_error("[IntroShuttle] %s did not load" % WORLD_SCENE)
+		push_error("[IntroShuttle] %s did not load" % path)
+	return scene
+
+
+func _load_world() -> PackedScene:
+	var scene: PackedScene = await _load_scene(WORLD_SCENE)
+	if scene == null:
 		return null
-	# The planet's slowest data on a worker, as the menu stage does: on the main thread it froze the window.
+	# The planet's data on a thread, as the menu stage does (or what is left of it, the menu having started it).
 	var data: PlanetData = MenuStageScript.planet_data_of(scene)
 	if data != null:
-		_pending_task = PerfTasks.add_task("intro_shuttle:planet_data", data.prepare_off_main_thread, true,
-				"IntroShuttle planet data")
-		while not WorkerThreadPool.is_task_completed(_pending_task):
+		data.start_preparing()
+		while data.is_preparing():
 			await get_tree().process_frame
 			if not is_inside_tree():
 				return null
-		PerfTasks.wait(_pending_task, "intro_shuttle")
-		_pending_task = -1
 	return scene
 
 

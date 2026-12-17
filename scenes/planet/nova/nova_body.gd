@@ -55,6 +55,10 @@ var _profiles_mutex := Mutex.new()
 ## Variants already read from a pack in this process, by the pack's path, date and size: reading them is
 ## 0.4 s on tarsis_3, and the dock and the terrain both ask when a body opens.
 static var _discovered: Dictionary = {}
+## Held while a pack is read: the planet's preparation asks on its thread, the star map or a terrain on the main one.
+static var _discovered_mutex := Mutex.new()
+## Tiles a worker decodes at a time (_read_level).
+const READ_BATCH := 64
 ## Variant id → [min, max, wavelength] of the relief its profile sets, read once on the main thread
 ## ([method fingerprint]); a variant that sets none is absent.
 var _relief: Dictionary = {}
@@ -73,6 +77,17 @@ var _textures_thread: Thread = null
 var means_ready := true
 ## The ground's images whose means were read, kept: a mean is known by its texture's instance.
 var _mean_textures: Array[Texture2D] = []
+## The pack the variants were read from ([method ModifierPack.get_path]), "" without any: a body kept from one scene to
+## the next stands while the planet's pack is the same (PlanetTerrain._nova_setup).
+var read_from := ""
+## What the chunks lay (NovaScatter.layer_descs), kept for the terrains to come; null until read. Main thread.
+var _scatter_descs: Variant = null
+## The thread reading it, null when none runs.
+var _scatter_thread: Thread = null
+## Who waits for that reading: Callables taking the descs.
+var _scatter_waiting: Array[Callable] = []
+## Bumped by each reading: an older one's answer is dropped.
+var _scatter_gen := 0
 ## The texture arrays asked for (_refresh_textures_later) are not on the material yet: the ground is drawn
 ## without its textures meanwhile.
 var _textures_pending := false
@@ -210,11 +225,13 @@ static func slug_of(attrs: Dictionary) -> String:
 ## pack (no tile service) gives the "_default" ground alone.
 static func discover(pack: ModifierPack) -> Array[Dictionary]:
 	var known := pack.get_path() if pack != null else ""
+	_discovered_mutex.lock()
 	if not _discovered.has(known):
 		_discovered[known] = _read_variants(pack)
 	var out: Array[Dictionary] = []
 	for v: Dictionary in _discovered[known]:
 		out.append(v.duplicate(true))
+	_discovered_mutex.unlock()
 	return out
 
 
@@ -233,14 +250,7 @@ static func _read_variants(pack: ModifierPack) -> Array[Dictionary]:
 			var tiles := pack.get_tile_ipix(int(level))
 			if floor_max == 0 and tiles.size() > DISCOVER_MAX_TILES and not keys.is_empty():
 				break
-			for ipix in tiles:
-				var bytes := pack.read_tile(int(level), ipix)
-				complete = complete and not bytes.is_empty()
-				var tile := pack.decode_tile(bytes, 0.0, ModifierPack.MASK_POPULATE)
-				for zone: Dictionary in tile.get("populate_zones", []):
-					var k := zone_key(zone)
-					if not keys.has(k):
-						keys[k] = zone
+			complete = _read_level(pack, int(level), tiles, keys) and complete
 		if cache != "" and complete:
 			write_zones(cache, keys)
 	var sorted := keys.keys()
@@ -249,6 +259,37 @@ static func _read_variants(pack: ModifierPack) -> Array[Dictionary]:
 	for k in sorted:
 		out.append(_variant(out.size() + 1, k, keys[k]))
 	return out
+
+
+## Adds to [param keys] the zones of the [param tiles] of one level, each key's first one in the tiles' order. False
+## when a tile could not be read. Decoded on the workers, a batch each: one tile after the other, tarsis_3's 4 092
+## were 6.4 s of the first launch (2026-12-17).
+static func _read_level(pack: ModifierPack, level: int, tiles: PackedInt64Array, keys: Dictionary) -> bool:
+	@warning_ignore("integer_division")
+	var batches := (tiles.size() + READ_BATCH - 1) / READ_BATCH
+	var found: Array = []  # per batch: [its zones by key, all its tiles read]; a worker writes its own alone
+	for i in batches:
+		found.append([{}, true])
+	var read := func(i: int) -> void:
+		for at in range(i * READ_BATCH, mini((i + 1) * READ_BATCH, tiles.size())):
+			var bytes := pack.read_tile(level, tiles[at])
+			if bytes.is_empty():
+				found[i][1] = false
+			for zone: Dictionary in pack.decode_tile(bytes, 0.0, ModifierPack.MASK_POPULATE).get("populate_zones", []):
+				var k := zone_key(zone)
+				if not (found[i][0] as Dictionary).has(k):
+					found[i][0][k] = zone
+	if batches > 1:
+		PerfTasks.wait_group(PerfTasks.add_group_task("nova:read_zones", read, batches), "nova_body")
+	elif batches == 1:
+		read.call(0)
+	var complete := true
+	for batch: Array in found:
+		complete = complete and batch[1]
+		for k: String in batch[0]:
+			if not keys.has(k):
+				keys[k] = batch[0][k]
+	return complete
 
 
 ## Where the zones a streamed pack's floor holds are kept once read, beside its tiles: decoding the 3890 tiles
@@ -310,9 +351,11 @@ static func pack_for(body: String) -> ModifierPack:
 static func open_body(body: String) -> NovaBody:
 	var b := NovaBody.new()
 	b.planet_name = body
-	b.variants = discover(pack_for(body))
+	var pack := pack_for(body)
+	b.variants = discover(pack)
 	for v in b.variants:
 		b._id_by_key[v.key] = v.id
+	b.read_from = pack.get_path() if pack != null else ""
 	return b
 
 
@@ -873,7 +916,7 @@ func _refresh_textures_later() -> void:
 		var made := _texture_arrays(spec)
 		made["nova_grain"] = grain_texture()
 		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(made))
-	_textures_thread = PerfTasks.start_thread("nova:textures", make)
+	_textures_thread = PerfTasks.start_lasting_thread("nova:textures", make, [false])
 	if _textures_thread == null:
 		make.call()
 
@@ -898,8 +941,62 @@ func _read_means(albedo: PackedStringArray, orh: PackedStringArray) -> void:
 func join_textures() -> void:
 	if _textures_thread == null:
 		return
-	PerfTasks.wait_thread(_textures_thread)
+	PerfTasks.wait_thread(_textures_thread, "nova_textures")
 	_textures_thread = null
+
+
+## Hands [param done] what the chunks lay (NovaScatter.layer_descs), at a later message flush: what was read already,
+## else the reading under way, else a new one, on a thread of its own (it reads models and images back:
+## PerfTasks.start_thread; as a pool task it held a worker 4 min 40 with 2 CPUs). Loading the rocks' models is 20 to
+## 30 s of that thread on tarsis_3 the first time. The reading belongs to the body, not to the terrain that asked: the
+## menu's terrain goes while it runs and the intro's takes it over, where leaving the menu waited 7-10 s for it, to
+## read it all again after (2026-12-17). [param again]: the settings changed, read it anew. Main thread.
+func read_scatter(radius: float, rock: String, done: Callable, again := false) -> void:
+	if again:
+		_scatter_descs = null
+	elif _scatter_descs != null:
+		PerfTasks.deferred("nova:descs_read", done.bind(_scatter_descs))
+		return
+	_scatter_waiting.append(done)
+	if _scatter_thread != null and not again:
+		return
+	_scatter_gen += 1
+	var stop := [false]
+	var slot := [null]  # the thread, known only once it is started
+	var read := _scatter_reading(slot, _scatter_gen, radius, rock, stop)
+	slot[0] = PerfTasks.start_lasting_thread("nova:read_descs", read, stop)
+	if slot[0] == null:
+		read.call()
+	else:
+		_scatter_thread = slot[0]
+
+
+## The work of [method read_scatter]'s thread. It holds the body (a Callable on a method would not).
+func _scatter_reading(slot: Array, gen: int, radius: float, rock: String, stop: Array) -> Callable:
+	var body := self
+	return func() -> void:
+		var descs := NovaScatter.layer_descs(body, radius, rock, false, stop)
+		PerfTasks.deferred("nova:descs_read", func() -> void: body._scatter_read(slot, gen, descs, stop[0]))
+
+
+func _scatter_read(slot: Array, gen: int, descs: Array, stopped: bool) -> void:
+	PerfTasks.wait_thread(slot[0], "nova_descs")
+	if _scatter_thread == slot[0]:
+		_scatter_thread = null
+	if stopped or gen != _scatter_gen:
+		return
+	_scatter_descs = descs
+	var waiting := _scatter_waiting
+	_scatter_waiting = []
+	for done in waiting:
+		if done.is_valid():  # its terrain is gone otherwise
+			done.call(descs)
+
+
+## Wait for the reading under way. The editor only, where nothing else joins it (a terrain closed while it runs).
+func join_scatter() -> void:
+	PerfTasks.wait_thread(_scatter_thread, "nova_descs")
+	_scatter_thread = null
 
 
 func _set_arrays(made: Dictionary) -> void:

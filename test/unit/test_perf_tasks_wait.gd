@@ -131,6 +131,54 @@ func test_a_thread_that_reads_a_mesh_back_is_answered() -> void:
 	PerfTasks.wait_thread(null)
 
 
+## A noise texture is finished by the main thread only, which is held here: the loading thread must not wait for it
+## (2026-12-17, the game left while the biomes were being read). The fault hangs this test.
+func test_a_thread_that_loads_what_the_main_thread_must_finish_is_answered() -> void:
+	var path := "user://test_waitable_load.tres"
+	var made := NoiseTexture2D.new()
+	made.noise = FastNoiseLite.new()
+	ResourceSaver.save(made, path)
+	made = null
+	var loaded: Array = [null]
+	var thread: Thread = PerfTasks.start_thread("test:load", func() -> void: loaded[0] = PerfTasks.load_waitable(path))
+	PerfTasks.wait_thread(thread)
+	assert_true(loaded[0] is NoiseTexture2D)
+	await wait_process_frames(2)
+	assert_eq(ResourceLoader.load_threaded_get_status(path), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "ended since")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## A load nobody wants any more is let go of when it ends, and the game does not quit under it.
+func test_a_load_left_is_collected_later() -> void:
+	var path := "res://assets/_universe/environment/terrain/road_corundum_melted_side.tres"
+	for quitting: bool in [false, true]:
+		ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE)
+		PerfTasks.leave_load(path)
+		assert_eq(PerfTasks._loads_left.size(), 1, "not waited for")
+		if quitting:
+			PerfTasks.join_lasting_threads()
+		else:
+			await wait_until(func() -> bool: return PerfTasks._loads_left.is_empty(), 10.0)
+		assert_true(PerfTasks._loads_left.is_empty())
+		assert_eq(ResourceLoader.load_threaded_get_status(path), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "let go of")
+
+
+## The same, the main thread held by what the loading thread has locked (another planet's biomes).
+func test_a_lock_held_by_a_loading_thread_is_got() -> void:
+	var mutex := Mutex.new()
+	var held := Semaphore.new()
+	var thread: Thread = PerfTasks.start_thread("test:locked_load", func() -> void:
+		mutex.lock()
+		held.post()
+		PerfTasks.load_waitable("res://assets/_universe/environment/terrain/lake_surface.tres")
+		mutex.unlock())
+	held.wait()
+	PerfTasks.lock_serving(mutex)
+	mutex.unlock()
+	PerfTasks.wait_thread(thread)
+	assert_false(thread.is_started())
+
+
 ## The terrain keeps the thread in the very array its action writes to: joined, it must let go of it, or no chunk's
 ## mesh would ever be freed.
 func test_a_joined_thread_lets_go_of_its_action() -> void:
@@ -176,10 +224,9 @@ func test_the_terrain_saves_its_meshes_off_the_pool() -> void:
 ## pool workers, wait for those images: three tiles and the models held the four workers of a small machine
 ## (2026-12-17).
 func test_nova_reads_its_images_and_models_off_the_pool() -> void:
-	var terrain := FileAccess.get_file_as_string("res://scenes/planet/planet_terrain.gd")
-	assert_string_contains(terrain, "PerfTasks.start_thread(\"nova:read_descs\"")
 	var body := FileAccess.get_file_as_string("res://scenes/planet/nova/nova_body.gd")
-	assert_string_contains(body, "PerfTasks.start_thread(\"nova:textures\"")
+	assert_string_contains(body, "PerfTasks.start_lasting_thread(\"nova:read_descs\"")
+	assert_string_contains(body, "PerfTasks.start_lasting_thread(\"nova:textures\"")
 	var field := FileAccess.get_file_as_string("res://scenes/planet/volcano/dm_fine_field.gd")
 	assert_string_contains(field, "nova.means_ready")
 

@@ -31,8 +31,18 @@ const SKIRT_M := 6.0
 ## Tiles started per frame, and running at once.
 const STARTS_PER_FRAME := 3
 const MAX_RUNNING := 8
-## The wanted tiles are worked out again once the viewer has moved this far (m).
+## The wanted tiles are worked out again once the viewer has moved this far (m) where the finest tiles are wanted,
+## and in proportion to the finest tile wanted elsewhere (refresh_step): a tile is split at a distance of so many of
+## its sides, so it is split late by the same share of that distance at every level.
 const REFRESH_M := 24.0
+## The same from high up, as a share of the altitude: from 100 km, 2 km change nothing one can see.
+const REFRESH_PER_ALTITUDE := 0.02
+## Seconds between two looks at the distance of a relief too far away to want any tile (out_of_reach).
+const REST_S := 0.2
+## Seconds before asking again for the tiles of a massif whose record was still downloading (Relief.unanswered).
+const RETRY_S := 0.5
+## At least this long (s) between two lines of the log from one field.
+const LOG_S := 10.0
 
 
 ## One relief the field can mesh: its plane (centre, east, north), its C# object (BuildTile, TouchesTile)
@@ -50,6 +60,8 @@ class Relief:
 	## A massif's key (MountainRelief.Zone.dm_key), "" for any other relief: where it stands is its record's
 	## outline feathered inwards (mask_at), read from the pack tile under each point.
 	var zone_key := ""
+	## Farthest (m) the relief goes from its centre; INF where it is not known (a massif: its record's outline).
+	var extent_m := INF
 	## Massif: what its rock is drawn from (DmFineMeshNode.massif_material): its own palette and patches.
 	var look_seed := 0
 	## A shore cliff (ShoreCliffFineNative, Dying Cliffs): drawn with a massif's rock, its ground read without the
@@ -58,9 +70,14 @@ class Relief:
 	## Massif: [level, ix, iy] -> whether that quadtree tile touches it (the mask is read on a grid of points).
 	var _touch := {}
 	var _touch_lock := Mutex.new()
+	## Massif: pack tile (DM_MASK_NSIDE) -> whether it names the massif; only the tiles read for good.
+	var _named := {}
+	## Massif: a tile asked since this was last cleared could not be answered, its pack tile still downloading.
+	var unanswered := false
 
-	## Does the square [x0, x0 + size]² of the plane hold any of the relief?
-	func touches(x0: float, y0: float, size: float) -> bool:
+	## Does the square [x0, x0 + size]² of the plane hold any of the relief? [param within]: it lies in a bigger one
+	## that does, whose pack tiles are therefore here.
+	func touches(x0: float, y0: float, size: float, within := false) -> bool:
 		if zone_key == "":
 			return native.TouchesTile(x0, y0, size)
 		var key := Vector3(x0, y0, size)
@@ -69,12 +86,26 @@ class Relief:
 		_touch_lock.unlock()
 		if known != null:
 			return known
-		# A massif is tens of kilometres across and rises over its feather: a 5 × 5 grid of points (every quarter
-		# of a 16 km root tile at most 4 km apart) cannot miss one.
+		# Its pack tiles first, the ring _build_tile reads around it included. Not downloaded yet = no answer, kept by
+		# nobody: "no massif here" was remembered for good, and a first visit kept holes in its massifs.
+		var ring := size / 4.0
 		var hit := false
-		for j in 5:
+		var named := within
+		for j in 0 if within else 2:
+			for i in 2:
+				var names := _pack_tile_names(x0 - ring + i * (size + 2.0 * ring), y0 - ring + j * (size + 2.0 * ring))
+				if names < 0:
+					unanswered = true
+					return false
+				named = named or names > 0
+		# A massif is tens of kilometres across and rises over its feather: a 5 × 5 grid of points (every quarter
+		# of a 16 km root tile at most 4 km apart) cannot miss one. None of its
+		# pack tiles names it (they are ~100 km wide): nothing to read.
+		for j in 5 if named else 0:
 			for i in 5:
-				if mask_at(x0 + size * i / 4.0, y0 + size * j / 4.0) > 0.0:
+				var x := x0 + size * i / 4.0
+				var y := y0 + size * j / 4.0
+				if mask_at(x, y) > 0.0:
 					hit = true
 					break
 			if hit:
@@ -83,6 +114,27 @@ class Relief:
 		_touch[key] = hit
 		_touch_lock.unlock()
 		return hit
+
+	## Does the pack tile under (x east, y north) name this massif: 1, 0, or -1 while it is still downloading (queued).
+	func _pack_tile_names(x: float, y: float) -> int:
+		var level := mini(data.export_nside, MountainRelief.DM_MASK_NSIDE)
+		var tile := HEALPix.vec2pix_nest(level, dir_at(x, y))
+		_touch_lock.lock()
+		var known: Variant = _named.get(tile)
+		_touch_lock.unlock()
+		if known != null:
+			return known
+		if not TileResidency.modifiers_ready(data, [Vector2i(tile, level)] as Array[Vector2i]):
+			return -1
+		var names := 0
+		for zone: MountainRelief.Zone in data.get_chunk_mountain_zones(level, tile):
+			if zone.dm != null and zone.dm_key == zone_key:
+				names = 1
+				break
+		_touch_lock.lock()
+		_named[tile] = names
+		_touch_lock.unlock()
+		return names
 
 	## Massif: its mask at (x east, y north), 0 outside its outline, 1 past its feather — the same on client and
 	## server, worker-thread safe.
@@ -108,6 +160,11 @@ class Relief:
 		var d := unit - c
 		return Vector2(d.dot(east), d.dot(north)) * data.radius
 
+	## Is [param eye] (the planet's frame) so far that no tile can be wanted? Exact: a wanted root tile has its
+	## middle within FAR_M + 0.71 side of the viewer, and within extent_m + 0.71 side of the relief's centre.
+	func out_of_reach(eye: Vector3) -> bool:
+		return (eye.normalized() - c).length() * data.radius > extent_m + FAR_M + 1.42 * float(LEVELS[0][0])
+
 	## The tile's own origin in the planet's frame: its south-west corner at altitude 0.
 	func origin_of(x0: float, y0: float) -> Vector3:
 		return dir_at(x0, y0) * data.radius
@@ -124,6 +181,7 @@ static func relief_of_volcano(data: PlanetData, v: VolcanoRelief.Volcano) -> Rel
 	r.north = v.native.North()
 	r.native = v.native
 	r.volcano = v
+	r.extent_m = v.native.Reach()
 	return r
 
 
@@ -172,7 +230,16 @@ static func relief_of_chain(data: PlanetData, ridge: MountainRelief.Ridge) -> Re
 	r.east = ridge.dm.East()
 	r.north = ridge.dm.North()
 	r.native = ridge.dm
+	r.extent_m = ridge.dm.Extent()
 	return r
+
+
+## How far (m) the viewer moves before the wanted tiles of [param finest], the finest level among them, are worked
+## out again: 24 m over the 256 m tiles underfoot, 1.5 km where only 16 km tiles (or none) are wanted. It was 24 m
+## everywhere, so every field of the planet asked its worker again every frame of the intro trip, for the same
+## tiles (7-9 ms a frame, 340 s of workers, 2026-12-16).
+static func refresh_step(finest: int) -> float:
+	return REFRESH_M * float(LEVELS[finest][0]) / TILE_M
 
 
 ## The arrays of the tile whose south-west corner is (x0, y0), of [param size] metres a side at [param pitch]:
@@ -290,6 +357,12 @@ var _built := 0
 var _built_ms := 0.0
 var _last_view := Vector2.INF
 var _altitude := -INF
+var _step := REFRESH_M
+var _logged_ms := -INF
+## Out of reach (Relief.out_of_reach): nothing is looked at before this time (µs).
+var _rest_until := 0
+## Some tiles could not be answered (Relief.unanswered): looked at again from this time on (µs), 0 = nothing to ask.
+var _retry_at := 0
 ## The worker working out the wanted tiles (_collect_wanted), -1 when none, and what it hands back ("wanted"). On the
 ## main thread, a massif's mask read on a grid of points for each new quadtree tile took up to 3.9 s of a frame of the
 ## intro's descent, the view moving past REFRESH_M every frame (2026-12-14).
@@ -310,6 +383,8 @@ static func build(rel: Relief, mat: Material) -> Node3D:
 
 
 func _process(_delta: float) -> void:
+	if Time.get_ticks_usec() < _rest_until:
+		return
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
@@ -320,15 +395,26 @@ func _process(_delta: float) -> void:
 		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
 		var tok: int = ClientPerf.scope_begin()
-		_apply_collect(_collect_out.get("wanted", {}))
+		_step = float(_collect_out.get("step", REFRESH_M))
+		_retry_at = Time.get_ticks_usec() + int(RETRY_S * 1e6) if _collect_out.get("unanswered", false) else 0
+		# The same tiles as before: nothing to queue, to free nor to join.
+		if not _collect_out.get("same", false):
+			_apply_collect(_collect_out.get("wanted", {}))
 		ClientPerf.scope_end("dm:apply", tok)
+	# Most of the volcanoes of an approach are too far to want a tile: 293 of them, worked out every frame on five
+	# cores (intro, 2026-12-16). Once the last tiles are freed and the worker joined, only a distance is left.
+	if _collect_task < 0 and _wanted.is_empty() and _tiles.is_empty() and not _joins_dirty and _rel.out_of_reach(eye):
+		_last_view = Vector2.INF  # the first look on coming back is never skipped
+		_rest_until = Time.get_ticks_usec() + int(REST_S * 1e6)
+		return
 	# Keep all close levels on high peaks. Above them, stop refining invisible detail.
-	if _collect_task < 0 and (view.distance_to(_last_view) > REFRESH_M
-			or absf(altitude - _altitude) > maxf(REFRESH_M, altitude * 0.02)):
+	var step := maxf(_step, altitude * REFRESH_PER_ALTITUDE)
+	var retry := _retry_at > 0 and Time.get_ticks_usec() >= _retry_at
+	if _collect_task < 0 and (retry or view.distance_to(_last_view) > step or absf(altitude - _altitude) > step):
 		_last_view = view
 		_altitude = altitude
 		_collect_out = {}
-		_collect_task = PerfTasks.add_task("dm:collect", _collect_wanted.bind(_collect_out, view, altitude))
+		_collect_task = PerfTasks.add_claimable_task("dm:collect", _collect_wanted.bind(_collect_out, view, altitude, _wanted))
 	# Rebuild the priority list only when the view changes. Once settled there is
 	# no scan of resident tiles, even if several reliefs are visible at once.
 	if not _joins_dirty:
@@ -361,7 +447,7 @@ func _process(_delta: float) -> void:
 		_tiles[key] = t
 		started += 1
 		_running += 1
-		t.job = PerfTasks.add_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
+		t.job = PerfTasks.add_claimable_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
 	ClientPerf.scope_end("dm:start", tok_start)
 	if _queue.is_empty() and _running == 0:
 		var tok_joins: int = ClientPerf.scope_begin()
@@ -377,11 +463,19 @@ func _process(_delta: float) -> void:
 		ClientPerf.scope_end("dm:joins", tok_joins)
 
 
-# Tiles can still be sampling the field when the last chunk releases it on teleport.
+## Leaving the tree: the tasks no worker has started have nothing left to do.
+var _leaving := false
+
+
+# Tiles can still be sampling the field when the last chunk releases it on teleport. Those still queued are claimed,
+# and do nothing: waited for their turn behind a first launch's shaders, they held the menu's last frame 3 s.
 func _exit_tree() -> void:
+	_leaving = true
 	if _collect_task >= 0:
 		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
+	for t in _tiles.values():
+		t.dead = true
 	for t in _tiles.values():
 		if t.has("job"):
 			PerfTasks.wait(t.job, "dm_fine_field")
@@ -389,9 +483,14 @@ func _exit_tree() -> void:
 
 
 ## Worker: the tiles wanted from [param view] at [param altitude], into [param out] ("wanted": "level_ix_iy" ->
-## [x0, y0, level, distance]). Reads only the relief, whose mask and C# object are worker-thread safe.
-func _collect_wanted(out: Dictionary, view: Vector2, altitude: float) -> void:
+## [x0, y0, level, distance]; "same": these are the tiles of [param before], the field's own, which is replaced and
+## never edited; "step": refresh_step; "unanswered": some tiles must be asked again). Reads only the
+## relief, whose mask and C# object are worker-thread safe.
+func _collect_wanted(out: Dictionary, view: Vector2, altitude: float, before: Dictionary) -> void:
+	if _leaving:
+		return
 	var wanted := {}
+	_rel.unanswered = false
 	var root: float = LEVELS[0][0]
 	# Include the complete outer ring of root tiles on both sides.
 	var limit := FAR_M
@@ -401,7 +500,15 @@ func _collect_wanted(out: Dictionary, view: Vector2, altitude: float) -> void:
 		for iy in range(floori((view.y - limit) / root), floori((view.y + limit) / root) + 1):
 			for ix in range(floori((view.x - limit) / root), floori((view.x + limit) / root) + 1):
 				_want(wanted, altitude, 0, ix, iy, view)
+	var finest := 0
+	var same := wanted.size() == before.size()
+	for key: String in wanted:
+		finest = maxi(finest, int(wanted[key][2]))
+		same = same and before.has(key)
 	out["wanted"] = wanted
+	out["same"] = same
+	out["unanswered"] = _rel.unanswered
+	out["step"] = refresh_step(finest)
 
 
 ## Main thread: [param wanted] (_collect_wanted) becomes the field's, the tiles it lacks queued, nearest last.
@@ -420,7 +527,7 @@ func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, vi
 	var size: float = LEVELS[level][0]
 	var x0 := ix * size
 	var y0 := iy * size
-	if not _rel.touches(x0, y0, size):
+	if not _rel.touches(x0, y0, size, level > 0):
 		return
 	var d := (Vector2(x0 + 0.5 * size, y0 + 0.5 * size) - view).length()
 	if d - 0.71 * size > FAR_M:
@@ -437,6 +544,8 @@ func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, vi
 
 ## Worker: the tile's ground grid, then its arrays (C#).
 func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
+	if t.dead:
+		return
 	var t0 := Time.get_ticks_usec()
 	var size: float = LEVELS[level][0]
 	var arr := tile_arrays(_rel, x0, y0, size, float(LEVELS[level][1]), true)
@@ -488,7 +597,8 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vect
 	add_child(mi)
 	t.node = mi
 	t.edges = edges
-	if _running == 0:
+	if _running == 0 and Time.get_ticks_msec() - _logged_ms > LOG_S * 1000.0:
+		_logged_ms = Time.get_ticks_msec()
 		print("[DmFine] %s: %d tile(s) shown, %d built so far, %.1f ms a tile (worker)" % [name, _tiles.size(), _built,
 				_built_ms / _built])
 

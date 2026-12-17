@@ -4,12 +4,14 @@ extends Node3D
 ## vent at the origin, +Y on the local up. Eruption timing derives from the shared clock and profiles;
 ## the local weather bends the smoke. No per-puff network state is needed.
 ##
-## Costly on the GPU, so only the MAX_FULL volcanoes nearest the camera are drawn, within MAX_VIEW_M.
+## Costly on the GPU, so only the MAX_FULL volcanoes nearest the camera are drawn, within MAX_VIEW_M: volcano_watch.gd
+## ranks them and wakes those; the others have no frame code at all.
 ## Never Godot's volumetric fog: it does not work this far from the origin (see DustLights). The shader
 ## works in local metres and receives the camera position computed here in double precision.
 
 const SHADER_DIR := "res://assets/_universe/environment/terrain/volcano/"
 const VENT_GLOW := preload("res://scenes/planet/volcano/volcano_vent_glow.gd")
+const WATCH := preload("res://scenes/planet/volcano/volcano_watch.gd")
 const MAX_VIEW_M := 300000.0
 ## In a storm, the share of the sunlight the dust stops that it scatters again as its diffuse glow over the
 ## smoke (through_dust): the rest goes back up, or warms the dust.
@@ -43,6 +45,9 @@ static var hits_total := 0
 static var _alive: Array[VolcanoPlume] = []
 static var _billow: NoiseVolume = null
 
+## Back to work after a rest: its sound wakes with it (VolcanoSound).
+signal woken
+
 var model := VolcanoPlumeModel.new()
 var stones: VolcanoStoneField
 ## The vent's light, halo and flank flows (volcano_vent_glow.gd).
@@ -58,7 +63,12 @@ var _ez := Vector3.BACK
 var _a := PackedVector4Array()
 var _b := PackedVector4Array()
 var _c := PackedVector4Array()
+## Set by volcano_watch.gd, a few times a second: 0 = the nearest of all, and whether this one is to be drawn.
+var rank := 1 << 30
+var drawn := false
 var _dist := INF
+## When this plume went to rest (µs), for what must have gone on meanwhile (its vent's glow cooling down).
+var _rest_usec := 0
 var _frame_no := 0
 var _relight := VolcanoPlumeModel.COUNT
 var _on_foot := false
@@ -183,10 +193,12 @@ func _ready() -> void:
 	vent_glow.setup(_relief, model.vent_radius, volcano.seed ^ int(model.volcano_key.hash()), vent_alt)
 	add_child(vent_glow)
 	ClientPerf.scope_end("plume:glow", tok)
+	WATCH.joined(self)
 
 
 func _exit_tree() -> void:
 	_alive.erase(self)
+	WATCH.left()
 	_join_model(true)
 
 
@@ -251,6 +263,14 @@ func _impact_ground_albedo(contact: Vector3) -> Color:
 	return data.ground_albedo_at((_origin + basis * contact).normalized())
 
 
+## volcano_watch.gd: this plume is one to draw again. If it was at rest, its vent cooled down while it rested.
+func wake() -> void:
+	if not is_processing():
+		set_process(true)
+		vent_glow.update((Time.get_ticks_usec() - _rest_usec) / 1e6, Vector3.ZERO, false, 0.0, 1.0)
+	woken.emit()
+
+
 func _process(delta: float) -> void:
 	var fresh := _join_model(false)
 	_wind_tick -= delta
@@ -261,11 +281,6 @@ func _process(delta: float) -> void:
 		return
 	var eye := to_local(cam.global_position)
 	_dist = eye.length()
-	var rank := 0
-	for plume in _alive:
-		if plume != self and plume._dist < _dist:
-			rank += 1
-	var drawn := _dist < MAX_VIEW_M and rank < MAX_FULL
 	if not drawn:
 		_box.hide()
 	stones.visible = drawn and _dist < STONES_VIEW_M
@@ -274,6 +289,9 @@ func _process(delta: float) -> void:
 	if not drawn:
 		vent_glow.update(delta, eye, false, 0.0, 1.0)
 		_model_elapsed = 1.0
+		if _task < 0:  # else the next frames, until the worker's update is joined
+			_rest_usec = Time.get_ticks_usec()
+			set_process(false)
 		return
 	# The wind only for a drawn plume (its puffs, their ash fall and the stones' trails read it), twice a second: a
 	# plume first drawn starts a steady history (VolcanoPlumeModel.sample_wind).
@@ -293,7 +311,7 @@ func _process(delta: float) -> void:
 			_light()
 			_light_elapsed = 0.0
 		# Puffs and their lighting on a worker; drawn from the next frame that finds it done.
-		_task = PerfTasks.add_task("volcano:plume", model.update.bind(t, _relight), false, "volcano plume")
+		_task = PerfTasks.add_claimable_task("volcano:plume", model.update.bind(t, _relight), "volcano plume")
 		_relight = 12
 		_model_elapsed = fmod(_model_elapsed, interval)
 	var changed := fresh
