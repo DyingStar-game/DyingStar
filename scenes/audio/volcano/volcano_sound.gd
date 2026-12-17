@@ -23,6 +23,8 @@ const VOICES := 3
 const BUS_PREFIX := "Volcano"
 ## Distance (m) from the camera of the players that stand for the volcano.
 const PROXY_M := 100.0
+## The players the proxy always holds: steam, rumble, cracks. The takes (_play_take) come on top.
+const LOOPS := 3
 ## Seconds between two readings of the schedule and of the distance curves.
 const UPDATE_S := 0.1
 ## Seconds between two readings of the air at the listener.
@@ -46,7 +48,6 @@ const GROUND_M := 8.0
 const ZOOMED_FOV := 30.0
 const WALKING_FOV := 55.0
 
-static var _alive: Array[VolcanoSound] = []
 ## Time of the last blast played, by volcano key: the terrain rebuilds a volcano's nodes as the listener
 ## moves, and a new node must not play again the blast the one before just played.
 static var _played: Dictionary = {}
@@ -358,7 +359,7 @@ static func ensure_bus(voice: int) -> StringName:
 
 func _ready() -> void:
 	var tok_head: int = ClientPerf.scope_begin()
-	_alive.append(self)
+	_plume.woken.connect(_wake)
 	_planet = SurfaceProbe.planet_of(self)
 	ClientPerf.scope_end("snd:head", tok_head)
 	_proxy.name = "Proxy"
@@ -390,7 +391,6 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
-	_alive.erase(self)
 	_still()
 	if is_instance_valid(_ash_visual):
 		_ash_visual.queue_free()
@@ -427,13 +427,15 @@ func _process(delta: float) -> void:
 	_flash_due()
 	if _dist >= sounds.explosion_range_m and _dist >= sounds.rumble_range_m:
 		_silence()
+		# A plume still drawn keeps its sound awake: the flashes of its blasts come from here (_flash_due).
+		if not _plume.drawn and _settled():
+			set_process(false)
 		return
-	var rank: int = 0
-	for other: VolcanoSound in _alive:
-		if other != self and other._dist < _dist:
-			rank += 1
+	var rank: int = _plume.rank
 	if rank >= VOICES:
 		_silence()
+		if not _plume.drawn and _settled():
+			set_process(false)
 		return
 	if _air_elapsed >= AIR_S:
 		_air_elapsed = 0.0
@@ -446,6 +448,25 @@ func _process(delta: float) -> void:
 			_ash_wind = _plume.global_basis.inverse() * _planet.wind_world_at(cam.global_position)
 	_set_voice(rank)
 	_hear(cam)
+
+
+## The plume is drawn again (volcano_watch.gd): everything read at once.
+func _wake() -> void:
+	_elapsed = UPDATE_S
+	_air_elapsed = AIR_S
+	set_process(true)
+
+
+## Nothing of this volcano is heard, seen or felt any more: the ash has faded out, the last blast has ended, the
+## view stands still. Only then may the frame code stop.
+func _settled() -> bool:
+	if _ash.is_processing() or (is_instance_valid(_ash_visual) and _ash_visual.visible):
+		return false
+	if _shaken != null or _kick > 0.0 or _shock > 0.0 or _quake_age < _quake_len:
+		return false
+	if _shock_blur != null and _shock_blur.is_passing():
+		return false
+	return _proxy.get_child_count() <= LOOPS  # more: a take still plays on the proxy
 
 
 ## The flash of a blast, at the time of the blast itself: light does not wait like sound and ground do.

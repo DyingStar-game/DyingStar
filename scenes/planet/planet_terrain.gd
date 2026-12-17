@@ -652,9 +652,11 @@ var _stale_cursor: int = 0
 var _server_feature_nodes: Dictionary = {}
 ## Client / editor: one lava-lake + plume node per volcano (VolcanoFeatures),
 ## key -> {"node": Node3D, "chunks": {chunk key: true}, "vol": its Volcano, "fx": its lake and plume wanted} —
-## refcounted by the chunks that own the summit, so overlapping LODs never draw two lakes. "node" stays null
-## while the volcano waits in _volcano_build_queue.
+## refcounted by the chunks that own the summit, so overlapping LODs never draw two lakes. "node" is null while the
+## volcano is too far to be seen (_look_at_volcanoes) or waits in _volcano_build_queue; "nothing": it has none to build.
 var _volcano_nodes: Dictionary = {}
+## Time (µs) of the next _look_at_volcanoes.
+var _volcano_look_at: int = 0
 ## Keys of _volcano_nodes whose node is still to build (_pump_volcano_builds), a few a frame, nearest first.
 var _volcano_build_queue: Dictionary = {}
 ## Key of _volcano_build_queue -> {"task": pool id (-1 once joined), "out": VolcanoFeatures.ground_of}: what its
@@ -679,6 +681,8 @@ const VOLCANO_BUILD_BUDGET_MS := 4.0
 ## costs 10-350 ms (its heights, Nova, the dune mask), which took the main thread at every volcano built until
 ## (vol:albedo, 2026-12-14); a few at a time leave the pool to the chunks.
 const VOLCANO_GROUND_TASKS := 2
+## Seconds between two looks at which volcanoes are near enough to have their nodes (_look_at_volcanoes).
+const VOLCANO_LOOK_S := 0.25
 ## GPU bisection switches (client.ini, measurement only — they CHANGE WHAT YOU
 ## SEE): debug_no_volcano_fx hides the volcanoes' lava lakes, plumes and lights;
 ## debug_no_road_surfaces hides every road / lava crust surface. Read once.
@@ -8463,26 +8467,48 @@ func _acquire_volcano_nodes(info: Dictionary) -> void:
 		var vkey := VolcanoFeatures.key_of(vol)
 		var entry: Dictionary = _volcano_nodes.get(vkey, {})
 		if entry.is_empty():
-			# Built later, a few a frame (_pump_volcano_builds).
-			entry = {"node": null, "chunks": {}, "vol": vol, "fx": wants_fx}
+			# Built once the eye is near (_look_at_volcanoes), a few a frame (_pump_volcano_builds).
+			entry = {"node": null, "chunks": {}, "vol": vol, "fx": wants_fx, "nothing": false}
 			_volcano_nodes[vkey] = entry
-			_volcano_build_queue[vkey] = true
+			_volcano_look_at = 0
 		(entry["chunks"] as Dictionary)[info.key] = true
 		keys.append(vkey)
 	if not keys.is_empty():
 		info["volcano_keys"] = keys
 
 
-## Builds the nodes of the volcanoes _acquire_volcano_nodes queued, nearest the camera first, for
+## Queues the volcanoes that came near enough to be seen or heard (VolcanoFeatures.in_reach) and frees the nodes of
+## those left behind. [param eye]: the camera in the planet's frame (m).
+func _look_at_volcanoes(eye: Vector3) -> void:
+	for vkey: Variant in _volcano_nodes:
+		var entry: Dictionary = _volcano_nodes[vkey]
+		var node: Variant = entry["node"]
+		if VolcanoFeatures.in_reach(entry["vol"], eye, planet_data.radius, node != null):
+			if node == null and not bool(entry["nothing"]):
+				_volcano_build_queue[vkey] = true
+			continue
+		_volcano_build_queue.erase(vkey)
+		if node != null:
+			if is_instance_valid(node):
+				(node as Node).queue_free()
+			entry["node"] = null
+
+
+## Builds the nodes of the volcanoes _look_at_volcanoes queued, nearest the camera first, for
 ## VOLCANO_BUILD_BUDGET_MS a frame (at least one). A volcano whose chunks all left meanwhile is not built.
 func _pump_volcano_builds() -> void:
 	_reap_volcano_grounds()
-	if _volcano_build_queue.is_empty():
+	var now := Time.get_ticks_usec()
+	var looks := now >= _volcano_look_at and not _volcano_nodes.is_empty()
+	if not looks and _volcano_build_queue.is_empty():
 		return
-	var eye := Vector3.ZERO
 	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
-	if cam != null:
-		eye = _chunks_node.to_local(cam.global_position).normalized()
+	# The editor looks through its own camera, which the chunks' update follows.
+	var eye := _last_local_cam if cam == null or Engine.is_editor_hint() else _chunks_node.to_local(cam.global_position)
+	if looks:
+		_volcano_look_at = now + int(VOLCANO_LOOK_S * 1e6)
+		_look_at_volcanoes(eye)
+	eye = eye.normalized()
 	_start_volcano_grounds(eye)
 	var t0 := Time.get_ticks_usec()
 	var budget_ms := _frame_budget_ms(VOLCANO_BUILD_BUDGET_MS)
@@ -8524,6 +8550,7 @@ func _pump_volcano_builds() -> void:
 			node = both
 		_perf_end("vol:build", _vtk)
 		if node == null:
+			entry["nothing"] = true
 			continue
 		_vtk = _perf_begin()
 		_chunks_node.add_child(node)

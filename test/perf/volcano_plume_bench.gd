@@ -39,6 +39,9 @@ func _run() -> void:
 	var plume := VolcanoPlume.create(data, volcano, centre)
 	plume.position = centre
 	root.add_child(plume)
+	VolcanoPlume._alive.erase(plume)
+	VolcanoPlume.WATCH.left()  # not ranked: driven by hand below
+	plume.drawn = true
 	plume.set_process(false)
 	plume.stones.set_physics_process(false)
 	# A real eruptive slot of this volcano's schedule, at_s seconds in.

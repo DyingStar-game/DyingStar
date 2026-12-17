@@ -61,6 +61,8 @@ func _ready() -> void:
 ## The target level (0..1), from the plume's ash overhead; 0 = none.
 func set_target(target: float) -> void:
 	_target = clampf(target, 0.0, 1.0)
+	if _target > 0.0:
+		set_process(true)
 
 
 func _process(delta: float) -> void:
@@ -72,6 +74,9 @@ func _process(delta: float) -> void:
 		for player in _players:
 			if player.playing:
 				player.stop()
+		if _target <= 0.0 and level < 0.001:  # faded out: at rest until ash falls again (set_target)
+			level = 0.0
+			set_process(false)
 		return
 	var cur := _players[_current]
 	if not cur.playing:

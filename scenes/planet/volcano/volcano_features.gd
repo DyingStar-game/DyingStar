@@ -23,12 +23,33 @@ const CRUST_DARKEN := 0.6
 ## The lake never rises closer than this share of the crater depth to the rim.
 const MAX_FILL_FRAC := 0.9
 
+## A volcano has its nodes while the eye is nearer than this (m): past the distance its smoke is drawn from
+## (VolcanoPlume.MAX_VIEW_M), by what a ship covers while they are built.
+const BUILD_M := VolcanoPlume.MAX_VIEW_M * 1.25
+## Or while it passes this near (m) under the eye, however high: its fine ground is drawn from any altitude
+## (DmFineField: FAR_M and the tile across it).
+const BUILD_UNDER_M := 150000.0
+## Once built, its nodes are kept until this much further: a ship along the limit does not build and free in turn.
+const KEEP_SHARE := 1.2
+
 static var _lake_shader: Shader = null
 
 
 ## Registry key of a volcano (stable across tiles and LODs).
 static func key_of(v: VolcanoRelief.Volcano) -> String:
 	return "%s@%.6f,%.6f" % [v.name, v.lon, v.lat]
+
+
+## Can anything of [param v] be seen or heard from [param eye] (m, the planet's frame)? [param built]: it has its nodes
+## already. The whole planet's volcanoes were built as an approach showed it (293 of 353, 3 of them drawn); within
+## BUILD_M there are 9, 22 at most.
+static func in_reach(v: VolcanoRelief.Volcano, eye: Vector3, planet_radius: float, built: bool) -> bool:
+	if v.lake and not LavaSettings.simulated_craters:
+		return true  # an authored lake shows from anywhere
+	var share := KEEP_SHARE if built else 1.0
+	if eye.distance_to(v.c * planet_radius) < BUILD_M * share:
+		return true
+	return eye.normalized().distance_to(v.c) * planet_radius < BUILD_UNDER_M * share
 
 
 ## Does [param v] need a node at all?
