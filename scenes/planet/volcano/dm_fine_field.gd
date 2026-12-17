@@ -265,7 +265,7 @@ func _process(_delta: float) -> void:
 	var view := _rel.plane_of(eye)
 	var altitude := maxf(0.0, eye.length() - _rel.data.radius)
 	if _collect_task >= 0 and WorkerThreadPool.is_task_completed(_collect_task):
-		WorkerThreadPool.wait_for_task_completion(_collect_task)
+		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
 		var tok: int = ClientPerf.scope_begin()
 		_apply_collect(_collect_out.get("wanted", {}))
@@ -315,11 +315,11 @@ func _process(_delta: float) -> void:
 # Tiles can still be sampling the field when the last chunk releases it on teleport.
 func _exit_tree() -> void:
 	if _collect_task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_collect_task)
+		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
 	for t in _tiles.values():
 		if t.has("job"):
-			WorkerThreadPool.wait_for_task_completion(t.job)
+			PerfTasks.wait(t.job, "dm_fine_field")
 			t.erase("job")
 
 
@@ -406,7 +406,7 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vect
 	_built += 1
 	_built_ms += ms
 	if t.has("job"):
-		WorkerThreadPool.wait_for_task_completion(t.job)
+		PerfTasks.wait(t.job, "dm_fine_field")
 		t.erase("job")
 	t.task = false
 	if t.dead:

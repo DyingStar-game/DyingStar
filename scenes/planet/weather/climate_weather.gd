@@ -500,7 +500,7 @@ func _wall_source_later(key: Array, cell: Array, draws: PackedFloat64Array, data
 		_mutex.lock()
 		_wall_sources[key] = source
 		_mutex.unlock()
-	_wall_pending[key] = WorkerThreadPool.add_task(job, false, "weather:wall_source")
+	_wall_pending[key] = PerfTasks.add_task("weather:wall_source", job)
 
 
 ## Joins the source tasks that are done (each task is waited on once). Under _mutex.
@@ -508,7 +508,7 @@ func _reap_wall_sources() -> void:
 	for key: Variant in _wall_pending.keys():
 		var task: int = _wall_pending[key]
 		if WorkerThreadPool.is_task_completed(task):
-			WorkerThreadPool.wait_for_task_completion(task)
+			PerfTasks.wait(task, "climate_weather")
 			_wall_pending.erase(key)
 
 

@@ -11,6 +11,18 @@ extends RefCounted
 ## no per-thread CPU clock. With no more workers than cores the two agree; [CPerfT] gives the CPU side.
 ## A task still running when a window closes counts the part of the window it ran in, so a 20 s Nova chunk
 ## shows in every window it spans rather than in the one it ends in.
+##
+## Waiting goes through here too (wait, wait_group), profiling or not: the main thread answers the workers'
+## read-backs while it waits (_serve_until_done). WorkerThreadPool's own waits are for the workers' side only;
+## test_perf_tasks_wait keeps them out of the game's scripts.
+
+## How long (us) the main thread sleeps between two looks at the task it waits for: from the first, doubled up
+## to the second. Short at first, as most waits are for a task all but done.
+const SERVE_SLEEP_MIN_US := 50
+const SERVE_SLEEP_MAX_US := 500
+## A wait of the main thread this long (s) is written to the log, once: the game looks frozen, and the line names
+## who waits and whether the task ever started.
+const LONG_WAIT_S := 5.0
 
 ## Set by ClientPerf when the heartbeat is on. Read on the main thread when a task is added.
 static var on: bool = false
@@ -24,44 +36,201 @@ static var _busy: Dictionary = {}
 static var _done: Dictionary = {}
 static var _window_start: int = 0
 static var _next_token: int = 0
+## The tasks and groups given out here and not waited for yet (id -> true; the pool numbers both in one series).
+## The pool says "not completed" of an id it does not know, for ever: only one listed here is polled.
+static var _unjoined: Dictionary = {}
+## The tasks of [method add_claimable_task] not waited for yet: id -> its [_Claim].
+static var _claims: Dictionary = {}
+## Tasks the main thread did itself ([method wait]), that the pool has still to go through: released when it has.
+static var _done_here: Array[int] = []
+
+
+## A task's work, for the first that takes it: the worker the pool gives it to, or the main thread waiting for it.
+class _Claim:
+	extends RefCounted
+	var _action: Callable
+	var _mutex: Mutex = Mutex.new()
+
+	func _init(action: Callable) -> void:
+		_action = action
+
+	## The work, once; null when it was taken already.
+	func take() -> Variant:
+		_mutex.lock()
+		var action: Variant = _action if _action.is_valid() else null
+		_action = Callable()
+		_mutex.unlock()
+		return action
+
+	func is_taken() -> bool:
+		_mutex.lock()
+		var taken: bool = not _action.is_valid()
+		_mutex.unlock()
+		return taken
 
 
 ## WorkerThreadPool.add_task, timed under [param site]. Returns the pool's task id.
 static func add_task(site: String, action: Callable, high_priority: bool = false, description: String = "") -> int:
 	if not on:
-		return WorkerThreadPool.add_task(action, high_priority, description)
-	return WorkerThreadPool.add_task(func() -> void: _timed(site, action), high_priority, description)
+		return _given_out(WorkerThreadPool.add_task(action, high_priority, description))
+	return _given_out(WorkerThreadPool.add_task(func() -> void: _timed(site, action), high_priority, description))
+
+
+## [method add_task] (low priority), for a task the main thread may need at once: when [method wait] finds that no
+## worker has started it, the main thread does it itself instead of waiting for its turn. That turn is behind every
+## task queued before it (up to 42 s a wait at 4 CPUs, 2026-12-16), and it never comes when the running tasks wait
+## for the main thread themselves: the game froze for good there.
+## Only for [param action] that does the same on either thread: it must not read which thread it runs on, nor take
+## a lock that another task holds while it waits for the main thread (a mesh read back, a load).
+static func add_claimable_task(site: String, action: Callable, description: String = "") -> int:
+	_release_done_here()
+	var claim := _Claim.new(action)
+	var id: int = add_task(site, _run_claim.bind(claim), false, description)
+	_mutex.lock()
+	_claims[id] = claim
+	_mutex.unlock()
+	return id
+
+
+static func _run_claim(claim: _Claim) -> void:
+	var action: Variant = claim.take()
+	if action != null:
+		(action as Callable).call()
+
+
+## Main thread: do the task [param id] here if it may be ([method add_claimable_task]) and no worker has started it.
+## True when done: the pool still has its empty turn to give, released later (_release_done_here).
+static func _claimed_here(id: int) -> bool:
+	_mutex.lock()
+	var claim: _Claim = _claims.get(id)
+	_mutex.unlock()
+	var action: Variant = claim.take() if claim != null else null
+	if action == null:
+		return false
+	(action as Callable).call()
+	_joined(id)
+	_mutex.lock()
+	_done_here.append(id)
+	_mutex.unlock()
+	return true
+
+
+## Releases the tasks done by the main thread whose turn in the pool has passed since.
+static func _release_done_here() -> void:
+	_mutex.lock()
+	var passed: Array[int] = []
+	for i in range(_done_here.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_done_here[i]):
+			passed.append(_done_here[i])
+			_done_here.remove_at(i)
+	_mutex.unlock()
+	for id: int in passed:
+		WorkerThreadPool.wait_for_task_completion(id)
 
 
 ## WorkerThreadPool.add_group_task, each element timed under [param site]. Returns the pool's group id.
 static func add_group_task(site: String, action: Callable, elements: int, tasks_needed: int = -1,
 		high_priority: bool = false, description: String = "") -> int:
 	if not on:
-		return WorkerThreadPool.add_group_task(action, elements, tasks_needed, high_priority, description)
-	return WorkerThreadPool.add_group_task(func(i: int) -> void: _timed(site, action, [i]),
-			elements, tasks_needed, high_priority, description)
+		return _given_out(WorkerThreadPool.add_group_task(action, elements, tasks_needed, high_priority, description))
+	return _given_out(WorkerThreadPool.add_group_task(func(i: int) -> void: _timed(site, action, [i]),
+			elements, tasks_needed, high_priority, description))
 
 
 ## WorkerThreadPool.wait_for_task_completion, the main thread's wait put to [param site] (the caller's file):
 ## a task joined before it is done holds the frame -- and so does a pool kept full by long tasks, which the
-## physics step's own jobs (Jolt) then queue behind. Returns its Error.
+## physics step's own jobs (Jolt) then queue behind. A task of [method add_claimable_task] that no worker has started
+## is done here, at once. Returns its Error.
 static func wait(task_id: int, site: String = "") -> Error:
-	if not on or OS.get_thread_caller_id() != OS.get_main_thread_id():
-		return WorkerThreadPool.wait_for_task_completion(task_id)
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		var answer := WorkerThreadPool.wait_for_task_completion(task_id)
+		_joined(task_id)
+		return answer
 	var start: int = Time.get_ticks_usec()
-	var err := WorkerThreadPool.wait_for_task_completion(task_id)
-	_add_wait(site, Time.get_ticks_usec() - start)
+	var err: Error = OK
+	if not _claimed_here(task_id):
+		_serve_until_done(task_id, WorkerThreadPool.is_task_completed, site)
+		err = WorkerThreadPool.wait_for_task_completion(task_id)
+		_joined(task_id)
+	if on:
+		_add_wait(site, Time.get_ticks_usec() - start)
 	return err
 
 
 ## WorkerThreadPool.wait_for_group_task_completion, timed as [method wait].
 static func wait_group(group_id: int, site: String = "") -> void:
-	if not on or OS.get_thread_caller_id() != OS.get_main_thread_id():
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
 		WorkerThreadPool.wait_for_group_task_completion(group_id)
+		_joined(group_id)
 		return
 	var start: int = Time.get_ticks_usec()
+	_serve_until_done(group_id, WorkerThreadPool.is_group_task_completed, site)
 	WorkerThreadPool.wait_for_group_task_completion(group_id)
-	_add_wait(site, Time.get_ticks_usec() - start)
+	_joined(group_id)
+	if on:
+		_add_wait(site, Time.get_ticks_usec() - start)
+
+
+## Main thread: hold until [param is_done] says the task or group [param id] is over, answering the workers
+## meanwhile. A worker that reads a mesh back (surface_get_arrays, saving a mesh to the disk) or an image goes
+## through the RenderingServer, which answers another thread only when the main thread flushes its queue. Held in
+## the pool's own wait the main thread never does: the game froze for good as soon as such workers took every
+## thread the task waited for could have run on. With 4 CPUs, 3 tasks run at a time: both cold starts measured
+## on 2026-12-16 ended so, one as the intro was made, one on its way.
+static func _serve_until_done(id: int, is_done: Callable, site: String) -> void:
+	var sleep_us: int = SERVE_SLEEP_MIN_US
+	var start: int = Time.get_ticks_usec()
+	var said: bool = false
+	while _is_unjoined(id) and not is_done.call(id):
+		if not said and Time.get_ticks_usec() - start > LONG_WAIT_S * 1_000_000.0:
+			said = true
+			print("[PerfTasks] the main thread has waited %.0f s for a task of %s" % [LONG_WAIT_S, site])
+		RenderingServer.force_sync()
+		OS.delay_usec(sleep_us)
+		sleep_us = mini(sleep_us * 2, SERVE_SLEEP_MAX_US)
+
+
+## [param action] on a thread of its own, timed under [param site]: for work that waits for the main thread (a mesh
+## read back, saved to the disk). In the pool such tasks can hold every worker at once, and the engine's own waits
+## on the main thread (occlusion culling, physics) need one free: they answer no read-back, the game froze there
+## for good (2026-12-16, 4 CPUs, four chunks being saved). Waiting on its own thread, the work costs no worker.
+## Null when the thread cannot be started. Join it with [method wait_thread].
+static func start_thread(site: String, action: Callable) -> Thread:
+	var thread := Thread.new()
+	if thread.start(_timed.bind(site, action) if on else action) != OK:
+		return null
+	return thread
+
+
+## Main thread: join a [method start_thread], answering its read-backs while it still runs.
+static func wait_thread(thread: Thread) -> void:
+	if thread == null or not thread.is_started():
+		return
+	while thread.is_alive():
+		RenderingServer.force_sync()
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+	thread.wait_to_finish()
+
+
+static func _given_out(id: int) -> int:
+	_mutex.lock()
+	_unjoined[id] = true
+	_mutex.unlock()
+	return id
+
+
+static func _joined(id: int) -> void:
+	_mutex.lock()
+	_unjoined.erase(id)
+	_claims.erase(id)
+	_mutex.unlock()
+
+
+static func _is_unjoined(id: int) -> bool:
+	_mutex.lock()
+	var listed: bool = _unjoined.has(id)
+	_mutex.unlock()
+	return listed
 
 
 ## [param action] called on the main thread at its next message-queue flush (call_deferred), its time put to

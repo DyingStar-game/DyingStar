@@ -367,7 +367,7 @@ func _colour_pass(colour: Callable, budget_ms: float) -> bool:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		PerfTasks.wait(_task, "dust_ground")
 
 
 func _swap() -> void:

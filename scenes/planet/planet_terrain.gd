@@ -225,6 +225,11 @@ var _editor_biome_focus: Node3D = null
 ## distance by that much and stopped the quadtree from ever reaching its
 ## finest depth (so the render could never match the always-finest collision).
 var _cam_alt_above_surface: float = 0.0
+## Client: the last ground read whole under the camera (distance from the centre, m), and the camera there.
+## See [method _ground_under_camera].
+var _cam_ground_m: float = 0.0
+var _cam_ground_at: Vector3 = Vector3.INF
+const CAM_GROUND_KEPT_M := 1000.0
 
 ## Graphics > Terrain distance: stretches (> 1) or compresses (< 1) the LOD distance of every chunk
 ## BEYOND this radius around the camera. Inside it the ground is always cut at full detail, so the
@@ -2549,12 +2554,14 @@ func _join_worker_tasks() -> void:
 			var task_id : int = int(entry.get("task_id", -1))
 			if task_id > 0:  # 0: a recipe answered without a task (_submit_recipe_task), nothing to wait for
 				join_task(task_id)
+			if is_same(tasks, _mesh_tasks):  # the thread its build left writing the cache file
+				PerfTasks.wait_thread(entry.result_ref[2])
 		tasks.clear()
 	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
 		join_task(int(job["id"]))
 	_pad_jobs.clear()
 	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
-	# as join_task waits: a mesh being loaded is made through the RenderingServer, which answers another
+	# as PerfTasks.wait waits: a mesh being loaded is made through the RenderingServer, which answers another
 	# thread only when this one flushes it.
 	for key: String in _cache_loads:
 		var path: String = _cache_loads[key].path
@@ -2573,17 +2580,9 @@ func _join_worker_tasks() -> void:
 		planet_data.join_grade_jobs()
 
 
-## Wait for a task that may still be running, from the main thread. A plain
-## wait_for_task_completion can deadlock: a mesh task writing the disk cache
-## (ChunkDiskCache.write_mesh_pending) reads its mesh back through the
-## RenderingServer, which answers other threads only when the main thread
-## flushes its queue — so the main thread waited for a task waiting for it, and
-## the client froze entering the universe from the menu. Keeping that queue
-## moving while waiting lets the read-back through.
+## Wait for a task that may still be running, from the main thread (PerfTasks.wait keeps the workers' read-backs
+## answered meanwhile).
 static func join_task(task_id: int) -> void:
-	while not WorkerThreadPool.is_task_completed(task_id):
-		RenderingServer.force_sync()
-		OS.delay_usec(500)
 	PerfTasks.wait(task_id, "planet_terrain")
 
 
@@ -2806,6 +2805,27 @@ func _compute_star_dir() -> Vector3:
 	return to_star.normalized()
 
 
+## Distance from the centre of the ground under the camera at [param local_cam] (the body's frame), for the LOD's
+## altitude. On a client it never waits for a dune mask (PlanetData.begin_dune_lag): read four times a second, it
+## held the main thread 43-138 s of a cold intro at 4 CPUs, up to 42 s at once (2026-12-16). Until that mask is
+## built the last ground read whole stands, the camera still near it (so a walk into a dune tile does not lift the
+## altitude by a dune's height); further away, the relief without its dunes.
+func _ground_under_camera(local_cam: Vector3) -> float:
+	var dir := local_cam.normalized()
+	if is_server:
+		return planet_data.crack_aware_surface_dist(dir)
+	var lagged := planet_data.dune_lagged
+	planet_data.begin_dune_lag()
+	var ground: float = planet_data.crack_aware_surface_dist(dir)
+	planet_data.end_dune_lag()
+	if planet_data.dune_lagged == lagged:
+		_cam_ground_m = ground
+		_cam_ground_at = local_cam
+	elif _cam_ground_at.distance_to(local_cam) < CAM_GROUND_KEPT_M:
+		return _cam_ground_m
+	return ground
+
+
 func _update_terrain() -> void:
 	var camera_pos := _get_reference_position()
 	if camera_pos == Vector3.INF:
@@ -2863,8 +2883,7 @@ func _update_terrain() -> void:
 		_editor_measure_ground(local_cam / cam_dist)
 		_cam_alt_above_surface = maxf(cam_dist - _editor_ground_r, 0.0)
 	elif cam_dist > 0.0:
-		var _cam_surf_r: float = planet_data.crack_aware_surface_dist(local_cam / cam_dist)
-		_cam_alt_above_surface = maxf(cam_dist - _cam_surf_r, 0.0)
+		_cam_alt_above_surface = maxf(cam_dist - _ground_under_camera(local_cam), 0.0)
 	else:
 		_cam_alt_above_surface = 0.0
 	if not is_server:
@@ -5827,8 +5846,9 @@ func _queue_mesh_task(info: Dictionary) -> void:
 	var ipix: int = info.ipix
 
 	# result_ref[0] will be set to the ArrayMesh (or null on failure),
-	# result_ref[1] to the unpublished disk-cache copy (see _publish_cache_write).
-	var result_ref: Array = [null, ""]
+	# result_ref[1] to the unpublished disk-cache copy (see _publish_cache_write),
+	# result_ref[2] to the Thread that writes it, started by the task as it ends.
+	var result_ref: Array = [null, "", null]
 	var cache := _chunk_cache
 	# Découpage par phase du coût de génération (phase 0 de PLANET_CHUNK_STREAMING).
 	# Un Dictionary PAR TÂCHE : seul le thread de cette tâche y écrit, et le thread
@@ -5861,11 +5881,13 @@ func _queue_mesh_task(info: Dictionary) -> void:
 			# Its rail modules too, here rather than in the assembly (RailwayTrack.RAILS_META).
 			if lod <= RailwaySettings.RAIL_MAX_LOD and pd.has_railways():
 				RailwayTrack.stamp_rails(mesh, pd, nside, ipix, chunk_center, lod)
-			# The cache write here, while the mesh is still this thread's
-			# alone: once assembled, _split_road_surfaces edits it.
-			if cache != null and _persistable(mesh):
-				result_ref[1] = cache.write_mesh_pending(key, lod, mesh, stitch)
 			result_ref[0] = mesh
+			# The cache write before the mesh is handed over: once assembled,
+			# _split_road_surfaces edits it. On its own thread, not this worker:
+			# it reads the mesh back (PerfTasks.start_thread).
+			if cache != null and _persistable(mesh):
+				result_ref[2] = PerfTasks.start_thread("terrain:mesh_save", func() -> void:
+					result_ref[1] = cache.write_mesh_pending(key, lod, mesh, stitch))
 	)
 	task_entry["task_id"] = task_id
 
@@ -6078,6 +6100,10 @@ func _poll_mesh_tasks() -> void:
 			continue
 		if not WorkerThreadPool.is_task_completed(task_id):
 			continue
+		var writer: Thread = entry.result_ref[2]
+		if writer != null and writer.is_alive():
+			continue  # built, its cache file still being written
+		PerfTasks.wait_thread(writer)
 		PerfTasks.wait(task_id, "planet_terrain")
 		# Out of the table at once: a task id can be waited for only once. Left in until the end of this loop,
 		# an error below kept a spent id there for good — its slot never freed, and _exit_tree's join_task

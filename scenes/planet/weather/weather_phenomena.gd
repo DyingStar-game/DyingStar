@@ -164,6 +164,10 @@ func _process(delta: float) -> void:
 	# (2026-11-29 preprod log) are one or the other.
 	_drop_retired()
 	var tok: int = ClientPerf.scope_begin()
+	# What is read of the ground here and below may lag a dune mask still to build (PlanetData.begin_dune_lag).
+	var lag_data: PlanetData = _planet.planet_data if _planet != null else null
+	if lag_data != null:
+		lag_data.begin_dune_lag()
 	for entry: Array in _shown.values():
 		(entry[0] as Node3D).position += (entry[1] as Vector3) * delta
 		if entry[2] != null and camera_now != null:
@@ -174,14 +178,14 @@ func _process(delta: float) -> void:
 				if is_nan(over_ground):
 					over_ground = _planet.surface_altitude_of(camera_now.global_position)
 				sound.advance(delta, entry[3], to_local(camera_now.global_position), _planet.planet_data.radius, over_ground)
+	if lag_data != null:
+		lag_data.end_dune_lag()
 	ClientPerf.scope_end("weather:advance", tok)
 	_since += delta
 	if _since < REFRESH_S:
 		return
 	_since = 0.0
 	tok = ClientPerf.scope_begin()
-	# The devils' and walls' ground may lag a dune mask still to build (PlanetData.begin_dune_lag).
-	var lag_data: PlanetData = _planet.planet_data if _planet != null else null
 	if lag_data != null:
 		lag_data.begin_dune_lag()
 	_refresh(camera_now)

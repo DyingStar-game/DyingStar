@@ -336,6 +336,60 @@ func test_sampler_adds_the_dunes_and_native_and_gdscript_agree() -> void:
 		assert_lt(worst_script, 1.0e-6)
 
 
+## The LOD reads the camera's altitude four times a second: a mask not built yet must not hold the main thread
+## (43-138 s of a cold intro at 4 CPUs, 2026-12-16). The pool is held here, so the mask's task cannot start.
+func test_the_cameras_altitude_never_waits_for_a_mask() -> void:
+	var ipix := _tile()
+	var d := HEALPix.pix2vec_nest(EXPORT_NSIDE, ipix)
+	for yi in 25:  # somewhere the dunes stand
+		var whole := _planet_with(ipix, _all_sand(ipix))
+		if whole.crack_aware_surface_dist(d) > P_RADIUS + 101.0:
+			break
+		d = HEALPix.get_pixel_grid(EXPORT_NSIDE, ipix, 24)[yi][12]
+	var pd := _planet_with(ipix, _all_sand(ipix))
+	var terrain := PlanetTerrain.new()
+	autofree(terrain)
+	terrain.planet_data = pd
+	var gate := Semaphore.new()
+	var held: Array[int] = []
+	for i in 64:
+		held.append(PerfTasks.add_task("test:hold", gate.wait))
+	OS.delay_msec(50)
+	var camera := d * (P_RADIUS + 150.0)
+	assert_almost_eq(terrain._ground_under_camera(camera), P_RADIUS + 100.0, 0.01, "the relief without its dunes")
+	assert_true(pd._dune_building.has(ipix), "the mask is asked of a worker")
+	terrain._cam_ground_m = P_RADIUS + 130.0
+	terrain._cam_ground_at = camera + Vector3.ONE
+	assert_eq(terrain._ground_under_camera(camera), P_RADIUS + 130.0, "near the last whole reading: that one")
+	for i in held.size():
+		gate.post()
+	for id in held:
+		PerfTasks.wait(id, "test")
+	pd._join_dune_builds()
+	var ground: float = terrain._ground_under_camera(camera)
+	assert_gt(ground, P_RADIUS + 101.0, "the mask built: the dunes stand")
+	assert_eq(ground, pd.crack_aware_surface_dist(d), "and the reading is the whole one")
+	assert_eq(terrain._cam_ground_at, camera, "kept")
+
+
+## A reading that places something waits for the mask: queued behind a pool held up, it is built here.
+func test_a_mask_still_queued_is_built_by_the_reader() -> void:
+	var ipix := _tile()
+	var pd := _planet_with(ipix, _all_sand(ipix))
+	var gate := Semaphore.new()
+	var held: Array[int] = []
+	for i in 64:
+		held.append(PerfTasks.add_task("test:hold", gate.wait))
+	OS.delay_msec(50)
+	pd._dune_build_later(ipix)
+	assert_eq(Array(pd.dune_mask(ipix)), [1.0], "built, the pool still held")
+	for i in held.size():
+		gate.post()
+	for id in held:
+		PerfTasks.wait(id, "test")
+	pd._join_dune_builds()
+
+
 func test_a_body_without_dunes_is_untouched() -> void:
 	var ipix := _tile()
 	var pd := _planet_with(ipix, {})
