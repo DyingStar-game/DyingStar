@@ -24,6 +24,18 @@ const COARSE_DROP_M := 1.5
 
 const SHADER := "res://scenes/planet/volcano/dm_roche.gdshader"
 const TEX := "res://assets/_universe/environment/terrain/"
+const MASSIF_SHADER := "res://scenes/planet/volcano/dm_massif.gdshader"
+
+## The rock of a massif, one set drawn per massif: [dark, grey, pale, rust, share of rust]. Sober on purpose: real
+## faces are greys first, the colour only comes in patches (dm_massif.gdshader).
+const MASSIF_PALETTES := [
+	[Color(0.250, 0.245, 0.245), Color(0.375, 0.365, 0.350), Color(0.460, 0.445, 0.405), Color(0.430, 0.320, 0.240), 0.45],  # grey granite
+	[Color(0.235, 0.215, 0.210), Color(0.350, 0.320, 0.300), Color(0.445, 0.405, 0.360), Color(0.415, 0.275, 0.210), 0.70],  # iron rich
+	[Color(0.215, 0.225, 0.240), Color(0.325, 0.335, 0.345), Color(0.430, 0.435, 0.430), Color(0.390, 0.330, 0.270), 0.20],  # slate
+	[Color(0.235, 0.235, 0.215), Color(0.355, 0.345, 0.305), Color(0.455, 0.435, 0.370), Color(0.420, 0.345, 0.225), 0.55],  # ochre
+	[Color(0.235, 0.220, 0.235), Color(0.355, 0.330, 0.335), Color(0.465, 0.425, 0.420), Color(0.400, 0.290, 0.260), 0.40],  # corundum
+	[Color(0.195, 0.190, 0.190), Color(0.290, 0.280, 0.270), Color(0.390, 0.375, 0.350), Color(0.370, 0.280, 0.215), 0.35],  # dark basalt
+]
 
 
 ## The Dying Mountain rock material of a relief whose plane is (east, up, north). [param volcano_h] and
@@ -51,3 +63,35 @@ static func material(east: Vector3, up: Vector3, north: Vector3, dust: Color, vo
 	else:
 		m.set_shader_parameter("monde_vers_site", Transform3D(b, Vector3.ZERO))
 	return m
+
+
+## The rock of a Dying Mountain massif (dm_massif.gdshader), in the plane (east, up, north). [param look_seed], its
+## record's seed, draws its palette and where it reads the noise: the same on every machine, another for the next massif.
+static func massif_material(east: Vector3, up: Vector3, north: Vector3, dust: Color, look_seed: int) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(MASSIF_SHADER)
+	m.set_shader_parameter("t_rock", load(TEX + "dm_rock_scans.png"))
+	m.set_shader_parameter("t_noise", load(TEX + "dm_rock_noise3d.png"))
+	m.set_shader_parameter("t_blocks", load(TEX + "dm_rock_blocks3d.png"))
+	m.set_shader_parameter("t_block_id", load(TEX + "dm_rock_blocks3d_id.png"))
+	# Its beds and joints: turned and leaning its own way.
+	m.set_shader_parameter("joints", Basis(Vector3.RIGHT, 0.12 + 0.3 * _look_draw(look_seed, 5))
+			* Basis(Vector3.UP, TAU * _look_draw(look_seed, 4)))
+	m.set_shader_parameter("poussiere", dust.lerp(Color(0.21, 0.19, 0.17), 0.5))
+	m.set_shader_parameter("monde_vers_site", Transform3D(Basis(east, up, -north).transposed(), Vector3.ZERO))
+	var palette: Array = MASSIF_PALETTES[int(_look_draw(look_seed, 0) * MASSIF_PALETTES.size())]
+	m.set_shader_parameter("rock_dark", palette[0])
+	m.set_shader_parameter("rock_grey", palette[1])
+	m.set_shader_parameter("rock_pale", palette[2])
+	m.set_shader_parameter("rock_rust", palette[3])
+	m.set_shader_parameter("rust_share", palette[4])
+	m.set_shader_parameter("massif_offset", Vector3(_look_draw(look_seed, 1), _look_draw(look_seed, 2), _look_draw(look_seed, 3)))
+	return m
+
+
+## A number in [0, 1[ from a massif's seed, its [param k]-th draw (integers only: no libm, no engine hash).
+static func _look_draw(look_seed: int, k: int) -> float:
+	var x := (look_seed * 73856093 + (k + 1) * 19349663) & 0x7FFFFFFF
+	for i in 3:
+		x = ((x ^ (x >> 15)) * 48271 + 11) & 0x7FFFFFFF
+	return x / 2147483648.0

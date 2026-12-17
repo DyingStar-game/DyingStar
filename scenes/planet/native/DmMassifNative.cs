@@ -40,12 +40,35 @@ public partial class DmMassifNative : RefCounted
     /// <summary>One tile of the fine mesh (DmFineMesh.BuildTile), relative to origin — safe from any thread. mask:
     /// the massif's mask on the ground grid's points (same layout as ground). tint: the plain's colour there (r, g,
     /// b per point, same layout), written into the vertices' COLOR.gba so the rock takes the hue of the biome around
-    /// it (dm_roche.gdshader); empty = white.</summary>
+    /// it (dm_massif.gdshader); empty = white.</summary>
     public Godot.Collections.Array BuildTile(double radius, double x0, double y0, int cells, double pitch,
                                              double[] ground, int groundN, double gx0, double gy0, double groundPitch,
                                              double[] mask, double[] tint, Vector3 origin, double sink, double skirt)
+        => Tile(new DmMaskedMassif(_shape, mask, groundN, gx0, gy0, groundPitch), radius, x0, y0, cells, pitch, ground,
+                groundN, gx0, gy0, groundPitch, tint, origin, sink, skirt);
+
+    /// <summary>BuildTile's own arrays and a fifth: DmMassifLook's four numbers at each vertex (skirt included), as a
+    /// colour. For the client's mesh; the server's collision does without.</summary>
+    public Godot.Collections.Array BuildDrawnTile(double radius, double x0, double y0, int cells, double pitch,
+                                                  double[] ground, int groundN, double gx0, double gy0, double groundPitch,
+                                                  double[] mask, double[] tint, Vector3 origin, double sink, double skirt)
     {
-        var arr = DmFineMesh.BuildTile(new DmMaskedMassif(_shape, mask, groundN, gx0, gy0, groundPitch),
+        var reader = new DmMassifLook(new DmMaskedMassif(_shape, mask, groundN, gx0, gy0, groundPitch), x0, y0, cells, pitch);
+        var arr = Tile(reader, radius, x0, y0, cells, pitch, ground, groundN, gx0, gy0, groundPitch, tint, origin, sink, skirt);
+        float[] look = reader.Read();
+        int n = cells + 1;
+        var cols = new Color[n * n + 4 * cells];
+        for (int k = 0; k < n * n; k++) cols[k] = new Color(look[4 * k], look[4 * k + 1], look[4 * k + 2], look[4 * k + 3]);
+        CopyBorder(cols, cells);
+        arr.Add(cols);
+        return arr;
+    }
+
+    private Godot.Collections.Array Tile(IDmHeight relief, double radius, double x0, double y0, int cells, double pitch,
+                                         double[] ground, int groundN, double gx0, double gy0, double groundPitch,
+                                         double[] tint, Vector3 origin, double sink, double skirt)
+    {
+        var arr = DmFineMesh.BuildTile(relief,
                                        _cx, _cy, _cz, _ex, _ey, _ez, _nx, _ny, _nz, radius, x0, y0, cells, pitch,
                                        ground, groundN, gx0, gy0, groundPitch, origin.X, origin.Y, origin.Z, sink, skirt);
         if (tint == null || tint.Length < 3 * groundN * groundN)
@@ -69,13 +92,18 @@ public partial class DmMassifNative : RefCounted
                 int k = j * n + i;
                 cols[k] = new Color(cols[k].R, (float)Tint(x, y, 0), (float)Tint(x, y, 1), (float)Tint(x, y, 2));
             }
-        // The skirt's vertices follow the border, in DmFineMesh's order (south, east, north, west).
-        int t = n * n;
+        CopyBorder(cols, cells);
+        arr[3] = cols;
+        return arr;
+    }
+
+    /// <summary>The skirt's vertices follow the border, in DmFineMesh's order (south, east, north, west).</summary>
+    private static void CopyBorder(Color[] cols, int cells)
+    {
+        int n = cells + 1, t = n * n;
         for (int i = 0; i < cells; i++) cols[t++] = cols[i];
         for (int j = 0; j < cells; j++) cols[t++] = cols[j * n + cells];
         for (int i = cells; i > 0; i--) cols[t++] = cols[cells * n + i];
         for (int j = cells; j > 0; j--) cols[t++] = cols[j * n];
-        arr[3] = cols;
-        return arr;
     }
 }

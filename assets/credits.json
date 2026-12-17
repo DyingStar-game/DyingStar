@@ -2174,6 +2174,24 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "dm_rock_blocks3d.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_blocks3d.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_blocks3d_id.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_blocks3d_id.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "dm_rock_bruit.png",
 			"path": "res://assets/_universe/environment/terrain/dm_rock_bruit.png",
 			"author": "Hugo Lisoir",
@@ -2199,6 +2217,42 @@
 			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_noise3d.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_noise3d.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0 1.0"
 		},
 		{
 			"asset": "door.png",
@@ -2910,6 +2964,96 @@
 			"id": "",
 			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
 			"license": "CC0"
+		},
+		{
+			"asset": "massif_cliff_band_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "mat_composite_placeholder_dark",
