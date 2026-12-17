@@ -525,6 +525,9 @@ var remote_source: RemoteTileSource = null
 ## Nova data of this body (its variants, settings and ground material), or null when the body has
 ## none or when this is the server (Nova paints the client's ground). Set by PlanetTerrain.initialize.
 var nova: NovaBody = null
+## [member nova] of the terrain before, kept for the next one of the game (PlanetTerrain._nova_setup): the same planet
+## is made for the menu, the intro and the game, and this data is the same for all three.
+var nova_kept: NovaBody = null
 ## The body's Nova settings as far as the GROUND'S SHAPE goes (the relief of its zone types): [member nova]
 ## on a client, a body of its own on a server, which paints nothing but must collide with the same ground.
 var nova_relief: NovaBody = null

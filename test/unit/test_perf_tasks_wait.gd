@@ -209,10 +209,9 @@ func test_the_terrain_saves_its_meshes_off_the_pool() -> void:
 ## pool workers, wait for those images: three tiles and the models held the four workers of a small machine
 ## (2026-12-17).
 func test_nova_reads_its_images_and_models_off_the_pool() -> void:
-	var terrain := FileAccess.get_file_as_string("res://scenes/planet/planet_terrain.gd")
-	assert_string_contains(terrain, "PerfTasks.start_thread(\"nova:read_descs\"")
 	var body := FileAccess.get_file_as_string("res://scenes/planet/nova/nova_body.gd")
-	assert_string_contains(body, "PerfTasks.start_thread(\"nova:textures\"")
+	assert_string_contains(body, "PerfTasks.start_lasting_thread(\"nova:read_descs\"")
+	assert_string_contains(body, "PerfTasks.start_lasting_thread(\"nova:textures\"")
 	var field := FileAccess.get_file_as_string("res://scenes/planet/volcano/dm_fine_field.gd")
 	assert_string_contains(field, "nova.means_ready")
 
