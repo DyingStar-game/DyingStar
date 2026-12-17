@@ -83,6 +83,7 @@ const CARVE_MAX_VTX_SPACING_M := CARVE_MAX_SUBCELL_M * REFINE_K
 ## The coarsest grid (vertex pitch, m) the coarse-LOD shave (GradeBed.make_coarse_ctx) still runs on: past it
 ## a bed is under a pixel wherever the chunk is drawn, and the shave band (1.5 pitches) flattened tens of km
 ## around every line. Gathering the lines of a far shell for it cost 4.8 s of a 15 s hp_n4 build (2026-12-14).
+## Nor are the roads, beds and lava crusts drawn on such a grid (PlanetChunk, _road_overlay_wanted).
 ## Not in signature(): the chunk cache key's vNN covers it (PlanetTerrain), the line bake does not depend on it.
 const COARSE_SHAVE_MAX_VTX_SPACING_M := 2000.0
 

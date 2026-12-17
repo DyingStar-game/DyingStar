@@ -103,7 +103,9 @@ func test_a_road_bed_is_unchanged() -> void:
 
 
 func test_corundum_surface_bakes_lane_uvs_and_tint() -> void:
-	var tint := func(d: Vector3) -> Color:
+	var heights := []
+	var tint := func(d: Vector3, h: float = NAN) -> Color:
+		heights.append(h)
 		return Color(0.9, d.x, 0.1)
 	var bed := _bed(_road("highway", {}), true, RoadRibbon.UvMode.LANE, tint)
 	var uvs: PackedVector2Array = bed["uvs"]
@@ -119,5 +121,9 @@ func test_corundum_surface_bakes_lane_uvs_and_tint() -> void:
 		var d := (verts[a + 2] + _origin).normalized()
 		assert_almost_eq(colors[a + 2].g, d.x, 1e-3, "the +hw edge carries tint(dir)")
 		assert_almost_eq(colors[a + 2].r, 0.9, 1e-6)
+	# Without it the tint samples the finest tiles, which a coarse chunk does not have: never cached.
+	assert_false(heights.is_empty())
+	for h: float in heights:
+		assert_eq(h, _flat(Vector3.UP), "the tint is given the height the bed already sampled")
 	var plain := _bed(_road("highway", {}))
 	assert_eq((plain["colors"] as PackedColorArray)[0], Color.WHITE)

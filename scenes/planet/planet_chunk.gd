@@ -280,6 +280,11 @@ const NOVA_MIN_REACH_PITCHES := 2.5
 ## second: two zones drawn side by side in QGIS rarely share their outline to the metre, and the sliver of
 ## bare ground left between them drew a grey line along every frontier.
 const NOVA_SLIVER_SHARES := [0.12, 0.45]
+## Nova's shares in C# (NovaSharesNative) when the assembly has it; the GDScript stays the reference (tests).
+static var use_native_nova_shares := true
+static var _nova_shares_script: Script = null
+static var _nova_shares_tried := false
+static var _nova_shares_mutex := Mutex.new()
 ## nova_lookup's grid: columns (and rows) per square root of the tile's outlined zones, and at most.
 const NOVA_LOOKUP_CELLS_PER_ROOT := 2.0
 const NOVA_LOOKUP_MAX_SIDE := 64
@@ -312,6 +317,9 @@ static func nova_soft_weights(data: PlanetData, vid: PackedInt32Array, grid_dirs
 			break
 	var margin := ceili(reach / pitch) + 1
 	var level := nova_zone_level(data, hp_nside)
+	var native := _new_nova_shares() if use_native_nova_shares else null
+	if native != null:
+		return _nova_soft_weights_native(native, data, vid, grid_dirs, res, -1 if mixed else margin, min_reach, level)
 	var cache := {}
 	for yi in n:
 		for xi in n:
@@ -323,6 +331,95 @@ static func nova_soft_weights(data: PlanetData, vid: PackedInt32Array, grid_dirs
 			if not shares.is_empty():
 				out[i] = shares
 	return out
+
+
+## nova_soft_weights' vertices through the C# twin (NovaSharesNative): the same shares, in the same order, bit for bit
+## (test_nova_shares_native). [param margin]: the rows from the edge to do, -1 for all.
+static func _nova_soft_weights_native(native: RefCounted, data: PlanetData, vid: PackedInt32Array, grid_dirs: Array,
+		res: int, margin: int, min_reach: float, level: int) -> Dictionary:
+	var dist := PackedFloat64Array()
+	var ends := PackedInt32Array()
+	var cosines := PackedFloat64Array()
+	var sines := PackedFloat64Array()
+	for ring: Array in NOVA_RINGS:
+		dist.append(float(ring[0]))
+		for k in int(ring[1]):
+			var a: float = float(ring[2]) + TAU * k / float(ring[1])
+			cosines.append(cos(a))
+			sines.append(sin(a))
+		ends.append(cosines.size())
+	native.SetRings(dist, ends, cosines, sines, NOVA_SLIVER_SHARES[0], NOVA_SLIVER_SHARES[1], CLIP_EDGE_TOL_DEG)
+	var flat := PackedVector3Array()
+	for row: PackedVector3Array in grid_dirs:
+		flat.append_array(row)
+	var reach_of := PackedFloat64Array()
+	for i in 256:  # a variant id is a byte (nova_palette)
+		reach_of.append(maxf(data.nova.transition_m(i), min_reach))
+	native.Begin(flat, vid, res, margin, reach_of, data.radius, level)
+	var tile: int = native.Run()
+	while tile >= 0:
+		_give_nova_tile(native, tile, nova_entries(data.nova, nova_zones_of(data, level, tile)))
+		tile = native.Run()
+	var found: Array = native.Result()
+	var at: PackedInt32Array = found[0]
+	var end: PackedInt32Array = found[1]
+	var ids: PackedInt32Array = found[2]
+	var parts: PackedFloat64Array = found[3]
+	var out := {}
+	var from := 0
+	for v in at.size():
+		var shares := {}
+		for k in range(from, end[v]):
+			shares[ids[k]] = parts[k]
+		from = end[v]
+		out[at[v]] = shares
+	return out
+
+
+## A tile's [param entries] (nova_entries) handed to the C# twin, flat (NovaSharesNative.AddTile).
+static func _give_nova_tile(native: RefCounted, tile: int, entries: Array) -> void:
+	var whole := 1
+	var ids := PackedInt32Array()
+	var boxes := PackedFloat64Array()
+	var point_at := PackedInt32Array()
+	var lons := PackedFloat64Array()
+	var lats := PackedFloat64Array()
+	var bound_at := PackedInt32Array()
+	var bounds := PackedFloat64Array()
+	var band_at := PackedInt32Array()
+	var bands := PackedInt32Array()
+	var clip_at := PackedInt32Array()
+	var clips := PackedFloat64Array()
+	for e: Array in entries:
+		if (e[1] as Array).is_empty():
+			whole = e[0]
+			break  # nova_entries puts nothing after it
+		var index: Array = e[6]
+		ids.append(e[0])
+		boxes.append_array(PackedFloat64Array([e[2], e[3], e[4], e[5]]))
+		lons.append_array(index[0])
+		lats.append_array(index[1])
+		point_at.append(lons.size())
+		bounds.append_array(index[2])
+		bound_at.append(bounds.size())
+		for band: PackedInt32Array in index[3]:
+			bands.append_array(band)
+			band_at.append(bands.size())
+		clips.append_array(index[4])
+		clip_at.append(clips.size())
+	native.AddTile(tile, whole, ids, boxes, point_at, lons, lats, bound_at, bounds, band_at, bands, clip_at, clips)
+
+
+## The C# half of nova_soft_weights, new for a chunk: null when the assembly lacks it (NativeScript).
+static func _new_nova_shares() -> RefCounted:
+	_nova_shares_mutex.lock()
+	if not _nova_shares_tried:
+		_nova_shares_tried = true
+		_nova_shares_script = NativeScript.load_usable("res://scenes/planet/native/NovaSharesNative.cs",
+				["SetRings", "Begin", "AddTile", "Run", "Result"])
+	var script := _nova_shares_script
+	_nova_shares_mutex.unlock()
+	return script.new() if script != null else null
 
 
 ## The level of the pack a chunk of [param hp_nside] reads its zones from: its own, the export level at most
@@ -876,7 +973,11 @@ static func generate_mesh_healpix(
 	var has_road_overlap := not _road_arr.is_empty() or not _lava_arr.is_empty()
 	# Far LODs carry no road overlay at all (RoadTerrain.OVERLAY_MIN_RES);
 	# the carve and the relief flattening below stay, they are the ground.
-	var _road_overlay_wanted := res >= RoadTerrain.OVERLAY_MIN_RES
+	# Nor do the far shells, whatever their resolution (up to FAR_RES_MAX since their quads were capped): a chunk this
+	# coarse is cut finer long before its road node is near enough to be drawn (RoadTerrain.FAR_VISIBILITY_M), and
+	# laying every line of a base face cost it seconds (about 5 of tarsis_3's hp_n1_p3's 48, 2026-12-17).
+	var _road_overlay_wanted := res >= RoadTerrain.OVERLAY_MIN_RES and (not hp_mode
+			or HEALPix.pixel_side_length(hp_nside, data.radius) / float(res) <= GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M)
 
 	# HEALPix lon/lat bounding box (reused for road overlay).
 	var _cbb: Array[Vector2] = []
@@ -2511,6 +2612,8 @@ static func generate_mesh_healpix(
 		if not _rock_any and not _cy_chunk:
 			rock_custom = PackedFloat32Array()
 
+	if _ph: _ot = _lap(prof, "s_canyon_rock", _ot)
+
 	# --- LOD morph: where each vertex stands on the next coarser grid --------
 	var lod_morph_offsets := PackedByteArray()
 	if data.lod_morph and hp_mode:
@@ -2543,14 +2646,14 @@ static func generate_mesh_healpix(
 		var _c4 := PackedFloat32Array()
 		var _nv_all := vertices.size()
 		_c4.resize(_nv_all * 4)
+		# Found in the vertex loop's index, never zone after zone: hp_n1_p3 spent 28 s of its 51 here (2026-12-17).
+		if _pz_lookup.is_empty():
+			_pz_lookup = populate_zone_lookup(_pz_zones)
 		for _vi in _nv_all:
 			var _off := Vector3(skirt_offsets[_vi * 3], skirt_offsets[_vi * 3 + 1], skirt_offsets[_vi * 3 + 2])
 			var _d := (cc_f32 + vertices[_vi] + _off).normalized()
-			var _fz: Dictionary = {}
-			for _zi in _pz_zones.size():
-				if _dir_in_populate_zone(_d, _pz_zones[_zi]):
-					_fz = _pz_zones[_zi]
-					break
+			var _zi := first_populate_zone_at(_pz_lookup, _pz_zones, _d)
+			var _fz: Dictionary = _pz_zones[_zi] if _zi >= 0 else {}
 			var _w := 0.0
 			if data.cracks_apply_to_zone(_fz):
 				_w = data.crack_factor(_d, _crack_pois, _frame) if _crack_masked else 1.0
@@ -2561,6 +2664,7 @@ static func generate_mesh_healpix(
 		arrays[Mesh.ARRAY_CUSTOM0] = _c4
 		_c0_fmt = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		mesh.set_meta("crack_paint_w", true)
+	if _ph: _ot = _lap(prof, "s_crack_paint", _ot)
 	if not lod_morph_offsets.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
 		_c0_fmt |= Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT
@@ -2799,6 +2903,7 @@ static func generate_mesh_healpix(
 			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, cl_arrays)
 			mesh.surface_set_material(cl_surface_idx, cl_mat)
 
+	if _ph: _ot = _lap(prof, "s_base", _ot)
 	# --- road: biome-adaptive texture overlay on terrain --------------------
 	# Roads are independent strip meshes extruded from centerline data,
 	# not derived from terrain grid quads.  This gives pixel-accurate width
@@ -3089,6 +3194,7 @@ static func generate_mesh_healpix(
 			st.commit(_rd_mesh)
 			_rd_mesh.surface_set_material(_rd_out, rd_mat)
 
+	if _ph: _ot = _lap(prof, "s_roads", _ot)
 	# --- dry_river_bed: pebble texture overlay on the carved riverbed floor ---
 	# The pebble material sits directly ON the depressed terrain surface
 	# UVs are FLOW-ALIGNED — U along the centerline, V across — so the

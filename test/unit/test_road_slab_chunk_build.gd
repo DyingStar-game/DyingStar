@@ -14,7 +14,8 @@ extends GutTest
 const PlanetDataScript := preload("res://scenes/planet/planet_data.gd")
 const ModifierPackScript := preload("res://scenes/planet/modifier_pack.gd")
 const PLANET_SCENE := "res://scenes/systems/tarsis/tarsis_3.tscn"
-const RES := 16
+## As the game builds this tile: 1.6 km of vertex pitch, under GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M.
+const RES := 64
 
 var _pd: PlanetData
 var _ipix: int = -1
@@ -131,6 +132,18 @@ func test_highway_pieces_are_lane_sized() -> void:
 		assert_almost_eq(float(r["half_width_m"]), 7.25, 1e-6,
 				"the decoder sizes the highway from its lanes, not the stored 12 m")
 	assert_gt(seen, 0)
+
+
+func test_a_far_shell_s_grid_carries_no_road() -> void:
+	if _skip():
+		return
+	assert_true(_mesh.has_meta("road_surfaces"), "the tile has roads")
+	@warning_ignore("integer_division")
+	var far := PlanetChunk.generate_mesh_healpix(_pd, _nside, _ipix, RES / 2,
+			HEALPix.pix2vec_nest(_nside, _ipix) * _pd.radius)
+	assert_gt(HEALPix.pixel_side_length(_nside, _pd.radius) / float(RES) * 2.0,
+			GradeSettings.COARSE_SHAVE_MAX_VTX_SPACING_M, "a coarser grid than the rule allows")
+	assert_false(far.has_meta("road_surfaces"), "never drawn from so far: not built")
 
 
 func test_mesh_carries_the_corundum_slab_surface() -> void:

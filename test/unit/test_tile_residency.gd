@@ -51,6 +51,24 @@ func test_tile_set_includes_the_neighbours_not_just_the_chunk_tile() -> void:
 		seen[t] = true
 
 
+func test_tile_set_holds_every_tile_the_border_reads_across_a_base_face() -> void:
+	# The vertices of a border, pushed a hair out of the tile: whatever tile they land in must be asked for.
+	var pd := _data()
+	for ns in [1, 2, 4, 16]:
+		for ip in range(0, 12 * ns * ns, 1 if ns < 16 else 7):
+			var tiles := TileResidency.chunk_tile_set(pd, ns, ip)
+			var centre := HEALPix.pix2vec_nest(ns, ip)
+			var grid := HEALPix.get_pixel_grid(ns, ip, 8)
+			for k in 9:
+				for edge: Vector3 in [grid[0][k], grid[8][k], grid[k][0], grid[k][8]]:
+					var there := HEALPix.vec2pix_nest(ns, (edge + (edge - centre) * 1.0e-3).normalized())
+					if not tiles.has(Vector2i(there, ns)):
+						fail_test("n%d/%d: tile %d is read by its border and not asked for" % [ns, ip, there])
+						return
+	assert_has(TileResidency.chunk_tile_set(pd, 16, 789), Vector2i(1214, 16), "tarsis_3's landing zone")
+	assert_eq(HEALPix.touching_across_faces(64, 100 * 4 + 3).size(), 0, "inside a face: nothing to add")
+
+
 func test_tile_set_climbs_to_the_sampling_level() -> void:
 	# Un chunk plus fin que nside_max lit la tuile de SON niveau d'échantillonnage, pas
 	# une tuile inexistante à son propre niveau.

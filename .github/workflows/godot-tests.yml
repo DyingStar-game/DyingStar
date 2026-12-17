@@ -25,7 +25,7 @@ env:
   GODOT_RELEASE: 4.8-stable-ds1
   # The C# twins against their GDScript reference, bit for bit. Data-free: what needs tarsis_3's tile
   # cache goes pending, and test_the_whole_sphere_samples_identically_without_data covers every face.
-  NATIVE_TESTS: res://test/unit/test_tile_frame_native.gd,res://test/unit/test_crack_voronoi_native.gd,res://test/unit/test_native_script.gd,res://test/unit/test_rock_impurity_native.gd,res://test/unit/test_chunk_native_normals.gd,res://test/unit/test_chunk_native_verts.gd
+  NATIVE_TESTS: res://test/unit/test_tile_frame_native.gd,res://test/unit/test_crack_voronoi_native.gd,res://test/unit/test_native_script.gd,res://test/unit/test_rock_impurity_native.gd,res://test/unit/test_chunk_native_normals.gd,res://test/unit/test_chunk_native_verts.gd,res://test/unit/test_nova_shares_native.gd
 
 jobs:
   # On the project's own runners (ARC, like the client build). Every test blocks: the verdict comes
