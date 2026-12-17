@@ -298,7 +298,7 @@ internal sealed partial class DmMassifShape
 
 /// <summary>A massif seen through one tile's mask: the mask on a (n × n) grid of pitch [p] from (x0, y0), read
 /// bilinearly (the layout of DmFineMesh's ground grid, so two neighbours agree along their edge).</summary>
-internal sealed class DmMaskedMassif : IDmHeight
+internal sealed class DmMaskedMassif : IDmFacetHeight
 {
     private readonly DmMassifShape _shape;
     private readonly double[] _mask;

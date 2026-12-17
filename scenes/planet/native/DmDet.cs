@@ -10,6 +10,19 @@ internal interface IDmHeight
     double Height(double x, double y, double spacing);
 }
 
+/// <summary>A relief that also tells which broken block a point is on (facet in [0, 1]): what DmMassifLook reads.</summary>
+internal interface IDmFacetHeight : IDmHeight
+{
+    double Height(double x, double y, double spacing, out double facet);
+}
+
+/// <summary>A relief whose rock is drawn from another height than the mesh's (DmMassifLook's first number): the
+/// height of the point last asked (Height) as dm_massif.gdshader should see it, its foot fading to the plain.</summary>
+internal interface IDmLookHeight
+{
+    double LastLookHeight();
+}
+
 /// <summary>Deterministic transcendental functions: polynomials, the same operations in the same order on every machine.</summary>
 internal static class DmDet
 {
