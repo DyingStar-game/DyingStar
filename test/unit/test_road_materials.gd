@@ -19,3 +19,12 @@ func test_an_orm_material_without_its_texture_is_told() -> void:
 	var textured := ORMMaterial3D.new()
 	textured.orm_texture = PlaceholderTexture2D.new()
 	assert_true(RoadTerrain.is_lit_material(textured), "an ORM material with its texture")
+
+
+func test_a_worker_never_copies_a_shader_material() -> void:
+	# ShaderMaterial.duplicate off the main thread waits for it: a deadlock when it waits for the workers (2026-12-17).
+	var shaded := ShaderMaterial.new()
+	assert_same(PlanetChunk.own_overlay(shaded), shaded, "shared")
+	var plain := ORMMaterial3D.new()
+	var copy := PlanetChunk.own_overlay(plain)
+	assert_true(copy is ORMMaterial3D and copy != plain, "its own copy, to set its options on")
