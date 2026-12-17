@@ -225,11 +225,11 @@ func _set_billow(tex: Texture3D) -> void:
 
 
 ## What the warm-up (Warmup.RUNTIME_SURFACES) starts while the menu shows: the noise volumes of the smoke and
-## of the stones, made on workers, ready before the first volcano. Nothing to draw.
+## of the stones, made on workers, ready before the first volcano. To draw: the stones' impacts.
 static func warm_surfaces() -> Array:
 	_billow_texture()
 	VolcanoStoneField.crack_texture()
-	return []
+	return VolcanoStoneField.warm_surfaces()
 
 
 ## The ground height in this node's frame at (x, z) of its tangent plane. Reads the same heights the

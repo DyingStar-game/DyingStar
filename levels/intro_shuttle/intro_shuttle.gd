@@ -199,6 +199,8 @@ var _t: float = 0.0
 var _running: bool = false
 var _ending: bool = false
 var _pending_task: int = -1
+## The wait for the first picture's pipelines (_pipelines_compiled), null when none.
+var _pipelines: PipelineMarker = null
 var _fade: ColorRect = null
 var _title: Label = null
 var _title_after: Label = null
@@ -229,6 +231,8 @@ func _exit_tree() -> void:
 	if _pending_task != -1:
 		PerfTasks.wait(_pending_task, "intro_shuttle")
 		_pending_task = -1
+	if _pipelines != null:
+		_pipelines.release()
 	MusicDirector.set_override(null)
 	_session.end()
 
@@ -363,6 +367,11 @@ func _build() -> void:
 		if not is_inside_tree():
 			return
 		waited += get_process_delta_time()
+	# Hidden until its pipelines are compiled, as the menu stage's world: drawn at once, its first frame waited for
+	# every one of them, the splash frozen (38 s on 4 threads at a first launch, 2026-12-16).
+	await _pipelines_compiled()
+	if not is_inside_tree():
+		return
 	_world.visible = true
 	_fit_passengers()
 	# Opened from the main menu, the intro loaded behind GameOrchestrator's splash: lift it, as the menu stage does.
@@ -380,6 +389,19 @@ func _build() -> void:
 		_take_shots(String(_args["shots"]))
 		return
 	_open()
+
+
+## Wait until the pipelines of what the last render met are compiled, the frames going on (PipelineMarker).
+func _pipelines_compiled() -> void:
+	LoadingSplash.status(get_tree(), "%%LOADING_SHADERS")
+	await RenderingServer.frame_post_draw
+	_pipelines = PipelineMarker.new("intro_shuttle")
+	_pipelines.start()
+	while not _pipelines.done():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return  # _exit_tree waits for the marker
+	_pipelines = null
 
 
 ## The opening: the title on black a moment, then the picture comes on the shot from outside, with the

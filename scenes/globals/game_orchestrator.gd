@@ -22,6 +22,8 @@ const GAME_STATES_SCENES_PATHS: Dictionary = {
 	GameStates.CONNEXION_ERROR : "res://ui/error_message/error_message.tscn",
 }
 
+## The shaders compiled behind the splash, before the first menu (a light script: it names the warm-up by its path).
+const SHADER_STAGE := preload("res://scenes/globals/shader_stage.gd")
 const LOADING_SCENE: PackedScene = preload("res://ui/loading.tscn")
 ## The intro (an ARES shuttle down to the mining village): the first "Enter the universe" plays it, played on this
 ## machine only, and its end enters the universe (enter_universe / intro_finished); Settings > General can ask
@@ -205,7 +207,7 @@ func change_game_state(new_state) -> int:
 			# The splash at once (its ring turning, its tips), the menu loaded behind it: the menu stage lifts it
 			# once its 3D stage is up, or at once when the stage is off (MenuStage._ready).
 			_show_loading_splash("%%MENU_STAGE_LOADING", "%%LOADING_MENU")
-			_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
+			_open_menu()
 		GameStates.CONNEXION_ERROR:
 			current_state = new_state
 			# The loading splash is a CanvasLayer at layer 100 living on the root, and it is normally
@@ -303,20 +305,7 @@ func _show_loading_splash(text_key: String, status_key: String) -> void:
 ## lock; or, with 2 CPUs, both workers are taken while a shader's compilation needs one. The game then never left
 ## its splash (2026-12-16: every start with 2 CPUs). On a plain thread the preloads load in that same thread.
 func _change_scene_behind_splash(path: String) -> void:
-	await get_tree().process_frame
-	await RenderingServer.frame_post_draw  # the splash painted once
-	var started_ms: int = Time.get_ticks_msec()
-	var load_trace: String = Obs.start_trace("client.scene_load", {"scene": path.get_file()})
-	var scene: PackedScene = null
-	_scene_loader = Thread.new()
-	if _scene_loader.start(_load_scene.bind(path)) == OK:
-		while _scene_loader.is_alive():
-			await get_tree().process_frame
-		scene = _scene_loader.wait_to_finish() as PackedScene
-	_scene_loader = null
-	Obs.stop_trace(load_trace)
-	print("[Boot] %.1f s  %s loaded beside the splash in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
-			(Time.get_ticks_msec() - started_ms) / 1000.0])
+	var scene := await _load_behind_splash(path) as PackedScene
 	# Called by name: SceneTreeExtended overrides both, and only its versions say scene_changed_custom (which
 	# starts the client in the game's scene). A typed call goes straight to the engine's and says nothing.
 	if scene != null:
@@ -325,9 +314,41 @@ func _change_scene_behind_splash(path: String) -> void:
 		get_tree().call_deferred("change_scene_to_file", path)  # says why it does not load
 
 
-## The loading thread's work (_change_scene_behind_splash).
-static func _load_scene(path: String) -> PackedScene:
-	return ResourceLoader.load(path) as PackedScene
+## The resource at [param path], loaded on that thread while the splash paints. Null when it does not load.
+func _load_behind_splash(path: String) -> Resource:
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw  # the splash painted once
+	var started_ms: int = Time.get_ticks_msec()
+	var load_trace: String = Obs.start_trace("client.scene_load", {"scene": path.get_file()})
+	var loaded: Resource = null
+	_scene_loader = Thread.new()
+	if _scene_loader.start(_load_resource.bind(path)) == OK:
+		while _scene_loader.is_alive():
+			await get_tree().process_frame
+		loaded = _scene_loader.wait_to_finish() as Resource
+	_scene_loader = null
+	Obs.stop_trace(load_trace)
+	print("[Boot] %.1f s  %s loaded beside the splash in %.1f s" % [Time.get_ticks_msec() / 1000.0, path,
+			(Time.get_ticks_msec() - started_ms) / 1000.0])
+	return loaded
+
+
+## The loading thread's work (_load_behind_splash).
+static func _load_resource(path: String) -> Resource:
+	return ResourceLoader.load(path)
+
+
+## The menu, behind the splash: after the shaders' stage when this machine has not been through it (shader_stage.gd).
+func _open_menu() -> void:
+	if SHADER_STAGE.needed():
+		# The warm-up's script brings most of the game's classes: compiled on the loading thread, the ring turning.
+		var warmup: Resource = await _load_behind_splash(SHADER_STAGE.WARMUP_SCRIPT)
+		if warmup != null:
+			var stage := SHADER_STAGE.new()
+			get_tree().root.add_child(stage)
+			await stage.over
+		LoadingSplash.status(get_tree(), "%%LOADING_MENU")
+	_change_scene_behind_splash(GAME_STATES_SCENES_PATHS[GameStates.UNIVERSE_MENU])
 
 
 ## Drop the loading splash if it is still up. Safe to call when there is none.

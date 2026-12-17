@@ -61,7 +61,8 @@ func _ready() -> void:
 	# captured -- back from the game through the pause menu, no mouse on the menu.
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_menu.screen_changed.connect(go_to)
-	BootTrace.start(get_tree())  # the start, step by step, in the log (BootTrace)
+	if not Warmup.ran(get_tree()):
+		BootTrace.start(get_tree())  # the start, step by step, in the log (BootTrace)
 	Warmup.start(get_tree())  # what the game needs first, loaded while the menu shows (stage on or off)
 	# The village bench is set on this stage: without it the bench never starts and the game idles on the menu.
 	if not SettingsManager.render.is_menu_stage_enabled() and not VillageBench.wanted() and not MediumBenchScript.wanted():

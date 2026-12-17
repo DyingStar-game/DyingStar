@@ -78,6 +78,13 @@ const SCENES: Array[String] = [
 	ELEVATOR + "section.tscn",
 	ELEVATOR + "platform.tscn",
 ]
+## What the intro is made of, when it will be played (GameOrchestrator.enter_universe): its scene, which brings its
+## scripts, the shuttle and its passengers.
+const INTRO_SCENES: Array[String] = [
+	"res://levels/intro_shuttle/intro_shuttle.tscn",
+	"res://assets/_universe/vehicles/spaceship/ares_shuttle.glb",
+	"res://levels/menu_stage/mannequin.tscn",
+]
 const ELEVATOR := "res://scenes/_universe/structures/industrial/truck_elevator/"
 ## The mines' rock, which no scene names either (MineSite gives it the caves' milky rock at run time, CaveMineral),
 ## and the dust of a fallen layer: 72 pipelines compiled in one 10.7 s frame the first time a shaft was looked into
@@ -98,13 +105,15 @@ const ROCK_SHADER := preload("res://assets/_universe/environment/terrain/rocks/r
 ## (BuildingWalkways): the first one built waited 212 ms for their shaders on arrival (2026-11-28).
 const RUNTIME_SURFACES: Array[String] = [
 	"res://scenes/_universe/structures/buildings/walkways/building_walkways.gd",
-	# Nothing to draw: starts the smoke's and stones' noise volumes on workers (NoiseVolume), ~1 s at once on
+	# The stones' impacts; and starts the smoke's and stones' noise volumes on workers (NoiseVolume), ~1 s at once on
 	# the main thread at the first volcano met otherwise (2026-11-28).
 	"res://scenes/planet/volcano/volcano_plume.gd",
 	# The carried crate's landing disc (CarryPlacementMarker): its materials, made as the player appears.
 	"res://scenes/player/carry_placement_marker.gd",
 	# The star chart's flat materials (StarMap), made with its face as the player appears.
 	"res://scenes/ui/star_map/star_map.gd",
+	# The arrival on a planet: its ground, the massifs' rock, the dust, the shuttle's fire.
+	"res://scenes/globals/arrival_surfaces.gd",
 ]
 ## Shaders compiled on the main thread when a material first uses them, on no mesh the warm-up draws: the
 ## sky and the aerial perspective, with their tables. The first player in the world paid them as it appeared,
@@ -150,6 +159,9 @@ const MESHES_PER_BATCH := 8
 ## its shader on this thread (0.2-0.5 s for a person's), and a scene taken in reads its meshes and layout.
 const FRAME_BUDGET_MS := 50
 
+## By path, not by class name: a class added without a re-import is not known by its name yet.
+const PrimerScript := preload("res://scenes/globals/render_primer.gd")
+
 ## What was loaded, kept for the session (path -> resource).
 static var _held: Dictionary = {}
 ## The mesh a material is drawn on when the scene names the material without its mesh (an override on a
@@ -172,6 +184,9 @@ var _meshes_done: int = 0
 var _signs: Array = []
 var _label: Label
 var _primer: MeshInstance3D = null
+## The picture's effects turned on one by one once SSS_PRIMER is drawn (RenderPrimer), null when done.
+var _picture: PrimerScript = null
+var _done: bool = false
 var _person: Node = null
 var _person_look: CharacterAppearance = null
 ## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 far materials to put out,
@@ -198,13 +213,22 @@ static func person_shaders() -> Array[Shader]:
 	]
 
 
-## Start the warm-up once per session, where something is drawn.
-static func start(tree: SceneTree) -> void:
+## Start the warm-up once per session, where something is drawn; [param trace]: with the start's trace in the log
+## (BootTrace), when no menu stage has started it.
+static func start(tree: SceneTree, trace := false) -> void:
 	if DisplayServer.get_name() == "headless" or tree.root.has_node(^"Warmup"):
 		return
+	if trace:
+		BootTrace.start(tree)
 	var warmup := Warmup.new()
 	warmup.name = "Warmup"
 	tree.root.add_child.call_deferred(warmup)
+
+
+## Whether this session's warm-up is over: run behind the splash (shader_stage.gd), or behind an earlier menu.
+static func ran(tree: SceneTree) -> bool:
+	var warmup := tree.root.get_node_or_null(^"Warmup") as Warmup
+	return warmup != null and warmup.is_done()
 
 
 ## Everything to load: the NOISE_MATERIALS, the biomes, the BODY_RESOURCES and the SCRIPT_DIRS' scripts first (what
@@ -216,6 +240,8 @@ static func wanted() -> Array[String]:
 	for dir: String in SCRIPT_DIRS:
 		paths.append_array(folder_resources(dir, ".gd"))
 	paths.append_array(SCENES)
+	if GameOrchestrator.has_intro() and not GameOrchestrator.intro_seen():
+		paths.append_array(INTRO_SCENES)
 	paths.append_array(RUNTIME_SURFACES)
 	paths.append_array(BY_USE_SHADERS)
 	for dir: String in CATALOGUES:
@@ -383,6 +409,12 @@ func _process(_delta: float) -> void:
 			_primer.visible = true  # its pipelines are ready: drawn this frame, the SSS turned on
 			BootTrace.step("warmup: drawing the SSS primer")
 			return
+		if _picture == null:
+			_picture = PrimerScript.new(_viewport, _viewport.get_camera_3d(), get_tree().root,
+					PrimerScript.effects_of(SettingsManager.render))
+		if _picture.advance():
+			return
+		_picture = null
 		_primer.queue_free()  # drawn: the shaders and pipelines it made Godot redo were queued in that render
 		_primer = null
 		_put_out_at = _frames - 1
@@ -425,6 +457,7 @@ func _process(_delta: float) -> void:
 			and _signs.is_empty() and _put_out_at == -1:
 		print("[Warmup] %d scenes ready, their pipelines compiled" % _held.size())
 		BootTrace.finish(get_tree(), "warmup: done, %d scenes ready" % _held.size())
+		_done = true
 		_viewport.queue_free()
 		if _label != null:
 			_label.get_parent().queue_free()
@@ -606,6 +639,10 @@ static func progress(wanted: int, loading: int, drawn: int, to_draw: int) -> flo
 	var loaded: float = 1.0 if wanted == 0 else float(wanted - loading) / float(wanted)
 	var compiled: float = 1.0 if drawn + to_draw == 0 else float(drawn) / float(drawn + to_draw)
 	return 0.5 * loaded + 0.5 * (compiled if loading == 0 else 0.0)
+
+
+func is_done() -> bool:
+	return _done
 
 
 ## The line in the menu's corner: shown while the menu is up, gone in the game (the work goes on).

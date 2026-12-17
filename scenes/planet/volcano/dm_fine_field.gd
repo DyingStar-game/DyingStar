@@ -284,7 +284,10 @@ func _process(_delta: float) -> void:
 	var started := 0
 	# dm:start / dm:joins (debug_perf): the material's first ground read and the tiles started, then the seams.
 	var tok_start: int = ClientPerf.scope_begin()
-	while not _queue.is_empty() and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
+	# A tile reads the plain's colour on its worker: not before the ground's images have been (NovaBody.means_ready).
+	var nova: NovaBody = _rel.data.nova
+	var colours := nova == null or nova.means_ready
+	while colours and not _queue.is_empty() and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
 			var albedo := _rel.data.ground_albedo_at(dir)

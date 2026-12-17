@@ -387,8 +387,9 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 	assert_almost_eq(img.get_pixel(12, 2).g, 0.3, 1e-5, "12: the first material's roughness offset")
 	assert_almost_eq(img.get_pixel(12, 2).b, 0.8, 1e-5, "12: the micro-grain's strength (7.y is the texture contrast)")
 	near.call(img.get_pixel(8, 1), Color(1.0, 1.0, 1.0, 0.0), "a variant left alone: white, no sparkle")
-	# In the game the micro-grain comes with the texture arrays, from a worker (NovaBody._refresh_textures_later).
+	# In the game the micro-grain comes with the texture arrays, from a thread (NovaBody._refresh_textures_later).
 	body.join_textures()
+	assert_true(body.means_ready, "the ground's mean colours were read with them: the massifs' tiles may ask for them")
 	await get_tree().process_frame
 	assert_not_null(mat.get_shader_parameter("nova_grain"), "the micro-grain texture")
 

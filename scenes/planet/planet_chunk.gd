@@ -2647,7 +2647,7 @@ static func generate_mesh_healpix(
 	if lunar_ground_indices.size() > 0:
 		var reg_mat: Material = data.get_lunar_ground_material()
 		if reg_mat:
-			reg_mat = reg_mat.duplicate() as Material
+			reg_mat = own_overlay(reg_mat)
 			if reg_mat is BaseMaterial3D:
 				(reg_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 				# Disable deep parallax — each chunk has independent normals so
@@ -2692,7 +2692,7 @@ static func generate_mesh_healpix(
 	if meadow_indices.size() > 0:
 		var gl_mat: Material = data.get_meadow_material()
 		if gl_mat:
-			gl_mat = gl_mat.duplicate() as Material
+			gl_mat = own_overlay(gl_mat)
 			if gl_mat is BaseMaterial3D:
 				(gl_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 				# Disable deep parallax — each chunk has independent normals so
@@ -2730,7 +2730,7 @@ static func generate_mesh_healpix(
 	if forest_ground_indices.size() > 0:
 		var fg_mat: Material = data.get_forest_ground_material()
 		if fg_mat:
-			fg_mat = fg_mat.duplicate() as Material
+			fg_mat = own_overlay(fg_mat)
 			if fg_mat is BaseMaterial3D:
 				(fg_mat as BaseMaterial3D).heightmap_enabled = false
 				(fg_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -2767,7 +2767,7 @@ static func generate_mesh_healpix(
 	if cliff_indices.size() > 0:
 		var cl_mat: Material = data.get_cliff_material()
 		if cl_mat:
-			cl_mat = cl_mat.duplicate() as Material
+			cl_mat = own_overlay(cl_mat)
 			if cl_mat is BaseMaterial3D:
 				(cl_mat as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
 				# Disable heightmap/parallax — deep parallax displaces pixels
@@ -3036,7 +3036,7 @@ static func generate_mesh_healpix(
 				push_warning("[PlanetChunk] Road material not found: '%s' — "
 					% mat_path + "road surface skipped.")
 				continue
-			rd_mat = rd_mat.duplicate() as Material
+			rd_mat = own_overlay(rd_mat)
 			if rd_mat is BaseMaterial3D:
 				var bm := rd_mat as BaseMaterial3D
 				bm.render_priority = 2
@@ -4386,6 +4386,14 @@ static func _ribbon_pitch_deg(cbb: Array[Vector2], res: int) -> float:
 # ------------------------------------------------------------------
 # Road surface groups (generate_mesh_healpix)
 # ------------------------------------------------------------------
+
+## The chunk's own copy of an overlay's material [param source] (ground, road), to set its options on. A
+## ShaderMaterial has none set here: shared as it is. Copied on a worker, it asks the main thread for its shader's
+## parameters; while that one waits for a shader that every worker is too busy to compile, the game hangs for good
+## (2 CPUs, in the intro, 2026-12-17).
+static func own_overlay(source: Material) -> Material:
+	return source.duplicate() as Material if source is BaseMaterial3D else source
+
 
 ## The road_groups entry for [param mat_path], created on first use: one
 ## surface per material, with the UV mode and vertex-tint rule of that
