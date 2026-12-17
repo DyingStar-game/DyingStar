@@ -1,7 +1,7 @@
 class_name Mannequin
 extends Node3D
 ## A figure on the menu stage: the player's own model (human_puppet, the Puppet of player.tscn), in a
-## look of its own (look_seed), playing one animation forever — idle, talking, mining, dancing, or
+## look of its own (look_seed, or look: a chosen one), playing one animation forever — idle, talking, mining, dancing, or
 ## walking a small circle. Not an NPC, not a player: no network, no physics, no controller; its
 ## CharacterAnimator is never set up, so it costs nothing, and the animation pauses while off screen.
 ##
@@ -19,6 +19,9 @@ const WALK_SPEED : float = 1.0
 ## Text the figure's random look is drawn from (CharacterAppearance.from_uuid): the same text, the same
 ## person. Empty = the node's name, so every figure of the stage is someone else.
 @export var look_seed : String = ""
+## A chosen look, as CharacterAppearance.encode() writes it: the figure is that very person, whatever becomes of the
+## random draw. Empty, or text that is no look = the random one of look_seed.
+@export var look : String = ""
 ## Give the figure a living face (blinks, glances, a temper: FaceLife). For the figures the menu's camera
 ## comes close to: a live head is one more bake and ~10 MB of video memory.
 @export var face_life : bool = false
@@ -37,7 +40,7 @@ func _ready() -> void:
 	var looks := _puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance
 	if looks != null:
 		looks.face_life = face_life
-		looks.set_appearance(CharacterAppearance.from_uuid(look_seed if look_seed != "" else String(name)))
+		looks.set_appearance(appearance())
 	_anim = _puppet.get_node("AnimationPlayer")
 	_playing = &"Walk" if walk_radius > 0.0 else clip
 	if not _anim.has_animation(_playing):
@@ -58,6 +61,14 @@ func _ready() -> void:
 	on_screen.screen_exited.connect(_anim.pause)
 	on_screen.screen_entered.connect(func() -> void: _anim.play(_playing))
 	add_child(on_screen)
+
+
+## Who the figure is: its chosen look, or the random one drawn from its seed.
+func appearance() -> CharacterAppearance:
+	var chosen : CharacterAppearance = CharacterAppearance.decode(look) if look != "" else null
+	if look != "" and chosen == null:
+		push_warning("Mannequin %s: its look is not one, a random one instead" % name)
+	return chosen if chosen != null else CharacterAppearance.from_uuid(look_seed if look_seed != "" else String(name))
 
 
 func _process(delta: float) -> void:
