@@ -573,8 +573,9 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 ## Everything a worker needs to lay one layer: plain values and loaded meshes, read-only.
 ## [param body] gives the settings; meshes are loaded here (main thread). [param default_rock]: the rock of
 ## the ground outside any zone (see NovaBody.rock_of). [param bare]: the models as they are, without the
-## ground's look (the server, which only needs their bounds).
-static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare := false) -> Array:
+## ground's look (the server, which only needs their bounds). [param stop]: [true] ends it between two models, the
+## answer then empty (the game is quitting).
+static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare := false, stop: Array = [false]) -> Array:
 	var out: Array = []
 	for v in body.variants:
 		var id: int = v.id
@@ -596,6 +597,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var look: Material = ground_material(body, id, default_rock) \
 					if bool(of.call("like_ground")) and not bare else null
 			for p in of.call("meshes"):
+				if stop[0]:
+					return []
 				var m := load_mesh(str(p))
 				if m == null:
 					continue

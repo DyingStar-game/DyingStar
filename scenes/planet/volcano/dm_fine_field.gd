@@ -362,7 +362,7 @@ func _process(_delta: float) -> void:
 		_last_view = view
 		_altitude = altitude
 		_collect_out = {}
-		_collect_task = PerfTasks.add_task("dm:collect", _collect_wanted.bind(_collect_out, view, altitude, _wanted))
+		_collect_task = PerfTasks.add_claimable_task("dm:collect", _collect_wanted.bind(_collect_out, view, altitude, _wanted))
 	# Rebuild the priority list only when the view changes. Once settled there is
 	# no scan of resident tiles, even if several reliefs are visible at once.
 	if not _joins_dirty:
@@ -385,7 +385,7 @@ func _process(_delta: float) -> void:
 		_tiles[key] = t
 		started += 1
 		_running += 1
-		t.job = PerfTasks.add_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
+		t.job = PerfTasks.add_claimable_task("dm:fine_tile", _build_tile.bind(t, float(w[0]), float(w[1]), int(w[2])))
 	ClientPerf.scope_end("dm:start", tok_start)
 	if _queue.is_empty() and _running == 0:
 		var tok_joins: int = ClientPerf.scope_begin()
@@ -401,11 +401,19 @@ func _process(_delta: float) -> void:
 		ClientPerf.scope_end("dm:joins", tok_joins)
 
 
-# Tiles can still be sampling the field when the last chunk releases it on teleport.
+## Leaving the tree: the tasks no worker has started have nothing left to do.
+var _leaving := false
+
+
+# Tiles can still be sampling the field when the last chunk releases it on teleport. Those still queued are claimed,
+# and do nothing: waited for their turn behind a first launch's shaders, they held the menu's last frame 3 s.
 func _exit_tree() -> void:
+	_leaving = true
 	if _collect_task >= 0:
 		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
+	for t in _tiles.values():
+		t.dead = true
 	for t in _tiles.values():
 		if t.has("job"):
 			PerfTasks.wait(t.job, "dm_fine_field")
@@ -417,6 +425,8 @@ func _exit_tree() -> void:
 ## never edited; "step": refresh_step; "unanswered": some tiles must be asked again). Reads only the
 ## relief, whose mask and C# object are worker-thread safe.
 func _collect_wanted(out: Dictionary, view: Vector2, altitude: float, before: Dictionary) -> void:
+	if _leaving:
+		return
 	var wanted := {}
 	_rel.unanswered = false
 	var root: float = LEVELS[0][0]
@@ -472,6 +482,8 @@ func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, vi
 
 ## Worker: the tile's ground grid, then its arrays (C#).
 func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
+	if t.dead:
+		return
 	var t0 := Time.get_ticks_usec()
 	var size: float = LEVELS[level][0]
 	var arr := tile_arrays(_rel, x0, y0, size, float(LEVELS[level][1]), true)

@@ -3141,19 +3141,7 @@ static func generate_mesh_healpix(
 				push_warning("[PlanetChunk] Road material not found: '%s' — "
 					% mat_path + "road surface skipped.")
 				continue
-			rd_mat = own_overlay(rd_mat)
-			if rd_mat is BaseMaterial3D:
-				var bm := rd_mat as BaseMaterial3D
-				bm.render_priority = 2
-				# Disable deep parallax — auto-generated tangents are
-				# sufficient for normal mapping but parallax on a flat
-				# overlay adds cost without visual benefit. The engraved
-				# corundum surface is the exception: its 5 cm grooves ARE
-				# the parallax.
-				bm.heightmap_enabled = bm.heightmap_enabled \
-						and RoadTerrain.keeps_parallax(mat_path)
-				# Render both faces to avoid winding-order issues.
-				bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+			rd_mat = road_overlay(rd_mat, mat_path)
 			# Build surface via SurfaceTool so tangents are generated
 			# (required for correct normal mapping on road materials).
 			var st := SurfaceTool.new()
@@ -4499,6 +4487,22 @@ static func _ribbon_pitch_deg(cbb: Array[Vector2], res: int) -> float:
 ## (2 CPUs, in the intro, 2026-12-17).
 static func own_overlay(source: Material) -> Material:
 	return source.duplicate() as Material if source is BaseMaterial3D else source
+
+
+## The material a chunk's road surface wears: its own copy of [param source] (the one at [param mat_path]), as an
+## overlay. PlanetData.warm_road_materials makes one of each ahead, for its shader.
+static func road_overlay(source: Material, mat_path: String) -> Material:
+	var mat := own_overlay(source)
+	if mat is BaseMaterial3D:
+		var bm := mat as BaseMaterial3D
+		bm.render_priority = 2
+		# Disable deep parallax — auto-generated tangents are sufficient for normal mapping but parallax on a
+		# flat overlay adds cost without visual benefit. The engraved corundum surface is the exception: its
+		# 5 cm grooves ARE the parallax.
+		bm.heightmap_enabled = bm.heightmap_enabled and RoadTerrain.keeps_parallax(mat_path)
+		# Render both faces to avoid winding-order issues.
+		bm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return mat
 
 
 ## The road_groups entry for [param mat_path], created on first use: one

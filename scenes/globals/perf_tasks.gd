@@ -202,14 +202,106 @@ static func start_thread(site: String, action: Callable) -> Thread:
 	return thread
 
 
-## Main thread: join a [method start_thread], answering its read-backs while it still runs.
-static func wait_thread(thread: Thread) -> void:
+## Main thread: join a [method start_thread], answering its read-backs while it still runs. The wait is put to
+## [param site], as [method wait]'s.
+static func wait_thread(thread: Thread, site: String = "") -> void:
 	if thread == null or not thread.is_started():
 		return
+	var start: int = Time.get_ticks_usec()
 	while thread.is_alive():
 		RenderingServer.force_sync()
 		OS.delay_usec(SERVE_SLEEP_MIN_US)
 	thread.wait_to_finish()
+	if on and OS.get_thread_caller_id() == OS.get_main_thread_id():
+		_add_wait(site, Time.get_ticks_usec() - start)
+
+
+## ResourceLoader.load for a thread the main thread may wait for ([method wait_thread]). Some resources (a noise
+## texture, a shader with includes) have signals to connect once loaded: a load ended on a thread hands them to the
+## main thread and waits for its next frame. Held in our wait it has none, and both waited for good (2026-12-17, the
+## biomes). So the thread does not end the load: it takes the resource once it is there, the main thread ends it later.
+static func load_waitable(path: String) -> Resource:
+	if OS.get_thread_caller_id() == OS.get_main_thread_id():
+		return ResourceLoader.load(path)
+	if ResourceLoader.load_threaded_request(path) != OK:
+		return null
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+	var res: Resource = ResourceLoader.get_cached_ref(path)
+	(func() -> void: ResourceLoader.load_threaded_get(path)).call_deferred()
+	return res
+
+
+## Lock [param mutex], which a thread may hold while it loads: what loads asks the RenderingServer, which the main
+## thread answers meanwhile.
+static func lock_serving(mutex: Mutex) -> void:
+	if OS.get_thread_caller_id() != OS.get_main_thread_id():
+		mutex.lock()
+		return
+	while not mutex.try_lock():
+		RenderingServer.force_sync()
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+
+
+## Threads that outlive the node that started them: [Thread, its stop flag]. See [method start_lasting_thread].
+static var _lasting: Array = []
+
+
+## [method start_thread], for work whose result is kept beyond the node that asked for it (a planet's data, read again
+## by the next scene): nobody waits for it on leaving that node. Leaving the menu held the main thread 7-10 s for the
+## rocks' models the next scene was to read again (2026-12-17). The game joins it on quitting
+## ([method join_lasting_threads]); [param stop] is then [true]: the work looks at it between two steps and ends.
+static func start_lasting_thread(site: String, action: Callable, stop: Array) -> Thread:
+	_lasting = _lasting.filter(func(entry: Array) -> bool: return (entry[0] as Thread).is_started())
+	var thread := start_thread(site, action)
+	if thread != null:
+		_lasting.append([thread, stop])
+	return thread
+
+
+## The game is quitting: the lasting threads are told to stop. Joined apart ([method join_lasting_threads]), once the
+## downloads they may be waiting for are given up too.
+static func stop_lasting_threads() -> void:
+	for entry: Array in _lasting:
+		(entry[1] as Array)[0] = true
+
+
+static func join_lasting_threads() -> void:
+	for entry: Array in _lasting:
+		wait_thread(entry[0], "lasting_thread")
+	_lasting.clear()
+	while not _loads_left.is_empty():
+		_collect_loads()
+		RenderingServer.force_sync()
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+
+
+## Threaded loads nobody wants any more, still running: [method leave_load].
+static var _loads_left: PackedStringArray = []
+
+
+## Main thread: the ResourceLoader.load_threaded_request of [param path] is no longer wanted. Its result is dropped when
+## it comes, at a later frame, or ResourceLoader would keep it for good. Waited for instead, a planet's disk-cache reads
+## held the main thread 5 s as the menu was left, behind the shaders of a first launch (2026-12-17).
+static func leave_load(path: String) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if not tree.process_frame.is_connected(_collect_loads):
+		tree.process_frame.connect(_collect_loads)
+	_loads_left.append(path)
+
+
+static func _collect_loads() -> void:
+	var left: PackedStringArray = []
+	for path in _loads_left:
+		match ResourceLoader.load_threaded_get_status(path):
+			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				left.append(path)
+			ResourceLoader.THREAD_LOAD_LOADED:
+				ResourceLoader.load_threaded_get(path)
+	_loads_left = left
+	var tree := Engine.get_main_loop() as SceneTree
+	if left.is_empty() and tree.process_frame.is_connected(_collect_loads):
+		tree.process_frame.disconnect(_collect_loads)
 
 
 static func _given_out(id: int) -> int:

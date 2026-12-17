@@ -206,6 +206,7 @@ func _ready() -> void:
 			position = spawn_position
 
 	if planet_data:
+		planet_data.join_preparation()  # made ahead (PlanetData.start_preparing): what follows reads the same data
 		# pb:* (debug_perf): the body's own steps before and around its terrain (PlanetTerrain's pl:*).
 		var tk := _pb_begin()
 		# Load runtime overrides from the QGIS-exported planet JSON (if set).

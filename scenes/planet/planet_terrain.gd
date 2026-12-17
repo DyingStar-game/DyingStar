@@ -497,8 +497,6 @@ static var lod_morph_enabled := true
 ## Nova scatter tasks still running (task id → true, or a chunk's stop flag: NovaScatter.lay_chunk's cancel),
 ## stopped and joined before the terrain goes (_exit_tree).
 var _nova_scatter_tasks := {}
-## The threads reading what the layers lay (_nova_read_descs), until joined.
-var _nova_descs_threads: Array[Thread] = []
 ## Laying tasks (lay_chunk) running at once, at most. Each holds a core for seconds — a village's chunk for tens
 ## of seconds — and four of them for two minutes after an arrival left the main thread 23 → 32 ms a frame
 ## beside them (2026-11-27: session logs, [CPerfW] nova:scatter_chunk=400%). The nearest chunk goes first.
@@ -740,6 +738,8 @@ var _server_chunk_queue: Array[Dictionary] = []
 func initialize(data: PlanetData, server_mode: bool) -> void:
 	# pl:* (debug_perf): a body's terrain made, step by step (_pl_mark) -- 3.3 s in one frame for tarsis_3.
 	var _pl := _perf_begin()
+	data.join_preparation()  # what follows reads what it made (PlanetData.start_preparing)
+	_pl = _pl_mark("preparation", _pl)
 	planet_data = data
 	is_server = server_mode
 	if data.cave_catalog != null:
@@ -754,7 +754,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# anything samples a height or opens the modifiers (the cache key below reads their
 		# fingerprints). Null without a reachable service: the planet then runs on the global map.
 		_pl = _pl_mark("start_manifest", _pl)
-		data.remote_source = RemoteTileSource.for_planet(data.planet_name)
+		var prepared := data.take_prepared_source()
+		data.remote_source = prepared if prepared != null else RemoteTileSource.for_planet(data.planet_name)
 		_pl = _pl_mark("start_tile_source", _pl)
 		_warn_version_mismatch(data)
 		data.attach_remote_modifiers()
@@ -2529,14 +2530,13 @@ func _exit_tree() -> void:
 	for task_id: int in _nova_scatter_tasks:
 		join_task(task_id)
 	_nova_scatter_tasks.clear()
-	for thread in _nova_descs_threads:
-		PerfTasks.wait_thread(thread)
-	_nova_descs_threads.clear()
 	_nova_scatter_waiting.clear()
 	_nova_scatter_started.clear()
 	_nova_scatter_running = 0
-	if planet_data != null and planet_data.nova != null:
+	# In the game the body outlives this terrain (PlanetData.nova_kept): what it still reads is the next one's.
+	if Engine.is_editor_hint() and planet_data != null and planet_data.nova != null:
 		planet_data.nova.join_textures()
+		planet_data.nova.join_scatter()
 	if stargrot_registry != null:
 		stargrot_registry.retire()
 	_join_lod_task()
@@ -2573,21 +2573,14 @@ func _join_worker_tasks() -> void:
 			if task_id > 0:  # 0: a recipe answered without a task (_submit_recipe_task), nothing to wait for
 				join_task(task_id)
 			if is_same(tasks, _mesh_tasks):  # the thread its build left writing the cache file
-				PerfTasks.wait_thread(entry.result_ref[2])
+				PerfTasks.wait_thread(entry.result_ref[2], "terrain_mesh_save")
 		tasks.clear()
 	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
 		join_task(int(job["id"]))
 	_pad_jobs.clear()
-	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
-	# as PerfTasks.wait waits: a mesh being loaded is made through the RenderingServer, which answers another
-	# thread only when this one flushes it.
+	# The disk-cache reads in flight touch nothing of the planet: left to end by themselves.
 	for key: String in _cache_loads:
-		var path: String = _cache_loads[key].path
-		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			RenderingServer.force_sync()
-			OS.delay_usec(500)
-		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
-			ResourceLoader.load_threaded_get(path)
+		PerfTasks.leave_load(_cache_loads[key].path)
 	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
@@ -6129,7 +6122,7 @@ func _poll_mesh_tasks() -> void:
 		var writer: Thread = entry.result_ref[2]
 		if writer != null and writer.is_alive():
 			continue  # built, its cache file still being written
-		PerfTasks.wait_thread(writer)
+		PerfTasks.wait_thread(writer, "terrain_mesh_save")
 		PerfTasks.wait(task_id, "planet_terrain")
 		# Out of the table at once: a task id can be waited for only once. Left in until the end of this loop,
 		# an error below kept a spent id there for good — its slot never freed, and _exit_tree's join_task
@@ -6420,7 +6413,14 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	if not NovaBody.is_enabled_for(data.planet_name) or data.chunk_heightmaps_dir == "":
 		return
 	var tk := _perf_begin()
-	var body := NovaBody.open_body(data.planet_name)
+	# In the game a client keeps the body from one scene to the next (the menu, the intro, the game): its material, its
+	# textures and the rocks it laid are the same. Read anew in the editor, whose dock edits its settings.
+	var kept: NovaBody = null if server_mode or Engine.is_editor_hint() else data.nova_kept
+	if kept != null:
+		var pack := NovaBody.pack_for(data.planet_name)
+		if kept.read_from != (pack.get_path() if pack != null else ""):
+			kept = null  # another version of the planet, or the tile service answers at last
+	var body := kept if kept != null else NovaBody.open_body(data.planet_name)
 	tk = _pl_mark("nova_open", tk)
 	data.nova_relief = body
 	if server_mode:
@@ -6428,7 +6428,9 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 		# scatter drawn, no link to the dock.
 		_nova_read_rock_descs(data, body)
 		return
-	body.build_material(data.terrain_material)
+	if kept == null:
+		body.build_material(data.terrain_material)
+		data.nova_kept = body
 	# The crack network painted on the far ground (the chunks too coarse to carve it): on Nova's own material, the
 	# body's terrain material being one file every body shares.
 	data.apply_crack_paint(body.material)
@@ -6445,30 +6447,15 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	print("[Nova] %s: %d variants" % [data.planet_name, body.variants.size()])
 
 
-## Reads what every chunk lays (NovaScatter.layer_descs) on a thread of its own (it reads models and images back:
-## PerfTasks.start_thread; as a pool task it held a worker 4 min 40 with 2 CPUs), then lays it on the chunks shown.
-## Loading the rocks' models is a second of work on tarsis_3: on the main thread it froze the editor when
-## the body opened and at every scatter setting changed in the dock. Until the answer comes the chunks keep
-## what they have; a newer request drops an older answer.
-func _nova_read_descs(data: PlanetData) -> void:
+## Asks the body for what every chunk lays (NovaBody.read_scatter, read on a thread), then lays it on the chunks
+## shown. Until the answer comes the chunks keep what they have; a newer request drops an older answer.
+## [param again]: the scatter settings changed, what was read no longer stands.
+func _nova_read_descs(data: PlanetData, again := false) -> void:
 	_nova_scatter_gen += 1
-	var gen := _nova_scatter_gen
-	var body := data.nova
-	var radius := data.radius
-	var rock := data.default_rock()
-	var slot := [null]  # the thread, known only once it is started
-	var read := func() -> void:
-		PerfTasks.deferred("nova:descs_read", _nova_descs_read.bind(slot, gen, NovaScatter.layer_descs(body, radius, rock)))
-	slot[0] = PerfTasks.start_thread("nova:read_descs", read)
-	if slot[0] == null:
-		read.call()
-	else:
-		_nova_descs_threads.append(slot[0])
+	data.nova.read_scatter(data.radius, data.default_rock(), _nova_descs_read.bind(_nova_scatter_gen), again)
 
 
-func _nova_descs_read(slot: Array, gen: int, descs: Array) -> void:
-	PerfTasks.wait_thread(slot[0])
-	_nova_descs_threads.erase(slot[0])
+func _nova_descs_read(descs: Array, gen: int) -> void:
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
@@ -7058,7 +7045,7 @@ func _nova_view_changed() -> void:
 func nova_refresh_scatter() -> void:
 	if planet_data == null or planet_data.nova == null:
 		return
-	_nova_read_descs(planet_data)
+	_nova_read_descs(planet_data, true)
 
 
 ## Assemble a client-side visual chunk from a pre-computed [param mesh].

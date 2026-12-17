@@ -281,3 +281,25 @@ func test_no_authored_lake_is_hidden() -> void:
 	var v := VolcanoRelief.prepare(VolcanoRelief.debug_record("stratovolcano", Vector2.ZERO, {"has_lava_lake": 1}))
 	assert_true(VolcanoFeatures.in_reach(v, v.c * RADIUS * 3.0, RADIUS, false))
 	LavaSettings.simulated_craters = before
+
+
+## A planet left while its fine tiles are queued behind other work: none of them is built, nor waited for.
+func test_a_field_left_builds_no_queued_tile() -> void:
+	var field: DmFineField = autofree(DmFineField.new())
+	var gate := Semaphore.new()
+	var held: Array[int] = []
+	for i in 64:
+		held.append(PerfTasks.add_task("test:hold", gate.wait))
+	OS.delay_msec(50)
+	var tile := {"dead": false, "task": true}
+	tile.job = PerfTasks.add_claimable_task("dm:fine_tile", field._build_tile.bind(tile, 0.0, 0.0, 0))
+	field._tiles["0_0_0"] = tile
+	field._collect_task = PerfTasks.add_claimable_task("dm:collect",
+			field._collect_wanted.bind({}, Vector2.ZERO, 0.0, {}))
+	field._exit_tree()  # with the pool held, a wait for the tasks' turn would never come back
+	assert_false(tile.has("job"))
+	assert_eq(field._collect_task, -1)
+	for i in held.size():
+		gate.post()
+	for id in held:
+		PerfTasks.wait(id, "test")

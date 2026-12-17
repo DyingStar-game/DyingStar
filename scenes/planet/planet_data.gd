@@ -525,6 +525,9 @@ var remote_source: RemoteTileSource = null
 ## Nova data of this body (its variants, settings and ground material), or null when the body has
 ## none or when this is the server (Nova paints the client's ground). Set by PlanetTerrain.initialize.
 var nova: NovaBody = null
+## [member nova] of the terrain before, kept for the next one of the game (PlanetTerrain._nova_setup): the same planet
+## is made for the menu, the intro and the game, and this data is the same for all three.
+var nova_kept: NovaBody = null
 ## The body's Nova settings as far as the GROUND'S SHAPE goes (the relief of its zone types): [member nova]
 ## on a client, a body of its own on a server, which paints nothing but must collide with the same ground.
 var nova_relief: NovaBody = null
@@ -1891,13 +1894,138 @@ func store_chunk_image(key: String, img: Image, craters: Array,
 		_chunk_radial_features[key] = radial_features
 
 
-## The slowest of what Planet._ready reads, made now on the CALLING thread: the biome cache. For a
-## worker, while nothing else holds this PlanetData yet -- before its planet enters the tree; Planet._ready
-## then finds it done. On tarsis_3 that was 4.4 s of the main thread (3.2 s of a road GeoJSON since
-## retired, 1.2 s of biomes) in the one frame the main menu's stage was built in, long enough for Windows
-## to call the game "not responding" and close it.
+## The thread of [method start_preparing], null before it and once joined.
+var _preparing: Thread = null
+## Its stop flag: [true] when the game quits.
+var _preparing_stop: Array = [false]
+## [method start_preparing] was asked for: a second asker (the intro, after the menu) gets the same preparation.
+var _preparation_asked := false
+## The tile source opened by the preparation, until a terrain takes it ([method take_prepared_source]).
+var _prepared_source: RemoteTileSource = null
+
+
+## What making the planet reads, made ahead on a thread of its own while the frames go on -- before its planet enters
+## the tree: PlanetTerrain.initialize then finds it all done. Made there, it held the main thread 18 s at a first
+## launch and 5 s at the next ones (tarsis_3, 2026-12-17), long enough for Windows to call the game "not responding".
+## Once per PlanetData. Main thread; poll [method is_preparing], or [method join_preparation].
+func start_preparing() -> void:
+	if _preparation_asked:
+		return
+	_preparation_asked = true
+	join_preparation()  # one that failed (no tile service), over since
+	var data := self  # held by the work: a Callable on a method does not hold a Resource
+	_preparing = PerfTasks.start_lasting_thread("planet:prepare", func() -> void: data.prepare_off_main_thread(),
+			_preparing_stop)
+	if _preparing == null:
+		prepare_off_main_thread()
+
+
+func is_preparing() -> bool:
+	return _preparing != null and _preparing.is_alive()
+
+
+## Main thread: wait for the preparation, if one runs. PlanetTerrain.initialize does before it reads anything here.
+func join_preparation() -> void:
+	if _preparing != null:
+		PerfTasks.wait_thread(_preparing, "planet_prepare")
+		_preparing = null
+
+
+## The tile source the preparation opened, given once (a terrain stops its source on leaving the tree). Null without.
+func take_prepared_source() -> RemoteTileSource:
+	var source := _prepared_source
+	_prepared_source = null
+	return source
+
+
+## The work of [method start_preparing], in the order of PlanetTerrain.initialize, which asks for each of these again
+## and finds it made: an order changed there is changed here (test_planet_preparation compares the two). Nothing here
+## touches a node, a material or a shader's globals.
 func prepare_off_main_thread() -> void:
 	warm_biome_cache()
+	if chunk_heightmaps_dir == "" or Engine.is_editor_hint():
+		return
+	load_from_planet_json()
+	if not apply_chunk_manifest():
+		return
+	if remote_source == null:
+		_prepared_source = RemoteTileSource.for_planet(planet_name)
+		remote_source = _prepared_source
+	if _preparing_stop[0]:
+		return
+	attach_remote_modifiers()
+	if remote_modifiers == null and not _modifier_pack_tried:
+		# The tile service does not answer: nothing is settled, the next scene asks again.
+		_preparation_asked = false
+		return
+	if _preparing_stop[0] or _ensure_modifier_pack() == null:
+		return
+	if NovaBody.is_enabled_for(planet_name):
+		NovaBody.discover(remote_modifiers)
+	if _preparing_stop[0]:
+		return
+	# The C# scripts and the tables the decoding reads: loaded here, by one thread, before the workers ask for them.
+	warm_mountains()
+	prepare_pack_canyons()  # before any tile is read: it says which of its records are decoded
+	set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet_name))
+	prepare_dunes()
+	_warm_whole_lines()
+	if _preparing_stop[0]:
+		return
+	biome_signature()
+	warm_fumaroles()
+	has_lava()
+	_load_grade_bake_doc()
+	get_bridge_spans()
+	if _preparing_stop[0]:
+		return
+	warm_bridge_plans()
+	warm_grade_profiles()
+	if not _preparing_stop[0]:
+		warm_road_materials()
+
+
+## One of each material a chunk may wear on this body's roads and lava flows, with its options set: what keeps their
+## shaders compiled.
+var _road_overlays_kept: Array[Material] = []
+
+
+## Load the roads' and the lava's materials, and have their shaders compiled, before any chunk wears them. Left to the
+## chunks' tasks, the first three roads met, at the end of the intro, held the three workers of a 4-CPU machine: each
+## waited for a shader none was left to compile, and the game froze for good (2026-12-17).
+func warm_road_materials() -> void:
+	var paths: PackedStringArray = [RoadTerrain.ASPHALT_MATERIAL_PATH, RoadTerrain.FALLBACK_MATERIAL_PATH,
+			RoadTerrain.CORUNDUM_HIGHWAY_MATERIAL_PATH, RoadTerrain.CORUNDUM_HIGHWAY_SIDE_MATERIAL_PATH]
+	var pack = _ensure_modifier_pack()
+	for biome: Variant in (pack.get_manifest().get("strings", []) if pack != null else []):
+		var path: String = RoadTerrain.ADAPTIVE_MATERIAL_MAP.get(str(biome), "")
+		if path != "" and not paths.has(path):
+			paths.append(path)
+	if has_lava():
+		for path: String in LavaSettings.MATERIAL_BY_STATE.values():
+			paths.append(path)
+	for path in paths:
+		var mat := PerfTasks.load_waitable(path) as Material if ResourceLoader.exists(path) else null
+		if mat == null:
+			continue  # the chunk that asks for it says so
+		_road_material_mutex.lock()
+		_road_material_cache[path] = mat
+		_road_material_mutex.unlock()
+		_road_overlays_kept.append(PlanetChunk.road_overlay(mat, path))
+
+
+## Decode the pack's coarsest tiles on the workers, all at once. They carry the WHOLE roads, lava flows and massifs,
+## which the cache key and the bridges read tile after tile: 0.2 to 0.6 s each, 4.3 s in all on tarsis_3.
+func _warm_whole_lines() -> void:
+	var pack = _ensure_modifier_pack()
+	if pack == null or pack.get_levels().is_empty():
+		return
+	var nside := int(pack.get_levels()[0])
+	var tiles: PackedInt64Array = pack.get_tile_ipix(nside)
+	if tiles.is_empty():
+		return
+	PerfTasks.wait_group(PerfTasks.add_group_task("planet:whole_lines", func(i: int) -> void:
+		get_chunk_modifiers(nside, int(tiles[i])), tiles.size()), "planet_data")
 
 
 ## Invalidate the cached recipe data for a single export-level chunk.
@@ -3289,6 +3417,7 @@ func mountains_active() -> bool:
 ## MAIN THREAD, before the first chunk task (PlanetTerrain.initialize does it
 ## before the bridge spans, whose profiles must already see the relief).
 func warm_mountains() -> void:
+	NativeScript.warm()
 	_mtn_finest_spacing = terrain_vertex_spacing_m()
 	crack_noise()  # built here, on the main thread, before any chunk worker asks
 	# The same for every lazy static a mesh task reaches. Each marks itself tried, then
@@ -7282,7 +7411,7 @@ const _BIOME_FILES: PackedStringArray = [
 ## Uses DirAccess first (works in editor), then falls back to the hardcoded
 ## _BIOME_FILES list (required for exported / packed builds).
 static func _auto_load_all_biomes() -> void:
-	_all_biomes_mutex.lock()
+	PerfTasks.lock_serving(_all_biomes_mutex)
 	_auto_load_all_biomes_locked()
 	_all_biomes_mutex.unlock()
 
@@ -7300,7 +7429,7 @@ static func _auto_load_all_biomes_locked() -> void:
 		var fname := dir.get_next()
 		while fname != "":
 			if not dir.current_is_dir() and fname.ends_with(".tres"):
-				var res = ResourceLoader.load(BIOMES_DIR + fname)
+				var res = PerfTasks.load_waitable(BIOMES_DIR + fname)
 				if res is BiomeDefinition:
 					_all_biomes.append(res)
 				else:
@@ -7313,7 +7442,7 @@ static func _auto_load_all_biomes_locked() -> void:
 		for fname in _BIOME_FILES:
 			var path := BIOMES_DIR + fname
 			if ResourceLoader.exists(path):
-				var res = ResourceLoader.load(path)
+				var res = PerfTasks.load_waitable(path)
 				if res is BiomeDefinition:
 					_all_biomes.append(res)
 				else:
@@ -7337,7 +7466,7 @@ const BIOME_UNBAKED := ["display_name", "description", "category", "surface_fami
 ## a biome was added or tuned (PlanetTerrain's cache key, "_bm"). "" without any biome.
 func biome_signature() -> String:
 	_auto_load_all_biomes()
-	_all_biomes_mutex.lock()
+	PerfTasks.lock_serving(_all_biomes_mutex)
 	# The shared biomes' part once a session: walking ~80 property lists cost 27-42 ms of each body's
 	# creation (pl:cache_key, 2026-12-04). They are loaded once a session too (_auto_load_all_biomes).
 	if _shared_biome_parts.is_empty():
