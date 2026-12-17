@@ -6690,6 +6690,7 @@ func _nova_follow_camera() -> void:
 	var cam_parts := NovaScatter.fade_parts(_last_local_cam)
 	RenderingServer.global_shader_parameter_set("nova_cam_cell", cam_parts[0])
 	RenderingServer.global_shader_parameter_set("nova_cam_rest", cam_parts[1])
+	NovaScatter.turn_massif_rocks(global_transform.basis.orthonormalized().inverse())
 	_nova_stop_unwanted()
 	if not Engine.is_editor_hint() and ClientPerf.enabled:
 		_nova_diag()

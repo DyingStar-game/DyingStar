@@ -47,6 +47,11 @@ static func surface(state: Variant, up: Vector3) -> Vector4:
 	return MountainRelief.dm_massif_surface(state, up)
 
 
+## The wall a wide piece lies on (MountainRelief.dm_massif_wall).
+static func wall(state: Variant, up: Vector3, reach: float, from: Vector4) -> Array:
+	return MountainRelief.dm_massif_wall(state, up, reach, from)
+
+
 ## A massif's zone (NovaSites) from its mask [param m]: the foot of its walls, the massif, or "" off it.
 static func massif_zone(m: float) -> String:
 	if m <= 0.0:

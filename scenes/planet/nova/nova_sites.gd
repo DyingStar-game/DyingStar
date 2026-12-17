@@ -81,6 +81,15 @@ static func lift_at(context: Array, up: Vector3, here: String) -> Vector4:
 	return Vector4.ZERO
 
 
+## The massif's wall under a piece reaching [param reach] (m), [param from] the rock at [param up] (lift_at):
+## [height (m), normal, gap (m)], [] without one. Any thread.
+static func wall_at(context: Array, up: Vector3, reach: float, from: Vector4) -> Array:
+	for entry: Array in context:
+		if entry[0] == MassifSite:
+			return MassifSite.wall(entry[1], up, reach, from)
+	return []
+
+
 ## The site at unit [param up] and [param altitude_m] among the landforms of [param context] (chunk_context): the
 ## first that knows the point, "" when none does. Any thread.
 static func site_at(context: Array, up: Vector3, altitude_m: float) -> String:
