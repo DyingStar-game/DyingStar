@@ -514,7 +514,7 @@ func _reap_wall_sources() -> void:
 
 ## The weather systems over [param planet] as they will stand at [param t] (WeatherSystem.state_at: walked
 ## on their keyframes), with what a tool handed in ([method feed]) as it is. Main thread only: it reads the
-## nodes. What the village alarm forecasts the storms from.
+## nodes. What a village's dimmed daylight reads the storms from (VillageAlarm.dust_tau_at).
 func systems_at(planet: Planet, t: float) -> Array:
 	_mutex.lock()
 	var out := _fed.duplicate()
