@@ -2578,16 +2578,9 @@ func _join_worker_tasks() -> void:
 	for job: Dictionary in _pad_jobs:  # a pad measure reads planet_data on its worker
 		join_task(int(job["id"]))
 	_pad_jobs.clear()
-	# The disk-cache reads in flight: collected, or ResourceLoader keeps what they read for good. Waited for
-	# as PerfTasks.wait waits: a mesh being loaded is made through the RenderingServer, which answers another
-	# thread only when this one flushes it.
+	# The disk-cache reads in flight touch nothing of the planet: left to end by themselves.
 	for key: String in _cache_loads:
-		var path: String = _cache_loads[key].path
-		while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
-			RenderingServer.force_sync()
-			OS.delay_usec(500)
-		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
-			ResourceLoader.load_threaded_get(path)
+		PerfTasks.leave_load(_cache_loads[key].path)
 	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)

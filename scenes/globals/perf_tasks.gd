@@ -270,6 +270,38 @@ static func join_lasting_threads() -> void:
 	for entry: Array in _lasting:
 		wait_thread(entry[0], "lasting_thread")
 	_lasting.clear()
+	while not _loads_left.is_empty():
+		_collect_loads()
+		RenderingServer.force_sync()
+		OS.delay_usec(SERVE_SLEEP_MIN_US)
+
+
+## Threaded loads nobody wants any more, still running: [method leave_load].
+static var _loads_left: PackedStringArray = []
+
+
+## Main thread: the ResourceLoader.load_threaded_request of [param path] is no longer wanted. Its result is dropped when
+## it comes, at a later frame, or ResourceLoader would keep it for good. Waited for instead, a planet's disk-cache reads
+## held the main thread 5 s as the menu was left, behind the shaders of a first launch (2026-12-17).
+static func leave_load(path: String) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	if not tree.process_frame.is_connected(_collect_loads):
+		tree.process_frame.connect(_collect_loads)
+	_loads_left.append(path)
+
+
+static func _collect_loads() -> void:
+	var left: PackedStringArray = []
+	for path in _loads_left:
+		match ResourceLoader.load_threaded_get_status(path):
+			ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				left.append(path)
+			ResourceLoader.THREAD_LOAD_LOADED:
+				ResourceLoader.load_threaded_get(path)
+	_loads_left = left
+	var tree := Engine.get_main_loop() as SceneTree
+	if left.is_empty() and tree.process_frame.is_connected(_collect_loads):
+		tree.process_frame.disconnect(_collect_loads)
 
 
 static func _given_out(id: int) -> int:

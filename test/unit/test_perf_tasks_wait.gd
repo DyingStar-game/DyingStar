@@ -148,6 +148,21 @@ func test_a_thread_that_loads_what_the_main_thread_must_finish_is_answered() -> 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+## A load nobody wants any more is let go of when it ends, and the game does not quit under it.
+func test_a_load_left_is_collected_later() -> void:
+	var path := "res://assets/_universe/environment/terrain/road_corundum_melted_side.tres"
+	for quitting: bool in [false, true]:
+		ResourceLoader.load_threaded_request(path, "", false, ResourceLoader.CACHE_MODE_IGNORE)
+		PerfTasks.leave_load(path)
+		assert_eq(PerfTasks._loads_left.size(), 1, "not waited for")
+		if quitting:
+			PerfTasks.join_lasting_threads()
+		else:
+			await wait_until(func() -> bool: return PerfTasks._loads_left.is_empty(), 10.0)
+		assert_true(PerfTasks._loads_left.is_empty())
+		assert_eq(ResourceLoader.load_threaded_get_status(path), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "let go of")
+
+
 ## The same, the main thread held by what the loading thread has locked (another planet's biomes).
 func test_a_lock_held_by_a_loading_thread_is_got() -> void:
 	var mutex := Mutex.new()
