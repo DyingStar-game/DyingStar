@@ -125,8 +125,10 @@ func _ready():
 ## Every way out of the process passes here, the server's and the tests' get_tree().quit() included, while the
 ## engine's singletons are still alive: join the tile service's download threads now (RemoteTileSource.stop_all).
 func _exit_tree() -> void:
-	PerfTasks.wait_thread(_scene_loader)  # the game closed behind the splash: no thread outlives it
+	PerfTasks.wait_thread(_scene_loader, "scene_loader")  # the game closed behind the splash: no thread outlives it
+	PerfTasks.stop_lasting_threads()  # what prepares a planet's data: told first, its downloads given up next
 	RemoteTileSource.stop_all()
+	PerfTasks.join_lasting_threads()
 
 
 func _notification(what):

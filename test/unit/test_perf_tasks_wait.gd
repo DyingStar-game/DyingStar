@@ -131,6 +131,39 @@ func test_a_thread_that_reads_a_mesh_back_is_answered() -> void:
 	PerfTasks.wait_thread(null)
 
 
+## A noise texture is finished by the main thread only, which is held here: the loading thread must not wait for it
+## (2026-12-17, the game left while the biomes were being read). The fault hangs this test.
+func test_a_thread_that_loads_what_the_main_thread_must_finish_is_answered() -> void:
+	var path := "user://test_waitable_load.tres"
+	var made := NoiseTexture2D.new()
+	made.noise = FastNoiseLite.new()
+	ResourceSaver.save(made, path)
+	made = null
+	var loaded: Array = [null]
+	var thread: Thread = PerfTasks.start_thread("test:load", func() -> void: loaded[0] = PerfTasks.load_waitable(path))
+	PerfTasks.wait_thread(thread)
+	assert_true(loaded[0] is NoiseTexture2D)
+	await wait_process_frames(2)
+	assert_eq(ResourceLoader.load_threaded_get_status(path), ResourceLoader.THREAD_LOAD_INVALID_RESOURCE, "ended since")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## The same, the main thread held by what the loading thread has locked (another planet's biomes).
+func test_a_lock_held_by_a_loading_thread_is_got() -> void:
+	var mutex := Mutex.new()
+	var held := Semaphore.new()
+	var thread: Thread = PerfTasks.start_thread("test:locked_load", func() -> void:
+		mutex.lock()
+		held.post()
+		PerfTasks.load_waitable("res://assets/_universe/environment/terrain/lake_surface.tres")
+		mutex.unlock())
+	held.wait()
+	PerfTasks.lock_serving(mutex)
+	mutex.unlock()
+	PerfTasks.wait_thread(thread)
+	assert_false(thread.is_started())
+
+
 ## The terrain keeps the thread in the very array its action writes to: joined, it must let go of it, or no chunk's
 ## mesh would ever be freed.
 func test_a_joined_thread_lets_go_of_its_action() -> void:
