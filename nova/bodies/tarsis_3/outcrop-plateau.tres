@@ -5,6 +5,14 @@
 [resource]
 script = ExtResource("1_profile")
 values = {
+"ground/shore_slab_m": 5.0,
+"ground/shore_slab_joint_m": 0.07,
+"ground/shore_slab_vein": 0.6,
+"ground/shore_slab_gloss": 0.1,
+"ground/shore_slab_tint1": Color(0.94, 0.5, 0.84, 1),
+"ground/shore_slab_tint2": Color(0.54, 0.66, 0.66, 1),
+"ground/shore_slab_tint3": Color(0.92, 0.7, 0.58, 1),
+"ground/shore_wall_rock_tint": 0.6,
 "scatter/s1/enabled": true,
 "scatter/s1/meshes": ["res://scenes/planet/nova/assets/rock_sculpted/sculpted_terrace_01.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_terrace_02.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_terrace_03.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_terrace_04.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_ledge_01.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_ledge_02.glb", "res://scenes/planet/nova/assets/rock_sculpted/sculpted_ledge_03.glb"],
 "scatter/s1/cell_m": 110.0,
@@ -86,4 +94,4 @@ values = {
 "scatter/s6/view_m": 70.0,
 "scatter/s6/own_texture": 0.0
 }
-note = "Plateau de Tarsis 3."
+note = "Plateau de Tarsis 3. Au bord des falaises de rive (Dying Cliffs) : le dessus en dalles de roche, teintes réglées pour le corindon blanc à 16 h 30 et tirées vers la teinte de chaque roche (ground/shore_rock_hue)."

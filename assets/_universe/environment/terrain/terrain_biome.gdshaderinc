@@ -144,9 +144,23 @@ const float NOVA_GLINT_ROUGH = 0.25;
 // blend sharpness; 2 = macro strength, macro size (m), anti-tiling, occlusion / roughness / height layer;
 // 3-4 and 5-6 = the second and third materials (4.w = close-up tile, 6.w = hex tiling); 7 = parallax depth,
 // texture contrast, grain tile (m), own colour; 8 = tint, sparkle strength; 9 and 10 = the second and third
-// materials' tints and roughness offsets; 11 = unused; 12 = sparkle density, the first material's roughness offset,
-// grain strength.
+// materials' tints and roughness offsets; 11 = the slabs (size, joints, veins, gloss); 12 = sparkle density, the first
+// material's roughness offset, grain strength; 13 = the slabs near a shore cliff (as 11), 14 to 16 = their three tints.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
+// Dying Cliffs (ShoreSlabBand): a map round the viewer of how far inland (m) of the nearest shore cliff's lip the ground
+// is, its centre (body frame, m), axes and side (m). A rock plateau's ground (column 13) is slabs within
+// shore_band_full_m of the lip, fading out over shore_band_fade_m along a broken edge.
+uniform bool shore_band_on = false;
+uniform sampler2D shore_band_map : filter_linear, repeat_disable;
+uniform vec3 shore_band_centre = vec3(0.0);
+uniform vec3 shore_band_east = vec3(1.0, 0.0, 0.0);
+uniform vec3 shore_band_north = vec3(0.0, 0.0, 1.0);
+uniform float shore_band_span_m = 12800.0;
+uniform float shore_band_full_m = 800.0;
+uniform float shore_band_fade_m = 900.0;
+// Their colours (slabs, wall) set under the 16 h 30 sun, drawn back toward that look under another light
+// (ShoreSlabBand.LIGHT_REF; white = no change).
+global uniform vec3 shore_light_comp;
 uniform sampler2DArray nova_albedo : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2DArray nova_normal : filter_linear_mipmap_anisotropic, repeat_enable;
 // The grounds' normal maps are OpenGL (+Y = image top) while a projection plane's v axis runs down the
@@ -198,6 +212,7 @@ varying vec3 nova_fine_pos;
 #include "res://scenes/planet/rock_blocks.gdshaderinc"
 // Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
 #include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
+#include "res://assets/_universe/environment/terrain/ground_slabs.gdshaderinc"
 
 
 // ── The crack network painted where it is not carved (2026-12-06) ──
@@ -513,6 +528,95 @@ float nova_noise(vec3 x, float period) {
 	float n111 = nova_hash(mod(i + vec3(1, 1, 1), period));
 	return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
 	           mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+}
+
+// Dying Cliffs: the band map's two numbers at body point [param p] (ShoreCliffNative.BandMap): how far inland (m) of
+// the nearest lip, with a free end's fade, then without it; past the map, far.
+vec2 shore_band_inland(vec3 p) {
+	if (!shore_band_on) {
+		return vec2(1e9);
+	}
+	vec3 d = p - shore_band_centre;
+	vec2 uv = vec2(dot(d, shore_band_east), dot(d, shore_band_north)) / shore_band_span_m + 0.5;
+	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
+		return vec2(1e9);
+	}
+	return texture(shore_band_map, uv).rg;
+}
+
+// The band's broken edge: 1 within shore_band_full_m of the lip ([param inland], m), 0 past it and shore_band_fade_m,
+// the limit moved by a noise of a few hundred metres (tri_pos [param tp] for the noise's lattice).
+float shore_band_edge(float inland, vec3 tp) {
+	float sn = snap_scale(1.0 / 420.0);
+	float n = nova_noise(tp * sn + vec3(7.0, 3.0, 11.0), WRAP * sn) * 0.65
+			+ nova_noise(tp * sn * 3.1 + vec3(2.0, 9.0, 5.0), WRAP * sn * 3.1) * 0.35;
+	float edge = shore_band_full_m + (n - 0.5) * 0.8 * shore_band_fade_m;
+	return 1.0 - smoothstep(edge, edge + shore_band_fade_m, inland);
+}
+
+// Dying Cliffs: the shore cliff wall's stone on the terrain's own walls near a lip (a plateau crack's walls where the
+// crack meets the cliff, the terrain's edge at a line's end, a return of the coast): the hues of shore_wall.gdshader
+// (rose, bordeaux, green-grey, ochre, times the plateau rock's pull [param mod], NovaBody.shore_look) drifting in broad
+// stretches, the photographed rock (slab_rock: dm_rock_scans.png) on the face's three axes at two scales, its relief
+// bent into [param n] (model frame, the face's own). Before the biome tint, as the slabs.
+const vec3 SHORE_WALL_ROSE = vec3(0.56, 0.34, 0.34);
+const vec3 SHORE_WALL_BORDEAUX = vec3(0.43, 0.23, 0.26);
+const vec3 SHORE_WALL_GREEN = vec3(0.37, 0.41, 0.37);
+const vec3 SHORE_WALL_OCHRE = vec3(0.52, 0.42, 0.30);
+
+vec2 shore_wall_scan(vec3 p, vec3 w, float layer, vec3 dx, vec3 dy, float tile, inout vec3 dn, float relief) {
+	float s = slab_snap(1.0 / tile);
+	vec3 q = p * s, gx = dx * s, gy = dy * s;
+	vec4 sum = vec4(0.0);
+	vec3 d = vec3(0.0);
+	float total = 0.0;
+	if (w.x > 0.1) {
+		vec4 t = textureGrad(slab_rock, vec3(fract(vec2(q.z, -q.y)), layer), vec2(gx.z, -gx.y), vec2(gy.z, -gy.y));
+		sum += t * w.x; total += w.x; d += vec3(0.0, t.g - 0.5, t.r - 0.5) * w.x;
+	}
+	if (w.y > 0.1) {
+		vec4 t = textureGrad(slab_rock, vec3(fract(q.xz), layer), gx.xz, gy.xz);
+		sum += t * w.y; total += w.y; d += vec3(t.r - 0.5, 0.0, t.g - 0.5) * w.y;
+	}
+	if (w.z > 0.1) {
+		vec4 t = textureGrad(slab_rock, vec3(fract(vec2(q.x, -q.y)), layer), vec2(gx.x, -gx.y), vec2(gy.x, -gy.y));
+		sum += t * w.z; total += w.z; d += vec3(t.r - 0.5, t.g - 0.5, 0.0) * w.z;
+	}
+	sum /= max(total, 1e-3);
+	dn += d * (2.0 * relief / max(total, 1e-3));
+	return vec2(4.0 * sum.b * sum.b, sum.a);
+}
+
+vec3 shore_wall_rock(vec3 p, vec3 dx, vec3 dy, vec3 n, vec3 mod, vec4 tint, float dist, out vec3 bend, out float ao) {
+	float sn = snap_scale(1.0 / 420.0), sm = snap_scale(1.0 / 90.0);
+	float q0 = clamp((nova_noise(p * sn + vec3(3.0, 17.0, 5.0), WRAP * sn) - 0.5) * 1.3 + 0.5
+			+ (nova_noise(p * sm + vec3(13.0, 1.0, 7.0), WRAP * sm) - 0.5) * 0.2, 0.0, 1.0);
+	vec3 hue = mix(mix(mix(SHORE_WALL_GREEN, SHORE_WALL_ROSE, smoothstep(0.1, 0.45, q0)), SHORE_WALL_BORDEAUX,
+			smoothstep(0.5, 0.8, q0)), SHORE_WALL_OCHRE, smoothstep(0.8, 1.0, q0)) * mod;
+	// The rock's own colour at the stone's lightness (NovaBody.rock_wall_tint, DmFineMeshNode.wall_hue).
+	hue = mix(hue, vec3(dot(hue, vec3(0.2126, 0.7152, 0.0722))) * tint.rgb, tint.a);
+	hue = mix(vec3(dot(hue, vec3(0.333))), hue, 0.9);
+	// Soft weights: a terrain wall is a zigzag of facets (its rim snapped vertex by vertex), and sharp ones flipped the
+	// projection from facet to facet (chevrons).
+	vec3 w = abs(n) * abs(n);
+	w /= w.x + w.y + w.z;
+	vec3 dn = vec3(0.0);
+	float layer = nova_noise(p * snap_scale(1.0 / 160.0) + vec3(5.0), WRAP * snap_scale(1.0 / 160.0)) < 0.5 ? 0.0 : 2.0;
+	float near = 1.0 - smoothstep(90.0, 450.0, dist), mid = 1.0 - smoothstep(1500.0, 4500.0, dist);
+	float lum = 1.0;
+	ao = 1.0;
+	if (mid > 0.0) {
+		vec2 r = shore_wall_scan(p + vec3(17.0, 0.0, 5.0), w, layer, dx, dy, 14.0, dn, 0.54 * mid);
+		lum = mix(1.0, r.x, 0.52 * mid);
+		ao = mix(1.0, r.y, 0.6 * mid);
+	}
+	if (near > 0.0) {
+		vec2 r = shore_wall_scan(p, w, 2.0 - layer, dx, dy, 3.6, dn, 0.9 * near);
+		lum *= mix(1.0, r.x, 0.65 * near);
+		ao *= mix(1.0, r.y, 0.7 * near);
+	}
+	bend = dn;
+	return hue * clamp(lum, 0.4, 1.8);
 }
 
 // Triplanar read of a Nova texture array at tiling s (planes: X → zy, Y → xz, Z → xy), each projection at
@@ -1037,6 +1141,23 @@ void fragment() {
 		float glint_d[4];
 		float w_in[4] = float[](nova_w.x, nova_w.y, nova_w.z, nova_w.w);
 		float id_in[4] = float[](nova_palette.x, nova_palette.y, nova_palette.z, nova_palette.w);
+		// The slabs' plane is picked by the ground's smooth up (the planet-local position, model frame).
+		vec3 slab_up = normalize(body_pos);
+		float slab_pix_m = max(max(length(tri_dx), length(tri_dy)), 0.002);
+		// Near a shore cliff (Dying Cliffs): how much the plateau's ground is slabs here.
+		vec2 shore_in = cam_dist < 6000.0 ? shore_band_inland(body_pos) : vec2(1e9);
+		float shore_w = shore_in.x < 1e8 ? shore_band_edge(shore_in.x, tri_pos) : 0.0;
+		// Only on the plateau's top: its walls (a crack's, the terrain's own beside the cliff, a 4 m grid zigzagging
+		// across a near vertical face) keep the ground's rock, or their teeth drew pale slabs.
+		// ... and their walls are the cliff wall's stone (Dying Cliffs): the face's own normal (flat, the triangle's), not
+		// the vertex normals (a crack's rim and foot vertices take the ground's), turned towards the eye.
+		vec3 geo_n = normalize(cross(tri_dx, tri_dy));
+		if (dot(geo_n, nova_view) < 0.0) {
+			geo_n = -geo_n;
+		}
+		float shore_wall_w = shore_in.y < 1e8
+				? shore_band_edge(shore_in.y, tri_pos) * (1.0 - smoothstep(0.55, 0.75, dot(geo_n, slab_up))) : 0.0;
+		shore_w *= smoothstep(0.82, 0.93, dot(nrm_m, slab_up));
 		for (int i = 0; i < 4; i++) {
 			cols[i] = vec3(1.0);
 			nrms[i] = sn_detail;
@@ -1057,6 +1178,54 @@ void fragment() {
 			vec4 p7 = nova_param(id, 7);
 			vec4 p8 = nova_param(id, 8);
 			vec4 p12 = nova_param(id, 12);
+			// Slabs near enough to be the whole look (ground_slabs.gdshaderinc): the ground's own textures, its overlays
+			// and its relief are not read at all (they would only be thrown away under the slabs).
+			vec4 p11 = nova_param(id, 11);
+			// The shore cliff's slabs (column 13, their tints in 14 to 16, the colour itself: own colour 1), where the
+			// variant has none of its own.
+			bool shore_slab = p11.x <= 0.0 && shore_w > 0.0 && nova_param(id, 13).x > 0.0;
+			if (shore_wall_w > 0.5 && nova_param(id, 13).x > 0.0) {
+				vec3 wb;
+				float wao;
+				vec3 rk = shore_wall_rock(tri_pos, tri_dx, tri_dy, geo_n, nova_param(id, 17).rgb,
+						nova_param(id, 18), cam_dist, wb, wao);
+				cols[i] = rk * wao * shore_light_comp / max(biome_color, vec3(0.02));
+				nrms[i] = normalize(geo_n + wb);
+				rgh[i] = 0.84;
+				wts[i] = pow(max(wi, 1e-4), p1.w);
+				wsum += wts[i];
+				continue;
+			}
+			if ((p11.x > 0.0 || (shore_slab && shore_w > 0.999)) && cam_dist < 4500.0) {
+				float sj;
+				vec3 sb;
+				vec4 sp = shore_slab ? nova_param(id, 13) : p11;
+				vec3 slab = shore_slab
+						? ground_slab(tri_pos, slab_up, tri_dx, tri_dy, sp, nova_param(id, 14).rgb, nova_param(id, 15).rgb,
+								nova_param(id, 16).rgb, cam_dist, slab_pix_m, sj, sb)
+						: ground_slab(tri_pos, slab_up, tri_dx, tri_dy, sp, p8.rgb, nova_param(id, 9).rgb,
+								nova_param(id, 10).rgb, cam_dist, slab_pix_m, sj, sb);
+				cols[i] = slab * (shore_slab ? shore_light_comp / max(biome_color, vec3(0.02))
+						: mix(vec3(1.0), 1.0 / max(biome_color, vec3(0.02)), p7.w));
+				nrms[i] = normalize(nrm_m + sb);
+				float r0 = clamp(p1.z + p12.y, 0.04, 1.0);
+				rgh[i] = mix(r0, clamp(r0 - 0.35, 0.25, 1.0), sp.w * (1.0 - sj));
+				grain_s[i] = p12.z * 0.1;
+				grain_t[i] = p7.z;
+				glint_s[i] = p8.a;
+				glint_d[i] = p12.x;
+				float edge_s = 1.0;
+				if (wi < 0.996 && cam_dist < NOVA_EDGE_FAR) {
+					float se = snap_scale(1.0 / NOVA_EDGE_PATCH_M);
+					vec3 oe = vec3(41.0, 13.0, 29.0) * float(id);
+					float ne = nova_noise(tri_pos * se + oe, WRAP * se) * 0.65
+							+ nova_noise(tri_pos * se * 3.0 + oe, WRAP * se * 3.0) * 0.35;
+					edge_s = mix(mix(NOVA_EDGE_LOW, NOVA_EDGE_HIGH, ne), 1.0, smoothstep(NOVA_EDGE_NEAR, NOVA_EDGE_FAR, cam_dist));
+				}
+				wts[i] = pow(max(wi * edge_s, 1e-4), p1.w);
+				wsum += wts[i];
+				continue;
+			}
 			float s = snap_scale(1.0 / max(p0.z, 0.01));
 			// Close to the camera the same textures are read again at a finer tile: the large tile, which
 			// does not repeat seen from afar, is a few dozen texels a metre underfoot.
@@ -1220,6 +1389,32 @@ void fragment() {
 			if (p7.w > 0.0) {
 				cols[i] *= mix(vec3(1.0), 1.0 / max(biome_color, vec3(0.02)), p7.w);
 			}
+			// Slabs (ground_slabs.gdshaderinc): the top of a rock plateau in flat slabs of close, muted hues, marbled,
+			// with narrow dark joints and pale veins; their own smooth grain instead of the ground's textures.
+			float slab_on = 0.0;
+			vec3 slab_bump = vec3(0.0);
+			if (p11.x > 0.0 && cam_dist < 6000.0) {
+				float sj;
+				// The pixel's size from tri_dx / tri_dy (taken in uniform flow: fwidth in this loop is undefined).
+				vec3 slab = ground_slab(pp, slab_up, tri_dx, tri_dy, p11, p8.rgb, nova_param(id, 9).rgb,
+						nova_param(id, 10).rgb, cam_dist, slab_pix_m, sj, slab_bump);
+				slab_on = 1.0 - smoothstep(4500.0, 6000.0, cam_dist);
+				cols[i] = mix(cols[i], slab * mix(vec3(1.0), 1.0 / max(biome_color, vec3(0.02)), p7.w), slab_on);
+				over[0] *= 1.0 - slab_on;
+				over[1] *= 1.0 - slab_on;
+				rough_i = mix(rough_i, clamp(rough_i - 0.35, 0.25, 1.0), p11.w * (1.0 - sj) * slab_on);
+			} else if (shore_slab) {
+				// The shore cliff's band, fading out inland: drawn at tri_pos (not the parallax's), as the full band above.
+				float sj;
+				vec4 sp = nova_param(id, 13);
+				vec3 slab = ground_slab(tri_pos, slab_up, tri_dx, tri_dy, sp, nova_param(id, 14).rgb, nova_param(id, 15).rgb,
+						nova_param(id, 16).rgb, cam_dist, slab_pix_m, sj, slab_bump);
+				slab_on = shore_w * (1.0 - smoothstep(4500.0, 6000.0, cam_dist));
+				cols[i] = mix(cols[i], slab * shore_light_comp / max(biome_color, vec3(0.02)), slab_on);
+				over[0] *= 1.0 - slab_on;
+				over[1] *= 1.0 - slab_on;
+				rough_i = mix(rough_i, clamp(rough_i - 0.35, 0.25, 1.0), sp.w * (1.0 - sj) * slab_on);
+			}
 			if (p0.y >= 0.0 && p1.y > 0.0) {
 				nrms[i] = hex ? hex_nrm : nova_tri_normal(p0.y, pm, s, tw, nrm_m, p1.y, tri_dx, tri_dy);
 				if (fine > 0.0 && !hex) {
@@ -1233,8 +1428,10 @@ void fragment() {
 							: nova_tri_normal(over_a[k].y, pm, sb, tw, nrm_m, p1.y, tri_dx, tri_dy), over[k]));
 				}
 			}
+			// Slabs are smooth rock: the ground's relief and micro-grain nearly left out (they hid the slabs' own marbling).
+			nrms[i] = normalize(mix(nrms[i], nrm_m, 0.95 * slab_on) + slab_bump * slab_on);
 			rgh[i] = rough_i;
-			grain_s[i] = p12.z;
+			grain_s[i] = p12.z * (1.0 - 0.9 * slab_on);
 			grain_t[i] = p7.z;
 			glint_s[i] = p8.a;
 			glint_d[i] = p12.x;

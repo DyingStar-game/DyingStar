@@ -130,6 +130,40 @@ const GROUND := [
 		+ "La lumière vient du vrai soleil (ombres comprises). 0 = aucun."],
 	["ground/sparkle_density", T_FLOAT, 0.3, 0.0, 1.0, "Scintillement : densité",
 		"Part des grains qui peuvent scintiller. Seule une petite partie d'entre eux brille à un instant donné."],
+	["ground/slab_m", T_FLOAT, 0.0, 0.0, 120.0, "Dalles : taille (m)",
+		"Le sol en grandes dalles polygonales (cellules fixes sur la planète), chacune d'une teinte assez unie "
+		+ "tirée des trois teintes du sol (la sienne, celles des matériaux 2 et 3) et d'un bordeaux, séparées "
+		+ "par des joints fins et sombres. Taille moyenne d'une dalle. 0 = pas de dalles."],
+	["ground/slab_joint_m", T_FLOAT, 0.35, 0.05, 3.0, "Dalles : largeur des joints (m)",
+		"Largeur des joints sombres entre les dalles."],
+	["ground/slab_vein", T_FLOAT, 0.0, 0.0, 1.0, "Dalles : veines",
+		"Fines veines blanches qui traversent les dalles. 0 = aucune."],
+	["ground/slab_gloss", T_FLOAT, 0.0, 0.0, 1.0, "Dalles : satiné",
+		"Surface des dalles légèrement satinée (rugosité abaissée). 0 = celle du sol."],
+	["ground/shore_slab_m", T_FLOAT, 0.0, 0.0, 120.0, "Falaise de rive : taille des dalles (m)",
+		"Près d'une falaise de rive (Dying Cliffs), le dessus du plateau en dalles de roche : taille moyenne d'une "
+		+ "dalle. Seulement dans la bande proche de la lèvre (ShoreSlabBand), fondue ensuite vers le sol habituel. "
+		+ "0 = pas de dalles au bord des falaises."],
+	["ground/shore_slab_joint_m", T_FLOAT, 0.35, 0.05, 3.0, "Falaise de rive : joints des dalles (m)",
+		"Largeur des joints sombres entre les dalles du bord de falaise."],
+	["ground/shore_slab_vein", T_FLOAT, 0.0, 0.0, 1.0, "Falaise de rive : veines des dalles",
+		"Fines veines blanches qui traversent les dalles du bord de falaise. 0 = aucune."],
+	["ground/shore_slab_gloss", T_FLOAT, 0.0, 0.0, 1.0, "Falaise de rive : satiné des dalles",
+		"Surface des dalles du bord de falaise légèrement satinée. 0 = celle du sol."],
+	["ground/shore_slab_tint1", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Falaise de rive : teinte 1 des dalles",
+		"Première teinte des dalles du bord de falaise sur une roche blanche, c'est leur couleur même. Sur une autre "
+		+ "roche, elle est tirée vers la teinte de la roche (« teinte de la roche » ci-dessous)."],
+	["ground/shore_slab_tint2", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Falaise de rive : teinte 2 des dalles",
+		"Deuxième teinte des dalles du bord de falaise (comme la première)."],
+	["ground/shore_slab_tint3", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Falaise de rive : teinte 3 des dalles",
+		"Troisième teinte des dalles du bord de falaise (comme la première)."],
+	["ground/shore_rock_hue", T_FLOAT, 0.6, 0.0, 1.0, "Falaise de rive : teinte de la roche",
+		"Combien la couleur de la roche du plateau (rocks.json) tire les teintes des dalles et de la paroi : 0 = les "
+		+ "mêmes partout, 1 = toute la teinte de la roche. Une roche blanche ne change rien."],
+	["ground/shore_wall_rock_tint", T_FLOAT, 0.0, 0.0, 1.0, "Falaise de rive : couleur de la roche dans la paroi",
+		"En plus de la « teinte de la roche », les quatre teintes de la paroi (rose, bordeaux, vert, ocre) sont "
+		+ "mêlées à la couleur même de la roche du plateau, à leur clarté : 0 = rien, 1 = la paroi toute de la couleur "
+		+ "de la roche. Une roche blanche ne change rien."],
 	["ground/relief_min_m", T_FLOAT, 0.0, -20.0, 0.0, "Relief : creux (m)",
 		"Le sol ondule entre ce creux et la bosse ci-dessous (vrai relief : maillage et collision). "
 		+ "Aplani sur les routes, nivelé sous les bâtiments. Creux = bosse = 0 : le relief du biome. "
