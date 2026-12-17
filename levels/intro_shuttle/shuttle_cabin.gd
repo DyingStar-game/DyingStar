@@ -40,6 +40,8 @@ const LIGHTS_GLOW := ^"Lights/Glow"
 ## first row's right seats stay free, the opening shot (ShuttleFlyIn) passes just over them, and so does the
 ## player's (PLAYER_SEAT, by the second right window).
 const MANNEQUIN_SCENE := "res://levels/menu_stage/mannequin.tscn"
+## Who they are, in the order of SEATED then STANDING.
+const PassengerLooks := preload("res://levels/intro_shuttle/passenger_looks.gd")
 const SEAT_ROW0_Z := -22.3
 const SEAT_ROW_STEP := 1.22
 const SEAT_ROWS := 8
@@ -236,7 +238,7 @@ static func seat_back_screen(seat: Array, height: float, off: float) -> Transfor
 	return Transform3D(Basis(Vector3.RIGHT, atan(BACK_REAR_LEAN)), Vector3(float(SEAT_XS[int(seat[1])]), height, z))
 
 
-## Refugees on some of the seats and two on their feet, each someone else (the look comes from the name).
+## Refugees on some of the seats and two on their feet, each a chosen person (PassengerLooks).
 static func _seat_passengers(shuttle: Node3D) -> void:
 	var packed := load(MANNEQUIN_SCENE) as PackedScene
 	if packed == null:
@@ -265,6 +267,8 @@ static func _passenger(under: Node3D, packed: PackedScene, index: int, at: Vecto
 	var figure: Node3D = packed.instantiate()
 	figure.name = "Refugee%02d" % index
 	figure.set(&"clip", clip)
+	if index < PassengerLooks.LOOKS.size():
+		figure.set(&"look", PassengerLooks.LOOKS[index])
 	figure.position = at
 	figure.rotation.y = deg_to_rad(facing_deg)  # a Mannequin faces its -Z, as the shuttle's nose
 	under.add_child(figure)
