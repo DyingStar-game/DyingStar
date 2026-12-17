@@ -394,7 +394,9 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## [param sampler] — `func(dir) -> altitude`, for the skirt bottoms.
 ## [param max_step_m] — longest run between two stations.
 ## [param uv_mode] / [param tint] — the top's texturing, see RoadRibbon
-## (a highway on the corundum plateau: lane UVs, vertex-tinted).
+## (a highway on the corundum plateau: lane UVs, vertex-tinted). `func(dir, height_m) -> Color`: the height is the
+## [param sampler]'s, at the chunk's own level. Left out, the tint sampled it at the finest level, whose tiles a
+## coarse chunk never asks for: the mesh passed for provisional and was built again at every launch.
 ##
 ## Returns {verts, norms, uvs, colors, indices, side_indices, faces, median}:
 ## the first five for a road group (indices are 0-based on `verts`; `indices`
@@ -465,6 +467,9 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 		var st_top := PackedFloat64Array()
 		# Half-width per station (constant hw_m on a road; a lava flow widens).
 		var st_hw := PackedFloat64Array()
+		# The ground's height under the two edges, for the tint.
+		var st_hl := PackedFloat64Array()
+		var st_hr := PackedFloat64Array()
 		for i in pcl.size() - 1:
 			var p0 := pcl[i]
 			var p1 := pcl[i + 1]
@@ -501,6 +506,8 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 				st_perp.append(perp)
 				st_top.append(top)
 				st_hw.append(hw_st)
+				st_hl.append(hl)
+				st_hr.append(hr)
 		var n := st_tl.size()
 		if n < 2:
 			continue
@@ -534,9 +541,9 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 			var col_r: Color = Color.WHITE
 			if tinted:
 				col_l = tint.call(RoadBridge.lonlat_to_dir(
-						st_pt[k].x + st_perp[k].x * hw_deg, st_pt[k].y + st_perp[k].y * hw_deg))
+						st_pt[k].x + st_perp[k].x * hw_deg, st_pt[k].y + st_perp[k].y * hw_deg), st_hl[k])
 				col_r = tint.call(RoadBridge.lonlat_to_dir(
-						st_pt[k].x - st_perp[k].x * hw_deg, st_pt[k].y - st_perp[k].y * hw_deg))
+						st_pt[k].x - st_perp[k].x * hw_deg, st_pt[k].y - st_perp[k].y * hw_deg), st_hr[k])
 			for strip in strips:
 				var s: Vector2 = strip
 				for off in [s.y, s.x]:

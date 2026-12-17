@@ -120,6 +120,10 @@ const FAR_MESH_SLOTS := 1
 ## borrows the others while no near chunk waits — from orbit, with a cold cache, a dozen shells of 1-2 min each
 ## went through the one far lane in turn and the planet stayed white for minutes (intro, 2026-12-14).
 const NEAR_SLOTS_KEPT := 2
+## The same while nothing of the planet is on screen yet (unseen), on a processor of FAR_LANE_OWN_THREADS threads
+## or more, and on a smaller one, whose workers also load the scenes and the shaders.
+const NEAR_SLOTS_KEPT_UNSEEN := 0
+const NEAR_SLOTS_KEPT_UNSEEN_FEW_THREADS := 1
 ## Threads from which the far lane comes on top of the near slots; below, it is one of them (_near_slot_count).
 const FAR_LANE_OWN_THREADS := 8
 ## Every stitch mask (PlanetChunk.STITCH_LEFT | RIGHT | BOTTOM | TOP).
@@ -415,6 +419,9 @@ var _mesh_tasks: Dictionary = {}
 var _assemble_queue: Array[Dictionary] = []
 ## Mesh tasks allowed at once, worked out on first use (_mesh_slot_count).
 var _mesh_slots: int = 0
+## Set by a scene that waits for this ground behind a loading screen, until it shows it: the far shells may then
+## take nearly every slot (_near_slots_kept). From orbit they are all there is to build, and the screen waits for them.
+var unseen := false
 ## Cached by _near_slot_count.
 var _near_slots: int = 0
 ## For ClientPerf: mesh tasks finished, their summed submit-to-collect time (µs), and chunks
@@ -1045,6 +1052,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# v70 → v71: a chunk too coarse to carve the cracks carries their depth factor in CUSTOM0.w (crack_paint).
 		# Next to the chunks that carve them, it hangs a skirt a crack deep (PlanetChunk, _crack_ring): the gap at
 		# the crack ends showed the sky through.
+		# v71 → v72: a graded road's colour takes the ground's height at the chunk's own level (GradeBed.build_piece),
+		# no longer at the finest one; and the far shells carry no road surfaces (PlanetChunk, _road_overlay_wanted).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1053,7 +1062,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v71%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v72%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -5934,7 +5943,7 @@ static func _is_far_mesh(info: Dictionary) -> bool:
 ## The lane a build of [param info] may start in now: "near" (one of the [method _near_slot_count] slots),
 ## "far" (the FAR_MESH_SLOTS lane), "borrowed" (a near slot lent to a far shell), "" when none is free (it waits
 ## in the backlog). A far shell takes the far lane, and a near slot only while no near chunk waits and more than
-## NEAR_SLOTS_KEPT of them are free: it never holds a slot the ground near the camera needs. A near chunk takes
+## _near_slots_kept of them are free: it never holds a slot the ground near the camera needs. A near chunk takes
 ## the far lane too when it is free: a near build lasts a fraction of a second, a far shell waits no longer than
 ## that for it.
 func _mesh_lane_for(info: Dictionary) -> String:
@@ -5954,9 +5963,17 @@ func _mesh_lane_for(info: Dictionary) -> String:
 		return "near"
 	if far_busy < FAR_MESH_SLOTS:
 		return "far"
-	if far and near_busy + borrowed < _near_slot_count() - NEAR_SLOTS_KEPT and not _backlog_has_near():
+	if far and near_busy + borrowed < _near_slot_count() - _near_slots_kept() and not _backlog_has_near():
 		return "borrowed"
 	return ""
+
+
+## Near slots the far shells leave free: NEAR_SLOTS_KEPT, fewer while the ground is [member unseen].
+func _near_slots_kept() -> int:
+	if not unseen:
+		return NEAR_SLOTS_KEPT
+	return NEAR_SLOTS_KEPT_UNSEEN if OS.get_processor_count() >= FAR_LANE_OWN_THREADS \
+			else NEAR_SLOTS_KEPT_UNSEEN_FEW_THREADS
 
 
 ## Does a near chunk (not a far shell) wait in the backlog.

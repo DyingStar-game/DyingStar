@@ -401,6 +401,34 @@ static func get_neighbors_nest(nside: int, ipix: int) -> Dictionary:
 	return result
 
 
+## The pixels of the OTHER base faces that touch pixel [param ipix], found by direction: a hair outside each of its
+## edges and corners. Empty for a pixel inside its face, whose neighbours are all in [method get_neighbors_nest].
+##
+## That method's table is wrong across most base face edges (n16/789 touches n16/1214; it answers 1982), and the
+## samplers' blend margins are built on what it answers. This is for who must know which tiles a border really reads.
+static func touching_across_faces(nside: int, ipix: int) -> PackedInt32Array:
+	var npface := nside * nside
+	@warning_ignore("integer_division")
+	var face := ipix / npface
+	var at := nest2xy(ipix % npface)
+	var out := PackedInt32Array()
+	if at.x > 0 and at.y > 0 and at.x < nside - 1 and at.y < nside - 1:
+		return out
+	const HAIR := 0.01
+	for dx in [-1, 0, 1]:
+		for dy in [-1, 0, 1]:
+			if dx == 0 and dy == 0:
+				continue
+			# The middle of the edge (or the corner), then as far again out of the pixel as a point just inside it.
+			var edge := _face_xy_to_vec(face, at.x + 0.5 + 0.5 * dx, at.y + 0.5 + 0.5 * dy, nside)
+			var inside := _face_xy_to_vec(face, at.x + 0.5 + (0.5 - HAIR) * dx, at.y + 0.5 + (0.5 - HAIR) * dy, nside)
+			var there := vec2pix_nest(nside, (edge + (edge - inside)).normalized())
+			@warning_ignore("integer_division")
+			if there / npface != face and not out.has(there):
+				out.append(there)
+	return out
+
+
 ## Compute the neighbor pixel index when crossing to another base face.
 ## This handles the topology of the HEALPix icosahedral sphere.
 static func _get_cross_face_neighbor(face: int, ix: int, iy: int,

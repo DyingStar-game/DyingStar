@@ -2,7 +2,7 @@ extends Node
 ## What building a coarse chunk of tarsis_3 costs, phase by phase, headless and alone on its thread: the chunks
 ## seen from orbit (n1, n2, n4 at LOD3), which a cold chunk cache builds first and which took 144 s in the
 ## intro of 2026-12-14 (hp_n1_p2) while the planet stayed white.
-##   <godot> --headless --path . res://test/perf/far_chunk_probe.tscn [-- chunks=1:2,2:13,4:49 lod=3 reps=1 fine]
+##   <godot> --headless --path . res://test/perf/far_chunk_probe.tscn [-- chunks=1:2,2:13,4:49 lod=3 reps=1 fine gdnova]
 ## Prints, per chunk, the total and its phases (PlanetChunk.generate_mesh_healpix's prof), the largest first.
 
 const HeadlessPlanet := preload("res://tools/planettech/headless_planet.gd")
@@ -22,6 +22,8 @@ func _run() -> void:
 	var reps := int(args.get("reps", "1"))
 	# fine: the profiling rig's v_* timers too (it also turns the C# vertex loop off: everything in GDScript).
 	PropNet.prof_on = args.has("fine")
+	# gdnova: Nova's shares by the GDScript reference, to compare the two meshes' fingerprints.
+	PlanetChunk.use_native_nova_shares = not args.has("gdnova")
 	var data := HeadlessPlanet.planet_data(planet)
 	data.apply_chunk_manifest()
 	data.remote_source = RemoteTileSource.for_planet(planet)

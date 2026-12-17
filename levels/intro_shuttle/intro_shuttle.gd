@@ -307,6 +307,7 @@ func _build() -> void:
 	var ground_ready: Array = [false]
 	if _planet.planet_terrain != null:
 		_planet.planet_terrain.initial_chunks_ready.connect(func() -> void: ground_ready[0] = true, CONNECT_ONE_SHOT)
+		_planet.planet_terrain.unseen = true
 	var village_dir: Vector3 = _village_dir()
 	_village_local = village_dir * _ground(village_dir)
 	_set_clock()
@@ -373,6 +374,8 @@ func _build() -> void:
 	if not is_inside_tree():
 		return
 	_world.visible = true
+	if _planet.planet_terrain != null:
+		_planet.planet_terrain.unseen = false
 	_fit_passengers()
 	# Opened from the main menu, the intro loaded behind GameOrchestrator's splash: lift it, as the menu stage does.
 	LoadingSplash.hide(get_tree())

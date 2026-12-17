@@ -85,6 +85,17 @@ func test_a_far_shell_takes_the_far_lane_then_borrows_spare_near_slots() -> void
 	assert_eq(_t._mesh_lane_for(_info("hp_n16_p1", 16)), "near", "near ground never waits behind them")
 
 
+func test_behind_a_loading_screen_the_far_shells_take_the_kept_slots_too() -> void:
+	_busy(["far", "borrowed", "borrowed"])
+	_t.unseen = true
+	assert_eq(_t._mesh_lane_for(_info("hp_n1_p2", 1)), "borrowed", "nothing near to keep them for")
+	_t._mesh_task_backlog.append(_info("hp_n2048_p1", 2048))
+	assert_eq(_t._mesh_lane_for(_info("hp_n1_p2", 1)), "", "but a near chunk that waits still comes first")
+	_t._mesh_task_backlog.clear()
+	_t.unseen = false
+	assert_eq(_t._mesh_lane_for(_info("hp_n1_p2", 1)), "", "kept again once the ground is shown")
+
+
 func test_a_far_shell_borrows_nothing_while_a_near_chunk_waits() -> void:
 	_busy(["far"])
 	_t._mesh_task_backlog.append(_info("hp_n2048_p1", 2048))

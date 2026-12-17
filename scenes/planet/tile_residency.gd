@@ -39,7 +39,18 @@ static func chunk_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int) -> Arr
 		var nb: int = nbs[key]
 		if nb >= 0:
 			out.append(Vector2i(nb, ns))
+	_add_across_faces(out, ns, ip)
 	return out
+
+
+## Adds to [param out] the tiles of the other base faces that touch tile ([param ns], [param ip]): the border vertices
+## and normals read them (sample_height_boundary resolves by direction), and the neighbour table misses them. Never
+## asked for, they were read from a smoother ancestor, and the mesh, provisional for ever, was never cached.
+static func _add_across_faces(out: Array[Vector2i], ns: int, ip: int) -> void:
+	for nb: int in HEALPix.touching_across_faces(ns, ip):
+		var t := Vector2i(nb, ns)
+		if not out.has(t):
+			out.append(t)
 
 
 ## The parent-level tiles a stitched chunk's border rows read (see
@@ -76,6 +87,7 @@ static func modifier_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int) -> 
 	for nb: int in HEALPix.get_neighbors_nest(ns, ip).values():
 		if nb >= 0:
 			out.append(Vector2i(nb, ns))
+	_add_across_faces(out, ns, ip)
 	var a_ns := ns >> 1
 	var a_ip := ip >> 2
 	while a_ns >= 1:
