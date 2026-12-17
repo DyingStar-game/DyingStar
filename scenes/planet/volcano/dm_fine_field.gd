@@ -401,6 +401,8 @@ func _exit_tree() -> void:
 		PerfTasks.wait(_collect_task, "dm_fine_field")
 		_collect_task = -1
 	for t in _tiles.values():
+		t.dead = true  # those no worker has started do nothing
+	for t in _tiles.values():
 		if t.has("job"):
 			PerfTasks.wait(t.job, "dm_fine_field")
 			t.erase("job")
@@ -466,6 +468,8 @@ func _want(wanted: Dictionary, altitude: float, level: int, ix: int, iy: int, vi
 
 ## Worker: the tile's ground grid, then its arrays (C#).
 func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
+	if t.dead:
+		return
 	var t0 := Time.get_ticks_usec()
 	var size: float = LEVELS[level][0]
 	var arr := tile_arrays(_rel, x0, y0, size, float(LEVELS[level][1]))
