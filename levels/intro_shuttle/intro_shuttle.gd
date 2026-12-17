@@ -68,6 +68,8 @@ const STAR_NODE := ^"Star"
 const POI_FILE := "res://assets/qgis/export/tarsis_3_poi.json"
 const VILLAGE_POI := "M0001"
 const VILLAGE_SCENE := "res://scenes/_universe/structures/urban/villages/ares_village_mining.tscn"
+## How long a frame places the village's pieces, behind the splash (ms): more builds it sooner, the splash less smooth.
+const PLACE_BUDGET_MS := 30
 ## The intro's music, set over the table's choice from the opening shot on: one track, then silence (the
 ## playlist's gap outlasts the way). Before it, while the intro loads and its title stands, silence.
 const MUSIC := "res://assets/_universe/audio/music/playlists/intro.tres"
@@ -307,7 +309,8 @@ func _build() -> void:
 	var village_dir: Vector3 = _village_dir()
 	_village_local = village_dir * _ground(village_dir)
 	_set_clock()
-	_place_village(village_dir)
+	if not await _place_village(village_dir):
+		return
 	_approach = ApproachScript.new()
 	_approach.duration_s = float(_args.get("duration", _approach.duration_s))
 	_approach.radius = _planet.planet_data.radius
@@ -542,16 +545,41 @@ func _village_dir() -> Vector3:
 
 
 ## The game's mining village, as a local copy: no server sends its apartments, nothing in it simulates.
-func _place_village(village_dir: Vector3) -> void:
+## Its pieces enter the tree one after the other, PLACE_BUDGET_MS a frame, behind the splash: its 13 900 nodes at once
+## held the main thread 3 to 5 s. The game brings them one by one too (PoiVillages). False when left meanwhile.
+func _place_village(village_dir: Vector3) -> bool:
+	var scene: PackedScene = await _load_scene(VILLAGE_SCENE)
+	if scene == null:
+		return is_inside_tree()
 	var frame := SurfaceFrame.new(_village_local, _planet.planet_data.radius, _ground)
-	var village := (load(VILLAGE_SCENE) as PackedScene).instantiate() as Node3D
+	var village := scene.instantiate() as Node3D
 	village.name = "VillageCopy"
 	village.transform = Transform3D(frame.basis_at(village_dir, 0.0), _village_local)
-	for piece: Node in village.get_children():
+	# The layout's own pads first: a building's pad stands down only if it finds them there (inside_another_pad).
+	var pieces: Array[Node] = village.get_children().filter(func(n: Node) -> bool: return n is TerrainPad)
+	pieces.append_array(village.get_children().filter(func(n: Node) -> bool: return not n is TerrainPad))
+	for piece in pieces:
+		village.remove_child(piece)
+	# The village at the origin while it is built: frames go by, and at its place on the orbit (1e11 m) the physics
+	# engine's boxes, single precision, would all overlap.
+	_world.transform = (_planet.transform * village.transform).affine_inverse()
+	_planet.add_child(village)
+	var frame_start: int = Time.get_ticks_usec()
+	for i in pieces.size():
+		var piece: Node = pieces[i]
 		if piece is SpawnBuilding:
 			(piece as SpawnBuilding).build_on_ready = true
 		ReplicaDress.prepare(piece, true)
-	_planet.add_child(village)
+		village.add_child(piece)
+		if Time.get_ticks_usec() - frame_start > PLACE_BUDGET_MS * 1000:
+			await get_tree().process_frame
+			if not is_inside_tree():
+				for left: Node in pieces.slice(i + 1):
+					left.free()  # in no tree: nothing else frees them
+				return false
+			frame_start = Time.get_ticks_usec()
+	_world.transform = Transform3D.IDENTITY  # what follows reads the universe where it is
+	return true
 
 
 ## The clock frozen at the director's hour: the evening's low sun at the village, or --intro-hour.

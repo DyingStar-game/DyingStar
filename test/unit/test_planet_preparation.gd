@@ -199,6 +199,8 @@ func test_the_village_is_whole_before_it_is_shown() -> void:
 	var place := _body_of(INTRO, "_place_village")
 	assert_gt(place.find("_world.transform = Transform3D.IDENTITY"), place.find("village.add_child(piece)"),
 			"the universe is back in its place for what follows")
+	assert_lt(place.find("return n is TerrainPad"), place.find("return not n is TerrainPad"),
+			"the layout's pads before its buildings, whose own would dig the ground otherwise")
 
 
 func _body_of(path: String, name: String) -> String:
