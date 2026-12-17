@@ -6,14 +6,16 @@ const Stage := preload("res://scenes/globals/shader_stage.gd")
 const Primer := preload("res://scenes/globals/render_primer.gd")
 
 var _before: String = ""
+var _count_before: int = 0
 
 
 func before_each() -> void:
 	_before = Stage.recorded()
+	_count_before = Stage.recorded_count()
 
 
 func after_each() -> void:
-	Stage.remember(_before)
+	Stage.remember(_before, _count_before)
 
 
 func test_the_stage_is_over_for_good_once_remembered() -> void:
@@ -52,7 +54,17 @@ func test_its_texts_are_translated() -> void:
 		assert_string_contains(csv, "\n" + key)
 
 
-func test_the_warm_up_tells_how_far_it_is() -> void:
+func test_it_counts_the_shaders_out_of_the_last_total_known_here() -> void:
+	assert_eq(Stage.count_text(142, 456), "142 / 456")
+	assert_eq(Stage.count_text(470, 456), "470 / 470", "more than expected: never past the total")
+	Stage.remember("an older game", 431)
+	assert_eq(Stage.recorded_count(), 431, "after an update, the total is this machine's own")
+	var csv := FileAccess.get_file_as_string("res://tools/localization/localisation.csv")
+	for line in csv.split("\n"):
+		if line.begins_with("%%SHADERS_STAGE,"):
+			assert_eq(line.count("%s"), 2, "the count's place, in English and in French: %s" % line)
+
+
+func test_the_warm_up_tells_when_it_is_done() -> void:
 	var warmup: Node = autofree((load(Stage.WARMUP_SCRIPT) as GDScript).new())
-	assert_eq(warmup.call("fraction"), 0.0, "nothing asked for yet")
 	assert_false(warmup.call("is_done"))

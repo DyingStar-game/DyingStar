@@ -155,9 +155,6 @@ const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.
 const SSS_PRIMER := preload("res://assets/_universe/characters/human/shaders/sss_primer.gdshader")
 ## Meshes put out at a time; the next ones wait until their pipelines are compiled.
 const MESHES_PER_BATCH := 8
-## What one of the first meshes weighs in the progress, a scene or another mesh being 1: a person's shaders are the
-## longest to compile. The first 23 took a quarter of the whole on 4 and on 16 threads (2026-12-17).
-const OWN_WEIGHT := 7.0
 ## Main-thread time (ms) a frame spends putting meshes out before it stops: a material's first use translates
 ## its shader on this thread (0.2-0.5 s for a person's), and a scene taken in reads its meshes and layout.
 const FRAME_BUDGET_MS := 50
@@ -183,8 +180,6 @@ var _batch: Array[Node] = []
 var _viewport: SubViewport
 var _wanted: int = 0
 var _meshes_done: int = 0
-## Of them, those put out first, before any scene is loaded: the people's shaders and the mines' meshes.
-var _own: int = 0
 ## The neon signs of the layouts still to trace (NeonSign.mesh_params), one a frame.
 var _signs: Array = []
 var _label: Label
@@ -396,7 +391,6 @@ func _request_loads() -> void:
 	_to_draw.append_array(mine_meshes())
 	for shader in person_shaders():
 		_to_draw.append([_stand_in, [shader]])  # its material made when put out (_material)
-	_own = _to_draw.size()
 
 
 func _process(_delta: float) -> void:
@@ -640,21 +634,11 @@ func _step_person() -> void:
 			_person_step = 6
 
 
-## How far it is (0..1): a share per scene loaded and per mesh drawn, OWN_WEIGHT of them for the [param own] first
-## meshes. While scenes are left to load, their meshes are not all known: as many as the scenes are counted. Pure.
-static func progress(wanted: int, loading: int, drawn: int, to_draw: int, own: int = 0) -> float:
-	var theirs: int = maxi(drawn + to_draw - own, 0)
-	if loading > 0:
-		theirs = maxi(theirs, wanted)
-	var total: float = OWN_WEIGHT * own + wanted + theirs
-	if total <= 0.0:
-		return 1.0
-	return (OWN_WEIGHT * mini(drawn, own) + (wanted - loading) + maxi(drawn - own, 0)) / total
-
-
-## How far this warm-up is (0..1), for the shaders' stage (shader_stage.gd).
-func fraction() -> float:
-	return progress(_wanted, _loading.size(), _meshes_done, _to_draw.size(), _own) if _requested else 0.0
+## How far it is (0..1): the scenes loaded for one half, the meshes drawn for the other. Pure.
+static func progress(wanted: int, loading: int, drawn: int, to_draw: int) -> float:
+	var loaded: float = 1.0 if wanted == 0 else float(wanted - loading) / float(wanted)
+	var compiled: float = 1.0 if drawn + to_draw == 0 else float(drawn) / float(drawn + to_draw)
+	return 0.5 * loaded + 0.5 * (compiled if loading == 0 else 0.0)
 
 
 func is_done() -> bool:
@@ -683,7 +667,7 @@ func _show_progress() -> void:
 		return
 	var line: String = tr("%%MENU_WARMUP")
 	if "%d" in line:  # a translation not imported yet comes back as its key, with nothing to fill
-		line = line % roundi(100.0 * fraction())
+		line = line % roundi(100.0 * progress(_wanted, _loading.size(), _meshes_done, _to_draw.size()))
 	_label.text = line
 
 

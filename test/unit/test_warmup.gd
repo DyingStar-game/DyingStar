@@ -42,9 +42,7 @@ func test_the_layouts_read_ahead_are_among_those_loaded() -> void:
 
 func test_progress_runs_from_nothing_to_all() -> void:
 	assert_eq(Warmup.progress(10, 10, 0, 0), 0.0, "nothing loaded yet")
-	assert_almost_eq(Warmup.progress(10, 0, 0, 40), 0.2, 0.001, "all loaded, nothing drawn: a share each")
-	assert_gt(Warmup.progress(200, 200, 5, 15, 20), 0.05, "the first shaders, long before any scene, move the bar")
-	assert_eq(Warmup.progress(200, 0, 250, 0, 20), 1.0, "all drawn, the first ones included")
+	assert_eq(Warmup.progress(10, 0, 0, 40), 0.5, "all loaded, nothing drawn")
 	assert_eq(Warmup.progress(10, 0, 40, 0), 1.0, "all drawn")
 
 

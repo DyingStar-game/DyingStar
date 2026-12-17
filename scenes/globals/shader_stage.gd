@@ -16,6 +16,10 @@ const WARMUP_SCRIPT := "res://scenes/globals/warmup.gd"
 ## What the shaders were last compiled for (signature), on this machine.
 const RECORD := "user://shaders_ready.cfg"
 const VERSION_FILE := "version.json"
+## How many shaders the whole stage compiles, by the engine's own count (PerfMath.pipeline_total): the total shown on a
+## machine that never finished one. 456 on 16, 4 and 2 threads with the default settings (2026-12-17). It need not be
+## exact: each machine then keeps its own figure (RECORD), and the count shown never passes the total.
+const EXPECTED := 456
 ## The button and its line, under the splash's status: px under the splash's middle.
 const PANEL_TOP_PX := 345.0
 const PANEL_WIDTH_PX := 900.0
@@ -25,8 +29,8 @@ static var _asked: bool = false
 
 var _warmup: Node = null
 var _over: bool = false
-## The bar never goes back: meshes are found as the scenes load.
-var _share: float = 0.0
+## The total shown: this machine's last one, else EXPECTED.
+var _expected: int = EXPECTED
 
 
 ## Whether the shaders must be compiled before the menu: never finished for this game on this driver.
@@ -42,10 +46,22 @@ static func recorded() -> String:
 	return str(record.get_value("shaders", "signature", "")) if record.load(RECORD) == OK else ""
 
 
-static func remember(value: String) -> void:
+## How many shaders the last stage finished here compiled, [param fallback] when none was.
+static func recorded_count(fallback: int = EXPECTED) -> int:
+	var record := ConfigFile.new()
+	return int(record.get_value("shaders", "count", fallback)) if record.load(RECORD) == OK else fallback
+
+
+static func remember(value: String, count: int = EXPECTED) -> void:
 	var record := ConfigFile.new()
 	record.set_value("shaders", "signature", value)
+	record.set_value("shaders", "count", count)
 	record.save(RECORD)
+
+
+## [param done] shaders out of [param expected], as shown: more of them than expected raise the total. Pure.
+static func count_text(done: int, expected: int) -> String:
+	return "%d / %d" % [done, maxi(done, expected)]
 
 
 ## The game's version and the graphics card with its driver (the identity Vulkan and Direct3D give their own pipeline
@@ -61,6 +77,7 @@ static func signature() -> String:
 func _ready() -> void:
 	name = "ShaderStage"
 	_asked = true
+	_expected = recorded_count()
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_panel()
 	(load(WARMUP_SCRIPT) as GDScript).call("start", get_tree(), true)
@@ -70,11 +87,11 @@ func _process(_delta: float) -> void:
 	if _warmup == null:
 		_warmup = get_tree().root.get_node_or_null(^"Warmup")
 		return
-	_share = maxf(_share, _warmup.call("fraction"))
-	LoadingSplash.progress(get_tree(), _share)
-	LoadingSplash.status(get_tree(), "%%SHADERS_STAGE", "%d %%" % floori(100.0 * _share))
+	var done: int = PerfMath.pipeline_total()
+	LoadingSplash.progress(get_tree(), float(done) / maxi(done, _expected))
+	LoadingSplash.status(get_tree(), "%%SHADERS_STAGE", count_text(done, _expected))
 	if _warmup.call("is_done"):
-		remember(signature())
+		remember(signature(), done)
 		_finish("done")
 
 
