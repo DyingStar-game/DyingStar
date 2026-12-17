@@ -45,6 +45,11 @@ func start(strength: float, length_s: float) -> void:
 	_length = length_s
 
 
+## A wave is crossing the view.
+func is_passing() -> bool:
+	return _rect.visible or _age < _length
+
+
 ## Once a frame. [param origin]: where the blast comes from, in screen UV (may lie off screen).
 func step(delta: float, origin: Vector2) -> void:
 	_age += delta

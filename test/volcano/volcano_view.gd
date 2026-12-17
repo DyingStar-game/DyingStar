@@ -192,7 +192,7 @@ func _smoke_test() -> void:
 	var plume: VolcanoPlume = null
 	while Time.get_ticks_msec() < deadline:
 		var entry: Dictionary = explorer.body.planet_terrain._volcano_nodes.get(key, {})
-		if not entry.is_empty():
+		if not entry.is_empty() and entry.node != null:
 			plume = entry.node.get_node_or_null("Plume") as VolcanoPlume
 			if plume != null and plume.stones != null and plume._frame_no > 4:
 				break
