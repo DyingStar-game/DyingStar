@@ -63,8 +63,14 @@ var _transition_max := 0.0
 ## Variant id → the biome's definition with that relief, made on first use by a chunk builder (any thread).
 var _relief_biomes: Dictionary = {}
 var _relief_mutex := Mutex.new()
-## The worker making the texture arrays in the game (_refresh_textures_later), -1 when none.
-var _textures_task := -1
+## The thread making the texture arrays in the game (_refresh_textures_later), null when none.
+var _textures_thread: Thread = null
+## False while that thread reads the ground images' mean colours: what asks for a ground colour on pool workers
+## (DmFineField) waits for it. Read by each of them, the images held all four workers of a small machine at once, each
+## waiting for the main thread, which waited for a worker: the game froze for good (2026-12-17).
+var means_ready := true
+## The ground's images whose means were read, kept: a mean is known by its texture's instance.
+var _mean_textures: Array[Texture2D] = []
 ## The texture arrays asked for (_refresh_textures_later) are not on the material yet: the ground is drawn
 ## without its textures meanwhile.
 var _textures_pending := false
@@ -775,31 +781,55 @@ func build_material(base: Material) -> ShaderMaterial:
 	return material
 
 
-## In the game: the texture arrays made on a worker, set on the material once made (the chunks take longer to be
-## built). Made here they were 1.2 s on the main thread in the frame the player's planet arrived (2026-11-24).
+## In the game: the texture arrays made on a thread of their own (they read images back: PerfTasks.start_thread),
+## set on the material once made (the chunks take longer to be built). Made here they were 1.2 s on the main thread
+## in the frame the player's planet arrived (2026-11-24).
 ## The paths are read now: refresh_ground places each variant's layers by them.
 func _refresh_textures_later() -> void:
 	join_textures()
 	_textures_pending = true
+	means_ready = false
 	var spec := _arrays_spec()
-	_textures_task = PerfTasks.add_task("nova:textures", func() -> void:
+	var albedo := _albedo_paths.duplicate()
+	var orh := _orh_paths.duplicate()
+	var make := func() -> void:
+		_read_means(albedo, orh)
+		means_ready = true
 		# The micro-grain (one 1024 px image, loaded once per process) with the arrays, off the main thread too.
 		var made := _texture_arrays(spec)
 		made["nova_grain"] = grain_texture()
-		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(made)), false, "nova textures")
+		PerfTasks.deferred("nova:set_arrays", _set_arrays.bind(made))
+	_textures_thread = PerfTasks.start_thread("nova:textures", make)
+	if _textures_thread == null:
+		make.call()
+
+
+## The mean colours and the heights ground_look's readers ask for (texture_mean, height_samples), read ahead.
+func _read_means(albedo: PackedStringArray, orh: PackedStringArray) -> void:
+	var kept: Array[Texture2D] = []
+	for path in albedo:
+		var tex := load(path) as Texture2D if ResourceLoader.exists(path) else null
+		texture_mean(tex, true)
+		kept.append(tex)
+	for path in orh:
+		var tex := load(path) as Texture2D if ResourceLoader.exists(path) else null
+		texture_mean(tex, false)
+		height_samples(tex)
+		kept.append(tex)
+	_mean_textures = kept
 
 
 ## Wait for the texture arrays still being made, from the main thread (PlanetTerrain._exit_tree, before the body
 ## goes).
 func join_textures() -> void:
-	if _textures_task < 0:
+	if _textures_thread == null:
 		return
-	PerfTasks.wait(_textures_task, "nova_body")
-	_textures_task = -1
+	PerfTasks.wait_thread(_textures_thread)
+	_textures_thread = null
 
 
 func _set_arrays(made: Dictionary) -> void:
-	join_textures()  # done: releases the task
+	join_textures()  # done: releases the thread
 	_textures_pending = false
 	if material == null:
 		return

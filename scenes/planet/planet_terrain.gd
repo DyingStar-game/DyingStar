@@ -490,6 +490,8 @@ static var lod_morph_enabled := true
 ## Nova scatter tasks still running (task id → true, or a chunk's stop flag: NovaScatter.lay_chunk's cancel),
 ## stopped and joined before the terrain goes (_exit_tree).
 var _nova_scatter_tasks := {}
+## The threads reading what the layers lay (_nova_read_descs), until joined.
+var _nova_descs_threads: Array[Thread] = []
 ## Laying tasks (lay_chunk) running at once, at most. Each holds a core for seconds — a village's chunk for tens
 ## of seconds — and four of them for two minutes after an arrival left the main thread 23 → 32 ms a frame
 ## beside them (2026-11-27: session logs, [CPerfW] nova:scatter_chunk=400%). The nearest chunk goes first.
@@ -2514,6 +2516,9 @@ func _exit_tree() -> void:
 	for task_id: int in _nova_scatter_tasks:
 		join_task(task_id)
 	_nova_scatter_tasks.clear()
+	for thread in _nova_descs_threads:
+		PerfTasks.wait_thread(thread)
+	_nova_descs_threads.clear()
 	_nova_scatter_waiting.clear()
 	_nova_scatter_started.clear()
 	_nova_scatter_running = 0
@@ -6419,7 +6424,8 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	print("[Nova] %s: %d variants" % [data.planet_name, body.variants.size()])
 
 
-## Reads what every chunk lays (NovaScatter.layer_descs) on a worker, then lays it on the chunks shown.
+## Reads what every chunk lays (NovaScatter.layer_descs) on a thread of its own (it reads models and images back:
+## PerfTasks.start_thread; as a pool task it held a worker 4 min 40 with 2 CPUs), then lays it on the chunks shown.
 ## Loading the rocks' models is a second of work on tarsis_3: on the main thread it froze the editor when
 ## the body opened and at every scatter setting changed in the dock. Until the answer comes the chunks keep
 ## what they have; a newer request drops an older answer.
@@ -6429,15 +6435,19 @@ func _nova_read_descs(data: PlanetData) -> void:
 	var body := data.nova
 	var radius := data.radius
 	var rock := data.default_rock()
-	var slot := [-1]  # the task's id, known only once it is added
-	slot[0] = PerfTasks.add_task("nova:read_descs", func() -> void:
-		PerfTasks.deferred("nova:descs_read", _nova_descs_read.bind(slot, gen, NovaScatter.layer_descs(body, radius, rock))))
-	_nova_scatter_tasks[slot[0]] = true
+	var slot := [null]  # the thread, known only once it is started
+	var read := func() -> void:
+		PerfTasks.deferred("nova:descs_read", _nova_descs_read.bind(slot, gen, NovaScatter.layer_descs(body, radius, rock)))
+	slot[0] = PerfTasks.start_thread("nova:read_descs", read)
+	if slot[0] == null:
+		read.call()
+	else:
+		_nova_descs_threads.append(slot[0])
 
 
 func _nova_descs_read(slot: Array, gen: int, descs: Array) -> void:
-	PerfTasks.wait(slot[0], "planet_terrain")
-	_nova_scatter_tasks.erase(slot[0])
+	PerfTasks.wait_thread(slot[0])
+	_nova_descs_threads.erase(slot[0])
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
