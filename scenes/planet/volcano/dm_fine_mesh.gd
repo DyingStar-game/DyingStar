@@ -25,6 +25,8 @@ const COARSE_DROP_M := 1.5
 const SHADER := "res://scenes/planet/volcano/dm_roche.gdshader"
 const TEX := "res://assets/_universe/environment/terrain/"
 const MASSIF_SHADER := "res://scenes/planet/volcano/dm_massif.gdshader"
+const SHORE_SHADER := "res://scenes/planet/volcano/shore_cliff.gdshader"
+const SHORE_WALL_SHADER := "res://scenes/planet/volcano/shore_wall.gdshader"
 
 ## The rock of a massif, one set drawn per massif: [dark, grey, pale, rust, share of rust]. Sober on purpose: real
 ## faces are greys first, the colour only comes in patches (dm_massif.gdshader).
@@ -87,6 +89,77 @@ static func massif_material(east: Vector3, up: Vector3, north: Vector3, dust: Co
 	m.set_shader_parameter("rust_share", palette[4])
 	m.set_shader_parameter("massif_offset", Vector3(_look_draw(look_seed, 1), _look_draw(look_seed, 2), _look_draw(look_seed, 3)))
 	return m
+
+
+## A shore cliff's rock (Dying Cliffs, shore_cliff.gdshader): chameleon corundum in big flat faces, its blocks those of
+## the line's relief ([param fine], a ShoreCliffFineNative: its joints and block sizes); [param slabs]: the ground's slabs
+## inland of it (DmFineField._shore_slabs, {} for none), carried on by the rim on the top; [param radius]: the body's (m).
+static func shore_material(east: Vector3, up: Vector3, north: Vector3, fine: RefCounted, radius: float,
+		slabs := {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SHORE_SHADER)
+	m.set_shader_parameter("t_rock", load(TEX + "dm_rock_scans.png"))
+	m.set_shader_parameter("t_noise", load(TEX + "dm_rock_noise3d.png"))
+	m.set_shader_parameter("monde_vers_site", Transform3D(Basis(east, up, -north).transposed(), Vector3.ZERO))
+	m.set_shader_parameter("joints", fine.Joints())
+	m.set_shader_parameter("block_size", fine.BlockSizes())
+	m.set_shader_parameter("lip_alt", float(fine.Lip()))
+	m.set_shader_parameter("planet_radius", radius)
+	_rock_hue(m, slabs)
+	if slabs.has("prm"):
+		m.set_shader_parameter("slab_rock", load(TEX + "dm_rock_scans.png"))
+		m.set_shader_parameter("slab_prm", slabs.prm)
+		for k in ["c0", "c1", "c2"]:
+			var c: Color = slabs[k]
+			m.set_shader_parameter("slab_" + k, Vector3(c.r, c.g, c.b))
+	return m
+
+
+## A shore cliff's wall drawn by its own mesh (Dying Cliffs, shore_wall.gdshader, ShoreWallField): photographed rock
+## on the three axes (two scales), chameleon corundum hues drifting slowly in broad stretches, dark hollows; its lid on
+## the top carries the ground's slabs ([param slabs], DmFineField._shore_slabs). [param lip]: the lip's altitude (m).
+static func shore_wall_material(east: Vector3, up: Vector3, north: Vector3, radius: float, lip: float,
+		slabs := {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SHORE_WALL_SHADER)
+	m.set_shader_parameter("t_rock", load(TEX + "dm_rock_scans.png"))
+	m.set_shader_parameter("t_noise", load(TEX + "dm_rock_noise3d.png"))
+	m.set_shader_parameter("monde_vers_site", Transform3D(Basis(east, up, -north).transposed(), Vector3.ZERO))
+	m.set_shader_parameter("lip_alt", lip)
+	m.set_shader_parameter("planet_radius", radius)
+	_rock_hue(m, slabs)
+	if slabs.has("prm"):
+		m.set_shader_parameter("slab_rock", load(TEX + "dm_rock_scans.png"))
+		m.set_shader_parameter("slab_prm", slabs.prm)
+		for k in ["c0", "c1", "c2"]:
+			var c: Color = slabs[k]
+			m.set_shader_parameter("slab_" + k, Vector3(c.r, c.g, c.b))
+	return m
+
+
+## The cliff's rock drawn toward its plateau's rock (NovaBody.rock_hue_mod, [param slabs].mod): its four hues multiplied
+## by it, then mixed with the rock's own colour at their lightness ([param slabs].tint, NovaBody.rock_wall_tint).
+## Nothing set for white corundum (the shader's own hues, the look of the first site).
+static func _rock_hue(m: ShaderMaterial, slabs: Dictionary) -> void:
+	var mod: Color = slabs.get("mod", Color.WHITE)
+	var tint: Color = slabs.get("tint", Color(1.0, 1.0, 1.0, 0.0))
+	if mod == Color.WHITE and tint.a <= 0.0:
+		return
+	for k: String in SHORE_HUES:
+		m.set_shader_parameter(k, wall_hue(SHORE_HUES[k], mod, tint))
+
+
+## A shore cliff wall hue [param h] on a plateau rock: times its pull [param mod], then mixed with lum(h) × the rock's
+## chroma by its share ([param tint].a). terrain_biome's shore_wall_rock does the same.
+static func wall_hue(h: Color, mod: Color, tint: Color) -> Color:
+	var c := Color(minf(h.r * mod.r, 1.0), minf(h.g * mod.g, 1.0), minf(h.b * mod.b, 1.0))
+	var lum := 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
+	return c.lerp(Color(minf(lum * tint.r, 1.0), minf(lum * tint.g, 1.0), minf(lum * tint.b, 1.0)), tint.a)
+
+
+## The shore cliff's hues on white corundum, as shore_cliff.gdshader and shore_wall.gdshader set them.
+const SHORE_HUES := {"hue_rose": Color(0.56, 0.34, 0.34), "hue_bordeaux": Color(0.43, 0.23, 0.26),
+		"hue_green": Color(0.37, 0.41, 0.37), "hue_ochre": Color(0.52, 0.42, 0.30)}
 
 
 ## A number in [0, 1[ from a massif's seed, its [param k]-th draw (integers only: no libm, no engine hash).
