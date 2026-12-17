@@ -92,10 +92,19 @@ func test_the_siren_is_in_step_on_every_machine() -> void:
 	assert_eq(VillageAlarm.siren_position(VillageAlarm.OFF, 100.0, 101.0, length), -1.0)
 
 
-func test_a_storm_is_a_storm_from_the_wall_veil() -> void:
-	assert_false(VillageAlarm.storm_danger(VillageAlarm.STORM_DANGER_TAU - 0.01))
-	assert_true(VillageAlarm.storm_danger(VillageAlarm.STORM_DANGER_TAU))
-	assert_eq(VillageAlarm.STORM_DANGER_TAU, WeatherRelief.WALL_VEIL_TAU[0], "where a storm's air stops the walls")
+func test_a_storm_without_a_wall_does_not_sound_the_siren() -> void:
+	var weather := ClimateWeather.for_body("tarsis_3").duplicate() as ClimateWeather
+	# Sandbox's storm over M0001, 2026-12-13/16: the siren looped for days.
+	weather.feed([{"id": 1, "name": "storm", "kind": WeatherSampler.KIND_DUST_STORM, "lon": TARGET.x, "lat": TARGET.y,
+		"sigma_m": 1464000.0, "intensity": 0.67, "pressure_anomaly_pa": -500.0, "wind_peak": 20.0, "dust_tau": 5.3,
+		"precipitation_mm_h": 0.0, "humidity": 0.0}])
+	var planet := Planet.new()
+	autofree(planet)
+	planet.planet_data = PlanetData.new()
+	assert_gt(VillageAlarm.dust_tau_at(weather, planet, TARGET, 0.0), 3.0, "its dust still dims the daylight")
+	assert_false(VillageAlarm.danger_at(weather, planet, TARGET, 0.0), "only a dust wall is a danger")
+	weather._forced = [_forced(0.0)]
+	assert_true(VillageAlarm.danger_at(weather, planet, TARGET, ForcedDustWall.LEAD_S + 20.0), "and a wall still is")
 
 
 func test_a_called_in_wall_reaches_the_village_after_its_lead() -> void:

@@ -1,7 +1,7 @@
 class_name VillageAlarm
 extends RefCounted
-## A village's storm alarm: the siren on its mast that warns of a dust wall or a dust storm coming, sounds
-## while it is there, and stops once it has gone. The game SERVER decides it for each village it holds
+## A village's alarm: the siren on its mast that warns of a dust wall coming, sounds while it is there, and
+## stops once it has gone. The game SERVER decides it for each village it holds
 ## (poi_villages.gd), from the same deterministic weather every machine computes; the state travels as the
 ## village's "alarm" / "alarm_since" properties and each client only plays what it receives (VillageSiren).
 ##
@@ -10,8 +10,9 @@ extends RefCounted
 ## - OFF: nothing in sight. The alarm climbs at once and comes down only once the lower state has held for
 ##   CLEAR_HOLD_S (hysteresis), so a forecast hovering on a threshold does not flicker the siren.
 ##
-## Danger: a wall's dust at the village centre over WALL_DANGER_TAU (WeatherRelief.wall_effect), or the
-## storms' dust there over STORM_DANGER_TAU (the dust of the service's systems, WeatherSampler.air).
+## Danger: a wall's dust at the village centre over WALL_DANGER_TAU (WeatherRelief.wall_effect). Never the
+## service's storms: they are 2 000 km across and stay for days, and the siren looped as long over a village
+## (preprod, 2026-12-13/17).
 ## The forecast samples LOOKAHEAD_S every STEP_S: a wall's dust stays over WALL_DANGER_TAU for about 2.5 of its
 ## depths behind the front (its tail, WeatherRelief.WALL_TAIL_FALL), so over 3.5 km, and it runs at most
 ## WALL_SPEED_MAX_M_S, so a step of 30 s never steps over it.
@@ -39,9 +40,6 @@ const WARNING_PERIOD_S := 60.0
 ## A wall's dust optical depth at the village centre that counts as there (WALL_TAU is 8 behind a whole
 ## front; 0.5 is about 8 km of visibility in the dust layer: a weak, dying wall does not wake the village).
 const WALL_DANGER_TAU := 0.5
-## The storms' dust that counts as a storm there: the dust from which a dust wall cannot fall any more
-## (WeatherRelief.WALL_VEIL_TAU[0]), the air being a storm's already.
-const STORM_DANGER_TAU := 1.5
 ## The admin drill (drill): its warning, then its siren, seconds.
 const DRILL_WARNING_S := 30.0
 const DRILL_DURING_S := 30.0
@@ -85,26 +83,17 @@ static func wall_danger(walls: Array, at: Vector2, radius_m: float) -> bool:
 	return false
 
 
-## True when the storms' [param dust_tau] makes a storm.
-static func storm_danger(dust_tau: float) -> bool:
-	return dust_tau >= STORM_DANGER_TAU
-
-
 ## Whether [param weather] holds danger at [param lonlat] of [param planet] at simulation time [param t]: a
-## wall (ClimateWeather.walls_at, called-in walls included) or the storms walked there (systems_at). Main
-## thread only (it reads the weather systems' nodes).
+## dust wall (ClimateWeather.walls_at, called-in walls included), not the service's storms. Main thread only
+## (walls_at reads the walls' nodes).
 static func danger_at(weather: ClimateWeather, planet: Planet, lonlat: Vector2, t: float) -> bool:
-	var r: float = weather.profile.radius_m
-	if weather.local_enabled and planet.planet_data != null \
-			and wall_danger(weather.walls_at(planet, lonlat, t), lonlat, r):
-		return true
-	var air := WeatherSampler.air(weather.profile, weather.systems_at(planet, t), lonlat.x, lonlat.y)
-	return storm_danger(float(air["dust_tau"]))
+	return weather.local_enabled and planet.planet_data != null \
+			and wall_danger(weather.walls_at(planet, lonlat, t), lonlat, weather.profile.radius_m)
 
 
 ## The storm's dust optical depth over [param lonlat] of [param planet] at simulation time [param t]: the
-## walls' (summed as WeatherRelief.apply sums them) and the storms' (the systems' dust), the two dangers
-## danger_at weighs one by one. Main thread only (it reads the weather systems' nodes).
+## walls' (summed as WeatherRelief.apply sums them) and the storms' (the systems' dust), which dim the daylight
+## alike though only the walls sound the siren. Main thread only (it reads the weather systems' nodes).
 static func dust_tau_at(weather: ClimateWeather, planet: Planet, lonlat: Vector2, t: float) -> float:
 	var tau := 0.0
 	if weather.local_enabled and planet.planet_data != null:

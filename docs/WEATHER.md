@@ -138,14 +138,13 @@ redemandé au même endroit dans le quart de seconde est rendu de mémoire avant
 ## Sirène d'alerte des villages
 
 Chaque village a une sirène sur un mât (25 m au-dessus de son centre, entendue jusqu'à 3 km), la même avant
-et pendant, pour un mur comme pour une tempête (`village-storm-siren.ogg`).
+et pendant (`village-storm-siren.ogg`). Elle ne sonne **que pour un mur de poussière**.
 
 - **Qui décide** : le serveur de jeu, pour chaque village qu'il tient (`poi_villages.gd`), toutes les 10 s.
   Il prévoit la météo au centre du village de maintenant à +10 min par pas de 30 s (`VillageAlarm`) : un mur
-  (`ClimateWeather.walls_at`, déterministe) dont la poussière y dépasse 0,5, ou les tempêtes du service
-  (`WeatherSystem.state_at`, leurs images clés) dont la poussière y dépasse 1,5 (le seuil où un mur ne tombe
-  plus). Le champ du modèle n'est pas lu pour les tempêtes : son épaisseur optique compte toute la colonne,
-  mer de poussière comprise, et la sirène hurlerait en permanence dans les bassins.
+  (`ClimateWeather.walls_at`, déterministe) dont la poussière y dépasse 0,5. Les tempêtes du service ne
+  comptent pas : larges de 2 000 km et plus, elles restent des jours sur un village, et la sirène sonnait en
+  boucle tout ce temps (préprod, 13-17 décembre 2026). Elles assombrissent toujours le jour (lampadaires).
 - **Le soleil du serveur** : la planète ne tourne pas sur le serveur (physique), mais il situe le soleil
   d'après la planète telle que les clients la placent à cette heure (`Planet.global_transform_at`,
   `ClimateWeather.star_lonlat`). Avant, son soleil était figé : chaque village y vivait une heure solaire
