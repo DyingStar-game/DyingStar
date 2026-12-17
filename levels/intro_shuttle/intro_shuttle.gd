@@ -197,6 +197,8 @@ var _seats: Node = null
 var _pointer: Node = null
 var _overlay: CanvasLayer = null
 var _village_local: Vector3 = Vector3.ZERO
+## The thread of _warm_ground, joined on leaving.
+var _ground_thread: Thread = null
 var _t: float = 0.0
 var _running: bool = false
 var _ending: bool = false
@@ -231,6 +233,7 @@ func _exit_tree() -> void:
 		_probe.wait()
 	if _pipelines != null:
 		_pipelines.release()
+	PerfTasks.wait_thread(_ground_thread, "intro_ground")
 	MusicDirector.set_override(null)
 	_session.end()
 
@@ -307,6 +310,9 @@ func _build() -> void:
 		_planet.planet_terrain.initial_chunks_ready.connect(func() -> void: ground_ready[0] = true, CONNECT_ONE_SHOT)
 		_planet.planet_terrain.unseen = true
 	var village_dir: Vector3 = _village_dir()
+	await _warm_ground(village_dir)
+	if not is_inside_tree():
+		return
 	_village_local = village_dir * _ground(village_dir)
 	_set_clock()
 	if not await _place_village(village_dir):
@@ -551,8 +557,12 @@ func _place_village(village_dir: Vector3) -> bool:
 	var scene: PackedScene = await _load_scene(VILLAGE_SCENE)
 	if scene == null:
 		return is_inside_tree()
-	var frame := SurfaceFrame.new(_village_local, _planet.planet_data.radius, _ground)
 	var village := scene.instantiate() as Node3D
+	await get_tree().process_frame
+	if not is_inside_tree():
+		village.free()
+		return false
+	var frame := SurfaceFrame.new(_village_local, _planet.planet_data.radius, _ground)
 	village.name = "VillageCopy"
 	village.transform = Transform3D(frame.basis_at(village_dir, 0.0), _village_local)
 	# The layout's own pads first: a building's pad stands down only if it finds them there (inside_another_pad).
@@ -605,6 +615,18 @@ func _sun_dir() -> Vector3:
 func _ground(dir: Vector3) -> float:
 	var data: PlanetData = _planet.planet_data
 	return data.carved_surface_dist(dir) + BiomeRelief.offset(dir, data.radius, data.biome_at(dir))
+
+
+## Reads the ground at [param dir] a first time on a thread: the tiles and the dune mask it makes (0.2 to 0.4 s) are
+## kept for the readings that follow.
+func _warm_ground(dir: Vector3) -> void:
+	var data: PlanetData = _planet.planet_data
+	_ground_thread = PerfTasks.start_thread("intro:ground", func() -> void: data.carved_surface_dist(dir))
+	while _ground_thread != null and _ground_thread.is_alive():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			return  # _exit_tree has joined it
+	PerfTasks.wait_thread(_ground_thread, "intro_ground")
 
 
 ## Bearing (degrees from north) at [param from_dir] towards [param to_dir].
