@@ -82,7 +82,7 @@ func _process(_delta: float) -> void:
 func _exit_tree() -> void:
 	for t in _pieces.values():
 		if t.has("job"):
-			WorkerThreadPool.wait_for_task_completion(t.job)
+			PerfTasks.wait(t.job, "shore_wall_field")
 			t.erase("job")
 
 
@@ -154,7 +154,7 @@ func _piece_built(t: Dictionary, mesh: ArrayMesh, origin: Vector3, tris: int, ms
 	_built += 1
 	_built_ms += ms
 	if t.has("job"):
-		WorkerThreadPool.wait_for_task_completion(t.job)
+		PerfTasks.wait(t.job, "shore_wall_field")
 		t.erase("job")
 	t.task = false
 	t.tris = tris

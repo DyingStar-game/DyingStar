@@ -42,12 +42,13 @@ static func planet_data(planet: String) -> PlanetData:
 
 
 ## The ground PlanetTerrain.initialize prepares before the cache key and the first chunk, in its order: the pack's
-## canyon lines, the POI spheres the crack network spares (the dunes keep off them too), the dune fields. Without
-## it the sampler lays neither canyon lines nor dunes, and the line bake's key (grade_bake_key) does not see them.
+## canyon lines, the POI spheres the crack network spares (the dunes keep off them too), the dune fields,
+## the shore cliffs. Without it the sampler lays none of them, and the line bake's key (grade_bake_key) does not see them.
 static func prepare_ground(data: PlanetData, planet: String) -> void:
 	data.prepare_pack_canyons()
 	data.set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet))
 	data.prepare_dunes()
+	data.prepare_shores()
 
 
 ## Keep every tile on disk until [method release_tiles]: the cache's budget is a player's, and a bake reads more of a

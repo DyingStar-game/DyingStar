@@ -13,7 +13,7 @@ const DATA := "res://scenes/planet/planet_data.gd"
 const INTRO := "res://levels/intro_shuttle/intro_shuttle.gd"
 ## What both PlanetTerrain.initialize and the preparation call, in this order: each reads what those before it set.
 const STEPS: Array[String] = ["attach_remote_modifiers()", "prepare_pack_canyons()", "set_crack_exclusions(", "prepare_dunes()",
-	"biome_signature()", "warm_fumaroles()", "has_lava()", "get_bridge_spans()", "warm_bridge_plans()",
+	"prepare_shores()", "biome_signature()", "warm_fumaroles()", "has_lava()", "get_bridge_spans()", "warm_bridge_plans()",
 	"warm_grade_profiles()"]
 
 

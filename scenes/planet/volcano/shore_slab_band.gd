@@ -48,7 +48,7 @@ func _process(_delta: float) -> void:
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task):
 			return
-		WorkerThreadPool.wait_for_task_completion(_task)
+		PerfTasks.wait(_task, "shore_slab_band")
 		_task = -1
 		_apply(_out)
 	var eye := to_local(cam.global_position)
@@ -117,5 +117,5 @@ func _light_comp() -> void:
 func _exit_tree() -> void:
 	RenderingServer.global_shader_parameter_set(&"shore_light_comp", Vector3.ONE)
 	if _task >= 0:
-		WorkerThreadPool.wait_for_task_completion(_task)
+		PerfTasks.wait(_task, "shore_slab_band")
 		_task = -1

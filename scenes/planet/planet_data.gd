@@ -1971,6 +1971,7 @@ func prepare_off_main_thread() -> void:
 	prepare_pack_canyons()  # before any tile is read: it says which of its records are decoded
 	set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet_name))
 	prepare_dunes()
+	prepare_shores()  # before the bridges and the line profiles: they stand on the ground it makes
 	_warm_whole_lines()
 	if _preparing_stop[0]:
 		return
@@ -5917,21 +5918,31 @@ var _shore_native: RefCounted = null
 var _shore_sig := ""
 
 
-## Loads the body's shore lines from the modifier pack's SHORE_CLIFF part into a ShoreCliffNative. Main thread, after
-## attach_remote_modifiers, before the cache key and the first chunk (PlanetTerrain.initialize). Without the C#
+## Loads the body's shore lines from the modifier pack's SHORE_CLIFF part into a ShoreCliffNative. After
+## attach_remote_modifiers, before the bridges, the line profiles, the cache key and the first chunk: on the preparation's
+## thread (prepare_off_main_thread), then by PlanetTerrain.initialize, which finds the same part read. Without the C#
 ## assembly, into its GDScript reference ShoreCliffRelief: the same terrain layer bit for bit (test_shore_cliff.gd), so
 ## the same cache key; only the fine relief and the wall's own mesh (drawing, fine collision) are left out.
 func prepare_shores() -> void:
-	_shore_native = null
-	_shore_sig = ""
 	var pack = _ensure_modifier_pack()
-	if pack == null:
-		return
-	var parts: Variant = pack.get_manifest().get("parts", {})
+	var parts: Variant = pack.get_manifest().get("parts", {}) if pack != null else null
 	var part: Variant = (parts as Dictionary).get("shore_cliff") if parts is Dictionary else null
 	if not (part is Dictionary):
+		_shore_native = null
+		_shore_sig = ""
+		return
+	# Read already (about 1 s for a planet's lines, which would hold the main thread).
+	if _shore_native != null and _shore_sig == _shore_part_signature(part as Dictionary):
 		return
 	prepare_shores_from_pack(pack, part as Dictionary)
+
+
+## What the SHORE_CLIFF part [param part] of a pack's manifest adds to the chunk cache key.
+func _shore_part_signature(part: Dictionary) -> String:
+	var fp := str(part.get("fingerprint", ""))
+	if fp == "":
+		fp = JSON.stringify(part, "", true).sha1_text()
+	return "_sh%d_m%s" % [SHORE_ALGO_VERSION, fp.substr(0, 12)]
 
 
 ## [method prepare_shores] from an open modifier pack [param pack] whose manifest lists the SHORE_CLIFF part
@@ -5956,11 +5967,7 @@ func prepare_shores_from_pack(pack, part: Dictionary) -> void:
 		added += int(native.AddLinesPack(tile.slice(blk.x, blk.x + blk.z), blk.y, key_sids))
 	if added <= 0:
 		return
-	var fp := str(part.get("fingerprint", ""))
-	if fp == "":
-		fp = JSON.stringify(part, "", true).sha1_text()
-	_finish_shores(native, made[1] != null, "the map (%d KiB)" % (read / 1024), t0,
-			"_sh%d_m%s" % [SHORE_ALGO_VERSION, fp.substr(0, 12)])
+	_finish_shores(native, made[1] != null, "the map (%d KiB)" % (read / 1024), t0, _shore_part_signature(part))
 
 
 ## The shore lines of a lines file's text (format 5, the generator's: tools/planettech/shore_cliffs), for the tests

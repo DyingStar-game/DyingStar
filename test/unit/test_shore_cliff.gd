@@ -385,6 +385,9 @@ func test_the_map_part_keys_the_cache() -> void:
 	data.prepare_shores()
 	assert_true(data.has_shores())
 	assert_eq(data.shore_signature(), "_sh%d_m0123456789ab" % PlanetData.SHORE_ALGO_VERSION)
+	var made: RefCounted = data._shore_native
+	data.prepare_shores()
+	assert_true(is_same(data._shore_native, made), "asked again for the same map (PlanetTerrain.initialize): not read again")
 	var u := ShoreCliffRelief.unit(10.015, 20.002)
 	assert_false(data.shores_near(Vector3(u[0], u[1], u[2]), 500.0).is_empty(), "a line of the map near its middle")
 	pack.manifest = {"parts": {"shore_cliff": {"fingerprint": "fedcba9876543210"}}}

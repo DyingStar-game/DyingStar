@@ -83,18 +83,18 @@ class Line:
 	func band() -> float:
 		return maxf(land_flat + land_blend, sea_flat + sea_blend) + 20.0
 
-	func _init(p_id: int, lon: PackedFloat64Array, lat: PackedFloat64Array, p_radius: float, p_lip: float,
-			p_drop: float, p_land_flat: float, p_land_blend: float, p_sea_flat: float, p_sea_blend: float,
-			p_end_taper: float, p_seed: int) -> void:
+	## [param sizes] (m): lip, drop, land_flat, land_blend, sea_flat, sea_blend, end_taper.
+	func _init(p_id: int, lon: PackedFloat64Array, lat: PackedFloat64Array, p_radius: float,
+			sizes: PackedFloat64Array, p_seed: int) -> void:
 		id = p_id
 		radius = p_radius
-		lip = p_lip
-		drop = maxf(p_drop, 1.0)
-		land_flat = p_land_flat
-		land_blend = maxf(p_land_blend, 1.0)
-		sea_flat = p_sea_flat
-		sea_blend = maxf(p_sea_blend, 1.0)
-		end_taper = maxf(p_end_taper, 1.0)
+		lip = sizes[0]
+		drop = maxf(sizes[1], 1.0)
+		land_flat = sizes[2]
+		land_blend = maxf(sizes[3], 1.0)
+		sea_flat = sizes[4]
+		sea_blend = maxf(sizes[5], 1.0)
+		end_taper = maxf(sizes[6], 1.0)
 		seed_value = p_seed
 		var n := lon.size()
 		var ux := PackedFloat64Array()
@@ -429,10 +429,11 @@ func AddLinesJson(text: String) -> int:
 		for p: Array in pts:
 			lon.append(float(p[0]))
 			lat.append(float(p[1]))
-		var l := Line.new(int(line.get("id", 0)), lon, lat, _radius, float(line.get("lip_m", 3345.0)),
-				float(line.get("drop_m", 200.0)), float(line.get("land_flat_m", 160.0)), float(line.get("land_blend_m", 360.0)),
+		var sizes := PackedFloat64Array([float(line.get("lip_m", 3345.0)), float(line.get("drop_m", 200.0)),
+				float(line.get("land_flat_m", 160.0)), float(line.get("land_blend_m", 360.0)),
 				float(line.get("sea_flat_m", 140.0)), float(line.get("sea_blend_m", 420.0)),
-				float(line.get("end_taper_m", 300.0)), int(line.get("seed", 0)))
+				float(line.get("end_taper_m", 300.0))])
+		var l := Line.new(int(line.get("id", 0)), lon, lat, _radius, sizes, int(line.get("seed", 0)))
 		l.open_start = line.get("open_start", false) == true
 		l.open_end = line.get("open_end", false) == true
 		_lines.append(l)
@@ -478,8 +479,10 @@ func AddLinesPack(block: PackedByteArray, count: int, key_sids: PackedInt32Array
 			p += 8
 		if n < 2:
 			continue
-		var l := Line.new(id, lon, lat, _radius, v[0] / 1000.0, v[1] / 1000.0, v[2] / 1000.0, v[3] / 1000.0,
-				v[4] / 1000.0, v[5] / 1000.0, v[6] / 1000.0, v[7])
+		var sizes := PackedFloat64Array()
+		for k in 7:
+			sizes.append(v[k] / 1000.0)
+		var l := Line.new(id, lon, lat, _radius, sizes, v[7])
 		l.open_start = v[8] != 0
 		l.open_end = v[9] != 0
 		_lines.append(l)
