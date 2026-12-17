@@ -13,6 +13,8 @@ extends RefCounted
 const SIZE := Vector2i(256, 256)
 ## Frames each step is drawn: a probe draws its six faces one a frame, then filters them.
 const FRAMES := 8
+## How far (m) around the probe its camera turns it on: wherever the warm-up's stands.
+const PROBE_REACH_M := 100.0
 ## What of the game's viewport changes its pipelines or runs a pass of its own.
 const VIEWPORT_OPTIONS: Array[StringName] = [&"scaling_3d_mode", &"scaling_3d_scale", &"msaa_3d", &"screen_space_aa",
 		&"use_taa", &"use_debanding", &"use_hdr_2d"]
@@ -22,7 +24,7 @@ const SKY_SHADER := "res://scenes/_universe/environment/sky.gdshader"
 
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
-var _probe: ReflectionProbe = null
+var _probe: InteriorProbe = null
 var _lamp: OmniLight3D = null
 var _steps: Array[StringName] = []
 var _left: int = 0
@@ -87,10 +89,12 @@ func advance() -> bool:
 			_lamp.visible = false
 			_viewport.add_child(_lamp)
 		&"probe":
-			_probe = ReflectionProbe.new()  # not an InteriorProbe: out of the game's world, freed a few frames later
+			_probe = InteriorProbe.new()  # counted with the game's: the renderer's places are few
+			_probe.margin_m = PROBE_REACH_M
 			_probe.size = Vector3(4.0, 4.0, 4.0)
 			_probe.update_mode = ReflectionProbe.UPDATE_ONCE
 			_viewport.add_child(_probe)
+			_probe.refresh(_camera.global_position)  # on at once: the step lasts a few frames
 		_:
 			_camera.environment.set(step, true)
 	return true

@@ -48,6 +48,25 @@ func test_the_picture_s_steps_are_the_player_s_own() -> void:
 		assert_true(option in viewport and option in get_tree().root, "%s is a viewport's" % option)
 
 
+func test_the_probe_is_on_at_once_and_gives_its_place_back() -> void:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	add_child_autofree(viewport)
+	var camera := Camera3D.new()
+	camera.position = Vector3(0.0, 0.0, 6.0)
+	viewport.add_child(camera)
+	var before: int = InteriorProbe.on_count
+	var primer: RefCounted = Primer.new(viewport, camera, get_tree().root, {})
+	primer._steps.assign([&"sky", &"probe"])
+	for i in Primer.FRAMES + 1:
+		primer.advance()
+	assert_eq(InteriorProbe.on_count, before + 1, "drawn, and counted among the renderer's few places")
+	for i in Primer.FRAMES:
+		primer.advance()
+	await get_tree().process_frame
+	assert_eq(InteriorProbe.on_count, before, "freed, its place given back")
+
+
 func test_its_texts_are_translated() -> void:
 	var csv := FileAccess.get_file_as_string("res://tools/localization/localisation.csv")
 	for key in ["%%SHADERS_STAGE,", "%%SHADERS_STAGE_WHY,", "%%SHADERS_STAGE_SKIP,"]:
