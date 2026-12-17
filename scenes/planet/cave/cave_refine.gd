@@ -62,6 +62,9 @@ static func zones(data: PlanetData, hp_nside: int, hp_ipix: int, pitch_m: float)
     var pack_set: RefCounted = data.pack_canyon_chunk_set(hp_nside, hp_ipix, chunk_reach)
     if pack_set != null and data.pack_canyon_refine:
         result.append({"canyon": pack_set, "pack": true, "steep_tan": data.pack_canyon_steep_tan})
+    # The shore cliffs (Dying Cliffs): the terrain draws the plateau's top up to the lip, its cells refined there.
+    if data.has_shores() and not data.shores_near(center, chunk_reach).is_empty():
+        result.append({"shore": data._shore_native})
     var placements := data.stargrot_placements()
     if placements.is_empty():
         return result
@@ -93,6 +96,10 @@ static func near(zones: Array, direction: Vector3, reach_m: float) -> bool:
     for zone: Dictionary in zones:
         if zone.has("pack"):
             # A pack canyon's record refines by its own rule (GradeRefine: near_pack and the cell's steepness).
+            continue
+        if zone.has("shore"):
+            if (zone.shore as RefCounted).NearEdge(direction, reach_m):
+                return true
             continue
         var up: Vector3 = zone.up
         var along := direction.dot(up)

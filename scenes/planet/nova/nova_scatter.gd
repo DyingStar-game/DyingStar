@@ -563,6 +563,12 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 		out["clearance"] = clearance
 	# The landforms that cross the biomes (NovaSites: the pack's canyons, …) reaching the chunk: the layers kept to one
 	# of their zones ask them where each object stands. Absent without any.
+	# The shore cliffs (Dying Cliffs) reaching the chunk: nothing is laid on their wall, sea side or fine edge (the
+	# chunk's grid, which the objects stand on, is not the ground drawn there).
+	if data.has_shores():
+		var c_dir := HEALPix.pix2vec_nest(nside, ipix)
+		if not data.shores_near(c_dir, 0.75 * data.radius * sqrt(PI / 3.0) / float(nside)).is_empty():
+			out["shore"] = data._shore_native
 	var sites := NovaSites.chunk_context(data, nside, ipix)
 	if not sites.is_empty():
 		out["sites"] = sites
@@ -859,6 +865,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	# The ground round a wide object (zone_context's "ground_at"; absent in the tests' bare layings).
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
+	var shore: RefCounted = zones.get("shore")
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
 		var mask: int = masks[layer] if layer < masks.size() else ALL_BLOCKS
@@ -937,6 +944,9 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			if n.dot(up) < 0.0:
 				n = -n
 			if n.dot(up) < d.cos_slope:
+				continue
+			# Off a shore cliff's wall, sea side and fine edge (ShoreCliffNative.KeepOut).
+			if shore != null and bool(shore.KeepOut(up, float(d.reaches[mi]) * sc)):
 				continue
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
 			var wide := ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M

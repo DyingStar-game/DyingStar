@@ -21,12 +21,14 @@ const NOT_AXES := ["name", "color_hex", "biome_type", "biome_index", "coverage",
 ## Bump when what a chunk bakes for Nova changes (vertex channels, routing).
 const BAKE_VERSION := 5
 ## Columns of the parameter texture, one RGBA float texel each (see terrain_biome.gdshader, nova_*).
-const PARAM_COLUMNS := 13
+const PARAM_COLUMNS := 19
 ## The ground shader with Nova's code compiled in (terrain_biome.gdshader leaves it out, for every other body).
 const NOVA_SHADER := "res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader"
 ## The micro-grain every ground can lay over itself close to the camera ("ground/grain_*", "ground/sparkle_*"),
 ## made by tools/nova/make_grain_texture.py: normal in R, G, brightness in B, height in A.
 const GRAIN_TEXTURE := "res://assets/_universe/_shared/materials/mat_nova_grain/tex_nova_grain.png"
+## The photographed rock the ground's slabs are drawn in (Nova ground/slab_*), the shore cliff wall's own.
+const SLAB_ROCK_TEXTURE := "res://assets/_universe/environment/terrain/dm_rock_scans.png"
 ## The settings that name an albedo texture, and those that name a normal map: one array of each for all.
 const ALBEDO_KEYS: Array[String] = ["ground/albedo_texture", "ground/layer2_albedo", "ground/layer3_albedo"]
 const NORMAL_KEYS: Array[String] = ["ground/normal_texture", "ground/layer2_normal", "ground/layer3_normal"]
@@ -558,6 +560,76 @@ func _read_look(id: int) -> Dictionary:
 	}
 
 
+## Dying Cliffs: the slabs of variant [param id]'s ground near a shore cliff, one rule for every rock. prm: size,
+## joints, veins, gloss (Vector4, 0 size = none); c0..c2: the ground/shore_slab_tint* drawn toward the rock's hue
+## (rock_hue_mod); mod: that pull, for the cliff's wall (white = none, as on white corundum); tint: the rock's own
+## colour the wall's hues are mixed with (rock_wall_tint: its chroma in rgb, the share in a; 0 share = none).
+func shore_look(id: int) -> Dictionary:
+	var mod := rock_hue_mod(rock_of(id), float(resolve(id, "ground/shore_rock_hue")))
+	var out := {"prm": Vector4(float(resolve(id, "ground/shore_slab_m")), float(resolve(id, "ground/shore_slab_joint_m")),
+			float(resolve(id, "ground/shore_slab_vein")), float(resolve(id, "ground/shore_slab_gloss"))), "mod": mod,
+			"tint": rock_wall_tint(rock_of(id), float(resolve(id, "ground/shore_wall_rock_tint")))}
+	for k in 3:
+		var t := _colour_of(resolve(id, "ground/shore_slab_tint%d" % (k + 1)))
+		out["c%d" % k] = Color(minf(t.r * mod.r, 1.0), minf(t.g * mod.g, 1.0), minf(t.b * mod.b, 1.0))
+	return out
+
+
+## The rock this pull is measured from: its hue changes nothing.
+const NEUTRAL_ROCK := "corundum_white"
+
+
+## How much a rock's colour (rocks.json, the mean of its light and dark tints) pulls a colour set for white rock, by
+## [param share] (0..1): its hue, each channel over the luminance raised to the share and kept within 0.6..1.4, then
+## made of luminance 1; times its lightness against white corundum's, raised to a third of the share (a dark rock gives
+## darker colours, no lower than 0.45). White for white corundum, a rock without colours, or share 0.
+static func rock_hue_mod(slug: String, share: float) -> Color:
+	var cs := RockCatalogue.colors_of(slug)
+	var ref := RockCatalogue.colors_of(NEUTRAL_ROCK)
+	if cs.size() < 2 or ref.size() < 2 or share <= 0.0 or slug == NEUTRAL_ROCK:
+		return Color.WHITE
+	var m: Color = (cs[0] as Color).lerp(cs[1], 0.5)
+	var w: Color = (ref[0] as Color).lerp(ref[1], 0.5)
+	var lum := 0.2126 * m.r + 0.7152 * m.g + 0.0722 * m.b
+	var lum_w := 0.2126 * w.r + 0.7152 * w.g + 0.0722 * w.b
+	if lum < 1e-4 or lum_w < 1e-4:
+		return Color.WHITE
+	var k := Vector3(m.r, m.g, m.b) / lum
+	k = Vector3(clampf(pow(k.x, share), 0.6, 1.4), clampf(pow(k.y, share), 0.6, 1.4), clampf(pow(k.z, share), 0.6, 1.4))
+	k /= 0.2126 * k.x + 0.7152 * k.y + 0.0722 * k.z
+	var light := clampf(pow(lum / lum_w, share / 3.0), 0.45, 1.0)
+	return Color(k.x * light, k.y * light, k.z * light)
+
+
+## The colour of a rock the shore cliff's wall hues are mixed with, by [param share] (0..1), in rgb, the share in a:
+## its chroma (rocks.json, the mean of its light and dark tints, each channel over the luminance raised to
+## ROCK_TINT_POWER and kept within 0.5..1.6, then of luminance 1), times its lightness against ROCK_TINT_MID_LUM to the
+## power 0.4 (within 0.8..1.25). A wall hue h becomes mix(h, lum(h) × that colour, share): the stone keeps about its
+## lightness and takes the rock's colour (a multiplication alone never made a red wall green). Share 0 for white
+## corundum (the first site's look), a rock without colours or share 0.
+static func rock_wall_tint(slug: String, share: float) -> Color:
+	var cs := RockCatalogue.colors_of(slug)
+	if cs.size() < 2 or share <= 0.0 or slug == NEUTRAL_ROCK:
+		return Color(1.0, 1.0, 1.0, 0.0)
+	var m: Color = (cs[0] as Color).lerp(cs[1], 0.5)
+	var lum := 0.2126 * m.r + 0.7152 * m.g + 0.0722 * m.b
+	if lum < 1e-4:
+		return Color(1.0, 1.0, 1.0, 0.0)
+	var k := Vector3(m.r, m.g, m.b) / lum
+	k = Vector3(clampf(pow(k.x, ROCK_TINT_POWER), 0.5, 1.6), clampf(pow(k.y, ROCK_TINT_POWER), 0.5, 1.6),
+			clampf(pow(k.z, ROCK_TINT_POWER), 0.5, 1.6))
+	k /= 0.2126 * k.x + 0.7152 * k.y + 0.0722 * k.z
+	# A light rock lightens the stone a little, a dark one darkens it (yellow and pink corundum read brown otherwise).
+	k *= clampf(pow(lum / ROCK_TINT_MID_LUM, 0.4), 0.8, 1.25)
+	return Color(k.x, k.y, k.z, share)
+
+
+## How much rock_wall_tint sharpens a rock's chroma (its tints are pale averaged: the light and the dark one).
+const ROCK_TINT_POWER := 2.0
+## The rock lightness that leaves the stone's own (rock_wall_tint).
+const ROCK_TINT_MID_LUM := 0.5
+
+
 ## A tint setting as a Color: white when it is not one (an older file, a default).
 static func _colour_of(v: Variant) -> Color:
 	return v if v is Color else Color.WHITE
@@ -815,6 +887,8 @@ func build_material(base: Material) -> ShaderMaterial:
 		material = ShaderMaterial.new()
 	material.shader = load(NOVA_SHADER)
 	material.set_shader_parameter("nova_on", true)
+	# The slabs' photographed rock (ground_slabs.gdshaderinc), the shore cliff's wall's own (one shared texture).
+	material.set_shader_parameter("slab_rock", load(SLAB_ROCK_TEXTURE))
 	if Engine.is_editor_hint():
 		material.set_shader_parameter("nova_grain", grain_texture())
 		refresh_textures()
@@ -1016,7 +1090,22 @@ func refresh_ground() -> void:
 			var layer := "ground/layer%d_" % (k + 2)
 			var lt: Color = resolve(id, layer + "tint")
 			_params_img.set_pixel(9 + k, id, Color(lt.r, lt.g, lt.b, float(resolve(id, layer + "roughness"))))
-		# Column 11 is unused. Then the sparkle's density, the first material's roughness offset, the grain's strength.
+		# Column 11: the slabs (their size, their joints' width, the veins, the gloss); 0 size = none.
+		_params_img.set_pixel(11, id, Color(float(resolve(id, "ground/slab_m")), float(resolve(id, "ground/slab_joint_m")),
+				float(resolve(id, "ground/slab_vein")), float(resolve(id, "ground/slab_gloss"))))
+		# Columns 13 to 16: the slabs near a shore cliff (Dying Cliffs, ShoreSlabBand), as column 11, then their three
+		# tints, already drawn toward the rock's hue (shore_look).
+		var sl := shore_look(id)
+		var sp: Vector4 = sl.prm
+		_params_img.set_pixel(13, id, Color(sp.x, sp.y, sp.z, sp.w))
+		for k in 3:
+			_params_img.set_pixel(14 + k, id, sl["c%d" % k])
+		# Column 17: the pull of the rock on the cliff wall's hues (white on white corundum), for the terrain's own walls
+		# near a lip (terrain_biome shore_wall_rock).
+		_params_img.set_pixel(17, id, sl.mod)
+		# Column 18: the rock's own colour mixed into those hues (rock_wall_tint: chroma, share).
+		_params_img.set_pixel(18, id, sl.tint)
+		# Then the sparkle's density, the first material's roughness offset, the grain's strength.
 		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
 				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))
 	if _params_tex == null:

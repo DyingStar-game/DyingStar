@@ -35,6 +35,7 @@ const CHUNK_SCRIPTS: PackedStringArray = [
 	"res://scenes/planet/native/PadBedNative.cs",
 	"res://scenes/planet/native/RockFieldNative.cs",
 	"res://scenes/planet/native/RockImpurityNative.cs",
+	"res://scenes/planet/native/ShoreCliffNative.cs",
 	"res://scenes/planet/native/TileFrameNative.cs",
 ]
 

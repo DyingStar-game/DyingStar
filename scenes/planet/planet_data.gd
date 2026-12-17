@@ -1246,6 +1246,8 @@ class TileFrame:
 					data.crack_noise().native)
 			if data._dune_native != null:
 				native.SetDunes(data._dune_native)
+			if data._shore_native != null:
+				native.SetShores(data._shore_native)
 			if data._cy_tiles != null:
 				native.SetCanyonTiles(data._cy_tiles)
 			native_ok = data._native_frame_ok(self)
@@ -1259,7 +1261,7 @@ class TileFrame:
 					"Redirect", "Sample", "SampleBoundary", "Sample4", "SetNormalRelief", "SetNormalGrade", "Normals",
 					"NormalsServed", "SetVertZones", "SetVertRoads", "SetVertStitch", "SetVertGrade", "SetVertPads",
 					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "SetDunes",
-					"SetCanyonTiles"])
+					"SetCanyonTiles", "SetShores"])
 		return _native_script != null
 
 	## Tout ce qui ne dépend que de la tuile, calculé au premier accès.
@@ -1969,6 +1971,7 @@ func prepare_off_main_thread() -> void:
 	prepare_pack_canyons()  # before any tile is read: it says which of its records are decoded
 	set_crack_exclusions(PlanetTerrain.poi_crack_exclusions(planet_name))
 	prepare_dunes()
+	prepare_shores()  # before the bridges and the line profiles: they stand on the ground it makes
 	_warm_whole_lines()
 	if _preparing_stop[0]:
 		return
@@ -4365,7 +4368,7 @@ func grade_bake_key() -> String:
 	# The Dying Mountain massifs' algorithm, the pack's canyon lines and the dune fields, each only where there is
 	# some (prepare_pack_canyons / prepare_dunes run before the key, as for the chunk cache's): the sampler lays
 	# them all.
-	key += (dm_massif_signature() + pack_canyon_signature() + dune_signature()).replace("_", "|")
+	key += (dm_massif_signature() + pack_canyon_signature() + dune_signature() + shore_signature()).replace("_", "|")
 	return key
 
 
@@ -5641,6 +5644,9 @@ func sample_height_for_direction(dir: Vector3, known_export_ipix: int = -1,
 	if _dunes_on:
 		# The dune fields (DuneRelief), laid on the relief before the canyons cut it: TileFrameNative.Sample's order.
 		h = h + _dune_offset(dir, vtx_spacing_m)
+	if _shore_native != null:
+		# The shore cliffs (ShoreCliffNative), before the canyons cut the ground: TileFrameNative.Sample's order.
+		h = h + _shore_native.Offset(dir, h, vtx_spacing_m)
 	if _cy_tiles != null:
 		# The pack's canyon lines, answered by the tile this sample reads (TileFrameNative.Sample's order and tile).
 		var cy_ns := nside if nside > 0 else export_nside
@@ -5890,6 +5896,141 @@ func prepare_pack_canyons_around(ipix: int, nside: int) -> void:
 		var n := int(side)
 		if n >= 0 and not _cy_tiles.Has((level << 32) | n):
 			_pack_canyon_tile(n, level)
+
+# ── Shore cliffs (Dying Cliffs) ──────────────────────────────────────────
+
+## The shore cliffs' lines of a body: the plateau ends in a wall over the dust sea along them. They travel in the map,
+## as the SHORE_CLIFF part of the modifier pack (kind 15, export_canyons.py from the QGIS layer shore_cliff; whole
+## lines at level n1, which the client receives with the pack's floor before the key). A pack without that part: no
+## shore cliff, and nothing changes, the cache key included (shore_signature).
+## In the chunk cache key with the part's fingerprint (shore_signature): bump on any change of what ShoreCliffShape builds.
+## 14: the fine edge's snapping reads the cracks and the core only within 3 pitches of the edge (a vertex farther than
+## that could, at a block joint, have counted as a moved vertex's wall neighbour before).
+const SHORE_ALGO_VERSION := 14
+## The prop keys of a SHORE_CLIFF record, in the order ShoreCliffNative.AddLinesPack takes their string ids.
+const SHORE_PACK_KEYS: Array[String] = ["lip_mm", "drop_mm", "land_flat_mm", "land_blend_mm", "sea_flat_mm",
+		"sea_blend_mm", "end_taper_mm", "seed", "open_start", "open_end"]
+## The level the SHORE_CLIFF part is stored at (export/planet/shore_cliffs.py LEVEL).
+const SHORE_PACK_NSIDE := 1
+## The body's ShoreCliffNative (the terrain layer and the fine reliefs), or without the assembly its GDScript reference
+## ShoreCliffRelief (the terrain layer only, ADR 0016); null without lines.
+var _shore_native: RefCounted = null
+var _shore_sig := ""
+
+
+## Loads the body's shore lines from the modifier pack's SHORE_CLIFF part into a ShoreCliffNative. After
+## attach_remote_modifiers, before the bridges, the line profiles, the cache key and the first chunk: on the preparation's
+## thread (prepare_off_main_thread), then by PlanetTerrain.initialize, which finds the same part read. Without the C#
+## assembly, into its GDScript reference ShoreCliffRelief: the same terrain layer bit for bit (test_shore_cliff.gd), so
+## the same cache key; only the fine relief and the wall's own mesh (drawing, fine collision) are left out.
+func prepare_shores() -> void:
+	var pack = _ensure_modifier_pack()
+	var parts: Variant = pack.get_manifest().get("parts", {}) if pack != null else null
+	var part: Variant = (parts as Dictionary).get("shore_cliff") if parts is Dictionary else null
+	if not (part is Dictionary):
+		_shore_native = null
+		_shore_sig = ""
+		return
+	# Read already (about 1 s for a planet's lines, which would hold the main thread).
+	if _shore_native != null and _shore_sig == _shore_part_signature(part as Dictionary):
+		return
+	prepare_shores_from_pack(pack, part as Dictionary)
+
+
+## What the SHORE_CLIFF part [param part] of a pack's manifest adds to the chunk cache key.
+func _shore_part_signature(part: Dictionary) -> String:
+	var fp := str(part.get("fingerprint", ""))
+	if fp == "":
+		fp = JSON.stringify(part, "", true).sha1_text()
+	return "_sh%d_m%s" % [SHORE_ALGO_VERSION, fp.substr(0, 12)]
+
+
+## [method prepare_shores] from an open modifier pack [param pack] whose manifest lists the SHORE_CLIFF part
+## [param part] (its "fingerprint" goes into the key).
+func prepare_shores_from_pack(pack, part: Dictionary) -> void:
+	_shore_native = null
+	_shore_sig = ""
+	var made := _new_shore_native()
+	var native: RefCounted = made[0]
+	var key_sids := PackedInt32Array()
+	for k: String in SHORE_PACK_KEYS:
+		key_sids.append(int(pack.string_id(k)))
+	var t0 := Time.get_ticks_msec()
+	var added := 0
+	var read := 0
+	for ipix in pack.get_tile_ipix(SHORE_PACK_NSIDE):
+		var tile: PackedByteArray = pack.read_tile(SHORE_PACK_NSIDE, int(ipix))
+		var blk := ModifierPack.kind_block(tile, ModifierPack.KIND_SHORE_CLIFF)
+		if blk.x < 0:
+			continue
+		read += blk.z
+		added += int(native.AddLinesPack(tile.slice(blk.x, blk.x + blk.z), blk.y, key_sids))
+	if added <= 0:
+		return
+	_finish_shores(native, made[1] != null, "the map (%d KiB)" % (read / 1024), t0, _shore_part_signature(part))
+
+
+## The shore lines of a lines file's text (format 5, the generator's: tools/planettech/shore_cliffs), for the tests
+## and tools; the game reads them from the map ([method prepare_shores]). [param source] names it in the log.
+func prepare_shores_from(text: String, source: String) -> void:
+	_shore_native = null
+	_shore_sig = ""
+	var made := _new_shore_native()
+	var native: RefCounted = made[0]
+	# Parsed in C#: a planet's file holds a million vertices.
+	var t0 := Time.get_ticks_msec()
+	if int(native.AddLinesJson(text)) <= 0:
+		return
+	_finish_shores(native, made[1] != null, "%s (%d KiB)" % [source, text.length() / 1024], t0,
+			"_sh%d_%08x" % [SHORE_ALGO_VERSION, hash(text) & 0xFFFFFFFF])
+
+
+## [ShoreCliffNative or ShoreCliffRelief, the C# script or null], configured for this body.
+func _new_shore_native() -> Array:
+	var script := NativeScript.load_usable("res://scenes/planet/native/ShoreCliffNative.cs",
+			["Configure", "AddLinesJson", "AddLinesPack", "Finish", "Offset", "LinesNear", "NearEdge", "KeepOut",
+			"SetCracks", "Fine", "LineId", "LineSeed"])
+	var native: RefCounted
+	if script == null:
+		push_warning("[shores] %s: no C# assembly, the shore cliffs' terrain layer from its GDScript reference" % planet_name)
+		native = ShoreCliffRelief.new()
+	else:
+		native = script.new()
+	native.Configure(radius)
+	return [native, script]
+
+
+func _finish_shores(native: RefCounted, has_assembly: bool, source: String, t0: int, signature: String) -> void:
+	native.Finish()
+	print("[shores] %s: %d lines from %s ready in %d ms" % [planet_name, int(native.LineCount()), source,
+			Time.get_ticks_msec() - t0])
+	if not bool(native.HasLines()):
+		return
+	# The plateau's crack network notches the lip where it meets a line (the fine mesh goes down into the crack with the
+	# terrain), at the finest chunk grid's vertex spacing, as the terrain carves it.
+	if has_assembly and corundum_default_biome and crack_width_m > 0.0 and crack_spacing_m > 0.0 \
+			and crack_noise().native != null:
+		var finest := HEALPix.pixel_side_length(1 << maxi(max_quadtree_depth, 0), radius) / float(maxi(chunk_resolution, 1))
+		native.SetCracks(crack_noise().native, crack_spacing_m, crack_width_m, crack_depth_m, finest)
+	_shore_native = native
+	_shore_sig = signature
+
+
+func has_shores() -> bool:
+	return _shore_native != null
+
+
+## What the shore cliffs add to the chunk cache key: "" without any (every other body keeps its key byte for byte).
+func shore_signature() -> String:
+	return _shore_sig
+
+
+## Indices (in ShoreCliffNative) of the shore lines whose band comes within [param reach_m] of unit [param dir].
+func shores_near(dir: Vector3, reach_m: float) -> PackedInt32Array:
+	if _shore_native == null:
+		return PackedInt32Array()
+	return PackedInt32Array(_shore_native.LinesNear(dir, reach_m))
+
 
 # ── Dune fields (DuneRelief) ─────────────────────────────────────────────
 

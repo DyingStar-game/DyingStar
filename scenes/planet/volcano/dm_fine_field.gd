@@ -15,11 +15,15 @@ const SPLIT := 2.2
 const MASSIF_SINK_PER_PITCH := 2.0
 ## A massif's tiles split this much further out than a chain's or a volcano's.
 const MASSIF_SPLIT := 1.6
+## A shore cliff's wall, drawn by its own mesh.
+const SHORE_WALL := preload("res://scenes/planet/volcano/shore_wall_field.gd")
 ## Tiles are drawn up to this distance (m).
 const FAR_M := 96000.0
 ## Side of a collision tile (m) and its level: the finest.
 const TILE_M := 256.0
 const COLLISION_PITCH_M := 4.0
+## Pitch (m) along and down of a shore cliff wall's collision (its drawn ribbon, ShoreWallField draws it at 1 m near).
+const SHORE_WALL_COLLISION_PITCH_M := 1.0
 ## Where the relief is only a few metres high the mesh dips this deep under the terrain (m), and a tile's
 ## skirt hangs this low (m).
 const RIM_SINK_M := 8.0
@@ -60,6 +64,9 @@ class Relief:
 	var extent_m := INF
 	## Massif: what its rock is drawn from (DmFineMeshNode.massif_material): its own palette and patches.
 	var look_seed := 0
+	## A shore cliff (ShoreCliffFineNative, Dying Cliffs): drawn with a massif's rock, its ground read without the
+	## cracks (the terrain layer's plateau under its slabs).
+	var shore := false
 	## Massif: [level, ix, iy] -> whether that quadtree tile touches it (the mask is read on a grid of points).
 	var _touch := {}
 	var _touch_lock := Mutex.new()
@@ -140,6 +147,8 @@ class Relief:
 	## The ground without the relief at (x east, y north) — the same on client and server, worker-thread safe.
 	func ground(x: float, y: float) -> float:
 		var d := dir_at(x, y)
+		if shore:
+			return data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE)
 		var h := data.sample_height_for_direction(d)
 		if volcano != null:
 			h -= VolcanoRelief.offset(d, data.radius, volcano, data._mtn_finest_spacing)
@@ -191,6 +200,26 @@ static func relief_of_massif(data: PlanetData, zone: MountainRelief.Zone) -> Rel
 	return r
 
 
+## The fine relief of shore line [param index] of the body (PlanetData.shores_near), null without the C# half.
+static func relief_of_shore(data: PlanetData, index: int) -> Relief:
+	if data._shore_native == null:
+		return null
+	var fine: RefCounted = data._shore_native.Fine(index)
+	# Without the C# assembly (ShoreCliffRelief): no fine relief, the terrain draws the cliff alone.
+	if fine == null:
+		return null
+	var r := Relief.new()
+	r.key = "s_%d" % int(data._shore_native.LineId(index))
+	r.data = data
+	r.c = fine.Centre()
+	r.east = fine.East()
+	r.north = fine.North()
+	r.native = fine
+	r.shore = true
+	r.look_seed = int(data._shore_native.LineSeed(index))
+	return r
+
+
 static func relief_of_chain(data: PlanetData, ridge: MountainRelief.Ridge) -> Relief:
 	if ridge.dm == null:
 		return null
@@ -226,6 +255,21 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 	for j in gn:
 		for i in gn:
 			ground[j * gn + i] = rel.ground(x0 + (i - 1) * gp, y0 + (j - 1) * gp)
+	if rel.shore:
+		var stint := PackedFloat64Array()
+		stint.resize(3 * gn * gn)
+		for j in gn:
+			for i in gn:
+				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(x0 + (i - 1) * gp, y0 + (j - 1) * gp))
+				stint[3 * (j * gn + i)] = gc.r
+				stint[3 * (j * gn + i) + 1] = gc.g
+				stint[3 * (j * gn + i) + 2] = gc.b
+		var scells := int(round(size / pitch))
+		if with_look:
+			return rel.native.BuildDrawnTile(rel.data.radius, x0, y0, scells, pitch, ground, gn, x0 - gp, y0 - gp, gp,
+					stint, rel.origin_of(x0, y0), SKIRT_M)
+		return rel.native.BuildTile(rel.data.radius, x0, y0, scells, pitch, ground, gn, x0 - gp, y0 - gp, gp,
+				stint, rel.origin_of(x0, y0), SKIRT_M)
 	if rel.zone_key != "":
 		var mask := PackedFloat64Array()
 		var tint := PackedFloat64Array()
@@ -267,8 +311,16 @@ static func collision_shape(rel: Relief, ix: int, iy: int) -> ConcavePolygonShap
 	faces.resize(idx.size() - skirt)
 	for k in faces.size():
 		faces[k] = verts[idx[k if k < surface else k + skirt]]
+	# A shore cliff: its wall's own mesh too (ShoreCliffFineNative.BuildWallCollision), the drawn ribbon, in front of the
+	# height field's plain face.
+	if rel.shore and rel.native.has_method("BuildWallCollision"):
+		faces.append_array(rel.native.BuildWallCollision(rel.data.radius, ix * TILE_M, iy * TILE_M, TILE_M,
+				SHORE_WALL_COLLISION_PITCH_M, rel.origin_of(ix * TILE_M, iy * TILE_M)))
 	var shape := ConcavePolygonShape3D.new()
 	shape.set_faces(faces)
+	# The wall's mesh folds (ledges stepping back, overhangs): a ray or a body coming from the sea met the inland face of
+	# a fold from its back and went through.
+	shape.backface_collision = rel.shore
 	return shape
 
 
@@ -377,8 +429,18 @@ func _process(_delta: float) -> void:
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
 			var albedo := _rel.data.ground_albedo_at(dir)
-			_mat = (DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo) if _rel.zone_key == ""
-					else DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed))
+			if _rel.shore:
+				var slabs := _shore_slabs()
+				_mat = DmFineMeshNode.shore_material(_rel.east, _rel.c, _rel.north, _rel.native, _rel.data.radius,
+						slabs)
+				if bool(_rel.native.get("WallMesh")):
+					var wall_mat := DmFineMeshNode.shore_wall_material(_rel.east, _rel.c, _rel.north, _rel.data.radius,
+							float(_rel.native.Lip()), slabs)
+					add_child(SHORE_WALL.build(_rel.native, _rel.data.radius, _rel.c, wall_mat, name + "_wall"))
+			elif _rel.zone_key == "":
+				_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
+			else:
+				_mat = DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed)
 		var key: String = _queue.pop_back()
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
@@ -529,6 +591,9 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vect
 	mi.position = origin
 	# The material reads positions in the relief's own frame (dm_roche.gdshader): this tile's offset in it.
 	mi.set_instance_shader_parameter("dm_tile_origin", origin - _rel.c * _rel.data.radius)
+	if _rel.shore:
+		# The terrain's texture position (chunk_origin_mod + vertex): the rim's slabs carry on the ground's.
+		mi.set_instance_shader_parameter("dm_origin_mod", _origin_mod(origin))
 	add_child(mi)
 	t.node = mi
 	t.edges = edges
@@ -621,5 +686,36 @@ func _update_joins() -> void:
 		join.mesh = _mesh(arrays, looks)
 		join.material_override = _mat
 		join.set_instance_shader_parameter("dm_tile_origin", mi.position - _rel.c * _rel.data.radius)
+		if _rel.shore:
+			join.set_instance_shader_parameter("dm_origin_mod", _origin_mod(mi.position))
 		mi.add_child(join)
 		tile.join = join
+
+
+## A position of the body wrapped like the terrain's texture position (PlanetTerrain: chunk_origin_mod).
+static func _origin_mod(p: Vector3) -> Vector3:
+	return Vector3(fposmod(p.x, 8192.0), fposmod(p.y, 8192.0), fposmod(p.z, 8192.0))
+
+
+## The ground's slabs just inland of a shore line (Nova ground/slab_*, ground_slabs.gdshaderinc), for the fine mesh's rim
+## to carry them on: {} where that ground has none.
+func _shore_slabs() -> Dictionary:
+	var nova: NovaBody = _rel.data.nova
+	if nova == null:
+		return {}
+	var p: Vector2 = _rel.native.LandPoint()
+	var id: int = _rel.data.nova_variant_at(_rel.dir_at(p.x, p.y))
+	if id <= 0:
+		return {}
+	# The variant's own slabs (ground/slab_*), else the shore cliff's (ground/shore_slab_*, drawn toward its rock's hue).
+	var look := nova.shore_look(id)
+	var size := float(nova.resolve(id, "ground/slab_m"))
+	if size > 0.0:
+		look.prm = Vector4(size, float(nova.resolve(id, "ground/slab_joint_m")), float(nova.resolve(id, "ground/slab_vein")),
+				float(nova.resolve(id, "ground/slab_gloss")))
+		look.c0 = nova.resolve(id, "ground/tint")
+		look.c1 = nova.resolve(id, "ground/layer2_tint")
+		look.c2 = nova.resolve(id, "ground/layer3_tint")
+	elif (look.prm as Vector4).x <= 0.0:
+		return {"mod": look.mod, "tint": look.tint}
+	return look

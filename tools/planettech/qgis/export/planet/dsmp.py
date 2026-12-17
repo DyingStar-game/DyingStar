@@ -151,6 +151,9 @@ KIND_ROCKY = 11
 KIND_CANYON_ZONE = 12
 KIND_CANYON = 13
 KIND_CLIFF = 14
+#: Shore cliffs (Dying Cliffs, export/planet/shore_cliffs.py): POPULATE records, each one a WHOLE open line, at
+#: level n1 only (record layout "whole_line_v1"). The game builds every shore cliff of the body from them at once.
+KIND_SHORE_CLIFF = 15
 
 KIND_NAMES = {
     KIND_CRATER: "crater",
@@ -167,6 +170,7 @@ KIND_NAMES = {
     KIND_CANYON_ZONE: "canyon_zone",
     KIND_CANYON: "canyon",
     KIND_CLIFF: "cliff",
+    KIND_SHORE_CLIFF: "shore_cliff",
 }
 KIND_BY_NAME = {v: k for k, v in KIND_NAMES.items()}
 

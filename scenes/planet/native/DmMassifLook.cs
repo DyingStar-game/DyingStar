@@ -18,17 +18,17 @@ internal sealed class DmMassifLook : IDmHeight
     private const int Margin = 2, CoarseMargin = 5;
     private static readonly int[] DX = { 1, 1, 0, -1, -1, -1, 0, 1 }, DY = { 0, 1, 1, 1, 0, -1, -1, -1 };
 
-    private readonly DmMaskedMassif _relief;
+    private readonly IDmFacetHeight _relief;
     private readonly double _x0, _y0, _pitch;
     private readonly int _cells, _m;
-    private readonly double[] _h, _facet;
+    private readonly double[] _h, _lh, _facet;
     private readonly bool[] _read;
 
-    public DmMassifLook(DmMaskedMassif relief, double x0, double y0, int cells, double pitch)
+    public DmMassifLook(IDmFacetHeight relief, double x0, double y0, int cells, double pitch)
     {
         _relief = relief; _x0 = x0; _y0 = y0; _cells = cells; _pitch = pitch;
         _m = cells + 1 + 2 * Margin;
-        _h = new double[_m * _m]; _facet = new double[_m * _m]; _read = new bool[_m * _m];
+        _h = new double[_m * _m]; _lh = new double[_m * _m]; _facet = new double[_m * _m]; _read = new bool[_m * _m];
     }
 
     public double Reach => _relief.Reach;
@@ -36,11 +36,12 @@ internal sealed class DmMassifLook : IDmHeight
     public double Height(double x, double y, double spacing)
     {
         double h = _relief.Height(x, y, spacing, out double facet);
+        double lh = _relief is IDmLookHeight lr ? lr.LastLookHeight() : h;
         int i = (int)Math.Floor((x - _x0) / _pitch + 0.5) + Margin, j = (int)Math.Floor((y - _y0) / _pitch + 0.5) + Margin;
         if (i >= 0 && j >= 0 && i < _m && j < _m)
         {
             int k = j * _m + i;
-            _h[k] = h; _facet[k] = facet; _read[k] = true;
+            _h[k] = h; _lh[k] = lh; _facet[k] = facet; _read[k] = true;
         }
         return h;
     }
@@ -94,7 +95,7 @@ internal sealed class DmMassifLook : IDmHeight
                 double crack = 0.7 * Math.Clamp((h - near / 24.0) / (1.1 * _pitch), -1.0, 1.0)
                              + 0.3 * Math.Clamp((h - wide / 8.0) / (0.6 * cp), -1.0, 1.0);
                 int o = 4 * (j * n + i);
-                look[o] = (float)h;
+                look[o] = (float)_lh[k];
                 look[o + 1] = (float)crack;
                 look[o + 2] = (float)_facet[k];
                 look[o + 3] = (float)(sky / 8.0);

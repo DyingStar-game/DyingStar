@@ -205,6 +205,14 @@ public partial class TileFrameNative : RefCounted
 
     private DuneFieldNative _dunes;
 
+    /// <summary>The body's shore cliffs (ShoreCliffNative, shared read-only by every frame), null without any.</summary>
+    public void SetShores(GodotObject shores)
+    {
+        _shores = shores as ShoreCliffNative;
+    }
+
+    private ShoreCliffNative _shores;
+
     /// <summary>The pack's canyon lines (CanyonTilesNative, one registry per body), null without any.</summary>
     public void SetCanyonTiles(GodotObject tiles)
     {
@@ -281,6 +289,10 @@ public partial class TileFrameNative : RefCounted
                 return dune;
             h = h + dune;
         }
+        // The shore cliffs (ShoreCliffNative): the plateau flattened to their lip, the sea side lowered to their foot,
+        // before the canyons cut it — PlanetData.sample_height_for_direction's order.
+        if (_shores != null)
+            h = h + _shores.OffsetD(dir.X, dir.Y, dir.Z, h);
         // The pack's canyon lines, relative to the ground so far, answered by the tile this sample reads (NaN: that
         // tile is not registered yet, the GDScript registers it and answers).
         if (_canyonTiles != null)

@@ -663,6 +663,8 @@ var _volcano_grounds: Dictionary = {}
 ## Client: the fine mesh fields of the Dying Mountain chains (_acquire_dm_chains),
 ## chain key -> {"node": DmFineField, "chunks": {chunk key: true}}.
 var _dm_chain_nodes: Dictionary = {}
+## Client: the shore cliffs' slabs band round the viewer (shore_slab_band.gd), made with the first shore field.
+var _shore_band: Node3D = null
 ## Server: the fine collision tiles of the Dying Mountain volcanoes and chains (_dm_collision_acquire),
 ## tile key -> {"body": StaticBody3D or null, "chunks": {chunk key: true}, "dead": bool}, and chunk key -> its tile keys.
 var _dm_collision_tiles: Dictionary = {}
@@ -790,6 +792,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 	# The dune fields (DuneRelief) of the biomes that ask for them: after the baked POIs (the dunes keep off them),
 	# before the key. No such biome on the body: nothing changes.
 	data.prepare_dunes()
+	# The shore cliffs (Dying Cliffs): before the key. No line on the body: nothing changes.
+	data.prepare_shores()
+	if data.has_shores():
+		print("[shores] %s: shore cliffs are computed in the relief (%s)" % [data.planet_name, data.shore_signature()])
 	if data.has_dunes():
 		print("[dunes] %s: dune fields are computed in the relief (%s)" % [data.planet_name, data.dune_signature()])
 	_pl = _pl_mark("pois", _pl)
@@ -897,6 +903,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		_mt += data.dune_signature()
 		# The Dying Mountain massifs (their terrain layer adds nothing): "" on a body without any.
 		_mt += data.dm_massif_signature()
+		# The shore cliffs (the lines file's hash and ShoreCliffShape's version): "" on a body without any.
+		_mt += data.shore_signature()
 		# The pack's canyon lines: their part's fingerprint and CanyonLines.ALGO_VERSION, "" without any.
 		_mt += data.pack_canyon_signature()
 		# Rocky terrain: same rule, its algorithm keyed only where it is.
@@ -2238,13 +2246,22 @@ static func _parse_nside_from_key(key: String) -> int:
 ## the chunks that touch it and freed with the last of them. Their terrain lies sunk under them
 ## (DmVolcanRelief.sink) or flat (a chain): these tiles ARE the ground there.
 func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
-	if not planet_data.mountains_active():
+	if not planet_data.mountains_active() and not planet_data.has_shores():
 		return
-	var dir := HEALPix.pix2vec_nest(nside, ipix)
-	# The export tile under the chunk's centre lists every volcano and ridge whose reach touches it.
-	var etile := HEALPix.vec2pix_nest(planet_data.export_nside, dir)
 	var field: GDScript = load(_DM_FIELD)
 	var reliefs: Array = []
+	var dir := HEALPix.pix2vec_nest(nside, ipix)
+	# The shore cliffs (Dying Cliffs): their fine tiles are the ground along the wall too.
+	if planet_data.has_shores():
+		var sh_half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
+		for i in planet_data.shores_near(dir, sh_half):
+			var srel: RefCounted = field.relief_of_shore(planet_data, i)
+			if srel != null:
+				reliefs.append(_dm_massif_relief(srel))
+	if not planet_data.mountains_active() and reliefs.is_empty():
+		return
+	# The export tile under the chunk's centre lists every volcano and ridge whose reach touches it.
+	var etile := HEALPix.vec2pix_nest(planet_data.export_nside, dir)
 	for vv in planet_data.get_chunk_volcanoes(planet_data.export_nside, etile):
 		var vrel: RefCounted = field.relief_of_volcano(planet_data, vv)
 		if vrel != null:
@@ -8589,6 +8606,7 @@ func _reap_volcano_grounds(all := false) -> void:
 
 ## By path: DmFineField is loaded where a Dying Mountain relief is first met, not with the terrain.
 const _DM_FIELD := "res://scenes/planet/volcano/dm_fine_field.gd"
+const _SHORE_BAND := "res://scenes/planet/volcano/shore_slab_band.gd"
 
 
 ## The fine mesh field of a Dying Mountain volcano (DmFineField), null for a cone.
@@ -8605,7 +8623,10 @@ func _dm_field_of_volcano(vol: VolcanoRelief.Volcano) -> Node3D:
 ## Client: the fine mesh fields of the Dying Mountain chains (ridge records with relief = dying_mountain) whose
 ## reach touches chunk [param info] — one field a chain, shared by the chunks that touch it.
 func _acquire_dm_chains(info: Dictionary) -> void:
-	if is_server or int(info.get("lod", 99)) > VOLCANO_FEATURE_MAX_LOD or not planet_data.mountains_active():
+	if is_server or int(info.get("lod", 99)) > VOLCANO_FEATURE_MAX_LOD:
+		return
+	_acquire_shore_fields(info)
+	if not planet_data.mountains_active():
 		return
 	# The chunk's export tile, as prepare_mountain_frame reads it: sampling only the centre child misses distant crests.
 	var level := int(info.get("nside", 1))
@@ -8643,6 +8664,37 @@ func _acquire_dm_chains(info: Dictionary) -> void:
 			_dm_chain_nodes[zone.dm_key] = mentry
 		(mentry["chunks"] as Dictionary)[info.key] = true
 		keys.append(zone.dm_key)
+	if not keys.is_empty():
+		info["dm_chain_keys"] = (info.get("dm_chain_keys", []) as Array) + keys
+
+
+## Client: the fine mesh fields of the shore cliffs (Dying Cliffs) whose band comes near chunk [param info] — one
+## field a line, shared with the Dying Mountain ones' bookkeeping (_dm_chain_nodes, info.dm_chain_keys).
+func _acquire_shore_fields(info: Dictionary) -> void:
+	# Without the C# assembly (ShoreCliffRelief, the terrain layer alone) there is no fine relief nor band map.
+	if not planet_data.has_shores() or not planet_data._shore_native.has_method("BandMap"):
+		return
+	if _shore_band == null and planet_data.nova != null and planet_data.nova.material != null:
+		_shore_band = (load(_SHORE_BAND) as GDScript).new()
+		_shore_band.name = "ShoreSlabBand"
+		_shore_band.setup(planet_data, planet_data.nova.material)
+		_chunks_node.add_child(_shore_band)
+	var dir := HEALPix.pix2vec_nest(int(info.get("nside", 1)), int(info.get("ipix", 0)))
+	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(int(info.get("nside", 1)))
+	var keys: Array = info.get("dm_chain_keys", [])
+	for i in planet_data.shores_near(dir, half):
+		var field: GDScript = load(_DM_FIELD)
+		var rel: RefCounted = field.relief_of_shore(planet_data, i)
+		if rel == null:
+			continue
+		var entry: Dictionary = _dm_chain_nodes.get(rel.key, {})
+		if entry.is_empty():
+			var node: Node3D = field.build_chain(rel, HEALPix.vec2lonlat(rel.c))
+			_chunks_node.add_child(node)
+			entry = {"node": node, "chunks": {}}
+			_dm_chain_nodes[rel.key] = entry
+		(entry["chunks"] as Dictionary)[info.key] = true
+		keys.append(rel.key)
 	if not keys.is_empty():
 		info["dm_chain_keys"] = keys
 

@@ -1910,6 +1910,13 @@ static func generate_mesh_healpix(
 		# The whole pass in ONE call to the frame's C# half (TileFrameNative.Normals): the same values as
 		# the loop below, which then only does the vertices it could not answer. Not under the profiling
 		# rig, which counts in the GDScript path.
+		# The shore cliffs' lip (Dying Cliffs) bends the plateau's edge down like a crack's rim: the vertices near it keep
+		# the narrow probes too (the crack's rule, which reads _crack_edge).
+		if data.has_shores() and data.corundum_default_biome:
+			var _sh_reach := 3.0 * data.normal_probe_m
+			for _si in mini(_vdirs.size(), _crack_edge.size()):
+				if _crack_edge[_si] >= _wide_from_m and data._shore_native.NearEdge(_vdirs[_si], _sh_reach):
+					_crack_edge[_si] = 0.5 * _wide_from_m
 		var _n_served := PackedByteArray()
 		if use_native_normals and not _pf and _frame != null and _frame.native_ok:
 			if has_relief_overlap:

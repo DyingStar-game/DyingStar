@@ -31,6 +31,7 @@ from export.planet import mountains as mountains_mod              # noqa: E402
 from export.planet import volcanoes as volcanoes_mod              # noqa: E402
 from export.planet import regions as regions_mod                  # noqa: E402
 from export.planet.dsmp_strings import StringTable                # noqa: E402
+from export.planet import shore_cliffs as shore_mod               # noqa: E402
 import link_modifiers                                             # noqa: E402
 
 RADIUS = 6356000.0
@@ -1755,6 +1756,84 @@ class TestCanyonLineParts(unittest.TestCase):
                                            vertices=self.lines[0]["points"], min_vertices=2))
         whole = sum(whole_rec * len(tiles) for _n, tiles in levels)
         self.assertLess(clipped, 0.25 * whole, "clipped %d B vs whole-line %d B" % (clipped, whole))
+
+
+
+#: The shore cliff lines of the canonical SHORE_CLIFF block: test/unit/test_shore_cliff.gd encodes the same lines with
+#: its own writer and asserts the same SHA-256 (SHORE_BLOCK_SHA256), then reads it back in C# and GDScript.
+SHORE_LINES = [
+    {"id": 7, "points": [(10.0, 20.0), (10.001, 20.0005), (10.002, 20.0)],
+     "props": {"lip_m": 3393.7, "drop_m": 193.7, "land_flat_m": 600.0, "land_blend_m": 3191.0, "sea_flat_m": 1150.0,
+               "sea_blend_m": 600.0, "end_taper_m": 900.0, "seed": 529753, "open_start": 0, "open_end": 1}},
+    {"id": 12, "points": [(-22.6361551, 29.92442765), (-22.6362, 29.9245)],
+     "props": {"lip_m": 3450.0, "seed": 1216}},
+]
+SHORE_BLOCK_SHA256 = "15bdb0e1f9b04728bafc24c72b558d2f12d910ddac61b47ea53eb0b1dfb22ed3"
+
+
+class TestShoreCliffPart(unittest.TestCase):
+    """Dying Cliffs' lines (kind 15): whole lines at n1, exact metres, linked like any part."""
+
+    def _build(self, lines=SHORE_LINES):
+        table = StringTable()
+        levels, man = shore_mod.build_part(lines, RADIUS, table, verbose=False)
+        return levels, man, table
+
+    def test_canonical_block(self):
+        levels, _man, table = self._build()
+        self.assertEqual(table.as_list()[:11], ["shore_cliff"] + list(shore_mod.PROP_KEYS))
+        blocks = b"".join(dsmp.split_part_tile(payload)[1] for _n, tiles in levels for _i, payload in tiles)
+        self.assertEqual(hashlib.sha256(blocks).hexdigest(), SHORE_BLOCK_SHA256)
+
+    def test_one_whole_record_per_line_at_n1(self):
+        levels, man, table = self._build()
+        self.assertEqual([n for n, _t in levels], [1])
+        self.assertEqual((man["min_nside"], man["max_nside"], man["levels"]), (1, 1, [1]))
+        self.assertEqual(man["line_records"], "whole_line_v1")
+        back = shore_mod.decode_part_lines({"levels": levels}, table.as_list())
+        self.assertEqual(sorted(l["id"] for l in back), [7, 12])
+        for ln in SHORE_LINES:
+            got = next(l for l in back if l["id"] == ln["id"])
+            self.assertEqual(len(got["points"]), len(ln["points"]))
+            for (x, y), (gx, gy) in zip(ln["points"], got["points"]):
+                self.assertAlmostEqual(x, gx, delta=0.51e-7)
+                self.assertAlmostEqual(y, gy, delta=0.51e-7)
+            tile = [i for _n, tiles in levels for i, payload in tiles
+                    if any(r["id"] == ln["id"] for r in shore_mod.decode_part_lines({"levels": [(1, [(i, payload)])]},
+                                                                                    table.as_list()))]
+            self.assertEqual(tile, [mg.pix_of(1, ln["points"][0][0], ln["points"][0][1])])
+        a = next(l for l in back if l["id"] == 7)["props"]
+        self.assertEqual(a["lip_m"], 3393.7, "millimetres come back exactly (an f32 would not)")
+        self.assertEqual(a["drop_m"], 193.7)
+        self.assertEqual((a["seed"], a["open_start"], a["open_end"]), (529753, False, True))
+        b = next(l for l in back if l["id"] == 12)["props"]
+        self.assertEqual((b["lip_m"], b["drop_m"], b["end_taper_m"], b["seed"]), (3450.0, 200.0, 300.0, 1216),
+                         "a NULL field takes the game's default")
+
+    def test_refuses_a_repeated_id_or_a_point(self):
+        with self.assertRaises(dsmp.DsmpError):
+            self._build(SHORE_LINES + [dict(SHORE_LINES[0])])
+        with self.assertRaises(dsmp.DsmpError):
+            self._build([{"id": 1, "points": [(0.0, 0.0)], "props": {}}])
+
+    def test_linked_with_its_fingerprint(self):
+        tmp = tempfile.mkdtemp()
+        try:
+            parts = os.path.join(tmp, "tarsis_3_chunks", "parts")
+            os.makedirs(parts)
+            table = StringTable()
+            levels, man = shore_mod.build_part(SHORE_LINES, RADIUS, table, verbose=False)
+            dsmp.write_part(link_modifiers.part_path("tarsis_3", "shore_cliff", tmp), dsmp.KIND_SHORE_CLIFF, levels,
+                            man)
+            table.save(parts)
+            path = link_modifiers.link("tarsis_3", tmp, verbose=False, publish=False)
+            pack = dsmp.read_container(path)
+            info = pack["manifest"]["parts"]["shore_cliff"]
+            self.assertEqual(info["file"], "shore_cliffs.dsmpart")
+            self.assertEqual(info["fingerprint"], man["fingerprint"])
+            self.assertEqual(pack["manifest"]["kind_max_nside"]["shore_cliff"], 1)
+        finally:
+            shutil.rmtree(tmp)
 
 
 if __name__ == "__main__":
