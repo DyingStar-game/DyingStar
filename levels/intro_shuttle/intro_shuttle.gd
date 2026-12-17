@@ -198,7 +198,6 @@ var _village_local: Vector3 = Vector3.ZERO
 var _t: float = 0.0
 var _running: bool = false
 var _ending: bool = false
-var _pending_task: int = -1
 ## The wait for the first picture's pipelines (_pipelines_compiled), null when none.
 var _pipelines: PipelineMarker = null
 var _fade: ColorRect = null
@@ -228,9 +227,6 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if _probe != null:
 		_probe.wait()
-	if _pending_task != -1:
-		PerfTasks.wait(_pending_task, "intro_shuttle")
-		_pending_task = -1
 	if _pipelines != null:
 		_pipelines.release()
 	MusicDirector.set_override(null)
@@ -774,29 +770,33 @@ func _save_shot(folder: String, shot_name: String) -> void:
 	image.save_png(folder.path_join(shot_name + ".png"))
 
 
-func _load_world() -> PackedScene:
-	if ResourceLoader.load_threaded_request(WORLD_SCENE, "", false) != OK:
-		push_error("[IntroShuttle] cannot load %s" % WORLD_SCENE)
+## The scene at [param path], loaded beside the main thread. Null when left meanwhile, or when it does not load.
+func _load_scene(path: String) -> PackedScene:
+	if ResourceLoader.load_threaded_request(path, "", false) != OK:
+		push_error("[IntroShuttle] cannot load %s" % path)
 		return null
-	while ResourceLoader.load_threaded_get_status(WORLD_SCENE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+	while ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 		await get_tree().process_frame
 		if not is_inside_tree():
 			return null
-	var scene := ResourceLoader.load_threaded_get(WORLD_SCENE) as PackedScene
+	var scene := ResourceLoader.load_threaded_get(path) as PackedScene
 	if scene == null:
-		push_error("[IntroShuttle] %s did not load" % WORLD_SCENE)
+		push_error("[IntroShuttle] %s did not load" % path)
+	return scene
+
+
+func _load_world() -> PackedScene:
+	var scene: PackedScene = await _load_scene(WORLD_SCENE)
+	if scene == null:
 		return null
-	# The planet's slowest data on a worker, as the menu stage does: on the main thread it froze the window.
+	# The planet's data on a thread, as the menu stage does (or what is left of it, the menu having started it).
 	var data: PlanetData = MenuStageScript.planet_data_of(scene)
 	if data != null:
-		_pending_task = PerfTasks.add_task("intro_shuttle:planet_data", data.prepare_off_main_thread, true,
-				"IntroShuttle planet data")
-		while not WorkerThreadPool.is_task_completed(_pending_task):
+		data.start_preparing()
+		while data.is_preparing():
 			await get_tree().process_frame
 			if not is_inside_tree():
 				return null
-		PerfTasks.wait(_pending_task, "intro_shuttle")
-		_pending_task = -1
 	return scene
 
 

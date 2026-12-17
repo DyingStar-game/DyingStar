@@ -738,6 +738,8 @@ var _server_chunk_queue: Array[Dictionary] = []
 func initialize(data: PlanetData, server_mode: bool) -> void:
 	# pl:* (debug_perf): a body's terrain made, step by step (_pl_mark) -- 3.3 s in one frame for tarsis_3.
 	var _pl := _perf_begin()
+	data.join_preparation()  # what follows reads what it made (PlanetData.start_preparing)
+	_pl = _pl_mark("preparation", _pl)
 	planet_data = data
 	is_server = server_mode
 	if data.cave_catalog != null:
@@ -752,7 +754,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# anything samples a height or opens the modifiers (the cache key below reads their
 		# fingerprints). Null without a reachable service: the planet then runs on the global map.
 		_pl = _pl_mark("start_manifest", _pl)
-		data.remote_source = RemoteTileSource.for_planet(data.planet_name)
+		var prepared := data.take_prepared_source()
+		data.remote_source = prepared if prepared != null else RemoteTileSource.for_planet(data.planet_name)
 		_pl = _pl_mark("start_tile_source", _pl)
 		_warn_version_mismatch(data)
 		data.attach_remote_modifiers()
