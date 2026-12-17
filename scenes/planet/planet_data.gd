@@ -1981,6 +1981,37 @@ func prepare_off_main_thread() -> void:
 		return
 	warm_bridge_plans()
 	warm_grade_profiles()
+	if not _preparing_stop[0]:
+		warm_road_materials()
+
+
+## One of each material a chunk may wear on this body's roads and lava flows, with its options set: what keeps their
+## shaders compiled.
+var _road_overlays_kept: Array[Material] = []
+
+
+## Load the roads' and the lava's materials, and have their shaders compiled, before any chunk wears them. Left to the
+## chunks' tasks, the first three roads met, at the end of the intro, held the three workers of a 4-CPU machine: each
+## waited for a shader none was left to compile, and the game froze for good (2026-12-17).
+func warm_road_materials() -> void:
+	var paths: PackedStringArray = [RoadTerrain.ASPHALT_MATERIAL_PATH, RoadTerrain.FALLBACK_MATERIAL_PATH,
+			RoadTerrain.CORUNDUM_HIGHWAY_MATERIAL_PATH, RoadTerrain.CORUNDUM_HIGHWAY_SIDE_MATERIAL_PATH]
+	var pack = _ensure_modifier_pack()
+	for biome: Variant in (pack.get_manifest().get("strings", []) if pack != null else []):
+		var path: String = RoadTerrain.ADAPTIVE_MATERIAL_MAP.get(str(biome), "")
+		if path != "" and not paths.has(path):
+			paths.append(path)
+	if has_lava():
+		for path: String in LavaSettings.MATERIAL_BY_STATE.values():
+			paths.append(path)
+	for path in paths:
+		var mat := PerfTasks.load_waitable(path) as Material if ResourceLoader.exists(path) else null
+		if mat == null:
+			continue  # the chunk that asks for it says so
+		_road_material_mutex.lock()
+		_road_material_cache[path] = mat
+		_road_material_mutex.unlock()
+		_road_overlays_kept.append(PlanetChunk.road_overlay(mat, path))
 
 
 ## Decode the pack's coarsest tiles on the workers, all at once. They carry the WHOLE roads, lava flows and massifs,
@@ -3386,6 +3417,7 @@ func mountains_active() -> bool:
 ## MAIN THREAD, before the first chunk task (PlanetTerrain.initialize does it
 ## before the bridge spans, whose profiles must already see the relief).
 func warm_mountains() -> void:
+	NativeScript.warm()
 	_mtn_finest_spacing = terrain_vertex_spacing_m()
 	crack_noise()  # built here, on the main thread, before any chunk worker asks
 	# The same for every lazy static a mesh task reaches. Each marks itself tried, then

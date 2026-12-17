@@ -190,6 +190,45 @@ func test_the_preparation_follows_the_terrain() -> void:
 	assert_gt(tiles, prepares.find("prepare_pack_canyons()"), "which says what is decoded")
 
 
+## Without it the first chunks with a road each wait for its shader, and no worker is left to compile it.
+func test_the_roads_materials_are_there_before_a_chunk_wears_them() -> void:
+	var data := PlanetData.new()
+	data.warm_road_materials()
+	for path: String in [RoadTerrain.ASPHALT_MATERIAL_PATH, RoadTerrain.CORUNDUM_HIGHWAY_MATERIAL_PATH]:
+		assert_not_null(data._road_material_cache.get(path), path)
+	assert_eq(data._road_overlays_kept.size(), data._road_material_cache.size(), "one worn copy of each, kept")
+	for mat in data._road_overlays_kept:
+		if mat is BaseMaterial3D:
+			assert_eq((mat as BaseMaterial3D).cull_mode, BaseMaterial3D.CULL_DISABLED, "with the options a chunk sets")
+	assert_string_contains(_body_of("res://scenes/planet/planet_data.gd", "prepare_off_main_thread"),
+			"warm_road_materials()")
+	assert_string_contains(FileAccess.get_file_as_string("res://scenes/planet/planet_chunk.gd"),
+			"rd_mat = road_overlay(rd_mat, mat_path)")
+
+
+## A C# script loaded by a chunk's task is the same freeze: each one named under scenes/planet is loaded ahead.
+func test_the_chunks_scripts_are_loaded_before_a_chunk_asks() -> void:
+	var named := RegEx.create_from_string("\"(res://[\\w/]+\\.cs)\"")
+	for file in _scripts_under("res://scenes/planet"):
+		for hit in named.search_all(FileAccess.get_file_as_string(file)):
+			assert_true(NativeScript.CHUNK_SCRIPTS.has(hit.get_string(1)), "%s, named in %s" % [hit.get_string(1), file])
+	for path in NativeScript.CHUNK_SCRIPTS:
+		assert_true(ResourceLoader.exists(path), path)
+	NativeScript.warm()
+	assert_eq(NativeScript._kept.size(), NativeScript.CHUNK_SCRIPTS.size())
+	assert_string_contains(_body_of(DATA, "warm_mountains"), "NativeScript.warm()")
+
+
+func _scripts_under(dir: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	for sub in DirAccess.get_directories_at(dir):
+		out.append_array(_scripts_under(dir.path_join(sub)))
+	for file in DirAccess.get_files_at(dir):
+		if file.ends_with(".gd"):
+			out.append(dir.path_join(file))
+	return out
+
+
 # ---------------------------------------------------------------- the village
 
 func test_the_village_is_whole_before_it_is_shown() -> void:
