@@ -208,13 +208,30 @@ jobs:
           # removed key fails the build instead of silently shipping the tool.
           TOOLS="spawn_wheel zapette god_mode build_chunk_skirts"
           # The level designers' sandbox (level_design) and a creator's tools (creator_tools) stay in a preprod
-          # client, off in a release.
-          if [ "${{ github.ref_type }}" = "tag" ]; then TOOLS="$TOOLS level_design creator_tools"; fi
+          # client, off in a release, like the debug keys (sky clock, lights, the "Locate on the chart" probe).
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TOOLS="$TOOLS level_design creator_tools"
+            TOOLS="$TOOLS debug_time debug_toggle_moon_lights debug_isolate_light debug_light_probe debug_light_watch debug_locate_probe"
+          fi
           for tool in $TOOLS; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
               || { echo "::error::dev tool '${tool}' not switched off in globals.gd"; exit 1; }
           done
+
+      # The players' release only: export_presets.cfg keeps what preprod needs, the Windows diagnostic
+      # client (debug export, never built on a tag) included. dotnet/include_debug_symbols applies to
+      # debug and release exports alike, so it cannot be set in the preset for the release alone.
+      # - debug/export_console_wrapper 2 (debug and release) -> 1 (debug only): no DyingStar.console.exe
+      #   or DyingStar.sh next to the binary the launcher runs;
+      # - dotnet/include_debug_symbols -> false: no .pdb in the zip.
+      - name: Release export options
+        if: github.ref_type == 'tag'
+        run: |
+          sed -i -E 's/^debug\/export_console_wrapper=2$/debug\/export_console_wrapper=1/; s/^dotnet\/include_debug_symbols=true$/dotnet\/include_debug_symbols=false/' export_presets.cfg
+          if grep -nE '^(debug/export_console_wrapper=2|dotnet/include_debug_symbols=true)$' export_presets.cfg; then
+            echo "::error::export_presets.cfg: release export options not set"; exit 1
+          fi
 
       # The network extension (addons/ds_net, HorizonLink) is committed, built by ds-net.yml from
       # horizonserver at the pinned commit; both libraries are there, the Windows export needing the

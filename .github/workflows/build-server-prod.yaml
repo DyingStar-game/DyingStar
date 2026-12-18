@@ -99,11 +99,30 @@ jobs:
           # removed key fails the build instead of silently shipping the tool.
           # level_design (the level designers' sandbox) and creator_tools (a creator's flight and spawn wheel)
           # are preprod only: a release turns them off too.
-          for tool in spawn_wheel zapette god_mode build_chunk_skirts level_design creator_tools; do
+          # The debug keys (sky clock, lights, the "Locate on the chart" probe) stay in preprod builds only.
+          # (one line: test/unit/test_dev_tool_gate.gd reads this loop)
+          for tool in spawn_wheel zapette god_mode build_chunk_skirts level_design creator_tools debug_time debug_toggle_moon_lights debug_isolate_light debug_light_probe debug_light_watch debug_locate_probe; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
             grep -qE "^[[:space:]]+\"$tool\": false," scenes/globals/globals.gd \
               || { echo "::error::dev tool '${tool}' not switched off in globals.gd"; exit 1; }
           done
+
+      # The tile channel (StreamChannel: [stream] channel of server.ini). The prod client reads "prod"
+      # (build-client.yaml, tag): the server must read the same manifest. Preprod does the same with "preprod".
+      - name: Configure server.ini for prod
+        run: |
+          sed -i -E 's|^([[:space:]]*channel[[:space:]]*=[[:space:]]*)"dev"|\1"prod"|' server.ini
+          grep -qE '^[[:space:]]*channel[[:space:]]*=[[:space:]]*"prod"' server.ini \
+            || { echo "::error::server.ini: [stream] channel not set to prod"; exit 1; }
+
+      # No dyingstar_server.sh console wrapper in the image (2 = debug and release, 1 = debug only).
+      # The server keeps its .NET symbols (dotnet/include_debug_symbols) for the crash traces.
+      - name: Release export options
+        run: |
+          sed -i -E 's/^debug\/export_console_wrapper=2$/debug\/export_console_wrapper=1/' export_presets.cfg
+          if grep -nE '^debug/export_console_wrapper=2$' export_presets.cfg; then
+            echo "::error::export_presets.cfg: console wrapper not set to debug only"; exit 1
+          fi
 
       # On the runner, from the caches above: the image only packs the result (see the script).
       - name: Export the server
