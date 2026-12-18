@@ -210,7 +210,8 @@ jobs:
           # The level designers' sandbox (level_design) and a creator's tools (creator_tools) stay in a preprod
           # client, off in a release, like the debug keys (sky clock, lights, the "Locate on the chart" probe).
           if [ "${{ github.ref_type }}" = "tag" ]; then
-            TOOLS="$TOOLS level_design creator_tools debug_time debug_toggle_moon_lights debug_isolate_light debug_light_probe debug_light_watch debug_locate_probe"
+            TOOLS="$TOOLS level_design creator_tools"
+            TOOLS="$TOOLS debug_time debug_toggle_moon_lights debug_isolate_light debug_light_probe debug_light_watch debug_locate_probe"
           fi
           for tool in $TOOLS; do
             sed -i -E "s/^([[:space:]]+\"$tool\": )true,/\1false,/" scenes/globals/globals.gd
