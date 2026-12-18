@@ -3,7 +3,7 @@ extends RefCounted
 
 ## What an ItemDispenser offers: every item .tres of one folder, in file-name order — vehicle parts
 ## (VehicleComponentSpec), rations, tools (DispenserItem). An item is anything with a display_name, an
-## icon and a scene_path, plus an optional count. A new item is a new .tres in the folder, with no
+## icon and a scene_path, plus an optional count; one switched off (enabled) is left out. A new item is a new .tres in the folder, with no
 ## list to edit. Read through ResourceLoader.list_directory, which also sees an exported build's
 ## remapped files (a DirAccess listing there only finds the .remap stubs).
 
@@ -21,7 +21,7 @@ static func all(dir: String) -> Array[Resource]:
 			if not file.ends_with(".tres"):
 				continue
 			var item: Resource = load(dir.path_join(file))
-			if item != null and "scene_path" in item and str(item.scene_path) != "":
+			if item != null and "scene_path" in item and str(item.scene_path) != "" and is_enabled(item):
 				found.append(item)
 		_by_dir[dir] = found
 	return _by_dir[dir]
@@ -34,6 +34,11 @@ static func find(dir: String, path: String) -> Resource:
 		if item.resource_path == path:
 			return item
 	return null
+
+
+## Whether [param item] is offered: a DispenserItem switched off (enabled = false) is not.
+static func is_enabled(item: Resource) -> bool:
+	return bool(item.get("enabled")) if "enabled" in item else true
 
 
 ## How many [param item] hands out per delivery (1 unless it says otherwise).

@@ -6,6 +6,9 @@ extends Resource
 ## already carries the same three fields): a ration, a tool. A new item is a .tres in a catalogue
 ## folder (DispenserCatalog), nothing else.
 
+## Offered by its machine: off, the item stays in its folder but is neither listed on the screen nor
+## served to a client that asks for it (an item put aside for now, such as the test ship).
+@export var enabled: bool = true
 ## Its name on the screen: a translation key (%%ITEM_FOOD_NUTRIGRIS).
 @export var display_name: String = ""
 ## Its pictogram on the screen (white on transparent, tinted by the machine).
