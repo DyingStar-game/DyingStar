@@ -115,6 +115,15 @@ jobs:
           grep -qE '^[[:space:]]*channel[[:space:]]*=[[:space:]]*"prod"' server.ini \
             || { echo "::error::server.ini: [stream] channel not set to prod"; exit 1; }
 
+      # No dyingstar_server.sh console wrapper in the image (2 = debug and release, 1 = debug only).
+      # The server keeps its .NET symbols (dotnet/include_debug_symbols) for the crash traces.
+      - name: Release export options
+        run: |
+          sed -i -E 's/^debug\/export_console_wrapper=2$/debug\/export_console_wrapper=1/' export_presets.cfg
+          if grep -nE '^debug/export_console_wrapper=2$' export_presets.cfg; then
+            echo "::error::export_presets.cfg: console wrapper not set to debug only"; exit 1
+          fi
+
       # On the runner, from the caches above: the image only packs the result (see the script).
       - name: Export the server
         env:
