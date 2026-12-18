@@ -5,6 +5,7 @@
 
 [resource]
 script = ExtResource("1_item")
+enabled = false
 display_name = "%%ITEM_VEHICLE_SHIP"
 icon = ExtResource("2_icon")
 scene_path = "res://scenes/_universe/vehicles/spaceship/spaceship.tscn"

@@ -44,7 +44,7 @@ const BUILDINGS := [
 	"industrial/metallurgy/pelletizing_plant.tscn", "industrial/metallurgy/factory_office.tscn",
 	"industrial/metallurgy/loading_bay_iron.tscn", "industrial/metallurgy/loading_bay_copper.tscn",
 	"industrial/metallurgy/loading_bay_rare_earths.tscn", "industrial/refinery/refinery.tscn",
-	"urban/streets/parking_lot.tscn", "buildings/teleporter/teleporter.tscn",
+	"urban/streets/parking_lot.tscn",
 ]
 ## The farthest an item stands from the crossroads (m): the sketch is about 1.1 km by 1.4 km.
 const MAX_REACH_M := 950.0
@@ -73,7 +73,7 @@ func test_it_has_no_homes() -> void:
 func test_its_gameplay_buildings_are_there() -> void:
 	assert_gte(_count(GARAGE), 2)
 	assert_gte(_count(CARGO), 2)
-	assert_gte(_count(TELEPORTER), 2)
+	assert_eq(_count(TELEPORTER), 0, "the teleporters are out of the game for now")
 	assert_gte(_count(LAMPPOST), 20, "the roads are lit")
 
 

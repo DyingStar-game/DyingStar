@@ -13,8 +13,30 @@ const CENTRE := Vector3(0.48, 0.6, 0.64)
 const CLEAR_M: float = 1.0
 
 
+## The village, kept loaded for the whole script: see before_all.
+var _village: PackedScene
+
+
+## The village's first instantiation, out of every test: a floor material of it warns as its shader is
+## built (height map on a triplanar material), which GUT would count against the first test to stand it
+## up. The tests that used to (those of the cabin) wait for the teleporters to come back.
+func before_all() -> void:
+	_village = load(VILLAGE)
+	_village.instantiate().free()
+	await get_tree().process_frame
+
+
 func _zone(layout: String = VILLAGE, basis: Basis = Basis.IDENTITY) -> Dictionary:
 	return {"local_pos": CENTRE.normalized() * RADIUS_M, "basis": basis, "layout": layout}
+
+
+## Whether [param layout] has a cabin, the test left pending when it has none: the teleporters are out of
+## the game for now (taken out of the layouts for the release), and these tests come back with them.
+func _has_cabin(layout: String) -> bool:
+	if VillageArrival.cabin_of(layout) is Transform3D:
+		return true
+	pending("%s has no teleporter cabin for now" % layout.get_file())
+	return false
 
 
 # ---------------------------------------------------------------------------
@@ -22,8 +44,9 @@ func _zone(layout: String = VILLAGE, basis: Basis = Basis.IDENTITY) -> Dictionar
 # ---------------------------------------------------------------------------
 
 func test_the_cabin_is_read_from_the_layout_without_instantiating_it() -> void:
+	if not _has_cabin(VILLAGE):
+		return
 	var cabin: Variant = VillageArrival.cabin_of(VILLAGE)
-	assert_true(cabin is Transform3D, "the mining village has a cabin")
 	var layout: Node3D = load(VILLAGE).instantiate()
 	var node := layout.get_node("Teleporter") as Node3D
 	assert_true((cabin as Transform3D).is_equal_approx(node.transform), "and it is where the scene puts it")
@@ -88,10 +111,14 @@ func _standing_on(path: String) -> PackedStringArray:
 ## THE regression: nothing stands where the traveller lands. A building's ground is its TerrainPad, so
 ## a landing on no pad is a landing in no building -- the depot's pad is the one it used to fall on.
 func test_the_landing_in_a_mining_village_is_on_free_ground() -> void:
+	if not _has_cabin(VILLAGE):
+		return
 	assert_eq(_standing_on(VILLAGE), PackedStringArray(), "nothing stands before the cabin's door")
 
 
 func test_the_landing_in_a_factory_city_is_on_free_ground() -> void:
+	if not _has_cabin(FACTORY):
+		return
 	assert_eq(_standing_on(FACTORY), PackedStringArray(), "nothing stands before the cabin's door")
 
 
@@ -121,6 +148,8 @@ func test_the_village_frame_stands_on_the_radial() -> void:
 
 
 func test_the_cabin_is_placed_as_the_village_places_its_items() -> void:
+	if not _has_cabin(VILLAGE):
+		return
 	var zone: Dictionary = _zone()
 	var cabin: Transform3D = VillageArrival.cabin_in_planet(zone)
 	var in_layout: Transform3D = VillageArrival.cabin_of(VILLAGE)

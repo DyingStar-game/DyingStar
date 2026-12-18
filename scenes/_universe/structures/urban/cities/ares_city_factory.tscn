@@ -65,7 +65,6 @@
 [ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/metallurgy/loading_bay.tscn" id="64_loading_bay"]
 [ext_resource type="PackedScene" uid="uid://ddr43a2c4deep" path="res://scenes/_universe/props/containers/container_liquid_1200x240x240.tscn" id="65_container_liqu"]
 [ext_resource type="PackedScene" path="res://scenes/_universe/structures/industrial/power/wind_field_block.tscn" id="66_wind_field_blo"]
-[ext_resource type="PackedScene" uid="uid://dyoytajqysjhf" path="res://scenes/_universe/structures/buildings/teleporter/teleporter.tscn" id="67_teleporter"]
 [ext_resource type="PackedScene" uid="uid://uoeedtve2rkg" path="res://scenes/_universe/props/furniture/furn_lamppost_outdoor_3.4m.tscn" id="68_furn_lamppost_"]
 [ext_resource type="Script" uid="uid://kckyilp3a68r" path="res://scenes/_universe/structures/urban/streets/village_road.gd" id="69_village_road"]
 [ext_resource type="Script" uid="uid://2ytp4ulqp3u2" path="res://scenes/_universe/structures/urban/streets/village_fence.gd" id="70_village_fence"]
@@ -713,12 +712,6 @@ transform = Transform3D(0.951094, 0, -0.308902, 0, 1, 0, 0.308902, 0, 0.951094, 
 
 [node name="WindField_4" parent="." unique_id=70461520 instance=ExtResource("66_wind_field_blo")]
 transform = Transform3D(0.951094, 0, -0.308902, 0, 1, 0, 0.308902, 0, 0.951094, -69.286164, 0, 744.481515)
-
-[node name="TeleporterNorth" parent="." unique_id=49074540 instance=ExtResource("67_teleporter")]
-transform = Transform3D(0.930569, 0, 0.366115, 0, 1, 0, -0.366115, 0, 0.930569, -76.89304447894341, 0, 43.49417595762465)
-
-[node name="TeleporterSouth" parent="." unique_id=1590899238 instance=ExtResource("67_teleporter")]
-transform = Transform3D(0.036053, 0, 0.99935, 0, 1, 0, -0.99935, 0, 0.036053, 209.521594, 0, 586.572168)
 
 [node name="LampAvenue" parent="." unique_id=450923573 instance=ExtResource("68_furn_lamppost_")]
 transform = Transform3D(-0.3105309999999999, 0, -0.950563, 0, 1, 0, 0.950563, 0, -0.3105309999999999, -263.548315, 0, -78.206322)
