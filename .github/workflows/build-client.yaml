@@ -274,12 +274,12 @@ jobs:
           cp client.ini "${{ matrix.build_dir }}/client.ini"
           if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
             HORIZON_URL="https://server.dyingstar-game.space:30001"
-            CHAT_URL="ws://chat.dyingstar-game.space:80"
+            CHAT_URL="wss://chat.dyingstar-game.space"
             CHANNEL="prod"
             SERVICES_URL="https://services.dyingstar-game.space"
           else
             HORIZON_URL="https://server-preprod.dyingstar-game.space:30101"
-            CHAT_URL="ws://chat-preprod.dyingstar-game.space:80"
+            CHAT_URL="wss://chat-preprod.dyingstar-game.space"
             CHANNEL="preprod"
             SERVICES_URL="https://services-preprod.dyingstar-game.space"
           fi
