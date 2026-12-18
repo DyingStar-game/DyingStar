@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_truck_elevator_galvanized"
+cull_mode = 2
+albedo_color = Color(0.773573, 0.779706, 0.785777, 1)
+metallic = 0.9
+roughness = 0.45

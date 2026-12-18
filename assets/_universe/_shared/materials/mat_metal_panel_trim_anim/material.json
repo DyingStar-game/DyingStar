@@ -1,0 +1,31 @@
+{
+  "id": "mat_metal_panel_trim_anim",
+  "display_name": "Panel trim, animated",
+  "tags": [
+    "metal",
+    "panel",
+    "trim",
+    "emissive"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.3722,
+    0.3722,
+    0.3722
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Animated panel shader in Godot (animated_panel_trim.gdshader).",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

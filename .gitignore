@@ -19,6 +19,16 @@ mono_crash.*.json
 
 # Blender-specific ignores
 *.blend1
+# No .blend in the repository: the models' sources live on the team's Nextcloud (3D-Assets), mirroring assets/.
+# The material library is the one exception (tools/check_no_blend.py, run on every pull request).
+*.blend
+!assets_blender/_universe/_shared/materials/materials_library.blend
+# Work folder of Nova's rock generators (tools/nova/): rebuilt by their scripts, never committed.
+/assets_blender/nova/
+
+# Python
+__pycache__/
+*.pyc
 
 # specific for this project (build versions)
 /.vs
@@ -36,3 +46,46 @@ mono_crash.*.json
 AkWwiseProjectData.asset
 IncrementalSoundBankData.xml
 *.windows.editor.profile.dll
+
+# Specific DyingStar
+client.ini
+
+# Prebaked chunk cache (copied locally to speed up Docker builds)
+chunk_cache/
+
+# Ignore planets definition files (must be exported or grab the archive)
+assets/qgis/.export/
+assets/qgis/checksum.txt
+assets/qgis/creationtime.txt
+assets/qgis/export.tar.gz
+heights.pack
+# Streamed from the tile service like heights.pack (publish_tiles.py -> <planet>.mod): linked locally by
+# tools/planettech/qgis/link_modifiers.py from the parts/*.dsmpart.
+terrainmodifier.pack
+# The parts live on the server too: it keeps the last published pack, which holds them all, and every
+# exporter pulls them first (link_modifiers.pull_parts, publish_remote.py --pull <planet>).
+assets/qgis/export/*_chunks/parts/
+# Baked by tools/bake_grade_profiles.gd, published as body <planet>.lines (publish_tiles.py file mode).
+grade_profiles.pack
+# Baked by tools/bake_dust_sea_map.gd, published as body <planet>.dust (file mode).
+dust_sea_map.bin
+# publish_remote.py bookkeeping beside the exports
+publish.log
+.published.json
+.publish.lock
+
+# F7 screenshots taken while running from the editor (CapturePaths.screenshots_dir)
+/screenshots/
+# In-game benchmark reports written while running from the editor (CapturePaths.benchmarks_dir)
+/benchmarks/
+
+# Written into the exported pack by addons/dyingstar/build_id_export.gd, never committed
+/build_id.json
+
+# Local StarGrotte compatibility evidence
+.stargrot-validation/
+
+# Results written by the StarGrotte test scenes
+test/stargrot/*-results.json
+# graphify (graphe de connaissance local)
+graphify-out/

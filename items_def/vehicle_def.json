@@ -1,0 +1,75 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 200.0,
+			"frequency": 30.0,
+			"lod": [
+				{
+					"distance": 100.0,
+					"frequency": 30.0
+				},
+				{
+					"distance": 200.0,
+					"frequency": 10.0
+				}
+			],
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id",
+				"pilot_uuid",
+				"steering",
+				"speed",
+				"velocity_local",
+				"wheel_kmh",
+				"grounded",
+				"power",
+				"handbrake",
+				"headlights",
+				"engine",
+				"doors",
+				"seats",
+				"components",
+				"limiter_on",
+				"limiter_kmh",
+				"cruise_on",
+				"cruise_kmh",
+				"rear_screen",
+				"chart_view"
+			]
+		},
+		{
+			"zone": 1,
+			"distance": 100.0,
+			"frequency": 1.0,
+			"properties": [
+				"horn",
+				"horn_special",
+				"mass",
+				"cargo_mass",
+				"suspension",
+				"odometer_km",
+				"damage"
+			]
+		},
+		{
+			"zone": 2,
+			"distance": 200.0,
+			"frequency": 30.0,
+			"properties": [
+				"suspension_shocks",
+				"impacts"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 200.0,
+			"frequency": 1.0,
+			"properties": [
+				"scenename",
+				"spawned_by"
+			]
+		}
+	]
+}

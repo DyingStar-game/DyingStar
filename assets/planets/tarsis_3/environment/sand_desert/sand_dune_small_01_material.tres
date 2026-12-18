@@ -1,0 +1,20 @@
+[gd_resource type="ShaderMaterial" load_steps=6 format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_3/_shared/materials/mat_corundum_sand_iridescent/corundum_sand_iridescent.gdshader" id="1_sh"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_small_01_sand_dune_small_01_basecolor.png" id="2_a"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_small_01_sand_dune_small_01_normal.png" id="3_n"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_small_01_sand_dune_small_01_orm.png" id="4_o"]
+[ext_resource type="Texture2D" path="res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_normal.png" id="5_r"]
+
+[resource]
+shader = ExtResource("1_sh")
+shader_parameter/albedo_tex = ExtResource("2_a")
+shader_parameter/normal_tex = ExtResource("3_n")
+shader_parameter/orm_tex = ExtResource("4_o")
+shader_parameter/ripple_normal = ExtResource("5_r")
+shader_parameter/ripple_strength = 0.8
+shader_parameter/glint_density = 0.12
+shader_parameter/glint_cell_m = 0.005
+shader_parameter/irid_strength = 0.3
+shader_parameter/irid_bands = 1.2
+shader_parameter/rim_strength = 0.3

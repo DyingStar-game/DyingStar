@@ -1,0 +1,8 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://uwdsv4o1gqj2"]
+
+[resource]
+resource_name = "mat_metal_grey_satin"
+albedo_color = Color(0.5609549, 0.5609549, 0.5609549, 1)
+metallic = 0.9
+metallic_specular = 0.65
+roughness = 0.66

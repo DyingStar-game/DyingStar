@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_truck_elevator_grey",
+  "display_name": "Grey painted steel (truck elevator)",
+  "tags": [
+    "metal",
+    "painted",
+    "panel"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6262,
+    0.6262,
+    0.6343
+  ],
+  "roughness": 0.6,
+  "metallic": 0.2,
+  "license": "CC0-1.0",
+  "author": "Discord - Kankan - 415122592337362944",
+  "ai_generated": false,
+  "notes": "Truck elevator panels, double-sided.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

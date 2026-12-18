@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_glass_dark_tinted"
+albedo_color = Color(0.400188, 0.400188, 0.400188, 1)
+roughness = 0.5

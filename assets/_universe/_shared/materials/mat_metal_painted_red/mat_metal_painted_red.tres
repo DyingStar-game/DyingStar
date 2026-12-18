@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_painted_red"
+albedo_color = Color(0.906332, 0.151704, 0.151704, 1)
+metallic = 0.12
+roughness = 0.5

@@ -1,0 +1,160 @@
+[gd_resource type="Resource" script_class="MusicTable" format=3 uid="uid://dhbw3bp24y7h7"]
+
+[ext_resource type="Script" uid="uid://3r2g1ifns0cu" path="res://scenes/audio/music/music_table.gd" id="1"]
+[ext_resource type="Script" uid="uid://caxkarkl5mf2u" path="res://scenes/audio/music/music_rule.gd" id="2"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/menu.tres" id="3"]
+[ext_resource type="Resource" uid="uid://cwvst7e2r2dad" path="res://assets/_universe/audio/music/playlists/space.tres" id="4"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/capital.tres" id="5"]
+[ext_resource type="Resource" uid="uid://b72xnvm8sxa8f" path="res://assets/_universe/audio/music/playlists/wild.tres" id="6"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/eva.tres" id="7"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/shops.tres" id="8"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/combat.tres" id="9"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/ship.tres" id="10"]
+[ext_resource type="Resource" path="res://assets/_universe/audio/music/playlists/villages.tres" id="11"]
+
+[sub_resource type="Resource" id="rule_menu"]
+resource_name = "MENU → menu"
+script = ExtResource("2")
+situation = 0
+playlist = ExtResource("3")
+
+[sub_resource type="Resource" id="rule_capital"]
+resource_name = "ZONE capital → capital"
+script = ExtResource("2")
+situation = 1
+only = "capital"
+playlist = ExtResource("5")
+
+[sub_resource type="Resource" id="rule_zone_shop"]
+resource_name = "ZONE shop → shops"
+script = ExtResource("2")
+situation = 1
+only = "shop"
+playlist = ExtResource("8")
+
+[sub_resource type="Resource" id="rule_zone_corpo_hall"]
+resource_name = "ZONE corpo_hall → shops"
+script = ExtResource("2")
+situation = 1
+only = "corpo_hall"
+playlist = ExtResource("8")
+
+[sub_resource type="Resource" id="rule_zone_combat"]
+resource_name = "ZONE combat → combat"
+script = ExtResource("2")
+situation = 1
+only = "combat"
+playlist = ExtResource("9")
+
+[sub_resource type="Resource" id="rule_zone_ship"]
+resource_name = "ZONE ship → ship"
+script = ExtResource("2")
+situation = 1
+only = "ship"
+playlist = ExtResource("10")
+
+[sub_resource type="Resource" id="rule_zone_level_design"]
+resource_name = "ZONE level_design → eva"
+script = ExtResource("2")
+situation = 1
+only = "level_design"
+playlist = ExtResource("7")
+
+[sub_resource type="Resource" id="rule_eva"]
+resource_name = "EVA → eva"
+script = ExtResource("2")
+situation = 2
+playlist = ExtResource("7")
+
+[sub_resource type="Resource" id="rule_station"]
+resource_name = "STATION → space"
+script = ExtResource("2")
+situation = 3
+playlist = ExtResource("4")
+
+[sub_resource type="Resource" id="rule_poi_capital"]
+resource_name = "POI Palaka-Pital → silence"
+script = ExtResource("2")
+situation = 4
+only = "Palaka-Pital"
+
+[sub_resource type="Resource" id="rule_poi_spaceport"]
+resource_name = "POI major_airport_city → silence"
+script = ExtResource("2")
+situation = 4
+only = "major_airport_city"
+
+[sub_resource type="Resource" id="rule_poi_railway"]
+resource_name = "POI major_railway_city → silence"
+script = ExtResource("2")
+situation = 4
+only = "major_railway_city"
+
+[sub_resource type="Resource" id="rule_poi_mining"]
+resource_name = "POI mining_village → villages"
+script = ExtResource("2")
+situation = 4
+only = "mining_village"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_mining_fr"]
+resource_name = "POI village mining → villages"
+script = ExtResource("2")
+situation = 4
+only = "village mining"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_factory"]
+resource_name = "POI factory_village → villages"
+script = ExtResource("2")
+situation = 4
+only = "factory_village"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_factory_fr"]
+resource_name = "POI village usine → villages"
+script = ExtResource("2")
+situation = 4
+only = "village usine"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_railway_city"]
+resource_name = "POI railway city → silence"
+script = ExtResource("2")
+situation = 4
+only = "railway city"
+
+[sub_resource type="Resource" id="rule_poi_mining_type"]
+resource_name = "POI mining village → villages"
+script = ExtResource("2")
+situation = 4
+only = "mining village"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_factory_type"]
+resource_name = "POI factory village → villages"
+script = ExtResource("2")
+situation = 4
+only = "factory village"
+playlist = ExtResource("11")
+
+[sub_resource type="Resource" id="rule_poi_city"]
+resource_name = "POI city → silence"
+script = ExtResource("2")
+situation = 4
+only = "city"
+
+[sub_resource type="Resource" id="rule_poi_any"]
+resource_name = "POI → silence"
+script = ExtResource("2")
+situation = 4
+
+[sub_resource type="Resource" id="rule_wild"]
+resource_name = "WILD → wild"
+script = ExtResource("2")
+situation = 5
+playlist = ExtResource("6")
+
+[resource]
+script = ExtResource("1")
+rules = Array[ExtResource("2")]([SubResource("rule_menu"), SubResource("rule_capital"), SubResource("rule_zone_shop"), SubResource("rule_zone_corpo_hall"), SubResource("rule_zone_combat"), SubResource("rule_zone_ship"), SubResource("rule_zone_level_design"), SubResource("rule_eva"), SubResource("rule_station"), SubResource("rule_poi_capital"), SubResource("rule_poi_spaceport"), SubResource("rule_poi_railway"), SubResource("rule_poi_mining"), SubResource("rule_poi_mining_fr"), SubResource("rule_poi_factory"), SubResource("rule_poi_factory_fr"), SubResource("rule_poi_railway_city"), SubResource("rule_poi_mining_type"), SubResource("rule_poi_factory_type"), SubResource("rule_poi_city"), SubResource("rule_poi_any"), SubResource("rule_wild")])

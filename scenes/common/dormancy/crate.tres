@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="PropDormancyKind" format=3]
+
+[ext_resource type="Script" path="res://scenes/common/dormancy/prop_dormancy_kind.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+near_m = 8.0
+margin_m = 2.0
+batch_meshes = true

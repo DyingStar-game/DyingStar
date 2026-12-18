@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="CharpyImpactSounds" format=3]
+
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_impact_sounds.gd" id="1"]
+[ext_resource type="AudioStream" uid="uid://r5hybhleskw3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-01.ogg" id="i01"]
+[ext_resource type="AudioStream" uid="uid://ddxxs0q7ayuhh" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-02.ogg" id="i02"]
+[ext_resource type="AudioStream" uid="uid://s6dxp00g35s3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-03.ogg" id="i03"]
+[ext_resource type="AudioStream" uid="uid://bw2s2b5r4om0f" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-04.ogg" id="i04"]
+[ext_resource type="AudioStream" uid="uid://bq5y47nimvl20" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-05.ogg" id="i05"]
+[ext_resource type="AudioStream" uid="uid://dyqybn03hs42d" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-06.ogg" id="i06"]
+[ext_resource type="AudioStream" uid="uid://drq4b2giv5nde" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-07.ogg" id="i07"]
+[ext_resource type="AudioStream" uid="uid://dcouja17sexmj" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-08.ogg" id="i08"]
+[ext_resource type="AudioStream" uid="uid://dsmirsd66xajv" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-09.ogg" id="i09"]
+[ext_resource type="AudioStream" uid="uid://5vt3f41kyix3" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-10.ogg" id="i10"]
+[ext_resource type="AudioStream" uid="uid://dkbpls6rfh2nr" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-11.ogg" id="i11"]
+[ext_resource type="AudioStream" uid="uid://d37tkgl5h83" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-12.ogg" id="i12"]
+[ext_resource type="AudioStream" uid="uid://caaei43kobc1b" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-13.ogg" id="i13"]
+[ext_resource type="AudioStream" uid="uid://u4mbmdjfottg" path="res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-14.ogg" id="i14"]
+
+[resource]
+script = ExtResource("1")
+by_family = {
+&"metal": [ExtResource("i01"), ExtResource("i02"), ExtResource("i03"), ExtResource("i04"), ExtResource("i05"), ExtResource("i06"), ExtResource("i07"), ExtResource("i08"), ExtResource("i09"), ExtResource("i10"), ExtResource("i11"), ExtResource("i12"), ExtResource("i13"), ExtResource("i14")]
+}
+default_samples = Array[AudioStream]([ExtResource("i01"), ExtResource("i02"), ExtResource("i03"), ExtResource("i04"), ExtResource("i05"), ExtResource("i06"), ExtResource("i07"), ExtResource("i08"), ExtResource("i09"), ExtResource("i10"), ExtResource("i11"), ExtResource("i12"), ExtResource("i13"), ExtResource("i14")])
+pitch_jitter = 0.05

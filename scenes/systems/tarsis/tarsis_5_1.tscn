@@ -1,0 +1,49 @@
+[gd_scene format=3 uid="uid://ccelamlnrfpme"]
+
+[ext_resource type="Script" uid="uid://b0v8ajsviht7s" path="res://scenes/planet/planet_body.gd" id="1_udv0s"]
+[ext_resource type="Script" uid="uid://8fhdm7c3vu4q" path="res://scenes/planet/planet_data.gd" id="2_p0f3h"]
+[ext_resource type="Script" uid="uid://cq77afru14v7i" path="res://scenes/planet/planet_terrain.gd" id="3_q1lx8"]
+[ext_resource type="Material" uid="uid://dnuxm1icjla6l" path="res://assets/_universe/environment/terrain/terrain_biome.tres" id="3_q06nk"]
+[ext_resource type="Script" uid="uid://div808554lq5w" path="res://scenes/planet/debug_chunk_exporter.gd" id="5_c77ix"]
+[ext_resource type="Resource" path="res://scenes/planet/atmospheres/tarsis_5_1.tres" id="atmosphere"]
+
+[sub_resource type="Resource" id="PlanetData_tarsis4"]
+script = ExtResource("2_p0f3h")
+planet_name = "tarsis_5_1"
+atmosphere_profile = ExtResource("atmosphere")
+surface_gravity = 2.33
+chunk_export_depth = 6
+terrain_material = ExtResource("3_q06nk")
+max_quadtree_depth = 13
+crack_spacing_m = 4000.0
+crack_width_m = 250.0
+crack_depth_m = 180.0
+debug_color_skirts = true
+chunk_heightmaps_dir = "assets/qgis/export/tarsis_5_1_chunks"
+
+[node name="Tarsis5_1" type="Node3D" unique_id=134586975]
+script = ExtResource("1_udv0s")
+planet_data = SubResource("PlanetData_tarsis4")
+rotation_period_hours = 98.4
+display_name = "Tarsis V.M1"
+map_radius_km = 2552.0
+map_color = Color(0.710, 0.710, 0.728, 1)
+orbit_periapsis_au = 0.0037054471257257004
+orbit_apoapsis_au = 0.0037054471257257004
+orbit_inclination_deg = -0.67
+orbit_ascending_node_deg = 275.09
+orbit_arg_periapsis_deg = 0.0
+orbit_mean_anomaly_deg = 140.0
+orbit_mass_earths = 0.038
+orbit_primary_mass_kg = 7.98946076351981e+26
+
+[node name="PlanetTerrain" type="Node3D" parent="." unique_id=1620902558]
+script = ExtResource("3_q1lx8")
+editor_goto_lon = -39.55558187662332
+editor_goto_lat = 24.85200755796846
+editor_goto_x = 4450891.0
+editor_goto_y = 2673782.0
+editor_goto_z = 3676289
+
+[node name="DebugChunkExporter" type="Node" parent="PlanetTerrain" unique_id=2134744641]
+script = ExtResource("5_c77ix")

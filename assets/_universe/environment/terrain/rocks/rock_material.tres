@@ -1,0 +1,15 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://bp1l8v64nroad"]
+
+[ext_resource type="Texture2D" uid="uid://cmxvmps1gfe7p" path="res://assets/textures/grounds/rock/Rock029_2K_NormalGL.jpg" id="1_4uoih"]
+[ext_resource type="Texture2D" uid="uid://brgyw75mdxugt" path="res://assets/textures/grounds/rock/Rock029_2K_Color.jpg" id="1_vhad4"]
+
+[resource]
+albedo_texture = ExtResource("1_vhad4")
+normal_enabled = true
+normal_texture = ExtResource("1_4uoih")
+uv1_triplanar = true
+grow_amount = 0.213
+proximity_fade_distance = 0.2
+distance_fade_mode = 2
+distance_fade_min_distance = 2231.55
+distance_fade_max_distance = 2074.07

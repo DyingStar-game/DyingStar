@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_grey_satin",
+  "display_name": "Grey metal, satin",
+  "tags": [
+    "metal",
+    "trim"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.561,
+    0.561,
+    0.561
+  ],
+  "roughness": 0.66,
+  "metallic": 0.9,
+  "license": "CC0-1.0",
+  "author": "Discord - The_Moye - 215147560246050816",
+  "ai_generated": false,
+  "notes": "Vehicle lift railings.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

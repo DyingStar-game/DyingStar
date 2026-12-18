@@ -1,0 +1,33 @@
+[gd_resource type="ShaderMaterial" load_steps=9 format=3]
+
+[ext_resource type="Shader" uid="uid://vm6kn3yue4fp" path="res://assets/_universe/environment/terrain/viscous_lava.gdshader" id="1"]
+[ext_resource type="Texture2D" uid="uid://bcl8cgpw7fqwt" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_albedo.png" id="2"]
+[ext_resource type="Texture2D" uid="uid://x4pylrl2elgr" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_normal.png" id="3"]
+[ext_resource type="Texture2D" uid="uid://b1dcua4qmnueu" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_roughness.png" id="4"]
+[ext_resource type="Texture2D" uid="uid://cpd3c6qf855g2" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_emissive.png" id="5"]
+[ext_resource type="Texture2D" uid="uid://c68udo4idfi41" path="res://assets/_universe/_shared/materials/mat_rock_lava_2/tex_rock_lava_2_albedo.png" id="6"]
+[ext_resource type="Texture2D" uid="uid://cxetcjsvtc1j6" path="res://assets/_universe/_shared/materials/mat_rock_lava_2/tex_rock_lava_2_normal.png" id="7"]
+
+[resource]
+resource_name = "ViscousLavaDetail"
+shader = ExtResource("1")
+shader_parameter/detail_mode = 3
+shader_parameter/crust_albedo = ExtResource("2")
+shader_parameter/crust_normal = ExtResource("3")
+shader_parameter/crust_roughness = ExtResource("4")
+shader_parameter/crust_emission = ExtResource("5")
+shader_parameter/crack_albedo = ExtResource("6")
+shader_parameter/crack_normal = ExtResource("7")
+shader_parameter/crust_tile_m = 4.0
+shader_parameter/crack_tile_m = 4.0
+shader_parameter/detail_fade_start_m = 40.0
+shader_parameter/detail_fade_end_m = 120.0
+shader_parameter/detail_drift = 0.5
+shader_parameter/flow_cycle_s = 4.0
+shader_parameter/crack_glow = 3.0
+shader_parameter/seam_glow = 4.0
+shader_parameter/crust_cool_heat = 0.35
+shader_parameter/detail_normal_strength = 1.0
+shader_parameter/plate_edge_tear = 0.06
+shader_parameter/molten_skin = 1.0
+shader_parameter/heat_warp_m = 1.0

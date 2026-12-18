@@ -1,0 +1,29 @@
+{
+  "id": "mat_glass_dark_tinted",
+  "display_name": "Dark tinted glass (opaque)",
+  "tags": [
+    "glass",
+    "prop"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.4002,
+    0.4002,
+    0.4002
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Tarcellos - 571991741763158016",
+  "ai_generated": false,
+  "notes": "Mini truck windows and mirrors: opaque dark grey for now.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

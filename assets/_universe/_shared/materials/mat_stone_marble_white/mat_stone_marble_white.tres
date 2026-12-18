@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://c3rrpcosqsrx5"]
+
+[ext_resource type="Shader" path="res://assets/_universe/_shared/materials/mat_stone_marble_white/stone_marble.gdshader" id="1_mpb8v"]
+
+[resource]
+resource_name = "mat_stone_marble_white"
+render_priority = 0
+shader = ExtResource("1_mpb8v")
+shader_parameter/marble_base_color = Color(0.80717254, 0.80545515, 0.92012763, 1)
+shader_parameter/marble_vein_color = Color(0.6539474, 0.71020097, 0.8058573, 1)
+shader_parameter/marble_scale = 7.94200037398512
+shader_parameter/vein_intensity = 1.60800007638
+shader_parameter/vein_sharpness = 0.63600002695012
+shader_parameter/vein_thickness = 1.5690000712676202
+shader_parameter/vein_complexity = 1.3650000410875

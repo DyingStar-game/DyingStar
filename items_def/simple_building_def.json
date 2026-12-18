@@ -1,0 +1,25 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 1500.0,
+			"frequency": 30.0,
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 1501.0,
+			"frequency": 5.0,
+			"properties": [
+				"scenename",
+				"terrain_settled",
+				"damage",
+				"impacts"
+			]
+		}
+	]
+}

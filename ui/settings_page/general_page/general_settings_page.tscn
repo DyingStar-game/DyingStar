@@ -1,0 +1,187 @@
+[gd_scene format=3 uid="uid://dxxwu5jg8wjap"]
+
+[ext_resource type="Script" uid="uid://bf143sn8as1lk" path="res://ui/settings_page/general_page/general_settings_page.gd" id="1_gen"]
+[ext_resource type="FontFile" uid="uid://c4j53obrj81gg" path="res://ui/Poppins-Regular.ttf" id="2_pcucv"]
+[ext_resource type="LabelSettings" path="res://ui/settings_page/settings_label.tres" id="settings_label"]
+
+[node name="GeneralSettingsPage" type="Control" unique_id=2034301496]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_gen")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=1108702689]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.05, 0.055, 0.07, 0.6)
+
+[node name="ScrollContainer" type="ScrollContainer" parent="." unique_id=1112105783]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+horizontal_scroll_mode = 0
+
+[node name="MarginContainer" type="MarginContainer" parent="ScrollContainer" unique_id=1792918100]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 3
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20
+
+[node name="VBoxContainer" type="VBoxContainer" parent="ScrollContainer/MarginContainer" unique_id=257727327]
+layout_mode = 2
+
+[node name="Language" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/Language"]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_LANGUAGE"
+label_settings = ExtResource("settings_label")
+
+[node name="OptionButton" type="OptionButton" parent="ScrollContainer/MarginContainer/VBoxContainer/Language"]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+alignment = 1
+
+[node name="UiScale" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer"]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/UiScale"]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_UI_SCALE"
+label_settings = ExtResource("settings_label")
+
+[node name="HSlider" type="HSlider" parent="ScrollContainer/MarginContainer/VBoxContainer/UiScale"]
+custom_minimum_size = Vector2(136, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+size_flags_vertical = 1
+min_value = 0.8
+max_value = 1.2
+step = 0.05
+value = 1.0
+
+[node name="Value" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/UiScale"]
+custom_minimum_size = Vector2(60, 0)
+layout_mode = 2
+text = "100 %"
+label_settings = ExtResource("settings_label")
+horizontal_alignment = 2
+
+[node name="GraphicsOverlay" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000001]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/GraphicsOverlay" unique_id=1700000002]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_GFX_OVERLAY_TOGGLE"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/GraphicsOverlay" unique_id=1700000003]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+toggle_mode = true
+text = "%%MENU_OFF"
+
+[node name="MenuStage" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000004]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/MenuStage" unique_id=1700000005]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_STAGE_TOGGLE"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/MenuStage" unique_id=1700000006]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+toggle_mode = true
+text = "%%MENU_ON"
+
+[node name="PlayHints" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000007]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/PlayHints" unique_id=1700000008]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_PLAY_HINTS_TOGGLE"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/PlayHints" unique_id=1700000009]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+toggle_mode = true
+text = "%%MENU_ON"
+
+[node name="FramedPrompts" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000013]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/FramedPrompts" unique_id=1700000014]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_FRAMED_PROMPTS_TOGGLE"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/FramedPrompts" unique_id=1700000015]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+toggle_mode = true
+text = "%%MENU_ON"
+
+[node name="ShakeEffects" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000016]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/ShakeEffects" unique_id=1700000017]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_SHAKE_EFFECTS_TOGGLE"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/ShakeEffects" unique_id=1700000018]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+toggle_mode = true
+text = "%%MENU_ON"
+
+[node name="PlayHintsReset" type="HBoxContainer" parent="ScrollContainer/MarginContainer/VBoxContainer" unique_id=1700000010]
+layout_mode = 2
+
+[node name="Label" type="Label" parent="ScrollContainer/MarginContainer/VBoxContainer/PlayHintsReset" unique_id=1700000011]
+layout_mode = 2
+size_flags_horizontal = 0
+text = "%%MENU_PLAY_HINTS_RESET"
+label_settings = ExtResource("settings_label")
+
+[node name="Button" type="Button" parent="ScrollContainer/MarginContainer/VBoxContainer/PlayHintsReset" unique_id=1700000012]
+custom_minimum_size = Vector2(200, 0)
+layout_mode = 2
+size_flags_horizontal = 10
+theme_override_fonts/font = ExtResource("2_pcucv")
+text = "%%MENU_PLAY_HINTS_SHOW_AGAIN"

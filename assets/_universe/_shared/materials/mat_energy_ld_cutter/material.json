@@ -1,0 +1,29 @@
+{
+  "id": "mat_energy_ld_cutter",
+  "display_name": "Level design cutter",
+  "tags": [
+    "energy",
+    "transparent"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    1.0,
+    0.3,
+    0.25
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Overlay of the level design tool's cutting volumes in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

@@ -1,0 +1,30 @@
+{
+  "id": "mat_metal_ares_logo_decal",
+  "display_name": "ARES logo decal",
+  "tags": [
+    "metal",
+    "decal",
+    "transparent"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.9245,
+    0.9245,
+    0.9245
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Alpha-cut ARES logo decal in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

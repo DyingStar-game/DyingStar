@@ -1,0 +1,28 @@
+{
+  "id": "mat_energy_ld_grid",
+  "display_name": "Level design grid",
+  "tags": [
+    "energy"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2114,
+    0.2114,
+    0.2114
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Irong - 238210426100383744",
+  "ai_generated": false,
+  "notes": "Grid shader of the level design tool in Godot (ld_grid.gdshader).",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

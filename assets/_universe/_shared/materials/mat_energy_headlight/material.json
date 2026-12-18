@@ -1,0 +1,29 @@
+{
+  "id": "mat_energy_headlight",
+  "display_name": "Headlight",
+  "tags": [
+    "energy",
+    "emissive"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    1.0,
+    1.0,
+    1.0
+  ],
+  "roughness": 1.0,
+  "metallic": 1.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Tarcellos - 571991741763158016",
+  "ai_generated": false,
+  "notes": "Mini truck headlights: white emission.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

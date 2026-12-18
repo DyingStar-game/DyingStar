@@ -1,0 +1,30 @@
+{
+  "id": "mat_concrete_truck_elevator_asphalt",
+  "display_name": "Asphalt (truck elevator)",
+  "tags": [
+    "concrete",
+    "floor",
+    "exterior"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.2934,
+    0.2934,
+    0.2934
+  ],
+  "roughness": 0.92,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Kankan - 415122592337362944",
+  "ai_generated": false,
+  "notes": "Truck elevator driveway, double-sided.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

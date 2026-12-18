@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_alu_ribbed",
+  "display_name": "Ribbed aluminium",
+  "tags": [
+    "metal",
+    "floor"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.7013,
+    0.7013,
+    0.7013
+  ],
+  "roughness": 0.55,
+  "metallic": 0.9,
+  "license": "CC0-1.0",
+  "author": "Discord - The_Moye - 215147560246050816",
+  "ai_generated": false,
+  "notes": "Vehicle lift walkway, triplanar normal and ORM in Godot (scale 10).",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

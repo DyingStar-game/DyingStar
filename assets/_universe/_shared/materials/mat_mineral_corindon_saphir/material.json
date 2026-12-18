@@ -1,0 +1,30 @@
+{
+  "id": "mat_mineral_corindon_saphir",
+  "display_name": "Corindon, sapphire",
+  "tags": [
+    "mineral",
+    "ore",
+    "crystal"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6112,
+    0.6182,
+    0.6188
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "DDurieux",
+  "ai_generated": false,
+  "notes": "Sapphire corundum ore in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

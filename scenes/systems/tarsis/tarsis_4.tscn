@@ -1,0 +1,60 @@
+[gd_scene format=3 uid="uid://wx24p31asiif"]
+
+[ext_resource type="Script" uid="uid://b0v8ajsviht7s" path="res://scenes/planet/planet_body.gd" id="1_dgd5j"]
+[ext_resource type="Script" uid="uid://8fhdm7c3vu4q" path="res://scenes/planet/planet_data.gd" id="2_g41ha"]
+[ext_resource type="Material" uid="uid://dnuxm1icjla6l" path="res://assets/_universe/environment/terrain/terrain_biome.tres" id="3_gfsuo"]
+[ext_resource type="Script" uid="uid://cq77afru14v7i" path="res://scenes/planet/planet_terrain.gd" id="3_phf8n"]
+[ext_resource type="Script" uid="uid://div808554lq5w" path="res://scenes/planet/debug_chunk_exporter.gd" id="5_kj4sl"]
+[ext_resource type="Resource" path="res://scenes/planet/atmospheres/tarsis_4.tres" id="atmosphere"]
+
+[sub_resource type="Resource" id="PlanetData_tarsis4"]
+script = ExtResource("2_g41ha")
+planet_name = "tarsis_4"
+atmosphere_profile = ExtResource("atmosphere")
+surface_gravity = 9.04
+chunk_export_depth = 6
+terrain_material = ExtResource("3_gfsuo")
+max_quadtree_depth = 13
+crack_spacing_m = 4000.0
+crack_width_m = 250.0
+crack_depth_m = 180.0
+debug_color_skirts = true
+chunk_heightmaps_dir = "assets/qgis/export/tarsis_4_chunks"
+chunk_heightmap_res = 25
+mining_zone_deposit_rate = 0.7
+mining_zone_rock_density = 500.0
+mining_zone_weight_small = 1.0
+mining_zone_weight_medium = 0.0
+mining_zone_weight_large = 0.0
+mining_zone_minerals = PackedStringArray("iron", "gold", "cryptonite")
+mining_zone_mineral_weights = PackedFloat32Array(0, 1, 0)
+mining_zone_host_rock = "corundum_sapphire"
+mining_zone_poi_margin = 10.0
+
+[node name="Tarsis4" type="Node3D" unique_id=134586975]
+script = ExtResource("1_dgd5j")
+planet_data = SubResource("PlanetData_tarsis4")
+map_color = Color(0.28, 0.52, 0.7, 1)
+display_name = "Gaea - Tarsis IV"
+map_radius_km = 5875.0
+rotation_period_hours = 24.0
+axial_tilt_deg = 23.5
+orbit_periapsis_au = 0.637
+orbit_apoapsis_au = 0.663
+orbit_inclination_deg = 1.0
+orbit_ascending_node_deg = 75.0
+orbit_arg_periapsis_deg = 102.0
+orbit_mean_anomaly_deg = 140.0
+orbit_mass_earths = 0.783
+orbit_primary_mass_kg = 1.5088184368786238e+30
+
+[node name="PlanetTerrain" type="Node3D" parent="." unique_id=1620902558]
+script = ExtResource("3_phf8n")
+editor_goto_lon = -39.55558187662332
+editor_goto_lat = 24.85200755796846
+editor_goto_x = 4450891.0
+editor_goto_y = 2673782.0
+editor_goto_z = 3676289
+
+[node name="DebugChunkExporter" type="Node" parent="PlanetTerrain" unique_id=2134744641]
+script = ExtResource("5_kj4sl")

@@ -1,0 +1,102 @@
+[gd_scene format=3 uid="uid://dcinktod8m0x2"]
+
+[ext_resource type="Script" uid="uid://djl6nyvovos50" path="res://scenes/_universe/props/containers/crate_container.gd" id="1_haul"]
+[ext_resource type="ArrayMesh" path="res://assets/_universe/props/containers/box_merged.res" id="2_merged"]
+[ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
+[ext_resource type="Script" path="res://scenes/_universe/props/containers/crate_plate.gd" id="plate_1"]
+[ext_resource type="Resource" path="res://scenes/common/metal_box_landing.tres" id="sfx_landing"]
+[ext_resource type="AudioStream" uid="uid://dxmlv4wa1gkx7" path="res://assets/_universe/audio/sfx/props/metal-box-pick-up.mp3" id="sfx_pick"]
+[ext_resource type="Resource" path="res://scenes/common/dormancy/crate.tres" id="dormancy_kind"]
+[ext_resource type="Script" path="res://scenes/common/charpy/charpy_body.gd" id="charpy_body"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_urcx6"]
+size = Vector3(0.3953384826854745, 0.4112716205195284, 0.4039184679659229)
+
+[node name="HaulingBox" type="RigidBody3D" unique_id=2012639776]
+collision_layer = 8
+collision_mask = 13
+mass = 50.0
+continuous_cd = true
+script = ExtResource("1_haul")
+id_short_display = true
+sfx_pick_up = ExtResource("sfx_pick")
+sfx_pick_up_db = -10.0
+sfx_landing = ExtResource("sfx_landing")
+
+[node name="PropSync" type="Node" parent="." unique_id=1673367311]
+script = ExtResource("propsync_1")
+type_name = "crate_container"
+enable_carry = true
+dormancy = ExtResource("dormancy_kind")
+
+[node name="BoxMesh" type="MeshInstance3D" parent="." unique_id=1100122273]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.25432684811476347, 0)
+mesh = ExtResource("2_merged")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=1415410391]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03649002313613891, 0)
+visible = false
+shape = SubResource("BoxShape3D_urcx6")
+
+[node name="Area3D" type="Area3D" parent="." unique_id=1415410392]
+monitoring = false
+collision_layer = 32
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Area3D" unique_id=1415410393]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.03649002313613891, 0)
+shape = SubResource("BoxShape3D_urcx6")
+
+[node name="IdFrameFront" type="Label3D" parent="." unique_id=771122334 groups=["prop_id_label"]]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06967657874970228, 0.1914409795980456)
+visibility_range_end = 4.0
+pixel_size = 0.0005
+modulate = Color(0.09, 0.09, 0.09, 1)
+text = "ARES-HAUL-XXXXXXXX"
+font_size = 30
+outline_size = 0
+
+[node name="IdFrameBack" type="Label3D" parent="." unique_id=771122335 groups=["prop_id_label"]]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.06967657874970228, -0.19018414121822624)
+visibility_range_end = 4.0
+pixel_size = 0.0005
+modulate = Color(0.09, 0.09, 0.09, 1)
+text = "ARES-HAUL-XXXXXXXX"
+font_size = 30
+outline_size = 0
+
+[node name="IdFrameRight" type="Label3D" parent="." unique_id=771122336 groups=["prop_id_label"]]
+transform = Transform3D(-1.2246064e-16, 0, 1, 0, 1, 0, -1, 0, -1.2246064e-16, 0.19140920966197805, 0.06967657874970228, 0)
+visibility_range_end = 4.0
+pixel_size = 0.0005
+modulate = Color(0.09, 0.09, 0.09, 1)
+text = "ARES-HAUL-XXXXXXXX"
+font_size = 30
+outline_size = 0
+
+[node name="IdFrameLeft" type="Label3D" parent="." unique_id=771122337 groups=["prop_id_label"]]
+transform = Transform3D(1.2246064e-16, 0, -1, 0, 1, 0, 1, 0, 1.2246064e-16, -0.1895871945550169, 0.06967657874970228, 0)
+visibility_range_end = 4.0
+pixel_size = 0.0005
+modulate = Color(0.09, 0.09, 0.09, 1)
+text = "ARES-HAUL-XXXXXXXX"
+font_size = 30
+outline_size = 0
+
+[node name="IdFrameTop" type="Label3D" parent="." unique_id=771122338 groups=["prop_id_label"]]
+transform = Transform3D(-1, 0, 1.2246064e-16, 1.2246064e-16, 0, 1, 0, 1, 0, 0, 0.14788524644088408, 0.155)
+visibility_range_end = 4.0
+pixel_size = 0.0005
+modulate = Color(0.09, 0.09, 0.09, 1)
+text = "ARES-HAUL-XXXXXXXX"
+font_size = 30
+outline_size = 0
+
+[node name="Plate" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.063, 0.1925)
+cast_shadow = 0
+visibility_range_end = 4.0
+script = ExtResource("plate_1")
+
+[node name="CharpyBody" type="Node" parent="."]
+script = ExtResource("charpy_body")
+repair_kind = &"crate"

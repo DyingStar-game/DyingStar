@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_iron_001",
+  "display_name": "Iron 001",
+  "tags": [
+    "metal",
+    "prop"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.6631,
+    0.6773,
+    0.6896
+  ],
+  "roughness": 0.55,
+  "metallic": 0.75,
+  "license": "CC0-1.0",
+  "author": "CC0 Textures",
+  "ai_generated": false,
+  "notes": "Triplanar in Godot. Source: https://cc0-textures.com/t/cc0t-metal-041-a",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

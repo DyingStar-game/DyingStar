@@ -1,0 +1,4 @@
+[gd_scene format=3 uid="uid://dkhxn2gfxhqol"]
+
+[ext_resource type="PackedScene" uid="uid://cjkq1jpjbgd6a" path="res://assets/_universe/vehicles/ground/flatbed_small_mini_truck.glb" id="1_raf3k"]
+[node name="FlatbedSmallMiniTruck" unique_id=572554810 instance=ExtResource("1_raf3k")]

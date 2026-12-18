@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_smart_painted_darkgrey",
+  "display_name": "Painted metal, dark grey",
+  "tags": [
+    "metal",
+    "painted"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.25,
+    0.25,
+    0.26
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - Irong - 238210426100383744",
+  "ai_generated": false,
+  "notes": "In Godot this ShaderMaterial has no shader set yet: dark grey is its intent, the preview's colour is given by hand.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

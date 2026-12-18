@@ -1,0 +1,63 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/_universe/props/containers/carryable_storagebox.gd" id="1_wheel"]
+[ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_1"]
+[ext_resource type="AudioStream" path="res://assets/_universe/audio/sfx/props/crate-pick-up.mp3" id="sfx_pick"]
+[ext_resource type="Resource" path="res://scenes/common/prop_landing.tres" id="sfx_landing"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_rubber_tyre/mat_rubber_tyre.tres" id="mat_tyre"]
+[ext_resource type="Material" path="res://assets/_universe/_shared/materials/mat_metal_grey_satin/mat_metal_grey_satin.tres" id="mat_rim"]
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_tyre"]
+material = ExtResource("mat_tyre")
+top_radius = 0.34
+bottom_radius = 0.34
+height = 0.24
+radial_segments = 32
+rings = 1
+
+[sub_resource type="CylinderMesh" id="CylinderMesh_rim"]
+material = ExtResource("mat_rim")
+top_radius = 0.21
+bottom_radius = 0.21
+height = 0.25
+radial_segments = 24
+rings = 1
+
+[sub_resource type="CylinderShape3D" id="CylinderShape3D_wheel"]
+height = 0.24
+radius = 0.34
+
+[node name="LooseWheel" type="RigidBody3D"]
+collision_layer = 8
+collision_mask = 13
+mass = 30.0
+script = ExtResource("1_wheel")
+sfx_pick_up = ExtResource("sfx_pick")
+sfx_landing = ExtResource("sfx_landing")
+type_name = "box"
+
+[node name="PropSync" type="Node" parent="."]
+script = ExtResource("propsync_1")
+type_name = "box"
+enable_carry = true
+
+[node name="Tyre" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_tyre")
+
+[node name="Rim" type="MeshInstance3D" parent="."]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+mesh = SubResource("CylinderMesh_rim")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("CylinderShape3D_wheel")
+
+[node name="CarryArea" type="Area3D" parent="."]
+collision_layer = 32
+collision_mask = 0
+monitoring = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="CarryArea"]
+transform = Transform3D(0, -1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0)
+shape = SubResource("CylinderShape3D_wheel")

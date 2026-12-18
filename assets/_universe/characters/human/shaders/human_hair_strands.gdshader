@@ -1,0 +1,430 @@
+// Hair as hairs -- a head of hair (HairStrands), a beard, eyebrows, eyelashes: each a strip of two vertices per point, with no width of its own.
+// The vertex shader gives it one across the line of sight: its true width plus a soft edge of
+// expand_pixels, so a hair always shows its full width and thousands of them read as hair, where ribbons
+// textured with hair read as ribbons. A hair thinner than a pixel covers the pixel only partly (its alpha
+// says how much), as a real one does: from afar, many of them add up to the mass of the hair.
+//
+// UV.x = the side of the strip (0 or 1), UV.y = along the hair (0 root .. 1 tip). TANGENT = the hair's
+// direction. NORMAL = away from the skull: the hair is lit as the volume it makes. A head of hair's own mesh
+// (HairStrands.PACKED_FORMAT, 20 bytes a vertex instead of 32) has no UV nor tangent: CUSTOM0 = the direction
+// and how far along (that is how it is told from the head's eyebrows, lashes and beard, whose CUSTOM0 reads 0),
+// the side is the vertex's parity; vertex() puts them back where the rest reads them (strip_uv for UV).
+// COLOR: R = how far
+// along the style's longest strand (a shorter cut clips there), G = a random value per hair, B = the layer
+// (0 against the head .. 1 outermost), A = the hair's density at the root.
+//
+// Drawn as in TressFX (AMD; its Godot port by Ismail Ivanov, MIT -- see HUMAN_SHADERS_LICENSE.md): the
+// solid core of each hair writes depth in a pre-pass, then the whole strip is blended over it with its soft
+// edge. Lit as a hair fibre is (human_hair_bsdf.gdshaderinc): Marschner's three highlights -- R white
+// towards the root, TT through the hair against the light, TRT in its colour towards the tip -- and the
+// light scattered between the hairs.
+shader_type spatial;
+render_mode cull_disabled, depth_prepass_alpha, diffuse_burley, specular_schlick_ggx;
+// The air and the wind's dust between the eye and the hair (air_between, its uniforms copied by
+// AtmosphereRenderer.share_air), laid through FOG: hair is see-through and writes no depth at its edges, so the
+// aerial pass hazed the ground behind it and none of it -- a bright halo round every head in a storm.
+#include "res://scenes/_universe/environment/atmosphere_common.gdshaderinc"
+#include "res://scenes/_universe/environment/weather_common.gdshaderinc"
+#include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
+#include "res://scenes/_universe/environment/air_between.gdshaderinc"
+
+#include "res://assets/_universe/characters/human/shaders/human_hair_bsdf.gdshaderinc"
+#include "res://assets/_universe/characters/human/shaders/human_lamp.gdshaderinc"
+
+// Width of a hair (m) at its root.
+uniform float hair_width : hint_range(0.0001, 0.005) = 0.0008;
+// Share of that width left at the tip, 0..1.
+uniform float tip_width : hint_range(0.0, 1.0) = 0.45;
+// Share of that width left to the hairs where the hair thins out (the hairline), 0..1: lower = a softer,
+// finer hairline, 1 = as thick as the rest.
+uniform float hairline_width : hint_range(0.0, 1.0) = 0.35;
+// Soft edge added on each side of a hair (pixels): wider = smoother edges, a little more blur.
+uniform float expand_pixels : hint_range(0.3, 2.0) = 0.7;
+// The least a hair's strip is opaque, 0..1, however thin and far, for hairs that drop with distance
+// (levels of detail) without lod_compensate: what is left must cover more; lower = hair thins out with distance.
+uniform float min_coverage : hint_range(0.0, 1.0) = 0.6;
+// Share of a hair's length over which its tip fades out, 0..1 (no hard stubs at the ends).
+uniform float tip_fade : hint_range(0.0, 1.0) = 0.15;
+// 1 = this is a beard: its length is the avatar's beard length (hair_look.y), not its hair's.
+uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
+// 1 = these are eyebrows: they take their own colour when the avatar has one (brow_colour).
+uniform float is_brow : hint_range(0.0, 1.0) = 0.0;
+// How much darker than the hair colour, 0..1 (0 = the hair colour itself).
+uniform float darken : hint_range(0.0, 1.0) = 0.0;
+// How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
+// hardly ever -- at 1 an old man's lashes were as white as his hair.
+uniform float grey_share : hint_range(0.0, 1.0) = 1.0;
+// How many real hairs one drawn hair stands for, where the hair turns grey: a head's are drawn far wider than a
+// hair and each is the mean of that many, white or coloured by chance; at 1 (a beard's, a brow's: hairs one sees
+// one by one) each is white or coloured. Higher = a smoother grey, lower = more contrast from a hair to the next.
+uniform float hairs_per_strand : hint_range(1.0, 30.0) = 10.0;
+// Share of their length these hairs keep on a man (hair_look.w), 0..1: a man's lashes are shorter and less curled
+// than the model's, a woman's made-up ones; all of it everywhere at 1.
+uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
+// These hairs' width on a woman over a man's (hair_look.w), and their least opacity's, 0..1: a woman's brows are
+// finer, more often shaped.
+uniform float female_width : hint_range(0.0, 1.0) = 1.0;
+// Strength of the highlights (R, TT and TRT together), 0..2: 1 = Karis' hair, 0 = matt (eyelashes). 0.7 with
+// the hairs' shade on each other (extinction_scale 0.06) keeps the hair's median brightness of the former
+// lighting, on which hair_colour() and the photo reader were set (FFHQ): higher = glossier, brighter hair.
+uniform float spec_strength : hint_range(0.0, 2.0) = 0.7;
+// Strength of the light through the hair (TT: blond hair glowing against the sun), 0..2.
+uniform float transmission : hint_range(0.0, 2.0) = 1.0;
+// How many hairs' worth of pigment the light through the hair crosses (TT), 1..6: 1 = a lone hair's, right where a
+// volume stops the light on its way (a head of hair). Hairs with none (a beard) take all of a light from the side
+// or from behind, each as if it stood alone: a black beard turned white on that side, its moustache against the
+// sun. Higher = dark hair lets nothing through, fair hair a dimmer, deeper glow.
+uniform float through_hairs : hint_range(1.0, 6.0) = 1.0;
+// How rough the hair's surface is, 0..1: lower = thinner, brighter highlight bands (glossy, combed hair),
+// higher = broad, soft ones (dry, frizzy hair). The bands' width is roughness^2 radians.
+uniform float roughness : hint_range(0.1, 1.0) = 0.4;
+// Tilt of a hair's scales (deg): shifts the white highlight towards the root by twice this and the coloured
+// one towards the tip by four times -- why combed hair shows two bands. A real hair's: 2..4.
+uniform float cuticle_tilt : hint_range(0.0, 10.0) = 3.0;
+// How far light wraps around the hair's volume, 0..1: 0 = a hard terminator, higher = softer, fuller hair.
+uniform float wrap : hint_range(0.0, 1.0) = 0.45;
+// How much lighter or darker one hair may be than its neighbour, 0..1.
+uniform float strand_variation : hint_range(0.0, 1.0) = 0.4;
+// How much warmer or ashier one hair may be than its neighbour, 0..1: a head of hair of one flat tint is a wig's.
+uniform float tint_variation : hint_range(0.0, 1.0) = 0.5;
+// The style's longest strand (m; 0 = not a head of hair: COLOR.r is the share of it), and how much lighter long
+// hair is at 45 cm from its root than at 10, 0..1: its ends are years older, and the sun has had them that long.
+uniform float style_length = 0.0;
+uniform float tip_lighten : hint_range(0.0, 1.0) = 0.3;
+// How dark the hair gets against the head and at its roots, 0..1 (0 = flat): hairs with no volume of their
+// own (a beard, eyebrows); a head of hair is shaded by its volume.
+uniform float inner_shadow : hint_range(0.0, 1.0) = 0.35;
+
+// ── The light the hair stops (HairVolume, one per style; set by CharacterMaterials) ─────────────────────────
+// R = extinction (1/m), G = optical depth from outside (the six axes' mean), in the mesh's frame.
+uniform sampler3D density_volume : filter_linear, repeat_disable;
+// 1 = density_volume is set: the hairs shade each other through it.
+uniform float has_volume = 0.0;
+uniform vec3 volume_origin = vec3(0.0);
+uniform vec3 volume_size = vec3(1.0);
+// Side of a cell of the volume (m): the march's step towards a light.
+uniform float volume_cell = 0.01;
+// How much light the hairs stop, as a share of their strips' cross-section, 0..0.5: lower = light reaches
+// deeper into the hair (brighter, flatter), higher = the hair under the surface is darker (deeper, fuller
+// hair). Light scattered forward goes on through a hair, so far less is stopped than the strips cover.
+uniform float extinction_scale : hint_range(0.0, 0.5) = 0.06;
+// How much the ambient light is dimmed inside the hair, 0..1 (0 = not at all).
+uniform float ambient_shade : hint_range(0.0, 1.0) = 1.0;
+// How much deeper in colour the light gets inside the hair, 0..1: 0 = the hair's colour throughout,
+// higher = warmer, more saturated depths (1 turns blond orange).
+uniform float deep_tint : hint_range(0.0, 1.0) = 0.35;
+
+// ── Levels of detail that keep the coverage (a head of hair; set by CharacterMaterials) ─────────────────
+// The engine draws the first share of the hairs (HairStrands.LODS, by the mesh's distance and the
+// viewport's mesh_lod_threshold). The shader works out a share that is never more than the engine's, and
+// changes smoothly: hairs past it are dropped, those left are widened by as much -- the hair covers as much
+// at any distance, and no level pops in.
+// 1 = the parameters below are set.
+uniform float lod_compensate = 0.0;
+// The style's number of hairs, and of vertices per hair (they are laid out hair after hair, in LOD order).
+uniform int hair_count = 1;
+uniform int vertices_per_hair = 2;
+// The hairs' box in the mesh's frame (the engine measures the distance to it).
+uniform vec3 lod_box_origin = vec3(0.0);
+uniform vec3 lod_box_size = vec3(0.0);
+// The levels: their error (m) and the share of the hairs they keep.
+uniform vec4 lod_errors = vec4(1.0);
+uniform vec4 lod_shares = vec4(1.0);
+// The game view's mesh_lod_threshold (pixels), set by RenderApplier.
+global uniform float mesh_lod_threshold;
+
+// ── Motion (HairMotion: a head of hair's guides follow simulated strands; a beard swings) ────────────────────
+// Per guide (HairMotionBinding, set by CharacterMaterials): its length (m), its strand_free code, the two simulated
+// strands it follows (a * 64 + b) and the first's weight. TEXTURE_WIDTH (256) guides a row.
+uniform sampler2D motion_binding : filter_nearest, repeat_disable;
+// 1 = motion_binding is set: this head of hair may move.
+uniform float has_motion = 0.0;
+// The style's guides (the hairs are made child after child over them: a hair's guide is its rank modulo this).
+uniform int guide_count = 1;
+// How far from its root a loose hair stays put (m), and over how far past that its motion comes in (m).
+uniform float fixed_length : hint_range(0.0, 0.3) = 0.07;
+uniform float free_blend : hint_range(0.0, 0.2) = 0.05;
+// How far from its root a beard's hair stays put (m): only the end of a long beard swings.
+uniform float beard_fixed : hint_range(0.0, 0.2) = 0.05;
+// Every moving avatar's row (HairMotion): per simulated strand, its SAMPLES points' displacements from rest (xyz, m,
+// in the mesh's frame), evenly over its free part: the first where it stops staying put, the last its tip; a = that
+// free part's length (m; 0 = not given).
+global uniform sampler2D hair_motion_rows : filter_nearest, repeat_disable;
+const int MOTION_SAMPLES = 8;
+// The most a hair's swing is a simulated strand's, when it is the longer of the two.
+const float MOTION_REACH = 1.5;
+
+// ── Per avatar ──────────────────────────────────────────────────────────────────────────────────────
+// Linear hair colour (CharacterAppearance.hair_colour). Index 9, the characters' 8..11.
+instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
+// x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
+// (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
+instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
+// rgb = the eyebrows' own linear colour (CharacterAppearance.brow_colour, the grey mixed in as hair_colour's), a = 1
+// when the avatar's brows have one, 0 when they are the hair's. Index 6.
+instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
+// HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
+// frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
+// length (m).
+instance uniform vec4 hair_motion : instance_index(15) = vec4(0.0);
+
+// A white hair's colour (sRGB): what CharacterAppearance.hair_colour mixes into the pigment's with the grey.
+const vec3 WHITE_HAIR = vec3(0.72, 0.71, 0.69);
+const vec3 LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+
+vec3 to_srgb(vec3 c) {
+	return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+}
+
+vec3 to_linear(vec3 c) {
+	return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+// The point in the mesh's frame (the volume's), and the view-to-mesh rotation (a light's direction), for light().
+varying vec3 model_pos;
+varying mat3 view_to_model;
+// The hair's direction, in view space, for light().
+varying vec3 hair_direction;
+// UV, or what stands for it in a packed head of hair (read in place of UV everywhere).
+varying vec2 strip_uv;
+// The hair's true half width and its drawn half width (true + soft edge), in pixels.
+varying float true_half;
+varying float drawn_half;
+
+// The share of the hairs drawn when an error of [allowed] metres is under a pixel: 1 up to half the first
+// level's error, then down to each level's share at the error where the engine switches to it -- never more
+// than the engine draws, eased in between (log-linear).
+float lod_share(float allowed) {
+	float from_error = lod_errors.x * 0.5;
+	if (allowed <= from_error) {
+		return 1.0;
+	}
+	float from_share = 1.0;
+	for (int i = 0; i < 4; i++) {
+		if (allowed < lod_errors[i]) {
+			float t = clamp(log(allowed / from_error) / log(lod_errors[i] / from_error), 0.0, 1.0);
+			return from_share * pow(lod_shares[i] / from_share, t);
+		}
+		from_error = lod_errors[i];
+		from_share = lod_shares[i];
+	}
+	return from_share;
+}
+
+// A simulated strand's displacement at its sample [param j], as the swing of a hair whose free part is [param free]
+// m long: a strand swings about where it stops staying put, so its points move as far as they are from there -- a
+// short hair given a long strand's displacement as it is was drawn several times its length.
+vec3 motion_sample(int strand, int j, int row, float free) {
+	vec4 d = texelFetch(hair_motion_rows, ivec2(strand * MOTION_SAMPLES + j, row), 0);
+	return d.xyz * (d.a > 0.0 ? min(free / d.a, MOTION_REACH) : 1.0);
+}
+
+// Where a head of hair's hair is moved to: past its guide's fixed length, as the two simulated strands it follows
+// are, at the same share of their free part. [param tangent] turns with it.
+vec3 hair_moved(vec3 rest, inout vec3 tangent, int vertex_id, int vertices, float share, int row) {
+	int guide = (vertex_id / vertices) % guide_count;
+	vec4 b = texelFetch(motion_binding, ivec2(guide % 256, guide / 256), 0);
+	float free_from = b.y < 0.0 ? fixed_length * -b.y : b.y;
+	float weight = smoothstep(free_from, free_from + free_blend, share * b.x);
+	if (weight <= 0.0) {
+		return rest;
+	}
+	int pair = int(b.z + 0.5);
+	int sa = pair / 64;
+	int sb = pair - sa * 64;
+	// The simulated strands' samples span their free part, from where they stop staying put to their tip.
+	float free = max(b.x - free_from, 1e-3);
+	float at = clamp((share * b.x - free_from) / free, 0.0, 1.0) * float(MOTION_SAMPLES - 1);
+	int j = min(int(at), MOTION_SAMPLES - 2);
+	float u = at - float(j);
+	vec3 d0 = mix(motion_sample(sb, j, row, free), motion_sample(sa, j, row, free), b.w);
+	vec3 d1 = mix(motion_sample(sb, j + 1, row, free), motion_sample(sa, j + 1, row, free), b.w);
+	// The strand's turn between its samples, over their spacing.
+	tangent = normalize(tangent + weight * (d1 - d0) / (free / float(MOTION_SAMPLES - 1)));
+	return rest + mix(d0, d1, u) * weight;
+}
+
+// Where a hair swinging as one goes: [param past] m past where it stops staying put, turned about there towards
+// [param swing] (the sine of the turn: m of swing per m past). A turn, not a shift: shifted, a hair hanging down
+// grew by as much as it swung down (a jump's landing drew it up to 80 % longer) -- so only the swing across the
+// hair counts, and what it moves aside it gives up along itself.
+vec3 hair_swung(vec3 tangent, vec3 swing, float past) {
+	vec3 along = normalize(tangent);
+	vec3 aside = swing - along * dot(swing, along);
+	float sine = length(aside);
+	if (sine < 1e-5) {
+		return vec3(0.0);
+	}
+	float turned = min(sine, 0.9);
+	return past * (aside * (turned / sine) - along * (1.0 - sqrt(1.0 - turned * turned)));
+}
+
+void vertex() {
+	model_pos = VERTEX;
+	if (dot(CUSTOM0.xyz, CUSTOM0.xyz) > 0.25) {
+		TANGENT = CUSTOM0.xyz;
+		strip_uv = vec2(float(VERTEX_ID % 2), CUSTOM0.w);
+	} else {
+		strip_uv = UV;
+	}
+	if (has_motion > 0.5 && hair_motion.x > 0.5) {
+		VERTEX = hair_moved(VERTEX, TANGENT, VERTEX_ID, vertices_per_hair, strip_uv.y, int(hair_motion.x + 0.5) - 1);
+	} else if (has_motion > 0.5 && dot(hair_motion.yzw, hair_motion.yzw) > 0.0) {
+		// Farther off, the hair swings as one (HairMotion's pendulum: yzw, m at 10 cm past the fixed length).
+		int guide = (VERTEX_ID / vertices_per_hair) % guide_count;
+		vec4 b = texelFetch(motion_binding, ivec2(guide % 256, guide / 256), 0);
+		float past = max(strip_uv.y * b.x - (b.y < 0.0 ? fixed_length * -b.y : b.y), 0.0);
+		VERTEX += hair_swung(TANGENT, hair_motion.yzw * (smoothstep(0.0, free_blend, past) / 0.1), past);
+	} else if (is_beard > 0.5 && hair_motion.w > 0.0) {
+		// A long beard's end swings: past beard_fixed, as much as it is past it.
+		float past = max(COLOR.r * hair_motion.w - beard_fixed, 0.0);
+		VERTEX += hair_swung(TANGENT, hair_motion.xyz * (smoothstep(0.0, free_blend, past) / 0.1), past);
+	}
+	view_to_model = inverse(mat3(MODEL_MATRIX)) * mat3(INV_VIEW_MATRIX);
+	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	vec3 along = normalize((MODELVIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
+	// Across the line of sight (an orthographic camera looks down -Z everywhere).
+	bool flat_view = PROJECTION_MATRIX[3][3] > 0.5;
+	vec3 to_eye = flat_view ? vec3(0.0, 0.0, 1.0) : normalize(-at);
+	vec3 across = cross(along, to_eye);
+	across = length(across) > 1e-4 ? normalize(across) : vec3(1.0, 0.0, 0.0);
+	// The size of a pixel at the hair, in metres. abs(): the engine flips the projection's Y when it renders
+	// to a texture -- which it always does -- and a negative size made every hair's true width negative: all
+	// of them drawn a pixel wide at min_coverage, however near.
+	float pixel = (flat_view ? 2.0 : -at.z * 2.0) / abs(PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float widen = 1.0;
+	bool dropped = false;
+	if (lod_compensate > 0.5 && !flat_view) {
+		// The engine's measure: the camera's distance to the box (world axes), the mesh's largest scale.
+		vec3 half_box = 0.5 * lod_box_size;
+		vec3 to_box = mat3(INV_VIEW_MATRIX) * (MODELVIEW_MATRIX * vec4(lod_box_origin + half_box, 1.0)).xyz;
+		vec3 reach = abs(MODEL_MATRIX[0].xyz) * half_box.x + abs(MODEL_MATRIX[1].xyz) * half_box.y
+				+ abs(MODEL_MATRIX[2].xyz) * half_box.z;
+		float distance = length(max(abs(to_box) - reach, vec3(0.0)));
+		float scale = max(length(MODEL_MATRIX[0].xyz), max(length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz)));
+		float allowed = mesh_lod_threshold * distance * 2.0 / abs(PROJECTION_MATRIX[0][0] * VIEWPORT_SIZE.x * scale);
+		float share = lod_share(allowed);
+		float rank = (float(VERTEX_ID / vertices_per_hair) + 0.5) / float(hair_count);
+		dropped = rank > share;
+		widen = 1.0 / share;
+	}
+	// Where the hair thins out (the hairline: COLOR.a, the density at the root) its hairs are finer too.
+	float fine = mix(hairline_width, 1.0, smoothstep(0.2, 0.9, COLOR.a));
+	true_half = 0.5 * hair_width * mix(female_width, 1.0, hair_look.w) * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
+	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
+	drawn_half = max(true_half, 0.5) + expand_pixels;
+	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
+	// A dropped hair: all its vertices on one point, nothing drawn.
+	POSITION = dropped ? vec4(0.0, 0.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at, 1.0);
+}
+
+void fragment() {
+	vec3 air_light;
+	vec3 air_t;
+	air_between(SCREEN_UV, FRAGCOORD.xy, normalize((INV_VIEW_MATRIX * vec4(VERTEX, 0.0)).xyz), length(VERTEX),
+			air_light, air_t);
+	float air_cover = 1.0 - dot(air_t, vec3(1.0 / 3.0));
+	FOG = vec4(air_cover > 1e-4 ? air_light / air_cover : vec3(0.0), air_cover);
+	float ident = COLOR.g;
+	// A shorter cut: every hair ends near the kept length, none at quite the same place.
+	float length_kept = mix(hair_look.x, hair_look.y, is_beard);
+	float kept = length_kept >= 0.999 ? 2.0 : length_kept * (0.88 + 0.24 * ident);
+	// The hairline thins out: fewer hairs where the hair is sparse.
+	if (COLOR.r > kept || ident > COLOR.a * 1.4 + 0.1) {
+		discard;
+	}
+	// Coverage across the strip: 1 inside the hair, fading out over the soft edge. A hair under a pixel is
+	// drawn a pixel wide (plus the edge) and covers only its share of that: summed across the strip, as
+	// much as its true width.
+	float dist = abs(strip_uv.x - 0.5) * 2.0 * drawn_half;
+	float cover = clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
+	if (true_half < 0.5) {
+		// Where the hair thins out (the hairline) its hairs are finer, the floor lower: the skin shows through.
+		float floor_cover = lod_compensate > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)
+				* mix(0.35, 1.0, smoothstep(0.2, 0.9, COLOR.a));
+		cover *= max(2.0 * true_half / (1.0 + expand_pixels), floor_cover);
+	}
+	// The tip fades, and so does the end of a cut hair.
+	// A man's share of these hairs' length (male_kept): they end sooner along the strip, tapering there.
+	float strip_end = mix(1.0, male_kept, hair_look.w);
+	if (strip_uv.y > strip_end) {
+		discard;
+	}
+	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
+	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
+	ALPHA = cover * tip * cut;
+	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);
+	float pigmented = 1.0;
+	if (hair_look.z > 0.001) {
+		// Greying hair is white hairs among coloured ones, not every hair a little greyer. The pigment's colour
+		// back from under the grey (CharacterAppearance.hair_colour mixes them, in sRGB), then this kind's shade
+		// (its share of the grey) as the mean of its hairs: that share of them white, the others the pigment's.
+		// Seen from too far to tell a hair from the next, the head is the shade it was.
+		vec3 pigment_srgb = clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.z) / max(1.0 - hair_look.z, 0.08),
+				vec3(0.0), vec3(1.0));
+		vec3 pigment = to_linear(pigment_srgb);
+		vec3 white = to_linear(WHITE_HAIR);
+		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, hair_look.z * grey_share));
+		float lighter = dot(white - pigment, LUMINANCE);
+		// A blond's hairs are as light as white ones: their share cannot be told from the shade, it is the grey's.
+		float share = mix(hair_look.z * grey_share, clamp(dot(shade - pigment, LUMINANCE) / max(lighter, 1e-3), 0.0, 1.0),
+				smoothstep(0.03, 0.12, lighter));
+		// A drawn hair stands for several (hairs_per_strand): as many of them white as chance gives it, its
+		// colour their mean -- drawn all white or all coloured, a head's wide hairs were a zebra's stripes.
+		float chance = (fract(ident * 157.6) + fract(ident * 311.7 + 0.37) - 1.0) / 0.408;
+		float whites = hairs_per_strand < 1.5 ? step(fract(ident * 157.6), share)
+				: clamp(share + sqrt(share * (1.0 - share) / hairs_per_strand) * chance, 0.0, 1.0);
+		// Nearly white, the pigment under the grey is no longer known: the shade itself.
+		float known = 1.0 - smoothstep(0.9, 1.0, hair_look.z);
+		coloured = mix(shade, mix(pigment, white, whites), known);
+		pigmented = mix(1.0 - hair_look.z * grey_share, 1.0 - whites, known);
+	}
+	// The blackest hair's own colour, no lighter: its grey comes from the highlights (hair_highlights' white one), each
+	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker
+	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
+	// faces remade, 2026-12-13); 0.07 with this.
+	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
+	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
+	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * pigmented * vec3(0.1, 0.0, -0.16);
+	base *= 1.0 + tip_lighten * pigmented * smoothstep(0.1, 0.45, COLOR.r * style_length) * vec3(1.0, 0.94, 0.8);
+	if (has_volume > 0.5) {
+		// The ambient light that gets in between the hairs to this one.
+		float depth = texture(density_volume, (model_pos - volume_origin) / volume_size).g;
+		AO = mix(1.0, exp(-extinction_scale * depth), ambient_shade);
+		ALBEDO = base;
+	} else {
+		// Darker against the head and at the roots, where light does not reach between the hairs.
+		float lit = mix(1.0 - inner_shadow, 1.0, COLOR.b) * mix(1.0 - inner_shadow, 1.05, smoothstep(0.0, 0.5, strip_uv.y));
+		ALBEDO = base * lit;
+	}
+	// Lit as the volume the hair makes, whichever side of a strip is seen.
+	NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
+	hair_direction = normalize(TANGENT);
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.0;
+}
+
+// The light scattered between the hairs (diffuse) and the three highlights. The skull blocks the light
+// from behind (head_block): without it, the far side's hairs would glow through the head wherever shadows
+// are off (remote avatars far away).
+// With a volume, the light that reaches this hair through the others (through): the highlights take it as it
+// is; the scattered light gets in deeper -- it has gone round the hairs -- and deepens in colour on its way.
+void light() {
+	float head_block = smoothstep(-0.6, 0.05, dot(NORMAL, LIGHT));
+	float through = 1.0;
+	if (has_volume > 0.5) {
+		vec3 dir = normalize(view_to_model * LIGHT) * volume_cell;
+		vec3 p = model_pos + 0.5 * dir;
+		float tau = 0.0;
+		for (int i = 0; i < 8; i++) {
+			tau += texture(density_volume, (p - volume_origin) / volume_size).r;
+			p += dir;
+		}
+		through = exp(-extinction_scale * tau * volume_cell);
+	}
+	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
+	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
+			* hair_scatter_tint(ALBEDO, through, deep_tint);
+	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
+			radians(cuticle_tilt), spec_strength, transmission, through_hairs);
+}

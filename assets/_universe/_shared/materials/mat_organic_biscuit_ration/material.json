@@ -1,0 +1,29 @@
+{
+  "id": "mat_organic_biscuit_ration",
+  "display_name": "Biscuit ration",
+  "tags": [
+    "organic",
+    "prop"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.3379,
+    0.2861,
+    0.1473
+  ],
+  "roughness": 0.5,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Irong",
+  "ai_generated": false,
+  "notes": "Food prop in Godot.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

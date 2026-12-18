@@ -1,0 +1,33 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 10000.0,
+			"frequency": 1.0,
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id",
+				"origin_lon",
+				"origin_lat",
+				"air_east",
+				"air_north",
+				"radius_m",
+				"height_m",
+				"wind_m_s",
+				"spin",
+				"peak",
+				"born_at",
+				"dies_at"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 10000.0,
+			"frequency": 1.0,
+			"properties": [
+				"scenename"
+			]
+		}
+	]
+}

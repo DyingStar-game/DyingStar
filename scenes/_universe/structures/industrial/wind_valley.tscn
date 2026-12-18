@@ -1,0 +1,72 @@
+[gd_scene format=3 uid="uid://bn1lq4a5rqcgr"]
+
+[ext_resource type="PackedScene" uid="uid://bdxjibeoa055g" path="res://assets/_universe/structures/industrial/wind_valley_bridge.glb" id="1_p27tt"]
+[ext_resource type="PackedScene" uid="uid://btgke3btm5ma7" path="res://assets/_universe/structures/industrial/wind_valley_fan.glb" id="2_svp04"]
+[ext_resource type="Material" uid="uid://cmreo7rjq0ava" path="res://assets/_universe/environment/terrain/regolith_grey.tres" id="2_urp1l"]
+[ext_resource type="Script" path="res://scenes/common/terrain_blend.gd" id="tblend_ds"]
+
+[sub_resource type="PhysicsMaterial" id="PhysicsMaterial_yy05e"]
+friction = 0.5
+rough = true
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_p27tt"]
+size = Vector3(299.36741340111166, 65.56090138369495, 10)
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_dagjk"]
+size = Vector3(49.65505270586982, 37.93089269361008, 10)
+
+[node name="WindValley" type="RigidBody3D" unique_id=444361552]
+freeze = true
+
+
+[node name="TerrainBlend" type="Node" parent="."]
+script = ExtResource("tblend_ds")
+[node name="wind_valley_bridge" parent="." unique_id=164632456 instance=ExtResource("1_p27tt")]
+physics_material_override = SubResource("PhysicsMaterial_yy05e")
+
+[node name="PONT_EXPORT" parent="wind_valley_bridge" index="0" unique_id=328580297]
+surface_material_override/0 = ExtResource("2_urp1l")
+
+[node name="wind_valley_fan" parent="." unique_id=418803296 instance=ExtResource("2_svp04")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 92, 0)
+
+[node name="FAN_EXPORT" parent="wind_valley_fan" index="0" unique_id=1554293]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="AnimationPlayer" parent="wind_valley_fan" index="1" unique_id=360349945]
+autoplay = &"FANEAction_003"
+
+[node name="wind_valley_fan_little1" parent="." unique_id=407842810 instance=ExtResource("2_svp04")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 72, 74, 0)
+
+[node name="FAN_EXPORT" parent="wind_valley_fan_little1" index="0" unique_id=1554293]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="AnimationPlayer" parent="wind_valley_fan_little1" index="1" unique_id=360349945]
+autoplay = &"FANEAction_003"
+
+[node name="wind_valley_fan_little2" parent="." unique_id=2032810050 instance=ExtResource("2_svp04")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -72, 74, 0)
+
+[node name="FAN_EXPORT" parent="wind_valley_fan_little2" index="0" unique_id=1554293]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+
+[node name="AnimationPlayer" parent="wind_valley_fan_little2" index="1" unique_id=360349945]
+autoplay = &"FANEAction_003"
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=676848505]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.20795058873046912, 97.19756434875488, 0)
+shape = SubResource("BoxShape3D_p27tt")
+
+[node name="CollisionShape3D2" type="CollisionShape3D" parent="." unique_id=1771692447]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 124.3454246520996, 19.57107295879385, 0)
+shape = SubResource("BoxShape3D_dagjk")
+
+[node name="CollisionShape3D3" type="CollisionShape3D" parent="." unique_id=1455292531]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -124.76487067397392, 19.57107295879385, 0)
+shape = SubResource("BoxShape3D_dagjk")
+
+[editable path="wind_valley_bridge"]
+[editable path="wind_valley_fan"]
+[editable path="wind_valley_fan_little1"]
+[editable path="wind_valley_fan_little2"]

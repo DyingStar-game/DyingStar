@@ -1,0 +1,12 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://c7yvs1lgxt444"]
+
+[resource]
+resource_name = "mat_plastic_orange_translucent"
+transparency = 1
+albedo_color = Color(0.9137255, 0.4392157, 0, 0.78431374)
+metallic_specular = 0.6
+roughness = 0.2
+backlight_enabled = true
+backlight = Color(0.9999998, 0.5376945, 0.17250046, 1)
+refraction_enabled = true
+refraction_scale = 0.02

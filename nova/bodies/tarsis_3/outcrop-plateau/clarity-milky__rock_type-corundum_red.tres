@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/relief_min_m": -4.0,
+"ground/relief_max_m": 8.0,
+"ground/relief_wavelength_m": 240.0
+}
+note = "Corindon rouge laiteux de Tarsis 3 : son relief (affleurements stratifiés) ; son sol, roche en hex-tiles et plages de régolithe, est celui de tout le plateau (archétype outcrop-plateau)."

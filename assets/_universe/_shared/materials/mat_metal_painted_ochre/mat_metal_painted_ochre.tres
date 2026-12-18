@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://dvj28cdo3457a"]
+
+[resource]
+resource_name = "mat_metal_painted_ochre"
+albedo_color = Color(0.67058825, 0.5372549, 0.07058824, 1)
+roughness = 0.21

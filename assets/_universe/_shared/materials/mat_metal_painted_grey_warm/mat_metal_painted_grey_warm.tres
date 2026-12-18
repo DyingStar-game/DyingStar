@@ -1,0 +1,6 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_metal_painted_grey_warm"
+albedo_color = Color(0.32291666, 0.320374, 0.28731957, 1)
+roughness = 0.39

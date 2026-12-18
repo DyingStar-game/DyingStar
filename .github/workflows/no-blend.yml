@@ -1,0 +1,22 @@
+name: "No .blend in the repository"
+
+# The models' Blender sources live on the team's Nextcloud (3D-Assets, which mirrors assets/); the
+# repository keeps only what the game reads, the exported .glb and its credit. The material library is
+# the one .blend allowed (tools/check_no_blend.py). Runs on every pull request: it takes seconds.
+on:
+  pull_request:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+jobs:
+  no-blend:
+    name: No .blend but the material library
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check
+        run: python3 tools/check_no_blend.py

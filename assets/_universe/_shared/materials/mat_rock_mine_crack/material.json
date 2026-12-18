@@ -1,0 +1,30 @@
+{
+  "id": "mat_rock_mine_crack",
+  "display_name": "Mine crack",
+  "tags": [
+    "rock",
+    "cracked",
+    "wall"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.4132,
+    0.2621,
+    0.1591
+  ],
+  "roughness": 0.9,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "AmbientCG",
+  "ai_generated": false,
+  "notes": "Triplanar in Godot. Source: https://ambientcg.com/a/Rock029",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

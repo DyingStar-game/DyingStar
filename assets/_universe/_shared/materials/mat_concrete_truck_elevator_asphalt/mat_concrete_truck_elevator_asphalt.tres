@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[resource]
+resource_name = "mat_concrete_truck_elevator_asphalt"
+cull_mode = 2
+albedo_color = Color(0.293372, 0.293372, 0.293372, 1)
+roughness = 0.92

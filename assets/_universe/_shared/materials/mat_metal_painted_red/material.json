@@ -1,0 +1,29 @@
+{
+  "id": "mat_metal_painted_red",
+  "display_name": "Painted metal, red",
+  "tags": [
+    "metal",
+    "painted"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.9063,
+    0.1517,
+    0.1517
+  ],
+  "roughness": 0.5,
+  "metallic": 0.12,
+  "license": "CC0-1.0",
+  "author": "Discord - Kankan - 415122592337362944",
+  "ai_generated": false,
+  "notes": "Container habitat handle.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

@@ -1,0 +1,45 @@
+[gd_scene format=3 uid="uid://d14u2bcesufk6"]
+
+[ext_resource type="Script" uid="uid://2gv1i0qcoba4" path="res://scenes/_universe/structures/buildings/spawn_building.gd" id="1_5damd"]
+[ext_resource type="PackedScene" uid="uid://dpmnrscsn5b2b" path="res://scenes/_universe/structures/buildings/container_apartment.tscn" id="2_w6uy3"]
+[ext_resource type="Script" uid="uid://custckqbhkkow" path="res://scenes/planet/pad/terrain_pad.gd" id="5_qyjbv"]
+[ext_resource type="Script" uid="uid://eaonkg3hk6kk" path="res://scenes/common/map_marker.gd" id="mm_script"]
+[ext_resource type="Script" uid="uid://crq5yq1gfb42p" path="res://scenes/globals/prop_sync.gd" id="propsync_ds"]
+
+[sub_resource type="BoxShape3D" id="BoxShape3D_htkwp"]
+
+[node name="SpawnBuilding" type="StaticBody3D" unique_id=1280922415]
+collision_mask = 0
+script = ExtResource("1_5damd")
+
+[node name="PropSync" type="Node" parent="." unique_id=789817988]
+script = ExtResource("propsync_ds")
+type_name = "spawnbuilding"
+
+[node name="MultiMeshInstance3D" type="MultiMeshInstance3D" parent="." unique_id=439571947]
+
+[node name="0-0-0" parent="MultiMeshInstance3D" unique_id=2031023889 instance=ExtResource("2_w6uy3")]
+unique_name_in_owner = true
+
+[node name="Area3D" type="Area3D" parent="." unique_id=1669198076 groups=["spawn"]]
+collision_layer = 16
+monitoring = false
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="Area3D" unique_id=1057822611]
+unique_name_in_owner = true
+shape = SubResource("BoxShape3D_htkwp")
+debug_fill = false
+
+[node name="TerrainPad" type="Node3D" parent="." unique_id=849244852]
+script = ExtResource("5_qyjbv")
+metadata/_custom_type_script = "uid://custckqbhkkow"
+
+[node name="Ground" type="CSGBox3D" parent="TerrainPad" unique_id=1799472417]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -6.8372984, 0, 26.171080589294434)
+size = Vector3(14.674596632818975, 0.2, 53.34216228355013)
+
+[node name="MapMarker" type="Node3D" parent="." unique_id=1603354784]
+script = ExtResource("mm_script")
+label = "%%MAP_MARKER_HOUSING_BLOCK"
+importance = 2
+max_view_m = 1500.0

@@ -1,0 +1,29 @@
+{
+  "id": "mat_plastic_black_glossy",
+  "display_name": "Black plastic, glossy",
+  "tags": [
+    "plastic",
+    "prop"
+  ],
+  "physical_size_m": [
+    1.0,
+    1.0
+  ],
+  "albedo_color": [
+    0.0839,
+    0.0839,
+    0.0839
+  ],
+  "roughness": 0.2,
+  "metallic": 0.0,
+  "license": "CC0-1.0",
+  "author": "Discord - The_Moye - 215147560246050816",
+  "ai_generated": false,
+  "notes": "Vehicle lift kiosk screen border.",
+  "godot": "handmade",
+  "delivery": {
+    "type": "hosted",
+    "version": 1
+  },
+  "maps": {}
+}

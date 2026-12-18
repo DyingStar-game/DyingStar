@@ -1,0 +1,7 @@
+[gd_resource type="StandardMaterial3D" format=3 uid="uid://cnd4glaqf4nwr"]
+
+[resource]
+resource_name = "mat_plastic_black_glossy"
+albedo_color = Color(0.083911665, 0.083911665, 0.083911665, 1)
+metallic_specular = 0.3
+roughness = 0.2

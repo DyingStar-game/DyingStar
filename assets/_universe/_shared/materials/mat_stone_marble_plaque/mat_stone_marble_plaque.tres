@@ -1,0 +1,29 @@
+[gd_resource type="ShaderMaterial" format=3 uid="uid://8hd3k8b71fn8"]
+
+[ext_resource type="Texture2D" uid="uid://cp4j7s308bemp" path="res://assets/_universe/_shared/materials/mat_stone_marble_plaque/tex_stone_marble_plaque_albedo.png" id="1_od0hr"]
+[ext_resource type="Texture2D" uid="uid://cwi7hgnuflufe" path="res://assets/_universe/_shared/materials/mat_stone_marble_plaque/tex_stone_marble_plaque_normal.jpg" id="2_wilim"]
+[ext_resource type="Shader" uid="uid://cr7fgqtyshdhn" path="res://assets/_universe/_shared/materials/mat_stone_marble_white/stone_marble.gdshader" id="3_m2aq6"]
+
+[sub_resource type="CompressedTexture2D" id="CompressedTexture2D_ahrqn"]
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_2y5yr"]
+transparency = 1
+albedo_texture = ExtResource("1_od0hr")
+normal_enabled = true
+normal_scale = -0.5
+normal_texture = ExtResource("2_wilim")
+heightmap_scale = 0.0
+heightmap_texture = SubResource("CompressedTexture2D_ahrqn")
+
+[resource]
+resource_name = "mat_stone_marble_plaque"
+render_priority = 0
+next_pass = SubResource("StandardMaterial3D_2y5yr")
+shader = ExtResource("3_m2aq6")
+shader_parameter/marble_base_color = Color(0.80717254, 0.80545515, 0.92012763, 1)
+shader_parameter/marble_vein_color = Color(0.6539474, 0.71020097, 0.8058573, 1)
+shader_parameter/marble_scale = 7.94200037398512
+shader_parameter/vein_intensity = 1.60800007638
+shader_parameter/vein_sharpness = 0.63600002695012
+shader_parameter/vein_thickness = 1.5690000712676202
+shader_parameter/vein_complexity = 1.3650000410875

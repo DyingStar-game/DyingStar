@@ -1,0 +1,26 @@
+{
+	"channels": [
+		{
+			"zone": 0,
+			"distance": 8000.0,
+			"frequency": 1.0,
+			"properties": [
+				"position",
+				"rotation",
+				"parent_id"
+			]
+		},
+		{
+			"zone": 6,
+			"distance": 8001.0,
+			"frequency": 1.0,
+			"properties": [
+				"scenename",
+				"label",
+				"owner_id",
+				"owner_name",
+				"items"
+			]
+		}
+	]
+}

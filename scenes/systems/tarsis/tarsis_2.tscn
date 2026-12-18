@@ -1,0 +1,50 @@
+[gd_scene format=3 uid="uid://bx0o3vnsih2b4"]
+
+[ext_resource type="Script" uid="uid://b0v8ajsviht7s" path="res://scenes/planet/planet_body.gd" id="1_hw5q4"]
+[ext_resource type="Script" uid="uid://8fhdm7c3vu4q" path="res://scenes/planet/planet_data.gd" id="2_j80j8"]
+[ext_resource type="Material" uid="uid://dnuxm1icjla6l" path="res://assets/_universe/environment/terrain/terrain_biome.tres" id="3_4u8wv"]
+[ext_resource type="Script" uid="uid://cq77afru14v7i" path="res://scenes/planet/planet_terrain.gd" id="3_xf8wh"]
+[ext_resource type="Script" uid="uid://div808554lq5w" path="res://scenes/planet/debug_chunk_exporter.gd" id="5_8vuo1"]
+[ext_resource type="Resource" path="res://scenes/planet/atmospheres/tarsis_2.tres" id="atmosphere"]
+
+[sub_resource type="Resource" id="PlanetData_tarsis4"]
+script = ExtResource("2_j80j8")
+planet_name = "tarsis_2"
+atmosphere_profile = ExtResource("atmosphere")
+surface_gravity = 2.91
+chunk_export_depth = 6
+terrain_material = ExtResource("3_4u8wv")
+max_quadtree_depth = 13
+crack_spacing_m = 4000.0
+crack_width_m = 250.0
+crack_depth_m = 180.0
+debug_color_skirts = true
+chunk_heightmaps_dir = "assets/qgis/export/tarsis_2_chunks"
+
+[node name="Tarsis2" type="Node3D" unique_id=134586975]
+script = ExtResource("1_hw5q4")
+planet_data = SubResource("PlanetData_tarsis4")
+rotation_period_hours = 57.7596236145087
+display_name = "Tarsis II"
+map_radius_km = 3122.7
+map_color = Color(0.560, 0.440, 0.170, 1)
+axial_tilt_deg = 21.0360101715681
+orbit_periapsis_au = 0.142718318697037
+orbit_apoapsis_au = 0.15461151192179
+orbit_inclination_deg = 0.140645831363347
+orbit_ascending_node_deg = 130.393581342233
+orbit_arg_periapsis_deg = 189.489978492792
+orbit_mean_anomaly_deg = 282.9
+orbit_mass_earths = 0.0712940836580695
+orbit_primary_mass_kg = 1.5088184368786238e+30
+
+[node name="PlanetTerrain" type="Node3D" parent="." unique_id=1620902558]
+script = ExtResource("3_xf8wh")
+editor_goto_lon = -39.55558187662332
+editor_goto_lat = 24.85200755796846
+editor_goto_x = 4450891.0
+editor_goto_y = 2673782.0
+editor_goto_z = 3676289
+
+[node name="DebugChunkExporter" type="Node" parent="PlanetTerrain" unique_id=2134744641]
+script = ExtResource("5_8vuo1")

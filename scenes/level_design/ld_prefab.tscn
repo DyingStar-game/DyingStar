@@ -1,0 +1,12 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/level_design/ld_prefab.gd" id="1_prefab"]
+[ext_resource type="Script" path="res://scenes/globals/prop_sync.gd" id="2_sync"]
+
+[node name="LdPrefab" type="StaticBody3D"]
+script = ExtResource("1_prefab")
+
+[node name="PropSync" type="Node" parent="."]
+script = ExtResource("2_sync")
+type_name = "ld_prefab"
+server_publishes_pose = false

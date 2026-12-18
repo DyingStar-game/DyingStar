@@ -4,8 +4,11 @@ extends CanvasLayer
 
 signal exited
 
+## Heading shown at the top of the error panel.
 @export var title: String
+## Body text of the panel. Replaced by GameOrchestrator.connexion_error_message when that one is set.
 @export var message: String
+## Text of the button that closes the panel and returns to the universe menu.
 @export var exit_button_label: String
 
 @onready var background: ColorRect = $ErrorMessage/Background
@@ -16,7 +19,11 @@ signal exited
 
 func _ready() -> void:
 	title_label.text = title
-	message_label.text = message
+	if GameOrchestrator.connexion_error_message != "":
+		message_label.text = GameOrchestrator.connexion_error_message
+		GameOrchestrator.connexion_error_message = ""
+	else:
+		message_label.text = message
 	exit_btn.text = exit_button_label
 
 	background.color.a = 0
@@ -51,4 +58,9 @@ func hide_message():
 
 func _on_exit_btn_pressed() -> void:
 	exited.emit()
-	GameOrchestrator.change_game_state(GameOrchestrator.GameStates.HOME_MENU)
+	# Same as the pause menu: leaving for the menu releases the session (socket + voice room +
+	# agent). Done HERE, on the user's click, and never on the CONNEXION_ERROR transition itself --
+	# that one is raised by the client from inside its own start_client() coroutine, so freeing the
+	# agent there would destroy the object while its code is still running.
+	NetworkOrchestrator.release_network_agent()
+	GameOrchestrator.change_game_state(GameOrchestrator.GameStates.UNIVERSE_MENU)

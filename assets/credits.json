@@ -1,0 +1,4958 @@
+{
+	"music": [
+		{
+			"asset": "a_starry_night.ogg",
+			"path": "res://assets/_universe/audio/music/a_starry_night.ogg",
+			"author": "Koothka",
+			"source": "Discord",
+			"id": "311230863675359232",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "balade.ogg",
+			"path": "res://assets/_universe/audio/music/balade.ogg",
+			"author": "LRC",
+			"source": "Discord",
+			"id": "169605761494810624",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beyond_horizon.mp3",
+			"path": "res://assets/_universe/audio/music/beyond_horizon.mp3",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beyond_horizon_percu.mp3",
+			"path": "res://assets/_universe/audio/music/beyond_horizon_percu.mp3",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dyingstar_mixage_v3.mp3",
+			"path": "res://assets/_universe/audio/music/dyingstar_mixage_v3.mp3",
+			"author": "Repto Eternef",
+			"source": "Discord",
+			"id": "322087903414976515",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "DyingStart_testV1.mp3",
+			"path": "res://assets/_universe/audio/music/DyingStart_testV1.mp3",
+			"author": "Repto Eternef",
+			"source": "Discord",
+			"id": "322087903414976515",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dynamic_event_1_wip.ogg",
+			"path": "res://assets/_universe/audio/music/dynamic_event_1_wip.ogg",
+			"author": "Solstium",
+			"source": "Discord",
+			"id": "116239126713335808",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "embrace_the_chaos.ogg",
+			"path": "res://assets/_universe/audio/music/embrace_the_chaos.ogg",
+			"author": "Solstium",
+			"source": "Discord",
+			"id": "116239126713335808",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eva_atmo_1_wip.ogg",
+			"path": "res://assets/_universe/audio/music/eva_atmo_1_wip.ogg",
+			"author": "Solstium",
+			"source": "Discord",
+			"id": "116239126713335808",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "gravity_waves_wip.ogg",
+			"path": "res://assets/_universe/audio/music/gravity_waves_wip.ogg",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "hyperpropre.mp3",
+			"path": "res://assets/_universe/audio/music/hyperpropre.mp3",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "leberch_ambient.mp3",
+			"path": "res://assets/_universe/audio/music/leberch_ambient.mp3",
+			"author": "leberch",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/music/ambient-ambient-ambient-music-604092/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "lodestar_alan_mihaly.mp3",
+			"path": "res://assets/_universe/audio/music/lodestar_alan_mihaly.mp3",
+			"author": "Alan Mihàly",
+			"source": "Discord",
+			"id": "1123047331693068420",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "meditative_hang_drum.ogg",
+			"path": "res://assets/_universe/audio/music/meditative_hang_drum.ogg",
+			"author": "Siarhei_Korbut",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/music/meditationspiritual-meditative-hang-drum-389564/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "meloncholia.ogg",
+			"path": "res://assets/_universe/audio/music/meloncholia.ogg",
+			"author": "Koothka",
+			"source": "Discord",
+			"id": "311230863675359232",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mist.mp3",
+			"path": "res://assets/_universe/audio/music/mist.mp3",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "overloaded.ogg",
+			"path": "res://assets/_universe/audio/music/overloaded.ogg",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "sandbox_ambiance.ogg",
+			"path": "res://assets/_universe/audio/music/sandbox_ambiance.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sandbox_peacefull_explo_1-DUDUK.ogg",
+			"path": "res://assets/_universe/audio/music/sandbox_peacefull_explo_1-DUDUK.ogg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sandwave_wip.ogg",
+			"path": "res://assets/_universe/audio/music/sandwave_wip.ogg",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "shooting_star_crunch_wip.ogg",
+			"path": "res://assets/_universe/audio/music/shooting_star_crunch_wip.ogg",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "syd_where_are_you.ogg",
+			"path": "res://assets/_universe/audio/music/syd_where_are_you.ogg",
+			"author": "Alan Mihàly",
+			"source": "Discord",
+			"id": "1123047331693068420",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "the_funky_lounge_folks_small_rabbits.ogg",
+			"path": "res://assets/_universe/audio/music/the_funky_lounge_folks_small_rabbits.ogg",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "the_need_for_silence_v10.ogg",
+			"path": "res://assets/_universe/audio/music/the_need_for_silence_v10.ogg",
+			"author": "Solstium",
+			"source": "Discord",
+			"id": "116239126713335808",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "the_requiem_of_stars.mp3",
+			"path": "res://assets/_universe/audio/music/the_requiem_of_stars.mp3",
+			"author": "ONECinematicStudio",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/music/orchestral-the-requiem-of-stars-epic-operatic-amp-cosmic-orchestral-finale-529074/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "tin_can.ogg",
+			"path": "res://assets/_universe/audio/music/tin_can.ogg",
+			"author": "Solstium",
+			"source": "Discord",
+			"id": "116239126713335808",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		}
+	],
+	"sfx": [
+		{
+			"asset": "ash-fall-loop-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/ash-fall-loop-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ash-fall-loop-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/ash-fall-loop-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ash-fall-loop-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/ash-fall-loop-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "button.mp3",
+			"path": "res://assets/_universe/audio/sfx/ui/button.mp3",
+			"author": "RescopicSound",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/750433/",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "button_important.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/button_important.ogg",
+			"author": "joseegn",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/756269/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "car-handbreak-off.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/car-handbreak-off.ogg",
+			"author": "Sadiquecat",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/819022/",
+			"license": "CC0"
+		},
+		{
+			"asset": "car-handbreak-on.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/car-handbreak-on.ogg",
+			"author": "Sadiquecat",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/819022/",
+			"license": "CC0"
+		},
+		{
+			"asset": "cave-ambience.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/cave-ambience.ogg",
+			"author": "IanStarGem",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/478812/",
+			"license": "CC0"
+		},
+		{
+			"asset": "clothes-long-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-long-1.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "clothes-long-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-long-2.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "clothes-long-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-long-3.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "clothes-long-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-long-4.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "clothes-short-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-short-1.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "clothes-short-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/clothes-short-2.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "container-door-close.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/container-door-close.ogg",
+			"author": "xdrav",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/112843/",
+			"license": "CC0"
+		},
+		{
+			"asset": "container-door-open.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/container-door-open.ogg",
+			"author": "xdrav",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/112843/",
+			"license": "CC0"
+		},
+		{
+			"asset": "conveyor-belt-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/conveyor-belt-loop.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crate-pick-up.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/crate-pick-up.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crate-put-down-ground.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/crate-put-down-ground.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crate-put-down-metal.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/crate-put-down-metal.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dispenser-delivery.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/dispenser-delivery.ogg",
+			"author": "JarredGibb",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/219491/",
+			"license": "CC0"
+		},
+		{
+			"asset": "dispenser-hatch-open.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/dispenser-hatch-open.ogg",
+			"author": "gropkcor",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/392240/",
+			"license": "CC0"
+		},
+		{
+			"asset": "dispenser-idle-hum.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/dispenser-idle-hum.ogg",
+			"author": "loganzsound",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/861546/",
+			"license": "CC0"
+		},
+		{
+			"asset": "drawer-close.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/drawer-close.ogg",
+			"author": "zazz.sound.design",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/353622/",
+			"license": "CC0"
+		},
+		{
+			"asset": "drawer-open.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/drawer-open.ogg",
+			"author": "zazz.sound.design",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/353622/",
+			"license": "CC0"
+		},
+		{
+			"asset": "dust-devil-pass-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-devil-pass-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-devil-pass-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-devil-pass-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-devil-pass-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-devil-pass-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-lightning-far-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-lightning-far-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-lightning-far-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-lightning-far-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-lightning-far-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-lightning-far-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-lightning-far-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-lightning-far-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-approach-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-approach-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-approach-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-approach-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-approach-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-approach-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-approach-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-approach-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-front-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-front-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-front-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-front-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-front-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-front-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-front-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-front-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-inside-loop-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-inside-loop-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-inside-loop-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-inside-loop-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust-wall-inside-loop-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/dust-wall-inside-loop-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-blast-wave-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-blast-wave-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-blast-wave-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-blast-wave-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-blast-wave-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-blast-wave-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-blast-wave-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-blast-wave-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-explosion-far-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-explosion-far-1.ogg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eruption-explosion-far-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/eruption-explosion-far-2.ogg",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "eva-thrust-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/eva-thrust-loop.ogg",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "generator-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/generator-loop.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "geothermal-steam-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/geothermal-steam-loop.ogg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hammer-drill-end.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/hammer-drill-end.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hammer-drill-equip.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/hammer-drill-equip.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hammer-drill-fail.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/hammer-drill-fail.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hammer-drill-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/hammer-drill-loop.ogg",
+			"author": "tanweraman",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/sound-effects/road-hammer-drill-machine-short-278458/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "lava-bomb-impact-large-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-large-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-medium-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-medium-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-medium-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-medium-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-medium-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-medium-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-medium-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-medium-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-small-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-small-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lava-bomb-impact-small-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/lava-bomb-impact-small-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lift-departure-alarm.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/vehicle_lift/lift-departure-alarm.ogg",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lift-platform-rolling.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/vehicle_lift/lift-platform-rolling.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lift-platform-running-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/vehicle_lift/lift-platform-running-loop.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lift-platform-start-stop.mp3",
+			"path": "res://assets/_universe/audio/sfx/structures/vehicle_lift/lift-platform-start-stop.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "lift-winch-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/structures/vehicle_lift/lift-winch-loop.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "machine-button-off.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/machine-button-off.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "machine-button-on.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/machine-button-on.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "machine-start-alarm.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/machine-start-alarm.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "male-jump.wav",
+			"path": "res://assets/_universe/audio/sfx/characters/male-jump.wav",
+			"author": "Artmasterrich",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/345437/",
+			"license": "CC0"
+		},
+		{
+			"asset": "metal-box-pick-up.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/metal-box-pick-up.mp3",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "metal-box-put-down.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/metal-box-put-down.mp3",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "missing-sound.wav",
+			"path": "res://assets/_universe/audio/sfx/ui/missing-sound.wav",
+			"author": "winerius",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/732716/",
+			"license": "CC0"
+		},
+		{
+			"asset": "notification.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/notification.ogg",
+			"author": "thehorriblejoke",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/583554/",
+			"license": "CC0"
+		},
+		{
+			"asset": "pneumatic_suspension_1.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "pneumatic_suspension_3.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "pneumatic_suspension_4.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "pneumatic_suspension_5.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_5.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "pneumatic_suspension_6.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/pneumatic_suspension_6.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "repair-wrench-strike.mp3",
+			"path": "res://assets/_universe/audio/sfx/props/repair-wrench-strike.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rock-cracking-rumble-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/rock-cracking-rumble-loop.ogg",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sandstorm_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/sandstorm_001.ogg",
+			"author": "bernhoftbret",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/843296/",
+			"license": "CC0"
+		},
+		{
+			"asset": "screen-button-blip.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/screen-button-blip.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "screen-confirm.mp3",
+			"path": "res://assets/_universe/audio/sfx/ui/screen-confirm.mp3",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "screen-fan-hum.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/screen-fan-hum.ogg",
+			"author": "ganglyimp",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/828770/",
+			"license": "CC0"
+		},
+		{
+			"asset": "screen-unlock.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/screen-unlock.ogg",
+			"author": "SkibkaMusic",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/478896/",
+			"license": "CC0"
+		},
+		{
+			"asset": "ship-engine-idle-loop-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-idle-loop-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-engine-idle-loop-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-idle-loop-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-engine-idle-loop-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-idle-loop-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-engine-idle-loop-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-idle-loop-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-engine-start.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-start.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-engine-stop.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-engine-stop.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-fly-by.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-fly-by.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-fly-by.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-fly-by.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
+		},
+		{
+			"asset": "ship-main-thrust-loop-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-main-thrust-loop-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-main-thrust-loop-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-main-thrust-loop-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-main-thrust-loop-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-main-thrust-loop-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-main-thrust-loop-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-main-thrust-loop-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-rcs-puff-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-rcs-puff-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-rcs-puff-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-rcs-puff-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-rcs-puff-3.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-rcs-puff-3.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-rcs-puff-4.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-rcs-puff-4.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-flames.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-flames.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-flames.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-flames.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
+		},
+		{
+			"asset": "ship-reentry-hull.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-hull.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ship-reentry-hull.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/spaceship/ship-reentry-hull.ogg",
+			"author": "WarpZone",
+			"source": "ElevenLabs",
+			"id": "",
+			"url": "https://elevenlabs.io/sound-effects",
+			"license": "ElevenLabs Terms of Service"
+		},
+		{
+			"asset": "special-lee-horn.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/special-lee-horn.ogg",
+			"author": "Myinstants",
+			"source": "Myinstants",
+			"id": "",
+			"url": "https://www.myinstants.com/en/instant/general-lee-horn-36023/",
+			"license": "Unknown"
+		},
+		{
+			"asset": "step_grass_1.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_grass_1.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_grass_2.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_grass_2.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_grass_3.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_grass_3.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_grass_4.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_grass_4.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_metal_1.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_metal_1.mp3",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_metal_2.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_metal_2.mp3",
+			"author": "Plx",
+			"source": "Discord",
+			"id": "1111179092734259200",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "step_stone_1.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_stone_1.mp3",
+			"author": "Fission9",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/521590/",
+			"license": "CC0"
+		},
+		{
+			"asset": "step_stone_2.mp3",
+			"path": "res://assets/_universe/audio/sfx/characters/step_stone_2.mp3",
+			"author": "Fission9",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/521590/",
+			"license": "CC0"
+		},
+		{
+			"asset": "success-bell.ogg",
+			"path": "res://assets/_universe/audio/sfx/ui/success-bell.ogg",
+			"author": "MLaudio",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/511484/",
+			"license": "CC0"
+		},
+		{
+			"asset": "torch-lamp-off.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/torch-lamp-off.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "torch-lamp-on.ogg",
+			"path": "res://assets/_universe/audio/sfx/machine/tools/torch-lamp-on.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touchscreen-tap-1.mp3",
+			"path": "res://assets/_universe/audio/sfx/ui/touchscreen-tap-1.mp3",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touchscreen-tap-2.mp3",
+			"path": "res://assets/_universe/audio/sfx/ui/touchscreen-tap-2.mp3",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "touchscreen-tap-3.mp3",
+			"path": "res://assets/_universe/audio/sfx/ui/touchscreen-tap-3.mp3",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-door-alarm.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-door-alarm.ogg",
+			"author": "RanneM",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/475557/",
+			"license": "CC0"
+		},
+		{
+			"asset": "truck-door-close.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-door-close.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-door-open.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-door-open.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-elec-engine-hum.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-hum.ogg",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-elec-engine-idle.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-idle.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-elec-engine-power.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-elec-engine-power.ogg",
+			"author": "Paglop",
+			"source": "Discord",
+			"id": "659872763439480873",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-engine-idle.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-engine-idle.ogg",
+			"author": "kyles",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/455736/",
+			"license": "CC0"
+		},
+		{
+			"asset": "truck-engine-start.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-engine-start.ogg",
+			"author": "kyles",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/455736/",
+			"license": "CC0"
+		},
+		{
+			"asset": "truck-engine-stop.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-engine-stop.ogg",
+			"author": "GiocoSound",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/401557/",
+			"license": "CC0"
+		},
+		{
+			"asset": "truck-headlight-off.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-headlight-off.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-headlight-on.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-headlight-on.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-horn-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-horn-loop.ogg",
+			"author": "Pierro",
+			"source": "Discord",
+			"id": "852633379459039302",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-01.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-01.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-02.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-02.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-03.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-03.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-04.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-04.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-05.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-05.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-06.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-06.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-07.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-07.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-08.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-08.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-09.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-09.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-10.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-10.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-11.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-11.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-12.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-12.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-13.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-13.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck-impact-14.ogg",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/truck-impact-14.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "vault-high.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/vault-high.ogg",
+			"author": "tanweraman",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/sound-effects/wave-cape-cloth-in-wind-350430/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "vault.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/vault.ogg",
+			"author": "tanweraman",
+			"source": "Pixabay",
+			"id": "",
+			"url": "https://pixabay.com/sound-effects/wave-cape-cloth-in-wind-350430/",
+			"license": "Pixabay Content License"
+		},
+		{
+			"asset": "village-storm-siren.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/weather/village-storm-siren.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "volcanic-quake-1.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/volcanic-quake-1.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "volcanic-quake-2.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/volcanic-quake-2.ogg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "volcano-deep-rumble-loop.ogg",
+			"path": "res://assets/_universe/audio/sfx/environment/volcano/volcano-deep-rumble-loop.ogg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wardrobe-door-close.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/wardrobe-door-close.ogg",
+			"author": "pagancow",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/15419/",
+			"license": "CC0"
+		},
+		{
+			"asset": "wardrobe-door-open.ogg",
+			"path": "res://assets/_universe/audio/sfx/props/wardrobe-door-open.ogg",
+			"author": "pagancow",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/15419/",
+			"license": "CC0"
+		},
+		{
+			"asset": "wheel_struck_constant.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_struck_constant.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wheel_turn_on_gravel_1.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_turn_on_gravel_1.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wheel_turn_on_gravel_2.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_turn_on_gravel_2.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wheel_turn_on_gravel_3.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_turn_on_gravel_3.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wheel_turn_on_gravel_4.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_turn_on_gravel_4.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wheel_turn_on_gravel_5.mp3",
+			"path": "res://assets/_universe/audio/sfx/vehicles/ground/wheel_turn_on_gravel_5.mp3",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "wind_strong_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/wind_strong_001.ogg",
+			"author": "Nox_Sound",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/591664/",
+			"license": "CC0"
+		}
+	],
+	"models": [
+		{
+			"asset": "administration.png",
+			"path": "res://assets/textures/map_markers/administration.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "african_face_types.json",
+			"path": "res://assets/_universe/characters/human/african_face_types.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "african_face_types.json",
+			"path": "res://assets/_universe/characters/human/african_face_types.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "african_face_types.json",
+			"path": "res://assets/_universe/characters/human/african_face_types.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "antenna.png",
+			"path": "res://assets/textures/map_markers/antenna.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ares_logo_decal_*",
+			"path": "res://assets/textures/decals/ares_logo/ares_logo_decal_alpha.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ares_logo_mark.png",
+			"path": "res://assets/textures/decals/ares_logo/ares_logo_mark.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ares_shuttle.glb",
+			"path": "res://assets/_universe/vehicles/spaceship/ares_shuttle.glb",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "astronaut.png",
+			"path": "res://assets/textures/map_markers/astronaut.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bank.png",
+			"path": "res://assets/textures/map_markers/bank.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bar.png",
+			"path": "res://assets/textures/map_markers/bar.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Base.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/base/Base.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Base_Colliders.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/base/Base_Colliders.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bathroom_sink.glb",
+			"path": "res://assets/_universe/props/furniture/hygene/bathroom_sink.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "battery.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/battery.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Beacon.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/common/beacon/Beacon.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beacon.png",
+			"path": "res://assets/textures/map_markers/beacon.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beard_model.json",
+			"path": "res://assets/_universe/characters/human/beard_model.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "beard_model.json",
+			"path": "res://assets/_universe/characters/human/beard_model.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "bed.glb",
+			"path": "res://assets/_universe/props/furniture/chamber/bed.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "box.glb",
+			"path": "res://assets/_universe/props/containers/box.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canteen.png",
+			"path": "res://assets/textures/map_markers/canteen.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_block_l_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_l_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_block_m_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_m_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_block_s_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_block_s_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_craquele_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_craquele_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_craquele_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_craquele_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_galets_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_galets_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_galets_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_galets_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "canyon_sable_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/canyon/canyon_sable_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cargo_depot.glb",
+			"path": "res://assets/_universe/structures/industrial/cargo_depot.glb",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cargo_pallet_transporter.glb",
+			"path": "res://assets/_universe/props/handling/cargo_pallet_transporter.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cargo_storage.png",
+			"path": "res://assets/textures/map_markers/cargo_storage.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "carport.png",
+			"path": "res://assets/textures/map_markers/carport.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cemetery.png",
+			"path": "res://assets/textures/map_markers/cemetery.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "charging_station.png",
+			"path": "res://assets/textures/map_markers/charging_station.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "checkpoint.png",
+			"path": "res://assets/textures/map_markers/checkpoint.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "ChrisR.01.glb",
+			"path": "res://assets/_universe/props/furniture/CommemorativeBust/ChrisR.01.glb",
+			"author": "Lyr_Cor",
+			"source": "Discord",
+			"id": "188061617009852417",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cinema.png",
+			"path": "res://assets/textures/map_markers/cinema.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "container_standard_1220x260x260_a_rework.glb",
+			"path": "res://assets/_universe/props/containers/container_standard_1220x260x260_a_rework.glb",
+			"author": "",
+			"source": "Unknown",
+			"id": "",
+			"url": "",
+			"license": "unknown"
+		},
+		{
+			"asset": "courthouse.png",
+			"path": "res://assets/textures/map_markers/courthouse.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crate_canister.glb",
+			"path": "res://assets/_universe/props/containers/crate_canister.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crate_container.glb",
+			"path": "res://assets/_universe/props/containers/crate_container.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "cruise.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/cruise.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "delivery.png",
+			"path": "res://assets/textures/mission_categories/delivery.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "depot.png",
+			"path": "res://assets/textures/map_markers/depot.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_falaise_geante_g3.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/dm_falaise_geante_g3.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_albedo.jpg",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_albedo.jpg",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_albedo.jpg",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_albedo.jpg",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_blocks3d.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_blocks3d.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_blocks3d_id.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_blocks3d_id.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_bruit.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_bruit.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_mineraux.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_mineraux.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_mineraux.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_mineraux.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_noise3d.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_noise3d.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "Amal Kumar",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/dark_rock_02",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "Dario Barresi, Rico Cilliers",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "dm_rock_scans.png",
+			"path": "res://assets/_universe/environment/terrain/dm_rock_scans.png",
+			"author": "James Ray Cock, Jenelle van Heerden, Dario Barresi",
+			"source": "Poly Haven",
+			"id": "",
+			"url": "https://polyhaven.com/a/cliff_side",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "door.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/door.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "driving_school.png",
+			"path": "res://assets/textures/map_markers/driving_school.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_boulder_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_boulder_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_crust_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_crust_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_drift_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_drift_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_pebbles_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_pebbles_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_streak_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_streak_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "dust_yardang_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/dusty_plain/dust_yardang_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Dynamic_Bridge.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/dynamic_bridge/Dynamic_Bridge.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "east_asian_face_types.json",
+			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "east_asian_face_types.json",
+			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "east_asian_face_types.json",
+			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "european_face_types.json",
+			"path": "res://assets/_universe/characters/human/european_face_types.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "european_face_types.json",
+			"path": "res://assets/_universe/characters/human/european_face_types.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "european_face_types.json",
+			"path": "res://assets/_universe/characters/human/european_face_types.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "exploration.png",
+			"path": "res://assets/textures/mission_categories/exploration.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_detector.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_detector.onnx",
+			"author": "Face Detector (BlazeFace short range)",
+			"source": "Google MediaPipe",
+			"id": "",
+			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/face_detector",
+			"license": "Apache-2.0"
+		},
+		{
+			"asset": "face_fit.res",
+			"path": "res://assets/_universe/characters/human/face_fit.res",
+			"author": "Ava-256",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "face_landmarks.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_landmarks.onnx",
+			"author": "Face Landmarker (face mesh with irises)",
+			"source": "Google MediaPipe",
+			"id": "",
+			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker",
+			"license": "Apache-2.0"
+		},
+		{
+			"asset": "face_stats.json",
+			"path": "res://assets/_universe/characters/human/face_stats.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_stats.json",
+			"path": "res://assets/_universe/characters/human/face_stats.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "factory.png",
+			"path": "res://assets/textures/map_markers/factory.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "fire_station.png",
+			"path": "res://assets/textures/map_markers/fire_station.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "flatbed_small_mini_truck.glb",
+			"path": "res://assets/_universe/vehicles/ground/flatbed_small_mini_truck.glb",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "food_biscuit.glb",
+			"path": "res://assets/_universe/props/food/food_biscuit.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "food_biscuit.png",
+			"path": "res://assets/_universe/props/food/icons/food_biscuit.png",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "food_dispenser.png",
+			"path": "res://assets/textures/map_markers/food_dispenser.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "food_nutrigris.glb",
+			"path": "res://assets/_universe/props/food/food_nutrigris.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "food_nutrigris.png",
+			"path": "res://assets/_universe/props/food/icons/food_nutrigris.png",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "furn_danger_light.glb",
+			"path": "res://assets/_universe/props/furniture/furn_danger_light.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "furn_lamppost_outdoor_3.4m.glb",
+			"path": "res://assets/_universe/props/furniture/furn_lamppost_outdoor_3.4m.glb",
+			"author": "Gurvan",
+			"source": "Discord",
+			"id": "272757722536214538",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "garage.glb",
+			"path": "res://assets/_universe/structures/industrial/garage.glb",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "garage.png",
+			"path": "res://assets/textures/map_markers/garage.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "generic.png",
+			"path": "res://assets/textures/mission_categories/generic.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "habitat.png",
+			"path": "res://assets/textures/map_markers/habitat.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "habitat_block.png",
+			"path": "res://assets/textures/map_markers/habitat_block.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "habitat_container.glb",
+			"path": "res://assets/_universe/structures/buildings/habitat_container.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hair_shell.png",
+			"path": "res://assets/_universe/characters/human/hair/hair_shell.png",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hair_stats.json",
+			"path": "res://assets/_universe/characters/human/hair_stats.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hair_stats.json",
+			"path": "res://assets/_universe/characters/human/hair_stats.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hammerdrill-v2.glb",
+			"path": "res://assets/_universe/props/tools/tools/mining/hammerdrill-v2.glb",
+			"author": "Sir de XanTiuM",
+			"source": "Discord",
+			"id": "518522475613650960",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "handbrake.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/handbrake.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hangar.png",
+			"path": "res://assets/textures/map_markers/hangar.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "hazard_stripes.jpg",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_ares_decals/floor/hazard_stripes.jpg",
+			"author": "Kjpargeter",
+			"source": "Freepik",
+			"id": "",
+			"url": "http://www.freepik.com",
+			"license": "Freepik License (attribution)"
+		},
+		{
+			"asset": "headlights.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/headlights.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "human_bank.res",
+			"path": "res://assets/_universe/characters/human/human_bank.res",
+			"author": "Ava-256 (the nose bridge's shapes, measured on its 3D faces)",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "human_bank.res",
+			"path": "res://assets/_universe/characters/human/human_bank.res",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "human_bank.res",
+			"path": "res://assets/_universe/characters/human/human_bank.res",
+			"author": "FLAME 2023 Open (identity directions carried onto the Vitruvian head)",
+			"source": "Max Planck Institute for Intelligent Systems",
+			"id": "",
+			"url": "https://flame.is.tue.mpg.de",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "human_bank.res",
+			"path": "res://assets/_universe/characters/human/human_bank.res",
+			"author": "Hopefullyidont1 (Vitruvian Project)",
+			"source": "Blender Artists",
+			"id": "",
+			"url": "https://blenderartists.org/t/open-source-customizable-digital-human-vitruvian-project/1457388",
+			"license": "CC0"
+		},
+		{
+			"asset": "humanshaders_micro_detail.png",
+			"path": "res://assets/_universe/characters/human/skin/humanshaders_micro_detail.png",
+			"author": "MatMADNESS",
+			"source": "GitHub",
+			"id": "",
+			"url": "https://github.com/matmadness/HumanShaders",
+			"license": "MIT"
+		},
+		{
+			"asset": "icon_plate_content.png",
+			"path": "res://assets/ui/icons/mining/icon_plate_content.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "icon_plate_ingot.png",
+			"path": "res://assets/ui/icons/mining/icon_plate_ingot.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "icon_plate_mass.png",
+			"path": "res://assets/ui/icons/mining/icon_plate_mass.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "icon_plate_ore.png",
+			"path": "res://assets/ui/icons/mining/icon_plate_ore.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "icon_plate_owner.png",
+			"path": "res://assets/ui/icons/mining/icon_plate_owner.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "infirmary.png",
+			"path": "res://assets/textures/map_markers/infirmary.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Kiosk.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/common/kiosk/Kiosk.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "laboratory.png",
+			"path": "res://assets/textures/map_markers/laboratory.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "limiter.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/limiter.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "load.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/load.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "loose_wheel.png",
+			"path": "res://assets/_universe/props/vehicles/icons/loose_wheel.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "man_ddurieux.glb",
+			"path": "res://assets/_universe/characters/humanoids/man_ddurieux.glb",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "man_ddurieux.glb",
+			"path": "res://assets/_universe/characters/humanoids/man_ddurieux.glb",
+			"author": "Mika Suominen",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/faceunits01.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "man_ddurieux.glb",
+			"path": "res://assets/_universe/characters/humanoids/man_ddurieux.glb",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "man_ddurieux_teeth.png",
+			"path": "res://assets/_universe/characters/humanoids/man_ddurieux_teeth.png",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "man_ddurieux_tongue.png",
+			"path": "res://assets/_universe/characters/humanoids/man_ddurieux_tongue.png",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "massif_cliff_band_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_band_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_band_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_roof_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_roof_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "massif_cliff_spur_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/massif_cliff/massif_cliff_spur_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mat_composite_placeholder_dark",
+			"path": "res://assets/_universe/_shared/materials/mat_composite_placeholder_dark",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_composite_placeholder_grey",
+			"path": "res://assets/_universe/_shared/materials/mat_composite_placeholder_grey",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_concrete_floor_001",
+			"path": "res://assets/_universe/_shared/materials/mat_concrete_floor_001",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_concrete_truck_elevator_asphalt",
+			"path": "res://assets/_universe/_shared/materials/mat_concrete_truck_elevator_asphalt",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_concrete_wall_rough",
+			"path": "res://assets/_universe/_shared/materials/mat_concrete_wall_rough",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_concrete_wall_smooth",
+			"path": "res://assets/_universe/_shared/materials/mat_concrete_wall_smooth",
+			"author": "DDurieux",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_energy_headlight",
+			"path": "res://assets/_universe/_shared/materials/mat_energy_headlight",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_energy_ld_cutter",
+			"path": "res://assets/_universe/_shared/materials/mat_energy_ld_cutter",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_energy_ld_grid",
+			"path": "res://assets/_universe/_shared/materials/mat_energy_ld_grid",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_fabric_alu_mesh",
+			"path": "res://assets/_universe/_shared/materials/mat_fabric_alu_mesh",
+			"author": "irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_glass_clear",
+			"path": "res://assets/_universe/_shared/materials/mat_glass_clear",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_glass_dark_tinted",
+			"path": "res://assets/_universe/_shared/materials/mat_glass_dark_tinted",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_ground_terrain_blend",
+			"path": "res://assets/_universe/_shared/materials/mat_ground_terrain_blend",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_lava_flowing",
+			"path": "res://assets/_universe/_shared/materials/mat_lava_flowing",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_lava_flowing_hot",
+			"path": "res://assets/_universe/_shared/materials/mat_lava_flowing_hot",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_alu_ribbed",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_alu_ribbed",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_ares_logo_decal",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_ares_logo_decal",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_ares_misc_decal",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_ares_misc_decal",
+			"author": "irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_chrome",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_chrome",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_clamp_dark",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_clamp_dark",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_dark_satin",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_dark_satin",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_diamondplate2k",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_diamondplate2k",
+			"author": "AmbientCG",
+			"source": "",
+			"id": "",
+			"url": "https://ambientcg.com/",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_gold",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_gold",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_grey_satin",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_grey_satin",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_hammerdrill_decal",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_hammerdrill_decal",
+			"author": "irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_icons_decal",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_icons_decal",
+			"author": "irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_iron_001",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_iron_001",
+			"author": "CC0 Textures",
+			"source": "",
+			"id": "",
+			"url": "https://cc0-textures.com/t/cc0t-metal-041-a",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_iron_raw",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_iron_raw",
+			"author": "CC0 Textures, Irong",
+			"source": "",
+			"id": "",
+			"url": "https://cc0-textures.com/t/cc0t-metal-041-a",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_mirror",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_mirror",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_painted_black",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_painted_black",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_painted_grey_warm",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_painted_grey_warm",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_painted_ochre",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_painted_ochre",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_painted_red",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_painted_red",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_panel_trim",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_panel_trim",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_panel_trim_anim",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_panel_trim_anim",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_reflector",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_reflector",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_smart_painted_blue",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_smart_painted_blue",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_smart_painted_darkgrey",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_smart_painted_darkgrey",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_smart_painted_orange",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_smart_painted_orange",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_smart_painted_yellow",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_smart_painted_yellow",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_truck_elevator_anthracite",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_truck_elevator_anthracite",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_truck_elevator_galvanized",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_truck_elevator_galvanized",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_truck_elevator_grey",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_truck_elevator_grey",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_wire_fence",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_wire_fence",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_wire_fence_panel",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_wire_fence_panel",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_yellow_hauling",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_yellow_hauling",
+			"author": "AmbientCG",
+			"source": "",
+			"id": "",
+			"url": "https://ambientcg.com/a/PaintedPlaster004",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_metal_yellow_rusty",
+			"path": "res://assets/_universe/_shared/materials/mat_metal_yellow_rusty",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corindon_pure",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corindon_pure",
+			"author": "DDurieux",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corindon_saphir",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corindon_saphir",
+			"author": "DDurieux",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corundum_outcrop",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop",
+			"author": "Poly Haven",
+			"source": "",
+			"id": "",
+			"url": "https://polyhaven.com/a/rock_face_03",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corundum_outcrop_marble_01",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_marble_01",
+			"author": "Poly Haven",
+			"source": "",
+			"id": "",
+			"url": "https://polyhaven.com/a/marble_rock_01",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corundum_outcrop_surface",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corundum_outcrop_surface",
+			"author": "WarpZone, Poly Haven",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corundum_pure",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corundum_pure",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_mineral_corundum_sapphire",
+			"path": "res://assets/_universe/_shared/materials/mat_mineral_corundum_sapphire",
+			"author": "WarpZone",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_organic_biscuit_ration",
+			"path": "res://assets/_universe/_shared/materials/mat_organic_biscuit_ration",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_organic_nutrigris",
+			"path": "res://assets/_universe/_shared/materials/mat_organic_nutrigris",
+			"author": "Irong",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_plastic_black_glossy",
+			"path": "res://assets/_universe/_shared/materials/mat_plastic_black_glossy",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_plastic_black_matte",
+			"path": "res://assets/_universe/_shared/materials/mat_plastic_black_matte",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_plastic_orange_translucent",
+			"path": "res://assets/_universe/_shared/materials/mat_plastic_orange_translucent",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_rock_lava_1",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_lava_1",
+			"author": "Kankan",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_rock_lava_2",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_lava_2",
+			"author": "Kankan",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_rock_mine_crack",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_mine_crack",
+			"author": "AmbientCG",
+			"source": "",
+			"id": "",
+			"url": "https://ambientcg.com/a/Rock029",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_rubber_tyre",
+			"path": "res://assets/_universe/_shared/materials/mat_rubber_tyre",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_stone_marble_plaque",
+			"path": "res://assets/_universe/_shared/materials/mat_stone_marble_plaque",
+			"author": "Lyr_Cor",
+			"source": "Discord",
+			"id": "188061617009852417",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_stone_marble_white",
+			"path": "res://assets/_universe/_shared/materials/mat_stone_marble_white",
+			"author": "Lyr_Cor",
+			"source": "Discord",
+			"id": "188061617009852417",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "mat_vegetation_bark_pine",
+			"path": "res://assets/_universe/_shared/materials/mat_vegetation_bark_pine",
+			"author": "AmbientCG",
+			"source": "",
+			"id": "",
+			"url": "",
+			"license": "CC0-1.0"
+		},
+		{
+			"asset": "metal_iron_041A_4K_*",
+			"path": "res://assets_blender/_universe/_shared/materials/metals/metal_iron_041A_4K_Color.jpg",
+			"author": "CC0 Textures",
+			"source": "CC0 Textures",
+			"id": "",
+			"url": "https://cc0-textures.com/t/cc0t-metal-041-a",
+			"license": "CC0"
+		},
+		{
+			"asset": "metal_shelf.glb",
+			"path": "res://assets/_universe/props/furniture/metal_shelf.glb",
+			"author": "Mehdi Shahsavan",
+			"source": "Sketchfab",
+			"id": "",
+			"url": "https://skfb.ly/oTVyP",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "mh_female_casualsuit01.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_female_casualsuit01/mh_female_casualsuit01.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_female_casualsuit02.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_female_casualsuit02/mh_female_casualsuit02.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_male_casualsuit01.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_male_casualsuit01/mh_male_casualsuit01.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_male_casualsuit02.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_male_casualsuit02/mh_male_casualsuit02.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_male_casualsuit04.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_male_casualsuit04/mh_male_casualsuit04.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_male_worksuit01.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_male_worksuit01/mh_male_worksuit01.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_shoes01.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_shoes01/mh_shoes01.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_shoes01_female.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_shoes01_female/mh_shoes01_female.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_shoes03.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_shoes03/mh_shoes03.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_shoes04.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_shoes04/mh_shoes04.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mh_shoes04_female.dsgarment",
+			"path": "res://assets/_universe/characters/human/garments/mh_shoes04_female/mh_shoes04_female.dsgarment",
+			"author": "Data Collection AB",
+			"source": "MakeHuman",
+			"id": "",
+			"url": "https://static.makehumancommunity.org/assets/assetpacks/index.html",
+			"license": "CC0"
+		},
+		{
+			"asset": "mini_truck.glb",
+			"path": "res://assets/_universe/vehicles/ground/mini_truck.glb",
+			"author": "Tarcellos",
+			"source": "Discord",
+			"id": "571991741763158016",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mining.png",
+			"path": "res://assets/textures/mission_categories/mining.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mining_tool.png",
+			"path": "res://assets/_universe/props/tools/icons/mining_tool.png",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "miningdepot.glb",
+			"path": "res://assets/_universe/structures/industrial/mines/miningdepot.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mirror.glb",
+			"path": "res://assets/_universe/props/furniture/hygene/mirror.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "module.png",
+			"path": "res://assets/textures/map_markers/module.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "motel.png",
+			"path": "res://assets/textures/map_markers/motel.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "motor.png",
+			"path": "res://assets/_universe/vehicles/ui/dashboard_icons/motor.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_blade_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_blade_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_blade_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_blade_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_dyke_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_dyke_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_dyke_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_dyke_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_plug_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_plug_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_plug_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_plug_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_shard_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_shard_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_shard_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_shard_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mountain_spire_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/raw_mountain/mountain_spire_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_back.png",
+			"path": "res://assets/textures/input/mouse/mouse_back.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_forward.png",
+			"path": "res://assets/textures/input/mouse/mouse_forward.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_left.png",
+			"path": "res://assets/textures/input/mouse/mouse_left.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_middle.png",
+			"path": "res://assets/textures/input/mouse/mouse_middle.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_right.png",
+			"path": "res://assets/textures/input/mouse/mouse_right.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_wheel_down.png",
+			"path": "res://assets/textures/input/mouse/mouse_wheel_down.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "mouse_wheel_up.png",
+			"path": "res://assets/textures/input/mouse/mouse_wheel_up.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "outdoor_lamppost_2.2m_001.glb",
+			"path": "res://assets/_universe/props/furniture/outdoor_lamppost_2.2m_001.glb",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "parking.png",
+			"path": "res://assets/textures/map_markers/parking.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "parts_dispenser.png",
+			"path": "res://assets/textures/map_markers/parts_dispenser.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "path_asphalt.tres",
+			"path": "res://assets/_universe/environment/terrain/path_asphalt.tres",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "place_of_worship.png",
+			"path": "res://assets/textures/map_markers/place_of_worship.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Platform.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/platform/Platform.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Platform_AreaDetection.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/platform/Platform_AreaDetection.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "Platform_Colliders.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/platform/Platform_Colliders.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "police.png",
+			"path": "res://assets/textures/map_markers/police.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "power_plant.png",
+			"path": "res://assets/textures/map_markers/power_plant.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "prison.png",
+			"path": "res://assets/textures/map_markers/prison.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "radar.png",
+			"path": "res://assets/textures/map_markers/radar.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "RailHead.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/rail/RailHead.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "RailHead_Colilder.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/rail/RailHead_Colilder.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "RailingSegments.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/railing/RailingSegments.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "RailSegment.glb",
+			"path": "res://assets/_universe/structures/industrial/vehicle_lift/rail/RailSegment.glb",
+			"author": "The_Moye",
+			"source": "Discord",
+			"id": "215147560246050816",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "recycling.png",
+			"path": "res://assets/textures/map_markers/recycling.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "refinery.png",
+			"path": "res://assets/textures/map_markers/refinery.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "repair_tool.png",
+			"path": "res://assets/_universe/props/tools/icons/repair_tool.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "restroom_cabin.glb",
+			"path": "res://assets/_universe/props/furniture/hygene/restroom_cabin.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_block_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_block_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_crust_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_crust_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_crust_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_crust_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_dome_l_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_dome_l_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_hematite_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_hematite_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_hematite_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_hematite_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_monolith_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_monolith_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_reg_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_reg_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_rubble_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_rubble_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_rubble_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_ventifact_04.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_ventifact_04.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "rocky_whaleback_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/rocky_desert/rocky_whaleback_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_crystal_carpet_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_crystal_carpet_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_barchan_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_barchan_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_barchan_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_barchan_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_ridge_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_ridge_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_small_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_small_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_dune_transverse_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_dune_transverse_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_sapphire_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_sapphire_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "sand_streak_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/sand_desert/sand_streak_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "school.png",
+			"path": "res://assets/textures/map_markers/school.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "selfie_multiclass.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/selfie_multiclass.onnx",
+			"author": "Selfie multiclass segmentation 256x256",
+			"source": "Google MediaPipe",
+			"id": "",
+			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter",
+			"license": "Apache-2.0"
+		},
+		{
+			"asset": "shop.png",
+			"path": "res://assets/textures/map_markers/shop.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "shower_cabin.glb",
+			"path": "res://assets/_universe/props/furniture/hygene/shower_cabin.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_*",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_arms_regions.webp",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "stadium.png",
+			"path": "res://assets/textures/map_markers/stadium.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "table_bed.glb",
+			"path": "res://assets/_universe/props/furniture/chamber/table_bed.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "terminal.png",
+			"path": "res://assets/textures/map_markers/terminal.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_corundum_dust_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_dust_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_corundum_polished_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_corundum_rock_chameleon/tex_corundum_polished_mask.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_corundum_slab_milky_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_corundum_slab_milky_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_crystal_sand_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_crust_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_crust_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_powder_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_powder_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_dust_veil_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_dusty_plain_ground/tex_dust_veil_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_gravel_slate_040_*",
+			"path": "res://assets/_universe/_shared/materials/mat_gravel_slate_040/tex_gravel_slate_040_albedo.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Gravel040",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_ground_mars_rocky_*",
+			"path": "res://assets/_universe/_shared/materials/mat_ground_mars_rocky/tex_ground_mars_rocky_albedo.png",
+			"author": "pixelpoops",
+			"source": "Material Maker",
+			"id": "",
+			"url": "https://www.materialmaker.org/material?id=474",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_mountain_bedrock_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_bedrock_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_mountain_emery_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_emery_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_mountain_scree_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_mountain_ground/tex_mountain_scree_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_nova_grain.png",
+			"path": "res://assets/_universe/_shared/materials/mat_nova_grain/tex_nova_grain.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_reg_pavement_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_rocky_desert_ground/tex_reg_pavement_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_rock_cracked_062_*",
+			"path": "res://assets/_universe/_shared/materials/mat_rock_cracked_062/tex_rock_cracked_062_albedo.png",
+			"author": "ambientCG",
+			"source": "ambientCG",
+			"id": "",
+			"url": "https://ambientcg.com/a/Rock062",
+			"license": "CC0 1.0"
+		},
+		{
+			"asset": "tex_sand_ripple_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_sand_ripple_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tool_dispenser.png",
+			"path": "res://assets/textures/map_markers/tool_dispenser.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "town_hall.glb",
+			"path": "res://assets/_universe/structures/buildings/civic/town_hall.glb",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "transport.png",
+			"path": "res://assets/textures/mission_categories/transport.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck.png",
+			"path": "res://assets/textures/map_markers/truck.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_base.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_base.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_kiosk.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_kiosk.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_pit.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_pit.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_platform.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_platform.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_ramp.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_ramp.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_section.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_section.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "truck_elevator_top.glb",
+			"path": "res://assets/_universe/structures/industrial/truck_elevator/truck_elevator_top.glb",
+			"author": "Kankan",
+			"source": "Discord",
+			"id": "415122592337362944",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "vehicle_lift.png",
+			"path": "res://assets/textures/map_markers/vehicle_lift.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "vitruvian_*",
+			"path": "res://assets/_universe/characters/human/skin/vitruvian_arms_age_normal.webp",
+			"author": "Hopefullyidont1",
+			"source": "Blender Artists",
+			"id": "",
+			"url": "https://blenderartists.org/t/open-source-customizable-digital-human-vitruvian-project/1457388",
+			"license": "CC0"
+		},
+		{
+			"asset": "wardrobe.glb",
+			"path": "res://assets/_universe/props/furniture/chamber/wardrobe.glb",
+			"author": "Irong",
+			"source": "Discord",
+			"id": "238210426100383744",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "warehouse.png",
+			"path": "res://assets/textures/map_markers/warehouse.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "water_tank.png",
+			"path": "res://assets/textures/map_markers/water_tank.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_devils.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_devils.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_sea.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_sea.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_veil.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_veil.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_wall_above.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_wall_above.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "weather_dust_wall_lightning.jpg",
+			"path": "res://assets/_universe/ui/intro_weather/weather_dust_wall_lightning.jpg",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "workbench.png",
+			"path": "res://assets/textures/map_markers/workbench.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "worker.png",
+			"path": "res://assets/textures/map_markers/worker.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "workshop.png",
+			"path": "res://assets/textures/map_markers/workshop.png",
+			"author": "WarpZone",
+			"source": "Discord",
+			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		}
+	]
+}

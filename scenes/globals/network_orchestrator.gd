@@ -1,14 +1,24 @@
 extends Node
 
-signal set_gameserver_name(server_name)
 signal set_player_global_position(pos, rot)
+
+signal set_gameserver_server_tps(tps)
 signal set_gameserver_number_players(number_players_server)
-signal set_gameserver_number_servers(nb_servers)
-signal set_gameserver_number_players_universe(nb_players)
-signal set_gameserver_serverzone(serverzone)
-signal set_gameserver_number_boxes50cm(number_boxes_server)
+signal set_gameserver_number_objects(number_objects_server)
+signal set_gameserver_number_scenes(number_scenes_server)
+signal set_gameserver_number_active_scenes(number_active_scenes_server)
+signal set_universe_servers(number_servers)
+signal set_universe_players(number_players)
+signal set_gameserver_zones(zones)
+signal set_gameserver_name(name)
 
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
+## Props per Horizon create_object message in spawn_props_authoritative (~250 bytes each).
+const SPAWN_BATCH := 200
+
+## The Player's script, loaded when a player spawns, never named here: an autoload that names a
+## gameplay class compiles and loads most of the game before its first frame (2026-11-19).
+const PLAYER_SCRIPT := "res://scenes/player/player.gd"
 
 var sdo_server_url = ""
 var server_name = ""
@@ -36,7 +46,6 @@ var metrics_password = ""
 var metrics_verbose_level = 2
 
 var mqtt = preload("res://addons/mqtt/mqtt.tscn")
-var mqtt_client
 var mqtt_client_sdo
 var mqtt_client_metrics
 
@@ -48,13 +57,9 @@ var small_spawnable_props: Array[PackedScene] = []
 var small_spawnable_props_entry_point: Node = null
 
 var universe_datas_spawner_node: MultiplayerSpawner = null
-var spawnable_planet_scene: PackedScene = preload("res://scenes/planet/testplanet.tscn")
 var spawnable_station_scene: PackedScene = null
 
-var players: Dictionary[int, Player] = {}
-var player_ship: Dictionary[int, Spaceship] = {}
-
-var is_inside_box4m: bool = false
+var players: Dictionary = {}
 
 var server_sdo_id = 0
 var players_list = {}
@@ -62,13 +67,15 @@ var servers_list = {}
 var props_list = {
 	"box50cm": {},
 	"box4m": {},
-	"ship": {}
 }
+
+# UUIDs of world/infrastructure props placed by designers (spawned from editor placeholders).
+# The admin cleanup tool refuses to delete these, so it only removes player-spawned clutter.
+var protected_prop_uuids: Dictionary = {}
 
 var client_change_server = null
 
-var player_scene_path: String = "res://scenes/normal_player/normal_player.tscn"
-var ship_scene_path: String = "res://scenes/spaceship/test_spaceship/test_spaceship.tscn"
+var player_scene_path: String = "res://scenes/player/player.tscn"
 
 func _enter_tree() -> void:
 	pass
@@ -77,9 +84,33 @@ func create_server() -> void:
 	network_agent = load("res://server/server.tscn").instantiate()
 	call_deferred("add_child", network_agent)
 
+## Shut the live network session down (Horizon socket + LiveKit room + voice audio) and free the
+## agent. Idempotent, and the ONLY place that frees network_agent: back-to-menu, connection error
+## and starting a new game all go through here, so the "at most one live network agent" invariant
+## cannot be broken by a caller who forgets a step.
+func release_network_agent() -> void:
+	var agent: Node = network_agent
+	network_agent = null
+	if not is_instance_valid(agent) or agent.is_queued_for_deletion():
+		return
+	# Synchronous: the voice room is left and the socket closed NOW. queue_free() alone would not
+	# do — the node (and its LiveKitAudio child) would keep processing until the end of the frame.
+	if agent.has_method("shutdown"):
+		agent.shutdown()
+	# queue_free, never free: this can be reached from inside the agent's own _process (the
+	# connection-error path) or from a LiveKit callback.
+	agent.queue_free()
+
 func create_client() -> void:
+	# The previous client lives under this AUTOLOAD, so changing scene never frees it. Without this
+	# we stack two clients, two LiveKit rooms and two microphone publications — which is why a
+	# player who went back to the menu stayed audible, and was heard twice after rejoining.
+	release_network_agent()
 	network_agent = load("res://server/client.tscn").instantiate()
-	call_deferred("add_child", network_agent)
+	# Direct add_child (not deferred): the only caller is GameOrchestrator._start_playing_deferred,
+	# after two awaits, so the tree is not locked. A deferred add_child could also land on a node
+	# already queued for deletion.
+	add_child(network_agent)
 
 func start_server(changed_scene) -> Node:
 
@@ -117,6 +148,69 @@ func start_client(changed_scene, ip = "127.0.0.1", port = 7051, server_changes: 
 
 	network_agent.start_client(changed_scene, ip, port)
 	return network_agent
+
+## Spawn a generic prop FROM the game server: register it in Horizon (so the OTHER
+## clients receive it) AND create it locally on this game server (so it has a
+## server-side physics body that simulates and replicates). Horizon's GORC is
+## players-only and does NOT echo the object back to the game server, so doing only
+## the Horizon call leaves the prop floating/inert (it has no server body until a
+## reconnect reloads it from persistence). Use this everywhere a prop is spawned
+## server-side (mining depot crate, rock side2, ...). `data` must hold "uuid"+"type".
+## [param immediate] false hands the node to the streaming instead (built only if someone is near):
+## for a caller that never reads the node back — a far village spawning its buildings.
+func spawn_prop_authoritative(data: Dictionary, immediate: bool = true) -> void:
+	if not GameOrchestrator.is_server():
+		return
+	# 1) Register in Horizon (GORC) for the other clients.
+	ServerNetwork.send_message({
+		"namespace": "props",
+		"event": _create_event(),
+		"amessagenb": 1,
+		"data": [data],
+	}, "create_object")
+	# 2) Create it locally on this game server (Horizon won't echo it back). Right away, not through
+	# the streaming queue: the caller stands next to it and may look the node up on its next line.
+	network_agent.create_generic_object({
+		"_immediate": immediate,
+		"data": {
+			"object_uuid": data["uuid"],
+			"object_type": data["type"],
+			"object_data": data,
+		},
+	})
+
+## The Horizon event of a server-side create. While Horizon sends this server only what lies near its players
+## (interest mode, server/server_interest.gd), an object we do not hold may still exist: a create under the
+## stable uuid of a chunk's mining zone, a field's rock or a building's fixture must not replace it — the
+## persistence service would overwrite its row. `create_if_absent` creates it only if Horizon does not hold
+## it, and otherwise sends its current state back to us (update_prop). A random uuid never exists: same as a
+## plain create.
+func _create_event() -> String:
+	if network_agent != null and network_agent.has_method("interest_active") and network_agent.interest_active():
+		return "create_if_absent"
+	return "create_object"
+
+## [method spawn_prop_authoritative] for many props: one Horizon message per SPAWN_BATCH of them instead
+## of one each (Horizon takes the `data` array whole), then each created on this server.
+func spawn_props_authoritative(props: Array, immediate: bool = true) -> void:
+	if not GameOrchestrator.is_server():
+		return
+	for start in range(0, props.size(), SPAWN_BATCH):
+		ServerNetwork.send_message({
+			"namespace": "props",
+			"event": _create_event(),
+			"amessagenb": 1,
+			"data": props.slice(start, start + SPAWN_BATCH),
+		}, "create_object")
+	for data in props:
+		network_agent.create_generic_object({
+			"_immediate": immediate,
+			"data": {
+				"object_uuid": data["uuid"],
+				"object_type": data["type"],
+				"object_data": data,
+			},
+		})
 
 ## Load configuration from server.ini file
 func load_server_config():
@@ -168,104 +262,20 @@ func _spawn_entity(datas: Dictionary) -> Node:
 				spawned_entity_instance.spawn_up = datas["player_spawn_up"]
 				spawned_entity_instance.set_multiplayer_authority(datas["authority_peer_id"])
 
-			"ship":
-				spawned_entity_instance = load(datas["ship_scene_path"]).instantiate()
-				spawned_entity_instance.spawn_position = datas["ship_spawn_position"]
-				spawned_entity_instance.spawn_rotation = datas["ship_spawn_rotation"]
-				spawned_entity_instance.set_multiplayer_authority(1)
-
 	return spawned_entity_instance
 
 func _on_entity_spawned(entity: Node) -> void:
-	if entity is Player:
+	if is_instance_of(entity, load(PLAYER_SCRIPT)):
 		var my_unique_id = universe_scene.multiplayer.get_unique_id()
 		if entity.get_multiplayer_authority() == my_unique_id:
 			network_agent.complete_client_initialization(entity)
 
 func update_all_text_client():
 	get_gameserver_number_players.rpc(network_agent.players_list.size())
-	get_server_name.rpc(server_name)
-	get_gameserver_number_servers.rpc(servers_list.size())
-	get_gameserver_number_players_universe.rpc(players_list.size() + network_agent.players_list.size())
-	get_gameserver_serverzone.rpc(network_agent.server_zone)
 
-###################
-# Chat part       #
-
-func connect_chat_mqtt():
-	mqtt_client = mqtt.instantiate()
-	GameOrchestrator.get_tree().get_current_scene().add_child(mqtt_client)
-
-	mqtt_client.broker_connected.connect(_on_mqtt_broker_connected)
-	mqtt_client.broker_connection_failed.connect(_on_mqtt_broker_connection_failed)
-	mqtt_client.received_message.connect(_on_mqtt_received_message)
-	mqtt_client.verbose_level = server_mqtt_verbose_level
-	#mqtt_client.connect_to_broker("tcp://", "192.168.20.158", 1883)
-	mqtt_client.connect_to_broker("ws://", server_mqtt_url, server_mqtt_port)
-
-func _on_mqtt_received_message(topic, message):
-	if topic == "chat/GENERAL":
-		var chat_data = JSON.parse_string(message)
-		var chat_message = ChatMessage.new(chat_data.msg, 0, chat_data.pseudo, 0.0)
-		var chat_message_for_rpc: Dictionary = {
-			"content": chat_message["content"],
-			"author": chat_message["author"],
-			"channel": chat_message["channel"],
-			"creation_schedule": chat_message["creation_schedule"]
-		}
-		receive_chat_message_from_server.rpc(chat_message_for_rpc)
-	else:
-		print(topic)
-		print(message)
-
-func _on_mqtt_broker_connected():
-	print("[chat] MQTT chat connected")
-	mqtt_client.subscribe("chat/GENERAL")
-	mqtt_client.publish("test", "I'm here NOW")
-
-func _on_mqtt_broker_connection_failed():
-	print("[chat] MQTT chat failed to connecte :(")
-
-@rpc("any_peer", "call_remote", "unreliable")
-func send_chat_message_to_server(message: Dictionary) -> void:
-
-	if not GameOrchestrator.is_server():
-		return
-
-	####################
-	# TRAITER LE MESSAGE SI BESOIN
-	####################
-
-	###################
-	# ENVOI VIA MQTT
-	var channel_name: String = ""
-	if message.has("channel"):
-		match message["channel"]:
-			0:
-				channel_name = "GENERAL"
-				mqtt_client.publish("chat/" + channel_name, JSON.stringify({
-					"pseudo": message["author"],
-					"msg": message["content"],
-				}))
-
-	###################
-	# ENVOI VIA LE SERVEUR LOCAL
-	#receive_chat_message_from_server.rpc(message)
-	###################
-
-# Receives a message from the server
-@rpc("authority", "call_remote", "unreliable")
-func receive_chat_message_from_server(message: Dictionary) -> void:
-	if not GameOrchestrator.is_server():
-		var chat_message = ChatMessage.new(
-			message["content"],
-			message["channel"],
-			message["author"],
-			message["creation_schedule"]
-		)
-		network_agent.receive_chat_message(chat_message)
-
-#endregion
+# Chat transport now lives in the dedicated ChatNetwork autoload
+# (scenes/globals/chat_network.gd): clients connect DIRECTLY to the MQTT broker,
+# so the old server-relay path that used to live here was removed.
 
 #########################
 # SDO / server meshing  #
@@ -325,12 +335,8 @@ func _on_mqtt_sdo_received_message(topic, message):
 			if server.name == server_name:
 				server_sdo_id = int(server.id)
 				is_sdo_active = true
-				network_agent.server_zone.x_start = float(server.x_start)
-				network_agent.server_zone.x_end = float(server.x_end)
-				network_agent.server_zone.y_start = float(server.y_start)
-				network_agent.server_zone.y_end = float(server.y_end)
-				network_agent.server_zone.z_start = float(server.z_start)
-				network_agent.server_zone.z_end = float(server.z_end)
+				# Legacy SDO zone AABB: the server now owns a list of zones (server_zones) pushed
+				# by Horizon through server/zone; the MQTT/SDO path is not wired any more.
 
 				mqtt_client_sdo.unsubscribe("sdo/serverslist")
 				mqtt_client_sdo.subscribe("sdo/serverschanges")
@@ -352,8 +358,6 @@ func _on_mqtt_sdo_received_message(topic, message):
 				"z_end": server.z_end,
 				"to_split_server_id": split
 			}
-		get_gameserver_number_servers.rpc(servers_list.size())
-		get_gameserver_serverzone.rpc(network_agent.server_zone)
 	elif topic == "sdo/serverschanges":
 		var push_players = false
 		var servers_received = JSON.parse_string(message)
@@ -380,12 +384,8 @@ func _on_mqtt_sdo_received_message(topic, message):
 			if server.name == server_name:
 				server_sdo_id = server.id
 				is_sdo_active = true
-				network_agent.server_zone.x_start = server.x_start
-				network_agent.server_zone.x_end = server.x_end
-				network_agent.server_zone.y_start = server.y_start
-				network_agent.server_zone.y_end = server.y_end
-				network_agent.server_zone.z_start = server.z_start
-				network_agent.server_zone.z_end = server.z_end
+				# Legacy SDO zone AABB: the server now owns a list of zones (server_zones) pushed
+				# by Horizon through server/zone; the MQTT/SDO path is not wired any more.
 
 				mqtt_client_sdo.unsubscribe("sdo/serverslist")
 				mqtt_client_sdo.subscribe("sdo/serverschanges")
@@ -399,12 +399,8 @@ func _on_mqtt_sdo_received_message(topic, message):
 				if server.to_merge_server_id != null:
 					network_agent.set_server_inactive(int(server.to_merge_server_id))
 
-				network_agent.server_zone.x_start = server.x_start
-				network_agent.server_zone.x_end = server.x_end
-				network_agent.server_zone.y_start = server.y_start
-				network_agent.server_zone.y_end = server.y_end
-				network_agent.server_zone.z_start = server.z_start
-				network_agent.server_zone.z_end = server.z_end
+				# Legacy SDO zone AABB: the server now owns a list of zones (server_zones) pushed
+				# by Horizon through server/zone; the MQTT/SDO path is not wired any more.
 				# if changing_zone == true:
 				# 	pass
 			# TODO udpate server properties
@@ -429,9 +425,6 @@ func _on_mqtt_sdo_received_message(topic, message):
 			network_agent.transfer_players = false
 			network_agent.changing_zone = false
 
-		get_gameserver_number_servers.rpc(servers_list.size())
-		get_gameserver_serverzone.rpc(network_agent.server_zone)
-
 	elif topic == "sdo/players_list":
 		print("Playerlists received")
 		print(message)
@@ -444,7 +437,6 @@ func _on_mqtt_sdo_received_message(topic, message):
 			for player in players_received:
 				if int(player.server_id) != server_sdo_id:
 					network_agent.instantiate_player_remote(player, true, int(player.server_id))
-		get_gameserver_number_players_universe.rpc(players_list.size() + network_agent.players_list.size())
 	elif topic == "sdo/playerschanges":
 		# {
 		#   "add": [{"name": "playername01", "client_uuid": "", "x": "", "y": "", "z": ""}],
@@ -511,101 +503,102 @@ func transfert_player_to_another_server(uuid, server):
 	network_agent.players_list_currently_in_transfert[uuid] = int(network_agent.players_list[uuid].get_multiplayer_authority())
 	rpc_id(int(network_agent.players_list[uuid].get_multiplayer_authority()), "change_server", [server.ip, server.port])
 
-func _create_local_player_not_exists_in_universe(uuid, player_name, spawn_point, id):
-	var spawn_position: Vector3 = Vector3.ZERO
-	var spawn_up: Vector3 = Vector3.UP
-	if spawn_point >= 0 and spawn_point < GameOrchestrator.SPAWN_POINTS_LIST.size():
-		var spawn_point_node_path: String = GameOrchestrator.SPAWN_POINTS_LIST[spawn_point]["node_path"]
-		#if spawn_point_node_path == "":
-			#var parent_entity_spawn_position: Vector3 = universe_scene.get_node("PlanetA").global_position \
-			#	if randf() < 0.5 else universe_scene.get_node("PlanetB").global_position
-			#spawn_position = random_spawn_on_planet(parent_entity_spawn_position, 2000.0)
-			#spawn_up = (spawn_position - parent_entity_spawn_position).normalized()
-		if spawn_point_node_path.contains("PlayerSpawnPointsList"):
-			spawn_position = universe_scene.get_node(spawn_point_node_path).global_position
-			if spawn_point_node_path.contains("PlanetA"):
-				spawn_up = (spawn_position - universe_scene.get_node("PlanetA").global_position).normalized()
-			elif spawn_point_node_path.contains("PlanetB"):
-				spawn_up = (spawn_position - universe_scene.get_node("PlanetB").global_position).normalized()
-			elif spawn_point_node_path.contains("StationA"):
-				spawn_up = universe_scene.get_node(spawn_point_node_path).transform.basis.y.normalized()
-		else:
-			push_error("Invalid spawn point node path: ", spawn_point_node_path)
-		#else:
-			#var parent_entity_spawn_position: Vector3 = universe_scene.get_node(spawn_point_node_path).global_position
-			#spawn_position = random_spawn_on_planet(parent_entity_spawn_position, 2000.0)
-			#spawn_up = (spawn_position - parent_entity_spawn_position).normalized()
+func _create_local_player_not_exists_in_universe(_uuid, _player_name, _spawn_point, _id):
+	pass
+	# var spawn_position: Vector3 = Vector3.ZERO
+	# var spawn_up: Vector3 = Vector3.UP
+	# if spawn_point >= 0 and spawn_point < GameOrchestrator.SPAWN_POINTS_LIST.size():
+	# 	var spawn_point_node_path: String = GameOrchestrator.SPAWN_POINTS_LIST[spawn_point]["node_path"]
+	# 	#if spawn_point_node_path == "":
+	# 		#var parent_entity_spawn_position: Vector3 = universe_scene.get_node("PlanetA").global_position \
+	# 		#	if randf() < 0.5 else universe_scene.get_node("PlanetB").global_position
+	# 		#spawn_position = random_spawn_on_planet(parent_entity_spawn_position, 2000.0)
+	# 		#spawn_up = (spawn_position - parent_entity_spawn_position).normalized()
+	# 	if spawn_point_node_path.contains("PlayerSpawnPointsList"):
+	# 		spawn_position = universe_scene.get_node(spawn_point_node_path).global_position
+	# 		if spawn_point_node_path.contains("PlanetA"):
+	# 			spawn_up = (spawn_position - universe_scene.get_node("PlanetA").global_position).normalized()
+	# 		elif spawn_point_node_path.contains("PlanetB"):
+	# 			spawn_up = (spawn_position - universe_scene.get_node("PlanetB").global_position).normalized()
+	# 		elif spawn_point_node_path.contains("StationA"):
+	# 			spawn_up = universe_scene.get_node(spawn_point_node_path).transform.basis.y.normalized()
+	# 	else:
+	# 		push_error("Invalid spawn point node path: ", spawn_point_node_path)
+	# 	#else:
+	# 		#var parent_entity_spawn_position: Vector3 = universe_scene.get_node(spawn_point_node_path).global_position
+	# 		#spawn_position = random_spawn_on_planet(parent_entity_spawn_position, 2000.0)
+	# 		#spawn_up = (spawn_position - parent_entity_spawn_position).normalized()
 
-	small_props_spawner_node.spawn({
-		"entity": "player",
-		"player_scene_path": player_scene_path,
-		"player_name": player_name,
-		"player_spawn_position": spawn_position,
-		"player_spawn_up": Vector3.UP,
-		"authority_peer_id": id,
-		"uuid": uuid
-	})
+	# small_props_spawner_node.spawn({
+	# 	"entity": "player",
+	# 	"player_scene_path": player_scene_path,
+	# 	"player_name": player_name,
+	# 	"player_spawn_position": spawn_position,
+	# 	"player_spawn_up": Vector3.UP,
+	# 	"authority_peer_id": id,
+	# 	"uuid": uuid
+	# })
 
-	var player_to_add
-	var sp = universe_scene.get_node("SmallProps")
-	var children = sp.get_children()
-	for child in children:
-		# TODO pas ouf, trouver mieux...
-		if child.get_multiplayer_authority() == id:
-			player_to_add = child
-			break
+	# var player_to_add
+	# var sp = universe_scene.get_node("SmallProps")
+	# var children = sp.get_children()
+	# for child in children:
+	# 	# TODO pas ouf, trouver mieux...
+	# 	if child.get_multiplayer_authority() == id:
+	# 		player_to_add = child
+	# 		break
 
-	network_agent.players_list[uuid] = player_to_add
-	network_agent.players_list_temp_by_id[id] = player_to_add;
-	print("Nouveau player: ")
-	print(player_to_add)
+	# network_agent.players_list[uuid] = player_to_add
+	# network_agent.players_list_temp_by_id[id] = player_to_add;
+	# print("Nouveau player: ")
+	# print(player_to_add)
 
 
-	# network_agent.players_list[uuid].initValues.playername = player_name
+	# # network_agent.players_list[uuid].initValues.playername = player_name
 
-	# New player, check if must be in another server (check the zone)
-	var new_server = _search_another_server_for_coordinates(
-		network_agent.players_list[uuid].global_position[0],
-		network_agent.players_list[uuid].global_position[1],
-		network_agent.players_list[uuid].global_position[2]
-	)
-	if new_server != null:
-		transfert_player_to_another_server(uuid, new_server)
-		return
+	# # New player, check if must be in another server (check the zone)
+	# var new_server = _search_another_server_for_coordinates(
+	# 	network_agent.players_list[uuid].global_position[0],
+	# 	network_agent.players_list[uuid].global_position[1],
+	# 	network_agent.players_list[uuid].global_position[2]
+	# )
+	# if new_server != null:
+	# 	transfert_player_to_another_server(uuid, new_server)
+	# 	return
 
-	network_agent.players_list_temp_by_id[id] = uuid
-	var players_data = []
-	var position = network_agent.players_list[uuid].get_global_position()
-	var rotation = network_agent.players_list[uuid].get_global_rotation()
-	var data = ""
-	players_data.append({
-		"name": player_name,
-		"client_uuid": uuid,
-		"x": position[0],
-		"y": position[1],
-		"z": position[2],
-		"xr": rotation[0],
-		"yr": rotation[1],
-		"zr": rotation[2]
-	})
-	data = JSON.stringify({
-		"add": players_data,
-		"update": [],
-		"delete": [],
-		"server_id": server_sdo_id,
-	})
-	mqtt_client_sdo.publish("sdo/playerschanges", data)
-	network_agent.players_list_last_movement[uuid] = Vector3(0.0, 0.0, 0.0)
-	network_agent.players_list_last_rotation[uuid] = Vector3(0.0, 0.0, 0.0)
+	# network_agent.players_list_temp_by_id[id] = uuid
+	# var players_data = []
+	# var position = network_agent.players_list[uuid].get_global_position()
+	# var rotation = network_agent.players_list[uuid].get_global_rotation()
+	# var data = ""
+	# players_data.append({
+	# 	"name": player_name,
+	# 	"client_uuid": uuid,
+	# 	"x": position[0],
+	# 	"y": position[1],
+	# 	"z": position[2],
+	# 	"xr": rotation[0],
+	# 	"yr": rotation[1],
+	# 	"zr": rotation[2]
+	# })
+	# data = JSON.stringify({
+	# 	"add": players_data,
+	# 	"update": [],
+	# 	"delete": [],
+	# 	"server_id": server_sdo_id,
+	# })
+	# mqtt_client_sdo.publish("sdo/playerschanges", data)
+	# network_agent.players_list_last_movement[uuid] = Vector3(0.0, 0.0, 0.0)
+	# network_agent.players_list_last_rotation[uuid] = Vector3(0.0, 0.0, 0.0)
 
-	# Test for remote player
-	# var newPlayer = {
-	# 	"name": "player test",
-	# 	"client_uuid": "32726b4c-119e-4f69-87b1-2495bcabacd9",
-	# 	"x": 2146.6928710938,
-	# 	"y": 0.0000329,
-	# 	"z": 2154.9038085938
-	# }
+	# # Test for remote player
+	# # var newPlayer = {
+	# # 	"name": "player test",
+	# # 	"client_uuid": "32726b4c-119e-4f69-87b1-2495bcabacd9",
+	# # 	"x": 2146.6928710938,
+	# # 	"y": 0.0000329,
+	# # 	"z": 2154.9038085938
+	# # }
 
 func _create_local_player_come_from_another_server(uuid, player_name, id):
 	network_agent.players_list_currently_in_transfert[uuid] = true
@@ -728,8 +721,6 @@ func get_spawnable_props_newinstance(proptype):
 			return small_spawnable_props[2].instantiate()
 		"box4m":
 			return small_spawnable_props[3].instantiate()
-		"ship":
-			return load(ship_scene_path).instantiate()
 		_:
 			return null
 
@@ -750,13 +741,6 @@ func spawn_prop(proptype,data: Dictionary ) -> void:
 	network_agent.props_list_last_movement[proptype][uuid] = spawn_position
 	network_agent.props_list_last_rotation[proptype][uuid] = Vector3.ZERO
 	publish_sdo_newprop(proptype, uuid, spawn_position, spawn_rotation)
-
-	# specal case for box50cm
-	if proptype == "box50cm" and is_inside_box4m:
-		prop_instance.set_collision_layer_value(1, false)
-		prop_instance.set_collision_layer_value(2, true)
-		prop_instance.set_collision_mask_value(1, false)
-		prop_instance.set_collision_mask_value(2, true)
 
 # @rpc("authority", "call_remote", "reliable")
 # func spawn_planet(planet_datas: Dictionary) -> void:
@@ -786,8 +770,6 @@ func spawn_prop(proptype,data: Dictionary ) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func spawn_player(_player_scene_path: String = "", _spawn_point: int = 0):
-	var senderid = universe_scene.multiplayer.get_remote_sender_id()
-
 	if not multiplayer.is_server():
 		return
 
@@ -798,52 +780,6 @@ func random_spawn_on_planet(planet_position: Vector3, radius: float) -> Vector3:
 	var random_point_on_unit_sphere = Vector3(sin(phi) * cos(theta), sin(phi) * sin(theta), cos(phi))
 
 	return planet_position + random_point_on_unit_sphere * (radius + 1.0)
-
-## Request the control of the ship to the server
-@rpc("any_peer", "call_remote", "reliable")
-func request_control(player_instance_path: String = "", ship_instance_path: String =""):
-	if not multiplayer.is_server():
-		return
-
-	var senderid = universe_scene.multiplayer.get_remote_sender_id()
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			give_control.rpc(senderid, player_instance_path, ship_instance_path)
-
-@rpc("authority", "call_local", "reliable")
-func give_control(id, player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			ship_instance.pilot = player_instance
-			ship_instance.pilot.active = false
-			ship_instance.pilot.camera_pivot.rotation.x = 0
-			ship_instance.pilot_seat.remote_path = player_instance.get_path()
-
-			ship_instance.set_multiplayer_authority(id)
-
-@rpc("authority", "call_local", "reliable")
-func request_release(player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance:
-			release_control.rpc(player_instance_path, ship_instance_path)
-
-@rpc("any_peer", "call_local", "reliable")
-func release_control(player_instance_path, ship_instance_path):
-	var player_instance = get_node(player_instance_path)
-	if player_instance:
-		var ship_instance = get_node(ship_instance_path)
-		if ship_instance and ship_instance.pilot != null:
-			ship_instance.pilot.active = true
-			ship_instance.pilot = null
-			ship_instance.pilot_seat.remote_path = NodePath("")
-			ship_instance.active = false
-			ship_instance.set_multiplayer_authority(1)
 
 @rpc("authority", "call_remote", "reliable")
 func notify_client_connected():
@@ -876,24 +812,8 @@ func change_server(position):
 	_change_server(position)
 
 @rpc("any_peer", "call_remote", "unreliable", 0)
-func get_server_name(remoteserver_name):
-	set_gameserver_name.emit(remoteserver_name)
-
-@rpc("any_peer", "call_remote", "unreliable", 0)
-func get_gameserver_number_players_universe(nb_players):
-	set_gameserver_number_players_universe.emit(nb_players)
-
-@rpc("any_peer", "call_remote", "unreliable", 0)
-func get_gameserver_number_servers(nb_servers):
-	set_gameserver_number_servers.emit(nb_servers)
-
-@rpc("any_peer", "call_remote", "unreliable", 0)
 func get_gameserver_number_players(number_players_server):
 	set_gameserver_number_players.emit(number_players_server)
-
-@rpc("any_peer", "call_remote", "unreliable", 0)
-func get_gameserver_serverzone(serverzone):
-	set_gameserver_serverzone.emit(serverzone)
 
 @rpc("any_peer", "call_remote", "unreliable", 0)
 func _position_player(pos, rot):

@@ -1,0 +1,29 @@
+[gd_resource type="ShaderMaterial" format=4 uid="uid://dnuxm1icjla6l"]
+
+[ext_resource type="Shader" uid="uid://dc6iao5gev1c" path="res://assets/_universe/environment/terrain/terrain_biome.gdshader" id="shader"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("shader")
+shader_parameter/roughness = 0.85
+shader_parameter/metallic = 0.0
+shader_parameter/albedo_multiplier = 0.4
+shader_parameter/vertex_color_strength = 1.0
+shader_parameter/base_color = Color(0.45, 0.35, 0.25, 1)
+shader_parameter/detail_strength = 0.75
+shader_parameter/triplanar_sharpness = 4.0
+shader_parameter/detail_bump_strength = 4.0
+shader_parameter/detail_macro_ratio = 0.15
+shader_parameter/detail_macro_strength = 3.0
+shader_parameter/detail_fine_ratio = 128.0
+shader_parameter/detail_fine_strength = 1.0
+shader_parameter/cliff_slope_threshold = 0.35
+shader_parameter/cliff_blend_range = 0.15
+shader_parameter/cliff_detail_layer_index = 2.0
+shader_parameter/cliff_tiling_scale = 0.001
+shader_parameter/cliff_tint = Color(0.38, 0.36, 0.34, 1)
+shader_parameter/cliff_tint_strength = 0.3
+shader_parameter/radial_blend_near = 100000.0
+shader_parameter/radial_blend_far = 250000.0
+shader_parameter/star_light_energy = 2.0
+shader_parameter/star_light_color = Color(1, 0.95, 0.85, 1)

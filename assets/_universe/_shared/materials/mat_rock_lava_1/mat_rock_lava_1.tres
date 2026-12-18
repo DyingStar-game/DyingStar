@@ -1,0 +1,18 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_albedo.png" id="1_2ft1f"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_emissive.png" id="2_c3wb6"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_metallic.png" id="3_bkf6l"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_normal.png" id="4_obdb8"]
+[ext_resource type="Texture2D" path="res://assets/_universe/_shared/materials/mat_rock_lava_1/tex_rock_lava_1_roughness.png" id="5_c6ujo"]
+
+[resource]
+resource_name = "mat_rock_lava_1"
+albedo_texture = ExtResource("1_2ft1f")
+metallic = 1.0
+metallic_texture = ExtResource("3_bkf6l")
+roughness_texture = ExtResource("5_c6ujo")
+emission_enabled = true
+emission_texture = ExtResource("2_c3wb6")
+normal_enabled = true
+normal_texture = ExtResource("4_obdb8")
