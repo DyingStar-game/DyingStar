@@ -250,6 +250,32 @@ func test_the_client_rebuilds_a_burst_once_a_second() -> void:
 	assert_eq(t._pad_generation, 2, "nothing pending, nothing rebuilt")
 
 
+func test_ground_that_went_waits_for_the_next_frame() -> void:
+	# A pad leaves the tree before its planet when the whole world does (a disconnection, a quit): rebuilt
+	# at once, a chunk was swapped in while the planet was taken down ("material is null", 2026-12-19).
+	var t := _terrain(false, true)
+	t._pads_changed({1: true}, {}, "a building pad", false)
+	assert_eq(t._pad_generation, 0, "nothing rebuilt now")
+	assert_true(t._pad_rebuild_pending.has(1), "rebuilt by the next frame's flush")
+	t._flush_pad_rebuild()
+	assert_eq(t._pad_generation, 1)
+	assert_true(t._pad_dirty_pixels.has(1))
+	var server := _terrain(true, false)
+	server._pads_changed({1: true}, {}, "a building pad", false)
+	assert_eq(server._pad_generation, 1, "the server's collision still never waits")
+
+
+func test_unregistering_a_pad_rebuilds_nothing_before_the_next_frame() -> void:
+	var t := _terrain(false, true)
+	t.register_terrain_pad(_pad("prop:gone", 0.0, 0.0, 8.0, 100.0))
+	var generation := t._pad_generation
+	assert_eq(generation, 1, "a pad that comes goes at once")
+	t._next_pad_rebuild_ms = 0
+	t.unregister_terrain_pad("prop:gone")
+	assert_eq(t._pad_generation, generation, "a pad that goes waits")
+	assert_false(t._pad_rebuild_pending.is_empty())
+
+
 func test_the_period_only_holds_on_a_running_client() -> void:
 	var server := _terrain(true, false)
 	server._pads_changed({1: true})

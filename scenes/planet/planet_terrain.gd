@@ -7872,7 +7872,7 @@ func unregister_terrain_pad(uuid: String) -> void:
 	if planet_data == null:
 		return
 	_runtime_ground_went("pad:" + uuid)
-	_pads_changed(planet_data.unregister_pad(uuid))
+	_pads_changed(planet_data.unregister_pad(uuid), {}, "a building pad", false)
 	_announce_caught_up_pads()
 
 
@@ -7940,7 +7940,7 @@ func unregister_cave_site(id: String) -> void:
 	_runtime_cave_sigs.erase(id)
 	_runtime_ground_went("cave:" + id)
 	_publish_runtime_cave_pixels()
-	_pads_changed(dirty, {}, "a cave")
+	_pads_changed(dirty, {}, "a cave", false)
 
 
 ## Open (or move) the hole a village mine's shaft cuts in the ground (MinePlacement): the chunks it reaches are
@@ -7979,7 +7979,7 @@ func unregister_mine_hole(id: String) -> void:
 	_runtime_cave_sigs.erase(key)
 	_runtime_ground_went("cave:" + key)
 	_publish_runtime_cave_pixels()
-	_pads_changed(dirty, {}, "a mine")
+	_pads_changed(dirty, {}, "a mine", false)
 
 
 ## The open mine hole under [param id], or null.
@@ -8111,7 +8111,14 @@ func _flush_late_pads() -> void:
 
 ## [param skip]: server chunk tasks already built with these pads — nothing to redo for them.
 ## Also the path of a cave registered at run time ([param why]): same pixels, same stale-result guard.
-func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a building pad") -> void:
+##
+## [param at_once]: false for ground that went away (a pad, a cave, a mine unregistered): the client rebuilds
+## it at its next frame (_process), never now. They go as their nodes leave the tree, and they leave first
+## when the whole world does (a disconnection, a quit): rebuilt now, a chunk was queued, read from the disk
+## cache and swapped in while the planet was being taken down: 2 "Invalid Task ID" (prod logs,
+## 2026-12-19). The terrain leaves the tree in the same pass and never sees that next frame.
+func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a building pad",
+		at_once: bool = true) -> void:
 	if dirty.is_empty() or planet_data == null:
 		return
 	var moved := planet_data.take_moved_pads()
@@ -8121,7 +8128,8 @@ func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a bu
 	if not is_server and _initialized and not Engine.is_editor_hint():
 		_pad_rebuild_pending.merge(dirty)
 		_pad_rebuild_why = why
-		_flush_pad_rebuild()
+		if at_once:
+			_flush_pad_rebuild()
 		return
 	_rebuild_under_pads(dirty, skip, why)
 
