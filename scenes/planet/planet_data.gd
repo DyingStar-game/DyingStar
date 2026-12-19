@@ -7964,6 +7964,11 @@ const DETAIL_SCALE: Array[float] = [
 ## Cached Texture2DArray for the shader.
 var _detail_texture_array: Texture2DArray = null
 var _detail_array_built: bool = false
+## The detail array, built once for every body: they all read the same DETAIL_TEXTURE_NAMES, and their terrain
+## material is one file they share (terrain_biome.tres). Built per body, each pushed its own copy into that material
+## in turn, the last one replacing the others (VRAM for three, and the texture swapped under drawn chunks).
+static var _shared_detail_array: Texture2DArray = null
+static var _shared_detail_mutex := Mutex.new()
 
 
 ## Return the detail layer index for a given BiomeDefinition.
@@ -7990,7 +7995,17 @@ func get_detail_scale_for_layer(layer: int) -> float:
 ## terrain ShaderMaterial.  Called once lazily from get_detail_texture_array().
 func _build_detail_texture_array() -> void:
 	_detail_array_built = true
+	_shared_detail_mutex.lock()
+	if _shared_detail_array == null:
+		_shared_detail_array = _new_detail_texture_array()
+	_detail_texture_array = _shared_detail_array
+	_shared_detail_mutex.unlock()
+	# Push the array into the terrain ShaderMaterial if it exists.
+	_apply_detail_to_material()
 
+
+## The 12 detail PNGs as one Texture2DArray (a blank grey layer for one that does not load), null when it fails.
+static func _new_detail_texture_array() -> Texture2DArray:
 	var images: Array[Image] = []
 	for tex_name in DETAIL_TEXTURE_NAMES:
 		var path := DETAIL_TEXTURES_DIR + tex_name + ".png"
@@ -8015,20 +8030,17 @@ func _build_detail_texture_array() -> void:
 				img.generate_mipmaps()
 				images.append(img)
 
-	_detail_texture_array = Texture2DArray.new()
-	var err := _detail_texture_array.create_from_images(images)
+	var array := Texture2DArray.new()
+	var err := array.create_from_images(images)
 	if err != OK:
 		push_error("PlanetData: failed to create detail Texture2DArray (err=%d)" % err)
-		_detail_texture_array = null
-		return
+		return null
 
 	print("PlanetData: built detail Texture2DArray with %d layers (%dx%d)" % [
 		images.size(),
 		images[0].get_width() if images.size() > 0 else 0,
 		images[0].get_height() if images.size() > 0 else 0])
-
-	# Push the array into the terrain ShaderMaterial if it exists.
-	_apply_detail_to_material()
+	return array
 
 
 ## Push the detail Texture2DArray into terrain_material (if it is a ShaderMaterial).
@@ -8037,7 +8049,9 @@ func _apply_detail_to_material() -> void:
 		return
 	if terrain_material is ShaderMaterial:
 		var sm := terrain_material as ShaderMaterial
-		sm.set_shader_parameter("detail_textures", _detail_texture_array)
+		# Shared with the other bodies: set once, not again by each of them.
+		if sm.get_shader_parameter("detail_textures") != _detail_texture_array:
+			sm.set_shader_parameter("detail_textures", _detail_texture_array)
 
 
 ## Get (and lazily build) the detail texture array.
