@@ -580,10 +580,8 @@ func _route(event: Dictionary) -> bool:
 			vocal_manage(event)
 		elif event["event_type"] == "livekit_subscribe":
 			vocal_subscribe_manage(event)
-			print("TODO")
 		elif event["event_type"] == "livekit_unsubscribe":
 			vocal_unsubscribe_manage(event)
-			print("TODO")
 		else:
 			print("< Client - ERROR - Unknown event_type: %s" % event["event_type"])
 	else:
@@ -1002,7 +1000,8 @@ func delete_object(event: Dictionary) -> void:
 				_retire(prop_instance)
 				props_list[type].erase(event["object_id"])
 				return
-		print("unknown object type for deletion")
+		# Not one of ours (never received, or already gone with its parent): nothing to delete. Said for each
+		# such exit, the line was noise in every player's log.
 
 ## Gone for the game now — hidden, paused, out of props_list at the caller — and freed later, one per
 ## frame: the cost of releasing a building is spread instead of paid for every object of a zone at once.
@@ -1915,7 +1914,7 @@ func player_update(message: Dictionary) -> void:
 						)
 						player.net_set_target(ppos, prot)
 		else:
-			print("Update Player but not found...")
+			# Another player's move before its zone entry, or after its exit: dropped, the next one places it.
 			if uuid == my_player_uuid:
 				if not my_player_created:
 					# We have never been spawned: the server streams our movement from its first tick,
