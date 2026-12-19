@@ -66,6 +66,8 @@ extends Node
 ## on to reproduce a problem, so it is tuned for diagnosis, not for background noise: 2 s is short
 ## enough to show a collapse building up over the first seconds of a spawn.
 const REPORT_INTERVAL: float = 2.0
+## The renderer errors' probe (client.ini debug_render_errors), loaded only when on.
+const RENDER_ERROR_PROBE := "res://scenes/globals/render_error_probe.gd"
 ## Planet.GROUP, spelt out: an autoload that names Planet compiles and loads most of the game at boot,
 ## before its first frame (2026-11-19; test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
@@ -469,6 +471,11 @@ func _ready() -> void:
 	if OS.has_feature("dedicated_server"):
 		set_process(false)
 		return
+	# Names the objects behind the renderer's anonymous errors ("uniform_set" / "material" / "scenario" is null):
+	# a diagnostic that hides things on screen, so only when asked for. By path: an autoload names no game script.
+	if (ClientConfig.get_bool("debug_render_errors", false) or "--render-errors" in OS.get_cmdline_args()) \
+			and DisplayServer.get_name() != "headless":
+		add_child.call_deferred((load(RENDER_ERROR_PROBE) as GDScript).new())
 	_boot_ms = Time.get_ticks_msec()
 	_mem_avail_boot = int(OS.get_memory_info().get("available", -1))
 	# `scripts=` and `tf=` both assume this autoload is the FIRST node whose _process runs. Being an
