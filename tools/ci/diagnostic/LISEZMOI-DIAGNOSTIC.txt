@@ -34,7 +34,7 @@ Après un plantage : quoi envoyer
 
 Le log se trouve ici (à coller dans la barre d'adresse de l'explorateur) :
 
-    %APPDATA%\Godot\app_userdata\DyingStar\logs
+    %APPDATA%\Godot\app_userdata\DyingStar-preprod\logs
 
 godot.log est la session en cours ou la dernière. Les sessions précédentes y sont gardées avec leur
 date dans le nom : après un plantage, envoyer la plus récente. Envoyer le fichier entier sur

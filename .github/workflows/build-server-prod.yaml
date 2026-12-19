@@ -115,6 +115,10 @@ jobs:
           grep -qE '^[[:space:]]*channel[[:space:]]*=[[:space:]]*"prod"' server.ini \
             || { echo "::error::server.ini: [stream] channel not set to prod"; exit 1; }
 
+      # Its own user:// folder, DyingStar-server-prod (tools/ci/set_user_dir.sh).
+      - name: User folder of the channel
+        run: tools/ci/set_user_dir.sh prod
+
       # No dyingstar_server.sh console wrapper in the image (2 = debug and release, 1 = debug only).
       # The server keeps its .NET symbols (dotnet/include_debug_symbols) for the crash traces.
       - name: Release export options

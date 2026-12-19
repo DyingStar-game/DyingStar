@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ## Every locate request (the kiosk's sheet, the DataPad) is recorded while the tool is switched on, and
 ## nothing at all is kept while it is off. The key writes the last one into user://locate_probe/<stamp>.json
-## (on Windows %APPDATA%\Godot\app_userdata\DyingStar\locate_probe\; the path is printed):
+## (on Windows %APPDATA%\Godot\app_userdata\DyingStar-<channel>\locate_probe\; the path is printed):
 ##   raw        the mission's zones and each objective's locationFrom / locationTo / params / payload / state;
 ##   targets    what MissionLocate made of them, in the order the chart tries them;
 ##   tries      each target the chart tried: why it failed, or the body it chose (key and index) and the

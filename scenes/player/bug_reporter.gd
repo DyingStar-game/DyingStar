@@ -381,8 +381,9 @@ static func size_text(bytes: int) -> String:
 
 
 ## Where the game writes its log: user://logs/godot.log unless the project says otherwise (on Windows,
-## %APPDATA%\Godot\app_userdata\DyingStar\logs\godot.log). The sessions before this one are kept beside
-## it, dated: after a crash, the one to send is the newest of those.
+## %APPDATA%\Godot\app_userdata\DyingStar-<channel>\logs\godot.log, the channel being dev, preprod or prod:
+## tools/ci/set_user_dir.sh). The sessions before this one are kept beside it, dated: after a crash, the one
+## to send is the newest of those.
 static func log_path() -> String:
 	return str(ProjectSettings.get_setting("debug/file_logging/log_path", "user://logs/godot.log"))
 
