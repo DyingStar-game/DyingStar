@@ -708,6 +708,7 @@ func _process(_delta: float) -> void:
 		_update_footsteps(dt)  # remote avatars too: everyone hears everyone walk
 		_update_thruster(player.thrusting, dt)
 		player._interp.update(player, dt)  # entity interpolation: glide between server updates
+		_sit_remote()
 		_update_name_tag()
 		return
 	_update_controls_help(_delta)
@@ -1981,6 +1982,21 @@ static func seat_given(body: Player, unseated_ms: int, now_ms: int) -> Node:
 	if veh == null or who == "":  # no name: every free seat of the map would be "ours"
 		return null
 	return veh.find_seat(veh.seat_name_of(who))
+
+
+## A REMOTE avatar seated in a vehicle sits on its seat, wherever its last position put it. A seated
+## body does not move in its vehicle's frame, so the server sends its place there ONCE, at boarding,
+## and never again; that one move is lost when a property update of the same channel (the seat, the
+## stowed tools, a head turn) overtakes it -- godot_net drops a transform older than the channel's last
+## one, and every repeat of it too (`unseen` in the client's `[net] beat`). The avatar then sat where
+## its owner stood to open the door, beside the cab, for the whole ride (playtest 2026-12-19). The seat
+## is told by reliable state instead: the frame (parent_id), the vehicle's seat map, the seat pose.
+func _sit_remote() -> void:
+	if player.seated_role == "" or player.seated_role == "bed":
+		return  # on foot or in bed: the network position holds
+	var seat: Node = seat_given(player, 0, 0)
+	if seat_is_live(seat):
+		player.sit_on(seat)
 
 
 ## Whether [param seat] can be ridden: alive, in the tree, and not on a vehicle retired from the game
