@@ -66,6 +66,7 @@ func _ready() -> void:
 		mat.cull_mode = BaseMaterial3D.CULL_BACK
 		node_quad.material_override = mat
 		_screen_material = mat
+		_drop_surface_overrides(node_quad)
 	if hums and node_quad != null:
 		ScreenHum.attach(self, to_local(node_quad.global_position) if is_inside_tree() else Vector3.ZERO)
 	set_process((render_when_seen and node_viewport != null) or not _pending_builds.is_empty())
@@ -136,6 +137,18 @@ func build_now() -> void:
 ## Whether the interface has been built (nothing left to defer_build()).
 func is_built() -> bool:
 	return _pending_builds.is_empty()
+
+
+## Clear [param quad]'s surface override materials, hidden under the material_override just set.
+## The screen scenes give their quad an empty local-to-scene material, a copy only this quad holds,
+## on a QuadMesh all copies of the scene share. Godot's ~MeshInstance3D leaves its surface overrides
+## to be freed before its render instance (unlike material_override), which then reads the freed
+## material: 4 "Parameter "material" is null" errors per screen freed. Those came from the truck
+## elevator's screens when a mine left the client's range and the vehicle lift's kiosks at quit
+## (prod log, 2026-12-19).
+static func _drop_surface_overrides(quad: MeshInstance3D) -> void:
+	for surface in quad.get_surface_override_material_count():
+		quad.set_surface_override_material(surface, null)
 
 
 func _build_if_near() -> void:
