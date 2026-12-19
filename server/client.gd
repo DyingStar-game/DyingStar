@@ -1019,6 +1019,8 @@ func _retire(node: Node) -> void:
 			(n as TerrainPad).keep_on_exit = true
 		elif n is CaveSite:
 			(n as CaveSite).keep_on_exit = true  # nor does a cave's opening
+		elif n is MineSite:
+			(n as MineSite).keep_on_exit = true  # nor a mine's hole
 		stack.append_array(n.get_children())
 	if node is Node3D:
 		(node as Node3D).visible = false
