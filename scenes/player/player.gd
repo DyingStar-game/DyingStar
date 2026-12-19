@@ -916,6 +916,15 @@ func _ride_bed(bed: Node3D) -> void:
 
 
 func _ride_seat(seat: Node3D) -> void:
+	sit_on(seat)
+	_seat_free_look()
+	velocity = Vector3.ZERO
+
+
+## Put the body on [param seat]: its eye on the seat's sit point, facing as the seat does. Every role
+## places a seated body here: the server and the owner each frame they ride (_ride_seat), the other
+## clients for a remote avatar (PlayerClient._sit_remote).
+func sit_on(seat: Node3D) -> void:
 	var veh: Node = seat.vehicle() if seat.has_method("vehicle") else null
 	if veh != null and get_parent() == veh:
 		# Parented to the vehicle: ride in LOCAL space so we move WITH it by transform
@@ -934,8 +943,6 @@ func _ride_seat(seat: Node3D) -> void:
 		var eye: Transform3D = seat.sit_transform()
 		global_transform.basis = eye.basis
 		global_position = eye.origin - eye.basis * seat_body_drop
-	_seat_free_look()
-	velocity = Vector3.ZERO
 
 
 ## Free look from a seat or a bed: the mouse turns the camera pivot (yaw + pitch) relative to the body,
