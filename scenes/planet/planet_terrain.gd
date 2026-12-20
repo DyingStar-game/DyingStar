@@ -692,6 +692,9 @@ const VOLCANO_LOOK_S := 0.25
 static var _dbg_flags_read := false
 static var _dbg_no_volcano_fx := false
 static var _dbg_no_road_surfaces := false
+## client.ini `debug_no_far_colliders`: far bridge decks and fences stay in the physics space, as before
+## ClientColliderRange — to tell whether a stall comes from it.
+static var _dbg_no_far_colliders := false
 
 
 static func _read_dbg_flags() -> void:
@@ -700,6 +703,9 @@ static func _read_dbg_flags() -> void:
 	_dbg_flags_read = true
 	_dbg_no_volcano_fx = ClientConfig.get_bool("debug_no_volcano_fx", false)
 	_dbg_no_road_surfaces = ClientConfig.get_bool("debug_no_road_surfaces", false)
+	_dbg_no_far_colliders = ClientConfig.get_bool("debug_no_far_colliders", false)
+	if _dbg_no_far_colliders:
+		print("[PlanetTerrain] !! debug_no_far_colliders=true — far bridge decks and fences stay in the physics space")
 	if _dbg_no_volcano_fx:
 		print("[PlanetTerrain] !! debug_no_volcano_fx=true — lava lakes, plumes and lights hidden")
 	if _dbg_no_road_surfaces:
@@ -4006,7 +4012,7 @@ func _place_village_fences(bed_uuid: String, job: Dictionary) -> void:
 			not is_server)
 	add_child(node)
 	job["node"] = node
-	if not is_server and not Engine.is_editor_hint():
+	if _far_colliders_on():
 		var body := LayoutFences.body_of(node)
 		if body != null:
 			_far_colliders.track(body, LayoutFences.laid_box(job["laid"]), _last_local_cam)
@@ -8252,9 +8258,17 @@ func _build_bridge(sk: String, s: Dictionary) -> void:
 	_perf_end("asm:bridge_spawn", _tk)
 
 
+## Client: whether far decks and fences leave the physics space (ClientColliderRange).
+func _far_colliders_on() -> bool:
+	if is_server or Engine.is_editor_hint():
+		return false
+	_read_dbg_flags()
+	return not _dbg_no_far_colliders
+
+
 ## Client: hand deck [param b] to _far_colliders, with its box in the planet's frame (the deck mesh's).
 func _track_far_bridge(b: Node3D) -> void:
-	if is_server or Engine.is_editor_hint() or not b is CollisionObject3D:
+	if not _far_colliders_on() or not b is CollisionObject3D:
 		return
 	var deck := b.get_node_or_null("Deck") as MeshInstance3D
 	if deck == null or deck.mesh == null:

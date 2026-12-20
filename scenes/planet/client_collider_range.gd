@@ -22,6 +22,9 @@ const OUT_M: float = 300.0
 ## How often (ms) the distances are looked at again. A body 250 m away needs seconds to come within
 ## reach of any query, even at a truck's speed.
 const INTERVAL_MS: int = 500
+## A move in or out of the space slower than this (ms) is printed: it should cost microseconds, and a
+## stall met near a bridge has to be able to clear it, or name it, without the perf heartbeat on.
+const SLOW_MOVE_MS: float = 5.0
 
 var _boxes: Dictionary = {}  # CollisionObject3D -> AABB, in the camera's frame
 var _out: Dictionary = {}    # CollisionObject3D -> true while out of the space
@@ -73,13 +76,21 @@ func _apply(body: CollisionObject3D, box: AABB, cam: Vector3) -> void:
 	if not body.is_inside_tree():
 		return
 	var dist := 0.0 if cam == Vector3.ZERO else distance_to_box(cam, box)
+	var t0 := Time.get_ticks_usec()
 	if not _out.has(body):
-		if dist > OUT_M:
-			_set_space(body, RID())
-			_out[body] = true
+		if dist <= OUT_M:
+			return
+		_set_space(body, RID())
+		_out[body] = true
 	elif dist < IN_M:
 		_set_space(body, body.get_world_3d().space)
 		_out.erase(body)
+	else:
+		return
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	if ms > SLOW_MOVE_MS:
+		print("[FarColliders] %s %s the physics space in %.1f ms (%.0f m from the camera)"
+				% [body.name, "out of" if _out.has(body) else "back into", ms, dist])
 
 
 static func _set_space(body: CollisionObject3D, space: RID) -> void:
