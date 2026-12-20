@@ -182,6 +182,31 @@ static func build_node(node_name: String, origin: Vector3, laid: Array, with_mes
 	return node
 
 
+## The collision body of a node [method build_node] made; null when it has none (no post laid).
+static func body_of(node: Node) -> StaticBody3D:
+	for child in node.get_children():
+		if child is StaticBody3D:
+			return child as StaticBody3D
+	return null
+
+
+## The box (in the frame the feet of [param laid] are in) holding every post and panel laid: the feet,
+## raised by the tallest fence.
+static func laid_box(laid: Array) -> AABB:
+	var box := AABB()
+	var started := false
+	var height := 0.0
+	for entry: Dictionary in laid:
+		height = maxf(height, float((entry["fence"] as Dictionary)["height"]))
+		for foot: Vector3 in (entry["feet"] as PackedVector3Array):
+			if started:
+				box = box.expand(foot)
+			else:
+				box = AABB(foot, Vector3.ZERO)
+				started = true
+	return box.grow(height)
+
+
 ## One surface's arrays (Mesh.ARRAY_MAX) from its vertices, normals, UVs (left out when empty),
 ## indices and tangents; [] when it has no vertex.
 static func _arrays(v: PackedVector3Array, n: PackedVector3Array, uv: PackedVector2Array, idx: PackedInt32Array,

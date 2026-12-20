@@ -272,6 +272,9 @@ var _active_chunks: Dictionary = {}
 var _bridge_nodes: Dictionary = {}        # span_key → Node3D
 var _bridge_owners: Dictionary = {}       # span_key → { chunk_key: true }
 var _bridge_orphan_since: Dictionary = {} # span_key → msec it lost its last owner
+## Client: the bridge decks and village fences far from the camera are out of the physics space, back in
+## as it comes near (ClientColliderRange). Nothing on a client queries them from afar.
+var _far_colliders := ClientColliderRange.new()
 
 ## Prochain rattrapage des travées affamées, en ms depuis le boot. Voir
 ## [method _poll_starved_bridge_plans].
@@ -2718,6 +2721,8 @@ func _physics_process(_delta: float) -> void:
 	_perf_end("terrain_admit", _tk)
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
+	if not is_server:
+		_far_colliders.update(_last_local_cam)
 	_perf_end("bridge_queue", _tk)
 	_tk = _perf_begin()
 	_tb = Time.get_ticks_usec()
@@ -4001,6 +4006,10 @@ func _place_village_fences(bed_uuid: String, job: Dictionary) -> void:
 			not is_server)
 	add_child(node)
 	job["node"] = node
+	if not is_server and not Engine.is_editor_hint():
+		var body := LayoutFences.body_of(node)
+		if body != null:
+			_far_colliders.track(body, LayoutFences.laid_box(job["laid"]), _last_local_cam)
 	print("[VillageFence] %s: %d fence(s) laid on the ground" % [bed_uuid, (job["laid"] as Array).size()])
 
 
@@ -8239,7 +8248,19 @@ func _build_bridge(sk: String, s: Dictionary) -> void:
 	if b:
 		_chunks_node.add_child(b)
 		_bridge_nodes[sk] = b
+		_track_far_bridge(b)
 	_perf_end("asm:bridge_spawn", _tk)
+
+
+## Client: hand deck [param b] to _far_colliders, with its box in the planet's frame (the deck mesh's).
+func _track_far_bridge(b: Node3D) -> void:
+	if is_server or Engine.is_editor_hint() or not b is CollisionObject3D:
+		return
+	var deck := b.get_node_or_null("Deck") as MeshInstance3D
+	if deck == null or deck.mesh == null:
+		return
+	var box: AABB = _chunks_node.transform * (b.transform * (deck.transform * deck.mesh.get_aabb()))
+	_far_colliders.track(b as CollisionObject3D, box, _last_local_cam)
 
 
 func _bridge_far_from_camera(s: Dictionary) -> bool:
@@ -8264,6 +8285,7 @@ func _drain_bridge_spawn_queue() -> void:
 		if b:
 			_chunks_node.add_child(b)
 			_bridge_nodes[sk] = b
+			_track_far_bridge(b)
 		_perf_end("asm:bridge_instantiate", _tk)
 	if _bridge_spawn_queue.is_empty() or _bridge_tasks.size() >= BRIDGE_MAX_TASKS:
 		return
