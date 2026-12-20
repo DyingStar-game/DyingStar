@@ -254,6 +254,11 @@ jobs:
           path: ${{ runner.temp }}/export-bake-image.tar
           key: export-bake-${{ hashFiles('tools/ci/bake/Dockerfile') }}
 
+      # Its own user:// folder (caches, settings, logs): a preprod and a prod client on one machine, or the
+      # editor beside them, never share one (tools/ci/set_user_dir.sh). Same channel as client.ini below.
+      - name: User folder of the channel
+        run: tools/ci/set_user_dir.sh "${{ github.ref_type == 'tag' && 'prod' || 'preprod' }}"
+
       - name: Export ${{ matrix.os_name }} client
         env:
           EXPORT_BAKE_IMAGE_TAR: ${{ runner.temp }}/export-bake-image.tar

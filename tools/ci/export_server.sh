@@ -15,14 +15,28 @@
 #
 # Output:
 #   <output>/app/          the binary, its .pck, the .NET assemblies, server.ini and run-server.sh  -> /app
-#   <output>/chunk_cache/  the chunk cache the export left in user:// (empty without one)  -> user://chunk_cache
+#   <output>/user/<server user dir>/chunk_cache/  the chunk cache the export left in user:// (empty without one)
+#                  -> /root/.local/share/<server user dir>/chunk_cache, the server's user://chunk_cache
+#
+# The user:// folders come from project.godot (tools/ci/set_user_dir.sh sets the channel's beforehand): the
+# editor that exports runs without the dedicated_server feature, so it writes in the client's folder
+# (custom_user_dir_name), while the exported server reads its own (custom_user_dir_name.dedicated_server).
 
 set -euo pipefail
 
 out="${1:?usage: export_server.sh <output folder>}"
 godot_dir="${GODOT_DIR:-$HOME/godot/Godot_v${GODOT_VERSION}-stable_mono_linux_x86_64}"
 godot="$godot_dir/Godot_v${GODOT_VERSION}-stable_mono_linux.x86_64"
-chunk_cache="$HOME/.local/share/godot/app_userdata/DyingStar/chunk_cache"
+# The value of a `key="value"` line of project.godot.
+user_dir_setting() {
+    local value
+    value=$(sed -n -E "s|^$1=\"(.*)\"$|\1|p" project.godot)
+    [ -n "$value" ] || { echo "::error::project.godot: no $1" >&2; exit 1; }
+    echo "$value"
+}
+editor_user_dir=$(user_dir_setting 'config/custom_user_dir_name')
+server_user_dir=$(user_dir_setting 'config/custom_user_dir_name\.dedicated_server')
+chunk_cache="$HOME/.local/share/$editor_user_dir/chunk_cache"
 
 rm -rf "$out"
 mkdir -p "$out/app"
@@ -54,5 +68,7 @@ test -d "$out/app/data_DyingStar_linuxbsd_x86_64"
 ls "$out/app/data_DyingStar_linuxbsd_x86_64/" | sed -n '1,20p'
 
 cp server.ini .docker/run-server.sh "$out/app/"
-if [ -d "$chunk_cache" ]; then mv "$chunk_cache" "$out/chunk_cache"; else mkdir -p "$out/chunk_cache"; fi
-ls -la "$out/app" "$out/chunk_cache"
+server_cache="$out/user/$server_user_dir/chunk_cache"
+mkdir -p "$(dirname "$server_cache")"
+if [ -d "$chunk_cache" ]; then mv "$chunk_cache" "$server_cache"; else mkdir -p "$server_cache"; fi
+ls -la "$out/app" "$server_cache"

@@ -2,7 +2,8 @@
 # and this build only packs that export: its context is the export folder, not the repository (sending the
 # ~2.5 GB repository and exporting in here took 7 min 54, 2026-12-01).
 #   app/          the binary, its .pck, the .NET assemblies, server.ini, run-server.sh  -> /app
-#   chunk_cache/  the chunk cache the export left in user://  -> user://chunk_cache
+#   user/         the server's user:// folder under the data folder (godot/app_userdata/DyingStar-server-<channel>/,
+#                 project.godot), with the chunk cache the export left  -> /root/.local/share
 
 FROM debian:trixie-slim
 
@@ -40,8 +41,9 @@ WORKDIR /app
 # dying silently (image built with WITH_GDB=true and DEBUG_GDB=1 in the container env; DEBUG_GDB=0, the
 # default of every environment, bypasses gdb).
 COPY app/ .
-# chunk_cache goes directly to Godot's user:// path, in its own layer.
-COPY chunk_cache/ /root/.local/share/godot/app_userdata/DyingStar/chunk_cache/
+# The chunk cache goes directly to Godot's user:// path, in its own layer: export_server.sh laid it out under the
+# folder project.godot names, so nothing here has to follow the channel.
+COPY user/ /root/.local/share/
 # createdump must be executable or .NET cannot write a dump when the process dies (DOTNET_DbgEnableMiniDump below):
 # the 2026-09-13 SIGSEGV left "Problem launching createdump ... Permission denied" and no core.
 RUN chmod +x dyingstar_server.x86_64 /app/run-server.sh data_DyingStar_linuxbsd_x86_64/createdump && ls -la /app/

@@ -135,6 +135,10 @@ jobs:
         run: |
           sed -i 's|channel = "dev"|channel = "preprod"|' server.ini
 
+      # Its own user:// folder, DyingStar-server-preprod (tools/ci/set_user_dir.sh).
+      - name: User folder of the channel
+        run: tools/ci/set_user_dir.sh preprod
+
       - name: Switch off dev tools for the build
         run: |
           # Globals.ENABLED_DEV_TOOLS ships ON in the repo so devs keep the tools;
