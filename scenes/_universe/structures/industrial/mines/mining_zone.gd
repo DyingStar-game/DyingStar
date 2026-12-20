@@ -131,6 +131,10 @@ var _last_poi_culled: int = 0
 ## The field being placed, BUILD_POINTS_PER_STEP points a physics step (see _begin_spawn_queue): empty
 ## when no placement is under way.
 var _build: Dictionary = {}
+## A placement step longer than this (ms) prints where its time went ([MiningZone] slow step).
+const SLOW_STEP_MS := 50.0
+## How far (m) above and below a point of the field its ground is looked for (_ground_hit).
+const GROUND_SEARCH_M := 300.0
 
 var preload_scenes = {
 	SCENE_SMALL: preload("res://scenes/_universe/environment/terrain/rocks/rock_mining_sm.tscn"),
@@ -299,7 +303,12 @@ func _physics_process(_delta: float) -> void:
 			# timestamp have to describe the same draw. A draw cut short keeps its stamp: same rocks.
 			if not _resuming():
 				last_generation_datetime = int(Time.get_unix_time_from_system())
+			var t_begin := Time.get_ticks_usec()
 			_begin_spawn_queue()
+			var begin_ms := (Time.get_ticks_usec() - t_begin) / 1000.0
+			if begin_ms > SLOW_STEP_MS:
+				print("[MiningZone] %s slow begin: %.0f ms for %d points" % [
+					name, begin_ms, (_build["points"] as Array).size()])
 	if not _build.is_empty() and _continue_spawn_queue():
 		_spawn_queue = _build["queue"]
 		_last_poi_culled = _build["culled"]
@@ -377,6 +386,15 @@ func _ground_is_loaded() -> bool:
 ## True if any mining rock sits inside this zone's square field — in the tree, or asleep in the
 ## server's registry (a rock on a chunk nobody stands on has no node, but it still exists).
 func _has_rocks_in_field() -> bool:
+	var t := Time.get_ticks_usec()
+	var found := _rocks_in_field()
+	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	if ms > SLOW_STEP_MS:
+		print("[MiningZone] %s slow rock check: %.0f ms" % [name, ms])
+	return found
+
+
+func _rocks_in_field() -> bool:
 	var half: float = zone_size * 0.5
 	var agent = NetworkOrchestrator.network_agent
 	if agent != null and agent.has_method("registry_has_type_in_field") \
@@ -418,10 +436,13 @@ func _begin_spawn_queue() -> void:
 	# the zone's CENTRE clears them, so a field next to a village legitimately overhangs it; the
 	# rocks in that overhang are dropped here. Same PlanetTerrain.first_blocking_poi the siting used,
 	# so a rock can never be judged by a different rule than the zone it belongs to.
+	# Only the POIs the field can reach: every rock's ground is within the square's half diagonal of the
+	# centre, plus the span a ground hit is accepted at (_ground_hit).
 	var terrain := _planet_terrain()
-	var poi_spheres: Array = terrain.poi_spheres() if terrain != null else []
 	var poi_margin: float = terrain.planet_data.mining_zone_poi_margin \
 		if terrain != null and terrain.planet_data != null else 0.0
+	var poi_spheres: Array = terrain.poi_spheres(global_position,
+		half * sqrt(2.0) + GROUND_SEARCH_M * 1.5 + poi_margin) if terrain != null else []
 	var queue: Array[Dictionary] = []
 	_build = {
 		"seed_str": seed_str, "rng": rng, "points": points, "next": 0, "index": 0, "culled": 0,
@@ -454,18 +475,26 @@ func _continue_spawn_queue() -> bool:
 	var index: int = _build["index"]
 	var first: int = _build["next"]
 	var last: int = mini(first + BUILD_POINTS_PER_STEP, points.size())
+	# Where a slow step's time goes (µs), printed past SLOW_STEP_MS.
+	var t_step := Time.get_ticks_usec()
+	var us := {"ray": 0, "poi": 0, "core": 0, "alt": 0, "albedo": 0, "seed": 0}
 	for i in range(first, last):
 		var point: Vector2 = points[i]
 		# Find the surface under this XZ: raycast along the zone's up axis. MUST run here (called
 		# from _physics_process) because direct_space_state is only valid during the physics step.
 		# Skip points with no ground under them rather than spawning a rock floating at the zone's
 		# flat y.
+		var t := Time.get_ticks_usec()
 		var hit: Dictionary = _ground_hit(to_global(Vector3(point.x, 0.0, point.y)))
+		us["ray"] += Time.get_ticks_usec() - t
 		if hit.is_empty():
 			continue
 		# Sit the rock ON the surface and orient it TO the surface, so it needs no settling at all.
 		var ground: Vector3 = hit["position"]
-		if not PlanetTerrain.first_blocking_poi(ground, poi_spheres, poi_margin).is_empty():
+		t = Time.get_ticks_usec()
+		var in_poi: bool = not PlanetTerrain.first_blocking_poi(ground, poi_spheres, poi_margin).is_empty()
+		us["poi"] += Time.get_ticks_usec() - t
+		if in_poi:
 			culled += 1
 			continue
 		var normal: Vector3 = hit["normal"]
@@ -479,14 +508,23 @@ func _continue_spawn_queue() -> bool:
 		var ground_color: String = ""
 		if planet != null and planet.planet_data != null:
 			var ground_dir: Vector3 = planet.local_dir_of(ground)
-			target = RockImpurity.ore_richness(richness,
-				planet.planet_data.mountain_core(ground_dir),
-				maxf(-planet.surface_altitude_of(ground), 0.0))
+			t = Time.get_ticks_usec()
+			var core: float = planet.planet_data.mountain_core(ground_dir)
+			us["core"] += Time.get_ticks_usec() - t
+			t = Time.get_ticks_usec()
+			var below: float = maxf(-planet.surface_altitude_of(ground), 0.0)
+			us["alt"] += Time.get_ticks_usec() - t
+			target = RockImpurity.ore_richness(richness, core, below)
+			t = Time.get_ticks_usec()
 			ground_color = planet.planet_data.ground_albedo_at(ground_dir).to_html(false)
+			us["albedo"] += Time.get_ticks_usec() - t
 		var spawn_world: Vector3 = ground + normal.normalized() * SPAWN_CLEARANCE
 		var local_pos: Vector3 = to_parent_local * spawn_world
 		var local_rot: Vector3 = PropSpawn.surface_euler(
 			normal, rng.randf_range(0.0, TAU), to_parent_local)
+		t = Time.get_ticks_usec()
+		var ore_seed: String = _ore_seed_for_richness(seed_str, index, target)
+		us["seed"] += Time.get_ticks_usec() - t
 		queue.append({
 			"type": "miningrock",
 			"uuid": PropSpawn.stable_uuid("%s|%d#%d" % [seed_str, last_generation_datetime, index]),
@@ -494,7 +532,7 @@ func _continue_spawn_queue() -> bool:
 			"rotation": {"x": local_rot.x, "y": local_rot.y, "z": local_rot.z},
 			"scenename": _pick_scene(rng),
 			"parent_id": parent_uuid,
-			"ore_seed": _ore_seed_for_richness(seed_str, index, target),
+			"ore_seed": ore_seed,
 			"mineral_id": mineral_id,
 			# Both: the id paints the rock (exterior texture / relief / finish) and the density
 			# weighs it. They come from the same resolved host rock, so they cannot disagree —
@@ -508,6 +546,11 @@ func _continue_spawn_queue() -> bool:
 	_build["next"] = last
 	_build["index"] = index
 	_build["culled"] = culled
+	var step_ms := (Time.get_ticks_usec() - t_step) / 1000.0
+	if step_ms > SLOW_STEP_MS:
+		print("[MiningZone] %s slow step: %.0f ms for points %d-%d | ray %.0f poi %.0f core %.0f alt %.0f albedo %.0f seed %.0f ms" % [
+			name, step_ms, first, last - 1, us["ray"] / 1000.0, us["poi"] / 1000.0, us["core"] / 1000.0,
+			us["alt"] / 1000.0, us["albedo"] / 1000.0, us["seed"] / 1000.0])
 	return last >= points.size()
 
 
@@ -577,9 +620,8 @@ func _ground_hit(world_xz: Vector3) -> Dictionary:
 	if space == null:
 		return {}
 	var up: Vector3 = global_transform.basis.y.normalized()
-	const SEARCH := 300.0
 	var query := PhysicsRayQueryParameters3D.create(
-		world_xz + up * SEARCH, world_xz - up * SEARCH, Globals.MASK_OBSTACLE)
+		world_xz + up * GROUND_SEARCH_M, world_xz - up * GROUND_SEARCH_M, Globals.MASK_OBSTACLE)
 	query.collide_with_areas = false
 	var hit: Dictionary = space.intersect_ray(query)
 	if hit.is_empty():
@@ -588,7 +630,7 @@ func _ground_hit(world_xz: Vector3) -> Dictionary:
 	# astronomic coordinates the ray's own origin is imprecise in Jolt's float32 narrowphase, so a
 	# ray can "catch" a collider far away and report a hit metres off. Anything beyond the search
 	# span is an artefact — dropping the point beats burying a rock inside a hillside.
-	if (hit["position"] as Vector3).distance_to(world_xz) > SEARCH * 1.5:
+	if (hit["position"] as Vector3).distance_to(world_xz) > GROUND_SEARCH_M * 1.5:
 		return {}
 	return hit
 

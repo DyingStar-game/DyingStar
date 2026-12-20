@@ -4193,14 +4193,24 @@ func _poi_radius_m() -> float:
 ## position is the ground under the POI's centre, not a village's own stored altitude: a village
 ## stored kilometres off its ground must still keep a deposit away. Read once per POI, as soon as
 ## the relief there is readable (the JSON carries no altitude).
-func poi_spheres() -> Array:
+##
+## [param near] (a world position) and [param reach] (m): only the POIs whose sphere may come within
+## [param reach] of it, the others left out before their ground is read. That read is the full height
+## sampler (massifs, canyons, cracks), ~30 ms a POI the first time: all of a planet's (142 on tarsis_3)
+## stalled the server's physics step 4 s when a mining field was laid. Without [param near], every POI.
+func poi_spheres(near: Variant = null, reach: float = 0.0) -> Array:
 	var planet := get_parent() as Node3D
 	var xf: Transform3D = planet.global_transform if planet != null else global_transform
+	var near_dir := Vector3.ZERO
+	if near is Vector3:
+		near_dir = (xf.affine_inverse() * (near as Vector3)).normalized()
 	var out: Array = []
 	for i in _static_pois.size():
 		var p: Dictionary = _static_pois[i]
 		var sdir: Vector3 = p["dir"]
 		if float(p.get("radius_m", 0.0)) <= 0.0:
+			continue
+		if near is Vector3 and _poi_out_of_reach(near_dir, sdir, float(p["radius_m"]) + reach):
 			continue
 		if not _static_ground.has(i) and planet_data != null and planet_data.height_ready_at(sdir) == 1:
 			_static_ground[i] = surface_point_for_direction(sdir)
@@ -4208,11 +4218,26 @@ func poi_spheres() -> Array:
 		out.append({"name": p.get("name", ""), "position": xf * slocal, "radius": float(p["radius_m"])})
 	for z: Dictionary in _poi_zones.values():
 		var dir: Vector3 = (z["local_pos"] as Vector3).normalized()
+		if near is Vector3 and _poi_out_of_reach(near_dir, dir, float(z["radius"]) + reach):
+			continue
 		if z["ground"] == null and planet_data != null and planet_data.height_ready_at(dir) == 1:
 			z["ground"] = surface_point_for_direction(dir)
 		var local: Vector3 = z["ground"] if z["ground"] != null else z["local_pos"]
 		out.append({"name": z["name"], "position": xf * local, "radius": float(z["radius"])})
 	return out
+
+
+## How far (m) the ground may sink below the reference sphere, for [method _poi_out_of_reach]: two points
+## on the ground are at least their directions' chord times the lower of their radii apart.
+const POI_REACH_DEPTH_M := 50000.0
+
+
+## True when no point of the ground along [param poi_dir] can be within [param dist] metres of the ground
+## along [param from_dir]: the chord between the two directions, at the lowest radius the ground reaches,
+## is already longer (it is a lower bound of their distance, whatever the heights).
+func _poi_out_of_reach(from_dir: Vector3, poi_dir: Vector3, dist: float) -> bool:
+	var r: float = planet_data.radius if planet_data != null else 1.0
+	return from_dir.distance_to(poi_dir) * maxf(r - POI_REACH_DEPTH_M, r * 0.5) > dist
 
 
 ## The first POI in [param spheres] whose influence sphere, grown by [param margin], contains
