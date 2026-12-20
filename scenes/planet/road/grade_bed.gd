@@ -397,6 +397,9 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## (a highway on the corundum plateau: lane UVs, vertex-tinted). `func(dir, height_m) -> Color`: the height is the
 ## [param sampler]'s, at the chunk's own level. Left out, the tint sampled it at the finest level, whose tiles a
 ## coarse chunk never asks for: the mesh passed for provisional and was built again at every launch.
+## [param whole_line] — [centerline, cum] of the WHOLE line (PlanetData.get_whole_road), or empty: each
+## piece's first and last stations take its perpendicular (RoadTerrain.perp_on_line), so the pieces of two
+## tiles, decimated apart, end on the same section — no wedge at the seam. Inner vertices are mitred.
 ##
 ## Returns {verts, norms, uvs, colors, indices, side_indices, faces, median}:
 ## the first five for a road group (indices are 0-based on `verts`; `indices`
@@ -408,7 +411,8 @@ static func carved_height(h: float, prof: Dictionary, along: float, lat_m: float
 ## The collision is always the whole bed: one slab across the median.
 static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile: Dictionary,
 		exclusions: Array, target: RoadRibbon.Target, sampler: Callable, max_step_m: float,
-		uv_mode: int = RoadRibbon.UvMode.FLOW, tint: Callable = Callable()) -> Dictionary:
+		uv_mode: int = RoadRibbon.UvMode.FLOW, tint: Callable = Callable(),
+		whole_line: Array = []) -> Dictionary:
 	var m_per_deg := target.m_per_deg
 	var radius := target.radius
 	var origin := target.origin
@@ -444,6 +448,10 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 	var knots: PackedFloat64Array = profile["knots_along"]
 	var seg_lo: PackedFloat64Array = profile["seg_lo"]
 
+	var whole_cl: PackedVector2Array = whole_line[0] if whole_line.size() == 2 else PackedVector2Array()
+	var whole_cum: PackedFloat64Array = whole_line[1] if whole_line.size() == 2 else PackedFloat64Array()
+	var have_whole := whole_cl.size() >= 2
+
 	var pieces: Array = [[cl, cum]]
 	if not exclusions.is_empty():
 		pieces = RoadCut.split(cl, cum, exclusions)
@@ -470,18 +478,30 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 		# The ground's height under the two edges, for the tint.
 		var st_hl := PackedFloat64Array()
 		var st_hr := PackedFloat64Array()
+		# The start of the last segment laid, for the mitre of the next one's first station.
+		var prev_p := Vector2.ZERO
+		var has_prev := false
 		for i in pcl.size() - 1:
 			var p0 := pcl[i]
 			var p1 := pcl[i + 1]
 			var a0: float = pcum[i]
 			var a1: float = pcum[i + 1]
-			var perp := RoadTerrain.perp_deg(p0, p1)
-			if perp == Vector2.ZERO or a1 - a0 <= 1e-9:
+			var seg_perp := RoadTerrain.perp_deg(p0, p1)
+			if seg_perp == Vector2.ZERO or a1 - a0 <= 1e-9:
 				continue
-			var alongs := _stations(a0, a1, step, knots, seg_lo, i == pcl.size() - 2)
+			var last_seg := i == pcl.size() - 2
+			var alongs := _stations(a0, a1, step, knots, seg_lo, last_seg)
 			for along in alongs:
 				var frac: float = (along - a0) / (a1 - a0)
-				var pt := p0 + (p1 - p0) * frac
+				# The end point itself on the last station: the next tile starts its piece on it.
+				var pt := p1 if absf(along - a1) < 1e-6 else p0 + (p1 - p0) * frac
+				var perp := seg_perp
+				if has_prev and absf(along - a0) < 1e-6:
+					perp = RoadTerrain.mitre_perp_deg(prev_p, p0, p1)
+				if have_whole and (st_tl.is_empty() or (last_seg and absf(along - a1) < 1e-6)):
+					var wp := RoadTerrain.perp_on_line(whole_cl, whole_cum, along)
+					if wp != Vector2.ZERO:
+						perp = wp
 				var zt := GradeProfile.z_track_at(profile, along)
 				# A lava crust is wider than its floor (buried in the banks).
 				var hw_st := GradeProfile.hw_at(profile, along) \
@@ -508,6 +528,8 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array, profile
 				st_hw.append(hw_st)
 				st_hl.append(hl)
 				st_hr.append(hr)
+			prev_p = p0
+			has_prev = true
 		var n := st_tl.size()
 		if n < 2:
 			continue

@@ -40,10 +40,16 @@ func _r(v: Vector3) -> float:
 
 
 func _strip(strip: Vector2, want_visual := true, uv_mode := RoadRibbon.UvMode.FLOW,
-		tint := Callable(), height := Callable()) -> Dictionary:
+		tint := Callable(), height := Callable(), bevel := Vector2.ZERO) -> Dictionary:
 	var p := _piece(500.0)
 	return RoadRibbon.emit_strip(p[0], p[1], strip, RoadRibbon.Target.new(MPD, RADIUS, _origin, want_visual, true),
-			PITCH_DEG, height if height.is_valid() else _flat, uv_mode, 8.0, tint)
+			PITCH_DEG, height if height.is_valid() else _flat, uv_mode, 8.0, tint, RoadRibbon.Edges.new(bevel))
+
+
+## Signed lateral offset (m) of [param v] from the centerline: +perp is north on this east-going road.
+func _offset(v: Vector3) -> float:
+	var d := (v + _origin).normalized()
+	return rad_to_deg(asin(d.y)) * MPD
 
 
 func test_slab_top_and_flank_bottom_altitudes() -> void:
@@ -177,3 +183,188 @@ func test_degenerate_input_is_empty() -> void:
 			PackedFloat64Array(), Vector2(-1, 1), RoadRibbon.Target.new(MPD, RADIUS, Vector3.ZERO, true, true),
 			PITCH_DEG, _flat)
 	assert_eq((slab["faces"] as PackedVector3Array).size(), 0)
+
+
+func test_bevelled_flanks_reach_the_ground_beyond_the_edges() -> void:
+	var bevel := Vector2(RoadTerrain.EDGE_BEVEL_M, RoadTerrain.EDGE_BEVEL_M)
+	var slab := _strip(Vector2(-3.0, 3.0), true, RoadRibbon.UvMode.FLOW, Callable(), Callable(), bevel)
+	var verts: PackedVector3Array = slab["verts"]
+	var norms: PackedVector3Array = slab["norms"]
+	var top := RADIUS + GROUND + RoadTerrain.SURFACE_THICKNESS_M
+	var bottom := RADIUS + GROUND - RoadTerrain.RIBBON_BURY_M
+	var plain: PackedVector3Array = _strip(Vector2(-3.0, 3.0))["verts"]
+	assert_eq(verts.size(), plain.size(), "the same vertices, only the feet move")
+	for k in verts.size() / 6:
+		var edge_hi := absf(_offset(verts[k * 6 + 2]))
+		var foot_hi := absf(_offset(verts[k * 6 + 3]))
+		var foot_lo := absf(_offset(verts[k * 6 + 5]))
+		assert_almost_eq(_r(verts[k * 6 + 2]), top, 0.002, "the flank starts at the top's edge")
+		assert_almost_eq(_r(verts[k * 6 + 3]), bottom, 0.002, "hi foot on the ground, buried")
+		assert_almost_eq(_r(verts[k * 6 + 5]), bottom, 0.002, "lo foot on the ground, buried")
+		assert_almost_eq(edge_hi, 3.0, 0.01, "the top keeps its width")
+		assert_almost_eq(foot_hi, 3.0 + RoadTerrain.EDGE_BEVEL_M, 0.01, "hi foot beyond the edge")
+		assert_almost_eq(foot_lo, 3.0 + RoadTerrain.EDGE_BEVEL_M, 0.01, "lo foot beyond the edge")
+		# A ramp a wheel climbs: the rise over the run stays gentle.
+		var rise := RoadTerrain.SURFACE_THICKNESS_M + RoadTerrain.RIBBON_BURY_M
+		assert_lt(rad_to_deg(atan2(rise, foot_hi - edge_hi)), 15.0, "a gentle slope")
+		# Its normal leans out of the road and up, not sideways.
+		var up := (verts[k * 6 + 2] + _origin).normalized()
+		assert_gt(norms[k * 6 + 2].dot(up), 0.95, "the hi flank faces mostly up")
+		assert_gt(norms[k * 6 + 2].y, 0.0, "and out of the road (+perp, north)")
+		assert_lt(norms[k * 6 + 4].y, 0.0, "the lo flank out of the other side")
+
+
+func test_a_bevel_foot_reads_the_ground_where_it_lands() -> void:
+	# The ground falls 30 cm a metre past the +perp edge: a foot under the edge would leave that step.
+	var falls := func(dir: Vector3) -> float:
+		return GROUND - (0.3 if rad_to_deg(asin(dir.y)) * MPD > 3.2 else 0.0)
+	var bevel := Vector2(RoadTerrain.EDGE_BEVEL_M, RoadTerrain.EDGE_BEVEL_M)
+	var slab := _strip(Vector2(-3.0, 3.0), true, RoadRibbon.UvMode.FLOW, Callable(), falls, bevel)
+	var verts: PackedVector3Array = slab["verts"]
+	for k in verts.size() / 6:
+		assert_almost_eq(_r(verts[k * 6 + 3]), RADIUS + GROUND - 0.3 - RoadTerrain.RIBBON_BURY_M, 0.002,
+				"the hi foot sits on the lower ground beside the road")
+		assert_almost_eq(_r(verts[k * 6 + 2]), RADIUS + GROUND + RoadTerrain.SURFACE_THICKNESS_M, 0.002,
+				"the top still rides the ground under its edge")
+
+
+func test_highway_bevels_meet_in_the_median_without_crossing() -> void:
+	var layout := RoadTerrain.lane_layout("highway", 4, 7.25)
+	var strips: Array = layout["strips"]
+	var b0 := RoadTerrain.edge_bevels(strips[0], layout)
+	var b1 := RoadTerrain.edge_bevels(strips[1], layout)
+	assert_almost_eq(b0.x, RoadTerrain.EDGE_BEVEL_M, 1e-9, "outer edge: the full bevel")
+	assert_almost_eq(b1.y, RoadTerrain.EDGE_BEVEL_M, 1e-9, "outer edge: the full bevel")
+	assert_almost_eq(b0.y, RoadTerrain.MEDIAN_GAP_M * 0.5, 1e-9, "median edge: half the gap")
+	assert_almost_eq(b1.x, RoadTerrain.MEDIAN_GAP_M * 0.5, 1e-9, "median edge: half the gap")
+	var left: PackedVector3Array = _strip(strips[0], true, RoadRibbon.UvMode.FLOW, Callable(), Callable(),
+			b0)["verts"]
+	var right: PackedVector3Array = _strip(strips[1], true, RoadRibbon.UvMode.FLOW, Callable(), Callable(),
+			b1)["verts"]
+	for k in left.size() / 6:
+		assert_lt(_offset(left[k * 6 + 3]), _offset(right[k * 6 + 5]) + 0.01,
+				"the left carriageway's foot stays on its side of the right one's")
+	var single := RoadTerrain.lane_layout("road", 2, 3.0)
+	assert_eq(RoadTerrain.edge_bevels(single["strips"][0], single),
+			Vector2(RoadTerrain.EDGE_BEVEL_M, RoadTerrain.EDGE_BEVEL_M), "one strip: both edges outer")
+
+
+func test_collision_follows_the_bevel() -> void:
+	var bevel := Vector2(RoadTerrain.EDGE_BEVEL_M, RoadTerrain.EDGE_BEVEL_M)
+	var vis := _strip(Vector2(-3.0, 3.0), true, RoadRibbon.UvMode.FLOW, Callable(), Callable(), bevel)
+	var col := _strip(Vector2(-3.0, 3.0), false, RoadRibbon.UvMode.FLOW, Callable(), Callable(), bevel)
+	assert_eq(col["faces"], vis["faces"], "the server collides with the ramp the client draws")
+	var widest := 0.0
+	for f in (col["faces"] as PackedVector3Array):
+		widest = maxf(widest, absf(_offset(f)))
+	assert_almost_eq(widest, 3.0 + RoadTerrain.EDGE_BEVEL_M, 0.01, "the collision reaches the feet")
+
+
+## A polyline at the equator from (x, y) metre offsets east / north of LON0, with its along-metres.
+func _metric_line(pts: Array) -> Array:
+	var cl := PackedVector2Array()
+	var cum := PackedFloat64Array()
+	var along := 0.0
+	for i in pts.size():
+		var p: Vector2 = pts[i]
+		if i > 0:
+			along += p.distance_to(pts[i - 1])
+		cl.append(Vector2(LON0 + p.x / MPD, LAT + p.y / MPD))
+		cum.append(along)
+	return [cl, cum]
+
+
+## The point at [param t] (0..1) on the segment a-b, metres.
+func _lerp_m(a: Vector2, b: Vector2, t: float) -> Vector2:
+	return a + (b - a) * t
+
+
+## How many of [param a]'s collision vertices [param b] also has (within 1 mm).
+func _shared_vertices(a: PackedVector3Array, b: PackedVector3Array) -> int:
+	var seen := {}
+	var shared := 0
+	for va in a:
+		var key := "%.3f,%.3f,%.3f" % [va.x, va.y, va.z]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		for vb in b:
+			if va.distance_to(vb) < 0.001:
+				shared += 1
+				break
+	return shared
+
+
+func test_a_bend_is_mitred() -> void:
+	# 200 m east, then 200 m turned 10 deg to the north.
+	var turn := deg_to_rad(10.0)
+	var b := Vector2(200.0, 0.0)
+	var c := b + Vector2(cos(turn), sin(turn)) * 200.0
+	var line := _metric_line([Vector2.ZERO, b, c])
+	var slab := RoadRibbon.emit_strip(line[0], line[1], Vector2(-3.0, 3.0),
+			RoadRibbon.Target.new(MPD, RADIUS, _origin, true, true), PITCH_DEG, _flat)
+	var verts: PackedVector3Array = slab["verts"]
+	var centre := RoadBridge.lonlat_to_dir((line[0] as PackedVector2Array)[1].x,
+			(line[0] as PackedVector2Array)[1].y) * (RADIUS + GROUND + RoadTerrain.SURFACE_THICKNESS_M) - _origin
+	# The station on the vertex: the one whose top's middle is the vertex.
+	var k := -1
+	for s in verts.size() / 6:
+		if ((verts[s * 6] + verts[s * 6 + 1]) * 0.5).distance_to(centre) < 0.01:
+			k = s
+	assert_gt(k, 0, "a station on the vertex")
+	if k < 0:
+		return
+	var hi := verts[k * 6]
+	var lo := verts[k * 6 + 1]
+	assert_almost_eq(hi.distance_to(lo), 6.0 / cos(turn * 0.5), 0.01, "the mitre is 1/cos(half the turn) wide")
+	assert_almost_eq(hi.distance_to(centre), lo.distance_to(centre), 0.01, "centred on the vertex")
+	# On the bisector: as far from the incoming edge line as from the outgoing one (both 3 m).
+	var p := RoadTerrain.mitre_perp_deg((line[0] as PackedVector2Array)[0], (line[0] as PackedVector2Array)[1],
+			(line[0] as PackedVector2Array)[2])
+	assert_almost_eq(rad_to_deg(Vector2(p.x, p.y).angle_to(Vector2(0.0, 1.0))), -5.0, 0.05,
+			"the bisector of north and the 10 deg turned perpendicular")
+
+
+func test_two_tiles_pieces_meet_on_one_section() -> void:
+	# The whole road bends 4 deg at B and again at C; the tile seam P is halfway along B-C. The pack
+	# decimated the first tile's piece to A-P (B dropped) and kept the second's P-C-D.
+	var b := Vector2(200.0, 0.0)
+	var c := b + Vector2(cos(deg_to_rad(4.0)), sin(deg_to_rad(4.0))) * 200.0
+	var d := c + Vector2(cos(deg_to_rad(8.0)), sin(deg_to_rad(8.0))) * 200.0
+	var p := _lerp_m(b, c, 0.5)
+	var whole := _metric_line([Vector2.ZERO, b, c, d])
+	var wcl: PackedVector2Array = whole[0]
+	var wcum: PackedFloat64Array = whole[1]
+	var a_cl := PackedVector2Array([wcl[0], Vector2(LON0 + p.x / MPD, LAT + p.y / MPD)])
+	var a_cum := PackedFloat64Array([0.0, 300.0])
+	var b_cl := PackedVector2Array([a_cl[1], wcl[2], wcl[3]])
+	var b_cum := PackedFloat64Array([300.0, wcum[2], wcum[3]])
+	var target := RoadRibbon.Target.new(MPD, RADIUS, _origin, false, true)
+	var bevel := Vector2(RoadTerrain.EDGE_BEVEL_M, RoadTerrain.EDGE_BEVEL_M)
+	var loose_a: PackedVector3Array = RoadRibbon.emit_strip(a_cl, a_cum, Vector2(-3.0, 3.0), target, PITCH_DEG,
+			_flat, RoadRibbon.UvMode.FLOW, 8.0, Callable(), RoadRibbon.Edges.new(bevel))["faces"]
+	var loose_b: PackedVector3Array = RoadRibbon.emit_strip(b_cl, b_cum, Vector2(-3.0, 3.0), target, PITCH_DEG,
+			_flat, RoadRibbon.UvMode.FLOW, 8.0, Callable(), RoadRibbon.Edges.new(bevel))["faces"]
+	assert_eq(_shared_vertices(loose_a, loose_b), 0, "each piece on its own: a wedge at the seam")
+	var joined_a: PackedVector3Array = RoadRibbon.emit_strip(a_cl, a_cum, Vector2(-3.0, 3.0), target, PITCH_DEG,
+			_flat, RoadRibbon.UvMode.FLOW, 8.0, Callable(), RoadRibbon.Edges.new(bevel, whole))["faces"]
+	var joined_b: PackedVector3Array = RoadRibbon.emit_strip(b_cl, b_cum, Vector2(-3.0, 3.0), target, PITCH_DEG,
+			_flat, RoadRibbon.UvMode.FLOW, 8.0, Callable(), RoadRibbon.Edges.new(bevel, whole))["faces"]
+	assert_eq(_shared_vertices(joined_a, joined_b), 4, "both edges and both feet shared at the seam")
+
+
+func test_perp_on_line() -> void:
+	var b := Vector2(200.0, 0.0)
+	var c := b + Vector2(cos(deg_to_rad(10.0)), sin(deg_to_rad(10.0))) * 200.0
+	var line := _metric_line([Vector2.ZERO, b, c])
+	var cl: PackedVector2Array = line[0]
+	var cum: PackedFloat64Array = line[1]
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, -5.0), Vector2.ZERO, "before the line")
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 500.0), Vector2.ZERO, "past the line")
+	assert_eq(RoadTerrain.perp_on_line(PackedVector2Array(), PackedFloat64Array(), 0.0), Vector2.ZERO)
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 100.0), RoadTerrain.perp_deg(cl[0], cl[1]), "first segment")
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 300.0), RoadTerrain.perp_deg(cl[1], cl[2]), "second segment")
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 200.0), RoadTerrain.mitre_perp_deg(cl[0], cl[1], cl[2]),
+			"on the vertex: the mitre")
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 0.0), RoadTerrain.perp_deg(cl[0], cl[1]), "the first point")
+	assert_eq(RoadTerrain.perp_on_line(cl, cum, 400.0), RoadTerrain.perp_deg(cl[1], cl[2]), "the last point")

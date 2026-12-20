@@ -203,6 +203,19 @@ static func frame_at(cl: PackedVector2Array, cum: PackedFloat64Array,
 	return {"pos": pos, "up": up, "t": t, "n": up.cross(t).normalized(), "k": k}
 
 
+## [param f] (a [method frame_at] frame) turned to run along [param tangent] (unit, world): the same
+## position and k, its up made square to the new tangent, its lateral axis rebuilt. How a tunnel ring at
+## a piece's end takes the WHOLE line's direction (see GradeTunnel.build_piece): its own, read inside the
+## piece alone, differs from the next tile's piece by the turn the pack's per-tile decimation left there.
+static func with_tangent(f: Dictionary, tangent: Vector3) -> Dictionary:
+	var t := tangent.normalized()
+	if t.length_squared() < 1e-24:
+		return f
+	var up := (f["pos"] as Vector3).normalized()
+	up = (up - t * up.dot(t)).normalized()
+	return {"pos": f["pos"], "up": up, "t": t, "n": up.cross(t).normalized(), "k": f["k"]}
+
+
 ## Range of module indices whose CENTRE `(i + 0.5) * len_m` lies in
 ## [c0, c1): Vector2i(first, last_exclusive). Adjacent pieces that share a
 ## boundary therefore instance disjoint module sets, and the union covers the
