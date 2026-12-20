@@ -129,9 +129,33 @@ def tree_problems(dist, planet, entry):
             os.path.join(root, "floor.bin")):
         bad.append("%s : floor.bin annoncé mais absent" % planet)
     nside = entry.get("nside_max", 0)
+    if entry.get("dataset") == "modifiers":
+        nside = _deepest_inhabited_level(root, nside)
+        if nside == 0:
+            bad.append("%s : aucune tuile (pack vide : rien n'est dessiné)" % planet)
     if nside and not os.path.isdir(os.path.join(root, "n%d" % nside)):
         bad.append("%s : niveau n%d absent" % (planet, nside))
     return bad
+
+
+def _deepest_inhabited_level(root, nside_max):
+    """Le niveau le plus fin qui porte des tuiles, d'après le tile_counts du manifeste publié.
+
+    Un pack de modificateurs déclare tous ses niveaux (n8192 dès qu'une famille, routes ou
+    lave, y descend) mais ne publie que les shards habités : sans route ni coulée, n8192
+    n'a pas de répertoire, et l'exiger bloquerait une planète qui n'a que des massifs.
+    Sans tile_counts (manifeste ancien), on garde l'exigence de nside_max.
+    """
+    try:
+        with open(os.path.join(root, "manifest.json"), encoding="utf-8") as fh:
+            counts = json.load(fh).get("tile_counts")
+    except (OSError, ValueError):
+        return nside_max
+    if not isinstance(counts, dict):
+        return nside_max
+    inhabited = [int(n) for n, by_kind in counts.items()
+                 if isinstance(by_kind, dict) and sum(by_kind.values()) > 0]
+    return max(inhabited) if inhabited else 0
 
 
 def promote(dist, to_channel, planets=None):
