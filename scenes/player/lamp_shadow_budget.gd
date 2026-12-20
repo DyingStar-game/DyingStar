@@ -109,7 +109,10 @@ func _consider(node: Node) -> void:
 	var authored : bool = light.has_meta(META_AUTHORED) or (light.shadow_enabled and not given)
 	if not authored and not given and light.owner == null:
 		return  # made by code, without a shadow: its script decided
-	if light.get_world_3d() != get_viewport().world_3d:
+	# The game's world, read through the LAMP: it is in the tree (node_added), this budget may not be.
+	# The budget rides the local player, and a reparent of the player takes it out of the tree while the
+	# nodes moved with it come back in one by one: get_viewport() was null for those, and this line threw.
+	if light.get_world_3d() != light.get_tree().root.world_3d:
 		return  # a lamp of another world (a preview, a map): no distance to our camera means anything
 	light.set_meta(META_AUTHORED if authored else META_GIVEN, true)
 	_lamps[light] = authored
