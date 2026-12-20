@@ -495,6 +495,9 @@ var _air_ab_on: bool = true
 static var _air_names: Dictionary = {}
 ## The aerial pass's uniform values last copied, to send only what changed since.
 var _air_sent: Dictionary = {}
+## The names of the aerial pass's uniforms the effects share (not AIR_OWN), and the material they were read from.
+var _air_list := PackedStringArray()
+var _air_list_of: int = 0
 ## Uniforms an effect keeps its own value of instead of the pass's, for the rare effect past the table's reach
 ## (AERIAL_LUT_DISTANCE_M), which marches the wind's dust itself (nearer, it reads the table's dust bands): fewer
 ## steps (they draw the fine streaks, and over a soft volume none shows), and no buildings' masks (they keep a
@@ -546,14 +549,22 @@ func _share_air_values() -> void:
 			_air_ab_on = on
 			changed["air_between_on"] = on
 			print("[Atmosphere] air haze A/B: %s" % ("ON" if on else "OFF"))
-	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
-		var name: String = uniform["name"]
-		if AIR_OWN.has(name):
-			continue  # the effects' own (sent once, _send_air_to)
+	# The pass's uniform names, read once per material: the list is a dictionary per uniform (134 of them),
+	# built again at every call (33 ms/s of the main thread, 2026-12-20).
+	if _air_list_of != _aerial_material.get_instance_id():
+		_air_list_of = _aerial_material.get_instance_id()
+		_air_list = PackedStringArray()
+		for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
+			if not AIR_OWN.has(uniform["name"]):  # the effects' own (sent once, _send_air_to)
+				_air_list.append(uniform["name"])
+	for name: String in _air_list:
 		var value: Variant = _aerial_material.get_shader_parameter(name)
 		if value == null:
 			continue  # never set (a screen or depth texture, a default): the user keeps its own
-		if not (value is Object or value is Array) and _air_sent.has(name) \
+		# A texture is compared like any other value: the same object is the same texture for the material
+		# (it holds the resource's RID, whose pixels are updated in place), and sending it again every frame
+		# was 11 of the 35 values "changed". Only an Array is always sent.
+		if not (value is Array) and _air_sent.has(name) \
 				and typeof(_air_sent[name]) == typeof(value) and _air_sent[name] == value:
 			continue
 		_air_sent[name] = value

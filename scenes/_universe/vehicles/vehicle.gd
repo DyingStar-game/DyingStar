@@ -79,6 +79,8 @@ const BED_GRID_MAX_CELLS: int = 32
 const RESTS_ON_RISE_M: float = 0.05
 ## How long (s) a sampled surface family is reused before probing again. See _scrub_surface_family.
 const SCRUB_SAMPLE_S: float = 0.5
+## Below this speed (km/h) a vehicle raises no dust, so its ground is not probed for it. See _dust_probe_wanted.
+const DUST_PROBE_MIN_KMH: float = 1.0
 ## How long after spawning the server keeps trying to re-link restored parts to their bays, and how
 ## often it retries. 600 frames at 60 Hz is ten seconds, which is the same order the shelf uses to
 ## find its own crates again.
@@ -808,6 +810,7 @@ var _roll_player: AudioStreamPlayer3D = null         # rolling noise (constant l
 var _roll_level: float = 0.0
 var _tyre_ground: float = 1.0  # 0..1: how much of the tyre noise the ground contact still allows
 var _scrub_family: StringName = &""
+var _scrub_probed: bool = false  # the ground was probed once (its family may still be unknown: &"")
 var _scrub_family_age: float = 999.0
 var _dust: VehicleDust = null  # client: the tyres' dust, built on first use (see VehicleDust)
 ## Client: the speed (km/h, forward positive) the wheels are SHOWN rolling at, from the replica's own
@@ -1089,6 +1092,11 @@ var _net_doors: Dictionary = {}             # CLIENT: replicated door state
 ## instead of stacking on top of it. Server and client both run these (see _swing_door).
 var _door_tweens: Dictionary = {}
 var _door_shapes: Dictionary = {}  # door_id -> [its CollisionShape3D, the door mesh it follows]
+## Convex hulls of the model's imported meshes, shared by every vehicle of the session: "<mesh path>|
+## <simplify>|<scale>" -> ConvexPolygonShape3D. A door hull is a simplified one, a convex DECOMPOSITION
+## (~90 ms a call), and each vehicle that streams in used to build its own, client and server alike.
+## Only meshes with a resource path are kept: a runtime copy (a Charpy-dented door) is unique.
+static var _hull_cache: Dictionary = {}
 ## CLIENT: the bay table as last received. Kept because a part named in it may not EXIST yet — props
 ## and their vehicle are created independently — so the table has to be re-applied until every part
 ## it names has turned up. Without that, a late part stays a loose dynamic body and falls out.
@@ -1325,7 +1333,7 @@ func _build_model_collision() -> bool:
 			continue
 		var col := CollisionShape3D.new()
 		col.set_meta(GENERATED, true)
-		col.shape = mi.mesh.create_convex_shape()
+		col.shape = _hull_of(mi.mesh, false, Vector3.ONE)
 		col.transform = global_transform.affine_inverse() * mi.global_transform
 		col.set_meta(CHARPY_ZONE_META, _strip_lod(mi.name).trim_prefix("col_"))  # the zone a blow there damages
 		add_child(col)
@@ -1355,14 +1363,9 @@ func _build_door_collision() -> void:
 			mi = meshes[0] as MeshInstance3D if not meshes.is_empty() else null
 		if mi == null or mi.mesh == null:
 			continue
-		var hull := mi.mesh.create_convex_shape(true, false) as ConvexPolygonShape3D
+		var hull := _hull_of(mi.mesh, true, _relative_transform(mi).basis.get_scale())
 		if hull == null or hull.points.is_empty():
 			continue
-		var scale_baked := _relative_transform(mi).basis.get_scale()
-		var points := PackedVector3Array()
-		for point in hull.points:
-			points.append(point * scale_baked)
-		hull.points = points
 		var col := CollisionShape3D.new()
 		col.name = "DoorCollision_%s" % id
 		col.set_meta(GENERATED, true)
@@ -1371,6 +1374,29 @@ func _build_door_collision() -> void:
 		add_child(col)
 		_door_shapes[id] = [col, mi]
 		_place_door_shape(id)
+
+
+## The convex hull of [param mesh], [param scale] baked into its points (a collision shape must not be
+## scaled), from _hull_cache when the mesh is an imported one. The shape may be shared: never edit it.
+static func _hull_of(mesh: Mesh, simplify: bool, scale: Vector3) -> ConvexPolygonShape3D:
+	var key := ""
+	# Not in the editor: a model re-imported there keeps its path, and would keep its old hull.
+	if mesh.resource_path != "" and not Engine.is_editor_hint():
+		key = "%s|%s|%s" % [mesh.resource_path, simplify, scale]
+		var cached: ConvexPolygonShape3D = _hull_cache.get(key)
+		if cached != null:
+			return cached
+	var hull := mesh.create_convex_shape(true, simplify) as ConvexPolygonShape3D
+	if hull == null:
+		return null
+	if scale != Vector3.ONE:
+		var points := PackedVector3Array()
+		for point in hull.points:
+			points.append(point * scale)
+		hull.points = points
+	if key != "":
+		_hull_cache[key] = hull
+	return hull
 
 
 ## Put door [param id]'s collision where its mesh is now.
@@ -3563,7 +3589,7 @@ func _physics_process_impl(delta: float) -> void:
 	_hold_horn(delta)  # nothing to do on a replica, which is told the horn's state
 	# And sees their dust: keep the cached ground family fresh from HERE, the only place a probe works
 	# (the dust itself is raised from _process, on the smoothed pose).
-	if dust != null and DustEmitter.enabled():
+	if dust != null and DustEmitter.enabled() and _dust_probe_wanted():
 		_scrub_surface_family()
 	if _is_networked():
 		# Server-authoritative: only the game server simulates + replicates. The client replica
@@ -3766,7 +3792,21 @@ func _scrub_surface_family() -> StringName:
 	# ground. The body centre is a couple of metres from the tyres; the surface does not change over it.
 	_scrub_family = SurfaceProbe.family_under(self, SurfaceProbe.down_of(self),
 			SurfaceProbe.FOOT_REACH_M, Globals.MASK_OBSTACLE)
+	_scrub_probed = true
 	return _scrub_family
+
+
+## Whether the dust needs the ground probed now. Every vehicle this client holds (replicated out to
+## 200 m, parked ones included) would cast a ray every SCRUB_SAMPLE_S for it; a parked one raises no
+## dust and stands on the ground it was sampled on, and one past the dust's own cull distance is not
+## drawn. A first sample is always taken, so a vehicle pulling away starts with a family.
+func _dust_probe_wanted() -> bool:
+	if not _scrub_probed:
+		return true
+	if absf(get_display_speed_kmh()) < DUST_PROBE_MIN_KMH:
+		return false
+	var cam: Camera3D = get_viewport().get_camera_3d() if is_inside_tree() else null
+	return cam == null or cam.global_position.distance_to(global_position) <= DustEmitter.CULL_DISTANCE_M
 
 
 ## The two tyre sounds. They are NOT two versions of one event -- they answer different questions and

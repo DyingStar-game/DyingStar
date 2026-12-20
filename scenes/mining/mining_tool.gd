@@ -231,6 +231,11 @@ func setup(camera_pivot: Node3D, camera: Camera3D) -> void:
 		_perforator.add_child(_tip_gizmo)
 
 func _process(delta: float) -> void:
+	# The aim ray casts on every physics step while enabled, on every avatar this client draws; only a
+	# perforator in the hand reads it (_is_looking_at_rock, _aim_point, _capture_target). Enabled one
+	# step ahead of the first read at most, so the first frame in the hand may aim straight ahead.
+	if _rock_ray != null and _rock_ray.enabled != _perforator_active():
+		_rock_ray.enabled = _perforator_active()
 	# A far remote avatar's tool ticks every other frame (PlayerClient's remote LOD flips this); the
 	# ticker hands back the time both frames covered, so the easings below integrate the same.
 	var dt: float = half_rate.due(delta)
@@ -482,7 +487,8 @@ func _is_looking_at_rock() -> bool:
 		return false
 	if _rock_ray == null:
 		return false
-	# The RayCast3D is enabled, so it auto-updates every physics frame. Do NOT call
+	# The RayCast3D is enabled while the perforator is in the hand (_process), so it auto-updates
+	# every physics frame then — and this is only asked with the tool in the hand. Do NOT call
 	# force_raycast_update() here: this runs in _process (idle frame) where the Jolt
 	# physics space is inaccessible, which throws "Space state is inaccessible" every frame.
 	return is_target(_rock_ray.get_collider())
