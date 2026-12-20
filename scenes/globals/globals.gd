@@ -241,15 +241,9 @@ func collision_aabb(body: Node3D, frame_from_body: Transform3D) -> AABB:
 			if shape is ConvexPolygonShape3D:
 				points = (shape as ConvexPolygonShape3D).points
 			if points.is_empty():
-				var debug_mesh := shape.get_debug_mesh()
-				if debug_mesh == null:
+				points = _shape_corners(shape)
+				if points.is_empty():
 					continue
-				var aabb := debug_mesh.get_aabb()
-				for c in 8:
-					points.append(aabb.position + Vector3(
-						aabb.size.x if (c & 1) else 0.0,
-						aabb.size.y if (c & 2) else 0.0,
-						aabb.size.z if (c & 4) else 0.0))
 			for corner in points:
 				var point: Vector3 = frame_from_body * (owner_xform * corner)
 				if not started:
@@ -258,6 +252,58 @@ func collision_aabb(body: Node3D, frame_from_body: Transform3D) -> AABB:
 				else:
 					bounds = bounds.expand(point)
 	return bounds
+
+## Shape instance id -> [WeakRef of the shape, the 8 corners of its own box] (see _shape_corners).
+var _shape_corner_cache: Dictionary = {}
+
+
+## The 8 corners of [param shape]'s own box, from its dimensions or its faces, worked out once per shape
+## resource; empty when it has none. A building's shapes are shared by every instance of it, and the debug
+## mesh read here before was built, and sent to the renderer, for each of them only to take its box
+## (the weather masks' boxes at a village arrival: 270 -> 30 ms for 18 buildings, 2026-12-20).
+func _shape_corners(shape: Shape3D) -> PackedVector3Array:
+	var key: int = shape.get_instance_id()
+	var kept: Variant = _shape_corner_cache.get(key)
+	if kept != null and (kept[0] as WeakRef).get_ref() == shape:
+		return kept[1]
+	var aabb := AABB()
+	var known := true
+	if shape is BoxShape3D:
+		var size: Vector3 = (shape as BoxShape3D).size
+		aabb = AABB(-size * 0.5, size)
+	elif shape is SphereShape3D:
+		var r: float = (shape as SphereShape3D).radius
+		aabb = AABB(Vector3(-r, -r, -r), Vector3(r, r, r) * 2.0)
+	elif shape is CapsuleShape3D:
+		var r: float = (shape as CapsuleShape3D).radius
+		var h: float = (shape as CapsuleShape3D).height
+		aabb = AABB(Vector3(-r, -h * 0.5, -r), Vector3(r * 2.0, h, r * 2.0))
+	elif shape is CylinderShape3D:
+		var r: float = (shape as CylinderShape3D).radius
+		var h: float = (shape as CylinderShape3D).height
+		aabb = AABB(Vector3(-r, -h * 0.5, -r), Vector3(r * 2.0, h, r * 2.0))
+	elif shape is ConcavePolygonShape3D:
+		var faces: PackedVector3Array = (shape as ConcavePolygonShape3D).get_faces()
+		known = not faces.is_empty()
+		if known:
+			aabb = AABB(faces[0], Vector3.ZERO)
+			for point: Vector3 in faces:
+				aabb = aabb.expand(point)
+	else:
+		var debug_mesh := shape.get_debug_mesh()
+		known = debug_mesh != null
+		if known:
+			aabb = debug_mesh.get_aabb()
+	var corners := PackedVector3Array()
+	if known:
+		for c in 8:
+			corners.append(aabb.position + Vector3(
+				aabb.size.x if (c & 1) else 0.0,
+				aabb.size.y if (c & 2) else 0.0,
+				aabb.size.z if (c & 4) else 0.0))
+	_shape_corner_cache[key] = [weakref(shape), corners]
+	return corners
+
 
 func align_with_y(xform: Transform3D, new_y: Vector3) -> Transform3D:
 	xform.basis.y = new_y
