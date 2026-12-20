@@ -3413,10 +3413,27 @@ func _sample_surface(delta: float) -> void:
 	if _surface_age < SURFACE_SAMPLE_S:
 		return
 	_surface_age = 0.0
+	if player.remote_player and not _remote_surface_wanted():
+		return
 	# The probe WITH its reasoning, once: the footsteps use the family, the debug panel the rest.
 	_surface_info = SurfaceProbe.explain_under(
 		player, SurfaceProbe.down_of(player), SurfaceProbe.FOOT_REACH_M, Globals.MASK_OBSTACLE)
 	_surface_family = StringName(_surface_info.get("family", &""))
+
+## Whether a REMOTE avatar's ground is worth a ray now. Every avatar drawn here casts one every
+## SURFACE_SAMPLE_S, and a crowd of them multiplies it; what it feeds is the footsteps and their dust.
+## Nothing to hear past the footsteps' cut-off, nothing new under feet that stay put, and nothing to
+## step on in a seat: the family sampled last stands until the avatar walks within earshot again.
+func _remote_surface_wanted() -> bool:
+	var s: Dictionary = player.locomotion_sample
+	if not _surface_info.is_empty() and not s.is_empty():
+		if bool(s["seated"]) or float(s["planar_speed"]) < MIN_WALK_SPEED:
+			return false
+	var cam: Camera3D = player.get_viewport().get_camera_3d() if player.is_inside_tree() else null
+	if cam == null:
+		return true
+	return cam.global_position.distance_to(player.global_position) <= player.sfx_footstep_distance
+
 
 ## The torch was just flipped (replicated state): click it. Silent on the spawn snapshot (see _sfx_live).
 func _play_torch_sfx(on: bool) -> void:

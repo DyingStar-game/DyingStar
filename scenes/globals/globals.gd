@@ -205,8 +205,13 @@ func print_rich_distinguished(message: String, extras: Array) -> void:
 
 ## Create a forward RayCast3D under `camera` (length metres along -Z) with the given mask. DRY: the
 ## camera tools (mining aim, admin delete) share this instead of repeating RayCast3D boilerplate.
+## The ray is made DISABLED: an enabled RayCast3D casts on every physics step whether or not anyone
+## reads it (a 300 m cast at 8e10 m from the origin is not free), so a tool calls
+## force_raycast_update() when it needs an answer (it works on a disabled ray), or enables it while
+## it reads it from a frame that cannot force it (_process: the space is locked there).
 func make_camera_ray(camera: Node3D, length: float, mask: int, areas := false, bodies := true) -> RayCast3D:
 	var ray := RayCast3D.new()
+	ray.enabled = false
 	ray.target_position = Vector3(0.0, 0.0, -length)
 	ray.collision_mask = mask
 	ray.collide_with_areas = areas

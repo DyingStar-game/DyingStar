@@ -756,7 +756,12 @@ func _setup_gravity() -> void:
 	# project-wide marker for a deliberate monitor — tools/check_area_monitoring.py enforces it on
 	# scenes, and client_perf.gd's area census spares group members when it silences the rest.
 	_gravity_area.add_to_group("active_monitor")
-	_gravity_area.monitoring = true
+	# ...on the SERVER, the one that simulates. A client simulates nothing under it: props and vehicles
+	# are frozen replicas, remote avatars are on no layer, and the player's own AreaDetector finds this
+	# area through `monitorable` (area-to-area), which needs no monitoring here. Left on, it re-tested
+	# every replicated prop and vehicle against a planet-sized sphere each physics step, on float32
+	# boxes kilometres wide at 8e10 m from the origin — for a pull nothing feels.
+	_gravity_area.monitoring = _is_server()
 	# Sit on the `zone` layer so the player's AreaDetector (which scans `zone`) detects it and
 	# applies gravity to the player; routed by the "gravity" group.
 	_gravity_area.collision_layer = 1 << (Globals.LAYER_ZONE - 1)

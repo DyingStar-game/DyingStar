@@ -682,6 +682,10 @@ func _enter_tree() -> void:
 		# still exists (the capsule gives the standing height), it just meets nothing.
 		collision_layer = 0
 		collision_mask = 0
+		# Nor its look-at ray: an enabled RayCast3D casts every physics step, and nothing on this
+		# client reads what ANOTHER player is aiming at (prompts and grabs are the owner's; the server
+		# keeps its own). Disabled, it still stands where the eye is, which is all others read of it.
+		$CameraPivot/Camera3D/InteractRay.enabled = false
 		# Don't hide CameraPivot: it still drives where a remote player is looking (its pitch is
 		# replicated), and the camera is made non-current in _ready, so it never renders for us anyway.
 		# The Torch used to live under it and had to stay lit; it now rides the head bone instead
