@@ -80,3 +80,22 @@ func test_the_dust_layers_box_maps_the_building_to_the_unit_cube() -> void:
 	assert_true(masks.inside(Vector3(101.0, 1.0, 51.0)))
 	assert_false(masks.inside(camera))
 	masks.free()
+
+
+## What the terrain lays itself (a bridge deck under PlanetTerrain/Chunks) is no building: no root, so the
+## scan never boxes the whole terrain (a 177 ms step mid-bridge). A prop under the planet still is one.
+func test_a_deck_laid_by_the_terrain_has_no_prop_root() -> void:
+	var planet := Planet.new()
+	var terrain := PlanetTerrain.new()
+	var chunks := Node3D.new()
+	var deck := StaticBody3D.new()
+	planet.add_child(terrain)
+	terrain.add_child(chunks)
+	chunks.add_child(deck)
+	assert_null(WeatherMasks.prop_root(deck), "laid by the terrain")
+	var building := Node3D.new()
+	var wall := StaticBody3D.new()
+	planet.add_child(building)
+	building.add_child(wall)
+	assert_eq(WeatherMasks.prop_root(wall), building, "a prop under the planet")
+	planet.free()

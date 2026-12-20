@@ -118,11 +118,15 @@ func _scan() -> void:
 
 
 ## The node under the planet that holds [param body]: the prop (building, container) it belongs to.
+## Null for what the terrain lays itself (bridge decks, village fences, rails, gem caves): their root
+## would be the whole PlanetTerrain, and boxing it walked every static body of the planet, a debug
+## mesh built for each deck and cave — 177 ms in one physics step the first time the scan met a deck,
+## mid-bridge (2026-12-20). Its box was over MAX_SIDE_M and thrown away anyway.
 static func prop_root(body: Node) -> Node3D:
 	var walk: Node = body
 	while walk != null and walk.get_parent() != null and not (walk.get_parent() is Planet):
 		walk = walk.get_parent()
-	if walk == null or walk.get_parent() == null or walk is Player:
+	if walk == null or walk.get_parent() == null or walk is Player or walk is PlanetTerrain:
 		return null
 	return walk as Node3D
 
