@@ -362,6 +362,39 @@ class ModifierPackTree(unittest.TestCase):
         with open(os.path.join(self.out, "channels", "unstable.json")) as fh:
             self.assertIn("modtest.mod", json.load(fh)["planets"])
 
+    def _publish_mountains_only(self, tiles):
+        """Un pack qui déclare n1..n8192 (routes et lave y descendent) mais dont les tuiles
+        s'arrêtent où elles s'arrêtent : une planète qui n'a que des massifs."""
+        from export.planet import dsmp
+        levels = [1, 16, 64, 8192]
+        path = os.path.join(self.dir, "mountains.pack")
+        counts = {str(n): {} for n in levels}
+        for (n, _i) in tiles:
+            counts[str(n)]["mountain"] = counts[str(n)].get("mountain", 0) + 1
+        dsmp.write_pack(path, [(n, sorted((i, p) for (tn, i), p in tiles.items() if tn == n))
+                               for n in levels],
+                        {"planet_name": "modtest", "data_version": "beef0002", "strings": ["a"],
+                         "levels": levels, "tile_counts": counts})
+        self.assertEqual(PT.main([path, "--out", self.out]), 0)
+        with open(os.path.join(self.out, "modtest.mod", "latest.json")) as fh:
+            return json.load(fh)
+
+    def test_promotion_asks_for_the_deepest_inhabited_level_not_the_declared_one(self):
+        from tools.planettech.publish import stream_channels as SC
+        entry = self._publish_mountains_only({(1, 3): b"m1", (16, 5): b"m16", (64, 7): b"m64"})
+        self.assertEqual(entry["nside_max"], 8192)
+        self.assertEqual(SC.tree_problems(self.out, "modtest.mod", entry), [])
+        import shutil
+        shutil.rmtree(os.path.join(self.out, "modtest.mod", "beef0002", "n64"))
+        self.assertEqual(SC.tree_problems(self.out, "modtest.mod", entry),
+                         ["modtest.mod : niveau n64 absent"], "a truncated upload still blocks")
+
+    def test_promotion_refuses_an_empty_modifier_pack(self):
+        from tools.planettech.publish import stream_channels as SC
+        entry = self._publish_mountains_only({})
+        problems = SC.tree_problems(self.out, "modtest.mod", entry)
+        self.assertTrue(any("aucune tuile" in p for p in problems), problems)
+
 
 class LineBakeFile(unittest.TestCase):
     """grade_profiles.pack : un fichier entier, sous son propre corps <planète>.lines."""
