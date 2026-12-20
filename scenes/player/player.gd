@@ -608,30 +608,14 @@ var vr_rig: VrRig = null
 ## shipped, so the seated pose is unchanged from before any of this. All THREE components matter: the
 ## -0.17 on Z is the pivot's own forward set-back, and dropping it slid every seated body 17 cm.
 @export var seat_body_drop: Vector3 = Vector3(0.0, 1.6541, -0.17080691769016806)
-## How far the seated EYE rises above its resting place (m). Applied to the camera pivot ALONE, never to
-## the body. It lived in _ride_seat at first, which derives the BODY origin from it -- so raising the eye
-## lifted the whole model off the seat with it, the two moved rigidly together, and no value ever changed
-## what you saw. Decoupling them is the whole point of this setting.
-##
-## The marker is named SitPoint, not EyePoint: it says where the occupant sits, and the eye is above it.
-## _ride_seat used to land the PIVOT on the marker while the camera hung 6.3 cm higher inside the rig, so
-## the view came out that much above what the seat declared -- and the seats were authored against that.
-## The camera is at the pivot now (it has to be, or looking around swings the eye on an arm and the view
-## drifts), which dropped every seated view by exactly that offset. This puts it back, in the open.
-##
-## Better still, one day: raise the SitPoint markers by this much and set this to 0 -- the seat is the
-## right place to say where its occupant's eye goes. Kept here for now so vehicle scenes stay untouched.
-@export var seat_eye_height: float = 0.063
-## How much HIGHER the passenger's eye sits than the driver's (m). Zero means the two are the same.
-##
-## They are not, and one number could not say so: the seat pose is chosen by ROLE (sit_driving vs
-## sit_passenger, see CharacterAnimator._locomotion_clip) and the two clips do not put the head in
-## the same place. seat_eye_height above is measured from the camera pivot's RESTING position, not
-## from the head, so it cannot absorb that difference — tuned for the driver, it left the passenger
-## looking from too low.
-##
-## A DELTA rather than a second absolute value, deliberately: it names the thing that actually
-## differs, it defaults to no change at all, and the driver's tuning stays the single reference.
+## How far above the avatar's own eyes the seated view sits (m), in every seat. The seated camera is
+## at the eyes of the body in the seat, head upright (CharacterAnimator._seated_eye), short or tall: 0
+## looks from them. It used to be a fixed height over the camera pivot's rest, tuned for one body, which
+## left every other one looking from its chin. Raise it only if a seat as a whole wants a higher view.
+@export var seat_eye_height: float = 0.0
+## How much higher than seat_eye_height the view sits in a PASSENGER seat (m). 0 = the passenger looks
+## from its own eyes too, as the driver does: the passenger clip and the driving clip hold the head
+## differently, and the measured eye already follows that. A delta, so the two stay one setting apart.
 @export var passenger_eye_offset: float = 0.0
 
 ## null on the dedicated server, which frees the whole UserInterface (see _drop_server_ui).

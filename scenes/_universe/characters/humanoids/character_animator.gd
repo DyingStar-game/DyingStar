@@ -28,8 +28,14 @@ const BLEND: float = 0.15
 ## How many crossfades the head camera waits after a posture change with no transition clip before it
 ## takes the new posture's eye point (HeadCam.stance_switched): the fade itself, and a margin.
 const STANCE_SWITCH_SETTLE: float = 2.0
+## Time (s) seated before the seated eye is taken and held (_seated_eye): the pose's crossfade, and a margin.
+const SEAT_EYE_SETTLE: float = BLEND * STANCE_SWITCH_SETTLE
 ## Planar speed (m/s) below which the body is standing (idle).
 const MOVE_EPSILON: float = 0.3
+## Where the eyes (both pupils' midpoint) sit in the Head bone's rest frame of the IMPORTED character (m),
+## measured on its eye meshes (test/perf/eye_height_probe). A baked body brings its own
+## (HumanBuilder.Baked.eye_in_head); this one serves until then, and on a puppet that never gets one.
+const TEMPLATE_EYE_IN_HEAD := Vector3(0.0, 0.038, 0.09)
 ## Normalized direction component above which a strafe/diagonal direction is taken (else forward/back).
 const DIR_DEADZONE: float = 0.38
 ## Tiny (not zero, to avoid degenerate skinning) scale that hides our OWN head in first person.
@@ -85,8 +91,8 @@ const DATAPAD_REACH_M: float = 0.45
 const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 ## Body-frame shift of the whole puppet while seated, so the sit/drive pose lines up with the seat's
 ## SitPoint: the body origin rides the seat at STANDING height, so without this the seated mesh floats.
-## Tune live in the Inspector. Applied to the puppet only — the owner's camera is a sibling, so its
-## first-person view is unaffected.
+## Tune live in the Inspector. Applied to the puppet, and so to the seated first-person view, which is
+## taken from the puppet's eyes (eye_point): the view moves with the body it is seen from.
 @export var seated_puppet_offset: Vector3 = Vector3(0, 0.38, -0.34)
 
 @export_group("Hands on the wheel")
@@ -144,11 +150,16 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 ## Camera catch-up rate (per second) towards its target (HeadCam): higher = snappier, lower = smoother.
 ## It is also how fast the view goes down or up when you change posture.
 @export var head_cam_smooth: float = 12.0
-## How far FORWARD (m) the first-person eye sits from the head bone. The head mesh is collapsed for the
-## owner, but the NECK is a separate bone and its geometry stays -- so as the torso leans into a fast gait,
-## the camera drifts back over its own throat and you see it. Moving the eye to the front of the skull, the
-## way a real eye sits, leaves the neck behind the camera where it belongs. 0 = eye on the head bone.
-@export_range(0.0, 0.4, 0.005) var head_cam_forward: float = 0.12
+## How far FORWARD (m) of the body's eyes (eye_point) the first-person camera sits. The head and neck are
+## collapsed for the owner, but the throat and collar hang off the chest -- as the torso leans into a fast
+## gait the camera drifts back over them, and you see them. A little margin ahead of the pupils keeps them
+## behind the camera. Higher = further forward (the near plane reaches walls sooner); 0 = on the pupils.
+@export_range(0.0, 0.2, 0.005) var head_cam_forward: float = 0.03
+## Share (0..1) of looking DOWN that bends the neck, carrying the eyes forward and down as a real head
+## does (_neck_offset), up to head_look_max_deg; the eyes do the rest. Turning on the spot, the view looked
+## down into one's own collar (the neck is collapsed for the owner). Higher = the eyes come further out
+## over the chest; 1 = the whole look down, 0 = the eye turns where it is. Looking up moves nothing.
+@export_range(0.0, 1.0, 0.05) var head_cam_neck_pitch: float = 0.6
 ## Catch-up rate (per second) of the FORWARD lean alone, walking or running: lower = a gentler shift of
 ## the view when the gait changes. The lean is ~24 cm between a walk and a run, and followed at
 ## head_cam_smooth it pushed the view that far in 80 ms -- the jolt felt on every walk / run switch,
@@ -160,6 +171,11 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 ## into the wall in front: you saw through it. The eye is held back from any wall by the near plane's
 ## reach plus this. Higher = farther from walls; 0 = the near plane may just touch them.
 @export_range(0.0, 0.1, 0.005) var head_cam_wall_margin: float = 0.02
+## The camera's near plane (m) while a wall holds the eye back. The near plane's corners reach ~2x its
+## distance (10.6 cm for 5 cm at an 85 degree view): against a wall that pulled the eye back over one's
+## own collar, and the neck showed looking down (playtest 2026-12-20). Lower = the eye stays further out;
+## the scene's near comes back once off the wall.
+@export_range(0.005, 0.05, 0.005) var head_cam_wall_near: float = 0.02
 
 @export_group("Wrist DataPad")
 ## Where the raised wrist goes, from the LEFT SHOULDER as the animation holds it, in the body's axes (m;
@@ -239,6 +255,7 @@ var _poke_serial: int = 0  # the Player.tap_serial last played
 var _poke_t: float = INF  # seconds since that tap began (INF: none playing)
 var _poke_point: Vector3 = Vector3.ZERO  # where the finger is, the body's frame: tap_point, eased while held
 var _lying_shown: bool = false  # the lay clips are playing for a bed (not the emote wheel)
+var _bed_exit: bool = false  # getting up from a bed (the lay emote's exit): the first-person view follows the head
 var _wrist_mount_xf: Transform3D = Transform3D.IDENTITY  # where the DataPad hangs on the forearm bone
 var _wrist_weight: float = 0.0  # 0 = arm down (animation alone) .. 1 = wrist up before the eyes
 var _wrist_shoulder: int = -1  # the left upper arm: its joint is where the raised wrist is placed from
@@ -257,7 +274,13 @@ var _eye_sphere := SphereShape3D.new()  # swept from the body axis to the eye (s
 var _eye_query := PhysicsShapeQueryParameters3D.new()
 var _body_radius: float = 0.25  # the physics capsule's radius (m), read in setup
 var _wrist_screen: Variant = null  # the wrist device's screen centre (set_wrist_screen), null until named
-var _eye_shift_applied: Vector3 = Vector3.ZERO  # head move (body frame) already given to _head_cam
+var _eye_in_head: Vector3 = TEMPLATE_EYE_IN_HEAD  # this body's eyes in its head bone's rest frame (eye_point)
+var _seat_role: int = 0  # the seat the seated eye was taken for: 0 none, 1 driver, 2 passenger
+var _seat_time: float = 0.0  # time (s) seated in that role, the eye followed until SEAT_EYE_SETTLE
+var _seat_eye: Vector3 = Vector3.ZERO  # the seated eye (body frame), held once taken
+var _seat_eye_taken: bool = false
+var _neck_applied: Vector3 = Vector3.ZERO  # the neck's bend added to the pivot last frame (_neck_offset)
+var _cam_near: float = -1.0  # the camera's own near plane (m), taken before a wall lowers it
 
 func _ready() -> void:
 	set_process(false)  # dormant until PlayerClient.setup() wires us — never on the dedicated server
@@ -323,7 +346,10 @@ func setup(player_body, is_local: bool) -> void:
 		_poke = ScreenPoke.attach(_skeleton)  # after the wrist raise: the right arm, over the clip
 		if _is_local:
 			add_head_shadow(_skeleton, _head_bone, _neck_bone)
-		_sync_eye_height()
+		_read_eye()
+		# The first frames come before the clip has posed the skeleton: at rest, its eyes 13 cm behind the
+		# idle pose's, over the collar. An eye taken there, the view stood over one's own neck (2026-12-20).
+		_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 	if _anim != null:
 		_anim.animation_finished.connect(_on_anim_finished)
 		_idle = _resolve_idle()
@@ -443,19 +469,49 @@ func on_rest_changed() -> void:
 		_skeleton.remove_child(shadow)
 		shadow.queue_free()
 		add_head_shadow(_skeleton, _head_bone, _neck_bone)
-	_sync_eye_height()
+	_read_eye()
+	_head_cam.rest_changed()
+	# The refit put every joint back at its rest: no eye is taken before the clip has posed the new body.
+	_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
+	_seat_role = 0  # the seated eye too, from the new body
 
 
-## Move the first-person eye with the head: the camera pivot was placed for the imported character, whose
-## head rest HumanAppearance kept on the skeleton (template_head_rest) before giving it another body.
-func _sync_eye_height() -> void:
-	if _skeleton == null or _head_bone == -1 or _player == null or not _skeleton.has_meta(&"template_head_rest"):
-		return
-	var template: Vector3 = _skeleton.get_meta(&"template_head_rest")
-	var moved: Vector3 = _skeleton.get_bone_global_rest(_head_bone).origin - template
-	var body_frame: Vector3 = (_player as Node3D).global_basis.inverse() * (_skeleton.global_basis * moved)
-	_head_cam.rest_changed(body_frame - _eye_shift_applied)
-	_eye_shift_applied = body_frame
+## Take this body's eyes from its bake (HumanAppearance), or the imported character's.
+func _read_eye() -> void:
+	if _skeleton != null and _skeleton.has_meta(&"eye_in_head"):
+		_eye_in_head = _skeleton.get_meta(&"eye_in_head")
+	else:
+		_eye_in_head = TEMPLATE_EYE_IN_HEAD
+
+
+## Where this body's eyes are now (skeleton space): the head as the CLIP holds it ([param head_rotation],
+## the head bone's local rotation, without the look added on top), or upright, as at rest. Built from the
+## head's parent (the neck) rather than read off the head bone: on our own avatar the neck and the head
+## are collapsed (see _process), which drags the head bone down into the collar and shrinks its frame.
+## The neck's own position and turn are untouched by its scale, which only its children see.
+func _eye_in_skeleton(head_rotation: Variant = null) -> Vector3:
+	var parent: int = _skeleton.get_bone_parent(_head_bone)
+	var carrier: Transform3D = _skeleton.get_bone_global_pose(parent) if parent != -1 else Transform3D.IDENTITY
+	carrier.basis = carrier.basis.orthonormalized()
+	var head_at: Vector3 = carrier * _skeleton.get_bone_pose_position(_head_bone)
+	if head_rotation == null:  # upright: the eye off the head as at rest, in the skeleton's frame
+		return head_at + _skeleton.get_bone_global_rest(_head_bone).basis * _eye_in_head
+	return head_at + carrier.basis * Basis(head_rotation as Quaternion) * _eye_in_head
+
+
+## Where this body's eyes are now, in the body's frame (the Player's local space): the camera pivot's
+## frame. [param upright]: the head held upright (see _eye_in_skeleton), else as the clip holds it.
+func eye_point(upright: bool = false) -> Vector3:
+	var at: Vector3 = _eye_in_skeleton(null if upright else _head_animated)
+	return _player.to_local(_skeleton.to_global(at))
+
+
+## The eye of the body standing at rest, upright (body frame), with the puppet at its own place: what the
+## camera holds before the body has stood on foot once (HeadCam.set_fallback), and while weightless --
+## the puppet then tips about the hips, and the view must not tip with it.
+func _rest_eye() -> Vector3:
+	var at: Vector3 = _skeleton.get_bone_global_rest(_head_bone) * _eye_in_head
+	return Transform3D(_puppet_base_basis, _puppet_base_position) * WRIST_RAISE.local_to(_skeleton, _puppet) * at
 
 ## How far the wrist is raised, 0 (down) .. 1 (before the eyes): WristDatapad waits for 1 to zoom in.
 func wrist_weight() -> float:
@@ -536,10 +592,9 @@ func _process(delta: float) -> void:
 	# First person only: shrink our own head every frame (the animation rewrote the pose just before us).
 	# Collapse the head AND the neck for the owner. Hiding the head alone left the throat standing, and
 	# no camera height fixes that: looking up or to the side simply swept the view through it. Collapsing
-	# the neck is safe for the first-person camera even though it drags the head bone down with it -- the
-	# camera is anchored to CameraPivot in the scene and only takes a DELTA from the head bone, measured
-	# against a rest captured with the same collapse applied, so a constant shift cancels out. The arms
-	# hang off the spine, not the neck, so they are untouched.
+	# the neck drags the head bone down into the collar: the first-person eye is built from the neck's
+	# own pose instead, which its scale leaves alone (eye_point). The arms hang off the spine, not the
+	# neck, so they are untouched.
 	if _is_local:
 		if _head_bone != -1:
 			_skeleton.set_bone_pose_scale(_head_bone, HEAD_HIDE_SCALE)
@@ -598,57 +653,105 @@ func _process(delta: float) -> void:
 		_puppet.basis = tip * _puppet_base_basis
 		_puppet.position = _puppet_base_position + offset + pivot - tip * pivot
 	_drive_hands(delta)  # after the puppet moved: the grips are taken in the skeleton's space as it is now
-	# First-person camera placed from the head bone (position only; the mouse still owns orientation), so
-	# the animated body never clips through a fixed camera — without the stride's bob (see HeadCam). Owner
-	# on foot only — the seat ride owns the camera position when seated, so restore the base there.
+	# First-person camera placed at the body's eyes (position only; the mouse still owns orientation), so
+	# the view is the avatar's own, short or tall, and the animated body never clips through a fixed camera
+	# -- without the stride's bob (see HeadCam). Owner only.
 	if _is_local and _head_bone != -1 and _player.camera_pivot != null:
-		# Seated, or floating: the head bone swings with a tipped puppet, and a camera taking its delta would
-		# pitch the view with it. Restore the base there, like the seat does.
-		var seated_cam: bool = _player.floating or (not _player.locomotion_sample.is_empty()
-				and bool(_player.locomotion_sample.get("seated", false)))
-		var lying_cam: bool = bool(_player.locomotion_sample.get("lying", false))
-		if lying_cam:
-			# On a bed the lay clip takes the head a metre and more from where it stands: the eye goes
-			# with it, all the way (the head cam only follows the small moves of a body on its feet).
-			var head_lying: Vector3 = _player.to_local(_skeleton.to_global(
-					_skeleton.get_bone_global_pose(_head_bone).origin)) + LYING_EYE
-			_player.camera_pivot.position = _player.camera_pivot.position.lerp(head_lying,
-					1.0 - exp(-head_cam_smooth * delta))
-		elif not seated_cam:
-			var head_now: Vector3 = _player.to_local(_skeleton.to_global(_skeleton.get_bone_global_pose(_head_bone).origin))
-			_head_cam.capture_rest(head_now, _player.camera_pivot.position)  # first frame: the neutral reference
-			var moving: bool = float(_player.locomotion_sample.get("planar_speed", 0.0)) >= MOVE_EPSILON
-			_head_cam.advance(delta)
-			var one_shot: bool = _stance_transition != &"" or _vault_clip != &"" or _head_cam.switching()
-			# Still = the posture's own pose: no gait, no one-shot, no emote, no turn on the spot (each moves
-			# the head, and the eye point taken now is kept for good).
-			var still: bool = not moving and not one_shot and _emote_phase == EmotePhase.NONE \
-					and _current != anim_set.turn_left and _current != anim_set.turn_right
-			var target: Vector3 = _head_cam.target(head_now, _shown_stance, one_shot, moving, still,
-					is_instance_valid(_player.screen_in_use), head_cam_forward)
-			var pivot: Vector3 = _player.camera_pivot.position
-			var eased: Vector3 = pivot.lerp(target, 1.0 - exp(-head_cam_smooth * delta))
-			# The forward lean at its own, gentler pace (head_cam_lean_smooth), into a gait and out of it
-			# to a stop alike; a posture change or a vault still moves the whole view at head_cam_smooth.
-			if not one_shot:
-				eased.z = lerpf(pivot.z, target.z, 1.0 - exp(-head_cam_lean_smooth * delta))
-			_player.camera_pivot.position = eased  # kept out of walls by PlayerClient, once the body moved
-		else:
-			# NOT gated on _head_rest_captured. That reference is only taken on an idle frame ON FOOT, so a
-			# player who sat down before it was captured never entered this branch at all: the pivot kept
-			# its raw scene value and seat_eye_height did nothing, whatever it was set to. Capture it here
-			# too -- the pivot is at its rest right now if nobody has moved it yet.
-			# Seated: the ride owns the camera, raised by the seated eye height. That lifts the EYE only --
-			# the body stays on the seat where _ride_seat put it (see Player.seat_eye_height).
-			_head_cam.capture_base(_player.camera_pivot.position)  # once: the pivot is at its rest right now
-			# Per ROLE: the seat pose is chosen by role a few lines down (sit_driving vs sit_passenger)
-			# and the two clips do not put the head in the same place. One eye height for both left the
-			# passenger looking from too low. The offset is a DELTA off the driver's tuning, so it is zero
-			# until someone says otherwise (see Player.passenger_eye_offset).
-			var eye: float = _player.seat_eye_height
-			if not bool(_player.locomotion_sample.get("driver", false)):
-				eye += _player.passenger_eye_offset
-			_player.camera_pivot.position = _head_cam.camera_base + Vector3(0.0, eye, 0.0)
+		_place_camera(delta)
+
+## Put our own camera pivot at the body's eyes for the pose it is in (owner only, once a frame).
+func _place_camera(delta: float) -> void:
+	var smooth: float = 1.0 - exp(-head_cam_smooth * delta)
+	# The eye as last placed, without the neck's bend: that one follows the look at once, never eased.
+	var pivot: Vector3 = _player.camera_pivot.position - _neck_applied
+	_neck_applied = Vector3.ZERO
+	if not _head_cam.rest_captured:
+		_head_cam.set_fallback(_rest_eye())
+	var seated: bool = not _player.locomotion_sample.is_empty() and bool(_player.locomotion_sample.get("seated", false))
+	if not seated or _player.floating:
+		_seat_role = 0
+	if bool(_player.locomotion_sample.get("lying", false)):
+		# On a bed the lay clip takes the head a metre and more from where it stands: the eye goes
+		# with it, all the way (the head cam only follows the small moves of a body on its feet).
+		var head_lying: Vector3 = _player.to_local(_skeleton.to_global(
+				_skeleton.get_bone_global_pose(_head_bone).origin)) + LYING_EYE
+		_player.camera_pivot.position = pivot.lerp(head_lying, smooth)
+		return
+	if _player.floating:
+		# Weightless the puppet tips about the hips, and a camera taking the head from it would pitch the
+		# view with it: the eye stays where it stands.
+		_player.camera_pivot.position = _head_cam.camera_base
+		return
+	var eased: Vector3
+	if seated:
+		eased = pivot.lerp(_seated_eye(delta), smooth)
+	else:
+		var eye_now: Vector3 = eye_point()
+		var moving: bool = float(_player.locomotion_sample.get("planar_speed", 0.0)) >= MOVE_EPSILON
+		_head_cam.advance(delta)
+		# Getting up from a bed is one too: woken there, the body has never stood, and the view rises with it.
+		var one_shot: bool = _stance_transition != &"" or _vault_clip != &"" or _bed_exit or _head_cam.switching()
+		# Still = the posture's own pose: no gait, no one-shot, no emote, no turn on the spot (each moves
+		# the head, and the eye point taken now is kept for good).
+		var still: bool = not moving and not one_shot and _emote_phase == EmotePhase.NONE \
+				and _current != anim_set.turn_left and _current != anim_set.turn_right
+		var target: Vector3 = _head_cam.target(eye_now, _shown_stance, one_shot, moving, still,
+				is_instance_valid(_player.screen_in_use), head_cam_forward)
+		eased = pivot.lerp(target, smooth)
+		# The forward lean at its own, gentler pace (head_cam_lean_smooth), into a gait and out of it
+		# to a stop alike; a posture change or a vault still moves the whole view at head_cam_smooth.
+		if not one_shot:
+			eased.z = lerpf(pivot.z, target.z, 1.0 - exp(-head_cam_lean_smooth * delta))
+	_neck_applied = _neck_offset(eased)
+	_player.camera_pivot.position = eased + _neck_applied  # kept out of walls by PlayerClient, once the body moved
+
+
+## How far the eye moves (body frame) as the look turns the head on its neck: the eye at [param eye] turned
+## about the base of the neck, as a real head turns -- sideways by the look's yaw (seated: on foot the body
+## turns, the yaw is 0), then down by head_cam_neck_pitch of its pitch, both within head_look_max_deg. A
+## head looking down and to the side carries its eyes out beside the neck; turned on the spot, they looked
+## down into one's own collar (playtest 2026-12-20). Zero looking level ahead, in VR (the headset is the
+## head), or with no neck.
+func _neck_offset(eye: Vector3) -> Vector3:
+	if _neck_bone == -1 or _player.vr_rig != null:
+		return Vector3.ZERO
+	var look: Vector3 = _player.camera_pivot.rotation
+	var limit: float = deg_to_rad(head_look_max_deg)
+	var pitch: float = clampf(look.x, -limit, 0.0) * head_cam_neck_pitch
+	var yaw: float = clampf(look.y, -limit, limit)
+	if pitch == 0.0 and yaw == 0.0:
+		return Vector3.ZERO
+	var neck: Vector3 = _player.to_local(_skeleton.to_global(_skeleton.get_bone_global_pose(_neck_bone).origin))
+	var arm: Vector3 = eye - neck
+	arm.x = 0.0  # the eye and the neck on the body's axis
+	return Basis(Vector3.UP, yaw) * (Basis(Vector3.RIGHT, pitch) * arm) - arm
+
+
+## The seated eye (body frame): where the avatar's eyes are in the seat, the head held upright -- the
+## passenger's clip nods, and the view must not. It is followed while the body settles into the seat
+## (the pose crossfades in), then taken and held, as HeadCam holds a posture's eye: the clip's sway
+## never moves the view. Taken again for another role (driver and passenger poses differ) or another
+## body. On the seat's axis (x = 0): the seats are authored so. Player.seat_eye_height and
+## Player.passenger_eye_offset are added on top, 0 unless a seat needs it.
+func _seated_eye(delta: float) -> Vector3:
+	var role: int = 1 if bool(_player.locomotion_sample.get("driver", false)) else 2
+	if role != _seat_role:
+		_seat_role = role
+		_seat_time = 0.0
+		_seat_eye_taken = false
+	_seat_time += delta
+	var eye: Vector3 = _seat_eye
+	if not _seat_eye_taken:
+		eye = eye_point(true)
+		eye.x = 0.0
+		if _seat_time >= SEAT_EYE_SETTLE:
+			_seat_eye = eye
+			_seat_eye_taken = true
+	var lift: float = _player.seat_eye_height
+	if role == 2:
+		lift += _player.passenger_eye_offset
+	return eye + Vector3(0.0, lift, 0.0)
+
 
 ## The first-person eye, pulled back towards the body as far as a wall in front needs: the camera's near
 ## plane never reaches into it. The capsule keeps walls a body radius from its axis, but the eye leans
@@ -671,14 +774,30 @@ func keep_eye_out_of_walls(anchor: Vector3) -> void:
 	if cam == null or _player.camera_pivot == null:
 		return
 	var tok: int = ClientPerf.scope_begin()
-	# A sphere narrower than the capsule, from its axis, cannot start in a wall.
-	_eye_sphere.radius = minf(_near_plane_reach(cam) + head_cam_wall_margin, _body_radius - 0.02)
+	if _cam_near < 0.0:
+		_cam_near = cam.near
 	# Not ourselves, nor what we carry: a carried box is reparented under the body.
 	var exclude: Array[RID] = [_player.get_rid()]
 	for child: Node in _player.get_children():
 		if child is CollisionObject3D:
 			exclude.append((child as CollisionObject3D).get_rid())
 	_eye_query.exclude = exclude
+	cam.near = _cam_near
+	var held: Variant = _eye_sweep(cam, anchor)
+	if held != null and head_cam_wall_near < _cam_near:
+		# At a wall: a nearer near plane, and the eye swept again with its shorter reach (null: the eye
+		# where it is clears the wall with it, and stays there).
+		cam.near = head_cam_wall_near
+		held = _eye_sweep(cam, anchor)
+	if held != null:
+		_player.camera_pivot.position = held
+	ClientPerf.scope_end("eye:walls", tok)
+
+## The eye (body frame) held back from a wall in front for [param cam]'s near plane as it is now, or null
+## when nothing is in the way (see keep_eye_out_of_walls).
+func _eye_sweep(cam: Camera3D, anchor: Vector3) -> Variant:
+	# A sphere narrower than the capsule, from its axis, cannot start in a wall.
+	_eye_sphere.radius = minf(_near_plane_reach(cam) + head_cam_wall_margin, _body_radius - 0.02)
 	var eye_local: Vector3 = _player.camera_pivot.position
 	var eye: Vector3 = _player.to_global(eye_local)
 	var lift: Vector3 = _player.global_basis * Vector3(0.0, eye_local.y, 0.0)
@@ -687,13 +806,15 @@ func keep_eye_out_of_walls(anchor: Vector3) -> void:
 		body = anchor  # led too far ahead: the drawn body may be in the wall
 	_eye_query.transform = Transform3D(Basis.IDENTITY, body + lift)
 	_eye_query.motion = eye - (body + lift)
-	if _eye_query.motion.length_squared() > 1e-6:
-		# Untyped: cast_motion returns a PackedFloat64Array in this double-precision build, not the
-		# documented PackedFloat32Array, and either typed variable fails in one of the two builds.
-		var fractions = _player.get_world_3d().direct_space_state.cast_motion(_eye_query)
-		if fractions.size() >= 2 and fractions[1] < 1.0:
-			_player.camera_pivot.position = _player.to_local(body + lift + _eye_query.motion * fractions[0])
-	ClientPerf.scope_end("eye:walls", tok)
+	if _eye_query.motion.length_squared() <= 1e-6:
+		return null
+	# Untyped: cast_motion returns a PackedFloat64Array in this double-precision build, not the
+	# documented PackedFloat32Array, and either typed variable fails in one of the two builds.
+	var fractions = _player.get_world_3d().direct_space_state.cast_motion(_eye_query)
+	if fractions.size() >= 2 and fractions[1] < 1.0:
+		return _player.to_local(body + lift + _eye_query.motion * fractions[0])
+	return null
+
 
 ## Distance (m) from the camera to the corners of its near plane: how far the view reaches into
 ## whatever is in front of the eye, whichever way it looks.
@@ -824,8 +945,8 @@ func _hold_wrist_pose() -> void:
 	var camera_in_player: Transform3D = _player.camera_pivot.transform * (_player.camera as Node3D).transform
 	var eye: Vector3 = skeleton_in_player.affine_inverse() * camera_in_player.origin
 	if not _is_local and _head_bone != -1:
-		# Where our own camera sits for that head: in front of the skull (head_cam_forward), a little up.
-		eye = _skeleton.get_bone_global_pose(_head_bone).origin + axes * Vector3(0.0, 0.06, -head_cam_forward)
+		# Where our own camera sits for that head: at its eyes, head_cam_forward ahead (see _place_camera).
+		eye = _eye_in_skeleton(_head_animated) + axes * Vector3(0.0, 0.0, -head_cam_forward)
 	var wrist: Vector3 = datapad_wrist
 	if _shown_stance != 0:
 		wrist = (axes.inverse() * (eye - shoulder) + datapad_wrist_from_eye).limit_length(DATAPAD_REACH_M)
@@ -891,6 +1012,7 @@ func _select_clip(delta: float) -> StringName:
 		_lying_shown = false
 		var up: StringName = _emote_clip(MOVE_EPSILON)  # its exit clip: standing up
 		if up != &"":
+			_bed_exit = true
 			return up
 	# Weightless: one floating loop, above walking and jumping — there is no ground to walk or jump from.
 	# Replicated server state (Player.floating), so every avatar floats the same way for every viewer.
@@ -1064,6 +1186,11 @@ func _hold_last_pose(clip: StringName) -> void:
 
 ## Clear the emote and its request (so re-selecting the SAME emote re-triggers it).
 func _end_emote() -> void:
+	if _bed_exit:
+		# Up from the bed: the head is still on its way into the idle pose -- the standing eye is taken once
+		# it is there (HeadCam.stance_switched), not from the get-up's last frame.
+		_bed_exit = false
+		_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 	_emote_phase = EmotePhase.NONE
 	_emote_enter = &""
 	_emote_idle = &""
