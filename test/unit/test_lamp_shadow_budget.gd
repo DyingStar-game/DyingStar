@@ -170,3 +170,15 @@ func test_the_vehicle_shadow_switch_takes_every_vehicle_light_off() -> void:
 	_budget._evaluate()
 	assert_false(headlight.shadow_enabled, "still off, though the nearest")
 	assert_true(lamp.shadow_enabled, "the other lamps are not touched")
+
+
+## The budget rides the local player, and a reparent of the player takes it out of the tree while the
+## nodes moved with it re-enter one by one: a lamp arriving then used to throw on get_viewport() (null).
+func test_a_lamp_arriving_while_the_budget_is_out_of_the_tree_is_still_ranked() -> void:
+	var parent := _budget.get_parent()
+	parent.remove_child(_budget)
+	var lamp := _lamp(Vector3(0, 0, -5))
+	parent.add_child(_budget)
+	_budget._evaluate()
+	assert_eq(_budget.lamp_count(), 1, "ranked from the tree's own world, not the budget's viewport")
+	assert_true(lamp.shadow_enabled)
