@@ -239,9 +239,12 @@ static func _collar_section(bw: float) -> PackedVector2Array:
 
 ## Build the tube and headwalls for one chunk's piece of a profiled line.
 ## Returns {verts, norms, uvs, indices, faces} local to [param origin].
+## [param whole_line] — [centerline, cum] of the WHOLE line (PlanetData.get_whole_road), or empty: a ring on
+## the piece's first or last along runs along the whole line there (GradeGeom.with_tangent), so the tube of
+## the next tile's piece, decimated apart, starts on the same ring — no wedge at the seam.
 static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,
 		profile: Dictionary, radius: float, origin: Vector3,
-		want_visual: bool, outward: bool) -> Dictionary:
+		want_visual: bool, outward: bool, whole_line: Array = []) -> Dictionary:
 	var acc := {"verts": PackedVector3Array(), "norms": PackedVector3Array(),
 			"uvs": PackedVector2Array(), "indices": PackedInt32Array(),
 			"faces": PackedVector3Array(), "want": want_visual, "outward": outward,
@@ -250,6 +253,9 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,
 		return acc
 	var c0: float = cum[0]
 	var c1: float = cum[cum.size() - 1]
+	var whole_cl: PackedVector2Array = whole_line[0] if whole_line.size() == 2 else PackedVector2Array()
+	var whole_cum: PackedFloat64Array = whole_line[1] if whole_line.size() == 2 else PackedFloat64Array()
+	var have_whole := whole_cl.size() >= 2 and whole_cum.size() == whole_cl.size()
 	var last_piece: bool = c1 >= float(profile["along1"]) - 1e-6
 	var z_at := func(along: float) -> float:
 		return GradeProfile.z_track_at(profile, along)
@@ -281,7 +287,11 @@ static func build_piece(cl: PackedVector2Array, cum: PackedFloat64Array,
 			stations.append(b)
 			var frames: Array = []
 			for st in stations:
-				frames.append(GradeGeom.frame_at(cl, cum, st, z_at, radius))
+				var f := GradeGeom.frame_at(cl, cum, st, z_at, radius)
+				if have_whole and (absf(st - c0) < 1e-6 or absf(st - c1) < 1e-6) \
+						and st >= whole_cum[0] and st <= whole_cum[whole_cum.size() - 1]:
+					f = GradeGeom.with_tangent(f, GradeGeom.frame_at(whole_cl, whole_cum, st, z_at, radius)["t"])
+				frames.append(f)
 			# Inner shell: normals toward the axis. Outer shell: away from it.
 			_shell(acc, frames, stations, inner, origin, true)
 			_shell(acc, frames, stations, outer, origin, false)

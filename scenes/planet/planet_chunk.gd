@@ -3007,6 +3007,8 @@ static func generate_mesh_healpix(
 			# gap open (the ground shows through), any other road is one strip.
 			var _rd_layout := RoadTerrain.lane_layout(
 					_rd_rt, RoadTerrain.lanes_of(_rd_zone), _rd_hw_m)
+			# The whole road: where this piece meets the next tile's, both end on its perpendicular.
+			var _rd_whole := PlanetChunk.whole_line_of(data, int(_rd_zone.get("feature_id", -1)))
 			for _rd_piece in _rd_pieces:
 				for _rd_strip in _rd_layout["strips"]:
 					_road_group_append_slab(road_groups, grp, _rd_surf, _rd_tile_m,
@@ -3014,7 +3016,8 @@ static func generate_mesh_healpix(
 									_rd_piece[0], _rd_piece[1], _rd_strip, _rd_target, _max_seg_deg,
 									PlanetChunk.sunk(_rd_village_at, _rd_zone) if bool(_rd_zone.get("village", false))
 											else _rd_height_at,
-									_rd_surf["uv_mode"], _rd_tile_m, _rd_surf["tint"]))
+									_rd_surf["uv_mode"], _rd_tile_m, _rd_surf["tint"],
+									RoadRibbon.Edges.new(RoadTerrain.edge_bevels(_rd_strip, _rd_layout), _rd_whole)))
 
 		# --- profiled bed: level top on the profile, skirts to the ground -----
 		# Railways (ballast) and graded roads (asphalt, or melted corundum on
@@ -3050,7 +3053,8 @@ static func generate_mesh_healpix(
 						_rw_surf["tinted"])
 				var _rw_bed := GradeBed.build_piece(_rw_cl, _rw_cum,
 					_rw_prof, data.get_grade_exclusions_for_feature(_rw_fid),
-					_rd_target, _rw_sampler, _rw_step_m, _rw_surf["uv_mode"], _rw_surf["tint"])
+					_rd_target, _rw_sampler, _rw_step_m, _rw_surf["uv_mode"], _rw_surf["tint"],
+					PlanetChunk.whole_line_of(data, _rw_fid))
 				_road_group_append_slab(road_groups, _rw_grp, _rw_surf,
 						RoadTerrain.get_tile_size(_rw_rt), _rw_bed)
 				var _rw_median: Dictionary = _rw_bed["median"]
@@ -3064,7 +3068,7 @@ static func generate_mesh_healpix(
 					_road_group_append(_road_group(road_groups, _rw_smat, _rw_stile,
 							RoadRibbon.UvMode.FLOW, false),
 							GradeTunnel.build_piece(_rw_cl, _rw_cum, _rw_prof,
-									data.radius, cc_f32, true, true))
+									data.radius, cc_f32, true, true, PlanetChunk.whole_line_of(data, _rw_fid)))
 
 		# --- lava flows: the crust on the flow's DESCENT profile -------------
 		# A flow with a profile is a bed like a graded road's (its channel is
@@ -4207,13 +4211,15 @@ static func generate_collision_shape(
 			var _rw_zone: Dictionary = _rw_pair[0]
 			var _rw_cl: PackedVector2Array = _rw_zone.get("centerline", PackedVector2Array())
 			var _rw_cum: PackedFloat64Array = _rw_zone.get("_cum_lengths", PackedFloat64Array())
+			var _rw_cfid := int(_rw_zone.get("feature_id", -1))
 			var _rw_bed := GradeBed.build_piece(_rw_cl, _rw_cum, _rw_pair[1],
-				data.get_grade_exclusions_for_feature(int(_rw_zone.get("feature_id", -1))),
-				_col_target, _rw_sampler, _rw_step_m)
+				data.get_grade_exclusions_for_feature(_rw_cfid),
+				_col_target, _rw_sampler, _rw_step_m, RoadRibbon.UvMode.FLOW, Callable(),
+				PlanetChunk.whole_line_of(data, _rw_cfid))
 			faces.append_array(_rw_bed["faces"])
 			if not _col_rw_ctx.is_empty():
 				var _rw_tun := GradeTunnel.build_piece(_rw_cl, _rw_cum, _rw_pair[1],
-					data.radius, col_origin, false, _rw_outward)
+					data.radius, col_origin, false, _rw_outward, PlanetChunk.whole_line_of(data, _rw_cfid))
 				faces.append_array(_rw_tun["faces"])
 		# Road slabs: the same strips, stations and sampler as the mesh's
 		# RoadRibbon.emit_strip calls, minus the visual arrays.
@@ -4236,12 +4242,15 @@ static func generate_collision_shape(
 				var _rd_layout := RoadTerrain.lane_layout(
 						RoadTerrain.get_road_type(_rd_zone),
 						RoadTerrain.lanes_of(_rd_zone), _rd_hw_m)
+				var _rd_whole := PlanetChunk.whole_line_of(data, int(_rd_zone.get("feature_id", -1)))
 				for _rd_piece in _rd_pieces:
 					for _rd_strip in _rd_layout["strips"]:
 						faces.append_array(RoadRibbon.emit_strip(
 								_rd_piece[0], _rd_piece[1], _rd_strip, _col_target, _rd_pitch,
 								PlanetChunk.sunk(_rd_village_col, _rd_zone) if bool(_rd_zone.get("village", false))
-										else _rw_sampler)["faces"])
+										else _rw_sampler,
+								RoadRibbon.UvMode.FLOW, 8.0, Callable(),
+								RoadRibbon.Edges.new(RoadTerrain.edge_bevels(_rd_strip, _rd_layout), _rd_whole))["faces"])
 
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.
@@ -4568,6 +4577,20 @@ static func _road_group_append(grp: Dictionary, part: Dictionary) -> void:
 ## RoadTerrain.side_material_path(): the engraved corundum's flanks and
 ## skirts go to the plain melted corundum, any other material keeps its
 ## sides with its top (one append, indices merged).
+## [centerline, cum] of the WHOLE road [param fid] (PlanetData.get_whole_road, the stitched coarsest
+## level), or [] when the pack has no such road: what the ribbon and bed builders cut a piece's ends on,
+## so two tiles' pieces meet on one section (RoadTerrain.perp_on_line).
+static func whole_line_of(data: PlanetData, fid: int) -> Array:
+	if data == null or fid < 0:
+		return []
+	var road := data.get_whole_road(fid)
+	var cl: PackedVector2Array = road.get("centerline", PackedVector2Array())
+	var cum: PackedFloat64Array = road.get("_cum_lengths", PackedFloat64Array())
+	if cl.size() < 2 or cum.size() != cl.size():
+		return []
+	return [cl, cum]
+
+
 static func _road_group_append_slab(groups: Dictionary, grp: Dictionary,
 		surf: Dictionary, tile_m: float, part: Dictionary) -> void:
 	var side_idx: PackedInt32Array = part.get("side_indices", PackedInt32Array())

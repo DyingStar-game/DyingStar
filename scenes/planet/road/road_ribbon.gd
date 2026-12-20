@@ -2,7 +2,10 @@
 class_name RoadRibbon
 ## The terrain-hugging road SLAB: one strip of one road piece, extruded from
 ## the centerline as a top face RoadTerrain.SURFACE_THICKNESS_M above the
-## ground with two flanks buried RoadTerrain.RIBBON_BURY_M below it.
+## ground with two flanks buried RoadTerrain.RIBBON_BURY_M below it. A road's
+## flanks are bevelled (RoadTerrain.EDGE_BEVEL_M): each slopes out from the
+## top's edge to a foot laid that far beyond it, so a wheel climbs back on
+## instead of hitting an 8 cm wall.
 ##
 ## Shared by the chunk's visual mesh (generate_mesh_healpix) and its collision shape
 ## (generate_collision_shape): both call [method emit_strip] with the same
@@ -47,6 +50,21 @@ class Target extends RefCounted:
 		origin = p_origin
 		want_visual = p_want_visual
 		outward = p_outward
+
+
+## How a strip ends: sideways (the flanks' bevel) and lengthwise (the whole road its piece ends are cut on).
+class Edges extends RefCounted:
+	## (lo, hi) how far, in metres, each flank's foot lies beyond its edge of the top, at the ground sampled
+	## THERE minus RIBBON_BURY_M — a ramp onto the road (RoadTerrain.edge_bevels). Zero: a vertical flank.
+	var bevel: Vector2
+	## [centerline, cum] of the WHOLE road (PlanetData.get_whole_road), or empty. The piece's first and last
+	## stations take its perpendicular at their along (RoadTerrain.perp_on_line), so the piece of the next
+	## tile, decimated on its own, ends on the same section: no wedge at the seam.
+	var whole_line: Array
+
+	func _init(p_bevel: Vector2 = Vector2.ZERO, p_whole_line: Array = []) -> void:
+		bevel = p_bevel
+		whole_line = p_whole_line
 
 
 ## Top-face UV at [param along_m] metres from the road's start and
@@ -103,6 +121,8 @@ static func flank_uv(mode: int, along_m: float, drop_m: float, tile_m: float) ->
 ## the radius — the SAME sampler on the visual and the collision side.
 ## [param tint]: func(dir: Vector3, surface_height: float) -> Color baked into the vertex colour, or
 ## an invalid Callable for WHITE.
+## [param edges]: the flanks' bevel and the whole road the piece's ends are cut on ([Edges]); null: vertical
+## flanks, each end on its own segment. Inner vertices are mitred (RoadTerrain.mitre_perp_deg) either way.
 ##
 ## Returns {verts, norms, uvs, colors, indices, side_indices, faces}: per
 ## station 6 visual vertices — top hi/lo, hi flank top/bottom, lo flank
@@ -112,7 +132,7 @@ static func flank_uv(mode: int, along_m: float, drop_m: float, tile_m: float) ->
 ## 3 collision quads per station pair (top, hi flank, lo flank).
 static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: Vector2, target: Target,
 		max_seg_deg: float, height_at: Callable, uv_mode: int = UvMode.FLOW, tile_m: float = 8.0,
-		tint: Callable = Callable()) -> Dictionary:
+		tint: Callable = Callable(), edges: Edges = null) -> Dictionary:
 	var m_per_deg := target.m_per_deg
 	var radius := target.radius
 	var origin := target.origin
@@ -130,10 +150,19 @@ static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: V
 	if cl.size() < 2 or m_per_deg <= 0.0 or max_seg_deg <= 0.0:
 		return out
 	var have_cum := cum.size() == cl.size()
+	var bevel := edges.bevel if edges != null else Vector2.ZERO
+	var whole_line: Array = edges.whole_line if edges != null else []
+	var whole_cl: PackedVector2Array = whole_line[0] if whole_line.size() == 2 else PackedVector2Array()
+	var whole_cum: PackedFloat64Array = whole_line[1] if whole_line.size() == 2 else PackedFloat64Array()
+	# Only a piece whose along is the road's own can be matched on the whole road.
+	var have_whole := have_cum and whole_cl.size() >= 2
 	var hi_deg := strip.y / m_per_deg
 	var lo_deg := strip.x / m_per_deg
 	var top_off := RoadTerrain.SURFACE_THICKNESS_M
 	var bot_off := -RoadTerrain.RIBBON_BURY_M
+	# Where the flanks' feet lie, laterally: beyond the edges by the bevel.
+	var foot_hi_deg := hi_deg + maxf(bevel.y, 0.0) / m_per_deg
+	var foot_lo_deg := lo_deg - maxf(bevel.x, 0.0) / m_per_deg
 
 	# Stations: top hi/lo and bottom hi/lo, plus the along distance and the
 	# radial direction of each.
@@ -148,6 +177,9 @@ static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: V
 	var st_h_h := PackedFloat64Array()
 	var st_h_l := PackedFloat64Array()
 	var along_m := 0.0
+	# The start of the last segment laid, for the mitre of the next one's first station.
+	var prev_p := Vector2.ZERO
+	var has_prev := false
 	for seg_i in cl.size() - 1:
 		var p0 := cl[seg_i]
 		var p1 := cl[seg_i + 1]
@@ -168,22 +200,47 @@ static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: V
 			if sub_j == n_sub and seg_i < cl.size() - 2:
 				continue
 			var frac := float(sub_j) / float(n_sub)
-			var pt := p0 + seg_dir * frac
-			var pt_h := pt + perp * hi_deg
-			var pt_l := pt + perp * lo_deg
+			# The end point itself, not p0 + (p1 - p0) · 1: the next tile starts its piece on it.
+			var pt := p1 if sub_j == n_sub else p0 + seg_dir * frac
+			var st_a := a0 + (a1 - a0) * frac
+			var sp := perp
+			if sub_j == 0 and has_prev:
+				sp = RoadTerrain.mitre_perp_deg(prev_p, p0, p1)
+			if have_whole and (st_th.is_empty() or sub_j == n_sub):
+				var wp := RoadTerrain.perp_on_line(whole_cl, whole_cum, st_a)
+				if wp != Vector2.ZERO:
+					sp = wp
+			var pt_h := pt + sp * hi_deg
+			var pt_l := pt + sp * lo_deg
 			var dh := RoadBridge.lonlat_to_dir(pt_h.x, pt_h.y)
 			var dl := RoadBridge.lonlat_to_dir(pt_l.x, pt_l.y)
 			var hh: float = float(height_at.call(dh))
 			var hl: float = float(height_at.call(dl))
 			st_th.append(PlanetChunk.snap_to_f32(dh * (radius + hh + top_off) - origin))
 			st_tl.append(PlanetChunk.snap_to_f32(dl * (radius + hl + top_off) - origin))
-			st_bh.append(PlanetChunk.snap_to_f32(dh * (radius + hh + bot_off) - origin))
-			st_bl.append(PlanetChunk.snap_to_f32(dl * (radius + hl + bot_off) - origin))
-			st_along.append(a0 + (a1 - a0) * frac)
+			# A bevelled foot reads the ground where it lands: under the edge it
+			# would leave the step a slope beside the road adds to the slab's.
+			var fh := dh
+			var hfh := hh
+			if foot_hi_deg != hi_deg:
+				var pf := pt + sp * foot_hi_deg
+				fh = RoadBridge.lonlat_to_dir(pf.x, pf.y)
+				hfh = float(height_at.call(fh))
+			var fl := dl
+			var hfl := hl
+			if foot_lo_deg != lo_deg:
+				var pf := pt + sp * foot_lo_deg
+				fl = RoadBridge.lonlat_to_dir(pf.x, pf.y)
+				hfl = float(height_at.call(fl))
+			st_bh.append(PlanetChunk.snap_to_f32(fh * (radius + hfh + bot_off) - origin))
+			st_bl.append(PlanetChunk.snap_to_f32(fl * (radius + hfl + bot_off) - origin))
+			st_along.append(st_a)
 			st_dir_h.append(dh)
 			st_dir_l.append(dl)
 			st_h_h.append(hh)
 			st_h_l.append(hl)
+		prev_p = p0
+		has_prev = true
 		along_m += seg_len_deg * m_per_deg
 	var n := st_th.size()
 	if n < 2:
@@ -207,20 +264,22 @@ static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: V
 		var drop_l: float = st_tl[k].distance_to(st_bl[k])
 		var col_h: Color = tint.call(dh, st_h_h[k]) if tinted else Color.WHITE
 		var col_l: Color = tint.call(dl, st_h_l[k]) if tinted else Color.WHITE
+		var n_h := flank_normal(st_bh[k] - st_th[k], side, dh)
+		var n_l := flank_normal(st_bl[k] - st_tl[k], -side, dl)
 		# Top hi / lo.
 		verts.append(st_th[k]); norms.append(dh)
 		uvs.append(surface_uv(uv_mode, along, strip.y, strip, tile_m)); colors.append(col_h)
 		verts.append(st_tl[k]); norms.append(dl)
 		uvs.append(surface_uv(uv_mode, along, strip.x, strip, tile_m)); colors.append(col_l)
 		# Hi flank top / bottom.
-		verts.append(st_th[k]); norms.append(side)
+		verts.append(st_th[k]); norms.append(n_h)
 		uvs.append(flank_uv(uv_mode, along, 0.0, tile_m)); colors.append(col_h)
-		verts.append(st_bh[k]); norms.append(side)
+		verts.append(st_bh[k]); norms.append(n_h)
 		uvs.append(flank_uv(uv_mode, along, drop_h, tile_m)); colors.append(col_h)
 		# Lo flank top / bottom.
-		verts.append(st_tl[k]); norms.append(-side)
+		verts.append(st_tl[k]); norms.append(n_l)
 		uvs.append(flank_uv(uv_mode, along, 0.0, tile_m)); colors.append(col_l)
-		verts.append(st_bl[k]); norms.append(-side)
+		verts.append(st_bl[k]); norms.append(n_l)
 		uvs.append(flank_uv(uv_mode, along, drop_l, tile_m)); colors.append(col_l)
 	for k in n - 1:
 		var a := k * 6
@@ -229,6 +288,15 @@ static func emit_strip(cl: PackedVector2Array, cum: PackedFloat64Array, strip: V
 		quad_indices(side_indices, a + 3, b + 3, a + 2, b + 2)  # hi flank (bottom → top)
 		quad_indices(side_indices, a + 4, b + 4, a + 5, b + 5)  # lo flank (top → bottom)
 	return out
+
+
+## The normal of a flank going [param down] from its top edge to its foot,
+## [param out] the unit direction away from the road, [param up] the radial one:
+## [param out] for a vertical flank, tilting toward [param up] as the bevel
+## flattens it.
+static func flank_normal(down: Vector3, out: Vector3, up: Vector3) -> Vector3:
+	var n := out * maxf(-down.dot(up), 0.0) + up * maxf(down.dot(out), 0.0)
+	return n.normalized() if n.length_squared() > 1e-12 else out
 
 
 ## Two collision triangles for the quad (a0, a1) × (b0, b1), wound so the

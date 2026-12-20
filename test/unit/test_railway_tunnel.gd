@@ -373,3 +373,53 @@ func test_no_railway_no_patch() -> void:
 	pd.radius = RADIUS
 	assert_true(GradeRefine.build(pd, 8192, 0, GradeRefine.Grid.new(4, [], PackedFloat64Array(), PackedByteArray()),
 			{}, Callable(), true).is_empty())
+
+
+func test_two_tiles_tube_pieces_meet_on_one_ring() -> void:
+	# A railway bending 4 deg at 600 m, inside the tunnel (500 m on). The tile seam is at 900 m; the
+	# first tile's piece lost its points from 400 to 900 m to its own decimation: its last segment turns
+	# a little less than the next tile's first.
+	var clat := cos(deg_to_rad(LAT))
+	var turn := deg_to_rad(4.0)
+	var cl := PackedVector2Array()
+	var cum := PackedFloat64Array()
+	for i in 101:
+		var d := float(i) * 20.0
+		var p := Vector2(d, 0.0) if d <= 600.0 else Vector2(600.0, 0.0) + Vector2(cos(turn), sin(turn)) * (d - 600.0)
+		cl.append(Vector2(LON0 + p.x / (MPD * clat), LAT + p.y / MPD))
+		cum.append(d)
+	var road := {"feature_id": 3, "centerline": cl, "_cum_lengths": cum, "road_type": "railway", "tracks": 2}
+	var prof := GradeProfile.compute(road, _sampler(_mountain), false)
+	var seam := 45  # 900 m
+	var a_cl := cl.slice(0, 21)
+	a_cl.append(cl[seam])
+	var a_cum := cum.slice(0, 21)
+	a_cum.append(cum[seam])
+	var b_cl := cl.slice(seam)
+	var b_cum := cum.slice(seam)
+	var whole := [cl, cum]
+	var z_at := func(along: float) -> float: return GradeProfile.z_track_at(prof, along)
+	var ring := GradeGeom.frame_at(cl, cum, cum[seam], z_at, RADIUS)
+	var ring_pos: Vector3 = (ring["pos"] as Vector3) - _origin
+	var ring_t: Vector3 = ring["t"]
+	var loose_a: PackedVector3Array = GradeTunnel.build_piece(a_cl, a_cum, prof, RADIUS, _origin, false, true)["faces"]
+	var joined_a: PackedVector3Array = GradeTunnel.build_piece(a_cl, a_cum, prof, RADIUS, _origin, false, true,
+			whole)["faces"]
+	var joined_b: PackedVector3Array = GradeTunnel.build_piece(b_cl, b_cum, prof, RADIUS, _origin, false, true,
+			whole)["faces"]
+	# B's ring at the seam: its vertices in the plane square to the whole line there.
+	var ring_b: Array[Vector3] = []
+	for v in joined_b:
+		if absf((v - ring_pos).dot(ring_t)) < 0.001 and not ring_b.any(func(w: Vector3) -> bool:
+				return w.distance_to(v) < 0.001):
+			ring_b.append(v)
+	assert_gt(ring_b.size(), 8, "the seam ring: inner, outer and floor sections")
+	var in_joined := 0
+	var in_loose := 0
+	for v in ring_b:
+		if Array(joined_a).any(func(w: Vector3) -> bool: return w.distance_to(v) < 0.001):
+			in_joined += 1
+		if Array(loose_a).any(func(w: Vector3) -> bool: return w.distance_to(v) < 0.001):
+			in_loose += 1
+	assert_eq(in_joined, ring_b.size(), "every point of the ring shared at the seam")
+	assert_lt(in_loose, ring_b.size(), "each piece on its own: the rings part")

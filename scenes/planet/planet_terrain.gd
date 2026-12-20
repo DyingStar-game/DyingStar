@@ -1067,6 +1067,13 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# the crack ends showed the sky through.
 		# v71 → v72: a graded road's colour takes the ground's height at the chunk's own level (GradeBed.build_piece),
 		# no longer at the finest one; and the far shells carry no road surfaces (PlanetChunk, _road_overlay_wanted).
+		# v72 → v73: a road slab's flanks are bevelled out to the ground (RoadTerrain.EDGE_BEVEL_M, RoadRibbon), mesh
+		# and collision: a truck climbing back onto the road hit the vertical 8 cm flank as a wall.
+		# v73 → v74: a road / bed piece's ends are cut on the WHOLE road's perpendicular (RoadTerrain.perp_on_line)
+		# and its inner vertices mitred: the pack decimates each tile apart, and the two pieces of a tile seam
+		# turned a few degrees apart opened a wedge across the road (tarsis_3, 39.5643 W 24.8320 N).
+		# v74 → v75: a tunnel ring on a piece's end runs along the whole line too (GradeTunnel.build_piece,
+		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1075,7 +1082,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v72%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v75%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
