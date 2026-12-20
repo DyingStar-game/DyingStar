@@ -13,8 +13,11 @@ const LEVELS := [[16384.0, 256.0], [8192.0, 128.0], [4096.0, 64.0], [2048.0, 32.
 const SPLIT := 2.2
 ## Extra depth (in grid pitches) a massif's mesh sinks to where it has not risen from the plain.
 const MASSIF_SINK_PER_PITCH := 2.0
-## A massif's tiles split this much further out than a chain's or a volcano's.
-const MASSIF_SPLIT := 1.6
+## A massif's tiles split this much further out than a chain's or a volcano's. 1.6 until 2026-12-20: measured
+## against 1.2 in one session from three viewpoints, it cost 0.6 ms of GPU flying over a massif and a third more
+## tiles to build on arriving (658 against 445 at the village, ~243 ms of worker each), for crests a little more
+## jagged at 8 km; seen from the village, 25 km away, no difference in GPU time.
+const MASSIF_SPLIT := 1.2
 ## A shore cliff's wall, drawn by its own mesh.
 const SHORE_WALL := preload("res://scenes/planet/volcano/shore_wall_field.gd")
 ## Tiles are drawn up to this distance (m).
