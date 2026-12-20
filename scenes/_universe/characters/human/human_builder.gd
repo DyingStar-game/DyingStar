@@ -55,6 +55,10 @@ class Baked:
 	var rests: Array[Transform3D] = []
 	## Height of the hips joint at rest (m): the skeleton's motion_scale.
 	var hips_height: float = 1.0
+	## Where this body's eyes are -- the midpoint of its two pupils -- in its Head bone's rest frame (m): the
+	## first-person camera's eye (CharacterAnimator.eye_point). A face's sliders move the eyes in the head, and
+	## the head sits on a neck whose length the body sets: taken from the bake, not from one character.
+	var eye_in_head := Vector3.ZERO
 	## Scale the morphed body was given to stand at its order's height_m (Order.stature).
 	var stature: float = 1.0
 	## Time the bake took on its worker (ms).
@@ -107,6 +111,8 @@ const HAIR_COLLIDERS: Array = [["Neck", "Neck", "Head"], ["UpperChest", "LeftUpp
 		["LeftUpperArm", "LeftUpperArm", "LeftLowerArm"], ["RightUpperArm", "RightUpperArm", "RightLowerArm"]]
 ## Material zones of the body mesh; every other zone (face, eyes, mouth...) is the head's.
 const BODY_ZONES: Array[String] = ["Torso", "Arms", "Legs"]
+## The bank zone whose centre is the eye the first-person camera looks from (Baked.eye_in_head): both pupils.
+const EYE_ZONE: String = "Pupil"
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
 ## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
@@ -154,6 +160,8 @@ static var _body_bones := PackedInt32Array()  # 4 per render vertex
 static var _body_weights := PackedFloat32Array()
 static var _asset_topology: Dictionary = {}  # HumanAssetData instance id -> [index cw, bones int32]
 static var _hips: int = -1
+static var _head: int = -1
+static var _pupil_points := PackedInt32Array()  # the morphed points of EYE_ZONE, each once (eye_in_head)
 static var _crown_vertex := PackedInt32Array()  # compact vertices of the top of the head (CROWN_BAND_M)
 static var _trunk := PackedByteArray()  # per bank bone: 1 for a TRUNK_BONES bone (never turned)
 static var _is_head := PackedByteArray()  # per zone: 1 when it is the head's
@@ -224,6 +232,13 @@ static func _prepare_now(native: Object) -> void:
 	for asset: HumanAssetData in bank.assets:
 		_asset_topology[asset.get_instance_id()] = _topology_of(asset)
 	_hips = bank.bone_names.find("Hips")
+	_head = bank.bone_names.find("Head")
+	var eye_zone: int = bank.zone_names.find(EYE_ZONE)
+	if eye_zone != -1:
+		var seen: Dictionary = {}
+		for i in range(bank.zone_vertex_ptr[eye_zone], bank.zone_vertex_ptr[eye_zone + 1]):
+			seen[bank.body_vertex[i]] = true  # a point cut by a UV seam is drawn twice, counted once
+		_pupil_points = PackedInt32Array(seen.keys())
 	_trunk.resize(bank.bone_names.size())
 	for b in bank.bone_names.size():
 		_trunk[b] = 1 if TRUNK_BONES.has(StringName(bank.bone_names[b])) else 0
@@ -614,6 +629,14 @@ static func _pose_skeleton(baked: Baked, bank: HumanBank, points: PackedVector3A
 		baked.rests.append(rest)
 		baked.skin.add_named_bind(bank.bone_names[b], rest.affine_inverse() * carry)
 	baked.hips_height = baked.rests[_hips].origin.y if _hips != -1 else 1.0
+	if _head != -1 and not _pupil_points.is_empty():
+		var centre := Vector3.ZERO
+		for v in _pupil_points:
+			centre += points[v]
+		centre /= float(_pupil_points.size())
+		# Carried by the head as its skin is (the bind above): into the skeleton's rest, then the head's frame.
+		var eye: Vector3 = baked.rests[_head].origin + turns[_head] * (centre - joints[_head])
+		baked.eye_in_head = baked.rests[_head].affine_inverse() * eye
 	return joints
 
 

@@ -58,8 +58,6 @@ sfx_clothes_short = Array[AudioStream]([ExtResource("sfx_clothes_short_1"), ExtR
 sfx_screen_tap = Array[AudioStream]([ExtResource("sfx_screen_tap_1"), ExtResource("sfx_screen_tap_2"), ExtResource("sfx_screen_tap_3")])
 sfx_screen_blip = ExtResource("sfx_screen_blip")
 sfx_clothes_long = Array[AudioStream]([ExtResource("sfx_clothes_long_1"), ExtResource("sfx_clothes_long_2"), ExtResource("sfx_clothes_long_3"), ExtResource("sfx_clothes_long_4")])
-seat_eye_height = 0.02
-passenger_eye_offset = 0.05
 metadata/client_uuid = ""
 
 [node name="Puppet" parent="." unique_id=771997724 instance=ExtResource("9_genst")]

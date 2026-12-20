@@ -288,11 +288,6 @@ func _apply(baked: HumanBuilder.Baked) -> void:
 ## Move the skeleton's rests to the baked joints, keeping each bone's rest rotation.
 func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 	var bank: HumanBank = HumanMorph.shared().bank
-	var head: int = _skeleton.find_bone("Head")
-	if not _skeleton.has_meta(&"human_refit") and head != -1:
-		# Where the imported character's head rested: the first-person eye was placed for it
-		# (CharacterAnimator._sync_eye_height).
-		_skeleton.set_meta(&"template_head_rest", _skeleton.get_bone_global_rest(head).origin)
 	var globals: Array[Transform3D] = []
 	globals.resize(_skeleton.get_bone_count())
 	for i in _skeleton.get_bone_count():
@@ -310,6 +305,7 @@ func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 		_skeleton.set_bone_pose_position(i, local.origin)  # only the hips' position is animated
 	_skeleton.motion_scale = baked.hips_height
 	_skeleton.set_meta(&"human_refit", true)
+	_skeleton.set_meta(&"eye_in_head", baked.eye_in_head)  # the first-person eye (CharacterAnimator.eye_point)
 
 
 ## Replace the skinned meshes on the skeleton (the imported ones, or a previous bake) by the baked body.
