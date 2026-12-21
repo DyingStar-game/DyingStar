@@ -183,6 +183,8 @@ const float WRAP = 8192.0;
 const float NOVA_HEX_SHARPNESS = 7.0;
 // Hex tiling: how much a read's height adds to its weight along a seam.
 const float NOVA_HEX_HEIGHT = 1.0;
+// Hex tiling: a corner weighing less than this in a read's blend is not read (nova_hex_weights).
+const float NOVA_HEX_SKIP_W = 0.004;
 
 varying vec3 world_pos;
 varying vec3 world_normal;
@@ -676,13 +678,9 @@ vec2 nova_hex_offset(vec2 c, float period) {
 	return fract((p3.xx + p3.yz) * p3.zy);
 }
 
-// One projection of a ground's three images (layers: albedo, normal, orh; -1 = none) with hex tiling: the
-// plane is paved with triangles, each corner shifts the texture by its own random offset, and the three
-// reads are blended by their distance to the corners and by the texture's height, so one of them wins
-// almost everywhere and the seams follow the grain. gx, gy: screen derivatives of uv (the offsets would
-// break the automatic ones along the triangles' edges).
-void nova_hex_plane(vec2 uv, vec2 gx, vec2 gy, float period, vec3 layers,
-		out vec3 alb, out vec2 nrm, out vec3 orh) {
+// The triangle of the hex-tiling lattice uv lies in: the texture coordinates of its three corners' reads (each
+// corner shifts the texture by its own random offset) and their sharpened weights.
+void nova_hex_corners(vec2 uv, float period, out vec2 u0, out vec2 u1, out vec2 u2, out vec3 g) {
 	vec2 sk = vec2(uv.x - 0.5 * uv.y, uv.y) * 2.0;
 	vec2 base = floor(sk);
 	vec2 f = sk - base;
@@ -694,34 +692,88 @@ void nova_hex_plane(vec2 uv, vec2 gx, vec2 gy, float period, vec3 layers,
 		c0 = base + vec2(1.0, 1.0);
 		w = vec3(f.x + f.y - 1.0, 1.0 - f.y, 1.0 - f.x);
 	}
-	vec2 u0 = uv + nova_hex_offset(c0, period);
-	vec2 u1 = uv + nova_hex_offset(c1, period);
-	vec2 u2 = uv + nova_hex_offset(c2, period);
+	u0 = uv + nova_hex_offset(c0, period);
+	u1 = uv + nova_hex_offset(c1, period);
+	u2 = uv + nova_hex_offset(c2, period);
+	g = pow(w, vec3(NOVA_HEX_SHARPNESS));
+}
+
+// One projection of a ground's images with hex tiling, first half: the plane is paved with triangles, each
+// corner shifts the texture by its own random offset, and the three reads are blended by their distance to the
+// corners and by the texture's height, so one of them wins almost everywhere and the seams follow the grain.
+// Returns the three reads' weights (0: not read) and gives the blended ORH image (orh_layer; -1 = none).
+// gx, gy: screen derivatives of uv (the offsets would break the automatic ones along the triangles' edges).
+// Inside a hex one corner weighs nearly everything: a corner that cannot reach NOVA_HEX_SKIP_W is not read
+// at all, as planet_surface.gdshader does. 9 reads a plane before, 3 inside a hex. The reads that remain
+// keep their anisotropy: seen at 1.7 m, isotropic normal and ORH reads cost 5 to 15 % of the ground's local
+// contrast for 0.1 to 0.3 ms.
+vec3 nova_hex_weights(vec2 uv, vec2 gx, vec2 gy, float period, float orh_layer, out vec3 orh) {
+	vec2 u0;
+	vec2 u1;
+	vec2 u2;
+	vec3 g;
+	nova_hex_corners(uv, period, u0, u1, u2, g);
+	// A corner that stays under NOVA_HEX_SKIP_W at the top of its height while the others sit at the bottom of
+	// theirs: not even its height is read. The corner nearest the pixel always passes (g >= the sum / 3).
+	bvec3 near = greaterThanEqual(g * (1.0 + NOVA_HEX_HEIGHT), NOVA_HEX_SKIP_W * (g.x + g.y + g.z + g * NOVA_HEX_HEIGHT));
 	vec3 o0 = vec3(1.0, 1.0, 0.5);
 	vec3 o1 = o0;
 	vec3 o2 = o0;
-	if (layers.z >= 0.0) {
-		o0 = textureGrad(nova_orh, vec3(u0, layers.z), gx, gy).rgb;
-		o1 = textureGrad(nova_orh, vec3(u1, layers.z), gx, gy).rgb;
-		o2 = textureGrad(nova_orh, vec3(u2, layers.z), gx, gy).rgb;
+	if (orh_layer >= 0.0) {
+		if (near.x) {
+			o0 = textureGrad(nova_orh, vec3(u0, orh_layer), gx, gy).rgb;
+		}
+		if (near.y) {
+			o1 = textureGrad(nova_orh, vec3(u1, orh_layer), gx, gy).rgb;
+		}
+		if (near.z) {
+			o2 = textureGrad(nova_orh, vec3(u2, orh_layer), gx, gy).rgb;
+		}
 	}
 	// The height only settles the seam between two reads: weighted more, the highest of the three would
 	// win everywhere and the texture's hollows (its dark cracks) would vanish.
-	vec3 ws = pow(w, vec3(NOVA_HEX_SHARPNESS)) * (vec3(o0.b, o1.b, o2.b) * NOVA_HEX_HEIGHT + 1.0);
+	vec3 ws = g * (vec3(o0.b, o1.b, o2.b) * NOVA_HEX_HEIGHT + 1.0) * vec3(near);
+	ws /= ws.x + ws.y + ws.z;
+	ws *= vec3(greaterThan(ws, vec3(NOVA_HEX_SKIP_W)));
 	ws /= ws.x + ws.y + ws.z;
 	orh = o0 * ws.x + o1 * ws.y + o2 * ws.z;
-	alb = textureGrad(nova_albedo, vec3(u0, layers.x), gx, gy).rgb * ws.x
-			+ textureGrad(nova_albedo, vec3(u1, layers.x), gx, gy).rgb * ws.y
-			+ textureGrad(nova_albedo, vec3(u2, layers.x), gx, gy).rgb * ws.z;
+	return ws;
+}
+
+// Second half: the albedo and the normal (layers; normal -1 = none) of the reads nova_hex_weights kept (ws).
+void nova_hex_surface(vec2 uv, vec2 gx, vec2 gy, float period, vec2 layers, vec3 ws, out vec3 alb, out vec2 nrm) {
+	vec2 u0;
+	vec2 u1;
+	vec2 u2;
+	vec3 g;
+	nova_hex_corners(uv, period, u0, u1, u2, g);
+	alb = vec3(0.0);
+	if (ws.x > 0.0) {
+		alb += textureGrad(nova_albedo, vec3(u0, layers.x), gx, gy).rgb * ws.x;
+	}
+	if (ws.y > 0.0) {
+		alb += textureGrad(nova_albedo, vec3(u1, layers.x), gx, gy).rgb * ws.y;
+	}
+	if (ws.z > 0.0) {
+		alb += textureGrad(nova_albedo, vec3(u2, layers.x), gx, gy).rgb * ws.z;
+	}
 	nrm = vec2(0.0);
 	if (layers.y >= 0.0) {
-		nrm = ((textureGrad(nova_normal, vec3(u0, layers.y), gx, gy).rg * ws.x
-				+ textureGrad(nova_normal, vec3(u1, layers.y), gx, gy).rg * ws.y
-				+ textureGrad(nova_normal, vec3(u2, layers.y), gx, gy).rg * ws.z) * 2.0 - 1.0) * NOVA_FLIP_V;
+		vec2 n = vec2(0.0);
+		if (ws.x > 0.0) {
+			n += textureGrad(nova_normal, vec3(u0, layers.y), gx, gy).rg * ws.x;
+		}
+		if (ws.y > 0.0) {
+			n += textureGrad(nova_normal, vec3(u1, layers.y), gx, gy).rg * ws.y;
+		}
+		if (ws.z > 0.0) {
+			n += textureGrad(nova_normal, vec3(u2, layers.y), gx, gy).rg * ws.z;
+		}
+		nrm = (n * 2.0 - 1.0) * NOVA_FLIP_V;
 	}
 }
 
-// The texture offset of the hex-tiling corner that weighs most at uv (see nova_hex_plane).
+// The texture offset of the hex-tiling corner that weighs most at uv (see nova_hex_corners).
 vec2 nova_hex_top_offset(vec2 uv, float period) {
 	vec2 sk = vec2(uv.x - 0.5 * uv.y, uv.y) * 2.0;
 	vec2 base = floor(sk);
@@ -864,41 +916,99 @@ float nova_glint(vec3 p, vec3 w, vec3 n, vec3 h, float foot, float density) {
 	return smoothstep(cos(NOVA_GLINT_LOBE), cos(NOVA_GLINT_LOBE * 0.4), dot(facet, h));
 }
 
-// A ground material's three images at p (derivatives dx, dy), tiling s, with hex tiling on the projections
-// that count (w: the triplanar weights): its colour, its occlusion / roughness / height and its normal
-// around n (strength k).
-void nova_hex_tri(mat3 pm, vec3 dx, vec3 dy, float s, vec3 w, vec3 layers, float k, vec3 n,
-		out vec3 alb, out vec3 orh, out vec3 nrm) {
+// A ground material's images at p (derivatives dx, dy), tiling s, with hex tiling on the projections that count
+// (w: the triplanar weights), first half: its occlusion / roughness / height (orh_layer; -1 = none), and each
+// projection's read weights (hw's columns: the X, Y and Z planes) for nova_hex_tri_surface. The height is all
+// the overlays' cover needs: a ground one of them hides whole stops here.
+void nova_hex_tri_orh(mat3 pm, vec3 dx, vec3 dy, float s, vec3 w, float orh_layer, out vec3 orh, out mat3 hw) {
+	float period = WRAP * s;
+	orh = vec3(0.0);
+	hw = mat3(vec3(0.0), vec3(0.0), vec3(0.0));
+	vec3 o;
+	float seen = 0.0;
+	if (w.x > 0.01) {
+		hw[0] = nova_hex_weights(pm[0].zy * s, dx.zy * s, dy.zy * s, period, orh_layer, o);
+		orh += o * w.x;
+		seen += w.x;
+	}
+	if (w.y > 0.01) {
+		hw[1] = nova_hex_weights(pm[1].xz * s, dx.xz * s, dy.xz * s, period, orh_layer, o);
+		orh += o * w.y;
+		seen += w.y;
+	}
+	if (w.z > 0.01) {
+		hw[2] = nova_hex_weights(pm[2].xy * s, dx.xy * s, dy.xy * s, period, orh_layer, o);
+		orh += o * w.z;
+		seen += w.z;
+	}
+	orh /= max(seen, 0.001);
+}
+
+// Second half: its colour and its normal around n (strength k); layers: albedo, normal (-1 = none).
+void nova_hex_tri_surface(mat3 pm, vec3 dx, vec3 dy, float s, vec3 w, vec2 layers, float k, vec3 n, mat3 hw,
+		out vec3 alb, out vec3 nrm) {
 	float period = WRAP * s;
 	alb = vec3(0.0);
-	orh = vec3(0.0);
 	vec3 a;
-	vec3 o;
 	vec2 nx2 = vec2(0.0);
 	vec2 ny2 = vec2(0.0);
 	vec2 nz2 = vec2(0.0);
 	float seen = 0.0;
 	if (w.x > 0.01) {
-		nova_hex_plane(pm[0].zy * s, dx.zy * s, dy.zy * s, period, layers, a, nx2, o);
+		nova_hex_surface(pm[0].zy * s, dx.zy * s, dy.zy * s, period, layers, hw[0], a, nx2);
 		alb += a * w.x;
-		orh += o * w.x;
 		seen += w.x;
 	}
 	if (w.y > 0.01) {
-		nova_hex_plane(pm[1].xz * s, dx.xz * s, dy.xz * s, period, layers, a, ny2, o);
+		nova_hex_surface(pm[1].xz * s, dx.xz * s, dy.xz * s, period, layers, hw[1], a, ny2);
 		alb += a * w.y;
-		orh += o * w.y;
 		seen += w.y;
 	}
 	if (w.z > 0.01) {
-		nova_hex_plane(pm[2].xy * s, dx.xy * s, dy.xy * s, period, layers, a, nz2, o);
+		nova_hex_surface(pm[2].xy * s, dx.xy * s, dy.xy * s, period, layers, hw[2], a, nz2);
 		alb += a * w.z;
-		orh += o * w.z;
 		seen += w.z;
 	}
 	alb /= max(seen, 0.001);
-	orh /= max(seen, 0.001);
 	nrm = nova_whiteout(nx2 * k, ny2 * k, nz2 * k, w, n);
+}
+
+// Both halves: a material's colour, occlusion / roughness / height and normal (layers: albedo, normal, orh).
+void nova_hex_tri(mat3 pm, vec3 dx, vec3 dy, float s, vec3 w, vec3 layers, float k, vec3 n,
+		out vec3 alb, out vec3 orh, out vec3 nrm) {
+	mat3 hw;
+	nova_hex_tri_orh(pm, dx, dy, s, w, layers.z, orh, hw);
+	nova_hex_tri_surface(pm, dx, dy, s, w, layers.xy, k, n, hw, alb, nrm);
+}
+
+// How much of ground id its second (x) and third (y) materials cover at p, 0..1, where the first material's
+// height is h: a slow noise of its own says where each lies, and it takes the hollows of the first material
+// first, so the rim of a patch follows the rock's own grain instead of a flat cross-fade. kept: a patch noise
+// already read (-1: not read).
+vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept) {
+	vec2 cover = vec2(0.0);
+	for (int k = 0; k < 2; k++) {
+		vec4 pa = nova_param(id, 3 + k * 2);
+		if (pa.w <= 0.0 || pa.x < 0.0) {
+			continue;
+		}
+		float sp = snap_scale(1.0 / max(nova_param(id, 4 + k * 2).x, 1.0));
+		// A whole number of lattice cells apart, so each material has its own patches and the
+		// noise still wraps.
+		vec3 off = vec3(17.0, 31.0, 5.0) * float(k);
+		float was = k == 0 ? kept.x : kept.y;
+		float where = was >= 0.0 ? was : nova_noise(p * sp + off, WRAP * sp) * 0.65
+				+ nova_noise(p * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
+		// A blend of noises gathers around 0.5: stretched so pa.w is about the share it covers.
+		where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0) + (0.5 - h) * 0.35;
+		float c = smoothstep(1.0 - pa.w - 0.07, 1.0 - pa.w + 0.07, where);
+		if (k == 0) {
+			cover.x = c;
+		} else {
+			cover.y = c;
+		}
+	}
+	return cover;
 }
 
 // Triplanar normal map (whiteout blend around the geometric normal n), model space: the projections
@@ -1272,18 +1382,43 @@ void fragment() {
 			bool hex = p0.x >= 0.0 && nova_param(id, 6).w > 0.5;
 			vec3 hex_orh = vec3(1.0, 1.0, 0.5);
 			vec3 hex_nrm = nrm_m;
+			// A hex-tiled ground with a height image reads that image first (hw, hw_f: its reads' weights). The
+			// overlays' cover needs nothing else: where one of them hides the ground whole, the ground's own colour
+			// and normal are not read. Slabs fade the overlays out: nothing is hidden under them.
+			bool late = hex && p2.w >= 0.0;
+			bool plain = p11.x <= 0.0 && !shore_slab;
+			mat3 hw = mat3(vec3(0.0), vec3(0.0), vec3(0.0));
+			mat3 hw_f = hw;
 			if (hex) {
-				nova_hex_tri(pm, tri_dx, tri_dy, s, tw, vec3(p0.x, p0.y, p2.w), p1.y, nrm_m,
-						tex, hex_orh, hex_nrm);
+				nova_hex_tri_orh(pm, tri_dx, tri_dy, s, tw, p2.w, hex_orh, hw);
 				if (fine > 0.0) {
-					vec3 tex_f;
 					vec3 orh_f;
-					vec3 nrm_f;
-					nova_hex_tri(pm, tri_dx, tri_dy, sd, tw, vec3(p0.x, p0.y, p2.w), p1.y, nrm_m,
-							tex_f, orh_f, nrm_f);
-					tex = mix(tex, tex_f, fine);
+					nova_hex_tri_orh(pm, tri_dx, tri_dy, sd, tw, p2.w, orh_f, hw_f);
 					hex_orh = mix(hex_orh, orh_f, fine);
-					hex_nrm = normalize(mix(hex_nrm, nrm_f, fine));
+				}
+			}
+			// The second and third materials (sand, gravel, dust…), in patches, one over the other (nova_overlay_cover).
+			// Columns 3-4 of the parameters hold the second, 5-6 the third, laid out alike.
+			vec4 over_a[2] = vec4[](nova_param(id, 3), nova_param(id, 5));
+			vec2 cover = vec2(-1.0);
+			if (late) {
+				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]));
+			}
+			// An overlay at full cover that has its own normal (or no relief asked at all) leaves nothing of what
+			// lies under it.
+			bool hid0 = plain && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
+			bool hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+			bool shown = !(hid0 || hid1);
+			if (hex) {
+				if (shown) {
+					nova_hex_tri_surface(pm, tri_dx, tri_dy, s, tw, vec2(p0.x, p0.y), p1.y, nrm_m, hw, tex, hex_nrm);
+					if (fine > 0.0) {
+						vec3 tex_f;
+						vec3 nrm_f;
+						nova_hex_tri_surface(pm, tri_dx, tri_dy, sd, tw, vec2(p0.x, p0.y), p1.y, nrm_m, hw_f, tex_f, nrm_f);
+						tex = mix(tex, tex_f, fine);
+						hex_nrm = normalize(mix(hex_nrm, nrm_f, fine));
+					}
 				}
 			} else if (p0.x >= 0.0) {
 				tex = nova_tri_albedo(p0.x, pm, s, tw, tri_dx, tri_dy);
@@ -1309,7 +1444,7 @@ void fragment() {
 				}
 			}
 			float contrast = nova_param(id, 7).y;
-			if (p0.x >= 0.0) {
+			if (p0.x >= 0.0 && shown) {
 				tex = nova_contrast(tex, p0.x, contrast);
 			}
 			cols[i] = p0.x >= 0.0 ? mix(vec3(1.0), tex * p1.x, p0.w) : vec3(mod_detail);
@@ -1329,30 +1464,20 @@ void fragment() {
 			} else if (p12.y != 0.0) {
 				rough_i = clamp(p1.z + p12.y, 0.04, 1.0);
 			}
-			// The second and third materials (sand, gravel, dust…), in patches, one over the other: a slow
-			// noise of its own says where each lies, and it takes the hollows of the first material first
-			// — its dark texels — so the rim of a patch follows the rock's own grain instead of a flat
-			// cross-fade. Columns 3-4 of the parameters hold the second, 5-6 the third, laid out alike.
-			float over[2] = float[](0.0, 0.0);
-			vec4 over_a[2];
+			if (!late) {
+				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]));
+				hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+			}
+			float over[2] = float[](cover.x, cover.y);
+			// The second material whole under the third, which sets the roughness too: not read either.
+			if (hid1 && (nova_param(id, 6).z >= 0.0 || nova_param(id, 10).a != 0.0)) {
+				over[0] = 0.0;
+			}
 			vec3 over_n[2];
 			for (int k = 0; k < 2; k++) {
-				vec4 pa = nova_param(id, 3 + k * 2);
-				over_a[k] = pa;
-				if (pa.w <= 0.0 || pa.x < 0.0) {
-					continue;
-				}
-				vec4 pb = nova_param(id, 4 + k * 2);
-				float sp = snap_scale(1.0 / max(pb.x, 1.0));
-				// A whole number of lattice cells apart, so each material has its own patches and the
-				// noise still wraps.
-				vec3 off = vec3(17.0, 31.0, 5.0) * float(k);
-				float where = where_kept[k] >= 0.0 ? where_kept[k] : nova_noise(pp * sp + off, WRAP * sp) * 0.65
-						+ nova_noise(pp * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
-				// A blend of noises gathers around 0.5: stretched so pa.w is about the share it covers.
-				where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0) + (0.5 - orh.b) * 0.35;
-				over[k] = smoothstep(1.0 - pa.w - 0.07, 1.0 - pa.w + 0.07, where);
 				if (over[k] > 0.0) {
+					vec4 pa = over_a[k];
+					vec4 pb = nova_param(id, 4 + k * 2);
 					float sb = snap_scale(1.0 / max(pa.z, 0.01));
 					vec3 tex_b;
 					vec3 orh_b = vec3(1.0, 1.0, 0.5);
