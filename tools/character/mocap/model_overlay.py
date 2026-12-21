@@ -25,9 +25,11 @@ from mocap_common import load_calibration, load_session, turn
 TILE_H = 720
 
 
-def render(godot, project, take_dir, take, calibration, camera, out, extra):
+def render(godot, project, take_dir, take, calibration, camera, out, extra, fps):
+    """One render frame per frame of the take: Godot's Movie Maker writes 60 a second unless told the take's rate."""
     keypoints = os.path.join(take_dir, f"{take}_kp3d.npz")
-    subprocess.run([godot, "--path", project, "--write-movie", out, "res://test/animation/flowhmr_preview.tscn",
+    subprocess.run([godot, "--path", project, "--write-movie", out, "--fixed-fps", str(int(round(fps))),
+                    "res://test/animation/flowhmr_preview.tscn",
                     "--", f"--keypoints={keypoints}", f"--view-calibration={calibration}",
                     f"--view-camera={camera}", "--quit-at-end"] + extra, check=True, capture_output=True,
                    timeout=1800)
@@ -69,7 +71,7 @@ def main():
                 raise SystemExit(f"{path} is missing: pass --godot to render it")
             print(f"rendering {name} with Godot...", flush=True)
             render(args.godot, args.project, take_dir, session["take"], calibration_path, name, path,
-                   args.preview_args.split())
+                   args.preview_args.split(), fps)
         renders.append(cv2.VideoCapture(path))
         videos.append(cv2.VideoCapture(camera["video"]))
         cam = by_name[name]
