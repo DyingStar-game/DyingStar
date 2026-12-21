@@ -177,7 +177,8 @@ func _ensure_zone(planet: Planet, zone_key: String, zone_uuid: String) -> String
 	# overhang the sphere — MiningZone culls the individual rocks that land inside it, so a deposit
 	# can sit right up against a village instead of being pushed a whole half-field away.
 	var poi_hit: Dictionary = PlanetTerrain.first_blocking_poi(
-		world_pos, planet.planet_terrain.poi_spheres(), data.mining_zone_poi_margin)
+		world_pos, planet.planet_terrain.poi_spheres(world_pos, data.mining_zone_poi_margin),
+		data.mining_zone_poi_margin)
 	if not poi_hit.is_empty():
 		print("[MiningZone] %s skipped: inside POI '%s' (d=%.0fm radius=%.0fm margin=%.0fm)" % [
 			zone_key, poi_hit["name"], poi_hit["distance"], poi_hit["radius"],

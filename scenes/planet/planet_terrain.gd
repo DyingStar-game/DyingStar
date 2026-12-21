@@ -272,6 +272,9 @@ var _active_chunks: Dictionary = {}
 var _bridge_nodes: Dictionary = {}        # span_key → Node3D
 var _bridge_owners: Dictionary = {}       # span_key → { chunk_key: true }
 var _bridge_orphan_since: Dictionary = {} # span_key → msec it lost its last owner
+## Client: the bridge decks and village fences far from the camera are out of the physics space, back in
+## as it comes near (ClientColliderRange). Nothing on a client queries them from afar.
+var _far_colliders := ClientColliderRange.new()
 
 ## Prochain rattrapage des travées affamées, en ms depuis le boot. Voir
 ## [method _poll_starved_bridge_plans].
@@ -689,6 +692,9 @@ const VOLCANO_LOOK_S := 0.25
 static var _dbg_flags_read := false
 static var _dbg_no_volcano_fx := false
 static var _dbg_no_road_surfaces := false
+## client.ini `debug_no_far_colliders`: far bridge decks and fences stay in the physics space, as before
+## ClientColliderRange — to tell whether a stall comes from it.
+static var _dbg_no_far_colliders := false
 
 
 static func _read_dbg_flags() -> void:
@@ -697,6 +703,9 @@ static func _read_dbg_flags() -> void:
 	_dbg_flags_read = true
 	_dbg_no_volcano_fx = ClientConfig.get_bool("debug_no_volcano_fx", false)
 	_dbg_no_road_surfaces = ClientConfig.get_bool("debug_no_road_surfaces", false)
+	_dbg_no_far_colliders = ClientConfig.get_bool("debug_no_far_colliders", false)
+	if _dbg_no_far_colliders:
+		print("[PlanetTerrain] !! debug_no_far_colliders=true — far bridge decks and fences stay in the physics space")
 	if _dbg_no_volcano_fx:
 		print("[PlanetTerrain] !! debug_no_volcano_fx=true — lava lakes, plumes and lights hidden")
 	if _dbg_no_road_surfaces:
@@ -2718,6 +2727,8 @@ func _physics_process(_delta: float) -> void:
 	_perf_end("terrain_admit", _tk)
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
+	if not is_server:
+		_far_colliders.update(_last_local_cam)
 	_perf_end("bridge_queue", _tk)
 	_tk = _perf_begin()
 	_tb = Time.get_ticks_usec()
@@ -4001,6 +4012,10 @@ func _place_village_fences(bed_uuid: String, job: Dictionary) -> void:
 			not is_server)
 	add_child(node)
 	job["node"] = node
+	if _far_colliders_on():
+		var body := LayoutFences.body_of(node)
+		if body != null:
+			_far_colliders.track(body, LayoutFences.laid_box(job["laid"]), _last_local_cam)
 	print("[VillageFence] %s: %d fence(s) laid on the ground" % [bed_uuid, (job["laid"] as Array).size()])
 
 
@@ -4178,14 +4193,24 @@ func _poi_radius_m() -> float:
 ## position is the ground under the POI's centre, not a village's own stored altitude: a village
 ## stored kilometres off its ground must still keep a deposit away. Read once per POI, as soon as
 ## the relief there is readable (the JSON carries no altitude).
-func poi_spheres() -> Array:
+##
+## [param near] (a world position) and [param reach] (m): only the POIs whose sphere may come within
+## [param reach] of it, the others left out before their ground is read. That read is the full height
+## sampler (massifs, canyons, cracks), ~30 ms a POI the first time: all of a planet's (142 on tarsis_3)
+## stalled the server's physics step 4 s when a mining field was laid. Without [param near], every POI.
+func poi_spheres(near: Variant = null, reach: float = 0.0) -> Array:
 	var planet := get_parent() as Node3D
 	var xf: Transform3D = planet.global_transform if planet != null else global_transform
+	var near_dir := Vector3.ZERO
+	if near is Vector3:
+		near_dir = (xf.affine_inverse() * (near as Vector3)).normalized()
 	var out: Array = []
 	for i in _static_pois.size():
 		var p: Dictionary = _static_pois[i]
 		var sdir: Vector3 = p["dir"]
 		if float(p.get("radius_m", 0.0)) <= 0.0:
+			continue
+		if near is Vector3 and _poi_out_of_reach(near_dir, sdir, float(p["radius_m"]) + reach):
 			continue
 		if not _static_ground.has(i) and planet_data != null and planet_data.height_ready_at(sdir) == 1:
 			_static_ground[i] = surface_point_for_direction(sdir)
@@ -4193,11 +4218,26 @@ func poi_spheres() -> Array:
 		out.append({"name": p.get("name", ""), "position": xf * slocal, "radius": float(p["radius_m"])})
 	for z: Dictionary in _poi_zones.values():
 		var dir: Vector3 = (z["local_pos"] as Vector3).normalized()
+		if near is Vector3 and _poi_out_of_reach(near_dir, dir, float(z["radius"]) + reach):
+			continue
 		if z["ground"] == null and planet_data != null and planet_data.height_ready_at(dir) == 1:
 			z["ground"] = surface_point_for_direction(dir)
 		var local: Vector3 = z["ground"] if z["ground"] != null else z["local_pos"]
 		out.append({"name": z["name"], "position": xf * local, "radius": float(z["radius"])})
 	return out
+
+
+## How far (m) the ground may sink below the reference sphere, for [method _poi_out_of_reach]: two points
+## on the ground are at least their directions' chord times the lower of their radii apart.
+const POI_REACH_DEPTH_M := 50000.0
+
+
+## True when no point of the ground along [param poi_dir] can be within [param dist] metres of the ground
+## along [param from_dir]: the chord between the two directions, at the lowest radius the ground reaches,
+## is already longer (it is a lower bound of their distance, whatever the heights).
+func _poi_out_of_reach(from_dir: Vector3, poi_dir: Vector3, dist: float) -> bool:
+	var r: float = planet_data.radius if planet_data != null else 1.0
+	return from_dir.distance_to(poi_dir) * maxf(r - POI_REACH_DEPTH_M, r * 0.5) > dist
 
 
 ## The first POI in [param spheres] whose influence sphere, grown by [param margin], contains
@@ -8239,7 +8279,27 @@ func _build_bridge(sk: String, s: Dictionary) -> void:
 	if b:
 		_chunks_node.add_child(b)
 		_bridge_nodes[sk] = b
+		_track_far_bridge(b)
 	_perf_end("asm:bridge_spawn", _tk)
+
+
+## Client: whether far decks and fences leave the physics space (ClientColliderRange).
+func _far_colliders_on() -> bool:
+	if is_server or Engine.is_editor_hint():
+		return false
+	_read_dbg_flags()
+	return not _dbg_no_far_colliders
+
+
+## Client: hand deck [param b] to _far_colliders, with its box in the planet's frame (the deck mesh's).
+func _track_far_bridge(b: Node3D) -> void:
+	if not _far_colliders_on() or not b is CollisionObject3D:
+		return
+	var deck := b.get_node_or_null("Deck") as MeshInstance3D
+	if deck == null or deck.mesh == null:
+		return
+	var box: AABB = _chunks_node.transform * (b.transform * (deck.transform * deck.mesh.get_aabb()))
+	_far_colliders.track(b as CollisionObject3D, box, _last_local_cam)
 
 
 func _bridge_far_from_camera(s: Dictionary) -> bool:
@@ -8264,6 +8324,7 @@ func _drain_bridge_spawn_queue() -> void:
 		if b:
 			_chunks_node.add_child(b)
 			_bridge_nodes[sk] = b
+			_track_far_bridge(b)
 		_perf_end("asm:bridge_instantiate", _tk)
 	if _bridge_spawn_queue.is_empty() or _bridge_tasks.size() >= BRIDGE_MAX_TASKS:
 		return
