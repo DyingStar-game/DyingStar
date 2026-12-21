@@ -7,6 +7,7 @@ const SHOWER := "res://scenes/_universe/props/furniture/hygene/shower_cabin.tscn
 const TOILET := "res://scenes/_universe/props/furniture/hygene/restroom_cabin.tscn"
 const PUPPET := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
 const MIRROR := "res://scenes/_universe/props/furniture/hygene/mirror.tscn"
+const INTERIOR := "res://scenes/_universe/structures/buildings/apartment_interior.tscn"
 
 
 func test_cabin_doors_open_to_fifty_degrees() -> void:
@@ -144,3 +145,29 @@ func test_a_mirror_far_from_any_eye_has_no_viewport() -> void:
 	add_child_autofree(mirror)
 	await wait_process_frames(2)
 	assert_eq(mirror.find_children("*", "SubViewport", true, false).size(), 0, "made only to reflect")
+
+
+func test_a_mirror_finds_the_room_it_hangs_in() -> void:
+	var interior: Node3D = (load(INTERIOR) as PackedScene).instantiate()
+	add_child_autofree(interior)
+	var glass := interior.find_child("PlanarMirror", true, false) as PlanarMirror
+	assert_not_null(glass, "the home's mirror")
+	var room: InteriorProbe = PlanarMirror.room_of(glass)
+	assert_not_null(room, "its room is the home's reflection probe")
+	assert_eq(room.size, Vector3(6.1, 2.6, 2.6), "whose box is the container")
+	# 1.5 m before the glass: inside the home. 4 m before it: through the opposite wall, in the neighbour's.
+	var before: Vector3 = glass.global_transform * Vector3(0.0, 0.0, 1.5)
+	var beyond: Vector3 = glass.global_transform * Vector3(0.0, 0.0, 4.0)
+	assert_true(glass._in_its_room(before), "an eye in the home")
+	assert_false(glass._in_its_room(beyond), "an eye behind the wall: in reach of the glass, not in its room")
+	assert_lt(PlanarMirror.reach(glass.global_transform, beyond, glass.max_distance_m), INF,
+			"which the distance alone let reflect")
+
+
+func test_a_mirror_on_its_own_has_no_room() -> void:
+	var mirror: Node = (load(MIRROR) as PackedScene).instantiate()
+	add_child_autofree(mirror)
+	var glass := mirror.find_child("PlanarMirror", true, false) as PlanarMirror
+	assert_null(PlanarMirror.room_of(glass), "no home around it")
+	assert_true(glass._in_its_room(Vector3(50.0, 0.0, 0.0)), "it reflects wherever it is seen from, as before")
+
