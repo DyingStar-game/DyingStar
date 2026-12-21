@@ -71,3 +71,82 @@ func test_the_effects_air_takes_no_lamps() -> void:
 	assert_false(code.contains("dust_lamps("), "nor the lamps on their own")
 	var renderer: String = FileAccess.get_file_as_string("res://scenes/player/atmosphere_renderer.gd")
 	assert_eq(renderer.count("begins_with(\"dust_light\")"), 2, "the table gets no lamps, sent or replayed")
+
+
+## A renderer with a bare aerial pass and one effect [param user] sharing the air, whose shader declares
+## [param names] of the pass's uniforms. Headless there is no uniform list to read: the table is filled by hand.
+func _renderer_with(user: ShaderMaterial, names: Array) -> AtmosphereRenderer:
+	var renderer: AtmosphereRenderer = autofree(AtmosphereRenderer.new())
+	renderer._aerial_material = ShaderMaterial.new()
+	user.shader = Shader.new()
+	var table: Dictionary = {}
+	for n: String in names:
+		table[n] = true
+	AtmosphereRenderer._air_names[user.shader.get_instance_id()] = table
+	AtmosphereRenderer._air_users.append(weakref(user))
+	return renderer
+
+
+func _forget(user: ShaderMaterial, current: AtmosphereRenderer) -> void:
+	AtmosphereRenderer._air_names.erase(user.shader.get_instance_id())
+	AtmosphereRenderer._air_users = AtmosphereRenderer._air_users.filter(
+			func(ref: WeakRef) -> bool: return ref.get_ref() != user)
+	AtmosphereRenderer._current = current
+
+
+func test_what_is_written_on_the_pass_reaches_the_effects_once() -> void:
+	var current: AtmosphereRenderer = AtmosphereRenderer._current
+	var user := ShaderMaterial.new()
+	var renderer := _renderer_with(user, ["dust_offset", "dust_density"])
+	renderer._set_aerial(&"dust_offset", Vector3(1.0, 2.0, 3.0))
+	renderer._set_aerial(&"sun_colour", Vector3.ONE)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("dust_offset"), Vector3(1.0, 2.0, 3.0), "written on the pass: sent")
+	assert_null(user.get_shader_parameter("sun_colour"), "a uniform its shader does not declare: not sent")
+	# The same value written again is not sent again: the effect keeps what it holds.
+	user.set_shader_parameter("dust_offset", Vector3.ZERO)
+	renderer._set_aerial(&"dust_offset", Vector3(1.0, 2.0, 3.0))
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("dust_offset"), Vector3.ZERO, "unchanged on the pass: not sent again")
+	renderer._set_aerial(&"dust_offset", Vector3(4.0, 5.0, 6.0))
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("dust_offset"), Vector3(4.0, 5.0, 6.0), "changed: sent")
+	# Nothing written since: nothing to send, and the pass is not read back.
+	user.set_shader_parameter("dust_offset", Vector3.ZERO)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("dust_offset"), Vector3.ZERO, "nothing written: nothing sent")
+	_forget(user, current)
+
+
+func test_a_list_refilled_in_place_is_sent_again() -> void:
+	var current: AtmosphereRenderer = AtmosphereRenderer._current
+	var user := ShaderMaterial.new()
+	var renderer := _renderer_with(user, ["sea_rows"])
+	var rows: Array = [1.0, 2.0]
+	renderer._set_aerial(&"sea_rows", rows)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("sea_rows"), [1.0, 2.0])
+	rows[1] = 5.0  # its owner refills the same array
+	renderer._set_aerial(&"sea_rows", rows)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("sea_rows"), [1.0, 5.0], "compared by content, against a copy")
+	_forget(user, current)
+
+
+## The buildings' masks and the lamps are the aerial pass's own: an effect has no masks (its dust_mask_count is
+## 0) and marches with no lamps. 16 matrices were sent to every effect at every frame.
+func test_masks_lamps_and_the_effects_own_settings_are_never_shared() -> void:
+	var current: AtmosphereRenderer = AtmosphereRenderer._current
+	var user := ShaderMaterial.new()
+	var unread: Array = AtmosphereRenderer.AIR_UNREAD.keys()
+	var renderer := _renderer_with(user, unread + AtmosphereRenderer.AIR_OWN.keys())
+	renderer._set_aerial(&"dust_mask", [Transform3D.IDENTITY])
+	renderer._set_aerial(&"dust_light_count", 2)
+	renderer._set_aerial(&"dust_light_pos", [Vector4.ONE])
+	renderer._set_aerial(&"dust_steps", 20)
+	renderer._share_air_values()
+	for n: String in ["dust_mask", "dust_light_count", "dust_light_pos", "dust_steps"]:
+		assert_null(user.get_shader_parameter(n), "%s stays the pass's own" % n)
+	assert_eq(renderer._aerial_material.get_shader_parameter("dust_light_count"), 2, "the pass itself has it")
+	_forget(user, current)
+
