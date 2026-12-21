@@ -147,6 +147,13 @@ $PY overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json           # 
 $PY model_overlay.py $WORK/Idle_Loop --calibration $WORK/calibration.json --godot <godot binary>
 ```
 
+To look at the takes and edit them in the editor's Animation panel (move or delete keys, trim a clip), build a
+scene holding the character and every take of a session, then open `test/animation/mocap_edit.tscn`:
+
+```sh
+godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=$WORK
+```
+
 `model_overlay.py` films the animated character from every calibrated camera (Godot, the preview scene's
 `--view-camera`) and lays it over that camera's undistorted video: where the character leaves the person, the
 animation (not the capture) is wrong. `overlay.py` checks the capture itself: the triangulated skeleton over the
