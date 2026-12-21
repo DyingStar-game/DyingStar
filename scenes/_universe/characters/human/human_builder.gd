@@ -2,12 +2,17 @@ class_name HumanBuilder
 extends RefCounted
 
 ## Bakes one body: from an appearance's target weights to two skinned ArrayMeshes -- the body (one surface
-## per material zone, plus the hair and the clothes) and the head (face, eyes, mouth, plus what grows on the
+## per material zone, plus the hair and the clothes) and the head (face, eyes, plus what grows on the
 ## face) -- their Skin, and the skeleton's new rest positions.
 ##
 ## The head is apart so that a face seen close up can come alive: a second bake of the head alone (a
 ## "live" order) gives it the blend shapes of LIFE_SHAPES -- blinks, gaze, mouth, brows -- which FaceLife
 ## drives. The two meet at the neck on vertices no shape moves, with normals taken over the whole body.
+##
+## A head costs by its surfaces, not by its triangles (each is a draw, and one more per shadow cascade:
+## ~15 us per surface, avatar and frame, measured over 30 avatars). So a head only has the surfaces that can
+## be seen: the inside of the mouth is the live head's alone (the others' lips are shut, and closed by
+## _mouth_cap), and a head seen from afar wears the far head (far_head_mesh), without its eyeballs.
 ##
 ## Runs on a worker thread (HumanMeshCache): plain data in, Resources out, no node touched. Everything a
 ## build reads -- the bank, the morph, the per-bank topology below -- is made beforehand (prepare / warm)
@@ -35,11 +40,16 @@ class Baked:
 	var skin: Skin
 	## Per mesh surface: the worn asset it shows (HumanAssetData), or the body zone's name (StringName).
 	var surface_assets: Array = []
-	## The head: face, eyes, mouth, and the assets that grow on the face. In a live bake, with LIFE_SHAPES
-	## as blend shapes and no level of detail.
+	## The head: face, eyes, and the assets that grow on the face. In a live bake, with the inside of the
+	## mouth, LIFE_SHAPES as blend shapes and no level of detail.
 	var head_mesh: ArrayMesh
 	## Per head mesh surface: as surface_assets.
 	var head_surface_assets: Array = []
+	## The head as seen from afar: FAR_HEAD_ZONES and FAR_HEAD_KINDS only (the skin, the brows, the lashes,
+	## the beard), on the same Skin. Null in a live bake and in one without levels of detail (a creator preview).
+	var far_head_mesh: ArrayMesh
+	## Per far head mesh surface: as surface_assets.
+	var far_head_surface_assets: Array = []
 	## Whether this is a live bake: the head alone, with its blend shapes.
 	var live: bool = false
 	## The hair, as hairs (HairStrands): one mesh per style, shared by everyone who wears it, unskinned --
@@ -111,6 +121,17 @@ const HAIR_COLLIDERS: Array = [["Neck", "Neck", "Head"], ["UpperChest", "LeftUpp
 		["LeftUpperArm", "LeftUpperArm", "LeftLowerArm"], ["RightUpperArm", "RightUpperArm", "RightLowerArm"]]
 ## Material zones of the body mesh; every other zone (face, eyes, mouth...) is the head's.
 const BODY_ZONES: Array[String] = ["Torso", "Arms", "Legs"]
+## The zone of the face's skin: its lips open on the mouth's zone.
+const FACE_ZONE: String = "Face"
+## The zone of the inside of the mouth (teeth, tongue, gums: more triangles than the face). Only a live head
+## has it: lips that no shape parts hide it.
+const MOUTH_ZONE: String = "Mouth"
+## Zones of the far head: the skin alone (its eye sockets are closed behind the eyes). On a 1080-line screen
+## no picture taken at 20 and 30 m told a head with its eyeballs, irises and pupils from one without.
+const FAR_HEAD_ZONES: Array[String] = ["Face"]
+## Worn assets the far head keeps. The lashes are what an eye is from afar, a dark stroke: without them a lit
+## face changed on two pixels an eye at 20 m, with them and no eyeball it did not. Brows show likewise.
+const FAR_HEAD_KINDS: Array[String] = ["eyebrows", "eyelashes", "beard"]
 ## The bank zone whose centre is the eye the first-person camera looks from (Baked.eye_in_head): both pupils.
 const EYE_ZONE: String = "Pupil"
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
@@ -172,6 +193,7 @@ static var _head_tangent := PackedFloat32Array()
 static var _head_border := PackedInt32Array()  # head vertices the body shares (the neck): no shape moves them
 static var _head_border_rest := PackedInt32Array()  # the same vertices among ALL the render vertices
 static var _life_targets: Array = []  # per LIFE_SHAPES entry: [bank targets, weights]
+static var _mouth_cap := PackedInt32Array()  # triangles (clockwise, FACE_ZONE's own vertices) across its lips
 
 
 ## Get the shared read-only data ready WITHOUT blocking: the first call starts loading it on a worker,
@@ -289,6 +311,101 @@ static func _split_head(bank: HumanBank) -> void:
 				targets.append(slot)
 				weights.append(shape[1][key])
 		_life_targets.append([targets, weights])
+	_mouth_cap = _cap_mouth(bank)
+
+
+## The triangles that close the face skin between its lips (clockwise, over FACE_ZONE's own vertices), for
+## the heads baked without the inside of the mouth. The skin is open there, on a loop of edges it shares with
+## the mouth's zone, a centimetre behind the lips: between lips that touch one sees nothing, but a quarter of
+## the faces pushed far by their sliders leave a slit a third of a millimetre high, through which a head
+## without its mouth shows what is behind it. The triangles run from one lip to the other on the loop's own
+## vertices -- no new vertex, no crack -- and wear the skin's inner edge. Empty when the bank's skin has no
+## such loop: the mouth is then baked as before.
+static func _cap_mouth(bank: HumanBank) -> PackedInt32Array:
+	var none := PackedInt32Array()
+	var face: int = bank.zone_names.find(FACE_ZONE)
+	var mouth: int = bank.zone_names.find(MOUTH_ZONE)
+	if face == -1 or mouth == -1:
+		return none
+	var in_mouth: Dictionary = {}  # points the mouth's zone draws
+	for r in range(bank.zone_vertex_ptr[mouth], bank.zone_vertex_ptr[mouth + 1]):
+		in_mouth[bank.body_vertex[r]] = true
+	var index: PackedInt32Array = _zone_index[face]
+	var map: PackedInt32Array = _zone_map[face]
+	# Edges of the skin between two of the mouth's points: one drawn once is an open edge, behind the lips.
+	var drawn: Dictionary = {}  # Vector2i(point, point), as drawn -> [times drawn either way, the skin's vertex at the first]
+	for t in range(0, index.size() - 2, 3):
+		for k in 3:
+			var p: int = map[index[t + k]]
+			var q: int = map[index[t + (k + 1) % 3]]
+			if not (in_mouth.has(p) and in_mouth.has(q)):
+				continue
+			var back: Array = drawn.get(Vector2i(q, p), [])
+			if back.is_empty():
+				drawn[Vector2i(p, q)] = [1, index[t + k]]
+			else:
+				back[0] += 1
+	var next: Dictionary = {}  # point -> the next one along the loop, the way the skin draws that edge
+	var vertex: Dictionary = {}  # point -> one of the skin's vertices there
+	for edge: Vector2i in drawn:
+		if drawn[edge][0] != 1:
+			continue
+		if next.has(edge.x):
+			return none  # two loops meeting: not the lips this was written for
+		next[edge.x] = edge.y
+		vertex[edge.x] = drawn[edge][1]
+	if next.size() < 6:
+		return none
+	var loop := PackedInt32Array()
+	var at: int = next.keys()[0]
+	while loop.size() < next.size() and next.has(at):
+		loop.append(at)
+		at = next[at]
+	if loop.size() != next.size() or at != loop[0]:
+		return none  # more than one loop, or an open one
+	# The two lips: the loop cut at the corners of the mouth, each run from the left corner to the right one.
+	var left: int = 0
+	var right: int = 0
+	for at_loop in loop.size():
+		if bank.base[loop[at_loop]].x < bank.base[loop[left]].x:
+			left = at_loop
+		if bank.base[loop[at_loop]].x > bank.base[loop[right]].x:
+			right = at_loop
+	var lips: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]
+	for side in 2:
+		var walk: int = left
+		while walk != right:
+			lips[side].append(loop[walk])
+			walk = posmod(walk + (1 if side == 0 else -1), loop.size())
+		lips[side].append(loop[right])
+	if lips[0].size() < 3 or lips[1].size() < 3:
+		return none
+	# Sewn from one corner to the other, a step on the lip whose next point comes first.
+	var cap := PackedInt32Array()
+	var as_skin: bool = false  # a triangle runs along the loop the way the skin's does: the cap shows its back
+	var u: int = 0
+	var w: int = 0
+	while u < lips[0].size() - 1 or w < lips[1].size() - 1:
+		var on_first: bool = w == lips[1].size() - 1 or (u < lips[0].size() - 1
+				and bank.base[lips[0][u + 1]].x <= bank.base[lips[1][w + 1]].x)
+		var corners: Array[int] = [lips[0][u], lips[0][u + 1] if on_first else lips[1][w + 1], lips[1][w]]
+		if on_first:
+			u += 1
+		else:
+			w += 1
+		if corners[0] == corners[1] or corners[1] == corners[2] or corners[0] == corners[2]:
+			continue  # at a corner of the mouth, where the lips meet
+		for k in 3:
+			cap.append(vertex[corners[k]])
+			as_skin = as_skin or next[corners[k]] == corners[(k + 1) % 3]
+	# One surface with the skin: an edge they share is drawn one way by the skin, the other way by the cap.
+	# Its front is then the side of the air, towards the lips.
+	if as_skin:
+		for t in range(0, cap.size() - 2, 3):
+			var swap: int = cap[t + 1]
+			cap[t + 1] = cap[t + 2]
+			cap[t + 2] = swap
+	return cap
 
 
 ## The build order of an appearance (main thread): its weighted targets and the meshes it wears.
@@ -417,8 +534,11 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 
 	var body_importer := ImporterMesh.new()
 	var head_importer := ImporterMesh.new()
+	# The far head: for every avatar in the world (those baked with levels of detail), not a creator preview.
+	var far_importer: ImporterMesh = ImporterMesh.new() if order.lods and not order.live else null
 	var late_body: Array = []  # [asset, arrays, blend shapes] of the surfaces that bring their own LODs
 	var late_head: Array = []
+	var late_far: Array = []
 	if order.live:
 		for shape: Array in LIFE_SHAPES:
 			head_importer.add_blend_shape(shape[0])
@@ -426,21 +546,34 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 		var head: bool = _is_head[z] != 0
 		if order.live and not head:
 			continue
+		var zone: String = bank.zone_names[z]
+		var shut: bool = not order.live and not _mouth_cap.is_empty()  # lips no shape parts: no inside to show
+		if shut and zone == MOUTH_ZONE:
+			continue
 		var a: int = bank.zone_vertex_ptr[z]
 		var b: int = bank.zone_vertex_ptr[z + 1]
 		var visible: PackedInt32Array = morph.visible_triangles(_zone_index[z], _zone_map[z], hidden)
+		if shut and zone == FACE_ZONE:
+			visible.append_array(morph.visible_triangles(_mouth_cap, _zone_map[z], hidden))
 		if visible.is_empty():
 			continue
 		var shapes: Array = []
 		for full: Array in moved_head:
 			shapes.append(_slice(full, _head_first[z], _head_first[z] + b - a))
-		_add_surface(head_importer if head else body_importer, _slice(body, a, b), bank.body_uv.slice(a, b), visible,
-				_body_bones.slice(a * 4, b * 4), _body_weights.slice(a * 4, b * 4), bank.zone_names[z], PackedColorArray(), shapes)
-		(baked.head_surface_assets if head else baked.surface_assets).append(StringName(bank.zone_names[z]))
+		var surface: Array = _slice(body, a, b)
+		var uv: PackedVector2Array = bank.body_uv.slice(a, b)
+		var bones: PackedInt32Array = _body_bones.slice(a * 4, b * 4)
+		var weights: PackedFloat32Array = _body_weights.slice(a * 4, b * 4)
+		_add_surface(head_importer if head else body_importer, surface, uv, visible, bones, weights, zone, PackedColorArray(), shapes)
+		(baked.head_surface_assets if head else baked.surface_assets).append(StringName(zone))
+		if far_importer != null and FAR_HEAD_ZONES.has(zone):
+			_add_surface(far_importer, surface, uv, visible, bones, weights, zone)
+			baked.far_head_surface_assets.append(StringName(zone))
 	for asset in worn:
 		var on_face: bool = FACE_KINDS.has(String(asset.kind))
 		if order.live and not on_face:
 			continue
+		var from_afar: bool = far_importer != null and FAR_HEAD_KINDS.has(String(asset.kind))
 		if asset.style == &"strands":
 			_place_hair(baked, morph, points, asset)
 			continue
@@ -460,13 +593,20 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 		var shapes: Array = []
 		for moved in moved_points:
 			shapes.append(_asset_surface(morph, moved, asset, topology[0]))
+		var surface_name: String = "%s:%s:%d" % [asset.kind, asset.id, asset.part]
 		if asset.lods.is_empty():
 			_add_surface(head_importer if on_face else body_importer, arrays, asset.uv, drawn, topology[1],
-					asset.bone_weights, "%s:%s:%d" % [asset.kind, asset.id, asset.part], asset.color, shapes)
+					asset.bone_weights, surface_name, asset.color, shapes)
 			(baked.head_surface_assets if on_face else baked.surface_assets).append(asset)
+			if from_afar:
+				_add_surface(far_importer, arrays, asset.uv, drawn, topology[1], asset.bone_weights, surface_name, asset.color)
+				baked.far_head_surface_assets.append(asset)
 		else:  # its own levels of detail: added once the engine has made the others'
-			(late_head if on_face else late_body).append([asset, _surface_arrays(arrays, asset.uv, topology[0], topology[1],
-					asset.bone_weights, asset.color), _blend_arrays(shapes)])
+			var late: Array = [asset, _surface_arrays(arrays, asset.uv, topology[0], topology[1], asset.bone_weights, asset.color),
+					_blend_arrays(shapes)]
+			(late_head if on_face else late_body).append(late)
+			if from_afar:
+				late_far.append(late)
 
 	# Levels of detail (meshoptimizer, as the glTF importer makes them): a body is ~75 k triangles, an
 	# avatar across the street needs a few thousand. On the worker, once per shape. A live head has none:
@@ -475,11 +615,16 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 	if baked.lods:
 		body_importer.generate_lods(LOD_NORMAL_MERGE_DEG, LOD_NORMAL_SPLIT_DEG, [])
 		head_importer.generate_lods(LOD_NORMAL_MERGE_DEG, LOD_NORMAL_SPLIT_DEG, [])
+		if far_importer != null:
+			far_importer.generate_lods(LOD_NORMAL_MERGE_DEG, LOD_NORMAL_SPLIT_DEG, [])
 	if not order.live:
 		baked.mesh = body_importer.get_mesh()
 		_add_late(baked.mesh, late_body, baked.surface_assets, baked.lods)
 	baked.head_mesh = head_importer.get_mesh()
 	_add_late(baked.head_mesh, late_head, baked.head_surface_assets, baked.lods)
+	if far_importer != null:
+		baked.far_head_mesh = far_importer.get_mesh()
+		_add_late(baked.far_head_mesh, late_far, baked.far_head_surface_assets, baked.lods)
 	baked.build_ms = (Time.get_ticks_usec() - started) / 1000.0
 	return baked
 

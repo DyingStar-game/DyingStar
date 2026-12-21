@@ -2754,6 +2754,20 @@ const REMOTE_LIFE_EXIT: float = 9.0
 ## Whether this remote avatar's face is alive right now.
 var _remote_alive: bool = false
 
+## Past this distance (m) a remote avatar wears its far head (HumanAppearance.set_far_head): the skin, the
+## brows, the lashes and the beard, without the eyeballs -- half of the head's draws, and a head is the
+## dearest part of an avatar to draw. The plain head comes back under the second one. Given for a screen of
+## REMOTE_FAR_HEAD_LINES lines at REMOTE_FAR_HEAD_FOV, and scaled to the screen in use (far_head_scale).
+const REMOTE_FAR_HEAD_ENTER: float = 16.0
+const REMOTE_FAR_HEAD_EXIT: float = 14.0
+## The screen's height (rendered lines) and the camera's vertical field of view (deg) the two distances
+## above are given for: twice the lines, or a view twice as narrow, show a head twice as large.
+const REMOTE_FAR_HEAD_LINES: float = 1080.0
+const REMOTE_FAR_HEAD_FOV: float = 75.0
+
+## Whether this remote avatar wears its far head right now.
+var _remote_far_head: bool = false
+
 ## How long a body waits for its replicated look before wearing the one its uuid seeds (s): the look
 ## rides its own channel (zone 1), which enters a moment after the body's.
 const LOOK_GRACE_S: float = 0.4
@@ -2854,6 +2868,13 @@ func _refresh_remote_lod() -> void:
 		var looks := _looks()
 		if looks != null:
 			looks.set_life(alive)
+	var head_scale: float = far_head_scale(cam)
+	var far_head: bool = _beyond(_remote_far_head, d, REMOTE_FAR_HEAD_ENTER * head_scale, REMOTE_FAR_HEAD_EXIT * head_scale)
+	if far_head != _remote_far_head:
+		_remote_far_head = far_head
+		var looks := _looks()
+		if looks != null:
+			looks.set_far_head(far_head)
 	var no_shadow: bool = d > REMOTE_SHADOW_DISTANCE
 	if no_shadow != _remote_no_shadow:
 		_remote_no_shadow = no_shadow
@@ -2884,6 +2905,24 @@ func _remote_hands_in(text: String) -> void:
 ## Threshold with hysteresis: cross `enter` to become true, fall back below `exit` to become false.
 static func _beyond(current: bool, d: float, enter: float, exit: float) -> bool:
 	return d > exit if current else d > enter
+
+
+## How much larger than on the reference screen (REMOTE_FAR_HEAD_LINES, REMOTE_FAR_HEAD_FOV) a head shows
+## through [param cam]: the far head's distances are multiplied by it. The lines are those rendered: the
+## window's, times the 3D scale (a render scale of 0.5 halves them).
+static func far_head_scale(cam: Camera3D) -> float:
+	var view: Viewport = cam.get_viewport()
+	if view == null:
+		return 1.0
+	var window := view as Window
+	var lines: float = float(window.size.y) if window != null else view.get_visible_rect().size.y
+	return head_scale_of(lines * view.scaling_3d_scale, cam.fov)
+
+
+## The same from a screen's rendered lines and a vertical field of view (deg).
+static func head_scale_of(lines: float, fov_deg: float) -> float:
+	var reference: float = tan(deg_to_rad(REMOTE_FAR_HEAD_FOV) * 0.5)
+	return lines / REMOTE_FAR_HEAD_LINES * reference / tan(deg_to_rad(clampf(fov_deg, 1.0, 179.0)) * 0.5)
 
 ## Freeze a remote avatar's animation while nobody can see it: out of the camera frustum (a
 ## VisibleOnScreenNotifier3D on the body, sized for every stance and a vault) or with the puppet
