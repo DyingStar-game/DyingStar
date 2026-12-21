@@ -438,7 +438,7 @@ func _build_aerial_quad() -> void:
 	_sent.clear()  # a new material: every uniform sent again
 	_dust_sent.clear()
 	_aerial_material.shader = load("res://scenes/_universe/environment/aerial_perspective.gdshader")
-	_aerial_material.set_shader_parameter("open_sky", 1.0 - _underground)  # rebuilt down a mine: still none
+	_set_aerial(&"open_sky", 1.0 - _underground)  # rebuilt down a mine: still none
 	# Composite BEFORE the other transparent objects, not after.
 	#
 	# This pass rewrites each pixel from a copy of the screen, and that copy is taken when the pass
@@ -455,7 +455,7 @@ func _build_aerial_quad() -> void:
 	# in-scattering, which composites without reading the screen at all.
 	_aerial_material.render_priority = -100
 	if _lut_viewport != null:
-		_aerial_material.set_shader_parameter("transmittance_lut", _lut_viewport.get_texture())
+		_set_aerial(&"transmittance_lut", _lut_viewport.get_texture())
 	var quad := QuadMesh.new()
 	quad.size = Vector2.ONE
 	_aerial_quad = MeshInstance3D.new()
@@ -491,19 +491,24 @@ static var _air_off: bool = ClientConfig.get_bool("debug_no_air_haze", false)
 ## printed, to read its cost in the [CPerf] windows on one spot (0: always on). Relaunches move the dust wall.
 static var _air_ab_s: float = ClientConfig.get_float("debug_air_haze_ab", 0.0)
 var _air_ab_on: bool = true
-## Per user material (instance id): the names of the aerial pass's uniforms its shader declares too.
+## Per user shader (instance id): the names of the aerial pass's uniforms it declares too (not AIR_UNREAD), as
+## the keys of a dictionary. Per shader, not per material: every head of hair shares four shaders.
 static var _air_names: Dictionary = {}
-## The aerial pass's uniform values last copied, to send only what changed since.
+## The aerial pass's uniform values last noted for the effects, to note only what changes (_set_aerial).
 var _air_sent: Dictionary = {}
-## The names of the aerial pass's uniforms the effects share (not AIR_OWN), and the material they were read from.
-var _air_list := PackedStringArray()
-var _air_list_of: int = 0
+## The aerial pass's uniforms written since the last share, by name: what _share_air_values sends.
+var _air_dirty: Dictionary = {}
 ## Uniforms an effect keeps its own value of instead of the pass's, for the rare effect past the table's reach
 ## (AERIAL_LUT_DISTANCE_M), which marches the wind's dust itself (nearer, it reads the table's dust bands): fewer
 ## steps (they draw the fine streaks, and over a soft volume none shows), and no buildings' masks (they keep a
 ## room clear, and no effect is a room). Marched at every pixel of a wall filling the screen, the dust cost ~4 ms
 ## of GPU at 3440x1440 (2026-12-01); read from the table, nothing measurable.
 const AIR_OWN := {"dust_steps": 6, "dust_far_steps": 4, "dust_mask_count": 0}
+## Uniforms of the aerial pass an effect never reads, so never sent: the buildings' masks (an effect's
+## dust_mask_count is 0, AIR_OWN) and the lamps' beams (air_between marches the dust with no lamps). The masks
+## alone were 16 matrices sent to every effect at every frame.
+const AIR_UNREAD := {"dust_mask": true, "dust_light_count": true, "dust_light_pos": true, "dust_light_col": true,
+		"dust_light_spot": true}
 
 
 ## Have [param material] (a transparent effect's, its shader including air_between.gdshaderinc) receive the
@@ -540,43 +545,26 @@ func _share_air_values() -> void:
 		if material != null:
 			_send_air_to(material, true)
 			_air_users.append(ref)
+	# What was written on the pass since the last share (_set_aerial): the pass itself is not read back.
+	var changed: Dictionary = _air_dirty
+	_air_dirty = {}
 	if _air_users.is_empty():
 		return
-	var changed: Dictionary = {}
 	if _air_ab_s > 0.0:
 		var on: bool = int(Time.get_ticks_msec() / (_air_ab_s * 1000.0)) % 2 == 0
 		if on != _air_ab_on:
 			_air_ab_on = on
 			changed["air_between_on"] = on
 			print("[Atmosphere] air haze A/B: %s" % ("ON" if on else "OFF"))
-	# The pass's uniform names, read once per material: the list is a dictionary per uniform (134 of them),
-	# built again at every call (33 ms/s of the main thread, 2026-12-20).
-	if _air_list_of != _aerial_material.get_instance_id():
-		_air_list_of = _aerial_material.get_instance_id()
-		_air_list = PackedStringArray()
-		for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
-			if not AIR_OWN.has(uniform["name"]):  # the effects' own (sent once, _send_air_to)
-				_air_list.append(uniform["name"])
-	for name: String in _air_list:
-		var value: Variant = _aerial_material.get_shader_parameter(name)
-		if value == null:
-			continue  # never set (a screen or depth texture, a default): the user keeps its own
-		# A texture is compared like any other value: the same object is the same texture for the material
-		# (it holds the resource's RID, whose pixels are updated in place), and sending it again every frame
-		# was 11 of the 35 values "changed". Only an Array is always sent.
-		if not (value is Array) and _air_sent.has(name) \
-				and typeof(_air_sent[name]) == typeof(value) and _air_sent[name] == value:
-			continue
-		_air_sent[name] = value
-		changed[name] = value
 	var alive: Array[WeakRef] = []
 	for ref: WeakRef in _air_users:
 		var material := ref.get_ref() as ShaderMaterial
 		if material == null:
 			continue
 		alive.append(ref)
-		for name: String in _air_names_of(material):
-			if changed.has(name):
+		var theirs: Dictionary = _air_names_of(material)
+		for name: String in changed:
+			if theirs.has(name):
 				material.set_shader_parameter(name, changed[name])
 	_air_users = alive
 
@@ -592,19 +580,37 @@ func _send_air_to(material: ShaderMaterial, everything: bool) -> void:
 			material.set_shader_parameter(name, value)
 
 
-## The aerial pass's uniforms [param material]'s shader declares too, worked out once per material.
-func _air_names_of(material: ShaderMaterial) -> PackedStringArray:
-	var key: int = material.get_instance_id()
+## Set a uniform of the aerial pass and note it for the effects that share the air (_share_air_values). Every
+## write of the pass goes through here, so the pass is never read back to find what changed: that was 131
+## get_shader_parameter a frame (2026-12-21). An unchanged value is not noted: a texture by its object (the
+## material holds its RID, whose pixels are updated in place), a list by its content.
+func _set_aerial(param: StringName, value: Variant) -> void:
+	_aerial_material.set_shader_parameter(param, value)
+	var key := String(param)
+	if value == null or AIR_OWN.has(key) or AIR_UNREAD.has(key):
+		return
+	if _air_sent.has(key) and typeof(_air_sent[key]) == typeof(value) and _air_sent[key] == value:
+		return
+	# A list is kept as a copy: its owner refills it in place.
+	_air_sent[key] = value.duplicate() if value is Array or typeof(value) >= TYPE_PACKED_BYTE_ARRAY else value
+	_air_dirty[key] = value
+
+
+## The aerial pass's uniforms [param material]'s shader declares too (but AIR_UNREAD), worked out once per
+## shader.
+func _air_names_of(material: ShaderMaterial) -> Dictionary:
+	if material.shader == null:
+		return {}
+	var key: int = material.shader.get_instance_id()
 	if _air_names.has(key):
 		return _air_names[key]
 	var theirs: Dictionary = {}
-	if material.shader != null:
-		for uniform: Dictionary in material.shader.get_shader_uniform_list():
-			theirs[uniform["name"]] = true
-	var names := PackedStringArray()
+	for uniform: Dictionary in material.shader.get_shader_uniform_list():
+		theirs[uniform["name"]] = true
+	var names: Dictionary = {}
 	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
-		if theirs.has(uniform["name"]):
-			names.append(uniform["name"])
+		if theirs.has(uniform["name"]) and not AIR_UNREAD.has(uniform["name"]):
+			names[uniform["name"]] = true
 	_air_names[key] = names
 	return names
 
@@ -804,13 +810,14 @@ func _build_aerial_lut() -> void:
 	fill.material = _aerial_lut_material
 	_aerial_lut_viewport.add_child(fill)
 	add_child(_aerial_lut_viewport)
-	for material: ShaderMaterial in [_aerial_lut_material, _aerial_material]:
-		material.set_shader_parameter("lut_tiles", AERIAL_LUT_TILES)
-		material.set_shader_parameter("lut_slices", AERIAL_LUT_SLICES)
-		material.set_shader_parameter("aerial_lut_distance", AERIAL_LUT_DISTANCE_M)
+	var shape: Dictionary = {&"lut_tiles": AERIAL_LUT_TILES, &"lut_slices": AERIAL_LUT_SLICES,
+			&"aerial_lut_distance": AERIAL_LUT_DISTANCE_M}
+	for param: StringName in shape:
+		_aerial_lut_material.set_shader_parameter(param, shape[param])
+		_set_aerial(param, shape[param])
 	if _lut_viewport != null:
 		_aerial_lut_material.set_shader_parameter("transmittance_lut", _lut_viewport.get_texture())
-	_aerial_material.set_shader_parameter("aerial_lut", _aerial_lut_viewport.get_texture())
+	_set_aerial(&"aerial_lut", _aerial_lut_viewport.get_texture())
 	# The wind's dust sent before the table was made: replayed to its dust bands (set_dust_param: masks and lamps
 	# left out; lamps replayed here stayed in the table where they were, frozen, never sent again).
 	for param: StringName in _dust_sent:
@@ -844,16 +851,17 @@ func _aim_aerial_lut_for_both_eyes() -> void:
 		# NDC x = x.x * slope - z.x: the slopes the eye sees run from (-1 + z.x) / x.x to (1 + z.x) / x.x.
 		tan_half.x = maxf(tan_half.x, (1.0 + absf(eye.z.x)) / eye.x.x)
 		tan_half.y = maxf(tan_half.y, (1.0 + absf(eye.z.y)) / eye.y.y)
-	for material: ShaderMaterial in [_aerial_lut_material, _aerial_material]:
-		material.set_shader_parameter("lut_tan", tan_half)
-		material.set_shader_parameter("lut_view_basis", cam.global_basis)
-	_aerial_material.set_shader_parameter("lut_by_direction", true)
+	_aerial_lut_material.set_shader_parameter("lut_tan", tan_half)
+	_aerial_lut_material.set_shader_parameter("lut_view_basis", cam.global_basis)
+	_set_aerial(&"lut_tan", tan_half)
+	_set_aerial(&"lut_view_basis", cam.global_basis)
+	_set_aerial(&"lut_by_direction", true)
 
 
 ## The aerial pass reads its table (true), or marches every pixel (false: the reference, the bench's A/B).
 func set_aerial_lut_enabled(on: bool) -> void:
 	if _aerial_material != null and _aerial_lut_material != null:
-		_aerial_material.set_shader_parameter("aerial_lut_distance", AERIAL_LUT_DISTANCE_M if on else 0.0)
+		_set_aerial(&"aerial_lut_distance", AERIAL_LUT_DISTANCE_M if on else 0.0)
 
 
 ## The body whose sky the player sees, or null in open space: the body they BELONG to (Planet.of),
@@ -977,7 +985,7 @@ func set_dust_param(param: StringName, value: Variant) -> void:
 			and typeof(_dust_sent[param]) == typeof(value) and _dust_sent[param] == value:
 		return
 	_dust_sent[param] = value
-	_aerial_material.set_shader_parameter(param, value)
+	_set_aerial(param, value)
 	# The table's dust bands too (what the transparent effects read), but not the buildings' masks: they keep a
 	# room clear, and no effect is a room (the table's dust_mask_count stays 0). Nor the lamps: a beam a few
 	# metres from the eye is far finer than the table's cells, and a cell over the horizon lit the volcano's
@@ -1149,7 +1157,7 @@ func _apply(values: Dictionary) -> void:
 		_sent[key] = value
 		_sky_material.set_shader_parameter(key, value)
 		if _aerial_material != null:
-			_aerial_material.set_shader_parameter(key, value)
+			_set_aerial(key, value)
 		if _aerial_lut_material != null:
 			_aerial_lut_material.set_shader_parameter(key, value)
 
@@ -1215,7 +1223,7 @@ func set_underground(amount: float) -> void:
 		return
 	env.ambient_light_energy = 1.0 - _underground
 	if _aerial_material != null:
-		_aerial_material.set_shader_parameter("open_sky", 1.0 - _underground)
+		_set_aerial(&"open_sky", 1.0 - _underground)
 	if was_deep != (_underground > 0.5):
 		set_sky_reflection_enabled(_isolation != 2)
 
