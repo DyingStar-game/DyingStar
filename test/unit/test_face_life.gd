@@ -26,7 +26,7 @@ func _puppet(look: CharacterAppearance, life: bool) -> Node3D:
 	return puppet
 
 
-func test_a_live_head_is_the_plain_head_plus_its_shapes() -> void:
+func test_a_live_head_is_the_plain_head_plus_its_mouth_and_its_shapes() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(41)
 	var plain: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
 	var live: HumanBuilder.Baked = HumanMeshCache.build_now(look, false, true)
@@ -36,11 +36,13 @@ func test_a_live_head_is_the_plain_head_plus_its_shapes() -> void:
 	assert_eq(live.head_mesh.get_blend_shape_count(), HumanBuilder.LIFE_SHAPES.size())
 	for k in HumanBuilder.LIFE_SHAPES.size():
 		assert_eq(live.head_mesh.get_blend_shape_name(k), HumanBuilder.LIFE_SHAPES[k][0])
-	assert_eq(live.head_mesh.get_surface_count(), plain.head_mesh.get_surface_count())
-	assert_eq(live.head_surface_assets, plain.head_surface_assets, "same zones, same order: same materials")
-	for s in live.head_mesh.get_surface_count():
+	# The plain head's lips are shut: it has every surface of the live one but the inside of the mouth.
+	var kept: Array = live.head_surface_assets.filter(func(what: Variant) -> bool: return not (what is StringName and what == &"Mouth"))
+	assert_eq(plain.head_surface_assets, kept, "same zones but the mouth's, same order")
+	for s in plain.head_mesh.get_surface_count():
 		var a: PackedVector3Array = plain.head_mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
-		var b: PackedVector3Array = live.head_mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+		var b: PackedVector3Array = live.head_mesh.surface_get_arrays(live.head_surface_assets.find(plain.head_surface_assets[s]))[
+				Mesh.ARRAY_VERTEX]
 		assert_eq(a, b, "surface %d: the same head at rest" % s)
 
 

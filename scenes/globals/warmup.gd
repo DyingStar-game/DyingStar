@@ -613,8 +613,10 @@ func _step_person() -> void:
 			var baked: HumanBuilder.Baked = HumanMeshCache.request(_person_look)
 			if baked == null:
 				return
+			# The inside of the mouth is the live head's alone (a face seen close up): not in this bake, met then.
+			var live_only: Array = [StringName(HumanBuilder.MOUTH_ZONE)]
 			for near in [true, false]:
-				for what: Variant in baked.surface_assets + baked.head_surface_assets + [baked.hair_asset]:
+				for what: Variant in baked.surface_assets + baked.head_surface_assets + live_only + [baked.hair_asset]:
 					if what != null:
 						_compile(CharacterMaterials.human_material(what, _person_look, near))
 			_put_out_at = _frames
