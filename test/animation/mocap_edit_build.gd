@@ -10,6 +10,12 @@ extends Node
 ##
 ##   godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=/path/to/session
 ##       [--out=res://test/animation/mocap_takes] [--scene=res://test/animation/mocap_edit.tscn] [--in-place]
+##       [--trims=/path/to/trims.json]
+##
+## Trimming: a JSON file (default <takes>/trims.json) keeps part of a take and can rename it:
+##   {"take_10": {"start": 1.5, "end": 6.2, "name": "carry_box"}, "take_03": {"start": 2.0}}
+## Seconds are those of the untrimmed take (the Animation panel's timeline). The kept part starts at the middle
+## of the scene, where the character stands on its first frame, facing the way it faces on average.
 ##
 ## Building again overwrites the Animation files: edits made in the editor are lost, keep a copy of those to keep.
 
@@ -22,6 +28,9 @@ const BODY_SCENE := preload("res://assets/_universe/characters/humanoids/man_ddu
 @export_dir var out_dir: String = "res://test/animation/mocap_takes"
 ## Scene (res://) to write, with the character and the takes; `--scene=` wins.
 @export_file("*.tscn") var scene_path: String = "res://test/animation/mocap_edit.tscn"
+## JSON file of the parts to keep, per take: {"<take>": {"start": s, "end": s, "name": "<animation>"}}, every key
+## optional; empty = <takes_dir>/trims.json when there is one. `--trims=` wins.
+@export_global_file("*.json") var trims_path: String = ""
 ## Drop the hips' travel across the floor (keeps their height and sway), as a game clip driven by the character
 ## controller needs. Off keeps the takes as filmed.
 @export var in_place: bool = false
@@ -35,6 +44,8 @@ func _ready() -> void:
 			out_dir = arg.trim_prefix("--out=")
 		elif arg.begins_with("--scene="):
 			scene_path = arg.trim_prefix("--scene=")
+		elif arg.begins_with("--trims="):
+			trims_path = arg.trim_prefix("--trims=")
 		elif arg == "--in-place":
 			in_place = true
 	var status: int = _build()
@@ -59,6 +70,7 @@ func _build() -> int:
 	# The AnimationPlayer animates from the scene's root: the tracks go through "Body".
 	var prefix: String = String(root.get_path_to(skeleton))
 
+	var trims: Dictionary = _read_trims()
 	var library: AnimationLibrary = AnimationLibrary.new()
 	for take in takes:
 		var take_name: String = take.get_file().trim_suffix("_kp3d.npz")
@@ -66,6 +78,9 @@ func _build() -> int:
 		if capture.error != "":
 			push_error("[MocapEdit] %s: %s" % [take_name, capture.error])
 			continue
+		var trim: Dictionary = trims.get(take_name, {})
+		var kept: String = _trim(capture, trim)
+		take_name = String(trim.get("name", take_name))
 		var result = KeypointsMotion.convert(capture, skeleton, prefix, in_place)
 		if result.error != "":
 			push_error("[MocapEdit] %s: %s" % [take_name, result.error])
@@ -78,7 +93,8 @@ func _build() -> int:
 		# Loaded back from its file, the animation stays a file of its own in the scene (not a copy inside it).
 		var animation: Animation = ResourceLoader.load(path, "Animation", ResourceLoader.CACHE_MODE_REPLACE)
 		library.add_animation(StringName(take_name), animation)
-		print("MOCAPEDIT %s: %d frames @ %.0f fps (%.2f s) -> %s" % [take_name, result.frames, result.fps, animation.length, path])
+		print("MOCAPEDIT %s: %d frames @ %.0f fps (%.2f s)%s -> %s" % [take_name, result.frames, result.fps, animation.length,
+				kept, path])
 	if library.get_animation_list().is_empty():
 		return 1
 
@@ -108,6 +124,32 @@ func _build() -> int:
 		return 1
 	print("MOCAPEDIT wrote %s with %d takes (library 'mocap')" % [scene_path, library.get_animation_list().size()])
 	return 0
+
+
+## The trims file as a Dictionary (empty when there is none).
+func _read_trims() -> Dictionary:
+	var path: String = trims_path if trims_path != "" else takes_dir.path_join("trims.json")
+	if not FileAccess.file_exists(path):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (data is Dictionary):
+		push_error("[MocapEdit] %s is not a JSON object: no take is trimmed" % path)
+		return {}
+	return data
+
+
+## Keeps the capture's frames between trim["start"] and trim["end"] (seconds, either optional). Returns a note
+## for the log.
+func _trim(capture: RefCounted, trim: Dictionary) -> String:
+	if not (trim.has("start") or trim.has("end")):
+		return ""
+	var count: int = KeypointsMotion.POINT_COUNT
+	var first: int = clampi(int(round(float(trim.get("start", 0.0)) * capture.fps)), 0, capture.frames - 2)
+	var last: int = clampi(int(round(float(trim.get("end", 1e9)) * capture.fps)), first + 1, capture.frames - 1)
+	capture.points = capture.points.slice(first * count, (last + 1) * count)
+	capture.valid = capture.valid.slice(first * count, (last + 1) * count)
+	capture.frames = last - first + 1
+	return ", kept %.2f-%.2f s" % [first / capture.fps, last / capture.fps]
 
 
 ## Every <take>/<take>_kp3d.npz under takes_dir, sorted by take name.

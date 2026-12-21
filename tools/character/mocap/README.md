@@ -154,6 +154,10 @@ scene holding the character and every take of a session, then open `test/animati
 godot --headless --path . res://test/animation/mocap_edit_build.tscn -- --takes=$WORK
 ```
 
+To keep only part of a take, write the seconds to keep (as the Animation panel's timeline shows them) in
+`$WORK/trims.json` and build again: `{"take_10": {"start": 1.5, "end": 6.2, "name": "carry_box"}}`. The kept
+part starts at the middle of the scene.
+
 `model_overlay.py` films the animated character from every calibrated camera (Godot, the preview scene's
 `--view-camera`) and lays it over that camera's undistorted video: where the character leaves the person, the
 animation (not the capture) is wrong. `overlay.py` checks the capture itself: the triangulated skeleton over the
