@@ -113,6 +113,22 @@ person's joints of takes already through detect2d.py: they tie cameras no board 
 the feet; `--height` only checks the metre against the eye height. `selftest_charuco.py --work <tmp>` renders a
 known 4-camera room and checks the whole chain (about 8 min; points come back within a millimetre).
 
+**A calibration take that did not follow the steps** can still serve, with what an earlier good one measured:
+
+```sh
+$PY calibrate_charuco.py $WORK/calib --board $WORK/board/board.json --square-mm 45.0 --out $WORK/calibration.json \
+    --lens-prior <earlier>/calibration.json --centre fit --eye-height 1.795 --body-step 10 \
+    --body $WORK/take_01 $WORK/take_10 $WORK/take_11 ...
+```
+
+- `--lens-prior`: the board stayed in the middle of the pictures. The distortion is taken from an earlier session
+  with the same camera model (it does not depend on the resolution) and only the focal length and the centre are
+  fitted; `--centre fit` then keeps that centre in the bundle adjustment (left free, it drifts by hundreds of
+  pixels and the floor comes out tilted: feet 5 cm under it at one end of the room).
+- `--body` with no board seen by two cameras at once (the board never paused): the cameras are tied by the
+  person's joints alone, so pass takes where the person moves across the room, and the metre comes from
+  `--eye-height`, the eye height an earlier board-scaled calibration printed for that person.
+
 Without boards, `calibrate.py` calibrates on the person alone, far less precisely (about 10 px on a 4K picture):
 
 ```sh

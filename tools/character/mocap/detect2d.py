@@ -49,6 +49,7 @@ HAND_CROP = 1.6  # the hand crop: RTMW's hand points' box this many times wider 
 HAND_CROP_PX = 24
 EDGE_PX = 4  # a keypoint closer than this to the frame border is a guess at what lies beyond it
 UPRIGHT_PROBES = 8  # frames tried per quarter turn
+UPRIGHT_KEEP = 0.67  # the stored picture is kept when its score reaches this share of the best turn's
 BODY = slice(0, 17)
 NOSE, ANKLES = 0, [15, 16]
 
@@ -91,6 +92,8 @@ def upright_turn(camera, detector, pose):
             totals[degrees] += float(np.mean(scores[0][BODY])) if head_up else 0.0
     capture.release()
     best = max(totals, key=totals.get)
+    if totals[0] >= UPRIGHT_KEEP * totals[best]:
+        best = 0  # the picture as stored unless a turn is clearly better: a turned frame can find another "person"
     shown = ", ".join(f"{d}: {totals[d] / UPRIGHT_PROBES:.2f}" for d in TURNS)
     print(f"  {camera['name']}: upright = turned {best} deg clockwise (mean body score with the head up, per "
           f"turn {shown})")

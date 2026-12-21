@@ -194,15 +194,28 @@ def cell_of(v, size):
             min(CELLS[1] - 1, int(centre[1] / size[1] * CELLS[1])))
 
 
-def run_lens_fit(views, sheets, size, flags):
+def run_lens_fit(views, sheets, size, flags, guess=None):
     obj = [sheets[v["sheet"]].corners_m()[v["ids"]].astype(np.float32) for v in views]
     img = [v["xy"].astype(np.float32).reshape(-1, 1, 2) for v in views]
-    rms, K, dist, rvecs, _, _, _, per_view = cv2.calibrateCameraExtended(obj, img, size, None, None, flags=flags)
+    K0, dist0 = (None, None) if guess is None else (guess[0].copy(), guess[1].copy().reshape(1, -1))
+    rms, K, dist, rvecs, _, _, _, per_view = cv2.calibrateCameraExtended(obj, img, size, K0, dist0, flags=flags)
     return rms, K, dist.ravel(), rvecs, per_view.ravel()
 
 
-def calibrate_lens(name, size, detections, sheets, max_views, rational):
-    """Intrinsics of one camera from its sharp, non-degenerate views of any sheet."""
+def lens_prior(path, size):
+    """(K guess, distortion) from an earlier calibration of the same camera model: the median of its cameras'
+    distortion coefficients (they are per lens model, not per resolution), the focal length scaled to `size`."""
+    with open(os.path.expanduser(path)) as f:
+        cameras = json.load(f)["cameras"]
+    dist = np.median(np.array([c["dist"][:5] for c in cameras], np.float64), axis=0)
+    focal = float(np.median([c["K"][0][0] / c["width"] for c in cameras])) * size[0]
+    return np.array([[focal, 0, size[0] / 2.0], [0, focal, size[1] / 2.0], [0, 0, 1.0]]), dist
+
+
+def calibrate_lens(name, size, detections, sheets, max_views, rational, prior=None):
+    """Intrinsics of one camera from its sharp, non-degenerate views of any sheet. With `prior` (lens_prior), the
+    distortion is the prior's and only the focal length and the centre are fitted: what a board that stayed in
+    the middle of the picture can tell."""
     frames = sorted(detections)
     views = []
     for i, frame in enumerate(frames):
@@ -219,18 +232,21 @@ def calibrate_lens(name, size, detections, sheets, max_views, rational):
         raise SystemExit(f"{name}: only {len(views)} sharp views of a board for the lens, film the near board "
                          "slowly in front of it")
     flags = cv2.CALIB_RATIONAL_MODEL if rational else 0
+    if prior is not None:
+        flags = (cv2.CALIB_USE_INTRINSIC_GUESS | cv2.CALIB_FIX_K1 | cv2.CALIB_FIX_K2 | cv2.CALIB_FIX_K3
+                 | cv2.CALIB_FIX_TANGENT_DIST | cv2.CALIB_FIX_ASPECT_RATIO)
     first = pick_views(views, size, max_views, lambda v: cell_of(v, size))
-    _, K, dist, _, _ = run_lens_fit(first, sheets, size, flags)
+    _, K, dist, _, _ = run_lens_fit(first, sheets, size, flags, prior)
     for v in views:  # tilt of every candidate, from the first fit
         obj = sheets[v["sheet"]].corners_m()[v["ids"]]
         ok, rvec, _ = cv2.solvePnP(obj, v["xy"], K, dist, flags=cv2.SOLVEPNP_IPPE)
         v["tilt"] = tilt_deg(rvec) if ok else 0.0
     picked = pick_views(views, size, max_views, lambda v: (cell_of(v, size), min(2, int(v["tilt"] // 20))))
-    rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags)
+    rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags, prior)
     keep = per_view <= max(3.0 * np.median(per_view), 1.0)
     if not keep.all():
         picked = [v for v, k in zip(picked, keep) if k]
-        rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags)
+        rms, K, dist, _, per_view = run_lens_fit(picked, sheets, size, flags, prior)
     # Where the picture saw corners at all (any view): a corner never seen leaves its distortion guessed.
     every = np.concatenate([v["xy"] for v in views])
     hist = np.zeros(CELLS[::-1], int)
@@ -340,7 +356,7 @@ def triangulate_points(point, cam, uv, weight, poses, n_points):
 
 # ---------------------------------------------------------------------------------------------- observations
 
-def pose_observations(session, detections, sheets, lenses, step):
+def pose_observations(session, detections, sheets, lenses, step, still_px=STILL_PX):
     """Every sheet seen STILL by a camera at a reference instant, its corners interpolated to that instant.
 
     Returns a list of dicts: cam, inst, sheet, ids, xy (at the instant), R, t, err.
@@ -359,7 +375,7 @@ def pose_observations(session, detections, sheets, lenses, step):
             here, there = det.get(f0, {}), det.get(f0 + 1, {})
             for sheet in here.keys() & there.keys():
                 travel, ids, ia, ib = motion(here[sheet], there[sheet])
-                if ids.size < MIN_CORNERS_POSE or travel > STILL_PX:
+                if ids.size < MIN_CORNERS_POSE or travel > still_px:
                     continue
                 xy0, xy1 = here[sheet][1][ia], there[sheet][1][ib]
                 xy = xy0 * (1 - a) + xy1 * a
@@ -542,8 +558,11 @@ def bundle_adjust(problem, poses, inst_poses, offsets, body_points, f_scale, max
     n_c = 6 * (n_cams - 1)
     n_i, n_o = 6 * len(inst_keys), 6 * len(off_keys)
     n_b = 3 * (0 if body is None else body["n_points"])
-    n_dist = problem["n_dist"]
-    per_lens = 4 + n_dist
+    n_dist = 0 if problem.get("fix_dist") else problem["n_dist"]  # a distortion from --lens-prior stays as it is
+    # With --centre, the lens's centre is given and its pixels square: the focal length alone is refined.
+    focal_only = bool(problem.get("focal_only"))
+    n_intr = 1 if focal_only else 4
+    per_lens = n_intr + n_dist
     base_i = n_c
     base_o, base_b = base_i + n_i, base_i + n_i + n_o
     base_l = base_b + n_b
@@ -559,7 +578,9 @@ def bundle_adjust(problem, poses, inst_poses, offsets, body_points, f_scale, max
                np.hstack([np.r_[rv(inst_poses[k][0]), inst_poses[k][1]] for k in inst_keys]),
                np.hstack([np.r_[rv(offsets[s][0]), offsets[s][1]] for s in off_keys]) if off_keys else [],
                body_points.ravel() if n_b else [],
-               np.hstack([np.r_[problem["intr"][c], problem["dist"][c, :n_dist]] for c in range(n_cams)])]
+               np.hstack([np.r_[problem["intr"][c, :n_intr], problem["dist"][c, :n_dist]] for c in range(n_cams)])]
+
+    fixed_dist = np.zeros((n_cams, 8)) if n_dist else problem["dist"].copy()
 
     def unpack(x):
         cam = np.zeros((n_cams, 6))
@@ -568,9 +589,13 @@ def bundle_adjust(problem, poses, inst_poses, offsets, body_points, f_scale, max
         off = x[base_o:base_b].reshape(-1, 6) if n_o else np.zeros((0, 6))
         pts = x[base_b:base_l].reshape(-1, 3) if n_b else np.zeros((0, 3))
         lens = x[base_l:].reshape(n_cams, per_lens)
-        dist = np.zeros((n_cams, 8))
-        dist[:, :n_dist] = lens[:, 4:]
-        return cam, inst, off, pts, lens[:, :4], dist
+        dist = fixed_dist.copy()
+        dist[:, :n_dist] = lens[:, n_intr:]
+        intr = lens[:, :4]
+        if focal_only:
+            intr = problem["intr"].copy()
+            intr[:, 0] = intr[:, 1] = lens[:, 0]
+        return cam, inst, off, pts, intr, dist
 
     def residuals(x):
         cam, inst, off, pts, intr, dist = unpack(x)
@@ -702,6 +727,31 @@ def body_problem(take_dirs, camera_names, step, lenses):
     return {"cam": cam, "point": obs["point"], "pixel": obs["pixel"], "uv": uv, "weight": obs["weight"],
             "sw": BODY_WEIGHT * np.sqrt(obs["weight"]), "n_points": obs["n_points"], "floor": obs["floor"],
             "eye": obs["eye"]}
+
+
+def pair_by_body(poses, body, names):
+    """When no board ties any camera to the first one: the camera sharing the most joints with it is placed by
+    the essential matrix of those joints (one metre away: the true distance is set later, from the person)."""
+    if sum(p is not None for p in poses) != 1 or poses[0] is None:
+        return poses
+    first = {int(p): i for i, p in zip(np.nonzero(body["cam"] == 0)[0], body["point"][body["cam"] == 0])}
+    best = None
+    for c in range(1, len(poses)):
+        rows = np.nonzero(body["cam"] == c)[0]
+        both = [(first[int(p)], i) for i, p in zip(rows, body["point"][rows]) if int(p) in first]
+        if best is None or len(both) > len(best[1]):
+            best = (c, both)
+    c, both = best
+    if len(both) < 50:
+        return poses
+    a = body["uv"][[i for i, _ in both]]
+    b = body["uv"][[j for _, j in both]]
+    E, inliers = cv2.findEssentialMat(a, b, np.eye(3), method=cv2.RANSAC, prob=0.999, threshold=0.003)
+    _, R, t, inliers = cv2.recoverPose(E, a, b, np.eye(3), mask=inliers)
+    poses[c] = (R, t.ravel())
+    print(f"  {names[c]}: placed against {names[0]} from {int((inliers > 0).sum())} of {len(both)} shared body joints "
+          "(no board shared)")
+    return poses
 
 
 def place_by_body(poses, body, names):
@@ -870,10 +920,24 @@ def main():
     parser.add_argument("--body", nargs="*", default=[], help="takes (with <cam>_kp2d.npz) whose joints join in")
     parser.add_argument("--body-step", type=int, default=6, help="body takes: one frame in N")
     parser.add_argument("--height", type=float, help="the filmed person's height (m), to check the metre")
+    parser.add_argument("--eye-height", type=float,
+                        help="the person's eye height (m) as an earlier board-scaled calibration printed it; sets "
+                             "the metre when no board was seen by two cameras at once (else --height x 0.936)")
     parser.add_argument("--step", type=int, default=3, help="look for the board every N frames")
     parser.add_argument("--lens-views", type=int, default=60, help="views per camera in the lens fit")
     parser.add_argument("--max-board-poses", type=int, default=400, help="board poses in the bundle adjustment")
     parser.add_argument("--rational", action="store_true", help="8-coefficient distortion (strong wide angle)")
+    parser.add_argument("--lens-prior", help="calibration.json of an earlier session with the same camera model "
+                        "whose boards reached the picture's edges: its distortion is kept, only the focal length "
+                        "and the centre are fitted here (for a take whose board stayed in the middle)")
+    parser.add_argument("--centre", choices=["picture", "fit"],
+                        help="keep each lens's centre (picture: the middle of the picture; fit: the one its own "
+                             "board views gave) and refine the focal length alone in the bundle adjustment; for "
+                             "boards that covered little of the picture, where a free centre drifts by hundreds "
+                             "of pixels to absorb the joints' biases")
+    parser.add_argument("--still-px", type=float, default=STILL_PX,
+                        help="a board moving less than this (px per frame) counts as still for the cameras' poses; "
+                             "raise it for a take filmed without pauses (the poses get noisier)")
     parser.add_argument("--floor-time", type=float, help="first camera's time (s) when the board lay on the floor")
     parser.add_argument("--board-thickness-mm", type=float, default=5.0, help="floor board: paper above the floor")
     args = parser.parse_args()
@@ -898,29 +962,39 @@ def main():
     lenses = []
     for c, name in enumerate(names):
         cam_size = (session["cameras"][c]["width"], session["cameras"][c]["height"])
-        lens = calibrate_lens(name, cam_size, detections[c], sheets, args.lens_views, args.rational)
+        prior = lens_prior(args.lens_prior, cam_size) if args.lens_prior else None
+        lens = calibrate_lens(name, cam_size, detections[c], sheets, args.lens_views, args.rational, prior)
         lenses.append(lens)
         K = lens["K"]
         print(f"  {name}: {lens['views']} views of {lens['candidates']}, rms {lens['rms']:.2f} px, "
               f"f {K[0, 0]:.0f}/{K[1, 1]:.0f}, centre {K[0, 2]:.0f},{K[1, 2]:.0f}, "
               f"k {np.round(lens['dist'][:5], 4).tolist()}, tilt up to {lens['max_tilt']:.0f} deg")
-        if lens["empty_cells"]:
+        if args.centre == "picture":
+            K[0, 2], K[1, 2] = cam_size[0] / 2.0, cam_size[1] / 2.0
+            K[1, 1] = K[0, 0]
+        if lens["empty_cells"] and prior is None:
             print(f"  WARNING {name}: {lens['empty_cells']} of {CELLS[0] * CELLS[1]} picture cells never saw a "
                   f"corner (corners per cell, top row first: {lens['corner_cells'].tolist()}): bring the near "
                   "board to the edges", file=sys.stderr)
 
     print("board poses")
-    observations, times = pose_observations(session, detections, sheets, lenses, args.step)
+    observations, times = pose_observations(session, detections, sheets, lenses, args.step, args.still_px)
     offsets = sheet_offsets(observations, sheets)
     views = group_views(observations, sheets, offsets)
     poses, shared = chain_cameras(len(names), views)
     print(f"  {len(observations)} sheet views; instants shared per camera pair: {shared}")
 
     body = None
+    metre_from_body = False
     if args.body:
         print("body joints")
         body = body_problem([os.path.expanduser(t) for t in args.body], names, args.body_step, lenses)
-        poses = place_by_body(poses, body, names)
+        # Boards that tied no camera to another leave the metre to the person (see --eye-height).
+        metre_from_body = any(p is None for p in poses)
+        if metre_from_body and not (args.eye_height or args.height):
+            raise SystemExit("no board was seen by two cameras at once: the metre must come from the person, pass "
+                             "--eye-height (or --height)")
+        poses = place_by_body(pair_by_body(poses, body, names), body, names)
     unplaced = [names[c] for c, p in enumerate(poses) if p is None]
     if unplaced:
         raise SystemExit(f"{unplaced} never saw a board at the same time as the others: film the board in front "
@@ -942,6 +1016,8 @@ def main():
             group_pose = compose(pose[0], pose[1], *invert(*offsets[v["sheet"]]))
             inst_poses[(key, sheets[v["sheet"]].group)] = compose(*invert(*poses[c]), *group_pose)
     problem = corner_problem(observations, sheets, offsets, lenses, args.max_board_poses, lens_observations)
+    problem["fix_dist"] = bool(args.lens_prior)
+    problem["focal_only"] = args.centre is not None
     body_points = None
     body_ids = None
     if body is not None:
@@ -979,11 +1055,11 @@ def main():
     # World frame. Every instant's board pose again, through the refined lenses, cameras and sheet placements.
     centres = np.array([-R.T @ t for R, t in poses])
     step_s = args.step / fps
-    observations, _ = pose_observations(session, detections, sheets, lenses, args.step)
+    observations, _ = pose_observations(session, detections, sheets, lenses, args.step, args.still_px)
     all_poses = instant_poses(observations, group_views(observations, sheets, offsets), poses)
     floor = floor_from_board(all_poses, observations, sheets, offsets, times, step_s, poses, lenses,
                              args.floor_time, args.board_thickness_mm / 1000.0)
-    floor_note, floor_rms = "", None
+    floor_note, floor_rms, feet_share = "", None, None
     if floor is not None:
         normal, origin = floor[0], floor[1]
         floor_note = (f"floor from the {floor[3]} board at {floor[4]:.1f} s ({floor[5]:.1f} s still, seen by "
@@ -997,11 +1073,24 @@ def main():
         origin = feet[inliers].mean(axis=0)
         origin -= normal * (origin @ normal - offset)
         floor_rms = float(np.sqrt(np.mean((feet[inliers] @ normal - offset) ** 2)))
-        floor_note = f"floor from the toes and heels (rms {100 * floor_rms:.1f} cm over {100 * inliers.mean():.0f} %)"
+        feet_share = float(inliers.mean())
     else:
         normal, origin = camera_up(poses), aim_point(poses)
         floor_note = "NO FLOOR: Y = 0 is the cameras' aim point, not the floor (lay the board flat, or pass --body)"
         print(f"  WARNING: {floor_note}", file=sys.stderr)
+    if metre_from_body:
+        # The cameras were tied by the person alone, so the reconstruction has no unit: the eye height gives it.
+        eyes = (body_points[body["eye"] > 0] - origin) @ normal
+        target = args.eye_height or EYE_HEIGHT_RATIO * args.height
+        metre = target / float(np.percentile(eyes, 90))
+        poses = [(R, t * metre) for R, t in poses]
+        origin, body_points = origin * metre, body_points * metre
+        if floor_rms is not None:
+            floor_rms *= metre
+    if feet_share is not None:
+        floor_note = f"floor from the toes and heels (rms {100 * floor_rms:.1f} cm over {100 * feet_share:.0f} %)"
+    if metre_from_body:
+        floor_note += f"; metre from the eye height {target:.3f} m (no board seen by two cameras at once)"
     Rw = axes_from(normal, poses)
     cameras, report = [], []
     for c, name in enumerate(names):
