@@ -73,8 +73,27 @@ func test_the_effects_air_takes_no_lamps() -> void:
 	assert_eq(renderer.count("begins_with(\"dust_light\")"), 2, "the table gets no lamps, sent or replayed")
 
 
-## A renderer with a bare aerial pass and one effect [param user] sharing the air, whose shader declares
+## The effects sharing the air are static lists: other suites leave theirs in them. A stand-in for those, listed
+## for the whole file: the tests below must neither serve it from their bare pass (it has no shader to read the
+## uniforms of) nor drop it.
+var _foreign := ShaderMaterial.new()
+var _kept_users: Array[WeakRef] = []
+var _kept_new: Array[WeakRef] = []
+
+
+func before_all() -> void:
+	_foreign.shader = Shader.new()
+	AtmosphereRenderer._air_users.append(weakref(_foreign))
+
+
+func after_all() -> void:
+	AtmosphereRenderer._air_users = AtmosphereRenderer._air_users.filter(
+			func(ref: WeakRef) -> bool: return ref.get_ref() != _foreign)
+
+
+## A renderer with a bare aerial pass and [param user] alone sharing the air, whose shader declares
 ## [param names] of the pass's uniforms. Headless there is no uniform list to read: the table is filled by hand.
+## The effects listed before are set aside until _forget.
 func _renderer_with(user: ShaderMaterial, names: Array) -> AtmosphereRenderer:
 	var renderer: AtmosphereRenderer = autofree(AtmosphereRenderer.new())
 	renderer._aerial_material = ShaderMaterial.new()
@@ -83,14 +102,19 @@ func _renderer_with(user: ShaderMaterial, names: Array) -> AtmosphereRenderer:
 	for n: String in names:
 		table[n] = true
 	AtmosphereRenderer._air_names[user.shader.get_instance_id()] = table
-	AtmosphereRenderer._air_users.append(weakref(user))
+	_kept_users = AtmosphereRenderer._air_users
+	_kept_new = AtmosphereRenderer._air_new
+	var alone: Array[WeakRef] = [weakref(user)]
+	var none: Array[WeakRef] = []
+	AtmosphereRenderer._air_users = alone
+	AtmosphereRenderer._air_new = none
 	return renderer
 
 
 func _forget(user: ShaderMaterial, current: AtmosphereRenderer) -> void:
 	AtmosphereRenderer._air_names.erase(user.shader.get_instance_id())
-	AtmosphereRenderer._air_users = AtmosphereRenderer._air_users.filter(
-			func(ref: WeakRef) -> bool: return ref.get_ref() != user)
+	AtmosphereRenderer._air_users = _kept_users
+	AtmosphereRenderer._air_new = _kept_new
 	AtmosphereRenderer._current = current
 
 
@@ -150,3 +174,15 @@ func test_masks_lamps_and_the_effects_own_settings_are_never_shared() -> void:
 	assert_eq(renderer._aerial_material.get_shader_parameter("dust_light_count"), 2, "the pass itself has it")
 	_forget(user, current)
 
+
+func test_the_effects_listed_before_keep_sharing_the_air() -> void:
+	var current: AtmosphereRenderer = AtmosphereRenderer._current
+	var user := ShaderMaterial.new()
+	var renderer := _renderer_with(user, ["dust_density"])
+	renderer._set_aerial(&"dust_density", 0.4)
+	renderer._share_air_values()
+	_forget(user, current)
+	var listed: Array = AtmosphereRenderer._air_users.filter(
+			func(ref: WeakRef) -> bool: return ref.get_ref() == _foreign)
+	assert_eq(listed.size(), 1, "an effect of another suite is listed again once the test is over")
+	assert_null(_foreign.get_shader_parameter("dust_density"), "and was not served by the test's bare pass")
