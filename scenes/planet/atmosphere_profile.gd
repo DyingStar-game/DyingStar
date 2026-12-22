@@ -17,6 +17,9 @@ extends Resource
 ## march needs an order of magnitude more to do the same.
 const EXTINCTION_STEPS := 64
 
+## Step count -> where its steps end (_step_ends).
+static var _ends_of: Dictionary = {}
+
 ## Radius of the body's reference sphere (m): the ground level altitudes are measured from.
 @export var planet_radius: float = 0.0
 ## Height of the top of the atmosphere above the surface (m). 0 = airless body (no scattering).
@@ -139,22 +142,50 @@ func _ray_sphere(origin: Vector3, dir: Vector3, radius: float) -> Vector2:
 ## entirely depending on the observer's altitude — measured 126 % error on the vertical transmittance
 ## at 2000 m, which read 0.90 instead of 0.40. Since the density always falls off away from the
 ## observer on these rays, spacing the samples by i^2 puts them where the extinction actually is.
+##
+## The density functions below are written out here, and the terms that a zero coefficient cancels left out:
+## called per step, they made the 64 steps of the 5 to 7 rays of a frame 3.5 % of the main thread
+## (session of 2026-12-22). Same operations in the same order: same bits (test_optical_depth.gd).
 func _optical_depth(origin: Vector3, dir: Vector3, distance: float, steps: int, mie_scale: float = 1.0) -> Vector3:
+	var fars: PackedFloat64Array = _step_ends(steps)
 	var depth := Vector3.ZERO
 	var near := 0.0
+	var mie: Vector3 = mie_beta * mie_scale
+	var dusty: bool = mie != Vector3.ZERO
+	var absorbs: bool = absorption_beta != Vector3.ZERO
+	var slab: bool = haze_top > 0.0
+	var b0: float = haze_bottom - haze_falloff
+	var b1: float = haze_bottom + haze_falloff
+	var t0: float = haze_top - haze_falloff
+	var t1: float = haze_top + haze_falloff
 	for i in steps:
-		var far: float = distance * pow(float(i + 1) / float(steps), 2.0)
-		var point: Vector3 = origin + dir * ((near + far) * 0.5)
+		var far: float = distance * fars[i]
 		# Never below the reference sphere: see atmo_altitude() in the shader. Sandbox's valleys go to
 		# -1700 m, and an unclamped depth makes exp(+depth / scale_height) overflow.
-		var altitude: float = maxf(0.0, point.length() - planet_radius)
-		depth += (
-			rayleigh_beta * rayleigh_density(altitude)
-			+ mie_beta * mie_scale * mie_density(altitude)
-			+ absorption_beta * absorption_density(altitude)
-		) * (far - near)
+		var altitude: float = maxf(0.0, (origin + dir * ((near + far) * 0.5)).length() - planet_radius)
+		var here: Vector3 = rayleigh_beta * exp(-altitude / rayleigh_scale_height)  # rayleigh_density
+		if dusty:  # mie_density
+			if slab:
+				here += mie * (smoothstep(b0, b1, altitude) * (1.0 - smoothstep(t0, t1, altitude)))
+			else:
+				here += mie * exp(-altitude / mie_scale_height)
+		if absorbs:  # absorption_density
+			here += absorption_beta * maxf(0.0, 1.0 - absf(altitude - absorption_center) / absorption_width)
+		depth += here * (far - near)
 		near = far
 	return depth
+
+
+## Where each of [param steps] steps ends, as a share of the ray (quadratic), worked out once per count.
+static func _step_ends(steps: int) -> PackedFloat64Array:
+	var ends: PackedFloat64Array = _ends_of.get(steps, PackedFloat64Array())
+	if ends.is_empty():
+		for i in steps:
+			ends.append(pow(float(i + 1) / float(steps), 2.0))
+		var all: Dictionary = _ends_of.duplicate()
+		all[steps] = ends
+		_ends_of = all  # replaced, never edited in place: a worker may be reading it
+	return ends
 
 
 ## Mass density of the air (kg/m3) at [param altitude] (m) above the reference sphere; 0 when the

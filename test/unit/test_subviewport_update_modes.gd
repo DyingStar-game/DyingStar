@@ -11,8 +11,8 @@ extends GutTest
 const ALLOWED : Dictionary = {
 	# The settings page IS on screen whenever it exists: it is freed when the menu closes.
 	"res://ui/settings_page/settings_page.tscn": "the page exists only while the menu is open",
-	# Asked only within max_distance of the view, with the engine on, and refresh_hz <= 0.
-	"res://scenes/_universe/vehicles/rear_camera.gd": "gated by distance, power and refresh rate",
+	# The star chart on the cab's screen: only while hosted there, within max_distance, with the engine on.
+	"res://scenes/_universe/vehicles/rear_camera.gd": "the chart only, gated by distance, power and hosting",
 	# Live only while the tablet is up and read (set_live); resting, it draws when the clock turns.
 	"res://scenes/_universe/props/datapad/wrist_datapad.gd": "live only while the tablet is open on it",
 	# One mirror at a time: the nearest on screen within reach; its viewport exists only while it reflects.

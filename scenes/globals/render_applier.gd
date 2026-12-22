@@ -9,8 +9,8 @@ extends RefCounted
 ##     planet_hex_quality and mesh_lod_threshold shader globals) — process-wide despite some of their names;
 ##   - the world Environment, which AtmosphereRenderer rebuilds on every spawn and attaches here.
 ##
-## Options that someone else consumes (shadows, shadow distance, atmosphere quality, the two
-## distances) have no branch: their consumers read RenderSettings and listen to its `changed`.
+## Options that someone else consumes (shadows, shadow distance, atmosphere quality, the skin's
+## scattering, the two distances) have no branch: their consumers read RenderSettings and listen to its `changed`.
 
 ## Largest sun shadow map (px) in VR: see _in_vr.
 const VR_SUN_SHADOW_MAX := 2048

@@ -183,3 +183,25 @@ func test_dispense_stays_on_the_screen_however_many_items() -> void:
 	assert_lte(bottom, 560.0, "DISPENSE is still on the screen with %d items" % items.size())
 	var row := ui._rows.get_child(0) as Control
 	assert_gte(row.size.y, float(ItemDispenserUI.ROW_MIN_PX), "rows shrink no further than ROW_MIN_PX: the list scrolls")
+
+
+## Its step runs while the flap swings, no longer: the hatch is looked at by a timer.
+func test_a_machine_at_rest_does_not_tick() -> void:
+	var dispenser: ItemDispenser = (load(SCENE) as PackedScene).instantiate()
+	add_child_autofree(dispenser)
+	assert_false(dispenser.is_physics_processing(), "at rest")
+	var camera := Camera3D.new()
+	add_child_autofree(camera)
+	camera.global_position = dispenser.global_position + Vector3(0.0, 1.0, 2.0)
+	camera.current = true
+	var part := _box_body(Globals.LAYER_PROP)
+	add_child_autofree(part)
+	part.global_position = dispenser.tray_marker.global_position
+	await wait_physics_frames(2)
+	dispenser._watch_tray()
+	assert_true(dispenser._tray_full, "the part is seen")
+	assert_true(dispenser.is_physics_processing(), "the flap swings")
+	for i in 200:
+		dispenser._swing_flap(1.0 / 60.0)
+	assert_almost_eq(dispenser.flap.rotation.x, deg_to_rad(dispenser.flap_open_deg), 0.0001, "open")
+	assert_false(dispenser.is_physics_processing(), "at rest again")

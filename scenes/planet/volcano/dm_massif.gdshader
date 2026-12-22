@@ -50,6 +50,7 @@ instance uniform float fade_end_m = 0.0;
 const float FADE_BAND = 0.2;
 
 varying vec3 site;     // m, site frame
+varying vec3 in_tile;  // the same, from its tile's origin: tens of km from the massif's centre, site alone is some mm coarse
 varying vec3 n_site;
 varying vec4 look;     // DmMassifLook: height (m), crack -1 / edge 1, the block's number, share of the sky seen
 varying vec3 plain;    // the colour of the plain around the massif
@@ -67,6 +68,7 @@ void vertex() {
 	veined = 0.0;
 	if (teinte_instance.x < 0.0) {
 		site = (monde_vers_site * vec4(VERTEX + dm_tile_origin, 1.0)).xyz;
+		in_tile = mat3(monde_vers_site) * VERTEX;
 		n_site = mat3(monde_vers_site) * NORMAL;
 		look = CUSTOM0;
 		plain = COLOR.gba;
@@ -74,6 +76,7 @@ void vertex() {
 	} else {
 		mat3 turn = mat3(monde_vers_site) * monde_vers_planete * mat3(MODEL_MATRIX);
 		site = mat3(monde_vers_site) * (dm_tile_origin + INSTANCE_CUSTOM.xyz) + turn * VERTEX;
+		in_tile = mat3(monde_vers_site) * INSTANCE_CUSTOM.xyz + turn * VERTEX;
 		n_site = normalize(turn * NORMAL);
 		float h = site.y + dot(site.xz, site.xz) / (2.0 * planet_radius) - plaine_instance;
 		// A cliff piece carries its own look (crack to edge, block, sky); a model without vertex colours reads white.
@@ -91,9 +94,10 @@ vec4 noise(vec3 p, float period) {
 }
 
 // One of the scans on the three axes of the block's own frame: relative luminance and occlusion; dn gets its relief.
+// p is counted from the tile's origin, from is that origin: added whole, their sum would lose the stone's fine grain.
 // No tiling to hide here: every block reads its own piece, and its limits are the rock's own cracks.
-vec2 scan(vec3 p, vec3 w, float layer, vec3 gx, vec3 gy, float tile, inout vec3 dn, float relief) {
-	p /= tile;
+vec2 scan(vec3 p, vec3 from, vec3 w, float layer, vec3 gx, vec3 gy, float tile, inout vec3 dn, float relief) {
+	p = p / tile + fract(from / tile);
 	gx /= tile;
 	gy /= tile;
 	vec4 sum = vec4(0.0);
@@ -168,13 +172,16 @@ void fragment() {
 	walls *= smoothstep(8.0, 70.0, h);
 	vec3 amp = vec3(6.5, 2.6, 0.75) * walls * (1.0 - smoothstep(vec3(3000.0, 1200.0, 250.0), vec3(9000.0, 3000.0, 700.0), vec3(dist)));
 	amp.x *= mix(1.0, 0.35, smoothstep(700.0, 2400.0, dist)) * mix(0.7, 1.15, smoothstep(0.38, 0.62, wide.b));
-	float reach = amp.x + amp.y + amp.z, march = 0.0, under = 0.0, hollow = 0.0, num = 0.5;
-	vec3 ground = site, n_rock = n;
+	float reach = amp.x + amp.y + amp.z, march = 0.0, shade = 0.0, under = 0.0, hollow = 0.0, num = 0.5;
+	vec3 ground = site, stone = in_tile, n_rock = n;
 	if (reach > 0.03) {
 		mat3 to_joints = in_flat();
 		vec3 lod = max(log2(vec3(max(length(gx), length(gy)) * 1.2 * 128.0) / SIDE), vec3(0.0));
 		vec3 start = to_joints * site, at_rock = start;
-		march = planet_hex_quality >= 2 ? (1.0 - smoothstep(700.0, 1100.0, dist)) * smoothstep(0.3, 0.8, reach) : 0.0;
+		shade = planet_hex_quality >= 2 ? (1.0 - smoothstep(700.0, 1100.0, dist)) * smoothstep(0.3, 0.8, reach) : 0.0;
+		// Not within a few times its depth: rock drawn metres under the feet slides along the mesh as one walks, and the
+		// ground looks molten. There the stone stays on the mesh, its slopes, cracks and shadows with it.
+		march = shade * smoothstep(8.0, 32.0, dist / reach);
 		if (march > 0.0) {
 			vec3 ray = view_to_site(INV_VIEW_MATRIX, MODEL_MATRIX) * (-VIEW);
 			// Few steps where it is far, and where the eye looks straight into the rock.
@@ -193,6 +200,7 @@ void fragment() {
 				before = now;
 			}
 			ground = site + go * at;
+			stone = in_tile + go * at;
 			at_rock = start + dir * at;
 		}
 		under = deep(at_rock, amp, lod);
@@ -212,7 +220,7 @@ void fragment() {
 		f_at = at_rock;
 		block = mix(block, num, 0.18 * smoothstep(0.1, 0.6, walls));
 	}
-	f_n = n; f_amp = amp; f_depth = under; f_shade = march;
+	f_n = n; f_amp = amp; f_depth = under; f_shade = shade;
 
 	// 1. Which rock: each broken block has its own (blackened, grey, freshly broken), its limits nibbled by the noise.
 	// Only where the rock is bare: on the gentle slopes the blocks are buried, small patches there made a leopard skin.
@@ -251,9 +259,11 @@ void fragment() {
 	float spin = (num - 0.5) * 2.2;
 	mat3 own = mat3(vec3(cos(spin), sin(spin), 0.0), vec3(-sin(spin), cos(spin), 0.0), vec3(0.0, 0.0, 1.0))
 			* mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, cos(spin), sin(spin)), vec3(0.0, -sin(spin), cos(spin)));
-	w = pow(abs(own * n_rock), vec3(6.0));
+	// The stone faces the way of the surface it is laid on: the mesh's where the rock is not searched in depth.
+	w = pow(abs(own * normalize(mix(n, n_rock, march))), vec3(6.0));
 	w /= w.x + w.y + w.z;
-	vec3 q = own * ground * mix(0.8, 1.35, fract(num * 7.3)) + 40.0 * num;
+	float size = mix(0.8, 1.35, fract(num * 7.3));
+	vec3 q = own * stone * size, from = own * (mat3(monde_vers_site) * dm_tile_origin) * size + 40.0 * num;
 	gx = 1.4 * (own * gx); gy = 1.4 * (own * gy);
 	// The whole face's grain from afar only: nearer, the blocks are the face.
 	float near = 1.0 - smoothstep(60.0, 320.0, dist), middle = 1.0 - smoothstep(700.0, 2600.0, dist),
@@ -261,17 +271,17 @@ void fragment() {
 	vec3 dn = vec3(0.0);
 	float lum = 1.0, ao = 1.0;
 	if (far > 0.0) {
-		vec2 r = scan(q, w, kind, gx, gy, 57.0, dn, 0.7 * far);
+		vec2 r = scan(q, from, w, kind, gx, gy, 57.0, dn, 0.7 * far);
 		lum = mix(1.0, r.x, 0.40 * far);
 		ao = mix(1.0, r.y, 0.4 * far);
 	}
 	if (middle > 0.0) {
-		vec2 r = scan(q, w, kind, gx, gy, 17.0, dn, 1.1 * middle);
+		vec2 r = scan(q, from, w, kind, gx, gy, 17.0, dn, 1.1 * middle);
 		lum *= mix(1.0, r.x, 0.55 * middle);
 		ao *= mix(1.0, r.y, 0.8 * middle);
 	}
 	if (near > 0.0) {
-		vec2 r = scan(q, w, kind, gx, gy, 4.3, dn, 1.3 * near);
+		vec2 r = scan(q, from, w, kind, gx, gy, 4.3, dn, 1.3 * near);
 		lum *= mix(1.0, r.x, 0.9 * near);
 		ao *= mix(1.0, r.y, 0.9 * near);
 	}

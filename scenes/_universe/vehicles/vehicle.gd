@@ -3019,9 +3019,10 @@ func server_toggle_door(door_id: String, from_inside: bool = false) -> void:
 ## each open door the air presses closed harder than its check holds (DoorWind). The air on the doors
 ## is the weather's wind where the vehicle stands minus its own velocity: a head wind adds to the
 ## speed, a tail wind takes from it, and a gust (a dust wall's front) slams a door left open on a
-## parked truck. With every door shut — most of the time — it costs a counter test; with one open,
-## one weather read and a few multiplications per door. The leaf is measured once (door_leaf) and the
-## handles listed once.
+## parked truck. Only what the place lets in of that wind counts (_wind_let_in): none down a mine,
+## little in a hall. With every door shut — most of the time — it costs a counter test; with one open,
+## one weather read, the six shelter rays and a few multiplications per door. The leaf is measured
+## once (door_leaf) and the handles listed once.
 func _wind_on_doors() -> void:
 	if Engine.get_physics_frames() % WIND_CHECK_EVERY_FRAMES != 0 or not _door_state.values().has(true):
 		return
@@ -3030,6 +3031,8 @@ func _wind_on_doors() -> void:
 	var to_local_basis : Basis = global_basis.orthonormalized().inverse()
 	var planet := Planet.of(self)
 	var wind_world : Vector3 = planet.wind_world_at(global_position) if planet != null else Vector3.ZERO
+	if planet != null:
+		wind_world *= _wind_let_in((global_position - planet.global_position).normalized(), wind_world)
 	var air_local : Vector3 = to_local_basis * (wind_world - linear_velocity)
 	var rho : float = air_density_now()
 	for handle: VehicleDoorHandle in _wind_handles:
@@ -3048,6 +3051,21 @@ func _wind_on_doors() -> void:
 					% [uuid, handle.door_id, air_local.length() * 3.6, wind_world.length() * 3.6, torque,
 					handle.wind_hold_nm])
 			server_toggle_door(handle.door_id)
+
+
+## The share (0..1) of the weather's wind [param wind_world] that reaches the vehicle where it stands,
+## [param up] being the planet's: the weather is the open ground's, whatever is above or around. None deep in a mine
+## (MineSite.underground_at), and what the roof and the walls around leave elsewhere (ShelterProbe, as for
+## the sand's wear). From a physics frame (the rays).
+func _wind_let_in(up: Vector3, wind_world: Vector3) -> float:
+	if wind_world.is_zero_approx():
+		return 1.0
+	var open_air : float = 1.0 - MineSite.underground_at(global_position)
+	if open_air <= 0.0:
+		return 0.0
+	var shelter : Dictionary = ShelterProbe.probe(self, global_position + up * CharpyWeathering.EYE_M, up,
+			wind_world, Globals.MASK_OBSTACLE)
+	return open_air * float(shelter["wind_factor"])
 
 
 ## For the dashboard's door light: whether a door or hatch is open, and the lowest speed (km/h) at which

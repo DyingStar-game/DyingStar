@@ -114,6 +114,8 @@ const SLOW_FRAME_MS := 60.0
 ## Chunks read or read and waiting for assembly at once, beyond which admission waits: what it admits
 ## faster than the assembly takes would only pile up, and go stale there if the camera moves on.
 const ADMIT_MAX_UNASSEMBLED := 96
+## Reads the disk-cache meshes: on threads of its own when the processor has few.
+const LaneLoader := preload("res://scenes/globals/lane_loader.gd")
 ## Chunks this coarse or coarser (HEALPix nside) are the far shells: a handful covers a hemisphere, and with
 ## Nova one costs 1-27 s on a worker (2026-12-04 flight over tarsis_3: hp_n4_p49 26.6 s). They held the mesh
 ## slots, and every chunk near the camera that missed the cache waited 5-16 s behind them: they build in a lane
@@ -2609,7 +2611,7 @@ func _join_worker_tasks() -> void:
 	_pad_jobs.clear()
 	# The disk-cache reads in flight touch nothing of the planet: left to end by themselves.
 	for key: String in _cache_loads:
-		PerfTasks.leave_load(_cache_loads[key].path)
+		LaneLoader.leave(_cache_loads[key].path)
 	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
@@ -5851,8 +5853,7 @@ func _request_cache_load(info: Dictionary) -> bool:
 		_perf_end("adm:ineligible", _tki)
 	var _tkc := _perf_begin()
 	var path := _chunk_cache.mesh_path(info.key, info.lod, read_st)
-	var err := ResourceLoader.load_threaded_request(path, "", false,
-			ResourceLoader.CACHE_MODE_IGNORE)
+	var err := LaneLoader.request(path, ResourceLoader.CACHE_MODE_IGNORE)
 	_perf_end("steps:cache_load", _tkc)
 	if err != OK:
 		return false
@@ -5873,7 +5874,7 @@ func _request_cache_load(info: Dictionary) -> bool:
 ## Hand the finished disk-cache reads over: a valid mesh to the assembly
 ## queue, anything else back to the builder.
 ##
-## One walk in request order — ResourceLoader's threads finish them roughly in
+## One walk in request order — the loading threads finish them roughly in
 ## that order — under ONE budget for the status checks and the takes together.
 ## A first version scanned every read in flight, then took what was done under
 ## a budget: the reads it left loaded piled up, the scan grew with them, and a
@@ -5888,8 +5889,7 @@ func _poll_cache_loads() -> void:
 	for key: String in _cache_loads.keys():
 		if taken > 0 and (Time.get_ticks_usec() - t0) >= CACHE_POLL_BUDGET_MS * 1000.0:
 			break
-		if ResourceLoader.load_threaded_get_status(_cache_loads[key].path) \
-				== ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if LaneLoader.status(_cache_loads[key].path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		taken += 1
 		var entry: Dictionary = _cache_loads[key]
@@ -5898,8 +5898,7 @@ func _poll_cache_loads() -> void:
 		if _arrival != null:
 			ChunkArrival.stamp(info, "read1")
 		var mesh: ArrayMesh = null
-		if ResourceLoader.load_threaded_get_status(entry.path) == ResourceLoader.THREAD_LOAD_LOADED:
-			mesh = ResourceLoader.load_threaded_get(entry.path) as ArrayMesh
+		mesh = LaneLoader.take(entry.path) as ArrayMesh
 		# Built without a pad, a village or a cave this session knows of there (or with one that went away):
 		# the file is sound, it is the ground that moved. Built again, and written over.
 		var _rg_have: Dictionary = mesh.get_meta(RUNTIME_GROUND_META, {}) if mesh != null else {}
@@ -6552,6 +6551,8 @@ var _nova_rock_jobs := {}
 var _nova_scatter_gen := 0
 ## The blocks of rocks coming up out of the ground (NovaScatter.grown_at): node id → since when (ms).
 var _nova_growing := {}
+## The longest view distance (m) of _nova_descs' layers: past it a chunk carries nothing.
+var _nova_farthest_m := 0.0
 
 
 ## Opens the body's Nova data when it has some (client and editor only).
@@ -6608,6 +6609,9 @@ func _nova_descs_read(descs: Array, gen: int) -> void:
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
+	_nova_farthest_m = 0.0
+	for d: Dictionary in descs:
+		_nova_farthest_m = maxf(_nova_farthest_m, float(d.view_m))
 	for info: Dictionary in _active_chunks.values():
 		var mi = info.get("mesh_instance")
 		if mi is MeshInstance3D and is_instance_valid(mi):
@@ -6714,11 +6718,7 @@ func _nova_dress_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void
 ## whole of every chunk near the camera, 16 blocks of 200 m each, for the handful it is drawn on: most of a
 ## village's minute of laying (2026-11-27).
 func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt64Array) -> PackedInt64Array:
-	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
-	# Along the ground, then up to the camera: a chunk's centre is on the reference sphere, kilometres
-	# under a high plateau, so the straight line to it says nothing of how near the chunk is.
-	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
-	var away := maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
+	var away := _nova_away(info)
 	var cam := Vector3(_last_local_cam - Vector3(mi.position))
 	var wanted := PackedInt64Array()
 	wanted.resize(_nova_descs.size())
@@ -6737,6 +6737,15 @@ func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt6
 		wanted[i] = NovaScatter.blocks_within(boxes, cam, lay_reach) \
 				| (had & NovaScatter.blocks_within(boxes, cam, keep_reach))
 	return wanted
+
+
+## How far (m) the camera is from chunk [param info], at the least. Along the ground, then up to the camera: a
+## chunk's centre is on the reference sphere, kilometres under a high plateau, so the straight line to it says
+## nothing of how near the chunk is.
+func _nova_away(info: Dictionary) -> float:
+	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
+	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
+	return maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
 
 
 ## The blocks' boxes of [param mi]'s ground cut [param blocks] a side (NovaScatter.block_boxes), kept on the
@@ -7009,6 +7018,11 @@ func _nova_casts_shadow(key: Array) -> bool:
 ## is stopped and its answer dropped (a chunk rebuilt when a village's pads level its ground was laid twice).
 func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void:
 	if _nova_descs.is_empty() or not mesh.has_meta("nova_grid"):
+		return
+	# Most chunks carry nothing and stay so: 330 of them looked at every 30 m, a few near the camera
+	# (session of 2026-12-22).
+	if not mi.has_meta("nova_asked") and not mi.has_meta("nova_laid") \
+			and _nova_away(info) > _nova_farthest_m * _terrain_mult + NOVA_RELAY_STEP_M:
 		return
 	if int(mi.get_meta("nova_mesh_id", 0)) != mesh.get_instance_id() \
 			or int(mi.get_meta("nova_gen", -1)) != _nova_scatter_gen:
