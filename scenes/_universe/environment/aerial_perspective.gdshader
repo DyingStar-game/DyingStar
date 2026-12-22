@@ -14,6 +14,7 @@ render_mode blend_mix, depth_test_disabled, depth_draw_never, cull_disabled, uns
 #include "res://scenes/_universe/environment/weather_common.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_sea_mie.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_sea_pattern.gdshaderinc"
+#include "res://scenes/_universe/environment/orbit_view.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_sea.gdshaderinc"
 #include "res://scenes/_universe/environment/dust_layer.gdshaderinc"
 #include "res://scenes/_universe/environment/air_between.gdshaderinc"
@@ -103,7 +104,16 @@ void fragment() {
 		sea = sea_behind_air(SCREEN_UV, world_dir, sea, sea_t, sea_reach);
 		float dust_t;
 		vec3 dust = dust_march(world_dir, distance_to_surface, FRAGCOORD.xy, dust_t);
-		vec3 behind = (texture(screen_tex, SCREEN_UV).rgb * transmittance + air * open_sky) * sea_t + sea * open_sky;
+		vec3 ground = texture(screen_tex, SCREEN_UV).rgb;
+		// A dusty body from an orbit (OrbitView): the dust's veil over its plateaus.
+		float pixel_m = distance_to_surface * sea_pixel_rad;
+		float from_orbit = orbit_on > 0.0 ? orbit_on * sea_far_share(pixel_m) : 0.0;
+		if (from_orbit > 0.0) {
+			vec3 dir_q = sea_frame * world_dir;
+			vec3 up_there = normalize(sea_cam + sea_up * sea_radius + dir_q * distance_to_surface);
+			ground = orbit_ground(ground, up_there, dir_q, sea_frame * to_star, sea_sun * sea_ms_gain, pixel_m, from_orbit);
+		}
+		vec3 behind = (ground * transmittance + air * open_sky) * sea_t + sea * open_sky;
 		ALBEDO = behind * dust_t + dust * open_sky;
 		ALPHA = 1.0;
 		if (sea_debug == 1) {

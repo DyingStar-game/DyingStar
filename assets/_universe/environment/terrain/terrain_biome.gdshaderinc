@@ -220,6 +220,10 @@ varying vec3 nova_fine_pos;
 // Canyon strata by altitude (COLOR.a < 1 only on canyon ground): canyon_strata_albedo().
 #include "res://assets/_universe/environment/terrain/canyon_strata.gdshaderinc"
 #include "res://assets/_universe/environment/terrain/ground_slabs.gdshaderinc"
+#ifdef NOVA
+// The ground's zones blended into each other from an orbit: orbit_ground_share(), orbit_ground_colour().
+#include "res://assets/_universe/environment/terrain/orbit_colours.gdshaderinc"
+#endif
 
 
 // ── The crack network painted where it is not carved (2026-12-06) ──
@@ -1776,10 +1780,21 @@ void fragment() {
 	ALBEDO = clamp(biome_color * st_col * mod * albedo_multiplier, vec3(0.0), vec3(1.0));
 	if (cor_w > 0.0) {
 		ALBEDO = mix(ALBEDO, clamp(cor_col, vec3(0.0), vec3(1.0)), cor_w);
+	}
+	// From an orbit, the zones' blended colours (orbit_colours.gdshaderinc); the canals' shade over them is then the painted
+	// network's, whose cracks thinner than a pixel average (crack_view takes one of its points a pixel: grain).
+	float from_orbit = 0.0;
+#ifdef NOVA
+	from_orbit = orbit_ground_share(cam_dist) * COLOR.a;
+	if (from_orbit > 0.0) {
+		ALBEDO = orbit_ground_colour(ALBEDO, body_pos, cam_dist, from_orbit);
+	}
+#endif
+	if (cor_w > 0.0) {
 		// In a canal's shade: the sky's light only, a little bluer.
-		ALBEDO *= mix(vec3(1.0), mix(crack_paint_shade * vec3(0.87, 0.91, 1.0), vec3(1.0), min(crack_day, 1.0)) * max(crack_day, 1.0), cor_w);
+		ALBEDO *= mix(vec3(1.0), mix(crack_paint_shade * vec3(0.87, 0.91, 1.0), vec3(1.0), min(crack_day, 1.0)) * max(crack_day, 1.0), cor_w * (1.0 - from_orbit));
 		// The walls are translucent: a little of the day comes through the rock, into their shade too.
-		EMISSION += ALBEDO * star_light_color * star_light_energy * COR_GLOW * cor_w * cor_glow
+		EMISSION += ALBEDO * star_light_color * star_light_energy * COR_GLOW * cor_w * cor_glow * (1.0 - from_orbit)
 				* smoothstep(-0.02, 0.3, dot(star_dir_world, planet_radial_world));
 	}
 	// Canyon strata (canyon_strata.gdshaderinc): the layer's colour in place of the zone's tint, on canyon ground only,
@@ -1788,14 +1803,14 @@ void fragment() {
 	ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
 			canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, cy_rough);
 	// The crack network painted where this chunk is too coarse to carve it, lit by the star (crack_paint_light).
-	if (crack_paint > 0.0 && cor_w < 1.0) {
+	if (crack_paint > 0.0 && (cor_w < 1.0 || from_orbit > 0.0)) {
 		float pixel_m = length(fwidth(body_pos));
 		vec3 eye_w = normalize((INV_VIEW_MATRIX * vec4(-VERTEX, 0.0)).xyz);
 		vec2 ck = crack_paint_light(body_pos, pixel_m, planet_radial_world, star_dir_world, eye_w,
 				mat3(MODEL_MATRIX), dot(normalize(world_normal), planet_radial_world));
 		// The shade is the sky's: a little bluer than the ground's own colour.
 		vec3 tint = mix(vec3(0.82, 0.88, 1.0), vec3(1.0), clamp(ck.x, 0.0, 1.0));
-		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y * (1.0 - cor_w));
+		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y * max(1.0 - cor_w, from_orbit));
 	}
 
 	// Increase roughness on steep cliff faces for a more matte rock look.

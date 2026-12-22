@@ -166,6 +166,7 @@ const NOISE_TEXELS: int = 96
 const NOISE_CELLS: float = 14.0
 
 const Flow := preload("res://scenes/weather/dust_sea_flow.gd")
+const Orbit := preload("res://scenes/weather/orbit_view.gd")
 
 ## The sea's thickness factor now (1 = the calibrated default).
 var factor: float = 1.0
@@ -179,6 +180,8 @@ var _anchor: Vector3 = Vector3.ZERO
 var _anchor_set: bool = false
 ## The surface around the eye, simulated (DustSeaFlow).
 var _flow: Flow = Flow.new()
+## The body as it reads from an orbit (OrbitView).
+var _orbit: Orbit = Orbit.new()
 ## How far under its mean top the sea stands at the eye (m, 0 on the open sea): the bed of a dry canal is in the clear,
 ## however low (DustSeaFlow.eye_surface_m).
 var _ebb_m: float = 0.0
@@ -279,6 +282,7 @@ func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, del
 	_push_sea(renderer)
 	_push_view(renderer, camera, cam_planet.length() - data.radius)
 	_push_light(renderer, profile)
+	_orbit.animate(renderer, data, cam_planet.length() - data.radius, _pixel_rad(camera), delta)
 	var tok: int = ClientPerf.scope_begin()
 	_flow.animate(renderer, planet, cam_planet, _anchor, _wind_planet, to_planet * renderer.sun.star_direction, SEA_TOP_M, delta)
 	ClientPerf.scope_end("sea:flow", tok)
@@ -294,6 +298,7 @@ func off(renderer: AtmosphereRenderer) -> void:
 		renderer.set_dust_param(&"sea_on", 0)
 		renderer.set_dust_param(&"dust_veil_beta", 0.0)
 		renderer.set_dust_param(&"sea_flow_on", 0)
+		_orbit.off(renderer)
 		_flow.free_resources()
 		_flow = Flow.new()
 	_on = false
@@ -581,8 +586,12 @@ func _push_view(renderer: AtmosphereRenderer, camera: Camera3D, altitude: float)
 	var share: float = clampf((altitude - RAYS_FROM_M) / (RAYS_FULL_M - RAYS_FROM_M), 0.0, 1.0)
 	renderer.set_dust_param(&"sea_rays", 1 + int(round(share * float(RAYS_MAX - 1))))
 	renderer.set_dust_param(&"sea_far", FAR_M)
-	var height_px: float = maxf(camera.get_viewport().get_visible_rect().size.y, 1.0)
-	renderer.set_dust_param(&"sea_pixel_rad", deg_to_rad(camera.fov) / height_px)
+	renderer.set_dust_param(&"sea_pixel_rad", _pixel_rad(camera))
+
+
+## The angle one pixel of [param camera]'s picture spans (rad).
+static func _pixel_rad(camera: Camera3D) -> float:
+	return deg_to_rad(camera.fov) / maxf(camera.get_viewport().get_visible_rect().size.y, 1.0)
 
 
 ## The noise handed to [param renderer] once made (its making starts at the first ask).

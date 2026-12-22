@@ -2093,6 +2093,51 @@
 			"license": "unknown"
 		},
 		{
+			"asset": "corundum_crystal_cluster_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_crystal_cluster_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "corundum_gem_pile_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/rocks/corundum_crystals/corundum_gem_pile_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "courthouse.png",
 			"path": "res://assets/textures/map_markers/courthouse.png",
 			"author": "WarpZone",
@@ -3997,6 +4042,24 @@
 			"author": "WarpZone",
 			"source": "Discord",
 			"id": "111043432687874048",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "orbit_colours.webp",
+			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_colours.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "orbit_currents.webp",
+			"path": "res://assets/planets/tarsis_3/environment/orbit/orbit_currents.webp",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
 			"url": "",
 			"license": "CC BY-NC-SA 4.0"
 		},

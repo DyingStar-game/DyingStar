@@ -274,6 +274,14 @@ d'au-dessus la mer est crème et modelée par le soleil (`DustSea.TOP_*`) ; dess
 (`TOP_FAR_FROM_M`, `TOP_FAR_FULL_M`), elle retrouve le blanc des réglages communs. `client.ini` `debug_no_sea_flow=true` éteint
 la simulation seule.
 
+Vue **d'orbite** (`OrbitView`), la mer montre des courants de poussière sombre et claire au lieu d'un blanc uni, une fine
+poussière voile les plateaux, les côtes s'effilochent, le bord de la planète redevient bleu et les zones de couleur du sol se
+fondent les unes dans les autres au lieu d'être coupées droit. Tout vient avec la distance (`FAR_FROM_M`, `FAR_FULL_M` pour la
+mer ; de 20 à 90 km d'altitude pour le sol) : près du sol et en vol rien ne change, et ni le relief, ni les biomes, ni les
+données de l'atmosphère ne sont touchés. Deux cartes de la planète entière portent ce dessin
+(`assets/planets/<planète>/environment/orbit/`) ; elles sont tirées de la carte publiée : **à refaire si ses zones ou ses côtes
+changent**. Une planète sans ces cartes garde la vue d'avant.
+
 **Sonde Alt+J** (outil de développement, versions debug et éditeur seulement) : un appui écrit dans
 `user://dust_sea_probe/` (chemin affiché dans la sortie) un JSON de tout ce qui est réellement envoyé au rendu
 (paramètres de la mer et de la poussière, état de `DustSea`, œil, soleil, ambiance, météo à l'œil, et pour chaque

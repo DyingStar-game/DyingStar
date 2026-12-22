@@ -452,6 +452,10 @@ vec3 sea_albedo(vec3 q, float over, float blur, float far) {
 		}
 	}
 	vec3 base = mix(mix(sea_white, rock, tint), sea_far_colour, sea_far_colour_share * far) * swirl;
+	if (orbit_on > 0.0 && far > 0.0) {
+		// From an orbit: the currents' dark and bright dust (orbit_view.gdshaderinc).
+		base = mix(base, orbit_dust(orbit_currents_at(normalize(q + sea_up * sea_radius), blur).r), far * orbit_on);
+	}
 	float w = 1.0 - smoothstep(250.0, 700.0, blur);
 	if (w <= 0.0) {
 		return base;
@@ -517,6 +521,11 @@ vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans, out flo
 		float depth_under = sea_top - sea_altitude(sea_cam + d * limit);
 		open_m *= smoothstep(-20.0, 90.0, depth_under);
 		if (sea_far_coast_m > 0.0) {
+			float ground_px = limit * sea_pixel_rad;
+			if (orbit_on > 0.0 && depth_under > 0.0 && ground_px > sea_far_from_m) {
+				vec3 ground_n = normalize(sea_cam + d * limit + sea_up * sea_radius);
+				depth_under += (orbit_currents_at(ground_n, ground_px).g - 0.6) * orbit_coast_m * orbit_on;
+			}
 			coast = smoothstep(0.0, sea_far_coast_m, depth_under);
 		}
 	}
@@ -613,7 +622,7 @@ vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans, out flo
 		float below = sea_beta * sea_depth_between(sea_ground, alt);
 		float mu;
 		vec3 air = sea_air(q, sun_q, mu);
-		air = mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))), sea_neutral);
+		air = mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))), mix(sea_neutral, orbit_neutral, far * orbit_on));
 		// The banks' own shadows, near enough to be seen.
 		float shade = 1.0 - smoothstep(60.0, 220.0, blur);
 		float to_sun = column / max(mu, 0.05);
@@ -639,11 +648,15 @@ vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans, out flo
 		float multi = sunward * (1.0 + SEA_TWO_STREAM * below) / (1.0 + SEA_TWO_STREAM * (below + column));
 		if (far_l < 0.0) {
 			far_l = far > 0.0 && (sea_far_billow > 0.0 || sea_far_lunar > 0.0) ? sea_far_light(q, n, sun_q, d, mu, far) : 1.0;
+			if (orbit_on > 0.0 && far > 0.0) {
+				far_l *= mix(1.0, orbit_swell_light(n, sun_q, blur), far * orbit_on);
+			}
 		}
 		float dusk = mix(-0.25, -0.03, clamp(sea_far_crisp, 0.0, 1.0) * far);
 		float thick = 1.0 + 0.35 * (s.y - 0.5);
 		vec3 lit = sea_eye_gain * albedo * thick * (sea_sun * air * (sea_direct_gain * phase * beam * mie + sea_ms_gain * multi * soft) * far_l
-				+ sea_ambient * mix(0.55, 1.0, exp(-0.02 * depth_l)) * smoothstep(dusk, 0.05, mu)) * mix(1.0, sea_far_gain, far);
+				+ sea_ambient * mix(0.55, 1.0, exp(-0.02 * depth_l)) * smoothstep(dusk, 0.05, mu))
+				* mix(1.0, mix(sea_far_gain, orbit_sea_gain, orbit_on), far);
 		// The next step starts where this one ends.
 		s = s_b;
 		alt = alt_b;
