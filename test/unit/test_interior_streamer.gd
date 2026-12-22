@@ -31,8 +31,19 @@ func test_interiors_come_and_go_with_the_camera() -> void:
 		await wait_process_frames(1)  # one interior a frame
 		streamer.refresh(Vector3(-3.0, 1.3, 1.3))
 	assert_eq(_furnished(rooms), rooms.get_child_count(), "all near: all furnished")
-	streamer.refresh(Vector3(500.0, 0.0, 0.0))
-	assert_eq(_furnished(rooms), 0, "far: all freed")
+	await wait_process_frames(1)
+	for look in 2:
+		streamer.refresh(Vector3(500.0, 0.0, 0.0))
+	assert_eq(_furnished(rooms), rooms.get_child_count() - 1, "far: one freed a frame")
+	assert_true(streamer._freeing, "and looked at again the next one")
+	for i in rooms.get_child_count():
+		await wait_process_frames(1)
+		streamer.refresh(Vector3(500.0, 0.0, 0.0))
+	assert_eq(_furnished(rooms), 0, "then all")
+	assert_false(streamer._freeing)
+	await wait_process_frames(1)
+	streamer.refresh(Vector3(-3.0, 1.3, 1.3), false)
+	assert_eq(_furnished(rooms), 0, "a frame that only frees furnishes nothing")
 	KnownEngineErrors.forgive_floor_material(self)
 
 
@@ -78,6 +89,7 @@ func test_an_interior_instanced_again_shows_the_kept_state() -> void:
 	streamer.refresh(Vector3(-3.0, 1.3, 1.3))
 	var door := _rooms(building).get_node("0-0-0/" + DOOR) as MovingPart
 	assert_true(door.is_on, "open as the building keeps it")
+	await wait_process_frames(1)  # one freed a frame
 	streamer.refresh(Vector3(500.0, 0.0, 0.0))
 	await wait_process_frames(1)
 	building.apply_prop_data({"furniture": {key: false}})  # shut meanwhile, nobody near
