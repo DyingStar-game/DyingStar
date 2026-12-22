@@ -23,7 +23,8 @@ const PIN_DEBUG_MAX: int = 200
 
 ## Physics activity freeze (Part A — server FPS): a body that has SETTLED (negligible drift, so it
 ## stops jittering) AND is far from every player is frozen, so Jolt stops simulating it. It unfreezes
-## as soon as a player comes within ACTIVE_RADIUS, so it stays pushable/mineable. Only bodies WE froze
+## as soon as a player comes within ACTIVE_RADIUS, so it stays pushable/mineable: asleep where it lay, or
+## awake if it was moving (PropRest). Only bodies WE froze
 ## are unfrozen (design-frozen props — storage boxes, carried, in a bed — are left alone).
 const SETTLE_EPS: float = 0.05       # m of net drift below which a body counts as "not moving"
 const SETTLE_TICKS: int = 15         # consecutive still ticks (~1.5 s at the pin cadence) before freezing
@@ -1017,6 +1018,9 @@ func _cull_settled_bodies() -> void:
 			st["ref"] = local_pos
 		_cull_settle[id] = st
 		if int(st["ticks"]) >= SETTLE_TICKS:
+			var sync := PropSync.of(rb)
+			if sync != null:
+				sync.server_came_to_rest()  # still for SETTLE_TICKS, even if Jolt never let it sleep
 			_freeze_culled_body(rb)
 
 ## Wake every culled-frozen body a player has come within ACTIVE_RADIUS of. Walks the 3x3x3 cells
@@ -1237,6 +1241,11 @@ func _ground_missing_under(body: Node3D) -> bool:
 ## lets it go on the first tick its collision is in place.
 var _ground_held: Dictionary = {}
 const GROUND_HOLD_META := "_ground_hold"
+## Physics steps between a body's collider coming back and the body being put to sleep: Jolt wakes a body whose
+## shapes changed, on the next step (test/perf/rock_pile_wake_probe).
+const REST_STEPS := 2
+## Main-thread time (µs) a frame spends putting bodies to rest: each asks the physics space for its support.
+const REST_BUDGET_US := 1000
 
 
 ## Hold [param rb] frozen if the ground under it is not built yet. True when held.
@@ -1262,8 +1271,41 @@ func _drop_ground_hold(rb: RigidBody3D) -> bool:
 	if not rb.has_meta(GROUND_HOLD_META):
 		return false
 	rb.remove_meta(GROUND_HOLD_META)
+	rb.remove_meta(PropRest.HELD_SPEED_META)
+	rb.remove_meta(PropRest.REST_META)
 	_ground_held.erase(rb.get_instance_id())
 	return true
+
+
+## Bring back asleep [param rb], frozen until then: held like a body with no ground yet, then see _finish_rest.
+func _lay_to_rest(rb: RigidBody3D) -> void:
+	rb.freeze = true
+	rb.set_meta(GROUND_HOLD_META, true)
+	rb.set_meta(PropRest.REST_META, Engine.get_physics_frames())
+	_ground_held[rb.get_instance_id()] = rb
+
+
+## Let go of [param rb], held by _lay_to_rest, once it can be: asleep on what holds it up, or awake when nothing does
+## (saved in mid-air, or its support went while nobody was there).
+## [param may_ask]: may the physics space be asked for its support now?
+func _finish_rest(rb: RigidBody3D, may_ask: bool) -> void:
+	if not _is_cullable_body(rb):
+		_drop_ground_hold(rb)  # picked up or loaded meanwhile: its carrier owns its freeze
+		return
+	if rb.has_method("server_shape_ready") and not rb.server_shape_ready():
+		rb.set_meta(PropRest.REST_META, Engine.get_physics_frames())  # the steps count from its last shape
+		return
+	rb.freeze = true  # a rock lets itself go once its cuts are replayed
+	if not may_ask or Engine.get_physics_frames() - int(rb.get_meta(PropRest.REST_META)) < REST_STEPS \
+			or _ground_missing_under(rb):
+		return
+	var asleep: bool = PropRest.supported(rb)
+	_drop_ground_hold(rb)
+	_set_prop_sync_ticking(rb, true)
+	rb.freeze = false
+	rb.linear_velocity = Vector3.ZERO
+	rb.angular_velocity = Vector3.ZERO
+	rb.sleeping = asleep
 
 
 ## Per tick: wake the held bodies whose ground now exists.
@@ -1271,16 +1313,21 @@ func _release_ground_holds() -> void:
 	if _ground_held.is_empty():
 		return
 	var released: int = 0
+	var rest_until: int = Time.get_ticks_usec() + REST_BUDGET_US
 	for id in _ground_held.keys():
 		var rb = _ground_held[id]
 		if not is_instance_valid(rb) or not (rb as RigidBody3D).has_meta(GROUND_HOLD_META):
 			_ground_held.erase(id)
 			continue
+		if (rb as RigidBody3D).has_meta(PropRest.REST_META):
+			_finish_rest(rb, Time.get_ticks_usec() < rest_until)
+			continue
 		if _ground_missing_under(rb):
 			continue
+		var speed: Vector3 = rb.get_meta(PropRest.HELD_SPEED_META, Vector3.ZERO)
 		_drop_ground_hold(rb)
 		rb.freeze = false
-		rb.linear_velocity = Vector3.ZERO
+		rb.linear_velocity = speed
 		rb.angular_velocity = Vector3.ZERO
 		released += 1
 	if released > 0:
@@ -1309,12 +1356,15 @@ func _unfreeze_culled_body(rb: RigidBody3D) -> void:
 			rb.global_transform)
 	_set_body_shapes_disabled(rb, false)
 	rb.set_physics_process(true)
-	_set_prop_sync_ticking(rb, true)
-	rb.freeze = false
-	rb.linear_velocity = Vector3.ZERO
-	rb.angular_velocity = Vector3.ZERO
 	rb.remove_meta("_culled_frozen")
 	_cull_index_active(rb)  # back into the per-tick active set, out of its cell bucket
+	if not rb.has_meta(ZONE_FROZEN_META) and PropRest.may_rest(rb):
+		_lay_to_rest(rb)  # where Horizon has it, and it does not move: nothing to send either
+		return
+	_set_prop_sync_ticking(rb, true)
+	rb.freeze = false
+	rb.angular_velocity = Vector3.ZERO
+	_resume_speed(rb)
 	if rb.has_meta(ZONE_FROZEN_META):
 		# Another server simulates this body: awake for the culler, still frozen for the zone.
 		rb.freeze = true
@@ -1322,7 +1372,9 @@ func _unfreeze_culled_body(rb: RigidBody3D) -> void:
 		_set_prop_sync_ticking(rb, false)
 	else:
 		# Woken by a player's approach, which says nothing about the chunk under THIS body.
-		_hold_if_no_ground(rb)
+		var speed: Vector3 = rb.linear_velocity
+		if _hold_if_no_ground(rb):
+			rb.set_meta(PropRest.HELD_SPEED_META, speed)
 	# Force a replication resend so it re-registers in Horizon/GORC for nearby clients after idling.
 	# The replication state lives on the PropSync component when the prop has one, on the root for a
 	# not-yet-migrated legacy prop — reading it off the root only would silently skip every PropSync
@@ -1332,6 +1384,24 @@ func _unfreeze_culled_body(rb: RigidBody3D) -> void:
 		state = rb
 	if "server_last_position" in state:
 		state.server_last_position = Vector3.INF
+
+## Give [param rb] back the speed it was saved with (none when it lay still, or never said).
+func _resume_speed(rb: RigidBody3D) -> void:
+	var sync := PropSync.of(rb)
+	rb.linear_velocity = PropRest.velocity_from(sync.server_motion if sync != null else null, rb.get_parent())
+
+
+## A prop created near a player: does it come from the database at rest, rather than from someone's hands, a cut or a
+## machine just now? Then it is laid to rest too, as the ones a player walks up to.
+func _created_at_rest(prop: Node, event: Dictionary) -> bool:
+	if not _is_cullable_body(prop) or PropSync.of(prop) == null:
+		return false
+	if (prop as RigidBody3D).freeze and not prop.has_method("server_shape_ready"):
+		return false  # frozen by its own design; a rock is only frozen while its cuts are replayed
+	var motion: Variant = PropSync.of(prop).server_motion
+	return motion != null and not PropRest.is_moving(motion) \
+			or motion == null and str(event.get("event", "")) == "initial_object"
+
 
 ## The PropSync component is a CHILD node, so it keeps ticking when we disable the host body's own
 ## _physics_process — and PropNet.server_tick then runs per frame for a body that cannot move. Every
@@ -2495,6 +2565,9 @@ func _adopt_transferred_prop(prop: Node3D, object_data: Dictionary) -> void:
 		PhysicsServer3D.body_set_state(prop.get_rid(), PhysicsServer3D.BODY_STATE_TRANSFORM, prop.global_transform)
 		prop.linear_velocity = Vector3.ZERO
 		prop.angular_velocity = Vector3.ZERO
+	var sync := PropSync.of(prop)
+	if sync != null:
+		sync.server_motion = object_data.get("motion")
 	if prop.has_method("server_adopt_state"):
 		prop.server_adopt_state(object_data)
 	elif CharpyBody.of(prop) != null:  # a damageable prop: its dents come with it
@@ -2665,7 +2738,8 @@ func _materialize_event(event: Dictionary) -> Node:
 		# thousands of rocks. Freeze settled free bodies up front instead; the culler unfreezes them
 		# (they carry the _culled_frozen flag) as soon as a player comes within ACTIVE_RADIUS. A body
 		# already near a player (rare at boot, possible on later GORC streaming) stays awake.
-		if _is_cullable_body(spawnable_prop_instance) and not _player_within(pos, ACTIVE_RADIUS):
+		if _is_cullable_body(spawnable_prop_instance) and (not _player_within(pos, ACTIVE_RADIUS)
+				or _created_at_rest(spawnable_prop_instance, event)):  # the next sweep brings it back asleep
 			_freeze_culled_body(spawnable_prop_instance)
 		elif spawnable_prop_instance is RigidBody3D and _ground_missing_under(spawnable_prop_instance):
 			# Nothing under it YET. Terrain collision is built chunk by chunk on worker threads, and at
@@ -2685,6 +2759,8 @@ func _materialize_event(event: Dictionary) -> Node:
 			_freeze_culled_body(spawnable_prop_instance)
 		else:
 			spawnable_prop_instance.set_physics_process(true)
+			if _is_cullable_body(spawnable_prop_instance):
+				_resume_speed(spawnable_prop_instance)
 
 	for pending_message in pending_messages_player_parenting.duplicate():
 		if pending_message["data"]["object_data"]["parent_id"] == event["data"]["object_uuid"]:
@@ -4548,6 +4624,11 @@ func _zone_unfreeze_prop(prop: Node) -> void:
 	_set_prop_sync_ticking(prop, true)
 	if prop is RigidBody3D:
 		(prop as RigidBody3D).freeze = prev.get("freeze", false)
+		var sync := PropSync.of(prop)
+		if not prev.get("freeze", false) and _is_cullable_body(prop) and sync != null and sync.server_motion != null \
+				and PropRest.may_rest(prop as RigidBody3D):
+			_lay_to_rest(prop as RigidBody3D)  # it lay still at the other server
+			return
 		# A merge hands us a zone whose ground we have not built: wait for it.
 		_hold_if_no_ground(prop as RigidBody3D)
 

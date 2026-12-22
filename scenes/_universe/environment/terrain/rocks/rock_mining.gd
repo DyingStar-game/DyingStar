@@ -1642,6 +1642,7 @@ func server_perforate(hit_local: Vector3, _push_dir_local: Vector3 = Vector3.ZER
 	# check_rock() on purpose: check_rock appends the NEXT crack plane for OUR geometry, and the
 	# other half has different geometry — it computes its own once its cut is applied.
 	_server_create_side2_rock(cut_i)
+	PropRest.wake_neighbours(self)  # what lies on the half that goes
 	# Our own amputation. _apply_cuts holds physics off while the shape, the hull and the centre of
 	# mass all change, then hands the piece back to Jolt: the new centre of mass is what makes the
 	# two halves topple off each other and settle to sleep, with no scripted impulse.
@@ -1652,6 +1653,12 @@ func server_perforate(hit_local: Vector3, _push_dir_local: Vector3 = Vector3.ZER
 	# TEMPORARY (mining debug): size + mass of BOTH halves. Not awaited — it polls for the other
 	# half, which does not exist yet at this point.
 	_debug_print_halves(side2_uuid)
+
+## Server: is this rock the shape it will stand as? Not while its cuts are being replayed: it is still whole, inside
+## the pieces it was cut from (GameServer lays it to rest, or lets it fall, only then).
+func server_shape_ready() -> bool:
+	return not _apply_cuts_running
+
 
 ## TEMPORARY (mining debug): print the longest side and the real mass of the TWO pieces the cut just
 ## produced, server-side. Ours is measured straight away; the other half has to be looked up by uuid

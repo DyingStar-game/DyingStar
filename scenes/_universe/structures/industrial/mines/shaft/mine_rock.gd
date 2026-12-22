@@ -63,6 +63,11 @@ func interact(interactor: Node = null) -> bool:
     return _shaped and super.interact(interactor)
 
 
+## Nor before its block is known, or while it is held in the wall it comes from.
+func server_shape_ready() -> bool:
+    return (_shaped or _failed) and not _holding and super.server_shape_ready()
+
+
 ## The mine this block came from, when it is live here.
 func mine() -> MineSite:
     return MineSite.find(str(mine_block.get("mine", "")))
@@ -200,6 +205,7 @@ func _hold_release() -> void:
     freeze = false
     var frame := MineSite.face_frame_in(site.layout(), int(mine_block.gallery), float(mine_block.from_m))
     linear_velocity = (site.global_basis * frame.basis.z).normalized() * RELEASE_SPEED_M_S
+    PropRest.move_on(self, linear_velocity)
 
 
 ## Server: pass through the players within reach while falling (see SPARE_PLAYERS_M).

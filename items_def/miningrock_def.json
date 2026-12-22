@@ -18,6 +18,7 @@
 				"position",
 				"rotation",
 				"parent_id",
+				"motion",
 				"can_be_breakable",
 				"inert_density"
 			]
