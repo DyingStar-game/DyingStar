@@ -6466,6 +6466,8 @@ var _nova_rock_descs: Array = []
 var _nova_rock_jobs := {}
 ## Bumped on every scatter rebuild: a worker result of an older generation is dropped.
 var _nova_scatter_gen := 0
+## The longest view distance (m) of _nova_descs' layers: past it a chunk carries nothing.
+var _nova_farthest_m := 0.0
 
 
 ## Opens the body's Nova data when it has some (client and editor only).
@@ -6522,6 +6524,9 @@ func _nova_descs_read(descs: Array, gen: int) -> void:
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
+	_nova_farthest_m = 0.0
+	for d: Dictionary in descs:
+		_nova_farthest_m = maxf(_nova_farthest_m, float(d.view_m))
 	for info: Dictionary in _active_chunks.values():
 		var mi = info.get("mesh_instance")
 		if mi is MeshInstance3D and is_instance_valid(mi):
@@ -6628,11 +6633,7 @@ func _nova_dress_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void
 ## whole of every chunk near the camera, 16 blocks of 200 m each, for the handful it is drawn on: most of a
 ## village's minute of laying (2026-11-27).
 func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt64Array) -> PackedInt64Array:
-	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
-	# Along the ground, then up to the camera: a chunk's centre is on the reference sphere, kilometres
-	# under a high plateau, so the straight line to it says nothing of how near the chunk is.
-	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
-	var away := maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
+	var away := _nova_away(info)
 	var cam := Vector3(_last_local_cam - Vector3(mi.position))
 	var wanted := PackedInt64Array()
 	wanted.resize(_nova_descs.size())
@@ -6651,6 +6652,15 @@ func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt6
 		wanted[i] = NovaScatter.blocks_within(boxes, cam, lay_reach) \
 				| (had & NovaScatter.blocks_within(boxes, cam, keep_reach))
 	return wanted
+
+
+## How far (m) the camera is from chunk [param info], at the least. Along the ground, then up to the camera: a
+## chunk's centre is on the reference sphere, kilometres under a high plateau, so the straight line to it says
+## nothing of how near the chunk is.
+func _nova_away(info: Dictionary) -> float:
+	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
+	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
+	return maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
 
 
 ## The blocks' boxes of [param mi]'s ground cut [param blocks] a side (NovaScatter.block_boxes), kept on the
@@ -6860,6 +6870,11 @@ func _nova_casts_shadow(key: Array) -> bool:
 ## is stopped and its answer dropped (a chunk rebuilt when a village's pads level its ground was laid twice).
 func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void:
 	if _nova_descs.is_empty() or not mesh.has_meta("nova_grid"):
+		return
+	# Most chunks carry nothing and stay so: 330 of them looked at every 30 m, a few near the camera
+	# (session of 2026-12-22).
+	if not mi.has_meta("nova_asked") and not mi.has_meta("nova_laid") \
+			and _nova_away(info) > _nova_farthest_m * _terrain_mult + NOVA_RELAY_STEP_M:
 		return
 	if int(mi.get_meta("nova_mesh_id", 0)) != mesh.get_instance_id() \
 			or int(mi.get_meta("nova_gen", -1)) != _nova_scatter_gen:
