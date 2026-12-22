@@ -1,6 +1,6 @@
 class_name DebugChunkExporter
 extends Node
-## Press F10 to export the 10 closest chunks' meshes as OBJ files
+## Press Ctrl+F10 (debug builds only) to export the 10 closest chunks' meshes as OBJ files
 ## and their heightmap images as EXR files for debugging in Blender.
 ##
 ## Attach this node as a child of PlanetTerrain (or any node),
@@ -11,14 +11,15 @@ extends Node
 @export var terrain: PlanetTerrain
 ## Number of closest chunks to export.
 @export var chunk_count: int = 10
-## Key to trigger export.
+## Key to trigger export, with Ctrl held: the export holds the game still for tens of seconds.
 @export var trigger_action: Key = KEY_F10
 
 var _export_dir: String = "user://debug_chunks/"
 
 
 func _ready() -> void:
-	Globals.log("[DebugChunkExporter] Ready — press F10 to export chunks")
+	# A tool for the ground's developers, on every planet: F10 pressed by mistake froze a session 29 s (2026-12-22).
+	set_process_input(OS.is_debug_build())
 
 
 ## Recursively collect every PlanetTerrain node in the scene tree.
@@ -32,10 +33,10 @@ func _find_all_planet_terrains(root: Node) -> Array:
 
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
+	if event is InputEventKey and event.pressed and not event.echo and event.ctrl_pressed:
 		var code: int = event.keycode if event.keycode != KEY_NONE else event.physical_keycode
 		if code == trigger_action:
-			Globals.log("[DebugChunkExporter] F10 pressed — starting export")
+			Globals.log("[DebugChunkExporter] Ctrl+F10 pressed — starting export")
 			_do_export()
 
 
