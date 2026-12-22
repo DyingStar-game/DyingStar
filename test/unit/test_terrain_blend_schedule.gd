@@ -43,3 +43,24 @@ func test_a_reparent_starts_a_new_chain() -> void:
 	ground.remove_child(prop)
 	ground.add_child(prop)
 	assert_eq(tb._measure_chain, chain + 1, "the old chain's entry is stale and skipped")
+
+
+## Down a mine the planet's ground is hundreds of metres overhead: no fringe of surface soil on what lies there,
+## and no measure of it (429 blocks, 4-5 ms of every frame for 30 s, prod log 2026-12-22).
+func test_down_a_mine_there_is_no_ground_to_meet() -> void:
+	var mine := MineSite.new()
+	add_child_autofree(mine)
+	mine._layout = MineLayout.generate(1234, {}, "")
+	mine._dug = MineLayout.dug(mine._layout, {}, {})
+	mine._bounds = AABB(Vector3(-2000, -2000, -2000), Vector3(4000, 4000, 4000))
+	if not MineSite._live.has(mine):
+		MineSite._live.append(mine)
+	var tb := _prop_with_blend(mine)
+	var prop := tb.get_parent() as Node3D
+	prop.position = (mine._layout.levels[0].station as Vector3) + Vector3.UP
+	assert_true(tb._down_a_mine(), "on a level's floor")
+	prop.position = Vector3(0.0, 1.0, 0.0)
+	assert_false(tb._down_a_mine(), "at the collar, in the open air")
+	prop.position = Vector3(0.0, 1.0, 300.0)
+	assert_false(tb._down_a_mine(), "on the ground beside the shaft")
+	MineSite._live.erase(mine)
