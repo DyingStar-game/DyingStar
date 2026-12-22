@@ -145,12 +145,12 @@ func test_who_had_the_truck_delivered_travels_once() -> void:
 	assert_eq(replica.name, "player-kira")
 
 
-## The player's choice (Graphics > World quality): the five rates, 20 for who never chose, whatever the preset.
+## The player's choice (Graphics > World quality): the five rates, 20 for who never chose, 10 in the Low preset.
 func test_the_screens_rate_is_offered_and_starts_at_20() -> void:
 	var option: Dictionary = GraphicsOptions.find(RearCamera.RATE_OPTION)
 	assert_eq(option["choices"].map(func(choice: Array) -> int: return choice[0]), [1, 5, 10, 20, 30])
 	assert_eq(option["default"], 20)
-	assert_eq(option["presets"], [20, 20, 20, 20], "no preset makes the mirrors jerk")
+	assert_eq(option["presets"], [10, 20, 20, 20], "Low, Medium, High, Ultra")
 
 
 ## Each rate is held on average at frame rates that are no multiple of it: 20 and 30 a second both came
