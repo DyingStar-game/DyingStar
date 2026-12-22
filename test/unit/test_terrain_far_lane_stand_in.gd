@@ -32,6 +32,7 @@ func _cache_with(key: String, lod: int, stitches: Array) -> ChunkDiskCache:
 		var f := FileAccess.open(cache.mesh_path(key, lod, st), FileAccess.WRITE)
 		f.store_string("x")
 		f.close()
+		cache.trust(cache.mesh_path(key, lod, st))  # as commit_pending does: the cache knows its files by its own list
 	return cache
 
 
