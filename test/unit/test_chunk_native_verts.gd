@@ -19,6 +19,9 @@ const CHUNK_NSIDE := 64
 const RES := 32
 const VERT_COUNT := (RES + 1) * (RES + 1)
 const RADIUS := 1000000.0
+## A chunk of the finest grid, where pads and village beds are laid (GradeBed.carve_enabled).
+const FINEST_DEPTH := 12
+const FINEST_NSIDE := 1 << FINEST_DEPTH
 const RELIEF_BIOME := "test-relief"
 const CLIFF_BIOME := RockyLandformCliffTerrain.BIOME_TYPE
 ## Off Linux the engine's sin and atan2 differ a little from .NET's: what a vertex attribute can show.
@@ -316,6 +319,61 @@ func test_a_planet_without_corundum_is_identical_and_served() -> void:
 	var fast := _build(pd, CHUNK_NSIDE, _hp_ipix, RES, true)
 	_assert_identical(fast, slow, "no corundum")
 	assert_eq(int(fast["served"]), VERT_COUNT, "the C# serves all but the colour")
+
+
+func _shape(pd: PlanetData, nside: int, ipix: int, res: int, native: bool) -> ConcavePolygonShape3D:
+	PlanetChunk.use_native_verts = native
+	var shape := PlanetChunk.generate_collision_shape_healpix(pd, nside, ipix, res)
+	PlanetChunk.use_native_verts = true
+	return shape
+
+
+## The two collision shapes, face for face, on every system. [param least], [param most]: the vertices the C# serves.
+func _assert_same_shape(pd: PlanetData, label: String, least: int, most: int, at: Vector2i = Vector2i.ZERO) -> void:
+	var chunk := at if at != Vector2i.ZERO else Vector2i(CHUNK_NSIDE, _hp_ipix)
+	var slow := _shape(pd, chunk.x, chunk.y, RES, false)
+	var fast := _shape(pd, chunk.x, chunk.y, RES, true)
+	assert_gt(slow.get_faces().size(), 0, "%s: a shape came out" % label)
+	assert_true(fast.get_faces() == slow.get_faces(), "%s: the same faces" % label)
+	assert_eq(fast.get_meta("provisional_climbs") > 0, slow.get_meta("provisional_climbs") > 0,
+			"%s: as provisional" % label)
+	assert_eq(int(slow.get_meta("verts_served")), 0, "%s: the switch is honoured" % label)
+	assert_between(int(fast.get_meta("verts_served")), least, most, "%s: vertices served by the C#" % label)
+
+
+## What the server stands bodies on takes the pass of the drawn mesh, and nothing moves by a bit.
+func test_the_collision_is_identical() -> void:
+	_assert_same_shape(_pd, "open ground", VERT_COUNT, VERT_COUNT)
+	_assert_same_shape(_pd, "tile seam", VERT_COUNT, VERT_COUNT, Vector2i(CHUNK_NSIDE, _hp_ipix - 1))
+	var cliff := _planet(PlanetData.new())
+	_zones(cliff, [_zone(CLIFF_BIOME, "", -2.0, 0.0)])
+	_assert_same_shape(cliff, "cliff zone", 0, 0)
+	var bare := _planet(PlanetData.new(), false)
+	_zones(bare, [])
+	_assert_same_shape(bare, "no corundum", VERT_COUNT, VERT_COUNT)
+
+
+## Pads and village beds are laid on the finest grid only: a chunk of 250 m, its ground in the middle.
+func test_the_collision_around_a_pad_is_identical() -> void:
+	var finest := HEALPix.vec2pix_nest(FINEST_NSIDE, HEALPix.lonlat2vec(_centre.x, _centre.y))
+	var at := HEALPix.vec2lonlat(HEALPix.pix2vec_nest(FINEST_NSIDE, finest))
+	var pad := _planet(PlanetData.new())
+	pad.max_quadtree_depth = FINEST_DEPTH
+	pad.register_pad(PadBed.record("prop:test", at.x, at.y, 0.3, 30.0, 20.0, 8.0, 0.0))
+	_assert_same_shape(pad, "pad", 1, VERT_COUNT - 1, Vector2i(FINEST_NSIDE, finest))
+	var village := _planet(PlanetData.new())
+	village.max_quadtree_depth = FINEST_DEPTH
+	village.register_village_bed(VillageBed.record("village:test", at.x, at.y, 0.3, 30.0, 20.0))
+	_assert_same_shape(village, "village bed", 0, VERT_COUNT - 1, Vector2i(FINEST_NSIDE, finest))
+
+
+func test_the_collision_of_a_pruned_tile_is_identical() -> void:
+	var pd: _SparseData = _planet(_SparseData.new(), true, _export_ipix)
+	@warning_ignore("integer_division")
+	_assert_same_shape(pd, "pruned tile", VERT_COUNT / 2, VERT_COUNT)
+	pd = _planet(_SparseData.new(), true, _export_ipix)
+	pd.guess = true
+	_assert_same_shape(pd, "guessed climb", 0, VERT_COUNT)
 
 
 ## tarsis_3's towns and open ground, with and without stitch, on the levels the game streams.

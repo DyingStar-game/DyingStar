@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 ## The canal walls of one terrain chunk with their real relief (CanalWallNative): meshes hung on the chunk's own node,
 ## finer as the viewer comes near, none past [constant FAR_M], where the terrain's flat wall and its shader are enough.
@@ -57,7 +58,7 @@ static func native_script() -> Script:
 	_mutex.lock()
 	if not _tried:
 		_tried = true
-		_script = NativeScript.load_usable(NATIVE, ["Build", "Weights", "Colours"])
+		_script = NativeScript.load_usable(NATIVE, ["Build", "Faces", "Weights", "Colours"])
 	_mutex.unlock()
 	return _script
 

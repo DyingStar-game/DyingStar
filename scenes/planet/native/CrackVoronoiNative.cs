@@ -193,17 +193,54 @@ public partial class CrackVoronoiNative : RefCounted
         return _rimAmp * total / norm;
     }
 
+    // The feature points of the 5 x 5 x 5 cells round one, each its place from that cell's corner. A chunk, its canals' walls
+    // and its blocks ask for thousands of points of the same cell (4 km wide): hashed again for each, they were most of the time.
+    private const int Side = 5, Middle = 3 * (2 + Side * (2 + Side * 2)), Kept = 16;
+
+    private sealed class Cells
+    {
+        public long Seed, X, Y, Z;
+        public readonly double[] At = new double[3 * Side * Side * Side];
+    }
+
+    [ThreadStatic] private static Cells[] _kept;
+
+    private double[] Near(long ix, long iy, long iz)
+    {
+        _kept ??= new Cells[Kept];
+        int slot = (int)((ix * 73 + iy * 19 + iz * 7) & (Kept - 1));
+        Cells c = _kept[slot];
+        if (c != null && c.X == ix && c.Y == iy && c.Z == iz && c.Seed == _seed)
+            return c.At;
+        c ??= _kept[slot] = new Cells();
+        c.X = ix; c.Y = iy; c.Z = iz; c.Seed = _seed;
+        long s0 = _seed * 16 + 1, s1 = _seed * 16 + 2, s2 = _seed * 16 + 3;
+        int at = 0;
+        for (int k = -2; k <= 2; k++)
+        {
+            for (int j = -2; j <= 2; j++)
+            {
+                for (int i = -2; i <= 2; i++)
+                {
+                    c.At[at++] = i + MountainNoiseCore.Cell(ix + i, iy + j, iz + k, s0);
+                    c.At[at++] = j + MountainNoiseCore.Cell(ix + i, iy + j, iz + k, s1);
+                    c.At[at++] = k + MountainNoiseCore.Cell(ix + i, iy + j, iz + k, s2);
+                }
+            }
+        }
+        return c.At;
+    }
+
     /// <summary>_voronoi_gd: the distance in cells, the edge normal out.</summary>
     public double Edge(double xx, double xy, double xz, out double ex, out double ey, out double ez)
     {
         double nx = Math.Floor(xx), ny = Math.Floor(xy), nz = Math.Floor(xz);
         double fx = xx - nx, fy = xy - ny, fz = xz - nz;
-        long ix = (long)nx, iy = (long)ny, iz = (long)nz;
-        long s0 = _seed * 16 + 1, s1 = _seed * 16 + 2, s2 = _seed * 16 + 3;
+        double[] near = Near((long)nx, (long)ny, (long)nz);
 
         // Pass 1: the closest feature point.
         double mrx = 0.0, mry = 0.0, mrz = 0.0;
-        double mgx = 0.0, mgy = 0.0, mgz = 0.0;
+        int nearest = Middle;
         double md = 1.0e9;
         for (int k = -1; k < 2; k++)
         {
@@ -211,17 +248,14 @@ public partial class CrackVoronoiNative : RefCounted
             {
                 for (int i = -1; i < 2; i++)
                 {
-                    double gx = i, gy = j, gz = k;
-                    long cx = ix + i, cy = iy + j, cz = iz + k;
-                    double rx = gx + MountainNoiseCore.Cell(cx, cy, cz, s0) - fx;
-                    double ry = gy + MountainNoiseCore.Cell(cx, cy, cz, s1) - fy;
-                    double rz = gz + MountainNoiseCore.Cell(cx, cy, cz, s2) - fz;
+                    int at = Middle + 3 * (i + Side * (j + Side * k));
+                    double rx = near[at] - fx, ry = near[at + 1] - fy, rz = near[at + 2] - fz;
                     double d = rx * rx + ry * ry + rz * rz;
                     if (d < md)
                     {
                         md = d;
                         mrx = rx; mry = ry; mrz = rz;
-                        mgx = gx; mgy = gy; mgz = gz;
+                        nearest = at;
                     }
                 }
             }
@@ -230,21 +264,21 @@ public partial class CrackVoronoiNative : RefCounted
         // Pass 2: the distance to the edge between it and each neighbour.
         double edge = 1.0e9;
         ex = 0.0; ey = 0.0; ez = 0.0;
-        long mix = (long)mgx, miy = (long)mgy, miz = (long)mgz;
         for (int k = -1; k < 2; k++)
         {
             for (int j = -1; j < 2; j++)
             {
                 for (int i = -1; i < 2; i++)
                 {
-                    double gx = mgx + i, gy = mgy + j, gz = mgz + k;
-                    long cx = ix + mix + i, cy = iy + miy + j, cz = iz + miz + k;
-                    double rx = gx + MountainNoiseCore.Cell(cx, cy, cz, s0) - fx;
-                    double ry = gy + MountainNoiseCore.Cell(cx, cy, cz, s1) - fy;
-                    double rz = gz + MountainNoiseCore.Cell(cx, cy, cz, s2) - fz;
-                    double dx = rx - mrx, dy = ry - mry, dz = rz - mrz;
-                    if (dx * dx + dy * dy + dz * dz > 1.0e-5)
+                    int at = nearest + 3 * (i + Side * (j + Side * k));
+                    double rx = near[at] - fx, ry = near[at + 1] - fy, rz = near[at + 2] - fz;
+                    double dx = rx - mrx, dy = ry - mry, dz = rz - mrz, l2 = dx * dx + dy * dy + dz * dz;
+                    if (l2 > 1.0e-5)
                     {
+                        // Further than the edge already found by more than the last bits below could make up: no root to take.
+                        double far = 0.5 * ((mrx + rx) * dx + (mry + ry) * dy + (mrz + rz) * dz);
+                        if (far > 0.0 && edge > 0.0 && far * far > edge * edge * l2 * (1.0 + 1.0e-9))
+                            continue;
                         Normalize(dx, dy, dz, out double ndx, out double ndy, out double ndz);
                         double e = (0.5 * (mrx + rx)) * ndx + (0.5 * (mry + ry)) * ndy
                             + (0.5 * (mrz + rz)) * ndz;

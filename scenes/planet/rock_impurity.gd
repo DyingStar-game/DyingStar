@@ -161,7 +161,8 @@ static func strata(dir: Vector3, radius: float, height_m: float) -> float:
 		tang = up.cross(Vector3.RIGHT)
 	tang = tang.normalized()
 	var bitan := up.cross(tang)
-	var n := (up * cos(dip) + (tang * cos(az) + bitan * sin(az)) * sin(dip)).normalized()
+	var n := (up * PortableMath.cosine(dip)
+			+ (tang * PortableMath.cosine(az) + bitan * PortableMath.sine(az)) * PortableMath.sine(dip)).normalized()
 	var b := dir.dot(n) * (radius + height_m) / STRATA_THICKNESS_M
 	var k := floorf(b)
 	var f := b - k

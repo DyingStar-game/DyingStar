@@ -526,11 +526,11 @@ static func debug_record(lonlat: Vector2, radius_km: float, radius: float,
 	var z := props.duplicate()
 	var mpd := radius * PI / 180.0
 	var r_deg := radius_km * 1000.0 / mpd
-	var lat_c := cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
+	var lat_c := PortableMath.cosine(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
 	var poly := PackedVector2Array()
 	for i in 32:
 		var a := TAU * float(i) / 32.0
-		poly.append(lonlat + Vector2(cos(a) * r_deg / maxf(lat_c, 0.05), sin(a) * r_deg))
+		poly.append(lonlat + Vector2(PortableMath.cosine(a) * r_deg / maxf(lat_c, 0.05), PortableMath.sine(a) * r_deg))
 	z["coverage"] = "partial"
 	z["polygon"] = poly
 	var c := HEALPix.lonlat2vec(lonlat.x, lonlat.y)
@@ -539,17 +539,18 @@ static func debug_record(lonlat: Vector2, radius_km: float, radius: float,
 	z["cz"] = c.z
 	var lo := deg_to_rad(lonlat.x)
 	var la := deg_to_rad(lonlat.y)
-	var east := Vector3(-sin(lo), 0.0, -cos(lo))
-	var north := Vector3(-sin(la) * cos(lo), cos(la), sin(la) * sin(lo))
+	var east := Vector3(-PortableMath.sine(lo), 0.0, -PortableMath.cosine(lo))
+	var north := Vector3(-PortableMath.sine(la) * PortableMath.cosine(lo), PortableMath.cosine(la),
+			PortableMath.sine(la) * PortableMath.sine(lo))
 	var wa := deg_to_rad(float(props.get("wind_azimuth_deg", 0.0)))
-	var w := (north * cos(wa) + east * sin(wa)).normalized()
+	var w := (north * PortableMath.cosine(wa) + east * PortableMath.sine(wa)).normalized()
 	z["wx"] = w.x
 	z["wy"] = w.y
 	z["wz"] = w.z
 	z["k"] = 1.0 - 1.0 / maxf(float(props.get("elongation", 1.0)), 1.0)
 	var da := deg_to_rad(float(props.get("dip_azimuth_deg", 0.0)))
-	var dv := (north * cos(da) + east * sin(da)).normalized() \
-			* tan(deg_to_rad(float(props.get("dip_deg", 0.0))))
+	var dv := (north * PortableMath.cosine(da) + east * PortableMath.sine(da)).normalized() \
+			* PortableMath.tangent(deg_to_rad(float(props.get("dip_deg", 0.0))))
 	z["dpx"] = dv.x
 	z["dpy"] = dv.y
 	z["dpz"] = dv.z

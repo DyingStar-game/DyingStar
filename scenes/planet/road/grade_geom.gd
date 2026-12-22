@@ -35,7 +35,7 @@ static func nearest_on_pieces(pieces: Array, lonlat: Vector2,
 	var best_lat := 0.0
 	var best_fid := -1
 	var best_piece := -1
-	var ls := maxf(cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lonlat.y, -89.5, 89.5))), 1e-6)
 	var px := lonlat.x * ls
 	var py := lonlat.y
 	for pi in pieces.size():
@@ -88,7 +88,7 @@ static func nearest_on_pieces(pieces: Array, lonlat: Vector2,
 ## nearest segment of a point p within reach of c stands within d(c) + 2·reach of c. One pass over
 ## every segment, instead of one per point: a refined cell's 81 sub-vertices (GradeRefine).
 static func pieces_near(pieces: Array, lonlat: Vector2, reach_m: float, m_per_deg: float) -> Array:
-	var ls := maxf(cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lonlat.y, -89.5, 89.5))), 1e-6)
 	var px := lonlat.x * ls
 	var py := lonlat.y
 	var dists: Array[PackedFloat64Array] = []

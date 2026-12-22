@@ -75,7 +75,7 @@ static func road_weight(lonlat: Vector2, roads: Array, m_per_deg: float,
 		return 1.0
 	var flat_margin := maxf(FLAT_MARGIN_M, FLAT_PITCHES * vtx_spacing_m)
 	var full_margin := maxf(BLEND_MARGIN_M, BLEND_PITCHES * vtx_spacing_m)
-	var lat_scale := cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var w := 1.0
@@ -127,7 +127,7 @@ static func prepare_roads(roads: Array, vtx_spacing_m: float = 0.0) -> Array:
 static func prepared_road_weight(lonlat: Vector2, prepared: Array, m_per_deg: float) -> float:
 	if prepared.is_empty():
 		return 1.0
-	var lat_scale := cos(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(lonlat.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var w := 1.0

@@ -128,7 +128,7 @@ static func _lake(data: PlanetData, v: VolcanoRelief.Volcano, level: float, cent
 		var a := r_ang * float(ring) / float(LAKE_RINGS)
 		for s in LAKE_SECTORS:
 			var t := TAU * float(s) / float(LAKE_SECTORS)
-			var d := (up * cos(a) + (ex * cos(t) + ey * sin(t)) * sin(a)).normalized()
+			var d := (up * PortableMath.cosine(a) + (ex * PortableMath.cosine(t) + ey * PortableMath.sine(t)) * PortableMath.sine(a)).normalized()
 			verts.append(d * (data.radius + level) - centre)
 			norms.append(d)
 	for s in LAKE_SECTORS:

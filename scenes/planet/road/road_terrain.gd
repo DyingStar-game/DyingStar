@@ -182,7 +182,7 @@ static func is_graded_road(zone: Dictionary) -> bool:
 
 ## Steepest grade (rise / run) of a graded road, from its degrees.
 static func max_grade(zone: Dictionary) -> float:
-	return tan(deg_to_rad(clampf(float(zone.get("max_slope_degrees", 0)), 0.0, 89.0)))
+	return PortableMath.tangent(deg_to_rad(clampf(float(zone.get("max_slope_degrees", 0)), 0.0, 89.0)))
 
 
 ## Returns [code]true[/code] if this zone describes a valid road
@@ -311,7 +311,7 @@ static func perp_deg(p0: Vector2, p1: Vector2) -> Vector2:
 	var d := p1 - p0
 	if d.length_squared() < 1e-24:
 		return Vector2.ZERO
-	var ls := maxf(cos(deg_to_rad(clampf(0.5 * (p0.y + p1.y), -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(0.5 * (p0.y + p1.y), -89.5, 89.5))), 1e-6)
 	var metric := Vector2(d.x * ls, d.y).normalized()
 	return Vector2(-metric.y / ls, metric.x)
 
@@ -330,7 +330,7 @@ static func mitre_perp_deg(p_prev: Vector2, p: Vector2, p_next: Vector2) -> Vect
 		return b
 	if b == Vector2.ZERO:
 		return a
-	var ls := maxf(cos(deg_to_rad(clampf(p.y, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(p.y, -89.5, 89.5))), 1e-6)
 	var ma := Vector2(a.x * ls, a.y).normalized()
 	var mb := Vector2(b.x * ls, b.y).normalized()
 	var mid := ma + mb
@@ -412,7 +412,7 @@ static func point_on_any_road(lon: float, lat: float, roads: Array,
 	if roads.is_empty():
 		return false
 	var p := Vector2(lon, lat)
-	var lat_scale := cos(deg_to_rad(clampf(lat, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(lat, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	for r in roads:

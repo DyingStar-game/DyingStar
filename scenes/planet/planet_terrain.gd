@@ -411,6 +411,8 @@ var _last_desired_keys: PackedStringArray = PackedStringArray()
 ## zone ∪ pins as of the last _apply_residency, BEFORE the coarse chunks under fine pins are dropped:
 ## the items on a coarse tile are still wanted when finer collision replaces its ground.
 var _residency_keys: Dictionary = {}
+## How far (m) from its own chunk a block of the plateau may stand: its cell (PlateauBlocksNative.CellM).
+const OVERHANG_M := 182.0
 
 ## ── Async recipe generation ──────────────────────────────────────
 ## Tracks WorkerThreadPool tasks for recipe heightmap generation.
@@ -703,10 +705,8 @@ var _volcano_grounds: Dictionary = {}
 var _dm_chain_nodes: Dictionary = {}
 ## Client: the shore cliffs' slabs band round the viewer (shore_slab_band.gd), made with the first shore field.
 var _shore_band: Node3D = null
-## Server: the fine collision tiles of the Dying Mountain volcanoes and chains (_dm_collision_acquire),
-## tile key -> {"body": StaticBody3D or null, "chunks": {chunk key: true}, "dead": bool}, and chunk key -> its tile keys.
-var _dm_collision_tiles: Dictionary = {}
-var _dm_collision_of_chunk: Dictionary = {}
+## Server: the fine collision tiles of the Dying Mountain reliefs and of the shore cliffs (dm_collision.gd), null where there are none.
+var _dm_collision: RefCounted = null
 ## Canonical, bounded lava patches installed by authority; independent of chunk LOD.
 var lava_runtime: Node3D
 ## A volcano's lake and plume show on chunks of this LOD or finer.
@@ -770,7 +770,7 @@ var _pending_desired_keys: PackedStringArray = PackedStringArray()
 ##          ipix: int, col_res: int, cached_shape: Variant, evicted: bool }
 var _server_chunk_tasks: Dictionary = {}
 ## Never-stepped, empty physics space in which the chunk tasks build their shapes' Jolt meshes
-## (see [method _prebuild_jolt_shape]). Invalid until the first server chunk task.
+## (see [method prebuild_jolt_shape]). Invalid until the first server chunk task.
 var _prebuild_space: RID = RID()
 ## Chunks waiting for a free task slot (bounded by MAX_SERVER_CHUNK_TASKS).
 ## Each entry: { key: String, ipix: int, col_res: int }
@@ -1126,7 +1126,10 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# wall goes on past its chunk's border (PlanetChunk.canal_wall_ends).
 		# v90 → v91: the ground reaches the chunk's border where the rim snap drew its edge in (PlanetChunk.border_fill).
 		# v91 → v92: the plateau's blocks climb the foot of a massif of its own rock (MassifCrystals).
-		# v92 → v93: their height at the edge of the corundum follows that massif's (DmCrystalNative.Over).
+		# v92 → v93: their height at the edge of the corundum follows that massif's (DmCrystalNative.Over); the ground's sines and
+		# angles are CanyonMath's (PortableMath), the same bits on Linux and on Windows; a small crystal hanging over a tile's edge
+		# is whole; the blocks' collision is closer to what is drawn, and a refined road no longer takes it away.
+		# v93 → v95: the same, past the chunks kept while v93 was being written (v94 is another change's).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1135,7 +1138,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v93%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v95%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -1448,7 +1451,29 @@ func has_collision_under(world_pos: Vector3) -> bool:
 	if not _server_collision_loaded:
 		return false
 	var key: String = collision_chunk_key(world_pos)
-	return key != "" and (_server_collision_chunks.has(key) or _server_stale_chunks.has(key))
+	if key == "" or not (_server_collision_chunks.has(key) or _server_stale_chunks.has(key)):
+		return false
+	var dir := (get_parent() as Planet).local_dir_of(world_pos)
+	# On a massif the ground is its fine tile: the chunk under it is the plain it stands on.
+	return next_chunks_here(key, dir) and (_dm_collision == null or _dm_collision.ready_at(key, dir))
+
+
+## Is each chunk near enough for a block of its plateau to stand over [param dir], in chunk [param key], built too? Let go
+## before that block came, a body was under it, 50 m down (tarsis_3, 39.16885 W 24.68325 N, 2026-12-22). Only the chunks
+## wanted here are waited for: the others never come.
+func next_chunks_here(key: String, dir: Vector3) -> bool:
+	if not planet_data.corundum_default_biome:
+		return true
+	var axes: Array = Planet.local_axes(dir)
+	var nside := planet_data.collision_detail_nside()
+	for y in range(-1, 2):
+		for x in range(-1, 2):
+			var off := ((axes[0] as Vector3) * x + (axes[1] as Vector3) * y) * OVERHANG_M / planet_data.radius
+			var other := "hp_n%d_p%d" % [nside, HEALPix.vec2pix_nest(nside, (dir + off).normalized())]
+			if other != key and _residency_keys.has(other) and not _server_collision_chunks.has(other) \
+					and not _server_stale_chunks.has(other):
+				return false
+	return true
 
 
 ## Replace the pinned-chunk set and re-apply residency.  Pinned chunks
@@ -1671,7 +1696,8 @@ func _unload_chunk(key: String) -> void:
 			if is_instance_valid(n):
 				(n as Node).queue_free()
 		_server_feature_nodes.erase(key)
-	_dm_collision_release(key)
+	if _dm_collision != null:
+		_dm_collision.release(key)
 	if _server_chunk_tasks.has(key):
 		_server_chunk_tasks[key]["evicted"] = true
 
@@ -1904,7 +1930,7 @@ func _server_continue_chunk_load(key: String, ipix: int, col_res: int,
 	return true
 
 
-## Submit a phase-3 task that builds [param shape]'s Jolt mesh on a worker (see [method _prebuild_jolt_shape]);
+## Submit a phase-3 task that builds [param shape]'s Jolt mesh on a worker (see [method prebuild_jolt_shape]);
 ## [method _server_poll_chunk_tasks] assembles the chunk once it is done. [param shape] comes from a chunk
 ## task (generated or read from the disk cache) and was prepared there (see [method prepare_chunk_shape]).
 func _server_submit_jolt_build(key: String, ipix: int, col_res: int, shape: ConcavePolygonShape3D) -> void:
@@ -1924,7 +1950,7 @@ func _server_submit_jolt_build(key: String, ipix: int, col_res: int, shape: Conc
 	}
 	_server_chunk_tasks[key] = task_entry
 	task_entry["task_id"] = PerfTasks.add_task("terrain:srv_jolt", func():
-		_prebuild_jolt_shape(shape, state)
+		prebuild_jolt_shape(shape, state)
 	)
 
 
@@ -2118,7 +2144,7 @@ func _chunk_collision_origin(nside: int, ipix: int) -> Vector3:
 
 ## Make [param shape] solid from both sides, wind its faces CLOCKWISE-front and give it its debug colour.
 ## Idempotent, and safe on a worker thread: the server runs it in its chunk tasks, before
-## [method _prebuild_jolt_shape], because each of these changes drops the Jolt shape already built
+## [method prebuild_jolt_shape], because each of these changes drops the Jolt shape already built
 ## (JoltConcavePolygonShape3D::set_data destroys it, even for an unchanged backface_collision) — made after
 ## the build, the whole build came back in add_child on the main thread.
 ##
@@ -2138,10 +2164,7 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 	# a ConcavePolygonShape3D re-sends all its data for it — the third setter that drops the Jolt build
 	# (measured: 50 ms add_child left after a prebuild, 0.1 ms with this). A throwaway node does it here,
 	# once; the shape then counts as edited and the body's CollisionShape3D takes its colour, leaving it be.
-	if OS.is_debug_build():
-		var tint := CollisionShape3D.new()
-		tint.shape = shape
-		tint.free()
+	tint_in_debug(shape)
 	var faces := shape.get_faces()
 	var outward := HEALPix.pix2vec_nest(nside, ipix)
 	var probe := 0
@@ -2158,6 +2181,14 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 		probe += 3
 
 
+## Debug builds: [param shape]'s debug colour now, on this thread (see [method prepare_chunk_shape]).
+static func tint_in_debug(shape: ConcavePolygonShape3D) -> void:
+	if OS.is_debug_build():
+		var tint := CollisionShape3D.new()
+		tint.shape = shape
+		tint.free()
+
+
 ## Build [param shape]'s Jolt mesh (bounding-volume tree, active edges) on the CALLING thread — a server chunk
 ## task — instead of in add_child on the main thread: ~1.5 µs a triangle, 23-48 ms for the 15-30 k triangle
 ## chunks along roads and villages, 2.5-3.5 ms for a plain one (2026-11-07 measure). A shape query builds the
@@ -2165,7 +2196,7 @@ static func prepare_chunk_shape(shape: ConcavePolygonShape3D, nside: int, ipix: 
 ## body then reuses. [param state] is the direct state of a private space that holds nothing and is never
 ## stepped, so the query neither waits for nor races the physics step of the world; it is fetched on the main
 ## thread ([method _server_submit_jolt_build]). Returns the time spent, in µs.
-static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3D) -> int:
+static func prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3D) -> int:
 	if shape == null or state == null:
 		return 0
 	var t0 := Time.get_ticks_usec()
@@ -2177,7 +2208,7 @@ static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3
 	return Time.get_ticks_usec() - t0
 
 
-## The private physics space of [method _prebuild_jolt_shape], created on first use (main thread) and freed
+## The private physics space of [method prebuild_jolt_shape], created on first use (main thread) and freed
 ## in [method _exit_tree] once every chunk task has been joined.
 func _jolt_prebuild_space() -> RID:
 	if not _prebuild_space.is_valid():
@@ -2301,96 +2332,13 @@ static func _parse_nside_from_key(key: String) -> int:
 	return int(n_part.substr(1))
 
 
-## Server: the fine collision of the Dying Mountain volcanoes and chains under chunk [param key] — the tiles of
-## DmFineField its ground touches, each built once on a worker (the same C# arrays as the client's mesh), shared by
-## the chunks that touch it and freed with the last of them. Their terrain lies sunk under them
-## (DmVolcanRelief.sink) or flat (a chain): these tiles ARE the ground there.
+## Server: the fine tiles round a chunk that has just come (dm_collision.gd).
 func _dm_collision_acquire(key: String, nside: int, ipix: int) -> void:
-	if not planet_data.mountains_active() and not planet_data.has_shores():
-		return
-	var field: GDScript = load(_DM_FIELD)
-	var reliefs: Array = []
-	var dir := HEALPix.pix2vec_nest(nside, ipix)
-	# The shore cliffs (Dying Cliffs): their fine tiles are the ground along the wall too.
-	if planet_data.has_shores():
-		var sh_half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
-		for i in planet_data.shores_near(dir, sh_half):
-			var srel: RefCounted = field.relief_of_shore(planet_data, i)
-			if srel != null:
-				reliefs.append(_dm_massif_relief(srel))
-	if not planet_data.mountains_active() and reliefs.is_empty():
-		return
-	# The export tile under the chunk's centre lists every volcano and ridge whose reach touches it.
-	var etile := HEALPix.vec2pix_nest(planet_data.export_nside, dir)
-	for vv in planet_data.get_chunk_volcanoes(planet_data.export_nside, etile):
-		var vrel: RefCounted = field.relief_of_volcano(planet_data, vv)
-		if vrel != null:
-			reliefs.append(vrel)
-	for rr in planet_data.get_chunk_ridges(planet_data.export_nside, etile):
-		var crel: RefCounted = field.relief_of_chain(planet_data, rr)
-		if crel != null:
-			reliefs.append(crel)
-	for zz in planet_data.get_chunk_mountain_zones(planet_data.export_nside, etile):
-		var mrel: RefCounted = field.relief_of_massif(planet_data, zz)
-		if mrel != null:
-			reliefs.append(_dm_massif_relief(mrel))
-	if reliefs.is_empty():
-		return
-	var half := 0.75 * planet_data.radius * sqrt(PI / 3.0) / float(nside)
-	var mine: Array = []
-	for rel in reliefs:
-		for t: Vector2i in field.tiles_near(rel, dir, half):
-			var tkey := "%s_%d_%d" % [rel.key, t.x, t.y]
-			var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
-			if entry.is_empty():
-				entry = {"body": null, "chunks": {}, "dead": false}
-				_dm_collision_tiles[tkey] = entry
-				PerfTasks.add_task("dm:fine_collision", func() -> void:
-					var shape: ConcavePolygonShape3D = field.collision_shape(rel, t.x, t.y)
-					_dm_collision_built.call_deferred(entry, shape, rel.origin_of(t.x * field.TILE_M, t.y * field.TILE_M), tkey))
-			(entry["chunks"] as Dictionary)[key] = true
-			mine.append(tkey)
-	if not mine.is_empty():
-		_dm_collision_of_chunk[key] = mine
-
-
-## Server: one Relief a massif, whatever the chunk that asks (its touch cache is shared).
-var _dm_massif_reliefs: Dictionary = {}
-
-
-func _dm_massif_relief(rel: RefCounted) -> RefCounted:
-	var known: RefCounted = _dm_massif_reliefs.get(rel.key)
-	if known == null:
-		_dm_massif_reliefs[rel.key] = rel
-		known = rel
-	return known
-
-
-func _dm_collision_built(entry: Dictionary, shape: ConcavePolygonShape3D, at: Vector3, tkey: String) -> void:
-	if entry["dead"]:
-		return
-	var body := StaticBody3D.new()
-	body.name = "DmCol_" + tkey
-	var cs := CollisionShape3D.new()
-	cs.shape = shape
-	body.add_child(cs)
-	body.position = at
-	add_child(body)
-	entry["body"] = body
-
-
-func _dm_collision_release(key: String) -> void:
-	for tkey: String in _dm_collision_of_chunk.get(key, []):
-		var entry: Dictionary = _dm_collision_tiles.get(tkey, {})
-		if entry.is_empty():
-			continue
-		(entry["chunks"] as Dictionary).erase(key)
-		if (entry["chunks"] as Dictionary).is_empty():
-			entry["dead"] = true
-			if entry["body"] != null and is_instance_valid(entry["body"]):
-				(entry["body"] as Node).queue_free()
-			_dm_collision_tiles.erase(tkey)
-	_dm_collision_of_chunk.erase(key)
+	if _dm_collision == null:
+		if not planet_data.mountains_active() and not planet_data.has_shores():
+			return
+		_dm_collision = load("res://scenes/planet/volcano/dm_collision.gd").new(self, planet_data)
+	_dm_collision.acquire(key, nside, ipix)
 
 
 ## Spawn cave/fumarole/volcano collision nodes from this chunk's populate
@@ -2620,6 +2568,8 @@ func _exit_tree() -> void:
 		stargrot_registry.retire()
 	_join_lod_task()
 	_join_worker_tasks()
+	if _dm_collision != null:
+		_dm_collision.join()
 	if _prebuild_space.is_valid():  # after the join: no chunk task queries it any more
 		PhysicsServer3D.free_rid(_prebuild_space)
 		_prebuild_space = RID()
@@ -2717,6 +2667,8 @@ func _physics_process(_delta: float) -> void:
 	if is_server:
 		_poll_starved_bridge_plans()
 		planet_data.poll_line_merge()
+		if _dm_collision != null:
+			_dm_collision.poll(_jolt_prebuild_space)
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
 			_server_poll_chunk_tasks()

@@ -116,7 +116,7 @@ static func touching(idx: PadIndex, rec: Dictionary, finest: int, mpd: float,
 		return out
 	var lon0 := float(rec["lon"])
 	var lat0 := float(rec["lat"])
-	var east := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * mpd
+	var east := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * mpd
 	var reach: float = _reach_of(rec)
 	var uuid := str(rec["uuid"])
 	var ip := HEALPix.vec2pix_nest(finest, HEALPix.lonlat2vec(lon0, lat0))
@@ -164,7 +164,7 @@ class _Grid:
 			reach = maxf(reach, PadLevels._reach_of(c))
 		_reach = reach
 		var lat_ref := lat_sum / maxf(float(pads.size()), 1.0)
-		_east = maxf(cos(deg_to_rad(clampf(lat_ref, -89.5, 89.5))), 1e-6) * mpd
+		_east = maxf(PortableMath.cosine(deg_to_rad(clampf(lat_ref, -89.5, 89.5))), 1e-6) * mpd
 		# Two reaches, and a margin for the frame: its east scale is the neighbourhood's mean, a pad's own
 		# differs by ~1e-4 over a finest pixel.
 		_cell_m = maxf(2.0 * reach + 5.0, 1.0)

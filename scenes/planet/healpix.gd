@@ -157,6 +157,9 @@ static func vec2pix_nest_from_zphi(nside: int, z: float, phi: float) -> int:
 
 ## Convert a 3D unit direction vector to NESTED pixel index.
 static func vec2pix_nest(nside: int, dir: Vector3) -> int:
+	var native := PortableMath.native()
+	if native != null:
+		return native.PixelOf(nside, dir)
 	var d := dir.normalized()
 	var z := d.y  # y-up in Godot
 	var phi := atan2(-d.z, d.x)
@@ -214,6 +217,9 @@ static func get_pixel_corners(nside: int, ipix: int) -> PackedVector3Array:
 ## (fx, fy) are in [0, nside] — continuous coordinates within the base face.
 ## Verified against healpy pix2vec for all 49 152 pixels at nside = 64.
 static func _face_xy_to_vec(face: int, fx: float, fy: float, nside: int) -> Vector3:
+	var native := PortableMath.native()
+	if native != null:
+		return native.DirectionOf(face, fx, fy, nside)
 	var ns := float(nside)
 
 	# Ring index (continuous) and azimuthal index
@@ -260,6 +266,9 @@ static func _face_xy_to_vec(face: int, fx: float, fy: float, nside: int) -> Vect
 ## This avoids the vec2pix_nest round-trip which always snaps to
 ## integer sub-pixel indices and can mis-classify boundary directions.
 static func _vec_to_face_xy(dir: Vector3, face: int, nside: int) -> Vector2:
+	var native := PortableMath.native()
+	if native != null:
+		return native.FaceXY(dir, face, nside)
 	var d := dir.normalized()
 	var z := d.y
 	var phi := atan2(-d.z, d.x)
@@ -580,6 +589,12 @@ static func get_pixel_grid(nside: int, ipix: int, resolution: int) -> Array[Pack
 
 	var rows: Array[PackedVector3Array] = []
 	var res := resolution
+	var native := PortableMath.native()
+	if native != null:
+		var all: PackedVector3Array = native.Grid(nside, ipix, res)
+		for vy in range(res + 1):
+			rows.append(all.slice(vy * (res + 1), (vy + 1) * (res + 1)))
+		return rows
 	var inv_res := 1.0 / float(res)
 
 	for vy in range(res + 1):
@@ -610,8 +625,8 @@ static func pix2face_xy(nside: int, ipix: int) -> Dictionary:
 ##   latitude ∈ [-90, 90]
 static func vec2lonlat(dir: Vector3) -> Vector2:
 	var d := dir.normalized()
-	var lat := rad_to_deg(asin(clampf(d.y, -1.0, 1.0)))
-	var lon := rad_to_deg(atan2(-d.z, d.x))
+	var lat := rad_to_deg(PortableMath.arc_sine(clampf(d.y, -1.0, 1.0)))
+	var lon := rad_to_deg(PortableMath.arc_tangent2(-d.z, d.x))
 	return Vector2(lon, lat)
 
 
@@ -619,8 +634,8 @@ static func vec2lonlat(dir: Vector3) -> Vector2:
 static func lonlat2vec(lon: float, lat: float) -> Vector3:
 	var lon_r := deg_to_rad(lon)
 	var lat_r := deg_to_rad(lat)
-	var cl := cos(lat_r)
-	return Vector3(cl * cos(lon_r), sin(lat_r), -cl * sin(lon_r))
+	var cl := PortableMath.cosine(lat_r)
+	return Vector3(cl * PortableMath.cosine(lon_r), PortableMath.sine(lat_r), -cl * PortableMath.sine(lon_r))
 
 
 # ---------------------------------------------------------------------------
@@ -633,8 +648,8 @@ static func lonlat2vec(lon: float, lat: float) -> Vector3:
 ## Matches the existing PlanetData.direction_to_uv() convention.
 static func direction_to_uv(dir: Vector3) -> Vector2:
 	var d := dir.normalized()
-	var u := 0.5 + atan2(-d.z, d.x) / TAU
-	var v := 0.5 - asin(clampf(d.y, -1.0, 1.0)) / PI
+	var u := 0.5 + PortableMath.arc_tangent2(-d.z, d.x) / TAU
+	var v := 0.5 - PortableMath.arc_sine(clampf(d.y, -1.0, 1.0)) / PI
 	return Vector2(u, v)
 
 

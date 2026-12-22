@@ -225,6 +225,59 @@ static func _native_verts_setup(data: PlanetData, frame: PlanetData.TileFrame, z
 	return true
 
 
+## Runs the C# vertex pass begun on [param native] to its end. A vertex it cannot answer is sampled here, which
+## registers the tile it was missing, and the pass goes on from it.
+static func _run_native_verts(data: PlanetData, native: Object, frame: PlanetData.TileFrame, res: int,
+		ipix: int, nside: int, spacing: float) -> void:
+	var asks := 0
+	var last := -1
+	var at: int = native.VertsRun(true)
+	while at >= 0:
+		if at == last or asks >= NATIVE_VERTS_TILE_ASKS:
+			native.VertsRun(false)
+			return
+		last = at
+		asks += 1
+		# Through GDScript, which registers what was missing; the height itself is the C#'s to redo.
+		var xi: int = at % (res + 1)
+		@warning_ignore("integer_division")
+		var yi: int = at / (res + 1)
+		if xi == 0 or xi == res or yi == 0 or yi == res:
+			data.sample_height_boundary(native.VertsDir(at), ipix, -1, Vector2i(-1, -1), null,
+					nside, frame, spacing, CrackCarve.NONE)
+		else:
+			data.sample_height_for_direction(native.VertsDir(at), ipix, -1, Vector2i(-1, -1), null,
+					nside, frame, spacing, CrackCarve.NONE)
+		at = native.VertsRun(true)
+
+
+## The vertices of a collision shape by the C# pass of the drawn mesh, which the server then shares with the
+## players: [state, ground, carved, band, graded h] (TileFrameNative.VertsCollision), or [] when it cannot serve
+## this chunk. [param at]: {ipix, nside, spacing} the heights are read at. [param relief_roads]: as the loop's.
+static func _native_collision_verts(data: PlanetData, frame: PlanetData.TileFrame, grid_dirs: Array[PackedVector3Array],
+		res: int, at: Dictionary, zones: Array, relief_roads: Array, grade_ctx: Dictionary, masked: bool) -> Array:
+	var relief := {"index": {}, "bds": [], "roads": relief_roads}
+	for zone: Dictionary in zones:
+		var bd: BiomeDefinition = data.biome_of_zone(zone)
+		if bd != null and bd.has_relief() and not relief["index"].has(bd.get_instance_id()):
+			relief["bds"].append(bd)
+			relief["index"][bd.get_instance_id()] = relief["bds"].size()
+	var spacing: float = at["spacing"]
+	var slugs: Array[String] = []
+	if not _native_verts_setup(data, frame, zones, null, {}, relief, spacing,
+			{"edge": {}, "blend": {}, "vert_count": (res + 1) * (res + 1)}, grade_ctx, slugs):
+		return []
+	var native: Object = frame.native
+	var flat := PackedVector3Array()
+	for row: PackedVector3Array in grid_dirs:
+		flat.append_array(row)
+	native.VertsBegin(flat, res, at["ipix"], at["nside"], spacing, spacing * RIM_SNAP_PITCHES,
+			ArideDesertCorundumPlateauTerrain.CRACK_FOOT_INSET_M, masked, Vector3.ZERO)
+	native.VertsForCollision()
+	_run_native_verts(data, native, frame, res, at["ipix"], at["nside"], spacing)
+	return native.VertsCollision()
+
+
 ## [param ctx] as GradeBed.native_args would see it without its pads and village beds, which the C# leaves to
 ## GDScript by reach.
 static func _without_pads(ctx: Dictionary) -> Dictionary:
@@ -1297,26 +1350,7 @@ static func generate_mesh_healpix(
 			_nv.VertsBegin(_flat, res, _export_ipix, _sample_nside, _crack_vtx_spacing,
 					_crack_vtx_spacing * RIM_SNAP_PITCHES, ArideDesertCorundumPlateauTerrain.CRACK_FOOT_INSET_M,
 					_crack_masked, cc_f32)
-			var _v_asks := 0
-			var _v_last := -1
-			var _v_at: int = _nv.VertsRun(true)
-			while _v_at >= 0:
-				if _v_at == _v_last or _v_asks >= NATIVE_VERTS_TILE_ASKS:
-					_v_at = _nv.VertsRun(false)
-					break
-				_v_last = _v_at
-				_v_asks += 1
-				# Through GDScript, which registers what was missing; the height itself is the C#'s to redo.
-				var _v_xi: int = _v_at % (res + 1)
-				@warning_ignore("integer_division")
-				var _v_yi: int = _v_at / (res + 1)
-				if _v_xi == 0 or _v_xi == res or _v_yi == 0 or _v_yi == res:
-					data.sample_height_boundary(_nv.VertsDir(_v_at), _export_ipix, -1, Vector2i(-1, -1), null,
-							_sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
-				else:
-					data.sample_height_for_direction(_nv.VertsDir(_v_at), _export_ipix, -1, Vector2i(-1, -1), null,
-							_sample_nside, _frame, _crack_vtx_spacing, CrackCarve.NONE)
-				_v_at = _nv.VertsRun(true)
+			_run_native_verts(data, _nv, _frame, res, _export_ipix, _sample_nside, _crack_vtx_spacing)
 			var _v: Array = _nv.VertsResult()
 			_v_state = _v[0]
 			vertices = _v[1]
@@ -3951,8 +3985,25 @@ static func generate_collision_shape(
 			_col_crack_pois = _frame.crack_pois
 			_col_crack_masked = not _col_crack_pois.is_empty() or data.mountains_active() or data.has_pack_canyons()
 
+	# The whole loop in C#, by the pass the drawn mesh takes: the same values as the loop below, which then only
+	# does the vertices left to it. Not where a feature is looked for in every zone holding the vertex.
+	var _col_state := PackedByteArray()
+	if native_verts_refusal(false, hp_mode, _frame, has_river_overlap or has_liquid_overlap, false,
+			has_linear_overlap or has_point_overlap or has_cliff_overlap, not _col_recipe_craters.is_empty()) == "":
+		var _col_v := _native_collision_verts(data, _frame, grid_dirs, res,
+				{"ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing}, _col_pz_zones,
+				_col_relief_roads, _col_rw_ctx, _col_crack_masked)
+		if not _col_v.is_empty():
+			_col_state = _col_v[0]
+			grid.assign(Array(_col_v[1] as PackedVector3Array))
+			_col_carved = _col_v[2]
+			if not _col_rw_ctx.is_empty():
+				_col_rw_band = _col_v[3]
+				_col_rw_h = _col_v[4]
 	for yi in res + 1:
 		for xi in res + 1:
+			if not _col_state.is_empty() and _col_state[yi * (res + 1) + xi] == 1:
+				continue
 			var dir: Vector3
 			var height: float
 			# The crack zone rule and the rim snap, BEFORE the height is read:
@@ -4302,13 +4353,7 @@ static func generate_collision_shape(
 					{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing},
 					_col_pk_samples)
 			if not _rw_ref.is_empty():
-				var _rq: PackedByteArray = _rw_ref["quads"]
-				var _kept := PackedVector3Array()
-				for _qi in res * res:
-					if _rq[_qi] == 0:
-						for _e in 6:
-							_kept.append(faces[_qi * 6 + _e])
-				faces = _kept
+				faces = _without_quads(faces, _rw_ref["quads"], res)
 				var _rf_pos: Array = _rw_ref["pos"]
 				var _rf_n := (res + 1) * (res + 1)
 				for _ti in (_rw_ref["tris"] as PackedInt32Array):
@@ -4364,6 +4409,7 @@ static func generate_collision_shape(
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.
 	shape.set_meta("provisional_climbs", data.climb_count())
+	shape.set_meta("verts_served", _col_state.count(1))  # by the C# pass, for the tests
 	# The grid itself on a Nova body's finest chunks, as the client's mesh keeps it ("nova_grid", chunk-local):
 	# the scattered rocks stand on these triangles, and the server lays their colliders from it (NovaRockCollision).
 	if hp_mode and data.nova_relief != null and hp_nside >= (1 << data.max_quadtree_depth):
@@ -5309,6 +5355,18 @@ static func plateau_free(data: PlanetData, body: NovaBody, dirs: PackedVector3Ar
 	return out
 
 
+## [param faces] of a collision (the grid's [param res]² quads first, six corners each, then the canals' walls and the blocks)
+## less the quads a refinement patch takes the place of (1 in [param gone]). What comes after the grid stays: it was lost with
+## them, and nothing drawn on the plateau was solid on a chunk a road crosses.
+static func _without_quads(faces: PackedVector3Array, gone: PackedByteArray, res: int) -> PackedVector3Array:
+	var kept := PackedVector3Array()
+	for q in res * res:
+		if gone[q] == 0:
+			kept.append_array(faces.slice(q * 6, q * 6 + 6))
+	kept.append_array(faces.slice(res * res * 6))
+	return kept
+
+
 ## Do this grid's canal walls carry their relief (CanalWallNative) in the collision: the finest chunks', as they are drawn.
 static func _cor_col_walls(data: PlanetData, pitch_m: float) -> bool:
 	return data.corundum_default_biome and data.crack_width_m > 0.0 and pitch_m <= CANAL_WALL_PITCH_M \
@@ -5339,17 +5397,10 @@ static func _canal_wall_faces(data: PlanetData, grid: Array, carved: PackedByteA
 						foot = v
 				if rims.size() == 2 and foot >= 0:
 					walls.append_array([grid[rims[0]] - origin, grid[rims[1]] - origin, grid[foot] - origin])
-	var out := PackedVector3Array()
 	if walls.is_empty():
-		return out
-	var a: Array = CanalWalls.native_script().new().Build(walls, origin, CanalWalls.COLLISION_PITCH_M, data.radius,
-			data.crack_noise().native, data.crack_spacing_m, pitch_m, false)
-	var verts: PackedVector3Array = a[0]
-	var idx: PackedInt32Array = a[2]
-	out.resize(idx.size())
-	for k in idx.size():
-		out[k] = verts[idx[k]]
-	return out
+		return walls
+	return CanalWalls.native_script().new().Faces(walls, origin, CanalWalls.COLLISION_PITCH_M, data.radius, data.crack_noise().native,
+			data.crack_spacing_m, pitch_m)
 
 
 ## Every triangle of [param tris] that stands between a carved and an uncarved

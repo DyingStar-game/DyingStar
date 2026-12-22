@@ -54,6 +54,25 @@ public partial class DmCrystalNative : RefCounted
         return o.ToArray();
     }
 
+    /// <summary>The HEALPix pixels (nside) the Missing sites of the rectangle lie in, each once: the data to wait for.</summary>
+    public long[] Pixels(long nside, double x0, double y0, double x1, double y1)
+    {
+        int[] sites = Missing(x0, y0, x1, y1);
+        var o = new SortedSet<long>();
+        for (int k = 0; k < sites.Length; k += 2)
+        {
+            double e = sites[k] * _step / _radius, n = sites[k + 1] * _step / _radius;
+            Vector3 d = new Vector3(_cx + _ex * e + _nx * n, _cy + _ey * e + _ny * n, _cz + _ez * e + _nz * n).Normalized();
+            o.Add(HealpixNative.Vec2PixNest(nside, d.X, d.Y, d.Z));
+        }
+        var list = new long[o.Count];
+        o.CopyTo(list);
+        return list;
+    }
+
+    /// <summary>Has the site been read, were it from data still downloading (Put)?</summary>
+    public bool Known(int i, int j) => _sites.ContainsKey((i, j));
+
     /// <summary>What the caller read at those sites, SiteNumbers a site. ready: 0 where it must be read again (still downloading).</summary>
     public void Put(int[] sites, double[] numbers, byte[] ready)
     {
@@ -668,7 +687,8 @@ public partial class DmCrystalNative : RefCounted
                     ax = Math.Min(ax, c.X + f.P[at + 3 * q]); bx = Math.Max(bx, c.X + f.P[at + 3 * q]);
                     ay = Math.Min(ay, c.Y + f.P[at + 3 * q + 1]); by = Math.Max(by, c.Y + f.P[at + 3 * q + 1]);
                 }
-                if (bx >= x0 && ax <= x1 && by >= y0 && ay <= y1)
+                // A small one is this tile's alone, whole: what hangs over the edge would be missing from the next tile too.
+                if (c.Size >= 2 || (bx >= x0 && ax <= x1 && by >= y0 && ay <= y1))
                 {
                     bool turned = Turned(f.P, at, n, c.A[plane], c.B[plane], c.C[plane]);
                     Vector3 P(int q) => PointAt(c.X + f.P[at + 3 * q], c.Y + f.P[at + 3 * q + 1], under + c.Z + f.P[at + 3 * q + 2], origin);

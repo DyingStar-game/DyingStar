@@ -45,6 +45,15 @@ const REFRESH_PER_ALTITUDE := 0.02
 const REST_S := 0.2
 ## Seconds before asking again for the tiles of a massif whose record was still downloading (Relief.unanswered).
 const RETRY_S := 0.5
+## Seconds between two looks at the data of the tiles waiting for it (data_here).
+const LOOK_S := 0.25
+## Queued tiles looked at in a frame.
+const LOOKS_PER_FRAME := 12
+## How far (m) past a tile its ground is read.
+const AROUND_M := 128.0
+## Tiles up to this side (m), those near the viewer, are drawn from the data the server's collision has, never from what
+## stands in for it while it is downloading. The wider ones are drawn at once, from what is here.
+const SURE_TILE_M := 512.0
 ## At least this long (s) between two lines of the log from one field.
 const LOG_S := 10.0
 
@@ -78,6 +87,9 @@ class Relief:
 	var _touch_lock := Mutex.new()
 	## Massif: pack tile (DM_MASK_NSIDE) -> whether it names the massif; only the tiles read for good.
 	var _named := {}
+	## Export tile -> HELD once it and those around it are on this machine, else when to look again (µs) (data_here). Main thread.
+	var looked := {}
+	const HELD := -1
 	## Massif: a tile asked since this was last cleared could not be answered, its pack tile still downloading.
 	var unanswered := false
 
@@ -150,15 +162,25 @@ class Relief:
 	func dir_at(x: float, y: float) -> Vector3:
 		return (c + (east * x + north * y) / data.radius).normalized()
 
-	## The ground without the relief at (x east, y north) — the same on client and server, worker-thread safe.
-	func ground(x: float, y: float) -> float:
+	## The ground without the relief at (x east, y north) — the same on client and server, worker-thread safe. [param frame]
+	## (ground_frame): what is read once for several points.
+	func ground(x: float, y: float, frame: PlanetData.TileFrame = null) -> float:
 		var d := dir_at(x, y)
+		var h := data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, frame, 0.0,
+				CrackCarve.NONE if shore else CrackCarve.AUTO)
 		if shore:
-			return data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE)
-		var h := data.sample_height_for_direction(d)
+			return h
 		if volcano != null:
 			h -= VolcanoRelief.offset(d, data.radius, volcano, data._mtn_finest_spacing)
 		return h
+
+	## The height tiles under a few points of the ground, each loaded and climbed once. It holds no mountain nor canal of its own:
+	## the ground read through it is the one read without, to the bit.
+	func ground_frame() -> PlanetData.TileFrame:
+		var frame := data.make_tile_frame()
+		frame.native = null
+		frame.native_ok = false
+		return frame
 
 	## (x east, y north) of a point of the planet's frame, as dir_at reads them back. A massif's plane goes on for a
 	## thousand kilometres and more from its centre: taken straight down on it, that point was 17 km off its tiles there, and
@@ -252,6 +274,32 @@ static func refresh_step(finest: int) -> float:
 	return REFRESH_M * float(LEVELS[finest][0]) / TILE_M
 
 
+## Is everything the tile at (x0, y0) of [param size] metres is made from on this machine: its ground, its massif's outline,
+## and what its crystals read further out? What is missing is asked for. Main thread, the server's as the client's.
+static func data_here(rel: Relief, x0: float, y0: float, size: float) -> bool:
+	var level: int = rel.data.export_nside
+	var tiles := {}
+	for j in 3:
+		for i in 3:
+			var p := Vector2(x0, y0) + Vector2(i, j) * 0.5 * (size + 2.0 * AROUND_M) - Vector2(AROUND_M, AROUND_M)
+			tiles[HEALPix.vec2pix_nest(level, rel.dir_at(p.x, p.y))] = true
+	if rel.crystals != null:
+		# What the crystals of the tile are made from reaches kilometres away: the data of each site of it.
+		var m: float = rel.crystals.native.Around(true)
+		for tile: int in rel.crystals.native.Pixels(level, x0 - m, y0 - m, x0 + size + m, y0 + size + m):
+			tiles[tile] = true
+	var now := Time.get_ticks_usec()
+	var here := true
+	for tile: int in tiles:
+		var again: int = rel.looked.get(tile, 0)
+		if again <= now and again != Relief.HELD:
+			again = Relief.HELD if TileResidency.request_chunk_tiles(rel.data, level, tile, false, true) \
+					else now + int(LOOK_S * 1e6)
+			rel.looked[tile] = again
+		here = here and again == Relief.HELD
+	return here
+
+
 ## The arrays of the tile whose south-west corner is (x0, y0), of [param size] metres a side at [param pitch]:
 ## [vertices, normals, indices, colours] relative to rel.origin_of(x0, y0). Worker-thread safe; the client's
 ## mesh and the server's collision both come from here. [param with_look]: a massif's tile also carries what its rock
@@ -264,13 +312,14 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 	var gn := 4 + 3
 	var ground := PackedFloat64Array()
 	ground.resize(gn * gn)
+	var frame := rel.ground_frame()
 	for j in gn:
 		for i in gn:
-			ground[j * gn + i] = rel.ground(x0 + (i - 1) * gp, y0 + (j - 1) * gp)
+			ground[j * gn + i] = rel.ground(x0 + (i - 1) * gp, y0 + (j - 1) * gp, frame)
 	if rel.shore:
 		var stint := PackedFloat64Array()
-		stint.resize(3 * gn * gn)
-		for j in gn:
+		stint.resize(3 * gn * gn if with_look else 0)  # nobody sees the collision
+		for j in gn if with_look else 0:
 			for i in gn:
 				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(x0 + (i - 1) * gp, y0 + (j - 1) * gp))
 				stint[3 * (j * gn + i)] = gc.r
@@ -286,13 +335,13 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 		var mask := PackedFloat64Array()
 		var tint := PackedFloat64Array()
 		mask.resize(gn * gn)
-		tint.resize(3 * gn * gn)
+		tint.resize(3 * gn * gn if with_look else 0)  # nobody sees the collision
 		for j in gn:
 			for i in gn:
 				var mx := x0 + (i - 1) * gp
 				var my := y0 + (j - 1) * gp
 				mask[j * gn + i] = rel.mask_at(mx, my)
-				if crystals_met:
+				if not with_look:
 					continue
 				# The plain's colour there (the biome the massif stands on): the rock takes its hue (dm_massif.gdshader).
 				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(mx, my))
@@ -377,6 +426,8 @@ static func build_chain(rel: Relief, anchor: Vector2) -> Node3D:
 var _tiles := {}
 var _wanted := {}
 var _queue: Array[String] = []
+## The queued tiles whose data was not here when last looked at -> when to look again (µs).
+var _waiting := {}
 var _joins_dirty := false
 var _running := 0
 var _built := 0
@@ -469,7 +520,15 @@ func _process(_delta: float) -> void:
 	# A tile reads the plain's colour on its worker: not before the ground's images have been (NovaBody.means_ready).
 	var nova: NovaBody = _rel.data.nova
 	var colours := nova == null or nova.means_ready
-	while colours and not _queue.is_empty() and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
+	var next := _queue.size()
+	var looks := LOOKS_PER_FRAME
+	while colours and next > 0 and looks > 0 and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
+		next -= 1
+		if _waiting.get(_queue[next], 0) > Time.get_ticks_usec():
+			continue
+		looks -= 1
+		if not _may_start(_queue[next]):
+			continue
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
 			var albedo := _rel.data.ground_albedo_at(dir)
@@ -485,7 +544,8 @@ func _process(_delta: float) -> void:
 				_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
 			else:
 				_mat = DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed)
-		var key: String = _queue.pop_back()
+		var key: String = _queue[next]
+		_queue.remove_at(next)
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
 		_tiles[key] = t
@@ -505,6 +565,17 @@ func _process(_delta: float) -> void:
 		_update_joins()
 		_joins_dirty = false
 		ClientPerf.scope_end("dm:joins", tok_joins)
+
+
+## May the queued tile [param key] be built? One near the viewer (SURE_TILE_M), once its data is here.
+func _may_start(key: String) -> bool:
+	var w: Array = _wanted[key]
+	var size: float = LEVELS[w[2]][0]
+	if size <= SURE_TILE_M and not data_here(_rel, w[0], w[1], size):
+		_waiting[key] = Time.get_ticks_usec() + int(LOOK_S * 1e6)
+		return false
+	_waiting.erase(key)
+	return true
 
 
 ## Leaving the tree: the tasks no worker has started have nothing left to do.

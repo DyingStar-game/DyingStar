@@ -10,6 +10,9 @@ using Godot;
 /// The blocks are cells of the horizontal plane (ground_slabs.gdshaderinc's slab_cells, bent): the ground shader draws
 /// the same ones, flat, on the chunks too coarse to carry them. They keep off the canals (the network's own distance),
 /// off the ground GDScript refuses (another zone, a POI's sphere, a massif) and off what Limit takes away (roads, pads).
+///
+/// The server collides with them and the client draws them: sines and angles come from CanyonMath, the same bits on Linux and
+/// on Windows, never from Math or MathF (the platform's C library).
 /// </summary>
 public partial class PlateauBlocksNative : RefCounted
 {
@@ -34,7 +37,7 @@ public partial class PlateauBlocksNative : RefCounted
     private static readonly int[][] Levels =
     {
         new[] { 400, 26, 8, 22 }, new[] { 150, 14, 6, 11 }, new[] { 52, 6, 3, 4 }, new[] { 20, 3, 2, 1 }, new[] { 10, 1, 1, 1 },
-        new[] { 140, 8, 4, 5 },  // the collision's
+        new[] { 100, 18, 3, 4 },  // the collision's
     };
 
     private sealed class Block
@@ -307,7 +310,7 @@ public partial class PlateauBlocksNative : RefCounted
     private double Reach(Vector3 p, Vector3 e1, Vector3 e2, double t, double from, Vector3 ta, Vector3 tb, float number, bool canals,
         out bool refused)
     {
-        Vector3 dir = e1 * Math.Cos(t) + e2 * Math.Sin(t);
+        Vector3 dir = e1 * CanyonMath.Cos(t) + e2 * CanyonMath.Sin(t);
         double r = from, last = 0.0, inside = 0.0;
         refused = false;
         // The distance to the nearest edge is how far one may step without crossing it (the bend shortens it a little).
@@ -353,7 +356,7 @@ public partial class PlateauBlocksNative : RefCounted
             for (int k = 0; k < around; k++)
             {
                 double t = Math.Tau * k / around;
-                Vector3 c = p + (e1 * Math.Cos(t) + e2 * Math.Sin(t)) * (14.0 * ring);
+                Vector3 c = p + (e1 * CanyonMath.Cos(t) + e2 * CanyonMath.Sin(t)) * (14.0 * ring);
                 double d = Inside(c, ta, tb, number, true);
                 if (d <= most || _free[Vertex(c, true)] == 0)
                     continue;
@@ -361,7 +364,7 @@ public partial class PlateauBlocksNative : RefCounted
                 for (int i = first; i < _blocks.Count && !covered; i++)
                 {
                     Block b = _blocks[i];
-                    double x = (c - b.P).Dot(b.E1), y = (c - b.P).Dot(b.E2), turn = Math.Atan2(y, x) / Math.Tau;
+                    double x = (c - b.P).Dot(b.E1), y = (c - b.P).Dot(b.E2), turn = CanyonMath.Atan2(y, x) / Math.Tau;
                     covered = Math.Sqrt(x * x + y * y) < At(b.R, turn - Math.Floor(turn)) + 2.0;
                 }
                 if (!covered) { most = d; best = c; }
@@ -374,7 +377,7 @@ public partial class PlateauBlocksNative : RefCounted
             for (int k = 0; k < 8; k++)
             {
                 double t = Math.Tau * k / 8.0;
-                Vector3 c = from + (e1 * Math.Cos(t) + e2 * Math.Sin(t)) * step;
+                Vector3 c = from + (e1 * CanyonMath.Cos(t) + e2 * CanyonMath.Sin(t)) * step;
                 double d = Inside(c, ta, tb, number, true);
                 if (d > most) { most = d; best = c; }
             }
@@ -398,7 +401,7 @@ public partial class PlateauBlocksNative : RefCounted
                 for (int k = 0; k < 16; k++)
                 {
                     double t = Math.Tau * (k + 0.5 * (ring & 1)) / 16.0;
-                    Vector3 c = p + (e1 * Math.Cos(t) + e2 * Math.Sin(t)) * (18.0 * ring);
+                    Vector3 c = p + (e1 * CanyonMath.Cos(t) + e2 * CanyonMath.Sin(t)) * (18.0 * ring);
                     double d = Inside(c, ta, tb, number, true);
                     if (d > at) { at = d; best = c; }
                 }
@@ -431,7 +434,7 @@ public partial class PlateauBlocksNative : RefCounted
         for (int k = 0; k < rays && canals; k++)
         {
             double t = Math.Tau * k / rays;
-            Vector3 u = (p + (e1 * Math.Cos(t) + e2 * Math.Sin(t)) * sharp[k]).Normalized();
+            Vector3 u = (p + (e1 * CanyonMath.Cos(t) + e2 * CanyonMath.Sin(t)) * sharp[k]).Normalized();
             if (_net.EdgeDistanceD(u.X, u.Y, u.Z, _radius, _spacing, _vtx) - _half < 3.0)
             {
                 b.R[k] = sharp[k];
@@ -439,7 +442,7 @@ public partial class PlateauBlocksNative : RefCounted
                 b.Canal = true;
                 // How the ray crosses the rim, from the outline's own run there.
                 double s = Math.Tau / rays, l = sharp[(k + rays - 1) % rays], r = sharp[(k + 1) % rays];
-                double dx = (r - l) * Math.Cos(s), dy = (r + l) * Math.Sin(s);
+                double dx = (r - l) * CanyonMath.Cos(s), dy = (r + l) * CanyonMath.Sin(s);
                 b.Rim[k] = (float)(1.0 / Math.Max(dy / Math.Max(Math.Sqrt(dx * dx + dy * dy), 1e-6), 0.5));
             }
         }
@@ -493,8 +496,8 @@ public partial class PlateauBlocksNative : RefCounted
         {
             double t = Math.Tau * d / n, a = r[(k + n - d) % n], c = r[(k + d) % n];
             // The way in and the way out, along the ray and across it.
-            double ix = r[k] - a * Math.Cos(t), iy = a * Math.Sin(t), ox = c * Math.Cos(t) - r[k], oy = c * Math.Sin(t);
-            bend[k] = Math.Atan2(ix * oy - iy * ox, ix * ox + iy * oy);
+            double ix = r[k] - a * CanyonMath.Cos(t), iy = a * CanyonMath.Sin(t), ox = c * CanyonMath.Cos(t) - r[k], oy = c * CanyonMath.Sin(t);
+            bend[k] = CanyonMath.Atan2(ix * oy - iy * ox, ix * ox + iy * oy);
         }
         var found = new List<double>();
         for (int k = 0; k < n; k++)
@@ -617,7 +620,7 @@ public partial class PlateauBlocksNative : RefCounted
     {
         Block b = _blocks[block];
         double t = Math.Tau * ray / b.R.Length;
-        return b.P + (b.E1 * Math.Cos(t) + b.E2 * Math.Sin(t)) * (b.R[ray] * share) - _centre;
+        return b.P + (b.E1 * CanyonMath.Cos(t) + b.E2 * CanyonMath.Sin(t)) * (b.R[ray] * share) - _centre;
     }
 
     /// <summary>Cuts a block's outline (shares per ray, 1 = whole), or takes the block away when too little is left.</summary>
@@ -694,19 +697,20 @@ public partial class PlateauBlocksNative : RefCounted
                 continue;
             int first = w * per;
             CanalWallNative.SlabPlane(b.Up, out Vector3 ta, out Vector3 tb);
-            float pitch = (float)Math.Tau * b.Mean / cols;
+            // The collision follows the relief of the finest level: the one drawn under the feet.
+            float pitch = (float)Math.Tau * b.Mean / (drawn ? cols : Levels[0][0]);
             Vector3 o = b.Up * (_radius + b.Alt);
             double[] turns = Columns(b, cols, out float[] radii, out bool[] corner);
             for (int c = 0; c < cols; c++)
             {
                 double turn = turns[c], t = Math.Tau * turn;
-                Vector3 dir = b.E1 * Math.Cos(t) + b.E2 * Math.Sin(t);
+                Vector3 dir = b.E1 * CanyonMath.Cos(t) + b.E2 * CanyonMath.Sin(t);
                 float R = Math.Max(radii[c], 1.0f), brow = 0.0f, open = Between(b.Open, turn);
                 float rim = Between(b.Rim, turn);
                 if (corner[c])
                     rim = Math.Max(rim, Math.Max(Between(b.Rim, turn - 1.0 / b.Rim.Length), Between(b.Rim, turn + 1.0 / b.Rim.Length)));
                 bool canal = rim > 0.5f;
-                float tilt = (float)(b.Gx * Math.Cos(t) + b.Gy * Math.Sin(t));
+                float tilt = (float)(b.Gx * CanyonMath.Cos(t) + b.Gy * CanyonMath.Sin(t));
                 Vector2 qe = Plane(b.P + dir * R, ta, tb);
                 // Worn wide where the wall stands free; against the next block the edges are only chipped.
                 float worn = b.Tight + (b.Shoulder - b.Tight) * open;
@@ -724,7 +728,7 @@ public partial class PlateauBlocksNative : RefCounted
                     {
                         // The back: rings closer together towards the edge.
                         float s = (float)k / back;
-                        s = 1.0f - MathF.Pow(1.0f - s, 1.5f);
+                        s = 1.0f - (1.0f - s) * MathF.Sqrt(1.0f - s);
                         r = rs * s;
                         z = Top(b, s, dir, r, ta, tb, pitch, ref joint);
                         if (b.Canal && r > 0.3f * R)
@@ -737,13 +741,13 @@ public partial class PlateauBlocksNative : RefCounted
                         if (k <= back + shoulder)
                         {
                             phi *= (float)(k - back) / shoulder;
-                            z = brow - sv * (1.0f - MathF.Cos(phi));
+                            z = brow - sv * (1.0f - (float)CanyonMath.Cos(phi));
                         }
                         else
                         {
                             z = brow - sv + (-b.Foot - (brow - sv)) * (k - back - shoulder) / wall;
                         }
-                        onWall = MathF.Sin(phi);
+                        onWall = (float)CanyonMath.Sin(phi);
                         down = Math.Clamp((brow - z) / Math.Max(brow, 1.0f), 0.0f, 1.0f);
                         float proud = pitch < 7.0f ? CanalWallNative.Relief((float)qe.X * K, (float)qe.Y * K,
                             ((float)b.Alt + z) * K, 1000.0f, 1e6f, pitch * 1.4f) / K : 0.8f;
@@ -800,7 +804,7 @@ public partial class PlateauBlocksNative : RefCounted
             for (int c = 0; c < cols; c++)
             {
                 double t = Math.Tau * turns[c];
-                Vector3 dir = b.E1 * Math.Cos(t) + b.E2 * Math.Sin(t);
+                Vector3 dir = b.E1 * CanyonMath.Cos(t) + b.E2 * CanyonMath.Sin(t);
                 int me = first + c * rows, l = first + (c + cols - 1) % cols * rows, rr = first + (c + 1) % cols * rows;
                 norms[me] = b.Up;
                 for (int k = 1; k < rows; k++)
@@ -815,6 +819,26 @@ public partial class PlateauBlocksNative : RefCounted
             }
         }
         return new Godot.Collections.Array { verts, norms, idx.ToArray(), custom, colour, uv, down2 };
+    }
+
+    /// <summary>The faces of some blocks at a level, three corners each, for the collision. up: out of the ground; ground: how the
+    /// terrain's own triangles turn seen from there (over or under 0), which these follow: the navmesh reads one side only.</summary>
+    public Vector3[] Faces(int[] which, int level, Vector3 up, double ground)
+    {
+        Godot.Collections.Array a = Mesh(which, level, false);
+        Vector3[] v = a[0].AsVector3Array();
+        int[] idx = a[2].AsInt32Array();
+        if (idx.Length == 0)
+            return Array.Empty<Vector3>();
+        bool turned = ground * (v[idx[1]] - v[idx[0]]).Cross(v[idx[2]] - v[idx[0]]).Dot(up) < 0.0;
+        var o = new Vector3[idx.Length];
+        for (int k = 0; k < idx.Length; k += 3)
+        {
+            o[k] = v[idx[k]];
+            o[k + 1] = v[idx[turned ? k + 2 : k + 1]];
+            o[k + 2] = v[idx[turned ? k + 1 : k + 2]];
+        }
+        return o;
     }
 
     /// <summary>Where a piece of the plateau's brow fell into the canal: the share of its height the block lost at p.</summary>

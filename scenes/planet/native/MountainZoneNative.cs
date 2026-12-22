@@ -114,7 +114,7 @@ public partial class MountainZoneNative : RefCounted
         // Rect2.has_point: lower bound inclusive, upper exclusive.
         if (lon < _bx0 || lat < _by0 || lon >= _bx1 || lat >= _by1) return 0.0;
         if (!PointInPolygon(lon, lat)) return 0.0;
-        double latScale = Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
+        double latScale = CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5)));
         if (latScale < 1e-6) latScale = 1e-6;
         double feather = featherM > 0.0 ? featherM : _feather;
         double featherDeg = feather / mPerDeg;

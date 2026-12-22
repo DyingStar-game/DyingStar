@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.Intrinsics;
 using Godot;
 
 /// <summary>
@@ -57,9 +58,62 @@ public partial class CanalWallNative : RefCounted
         x *= s; y *= s;
         float ix = MathF.Floor(x), iy = MathF.Floor(y), fx = x - ix, fy = y - iy;
         float ux = fx * fx * fx * (fx * (fx * 6.0f - 15.0f) + 10.0f), uy = fy * fy * fy * (fy * (fy * 6.0f - 15.0f) + 10.0f);
-        float x0 = Mod(ix, period), x1 = Mod(ix + 1.0f, period), y0 = Mod(iy, period), y1 = Mod(iy + 1.0f, period);
-        float a = Hash(x0, y0), b = Hash(x1, y0), c = Hash(x0, y1), d = Hash(x1, y1);
+        ref Corners k = ref (_corners ??= new Corners[Kept])[Slot(ix, iy, period)];
+        if (k.X != ix || k.Y != iy || k.Period != period)
+        {
+            float x0 = Mod(ix, period), x1 = Mod(ix + 1.0f, period), y0 = Mod(iy, period), y1 = Mod(iy + 1.0f, period);
+            k = new Corners { X = ix, Y = iy, Period = period, A = Hash(x0, y0), B = Hash(x1, y0), C = Hash(x0, y1), D = Hash(x1, y1) };
+        }
+        float a = k.A, b = k.B, c = k.C, d = k.D;
         return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+    }
+
+    // What the hashes gave for the cells read last, a thread: the points of a mesh follow one another in the same ones, and working
+    // them out again at each was most of its time. The same numbers, whatever is kept.
+    private const int Kept = 256;
+
+    private struct Corners { public float X, Y, Period, A, B, C, D; }
+
+    private sealed class Around
+    {
+        public float X, Y, N;
+        // The points of the cells round it, from its corner: the 9 nearest first, then the 12 of the next ring, then none.
+        public readonly float[] Px = new float[24], Py = new float[24], Number = new float[9];
+    }
+
+    [ThreadStatic] private static Corners[] _corners;
+    [ThreadStatic] private static Around[] _around;
+
+    private static int Slot(float x, float y, float n) => ((int)x * 31 + (int)y * 977 + (int)n * 131) & (Kept - 1);
+
+    private static Around Near(float ix, float iy, float n)
+    {
+        Around[] all = _around ??= new Around[Kept];
+        int slot = Slot(ix, iy, n);
+        Around o = all[slot];
+        if (o != null && o.X == ix && o.Y == iy && o.N == n)
+            return o;
+        o ??= all[slot] = new Around();
+        o.X = ix; o.Y = iy; o.N = n;
+        int inner = 0, outer = 9;
+        for (int a = -2; a <= 2; a++)
+        {
+            for (int b = -2; b <= 2; b++)
+            {
+                if (Math.Abs(a) + Math.Abs(b) > 3)
+                    continue;
+                float mx = Mod(ix + a, n), my = Mod(iy + b, n);
+                bool first = Math.Abs(a) < 2 && Math.Abs(b) < 2;
+                int at = first ? inner++ : outer++;
+                o.Px[at] = a + Hash(mx, my) * 0.85f + 0.075f;
+                o.Py[at] = b + Hash(mx + 71.3f, my + 71.3f) * 0.85f + 0.075f;
+                if (first)
+                    o.Number[at] = Hash(mx + 5.1f, my + 5.1f);
+            }
+        }
+        for (; outer < 24; outer++)
+            o.Px[outer] = o.Py[outer] = 1000.0f;
+        return o;
     }
 
     /// <summary>slab_cells: the distance (m) to the nearest joint and the cell's own number.</summary>
@@ -68,32 +122,27 @@ public partial class CanalWallNative : RefCounted
         float n = MathF.Max(MathF.Round(Wrap / cell), 1.0f);
         cell = Wrap / n;
         float x = qx / cell, y = qy / cell, ix = MathF.Floor(x), iy = MathF.Floor(y), fx = x - ix, fy = y - iy;
-        float bx = 0, by = 0, kx = 0, ky = 0, best = 1e9f;
-        for (int a = -1; a <= 1; a++)
+        Around near = Near(ix, iy, n);
+        float bx = 0, by = 0, best = 1e9f;
+        int k = 0;
+        for (int i = 0; i < 9; i++)
         {
-            for (int b = -1; b <= 1; b++)
-            {
-                float mx = Mod(ix + a, n), my = Mod(iy + b, n);
-                float rx = a + Hash(mx, my) * 0.85f + 0.075f - fx, ry = b + Hash(mx + 71.3f, my + 71.3f) * 0.85f + 0.075f - fy;
-                float d = rx * rx + ry * ry;
-                if (d < best) { best = d; bx = rx; by = ry; kx = mx; ky = my; }
-            }
+            float rx = near.Px[i] - fx, ry = near.Py[i] - fy, d = rx * rx + ry * ry;
+            if (d < best) { best = d; bx = rx; by = ry; k = i; }
+        }
+        Vector256<float> vx = Vector256.Create(fx), vy = Vector256.Create(fy), wx = Vector256.Create(bx), wy = Vector256.Create(by);
+        Vector256<float> edges = Vector256.Create(1e9f), half = Vector256.Create(0.5f), least = Vector256.Create(1e-6f);
+        for (int i = 0; i < 24; i += 8)
+        {
+            Vector256<float> rx = Vector256.Create(near.Px, i) - vx, ry = Vector256.Create(near.Py, i) - vy;
+            Vector256<float> dx = rx - wx, dy = ry - wy, l2 = dx * dx + dy * dy;
+            Vector256<float> e = half * ((wx + rx) * dx + (wy + ry) * dy) / Vector256.Sqrt(l2);
+            edges = Vector256.ConditionalSelect(Vector256.GreaterThan(l2, least), Vector256.Min(edges, e), edges);
         }
         float edge = 1e9f;
-        for (int a = -2; a <= 2; a++)
-        {
-            for (int b = -2; b <= 2; b++)
-            {
-                if (Math.Abs(a) + Math.Abs(b) > 3)
-                    continue;
-                float mx = Mod(ix + a, n), my = Mod(iy + b, n);
-                float rx = a + Hash(mx, my) * 0.85f + 0.075f - fx, ry = b + Hash(mx + 71.3f, my + 71.3f) * 0.85f + 0.075f - fy;
-                float dx = rx - bx, dy = ry - by, l2 = dx * dx + dy * dy;
-                if (l2 > 1e-6f)
-                    edge = MathF.Min(edge, 0.5f * ((bx + rx) * dx + (by + ry) * dy) / MathF.Sqrt(l2));
-            }
-        }
-        number = Hash(kx + 5.1f, ky + 5.1f);
+        for (int i = 0; i < 8; i++)
+            edge = MathF.Min(edge, edges[i]);
+        number = near.Number[k];
         return edge * cell;
     }
 
@@ -229,7 +278,7 @@ public partial class CanalWallNative : RefCounted
                         continue;
                     float slopeU = (P(e, 0) - P(-e, 0)) / (2.0f * e);
                     float up0 = y > e ? -e : 0.0f;
-                    float slopeY = (P(0, e) - P(0, up0)) / (e - up0);
+                    float slopeY = (P(0, e) - (y > e ? P(0, up0) : d)) / (e - up0);
                     // d grows along side and downwards: the normal leans against both slopes.
                     norms.Add((n - side * slopeU + up * slopeY).Normalized());
                     custom.Add((float)-off.X);
@@ -262,6 +311,19 @@ public partial class CanalWallNative : RefCounted
         }
         return new Godot.Collections.Array { verts.ToArray(), norms.ToArray(), idx.ToArray(), custom.ToArray(), place.ToArray(),
             steps.ToArray() };
+    }
+
+    /// <summary>The faces of Build, three corners each, for the collision.</summary>
+    public Vector3[] Faces(Vector3[] walls, Vector3 centre, double pitch, double radius, GodotObject network, double spacing,
+        double vtxSpacing)
+    {
+        Godot.Collections.Array a = Build(walls, centre, pitch, radius, network, spacing, vtxSpacing, false);
+        Vector3[] v = a[0].AsVector3Array();
+        int[] idx = a[2].AsInt32Array();
+        var o = new Vector3[idx.Length];
+        for (int k = 0; k < idx.Length; k++)
+            o[k] = v[idx[k]];
+        return o;
     }
 
     /// <summary>Out of the rock at a rim point: where the distance to the canal's middle decreases (unit, level).</summary>

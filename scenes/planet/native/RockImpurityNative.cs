@@ -167,7 +167,7 @@ public partial class RockImpurityNative : RefCounted
             tang = up.Cross(Vector3.Right);
         tang = tang.Normalized();
         Vector3 bitan = up.Cross(tang);
-        Vector3 n = (up * Math.Cos(dip) + (tang * Math.Cos(az) + bitan * Math.Sin(az)) * Math.Sin(dip)).Normalized();
+        Vector3 n = (up * CanyonMath.Cos(dip) + (tang * CanyonMath.Cos(az) + bitan * CanyonMath.Sin(az)) * CanyonMath.Sin(dip)).Normalized();
         double b = dir.Dot(n) * (radius + heightM) / StrataThicknessM;
         double k = Math.Floor(b);
         double f = b - k;

@@ -82,7 +82,7 @@ public partial class GradeCarveNative : RefCounted
         double bestSq = double.PositiveInfinity;
         bestAlong = 0.0; bestLat = 0.0; bestFid = -1;
         bool hit = false;
-        double ls = Math.Max(Math.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5))), 1e-6);
+        double ls = Math.Max(CanyonMath.Cos(MountainNoiseCore.DegToRad(MountainNoiseCore.Clamp(lat, -89.5, 89.5))), 1e-6);
         double px = lon * ls;
         double py = lat;
         for (int pi = 0; pi < _pieces.Count; pi++)

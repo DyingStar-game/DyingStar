@@ -213,7 +213,7 @@ static func prepare_ridge(z: Dictionary, m_per_deg: float) -> Ridge:
 		out.cum[i] = acc
 	out.length_m = acc
 	if cl.size() >= 2:
-		var lat_c := cos(deg_to_rad(clampf(cl[0].y, -89.5, 89.5)))
+		var lat_c := PortableMath.cosine(deg_to_rad(clampf(cl[0].y, -89.5, 89.5)))
 		out.bbox = _bounds(cl, out.reach_m() / m_per_deg / maxf(lat_c, 0.05))
 	if native_available():
 		var nr: RefCounted = _ridge_script.new()
@@ -562,7 +562,7 @@ static func envelope(ll: Vector2, zone: Zone, m_per_deg: float, feather_m: float
 	var poly := zone.polygon
 	if not _point_in_polygon(ll, poly):
 		return 0.0
-	var lat_scale := cos(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var feather := feather_m if feather_m > 0.0 else zone.prm.feather_m
@@ -598,7 +598,7 @@ static func _ridge_profile(ll: Vector2, dir: Vector3, radius: float, rd: Ridge) 
 	if rd.centerline.size() < 2 or not rd.bbox.has_point(ll):
 		return Vector3.ZERO
 	var m_per_deg := radius * PI / 180.0
-	var lat_scale := cos(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf(ll.y, -89.5, 89.5)))
 	if lat_scale < 1e-6:
 		lat_scale = 1e-6
 	var cl := rd.centerline
@@ -668,7 +668,7 @@ static func _bounds(pts: PackedVector2Array, pad_deg: float) -> Rect2:
 
 
 static func _seg_len_m(a: Vector2, b: Vector2, m_per_deg: float) -> float:
-	var lat_scale := cos(deg_to_rad(clampf((a.y + b.y) * 0.5, -89.5, 89.5)))
+	var lat_scale := PortableMath.cosine(deg_to_rad(clampf((a.y + b.y) * 0.5, -89.5, 89.5)))
 	var dx := (b.x - a.x) * lat_scale
 	var dy := b.y - a.y
 	return sqrt(dx * dx + dy * dy) * m_per_deg

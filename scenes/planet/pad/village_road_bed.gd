@@ -53,7 +53,7 @@ static func areas_of(pads: Array) -> Array:
 ## How far past the kerb of the nearest road of [param roads] [param lonlat] lies (m): <= 0 on the
 ## road's ground, INF out of every road's band.
 static func distance_out_m(lonlat: Vector2, roads: Array, m_per_deg: float) -> float:
-	var lat_scale := cos(deg_to_rad(lonlat.y))
+	var lat_scale := PortableMath.cosine(deg_to_rad(lonlat.y))
 	var best := INF
 	for z: Dictionary in roads:
 		if not (z["_bbox"] as Rect2).has_point(lonlat):
@@ -72,7 +72,7 @@ static func distance_out_m(lonlat: Vector2, roads: Array, m_per_deg: float) -> f
 ## cells_of): the same arithmetic on the same segments wherever the answer is under BAND_M, and BAND_M or
 ## more wherever the full walk's is.
 static func distance_out_listed_m(lonlat: Vector2, near_segments: Array, m_per_deg: float) -> float:
-	var lat_scale := cos(deg_to_rad(lonlat.y))
+	var lat_scale := PortableMath.cosine(deg_to_rad(lonlat.y))
 	var best := INF
 	for entry: Array in near_segments:
 		var z: Dictionary = entry[0]
@@ -102,7 +102,7 @@ static func cells_of(roads: Array, m_per_deg: float) -> Dictionary:
 			var lo := Vector2(minf(cl[i].x, cl[i + 1].x), minf(cl[i].y, cl[i + 1].y))
 			var hi := Vector2(maxf(cl[i].x, cl[i + 1].x), maxf(cl[i].y, cl[i + 1].y))
 			var lat_far := maxf(absf(lo.y), absf(hi.y)) + reach_m / m_per_deg
-			var dlon := reach_m / (maxf(cos(deg_to_rad(clampf(lat_far, -89.5, 89.5))), 1e-6) * m_per_deg)
+			var dlon := reach_m / (maxf(PortableMath.cosine(deg_to_rad(clampf(lat_far, -89.5, 89.5))), 1e-6) * m_per_deg)
 			var dlat := reach_m / m_per_deg
 			var c0 := PadBed.cell_of(Vector2(lo.x - dlon, lo.y - dlat), m_per_deg)
 			var c1 := PadBed.cell_of(Vector2(hi.x + dlon, hi.y + dlat), m_per_deg)
@@ -139,6 +139,6 @@ static func bbox_of(zone: Dictionary, m_per_deg: float) -> Rect2:
 		hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
 	var reach_m := float(zone["width"]) * 0.5 + EDGE_M + BAND_M + 1.0
 	var lat := maxf(absf(lo.y), absf(hi.y))
-	var grow := Vector2(reach_m / (m_per_deg * maxf(cos(deg_to_rad(clampf(lat, 0.0, 89.5))), 1e-6)),
+	var grow := Vector2(reach_m / (m_per_deg * maxf(PortableMath.cosine(deg_to_rad(clampf(lat, 0.0, 89.5))), 1e-6)),
 			reach_m / m_per_deg)
 	return Rect2(lo - grow, hi - lo + grow * 2.0)

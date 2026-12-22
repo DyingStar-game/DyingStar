@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 ## The great blocks standing on one terrain chunk of a corundum plateau (PlateauBlocksNative), hung on the chunk's node:
 ## all of them in one light mesh, and near the viewer each on its own, finer as he comes. The terrain itself is left as it
@@ -73,7 +74,7 @@ static func native_script() -> Script:
 	_mutex.lock()
 	if not _tried:
 		_tried = true
-		_script = NativeScript.load_usable(NATIVE, ["Layout", "Mesh", "Limit", "RayPoint", "Pack", "Unpack", "RaisedBy"])
+		_script = NativeScript.load_usable(NATIVE, ["Layout", "Mesh", "Limit", "RayPoint", "Pack", "Unpack", "RaisedBy", "Faces"])
 	_mutex.unlock()
 	return _script
 
@@ -86,15 +87,26 @@ static func collision_faces(data: PlanetData, nside: int, ipix: int, grid: Array
 	var body: NovaBody = data.nova_relief if data.nova_relief != null else data.nova
 	if body == null or nside != (1 << data.max_quadtree_depth) or native_script() == null:
 		return out
+	# The ground of each zone, and of none (the last one), once: its key is long to put together.
+	var of_zone := PackedInt32Array()
+	var worn := false
+	for zone: Dictionary in zones + [{}]:
+		of_zone.append(body.variant_id_for_zone(zone))
+		worn = worn or NovaScatter.wears_corundum(body, of_zone[-1], data.corundum_default_rock)
+	if not worn:
+		return out
 	var flat := PackedVector3Array()
-	var local := PackedVector3Array()
-	var vids := PackedInt32Array()
-	var lookup := PlanetChunk.populate_zone_lookup(zones)
 	for row: PackedVector3Array in dirs:
-		for d: Vector3 in row:
-			flat.append(d)
-			var z := PlanetChunk.first_populate_zone_at(lookup, zones, d)
-			vids.append(body.variant_id_for_zone(zones[z] if z >= 0 else {}))
+		flat.append_array(row)
+	var vids := PackedInt32Array()
+	vids.resize(flat.size())
+	var lookup := PlanetChunk.populate_zone_lookup(zones)
+	if (lookup[0] as PackedInt32Array).is_empty():
+		vids.fill(of_zone[int(lookup[2])])
+	else:
+		for k in flat.size():
+			vids[k] = of_zone[PlanetChunk.first_populate_zone_at(lookup, zones, flat[k])]
+	var local := PackedVector3Array()
 	for p: Vector3 in grid:
 		local.append(p - origin)
 	var massifs: Array[RefCounted] = []
@@ -111,19 +123,11 @@ static func collision_faces(data: PlanetData, nside: int, ipix: int, grid: Array
 	var of := PackedInt32Array()
 	for b: Dictionary in kept:
 		of.append(b.i)
-	if not of.is_empty():
-		var a: Array = n.Mesh(of, COLLISION_LEVEL, false)
-		var verts: PackedVector3Array = a[0]
-		var idx: PackedInt32Array = a[2]
-		out.resize(idx.size())
-		# Wound like the ground's own triangles: the navmesh reads one side only (PlanetTerrain._make_chunk_collision_body).
-		var up := origin.normalized()
-		var ground := (local[res + 1] - local[0]).cross(local[1] - local[0]).dot(up)
-		var top := (verts[idx[1]] - verts[idx[0]]).cross(verts[idx[2]] - verts[idx[0]]).dot(up)
-		var turned := ground * top < 0.0
-		for k in idx.size():
-			out[k] = verts[idx[k - k % 3 + (3 - k % 3) % 3 if turned else k]]
-	return out
+	if of.is_empty():
+		return out
+	# Wound like the ground's own triangles: the navmesh reads one side only (PlanetTerrain._make_chunk_collision_body).
+	var up := origin.normalized()
+	return n.Faces(of, COLLISION_LEVEL, up, (local[res + 1] - local[0]).cross(local[1] - local[0]).dot(up))
 
 
 ## How many times coarser than the finest a chunk of [param nside] is (0: the finest), -1 past those that wear the blocks.

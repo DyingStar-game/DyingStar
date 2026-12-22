@@ -1,3 +1,4 @@
+@tool
 extends RefCounted
 ## What a Dying Mountain massif is where it stands on a corundum plateau: giant crystals of the plateau's own rock, in its own
 ## colours (DmCrystalNative). This gives them the plateau under them, read once a site on a lattice of the massif's plane: the
@@ -31,8 +32,8 @@ static func of(data_: PlanetData, zone: MountainRelief.Zone) -> RefCounted:
 	_mutex.lock()
 	if not _tried:
 		_tried = true
-		_script = NativeScript.load_usable(NATIVE, ["Configure", "Missing", "Put", "Any", "BuildDrawnTile", "BuildCollision", "Holds",
-				"Climbs", "Over"])
+		_script = NativeScript.load_usable(NATIVE, ["Configure", "Missing", "Pixels", "Known", "Put", "Any", "BuildDrawnTile",
+				"BuildCollision", "Holds", "Climbs", "Over"])
 	var found: RefCounted = data_.massif_crystals.get(zone.dm_key)
 	if found == null and _script != null:
 		found = new()
@@ -91,9 +92,23 @@ func any_at(d: Vector3) -> bool:
 	return any_in(b[0], b[1], b[2], b[3], 0.0) and native.On(d)
 
 
-func _read(sites: PackedInt32Array) -> void:
+## A site read from data still downloading stands as it is until that data is here: read again by every tile, those sites
+## took more of a worker than the tiles themselves.
+func _read(asked: PackedInt32Array) -> void:
+	var known := {}
+	var sites := PackedInt32Array()
+	for k in range(0, asked.size(), 2):
+		var at_site := (c + (east * asked[k] + north * asked[k + 1]) * STEP_M / data.radius).normalized()
+		var on := HEALPix.vec2pix_nest(data.export_nside, at_site)
+		if not known.has(on):
+			known[on] = _here(on)
+		if known[on] or not native.Known(asked[k], asked[k + 1]):
+			sites.append(asked[k])
+			sites.append(asked[k + 1])
 	@warning_ignore("integer_division")
 	var count := sites.size() / 2
+	if count == 0:
+		return
 	var out := PackedFloat64Array()
 	var ready := PackedByteArray()
 	out.resize(count * NUMBERS)
@@ -102,12 +117,9 @@ func _read(sites: PackedInt32Array) -> void:
 	var colours := data.nova != null
 	var plateau: BiomeDefinition = data.get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE)
 	var wears := {}
-	var known := {}
 	for k in count:
 		var d := (c + (east * sites[2 * k] + north * sites[2 * k + 1]) * STEP_M / data.radius).normalized()
 		var tile := HEALPix.vec2pix_nest(data.export_nside, d)
-		if not known.has(tile):
-			known[tile] = _here(tile)
 		ready[k] = 1 if known[tile] else 0
 		var at := k * NUMBERS
 		out[at] = MountainRelief.dm_massif_mask(data, d, key)
@@ -132,12 +144,13 @@ func _read(sites: PackedInt32Array) -> void:
 	native.Put(sites, out, ready)
 
 
-## Is export tile [param tile] here whole: its zones, its massifs and its heights?
+## Is export tile [param tile] here whole: its zones, its heights, and the massifs' outlines, on a coarser tile? Of that one
+## the heights are nobody's to ask for: with them, its sites were never known for good.
 func _here(tile: int) -> bool:
-	var tiles: Array[Vector2i] = [Vector2i(tile, data.export_nside)]
+	var coarse := tile
 	var level := data.export_nside
 	while level > MountainRelief.DM_MASK_NSIDE:
 		level >>= 1
-		tile >>= 2
-	tiles.append(Vector2i(tile, level))
-	return TileResidency.modifiers_ready(data, tiles) and TileResidency.tiles_available(data, tiles)
+		coarse >>= 2
+	var tiles: Array[Vector2i] = [Vector2i(tile, data.export_nside), Vector2i(coarse, level)]
+	return TileResidency.modifiers_ready(data, tiles) and TileResidency.tile_available(data, tile, data.export_nside)

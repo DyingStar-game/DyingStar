@@ -372,9 +372,9 @@ public partial class TileFrameNative : RefCounted
     {
         // BiomeQuery._dir_to_lonlat
         Vector3 d = dir.Normalized();
-        double lon = Math.Atan2(-(double)d.Z, (double)d.X) * (180.0 / Math.PI);
+        double lon = CanyonMath.Atan2(-(double)d.Z, (double)d.X) * (180.0 / Math.PI);
         double y = d.Y;
-        double lat = Math.Asin(y < -1.0 ? -1.0 : (y > 1.0 ? 1.0 : y)) * (180.0 / Math.PI);
+        double lat = CanyonMath.Asin(y < -1.0 ? -1.0 : (y > 1.0 ? 1.0 : y)) * (180.0 / Math.PI);
         int n = Math.Min(_zoneFull.Length, _zoneCarves.Length);
         for (int i = 0; i < n; i++)
         {

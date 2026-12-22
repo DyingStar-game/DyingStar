@@ -1262,7 +1262,8 @@ class TileFrame:
 					["Configure", "SetMountains", "SetCracks", "SetCrackFrame", "SetCrackZones", "AddTile",
 					"Redirect", "Sample", "SampleBoundary", "Sample4", "SetNormalRelief", "SetNormalGrade", "Normals",
 					"NormalsServed", "SetVertZones", "SetVertRoads", "SetVertStitch", "SetVertGrade", "SetVertPads",
-					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "SetDunes",
+					"VertsBegin", "VertsRun", "VertsDir", "VertsResult", "VertsForCollision", "VertsCollision",
+					"SetDunes",
 					"SetCanyonTiles", "SetShores"])
 		return _native_script != null
 
@@ -3513,11 +3514,11 @@ func _build_debug_mountains() -> void:
 	if debug_mountain_radius_km > 0.0:
 		var mpd := radius * PI / 180.0
 		var r_deg := debug_mountain_radius_km * 1000.0 / mpd
-		var lat_c := cos(deg_to_rad(clampf(debug_mountain_lonlat.y, -89.5, 89.5)))
+		var lat_c := PortableMath.cosine(deg_to_rad(clampf(debug_mountain_lonlat.y, -89.5, 89.5)))
 		var poly := PackedVector2Array()
 		for i in 32:
 			var a := TAU * float(i) / 32.0
-			poly.append(debug_mountain_lonlat + Vector2(cos(a) * r_deg / maxf(lat_c, 0.05), sin(a) * r_deg))
+			poly.append(debug_mountain_lonlat + Vector2(PortableMath.cosine(a) * r_deg / maxf(lat_c, 0.05), PortableMath.sine(a) * r_deg))
 		var z := debug_mountain_style.duplicate()
 		z["coverage"] = "partial"
 		z["polygon"] = poly
@@ -3537,7 +3538,7 @@ func _build_debug_mountains() -> void:
 func _debug_rock_records() -> Array:
 	var out: Array = []
 	var mpd := radius * PI / 180.0
-	var lat_c := maxf(cos(deg_to_rad(clampf(debug_rock_lonlat.y, -89.5, 89.5))), 0.05)
+	var lat_c := maxf(PortableMath.cosine(deg_to_rad(clampf(debug_rock_lonlat.y, -89.5, 89.5))), 0.05)
 	var step_deg := 2.5 * debug_rock_radius_km * 1000.0 / mpd / lat_c
 	for i in RockFieldRelief.LEVELS.size():
 		var props := RockFieldRelief.resolve_debug(RockFieldRelief.LEVELS[i], debug_rock_style,
@@ -5477,7 +5478,7 @@ func _pixels_along(cl: PackedVector2Array, reach_m: float, nside: int) -> Dictio
 	for i in cl.size():
 		var a := cl[i]
 		var b := cl[mini(i + 1, cl.size() - 1)]
-		var ls := maxf(cos(deg_to_rad(clampf(a.y, -89.5, 89.5))), 1e-6)
+		var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(a.y, -89.5, 89.5))), 1e-6)
 		var seg := Vector2((b.x - a.x) * ls, b.y - a.y).length() * mpd
 		var n := maxi(1, ceili(seg / step))
 		for s in n:
@@ -5485,7 +5486,7 @@ func _pixels_along(cl: PackedVector2Array, reach_m: float, nside: int) -> Dictio
 			out[HEALPix.vec2pix_nest(nside, HEALPix.lonlat2vec(p.x, p.y))] = true
 			for k in 8:
 				var ang := TAU * float(k) / 8.0
-				var q := p + Vector2(cos(ang) * reach_m / (ls * mpd), sin(ang) * reach_m / mpd)
+				var q := p + Vector2(PortableMath.cosine(ang) * reach_m / (ls * mpd), PortableMath.sine(ang) * reach_m / mpd)
 				out[HEALPix.vec2pix_nest(nside, HEALPix.lonlat2vec(q.x, q.y))] = true
 	return out
 
@@ -6815,8 +6816,8 @@ func _get_pixel_healpix(floats: PackedFloat32Array, px: int, py: int,
 ##   v  →  latitude   (0 = +90° north pole, 1 = -90° south pole)
 static func direction_to_uv(dir: Vector3) -> Vector2:
 	var d := dir.normalized()
-	var u := 0.5 + atan2(-d.z, d.x) / TAU
-	var v := 0.5 - asin(clampf(d.y, -1.0, 1.0)) / PI
+	var u := 0.5 + PortableMath.arc_tangent2(-d.z, d.x) / TAU
+	var v := 0.5 - PortableMath.arc_sine(clampf(d.y, -1.0, 1.0)) / PI
 	return Vector2(u, v)
 
 
@@ -9054,7 +9055,7 @@ func _pad_cuts_of(rec: Dictionary, boxes: Dictionary = {}) -> Dictionary:
 	var seen := {}
 	var lon0 := float(rec["lon"])
 	var lat0 := float(rec["lat"])
-	var east_m_per_deg := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
+	var east_m_per_deg := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
 	for ip: int in pix:
 		# Not a village's own roads: they run beside its buildings, by design. Cutting them into pieces
 		# here, to skip them, was 20 ms a pad (3.3 s for a city's 166, 2026-11-05).

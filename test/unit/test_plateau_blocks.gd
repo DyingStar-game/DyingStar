@@ -252,3 +252,12 @@ func test_the_level_follows_the_distance_and_holds() -> void:
 	assert_eq(PlateauBlocks.level_at(300.0, -1), 1)
 	assert_eq(PlateauBlocks.level_at(138.0, 0), 0, "held a little past its limit")
 	assert_eq(PlateauBlocks.level_at(9000.0, 2), -1)
+
+
+## A road's refined ground takes the place of some of the grid's quads: the walls and the blocks behind them stay solid.
+func test_a_road_leaves_the_blocks_solid() -> void:
+	var faces := PackedVector3Array()
+	for k in 4 * 6 + 9:
+		faces.append(Vector3(k, 0, 0))
+	var kept := PlanetChunk._without_quads(faces, PackedByteArray([0, 1, 1, 0]), 2)
+	assert_eq(kept, faces.slice(0, 6) + faces.slice(18), "the first and the last quad, then all that follows the grid")

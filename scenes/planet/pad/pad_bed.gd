@@ -174,7 +174,7 @@ const ROAD_REJECT_MAX_SEGMENT_DEG := 90.0
 ## the frame sdf_m measures in, before its rotation by the pad's yaw.
 static func _tangent_m(rec: Dictionary, lonlat: Vector2, m_per_deg: float) -> Vector2:
 	var lat0: float = float(rec["lat"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	return Vector2(wrapf(lonlat.x - float(rec["lon"]), -180.0, 180.0) * ls * m_per_deg,
 			(lonlat.y - lat0) * m_per_deg)
 
@@ -272,7 +272,7 @@ static func _cells(pads: Array, m_per_deg: float, with_frames: bool) -> Array:
 		var reach := apply_reach_m(rec)
 		var lon0 := float(rec["lon"])
 		var lat0 := float(rec["lat"])
-		var dlon := reach / (maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg)
+		var dlon := reach / (maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg)
 		var dlat := reach / m_per_deg
 		var lo := cell_of(Vector2(lon0 - dlon, lat0 - dlat), m_per_deg)
 		var hi := cell_of(Vector2(lon0 + dlon, lat0 + dlat), m_per_deg)
@@ -311,7 +311,7 @@ static func points_reached(rec: Dictionary, points: PackedVector2Array, m_per_de
 	var reach2 := reach * reach
 	var lon0 := float(rec["lon"])
 	var lat0 := float(rec["lat"])
-	var east := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
+	var east := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
 	for k in points.size():
 		var dy := (points[k].y - lat0) * m_per_deg
 		if dy * dy > reach2:
@@ -351,12 +351,12 @@ static func sdf_m(rec: Dictionary, lonlat: Vector2, m_per_deg: float) -> float:
 ## tangent plane at its centre (+X at `yaw` from east toward north).
 static func local_m(rec: Dictionary, lonlat: Vector2, m_per_deg: float) -> Vector2:
 	var lat0: float = float(rec["lat"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	var e := wrapf(lonlat.x - float(rec["lon"]), -180.0, 180.0) * ls * m_per_deg
 	var n := (lonlat.y - lat0) * m_per_deg
 	var yaw: float = float(rec["yaw"])
-	var c := cos(yaw)
-	var s := sin(yaw)
+	var c := PortableMath.cosine(yaw)
+	var s := PortableMath.sine(yaw)
 	return Vector2(e * c + n * s, -e * s + n * c)
 
 
@@ -364,10 +364,10 @@ static func local_m(rec: Dictionary, lonlat: Vector2, m_per_deg: float) -> Vecto
 ## centre in its own frame: the inverse of [method local_m].
 static func dir_at(rec: Dictionary, x: float, y: float, m_per_deg: float) -> Vector3:
 	var lat0: float = float(rec["lat"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	var yaw: float = float(rec["yaw"])
-	var c := cos(yaw)
-	var s := sin(yaw)
+	var c := PortableMath.cosine(yaw)
+	var s := PortableMath.sine(yaw)
 	var lon := float(rec["lon"]) + (x * c - y * s) / (ls * m_per_deg)
 	var lat := clampf(lat0 + (x * s + y * c) / m_per_deg, -90.0, 90.0)
 	return HEALPix.lonlat2vec(lon, lat)
@@ -388,7 +388,7 @@ static func aprons_touch(a: Dictionary, b: Dictionary, m_per_deg: float) -> bool
 	if is_notch(a) or is_notch(b):
 		return false  # a notch has no level to share
 	var lat0: float = float(a["lat"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	var t := Vector2(wrapf(float(b["lon"]) - float(a["lon"]), -180.0, 180.0) * ls * m_per_deg,
 			(float(b["lat"]) - lat0) * m_per_deg)
 	var ea := Vector2(float(a["hx"]), float(a["hy"])) + Vector2.ONE * float(a["apron_m"])
@@ -397,8 +397,8 @@ static func aprons_touch(a: Dictionary, b: Dictionary, m_per_deg: float) -> bool
 		return false
 	var ya: float = float(a["yaw"])
 	var yb: float = float(b["yaw"])
-	var axes := [Vector2(cos(ya), sin(ya)), Vector2(-sin(ya), cos(ya)),
-			Vector2(cos(yb), sin(yb)), Vector2(-sin(yb), cos(yb))]
+	var axes := [Vector2(PortableMath.cosine(ya), PortableMath.sine(ya)), Vector2(-PortableMath.sine(ya), PortableMath.cosine(ya)),
+			Vector2(PortableMath.cosine(yb), PortableMath.sine(yb)), Vector2(-PortableMath.sine(yb), PortableMath.cosine(yb))]
 	for l: Vector2 in axes:
 		var ra: float = ea.x * absf((axes[0] as Vector2).dot(l)) + ea.y * absf((axes[1] as Vector2).dot(l))
 		var rb: float = eb.x * absf((axes[2] as Vector2).dot(l)) + eb.y * absf((axes[3] as Vector2).dot(l))
@@ -504,14 +504,14 @@ static func reach_probe_dirs(rec: Dictionary, m_per_deg: float) -> PackedVector3
 		return out
 	var lat0: float = float(rec["lat"])
 	var lon0: float = float(rec["lon"])
-	var ls := maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
+	var ls := maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6)
 	var base: float = maxf(float(rec["hx"]), float(rec["hy"])) + float(rec["apron_m"])
 	for ring in 4:
 		var r := base + PadSettings.TALUS_MAX_M * float(ring + 1) * 0.25
 		for k in 16:
 			var a := TAU * float(k) / 16.0
-			var lon := lon0 + (r * cos(a)) / (ls * m_per_deg)
-			var lat := clampf(lat0 + (r * sin(a)) / m_per_deg, -90.0, 90.0)
+			var lon := lon0 + (r * PortableMath.cosine(a)) / (ls * m_per_deg)
+			var lat := clampf(lat0 + (r * PortableMath.sine(a)) / m_per_deg, -90.0, 90.0)
 			out.append(HEALPix.lonlat2vec(lon, lat))
 	return out
 
@@ -544,8 +544,8 @@ static func frames(pads: Array) -> Array:
 	for rec: Dictionary in pads:
 		var lat0: float = float(rec["lat"])
 		var yaw: float = float(rec["yaw"])
-		out.append(PackedFloat64Array([float(rec["lon"]), lat0, maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6),
-				cos(yaw), sin(yaw), float(rec["hx"]), float(rec["hy"])]))
+		out.append(PackedFloat64Array([float(rec["lon"]), lat0, maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6),
+				PortableMath.cosine(yaw), PortableMath.sine(yaw), float(rec["hx"]), float(rec["hy"])]))
 	return out
 
 
@@ -880,7 +880,7 @@ static func road_exclusion(rec: Dictionary, cl: PackedVector2Array,
 	var half := 0.5 * step
 	var reach: float = Vector2(float(rec["hx"]), float(rec["hy"])).length() + limit + ROAD_REJECT_SLACK_M
 	var lat0: float = float(rec["lat"])
-	var east_m_per_deg: float = maxf(cos(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
+	var east_m_per_deg: float = maxf(PortableMath.cosine(deg_to_rad(clampf(lat0, -89.5, 89.5))), 1e-6) * m_per_deg
 	var wrap_guard_m: float = ROAD_REJECT_MAX_SEGMENT_DEG * east_m_per_deg
 	var run_lo := INF
 	var prev := INF
