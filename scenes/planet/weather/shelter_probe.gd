@@ -9,12 +9,18 @@ extends RefCounted
 ## The canyons' shelter is WeatherLocal's business on both, so a caller standing in a trench leaves
 ## the lee out (count_lee = false) rather than count it twice.
 ##
+## A big hall (the mine's portal: 30 m across, 11.5 m to the ceiling) is wider than REACH_M: from its
+## middle the short rays meet nothing. So the roof is looked for up to HALL_REACH_M, and under one the
+## walls are too; with no roof overhead the walls count from REACH_M only (a street is no shelter).
+##
 ## Named simplifications: a ray sees a wall, not its height, so a low fence shelters like a hangar; a
 ## roof alone keeps a fifth of the wind and a fifth of the noise; a wall upwind at an angle counts as
 ## square to the wind.
 
-## A wall or a roof within this (m) counts as around the body.
+## A wall within this (m) counts as around the body, with no roof overhead.
 const REACH_M: float = 8.0
+## How far (m) the roof of a hall is looked for, and its walls once there is a roof overhead.
+const HALL_REACH_M: float = 30.0
 ## An obstacle this close toward the wind puts the body in its lee, fully when it is touched.
 const LEE_M: float = 14.0
 ## What a full lee alone takes off the wind on the body (the rest leaks around the obstacle).
@@ -68,10 +74,11 @@ static func probe(body: Node3D, eye: Vector3, up: Vector3, wind: Vector3, mask: 
 	var ref: Vector3 = Vector3.FORWARD if absf(n.dot(Vector3.FORWARD)) < 0.9 else Vector3.RIGHT
 	var a: Vector3 = n.cross(ref).normalized()
 	var b: Vector3 = n.cross(a)
-	var roof: bool = _distance(space, eye, n, REACH_M, mask, exclude) >= 0.0
+	var roof: bool = _distance(space, eye, n, HALL_REACH_M, mask, exclude) >= 0.0
+	var wall_reach: float = HALL_REACH_M if roof else REACH_M
 	var sides: int = 0
 	for d: Vector3 in [a, -a, b, -b]:
-		if _distance(space, eye, d, REACH_M, mask, exclude) >= 0.0:
+		if _distance(space, eye, d, wall_reach, mask, exclude) >= 0.0:
 			sides += 1
 	var lee_distance: float = -1.0
 	var flat: Vector3 = wind - n * wind.dot(n)
