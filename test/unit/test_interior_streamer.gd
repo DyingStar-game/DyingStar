@@ -36,6 +36,39 @@ func test_interiors_come_and_go_with_the_camera() -> void:
 	KnownEngineErrors.forgive_floor_material(self)
 
 
+func test_the_nearest_home_is_furnished_first() -> void:
+	var building := _building(true)
+	var streamer := building.get_node(^"InteriorStreamer") as InteriorStreamer
+	var rooms := _rooms(building)
+	var last := rooms.get_child(rooms.get_child_count() - 1) as Node3D
+	await wait_process_frames(1)  # a fresh frame's budget
+	streamer.refresh(last.global_transform * streamer._middle)
+	assert_true(last.has_node(^"Interior"), "the home we are in, though it is the last of the nodes")
+	assert_eq(_furnished(rooms), 1, "one a look")
+	KnownEngineErrors.forgive_floor_material(self)
+
+
+func test_the_building_we_are_in_comes_before_its_neighbour() -> void:
+	var neighbour := _building(true)
+	var ours := _building(true)
+	ours.position = Vector3(0.0, 0.0, 12.0)
+	var eye := ours.to_global(Vector3(-3.0, 1.3, 1.3))
+	await wait_process_frames(1)  # a fresh frame's budget
+	(neighbour.get_node(^"InteriorStreamer") as InteriorStreamer).refresh(eye)
+	var before: int = _furnished(_rooms(neighbour))  # it looked first, nobody else had asked yet
+	for look in _rooms(ours).get_child_count():
+		await wait_process_frames(1)
+		for building: SpawnBuilding in [ours, neighbour]:  # made together, they look in the same frames
+			(building.get_node(^"InteriorStreamer") as InteriorStreamer).refresh(eye)
+	assert_eq(_furnished(_rooms(ours)), _rooms(ours).get_child_count(), "ours is furnished first")
+	assert_eq(_furnished(_rooms(neighbour)), before, "the neighbour's waited")
+	await wait_process_frames(1)
+	for building: SpawnBuilding in [ours, neighbour]:
+		(building.get_node(^"InteriorStreamer") as InteriorStreamer).refresh(eye)
+	assert_eq(_furnished(_rooms(neighbour)), before + 1, "then its turn comes")
+	KnownEngineErrors.forgive_floor_material(self)
+
+
 func test_an_interior_instanced_again_shows_the_kept_state() -> void:
 	var building := _building(true)
 	var streamer := building.get_node(^"InteriorStreamer") as InteriorStreamer

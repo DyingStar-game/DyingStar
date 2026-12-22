@@ -24,6 +24,9 @@ const INTERIOR := &"Interior"
 
 static var _frame: int = -1
 static var _spent: int = 0
+## What each building still misses near the camera: streamer id -> [distance (m) of its nearest, when it
+## asked (ms)]. See _nearest_of_all.
+static var _asks: Dictionary = {}
 
 ## Called with each apartment whose interior was just instanced (the building shows its state there).
 signal loaded(room: Node)
@@ -64,6 +67,10 @@ static func wants(loaded_now: bool, distance_m: float) -> bool:
 	return distance_m < (UNLOAD_M if loaded_now else LOAD_M)
 
 
+func _exit_tree() -> void:
+	_asks.erase(get_instance_id())
+
+
 func _process(delta: float) -> void:
 	_wait -= delta
 	if _wait > 0.0:
@@ -74,22 +81,49 @@ func _process(delta: float) -> void:
 		refresh(camera.global_position)
 
 
-## Instance or free the interiors for a camera at [param eye] (global).
+## Instance or free the interiors for a camera at [param eye] (global): one a look, the nearest missing one
+## of all the buildings (_nearest_of_all). In the order of the buildings and their nodes, a player woken up
+## at home waited behind the loading splash for the bed under them until a neighbour's last home was
+## furnished (5 to 11 s in one entry out of two, 2026-12-22). The pace is one interior every CHECK_S, all
+## the buildings together: faster, a walk through the village lost 3 % of its frames.
 func refresh(eye: Vector3) -> void:
+	var next: Node3D = null
+	var next_m: float = INF
 	for room: Node in _rooms.get_children():
 		if not (room is Node3D):
 			continue
 		var inside: Node = room.get_node_or_null(NodePath(INTERIOR))
-		var want: bool = wants(inside != null, eye.distance_to((room as Node3D).global_transform * _middle))
+		var distance_m: float = eye.distance_to((room as Node3D).global_transform * _middle)
+		var want: bool = wants(inside != null, distance_m)
 		if inside != null and not want:
 			room.remove_child(inside)  # its name is free at once; the node goes at the end of the frame
 			inside.queue_free()
-		elif inside == null and want and _spend():
-			var fresh := _scene.instantiate() as Node3D
-			fresh.name = INTERIOR
-			fresh.transform = _pose
-			room.add_child(fresh)
-			loaded.emit(room)
+		elif inside == null and want and distance_m < next_m:
+			next = room
+			next_m = distance_m
+	if next == null:
+		_asks.erase(get_instance_id())
+		return
+	if not _nearest_of_all(next_m) or not _spend():
+		return
+	var fresh := _scene.instantiate() as Node3D
+	fresh.name = INTERIOR
+	fresh.transform = _pose
+	next.add_child(fresh)
+	loaded.emit(next)
+
+
+## Whether this building's nearest missing home, [param distance_m] away, comes before every other
+## building's. An ask not renewed for two looks is forgotten.
+func _nearest_of_all(distance_m: float) -> bool:
+	var now: int = Time.get_ticks_msec()
+	_asks[get_instance_id()] = [distance_m, now]
+	for id: int in _asks.keys():
+		if now - int(_asks[id][1]) > int(CHECK_S * 2000.0):
+			_asks.erase(id)
+		elif float(_asks[id][0]) < distance_m:
+			return false
+	return true
 
 
 ## One instancing of this frame's budget, if any is left.
