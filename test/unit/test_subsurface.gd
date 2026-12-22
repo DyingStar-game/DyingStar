@@ -36,10 +36,10 @@ func test_no_material_asks_on_its_own() -> void:
 	assert_eq(offenders, [] as Array[String], "set it from Subsurface.on, in a script")
 
 
-func test_the_low_preset_alone_turns_it_off() -> void:
+func test_the_low_and_medium_presets_turn_it_off() -> void:
 	var option: Dictionary = GraphicsOptions.find(Subsurface.OPTION)
 	assert_eq(option["default"], true, "a player who never chose keeps the picture they had")
-	assert_eq(option["presets"], [false, true, true, true])
+	assert_eq(option["presets"], [false, false, true, true])
 
 
 func test_the_materials_follow_the_session() -> void:

@@ -161,11 +161,12 @@ const OPTIONS : Array[Dictionary] = [
 		"help": "%%MENU_GFX_HELP_SSR", "kind": CHOICE,
 		"choices": [[0, "%%MENU_OFF"], [1, "%%MENU_GFX_LOW"], [2, "%%MENU_GFX_MEDIUM"], [3, "%%MENU_GFX_HIGH"]],
 		"default": 0, "environment": true, "renderers": FORWARD_PLUS, "presets": [0, 0, 1, 2]},
-	# Light spreading under the skin. Off in Low for the RAM it frees, about 3 GiB, not for the frames: see
-	# subsurface.gd. Read once, at boot; the help says a change waits for the next start.
+	# Light spreading under the skin. Off in Low and Medium for the RAM it frees, about 3 GiB, not for the frames:
+	# see subsurface.gd. What it loses shows in close-ups of a face (creator, mirror), not in the caves. Read once, at
+	# boot; the help says a change waits for the next start.
 	{"key": "skin_sss", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SKIN_SSS",
 		"help": "%%MENU_GFX_HELP_SKIN_SSS", "kind": TOGGLE,
-		"default": true, "presets": [false, true, true, true]},
+		"default": true, "presets": [false, false, true, true]},
 	# 2 = bicubic upscale, the engine's desktop default and so what the game always rendered.
 	{"key": "glow", "section": SEC_EFFECTS, "label": "%%MENU_GFX_GLOW",
 		"help": "%%MENU_GFX_HELP_GLOW", "kind": CHOICE,
