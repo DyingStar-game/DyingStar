@@ -39,6 +39,7 @@ var _held: Node3D = null       # the crate we are carrying, resolved from the sc
 var _built_radius: float = -1.0  # radius the current mesh was built for (-1 = nothing built yet)
 var _drop: MeshInstance3D = null  # the plumb line and the landing cross (open air only)
 var _drop_mesh: ImmediateMesh = null
+var _placed_frame: int = -1  # the drawn frame `place` was worked out for
 
 ## Wire the marker to its owner player. Called right after instancing (NOT in _ready, which runs on
 ## add_child before `player` is injected), exactly like AdminCleanupTool.setup.
@@ -99,6 +100,11 @@ func spot() -> Node3D:
 func _physics_process(_delta: float) -> void:
 	if _player == null or _disc == null:
 		return
+	# A slow frame runs several steps before it draws: the aim is the same in all of them.
+	var frame: int = Engine.get_process_frames()
+	if frame == _placed_frame:
+		return
+	_placed_frame = frame
 	# Seated or lying down nothing is put down from here: no disc (playtest 2026-11-07, in a bed).
 	if not _player._owner_carrying or _player.seated_role != "" or _player.lying_on != null:
 		place = {}

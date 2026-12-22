@@ -110,7 +110,6 @@ var _types: Dictionary = {}
 ## once already, so a hatch found full on arriving opens silently (the part was not just delivered).
 var _tray_full: bool = false
 var _tray_seen: bool = false
-var _tray_checked_s: float = 0.0
 ## CLIENT: the fan running during a delivery.
 var _fan: AudioStreamPlayer3D = null
 ## CLIENT: the screen is built (Gui3D.defer_build: when the camera first comes near).
@@ -123,6 +122,16 @@ func _ready() -> void:
 		set_physics_process(false)  # only while a delivery runs (update_screen)
 		return
 	_wear_brand()
+	# The step runs while the flap swings only; the hatch is looked at by a timer. Each machine ticking at every
+	# step was 1500 calls a second in a village (session of 2026-12-22).
+	set_physics_process(false)
+	var watch := Timer.new()
+	watch.name = "TrayWatch"
+	watch.wait_time = TRAY_CHECK_S
+	watch.process_callback = Timer.TIMER_PROCESS_PHYSICS  # _tray_blocker asks the physics space
+	watch.autostart = true
+	watch.timeout.connect(_watch_tray)
+	add_child(watch)
 	# When the camera comes near, not as the garage streams in; its screen saver shown meanwhile.
 	ScreenTarget.defer_build(self, _build_ui, brand, title_key)
 
@@ -231,7 +240,7 @@ func _physics_process(delta: float) -> void:
 		if _delivery_left_s <= 0.0:
 			_serve_pending()
 		return
-	_watch_tray(delta)
+	_swing_flap(delta)
 
 
 ## SERVER: hand the pending item out — a batch side by side when its count says so — unless the
@@ -305,21 +314,27 @@ func screen_event(event: Dictionary) -> void:
 
 
 ## CLIENT: look into the hatch now and then while near, and swing the flap toward what it holds.
-func _watch_tray(delta: float) -> void:
-	_tray_checked_s += delta
-	if _tray_checked_s >= TRAY_CHECK_S and tray_marker != null and _camera_near():
-		_tray_checked_s = 0.0
-		var full: bool = _tray_blocker() != null
-		if full != _tray_full:
-			_tray_full = full
-			if _ui_built:
-				_ui.set_tray_full(full)  # not built yet: _build_ui shows it
-			if full and _tray_seen and not Sfx3D.muted():
-				Sfx3D.play(flap if flap != null else self, sfx_hatch_open, sfx_hatch_open_db,
-						sfx_hatch_open_falloff, sfx_hatch_open_distance, sfx_hatch_open_attenuation)
-		_tray_seen = true
-	if flap != null:
-		flap.rotation.x = flap_angle(flap.rotation.x, _tray_full, flap_open_deg, flap_speed_deg, delta)
+func _watch_tray() -> void:
+	if tray_marker == null or not _camera_near():
+		return
+	var full: bool = _tray_blocker() != null
+	if full != _tray_full:
+		_tray_full = full
+		set_physics_process(flap != null)
+		if _ui_built:
+			_ui.set_tray_full(full)  # not built yet: _build_ui shows it
+		if full and _tray_seen and not Sfx3D.muted():
+			Sfx3D.play(flap if flap != null else self, sfx_hatch_open, sfx_hatch_open_db,
+					sfx_hatch_open_falloff, sfx_hatch_open_distance, sfx_hatch_open_attenuation)
+	_tray_seen = true
+
+
+## CLIENT: the flap on its way to open or shut, until it is there.
+func _swing_flap(delta: float) -> void:
+	var before: float = flap.rotation.x
+	flap.rotation.x = flap_angle(before, _tray_full, flap_open_deg, flap_speed_deg, delta)
+	if flap.rotation.x == before:
+		set_physics_process(false)
 
 
 ## The flap's next angle (rad) from [param current], swinging at [param speed_deg] °/s toward open

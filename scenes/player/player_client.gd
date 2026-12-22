@@ -708,6 +708,7 @@ func _process(_delta: float) -> void:
 		_update_footsteps(dt)  # remote avatars too: everyone hears everyone walk
 		_update_thruster(player.thrusting, dt)
 		player._interp.update(player, dt)  # entity interpolation: glide between server updates
+		_sit_remote()
 		_update_name_tag()
 		return
 	_update_controls_help(_delta)
@@ -1983,6 +1984,21 @@ static func seat_given(body: Player, unseated_ms: int, now_ms: int) -> Node:
 	return veh.find_seat(veh.seat_name_of(who))
 
 
+## A REMOTE avatar seated in a vehicle sits on its seat, wherever its last position put it. A seated
+## body does not move in its vehicle's frame, so the server sends its place there ONCE, at boarding,
+## and never again; that one move is lost when a property update of the same channel (the seat, the
+## stowed tools, a head turn) overtakes it -- godot_net drops a transform older than the channel's last
+## one, and every repeat of it too (`unseen` in the client's `[net] beat`). The avatar then sat where
+## its owner stood to open the door, beside the cab, for the whole ride (playtest 2026-12-19). The seat
+## is told by reliable state instead: the frame (parent_id), the vehicle's seat map, the seat pose.
+func _sit_remote() -> void:
+	if player.seated_role == "" or player.seated_role == "bed":
+		return  # on foot or in bed: the network position holds
+	var seat: Node = seat_given(player, 0, 0)
+	if seat_is_live(seat):
+		player.sit_on(seat)
+
+
 ## Whether [param seat] can be ridden: alive, in the tree, and not on a vehicle retired from the game
 ## (out of our zone, hidden and paused until it is freed: NetworkAgent._retire). Untyped: a freed seat
 ## is exactly what is asked about, and a freed instance cannot be passed as a Node.
@@ -2738,6 +2754,20 @@ const REMOTE_LIFE_EXIT: float = 9.0
 ## Whether this remote avatar's face is alive right now.
 var _remote_alive: bool = false
 
+## Past this distance (m) a remote avatar wears its far head (HumanAppearance.set_far_head): the skin, the
+## brows, the lashes and the beard, without the eyeballs -- half of the head's draws, and a head is the
+## dearest part of an avatar to draw. The plain head comes back under the second one. Given for a screen of
+## REMOTE_FAR_HEAD_LINES lines at REMOTE_FAR_HEAD_FOV, and scaled to the screen in use (far_head_scale).
+const REMOTE_FAR_HEAD_ENTER: float = 16.0
+const REMOTE_FAR_HEAD_EXIT: float = 14.0
+## The screen's height (rendered lines) and the camera's vertical field of view (deg) the two distances
+## above are given for: twice the lines, or a view twice as narrow, show a head twice as large.
+const REMOTE_FAR_HEAD_LINES: float = 1080.0
+const REMOTE_FAR_HEAD_FOV: float = 75.0
+
+## Whether this remote avatar wears its far head right now.
+var _remote_far_head: bool = false
+
 ## How long a body waits for its replicated look before wearing the one its uuid seeds (s): the look
 ## rides its own channel (zone 1), which enters a moment after the body's.
 const LOOK_GRACE_S: float = 0.4
@@ -2838,6 +2868,13 @@ func _refresh_remote_lod() -> void:
 		var looks := _looks()
 		if looks != null:
 			looks.set_life(alive)
+	var head_scale: float = far_head_scale(cam)
+	var far_head: bool = _beyond(_remote_far_head, d, REMOTE_FAR_HEAD_ENTER * head_scale, REMOTE_FAR_HEAD_EXIT * head_scale)
+	if far_head != _remote_far_head:
+		_remote_far_head = far_head
+		var looks := _looks()
+		if looks != null:
+			looks.set_far_head(far_head)
 	var no_shadow: bool = d > REMOTE_SHADOW_DISTANCE
 	if no_shadow != _remote_no_shadow:
 		_remote_no_shadow = no_shadow
@@ -2868,6 +2905,24 @@ func _remote_hands_in(text: String) -> void:
 ## Threshold with hysteresis: cross `enter` to become true, fall back below `exit` to become false.
 static func _beyond(current: bool, d: float, enter: float, exit: float) -> bool:
 	return d > exit if current else d > enter
+
+
+## How much larger than on the reference screen (REMOTE_FAR_HEAD_LINES, REMOTE_FAR_HEAD_FOV) a head shows
+## through [param cam]: the far head's distances are multiplied by it. The lines are those rendered: the
+## window's, times the 3D scale (a render scale of 0.5 halves them).
+static func far_head_scale(cam: Camera3D) -> float:
+	var view: Viewport = cam.get_viewport()
+	if view == null:
+		return 1.0
+	var window := view as Window
+	var lines: float = float(window.size.y) if window != null else view.get_visible_rect().size.y
+	return head_scale_of(lines * view.scaling_3d_scale, cam.fov)
+
+
+## The same from a screen's rendered lines and a vertical field of view (deg).
+static func head_scale_of(lines: float, fov_deg: float) -> float:
+	var reference: float = tan(deg_to_rad(REMOTE_FAR_HEAD_FOV) * 0.5)
+	return lines / REMOTE_FAR_HEAD_LINES * reference / tan(deg_to_rad(clampf(fov_deg, 1.0, 179.0)) * 0.5)
 
 ## Freeze a remote avatar's animation while nobody can see it: out of the camera frustum (a
 ## VisibleOnScreenNotifier3D on the body, sized for every stance and a vault) or with the puppet
@@ -3397,10 +3452,27 @@ func _sample_surface(delta: float) -> void:
 	if _surface_age < SURFACE_SAMPLE_S:
 		return
 	_surface_age = 0.0
+	if player.remote_player and not _remote_surface_wanted():
+		return
 	# The probe WITH its reasoning, once: the footsteps use the family, the debug panel the rest.
 	_surface_info = SurfaceProbe.explain_under(
 		player, SurfaceProbe.down_of(player), SurfaceProbe.FOOT_REACH_M, Globals.MASK_OBSTACLE)
 	_surface_family = StringName(_surface_info.get("family", &""))
+
+## Whether a REMOTE avatar's ground is worth a ray now. Every avatar drawn here casts one every
+## SURFACE_SAMPLE_S, and a crowd of them multiplies it; what it feeds is the footsteps and their dust.
+## Nothing to hear past the footsteps' cut-off, nothing new under feet that stay put, and nothing to
+## step on in a seat: the family sampled last stands until the avatar walks within earshot again.
+func _remote_surface_wanted() -> bool:
+	var s: Dictionary = player.locomotion_sample
+	if not _surface_info.is_empty() and not s.is_empty():
+		if bool(s["seated"]) or float(s["planar_speed"]) < MIN_WALK_SPEED:
+			return false
+	var cam: Camera3D = player.get_viewport().get_camera_3d() if player.is_inside_tree() else null
+	if cam == null:
+		return true
+	return cam.global_position.distance_to(player.global_position) <= player.sfx_footstep_distance
+
 
 ## The torch was just flipped (replicated state): click it. Silent on the spawn snapshot (see _sfx_live).
 func _play_torch_sfx(on: bool) -> void:

@@ -12,7 +12,8 @@ extends Node
 ##
 ## The body and the head are two meshes. A face seen close up (face_life) gets a second head, baked with
 ## blend shapes (HumanBuilder.LIFE_SHAPES), which FaceLife drives; the plain head comes back when it
-## moves away.
+## moves away, and further still the far head (set_far_head: the skin, the brows and the lashes, without
+## the eyeballs). All three on the same node: what was set on it -- layers, shadows -- stays.
 ##
 ## Nothing happens on a dedicated server: there, an avatar is never drawn.
 
@@ -46,7 +47,8 @@ var _skeleton: Skeleton3D = null
 var _mesh: MeshInstance3D = null
 var _head: MeshInstance3D = null
 var _hair: MeshInstance3D = null
-var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain one)
+var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain one, or the far one)
+var _far: bool = false  # the far head is asked for (set_far_head): shown while the face is not alive
 var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the live head
 var _smiles: Dictionary = {}  # smile / happy shape -> weight held by set_face_shape
 var _near: bool = true
@@ -142,6 +144,29 @@ func head_mesh() -> MeshInstance3D:
 	return _head
 
 
+## Wear the far head (HumanBuilder.Baked.far_head_mesh: no eyeballs) or the plain one: an avatar far enough
+## for its eyes to be a dark stroke -- its lashes -- costs half of the head's draws. PlayerClient switches a
+## remote avatar by its distance and the screen's height. A face alive stays alive (face_life wins), and
+## a body baked without a far head (a creator preview) keeps the plain one.
+func set_far_head(far: bool) -> void:
+	if far == _far:
+		return
+	_far = far
+	if _head != null and _baked != null and _live == null and _head.mesh != _still_head(_baked):
+		_head.mesh = _still_head(_baked)
+		_apply_look()
+
+
+## True while the head shown is the far one.
+func is_far_head() -> bool:
+	return _head != null and _baked != null and _live == null and _far and _baked.far_head_mesh != null
+
+
+## The head of [param baked] a face not alive shows: the far one when asked for and baked, else the plain one.
+func _still_head(baked: HumanBuilder.Baked) -> ArrayMesh:
+	return baked.far_head_mesh if _far and baked.far_head_mesh != null else baked.head_mesh
+
+
 ## The skeleton the body hangs on, or null.
 func skeleton() -> Skeleton3D:
 	return _skeleton
@@ -176,7 +201,7 @@ func set_life(on: bool) -> void:
 	if _live != null:
 		_live = null
 		_shape_index.clear()
-		_head.mesh = _baked.head_mesh
+		_head.mesh = _still_head(_baked)
 		_apply_look()
 
 
@@ -288,11 +313,6 @@ func _apply(baked: HumanBuilder.Baked) -> void:
 ## Move the skeleton's rests to the baked joints, keeping each bone's rest rotation.
 func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 	var bank: HumanBank = HumanMorph.shared().bank
-	var head: int = _skeleton.find_bone("Head")
-	if not _skeleton.has_meta(&"human_refit") and head != -1:
-		# Where the imported character's head rested: the first-person eye was placed for it
-		# (CharacterAnimator._sync_eye_height).
-		_skeleton.set_meta(&"template_head_rest", _skeleton.get_bone_global_rest(head).origin)
 	var globals: Array[Transform3D] = []
 	globals.resize(_skeleton.get_bone_count())
 	for i in _skeleton.get_bone_count():
@@ -310,6 +330,7 @@ func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 		_skeleton.set_bone_pose_position(i, local.origin)  # only the hips' position is animated
 	_skeleton.motion_scale = baked.hips_height
 	_skeleton.set_meta(&"human_refit", true)
+	_skeleton.set_meta(&"eye_in_head", baked.eye_in_head)  # the first-person eye (CharacterAnimator.eye_point)
 
 
 ## Replace the skinned meshes on the skeleton (the imported ones, or a previous bake) by the baked body.
@@ -326,7 +347,7 @@ func _swap_meshes(baked: HumanBuilder.Baked) -> void:
 		_skeleton.remove_child(old)
 		old.queue_free()
 	_mesh = _skinned(BODY_NODE_NAME, baked.mesh, baked.skin)
-	_head = _skinned(HEAD_NODE_NAME, baked.head_mesh, baked.skin)
+	_head = _skinned(HEAD_NODE_NAME, _still_head(baked), baked.skin)
 	var carrier := _skeleton.get_node_or_null(NodePath(HAIR_ATTACHMENT_NAME))
 	if carrier != null:
 		_skeleton.remove_child(carrier)
@@ -363,7 +384,10 @@ func _apply_look() -> void:
 	if _mesh == null or appearance == null:
 		return
 	_dress(_mesh, _baked.surface_assets)
-	_dress(_head, _live.head_surface_assets if _live != null else _baked.head_surface_assets)
+	if _live != null:
+		_dress(_head, _live.head_surface_assets)
+	else:
+		_dress(_head, _baked.far_head_surface_assets if is_far_head() else _baked.head_surface_assets)
 	if _hair != null:
 		_dress(_hair, [_baked.hair_asset])
 	# Its hair moves past its fixed length (client side: none on a server).

@@ -81,6 +81,14 @@ const SURFACE_THICKNESS_M := 0.08
 ## underneath on rough terrain.
 const RIBBON_BURY_M := 0.10
 
+## How far beyond the top's edge a road slab's flank reaches the ground,
+## metres: the flank is a ramp, not a wall. A vertical 8 cm flank (more where
+## the ground beside the road falls away) stopped a truck climbing back on as
+## a blow (Charpy) and tore its wheels off. The ramp falls from the top
+## (+SURFACE_THICKNESS_M) to a foot RIBBON_BURY_M under the ground: 18 cm over
+## 0.80 m is ~13 deg on flat ground. Lower = a narrower but steeper ramp.
+const EDGE_BEVEL_M := 0.80
+
 ## Road types whose QGIS `max_slope_degrees` is honoured (the exporter writes
 ## the flag only for these; ModifierPack drops it on any other type).
 const GRADED_TYPES: PackedStringArray = ["highway", "road"]
@@ -247,6 +255,22 @@ static func lane_layout(road_type: String, lanes: int, hw_m: float) -> Dictionar
 	}
 
 
+## The (lo, hi) bevels, metres, of [param strip] — one of
+## [param layout]'s strips ([method lane_layout]): [constant EDGE_BEVEL_M] on an
+## outer edge; on an edge along the median, half the gap at most, so the two
+## carriageways' ramps meet in the middle and never cross.
+static func edge_bevels(strip: Vector2, layout: Dictionary) -> Vector2:
+	var bevel := Vector2(EDGE_BEVEL_M, EDGE_BEVEL_M)
+	var median: Vector2 = layout.get("median", Vector2.ZERO)
+	if median != Vector2.ZERO:
+		var half_gap := 0.5 * (median.y - median.x)
+		if absf(strip.y - median.x) < 1e-6:
+			bevel.y = minf(bevel.y, half_gap)
+		if absf(strip.x - median.y) < 1e-6:
+			bevel.x = minf(bevel.x, half_gap)
+	return bevel
+
+
 ## [method lane_layout] of a zone dictionary.
 static func lane_layout_of(zone: Dictionary) -> Dictionary:
 	return lane_layout(get_road_type(zone), lanes_of(zone), get_half_width_m(zone))
@@ -290,6 +314,66 @@ static func perp_deg(p0: Vector2, p1: Vector2) -> Vector2:
 	var ls := maxf(cos(deg_to_rad(clampf(0.5 * (p0.y + p1.y), -89.5, 89.5))), 1e-6)
 	var metric := Vector2(d.x * ls, d.y).normalized()
 	return Vector2(-metric.y / ls, metric.x)
+
+
+## The perpendicular at the vertex [param p] between the segments from
+## [param p_prev] and to [param p_next], as [method perp_deg] states it: along
+## the bisector of the two segments' perpendiculars, 1/cos(half the turn) long,
+## so a lateral offset of w metres lands on both edge lines (a mitre joint).
+## Without it a vertex took the next segment's perpendicular alone, a broken
+## corner on the outside of every bend. A turn over 120 deg (a spike) falls back
+## on the next segment's perpendicular; a degenerate segment on the other one.
+static func mitre_perp_deg(p_prev: Vector2, p: Vector2, p_next: Vector2) -> Vector2:
+	var a := perp_deg(p_prev, p)
+	var b := perp_deg(p, p_next)
+	if a == Vector2.ZERO:
+		return b
+	if b == Vector2.ZERO:
+		return a
+	var ls := maxf(cos(deg_to_rad(clampf(p.y, -89.5, 89.5))), 1e-6)
+	var ma := Vector2(a.x * ls, a.y).normalized()
+	var mb := Vector2(b.x * ls, b.y).normalized()
+	var mid := ma + mb
+	if mid.length_squared() < 1e-12:
+		return b
+	mid = mid.normalized()
+	var c := mid.dot(mb)
+	if c < 0.5:
+		return b
+	mid /= c
+	return Vector2(mid.x / ls, mid.y)
+
+
+## The perpendicular of the polyline [param cl] (along-metres [param cum]) at
+## [param along], as [method perp_deg] states it: its segment's, or the mitre
+## ([method mitre_perp_deg]) within 1 mm of an inner vertex. Vector2.ZERO when
+## the line is empty, [param along] is off it, or the segment is degenerate.
+##
+## This is how two chunks cut a road the same way where their pieces meet: the
+## pack decimates a road tile by tile, so the last segment of one piece and the
+## first of the next can turn a few degrees apart and each piece's own
+## perpendicular opened a wedge at the tile seam. Asked of the WHOLE road
+## (PlanetData.get_whole_road) at the joint's along — the same number in both
+## tiles, the pack stores it per point — both get one answer, at any LOD.
+static func perp_on_line(cl: PackedVector2Array, cum: PackedFloat64Array, along: float) -> Vector2:
+	var n := cl.size()
+	if n < 2 or cum.size() != n:
+		return Vector2.ZERO
+	if along < cum[0] - 1e-3 or along > cum[n - 1] + 1e-3:
+		return Vector2.ZERO
+	var i := clampi(cum.bsearch(along), 0, n - 1)
+	var at := -1
+	if absf(cum[i] - along) < 1e-3:
+		at = i
+	elif i > 0 and absf(cum[i - 1] - along) < 1e-3:
+		at = i - 1
+	if at == 0:
+		return perp_deg(cl[0], cl[1])
+	if at == n - 1:
+		return perp_deg(cl[n - 2], cl[n - 1])
+	if at > 0:
+		return mitre_perp_deg(cl[at - 1], cl[at], cl[at + 1])
+	return perp_deg(cl[maxi(i - 1, 0)], cl[maxi(i, 1)])
 
 
 ## Squared distance in degrees from [param p] to segment [param a]-[param b],

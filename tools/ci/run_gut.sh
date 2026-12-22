@@ -19,7 +19,10 @@ xml="$out/gut.xml"
 log="$out/gut.log"
 rm -f "$xml" "$log"
 
-"${GODOT:-godot}" --headless --path . -s addons/gut/gut_cmdln.gd -gexit \
+# --log-file: the engine's own log goes beside the report. Without it, the run rotated user://logs/godot.log, the
+# file a game running on the same machine was writing to (its session then went on in a renamed file).
+"${GODOT:-godot}" --headless --path . --log-file "$(realpath "$out")/godot_file.log" \
+    -s addons/gut/gut_cmdln.gd -gexit \
     -gjunit_xml_file="$(realpath "$out")/gut.xml" "$@" 2>&1 | tee "$log"
 engine=${PIPESTATUS[0]}
 echo "engine exit code: $engine"

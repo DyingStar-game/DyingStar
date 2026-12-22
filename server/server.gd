@@ -3716,7 +3716,7 @@ func _free_without_delete(node: Node, do_free: bool = true) -> void:
 
 ## The TerrainPads under [param node] stay registered when it leaves the tree: the building sleeps or
 ## goes to another server, the level ground under it does not (TerrainPad.keep_on_exit). Nor does a
-## cave's opening (CaveSite.keep_on_exit).
+## cave's opening (CaveSite.keep_on_exit), nor a mine's hole (MineSite.keep_on_exit).
 func _keep_pads_of(node: Node) -> void:
 	var stack: Array = [node]
 	while not stack.is_empty():
@@ -3725,6 +3725,8 @@ func _keep_pads_of(node: Node) -> void:
 			(n as TerrainPad).keep_on_exit = true
 		elif n is CaveSite:
 			(n as CaveSite).keep_on_exit = true
+		elif n is MineSite:
+			(n as MineSite).keep_on_exit = true
 		stack.append_array(n.get_children())
 
 

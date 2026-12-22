@@ -12,6 +12,9 @@ config_version=5
 
 config/name="DyingStar"
 config/version="0.0.1-dev"
+config/use_custom_user_dir=true
+config/custom_user_dir_name="godot/app_userdata/DyingStar-dev"
+config/custom_user_dir_name.dedicated_server="godot/app_userdata/DyingStar-server-dev"
 run/main_scene="uid://dpderfrunb8lr"
 run/main_loop_type="SceneTreeExtended"
 config/features=PackedStringArray("4.8", "C#", "Double Precision", "GL Compatibility")

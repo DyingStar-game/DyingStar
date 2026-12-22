@@ -127,3 +127,56 @@ func test_corundum_surface_bakes_lane_uvs_and_tint() -> void:
 		assert_eq(h, _flat(Vector3.UP), "the tint is given the height the bed already sampled")
 	var plain := _bed(_road("highway", {}))
 	assert_eq((plain["colors"] as PackedColorArray)[0], Color.WHITE)
+
+
+## How many of [param a]'s vertices [param b] also has (within 1 mm).
+func _shared_vertices(a: PackedVector3Array, b: PackedVector3Array) -> int:
+	var seen := {}
+	var shared := 0
+	for va in a:
+		var key := "%.3f,%.3f,%.3f" % [va.x, va.y, va.z]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		for vb in b:
+			if va.distance_to(vb) < 0.001:
+				shared += 1
+				break
+	return shared
+
+
+func test_two_tiles_bed_pieces_meet_on_one_section() -> void:
+	# A road bending 4 deg every 200 m, cut at a tile seam halfway along its second segment; the first
+	# tile's piece lost the bend before the seam to its own decimation.
+	var clat := cos(deg_to_rad(LAT))
+	var pts: Array = [Vector2.ZERO]
+	var heading := 0.0
+	for i in 3:
+		pts.append((pts[i] as Vector2) + Vector2(cos(heading), sin(heading)) * 200.0)
+		heading += deg_to_rad(4.0)
+	var cl := PackedVector2Array()
+	var cum := PackedFloat64Array()
+	for i in pts.size():
+		var p: Vector2 = pts[i]
+		cl.append(Vector2(LON0 + p.x / (MPD * clat), LAT + p.y / MPD))
+		cum.append(200.0 * i)
+	var road := {"feature_id": 3, "centerline": cl, "_cum_lengths": cum,
+			"road_type": "road", "max_slope_degrees": 4}
+	var prof := GradeProfile.compute(road, _flat, false)
+	assert_true(prof["ok"])
+	var seam_m := ((pts[1] as Vector2) + (pts[2] as Vector2)) * 0.5
+	var seam := Vector2(LON0 + seam_m.x / (MPD * clat), LAT + seam_m.y / MPD)
+	var a_cl := PackedVector2Array([cl[0], seam])
+	var a_cum := PackedFloat64Array([0.0, 300.0])
+	var b_cl := PackedVector2Array([seam, cl[2], cl[3]])
+	var b_cum := PackedFloat64Array([300.0, cum[2], cum[3]])
+	var target := RoadRibbon.Target.new(MPD, RADIUS, _origin, false, true)
+	var whole := [cl, cum]
+	var loose_a: PackedVector3Array = GradeBed.build_piece(a_cl, a_cum, prof, [], target, _flat, 10.0)["faces"]
+	var loose_b: PackedVector3Array = GradeBed.build_piece(b_cl, b_cum, prof, [], target, _flat, 10.0)["faces"]
+	assert_eq(_shared_vertices(loose_a, loose_b), 0, "each piece on its own: a wedge at the seam")
+	var joined_a: PackedVector3Array = GradeBed.build_piece(a_cl, a_cum, prof, [], target, _flat, 10.0,
+			RoadRibbon.UvMode.FLOW, Callable(), whole)["faces"]
+	var joined_b: PackedVector3Array = GradeBed.build_piece(b_cl, b_cum, prof, [], target, _flat, 10.0,
+			RoadRibbon.UvMode.FLOW, Callable(), whole)["faces"]
+	assert_eq(_shared_vertices(joined_a, joined_b), 4, "both top edges and both skirt feet shared at the seam")

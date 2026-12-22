@@ -108,6 +108,8 @@ const SLOW_FRAME_BUDGET_MAX_SCALE := 4.0
 ## Chunks read or read and waiting for assembly at once, beyond which admission waits: what it admits
 ## faster than the assembly takes would only pile up, and go stale there if the camera moves on.
 const ADMIT_MAX_UNASSEMBLED := 96
+## Reads the disk-cache meshes: on threads of its own when the processor has few.
+const LaneLoader := preload("res://scenes/globals/lane_loader.gd")
 ## Chunks this coarse or coarser (HEALPix nside) are the far shells: a handful covers a hemisphere, and with
 ## Nova one costs 1-27 s on a worker (2026-12-04 flight over tarsis_3: hp_n4_p49 26.6 s). They held the mesh
 ## slots, and every chunk near the camera that missed the cache waited 5-16 s behind them: they build in a lane
@@ -272,6 +274,9 @@ var _active_chunks: Dictionary = {}
 var _bridge_nodes: Dictionary = {}        # span_key → Node3D
 var _bridge_owners: Dictionary = {}       # span_key → { chunk_key: true }
 var _bridge_orphan_since: Dictionary = {} # span_key → msec it lost its last owner
+## Client: the bridge decks and village fences far from the camera are out of the physics space, back in
+## as it comes near (ClientColliderRange). Nothing on a client queries them from afar.
+var _far_colliders := ClientColliderRange.new()
 
 ## Prochain rattrapage des travées affamées, en ms depuis le boot. Voir
 ## [method _poll_starved_bridge_plans].
@@ -689,6 +694,9 @@ const VOLCANO_LOOK_S := 0.25
 static var _dbg_flags_read := false
 static var _dbg_no_volcano_fx := false
 static var _dbg_no_road_surfaces := false
+## client.ini `debug_no_far_colliders`: far bridge decks and fences stay in the physics space, as before
+## ClientColliderRange — to tell whether a stall comes from it.
+static var _dbg_no_far_colliders := false
 
 
 static func _read_dbg_flags() -> void:
@@ -697,6 +705,9 @@ static func _read_dbg_flags() -> void:
 	_dbg_flags_read = true
 	_dbg_no_volcano_fx = ClientConfig.get_bool("debug_no_volcano_fx", false)
 	_dbg_no_road_surfaces = ClientConfig.get_bool("debug_no_road_surfaces", false)
+	_dbg_no_far_colliders = ClientConfig.get_bool("debug_no_far_colliders", false)
+	if _dbg_no_far_colliders:
+		print("[PlanetTerrain] !! debug_no_far_colliders=true — far bridge decks and fences stay in the physics space")
 	if _dbg_no_volcano_fx:
 		print("[PlanetTerrain] !! debug_no_volcano_fx=true — lava lakes, plumes and lights hidden")
 	if _dbg_no_road_surfaces:
@@ -1067,6 +1078,13 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# the crack ends showed the sky through.
 		# v71 → v72: a graded road's colour takes the ground's height at the chunk's own level (GradeBed.build_piece),
 		# no longer at the finest one; and the far shells carry no road surfaces (PlanetChunk, _road_overlay_wanted).
+		# v72 → v73: a road slab's flanks are bevelled out to the ground (RoadTerrain.EDGE_BEVEL_M, RoadRibbon), mesh
+		# and collision: a truck climbing back onto the road hit the vertical 8 cm flank as a wall.
+		# v73 → v74: a road / bed piece's ends are cut on the WHOLE road's perpendicular (RoadTerrain.perp_on_line)
+		# and its inner vertices mitred: the pack decimates each tile apart, and the two pieces of a tile seam
+		# turned a few degrees apart opened a wedge across the road (tarsis_3, 39.5643 W 24.8320 N).
+		# v74 → v75: a tunnel ring on a piece's end runs along the whole line too (GradeTunnel.build_piece,
+		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1075,7 +1093,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v72%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v75%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -2597,7 +2615,7 @@ func _join_worker_tasks() -> void:
 	_pad_jobs.clear()
 	# The disk-cache reads in flight touch nothing of the planet: left to end by themselves.
 	for key: String in _cache_loads:
-		PerfTasks.leave_load(_cache_loads[key].path)
+		LaneLoader.leave(_cache_loads[key].path)
 	_cache_loads.clear()
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
@@ -2711,6 +2729,8 @@ func _physics_process(_delta: float) -> void:
 	_perf_end("terrain_admit", _tk)
 	_tk = _perf_begin()
 	_drain_bridge_spawn_queue()
+	if not is_server:
+		_far_colliders.update(_last_local_cam)
 	_perf_end("bridge_queue", _tk)
 	_tk = _perf_begin()
 	_tb = Time.get_ticks_usec()
@@ -3994,6 +4014,10 @@ func _place_village_fences(bed_uuid: String, job: Dictionary) -> void:
 			not is_server)
 	add_child(node)
 	job["node"] = node
+	if _far_colliders_on():
+		var body := LayoutFences.body_of(node)
+		if body != null:
+			_far_colliders.track(body, LayoutFences.laid_box(job["laid"]), _last_local_cam)
 	print("[VillageFence] %s: %d fence(s) laid on the ground" % [bed_uuid, (job["laid"] as Array).size()])
 
 
@@ -4171,14 +4195,24 @@ func _poi_radius_m() -> float:
 ## position is the ground under the POI's centre, not a village's own stored altitude: a village
 ## stored kilometres off its ground must still keep a deposit away. Read once per POI, as soon as
 ## the relief there is readable (the JSON carries no altitude).
-func poi_spheres() -> Array:
+##
+## [param near] (a world position) and [param reach] (m): only the POIs whose sphere may come within
+## [param reach] of it, the others left out before their ground is read. That read is the full height
+## sampler (massifs, canyons, cracks), ~30 ms a POI the first time: all of a planet's (142 on tarsis_3)
+## stalled the server's physics step 4 s when a mining field was laid. Without [param near], every POI.
+func poi_spheres(near: Variant = null, reach: float = 0.0) -> Array:
 	var planet := get_parent() as Node3D
 	var xf: Transform3D = planet.global_transform if planet != null else global_transform
+	var near_dir := Vector3.ZERO
+	if near is Vector3:
+		near_dir = (xf.affine_inverse() * (near as Vector3)).normalized()
 	var out: Array = []
 	for i in _static_pois.size():
 		var p: Dictionary = _static_pois[i]
 		var sdir: Vector3 = p["dir"]
 		if float(p.get("radius_m", 0.0)) <= 0.0:
+			continue
+		if near is Vector3 and _poi_out_of_reach(near_dir, sdir, float(p["radius_m"]) + reach):
 			continue
 		if not _static_ground.has(i) and planet_data != null and planet_data.height_ready_at(sdir) == 1:
 			_static_ground[i] = surface_point_for_direction(sdir)
@@ -4186,11 +4220,26 @@ func poi_spheres() -> Array:
 		out.append({"name": p.get("name", ""), "position": xf * slocal, "radius": float(p["radius_m"])})
 	for z: Dictionary in _poi_zones.values():
 		var dir: Vector3 = (z["local_pos"] as Vector3).normalized()
+		if near is Vector3 and _poi_out_of_reach(near_dir, dir, float(z["radius"]) + reach):
+			continue
 		if z["ground"] == null and planet_data != null and planet_data.height_ready_at(dir) == 1:
 			z["ground"] = surface_point_for_direction(dir)
 		var local: Vector3 = z["ground"] if z["ground"] != null else z["local_pos"]
 		out.append({"name": z["name"], "position": xf * local, "radius": float(z["radius"])})
 	return out
+
+
+## How far (m) the ground may sink below the reference sphere, for [method _poi_out_of_reach]: two points
+## on the ground are at least their directions' chord times the lower of their radii apart.
+const POI_REACH_DEPTH_M := 50000.0
+
+
+## True when no point of the ground along [param poi_dir] can be within [param dist] metres of the ground
+## along [param from_dir]: the chord between the two directions, at the lowest radius the ground reaches,
+## is already longer (it is a lower bound of their distance, whatever the heights).
+func _poi_out_of_reach(from_dir: Vector3, poi_dir: Vector3, dist: float) -> bool:
+	var r: float = planet_data.radius if planet_data != null else 1.0
+	return from_dir.distance_to(poi_dir) * maxf(r - POI_REACH_DEPTH_M, r * 0.5) > dist
 
 
 ## The first POI in [param spheres] whose influence sphere, grown by [param margin], contains
@@ -5744,8 +5793,7 @@ func _request_cache_load(info: Dictionary) -> bool:
 		_perf_end("adm:ineligible", _tki)
 	var _tkc := _perf_begin()
 	var path := _chunk_cache.mesh_path(info.key, info.lod, read_st)
-	var err := ResourceLoader.load_threaded_request(path, "", false,
-			ResourceLoader.CACHE_MODE_IGNORE)
+	var err := LaneLoader.request(path, ResourceLoader.CACHE_MODE_IGNORE)
 	_perf_end("steps:cache_load", _tkc)
 	if err != OK:
 		return false
@@ -5766,7 +5814,7 @@ func _request_cache_load(info: Dictionary) -> bool:
 ## Hand the finished disk-cache reads over: a valid mesh to the assembly
 ## queue, anything else back to the builder.
 ##
-## One walk in request order — ResourceLoader's threads finish them roughly in
+## One walk in request order — the loading threads finish them roughly in
 ## that order — under ONE budget for the status checks and the takes together.
 ## A first version scanned every read in flight, then took what was done under
 ## a budget: the reads it left loaded piled up, the scan grew with them, and a
@@ -5781,8 +5829,7 @@ func _poll_cache_loads() -> void:
 	for key: String in _cache_loads.keys():
 		if taken > 0 and (Time.get_ticks_usec() - t0) >= CACHE_POLL_BUDGET_MS * 1000.0:
 			break
-		if ResourceLoader.load_threaded_get_status(_cache_loads[key].path) \
-				== ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		if LaneLoader.status(_cache_loads[key].path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
 			continue
 		taken += 1
 		var entry: Dictionary = _cache_loads[key]
@@ -5791,8 +5838,7 @@ func _poll_cache_loads() -> void:
 		if _arrival != null:
 			ChunkArrival.stamp(info, "read1")
 		var mesh: ArrayMesh = null
-		if ResourceLoader.load_threaded_get_status(entry.path) == ResourceLoader.THREAD_LOAD_LOADED:
-			mesh = ResourceLoader.load_threaded_get(entry.path) as ArrayMesh
+		mesh = LaneLoader.take(entry.path) as ArrayMesh
 		# Built without a pad, a village or a cave this session knows of there (or with one that went away):
 		# the file is sound, it is the ground that moved. Built again, and written over.
 		var _rg_have: Dictionary = mesh.get_meta(RUNTIME_GROUND_META, {}) if mesh != null else {}
@@ -6420,6 +6466,8 @@ var _nova_rock_descs: Array = []
 var _nova_rock_jobs := {}
 ## Bumped on every scatter rebuild: a worker result of an older generation is dropped.
 var _nova_scatter_gen := 0
+## The longest view distance (m) of _nova_descs' layers: past it a chunk carries nothing.
+var _nova_farthest_m := 0.0
 
 
 ## Opens the body's Nova data when it has some (client and editor only).
@@ -6476,6 +6524,9 @@ func _nova_descs_read(descs: Array, gen: int) -> void:
 	if gen != _nova_scatter_gen:
 		return
 	_nova_descs = descs
+	_nova_farthest_m = 0.0
+	for d: Dictionary in descs:
+		_nova_farthest_m = maxf(_nova_farthest_m, float(d.view_m))
 	for info: Dictionary in _active_chunks.values():
 		var mi = info.get("mesh_instance")
 		if mi is MeshInstance3D and is_instance_valid(mi):
@@ -6582,11 +6633,7 @@ func _nova_dress_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void
 ## whole of every chunk near the camera, 16 blocks of 200 m each, for the handful it is drawn on: most of a
 ## village's minute of laying (2026-11-27).
 func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt64Array) -> PackedInt64Array:
-	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
-	# Along the ground, then up to the camera: a chunk's centre is on the reference sphere, kilometres
-	# under a high plateau, so the straight line to it says nothing of how near the chunk is.
-	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
-	var away := maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
+	var away := _nova_away(info)
 	var cam := Vector3(_last_local_cam - Vector3(mi.position))
 	var wanted := PackedInt64Array()
 	wanted.resize(_nova_descs.size())
@@ -6605,6 +6652,15 @@ func _nova_wanted_blocks(info: Dictionary, mi: MeshInstance3D, asked: PackedInt6
 		wanted[i] = NovaScatter.blocks_within(boxes, cam, lay_reach) \
 				| (had & NovaScatter.blocks_within(boxes, cam, keep_reach))
 	return wanted
+
+
+## How far (m) the camera is from chunk [param info], at the least. Along the ground, then up to the camera: a
+## chunk's centre is on the reference sphere, kilometres under a high plateau, so the straight line to it says
+## nothing of how near the chunk is.
+func _nova_away(info: Dictionary) -> float:
+	var reach := HEALPix.pixel_side_length(int(info.nside), planet_data.radius) * 0.75
+	var along := _last_local_cam.length() * (info.center as Vector3).normalized().angle_to(_last_local_cam.normalized())
+	return maxf(Vector2(along, _cam_alt_above_surface).length() - reach, 0.0)
 
 
 ## The blocks' boxes of [param mi]'s ground cut [param blocks] a side (NovaScatter.block_boxes), kept on the
@@ -6814,6 +6870,11 @@ func _nova_casts_shadow(key: Array) -> bool:
 ## is stopped and its answer dropped (a chunk rebuilt when a village's pads level its ground was laid twice).
 func _nova_scatter_chunk(info: Dictionary, mesh: Mesh, mi: MeshInstance3D) -> void:
 	if _nova_descs.is_empty() or not mesh.has_meta("nova_grid"):
+		return
+	# Most chunks carry nothing and stay so: 330 of them looked at every 30 m, a few near the camera
+	# (session of 2026-12-22).
+	if not mi.has_meta("nova_asked") and not mi.has_meta("nova_laid") \
+			and _nova_away(info) > _nova_farthest_m * _terrain_mult + NOVA_RELAY_STEP_M:
 		return
 	if int(mi.get_meta("nova_mesh_id", 0)) != mesh.get_instance_id() \
 			or int(mi.get_meta("nova_gen", -1)) != _nova_scatter_gen:
@@ -7872,7 +7933,7 @@ func unregister_terrain_pad(uuid: String) -> void:
 	if planet_data == null:
 		return
 	_runtime_ground_went("pad:" + uuid)
-	_pads_changed(planet_data.unregister_pad(uuid))
+	_pads_changed(planet_data.unregister_pad(uuid), {}, "a building pad", false)
 	_announce_caught_up_pads()
 
 
@@ -7940,7 +8001,7 @@ func unregister_cave_site(id: String) -> void:
 	_runtime_cave_sigs.erase(id)
 	_runtime_ground_went("cave:" + id)
 	_publish_runtime_cave_pixels()
-	_pads_changed(dirty, {}, "a cave")
+	_pads_changed(dirty, {}, "a cave", false)
 
 
 ## Open (or move) the hole a village mine's shaft cuts in the ground (MinePlacement): the chunks it reaches are
@@ -7979,7 +8040,7 @@ func unregister_mine_hole(id: String) -> void:
 	_runtime_cave_sigs.erase(key)
 	_runtime_ground_went("cave:" + key)
 	_publish_runtime_cave_pixels()
-	_pads_changed(dirty, {}, "a mine")
+	_pads_changed(dirty, {}, "a mine", false)
 
 
 ## The open mine hole under [param id], or null.
@@ -8111,7 +8172,14 @@ func _flush_late_pads() -> void:
 
 ## [param skip]: server chunk tasks already built with these pads — nothing to redo for them.
 ## Also the path of a cave registered at run time ([param why]): same pixels, same stale-result guard.
-func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a building pad") -> void:
+##
+## [param at_once]: false for ground that went away (a pad, a cave, a mine unregistered): the client rebuilds
+## it at its next frame (_process), never now. They go as their nodes leave the tree, and they leave first
+## when the whole world does (a disconnection, a quit): rebuilt now, a chunk was queued, read from the disk
+## cache and swapped in while the planet was being taken down: 2 "Invalid Task ID" (prod logs,
+## 2026-12-19). The terrain leaves the tree in the same pass and never sees that next frame.
+func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a building pad",
+		at_once: bool = true) -> void:
 	if dirty.is_empty() or planet_data == null:
 		return
 	var moved := planet_data.take_moved_pads()
@@ -8121,7 +8189,8 @@ func _pads_changed(dirty: Dictionary, skip: Dictionary = {}, why: String = "a bu
 	if not is_server and _initialized and not Engine.is_editor_hint():
 		_pad_rebuild_pending.merge(dirty)
 		_pad_rebuild_why = why
-		_flush_pad_rebuild()
+		if at_once:
+			_flush_pad_rebuild()
 		return
 	_rebuild_under_pads(dirty, skip, why)
 
@@ -8224,7 +8293,27 @@ func _build_bridge(sk: String, s: Dictionary) -> void:
 	if b:
 		_chunks_node.add_child(b)
 		_bridge_nodes[sk] = b
+		_track_far_bridge(b)
 	_perf_end("asm:bridge_spawn", _tk)
+
+
+## Client: whether far decks and fences leave the physics space (ClientColliderRange).
+func _far_colliders_on() -> bool:
+	if is_server or Engine.is_editor_hint():
+		return false
+	_read_dbg_flags()
+	return not _dbg_no_far_colliders
+
+
+## Client: hand deck [param b] to _far_colliders, with its box in the planet's frame (the deck mesh's).
+func _track_far_bridge(b: Node3D) -> void:
+	if not _far_colliders_on() or not b is CollisionObject3D:
+		return
+	var deck := b.get_node_or_null("Deck") as MeshInstance3D
+	if deck == null or deck.mesh == null:
+		return
+	var box: AABB = _chunks_node.transform * (b.transform * (deck.transform * deck.mesh.get_aabb()))
+	_far_colliders.track(b as CollisionObject3D, box, _last_local_cam)
 
 
 func _bridge_far_from_camera(s: Dictionary) -> bool:
@@ -8249,6 +8338,7 @@ func _drain_bridge_spawn_queue() -> void:
 		if b:
 			_chunks_node.add_child(b)
 			_bridge_nodes[sk] = b
+			_track_far_bridge(b)
 		_perf_end("asm:bridge_instantiate", _tk)
 	if _bridge_spawn_queue.is_empty() or _bridge_tasks.size() >= BRIDGE_MAX_TASKS:
 		return

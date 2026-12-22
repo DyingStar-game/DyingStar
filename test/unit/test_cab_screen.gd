@@ -143,3 +143,36 @@ func test_who_had_the_truck_delivered_travels_once() -> void:
 	var replica := VehicleSpawnedBy.new()
 	replica.read({VehicleSpawnedBy.KEY: "player-kira"})
 	assert_eq(replica.name, "player-kira")
+
+
+## The player's choice (Graphics > World quality): the five rates, 20 for who never chose, 10 in the Low preset.
+func test_the_screens_rate_is_offered_and_starts_at_20() -> void:
+	var option: Dictionary = GraphicsOptions.find(RearCamera.RATE_OPTION)
+	assert_eq(option["choices"].map(func(choice: Array) -> int: return choice[0]), [1, 5, 10, 20, 30])
+	assert_eq(option["default"], 20)
+	assert_eq(option["presets"], [10, 20, 20, 20], "Low, Medium, High, Ultra")
+
+
+## Each rate is held on average at frame rates that are no multiple of it: 20 and 30 a second both came
+## out at 18 at 36 fps when the time past each period was thrown away.
+func test_every_rate_is_held_whatever_the_frame_rate() -> void:
+	for fps: int in [36, 50, 60, 144]:
+		for rate: int in [1, 5, 10, 20, 30]:
+			assert_almost_eq(_refreshes(float(rate), 1.0 / fps, fps * 10), rate * 10, 1, "%d/s at %d fps" % [rate, fps])
+
+
+func test_under_the_rate_every_frame_renders_and_no_debt_is_kept() -> void:
+	assert_eq(_refreshes(30.0, 1.0 / 20.0, 100), 100, "20 fps for 30/s: every frame")
+	assert_eq(RearCamera.next_refresh_in(-2.0, 0.05), 0.0, "a 2 s hitch is not caught up on")
+
+
+## How many of [param frames] frames of [param delta] s render a feed, counted as RearCamera._process does.
+func _refreshes(rate: float, delta: float, frames: int) -> int:
+	var count: int = 0
+	var left_s: float = 0.0
+	for i: int in frames:
+		left_s -= delta
+		if left_s <= 0.0:
+			left_s = RearCamera.next_refresh_in(left_s, 1.0 / rate)
+			count += 1
+	return count

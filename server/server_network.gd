@@ -32,10 +32,11 @@ func _enter_tree() -> void:
 		if argument.contains("srvini="):
 			var key_value = argument.split("=")
 			server_ini = key_value[1]
-	# load port from ini
+	# load port from ini. A client (an autoload too) has no server.ini: it keeps the default, without the error
+	# "Couldn't find the given section" every player printed at boot.
 	var config = ConfigFile.new()
-	config.load(server_ini)
-	port = config.get_value("server", "port")
+	if config.load(server_ini) == OK:
+		port = config.get_value("server", "port", port)
 
 func _ready() -> void:
 	set_process(false)

@@ -102,7 +102,7 @@ func test_binds_carry_the_mesh_and_the_body_stands_on_the_ground() -> void:
 	assert_not_null(head, "the head is a mesh of its own")
 	assert_eq(head.get_parent(), skeleton)
 	assert_same(head.skin, body.skin, "on the same binds")
-	assert_gt(head.mesh.get_surface_count(), 4, "face, eyes, mouth: one surface per zone")
+	assert_gt(head.mesh.get_surface_count(), 4, "face and eyes: one surface per zone")
 	assert_eq((head.mesh as ArrayMesh).get_blend_shape_count(), 0, "a plain head carries no blend shape")
 
 

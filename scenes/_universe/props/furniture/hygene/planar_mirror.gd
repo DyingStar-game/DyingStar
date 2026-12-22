@@ -8,10 +8,10 @@ extends Node3D
 ##
 ## This node IS the glass: centred on it, +Z out of it, [member size] wide and high. A reflection is a
 ## second render of the scene, so ONE mirror reflects at a time: the nearest one on screen that our
-## camera stands in front of, within [member max_distance_m]. Its viewport is made when it starts and
-## freed when it stops; the others show the model's own glass. That render skips the costly effects of
-## the world's environment (light_environment). Our own body is seen through its MirrorDouble (first
-## person hides our head). Client only: nothing on the server.
+## camera stands in front of, within [member max_distance_m], in the room the mirror hangs in. Its viewport
+## is made when it starts and freed when it stops; the others show the model's own glass. That render skips
+## the costly effects of the world's environment (light_environment). Our own body is seen through its
+## MirrorDouble (first person hides our head). Client only: nothing on the server.
 
 const SHADER_CODE := """
 shader_type spatial;
@@ -37,6 +37,10 @@ const SWAP_MARGIN_M := 0.5
 ## Farther than this (m) from the glass, the mirror does not reflect.
 @export_range(1.0, 50.0, 0.5) var max_distance_m: float = 6.0
 
+## How many parents up a mirror looks for its room (room_of): the glass, the mirror, the home's interior, and
+## two more for a mirror nested in a piece of furniture.
+const ROOM_SEARCH_DEPTH := 4
+
 ## The mirror reflecting now, if any: the double of our body is shown while there is one.
 static var _current: PlanarMirror = null
 ## The world environment the light one was made from, and the light one (light_environment).
@@ -52,6 +56,9 @@ var _camera: Camera3D
 var _double: MirrorDouble
 ## How far our eye is from the glass, INF while this mirror may not reflect.
 var _distance: float = INF
+## The room this mirror hangs in (room_of), looked for once. None: it reflects wherever it is seen from.
+var _room: InteriorProbe = null
+var _room_sought: bool = false
 
 
 func _ready() -> void:
@@ -91,7 +98,8 @@ func _on_screen_exited() -> void:
 func _process(_delta: float) -> void:
 	var eye_camera: Camera3D = get_viewport().get_camera_3d()
 	_distance = INF
-	if eye_camera != null and is_visible_in_tree() and _on_screen.is_on_screen():
+	if eye_camera != null and is_visible_in_tree() and _on_screen.is_on_screen() \
+			and _in_its_room(eye_camera.global_position):
 		_distance = reach(global_transform, eye_camera.global_position, max_distance_m)
 	if _current == self:
 		if _distance == INF:
@@ -114,6 +122,34 @@ static func reach(glass: Transform3D, eye: Vector3, max_m: float) -> float:
 	var from_glass: Vector3 = eye - glass.origin
 	var distance: float = from_glass.length()
 	return distance if from_glass.dot(glass.basis.z.normalized()) > 0.05 and distance <= max_m else INF
+
+
+## The room [param node] stands in: the reflection probe of its home, whose box is the home's walls (the
+## InteriorProbe of apartment_interior.tscn, a container), a child of one of its nearest parents. Null: none
+## (a mirror laid on its own).
+static func room_of(node: Node) -> InteriorProbe:
+	var at: Node = node.get_parent()
+	for _level: int in ROOM_SEARCH_DEPTH:
+		if at == null:
+			break
+		for child: Node in at.get_children():
+			if child is InteriorProbe:
+				return child
+		at = at.get_parent()
+	return null
+
+
+## Whether an eye at [param eye] (global) stands in this mirror's room, or the mirror has none. "On screen" is
+## the view cone, walls or not: from a bed five mirrors were in reach, four of them the neighbours', and
+## walking along the homes the one behind the wall reflected (a second render of the scene, 2 to 4 ms a frame).
+func _in_its_room(eye: Vector3) -> bool:
+	if not _room_sought:
+		_room_sought = true
+		_room = room_of(self)
+	if not is_instance_valid(_room):
+		return true
+	# No margin: homes stand side by side, a 6 cm wall apart.
+	return InteriorProbe.holds(_room.global_transform.affine_inverse() * eye, _room.size, 0.0)
 
 
 ## Where the mirror's camera stands for an eye at [param eye], before the glass [param glass] (+Z out

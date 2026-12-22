@@ -161,6 +161,12 @@ const OPTIONS : Array[Dictionary] = [
 		"help": "%%MENU_GFX_HELP_SSR", "kind": CHOICE,
 		"choices": [[0, "%%MENU_OFF"], [1, "%%MENU_GFX_LOW"], [2, "%%MENU_GFX_MEDIUM"], [3, "%%MENU_GFX_HIGH"]],
 		"default": 0, "environment": true, "renderers": FORWARD_PLUS, "presets": [0, 0, 1, 2]},
+	# Light spreading under the skin. Off in Low and Medium for the RAM it frees, about 3 GiB, not for the frames:
+	# see subsurface.gd. What it loses shows in close-ups of a face (creator, mirror), not in the caves. Read once, at
+	# boot; the help says a change waits for the next start.
+	{"key": "skin_sss", "section": SEC_EFFECTS, "label": "%%MENU_GFX_SKIN_SSS",
+		"help": "%%MENU_GFX_HELP_SKIN_SSS", "kind": TOGGLE,
+		"default": true, "presets": [false, false, true, true]},
 	# 2 = bicubic upscale, the engine's desktop default and so what the game always rendered.
 	{"key": "glow", "section": SEC_EFFECTS, "label": "%%MENU_GFX_GLOW",
 		"help": "%%MENU_GFX_HELP_GLOW", "kind": CHOICE,
@@ -195,6 +201,15 @@ const OPTIONS : Array[Dictionary] = [
 		"help": "%%MENU_GFX_HELP_GROUND_QUALITY", "kind": CHOICE,
 		"choices": [[1, "%%MENU_GFX_MEDIUM"], [2, "%%MENU_GFX_HIGH"]],
 		"default": 2, "presets": [1, 1, 2, 2], "client_ini": ["debug_hex_quality"]},
+	# The camera feeds in a vehicle's cab (RearCamera: the truck's mirrors and reversing camera). Each
+	# refresh renders the world again, once per screen, on the CPU as on the GPU: at 20 a second they took a
+	# fifth of the frame time, driving through a village on 4 CPU threads (2026-12-22). Half of
+	# that in the Low preset; 20 everywhere else.
+	{"key": "vehicle_screen_rate", "section": SEC_WORLD, "label": "%%MENU_GFX_VEHICLE_SCREENS",
+		"help": "%%MENU_GFX_HELP_VEHICLE_SCREENS", "kind": CHOICE,
+		"choices": [[1, "%%MENU_GFX_RATE_1"], [5, "%%MENU_GFX_RATE_5"], [10, "%%MENU_GFX_RATE_10"],
+			[20, "%%MENU_GFX_RATE_20"], [30, "%%MENU_GFX_RATE_30"]],
+		"default": 20, "presets": [10, 20, 20, 20]},
 	# Higher threshold = coarser mesh LODs sooner. 1.0 is the engine default.
 	{"key": "mesh_lod", "section": SEC_WORLD, "label": "%%MENU_GFX_MESH_LOD",
 		"help": "%%MENU_GFX_HELP_MESH_LOD", "kind": CHOICE,

@@ -608,30 +608,14 @@ var vr_rig: VrRig = null
 ## shipped, so the seated pose is unchanged from before any of this. All THREE components matter: the
 ## -0.17 on Z is the pivot's own forward set-back, and dropping it slid every seated body 17 cm.
 @export var seat_body_drop: Vector3 = Vector3(0.0, 1.6541, -0.17080691769016806)
-## How far the seated EYE rises above its resting place (m). Applied to the camera pivot ALONE, never to
-## the body. It lived in _ride_seat at first, which derives the BODY origin from it -- so raising the eye
-## lifted the whole model off the seat with it, the two moved rigidly together, and no value ever changed
-## what you saw. Decoupling them is the whole point of this setting.
-##
-## The marker is named SitPoint, not EyePoint: it says where the occupant sits, and the eye is above it.
-## _ride_seat used to land the PIVOT on the marker while the camera hung 6.3 cm higher inside the rig, so
-## the view came out that much above what the seat declared -- and the seats were authored against that.
-## The camera is at the pivot now (it has to be, or looking around swings the eye on an arm and the view
-## drifts), which dropped every seated view by exactly that offset. This puts it back, in the open.
-##
-## Better still, one day: raise the SitPoint markers by this much and set this to 0 -- the seat is the
-## right place to say where its occupant's eye goes. Kept here for now so vehicle scenes stay untouched.
-@export var seat_eye_height: float = 0.063
-## How much HIGHER the passenger's eye sits than the driver's (m). Zero means the two are the same.
-##
-## They are not, and one number could not say so: the seat pose is chosen by ROLE (sit_driving vs
-## sit_passenger, see CharacterAnimator._locomotion_clip) and the two clips do not put the head in
-## the same place. seat_eye_height above is measured from the camera pivot's RESTING position, not
-## from the head, so it cannot absorb that difference — tuned for the driver, it left the passenger
-## looking from too low.
-##
-## A DELTA rather than a second absolute value, deliberately: it names the thing that actually
-## differs, it defaults to no change at all, and the driver's tuning stays the single reference.
+## How far above the avatar's own eyes the seated view sits (m), in every seat. The seated camera is
+## at the eyes of the body in the seat, head upright (CharacterAnimator._seated_eye), short or tall: 0
+## looks from them. It used to be a fixed height over the camera pivot's rest, tuned for one body, which
+## left every other one looking from its chin. Raise it only if a seat as a whole wants a higher view.
+@export var seat_eye_height: float = 0.0
+## How much higher than seat_eye_height the view sits in a PASSENGER seat (m). 0 = the passenger looks
+## from its own eyes too, as the driver does: the passenger clip and the driving clip hold the head
+## differently, and the measured eye already follows that. A delta, so the two stay one setting apart.
 @export var passenger_eye_offset: float = 0.0
 
 ## null on the dedicated server, which frees the whole UserInterface (see _drop_server_ui).
@@ -698,6 +682,10 @@ func _enter_tree() -> void:
 		# still exists (the capsule gives the standing height), it just meets nothing.
 		collision_layer = 0
 		collision_mask = 0
+		# Nor its look-at ray: an enabled RayCast3D casts every physics step, and nothing on this
+		# client reads what ANOTHER player is aiming at (prompts and grabs are the owner's; the server
+		# keeps its own). Disabled, it still stands where the eye is, which is all others read of it.
+		$CameraPivot/Camera3D/InteractRay.enabled = false
 		# Don't hide CameraPivot: it still drives where a remote player is looking (its pitch is
 		# replicated), and the camera is made non-current in _ready, so it never renders for us anyway.
 		# The Torch used to live under it and had to stay lit; it now rides the head bone instead
@@ -916,6 +904,15 @@ func _ride_bed(bed: Node3D) -> void:
 
 
 func _ride_seat(seat: Node3D) -> void:
+	sit_on(seat)
+	_seat_free_look()
+	velocity = Vector3.ZERO
+
+
+## Put the body on [param seat]: its eye on the seat's sit point, facing as the seat does. Every role
+## places a seated body here: the server and the owner each frame they ride (_ride_seat), the other
+## clients for a remote avatar (PlayerClient._sit_remote).
+func sit_on(seat: Node3D) -> void:
 	var veh: Node = seat.vehicle() if seat.has_method("vehicle") else null
 	if veh != null and get_parent() == veh:
 		# Parented to the vehicle: ride in LOCAL space so we move WITH it by transform
@@ -934,8 +931,6 @@ func _ride_seat(seat: Node3D) -> void:
 		var eye: Transform3D = seat.sit_transform()
 		global_transform.basis = eye.basis
 		global_position = eye.origin - eye.basis * seat_body_drop
-	_seat_free_look()
-	velocity = Vector3.ZERO
 
 
 ## Free look from a seat or a bed: the mouse turns the camera pivot (yaw + pitch) relative to the body,

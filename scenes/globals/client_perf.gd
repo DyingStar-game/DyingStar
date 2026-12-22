@@ -66,6 +66,8 @@ extends Node
 ## on to reproduce a problem, so it is tuned for diagnosis, not for background noise: 2 s is short
 ## enough to show a collapse building up over the first seconds of a spawn.
 const REPORT_INTERVAL: float = 2.0
+## The renderer errors' probe (client.ini debug_render_errors), loaded only when on.
+const RENDER_ERROR_PROBE := "res://scenes/globals/render_error_probe.gd"
 ## Planet.GROUP, spelt out: an autoload that names Planet compiles and loads most of the game at boot,
 ## before its first frame (2026-11-19; test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
@@ -390,6 +392,24 @@ const _MONITOR_GROUP: StringName = &"active_monitor"
 ## on the ones that ask for everything, and only their scripts and masks can say which those are.
 var _areas_by_script: Dictionary = {}
 var _areas_by_mask: Dictionary = {}
+## The other per-step query a client pays for: every ENABLED RayCast3D / ShapeCast3D casts on each
+## physics step, read or not, and at 8e10 m from the origin a cast costs ~100-200 µs in a dense place
+## (f32 broadphase). Keyed "<scene>[/<script>]:<node> <length>m", so a ray multiplied by the number of
+## avatars shows as one big count. `debug_no_client_rays` silences those that are not the local
+## player's own, as the area switch does for areas.
+var _rays_enabled: int = 0
+var _rays_by_owner: Dictionary = {}
+var _rays_ablate: bool = false
+var _rays_silenced: int = 0
+## The local player when the census started: its own rays are spared by the ablation.
+var _census_me: Node = null
+## What a query has to wade through: the collision objects actually IN the physics space (dormant
+## props are taken out of it), by kind, the shapes they carry, and which scenes bring the most. The
+## client simulates nothing, so every one of them is there only for the few rays above.
+var _bodies_in_space: int = 0
+var _shapes_in_space: int = 0
+var _bodies_by_kind: Dictionary = {}
+var _shapes_by_scene: Dictionary = {}
 ## Previous value of each custom monitor (network/events_received, ...), for a per-second rate.
 var _custom_prev: Dictionary = {}
 ## Available system RAM at boot, so the heartbeat can report the TREND. A client that is swapping
@@ -469,6 +489,11 @@ func _ready() -> void:
 	if OS.has_feature("dedicated_server"):
 		set_process(false)
 		return
+	# Names the objects behind the renderer's anonymous errors ("uniform_set" / "material" / "scenario" is null):
+	# a diagnostic that hides things on screen, so only when asked for. By path: an autoload names no game script.
+	if (ClientConfig.get_bool("debug_render_errors", false) or "--render-errors" in OS.get_cmdline_args()) \
+			and DisplayServer.get_name() != "headless":
+		add_child.call_deferred((load(RENDER_ERROR_PROBE) as GDScript).new())
 	_boot_ms = Time.get_ticks_msec()
 	_mem_avail_boot = int(OS.get_memory_info().get("available", -1))
 	# `scripts=` and `tf=` both assume this autoload is the FIRST node whose _process runs. Being an
@@ -551,6 +576,11 @@ func _ready() -> void:
 		print("[CPerf] !! debug_no_area_monitoring=true — every Area3D that is NOT in the"
 				+ " `active_monitor` group will be silenced as the census walks the tree."
 				+ " INTERACTIONS MAY BREAK: this is a measurement mode, not a fix.")
+	_rays_ablate = ClientConfig.get_bool("debug_no_client_rays", false)
+	if _rays_ablate:
+		print("[CPerf] !! debug_no_client_rays=true — every RayCast3D / ShapeCast3D that is not under"
+				+ " the local player will be disabled as the census walks the tree."
+				+ " Other players' aim, footsteps or vehicles may misbehave: a measurement mode, not a fix.")
 	var _phz: int = ClientConfig.get_int("debug_physics_hz", 0)
 	if _phz > 0:
 		var _was: int = Engine.physics_ticks_per_second
@@ -1331,6 +1361,11 @@ func _print_classes() -> void:
 	# Third line: the monitoring areas, which measured out as this client's single biggest cost.
 	print("[CPerf*] %s monitoring Area3D by script: %s | by collision_mask: %s" % [
 		_clock(), _top_pairs(_areas_by_script, 8), _top_pairs(_areas_by_mask, 8)])
+	# The rays cast every step, and what each of them is tested against.
+	print("[CPerf*] %s enabled rays=%d by owner: %s" % [_clock(), _rays_enabled, _top_pairs(_rays_by_owner, 10)])
+	print("[CPerf*] %s bodies in space=%d shapes=%d by kind: %s | shapes by scene: %s" % [
+		_clock(), _bodies_in_space, _shapes_in_space, _top_pairs(_bodies_by_kind, 6),
+		_top_pairs(_shapes_by_scene, 10)])
 
 
 ## "name=count name=count" for the busiest entries of a census dictionary.
@@ -1570,6 +1605,10 @@ func _world_context() -> PackedStringArray:
 			out.append("areas_UNDECLARED=%d" % _areas_undeclared)
 		if _areas_ablate:
 			out.append("areas_silenced=%d" % _areas_silenced)
+		out.append("rays=%d" % _rays_enabled)
+		if _rays_ablate:
+			out.append("rays_silenced=%d" % _rays_silenced)
+		out.append("bodies_in_space=%d shapes_in_space=%d" % [_bodies_in_space, _shapes_in_space])
 		for k: String in _deep.keys():
 			out.append("%s=%d" % [k, _deep[k]])
 	return out
@@ -1589,6 +1628,16 @@ func _census_start() -> void:
 	_areas_undeclared = 0
 	_areas_by_script.clear()
 	_areas_by_mask.clear()
+	_rays_enabled = 0
+	_rays_by_owner.clear()
+	_bodies_in_space = 0
+	_shapes_in_space = 0
+	_bodies_by_kind.clear()
+	_shapes_by_scene.clear()
+	# UNTYPED read, same reason as in _world_context: player_entity can dangle for a few frames.
+	var agent: Node = NetworkOrchestrator.network_agent if agent_valid() else null
+	var me_ref: Variant = agent.player_entity if agent != null and "player_entity" in agent else null
+	_census_me = me_ref if is_instance_valid(me_ref) and me_ref is Node else null
 	_render.clear()
 	_rc_planes.clear()
 	if _rc_sun_seen > 0.0:
@@ -1688,10 +1737,62 @@ func _visit(node: Node, planet: String, scene_label: String, script_label: Strin
 		script_label = ""
 	elif node.get_script() != null:
 		script_label = (node.get_script() as Script).resource_path.get_file().get_basename()
+	var owner_label: String = scene_label if script_label == "" else scene_label + "/" + script_label
+	if node is RayCast3D or node is ShapeCast3D:
+		_census_ray(node as Node3D, owner_label)
+	elif node is CollisionObject3D and not node is Area3D:
+		_census_body(node as CollisionObject3D, owner_label)
+	if node is CSGShape3D and (node as CSGShape3D).use_collision:
+		_bump("csg_colliders")
 	if node is VisualInstance3D:
-		_render_visit(node as VisualInstance3D, scene_label if script_label == "" else scene_label + "/" + script_label)
+		_render_visit(node as VisualInstance3D, owner_label)
 	for c: Node in node.get_children():
 		_census_stack.append([c, planet, scene_label, script_label])
+
+
+## One RayCast3D / ShapeCast3D of the census: counted when it casts on its own every physics step
+## (enabled and in the tree), and silenced by `debug_no_client_rays` unless the local player owns it.
+func _census_ray(ray: Node3D, owner_label: String) -> void:
+	var enabled: bool = ray.get("enabled")
+	if not enabled or not ray.is_inside_tree():
+		return
+	var target: Vector3 = ray.get("target_position")
+	# Rays made in code are named "@RayCast3D@123": the parent says more than that.
+	var nm: String = str(ray.name)
+	if nm.begins_with("@") and ray.get_parent() != null:
+		nm = "%s>ray" % ray.get_parent().name
+	var key: String = "%s:%s %.0fm" % [owner_label, nm, target.length()]
+	_rays_by_owner[key] = int(_rays_by_owner.get(key, 0)) + 1
+	var own: bool = _census_me != null and is_instance_valid(_census_me) and _census_me.is_ancestor_of(ray)
+	if _rays_ablate and not own:
+		ray.set("enabled", false)
+		_rays_silenced += 1
+	else:
+		_rays_enabled += 1
+
+
+## One body of the census: counted when it is in the physics space (PropDormancy takes far props out
+## of it with body_set_space(RID())), with the shapes it carries that are not disabled.
+func _census_body(body: CollisionObject3D, owner_label: String) -> void:
+	if not body.is_inside_tree() or not PhysicsServer3D.body_get_space(body.get_rid()).is_valid():
+		return
+	var kind: String = "other"
+	if body is CharacterBody3D:
+		kind = "character"
+	elif body is RigidBody3D:
+		kind = "rigid_frozen" if (body as RigidBody3D).freeze else "rigid"
+	elif body is StaticBody3D:
+		kind = "static"
+	_bodies_by_kind[kind] = int(_bodies_by_kind.get(kind, 0)) + 1
+	_bodies_in_space += 1
+	if body.collision_layer == 0:
+		return  # in the space but on no layer: no query can ever be handed it
+	var shapes: int = 0
+	for owner_id: int in body.get_shape_owners():
+		if not body.is_shape_owner_disabled(owner_id):
+			shapes += body.shape_owner_get_shape_count(owner_id)
+	_shapes_in_space += shapes
+	_shapes_by_scene[owner_label] = int(_shapes_by_scene.get(owner_label, 0)) + shapes
 
 
 ## One drawable of the render census: counted when it is shown and its box is in the camera's frustum

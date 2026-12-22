@@ -182,3 +182,22 @@ func test_a_seat_that_left_the_game_is_not_ridden() -> void:
 	freed.free()
 	assert_false(PlayerClient.seat_is_live(freed), "freed")
 	assert_false(PlayerClient.seat_is_live(null), "none")
+
+
+func test_a_remote_avatar_sits_on_its_seat_whatever_its_last_position() -> void:
+	# The one move carrying a seated body's place in its vehicle can be lost (overtaken by a property
+	# update of the same channel): the avatar is put on the seat its state names, not where it stood.
+	var truck := _truck(false)
+	var seat := truck.find_seat(SEAT_KEY) as VehicleSeat
+	seat.position = Vector3(-1.5, 1.0, -1.1)
+	var sit_point := Marker3D.new()
+	sit_point.name = "SitPoint"
+	sit_point.position = Vector3(0.97, 0.43, 0.36)
+	seat.add_child(sit_point)
+	var body := _client_body_in(truck, "p1")
+	truck.add_child(body)
+	body.position = Vector3(-2.6, 0.0, -0.5)  # where it stood to open the door
+	body.sit_on(PlayerClient.seat_given(body, 0, 10000))
+	var eye: Vector3 = seat.position + sit_point.position
+	assert_almost_eq(body.position, eye - body.seat_body_drop, Vector3.ONE * 1e-5, "on the seat, in the truck's frame")
+	truck.remove_child(body)

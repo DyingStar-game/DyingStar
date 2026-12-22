@@ -580,10 +580,8 @@ func _route(event: Dictionary) -> bool:
 			vocal_manage(event)
 		elif event["event_type"] == "livekit_subscribe":
 			vocal_subscribe_manage(event)
-			print("TODO")
 		elif event["event_type"] == "livekit_unsubscribe":
 			vocal_unsubscribe_manage(event)
-			print("TODO")
 		else:
 			print("< Client - ERROR - Unknown event_type: %s" % event["event_type"])
 	else:
@@ -609,17 +607,19 @@ func _physics_process(_delta: float) -> void:
 	# remote bodies stutter (unknown_handle = frames for an object never entered). The dropped seq are
 	# split by cause, out of the transforms received: repeat = the server's repeat of a position
 	# already applied, late = overtaken on the wire, other = older than a transform of another event
-	# of the same channel (move and update_property share the channel's seq). unseen = the part of
-	# other that lost a position: a move version never applied, counted once per version.
+	# of the same channel (move and update_property share the channel's seq; never a move, judged
+	# against the moves only). overtaken = not a drop: moves applied though a newer transform of
+	# another event came first; each was a position lost for good before (the seated body left at
+	# the door, playtest 2026-12-19).
 	var stats: Dictionary = link.get_stats()
 	print(("[net] beat — idle loop %s | link status %d | rtt %.0f ms | sent %d | received %d"
-			+ " | datagrams %d transforms %d | dropped seq %d (repeat %d late %d other %d unseen %d) epoch %d"
+			+ " | datagrams %d transforms %d | dropped seq %d (repeat %d late %d other %d overtaken %d) epoch %d"
 			+ " handle %d event %d payload %d")
 			% ["on" if is_processing() else "OFF", link.get_status(), link.get_rtt_ms(), network_events_sent,
 			network_events_received, stats.get("datagrams_in", 0), stats.get("transforms_in", 0),
 			stats.get("dropped_stale_seq", 0), stats.get("dropped_stale_seq_repeat", 0),
 			stats.get("dropped_stale_seq_late", 0), stats.get("dropped_stale_seq_other_event", 0),
-			stats.get("dropped_stale_seq_move_unseen", 0),
+			stats.get("applied_move_overtaken", 0),
 			stats.get("dropped_stale_epoch", 0), stats.get("dropped_unknown_handle", 0),
 			stats.get("dropped_unknown_event", 0), stats.get("dropped_bad_payload", 0)])
 
@@ -1002,7 +1002,8 @@ func delete_object(event: Dictionary) -> void:
 				_retire(prop_instance)
 				props_list[type].erase(event["object_id"])
 				return
-		print("unknown object type for deletion")
+		# Not one of ours (never received, or already gone with its parent): nothing to delete. Said for each
+		# such exit, the line was noise in every player's log.
 
 ## Gone for the game now — hidden, paused, out of props_list at the caller — and freed later, one per
 ## frame: the cost of releasing a building is spread instead of paid for every object of a zone at once.
@@ -1018,6 +1019,8 @@ func _retire(node: Node) -> void:
 			(n as TerrainPad).keep_on_exit = true
 		elif n is CaveSite:
 			(n as CaveSite).keep_on_exit = true  # nor does a cave's opening
+		elif n is MineSite:
+			(n as MineSite).keep_on_exit = true  # nor a mine's hole
 		stack.append_array(n.get_children())
 	if node is Node3D:
 		(node as Node3D).visible = false
@@ -1915,7 +1918,7 @@ func player_update(message: Dictionary) -> void:
 						)
 						player.net_set_target(ppos, prot)
 		else:
-			print("Update Player but not found...")
+			# Another player's move before its zone entry, or after its exit: dropped, the next one places it.
 			if uuid == my_player_uuid:
 				if not my_player_created:
 					# We have never been spawned: the server streams our movement from its first tick,

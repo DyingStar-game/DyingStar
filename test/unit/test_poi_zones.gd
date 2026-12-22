@@ -54,6 +54,22 @@ func test_mining_sees_the_zone_on_the_ground() -> void:
 	assert_false(PlanetTerrain.first_blocking_poi(ground, spheres, 10.0).is_empty())
 
 
+func test_a_query_near_a_point_leaves_the_far_pois_out() -> void:
+	# Reading every POI's ground (142 on tarsis_3, the full height sampler each) stalled the server 4 s
+	# when a mining field was laid: a field only asks for the POIs it can reach.
+	var t := _terrain()
+	t.set_poi_zone("near", "village_near", _at(-39.6995, 24.7619), 1000.0)
+	t.set_poi_zone("far", "village_far", _at(40.0, -10.0), 1000.0)
+	var up := _at(-39.6995, 24.7619).normalized()
+	var here := _at(-39.6995, 24.7619) + up.cross(Vector3.UP).normalized() * 1500.0  # 1.5 km along the ground
+	assert_eq(t.poi_spheres().size(), 2, "no point: every POI")
+	var spheres := t.poi_spheres(here, 600.0)
+	assert_eq(spheres.size(), 1)
+	assert_eq(spheres[0]["name"], "village_near")
+	assert_eq(t.poi_spheres(here, 100.0).size(), 0, "1.5 km away, a 1 km sphere is out of 100 m")
+	assert_eq(t.poi_spheres(_at(40.0, -10.0, 3000.0), 10.0).size(), 1, "straight above: kept, the distance test is first_blocking_poi's")
+
+
 func test_a_chunk_near_a_village_stays_out_of_the_disk_cache() -> void:
 	# The cache key is planet-wide and the villages are not baked data.
 	var t := _terrain()

@@ -13,6 +13,9 @@ extends Camera3D
 ## 2. Place/aim THIS camera in the editor at the back, looking behind (use Preview to frame it).
 ## 3. Set `screen` to the MeshInstance3D that displays the feed (e.g. the cab "Recul" screen).
 ##
+## How often the feed renders is the player's choice (Graphics > World quality, RATE_OPTION): each refresh
+## is a second full 3D render of the world.
+##
 ## Purely visual: it only runs on clients, never on the headless game server.
 ##
 ## A SWITCHABLE screen (the truck's middle one) shows what the vehicle's screen_mode says
@@ -21,6 +24,8 @@ extends Camera3D
 ## map_gui().
 
 const GROUP := &"cab_screen"
+## The graphics option that says how many times a second a feed renders (GraphicsOptions).
+const RATE_OPTION: String = "vehicle_screen_rate"
 
 ## The cab surface that shows the camera feed (its material_override is replaced by the feed).
 @export var screen: MeshInstance3D
@@ -29,9 +34,6 @@ const GROUP := &"cab_screen"
 ## Flip the feed left/right. false = a reversing camera (true view); true = a real mirror (side
 ## mirror / rear-view mirror, which reverses left and right).
 @export var mirror: bool = false
-## How many times per second the feed re-renders. Each render is a full extra 3D pass, so a lower
-## rate is much cheaper on weak GPUs. 0 = render every frame.
-@export var refresh_hz: float = 20.0
 ## Beyond this distance (m) from the player's view, the feed stops rendering entirely (the screen
 ## keeps its last image). The feed is only readable up close anyway, so far trucks cost nothing.
 @export var max_distance: float = 60.0
@@ -63,7 +65,7 @@ const OFFLINE_GAP_SHARE: float = 0.06
 ## mission's zone after the mission was done, playtest 2026-11-28).
 const MAP_HOLD_S: float = 3.0
 
-var _refresh_accum: float = 0.0
+var _until_refresh_s: float = 0.0           # until the feed renders again; 0 = on the next frame
 var _feed_mat: StandardMaterial3D = null    # the live camera feed shown on the screen
 var _off_mat: StandardMaterial3D = null     # solid black shown when the engine is off
 var _vehicle: Vehicle = null                # owning vehicle: the screen lights up only with its engine
@@ -137,18 +139,26 @@ func _process(delta: float) -> void:
 		return
 	if far:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_until_refresh_s = 0.0
 		return
 	# Keep the SubViewport camera glued to this (placeable) camera's pose + lens.
 	_camera.global_transform = global_transform
 	_camera.fov = fov
-	if refresh_hz <= 0.0:
-		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		return
-	# Throttle: render one frame every 1/refresh_hz seconds (UPDATE_ONCE auto-disables after).
-	_refresh_accum += delta
-	if _refresh_accum >= 1.0 / refresh_hz:
-		_refresh_accum = 0.0
+	# Throttle: one render every 1/rate seconds (UPDATE_ONCE auto-disables after).
+	var period_s: float = 1.0 / float(SettingsManager.render.applied(RATE_OPTION))
+	_until_refresh_s = minf(_until_refresh_s, period_s) - delta  # a faster rate just picked: no old wait
+	if _until_refresh_s <= 0.0:
+		_until_refresh_s = next_refresh_in(_until_refresh_s, period_s)
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+## The wait before the next render, [param left_s] (<= 0) being how late this one is: the lateness is taken
+## off, or the rate drops to a whole share of the frame rate (18 a second for 20 AND for 30 asked, at
+## 36 fps). Later than a whole period (a hitch, a frame rate under the rate): no debt to catch up on.
+## Static and pure.
+static func next_refresh_in(left_s: float, period_s: float) -> float:
+	return maxf(left_s + period_s, 0.0)
+
 
 ## True when the owning vehicle's engine is running (the screen is lit only then).
 func powered() -> bool:
@@ -275,7 +285,7 @@ func _show(what: Shown) -> void:
 				screen.material_override = _off_mat
 	if what != Shown.FEED:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		_refresh_accum = 0.0
+		_until_refresh_s = 0.0  # back on, it renders at once: not up to a second of an old picture
 	if _map_viewport != null and what != Shown.MAP:
 		_map_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 
