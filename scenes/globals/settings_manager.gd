@@ -13,6 +13,8 @@ signal microphone_muted_changed(muted: bool)
 ## Emitted when the voice mode changes (VOICE_PUSH_TO_TALK / VOICE_OPEN_MIC).
 signal voice_mode_changed(mode: String)
 
+const Subsurface := preload("res://scenes/globals/subsurface.gd")
+
 ## Voice modes: the microphone sends only while the push-to-talk key is held (the default: a poor
 ## headset would otherwise fill everybody's ears with its noise, playtest 2026-11-08), or always.
 const VOICE_PUSH_TO_TALK := "push_to_talk"
@@ -80,6 +82,7 @@ func _ready() -> void:
 	render.ensure_initialized(first_run)
 	if first_run:
 		save_settings()
+	Subsurface.start(render.effective(Subsurface.OPTION))  # before any 3D frame, for the whole session
 	# The root window, not a page's viewport: the settings pages live in a SubViewport.
 	render_applier = RenderApplier.new(render, get_tree().root)
 	render.changed.connect(_on_render_changed)

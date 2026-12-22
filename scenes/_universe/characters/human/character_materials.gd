@@ -13,6 +13,7 @@ extends RefCounted
 ## OVERRIDES on each MeshInstance3D: the imported resources are left untouched, and a mirror double,
 ## which copies the overrides, shows the same look.
 
+const Subsurface := preload("res://scenes/globals/subsurface.gd")
 const SKIN_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin.gdshader")
 const SKIN_FAR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin_far.gdshader")
 const EYE_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye.gdshader")
@@ -138,7 +139,7 @@ static func material_for(role: Role, source: BaseMaterial3D) -> Material:
 			var plain := StandardMaterial3D.new()
 			plain.albedo_texture = albedo
 			plain.roughness = 0.6 if role == Role.SKIN else 0.25
-			plain.subsurf_scatter_enabled = role == Role.SKIN
+			plain.subsurf_scatter_enabled = role == Role.SKIN and Subsurface.on
 			plain.subsurf_scatter_strength = 0.3
 			if role == Role.EYE:
 				plain.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -401,7 +402,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 		"Mouth":
 			var mouth: StandardMaterial3D = _plain(load(SKIN_DIR + "vitruvian_mouth_colour.webp"),
 					load(SKIN_DIR + "vitruvian_mouth_normal.webp"), 0.3)
-			mouth.subsurf_scatter_enabled = true
+			mouth.subsurf_scatter_enabled = Subsurface.on
 			mouth.subsurf_scatter_strength = 0.3
 			made = mouth
 		"Tearline":
@@ -486,7 +487,7 @@ static func _mouth_material(role: Role, source: BaseMaterial3D) -> StandardMater
 		mat.albedo_color = source.albedo_color
 	mat.roughness = 0.25 if role == Role.TEETH else 0.4
 	mat.metallic_specular = 0.5
-	mat.subsurf_scatter_enabled = true
+	mat.subsurf_scatter_enabled = Subsurface.on
 	mat.subsurf_scatter_strength = 0.2 if role == Role.TEETH else 0.4
 	return mat
 
