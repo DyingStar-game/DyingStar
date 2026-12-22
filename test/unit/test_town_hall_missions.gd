@@ -203,3 +203,21 @@ func test_the_next_datapad_opening_lands_once_where_it_was_asked() -> void:
 	terminal.open()
 	terminal.open()
 	assert_eq(landed, [1], "once")
+
+
+## The feed is read again every 30 s: four sleeping kiosks redrew all their tiles at once behind their saver.
+func test_a_sleeping_kiosk_draws_its_missions_when_woken() -> void:
+	var kiosk := (load(KIOSK) as PackedScene).instantiate() as MissionKiosk
+	add_child_autofree(kiosk)
+	var ui := kiosk.get_node("%MissionKioskUI") as MissionKioskUI
+	ui._feed.updated.emit([ORE, CRATE])
+	assert_eq(ui._grid.get_child_count(), 0, "asleep: nothing drawn")
+	assert_eq(ui.shown(), [ORE, CRATE], "but known")
+	ui._attract.wake()
+	assert_eq(ui._grid.get_child_count(), 2, "drawn under the loading ring")
+	ui._attract._reveal()
+	var tile: Node = ui._grid.get_child(0)
+	assert_false(tile.is_queued_for_deletion(), "once")
+	ui._feed.updated.emit([ORE])
+	assert_eq(ui.shown(), [ORE], "awake: drawn as it is read")
+	assert_true(tile.is_queued_for_deletion())
