@@ -90,6 +90,11 @@ static var _uncut_centres: Dictionary = {}
 var _apply_cuts_running: bool = false
 var _apply_cuts_dirty: bool = false
 
+## The carved piece this rock wears (RockCarve.piece_for), {} while whole or carved by CSG; and the whole rock's
+## mesh, which the piece's took the place of on the mesh node.
+var _piece: Dictionary = {}
+var _whole_mesh: Mesh = null
+
 var ore_seed: String = ""
 
 ## Density (kg/m3) of the BARREN rock carrying the ore — replicated per rock ("inert_density" in the
@@ -158,10 +163,11 @@ func _ready() -> void:
 		freeze = true
 
 	# An uncut rock does not need a CSG node at all: a plain MeshInstance3D of its source mesh draws
-	# it; _apply_cuts puts the CSG node back when a cut has to be carved. Godot works a CSG node out
-	# for every rock as it arrives, client and server: a mine's blocks were 20-80 ms frames each
-	# (2026-11-29 preprod log). Was the --rocks-no-csg diagnosis, now the rule.
-	if not _has_pending_cuts():
+	# it, and its cut pieces too (RockCarve); _apply_cuts puts the CSG node back for the cuts only CSG
+	# can carve. Godot works a CSG node out for every rock as it arrives, client and server: a mine's
+	# blocks were 20-80 ms frames each (2026-11-29 preprod log). Was the --rocks-no-csg diagnosis, now
+	# the rule.
+	if not _has_pending_cuts() or RockCarve.usable():
 		_ensure_csg_backend(false)
 
 	# Build the collider from the actual rock mesh. The scene only ships a placeholder
@@ -202,6 +208,8 @@ func _mesh_node() -> GeometryInstance3D:
 ## The rock's SOURCE mesh — the shape before any cut. Same resource whichever backend renders it,
 ## and shared by every rock of the variant.
 func _source_mesh() -> Mesh:
+	if _whole_mesh != null:
+		return _whole_mesh
 	var node := _mesh_node()
 	if node is CSGMesh3D:
 		return (node as CSGMesh3D).mesh
@@ -210,14 +218,33 @@ func _source_mesh() -> Mesh:
 	return null
 
 
-## The mesh AS IT IS RENDERED: the CSG bake result once cuts have been carved, the source mesh
-## otherwise (and always, on the MeshInstance3D backend, which carves nothing).
+## The source mesh's surface arrays, for the native carver, and what names that shape among all rocks'.
+## [] when it is not the one closed surface the carver takes. Read back from the renderer once per mesh:
+## that stalls the GPU, and every rock of a variant shares its mesh.
+static var _source_arrays_cache: Dictionary = {}
+
+func _source_arrays() -> Array:
+	var src := _source_mesh()
+	if src == null or src.resource_path == "" or src.get_surface_count() != 1:
+		return []
+	if not _source_arrays_cache.has(src.resource_path):
+		_source_arrays_cache[src.resource_path] = src.surface_get_arrays(0)
+	return _source_arrays_cache[src.resource_path]
+
+
+func _source_key() -> String:
+	return _source_mesh().resource_path
+
+
+## The mesh AS IT IS RENDERED: the carved piece once cuts have been applied, the source mesh otherwise.
 func _rendered_mesh() -> Mesh:
 	var node := _mesh_node()
 	if node is CSGMesh3D:
 		var baked: Array = (node as CSGMesh3D).get_meshes()
 		if baked.size() > 1 and baked[1] is Mesh:
 			return baked[1] as Mesh
+	elif not _piece.is_empty():
+		return _piece.mesh
 	return _source_mesh()
 
 
@@ -231,11 +258,10 @@ func _set_surface_material(mat: Material) -> void:
 		(node as MeshInstance3D).set_surface_override_material(0, mat)
 
 
-## Swap the rock between its two rendering backends. CSG is only ever needed to CARVE — an uncut
-## rock pays a full brush rebuild plus a unique baked ArrayMesh for a shape it never changes. So an
-## uncut rock can ride a plain MeshInstance3D (sharing the one source mesh with every other rock),
-## and the CSG node is put back the instant a cut has to be applied. No-op when the node already is
-## what is wanted, so calling it on every path costs one type test.
+## Swap the rock between its two rendering backends, WHOLE either way. CSG is only ever needed to CARVE
+## what the native carver declines: any other rock rides a plain MeshInstance3D (an uncut one shares its
+## source mesh with every other rock). No-op when the node already is what is wanted, so calling it on
+## every path costs one type test.
 func _ensure_csg_backend(want_csg: bool) -> void:
 	var node := _mesh_node()
 	if node == null or (node is CSGMesh3D) == want_csg:
@@ -250,10 +276,13 @@ func _ensure_csg_backend(want_csg: bool) -> void:
 		var mi := MeshInstance3D.new()
 		mi.mesh = src
 		replacement = mi
+	_piece = {}
+	_whole_mesh = null
 	var node_name: String = node.name
 	var node_xform: Transform3D = node.transform
 	var node_override: Material = node.material_override
 	var node_visible: bool = node.visible
+	var node_range: float = node.visibility_range_end
 	remove_child(node)
 	# A CSG node freed now, not queued: its work is queued from its creation on, and only freeing it before
 	# the frame's deferred calls drops it. A MeshInstance3D (going back to CSG for a cut) as before.
@@ -270,6 +299,7 @@ func _ensure_csg_backend(want_csg: bool) -> void:
 	replacement.transform = node_xform
 	replacement.material_override = node_override
 	replacement.visible = node_visible
+	replacement.visibility_range_end = node_range
 	add_child(replacement)
 	# The new node carries no surface material: whatever was painted is gone, so the next
 	# _show_faults must rebuild rather than recognise its own signature and skip.
@@ -298,7 +328,11 @@ func _build_mesh_collider() -> void:
 	var sc: float = _mesh_scale()
 	var _tok := RockDebug.t()
 	var shape: ConvexPolygonShape3D
-	if _has_pending_cuts():
+	if not _piece.is_empty():
+		shape = _piece.shape
+	elif _has_pending_cuts() and not (mesh_node is CSGMesh3D):
+		return  # still whole, and frozen: its hull comes with its shape (_wear_piece)
+	elif _has_pending_cuts():
 		# A piece that really was carved has geometry of its own, so it needs a hull of its own,
 		# taken off the CSG RESULT. Plain QuickHull here (simplify=false): 1.7 ms for a 139-point
 		# collider against 90 ms for a 32-point one, and a cut only ever happens on a player's
@@ -471,6 +505,71 @@ func _apply_cuts() -> void:
 	_apply_cuts_running = true
 	_applied_cut_signature = signature
 	freeze = true
+	var worn: bool = await _wear_piece()
+	if not worn and is_inside_tree():
+		worn = await _carve_with_csg()
+	if not worn:
+		# Unparented meanwhile (zone exit, carried, freed). Forget the signature we optimistically
+		# claimed above: the geometry never got carved, so a rock that does come back must not
+		# recognise this history as already applied.
+		_applied_cut_signature = ""
+		_apply_cuts_running = false
+		return
+	# Hand the piece back to physics — server only, and never against the server's own culler: a
+	# client replica stays frozen (its pose comes from replication), and a body the settle-culler
+	# parked far from every player must stay parked. This is the moment the new centre of mass takes
+	# effect, which is what topples the two halves off each other.
+	if OS.has_feature("dedicated_server") and not get_meta("_culled_frozen", false):
+		freeze = false
+	_apply_cuts_running = false
+	if _apply_cuts_dirty:
+		_apply_cuts_dirty = false
+		await _apply_cuts()
+
+
+## Wear the piece the cuts leave, once a worker has carved it (RockCarve): shape, hull and mass at once.
+## False when it takes CSG, or when the rock left the tree meanwhile.
+func _wear_piece() -> bool:
+	if not RockCarve.usable():
+		return false
+	var arrays := _source_arrays()
+	if arrays.is_empty():
+		return false
+	var source := _source_key()
+	var cuts: Array = fractures.filter(func(f: Dictionary) -> bool: return f.get("fractured", false))
+	var sc := _mesh_scale()
+	# Reported as `rock:cutqueue`, like the wait for a CSG slot: from the cut to its shape, no main-thread time.
+	var queue_tok := RockDebug.t()
+	var piece: Variant = RockCarve.piece_for(source, arrays, cuts, sc)
+	while piece == null or not RockCarve.may_wear():
+		await get_tree().process_frame
+		if not is_inside_tree():
+			RockDebug.t_end("rock:cutqueue", queue_tok)
+			return false
+		if piece == null:
+			piece = RockCarve.piece_for(source, arrays, cuts, sc)
+	RockDebug.t_end("rock:cutqueue", queue_tok)
+	if (piece as Dictionary).is_empty():
+		return false
+	var cut_tok := RockDebug.t()
+	var started := Time.get_ticks_usec()
+	_ensure_csg_backend(false)
+	var node := _mesh_node() as MeshInstance3D
+	if _whole_mesh == null:
+		_whole_mesh = node.mesh
+	_piece = piece
+	node.mesh = _piece.mesh
+	_painted_signature = ""  # the cut faces have a surface of their own to paint
+	_build_mesh_collider()
+	_refresh_mass()
+	RockCarve.wore(Time.get_ticks_usec() - started)
+	RockDebug.t_end("rock:cuts", cut_tok)
+	return true
+
+
+## Carve the cuts with CSG, on the main thread: what the native carver declines. False when the rock left the
+## tree while it waited for its turn.
+func _carve_with_csg() -> bool:
 	# Wait our turn before touching the geometry — see _claim_replay_slot. Frozen and marked running
 	# already, so a piece in the queue is inert, and a `fractures` update that lands while it waits
 	# still sets _apply_cuts_dirty and gets replayed afterwards. Reported as `rock:cutqueue` on the
@@ -481,18 +580,12 @@ func _apply_cuts() -> void:
 		# Unparented while queueing (zone exit, carried, freed): there is no geometry left to carve
 		# and get_tree() is about to be null.
 		if not is_inside_tree():
-			# Forget the signature we optimistically claimed above: the geometry never got carved,
-			# so a rock that does come back must not recognise this history as already applied.
-			_applied_cut_signature = ""
-			_apply_cuts_running = false
 			RockDebug.t_end("rock:cutqueue", _queue_tok)
-			return
+			return false
 	RockDebug.t_end("rock:cutqueue", _queue_tok)
 	var _cut_tok := RockDebug.t()
-	# A cut has to be CARVED, and only CSG carves. Puts the node back when the rock is riding the
-	# plain MeshInstance3D backend (--rocks-no-csg); a no-op on the CSG backend.
-	if _has_pending_cuts():
-		_ensure_csg_backend(true)
+	# Puts the CSG node back, whole; a no-op when the rock already rides it.
+	_ensure_csg_backend(true)
 	# TEMPORARY (cut diagnosis): a half that comes back WHOLE has to be told apart from one that was
 	# never asked to cut. Records what the replay was given and what the CSG actually produced.
 	#
@@ -561,19 +654,11 @@ func _apply_cuts() -> void:
 			"  <-- STILL WHOLE" if _dbg_pending > 0 and _dbg_boxes == 0 else ""])
 	_build_mesh_collider()
 	_refresh_mass()
-	# Hand the piece back to physics — server only, and never against the server's own culler: a
-	# client replica stays frozen (its pose comes from replication), and a body the settle-culler
-	# parked far from every player must stay parked. This is the moment the new centre of mass takes
-	# effect, which is what topples the two halves off each other.
-	if OS.has_feature("dedicated_server") and not get_meta("_culled_frozen", false):
-		freeze = false
 	RockDebug.t_end("rock:cuts", _cut_tok)
-	_apply_cuts_running = false
-	if _apply_cuts_dirty:
-		_apply_cuts_dirty = false
-		await _apply_cuts()
+	return true
 
-## How many rocks may carve their geometry in the SAME frame. A carve is one CSG bake plus one
+
+## How many rocks may carve their geometry with CSG in the SAME frame. A carve is one CSG bake plus one
 ## QuickHull, and both are main-thread; what matters is not their total cost but how many land
 ## together.
 ##
@@ -675,9 +760,9 @@ func ore_richness() -> float:
 		return 0.5
 	return float(absi(s.hash()) % 1000) / 1000.0
 
-## The piece's bounding box, in MESH-LOCAL space (so unscaled — see _mesh_scale). Read from the
-## CSGMesh3D NODE, which is the CSG RESULT: it shrinks with every subtraction box a cut adds, while
-## `mesh.get_aabb()` would keep reporting the whole uncut rock forever. Falls back to the source
+## The piece's bounding box, in MESH-LOCAL space (so unscaled — see _mesh_scale). Read from the mesh
+## NODE, which shows the carved RESULT: it shrinks with every cut, while the source mesh's would keep
+## reporting the whole uncut rock forever. Falls back to the source
 ## mesh while the CSG has not been baked yet (the first frames after the node enters the tree).
 func _piece_aabb() -> AABB:
 	var mesh_node := _mesh_node()
@@ -715,7 +800,9 @@ func aim_point() -> Vector3:
 	var mesh_node := _mesh_node()
 	if mesh_node == null:
 		return global_position
-	if not _has_pending_cuts():
+	if not _piece.is_empty():
+		return mesh_node.global_transform * (_piece.centre as Vector3)
+	if not _has_pending_cuts() or mesh_node is MeshInstance3D:  # whole, or not carved yet
 		var source: Mesh = _source_mesh()
 		if source == null:
 			return global_position
@@ -868,6 +955,8 @@ func _show_faults() -> void:
 		# material — the rock then reads as plain stone however deep you cut it.
 		mesh_node.material_override = null
 		_set_surface_material(_make_exterior_material())
+		if not _piece.is_empty() and (_piece.mesh as Mesh).get_surface_count() > 1:
+			(mesh_node as MeshInstance3D).set_surface_override_material(1, _make_inner_material())
 		_painted_signature = signature
 	RockDebug.t_end("rock:paint", _paint_tok)
 

@@ -76,7 +76,7 @@ func _split_data() -> Dictionary:
 func _try_shape() -> bool:
     if _shaped or _failed or mine_block.is_empty() or not is_inside_tree():
         return _shaped
-    var gap := MineFracture.BODY_GAP_M if GameOrchestrator.is_server() else 0.0
+    var gap := _gap()
     var blocks: Variant = MineFracture.blocks_for(mine_block, gap)
     if blocks == null:
         return false
@@ -100,9 +100,9 @@ func _install(block: Dictionary) -> void:
     if _pending.get("fractures") is Array:
         fractures = (_pending.fractures as Array).duplicate(true)
         fractures.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.get("seq", 0) < b.get("seq", 0))
-    # Uncut, drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it
-    # had Godot work the CSG out for every block (RockMining._ready drops it after, too late for that).
-    if not _has_pending_cuts():
+    # Drawn by a MeshInstance3D before the block's mesh is set: set on the scene's CSGMesh3D, it had Godot
+    # work the CSG out for every block (RockMining._ready drops it after, too late for that).
+    if not _has_pending_cuts() or RockCarve.usable():
         _ensure_csg_backend(false)
     var mesh_node := _mesh_node()
     var mesh := MineFracture.rock_mesh(block)
@@ -133,6 +133,20 @@ func _install(block: Dictionary) -> void:
     if not server and site != null:
         site.rock_arrived(int(mine_block.get("gallery", -1)), int(mine_block.get("step", -1)), int(block.index))
     set_process(server and _holding)
+
+
+## The block's arrays as they were built: its mesh is never read back from the renderer.
+func _source_arrays() -> Array:
+    return MineFracture.rock_arrays(_block)
+
+
+func _source_key() -> String:
+    return "%s#%d" % [MineFracture.ref_key(mine_block, _gap()), int(mine_block.get("index", -1))]
+
+
+## The gap (m) between the blocks: bodies spawned touching fly apart.
+func _gap() -> float:
+    return MineFracture.BODY_GAP_M if GameOrchestrator.is_server() else 0.0
 
 
 ## Uncut, the block's hull is its own points (Mesh.create_convex_shape would run the engine's convex decomposition,
