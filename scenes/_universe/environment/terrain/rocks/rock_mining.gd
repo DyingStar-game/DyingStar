@@ -1069,8 +1069,10 @@ func apply_prop_data(data: Dictionary) -> void:
 	# `weight` is deliberately NOT applied here. The mass is DERIVED (real_mass) from inputs that
 	# are all replicated and deterministic, so a client reaches the same number on its own; taking
 	# the payload value instead would let a stale persisted weight override the live geometry.
-	if data.has("can_be_breakable"):
-		can_be_breakable = data["can_be_breakable"]
+	# Only when it changes: it rides channel 0 with the pose, so every step of a rock that moves carries it,
+	# and each one weighed and repainted the rock (1 100 a second down a mine, prod log 2026-12-22).
+	if data.has("can_be_breakable") and bool(data["can_be_breakable"]) != can_be_breakable:
+		can_be_breakable = bool(data["can_be_breakable"])
 		run_ready = true
 
 	if data.has("fractures"):
