@@ -78,6 +78,18 @@ const SCENES: Array[String] = [
 	ELEVATOR + "section.tscn",
 	ELEVATOR + "platform.tscn",
 ]
+## Scenes the server spawns that no place's scene names: read from the disk on the main thread when the first one
+## came. A shelf, met while walking in the village, 30 to 44 ms in one frame; a lift 70 to 255 ms, its platform and
+## the elevator's own scene 12 to 51 (prod, 2026-12-22).
+const SPAWNED_SCENES: Array[String] = [
+	"res://scenes/_universe/props/furniture/metal_shelf.tscn",
+	LIFT + "vehicle_lift.tscn",
+	LIFT + "platform/platform_system.tscn",
+	LIFT + "platform/platform.tscn",
+	ELEVATOR + "truck_elevator.tscn",
+	ELEVATOR + "platform_system.tscn",
+]
+const LIFT := "res://scenes/_universe/structures/industrial/vehicle_lift/"
 ## What the intro is made of, when it will be played (GameOrchestrator.enter_universe): its scene, which brings its
 ## scripts, the shuttle and its passengers.
 const INTRO_SCENES: Array[String] = [
@@ -241,6 +253,7 @@ static func wanted() -> Array[String]:
 	for dir: String in SCRIPT_DIRS:
 		paths.append_array(folder_resources(dir, ".gd"))
 	paths.append_array(SCENES)
+	paths.append_array(SPAWNED_SCENES)
 	if GameOrchestrator.has_intro() and not GameOrchestrator.intro_seen():
 		paths.append_array(INTRO_SCENES)
 	paths.append_array(RUNTIME_SURFACES)
