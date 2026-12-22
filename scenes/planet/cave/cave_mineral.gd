@@ -11,6 +11,7 @@ extends RefCounted
 ## look depends on the rock, and a cave in a rock without a habit simply does not draw them.
 
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
+const Subsurface := preload("res://scenes/globals/subsurface.gd")
 
 ## Seed of each baked crystal cluster (tools/stargrot/bake_crystal_assets.gd, CaveCrystalMesh).
 const CRYSTAL_SEEDS := {"floor": 7101, "wall": 7102, "ceiling": 7103}
@@ -88,7 +89,7 @@ func tinted(base: Material, style: CaveMineralStyle) -> Material:
     # Light wraps around the relief like it does in a translucent stone, at no cost.
     copy.diffuse_mode = BaseMaterial3D.DIFFUSE_LAMBERT_WRAP
     if style.wall_subsurface > 0.0:
-        copy.subsurf_scatter_enabled = true
+        copy.subsurf_scatter_enabled = Subsurface.on
         copy.subsurf_scatter_strength = style.wall_subsurface
     _tinted[key] = copy
     return copy

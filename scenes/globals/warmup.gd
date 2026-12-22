@@ -151,7 +151,8 @@ const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.
 ## The first subsurface scattering DRAWN in a session (any viewport) turns on the engine's "advanced" shader
 ## group, and every shader then in memory compiles that group again (ShaderRD.enable_group): 4-6 s in one
 ## frame once the scenes below are loaded, even with warm caches. SSS_PRIMER is drawn before they are, when
-## few shaders are in memory, and those loaded afterwards compile the group with the rest.
+## few shaders are in memory, and those loaded afterwards compile the group with the rest. With the option off
+## (subsurface.gd) it asks for no scattering, and the group is never turned on.
 const SSS_PRIMER := preload("res://assets/_universe/characters/human/shaders/sss_primer.gdshader")
 ## Meshes put out at a time; the next ones wait until their pipelines are compiled.
 const MESHES_PER_BATCH := 8
