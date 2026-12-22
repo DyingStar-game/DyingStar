@@ -21,8 +21,8 @@ extends RefCounted
 ## profile (mean top ~3 250 m, basin column ~15.5, visibility ~1 km). Kept here for now; they belong in
 ## the generated AtmosphereProfile (a follow-up).
 
-## The mean top of the sea (m over the reference sphere: the model's 3 250 m mean profile, the billows
-## reach ±BILLOW_M around it), the lowest ground a ray is marched down to (m), and the base the
+## The mean top of the sea (m over the reference sphere: the model's 3 250 m mean profile; its waves
+## and what the wind piles on a cliff are DustSeaFlow's), the lowest ground a ray is marched down to (m), and the base the
 ## worldbuilding gives the sea (m): under it a thinner dust (BELOW_SHARE), and the light bounces on the
 ## ground or the base, the lower.
 const SEA_TOP_M: float = 3300.0
@@ -39,10 +39,11 @@ const BASE_EDGE_M: float = 150.0
 ## the model's sea optical depth it stands for. 1 km over a basin column of 3.8 km is the model's ~15.
 const VISIBILITY_M: float = 1000.0
 const DEFAULT_TAU: float = 14.0
-## The top denser than the inside (an IMAGE choice: the domes read as shapes, not as a soft fog), by
-## TOP_BOOST over its last TOP_SCALE_M: an optical depth of 0.9 more, against 15.
-const TOP_BOOST: float = 2.0
-const TOP_SCALE_M: float = 150.0
+## The top denser than the inside (an IMAGE choice: a skin the light shapes, not a soft fog), by TOP_BOOST over its last
+## TOP_SCALE_M: an optical depth of 1.2 more, against 15 (2 over 150 m until 2026-12-22: the same dust, spread too deep
+## for a wave to show).
+const TOP_BOOST: float = 20.0
+const TOP_SCALE_M: float = 15.0
 ## The thin dust over the sea, as the profile's slab from the top up THIN_M, edges THIN_FALLOFF_M soft. The
 ## model gives ~0.4 over the plateaus; at 0.4 over 3 km the single-scattered sky over a plateau was a thick
 ## warm haze with a huge aureole, five times as bright as the clear sky (2026-11-25): a lower, thinner dust
@@ -65,17 +66,6 @@ const FIELD_NO_SEA: float = 0.25
 const FACTOR_MAX: float = 2.5
 const FACTOR_RATE: float = 0.1
 const REFRESH_S: float = 1.0
-## The billowed top: its amplitude (m) and the periods (m) of its four scales (the noises hold
-## NOISE_CELLS features a period: swells of ~3 km, domes of ~850 m, puffs of ~250 m, a grain of ~65 m).
-const BILLOW_M: float = 250.0
-const BILLOW_A_M: float = 40000.0
-const BILLOW_B_M: float = 12000.0
-const BILLOW_C_M: float = 3500.0
-const BILLOW_D_M: float = 900.0
-## How the billows move: this share of the wind at the sea's top carries them, and the noise slides
-## along the local up at CHURN_M_S (m/s) so the domes swell and sink.
-const DRIFT_SHARE: float = 0.6
-const CHURN_M_S: float = 4.0
 ## The colour: white grains, tinted by the rock under them (DustSeaMap) by ROCK_TINT inside the sea (the
 ## fog of a basin takes its rock's hue) and EDGE_TINT at its top (from above the sea is WHITE, bitogno
 ## 2026-11-25: at 0.5 it read cream-ochre); patches of brighter and darker dust on COLOUR_NOISE_M.
@@ -101,6 +91,23 @@ const AMBIENT_SHARE: float = 0.03
 ## the domes' relief, which at a grazing angle from a plateau's edge read flat (IMAGE choices, 2026-11-25).
 const DIRECT_GAIN: float = 1.5
 const CREASE_FLOOR: float = 0.4
+## The sea's TOP seen from over it (the user, 2026-12-22: silk under a low sun, not a white glare that hides its waves):
+## the grains' own cream, the star's colour nearly kept, the direct beam and the scattered light held under the eye's
+## white so the relief shows, the hollows darker, its slopes lit TOP_RELIEF times as steep as they are,
+## the sky's glow in the shadows (TOP_SKY its tint). Under the sea and from
+## afar (TOP_FAR_FROM_M to TOP_FAR_FULL_M of height) the numbers above are back.
+const TOP_COLOUR: Color = Color(0.88, 0.77, 0.64)
+const TOP_NEUTRAL: float = 0.15
+const TOP_MS_GAIN: float = 0.8
+const TOP_DIRECT_GAIN: float = 0.3
+const TOP_CREASE_FLOOR: float = 0.2
+const TOP_RELIEF: float = 2.2
+## And TOP_BOOST there: a canal's bed or a sill a few tens of metres down does not show through.
+const TOP_SEEN_BOOST: float = 50.0
+const TOP_SKY_SHARE: float = 0.075
+const TOP_SKY: Color = Color(0.86, 0.98, 1.16)
+const TOP_FAR_FROM_M: float = 4000.0
+const TOP_FAR_FULL_M: float = 30000.0
 const TWO_STREAM: float = 0.225  # 0.75 * (1 - 0.7), DustLight.G; dust_sea.gdshaderinc SEA_TWO_STREAM
 ## The sea's optical depth over the eye at which the overcast takes over the world's ambient light:
 ## none under UNDER_FROM, all of it from UNDER_FULL.
@@ -121,7 +128,27 @@ const NEUTRAL_LIGHT: float = 0.85
 ## sun with an orange ring (the user, 2026-11-26); the glory as computed.
 const MIE_FORE_STRENGTH: float = 0.5
 const MIE_BACK_STRENGTH: float = 1.0
+## Seen from far (dust_sea.gdshaderinc sea_far_*): from where one pixel spans FAR_FROM_M of sea to FAR_FULL_M (an
+## orbit), the sea's light times FAR_GAIN, tinted FAR_TINT toward its rock and FAR_COLOUR_SHARE toward FAR_COLOUR
+## (the dust's cream), in swirls of FAR_VARY on FAR_VARY_M (the noise's period, the swirls ~1/14 of it), and thinned
+## over ground less than FAR_COAST_M under its top (its coasts fade into the land). At full light the sea from orbit
+## was a flat white glare over half the disc (the user, 2026-12-05). IMAGE choices. Nothing changes while a pixel
+## spans under FAR_FROM_M: the views from the ground and from inside (the horizon 300 km away spans ~400 m).
+const FAR_FROM_M: float = 600.0
+const FAR_FULL_M: float = 2500.0
+const FAR_GAIN: float = 0.5
+const FAR_TINT: float = 0.3
+const FAR_COLOUR: Color = Color(0.82, 0.75, 0.64)
+const FAR_COLOUR_SHARE: float = 0.45
+const FAR_VARY: float = 0.3
+const FAR_VARY_M: float = 8000000.0
+const FAR_COAST_M: float = 1200.0
 const EYE_TARGET: float = 0.6
+## Where the sea stands lower than its mean top at the eye (an inlet, dry land), from EBB_FROM_M to EBB_FULL_M under it,
+## the eye's light is that of its real depth, clear of the sea's edge by EBB_CLEAR_M.
+const EBB_FROM_M: float = 20.0
+const EBB_FULL_M: float = 60.0
+const EBB_CLEAR_M: float = 100.0
 const UNDER_GAIN_MAX: float = 4.0
 ## How far the march looks inside the shell (m), its step budget against the atmosphere quality (view
 ## steps x STEPS_PER_VIEW_STEP within [STEPS_MIN, STEPS_MAX]), and rays per pixel against the altitude.
@@ -134,9 +161,11 @@ const RAYS_FULL_M: float = 500000.0
 const RAYS_MAX: int = 2
 ## How far the camera goes (m) before the anchor (the reference sphere under it) is laid again.
 const ANCHOR_RESET_M: float = 20000.0
-## The noises: texels a side, features across one period.
+## The noise: texels a side, features across one period.
 const NOISE_TEXELS: int = 96
 const NOISE_CELLS: float = 14.0
+
+const Flow := preload("res://scenes/weather/dust_sea_flow.gd")
 
 ## The sea's thickness factor now (1 = the calibrated default).
 var factor: float = 1.0
@@ -148,8 +177,13 @@ var _map: DustSeaMap = DustSeaMap.new()
 var _planet: int = 0
 var _anchor: Vector3 = Vector3.ZERO
 var _anchor_set: bool = false
-var _drift: Vector3 = Vector3.ZERO
-var _churn: float = 0.0
+## The surface around the eye, simulated (DustSeaFlow).
+var _flow: Flow = Flow.new()
+## How far under its mean top the sea stands at the eye (m, 0 on the open sea): the bed of a dry canal is in the clear,
+## however low (DustSeaFlow.eye_surface_m).
+var _ebb_m: float = 0.0
+## How much of the eye's look is the one from over the sea (0..1, TOP_COLOUR and its kin).
+var _over: float = 1.0
 ## The wind at the sea's top over the eye, in the planet's frame (m/s), read every REFRESH_S.
 var _wind_planet: Vector3 = Vector3.ZERO
 var _refresh_at: float = -INF
@@ -169,7 +203,7 @@ static var ground_now: float = BASE_M
 static var sun_now: Vector3 = Vector3.ONE
 static var gain_now: float = 1.0
 static var eye_alt_now: float = 0.0
-## The two noises (smooth, cellular), made once for the run on a worker thread.
+## The noise (smooth), made once for the run on a worker thread.
 static var _noises: Array = []
 static var _noise_task: int = -1
 static var _noise_layers: Array = []
@@ -182,7 +216,12 @@ func probe() -> Dictionary:
 		"ground_under_eye_m": _ground_m, "eye_dust_colour": _eye_dust, "map_ready": _map.ready,
 		"noises_ready": not _noises.is_empty(), "anchor": _anchor, "wind_at_top_planet": _wind_planet,
 		"eye_veil": eye_veil, "gain_now": gain_now, "sun_now": sun_now,
-		"weather_at_eye": _last_sample.duplicate()}
+		"flow": _flow.probe(), "weather_at_eye": _last_sample.duplicate()}
+
+
+## Is the surface around the eye laid and settled (DustSeaFlow)? For the probes and the captures.
+func flow_settled() -> bool:
+	return _flow.settled()
 
 
 ## Is the sea drawn this frame?
@@ -201,7 +240,7 @@ func beta() -> float:
 
 
 ## Every frame: keep the anchor, the map and the weather's factor, hand the shader the sea's frame,
-## heights, light and quality, and move the billows. Off (sea_on 0) when there is nothing to draw.
+## heights, light and quality, and let the surface flow. Off (sea_on 0) when there is nothing to draw.
 func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, delta: float) -> void:
 	var profile: AtmosphereProfile = renderer.current_profile()
 	if planet == null or camera == null or planet.planet_data == null or not wanted(profile) \
@@ -215,6 +254,8 @@ func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, del
 		_anchor_set = false
 		_refresh_at = -INF
 		renderer.set_dust_param(&"sea_map_on", 0)
+		_flow.free_resources()
+		_flow = Flow.new()
 	var colour: Callable = func(d: Vector3) -> Color: return GroundLook.colour_at(data, d, WeatherSky.BLOW_FALLBACK_COLOUR)
 	if not _map.ready and _update_map(data, colour):
 		renderer.set_dust_param(&"sea_map", _map.texture)
@@ -227,6 +268,7 @@ func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, del
 		renderer.set_dust_param(&"sea_up", _anchor.normalized())
 		renderer.set_dust_param(&"sea_radius", data.radius)
 		renderer.set_dust_param(&"sea_noise_offset", WeatherSky.wrap_to_period(_anchor / COLOUR_NOISE_M, 1.0))
+		renderer.set_dust_param(&"sea_far_offset", WeatherSky.wrap_to_period(_anchor / FAR_VARY_M, 1.0))
 	var now: float = Time.get_ticks_msec() * 0.001
 	if now >= _refresh_at:
 		_refresh_at = now + REFRESH_S
@@ -237,7 +279,11 @@ func animate(renderer: AtmosphereRenderer, planet: Planet, camera: Camera3D, del
 	_push_sea(renderer)
 	_push_view(renderer, camera, cam_planet.length() - data.radius)
 	_push_light(renderer, profile)
-	_move_billows(renderer, delta)
+	var tok: int = ClientPerf.scope_begin()
+	_flow.animate(renderer, planet, cam_planet, _anchor, _wind_planet, to_planet * renderer.sun.star_direction, SEA_TOP_M, delta)
+	ClientPerf.scope_end("sea:flow", tok)
+	var down: float = -_flow.eye_surface_m
+	_ebb_m = lerpf(_ebb_m, smoothstep(EBB_FROM_M, EBB_FULL_M, down) * (down + EBB_CLEAR_M), 1.0 - exp(-delta * 3.0))
 	_on = true
 	renderer.set_dust_param(&"sea_on", 1)
 
@@ -247,15 +293,19 @@ func off(renderer: AtmosphereRenderer) -> void:
 	if _on:
 		renderer.set_dust_param(&"sea_on", 0)
 		renderer.set_dust_param(&"dust_veil_beta", 0.0)
+		renderer.set_dust_param(&"sea_flow_on", 0)
+		_flow.free_resources()
+		_flow = Flow.new()
 	_on = false
 	eye_veil = 0.0
 	beta_now = 0.0
 
 
-## The sea's optical depth over [param altitude] (m over the reference sphere) up to its mean top.
+## The sea's optical depth over the eye at [param altitude] (m over the reference sphere) up to its top there.
 func sea_tau_above(altitude: float) -> float:
 	if not _on:
 		return 0.0
+	altitude += _ebb_m
 	var b: float = beta()
 	return b * depth_between(altitude, SEA_TOP_M) + (b * TOP_BOOST * TOP_SCALE_M if altitude < SEA_TOP_M else 0.0)
 
@@ -284,7 +334,7 @@ func tau_above(altitude: float) -> float:
 func veil_beta(altitude: float) -> float:
 	if not _on:
 		return 0.0
-	return beta() * base_share(altitude) * (1.0 - smoothstep(SEA_TOP_M - 100.0, SEA_TOP_M + 100.0, altitude))
+	return beta() * base_share(altitude) * (1.0 - smoothstep(SEA_TOP_M - 100.0, SEA_TOP_M + 100.0, altitude + _ebb_m))
 
 
 ## How much of the world's ambient light is the overcast's at [param altitude] (0..1).
@@ -357,6 +407,17 @@ static func wall_dust_of(ground: Color) -> Color:
 ## Does [param profile] hold the dust sea (whatever the client draws)?
 static func has_sea(profile: AtmosphereProfile) -> bool:
 	return profile != null and profile.haze_top > profile.haze_bottom
+
+
+## Is a point [param elevation] m over the reference sphere, along unit [param dir] of [param data], in the dust sea? Under
+## its top, but for the canals that cut the land (the crack network): the sea stops at the coast, they are dry (their mouths,
+## where it runs in for a kilometre, are taken as dry too). For the readouts and the rules; the drawn sea is DustSeaFlow's.
+static func in_sea(data: PlanetData, dir: Vector3, elevation: float) -> bool:
+	if elevation >= SEA_TOP_M:
+		return false
+	if not data.corundum_default_biome or elevation < SEA_TOP_M - data.crack_depth_m:
+		return true
+	return data.sample_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE) < SEA_TOP_M
 
 
 ## The visibility (m) at [param elevation] m over the reference sphere of a body holding the sea
@@ -458,6 +519,8 @@ static func _albedo_colour(ground: Color) -> Color:
 
 
 func _push_sea(renderer: AtmosphereRenderer) -> void:
+	var altitude: float = renderer.altitude_above_sphere()
+	_over = (1.0 - under_share(altitude)) * (1.0 - smoothstep(TOP_FAR_FROM_M, TOP_FAR_FULL_M, altitude))
 	renderer.set_dust_param(&"sea_top", SEA_TOP_M)
 	renderer.set_dust_param(&"sea_floor", FLOOR_M)
 	renderer.set_dust_param(&"sea_beta", beta())
@@ -467,21 +530,27 @@ func _push_sea(renderer: AtmosphereRenderer) -> void:
 	renderer.set_dust_param(&"sea_base_edge", BASE_EDGE_M)
 	renderer.set_dust_param(&"sea_mie_fore_strength", MIE_FORE_STRENGTH)
 	renderer.set_dust_param(&"sea_mie_back_strength", MIE_BACK_STRENGTH)
-	renderer.set_dust_param(&"sea_top_boost", TOP_BOOST)
+	renderer.set_dust_param(&"sea_top_boost", lerpf(TOP_BOOST, TOP_SEEN_BOOST, _over))
 	renderer.set_dust_param(&"sea_top_scale", TOP_SCALE_M)
-	renderer.set_dust_param(&"sea_billow_m", BILLOW_M)
-	renderer.set_dust_param(&"sea_billow_a_m", BILLOW_A_M)
-	renderer.set_dust_param(&"sea_billow_b_m", BILLOW_B_M)
-	renderer.set_dust_param(&"sea_billow_c_m", BILLOW_C_M)
-	renderer.set_dust_param(&"sea_billow_d_m", BILLOW_D_M)
-	renderer.set_dust_param(&"sea_white", Vector3(WHITE.r, WHITE.g, WHITE.b))
+	var white: Color = WHITE.lerp(TOP_COLOUR, _over)
+	renderer.set_dust_param(&"sea_white", Vector3(white.r, white.g, white.b))
 	renderer.set_dust_param(&"sea_rock_tint", ROCK_TINT)
 	renderer.set_dust_param(&"sea_edge_tint", EDGE_TINT)
 	renderer.set_dust_param(&"sea_colour_noise_m", COLOUR_NOISE_M)
-	renderer.set_dust_param(&"sea_ms_gain", MS_GAIN)
-	renderer.set_dust_param(&"sea_direct_gain", DIRECT_GAIN)
-	renderer.set_dust_param(&"sea_crease_floor", CREASE_FLOOR)
-	renderer.set_dust_param(&"sea_neutral", NEUTRAL_LIGHT)
+	renderer.set_dust_param(&"sea_ms_gain", lerpf(MS_GAIN, TOP_MS_GAIN, _over))
+	renderer.set_dust_param(&"sea_direct_gain", lerpf(DIRECT_GAIN, TOP_DIRECT_GAIN, _over))
+	renderer.set_dust_param(&"sea_crease_floor", lerpf(CREASE_FLOOR, TOP_CREASE_FLOOR, _over))
+	renderer.set_dust_param(&"sea_relief", lerpf(1.0, TOP_RELIEF, _over))
+	renderer.set_dust_param(&"sea_neutral", lerpf(NEUTRAL_LIGHT, TOP_NEUTRAL, _over))
+	renderer.set_dust_param(&"sea_far_from_m", FAR_FROM_M)
+	renderer.set_dust_param(&"sea_far_full_m", FAR_FULL_M)
+	renderer.set_dust_param(&"sea_far_gain", FAR_GAIN)
+	renderer.set_dust_param(&"sea_far_tint", FAR_TINT)
+	renderer.set_dust_param(&"sea_far_colour", Vector3(FAR_COLOUR.r, FAR_COLOUR.g, FAR_COLOUR.b))
+	renderer.set_dust_param(&"sea_far_colour_share", FAR_COLOUR_SHARE)
+	renderer.set_dust_param(&"sea_far_vary", FAR_VARY)
+	renderer.set_dust_param(&"sea_far_vary_m", FAR_VARY_M)
+	renderer.set_dust_param(&"sea_far_coast_m", FAR_COAST_M)
 	eye_alt_now = renderer.altitude_above_sphere()
 	eye_veil = veil_beta(eye_alt_now)
 	renderer.set_dust_param(&"dust_veil_beta", eye_veil)
@@ -497,8 +566,12 @@ func _push_light(renderer: AtmosphereRenderer, profile: AtmosphereProfile) -> vo
 	var star: Color = light_colour(profile.star_color)
 	var sun: Vector3 = Vector3(star.r, star.g, star.b) * renderer.sun.sun_energy
 	sun_now = sun
-	renderer.set_dust_param(&"sea_sun", sun)
-	renderer.set_dust_param(&"sea_ambient", sun * AMBIENT_SHARE)
+	# From over the sea: the star's own colour, and the sky's in the shadows (TOP_COLOUR).
+	var bare: Color = profile.star_color.lerp(Color(1.0, 1.0, 1.0) * profile.star_color.get_luminance(), TOP_NEUTRAL)
+	var glow: float = bare.get_luminance() * TOP_SKY_SHARE
+	var energy: float = renderer.sun.sun_energy
+	renderer.set_dust_param(&"sea_sun", sun.lerp(Vector3(bare.r, bare.g, bare.b) * energy, _over))
+	renderer.set_dust_param(&"sea_ambient", (sun * AMBIENT_SHARE).lerp(Vector3(TOP_SKY.r, TOP_SKY.g, TOP_SKY.b) * glow * energy, _over))
 
 
 ## The step budget from the atmosphere quality, rays per pixel, how far the march looks, and the angle
@@ -512,19 +585,7 @@ func _push_view(renderer: AtmosphereRenderer, camera: Camera3D, altitude: float)
 	renderer.set_dust_param(&"sea_pixel_rad", deg_to_rad(camera.fov) / height_px)
 
 
-## The billows move: carried by the wind at the sea's top (a share of it) and boiling in place (the
-## noise slides slowly along the local up). Kept in double precision here, wrapped to each period.
-func _move_billows(renderer: AtmosphereRenderer, delta: float) -> void:
-	_drift += _wind_planet * delta * DRIFT_SHARE
-	_churn += delta * CHURN_M_S
-	var moved: Vector3 = _anchor - _drift + _anchor.normalized() * _churn
-	renderer.set_dust_param(&"sea_billow_offset_a", WeatherSky.wrap_to_period(moved / BILLOW_A_M, 1.0))
-	renderer.set_dust_param(&"sea_billow_offset_b", WeatherSky.wrap_to_period(moved / BILLOW_B_M, 1.0))
-	renderer.set_dust_param(&"sea_billow_offset_c", WeatherSky.wrap_to_period(moved / BILLOW_C_M, 1.0))
-	renderer.set_dust_param(&"sea_billow_offset_d", WeatherSky.wrap_to_period(moved / BILLOW_D_M, 1.0))
-
-
-## The two noises handed to [param renderer] once made (their making starts at the first ask).
+## The noise handed to [param renderer] once made (its making starts at the first ask).
 func _noises_ready(renderer: AtmosphereRenderer) -> bool:
 	if _noises.is_empty():
 		if _noise_task < 0:
@@ -542,22 +603,13 @@ func _noises_ready(renderer: AtmosphereRenderer) -> bool:
 		_noise_layers = []
 	if not _on:
 		renderer.set_dust_param(&"sea_noise", _noises[0])
-		renderer.set_dust_param(&"sea_worley", _noises[1])
 	return true
 
 
-## The layers of the two seamless noises, on any thread: a smooth one (three octaves) and a cellular one
-## (the distance to the nearest cell, 0..1), NOISE_CELLS features a period each.
+## The layers of the seamless noise, on any thread: smooth, three octaves, NOISE_CELLS features a period.
 static func noise_layers() -> Array:
 	var smooth := FastNoiseLite.new()
 	smooth.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
 	smooth.frequency = NOISE_CELLS / float(NOISE_TEXELS)
 	smooth.fractal_octaves = 3
-	var cells := FastNoiseLite.new()
-	cells.noise_type = FastNoiseLite.TYPE_CELLULAR
-	cells.cellular_return_type = FastNoiseLite.RETURN_DISTANCE
-	cells.cellular_distance_function = FastNoiseLite.DISTANCE_EUCLIDEAN
-	cells.fractal_type = FastNoiseLite.FRACTAL_NONE
-	cells.frequency = NOISE_CELLS / float(NOISE_TEXELS)
-	return [smooth.get_seamless_image_3d(NOISE_TEXELS, NOISE_TEXELS, NOISE_TEXELS, false, 0.1, true),
-			cells.get_seamless_image_3d(NOISE_TEXELS, NOISE_TEXELS, NOISE_TEXELS, false, 0.1, true)]
+	return [smooth.get_seamless_image_3d(NOISE_TEXELS, NOISE_TEXELS, NOISE_TEXELS, false, 0.1, true)]

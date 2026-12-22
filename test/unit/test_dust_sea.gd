@@ -100,3 +100,19 @@ func test_a_wall_keeps_the_colour_of_its_ground() -> void:
 	assert_lt(wall.b / wall.r, haze.z / haze.x, "more of the ground's hue than the fine haze")
 	assert_lt(wall.r, haze.x, "and darker than the haze: a thick cloud of that dust")
 	assert_gt(wall.r, ochre.r, "brighter than the ground itself")
+
+
+func test_the_far_look_leaves_the_near_views_alone() -> void:
+	# The farthest the march looks (FAR_M) at the game's widest field of view on a 1080-line screen: still near.
+	var horizon_pixel_m := DustSea.FAR_M * deg_to_rad(99.0) / 1080.0
+	assert_gt(DustSea.FAR_FROM_M, horizon_pixel_m, "the horizon seen from the ground keeps the sea as it is")
+	assert_lt(DustSea.FAR_FULL_M, 4.0e6 * deg_to_rad(75.0) / 1080.0, "from an orbit the far look is whole")
+	assert_true(DustSea.FAR_GAIN > 0.0 and DustSea.FAR_GAIN <= 1.0, "dimmer from far, never brighter")
+
+
+func test_the_shader_reads_every_far_setting() -> void:
+	var shader: String = FileAccess.get_file_as_string("res://scenes/_universe/environment/dust_sea.gdshaderinc")
+	for uniform: String in ["sea_far_from_m", "sea_far_full_m", "sea_far_gain", "sea_far_tint", "sea_far_colour",
+			"sea_far_colour_share", "sea_far_vary", "sea_far_vary_m", "sea_far_offset", "sea_far_coast_m"]:
+		assert_true(shader.contains("uniform float %s " % uniform) or shader.contains("uniform vec3 %s " % uniform),
+				"the shader declares %s, which DustSea pushes" % uniform)

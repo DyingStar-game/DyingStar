@@ -281,6 +281,7 @@ vec3 scatter(
 	vec3 sum_bounce_r = vec3(0.0);
 	vec3 sum_bounce_m = vec3(0.0);
 	bool bounce = max(sky_bounce.r, max(sky_bounce.g, sky_bounce.b)) > 0.0;
+	float bounce_mu_eye = dot(normalize(origin - planet_center), to_star);
 
 	for (int i = 0; i < steps_view; i++) {
 		float step_width = span / float(steps_view);
@@ -305,7 +306,12 @@ vec3 scatter(
 		float density_m = mie_density(h);
 		depth_view += atmo_extinction(h) * step_width;
 		if (bounce) {
-			vec3 seen = exp(-depth_view) * step_width;
+			// sky_bounce is the ground's light under the CAMERA (AtmosphereRenderer.sky_bounce: the sun's height
+			// there). Seen from orbit the ray reaches air whose ground is in the night: its share follows the sun's
+			// height over that ground, never more than the camera's. Taken whole, the night side's air glowed,
+			// bright bands along the dust sea's coasts (2026-12-05).
+			float mu_here = dot(normalize(p - planet_center), to_star);
+			vec3 seen = exp(-depth_view) * step_width * clamp(mu_here / max(bounce_mu_eye, 0.05), 0.0, 1.0);
 			sum_bounce_r += density_r * seen;
 			sum_bounce_m += density_m * seen;
 		}

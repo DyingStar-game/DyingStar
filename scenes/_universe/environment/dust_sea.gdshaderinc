@@ -35,22 +35,33 @@ uniform float sea_base_edge = 150.0;
 // extinction rises by sea_top_boost over the last sea_top_scale metres under the billowed top.
 uniform float sea_top_boost = 2.0;
 uniform float sea_top_scale = 150.0;
-// The billowed top: it rises and sinks by up to sea_billow_m on four scales (swells of the smooth noise,
-// domes, puffs and a cauliflower grain of the cellular one), each anchored on the planet by its offset
-// (in periods, wrapped on the CPU). sea_edge_m: half the thickness of the top's edge, the finest step.
-uniform float sea_billow_m = 250.0;
-uniform float sea_billow_a_m = 40000.0;
-uniform float sea_billow_b_m = 12000.0;
-uniform float sea_billow_c_m = 3500.0;
-uniform float sea_billow_d_m = 900.0;
-uniform vec3 sea_billow_offset_a = vec3(0.0);
-uniform vec3 sea_billow_offset_b = vec3(0.0);
-uniform vec3 sea_billow_offset_c = vec3(0.0);
-uniform vec3 sea_billow_offset_d = vec3(0.0);
-uniform float sea_edge_m = 30.0;
-// The sea's own noises (DustSea): smooth (three octaves) and cellular (distance to the nearest cell).
+// The surface: a heavy fluid's (DustSeaFlow), read around the eye from three maps of the flow, each four times the one
+// before (R metres over the mean top, G its streaks 0..1, B how stirred it is 0..1, A the height, m over the mean top,
+// under which the cliffs hide the sun), past them from the open sea's pattern, sea_swell_m high. The plane they are laid
+// in: its axes in the planet frame, and where the anchor stands on it; each map's centre (m) and span (m).
+uniform int sea_flow_on = 0;
+uniform sampler2D sea_flow_near : filter_linear, repeat_disable;
+uniform sampler2D sea_flow_mid : filter_linear, repeat_disable;
+uniform sampler2D sea_flow_wide : filter_linear, repeat_disable;
+uniform vec3 sea_flow_x = vec3(1.0, 0.0, 0.0);
+uniform vec3 sea_flow_z = vec3(0.0, 0.0, 1.0);
+uniform vec2 sea_flow_origin = vec2(0.0);
+uniform vec3 sea_flow_near_at = vec3(0.0, 0.0, 2048.0);
+uniform vec3 sea_flow_mid_at = vec3(0.0, 0.0, 8192.0);
+uniform vec3 sea_flow_wide_at = vec3(0.0, 0.0, 32768.0);
+// The pattern's ride on the wind (sea_pattern): direction x, z, its origin across and along; and its time (s).
+uniform vec4 sea_flow_drift = vec4(1.0, 0.0, 0.0, 0.0);
+uniform float sea_flow_time = 0.0;
+uniform float sea_swell_m = 38.0;
+uniform float sea_billow_m = 22.0;
+uniform float sea_streak_m = 26.0;
+// How fast the dust thins out over the calm surface (m), what being stirred adds to it, and the softness of the cliffs'
+// shadow (m of height: the light the grains pass on blurs its edge).
+uniform float sea_edge_m = 0.7;
+uniform float sea_stir_m = 5.0;
+uniform float sea_shadow_soft_m = 30.0;
+// The sea's own noise (DustSea): smooth, three octaves.
 uniform sampler3D sea_noise : filter_linear_mipmap, repeat_enable;
-uniform sampler3D sea_worley : filter_linear_mipmap, repeat_enable;
 // The colour: white grains (sea_white), tinted by the rock they were lifted from (the planet map,
 // DustSeaMap: the ground's dust albedo, equirectangular in the planet frame) by sea_rock_tint inside and
 // sea_edge_tint at its top (what is seen from above: the white sea, barely tinted); brighter and darker patches on sea_colour_noise_m.
@@ -74,6 +85,8 @@ uniform float sea_eye_gain = 1.0;
 // the domes' relief, read at grazing angles from a plateau's edge (an IMAGE choice).
 uniform float sea_direct_gain = 1.5;
 uniform float sea_crease_floor = 0.4;
+// How much steeper than it is the light takes the surface (1 = as it is; an IMAGE choice: its folds read at noon too).
+uniform float sea_relief = 1.0;
 // The share of the air's own tint the eye discounts on the sea (DustSea.NEUTRAL_LIGHT): the sea reads white,
 // not in the colour of the sunlight that crossed the air.
 uniform float sea_neutral = 0.0;
@@ -87,17 +100,44 @@ uniform int sea_steps = 48;
 uniform float sea_far = 300000.0;
 uniform float sea_pixel_rad = 0.0005;
 uniform int sea_rays = 1;
+// Seen from far (an orbit: one pixel spans sea_far_from_m to sea_far_full_m of sea and more), the sea drawn as the
+// eye reads it there, not as a flat white glare over half the planet (the user, 2026-12-05): its light times
+// sea_far_gain, its colour tinted sea_far_tint toward the rock it was lifted from, brighter and darker swirls of
+// sea_far_vary on sea_far_vary_m (the noise's period; the swirls are about a fourteenth of it, sea_far_offset
+// anchored on the planet), and thinned over ground less than sea_far_coast_m under its top (0 = not), the coasts
+// fading into the land. All of it 0 while a pixel spans under sea_far_from_m: the sea seen from the ground and from
+// inside it is unchanged.
+uniform float sea_far_from_m = 600.0;
+uniform float sea_far_full_m = 2500.0;
+uniform float sea_far_gain = 1.0;
+uniform float sea_far_tint = 0.12;
+// And toward sea_far_colour by sea_far_colour_share: the dust's own cream, as the ground's dust reads.
+uniform vec3 sea_far_colour = vec3(0.82, 0.75, 0.64);
+uniform float sea_far_colour_share = 0.0;
+uniform float sea_far_vary = 0.0;
+uniform float sea_far_vary_m = 1500000.0;
+uniform vec3 sea_far_offset = vec3(0.0);
+uniform float sea_far_coast_m = 0.0;
+// From far too (2026-12-05, a trial): the sea's top as billows that the sun lights and shades (sea_far_billow, 0 =
+// flat as before), domes of about sea_far_vary_m / sea_far_billow_k (an integer: the noise stays anchored), drawn
+// sea_far_billow_h_m high; the light shaped like a dusty body's (sea_far_lunar, 0 = Lambert as before: bright up to
+// the day/night line, which comes crisper); the sky's glow over it gone sooner past that line (sea_far_crisp).
+uniform float sea_far_billow = 0.0;
+uniform int sea_far_billow_k = 64;
+uniform float sea_far_billow_h_m = 10000.0;
+uniform float sea_far_lunar = 0.0;
+uniform float sea_far_crisp = 0.0;
 
-// The billow scales' weights and the shadow taps toward the sun, in billow heights.
-const float SEA_W_A = 0.45;
-const float SEA_W_B = 0.35;
-const float SEA_W_C = 0.2;
-const float SEA_W_D = 0.1;
-const vec2 SEA_SHADOW_REACH = vec2(0.67, 2.33);
+// The heights (m) of the taps toward the sun.
+const vec3 SEA_SUN_TAPS = vec3(7.0, 26.0, 85.0);
+// The highest the surface reaches over the mean top (m): a swell, what the wind piles against a cliff, its veil.
+const float SEA_HIGHEST_M = 140.0;
+const float SEA_EDGE_FAR_M = 4.0;
+const float SEA_HASTE = 8.0;
+// The open pattern past the flow's maps, no finer than this many texels of the widest (DustSeaFlowShaders, OPEN_TEXELS).
+const float SEA_OPEN_TEXELS = 3.0;
 // The two-stream factor 3/4 (1 - g) for corundum's g = 0.7 (DustLight.G).
 const float SEA_TWO_STREAM = 0.225;
-// The most fine steps a coarse one is walked again in.
-const int SEA_FINE_RUN_MAX = 8;
 // Over this height over the shell (m) the ray's crossings come from the exact sphere, not the parabola.
 const float SEA_EXACT_SPAN_M = 50000.0;
 
@@ -137,31 +177,80 @@ vec2 sea_map_uv(vec3 q) {
 }
 
 
-// One billow scale: the cellular noise's rounded puffs (1 - d²), or the smooth noise's swells
-// (|2n - 1|) when [param smooth_noise]; a feature under [param blur] fades to its mean, 0.5.
-float sea_octave(vec3 q, float period, vec3 offset, float blur, bool smooth_noise) {
-	float fade = 1.0 - smoothstep(smooth_noise ? 0.05 : 0.02, smooth_noise ? 0.2 : 0.08, blur / period);
-	if (fade <= 0.0) {
-		return 0.5;
+// Adds to [param sum] what the flow's map [param map] laid at [param at] (centre, span) says at [param p], for the share
+// [param left] of the point no nearer map has taken; its last tenth fades into the next map.
+void sea_flow_read(sampler2D map, vec3 at, vec2 p, inout vec4 sum, inout float left) {
+	vec2 u = (p - at.xy) / at.z;
+	float w = left * (1.0 - smoothstep(0.37, 0.46, max(abs(u.x), abs(u.y))));
+	if (w > 0.0) {
+		sum += textureLod(map, u + 0.5, 0.0) * w;
+		left -= w;
 	}
-	float v;
-	if (smooth_noise) {
-		v = abs(2.0 * texture(sea_noise, q / period + offset).r - 1.0);
-	} else {
-		float n = texture(sea_worley, q / period + offset).r;
-		v = 1.0 - n * n;
-	}
-	return mix(0.5, v, fade);
 }
 
 
-// The billows' height offset (m) at [param q]: [param octaves] of the four scales read.
-float sea_billow(vec3 q, int octaves, float blur) {
-	float sum = sea_octave(q, sea_billow_a_m, sea_billow_offset_a, blur, true) * SEA_W_A;
-	sum += (octaves > 1 ? sea_octave(q, sea_billow_b_m, sea_billow_offset_b, blur, false) : 0.5) * SEA_W_B;
-	sum += (octaves > 2 ? sea_octave(q, sea_billow_c_m, sea_billow_offset_c, blur, false) : 0.5) * SEA_W_C;
-	sum += (octaves > 3 ? sea_octave(q, sea_billow_d_m, sea_billow_offset_d, blur, false) : 0.5) * SEA_W_D;
-	return (sum / (SEA_W_A + SEA_W_B + SEA_W_C + SEA_W_D) - 0.5) * 2.0 * sea_billow_m;
+// The sea's surface at [param p] (m, the flow's plane): x metres over the mean top, y its streaks (0..1), z how stirred
+// it is (0..1), w the height (m over the mean top) under which the cliffs hide the sun. [param open_m]: the swell's
+// height where the maps end.
+vec4 sea_surface(vec2 p, float blur, float open_m) {
+	vec4 s = vec4(0.0);
+	float left = 1.0;
+	if (sea_flow_on == 1) {
+		sea_flow_read(sea_flow_near, sea_flow_near_at, p, s, left);
+		if (left > 0.0) {
+			sea_flow_read(sea_flow_mid, sea_flow_mid_at, p, s, left);
+		}
+		if (left > 0.0) {
+			sea_flow_read(sea_flow_wide, sea_flow_wide_at, p, s, left);
+		}
+	}
+	if (left > 0.001) {
+		// No finer than the widest map just inside: its edge does not show.
+		float texel = sea_flow_on == 1 ? SEA_OPEN_TEXELS * sea_flow_wide_at.z / float(textureSize(sea_flow_wide, 0).x) : 0.0;
+		vec4 m = sea_pattern(sea_noise, p, sea_flow_time, sea_flow_drift, max(blur, texel));
+		float h = m.x * open_m + ((m.w - 0.5) * sea_billow_m + (m.y - 0.5) * sea_streak_m) * open_m / max(sea_swell_m, 1.0);
+		s += vec4(h, m.y, 0.0, -200.0) * left;
+	}
+	return s;
+}
+
+
+vec2 sea_plane(vec3 q) {
+	return vec2(dot(q, sea_flow_x), dot(q, sea_flow_z)) + sea_flow_origin;
+}
+
+
+// The surface's slope where [param q] stands, along the sun's way: how much more (> 0) or less of the sun it takes than
+// a flat sea, for a sun [param sun_q] of height [param mu]. Read at the pixel's own scale, at least a grain's.
+float sea_tilt(vec3 q, vec3 sun_q, float mu, float blur, float open_m) {
+	vec2 p = sea_plane(q);
+	vec2 s = vec2(dot(sun_q, sea_flow_x), dot(sun_q, sea_flow_z));
+	float l = max(length(s), 1e-4);
+	float e = max(5.0, 1.5 * blur);
+	float slope = (sea_surface(p - s / l * e, blur, open_m).x - sea_surface(p + s / l * e, blur, open_m).x) / (2.0 * e);
+	slope *= sea_relief;
+	return (mu + slope * l) / sqrt(1.0 + slope * slope);
+}
+
+
+// How fast the dust thins out over the surface (m, e-fold): a skin where it is calm, a boiling veil where it is stirred,
+// never under half a pixel, up to SEA_EDGE_FAR_M: thicker, it would add dust over the sea seen from far.
+float sea_edge(float stir, float blur) {
+	return max(sea_edge_m + sea_stir_m * stir, min(0.5 * blur, SEA_EDGE_FAR_M));
+}
+
+
+// The extinction [param over] metres over the surface, in units of the sea's own: thinning out over it by e every
+// [param edge] metres, densest under it.
+float sea_profile(float over, float edge) {
+	return over > 0.0 ? (1.0 + sea_top_boost) * exp(-over / edge) : 1.0 + sea_top_boost * exp(over / sea_top_scale);
+}
+
+
+// Its integral over the height, so that a step takes exactly the dust it crosses, however long it is.
+float sea_profile_sum(float over, float edge) {
+	return over > 0.0 ? sea_top_boost * sea_top_scale + (1.0 + sea_top_boost) * edge * (1.0 - exp(-over / edge))
+			: over + sea_top_boost * sea_top_scale * exp(over / sea_top_scale);
 }
 
 
@@ -187,16 +276,6 @@ float sea_base_mean(float a, float b) {
 	float lo = min(a, b);
 	float hi = max(a, b);
 	return hi - lo > 1.0 ? sea_depth_between(lo, hi) / (hi - lo) : sea_base_share(lo);
-}
-
-
-// The sea's extinction (1/m) at [param q] with [param octaves] of billows ([param shallow] of their height),
-// a top [param edge] m soft; out: how far q stands over the billowed top (< 0 inside).
-float sea_medium(vec3 q, int octaves, float edge, float blur, float shallow, out float over_top) {
-	float alt = sea_altitude(q);
-	over_top = alt - sea_top - sea_billow(q, octaves, blur) * shallow;
-	float layer = 1.0 - smoothstep(-edge, edge, over_top);
-	return sea_beta * sea_base_share(alt) * layer * (1.0 + sea_top_boost * exp(min(over_top, 0.0) / sea_top_scale));
 }
 
 
@@ -261,30 +340,118 @@ vec2 sea_sphere_span(vec3 o, vec3 d, float r_s) {
 }
 
 
-// The direct beam left at [param q]: [param taps] taps over the billowed top toward the sun (a dome
-// shades its lee), faded by [param shade] far away, and the column over the point ([param column],
-// optical depth) under a sun [param sun_up] high, the larger.
-float sea_direct(vec3 q, vec3 sun_q, float column, float sun_up, int taps, int octaves, float shade, float shallow) {
-	float shadow = 0.0;
+// The optical depth from [param q] to the sun through the sea around it: three taps, at SEA_SUN_TAPS metres of height
+// along the sun's ray. What a bank throws on the hollow behind it.
+float sea_sun_depth(vec3 q, vec3 sun_q, float mu, float blur, float open_m) {
+	float depth = 0.0;
 	float walked = 0.0;
-	for (int i = 0; i < taps; i++) {
-		float reach = SEA_SHADOW_REACH[i] * sea_billow_m;
-		float over;
-		float s = sea_medium(q + sun_q * reach, octaves, sea_edge_m, sea_edge_m, shallow, over);
-		shadow += s * (reach - walked);
+	for (int i = 0; i < 3; i++) {
+		float reach = SEA_SUN_TAPS[i] / max(mu, 0.12);
+		vec3 p = q + sun_q * reach;
+		vec4 s = sea_surface(sea_plane(p), max(blur, reach * 0.12), open_m);
+		depth += sea_profile(sea_altitude(p) - sea_top - s.x, sea_edge(s.z, blur) + reach * 0.02) * (reach - walked);
 		walked = reach;
 	}
-	return exp(-max(shadow * shade, column / sun_up));
+	return depth * sea_beta;
+}
+
+
+// How far the sea is seen at a pixel spanning [param pixel_m] metres (the pixel alone, not the step: a long
+// grazing step from a plateau's edge is still seen near): 0 near (unchanged), 1 from an orbit.
+float sea_far_share(float pixel_m) {
+	return smoothstep(sea_far_from_m, sea_far_full_m, pixel_m);
+}
+
+
+// A value noise with quintic interpolation (0..1): its slopes are smooth, where the noise texture's trilinear
+// filter gives flat facets, and the billows lit by them came out as square steps.
+float sea_bhash(vec3 p) {
+	p = fract(p * 0.3183099 + vec3(0.71, 0.113, 0.419));
+	p *= 17.0;
+	return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+
+
+// Periodic every [param per] cells: the billows are read on the planet's coordinate wrapped like sea_far_offset.
+float sea_bnoise(vec3 x, float per) {
+	vec3 i = floor(x);
+	vec3 f = fract(x);
+	f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+	vec3 a = mod(i, per);
+	vec3 b = mod(i + 1.0, per);
+	return mix(mix(mix(sea_bhash(a), sea_bhash(vec3(b.x, a.y, a.z)), f.x),
+			mix(sea_bhash(vec3(a.x, b.y, a.z)), sea_bhash(vec3(b.x, b.y, a.z)), f.x), f.y),
+			mix(mix(sea_bhash(vec3(a.x, a.y, b.z)), sea_bhash(vec3(b.x, a.y, b.z)), f.x),
+			mix(sea_bhash(vec3(a.x, b.y, b.z)), sea_bhash(b), f.x), f.y), f.z);
+}
+
+
+// The billows' height (0..1) at [param p] (in billow cells): broad rounded swells, smaller domes crowding on
+// their tops.
+float sea_billow_h(vec3 p) {
+	float per = float(sea_far_billow_k);
+	float big = sea_bnoise(p, per);
+	float mid = sea_bnoise(p * 3.0 + vec3(3.0, 1.0, 7.0), per * 3.0);
+	float small = sea_bnoise(p * 7.0 + vec3(5.0, 9.0, 2.0), per * 7.0);
+	big = big * big * (3.0 - 2.0 * big);
+	return 0.6 * big + 0.28 * mid * (0.3 + 0.7 * big) + 0.12 * small * big;
+}
+
+
+// From far: how much brighter (> 1) or darker the sun makes the sea at [param q] than on a flat top, for its billows
+// and its dusty body's light. [param n] the up there, [param sun_q] the sun, [param d] the view ray, [param mu] the
+// sun's height, [param far] sea_far_share.
+float sea_far_light(vec3 q, vec3 n, vec3 sun_q, vec3 d, float mu, float far) {
+	float r = 1.0;
+	float mu_flat = max(mu, 0.0);
+	if (sea_far_billow > 0.0) {
+		vec3 t1 = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+		vec3 t2 = cross(n, t1);
+		float k = float(sea_far_billow_k);
+		vec3 p = (q / sea_far_vary_m + sea_far_offset) * k;
+		float e = 0.05;
+		float h0 = sea_billow_h(p);
+		float step_m = e * sea_far_vary_m / k;
+		vec3 g = (t1 * (sea_billow_h(p + t1 * e) - h0) + t2 * (sea_billow_h(p + t2 * e) - h0))
+				* (sea_far_billow_h_m / step_m);
+		vec3 nb = normalize(n - g);
+		// A billow's top still in the sun a little past the line, its flank turned away dark.
+		float bumped = max(dot(nb, sun_q), 0.0) * smoothstep(-0.06, 0.0, mu);
+		float shade = min(bumped / max(mu_flat, 0.06), 3.0);
+		// The hollows between the domes darker: less sky, more shadow.
+		shade *= 0.72 + 0.56 * h0;
+		r = mix(1.0, shade, clamp(sea_far_billow, 0.0, 1.0) * far);
+	}
+	if (sea_far_lunar > 0.0 && mu_flat > 0.0) {
+		// Lommel-Seeliger over Lambert: 2 / (mu + mu_view), 1 for a sun and an eye overhead.
+		float mu_v = max(dot(n, -d), 0.05);
+		r *= mix(1.0, min(2.0 / (mu_flat + mu_v), 1.5), sea_far_lunar * far);
+	}
+	return r;
 }
 
 
 // The dust's colour at [param q], [param over] metres over the top: white grains tinted by the rock
 // they came from, more at the top's edge (the thin dust over the plateaus' feet), varied in patches
 // where the eye can see them ([param blur]).
-vec3 sea_albedo(vec3 q, float over, float blur) {
+vec3 sea_albedo(vec3 q, float over, float blur, float far) {
 	vec3 rock = sea_map_on == 1 ? texture(sea_map, sea_map_uv(q)).rgb : sea_white;
 	float tint = mix(sea_rock_tint, sea_edge_tint, smoothstep(-400.0, 0.0, over));
-	vec3 base = mix(sea_white, rock, tint);
+	float swirl = 1.0;
+	if (far > 0.0) {
+		// From far: tinted toward its rock, and in swirls (a noise read through another, coarser one).
+		tint = mix(tint, sea_far_tint, far);
+		if (sea_far_vary > 0.0) {
+			vec3 nf = q / sea_far_vary_m + sea_far_offset;
+			vec3 warp = vec3(texture(sea_noise, nf * 0.37 + vec3(0.31, 0.72, 0.13)).r,
+					texture(sea_noise, nf * 0.37 + vec3(0.83, 0.17, 0.59)).r,
+					texture(sea_noise, nf * 0.37 + vec3(0.47, 0.91, 0.27)).r) - 0.5;
+			float v = texture(sea_noise, nf + warp * 0.6).r - 0.5;
+			swirl = 1.0 + 2.0 * v * sea_far_vary * far;
+			tint = clamp(tint - v * sea_far_vary * far, 0.0, 1.0);
+		}
+	}
+	vec3 base = mix(mix(sea_white, rock, tint), sea_far_colour, sea_far_colour_share * far) * swirl;
 	float w = 1.0 - smoothstep(250.0, 700.0, blur);
 	if (w <= 0.0) {
 		return base;
@@ -297,21 +464,23 @@ vec3 sea_albedo(vec3 q, float over, float blur) {
 }
 
 
-// The sea between the camera and [param limit] metres along [param dir] (world): the light it scatters
-// toward the eye (returned), its transmittance in [param trans]. Only the stretch of the ray inside the
-// shell (the floor to the highest billowed top, the planet curving away included) is marched, coarse
-// steps finding the medium and fine ones drawing it; detail follows the step and the pixel. Lit by the
-// direct beam left (the column over the sample, the domes' shade) and by the multiply scattered light:
-// the two-stream radiance, E mu0 (1 + 3/4 (1-g) tau_below) / (1 + 3/4 (1-g) tau_total), white at the
-// top, a quarter of it at the bottom of a basin (the Eddington profile of a conservative layer).
-vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans) {
+// The sea between the camera and [param limit] metres along [param dir] (world): the light it scatters toward the eye
+// (returned), its transmittance in [param trans], and how far that light comes from in [param reach] (m: the air in
+// front of the sea is laid by the caller). Only the stretch of the ray inside the shell (the floor to the highest
+// surface, the planet curving away included) is marched: over the surface each step goes as far as the surface allows
+// (a height field), inside it as far as the dust lets see. Lit by the direct beam left (the banks around, the cliffs'
+// shadow) and by the multiply scattered light: the two-stream radiance, E mu0 (1 + 3/4 (1-g) tau_below) /
+// (1 + 3/4 (1-g) tau_total), white at the top, a quarter of it at the bottom of a basin (the Eddington profile of a
+// conservative layer).
+vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans, out float reach) {
 	trans = 1.0;
+	reach = 0.0;
 	vec3 light = vec3(0.0);
 	vec3 d = sea_frame * dir;
 	float rise = dot(d, sea_up);
 	float k = max((1.0 - rise * rise) / (2.0 * sea_radius), 1e-12);
 	float c0 = sea_altitude(sea_cam);
-	float top = sea_top + sea_billow_m + sea_edge_m;
+	float top = sea_top + SEA_HIGHEST_M;
 	vec2 under_top;
 	vec2 under_floor;
 	if (c0 > SEA_EXACT_SPAN_M) {
@@ -338,144 +507,157 @@ vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans) {
 	if (t_b <= t_a) {
 		return light;
 	}
-	// Grazing rays (the horizon from a plateau's edge) cross kilometres of tops and take more steps: run out
-	// before the end of their stretch, they left bands of see-through sea along the horizon.
+	// Grazing rays (the horizon from a plateau's edge) skim kilometres of banks and take more steps.
 	int budget = max(sea_steps, 8) + int(float(sea_steps) * 1.5 * pow(1.0 - abs(rise), 16.0));
-	// Where the ray meets the drawn ground (a terrain pixel): the billows shrink where that ground stands near
-	// or over the top, so a plateau is not painted with flat white patches of sea (October's "shallow").
-	float shallow = 1.0;
+	// Past the flow's maps the depth under the sea is known only where the ray meets the ground: the swell sinks there
+	// where that ground stands near the top. From far, the sea thins over ground less than sea_far_coast_m under its top.
+	float open_m = sea_swell_m;
+	float coast = 1.0;
 	if (limit < 1e11) {
-		shallow = smoothstep(0.0, 3.0 * sea_billow_m, sea_top - sea_altitude(sea_cam + d * limit));
+		float depth_under = sea_top - sea_altitude(sea_cam + d * limit);
+		open_m *= smoothstep(-20.0, 90.0, depth_under);
+		if (sea_far_coast_m > 0.0) {
+			coast = smoothstep(0.0, sea_far_coast_m, depth_under);
+		}
 	}
 	float phase = dust_phase(dot(dir, to_star));
 	vec3 mie = sea_mie_tint(dot(dir, to_star));
 	vec3 sun_q = sea_frame * to_star;
-	float tau_one_m = 1.0 / max(sea_beta, 1e-6);  // one optical depth inside (m)
-	float tau_top_m = 1.0 / max(sea_beta * (1.0 + sea_top_boost), 1e-6);  // and at the top
+	float tau_top_m = 1.0 / max(sea_beta * (1.0 + sea_top_boost), 1e-6);  // one optical depth at the top (m)
 	vec3 albedo = vec3(-1.0);
-	// The steps' boundaries are moved per pixel (the first step is 0.5 to 1.5 long) and the sample inside a step
-	// by a second, independent number: the same boundaries for every pixel at one height drew horizontal strata
-	// along the horizon (2026-11-25).
-	float first = 0.5 + jitter;
-	bool shifted = false;
-	float inside = fract(jitter * 1.6180339 + 0.3819660);
+	float inside = 0.3 + 0.4 * jitter;
 	float tau_sum = 0.0;
+	float met = 0.0;
 	vec3 lit_last = vec3(-1.0);
+	float far_l = -1.0;
+	float tilt = -2.0;
+	float tilt_at = 0.0;
 	float t = t_a;
-	int fine_left = 0;
-	float fine = sea_edge_m;
-	float coarse = 4.0 * fine;
-	bool was_thin = false;
+	// The surface where the step starts: read at the end of the step before.
+	vec3 q = sea_cam + d * t;
+	float alt = sea_altitude(q);
+	vec4 s = sea_surface(sea_plane(q), max(t * sea_pixel_rad, 0.5), open_m);
 	for (int i = 0; i < budget; i++) {
 		if (t >= t_b) {
 			break;
 		}
-		// Under the base the dust is thin and even: steps of a quarter of ITS optical depth, up to the base. At
-		// the sea's 30-60 m a ray up from a basin spent its budget under the base and stopped short of the top,
-		// by more steps the more slanted: rings around the zenith (2026-11-26). No step, the jittered first one
-		// included, goes past the base; out of the thin dust the steps are worked out again for the sea.
-		bool thin = false;
-		float to_base = 1e9;
-		if (sea_below_share < 1.0) {
-			float alt_t = sea_altitude(sea_cam + d * t);
-			thin = alt_t < sea_base - sea_base_edge;
-			to_base = rise > 0.05 ? max((sea_base - sea_base_edge - alt_t) / rise, sea_edge_m) : 1e9;
-			if (was_thin && !thin) {
-				fine_left = 0;
-			}
-			was_thin = thin;
-		}
-		if (fine_left == 0) {
-			// Crisp near the eye (2 % of the distance), never under a pixel, at most half an optical depth.
-			fine = max(clamp(t * 0.02, sea_edge_m, max(sea_edge_m, tau_one_m * 0.25)), min(t * sea_pixel_rad, tau_one_m * 0.5));
-			if (thin) {
-				fine = max(fine, min(0.25 * tau_one_m / sea_below_share, to_base));
-			}
-			coarse = max(4.0 * fine, (t_b - t) / float(budget - i) * 1.5);
-			if (thin) {
-				// Never a coarse step across the base either: the fine run it starts would go on into the sea.
-				coarse = max(min(coarse, to_base), fine);
-			}
-			fine = coarse / float(min(int(ceil(coarse / fine)), SEA_FINE_RUN_MAX));
-		}
-		float dt = min((fine_left > 0 ? fine : coarse) * (shifted ? 1.0 : first), t_b - t);
-		if (thin) {
-			dt = min(dt, to_base);
-		}
-		float ts = t + dt * inside;
-		vec3 q = sea_cam + d * ts;
-		float blur = max(dt, ts * sea_pixel_rad);
-		int octaves = blur < 72.0 ? 4 : (blur < 280.0 ? 3 : (blur < 960.0 ? 2 : 1));
-		float over;
-		float sigma = sea_medium(q, octaves, max(sea_edge_m, blur), blur, shallow, over);
-		// The base over the whole step, not at its sample (sea_base_mean).
-		if (sea_below_share < 1.0 && sigma > 0.0) {
-			float alt_q = sea_altitude(q);
-			if (alt_q - dt < sea_base + sea_base_edge) {
-				float mean = sea_base_mean(sea_altitude(sea_cam + d * t), sea_altitude(sea_cam + d * (t + dt)));
-				sigma *= mean / max(sea_base_share(alt_q), 1e-3);
-			}
-		}
-		if (sigma <= 1e-9) {
-			if (fine_left > 0) {
-				fine_left--;
+		float blur = max(t * sea_pixel_rad, 0.5);
+		float over = alt - sea_top - s.x;
+		float edge = sea_edge(s.z, blur);
+		float dt;
+		// A ray that skims a bank spends its steps there: they lengthen as they run out, or the land showed under the
+		// sea behind the bank, in thin slits.
+		float haste = float(i) / float(budget);
+		haste = 1.0 + SEA_HASTE * haste * haste;
+		if (over > 5.0 * edge) {
+			// Over the surface: as far as it allows, its slopes counted (a bank rising toward the ray); a step that
+			// went through it comes back to where it met it.
+			dt = min(max((over - 5.0 * edge) / (max(-rise, 0.0) + 0.5), max(0.004 * t, 1.5) * haste), t_b - t);
+			q = sea_cam + d * (t + dt);
+			alt = sea_altitude(q);
+			s = sea_surface(sea_plane(q), max(t * sea_pixel_rad, 0.5), open_m);
+			float after = alt - sea_top - s.x;
+			if (after < 0.0) {
+				dt = max(dt * over / (over - after) - min(0.02 * dt, 4.0 * edge / max(-rise, 0.05)), 0.0);
+				q = sea_cam + d * (t + dt);
+				alt = sea_altitude(q);
+				s = sea_surface(sea_plane(q), max(t * sea_pixel_rad, 0.5), open_m);
 			}
 			t += dt;
-			shifted = true;
-			continue;
+			if (after >= 0.0) {
+				continue;
+			}
+			over = alt - sea_top - s.x;
+			edge = sea_edge(s.z, blur);
 		}
-		if (fine_left == 0 && dt > fine * 1.01) {
-			fine_left = int(ceil(dt / fine));  // found by a coarse step: over it again, finely
-			continue;
+		// Inside: about half an optical depth a step, never past the surface it climbs to nor the base it nears.
+		dt = clamp(0.5 / max(sea_beta * sea_base_share(alt) * sea_profile(over, edge), 1e-6), max(2.0, blur), 700.0);
+		if (rise > 0.02) {
+			dt = min(dt, max(0.5 * -over / rise, edge));
+			if (alt < sea_base) {
+				dt = min(dt, max((sea_base - alt) / rise, sea_base_edge));
+			}
+		} else if (rise < -0.02 && over > -2.0 * sea_top_scale) {
+			dt = min(dt, max((0.4 * sea_top_scale + max(over, 0.0)) / -rise, 2.0));
 		}
-		fine_left = max(fine_left, 1);
-		// A thick step looking down on the top is seen about one optical depth in, whatever the jitter
-		// put the sample at: lit where the jitter fell, the sea from afar was a checkerboard (2026-10-09).
+		// A crest is not stepped over: a skimming ray sees each bank.
+		dt = min(min(dt, over > -2.0 * sea_top_scale ? (4.0 + 0.012 * t) * haste : 40.0 + 0.05 * t), t_b - t);
+		float ts = t + dt * inside;
+		q = sea_cam + d * (t + dt);
+		float alt_b = sea_altitude(q);
+		vec4 s_b = sea_surface(sea_plane(q), blur, open_m);
+		float over_b = alt_b - sea_top - s_b.x;
+		float far = sea_far_share(ts * sea_pixel_rad);
+		// The dust crossed: the profile's mean between the two ends.
+		float mean = abs(over_b - over) > 0.05 ? (sea_profile_sum(over_b, edge) - sea_profile_sum(over, edge)) / (over_b - over)
+				: sea_profile(over, edge);
+		float sigma = sea_beta * sea_base_mean(alt, alt_b) * mean * mix(1.0, coast, far);
+		over = mix(over, over_b, inside);
+		alt = mix(alt, alt_b, inside);
+		s = mix(s, s_b, inside);
+		q = sea_cam + d * ts;
+		// A thick step looked down on is seen about one optical depth in, whatever the jitter put its sample at.
 		vec3 n = normalize(q + sea_up * sea_radius);
 		float rise_q = dot(d, n);
-		if (sigma * dt > 1.0 && rise_q < -0.02 && c0 - sea_altitude(q) > -over) {
-			vec3 q_lit = q + d * clamp((over + tau_top_m * -rise_q) / (-rise_q), -dt, dt);
-			sea_medium(q_lit, octaves, max(sea_edge_m, blur), blur, shallow, over);
-			q = q_lit;
-		}
-		if (albedo.x < 0.0) {
-			albedo = sea_albedo(q, over, blur);
-		}
-		// An opaque step looked down on from over the top is seen about one optical depth in, whatever the
-		// jitter put its sample at: its light is read there (at a grazing angle a few metres under the top).
-		// Read where the jitter fell, the far sea was speckled bright and dark (2026-11-25). Only from over
-		// the top: for an eye inside the sea, every sample was lit as the top, a bright band at eye level.
 		float over_l = over;
-		if (sigma * dt > 1.0 && rise_q < 0.0 && c0 > sea_altitude(q) - over) {
+		if (sigma * dt > 1.0 && rise_q < 0.0 && c0 > alt - over) {
 			over_l = max(over, -tau_top_m * max(-rise_q, 0.05));
 		}
-		float alt = sea_altitude(q) + (over_l - over);
+		if (albedo.x < 0.0) {
+			albedo = sea_albedo(q, over, blur, far);
+		}
+		float depth_l = max(-over_l, 0.0);
 		// Over the sample to the top (the base's thinner dust taken off under it), and from the ground up to it.
-		float column = sea_beta * (max(-over_l, 0.0) - (1.0 - sea_below_share) * max(sea_base - alt, 0.0))
-				+ sea_beta * sea_top_boost * sea_top_scale * (1.0 - exp(min(over_l, 0.0) / sea_top_scale));
+		float column = sea_beta * (sea_profile_sum(1e6, edge) - sea_profile_sum(over_l, edge)
+				- (1.0 - sea_below_share) * max(sea_base - alt, 0.0));
 		float below = sea_beta * sea_depth_between(sea_ground, alt);
-		float shade = 1.0 - smoothstep(400.0, 900.0, blur);
-		int taps = blur < 100.0 ? 2 : (shade > 0.0 ? 1 : 0);
 		float mu;
 		vec3 air = sea_air(q, sun_q, mu);
 		air = mix(air, vec3(dot(air, vec3(0.2126, 0.7152, 0.0722))), sea_neutral);
-		float beam_t = sea_direct(q, sun_q, column, max(mu, 0.05), taps, blur < 60.0 ? 2 : 1, shade, shallow);
-		float multi = max(mu, 0.0) * (1.0 + SEA_TWO_STREAM * below) / (1.0 + SEA_TWO_STREAM * (below + column));
-		// The hollows between the domes see less of the sky: near the top only. Deeper the light is the
-		// overcast's whatever the domes (the probe, 2026-11-25: every sample under the top took the hollows'
-		// 0.4, the fog of a basin two and a half times too dark).
-		float crease = mix(sea_crease_floor, 1.0, smoothstep(-0.7 * sea_billow_m, 0.0, over));
-		crease = mix(crease, 1.0, 1.0 - smoothstep(-2.8 * sea_billow_m, -1.4 * sea_billow_m, over));
-		vec3 lit = sea_eye_gain * albedo * (sea_sun * air * (sea_direct_gain * phase * beam_t * mie + sea_ms_gain * multi * crease)
-				+ sea_ambient * crease * smoothstep(-0.25, 0.05, mu));
+		// The banks' own shadows, near enough to be seen.
+		float shade = 1.0 - smoothstep(60.0, 220.0, blur);
+		float to_sun = column / max(mu, 0.05);
+		if (shade > 0.0 && mu > -0.02 && depth_l < 260.0) {
+			to_sun = mix(to_sun, sea_sun_depth(q, sun_q, mu, blur, open_m), shade * (1.0 - smoothstep(160.0, 260.0, depth_l)));
+		}
+		// In the dust the cliffs' shadow is its surface's, whatever the depth.
+		float cliffs = smoothstep(-sea_shadow_soft_m, sea_shadow_soft_m, max(alt - sea_top, s.x) - s.w);
+		cliffs = mix(cliffs, 1.0, smoothstep(100.0, 300.0, depth_l));
+		float beam = exp(-to_sun) * cliffs;
+		// The light the grains pass on to each other: it wraps around the banks, and thins in their shadow.
+		float soft = mix(sea_crease_floor, 1.0, exp(-0.3 * max(to_sun - column / max(mu, 0.05), 0.0))) * mix(0.3, 1.0, cliffs);
+		soft = mix(soft, 1.0, smoothstep(200.0, 500.0, depth_l));
+		// Inside, the banks overhead keep some of the sky out, down to where the light is even (a basin's fog is dim).
+		soft *= mix(1.0, sea_crease_floor, smoothstep(0.0, 175.0, depth_l) * (1.0 - smoothstep(350.0, 700.0, depth_l)));
+		// A thick cloud's face takes the sun by its slope: bright toward it, dim turned away. Read again as the ray
+		// goes on, for the bank behind the crest it crossed.
+		if (tilt < -1.0 || ts > tilt_at + 6.0 + 0.01 * ts) {
+			tilt = mu > -0.05 && shade > 0.0 ? mix(mu, sea_tilt(q, sun_q, mu, blur, open_m), shade) : mu;
+			tilt_at = ts;
+		}
+		float sunward = mix(max(mu, 0.0), max(tilt, 0.0), 1.0 - smoothstep(60.0, 300.0, depth_l));
+		float multi = sunward * (1.0 + SEA_TWO_STREAM * below) / (1.0 + SEA_TWO_STREAM * (below + column));
+		if (far_l < 0.0) {
+			far_l = far > 0.0 && (sea_far_billow > 0.0 || sea_far_lunar > 0.0) ? sea_far_light(q, n, sun_q, d, mu, far) : 1.0;
+		}
+		float dusk = mix(-0.25, -0.03, clamp(sea_far_crisp, 0.0, 1.0) * far);
+		float thick = 1.0 + 0.35 * (s.y - 0.5);
+		vec3 lit = sea_eye_gain * albedo * thick * (sea_sun * air * (sea_direct_gain * phase * beam * mie + sea_ms_gain * multi * soft) * far_l
+				+ sea_ambient * mix(0.55, 1.0, exp(-0.02 * depth_l)) * smoothstep(dusk, 0.05, mu)) * mix(1.0, sea_far_gain, far);
+		// The next step starts where this one ends.
+		s = s_b;
+		alt = alt_b;
 		float step_t = exp(-sigma * dt);
-		light += trans * (1.0 - step_t) * lit;
+		float seen = trans * (1.0 - step_t);
+		light += seen * lit;
+		met += seen * ts;
 		trans *= step_t;
 		tau_sum += sigma * dt;
 		lit_last = lit;
 		t += dt;
-		shifted = true;
-		if (trans < 0.03) {
+		if (trans < 0.02) {
+			light /= max(1.0 - trans, 0.5);
+			met /= max(1.0 - trans, 0.5);
 			trans = 0.0;
 			break;
 		}
@@ -484,15 +666,18 @@ vec3 sea_march_ray(vec3 dir, float limit, float jitter, out float trans) {
 	if (trans > 0.0 && t < t_b && lit_last.x >= 0.0) {
 		float rest = exp(-tau_sum / max(t - t_a, 1.0) * (t_b - t));
 		light += trans * (1.0 - rest) * lit_last;
+		met += trans * (1.0 - rest) * t;
 		trans *= rest;
 	}
+	reach = met / max(1.0 - trans, 1e-4);
 	return light;
 }
 
 
 // The sea for one pixel: sea_rays rays, each with its own jitter (stratified), averaged.
-vec3 sea_march(vec3 dir, float limit, vec2 pixel, out float trans) {
+vec3 sea_march(vec3 dir, float limit, vec2 pixel, out float trans, out float reach) {
 	trans = 1.0;
+	reach = 0.0;
 	if (sea_on == 0 || sea_beta <= 0.0) {
 		return vec3(0.0);
 	}
@@ -502,8 +687,10 @@ vec3 sea_march(vec3 dir, float limit, vec2 pixel, out float trans) {
 	float sum_t = 0.0;
 	for (int i = 0; i < rays; i++) {
 		float tr;
-		light += sea_march_ray(dir, limit, fract(jitter + float(i) / float(rays)), tr);
+		float at;
+		light += sea_march_ray(dir, limit, fract(jitter + float(i) / float(rays)), tr, at);
 		sum_t += tr;
+		reach += at / float(rays);
 	}
 	trans = sum_t / float(rays);
 	return light / float(rays);
