@@ -6,6 +6,7 @@ extends RefCounted
 
 ## Below this mask a point of a massif is the foot of its walls.
 const FOOT_MASK := 0.45
+const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
 
 
 ## The planet's data when a massif reaches chunk ([param nside], [param ipix]), null when none does.
@@ -27,7 +28,13 @@ const CREST_COS := 0.82
 
 
 static func zone(state: Variant, up: Vector3, _altitude_m: float) -> String:
-	var m := MountainRelief.dm_massif_mask(state, up)
+	var at := MountainRelief.dm_massif_at(state, up)
+	var m: float = at[0]
+	# Where it stands on a corundum plateau: the plateau's own ground up its foot, then its crystals (MassifCrystals), which
+	# wear none of the usual rock's pieces.
+	var crystals: RefCounted = MassifCrystals.of(state, at[1]) if m > 0.0 and state is PlanetData else null
+	if crystals != null and crystals.any_at(up):
+		return "massif/crystals" if crystals.native.Holds(up) else ""
 	var z := massif_zone(m)
 	if z != "massif":
 		return z

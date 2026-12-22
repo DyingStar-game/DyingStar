@@ -111,10 +111,12 @@ func test_palette_is_one_hot_on_the_four_most_frequent_variants() -> void:
 		var s := 0
 		for c in 4:
 			s += w[v * 4 + c]
-		assert_eq(s, 255, "one-hot at vertex %d" % v)
+		assert_eq(s, 255 if vid[v] != 11 else 0, "one-hot at vertex %d, nothing for a fifth variant" % v)
 	assert_eq(w[0], 255, "variant 3 → slot 0")
 	assert_eq(w[3 * 4 + 1], 255, "variant 7 → slot 1")
-	assert_eq(w[7 * 4 + 0], 255, "a fifth variant counts as the most frequent")
+	out = PlanetChunk.nova_palette(vid, {0: {3: 0.5, 11: 0.5}})
+	assert_eq((out[0] as PackedByteArray).slice(0, 4), PackedByteArray([128, 0, 0, 0]),
+			"on a frontier with it, only the share of the variants the chunk carries")
 
 
 func test_an_indexed_outline_answers_as_the_whole_outline() -> void:
@@ -459,3 +461,11 @@ func test_a_layer_kept_to_a_landform_lies_in_its_zones() -> void:
 	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.0, 4.0, 0.0))), "canyon/wall_foot", "a cone")
 	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(1.0, 0.0, 1.0, 0.0))), "", "not a cliff")
 	assert_eq(pack.canyon_zone(pack.debris_weight(Vector4(0.0, 0.0, 5.0, 0.0))), "", "nor the plateau")
+
+
+func test_rocks_laid_in_plain_view_come_up_slowly() -> void:
+	assert_eq(NovaScatter.grown_at(0.0), 0.0, "nothing yet")
+	assert_between(NovaScatter.grown_at(NovaScatter.GROW_MS * 0.5), 0.3, 0.7)
+	assert_eq(NovaScatter.grown_at(NovaScatter.GROW_MS * 3.0), 1.0, "whole, and it stays")
+	for path: String in ["res://scenes/planet/nova/nova_rock.gdshader", "res://scenes/planet/nova/corundum_crystal.gdshader"]:
+		assert_true((load(path) as Shader).code.contains("VERTEX *= grown"), path)

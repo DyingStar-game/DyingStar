@@ -20,6 +20,7 @@ extends GutTest
 ##     -gtest=res://test/unit/test_tile_residency.gd -gexit
 
 const CACHE := "user://test_tres/"
+const FakeTileCache := preload("res://test/unit/fake_tile_cache.gd")
 
 
 func _data() -> PlanetData:
@@ -199,6 +200,30 @@ func test_a_pruned_tile_needs_its_finest_published_ancestor_not_any_local_one() 
 			TileResidency.PUBLISHED_PRESENT)
 	assert_true(TileResidency.tile_available(pd, 0, 64), "n32 là : la tuile élaguée se lit dessus")
 	assert_false(pd._climb_is_guess(64, 0), "remontée légitime, persistable")
+
+
+func test_a_build_on_a_worker_finds_its_tiles_on_disk_without_reading_them() -> void:
+	var tiles := {}
+	for ip in 12 * 8 * 8:
+		tiles[Vector2i(ip, 8)] = FakeTileCache.flat_u16(8, 0.5)
+	var pd := _data()
+	pd.export_nside = 8
+	pd.chunk_heightmaps_dir = CACHE  # read tile by tile
+	pd.remote_source = FakeTileCache.make(CACHE, "worker", 8, 8, 8, tiles)
+	assert_true(TileResidency.request_chunk_tiles(pd, 8, 100, false, true), "its tiles are in the disk cache")
+	assert_eq(pd._chunk_floats.size(), 0, "and none was read on the caller's thread")
+	assert_true(TileResidency.request_chunk_tiles(pd, 8, 100))
+	assert_gt(pd._chunk_floats.size(), 0, "a caller that builds at once gets them loaded")
+	tiles.erase(Vector2i(100, 8))
+	pd = _data()
+	pd.export_nside = 8
+	pd.chunk_heightmaps_dir = CACHE
+	pd.remote_source = FakeTileCache.make(CACHE, "worker", 8, 8, 8, tiles)
+	var all := PackedByteArray()
+	all.resize(96)
+	all.fill(0xFF)
+	pd.remote_source._present["n8/f0"] = all
+	assert_false(TileResidency.request_chunk_tiles(pd, 8, 100, false, true), "one that is gone is waited for")
 
 
 func test_a_level_the_service_does_not_publish_costs_nothing() -> void:

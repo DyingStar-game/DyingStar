@@ -531,6 +531,8 @@ var nova_kept: NovaBody = null
 ## The body's Nova settings as far as the GROUND'S SHAPE goes (the relief of its zone types): [member nova]
 ## on a client, a body of its own on a server, which paints nothing but must collide with the same ground.
 var nova_relief: NovaBody = null
+## The massifs standing on a corundum plateau, by their key (MassifCrystals.of).
+var massif_crystals: Dictionary = {}
 ## The streamed modifier pack, set by [method attach_remote_modifiers]: the ONLY source of this
 ## planet's modifiers ([method _ensure_modifier_pack]) — a terrainmodifier.pack on disk is never
 ## read. Null when no tile service serves it, and in every unit test that does not attach one, so
@@ -1453,6 +1455,15 @@ func load_chunk_floats(ipix: int, nside: int = -1) -> PackedFloat32Array:
 	_prof_tile_usec_by_thread[tid] = int(_prof_tile_usec_by_thread.get(tid, 0)) + spent
 	prof_tile_mutex.unlock()
 	return out
+
+
+## Is this tile here, in memory or in the disk cache? Unlike [method load_chunk_floats] it reads no file: opening,
+## checking and unpacking one takes milliseconds, which the build's worker can pay and the main thread cannot.
+func tile_on_hand(ipix: int, nside: int) -> bool:
+	_cache_mutex.lock()
+	var held := _chunk_floats.has(_tile_id(ipix, nside))
+	_cache_mutex.unlock()
+	return held or (chunk_heightmaps_dir != "" and remote_source != null and remote_source.on_disk(nside, ipix))
 
 
 func _load_chunk_floats_impl(ipix: int, nside: int = -1) -> PackedFloat32Array:
@@ -7378,6 +7389,13 @@ func ground_vertex_tint_at(dir: Vector3, height_m: float = NAN) -> Color:
 	var cor_bd: BiomeDefinition = get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE) \
 			if corundum_default_biome else null
 	return PlanetChunk.road_ground_tint(self, dir, zone, cor_bd, height_m)
+
+
+## The colour of a corundum plateau's rock at [param dir] at the depth of its canals (richer than on the plateau): what
+## fell from their walls wears it.
+func canal_rock_tint_at(dir: Vector3) -> Color:
+	return PlanetChunk.road_ground_tint(self, dir, first_zone_at(dir), get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE),
+			NAN, crack_depth_m)
 
 
 ## The BiomeDefinition covering a body-fixed direction, or null when we cannot tell.

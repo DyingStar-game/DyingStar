@@ -367,8 +367,9 @@ static func dust_weight(core: float, slope: float) -> float:
 ## vertex — a road slab, a query: the rock's tint at the surface (no carve,
 ## level) inside whatever massif is there. [param height_m] is the surface
 ## height when the caller knows it (the strata need it); NAN samples it.
+## [param carve_m]: how deep the ground is cut there.
 static func ground_tint(data: PlanetData, dir: Vector3, slug: String, fallback: Color,
-		height_m: float = NAN) -> Color:
+		height_m: float = NAN, carve_m: float = 0.0) -> Color:
 	var h := height_m if not is_nan(height_m) else data.sample_height_for_direction(dir, -1, -1,
 			Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE)
-	return tint(slug, dir, data.radius, h, data.mountain_core(dir), 0.0, 0.0, fallback)
+	return tint(slug, dir, data.radius, h, data.mountain_core(dir), carve_m, 0.0, fallback)

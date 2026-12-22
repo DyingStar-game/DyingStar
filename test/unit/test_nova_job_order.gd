@@ -50,3 +50,22 @@ func test_ties_go_to_the_oldest_whatever_order_they_come_in() -> void:
 	var urgency := func(entry: Array) -> float: return float(entry[0])
 	assert_eq(PlanetTerrain.nova_job_order(waiting, urgency), [9, 7, 5, 3, 1] as Array[int], "the oldest last")
 	assert_eq(PlanetTerrain.nova_job_order(waiting, urgency, 2), [3, 1] as Array[int])
+
+
+func test_what_shows_the_biggest_comes_first() -> void:
+	# A model is seen from as far as its size allows: the share of its view distance is how big it is on screen.
+	var boulder := PlanetTerrain.nova_urgency(60.0, 1350.0)
+	assert_lt(boulder, PlanetTerrain.nova_urgency(5000.0, 8637.0), "the boulder in front before the one kilometres away")
+	assert_lt(boulder, PlanetTerrain.nova_urgency(60.0, 90.0), "and before the pebbles beside it")
+	assert_lt(PlanetTerrain.nova_urgency(0.0, 1350.0), PlanetTerrain.nova_urgency(0.0, 90.0), "the big rocks first at one's feet")
+
+
+func test_a_chunk_is_not_asked_for_the_layers_of_the_variants_it_lacks() -> void:
+	var terrain: PlanetTerrain = autofree(PlanetTerrain.new())
+	var mi: MeshInstance3D = autofree(MeshInstance3D.new())
+	terrain._nova_descs = [{"variant": 4}, {"variant": 9}, {"variant": 1, "body_wide": true}]
+	assert_true(terrain._nova_can_stand(mi, 1), "not known yet: asked")
+	mi.set_meta("nova_present", {4: true})
+	assert_true(terrain._nova_can_stand(mi, 0))
+	assert_false(terrain._nova_can_stand(mi, 1), "no such ground round the chunk")
+	assert_true(terrain._nova_can_stand(mi, 2), "a landform's layer crosses every ground")

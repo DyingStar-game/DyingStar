@@ -38,6 +38,9 @@ instance uniform vec3 teinte_instance = vec3(-1.0);
 instance uniform float plaine_instance = 0.0;
 uniform mat3 monde_vers_planete = mat3(1.0);   // the planet turns: a piece's world axes back to the mesh frame
 uniform float planet_radius = 1.0e6;
+// 1 on the tiles near a corundum plateau's crystals (DmCrystalNative): COLOR.r then says how near they are, and the plain's
+// colour is theirs.
+instance uniform float corundum_near = 0.0;
 // The piece grows in over the end of the distance it is drawn to (nova_rock.gdshader).
 global uniform vec3 nova_cam_cell;
 global uniform vec3 nova_cam_rest;
@@ -50,6 +53,7 @@ varying vec3 site;     // m, site frame
 varying vec3 n_site;
 varying vec4 look;     // DmMassifLook: height (m), crack -1 / edge 1, the block's number, share of the sky seen
 varying vec3 plain;    // the colour of the plain around the massif
+varying float veined;  // how near the corundum is: 1 at its edge, 0 from about two kilometres
 
 // The broken rock under this pixel, kept for light(): where it is, how deep, its slope frame.
 varying vec3 f_at;
@@ -60,11 +64,13 @@ varying float f_depth;
 varying float f_shade;
 
 void vertex() {
+	veined = 0.0;
 	if (teinte_instance.x < 0.0) {
 		site = (monde_vers_site * vec4(VERTEX + dm_tile_origin, 1.0)).xyz;
 		n_site = mat3(monde_vers_site) * NORMAL;
 		look = CUSTOM0;
 		plain = COLOR.gba;
+		veined = COLOR.r * corundum_near;
 	} else {
 		mat3 turn = mat3(monde_vers_site) * monde_vers_planete * mat3(MODEL_MATRIX);
 		site = mat3(monde_vers_site) * (dm_tile_origin + INSTANCE_CUSTOM.xyz) + turn * VERTEX;
@@ -223,6 +229,19 @@ void fragment() {
 	float share = mix(0.45, 0.05, smoothstep(60.0, 1200.0, h + 400.0 * (mid.b - 0.5)));
 	hue *= mix(vec3(1.0), clamp(plain / lum_plain, vec3(0.4), vec3(1.9)), share);
 
+	// Near a corundum plateau this rock turns into its own, block after block, and its cracks are filled with it; the loose
+	// ground takes its colour.
+	float corundum = 0.0;
+	if (veined > 0.01) {
+		// Its limits: the blocks', worn by the noise (the blocks alone drew scales).
+		float held = 0.45 * block + 0.15 * num + 0.4 * clamp(0.5 + 1.6 * (mid.g - 0.5) + 1.0 * (fine.g - 0.5), 0.0, 1.0);
+		float turned = smoothstep(-0.07, 0.11, 1.12 * veined - held);
+		float filled = 0.9 * smoothstep(0.15, 0.7, hollow) * smoothstep(0.02, 0.25, veined);
+		float dusted = smoothstep(0.15, 0.85, veined + 0.8 * (mid.g - 0.5) + 0.5 * (fine.g - 0.5));
+		corundum = mix(dusted, max(turned, filled), bare);
+		hue = mix(hue, plain * mix(0.75, 0.95, block), 0.92 * corundum);
+	}
+
 	// 2. Matter: the photographed rock as the fractures of a whole face, of a block, then as the stone underfoot.
 	// The stratified scan only where the beds show, the two others everywhere else.
 	float beds = smoothstep(0.56, 0.66, wide.a + 0.25 * (mid.g - 0.5)) * bare;
@@ -258,7 +277,7 @@ void fragment() {
 	}
 	dn = transpose(own) * dn;
 	vec3 col = hue * clamp(lum, 0.12, 2.4);
-	float shut = smoothstep(0.0, 1.0, hollow) * smoothstep(0.03, 0.3, walls);
+	float shut = smoothstep(0.0, 1.0, hollow) * smoothstep(0.03, 0.3, walls) * (1.0 - 0.7 * corundum);
 	col *= (1.0 - 0.55 * shut) * (1.0 + 0.22 * smoothstep(0.1, 0.9, -hollow) * walls) * (1.0 + 0.3 * (num - 0.5) * min(walls, 1.0));
 	ao *= 1.0 - 0.6 * shut;
 
@@ -280,7 +299,7 @@ void fragment() {
 	float scree = low * smoothstep(0.55, 0.78, n.y + 0.12 * (fine.a - 0.5)) * (1.0 - 0.6 * edge);
 	float ledge = smoothstep(0.80, 0.93, n.y + 0.14 * (fine.b - 0.5)) * (1.0 - 0.7 * edge);
 	float loose = max(0.75 * scree, 0.6 * ledge);
-	col = mix(col, mix(hue, poussiere, 0.5) * clamp(lum, 0.6, 1.4) * 0.9, loose);
+	col = mix(col, mix(hue, poussiere, 0.5 * (1.0 - corundum)) * clamp(lum, 0.6, 1.4) * 0.9, loose);
 
 	// 5. The foot fades into the plain's colour.
 	float foot = 1.0 - smoothstep(5.0, 55.0, h + 12.0 * (fine.g - 0.5));

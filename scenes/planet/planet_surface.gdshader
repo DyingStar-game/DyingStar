@@ -588,4 +588,5 @@ void fragment() {
 	METALLIC  = metallic;
 	NORMAL    = normalize((VIEW_MATRIX * vec4(shaded_normal, 0.0)).xyz);
 	EMISSION += far_light_emission(ALBEDO, far_radial, far_cam_dist, VIEW_MATRIX, VERTEX);
+	ALBEDO *= far_light_sun_share(far_cam_dist);
 }

@@ -82,6 +82,8 @@ class Zone:
 	## ground under it stays the base, and the massif is the fine mesh the client draws and the server collides with.
 	## The record's outline still tells where it stands (envelope: its mask).
 	var dm: RefCounted = null
+	## Its highest summits (m), as its shape was configured.
+	var dm_height_m := 0.0
 	## Names the massif's fine mesh field: one field a massif, whatever the tiles its record is cut into.
 	var dm_key := ""
 	## A plain inside a Dying Mountain massif (record `relief` = RELIEF_DM_HOLE): the key of the massif it opens,
@@ -152,6 +154,7 @@ static func prepare_zone(z: Dictionary, m_per_deg: float = 0.0) -> Zone:
 		massif.Configure(HEALPix.lonlat2vec(centre.x, centre.y), (m_per_deg * 180.0 / PI if m_per_deg > 0.0 else DM_RADIUS_DEFAULT_M), height,
 				maxf(out.prm.wavelength_m, 200.0), out.prm.seed)
 		out.dm = massif
+		out.dm_height_m = height
 		out.dm_key = "%s_%d_%.5f_%.5f" % [out.name, out.prm.seed, centre.x, centre.y]
 		# The whole height goes to the fine mesh: the terrain layer of this massif adds nothing, nor does it tint the
 		# ground (its ore colour would draw a grey band on the plain along its foot).

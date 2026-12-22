@@ -340,7 +340,7 @@ public partial class TileFrameNative : RefCounted
         // ArideDesertCorundumPlateauTerrain.crack_edge_distance_m, then crack_offset_from_edge.
         if (_crackSpacing <= 0.0 || _crackWidth <= 0.0)
             return 0.0;
-        if (vtxSpacing > 0.0 && vtxSpacing >= _crackWidth * 0.5)
+        if (vtxSpacing > 0.0 && vtxSpacing >= _crackWidth * CrackVoronoiNative.CarvePitch)
             return 0.0;
         if (_crackDepth <= 0.0)
             return 0.0;
@@ -438,6 +438,15 @@ public partial class TileFrameNative : RefCounted
             }
         }
         return false;
+    }
+
+    /// <summary>PlanetData.crack_factor at each direction (NaN where only the GDScript can tell).</summary>
+    public float[] CrackFactors(Vector3[] dirs)
+    {
+        var w = new float[dirs.Length];
+        for (int i = 0; i < dirs.Length; i++)
+            w[i] = (float)Factor(dirs[i]);
+        return w;
     }
 
     /// <summary>PlanetData.crack_factor over the frame's POI subset and mountain set.</summary>

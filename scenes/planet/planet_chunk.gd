@@ -73,6 +73,9 @@ static var _corundum_logged := false
 # editor too, where a non-tool autoload is only a placeholder instance (calling a
 # method on it errors out). Constants and static funcs read fine off the script.
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
+const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
+const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
+const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
 
 
 ## Works out a linear feature's half width in degrees, the field the vertex loops below read.
@@ -733,7 +736,9 @@ static func nova_rock_of(data: PlanetData, id: int) -> String:
 
 ## Nova's data for a chunk from the variant id of each vertex: [weights (RGBA8, 4 bytes a vertex), palette
 ## (4 bytes for the chunk)]. The palette holds the chunk's 4 most frequent variants (their ids); a variant
-## beyond those counts as the most frequent one. A vertex's weights are one-hot on its slot, or its shares
+## beyond those weighs nothing: its ground is drawn in the vertex colour, its own rock's. Counted as the most frequent
+## one, it wore its colour: seen from orbit, where a chunk spans many biomes, whole squares of the plateau were the
+## green of the corundum next to it, until finer chunks came (2026-12-22). A vertex's weights are one-hot on its slot, or its shares
 ## from [param soft] (nova_soft_weights) on a frontier — the GPU interpolates them across the triangles
 ## into the transition.
 static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
@@ -759,12 +764,13 @@ static func nova_palette(vid: PackedInt32Array, soft: Dictionary = {}) -> Array:
 			var acc := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
 			var shares: Dictionary = soft[v]
 			for id in shares:
-				acc[int(slot_of.get(id, 0))] += float(shares[id])
+				if slot_of.has(id):
+					acc[int(slot_of[id])] += float(shares[id])
 			for c in 4:
 				weights[v * 4 + c] = clampi(roundi(acc[c] * 255.0), 0, 255)
 		else:
-			var s: int = slot_of.get(vid[v], 0)
-			weights[v * 4 + s] = 255
+			if slot_of.has(vid[v]):
+				weights[v * 4 + int(slot_of[vid[v]])] = 255
 	return [weights, palette]
 
 
@@ -2107,7 +2113,8 @@ static func generate_mesh_healpix(
 	# showed the sky through it (white triangles at the crack ends seen from the air). Those chunks hang a skirt a
 	# crack deep, skirts on or off.
 	var _crack_ring := _corundum_bd != null and data.crack_width_m > 0.0 \
-			and _crack_vtx_spacing >= data.crack_width_m * 0.5 and _crack_vtx_spacing < data.crack_width_m * 8.0
+			and _crack_vtx_spacing >= data.crack_width_m * ArideDesertCorundumPlateauTerrain.CARVE_PITCH \
+			and _crack_vtx_spacing < data.crack_width_m * 8.0
 	if GlobalsDefs.is_dev_tool_enabled(&"build_chunk_skirts") or _crack_ring:
 		var _max_step := 0.0
 		var _stride := res + 1
@@ -2518,6 +2525,10 @@ static func generate_mesh_healpix(
 	# --- hard crack walls ---------------------------------------------------
 	# The wall triangles of the base and override surfaces get corners of their
 	# own with the wall's normal (_split_crack_walls), appended like the patch's.
+	var _canal_walls := PackedVector3Array()
+	var _canal_vid := 0
+	var _canal_src := PackedInt32Array()
+	var _wall_src := {}  # a wall's own corner -> the vertex it doubles
 	if data.corundum_default_biome:
 		var _wall_lists: Array = [base_indices]
 		_wall_lists.append_array(surface_override_indices)
@@ -2526,8 +2537,24 @@ static func generate_mesh_healpix(
 					vertices.size(), _vdirs, data, _crack_vtx_spacing)
 			var _src: PackedInt32Array = _split[1]
 			var _wn: PackedVector3Array = _split[2]
+			# The stretches of rim the walls hang from, for their relief near the eye (CanalWalls): the facets with two
+			# corners on the rim, and the foot under them.
+			if _crack_vtx_spacing <= CANAL_WALL_PITCH_M and not nova_vid.is_empty():
+				for _j in range(0, _src.size() - 2, 3):
+					var _rims: Array[int] = []
+					var _foot := -1
+					for _m in 3:
+						if _carved[_src[_j + _m]] == 0:
+							_rims.append(_src[_j + _m])
+						else:
+							_foot = _src[_j + _m]
+					if _rims.size() == 2 and _foot >= 0:
+						_canal_walls.append_array([vertices[_rims[0]], vertices[_rims[1]], vertices[_foot]])
+						_canal_vid = nova_vid[_rims[0]]
+						_canal_src.append_array([_rims[0], _rims[1], _foot])
 			for _j in _src.size():
 				var _v := _src[_j]
+				_wall_src[vertices.size()] = _v
 				vertices.append(vertices[_v])
 				normals.append(_wn[_j])
 				uvs.append(uvs[_v])
@@ -2538,10 +2565,27 @@ static func generate_mesh_healpix(
 				skirt_offsets.append(skirt_offsets[_v * 3])
 				skirt_offsets.append(skirt_offsets[_v * 3 + 1])
 				skirt_offsets.append(skirt_offsets[_v * 3 + 2])
+			var _tris: PackedInt32Array = _split[0]
+			var _ends := canal_wall_ends(_src, _wn, _carved, vertices, cc_f32, res)
+			if _wl_i == 0 and hp_mode and not _src.is_empty():
+				_ends.append_array(border_fill(grid_dirs, _vdirs, _carved, vertices, cc_f32, res, _tris))
+			for _end: Array in _ends:
+				for _k in 3:
+					var _v: int = _end[0][_k]
+					_wall_src[vertices.size()] = _v
+					_tris.append(vertices.size())
+					vertices.append(_end[1][_k])
+					normals.append(_end[2])
+					uvs.append(uvs[_v])
+					uv2s.append(uv2s[_v])
+					if not nova_vid.is_empty():
+						nova_vid.append(nova_vid[_v])
+					colors.append(colors[_v])
+					skirt_offsets.append_array([0.0, 0.0, 0.0])
 			if _wl_i == 0:
-				base_indices = _split[0]
+				base_indices = _tris
 			else:
-				surface_override_indices[_wl_i - 1] = _split[0]
+				surface_override_indices[_wl_i - 1] = _tris
 		if _ph: _ot = _lap(prof, "o_walls", _ot)
 
 	# --- compute tangents ---------------------------------------------------
@@ -2624,7 +2668,12 @@ static func generate_mesh_healpix(
 	# --- LOD morph: where each vertex stands on the next coarser grid --------
 	var lod_morph_offsets := PackedByteArray()
 	if data.lod_morph and hp_mode:
-		lod_morph_offsets = pack_half4(lod_morph_offsets_for(vertices, res))
+		var _steps := lod_morph_offsets_for(vertices, res)
+		if _carved.has(1) and not _steps.is_empty():
+			# A canal is carved from the first moment, where the coarser ground painted it: its depth is no step to ease.
+			_steps = lod_morph_offsets_for(lifted_from_cracks(vertices, _carved, cc_f32, data.crack_depth_m), res)
+			keep_upright(_steps, vertices, cc_f32, _wall_src)
+		lod_morph_offsets = pack_half4(_steps)
 
 	# --- build mesh ---------------------------------------------------------
 	var arrays: Array = []
@@ -2643,13 +2692,15 @@ static func generate_mesh_healpix(
 	if _cy_chunk and not _rw_ref.is_empty():
 		mesh.set_meta("canyon_refined", true)
 	var _c0_fmt := Mesh.ARRAY_CUSTOM_RGB_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+	var _block_free := PackedByteArray()
+	var _massifs: Array[RefCounted] = []
 	# A chunk too coarse to carve the crack network lets the ground shader paint it (terrain_biome crack_paint): each
 	# vertex says in CUSTOM0.w how much of the network's depth the ground keeps there, by the carve's own rule — the
 	# zone (cracks_apply_to_zone, first populate zone holding the vertex, as the vertex loop finds it) and
 	# crack_factor (the POI spheres, the massifs, the canyons' walls), so the paint never climbs a mountain nor runs
 	# along a canyon.
 	if _corundum_bd != null and hp_mode and data.crack_width_m > 0.0 \
-			and _crack_vtx_spacing >= data.crack_width_m * 0.5:
+			and _crack_vtx_spacing >= data.crack_width_m * ArideDesertCorundumPlateauTerrain.CARVE_PITCH:
 		var _c4 := PackedFloat32Array()
 		var _nv_all := vertices.size()
 		_c4.resize(_nv_all * 4)
@@ -2671,6 +2722,41 @@ static func generate_mesh_healpix(
 		arrays[Mesh.ARRAY_CUSTOM0] = _c4
 		_c0_fmt = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		mesh.set_meta("crack_paint_w", true)
+		if PlateauBlocks.worn_at(data, hp_nside):
+			_massifs = MassifCrystals.near(data, _vdirs) if _crack_masked else _massifs
+			_block_free = plateau_free(data, data.nova, _vdirs, nova_vid, _crack_masked, _crack_pois, _frame, _massifs)
+	elif _corundum_bd != null and hp_mode and data.crack_width_m > 0.0 and data.crack_noise().native != null \
+			and _crack_vtx_spacing < data.crack_width_m * ArideDesertCorundumPlateauTerrain.CARVE_PITCH:
+		# A chunk that carves the network tells the ground shader how far each vertex is from a canal's wall, for the
+		# rock of its walls and its floor (corundum_rock.gdshaderinc). Out of the network's reach (another zone, a POI's
+		# sphere, a massif) nothing is carved: the ground there is all block.
+		var _rim: PackedFloat32Array = data.crack_noise().native.RimDistances(vertices, skirt_offsets, cc_f32, data.radius,
+				data.crack_spacing_m, data.crack_width_m, _crack_vtx_spacing, ArideDesertCorundumPlateauTerrain.CRACK_FOOT_INSET_M)
+		if _pz_lookup.is_empty():
+			_pz_lookup = populate_zone_lookup(_pz_zones)
+		_massifs = MassifCrystals.near(data, _vdirs) if _crack_masked else _massifs
+		_block_free = plateau_free(data, data.nova, _vdirs, nova_vid, _crack_masked, _crack_pois, _frame, _massifs)
+		var _c4 := PackedFloat32Array()
+		_c4.resize(_rim.size() * 4)
+		for _vi in _rim.size():
+			var _off := Vector3(skirt_offsets[_vi * 3], skirt_offsets[_vi * 3 + 1], skirt_offsets[_vi * 3 + 2])
+			# No block stands where the network is kept off (corundum_rock.gdshaderinc, COR_BARE).
+			if _vi < _block_free.size() and _block_free[_vi] == 0 and _rim[_vi] > 0.0:
+				_rim[_vi] = 3000.0
+			elif _rim[_vi] > 0.0:
+				_rim[_vi] = minf(_rim[_vi], 190.0)  # well under COR_BARE
+			if _rim[_vi] <= 0.0:
+				var _d := (cc_f32 + vertices[_vi] + _off).normalized()
+				var _zi := first_populate_zone_at(_pz_lookup, _pz_zones, _d)
+				if not data.cracks_apply_to_zone(_pz_zones[_zi] if _zi >= 0 else {}) \
+						or (_crack_masked and data.crack_factor(_d, _crack_pois, _frame) < 0.5):
+					_rim[_vi] = 3000.0
+			_c4[_vi * 4] = _off.x
+			_c4[_vi * 4 + 1] = _off.y
+			_c4[_vi * 4 + 2] = _off.z
+			_c4[_vi * 4 + 3] = _rim[_vi]
+		arrays[Mesh.ARRAY_CUSTOM0] = _c4
+		_c0_fmt = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 	if _ph: _ot = _lap(prof, "s_crack_paint", _ot)
 	if not lod_morph_offsets.is_empty():
 		arrays[Mesh.ARRAY_CUSTOM2] = lod_morph_offsets
@@ -2701,6 +2787,25 @@ static func generate_mesh_healpix(
 		var _pal: PackedByteArray = _sp[1]
 		mesh.set_meta("nova_palette", Vector4(_pal[0], _pal[1], _pal[2], _pal[3]))
 		mesh.set_meta("nova", true)
+		if _block_free.has(1):
+			mesh.set_meta(&"plateau_free", _block_free)
+			# The ground's colours, then those of the same rock deeper down: a block's walls go from one to the other.
+			var _block_col := colors.slice(0, (res + 1) * (res + 1))
+			var _deep := _imp_carve.duplicate()
+			for _k in _deep.size():
+				_deep[_k] += PlateauBlocks.DEEP_M
+			_block_col.append_array(RockImpurity.tint_chunk(_imp_slugs, _imp_slot, _vdirs, normals, data.radius, _chunk_heights,
+					_imp_core, _deep, _block_col, _imp_wall).slice(0, _block_col.size()))
+			mesh.set_meta(&"plateau_colors", _block_col)
+			PlateauBlocks.keep(mesh, data, hp_nside, hp_ipix, cc_f32, vertices.slice(0, _block_free.size()), _block_free, _block_col, res,
+					PlateauBlocks.raised(_massifs, _vdirs.slice(0, _block_free.size())))
+		if not _canal_walls.is_empty():
+			mesh.set_meta(&"canal_walls", _canal_walls)
+			var _canal_col := PackedColorArray()
+			for _k in _canal_src:
+				_canal_col.append(colors[_k])
+			mesh.set_meta(&"canal_walls_colors", _canal_col)
+			mesh.set_meta(&"canal_walls_slot", maxi(_pal.find(_canal_vid), 0))
 		if hp_mode:
 			var _grid_n := (res + 1) * (res + 1)
 			mesh.set_meta("nova_res", res)
@@ -4157,6 +4262,10 @@ static func generate_collision_shape(
 				faces[fi + 4] = grid[i + res + 1] - col_origin
 				faces[fi + 5] = grid[i + res + 2] - col_origin
 			fi += 6
+	if hp_mode and _cor_col_walls(data, _col_crack_spacing):
+		faces.append_array(_canal_wall_faces(data, grid, _col_carved, res, _col_pk_flips, col_origin, _col_crack_spacing))
+		faces.append_array(PlateauBlocks.collision_faces(data, hp_nside, hp_ipix, grid, grid_dirs, res, col_origin, _col_pz_zones,
+				_col_crack_masked, _col_crack_pois, _frame))
 
 	# ── Profiled lines: refinement patch, bed, tunnels (collision) ───
 	# Wound with the grid's own sign, so the one-shot flip in
@@ -4690,17 +4799,17 @@ static func road_surface_for_zone(data: PlanetData, road_type: String,
 ## level, uncarved), the biome colour else. [param height_m] is the surface
 ## height when the caller has it; NAN samples it.
 static func road_ground_tint(data: PlanetData, d: Vector3, zone: Dictionary,
-		cor_bd: BiomeDefinition, height_m: float = NAN) -> Color:
+		cor_bd: BiomeDefinition, height_m: float = NAN, carve_m: float = 0.0) -> Color:
 	var zone_bd: BiomeDefinition = null
 	if not zone.is_empty():
 		zone_bd = data.get_biome_by_type(String(zone.get("biome_type", "")))
 	var base: Color = zone_bd.color if zone_bd else (
 			cor_bd.color if cor_bd else Color(0.823, 0.784, 0.69))
 	if data.corundum_applies_to_zone(zone):
-		return RockImpurity.ground_tint(data, d, data.corundum_default_rock, base, height_m)
+		return RockImpurity.ground_tint(data, d, data.corundum_default_rock, base, height_m, carve_m)
 	var rock_type := str(zone.get("rock_type", ""))
 	if not rock_type.is_empty() and RockCatalogue.has(rock_type):
-		return RockImpurity.ground_tint(data, d, rock_type, base, height_m)
+		return RockImpurity.ground_tint(data, d, rock_type, base, height_m, carve_m)
 	return base
 
 
@@ -4749,6 +4858,34 @@ static func lod_morph_offsets_for(vertices: PackedVector3Array, res: int) -> Pac
 			out[i + 1] = step.y
 			out[i + 2] = step.z
 	return out
+
+
+## [param vertices] with those in a canal ([param carved]) back at the level of the plateau.
+static func lifted_from_cracks(vertices: PackedVector3Array, carved: PackedByteArray, centre: Vector3,
+		depth_m: float) -> PackedVector3Array:
+	var out := vertices.duplicate()
+	for i in mini(carved.size(), out.size()):
+		if carved[i] == 1:
+			out[i] += (centre + out[i]).normalized() * depth_m
+	return out
+
+
+## Keeps only the height of the steps of [method lod_morph_offsets_for]: the rims were moved sideways onto the canals' edge,
+## and sliding them back would saw the walls. [param doubles]: a wall's own corner -> the vertex it doubles, whose step it takes.
+static func keep_upright(steps: PackedFloat32Array, vertices: PackedVector3Array, centre: Vector3, doubles: Dictionary) -> void:
+	@warning_ignore("integer_division")
+	for i in steps.size() / 4:
+		var step := Vector3(steps[4 * i], steps[4 * i + 1], steps[4 * i + 2])
+		if step == Vector3.ZERO:
+			continue
+		var up := (centre + vertices[i]).normalized()
+		step = up * step.dot(up)
+		steps[4 * i] = step.x
+		steps[4 * i + 1] = step.y
+		steps[4 * i + 2] = step.z
+	for i: int in doubles:
+		for k in 4:
+			steps[4 * i + k] = steps[4 * int(doubles[i]) + k]
 
 
 ## [param values] as half floats, the layout of a CUSTOM*_RGBA_HALF mesh array. Enough for the morph offsets: a
@@ -5126,6 +5263,93 @@ static func _quad_of_indices(tris: PackedInt32Array, oi: int, res: int) -> int:
 ## A facet whose normal stands closer to the vertical than this (cos 45°) is
 ## ground, not a wall, whatever its corners say: see [method _split_crack_walls].
 const WALL_FLAT_COS := 0.7071
+## How far (m) a canal's wall goes on past its chunk's border, and how far into the rock there (canal_wall_ends).
+const WALL_END_M := 15.0
+const WALL_END_IN_M := 0.4
+
+
+## Only the finest chunks (m between two vertices) keep their canals' rims for CanalWalls.
+const CANAL_WALL_PITCH_M := 30.0
+
+
+## Where the plateau's great blocks may stand (PlateauBlocks), a byte per grid vertex: on a ground that wears the
+## corundum's own rock, where nothing keeps the canals off (a POI's sphere, a mountain, a canyon). A massif of the plateau's
+## own rock ([param massifs], MassifCrystals.near) keeps them off too, but the blocks climb its foot, to where its crystals begin.
+static func plateau_free(data: PlanetData, body: NovaBody, dirs: PackedVector3Array, vids: Variant, masked: bool, pois: Array,
+		frame: PlanetData.TileFrame, massifs: Array[RefCounted] = []) -> PackedByteArray:
+	var out := PackedByteArray()
+	if body == null or vids.is_empty():
+		return out
+	var wears := {}
+	var any := false
+	out.resize(dirs.size())
+	for i in dirs.size():
+		var id: int = vids[i]
+		if not wears.has(id):
+			wears[id] = NovaScatter.wears_corundum(body, id, data.corundum_default_rock)
+		if wears[id]:
+			out[i] = 1
+			any = true
+	if not any:
+		return PackedByteArray()
+	if masked:
+		var w := PackedFloat32Array()
+		if frame != null and frame.native_ok:
+			w = frame.native.CrackFactors(dirs)
+		for i in dirs.size():
+			if out[i] == 1 and (w[i] if not w.is_empty() and not is_nan(w[i]) else data.crack_factor(dirs[i], pois, frame)) < 0.98:
+				out[i] = 0
+				if massifs.is_empty() or data.crack_clearance(dirs[i], pois) * (1.0 - data.pack_canyon_crack_mask(dirs[i])) < 0.98:
+					continue
+				var mountain := data.mountain_mask(dirs[i], frame)
+				for m: RefCounted in massifs:
+					if m.native.Climbs(dirs[i], mountain):
+						out[i] = 1
+						break
+	return out
+
+
+## Do this grid's canal walls carry their relief (CanalWallNative) in the collision: the finest chunks', as they are drawn.
+static func _cor_col_walls(data: PlanetData, pitch_m: float) -> bool:
+	return data.corundum_default_biome and data.crack_width_m > 0.0 and pitch_m <= CANAL_WALL_PITCH_M \
+			and data.crack_noise().native != null and CanalWalls.native_script() != null
+
+
+## The faces of the relief standing out of the canals' flat walls, at CanalWalls.COLLISION_PITCH_M: what a player meets
+## is what CanalWalls draws. The flat walls stay behind it. Corners local to [param origin], as the builder's faces.
+static func _canal_wall_faces(data: PlanetData, grid: Array, carved: PackedByteArray, res: int, flips: PackedByteArray,
+		origin: Vector3, pitch_m: float) -> PackedVector3Array:
+	var walls := PackedVector3Array()
+	for yi in res:
+		for xi in res:
+			var i := yi * (res + 1) + xi
+			var n := carved[i] + carved[i + 1] + carved[i + res + 1] + carved[i + res + 2]
+			if n == 0 or n == 4:
+				continue
+			var tris := [i + 1, i, i + res + 2, i + res + 2, i, i + res + 1] if _quad_flips(carved, i, res, flips, yi * res + xi) \
+					else [i, i + res + 1, i + 1, i + 1, i + res + 1, i + res + 2]
+			for t in [0, 3]:
+				var rims: Array[int] = []
+				var foot := -1
+				for k in 3:
+					var v: int = tris[t + k]
+					if carved[v] == 0:
+						rims.append(v)
+					else:
+						foot = v
+				if rims.size() == 2 and foot >= 0:
+					walls.append_array([grid[rims[0]] - origin, grid[rims[1]] - origin, grid[foot] - origin])
+	var out := PackedVector3Array()
+	if walls.is_empty():
+		return out
+	var a: Array = CanalWalls.native_script().new().Build(walls, origin, CanalWalls.COLLISION_PITCH_M, data.radius,
+			data.crack_noise().native, data.crack_spacing_m, pitch_m, false)
+	var verts: PackedVector3Array = a[0]
+	var idx: PackedInt32Array = a[2]
+	out.resize(idx.size())
+	for k in idx.size():
+		out[k] = verts[idx[k]]
+	return out
 
 
 ## Every triangle of [param tris] that stands between a carved and an uncarved
@@ -5191,6 +5415,122 @@ static func _split_crack_walls(tris: PackedInt32Array, carved: PackedByteArray,
 			src.append(tris[t + j])
 			wall_n.append(n)
 	return [out, src, wall_n]
+
+
+## The walls that reach the chunk's border, carried on past it by WALL_END_M along their own line: their rim was moved onto
+## the canal's edge, off the border a coarser neighbour keeps straight, and the sky and the sun came through the wedge
+## between the two (2026-12-22). [param src], [param wall_n]: _split_crack_walls' copies, three a facet. Returns triangles
+## [source vertices, places, normal], a little into the rock, where the next chunk's own wall hides them,
+## and the ground on either side.
+static func canal_wall_ends(src: PackedInt32Array, wall_n: PackedVector3Array, carved: PackedByteArray,
+		verts: PackedVector3Array, centre: Vector3, res: int) -> Array:
+	var out := []
+	for t in range(0, src.size() - 2, 3):
+		for j in 3:
+			var a := src[t + j]
+			var b := src[t + (j + 1) % 3]
+			if carved[a] == carved[b]:
+				continue
+			var in_a := _off_border(a, b, res)
+			if in_a < 0:
+				continue
+			var n := wall_n[t]
+			var up := (centre + verts[a]).normalized()
+			var away := verts[a] - verts[in_a]
+			var along := up.cross(n).normalized()
+			if along.dot(away) < 0.0:
+				along = -along
+			away -= up * away.dot(up)
+			if along.dot(away.normalized()) < 0.3:
+				continue  # the canal runs along the border: its wall has no end here
+			var on := along * WALL_END_M - n * WALL_END_IN_M
+			# Wound as its facet is.
+			var turned := (verts[src[t + 1]] - verts[src[t]]).cross(verts[src[t + 2]] - verts[src[t]]).dot(n) < 0.0
+			for tri: Array in [[a, b, b], [a, b, a]]:
+				var at := PackedVector3Array([verts[tri[0]], verts[tri[1]], verts[tri[2]] + on])
+				if tri[2] == a:
+					at[1] += on
+				var ids := PackedInt32Array(tri)
+				if ((at[1] - at[0]).cross(at[2] - at[0]).dot(n) < 0.0) != turned:
+					at = PackedVector3Array([at[0], at[2], at[1]])
+					ids = PackedInt32Array([ids[0], ids[2], ids[1]])
+				out.append([ids, at, n])
+			# The ground beside its rim and the canal's floor beside its foot, short of the border as well: the sky
+			# showed through the floor's wedge, and the sun through the other.
+			for side: Array in [[a, b], [b, a]]:
+				var at_wall: int = side[0]
+				var next: int = 2 * at_wall - side[1]
+				if next < 0 or _off_border(at_wall, next, res) < 0 or carved[next] != carved[at_wall]:
+					continue
+				var top := PackedVector3Array([verts[next], verts[at_wall], verts[at_wall] + on - up * WALL_END_IN_M])
+				if ((top[1] - top[0]).cross(top[2] - top[0]).dot(up) < 0.0) != turned:
+					top = PackedVector3Array([top[0], top[2], top[1]])
+				out.append([PackedInt32Array([next, at_wall, at_wall]), top, up])
+	return out
+
+
+## The ground between the chunk's border and its own edge, where the rim snap drew that edge in: a grid twice coarser
+## slides its vertices twice as far, and next to a finer chunk, which leaves its own on the border, a hole 28 m wide
+## stayed open in the canal's floor (2026-12-22). [param tris]: triangles of the ground, for the side they are seen from.
+## Returns triangles as canal_wall_ends does, WALL_END_IN_M under the ground: where the neighbour has its own, it hides them.
+static func border_fill(grid_dirs: Array[PackedVector3Array], dirs: PackedVector3Array, carved: PackedByteArray,
+		verts: PackedVector3Array, centre: Vector3, res: int, tris: PackedInt32Array) -> Array:
+	var out := []
+	var up := (centre + verts[0]).normalized()
+	var front := 0.0
+	for t in range(0, tris.size() - 2, 3):
+		var c := (verts[tris[t + 1]] - verts[tris[t]]).cross(verts[tris[t + 2]] - verts[tris[t]])
+		if absf(c.normalized().dot(up)) > 0.7:
+			front = signf(c.dot(up))
+			break
+	if front == 0.0:
+		return out
+	var row := res + 1
+	for side: Vector2i in [Vector2i(0, 1), Vector2i(res * row, 1), Vector2i(0, row), Vector2i(res, row)]:
+		for k in res:
+			var a := side.x + k * side.y
+			var b := a + side.y
+			@warning_ignore("integer_division")
+			var home_a: Vector3 = grid_dirs[a / row][a % row]
+			@warning_ignore("integer_division")
+			var home_b: Vector3 = grid_dirs[b / row][b % row]
+			if carved[a] != carved[b] or (dirs[a] == home_a and dirs[b] == home_b):
+				continue  # a wall goes down between the two (canal_wall_ends), or neither moved
+			var low := up * WALL_END_IN_M
+			var at_a := home_a * (centre + verts[a]).length() - centre - low
+			var at_b := home_b * (centre + verts[b]).length() - centre - low
+			for tri: Array in [[a, b, b, verts[a], verts[b], at_b], [a, b, a, verts[a], at_b, at_a]]:
+				var at := PackedVector3Array([tri[3], tri[4], tri[5]])
+				var c := (at[1] - at[0]).cross(at[2] - at[0]).dot(up)
+				if absf(c) < 1.0:
+					continue
+				if signf(c) == front:
+					out.append([PackedInt32Array([tri[0], tri[1], tri[2]]), at, up])
+				else:
+					out.append([PackedInt32Array([tri[0], tri[2], tri[1]]), PackedVector3Array([at[0], at[2], at[1]]), up])
+	return out
+
+
+## The vertex next to [param a] inside the chunk when [param a] and [param b] lie on one same side of its border, or -1.
+static func _off_border(a: int, b: int, res: int) -> int:
+	var row := res + 1
+	if a >= row * row or b >= row * row:
+		return -1
+	@warning_ignore("integer_division")
+	var ya := a / row
+	@warning_ignore("integer_division")
+	var yb := b / row
+	var xa := a % row
+	var xb := b % row
+	if xa == xb and xa == 0:
+		return a + 1
+	if xa == xb and xa == res:
+		return a - 1
+	if ya == yb and ya == 0:
+		return a + row
+	if ya == yb and ya == res:
+		return a - row
+	return -1
 
 
 static func _compute_tangents(verts: PackedVector3Array,

@@ -233,7 +233,7 @@ public partial class TileFrameNative
         int xi = idx % res1, yi = idx / res1;
         bool border = xi == 0 || xi == _vRes || yi == 0 || yi == _vRes;
         bool crackHere = _vzCrack[zone] != 0;
-        bool crackLod = _crackSpacing > 0.0 && _crackWidth > 0.0 && !(_vSpacing > 0.0 && _vSpacing >= _crackWidth * 0.5);
+        bool crackLod = _crackSpacing > 0.0 && _crackWidth > 0.0 && !(_vSpacing > 0.0 && _vSpacing >= _crackWidth * CrackVoronoiNative.CarvePitch);
         if (crackHere && crackLod && _crackNoise == null)
         {
             _vState[idx] = VertGdscript;

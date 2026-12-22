@@ -16,6 +16,8 @@ using Godot;
 /// </summary>
 public partial class CrackVoronoiNative : RefCounted
 {
+    /// <summary>ArideDesertCorundumPlateauTerrain.CARVE_PITCH.</summary>
+    internal const double CarvePitch = 0.35;
     private const int MeanderOctaves = 2;
     private const int RimOctaves = 3;
     private const double SnapProbeM = 0.5;
@@ -145,6 +147,27 @@ public partial class CrackVoronoiNative : RefCounted
         double d = Edge(qx / spacing, qy / spacing, qz / spacing, out double _, out double _, out double _)
             * spacing;
         return d - Rim(dx, dy, dz, radius, eff);
+    }
+
+    /// <summary>Metres from each surface point (verts + offs + centre, body frame) to the nearest wall of the network: over 0
+    /// on a block, under 0 in the crack, exactly 0 on the rim and -footInset at the foot where the snap put a vertex.
+    /// </summary>
+    public float[] RimDistances(Vector3[] verts, float[] offs, Vector3 centre, double radius, double spacing, double width,
+        double vtxSpacing, double footInset)
+    {
+        var w = new float[verts.Length];
+        for (int i = 0; i < verts.Length; i++)
+        {
+            Normalize(centre.X + verts[i].X + offs[3 * i], centre.Y + verts[i].Y + offs[3 * i + 1],
+                centre.Z + verts[i].Z + offs[3 * i + 2], out double x, out double y, out double z);
+            double d = EdgeDistanceD(x, y, z, radius, spacing, vtxSpacing) - 0.5 * width;
+            if (Math.Abs(d) <= SnapToleranceM + 0.004)
+                d = 0.0;
+            else if (Math.Abs(d + footInset) <= SnapToleranceM + 0.004)
+                d = -footInset;
+            w[i] = (float)Math.Clamp(d, -1000.0, 1000.0);
+        }
+        return w;
     }
 
     /// <summary>CrackNoise.rim.</summary>
