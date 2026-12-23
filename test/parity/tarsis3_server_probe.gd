@@ -16,6 +16,7 @@ const SETTLE_S := 12.0
 
 var _server: Node
 var _planet: Node3D
+var _follows := false
 var _out: FileAccess
 var _worst_ms := 0.0
 ## Place -> what a player's machine draws at the spots round it (expect=).
@@ -61,6 +62,7 @@ func _run() -> void:
 		args[a.get_slice("=", 0)] = a.substr(a.find("=") + 1)
 	if args.has("out"):
 		_out = FileAccess.open(str(args.out), FileAccess.WRITE)
+	_follows = args.has("follow")
 	say("[server] dedicated_server=%s" % OS.has_feature("dedicated_server"))
 	await _until(func() -> bool:
 		_server = NetworkOrchestrator.network_agent
@@ -113,6 +115,34 @@ func _place(name: String, dir: Vector3, n: int) -> void:
 	if _drawn.has(name):
 		_against(name, dir, data.radius)
 	await _stand(name, dir, last[0] + data.radius, n)
+
+
+## follow=1: where the NPC is four times a second, and the ground over and under it.
+func _follow(name: String, uuid: String, height: float) -> void:
+	var terrain: Node = _planet.planet_terrain
+	for k in 100:
+		await get_tree().create_timer(0.25).timeout
+		var who: Node3D = _server.players_list.get(uuid)
+		if who == null:
+			continue
+		var at := _planet.to_local(who.global_position)
+		say("[follow] %s %.2f s: %.1f m from the start's height, speed %.1f, floor %s, under it %s, over it %s, ground ready %s" % [name,
+				0.25 * (k + 1), at.length() - height, (who as CharacterBody3D).velocity.length(), (who as CharacterBody3D).is_on_floor(),
+				_met(who, at, -900.0), _met(who, at, 900.0), terrain.has_collision_under(who.global_position)])
+
+
+## The rock the vertical through [param who] meets, from 1 m over its feet [param at] (planet frame), [param way] m on: how far, its
+## slope (over 90 deg: a face that leans over), its tile. A ray from the sky would stop on a crystal leaning over someone.
+func _met(who: Node3D, at: Vector3, way: float) -> String:
+	var up := at.normalized()
+	var query := PhysicsRayQueryParameters3D.create(_planet.to_global(at + up), _planet.to_global(at + up * (1.0 + way)))
+	query.collision_mask = 0xFFFFFFFF
+	query.exclude = [(who as CollisionObject3D).get_rid()]
+	var hit := _planet.get_world_3d().direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		return "nothing"
+	return "%.1f m (%.0f deg, %s)" % [_planet.to_local(hit.position).distance_to(at + up) + signf(way),
+			rad_to_deg((_planet.global_basis.inverse() * (hit.normal as Vector3)).angle_to(up)), str((hit.collider as Node).name).right(12)]
 
 
 ## What the server has at the spots round a place against what a player's machine draws there (tarsis3_probe, expect=).
@@ -169,6 +199,8 @@ func _stand(name: String, dir: Vector3, height: float, n: int) -> void:
 			"mining_tool": false, "name": "npc", "parent_id": PLANET_UUID, "perforating": false,
 			"position": {"x": p.x, "y": p.y, "z": p.z}, "rotation": {"x": 0.0, "y": 1.708, "z": 0.0},
 			"seat": "", "spawn_appartment_id": "", "stance": 0.0, "tools": "", "type": "player", "uuid": uuid}}})
+	if _follows:
+		await _follow(name, uuid, height)
 	await get_tree().create_timer(6.0).timeout
 	var who: Node3D = _server.players_list.get(uuid)
 	if who == null:
@@ -187,7 +219,5 @@ func _stand(name: String, dir: Vector3, height: float, n: int) -> void:
 		if now.distance_to(from) < 0.5:
 			break
 		from = now
-	var radius: float = _planet.planet_terrain.planet_data.radius
-	var under: Array = _ray(now.normalized(), radius)
-	say("[server] %s: it went on to %.1f m lower, %.1f m aside, %.2f m over what is there (%s)" % [name, height - now.length(),
-			(now - dir * now.dot(dir)).length(), now.length() - radius - float(under[0]), under[1]])
+	say("[server] %s: it went on to %.1f m lower, %.1f m aside; under it %s, over it %s" % [name, height - now.length(),
+			(now - dir * now.dot(dir)).length(), _met(who, now, -900.0), _met(who, now, 900.0)])

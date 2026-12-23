@@ -108,6 +108,7 @@ func _lines(many: int) -> String:
 	var all := PackedByteArray()
 	for fid: int in fids:
 		all.append_array(var_to_bytes([fid, profiles[fid]]))
+		say("[line] %d %s" % [fid, _digest(var_to_bytes(profiles[fid]))])
 	say("[hash] lines: %d, %s, still to come %s" % [fids.size(), _digest(all), _server.grade_profiles_incomplete()])
 	say("[lines] in %.0f s" % ((Time.get_ticks_msec() - t0) / 1000.0))
 	var out := PackedStringArray()

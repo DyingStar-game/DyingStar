@@ -7,8 +7,8 @@ const FOLDER := "res://scenes/planet/native/"
 const LET_BE := ["ShoreCliffNative.cs", "ShoreCliffShape.cs"]
 const LIBRARY := "\\bMathF?\\.(Sin|Cos|SinCos|Tan|Asin|Acos|Atan|Atan2|Sinh|Cosh|Tanh|Pow|Exp|Log|Log2|Log10|Cbrt)\\s*\\("
 const SCRIPTS := ["biome_relief", "mountain_noise", "mountain_relief", "rock_field_relief", "rock_impurity", "surface_noise",
-		"volcano_relief", "dm_volcan_relief", "dune_relief", "road/grade_geom", "road/road_bridge", "road/road_terrain", "pad/pad_bed", "pad/pad_levels",
-		"pad/village_bed", "pad/village_road_bed"]
+		"volcano_relief", "dm_volcan_relief", "dune_relief", "road/grade_geom", "road/road_bridge", "road/road_terrain",
+		"pad/pad_bed", "pad/pad_levels", "pad/village_bed", "pad/village_road_bed"]
 const ENGINE := "(^|[^_a-zA-Z.])(sin|cos|tan|asin|acos|atan|atan2|pow|exp|log)\\("
 
 
