@@ -284,6 +284,10 @@ var _next_bridge_retry_ms: int = 0
 ## Intervalle entre deux tentatives de rattrapage. Assez court pour que le pont existe bien
 ## avant qu'un joueur n'atteigne le gouffre, assez long pour ne rien peser.
 const BRIDGE_RETRY_INTERVAL_MS := 2000
+## The crossings are looked at a few at a time, more often: a frame does not wait for thousands of them.
+const BRIDGE_CATCH_UP_MS := 200
+const BRIDGE_CLIENT_BUDGET_USEC := 2000
+const BRIDGE_SERVER_BUDGET_USEC := 10000
 ## Same catch-up for the profiled lines (railways, graded roads), whose tiles
 ## are far more numerous than a bridge's: see [method _poll_starved_grade_profiles].
 var _next_grade_retry_ms: int = 0
@@ -1085,6 +1089,8 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		# turned a few degrees apart opened a wedge across the road (tarsis_3, 39.5643 W 24.8320 N).
 		# v74 → v75: a tunnel ring on a piece's end runs along the whole line too (GradeTunnel.build_piece,
 		# GradeGeom.with_tangent): the tube had the same wedge at a tile seam.
+		# v75 → v96: a chunk waits for the lines of the chunks around it, and what was laid out before all its tiles were here (a
+		# line, a bridge that is not one) is no longer kept (TileResidency, PlanetData; v76 to v95 are another change's).
 		# The chunk skirt build switch (Globals.ENABLED_DEV_TOOLS) is baked
 		# geometry too: a mesh cached with skirts must not be served without.
 		var _sk := "_sk%d" % int(Globals.is_dev_tool_enabled(&"build_chunk_skirts"))
@@ -1093,7 +1099,7 @@ func initialize(data: PlanetData, server_mode: bool) -> void:
 		var _rk := ""
 		if FileAccess.file_exists(RockCatalogue.PATH):
 			_rk = "_rk%s" % FileAccess.get_md5(RockCatalogue.PATH).substr(0, 8)
-		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v75%s%s%s%s%s%s%s%s%s" % [
+		var _cache_version := "%s_%d_%.0f_%.0f_%.1f_%.2f_tr%d_v96%s%s%s%s%s%s%s%s%s" % [
 			data.planet_name, data.export_nside, data.radius,
 			data.max_height, data.height_offset, data.terrain_exaggeration,
 			data.chunk_heightmap_res, _cor, _brg, _rw, _dv, _pz, _mt, _rd, _sk, _rk]
@@ -2654,6 +2660,9 @@ func _physics_process(_delta: float) -> void:
 	var _tp := _perf_begin()
 	_poll_starved_grade_profiles()
 	_perf_end("pre:grade_profiles", _tp)
+	_tp = _perf_begin()
+	_poll_starved_bridge_plans()
+	_perf_end("pre:bridge_plans", _tp)
 	# So does a pad whose elevation tiles have only just arrived.
 	_tp = _perf_begin()
 	_poll_starved_pads()
@@ -2671,7 +2680,6 @@ func _physics_process(_delta: float) -> void:
 
 	# ── Server: poll async collision chunk loading ────────────────
 	if is_server:
-		_poll_starved_bridge_plans()
 		planet_data.poll_line_merge()
 		if PropNet.prof_on:
 			var _t0: int = Time.get_ticks_usec()
@@ -7552,9 +7560,17 @@ func _poll_starved_bridge_plans() -> void:
 	var now := Time.get_ticks_msec()
 	if now < _next_bridge_retry_ms:
 		return
-	_next_bridge_retry_ms = now + BRIDGE_RETRY_INTERVAL_MS
-	if planet_data.retry_starved_bridge_plans().is_empty():
+	_next_bridge_retry_ms = now + BRIDGE_CATCH_UP_MS
+	var born := planet_data.retry_starved_bridge_plans(BRIDGE_SERVER_BUDGET_USEC if is_server else BRIDGE_CLIENT_BUDGET_USEC)
+	if born.is_empty():
 		return
+	# The road built there runs down into the chasm: laid again, cut open under the deck and its ramps.
+	var tiles := planet_data.bridge_plan_tiles(born)
+	_grade_reborn_tiles.merge(tiles)
+	_grade_generation += 1
+	_rebuild_chunks_on_tiles(tiles, -1, "a crossing planned late")
+	if not is_server:
+		return  # its decks come with the chunks
 	# Un plan né en retard ne se pose pas tout seul : les chunks qui le possèdent sont déjà
 	# résidents et ne rappelleront pas _spawn_bridges. On repasse dessus — l'appel est
 	# idempotent (il saute les travées dont le tablier existe déjà).
