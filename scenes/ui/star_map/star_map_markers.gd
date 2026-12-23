@@ -60,6 +60,7 @@ func refresh(planet: Planet, camera: Camera3D, gap_m: float) -> void:
 	var seen: Dictionary = {}
 	HomeLocation.ensure(planet, Player.own_horizon_id())  # the home, even far from it
 	MissionSites.ensure(planet)  # the zones the player's missions send them to
+	RepairTarget.mark(get_tree())  # what the player's repairs send them to fix, in orange
 	var tok: int = ClientPerf.scope_begin()  # map:markers, map:group on the [CPerf+] heartbeat
 	if planet != null and camera != null and is_inside_tree():
 		var metres_per_unit: float = 1.0 / maxf(global_basis.get_scale().x, 1.0e-30)
@@ -365,6 +366,22 @@ func _new_group() -> Dictionary:
 	add_child(count)
 	return {"members": [], "icon": icon, "count": count, "centre": Vector3.ZERO, "px": Vector2.ZERO,
 			"radius_px": 0.0}
+
+
+## What the chart made of [param marker] this frame, for the locate probe (LocateProbe): whether it is
+## drawn at all, where, how big, and whether a group stands for it. {} when the chart never took it.
+func probe_facts(marker: MapMarker) -> Dictionary:
+	if marker == null or not _shown.has(marker.get_instance_id()):
+		return {"taken": false, "footprint": str(marker.footprint()) if marker != null else ""}
+	var entry: Dictionary = _shown[marker.get_instance_id()]
+	var icon := entry["icon"] as Node3D
+	var grouped := false
+	for i: int in mini(_group_count, _groups.size()):
+		if (_groups[i]["members"] as Array).has(marker.get_instance_id()):
+			grouped = true
+	return {"taken": true, "shown": entry["shown"], "px": str(entry["px"]), "radius_px": entry["radius_px"],
+		"icon_m": entry["icon_m"], "icon_visible": icon.visible if icon != null else false, "grouped": grouped,
+		"tint": str(marker.icon_tint), "on_top": marker.on_top, "max_view_m": marker.max_view_m}
 
 
 func _drawn_for(id: int, marker: MapMarker) -> Dictionary:

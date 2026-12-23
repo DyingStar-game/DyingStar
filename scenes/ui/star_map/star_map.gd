@@ -1880,7 +1880,12 @@ func _follow_place(t: float) -> void:
 func _follow_ground(t: float) -> void:
 	var body: int = _cam.anchor_body
 	var height_m: float = (_view - _guard_radius()) / UNITS_PER_METRE
-	if body < 0 or body >= _bodies.size() or not follows_ground(height_m, _follow_dir != Vector3.ZERO):
+	var following_place: bool = _follow_dir != Vector3.ZERO
+	# Also on the WAY to a place on that body: a kiosk's "Locate" travels from the whole system down to a
+	# truck, and the spin of the seconds spent above GROUND_FOLLOW_M was never made up -- the view landed
+	# 300 m beside the truck, off a screen 140 m across (playtest 2026-12-23).
+	if body < 0 or body >= _bodies.size() \
+			or not (follows_ground(height_m, following_place) or (_cam.is_travelling() and not following_place)):
 		_spin_body = -1
 		return
 	var spin: Basis = _spin_basis(_bodies[body], t)
@@ -3579,11 +3584,12 @@ func _focus_mission_site(poi_id: String) -> bool:
 ## (Planet.to_local) -- the frame every service place is written in, and the one [method _frame_on_surface]
 ## turns onto the drawn sphere. Framed from [param altitude_m] above the ground there; 0 frames it as a town.
 ## False when the body is not on the chart or the place is its very centre.
-func _focus_local_place(body: int, at: Vector3, altitude_m: float) -> bool:
+## [param exact]: that height even when the view is already closer (a machine, focus_machine).
+func _focus_local_place(body: int, at: Vector3, altitude_m: float, exact: bool = false) -> bool:
 	if body < 0 or body >= _bodies.size() or at.is_zero_approx():
 		return false
 	_cam.select(body, str(_bodies[body]["key"]))
-	_frame_on_surface(body, at.normalized(), altitude_m)
+	_frame_on_surface(body, at.normalized(), altitude_m, exact)
 	return true
 
 
@@ -3594,7 +3600,8 @@ func _focus_local_place(body: int, at: Vector3, altitude_m: float) -> bool:
 func focus_machine(machine_id: String) -> bool:
 	if machine_id == "" or not is_instance_valid(_camera) or not is_inside_tree():
 		return false
-	var machine_host := _machine_host(machine_id)
+	RepairTarget.set_located(machine_id)  # orange on the chart, held or not yet
+	var machine_host := RepairTarget.host_of(get_tree(), machine_id)
 	var planet: Planet = SurfaceProbe.planet_of(machine_host) if machine_host != null else null
 	if planet == null:
 		return false
@@ -3602,21 +3609,10 @@ func focus_machine(machine_id: String) -> bool:
 		var key := str(_bodies[body]["key"])
 		if _live_planet(key) != planet:
 			continue
-		return _focus_local_place(body, planet.local_dir_of(machine_host.global_position), MACHINE_FOCUS_ALTITUDE_M)
+		# At that height whatever the view was: a truck seen from 2 m is a grey screen (playtest 2026-12-23).
+		return _focus_local_place(body, planet.local_dir_of(machine_host.global_position), MACHINE_FOCUS_ALTITUDE_M,
+				true)
 	return false
-
-
-## The loaded body a repair mission's `machineId` names: a machine's host, else a damageable body of that uuid;
-## null when neither is loaded here.
-func _machine_host(machine_id: String) -> Node3D:
-	for node: Node in get_tree().get_nodes_in_group(MachineBreakdown.GROUP):
-		var breakdown := node as MachineBreakdown
-		if breakdown != null and breakdown.machine_id() == machine_id:
-			return breakdown.host()
-	for target: Node3D in CharpyBody.all_in(get_tree()):
-		if CharpyBody.uuid_of(target) == machine_id:
-			return target
-	return null
 
 
 ## Show a mission's place: the first of [param targets] (MissionLocate.targets, the step under way's
@@ -3755,6 +3751,12 @@ func locate_probe_facts() -> Dictionary:
 	facts["drawn_basis"] = LocateProbe.basis_facts(drawn)
 	if planet_basis is Basis:
 		facts["planet_global_basis"] = LocateProbe.basis_facts(planet_basis)
+	var located := RepairTarget.located()
+	if located != "" and _markers != null:
+		var host := RepairTarget.host_of(get_tree(), located)
+		var marker := RepairTarget.own_marker(host) if host != null else null
+		facts["located_machine"] = {"id": located, "loaded": host != null, "has_marker": marker != null,
+			"marker": _markers.probe_facts(marker) if marker != null else {}, "gap_m": _gap() / UNITS_PER_METRE}
 	return facts
 
 
@@ -3845,8 +3847,9 @@ func _open_poi_cluster(first: int) -> void:
 ## A place on a world is reached by going to the world. There is nothing left to special-case.
 ##
 ## [param altitude_m], when positive, asks for a definite height above the ground AT THAT VERY POINT
-## rather than the proportional framing a town gets — which is what "show me where I am" means.
-func _frame_on_surface(body: int, local_dir: Vector3, altitude_m: float = 0.0) -> void:
+## rather than the proportional framing a town gets — which is what "show me where I am" means. Never closer
+## than the view already is, unless [param exact].
+func _frame_on_surface(body: int, local_dir: Vector3, altitude_m: float = 0.0, exact: bool = false) -> void:
 	if body < 0 or body >= _bodies.size() or float(_bodies[body]["radius_m"]) <= 0.0:
 		return
 	# The place is turned onto the screen through the sphere's basis, and the sphere is turned only once a
@@ -3868,7 +3871,7 @@ func _frame_on_surface(body: int, local_dir: Vector3, altitude_m: float = 0.0) -
 	var framing: float = POI_FOCUS_ZOOM
 	if altitude_m > 0.0:
 		framing = (ground + altitude_m * UNITS_PER_METRE) / radius_units
-	if _cam.anchor_body == body:
+	if _cam.anchor_body == body and not exact:
 		# Going to a place NEVER pulls back. The standard framing is a floor on how close it brings you,
 		# not a distance it insists on: already down among the villages, double-clicking the next one
 		# along is a slide across to it, and forcing the standard framing there threw the view back out

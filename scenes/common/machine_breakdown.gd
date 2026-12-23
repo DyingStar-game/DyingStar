@@ -243,14 +243,24 @@ func _state() -> Shown:
 
 ## Put [param machine] on the star chart while it is broken ([param on]), take it off once repaired.
 ## The marker hangs on the machine's chart subject (chart_subject), under a name of its own: two broken
-## parts of one lift are two markers.
+## parts of one lift are two markers. On a vehicle, the vehicle's own marker turns orange instead.
 func _mark_on_chart(machine: Node3D, on: bool) -> void:
 	if not on:
 		if is_instance_valid(_marker):
-			_marker.queue_free()
+			if _marker.name.begins_with(String(MARKER_NAME)):
+				_marker.queue_free()
+			else:
+				RepairTarget.unpaint(_marker)  # the vehicle's own, given its colours back
 		_marker = null
 		return
 	if is_instance_valid(_marker):
+		return
+	# A broken part of a vehicle (a truck's or a ship's dashboard) turns the vehicle's own pictogram orange:
+	# the player looks for the truck, not for a repair sign next to it (playtest 2026-12-23).
+	var vehicle := RepairTarget.marked_vehicle_of(machine)
+	if vehicle != null:
+		_marker = RepairTarget.own_marker(vehicle)
+		RepairTarget.paint(_marker)
 		return
 	_marker = chart_marker()
 	chart_subject(machine).add_child(_marker, true)
