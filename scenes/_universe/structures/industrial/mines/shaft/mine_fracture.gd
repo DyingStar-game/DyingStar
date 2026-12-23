@@ -296,12 +296,27 @@ static func to_mesh(block: Dictionary, wall_material: Material, crack_material: 
     return mesh if mesh.get_surface_count() > 0 else null
 
 
-## A block as a rock's source mesh: one closed surface (CSG carves it), centred on its centroid (where its body
-## stands). Null when empty.
+## A block as a rock's source mesh: one closed surface (its cuts carve it), centred on its centroid (where its body
+## stands). One mesh per block, shared by the block and all its pieces. Null when empty.
 static func rock_mesh(block: Dictionary) -> ArrayMesh:
+    if block.has("rock_mesh"):
+        return block.rock_mesh
+    var arrays := rock_arrays(block)
+    if arrays.is_empty():
+        return null
+    var mesh := ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    block["rock_mesh"] = mesh
+    return mesh
+
+
+## The surface arrays of [method rock_mesh]. [] when empty. Main thread, like it.
+static func rock_arrays(block: Dictionary) -> Array:
+    if block.has("rock_arrays"):
+        return block.rock_arrays
     var vertices: PackedVector3Array = block.get("vertices", PackedVector3Array())
     if vertices.is_empty():
-        return null
+        return []
     var centroid: Vector3 = block.centroid
     var centred := PackedVector3Array()
     centred.resize(vertices.size())
@@ -314,9 +329,8 @@ static func rock_mesh(block: Dictionary) -> ArrayMesh:
     arrays[Mesh.ARRAY_VERTEX] = centred
     arrays[Mesh.ARRAY_NORMAL] = block.get("normals", PackedVector3Array())
     arrays[Mesh.ARRAY_INDEX] = indices
-    var mesh := ArrayMesh.new()
-    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-    return mesh
+    block["rock_arrays"] = arrays
+    return arrays
 
 
 ## The hull points of a block, relative to its centroid (where its body stands).

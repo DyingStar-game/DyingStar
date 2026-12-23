@@ -50,6 +50,10 @@ var server_last_rotation = Vector3.ZERO
 # lost drop/settle message can't strand this prop under its old parent on clients (see PropNet).
 var server_last_parent_id: String = ""
 var server_parent_resend: int = 0
+## Server: the host's "motion" as last replicated (see PropRest): [] at rest, [x, y, z] its speed while it moves,
+## null when nobody ever said. And when that speed was read (ms).
+var server_motion: Variant = null
+var server_motion_ms: int = 0
 # Cached network uuid of the current parent, keyed by its instance id (see PropNet.server_tick):
 # reading `parent.uuid` runs a scripted getter on many hosts — far too hot once per prop per tick.
 var _parent_cache_id: int = 0
@@ -159,11 +163,29 @@ func _on_host_sleeping_state_changed() -> void:
 		return  # only ever connected on a RigidBody3D host, but the cache may have gone stale
 	var rb: RigidBody3D = body
 	if rb.sleeping and not PropNet.rides_parent(rb):
+		server_came_to_rest()
 		# Parked, not merely off: `sleeping = false` from a script wakes a body without this signal, and
 		# poll_parked still sees it.
 		_park()
 	else:
 		set_physics_process(true)
+
+## Server: the host lies still now. Said once, when the last thing said is that it moved.
+func server_came_to_rest() -> void:
+	if PropRest.is_moving(server_motion):
+		server_motion = []
+		server_prop_update({"motion": []})
+
+
+## Server: what lay on the host is woken as it goes: picked up, stored, loaded, destroyed. Not when its whole
+## neighbourhood goes with it (a chunk unloaded, a zone handed over: server_reparenting), nor off a carrier.
+func _exit_tree() -> void:
+	if Engine.is_editor_hint() or not _server_live or server_reparenting:
+		return
+	var host := get_parent() as RigidBody3D
+	if host != null and not (host is Vehicle) and not PropNet.rides_parent(host):
+		PropRest.wake_neighbours(host)
+
 
 ## A host that is NOT a RigidBody3D (StaticBody3D shelves and rocks, Node3D props) never moves on its
 ## own, so its tick can only ever find the pose it found last time — yet ~200 of them cost ~2.6 ms of
@@ -450,6 +472,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 		body.name = data["name"]
 	if data.get("terrain_settled") is Dictionary:
 		terrain_settled = data["terrain_settled"]
+	if data.has("motion"):
+		server_motion = data["motion"]
 	if body != null and body.has_method("apply_prop_data"):
 		body.apply_prop_data(data)
 	data_received.emit(data)
