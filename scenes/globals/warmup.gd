@@ -98,14 +98,15 @@ const INTRO_SCENES: Array[String] = [
 	"res://levels/menu_stage/mannequin.tscn",
 ]
 const ELEVATOR := "res://scenes/_universe/structures/industrial/truck_elevator/"
-## The mines' rock, which no scene names either (MineSite gives it the caves' milky rock at run time, CaveMineral),
+## The mines' rock, which no scene names either (MineSite gives it its milky rock at run time, CaveMineral),
 ## and the dust of a fallen layer: 72 pipelines compiled in one 10.7 s frame the first time a shaft was looked into
 ## (playtest 2026-11-11). Drawn on meshes made like the mine's own (mine_meshes), whose vertex format the pipelines
 ## depend on.
 const MINE_ROCK: Array[String] = [
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_wall.tres",
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_floor.tres",
-	"res://scenes/planet/cave/assets/crystal_corundum/corundum_rock_decor.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_wall.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_floor.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_crack.tres",
+	"res://scenes/planet/cave/assets/mine_corundum/mine_corundum_block.tres",
 ]
 const MINE_DUST_SHADER := preload("res://scenes/_universe/structures/industrial/mines/shaft/mine_dust.gdshader")
 ## A mining rock: drawn with its scene's materials and with the shader the game gives it at run time

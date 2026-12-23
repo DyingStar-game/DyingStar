@@ -10,9 +10,10 @@ using GDict = Godot.Collections.Dictionary;
 /// the very wall the cells show, its back face the new face. It is cut by two Voronoi diagrams, one on each side of
 /// the fault plane, each clipped by that plane: the fault is one of the cracks.
 ///
-/// Every block is the zero set of max(layer, its Voronoi cell, its side of the fault), polygonised on a lattice in
-/// the face frame. The cracks are planes, so the lattice renders them exactly. A [gap] shrinks every block across its
-/// cracks, so neighbouring blocks never overlap (two rigid bodies spawned interpenetrating fly apart).
+/// Every block is the zero set of the layer, polygonised on a lattice in the face frame, then cut by the planes of its
+/// Voronoi cell and of its side of the fault (BlockCutter): fresh rock breaks at sharp edges, and a lattice bevels
+/// every edge where two cracks meet. A [gap] shrinks every block across its cracks, so neighbouring blocks never
+/// overlap (two rigid bodies spawned interpenetrating fly apart).
 ///
 /// The layer is the dome of the face pushed back along the gallery: thick at its tip, it thins to nothing round its
 /// rim, where the dome runs along the gallery's walls. A block keeps only the part of its cell where the layer is at
@@ -24,8 +25,8 @@ public partial class CaveNetworkMesher
     /// frame -> network frame (origin on the floor at the face, -Z along the gallery). [box]: the lattice's box in the
     /// face frame. [seeds] / [sides]: the Voronoi sites (face frame) and the side of the fault each one lies on (1 =
     /// positive). The fault: points p with p.xy · [faultNormal] = [faultOffset]. Returns one dictionary per site, in
-    /// the seeds' order: index, site, side, dust, vertices / normals (network frame), wall and crack (triangle
-    /// indices, wound as BuildRegion's), centroid (network frame), volume (m³) and size (largest extent, m). A site
+    /// the seeds' order: index, site, side, dust, vertices / normals (network frame, split along the edges), corners
+    /// (each point of the surface once), wall and crack (triangle indices, wound as BuildRegion's), centroid (network frame), volume (m³) and size (largest extent, m). A site
     /// whose cell misses the layer comes back with no triangles and a volume of 0. Then the dust of the cells that
     /// reach where the layer is under [thin] (m) thick: index from the seeds' count on, dust true, site its cell.
     public GArray BuildFragments(CaveNetworkMesher after, Transform3D frame, Aabb box, double step, Vector3[] seeds,
@@ -198,20 +199,27 @@ public partial class CaveNetworkMesher
     {
         ["index"] = index, ["site"] = site, ["side"] = side, ["dust"] = dust,
         ["vertices"] = Array.Empty<Vector3>(), ["normals"] = Array.Empty<Vector3>(),
+        ["corners"] = Array.Empty<Vector3>(),
         ["wall"] = Array.Empty<int>(), ["crack"] = Array.Empty<int>(),
         ["centroid"] = Vector3.Zero, ["volume"] = 0.0, ["size"] = 0.0,
     };
 
-    /// <summary>One block, as an INDEXED closed surface: every crossing of a lattice edge is one vertex, shared by
-    /// all the triangles round it, so the block is a watertight 2-manifold (a consistent tetrahedral split leaves no
-    /// crack) that CSG can carve (RockMining cuts it with planes). Site [i]'s part of the layer at least [thin]
-    /// thick, or its [dust]: the part thinner than that.</summary>
+    /// <summary>One block, as a closed surface: every crossing of a lattice edge is one point, shared by all the
+    /// triangles round it (a consistent tetrahedral split leaves no crack), and every plane that cuts it closes it
+    /// again, so it can be carved further (RockMining cuts it with planes). Its vertices are split along its edges, for
+    /// their normals: one point of the surface can be several of them. Site [i]'s part of the layer at least [thin]
+    /// thick, or its [dust]: the part thinner than that. Without [planes] the lattice draws the cracks too, bevelling
+    /// the edges: what is left when a cut fails.</summary>
     private static GDict Fragment(int index, int i, Vector3[] seeds, int[] sides, Vector2 normal, double offset,
-        double halfGap, double thin, bool dust, Lattice lattice, Vector3I low, Vector3I high, Transform3D frame)
+        double halfGap, double thin, bool dust, Lattice lattice, Vector3I low, Vector3I high, Transform3D frame,
+        bool planes = true)
     {
         // Past the thin line, as a crack: > 0 out of this fragment.
         double ThinTerm(double thickness)
             => thin <= 0 ? double.NegativeInfinity : (dust ? thickness - thin : thin - thickness) + halfGap;
+        // Past one of this block's cracks, where the lattice draws them.
+        double PlaneTerm(Vector3 p)
+            => planes ? double.NegativeInfinity : CrackTerm(p, i, seeds, sides, normal, offset) + halfGap;
         const int Margin = 2;
         int x0 = Math.Max(low.X - Margin, 0), y0 = Math.Max(low.Y - Margin, 0), z0 = Math.Max(low.Z - Margin, 0);
         int x1 = Math.Min(high.X + Margin, lattice.Nx - 1);
@@ -229,25 +237,15 @@ public partial class CaveNetworkMesher
             double layer = lattice.Slab[gx + lattice.Nx * (gy + lattice.Ny * gz)];
             // The box's own rim reads as outside, so the block closes even where the box (or its margin) cuts it.
             bool rim = x == 0 || y == 0 || z == 0 || x == sx - 1 || y == sy - 1 || z == sz - 1;
-            double crack = Math.Max(CrackTerm(At(x, y, z), i, seeds, sides, normal, offset) + halfGap,
+            double crack = Math.Max(PlaneTerm(At(x, y, z)),
                 ThinTerm(lattice.Thickness[gx + lattice.Nx * (gy + lattice.Ny * gz)]));
             double value = rim ? Math.Max(Math.Max(layer, crack), step) : Math.Max(layer, crack);
             // Never exactly on the surface: a crossing at a sample would give a zero-length edge.
             field[x + sx * (y + sy * z)] = Math.Abs(value) < 1e-7 ? 1e-7 : value;
         }
-        Vector3 FieldGradient(int x, int y, int z)
-        {
-            int xa = Math.Max(x - 1, 0), xb = Math.Min(x + 1, sx - 1);
-            int ya = Math.Max(y - 1, 0), yb = Math.Min(y + 1, sy - 1);
-            int za = Math.Max(z - 1, 0), zb = Math.Min(z + 1, sz - 1);
-            double F(int ax, int ay, int az) => field[ax + sx * (ay + sy * az)];
-            return new Vector3((F(xb, y, z) - F(xa, y, z)) / Math.Max(xb - xa, 1),
-                (F(x, yb, z) - F(x, ya, z)) / Math.Max(yb - ya, 1), (F(x, y, zb) - F(x, y, za)) / Math.Max(zb - za, 1));
-        }
         long total = (long)sx * sy * sz;
         var vertexOf = new Dictionary<long, int>();
         var vertices = new List<Vector3>();
-        var normals = new List<Vector3>();
         int Vertex(int a, int b)
         {
             int lo = Math.Min(a, b), hi = Math.Max(a, b);
@@ -258,12 +256,10 @@ public partial class CaveNetworkMesher
             int hx = hi % sx, hy = hi / sx % sy, hz = hi / (sx * sy);
             double t = field[lo] / (field[lo] - field[hi]);
             vertices.Add(At(lx, ly, lz).Lerp(At(hx, hy, hz), t));
-            normals.Add(FieldGradient(lx, ly, lz).Lerp(FieldGradient(hx, hy, hz), t));
             vertexOf[key] = vertices.Count - 1;
             return vertices.Count - 1;
         }
-        var wall = new List<int>();
-        var crackFaces = new List<int>();
+        var triangles = new List<(int, int, int, int)>();
         var corners = new int[8];
         var densities = new double[8];
         var positions = new Vector3[8];
@@ -287,52 +283,98 @@ public partial class CaveNetworkMesher
                 foreach (var (a, b, c) in Tetra(positions, densities, corners, t, Vertex, vertices))
                 {
                     var centre = (vertices[a] + vertices[b] + vertices[c]) / 3.0;
-                    double cut = Math.Max(CrackTerm(centre, i, seeds, sides, normal, offset) + halfGap,
-                        ThinTerm(lattice.ThicknessAt(centre)));
-                    bool isCrack = cut >= lattice.At(centre);
-                    var target = isCrack ? crackFaces : wall;
-                    target.Add(a);
-                    target.Add(b);
-                    target.Add(c);
+                    double cut = Math.Max(PlaneTerm(centre), ThinTerm(lattice.ThicknessAt(centre)));
+                    triangles.Add((a, b, c, cut >= lattice.At(centre) ? BlockCutter.Crack : BlockCutter.Skin));
                 }
             }
         }
-        if (wall.Count + crackFaces.Count == 0) return EmptyFragment(index, i, sides[i], dust);
+        var cutter = new BlockCutter(vertices, triangles);
+        if (planes && !CutOut(cutter, i, seeds, sides, normal, offset, halfGap))
+        {
+            GD.PushWarning($"[BuildFragments] block {index}: not cut by its planes, left to the lattice");
+            return Fragment(index, i, seeds, sides, normal, offset, halfGap, thin, dust, lattice, low, high, frame, false);
+        }
+        return Measured(cutter, index, i, sides[i], dust, seeds[i], frame);
+    }
+
+    /// <summary>Cuts [cutter] down to site [i]'s side of the fault and to its Voronoi cell, [halfGap] inside both.
+    /// False when a cut fails.</summary>
+    private static bool CutOut(BlockCutter cutter, int i, Vector3[] seeds, int[] sides, Vector2 normal, double offset,
+        double halfGap)
+    {
+        double sign = sides[i] == 1 ? -1.0 : 1.0;
+        var fault = new Vector3(normal.X, normal.Y, 0) * sign;
+        double length = fault.Length();
+        if (!cutter.Cut(fault / length, sign * offset / length - halfGap)) return false;
+        for (int j = 0; j < seeds.Length; j++)
+        {
+            if (j == i || sides[j] != sides[i]) continue;
+            var between = seeds[j] - seeds[i];
+            if (between.Length() < 1e-9) continue;
+            var away = between.Normalized();
+            if (!cutter.Cut(away, away.Dot((seeds[i] + seeds[j]) * 0.5) - halfGap)) return false;
+        }
+        return true;
+    }
+
+    /// <summary>Two triangles of a block's skin turned from each other by more than this (cosine) make an edge.</summary>
+    private const double Crease = 0.82;
+
+    /// <summary>The fragment [cutter] holds, in the network frame ([frame]: face frame -> network frame), measured
+    /// round [reference], a point near it (the network's origin is far off).</summary>
+    private static GDict Measured(BlockCutter cutter, int index, int site, int side, bool dust, Vector3 reference,
+        Transform3D frame)
+    {
+        var points = cutter.Points;
         // Divergence theorem on the closed surface: (a, c, b) is wound with its normal out of the block.
         double volume = 0;
         var moment = Vector3.Zero;
-        var reference = seeds[i];
-        foreach (var list in new[] { wall, crackFaces })
-        {
-            for (int k = 0; k < list.Count; k += 3)
-            {
-                var ra = vertices[list[k]] - reference;
-                var rb = vertices[list[k + 1]] - reference;
-                var rc = vertices[list[k + 2]] - reference;
-                double tetra = ra.Dot(rc.Cross(rb)) / 6.0;
-                volume += tetra;
-                moment += (ra + rb + rc) * (tetra / 4.0);
-            }
-        }
-        if (volume <= 1e-9) return EmptyFragment(index, i, sides[i], dust);
         var lowest = new Vector3(double.MaxValue, double.MaxValue, double.MaxValue);
         var highest = -lowest;
-        var outVertices = new Vector3[vertices.Count];
-        var outNormals = new Vector3[vertices.Count];
-        for (int k = 0; k < vertices.Count; k++)
+        foreach (var (a, b, c, _) in cutter.Triangles)
         {
-            lowest = lowest.Min(vertices[k]);
-            highest = highest.Max(vertices[k]);
-            outVertices[k] = frame * vertices[k];
-            var n = normals[k];
-            outNormals[k] = n.LengthSquared() > 1e-18 ? (frame.Basis * n).Normalized() : frame.Basis.Y;
+            var ra = points[a] - reference;
+            var rb = points[b] - reference;
+            var rc = points[c] - reference;
+            double tetra = ra.Dot(rc.Cross(rb)) / 6.0;
+            volume += tetra;
+            moment += (ra + rb + rc) * (tetra / 4.0);
+            lowest = lowest.Min(points[a]).Min(points[b]).Min(points[c]);
+            highest = highest.Max(points[a]).Max(points[b]).Max(points[c]);
+        }
+        if (volume <= 1e-9) return EmptyFragment(index, site, side, dust);
+        var facing = cutter.CornerNormals(Crease);
+        var known = new Dictionary<(int, Vector3), int>();
+        var used = new HashSet<int>();
+        var vertices = new List<Vector3>();
+        var normals = new List<Vector3>();
+        var corners = new List<Vector3>();
+        var wall = new List<int>();
+        var crack = new List<int>();
+        for (int t = 0; t < cutter.Triangles.Count; t++)
+        {
+            var (a, b, c, face) = cutter.Triangles[t];
+            var target = face == BlockCutter.Skin ? wall : crack;
+            int corner = t * 3;
+            foreach (int p in new[] { a, b, c })
+            {
+                var key = (p, facing[corner++]);
+                if (!known.TryGetValue(key, out int at))
+                {
+                    known[key] = at = vertices.Count;
+                    vertices.Add(frame * points[p]);
+                    normals.Add((frame.Basis * key.Item2).Normalized());
+                    if (used.Add(p)) corners.Add(vertices[at]);
+                }
+                target.Add(at);
+            }
         }
         var extent = highest - lowest;
         return new GDict
         {
-            ["index"] = index, ["site"] = i, ["side"] = sides[i], ["dust"] = dust,
-            ["vertices"] = outVertices, ["normals"] = outNormals,
-            ["wall"] = wall.ToArray(), ["crack"] = crackFaces.ToArray(),
+            ["index"] = index, ["site"] = site, ["side"] = side, ["dust"] = dust,
+            ["vertices"] = vertices.ToArray(), ["normals"] = normals.ToArray(), ["corners"] = corners.ToArray(),
+            ["wall"] = wall.ToArray(), ["crack"] = crack.ToArray(),
             ["centroid"] = frame * (reference + moment / volume), ["volume"] = volume,
             ["size"] = Math.Max(extent.X, Math.Max(extent.Y, extent.Z)),
         };

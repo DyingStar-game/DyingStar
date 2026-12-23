@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://scenes/_universe/structures/industrial/mines/shaft/mine_corundum_rock.gdshader" id="1"]
+[ext_resource type="Texture2D" uid="uid://cmxvmps1gfe7p" path="res://assets/textures/grounds/rock/Rock029_2K_NormalGL.jpg" id="2"]
+[ext_resource type="Texture2D" uid="uid://vxpey5oemahf" path="res://assets/_universe/_shared/materials/minerals/corindon_saphir/corindon_saphir_diffuse.png" id="3"]
+
+[resource]
+resource_name = "mine_corundum_crack"
+render_priority = 0
+shader = ExtResource("1")
+shader_parameter/break_normal_tex = ExtResource("2")
+shader_parameter/grain_tex = ExtResource("3")
+shader_parameter/facet_size_m = 0.55
+shader_parameter/facet_tilt = 0.42
+shader_parameter/break_strength = 1.1
+shader_parameter/chip_tilt = 0.22
+shader_parameter/break_scale = 0.45
+shader_parameter/grain_size_m = 0.009
+shader_parameter/glint_share = 0.06

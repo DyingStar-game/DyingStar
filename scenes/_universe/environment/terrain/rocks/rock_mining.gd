@@ -998,8 +998,7 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 	if RockDebug.shared_material:
 		return _shared_debug_material()
 	var _mat_tok := RockDebug.t()
-	var mat := ShaderMaterial.new()
-	mat.shader = ROCK_VEIN_SHADER
+	var mat := _new_rock_material()
 	# The exterior belongs to the HOST ROCK when one was replicated; otherwise it keeps coming from
 	# the ore mineral's own rock_* fields (pre-host_rock_id behaviour). Relief and finish are read
 	# ONLY from a real host rock: taking them from the ore mineral would repaint every existing rock
@@ -1049,6 +1048,13 @@ func _make_rock_material(ore_threshold_v: float, ore_scale_v: float, with_groove
 	mat.set_shader_parameter("plane_normals", normals)
 	mat.set_shader_parameter("plane_offsets", offsets)
 	RockDebug.t_end("rock:material", _mat_tok)
+	return mat
+
+
+## The material [method _make_rock_material] fills in, one of its own each time. A mine's block has its own (MineRock).
+func _new_rock_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = ROCK_VEIN_SHADER
 	return mat
 
 
