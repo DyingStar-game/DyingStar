@@ -24,6 +24,7 @@ const TRANSMITTANCE_LUT_SIZE := Vector2(256.0, 64.0)
 const GameLook := preload("res://scenes/common/game_look.gd")
 ## By path, not by class name: a class added without a re-import is not known by its name yet.
 const MediumPassScript := preload("res://scenes/player/medium_pass.gd")
+const GroundPassFlagScript := preload("res://scenes/planet/ground_pass_flag.gd")
 ## The look of the frame (apply_look): exposure before the AgX tone mapper, then saturation and contrast after
 ## it (1 = unchanged). Set in GameLook; named here too for the readers that know them by this class.
 const LOOK_EXPOSURE := GameLook.LOOK_EXPOSURE
@@ -184,6 +185,7 @@ func _ready() -> void:
 	# player's rgpu line answers in one session once they can be thinned or removed.
 	_apply_quality()
 	SettingsManager.render.changed.connect(_on_render_changed)
+	add_child(GroundPassFlagScript.new())  # the ground's rock worked out once a frame, not twice, under the occlusion options
 	if ClientConfig.has_key("debug_atmo_view_steps") or ClientConfig.has_key("debug_atmo_light_steps"):
 		print("[Atmosphere] !! debug_atmo_*_steps — atmosphere sampled at %d x %d instead of 32 x 8."
 			% [view_steps, light_steps])

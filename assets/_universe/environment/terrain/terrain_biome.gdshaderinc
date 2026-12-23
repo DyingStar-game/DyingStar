@@ -1088,6 +1088,18 @@ void vertex() {
 	// skirt vertices, surface for terrain) — no displacement needed.
 }
 
+// The view whose depth pass is being drawn (GroundPassFlag): its camera's back axis, its projection's vertical scale. Zero, the
+// default: none is.
+uniform sampler2D depth_pass_view : filter_nearest, repeat_disable, hint_default_transparent;
+
+
+// Whether this is that pass of that view: a mirror or a reflection probe never recognises itself in it.
+bool in_depth_pass(mat4 inv_view, mat4 projection) {
+	vec4 view = texelFetch(depth_pass_view, ivec2(0), 0);
+	return view.w > 0.0 && distance(view.xyz, inv_view[2].xyz) < 1e-4 && abs(abs(projection[1][1]) - view.w) < 1e-3;
+}
+
+
 void fragment() {
 	// ── Base biome colour from vertex color ─────────────────────────
 	vec3 biome_color = mix(base_color.rgb, COLOR.rgb, vertex_color_strength);
@@ -1247,7 +1259,8 @@ void fragment() {
 	// weights sharpened against the texture's own brightness (a height blend: the transition follows
 	// the grain of the ground instead of the triangles).
 	// A variant with no texture keeps this shader's own detail (mod, sn_m) under its other settings.
-	float st_sum = nova_on ? dot(nova_w, vec4(1.0)) : 0.0;
+	// In the depth pass of the game's view, the mesh's normal is enough: its rock is worked out once, with the colours.
+	float st_sum = nova_on && !in_depth_pass(INV_VIEW_MATRIX, PROJECTION_MATRIX) ? dot(nova_w, vec4(1.0)) : 0.0;
 	vec3 st_col = vec3(1.0);
 	float st_rough = roughness;
 	// How much of the fragment is a glinting grain (sparkle, below).
