@@ -72,6 +72,16 @@ func test_a_place_picker_prints_a_name_and_not_an_id() -> void:
 	POI_CACHE.clear()
 
 
+func test_a_player_picker_prints_a_name_and_not_an_id() -> void:
+	# "Deliver passenger Alice to M0001": the passenger clause's title used to carry the uuid.
+	var picker := ServiceTargetPicker.new()
+	add_child_autofree(picker)
+	picker.setup(ServiceTargetPicker.Mask.PLAYERS, true)
+	picker.set_pick("1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "player", "Alice")
+	assert_eq(picker.param_label(), "Alice")
+	assert_eq(picker.param_value(), "1b2c3d4e-5f6a-4b7c-8d9e-0f1a2b3c4d5e", "the params still send the id")
+
+
 # ── The POI cache: a builder never loses the place it just placed ───────────────────────────────
 
 func test_the_cache_keeps_a_poi_it_created_even_when_it_is_not_listed() -> void:
