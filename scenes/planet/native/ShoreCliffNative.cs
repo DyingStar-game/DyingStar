@@ -118,9 +118,20 @@ public partial class ShoreCliffNative : RefCounted
         return added;
     }
 
+    // Each line's centre (unit) and how far its band goes from it (m), for LinesNear.
+    private double[] _centres = Array.Empty<double>();
+
     public void Finish()
     {
         _ready = _lines.Count > 0;
+        var centres = new double[_lines.Count * 4];
+        for (int i = 0, k = 0; i < _lines.Count; i++, k += 4)
+        {
+            var l = _lines[i];
+            centres[k] = l.Cx; centres[k + 1] = l.Cy; centres[k + 2] = l.Cz;
+            centres[k + 3] = l.Radius2D + l.Band;
+        }
+        _centres = centres;
         _index.Clear();
         var cells = new Dictionary<long, List<int>>();
         // The finest cell's side (m), at a face's corner: the ring of cells round each vertex covers the band.
@@ -204,8 +215,17 @@ public partial class ShoreCliffNative : RefCounted
     public int[] LinesNear(Vector3 dir, double reach)
     {
         var o = new List<int>();
-        for (int i = 0; i < _lines.Count; i++)
+        double len = dir.Length(), ux = dir.X / len, uy = dir.Y / len, uz = dir.Z / len;
+        double[] at = _centres;
+        for (int i = 0, k = 0; i < _lines.Count; i++, k += 4)
         {
+            // The chord to the line's centre, never longer than the arc below: most of the planet's lines stop here. Asked
+            // of the lines themselves, this took 5 ms a chunk on the main thread (tarsis_3, 2026-12-22).
+            if (at.Length > k)
+            {
+                double x0 = ux - at[k], y0 = uy - at[k + 1], z0 = uz - at[k + 2], far = (reach + at[k + 3]) / _radius;
+                if (x0 * x0 + y0 * y0 + z0 * z0 > far * far) continue;
+            }
             var l = _lines[i];
             // Within a chunk's reach of the line's centre (Faces' cone is too narrow for the coarse chunks).
             double d = dir.Length();

@@ -87,7 +87,7 @@ static func crack_edge_distance_m(dir: Vector3, radius: float,
 	if spacing_m <= 0.0 or width_m <= 0.0:
 		return INF
 	# LOD: skip the crack entirely once the mesh is too coarse to represent it.
-	if vtx_spacing_m > 0.0 and vtx_spacing_m >= width_m * 0.5:
+	if vtx_spacing_m > 0.0 and vtx_spacing_m >= width_m * CARVE_PITCH:
 		return INF
 	var nz := noise if noise != null else CrackNoise.plain()
 	if use_native_voronoi and nz.native != null:
@@ -145,6 +145,11 @@ static func _voronoi_site(x: Vector3, nz: CrackNoise) -> Vector3:
 	return site
 
 
+## A chunk carves the network when its pitch is under this share of a crack's width: about 3 vertices across at least, its walls where
+## they are to a few metres. Coarser, the ground shader draws them (crack_view.gdshaderinc: CRACK_CARVE_PITCH). At 2 the
+## chunks of a 99 m pitch had walls of their own, straight and up to 20 m off, seen to jump when the finer ones came.
+const CARVE_PITCH := 0.35
+
 ## How far inside the rim the foot of the wall sits, in metres: the
 ## horizontal run of the wall, so a 180 m wall stands at 89.98°. Not zero:
 ## the foot has to read as inside the crack (d < half) and the rim as outside.
@@ -187,7 +192,7 @@ static func crack_offset_from_edge(d_m: float, width_m: float, depth_m: float) -
 static func crack_rim_snap(dir: Vector3, radius: float, spacing_m: float, width_m: float,
 		vtx_spacing_m: float, max_move_m: float, noise: CrackNoise = null) -> Vector4:
 	if spacing_m <= 0.0 or width_m <= 0.0 \
-			or (vtx_spacing_m > 0.0 and vtx_spacing_m >= width_m * 0.5):
+			or (vtx_spacing_m > 0.0 and vtx_spacing_m >= width_m * CARVE_PITCH):
 		return Vector4(dir.x, dir.y, dir.z, INF)
 	var nz := noise if noise != null else CrackNoise.plain()
 	if use_native_voronoi and nz.native != null:

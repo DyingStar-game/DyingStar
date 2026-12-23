@@ -215,6 +215,34 @@ func test_coverage_stops_at_max_quadtree_depth() -> void:
 		"no chunks can exist finer than max depth — never covered")
 
 
+func test_a_body_waits_for_the_next_chunk_whose_blocks_stand_over_it() -> void:
+	var t := _make_terrain_with_active([])
+	t.planet_data = _make_planet_data(1024, 6356000.0)
+	t.planet_data.corundum_default_biome = true
+	var nside := t.planet_data.collision_detail_nside()
+	var ipix := HEALPix.vec2pix_nest(nside, Vector3(0.6, 0.3, 0.7).normalized())
+	var middle := HEALPix.pix2vec_nest(nside, ipix)
+	var next: int = HEALPix.get_neighbors_nest(nside, ipix).values()[0]
+	# Just inside the border the two share.
+	var near := middle
+	for k in 200:
+		var further := middle.lerp(HEALPix.pix2vec_nest(nside, next), k / 200.0).normalized()
+		if HEALPix.vec2pix_nest(nside, further) != ipix:
+			break
+		near = further
+	var mine := "hp_n%d_p%d" % [nside, ipix]
+	var other := "hp_n%d_p%d" % [nside, next]
+	assert_true(t.next_chunks_here(mine, near), "nobody asked for the next one: it never comes")
+	t._residency_keys = {mine: true, other: true}
+	assert_false(t.next_chunks_here(mine, near), "a block of the next one may stand here")
+	assert_true(t.next_chunks_here(mine, middle), "none reaches the middle of the chunk")
+	t._server_collision_chunks[other] = null
+	assert_true(t.next_chunks_here(mine, near), "it has come")
+	t._server_collision_chunks.erase(other)
+	t.planet_data.corundum_default_biome = false
+	assert_true(t.next_chunks_here(mine, near), "no block on this planet")
+
+
 # ===================================================================
 # 4. PlanetTerrain.residency_diff — what the item streaming reacts to
 # ===================================================================

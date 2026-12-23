@@ -83,6 +83,20 @@ func test_the_relief_does_not_depend_on_the_plane() -> void:
 	assert_gt(top, 100.0, "and there are mountains (highest %.0f m)" % top)
 
 
+func test_the_fine_tiles_are_where_one_stands_far_from_the_centre() -> void:
+	var rel := DmFineField.Relief.new()
+	rel.data = PlanetData.new()
+	rel.data.radius = RADIUS
+	rel.c = HEALPix.lonlat2vec(CENTRE.x, CENTRE.y)
+	rel.east = Vector3.UP.cross(rel.c).normalized()
+	rel.north = rel.c.cross(rel.east)
+	# Up to 2 000 km from it, as the longest ranges of tarsis_3 go.
+	for x: float in [0.0, 30000.0, 180000.0, 1100000.0, 2000000.0]:
+		var at := Vector2(x, -0.5 * x)
+		assert_lt(rel.plane_of(rel.dir_at(at.x, at.y) * (RADIUS + 5000.0)).distance_to(at), 3.0, "%.0f km" % (x / 1000.0))
+	assert_gt(rel.plane_of(-rel.c * RADIUS).length(), RADIUS, "nothing of it on the other side of the planet")
+
+
 func test_the_mask_bounds_the_massif() -> void:
 	if not MountainRelief.dm_massif_available():
 		return

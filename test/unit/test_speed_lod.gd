@@ -25,6 +25,26 @@ func test_a_step_held_is_left_only_well_below_its_speed() -> void:
 
 
 
+## Full detail back at once cut every ring of the landscape again in one update.
+func test_a_frame_shares_its_time_between_the_ground_and_the_rocks() -> void:
+	assert_eq(PlanetTerrain.budget_for(6.0, 30.0), 6.0, "a flight's slow frame is given no more than a quick one")
+	assert_almost_eq(PlanetTerrain.budget_for(6.0, 60.0), 6.0 * 60.0 / 16.7, 0.001, "a loading's is")
+	assert_eq(PlanetTerrain.budget_for(6.0, 500.0), 24.0)
+	assert_eq(PlanetTerrain.nova_share(10.0, 5.0), 1.0, "at the ground the rocks ahead come first")
+	assert_eq(PlanetTerrain.nova_share(0.0, 500.0), 1.0)
+	assert_eq(PlanetTerrain.nova_share(10.0, 500.0), PlanetTerrain.NOVA_LEAST_SHARE)
+
+
+func test_the_detail_comes_back_little_by_little() -> void:
+	var scale := 0.5
+	for i in 16:
+		var next := PlanetTerrain.speed_lod_finer(scale, 1.0, 0.25)
+		assert_between(next / scale, 1.0, 1.05)
+		scale = next
+	assert_lt(scale, 0.75, "half the way after 4 s")
+	assert_eq(PlanetTerrain.speed_lod_finer(scale, 1.0, PlanetTerrain.SPEED_LOD_FINER_S), 1.0, "and no further")
+
+
 ## A slow frame delays the LOD update: the speed comes from the clock, not from the updates' nominal pace.
 func test_a_slow_frame_does_not_inflate_the_speed() -> void:
 	var t := PlanetTerrain.new()

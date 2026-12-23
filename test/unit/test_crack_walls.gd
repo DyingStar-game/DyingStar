@@ -123,9 +123,17 @@ func test_the_walls_stand_vertical_with_square_edges() -> void:
 		var idx: PackedInt32Array = a[Mesh.ARRAY_INDEX]
 		var tris := PackedVector3Array()
 		var tn := PackedVector3Array()
-		for k in idx.size():
-			tris.append(v[idx[k]] + origin)
-			tn.append(n[idx[k]])
+		var on_grid := {}
+		for k in 33 * 33:
+			on_grid[v[k]] = true
+		for k in range(0, idx.size(), 3):
+			# The end of a wall carried on past the chunk's border (canal_wall_ends) has a corner off the grid. Drawn only:
+			# the ground met there is the next chunk's.
+			if not (on_grid.has(v[idx[k]]) and on_grid.has(v[idx[k + 1]]) and on_grid.has(v[idx[k + 2]])):
+				continue
+			for j in 3:
+				tris.append(v[idx[k + j]] + origin)
+				tn.append(n[idx[k + j]])
 		var pitch := HEALPix.pixel_side_length(int(c[0]), _pd.radius) / 32.0
 		var m := _measure(tris, tn, pitch)
 		var faces: PackedVector3Array = c[3]
@@ -303,3 +311,68 @@ func test_flat_ground_where_the_carve_starts_is_no_wall() -> void:
 	assert_eq((split[1] as PackedInt32Array).size(), 3, "180 m down over 25: a wall, with corners of its own")
 	for normal: Vector3 in (split[2] as PackedVector3Array):
 		assert_lt(absf(normal.dot(up)), PlanetChunk.WALL_FLAT_COS, "and a wall's normal")
+
+
+## Next to a coarser chunk, the rim moved onto the canal's edge left a wedge open at the end of its wall: the sky showed
+## through it, and the sun drew it on the canal's floor (2026-12-22).
+func test_the_ground_reaches_the_border_where_the_snap_drew_it_in() -> void:
+	# 2 x 2 cells of 50 m, all canal floor; the middle point of the side y = 0 was slid 40 m in, onto the foot of a wall.
+	var radius := 6.0e6
+	var centre := Vector3(0.0, radius, 0.0)
+	var rows: Array[PackedVector3Array] = []
+	var dirs := PackedVector3Array()
+	var verts := PackedVector3Array()
+	var carved := PackedByteArray()
+	for y in 3:
+		var line := PackedVector3Array()
+		for x in 3:
+			line.append((centre + Vector3(50.0 * x, 0.0, 50.0 * y)).normalized())
+			var at := (centre + Vector3(50.0 * x, 0.0, 40.0 if y == 0 and x == 1 else 50.0 * y)).normalized()
+			dirs.append(at if y == 0 and x == 1 else line[x])
+			verts.append(dirs[-1] * radius - centre)
+			carved.append(1)
+		rows.append(line)
+	var ground := PackedInt32Array([4, 7, 5])
+	var seen := signf((verts[7] - verts[4]).cross(verts[5] - verts[4]).y)
+	var fill := PlanetChunk.border_fill(rows, dirs, carved, verts, centre, 2, ground)
+	var area := 0.0
+	for e: Array in fill:
+		var c: Vector3 = (e[1][1] - e[1][0]).cross(e[1][2] - e[1][0])
+		assert_eq(signf(c.y), seen, "seen from the same side as the ground")
+		area += absf(c.y) * 0.5
+	assert_almost_eq(area, 0.5 * 100.0 * 40.0, 5.0, "the whole of what was left open, once")
+	carved[1] = 0
+	assert_eq(PlanetChunk.border_fill(rows, dirs, carved, verts, centre, 2, ground).size(), 0, "not across a wall")
+	assert_eq(PlanetChunk.border_fill(rows, PackedVector3Array(Array(rows[0]) + Array(rows[1]) + Array(rows[2])), carved, verts,
+			centre, 2, ground).size(), 0, "nothing where nothing moved")
+
+
+func test_a_wall_goes_on_past_the_border_of_its_chunk() -> void:
+	# A grid of 3 x 3 cells of 25 m, the canal's edge between its second and third rows of points, square to the border x = 0.
+	var centre := Vector3(0.0, 6.0e6, 0.0)
+	var verts := PackedVector3Array()
+	var carved := PackedByteArray()
+	for y in 4:
+		for x in 4:
+			verts.append(Vector3(25.0 * x, -180.0 if y >= 2 else 0.0, 25.0 * y))
+			carved.append(1 if y >= 2 else 0)
+	var n := Vector3(0.0, 0.0, 1.0)
+	var ends := PlanetChunk.canal_wall_ends(PackedInt32Array([4, 5, 8]), PackedVector3Array([n, n, n]), carved, verts, centre, 3)
+	assert_eq(ends.size(), 4, "the side on the border, two triangles, and the ground and the canal's floor beside")
+	var facet := (verts[5] - verts[4]).cross(verts[8] - verts[4]).dot(n)
+	for e: Array in ends.slice(2):
+		assert_gt((e[2] as Vector3).dot(Vector3.UP), 0.999)
+		assert_gt((e[1][1] - e[1][0]).cross(e[1][2] - e[1][0]).dot(Vector3.UP) * facet, 0.0, "seen from above")
+		var heights := [e[1][0].y, e[1][1].y, e[1][2].y]
+		assert_lt(heights.max() - heights.min(), 1.0, "flat, at the top or at the bottom")
+		assert_true(is_equal_approx(heights.max(), 0.0) or is_equal_approx(heights.max(), -180.0), "never above its ground")
+	var furthest := 0.0
+	for e: Array in ends.slice(0, 2):
+		var at: PackedVector3Array = e[1]
+		assert_gt((at[1] - at[0]).cross(at[2] - at[0]).dot(n) * facet, 0.0, "seen from the same side as the wall")
+		for k in 3:
+			furthest = minf(furthest, at[k].x)
+			assert_lte(at[k].z, verts[e[0][k]].z, "never out of the rock")
+	assert_almost_eq(furthest, -PlanetChunk.WALL_END_M, 0.01)
+	assert_eq(PlanetChunk.canal_wall_ends(PackedInt32Array([5, 6, 9]), PackedVector3Array([n, n, n]), carved, verts, centre, 3).size(), 0,
+			"none away from the border")

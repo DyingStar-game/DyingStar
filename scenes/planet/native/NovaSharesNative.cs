@@ -230,8 +230,8 @@ public partial class NovaSharesNative : RefCounted
             return t.Whole;
         // BiomeQuery._dir_to_lonlat
         Vector3 d = dir.Normalized();
-        double lon = Math.Atan2(-d.Z, d.X) * (180.0 / Math.PI);
-        double lat = Math.Asin(d.Y < -1.0 ? -1.0 : (d.Y > 1.0 ? 1.0 : d.Y)) * (180.0 / Math.PI);
+        double lon = CanyonMath.Atan2(-d.Z, d.X) * (180.0 / Math.PI);
+        double lat = CanyonMath.Asin(d.Y < -1.0 ? -1.0 : (d.Y > 1.0 ? 1.0 : d.Y)) * (180.0 / Math.PI);
         if (!(lon >= t.LonMin && lon <= t.LonMax && lat >= t.LatMin && lat <= t.LatMax))
             return t.Whole;
         List<int> cell = t.Cells[Cell(lat, t.LatMin, t.CellH, t.Side) * t.Side + Cell(lon, t.LonMin, t.CellW, t.Side)];

@@ -61,11 +61,21 @@ internal sealed partial class DmMassifShape
     private static readonly double[] GY = { 1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, 1, -1, -1 };
     private static readonly double[] GZ = { 0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1, 0, 0, 1, -1 };
 
-    private static double Grad(long i, long j, long k, long seed, double dx, double dy, double dz)
+    // The gradients at the eight corners of the cells read last, on each thread, like MountainNoiseCore.Vnoise's hashes.
+    private const int KeptGradients = 256;
+
+    private struct Gradients
     {
-        int g = (int)(MountainNoiseCore.HashI(i, j, k, seed) & 15);
-        return GX[g] * dx + GY[g] * dy + GZ[g] * dz;
+        public long Seed, X, Y, Z;
+        public byte A, B, C, D, E, F, G, H;
+        public bool Read;
     }
+
+    [ThreadStatic] private static Gradients[] _gradients;
+
+    private static byte Pick(long i, long j, long k, long seed) => (byte)(MountainNoiseCore.HashI(i, j, k, seed) & 15);
+
+    private static double Grad(byte g, double dx, double dy, double dz) => GX[g] * dx + GY[g] * dy + GZ[g] * dz;
 
     /// <summary>3-D gradient noise, about [-1, 1]: its zero surfaces are thin, so 1 − |g| draws sharp crests.</summary>
     private static double Gnoise(double x, double y, double z, long seed)
@@ -76,11 +86,19 @@ internal sealed partial class DmMassifShape
         double wx = tx * tx * tx * (tx * (tx * 6.0 - 15.0) + 10.0);
         double wy = ty * ty * ty * (ty * (ty * 6.0 - 15.0) + 10.0);
         double wz = tz * tz * tz * (tz * (tz * 6.0 - 15.0) + 10.0);
-        double n000 = Grad(ix, iy, iz, seed, tx, ty, tz), n100 = Grad(ix + 1, iy, iz, seed, tx - 1, ty, tz);
-        double n010 = Grad(ix, iy + 1, iz, seed, tx, ty - 1, tz), n110 = Grad(ix + 1, iy + 1, iz, seed, tx - 1, ty - 1, tz);
-        double n001 = Grad(ix, iy, iz + 1, seed, tx, ty, tz - 1), n101 = Grad(ix + 1, iy, iz + 1, seed, tx - 1, ty, tz - 1);
-        double n011 = Grad(ix, iy + 1, iz + 1, seed, tx, ty - 1, tz - 1);
-        double n111 = Grad(ix + 1, iy + 1, iz + 1, seed, tx - 1, ty - 1, tz - 1);
+        ref Gradients g = ref (_gradients ??= new Gradients[KeptGradients])[(int)((ix * 73 + iy * 19 + iz * 7 + seed * 37) & (KeptGradients - 1))];
+        if (!g.Read || g.X != ix || g.Y != iy || g.Z != iz || g.Seed != seed)
+        {
+            g.Read = true; g.X = ix; g.Y = iy; g.Z = iz; g.Seed = seed;
+            g.A = Pick(ix, iy, iz, seed); g.B = Pick(ix + 1, iy, iz, seed);
+            g.C = Pick(ix, iy + 1, iz, seed); g.D = Pick(ix + 1, iy + 1, iz, seed);
+            g.E = Pick(ix, iy, iz + 1, seed); g.F = Pick(ix + 1, iy, iz + 1, seed);
+            g.G = Pick(ix, iy + 1, iz + 1, seed); g.H = Pick(ix + 1, iy + 1, iz + 1, seed);
+        }
+        double n000 = Grad(g.A, tx, ty, tz), n100 = Grad(g.B, tx - 1, ty, tz);
+        double n010 = Grad(g.C, tx, ty - 1, tz), n110 = Grad(g.D, tx - 1, ty - 1, tz);
+        double n001 = Grad(g.E, tx, ty, tz - 1), n101 = Grad(g.F, tx - 1, ty, tz - 1);
+        double n011 = Grad(g.G, tx, ty - 1, tz - 1), n111 = Grad(g.H, tx - 1, ty - 1, tz - 1);
         double x00 = n000 + (n100 - n000) * wx, x10 = n010 + (n110 - n010) * wx;
         double x01 = n001 + (n101 - n001) * wx, x11 = n011 + (n111 - n011) * wx;
         double y0 = x00 + (x10 - x00) * wy, y1 = x01 + (x11 - x01) * wy;

@@ -133,8 +133,8 @@ static func height_offset(dist_m: float, radius_m: float, depth_m: float) -> flo
 static func lonlat_to_dir(lon_deg: float, lat_deg: float) -> Vector3:
 	var lon := deg_to_rad(lon_deg)
 	var lat := deg_to_rad(lat_deg)
-	var cl := cos(lat)
-	return Vector3(cl * cos(lon), sin(lat), -cl * sin(lon))
+	var cl := PortableMath.cosine(lat)
+	return Vector3(cl * PortableMath.cosine(lon), PortableMath.sine(lat), -cl * PortableMath.sine(lon))
 
 
 # ── Baked crater pipeline (heightmap generation) ──────────────────
@@ -168,7 +168,7 @@ static func prepare_baked_craters(
 		# Outer rim in metres → angular threshold on the unit sphere.
 		var outer_m := cr_r * RIM_OUTER_MULT
 		var outer_angle := outer_m / planet_radius  # radians (small-angle)
-		cos_thresh[i] = cos(outer_angle)
+		cos_thresh[i] = PortableMath.cosine(outer_angle)
 	return {
 		"dirs": dirs,
 		"radii": radii,
@@ -213,7 +213,7 @@ static func apply_craters(
 		var cr_r: float = float(cr["radius_m"])
 		var outer_m := cr_r * RIM_OUTER_MULT
 		var d := vertex_dir.dot(cr_dir)
-		if d < cos(outer_m / planet_radius):
+		if d < PortableMath.cosine(outer_m / planet_radius):
 			continue
 		var dist_m := acos(clampf(d, -1.0, 1.0)) * planet_radius
 		total += height_offset(dist_m, cr_r, float(cr["depth_m"]))

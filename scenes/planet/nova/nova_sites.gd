@@ -23,6 +23,10 @@ const SITES := [
 	["massif/foot", "Massif : pied des parois"],
 	["massif/slope", "Massif : pentes"],
 	["massif/crest", "Massif : arêtes et sommets"],
+	["crack", "Canal du plateau"],
+	["crack/wall_foot", "Canal du plateau : pied des parois"],
+	["crack/bed", "Canal du plateau : milieu du fond"],
+	["block/passage", "Plateau : passages entre les grands blocs"],
 ]
 
 ## The landforms that tell a point's zone, each a script with two static functions:
@@ -32,7 +36,8 @@ const SITES := [
 ##       chunk draws there ([param altitude_m] over the planet's radius), "" when none.
 const PackCanyonSite := preload("res://scenes/planet/nova/sites/pack_canyon_site.gd")
 const MassifSite := preload("res://scenes/planet/nova/sites/massif_site.gd")
-const PROVIDERS := [PackCanyonSite, MassifSite]
+const CrackSite := preload("res://scenes/planet/nova/sites/crack_site.gd")
+const PROVIDERS := [PackCanyonSite, MassifSite, CrackSite]
 
 ## The labels of SITES, in order (the Nova editor's list).
 static func labels() -> Array:

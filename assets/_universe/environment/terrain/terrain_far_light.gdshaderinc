@@ -29,6 +29,10 @@ instance uniform vec3 chunk_center_local : instance_index(2);
 instance uniform vec4 far_air_scattering : instance_index(3);
 // The column's vertical absorption optical depth, per channel.
 instance uniform vec3 far_air_absorption : instance_index(4);
+// What lights the chunk (PlanetTerrain._ease_sunlight): x how much of Godot's sun it takes (ALBEDO is dimmed by it), y the
+// least of the star's light it emits itself. (1, 0) near, (1, 1) on the celestial layer, between the two for a moment as a
+// body changes from one to the other: at once, the whole ground flashed.
+instance uniform vec2 chunk_sunlight : instance_index(8) = vec2(1.0, 0.0);
 // How far a chunk still stands on its parent's shape: 1 when it has just replaced it, easing to 0
 // (PlanetTerrain, LOD_MORPH_MS). CUSTOM2.xyz holds each vertex's step to that shape (meshes without it read 0),
 // CUSTOM2.w the edges it lies on; lod_morph_edges the edges allowed to move (PlanetTerrain._lod_morph_edges).
@@ -73,6 +77,17 @@ float far_light_blend(float cam_dist) {
 }
 
 
+// How much of Godot's sun the ground takes: what the star's light it emits (far_light_emission) leaves. Taking all of it
+// as well, the ground 100 to 250 km off was lit twice as one came down from orbit, and dimmed again. On the celestial
+// layer no sun reaches it: whole there, for the sky's light.
+float far_light_sun_share(float cam_dist) {
+	if (chunk_sunlight.x >= 1.0 && chunk_sunlight.y >= 1.0) {
+		return 1.0;
+	}
+	return 1.0 - max(far_light_blend(cam_dist), chunk_sunlight.y);
+}
+
+
 // A far body's ground of albedo [param ground] seen through its air: the column's albedo (Eddington,
 // conservative: AtmosphereLod.column_albedo is its twin), lit at [param mu_star] (cosine of the star's
 // height), dimmed by what the column absorbs on the way down and back up to [param mu_view].
@@ -88,7 +103,7 @@ vec3 far_air(vec3 ground, float mu_star, float mu_view) {
 // (world space), through the body's air when it has some, faded in by [param cam_dist].
 // [param view] is VIEW_MATRIX and [param vertex_view] the fragment's VERTEX (view space).
 vec3 far_light_emission(vec3 albedo, vec3 radial, float cam_dist, mat4 view, vec3 vertex_view) {
-	float blend = far_light_blend(cam_dist);
+	float blend = max(far_light_blend(cam_dist), chunk_sunlight.y);
 	float mu_star = max(dot(radial, star_dir_world), 0.0);
 	vec3 seen = albedo;
 	if (far_air_scattering.w > 0.0 && blend > 0.0) {

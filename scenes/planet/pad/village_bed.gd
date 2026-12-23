@@ -93,7 +93,7 @@ static func fit(rec: Dictionary, sampler: Callable, m_per_deg: float) -> Diction
 			syy += y * y
 	var mean := sum_h / float(n)
 	var g := Vector2(sxh / sxx if sxx > 0.0 else 0.0, syh / syy if syy > 0.0 else 0.0)
-	var cap := tan(deg_to_rad(MAX_SLOPE_DEG))
+	var cap := PortableMath.tangent(deg_to_rad(MAX_SLOPE_DEG))
 	if g.length() > cap:
 		g = g.normalized() * cap
 	out["z0"] = snappedf(mean, PadSettings.Q_Z_M)

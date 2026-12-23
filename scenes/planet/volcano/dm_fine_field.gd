@@ -20,6 +20,7 @@ const MASSIF_SINK_PER_PITCH := 2.0
 const MASSIF_SPLIT := 1.2
 ## A shore cliff's wall, drawn by its own mesh.
 const SHORE_WALL := preload("res://scenes/planet/volcano/shore_wall_field.gd")
+const CRYSTALS := preload("res://scenes/planet/volcano/massif_crystals.gd")
 ## Tiles are drawn up to this distance (m).
 const FAR_M := 96000.0
 ## Side of a collision tile (m) and its level: the finest.
@@ -44,6 +45,15 @@ const REFRESH_PER_ALTITUDE := 0.02
 const REST_S := 0.2
 ## Seconds before asking again for the tiles of a massif whose record was still downloading (Relief.unanswered).
 const RETRY_S := 0.5
+## Seconds between two looks at the data of the tiles waiting for it (data_here).
+const LOOK_S := 0.25
+## Queued tiles looked at in a frame.
+const LOOKS_PER_FRAME := 12
+## How far (m) past a tile its ground is read.
+const AROUND_M := 128.0
+## Tiles up to this side (m), those near the viewer, are drawn from the data the server's collision has, never from what
+## stands in for it while it is downloading. The wider ones are drawn at once, from what is here.
+const SURE_TILE_M := 512.0
 ## At least this long (s) between two lines of the log from one field.
 const LOG_S := 10.0
 
@@ -70,11 +80,16 @@ class Relief:
 	## A shore cliff (ShoreCliffFineNative, Dying Cliffs): drawn with a massif's rock, its ground read without the
 	## cracks (the terrain layer's plateau under its slabs).
 	var shore := false
+	## Massif: its crystals where it stands on a corundum plateau (MassifCrystals), null elsewhere.
+	var crystals: RefCounted = null
 	## Massif: [level, ix, iy] -> whether that quadtree tile touches it (the mask is read on a grid of points).
 	var _touch := {}
 	var _touch_lock := Mutex.new()
 	## Massif: pack tile (DM_MASK_NSIDE) -> whether it names the massif; only the tiles read for good.
 	var _named := {}
+	## Export tile -> HELD once it and those around it are on this machine, else when to look again (µs) (data_here). Main thread.
+	var looked := {}
+	const HELD := -1
 	## Massif: a tile asked since this was last cleared could not be answered, its pack tile still downloading.
 	var unanswered := false
 
@@ -147,21 +162,34 @@ class Relief:
 	func dir_at(x: float, y: float) -> Vector3:
 		return (c + (east * x + north * y) / data.radius).normalized()
 
-	## The ground without the relief at (x east, y north) — the same on client and server, worker-thread safe.
-	func ground(x: float, y: float) -> float:
+	## The ground without the relief at (x east, y north) — the same on client and server, worker-thread safe. [param frame]
+	## (ground_frame): what is read once for several points.
+	func ground(x: float, y: float, frame: PlanetData.TileFrame = null) -> float:
 		var d := dir_at(x, y)
+		var h := data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, frame, 0.0,
+				CrackCarve.NONE if shore else CrackCarve.AUTO)
 		if shore:
-			return data.sample_height_for_direction(d, -1, -1, Vector2i(-1, -1), null, -1, null, 0.0, CrackCarve.NONE)
-		var h := data.sample_height_for_direction(d)
+			return h
 		if volcano != null:
 			h -= VolcanoRelief.offset(d, data.radius, volcano, data._mtn_finest_spacing)
 		return h
 
-	## (x east, y north) of a point of the planet's frame.
+	## The height tiles under a few points of the ground, each loaded and climbed once. It holds no mountain nor canal of its own:
+	## the ground read through it is the one read without, to the bit.
+	func ground_frame() -> PlanetData.TileFrame:
+		var frame := data.make_tile_frame()
+		frame.native = null
+		frame.native_ok = false
+		return frame
+
+	## (x east, y north) of a point of the planet's frame, as dir_at reads them back. A massif's plane goes on for a
+	## thousand kilometres and more from its centre: taken straight down on it, that point was 17 km off its tiles there, and
+	## neither the fine ones nor their collision were where one stood (2026-12-22). Far past it, a third of the way round
+	## the planet, some place where nothing of it is.
 	func plane_of(p: Vector3) -> Vector2:
 		var unit := p.normalized()
-		var d := unit - c
-		return Vector2(d.dot(east), d.dot(north)) * data.radius
+		var up := unit.dot(c)
+		return Vector2(unit.dot(east), unit.dot(north)) * (data.radius / up) if up > 0.1 else Vector2.ONE * 10.0 * data.radius
 
 	## Is [param eye] (the planet's frame) so far that no tile can be wanted? Exact: a wanted root tile has its
 	## middle within FAR_M + 0.71 side of the viewer, and within extent_m + 0.71 side of the relief's centre.
@@ -200,6 +228,7 @@ static func relief_of_massif(data: PlanetData, zone: MountainRelief.Zone) -> Rel
 	r.native = zone.dm
 	r.zone_key = zone.dm_key
 	r.look_seed = zone.prm.seed
+	r.crystals = CRYSTALS.of(data, zone)
 	return r
 
 
@@ -245,23 +274,52 @@ static func refresh_step(finest: int) -> float:
 	return REFRESH_M * float(LEVELS[finest][0]) / TILE_M
 
 
+## Is everything the tile at (x0, y0) of [param size] metres is made from on this machine: its ground, its massif's outline,
+## and what its crystals read further out? What is missing is asked for. Main thread, the server's as the client's.
+static func data_here(rel: Relief, x0: float, y0: float, size: float) -> bool:
+	var level: int = rel.data.export_nside
+	var tiles := {}
+	for j in 3:
+		for i in 3:
+			var p := Vector2(x0, y0) + Vector2(i, j) * 0.5 * (size + 2.0 * AROUND_M) - Vector2(AROUND_M, AROUND_M)
+			tiles[HEALPix.vec2pix_nest(level, rel.dir_at(p.x, p.y))] = true
+	if rel.crystals != null:
+		# What the crystals of the tile are made from reaches kilometres away: the data of each site of it.
+		var m: float = rel.crystals.native.Around(true)
+		for tile: int in rel.crystals.native.Pixels(level, x0 - m, y0 - m, x0 + size + m, y0 + size + m):
+			tiles[tile] = true
+	var now := Time.get_ticks_usec()
+	var here := true
+	for tile: int in tiles:
+		var again: int = rel.looked.get(tile, 0)
+		if again <= now and again != Relief.HELD:
+			again = Relief.HELD if TileResidency.request_chunk_tiles(rel.data, level, tile, false, true) \
+					else now + int(LOOK_S * 1e6)
+			rel.looked[tile] = again
+		here = here and again == Relief.HELD
+	return here
+
+
 ## The arrays of the tile whose south-west corner is (x0, y0), of [param size] metres a side at [param pitch]:
 ## [vertices, normals, indices, colours] relative to rel.origin_of(x0, y0). Worker-thread safe; the client's
 ## mesh and the server's collision both come from here. [param with_look]: a massif's tile also carries what its rock
-## is drawn from (DmMassifNative.BuildDrawnTile), the client's only.
-static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: float, with_look := false) -> Array:
+## is drawn from (DmMassifNative.BuildDrawnTile), the client's only; on a corundum plateau it has its crystals too
+## (DmCrystalNative.BuildDrawnTile). [param crystals_met]: [the faces of a massif's tile with its crystals], for the collision.
+static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: float, with_look := false,
+		crystals_met := false) -> Array:
 	# The ground without the relief is smooth: 4 cells a tile side, one more ring around (reading it is the cost of a tile).
 	var gp := size / 4.0
 	var gn := 4 + 3
 	var ground := PackedFloat64Array()
 	ground.resize(gn * gn)
+	var frame := rel.ground_frame()
 	for j in gn:
 		for i in gn:
-			ground[j * gn + i] = rel.ground(x0 + (i - 1) * gp, y0 + (j - 1) * gp)
+			ground[j * gn + i] = rel.ground(x0 + (i - 1) * gp, y0 + (j - 1) * gp, frame)
 	if rel.shore:
 		var stint := PackedFloat64Array()
-		stint.resize(3 * gn * gn)
-		for j in gn:
+		stint.resize(3 * gn * gn if with_look else 0)  # nobody sees the collision
+		for j in gn if with_look else 0:
 			for i in gn:
 				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(x0 + (i - 1) * gp, y0 + (j - 1) * gp))
 				stint[3 * (j * gn + i)] = gc.r
@@ -277,12 +335,14 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 		var mask := PackedFloat64Array()
 		var tint := PackedFloat64Array()
 		mask.resize(gn * gn)
-		tint.resize(3 * gn * gn)
+		tint.resize(3 * gn * gn if with_look else 0)  # nobody sees the collision
 		for j in gn:
 			for i in gn:
 				var mx := x0 + (i - 1) * gp
 				var my := y0 + (j - 1) * gp
 				mask[j * gn + i] = rel.mask_at(mx, my)
+				if not with_look:
+					continue
 				# The plain's colour there (the biome the massif stands on): the rock takes its hue (dm_massif.gdshader).
 				var gc: Color = rel.data.ground_albedo_at(rel.dir_at(mx, my))
 				tint[3 * (j * gn + i)] = gc.r
@@ -292,7 +352,13 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 		# dunes): where it has not risen yet its mesh sinks deep enough to stay under the real ground at that pitch.
 		var cells := int(round(size / pitch))
 		var sink := RIM_SINK_M + MASSIF_SINK_PER_PITCH * pitch
+		if crystals_met:
+			return [rel.crystals.native.BuildCollision(x0, y0, cells, pitch, ground, gn, x0 - gp, y0 - gp, gp, mask,
+					rel.origin_of(x0, y0), sink)]
 		if with_look:
+			if rel.crystals != null and rel.crystals.any_in(x0, y0, x0 + size, y0 + size):
+				return rel.crystals.native.BuildDrawnTile(rel.native, x0, y0, cells, pitch, ground, gn, x0 - gp, y0 - gp, gp, mask,
+						tint, rel.origin_of(x0, y0), sink, SKIRT_M)
 			return rel.native.BuildDrawnTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
 					y0 - gp, gp, mask, tint, rel.origin_of(x0, y0), sink, SKIRT_M)
 		return rel.native.BuildTile(rel.data.radius, x0, y0, cells, pitch, ground, gn, x0 - gp,
@@ -304,6 +370,10 @@ static func tile_arrays(rel: Relief, x0: float, y0: float, size: float, pitch: f
 ## The collision of the finest tile (ix, iy): its own triangles at COLLISION_PITCH_M, without its skirt,
 ## relative to rel.origin_of(ix · TILE_M, iy · TILE_M).
 static func collision_shape(rel: Relief, ix: int, iy: int) -> ConcavePolygonShape3D:
+	if rel.crystals != null and rel.crystals.any_in(ix * TILE_M, iy * TILE_M, (ix + 1) * TILE_M, (iy + 1) * TILE_M):
+		var standing := ConcavePolygonShape3D.new()
+		standing.set_faces(tile_arrays(rel, ix * TILE_M, iy * TILE_M, TILE_M, COLLISION_PITCH_M, false, true)[0])
+		return standing
 	var arr := tile_arrays(rel, ix * TILE_M, iy * TILE_M, TILE_M, COLLISION_PITCH_M)
 	var verts: PackedVector3Array = arr[0]
 	var idx: PackedInt32Array = arr[2]
@@ -331,6 +401,8 @@ static func collision_shape(rel: Relief, ix: int, iy: int) -> ConcavePolygonShap
 static func tiles_near(rel: Relief, dir: Vector3, radius_m: float) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	var c := rel.plane_of(dir)
+	# The plane stretches the ground away from its centre.
+	radius_m *= 1.0 + c.length_squared() / (rel.data.radius * rel.data.radius)
 	for iy in range(int(floor((c.y - radius_m) / TILE_M)), int(floor((c.y + radius_m) / TILE_M)) + 1):
 		for ix in range(int(floor((c.x - radius_m) / TILE_M)), int(floor((c.x + radius_m) / TILE_M)) + 1):
 			var m := Vector2((ix + 0.5) * TILE_M, (iy + 0.5) * TILE_M)
@@ -354,6 +426,8 @@ static func build_chain(rel: Relief, anchor: Vector2) -> Node3D:
 var _tiles := {}
 var _wanted := {}
 var _queue: Array[String] = []
+## The queued tiles whose data was not here when last looked at -> when to look again (µs).
+var _waiting := {}
 var _joins_dirty := false
 var _running := 0
 var _built := 0
@@ -385,7 +459,25 @@ static func build(rel: Relief, mat: Material) -> Node3D:
 	return f
 
 
+## The way to the star, for the crystals' material (the chunks' star_dir_world), and who tells it (PlanetTerrain).
+var star_of := Callable()
+var _star := Vector3.UP
+
+
+func _turn_to_star() -> void:
+	var now: Vector3 = star_of.call()
+	if now.is_equal_approx(_star):
+		return
+	_star = now
+	for t: Dictionary in _tiles.values():
+		if t.node != null and t.has("palette"):
+			for mi: MeshInstance3D in (t.node as Node).get_children():
+				mi.set_instance_shader_parameter("star_dir_world", _star)
+
+
 func _process(_delta: float) -> void:
+	if star_of.is_valid():
+		_turn_to_star()
 	if Time.get_ticks_usec() < _rest_until:
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -428,7 +520,15 @@ func _process(_delta: float) -> void:
 	# A tile reads the plain's colour on its worker: not before the ground's images have been (NovaBody.means_ready).
 	var nova: NovaBody = _rel.data.nova
 	var colours := nova == null or nova.means_ready
-	while colours and not _queue.is_empty() and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
+	var next := _queue.size()
+	var looks := LOOKS_PER_FRAME
+	while colours and next > 0 and looks > 0 and started < STARTS_PER_FRAME and _running < MAX_RUNNING:
+		next -= 1
+		if _waiting.get(_queue[next], 0) > Time.get_ticks_usec():
+			continue
+		looks -= 1
+		if not _may_start(_queue[next]):
+			continue
 		if _mat == null and _chain_anchor.is_finite():
 			var dir := HEALPix.lonlat2vec(_chain_anchor.x, _chain_anchor.y)
 			var albedo := _rel.data.ground_albedo_at(dir)
@@ -444,7 +544,8 @@ func _process(_delta: float) -> void:
 				_mat = DmFineMeshNode.material(_rel.east, _rel.c, _rel.north, albedo)
 			else:
 				_mat = DmFineMeshNode.massif_material(_rel.east, _rel.c, _rel.north, albedo, _rel.look_seed)
-		var key: String = _queue.pop_back()
+		var key: String = _queue[next]
+		_queue.remove_at(next)
 		var w: Array = _wanted[key]
 		var t := {"node": null, "task": true, "dead": false}
 		_tiles[key] = t
@@ -464,6 +565,17 @@ func _process(_delta: float) -> void:
 		_update_joins()
 		_joins_dirty = false
 		ClientPerf.scope_end("dm:joins", tok_joins)
+
+
+## May the queued tile [param key] be built? One near the viewer (SURE_TILE_M), once its data is here.
+func _may_start(key: String) -> bool:
+	var w: Array = _wanted[key]
+	var size: float = LEVELS[w[2]][0]
+	if size <= SURE_TILE_M and not data_here(_rel, w[0], w[1], size):
+		_waiting[key] = Time.get_ticks_usec() + int(LOOK_S * 1e6)
+		return false
+	_waiting.erase(key)
+	return true
 
 
 ## Leaving the tree: the tasks no worker has started have nothing left to do.
@@ -560,15 +672,56 @@ func _build_tile(t: Dictionary, x0: float, y0: float, level: int) -> void:
 	if arr.size() > 3:
 		arrays[Mesh.ARRAY_COLOR] = arr[3]  # the relief's height over the ground (dm_roche.gdshader: fade at the foot)
 	var edges := {"verts": _edges(arr[0]), "norms": _edges(arr[1])}
-	if arr.size() > 4:
+	if arr.size() > 4 and not (arr[4] as PackedColorArray).is_empty():
 		edges["colors"] = _edges(arr[3])
 		edges["looks"] = _edges(arr[4])
 	var mesh := _mesh(arrays, arr[4] if arr.size() > 4 else PackedColorArray())
-	_tile_built.call_deferred(t, mesh, edges, _rel.origin_of(x0, y0), (Time.get_ticks_usec() - t0) / 1000.0)
+	# On a corundum plateau (DmCrystalNative): its crystals and the ground between them, in the terrain's own material.
+	var crystals := []
+	if arr.size() > 7:
+		edges["wear"] = _edges(arr[7])
+		crystals = [_crystal_mesh(arr[5]), arr[6]]
+	_tile_built.call_deferred(t, mesh, edges, _rel.origin_of(x0, y0), (Time.get_ticks_usec() - t0) / 1000.0, crystals)
+
+
+## A mesh of DmCrystalNative's arrays, for the terrain's own material (PlateauBlocks._mesh_of); null when they are empty.
+static func _crystal_mesh(a: Array) -> ArrayMesh:
+	if a.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = a[0]
+	arrays[Mesh.ARRAY_NORMAL] = a[1]
+	arrays[Mesh.ARRAY_INDEX] = a[2]
+	arrays[Mesh.ARRAY_COLOR] = a[3]
+	arrays[Mesh.ARRAY_TEX_UV] = a[4]
+	arrays[Mesh.ARRAY_CUSTOM0] = a[5]
+	arrays[Mesh.ARRAY_CUSTOM3] = a[6]
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+			(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+			| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT))
+	return mesh
+
+
+## The node of a [method _crystal_mesh] of the tile at [param origin], told what the terrain's material reads per chunk.
+func _crystal_node(mesh: ArrayMesh, palette: PackedInt32Array, origin: Vector3) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = _rel.data.nova.material
+	mi.set_instance_shader_parameter("chunk_origin_mod", _origin_mod(origin))
+	mi.set_instance_shader_parameter("chunk_center_local", origin)
+	mi.set_instance_shader_parameter("chunk_pitch_m", COLLISION_PITCH_M)  # nothing painted: the canals stop at its foot
+	mi.set_instance_shader_parameter("nova_palette", Vector4(palette[0], palette[1], palette[2], palette[3]))
+	mi.set_instance_shader_parameter("star_dir_world", _star)
+	return mi
 
 
 ## A mesh of [param arrays]; [param look] (a massif's, DmMassifNative.BuildDrawnTile) rides in CUSTOM0 for dm_massif.gdshader.
+## Null without a triangle.
 static func _mesh(arrays: Array, look: PackedColorArray) -> ArrayMesh:
+	if (arrays[Mesh.ARRAY_INDEX] as PackedInt32Array).is_empty():
+		return null
 	var mesh := ArrayMesh.new()
 	var flags := 0
 	if not look.is_empty():
@@ -578,7 +731,7 @@ static func _mesh(arrays: Array, look: PackedColorArray) -> ArrayMesh:
 	return mesh
 
 
-func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vector3, ms: float) -> void:
+func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vector3, ms: float, crystals := []) -> void:
 	_running -= 1
 	_built += 1
 	_built_ms += ms
@@ -597,6 +750,11 @@ func _tile_built(t: Dictionary, mesh: ArrayMesh, edges: Dictionary, origin: Vect
 	if _rel.shore:
 		# The terrain's texture position (chunk_origin_mod + vertex): the rim's slabs carry on the ground's.
 		mi.set_instance_shader_parameter("dm_origin_mod", _origin_mod(origin))
+	if not crystals.is_empty():
+		t.palette = crystals[1]
+		mi.set_instance_shader_parameter("corundum_near", 1.0)
+		if crystals[0] != null:
+			mi.add_child(_crystal_node(crystals[0], crystals[1], origin))
 	add_child(mi)
 	t.node = mi
 	t.edges = edges
@@ -660,6 +818,7 @@ func _update_joins() -> void:
 		var norms := PackedVector3Array()
 		var colors := PackedColorArray()
 		var looks := PackedColorArray()
+		var wear := PackedColorArray()
 		for side in 4:
 			if adjacent[side] == "":
 				continue
@@ -670,14 +829,26 @@ func _update_joins() -> void:
 			_bridge(tile.edges.verts[side], other.edges.verts[facing], start, shift, verts, idx)
 			norms.append_array(tile.edges.norms[side])
 			norms.append_array(other.edges.norms[facing].slice(start, start+33))
-			if tile.edges.has("looks"):
-				colors.append_array(tile.edges.colors[side])
-				colors.append_array(other.edges.colors[facing].slice(start, start + 33))
-				looks.append_array(tile.edges.looks[side])
-				looks.append_array(other.edges.looks[facing].slice(start, start + 33))
+			if _rel.zone_key != "" or _rel.shore:
+				for of: Array in [[tile, side, 0, 65], [other, facing, start, start + 33]]:
+					colors.append_array(_edge_of(of[0], "colors", of[1], of[2], of[3], Color(1.0, 1.0, 1.0)))
+					if tile.edges.has("wear") and not of[0].edges.has("wear"):
+						for k in range(colors.size() - 33, colors.size()):
+							colors[k].r = 0.0  # its red is not how near the corundum lies
+					looks.append_array(_edge_of(of[0], "looks", of[1], of[2], of[3], Color(60.0, 0.0, 0.5, 1.0)))
+					wear.append_array(_edge_of(of[0], "wear", of[1], of[2], of[3], Color(0.0, 0.0, 0.0, -1.0)))
 		if verts.is_empty():
 			continue
 
+		if tile.edges.has("wear"):
+			# The strips between corundum corners wear it, the rest the usual rock.
+			var part := _crystal_mesh(_rel.crystals.native.BuildJoin(verts, norms, idx, wear, tile.palette))
+			idx = _rel.crystals.native.Others(idx, wear)
+			if part != null:
+				tile.join = _crystal_node(part, tile.palette, mi.position)
+				mi.add_child(tile.join)
+			if idx.is_empty():
+				continue
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		arrays[Mesh.ARRAY_VERTEX] = verts
@@ -691,8 +862,23 @@ func _update_joins() -> void:
 		join.set_instance_shader_parameter("dm_tile_origin", mi.position - _rel.c * _rel.data.radius)
 		if _rel.shore:
 			join.set_instance_shader_parameter("dm_origin_mod", _origin_mod(mi.position))
+		if tile.edges.has("wear"):
+			join.set_instance_shader_parameter("corundum_near", 1.0)
+		if tile.has("join"):
+			(tile.join as Node).add_child(join)
+			continue
 		mi.add_child(join)
 		tile.join = join
+
+
+## Values [param from] to [param to] of a tile's edge ([member _edges], by name), or that many [param none] where it has none.
+static func _edge_of(tile: Dictionary, what: String, side: int, from: int, to: int, none: Color) -> PackedColorArray:
+	if tile.edges.has(what):
+		return tile.edges[what][side].slice(from, to)
+	var out := PackedColorArray()
+	out.resize(to - from)
+	out.fill(none)
+	return out
 
 
 ## A position of the body wrapped like the terrain's texture position (PlanetTerrain: chunk_origin_mod).

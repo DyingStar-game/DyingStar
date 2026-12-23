@@ -77,11 +77,13 @@ vec2 slab_cells(vec2 q, float cell, bool edges, out vec2 edge_dir) {
 	vec2 x = q / cell, i = floor(x), f = x - i;
 	vec2 best_r = vec2(0.0), best_g = vec2(0.0);
 	float d1 = 1e9;
+	vec2 seeds[9];
 	for (int a = -1; a <= 1; a++) {
 		for (int b = -1; b <= 1; b++) {
 			vec2 g = vec2(float(a), float(b));
 			vec2 k = mod(i + g, n);
 			vec2 r = g + vec2(slab_hash(k), slab_hash(k + 71.3)) * 0.85 + 0.075 - f;
+			seeds[a * 3 + b + 4] = r;
 			float d = dot(r, r);
 			if (d < d1) { d1 = d; best_r = r; best_g = k; }
 		}
@@ -89,15 +91,26 @@ vec2 slab_cells(vec2 q, float cell, bool edges, out vec2 edge_dir) {
 	edge_dir = vec2(0.0);
 	float edge = 1e9;
 	if (edges) {
-		for (int a = -2; a <= 2; a++) {
-			for (int b = -2; b <= 2; b++) {
-				if (abs(a) + abs(b) > 3) continue;
-				vec2 g = vec2(float(a), float(b));
-				vec2 k = mod(i + g, n);
-				vec2 r = g + vec2(slab_hash(k), slab_hash(k + 71.3)) * 0.85 + 0.075 - f;
-				vec2 dr = r - best_r;
-				if (dot(dr, dr) > 1e-6) {
-					vec2 nd = normalize(dr);
+		for (int j = 0; j < 9; j++) {
+			vec2 dr = seeds[j] - best_r;
+			if (dot(dr, dr) > 1e-6) {
+				vec2 nd = normalize(dr);
+				float e = dot(0.5 * (best_r + seeds[j]), nd);
+				if (e < edge) { edge = e; edge_dir = nd; }
+			}
+		}
+		// A seed at |r| puts its joint at (|r| - |best_r|) / 2 at the nearest: the cells two away, 1.075 at least from the
+		// cell's rim, are worked out only where one of them could still come closer (one point in ten or so).
+		vec2 rim = min(f, 1.0 - f);
+		float lb = sqrt(d1);
+		if (2.0 * edge + lb > 1.075 + min(rim.x, rim.y)) {
+			for (int a = -2; a <= 2; a++) {
+				for (int b = -2; b <= 2; b++) {
+					if (max(abs(a), abs(b)) < 2 || abs(a) + abs(b) > 3) continue;
+					vec2 g = vec2(float(a), float(b));
+					vec2 k = mod(i + g, n);
+					vec2 r = g + vec2(slab_hash(k), slab_hash(k + 71.3)) * 0.85 + 0.075 - f;
+					vec2 nd = normalize(r - best_r);
 					float e = dot(0.5 * (best_r + r), nd);
 					if (e < edge) { edge = e; edge_dir = nd; }
 				}

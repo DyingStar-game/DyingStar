@@ -187,7 +187,7 @@ static func regions_near(dir: Vector3, halo_m: float, radius: float) -> PackedIn
 	var ang := halo_m / radius
 	for i in 8:
 		var a := TAU * float(i) / 8.0
-		var p := (dir + (t * cos(a) + b * sin(a)) * ang).normalized()
+		var p := (dir + (t * PortableMath.cosine(a) + b * PortableMath.sine(a)) * ang).normalized()
 		var r := HEALPix.vec2pix_nest(REGION_NSIDE, p)
 		if not out.has(r):
 			out.append(r)

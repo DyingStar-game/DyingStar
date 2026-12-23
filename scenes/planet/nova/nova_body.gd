@@ -21,7 +21,7 @@ const NOT_AXES := ["name", "color_hex", "biome_type", "biome_index", "coverage",
 ## Bump when what a chunk bakes for Nova changes (vertex channels, routing).
 const BAKE_VERSION := 5
 ## Columns of the parameter texture, one RGBA float texel each (see terrain_biome.gdshader, nova_*).
-const PARAM_COLUMNS := 19
+const PARAM_COLUMNS := 23
 ## The ground shader with Nova's code compiled in (terrain_biome.gdshader leaves it out, for every other body).
 const NOVA_SHADER := "res://assets/_universe/environment/terrain/terrain_biome_nova.gdshader"
 ## The micro-grain every ground can lay over itself close to the camera ("ground/grain_*", "ground/sparkle_*"),
@@ -523,7 +523,8 @@ func ground_look(id: int) -> Dictionary:
 
 func _read_look(id: int) -> Dictionary:
 	var base := _texture_at(id, "ground/albedo_texture")
-	if base == null:
+	# A corundum plateau's rock (corundum_rock.gdshaderinc) reads no texture of the ground's: nothing to copy at a foot.
+	if base == null or (corundum_look(id).c0 as Color).a > 0.0:
 		return {}
 	# albedo_layer / orh_layer: where the ground shader's arrays hold these images (refresh_ground's rows),
 	# -1 when they do not (no arrays made, an image that does not load).
@@ -573,6 +574,23 @@ func shore_look(id: int) -> Dictionary:
 		var t := _colour_of(resolve(id, "ground/shore_slab_tint%d" % (k + 1)))
 		out["c%d" % k] = Color(minf(t.r * mod.r, 1.0), minf(t.g * mod.g, 1.0), minf(t.b * mod.b, 1.0))
 	return out
+
+
+## The corundum rock of variant [param id]'s ground (corundum_rock.gdshaderinc): c0 its light tint and how much of this
+## look there is (0 = none: a rock without colours, or ground/corundum 0), c1 its dark tint and the gloss, c2 its core's
+## and the veins, all from rocks.json, linear; clarity: how deep the eye reads into it.
+func corundum_look(id: int) -> Dictionary:
+	var pair := RockCatalogue.colors_of(rock_of(id))
+	if pair.size() < 2 or not bool(resolve(id, "ground/corundum")):
+		return {"c0": Color(0, 0, 0, 0), "c1": Color(0, 0, 0, 0), "c2": Color(0, 0, 0, 0), "clarity": 0.0}
+	var core := RockCatalogue.core_colors_of(rock_of(id))
+	var c0 := (pair[0] as Color).srgb_to_linear()
+	var c1 := (pair[1] as Color).srgb_to_linear()
+	var c2 := (core[1] as Color).srgb_to_linear() if core.size() >= 2 else c1
+	c0.a = 1.0
+	c1.a = float(resolve(id, "ground/corundum_gloss"))
+	c2.a = float(resolve(id, "ground/corundum_vein"))
+	return {"c0": c0, "c1": c1, "c2": c2, "clarity": float(resolve(id, "ground/corundum_clarity"))}
 
 
 ## The rock this pull is measured from: its hue changes nothing.
@@ -1105,6 +1123,12 @@ func refresh_ground() -> void:
 		_params_img.set_pixel(17, id, sl.mod)
 		# Column 18: the rock's own colour mixed into those hues (rock_wall_tint: chroma, share).
 		_params_img.set_pixel(18, id, sl.tint)
+		# Columns 19 to 22: the corundum rock (corundum_rock.gdshaderinc): its three tints, how much of it, its gloss, its
+		# veins, its clarity.
+		var cor := corundum_look(id)
+		for k in 3:
+			_params_img.set_pixel(19 + k, id, cor["c%d" % k])
+		_params_img.set_pixel(22, id, Color(float(cor.clarity), 0.0, 0.0, 0.0))
 		# Then the sparkle's density, the first material's roughness offset, the grain's strength.
 		_params_img.set_pixel(12, id, Color(float(resolve(id, "ground/sparkle_density")),
 				float(resolve(id, "ground/roughness_offset")), float(resolve(id, "ground/grain_strength")), 0.0))

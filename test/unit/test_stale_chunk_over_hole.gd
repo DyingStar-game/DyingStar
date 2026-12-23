@@ -9,7 +9,7 @@ class AssemblyTerrain extends PlanetTerrain:
 	var assembled_keys: Array[String] = []
 	var requeued_keys: Array[String] = []
 
-	func _assemble_visual_chunk(info: Dictionary, _mesh: ArrayMesh) -> void:
+	func _assemble_visual_chunk(info: Dictionary, _mesh: ArrayMesh, _blocks: RefCounted = null) -> void:
 		assembled_keys.append(info.key)
 		_active_chunks[info.key] = info
 

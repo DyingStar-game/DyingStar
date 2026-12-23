@@ -586,14 +586,14 @@ static func _build_pack_native(data: PlanetData, hp_nside: int, hp_ipix: int, gr
 	var status: int = nv.RefinePackStatus()
 	if status != 1:
 		return {"status": status}
-	# The engine's sine and cosine (HEALPix._face_xy_to_vec's): .NET's differ from them by an ulp now and then.
+	# HEALPix._face_xy_to_vec's sine and cosine.
 	var sines := PackedFloat64Array()
 	var cosines := PackedFloat64Array()
 	sines.resize(phis.size())
 	cosines.resize(phis.size())
 	for i in phis.size():
-		sines[i] = sin(phis[i])
-		cosines[i] = cos(phis[i])
+		sines[i] = PortableMath.sine(phis[i])
+		cosines[i] = PortableMath.cosine(phis[i])
 	return nv.RefinePackFinish(sines, cosines)
 
 
