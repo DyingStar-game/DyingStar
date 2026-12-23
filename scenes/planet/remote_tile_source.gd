@@ -613,6 +613,14 @@ func _may_ask(url: String) -> bool:
 	return ok
 
 
+## Did the service answer that this tile does not exist (404), though its presence map announces it? It never comes.
+func is_lost(nside: int, ipix: int) -> bool:
+	_mutex.lock()
+	var lost: bool = _misses.has(tile_url(nside, ipix))
+	_mutex.unlock()
+	return lost
+
+
 ## Retient l'échec de la tuile [param url] ([param res] : la réponse de _request).
 ##
 ## Seul un 404 est définitif : la tuile n'est pas sur le service, la redemander ne servirait à

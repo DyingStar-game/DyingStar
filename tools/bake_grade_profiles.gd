@@ -167,7 +167,7 @@ func _bake(planet: String) -> bool:
 		if not _wait_tiles(data, tiles_by_fid[fid], fid):
 			continue
 		var tc := Time.get_ticks_msec()
-		var prof := _compute_parallel(data, road)
+		var prof := _compute_whole(data, road)
 		if not bool(prof.get("ok", false)):
 			_err("[GradeBake] %s fid %d: GradeProfile refused the line" % [planet, fid])
 			continue
@@ -198,11 +198,12 @@ func _bake(planet: String) -> bool:
 		# chain on the planet's own source and fetch those ancestors.
 		_fetch_ancestors(data, span_tiles.keys())
 		data._ensure_bridge_plans()
-		if data.bridge_plans_incomplete():
-			_err("[GradeBake] %s: %d span(s) still wait for their tile — crossings not baked"
-					% [planet, data._bridge_spans_starved.size()])
+		if not _wait_crossings(data):
+			_err("[GradeBake] %s: %d road(s) and %d span(s) still wait for their tiles — crossings not baked"
+					% [planet, data._span_roads.size(), data._bridge_spans_starved.size()])
 			bridges_ok = false
 		else:
+			spans = data.get_bridge_spans()
 			bridges = {"spans": spans, "plans": data._bridge_plans}
 			_say("[GradeBake] %s: %d deck plan(s) over %d span tile(s) in %d s"
 					% [planet, data._bridge_plans.size(), span_tiles.size(),
@@ -317,10 +318,51 @@ func _wait_tiles(data: PlanetData, tiles: Dictionary, fid: int) -> bool:
 			_say, func(t: String) -> void: _err(t + " — line not baked"))
 
 
+## The profile of [param road], read again while a height of it was blended with a tile across a border not here yet
+## (PlanetData.TileFrame.awaited), once that one is fetched.
+func _compute_whole(data: PlanetData, road: Dictionary) -> Dictionary:
+	for i in 8:
+		var awaited := {}
+		var prof := _compute_parallel(data, road, awaited)
+		if awaited.is_empty():
+			return prof
+		_say("[GradeBake]   fid %d: %d tile(s) across a border to fetch, then read again"
+				% [int(road.get("feature_id", -1)), awaited.size()])
+		for tile: Vector2i in awaited:
+			data.remote_source.fetch_now(tile.y, tile.x)
+	return {"ok": false}
+
+
+## Every crossing found and planned, the zones under the roads and the tiles under the decks fetched meanwhile; false when
+## nothing came for a minute.
+func _wait_crossings(data: PlanetData) -> bool:
+	var left := -1
+	var until := 0
+	while data.bridge_plans_incomplete():
+		var span_tiles := {}
+		for sp in data._bridge_spans_starved:
+			span_tiles[HEALPix.vec2pix_nest(data.export_nside, sp["mid_dir"])] = true
+		_fetch_parallel(data, span_tiles.keys())
+		_fetch_ancestors(data, span_tiles.keys())
+		data.retry_starved_bridge_plans()
+		var now_left := data._bridge_spans_starved.size()
+		for entry in data._span_roads:
+			now_left += (entry["tiles"] as PackedInt64Array).size() + 1
+		if now_left != left:
+			left = now_left
+			until = Time.get_ticks_msec() + 60000
+		elif Time.get_ticks_msec() > until and not data._span_roads.any(
+				func(e: Dictionary) -> bool: return int(e["task_id"]) >= 0):
+			return false
+		OS.delay_msec(200)
+	return true
+
+
 ## GradeProfile.compute with the stations — the bulk of the work, and
 ## independent of one another — read on every core, one sampler per slice.
 ## The knots (a sequential walk, 40× fewer reads) stay on this thread.
-func _compute_parallel(data: PlanetData, road: Dictionary) -> Dictionary:
+## [param awaited]: receives the tiles across a border it read without (a set).
+func _compute_parallel(data: PlanetData, road: Dictionary, awaited: Dictionary) -> Dictionary:
 	var cum: PackedFloat64Array = road.get("_cum_lengths", PackedFloat64Array())
 	if cum.size() < 2:
 		return {"ok": false}
@@ -332,7 +374,7 @@ func _compute_parallel(data: PlanetData, road: Dictionary) -> Dictionary:
 	var per := ceili(float(n) / float(n_parts))
 	var parts: Array = []
 	for i in n_parts:
-		parts.append([PackedFloat64Array(), 0])
+		parts.append([PackedFloat64Array(), 0, []])
 	var t0 := Time.get_ticks_msec()
 	var task := WorkerThreadPool.add_group_task(func(i: int) -> void:
 		var i0 := i * per
@@ -340,7 +382,9 @@ func _compute_parallel(data: PlanetData, road: Dictionary) -> Dictionary:
 		if i0 < i1:
 			var tu := Time.get_ticks_usec()
 			var slot: Array = parts[i]
-			slot[0] = GradeProfile.sample_stations(road, data.grade_height_sampler(), alongs, i0, i1)
+			var frame := data.make_tile_frame()
+			slot[0] = GradeProfile.sample_stations(road, data.grade_height_sampler(frame), alongs, i0, i1)
+			slot[2] = frame.awaited
 			slot[1] = Time.get_ticks_usec() - tu,
 		n_parts, -1, true, "grade bake stations")
 	var fid := int(road.get("feature_id", -1))
@@ -371,6 +415,11 @@ func _compute_parallel(data: PlanetData, road: Dictionary) -> Dictionary:
 	_say("[GradeBake]   fid %d stations read in %d s — slowest slices:%s"
 			% [fid, (Time.get_ticks_msec() - t0) / 1000, worst])
 	var tk := Time.get_ticks_msec()
-	var prof := GradeProfile.compute(road, data.grade_height_sampler(), null, st)
+	var knots_frame := data.make_tile_frame()
+	var prof := GradeProfile.compute(road, data.grade_height_sampler(knots_frame), null, st)
+	parts.append([null, 0, knots_frame.awaited])
+	for slot: Array in parts:
+		for tile: Vector2i in slot[2]:
+			awaited[tile] = true
 	_say("[GradeBake]   fid %d knots + segments in %d s" % [fid, (Time.get_ticks_msec() - tk) / 1000])
 	return prof

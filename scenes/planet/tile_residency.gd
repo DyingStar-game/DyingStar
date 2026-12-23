@@ -88,9 +88,11 @@ static func stitch_parent_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int
 ## - its export-level ancestor (a coarser chunk reads its own level) and that tile's eight
 ##   neighbours: the zones, craters and fumaroles of the chunk, and the mountain relief, which the
 ##   sampler evaluates per direction — the skirt and the normals reach across the edge;
-## - that tile's ancestors: a zone FULL there is written only on the coarsest tile it covers
+## - the ancestors of those nine: a zone FULL there is written only on the coarsest tile it covers
 ##   (PlanetData.populate_zones_at). The coarse ones are in the floor, so they cost nothing;
-## - the road and lava tiles, which are baked deeper than the export level.
+## - the road and lava tiles, which are baked deeper than the export level, and those around: the bed of a line that runs
+##   just past the chunk's edge reaches into it (GradeBed.gather_pieces). Not waited for, it was left out of the chunks
+##   built first, 0.8 m on a railway of tarsis_3, on some machines only (2026-12-23).
 static func modifier_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int) -> Array[Vector2i]:
 	var ns := hp_nside
 	var ip := hp_ipix
@@ -104,6 +106,11 @@ static func modifier_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int) -> 
 		out.append(Vector2i(a_ip, a_ns))
 		a_ns >>= 1
 		a_ip >>= 2
+	for beside in _tile_and_around(Vector2i(ip, ns)):
+		var up := Vector2i(beside.x >> 2, beside.y >> 1)
+		while up.y >= 1 and not out.has(up):  # listed already, so are its own ancestors
+			out.append(up)
+			up = Vector2i(up.x >> 2, up.y >> 1)
 	for kind: int in [ModifierPack.KIND_ROAD, ModifierPack.KIND_LAVA]:
 		var cap := data.modifier_max_nside_for(kind)
 		if cap <= 0:
@@ -113,9 +120,9 @@ static func modifier_tile_set(data: PlanetData, hp_nside: int, hp_ipix: int) -> 
 		while l_ns > cap:
 			l_ns >>= 1
 			l_ip >>= 2
-		var t := Vector2i(l_ip, l_ns)
-		if not out.has(t):
-			out.append(t)
+		for t in _tile_and_around(Vector2i(l_ip, l_ns)):
+			if not out.has(t):
+				out.append(t)
 	return out
 
 
@@ -238,6 +245,7 @@ static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
 		return mods_ready
 	var ready := mods_ready
 	var unknown := false
+	var climbed: Array[Vector2i] = []
 	var tiles := chunk_tile_set(data, hp_nside, hp_ipix)
 	if with_parent and hp_nside >= 2:
 		tiles.append_array(stitch_parent_tile_set(data, hp_nside, hp_ipix))
@@ -254,10 +262,13 @@ static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
 		# — le fil de téléchargement la rapatrie pendant ce temps.
 		var state := finest_published_ancestor_state(data, t.x, t.y, true, on_hand)
 		if state == PUBLISHED_PRESENT:
+			climbed.append(t)
 			continue
 		ready = false
 		if state == PUBLISHED_UNKNOWN:
 			unknown = true
+	if ready and not climbed.is_empty():
+		ready = _climbed_borders_ready(data, tiles, climbed)
 	if PropNet.prof_on:
 		if ready:
 			PropNet.prof_gate_pass += 1
@@ -265,6 +276,45 @@ static func request_chunk_tiles(data: PlanetData, hp_nside: int, hp_ipix: int,
 			PropNet.prof_gate_defer += 1
 			if unknown:
 				PropNet.prof_gate_unknown += 1
+	return ready
+
+
+## A tile ([param ipix], [param nside]) with no data here: for now only? The service publishes it, or may (the map that
+## tells is not here yet); it is queued. False for one pruned for good. Any thread.
+static func on_its_way(data: PlanetData, ipix: int, nside: int) -> bool:
+	if data.remote_source == null:
+		return false
+	var state: int = data.remote_source.presence_of(nside, ipix)
+	if state == RemoteTileSource.PRESENCE_YES:
+		if data.remote_source.is_lost(nside, ipix):
+			return false
+		data.remote_source.queue(nside, ipix)
+	return state != RemoteTileSource.PRESENCE_NO
+
+
+## Are the tiles beside the ancestors that the pruned ones of [param tiles] are read from here too? A sample within half
+## a texel of an ancestor's border blends the tile across it at the ancestor's own level, which [method chunk_tile_set]
+## does not list: every tile of the set, seen from each level climbed to. Queues the missing ones.
+static func _climbed_borders_ready(data: PlanetData, tiles: Array[Vector2i], climbed: Array[Vector2i]) -> bool:
+	var levels := {}
+	for t in climbed:
+		var ns := t.y
+		var ip := t.x
+		while ns > data.export_nside_min and data.remote_source.presence_of(ns, ip) != RemoteTileSource.PRESENCE_YES:
+			ns >>= 1
+			ip >>= 2
+		levels[ns] = true
+	var ready := true
+	var seen := {}
+	for level: int in levels:
+		for t in tiles:
+			var up := t
+			while up.y > level:
+				up = Vector2i(up.x >> 2, up.y >> 1)
+			if up.y == level and not seen.has(up):
+				seen[up] = true
+				if not data.tile_on_hand(up.x, up.y) and on_its_way(data, up.x, up.y):
+					ready = false
 	return ready
 
 

@@ -9,6 +9,7 @@
 				"rotation",
 				"scenename",
 				"parent_id",
+				"motion",
 				"slot_id",
 				"weight",
 				"charge_j"

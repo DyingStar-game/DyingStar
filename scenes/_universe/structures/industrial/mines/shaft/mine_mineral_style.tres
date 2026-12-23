@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="CaveMineralStyle" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/cave/cave_mineral_style.gd" id="1"]
+[ext_resource type="Material" path="res://scenes/planet/cave/assets/mine_corundum/mine_corundum_wall.tres" id="2"]
+[ext_resource type="Material" path="res://scenes/planet/cave/assets/mine_corundum/mine_corundum_floor.tres" id="3"]
+[ext_resource type="Material" path="res://scenes/planet/cave/assets/mine_corundum/mine_corundum_crack.tres" id="4"]
+
+[resource]
+script = ExtResource("1")
+translucent_wall_material = ExtResource("2")
+translucent_floor_material = ExtResource("3")
+translucent_decor_material = ExtResource("4")
