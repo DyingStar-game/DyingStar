@@ -37,7 +37,7 @@ func _ready() -> void:
 	var shape := PlanetChunk.generate_collision_shape_healpix(data, nside, ipix, data.collision_col_res_for(nside))
 	var sgrid: PackedVector3Array = shape.get_meta("nova_grid")
 	t0 = Time.get_ticks_usec()
-	var server := NovaRockCollision.lay(sdescs, data, body, nside, ipix, sgrid, center)
+	var server := NovaRockCollision.lay(sdescs, data, body, nside, ipix, sgrid, center, [], shape.get_meta("nova_fine", {}))
 	var t1 := Time.get_ticks_usec()
 	var rocks_body := NovaRockCollision.make_body(server, "probe", center)
 	print("[Match] lay %.0f ms, body of %d parts %.1f ms" % [(t1 - t0) / 1000.0, server.size(),
@@ -52,7 +52,7 @@ func _ready() -> void:
 		var res := int(mesh.get_meta("nova_res"))
 		var zones := NovaScatter.zone_context(data, nside, ipix)
 		var laid := NovaScatter.lay_chunk(cdescs, nside, ipix,
-				NovaScatter.Ground.new(res, cgrid, mesh.get_meta("nova_vid"), center), zones)
+				NovaScatter.Ground.new(res, cgrid, mesh.get_meta("nova_vid"), center, mesh.get_meta("nova_fine", {})), zones)
 		var client := NovaScatter.solid_parts(laid)
 		var diff := 0
 		for k in mini(sgrid.size(), cgrid.size()):
