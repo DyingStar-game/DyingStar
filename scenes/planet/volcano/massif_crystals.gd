@@ -26,44 +26,44 @@ var north := Vector3.FORWARD
 
 
 ## The crystals of the massif of [param zone] on [param data]'s body; null where no ground wears the corundum's rock.
-static func of(data_: PlanetData, zone: MountainRelief.Zone) -> RefCounted:
-	if zone == null or zone.dm == null or not data_.corundum_default_biome or _body_of(data_) == null:
+static func of(planet_data: PlanetData, zone: MountainRelief.Zone) -> RefCounted:
+	if zone == null or zone.dm == null or not planet_data.corundum_default_biome or _body_of(planet_data) == null:
 		return null
 	_mutex.lock()
 	if not _tried:
 		_tried = true
 		_script = NativeScript.load_usable(NATIVE, ["Configure", "Missing", "Pixels", "Known", "Put", "Any", "BuildDrawnTile",
 				"BuildCollision", "Holds", "Climbs", "Over"])
-	var found: RefCounted = data_.massif_crystals.get(zone.dm_key)
+	var found: RefCounted = planet_data.massif_crystals.get(zone.dm_key)
 	if found == null and _script != null:
 		found = new()
-		found.data = data_
+		found.data = planet_data
 		found.key = zone.dm_key
 		found.c = zone.dm.Centre()
 		found.east = zone.dm.East()
 		found.north = zone.dm.North()
 		found.native = _script.new()
-		found.native.Configure(found.c, data_.radius, zone.dm_height_m, maxf(zone.prm.wavelength_m, 200.0), zone.prm.seed,
+		found.native.Configure(found.c, planet_data.radius, zone.dm_height_m, maxf(zone.prm.wavelength_m, 200.0), zone.prm.seed,
 				zone.prm.feather_m, STEP_M)
-		data_.massif_crystals[zone.dm_key] = found
+		planet_data.massif_crystals[zone.dm_key] = found
 	_mutex.unlock()
 	return found
 
 
-static func _body_of(data_: PlanetData) -> NovaBody:
-	return data_.nova if data_.nova != null else data_.nova_relief
+static func _body_of(planet_data: PlanetData) -> NovaBody:
+	return planet_data.nova if planet_data.nova != null else planet_data.nova_relief
 
 
 ## The crystals whose massif comes near the ground at those directions (a chunk's), its plateau read there.
-static func near(data_: PlanetData, dirs: PackedVector3Array) -> Array[RefCounted]:
+static func near(planet_data: PlanetData, dirs: PackedVector3Array) -> Array[RefCounted]:
 	var out: Array[RefCounted] = []
-	if dirs.is_empty() or not data_.mountains_active() or not data_.corundum_default_biome:
+	if dirs.is_empty() or not planet_data.mountains_active() or not planet_data.corundum_default_biome:
 		return out
-	var level := mini(data_.export_nside, MountainRelief.DM_MASK_NSIDE)
+	var level := mini(planet_data.export_nside, MountainRelief.DM_MASK_NSIDE)
 	@warning_ignore("integer_division")
 	var tile := HEALPix.vec2pix_nest(level, dirs[dirs.size() / 2])
-	for zone: MountainRelief.Zone in data_.get_chunk_mountain_zones(level, tile):
-		var one := of(data_, zone)
+	for zone: MountainRelief.Zone in planet_data.get_chunk_mountain_zones(level, tile):
+		var one := of(planet_data, zone)
 		if one == null or out.has(one):
 			continue
 		var b: PackedFloat64Array = one.native.Bounds(dirs)

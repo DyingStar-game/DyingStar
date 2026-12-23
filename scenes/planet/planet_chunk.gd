@@ -4315,7 +4315,7 @@ static func generate_collision_shape(
 			fi += 6
 	if hp_mode and _cor_col_walls(data, _col_crack_spacing):
 		faces.append_array(_canal_wall_faces(data, grid, _col_carved, res, _col_pk_flips, col_origin, _col_crack_spacing))
-		faces.append_array(PlateauBlocks.collision_faces(data, hp_nside, hp_ipix, grid, grid_dirs, res, col_origin, _col_pz_zones,
+		faces.append_array(PlateauBlocks.collision_faces(data, hp_nside, hp_ipix, grid, grid_dirs, col_origin, _col_pz_zones,
 				_col_crack_masked, _col_crack_pois, _frame))
 
 	# ── Profiled lines: refinement patch, bed, tunnels (collision) ───

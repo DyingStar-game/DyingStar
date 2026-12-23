@@ -81,9 +81,10 @@ static func native_script() -> Script:
 
 ## The faces of the blocks standing on the finest chunk ([param nside], [param ipix]), for its collision: the blocks the
 ## client draws, from the same ground ([param grid], [param dirs]: the builder's), under the same zones and clearance.
-static func collision_faces(data: PlanetData, nside: int, ipix: int, grid: Array, dirs: Array, res: int, origin: Vector3,
+static func collision_faces(data: PlanetData, nside: int, ipix: int, grid: Array, dirs: Array, origin: Vector3,
 		zones: Array, masked: bool, pois: Array, frame: PlanetData.TileFrame) -> PackedVector3Array:
 	var out := PackedVector3Array()
+	var res := dirs.size() - 1
 	var body: NovaBody = data.nova_relief if data.nova_relief != null else data.nova
 	if body == null or nside != (1 << data.max_quadtree_depth) or native_script() == null:
 		return out
