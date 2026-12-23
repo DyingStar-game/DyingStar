@@ -1,0 +1,23 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/crystal_field.gdshader" id="1"]
+
+[resource]
+resource_name = "crystal_field_block"
+shader = ExtResource("1")
+shader_parameter/deep = true
+shader_parameter/gloss_roughness = 0.12
+shader_parameter/wave = 0.07
+shader_parameter/wave_m = 0.7
+shader_parameter/glow = 0.6
+shader_parameter/gain = 1.0
+shader_parameter/clarity = 0.85
+shader_parameter/translucency = 0.8
+shader_parameter/milk = Color(0.93, 0.97, 0.95, 1)
+shader_parameter/depth = Color(0.24, 0.58, 0.58, 1)
+shader_parameter/patch_depth = Color(0.03, 0.40, 0.42, 1)
+shader_parameter/night_depth = Color(0.36, 0.09, 0.56, 1)
+shader_parameter/night_patch_depth = Color(0.55, 0.03, 0.22, 1)
+shader_parameter/patch_share = 0.24
+shader_parameter/patch_m = 26
+shader_parameter/patch_soft = 0.3

@@ -71,6 +71,11 @@ const VIEW_PER_SIZE := 120.0
 ## Each block of each model is a node: at 100 m a flight over scatter on every biome made 2 200 nodes of 4
 ## objects each and lost images making them (2026-11-20); at 200 m, a quarter of the nodes.
 const BLOCK_M := 200.0
+## A layer seen from less than SHORT_VIEW_M is cut in blocks of SHORT_BLOCK_M: a block is drawn whole as soon as its middle
+## is near enough, and round a small carpet seen from 45 m blocks of 200 m drew five times the ground it needs (the
+## crystal fields' shards: 19 500 pieces drawn, 15 ms of graphics card, 2026-12-23).
+const SHORT_VIEW_M := 100.0
+const SHORT_BLOCK_M := 100.0
 const MAX_BLOCKS := 8
 ## The rocks' fade in (nova_rock.gdshader) measures distances in the planet's frame, positions split in whole
 ## cells of this size and a rest: both parts are exact in the shader's single floats.
@@ -1380,12 +1385,14 @@ static func ground_ratio(here: Color, base: Color) -> Vector3:
 
 
 ## How many blocks a side layer [param d] cuts chunk ([param nside], [param ipix]) into (lay_chunk's keys and
-## masks): about half its view distance each, at least BLOCK_M, at most MAX_BLOCKS a side.
+## masks): about half its view distance each, at least BLOCK_M (SHORT_BLOCK_M for a layer seen from close only), at
+## most MAX_BLOCKS a side.
 static func layer_blocks(d: Dictionary, nside: int, ipix: int) -> int:
 	var cells := chunk_cells(nside, ipix, int(d.nside))
 	if cells.is_empty():
 		return 1
-	return clampi(ceili(int(cells.r) * float(d.cell_side_m) / maxf(float(d.view_m) * 0.5, BLOCK_M)), 1, MAX_BLOCKS)
+	var least := SHORT_BLOCK_M if float(d.view_m) < SHORT_VIEW_M else BLOCK_M
+	return clampi(ceili(int(cells.r) * float(d.cell_side_m) / maxf(float(d.view_m) * 0.5, least)), 1, MAX_BLOCKS)
 
 
 ## The box (chunk frame) of each of the [param blocks] × [param blocks] blocks of a chunk: its

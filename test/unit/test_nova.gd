@@ -372,7 +372,9 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 			"ground/own_color": 0.75, "ground/tint": Color(0.9, 0.85, 0.7), "ground/sparkle_strength": 0.4,
 			"ground/layer2_tint": Color(0.7, 0.6, 0.5), "ground/layer2_roughness": -0.3,
 			"ground/layer3_tint": Color(0.5, 0.5, 0.5), "ground/layer3_roughness": 0.2,
-			"ground/sparkle_density": 0.35, "ground/roughness_offset": 0.3}
+			"ground/sparkle_density": 0.35, "ground/roughness_offset": 0.3, "ground/night_share": 0.5,
+			"ground/night_tint": Color(0.6, 0.35, 0.65), "ground/layer2_night_tint": Color(0.65, 0.1, 0.2),
+			"ground/layer2_soft": 0.3}
 	for k: String in values:
 		own.set_own(k, values[k])
 	var mat := body.build_material(null)
@@ -388,12 +390,56 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 	assert_almost_eq(img.get_pixel(12, 2).r, 0.35, 1e-5, "12: sparkle density")
 	assert_almost_eq(img.get_pixel(12, 2).g, 0.3, 1e-5, "12: the first material's roughness offset")
 	assert_almost_eq(img.get_pixel(12, 2).b, 0.8, 1e-5, "12: the micro-grain's strength (7.y is the texture contrast)")
+	near.call(img.get_pixel(23, 2), Color(0.6, 0.35, 0.65, 0.5), "23: the tint when the star is low, how much of it")
+	near.call(img.get_pixel(24, 2), Color(0.65, 0.1, 0.2, 0.3), "24: the second material's, the softness of its edge")
 	near.call(img.get_pixel(8, 1), Color(1.0, 1.0, 1.0, 0.0), "a variant left alone: white, no sparkle")
+	assert_eq(img.get_pixel(23, 1).a, 0.0, "a variant left alone: the same colour from morning to night")
+	assert_almost_eq(img.get_pixel(24, 1).a, 0.07, 1e-5, "and the second material's edge as it always was")
 	# In the game the micro-grain comes with the texture arrays, from a thread (NovaBody._refresh_textures_later).
 	body.join_textures()
 	assert_true(body.means_ready, "the ground's mean colours were read with them: the massifs' tiles may ask for them")
 	await get_tree().process_frame
 	assert_not_null(mat.get_shader_parameter("nova_grain"), "the micro-grain texture")
+
+
+func test_the_crystals_wear_the_patches_and_the_tints_of_their_ground() -> void:
+	# crystal_field.gdshader draws the ground's patches again at the crystals' feet and on the mounds: its materials
+	# hold the ground profile's numbers, copied by hand.
+	const KEYS := {"patch_share": "layer2_share", "patch_m": "layer2_patch_m", "patch_soft": "layer2_soft"}
+	const BED_KEYS := {"bed_contrast": "texture_contrast", "bed_roughness": "roughness", "bed_tile_m": "detail_tile_m",
+			"bed_far_tile_m": "tile_m",
+			"bed_tint": "tint", "bed_patch_tint": "layer2_tint", "bed_night_tint": "night_tint",
+			"bed_night_patch_tint": "layer2_night_tint"}
+	var ground: Dictionary = load("res://nova/archetypes/crystalline-crystalline_fields.tres").values
+	var folder := "res://assets/planets/tarsis_3/environment/crystal_field/"
+	for piece: String in ["shard", "block", "bed"]:
+		var mat: ShaderMaterial = load(folder + "crystal_field_%s.tres" % piece)
+		var keys := KEYS.merged(BED_KEYS) if piece == "bed" else KEYS
+		for k: String in keys:
+			var own: Variant = mat.get_shader_parameter(k)
+			assert_not_null(own, "%s: %s is written in the material" % [piece, k])
+			if own == null:
+				continue
+			var want: Variant = ground["ground/" + keys[k]]
+			if want is Color:
+				want = Vector3(want.r, want.g, want.b)
+				assert_almost_eq((own as Vector3).distance_to(want), 0.0, 1e-4, "%s: %s" % [piece, k])
+			else:
+				assert_almost_eq(float(own), float(want), 1e-4, "%s: %s" % [piece, k])
+	var bed: ShaderMaterial = load(folder + "crystal_field_bed.tres")
+	assert_almost_eq(float(bed.get_shader_parameter("bed_gain")), float(ground["ground/texture_gain"]) * 0.4, 1e-3,
+			"the ground's gain, times the terrain's albedo_multiplier")
+
+
+func test_the_crystals_collide_one_by_one() -> void:
+	# One hull round a whole cluster would stop a player in the air between its crystals.
+	var folder := "res://assets/planets/tarsis_3/environment/crystal_field/"
+	for model: Array in [["cluster_01", 3], ["cluster_02", 3], ["cluster_03", 3], ["giant_01", 5], ["giant_02", 5], ["mound_01", 1],
+			["mound_02", 1], ["mound_03", 1], ["blade_01", 1], ["blade_02", 1], ["blade_03", 1]]:
+		var shapes := NovaScatter.scene_shapes(folder + "crystal_%s.glb" % model[0])
+		assert_gte(shapes.size(), int(model[1]), "%s: its pieces" % model[0])
+		for part: Array in shapes:
+			assert_true(part[0] is ConvexPolygonShape3D, "%s: convex pieces" % model[0])
 
 
 func test_a_model_with_levels_of_detail_is_one_mesh_with_its_levels() -> void:

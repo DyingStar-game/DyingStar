@@ -17,6 +17,11 @@ extends Resource
 ## march needs an order of magnitude more to do the same.
 const EXTINCTION_STEPS := 64
 
+## How much blue the air leaves in the star's light beside its red (1 = as much: not reddened) where an evening begins and
+## where it is full (evening_sines): what Tarsis 3's air leaves with the star 24 and 10 degrees above the horizon.
+const EVENING_BEGINS := 0.528
+const EVENING_FULL := 0.236
+
 ## Step count -> where its steps end (_step_ends).
 static var _ends_of: Dictionary = {}
 
@@ -120,6 +125,29 @@ func transmittance_to_star(altitude: float, sin_elevation: float, mie_scale: flo
 		return Color.WHITE
 	var depth := _optical_depth(origin, dir, exit, EXTINCTION_STEPS, mie_scale)
 	return Color(exp(-depth.x), exp(-depth.y), exp(-depth.z))
+
+
+## The sines of the star's height between which this air reddens its light, x where the evening is full and y where it begins: what a
+## stone whose colour turns with the light follows (Nova's "Couleur du soir"). By the same integral as the light itself, seen
+## from the reference sphere, through the air alone: neither a dust veil nor a storm makes an evening of midday. Air too thin
+## to redden the light, or none: the stone turns as the star sets. Air that reddens it at any height: it is always evening.
+## 1 500 steps of the integral: once for a body, not every frame.
+func evening_sines() -> Vector2:
+	var sines := Vector2.ZERO
+	for k in 2:
+		var left: float = EVENING_FULL if k == 0 else EVENING_BEGINS
+		var low := 0.0
+		var high := 1.0
+		for i in 12:
+			var mid := 0.5 * (low + high)
+			var light := transmittance_to_star(0.0, mid, 0.0)
+			if light.b < left * light.r:
+				low = mid
+			else:
+				high = mid
+		sines[k] = high
+	sines.y = maxf(sines.y, sines.x + 0.01)  # a shader's smoothstep wants two ends
+	return sines
 
 
 ## Entry and exit distances of a ray through a sphere of [param radius] centred

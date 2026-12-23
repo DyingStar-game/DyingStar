@@ -146,8 +146,13 @@ const float NOVA_GLINT_ROUGH = 0.25;
 // texture contrast, grain tile (m), own colour; 8 = tint, sparkle strength; 9 and 10 = the second and third
 // materials' tints and roughness offsets; 11 = the slabs (size, joints, veins, gloss); 12 = sparkle density, the first
 // material's roughness offset, grain strength; 13 = the slabs near a shore cliff (as 11), 14 to 16 = their three tints;
-// 19 to 21 = the corundum rock's light, dark and core tints, with how much of it, its gloss and its veins; 22 = its clarity.
+// 19 to 21 = the corundum rock's light, dark and core tints, with how much of it, its gloss and its veins; 22 = its clarity;
+// 23 and 24 = the first two materials' tints when the star is low (a chameleon stone), 23.w how much of them, 24.w how
+// soft the second material's edge is.
 uniform sampler2D nova_params : filter_nearest, repeat_disable;
+// The sines of the star's height between which this body's air reddens its light (AtmosphereProfile.evening_sines, set by
+// PlanetTerrain): x full evening, y still day. A chameleon stone turns between the two (columns 23 and 24).
+uniform vec2 nova_evening = vec2(0.0, 0.01);
 // Dying Cliffs (ShoreSlabBand): a map round the viewer of how far inland (m) of the nearest shore cliff's lip the ground
 // is, its centre (body frame, m), axes and side (m). A rock plateau's ground (column 13) is slabs within
 // shore_band_full_m of the lip, fading out over shore_band_fade_m along a broken edge.
@@ -1015,7 +1020,8 @@ vec2 nova_overlay_cover(int id, vec3 p, float h, vec2 kept) {
 				+ nova_noise(p * sp * 2.0 + off, WRAP * sp * 2.0) * 0.35;
 		// A blend of noises gathers around 0.5: stretched so pa.w is about the share it covers.
 		where = clamp((where - 0.5) * 1.8 + 0.5, 0.0, 1.0) + (0.5 - h) * 0.35;
-		float c = smoothstep(1.0 - pa.w - 0.07, 1.0 - pa.w + 0.07, where);
+		float soft = k == 0 ? nova_param(id, 24).w : 0.07;
+		float c = smoothstep(1.0 - pa.w - soft, 1.0 - pa.w + soft, where);
 		if (k == 0) {
 			cover.x = c;
 		} else {
@@ -1357,6 +1363,8 @@ void fragment() {
 				crack_day = mix(1.0, lit, smoothstep(380.0, 490.0, cam_dist));
 			}
 		}
+		// How far the evening is here, 0 by day and 1 from the full evening to the end of the night.
+		float night = 1.0 - smoothstep(nova_evening.x, nova_evening.y, dot(star_dir_world, planet_radial_world));
 		for (int i = 0; i < 4; i++) {
 			cols[i] = vec3(1.0);
 			nrms[i] = sn_detail;
@@ -1552,14 +1560,16 @@ void fragment() {
 			// The second and third materials (sand, gravel, dust…), in patches, one over the other (nova_overlay_cover).
 			// Columns 3-4 of the parameters hold the second, 5-6 the third, laid out alike.
 			vec4 over_a[2] = vec4[](nova_param(id, 3), nova_param(id, 5));
+			// The first material again (same images, same tile) is only another tint: no texture is read for it.
+			bool again[2] = bool[](p0.x >= 0.0 && over_a[0].xyz == p0.xyz, p0.x >= 0.0 && over_a[1].xyz == p0.xyz);
 			vec2 cover = vec2(-1.0);
 			if (late) {
 				cover = nova_overlay_cover(id, pp, hex_orh.b, vec2(where_kept[0], where_kept[1]));
 			}
 			// An overlay at full cover that has its own normal (or no relief asked at all) leaves nothing of what
 			// lies under it.
-			bool hid0 = plain && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
-			bool hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+			bool hid0 = plain && !again[0] && cover.x >= 1.0 && (over_a[0].y >= 0.0 || p1.y <= 0.0);
+			bool hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			bool shown = !(hid0 || hid1);
 			if (hex) {
 				if (shown) {
@@ -1600,7 +1610,8 @@ void fragment() {
 				tex = nova_contrast(tex, p0.x, contrast);
 			}
 			cols[i] = p0.x >= 0.0 ? mix(vec3(1.0), tex * p1.x, p0.w) : vec3(mod_detail);
-			cols[i] *= p8.rgb;
+			vec4 p23 = night > 0.0 ? nova_param(id, 23) : vec4(0.0);
+			cols[i] *= mix(p8.rgb, p23.rgb, p23.w * night);
 			// Occlusion, roughness and height of the ground, when it has the image for them: the hollows
 			// darken, the surface shines or not point by point, and "low" is a real height instead of a
 			// dark texel. Without the image: no occlusion, the one roughness, the texel's brightness.
@@ -1618,7 +1629,7 @@ void fragment() {
 			}
 			if (!late) {
 				cover = nova_overlay_cover(id, pp, orh.b, vec2(where_kept[0], where_kept[1]));
-				hid1 = plain && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
+				hid1 = plain && !again[0] && !again[1] && cover.y >= 1.0 && (over_a[1].y >= 0.0 || p1.y <= 0.0);
 			}
 			float over[2] = float[](cover.x, cover.y);
 			// The second material whole under the third, which sets the roughness too: not read either.
@@ -1633,7 +1644,10 @@ void fragment() {
 					float sb = snap_scale(1.0 / max(pa.z, 0.01));
 					vec3 tex_b;
 					vec3 orh_b = vec3(1.0, 1.0, 0.5);
-					if (hex) {
+					if (again[k]) {
+						tex_b = tex;
+						orh_b = orh;
+					} else if (hex) {
 						nova_hex_tri(pm, tri_dx, tri_dy, sb, tw, vec3(pa.x, pa.y, pb.z), p1.y, nrm_m,
 								tex_b, orh_b, over_n[k]);
 					} else {
@@ -1642,9 +1656,14 @@ void fragment() {
 							orh_b = nova_tri_orh(pb.z, pm, sb, tw, tri_dx, tri_dy);
 						}
 					}
-					tex_b = nova_contrast(tex_b, pa.x, contrast);
+					if (!again[k]) {
+						tex_b = nova_contrast(tex_b, pa.x, contrast);
+					}
 					// Its tint and roughness offset (column 9 for the second, 10 for the third).
 					vec4 pt = nova_param(id, 9 + k);
+					if (k == 0 && p23.w > 0.0) {
+						pt.rgb = mix(pt.rgb, nova_param(id, 24).rgb, p23.w * night);
+					}
 					vec3 col_b = mix(vec3(1.0), tex_b * pb.y, p0.w) * pt.rgb;
 					if (pb.z >= 0.0) {
 						col_b *= mix(1.0, orh_b.r, NOVA_AO);
@@ -1699,7 +1718,7 @@ void fragment() {
 				}
 			}
 			for (int k = 0; k < 2; k++) {
-				if (over[k] > 0.0 && over_a[k].y >= 0.0 && p1.y > 0.0) {
+				if (over[k] > 0.0 && !again[k] && over_a[k].y >= 0.0 && p1.y > 0.0) {
 					float sb = snap_scale(1.0 / max(over_a[k].z, 0.01));
 					nrms[i] = normalize(mix(nrms[i], hex ? over_n[k]
 							: nova_tri_normal(over_a[k].y, pm, sb, tw, nrm_m, p1.y, tri_dx, tri_dy), over[k]));

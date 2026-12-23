@@ -59,6 +59,13 @@ const GROUND := [
 		"0 = la couleur vient de la roche de la zone (rocks.json), multipliée par les teintes de ce sol ; "
 		+ "1 = la roche ne compte plus, les teintes de ce sol sont sa couleur. Un sable pâle reste pâle "
 		+ "quelle que soit la roche ; la luminosité finale passe encore par albedo_multiplier (0,4)."],
+	["ground/night_share", T_FLOAT, 0.0, 0.0, 1.0, "Couleur du soir : force",
+		"Une pierre caméléon (corindon au chrome et au vanadium) change de couleur quand la lumière rougit : 0 = la "
+		+ "même du matin au soir, 1 = les teintes ci-dessous quand l'étoile se couche, et toute la nuit."],
+	["ground/night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : matière",
+		"Remplace la « Teinte de la matière » le soir et la nuit (voir la force ci-dessus)."],
+	["ground/layer2_night_tint", T_COLOR, Color(1.0, 1.0, 1.0), 0, 0, "Couleur du soir : seconde matière",
+		"Remplace la teinte de la seconde matière le soir et la nuit."],
 	["ground/transition_m", T_FLOAT, 150.0, 0.0, 600.0, "Largeur des transitions (m)",
 		"Distance sur laquelle ce sol se mêle à ses voisins, de part et d'autre de la frontière, et sur "
 		+ "laquelle ses rochers débordent chez eux. 0 = au plus net que permet le maillage. "
@@ -84,6 +91,8 @@ const GROUND := [
 		"Part du sol couverte par la seconde matière (sable, poussière…), par plages. 0 = aucune."],
 	["ground/layer2_patch_m", T_FLOAT, 60.0, 2.0, 2000.0, "Seconde matière : taille des plages (m)",
 		"Taille des plages de la seconde matière. Elle remplit d'abord les creux de la première."],
+	["ground/layer2_soft", T_FLOAT, 0.07, 0.02, 0.5, "Seconde matière : fondu du bord",
+		"Largeur du bord des plages : 0,07 = un bord net, 0,3 et plus = la matière se mêle peu à peu à la première."],
 	["ground/layer2_albedo", T_TEXTURE, "", 0, 0, "Seconde matière : albédo",
 		"Texture de couleur de la seconde matière, teintée comme la première par la roche. Vide = aucune."],
 	["ground/layer2_normal", T_TEXTURE, "", 0, 0, "Seconde matière : normal map",
