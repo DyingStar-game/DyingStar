@@ -44,8 +44,8 @@ _subresources={
 "materials": {
 "crystal_field_shard": {
 "use_external/enabled": true,
-"use_external/fallback_path": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/crystal_field_shard.tres",
-"use_external/path": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/crystal_field_shard.tres"
+"use_external/fallback_path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_field_shard.tres",
+"use_external/path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_field_shard.tres"
 }
 }
 }

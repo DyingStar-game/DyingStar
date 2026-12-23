@@ -411,7 +411,7 @@ func test_the_crystals_wear_the_patches_and_the_tints_of_their_ground() -> void:
 			"bed_tint": "tint", "bed_patch_tint": "layer2_tint", "bed_night_tint": "night_tint",
 			"bed_night_patch_tint": "layer2_night_tint"}
 	var ground: Dictionary = load("res://nova/archetypes/crystalline-crystalline_fields.tres").values
-	var folder := "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/"
+	var folder := "res://assets/planets/tarsis_3/environment/crystal_field/"
 	for piece: String in ["shard", "block", "bed"]:
 		var mat: ShaderMaterial = load(folder + "crystal_field_%s.tres" % piece)
 		var keys := KEYS.merged(BED_KEYS) if piece == "bed" else KEYS

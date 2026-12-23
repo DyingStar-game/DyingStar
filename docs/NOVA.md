@@ -116,7 +116,7 @@ l'étoile là où il est, donc la limite du soir se voit aussi de loin, et les t
 - Cette matière relit les plages, la couleur du soir et les teintes du sol, pour qu'un tertre se fonde dans le sol et
   qu'un cristal prenne la couleur de l'endroit où il pousse. Si l'on change dans le profil la part, la taille ou le
   fondu des plages, le gain, le contraste, la rugosité ou les teintes, il faut reporter la valeur dans les trois
-  `crystal_field_*.tres`. Le gain y est celui du profil multiplié par 0,4 (`albedo_multiplier`).
+  `crystal_field_*.tres`, rangés à côté des modèles. Le gain y est celui du profil multiplié par 0,4 (`albedo_multiplier`).
 - Trois valeurs communes à tous les shaders servent à cela, écrites à chaque image par `PlanetTerrain` :
   `nova_evening_here` (0 le jour, 1 le soir et la nuit, là où est la caméra), `nova_to_planet` (axes du monde vers ceux
   de la planète) et,
