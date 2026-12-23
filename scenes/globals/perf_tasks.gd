@@ -1,3 +1,4 @@
+@tool
 class_name PerfTasks
 extends RefCounted
 ## WorkerThreadPool, with each task's time put to its name: what keeps the cores busy behind the frame.
