@@ -186,3 +186,35 @@ func test_the_effects_listed_before_keep_sharing_the_air() -> void:
 			func(ref: WeakRef) -> bool: return ref.get_ref() == _foreign)
 	assert_eq(listed.size(), 1, "an effect of another suite is listed again once the test is over")
 	assert_null(_foreign.get_shader_parameter("dust_density"), "and was not served by the test's bare pass")
+
+
+## The hair that the aerial pass draws no haze over fades with the dust sea as the body under it does: on
+## Tarsis 3 a head stayed crisp 1 km away in the sea that hid the body (PROD report, 2026-12).
+const SEA_FADED_HAIR: Array[String] = [
+	"res://assets/_universe/characters/human/shaders/human_hair.gdshader",
+	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader",
+	"res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader",
+]
+
+
+func test_see_through_hair_fades_in_the_dust_sea() -> void:
+	for shader_path: String in SEA_FADED_HAIR:
+		var code: String = FileAccess.get_file_as_string(shader_path)
+		assert_string_contains(code, "dust_sea_light.gdshaderinc", "%s includes the sea" % shader_path.get_file())
+		assert_string_contains(code, "sea_fog_near_eye(length(VERTEX))", "%s fades its alpha" % shader_path.get_file())
+
+
+## The eye's altitude is the one value the sea's fog of an effect needs that the aerial pass has no uniform of.
+func test_the_eye_altitude_reaches_the_effects_but_not_the_pass() -> void:
+	var current: AtmosphereRenderer = AtmosphereRenderer._current
+	var user := ShaderMaterial.new()
+	var renderer := _renderer_with(user, ["sea_eye_alt"])
+	renderer.set_effect_param(&"sea_eye_alt", 1200.0)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("sea_eye_alt"), 1200.0, "sent to the effect")
+	assert_null(renderer._aerial_material.get_shader_parameter("sea_eye_alt"), "the pass is not written")
+	user.set_shader_parameter("sea_eye_alt", 0.0)
+	renderer.set_effect_param(&"sea_eye_alt", 1200.0)
+	renderer._share_air_values()
+	assert_eq(user.get_shader_parameter("sea_eye_alt"), 0.0, "unchanged: not sent again")
+	_forget(user, current)

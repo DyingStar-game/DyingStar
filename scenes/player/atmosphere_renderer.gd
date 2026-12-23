@@ -509,6 +509,10 @@ const AIR_OWN := {"dust_steps": 6, "dust_far_steps": 4, "dust_mask_count": 0}
 ## alone were 16 matrices sent to every effect at every frame.
 const AIR_UNREAD := {"dust_mask": true, "dust_light_count": true, "dust_light_pos": true, "dust_light_col": true,
 		"dust_light_spot": true}
+## Uniforms the effects read and the aerial pass has none of, sent by set_effect_param: the eye's altitude over
+## the sphere, which the dust sea's fog of an effect needs (dust_sea_light.gdshaderinc sea_fog) and the pass
+## works out per pixel.
+const AIR_EFFECT_ONLY := {"sea_eye_alt": true}
 
 
 ## Have [param material] (a transparent effect's, its shader including air_between.gdshaderinc) receive the
@@ -575,7 +579,11 @@ func _send_air_to(material: ShaderMaterial, everything: bool) -> void:
 	if _aerial_material == null or not everything:
 		return
 	for name: String in _air_names_of(material):
-		var value: Variant = AIR_OWN[name] if AIR_OWN.has(name) else _aerial_material.get_shader_parameter(name)
+		var value: Variant = _aerial_material.get_shader_parameter(name)
+		if AIR_OWN.has(name):
+			value = AIR_OWN[name]
+		elif AIR_EFFECT_ONLY.has(name):
+			value = _air_sent.get(name)
 		if value != null:
 			material.set_shader_parameter(name, value)
 
@@ -596,8 +604,21 @@ func _set_aerial(param: StringName, value: Variant) -> void:
 	_air_dirty[key] = value
 
 
-## The aerial pass's uniforms [param material]'s shader declares too (but AIR_UNREAD), worked out once per
-## shader.
+## Send the effects that share the air a value the aerial pass has no uniform of (AIR_EFFECT_ONLY), from
+## the next frame on; unchanged, nothing is sent.
+func set_effect_param(param: StringName, value: Variant) -> void:
+	var key := String(param)
+	if not AIR_EFFECT_ONLY.has(key):
+		push_warning("[Atmosphere] %s is not an effect-only uniform (AIR_EFFECT_ONLY)" % key)
+		return
+	if _air_sent.has(key) and typeof(_air_sent[key]) == typeof(value) and _air_sent[key] == value:
+		return
+	_air_sent[key] = value
+	_air_dirty[key] = value
+
+
+## The aerial pass's uniforms [param material]'s shader declares too (but AIR_UNREAD), and the effect-only
+## ones it declares (AIR_EFFECT_ONLY), worked out once per shader.
 func _air_names_of(material: ShaderMaterial) -> Dictionary:
 	if material.shader == null:
 		return {}
@@ -611,6 +632,9 @@ func _air_names_of(material: ShaderMaterial) -> Dictionary:
 	for uniform: Dictionary in _aerial_material.shader.get_shader_uniform_list():
 		if theirs.has(uniform["name"]) and not AIR_UNREAD.has(uniform["name"]):
 			names[uniform["name"]] = true
+	for name: String in AIR_EFFECT_ONLY:
+		if theirs.has(name):
+			names[name] = true
 	_air_names[key] = names
 	return names
 
@@ -927,6 +951,29 @@ func _probe_dust_cost(update_us: int, frame_us: int, delta: float) -> void:
 	var line: String = _dust_cost.frame(update_us, frame_us, _weather_sky.grids(), gpu_ms, delta, layer)
 	if not line.is_empty():
 		print(line)
+		print(hair_air_line())
+
+
+## The values that decide how much the wind's dust veils hair, as the pass holds them and as the hair materials
+## sharing the air hold them (their first, and how many differ from the pass): a head stayed crisp in the dust
+## that hid the body (PROD report, 2026-12), with the hair's air_between in prod since 2026-12-01.
+func hair_air_line() -> String:
+	const KEYS := ["dust_density", "dust_far_density", "aerial_lut_distance", "air_between_on", "open_sky"]
+	var hair: Array[ShaderMaterial] = []
+	for ref: WeakRef in _air_users:
+		var material := ref.get_ref() as ShaderMaterial
+		if material != null and material.shader != null and material.shader.resource_path.contains("human_hair"):
+			hair.append(material)
+	var line := "[HairAir] %d hair material(s) sharing the air (%d waiting)" % [hair.size(), _air_new.size()]
+	for key: String in KEYS:
+		var pass_value: Variant = _aerial_material.get_shader_parameter(key) if _aerial_material != null else null
+		var differ := 0
+		for material: ShaderMaterial in hair:
+			if material.get_shader_parameter(key) != pass_value:
+				differ += 1
+		line += " | %s pass=%s hair=%s (%d differ)" % [key, pass_value,
+				hair[0].get_shader_parameter(key) if not hair.is_empty() else "-", differ]
+	return line
 
 
 ## Graphics > Wind-blown dust: 0 off (the layer neither read, laid nor drawn), 1 low, 2 high.

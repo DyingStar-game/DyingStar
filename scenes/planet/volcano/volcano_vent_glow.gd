@@ -133,6 +133,7 @@ func _ready() -> void:
 	_halo.material_override = _halo_mat
 	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_halo.position = Vector3(0.0, y * 0.5, 0.0)
+	WallVeil.veil(_halo_mat, _halo)  # the glow fades behind a dust wall as the crater does
 	_halo.visible = false
 	add_child(_halo)
 	_halo_mat.set_shader_parameter("halo_alt_m", _vent_alt_m + _halo.position.y)
@@ -339,6 +340,7 @@ func _build_flows() -> void:
 	DustSea.light_material(_flow_mat)
 	_flows = MeshInstance3D.new()
 	_flows.name = "FlankFlows"
+	WallVeil.veil(_flow_mat, _flows)  # behind a dust wall, as the flank they run down
 	_flows.mesh = mesh
 	_flows.material_override = _flow_mat
 	_flows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
