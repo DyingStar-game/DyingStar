@@ -283,6 +283,9 @@ func _mount_torch() -> void:
 	if player.head_mount == null or player.flashlight == null:
 		return
 	player.flashlight.reparent(player.head_mount, false)
+	# Kept under the head (it goes and hides with the avatar) but placed by the animator from the view each
+	# frame (CharacterAnimator.aim_torch): the head's own animation shook the beam.
+	player.flashlight.top_level = true
 	# The mount cancels the head bone rest AND the first-person hide scale, so this offset is plain
 	# metres in body axes on every avatar: forward is -Z, exactly as it reads in the Inspector.
 	player.flashlight.transform = Transform3D(Basis(), player.torch_head_offset)
@@ -371,6 +374,12 @@ func setup() -> void:
 		player.get_node("UserInterface").add_child(player._spawn_wheel)
 		player._spawn_wheel.option_selected.connect(_on_spawn_selected)
 
+	var torch_probe_script: GDScript = load("res://scenes/player/torch_shake_probe.gd")
+	if torch_probe_script.enabled():  # client.ini debug_torch_probe: what moves the beam
+		var torch_probe: Node = torch_probe_script.new()
+		torch_probe.name = "TorchShakeProbe"
+		torch_probe.setup(player)
+		player.add_child(torch_probe)
 	# Shadow budget for the other players' torches: only the nearest few cast (see the class).
 	var torch_budget := TorchShadowBudget.new()
 	torch_budget.name = "TorchShadowBudget"

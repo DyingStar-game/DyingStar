@@ -146,6 +146,13 @@ const LYING_EYE := Vector3(0.0, 0.12, 0.08)
 ## Max head deflection (degrees) from center on each axis, so the neck never snaps to an impossible angle.
 @export var head_look_max_deg: float = 70.0
 
+@export_group("Torch")
+## How far the torch's beam rises and falls with the breath, degrees each way. Its only movement of its own:
+## the walk, the head's sway and the turns of the body are left out (it aims where the view looks).
+@export var torch_breath_deg: float = 0.35
+## One breath of the torch's beam (in and out), seconds.
+@export var torch_breath_period_s: float = 4.0
+
 @export_group("Head camera (first person)")
 ## Camera catch-up rate (per second) towards its target (HeadCam): higher = snappier, lower = smoother.
 ## It is also how fast the view goes down or up when you change posture.
@@ -519,18 +526,24 @@ func _rest_eye() -> Vector3:
 func wrist_weight() -> float:
 	return _wrist_weight
 
-## Where the torch worn on the head points. On one's feet it simply rides the head ([param with_view]
-## false): the head bone follows the look, and the beam with it. Lying on a bed that no longer holds:
-## the lay clip turns the head to the ceiling and the look is added on top of THAT pose, while the view
-## turns in the frame of the upright body the bed holds. The beam left the view by the clip's whole
-## turn, and no look brought it down to one's feet (playtest 2026-11-20). There the beam takes the
-## direction of [param view] -- the camera pivot, whose rotation is replicated, so every client aims an
-## avatar's torch alike -- and keeps its place on the head.
-static func aim_torch(torch: Node3D, view: Node3D, with_view: bool) -> void:
-	if with_view:
-		torch.global_basis = view.global_basis.orthonormalized()
-	elif not torch.basis.is_equal_approx(Basis.IDENTITY):
-		torch.basis = Basis.IDENTITY
+## Where the torch worn on the head shines from and to: [param offset] from [param view] (the camera pivot,
+## at the eyes, whose rotation is replicated, so every client places an avatar's torch alike), pointing where
+## it looks, tilted by [param breath_rad] (breath_angle). The torch is top_level (PlayerClient._mount_torch):
+## nothing of the head's animation reaches it. Riding the head bone, the beam swung with every step, every
+## sway of the idle and every turn of the body, overshooting a turn of the mouse; aimed but still riding it,
+## the head's pose of the next frame shook it at each one (TorchShakeProbe, playtest 2026-12-23); lying on a
+## bed it pointed at the ceiling (playtest 2026-11-20).
+static func aim_torch(torch: Node3D, view: Node3D, offset: Vector3, breath_rad: float = 0.0) -> void:
+	var look: Basis = view.global_basis.orthonormalized()
+	torch.global_transform = Transform3D(look * Basis(Vector3.RIGHT, breath_rad), view.global_position + look * offset)
+
+
+## The beam's tilt at [param time_s]: a slow rise and fall of [param amplitude_deg] each way, one breath
+## every [param period_s] seconds; 0 without a period. Pure.
+static func breath_angle(time_s: float, amplitude_deg: float, period_s: float) -> float:
+	if period_s <= 0.0:
+		return 0.0
+	return deg_to_rad(amplitude_deg) * sin(TAU * time_s / period_s)
 
 
 ## A point on the animated body that a prop can hang from. `body_aligned` adds a child that cancels the
@@ -620,11 +633,6 @@ func _process(delta: float) -> void:
 				* Quaternion(head_look_axis.normalized(), pitch)
 		_head_written = animated * look_q
 		_skeleton.set_bone_pose_rotation(_head_bone, _head_written)
-	# The torch worn on that head (PlayerClient._mount_torch): see aim_torch for the bed.
-	if _player.camera_pivot != null and is_instance_valid(_player.flashlight) \
-			and _player.flashlight.get_parent() == _player.head_mount:
-		aim_torch(_player.flashlight, _player.camera_pivot,
-				bool(_player.locomotion_sample.get("lying", false)))
 	if _puppet != null and _player.floating and _player.datapad_raised and _float_tilt != 0.0:
 		# The wrist comes up: straight at once, before the arm takes its pose before the eye. Eased, the
 		# screen swung round the camera that was already turning to it, and the view flipped.
@@ -660,6 +668,12 @@ func _process(delta: float) -> void:
 	# -- without the stride's bob (see HeadCam). Owner only.
 	if _is_local and _head_bone != -1 and _player.camera_pivot != null:
 		_place_camera(delta)
+	# The torch worn on that head (PlayerClient._mount_torch): placed by the view once it is placed, with the
+	# breath only.
+	if _player.camera_pivot != null and is_instance_valid(_player.flashlight) \
+			and _player.flashlight.get_parent() == _player.head_mount:
+		aim_torch(_player.flashlight, _player.camera_pivot, _player.torch_head_offset,
+				breath_angle(Time.get_ticks_msec() / 1000.0, torch_breath_deg, torch_breath_period_s))
 
 ## Put our own camera pivot at the body's eyes for the pose it is in (owner only, once a frame).
 func _place_camera(delta: float) -> void:
