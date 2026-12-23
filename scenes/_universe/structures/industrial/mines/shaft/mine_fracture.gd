@@ -10,12 +10,15 @@ extends RefCounted
 ## numbers (MineRock). Seeds never depend on the rock's densities, so a different last bit on another machine changes
 ## a block's surface by a hair, never which blocks there are.
 
-## Lattice spacing (m) of the blocks: their cracks are planes, rendered exactly at any spacing; the wall's relief is
-## followed to about this.
+## Lattice spacing (m) of the blocks: the wall's relief is followed to about this. Their cracks are planes, cut exactly
+## at any spacing: their edges are sharp.
 const STEP_M := 0.22
 ## Gap (m) the server leaves between its blocks across every crack, so two rigid bodies never start interpenetrating.
 ## The client draws them without one: the cracks stay shut until they open.
 const BODY_GAP_M := 0.015
+## How far (m) a block's hull lies under its rock, on top of the gap: their edges are sharp, so blocks touching along
+## whole faces wedged one another, and part of a layer stayed standing where it had been (one in three, at worst).
+const HULL_INSET_M := 0.02
 ## A block smaller than this (m³) is dust: it shows in the wall, then never becomes a rock.
 const DUST_M3 := 0.003
 ## Where the layer is thinner than this (m) it is dust, not blocks: round the face's rim the dome runs along the
@@ -255,7 +258,7 @@ static func remember_layout(ref: Dictionary, layout: Dictionary) -> void:
 
 
 ## The blocks of [param layer_plan] (see [method plan_from]): one dictionary per site, in order (index, site, side,
-## dust, vertices, normals, wall and crack triangle indices, centroid, volume, size; mine frame), then the dust of
+## dust, vertices, normals, corners, wall and crack triangle indices, centroid, volume, size; mine frame), then the dust of
 ## the cells reaching where the layer is under THIN_M thick (index from the sites' count on). [] when the native
 ## mesher is missing. Any thread.
 static func build(layer_plan: Dictionary) -> Array:
@@ -333,10 +336,11 @@ static func rock_arrays(block: Dictionary) -> Array:
     return arrays
 
 
-## The hull points of a block, relative to its centroid (where its body stands).
+## The hull points of a block, relative to its centroid (where its body stands), HULL_INSET_M under its surface.
 static func hull_points(block: Dictionary) -> PackedVector3Array:
     var centroid: Vector3 = block.centroid
     var out := PackedVector3Array()
-    for vertex: Vector3 in block.get("vertices", PackedVector3Array()):
-        out.append(vertex - centroid)
+    for corner: Vector3 in block.get("corners", PackedVector3Array()):
+        var arm := corner - centroid
+        out.append(arm - arm.limit_length(minf(HULL_INSET_M, arm.length() * 0.5)))
     return out
