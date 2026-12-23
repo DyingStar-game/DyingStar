@@ -262,13 +262,13 @@ func _place(id: int, marker: MapMarker, size: AABB, place: Transform3D, camera: 
 		if camera.is_position_behind(world):
 			polygon.clear()
 			break
-		polygon.append(camera.unproject_position(world))
+		polygon.append(StarMap.screen_of(camera, world))
 	entry["polygon"] = polygon
 	var icon_m: float = away_m * ICON_SHARE * marker.icon_scale
 	entry["centre"] = base + place.basis.y.normalized() * (LIFT_M * 2.0)
 	entry["icon_m"] = icon_m
 	var centre_world: Vector3 = to_global(entry["centre"])
-	entry["px"] = camera.unproject_position(centre_world) if not camera.is_position_behind(centre_world) \
+	entry["px"] = StarMap.screen_of(camera, centre_world) if not camera.is_position_behind(centre_world) \
 			else Vector2(-1.0e9, -1.0e9)
 	entry["radius_px"] = _radius_px(camera, entry["centre"], icon_m)
 	if entry["icon"] != null:
@@ -335,7 +335,7 @@ func _group(camera: Camera3D) -> void:
 		count.position = centre + (_camera_axis(camera, 0) + _camera_axis(camera, 1)) * icon_m * 0.5
 		count.visible = true
 		var centre_world: Vector3 = to_global(centre)
-		group["px"] = camera.unproject_position(centre_world) if not camera.is_position_behind(centre_world) \
+		group["px"] = StarMap.screen_of(camera, centre_world) if not camera.is_position_behind(centre_world) \
 				else Vector2(-1.0e9, -1.0e9)
 		group["radius_px"] = _radius_px(camera, centre, icon_m)
 	for i: int in range(groups.size(), _groups.size()):  # the nodes not needed this frame
@@ -394,8 +394,14 @@ func _radius_px(camera: Camera3D, centre: Vector3, icon_m: float) -> float:
 	var at: Vector3 = to_global(centre)
 	if camera.is_position_behind(at):
 		return 0.0
-	var edge: Vector3 = to_global(centre + _camera_axis(camera, 0) * icon_m * 0.5)
-	return camera.unproject_position(at).distance_to(camera.unproject_position(edge))
+	# Half the pictogram over the size of a pixel at its depth. Projecting its centre and its edge instead
+	# put the two ends, 1e-8 chart units apart near the ground, on the same pixel or 200 000 pixels apart:
+	# one "giant" pictogram made the grouping grid a single cell, every marker was held against every
+	# other, and the chart fell to 20 fps (playtest 2026-12-23; StarMap._ground_scale had the same fault).
+	var half: float = (to_global(centre + _camera_axis(camera, 0) * icon_m * 0.5) - at).length()
+	var depth: float = (-camera.global_basis.z).dot(at - camera.global_position)
+	var pixel: float = StarMap.metres_per_pixel(depth, camera.fov, camera.get_viewport().get_visible_rect().size.y)
+	return half / pixel if pixel > 0.0 else 0.0
 
 
 ## The camera's right (0) or up (1), in this frame's axes. Normalised AFTER the turn back: this frame is

@@ -2184,8 +2184,8 @@ func _aim_view_cone(at: Vector3, up: Vector3, host: int, host_sphere: MeshInstan
 		return
 	# A step ahead that is small next to the distance, so perspective barely bends it.
 	var step: float = _camera.global_position.distance_to(at) * 0.02
-	var origin: Vector2 = _camera.unproject_position(at)
-	var toward: Vector2 = _camera.unproject_position(at + ahead * step) - origin
+	var origin: Vector2 = screen_of(_camera, at)
+	var toward: Vector2 = screen_of(_camera, at + ahead * step) - origin
 	_view_cone.aim(origin, toward)
 
 
@@ -2590,7 +2590,7 @@ func _hide_occluded_labels() -> void:
 			# Apparent size breaks ties, so a planet keeps its name and its moon gives way — which is
 			# also the order in which you would have read them.
 			"size": sphere.scale.x / maxf(eye.distance_to(sphere.position), 1.0e-12),
-			"at": _camera.unproject_position(label.position),
+			"at": screen_of(_camera, label.position),
 		})
 	ranked.sort_custom(_label_before)
 	var taken := PackedVector2Array()
@@ -3899,7 +3899,7 @@ func _player_under(screen_pos: Vector2) -> bool:
 	var marker: MeshInstance3D = _bodies[_player_index]["sphere"]
 	if not is_instance_valid(marker) or not marker.visible or _camera.is_position_behind(marker.global_position):
 		return false
-	if _camera.unproject_position(marker.global_position).distance_to(screen_pos) <= PLAYER_PICK_PX:
+	if screen_of(_camera, marker.global_position).distance_to(screen_pos) <= PLAYER_PICK_PX:
 		return true
 	var name_tag: Label3D = _bodies[_player_index]["label"]
 	return is_instance_valid(name_tag) and name_tag.visible and _label_screen_rect(name_tag).has_point(screen_pos)
@@ -3914,7 +3914,7 @@ func _label_screen_rect(label: Label3D) -> Rect2:
 	text_px += Vector2.ONE * float(label.outline_size) * 2.0
 	var focal: float = float(_viewport.size.y) * 0.5 / tan(deg_to_rad(_camera.fov) * 0.5)
 	var extent: Vector2 = text_px * label.pixel_size * focal
-	return Rect2(_camera.unproject_position(label.global_position) - extent * 0.5, extent)
+	return Rect2(screen_of(_camera, label.global_position) - extent * 0.5, extent)
 
 
 ## The body under [param screen_pos], or -1 for none. A plain ray-sphere test against what is drawn:
@@ -3964,14 +3964,10 @@ func _pick_pass(origin: Vector3, dir: Vector3, tolerant: bool) -> int:
 
 ## How much GROUND one pixel covers.
 ##
-## Measured by laying a short stick on the surface and projecting both its ends, rather than derived
-## from the camera distance. The derivation was wrong by orders of magnitude and wrong in an insidious
-## direction: it used the distance to the SUBJECT, which for a planet is its centre, while what fills
-## the screen is its surface. Two hundred km over a body of radius 6 356 km, those two differ by a
-## factor of thirty — the bar read "1 000 km" across a view spanning forty.
-##
-## Projecting sidesteps the question entirely: no field of view, no viewport size, no assumption about
-## where the subject is. It is what the renderer will actually do to those two points.
+## Measured at the depth of the GROUND the camera sees, not at the distance to the subject. That derivation
+## was wrong by orders of magnitude: for a planet the subject is its centre, while what fills the screen
+## is its surface. Two hundred km over a body of radius 6 356 km, those two differ by a factor of thirty —
+## the bar read "1 000 km" across a view spanning forty.
 func _refresh_scale() -> void:
 	if not is_instance_valid(_scale):
 		return
@@ -3996,24 +3992,56 @@ func _ground_scale() -> float:
 		return fallback
 	var up: Vector3 = out.normalized()
 	var surface: float = sphere.scale.x * MESH_RADIUS * _surface_at(_blocker, up)
-	# The point of ground directly under the camera, and a stick laid flat on it pointing across the
-	# screen. A ten-thousandth of the radius is short enough to be a tangent and long enough to project
-	# to a measurable number of pixels.
-	var ground: Vector3 = sphere.position + up * surface
-	var across: Vector3 = _camera.global_basis.x
-	across -= up * across.dot(up)
-	if across.length() <= 1.0e-12:
-		across = up.cross(_camera.global_basis.y)
-	if across.length() <= 1.0e-12 or _camera.is_position_behind(ground):
+	# The point of ground directly under the camera, slid forward when the camera looks ahead until it is
+	# in front of the near plane (which follows the ground): the ground the camera actually sees.
+	var forward: Vector3 = -_camera.global_basis.z
+	var ground: Vector3 = seen_ground(sphere.position + up * surface, up, eye, forward, _camera.near)
+	var depth: float = forward.dot(ground - eye)
+	if depth <= 0.0:
 		return fallback
-	# A tenth of the gap to the ground, and never more than that ten-thousandth: two metres up, a stick of
-	# 635 m reached far beyond the screen and projected to nothing measurable.
-	var step: float = clampf(_gap() * 0.1, 1.0e-3 * UNITS_PER_METRE, surface * 1.0e-4)
-	var pixels: float = _camera.unproject_position(ground).distance_to(
-			_camera.unproject_position(ground + across.normalized() * step))
-	if pixels <= 0.001:
-		return fallback
-	return step / UNITS_PER_METRE / pixels
+	# The size of a pixel at that depth, as the perspective draws it: depth over the focal length in pixels.
+	# It used to project a short stick laid on that ground with unproject_position. Hundreds of metres up,
+	# the chart's units (a billion metres each) put that stick at 1e-8 and the two ends came back either on
+	# the same pixel or 200 000 pixels apart, a frame each: the bar read 20 cm or 2 000 km and the canyons,
+	# the wind arrows and the cursor's figures, all sized from here, blinked with it (playtest 2026-12-23).
+	return metres_per_pixel(depth / UNITS_PER_METRE, _camera.fov, height)
+
+
+## Where [param world] is on [param camera]'s view, in pixels: the perspective worked out here, from the
+## camera's own transform. Camera3D.unproject_position gave points a few metres from the chart's camera
+## (whose units are a billion metres) 100 000 pixels out, or on top of one another: the scale bar blinked,
+## the markers near the ground all fell into one group and the truck of a repair vanished from the chart
+## (playtest 2026-12-23). Behind the camera, far off the view.
+static func screen_of(camera: Camera3D, world: Vector3) -> Vector2:
+	var local: Vector3 = camera.global_transform.affine_inverse() * world
+	var size: Vector2 = camera.get_viewport().get_visible_rect().size
+	if local.z >= 0.0 or size.y <= 0.0:
+		return Vector2(-1.0e9, -1.0e9)
+	var focal: float = size.y * 0.5 / tan(deg_to_rad(camera.fov) * 0.5)
+	return size * 0.5 + Vector2(local.x, -local.y) * (focal / -local.z)
+
+
+## How much ground a pixel covers [param depth_m] in front of a perspective camera of vertical field of
+## view [param fov_degrees], on a view [param height_px] pixels high, in the unit of the depth. Pure.
+static func metres_per_pixel(depth_m: float, fov_degrees: float, height_px: float) -> float:
+	if depth_m <= 0.0 or height_px <= 0.0 or fov_degrees <= 0.0:
+		return 0.0
+	return depth_m * 2.0 * tan(deg_to_rad(fov_degrees) * 0.5) / height_px
+
+
+## [param ground] (a point of ground, [param up] its vertical) slid along the ground in the direction
+## [param forward] looks, until it is at least twice [param near] in front of [param eye]; unchanged when it
+## is already, or when the view is too close to vertical to slide it. Pure.
+static func seen_ground(ground: Vector3, up: Vector3, eye: Vector3, forward: Vector3, near: float) -> Vector3:
+	var depth: float = forward.dot(ground - eye)
+	var wanted: float = 2.0 * near
+	if depth >= wanted:
+		return ground
+	var along: Vector3 = forward - up * forward.dot(up)
+	var rate: float = forward.dot(along)
+	if rate <= 1.0e-6:
+		return ground
+	return ground + along * ((wanted - depth) / rate)
 
 
 ## The chart's state, for the debug panel (DevOverlay, Settings > Debug > Star map debug): bodies,
@@ -4257,7 +4285,7 @@ func _point_on_screen(point: Dictionary) -> Variant:
 	var world: Vector3 = sphere.position + up * (sphere.scale.x * MESH_RADIUS * _surface_at(body, up))
 	if _camera.is_position_behind(world) or _behind_sphere(world, sphere):
 		return null
-	return _camera.unproject_position(world)
+	return screen_of(_camera, world)
 
 
 func _point_text(point: Dictionary) -> String:

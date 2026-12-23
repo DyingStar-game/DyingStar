@@ -362,7 +362,7 @@ class Labels:
 				var at: Vector3 = layer.to_global((mark["dir"] as Vector3) * MESH_RADIUS)
 				if (at - centre).dot(eye - at) <= 0.0 or camera.is_position_behind(at):
 					continue
-				drawn.append([camera.unproject_position(at), mark])
+				drawn.append([StarMap.screen_of(camera, at), mark])
 		if drawn.is_empty() and _drawn.is_empty():
 			return
 		_drawn = drawn
