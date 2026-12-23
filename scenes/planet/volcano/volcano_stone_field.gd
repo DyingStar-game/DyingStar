@@ -952,6 +952,7 @@ func _build_trails() -> void:
 	trail_mat.set_shader_parameter("stride", TRAIL_STRIDE)
 	trail_mat.set_shader_parameter("trail_s", TRAIL_LIFE_S)
 	trail_mat.set_shader_parameter("wind", Vector3(model.wind.x, 0.0, model.wind.y) * 0.25)
+	WallVeil.veil(trail_mat, self)  # the bombs' streaks fade behind a dust wall as the vent does
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = strip

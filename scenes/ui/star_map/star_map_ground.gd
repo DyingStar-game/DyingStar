@@ -74,6 +74,11 @@ var _built_from: Dictionary = {}
 ## Tiles being built again over one that is already up. The difference matters in exactly one place:
 ## the pump refuses a tile it has already drawn, and a rebuild is the one case where it must not.
 var _redo: Dictionary = {}
+## Tiles whose build came back with nothing to draw (null, or NaN points): id -> how many times. Rebuilt once
+## from the disk alone (StarMapTiles.on_disk) rather than through the game's sampler, then left alone: a
+## failing tile under the view was queued again at every decision, for ever, and the centre of the chart
+## stayed a dark square (PREPROD report, 2026-12).
+var _failed: Dictionary = {}
 ## Where in the wanted set [method _retry_outdated] takes up its round at the next decision.
 var _outdated_from: int = 0
 ## The level of the wanted tile under the camera — the finest of a mixed set — and when the next
@@ -311,6 +316,7 @@ func clear() -> void:
 	_active.clear()
 	_built_from.clear()
 	_redo.clear()
+	_failed.clear()
 	_retired.clear()
 	_level = 0
 	for child: Node in get_children():
@@ -350,7 +356,8 @@ func _decide(centre_dir: Vector3, altitude_m: float, view_angle: float = -1.0) -
 	# wanted set every quarter second is work proportional to the view, not to what changed.
 	var fresh: Array[int] = []
 	for id: int in _desired:
-		if not _active.has(id) and not _in_flight.has(id) and not _pending.has(id):
+		if not _active.has(id) and not _in_flight.has(id) and not _pending.has(id) \
+				and int(_failed.get(id, 0)) < 2:
 			if _reinstate(id):
 				continue
 			fresh.append(id)
@@ -472,8 +479,9 @@ func _pump() -> void:
 		var paint_id: int = StarMapRelief.published_id(key, id)
 		var paint: Dictionary = zones.tile_of(id_nside(paint_id), id_ipix(paint_id)) \
 				if zones != null else {}
+		var source: StarMapTiles = StarMapTiles.on_disk(key) if _failed.has(id) else reader
 		var task: int = PerfTasks.add_task("starmap:ground", func() -> void:
-			slot[0] = StarMapRelief.build_tile(key, nside, ipix, GRID_RES, paint, reader, true))
+			slot[0] = StarMapRelief.build_tile(key, nside, ipix, GRID_RES, paint, source, true))
 		_in_flight[id] = {"task": task, "slot": slot}
 
 
@@ -496,8 +504,11 @@ func _harvest() -> void:
 		taken += 1
 		var mesh: ArrayMesh = (job["slot"] as Array)[0] as ArrayMesh
 		_redo.erase(id)
-		if mesh == null or not _desired.has(id):
-			continue  # no data for that tile, or the view moved on while it was building
+		if not _desired.has(id):
+			continue  # the view moved on while it was building
+		if not drawable(mesh):
+			_note_failed(id)
+			continue
 		# A tile made from a coarser ancestor is remembered as such, and one made from its own data is
 		# forgotten: that is how a rebuild settles rather than repeating for ever.
 		_built_from[id] = int(mesh.get_meta("source_nside", 0))
@@ -514,6 +525,32 @@ func _harvest() -> void:
 			old.queue_free()
 		_say("n%d f%d bati (%d/%d, %d en vol)" % [
 				id_nside(id), id_ipix(id), _active.size(), _desired.size(), _in_flight.size()])
+
+
+## Whether [param mesh] has anything to draw: a surface, and no NaN among its points (a NaN corner draws
+## nothing at all, and the tile looks missing). Pure.
+static func drawable(mesh: ArrayMesh) -> bool:
+	if mesh == null or mesh.get_surface_count() == 0:
+		return false
+	var points: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	if points.is_empty():
+		return false
+	for point: Vector3 in points:
+		if is_nan(point.x) or is_nan(point.y) or is_nan(point.z):
+			return false
+	return true
+
+
+## A tile came back with nothing to draw: once, it is rebuilt from the disk alone, at once; twice, it is
+## left (said in the log, to find what fails).
+func _note_failed(id: int) -> void:
+	var times: int = int(_failed.get(id, 0)) + 1
+	_failed[id] = times
+	if times == 1:
+		_pending.push_front(id)
+	else:
+		push_warning("[StarMap] %s tile n%d f%d has nothing to draw, from the game's sampler nor the disk"
+				% [body_key, id_nside(id), id_ipix(id)])
 
 
 # ---------------------------------------------------------------------------

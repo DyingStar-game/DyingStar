@@ -630,9 +630,9 @@ var vr_rig: VrRig = null
 var torch_uv: bool = false
 var _torch_white := Color.WHITE
 var _torch_white_energy := -1.0
-## Where the torch sits relative to the HEAD BONE, which PlayerClient mounts it on. The bone sits at the
-## base of the skull, so the lamp has to come forward (-Z) and up to clear the face instead of shining
-## from inside it. Tune live in the Inspector.
+## Where the torch shines from, in metres from the EYES (the camera pivot), in the view's axes: up (+Y)
+## and forward (-Z) to clear the face instead of shining from inside it (CharacterAnimator.aim_torch).
+## Tune live in the Inspector.
 @export var torch_head_offset: Vector3 = Vector3(0, 0.08, -0.2)
 @export_group("Torch UV")
 ## Visible colour of the torch in UV mode: the faint violet glow of a UV lamp (the UV itself is the beam).

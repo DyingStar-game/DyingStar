@@ -18,6 +18,10 @@ uniform float sea_eye_alt = 0.0;
 // devil in the sea looms out of the fog from two or three times its visibility (an IMAGE choice: at the
 // physical 1, a wall 1.5 km away was gone).
 uniform float sea_fog_share = 1.0;
+// What the dust walls between the eye and this effect let through (0..1; WallVeil, sent each frame to the
+// effects registered with WallVeil.veil): sea_fog carries it, so an effect drawn after the walls fades behind
+// them as it fades in the sea. 1 = no wall in the way (and for every material nobody registered).
+uniform float wall_veil = 1.0;
 // The sea's palette (DustSea.WHITE, ROCK_TINT) for the dust high in a wall or a devil.
 uniform vec3 sea_white = vec3(0.96, 0.95, 0.93);
 uniform float sea_rock_tint = 0.3;
@@ -68,14 +72,22 @@ vec3 sea_light(float alt, float mu, float shade, float forward, float sky, vec3 
 
 // How much of dust [param distance_m] metres from the eye, at [param alt] m, still shows through the sea:
 // the view's stretch under the top (the eye and the dust on a straight line between their two heights).
+// Times what the dust walls in the way let through (wall_veil).
 float sea_fog(float distance_m, float alt) {
 	if (sea_beta <= 0.0) {
-		return 1.0;
+		return wall_veil;
 	}
 	float low = min(alt, sea_eye_alt);
 	float high = max(alt, sea_eye_alt);
 	// The view's mean share of the sea's extinction: none over the top, sea_below_share under the base.
 	float under = high - low > 1.0 ? clamp(sea_light_depth(low, min(high, sea_top)) / (high - low), 0.0, 1.0)
 			: (low < sea_top ? (low < sea_base ? sea_below_share : 1.0) : 0.0);
-	return exp(-sea_beta * sea_fog_share * distance_m * under);
+	return exp(-sea_beta * sea_fog_share * distance_m * under) * wall_veil;
+}
+
+
+// sea_fog for what stands about as high as the eye, [param distance_m] away (a character's hair): its own
+// height is not known to its material, and a person seen across the sea is seldom far above or below the eye.
+float sea_fog_near_eye(float distance_m) {
+	return sea_fog(distance_m, sea_eye_alt);
 }

@@ -483,6 +483,7 @@ func _push_sea(renderer: AtmosphereRenderer) -> void:
 	renderer.set_dust_param(&"sea_crease_floor", CREASE_FLOOR)
 	renderer.set_dust_param(&"sea_neutral", NEUTRAL_LIGHT)
 	eye_alt_now = renderer.altitude_above_sphere()
+	renderer.set_effect_param(&"sea_eye_alt", eye_alt_now)  # the sea's fog of the hair (sea_fog_near_eye)
 	eye_veil = veil_beta(eye_alt_now)
 	renderer.set_dust_param(&"dust_veil_beta", eye_veil)
 	gain_now = eye_gain(renderer.altitude_above_sphere())
