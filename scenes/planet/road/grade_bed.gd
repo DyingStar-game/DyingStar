@@ -175,7 +175,8 @@ static func has_work(data: PlanetData) -> bool:
 	return data.has_profiled_lines() or data.has_pads() or data.has_village_beds()
 
 
-static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictionary:
+## The profiled lines round a chunk: {pieces, profiles, m_per_deg, native}.
+static func _gather_lines(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictionary:
 	var pieces: Array = []
 	var profiles := {}
 	if data.has_profiled_lines():
@@ -186,15 +187,75 @@ static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictio
 			if (profiles[fid] as Dictionary).is_empty():
 				continue
 			pieces.append(r)
+	profiles = slice_profiles(pieces, profiles)
+	return {"pieces": pieces, "profiles": profiles, "m_per_deg": data.radius * PI / 180.0,
+			"native": make_native(pieces, profiles)}
+
+
+static func _gather_ctx(data: PlanetData, hp_nside: int, hp_ipix: int) -> Dictionary:
+	var ctx := _gather_lines(data, hp_nside, hp_ipix)
 	var pads: Array = data.pads_for_chunk(hp_nside, hp_ipix) if data.has_pads() else []
 	var villages: Array = data.village_beds_for_chunk(hp_nside, hp_ipix) if data.has_village_beds() else []
 	var village_roads: Array = data.village_roads_for_chunk(hp_nside, hp_ipix) if not villages.is_empty() else []
-	if pieces.is_empty() and pads.is_empty() and villages.is_empty():
+	if (ctx["pieces"] as Array).is_empty() and pads.is_empty() and villages.is_empty():
 		return {}
-	profiles = slice_profiles(pieces, profiles)
-	return {"pieces": pieces, "profiles": profiles, "pads": pads, "villages": villages,
-			"village_roads": village_roads,
-			"m_per_deg": data.radius * PI / 180.0, "native": make_native(pieces, profiles)}
+	ctx.merge({"pads": pads, "villages": villages, "village_roads": village_roads})
+	return ctx
+
+
+## The ground under the scattered objects of a chunk of any level (NovaScatter): a raw relief, cut by the profiled
+## lines as the FINEST grid is ([method apply]) — the same answer at every level of detail and on the server. The pads
+## and the villages are left out: nothing is laid there (NovaClearance). The lines are read at the first question, for
+## most layers never ask. One chunk, one thread.
+class CutGround extends RefCounted:
+	## Farther than this from a line's bed (m), its cutting's wall has met the ground: a run deeper than
+	## GradeSettings.TUNNEL_MIN_COVER_M is a tunnel.
+	const WALL_REACH_M := GradeSettings.TUNNEL_MIN_COVER_M / GradeSettings.GORGE_WALL_SLOPE + GradeSettings.GORGE_BAND_MARGIN_M
+	## Above any ground (m): [method near] asks the coarse rule where it lowers this.
+	const SKY_M := 1.0e6
+	## A line this little under the ground (m) leaves no wall to speak of.
+	const SHALLOW_M := 0.5
+
+	var _data: PlanetData
+	var _nside: int
+	var _ipix: int
+	var _raw: Callable
+	var _ctx := {}
+	var _read := false
+
+	func _init(data: PlanetData, hp_nside: int, hp_ipix: int, raw: Callable) -> void:
+		_data = data
+		_nside = hp_nside
+		_ipix = hp_ipix
+		_raw = raw
+
+	## The height (m) of the ground at unit [param dir], NAN where the raw relief has none.
+	func height(dir: Vector3) -> float:
+		var h := float(_raw.call(dir))
+		if is_nan(h) or _lines().is_empty():
+			return h
+		return GradeBed.apply(h, HEALPix.vec2lonlat(dir), _ctx)
+
+	## Can a cutting come within [param reach_m] of unit [param dir]? Where a line runs that close, lower than the ground.
+	func near(dir: Vector3, reach_m: float) -> bool:
+		if _lines().is_empty():
+			return false
+		var look := _ctx.duplicate()
+		look["coarse_band_m"] = WALL_REACH_M + float(_ctx["floor_margin"]) + reach_m
+		var bed := GradeBed.apply(SKY_M, HEALPix.vec2lonlat(dir), look)
+		return bed < SKY_M and float(_raw.call(dir)) > bed + SHALLOW_M
+
+	func _lines() -> Dictionary:
+		if not _read:
+			_read = true
+			var finest := 1 << maxi(_data.max_quadtree_depth, 0)
+			var pitch := HEALPix.pixel_side_length(finest, _data.radius) / float(maxi(_data.chunk_resolution, 1))
+			if _data.has_profiled_lines() and GradeBed.carve_enabled(_data, finest, pitch):
+				var ctx := GradeBed._gather_lines(_data, _nside, _ipix)
+				if not (ctx["pieces"] as Array).is_empty():
+					ctx["floor_margin"] = GradeBed.floor_margin_m(pitch)
+					_ctx = ctx
+		return _ctx
 
 
 ## [param profiles] (fid → profile) cut down to the along-range [param pieces]

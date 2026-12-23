@@ -2706,6 +2706,8 @@ static func generate_mesh_healpix(
 			mesh.set_meta("nova_res", res)
 			mesh.set_meta("nova_grid", vertices.slice(0, _grid_n))
 			mesh.set_meta("nova_vid", nova_vid.slice(0, _grid_n))
+			# The cells a cutting, a pad or a cave opening refines: the objects stand on these, not on the grid's.
+			mesh.set_meta("nova_fine", _rw_ref.get("fine", {}))
 	if _ph:
 		prof["nova"] = Time.get_ticks_usec() - _t_nova
 	# A chunk whose every quad belongs to an overlay surface (an outcrop zone
@@ -4162,6 +4164,7 @@ static func generate_collision_shape(
 	# Wound with the grid's own sign, so the one-shot flip in
 	# PlanetTerrain._make_chunk_collision_body (navmesh CW-front) treats bed
 	# and ground alike. Stations on the collision grid's pitch, like the mesh.
+	var _nova_fine := {}
 	if not _col_rw.is_empty() or not _col_rw_ctx.is_empty() or not _col_rd.is_empty():
 		var _rw_outward := true
 		if faces.size() >= 3:
@@ -4193,6 +4196,7 @@ static func generate_collision_shape(
 					{"frame": _frame, "ipix": _height_ipix, "nside": _height_nside, "spacing": _col_crack_spacing},
 					_col_pk_samples)
 			if not _rw_ref.is_empty():
+				_nova_fine = _rw_ref.get("fine", {})
 				var _rq: PackedByteArray = _rw_ref["quads"]
 				var _kept := PackedVector3Array()
 				for _qi in res * res:
@@ -4263,6 +4267,7 @@ static func generate_collision_shape(
 		for _gi in grid.size():
 			_nova_grid[_gi] = grid[_gi] - col_origin
 		shape.set_meta("nova_grid", _nova_grid)
+		shape.set_meta("nova_fine", _nova_fine)
 	# Collide from BOTH sides. Unlike the visual mesh, the collision faces get
 	# no winding correction, so their one-sided front can end up facing inward
 	# (toward the planet centre) — leaving bodies to fall straight through the
