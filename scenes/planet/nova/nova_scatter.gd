@@ -595,6 +595,8 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 			var meshes: Array = []
 			var heights := PackedFloat32Array()
 			var reaches := PackedFloat32Array()  # how far each model reaches from its middle, along the ground
+			var spans := PackedFloat32Array()  # how far from its cell's point: off-centre models, pieces moved up a slope
+			var up_slope := MASSIF_INTO_SLOPE if NovaSites.id_of(int(of.call("site"))).begins_with("massif") else 0.0
 			var solid_scales := PackedFloat32Array()  # from which scale each model collides (solid_scale)
 			var shadows := PackedByteArray()  # whether each model casts a shadow (SHADOW_MIN_PROUD_M)
 			var view := 0.0
@@ -625,6 +627,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				meshes.append(m)
 				heights.append(maxf(m.get_aabb().size.y, 0.01))
 				reaches.append(maxf(m.get_aabb().size.x, m.get_aabb().size.z) * 0.5)
+				spans.append(span_of(m.get_aabb()) + reaches[-1] * up_slope)
 				solid_scales.append(solid_scale(m.get_aabb(), float(of.call("sink"))))
 				shadows.append(int(proud_height(m.get_aabb(), float(of.call("scale_max")), float(of.call("sink")))
 						>= SHADOW_MIN_PROUD_M))
@@ -667,6 +670,7 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 				"meshes": meshes,
 				"heights": heights,
 				"reaches": reaches,
+				"spans": spans,
 				"solid_scales": solid_scales,
 				"shadows": shadows,
 				# The landform zone the layer is kept to (NovaSites.SITES' index; 0 = everywhere).
@@ -685,6 +689,12 @@ static func layer_descs(body: NovaBody, radius: float, default_rock := "", bare 
 ## The one rule for laying a layer, culling its nodes and fading its rocks in.
 static func view_of(mesh: Mesh, limit: float) -> float:
 	return limit if limit > 0.0 else mesh.get_aabb().get_longest_axis_size() * VIEW_PER_SIZE
+
+
+## How far (m) a model of box [param box] reaches from its origin along the ground, turned any way: its farthest corner.
+## Half its longest side fell short by up to 1.41 (a whaleback fills its box), and a corner still lay on the road.
+static func span_of(box: AABB) -> float:
+	return Vector2(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z))).length()
 
 
 ## A Mesh from a .tres/.res/.mesh, or the merged meshes of a scene (.glb, .tscn). Null when unusable. In the
@@ -879,6 +889,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 		var y0: int = cells.y0
 		var blocks := layer_blocks(d, nside, ipix)
 		var slot := float(d.get("slot", 0))
+		var spans: PackedFloat32Array = d.get("spans", d.get("reaches", PackedFloat32Array()))
 		var solid_from: PackedFloat32Array = d.get("solid_scales", PackedFloat32Array())
 		var model_count := (d.get("meshes", []) as Array).size()
 		if solid_from.size() != model_count:
@@ -951,7 +962,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			# A wide object: the ground under its whole footprint decides (asked last: a dozen samples).
 			var wide := ground_at.is_valid() and float(d.reaches[mi]) * sc >= FOOTPRINT_MIN_REACH_M
 			# Nothing on a road, under a building or in a village, and fewer and fewer objects toward them.
-			if clearance != null and u_keep >= clearance.share_for(up, float(d.reaches[mi]) * sc, u_keep):
+			if clearance != null and u_keep >= clearance.share_for(up, spans[mi] * sc, u_keep):
 				continue
 			if bool(d.get("body_wide", false)):
 				pass  # A landform's layer of the body's own file: on every ground the landform crosses.

@@ -51,12 +51,13 @@ static func areas_of(pads: Array) -> Array:
 
 
 ## How far past the kerb of the nearest road of [param roads] [param lonlat] lies (m): <= 0 on the
-## road's ground, INF out of every road's band.
-static func distance_out_m(lonlat: Vector2, roads: Array, m_per_deg: float) -> float:
+## road's ground, INF out of every road's band, [param more_m] wider.
+static func distance_out_m(lonlat: Vector2, roads: Array, m_per_deg: float, more_m := 0.0) -> float:
 	var lat_scale := cos(deg_to_rad(lonlat.y))
 	var best := INF
+	var more := more_m / (m_per_deg * maxf(lat_scale, 1e-6))
 	for z: Dictionary in roads:
-		if not (z["_bbox"] as Rect2).has_point(lonlat):
+		if not (z["_bbox"] as Rect2).grow(more).has_point(lonlat):
 			continue
 		var hw := float(z["width"]) * 0.5 + EDGE_M
 		var cl: PackedVector2Array = z["centerline"]
