@@ -26,6 +26,11 @@ for every change, not the state of a feature.
   autoload or `preload` their code names, transitively: one `is Player` loaded most of the game at boot.
   Load a gameplay script with `load()` where it is first needed, untyped. Enforced by
   `test/unit/test_boot_light_autoloads.gd`, which prints the chain that brought a forbidden script in.
+- **Physics queries write into a reused result.** Use Godot 4.8's `intersect_ray_into`, `intersect_shape_into`,
+  `cast_motion_into`… with a result object made once (a `ReusableRay` in a `static var` for a ray), never
+  `intersect_ray()` and its siblings, which build a Dictionary or an Array at every call. A query that finds
+  nothing returns false and leaves the result as the last hit wrote it: read it only on true. Enforced by
+  `test/unit/test_no_legacy_space_queries.gd`.
 - Lint with `gdlint` (rules in `gdlintrc`, 140 characters per line).
 - Unit tests are GUT, in `test/unit/`.
 

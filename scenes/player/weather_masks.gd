@@ -35,11 +35,20 @@ const BOX_BUDGET_MS: float = 2.0
 var _player: Node3D = null
 ## The prop roots in reach, with their box (root-local AABB).
 var _roots: Array[Node3D] = []
+## The scan's query and result, made once: only the sphere's centre changes from one scan to the next.
+var _scan_params := PhysicsShapeQueryParameters3D.new()
+var _scan_hits := PhysicsIntersectShapeResult3D.new()
 
 
 func _init(player: Node3D) -> void:
 	_player = player
 	name = "WeatherMasks"
+	var sphere := SphereShape3D.new()
+	sphere.radius = SCAN_RADIUS_M
+	_scan_params.shape = sphere
+	_scan_params.collision_mask = MASK_LAYERS
+	_scan_params.collide_with_areas = false
+	_scan_hits.max_intersections = 256
 	# Effects that are not drawn by the renderer (the volcanoes' falling ash) ask it from this group.
 	add_to_group(&"weather_masks")
 
@@ -84,14 +93,8 @@ func _scan() -> void:
 	var space: PhysicsDirectSpaceState3D = _player.get_world_3d().direct_space_state
 	if space == null:
 		return
-	var sphere := SphereShape3D.new()
-	sphere.radius = SCAN_RADIUS_M
-	var params := PhysicsShapeQueryParameters3D.new()
-	params.shape = sphere
-	params.transform = Transform3D(Basis.IDENTITY, _player.global_position)
-	params.collision_mask = MASK_LAYERS
-	params.collide_with_areas = false
-	var hits: Array[Dictionary] = space.intersect_shape(params, 256)
+	_scan_params.transform = Transform3D(Basis.IDENTITY, _player.global_position)
+	var count: int = _scan_hits.get_intersection_count() if space.intersect_shape_into(_scan_params, _scan_hits) else 0
 	var found: Dictionary = {}
 	var here: Vector3 = _player.global_position
 	for root: Node3D in _roots:
@@ -99,8 +102,8 @@ func _scan() -> void:
 				and root.global_position.distance_to(here) < FORGET_M:
 			found[root] = true
 	var box_until: int = Time.get_ticks_usec() + int(BOX_BUDGET_MS * 1000.0)
-	for hit: Dictionary in hits:
-		var body := hit.get("collider") as StaticBody3D
+	for i in count:
+		var body := _scan_hits.get_collider(i) as StaticBody3D
 		if body == null:
 			continue
 		var root: Node3D = prop_root(body)

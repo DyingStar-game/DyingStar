@@ -26,6 +26,11 @@ const SUPPORT_REACH_M := 0.05
 ## A body this close (m) touched the one that goes.
 const TOUCH_M := 0.03
 
+# The overlap queries' parameters and results, made once (main thread only, each read before the next query).
+static var _query := PhysicsShapeQueryParameters3D.new()
+static var _support_hit := _result_of(1)  # one is enough to hold a prop up
+static var _touch_hits := _result_of(32)  # what a body that goes touches
+
 
 ## The "motion" of a body moving at [param velocity] (world) under [param parent].
 static func motion_of(velocity: Vector3, parent: Node) -> Array:
@@ -68,7 +73,7 @@ static func supported(body: RigidBody3D) -> bool:
 	for part: Array in _parts(body):
 		var at: Transform3D = part[1]
 		at.origin -= up * SUPPORT_REACH_M
-		if not _touching(body.get_world_3d(), part[0], at, 0.0, body.collision_mask, [body.get_rid()], 1).is_empty():
+		if _touching(body.get_world_3d(), part[0], at, 0.0, body.collision_mask, [body.get_rid()], _support_hit) > 0:
 			return true
 	return false
 
@@ -94,8 +99,8 @@ static func wake_neighbours(body: RigidBody3D) -> void:
 
 static func _wake_touching(world: World3D, parts: Array, mask: int, own: RID) -> void:
 	for part: Array in parts:
-		for hit: Dictionary in _touching(world, part[0], part[1], TOUCH_M, mask, [own], 32):
-			var other := hit.collider as RigidBody3D
+		for i in _touching(world, part[0], part[1], TOUCH_M, mask, [own], _touch_hits):
+			var other := _touch_hits.get_collider(i) as RigidBody3D
 			if other == null:
 				continue
 			if not move_on(other, Vector3.ZERO) and not other.freeze:
@@ -112,15 +117,21 @@ static func _parts(body: RigidBody3D) -> Array:
 	return out
 
 
+## How many bodies [param shape] at [param at] overlaps, written into [param hits] (its size is the limit).
 static func _touching(world: World3D, shape: Shape3D, at: Transform3D, margin: float, mask: int, exclude: Array[RID],
-		limit: int) -> Array[Dictionary]:
+		hits: PhysicsIntersectShapeResult3D) -> int:
 	var space := world.direct_space_state if world != null else null
 	if space == null:
-		return []
-	var query := PhysicsShapeQueryParameters3D.new()
-	query.shape = shape
-	query.transform = at
-	query.margin = margin
-	query.collision_mask = mask
-	query.exclude = exclude
-	return space.intersect_shape(query, limit)
+		return 0
+	_query.shape = shape
+	_query.transform = at
+	_query.margin = margin
+	_query.collision_mask = mask
+	_query.exclude = exclude
+	return hits.get_intersection_count() if space.intersect_shape_into(_query, hits) else 0
+
+
+static func _result_of(limit: int) -> PhysicsIntersectShapeResult3D:
+	var hits := PhysicsIntersectShapeResult3D.new()
+	hits.max_intersections = limit
+	return hits

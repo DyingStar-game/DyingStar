@@ -2140,7 +2140,10 @@ static func _prebuild_jolt_shape(shape: Shape3D, state: PhysicsDirectSpaceState3
 	query.shape_rid = shape.get_rid()
 	query.collision_mask = 0
 	query.collide_with_bodies = false
-	state.intersect_shape(query, 1)
+	# A result of its own: this runs on several chunk tasks at once, a shared one would be written by all.
+	var found := PhysicsIntersectShapeResult3D.new()
+	found.max_intersections = 1
+	state.intersect_shape_into(query, found)
 	return Time.get_ticks_usec() - t0
 
 

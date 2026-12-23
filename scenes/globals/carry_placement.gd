@@ -41,6 +41,9 @@ const WALL_MOUNTABLE_GROUP := &"wall_mountable"
 ## Vehicles whose origin is further than this (m) from the eye are not looked at for a bay to aim into.
 const BAY_SEARCH_M := 12.0
 
+## The aim ray and the foot-of-wall ray, every physics frame while carrying (client and server).
+static var _ray := ReusableRay.new()
+
 ## Resolve the placement under the crosshair. [param eye] is the camera pivot's global transform
 ## (-Z = gaze), [param up] the player's up_direction, [param exclude] the RIDs to ignore (the player
 ## and the crate it holds), [param held] the carried body (its footprint drives the neighbour snap;
@@ -58,31 +61,31 @@ static func resolve(space: PhysicsDirectSpaceState3D, eye: Transform3D, up: Vect
 	}
 	if space == null:
 		return result
-	var query := PhysicsRayQueryParameters3D.create(from, to, Globals.MASK_OBSTACLE, exclude)
-	query.collide_with_areas = false
-	var hit: Dictionary = space.intersect_ray(query)
+	var hit: bool = _ray.cast(space, from, to, Globals.MASK_OBSTACLE, exclude)
 	# Float32 artefact guard (same reason as PropSpawn.ground_point): at this project's astronomic
 	# coordinates the ray origin is imprecise in Jolt's narrowphase, so a ray can "catch" a collider
 	# far away. A hit well beyond the ray's own length is nonsense — treat it as a miss.
-	if not hit.is_empty() and (hit["position"] as Vector3).distance_to(from) > RAY_LENGTH * 1.5:
-		hit = {}
-	var bay: Node = _bay_on_aim(tree, from, to if hit.is_empty() else hit["position"], held)
+	if hit and _ray.hit.position.distance_to(from) > RAY_LENGTH * 1.5:
+		hit = false
+	# Copied now: the foot-of-wall ray below reuses the result.
+	var pos: Vector3 = _ray.hit.position if hit else to
+	var normal: Vector3 = _ray.hit.normal.normalized() if hit else up
+	var collider: Object = _ray.hit.collider if hit else null
+	var bay: Node = _bay_on_aim(tree, from, pos, held)
 	if bay != null:
 		result["position"] = (bay as Node3D).global_position
 		result["on_surface"] = true
 		result["snapped"] = true
 		result["bay"] = bay
 		return result
-	if hit.is_empty():
+	if not hit:
 		return result
-	var pos: Vector3 = hit["position"]
-	var normal: Vector3 = (hit["normal"] as Vector3).normalized()
 	if not stands_on(normal, up) and not wall_mountable(held):
 		return _foot_of_wall(result, space, pos, normal, up, exclude, tree, held)
 	result["position"] = pos
 	result["normal"] = normal
 	result["on_surface"] = true
-	result["collider"] = hit.get("collider")
+	result["collider"] = collider
 	_snap(result, tree, held, up)
 	return result
 
@@ -121,21 +124,17 @@ static func _foot_of_wall(result: Dictionary, space: PhysicsDirectSpaceState3D, 
 		start += away.normalized() * disc_radius(held)
 	result["position"] = start
 	result["normal"] = up
-	var query := PhysicsRayQueryParameters3D.create(start, start - up * FOOT_REACH, Globals.MASK_OBSTACLE,
-			exclude)
-	query.collide_with_areas = false
-	var hit: Dictionary = space.intersect_ray(query)
-	if hit.is_empty():
+	if not _ray.cast(space, start, start - up * FOOT_REACH, Globals.MASK_OBSTACLE, exclude):
 		return result
-	var floor_pos: Vector3 = hit["position"]
-	var floor_normal: Vector3 = (hit["normal"] as Vector3).normalized()
+	var floor_pos: Vector3 = _ray.hit.position
+	var floor_normal: Vector3 = _ray.hit.normal.normalized()
 	# Same float32 guard as the aim ray; and a floor too steep to stand on is no floor either.
 	if floor_pos.distance_to(start) > FOOT_REACH * 1.5 or not stands_on(floor_normal, up):
 		return result
 	result["position"] = floor_pos
 	result["normal"] = floor_normal
 	result["on_surface"] = true
-	result["collider"] = hit.get("collider")
+	result["collider"] = _ray.hit.collider
 	_snap(result, tree, held, up)
 	return result
 

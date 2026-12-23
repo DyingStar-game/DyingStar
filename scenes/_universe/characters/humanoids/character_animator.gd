@@ -272,6 +272,7 @@ var _wrist_hold_pole: Vector3 = Vector3.ZERO  # skeleton space: where the elbow 
 var _wrist_hold_eye: Vector3 = Vector3.ZERO  # skeleton space: the eye the screen faces
 var _eye_sphere := SphereShape3D.new()  # swept from the body axis to the eye (see _eye_clear_of_walls)
 var _eye_query := PhysicsShapeQueryParameters3D.new()
+var _eye_cast := PhysicsCastMotionResult3D.new()  # the sweep's safe / unsafe fractions, reused every frame
 var _body_radius: float = 0.25  # the physics capsule's radius (m), read in setup
 var _wrist_screen: Variant = null  # the wrist device's screen centre (set_wrist_screen), null until named
 var _eye_in_head: Vector3 = TEMPLATE_EYE_IN_HEAD  # this body's eyes in its head bone's rest frame (eye_point)
@@ -808,11 +809,9 @@ func _eye_sweep(cam: Camera3D, anchor: Vector3) -> Variant:
 	_eye_query.motion = eye - (body + lift)
 	if _eye_query.motion.length_squared() <= 1e-6:
 		return null
-	# Untyped: cast_motion returns a PackedFloat64Array in this double-precision build, not the
-	# documented PackedFloat32Array, and either typed variable fails in one of the two builds.
-	var fractions = _player.get_world_3d().direct_space_state.cast_motion(_eye_query)
-	if fractions.size() >= 2 and fractions[1] < 1.0:
-		return _player.to_local(body + lift + _eye_query.motion * fractions[0])
+	# True only when something is in the way (the fractions are reset to 1 before each sweep).
+	if _player.get_world_3d().direct_space_state.cast_motion_into(_eye_query, _eye_cast):
+		return _player.to_local(body + lift + _eye_query.motion * _eye_cast.safe_fraction)
 	return null
 
 

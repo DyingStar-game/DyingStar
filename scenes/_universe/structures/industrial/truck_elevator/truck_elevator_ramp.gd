@@ -36,6 +36,7 @@ const TIP_DIP_M := 0.03
 var _lift: VehicleLift = null
 var _sweep_shape := BoxShape3D.new()
 var _sweep_query := PhysicsShapeQueryParameters3D.new()
+var _sweep_hits := PhysicsIntersectShapeResult3D.new()  # up to 8 bodies in the sweep (set in _ready)
 
 
 func _ready() -> void:
@@ -49,6 +50,7 @@ func _ready() -> void:
 	_sweep_query.shape = _sweep_shape
 	_sweep_query.collision_mask = SWEEP_MASK
 	_sweep_query.collide_with_areas = false
+	_sweep_hits.max_intersections = 8
 
 
 func _physics_process(delta: float) -> void:
@@ -98,8 +100,10 @@ func _sweep_blocked() -> bool:
 		excluded.append(carrier.get_rid())
 	_sweep_query.exclude = excluded
 	_sweep_query.transform = platform.global_transform * Transform3D(Basis.IDENTITY, position + SWEEP_CENTER)
-	for hit: Dictionary in get_world_3d().direct_space_state.intersect_shape(_sweep_query, 8):
-		var body: Object = hit.get("collider")
+	if not get_world_3d().direct_space_state.intersect_shape_into(_sweep_query, _sweep_hits):
+		return false
+	for i in _sweep_hits.get_intersection_count():
+		var body: Object = _sweep_hits.get_collider(i)
 		if body is Player or body is Vehicle or (body is RigidBody3D and "uuid" in body):
 			return true
 	return false
