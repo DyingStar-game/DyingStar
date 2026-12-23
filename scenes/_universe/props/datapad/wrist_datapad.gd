@@ -100,6 +100,13 @@ func set_notified(notified: bool, quiet: bool = false) -> void:
 		led.material_override = null
 
 
+## Read, but some news is still to open (TerminalUI.has_pending): the beeping stops, the light blinks on.
+## The player has looked at the wrist: beeping on until one tab is opened made it a pager nobody could
+## silence (2026-12-23).
+func hush() -> void:
+	_remind.stop()
+
+
 ## One beep (already sounding, it starts again rather than doubling up).
 func beep() -> void:
 	if _beeper.stream != null:

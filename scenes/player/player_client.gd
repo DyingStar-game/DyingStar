@@ -475,11 +475,12 @@ func setup() -> void:
 	player.get_node("UserInterface").set_crosshair_shown(crosshair_wanted)
 	_wrist.up_changed.connect(func(up: bool) -> void:
 		player.get_node("UserInterface").set_crosshair_shown(crosshair_wanted and not up))
-	# The wrist's light blinks while an app has news nobody opened: put away without looking at it,
-	# the tablet blinks again (WristDatapad clears it when it is read).
+	# The wrist's light blinks while an app has news nobody opened: put away with that tab still unopened,
+	# it blinks on, silent -- the wrist was read, beeping again would be a pager nobody can silence
+	# (WristDatapad clears it when the tab is opened).
 	_wrist.up_changed.connect(func(up: bool) -> void:
 		if not up and _services.has_pending():
-			_wrist_model.set_notified(true))
+			_wrist_model.set_notified(true, true))
 	_services.pending_changed.connect(func(any: bool) -> void:
 		if not any:
 			_wrist_model.set_notified(false))
@@ -498,7 +499,7 @@ func setup() -> void:
 	_places = PlaceWatcher.new()
 	_places.name = "PlaceWatcher"
 	add_child(_places)
-	_places.setup(player, _screens_root(), func(text: String) -> void: _notifications.push(text), _input_locked)
+	_places.setup(player, _screens_root(), _notifications.inform, _input_locked)
 	# The bug report (F9) is the Screenshot autoload's, so that it answers in the menus too: from here it
 	# only learns how to ask where the player stands. A method of ours: gone with us, the reporter finds
 	# the Callable invalid and says nothing of a place.
@@ -627,7 +628,7 @@ func setup() -> void:
 		loading.queue_free()
 	_arriving = false
 	if steps.timed_out() and _notifications != null:
-		_notifications.push(tr("%%LOADING_STILL_STREAMING"))
+		_notifications.inform(tr("%%LOADING_STILL_STREAMING"))
 	print("[PlayerClient] spawn splash lifted after %.1f s%s (%d zone events still to build, posture %s; held by: %s)" % [
 			steps.waited(), " (timed out: %s)" % ", ".join(PackedStringArray(steps.pending())) if steps.timed_out() else "",
 			net.backlog_size() if is_instance_valid(net) and net.has_method("backlog_size") else -1,
@@ -2581,7 +2582,7 @@ func _show_poi(poi_id: String) -> void:
 	# It could not be shown — outside this player's reach, or on a body the chart has no data for.
 	# An open chart that happens to show nothing is not an answer to a click that asked for a point.
 	if _notifications != null:
-		_notifications.push(tr("%%SVC_MSG_POI_NOT_SHOWN"))
+		_notifications.inform(tr("%%SVC_MSG_POI_NOT_SHOWN"))
 
 
 ## The marker was laid on the chart with no form waiting for it: the player marked a place for
@@ -3196,7 +3197,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 			_last_ld_action = action
 			# The server refused one of OUR level-design requests: say why. Not on the spawn snapshot.
 			if not player.remote_player and _sfx_live:
-				_push_notice(tr(LdNotices.key_of(action)))
+				_notifications.inform(tr(LdNotices.key_of(action)))
 	_sfx_live = true  # from now on, replicated changes are real events → they get their sound
 	if data.has("stance"):
 		var stance := int(data["stance"])
@@ -3661,7 +3662,7 @@ func _locate_on_chart(targets: Array) -> void:
 	_services.open_navigation()
 	var shown: bool = await _star_map.focus_mission_targets(targets)
 	if not shown and _notifications != null:
-		_notifications.push(tr("%%SVC_MSG_POI_NOT_SHOWN"))
+		_notifications.inform(tr("%%SVC_MSG_POI_NOT_SHOWN"))
 
 
 ## A mission was taken somewhere else than on the tablet (a kiosk): a line says so, the wrist blinks,
