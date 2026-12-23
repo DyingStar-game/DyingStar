@@ -281,6 +281,7 @@ var _seat_time: float = 0.0  # time (s) seated in that role, the eye followed un
 var _seat_eye: Vector3 = Vector3.ZERO  # the seated eye (body frame), held once taken
 var _seat_eye_taken: bool = false
 var _neck_applied: Vector3 = Vector3.ZERO  # the neck's bend added to the pivot last frame (_neck_offset)
+var _neck_held: Vector3 = Vector3.ZERO  # the bend as the wrist DataPad was raised, kept while it is up
 var _cam_near: float = -1.0  # the camera's own near plane (m), taken before a wall lowers it
 
 func _ready() -> void:
@@ -703,7 +704,14 @@ func _place_camera(delta: float) -> void:
 		# to a stop alike; a posture change or a vault still moves the whole view at head_cam_smooth.
 		if not one_shot:
 			eased.z = lerpf(pivot.z, target.z, 1.0 - exp(-head_cam_lean_smooth * delta))
-	_neck_applied = _neck_offset(eased)
+	# Reading the wrist DataPad the bend stays as it was when it was raised: the device turns the look every
+	# frame to face it (WristDatapadController), and a bend following that look moved the eye with it, so the
+	# image laid on the device's screen shook and slid off it (PROD report "bug data pad", 2026-12).
+	if _player.datapad_raised:
+		_neck_applied = _neck_held
+	else:
+		_neck_applied = _neck_offset(eased)
+		_neck_held = _neck_applied
 	_player.camera_pivot.position = eased + _neck_applied  # kept out of walls by PlayerClient, once the body moved
 
 
