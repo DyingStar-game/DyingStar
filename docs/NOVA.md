@@ -85,6 +85,22 @@ Les roches du scatter gardent la première matière. À régler avec « Variatio
 projet (`regolith_grey`, clarté moyenne 0,16) faisait des flaques noires ; `regolith_grey_2` (0,82) convient
 avec le gain par défaut.
 
+« Fondu du bord » règle la largeur du bord de ces plages : 0,07 (la valeur de toujours) donne un bord net, 0,3 et
+plus mêle peu à peu les deux matières. Une seconde matière qui a
+l'albédo et la taille de motif de la première n'est qu'une autre teinte : le shader ne relit alors aucune image.
+
+### Couleur du soir (pierre caméléon)
+
+Le corindon au chrome et au vanadium change de couleur quand la lumière rougit. « Couleur du soir » donne la force
+de cet effet (0 = aucun, la valeur par défaut) et les teintes que prennent alors les deux premières matières.
+
+Quand le sol vire, c'est l'atmosphère de la planète qui le dit : `AtmosphereProfile.evening_sines` cherche, avec le
+calcul qui colore déjà la lumière de l'étoile, à quelles hauteurs l'air lui a pris assez de bleu. Sur Tarsis 3, de 24° à
+10° au-dessus de l'horizon ; sur Tarsis 4, de 18° à 7°. Changer l'air d'une planète déplace donc son soir tout seul.
+Seul l'air compte : un voile de poussière ou une tempête ne fait pas un soir en plein midi. Sans air, le sol vire quand
+l'étoile se couche. Le calcul est fait une fois par planète, au chargement. Chaque point du sol lit ensuite la hauteur de
+l'étoile là où il est, donc la limite du soir se voit aussi de loin, et les teintes restent toute la nuit.
+
 ### Occlusion, rugosité, hauteur ; matières d'ambientCG
 
 - Une matière du sol peut porter une troisième image (« Occlusion, rugosité, hauteur », une carte par canal

@@ -602,6 +602,9 @@ var _nova_diag_msec := 0
 ## no Godot light on the celestial layer — light themselves from the REAL star direction. Refreshed each
 ## terrain update; ~static while the planet does not orbit.
 var _star_dir_world: Vector3 = Vector3.UP
+## The sines of the star's height between which this body's light reddens (AtmosphereProfile.evening_sines), for the stones whose
+## colour turns with it. Without a profile: as the star sets.
+var _nova_evening := Vector2(0.0, 0.01)
 
 ## How much of this body's air the client draws, from how big it looks (client only, null without air).
 var _atmosphere_lod: AtmosphereLod = null
@@ -6596,6 +6599,9 @@ func _nova_setup(data: PlanetData, server_mode: bool) -> void:
 	# The crack network painted on the far ground (the chunks too coarse to carve it): on Nova's own material, the
 	# body's terrain material being one file every body shares.
 	data.apply_crack_paint(body.material)
+	if data.atmosphere_profile != null:
+		_nova_evening = data.atmosphere_profile.evening_sines()
+	body.material.set_shader_parameter("nova_evening", _nova_evening)
 	tk = _pl_mark("nova_material", tk)
 	data.nova = body
 	_nova_read_descs(data)
@@ -6847,7 +6853,14 @@ func _nova_follow_camera() -> void:
 	var cam_parts := NovaScatter.fade_parts(_last_local_cam)
 	RenderingServer.global_shader_parameter_set("nova_cam_cell", cam_parts[0])
 	RenderingServer.global_shader_parameter_set("nova_cam_rest", cam_parts[1])
-	NovaScatter.turn_massif_rocks(global_transform.basis.orthonormalized().inverse())
+	# How far the evening is there (0 = day, 1 = evening and night), for the stones whose colour turns with the light, and
+	# the planet's turn, for the mounds that wear the ground's patches (crystal_field.gdshader).
+	var to_planet := global_transform.basis.orthonormalized().inverse()
+	var star_height := _star_dir_world.dot((global_transform.basis * _last_local_cam).normalized())
+	RenderingServer.global_shader_parameter_set("nova_evening_here",
+			1.0 - smoothstep(_nova_evening.x, _nova_evening.y, star_height))
+	RenderingServer.global_shader_parameter_set("nova_to_planet", to_planet)
+	NovaScatter.turn_massif_rocks(to_planet)
 	_nova_grow()
 	_nova_stop_unwanted()
 	if not Engine.is_editor_hint() and ClientPerf.enabled:
