@@ -53,6 +53,8 @@ const DROP_MARGIN: float = 0.05
 ## Half-length of the little ray that reads the surface orientation under the landing.
 const NORMAL_PROBE: float = 0.05
 
+static var _ray := ReusableRay.new()  # the surface-orientation ray under the landing
+
 
 ## Probe from `body` (a Player) along `move_dir`. `max_step` is the vault threshold: at or above it the
 ## obstacle stops being a step.
@@ -123,15 +125,14 @@ static func probe(body, move_dir: Vector3, max_step: float) -> Dictionary:
 	# body would stand on, and the capsule's own contact. They disagree on terrain (1.00 against 0.50 --
 	# a rounded capsule landing near an edge touches the CORNER, whose normal describes the corner and
 	# not the ground) and agree on built geometry. Reported, never used as a verdict: see below.
-	var flat: Dictionary = world.direct_space_state.intersect_ray(
-		PhysicsRayQueryParameters3D.create(landing + up * NORMAL_PROBE, landing - up * NORMAL_PROBE,
-			Globals.MASK_OBSTACLE, [body.get_rid()]))
-	var normal: Vector3 = Vector3(flat["normal"]) if not flat.is_empty() else collision.get_normal(0)
+	var flat: bool = _ray.cast(world.direct_space_state, landing + up * NORMAL_PROBE, landing - up * NORMAL_PROBE,
+			Globals.MASK_OBSTACLE, [body.get_rid()])
+	var normal: Vector3 = _ray.hit.normal if flat else collision.get_normal(0)
 	# Both readings and what was hit, for the log: when a step is refused as steep, the only way to tell a
 	# genuinely steep surface from a normal read off the wrong thing is to see the number and the name.
 	result["flatness"] = normal.dot(up)
 	result["edge_flatness"] = collision.get_normal(0).dot(up)
-	var hit_node = flat.get("collider") if not flat.is_empty() else collision.get_collider(0)
+	var hit_node = _ray.hit.collider if flat else collision.get_collider(0)
 	result["surface"] = String(hit_node.name) if hit_node is Node else "(rayon dans le vide)"
 	# NO flatness verdict. Measured in game on a staircase: the same step, at the same height, was
 	# refused at 0.60 and climbed at 0.60 -- every reading crowded against the threshold (0.50 · 0.55 ·

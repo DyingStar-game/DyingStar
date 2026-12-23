@@ -29,6 +29,7 @@ const DROP_REACH_M := 30.0
 const BORDER_COLOR := Color(0.0, 0.0, 0.0, 0.9)
 
 static var _materials: Dictionary = {}  # Color -> StandardMaterial3D (material_of)
+static var _drop_ray := ReusableRay.new()  # the plumb line's ray, every physics frame while carrying
 
 var _player: Node = null
 var _disc: MeshInstance3D = null
@@ -138,12 +139,9 @@ func _show_drop(excl: Array[RID]) -> void:
 		return
 	var up: Vector3 = _player.up_direction
 	var from: Vector3 = place["position"]
-	var query := PhysicsRayQueryParameters3D.create(from, from - up * DROP_REACH_M)
-	query.exclude = excl
-	var hit: Dictionary = _player.get_world_3d().direct_space_state.intersect_ray(query)
 	var ground: Vector3
-	if not hit.is_empty():
-		ground = hit["position"]  # a floor, a bed, a shelf: something with a collider
+	if _drop_ray.cast(_player.get_world_3d().direct_space_state, from, from - up * DROP_REACH_M, 0xFFFFFFFF, excl):
+		ground = _drop_ray.hit.position  # a floor, a bed, a shelf: something with a collider
 	else:
 		# The client has no terrain collision (the server alone builds it): the planet's ground is
 		# read off its height map instead (playtest 2026-11-07: no line outdoors).

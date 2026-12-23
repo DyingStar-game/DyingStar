@@ -51,8 +51,11 @@ static func blocker(marker: Node3D, size: Vector3, lift: float, exclude_root: No
 	var exclude: Array[RID] = []
 	_collect_body_rids(exclude_root if exclude_root != null else marker, exclude)
 	params.exclude = exclude
-	var hits: Array[Dictionary] = marker.get_world_3d().direct_space_state.intersect_shape(params, 1)
-	return hits[0].get("collider") if not hits.is_empty() else null
+	var hits := PhysicsIntersectShapeResult3D.new()
+	hits.max_intersections = 1
+	if not marker.get_world_3d().direct_space_state.intersect_shape_into(params, hits):
+		return null
+	return hits.get_collider(0)
 
 
 ## The bodies of [param node] and of what it is built of. A networked prop of its own under it (a

@@ -21,6 +21,8 @@ const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 ## The ray starts this far above the theoretical surface (m).
 const RAY_LIFT_M := 1.0
 
+static var _ray := ReusableRay.new()  # ground_dist's ray (hit_back_faces: the query's default, true)
+
 
 ## Distance from the centre of [param planet] of the topmost world-layer solid along
 ## [param dir] (planet frame), searched from just above [param surface_dist] down to
@@ -33,12 +35,9 @@ static func ground_dist(space: PhysicsDirectSpaceState3D, planet: Node3D, dir: V
 	var basis := planet.global_transform.basis
 	var from: Vector3 = planet.global_position + basis * (dir * (surface_dist + RAY_LIFT_M))
 	var to: Vector3 = planet.global_position + basis * (dir * (body_dist - margin))
-	var q := PhysicsRayQueryParameters3D.create(from, to, 1 << (GlobalsDefs.LAYER_WORLD - 1), exclude)
-	q.hit_back_faces = true
-	var hit := space.intersect_ray(q)
-	if hit.is_empty():
+	if not _ray.cast(space, from, to, 1 << (GlobalsDefs.LAYER_WORLD - 1), exclude):
 		return -1.0
-	return (basis.inverse() * ((hit["position"] as Vector3) - planet.global_position)).length()
+	return (basis.inverse() * (_ray.hit.position - planet.global_position)).length()
 
 
 ## Where the lowest point of a body belongs, as a distance from the centre of [param planet], when it has

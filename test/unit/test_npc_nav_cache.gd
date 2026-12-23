@@ -373,7 +373,7 @@ func test_extract_adds_transformed_faces_of_every_entry() -> void:
 	assert_almost_eq(float(verts[0]), 5.0, 0.001, "the trimesh vertex was shifted by its xform")
 
 
-func test_entries_from_hits_keeps_static_bodies_only_and_dedupes() -> void:
+func test_add_entry_keeps_static_bodies_only_and_dedupes() -> void:
 	var body := StaticBody3D.new()
 	_root.add_child(body)
 	body.position = Vector3(10, 0, 0)
@@ -386,13 +386,13 @@ func test_entries_from_hits_keeps_static_bodies_only_and_dedupes() -> void:
 	var rcs := CollisionShape3D.new()
 	rcs.shape = BoxShape3D.new()
 	rigid.add_child(rcs)
-	var hit := {"collider": body, "collider_id": body.get_instance_id(), "shape": 0, "rid": body.get_rid()}
 	var frame_inv := Transform3D(Basis.IDENTITY, Vector3(-24, 0, 0))
-	var entries := NpcNavCache.entries_from_hits([
-		hit, hit.duplicate(),
-		{"collider": rigid, "collider_id": rigid.get_instance_id(), "shape": 0, "rid": rigid.get_rid()},
-		{"collider": null, "collider_id": 0, "shape": 0, "rid": RID()},
-	], frame_inv)
+	var entries: Array = []
+	var seen: Dictionary = {}
+	NpcNavCache.add_entry(entries, seen, body, body.get_instance_id(), 0, frame_inv)
+	NpcNavCache.add_entry(entries, seen, body, body.get_instance_id(), 0, frame_inv)
+	NpcNavCache.add_entry(entries, seen, rigid, rigid.get_instance_id(), 0, frame_inv)
+	NpcNavCache.add_entry(entries, seen, null, 0, 0, frame_inv)
 	assert_eq(entries.size(), 1, "the static body once, the rigid body never")
 	if entries.size() == 1:
 		assert_same(entries[0]["shape"], cs.shape)

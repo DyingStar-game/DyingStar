@@ -17,6 +17,8 @@ const _PROBE_HEADROOM: float = 0.5  # probe a bit above vault_max so a slightly-
 const _TOP_INSET: float = 0.02  # the top is probed this far past the face found ahead
 const _THIN_DEPTH: float = 0.3  # nothing at the top's height this far past the face: a thin obstacle
 
+static var _ray_cache := ReusableRay.new()  # every ray of the probe: its hit is read before the next cast
+
 ## Probe from `body` (a Player). `stand_height` = the standing capsule height used for the clearance ray.
 ## The result ALWAYS carries the surface height found ahead (for the debug HUD) and a `reason` when it is
 ## not vaultable ("clear" / "slope" / "steep top" / "low" / "too tall" / "no room"). `ok` gates the server.
@@ -24,7 +26,7 @@ const _THIN_DEPTH: float = 0.3  # nothing at the top's height this far past the 
 ## along [param fwd] -- a wall to step over, not a ledge to stand on.
 static func is_thin(space: PhysicsDirectSpaceState3D, top: Vector3, up: Vector3, fwd: Vector3, rid: Array) -> bool:
 	var beyond: Vector3 = top + fwd * _THIN_DEPTH
-	return _ray(space, beyond + up * 0.1, beyond - up * _THIN_DEPTH, rid).is_empty()
+	return not _ray(space, beyond + up * 0.1, beyond - up * _THIN_DEPTH, rid)
 
 
 static func probe(body, stand_height: float = 1.8) -> Dictionary:
@@ -47,25 +49,25 @@ static func probe(body, stand_height: float = 1.8) -> Dictionary:
 	# The face ahead, when there is one within reach: the top is probed just past it. Probed at a fixed
 	# reach, the ray missed the 5 cm top of a railing and found the floor behind -- nothing to vault.
 	var knee: Vector3 = feet + up * body.vault_min_height
-	var face: Dictionary = _ray(space, knee, knee + reach, rid)
-	if not face.is_empty():
-		reach = fwd * ((Vector3(face["position"]) - feet).dot(fwd) + _TOP_INSET)
+	if _ray(space, knee, knee + reach, rid):
+		reach = fwd * ((_ray_cache.hit.position - feet).dot(fwd) + _TOP_INSET)
 	# Measure the surface height ahead FIRST (probe DOWN from above, just past the face), so the debug HUD
 	# always shows what is in front — then the checks below only decide whether it's climbable.
-	var top: Dictionary = _ray(space, feet + up * (body.vault_max_height + _PROBE_HEADROOM) + reach, feet + reach - up * 0.1, rid)
-	if top.is_empty():
+	if not _ray(space, feet + up * (body.vault_max_height + _PROBE_HEADROOM) + reach, feet + reach - up * 0.1, rid):
 		return result  # nothing to stand on within reach -> "clear" (or a wall too tall to find a top)
-	var height: float = (Vector3(top["position"]) - feet).dot(up)
+	# Kept now: the rays below reuse the result the top was written into.
+	var top_normal: Vector3 = _ray_cache.hit.normal
+	var height: float = (_ray_cache.hit.position - feet).dot(up)
 	result["height"] = height  # reported even when not vaultable, for tuning
 	# A steep face JUST BELOW the lip (near-horizontal normal) rules out a walkable slope. Checking near
 	# the top (not a fixed knee height) means an ELEVATED ledge — a gap under it — is caught too; a slope's
 	# face there reads as walkable and is rejected. Then the top's up normal + height band + clearance decide.
 	var face_h: float = clampf(height - body.vault_face_margin, 0.1, height)
-	var wall: Dictionary = _ray(space, feet + up * face_h, feet + up * face_h + reach, rid)
-	if wall.is_empty() or absf(Vector3(wall["normal"]).dot(up)) > 0.5:
+	if not _ray(space, feet + up * face_h, feet + up * face_h + reach, rid) \
+			or absf(_ray_cache.hit.normal.dot(up)) > 0.5:
 		result["reason"] = "slope"
 		return result
-	if Vector3(top["normal"]).dot(up) < 0.6:
+	if top_normal.dot(up) < 0.6:
 		result["reason"] = "steep top"
 		return result
 	if height < body.vault_min_height:
@@ -75,7 +77,7 @@ static func probe(body, stand_height: float = 1.8) -> Dictionary:
 		result["reason"] = "too tall"
 		return result
 	var ledge: Vector3 = feet + up * height + reach  # top point at the landing's forward offset
-	if not _ray(space, ledge + up * _CLEAR_MARGIN, ledge + up * stand_height, rid).is_empty():
+	if _ray(space, ledge + up * _CLEAR_MARGIN, ledge + up * stand_height, rid):
 		result["reason"] = "no room"  # a low ceiling over the ledge
 		return result
 	var key: String = "vault"
@@ -96,6 +98,7 @@ static func probe(body, stand_height: float = 1.8) -> Dictionary:
 		result["landing"] = ledge + fwd * body.vault_land_forward + up * 0.02
 	return result
 
-## Solid-obstacle ray (MASK_OBSTACLE), ignoring the body. Returns the hit dict, {} when clear.
-static func _ray(space: PhysicsDirectSpaceState3D, from_pos: Vector3, to_pos: Vector3, rid: Array) -> Dictionary:
-	return space.intersect_ray(PhysicsRayQueryParameters3D.create(from_pos, to_pos, Globals.MASK_OBSTACLE, rid))
+## Solid-obstacle ray (MASK_OBSTACLE), ignoring the body. True on a hit, then described by
+## _ray_cache.hit until the next ray: read it before casting again.
+static func _ray(space: PhysicsDirectSpaceState3D, from_pos: Vector3, to_pos: Vector3, rid: Array) -> bool:
+	return _ray_cache.cast(space, from_pos, to_pos, Globals.MASK_OBSTACLE, rid)

@@ -28,6 +28,8 @@ const MATERIAL_ID_PREFIX: String = "mat_"
 ## readout describing a surface the game never consulted would be worse than none.
 const FOOT_REACH_M: float = 2.0
 
+static var _ray := ReusableRay.new()  # the probe's ray down (explain_under)
+
 ## Biome → family, in TWO levels, because 126 biome definitions cannot be tagged one by one.
 ## A biome type reads `<category>-<kind>`: we try the KIND first (specific), then the CATEGORY
 ## (generic). Fifteen lines cover the whole set, and a biome that deserves better overrides it with
@@ -78,19 +80,13 @@ static func explain_under(body: Node3D, down: Vector3, reach: float, mask: int) 
 	var space := body.get_world_3d().direct_space_state
 	if space == null:
 		return {"family": &"", "source": "aucun", "detail": "pas d espace physique"}
-	var params := PhysicsRayQueryParameters3D.create(
-		body.global_position, body.global_position + down * reach)
-	params.collision_mask = mask
-	params.exclude = [_rid_of(body)]
-	# NOT `:=` — an untyped Dictionary from the physics server breaks inference.
-	var hit = space.intersect_ray(params)
-	if not hit.is_empty():
-		var collider = hit.get("collider")
+	if _ray.cast(space, body.global_position, body.global_position + down * reach, mask, [_rid_of(body)]):
+		var collider: Object = _ray.hit.collider
+		var point: Vector3 = _ray.hit.position
 		var terrain := _terrain_of(collider as Node) if collider is Node else null
 		if terrain != null:
-			var tf := _terrain_family(terrain, hit.get("position", Vector3.ZERO))
+			var tf := _terrain_family(terrain, point)
 			return {"family": tf, "source": "terrain", "detail": _node_path_of(collider)}
-		var point: Vector3 = hit.get("position", Vector3.ZERO)
 		var mat := _material_of(collider as Node, point) if collider is Node else null
 		var mf := family_of_material(mat) if mat != null else &""
 		return {

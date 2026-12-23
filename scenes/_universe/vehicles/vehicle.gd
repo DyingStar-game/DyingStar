@@ -852,6 +852,7 @@ var _cargo_area: Area3D = null
 var _bed_box: AABB = AABB()  # the model's bed pieces, vehicle frame (empty = none: see _bay_box)
 var _bed_floor: AABB = AABB()  # the bed floor inside the boards, vehicle frame (empty = none: see bed_floor)
 var _bay_scan_tick: int = 0  # throttles _scan_bay_for_settled_cargo (see BAY_SCAN_FRAMES)
+var _bay_hits := PhysicsIntersectShapeResult3D.new()  # the bay scan's result, reused scan after scan
 var _cargo_debug: bool = false  # Settings > General: draw a green envelope on really-locked cargo
 var _cargo_debug_accum: float = 0.0  # throttle the debug refresh (dev aid, off by default)
 var _cargo_debug_markers: Dictionary = {}  # RigidBody3D cargo -> its MeshInstance3D envelope
@@ -1575,8 +1576,10 @@ func _scan_bay_for_settled_cargo() -> void:
 	_bay_loose.clear()
 	var still: Dictionary = {}
 	# A full bed holds sixteen crates: room for them and for what is thrown on top (16 hid the rest).
-	for hit in space.intersect_shape(q, 64):
-		var body = hit.get("collider")
+	_bay_hits.max_intersections = 64  # a resize to the same size: free after the first scan
+	var count: int = _bay_hits.get_intersection_count() if space.intersect_shape_into(q, _bay_hits) else 0
+	for i in count:
+		var body = _bay_hits.get_collider(i)
 		if not (body is RigidBody3D) or _locked_cargo.has(body):
 			continue
 		var rb := body as RigidBody3D
@@ -2397,15 +2400,16 @@ func _log_knock() -> void:
 	q.shape = probe
 	q.transform = global_transform * Transform3D(Basis(), bounds.get_center())
 	q.exclude = [get_rid()]
-	var hits := get_world_3d().direct_space_state.intersect_shape(q, 32)
+	var hits := PhysicsIntersectShapeResult3D.new()  # 32 at most (its default); debug builds, a rare knock
+	get_world_3d().direct_space_state.intersect_shape_into(q, hits)  # count 0 when nothing is touched
 	var parts := PackedStringArray()
-	for h: Dictionary in hits:
-		var body := h.get("collider") as CollisionObject3D
+	for i in hits.get_intersection_count():
+		var body := hits.get_collider(i) as CollisionObject3D
 		if body == null:
 			continue
 		var what := str(body.name)
 		if what.ends_with("_rocks_col"):
-			var owner_id := body.shape_find_owner(int(h.get("shape", 0)))
+			var owner_id := body.shape_find_owner(hits.get_collider_shape(i))
 			var shape := body.shape_owner_get_shape(owner_id, 0)
 			var at := body.shape_owner_get_transform(owner_id)
 			var bounds_size := shape.get_debug_mesh().get_aabb().size * at.basis.get_scale().x if shape != null \
