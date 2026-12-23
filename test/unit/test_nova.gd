@@ -402,6 +402,46 @@ func test_the_sand_settings_are_packed_where_the_shader_reads_them() -> void:
 	assert_not_null(mat.get_shader_parameter("nova_grain"), "the micro-grain texture")
 
 
+func test_the_crystals_wear_the_patches_and_the_tints_of_their_ground() -> void:
+	# crystal_field.gdshader draws the ground's patches again at the crystals' feet and on the mounds: its materials
+	# hold the ground profile's numbers, copied by hand.
+	const KEYS := {"patch_share": "layer2_share", "patch_m": "layer2_patch_m", "patch_soft": "layer2_soft"}
+	const BED_KEYS := {"bed_contrast": "texture_contrast", "bed_roughness": "roughness", "bed_tile_m": "detail_tile_m",
+			"bed_far_tile_m": "tile_m",
+			"bed_tint": "tint", "bed_patch_tint": "layer2_tint", "bed_night_tint": "night_tint",
+			"bed_night_patch_tint": "layer2_night_tint"}
+	var ground: Dictionary = load("res://nova/archetypes/crystalline-crystalline_fields.tres").values
+	var folder := "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/"
+	for piece: String in ["shard", "block", "bed"]:
+		var mat: ShaderMaterial = load(folder + "crystal_field_%s.tres" % piece)
+		var keys := KEYS.merged(BED_KEYS) if piece == "bed" else KEYS
+		for k: String in keys:
+			var own: Variant = mat.get_shader_parameter(k)
+			assert_not_null(own, "%s: %s is written in the material" % [piece, k])
+			if own == null:
+				continue
+			var want: Variant = ground["ground/" + keys[k]]
+			if want is Color:
+				want = Vector3(want.r, want.g, want.b)
+				assert_almost_eq((own as Vector3).distance_to(want), 0.0, 1e-4, "%s: %s" % [piece, k])
+			else:
+				assert_almost_eq(float(own), float(want), 1e-4, "%s: %s" % [piece, k])
+	var bed: ShaderMaterial = load(folder + "crystal_field_bed.tres")
+	assert_almost_eq(float(bed.get_shader_parameter("bed_gain")), float(ground["ground/texture_gain"]) * 0.4, 1e-3,
+			"the ground's gain, times the terrain's albedo_multiplier")
+
+
+func test_the_crystals_collide_one_by_one() -> void:
+	# One hull round a whole cluster would stop a player in the air between its crystals.
+	var folder := "res://assets/planets/tarsis_3/environment/crystal_field/"
+	for model: Array in [["cluster_01", 3], ["cluster_02", 3], ["cluster_03", 3], ["giant_01", 5], ["giant_02", 5], ["mound_01", 1],
+			["mound_02", 1], ["mound_03", 1], ["blade_01", 1], ["blade_02", 1], ["blade_03", 1]]:
+		var shapes := NovaScatter.scene_shapes(folder + "crystal_%s.glb" % model[0])
+		assert_gte(shapes.size(), int(model[1]), "%s: its pieces" % model[0])
+		for part: Array in shapes:
+			assert_true(part[0] is ConvexPolygonShape3D, "%s: convex pieces" % model[0])
+
+
 func test_a_model_with_levels_of_detail_is_one_mesh_with_its_levels() -> void:
 	# The art guide's _LOD0 … _LOD3 meshes: one mesh (LOD0) carrying the others as its own levels, not the four
 	# merged and drawn on top of each other.

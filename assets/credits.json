@@ -2174,6 +2174,132 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "crystal_blade_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_blade_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_blade_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_blade_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_carpet_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_carpet_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_cluster_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_cluster_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_giant_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_giant_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_giant_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_giant_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_01.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_01.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_02.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_02.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "crystal_mound_03.glb",
+			"path": "res://assets/planets/tarsis_3/environment/crystal_field/crystal_mound_03.glb",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
 			"asset": "delivery.png",
 			"path": "res://assets/textures/mission_categories/delivery.png",
 			"author": "WarpZone",
@@ -4687,6 +4813,15 @@
 		{
 			"asset": "tex_crystal_sand_*",
 			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_sand_desert_ground/tex_crystal_sand_albedo.png",
+			"author": "Hugo Lisoir",
+			"source": "Discord",
+			"id": "278291200514195466",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "tex_crystal_shards_*",
+			"path": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_albedo.png",
 			"author": "Hugo Lisoir",
 			"source": "Discord",
 			"id": "278291200514195466",

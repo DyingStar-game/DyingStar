@@ -1,0 +1,46 @@
+[gd_resource type="Resource" script_class="NovaProfile" format=3]
+
+[ext_resource type="Script" path="res://scenes/planet/nova/nova_profile.gd" id="1_profile"]
+
+[resource]
+script = ExtResource("1_profile")
+values = {
+"ground/albedo_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_albedo.png",
+"ground/normal_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_normal.png",
+"ground/orh_texture": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_orh.png",
+"ground/own_color": 1.0,
+"ground/tint": Color(0.95, 1, 0.985, 1),
+"ground/night_share": 1.0,
+"ground/night_tint": Color(0.55, 0.26, 1, 1),
+"ground/layer2_night_tint": Color(0.86, 0.07, 0.4, 1),
+"ground/tile_m": 7.2,
+"ground/detail_tile_m": 2.4,
+"ground/hex_tiling": true,
+"ground/texture_gain": 2.9,
+"ground/texture_strength": 1.0,
+"ground/texture_contrast": 1.25,
+"ground/normal_strength": 1.0,
+"ground/roughness": 0.9,
+"ground/anti_tiling": 0.0,
+"ground/parallax_cm": 3.0,
+"ground/grain_strength": 0.0,
+"ground/sparkle_strength": 0.9,
+"ground/sparkle_density": 0.5,
+"ground/macro_strength": 0.12,
+"ground/macro_size_m": 260.0,
+"ground/transition_m": 250.0,
+"ground/layer2_share": 0.24,
+"ground/layer2_patch_m": 26.0,
+"ground/layer2_soft": 0.3,
+"ground/layer2_albedo": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_albedo.png",
+"ground/layer2_normal": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_normal.png",
+"ground/layer2_orh": "res://assets/planets/tarsis_3/_shared/materials/mat_crystal_field/tex_crystal_shards_orh.png",
+"ground/layer2_tile_m": 7.2,
+"ground/layer2_gain": 2.9,
+"ground/layer2_tint": Color(0.22, 0.8, 0.75, 1),
+"ground/layer2_roughness": -0.05,
+"ground/relief_min_m": -1.5,
+"ground/relief_max_m": 4.0,
+"ground/relief_wavelength_m": 90.0
+}
+note = "Champ de cristaux : tapis d'eclats de corindon laiteux, plages bleu-vert dans les creux, ondulations douces."
