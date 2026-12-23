@@ -8585,11 +8585,18 @@ func _first_unreadable_tile(dirs: PackedVector3Array) -> int:
 ## nothing to gain: that tile alone is checked, not the whole footprint again (2-4 ms for a village bed,
 ## every 2 s and at every zone change, for a village whose tiles nobody loads — 2026-11-07 measure).
 ## Once that tile is there, the full check runs as before and may name the next missing one.
-func _still_waiting_tile(waits: Dictionary, uuid: String) -> bool:
+##
+## [param looked]: tile -> readable, what this retry has already found out. A look costs 0.2-0.4 ms, and a
+## village's bed and all its pads wait for the same tile or two.
+func _still_waiting_tile(waits: Dictionary, uuid: String, looked: Dictionary = {}) -> bool:
 	if chunk_heightmaps_dir == "":
 		return false  # no tiles to wait for: every direction is readable (see _first_unreadable_tile)
 	var ipix := int(waits.get(uuid, -1))
-	return ipix >= 0 and not _grade_tile_available(ipix)
+	if ipix < 0:
+		return false
+	if not looked.has(ipix):
+		looked[ipix] = _grade_tile_available(ipix)
+	return not looked[ipix]
 
 
 ## Register or move a pad. Returns the finest-level pixels whose chunks are now
@@ -8844,24 +8851,65 @@ func pad_pixels(rec: Dictionary) -> Dictionary:
 ## Retry the pads set aside for a missing tile. Returns the pixels whose chunks
 ## are now stale, so PlanetTerrain can rebuild them in one pass — the pad
 ## counterpart of retry_starved_grade_profiles().
-func retry_starved_pads() -> Dictionary:
+##
+## [param tiles] (export_nside pixels, the keys of [method starved_pad_tiles]): only what waits for one of
+## them; everything when empty. A server knows every village of its planet, and nobody loads the tiles of
+## those no player is near: a look at all 118 of tarsis_3 was 80-110 ms in one frame, every 2 s and at every
+## frame a chunk waited to load — players stopped dead on their way through a village (prod, 2026-12-23).
+func retry_starved_pads(tiles: Dictionary = {}) -> Dictionary:
 	var dirty := {}
+	var looked := {}
 	# The village beds: on a worker (submit_village_bed), published by collect_village_beds, which
 	# measures again the pads they reach — those caught up below included.
-	for uuid: String in _beds_starved.keys().duplicate():
-		if not _still_waiting_tile(_beds_wait_tile, uuid):
+	for uuid: String in _beds_starved.keys():
+		if not tiles.is_empty() and not tiles.has(int(_beds_wait_tile.get(uuid, -1))):
+			continue
+		if not _still_waiting_tile(_beds_wait_tile, uuid, looked):
 			submit_village_bed(_beds_starved[uuid])
-	if not _pads_starved.is_empty():
-		for uuid: String in _pads_starved.keys().duplicate():
-			if _still_waiting_tile(_pads_wait_tile, uuid):
-				continue
-			var rec: Dictionary = _pads_starved[uuid]
-			dirty.merge(register_pad(rec))
-			if not _pads_starved.has(uuid):
-				_pads_caught_up.append(uuid)
+	for uuid: String in _pads_starved.keys():
+		if not tiles.is_empty() and not tiles.has(int(_pads_wait_tile.get(uuid, -1))):
+			continue
+		if _still_waiting_tile(_pads_wait_tile, uuid, looked):
+			continue
+		var rec: Dictionary = _pads_starved[uuid]
+		dirty.merge(register_pad(rec))
+		if not _pads_starved.has(uuid):
+			_pads_caught_up.append(uuid)
 	return dirty
 
 
+## The tiles (export_nside pixels) the starved pads and beds wait for, each once: what
+## [method retry_starved_pads] can be asked about one at a time. -1 stands for those refused without a tile
+## to name.
+func starved_pad_tiles() -> Array[int]:
+	var seen := {}
+	for uuid: String in _beds_starved:
+		seen[int(_beds_wait_tile.get(uuid, -1))] = true
+	for uuid: String in _pads_starved:
+		seen[int(_pads_wait_tile.get(uuid, -1))] = true
+	var out: Array[int] = []
+	out.assign(seen.keys())
+	return out
+
+
+## Those of [method starved_pad_tiles] whose pads or beds can reach the chunk ([param nside], [param ipix]):
+## its own export tile and the ones round it (a village is far smaller than a tile), and -1. A chunk coarser
+## than the export level holds many tiles: all of them then.
+func starved_pad_tiles_near(nside: int, ipix: int) -> Array[int]:
+	var waiting := starved_pad_tiles()
+	if nside < export_nside or waiting.is_empty():
+		return waiting
+	var tile := ipix
+	var ns := nside
+	while ns > export_nside:
+		tile >>= 2
+		ns >>= 1
+	var near := {-1: true, tile: true}
+	for nb: int in HEALPix.get_neighbors_nest(export_nside, tile).values():
+		near[nb] = true
+	for nb: int in HEALPix.touching_across_faces(export_nside, tile):
+		near[nb] = true
+	return waiting.filter(func(t: int) -> bool: return near.has(t))
 
 
 ## The pads retry_starved_pads() gave an altitude since the last call, emptied by the call.
