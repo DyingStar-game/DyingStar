@@ -630,6 +630,19 @@ var _bridge_excl_raw: Dictionary = {}
 ## la session — or le tablier porte la SEULE collision au-dessus d'un gouffre, donc le
 ## joueur traverse un pont que son client, lui, affiche (son cache à lui est chaud).
 var _bridge_spans_starved: Array[Dictionary] = []
+## The roads whose crossings are still to be found, no bake telling them: {road, tiles, task_id (-1: a zone tile under
+## the road is on its way), result_ref}. Read without its zones the crack network runs everywhere: a machine with
+## nothing downloaded yet found 14 470 crossings on tarsis_3 for 2 484, and laid its bridges over whole ground.
+var _span_roads: Array[Dictionary] = []
+## The export tiles of those roads, and those round the crossings in _bridge_spans_starved (sets): what is built there has
+## the road uncut, and is not kept on disk (grade_chunk_provisional).
+var _span_road_tiles: Dictionary = {}
+var _starved_span_tiles: Dictionary = {}
+## The plans born since the first ones (retry_starved_bridge_plans).
+var _bridges_caught_up := 0
+## Roads searched at once, and zone tiles a road asks for at once.
+const SPAN_SEARCHES := 2
+const SPAN_ZONES_ASKED := 16
 ## Budget total du préchargement des tuiles de travée, en millisecondes.
 const BRIDGE_PREFETCH_BUDGET_MS := 5000
 var _bridge_plans_built: bool = false
@@ -1222,6 +1235,9 @@ class TileFrame:
 	## Pruned tile -> [ancestor Vector2i(ipix, nside), guess], once per frame: a climb probes the disk at
 	## every level (misses are not cached) — 0.6 to 1 s of tile reads a chunk when done per sample.
 	var climbs: Dictionary = {}
+	## The tiles met here with no data though they are on their way (TileResidency.on_its_way), as Vector2i(ipix, nside):
+	## what was read beside them is provisional.
+	var awaited: Array[Vector2i] = []
 	## The crack carve of this chunk (CrackCarve.prepare_frame): POI subset, and the zone
 	## rule over export tile crack_zone_ipix — 1 carved, -1 looked up per direction (C#: SetCrackZones).
 	var crack_pois: Array = []
@@ -1281,6 +1297,11 @@ class TileFrame:
 		var made := [_data.load_chunk_floats(ipix, nside), ipix / npface,
 				HEALPix.nest2xy(ipix % npface), HEALPix.get_neighbors_nest(nside, ipix)]
 		_entries[id] = made
+		if (made[0] as PackedFloat32Array).is_empty() and TileResidency.on_its_way(_data, ipix, nside):
+			# Within half a texel of its border a tile is blended with the one across: missing, its own edge stood in
+			# for it without a word, up to 1.3 m off on tarsis_3's railways, and not the same on each machine.
+			awaited.append(Vector2i(ipix, nside))
+			_data.climb_mark()
 		if native != null:
 			var neighbours := PackedInt64Array()
 			var by_side: Dictionary = made[3]
@@ -1453,6 +1474,15 @@ func load_chunk_floats(ipix: int, nside: int = -1) -> PackedFloat32Array:
 	_prof_tile_usec_by_thread[tid] = int(_prof_tile_usec_by_thread.get(tid, 0)) + spent
 	prof_tile_mutex.unlock()
 	return out
+
+
+## Is this tile here, in memory or in the disk cache? Unlike [method load_chunk_floats] it reads no file: opening,
+## checking and unpacking one takes milliseconds, which the build's worker can pay and the main thread cannot.
+func tile_on_hand(ipix: int, nside: int) -> bool:
+	_cache_mutex.lock()
+	var held := _chunk_floats.has(_tile_id(ipix, nside))
+	_cache_mutex.unlock()
+	return held or (chunk_heightmaps_dir != "" and remote_source != null and remote_source.on_disk(nside, ipix))
 
 
 func _load_chunk_floats_impl(ipix: int, nside: int = -1) -> PackedFloat32Array:
@@ -1722,6 +1752,8 @@ func get_chunk_modifiers(nside: int, ipix: int) -> Dictionary:
 
 	var raw: PackedByteArray = pack.read_tile(nside, ipix)
 	if raw.is_empty():
+		if pack.is_to_come(nside, ipix):
+			climb_mark()  # what is made without it is not kept, as beside a missing elevation tile
 		return {}
 	# The canyon lines only for a body that carves them (prepare_pack_canyons): the mask is set before any chunk.
 	var mask: int = ModifierPack.MASK_ALL | (ModifierPack.MASK_CANYON | ModifierPack.MASK_CLIFF if _cy_tiles != null else 0)
@@ -3001,7 +3033,7 @@ func get_bridge_spans() -> Array:
 		var baked := _baked_bridges()
 		var t0 := Time.get_ticks_msec()
 		var spans: Array = baked["spans"] if not baked.is_empty() \
-				else RoadBridge.find_all_spans(self, get_whole_roads())
+				else _find_spans_at_hand()
 		if baked.is_empty() and not spans.is_empty():
 			_warn_no_line_bake("%d road/chasm crossing(s) found at run time in %d ms"
 					% [spans.size(), Time.get_ticks_msec() - t0])
@@ -3020,7 +3052,124 @@ func get_bridge_spans() -> Array:
 	return _bridge_spans
 
 
+## The crossings of the roads whose zones are all here; the others are set aside for [method retry_starved_bridge_plans].
+func _find_spans_at_hand() -> Array:
+	var spans: Array = []
+	if not corundum_default_biome:
+		return spans
+	for road: Dictionary in get_whole_roads():
+		var waits := _zones_on_their_way(PackedInt64Array(_grade_tiles(road).keys()))
+		if waits.is_empty():
+			spans.append_array(RoadBridge.find_spans_in_road(self, road))
+		else:
+			_span_roads.append({"road": road, "tiles": waits, "task_id": -1, "result_ref": [[]]})
+	_mark_span_roads()
+	return spans
+
+
+## Those of the export tiles [param tiles] whose zones — theirs, or an ancestor's, written once for all it covers — are
+## still on their way, each queued. [param most]: that many are enough, what follows them is kept unseen (0: all seen).
+func _zones_on_their_way(tiles: PackedInt64Array, most: int = 0) -> PackedInt64Array:
+	var pack = _ensure_modifier_pack()
+	if remote_modifiers == null or pack == null or not pack.is_streamed():
+		return PackedInt64Array()
+	var levels: PackedInt64Array = pack.get_levels()
+	var coarsest: int = int(levels[0]) if not levels.is_empty() else 1
+	var out := PackedInt64Array()
+	for i in tiles.size():
+		var waits := modifiers_pending_at(tiles[i], export_nside)
+		var ns := export_nside >> 1
+		var ip := tiles[i] >> 2
+		while ns >= coarsest:
+			waits = pack.tile_state(ns, ip) == ModifierPack.TILE_PENDING or waits
+			ns >>= 1
+			ip >>= 2
+		if waits:
+			out.append(tiles[i])
+			if out.size() == most:
+				out.append_array(tiles.slice(i + 1))
+				return out
+	return out
+
+
+func _mark_span_roads() -> void:
+	var tiles := {}
+	for entry: Dictionary in _span_roads:
+		tiles.merge(_grade_tiles(entry["road"]))
+	_span_road_tiles = tiles
+
+
+## The crossings of the roads set aside, found on a worker once their zones are here and handed over to be planned. Main
+## thread. [param budget_usec]: as [method retry_starved_bridge_plans].
+func _collect_late_spans(budget_usec: int) -> void:
+	var until := Time.get_ticks_usec() + budget_usec
+	var searching := 0
+	var looked := false  # at one road a call, whatever the budget
+	for entry: Dictionary in _span_roads:
+		searching += int(int(entry["task_id"]) >= 0)
+	var unseen: Array[Dictionary] = []  # first in line for the next call
+	var seen: Array[Dictionary] = []
+	var found: Array = []
+	for entry: Dictionary in _span_roads:
+		if int(entry["task_id"]) >= 0:
+			if WorkerThreadPool.is_task_completed(int(entry["task_id"])):
+				PerfTasks.wait(int(entry["task_id"]), "planet_data")
+				found.append_array(entry["result_ref"][0])
+			else:
+				seen.append(entry)
+			continue
+		if searching >= SPAN_SEARCHES or (looked and budget_usec > 0 and Time.get_ticks_usec() > until):
+			unseen.append(entry)
+			continue
+		looked = true
+		entry["tiles"] = _zones_on_their_way(entry["tiles"], SPAN_ZONES_ASKED)
+		if (entry["tiles"] as PackedInt64Array).is_empty():
+			var road: Dictionary = entry["road"]
+			var result: Array = entry["result_ref"]
+			entry["task_id"] = PerfTasks.add_task("terrain:crossings", func() -> void:
+				result[0] = RoadBridge.find_spans_in_road(self, road), false, "crossings %s" % planet_name)
+			searching += 1
+		seen.append(entry)
+	var ended := unseen.size() + seen.size() < _span_roads.size()
+	unseen.append_array(seen)
+	_span_roads = unseen
+	if not ended:
+		return
+	for s: Dictionary in found:
+		if not s.get("truncated", false):
+			_starve_span(s, HEALPix.vec2pix_nest(export_nside, s["mid_dir"]))
+	_mark_span_roads()
+	_bridge_spans_mutex.lock()
+	_bridge_spans = _bridge_spans + found
+	_span_owner_index_ok = false
+	_bridge_spans_mutex.unlock()
+
+
+## Sets crossing [param s], in the middle of export tile [param ipix], aside to be planned later.
+func _starve_span(s: Dictionary, ipix: int) -> void:
+	_bridge_spans_starved.append(s)
+	if _starved_span_tiles.has(ipix):
+		return
+	_starved_span_tiles[ipix] = true
+	for nb: int in HEALPix.get_neighbors_nest(export_nside, ipix).values():
+		if nb >= 0:
+			_starved_span_tiles[nb] = true
+
+
+## Waits for the crossings being searched and sets their roads aside again (their search answers at once: _grade_stop).
+func _join_span_roads() -> void:
+	for entry: Dictionary in _span_roads:
+		if int(entry["task_id"]) >= 0:
+			PerfTasks.wait(int(entry["task_id"]), "planet_data")
+			entry["task_id"] = -1
+
+
 func clear_bridge_spans() -> void:
+	_grade_stop = true
+	_join_span_roads()
+	_grade_stop = false
+	_span_roads.clear()
+	_span_road_tiles = {}
 	_bridge_spans_mutex.lock()
 	_bridge_spans.clear()
 	_bridge_spans_built = false
@@ -3120,6 +3269,7 @@ func clear_bridge_plans() -> void:
 	_bridge_pub_mutex.unlock()
 	_bridge_excl_raw.clear()
 	_bridge_spans_starved.clear()
+	_starved_span_tiles.clear()
 	_whole_roads_by_fid.clear()
 	_bridge_plans_built = false
 	_bridge_plans_mutex.unlock()
@@ -3200,17 +3350,21 @@ func _plan_one_span(s: Dictionary, profile: BridgeProfile, plans: Dictionary) ->
 		# publié jusqu'en haut de la pyramide, auquel cas attendre serait attendre
 		# pour rien et la file de rattrapage ne se viderait jamais.
 		if modifiers_pending_at(ipix, export_nside):
-			_bridge_spans_starved.append(s)
+			_starve_span(s, ipix)
 			return false
 		if remote_source == null:
 			return false
 		if TileResidency.finest_published_ancestor_state(self, ipix, export_nside, true) \
 				== TileResidency.PUBLISHED_NONE:
 			return false
-		_bridge_spans_starved.append(s)
+		_starve_span(s, ipix)
 		return false
+	var before := climb_count()
 	var plan := BridgePlan.compute(profile, s, road, radius,
 			bridge_height_sampler(ipix), terrain_vertex_spacing_m())
+	if climb_count() != before:
+		_starve_span(s, ipix)  # it reaches the tile's border, and the one across is on its way
+		return false
 	if not bool(plan.get("ok", false)):
 		return false
 	plans[bridge_span_key(s)] = plan
@@ -3243,7 +3397,7 @@ func _remerge_bridge_exclusions(fids: Dictionary = {}) -> void:
 
 ## Y a-t-il des travées en attente de leur tuile ?
 func bridge_plans_incomplete() -> bool:
-	return not _bridge_spans_starved.is_empty()
+	return not _bridge_spans_starved.is_empty() or not _span_roads.is_empty()
 
 
 ## Rejoue les travées affamées, et elles seules. Rend la liste des clés de travées dont un
@@ -3251,28 +3405,63 @@ func bridge_plans_incomplete() -> bool:
 ##
 ## Appelé périodiquement par PlanetTerrain tant que bridge_plans_incomplete() : ne parcourt
 ## que la poignée en attente, jamais les 37, donc le tick n'en souffre pas.
-func retry_starved_bridge_plans() -> PackedStringArray:
+## [param budget_usec]: stops there, the crossings not looked at yet first in line for the next call (0: all of them).
+func retry_starved_bridge_plans(budget_usec: int = 0) -> PackedStringArray:
 	var born := PackedStringArray()
+	_collect_late_spans(budget_usec)
 	if _bridge_spans_starved.is_empty():
+		_say_bridges_caught_up()
 		return born
 	_bridge_plans_mutex.lock()
 	var pending := _bridge_spans_starved.duplicate()
 	_bridge_spans_starved.clear()
 	var profile := get_bridge_profile()
 	var plans := _bridge_plans.duplicate()
-	for s: Dictionary in pending:
-		if _plan_one_span(s, profile, plans):
-			born.append(bridge_span_key(s))
+	var fids := {}
+	var until := Time.get_ticks_usec() + budget_usec
+	for i in pending.size():
+		if budget_usec > 0 and i > 0 and Time.get_ticks_usec() > until:
+			var unseen := pending.slice(i)
+			unseen.append_array(_bridge_spans_starved)
+			_bridge_spans_starved = unseen
+			break
+		if _plan_one_span(pending[i], profile, plans):
+			born.append(bridge_span_key(pending[i]))
+			fids[int(pending[i].get("feature_id", -1))] = true
+	_bridges_caught_up += born.size()
 	if not born.is_empty():
 		_bridge_pub_mutex.lock()
 		_bridge_plans = plans
 		_bridge_pub_mutex.unlock()
-		_remerge_bridge_exclusions()
+		_remerge_bridge_exclusions(fids)
 	_bridge_plans_mutex.unlock()
-	if not born.is_empty():
-		print("[PlanetData] %d pont(s) planifié(s) en rattrapage sur '%s' — %d travée(s) encore en attente de tuile"
-				% [born.size(), planet_name, _bridge_spans_starved.size()])
+	_say_bridges_caught_up()
 	return born
+
+
+## Once nothing is left to catch up: said once, and what is built from now on is kept on disk again.
+func _say_bridges_caught_up() -> void:
+	if bridge_plans_incomplete():
+		return
+	_starved_span_tiles.clear()
+	print("[PlanetData] %d pont(s) planifié(s) en rattrapage sur '%s', aucune travée en attente" % [_bridges_caught_up, planet_name])
+	_bridges_caught_up = 0
+
+
+## The export tiles that the crossings [param keys] cut the road over, from one ramp's foot to the other's, and those that
+## own their decks (a set).
+func bridge_plan_tiles(keys: PackedStringArray) -> Dictionary:
+	var out := {}
+	for key in keys:
+		var plan: Dictionary = _bridge_plans.get(key, {})
+		var road: Dictionary = _whole_roads_by_fid.get(int(key.get_slice("_", 0).trim_prefix("f")), {})
+		if plan.is_empty() or road.is_empty():
+			continue
+		out[HEALPix.vec2pix_nest(export_nside, plan["mid_dir"])] = true
+		for t: float in [0.0, 0.5, 1.0]:
+			var along := lerpf(float(plan["excl_lo_along"]), float(plan["excl_hi_along"]), t)
+			out[HEALPix.vec2pix_nest(export_nside, GradeGeom.dir_at(road["centerline"], road["_cum_lengths"], along))] = true
+	return out
 
 
 func _build_bridge_plans() -> void:
@@ -3941,9 +4130,10 @@ func warm_grade_profiles() -> void:
 func join_grade_jobs() -> void:
 	if _bake_read_task >= 0:
 		_wait_line_bake()
-	if _grade_pending.is_empty():
+	if _grade_pending.is_empty() and _span_roads.is_empty():
 		return
 	_grade_stop = true
+	_join_span_roads()
 	for fid: int in _grade_pending.keys():
 		var entry: Dictionary = _grade_pending[fid]
 		PerfTasks.wait(int(entry["task_id"]), "planet_data")
@@ -4176,7 +4366,10 @@ func height_ready_at(dir: Vector3) -> int:
 		return 1
 	var st := _grade_tiles_missing({HEALPix.vec2pix_nest(export_nside, dir.normalized()): true})
 	if int(st["missing"]) == 0:
-		return 1
+		# And the tile across the border, when that is what the reading blends.
+		var before := climb_count()
+		_base_height_for_direction(dir)
+		return 1 if climb_count() == before else 0
 	return -1 if bool(st["hopeless"]) else 0
 
 
@@ -4236,11 +4429,13 @@ func _prefetch_grade_tiles() -> void:
 ## The profile sampler: the finest tile under each direction, resolved per
 ## call (a line crosses hundreds of export tiles, unlike a bridge span).
 ## Identical on the client and the server, which is the whole point.
-func grade_height_sampler() -> Callable:
+## [param frame]: the caller's, to know what it met (TileFrame.awaited).
+func grade_height_sampler(frame: TileFrame = null) -> Callable:
 	var ns := export_nside
 	# One frame for the whole walk: the per-tile precomputations (floats,
 	# face, neighbours) are then paid once per tile crossed, not per station.
-	var frame := make_tile_frame()
+	if frame == null:
+		frame = make_tile_frame()
 	return func(dir: Vector3) -> float:
 		return sample_height_for_direction(dir, -1, -1, Vector2i(-1, -1), null, ns, frame, 0.0,
 				CrackCarve.NONE)
@@ -4319,6 +4514,19 @@ func _grade_starve(road: Dictionary, tiles: Dictionary) -> void:
 	_grade_starve_tiles_only(tiles)
 
 
+## Reads the elevation alone under every station of [param road], for [param frame] to meet the tiles its profile
+## blends: a hundredth of the profile's own cost, which a missing one would throw away.
+func _grade_walk(road: Dictionary, frame: TileFrame) -> void:
+	var cl: PackedVector2Array = road.get("centerline", PackedVector2Array())
+	var cum: PackedFloat64Array = road.get("_cum_lengths", PackedFloat64Array())
+	if cl.size() < 2 or cum.size() != cl.size():
+		return
+	for along in GradeProfile.station_alongs(cum[0], cum[-1]):
+		if _grade_stop:
+			return
+		_base_height_for_direction(GradeGeom.dir_at(cl, cum, along), -1, -1, Vector2i(-1, -1), null, export_nside, frame)
+
+
 ## Profile [param road] on a worker thread; its chunks stay provisional
 ## until retry_starved_grade_profiles() collects the result. The sampler and
 ## its TileFrame are created INSIDE the task: a frame is a per-thread cache,
@@ -4327,14 +4535,18 @@ func _grade_submit(road: Dictionary, tiles: Dictionary) -> void:
 	var fid := int(road.get("feature_id", -1))
 	if _grade_pending.has(fid):
 		return
-	# [profile, compute time in ms], printed once when the profile is born.
-	var result_ref: Array = [null, 0]
+	# [profile, compute time in ms, the tiles it still waits for], the time printed once when the profile is born.
+	var result_ref: Array = [null, 0, []]
 	var task_id := PerfTasks.add_task("terrain:grade",
 		func():
 			var t0 := Time.get_ticks_msec()
-			var sampler := grade_height_sampler()
-			result_ref[0] = GradeProfile.compute(road, func(dir: Vector3) -> float:
-				return 0.0 if _grade_stop else float(sampler.call(dir)))
+			var frame := make_tile_frame()
+			var sampler := grade_height_sampler(frame)
+			_grade_walk(road, frame)
+			if frame.awaited.is_empty():
+				result_ref[0] = GradeProfile.compute(road, func(dir: Vector3) -> float:
+					return 0.0 if _grade_stop else float(sampler.call(dir)))
+			result_ref[2] = frame.awaited
 			result_ref[1] = Time.get_ticks_msec() - t0,
 		false, "grade profile %s fid %d" % [planet_name, fid])
 	_grade_pending[fid] = {"task_id": task_id, "result_ref": result_ref,
@@ -5071,7 +5283,13 @@ func grade_profiles_incomplete() -> bool:
 ## neighbours): such a chunk carries the terrain-hugging ribbon now and the
 ## bed, the cutting or the tunnel later, so PlanetTerrain must not persist it.
 func grade_chunk_provisional(nside: int, ipix: int) -> bool:
-	if _grade_starved_tiles.is_empty() or nside <= 0 or ipix < 0:
+	return _on_tiles(_grade_starved_tiles, nside, ipix) or _on_tiles(_span_road_tiles, nside, ipix) \
+			or _on_tiles(_starved_span_tiles, nside, ipix)
+
+
+## Is chunk (nside, ipix) on one of the export tiles [param tiles], or over one?
+func _on_tiles(tiles: Dictionary, nside: int, ipix: int) -> bool:
+	if tiles.is_empty() or nside <= 0 or ipix < 0:
 		return false
 	if nside >= export_nside:
 		var e := ipix
@@ -5079,15 +5297,15 @@ func grade_chunk_provisional(nside: int, ipix: int) -> bool:
 		while ns > export_nside:
 			e >>= 2
 			ns >>= 1
-		return _grade_starved_tiles.has(e)
+		return tiles.has(e)
 	# A chunk coarser than the export level covers several export tiles:
-	# provisional if any starved tile descends from it.
+	# provisional if any of them descends from it.
 	var shift := 0
 	var ns := nside
 	while ns < export_nside:
 		shift += 2
 		ns <<= 1
-	for t: int in _grade_starved_tiles:
+	for t: int in tiles:
 		if (t >> shift) == ipix:
 			return true
 	return false
@@ -5295,6 +5513,11 @@ func retry_starved_grade_profiles(block: bool = false) -> PackedInt32Array:
 			continue
 		PerfTasks.wait(int(entry["task_id"]), "planet_data")
 		_grade_pending.erase(fid)
+		var awaited: Array = entry["result_ref"][2]
+		if not awaited.is_empty():
+			# Read beside a tile that is still coming: laid again once it is here.
+			_grade_starved.append({"road": entry["road"], "tiles": entry["tiles"], "awaited": awaited})
+			continue
 		settled = true
 		var profile: Dictionary = entry["result_ref"][0] if entry["result_ref"][0] != null else {}
 		var tr := Time.get_ticks_msec()
@@ -5317,6 +5540,12 @@ func retry_starved_grade_profiles(block: bool = false) -> PackedInt32Array:
 			else:
 				settled = true
 			continue
+		var awaited: Array = entry.get("awaited", []).filter(func(t: Vector2i) -> bool:
+			return not tile_on_hand(t.x, t.y) and TileResidency.on_its_way(self, t.x, t.y))
+		if not awaited.is_empty():
+			entry["awaited"] = awaited
+			_grade_starved.append(entry)
+			continue
 		_grade_submit(entry["road"], tiles)
 	# The provisional set shrinks to what is still waiting or computing — only when a line left
 	# both queues: the rebuild walks 8 neighbours of every tile of every waiting line, ~400 ms on
@@ -5338,7 +5567,7 @@ func retry_starved_grade_profiles(block: bool = false) -> PackedInt32Array:
 ## starved lines (streaming source), wait for the worker tasks, register.
 ## For tools and tests (the railway probe); the game never waits, it polls.
 ## Returns the feature ids born. [param max_rounds] bounds the fetch loops.
-func flush_grade_profiles(max_rounds: int = 3) -> PackedInt32Array:
+func flush_grade_profiles(max_rounds: int = 4) -> PackedInt32Array:
 	var born := PackedInt32Array()
 	if not has_profiled_lines():
 		return born
@@ -5350,6 +5579,8 @@ func flush_grade_profiles(max_rounds: int = 3) -> PackedInt32Array:
 			for entry: Dictionary in _grade_starved:
 				for ipix: int in (entry["tiles"] as Dictionary):
 					remote_source.fetch_now(export_nside, ipix)
+				for t: Vector2i in entry.get("awaited", []):
+					remote_source.fetch_now(t.y, t.x)
 		born.append_array(retry_starved_grade_profiles(true))
 	# Tasks submitted by the last retry.
 	born.append_array(retry_starved_grade_profiles(true))
@@ -6745,7 +6976,10 @@ func _sample_image_bilinear_healpix(
 func _neighbor_floats(nb_ipix: int, ns: int, frame: TileFrame) -> PackedFloat32Array:
 	if frame != null:
 		return frame.floats(nb_ipix, ns)
-	return load_chunk_floats(nb_ipix, ns)
+	var floats := load_chunk_floats(nb_ipix, ns)
+	if floats.is_empty() and TileResidency.on_its_way(self, nb_ipix, ns):
+		climb_mark()  # as TileFrame.entry does
+	return floats
 
 
 ## Read a single heightmap pixel, fetching from the neighbour HEALPix tile
