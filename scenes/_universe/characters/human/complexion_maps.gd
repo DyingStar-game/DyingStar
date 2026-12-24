@@ -24,8 +24,9 @@ const REDNESS_MEAN: float = 0.3
 const REDNESS_ON_DARK: float = 0.35
 ## A tenth more of the shadows under the eyes than at that age (CharacterAppearance.eye_bags_at), in standard deviations.
 const EYE_BAGS_TENTH: float = 0.65
-## How mottled a skin of unevenness 0, UNEVEN_MEAN and 1 is, over people like it.
-const UNEVEN := Vector3(0.4, 1.0, 2.2)
+## How mottled a skin of unevenness 0, UNEVEN_MEAN and 1 is, over what an even light shows of people like it. An ordinary face
+## is a little over 1: at 1, red and yellow varied by 0.6 to 0.8 of what they do on 184 photos over 1.3 to 5 mm, now 0.7 to 1.
+const UNEVEN := Vector3(0.4, 1.4, 2.6)
 const UNEVEN_MEAN: float = 0.3
 ## Position of East Asian among the catalogue's origins.
 const EAST_ASIAN: int = CharacterAppearance.ORIGIN_EAST_ASIAN

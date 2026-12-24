@@ -54,6 +54,12 @@ uniform float pore_marks : hint_range(0.0, 2.0) = 1.5;
 uniform float grain_pores : hint_range(0.0, 1.0) = 0.5;
 // How far the sheen varies from place to place (roughness, +-), 0..0.5.
 uniform float grain_sheen : hint_range(0.0, 0.5) = 0.12;
+// How uneven a face's shine is over patches of 3 to 10 mm (roughness, either way): skin is oilier here than there, and an even
+// shine over a forehead was a mask's.
+uniform float sheen_patches : hint_range(0.0, 1.0) = 0.18;
+// How far a face's skin swells and dips over 3 to 10 mm (m, from the grain's blotches): under a light from the side a real
+// cheek is not a sphere's. 0 = smooth between its pores.
+uniform float swell_height = 0.0003;
 // The zone's own shade (tools/character/skin_detail/bake_face_ao.py): 1 = open to the sky, 0 = shut in a fold. The
 // face's only; white elsewhere.
 uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, repeat_disable;
@@ -157,6 +163,17 @@ vec3 to_view(vec2 slope) {
 	return normalize(tangent_frame * vec3(slope, 1.0));
 }
 
+// The tangent-space slope of a height (m) that varies over the surface at (view space), frame = its tangents and normal.
+vec2 skin_swell(float height, vec3 at, mat3 frame) {
+	vec3 across = dFdx(at);
+	vec3 down = dFdy(at);
+	vec3 a = cross(down, frame[2]);
+	vec3 b = cross(frame[2], across);
+	float area = dot(across, a);
+	vec3 rise = (dFdx(height) * a + dFdy(height) * b) / (abs(area) > 1e-12 ? area : 1e-12);
+	return clamp(-vec2(dot(rise, frame[0]), dot(rise, frame[1])), vec2(-0.3), vec2(0.3));
+}
+
 void fragment() {
 	tangent_frame = mat3(TANGENT, BINORMAL, NORMAL);
 	surface_normal = NORMAL;
@@ -212,6 +229,10 @@ void fragment() {
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
 	line_slope = lines.xy + smile.xy + flaws.slope;
+	if (smile_map > 0.5) {
+		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain * (1.0 - lips),
+				VERTEX, tangent_frame);
+	}
 	if (smile_map < 0.5) {
 		line_slope += (texture(age_normal_texture, UV).rg * 2.0 - 1.0) * skin_look.z * age_relief;
 	}
@@ -223,7 +244,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_strength;
 	// (The lips' too: made glossier, their creases drew white streaks down the lower one. Bare lips are satin.)
 	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor
-			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3, 0.05, 1.0);
+			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3 + (grain_wide.r - 0.5) * sheen_patches * smile_map, 0.05, 1.0);
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
