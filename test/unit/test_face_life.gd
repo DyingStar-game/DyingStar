@@ -23,6 +23,7 @@ func _puppet(look: CharacterAppearance, life: bool) -> Node3D:
 	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
 	looks.face_life = life
 	looks.set_appearance_now(look)
+	(puppet.get_node("FaceLife") as FaceLife)._act_in = INF  # none of the small things it does at its own time (ACTS)
 	return puppet
 
 
@@ -347,3 +348,20 @@ func test_a_new_look_keeps_the_face_alive_and_its_expression() -> void:
 				"frame %d: nor drops its expression" % frames)
 	assert_ne(looks.head_mesh().mesh, first, "the new head is shown")
 	assert_true(looks.is_live())
+
+
+func test_a_face_at_rest_does_small_things_and_comes_back() -> void:
+	var puppet: Node3D = _puppet(CharacterAppearance.random(53), true)
+	var face: FaceLife = puppet.get_node("FaceLife")
+	for act: Array in FaceLife.ACTS:
+		face._act = act
+		face._act_t = 0.0
+		var most: Dictionary = {}
+		var frames: int = ceili(float(act[1]) * 60.0) + 2
+		for _i in frames:
+			face._process(1.0 / 60.0)
+			for shape: StringName in act[0]:
+				most[shape] = maxf(most.get(shape, 0.0), float(face.shape_values().get(shape, 0.0)))
+		for shape: StringName in act[0]:
+			assert_gt(float(most[shape]), float(act[0][shape]) * face.expression_strength * 0.5, "%s is seen" % shape)
+		assert_true(face._act.is_empty(), "over in the time it takes")
