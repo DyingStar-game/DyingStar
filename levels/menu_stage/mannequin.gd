@@ -8,6 +8,8 @@ extends Node3D
 ## An instance of mannequin.tscn, placed in menu_stage_world.tscn: move it, turn it (it faces its
 ## -Z, the arrow of the editor gizmo), pick its clip in the inspector.
 
+## Seconds between two measures of how far the camera is (HumanAppearance.near_eye).
+const NEAR_CHECK_S : float = 0.25
 ## The walk clip is tuned for 1 m/s (CharacterAnimator.WALK_REF_SPEED): feet do not slide at it.
 const WALK_SPEED : float = 1.0
 
@@ -61,6 +63,15 @@ func _ready() -> void:
 	on_screen.screen_exited.connect(_anim.pause)
 	on_screen.screen_entered.connect(func() -> void: _anim.play(_playing))
 	add_child(on_screen)
+	if looks != null:
+		var near := Timer.new()
+		near.wait_time = NEAR_CHECK_S
+		near.autostart = true
+		near.timeout.connect(func() -> void:
+			var camera := get_viewport().get_camera_3d()
+			if camera != null and on_screen.is_on_screen():
+				looks.near_eye(camera.global_position))
+		add_child(near)
 
 
 ## Who the figure is: its chosen look, or the random one drawn from its seed.

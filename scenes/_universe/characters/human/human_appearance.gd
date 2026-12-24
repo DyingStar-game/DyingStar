@@ -33,11 +33,20 @@ signal appearance_applied
 ## FaceLife. One more bake of the head (~100 ms on a worker) and ~10 MB of video memory while on: for
 ## faces seen close up -- PlayerClient turns it on by distance (set_life), the creator keeps it on.
 @export var face_life: bool = false
+## Draw the hair hair by hair (HairPortrait: finer hairs, several times as many, rooted one by one along the hairline
+## and the parting) instead of its style's shared mesh. ~0.5 s of a worker and 3 MB of video memory a head, and up to
+## 2 ms of GPU when it fills the screen: for the creator, a mirror and the few nearest heads (set_hair_portrait).
+@export var hair_portrait: bool = false
+## With all its hairs, however near the eye comes (the creator), or half of them, more than are ever drawn from farther
+## than an arm's length (HairPortrait.WORLD_SHARE).
+@export var hair_portrait_whole: bool = false
 
 const BODY_NODE_NAME := &"HumanBody"
 ## The BoneAttachment3D on the Head bone that carries the hair (HairStrands), and the hair under it.
 const HAIR_ATTACHMENT_NAME := &"HumanHair"
 const HAIR_NODE_NAME := &"Hair"
+## Its hair drawn hair by hair, beside it (HairPortrait).
+const PORTRAIT_NODE_NAME := &"HairPortrait"
 ## Share of a style's length kept at the shortest cut (hair_length = 0): the hair shaders clip the rest.
 const MIN_HAIR_KEPT: float = 0.4
 const HEAD_NODE_NAME := &"HumanHead"
@@ -47,6 +56,11 @@ var _skeleton: Skeleton3D = null
 var _mesh: MeshInstance3D = null
 var _head: MeshInstance3D = null
 var _hair: MeshInstance3D = null
+var _portrait: MeshInstance3D = null  # the hair drawn hair by hair, while shown
+var _portrait_key: int = 0  # whose it is (HairPortrait.key_of)
+var _portrait_cut: String = ""  # its cut's key: the same cut on another face keeps it until its own is built
+var _portrait_for_double: bool = false  # only the mirrors' double shows it (set_hair_portrait)
+var _hair_under: bool = false  # the shared mesh is under its portrait (_show_hair)
 var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain one, or the far one)
 var _far: bool = false  # the far head is asked for (set_far_head): shown while the face is not alive
 var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the live head
@@ -112,6 +126,9 @@ func set_appearance_now(look: CharacterAppearance) -> void:
 	_apply(HumanMeshCache.build_now(appearance, use_lods))
 	if face_life:
 		_show_live(HumanMeshCache.build_now(appearance, false, true))
+	if hair_portrait:
+		HairPortrait.build_now(appearance.hair_cut(), _baked, hair_portrait_whole)
+		_take_portrait()
 
 
 ## Close-up materials (the skin's own lighting, micro relief, wet eyes) or the light ones: an avatar seen
@@ -137,6 +154,36 @@ func body_mesh() -> MeshInstance3D:
 ## The MeshInstance3D of the hair (unskinned, under a BoneAttachment3D on the Head bone), or null.
 func hair_mesh() -> MeshInstance3D:
 	return _hair
+
+
+## The MeshInstance3D of the hair drawn hair by hair (set_hair_portrait), or null.
+func portrait_mesh() -> MeshInstance3D:
+	return _portrait
+
+
+## Draw the hair hair by hair, or no longer (see hair_portrait); it shows once built, the shared mesh until then.
+## [param for_double]: for the double of ourselves the mirrors show (MirrorDouble) alone; our own eyes see none of it.
+func set_hair_portrait(on: bool, for_double: bool = false) -> void:
+	if on == hair_portrait and for_double == _portrait_for_double:
+		return
+	hair_portrait = on
+	_portrait_for_double = for_double
+	if on:
+		set_process(appearance != null)
+	elif _portrait != null:
+		_drop_portrait()
+		_show_hair()
+
+
+## The eye is at [param eye] (global): its hair is drawn hair by hair while this head is one of the few nearest
+## (HairPortrait.seat). For whoever knows where the eye is, a few times a second.
+func near_eye(eye: Vector3) -> void:
+	# (Feet farther than that: no need to know where the head is.)
+	if _skeleton == null or not HairPortrait.wanted() or _skeleton.global_position.distance_to(eye) > HairPortrait.SEAT_EXIT + 2.0:
+		set_hair_portrait(false)
+		return
+	var head: Vector3 = _skeleton.global_transform * _skeleton.get_bone_global_pose(_skeleton.find_bone("Head")).origin
+	set_hair_portrait(HairPortrait.seat(get_instance_id(), head.distance_to(eye)))
 
 
 ## The MeshInstance3D of the baked head (face, eyes, mouth), or null while the imported body is shown.
@@ -246,7 +293,90 @@ func _process(_delta: float) -> void:
 		if live == null:
 			return
 		_show_live(live)
+	if hair_portrait and not _take_portrait():
+		return
 	set_process(false)
+
+
+## Show this head's hair hair by hair if it is built (queued, else): false while it is awaited.
+func _take_portrait() -> bool:
+	var cut: HairCut = appearance.hair_cut()
+	if not HairPortrait.possible(cut, _baked):
+		return true  # nothing to show
+	var key: int = HairPortrait.key_of(cut, _baked, hair_portrait_whole)
+	if _portrait != null and _portrait_key == key:
+		return true
+	var portrait: HairPortrait = HairPortrait.request(cut, _baked, hair_portrait_whole)
+	if portrait == null:
+		return HairPortrait.failed(key)
+	_drop_portrait()
+	_portrait_key = key
+	_portrait_cut = cut.key()
+	_portrait = portrait.instance(CharacterMaterials.portrait_material(_baked.hair_asset, portrait),
+			_baked.hair_asset != null and HairStrands.motion_of(_baked.hair_asset) != null)
+	_portrait.name = PORTRAIT_NODE_NAME
+	_portrait.layers = _layers
+	_portrait.transform = _baked.hair_transform
+	if _hair != null:  # it moves with the shared mesh from its first frame
+		_portrait.set_instance_shader_parameter(&"hair_motion", _hair.get_instance_shader_parameter(&"hair_motion"))
+	_hair_carrier().add_child(_portrait)
+	_show_hair()
+	return true
+
+
+## The portrait or the shared mesh, whichever there is: the other out of sight (the shared mesh casts the hair's shadow
+## under its portrait), the scalp's shell or its shade alone, and the mirrors' double alike.
+func _show_hair() -> void:
+	var under: bool = _portrait != null and not _portrait_for_double
+	if _portrait != null:
+		_portrait.visible = under
+		_paint(_portrait)
+	if _hair != null and under != _hair_under:
+		_hair.visible = not under or _head.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_hair.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if under else _head.cast_shadow
+	_hair_under = under
+	for s: int in hair_shells():
+		_mesh.set_surface_override_material(s, hair_shell(s, under))
+	# The local player's mirror double copies meshes, materials and colours: copy them again.
+	var double := _skeleton.get_parent().get_node_or_null(NodePath(MirrorDouble.NODE_NAME)) as MirrorDouble
+	if double != null:
+		double.refresh()
+
+
+## The body's surfaces that are the scalp's: its hair's shell, or its shade.
+func hair_shells() -> Array[int]:
+	var shells: Array[int] = []
+	for s in _baked.surface_assets.size() if _baked != null else 0:
+		if _baked.surface_assets[s] is HumanAssetData and _baked.surface_assets[s].kind == &"hair":
+			shells.append(s)
+	return shells
+
+
+## What the body's surface [param s] of hair_shells is drawn with, [param under] a portrait's hairs or not.
+func hair_shell(s: int, under: bool) -> Material:
+	var asset: HumanAssetData = _baked.surface_assets[s]
+	return CharacterMaterials.portrait_scalp(asset) if under else CharacterMaterials.human_material(asset, appearance, _near)
+
+
+## Back to the style's shared mesh (its look is not applied here).
+func _drop_portrait() -> void:
+	if _portrait == null:
+		return
+	_portrait.get_parent().remove_child(_portrait)
+	_portrait.queue_free()
+	_portrait = null
+	_portrait_key = 0
+
+
+## The BoneAttachment3D on the Head bone the hair hangs from.
+func _hair_carrier() -> BoneAttachment3D:
+	var carrier := _skeleton.get_node_or_null(NodePath(HAIR_ATTACHMENT_NAME)) as BoneAttachment3D
+	if carrier == null:
+		carrier = BoneAttachment3D.new()
+		carrier.name = HAIR_ATTACHMENT_NAME
+		_skeleton.add_child(carrier)
+		carrier.bone_name = "Head"
+	return carrier
 
 
 ## Show the wanted shape if its bakes are ready (queued once, else); true when shown. A face alive now stays
@@ -306,8 +436,8 @@ func _apply(baked: HumanBuilder.Baked) -> void:
 	_shown_shape = baked.shape_hash
 	_apply_look()
 	appearance_applied.emit()
-	if face_life:
-		set_process(true)  # the live head of this new body follows
+	if face_life or hair_portrait:
+		set_process(true)  # the live head of this new body follows, and its hair
 
 
 ## Move the skeleton's rests to the baked joints, keeping each bone's rest rotation.
@@ -348,16 +478,24 @@ func _swap_meshes(baked: HumanBuilder.Baked) -> void:
 		old.queue_free()
 	_mesh = _skinned(BODY_NODE_NAME, baked.mesh, baked.skin)
 	_head = _skinned(HEAD_NODE_NAME, _still_head(baked), baked.skin)
+	# The same cut on a face a slider moved a little: its hairs stay, carried there, until this head's own are built.
+	var kept: MeshInstance3D = null
+	if _portrait != null and appearance != null and appearance.hair_cut() != null and appearance.hair_cut().key() == _portrait_cut:
+		kept = _portrait
+		kept.get_parent().remove_child(kept)
+		kept.transform = baked.hair_transform
+	else:
+		_drop_portrait()
 	var carrier := _skeleton.get_node_or_null(NodePath(HAIR_ATTACHMENT_NAME))
 	if carrier != null:
 		_skeleton.remove_child(carrier)
 		carrier.queue_free()
+	if kept != null:
+		_hair_carrier().add_child(kept)
 	_hair = null
+	_hair_under = false
 	if baked.hair_mesh != null:
-		var attachment := BoneAttachment3D.new()
-		attachment.name = HAIR_ATTACHMENT_NAME
-		_skeleton.add_child(attachment)
-		attachment.bone_name = "Head"
+		var attachment: BoneAttachment3D = _hair_carrier()
 		_hair = MeshInstance3D.new()
 		_hair.name = HAIR_NODE_NAME
 		_hair.mesh = baked.hair_mesh
@@ -394,16 +532,18 @@ func _apply_look() -> void:
 	var motion: HairMotion = HairMotion.of(self)
 	if motion != null:
 		motion.track(self)
-	# The local player's mirror double copies meshes, materials and colours: copy them again.
-	var double := _skeleton.get_parent().get_node_or_null(NodePath(MirrorDouble.NODE_NAME)) as MirrorDouble
-	if double != null:
-		double.refresh()
+	_show_hair()
 
 
 ## The look's materials and per-avatar colours on one of the baked meshes.
 func _dress(instance: MeshInstance3D, assets: Array) -> void:
 	for s in instance.mesh.get_surface_count():
 		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
+	_paint(instance)
+
+
+## The look's per-avatar colours on one of its meshes.
+func _paint(instance: MeshInstance3D) -> void:
 	var wrinkles: float = clampf(inverse_lerp(HumanMacros.OLD_FROM_YEARS, HumanMacros.OLD_AT_YEARS, appearance.years()), 0.0, 1.0)
 	var male: float = clampf(2.0 * float(appearance.macros["gender"]) - 1.0, 0.0, 1.0)
 	instance.set_instance_shader_parameter(&"skin_look", Vector4(appearance.skin_tone, appearance.skin_warmth, wrinkles, male))

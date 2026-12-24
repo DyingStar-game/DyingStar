@@ -14,7 +14,7 @@ const USERS := {
 	"res://scenes/_universe/environment/medium.gdshader": "res://scenes/player/medium_pass.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
-	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader":
+	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc":
 			"res://scenes/_universe/characters/human/character_materials.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
@@ -192,7 +192,7 @@ func test_the_effects_listed_before_keep_sharing_the_air() -> void:
 ## Tarsis 3 a head stayed crisp 1 km away in the sea that hid the body (PROD report, 2026-12).
 const SEA_FADED_HAIR: Array[String] = [
 	"res://assets/_universe/characters/human/shaders/human_hair.gdshader",
-	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader",
+	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc",
 	"res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader",
 ]
 

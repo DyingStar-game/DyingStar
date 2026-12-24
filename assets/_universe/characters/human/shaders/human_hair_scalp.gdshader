@@ -64,6 +64,15 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 
 varying vec3 hair_direction;
 
+// 1 = the cap alone of a shell whose hairs are drawn over it one by one (HairPortrait): not the layers above it.
+uniform float shade_alone = 0.0;
+
+void vertex() {
+	if (shade_alone > 0.5 && COLOR.b > 0.0) {
+		VERTEX = vec3(0.0);
+	}
+}
+
 void fragment() {
 	vec3 air_light;
 	vec3 air_t;
@@ -73,10 +82,11 @@ void fragment() {
 	FOG = vec4(air_cover > 1e-4 ? air_light / air_cover : vec3(0.0), air_cover);
 	float density = COLOR.a;
 	float grain = texture(dot_texture, UV * tiling).g;
-	ALPHA = scalp_cover * pow(clamp(density, 0.0, 1.0), cover_curve) * sea_fog_near_eye(length(VERTEX));
+	ALPHA = scalp_cover * pow(clamp(density, 0.0, 1.0), cover_curve);
 	// (Linear luminance: 0.003 black, 0.05 mid brown, 0.36 blond, 0.48 white.)
 	float fair = smoothstep(0.03, 0.3, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
 	ALPHA *= mix(mix(stubble_cover, fair_stubble_cover, fair), 1.0, COLOR.r);
+	ALPHA *= sea_fog_near_eye(length(VERTEX));
 	// The blackest hair's colour, as the strands' (human_hair_strands).
 	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (grain - 0.5) * 2.0 * strand_variation;

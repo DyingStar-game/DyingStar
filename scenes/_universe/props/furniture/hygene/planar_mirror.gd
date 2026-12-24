@@ -210,6 +210,8 @@ func _start(eye_camera: Camera3D) -> void:
 		_double = _local_double()
 	if is_instance_valid(_double):
 		_double.visible = true
+		if _double.looks != null:
+			_double.looks.set_hair_portrait(true, true)
 
 
 ## Stop reflecting: free the viewport, give the glass back to the model.
@@ -225,6 +227,8 @@ func _stop() -> void:
 		_camera = null
 	if is_instance_valid(_double):
 		_double.visible = false
+		if is_instance_valid(_double.looks):
+			_double.looks.set_hair_portrait(false)
 
 
 ## The mirror shader, compiled once for all.

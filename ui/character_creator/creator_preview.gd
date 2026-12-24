@@ -105,6 +105,8 @@ func _ready() -> void:
 	_looks = _puppet.get_node("HumanAppearance")
 	_looks.use_lods = false  # a slider drag shows its body in ~40 ms
 	_looks.face_life = true  # the face made here is seen close up: it blinks and looks back
+	_looks.hair_portrait = true  # and its hair is seen hair by hair
+	_looks.hair_portrait_whole = true
 	# No face units here: they make a bake ~1.3 s, and every slider drag bakes.
 	stage.add_child(_puppet)
 	_skeleton = _puppet.get_node("Body/Armature/GeneralSkeleton") as Skeleton3D

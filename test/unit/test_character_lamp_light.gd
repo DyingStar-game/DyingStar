@@ -16,7 +16,7 @@ const LEFT_TO_THE_ENGINE := {
 func test_every_light_of_a_character_takes_the_ceiling_lamps() -> void:
 	var seen: int = 0
 	for file: String in DirAccess.get_files_at(SHADERS):
-		if not file.ends_with(".gdshader"):
+		if file.get_extension() not in ["gdshader", "gdshaderinc"]:  # the strands' light() is in the include two share
 			continue
 		var code: String = FileAccess.get_file_as_string(SHADERS + file)
 		if not code.contains("void light()"):
@@ -37,7 +37,7 @@ func test_every_light_of_a_character_takes_the_ceiling_lamps() -> void:
 
 func test_the_lamps_compile_with_the_shaders() -> void:
 	# A light() that names LIGHT_IS_AREA must still be a shader the engine takes: a broken one draws nothing.
-	for file: String in ["human_skin.gdshader", "human_hair_strands.gdshader", "human_hair_shell.gdshader",
+	for file: String in ["human_skin.gdshader", "human_hair_strands.gdshader", "human_hair_portrait.gdshader", "human_hair_shell.gdshader",
 			"human_hair_scalp.gdshader"]:
 		var shader: Shader = load(SHADERS + file)
 		assert_not_null(shader, file)

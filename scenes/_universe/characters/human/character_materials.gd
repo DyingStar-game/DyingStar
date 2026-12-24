@@ -25,6 +25,8 @@ const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/hu
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
 const HAIR_SHELL_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader")
 const HAIR_SCALP_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader")
+## How much of the skin the roots hide under a head's hair drawn hair by hair (HairPortrait), 0..1: its hairs do the rest.
+const PORTRAIT_SCALP_COVER: float = 0.55
 
 enum Role { SKIN, EYE, HAIR, TEETH, TONGUE, CLOTH, SHOES, HARD, GLASS }
 
@@ -100,6 +102,7 @@ const LIP_BOX := Vector4(0.36, 0.6, 0.64, 0.71)
 static var _cache: Dictionary = {}  # [role, texture id] -> Material
 static var _styles: Dictionary = {}  # a head of hair's asset instance id -> its style's strands Material
 static var _styles_lock := Mutex.new()
+static var _bare: HumanAssetData  # _bare_strands
 static var _pores: NoiseTexture2D
 
 
@@ -201,6 +204,42 @@ static func _hair_material(asset: HumanAssetData, near: bool) -> Material:
 	if made is ShaderMaterial:
 		AtmosphereRenderer.share_air(made)  # hair is see-through: the air and the storm's dust are its own to lay
 	return made
+
+
+## The material [param portrait]'s hairs are drawn with: that of its style ([param asset]'s; null: hair too short for
+## strands) with its tables. Its own: one per head.
+static func portrait_material(asset: HumanAssetData, portrait: HairPortrait) -> ShaderMaterial:
+	var style: Material = _hair_material_made(asset if asset != null else _bare_strands(), true)
+	var mat: ShaderMaterial = portrait.material(style as ShaderMaterial)
+	AtmosphereRenderer.share_air(mat)
+	return mat
+
+
+## What stands for the scalp's shell or shade ([param asset]) under a head of hair drawn hair by hair: the roots' shade
+## alone.
+static func portrait_scalp(asset: HumanAssetData) -> Material:
+	var key: Array = ["portrait_scalp", asset.albedo.get_rid().get_id() if asset.albedo != null else 0]
+	if _cache.has(key):
+		return _cache[key]
+	var mat := ShaderMaterial.new()
+	mat.shader = HAIR_SCALP_SHADER
+	mat.render_priority = -1
+	mat.set_shader_parameter(&"dot_texture", asset.albedo)
+	mat.set_shader_parameter(&"tiling", SHELL_TILING_BY_KIND["hair"])
+	mat.set_shader_parameter(&"scalp_cover", PORTRAIT_SCALP_COVER)
+	mat.set_shader_parameter(&"shade_alone", 1.0)
+	AtmosphereRenderer.share_air(mat)
+	_cache[key] = mat
+	return mat
+
+
+## A head of hair's strands asset with no strand: for the material of hair that has none.
+static func _bare_strands() -> HumanAssetData:
+	if _bare == null:
+		_bare = HumanAssetData.new()
+		_bare.kind = &"hair"
+		_bare.style = &"strands"
+	return _bare
 
 
 static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:

@@ -452,9 +452,10 @@ func _collapsed(e: Entry) -> bool:
 ## The local player's mirror double's copy of the hair, if any (MirrorDouble).
 func _double_hair(e: Entry) -> MeshInstance3D:
 	var double: Node = e.skeleton.get_parent().get_node_or_null(NodePath(MirrorDouble.NODE_NAME)) if e.skeleton != null else null
-	if double == null:
+	if double == null or not (double as Node3D).visible:
 		return null
-	return double.get_node_or_null(NodePath("%s/%s" % [HumanAppearance.HAIR_ATTACHMENT_NAME, HumanAppearance.HAIR_NODE_NAME]))
+	var carrier: Node = double.get_node_or_null(NodePath(HumanAppearance.HAIR_ATTACHMENT_NAME))
+	return carrier.get_child(0) as MeshInstance3D if carrier != null and carrier.get_child_count() > 0 else null
 
 
 ## The avatar's hair_motion on its hair, and on its mirror double's copy.
@@ -463,6 +464,10 @@ func _set_hair_motion(e: Entry, value: Vector4) -> void:
 		return
 	e.hair_value = value
 	e.hair.set_instance_shader_parameter(&"hair_motion", value)
+	var look := e.look.get_ref() as HumanAppearance
+	var portrait: MeshInstance3D = look.portrait_mesh() if look != null else null
+	if portrait != null:
+		portrait.set_instance_shader_parameter(&"hair_motion", value)
 	var double: MeshInstance3D = _double_hair(e)
 	if double != null:
 		double.set_instance_shader_parameter(&"hair_motion", value)

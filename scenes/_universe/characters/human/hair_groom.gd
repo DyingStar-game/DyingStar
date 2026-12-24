@@ -764,6 +764,37 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 	return _strand_asset(cut, points, n, colours, refs, weights, style, longest)
 
 
+## Where the hair of [param cut] is rooted (HairPortrait): [how many of its roots each scalp triangle takes, against the
+## others; the density at each scalp vertex].
+func root_weights(cut: HairCut) -> Array:
+	var density: PackedFloat32Array = _scalp_density(cut)
+	var gain: float = _fringe_gain(density) if float(style_of(cut)["fringe"]) > 0.0 else 1.0
+	var out := PackedFloat32Array()
+	out.resize(_head.scalp_triangles.size() / 3)
+	for t in out.size():
+		out[t] = _root_weight(t, density) * (gain if gain > 1.0 and _in_fringe(t) else 1.0)
+	return [out, density]
+
+
+## The guides of the hair of [param cut] that is too short for strands (HairCut.SHELL_ONLY_BELOW: its shell's), for a
+## head seen from close by, where it is hairs a few millimetres long (HairPortrait): [their points, their colours], as
+## _strands' (as many points each). Drawn from numbers of their own: the cut's strands are the same with or without.
+## In C# only: empty without it. [param density]: root_weights'. [param count]: guides over the whole scalp.
+func short_guides(cut: HairCut, density: PackedFloat32Array, count: int) -> Array:
+	var twin: Object = _configured_native(_head)
+	if twin == null or cut.side_length() >= HairCut.SHELL_ONLY_BELOW * 1.1:
+		return []
+	_seed(cut.to_bytes())
+	var style: Dictionary = style_of(cut).duplicate()
+	style["guides"] = count
+	style["flyaways"] = 0.0
+	var knobs := PackedFloat64Array()
+	for key in NATIVE_STYLE:
+		knobs.append(float(style.get(key, 0.0)))
+	var got: Array = twin.call("ShortStrands", _state, density, knobs, FLOWS.find(style["flow"]), cut.part)
+	return [got[0], got[1]]
+
+
 ## How many roots scalp triangle [param t] takes: its area by its density.
 func _root_weight(t: int, density: PackedFloat32Array) -> float:
 	var tris: PackedInt32Array = _head.scalp_triangles

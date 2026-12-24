@@ -28,6 +28,9 @@ static func of(player: Node) -> MirrorDouble:
 		return existing
 	var double := MirrorDouble.new()
 	double.name = NODE_NAME
+	for node in player.find_children("HumanAppearance", "", true, false):
+		if node is HumanAppearance:
+			double.looks = node
 	double._copy_from(source)
 	source.get_parent().add_child(double)
 	var camera := player.get("camera") as Camera3D
@@ -50,6 +53,9 @@ static func _posed_skeleton(player: Node) -> Skeleton3D:
 ## Per-avatar colours of the character shaders (HumanAppearance), copied onto the double's meshes.
 const INSTANCE_PARAMETERS: Array[StringName] = [&"skin_look", &"hair_colour", &"eye_colour", &"hair_look", &"skin_detail", &"skin_marks",
 		&"hair_motion", &"brow_colour", &"lip_paint"]
+
+## The look of the body it doubles (null: the imported one's).
+var looks: HumanAppearance = null
 
 var _faces: Array = []  # [source MeshInstance3D, copy] of the meshes with blend shapes (the face units)
 
@@ -93,16 +99,23 @@ func _copy_meshes() -> void:
 		# on the Head bone, unskinned: HumanAppearance).
 		if child is BoneAttachment3D and child.name == HumanAppearance.HAIR_ATTACHMENT_NAME:
 			var carrier := BoneAttachment3D.new()
+			carrier.name = HumanAppearance.HAIR_ATTACHMENT_NAME
 			add_child(carrier)
 			carrier.bone_name = (child as BoneAttachment3D).bone_name
-			for hair in child.get_children():
-				if hair is MeshInstance3D:
-					carrier.add_child(_copy_of(hair as MeshInstance3D))
+			# Drawn hair by hair when it can be, else its shared mesh: never both.
+			var hair := child.get_node_or_null(NodePath(HumanAppearance.PORTRAIT_NODE_NAME)) as MeshInstance3D
+			if hair == null:
+				hair = child.get_node_or_null(NodePath(HumanAppearance.HAIR_NODE_NAME)) as MeshInstance3D
+			if hair != null:
+				carrier.add_child(_copy_of(hair))
 			continue
 		var mesh := child as MeshInstance3D
 		if mesh == null or mesh.skin == null:
 			continue
 		var copy: MeshInstance3D = _copy_of(mesh)
+		if looks != null and looks.portrait_mesh() != null and mesh == looks.body_mesh():
+			for s: int in looks.hair_shells():  # its hair is drawn hair by hair: only its roots' shade on the scalp
+				copy.set_surface_override_material(s, looks.hair_shell(s, true))
 		copy.skin = mesh.skin
 		add_child(copy)
 		copy.skeleton = copy.get_path_to(self)
@@ -115,6 +128,8 @@ func _copy_of(mesh: MeshInstance3D) -> MeshInstance3D:
 	var copy := MeshInstance3D.new()
 	copy.mesh = mesh.mesh
 	copy.transform = mesh.transform
+	copy.material_override = mesh.material_override
+	copy.custom_aabb = mesh.custom_aabb
 	copy.layers = Globals.RENDER_MASK_MIRROR_DOUBLE
 	copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF  # our body already casts
 	for s in mesh.get_surface_override_material_count():

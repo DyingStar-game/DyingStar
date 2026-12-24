@@ -161,6 +161,9 @@ const CATALOGUES: Array[String] = [
 ]
 ## The puppet a baked person is put out on (hidden), in its close-up materials then its far ones.
 const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
+## The last _person_step, and the most frames its hair drawn hair by hair is awaited.
+const PERSON_DONE: int = 7
+const PORTRAIT_FRAMES: int = 600
 ## The first subsurface scattering DRAWN in a session (any viewport) turns on the engine's "advanced" shader
 ## group, and every shader then in memory compiles that group again (ShaderRD.enable_group): 4-6 s in one
 ## frame once the scenes below are loaded, even with warm caches. SSS_PRIMER is drawn before they are, when
@@ -203,9 +206,10 @@ var _picture: PrimerScript = null
 var _done: bool = false
 var _person: Node = null
 var _person_look: CharacterAppearance = null
-## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 far materials to put out,
-## 5 to free, 6 done
+## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 its hair hair by hair, 5 far
+## materials to put out, 6 to free, PERSON_DONE
 var _person_step: int = 0
+var _portrait_frames: int = 0  # how long its hair drawn hair by hair has been awaited
 ## Frames run since the warm-up began, and the one in which something was last put out (-1: none waiting).
 var _frames: int = 0
 var _put_out_at: int = -1
@@ -224,6 +228,7 @@ static func person_shaders() -> Array[Shader]:
 		CharacterMaterials.SKIN_SHADER, CharacterMaterials.SKIN_FAR_SHADER, CharacterMaterials.EYE_SHADER,
 		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.HAIR_SHADER,
 		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SHELL_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
+		HairPortrait.SHADER,
 	]
 
 
@@ -444,7 +449,7 @@ func _process(_delta: float) -> void:
 		_requested = true
 		_request_loads()
 		return
-	if _loading.is_empty() and _person_step < 6:
+	if _loading.is_empty() and _person_step < PERSON_DONE:
 		BootTrace.step("warmup: person, step %d" % _person_step, true)
 		_step_person()
 		return
@@ -601,7 +606,7 @@ func _step_person() -> void:
 			if _person.get_node_or_null(^"HumanAppearance") == null or skeletons.is_empty():
 				_person.free()
 				_person = null
-				_person_step = 6
+				_person_step = PERSON_DONE
 				return
 			HumanMeshCache.set_template(skeletons[0] as Skeleton3D)  # as its HumanAppearance does in the tree
 			# The materials its CharacterAnimator gives the imported body (CharacterMaterials.apply), made
@@ -642,13 +647,22 @@ func _step_person() -> void:
 			_put_out_at = _frames
 			_person_step = 4
 		4:
-			(_person.get_node(^"HumanAppearance") as HumanAppearance).set_detail(false)
+			# Its hair drawn hair by hair (HairPortrait), as the nearest people's: built on a worker, then met.
+			var looks := _person.get_node(^"HumanAppearance") as HumanAppearance
+			looks.set_hair_portrait(true)
+			_portrait_frames += 1
+			if looks.portrait_mesh() == null and looks.is_processing() and _portrait_frames < PORTRAIT_FRAMES:
+				return  # (it stops processing when there is nothing to wait for: the option off, no C#)
 			_put_out_at = _frames
 			_person_step = 5
+		5:
+			(_person.get_node(^"HumanAppearance") as HumanAppearance).set_detail(false)
+			_put_out_at = _frames
+			_person_step = 6
 		_:
 			_person.queue_free()
 			_person = null
-			_person_step = 6
+			_person_step = PERSON_DONE
 
 
 ## How far it is (0..1): the scenes loaded for one half, the meshes drawn for the other. Pure.

@@ -23,7 +23,8 @@ public partial class HairGroomNative : RefCounted
     private Vector3 _sdfOrigin;
     private double _sdfCell;
     private int _sx, _sy, _sz;
-    private long _state;
+    /// <summary>A thread's own: two bakes may grow two cuts at once, each drawing its own numbers.</summary>
+    [ThreadStatic] private static long _state;
 
     // Style fields, in HairGroom.NATIVE_STYLE order.
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
@@ -288,7 +289,14 @@ public partial class HairGroomNative : RefCounted
     /// refs (int[]), weights (float[]), offsets (Vector3[]), state (long)], the guides already shuffled; empty
     /// arrays when no hair grows.
     /// </summary>
-    public Godot.Collections.Array Strands(long state, float[] density, double[] style, int flow, int part, int tie)
+    public Godot.Collections.Array Strands(long state, float[] density, double[] style, int flow, int part, int tie) =>
+        Grow(state, density, style, flow, part, tie, false);
+
+    /// <summary>The guides of the hair Strands leaves to the shell, too short for its strands (HairGroom.short_guides).</summary>
+    public Godot.Collections.Array ShortStrands(long state, float[] density, double[] style, int flow, int part) =>
+        Grow(state, density, style, flow, part, TieLoose, true);
+
+    private Godot.Collections.Array Grow(long state, float[] density, double[] style, int flow, int part, int tie, bool shortOnly)
     {
         _state = state;
         int triCount = _triangles.Length / 3;
@@ -345,7 +353,7 @@ public partial class HairGroomNative : RefCounted
             {
                 length = Math.Min(length, BabyLengthMin + (BabyLengthMax - BabyLengthMin) * (rootDensity / BabyEdge));
             }
-            if (shaved)
+            if (shaved != shortOnly)
                 continue;
             double reach = style[CombReach];
             if (fringe <= 0.0 && style[Curtain] < 0.5 && rel.Z > 0.03 && Math.Abs((double)rel.X) < 0.07)

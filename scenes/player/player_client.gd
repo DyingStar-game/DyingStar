@@ -2878,6 +2878,9 @@ func _refresh_remote_lod() -> void:
 		var looks := _looks()
 		if looks != null:
 			looks.set_life(alive)
+	var close_looks := _looks()
+	if close_looks != null:
+		close_looks.near_eye(cam.global_position)
 	var head_scale: float = far_head_scale(cam)
 	var far_head: bool = _beyond(_remote_far_head, d, REMOTE_FAR_HEAD_ENTER * head_scale, REMOTE_FAR_HEAD_EXIT * head_scale)
 	if far_head != _remote_far_head:

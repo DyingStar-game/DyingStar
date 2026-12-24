@@ -55,10 +55,14 @@ class Baked:
 	## The hair, as hairs (HairStrands): one mesh per style, shared by everyone who wears it, unskinned --
 	## it hangs on the Head bone. Null: no hair, or a style without strands (a buzz cut is all shell).
 	var hair_mesh: ArrayMesh
-	## Where the hair mesh sits under the Head bone: the fit of the style to this head, then the head's bind.
+	## Where the hair mesh sits under the Head bone: the fit of the style to this head, then the head's bind (set for
+	## a buzz cut too: its HairPortrait's hairs sit there).
 	var hair_transform := Transform3D.IDENTITY
 	## The asset hair_mesh was made from (its material).
 	var hair_asset: HumanAssetData
+	## This head's own scalp (HairHead.scalp_vertex) in the hair mesh's frame, where its transform only comes close to it:
+	## what a HairPortrait's hairs are rooted on.
+	var hair_scalp := PackedVector3Array()
 	## The capsules the hair keeps out of (HairMotion): [bone name, a, b (bone space), radius (m)] per bone.
 	var hair_colliders: Array = []
 	## Global rest of each bank bone (HumanBank.bone_names order), skeleton space, soles at y = 0.
@@ -204,8 +208,7 @@ static func warm() -> bool:
 	if _warm_task == -1:
 		# The C# twins are made here, on the main thread; the workers only fill them.
 		var native: Object = HumanMorph.native_instance()
-		HairGroom.adopt_native(HairGroom.native_instance())
-		HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
+		_adopt_hair_twins()
 		_warm_task = PerfTasks.add_claimable_task("human:warm", _prepare_now.bind(native), "HumanBuilder.warm")
 		return false
 	if _warm_task >= 0 and WorkerThreadPool.is_task_completed(_warm_task):
@@ -221,10 +224,16 @@ static func prepare() -> HumanMorph:
 			PerfTasks.wait(_warm_task, "human_builder")
 			_warm_task = -2
 		else:
-			HairGroom.adopt_native(HairGroom.native_instance())
-			HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
+			_adopt_hair_twins()
 			_prepare_now(HumanMorph.native_instance())
 	return HumanMorph.shared()
+
+
+## The hair's C# twins, made on the main thread for the workers.
+static func _adopt_hair_twins() -> void:
+	HairGroom.adopt_native(HairGroom.native_instance())
+	HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
+	HairPortrait.adopt_native(HairPortrait.native_instance())
 
 
 static func _prepare_now(native: Object) -> void:
@@ -608,6 +617,9 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 			if from_afar:
 				late_far.append(late)
 
+	if not order.live and baked.hair_scalp.is_empty() and worn.any(func(a: HumanAssetData) -> bool: return a.kind == &"hair"):
+		_place_scalp(baked, morph, points, HairStrands.fit(HairHead.shared().scalp_position, _scalp_of(points)))
+
 	# Levels of detail (meshoptimizer, as the glTF importer makes them): a body is ~75 k triangles, an
 	# avatar across the street needs a few thousand. On the worker, once per shape. A live head has none:
 	# it is only shown close up.
@@ -637,8 +649,28 @@ static func _place_hair(baked: Baked, morph: HumanMorph, points: PackedVector3Ar
 		return
 	baked.hair_asset = asset
 	baked.hair_mesh = HairStrands.mesh_of(asset)
-	var on_this_head: Transform3D = HairStrands.fit(HairStrands.neutral_roots(asset), morph.fit(points, asset))
+	_place_scalp(baked, morph, points, HairStrands.fit(HairStrands.neutral_roots(asset), morph.fit(points, asset)))
+
+
+## Where hair sits under the Head bone, and this head's scalp there. [param on_this_head]: what carries the neutral
+## head's hair to this one's.
+static func _place_scalp(baked: Baked, morph: HumanMorph, points: PackedVector3Array, on_this_head: Transform3D) -> void:
+	var head: int = morph.bank.bone_names.find("Head")
+	if head == -1:
+		return
 	baked.hair_transform = baked.skin.get_bind_pose(head) * on_this_head
+	var back: Transform3D = on_this_head.affine_inverse()
+	baked.hair_scalp = _scalp_of(points)
+	for i in baked.hair_scalp.size():
+		baked.hair_scalp[i] = back * baked.hair_scalp[i]
+
+
+## The scalp (HairHead.scalp_vertex) of a morphed body.
+static func _scalp_of(points: PackedVector3Array) -> PackedVector3Array:
+	var scalp := PackedVector3Array()
+	for v in HairHead.shared().scalp_vertex:
+		scalp.append(points[v])
+	return scalp
 
 
 ## [positions, normals, tangents] of a worn asset fitted on a body. An asset that brings its normals (hair)
