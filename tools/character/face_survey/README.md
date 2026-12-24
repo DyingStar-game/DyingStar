@@ -231,7 +231,7 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    `--view=0.10 --lift=-0.012` the eyes alone. Without photos: `--plain="m25:0:25:2;m70:0:70:2"` plain faces
    (name:female:years:origin -- what age or an origin alone does), `--random=100:60` the random faces of 60 seeds
    (`--random=100:60:2`: the first 60 from seed 100 of origin 2). Each run writes `faces.tsv` (name, female, years,
-   origin).
+   origin, skin tone).
    Framed as photos are, their landmarks (`landmarks.py`) compare with FFHQ's neutral photos: how the rest
    features of `HumanMacros` (lids, mouth corners, brows) were measured.
 2. `photo_pairs_sheet.py photos.tsv DIR SHEETS`: photo | front | three-quarter, one image per photo.

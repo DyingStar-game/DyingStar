@@ -37,7 +37,7 @@ extends Control
 ## landmarks measured on them can be compared with those of photos; with an origin index, the first <count> seeds
 ## from <first seed> whose face is mostly of that origin (-1: of any), and with <years> only those at least that old
 ## (--random=8000:150:-1:40: what age does to hair, few random people being old). Every run writes <out>/faces.tsv:
-## name, female, years, origin.
+## name, female, years, origin, skin tone.
 ## --express draws each look once more per expression held (FaceLife.EXPRESSIONS keys, or "all"), written as
 ## <name>_<expression>_<view>.png: how its shapes and its lines take a smile or a frown.
 ## --overlay also writes, per photo, <name>_overlay.png: the face of the photo with its landmarks (green) and those of
@@ -216,7 +216,7 @@ func _ready() -> void:
 	for name: String in looks:
 		if looks[name] != null:
 			var look: CharacterAppearance = looks[name]
-			who.store_line("%s\t%d\t%.1f\t%d" % [name, int(look.is_female()), look.years(), _main_origin(look)])
+			who.store_line("%s\t%d\t%.1f\t%d\t%.3f" % [name, int(look.is_female()), look.years(), _main_origin(look), look.skin_tone])
 	who.close()
 	print("photo pairs: %d in %s" % [encoded.size(), out])
 	get_tree().quit()

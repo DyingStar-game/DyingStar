@@ -4,7 +4,7 @@ extends Resource
 ## What the skin of a face is made of, over its UV square: the mean complexion of people of an age, a sex and a skin tone,
 ## what redness and tired eyes do to it, the ways one person's differs from another's, and how mottled each part of a face
 ## is. Statistics: the colours of the 13 faces of Multiface, filmed under an even light, and what age, sex and origin change
-## on the photos of ~3 900 adults of FFHQ, whose light would else be taken for skin (shade reddens it, a highlight whitens
+## on the photos of 2 769 adults of FFHQ, whose light would else be taken for skin (shade reddens it, a highlight whitens
 ## it); all laid on our head (tools/character/complexion). No part of anyone's skin is in it. Packed by
 ## pack_complexion.tscn: never edit by hand.
 ##
