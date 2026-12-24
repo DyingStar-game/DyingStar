@@ -46,9 +46,10 @@ cd ~/datasets/ffhq
    `stubble_measure.py`: how much a beard darkens the skin under the nose, on the chin and on the cheeks, as a share
    of the way from the skin's lightness to the hair's (`measure_beards.tscn`'s numbers, a shaven face's taken off),
    on FFHQ's dark-haired men by their facial hair labels and on our renders of the same faces shaven and bearded:
-   what the stubble's shade is set on (`human_hair_scalp.gdshader` `stubble_cover`). FFHQ: 0.18 / 0.11 / 0.11 for a
-   short beard, 0.55 / 0.35 / 0.28 for a beard (most of them trimmed ones; a quarter over 0.71 / 0.57 / 0.53); our
-   stubble 0.27 / 0.13 / 0.34, our full beard (2 cm, dense) 0.85 / 0.62 / 0.45.
+   what the skin's shade under a beard is checked on (`human_skin_detail.gdshaderinc` `beard_shadow`). FFHQ: 0.18 /
+   0.11 / 0.11 for a short beard, 0.55 / 0.35 / 0.28 for a beard (most of them trimmed ones; a quarter over 0.71 / 0.57 /
+   0.53); ours on 20 dark-haired men (2026-12-24, beards grown hair by hair): the stubble 0.11 / 0.10 / 0.12, a trimmed
+   beard of 8 mm 0.49 / 0.39 / 0.42, the full one of 2 cm 0.81 / 0.65 / 0.67.
    `hair_measure.py --grey`: the hair's lightness by age, on FFHQ (ages from ffhq-features) and on our random
    people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): what
    the age hair greys from is set on (`CharacterAppearance.GREY_FROM_YEARS`, 44 give or take 10 from a person to the
@@ -286,6 +287,10 @@ Long hair had the same hole (2026-12-13): it lay flat on the skull, the tallest 
 combed back, every photo of full hair matched those, and the statistics held next to no centre parting -- so
 `--long=240` adds long cuts worn loose, drawn evenly too (four in six parted), and long parted hair falls over the
 forehead's corners (`hair_groom.gd`'s curtain). The library is 840 cuts: 400 of `random()`, 200 short, 240 long.
+Render it again when the cuts' shape changes (`pack_hair_library.py` has the commands; the same cuts, taken from the
+library itself, tell what the change alone does). On 2026-12-24, after the cuts were laid on the head, a head's hair is
+0.15 eye distance narrower: read through the old renders the 184 photos of the study gave cuts 0.60 spread off their
+photo's width for the women (0.36 for the hair's amount), 0.46 (0.28) through the new.
 After `hair_stats.py`: set `CharacterAppearance.FRINGE_CHANCE` again (`test_random_heads_wear_a_fringe_or_none`:
 14 % of random men and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
 `test_character_appearance.gd` -- its hair alone may change (a new field or family must not move the look's own
