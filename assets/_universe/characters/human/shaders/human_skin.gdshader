@@ -92,8 +92,6 @@ uniform vec4 transmittance_color : source_color = vec4(0.85, 0.3, 0.22, 1.0);
 uniform float transmittance_depth = 0.08;
 // Extra back light passed through thin parts, 0..1.
 uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
-// The lips' own sheen: how much of their roughness is taken off (they are wet, the skin around them is not), 0..1.
-uniform float lip_sheen : hint_range(0.0, 1.0) = 0.3;
 // How much further the red of a sun's light reaches into its shadow's edge than its green and blue, 0..1: the
 // light that enters the skin beside a shadow comes out inside it, red.
 uniform float shadow_bleed : hint_range(0.0, 1.0) = 0.3;
@@ -152,7 +150,6 @@ varying float melanin;
 varying float spec_variance;
 varying float spec_occlusion;
 varying vec3 surface_normal;
-varying float lip_here;
 varying float sculpt_relief;
 
 // A tangent-space slope (xy of a normal map, -1..1) as a view-space normal.
@@ -178,7 +175,6 @@ void fragment() {
 	vec3 smile = skin_details_smile(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
 	float reached = (1.0 - line_occlusion * min(lines.z, 1.0)) * (1.0 - smile_occlusion * smile.z);
-	lip_here = lips;
 	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
 	// face laid elsewhere on each person; on the body, blotches of a few centimetres too (a face's are in its complexion).
 	// More of it with age and with an uneven tone; a dark skin shows its blood less.
@@ -225,8 +221,9 @@ void fragment() {
 	spec_variance = min(spec_antialias * normal_strength * normal_strength * (dot(n_dx, n_dx) + dot(n_dy, n_dy)), 0.25);
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
-	ROUGHNESS = clamp((texture(roughness_texture, UV).r * roughness_scale + roughness_floor
-			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3) * (1.0 - lip_sheen * lips), 0.05, 1.0);
+	// (The lips' too: made glossier, their creases drew white streaks down the lower one. Bare lips are satin.)
+	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor
+			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3, 0.05, 1.0);
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.

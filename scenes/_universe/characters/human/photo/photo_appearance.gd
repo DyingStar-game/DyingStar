@@ -156,12 +156,12 @@ const IRIS_ZOOM_MARGIN: int = 2
 ## skin (linear), less that skin, in Lab -- what the photo's light and exposure leave alone.
 const LIP_SKIN := Vector3(0.55, 0.30, 0.22)
 ## That measure on our renders of each lip colour (CharacterAppearance.lip_colour: bare first, then LIP_TINTS), on
-## three women's fair faces in the creator's light (2026-12-14).
+## three women's fair faces in the creator's light (measured again on 2026-12-24, the lips' own colour set on photos).
 const LIPS_DRAWN: Array[Vector3] = [
-	Vector3(-14.9, 16.3, 1.7), Vector3(-17.5, 17.5, -1.2), Vector3(-10.0, 10.1, 1.6), Vector3(-6.9, 13.2, 4.6),
-	Vector3(-13.1, 28.8, 13.5), Vector3(-10.7, 23.6, -8.4), Vector3(-17.9, 28.9, -1.1), Vector3(-18.1, 19.6, -9.9),
-	Vector3(-22.7, 36.2, 16.8), Vector3(-28.6, 25.3, 6.1), Vector3(-30.1, 18.9, -4.6), Vector3(-29.8, 15.5, -12.4),
-	Vector3(-25.0, 14.4, 2.7), Vector3(-19.6, 39.3, -5.7), Vector3(-17.5, 37.9, 23.3), Vector3(-33.2, 7.9, -5.4)]
+	Vector3(-14.3, 10.9, -1.4), Vector3(-16.9, 13.9, -3.6), Vector3(-9.2, 6.5, -0.1), Vector3(-6.1, 9.8, 2.8),
+	Vector3(-12.5, 26.1, 11.6), Vector3(-10.1, 20.8, -10.8), Vector3(-17.5, 26.3, -3.9), Vector3(-17.5, 16.3, -12.7),
+	Vector3(-22.8, 33.8, 14.2), Vector3(-28.6, 22.1, 3.5), Vector3(-30.2, 15.2, -7.4), Vector3(-29.8, 11.7, -15.1),
+	Vector3(-24.6, 10.4, 0.5), Vector3(-19.4, 37.6, -9.1), Vector3(-17.3, 36.1, 21.9), Vector3(-33.0, 3.2, -8.1)]
 ## The same measure on photos' bare lips: its median on the 166 fair-skinned FFHQ photos remade, and the inverse of its
 ## spread. A photo's lips are painted only LIPS_AWAY of those spreads from that median or more (a Mahalanobis
 ## distance), and with the colour that is nearer what the photo shows than our bare lips by LIPS_MARGIN (Lab) at

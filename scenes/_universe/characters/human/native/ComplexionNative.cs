@@ -30,6 +30,9 @@ public partial class ComplexionNative : RefCounted
     private const float LinkBlue = 0.44f;
     /// <summary>How far a component is drawn, in standard deviations: past that, a face nobody has.</summary>
     private const float FarthestDraw = 1.8f;
+    // How much less the lips' colour differs from one person to the next on the darkest skin (72 dark-skinned faces of FFHQ
+    // against 841 fair ones: red over green varies by 0.20 to 0.28, against 0.25 to 0.35).
+    private const float LipsAlikeOnDark = 0.3f;
     /// <summary>How the mottling of each band grows with age, per 20 years from 40.</summary>
     private static readonly float[] AgeGain = { 0.2f, 0.15f, 0.08f };
 
@@ -102,10 +105,11 @@ public partial class ComplexionNative : RefCounted
             float light = (rg * LinkRed + bg * LinkBlue) * (1f - inLip) + lip * inLip;
             int a = c * 6;
             float dr = redness * _axes[a] + shadow * _axes[a + 3], db = redness * _axes[a + 1] + shadow * _axes[a + 4];
+            float apart = 1f - LipsAlikeOnDark * inLip * Math.Clamp(tone, 0f, 1f);
             for (int k = 0; k < _partCount; k++)
             {
-                dr += z[k] * _parts[(c * _partCount + k) * 2];
-                db += z[k] * _parts[(c * _partCount + k) * 2 + 1];
+                dr += apart * z[k] * _parts[(c * _partCount + k) * 2];
+                db += apart * z[k] * _parts[(c * _partCount + k) * 2 + 1];
             }
             light += dr * LinkRed + db * LinkBlue;
             light += shadow * underEye * 0.6f * (_axes[a + 5] - _axes[a + 3] * LinkRed - _axes[a + 4] * LinkBlue);
