@@ -123,6 +123,10 @@ uniform float lod_by_point = 0.0;
 // 1 = nothing is seen of these hairs but the shadow they cast: a HairPortrait's are drawn in their place (a beard's: a
 // surface of the head's mesh, whose other surfaces are seen).
 uniform float shadow_only = 0.0;
+// How much nearer the eye than they are the hairs are drawn (m), at the same place in the picture: straight from one of
+// its points to the next, a hair of a brow sinks into the skin wherever the face made bulges between them, and the
+// brow had holes in it.
+uniform float towards_eye : hint_range(0.0, 0.003) = 0.0;
 // The first strips of the mesh are not hairs but the shade a brow or the lashes lay on the skin (groom.py's
 // shade_strips): wide and see-through, COLOR.a = their half height (of SHADE_WIDEST, m), COLOR.b = the root of how opaque.
 uniform int shade_strips = 0;
@@ -607,6 +611,9 @@ void vertex() {
 	bool takes_turns = is_beard > 0.5 || lod_by_point < 0.5;
 	dropped = dropped || (!IN_SHADOW_PASS && (shadow_only > 0.5 || (takes_turns && fract(COLOR.g * 57.31) >= hair_colour.a)));
 #endif
+	if (!IN_SHADOW_PASS && !flat_view) {
+		at *= 1.0 - towards_eye / max(length(at), 10.0 * towards_eye + 1e-4);
+	}
 	// A dropped hair: all its vertices on one point, nothing drawn.
 	POSITION = dropped ? vec4(0.0, 0.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at, 1.0);
 }

@@ -82,6 +82,9 @@ const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.88, "eyelashes": 1.35}
 ## How far out from the brow's middle a woman's hairs go (human_hair_strands.gdshader female_plucked): FFHQ women's
 ## brows are as dark as men's, but 0.88 as high at the head, 0.77 at the body and 0.64 at the tail (1 614 brows).
 const FEMALE_PLUCKED: float = 0.68
+## How much nearer the eye an eyebrow is drawn (m, human_hair_strands.gdshader towards_eye): out of the skin that bulges
+## between two points of its hairs.
+const BROW_TOWARDS_EYE: float = 0.0012
 ## How many strips of shade begin the mesh of each kind (human_hair_strands.gdshader shade_strips): both brows' of
 ## tools/character/hair_groom/groom.py's BROW_SHADES, the four lids' LID_SHADES.
 const SHADE_STRIPS_BY_KIND: Dictionary = {"eyebrows": 48, "eyelashes": 48}
@@ -403,6 +406,7 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"is_beard", 1.0)
 	if not shell and asset.kind == &"eyebrows":
 		mat.set_shader_parameter(&"is_brow", 1.0)
+		mat.set_shader_parameter(&"towards_eye", BROW_TOWARDS_EYE)
 		mat.set_shader_parameter(&"female_plucked", FEMALE_PLUCKED)
 	if not shell and SHADE_STRIPS_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"shade_strips", SHADE_STRIPS_BY_KIND[String(asset.kind)])

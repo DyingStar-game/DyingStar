@@ -44,25 +44,25 @@ const MIN_PUPILS_PX: float = 18.0
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.096, 0.091, 0.081), Vector3(0.061, 0.061, 0.049), Vector3(0.093, 0.082, 0.076),
-	Vector3(0.089, 0.088, 0.062), Vector3(0.075, 0.104, 0.076), Vector3(0.057, 0.060, 0.035),
-	Vector3(0.045, 0.050, 0.028), Vector3(0.095, 0.091, 0.032), Vector3(0.066, 0.055, 0.025),
-	Vector3(0.081, 0.061, 0.003), Vector3(0.052, 0.052, 0.043), Vector3(0.091, 0.074, 0.017),
+	Vector3(0.100, 0.097, 0.089), Vector3(0.071, 0.069, 0.060), Vector3(0.096, 0.092, 0.086),
+	Vector3(0.096, 0.093, 0.072), Vector3(0.080, 0.105, 0.083), Vector3(0.066, 0.069, 0.046),
+	Vector3(0.050, 0.060, 0.038), Vector3(0.100, 0.096, 0.039), Vector3(0.069, 0.063, 0.035),
+	Vector3(0.088, 0.069, 0.010), Vector3(0.056, 0.063, 0.054), Vector3(0.098, 0.082, 0.024),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.104, 0.110, 0.100), Vector3(0.071, 0.076, 0.065), Vector3(0.103, 0.100, 0.096),
-	Vector3(0.105, 0.107, 0.086), Vector3(0.087, 0.121, 0.102), Vector3(0.066, 0.074, 0.045),
-	Vector3(0.054, 0.061, 0.037), Vector3(0.108, 0.109, 0.038), Vector3(0.071, 0.068, 0.035),
-	Vector3(0.087, 0.072, 0.004), Vector3(0.057, 0.066, 0.056), Vector3(0.100, 0.090, 0.017),
+	Vector3(0.116, 0.120, 0.106), Vector3(0.079, 0.087, 0.071), Vector3(0.112, 0.113, 0.108),
+	Vector3(0.112, 0.117, 0.089), Vector3(0.090, 0.126, 0.103), Vector3(0.079, 0.084, 0.056),
+	Vector3(0.062, 0.070, 0.049), Vector3(0.119, 0.112, 0.049), Vector3(0.080, 0.079, 0.045),
+	Vector3(0.098, 0.081, 0.012), Vector3(0.065, 0.078, 0.068), Vector3(0.107, 0.099, 0.031),
 ]
-const STYLE_DEPTH_FEMALE: Array[float] = [0.80, 0.65, 0.75, 0.78, 0.78, 0.57, 0.53, 0.84, 0.60, 0.65, 0.52, 0.76]
-const STYLE_DEPTH_MALE: Array[float] = [0.82, 0.67, 0.78, 0.81, 0.80, 0.60, 0.54, 0.84, 0.63, 0.67, 0.56, 0.77]
+const STYLE_DEPTH_FEMALE: Array[float] = [0.83, 0.70, 0.80, 0.81, 0.80, 0.64, 0.58, 0.86, 0.64, 0.69, 0.59, 0.79]
+const STYLE_DEPTH_MALE: Array[float] = [0.84, 0.72, 0.82, 0.83, 0.81, 0.67, 0.60, 0.87, 0.68, 0.72, 0.62, 0.81]
 ## What a brow of each shade keeps of a dark one's depth and of its mass (CharacterAppearance.brow_shade 1 ..
 ## BROW_SHADES; 1 = the tables' dark hair): the styles 0 and 3 drawn in every shade on the faces of 25 years, over
 ## the same at the tables' hair (the same commands, --sweep=brow_shade:1,...,15). Under FIRST_SHADE a brow is as
 ## light as the skin and reads as nothing, or as its own shadow: those shades are not read.
-const SHADE_DEPTH: Array[float] = [0.44, 0.16, 0.15, 0.27, 0.41, 0.53, 0.64, 0.73, 0.81, 0.87, 0.92, 0.96, 0.99, 1.01, 1.01]
-const SHADE_MASS: Array[float] = [0.29, 0.05, 0.09, 0.21, 0.36, 0.49, 0.61, 0.71, 0.79, 0.86, 0.92, 0.96, 0.99, 1.00, 1.01]
+const SHADE_DEPTH: Array[float] = [0.43, 0.18, 0.14, 0.27, 0.41, 0.54, 0.65, 0.74, 0.81, 0.87, 0.92, 0.96, 0.99, 1.01, 1.01]
+const SHADE_MASS: Array[float] = [0.28, 0.06, 0.08, 0.22, 0.37, 0.51, 0.62, 0.72, 0.80, 0.86, 0.91, 0.96, 0.99, 1.00, 1.01]
 const FIRST_SHADE: int = 3
 ## What a mass (the head's, the body's, the tail's) and a depth are read to (their weight, one over each squared): the
 ## spread of the same style from one face to the next.
