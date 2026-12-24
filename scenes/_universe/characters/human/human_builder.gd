@@ -145,6 +145,8 @@ const FAR_HEAD_ZONES: Array[String] = ["Face"]
 const FAR_HEAD_KINDS: Array[String] = ["eyebrows", "eyelashes", "beard"]
 ## The bank zone whose centre is the eye the first-person camera looks from (Baked.eye_in_head): both pupils.
 const EYE_ZONE: String = "Pupil"
+## The zone of the eyeballs themselves: the lashes turn about their centres (_eyeballs).
+const BALL_ZONE: String = "Sclera_Cornea"
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
 ## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
@@ -197,6 +199,7 @@ static var _asset_topology: Dictionary = {}  # HumanAssetData instance id -> [in
 static var _hips: int = -1
 static var _head: int = -1
 static var _pupil_points := PackedInt32Array()  # the morphed points of EYE_ZONE, each once (eye_in_head)
+static var _ball_points: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]  # BALL_ZONE's: the left eye's, the right's
 static var _crown_vertex := PackedInt32Array()  # compact vertices of the top of the head (CROWN_BAND_M)
 static var _trunk := PackedByteArray()  # per bank bone: 1 for a TRUNK_BONES bone (never turned)
 static var _is_head := PackedByteArray()  # per zone: 1 when it is the head's
@@ -281,6 +284,11 @@ static func _prepare_now(native: Object) -> void:
 		for i in range(bank.zone_vertex_ptr[eye_zone], bank.zone_vertex_ptr[eye_zone + 1]):
 			seen[bank.body_vertex[i]] = true  # a point cut by a UV seam is drawn twice, counted once
 		_pupil_points = PackedInt32Array(seen.keys())
+	var ball_zone: int = bank.zone_names.find(BALL_ZONE)
+	if ball_zone != -1:
+		for i in range(bank.zone_vertex_ptr[ball_zone], bank.zone_vertex_ptr[ball_zone + 1]):
+			var v: int = bank.body_vertex[i]
+			_ball_points[0 if bank.base[v].x > 0.0 else 1].append(v)
 	_trunk.resize(bank.bone_names.size())
 	for b in bank.bone_names.size():
 		_trunk[b] = 1 if TRUNK_BONES.has(StringName(bank.bone_names[b])) else 0
@@ -615,8 +623,13 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 				continue
 		var arrays: Array = _asset_surface(morph, points, asset, topology[0])
 		var shapes: Array = []
+		var eyes: PackedVector3Array = _eyeballs(points) if asset.kind == &"eyelashes" and order.live else PackedVector3Array()
 		for moved in moved_points:
-			shapes.append(_asset_surface(morph, moved, asset, topology[0]))
+			if eyes.size() == 2:
+				var turned: Array = morph.fit_turned(points, moved, asset, eyes)
+				shapes.append([turned[0], arrays[1], turned[1]])
+			else:
+				shapes.append(_asset_surface(morph, moved, asset, topology[0]))
 		var surface_name: String = "%s:%s:%d" % [asset.kind, asset.id, asset.part]
 		if asset.lods.is_empty():
 			_add_surface(head_importer if on_face else body_importer, arrays, asset.uv, drawn, topology[1],
@@ -713,6 +726,20 @@ static func _asset_surface(morph: HumanMorph, points: PackedVector3Array, asset:
 	if asset.normal_fixed.size() == asset.vertex.size() and fitted.size() == asset.vertex.size():
 		return [fitted, asset.normal_fixed, asset.tangent]
 	return morph.surface(fitted, asset.vertex, index, asset.tangent, Vector3.ZERO)
+
+
+## The centres of the two eyeballs, the left's (+X) first; none when the bank has no BALL_ZONE. A ball is whole at the back and
+## its cornea stands out in front: its width gives its depth.
+static func _eyeballs(points: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for ball: PackedInt32Array in _ball_points:
+		if ball.is_empty():
+			return PackedVector3Array()
+		var box := AABB(points[ball[0]], Vector3.ZERO)
+		for v in ball:
+			box = box.expand(points[v])
+		out.append(Vector3(box.position.x + box.size.x * 0.5, box.position.y + box.size.y * 0.5, box.position.z + box.size.x * 0.5))
+	return out
 
 
 ## [positions, normals, tangents] of the head's render vertices for a moved body: normals over the head's

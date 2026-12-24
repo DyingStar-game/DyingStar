@@ -218,6 +218,9 @@ UPPER_LASH_COPIES = 1
 UPPER_LASH_JITTER = 0.0003  # m, at the root
 UPPER_LASH_LEAN = 0.10  # share of its length a copy's tip is off the lash it copies
 UPPER_LASH_SHORTEST = 0.7
+EYEBALL = (0.0335, 1.6346, 0.0474)  # the left one's centre, on the base head (m)
+EYEBALL_RADIUS = 0.01265
+LID_EDGE = 0.0022  # m: the skin this near to it is the lids' edges
 # At the eye's outer corner the model's lashes fan out over each other, all as long: from the front, 4 mm of black wedge
 # past the eye, a painted cat's eye on everyone. From LASH_CORNER of the lid outwards they shorten to so much of
 # themselves at the corner, and so many of them go.
@@ -453,10 +456,11 @@ def shuffled(index, block, rng):
     return blocks[rng.permutation(len(blocks))].reshape(-1)
 
 
-def bound(head, verts, uv, colour, index, lods=(), normal=None):
-    """The arrays of a worn asset whose every vertex rides the 3 head vertices nearest to it."""
-    _d, three = head.face_tree.query(verts, k=3)
-    refs = head.face_ids[three]
+def bound(head, verts, uv, colour, index, lods=(), normal=None, refs=None):
+    """The arrays of a worn asset whose every vertex rides the 3 head vertices nearest to it, unless told which (refs)."""
+    if refs is None:
+        _d, three = head.face_tree.query(verts, k=3)
+        refs = head.face_ids[three]
     offsets = verts - head.verts[refs].mean(1)
     return finish(head, refs, np.full((len(verts), 3), 1.0 / 3.0), offsets, verts, uv, colour, index, lods, normal)
 
@@ -619,12 +623,12 @@ def beard_hairs(head, zones, beard, rng):
     return skinned_strands(head, strands, colour, skin, CARD_LODS, rng)
 
 
-def skinned_strands(head, strands, colour, normal, lods, rng=None):
+def skinned_strands(head, strands, colour, normal, lods, rng=None, refs=None):
     """Hairs that ride the skin -- a beard, eyebrows, eyelashes -- for human_hair_strands.gdshader: each a
     strip of two vertices per point, both at the point (the shader gives the strip its width, across the
     line of sight). UV.x = the side, UV.y = along the hair; the tangent is the hair's direction; `normal`
-    what it is lit with. Every vertex rides the 3 skin vertices nearest to it. The hairs are drawn in a random
-    order (rng), or as they come (None: already in one)."""
+    what it is lit with. Every vertex rides the 3 skin vertices nearest to it, or those told for its point (refs). The
+    hairs are drawn in a random order (rng), or as they come (None: already in one)."""
     count, n, _ = strands.shape
     verts = np.repeat(strands[:, :, None, :], 2, 2).reshape(-1, 3)
     along = np.broadcast_to(np.linspace(0.0, 1.0, n)[None, :, None], (count, n, 2))
@@ -636,7 +640,8 @@ def skinned_strands(head, strands, colour, normal, lods, rng=None):
     base = (np.arange(count)[:, None] * n + np.arange(n - 1)[None, :]) * 2
     quad = np.stack([base, base + 2, base + 1, base + 1, base + 2, base + 3], 2).reshape(-1).astype(np.int32)
     index = quad if rng is None else shuffled(quad, (n - 1) * 2, rng)
-    arrays = bound(head, verts, uv, colours, index, lods, normals)
+    ridden = None if refs is None else np.repeat(refs[:, :, None, :], 2, 2).reshape(-1, 3)
+    arrays = bound(head, verts, uv, colours, index, lods, normals, ridden)
     arrays["tangent"] = np.concatenate([direction, np.ones((len(direction), 1))], 1).astype(np.float32)
     return arrays
 
@@ -856,7 +861,20 @@ def eyelashes(head, raw, rng):
     colour = np.stack([np.zeros(count), rng.random(count) * np.minimum(fine * 1.4 + 0.1, 1.0), np.ones(count), fine], 1)[:, None].repeat(n, 1)
     normal = np.repeat(normal[:, None], n, 1)
     strands, normal, colour = (np.concatenate([part[k] for part in shades] + [own]) for k, own in enumerate((strands, normal, colour)))
-    return [(skinned_strands(head, strands, colour, normal, LASH_LODS), "hairs", None)]
+    # Each lash rides, whole, the edge of the lid it grows from: its tip, bound to the skin beside it, stayed up on the
+    # socket as the lid came down. (A shade follows the lid's line point by point.)
+    _d, three = head.face_tree.query(strands.reshape(-1, 3), k=3)
+    refs = head.face_ids[three].reshape(len(strands), n, 3)
+    refs[-count:] = lid_edge(head, strands[-count:, 0])[:, None]
+    return [(skinned_strands(head, strands, colour, normal, LASH_LODS, refs=refs), "hairs", None)]
+
+
+def lid_edge(head, points):
+    """The 3 skin vertices nearest to each point, of those that lie on an eyeball (LID_EDGE): the edges of the lids."""
+    skin = head.verts[head.face_ids]
+    gap = np.min([np.linalg.norm(skin - np.array(EYEBALL) * [side, 1.0, 1.0], axis=1) for side in (-1.0, 1.0)], 0) - EYEBALL_RADIUS
+    edge = head.face_ids[(gap > 0.0) & (gap < LID_EDGE)]
+    return edge[cKDTree(head.verts[edge]).query(points, k=3)[1]]
 
 
 def brow_style(head, raw, slot):
