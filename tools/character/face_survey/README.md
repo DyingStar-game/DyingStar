@@ -50,6 +50,9 @@ cd ~/datasets/ffhq
    0.11 / 0.11 for a short beard, 0.55 / 0.35 / 0.28 for a beard (most of them trimmed ones; a quarter over 0.71 / 0.57 /
    0.53); ours on 20 dark-haired men (2026-12-24, beards grown hair by hair): the stubble 0.11 / 0.10 / 0.12, a trimmed
    beard of 8 mm 0.49 / 0.39 / 0.42, the full one of 2 cm 0.81 / 0.65 / 0.67.
+   `skin_texture_measure.py`: how much texture skin has, zone by zone and scale by scale (0.6 mm to 1 cm), ours over the
+   photos' of the same faces (`photo_pairs.tscn --list`): under 1, ours is the smoother. What the skin's relief and its
+   blotches are set on.
    `hair_measure.py --grey`: the hair's lightness by age, on FFHQ (ages from ffhq-features) and on our random
    people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): what
    the age hair greys from is set on (`CharacterAppearance.GREY_FROM_YEARS`, 44 give or take 10 from a person to the
