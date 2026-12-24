@@ -14,6 +14,7 @@ const WAIT_MS: int = 30000
 func before_all() -> void:
 	HumanBuilder.generate_lods = false
 	HumanBuilder.prepare()
+	HairPortrait.adopt_native(HairPortrait.native_instance(), HairPortrait.native_instance(HairPortrait.BEARD_NATIVE_PATH))
 
 
 func after_all() -> void:
@@ -134,7 +135,8 @@ func test_a_parting_is_no_wider_than_a_few_millimetres() -> void:
 func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	var mesh: ArrayMesh = HairPortrait.mesh_of(8, 1600)
 	assert_same(HairPortrait.mesh_of(8, 1600), mesh, "one for every head")
-	assert_eq(mesh.surface_get_array_len(0), 1600 * 9 * 2, "two vertices a point")
+	assert_gt(mesh.surface_get_array_len(0), 65536, "more vertices than a 16-bit index tells apart: its indices are 32-bit")
+	assert_gte(HairPortrait.mesh_of(8, 8000).surface_get_array_len(0), 8000 * 9 * 2, "two vertices a point")
 	assert_eq(mesh.surface_get_array_index_len(0), 1600 * 8 * 6)
 	var half: ArrayMesh = HairPortrait.mesh_of(8, 1600, 0.5)
 	assert_eq(half.surface_get_array_index_len(0), 800 * 8 * 6, "the world's heads: half of them at most")
@@ -224,3 +226,150 @@ func _wear(looks: HumanAppearance, look: CharacterAppearance) -> void:
 	var body: int = looks.body_mesh().get_instance_id()
 	looks.set_appearance(look)
 	await _until(func() -> bool: return looks.body_mesh().get_instance_id() != body)
+
+
+# ── Beards ──────────────────────────────────────────────────────────────────────────────────────────
+
+## Texel [param t] of hair [param h] of a beard.
+func _beard_texel(p: HairPortrait, h: int, t: int) -> Vector4:
+	var k: int = (h / A_ROW * A_ROW * HairPortrait.BEARD_TEXELS + h % A_ROW * HairPortrait.BEARD_TEXELS + t) * 4
+	return Vector4(p.hair_data[k], p.hair_data[k + 1], p.hair_data[k + 2], p.hair_data[k + 3])
+
+
+## The three skin vertices hair [param h] grows between, and their weights: [PackedInt32Array, Vector3].
+func _skin_of(p: HairPortrait, h: int) -> Array:
+	var t: Vector4 = _beard_texel(p, h, 5)
+	var at := PackedInt32Array([int(t.x) & 4095, int(t.x) >> 12, int(t.y) & 4095])
+	var second: float = float(int(t.y) >> 12) / 4095.0
+	return [at, Vector3(1.0 - second - t.z, second, t.z)]
+
+
+func _beard(id: String) -> BeardCut:
+	return BeardCut.preset(id)
+
+
+func test_every_hair_of_a_beard_is_rooted_in_this_heads_own_skin() -> void:
+	var head: HairHead = HairHead.shared()
+	var own := PackedVector3Array()
+	for p in head.beard_position:  # a longer, wider jaw
+		own.append(p + Vector3(p.x * 0.08, -0.006 * smoothstep(1.56, 1.5, p.y), 0.0))
+	for id in ["stubble", "goatee", "full"]:
+		var p: HairPortrait = HairPortrait.of_beard(_beard(id), own)
+		assert_not_null(p, "%s: drawn hair by hair" % id)
+		var off := 0.0
+		var drawn := 0
+		var bad := 0
+		for h in range(0, p.hairs, 7):
+			if _beard_texel(p, h, 0).w <= 0.0:
+				continue  # one left out: it fell where none grows
+			drawn += 1
+			var grows: Array = _skin_of(p, h)
+			var at: PackedInt32Array = grows[0]
+			var share: Vector3 = grows[1]
+			bad += int(at[0] >= own.size() or at[1] >= own.size() or at[2] >= own.size() or share.x < -0.001)
+			var t: Vector4 = _beard_texel(p, h, 0)
+			var there: Vector3 = own[at[0]] * share.x + own[at[1]] * share.y + own[at[2]] * share.z
+			off = maxf(off, there.distance_to(head.centre + Vector3(t.x, t.y, t.z)))
+		assert_eq(bad, 0, "%s: vertices that exist" % id)
+		assert_lt(off, 0.0002, "%s: in its triangle" % id)
+		assert_gt(drawn, p.hairs / 7 * 0.9, "%s: nearly all of them grow" % id)
+		assert_eq(p.skin, own, "%s: the skin it was made on" % id)
+
+
+func test_a_beard_grows_where_its_cut_wears_it() -> void:
+	var head: HairHead = HairHead.shared()
+	var on := func(p: HairPortrait, where: Callable) -> float:
+		var here := 0
+		var all := 0
+		for h in p.hairs:
+			var t: Vector4 = _beard_texel(p, h, 0)
+			if t.w > 0.0:
+				all += 1
+				here += int(where.call(head.centre + Vector3(t.x, t.y, t.z)))
+		return float(here) / all
+	var cheeks := func(p: Vector3) -> bool: return absf(p.x) > 0.055 and p.z < 0.05
+	var lips := func(p: Vector3) -> bool: return absf(p.x) < 0.02 and p.y > 1.555 and p.y < 1.564 and p.z > 0.06
+	var moustache: HairPortrait = HairPortrait.of_beard(_beard("moustache"), head.beard_position)
+	assert_lt(float(on.call(moustache, cheeks)), 0.01, "a moustache: none on the cheeks")
+	var full: HairPortrait = HairPortrait.of_beard(_beard("full"), head.beard_position)
+	assert_gt(float(on.call(full, cheeks)), 0.2, "a full beard: many")
+	assert_eq(float(on.call(full, lips)), 0.0, "none on the lips")
+
+
+func test_a_beard_goes_where_the_skin_goes() -> void:
+	var script: Script = NativeScript.load_usable(BeardFollower.NATIVE_PATH, ["Setup", "Update", "Texels", "Shapes"])
+	assert_true(script != null, "in C# alone")
+	if script == null:
+		return
+	var skin: Object = script.new()
+	var rest := PackedVector3Array([Vector3.ZERO, Vector3.RIGHT, Vector3.UP])
+	var opens := PackedVector3Array([Vector3.DOWN * 0.02, Vector3.DOWN * 0.02, Vector3.ZERO])
+	skin.call("Setup", rest, rest, [PackedVector3Array(), opens], PackedFloat32Array([0.0, 0.0, 0.5]))
+	assert_eq(skin.call("Shapes"), PackedInt32Array([1]), "the shapes that move it")
+	var still: Array[Transform3D] = [Transform3D.IDENTITY]
+	assert_false(skin.call("Update", PackedFloat64Array([0.0]), still), "nothing moved: nothing to send")
+	assert_true(skin.call("Update", PackedFloat64Array([0.5]), still))
+	assert_false(skin.call("Update", PackedFloat64Array([0.5]), still), "said once")
+	var texels: PackedFloat32Array = (skin.call("Texels") as PackedByteArray).to_float32_array()
+	assert_almost_eq(texels[3 * 4 + 1], -0.01, 1e-6, "half open: half way")
+	assert_almost_eq(texels[1], 0.0, 1e-6, "the skin it was made on stays")
+	var turned: Array[Transform3D] = [Transform3D(Basis.IDENTITY, Vector3(0.0, 0.0, 0.1))]
+	assert_true(skin.call("Update", PackedFloat64Array([0.0]), turned), "the neck turns under it")
+	texels = (skin.call("Texels") as PackedByteArray).to_float32_array()
+	assert_almost_eq(texels[5 * 4 + 2], 0.05, 1e-6, "as much as the bone carries it")
+	assert_almost_eq(texels[3 * 4 + 1], 0.0, 1e-6, "the mouth shut again")
+
+
+func _bearded(cut: BeardCut) -> CharacterAppearance:
+	var look: CharacterAppearance = _look_with(_cut("buzz"))
+	look.macros["gender"] = 0.95
+	look.beard = 1
+	look.beard_length = 1.0
+	look.beard_cut = cut
+	return look
+
+
+func test_a_beard_seen_close_shows_its_hairs_and_the_heads_its_shadow() -> void:
+	var looks: HumanAppearance = _puppet(_bearded(_beard("full")))
+	var shown := func(parameter: StringName) -> Variant:
+		var head: MeshInstance3D = looks.head_mesh()
+		for s in head.mesh.get_surface_count():
+			var mat := head.get_surface_override_material(s) as ShaderMaterial
+			if mat != null and mat.get_shader_parameter(&"is_beard") == 1.0:
+				return mat.get_shader_parameter(parameter)
+		return null
+	assert_true(shown.call(&"shadow_only") in [null, 0.0], "the head's own hairs")
+	looks.set_hair_portrait(true)
+	await _until(func() -> bool: return looks.beard_mesh() != null)
+	var beard: MeshInstance3D = looks.beard_mesh()
+	assert_not_null(beard, "built on a worker, then shown")
+	if beard == null:
+		return
+	assert_eq(shown.call(&"shadow_only"), 1.0, "which only cast the shadow")
+	var colour: Vector4 = looks.head_mesh().get_instance_shader_parameter(&"hair_colour")
+	assert_eq(beard.get_instance_shader_parameter(&"hair_colour"), colour, "in their colour")
+	assert_not_null((beard.material_override as ShaderMaterial).get_shader_parameter(&"portrait_skin"), "on the skin of the head")
+	looks.set_hair_portrait(false)
+	assert_null(looks.beard_mesh(), "gone when it moves away")
+	assert_true(shown.call(&"shadow_only") in [null, 0.0], "the head's own back in sight")
+
+
+func test_a_long_beard_drawn_hair_by_hair_swings() -> void:
+	var cut: BeardCut = _beard("full")
+	cut.length = 0.9
+	var look: CharacterAppearance = _bearded(cut)
+	var looks: HumanAppearance = _puppet(look)
+	looks.set_hair_portrait(true)
+	await _until(func() -> bool: return looks.beard_mesh() != null)
+	var motion := HairMotion.new()
+	var entry := HairMotion.Entry.new()
+	entry.look = weakref(looks)
+	entry.head = looks.head_mesh()
+	entry.beard_length = 0.1
+	motion._set_beard_motion(entry, Vector3(0.0, 0.0, 0.02))
+	var swing: Vector4 = looks.beard_mesh().get_instance_shader_parameter(&"hair_motion")
+	assert_almost_eq(Vector3(swing.x, swing.y, swing.z).length(), 0.02, 0.0005, "as the head's own")
+	assert_almost_eq(swing.w, 0.1, 1e-6, "of its length")
+	motion._set_beard_motion(entry, Vector3.ZERO)
+	assert_eq(looks.beard_mesh().get_instance_shader_parameter(&"hair_motion"), Vector4.ZERO, "still again")
+	motion.free()

@@ -2,6 +2,7 @@
 """The skin's detail maps, generated from the Vitruvian body's own geometry (nothing photographed).
 
     python3 tools/character/skin_detail/make_skin_detail.py build/character/human_bank.npz . [build/character/hair_head.npz]
+    python3 tools/character/skin_detail/make_skin_detail.py --beard build/character/hair_head.npz .   (the beard's map alone)
 
 For each skin zone (face, torso, arms, legs) the neutral body is rasterised into the zone's UV square: every
 texel learns where it is on the body (a position map). Anatomical regions and wrinkle lines are then drawn as
@@ -23,9 +24,9 @@ Writes assets/_universe/characters/human/skin/:
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
-  skin_detail_face_stubble.webp    grey, where a man's beard grows (1 = where it is thickest: moustache and chin,
-        less on the cheeks and the neck), from the head's beard zones (hair_head.npz, groom.py's; written only
-        when it is given): human_skin.gdshader darkens a shaven man's skin there.
+  skin_detail_face_beard.webp      RGBA, how much of each zone of a man's beard grows there (moustache, chin, cheeks,
+        neck), from the head's (hair_head.npz beard_map, beard_zones.py's; written only when it is given):
+        human_skin.gdshader shades the skin under a beard, and a shaven man's, by it.
   skin_detail.txt                  credit (the prefix covers every skin_detail_* file).
 """
 import os
@@ -40,10 +41,6 @@ CREDIT = "Discord - ddurieux - 456525763215228948\n"
 WRINKLE_SLOPE_P99 = 0.55
 SMILE_FOLD_SLOPE = 0.7  # steepest slope of a smile's folds (tangent space)
 DIMPLE_SLOPE = 0.8
-STUBBLE_SIZE = 512
-# How thick the beard is in each of its zones (BeardCut.ZONES: moustache, chin, cheeks, neck), over its thickest.
-STUBBLE_ZONES = (1.0, 1.0, 0.8, 0.6)
-STUBBLE_BLUR = 5  # texels: the beard's edge is no line
 
 
 def smoothstep(a, b, x):
@@ -322,25 +319,19 @@ def segment_groove(x, y, a, b, bow, width):
     return groove(np.hypot(x - px, y - py), width) * taper
 
 
-def stubble(head):
-    """Where the beard grows, in the face's UV square (STUBBLE_SIZE, 0..1), from the head's beard zones."""
-    zones = head["beard_zones"].reshape(-1, 4).astype(np.float64)
-    thick = np.clip((zones * np.array(STUBBLE_ZONES)).sum(1), 0.0, 1.0)[head["beard_shell_vertex"]]
-    grown, _seen = rasterise(head["beard_shell_uv"].astype(np.float64), head["beard_shell_index"].reshape(-1, 3),
-            thick[:, None], STUBBLE_SIZE)
-    grown = grown[..., 0]
-    for _ in range(3):  # three box blurs: near a Gaussian
-        for axis in (0, 1):
-            acc = np.zeros_like(grown)
-            for shift in range(-STUBBLE_BLUR, STUBBLE_BLUR + 1):
-                acc += np.roll(grown, shift, axis=axis)
-            grown = acc / (2 * STUBBLE_BLUR + 1)
-    return grown
+def write_beard(head, out):
+    """The zones of a beard as the skin's shader reads them ([head]: hair_head.npz)."""
+    # (Lossless, and exact: the other three zones count where the neck's, the alpha, is 0.)
+    Image.fromarray(head["beard_map"], "RGBA").save(os.path.join(out, "skin_detail_face_beard.webp"), "WEBP", lossless=True,
+                                                    exact=True, method=6)
 
 
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
+    if sys.argv[1] == "--beard":
+        write_beard(np.load(sys.argv[2]), os.path.join(sys.argv[3], OUT_REL))
+        return
     bank = np.load(sys.argv[1], allow_pickle=True)
     out = os.path.join(sys.argv[2], OUT_REL)
     verts = bank["base"].astype(np.float64)
@@ -378,9 +369,7 @@ def main():
                 Image.fromarray((np.clip(1.0 + height * 1.2, 0, 1) * 255).astype(np.uint8), "L").save(
                     os.path.join(os.environ["SKIN_DEBUG"], "face_wrinkle_height.png"))
     if len(sys.argv) > 3:
-        grown = stubble(np.load(sys.argv[3], allow_pickle=True))
-        Image.fromarray((np.clip(grown, 0, 1) * 255 + 0.5).astype(np.uint8), "L").save(
-                os.path.join(out, "skin_detail_face_stubble.webp"), "WEBP", quality=90, method=6)
+        write_beard(np.load(sys.argv[3]), out)
     with open(os.path.join(out, "skin_detail.txt"), "w") as f:
         f.write(CREDIT)
     print("written to", out)

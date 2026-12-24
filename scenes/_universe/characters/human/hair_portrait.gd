@@ -1,13 +1,14 @@
 class_name HairPortrait
 extends RefCounted
 
-## A head of hair seen from close by: several times more hairs than its style's shared mesh has (HairStrands), and
-## thinner, each lying between three of the style's guide strands and drawn into a lock of them.
+## A head of hair, or a beard, seen from close by: several times more hairs than its style's shared mesh has (HairStrands)
+## or the head's own (BeardGroom), and thinner, each lying between three of its guide strands and drawn into a lock of them.
 ##
 ## The hairs have no vertices of their own: human_hair_portrait.gdshader finds which hair and which point of it a
 ## vertex is, and places it from two small tables, one of the guides and one of the hairs (HairPortraitNative.Build,
 ## a worker thread's work). The mesh is only the order of the triangles, one for every head whose hairs have as many
-## points: some 3 MiB a head where its hairs as a mesh would take 60.
+## points: some 3 MiB a head where its hairs as a mesh would take 60. A beard's hairs also know the skin they grow on
+## (BeardPortraitNative), which carries them as the face moves (BeardFollower).
 ##
 ## For the heads seen from close by alone (HumanAppearance.set_hair_portrait): the creator's, a mirror's, and in the
 ## world the SEATS nearest ones (seat). request() has one built on a worker and keeps the last ones.
@@ -15,19 +16,36 @@ extends RefCounted
 ## In C# alone: without it, a head keeps its style's own mesh.
 
 const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/HairPortraitNative.cs"
+const BEARD_NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/BeardPortraitNative.cs"
 const SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_portrait.gdshader")
+const BEARD_SHADER := preload("res://assets/_universe/characters/human/shaders/human_beard_portrait.gdshader")
 ## The graphics option that allows it (GraphicsOptions).
 const OPTION: String = "hair_close_up"
 ## Order of the figures the builder takes (HairPortraitNative).
 const KNOBS: Array[String] = ["clump", "clump_tip", "frizz", "longest", "lock_radius", "lock_pull", "lock_tight",
 		"strand_pull", "stray_share", "stray_reach", "flyaway_hairs", "length_spread", "wisp_hairs", "wisp_pull", "sway_radius",
 		"sway_reach", "sway_length", "hair_width"]
+## The same of the beard's builder (BeardPortraitNative).
+const BEARD_KNOBS: Array[String] = ["lock_radius", "lock_pull", "lock_tight", "strand_pull", "stray_share", "stray_reach",
+		"frizz", "length_spread", "solid", "reach"]
 ## Vertices of the most hairs a head may have, whatever their points: what it costs to draw.
 const VERTICES: int = 1400000
 ## The most hairs of a head, and the width of all of them side by side (m), of hair of the fewest segments and of the
 ## most: fewer hairs are wider by as much, so that the hair covers as much; the longer it is the more it lies over itself.
 const HAIRS: int = 40000
 const WIDTH_OF_ALL := Vector2(12.0, 6.5)
+## Hairs of a beard that covers every zone, of the least density, of a middling one (0.5) and of the most: a man has 20 to 80
+## of them a square centimetre. In steps of BEARD_HAIRS_STEP (their meshes are shared). And how wide one is (m). A stubble,
+## whose hairs hide none of the others, has STUBBLE_HAIRS times as many.
+const BEARD_HAIRS := Vector3(8000, 16000, 22000)
+const BEARD_HAIRS_STEP: int = 1000
+const BEARD_WIDTH: float = 0.00013
+const STUBBLE_HAIRS: float = 1.4
+## Segments a beard's hair comes in, and how much of it one of them may be (m), straight and in the tightest curls.
+const BEARD_SEGMENTS: Array[int] = [3, 5, 8, 12]
+const BEARD_SEGMENT := Vector2(0.005, 0.0022)
+## Points of its guides in their table.
+const BEARD_SAMPLES: int = 17
 ## Guides over the whole scalp for the hair a shell stands for from farther off (HairGroom.short_guides).
 const SHORT_GUIDES: int = 2400
 ## A drawn hair wider than this (m) is drawn as several side by side.
@@ -38,6 +56,11 @@ const BOX := AABB(Vector3(-0.35, 1.0, -0.4), Vector3(0.7, 0.95, 0.75))
 const ROOM := Vector2(HairMotionBinding.MAX_SWING, 0.01)
 ## How long hair with no guide strands may be (m), the shells': how far off the scalp it reaches.
 const SHELL_REACH: float = 0.015
+## Texels a hair takes in its table, a beard's, and hairs in a row of it (HairPortraitNative, BeardPortraitNative, the
+## shader's HAIR_TEXELS and HAIRS_A_ROW).
+const HAIR_TEXELS: int = 5
+const BEARD_TEXELS: int = 6
+const HAIRS_A_ROW: int = 512
 ## Segments of a hair the shared meshes come in.
 const SEGMENTS: Array[int] = [8, 12, 16, 24, 32, 48, 64]
 ## Levels of detail: [error (m), share of the hairs kept] (HairStrands.LODS): as many hairs as are a pixel wide each, at
@@ -52,10 +75,11 @@ const SEAT_ENTER: float = 3.0
 const SEAT_EXIT: float = 3.5
 ## How long (ms) a seat is held by a head that no longer asks (one freed, or hidden).
 const SEAT_KEPT_MS: int = 1500
-## Heads kept once built.
-const CAPACITY: int = 8
+## Heads of hair and beards kept once built.
+const CAPACITY: int = 12
 
 static var _native: Object = null
+static var _beard_native: Object = null
 static var _meshes: Dictionary = {}  # Vector3i(segments, hairs, hairs drawn at most) -> ArrayMesh
 static var _meshes_lock := Mutex.new()
 static var _done: Dictionary = {}  # key (key_of) -> HairPortrait, least recently used first
@@ -80,6 +104,9 @@ var hair_table: ImageTexture
 var mesh: ArrayMesh
 ## The most of its hairs that mesh draws, 0..1.
 var share: float = 1.0
+## A beard's: the skin it was grown on (HairHead.beard_vertex, m, in its mesh's frame), which its hairs follow. Empty: a
+## head of hair.
+var skin := PackedVector3Array()
 
 
 ## The hairs of [param cut] around the guides of [param asset] (HairGroom's strands), rooted on a head's own scalp
@@ -136,10 +163,60 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 	return made
 
 
-## The portrait of [param cut] on the head of [param baked], if built; else null, and it is being built (ask again each
-## frame). [param whole]: with all its hairs (the creator, who looks from as near as it likes), or WORLD_SHARE of them.
-## Main thread.
-static func request(cut: HairCut, baked: HumanBuilder.Baked, whole: bool) -> HairPortrait:
+## The hairs of the beard [param cut] on a head whose skin under it is [param own] (HumanBuilder.Baked.beard_skin).
+## Any thread once the C# is loaded (adopt_native); null without it, or for a beard that covers nothing.
+static func of_beard(cut: BeardCut, own: PackedVector3Array, overrides: Dictionary = {}) -> HairPortrait:
+	if _beard_native == null or cut == null:
+		return null
+	var head: HairHead = HairHead.shared()
+	var grown: BeardGroom.Grown = BeardGroom.grown_for(cut)
+	if grown.strands.is_empty() or own.size() != head.beard_vertex.size():
+		return null
+	var made := HairPortrait.new()
+	made.longest = cut.reach()
+	made.skin = own
+	made.hair_width = BEARD_WIDTH
+	for s in BEARD_SEGMENTS:
+		made.segments = s
+		if s >= cut.hair_length() / lerpf(BEARD_SEGMENT.x, BEARD_SEGMENT.y, cut.curl):
+			break
+	var full: float = lerpf(BEARD_HAIRS.x, BEARD_HAIRS.y, cut.density * 2.0) if cut.density < 0.5 \
+			else lerpf(BEARD_HAIRS.y, BEARD_HAIRS.z, cut.density * 2.0 - 1.0)
+	if cut.is_stubble():
+		full *= STUBBLE_HAIRS
+	made.hairs = maxi(ceili(full * grown.covers / BEARD_HAIRS_STEP), 1) * BEARD_HAIRS_STEP
+	var hair: float = cut.hair_length()
+	var knobs := {
+		"lock_radius": 0.0045, "lock_pull": 0.2, "lock_tight": 0.5, "strand_pull": 0.15, "stray_share": 0.12,
+		"stray_reach": minf(hair * 0.12, 0.004), "frizz": minf(hair * 0.2, 0.0007), "length_spread": 0.35,
+		"solid": 0.0, "reach": cut.reach(),
+	}
+	knobs.merge(overrides, true)
+	var figures := PackedFloat64Array()
+	for key in BEARD_KNOBS:
+		figures.append(float(knobs[key]))
+	var got: Array = _beard_native.call("Build", grown.strands, BeardGroom.POINTS, grown.colours, grown.roots, grown.weights,
+			head.beard_shell_index, head.beard_shell_vertex, head.beard_shell_uv, head.beard_map, HairHead.BEARD_MAP_SIDE,
+			head.beard_zones, head.beard_position, head.beard_normal, own, head.centre, BeardGroom.zone_amounts(cut), cut.connect,
+			made.hairs, BEARD_SAMPLES, figures, hash(cut.key()))
+	if got.is_empty():
+		return null
+	made.bounds = AABB(own[0], Vector3.ZERO)
+	for p in own:
+		made.bounds = made.bounds.expand(p)
+	made.bounds = made.bounds.grow(minf(hair, 0.03))
+	made.bounds = made.bounds.merge(AABB(made.bounds.position - Vector3(0.0, maxf(hair - 0.03, 0.0), 0.0), made.bounds.size))
+	made.guide_data = got[0]
+	made.samples = got[1]
+	made.guides = got[2]
+	made.hair_data = got[3]
+	return made
+
+
+## The portrait of [param cut] (a HairCut, or a BeardCut) on the head of [param baked], if built; else null, and it is
+## being built (ask again each frame). [param whole]: with all its hairs (the creator, who looks from as near as it
+## likes), or WORLD_SHARE of them. Main thread.
+static func request(cut: RefCounted, baked: HumanBuilder.Baked, whole: bool) -> HairPortrait:
 	if not possible(cut, baked):
 		return null
 	_collect()
@@ -152,14 +229,14 @@ static func request(cut: HairCut, baked: HumanBuilder.Baked, whole: bool) -> Hai
 	if _running.is_empty() and not _failed.has(key):  # one at a time: the next ones ask again
 		var holder: Array = []
 		var asset: HumanAssetData = baked.hair_asset
-		var scalp: PackedVector3Array = baked.hair_scalp
+		var under: PackedVector3Array = baked.beard_skin if cut is BeardCut else baked.hair_scalp
 		_running[key] = [PerfTasks.add_task("human:portrait", func() -> void:
-				holder.append(_finished(cut, asset, scalp, whole)), false, "HairPortrait"), holder]
+				holder.append(_finished(cut, asset, under, whole)), false, "HairPortrait"), holder]
 	return null
 
 
 ## The same built on this thread, now (previews, tests), and kept as request() keeps its own. Main thread.
-static func build_now(cut: HairCut, baked: HumanBuilder.Baked, whole: bool) -> HairPortrait:
+static func build_now(cut: RefCounted, baked: HumanBuilder.Baked, whole: bool) -> HairPortrait:
 	if not possible(cut, baked):
 		return null
 	var key: int = key_of(cut, baked, whole)
@@ -167,12 +244,12 @@ static func build_now(cut: HairCut, baked: HumanBuilder.Baked, whole: bool) -> H
 		PerfTasks.wait(_running[key][0], "hair_portrait")
 	_collect()
 	if not _done.has(key):
-		_keep(key, _finished(cut, baked.hair_asset, baked.hair_scalp, whole))
+		_keep(key, _finished(cut, baked.hair_asset, baked.beard_skin if cut is BeardCut else baked.hair_scalp, whole))
 	return _done.get(key)
 
 
-static func _finished(cut: HairCut, asset: HumanAssetData, scalp: PackedVector3Array, whole: bool) -> HairPortrait:
-	var made: HairPortrait = of_cut(cut, asset, scalp)
+static func _finished(cut: RefCounted, asset: HumanAssetData, under: PackedVector3Array, whole: bool) -> HairPortrait:
+	var made: HairPortrait = of_beard(cut, under) if cut is BeardCut else of_cut(cut, asset, under)
 	if made != null:
 		made.finish(1.0 if whole else WORLD_SHARE)
 	return made
@@ -187,9 +264,14 @@ static func _keep(key: int, made: HairPortrait) -> void:
 		_done.erase(_done.keys()[0])
 
 
-## Whether [param cut] on [param baked] may have a portrait: some hair, the C# to make it, the player's leave.
-static func possible(cut: HairCut, baked: HumanBuilder.Baked) -> bool:
-	return _native != null and cut != null and baked != null and not baked.hair_scalp.is_empty() and wanted()
+## Whether [param cut] (a HairCut, a BeardCut, or null) on [param baked] may have a portrait: some hair, the C# to make
+## it, the player's leave.
+static func possible(cut: RefCounted, baked: HumanBuilder.Baked) -> bool:
+	if cut == null or baked == null or not wanted():
+		return false
+	if cut is BeardCut:
+		return _beard_native != null and not baked.beard_skin.is_empty()
+	return _native != null and not baked.hair_scalp.is_empty()
 
 
 ## Whether the player wants hair drawn hair by hair (GraphicsOptions).
@@ -202,8 +284,8 @@ static func failed(key: int) -> bool:
 	return _failed.has(key)
 
 
-static func key_of(cut: HairCut, baked: HumanBuilder.Baked, whole: bool) -> int:
-	return hash([cut.key(), baked.shape_hash, whole])
+static func key_of(cut: RefCounted, baked: HumanBuilder.Baked, whole: bool) -> int:
+	return hash([cut is BeardCut, cut.call(&"key"), baked.shape_hash, whole])
 
 
 static func _collect() -> void:
@@ -260,20 +342,23 @@ static func seat(id: int, distance: float, now_ms: int = Time.get_ticks_msec()) 
 func finish(most: float) -> void:
 	share = most
 	guide_table = _table(guide_data, samples, guides)
-	hair_table = _table(hair_data, 512 * 5, hair_data.size() / (512 * 5 * 4))
+	var row: int = HAIRS_A_ROW * (HAIR_TEXELS if skin.is_empty() else BEARD_TEXELS)
+	hair_table = _table(hair_data, row, hair_data.size() / (row * 4))
 	mesh = mesh_of(segments, hairs, share)
 	guide_data = PackedFloat32Array()
 	hair_data = PackedFloat32Array()
 
 
-## Keep [param native] (native_instance(), main thread) for the workers.
-static func adopt_native(native: Object) -> void:
+## Keep [param native] and [param beard_native] (native_instance(), main thread) for the workers.
+static func adopt_native(native: Object, beard_native: Object = null) -> void:
 	if _native == null:
 		_native = native
+	if _beard_native == null:
+		_beard_native = beard_native
 
 
-static func native_instance() -> Object:
-	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Build"])
+static func native_instance(path: String = NATIVE_PATH) -> Object:
+	var script: Script = NativeScript.load_usable(path, ["Build"])
 	return script.new() if script != null else null
 
 
@@ -283,7 +368,7 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 	if hair_table == null:
 		finish(1.0)
 	var mat := style.duplicate() as ShaderMaterial
-	mat.shader = SHADER
+	mat.shader = SHADER if skin.is_empty() else BEARD_SHADER
 	var head: HairHead = HairHead.shared()
 	mat.set_shader_parameter(&"portrait_guides", guide_table)
 	mat.set_shader_parameter(&"portrait_hairs", hair_table)
@@ -354,7 +439,8 @@ static func mesh_of(of_segments: int, of_hairs: int, most: float = 1.0) -> Array
 		"primitive": Mesh.PRIMITIVE_TRIANGLES,
 		"format": Mesh.ARRAY_FORMAT_INDEX | Mesh.ARRAY_FLAG_USES_EMPTY_VERTEX_ARRAY | (1 << 35),
 		"vertex_data": PackedByteArray(),
-		"vertex_count": of_hairs * (of_segments + 1) * 2,
+		# (More of them than there are, when few: the engine reads the indices of less than 65 537 vertices as 16 bits.)
+		"vertex_count": maxi(of_hairs * (of_segments + 1) * 2, 65537),
 		"index_data": index.to_byte_array(),
 		"index_count": index.size(),
 		"aabb": BOX,

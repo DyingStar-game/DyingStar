@@ -120,6 +120,9 @@ uniform float lod_most : hint_range(0.0, 1.0) = 1.0;
 // 1 = the same for hairs of a face (eyebrows, eyelashes), one point at a time by its own distance: they are a surface of the
 // head's mesh, whose box is where the body rests, and have none of their own.
 uniform float lod_by_point = 0.0;
+// 1 = nothing is seen of these hairs but the shadow they cast: a HairPortrait's are drawn in their place (a beard's: a
+// surface of the head's mesh, whose other surfaces are seen).
+uniform float shadow_only = 0.0;
 // The first strips of the mesh are not hairs but the shade a brow or the lashes lay on the skin (groom.py's
 // shade_strips): wide and see-through, COLOR.a = their half height (of SHADE_WIDEST, m), COLOR.b = the root of how opaque.
 uniform int shade_strips = 0;
@@ -218,17 +221,34 @@ uniform float lock_turn : hint_range(0.0, 0.5) = 0.25;
 uniform float volume_lift : hint_range(0.0, 0.02) = 0.006;
 // A drawn hair is this many side by side: long curls take so many points that their hairs are few, and wide.
 uniform float sub_hairs : hint_range(1.0, 6.0) = 1.0;
+#ifdef HAIR_ON_SKIN
+// (A beard's have a sixth: [the skin triangle it grows on -- its vertices' places in portrait_skin, 12 bits each -- and the
+// weights of the last two, the skin's normal there (octahedral, 12 bits an axis)].)
+const int HAIR_TEXELS = 6;
+// The skin the beard grows on (BeardSkinNative), a vertex a texel: where it is in the tables' frame (first row), and where
+// the face has it now.
+uniform sampler2D portrait_skin : filter_nearest, repeat_disable;
+// How far along a hair (m) it turns with the skin it is rooted in: past that it goes along, and keeps its own way.
+const float TURNS_WITH_SKIN = 0.012;
+// The length (m) from which a hair comes out of the skin as a head's does; shorter, sooner.
+const float ROOT_FADES = 0.02;
+#else
 const int HAIR_TEXELS = 5;
+#endif
 const int HAIRS_A_ROW = 512;
 const float WISP_REACH = 0.004;
 // Within how far of where it is rooted (m) a hair comes out of the skin.
 const float ROOT_SPREAD = 0.001;
 // Hairs thinner than a pixel are left out, but for as many as they are pixels wide, times this: tips are finer still.
 const float THINNED = 1.2;
+// The size of a pixel over a hair's length from which that hair is drawn less and less bent, and from which straight.
+const vec2 STRAIGHT_FROM = vec2(0.08, 0.3);
 
 // x = how much light gets to a hair where it lies in its lock, y = how light its lock's hair is, z = how many real
 // hairs a drawn one stands for, w = how far along the hair (m; COLOR.r is 0 all along hair no shorter cut clips).
 varying vec4 lock_look;
+// 1 = this hair is hardly longer than its strip is wide, and drawn straight, its ends as they are (vertex()).
+varying float straight;
 
 // Three values 0..1, the same for the same number.
 vec3 hash_of(uint n) {
@@ -238,6 +258,24 @@ vec3 hash_of(uint n) {
 	x ^= x >> uvec3(13u);
 	return vec3(x & uvec3(0xFFFFFFu)) / 16777216.0;
 }
+
+#ifdef HAIR_ON_SKIN
+// The axes of a triangle of skin: along its first side, across it, off the skin.
+mat3 skin_axes(vec3 a, vec3 b, vec3 c) {
+	vec3 along = normalize(b - a);
+	vec3 off = normalize(cross(b - a, c - a));
+	return mat3(along, cross(off, along), off);
+}
+
+// The direction packed in 24 bits (BeardPortraitNative.PackWay).
+vec3 way_of(uint packed) {
+	vec2 e = vec2(uvec2(packed, packed >> 12u) & uvec2(4095u)) / 4095.0 * 2.0 - 1.0;
+	vec3 n = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+	float under = max(-n.z, 0.0);
+	n.xy -= vec2(n.x >= 0.0 ? under : -under, n.y >= 0.0 ? under : -under);
+	return normalize(n);
+}
+#endif
 
 // Where guide [param guide] is at [param t] of its length (0..1), from its root.
 vec3 guide_at(float guide, float t) {
@@ -343,27 +381,58 @@ void vertex() {
 	strip_uv = vec2(float(VERTEX_ID % 2), float((VERTEX_ID % vertices_per_hair) / 2) / float(points - 1));
 	vec3 weights = vec3(1.0 - look.x - look.y, look.xy);
 	float along_hair = strip_uv.y * rooted.w;
-	float step = 0.5 / float(points - 1);
+	float grown = textureLod(portrait_guides, vec2(0.0, (guides.x + 0.5) / float(textureSize(portrait_guides, 0).y)), 0.0).a;
+	// The size of a pixel (m) at the skull's centre: one measure for all of a hair.
+	float whole = (PROJECTION_MATRIX[3][3] > 0.5 ? 2.0 : -(MODELVIEW_MATRIX * vec4(portrait_centre, 1.0)).z * 2.0)
+			/ abs(PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	// A hair hardly longer than its strip is wide goes straight from its root to its tip: each of its points' own way
+	// swung the strip's ends about, and a stubble covered five times its share of the skin from 6 m.
+	straight = smoothstep(STRAIGHT_FROM.x, STRAIGHT_FROM.y, whole / max(grown * rooted.w, 0.0001));
+	// One shorter than a pixel is drawn a pixel long, and covers as much less of it.
+	float stretched = max(whole / max(grown * rooted.w, 0.0001), 1.0);
+	float step = mix(0.5 / float(points - 1), 1.0, straight);
 	uint packed = uint(guides.w);
 	vec3 wisp = (vec3(uvec3(packed, packed >> 8u, packed >> 16u) & uvec3(255u)) / 127.5 - 1.0) * WISP_REACH;
 	vec3 before = hair_at(max(along_hair - step, 0.0), guides.xyz, weights, lock, wisp, look.w, own.x);
-	vec3 after = hair_at(min(along_hair + step, 1.0), guides.xyz, weights, lock, wisp, look.w, own.x);
+	vec3 after = hair_at(min(along_hair + step, mix(1.0, rooted.w, straight)), guides.xyz, weights, lock, wisp, look.w, own.x);
 	// (Its root where it is rooted: the mean of the two is a quarter of a segment on, and partings were 8 mm wide.)
-	vec3 from_root = strip_uv.y > 0.0 ? 0.5 * (before + after) : vec3(0.0);
+	vec3 from_root = strip_uv.y > 0.0 ? mix(0.5 * (before + after), after * strip_uv.y * stretched, straight) : vec3(0.0);
+#ifdef HAIR_ON_SKIN
+	vec4 grows = texelFetch(portrait_hairs, texel + ivec2(5, 0), 0);
+	vec3 outward = way_of(uint(grows.w));
+#else
 	vec3 outward = normalize(rooted.xyz + from_root);
+#endif
 	uint tag = uint(own.z);
 	// Where it is in its lock and in its big lock (0 between two of them, 1 in the middle), and the values of the big
 	// lock and of the wisp; the lock's is its guide's.
 	vec4 within = vec4(uvec4(tag, tag >> 6u, tag >> 12u, tag >> 18u) & uvec4(63u)) / 63.0;
 	vec3 mine = hash_of(uint(guides.x));
 	// Hair comes out of the skin evenly: it falls into locks over the first centimetres.
-	float grown = textureLod(portrait_guides, vec2(0.0, (guides.x + 0.5) / float(textureSize(portrait_guides, 0).y)), 0.0).a;
 	float gathered = smoothstep(0.0, min(0.05, 0.6 * grown), along_hair * grown);
 	VERTEX = portrait_centre + rooted.xyz + from_root
 			+ outward * (lock_relief * gathered * (0.5 * within.x + 0.5 * within.y - 0.5));
 	vec3 turned = (mine - 0.5) + (hash_of(uint(within.z * 63.0 + 0.5) + 977u) - 0.5);
 	TANGENT = normalize(after - before + outward * 1e-6);
-	TANGENT = normalize(TANGENT + turned * lock_turn * gathered);
+	TANGENT = normalize(TANGENT + turned * lock_turn * gathered * (1.0 - straight));
+#ifdef HAIR_ON_SKIN
+	// Carried by its triangle of skin.
+	uvec2 packed_skin = uvec2(grows.xy);
+	ivec3 at_skin = ivec3(uvec3(packed_skin.x, packed_skin.x >> 12u, packed_skin.y) & uvec3(4095u));
+	vec3 share_skin = vec3(0.0, float(packed_skin.y >> 12u) / 4095.0, grows.z);
+	share_skin.x = 1.0 - share_skin.y - share_skin.z;
+	mat3 skin_rest = mat3(texelFetch(portrait_skin, ivec2(at_skin.x, 0), 0).xyz, texelFetch(portrait_skin, ivec2(at_skin.y, 0), 0).xyz,
+			texelFetch(portrait_skin, ivec2(at_skin.z, 0), 0).xyz);
+	mat3 skin_now = mat3(texelFetch(portrait_skin, ivec2(at_skin.x, 1), 0).xyz, texelFetch(portrait_skin, ivec2(at_skin.y, 1), 0).xyz,
+			texelFetch(portrait_skin, ivec2(at_skin.z, 1), 0).xyz);
+	mat3 turned_skin = skin_axes(skin_now[0], skin_now[1], skin_now[2]) * transpose(skin_axes(skin_rest[0], skin_rest[1], skin_rest[2]));
+	vec3 from_skin = VERTEX - skin_rest * share_skin;
+	float reach_skin = length(from_skin) / TURNS_WITH_SKIN;
+	vec3 near_skin = from_skin / max(reach_skin, 1.0);
+	VERTEX = skin_now * share_skin + from_skin + turned_skin * near_skin - near_skin;
+	TANGENT = normalize(mix(turned_skin * TANGENT, TANGENT, smoothstep(1.0, 3.0, reach_skin)));
+	outward = turned_skin * outward;
+#endif
 	NORMAL = outward;
 	COLOR = vec4(own.w * strip_uv.y, own.x, own.y, min(fract(look.z) / 0.98, 1.0));
 	float furrow = (1.0 - lock_shade * (1.0 - smoothstep(0.0, 0.5, within.x))) * (1.0 - lock_shade * (1.0 - smoothstep(0.0, 0.35, within.y)));
@@ -371,6 +440,10 @@ void vertex() {
 	furrow /= (1.0 - 0.25 * lock_shade) * (1.0 - 0.175 * lock_shade);
 	lock_look = vec4(mix(1.0, furrow, gathered),
 			1.0 + 2.0 * lock_variation * ((mine.x - 0.5) + (within.z - 0.5) + 0.7 * (within.w - 0.5)), 1.0, along_hair * grown);
+#ifdef HAIR_ON_SKIN
+	// (Short hair comes out of the skin in as much less of its length: a stubble was lost there.)
+	lock_look.w *= max(ROOT_FADES / max(grown * rooted.w, 0.0005), 1.0);
+#endif
 #else
 	if (dot(CUSTOM0.xyz, CUSTOM0.xyz) > 0.25) {
 		TANGENT = CUSTOM0.xyz;
@@ -442,7 +515,7 @@ void vertex() {
 #endif
 #ifdef HAIR_PORTRAIT
 	// (With COLOR.a how solid it is.) A hair comes out of the skin thin.
-	float fine = floor(look.z) * 0.01 * mix(0.6, 1.0, smoothstep(0.0, 0.003, lock_look.w));
+	float fine = floor(look.z) * 0.01 * mix(mix(0.6, 1.0, smoothstep(0.0, 0.003, lock_look.w)), 1.0, straight) / stretched;
 #else
 	// Where the hair thins out (the hairline: COLOR.a, the density at the root) its hairs are finer too.
 	float fine = mix(hairline_width, 1.0, smoothstep(0.2, 0.9, COLOR.a));
@@ -460,17 +533,22 @@ void vertex() {
 	// Never under a pixel but where hairs are seen one by one (COLOR.a: the hairline, the flyaways): seen through, a hair
 	// hides none of those behind it, and every one of the forty layers of a short cut was lit. Fewer of them instead, as
 	// many as cover as much (the whole hair by one measure, its root's from the skull's centre: all its points or none).
-	float whole = (flat_view ? 2.0 : -(MODELVIEW_MATRIX * vec4(portrait_centre, 1.0)).z * 2.0)
-			/ abs(PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-	float wide = hair_width * mix(female_width, 1.0, hair_look.w) * floor(look.z) * 0.01 * widen / whole;
+	float wide = hair_width * mix(female_width, 1.0, hair_look.w) * floor(look.z) * 0.01 * widen / (whole * stretched);
 	dropped = dropped || fract(own.x * 97.3) > mix(1.0, wide * THINNED, COLOR.a);
 	// (A little over: a hair of a pixel but for the rounding was drawn as one that is thinner.)
 	true_half = max(true_half, 0.505 * COLOR.a);
+#ifdef HAIR_ON_SKIN
+	lock_look.z = max(2.0 * true_half * pixel / hair_width, 1.0);
+#else
 	lock_look.z = max(2.0 * true_half * pixel / 0.00003, 1.0);
+#endif
 #endif
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
 	drawn_half = true_half > 0.0 ? max(true_half, 0.5) + expand_pixels : 0.0;
 	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
+#ifndef HAIR_PORTRAIT
+	dropped = dropped || (shadow_only > 0.5 && !IN_SHADOW_PASS);
+#endif
 	// A dropped hair: all its vertices on one point, nothing drawn.
 	POSITION = dropped ? vec4(0.0, 0.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at, 1.0);
 }
@@ -522,10 +600,16 @@ void fragment() {
 	// The tip fades, and so does the end of a cut hair.
 	// A man's share of these hairs' length (male_kept): they end sooner along the strip, tapering there.
 	float strip_end = mix(1.0, male_kept, hair_look.w);
+#ifndef HAIR_PORTRAIT
 	if (strip_uv.y > strip_end) {
 		discard;
 	}
+#endif
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
+#ifdef HAIR_PORTRAIT
+	// (Read where the pixel's middle is, past the end of a hair as short as that.)
+	tip = mix(tip, 1.0, straight);
+#endif
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
 #ifndef HAIR_PORTRAIT
@@ -533,11 +617,13 @@ void fragment() {
 		// A dome across and along: no edge anywhere.
 		vec2 dome = 1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0);
 		ALPHA = skin_shade * dome.x * dome.x * dome.y;
+		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film.)
+		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a), LUMINANCE));
 	}
 #endif
 #ifdef HAIR_PORTRAIT
 	// No two come out of the skin in line: along a parting their ends made a comb.
-	ALPHA *= smoothstep(0.0, 0.0006, lock_look.w - ROOT_SPREAD * fract(ident * 41.3));
+	ALPHA *= mix(smoothstep(0.0, 0.0006, lock_look.w - ROOT_SPREAD * fract(ident * 41.3)), 1.0, straight);
 #endif
 	ALPHA *= sea_fog_near_eye(length(VERTEX));
 	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);

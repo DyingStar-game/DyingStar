@@ -63,6 +63,13 @@ class Baked:
 	## This head's own scalp (HairHead.scalp_vertex) in the hair mesh's frame, where its transform only comes close to it:
 	## what a HairPortrait's hairs are rooted on.
 	var hair_scalp := PackedVector3Array()
+	## This head's skin where a beard grows (HairHead.beard_vertex) at rest, in the body's frame (m); empty without a beard:
+	## what a beard's HairPortrait is rooted on.
+	var beard_skin := PackedVector3Array()
+	## A live bake's: per LIFE_SHAPES entry, how far that skin goes at its full weight (empty: it stays).
+	var beard_moves: Array = []
+	## What carries the body's frame at rest to the Head bone's.
+	var head_bind := Transform3D.IDENTITY
 	## The capsules the hair keeps out of (HairMotion): [bone name, a, b (bone space), radius (m)] per bone.
 	var hair_colliders: Array = []
 	## Global rest of each bank bone (HumanBank.bone_names order), skeleton space, soles at y = 0.
@@ -233,7 +240,7 @@ static func prepare() -> HumanMorph:
 static func _adopt_hair_twins() -> void:
 	HairGroom.adopt_native(HairGroom.native_instance())
 	HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
-	HairPortrait.adopt_native(HairPortrait.native_instance())
+	HairPortrait.adopt_native(HairPortrait.native_instance(), HairPortrait.native_instance(HairPortrait.BEARD_NATIVE_PATH))
 
 
 static func _prepare_now(native: Object) -> void:
@@ -541,6 +548,9 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 			moved_points.append(moved)
 			moved_head.append(_head_shape(morph, moved, body))
 
+	if order.beard_cut != null:
+		_place_beard(baked, points, moved_points)
+
 	var body_importer := ImporterMesh.new()
 	var head_importer := ImporterMesh.new()
 	# The far head: for every avatar in the world (those baked with levels of detail), not a creator preview.
@@ -665,12 +675,30 @@ static func _place_scalp(baked: Baked, morph: HumanMorph, points: PackedVector3A
 		baked.hair_scalp[i] = back * baked.hair_scalp[i]
 
 
+## The skin a beard grows on (Baked.beard_skin), and how each life shape's body ([param moved_points]) moves it.
+static func _place_beard(baked: Baked, points: PackedVector3Array, moved_points: Array[PackedVector3Array]) -> void:
+	var vertices: PackedInt32Array = HairHead.shared().beard_vertex
+	baked.head_bind = baked.skin.get_bind_pose(_head)
+	baked.beard_skin = _at_vertices(points, vertices)
+	for moved in moved_points:
+		var move := PackedVector3Array()
+		var most: float = 0.0
+		for v in vertices:
+			move.append(moved[v] - points[v])
+			most = maxf(most, move[-1].length_squared())
+		baked.beard_moves.append(move if most > 1e-9 else PackedVector3Array())
+
+
 ## The scalp (HairHead.scalp_vertex) of a morphed body.
 static func _scalp_of(points: PackedVector3Array) -> PackedVector3Array:
-	var scalp := PackedVector3Array()
-	for v in HairHead.shared().scalp_vertex:
-		scalp.append(points[v])
-	return scalp
+	return _at_vertices(points, HairHead.shared().scalp_vertex)
+
+
+static func _at_vertices(points: PackedVector3Array, vertices: PackedInt32Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for v in vertices:
+		out.append(points[v])
+	return out
 
 
 ## [positions, normals, tangents] of a worn asset fitted on a body. An asset that brings its normals (hair)

@@ -117,6 +117,9 @@ uniform float line_scatter : hint_range(0.0, 1.0) = 0.5;
 // 11..15). The characters own 8..10.
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
+// How much of the skin's shine a beard keeps off it where it is thickest, 0..1: lower = the skin shines through a moustache.
+uniform float beard_dullness : hint_range(0.0, 1.0) = 0.9;
+
 #include "human_skin_detail.gdshaderinc"
 #include "human_lamp.gdshaderinc"
 
@@ -147,7 +150,8 @@ void fragment() {
 	float warmth = skin_look.y - 0.5;
 	albedo *= vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
 	float lips;
-	albedo = skin_details_colour(albedo, UV, melanin, true, lips);
+	float bearded;
+	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded);
 	lip_here = lips;
 	// The grain, read twice: as it is, and wider (turned, so the two never line up) for the blotches of a few
 	// centimetres a face has. More of it with age and with an uneven tone; a dark skin shows its blood less.
@@ -172,7 +176,7 @@ void fragment() {
 	lit_albedo = albedo;
 	AO = open_sky;
 	AO_LIGHT_AFFECT = occlusion_on_lights;
-	spec_occlusion = open_sky * (1.0 - line_dullness * skin_details_crease(UV));
+	spec_occlusion = open_sky * (1.0 - line_dullness * skin_details_crease(UV)) * (1.0 - beard_dullness * bearded);
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;

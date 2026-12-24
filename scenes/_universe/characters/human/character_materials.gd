@@ -50,10 +50,9 @@ const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.65}
 ## covers its share of it, at any distance (human_hair_strands.gdshader lod_by_point): with a least opacity, a brow
 ## was a stamp from a metre on. An eyelash is ~0.1 mm thick at its root too: at 0.18 mm and three times over, everyone wore
 ## false lashes, and from 3 m on the eye was a black hole (the dark line along the lid is a shade, groom.py's LID_*).
-## A beard's hair is the thickest of the body, ~0.15
-## mm, and a beard has far more of them than BeardGroom grows: at 0.4 mm they still fill it (the skin's shade under
-## them carries its darkness: PhotoBeard's measures do not move from 0.6 mm), where at 0.6 mm they read as the
-## bristles of a brush up close.
+## A beard's hair is the thickest of the body, ~0.13 mm (HairPortrait.BEARD_WIDTH), and a beard has several times more of
+## them than BeardGroom gives the head's mesh, which is seen from past arm's length: at 0.4 mm they still fill it, over the
+## skin's shade.
 const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0004, "eyebrows": 0.000125, "eyelashes": 0.00011}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
@@ -86,19 +85,8 @@ const SHADE_DARKEN_BY_KIND: Dictionary = {"eyelashes": 0.9}
 ## the hairs of a face end in a point.
 const TIP_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.2}
 ## Tiles of the shell's dot texture across the skin's UV for each kind (human_hair_shell.gdshader tiling, default
-## 4): a beard's stubble and a scalp's are finer than 1.5 mm dots, read as a shadow, not as spots (at a hairline, a
-## dark ragged rim).
-const SHELL_TILING_BY_KIND: Dictionary = {"beard": 12.0, "hair": 12.0}
-## How much of the skin under its hairs each kind hides where it is dense (human_hair_scalp.gdshader
-## scalp_cover), when not the shader's: FFHQ's bearded men show skin between their hairs (a beard's mean light
-## 0.55 of the way from the cheek's to the hair's), where a whole cap measured 0.82-0.89.
-const SCALP_COVER_BY_KIND: Dictionary = {"beard": 0.75}
-## How that cover follows the density (human_hair_scalp.gdshader cover_curve), when not the shader's: a beard's
-## comes in sooner, its cheeks are shaded as well as its moustache.
-const SCALP_CURVE_BY_KIND: Dictionary = {"beard": 0.7}
-## Share of the dots a shell's cap keeps where the hair is dense (human_hair_shell.gdshader cap_share), when not
-## the shader's: a stubble shows skin between its dots, over the shade under them.
-const CAP_SHARE_BY_KIND: Dictionary = {"beard": 0.4}
+## 4): a scalp's stubble is finer than 1.5 mm dots, read as a shadow, not as spots (at a hairline, a dark ragged rim).
+const SHELL_TILING_BY_KIND: Dictionary = {"hair": 12.0}
 ## A shell that says its own share (HumanAssetData.shell_cover: a buzz cut's, by its length) has it rounded to this:
 ## the shells of a crowd share a handful of materials.
 const SHELL_COVER_STEP: float = 0.05
@@ -113,6 +101,7 @@ static var _cache: Dictionary = {}  # [role, texture id] -> Material
 static var _styles: Dictionary = {}  # a head of hair's asset instance id -> its style's strands Material
 static var _styles_lock := Mutex.new()
 static var _bare: HumanAssetData  # _bare_strands
+static var _beard: HumanAssetData  # beard_portrait_material's
 static var _pores: NoiseTexture2D
 
 
@@ -225,6 +214,33 @@ static func portrait_material(asset: HumanAssetData, portrait: HairPortrait) -> 
 	return mat
 
 
+## The same for the hairs of a beard ([param portrait]: HairPortrait.of_beard).
+static func beard_portrait_material(portrait: HairPortrait) -> ShaderMaterial:
+	if _beard == null:
+		_beard = HumanAssetData.new()
+		_beard.kind = &"beard"
+		_beard.style = &"hairs"
+	var mat: ShaderMaterial = portrait.material(_hair_material_made(_beard, true) as ShaderMaterial)
+	mat.set_shader_parameter(&"lod_by_point", 0.0)
+	# A stubble's hairs are cut short, not grown to a point.
+	var grown: float = smoothstep(0.002, 0.012, portrait.longest)
+	mat.set_shader_parameter(&"tip_width", lerpf(0.85, 0.4, grown))
+	mat.set_shader_parameter(&"tip_fade", lerpf(0.04, 0.15, grown))
+	AtmosphereRenderer.share_air(mat)
+	return mat
+
+
+## What a beard of the head's mesh ([param asset]) is drawn with while its hairs are a HairPortrait's: its shadow alone.
+static func beard_shadow(asset: HumanAssetData) -> Material:
+	var shown := _hair_material_made(asset, true) as ShaderMaterial
+	var key: Array = ["beard_shadow", shown.get_instance_id()]
+	if not _cache.has(key):
+		var mat := shown.duplicate() as ShaderMaterial
+		mat.set_shader_parameter(&"shadow_only", 1.0)
+		_cache[key] = mat
+	return _cache[key]
+
+
 ## What stands for the scalp's shell or shade ([param asset]) under a head of hair drawn hair by hair: the roots' shade
 ## alone.
 static func portrait_scalp(asset: HumanAssetData) -> Material:
@@ -264,7 +280,7 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 	var shader: Shader = _hair_shader(asset)
 	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
 			snappedf(asset.shell_cover, SHELL_COVER_STEP) if shell else 0.0,
-			asset.vertex.size() if SHADE_STRIPS_BY_KIND.has(String(asset.kind)) else 0]
+			asset.vertex.size() if _lod_by_point(asset) else 0]
 	if volume != null:
 		var shared: Material = _hair_material_of(asset, key, shell)
 		var mat := shared.duplicate() as ShaderMaterial
@@ -303,7 +319,12 @@ static func _set_lod(mat: ShaderMaterial, lod: Dictionary) -> void:
 	mat.set_shader_parameter(&"style_length", float(lod.get("longest", 0.0)))
 
 
-## The same for the hairs of a face ([param asset]'s: eyebrows, eyelashes), a surface of the head's mesh drawn with the asset's own
+## Whether [param asset] is hairs of a face, whose shader works out each one's level of detail (_set_face_lod).
+static func _lod_by_point(asset: HumanAssetData) -> bool:
+	return asset.style == &"hairs" and (asset.kind == &"beard" or SHADE_STRIPS_BY_KIND.has(String(asset.kind)))
+
+
+## The same for the hairs of a face ([param asset]'s: eyebrows, eyelashes, a beard), a surface of the head's mesh drawn with the asset's own
 ## levels of detail: its hairs are laid out one after the other, any first share of them a fair sample.
 static func _set_face_lod(mat: ShaderMaterial, asset: HumanAssetData) -> void:
 	var errors := Vector4.ONE * LOD_NEVER
@@ -363,14 +384,8 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"dot_texture", asset.albedo)
 		if SHELL_TILING_BY_KIND.has(String(asset.kind)):
 			mat.set_shader_parameter(&"tiling", SHELL_TILING_BY_KIND[String(asset.kind)])
-		var kind := String(asset.kind)
-		if asset.style == &"scalp" and SCALP_COVER_BY_KIND.has(kind):
-			mat.set_shader_parameter(&"scalp_cover", SCALP_COVER_BY_KIND[kind])
-			mat.set_shader_parameter(&"cover_curve", SCALP_CURVE_BY_KIND[kind])
 		if asset.style == &"shell" and asset.shell_cover > 0.0:
 			mat.set_shader_parameter(&"cap_share", snappedf(asset.shell_cover, SHELL_COVER_STEP))
-		elif asset.style == &"shell" and CAP_SHARE_BY_KIND.has(kind):
-			mat.set_shader_parameter(&"cap_share", CAP_SHARE_BY_KIND[kind])
 	else:
 		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH))
 	mat.set_shader_parameter(&"darken", DARKEN_BY_KIND.get(String(asset.kind), 0.0))
@@ -386,6 +401,7 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"shade_strips", SHADE_STRIPS_BY_KIND[String(asset.kind)])
 		if SHADE_DARKEN_BY_KIND.has(String(asset.kind)):
 			mat.set_shader_parameter(&"shade_darken", SHADE_DARKEN_BY_KIND[String(asset.kind)])
+	if _lod_by_point(asset):
 		_set_face_lod(mat, asset)
 	if not shell:
 		mat.set_shader_parameter(&"grey_share", GREY_SHARE_BY_KIND.get(String(asset.kind), 1.0))
@@ -440,7 +456,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			if zone == "Face":
 				mat.set_shader_parameter(&"wrinkle_texture", load(SKIN_DIR + "skin_detail_face_wrinkles.webp"))
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
-				mat.set_shader_parameter(&"stubble_texture", load(SKIN_DIR + "skin_detail_face_stubble.webp"))
+				mat.set_shader_parameter(&"beard_texture", load(SKIN_DIR + "skin_detail_face_beard.webp"))
 				mat.set_shader_parameter(&"smile_map", 1.0)
 				mat.set_shader_parameter(&"lip_box", LIP_BOX)
 				if near:

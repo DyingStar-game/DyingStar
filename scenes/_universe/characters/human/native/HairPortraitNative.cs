@@ -283,17 +283,17 @@ public partial class HairPortraitNative : RefCounted
 
     /// <summary>How far in its lock a hair is, 0 (between two) .. 63 (in its middle), from how far the lock's middle and
     /// the next one's are.</summary>
-    private static int Middle(double nearest, double next, bool another) =>
+    internal static int Middle(double nearest, double next, bool another) =>
         another ? (int)(Math.Clamp((next - nearest) / Math.Max(next, 1e-6), 0.0, 1.0) * 63.0) : 63;
 
-    private static int Pack(double v) => (int)Math.Round((Math.Clamp(v / WispReach, -1.0, 1.0) * 0.5 + 0.5) * 255.0);
+    internal static int Pack(double v) => (int)Math.Round((Math.Clamp(v / WispReach, -1.0, 1.0) * 0.5 + 0.5) * 255.0);
 
     /// <summary>
     /// Hair lies on the skin, not in it: a guide's points are grown centimetres apart, and what is drawn between two of
     /// them cut through the round of the skull -- hair parted flat came out of the skin half a centimetre from its root,
     /// and left the parting as wide.
     /// </summary>
-    private static void KeepOff(Vector3[] root, Vector3[] shape, int samples, double[] length, Vector3[] scalp, Vector3[] normal,
+    internal static void KeepOff(Vector3[] root, Vector3[] shape, int samples, double[] length, Vector3[] scalp, Vector3[] normal,
         Around skull)
     {
         for (int g = 0; g < root.Length; g++)
@@ -323,7 +323,7 @@ public partial class HairPortraitNative : RefCounted
         }
     }
 
-    private static double Smoothstep(double from, double to, double x)
+    internal static double Smoothstep(double from, double to, double x)
     {
         double t = Math.Clamp((x - from) / (to - from), 0.0, 1.0);
         return t * t * (3.0 - 2.0 * t);
@@ -475,7 +475,7 @@ public partial class HairPortraitNative : RefCounted
     /// less and less farther off. [landed]: where the guides are rooted then. The one transform a style's shared mesh is
     /// carried by leaves up to 3 mm between the two: hair lying flat by a parting ran under the skin for a centimetre.
     /// </summary>
-    private static void FollowScalp(Vector3[] root, Vector3[] shape, int samples, Vector3[] scalp, Vector3[] own, Vector3[] landed,
+    internal static void FollowScalp(Vector3[] root, Vector3[] shape, int samples, Vector3[] scalp, Vector3[] own, Vector3[] landed,
         Around skull)
     {
         int step = Math.Max((samples - 1) / FollowPoints, 1);
@@ -507,7 +507,7 @@ public partial class HairPortraitNative : RefCounted
     }
 
     /// <summary>A guide at [t] (0..1), on the smooth curve through its points (Catmull-Rom).</summary>
-    private static Vector3 Smooth(Vector3[] points, int first, int size, double t)
+    internal static Vector3 Smooth(Vector3[] points, int first, int size, double t)
     {
         double at = t * (size - 1);
         int i = Math.Min((int)at, size - 2);
@@ -597,7 +597,7 @@ public partial class HairPortraitNative : RefCounted
     /// lock, more towards the tip, as strongly as its lock holds. Guides that go another way (across a parting) or are
     /// of another length are not drawn. Returns the locks' middles.
     /// </summary>
-    private static Grid GatherLocks(Vector3[] root, Vector3[] shape, int samples, double[] length, List<int> kept, double[] knobs,
+    internal static Grid GatherLocks(Vector3[] root, Vector3[] shape, int samples, double[] length, List<int> kept, double[] knobs,
         Random random)
     {
         double radius = knobs[LockRadius];
@@ -645,7 +645,7 @@ public partial class HairPortraitNative : RefCounted
 
     /// <summary>The weights of a hair's three guides: the nearer the more, none for one that falls another way than the
     /// nearest (two sides of a parting, two curls out of step: their mean is neither).</summary>
-    private static void Between(Vector3[] shape, int samples, double[] length, int[] found, double[] apart, double[] share, Random random)
+    internal static void Between(Vector3[] shape, int samples, double[] length, int[] found, double[] apart, double[] share, Random random)
     {
         double sum = 0.0;
         for (int j = 0; j < 3; j++)
@@ -664,7 +664,7 @@ public partial class HairPortraitNative : RefCounted
     }
 
     /// <summary>The place of each hair in the table: any first share of them covers the whole head (levels of detail).</summary>
-    private static int[] Order(int count)
+    internal static int[] Order(int count)
     {
         var key = new double[count];
         var at = new int[count];
@@ -681,7 +681,7 @@ public partial class HairPortraitNative : RefCounted
     }
 
     /// <summary>0..1, the same for the same number.</summary>
-    private static double Hash(int n)
+    internal static double Hash(int n)
     {
         uint x = (uint)n * 2654435761u;
         x ^= x >> 15;
@@ -690,7 +690,7 @@ public partial class HairPortraitNative : RefCounted
         return (x & 0xFFFFFF) / 16777216.0;
     }
 
-    private static int Below(double[] a, double value)
+    internal static int Below(double[] a, double value)
     {
         int lo = 0, hi = a.Length;
         while (lo < hi)
@@ -706,7 +706,7 @@ public partial class HairPortraitNative : RefCounted
 
     /// <summary>The scalp's points around each direction from the skull's centre: near the skin, those nearest a point are
     /// those its direction comes out between. Worked out once: the neutral head's never change.</summary>
-    private sealed class Around
+    internal sealed class Around
     {
         /// <summary>Points kept per direction, and directions along a cube's side.</summary>
         public const int Kept = 4;
@@ -789,7 +789,7 @@ public partial class HairPortraitNative : RefCounted
     }
 
     /// <summary>Points by the cell they are in, to find the nearest ones.</summary>
-    private sealed class Grid
+    internal sealed class Grid
     {
         private readonly double _cell;
         private readonly Vector3 _from;

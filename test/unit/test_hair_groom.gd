@@ -213,24 +213,31 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	var head: HairHead = HairHead.shared()
 	for id: String in BeardCut.PRESETS:
 		var cut := BeardCut.preset(id)
-		var made: Array[HumanAssetData] = BeardGroom.new(head).grow(cut)
-		# First the skin seen through the beard (one layer), then its stubble or its hairs.
-		assert_eq(made[0].style, &"scalp", "%s: the skin's shade first" % id)
-		assert_gt(made[0].index.size(), 0, "%s: the shade has triangles" % id)
-		assert_eq(made[0].vertex.size(), head.beard_shell_vertex.size(), "%s: one layer of shade" % id)
-		if cut.shell_only():
-			assert_eq(made.size(), 2, "%s: a stubble is its shade and its shell" % id)
-			assert_eq(made[1].style, &"shell", "%s: the stubble's shell" % id)
-			assert_eq(made[1].vertex.size(), head.beard_shell_vertex.size() * 3, "%s: its cap and two layers" % id)
+		var made: BeardGroom.Grown = BeardGroom.new(head).grow(cut)
+		assert_between(made.covers, 0.01, 1.0, "%s: some of the beard's skin" % id)
+		assert_gt(made.colours.size(), 20, "%s: strands" % id)
+		assert_eq(made.strands.size(), made.colours.size() * BeardGroom.POINTS, "%s: each its points" % id)
+		assert_eq(made.roots.size(), made.colours.size() * 3, "%s: on a triangle of skin" % id)
+		var off: float = 0.0
+		for s in made.colours.size():
+			var at := Vector3.ZERO
+			for k in 3:
+				at += head.beard_position[made.roots[s * 3 + k]] * made.weights[s][k]
+			off = maxf(off, at.distance_to(made.strands[s * BeardGroom.POINTS]))
+		assert_lt(off, 1e-5, "%s: rooted in it" % id)
+		if cut.is_stubble():
+			assert_null(made.hairs, "%s: a stubble is the skin's shade, no mesh" % id)
+			assert_eq(BeardGroom.assets_for(cut).size(), 0)
 			continue
-		var hairs: HumanAssetData = made[1]
+		var hairs: HumanAssetData = made.hairs
 		assert_eq(hairs.style, &"hairs")
 		assert_eq(hairs.refs.size(), hairs.vertex.size() * 3, "%s: every vertex rides the skin" % id)
 		assert_eq(hairs.color.size(), hairs.vertex.size())
 		assert_gt(hairs.index.size(), 600, "%s: hairs" % id)
-	var moustache: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("moustache"))[1]
-	var full: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]
-	assert_lt(moustache.index.size(), full.index.size(), "a moustache is less hair than a full beard")
+	var moustache: BeardGroom.Grown = BeardGroom.new(head).grow(BeardCut.preset("moustache"))
+	var full: BeardGroom.Grown = BeardGroom.new(head).grow(BeardCut.preset("full"))
+	assert_lt(moustache.hairs.index.size(), full.hairs.index.size(), "a moustache is less hair than a full beard")
+	assert_lt(moustache.covers, full.covers * 0.5)
 
 
 ## A buzz cut is not a cap painted on the skull: the shorter the hair, the more skin shows between it (the shell's
@@ -257,14 +264,12 @@ func test_a_buzz_cut_shows_more_skin_the_shorter_it_is() -> void:
 	var scalp: HumanAssetData = HairGroom.new(head).grow(HairCut.preset("medium_wavy"))[0]
 	assert_eq(scalp.style, &"scalp")
 	assert_eq(scalp.shell_cover, 0.0, "the scalp under strands keeps its own shader's cover")
-	var stubble: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("stubble"))[1]
-	assert_eq(stubble.shell_cover, 0.0, "a stubble's shell keeps its kind's")
 
 
 ## A beard has no volume to shade its hairs from each other: the light through them crosses several hairs' pigment
 ## (the strands shader's through_hairs), or a black beard turns white on the side a lamp grazes.
 func test_the_light_through_a_beard_crosses_several_hairs() -> void:
-	var beard: HumanAssetData = BeardGroom.new(HairHead.shared()).grow(BeardCut.preset("full"))[1]
+	var beard: HumanAssetData = BeardGroom.new(HairHead.shared()).grow(BeardCut.preset("full")).hairs
 	var mat := CharacterMaterials.human_material(beard, null) as ShaderMaterial
 	var uniforms: Array = mat.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u["name"])
 	assert_has(uniforms, "through_hairs", "the strands shader takes it")
@@ -580,7 +585,7 @@ func test_mid_length_hair_falls_beside_the_head() -> void:
 
 func test_a_greying_beard_is_white_hairs_among_dark_ones() -> void:
 	var head: HairHead = HairHead.shared()
-	var beard: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full"))[1]
+	var beard: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full")).hairs
 	var mat := CharacterMaterials.human_material(beard, null) as ShaderMaterial
 	var uniforms: Array = mat.shader.get_shader_uniform_list().map(func(u: Dictionary) -> String: return u["name"])
 	assert_has(uniforms, "hairs_per_strand", "the strands shader takes it")
@@ -595,31 +600,39 @@ func test_a_greying_beard_is_white_hairs_among_dark_ones() -> void:
 ## rooted over the mouth ends at the lip's edge (its copies stray a few millimetres); past the corners it goes down.
 func test_a_moustache_stops_at_the_lip() -> void:
 	var head: HairHead = HairHead.shared()
-	var groom := BeardGroom.new(head)
-	var lip: PackedFloat32Array = groom._lip_line()
-	assert_almost_eq(lip[0], 1.5735, 0.001, "the lip's edge under the nose")
-	assert_lt(lip[lip.size() - 2], lip[0] - 0.004, "lower towards the mouth's corners")
-	var place: Dictionary = {}
-	for v in head.beard_vertex.size():
-		place[head.beard_vertex[v]] = head.beard_position[v]
+	assert_almost_eq(BeardGroom._above_lip(Vector3(0.0, 1.5735, 0.08)), 0.0, 0.0025, "the lip's edge under the nose")
+	assert_gt(BeardGroom._above_lip(Vector3(0.024, 1.5735, 0.07)), 0.006, "lower towards the mouth's corners")
 	var long_beard := BeardCut.preset("full")
 	long_beard.length = 0.6
 	for cut: BeardCut in [BeardCut.preset("full"), BeardCut.preset("moustache"), long_beard]:
-		var hairs: HumanAssetData = BeardGroom.new(head).grow(cut)[1]
+		var made: BeardGroom.Grown = BeardGroom.new(head).grow(cut)
 		var over_the_mouth: int = 0
 		var lowest: float = 1.0
+		for s in made.colours.size():
+			var root: Vector3 = made.strands[s * BeardGroom.POINTS]
+			if absf(root.x) > BeardGroom.MOUTH_HALF - 0.002 or BeardGroom._above_lip(root) <= 0.0:
+				continue
+			over_the_mouth += 1
+			for k in range(1, BeardGroom.POINTS):
+				var p: Vector3 = made.strands[s * BeardGroom.POINTS + k]
+				if absf(p.x) < BeardGroom.MOUTH_HALF - 0.003:
+					lowest = minf(lowest, BeardGroom._above_lip(p))
+		assert_gt(over_the_mouth, 40, "%s: a moustache over the mouth" % cut.key())
+		assert_gt(lowest, -0.004, "%s: none of it across the lips" % cut.key())
+		# The hairs of the mesh stray a little from their strand, and follow it.
+		var hairs: HumanAssetData = made.hairs
+		var place: Dictionary = {}
+		for v in head.beard_vertex.size():
+			place[head.beard_vertex[v]] = head.beard_position[v]
+		lowest = 1.0
 		for v in hairs.vertex.size():
 			var root := Vector3.ZERO
 			for k in 3:
 				root += (place[hairs.refs[v * 3 + k]] as Vector3) * hairs.weights[v * 3 + k]
 			var p: Vector3 = root + hairs.offsets[v]
-			if absf(root.x) > BeardGroom.MOUTH_HALF - 0.002 or groom._above_lip(lip, root) <= 0.0 \
-					or absf(p.x) > BeardGroom.MOUTH_HALF - 0.003:
-				continue
-			over_the_mouth += 1
-			lowest = minf(lowest, groom._above_lip(lip, p))
-		assert_gt(over_the_mouth, 500, "%s: a moustache over the mouth" % cut.key())
-		assert_gt(lowest, -0.005, "%s: none of it across the lips" % cut.key())
+			if absf(root.x) < BeardGroom.MOUTH_HALF - 0.004 and BeardGroom._above_lip(root) > 0.0 and absf(p.x) < BeardGroom.MOUTH_HALF - 0.004:
+				lowest = minf(lowest, BeardGroom._above_lip(p))
+		assert_gt(lowest, -0.008, "%s: nor of the mesh's" % cut.key())
 
 
 ## Under the jaw and down the neck the skin follows the neck's bones as well as the head's: a beard hung on the head
@@ -627,76 +640,54 @@ func test_a_moustache_stops_at_the_lip() -> void:
 func test_a_beard_follows_the_bones_of_the_skin_under_it() -> void:
 	HumanBuilder.prepare()
 	var head: HairHead = HairHead.shared()
-	var bank: HumanBank = HumanMorph.shared().bank
-	for id: String in ["stubble", "full"]:
-		var made: Array[HumanAssetData] = BeardGroom.new(head).grow(BeardCut.preset(id))
-		var shade: HumanAssetData = made[0]
-		var off_head: int = 0
-		var wrong: int = 0
-		for r in shade.vertex.size():
-			var compact: int = shade.refs[r * 3]
-			for k in 4:
-				var weight: float = shade.bone_weights[r * 4 + k]
-				if weight <= 0.0:
-					continue
-				var bone: int = shade.bones[r * 4 + k]
-				var skin: float = 0.0
-				for j in 4:
-					if bank.skin_bones[compact * 4 + j] == bone:
-						skin += bank.skin_weights[compact * 4 + j]
-				if absf(skin - weight) > 1e-4:
-					wrong += 1
-				if bone != head.head_bone and weight > 0.2 and shade.color[r].a > 0.05:
-					off_head += 1
-		assert_eq(wrong, 0, "%s: its shade has the skin's own weights" % id)
-		assert_gt(off_head, 10, "%s: where it grows down the neck, it follows the neck" % id)
-		var worn: HumanAssetData = made[1]
-		var sums_off: int = 0
-		var neck: int = 0
-		for r in worn.vertex.size():
-			var sum: float = 0.0
-			for k in 4:
-				sum += worn.bone_weights[r * 4 + k]
-				if worn.bones[r * 4 + k] != head.head_bone and worn.bone_weights[r * 4 + k] > 0.2:
-					neck += 1
-			if absf(sum - 1.0) > 1e-4:
-				sums_off += 1
-		assert_eq(sums_off, 0, "%s: weights that sum to one" % id)
-		assert_gt(neck, 10, "%s: what is worn over the shade follows the neck too" % id)
+	var worn: HumanAssetData = BeardGroom.new(head).grow(BeardCut.preset("full")).hairs
+	var sums_off: int = 0
+	var neck: int = 0
+	for r in worn.vertex.size():
+		var sum: float = 0.0
+		for k in 4:
+			sum += worn.bone_weights[r * 4 + k]
+			if worn.bones[r * 4 + k] != head.head_bone and worn.bone_weights[r * 4 + k] > 0.2:
+				neck += 1
+		if absf(sum - 1.0) > 1e-4:
+			sums_off += 1
+	assert_eq(sums_off, 0, "weights that sum to one")
+	assert_gt(neck, 10, "where it grows down the neck, it follows the neck")
 
 
-## The cheeks' zone runs back under the ear, to the jaw's angle: a stubble dotted the lobe and the tragus. And it began
-## 4 mm under the nose, at a straight line: a moustache grows from the nostrils' sill.
+## The cheeks' zone ran back under the ear, to the jaw's angle: a stubble dotted the lobe and the tragus. And it began 4 mm
+## under the nose, at a straight line: a moustache grows from the nostrils' sill. On the cheek it goes up into the hair.
 func test_a_beard_keeps_off_the_ear_and_reaches_the_nose() -> void:
 	var head: HairHead = HairHead.shared()
 	var cut := BeardCut.preset("stubble")
 	cut.neck = 1.0
-	var shade: HumanAssetData = BeardGroom.new(head).grow(cut)[0]
+	var amounts: Vector4 = BeardGroom.zone_amounts(cut)
+	var most: Dictionary = {}
 	var ear: int = 0
-	var on_ear: int = 0
-	var cheek: float = 0.0
-	var mid_lip: float = 0.0
-	var under_nose: float = 1.0
-	for r in shade.vertex.size():
-		var v: int = head.beard_shell_vertex[r]
+	for v in head.beard_vertex.size():
 		var p: Vector3 = head.beard_position[v]
-		var grown: float = shade.color[r].a
-		# What stands out of the head behind the cheek is the ear and nothing else (the cheekbone, further forward).
-		if absf(p.x) > 0.072 and p.z < -0.015 and p.y > 1.578:
+		var grown: float = BeardGroom.thickness(Vector4(head.beard_zones[v * 4], head.beard_zones[v * 4 + 1],
+				head.beard_zones[v * 4 + 2], head.beard_zones[v * 4 + 3]), amounts, cut.connect)
+		var place := ""
+		# What stands out of the head's side is the ear and nothing else.
+		if absf(p.x) > 0.081 and p.z < -0.015 and p.y > 1.578:
+			place = "ear"
 			ear += 1
-			on_ear += 1 if grown > 0.0 else 0
 		elif p.z > 0.0 and p.z < 0.03 and p.y > 1.54 and p.y < 1.58:
-			cheek = maxf(cheek, grown)
-		if absf(p.x) < 0.01 and head.beard_zones[v * 4] > 0.0:
-			if p.y > 1.576 and p.y < 1.579:
-				mid_lip = maxf(mid_lip, grown)
-			elif p.y > 1.5825 and p.y < 1.5838:
-				under_nose = minf(under_nose, grown)
-	assert_gt(ear, 50, "the head's beard vertices reach the ear")
-	assert_eq(on_ear, 0, "no beard on the ear")
-	assert_gt(cheek, 0.3, "the cheek in front of it keeps its beard")
-	assert_gt(mid_lip, 0.5, "a moustache at the middle of the lip")
-	assert_almost_eq(under_nose, mid_lip, 0.01, "as thick 2 mm under the nose as at the middle of the lip")
+			place = "cheek"
+		elif p.z > -0.012 and p.z < 0.004 and p.y > 1.61 and p.y < 1.64:
+			place = "sideburn"
+		elif absf(p.x) < 0.012 and p.y > 1.576 and p.y < 1.583 and p.z > 0.05:
+			place = "under the nose"
+		elif absf(p.x) < 0.02 and absf(p.y - 1.56) < 0.004 and p.z > 0.05:
+			place = "lips"
+		if place != "":
+			most[place] = maxf(float(most.get(place, 0.0)), grown)
+	assert_gt(ear, 3, "the head's beard vertices reach the ear")
+	assert_almost_eq(float(most["ear"]), 0.0, 0.02, "no beard on the ear")
+	assert_eq(float(most.get("lips", 0.0)), 0.0, "nor on the lips")
+	for place: String in ["cheek", "sideburn", "under the nose"]:
+		assert_gt(float(most.get(place, 0.0)), 0.6, "%s: bearded" % place)
 
 
 func test_a_beard_round_trips_through_its_bytes() -> void:

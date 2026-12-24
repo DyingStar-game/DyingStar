@@ -41,6 +41,7 @@ from scipy.spatial import cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "human_bank"))
 from build_human_bank import tangents, vertex_normals  # noqa: E402
+from beard_zones import zones_at  # noqa: E402
 from catalogue_guard import guard  # noqa: E402
 
 TEX_REL = "assets/_universe/characters/human/hair"
@@ -123,16 +124,6 @@ CARD_LODS = ((0.004, 0.5), (0.010, 0.25), (0.025, 0.125))
 BROW_LODS = ((0.003, 0.4), (0.008, 0.15), (0.020, 0.05))
 LASH_LODS = ((0.003, 0.5), (0.008, 0.25), (0.020, 0.10))
 # --- beards ----------------------------------------------------------------------------------------------
-# Where a beard grows, on the neutral face (m, the game's frame: +Y up, the face looks along +Z).
-MOUTH_Y = 1.560  # the line between the lips
-# The upper lip's red edge (the skin texture's, measured): MOUTH_Y + its height at the middle, less this x2 towards
-# the corners. A moustache grows from it, right down to the lip.
-UPPER_LIP_EDGE = (0.0125, 16.0)
-LOWER_LIP_EDGE = (0.007, 12.5)  # the lower lip's: MOUTH_Y less the first, plus the second x2 towards the corners
-LIPS = (0.031, 0.0135)  # half width and half height of the lips, kept bare
-NOSE_BASE_Y = 1.584
-CHIN_Y = (1.503, 1.553)  # under the chin .. under the lower lip
-EAR_FRONT_Z = -0.035  # a beard stops in front of the ear
 # id, the zones it covers, shell layers, height (m) at full length, density
 BEARDS = [
 # cards, hair: strands of beard hair grown (each then gets BEARD_CHILDREN hairs) and their length (m); 0 cards = the shell alone
@@ -646,35 +637,15 @@ def skinned_strands(head, strands, colour, normal, lods, rng=None):
 
 def beard_zones(head):
     """Per compact vertex, how much each zone of a beard grows there, 0..1: jaw (cheeks, jaw line and under
-    it), moustache, chin."""
-    ids = head.face_ids
-    p = head.verts[ids]
-    x, y, z = np.abs(p[:, 0]), p[:, 1], p[:, 2]
-    front = smoothstep(0.035, 0.055, z)
-    lip_edge = MOUTH_Y + np.maximum(UPPER_LIP_EDGE[0] - UPPER_LIP_EDGE[1] * x ** 2, 0.004)
-    lower_edge = MOUTH_Y - LOWER_LIP_EDGE[0] + LOWER_LIP_EDGE[1] * x ** 2
-    lips = ((x / LIPS[0]) ** 2 + ((y - MOUTH_Y) / LIPS[1]) ** 2 < 1.0) & (y < lip_edge + 0.0005) & (y > lower_edge - 0.0005) \
-        & (z > 0.05)
-    moustache = smoothstep(0.036, 0.026, x) * smoothstep(lip_edge - 0.0005, lip_edge + 0.0025, y) \
-        * smoothstep(NOSE_BASE_Y + 0.002, NOSE_BASE_Y - 0.004, y) * front
-    chin = smoothstep(0.030, 0.020, x) * smoothstep(CHIN_Y[0], CHIN_Y[0] + 0.008, y) \
-        * smoothstep(lower_edge + 0.0005, lower_edge - 0.0025, y) * smoothstep(0.02, 0.04, z)
-    # The cheek line runs from in front of the ear down to the moustache's ends, beside the corners of the mouth
-    # (lower, it left the cheeks beside the mouth bare: a short beard showed it); the neck line under the jaw.
-    along = np.clip((z - EAR_FRONT_Z) / (0.065 - EAR_FRONT_Z), 0.0, 1.0)
-    cheek_line = 1.612 + (MOUTH_Y + 0.010 - 1.612) * along ** 0.8
-    neck_line = 1.538 + (1.497 - 1.538) * along
-    jaw = smoothstep(cheek_line + 0.004, cheek_line - 0.006, y) * smoothstep(neck_line - 0.004, neck_line + 0.006, y) \
-        * smoothstep(EAR_FRONT_Z - 0.006, EAR_FRONT_Z + 0.006, z)
-    # Beside the mouth, what joins a moustache to the chin.
-    sides = smoothstep(0.020, 0.027, x) * smoothstep(0.046, 0.036, x) * smoothstep(CHIN_Y[1] - 0.012, CHIN_Y[1], y) \
-        * smoothstep(MOUTH_Y + 0.016, MOUTH_Y + 0.008, y) * front
-    chin = np.maximum(chin, sides)
-    zones = {}
-    for name, value in (("jaw", jaw), ("moustache", moustache), ("chin", chin)):
-        full = np.zeros(len(head.verts))
-        full[ids] = np.where(lips, 0.0, value)
-        zones[name] = full
+    it), moustache, chin (beard_zones.py)."""
+    moustache, chin, cheeks, neck = zones_of(head).T
+    return {"jaw": np.maximum(cheeks, neck), "moustache": moustache, "chin": chin}
+
+
+def zones_of(head):
+    """Per compact vertex, how much of each of BeardCut.ZONES (moustache, chin, cheeks, neck) grows there: (n, 4)."""
+    zones = np.zeros((len(head.verts), 4))
+    zones[head.face_ids] = zones_at(head.verts[head.face_ids], head.normals[head.face_ids])
     return zones
 
 

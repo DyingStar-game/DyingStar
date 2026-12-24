@@ -69,8 +69,18 @@ uniform float lip_old : hint_range(0.0, 1.0) = 0.6;
 // The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
 uniform float lip_crease_scale = 380.0;
 uniform float lip_crease_relief : hint_range(0.0, 1.0) = 0.45;
-// Where a man's beard grows (skin_detail_face_stubble: 1 = where it is thickest, 0 = none). The face's only.
-uniform sampler2D stubble_texture : hint_default_black, filter_linear_mipmap, repeat_disable;
+// Where a man's beard grows (skin_detail_face_beard: how much of each zone, moustache, chin, cheeks, neck). The face's
+// only.
+uniform sampler2D beard_texture : hint_default_black, filter_linear_mipmap, repeat_disable;
+// How thick a clean-shaven man's beard is in each of them, 0..1.
+const vec4 SHAVEN_ZONES = vec4(1.0, 1.0, 0.8, 0.55);
+// How much of the light a beard keeps off the skin under it where it is thickest, 0..1, under black hair and under
+// white (which passes it on).
+uniform float beard_shadow : hint_range(0.0, 1.0) = 0.75;
+uniform float beard_shadow_fair : hint_range(0.0, 1.0) = 0.3;
+// How light the hairs that stand for a long beard's are, over their own colour, black ones and white ones: black hairs
+// shade each other, white ones light each other.
+const vec2 BEARD_DEPTH = vec2(0.35, 1.1);
 // What a shaven beard multiplies the skin's colour by where it is thickest, on the man who shows it most (dark
 // hair under a light skin, face_motion.y = 1): the cut hairs seen through the skin, darker and bluer.
 uniform vec3 stubble_tint = vec3(0.62, 0.67, 0.73);
@@ -91,6 +101,14 @@ instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0)
 // x = how much the face smiles now, 0..1 (FaceLife's smile and happy shapes), y = how dark this person's shaven
 // beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman). Index 14.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
+// How thick the beard worn is in each of its zones, 0..1 (BeardGroom.zone_amounts); all 0 = none. Index 0.
+instance uniform vec4 beard_zones : instance_index(0) = vec4(0.0);
+// x = how much its moustache joins its chin beside the mouth, y = the share of the skin its hairs hide where it is thickest,
+// as they are not drawn (their colour over the skin's), z = how much of its shadow the skin is in, w = how much the first
+// varies from a hair to the next (the grain of a stubble), 0..1. Index 1.
+instance uniform vec4 beard_look : instance_index(1) = vec4(0.0);
+// Linear hair colour (human_hair_strands.gdshaderinc). Index 9.
+instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
@@ -142,12 +160,20 @@ vec2 detail_spots(vec2 uv, float scale, float density, float size, float seed) {
 	return best;
 }
 
+// How thick a beard is where its zones are [param zones], 0..1 (BeardGroom.thickness).
+float beard_thickness(vec4 zones, vec4 amounts, float connect) {
+	float both = min(zones.x, zones.y);
+	return clamp((zones.x - both) * amounts.x + (zones.y - both) * amounts.y + both * connect * max(amounts.x, amounts.y)
+			+ dot(zones.zw, amounts.zw), 0.0, 1.0);
+}
+
 // The person's own skin over the painted one. melanin = skin tone (0 light .. 1 dark). lips = how much of a lip
-// this point is, 0..1.
-vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips) {
+// this point is, 0..1; bearded = how much a beard keeps the light off it, 0..1.
+vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips, out float bearded) {
 	vec4 region = texture(region_texture, uv);
 	float seed = skin_marks.z;
 	lips = 0.0;
+	bearded = 0.0;
 	// Uneven tone: broad blotches of slightly darker, redder or yellower skin.
 	float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
 	float uneven = skin_marks.y * (blotch - 0.5) * 2.0;
@@ -179,13 +205,18 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);
 		lips = lip;
 	}
-	// A shaven beard: its hairs, cut at the skin, still darken it.
-	if (smile_map > 0.5 && face_motion.y > 0.0) {
-		float stubble = texture(stubble_texture, uv).r * face_motion.y * region.a;
-		if (spots) {
-			stubble *= 1.0 + stubble_grain * (detail_noise(uv * stubble_scale + seed * 11.0) * 2.0 - 1.0);
-		}
+	// A beard: shaven, its hairs, cut at the skin, still darken it; worn, they hide the skin and keep the light off it.
+	if (smile_map > 0.5 && face_motion.y + beard_look.y + beard_look.z > 0.0) {
+		vec4 zones = texture(beard_texture, uv);
+		float grain = spots ? detail_noise(uv * stubble_scale + seed * 11.0) * 2.0 - 1.0 : 0.0;
+		float stubble = beard_thickness(zones, SHAVEN_ZONES, 1.0) * face_motion.y * (1.0 + stubble_grain * grain);
 		albedo *= mix(vec3(1.0), stubble_tint, clamp(stubble, 0.0, 1.0));
+		float worn = beard_thickness(zones, beard_zones, beard_look.x);
+		float fair = smoothstep(0.02, 0.35, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
+		bearded = worn * beard_look.z;
+		albedo *= 1.0 - bearded * mix(beard_shadow, beard_shadow_fair, fair);
+		vec3 hairs = hair_colour.rgb * mix(1.0, mix(BEARD_DEPTH.x, BEARD_DEPTH.y, fair), beard_look.z);
+		albedo = mix(albedo, hairs, clamp(worn * beard_look.y * (1.0 + beard_look.w * grain), 0.0, 1.0));
 	}
 	// Shadows under the eyes: darker, a little violet.
 	albedo = mix(albedo, albedo * vec3(0.8, 0.74, 0.8), region.b * skin_marks.x * 0.85);

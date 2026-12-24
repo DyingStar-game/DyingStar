@@ -318,8 +318,7 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 	# Still and settled (far, or out of sight): nothing to do until its tier changes.
 	if e.tier == Tier.STILL and e.want == Tier.STILL:
 		if not e.still_set:
-			if is_instance_valid(e.head) and e.beard_length > 0.0:
-				e.head.set_instance_shader_parameter(&"hair_motion", Vector4.ZERO)
+			_set_beard_motion(e, Vector3.ZERO)
 			if is_instance_valid(e.hair) and e.binding != null:
 				_set_hair_motion(e, Vector4.ZERO)
 			e.still_set = true
@@ -373,9 +372,7 @@ func _move(e: Entry, delta: float, read_wind: bool, inputs: PackedFloat64Array) 
 		e.swing = Vector3.ZERO
 		e.swing_speed = Vector3.ZERO
 	var shown: Vector3 = e.swing * (e.amount if e.tier != Tier.STILL else 0.0)
-	if is_instance_valid(e.head) and e.beard_length > 0.0:
-		var beard: Vector3 = e.head.global_basis.inverse() * (_frame_basis(frame) * shown)
-		e.head.set_instance_shader_parameter(&"hair_motion", Vector4(beard.x, beard.y, beard.z, e.beard_length))
+	_set_beard_motion(e, _frame_basis(frame) * shown)
 	if not is_instance_valid(e.hair) or e.binding == null:
 		e.reset = false
 		return
@@ -456,6 +453,19 @@ func _double_hair(e: Entry) -> MeshInstance3D:
 		return null
 	var carrier: Node = double.get_node_or_null(NodePath(HumanAppearance.HAIR_ATTACHMENT_NAME))
 	return carrier.get_child(0) as MeshInstance3D if carrier != null and carrier.get_child_count() > 0 else null
+
+
+## The avatar's beard, if it is long enough to, swings by [param shown] (m at 10 cm past its fixed length, world axes): the
+## head's mesh, and the hairs drawn in its place (HairPortrait), each in its own axes.
+func _set_beard_motion(e: Entry, shown: Vector3) -> void:
+	if e.beard_length <= 0.0:
+		return
+	var look := e.look.get_ref() as HumanAppearance
+	for mesh: MeshInstance3D in [e.head if is_instance_valid(e.head) else null, look.beard_mesh() if look != null else null]:
+		if mesh != null:
+			var own: Vector3 = mesh.global_basis.inverse() * shown
+			mesh.set_instance_shader_parameter(&"hair_motion",
+					Vector4(own.x, own.y, own.z, e.beard_length) if shown != Vector3.ZERO else Vector4.ZERO)
 
 
 ## The avatar's hair_motion on its hair, and on its mirror double's copy.

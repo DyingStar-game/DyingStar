@@ -6,6 +6,8 @@ extends Resource
 ## edit by hand. Read-only once loaded: safe from the bake workers.
 
 const PATH: String = "res://assets/_universe/characters/human/hair_head.res"
+## Texels of beard_map along the face's UV square (tools/character/hair_groom/hair_head.py).
+const BEARD_MAP_SIDE: int = 512
 
 ## The skull's centre (m, neutral head): heights on the skull and the hairline are taken from it.
 @export var centre: Vector3
@@ -44,7 +46,7 @@ const PATH: String = "res://assets/_universe/characters/human/hair_head.res"
 @export var sdf_size: Vector3i
 ## Signed distance (m, > 0 outside) to the head, neck and shoulders at each grid point, x fastest.
 @export var sdf: PackedFloat32Array
-## Compact head vertices where a beard may grow (groom.beard_zones).
+## Compact head vertices where a beard may grow (tools/character/hair_groom/beard_zones.py).
 @export var beard_vertex: PackedInt32Array
 ## Per beard vertex: its position on the neutral head (m).
 @export var beard_position: PackedVector3Array
@@ -55,7 +57,7 @@ const PATH: String = "res://assets/_universe/characters/human/hair_head.res"
 @export var beard_zones: PackedFloat32Array
 ## Triangles over the beard vertices (positions in beard_vertex).
 @export var beard_triangles: PackedInt32Array
-## The beard's skin at render level, for its shell: per render vertex its beard vertex (position in
+## The beard's skin at render level (split at UV seams): per render vertex its beard vertex (position in
 ## beard_vertex).
 @export var beard_shell_vertex: PackedInt32Array
 ## Per beard shell render vertex: its UV.
@@ -64,6 +66,9 @@ const PATH: String = "res://assets/_universe/characters/human/hair_head.res"
 @export var beard_shell_index: PackedInt32Array
 ## Per beard shell render vertex: reference tangent (x, y, z, handedness).
 @export var beard_shell_tangent: PackedFloat32Array
+## The zones every BEARD_MAP_SIDE'th of the face's UV square (rows of v), 4 bytes a texel in beard_zones' order: finer
+## than the vertices, where the edges of a beard are.
+@export var beard_map: PackedByteArray
 ## The Head bone (HumanBank.bone_names index) hair is hung on.
 @export var head_bone: int = 0
 

@@ -66,6 +66,8 @@ const V2_HEADER_BYTES: int = 31
 const HAIR_CUT_AT: int = 36
 ## Where the beard's settings start (BeardCut.BYTES of them).
 const BEARD_CUT_AT: int = 48
+## How much a beard curls (BeardCut.curl) under straight hair and under the curliest: no man's is quite straight.
+const BEARD_CURL := Vector2(0.15, 1.0)
 ## The skin's details, each 0..1, in their byte order (30..35).
 ## Share of people with cheek dimples (random()).
 const DIMPLE_CHANCE: float = 0.25
@@ -600,7 +602,11 @@ func hair_cut() -> HairCut:
 
 ## The beard as BeardGroom grows it, or null for none.
 func beard_grown() -> BeardCut:
-	return beard_cut if beard > 0 else null
+	if beard <= 0:
+		return null
+	var grown := BeardCut.from_bytes(beard_cut.to_bytes())
+	grown.curl = snappedf(lerpf(BEARD_CURL.x, BEARD_CURL.y, cut.curl), 0.125)
+	return grown
 
 
 ## The settings of beard style [param slot] (assets.beard: BeardCut.PRESETS) with [param kept] of its

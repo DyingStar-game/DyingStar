@@ -62,7 +62,8 @@ void fragment() {
 	vec3 albedo = mix(light, dark, pow(skin_look.x, TONE_CURVE));
 	float warmth = skin_look.y - 0.5;
 	float lips;
-	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false, lips);
+	float bearded;
+	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false, lips, bearded);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;
@@ -70,7 +71,7 @@ void fragment() {
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
 	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor, 0.05, 1.0);
-	SPECULAR = specular_level;
+	SPECULAR = specular_level * (1.0 - bearded);
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, skin_look.x);
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;

@@ -188,21 +188,42 @@ func test_animator_follows_the_new_rests() -> void:
 	assert_almost_eq(rig._arms[0].length, expected, 1e-6)
 
 
-func test_a_beard_no_zone_wears_adds_no_surface() -> void:
+func test_a_beard_is_a_surface_of_hairs_and_a_stubble_none() -> void:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.macros["gender"] = 0.9
-	look.beard = 4  # the stubble, a shell alone
+	look.beard = 1
 	look.beard_length = 1.0
-	look.beard_cut = BeardCut.preset("stubble")
+	look.beard_cut = BeardCut.preset("full")
 	var worn: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	look.beard_cut = BeardCut.preset("stubble")
+	var stubble: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+	look.beard_cut = BeardCut.preset("full")
 	for zone: StringName in BeardCut.ZONES:
 		look.beard_cut.set(zone, 0.0)
 	var bare: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
-	for baked: HumanBuilder.Baked in [worn, bare]:
+	for baked: HumanBuilder.Baked in [worn, stubble, bare]:
 		assert_eq(baked.head_mesh.get_surface_count(), baked.head_surface_assets.size(), "one asset per surface of the head")
 		for s in baked.head_mesh.get_surface_count():
 			assert_gt(baked.head_mesh.surface_get_array_len(s), 0, "no empty surface")
-	assert_lt(bare.head_mesh.get_surface_count(), worn.head_mesh.get_surface_count(), "the bare beard brings none")
+	assert_eq(worn.head_mesh.get_surface_count(), bare.head_mesh.get_surface_count() + 1, "a beard's hairs")
+	assert_eq(stubble.head_mesh.get_surface_count(), bare.head_mesh.get_surface_count(), "a stubble is the skin's shade")
+
+
+func test_the_skin_is_shaded_where_the_beard_grows() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(61)
+	look.macros["gender"] = 0.9
+	look.beard = 1
+	look.beard_cut = BeardCut.preset("goatee")
+	var looks: HumanAppearance = _puppet().get_node("HumanAppearance")
+	looks.set_appearance_now(look)
+	var zones: Vector4 = looks.head_mesh().get_instance_shader_parameter(&"beard_zones")
+	assert_gt(zones.y, 0.5, "the chin")
+	assert_eq(zones.z, 0.0, "not the cheeks")
+	assert_gt((looks.head_mesh().get_instance_shader_parameter(&"beard_look") as Vector4).z, 0.0, "in its shadow")
+	look.beard = 0
+	looks.set_appearance_now(look)
+	assert_eq(looks.head_mesh().get_instance_shader_parameter(&"beard_zones"), Vector4.ZERO, "shaven: none")
+	assert_eq(looks.head_mesh().get_instance_shader_parameter(&"beard_look"), Vector4.ZERO)
 
 
 func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
