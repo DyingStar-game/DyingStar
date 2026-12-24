@@ -29,6 +29,16 @@ const UNEVEN := Vector3(0.4, 1.0, 2.2)
 const UNEVEN_MEAN: float = 0.3
 ## Position of East Asian among the catalogue's origins.
 const EAST_ASIAN: int = CharacterAppearance.ORIGIN_EAST_ASIAN
+## The deepest lines a map can tell of (human_skin_detail's LINES_FULL), 1 = as deep as they are drawn.
+const LINES_FULL: float = 1.5
+## How deep a face's lines are at rest, zone by zone (forehead, frown, crow's feet, under the eyes, folds beside the mouth,
+## cheeks, lips and chin, neck), without any (CharacterAppearance.wrinkles 0) and with all of them, on a man and on a woman:
+## how often those of FFHQ traced by hand (FFHQ-Wrinkle, 601 faces) have one there before 35 and past 50.
+const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.05, 0.16, 0.17, 0.0, 0.03, 0.07]
+const LINES_MAN: Array[float] = [1.0, 0.95, 1.0, 0.9, 0.95, 0.75, 0.55, 0.9]
+const LINES_WOMAN: Array[float] = [0.55, 0.5, 1.0, 0.95, 0.95, 0.7, 0.85, 0.8]
+## How far a zone's differ from one person to the next (standard deviation of their log).
+const LINES_SPREAD: float = 0.35
 ## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps).
 const FAR_YEARS: float = 16.0
 const FAR_TONES: float = 6.0
@@ -48,7 +58,7 @@ static var _queue: Dictionary = {}  # key -> figures, first asked first
 static func texture() -> Texture2DArray:
 	if _maps == null:
 		var plain := Image.create_empty(SIDE, SIDE, true, Image.FORMAT_RGBA8)
-		plain.fill(Color8(128, 128, 128))
+		plain.fill(Color8(128, 128, 128, 0))  # as painted, no lines
 		var layers: Array[Image] = []
 		for i in LAYERS:
 			layers.append(plain)
@@ -72,7 +82,7 @@ static func prepare() -> void:
 	if _native != null and not _ready_to_bake:
 		var model: ComplexionModel = ComplexionModel.load_shared()
 		_ready_to_bake = model != null and bool(_native.call("Configure", model.mean, model.lip_light, model.axes, model.parts,
-				model.places, model.mottle, model.painted, model.cover))
+				model.places, model.mottle, model.painted, model.cover, model.line_zones))
 	_lock.unlock()
 
 
@@ -140,15 +150,30 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 		total += weight
 	var east_asian: float = look.origins[EAST_ASIAN] / maxf(total, 1.0)
 	if not own:
-		return [PackedFloat32Array([signf(sex), snappedf(look.years(), FAR_YEARS), roundf(look.skin_tone * FAR_TONES) / FAR_TONES,
-				roundf(east_asian), 0.0, 0.0, 1.0]), 0]
+		var years: float = snappedf(look.years(), FAR_YEARS)
+		return [PackedFloat32Array([signf(sex), years, roundf(look.skin_tone * FAR_TONES) / FAR_TONES, roundf(east_asian), 0.0, 0.0,
+				1.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1), 0]
 	var redness: float = remap(look.redness, 0.0, REDNESS_MEAN, REDNESS.x, 0.0) if look.redness < REDNESS_MEAN \
 			else remap(look.redness, REDNESS_MEAN, 1.0, 0.0, REDNESS.y)
 	var shadows: float = (look.eye_bags - CharacterAppearance.eye_bags_at(look.years())) * 10.0 * EYE_BAGS_TENTH
 	var uneven: float = lerpf(UNEVEN.x, UNEVEN.y, look.unevenness / UNEVEN_MEAN) if look.unevenness < UNEVEN_MEAN \
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
+	var seed_value: int = look.shape_hash() % 997
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
-			shadows, uneven]), look.shape_hash() % 997]
+			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value), seed_value]
+
+
+## How deep the lines of each zone of a face are (LINES_MAN's zones), 0..1 of LINES_FULL, on a face with [param lines] of them
+## (CharacterAppearance.wrinkles); [param sex] -1 a man .. 1 a woman; [param seed_value] whose they are, -1 = most people's.
+static func line_depths(lines: float, sex: float, seed_value: int) -> PackedFloat32Array:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash([seed_value, "lines"])
+	var out := PackedFloat32Array()
+	for zone in LINES_YOUNG.size():
+		var full: float = lerpf(LINES_MAN[zone], LINES_WOMAN[zone], sex * 0.5 + 0.5)
+		var own: float = exp(clampf(dice.randfn(), -2.0, 2.0) * LINES_SPREAD) if seed_value >= 0 else 1.0
+		out.append(clampf(lerpf(LINES_YOUNG[zone], full, lines) * own / LINES_FULL, 0.0, 1.0))
+	return out
 
 
 ## Let everything go (tests).

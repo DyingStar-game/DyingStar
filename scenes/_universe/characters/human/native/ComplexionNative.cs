@@ -5,7 +5,7 @@ using Godot;
 /// <summary>
 /// One person's complexion as a small map over the face's UV square (ComplexionMaps): how much redder, greener and bluer
 /// their skin is than the painted one, texel by texel. The model it draws from (ComplexionModel) is statistics over
-/// thousands of photos; no texel of anyone's skin is in it.
+/// many people's photos; no texel of anyone's skin is in it.
 ///
 /// Colour is worked out in two numbers, ln(red / green) and ln(blue / green), and the lightness follows from them (Link):
 /// where a skin is redder or browner it is darker, as measured in the photos -- so no photo's light is ever baked.
@@ -22,6 +22,9 @@ public partial class ComplexionNative : RefCounted
     private const int Traits = 8;
     /// <summary>Places the model tells apart: the lips, under the eyes, the cheeks and forehead (what colours are told over).</summary>
     private const int PlaceKinds = 3;
+    /// <summary>Zones of the face's lines, and where their depths start in what a person is given as (Bake's who).</summary>
+    private const int LineZones = 8;
+    private const int FirstLine = 7;
     /// <summary>ln(luminance) per unit of ln(r/g) and of ln(b/g): R2 0.65 to 0.8 over the photos' skins.</summary>
     private const float LinkRed = -1.24f;
     private const float LinkBlue = 0.44f;
@@ -37,18 +40,20 @@ public partial class ComplexionNative : RefCounted
     private float[] _places;      // [y, x, 3]: how much of a lip, how much of under an eye, how much of the skin all is told over
     private int _partCount;
     private float[] _painted;     // [light | dark, y, x, 3], linear
+    private byte[] _lineZones;    // [y, x, zone], the left half: how much of each zone of the face's lines
     private byte[] _cover;        // [y, x]: how much of the map shows (it ends before the ears, the neck, the scalp)
     private readonly float[][] _mottle = new float[Bands][];   // [y, x, 3]: how far each band varies (r/g, b/g with it, b/g alone)
     private readonly float[][] _noise = new float[Bands * 2][];  // tiles of band-passed noise, one standard deviation
 
     /// <summary>Read the model: half floats, little-endian, the left half of each symmetric grid (ComplexionModel).</summary>
     public bool Configure(byte[] mean, byte[] lipLight, byte[] axes, byte[] parts, byte[] places, byte[] mottle, byte[] painted,
-            byte[] cover)
+            byte[] cover, byte[] lineZones)
     {
         int cells = Grid * Grid / 2;
         if (mean.Length != cells * Traits * 4 || lipLight.Length != cells * Traits * 2 || axes.Length != cells * 12
                 || places.Length != cells * PlaceKinds * 2 || parts.Length % (cells * 4) != 0 || cover.Length != Side * Side
-                || mottle.Length != Bands * Coarse * Coarse / 2 * 6 || painted.Length != 2 * Side * Side * 6)
+                || mottle.Length != Bands * Coarse * Coarse / 2 * 6 || painted.Length != 2 * Side * Side * 6
+                || lineZones.Length != Coarse * Coarse / 2 * LineZones)
             return false;
         _partCount = parts.Length / (cells * 4);
         _mean = Whole(mean, 0, Grid, Traits * 2);
@@ -63,13 +68,15 @@ public partial class ComplexionNative : RefCounted
         for (int i = 0; i < _painted.Length; i++)
             _painted[i] = (float)p[i];
         _cover = cover;
+        _lineZones = lineZones;
         MakeNoise();
         return true;
     }
 
-    /// <summary>The map of one person, RGBA8, Side x Side. [who]: how much of a woman (-1 a man .. 1), age in years, skin
-    /// tone 0..1, how East Asian 0..1, redness and shadows under the eyes in standard deviations from people like them,
-    /// how uneven the skin is (1 = as people like them).</summary>
+    /// <summary>The map of one person, RGBA8, Side x Side: their skin's colours over the painted one's, and in alpha how much
+    /// of the face's lines shows. [who]: how much of a woman (-1 a man .. 1), age in years, skin tone 0..1, how East Asian
+    /// 0..1, redness and shadows under the eyes in standard deviations from people like them, how uneven the skin is (1 = as
+    /// people like them), then how deep the lines of each zone are (ComplexionMaps.line_depths), 0..1 of LINES_FULL.</summary>
     public byte[] Bake(float[] who, long seed)
     {
         float sex = who[0], age = (Math.Clamp(who[1], 18f, 80f) - 40f) / 20f, tone = who[2], asian = who[3];
@@ -120,6 +127,7 @@ public partial class ComplexionNative : RefCounted
         // The painted skin of this tone is taken off: its large blotches were everyone's.
         float dark = MathF.Pow(Math.Clamp(tone, 0f, 1f), 0.6f);
         float[] even = PaintedOver(dark);
+        float[] lined = Lined(who);
         var map = new byte[Side * Side * 4];
         for (int y = 0; y < Side; y++)
         {
@@ -128,7 +136,7 @@ public partial class ComplexionNative : RefCounted
                 int i = y * Side + x;
                 float cover = _cover[i] / 255f;
                 int o = i * 4;
-                map[o + 3] = 255;
+                map[o + 3] = (byte)Math.Clamp((int)(lined[i] * 255f + 0.5f), 0, 255);
                 if (cover <= 0f)
                 {
                     map[o] = map[o + 1] = map[o + 2] = 128;
@@ -152,6 +160,21 @@ public partial class ComplexionNative : RefCounted
             }
         }
         return map;
+    }
+
+    /// <summary>How much of the lines shows at each texel, 0..1, from how deep those of each zone are.</summary>
+    private float[] Lined(float[] who)
+    {
+        var coarse = new float[Coarse * Coarse];
+        for (int y = 0; y < Coarse; y++)
+            for (int x = 0; x < Coarse / 2; x++)
+            {
+                float sum = 0f;
+                for (int z = 0; z < LineZones; z++)
+                    sum += who[FirstLine + z] * _lineZones[(y * Coarse / 2 + x) * LineZones + z] / 255f;
+                coarse[y * Coarse + x] = coarse[y * Coarse + Coarse - 1 - x] = sum;
+            }
+        return Finer(coarse, Coarse, 1);
     }
 
     /// <summary>The colour (ln) of the painted skin's cheeks and forehead, which every colour here is told over.</summary>

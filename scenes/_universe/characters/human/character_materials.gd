@@ -456,12 +456,14 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			mat.set_shader_parameter(&"albedo_light", load(SKIN_DIR + "vitruvian_%s_light.webp" % name))
 			mat.set_shader_parameter(&"albedo_dark", load(SKIN_DIR + "vitruvian_%s_dark.webp" % name))
 			mat.set_shader_parameter(&"normal_texture", load(SKIN_DIR + "vitruvian_%s_normal.webp" % name))
-			mat.set_shader_parameter(&"age_normal_texture", load(SKIN_DIR + "vitruvian_%s_age_normal.webp" % name))
+			if zone != "Face" or not near:  # a face seen from near has its own lines
+				mat.set_shader_parameter(&"age_normal_texture", load(SKIN_DIR + "vitruvian_%s_age_normal.webp" % name))
 			mat.set_shader_parameter(&"roughness_texture", load(SKIN_DIR + "vitruvian_%s_roughness.webp" % name))
 			mat.set_shader_parameter(&"region_texture", load(SKIN_DIR + "skin_detail_%s_regions.webp" % name))
 			if zone == "Face":
 				mat.set_shader_parameter(&"complexion_maps", ComplexionMaps.texture())
-				mat.set_shader_parameter(&"wrinkle_texture", load(SKIN_DIR + "skin_detail_face_wrinkles.webp"))
+				mat.set_shader_parameter(&"line_maps", load(SKIN_DIR + "skin_detail_face_lines.webp"))
+				mat.set_shader_parameter(&"line_zone_texture", load(SKIN_DIR + "skin_detail_face_line_zones.webp"))
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
 				mat.set_shader_parameter(&"beard_texture", load(SKIN_DIR + "skin_detail_face_beard.webp"))
 				mat.set_shader_parameter(&"stubble_texture", load(SKIN_DIR + "skin_detail_stubble.png"))

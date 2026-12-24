@@ -228,6 +228,30 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 		assert_almost_eq(shape.call(name), 0.0, 1e-4, "%s gone with the expression" % name)
 
 
+func test_an_expression_deepens_the_lines_it_folds() -> void:
+	var names: Array = HumanBuilder.LIFE_SHAPES.map(func(shape: Array) -> StringName: return shape[0])
+	for shape: StringName in FaceLife.SHAPE_LINES:
+		assert_has(names, shape)
+	assert_eq(FaceLife.lines_of({}), Vector4.ZERO)
+	var frown: Vector4 = FaceLife.lines_of({&"brows_frown": 1.0})
+	assert_gt(frown.y, 0.5, "the frown's own")
+	assert_almost_eq(frown.x, 0.0, 1e-5, "not the forehead's")
+	assert_lte(FaceLife.lines_of({&"disgusted": 2.0, &"smile": 2.0, &"happy": 2.0}).w, FaceLife.LINES_DEEPEST)
+	var look: CharacterAppearance = CharacterAppearance.random(53)
+	var folds: Array[float] = []
+	for lines: float in [0.0, 1.0]:
+		look.wrinkles = lines
+		var puppet: Node3D = _puppet(look, true)
+		var face: FaceLife = puppet.get_node("FaceLife")
+		face.expression = &"surprise"
+		for _i in 40:
+			face._process(1.0 / 60.0)
+		var head: MeshInstance3D = (puppet.get_node("HumanAppearance") as HumanAppearance).head_mesh()
+		folds.append((head.get_instance_shader_parameter(&"face_lines") as Vector4).x)
+	assert_gt(folds[0], 0.2, "a raised brow folds a young forehead")
+	assert_gt(folds[1], folds[0] * 1.5, "and an old one more")
+
+
 func test_a_new_look_keeps_the_face_alive_and_its_expression() -> void:
 	var puppet: Node3D = _puppet(CharacterAppearance.random(53), true)
 	var looks: HumanAppearance = puppet.get_node("HumanAppearance")

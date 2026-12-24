@@ -6,7 +6,7 @@ extends Node
 
 ## Array of the npz -> its numpy type; the names are ComplexionModel's.
 const ARRAYS: Dictionary = {"mean": "<f2", "lip_light": "<f2", "axes": "<f2", "parts": "<f2", "places": "<f2", "mottle": "<f2",
-		"painted": "<f2", "cover": "|u1"}
+		"painted": "<f2", "cover": "|u1", "line_zones": "|u1"}
 
 var _zip := ZIPReader.new()
 
@@ -32,7 +32,7 @@ func _pack(path: String) -> int:
 	_zip.close()
 	var native: Object = (load(ComplexionMaps.NATIVE_PATH) as Script).new()
 	if not native.call("Configure", model.mean, model.lip_light, model.axes, model.parts, model.places, model.mottle,
-			model.painted, model.cover):
+			model.painted, model.cover, model.line_zones):
 		push_error("the game refuses this model: sizes")
 		return 1
 	var err: int = ResourceSaver.save(model, ComplexionModel.PATH, ResourceSaver.FLAG_COMPRESS)

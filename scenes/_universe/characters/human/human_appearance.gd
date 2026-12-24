@@ -313,6 +313,13 @@ func set_smile(amount: float) -> void:
 		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, stubble_of(appearance), 0.0, 0.0))
 
 
+## The lines of the face deepened by what it expresses (FaceLife): the forehead's, the frown's, those round the eyes and
+## those beside the mouth, 1 = as deep as a lined face's at rest.
+func set_face_lines(depths: Vector4) -> void:
+	if _head != null:
+		_head.set_instance_shader_parameter(&"face_lines", depths)
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE:
 		ComplexionMaps.release(get_instance_id())
@@ -783,6 +790,7 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.shape_hash() % 997) / 997.0,
 			a.dimples))
 	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
+	instance.set_instance_shader_parameter(&"face_lines", Vector4.ZERO)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),

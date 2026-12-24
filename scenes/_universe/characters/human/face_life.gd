@@ -73,6 +73,29 @@ const LAUGH_HA_WEIGHT: float = 0.18
 ## How deep a held expression folds the cheeks (face_motion, 0..1): fully, the fold caught the key light in a
 ## white streak on a dark cheek.
 const EXPRESSION_FOLDS: float = 0.5
+## How much each life shape deepens the lines of the forehead (x), of the frown (y), round the eyes (z) and beside the mouth
+## (w), per unit of its weight (HumanAppearance.set_face_lines).
+const SHAPE_LINES: Dictionary = {
+	&"brows_up": Vector4(1.0, 0.0, 0.0, 0.0),
+	&"brows_frown": Vector4(0.0, 1.0, 0.1, 0.0),
+	&"squint": Vector4(0.0, 0.1, 0.8, 0.0),
+	&"cheeks_raised": Vector4(0.0, 0.0, 0.35, 0.2),
+	&"eyes_wide": Vector4(0.3, 0.0, 0.0, 0.0),
+	&"smile": Vector4(0.0, 0.0, 0.35, 0.4),
+	&"happy": Vector4(0.0, 0.0, 0.4, 0.45),
+	&"sad": Vector4(0.25, 0.2, 0.0, 0.1),
+	&"angry": Vector4(0.0, 0.35, 0.1, 0.15),
+	&"disgusted": Vector4(0.0, 0.4, 0.4, 0.6),
+	&"scared": Vector4(0.5, 0.2, 0.0, 0.1),
+	&"mouth_corners_down": Vector4(0.0, 0.0, 0.0, 0.4),
+	&"mouth_wide": Vector4(0.0, 0.0, 0.0, 0.3),
+	&"blink_left": Vector4(0.0, 0.0, 0.1, 0.0),
+	&"blink_right": Vector4(0.0, 0.0, 0.1, 0.0),
+}
+## How deep an expression's lines are on a face with none at rest, 0..1 of those of a face lined all over.
+const LINES_OF_THE_YOUNG: float = 0.4
+## The deepest an expression makes them.
+const LINES_DEEPEST: float = 1.2
 ## Highest weight a life shape is given (an expression's may pass 1, see EXPRESSIONS).
 const MAX_SHAPE_WEIGHT: float = 2.0
 
@@ -105,6 +128,7 @@ var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
 var _lid_room: float = 1.0  # what a blink has left to close (CharacterAppearance.lid_room)
+var _lined: float = 0.5  # how deep this person's expressions fold their skin (LINES_OF_THE_YOUNG .. 1)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
 var _holding: float = 0.0  # 0..1: how far into a held expression (not neutral) the face is
 
@@ -133,6 +157,7 @@ func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
 	_lid_room = _looks.appearance.lid_room()
+	_lined = lerpf(LINES_OF_THE_YOUNG, 1.0, _looks.appearance.wrinkles)
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.shape_hash()
 	var kind: float = temper.randf()
@@ -150,6 +175,9 @@ const SEND_STEP := 0.002
 ## Blend shape index -> the weight last sent to the head, and the smile last sent to the look.
 var _sent_weights: Dictionary = {}
 var _sent_smile: float = -1.0
+## The lines last sent to the look (LINES_STEP), and what a line must deepen by to be sent again.
+var _sent_lines := Vector4(-1.0, 0.0, 0.0, 0.0)
+const LINES_STEP: float = 0.01
 
 
 func _process(delta: float) -> void:
@@ -166,6 +194,7 @@ func _process(delta: float) -> void:
 		_indices.clear()
 		_sent_weights.clear()
 		_sent_smile = -1.0
+		_sent_lines.x = -1.0
 		for shape: Array in HumanBuilder.LIFE_SHAPES:
 			_indices[shape[0]] = _looks.face_shape_index(shape[0])
 		var skeleton := head.get_parent() as Skeleton3D
@@ -198,12 +227,27 @@ func _process(delta: float) -> void:
 	if absf(_sent_smile - smile) > SEND_STEP:
 		_sent_smile = smile
 		_looks.set_smile(smile)
+	var lines: Vector4 = lines_of(_values) * _lined
+	var moved: Vector4 = (lines - _sent_lines).abs()
+	if maxf(maxf(moved.x, moved.y), maxf(moved.z, moved.w)) > LINES_STEP:
+		_sent_lines = lines
+		_looks.set_face_lines(lines)
 	ClientPerf.scope_end("face:shapes", tok)
 
 
 ## The weights this frame gave each shape (tests, the creator's debug view).
 func shape_values() -> Dictionary:
 	return _values
+
+
+## How deep the shapes' [param weights] fold the forehead, the frown, the skin round the eyes and beside the mouth
+## (SHAPE_LINES), 0..LINES_DEEPEST.
+static func lines_of(weights: Dictionary) -> Vector4:
+	var out := Vector4.ZERO
+	for shape: StringName in weights:
+		if SHAPE_LINES.has(shape):
+			out += SHAPE_LINES[shape] * float(weights[shape])
+	return out.clampf(0.0, LINES_DEEPEST)
 
 
 ## Blink now (a scripted reaction; a large glance also asks for one).

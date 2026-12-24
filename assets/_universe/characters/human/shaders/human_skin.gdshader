@@ -23,7 +23,8 @@ uniform sampler2D albedo_light : source_color, filter_linear_mipmap_anisotropic,
 uniform sampler2D albedo_dark : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 // Relief of the skin (tangent-space normal map).
 uniform sampler2D normal_texture : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
-// Old-age wrinkles (tangent-space normal map), added with the person's age.
+// Old-age wrinkles (tangent-space normal map), added with the person's age: the body's only. The face's was one sculpt's,
+// with a ridge down from each corner of the mouth like a scar; a face has its own lines (human_skin_detail's line_maps).
 uniform sampler2D age_normal_texture : hint_normal, filter_linear_mipmap, repeat_disable;
 // Roughness map, 0..1.
 uniform sampler2D roughness_texture : hint_roughness_r, filter_linear_mipmap, repeat_disable;
@@ -106,10 +107,6 @@ uniform float spec_antialias : hint_range(0.0, 4.0) = 1.0;
 uniform float fuzz : hint_range(0.0, 1.0) = 0.12;
 // How much the old-age wrinkles' relief is deepened over its map (which is shy), 1 = as painted.
 uniform float age_relief : hint_range(0.0, 6.0) = 1.4;
-// How much of that relief the sides and back of a head keep (the face's map only), 0..1, from past the eyes'
-// outer corners: its map wrinkles the temples and the scalp as deeply as the face, a light from behind drew them
-// as ridges of bark, and any light drew those before the ear as scars down the cheek.
-uniform float age_relief_sides : hint_range(0.0, 1.0) = 0.12;
 // How much of the wrinkles', the expression lines' and a smile's folds' relief the light scattered in the skin
 // follows, 0..1 (red three quarters of it: it spreads the furthest). At 0 they are in the lights' shine alone,
 // thin bright lines, and an old face is smooth under any lamp.
@@ -168,7 +165,12 @@ void fragment() {
 	albedo *= vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
 	float lips;
 	float bearded;
-	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded);
+	float lined;
+	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined);
+	vec3 lines = skin_details_lines(UV, lined);
+	vec3 smile = skin_details_smile(UV);
+	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
+	float reached = (1.0 - line_occlusion * min(lines.z, 1.0)) * (1.0 - smile_occlusion * smile.z);
 	lip_here = lips;
 	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
 	// face laid elsewhere on each person; on the body, blotches of a few centimetres too (a face's are in its complexion).
@@ -194,25 +196,23 @@ void fragment() {
 	albedo *= mix(1.0, grain.b, grain_pores * pores);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);
-	albedo *= skin_details_occlusion(UV);
+	albedo *= reached;
 	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
-	float open_sky = baked_shade * skin_details_occlusion(UV);
+	float open_sky = baked_shade * reached;
 	// Warmer in the shade, less so on a dark skin (melanin takes the bounced light before it tints anything).
 	albedo *= mix(vec3(1.0), vec3(1.1, 0.86, 0.8), (1.0 - baked_shade) * occlusion_warmth * mix(1.0, 0.4, melanin));
 	ALBEDO = albedo;
 	lit_albedo = albedo;
 	AO = open_sky;
 	AO_LIGHT_AFFECT = occlusion_on_lights;
-	spec_occlusion = open_sky * (1.0 - line_dullness * skin_details_crease(UV)) * (1.0 - beard_dullness * bearded);
+	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded);
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
-	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
-	float age_slope = skin_look.z * age_relief;
-	if (smile_map > 0.5) {
-		age_slope *= mix(age_relief_sides, 1.0, smoothstep(0.3, 0.2, abs(UV.x - 0.5)));
+	line_slope = lines.xy + smile.xy;
+	if (smile_map < 0.5) {
+		line_slope += (texture(age_normal_texture, UV).rg * 2.0 - 1.0) * skin_look.z * age_relief;
 	}
-	line_slope = aged.xy * age_slope + skin_details_slope(UV);
 	vec3 n = normalize(vec3(base.xy * sculpt_relief + line_slope + micro_slope, base.z));
 	vec3 n_dx = dFdx(n);
 	vec3 n_dy = dFdy(n);

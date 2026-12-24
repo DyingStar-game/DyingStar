@@ -12,7 +12,7 @@ extends Control
 ##       [--turn=<degrees>]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
-##       [--overlay]
+##       [--overlay] [--express=<expression>,...]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -38,6 +38,8 @@ extends Control
 ## from <first seed> whose face is mostly of that origin (-1: of any), and with <years> only those at least that old
 ## (--random=8000:150:-1:40: what age does to hair, few random people being old). Every run writes <out>/faces.tsv:
 ## name, female, years, origin.
+## --express draws each look once more per expression held (FaceLife.EXPRESSIONS keys, or "all"), written as
+## <name>_<expression>_<view>.png: how its shapes and its lines take a smile or a frown.
 ## --overlay also writes, per photo, <name>_overlay.png: the face of the photo with its landmarks (green) and those of
 ## the head made of it set on the photo (red, FaceFit.placed), a line from each to the other, and <out>/overlay.tsv:
 ## per photo, the mean gap of the face's inside and of its outline, in hundredths of the distance between the eyes.
@@ -49,6 +51,9 @@ extends Control
 const VIEWS: Dictionary = {"front": 0.0, "three_quarter": 0.6}
 ## Frames drawn before a capture, once the look and the camera are set.
 const SETTLE_FRAMES: int = 6
+## --express: the steps a face is given to take its expression, and their length (s).
+const HOLD_STEPS: int = 12
+const HOLD_STEP_S: float = 0.1
 ## The outfit everyone wears (an outfit of the first catalogue: the garments it became).
 const OUTFIT: int = 1
 ## The base's gender macro for a woman and a man, and its main origin's weight (as fit_photos.gd).
@@ -161,6 +166,11 @@ func _ready() -> void:
 					moved.modifiers[id] = float(moved.modifiers.get(id, 0.0)) + value
 				drawn["%s_%s" % [name, named[0]]] = moved
 				fields["%s_%s" % [name, named[0]]] = fields.get(name, {})
+	var expressions := PackedStringArray([""])
+	if String(args.get("express", "")) == "all":
+		expressions.append_array(PackedStringArray(FaceLife.EXPRESSIONS.keys().filter(func(k: StringName) -> bool: return k != &"neutral")))
+	else:
+		expressions.append_array(String(args.get("express", "")).split(",", false))
 	for name: String in drawn:
 		var look: CharacterAppearance = drawn[name]
 		var shown: CharacterAppearance = CharacterAppearance.decode(look.encode())
@@ -179,8 +189,12 @@ func _ready() -> void:
 		if motion != null:
 			motion.set_process(false)
 		_preview.focus(&"face")
-		for variant: String in variants:
+		for drawing: Array in _drawings(variants.keys(), expressions):
+			var variant: String = drawing[0]
+			_hold(drawing[1])
 			var undo: Array = _set_parameters(variants[variant])
+			var suffix: String = "".join(drawing.filter(func(part: String) -> bool: return not part.is_empty()).map(
+					func(part: String) -> String: return "_" + part))
 			for view_name: String in VIEWS:
 				_preview._yaw = turn if view_name == "three_quarter" else VIEWS[view_name]
 				_preview._zoom = 1.0
@@ -190,8 +204,7 @@ func _ready() -> void:
 					_preview._camera.global_position += _preview._camera.global_basis * Vector3(shift.x, shift.y, 0.0)
 					await get_tree().process_frame
 				RenderingServer.force_draw(false)
-				var file: String = "%s_%s.png" % [name, view_name] if variant.is_empty() else "%s_%s_%s.png" % [name, variant, view_name]
-				_preview._viewport.get_texture().get_image().save_png(out.path_join(file))
+				_preview._viewport.get_texture().get_image().save_png(out.path_join("%s%s_%s.png" % [name, suffix, view_name]))
 			for entry: Array in undo:
 				(entry[0] as ShaderMaterial).set_shader_parameter(entry[1], entry[2])
 		print("photo pairs: %s" % name)
@@ -207,6 +220,32 @@ func _ready() -> void:
 	who.close()
 	print("photo pairs: %d in %s" % [encoded.size(), out])
 	get_tree().quit()
+
+
+## What is drawn of a look: [variant, expression] each.
+func _drawings(variants: Array, expressions: PackedStringArray) -> Array:
+	var out: Array = []
+	for variant: String in variants:
+		for expression: String in expressions:
+			out.append([variant, expression])
+	return out
+
+
+## Set the figure's face in [param expression] (a FaceLife.EXPRESSIONS key, "" for none), as deep as it goes, without the
+## drift and the glances of a living face.
+func _hold(expression: String) -> void:
+	for face: FaceLife in _preview.find_children("*", "FaceLife", true, false):
+		face.expression = StringName(expression) if not expression.is_empty() else &"neutral"
+		face.expression_strength = 0.0
+		face.gaze_wander_deg = 0.0
+		face.blink_min_s = 1000.0
+		face.blink_max_s = 1000.0
+		face.glance_range_m = 0.0
+		for i in HOLD_STEPS:
+			face._blink_in = 1000.0
+			face._jitter_in = 1000.0
+			face._jitter = Vector2.ZERO
+			face._process(HOLD_STEP_S)
 
 
 ## Set a variant's shader parameters ({zone: {parameter: value}}) on the zones' close-up materials; returns what to

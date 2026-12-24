@@ -52,7 +52,8 @@ static func _posed_skeleton(player: Node) -> Skeleton3D:
 
 ## Per-avatar colours of the character shaders (HumanAppearance), copied onto the double's meshes.
 const INSTANCE_PARAMETERS: Array[StringName] = [&"skin_look", &"hair_colour", &"eye_colour", &"hair_look", &"skin_detail", &"skin_marks",
-		&"hair_motion", &"brow_colour", &"lip_paint", &"face_motion", &"beard_zones", &"beard_look", &"complexion"]
+		&"hair_motion", &"brow_colour", &"lip_paint", &"face_motion", &"beard_zones", &"beard_look", &"complexion",
+		&"face_lines"]
 
 ## The look of the body it doubles (null: the imported one's).
 var looks: HumanAppearance = null
@@ -165,6 +166,7 @@ func _follow() -> void:
 		for k in (source.mesh as ArrayMesh).get_blend_shape_count():
 			(pair[1] as MeshInstance3D).set_blend_shape_value(k, source.get_blend_shape_value(k))
 		_follow_parameter(pair, &"face_motion")  # the folds of its smile
+		_follow_parameter(pair, &"face_lines")
 		_follow_parameter(pair, &"hair_motion")  # a long beard's swing
 	if not _beard.is_empty() and is_instance_valid(_beard[0]):
 		_follow_parameter(_beard, &"hair_motion")

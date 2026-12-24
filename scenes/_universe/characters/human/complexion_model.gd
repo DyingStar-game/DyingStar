@@ -35,6 +35,9 @@ const PATH: String = "res://assets/_universe/characters/human/complexion_model.r
 ## Where a complexion shows, 0..255: 256 x 256 bytes. It fades out before the ears, the neck and the scalp, which no photo
 ## shows well.
 @export var cover: PackedByteArray
+## Which of the face's lines are where, 0..255: 64 x 64 (left half) x 8 zones (ComplexionMaps.LINES_MAN's; made with the lines
+## by tools/character/skin_detail/make_face_lines.py). How deep a person's are in each is baked with their colours.
+@export var line_zones: PackedByteArray
 
 
 static func load_shared() -> ComplexionModel:

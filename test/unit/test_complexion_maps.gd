@@ -3,6 +3,7 @@ extends GutTest
 ## ComplexionMaps: every person's own skin colours, baked into the layers of one texture.
 
 const CHEEK := Vector2i(80, 140)
+const FOREHEAD := Vector2i(128, 58)
 
 
 func before_all() -> void:
@@ -74,6 +75,28 @@ func test_more_faces_than_layers_share_the_kinds() -> void:
 	assert_true(ComplexionMaps.request(_look(900), 900, true) <= 0, "no room: no layer of its own")
 	ComplexionMaps.release(7)
 	assert_eq(ComplexionMaps.request(_look(900), 900, true), -1, "someone left: baking")
+
+
+func test_lines_come_with_age_and_are_one_s_own() -> void:
+	for sex: float in [-1.0, 1.0]:
+		var young: PackedFloat32Array = ComplexionMaps.line_depths(0.0, sex, -1)
+		var old: PackedFloat32Array = ComplexionMaps.line_depths(1.0, sex, -1)
+		assert_eq(young.size(), ComplexionMaps.LINES_MAN.size())
+		for zone in young.size():
+			assert_lt(young[zone], 0.2, "zone %d: a young face is smooth" % zone)
+			assert_gt(old[zone], young[zone] * 2.0, "zone %d: an old one is lined" % zone)
+	assert_eq(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 12), "whose they are does not change")
+	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 13), "nor are they everyone's")
+
+
+func test_the_baked_map_carries_the_depth_of_the_lines() -> void:
+	var look: CharacterAppearance = _look(3)
+	var depth: Array[int] = []
+	for lines: float in [0.0, 1.0]:
+		look.wrinkles = lines
+		var map: PackedByteArray = _map(look)
+		depth.append(map[(FOREHEAD.y * ComplexionMaps.SIDE + FOREHEAD.x) * 4 + 3])
+	assert_gt(depth[1], depth[0] + 40, "an old forehead's are deeper")
 
 
 ## A look drawn from [param seed_value], of an adult; [param tone] of skin when given.

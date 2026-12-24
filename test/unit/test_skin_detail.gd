@@ -87,6 +87,7 @@ func test_the_shaders_get_them() -> void:
 		assert_between(marks.z, 0.0, 1.0, "the person's seed")
 	var face: ShaderMaterial = CharacterMaterials.human_material(&"Face", a) as ShaderMaterial
 	assert_not_null(face.get_shader_parameter(&"region_texture"))
-	assert_not_null(face.get_shader_parameter(&"wrinkle_texture"))
+	assert_not_null(face.get_shader_parameter(&"line_maps"), "the lines of a face")
+	assert_not_null(face.get_shader_parameter(&"line_zone_texture"), "and which of them an expression deepens")
 	var far: ShaderMaterial = CharacterMaterials.human_material(&"Face", a, false) as ShaderMaterial
 	assert_not_null(far.get_shader_parameter(&"region_texture"), "from afar too: redness, shadows, tone")
