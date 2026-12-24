@@ -2084,6 +2084,42 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "complexion_model.res",
+			"path": "res://assets/_universe/characters/human/complexion_model.res",
+			"author": "Multiface",
+			"source": "Meta Reality Labs",
+			"id": "",
+			"url": "https://github.com/facebookresearch/multiface",
+			"license": "CC BY-NC 4.0"
+		},
+		{
 			"asset": "container_standard_1220x260x260_a_rework.glb",
 			"path": "res://assets/_universe/props/containers/container_standard_1220x260x260_a_rework.glb",
 			"author": "",
@@ -4565,6 +4601,33 @@
 			"source": "Discord",
 			"id": "456525763215228948",
 			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "ddurieux",
+			"source": "Discord",
+			"id": "456525763215228948",
+			"url": "",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "FFHQ-Wrinkle",
+			"source": "Hanyang University (labhai)",
+			"id": "",
+			"url": "https://github.com/labhai/ffhq-wrinkle-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "skin_detail_face_lines.webp",
+			"path": "res://assets/_universe/characters/human/skin/skin_detail_face_lines.webp",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
