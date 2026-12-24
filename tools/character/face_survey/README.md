@@ -270,7 +270,8 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   actors' mean over a clip: their emotion at its height.
 - **What a mouth shows**: `mouth_measure.py`. On 520 smiles and laughs of FFHQ the front teeth are 1.35 times as bright as the
   skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners; the tongue is 0.66, the gap between
-  them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet.
+  them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet. Beside a dark
+  skin the photos' teeth are 2.1 times as light as the cheek and the tongue 1.2 times (ours were 3.8 and 2.9).
 
 - **What the lips do with a voice**: `speech_measure.py` (RAVDESS' 24 actors, 1 430 takes, voice and tracked face). Ordinary
   speech parts the lips by 1.9 mm (median), 12 mm at the widest; a "b" shuts them; they are 33 to 67 ms ahead of the sound.

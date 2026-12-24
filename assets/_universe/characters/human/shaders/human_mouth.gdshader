@@ -19,6 +19,9 @@ uniform vec3 teeth_tint = vec3(0.54, 0.52, 0.59);
 // What the map's tongue and gums are multiplied by, and how much of their red they keep, 0 (grey) .. 1 (as painted).
 uniform vec3 flesh_tint = vec3(1.22, 1.2, 1.24);
 uniform float flesh_saturation : hint_range(0.0, 1.0) = 0.6;
+// What is left of the flesh's colour (rgb) and of the teeth's (a) in the mouth of the darkest skin, 0..1: beside a dark
+// skin, a light one's tongue glowed.
+uniform vec4 dark_skin = vec4(0.52, 0.42, 0.42, 0.8);
 // How far teeth are from one person to another, 0 (all the same) .. 1, and how much an old person's have yellowed.
 uniform float teeth_spread : hint_range(0.0, 1.0) = 0.35;
 uniform float teeth_age : hint_range(0.0, 1.0) = 0.5;
@@ -29,7 +32,7 @@ uniform float flesh_roughness : hint_range(0.0, 1.0) = 0.42;
 uniform float specular_level : hint_range(0.0, 1.0) = 0.45;
 
 // ── Per avatar (HumanAppearance; see human_skin.gdshader and human_skin_detail.gdshaderinc) ─────────────────────────
-// z = the wrinkles of age, 0..1.
+// x = skin tone (0 light .. 1 dark), z = the wrinkles of age, 0..1.
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 // z = this person's own number, 0..1.
 instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0);
@@ -44,6 +47,9 @@ void fragment() {
 	float yellow = clamp(fract(skin_marks.z * 7.31) * teeth_spread + skin_look.z * teeth_age, 0.0, 1.0);
 	vec3 teeth = albedo * teeth_tint * mix(vec3(1.0), YELLOWED, yellow);
 	vec3 flesh = mix(vec3(dot(albedo, vec3(0.2126, 0.7152, 0.0722))), albedo, flesh_saturation) * flesh_tint;
+	vec4 dark = mix(vec4(1.0), dark_skin, smoothstep(0.3, 0.9, skin_look.x));
+	teeth *= dark.a;
+	flesh *= dark.rgb;
 	ALBEDO = mix(flesh, teeth, tooth);
 	AO = shade;
 	AO_LIGHT_AFFECT = 1.0;
