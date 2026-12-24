@@ -4,10 +4,10 @@ extends RefCounted
 ## What a character looks like: body and face shape, skin, eyes, hair, beard and the garments it wears --
 ## small enough to travel as one replicated string, and the same bytes on every machine.
 ##
-## The wire form is a versioned byte string in base64url (no padding), 58 bytes plus 2 per face / body
-## slider moved off its default and 3 per garment worn (version 7: garments, the GDD's equipment):
+## The wire form is a versioned byte string in base64url (no padding), 68 bytes plus 2 per face / body
+## slider moved off its default and 3 per garment worn (version 8: a skin's own seed and its flaws):
 ##
-##   0       version (7)
+##   0       version (8)
 ##   1..3    gender, age, height, u8 (HumanMacros)
 ##   4..15   origin weights, u8 (HumanMacros: the bank's 12 origin shapes)
 ##   16..18  skin: tone (0 = lightest .. 1 = darkest), warmth (0.5 = neutral), dimples (0 = none: the byte
@@ -23,14 +23,18 @@ extends RefCounted
 ##   30..35  skin details (SKIN_DETAILS order): freckles, moles, wrinkles, redness, eye bags, unevenness
 ##   36..47  the head of hair's settings (HairCut.to_bytes)
 ##   48..55  the beard's settings (BeardCut.to_bytes)
-##   56      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
+##   56..59  the skin's seed, u32 little-endian (skin_seed)
+##   60..63  the skin's flaws (SKIN_FLAWS order): blemishes, thread veins, scars, enlarged pores
+##   64..65  reserved, 0
+##   66      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
 ##
-## Versions 6 (no garments: the outfit at byte 29, worn as the garments the catalogue lists for it), 5 (a cut of
-## 11 bytes: no flyaways, beard at 47, N at 55), 4 (10 bytes: nor a low hairline), 3 (no hair or beard settings, N
-## at 36) and 2 (nor skin details, N at 30) are still read: before version 4 the hair and the beard are their
-## style's settings (HairCut / BeardCut.PRESETS) at the length they were cut to, the details their defaults.
+## Versions 7 (no seed nor flaws, N at 56: a skin with none, its seed what its marks were laid out by, the shape), 6
+## (nor garments: the outfit at byte 29, worn as the garments the catalogue lists for it), 5 (a cut of 11 bytes: no
+## flyaways, beard at 47, N at 55), 4 (10 bytes: nor a low hairline), 3 (no hair or beard settings, N at 36) and 2 (nor
+## skin details, N at 30) are still read: before version 4 the hair and the beard are their style's settings (HairCut /
+## BeardCut.PRESETS) at the length they were cut to, the details their defaults.
 ##
 ## Every value lives on that byte grid, and an appearance is always kept CANONICAL (canonicalise): values
 ## quantised and in range, choices that exist, sliders sorted by id with the zeros dropped. So
@@ -41,8 +45,8 @@ extends RefCounted
 ## only appending keeps saved characters valid. This class reads that small file, never the bank, so the
 ## dedicated server can validate appearances. Every body is an adult: the age slider starts at 18 years.
 
-const VERSION: int = 7
-const HEADER_BYTES: int = 57
+const VERSION: int = 8
+const HEADER_BYTES: int = 67
 ## Garments a look may wear at once (a dozen make a full outfit with gloves, a coat and a helmet).
 const MAX_GARMENTS: int = 24
 ## GDD zones a look always wears something on: the torso and the legs. There is no underwear yet, so a look with
@@ -54,6 +58,8 @@ const COVERED_ZONES: Array = ["3", "8"]
 ## rarely gloves or a hat.
 const RANDOM_GARMENT_PLACES: Array = [["3", [1], 1.0, true], ["8", [1], 1.0, true], ["9", [1, 2], 0.97, true],
 		["3", [2, 3], 0.25, false], ["5", [1, 2], 0.08, true], ["1", [1, 2, 3], 0.1, true]]
+## Versions 7 and 6: the slider count right after the beard's settings.
+const V7_HEADER_BYTES: int = 57
 ## Versions 5 and 4: a cut of HairCut.V5_BYTES / V4_BYTES, the beard's settings right after it, the slider count
 ## at the header's last byte.
 const V5_HEADER_BYTES: int = 56
@@ -66,9 +72,11 @@ const V2_HEADER_BYTES: int = 31
 const HAIR_CUT_AT: int = 36
 ## Where the beard's settings start (BeardCut.BYTES of them).
 const BEARD_CUT_AT: int = 48
+## Where the skin's seed (four bytes) and its flaws start.
+const SKIN_SEED_AT: int = 56
+const SKIN_FLAWS_AT: int = 60
 ## How much a beard curls (BeardCut.curl) under straight hair and under the curliest: no man's is quite straight.
 const BEARD_CURL := Vector2(0.15, 1.0)
-## The skin's details, each 0..1, in their byte order (30..35).
 ## Share of people with cheek dimples (random()).
 const DIMPLE_CHANCE: float = 0.25
 ## When a random person's hair turns grey: from an age of their own, GREY_FROM_YEARS give or take GREY_FROM_SPREAD
@@ -80,7 +88,10 @@ const DIMPLE_CHANCE: float = 0.25
 const GREY_FROM_YEARS: float = 44.0
 const GREY_FROM_SPREAD: float = 10.0
 const GREY_OVER_YEARS: float = 34.0
+## The skin's details, each 0..1, in their byte order (30..35).
 const SKIN_DETAILS: Array[StringName] = [&"freckles", &"moles", &"wrinkles", &"redness", &"eye_bags", &"unevenness"]
+## What a skin lived through, each 0..1, in their byte order (SKIN_FLAWS_AT on).
+const SKIN_FLAWS: Array[StringName] = [&"blemishes", &"vessels", &"scars", &"pores"]
 const ORIGINS: int = 12
 ## Sliders an appearance may move (the creator offers ~100; nobody needs them all moved at once).
 const MAX_MODIFIERS: int = 96
@@ -204,6 +215,15 @@ var eye_bags: float = 0.3
 var unevenness: float = 0.3
 ## Cheek dimples, 0 (none) .. 1 (deep): they show as the face smiles (human_skin_detail, face_motion).
 var dimples: float = 0.0
+## The skin's flaws, 0 (none) .. 1 (human_skin_flaws.gdshaderinc): spots and the marks they leave; thread veins on the
+## cheeks and the nose; scars (one, two or three); enlarged pores.
+var blemishes: float = 0.0
+var vessels: float = 0.0
+var scars: float = 0.0
+var pores: float = 0.0
+## What places this person's moles, freckles, lines and scars, and decides how their face moves (32 bits). A number of
+## its own: laid out by the shape's hash, as they were until version 8, all of them jumped at every move of a slider.
+var skin_seed: int = 0
 ## The lips' colour: 0 = their own, bare; else LIP_TINTS[lip_colour - 1], worn over them (a lipstick, a tint).
 var lip_colour: int = 0
 ## The eyebrows' shade: 0 = the hair's; else their own, 1 (the lightest blond) .. BROW_SHADES (black). Dyed or bleached
@@ -332,6 +352,9 @@ func to_bytes() -> PackedByteArray:
 	var beard_bytes: PackedByteArray = beard_cut.to_bytes()
 	for i in BeardCut.BYTES:
 		out[BEARD_CUT_AT + i] = beard_bytes[i]
+	out.encode_u32(SKIN_SEED_AT, skin_seed)
+	for i in SKIN_FLAWS.size():
+		out[SKIN_FLAWS_AT + i] = _u8(get(SKIN_FLAWS[i]))
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -354,10 +377,10 @@ func encode() -> String:
 ## An appearance from its bytes, canonicalised; null when they are not a valid appearance (another
 ## version included: a look of the first body does not describe this one).
 static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
-	if data.size() < V2_HEADER_BYTES or data.size() > MAX_BYTES or not data[0] in [VERSION, 6, 5, 4, 3, 2]:
+	if data.size() < V2_HEADER_BYTES or data.size() > MAX_BYTES or not data[0] in [VERSION, 7, 6, 5, 4, 3, 2]:
 		return null
-	var header: int = {VERSION: HEADER_BYTES, 6: HEADER_BYTES, 5: V5_HEADER_BYTES, 4: V4_HEADER_BYTES,
-			3: V3_HEADER_BYTES, 2: V2_HEADER_BYTES}[data[0]]
+	var header: int = {VERSION: HEADER_BYTES, 7: V7_HEADER_BYTES, 6: V7_HEADER_BYTES, 5: V5_HEADER_BYTES,
+			4: V4_HEADER_BYTES, 3: V3_HEADER_BYTES, 2: V2_HEADER_BYTES}[data[0]]
 	if data.size() < header:
 		return null
 	var n: int = data[header - 1]
@@ -400,7 +423,7 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 	else:
 		a.skin_defaults()
 	if data[0] >= 4:
-		var cut_bytes: int = {VERSION: HairCut.BYTES, 6: HairCut.BYTES, 5: HairCut.V5_BYTES, 4: HairCut.V4_BYTES}[data[0]]
+		var cut_bytes: int = {5: HairCut.V5_BYTES, 4: HairCut.V4_BYTES}.get(data[0], HairCut.BYTES)
 		var beard_at: int = HAIR_CUT_AT + cut_bytes
 		a.cut = HairCut.from_bytes(data.slice(HAIR_CUT_AT, HAIR_CUT_AT + cut_bytes))
 		a.beard_cut = BeardCut.from_bytes(data.slice(beard_at, beard_at + BeardCut.BYTES))
@@ -412,7 +435,13 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 	for k in n:
 		var raw: int = data[header + 2 * k + 1]
 		a.modifiers[int(data[header + 2 * k])] = (raw - 256 if raw > 127 else raw) / 127.0
+	if data[0] >= 8:
+		a.skin_seed = data.decode_u32(SKIN_SEED_AT)
+		for i in SKIN_FLAWS.size():
+			a.set(SKIN_FLAWS[i], data[SKIN_FLAWS_AT + i] / 255.0)
 	a.canonicalise()
+	if data[0] < 8:
+		a.skin_seed = a.seed_of_shape()
 	return a
 
 
@@ -458,8 +487,9 @@ func canonicalise() -> void:
 	beard = _slot(beard, choice_count("beard"))
 	beard_length = _q(beard_length)
 	garments = dressed(garments, "female" if is_female() else "male")
-	for detail in SKIN_DETAILS:
+	for detail in SKIN_DETAILS + SKIN_FLAWS:
 		set(detail, _q(float(get(detail))))
+	skin_seed &= 0xFFFFFFFF
 	var sliders: Array = cat["modifiers"]
 	var clean: Dictionary = {}
 	var ids: Array = modifiers.keys()
@@ -484,10 +514,22 @@ func equals(other: CharacterAppearance) -> bool:
 
 # --- hashes --------------------------------------------------------------------------------------------
 
-## Hash of everything that changes the baked mesh: shape sliders, origins, and the worn meshes (hair and
-## its length, eyebrows, eyelashes, beard and its length, the garments). Colours are left out -- the skin's,
-## the hair's, the garments' tints: they never rebuild a mesh.
+## Hash of everything that changes the baked mesh: shape sliders, origins, the worn meshes (hair and its length,
+## eyebrows, eyelashes, beard and its length, the garments) and the seed, which makes one side of a face move more than
+## the other (lopsided). Colours are left out -- the skin's, the hair's, the garments' tints: they never rebuild a mesh.
 func shape_hash() -> int:
+	var shape: PackedByteArray = _shape_bytes()
+	shape.resize(shape.size() + 4)
+	shape.encode_u32(shape.size() - 4, skin_seed)
+	return fnv1a(shape)
+
+
+## The seed of a look that has none of its own (made before version 8): what its marks were laid out by.
+func seed_of_shape() -> int:
+	return fnv1a(_shape_bytes())
+
+
+func _shape_bytes() -> PackedByteArray:
 	var b: PackedByteArray = to_bytes()
 	var shape := PackedByteArray()
 	shape.append_array(b.slice(1, 16))
@@ -500,7 +542,7 @@ func shape_hash() -> int:
 	shape.append_array(b.slice(HEADER_BYTES - 1, g_at + 1))
 	for k in b[g_at]:
 		shape.append_array(b.slice(g_at + 1 + 3 * k, g_at + 3 + 3 * k))
-	return fnv1a(shape)
+	return shape
 
 
 ## Hash of the whole look.
@@ -528,7 +570,7 @@ func lid_room() -> float:
 ## (x) and at the brows (y). Nobody smiles evenly; a face that does looks made.
 func lopsided() -> Vector2:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([shape_hash(), "lopsided"])
+	rng.seed = hash([skin_seed, "lopsided"])
 	return Vector2(clampf(rng.randfn(0.0, LOPSIDED_MOUTH), -0.25, 0.25), clampf(rng.randfn(0.0, LOPSIDED_BROWS), -0.3, 0.3))
 
 
@@ -883,7 +925,9 @@ static func random(seed_value: int) -> CharacterAppearance:
 	a.canonicalise()
 	# Types and features drawn together may, rarely, sum past the creator's budget (as fitted: strength 1, whatever it
 	# is set to now, so that a seed always gives the same look): shown as it would be, and stored so.
-	return CreatorLimits.limit(a, 1.0)
+	var out: CharacterAppearance = CreatorLimits.limit(a, 1.0)
+	out.skin_seed = out.seed_of_shape()
+	return out
 
 
 ## A plausible outfit for [param gender] ("male" / "female"), the same for the same seed: [[position, 0]...].
@@ -1175,6 +1219,7 @@ static func preset(preset_name: String) -> CharacterAppearance:
 		a.garments.append([i, 0])
 	a.skin_defaults()
 	a.canonicalise()
+	a.skin_seed = a.seed_of_shape()
 	return a
 
 

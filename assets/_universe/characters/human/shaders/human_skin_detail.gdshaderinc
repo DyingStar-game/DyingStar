@@ -219,15 +219,17 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 	}
 	if (spots) {
 		// Freckles: melanin dots, denser where the sun reaches; not on a dark skin, which they would not show on.
-		// Freckles come in clusters: denser here, sparser there.
-		float cluster = smoothstep(0.25, 0.75, detail_noise(uv * 14.0 + seed * 9.0));
-		float freckle_density = clamp(skin_detail.x * region.g * (0.6 + 0.9 * cluster), 0.0, 0.95) * region.a;
-		vec2 freckle = detail_spots(uv, freckle_scale, freckle_density, 0.42, seed);
-		// Darkest in red: the skin's light scattering under it smears the red channel, which kept freckles orange
-		// (centre over ring 0.97 / 0.86 / 0.76) where a photo's are a neutral brown (0.92 / 0.89 / 0.87); now 0.89 /
-		// 0.88 / 0.87.
-		vec3 melanin_dot = albedo * vec3(0.3, 0.6, 0.65);
-		albedo = mix(albedo, melanin_dot, freckle.x * freckle_darkness * (0.55 + 0.45 * freckle.y) * mix(1.0, 0.3, melanin));
+		if (skin_detail.x > 0.0) {  // (most people have none)
+			// Freckles come in clusters: denser here, sparser there.
+			float cluster = smoothstep(0.25, 0.75, detail_noise(uv * 14.0 + seed * 9.0));
+			float freckle_density = clamp(skin_detail.x * region.g * (0.6 + 0.9 * cluster), 0.0, 0.95) * region.a;
+			vec2 freckle = detail_spots(uv, freckle_scale, freckle_density, 0.42, seed);
+			// Darkest in red: the skin's light scattering under it smears the red channel, which kept freckles orange
+			// (centre over ring 0.97 / 0.86 / 0.76) where a photo's are a neutral brown (0.92 / 0.89 / 0.87); now 0.89 /
+			// 0.88 / 0.87.
+			vec3 melanin_dot = albedo * vec3(0.3, 0.6, 0.65);
+			albedo = mix(albedo, melanin_dot, freckle.x * freckle_darkness * (0.55 + 0.45 * freckle.y) * mix(1.0, 0.3, melanin));
+		}
 		// Moles: few, larger, darker, anywhere marks are allowed.
 		vec2 mole = detail_spots(uv, mole_scale, skin_detail.y * 0.22 * region.a, 0.11, seed + 0.37);
 		albedo = mix(albedo, albedo * vec3(0.42, 0.3, 0.24), mole.x * (0.7 + 0.3 * mole.y));

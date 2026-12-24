@@ -15,7 +15,7 @@ extends RefCounted
 const FACE_TABS: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears"]
 const FLAME_TAB: String = "flame"
 const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
-	"dimples", "lip_colour"]
+	"dimples", "blemishes", "vessels", "scars", "pores", "skin_seed", "lip_colour"]
 const HAIR_COLOUR_PROPS: Array = ["hair_eumelanin", "hair_pheomelanin", "hair_grey"]
 const CUT_FIELDS: Array = ["length", "sides", "volume", "curl", "density", "fringe", "recession", "crown_bald", "low_line",
 	"flyaways", "part", "tie"]
@@ -232,7 +232,8 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 			"macro":
 				out.macros[name] = clampf(float(out.macros[name]) + rng.randfn(0.0, VARY_BODY * 0.5), 0.0, 1.0)
 			"prop":
-				if out.get(name) is float:
+				# (A skin without a flaw does not gain one.)
+				if out.get(name) is float and not (is_zero_approx(out.get(name)) and CharacterAppearance.SKIN_FLAWS.has(StringName(name))):
 					out.set(name, clampf(float(out.get(name)) + rng.randfn(0.0, VARY_COLOUR), 0.0, 1.0))
 			"cut", "beard_cut":
 				var target: Object = out.cut if kind == "cut" else out.beard_cut

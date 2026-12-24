@@ -53,7 +53,7 @@ static func _posed_skeleton(player: Node) -> Skeleton3D:
 ## Per-avatar colours of the character shaders (HumanAppearance), copied onto the double's meshes.
 const INSTANCE_PARAMETERS: Array[StringName] = [&"skin_look", &"hair_colour", &"eye_colour", &"hair_look", &"skin_detail", &"skin_marks",
 		&"hair_motion", &"brow_colour", &"lip_paint", &"face_motion", &"beard_zones", &"beard_look", &"complexion",
-		&"face_lines"]
+		&"face_lines", &"skin_flaws"]
 
 ## The look of the body it doubles (null: the imported one's).
 var looks: HumanAppearance = null

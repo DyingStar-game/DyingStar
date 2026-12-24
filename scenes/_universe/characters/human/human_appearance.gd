@@ -803,9 +803,10 @@ func _paint(instance: MeshInstance3D) -> void:
 			lerpf(MIN_HAIR_KEPT, 1.0, appearance.beard_length), appearance.hair_grey, male))
 	var a: CharacterAppearance = appearance
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.wrinkles, a.redness))
-	# The seed of this person's freckles and moles: their shape, so the same person keeps the same spots.
-	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.shape_hash() % 997) / 997.0,
+	# (z: the seed that places this person's freckles, moles, lines and flaws.)
+	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.skin_seed % 997) / 997.0,
 			a.dimples))
+	instance.set_instance_shader_parameter(&"skin_flaws", Vector4(a.blemishes, a.vessels, a.scars, a.pores))
 	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
 	instance.set_instance_shader_parameter(&"face_lines", Vector4.ZERO)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
@@ -821,7 +822,7 @@ static func stubble_of(look: CharacterAppearance) -> float:
 		return 0.0
 	var male: float = clampf(2.0 * float(look.macros["gender"]) - 1.0, 0.0, 1.0)
 	var dark: float = smoothstep(0.45, 0.9, 1.0 - look.hair_colour().get_luminance())
-	var own: float = lerpf(0.65, 1.0, float(look.shape_hash() % 613) / 613.0)
+	var own: float = lerpf(0.65, 1.0, float(look.skin_seed % 613) / 613.0)
 	return male * dark * own * lerpf(1.0, 0.4, look.skin_tone)
 
 

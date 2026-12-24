@@ -39,10 +39,13 @@ const SUBTABS: Dictionary = {
 			&"mouth": "%%CHAR_SUB_MOUTH", &"jaw": "%%CHAR_SUB_JAW", &"ears": "%%CHAR_SUB_EARS"},
 }
 ## Where the preview camera goes for each category.
-## The label of each skin detail's slider (CharacterAppearance.SKIN_DETAILS).
+## The label of each skin detail's slider (CharacterAppearance.SKIN_DETAILS and SKIN_FLAWS).
 const SKIN_DETAIL_LABELS: Dictionary = {&"freckles": "%%CHAR_SKIN_FRECKLES", &"moles": "%%CHAR_SKIN_MOLES",
 	&"wrinkles": "%%CHAR_SKIN_WRINKLES", &"redness": "%%CHAR_SKIN_REDNESS", &"eye_bags": "%%CHAR_SKIN_EYE_BAGS",
-	&"unevenness": "%%CHAR_SKIN_UNEVENNESS"}
+	&"unevenness": "%%CHAR_SKIN_UNEVENNESS", &"blemishes": "%%CHAR_SKIN_BLEMISHES", &"vessels": "%%CHAR_SKIN_VESSELS",
+	&"scars": "%%CHAR_SKIN_SCARS", &"pores": "%%CHAR_SKIN_PORES"}
+## Layouts of a skin's marks the creator offers: what its shader tells apart (HumanAppearance, skin_marks).
+const SKIN_LAYOUTS: int = 997
 ## The head of hair's settings shown as sliders, 0..1 (HairCut fields), after its length.
 const HAIR_SLIDERS: Array = [["sides", "%%CHAR_HAIR_SIDES"], ["volume", "%%CHAR_HAIR_VOLUME"], ["curl", "%%CHAR_HAIR_CURL"],
 	["density", "%%CHAR_HAIR_DENSITY"], ["fringe", "%%CHAR_HAIR_FRINGE"], ["recession", "%%CHAR_HAIR_RECESSION"],
@@ -398,6 +401,14 @@ func _skin_rows() -> void:
 				func(v: float) -> void: look.set(detail, v), "prop:" + String(detail))
 	_slider_row("%%CHAR_SKIN_DIMPLES", 0.0, 1.0, 1.0 / 255.0, look.dimples, _percent,
 			func(v: float) -> void: look.dimples = v, "prop:dimples")
+	_rows.add_child(_factory.header("%%CHAR_SKIN_FLAWS"))
+	for flaw: StringName in CharacterAppearance.SKIN_FLAWS:
+		_slider_row(SKIN_DETAIL_LABELS[flaw], 0.0, 1.0, 1.0 / 255.0, look.get(flaw), _percent,
+				func(v: float) -> void: look.set(flaw, v), "prop:" + String(flaw))
+	# Where they are, and the moles, the freckles and the lines with them.
+	_slider_row("%%CHAR_SKIN_LAYOUT", 0.0, SKIN_LAYOUTS - 1.0, 1.0, float(look.skin_seed % SKIN_LAYOUTS),
+			func(v: float) -> String: return "%d" % (int(v) + 1),
+			func(v: float) -> void: look.skin_seed = int(v), "prop:skin_seed")
 	_rows.add_child(_factory.header("%%CHAR_LIPS"))
 	var lips_line: HBoxContainer = _factory.row("%%CHAR_LIPS_COLOUR")
 	_row_tools(lips_line, "prop:lip_colour")

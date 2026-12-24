@@ -158,7 +158,7 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 	var shadows: float = (look.eye_bags - CharacterAppearance.eye_bags_at(look.years())) * 10.0 * EYE_BAGS_TENTH
 	var uneven: float = lerpf(UNEVEN.x, UNEVEN.y, look.unevenness / UNEVEN_MEAN) if look.unevenness < UNEVEN_MEAN \
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
-	var seed_value: int = look.shape_hash() % 997
+	var seed_value: int = look.skin_seed % 997
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
 			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value), seed_value]
 

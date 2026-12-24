@@ -64,6 +64,14 @@ Only two things are refused:
 
 Adding a slider, style, garment or field does **not** change the version.
 
+Fields added since version 1 without a new version, and what a document without them gets:
+
+| Field | Without it |
+|---|---|
+| `lips`, `eyebrow_shade` | bare lips, brows of the hair's colour |
+| `skin.blemishes`, `skin.vessels`, `skin.scars`, `skin.pores` | 0: a skin without that flaw |
+| `skin.seed` (32-bit integer: places the moles, freckles, lines, scars, and decides how the face moves) | the one its shape gave before: every mark stays where it was |
+
 | Version | What changed |
 |---|---|
 | 1 | First version: one `outfit` (a MakeHuman suit and its shoes). |

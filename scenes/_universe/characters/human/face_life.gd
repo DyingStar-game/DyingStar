@@ -238,7 +238,7 @@ func _on_appearance_applied() -> void:
 	_lid_room = _looks.appearance.lid_room()
 	_lined = LINES_OF_THE_YOUNG.lerp(Vector4.ONE, _looks.appearance.wrinkles)
 	var temper := RandomNumberGenerator.new()
-	temper.seed = _looks.appearance.shape_hash()
+	temper.seed = _looks.appearance.skin_seed
 	_articulation = clampf(1.0 + ARTICULATION * _own_way(), 0.6, 1.5)
 	var kind: float = temper.randf()
 	_mood = Vector3.ZERO
@@ -253,7 +253,7 @@ func _on_appearance_applied() -> void:
 ## How much more than others this person moves its lips to speak, in standard deviations.
 func _own_way() -> float:
 	var own := RandomNumberGenerator.new()
-	own.seed = hash([_looks.appearance.shape_hash(), "speech"])
+	own.seed = hash([_looks.appearance.skin_seed, "speech"])
 	return own.randfn()
 
 

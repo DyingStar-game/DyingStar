@@ -8,13 +8,14 @@ extends RefCounted
 ## catalogue never turns a saved character into someone else.
 ##
 ##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
-##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ...},
+##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ..., seed},
 ##    "eyes": {"colour": id}, "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
 ##    "eyebrows": id, "eyebrow_shade": 0..15, "eyelashes": id, "lips": name, "beard": {style, length, "cut": {..., shape}},
 ##    "garments": [{"id": id, "tint": 0..255}, ...], "sliders": {key: value}}
 ##
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
-## new version: a document without them has brows of the hair's colour and bare lips.
+## new version: a document without them has brows of the hair's colour and bare lips. So did the skin's flaws (0 without
+## them) and its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_of_shape).
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
 ##
@@ -47,8 +48,9 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 		if look.origins[i] > 0.0 and i < (cat["origins"] as Array).size():
 			origins[String(cat["origins"][i])] = _r(look.origins[i])
 	var skin: Dictionary = {"tone": _r(look.skin_tone), "warmth": _r(look.skin_warmth), "dimples": _r(look.dimples)}
-	for detail: StringName in CharacterAppearance.SKIN_DETAILS:
+	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		skin[String(detail)] = _r(look.get(detail))
+	skin["seed"] = look.skin_seed
 	var hair_cut: Dictionary = {}
 	for field in HAIR_CUT_FIELDS:
 		hair_cut[field] = _r(look.cut.get(field))
@@ -111,7 +113,7 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.skin_tone = _f(skin, "tone", look.skin_tone)
 	look.skin_warmth = _f(skin, "warmth", look.skin_warmth)
 	look.dimples = _f(skin, "dimples", look.dimples)
-	for detail: StringName in CharacterAppearance.SKIN_DETAILS:
+	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		look.set(detail, _f(skin, String(detail), look.get(detail)))
 	look.eye_colour = _find(cat["eye_colours"], _dict(d, "eyes").get("colour"), "eye colour", warnings)
 	var hair: Dictionary = _dict(d, "hair")
@@ -157,6 +159,8 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 			continue
 		look.modifiers[id] = _f(sliders, key, 0.0)
 	look.canonicalise()
+	var seeded: Variant = skin.get("seed")
+	look.skin_seed = int(seeded) & 0xFFFFFFFF if seeded is int or seeded is float else look.seed_of_shape()
 	out["look"] = look
 	return out
 

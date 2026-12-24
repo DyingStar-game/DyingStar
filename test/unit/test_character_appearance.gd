@@ -86,18 +86,62 @@ func test_a_version_5_look_still_reads() -> void:
 	assert_eq(back.modifiers, a.modifiers, "its sliders")
 
 
-## [param a]'s bytes with no garments after the sliders, as versions 6 and before ended (their version byte to set).
-func _without_garments(a: CharacterAppearance) -> PackedByteArray:
+## [param a]'s bytes as version 7 wrote them (its version byte to set): no seed nor flaws after the beard's settings.
+func _before_the_skins_seed(a: CharacterAppearance) -> PackedByteArray:
 	var b: PackedByteArray = a.to_bytes()
+	return b.slice(0, CharacterAppearance.SKIN_SEED_AT) + b.slice(CharacterAppearance.HEADER_BYTES - 1)
+
+
+## The same with no garments after the sliders, as versions 6 and before ended.
+func _without_garments(a: CharacterAppearance) -> PackedByteArray:
+	var b: PackedByteArray = _before_the_skins_seed(a)
 	return b.slice(0, b.size() - 1 - 3 * a.garments.size())
+
+
+func test_a_version_7_look_keeps_its_marks_where_they_were() -> void:
+	for s in 20:
+		var a: CharacterAppearance = CharacterAppearance.random(s)
+		a.blemishes = 0.6  # which it cannot tell
+		a.skin_seed = 12345
+		var v7: PackedByteArray = _before_the_skins_seed(a)
+		v7[0] = 7
+		var back: CharacterAppearance = CharacterAppearance.from_bytes(v7)
+		assert_not_null(back, "a version 7 look reads")
+		assert_eq(back.modifiers, a.modifiers, "its sliders")
+		assert_eq(back.garments, a.garments, "its garments")
+		for flaw in CharacterAppearance.SKIN_FLAWS:
+			assert_eq(float(back.get(flaw)), 0.0, "no %s" % flaw)
+		# What its marks were laid out by: the hash of its shape, as version 7 worked it out.
+		var g_at: int = 57 + 2 * v7[56]
+		var shape: PackedByteArray = v7.slice(1, 16) + v7.slice(20, 21) + v7.slice(24, 29) + PackedByteArray([0]) \
+				+ v7.slice(36, 56) + v7.slice(56, g_at + 1)
+		for k in v7[g_at]:
+			shape.append_array(v7.slice(g_at + 1 + 3 * k, g_at + 3 + 3 * k))
+		assert_eq(back.skin_seed, CharacterAppearance.fnv1a(shape), "the seed its marks had")
+
+
+func test_marks_stay_put_when_a_slider_moves() -> void:
+	var a: CharacterAppearance = CharacterAppearance.random(31)
+	var b: CharacterAppearance = a.duplicate_appearance()
+	b.modifiers[CharacterAppearance.modifier_id("Chin_Width")] = 0.4
+	b.canonicalise()
+	assert_eq(b.skin_seed, a.skin_seed)
+	assert_eq(b.lopsided(), a.lopsided(), "nor does it smile otherwise")
+	assert_ne(b.shape_hash(), a.shape_hash(), "another body")
+	b = a.duplicate_appearance()
+	b.skin_seed = a.skin_seed ^ 0xFFFFFFFF
+	assert_ne(b.lopsided(), a.lopsided())
+	assert_ne(b.shape_hash(), a.shape_hash(), "one side of the face moves otherwise: another live head")
+	assert_eq(CharacterAppearance.decode(b.encode()).skin_seed, b.skin_seed, "all 32 bits of it travel")
+	assert_ne(CharacterAppearance.random(32).skin_seed, a.skin_seed, "each their own")
 
 
 func test_wire_size_is_small() -> void:
 	for seed_value in 50:
 		var text: String = CharacterAppearance.random(seed_value).encode()
 		# FLAME's 50 directions and 6 to 9 body sliders; plus the six skin details. A European face also carries the
-		# nose's and jaw's sliders its types are made of (FaceTypes): 13 more.
-		assert_lt(text.length(), 300, "a random look stays a short string (%d chars)" % text.length())
+		# nose's and jaw's sliders its types are made of (FaceTypes): 13 more. (300 until version 8, ten bytes longer.)
+		assert_lt(text.length(), 314, "a random look stays a short string (%d chars)" % text.length())
 
 
 func test_random_faces_draw_a_mouth_and_eyes_of_their_own() -> void:
@@ -139,7 +183,8 @@ func test_random_is_deterministic_and_pinned() -> void:
 	assert_ne(CharacterAppearance.random(42).encode(), CharacterAppearance.random(43).encode())
 	# Pinned: an NPC's face is drawn from its uuid on every client. If this string changes, every NPC and
 	# every player without a saved look changes face -- only on purpose.
-	assert_eq(CharacterAppearance.from_uuid("npc-0001").encode(), PINNED_NPC_0001)
+	# (Written by version 7: read back, the same person, marks included.)
+	assert_eq(CharacterAppearance.from_uuid("npc-0001").encode(), CharacterAppearance.decode(PINNED_NPC_0001).encode())
 
 
 func test_colours_do_not_change_the_shape() -> void:

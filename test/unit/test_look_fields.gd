@@ -51,6 +51,20 @@ func test_every_line_of_the_creator_has_a_known_key() -> void:
 				assert_true(menu.has(key), "%s / %s: %s belongs to its menu" % [tab, sub, key])
 
 
+func test_varying_a_skin_gives_it_no_flaw() -> void:
+	var look: CharacterAppearance = _look()
+	look.scars = 0.0
+	look.vessels = 0.5
+	look.canonicalise()
+	var moved: int = 0
+	for seed_value in 10:
+		var out: CharacterAppearance = LookFields.vary(look, LookFields.menu_keys(&"skin", &""), {}, seed_value)
+		assert_eq(out.scars, 0.0, "a skin without a scar gains none")
+		assert_eq(out.skin_seed, look.skin_seed, "its marks stay where they are")
+		moved += 1 if out.vessels != look.vessels else 0
+	assert_gt(moved, 7, "one it has varies")
+
+
 func test_all_random_keeps_what_is_locked() -> void:
 	var look: CharacterAppearance = _look()
 	var locked: Array = ["mod:Chin_Width", "axis:%s" % FaceAxes.axes()[0][0], "prop:skin_tone", "hair_style", "cut:curl",

@@ -51,6 +51,21 @@ func test_the_frozen_version_2_document_still_reads() -> void:
 	assert_eq((back["look"] as CharacterAppearance).encode(), CharacterAppearance.decode(SAMPLE_V1_LOOK).encode())
 
 
+func test_the_skins_seed_and_flaws_are_kept() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(77)
+	look.skin_seed = 0xFEDCBA98
+	look.scars = 0.6
+	var doc: Dictionary = CharacterDocument.to_document(look)
+	assert_eq((CharacterDocument.parse(CharacterDocument.stringify(doc))["look"] as CharacterAppearance).skin_seed, 0xFEDCBA98,
+			"a number of 32 bits, whole")
+	# A document from before them: a skin with no flaw, its marks where its shape had put them.
+	for key: String in ["seed", "blemishes", "vessels", "scars", "pores"]:
+		(doc["skin"] as Dictionary).erase(key)
+	var old: CharacterAppearance = CharacterDocument.from_document(doc)["look"]
+	assert_eq(old.scars, 0.0)
+	assert_eq(old.skin_seed, look.seed_of_shape())
+
+
 func _garment_ids(look: CharacterAppearance) -> Array:
 	var ids: Array = look.worn_garments().map(func(e: Dictionary) -> String: return e["id"])
 	ids.sort()
@@ -112,6 +127,7 @@ func test_missing_fields_take_their_defaults() -> void:
 	assert_eq(back["error"], "")
 	var plain := CharacterAppearance.new()
 	plain.canonicalise()
+	plain.skin_seed = plain.seed_of_shape()
 	assert_eq((back["look"] as CharacterAppearance).encode(), plain.encode(), "an empty document is the default look")
 
 

@@ -131,6 +131,7 @@ instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 uniform float beard_dullness : hint_range(0.0, 1.0) = 0.9;
 
 #include "human_skin_detail.gdshaderinc"
+#include "human_skin_flaws.gdshaderinc"
 #include "human_lamp.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
@@ -175,6 +176,8 @@ void fragment() {
 	float lined;
 	vec2 lids;
 	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined, lids);
+	SkinFlaws flaws = skin_flaws_at(UV);
+	albedo *= flaws.tint;
 	vec3 lines = skin_details_lines(UV, lined);
 	vec3 smile = skin_details_smile(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
@@ -195,12 +198,13 @@ void fragment() {
 	float marks = 1.0 + MARKS_DARK_SKIN * melanin;
 	albedo *= exp(-specks * GRAIN_DARKNESS * marks * grain_pigment * uneven_gain);
 	if (smile_map > 0.5) {
-		marks *= mix(MARKS_FEMALE, 1.0, skin_look.w) * (1.0 + MARKS_AGED * skin_look.z) * pore_marks;
+		marks *= mix(MARKS_FEMALE, 1.0, skin_look.w) * (1.0 + MARKS_AGED * skin_look.z) * pore_marks * flaws.pores;
+		marks *= 1.0 - flaws.smooth_skin;
 		albedo *= exp((texture(pore_texture, UV).r - 0.50196) * PORE_SPAN * marks);
 	}
 	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
 	// Lips have no pores.
-	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips);
+	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips) * (1.0 - flaws.smooth_skin);
 	albedo *= mix(1.0, grain.b, grain_pores * pores);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);
@@ -218,7 +222,7 @@ void fragment() {
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
-	line_slope = lines.xy + smile.xy;
+	line_slope = lines.xy + smile.xy + flaws.slope;
 	if (smile_map < 0.5) {
 		line_slope += (texture(age_normal_texture, UV).rg * 2.0 - 1.0) * skin_look.z * age_relief;
 	}

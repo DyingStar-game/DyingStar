@@ -1,7 +1,7 @@
 extends GutTest
 ## The skin's details (CharacterAppearance.SKIN_DETAILS, human_skin_detail.gdshaderinc): they travel in the
 ## look (version 3), a look of version 2 gets defaults that suit its age and tone, they never rebuild the
-## body, and HumanAppearance hands them to the skin's shaders.
+## body, and HumanAppearance hands them to the skin's shaders. So do its flaws (SKIN_FLAWS, version 8).
 ##
 ## Run with:
 ##     godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_skin_detail.gd -gexit
@@ -27,6 +27,13 @@ func test_details_travel_in_the_look() -> void:
 	for i in CharacterAppearance.SKIN_DETAILS.size():
 		assert_almost_eq(float(b.get(CharacterAppearance.SKIN_DETAILS[i])), values[i], 0.5 / 255.0, String(CharacterAppearance.SKIN_DETAILS[i]))
 	assert_eq(a.to_bytes()[0], CharacterAppearance.VERSION)
+	var flaws := [0.7, 0.3, 1.0, 0.15]
+	for i in CharacterAppearance.SKIN_FLAWS.size():
+		a.set(CharacterAppearance.SKIN_FLAWS[i], flaws[i])
+	b = CharacterAppearance.decode(a.encode())
+	for i in CharacterAppearance.SKIN_FLAWS.size():
+		assert_almost_eq(float(b.get(CharacterAppearance.SKIN_FLAWS[i])), flaws[i], 0.5 / 255.0, String(CharacterAppearance.SKIN_FLAWS[i]))
+	assert_eq(a.shape_hash(), CharacterAppearance.preset("default_male").shape_hash(), "no new body for a scar")
 
 
 func test_details_are_colours_not_shape() -> void:
@@ -78,6 +85,7 @@ func test_the_shaders_get_them() -> void:
 	var a: CharacterAppearance = CharacterAppearance.preset("default_male")
 	a.freckles = 0.6
 	a.eye_bags = 0.4
+	a.scars = 0.8
 	looks.set_appearance_now(a)
 	for mesh: MeshInstance3D in [looks.body_mesh(), looks.head_mesh()]:
 		var detail: Vector4 = mesh.get_instance_shader_parameter(&"skin_detail")
@@ -85,6 +93,8 @@ func test_the_shaders_get_them() -> void:
 		var marks: Vector4 = mesh.get_instance_shader_parameter(&"skin_marks")
 		assert_almost_eq(marks.x, 0.4, 0.01, "shadows under the eyes")
 		assert_between(marks.z, 0.0, 1.0, "the person's seed")
+		var flaws: Vector4 = mesh.get_instance_shader_parameter(&"skin_flaws")
+		assert_almost_eq(flaws.z, 0.8, 0.01, "scars")
 	var face: ShaderMaterial = CharacterMaterials.human_material(&"Face", a) as ShaderMaterial
 	assert_not_null(face.get_shader_parameter(&"region_texture"))
 	assert_not_null(face.get_shader_parameter(&"line_maps"), "the lines of a face")
