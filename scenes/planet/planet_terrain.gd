@@ -2634,6 +2634,9 @@ func _join_worker_tasks() -> void:
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
 	_modifier_warm_tasks.clear()
+	for id in _forest_tasks:
+		join_task(id)
+	_forest_tasks.clear()
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 		planet_data.join_line_merge()
@@ -6256,8 +6259,12 @@ func _warm_modifier_tile(info: Dictionary) -> void:
 			func() -> void: pd.get_chunk_modifiers(nside, ip), false, "modifier tile")
 
 
-## Release the finished _warm_modifier_tile tasks.
+## Release the finished _warm_modifier_tile and _scatter_forest tasks.
 func _collect_modifier_warm_tasks() -> void:
+	for i in range(_forest_tasks.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_forest_tasks[i]):
+			PerfTasks.wait(_forest_tasks[i], "planet_terrain")
+			_forest_tasks.remove_at(i)
 	for key: String in _modifier_warm_tasks.keys():
 		var id: int = _modifier_warm_tasks[key]
 		if WorkerThreadPool.is_task_completed(id):
@@ -7285,23 +7292,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		var _pz_forest := _get_chunk_populate_zones(info)
 		var _has_forest := _zones_have_biome(_pz_forest, ForestTemperateForestTerrain.BIOME_TYPE)
 		if _has_forest:
-			var _lf_forest := planet_data.get_chunk_linear_features(
-				_get_export_ipix(info))
-			var tree_mm := ForestTemperateForestSpawner.scatter_trees_hp(
-				planet_data, null, info.nside, info.ipix,
-				chunk_center, lod, _pz_forest, _lf_forest)
-			if tree_mm:
-				var tree_mmi := MultiMeshInstance3D.new()
-				tree_mmi.multimesh = tree_mm
-				tree_mmi.name = key + "_forest_trees"
-				tree_mmi.position = chunk_center
-				tree_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				var corners_tree: Array = HEALPix.get_pixel_corners(info.nside, info.ipix)
-				var chunk_diag: float = (corners_tree[0] * planet_data.radius).distance_to(corners_tree[2] * planet_data.radius)
-				DrawRange.track(tree_mmi, "foliage_distance", 0.0, chunk_diag * 3.0)
-				tree_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				_chunks_node.add_child(tree_mmi)
-				info["forest"] = tree_mmi
+			_scatter_forest(info, mi, _pz_forest, planet_data.get_chunk_linear_features(_get_export_ipix(info)))
 
 	_perf_end("asm:flora", _tk)
 	_tk = _perf_begin()
@@ -8549,6 +8540,47 @@ func _refresh_road_visibility_around(nside: int, ipix: int) -> void:
 			break
 		ns >>= 1
 		ip >>= 2
+
+
+## The tasks looking for the trees of a temperate forest (_scatter_forest) not joined yet.
+var _forest_tasks: Array[int] = []
+
+
+## The trees of the temperate forests [param zones] of chunk [param info], shown by [param mi]: looked for on a worker, 14-16 ms of
+## the main thread each time such a chunk came (Tarsis 4, 2026-12-24), then stood by _show_forest. Along an old river bed
+## ([param features]), here: looking there writes in the bed's record, which every thread shares.
+func _scatter_forest(info: Dictionary, mi: MeshInstance3D, zones: Array, features: Array) -> void:
+	var data := planet_data
+	var nside := int(info.nside)
+	var ipix := int(info.ipix)
+	var center := mi.position
+	var lod := int(info.lod)
+	if features.any(func(f: Dictionary) -> bool: return f.get("type", "") == "maritime_river-river"):
+		_show_forest(info, mi.get_instance_id(),
+				ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features))
+		return
+	var chunk_id := mi.get_instance_id()
+	_forest_tasks.append(PerfTasks.add_task("flora:forest", func() -> void:
+		var trees := ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features)
+		if trees != null:
+			PerfTasks.deferred("flora:forest_shown", _show_forest.bind(info, chunk_id, trees))))
+
+
+## Stands [param trees] by the chunk of [param info], unless the mesh they were made for ([param chunk_id]) has gone meanwhile.
+func _show_forest(info: Dictionary, chunk_id: int, trees: MultiMesh) -> void:
+	var mi := instance_from_id(chunk_id) as MeshInstance3D
+	if trees == null or mi == null or mi.is_queued_for_deletion() or info.get("mesh_instance") != mi:
+		return
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = trees
+	node.name = str(info.key) + "_forest_trees"
+	node.position = mi.position
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var corners: Array = HEALPix.get_pixel_corners(int(info.nside), int(info.ipix))
+	DrawRange.track(node, "foliage_distance", 0.0, (corners[0] * planet_data.radius).distance_to(corners[2] * planet_data.radius) * 3.0)
+	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	_chunks_node.add_child(node)
+	info["forest"] = node
 
 
 func _remove_chunk(key: String) -> void:
