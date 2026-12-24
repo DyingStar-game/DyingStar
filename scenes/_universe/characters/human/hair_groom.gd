@@ -63,7 +63,35 @@ const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
 ## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
 ## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
 ## player sees their own character).
-const PART_FADE: float = 0.04
+const PART_FADE: float = 0.045
+## ... and is closed by the time it gets there: it starts to turn PART_LEAD (m) in front of the whorl. The top of the
+## skull is flat from 1 cm in front of its centre to 6 cm behind: parted all along it, a head of hair showed the
+## parting in its outline, two humps with a valley between them -- the top of a heart (up to 17 mm deep on the
+## reference looks of 2026-12-24, where photos of parted hair show a dome).
+const PART_LEAD: float = 0.065
+## Hair leaves a parting lying on the scalp: how far it stands off the head comes in over PART_RISE (m) from the line,
+## from PART_FLAT of it at the line itself (0..1; higher = a deeper furrow).
+const PART_RISE: float = 0.07
+const PART_FLAT: float = 0.12
+## Past its parting, hair falls straight back within this far of the middle of the head (m) and spreads a little beyond:
+## it covers the end of the line instead of opening on it.
+const PART_CLOSED: float = 0.05
+## ... and piles up over it: this much nearer the top of the volume than its own layer (0..1).
+const PART_PILED: float = 0.6
+## A hair stands off the head by this share of its own length at most (0..1), whatever the volume: 13 mm of coils
+## floated 4 cm over the skull, the cap of a mushroom over shaved sides.
+const VOLUME_OF_LENGTH: float = 0.4
+## Hair up to CLING_LENGTH.x (m) on top follows the head's curve -- combed and held by its neighbours, it bends with
+## it -- and past .y it hangs from the head's widest point, its weight taking over: let go everywhere, short hair
+## stuck out over the temples and the ears, a brim round the head. CLING_REACH (m): farther off the head, a hair is no
+## longer lying on it.
+const CLING_LENGTH := Vector2(0.06, 0.2)
+const CLING_REACH: float = 0.05
+## Short sides under a parted top (sides under SWEPT_SIDES.x of the top, 0..1; none past .y) are combed back over the
+## ears as much as down, up to a top of SWEPT_TOP.x (m), none past .y: combed straight down, a man's side parting was
+## a bowl.
+const SWEPT_SIDES := Vector2(0.45, 0.65)
+const SWEPT_TOP := Vector2(0.15, 0.22)
 ## Under the neck (this far under the skull's centre, m), a hair the body stops short of SHOULDER_STOPS of its step
 ## has landed on a shoulder or on the back: it goes on down the slope it landed on, a whole step at a time, never
 ## sideways, and over a level shoulder to the front or to the back -- the side of SHOULDER_Z (from the centre, m)
@@ -213,7 +241,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume"]
+		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -356,6 +384,9 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["flow"] = ["crown", "part_centre", "part_left", "part_right", "back", "back", "back"][cut.part]
 	var parted: bool = cut.part == HairCut.Part.CENTRE or cut.part == HairCut.Part.LEFT or cut.part == HairCut.Part.RIGHT
 	s["curtain"] = smoothstep(CURTAIN_LENGTH.x, CURTAIN_LENGTH.y, top) if parted and cut.fringe < 0.02 else 0.0
+	s["swept"] = (1.0 - smoothstep(SWEPT_SIDES.x, SWEPT_SIDES.y, cut.sides)) * (1.0 - smoothstep(SWEPT_TOP.x, SWEPT_TOP.y, top)) \
+			if parted else 0.0
+	s["cling"] = (1.0 - smoothstep(CLING_LENGTH.x, CLING_LENGTH.y, top)) * (1.0 - coily)
 	s["quiff"] = 0.0
 	if cut.part == HairCut.Part.UP:  # the front swept up off the forehead, then back
 		s["quiff"] = lerpf(0.5, 1.0, cut.volume)
@@ -366,6 +397,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["gravity"] = 0.1
 		s["comb"] = 0.5
 		s["stiff"] = 0.7
+		s["cling"] = 0.0
 	s["tie"] = cut.tie
 	s["flyaways"] = cut.flyaways
 	s["loose_len"] = maxf(top, 0.06)  # a loose hair keeps the cut's length, even from a tied head
@@ -384,6 +416,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["fringe"] = 0.0
 		s["curtain"] = 0.0
 		s["top_volume"] = 0.0
+		s["cling"] = 0.0
 		s["tail"] = maxf(top * 0.9, 0.12)
 		s["bun"] = 0.03 + 0.015 * smoothstep(0.1, 0.5, top)
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
@@ -534,9 +567,10 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		"part_centre", "part_left", "part_right":
 			var part_x: float = {"part_centre": 0.0, "part_left": 0.028, "part_right": -0.028}[kind]
 			var side: float = 1.0 if rel.x >= part_x else -1.0
-			f = Vector3(side * 0.95, -0.7, -0.2)
-			var behind: float = smoothstep(0.0, PART_FADE, _head.crown.z - p.z)
-			f = f * (1.0 - behind) + Vector3(side * 0.2, -1.0, -0.25) * behind
+			var swept: float = style["swept"]
+			f = Vector3(side * 0.95, -0.7, -0.2) * (1.0 - swept) + Vector3(side * 0.6, -0.35, -0.85) * swept
+			var behind: float = _past_parting(p)
+			f = f * (1.0 - behind) + Vector3(pow(clampf(rel.x / PART_CLOSED, -1.0, 1.0), 3.0) * 0.2, -1.0, -0.25) * behind
 			if style["fringe"] > 0.0:  # the front falls forward over the forehead
 				var front: float = smoothstep(FRINGE_FALLS.x, FRINGE_FALLS.y, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
 				f = f * (1.0 - front) + Vector3(0.0, -0.8, 0.75) * front
@@ -554,6 +588,11 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
 		f = f * (1.0 - front) + Vector3((1.0 if rel.x >= 0.0 else -1.0) * 0.6, 0.25, -0.8) * front
 	return f.normalized()
+
+## How far a parting is closed at [param p], 0 (combed aside) .. 1 (the whorl and behind it).
+func _past_parting(p: Vector3) -> float:
+	return smoothstep(-PART_LEAD, PART_FADE - PART_LEAD, _head.crown.z - p.z)
+
 
 
 ## Where a tied head of hair is gathered, from the skull's centre.
@@ -579,6 +618,7 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["frizz_carry"] = FLYAWAY_CARRY
 	s["quiff"] = 0.0
 	s["curtain"] = 0.0
+	s["cling"] = 0.0
 	s["top_volume"] = 0.0
 	return s
 
@@ -680,7 +720,7 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 			grow_style = _loose_style(style)
 		var strand: PackedVector3Array = _smoothed(_grow_one(root, normal, length, layer, grow_style, reach), n)
 		if style["curl"] > 0.0:
-			strand = _curl(strand, style, 0.0015 + float(style["volume"]) * layer)
+			strand = _curl(strand, style, 0.0015 + minf(float(style["volume"]), length * VOLUME_OF_LENGTH) * layer)
 		# Hair frames a face, it does not hang across it: what falls in front of it is drawn aside -- or, coming
 		# from its middle (a fringe), ends there: drawn aside, it would cross the eyes. Aside on the side the hair
 		# came from: by its root's side, a hair combed over the parting (a side part) was thrown from one cheek to
@@ -758,7 +798,8 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var n: int = int(style["strand_seg"]) + 1
 	var seg: int = n - 1
 	var step: float = length / seg
-	var clear: float = 0.0015 + float(style["volume"]) * layer
+	var volume: float = minf(float(style["volume"]), length * VOLUME_OF_LENGTH)
+	var clear: float = 0.0015 + volume * layer
 	var comb: Vector3 = _flow(style["flow"], root, style)
 	comb -= normal * comb.dot(normal)
 	# A quiff: the front's hairs stand off the forehead and hold up against their weight.
@@ -778,7 +819,9 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var edge_y: float = _head.centre.y + FACE_TOP_FROM_CENTRE + CURTAIN_ABOVE * layer
 	var part_x: float = 0.028 if style["flow"] == "part_left" else (-0.028 if style["flow"] == "part_right" else 0.0)
 	var part_side: float = 1.0 if rel.x >= part_x else -1.0
-	var top_volume: float = float(style["top_volume"]) * layer
+	var top_volume: float = float(style["top_volume"])
+	var parted: bool = String(style["flow"]).begins_with("part")
+	var cling: float = float(style["cling"]) * (1.0 - quiff)
 	var over: float = 0.0
 	var carry: float = float(style.get("frizz_carry", 0.0))
 	var push := Vector3.ZERO
@@ -812,11 +855,21 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 				want = falling.lerp(along.normalized(), curtain)
 		var previous: Vector3 = point
 		point += want.normalized() * step
-		var off: float = clear * minf(1.0, 0.5 + 0.5 * t * seg)
+		var off: float = volume
 		if top_volume > 0.0:
-			off += top_volume * minf(1.0, 0.5 + 0.5 * t * seg) \
-					* smoothstep(TOP_VOLUME_FROM, TOP_VOLUME_FULLY, (point - _head.centre).normalized().y)
+			off += top_volume * smoothstep(TOP_VOLUME_FROM, TOP_VOLUME_FULLY, (point - _head.centre).normalized().y)
+		if parted:
+			var closed: float = _past_parting(point)
+			var beside: float = smoothstep(0.0, PART_RISE, absf(point.x - _head.centre.x - part_x))
+			off *= lerpf(PART_FLAT, 1.0, maxf(closed, beside)) * lerpf(layer, 1.0, PART_PILED * closed * (1.0 - beside))
+		else:
+			off *= layer
+		off += 0.0015
 		for _pass in 2:
+		if cling > 0.0:
+			var near: Array = _head.surface(point)
+			if float(near[0]) > off and float(near[0]) < CLING_REACH:
+				point -= (near[1] as Vector3) * ((float(near[0]) - off) * cling)
 			point = _clear_of_head(point, off)
 		if point.y < _head.centre.y - SHOULDER_BELOW and point.distance_to(previous) < step * SHOULDER_STOPS:
 			var up: Vector3 = _head.surface(point)[1]

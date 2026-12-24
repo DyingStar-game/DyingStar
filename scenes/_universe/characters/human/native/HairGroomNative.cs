@@ -29,7 +29,7 @@ public partial class HairGroomNative : RefCounted
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
         Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
-        FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27;
+        FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27, Cling = 28, Swept = 29;
     // HairGroom.CURL_LOCKS (a Vector3 there: single precision, hence 0.35f).
     private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
@@ -69,6 +69,7 @@ public partial class HairGroomNative : RefCounted
         s[Quiff] = 0.0;
         s[Curtain] = 0.0;
         s[TopVolume] = 0.0;
+        s[Cling] = 0.0;
         return s;
     }
     private const double ShellOnlyBelow = 0.012;
@@ -88,9 +89,11 @@ public partial class HairGroomNative : RefCounted
     private const double FringeFallsFrom = 0.033;
     private const double FringeFallsFully = 0.041;
     // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
-    private const double PartFade = 0.04, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
+    private const double PartFade = 0.045, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
     private const double ShoulderAcross = 0.3, ShoulderDown = 0.15, LandingBelow = 0.08, ShoulderSideways = 0.5;
     private const int LandingRounds = 2;
+    // HairGroom.PART_LEAD, PART_RISE, PART_FLAT, PART_CLOSED, PART_PILED, VOLUME_OF_LENGTH, CLING_REACH.
+    private const double PartLead = 0.065, PartRise = 0.07, PartFlat = 0.12, PartClosed = 0.05, PartPiled = 0.6, VolumeOfLength = 0.4, ClingReach = 0.05;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -188,6 +191,9 @@ public partial class HairGroomNative : RefCounted
         return p + Mul(n, clear - d);
     }
 
+    /// <summary>HairGroom._past_parting: how far a parting is closed there.</summary>
+    private double PastParting(Vector3 p) => Smoothstep(-PartLead, PartFade - PartLead, (double)_crown.Z - (double)p.Z);
+
     private Vector3 Flow(int kind, Vector3 p, double[] style, int tie)
     {
         Vector3 rel = p - _centre;
@@ -206,9 +212,11 @@ public partial class HairGroomNative : RefCounted
             {
                 double partX = kind == FlowCentre ? 0.0 : (kind == FlowLeft ? 0.028 : -0.028);
                 double side = rel.X >= partX ? 1.0 : -1.0;
-                f = new Vector3((side * 0.95), -0.7, -0.2);
-                double behind = Smoothstep(0.0, PartFade, (double)_crown.Z - (double)p.Z);
-                f = Mul(f, 1.0 - behind) + Mul(new Vector3(side * 0.2, -1.0, -0.25), behind);
+                double swept = style[Swept];
+                f = Mul(new Vector3(side * 0.95, -0.7, -0.2), 1.0 - swept) + Mul(new Vector3(side * 0.6, -0.35, -0.85), swept);
+                double behind = PastParting(p);
+                double aside = Math.Clamp((double)rel.X / PartClosed, -1.0, 1.0);
+                f = Mul(f, 1.0 - behind) + Mul(new Vector3(aside * aside * aside * 0.2, -1.0, -0.25), behind);
                 if (style[Fringe] > 0.0)
                 {
                     double front = Smoothstep(FringeFallsFrom, FringeFallsFully, rel.Z) * (Math.Abs((double)rel.X) < 0.06 ? 1.0 : 0.0);
@@ -353,7 +361,7 @@ public partial class HairGroomNative : RefCounted
             }
             Vector3[] strand = Smoothed(GrowOne(root, normal, length, layer, growStyle, growFlow, tie, reach), n);
             if (style[Curl] > 0.0)
-                strand = CurlStrand(strand, style, 0.0015 + style[Volume] * layer);
+                strand = CurlStrand(strand, style, 0.0015 + Math.Min(style[Volume], length * VolumeOfLength) * layer);
             // Aside on the side the hair came from, not its root's (a hair combed over a side parting crossed the face).
             // A curtain hangs nearer the eyes (HairGroom.CURTAIN_COVER).
             double cover = CurtainCover * growStyle[Curtain];
@@ -424,7 +432,8 @@ public partial class HairGroomNative : RefCounted
         int n = (int)style[StrandSeg] + 1;
         int seg = n - 1;
         double step = length / seg;
-        double clear = 0.0015 + style[Volume] * layer;
+        double volume = Math.Min(style[Volume], length * VolumeOfLength);
+        double clear = 0.0015 + volume * layer;
         Vector3 comb = Flow(flow, root, style, tie);
         comb -= Mul(normal, comb.Dot(normal));
         Vector3 rel = root - _centre;
@@ -444,7 +453,9 @@ public partial class HairGroomNative : RefCounted
         double edgeY = (double)_centre.Y + FaceTopFromCentre + CurtainAbove * layer;
         double partX = flow == FlowLeft ? 0.028 : (flow == FlowRight ? -0.028 : 0.0);
         double partSide = (double)rel.X >= partX ? 1.0 : -1.0;
-        double topVolume = style[TopVolume] * layer;
+        double topVolume = style[TopVolume];
+        bool parted = flow == FlowCentre || flow == FlowLeft || flow == FlowRight;
+        double cling = style[Cling] * (1.0 - quiff);
         double over = 0.0;
         double carry = style[FrizzCarry];
         Vector3 push = Vector3.Zero;
@@ -479,12 +490,28 @@ public partial class HairGroomNative : RefCounted
             }
             Vector3 previous = point;
             point += Mul(want.Normalized(), step);
-            double off = clear * Math.Min(1.0, 0.5 + 0.5 * t * seg);
+            double off = volume;
             if (topVolume > 0.0)
-                off += topVolume * Math.Min(1.0, 0.5 + 0.5 * t * seg)
-                    * Smoothstep(TopVolumeFrom, TopVolumeFully, (point - _centre).Normalized().Y);
+                off += topVolume * Smoothstep(TopVolumeFrom, TopVolumeFully, (point - _centre).Normalized().Y);
+            if (parted)
+            {
+                double closed = PastParting(point);
+                double beside = Smoothstep(0.0, PartRise, Math.Abs((double)point.X - (double)_centre.X - partX));
+                off *= Lerp(PartFlat, 1.0, Math.Max(closed, beside)) * Lerp(layer, 1.0, PartPiled * closed * (1.0 - beside));
+            }
+            else
+            {
+                off *= layer;
+            }
+            off += 0.0015;
             for (int pass = 0; pass < 2; pass++)
                 point = ClearOfHead(point, off);
+            if (cling > 0.0)
+            {
+                var (away, outward) = Surface(point);
+                if (away > off && away < ClingReach)
+                    point -= Mul(outward, (away - off) * cling);
+            }
             // A hair landed on a shoulder goes on over it, to the front or to the back, and falls from its edge.
             if ((double)point.Y < (double)_centre.Y - ShoulderBelow && point.DistanceTo(previous) < step * ShoulderStops)
             {
