@@ -136,7 +136,7 @@ func test_a_blink_is_fast_down_and_slower_up() -> void:
 	assert_gt(FaceLife.BLINK_OPEN_S, FaceLife.BLINK_CLOSE_S)
 
 
-func test_gaze_and_speech_weights() -> void:
+func test_gaze_weights() -> void:
 	var left: Dictionary = FaceLife.gaze_weights(Vector2(9.0, 0.0))
 	assert_almost_eq(left[&"look_left"], 9.0 / FaceLife.LOOK_LEFT_DEG, 1e-6)
 	assert_eq(left[&"look_right"], 0.0)
@@ -144,12 +144,75 @@ func test_gaze_and_speech_weights() -> void:
 	assert_eq(far[&"look_right"], 1.0, "a shape never goes past its full weight")
 	assert_eq(far[&"look_down"], 1.0)
 	assert_eq(far[&"look_up"], 0.0)
-	for t in 50:
-		var silent: Dictionary = FaceLife.speech_weights(0.0, t * 0.037)
-		var loud: Dictionary = FaceLife.speech_weights(1.0, t * 0.037)
-		for shape: StringName in silent:
-			assert_eq(silent[shape], 0.0)
-			assert_between(loud[shape], 0.0, 0.85)
+
+
+func test_a_written_line_is_said_by_the_lips_then_they_stop() -> void:
+	var puppet: Node3D = _puppet(CharacterAppearance.random(59), true)
+	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+	var face: FaceLife = puppet.get_node("FaceLife")
+	face.expression_strength = 0.0  # (the lips it presses for no reason are not what is looked at)
+	var most: Dictionary = {}
+	var shape := func(name: StringName) -> float:
+		return looks.head_mesh().get_blend_shape_value(looks.face_shape_index(name))
+	face.say("Papa va au bout du four.")
+	assert_true(face.is_speaking())
+	var steps: int = 0
+	while face.is_speaking() and steps < 600:
+		face._process(1.0 / 60.0)
+		steps += 1
+		for name: StringName in MouthSpeech.SHAPES:
+			most[name] = maxf(most.get(name, 0.0), shape.call(name))
+	assert_between(steps / 60.0, 1.0, 3.0, "24 letters take a second or two")
+	assert_gt(most[&"mouth_closed"], 0.7, "the lips meet on a p and a b")
+	assert_gt(most[&"jaw_open"], 0.2, "and open on an a")
+	assert_gt(most[&"lip_bitten"], 0.4, "the teeth on the lip for a v")
+	assert_gt(most[&"mouth_round"], 0.4, "rounded for an ou")
+	for _i in 60:
+		face._process(1.0 / 60.0)
+	for name: StringName in MouthSpeech.SHAPES:
+		assert_almost_eq(shape.call(name), 0.0, 0.01, "%s at rest once it is said" % name)
+
+
+## An anger brings the brows down before the eyes; a low brow stops short of them.
+func test_a_low_brow_does_not_shut_the_eyes() -> void:
+	var drops: Dictionary = {&"brows_frown": 0.0055, &"angry": 0.0042, &"brows_up": -0.0074}
+	var anger: Dictionary = {&"brows_frown": 0.6, &"angry": 0.9, &"smile": 0.2}
+	var high: Dictionary = anger.duplicate()
+	FaceLife.keep_brows_off(high, drops, 0.009)
+	assert_eq(high, anger, "room enough")
+	var low: Dictionary = anger.duplicate()
+	FaceLife.keep_brows_off(low, drops, 0.003)
+	assert_almost_eq(low[&"brows_frown"] * 0.0055 + low[&"angry"] * 0.0042, 0.003, 1e-6)
+	assert_almost_eq(low[&"angry"] / low[&"brows_frown"], 1.5, 1e-4, "still the same anger")
+	assert_eq(low[&"smile"], 0.2)
+
+
+func test_the_pupils_follow_the_light() -> void:
+	assert_lt(FaceLife.pupils_in(1.0), -0.6, "pinpoints in the full light of day")
+	assert_gt(FaceLife.pupils_in(0.0), 0.6, "wide open at night")
+	assert_between(FaceLife.pupils_in(FaceLife.LIT_ROOM), -0.35, 0.35)
+	var puppet: Node3D = _puppet(CharacterAppearance.random(61), true)
+	var face: FaceLife = puppet.get_node("FaceLife")
+	var head: MeshInstance3D = (puppet.get_node("HumanAppearance") as HumanAppearance).head_mesh()
+	face.daylight = 0.0
+	for _i in 600:
+		face._process(1.0 / 60.0)
+	assert_gt((head.get_instance_shader_parameter(&"face_motion") as Vector4).z, 0.5)
+	face.daylight = 1.0
+	for _i in 120:
+		face._process(1.0 / 60.0)
+	assert_lt((head.get_instance_shader_parameter(&"face_motion") as Vector4).z, -0.4, "they close faster than they open")
+
+
+func test_two_people_do_not_smile_alike() -> void:
+	var one: Vector2 = CharacterAppearance.random(71).lopsided()
+	var other: Vector2 = CharacterAppearance.random(72).lopsided()
+	assert_ne(one, other)
+	assert_eq(one, CharacterAppearance.random(71).lopsided(), "the same person always as they do")
+	for k in 40:
+		var some: Vector2 = CharacterAppearance.random(k).lopsided()
+		assert_lt(absf(some.x), 0.26)
+		assert_lt(absf(some.y), 0.31)
 
 
 func test_voice_meter_gives_a_speaker_its_own_bus_and_takes_it_back() -> void:
@@ -225,7 +288,7 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 	face.expression = &"neutral"
 	for _i in 60:
 		face._process(1.0 / 60.0)
-	for name: StringName in [&"eyes_wide", &"cheeks_raised", &"lips_apart", &"disgusted", &"scared"]:
+	for name: StringName in [&"eyes_wide", &"cheeks_raised", &"lips_apart", &"disgusted", &"teeth_shown"]:
 		assert_almost_eq(shape.call(name), 0.0, 1e-4, "%s gone with the expression" % name)
 
 

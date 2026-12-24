@@ -272,6 +272,15 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners; the tongue is 0.66, the gap between
   them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet.
 
+- **What the lips do with a voice**: `speech_measure.py` (RAVDESS' 24 actors, 1 430 takes, voice and tracked face). Ordinary
+  speech parts the lips by 1.9 mm (median), 12 mm at the widest; a "b" shuts them; they are 33 to 67 ms ahead of the sound.
+  A sound tells a quarter of what the lips do, even to a neural net trained on these takes: `MouthSpeech.of_bands` keeps to
+  phonetics' own rules, checked on the mean of the 24 actors saying the same sentence -- its width follows theirs at 0.85,
+  its opening at 0.6 to 0.7, as wide as theirs. The mouth used to open by the voice's level alone.
+- **What a face does for nothing**: the same tool. The brows wander by 0.35 mm on a silent face and 0.8 on a speaking one, the
+  corners of the lips by 0.55 and 1.4, each forgetting where it was in about 0.3 s; speaking, one blinks 26 times a minute.
+  The two halves of a face are not as strong: `CharacterAppearance.lopsided`.
+
 ## The hair people wear (random heads)
 
 `assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from:

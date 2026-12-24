@@ -2,7 +2,8 @@ class_name FaceLife
 extends Node
 
 ## What makes a face alive when seen close up: it blinks, its eyes dart and settle, glance at whoever
-## looks at it, its mouth moves when its voice is heard, and its brows and lips never quite stay still.
+## looks at it, its lips say what its voice says -- or the line written over its head -- its pupils follow the light,
+## and its brows and lips never quite stay still.
 ##
 ## Drives the blend shapes of the puppet's live head (HumanAppearance.face_life,
 ## HumanBuilder.LIFE_SHAPES). Does nothing -- and costs nothing -- while the head is not live: an avatar
@@ -23,7 +24,7 @@ extends Node
 ## Strength of the idle expressions (brows, squint, the hint of a smile), 0..2: 0 = a still face, 1 = as
 ## tuned, higher = more animated.
 @export_range(0.0, 2.0) var expression_strength: float = 1.0
-## How wide the mouth opens for a voice, 0..2: 1 = as tuned, lower for a mumble.
+## How wide the mouth opens for a voice or a line, 0..2: 1 = as people do, lower for a mumble.
 @export_range(0.0, 2.0) var speech_gain: float = 1.0
 ## This face is our own player's: its mouth follows our microphone (VoiceMeter.own_level) instead of a
 ## speaker. Set by PlayerClient.
@@ -67,11 +68,14 @@ const EXPRESSIONS: Dictionary = {
 	&"disgust": {&"disgusted": 0.45, &"angry": 0.3, &"brows_frown": 0.5, &"squint": 0.35, &"mouth_corners_down": 0.3},
 	&"fear": {&"eyes_wide": 0.9, &"brows_up": 0.45, &"sad": 0.6, &"brows_frown": 0.2, &"jaw_open": 0.22, &"mouth_wide": 0.15},
 }
-## The idle shapes the temper and the drift move (_express): an expression held quiets them.
-const IDLE_SHAPES: Array[StringName] = [&"brows_up", &"brows_frown", &"squint", &"smile", &"happy", &"sad", &"angry"]
 ## A laugh shakes: the jaw drops and closes a little, in "ha"s (per second), by up to this weight.
 const LAUGH_HA_PER_S: float = 4.5
 const LAUGH_HA_WEIGHT: float = 0.18
+## A brow that frowns brings its skin down before the eye: no lower than this over the eye's middle (m), however angry the
+## face. Low brows, or old ones, have little way to go: unchecked they shut the eyes like a visor.
+const BROW_OVER_EYE: float = 0.0012
+## A shape that moves that skin by less than this at full weight (m) is not counted.
+const BROW_MOVES: float = 0.0009
 ## How deep a held expression folds the cheeks (face_motion, 0..1): fully, the fold caught the key light in a
 ## white streak on a dark cheek.
 const EXPRESSION_FOLDS: float = 0.5
@@ -88,7 +92,6 @@ const SHAPE_LINES: Dictionary = {
 	&"sad": Vector4(0.25, 0.2, 0.0, 0.1),
 	&"angry": Vector4(0.0, 0.35, 0.1, 0.15),
 	&"disgusted": Vector4(0.0, 0.4, 0.4, 0.6),
-	&"scared": Vector4(0.5, 0.2, 0.0, 0.1),
 	&"mouth_corners_down": Vector4(0.0, 0.0, 0.0, 0.4),
 	&"mouth_wide": Vector4(0.0, 0.0, 0.0, 0.3),
 	&"blink_left": Vector4(0.0, 0.0, 0.1, 0.0),
@@ -98,8 +101,55 @@ const SHAPE_LINES: Dictionary = {
 const LINES_OF_THE_YOUNG: float = 0.4
 ## The deepest an expression makes them.
 const LINES_DEEPEST: float = 1.2
+## A face at rest, silent (x) and speaking (y), measured on 24 actors (RAVDESS, tools/character/face_survey/README.md): how
+## far its brows go up or down with the mood of the moment (weight, standard deviation), over about how long (s); then how
+## much they twitch over that, which takes DRIFT_TWITCH_S; and the same mood for the corners of the lips.
+const DRIFT_BROWS := Vector2(0.06, 0.13)
+const DRIFT_BROWS_S := Vector2(4.0, 2.2)
+const DRIFT_TWITCH := Vector2(0.012, 0.07)
+const DRIFT_TWITCH_S: float = 0.35
+const DRIFT_CORNERS := Vector2(0.05, 0.08)
+## The brows' way down is shorter than their way up, and its shape stronger: what a weight down is worth up.
+const FROWN_PER_RAISE: float = 1.6
+## Speaking, one blinks 26 times a minute rather than 15: how much shorter the wait between two blinks is.
+const SPEAKING_BLINKS: float = 0.6
+## The small things a face does for no reason, now and then: what each moves, how long it lasts (s), and how likely it is
+## silent and speaking.
+const ACTS: Array = [
+	[{&"mouth_closed": 0.55}, 0.9, 1.0, 0.0],  # lips pressed
+	[{&"mouth_corners_down": 0.3, &"mouth_closed": 0.25}, 1.1, 0.5, 0.0],
+	[{&"smile": 0.22, &"cheeks_raised": 0.15}, 1.4, 0.7, 0.2],
+	[{&"brows_up": 0.22}, 0.55, 0.6, 1.6],  # what is said matters
+	[{&"brows_up": 0.3, &"eyes_wide": 0.12}, 0.8, 0.2, 0.7],
+	[{&"brows_frown": 0.3, &"squint": 0.12}, 1.0, 0.5, 0.6],
+	[{&"squint": 0.25}, 0.7, 0.5, 0.2],
+	[{&"mouth_round": 0.12, &"mouth_closed": 0.3}, 0.8, 0.4, 0.0],
+]
+## Between two of them, on average (s), silent and speaking.
+const ACT_EVERY_S := Vector2(7.0, 3.5)
+## The lips take a sound's shape in this long, and leave it in that long (s, time constants).
+const LIPS_IN_S: float = 0.036
+const LIPS_OUT_S: float = 0.077
+## The life shapes that part the lips.
+const PART_THE_LIPS: Array[StringName] = [&"happy", &"lips_apart", &"jaw_open", &"teeth_shown", &"mouth_wide"]
+## How much each person's way of speaking opens the mouth, from one to the next (standard deviation, as a share).
+const ARTICULATION: float = 0.2
+## The voice's loudest is forgotten this fast (dB/s): what is loud is told against it (MouthSpeech.of_bands).
+const LOUDEST_FADES_DB_S: float = 3.0
+## The pupils (-1 pinpoint .. 1 wide open) in the full light of day, in a lit room, in the dark; how fast they close and
+## open (per second), and how much they breathe.
+const PUPIL_IN_SUN: float = -0.8
+const PUPIL_IN_DARK: float = 0.85
+const PUPIL_CLOSES: float = 2.5
+const PUPIL_OPENS: float = 0.5
+const PUPIL_BREATH: float = 0.09
+## What an expression held does to them.
+const PUPIL_FELT: Dictionary = {&"fear": 0.4, &"surprise": 0.3, &"laugh": 0.15, &"smile": 0.1, &"angry": -0.15, &"disgust": -0.3}
 ## Highest weight a life shape is given (an expression's may pass 1, see EXPRESSIONS).
 const MAX_SHAPE_WEIGHT: float = 2.0
+
+## What a lit room is worth, against the star's full light.
+const LIT_ROOM: float = 0.02
 
 ## Voice level 0..1 fed from outside (a test, a scripted line); the larger of this and the metered voice
 ## moves the mouth.
@@ -109,6 +159,9 @@ var gaze_point := Vector3.ZERO
 var has_gaze_point: bool = false
 ## The expression held (an EXPRESSIONS key): the face eases into it and keeps it until told otherwise.
 var expression: StringName = &"neutral"
+## How bright it is where the face is: the share of the star's full light it gets, 0 at night (PlayerClient); a lit room
+## unless told.
+var daylight: float = LIT_ROOM
 
 var _looks: HumanAppearance
 var _rng := RandomNumberGenerator.new()
@@ -126,11 +179,27 @@ var _jitter := Vector2.ZERO
 var _jitter_in: float = 0.0
 var _eyes := Vector2.ZERO  # yaw (to the character's left), pitch (up), deg
 var _voice: float = 0.0
+var _loudest: float = -90.0  # dB, lately (MouthSpeech.of_bands)
+var _lips := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])  # MouthSpeech.SHAPES, eased
+var _line: String = ""  # the sounds of the line being said (MouthSpeech.sounds_of)
+var _line_t: float = 0.0
+var _articulation: float = 1.0
+var _brows := Drift.new()
+var _twitch := Drift.new()
+var _corners := Drift.new()
+var _lids := Drift.new()
+var _act: Array = []  # the ACTS entry being done
+var _act_t: float = 0.0
+var _act_in: float = 3.0
+var _pupil: float = 0.0
+var _breath := Drift.new()
 var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
 var _lid_room: float = 1.0  # what a blink has left to close (CharacterAppearance.lid_room)
 var _lined: float = 0.5  # how deep this person's expressions fold their skin (LINES_OF_THE_YOUNG .. 1)
+var _brow_way: float = INF  # how far this person's brows may come down (m)
+var _brow_drops: Dictionary = {}  # life shape -> how far it brings them down (m, less than 0: up)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
 var _holding: float = 0.0  # 0..1: how far into a held expression (not neutral) the face is
 
@@ -162,6 +231,7 @@ func _on_appearance_applied() -> void:
 	_lined = lerpf(LINES_OF_THE_YOUNG, 1.0, _looks.appearance.wrinkles)
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.shape_hash()
+	_articulation = clampf(1.0 + ARTICULATION * _own_way(), 0.6, 1.5)
 	var kind: float = temper.randf()
 	_mood = Vector3.ZERO
 	if kind < 0.35:
@@ -172,17 +242,40 @@ func _on_appearance_applied() -> void:
 		_mood.z = temper.randf_range(0.05, 0.15)
 
 
+## How much more than others this person moves its lips to speak, in standard deviations.
+func _own_way() -> float:
+	var own := RandomNumberGenerator.new()
+	own.seed = hash([_looks.appearance.shape_hash(), "speech"])
+	return own.randfn()
+
+
+## Say [param line] now: a line written over the head, that no voice says. The lips spell it out, and stop.
+func say(line: String) -> void:
+	_line = MouthSpeech.sounds_of(line)
+	_line_t = 0.0
+
+
+## Whether the face speaks now, aloud or not.
+func is_speaking() -> bool:
+	return _voice > 0.05 or not _line.is_empty()
+
+
 ## A blend shape weight (0..1) is sent to the head again once it has moved by more than this.
 const SEND_STEP := 0.002
 ## Blend shape index -> the weight last sent to the head, and the smile last sent to the look.
 var _sent_weights: Dictionary = {}
 var _sent_smile: float = -1.0
+var _sent_pupil: float = 0.0
+## The pupils are sent again once they have moved by more than this.
+const PUPIL_STEP: float = 0.01
 ## The lines last sent to the look (LINES_STEP), and what a line must deepen by to be sent again.
 var _sent_lines := Vector4(-1.0, 0.0, 0.0, 0.0)
 const LINES_STEP: float = 0.01
 
 
 func _process(delta: float) -> void:
+	if not _line.is_empty():  # said even if nobody is near enough to see it
+		_line_t += delta
 	if not _looks.is_live():
 		if _shown_head != 0:
 			_shown_head = 0
@@ -196,9 +289,11 @@ func _process(delta: float) -> void:
 		_indices.clear()
 		_sent_weights.clear()
 		_sent_smile = -1.0
+		_sent_pupil = INF
 		_sent_lines.x = -1.0
 		for shape: Array in HumanBuilder.LIFE_SHAPES:
 			_indices[shape[0]] = _looks.face_shape_index(shape[0])
+		_read_brows(_looks.live_bake())
 		var skeleton := head.get_parent() as Skeleton3D
 		_head_bone = skeleton.find_bone("Head") if skeleton != null else -1
 		ClientPerf.scope_end("face:new_head", tok)
@@ -208,9 +303,16 @@ func _process(delta: float) -> void:
 	_blink(delta)
 	_gaze(delta, head)
 	_speak(delta)
-	_express()
+	_express(delta)
+	_widen_pupils(delta)
 	var folds: float = maxf(_values.get(&"smile", 0.0), _values.get(&"happy", 0.0))
 	_hold_expression(delta)
+	keep_brows_off(_values, _brow_drops, _brow_way)
+	var shut: float = _lips[MouthSpeech.CLOSED]
+	if shut > 0.05:  # a "b" shuts the lips of a smile too
+		for shape: StringName in PART_THE_LIPS:
+			if _values.has(shape):
+				_values[shape] *= 1.0 - 0.85 * shut
 	folds = maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
 	ClientPerf.scope_end("face:life", tok)
 	tok = ClientPerf.scope_begin()
@@ -229,12 +331,40 @@ func _process(delta: float) -> void:
 	if absf(_sent_smile - smile) > SEND_STEP:
 		_sent_smile = smile
 		_looks.set_smile(smile)
+	if absf(_sent_pupil - _pupil) > PUPIL_STEP:
+		_sent_pupil = _pupil
+		_looks.set_pupils(_pupil)
 	var lines: Vector4 = lines_of(_values) * _lined
 	var moved: Vector4 = (lines - _sent_lines).abs()
 	if maxf(maxf(moved.x, moved.y), maxf(moved.z, moved.w)) > LINES_STEP:
 		_sent_lines = lines
 		_looks.set_face_lines(lines)
 	ClientPerf.scope_end("face:shapes", tok)
+
+
+func _read_brows(live: HumanBuilder.Baked) -> void:
+	_brow_drops.clear()
+	_brow_way = maxf(live.brow_room - BROW_OVER_EYE, 0.0)
+	for k in live.brow_drops.size():
+		if absf(live.brow_drops[k]) > BROW_MOVES:
+			_brow_drops[HumanBuilder.LIFE_SHAPES[k][0]] = live.brow_drops[k]
+
+
+## Lessen the shapes of [param weights] that bring the brows down until these come no lower than [param way] (m), each
+## shape bringing them down by [param drops] (m) at its full weight.
+static func keep_brows_off(weights: Dictionary, drops: Dictionary, way: float) -> void:
+	var down: float = 0.0
+	var up: float = 0.0
+	for shape: StringName in drops:
+		var by: float = float(weights.get(shape, 0.0)) * float(drops[shape])
+		down += maxf(by, 0.0)
+		up += maxf(-by, 0.0)
+	if down - up <= way:
+		return
+	var share: float = (way + up) / down
+	for shape: StringName in drops:
+		if drops[shape] > 0.0 and weights.has(shape):
+			weights[shape] *= share
 
 
 ## The weights this frame gave each shape (tests, the creator's debug view).
@@ -269,7 +399,8 @@ func _blink(delta: float) -> void:
 	if _blink_t >= BLINK_CLOSE_S + BLINK_SHUT_S + BLINK_OPEN_S:
 		_blink_t = -1.0
 		# One blink in eight is followed by another at once.
-		_blink_in = 0.22 if _rng.randf() < 0.125 else _rng.randf_range(blink_min_s, maxf(blink_min_s, blink_max_s))
+		_blink_in = 0.22 if _rng.randf() < 0.125 else _rng.randf_range(blink_min_s, maxf(blink_min_s, blink_max_s)) \
+				* (SPEAKING_BLINKS if is_speaking() else 1.0)
 	_values[&"blink_left"] = w
 	_values[&"blink_right"] = w
 
@@ -357,21 +488,31 @@ func _speak(delta: float) -> void:
 	# Up at once, down in ~0.15 s: a mouth lags a voice a little, it does not flutter with it.
 	_voice = heard if heard > _voice else lerpf(_voice, heard, 1.0 - exp(-delta * 7.0))
 	if _voice < 0.02:
-		return
-	var mouth: Dictionary = speech_weights(_voice * speech_gain, _time)
-	for shape: StringName in mouth:
-		_values[shape] = mouth[shape]
-
-
-## Mouth shape weights for a voice of [param level] (0..1) at time [param t] (s). No phoneme is known,
-## only loudness: the jaw follows it in syllables (~5 a second), the lips wander between round and wide.
-static func speech_weights(level: float, t: float) -> Dictionary:
-	var syllable: float = absf(sin(t * 16.5)) * (0.65 + 0.35 * sin(t * 7.3 + 1.7))
-	return {
-		&"jaw_open": clampf(level * (0.2 + 0.6 * syllable), 0.0, 0.85),
-		&"mouth_round": clampf(level * 0.5 * maxf(0.0, sin(t * 3.1 + 0.5)), 0.0, 0.6),
-		&"mouth_wide": clampf(level * 0.4 * maxf(0.0, sin(t * 2.3 + 2.6)), 0.0, 0.5),
-	}
+		_voice = 0.0
+	var wanted := PackedFloat32Array()
+	if _voice > 0.0:
+		_line = ""  # (a voice of its own is heard over any line)
+		var bands: PackedFloat32Array = VoiceMeter.own_bands() if own_voice else VoiceMeter.bands(_speaker)
+		if bands.is_empty() or voice_level >= heard:
+			wanted = MouthSpeech.babble(_time)
+		else:
+			_loudest = maxf(_loudest - LOUDEST_FADES_DB_S * delta, MouthSpeech.loudness(bands))
+			wanted = MouthSpeech.of_bands(bands, _loudest)
+	elif not _line.is_empty():
+		wanted = MouthSpeech.at(_line, _line_t)
+		if wanted.is_empty():
+			_line = ""
+	# A voice raised opens the mouth more; a line written is said in an ordinary one.
+	var gain: float = speech_gain * _articulation * (lerpf(0.8, 1.35, _voice) if _voice > 0.0 else 1.0)
+	for k in _lips.size():
+		var to: float = 0.0
+		if not wanted.is_empty():  # (lips shut are shut, however they speak)
+			to = wanted[k] * (minf(speech_gain, 1.0) if k == MouthSpeech.CLOSED else gain)
+		_lips[k] += (to - _lips[k]) * (1.0 - exp(-delta / (LIPS_IN_S if to > _lips[k] else LIPS_OUT_S)))
+		if _lips[k] < 0.001:
+			_lips[k] = 0.0
+		else:
+			_values[MouthSpeech.SHAPES[k]] = minf(_lips[k], 1.0)
 
 
 ## The voice this avatar is heard with right now, 0..1.
@@ -410,18 +551,62 @@ func _stop_listening() -> void:
 	_speaker_in = 0.0
 
 
-## The face at rest is never still: brows and lids drift, the temper shows a little, more when talking.
-func _express() -> void:
-	var k: float = expression_strength
-	var slow: float = sin(_time * 0.37) * 0.5 + sin(_time * 0.83 + 1.3) * 0.5  # -1..1, never periodic to the eye
-	var slower: float = sin(_time * 0.21 + 2.1)
-	_values[&"brows_up"] = k * (maxf(0.0, slow) * 0.12 + _voice * 0.18 * maxf(0.0, sin(_time * 1.9)))
-	_values[&"brows_frown"] = k * (maxf(0.0, -slow) * 0.08 + _mood.z * 0.6)
-	_values[&"squint"] = k * maxf(0.0, slower) * 0.1
-	_values[&"smile"] = k * (_mood.x * 0.5 + maxf(0.0, -slower) * 0.06)
+## The face at rest is never still: brows, lids and lips drift, more when it speaks, and it does small things for no
+## reason (ACTS); the temper shows a little under all that.
+func _express(delta: float) -> void:
+	var k: float = expression_strength * (1.0 - _holding)  # (an expression held quiets all this)
+	var speaking: bool = is_speaking()
+	var brows: float = _brows.step(delta, DRIFT_BROWS_S.y if speaking else DRIFT_BROWS_S.x, _rng) \
+			* (DRIFT_BROWS.y if speaking else DRIFT_BROWS.x)
+	brows += _twitch.step(delta, DRIFT_TWITCH_S, _rng) * (DRIFT_TWITCH.y if speaking else DRIFT_TWITCH.x)
+	var corners: float = _corners.step(delta, 3.0, _rng) * (DRIFT_CORNERS.y if speaking else DRIFT_CORNERS.x)
+	_values[&"brows_up"] = k * maxf(0.0, brows)
+	_values[&"brows_frown"] = k * (maxf(0.0, -brows) * FROWN_PER_RAISE + _mood.z * 0.6)
+	_values[&"squint"] = k * maxf(0.0, _lids.step(delta, 3.5, _rng)) * 0.08
+	_values[&"smile"] = k * (_mood.x * 0.5 + maxf(0.0, corners))
+	_values[&"mouth_corners_down"] = k * maxf(0.0, -corners)
 	_values[&"happy"] = k * _mood.x
 	_values[&"sad"] = k * _mood.y
 	_values[&"angry"] = k * _mood.z
+	_act_in -= delta
+	if _act.is_empty() and _act_in <= 0.0:
+		_act = _next_act(speaking)
+		_act_t = 0.0
+		_act_in = -log(maxf(_rng.randf(), 0.01)) * (ACT_EVERY_S.y if speaking else ACT_EVERY_S.x) + float(_act[1])
+	if not _act.is_empty():
+		_act_t += delta / float(_act[1])
+		var done: float = k * smoothstep(0.0, 0.3, _act_t) * (1.0 - smoothstep(0.55, 1.0, _act_t))
+		for shape: StringName in _act[0]:
+			_values[shape] = _values.get(shape, 0.0) + done * float(_act[0][shape])
+		if _act_t >= 1.0:
+			_act = []
+
+
+## One of ACTS, as likely as it is told.
+func _next_act(speaking: bool) -> Array:
+	var column: int = 3 if speaking else 2
+	var total: float = 0.0
+	for act: Array in ACTS:
+		total += float(act[column])
+	var drawn: float = _rng.randf() * total
+	for act: Array in ACTS:
+		drawn -= float(act[column])
+		if drawn < 0.0:
+			return act
+	return ACTS[0]
+
+
+## The pupils: the light's, what is felt, and a breath of their own; quick to close, slow to open.
+func _widen_pupils(delta: float) -> void:
+	var wanted: float = pupils_in(daylight) + _holding * float(PUPIL_FELT.get(expression, 0.0)) \
+			+ PUPIL_BREATH * _breath.step(delta, 0.9, _rng)
+	_pupil += (clampf(wanted, -1.0, 1.0) - _pupil) * (1.0 - exp(-delta * (PUPIL_CLOSES if wanted < _pupil else PUPIL_OPENS)))
+
+
+## How wide the pupils are, -1 .. 1, for a share [param light] of the star's full light: an eye answers to how many times
+## brighter it is.
+static func pupils_in(light: float) -> float:
+	return remap(clampf(log(maxf(light, 1e-5)) / log(10.0), -4.0, -0.3), -4.0, -0.3, PUPIL_IN_DARK, PUPIL_IN_SUN)
 
 
 ## Ease towards the expression held and lay it over this frame's weights: each shape takes the larger of
@@ -438,13 +623,26 @@ func _hold_expression(delta: float) -> void:
 		_held[shape] = move_toward(_held[shape], target, step * maxf(1.0, target))
 		if _held[shape] == 0.0 and target == 0.0:
 			_held.erase(shape)
-	var quiet: float = 1.0 - _holding
-	for shape: StringName in IDLE_SHAPES:
-		if _values.has(shape):
-			_values[shape] *= quiet
 	for shape: StringName in _held:
 		_values[shape] = maxf(_values.get(shape, 0.0), _held[shape])
 	if expression == &"laugh":
 		var ha: float = LAUGH_HA_WEIGHT * _holding * absf(sin(_time * PI * LAUGH_HA_PER_S))
 		_values[&"jaw_open"] = _values.get(&"jaw_open", 0.0) + ha
 		_values[&"lips_apart"] = _values.get(&"lips_apart", 0.0) + ha
+
+
+## A value that wanders about 0 as a muscle does: from one random height (of deviation 1) to the next.
+class Drift:
+	extends RefCounted
+	var _from: float = 0.0
+	var _to: float = 0.0
+	var _t: float = 1.0
+
+	## The value, [param delta] s later, a height being reached every [param every] s.
+	func step(delta: float, every: float, rng: RandomNumberGenerator) -> float:
+		_t += delta / every
+		if _t >= 1.0:
+			_from = _to
+			_to = clampf(rng.randfn(), -2.2, 2.2)
+			_t = fmod(_t, 1.0)
+		return lerpf(_from, _to, smoothstep(0.0, 1.0, _t))

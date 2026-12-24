@@ -68,6 +68,10 @@ class Baked:
 	var beard_skin := PackedVector3Array()
 	## A live bake's: per LIFE_SHAPES entry, how far that skin goes at its full weight (empty: it stays).
 	var beard_moves: Array = []
+	## A live bake's: how high the skin that hangs under the brows stands over the middle of the eyes at rest (m), and per
+	## LIFE_SHAPES entry how far it comes down at its full weight. It is all a frown may take (FaceLife).
+	var brow_room: float = 0.0
+	var brow_drops := PackedFloat32Array()
 	## What carries the body's frame at rest to the Head bone's.
 	var head_bind := Transform3D.IDENTITY
 	## The capsules the hair keeps out of (HairMotion): [bone name, a, b (bone space), radius (m)] per bone.
@@ -108,6 +112,8 @@ class Order:
 	var height_m: float = HumanMacros.BASE_HEIGHT_M
 	## Scale of the whole body that brings it, once morphed, to height_m: set by stature_of() (build() calls it).
 	var stature: float = 1.0
+	## How unevenly the face moves (CharacterAppearance.lopsided).
+	var lopsided := Vector2.ZERO
 	## Make levels of detail (~100 ms more): every avatar in the world; not the creator's preview.
 	var lods: bool = true
 	## Bake the head alone, with LIFE_SHAPES as blend shapes (a face seen close up).
@@ -147,6 +153,11 @@ const FAR_HEAD_KINDS: Array[String] = ["eyebrows", "eyelashes", "beard"]
 const EYE_ZONE: String = "Pupil"
 ## The zone of the eyeballs themselves: the lashes turn about their centres (_eyeballs).
 const BALL_ZONE: String = "Sclera_Cornea"
+## The skin that hangs over each eye, on the base body: how far from the eyeball's middle to either side, and between which
+## heights over it (m) (Baked.brow_room).
+const VISOR_HALF_WIDTH: float = 0.007
+const VISOR_FROM: float = 0.0074
+const VISOR_TO: float = 0.0134
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
 ## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
@@ -154,8 +165,9 @@ const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChes
 const CROWN_BAND_M: float = 0.1
 ## The blend shapes of a live head, in order: [name, {bank target: weight}]. Sides are the CHARACTER's
 ## (its left is +X). Each is a sum of the base model's face units, so that one shape does one job: a
-## glance to the left moves both eyes. Kept few -- a shape costs ~0.6 MB of video memory per live head. The
-## last six serve the expressions a face is asked to hold (FaceLife.EXPRESSIONS) rather than its idle life.
+## glance to the left moves both eyes. Kept few -- a shape costs ~0.6 MB of video memory per live head. A key that moves
+## one half of the face is a little stronger on one side, by person (CharacterAppearance.lopsided). The last seven serve
+## the expressions a face is asked to hold (FaceLife.EXPRESSIONS) and what it says (MouthSpeech).
 const LIFE_SHAPES: Array = [
 	[&"blink_left", {"FACS_Eyes_Closed_Right": 1.0}],
 	[&"blink_right", {"FACS_Eyes_Closed_Left": 1.0}],
@@ -165,10 +177,11 @@ const LIFE_SHAPES: Array = [
 	[&"look_down", {"FACS_Look_Dwn": 1.0}],
 	# (with the lower lip held up: the model's own bares the lower teeth to the gum)
 	[&"jaw_open", {"FACS_aa_02": 1.0, "FACS_Lips_Dn_Raised": 0.8}],
-	[&"mouth_round", {"FACS_ow_08": 1.0}],
-	[&"mouth_wide", {"FACS_y_iy_ih_ix_06": 1.0}],
+	# (a kiss: of the model's own "oh" and "oo", one bares both rows of teeth and the other rounds nothing)
+	[&"mouth_round", {"FACS_Kiss": 1.0}],
+	[&"mouth_wide", {"FACS_y_iy_ih_ix_06": 1.0, "FACS_Lips_Dn_Raised": 0.6}],
 	[&"mouth_closed", {"FACS_p_b_m_21": 1.0}],
-	[&"smile", {"FACS_Smile_Lips_Closed": 1.0}],
+	[&"smile", {"FACS_Smile_Lips_Closed_Left": 0.9, "FACS_Smile_Lips_Closed_Right": 0.9}],
 	[&"brows_up", {"FACS_Eyebrows_Raised_Left": 1.0, "FACS_Eyebrows_Raised_Right": 1.0}],
 	# (the model's frown draws the brows 7 mm together and leaves them as high: a real one lowers them, 2 mm closer)
 	[&"brows_frown", {"FACS_Eyebrows_Frown_Left": 0.4, "FACS_Eyebrows_Frown_Right": 0.4,
@@ -180,7 +193,9 @@ const LIFE_SHAPES: Array = [
 	[&"cheeks_raised", {"FACS_Cheeks_Raised_Left": 1.0, "FACS_Cheeks_Raised_Right": 1.0}],
 	[&"eyes_wide", {"FACS_Eyes_Opened_Max_Left": 1.0, "FACS_Eyes_Opened_Max_Right": 1.0}],
 	[&"disgusted", {"FACS_Disgusted": 1.0}],
-	[&"scared", {"FACS_Scared": 1.0}],
+	# Lips parted on closed teeth (s, t, d, n), and the lower lip under the upper teeth (f, v).
+	[&"teeth_shown", {"FACS_d_t_n_19": 1.0}],
+	[&"lip_bitten", {"FACS_Lips_Dn_Bite": 1.0, "FACS_Lips_Up_Raised_M": 0.35}],
 	[&"mouth_corners_down", {"FACS_Frown_Left": 1.0, "FACS_Frown_Right": 1.0}],
 	[&"lips_apart", {"FACS_Opened_GLOBAL_Left": 1.0, "FACS_Opened_GLOBAL_Right": 1.0}],
 ]
@@ -200,6 +215,7 @@ static var _hips: int = -1
 static var _head: int = -1
 static var _pupil_points := PackedInt32Array()  # the morphed points of EYE_ZONE, each once (eye_in_head)
 static var _ball_points: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]  # BALL_ZONE's: the left eye's, the right's
+static var _visor_points := PackedInt32Array()  # the skin that hangs over both eyes (VISOR_*)
 static var _crown_vertex := PackedInt32Array()  # compact vertices of the top of the head (CROWN_BAND_M)
 static var _trunk := PackedByteArray()  # per bank bone: 1 for a TRUNK_BONES bone (never turned)
 static var _is_head := PackedByteArray()  # per zone: 1 when it is the head's
@@ -209,7 +225,7 @@ static var _head_index := PackedInt32Array()  # the head's triangles (clockwise)
 static var _head_tangent := PackedFloat32Array()
 static var _head_border := PackedInt32Array()  # head vertices the body shares (the neck): no shape moves them
 static var _head_border_rest := PackedInt32Array()  # the same vertices among ALL the render vertices
-static var _life_targets: Array = []  # per LIFE_SHAPES entry: [bank targets, weights]
+static var _life_targets: Array = []  # per LIFE_SHAPES entry: [bank targets, weights, the half of the face each moves (_side_of)]
 static var _mouth_cap := PackedInt32Array()  # triangles (clockwise, FACE_ZONE's own vertices) across its lips
 
 
@@ -289,6 +305,7 @@ static func _prepare_now(native: Object) -> void:
 		for i in range(bank.zone_vertex_ptr[ball_zone], bank.zone_vertex_ptr[ball_zone + 1]):
 			var v: int = bank.body_vertex[i]
 			_ball_points[0 if bank.base[v].x > 0.0 else 1].append(v)
+	_find_visor(bank)
 	_trunk.resize(bank.bone_names.size())
 	for b in bank.bone_names.size():
 		_trunk[b] = 1 if TRUNK_BONES.has(StringName(bank.bone_names[b])) else 0
@@ -303,6 +320,33 @@ static func _prepare_now(native: Object) -> void:
 	ComplexionMaps.prepare()
 	HumanMorph.set_shared(morph)
 	_prepared = true
+
+
+## The points of the skin that hangs over the eyes (VISOR_*): those in front of the eyeballs, not the socket behind.
+static func _find_visor(bank: HumanBank) -> void:
+	var balls: PackedVector3Array = _eyeballs(bank.base)
+	var face: int = bank.zone_names.find(FACE_ZONE)
+	if balls.is_empty() or face == -1:
+		return
+	var seen: Dictionary = {}
+	for i in range(bank.zone_vertex_ptr[face], bank.zone_vertex_ptr[face + 1]):
+		var v: int = bank.body_vertex[i]
+		for ball in balls:
+			var at: Vector3 = bank.base[v] - ball
+			if absf(at.x) < VISOR_HALF_WIDTH and at.y > VISOR_FROM and at.y < VISOR_TO and at.z > 0.0126:
+				seen[v] = true
+	_visor_points = PackedInt32Array(seen.keys())
+
+
+## How high the skin that hangs over the eyes stands over their middle (m), for a moved body.
+static func _visor_height(points: PackedVector3Array) -> float:
+	if _visor_points.is_empty():
+		return 0.0
+	var sum: float = 0.0
+	for v in _visor_points:
+		sum += points[v].y
+	var balls: PackedVector3Array = _eyeballs(points)
+	return sum / _visor_points.size() - (balls[0].y + balls[1].y) * 0.5
 
 
 ## The head's own topology: its zones' vertices and triangles in one run (a shape's normals are taken over
@@ -334,13 +378,25 @@ static func _split_head(bank: HumanBank) -> void:
 	for shape: Array in LIFE_SHAPES:
 		var targets := PackedInt32Array()
 		var weights := PackedFloat32Array()
+		var sides := PackedVector2Array()
 		for key: String in shape[1]:
 			var slot: int = _target_slot.get(key, -1)
 			if slot != -1:
 				targets.append(slot)
 				weights.append(shape[1][key])
-		_life_targets.append([targets, weights])
+				sides.append(_side_of(key))
+		_life_targets.append([targets, weights, sides])
 	_mouth_cap = _cap_mouth(bank)
+
+
+## Which half of the face a key of LIFE_SHAPES moves, for CharacterAppearance.lopsided: x of the mouth, y of the brows and the
+## cheeks, 1 for one half and -1 for the other; 0 for a key of both, or of the lids and the eyeballs, which go together.
+static func _side_of(key: String) -> Vector2:
+	if key.contains("Eyes_Closed") or key.contains("_Look_"):
+		return Vector2.ZERO
+	var side: float = 1.0 if key.ends_with("_Left") else (-1.0 if key.ends_with("_Right") else 0.0)
+	var mouth: bool = key.contains("Lips") or key.contains("Opened_GLOBAL") or key.begins_with("FACS_Frown_")
+	return Vector2(side, 0.0) if mouth else Vector2(0.0, side)
 
 
 ## The triangles that close the face skin between its lips (clockwise, over FACE_ZONE's own vertices), for
@@ -446,6 +502,7 @@ static func order_for(appearance: CharacterAppearance, lods: bool = true, live: 
 	order.lods = lods and not live
 	order.live = live
 	order.height_m = HumanMacros.height_m(appearance.macros["height"])
+	order.lopsided = appearance.lopsided()
 	var stack: Array = HumanMacros.target_stack(bank.macro_config, appearance.macros, appearance.origins)
 	stack.append_array(appearance.modifier_stack())
 	for pair: Array in stack:
@@ -554,11 +611,13 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 	var moved_points: Array[PackedVector3Array] = []
 	var moved_head: Array = []
 	if order.live:
+		baked.brow_room = _visor_height(points)
 		for pair: Array in _life_targets:
 			var moved: PackedVector3Array = points
 			for k in (pair[0] as PackedInt32Array).size():
-				moved = morph.with_target(moved, pair[0][k], pair[1][k] * order.stature)
+				moved = morph.with_target(moved, pair[0][k], pair[1][k] * order.stature * (1.0 + order.lopsided.dot(pair[2][k])))
 			moved_points.append(moved)
+			baked.brow_drops.append(baked.brow_room - _visor_height(moved))
 			moved_head.append(_head_shape(morph, moved, body))
 
 	if order.beard_cut != null:

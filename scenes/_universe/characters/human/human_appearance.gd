@@ -90,6 +90,8 @@ var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain 
 var _far: bool = false  # the far head is asked for (set_far_head): shown while the face is not alive
 var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the live head
 var _smiles: Dictionary = {}  # smile / happy shape -> weight held by set_face_shape
+var _smiling: float = 0.0  # what the skin's folds and the pupils were last told (face_motion)
+var _pupils: float = 0.0
 var _near: bool = true
 var _baked: HumanBuilder.Baked = null
 var _shown_shape: int = -1
@@ -283,6 +285,7 @@ func set_life(on: bool) -> void:
 	if _live != null:
 		_live = null
 		_shape_index.clear()
+		_smiling = 0.0
 		_head.mesh = _still_head(_baked)
 		_apply_look()
 
@@ -290,6 +293,11 @@ func set_life(on: bool) -> void:
 ## True while the head shown has its blend shapes (set_face_shape does something).
 func is_live() -> bool:
 	return _live != null
+
+
+## The bake of the live head shown, or null.
+func live_bake() -> HumanBuilder.Baked:
+	return _live
 
 
 ## Blend shape index of a life shape (HumanBuilder.LIFE_SHAPES name) on head_mesh(), -1 when not live.
@@ -309,8 +317,19 @@ func set_face_shape(shape: StringName, weight: float) -> void:
 
 ## How much the face smiles now, 0..1: the skin folds (nasolabial folds, dimples) with it.
 func set_smile(amount: float) -> void:
+	_smiling = amount
+	_send_motion()
+
+
+## How wide the pupils are, -1 (a pinpoint) .. 1.
+func set_pupils(amount: float) -> void:
+	_pupils = amount
+	_send_motion()
+
+
+func _send_motion() -> void:
 	if _head != null:
-		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, stubble_of(appearance), 0.0, 0.0))
+		_head.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(appearance), _pupils, 0.0))
 
 
 ## The lines of the face deepened by what it expresses (FaceLife): the forehead's, the frown's, those round the eyes and
@@ -612,12 +631,10 @@ func _take_bakes() -> bool:
 	if baked == null:
 		return false
 	var weights: Dictionary = _face_weights()
-	var folds: Variant = _head.get_instance_shader_parameter(&"face_motion") if _head != null else null
 	_apply(baked)
 	if live != null:
 		_show_live(live, weights)
-		if folds != null:
-			_head.set_instance_shader_parameter(&"face_motion", Vector4((folds as Vector4).x, stubble_of(appearance), 0.0, 0.0))
+		_send_motion()
 	return true
 
 
@@ -793,8 +810,7 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"face_lines", Vector4.ZERO)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
-	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),
-			stubble_of(a), 0.0, 0.0))
+	instance.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(a), _pupils, 0.0))
 
 
 ## How dark a person's shaven beard shows under the skin, 0..1 (human_skin_detail face_motion.y): none on a woman,

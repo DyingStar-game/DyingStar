@@ -2764,6 +2764,10 @@ const REMOTE_LIFE_EXIT: float = 9.0
 ## Whether this remote avatar's face is alive right now.
 var _remote_alive: bool = false
 
+## How often a live face is told how bright it is where it is (s): its pupils (FaceLife.daylight).
+const REMOTE_LIGHT_CHECK_S: float = 2.0
+var _light_checked_at: float = -1000.0
+
 ## Past this distance (m) a remote avatar wears its far head (HumanAppearance.set_far_head): the skin, the
 ## brows, the lashes and the beard, without the eyeballs -- half of the head's draws, and a head is the
 ## dearest part of an avatar to draw. The plain head comes back under the second one. Given for a screen of
@@ -2846,6 +2850,25 @@ func _looks() -> HumanAppearance:
 	return player.puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance if player.puppet != null else null
 
 
+## Tell the avatar's face how bright it is where it stands, at most every [param every] s: the daylight that reaches the
+## ground there, a lit room's under a roof.
+func _light_the_face(every: float) -> void:
+	var now: float = Time.get_ticks_msec() / 1000.0
+	if now - _light_checked_at < every or player.puppet == null:
+		return
+	_light_checked_at = now
+	var face := player.puppet.get_node_or_null(^"FaceLife") as FaceLife
+	if face == null:
+		return
+	var light: float = FaceLife.LIT_ROOM
+	var masks: Node = get_tree().get_first_node_in_group(&"weather_masks")
+	if masks == null or not masks.call("inside", player.global_position):
+		var planet: Planet = Planet.of(player)
+		if planet != null:
+			light = planet.daylight_through_weather_at(player.global_position)
+	face.daylight = light
+
+
 ## A new body replaced the puppet's meshes: the distance LOD flips the shadows of the new ones.
 func _on_appearance_applied() -> void:
 	if player.remote_player:
@@ -2878,6 +2901,8 @@ func _refresh_remote_lod() -> void:
 		var looks := _looks()
 		if looks != null:
 			looks.set_life(alive)
+	if alive:
+		_light_the_face(REMOTE_LIGHT_CHECK_S)
 	var close_looks := _looks()
 	if close_looks != null:
 		close_looks.near_eye(cam.global_position)
@@ -3275,6 +3300,9 @@ func client_channel_data_update(data: Dictionary) -> void:
 					# already up when we arrived (not live) is not replayed.
 					if live:
 						_log_said_line(_conversation_text.text)
+						var face := player.puppet.get_node_or_null(^"FaceLife") as FaceLife if player.puppet != null else null
+						if face != null:
+							face.say(_conversation_text.text)
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).

@@ -119,6 +119,9 @@ const RANDOM_FEATURES: Array = [["Mouth_Lips_Height", 0.125], ["Mouth_Lips_Lengt
 ## whole travel, 1.7 mm apart or through each other without it).
 const LID_OPENING_KEY: String = "Eyes_EyelidsOpening"
 const LID_OPENING_ROOM: float = 0.234
+## How unevenly faces move, from one person to the next (standard deviations of lopsided()).
+const LOPSIDED_MOUTH: float = 0.1
+const LOPSIDED_BROWS: float = 0.12
 ## Expression lines with age: none before WRINKLES_FROM_YEARS, full at WRINKLES_FULL_AT_YEARS, straight between.
 ## Measured on 4 073 adult faces of FFHQ without make-up (forehead lines and crow's feet, face_survey
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
@@ -520,6 +523,14 @@ static func fnv1a(data: PackedByteArray) -> int:
 func lid_room() -> float:
 	var opened: float = float(modifiers.get(modifier_id(LID_OPENING_KEY), 0.0)) * slider_range(LID_OPENING_KEY)
 	return 1.0 - HumanMacros.lids_at_rest(macros) + LID_OPENING_ROOM * opened
+
+
+## How much more one half of this person's face moves than the other when it expresses something, as a share: at the mouth
+## (x) and at the brows (y). Nobody smiles evenly; a face that does looks made.
+func lopsided() -> Vector2:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash([shape_hash(), "lopsided"])
+	return Vector2(clampf(rng.randfn(0.0, LOPSIDED_MOUTH), -0.25, 0.25), clampf(rng.randfn(0.0, LOPSIDED_BROWS), -0.3, 0.3))
 
 
 ## [[target key, weight]] of the face and body sliders: each is one shape key, weighted by its value.
