@@ -156,7 +156,8 @@ const int MOTION_SAMPLES = 8;
 const float MOTION_REACH = 1.5;
 
 // ── Per avatar ──────────────────────────────────────────────────────────────────────────────────────
-// Linear hair colour (CharacterAppearance.hair_colour). Index 9, the characters' 8..11.
+// Linear hair colour (CharacterAppearance.hair_colour); a = the share of the hairs shown, 1 = all: those of a
+// HairPortrait and those of the shared mesh take turns (HumanAppearance._take_turns). Index 9, the characters' 8..11.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
 // x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
@@ -193,6 +194,13 @@ varying float true_half;
 varying float drawn_half;
 // How opaque a strip of shade is (shade_strips); 0 = a hair.
 varying float skin_shade;
+// How much of what tells a hair from the next is seen, 1 (one by one) towards 0: a pixel shows the mean of the hairs in it.
+// Drawn in full from any distance, a white head sparkled as soon as anything moved.
+varying float told_apart;
+// The size of a pixel (m) up to which two hairs are told apart, of the shared mesh's and of a HairPortrait's, and two locks.
+const float HAIR_SEEN = 0.0016;
+const float FINE_HAIR_SEEN = 0.0009;
+const float LOCK_SEEN = 0.0022;
 
 #ifdef HAIR_PORTRAIT
 // ── A head of hair seen close (HairPortrait; HairPortraitNative.Build makes the tables) ─────────────────
@@ -249,6 +257,12 @@ const vec2 STRAIGHT_FROM = vec2(0.08, 0.3);
 varying vec4 lock_look;
 // 1 = this hair is hardly longer than its strip is wide, and drawn straight, its ends as they are (vertex()).
 varying float straight;
+
+// The light that gets into a furrow between two locks ([param open]: lock_look.x), with what bounces off the hairs round it:
+// fair hair fills its own, dark hair does not -- white coily hair was black and white specks.
+float furrow_light(float open, vec3 colour) {
+	return open / max(1.0 - min(dot(colour, LUMINANCE) * 1.4, 0.85) * (1.0 - open), 0.05);
+}
 
 // Three values 0..1, the same for the same number.
 vec3 hash_of(uint n) {
@@ -412,9 +426,11 @@ void vertex() {
 	float gathered = smoothstep(0.0, min(0.05, 0.6 * grown), along_hair * grown);
 	VERTEX = portrait_centre + rooted.xyz + from_root
 			+ outward * (lock_relief * gathered * (0.5 * within.x + 0.5 * within.y - 0.5));
+	told_apart = min(FINE_HAIR_SEEN / whole, 1.0);
+	float lock_seen = min(LOCK_SEEN / whole, 1.0);
 	vec3 turned = (mine - 0.5) + (hash_of(uint(within.z * 63.0 + 0.5) + 977u) - 0.5);
 	TANGENT = normalize(after - before + outward * 1e-6);
-	TANGENT = normalize(TANGENT + turned * lock_turn * gathered * (1.0 - straight));
+	TANGENT = normalize(TANGENT + turned * lock_turn * lock_seen * gathered * (1.0 - straight));
 #ifdef HAIR_ON_SKIN
 	// Carried by its triangle of skin.
 	uvec2 packed_skin = uvec2(grows.xy);
@@ -435,11 +451,12 @@ void vertex() {
 #endif
 	NORMAL = outward;
 	COLOR = vec4(own.w * strip_uv.y, own.x, own.y, min(fract(look.z) / 0.98, 1.0));
-	float furrow = (1.0 - lock_shade * (1.0 - smoothstep(0.0, 0.5, within.x))) * (1.0 - lock_shade * (1.0 - smoothstep(0.0, 0.35, within.y)));
+	float shade = lock_shade * lock_seen;
+	float furrow = (1.0 - shade * (1.0 - smoothstep(0.0, 0.5, within.x))) * (1.0 - shade * (1.0 - smoothstep(0.0, 0.35, within.y)));
 	// (What the furrow loses the crest gets: over its mean, or a head was a third darker than from farther off.)
-	furrow /= (1.0 - 0.25 * lock_shade) * (1.0 - 0.175 * lock_shade);
+	furrow /= (1.0 - 0.25 * shade) * (1.0 - 0.175 * shade);
 	lock_look = vec4(mix(1.0, furrow, gathered),
-			1.0 + 2.0 * lock_variation * ((mine.x - 0.5) + (within.z - 0.5) + 0.7 * (within.w - 0.5)), 1.0, along_hair * grown);
+			1.0 + 2.0 * lock_variation * lock_seen * ((mine.x - 0.5) + (within.z - 0.5) + 0.7 * (within.w - 0.5)), 1.0, along_hair * grown);
 #ifdef HAIR_ON_SKIN
 	// (Short hair comes out of the skin in as much less of its length: a stubble was lost there.)
 	lock_look.w *= max(ROOT_FADES / max(grown * rooted.w, 0.0005), 1.0);
@@ -485,6 +502,9 @@ void vertex() {
 	// to a texture -- which it always does -- and a negative size made every hair's true width negative: all
 	// of them drawn a pixel wide at min_coverage, however near.
 	float pixel = (flat_view ? 2.0 : -at.z * 2.0) / abs(PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+#ifndef HAIR_PORTRAIT
+	told_apart = min(HAIR_SEEN / pixel, 1.0);
+#endif
 	float widen = 1.0;
 	bool dropped = false;
 	if (lod_compensate > 0.5 && !flat_view) {
@@ -546,8 +566,12 @@ void vertex() {
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
 	drawn_half = true_half > 0.0 ? max(true_half, 0.5) + expand_pixels : 0.0;
 	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
-#ifndef HAIR_PORTRAIT
-	dropped = dropped || (shadow_only > 0.5 && !IN_SHADOW_PASS);
+#ifdef HAIR_PORTRAIT
+	dropped = dropped || fract(own.x * 57.31) >= hair_colour.a;
+#else
+	// (Brows and lashes have no portrait, and share the instance of a beard that has one.)
+	bool takes_turns = is_beard > 0.5 || lod_by_point < 0.5;
+	dropped = dropped || (!IN_SHADOW_PASS && (shadow_only > 0.5 || (takes_turns && fract(COLOR.g * 57.31) >= hair_colour.a)));
 #endif
 	// A dropped hair: all its vertices on one point, nothing drawn.
 	POSITION = dropped ? vec4(0.0, 0.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at, 1.0);
@@ -657,18 +681,18 @@ void fragment() {
 	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
 	// faces remade, 2026-12-13); 0.07 with this.
 	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), skin_shade > 0.0 ? shade_darken : darken);
-	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
+	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation * told_apart;
 #ifdef HAIR_PORTRAIT
 	base *= lock_look.y * between_hairs;
 #endif
-	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * pigmented * vec3(0.1, 0.0, -0.16);
+	base *= 1.0 + (fract(ident * 7.31) - 0.5) * 2.0 * tint_variation * told_apart * pigmented * vec3(0.1, 0.0, -0.16);
 	base *= 1.0 + tip_lighten * pigmented * smoothstep(0.1, 0.45, COLOR.r * style_length) * vec3(1.0, 0.94, 0.8);
 	if (has_volume > 0.5) {
 		// The ambient light that gets in between the hairs to this one.
 		float depth = texture(density_volume, (model_pos - volume_origin) / volume_size).g;
 		AO = mix(1.0, exp(-extinction_scale * depth), ambient_shade);
 #ifdef HAIR_PORTRAIT
-		AO *= lock_look.x;
+		AO *= furrow_light(lock_look.x, base);
 #endif
 		ALBEDO = base;
 	} else {
@@ -707,7 +731,7 @@ void light() {
 	}
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 #ifdef HAIR_PORTRAIT
-	lit *= lock_look.x;
+	lit *= furrow_light(lock_look.x, ALBEDO);
 #endif
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);

@@ -176,6 +176,11 @@ func _wait_for_portrait(looks: HumanAppearance) -> void:
 	await _until(func() -> bool: return looks.portrait_mesh() != null)
 
 
+## Until [param looks]' portraits have the shared meshes' place, or have given it back.
+func _wait_for_turns(looks: HumanAppearance) -> void:
+	await _until(func() -> bool: return not looks.is_processing())
+
+
 func _look_with(cut: HairCut) -> CharacterAppearance:
 	var look: CharacterAppearance = CharacterAppearance.random(61)
 	look.hair = 1
@@ -196,11 +201,21 @@ func test_a_head_seen_close_shows_its_hairs_and_the_shared_mesh_its_shadow() -> 
 		return
 	assert_true(portrait.visible)
 	assert_eq(portrait.transform, shared.transform, "where the shared mesh sits")
-	assert_eq(portrait.get_instance_shader_parameter(&"hair_colour"), shared.get_instance_shader_parameter(&"hair_colour"), "in its colour")
+	var colour := func(of: MeshInstance3D) -> Vector4: return of.get_instance_shader_parameter(&"hair_colour")
+	assert_eq(shared.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "still in sight at first")
+	assert_lt(colour.call(portrait).w, 1.0, "its hairs come in one after the other")
+	assert_eq(colour.call(shared).w, 1.0, "over the shared mesh's")
+	await _wait_for_turns(looks)
+	assert_eq(colour.call(portrait).w, 1.0, "then all of them")
+	assert_eq(Vector4(colour.call(portrait)) * Vector4(1, 1, 1, 0), Vector4(colour.call(shared)) * Vector4(1, 1, 1, 0), "in its colour")
 	assert_eq(shared.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY, "which only casts the shadow")
 	looks.set_hair_portrait(false)
+	assert_not_null(looks.portrait_mesh(), "and give it back likewise")
+	assert_eq(shared.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY)
+	await _wait_for_turns(looks)
 	assert_null(looks.portrait_mesh(), "gone when it moves away")
 	assert_eq(shared.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "the shared mesh back in sight")
+	assert_eq(colour.call(shared).w, 1.0, "all of it")
 
 
 func test_a_face_slider_keeps_the_hairs_and_another_cut_does_not() -> void:
@@ -345,11 +360,14 @@ func test_a_beard_seen_close_shows_its_hairs_and_the_heads_its_shadow() -> void:
 	assert_not_null(beard, "built on a worker, then shown")
 	if beard == null:
 		return
+	await _wait_for_turns(looks)
 	assert_eq(shown.call(&"shadow_only"), 1.0, "which only cast the shadow")
 	var colour: Vector4 = looks.head_mesh().get_instance_shader_parameter(&"hair_colour")
+	colour.w = 1.0
 	assert_eq(beard.get_instance_shader_parameter(&"hair_colour"), colour, "in their colour")
 	assert_not_null((beard.material_override as ShaderMaterial).get_shader_parameter(&"portrait_skin"), "on the skin of the head")
 	looks.set_hair_portrait(false)
+	await _wait_for_turns(looks)
 	assert_null(looks.beard_mesh(), "gone when it moves away")
 	assert_true(shown.call(&"shadow_only") in [null, 0.0], "the head's own back in sight")
 

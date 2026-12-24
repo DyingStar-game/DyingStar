@@ -58,6 +58,11 @@ const BEARD_ON_SKIN_LONG := Vector3(0.55, 1.0, 0.3)
 const BEARD_ON_SKIN_PORTRAIT := Vector3(0.08, 1.0, 0.0)
 ## Under a portrait's stubble, this share of what a stubble alone does: its roots, seen through the skin.
 const BEARD_ON_SKIN_ROOTS: float = 0.5
+## How long (s) the hairs drawn hair by hair and the shared mesh's take to take each other's place, each way
+## (_take_turns): at once, the hair of someone one walks up to changed under one's eyes.
+const TURN_S: float = 0.5
+## All of a portrait's hairs come in over the shared mesh's by this share of the turn; the shared mesh's go after that.
+const TURN_OVER: float = 0.6
 ## Share of a style's length kept at the shortest cut (hair_length = 0): the hair shaders clip the rest.
 const MIN_HAIR_KEPT: float = 0.4
 const HEAD_NODE_NAME := &"HumanHead"
@@ -71,13 +76,15 @@ var _portrait: MeshInstance3D = null  # the hair drawn hair by hair, while shown
 var _portrait_key: int = 0  # whose it is (HairPortrait.key_of)
 var _portrait_cut: String = ""  # its cut's key: the same cut on another face keeps it until its own is built
 var _portrait_for_double: bool = false  # only the mirrors' double shows it (set_hair_portrait)
+var _portrait_in: float = 0.0  # how far it has taken the shared mesh's place, 0..1 (_take_turns)
 var _beard: MeshInstance3D = null  # the beard drawn hair by hair, while shown; its key and its cut's likewise
 var _beard_key: int = 0
 var _beard_cut: String = ""
+var _beard_in: float = 0.0
 var _beard_portrait: HairPortrait = null
 var _beard_follower: BeardFollower = null
 var _beard_follows: Array = []  # what the follower was last set up with
-var _hair_under: bool = false  # the shared mesh is under its portrait (_show_hair)
+var _hair_under: bool = false  # the portrait has the shared mesh's place (_show_hair)
 var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain one, or the far one)
 var _far: bool = false  # the far head is asked for (set_far_head): shown while the face is not alive
 var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the live head
@@ -147,6 +154,7 @@ func set_appearance_now(look: CharacterAppearance) -> void:
 		HairPortrait.build_now(appearance.hair_cut(), _baked, hair_portrait_whole)
 		HairPortrait.build_now(appearance.beard_grown(), _baked, hair_portrait_whole)
 		_take_portrait()
+		_take_turns(TURN_S)
 
 
 ## Close-up materials (the skin's own lighting, micro relief, wet eyes) or the light ones: an avatar seen
@@ -184,19 +192,17 @@ func beard_mesh() -> MeshInstance3D:
 	return _beard
 
 
-## Draw the hair hair by hair, or no longer (see hair_portrait); it shows once built, the shared mesh until then.
-## [param for_double]: for the double of ourselves the mirrors show (MirrorDouble) alone; our own eyes see none of it.
+## Draw the hair hair by hair, or no longer (see hair_portrait); once built, its hairs take the shared mesh's place one
+## after the other, and give it back likewise. [param for_double]: for the double of ourselves the mirrors show
+## (MirrorDouble) alone; our own eyes see none of it.
 func set_hair_portrait(on: bool, for_double: bool = false) -> void:
 	if on == hair_portrait and for_double == _portrait_for_double:
 		return
 	hair_portrait = on
+	if not on and _portrait_for_double:
+		_take_turns(TURN_S)
 	_portrait_for_double = for_double
-	if on:
-		set_process(appearance != null)
-	elif _portrait != null or _beard != null:
-		_drop_portrait()
-		_drop_beard()
-		_show_hair()
+	set_process(appearance != null)
 
 
 ## The eye is at [param eye] (global): its hair is drawn hair by hair while this head is one of the few nearest
@@ -302,10 +308,11 @@ func set_smile(amount: float) -> void:
 		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, stubble_of(appearance), 0.0, 0.0))
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if appearance == null:
 		set_process(false)
 		return
+	_take_turns(delta)
 	if not HumanBuilder.warm():
 		return
 	HumanMeshCache.poll()
@@ -319,7 +326,8 @@ func _process(_delta: float) -> void:
 		_show_live(live)
 	if hair_portrait and not _take_portrait():
 		return
-	set_process(false)
+	if not _turning():
+		set_process(false)
 
 
 ## Show this head's hair and beard hair by hair if they are built (queued, else): false while one is awaited.
@@ -338,7 +346,9 @@ func _take_beard() -> bool:
 	var portrait: HairPortrait = HairPortrait.request(cut, _baked, hair_portrait_whole)
 	if portrait == null:
 		return HairPortrait.failed(key)
+	var turned: float = 1.0 if _portrait_for_double else _beard_in
 	_drop_beard()
+	_beard_in = turned
 	_beard_key = key
 	_beard_cut = cut.key()
 	_beard_portrait = portrait
@@ -363,7 +373,9 @@ func _take_hair() -> bool:
 	var portrait: HairPortrait = HairPortrait.request(cut, _baked, hair_portrait_whole)
 	if portrait == null:
 		return HairPortrait.failed(key)
+	var turned: float = 1.0 if _portrait_for_double else _portrait_in
 	_drop_portrait()
+	_portrait_in = turned
 	_portrait_key = key
 	_portrait_cut = cut.key()
 	_portrait = portrait.instance(CharacterMaterials.portrait_material(_baked.hair_asset, portrait),
@@ -378,24 +390,70 @@ func _take_hair() -> bool:
 	return true
 
 
-## The portrait or the shared mesh, whichever there is: the other out of sight (the shared mesh casts the hair's shadow
-## under its portrait), the scalp's shell or its shade alone, and the mirrors' double alike.
+## Whether the hairs drawn hair by hair, or the shared mesh's, are on their way in or out.
+func _turning() -> bool:
+	var to: float = 1.0 if hair_portrait else 0.0
+	return (_portrait != null and _portrait_in != to) or (_beard != null and _beard_in != to)
+
+
+## The hairs drawn hair by hair [param delta] (s) further into the shared mesh's place, or out of it (hair_portrait).
+func _take_turns(delta: float) -> void:
+	if not _turning() and (hair_portrait or (_portrait == null and _beard == null)):
+		return
+	var to: float = 1.0 if hair_portrait else 0.0
+	var before := Vector2(_portrait_in, _beard_in)
+	_portrait_in = move_toward(_portrait_in, to, delta / TURN_S)
+	_beard_in = move_toward(_beard_in, to, delta / TURN_S)
+	if not hair_portrait and _portrait_in <= 0.0:
+		_drop_portrait()
+	if not hair_portrait and _beard_in <= 0.0:
+		_drop_beard()
+	var stage := func(at: float) -> int: return int(at >= TURN_OVER) + int(at >= 1.0) + int(at > 0.0)
+	if stage.call(before.x) != stage.call(_portrait_in) or stage.call(before.y) != stage.call(_beard_in):
+		_show_hair()
+	else:
+		_show_shares()
+
+
+## The share of its hairs each mesh shows, as far as the portraits are in (the hair shaders' hair_colour.a).
+func _show_shares() -> void:
+	var seen: bool = not _portrait_for_double
+	for pair: Array in [[_portrait, _hair, _portrait_in], [_beard, _head, _beard_in]]:
+		var shown: float = float(pair[2]) if pair[0] != null else 0.0
+		if pair[0] != null:
+			_show_share(pair[0], minf(shown / TURN_OVER, 1.0))
+		if pair[1] != null:
+			_show_share(pair[1], minf((1.0 - shown) / (1.0 - TURN_OVER), 1.0) if seen else 1.0)
+	_head.set_instance_shader_parameter(&"beard_look", _beard_on_skin(_beard_in if _beard != null and seen else 0.0))
+
+
+func _show_share(of: MeshInstance3D, share: float) -> void:
+	var colour: Vector4 = of.get_instance_shader_parameter(&"hair_colour")
+	if colour.w != share:
+		colour.w = share
+		of.set_instance_shader_parameter(&"hair_colour", colour)
+
+
+## The portrait and the shared mesh, each as much as it is in: once the portrait has its place, the shared mesh only casts
+## the hair's shadow, and under the portrait the scalp's shell is its shade alone. The mirrors' double alike.
 func _show_hair() -> void:
-	var under: bool = _portrait != null and not _portrait_for_double
+	var seen: bool = not _portrait_for_double
+	var under: bool = _portrait != null and seen and _portrait_in >= 1.0
 	if _portrait != null:
-		_portrait.visible = under
+		_portrait.visible = seen
 		_paint(_portrait)
 	if _hair != null and under != _hair_under:
 		_hair.visible = not under or _head.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_hair.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if under else _head.cast_shadow
 	_hair_under = under
 	for s: int in hair_shells():
-		_mesh.set_surface_override_material(s, hair_shell(s, under))
+		_mesh.set_surface_override_material(s, hair_shell(s, _portrait != null and seen and _portrait_in >= TURN_OVER))
 	if _beard != null:
-		_beard.visible = not _portrait_for_double
+		_beard.visible = seen
 		_paint(_beard)
 		_follow_skin(_skeleton)
-	_dress_beard(_head, _beard != null and not _portrait_for_double)
+	_dress_beard(_head, _beard_in if _beard != null and seen else 0.0)
+	_show_shares()
 	# The local player's mirror double copies meshes, materials and colours: copy them again.
 	var double := _skeleton.get_parent().get_node_or_null(NodePath(MirrorDouble.NODE_NAME)) as MirrorDouble
 	if double != null:
@@ -418,8 +476,8 @@ func hair_shell(s: int, under: bool) -> Material:
 
 
 ## The skin's shade under the beard on [param head] (the head's mesh, or the mirrors' double's), and the beard's hairs
-## of that mesh: only their shadow [param under] those of a portrait.
-func _dress_beard(head: MeshInstance3D, under: bool) -> void:
+## of that mesh: only their shadow once those of a portrait have their place ([param under]: how far they are in, 0..1).
+func _dress_beard(head: MeshInstance3D, under: float) -> void:
 	if head == null or _baked == null:
 		return
 	var cut: BeardCut = appearance.beard_grown()
@@ -427,22 +485,26 @@ func _dress_beard(head: MeshInstance3D, under: bool) -> void:
 			else (_baked.far_head_surface_assets if is_far_head() else _baked.head_surface_assets)
 	for s in mini(assets.size(), head.mesh.get_surface_count()):
 		if assets[s] is HumanAssetData and assets[s].kind == &"beard":
-			head.set_surface_override_material(s, CharacterMaterials.beard_shadow(assets[s]) if under
+			head.set_surface_override_material(s, CharacterMaterials.beard_shadow(assets[s]) if under >= 1.0
 					else CharacterMaterials.human_material(assets[s], appearance, _near))
-	var zones := Vector4()
-	var on_skin := Vector4()
-	if cut != null and not _baked.beard_skin.is_empty():
-		zones = BeardGroom.zone_amounts(cut)
-		var shown: Vector3 = BEARD_ON_SKIN_LONG
-		if cut.is_stubble():
-			shown = BEARD_ON_SKIN_SHORTEST.lerp(BEARD_ON_SKIN_STUBBLE, inverse_lerp(0.0015, BeardCut.STUBBLE_BELOW, cut.hair_length()))
-			if under:
-				shown = Vector3(shown.x * BEARD_ON_SKIN_ROOTS, shown.y, shown.z)
-		elif under:
-			shown = BEARD_ON_SKIN_PORTRAIT * Vector3(1.0, smoothstep(0.0, 0.012, cut.hair_length()), 1.0)
-		on_skin = Vector4(cut.connect, shown.x * lerpf(0.5, 1.3, cut.density), shown.y, shown.z)
-	head.set_instance_shader_parameter(&"beard_zones", zones)
-	head.set_instance_shader_parameter(&"beard_look", on_skin)
+	var worn: bool = cut != null and not _baked.beard_skin.is_empty()
+	head.set_instance_shader_parameter(&"beard_zones", BeardGroom.zone_amounts(cut) if worn else Vector4.ZERO)
+	head.set_instance_shader_parameter(&"beard_look", _beard_on_skin(under))
+
+
+## The skin shader's beard_look: how the beard colours the skin under it, [param under] (0..1) as far as a portrait's
+## hairs are in.
+func _beard_on_skin(under: float) -> Vector4:
+	var cut: BeardCut = appearance.beard_grown()
+	if cut == null or _baked.beard_skin.is_empty():
+		return Vector4.ZERO
+	var alone: Vector3 = BEARD_ON_SKIN_LONG
+	var below: Vector3 = BEARD_ON_SKIN_PORTRAIT * Vector3(1.0, smoothstep(0.0, 0.012, cut.hair_length()), 1.0)
+	if cut.is_stubble():
+		alone = BEARD_ON_SKIN_SHORTEST.lerp(BEARD_ON_SKIN_STUBBLE, inverse_lerp(0.0015, BeardCut.STUBBLE_BELOW, cut.hair_length()))
+		below = Vector3(alone.x * BEARD_ON_SKIN_ROOTS, alone.y, alone.z)
+	var shown: Vector3 = alone.lerp(below, under)
+	return Vector4(cut.connect, shown.x * lerpf(0.5, 1.3, cut.density), shown.y, shown.z)
 
 
 ## Carry the beard's hairs with the face shown, posed by [param on] (the body's skeleton, or its double's).
@@ -461,7 +523,7 @@ func dress_double(copy: MeshInstance3D, of: MeshInstance3D, on: Skeleton3D) -> v
 		for s: int in hair_shells():  # only its roots' shade on the scalp
 			copy.set_surface_override_material(s, hair_shell(s, true))
 	elif of == _head and _beard != null:
-		_dress_beard(copy, true)
+		_dress_beard(copy, 1.0)
 		if _portrait_for_double:
 			_follow_skin(on)
 
@@ -476,6 +538,7 @@ func _drop_beard() -> void:
 	_beard_portrait = null
 	_beard_follows = []
 	_beard_key = 0
+	_beard_in = 0.0
 
 
 ## Back to the style's shared mesh (its look is not applied here).
@@ -486,6 +549,7 @@ func _drop_portrait() -> void:
 	_portrait.queue_free()
 	_portrait = null
 	_portrait_key = 0
+	_portrait_in = 0.0
 
 
 ## The BoneAttachment3D on the Head bone the hair hangs from.
