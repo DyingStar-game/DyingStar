@@ -82,8 +82,8 @@ const BROW_MOVES: float = 0.0009
 ## A head turned aside by this much (deg) from the chest stands on the full tendon of the neck's other side, which starts
 ## to show at the first of the two.
 const NECK_TURN_DEG := Vector2(8.0, 50.0)
-## How deep a held expression folds the cheeks (face_motion, 0..1): fully, the fold caught the key light in a
-## white streak on a dark cheek.
+## How far a held expression bulges the cheeks over their fold (face_motion, 0..1), whose crease is a line of its own
+## (SHAPE_LINES): fully, the bulge caught the key light in a white streak on a dark cheek.
 const EXPRESSION_FOLDS: float = 0.5
 ## How much each life shape deepens the lines of the forehead (x), of the frown (y), round the eyes (z) and beside the mouth
 ## (w), per unit of its weight (HumanAppearance.set_face_lines).
@@ -103,8 +103,9 @@ const SHAPE_LINES: Dictionary = {
 	&"blink_left": Vector4(0.0, 0.0, 0.1, 0.0),
 	&"blink_right": Vector4(0.0, 0.0, 0.1, 0.0),
 }
-## How deep an expression's lines are on a face with none at rest, 0..1 of those of a face lined all over.
-const LINES_OF_THE_YOUNG: float = 0.4
+## How deep an expression's lines are on a face with none at rest, 0..1 of those of a face lined all over (the same four
+## places): a cheek pushed up folds beside the mouth at any age.
+const LINES_OF_THE_YOUNG := Vector4(0.4, 0.4, 0.4, 0.85)
 ## The deepest an expression makes them.
 const LINES_DEEPEST: float = 1.2
 ## A face at rest, silent (x) and speaking (y), measured on 24 actors (RAVDESS, tools/character/face_survey/README.md): how
@@ -204,7 +205,7 @@ var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
 var _lid_room: float = 1.0  # what a blink has left to close (CharacterAppearance.lid_room)
-var _lined: float = 0.5  # how deep this person's expressions fold their skin (LINES_OF_THE_YOUNG .. 1)
+var _lined := LINES_OF_THE_YOUNG  # how deep this person's expressions fold their skin (.. Vector4.ONE)
 var _brow_way: float = INF  # how far this person's brows may come down (m)
 var _brow_drops: Dictionary = {}  # life shape -> how far it brings them down (m, less than 0: up)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
@@ -235,7 +236,7 @@ func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
 	_lid_room = _looks.appearance.lid_room()
-	_lined = lerpf(LINES_OF_THE_YOUNG, 1.0, _looks.appearance.wrinkles)
+	_lined = LINES_OF_THE_YOUNG.lerp(Vector4.ONE, _looks.appearance.wrinkles)
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.shape_hash()
 	_articulation = clampf(1.0 + ARTICULATION * _own_way(), 0.6, 1.5)

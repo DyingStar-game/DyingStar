@@ -33,8 +33,15 @@ from PIL import Image
 OUT_REL = "assets/_universe/characters/human/skin"
 SIZES = {"Face": 2048, "Torso": 1024, "Arms": 1024, "Legs": 1024}
 CREDIT = "Discord - ddurieux - 456525763215228948\n"
-SMILE_FOLD_SLOPE = 0.7  # steepest slope of a smile's folds (tangent space)
-DIMPLE_SLOPE = 0.8
+# Steepest slope of the cheek over a smile's fold (tangent space). Steeper, it caught the light in a white arc on each cheek:
+# a fold is a shadow first, and that is a line of the face (make_face_lines.py).
+SMILE_FOLD_SLOPE = 0.4
+# The fold beside the mouth, from the nose's wing down, on the base body's left half (x, y in mm): where it runs on 601
+# photos of FFHQ, on average (make_face_lines.py's field); and where a dimple is.
+FOLD = ((22.0, 1602.2), (25.8, 1597.5), (30.5, 1591.7), (35.0, 1586.0), (38.6, 1580.8), (41.0, 1575.3), (42.5, 1569.8),
+        (42.6, 1564.5), (41.2, 1559.0), (39.4, 1553.7), (38.2, 1547.7))
+DIMPLE = (39.5, 1557.5)
+DIMPLE_SLOPE = 0.42
 
 
 def smoothstep(a, b, x):
@@ -193,24 +200,36 @@ def body_regions(p, zone):
 
 def smile(p, lm):
     """Height maps (0 = rest, negative = in) of a smile: its folds, and dimples -- at points p of the face."""
-    q = p.copy()
-    q[..., 0] = np.abs(q[..., 0])
-    x, y, z = q[..., 0], q[..., 1], q[..., 2]
-    front = smoothstep(0.02, 0.045, z)
-    # The nasolabial fold: a soft valley from the nose's wing to past the mouth's corner, bowed outward, the
-    # cheek bulging over its outer side.
-    a, b = np.array([lm.nose_wing[0] + 0.004, lm.nose_wing[1] + 0.001]), np.array([lm.mouth_corner[0] + 0.015, lm.mouth_corner[1] - 0.011])
-    # A few millimetres wide: a fine groove only drew a thin line of light.
-    fold = -segment_groove(x, y, a, b, 0.004, 0.0042) * front
-    cheek = (lm.mouth_corner[0] + 0.026, 0.5 * (lm.nose_wing[1] + lm.mouth_corner[1]) + 0.004, lm.mouth_corner[2])
-    fold += blob(q, cheek, (0.012, 0.013, 0.03)) * 0.8 * front
+    x, y, z = np.abs(p[..., 0]) * 1000.0, p[..., 1] * 1000.0, p[..., 2] * 1000.0
+    front = smoothstep(20.0, 45.0, z)
+    # The fold beside the mouth: the cheek, pushed up and out, hangs over it -- a step, steep towards the lips, that dies
+    # away in the cheek. (Drawn as a groove, straight down from the nose's wing, it was a scar.)
+    beyond, t = beside(x, y, np.array(FOLD))
+    bulge = np.where(beyond > 0.0, (1.0 - np.exp(-(beyond / 4.0) ** 2)) * np.exp(-(beyond / 17.0) ** 2), 0.0)
+    fold = (bulge - 0.12 * np.exp(-(beyond / 3.0) ** 2)) * smoothstep(-0.05, 0.3, t) * smoothstep(1.0, 0.6, t) * front
     # (No crow's feet here: fine grooves caught the light as white scratches; the age's own lines do.)
-    # Dimples: a small dent in the cheek, beside and a little under the mouth's corner.
-    d = np.hypot((x - (lm.mouth_corner[0] + 0.017)) / 0.0032, (y - (lm.mouth_corner[1] - 0.001)) / 0.0042)
-    dimple = -np.exp(-d ** 2) * front
+    # Dimples: a dent in the cheek, longer than wide, beside the mouth's corner.
+    dimple = -np.exp(-((x - DIMPLE[0]) / 4.2) ** 2 - ((y - DIMPLE[1]) / 7.0) ** 2) * front
     # Nothing on the lips (nor the mouth's inside, whose corners lie there too).
-    lips = smoothstep(1.0, 1.4, np.hypot(x / lm.lips_half[0], (y - lm.mouth_y) / lm.lips_half[1]))
+    lips = smoothstep(1.0, 1.4, np.hypot(x / (lm.lips_half[0] * 1000.0), (y - lm.mouth_y * 1000.0) / (lm.lips_half[1] * 1000.0)))
     return fold * lips, dimple * lips
+
+
+def beside(x, y, line):
+    """How far points are from a line (its points from the top down), less than 0 on its inner side, and where along it (0..1)."""
+    best = np.full(x.shape, np.inf)
+    side = np.ones(x.shape)
+    along = np.zeros(x.shape)
+    for k, (a, b) in enumerate(zip(line, line[1:])):
+        ab = b - a
+        t = ((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / (ab @ ab)
+        inside = np.clip(t, 0.0, 1.0)
+        away = np.hypot(x - a[0] - ab[0] * inside, y - a[1] - ab[1] * inside)
+        nearer = away < best
+        best = np.where(nearer, away, best)
+        side = np.where(nearer, np.sign(ab[0] * (y - a[1]) - ab[1] * (x - a[0])), side)
+        along = np.where(nearer, (k + np.clip(t, 0.0 if k else -1.0, 1.0 if k < len(line) - 2 else 2.0)) / (len(line) - 1.0), along)
+    return best * side, along
 
 
 def scaled_slopes(height, steepest):
@@ -219,18 +238,6 @@ def scaled_slopes(height, steepest):
     dv = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5
     scale = steepest / max(float(np.percentile(np.hypot(du, dv), 99.99)), 1e-9)
     return np.clip(np.stack([-du * scale, dv * scale], -1), -1.0, 1.0)
-
-
-def segment_groove(x, y, a, b, bow, width):
-    ab = b - a
-    t = np.clip(((x - a[0]) * ab[0] + (y - a[1]) * ab[1]) / (ab @ ab), 0.0, 1.0)
-    px = a[0] + ab[0] * t
-    py = a[1] + ab[1] * t
-    normal = np.array([ab[1], -ab[0]]) / np.linalg.norm(ab)
-    px = px + normal[0] * bow * np.sin(np.pi * t)
-    py = py + normal[1] * bow * np.sin(np.pi * t)
-    taper = np.sin(np.pi * np.clip(t * 0.9 + 0.08, 0.0, 1.0))
-    return groove(np.hypot(x - px, y - py), width) * taper
 
 
 def write_beard(head, out):

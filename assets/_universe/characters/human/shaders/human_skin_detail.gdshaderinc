@@ -265,6 +265,7 @@ vec3 skin_details_smile(vec2 uv) {
 	}
 	vec4 s = texture(smile_texture, uv) * 2.0 - 1.0;
 	float smiling = clamp(face_motion.x, 0.0, 1.0);
-	float dimples = skin_marks.w * mix(dimple_at_rest, 1.0, smiling);
+	// (All there from a small smile on.)
+	float dimples = skin_marks.w * mix(dimple_at_rest, 1.0, smoothstep(0.0, 0.3, smiling));
 	return vec3(s.rg * smiling + s.ba * dimples, clamp(length(s.rg) * smiling + length(s.ba) * dimples, 0.0, 1.0));
 }
