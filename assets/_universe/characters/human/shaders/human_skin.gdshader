@@ -42,8 +42,13 @@ uniform sampler2D grain_texture : filter_linear_mipmap_anisotropic, repeat_enabl
 uniform float grain_scale = 6.0;
 // How much the blood's mottling shows, 0..2: 0 = the painted skin, even as a doll's.
 uniform float grain_blood : hint_range(0.0, 2.0) = 1.0;
-// How much the pigment's specks show, 0..2.
-uniform float grain_pigment : hint_range(0.0, 2.0) = 1.0;
+// How much the pigment's specks show, 0..3.
+uniform float grain_pigment : hint_range(0.0, 3.0) = 1.0;
+// The face's own pores and fine lines, as dark marks in its colour (tools/character/skin_detail/bake_face_pores.py): red,
+// 0.5 = the skin's own lightness. The face's only (smile_map = 1 there).
+uniform sampler2D pore_texture : filter_linear_mipmap_anisotropic, repeat_disable;
+// How much of them shows, 0..2.
+uniform float pore_marks : hint_range(0.0, 2.0) = 1.5;
 // How dark the pores' pits are, 0..1.
 uniform float grain_pores : hint_range(0.0, 1.0) = 0.5;
 // How far the sheen varies from place to place (roughness, +-), 0..0.5.
@@ -75,7 +80,8 @@ uniform float roughness_scale : hint_range(0.0, 2.0) = 1.0;
 uniform float roughness_floor : hint_range(0.0, 1.0) = 0.1;
 // Specular level, 0..1 (0.5 = 4 % reflectance; skin is about 0.35).
 uniform float specular_level : hint_range(0.0, 1.0) = 0.4;
-// How blurred the normal that lights the red channel is (mip levels): higher = softer, waxier skin.
+// How blurred the normal that lights the red channel is (mip levels): higher = softer, waxier skin. Half of it where the
+// engine's own scattering is on, which blurs the light once more (CharacterMaterials).
 uniform float skin_smoothness : hint_range(0.0, 10.0) = 4.0;
 // Width of the light's fall-off past the terminator: higher = softer shadow edges.
 uniform float falloff_softness : hint_range(0.7, 2.0) = 1.0;
@@ -125,6 +131,17 @@ uniform float beard_dullness : hint_range(0.0, 1.0) = 0.9;
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
+// What the grain's pigment (0.5 = none) and the pores' marks darken the skin by, in ln(lightness). The same in every colour:
+// on 184 photos ln r/g falls by 0.7 where ln of the lightness rises by one, whatever the size of what shows, and so does it
+// here, the light scattered in the skin and the picture's tone curve reddening what is darker by themselves. The specks are
+// a third of that contrast: at all of it they are a sponge's, a photo's is its pores and fine lines.
+const float GRAIN_DARKNESS = 0.15;
+const float PORE_SPAN = 0.6;
+// How much stronger the marks are on a dark skin (twice a light one's on photos) and on the oldest (half as much again, some
+// of it their wrinkles'), and how strong on a woman's.
+const float MARKS_DARK_SKIN = 0.8;
+const float MARKS_AGED = 0.35;
+const float MARKS_FEMALE = 0.87;
 
 varying mat3 tangent_frame;
 varying vec3 lit_albedo;
@@ -153,17 +170,27 @@ void fragment() {
 	float bearded;
 	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded);
 	lip_here = lips;
-	// The grain, read twice: as it is, and wider (turned, so the two never line up) for the blotches of a few
-	// centimetres a face has. More of it with age and with an uneven tone; a dark skin shows its blood less.
-	vec4 grain = texture(grain_texture, UV * grain_scale);
-	vec4 grain_wide = texture(grain_texture, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * UV * grain_scale * 0.29);
+	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
+	// face laid elsewhere on each person; on the body, blotches of a few centimetres too (a face's are in its complexion).
+	// More of it with age and with an uneven tone; a dark skin shows its blood less.
+	vec2 grain_uv = UV * grain_scale + smile_map * skin_marks.z * vec2(37.0, 91.0);
+	vec4 grain = texture(grain_texture, grain_uv);
+	vec4 grain_wide = texture(grain_texture, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * grain_uv * mix(0.29, 0.61, smile_map));
 	float uneven_gain = (0.7 + skin_marks.y) * (1.0 + 0.8 * skin_look.z);
-	float blood = ((grain.r - 0.5) * 0.8 + (grain_wide.r - 0.5) * 1.6) * grain_blood * uneven_gain * mix(1.0, 0.4, melanin);
-	albedo *= 1.0 - blood * vec3(0.022, 0.15, 0.13);
-	float pigment = ((grain.g - 0.5) * 1.6 + (grain_wide.g - 0.5) * 0.8) * grain_pigment * uneven_gain;
-	albedo *= 1.0 - pigment * vec3(0.09, 0.11, 0.135);
+	if (smile_map < 0.5) {
+		float blood = ((grain.r - 0.5) * 0.8 + (grain_wide.r - 0.5) * 1.6) * grain_blood * uneven_gain * mix(1.0, 0.4, melanin);
+		albedo *= 1.0 - blood * vec3(0.022, 0.15, 0.13);
+	}
+	float specks = grain.g - 0.5 + (grain_wide.g - 0.5) * mix(0.5, 0.8, smile_map);
+	float marks = 1.0 + MARKS_DARK_SKIN * melanin;
+	albedo *= exp(-specks * GRAIN_DARKNESS * marks * grain_pigment * uneven_gain);
+	if (smile_map > 0.5) {
+		marks *= mix(MARKS_FEMALE, 1.0, skin_look.w) * (1.0 + MARKS_AGED * skin_look.z) * pore_marks;
+		albedo *= exp((texture(pore_texture, UV).r - 0.50196) * PORE_SPAN * marks);
+	}
 	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
-	float pores = mix(female_pores, 1.0, skin_look.w);
+	// Lips have no pores.
+	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips);
 	albedo *= mix(1.0, grain.b, grain_pores * pores);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);

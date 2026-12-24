@@ -44,9 +44,9 @@ uniform float complexion_shown : hint_range(0.0, 1.0) = 1.0;
 // and the painted skin is red, the lips are tinted.
 uniform vec4 lip_box = vec4(0.0);
 const float COMPLEXION_RANGE = 1.4;
-// The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
+// How many of the lips' fine vertical lines there are across the face's UV square. Their colour only: the sculpt has the
+// creases themselves, and a second set of them over its own drew a comb, down onto the skin under the lower lip.
 uniform float lip_crease_scale = 380.0;
-uniform float lip_crease_relief : hint_range(0.0, 1.0) = 0.45;
 // Where a man's beard grows (skin_detail_face_beard: how much of each zone, moustache, chin, cheeks, neck). The face's
 // only.
 uniform sampler2D beard_texture : hint_default_black, filter_linear_mipmap, repeat_disable;
@@ -62,10 +62,13 @@ const vec2 BEARD_DEPTH = vec2(0.35, 1.1);
 // What a shaven beard multiplies the skin's colour by where it is thickest, on the man who shows it most (dark
 // hair under a light skin, face_motion.y = 1): the cut hairs seen through the skin, darker and bluer.
 uniform vec3 stubble_tint = vec3(0.62, 0.67, 0.73);
-// The cut hairs' own grain, seen close: how many across the face's UV square, and how far the shadow varies
-// from one to the next (+-), 0..1.
-uniform float stubble_scale = 520.0;
-uniform float stubble_grain : hint_range(0.0, 1.0) = 0.3;
+// The cut hairs themselves, tiling (tools/character/skin_detail/make_skin_grain.py): 1 = a hair, 0 = the skin between two.
+uniform sampler2D stubble_texture : hint_default_black, filter_linear_mipmap_anisotropic, repeat_enable;
+// How many times they repeat over the face's UV square, and how much of a shaven beard's hairs shows, 0..1.
+uniform float stubble_scale = 6.0;
+uniform float stubble_hairs : hint_range(0.0, 1.0) = 0.55;
+// The share of the skin they cover: their mean, all there is of them from afar.
+const float STUBBLE_COVER = 0.05;
 // Age spots across the zone's UV square (higher = smaller, more numerous), and how much the darkest darkens the
 // skin of the oldest face, 0..1: flat brown patches a face and the back of a hand gather from fifty on.
 uniform float age_spot_scale = 30.0;
@@ -85,7 +88,7 @@ instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
 instance uniform vec4 beard_zones : instance_index(0) = vec4(0.0);
 // x = how much its moustache joins its chin beside the mouth, y = the share of the skin its hairs hide where it is thickest,
 // as they are not drawn (their colour over the skin's), z = how much of its shadow the skin is in, w = how much the first
-// varies from a hair to the next (the grain of a stubble), 0..1. Index 1.
+// is in the hairs seen one by one (stubble_texture) and not spread over the skin, 0..1. Index 1.
 instance uniform vec4 beard_look : instance_index(1) = vec4(0.0);
 // Linear hair colour (human_hair_strands.gdshaderinc). Index 9.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
@@ -176,7 +179,7 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		float lip = (1.0 - region.a) * smoothstep(0.29, 0.34, lip_red) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
 		// A colour worn over them, whoever wears it.
 		albedo = mix(albedo, lip_paint.rgb, lip * lip_paint.a);
-		// Their creases, a little darker in the hollow of each.
+		// Their lines, a little darker in the hollow of each.
 		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
 		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);
 		lips = lip;
@@ -184,15 +187,16 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 	// A beard: shaven, its hairs, cut at the skin, still darken it; worn, they hide the skin and keep the light off it.
 	if (smile_map > 0.5 && face_motion.y + beard_look.y + beard_look.z > 0.0) {
 		vec4 zones = texture(beard_texture, uv);
-		float grain = spots ? detail_noise(uv * stubble_scale + seed * 11.0) * 2.0 - 1.0 : 0.0;
-		float stubble = beard_thickness(zones, SHAVEN_ZONES, 1.0) * face_motion.y * (1.0 + stubble_grain * grain);
-		albedo *= mix(vec3(1.0), stubble_tint, clamp(stubble, 0.0, 1.0));
+		float hair = spots ? texture(stubble_texture, uv * stubble_scale + seed * vec2(11.0, 5.0)).r : STUBBLE_COVER;
+		float stubble = clamp(beard_thickness(zones, SHAVEN_ZONES, 1.0) * face_motion.y, 0.0, 1.0);
+		albedo *= mix(vec3(1.0), stubble_tint, stubble);
+		albedo = mix(albedo, hair_colour.rgb * 0.6, hair * stubble * stubble_hairs);
 		float worn = beard_thickness(zones, beard_zones, beard_look.x);
 		float fair = smoothstep(0.02, 0.35, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
 		bearded = worn * beard_look.z;
 		albedo *= 1.0 - bearded * mix(beard_shadow, beard_shadow_fair, fair);
 		vec3 hairs = hair_colour.rgb * mix(1.0, mix(BEARD_DEPTH.x, BEARD_DEPTH.y, fair), beard_look.z);
-		albedo = mix(albedo, hairs, clamp(worn * beard_look.y * (1.0 + beard_look.w * grain), 0.0, 1.0));
+		albedo = mix(albedo, hairs, clamp(worn * beard_look.y * mix(1.0, hair / STUBBLE_COVER * 0.6, beard_look.w), 0.0, 1.0));
 	}
 	if (spots) {
 		// Freckles: melanin dots, denser where the sun reaches; not on a dark skin, which they would not show on.
@@ -232,16 +236,6 @@ vec2 skin_details_slope(vec2 uv) {
 	if (smile_map > 0.5) {
 		vec4 lines = texture(wrinkle_texture, uv);
 		slope = (lines.rg * 2.0 - 1.0) * skin_details_lines(lines);
-	}
-	if (uv.x > lip_box.x && uv.x < lip_box.z && uv.y > lip_box.y && uv.y < lip_box.w) {
-		// The lips' creases run across them: the same noise as their colour's, its slope along the mouth.
-		float lips = (1.0 - texture(region_texture, uv).a) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
-		float at = skin_marks.z * 7.0;
-		float step_u = 0.35 / lip_crease_scale;
-		slope.x += (detail_noise(vec2((uv.x + step_u) * lip_crease_scale, uv.y * 28.0 + at))
-				- detail_noise(vec2((uv.x - step_u) * lip_crease_scale, uv.y * 28.0 + at))) * 2.0 * lip_crease_relief * lips;
-	}
-	if (smile_map > 0.5) {
 		vec4 s = texture(smile_texture, uv) * 2.0 - 1.0;
 		float smiling = clamp(face_motion.x, 0.0, 1.0);
 		slope += s.rg * smiling + s.ba * skin_marks.w * mix(dimple_at_rest, 1.0, smiling);

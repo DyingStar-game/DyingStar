@@ -42,6 +42,10 @@ const ROLE_BY_NAME: Array = [
 ]
 
 const SKIN_DIR := "res://assets/_universe/characters/human/skin/"
+## The skin shader's skin_smoothness where the engine scatters light in skin too (Subsurface.on): 4, the shader's own, was
+## set without it. A cheek's finest detail (0.6 to 1.3 mm) gains a quarter, on renders of 184 people measured beside their
+## photos.
+const SMOOTHNESS_SCATTERED: float = 2.0
 ## How much darker than the hair the strands of each kind are (human_hair.gdshader darken).
 const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.65}
 ## Width (m) of a hair of each kind drawn as hairs (human_hair_strands.gdshader); a head of hair's is
@@ -460,10 +464,12 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"wrinkle_texture", load(SKIN_DIR + "skin_detail_face_wrinkles.webp"))
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
 				mat.set_shader_parameter(&"beard_texture", load(SKIN_DIR + "skin_detail_face_beard.webp"))
+				mat.set_shader_parameter(&"stubble_texture", load(SKIN_DIR + "skin_detail_stubble.png"))
 				mat.set_shader_parameter(&"smile_map", 1.0)
 				mat.set_shader_parameter(&"lip_box", LIP_BOX)
 				if near:
 					mat.set_shader_parameter(&"occlusion_texture", load(SKIN_DIR + "skin_detail_face_ao.webp"))
+					mat.set_shader_parameter(&"pore_texture", load(SKIN_DIR + "skin_detail_face_pores.webp"))
 			else:  # a face's square is a head, a limb's a whole limb: same freckle and mole size everywhere
 				mat.set_shader_parameter(&"freckle_scale", 360.0)
 				mat.set_shader_parameter(&"mole_scale", 48.0)
@@ -473,6 +479,8 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"micro_scale", 100.0 if zone == "Face" else 240.0)
 				mat.set_shader_parameter(&"grain_texture", load(SKIN_DIR + "skin_detail_grain.png"))
 				mat.set_shader_parameter(&"grain_scale", 6.0 if zone == "Face" else 15.0)
+				if Subsurface.on:  # the engine's pass blurs the skin's light already: with both, a face was of wax
+					mat.set_shader_parameter(&"skin_smoothness", SMOOTHNESS_SCATTERED)
 			made = mat
 		"Iris", "Pupil":  # one map across both: the pupil opens and closes on it (human_iris.gdshader)
 			var iris := ShaderMaterial.new()
