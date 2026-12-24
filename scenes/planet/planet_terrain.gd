@@ -408,6 +408,10 @@ var _pinned_chunks: Dictionary = {}
 ## set_pinned_chunks() can recompute the effective resident set without
 ## requiring server.gd to re-push the zone keys every tick.
 var _last_desired_keys: PackedStringArray = PackedStringArray()
+## SERVER: when the tiles of each missing chunk were asked for last (TileResidency.prefetch_due), and the worker task asking
+## for the last ones (_prefetch_zone), -1 when none.
+var _prefetch_asked: Dictionary = {}
+var _prefetch_task := -1
 ## zone ∪ pins as of the last _apply_residency, BEFORE the coarse chunks under fine pins are dropped:
 ## the items on a coarse tile are still wanted when finer collision replaces its ground.
 var _residency_keys: Dictionary = {}
@@ -1500,11 +1504,26 @@ func _apply_residency() -> void:
 	# Le garde n'examine que quatre chunks par frame : sans cette passe, une zone neuve
 	# demanderait ses tuiles au compte-gouttes et mettrait des minutes à devenir solide.
 	# Non bloquant, et sans effet sur une planète qui ne streame pas.
-	TileResidency.prefetch_chunks(planet_data, missing)
+	_prefetch_zone(missing)
 
 	# Bridges outlive the chunks that reference them; collect the ones nothing
 	# has claimed back, after the load pass has had its chance to.
 	_sweep_orphan_bridges()
+
+
+## SERVER: asks for the tiles of the chunks of [param missing] that are due, on a worker, one task at a time: looking at a tile
+## reads it when it is on the disk, and the first look at a zone held the main thread up to 0.8 s (Tarsis 3, 2026-12-24).
+func _prefetch_zone(missing: Array) -> void:
+	if _prefetch_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_prefetch_task):
+			return  # the others at the next sweep, an eighth of a second later
+		PerfTasks.wait(_prefetch_task, "planet_terrain")
+		_prefetch_task = -1
+	var due := TileResidency.prefetch_due(_prefetch_asked, missing, Time.get_ticks_msec())
+	if due.is_empty() or (planet_data.remote_source == null and planet_data.remote_modifiers == null):
+		return
+	var data := planet_data
+	_prefetch_task = PerfTasks.add_task("residency:prefetch", func() -> void: TileResidency.prefetch_chunks(data, due))
 
 
 ## SERVER: the chunk keys currently wanted (zone ∪ pins), as a set. Do not modify it.
@@ -1616,8 +1635,9 @@ func _load_chunk(key: String) -> void:
 	for entry in _server_chunk_queue:
 		if (entry as Dictionary).get("key", "") == key:
 			return
+	# Left to the next physics frame (_server_poll_chunk_tasks). Drained here, a zone that arrives had each of its 25
+	# chunks look at eight of them, their tiles still on their way: 300 ms in one sweep (Tarsis 3, 2026-12-24).
 	_server_chunk_queue.append({ "key": key, "ipix": ipix, "col_res": col_res })
-	_server_drain_chunk_queue()
 
 
 ## Free the collision shape and any spawned feature nodes for [param key].
@@ -1672,8 +1692,8 @@ func _drop_stale_chunk(key: String) -> void:
 # ------------------------------------------------------------------
 
 ## Promote entries from _server_chunk_queue into active tasks up to
-## MAX_SERVER_CHUNK_TASKS.  Called after every task completion and after
-## every _load_chunk() enqueue so the pipeline self-drains each frame.
+## MAX_SERVER_CHUNK_TASKS.  Called every physics frame (_server_poll_chunk_tasks),
+## after the completed tasks are taken.
 func _server_drain_chunk_queue() -> void:
 	# Un chunk différé retourne en fin de file. Sans borne, le drain le ressortirait
 	# aussitôt et tournerait sur la file entière à chaque appel — c'est ce motif exact
@@ -2632,6 +2652,12 @@ func _join_worker_tasks() -> void:
 	for id: int in _modifier_warm_tasks.values():
 		join_task(id)
 	_modifier_warm_tasks.clear()
+	for id in _forest_tasks:
+		join_task(id)
+	_forest_tasks.clear()
+	if _prefetch_task >= 0:
+		join_task(_prefetch_task)
+		_prefetch_task = -1
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 		planet_data.join_line_merge()
@@ -6254,8 +6280,12 @@ func _warm_modifier_tile(info: Dictionary) -> void:
 			func() -> void: pd.get_chunk_modifiers(nside, ip), false, "modifier tile")
 
 
-## Release the finished _warm_modifier_tile tasks.
+## Release the finished _warm_modifier_tile and _scatter_forest tasks.
 func _collect_modifier_warm_tasks() -> void:
+	for i in range(_forest_tasks.size() - 1, -1, -1):
+		if WorkerThreadPool.is_task_completed(_forest_tasks[i]):
+			PerfTasks.wait(_forest_tasks[i], "planet_terrain")
+			_forest_tasks.remove_at(i)
 	for key: String in _modifier_warm_tasks.keys():
 		var id: int = _modifier_warm_tasks[key]
 		if WorkerThreadPool.is_task_completed(id):
@@ -7283,23 +7313,7 @@ func _assemble_visual_chunk(info: Dictionary, mesh: ArrayMesh) -> void:
 		var _pz_forest := _get_chunk_populate_zones(info)
 		var _has_forest := _zones_have_biome(_pz_forest, ForestTemperateForestTerrain.BIOME_TYPE)
 		if _has_forest:
-			var _lf_forest := planet_data.get_chunk_linear_features(
-				_get_export_ipix(info))
-			var tree_mm := ForestTemperateForestSpawner.scatter_trees_hp(
-				planet_data, null, info.nside, info.ipix,
-				chunk_center, lod, _pz_forest, _lf_forest)
-			if tree_mm:
-				var tree_mmi := MultiMeshInstance3D.new()
-				tree_mmi.multimesh = tree_mm
-				tree_mmi.name = key + "_forest_trees"
-				tree_mmi.position = chunk_center
-				tree_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-				var corners_tree: Array = HEALPix.get_pixel_corners(info.nside, info.ipix)
-				var chunk_diag: float = (corners_tree[0] * planet_data.radius).distance_to(corners_tree[2] * planet_data.radius)
-				DrawRange.track(tree_mmi, "foliage_distance", 0.0, chunk_diag * 3.0)
-				tree_mmi.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
-				_chunks_node.add_child(tree_mmi)
-				info["forest"] = tree_mmi
+			_scatter_forest(info, mi, _pz_forest, planet_data.get_chunk_linear_features(_get_export_ipix(info)))
 
 	_perf_end("asm:flora", _tk)
 	_tk = _perf_begin()
@@ -8547,6 +8561,47 @@ func _refresh_road_visibility_around(nside: int, ipix: int) -> void:
 			break
 		ns >>= 1
 		ip >>= 2
+
+
+## The tasks looking for the trees of a temperate forest (_scatter_forest) not joined yet.
+var _forest_tasks: Array[int] = []
+
+
+## The trees of the temperate forests [param zones] of chunk [param info], shown by [param mi]: looked for on a worker, 14-16 ms of
+## the main thread each time such a chunk came (Tarsis 4, 2026-12-24), then stood by _show_forest. Along an old river bed
+## ([param features]), here: looking there writes in the bed's record, which every thread shares.
+func _scatter_forest(info: Dictionary, mi: MeshInstance3D, zones: Array, features: Array) -> void:
+	var data := planet_data
+	var nside := int(info.nside)
+	var ipix := int(info.ipix)
+	var center := mi.position
+	var lod := int(info.lod)
+	if features.any(func(f: Dictionary) -> bool: return f.get("type", "") == "maritime_river-river"):
+		_show_forest(info, mi.get_instance_id(),
+				ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features))
+		return
+	var chunk_id := mi.get_instance_id()
+	_forest_tasks.append(PerfTasks.add_task("flora:forest", func() -> void:
+		var trees := ForestTemperateForestSpawner.scatter_trees_hp(data, null, nside, ipix, center, lod, zones, features)
+		if trees != null:
+			PerfTasks.deferred("flora:forest_shown", _show_forest.bind(info, chunk_id, trees))))
+
+
+## Stands [param trees] by the chunk of [param info], unless the mesh they were made for ([param chunk_id]) has gone meanwhile.
+func _show_forest(info: Dictionary, chunk_id: int, trees: MultiMesh) -> void:
+	var mi := instance_from_id(chunk_id) as MeshInstance3D
+	if trees == null or mi == null or mi.is_queued_for_deletion() or info.get("mesh_instance") != mi:
+		return
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = trees
+	node.name = str(info.key) + "_forest_trees"
+	node.position = mi.position
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var corners: Array = HEALPix.get_pixel_corners(int(info.nside), int(info.ipix))
+	DrawRange.track(node, "foliage_distance", 0.0, (corners[0] * planet_data.radius).distance_to(corners[2] * planet_data.radius) * 3.0)
+	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	_chunks_node.add_child(node)
+	info["forest"] = node
 
 
 func _remove_chunk(key: String) -> void:

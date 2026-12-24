@@ -342,7 +342,7 @@ static func prefetch_chunks(data: PlanetData, keys: Array) -> int:
 				continue
 			# Même remontée que le garde : sur un pack creux la tuile exacte peut ne pas
 			# exister, et c'est son ancêtre qu'il faut rapatrier. presence_of() ne bloque
-			# jamais — ce code tourne sur le thread principal.
+			# jamais.
 			var ns: int = t.y
 			var ip: int = t.x
 			while ns >= data.export_nside_min:
@@ -355,6 +355,28 @@ static func prefetch_chunks(data: PlanetData, keys: Array) -> int:
 				ns >>= 1
 				ip >>= 2
 	return n
+
+
+## How long (ms) the tiles asked for a chunk are given before prefetch_chunks looks at that chunk again.
+const PREFETCH_AGAIN_MS := 1000
+
+
+## The chunks among [param keys] whose tiles prefetch_chunks has to ask for now: those never asked for, or not since
+## PREFETCH_AGAIN_MS. [param asked] remembers when (chunk → ms) and forgets the others. A residency sweep comes eight times
+## a second with the same chunks as long as their ground is loading, and looking at every tile of a zone again held the
+## server 13 to 35 ms each time (Tarsis 4, 2026-12-24).
+static func prefetch_due(asked: Dictionary, keys: Array, now_ms: int) -> Array:
+	var due: Array = []
+	var still := {}
+	for key: Vector2i in keys:
+		var since: int = asked.get(key, -PREFETCH_AGAIN_MS)
+		if now_ms - since >= PREFETCH_AGAIN_MS:
+			due.append(key)
+			since = now_ms
+		still[key] = since
+	asked.clear()
+	asked.merge(still)
+	return due
 
 
 ## Multiplicateur appliqué au déplacement récent pour viser en avant du joueur. 8 fois la

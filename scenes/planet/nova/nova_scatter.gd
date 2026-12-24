@@ -29,6 +29,7 @@ const ROCK_SHADER := preload("res://scenes/planet/nova/nova_rock.gdshader")
 const COLLISION_DEBUG := preload("res://scenes/planet/nova/nova_scatter_collision_debug.gd")
 ## The landforms that cross the biomes, and their zones a layer can be kept to (a layer's "site").
 const NovaSites := preload("res://scenes/planet/nova/nova_sites.gd")
+const NovaLay := preload("res://scenes/planet/nova/nova_lay.gd")
 const CanyonLinesScript := preload("res://scenes/planet/canyon/canyon_lines.gd")
 const NovaWind := preload("res://scenes/planet/nova/nova_wind.gd")
 ## A canyon layer's dressed model: tinted for the canyon's walls (CanyonLines.stack_rubble_color), not the ground
@@ -573,6 +574,9 @@ static func zone_context(data: PlanetData, nside: int, ipix: int, body: NovaBody
 	if not sites.is_empty():
 		out["sites"] = sites
 		out["radius"] = data.radius
+	var said: Variant = NovaLay.said_of(data, nova, en, candidates, nside >= en)
+	if said != null:
+		out["lay"] = said
 	return out
 
 
@@ -866,6 +870,7 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 	var ground_at: Callable = zones.get("ground_at", Callable())
 	var ground_radius := float(zones.get("ground_radius", 0.0))
 	var shore: RefCounted = zones.get("shore")
+	var fast := NovaLay.begin(zones, fxy, ground)
 	for layer in descs.size():
 		var d: Dictionary = descs[layer]
 		var mask: int = masks[layer] if layer < masks.size() else ALL_BLOCKS
@@ -888,8 +893,16 @@ static func lay_chunk(descs: Array, nside: int, ipix: int, ground: Ground, zones
 			return {}
 		# The cells that hold an object at all (the layer's density, then its clumps: the open ground between
 		# two clumps is empty), in C# when it is there — the hash of every cell was most of the laying.
-		var cell_rows := _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
-				blocks, mask)
+		# NovaLay lays an ordinary layer whole, and leaves here the cells it cannot answer for.
+		var cell_rows := PackedFloat64Array()
+		if fast != null:
+			var left: Variant = fast.layer(d, layer, cells, blocks, mask, solid_only, out)
+			if left == null:
+				continue
+			cell_rows = left
+		else:
+			cell_rows = _survivors(d.seed, d.density, face, x0, y0, r, int(d.clump_cells), float(d.clump_share),
+					blocks, mask)
 		var last_cy := -1
 		for at in range(0, cell_rows.size(), CELL_ROW):
 			var cx := int(cell_rows[at])
