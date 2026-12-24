@@ -13,7 +13,7 @@ Writes assets/_universe/characters/human/skin/:
   skin_detail_<zone>_regions.webp  RGBA, where each skin detail of human_skin.gdshader may show:
         R = redness (cheeks, nose, chin, ears; knuckles, elbows, knees)
         G = freckles (nose bridge and cheeks first, then forehead; shoulders, upper back, forearms)
-        B = shadows under the eyes
+        B = the eyelids: up to 0.5 their thin skin, above it their moist rims (the face's only)
         A = marks allowed (freckles, moles): not on the lips, the eyelids' rims, inside the nostrils
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
@@ -122,6 +122,9 @@ class Landmarks:
         self.eye_outer = front[np.argmax(front[:, 0])]
         self.eye_inner = front[np.argmin(front[:, 0])]
         self.eye_half_height = float(np.ptp(front[:, 1])) * 0.5
+        # The ball of the eye: the sphere its white lies on.
+        fit = np.linalg.lstsq(np.c_[2.0 * sclera, np.ones(len(sclera))], (sclera ** 2).sum(1), rcond=None)[0]
+        self.ball, self.ball_radius = fit[:3], float(np.sqrt(fit[3] + (fit[:3] ** 2).sum()))
         face = zone_points("Face")
         mid = face[np.abs(face[:, 0]) < 0.003]
         self.nose_tip = mid[np.argmax(mid[:, 2])]
@@ -144,7 +147,7 @@ class Landmarks:
 
 
 def face_regions(p, lm):
-    """R redness, G freckles, B under-eye shadow, A marks allowed -- for points p of the face zone."""
+    """R redness, G freckles, B eyelids, A marks allowed -- for points p of the face zone."""
     q = p.copy()
     q[..., 0] = np.abs(q[..., 0])  # symmetric
     front = smoothstep(0.0, 0.035, q[..., 2])
@@ -160,15 +163,16 @@ def face_regions(p, lm):
                 + blob(q, (0.0, lm.nose_tip[1] + 0.008, lm.nose_tip[2]), (0.01, 0.01, 0.03)) * 0.7
                 + smoothstep(lm.brow_y + 0.01, lm.brow_y + 0.03, q[..., 1]) * smoothstep(lm.top - 0.01, lm.top - 0.04, q[..., 1]) * 0.35
                 ) * front
-    under = blob(q, (lm.eye[0] - 0.002, lm.eye[1] - lm.eye_half_height - 0.006, lm.eye[2] - 0.004), (0.014, 0.006, 0.03))
-    under += blob(q, (lm.eye_inner[0] + 0.002, lm.eye_inner[1] - 0.004, lm.eye_inner[2]), (0.006, 0.006, 0.03)) * 0.8
+    # The lids, by how far from the eyeball the skin is: their edge touches it, their front is 2 to 3 mm off.
+    off = np.linalg.norm(q - lm.ball, axis=-1) - lm.ball_radius
+    lids = smoothstep(0.0095, 0.0045, off) * 0.5 + smoothstep(0.0028, 0.0014, off) * 0.5
     # Not on the lips, the lids' rims, inside the nostrils.
     lip = ((q[..., 0] / lm.lips_half[0]) ** 2 + ((q[..., 1] - lm.mouth_y) / lm.lips_half[1]) ** 2 < 1.0) & (q[..., 2] > 0.05)
     eye_d = np.hypot((q[..., 0] - lm.eye[0]) / 0.017, (q[..., 1] - lm.eye[1]) / (lm.eye_half_height + 0.003))
     lid = (eye_d < 1.0) & (q[..., 2] > lm.eye[2] - 0.02)
     nostril = (np.hypot(q[..., 0] - lm.nose_wing[0] * 0.55, q[..., 1] - (lm.nose_wing[1] - 0.004)) < 0.006) & (q[..., 2] > 0.06)
     marks = 1.0 - (lip | lid | nostril).astype(np.float32)
-    return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), np.clip(under, 0, 1), marks], -1)
+    return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), lids, marks], -1)
 
 
 def body_regions(p, zone):

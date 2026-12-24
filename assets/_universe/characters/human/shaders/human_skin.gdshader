@@ -99,6 +99,11 @@ uniform float lip_sheen : hint_range(0.0, 1.0) = 0.3;
 // How much further the red of a sun's light reaches into its shadow's edge than its green and blue, 0..1: the
 // light that enters the skin beside a shadow comes out inside it, red.
 uniform float shadow_bleed : hint_range(0.0, 1.0) = 0.3;
+// How much of the skin's shine the eyelids lack, 0..1: they have next to no oil, and the sculpt's drew a white patch under
+// each eye and a white line along its rim (what shines there is the tear film, human_eye_wet.gdshader).
+uniform float lid_dullness : hint_range(0.0, 1.0) = 0.7;
+// The least roughness the eyelids have, 0..1.
+uniform float lid_roughness : hint_range(0.0, 1.0) = 0.55;
 // Roughness added towards the silhouette (alpha, at the very edge): 0 = a wet rim under a back light.
 uniform float grazing_roughness : hint_range(0.0, 1.0) = 0.5;
 // Roughness added where the relief changes within a pixel (alpha per unit of the normal's variance): 0 = sparkles.
@@ -166,7 +171,8 @@ void fragment() {
 	float lips;
 	float bearded;
 	float lined;
-	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined);
+	vec2 lids;
+	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined, lids);
 	vec3 lines = skin_details_lines(UV, lined);
 	vec3 smile = skin_details_smile(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
@@ -205,7 +211,8 @@ void fragment() {
 	lit_albedo = albedo;
 	AO = open_sky;
 	AO_LIGHT_AFFECT = occlusion_on_lights;
-	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded);
+	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded)
+			* (1.0 - lid_dullness * lids.x);
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
@@ -221,6 +228,7 @@ void fragment() {
 	NORMAL_MAP_DEPTH = normal_strength;
 	ROUGHNESS = clamp((texture(roughness_texture, UV).r * roughness_scale + roughness_floor
 			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3) * (1.0 - lip_sheen * lips), 0.05, 1.0);
+	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin);

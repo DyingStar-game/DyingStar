@@ -34,6 +34,16 @@ uniform float socket_light : hint_range(0.0, 1.0) = 0.54;
 uniform float upper_lid_shade : hint_range(0.0, 1.0) = 0.45;
 uniform float lower_lid_shade : hint_range(0.0, 1.0) = 0.15;
 
+// Where the white meets the iris (the limbus), same scale as the map's radius: the cornea's rim, and how much further out
+// the white is all white. A real one melts into the iris over about a millimetre; cut clean, the iris was a sticker.
+uniform float cornea_rim : hint_range(0.0, 1.0) = 0.224;
+uniform float limbus : hint_range(0.0, 0.2) = 0.065;
+// How bright the limbus is on its inner side beside the chosen colour of the iris (whose own rim is as dark).
+uniform float limbus_brightness : hint_range(0.0, 2.0) = 0.45;
+
+// Linear eye colour (see human_iris.gdshader).
+instance uniform vec3 eye_colour : instance_index(10) = vec3(0.2, 0.1, 0.04);
+
 varying float facing_up;
 
 void vertex() {
@@ -56,10 +66,15 @@ void fragment() {
 			* mix(1.0, 1.0 - lower_lid_shade, smoothstep(-0.2, -0.5, facing_up));
 	// Towards the cornea the white is as dark as the map's own edge, and no darker: black, it drew the iris an outline.
 	white = max(white, vec3(0.045, 0.036, 0.031));
-	ALBEDO = white * socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r)) * lids;
+	white *= socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r));
+	float eye_lum = max(dot(eye_colour, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
+	vec3 iris_edge = mix(vec3(eye_lum), eye_colour, 0.3) * limbus_brightness * pow(eye_lum / 0.02, -0.21);
+	float all_white = smoothstep(cornea_rim - 0.2 * limbus, cornea_rim + limbus, r);
+	ALBEDO = mix(iris_edge, white, all_white) * lids;
 	NORMAL_MAP = texture(normal_texture, uv).rgb;
 	NORMAL_MAP_DEPTH = 0.5;
 	ROUGHNESS = roughness_base;
 	SPECULAR = 0.25;
-	SSS_STRENGTH = sss_strength;
+	// (scattered, the white's light would fill the limbus up again)
+	SSS_STRENGTH = sss_strength * all_white * all_white;
 }

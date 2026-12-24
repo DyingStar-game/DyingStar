@@ -98,6 +98,8 @@ instance uniform vec4 beard_zones : instance_index(0) = vec4(0.0);
 instance uniform vec4 beard_look : instance_index(1) = vec4(0.0);
 // Linear hair colour (human_hair_strands.gdshaderinc). Index 9.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
+// What the lids' rims, wet and thin over their blood, are to the skin beside them: a pink, where the painted skin's is orange.
+uniform vec3 lid_rim_tint = vec3(0.86, 1.04, 1.28);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
@@ -108,6 +110,11 @@ vec2 detail_hash(vec2 p) {
 	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
 	p3 += dot(p3, p3.yzx + 33.33);
 	return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+// How much of the face's thin eyelid skin this point is (x), and of their moist rims (y), 0..1 (region_texture's blue).
+vec2 skin_details_lids(float blue) {
+	return smile_map * clamp(vec2(blue * 2.0, blue * 2.0 - 1.0), 0.0, 1.0);
 }
 
 float detail_noise(vec2 p) {
@@ -158,18 +165,21 @@ float beard_thickness(vec4 zones, vec4 amounts, float connect) {
 
 // The person's own skin over the painted one. melanin = skin tone (0 light .. 1 dark). lips = how much of a lip
 // this point is, 0..1; bearded = how much a beard keeps the light off it, 0..1; lined = how
-// deep this person's lines are here at rest (skin_details_lines).
-vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips, out float bearded, out float lined) {
+// deep this person's lines are here at rest (skin_details_lines); lids = skin_details_lids.
+vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips, out float bearded, out float lined,
+		out vec2 lids) {
 	vec4 region = texture(region_texture, uv);
 	float seed = skin_marks.z;
 	lips = 0.0;
 	bearded = 0.0;
 	lined = 0.0;
+	lids = skin_details_lids(region.b);
 	if (smile_map > 0.5) {
 		// The face: its own complexion (redness, shadows under the eyes and an uneven tone are in it).
 		vec4 own = texture(complexion_maps, vec3(uv, complexion));
 		albedo *= exp((own.rgb - 0.50196) * COMPLEXION_RANGE * complexion_shown);
 		lined = own.a * LINES_FULL;
+		albedo *= mix(vec3(1.0), lid_rim_tint, lids.y);
 	} else {
 		// The body. Uneven tone: broad blotches of slightly darker, redder or yellower skin.
 		float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
