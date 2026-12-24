@@ -14,6 +14,8 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Bear
 ## HairHead.beard_vertex, how much: the same for everyone.
 static var _bones := PackedInt32Array()
 static var _shares := PackedFloat32Array()
+static var _first: Object = null  # adopt_native
+static var _lock := Mutex.new()
 
 var _native: Object = null
 var _head: MeshInstance3D = null
@@ -38,11 +40,10 @@ func _init() -> void:
 func setup(portrait: HairPortrait, mat: ShaderMaterial, baked: HumanBuilder.Baked, live: HumanBuilder.Baked, head: MeshInstance3D,
 		skeleton: Skeleton3D) -> void:
 	if _native == null:
-		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Setup", "Update"])
-		if script == null:
+		_native = native_instance()
+		if _native == null:
 			return
-		_native = script.new()
-	_learn_bones()
+	get_ready(portrait.skin)
 	_head = head
 	_native.call("Setup", portrait.skin, baked.beard_skin, live.beard_moves if live != null else [], _shares)
 	_shapes = _native.call("Shapes")
@@ -104,17 +105,44 @@ func _image() -> Image:
 	return Image.create_from_data(HairHead.shared().beard_vertex.size(), 2, false, Image.FORMAT_RGBAF, _native.call("Texels"))
 
 
-static func _learn_bones() -> void:
-	if not _bones.is_empty():
-		return
+static func native_instance() -> Object:
+	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Setup", "Update"])
+	return script.new() if script != null else null
+
+
+## [param native]: from native_instance(), made on the main thread, for get_ready() on a worker.
+static func adopt_native(native: Object) -> void:
+	if _first == null:
+		_first = native
+
+
+## What the session's first beard would otherwise be a frame late for (20 ms): the bones that carry the skin, and the first
+## run of the code that follows it. Any thread. [param skin]: a portrait's.
+static func get_ready(skin: PackedVector3Array) -> void:
+	_lock.lock()
+	if _bones.is_empty():
+		_find_bones()
+		if _first != null:
+			var still: Array[Transform3D] = []
+			still.resize(_bones.size())
+			still.fill(Transform3D.IDENTITY)
+			_first.call("Setup", skin, skin, [], _shares)
+			_first.call("Update", PackedFloat64Array(), still)
+	_lock.unlock()
+
+
+static func _find_bones() -> void:
 	var bank: HumanBank = HumanMorph.shared().bank
+	var bones: PackedByteArray = bank.skin_bones
+	var weights: PackedFloat32Array = bank.skin_weights
 	var vertices: PackedInt32Array = HairHead.shared().beard_vertex
+	var of_head: int = HairHead.shared().head_bone
 	var found: Dictionary = {}  # bone -> its weights
 	for v in vertices.size():
 		for k in 4:
-			var bone: int = bank.skin_bones[vertices[v] * 4 + k]
-			var weight: float = bank.skin_weights[vertices[v] * 4 + k]
-			if weight <= 0.0 or bone == HairHead.shared().head_bone:
+			var bone: int = bones[vertices[v] * 4 + k]
+			var weight: float = weights[vertices[v] * 4 + k]
+			if weight <= 0.0 or bone == of_head:
 				continue
 			if not found.has(bone):
 				var none := PackedFloat32Array()

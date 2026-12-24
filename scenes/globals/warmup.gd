@@ -161,9 +161,8 @@ const CATALOGUES: Array[String] = [
 ]
 ## The puppet a baked person is put out on (hidden), in its close-up materials then its far ones.
 const PERSON_SCENE := "res://scenes/_universe/characters/humanoids/human_puppet.tscn"
-## The last _person_step, and the most frames its hair drawn hair by hair is awaited.
+## The last _person_step.
 const PERSON_DONE: int = 7
-const PORTRAIT_FRAMES: int = 600
 ## The first subsurface scattering DRAWN in a session (any viewport) turns on the engine's "advanced" shader
 ## group, and every shader then in memory compiles that group again (ShaderRD.enable_group): 4-6 s in one
 ## frame once the scenes below are loaded, even with warm caches. SSS_PRIMER is drawn before they are, when
@@ -206,10 +205,9 @@ var _picture: PrimerScript = null
 var _done: bool = false
 var _person: Node = null
 var _person_look: CharacterAppearance = null
-## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 its hair hair by hair, 5 far
+## 0 not yet made, 1 imported body to put out, 2 baking, 3 baked body to put out, 4 hair and beards hair by hair, 5 far
 ## materials to put out, 6 to free, PERSON_DONE
 var _person_step: int = 0
-var _portrait_frames: int = 0  # how long its hair drawn hair by hair has been awaited
 ## Frames run since the warm-up began, and the one in which something was last put out (-1: none waiting).
 var _frames: int = 0
 var _put_out_at: int = -1
@@ -231,6 +229,17 @@ static func person_shaders() -> Array[Shader]:
 		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SHELL_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
 		HairPortrait.SHADER, HairPortrait.BEARD_SHADER,
 	]
+
+
+## The hair and the beards of the nearest people, drawn hair by hair (HairPortrait): their shaders on a few hairs of a mesh
+## like theirs, whose format the pipelines depend on -- a head of them takes seconds to build. [[mesh, material]].
+static func portrait_surfaces() -> Array:
+	if not HairPortrait.wanted():
+		return []
+	return [HairPortrait.SHADER, HairPortrait.BEARD_SHADER].map(func(shader: Shader) -> Array:
+			var material := ShaderMaterial.new()
+			material.shader = shader
+			return [HairPortrait.mesh_of(1, HairPortrait.LAYERS), material])
 
 
 ## Start the warm-up once per session, where something is drawn; [param trace]: with the start's trace in the log
@@ -648,12 +657,7 @@ func _step_person() -> void:
 			_put_out_at = _frames
 			_person_step = 4
 		4:
-			# Its hair drawn hair by hair (HairPortrait), as the nearest people's: built on a worker, then met.
-			var looks := _person.get_node(^"HumanAppearance") as HumanAppearance
-			looks.set_hair_portrait(true)
-			_portrait_frames += 1
-			if looks.portrait_mesh() == null and looks.is_processing() and _portrait_frames < PORTRAIT_FRAMES:
-				return  # (it stops processing when there is nothing to wait for: the option off, no C#)
+			_batch.append_array(portrait_surfaces().map(func(surface: Array) -> Node: return _instance(surface[0], surface[1])))
 			_put_out_at = _frames
 			_person_step = 5
 		5:

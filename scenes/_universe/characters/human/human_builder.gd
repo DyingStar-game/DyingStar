@@ -266,6 +266,7 @@ static func _adopt_twins() -> void:
 	HairGroom.adopt_native(HairGroom.native_instance())
 	HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
 	HairPortrait.adopt_native(HairPortrait.native_instance(), HairPortrait.native_instance(HairPortrait.BEARD_NATIVE_PATH))
+	BeardFollower.adopt_native(BeardFollower.native_instance())
 	ComplexionMaps.adopt_native()
 
 

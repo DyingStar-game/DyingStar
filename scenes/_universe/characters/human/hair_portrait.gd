@@ -205,6 +205,7 @@ static func of_beard(cut: BeardCut, own: PackedVector3Array, overrides: Dictiona
 	if cut.is_stubble():
 		full *= STUBBLE_HAIRS
 	made.hairs = maxi(ceili(full * grown.covers / BEARD_HAIRS_STEP), 1) * BEARD_HAIRS_STEP
+	BeardFollower.get_ready(own)
 	var hair: float = cut.hair_length()
 	var knobs := {
 		"lock_radius": 0.0045, "lock_pull": 0.2, "lock_tight": 0.5, "strand_pull": 0.15, "stray_share": 0.12,
