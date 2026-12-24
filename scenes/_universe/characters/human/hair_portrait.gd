@@ -7,7 +7,8 @@ extends RefCounted
 ## The hairs have no vertices of their own: human_hair_portrait.gdshader finds which hair and which point of it a
 ## vertex is, and places it from two small tables, one of the guides and one of the hairs (HairPortraitNative.Build,
 ## a worker thread's work). The mesh is only the order of the triangles, one for every head whose hairs have as many
-## points: some 3 MiB a head where its hairs as a mesh would take 60. A beard's hairs also know the skin they grow on
+## points: some 6 MiB a head where its hairs as a mesh would take 60. A third table, in space, says from where the light gets
+## to each place in that hair (HairCover). A beard's hairs also know the skin they grow on
 ## (BeardPortraitNative), which carries them as the face moves (BeardFollower).
 ##
 ## For the heads seen from close by alone (HumanAppearance.set_hair_portrait): the creator's, a mirror's, and in the
@@ -48,6 +49,8 @@ const BEARD_SEGMENT := Vector2(0.005, 0.0022)
 const BEARD_SAMPLES: int = 17
 ## Guides over the whole scalp for the hair a shell stands for from farther off (HairGroom.short_guides).
 const SHORT_GUIDES: int = 2400
+## The shader's strand_variation of a head of hair: less than the shared mesh's, whose hairs nothing else tells apart.
+const STRAND_VARIATION: float = 0.2
 ## A drawn hair wider than this (m) is drawn as several side by side.
 const SUB_HAIR: float = 0.0003
 ## Where hair may be, in its mesh's frame (m): the shared meshes' box (a head's own is tighter: bounds).
@@ -101,6 +104,12 @@ var hair_data := PackedFloat32Array()
 ## The same as textures, and the triangles' order: what is drawn (finish).
 var guide_table: ImageTexture
 var hair_table: ImageTexture
+## From where the light gets to each place in a head of hair, past the hairs over it (HairCover): 4 bytes a cell, the cells
+## each way, and where they are (m, in its mesh's frame).
+var cover_data := PackedByteArray()
+var cover_cells := Vector3i.ZERO
+var cover_box := AABB()
+var cover: ImageTexture3D
 var mesh: ArrayMesh
 ## The most of its hairs that mesh draws, 0..1.
 var share: float = 1.0
@@ -143,7 +152,7 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 		"clump": style["clump"], "clump_tip": style["clump_tip"], "frizz": style["kind_frizz"],
 		"longest": made.longest, "lock_radius": 0.009, "lock_pull": 0.6, "lock_tight": 0.5,
 		"strand_pull": 0.6, "stray_share": 0.03, "stray_reach": 0.006, "flyaway_hairs": 2.0, "length_spread": 0.3,
-		"wisp_hairs": 9.0, "wisp_pull": 0.7, "sway_radius": 0.024, "sway_reach": 0.004, "sway_length": 0.16,
+		"wisp_hairs": 9.0, "wisp_pull": 0.7, "sway_radius": 0.024, "sway_reach": 0.005, "sway_length": 0.16,
 		"hair_width": made.hair_width,
 	}
 	knobs.merge(overrides, true)
@@ -160,6 +169,9 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 	made.samples = got[1]
 	made.guides = got[2]
 	made.hair_data = got[3]
+	made.cover_data = got[5]
+	made.cover_cells = got[6]
+	made.cover_box = AABB(head.centre + got[7], got[8])
 	return made
 
 
@@ -344,9 +356,18 @@ func finish(most: float) -> void:
 	guide_table = _table(guide_data, samples, guides)
 	var row: int = HAIRS_A_ROW * (HAIR_TEXELS if skin.is_empty() else BEARD_TEXELS)
 	hair_table = _table(hair_data, row, hair_data.size() / (row * 4))
+	if not cover_data.is_empty():
+		var slices: Array[Image] = []
+		var flat: int = cover_cells.x * cover_cells.y * 4
+		for z in cover_cells.z:
+			var slice: PackedByteArray = cover_data.slice(z * flat, (z + 1) * flat)
+			slices.append(Image.create_from_data(cover_cells.x, cover_cells.y, false, Image.FORMAT_RGBA8, slice))
+		cover = ImageTexture3D.new()
+		cover.create(Image.FORMAT_RGBA8, cover_cells.x, cover_cells.y, cover_cells.z, false, slices)
 	mesh = mesh_of(segments, hairs, share)
 	guide_data = PackedFloat32Array()
 	hair_data = PackedFloat32Array()
+	cover_data = PackedByteArray()
 
 
 ## Keep [param native] and [param beard_native] (native_instance(), main thread) for the workers.
@@ -373,6 +394,11 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 	mat.set_shader_parameter(&"portrait_guides", guide_table)
 	mat.set_shader_parameter(&"portrait_hairs", hair_table)
 	mat.set_shader_parameter(&"portrait_centre", head.centre)
+	if cover != null:
+		mat.set_shader_parameter(&"portrait_cover", cover)
+		mat.set_shader_parameter(&"cover_origin", cover_box.position)
+		mat.set_shader_parameter(&"cover_size", cover_box.size)
+		mat.set_shader_parameter(&"strand_variation", STRAND_VARIATION)
 	mat.set_shader_parameter(&"hair_width", hair_width)
 	mat.set_shader_parameter(&"style_length", longest)
 	mat.set_shader_parameter(&"hair_count", hairs)

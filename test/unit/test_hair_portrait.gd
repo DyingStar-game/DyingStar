@@ -39,6 +39,15 @@ func _texel(p: HairPortrait, h: int, t: int) -> Vector4:
 	return Vector4(p.hair_data[k], p.hair_data[k + 1], p.hair_data[k + 2], p.hair_data[k + 3])
 
 
+## What the cover of [param p] says of the place [param at] (m, from the skull's centre): how much more light comes from which
+## side (xyz), and the share of the ways it may come from that are free (w).
+func _cover_at(p: HairPortrait, at: Vector3) -> Vector4:
+	var cell := Vector3i((HairHead.shared().centre + at - p.cover_box.position) / p.cover_box.size * Vector3(p.cover_cells))
+	cell = cell.clamp(Vector3i.ZERO, p.cover_cells - Vector3i.ONE)
+	var k: int = (cell.x + p.cover_cells.x * (cell.y + p.cover_cells.y * cell.z)) * 4
+	return Vector4(p.cover_data[k] - 128, p.cover_data[k + 1] - 128, p.cover_data[k + 2] - 128, p.cover_data[k + 3] * 127.0 / 255.0) / 127.0
+
+
 func test_the_twin_is_there() -> void:
 	assert_true(HairPortrait.native_instance() != null, "made in C# alone: without it no head's hair is drawn hair by hair")
 
@@ -59,6 +68,47 @@ func test_every_hair_is_rooted_on_this_heads_own_scalp() -> void:
 			nearest = minf(nearest, v.distance_to(root))
 		far = maxf(far, nearest)
 	assert_lt(far, 0.012, "no hair starts farther from a point of the scalp than they are from each other")
+
+
+func test_light_gets_to_the_hair_on_top_from_outside_and_hardly_to_what_it_covers() -> void:
+	var cut: HairCut = _cut("long_straight")
+	var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+	assert_eq(p.cover_data.size(), p.cover_cells.x * p.cover_cells.y * p.cover_cells.z * 4, "four bytes a cell")
+	# (From behind the head to its scalp, at half the skull's height.)
+	var skin: float = 0.0
+	for v in HairHead.shared().scalp_position:
+		var from: Vector3 = v - HairHead.shared().centre
+		if absf(from.x) < 0.02 and absf(from.y) < 0.02:
+			skin = minf(skin, from.z)
+	var top := Vector4.ZERO
+	for i in 200:
+		var here: Vector4 = _cover_at(p, Vector3(0.0, 0.0, skin - 0.1 + i * 0.0005))
+		if here.w < 0.99:
+			top = here
+			break
+	assert_gt(top.w, 0.35, "the hair one sees is lit from half of everywhere, or about")
+	assert_lt(top.z, -0.3, "and from behind the head, the side it is on")
+	var under: Vector4 = _cover_at(p, Vector3(0.0, 0.0, skin - 0.002))
+	assert_lt(under.w, 0.15, "hardly any light gets to the scalp of a head of long hair")
+
+
+func test_the_cover_is_where_the_hair_is() -> void:
+	for id in ["side_part", "long_straight", "afro"]:
+		var cut: HairCut = _cut(id)
+		var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+		var out := 0
+		var count := 0
+		for h in range(0, p.hairs, 53):
+			var root: Vector4 = _texel(p, h, 0)
+			var guide: int = int(_texel(p, h, 2).x)
+			if root.w <= 0.0 or _texel(p, h, 3).x + _texel(p, h, 3).y > 0.05:
+				continue  # (one that follows its first guide alone, or nearly: where it is is easily told)
+			var k: int = (guide * p.samples + int(root.w * 0.5 * (p.samples - 1))) * 4
+			var at := Vector3(root.x + p.guide_data[k], root.y + p.guide_data[k + 1], root.z + p.guide_data[k + 2])
+			count += 1
+			out += int(_cover_at(p, at).w > 0.995)
+		assert_gt(count, 5, "%s: hairs to look at" % id)
+		assert_lt(out, count * 0.1 + 1.0, "%s: %d of %d hairs lie where the cover has none" % [id, out, count])
 
 
 func test_the_tables_hold_what_the_shader_reads() -> void:

@@ -15,7 +15,7 @@ public partial class HairPortraitNative : RefCounted
     public const int HairTexels = 5, HairsARow = 512;
     /// <summary>What a hair's pull towards its wisp is packed with: 8 bits an axis, up to this far (m) (the shader's
     /// WISP_REACH).</summary>
-    private const double WispReach = 0.004;
+    internal const double WispReach = 0.004;
     /// <summary>A guide rooted on the scalp, one that goes its own way (a flyaway), one rooted on the tie of a tied head
     /// of hair (a tail's, a bun's: by its HumanAssetData.strand_free, HairMotionBinding.TAIL_FIXED and BUN_FIXED).</summary>
     private const byte OnScalp = 0, Flyaway = 1, OnTie = 2;
@@ -41,6 +41,8 @@ public partial class HairPortraitNative : RefCounted
     /// at least (rad), is eased (Relax), so many times over.</summary>
     private const double SharpTurn = 3.0, SharpLeast = 0.12;
     private const int RelaxPasses = 16;
+    /// <summary>How far a lock's middle stands over its edges (m): the shader's lock_relief.</summary>
+    private const double LockRelief = 0.003;
     /// <summary>The width over the others' of hair of a few millimetres, where the drawn hairs are as many a real head has
     /// (its skin shows between them), and the lengths (m) over which that goes to the others'.</summary>
     private const double ShortWidth = 0.7, ShortFrom = 0.010, ShortTo = 0.022;
@@ -56,7 +58,7 @@ public partial class HairPortraitNative : RefCounted
     /// <summary>
     /// The tables of a head of hair: [guides (float[], rgba per point: the displacement from the root (m), the guide's
     /// length (m)), the points per guide, the number of guides, hairs (float[], HairTexels rgba per hair), the number of
-    /// hairs]. [points], [size] per guide, [colours], [free] are the asset's; [weight] how many roots each scalp triangle
+    /// hairs, then HairCover.Of's four]. [points], [size] per guide, [colours], [free] are the asset's; [weight] how many roots each scalp triangle
     /// takes, [density] the hair's at each of its vertices; [scalp] the neutral head's, which the guides grew on, [own]
     /// this head's (empty: the same); [samples] the points a guide is given in the table.
     /// </summary>
@@ -278,7 +280,9 @@ public partial class HairPortraitNative : RefCounted
                 bytes[k + 3] = (float)length[g];
             }
         }
-        return new Godot.Collections.Array { bytes, samples, guides, table, made };
+        var all = new Godot.Collections.Array { bytes, samples, guides, table, made };
+        all.AddRange(HairCover.Of(table, HairTexels * 4, hairs, bytes, samples, knobs[HairWidth], LockRelief, own, centre, skull));
+        return all;
     }
 
     /// <summary>How far in its lock a hair is, 0 (between two) .. 63 (in its middle), from how far the lock's middle and
