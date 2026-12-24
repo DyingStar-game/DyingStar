@@ -156,6 +156,7 @@ func snapped_to(steps: int) -> HairCut:
 	var out := HairCut.from_bytes(to_bytes())
 	for key in [&"length", &"sides", &"volume", &"curl", &"density", &"fringe", &"recession", &"crown_bald", &"low_line", &"flyaways"]:
 		out.set(key, roundf(float(out.get(key)) * (steps - 1)) / (steps - 1))
+	out.round_line = round_line
 	return out
 
 

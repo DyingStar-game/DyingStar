@@ -15,8 +15,6 @@ const GUIDES: int = 2400
 const CAPACITY: int = 24
 ## The hairline fades in over this width (m) across it: a gradient of thinning hairs, not a line.
 const HAIRLINE_WIDTH: float = 0.02
-## Metres on the scalp per unit of elevation (its sine, seen from the skull's centre) at the forehead.
-const METRES_PER_ELEVATION: float = 0.12
 ## Where a raised hairline's fade starts under its raised line (m): its middle where groom.HAIRLINE_FADE put it.
 const RAISED_LINE_LEAD: float = 0.004
 ## What hangs in front of the face is kept this far from the middle (m) and under FACE_TOP (groom.py).
@@ -110,31 +108,30 @@ const SHOULDER_OVER := Vector2(0.3, 0.15)
 ## points are drawn towards the middle of their neighbours, this many times.
 const LANDING_BELOW: float = 0.08
 const LANDING_ROUNDS: int = 2
-## The front hairline (sine of the elevation from the skull's centre): level across the forehead at FRONT_LINE
-## (groom.HAIRLINE_FRONT 0.50 raised 0.28 for FFHQ's foreheads) out to FRONT_LINE_FLAT (azimuth, rad), then down
-## the temples by FRONT_LINE_DROP at FRONT_LINE_SIDE, where the bank's own line (nape, behind the ears) takes over.
-## The bank's line alone is a round arch: raised more in the middle, it drew a pointed one (temples 0.30-0.40 IOD
-## under the middle, FFHQ's are 0.05-0.09 for men, 0.18 for women: hair_measure.py "temples").
-const FRONT_LINE: float = 0.78
-## Where the level part ends (azimuth, rad): a man's line (x), a rounder one (y, HairCut.round_line).
-const FRONT_LINE_FLAT := Vector2(1.1, 0.8)
-const FRONT_LINE_SIDE: float = 1.9
-const FRONT_LINE_DROP: float = 1.15
+## The front hairline: its height (sine of the elevation from the skull's centre) at the azimuths LINE_AZIMUTH (rad)
+## from the middle of the forehead to behind the ear, where the bank's own line (the nape) takes over. A man's goes
+## level to the temples' corners, then drops; a woman's (LINE_ROUND, HairCut.round_line) curves down from the start.
+## From where the hair begins over the brows and beside the face on 3,850 FFHQ portraits of people with short hair (a
+## young man's is as square as an older one's, only 8 mm lower: HairCut.low_line).
+const LINE_AZIMUTH: Array[float] = [0.0, 0.15, 0.3, 0.45, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.35, 1.6, 1.9]
+const LINE_SQUARE: Array[float] = [0.785, 0.795, 0.81, 0.82, 0.825, 0.82, 0.79, 0.72, 0.55, 0.3, 0.12, -0.09, -0.2, -0.37]
+const LINE_ROUND: Array[float] = [0.755, 0.755, 0.745, 0.715, 0.665, 0.595, 0.52, 0.425, 0.31, 0.205, 0.105, -0.04, -0.2, -0.37]
+## The hairline's slope is taken over this much either side (rad).
+const LINE_SLOPE_OVER: float = 0.1
 ## How far a low hairline (HairCut.low_line 1) brings the front line down (sine of the elevation): ~3 cm, short
-## of the bank's own line (FRONT_LINE - groom.HAIRLINE_FRONT = 0.28), where the scalp ends.
+## of the bank's own line (0.28 under the front line, groom.HAIRLINE_FRONT), where the scalp ends.
 const LOW_LINE_DROP: float = 0.25
-## The temples' corners of a man's line, a little higher than the forehead: height, azimuth (rad), half-width (rad).
-const TEMPLE_CORNER := Vector3(0.06, 1.15, 0.15)
 const TIE_BUN := Vector3(0.0, 0.075, -0.085)
-## The ears kept bare: the scalp (hair_head.res, groom.py's EAR_BOX left bare) still holds the top of each ear
-## and the front of its hollow, where short hair's shell drew a dark patch inside the ear. Their vertices are those
-## the bank's ear targets move: per target, full hair under the first share of its largest move, none past the
-## second -- the ear's top drawn out (Fantasy_Ear, which also stretches the scalp above it a little), its hollow
-## and its front (canal, tragus: inside the ear, bare from the least move).
-const EAR_TARGETS: Dictionary = {
-	"Fantasy_Ear": Vector2(0.15, 0.4), "Ears_Canal_Size": Vector2(0.05, 0.15), "Ears_Canal_Depth": Vector2(0.05, 0.15),
-	"Ears_Tragus_Portrusion": Vector2(0.05, 0.15),
-}
+## The ears kept bare: the scalp (hair_head.res, groom.py's EAR_BOX left bare) still holds the top of each ear and the
+## front of its hollow, where short hair's shell drew a dark patch inside the ear. An ear is the ellipse EAR_CENTRE (z,
+## y from the skull's centre, m), EAR_HALF (half-width, half-height, m), leaning back by EAR_TILT (rad), fitted on the
+## bank's ear (its vertices lie 2 mm apart, the scalp's 9): hair starts at EAR_FADE.x of it and is whole at .y. The
+## bank's ear targets, used before, also stretch the skull above the ear: they left 2 cm bare over it.
+const EAR_CENTRE := Vector2(-0.0188, -0.0241)
+const EAR_HALF := Vector2(0.0169, 0.0282)
+const EAR_TILT: float = 0.37
+const EAR_FADE := Vector2(1.02, 1.2)
+const EAR_FROM_MIDDLE: float = 0.055
 ## And no hair under the ear's overhang: the shell, lifted a few mm off the scalp, came out through the front of the
 ## ear where it hangs close over the head. A scalp vertex is bare when a vertex of the ear (off the scalp, moved by
 ## Ears_Rot past EAR_PINNA of its largest move) lies above it within EAR_OVERHANG.x along its normal and
@@ -485,17 +482,18 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 		var rel: Vector3 = (p - _head.centre).normalized()
 		var temples: float = smoothstep(0.25, 0.75, absf(rel.x)) * smoothstep(-0.2, 0.4, rel.z)
 		# The bank's hairline sits ~3 cm low at the front for FFHQ's (a bare forehead of 0.94 eye distances
-		# under hair worn without a fringe): the front line, level, replaces it there.
+		# under hair worn without a fringe): the front line replaces it there.
 		var azimuth: float = absf(atan2(rel.x, rel.z))
-		var flat: float = FRONT_LINE_FLAT.y if cut.round_line else FRONT_LINE_FLAT.x
-		var corner: float = 0.0 if cut.round_line else TEMPLE_CORNER.x
-		var front: float = FRONT_LINE - LOW_LINE_DROP * cut.low_line - FRONT_LINE_DROP * smoothstep(flat, FRONT_LINE_SIDE, azimuth) \
-				+ corner * exp(-pow((azimuth - TEMPLE_CORNER.y) / TEMPLE_CORNER.z, 2.0))
+		var front: float = _front_line(azimuth, cut.round_line) - LOW_LINE_DROP * cut.low_line
 		var bank_line: float = rel.y - _head.scalp_above[v]
 		var line: float = maxf(bank_line, front) + cut.recession * (0.12 + 0.22 * temples)
-		# How far inside the hairline (m): from the scalp's edge, or under the raised line. Measured across the
-		# line, so the hair thins out as gradually down the temples as on the forehead.
-		var inside: float = minf(_head.scalp_edge[v], (rel.y - line) * METRES_PER_ELEVATION + RAISED_LINE_LEAD)
+		# How far inside the hairline (m), across it: the line is level over the forehead and falls steeply at the
+		# temples, where the height over it says nothing of how near it is.
+		var slope: float = (_front_line(azimuth + LINE_SLOPE_OVER, cut.round_line) - _front_line(azimuth - LINE_SLOPE_OVER, cut.round_line)) \
+				/ (2.0 * LINE_SLOPE_OVER) if front > bank_line else 0.0
+		var level: float = maxf(Vector2(rel.x, rel.z).length(), 0.1)
+		var across: float = (p - _head.centre).length() / Vector2(level, slope / level).length()
+		var inside: float = minf(_head.scalp_edge[v], (rel.y - line) * across + RAISED_LINE_LEAD)
 		var d: float = smoothstep(0.0, HAIRLINE_WIDTH, inside)
 		var bald: float = cut.crown_bald * 0.085
 		d *= smoothstep(bald, bald + 0.025, p.distance_to(_head.crown)) if bald > 0.0 else 1.0
@@ -504,27 +502,28 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 	return out
 
 
-## Per scalp vertex of [param head], 1 off the ears to 0 on them (EAR_TARGETS), worked out once (any thread).
+## The front hairline's height at [param azimuth] (rad, either side): LINE_ROUND when [param round_line], else LINE_SQUARE.
+static func _front_line(azimuth: float, round_line: bool) -> float:
+	var heights: Array[float] = LINE_ROUND if round_line else LINE_SQUARE
+	var a: float = clampf(absf(azimuth), LINE_AZIMUTH[0], LINE_AZIMUTH[-1])
+	var k: int = 1
+	while a > LINE_AZIMUTH[k]:
+		k += 1
+	return remap(a, LINE_AZIMUTH[k - 1], LINE_AZIMUTH[k], heights[k - 1], heights[k])
+
+
+## Per scalp vertex of [param head], 1 off the ears to 0 on them (EAR_HALF, EAR_OVERHANG), worked out once (any thread).
 static func _off_ears(head: HairHead) -> PackedFloat32Array:
 	_mutex.lock()
 	if _ears.size() != head.scalp_vertex.size():
 		var keep := PackedFloat32Array()
 		keep.resize(head.scalp_vertex.size())
-		keep.fill(1.0)
+		for v in keep.size():
+			var at: Vector3 = head.scalp_position[v] - head.centre
+			var on_ear: Vector2 = (Vector2(at.z, at.y) - EAR_CENTRE).rotated(-EAR_TILT) / EAR_HALF
+			keep[v] = smoothstep(EAR_FADE.x, EAR_FADE.y, on_ear.length()) if absf(at.x) > EAR_FROM_MIDDLE else 1.0
 		var morph: HumanMorph = HumanMorph.shared()
 		var base: PackedVector3Array = morph.bank.base
-		for key: String in EAR_TARGETS:
-			var slot: int = morph.bank.target_index(key)
-			if slot == -1:
-				continue
-			var moved: PackedVector3Array = morph.with_target(base, slot, 1.0)
-			var most := 0.0
-			for c in base.size():  # on the ear: its largest move
-				most = maxf(most, moved[c].distance_to(base[c]))
-			var share: Vector2 = EAR_TARGETS[key]
-			for v in head.scalp_vertex.size():
-				var c: int = head.scalp_vertex[v]
-				keep[v] *= 1.0 - smoothstep(share.x, share.y, moved[c].distance_to(base[c]) / maxf(most, 1e-9))
 		var pinna := PackedVector3Array()
 		var rot_slot: int = morph.bank.target_index("Ears_Rot")
 		if rot_slot != -1:
@@ -589,10 +588,10 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		f = f * (1.0 - front) + Vector3((1.0 if rel.x >= 0.0 else -1.0) * 0.6, 0.25, -0.8) * front
 	return f.normalized()
 
+
 ## How far a parting is closed at [param p], 0 (combed aside) .. 1 (the whorl and behind it).
 func _past_parting(p: Vector3) -> float:
 	return smoothstep(-PART_LEAD, PART_FADE - PART_LEAD, _head.crown.z - p.z)
-
 
 
 ## Where a tied head of hair is gathered, from the skull's centre.
@@ -618,8 +617,8 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["frizz_carry"] = FLYAWAY_CARRY
 	s["quiff"] = 0.0
 	s["curtain"] = 0.0
-	s["cling"] = 0.0
 	s["top_volume"] = 0.0
+	s["cling"] = 0.0
 	return s
 
 
@@ -866,11 +865,11 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 			off *= layer
 		off += 0.0015
 		for _pass in 2:
+			point = _clear_of_head(point, off)
 		if cling > 0.0:
 			var near: Array = _head.surface(point)
 			if float(near[0]) > off and float(near[0]) < CLING_REACH:
 				point -= (near[1] as Vector3) * ((float(near[0]) - off) * cling)
-			point = _clear_of_head(point, off)
 		if point.y < _head.centre.y - SHOULDER_BELOW and point.distance_to(previous) < step * SHOULDER_STOPS:
 			var up: Vector3 = _head.surface(point)[1]
 			if over == 0.0:
