@@ -30,7 +30,7 @@ public partial class HairGroomNative : RefCounted
     private const int Top = 0, Side = 1, StrandSeg = 2, Lift = 3, Gravity = 4, Comb = 5, CombReach = 6, Stiff = 7,
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
         Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
-        FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27, Cling = 28, Swept = 29;
+        FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27, Cling = 28, Swept = 29, Shaved = 30;
     // HairGroom.CURL_LOCKS (a Vector3 there: single precision, hence 0.35f).
     private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
@@ -73,7 +73,6 @@ public partial class HairGroomNative : RefCounted
         s[Cling] = 0.0;
         return s;
     }
-    private const double ShellOnlyBelow = 0.012;
     // HairGroom.BABY_EDGE, BABY_LENGTH: the hairline's short fine hairs.
     private const double BabyEdge = 0.6, BabyLengthMin = 0.014, BabyLengthMax = 0.04;
     private const double FaceHalfWidth = 0.072;
@@ -342,7 +341,7 @@ public partial class HairGroomNative : RefCounted
             double length = (sideLen + (top - sideLen) * onTop) * own;
             length *= 1.0 + (style[Front] - 1.0) * Smoothstep(0.035, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0);
             // Shaved there by the cut's length at this place, not by this hair's own (hair_groom.gd).
-            bool shaved = length < ShellOnlyBelow * own;
+            bool shaved = length < style[Shaved] * own;
             if (fringe > 0.0 && rel.Z > FringeFrom && Math.Abs((double)rel.X) < 0.06)
             {
                 length = (fringe + FringeReach * Math.Max(FringeFront - (double)rel.Z, 0.0)) * Range(0.85, 1.1);

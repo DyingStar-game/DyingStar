@@ -314,6 +314,55 @@ func test_a_short_top_is_a_full_head_of_hair() -> void:
 	assert_eq(int(HairGroom.style_of(cut)["guides"]), plain, "long hair keeps its guides")
 
 
+func test_sides_long_enough_to_see_have_strands_over_their_shell() -> void:
+	var cut := HairCut.new()
+	cut.length = 0.09
+	cut.curl = 0.9
+	cut.sides = 0.6
+	assert_between(cut.side_length(), HairCut.SHAVED_BELOW * 1.1, HairCut.SHELL_ONLY_BELOW, "shorter than a head of strands")
+	for native: bool in [true, false]:
+		var made: Array[HumanAssetData] = HairGroom.new(HairHead.shared()).grow(cut, native)
+		assert_eq(made[0].style, &"shell", "the shell is still there (C# %s)" % native)
+		var low: int = 0
+		for k in HairStrands.guide_count(made[1]):
+			low += int((made[1].strand_points[k * made[1].strand_size] - HairHead.shared().centre).normalized().y < 0.25)
+		assert_gt(low, HairStrands.guide_count(made[1]) / 5, "with strands on the sides (C# %s): a white veil beside a full top" % native)
+
+
+func test_a_short_cut_loses_no_long_hair() -> void:
+	var cut := HairCut.new()
+	cut.length = 0.09
+	cut.flyaways = 1.0
+	assert_lte(float(HairGroom.style_of(cut)["loose_len"]), cut.top_length() * 1.5 + 1e-6, "springs of 5 cm stood out of a cut of 1.5")
+	cut.tie = HairCut.Tie.BUN
+	assert_almost_eq(float(HairGroom.style_of(cut)["loose_len"]), HairGroom.LOOSE_LEAST, 1e-6, "a tied head's wisps are as long as ever")
+	cut.tie = HairCut.Tie.LOOSE
+	cut.length = 0.5
+	assert_almost_eq(float(HairGroom.style_of(cut)["loose_len"]), cut.top_length(), 1e-6, "and long hair's")
+
+
+func test_baldness_takes_the_front_before_it_leaves_a_horseshoe() -> void:
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	# From the skull's centre: the middle of the head, 2 cm behind the forehead's hair; over the ear; the crown.
+	var front := Vector3(0.0, 0.094, 0.042)
+	var side := Vector3(0.079, 0.0132, -0.0292)
+	var crown: Vector3 = head.crown - head.centre
+	var before: float = 2.0
+	for bald: float in [0.0, 0.3, 0.6, 0.9]:
+		var cut := HairCut.preset("short_crop")
+		cut.crown_bald = bald
+		var density: PackedFloat32Array = groom._scalp_density(cut)
+		var there: float = _density_at(density, head, front)
+		assert_lte(there, before, "at %.1f, no more in front than before" % bald)
+		before = there
+		assert_gt(_density_at(density, head, side), 0.8, "at %.1f, the sides keep theirs" % bald)
+		if bald == 0.3:
+			assert_gt(there, 0.9, "a bald spot leaves the front alone")
+			assert_lt(_density_at(density, head, crown), 0.1, "and is on the crown")
+	assert_lt(before, 0.05, "bald to the forehead: no band of hair along it")
+
+
 func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
 	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).

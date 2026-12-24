@@ -172,6 +172,10 @@ const FLYAWAY_FRIZZ: float = 0.35
 const FLYAWAY_CARRY: float = 0.7
 ## A flyaway's length, as a share of the cut's (drawn between the two).
 const FLYAWAY_LENGTH := Vector2(0.25, 0.8)
+## It keeps the cut's length, or this one (m) at least where that is short: a tied head's wisps -- but no more than
+## LOOSE_OVER times a loose cut's: hairs of 5 cm out of a cut of 1.5 were springs stuck in it.
+const LOOSE_LEAST: float = 0.06
+const LOOSE_OVER: float = 1.5
 ## Above the forehead a flyaway is a short wisp, this long at most (m, by its layer): as long as the cut, it lay
 ## down the forehead to the brows, a dark line across the face. Those of the temples and the back keep their length.
 const FLYAWAY_FRONT := Vector2(0.015, 0.04)
@@ -187,6 +191,13 @@ const BABY_EDGE: float = 0.6
 ## FFHQ's dark-haired men 13.5 (PhotoBeard's hair lightness). With these, 14.5 at 6 mm.
 const SHELL_COVER := Vector2(0.35, 0.85)
 const BABY_LENGTH := Vector2(0.014, 0.04)
+## Baldness from the crown (HairCut.crown_bald 1): how far round it no hair grows, and over what the hair comes back (m).
+const BALD_CROWN: float = 0.085
+const BALD_FADE: float = 0.025
+## From this much baldness to that, it goes forward too, up to BALD_REACH (m) from the crown: no man keeps a band of thick
+## hair along the forehead before a bald crown, the front thins out and goes, and a horseshoe is left (FFHQ).
+const BALD_FORWARD := Vector2(0.45, 0.85)
+const BALD_REACH: float = 0.12
 ## How much of the comb a quiff's hairs are spared at the root (none at the tip): they stand, then lie back.
 const QUIFF_COMB_DELAY: float = 1.0
 ## A guide is drawn with more points than it is grown with (_smoothed), on the smooth curve through them: no
@@ -241,7 +252,8 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 ## The style's knobs handed to the C# twin, in its order (HairGroomNative's constants).
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
-		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept"]
+		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
+		"shaved"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -400,7 +412,8 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["cling"] = 0.0
 	s["tie"] = cut.tie
 	s["flyaways"] = cut.flyaways
-	s["loose_len"] = maxf(top, 0.06)  # a loose hair keeps the cut's length, even from a tied head
+	s["loose_len"] = maxf(top, LOOSE_LEAST if cut.tie != HairCut.Tie.LOOSE else minf(LOOSE_LEAST, top * LOOSE_OVER))
+	s["shaved"] = HairCut.SHELL_ONLY_BELOW if cut.shell_only() else HairCut.SHAVED_BELOW
 	if cut.tie != HairCut.Tie.LOOSE:
 		s["flow"] = "tie"
 		s["top"] = 0.13
@@ -475,9 +488,11 @@ func grow(cut: HairCut, native: bool = true) -> Array[HumanAssetData]:
 
 
 ## How much hair grows at each scalp vertex for this cut: the hairline raised by its recession (more at the
-## temples), the crown thinned.
+## temples), the crown bald.
 func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 	var ears: PackedFloat32Array = _off_ears(_head)
+	var bald: float = cut.crown_bald * BALD_CROWN
+	var forward: float = smoothstep(BALD_FORWARD.x, BALD_FORWARD.y, cut.crown_bald) * BALD_REACH
 	var out := PackedFloat32Array()
 	out.resize(_head.scalp_vertex.size())
 	for v in out.size():
@@ -498,11 +513,23 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 		var across: float = (p - _head.centre).length() / Vector2(level, slope / level).length()
 		var inside: float = minf(_head.scalp_edge[v], (rel.y - line) * across + RAISED_LINE_LEAD)
 		var d: float = smoothstep(0.0, HAIRLINE_WIDTH, inside)
-		var bald: float = cut.crown_bald * 0.085
-		d *= smoothstep(bald, bald + 0.025, p.distance_to(_head.crown)) if bald > 0.0 else 1.0
+		if bald > 0.0:
+			d *= smoothstep(bald, bald + BALD_FADE, _from_crown(p, forward))
 		d *= ears[v]
 		out[v] = d
 	return out
+
+
+## How far (m) [param p] of the scalp is from a bald crown's middle, which goes on [param forward] m towards the forehead
+## along the middle of the head.
+func _from_crown(p: Vector3, forward: float) -> float:
+	var near: float = p.distance_to(_head.crown)
+	var at: Vector3 = p - _head.centre
+	var crown: Vector3 = _head.crown - _head.centre
+	var ahead: float = (atan2(at.z, at.y) - atan2(crown.z, crown.y)) * at.length()
+	if forward <= 0.0 or ahead <= 0.0:
+		return near
+	return minf(near, Vector2(asin(clampf(at.x / at.length(), -1.0, 1.0)) * at.length(), maxf(ahead - forward, 0.0)).length())
 
 
 ## The front hairline's height at [param azimuth] (rad, either side): LINE_ROUND when [param round_line], else LINE_SQUARE.
@@ -698,7 +725,7 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		length *= 1.0 + (float(style["front"]) - 1.0) * smoothstep(0.035, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
 		# Shaved there by the cut's length at this place, not by this hair's own: a top of 13 mm lost every hair
 		# drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
-		var shaved: bool = length < HairCut.SHELL_ONLY_BELOW * own
+		var shaved: bool = length < float(style["shaved"]) * own
 		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
 			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * _range(0.85, 1.1)
 			shaved = false
@@ -776,16 +803,16 @@ func root_weights(cut: HairCut) -> Array:
 	return [out, density]
 
 
-## The guides of the hair of [param cut] that is too short for strands (HairCut.SHELL_ONLY_BELOW: its shell's), for a
+## The guides of the hair of [param cut] that is too short for strands (HairCut.SHAVED_BELOW: its shell's), for a
 ## head seen from close by, where it is hairs a few millimetres long (HairPortrait): [their points, their colours], as
 ## _strands' (as many points each). Drawn from numbers of their own: the cut's strands are the same with or without.
 ## In C# only: empty without it. [param density]: root_weights'. [param count]: guides over the whole scalp.
 func short_guides(cut: HairCut, density: PackedFloat32Array, count: int) -> Array:
 	var twin: Object = _configured_native(_head)
-	if twin == null or cut.side_length() >= HairCut.SHELL_ONLY_BELOW * 1.1:
+	var style: Dictionary = style_of(cut).duplicate()
+	if twin == null or cut.side_length() >= float(style["shaved"]) * 1.1:
 		return []
 	_seed(cut.to_bytes())
-	var style: Dictionary = style_of(cut).duplicate()
 	style["guides"] = count
 	style["flyaways"] = 0.0
 	var knobs := PackedFloat64Array()
