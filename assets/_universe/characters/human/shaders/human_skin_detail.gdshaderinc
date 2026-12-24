@@ -1,9 +1,9 @@
-// What makes one person's skin theirs, over the shared painted maps: freckles, moles, an uneven tone,
-// redness, shadows under the eyes and expression lines -- each a per-avatar amount (CharacterAppearance
-// skin details), drawn where the zone's region map allows it (tools/character/skin_detail).
+// What makes one person's skin theirs, over the shared painted maps: their face's own complexion (complexion_maps),
+// freckles, moles, a shaven beard and expression lines, an uneven tone and redness on the body -- each a per-avatar amount
+// (CharacterAppearance skin details), drawn where the zone's region map allows it (tools/character/skin_detail).
 // Included by human_skin.gdshader (everything) and human_skin_far.gdshader (colour only, no spots).
 
-// Where each detail may show (skin_detail_<zone>_regions): R redness, G freckles, B under-eye shadow,
+// Where each detail may show (skin_detail_<zone>_regions): R redness, G freckles, B under-eye shadow (ComplexionMaps),
 // A marks allowed (not on the lips, the lids' rims, in the nostrils).
 uniform sampler2D region_texture : filter_linear_mipmap, repeat_disable;
 // Expression lines: RG = their relief (a tangent-space normal's x and y), B = how deep the crease is (1 = smooth
@@ -32,40 +32,18 @@ uniform float freckle_scale = 115.0;
 uniform float mole_scale = 16.0;
 // How much a freckle darkens the skin at full strength, 0..1.
 uniform float freckle_darkness : hint_range(0.0, 1.0) = 0.62;
-// Redness everyone has (cheeks, nose, ears), whatever their redness amount, 0..1.
+// Redness everyone has on their hands and limbs, whatever their redness amount, 0..1 (a face's is its complexion's).
 uniform float base_redness : hint_range(0.0, 1.0) = 0.25;
+// The faces' complexions, a layer each (ComplexionMaps): what a person's own skin is over the painted one, which was
+// everyone's, makeup and blotches with it. rgb = how much redder, greener, bluer it is there (log scale: 0.5 = as painted,
+// COMPLEXION_RANGE to either end).
+uniform sampler2DArray complexion_maps : filter_linear_mipmap_anisotropic, repeat_disable;
+// How much of a complexion shows, 0 (the painted skin) .. 1.
+uniform float complexion_shown : hint_range(0.0, 1.0) = 1.0;
 // The lips' UV box (u0, v0, u1, v1): the face's only, empty elsewhere. In it, where the region map bars marks
 // and the painted skin is red, the lips are tinted.
 uniform vec4 lip_box = vec4(0.0);
-// The face's redness, calibrated on FFHQ (cheek's a* over the forehead's: p25 0, median 3, p90 8 -- at redness 0,
-// ~0.3, 1): how much of the painted blush a redness of 0 takes off, and how fast redness adds.
-const float FACE_BLUSH_PAINTED = 1.25;
-const float FACE_REDNESS_GAIN = 1.6;
-// The painted face blushes on its cheeks, not down its middle: what is given back there (the nose, the chin) of what
-// FACE_BLUSH_PAINTED takes off: taken off the nose too, a nose was no redder than the forehead (a* +0.2 on 54 FFHQ
-// faces of every origin remade from their photo, whose own noses are +4.7), and a face without it is a mask. At
-// 0.8, +4.1 (the women under 35 +5.1 for +5.8, the men +3.7 for +2.9); at 1.25, all of it given back, +6.4.
-uniform float nose_blush : hint_range(0.0, 3.0) = 0.8;
-// Half the width of that middle, in the face's UV: all of it within .x, none of it past .y (the cheeks' blush
-// starts at 0.07).
-const vec2 NOSE_HALF_WIDTH = vec2(0.045, 0.075);
-// What the lips' colour is multiplied by: FFHQ's unmade lips are 12 to 15 L darker than the cheek, redder and pinker
-// (a +7..11, b -4); the painted ones were 1-4 L darker, a +3..4. Measured as the photo reader measures them
-// (PhotoAppearance.measure), under the creator's light, on 10 women under 40 remade from their photo: 18 L darker,
-// a +12.6, b -3.8, where the former (0.72, 0.55, 0.6) gave a dark brown red (22 L darker, a +8, b -2.5).
-// Then the creator's studio was given the game's exposure and the photos' saturation (CreatorPreview), and the
-// same lips came out 16 L darker and a +17.6 on 18 European women under 35 of FFHQ remade from their photo, whose
-// own are 10 L darker, a +8.7 (the cheeks' patches against the lips', in Lab): 13 L and a +14 with this, a +8 under
-// the game's day.
-uniform vec3 lip_tint : source_color = vec3(0.964, 0.891, 0.945);
-// Where the painted skin is read as the skin beside the lips (a cheek, in the face's UV): the painted lips' colour
-// over it is what makes them lips, taken off where they are to show less.
-uniform vec2 lip_skin_uv = vec2(0.3, 0.52);
-// How much of their colour the lips of a man keep, and those of an old face (skin_look.w, .z), 0..1: a man's lips
-// are nearer his skin's colour than the painted ones, which read as lipstick on him, and lips pale with age.
-// At 0.6 a man's are 12 L darker than his cheek and a +8.4 (FFHQ's men: 15 L, a +8); at 0.45, a +5.6.
-uniform float lip_male : hint_range(0.0, 1.0) = 0.6;
-uniform float lip_old : hint_range(0.0, 1.0) = 0.6;
+const float COMPLEXION_RANGE = 1.4;
 // The lips' fine vertical creases: how many across the face's UV square, and their relief (slope), 0..1.
 uniform float lip_crease_scale = 380.0;
 uniform float lip_crease_relief : hint_range(0.0, 1.0) = 0.45;
@@ -94,6 +72,8 @@ uniform float age_spot_scale = 30.0;
 uniform float age_spot_darkness : hint_range(0.0, 1.0) = 0.3;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
+// Which of the complexion_maps is this person's (0 = the painted face as it is). Index 2.
+instance uniform float complexion : instance_index(2) = 0.0;
 // x = freckles, y = moles, z = expression lines, w = redness; 0..1. Index 12 (the characters own 8..13).
 instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.2, 0.3);
 // x = shadows under the eyes, y = uneven tone, z = this person's seed (0..1), w = dimples (0..1).
@@ -174,30 +154,26 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 	float seed = skin_marks.z;
 	lips = 0.0;
 	bearded = 0.0;
-	// Uneven tone: broad blotches of slightly darker, redder or yellower skin.
-	float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
-	float uneven = skin_marks.y * (blotch - 0.5) * 2.0;
-	albedo *= 1.0 - 0.09 * uneven;
-	albedo *= mix(vec3(1.0), vec3(1.03, 0.97, 0.94), clamp(uneven, 0.0, 1.0) * 0.6);
-	// Redness, where skin is thin and blood shows: shows less through a dark skin. The painted face already has a
-	// blush (its cheeks 5 a* over its forehead, FFHQ's median is 3): there the amount is centred on it, a low redness
-	// taking some off (at the same luminance), a high one adding (FACE_BLUSH_PAINTED, FACE_REDNESS_GAIN).
-	float amount = base_redness + skin_detail.w * mix(0.85, FACE_REDNESS_GAIN, smile_map) - smile_map * FACE_BLUSH_PAINTED;
-	amount += smile_map * nose_blush * smoothstep(NOSE_HALF_WIDTH.y, NOSE_HALF_WIDTH.x, abs(uv.x - 0.5));
-	float red = region.r * clamp(amount, -1.0, 1.0) * mix(1.0, 0.35, melanin);
-	red *= 0.8 + 0.4 * detail_noise(uv * 60.0 + seed * 3.0);
-	albedo = red >= 0.0 ? mix(albedo, albedo * vec3(1.06, 0.8, 0.8), red) : mix(albedo, albedo * vec3(0.794, 1.056, 1.056), -red);
-	// The lips, darker and redder than the painted ones (less so on a dark skin, whose lips are near its tone).
+	if (smile_map > 0.5) {
+		// The face: its own complexion (redness, shadows under the eyes and an uneven tone are in it).
+		vec4 own = texture(complexion_maps, vec3(uv, complexion));
+		albedo *= exp((own.rgb - 0.50196) * COMPLEXION_RANGE * complexion_shown);
+	} else {
+		// The body. Uneven tone: broad blotches of slightly darker, redder or yellower skin.
+		float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
+		float uneven = skin_marks.y * (blotch - 0.5) * 2.0;
+		albedo *= 1.0 - 0.09 * uneven;
+		albedo *= mix(vec3(1.0), vec3(1.03, 0.97, 0.94), clamp(uneven, 0.0, 1.0) * 0.6);
+		// Redness, where skin is thin and blood shows: shows less through a dark skin.
+		float red = region.r * clamp(base_redness + skin_detail.w * 0.85, 0.0, 1.0) * mix(1.0, 0.35, melanin);
+		red *= 0.8 + 0.4 * detail_noise(uv * 60.0 + seed * 3.0);
+		albedo = mix(albedo, albedo * vec3(1.06, 0.8, 0.8), red);
+	}
+	// The lips: where the region map bars marks and the painted skin is red.
 	if (uv.x > lip_box.x && uv.x < lip_box.z && uv.y > lip_box.y && uv.y < lip_box.w) {
 		vec3 painted = texture(albedo_light, uv).rgb;
 		float lip_red = (painted.r - painted.g) / (painted.r + painted.g + painted.b + 1e-4);
 		float lip = (1.0 - region.a) * smoothstep(0.29, 0.34, lip_red) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
-		// The lips as skin (the painted lips' own red taken off), then as much of their colour as this face shows.
-		vec3 beside = texture(albedo_light, lip_skin_uv).rgb;
-		vec3 as_skin = albedo * clamp(beside / max(painted, vec3(1e-3)), vec3(0.5), vec3(2.0));
-		float kept = mix(1.0, lip_male, skin_look.w) * mix(1.0, lip_old, skin_look.z);
-		vec3 as_lips = mix(albedo, albedo * lip_tint, mix(1.0, 0.5, melanin));
-		albedo = mix(albedo, mix(as_skin, as_lips, kept), lip);
 		// A colour worn over them, whoever wears it.
 		albedo = mix(albedo, lip_paint.rgb, lip * lip_paint.a);
 		// Their creases, a little darker in the hollow of each.
@@ -218,8 +194,6 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		vec3 hairs = hair_colour.rgb * mix(1.0, mix(BEARD_DEPTH.x, BEARD_DEPTH.y, fair), beard_look.z);
 		albedo = mix(albedo, hairs, clamp(worn * beard_look.y * (1.0 + beard_look.w * grain), 0.0, 1.0));
 	}
-	// Shadows under the eyes: darker, a little violet.
-	albedo = mix(albedo, albedo * vec3(0.8, 0.74, 0.8), region.b * skin_marks.x * 0.85);
 	if (spots) {
 		// Freckles: melanin dots, denser where the sun reaches; not on a dark skin, which they would not show on.
 		// Freckles come in clusters: denser here, sparser there.

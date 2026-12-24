@@ -85,6 +85,7 @@ var _beard_portrait: HairPortrait = null
 var _beard_follower: BeardFollower = null
 var _beard_follows: Array = []  # what the follower was last set up with
 var _hair_under: bool = false  # the portrait has the shared mesh's place (_show_hair)
+var _complexion: int = 0  # the layer of its face's own colours (ComplexionMaps), 0 = the painted face's
 var _live: HumanBuilder.Baked = null  # the live head shown, or null (the plain one, or the far one)
 var _far: bool = false  # the far head is asked for (set_far_head): shown while the face is not alive
 var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the live head
@@ -130,8 +131,11 @@ func set_appearance(look: CharacterAppearance) -> void:
 	if _wanted_shape == _shown_shape:
 		_apply_look()
 		return
-	if not (HumanBuilder.warm() and _take_bakes()):
-		set_process(true)  # the bank is loading or the body baking: _process takes it from there
+	if HumanBuilder.warm():
+		_take_complexion()  # asked for along with the body: both ready together
+		if _take_bakes():
+			return
+	set_process(true)  # the bank is loading or the body baking: _process takes it from there
 
 
 ## Wear [param look] now, baking on this thread if needed (previews, tests); within the limits, as set_appearance.
@@ -147,6 +151,7 @@ func set_appearance_now(look: CharacterAppearance) -> void:
 		HumanMeshCache.set_template(_skeleton)
 	HumanBuilder.prepare()
 	_wanted_shape = appearance.shape_hash()
+	_complexion = ComplexionMaps.build_now(appearance, get_instance_id(), _near)
 	_apply(HumanMeshCache.build_now(appearance, use_lods))
 	if face_life:
 		_show_live(HumanMeshCache.build_now(appearance, false, true))
@@ -308,6 +313,11 @@ func set_smile(amount: float) -> void:
 		_head.set_instance_shader_parameter(&"face_motion", Vector4(amount, stubble_of(appearance), 0.0, 0.0))
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		ComplexionMaps.release(get_instance_id())
+
+
 func _process(delta: float) -> void:
 	if appearance == null:
 		set_process(false)
@@ -316,6 +326,7 @@ func _process(delta: float) -> void:
 	if not HumanBuilder.warm():
 		return
 	HumanMeshCache.poll()
+	var complexion_in: bool = _take_complexion()
 	if _shown_shape != _wanted_shape:
 		_take_bakes()
 		return
@@ -326,8 +337,21 @@ func _process(delta: float) -> void:
 		_show_live(live)
 	if hair_portrait and not _take_portrait():
 		return
-	if not _turning():
+	if complexion_in and not _turning():
 		set_process(false)
+
+
+## Show the face's own colours if they are baked (queued, else): false while they are awaited, the last ones staying.
+func _take_complexion() -> bool:
+	var layer: int = ComplexionMaps.request(appearance, get_instance_id(), _near)
+	if layer == -1:
+		return false
+	if layer != _complexion:
+		_complexion = layer
+		if _head != null:
+			_head.set_instance_shader_parameter(&"complexion", float(layer))
+			_refresh_double()
+	return true
 
 
 ## Show this head's hair and beard hair by hair if they are built (queued, else): false while one is awaited.
@@ -454,7 +478,11 @@ func _show_hair() -> void:
 		_follow_skin(_skeleton)
 	_dress_beard(_head, _beard_in if _beard != null and seen else 0.0)
 	_show_shares()
-	# The local player's mirror double copies meshes, materials and colours: copy them again.
+	_refresh_double()
+
+
+## The local player's mirror double copies meshes, materials and colours: copy them again.
+func _refresh_double() -> void:
 	var double := _skeleton.get_parent().get_node_or_null(NodePath(MirrorDouble.NODE_NAME)) as MirrorDouble
 	if double != null:
 		double.refresh()
@@ -712,6 +740,8 @@ func _skinned(node_name: StringName, mesh: Mesh, skin: Skin) -> MeshInstance3D:
 func _apply_look() -> void:
 	if _mesh == null or appearance == null:
 		return
+	if not _take_complexion():
+		set_process(true)
 	_dress(_mesh, _baked.surface_assets)
 	if _live != null:
 		_dress(_head, _live.head_surface_assets)
@@ -752,6 +782,7 @@ func _paint(instance: MeshInstance3D) -> void:
 	# The seed of this person's freckles and moles: their shape, so the same person keeps the same spots.
 	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.shape_hash() % 997) / 997.0,
 			a.dimples))
+	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),

@@ -1,0 +1,215 @@
+class_name ComplexionMaps
+extends RefCounted
+
+## The faces' complexions: one small map a person (the painted face is everyone's; this is what makes its colours theirs:
+## ComplexionNative), all in one texture every skin material reads, each head knowing its layer (human_skin_detail's
+## `complexion`). ~20 ms of a worker and 350 KiB of video memory each; the texture takes 22 MiB, whoever is there.
+##
+## A face seen from near has its own; one farther off shares that of the people like it (request's [param own]), a face a
+## dozen pixels high. Layer 0 is the painted face as it is: who has no look, or a game without its C#.
+##
+## Main thread only; the workers only run ComplexionNative.Bake on numbers made beforehand.
+
+const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/ComplexionNative.cs"
+## Texels of a map each way: about 1 mm of skin each.
+const SIDE: int = 256
+## Maps at once, the painted face's included.
+const LAYERS: int = 64
+## Bakes running at once.
+const MAX_RUNNING: int = 2
+## A redness of 0, and of 1, in standard deviations from people of the same age, sex and tone; the middle one's is REDNESS_MEAN.
+const REDNESS := Vector2(-2.0, 3.5)
+const REDNESS_MEAN: float = 0.3
+## How much of it shows through the darkest skin.
+const REDNESS_ON_DARK: float = 0.35
+## A tenth more of the shadows under the eyes than at that age (CharacterAppearance.eye_bags_at), in standard deviations.
+const EYE_BAGS_TENTH: float = 0.65
+## How mottled a skin of unevenness 0, UNEVEN_MEAN and 1 is, over people like it.
+const UNEVEN := Vector3(0.4, 1.0, 2.2)
+const UNEVEN_MEAN: float = 0.3
+## Position of East Asian among the catalogue's origins.
+const EAST_ASIAN: int = CharacterAppearance.ORIGIN_EAST_ASIAN
+## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps).
+const FAR_YEARS: float = 16.0
+const FAR_TONES: float = 6.0
+
+static var _native: Object = null
+static var _ready_to_bake: bool = false
+static var _lock := Mutex.new()
+static var _maps: Texture2DArray = null
+static var _layers: Dictionary = {}  # key -> layer, least recently used first
+static var _free: Array[int] = []  # layers nobody has had
+static var _holds: Dictionary = {}  # instance id of who shows one -> key
+static var _running: Dictionary = {}  # key -> [task id, holder Array of the baked Image]
+static var _queue: Dictionary = {}  # key -> figures, first asked first
+
+
+## The texture of every map, for the skin's materials.
+static func texture() -> Texture2DArray:
+	if _maps == null:
+		var plain := Image.create_empty(SIDE, SIDE, true, Image.FORMAT_RGBA8)
+		plain.fill(Color8(128, 128, 128))
+		var layers: Array[Image] = []
+		for i in LAYERS:
+			layers.append(plain)
+			if i > 0:
+				_free.append(i)
+		_maps = Texture2DArray.new()
+		_maps.create_from_images(layers)
+	return _maps
+
+
+## The C# that bakes, made on the main thread (HumanBuilder.warm); prepare() then readies it on any.
+static func adopt_native() -> void:
+	if _native == null:
+		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Configure", "Bake"])
+		_native = script.new() if script != null else null
+
+
+## Read the model (once). Any thread, after adopt_native.
+static func prepare() -> void:
+	_lock.lock()
+	if _native != null and not _ready_to_bake:
+		var model: ComplexionModel = ComplexionModel.load_shared()
+		_ready_to_bake = model != null and bool(_native.call("Configure", model.mean, model.lip_light, model.axes, model.parts,
+				model.places, model.mottle, model.painted, model.cover))
+	_lock.unlock()
+
+
+## The layer of [param look]'s complexion, held for [param holder] (an instance id) until it asks for another or lets go;
+## -1 while it is being made (ask again each frame): what it held stays its. 0 when there can be none. [param own]: their
+## own, else that of people like them.
+static func request(look: CharacterAppearance, holder: int, own: bool) -> int:
+	texture()
+	if not _ready_to_bake:
+		return 0
+	poll()
+	var who: Array = figures(look, own)
+	var key: int = hash(who)
+	if _layers.has(key):
+		return _held(key, holder)
+	if not _running.has(key) and not _queue.has(key):
+		if not _room():  # more faces close by than layers
+			return request(look, holder, false) if own else 0
+		_queue[key] = who
+		_start()
+	return -1
+
+
+## The same baked on this thread, now (previews, tests).
+static func build_now(look: CharacterAppearance, holder: int, own: bool = true) -> int:
+	texture()
+	adopt_native()
+	prepare()
+	if not _ready_to_bake:
+		return 0
+	poll()
+	var who: Array = figures(look, own)
+	var key: int = hash(who)
+	_queue.erase(key)
+	if _running.has(key):
+		PerfTasks.wait(_running[key][0], "complexion")
+		poll()
+	if not _layers.has(key):
+		_store(key, _bake(who))
+	return _held(key, holder) if _layers.has(key) else 0
+
+
+## [param holder] shows no complexion any more.
+static func release(holder: int) -> void:
+	_holds.erase(holder)
+
+
+## Collect the finished maps and start the next ones.
+static func poll() -> void:
+	for key: int in _running.keys():
+		if WorkerThreadPool.is_task_completed(_running[key][0]):
+			PerfTasks.wait(_running[key][0], "complexion")
+			var made: Array = _running[key][1]
+			_running.erase(key)
+			if not made.is_empty():
+				_store(key, made[0])
+	_start()
+
+
+## What a complexion is baked from: [the figures ComplexionNative.Bake takes, the person's seed].
+static func figures(look: CharacterAppearance, own: bool = true) -> Array:
+	var sex: float = 1.0 - 2.0 * float(look.macros["gender"])
+	var total: float = 0.0
+	for weight in look.origins:
+		total += weight
+	var east_asian: float = look.origins[EAST_ASIAN] / maxf(total, 1.0)
+	if not own:
+		return [PackedFloat32Array([signf(sex), snappedf(look.years(), FAR_YEARS), roundf(look.skin_tone * FAR_TONES) / FAR_TONES,
+				roundf(east_asian), 0.0, 0.0, 1.0]), 0]
+	var redness: float = remap(look.redness, 0.0, REDNESS_MEAN, REDNESS.x, 0.0) if look.redness < REDNESS_MEAN \
+			else remap(look.redness, REDNESS_MEAN, 1.0, 0.0, REDNESS.y)
+	var shadows: float = (look.eye_bags - CharacterAppearance.eye_bags_at(look.years())) * 10.0 * EYE_BAGS_TENTH
+	var uneven: float = lerpf(UNEVEN.x, UNEVEN.y, look.unevenness / UNEVEN_MEAN) if look.unevenness < UNEVEN_MEAN \
+			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
+	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
+			shadows, uneven]), look.shape_hash() % 997]
+
+
+## Let everything go (tests).
+static func clear() -> void:
+	for key: int in _running.keys():
+		PerfTasks.wait(_running[key][0], "complexion")
+	_running.clear()
+	_queue.clear()
+	_holds.clear()
+	_layers.clear()
+	_free.clear()
+	_maps = null
+
+
+static func _start() -> void:
+	while _running.size() < MAX_RUNNING and not _queue.is_empty():
+		var key: int = _queue.keys()[0]
+		var who: Array = _queue[key]
+		_queue.erase(key)
+		var holder: Array = []
+		_running[key] = [PerfTasks.add_task("human:complexion", func() -> void: holder.append(_bake(who)), false, "Complexion"), holder]
+
+
+static func _bake(who: Array) -> Image:
+	var map := Image.create_from_data(SIDE, SIDE, false, Image.FORMAT_RGBA8, _native.call("Bake", who[0], who[1]))
+	map.generate_mipmaps()
+	return map
+
+
+## Whether some layer is nobody's.
+static func _room() -> bool:
+	return not _free.is_empty() or _unheld() != 0
+
+
+## The key asked for the longest ago of those nobody shows; 0 without one.
+static func _unheld() -> int:
+	var shown: Array = _holds.values()
+	for key: int in _layers:
+		if not shown.has(key):
+			return key
+	return 0
+
+
+## [param map] in a layer that is nobody's. Without one, it is lost.
+static func _store(key: int, map: Image) -> void:
+	if not _room():
+		return
+	var layer: int = 0
+	if not _free.is_empty():
+		layer = _free.pop_front()
+	else:
+		var old: int = _unheld()
+		layer = _layers[old]
+		_layers.erase(old)
+	texture().update_layer(map, layer)
+	_layers[key] = layer
+
+
+static func _held(key: int, holder: int) -> int:
+	var layer: int = _layers[key]
+	_layers.erase(key)
+	_layers[key] = layer
+	_holds[holder] = key
+	return layer

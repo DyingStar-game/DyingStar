@@ -456,6 +456,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			mat.set_shader_parameter(&"roughness_texture", load(SKIN_DIR + "vitruvian_%s_roughness.webp" % name))
 			mat.set_shader_parameter(&"region_texture", load(SKIN_DIR + "skin_detail_%s_regions.webp" % name))
 			if zone == "Face":
+				mat.set_shader_parameter(&"complexion_maps", ComplexionMaps.texture())
 				mat.set_shader_parameter(&"wrinkle_texture", load(SKIN_DIR + "skin_detail_face_wrinkles.webp"))
 				mat.set_shader_parameter(&"smile_texture", load(SKIN_DIR + "skin_detail_face_smile.webp"))
 				mat.set_shader_parameter(&"beard_texture", load(SKIN_DIR + "skin_detail_face_beard.webp"))

@@ -1,0 +1,335 @@
+using System;
+using System.Runtime.InteropServices;
+using Godot;
+
+/// <summary>
+/// One person's complexion as a small map over the face's UV square (ComplexionMaps): how much redder, greener and bluer
+/// their skin is than the painted one, texel by texel. The model it draws from (ComplexionModel) is statistics over
+/// thousands of photos; no texel of anyone's skin is in it.
+///
+/// Colour is worked out in two numbers, ln(red / green) and ln(blue / green), and the lightness follows from them (Link):
+/// where a skin is redder or browner it is darker, as measured in the photos -- so no photo's light is ever baked.
+/// Configure once, on one thread; Bake from any thread after that.
+/// </summary>
+public partial class ComplexionNative : RefCounted
+{
+    /// <summary>Texels of the baked map each way (~1 mm of skin each), and of the model's grids.</summary>
+    private const int Side = 256;
+    private const int Grid = 128;
+    private const int Coarse = 64;
+    private const int Bands = 3;
+    /// <summary>Attributes of a person the mean skin depends on (Attributes).</summary>
+    private const int Traits = 8;
+    /// <summary>Places the model tells apart: the lips, under the eyes, the cheeks and forehead (what colours are told over).</summary>
+    private const int PlaceKinds = 3;
+    /// <summary>ln(luminance) per unit of ln(r/g) and of ln(b/g): R2 0.65 to 0.8 over the photos' skins.</summary>
+    private const float LinkRed = -1.24f;
+    private const float LinkBlue = 0.44f;
+    /// <summary>How far a component is drawn, in standard deviations: past that, a face nobody has.</summary>
+    private const float FarthestDraw = 1.8f;
+    /// <summary>How the mottling of each band grows with age, per 20 years from 40.</summary>
+    private static readonly float[] AgeGain = { 0.2f, 0.15f, 0.08f };
+
+    private float[] _mean;        // [y, x, trait, 2]: the skin of people of these traits
+    private float[] _lipLight;    // [y, x, trait]: the lips' lightness, which their colour does not tell
+    private float[] _axes;        // [y, x, 2, 3]: redness, shadows under the eyes: r/g, b/g, lightness
+    private float[] _parts;       // [y, x, component, 2]: the ways people differ, one standard deviation each
+    private float[] _places;      // [y, x, 3]: how much of a lip, how much of under an eye, how much of the skin all is told over
+    private int _partCount;
+    private float[] _painted;     // [light | dark, y, x, 3], linear
+    private byte[] _cover;        // [y, x]: how much of the map shows (it ends before the ears, the neck, the scalp)
+    private readonly float[][] _mottle = new float[Bands][];   // [y, x, 3]: how far each band varies (r/g, b/g with it, b/g alone)
+    private readonly float[][] _noise = new float[Bands * 2][];  // tiles of band-passed noise, one standard deviation
+
+    /// <summary>Read the model: half floats, little-endian, the left half of each symmetric grid (ComplexionModel).</summary>
+    public bool Configure(byte[] mean, byte[] lipLight, byte[] axes, byte[] parts, byte[] places, byte[] mottle, byte[] painted,
+            byte[] cover)
+    {
+        int cells = Grid * Grid / 2;
+        if (mean.Length != cells * Traits * 4 || lipLight.Length != cells * Traits * 2 || axes.Length != cells * 12
+                || places.Length != cells * PlaceKinds * 2 || parts.Length % (cells * 4) != 0 || cover.Length != Side * Side
+                || mottle.Length != Bands * Coarse * Coarse / 2 * 6 || painted.Length != 2 * Side * Side * 6)
+            return false;
+        _partCount = parts.Length / (cells * 4);
+        _mean = Whole(mean, 0, Grid, Traits * 2);
+        _lipLight = Whole(lipLight, 0, Grid, Traits);
+        _axes = Whole(axes, 0, Grid, 6);
+        _parts = Whole(parts, 0, Grid, _partCount * 2);
+        _places = Whole(places, 0, Grid, PlaceKinds);
+        for (int b = 0; b < Bands; b++)
+            _mottle[b] = Finer(Whole(mottle, b * Coarse * Coarse / 2 * 3, Coarse, 3), Coarse, 3);
+        _painted = new float[2 * Side * Side * 3];
+        ReadOnlySpan<Half> p = MemoryMarshal.Cast<byte, Half>(painted);
+        for (int i = 0; i < _painted.Length; i++)
+            _painted[i] = (float)p[i];
+        _cover = cover;
+        MakeNoise();
+        return true;
+    }
+
+    /// <summary>The map of one person, RGBA8, Side x Side. [who]: how much of a woman (-1 a man .. 1), age in years, skin
+    /// tone 0..1, how East Asian 0..1, redness and shadows under the eyes in standard deviations from people like them,
+    /// how uneven the skin is (1 = as people like them).</summary>
+    public byte[] Bake(float[] who, long seed)
+    {
+        float sex = who[0], age = (Math.Clamp(who[1], 18f, 80f) - 40f) / 20f, tone = who[2], asian = who[3];
+        float redness = who[4], shadow = who[5], uneven = who[6];
+        float u = (tone - 0.2f) / 0.56f;
+        float[] trait = { 1f, age, age * age - 0.5f, u, u * u, asian, sex, sex * age };
+        var dice = new Dice((ulong)seed);
+        var z = new float[_partCount];
+        for (int k = 0; k < _partCount; k++)
+            z[k] = Math.Clamp(dice.Normal(), -FarthestDraw, FarthestDraw);
+        // The broad colours, on the model's grid: r/g, b/g, lightness.
+        var broad = new float[Grid * Grid * 3];
+        for (int c = 0; c < Grid * Grid; c++)
+        {
+            float rg = 0f, bg = 0f, lip = 0f;
+            for (int t = 0; t < Traits; t++)
+            {
+                rg += trait[t] * _mean[(c * Traits + t) * 2];
+                bg += trait[t] * _mean[(c * Traits + t) * 2 + 1];
+                lip += trait[t] * _lipLight[c * Traits + t];
+            }
+            float inLip = _places[c * PlaceKinds], underEye = _places[c * PlaceKinds + 1];
+            float light = (rg * LinkRed + bg * LinkBlue) * (1f - inLip) + lip * inLip;
+            int a = c * 6;
+            float dr = redness * _axes[a] + shadow * _axes[a + 3], db = redness * _axes[a + 1] + shadow * _axes[a + 4];
+            for (int k = 0; k < _partCount; k++)
+            {
+                dr += z[k] * _parts[(c * _partCount + k) * 2];
+                db += z[k] * _parts[(c * _partCount + k) * 2 + 1];
+            }
+            light += dr * LinkRed + db * LinkBlue;
+            light += shadow * underEye * 0.6f * (_axes[a + 5] - _axes[a + 3] * LinkRed - _axes[a + 4] * LinkBlue);
+            broad[c * 3] = rg + dr;
+            broad[c * 3 + 1] = bg + db;
+            broad[c * 3 + 2] = light;
+        }
+        float[] fine = Finer(broad, Grid, 3);
+        // The mottling of each band, from tiles of noise laid elsewhere for each person.
+        var shift = new int[Bands * 2];
+        var gain = new float[Bands];
+        float own = uneven * MathF.Exp(dice.Normal() * 0.15f);
+        for (int b = 0; b < Bands; b++)
+        {
+            shift[b * 2] = (int)(dice.Next() % (ulong)(Side * Side));
+            shift[b * 2 + 1] = (int)(dice.Next() % (ulong)(Side * Side));
+            gain[b] = own * MathF.Exp(AgeGain[b] * age);
+        }
+        // The painted skin of this tone is taken off: its large blotches were everyone's.
+        float dark = MathF.Pow(Math.Clamp(tone, 0f, 1f), 0.6f);
+        float[] even = PaintedOver(dark);
+        var map = new byte[Side * Side * 4];
+        for (int y = 0; y < Side; y++)
+        {
+            for (int x = 0; x < Side; x++)
+            {
+                int i = y * Side + x;
+                float cover = _cover[i] / 255f;
+                int o = i * 4;
+                map[o + 3] = 255;
+                if (cover <= 0f)
+                {
+                    map[o] = map[o + 1] = map[o + 2] = 128;
+                    continue;
+                }
+                float rg = fine[i * 3], bg = fine[i * 3 + 1], light = fine[i * 3 + 2];
+                for (int b = 0; b < Bands; b++)
+                {
+                    float[] m = _mottle[b];
+                    float n0 = _noise[b * 2][Wrapped(x, y, shift[b * 2])], n1 = _noise[b * 2 + 1][Wrapped(x, y, shift[b * 2 + 1])];
+                    float dr = m[i * 3] * n0 * gain[b], db = (m[i * 3 + 1] * n0 + m[i * 3 + 2] * n1) * gain[b];
+                    rg += dr;
+                    bg += db;
+                    light += dr * LinkRed + db * LinkBlue;
+                }
+                float green = light - (0.27f * rg + 0.06f * bg);
+                float jitter = (((x * 73 + y * 151) & 63) + 0.5f) / 64f;
+                map[o] = Coded((green + rg - Paint(i, 0, dark) + even[0]) * cover, jitter);
+                map[o + 1] = Coded((green - Paint(i, 1, dark) + even[1]) * cover, jitter);
+                map[o + 2] = Coded((green + bg - Paint(i, 2, dark) + even[2]) * cover, jitter);
+            }
+        }
+        return map;
+    }
+
+    /// <summary>The colour (ln) of the painted skin's cheeks and forehead, which every colour here is told over.</summary>
+    private float[] PaintedOver(float dark)
+    {
+        var sum = new float[3];
+        float all = 0f;
+        for (int y = 0; y < Grid; y++)
+            for (int x = 0; x < Grid; x++)
+            {
+                float w = _places[(y * Grid + x) * PlaceKinds + 2];
+                if (w <= 0f)
+                    continue;
+                all += w;
+                for (int c = 0; c < 3; c++)
+                    sum[c] += w * Paint(y * 2 * Side + x * 2, c, dark);
+            }
+        for (int c = 0; c < 3; c++)
+            sum[c] /= MathF.Max(all, 1e-6f);
+        return sum;
+    }
+
+    /// <summary>The painted skin of a tone (ln of its linear colour), channel by channel.</summary>
+    private float Paint(int texel, int channel, float dark)
+    {
+        int i = texel * 3 + channel;
+        return MathF.Log(MathF.Max(_painted[i] * (1f - dark) + _painted[Side * Side * 3 + i] * dark, 1e-4f));
+    }
+
+    private static int Wrapped(int x, int y, int shift)
+    {
+        int at = shift % Side, down = shift / Side;
+        return ((y + down) & (Side - 1)) * Side + ((x + at) & (Side - 1));
+    }
+
+    /// <summary>A log ratio as a byte: 128 = none, 1.4 to either end (human_skin_detail COMPLEXION_RANGE).</summary>
+    private static byte Coded(float v, float jitter) => (byte)Math.Clamp((int)MathF.Floor(v / 1.4f * 255f + 127.5f + jitter), 0, 255);
+
+    /// <summary>A symmetric grid from the half that is stored.</summary>
+    private static float[] Whole(byte[] halves, int from, int side, int channels)
+    {
+        ReadOnlySpan<Half> half = MemoryMarshal.Cast<byte, Half>(halves);
+        var whole = new float[side * side * channels];
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                int kept = x < side / 2 ? x : side - 1 - x;
+                int a = from + (y * (side / 2) + kept) * channels, b = (y * side + x) * channels;
+                for (int c = 0; c < channels; c++)
+                    whole[b + c] = (float)half[a + c];
+            }
+        return whole;
+    }
+
+    /// <summary>A grid at the baked map's size, bent smoothly between its cells (cubic B-spline: no overshoot, no creases).</summary>
+    private static float[] Finer(float[] grid, int side, int channels)
+    {
+        int times = Side / side;
+        var across = new float[side * Side * channels];
+        var fine = new float[Side * Side * channels];
+        Span<float> w = stackalloc float[4];
+        for (int x = 0; x < Side; x++)
+        {
+            float at = (x + 0.5f) / times - 0.5f;
+            int cell = (int)MathF.Floor(at);
+            Spline(at - cell, w);
+            for (int y = 0; y < side; y++)
+                for (int c = 0; c < channels; c++)
+                {
+                    float v = 0f;
+                    for (int k = 0; k < 4; k++)
+                        v += w[k] * grid[(y * side + Math.Clamp(cell - 1 + k, 0, side - 1)) * channels + c];
+                    across[(y * Side + x) * channels + c] = v;
+                }
+        }
+        for (int y = 0; y < Side; y++)
+        {
+            float at = (y + 0.5f) / times - 0.5f;
+            int cell = (int)MathF.Floor(at);
+            Spline(at - cell, w);
+            for (int k = 0; k < 4; k++)
+            {
+                int row = Math.Clamp(cell - 1 + k, 0, side - 1) * Side * channels, to = y * Side * channels;
+                for (int i = 0; i < Side * channels; i++)
+                    fine[to + i] += w[k] * across[row + i];
+            }
+        }
+        return fine;
+    }
+
+    private static void Spline(float t, Span<float> w)
+    {
+        float s = 1f - t;
+        w[0] = s * s * s / 6f;
+        w[1] = (4f - 6f * t * t + 3f * t * t * t) / 6f;
+        w[2] = (4f - 6f * s * s + 3f * s * s * s) / 6f;
+        w[3] = t * t * t / 6f;
+    }
+
+    /// <summary>Tiles of noise a person's mottling is cut from: white noise between two blurs, 1 to 2 texels, 2 to 4 and 4 to
+    /// 8 (3 to 6 mm of skin, 6 to 12, 12 to 24), each of one standard deviation.</summary>
+    private void MakeNoise()
+    {
+        var dice = new Dice(20261224);
+        for (int t = 0; t < Bands * 2; t++)
+        {
+            var white = new float[Side * Side];
+            for (int i = 0; i < white.Length; i++)
+                white[i] = dice.Normal();
+            float sigma = 1 << (t / 2);
+            float[] near = Blurred(white, sigma), far = Blurred(white, sigma * 2f);
+            double sum = 0.0;
+            for (int i = 0; i < near.Length; i++)
+            {
+                near[i] -= far[i];
+                sum += near[i] * near[i];
+            }
+            float scale = (float)(1.0 / Math.Sqrt(sum / near.Length));
+            for (int i = 0; i < near.Length; i++)
+                near[i] *= scale;
+            _noise[t] = near;
+        }
+    }
+
+    /// <summary>A tile blurred by a Gaussian of [sigma] texels, its edges joined.</summary>
+    private static float[] Blurred(float[] tile, float sigma)
+    {
+        int reach = (int)MathF.Ceiling(sigma * 3f);
+        var kernel = new float[reach * 2 + 1];
+        float sum = 0f;
+        for (int k = -reach; k <= reach; k++)
+            sum += kernel[k + reach] = MathF.Exp(-k * k / (2f * sigma * sigma));
+        var across = new float[tile.Length];
+        var both = new float[tile.Length];
+        for (int y = 0; y < Side; y++)
+            for (int x = 0; x < Side; x++)
+            {
+                float v = 0f;
+                for (int k = -reach; k <= reach; k++)
+                    v += kernel[k + reach] * tile[y * Side + ((x + k) & (Side - 1))];
+                across[y * Side + x] = v / sum;
+            }
+        for (int y = 0; y < Side; y++)
+            for (int k = -reach; k <= reach; k++)
+            {
+                float w = kernel[k + reach] / sum;
+                int from = ((y + k) & (Side - 1)) * Side;
+                for (int x = 0; x < Side; x++)
+                    both[y * Side + x] += w * across[from + x];
+            }
+        return both;
+    }
+
+    /// <summary>Numbers that are the same on every machine for the same seed (splitmix64).</summary>
+    private sealed class Dice
+    {
+        private ulong _state;
+
+        public Dice(ulong seed) => _state = seed * 0x9E3779B97F4A7C15UL + 0x1234567UL;
+
+        public ulong Next()
+        {
+            ulong z = _state += 0x9E3779B97F4A7C15UL;
+            z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL;
+            z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL;
+            return z ^ (z >> 31);
+        }
+
+        /// <summary>0 .. 1.</summary>
+        public float Unit() => (Next() >> 40) / 16777216f;
+
+        /// <summary>A normal draw, from twelve even ones (never past 6).</summary>
+        public float Normal()
+        {
+            float sum = -6f;
+            for (int i = 0; i < 12; i++)
+                sum += Unit();
+            return sum;
+        }
+    }
+}

@@ -215,7 +215,7 @@ static func warm() -> bool:
 	if _warm_task == -1:
 		# The C# twins are made here, on the main thread; the workers only fill them.
 		var native: Object = HumanMorph.native_instance()
-		_adopt_hair_twins()
+		_adopt_twins()
 		_warm_task = PerfTasks.add_claimable_task("human:warm", _prepare_now.bind(native), "HumanBuilder.warm")
 		return false
 	if _warm_task >= 0 and WorkerThreadPool.is_task_completed(_warm_task):
@@ -231,16 +231,17 @@ static func prepare() -> HumanMorph:
 			PerfTasks.wait(_warm_task, "human_builder")
 			_warm_task = -2
 		else:
-			_adopt_hair_twins()
+			_adopt_twins()
 			_prepare_now(HumanMorph.native_instance())
 	return HumanMorph.shared()
 
 
-## The hair's C# twins, made on the main thread for the workers.
-static func _adopt_hair_twins() -> void:
+## The hair's and the skin's C# twins, made on the main thread for the workers.
+static func _adopt_twins() -> void:
 	HairGroom.adopt_native(HairGroom.native_instance())
 	HairMotionBinding.adopt_native(HairMotionBinding.native_instance())
 	HairPortrait.adopt_native(HairPortrait.native_instance(), HairPortrait.native_instance(HairPortrait.BEARD_NATIVE_PATH))
+	ComplexionMaps.adopt_native()
 
 
 static func _prepare_now(native: Object) -> void:
@@ -288,6 +289,7 @@ static func _prepare_now(native: Object) -> void:
 		if bank.base[i].y > top - CROWN_BAND_M:
 			_crown_vertex.append(i)
 	CharacterMaterials.warm_textures()
+	ComplexionMaps.prepare()
 	HumanMorph.set_shared(morph)
 	_prepared = true
 
