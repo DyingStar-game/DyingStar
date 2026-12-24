@@ -161,13 +161,16 @@ const LIFE_SHAPES: Array = [
 	[&"look_right", {"FACS_Look_Out_Left": 1.0, "FACS_Look_In_Right": 1.0}],
 	[&"look_up", {"FACS_Look_Up_Left": 1.0, "FACS_Look_Up_Right": 1.0}],
 	[&"look_down", {"FACS_Look_Dwn": 1.0}],
-	[&"jaw_open", {"FACS_aa_02": 1.0}],
+	# (with the lower lip held up: the model's own bares the lower teeth to the gum)
+	[&"jaw_open", {"FACS_aa_02": 1.0, "FACS_Lips_Dn_Raised": 0.8}],
 	[&"mouth_round", {"FACS_ow_08": 1.0}],
 	[&"mouth_wide", {"FACS_y_iy_ih_ix_06": 1.0}],
 	[&"mouth_closed", {"FACS_p_b_m_21": 1.0}],
 	[&"smile", {"FACS_Smile_Lips_Closed": 1.0}],
 	[&"brows_up", {"FACS_Eyebrows_Raised_Left": 1.0, "FACS_Eyebrows_Raised_Right": 1.0}],
-	[&"brows_frown", {"FACS_Eyebrows_Frown_Left": 1.0, "FACS_Eyebrows_Frown_Right": 1.0}],
+	# (the model's frown draws the brows 7 mm together and leaves them as high: a real one lowers them, 2 mm closer)
+	[&"brows_frown", {"FACS_Eyebrows_Frown_Left": 0.4, "FACS_Eyebrows_Frown_Right": 0.4,
+			"FACS_Eyebrows_Lower_Left": 1.0, "FACS_Eyebrows_Lower_Right": 1.0}],
 	[&"squint", {"FACS_Eyes_Squint": 1.0}],
 	[&"happy", {"FACS_Happy": 1.0}],
 	[&"sad", {"FACS_Sad": 1.0}],

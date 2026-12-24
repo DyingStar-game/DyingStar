@@ -51,19 +51,21 @@ const EYES_FROM_HEAD := Vector3(0.0, 0.09, 0.08)
 const SPEAKER_SEARCH_S: float = 1.0
 ## Name prefix of the voice chat's speakers (livekit.gd).
 const SPEAKER_PREFIX: String = "LKAudio_"
-## The expressions a face can be asked to hold (the creator's buttons): life shape -> weight. A weight may
-## pass 1: the base model's sadness and anger are faint at full weight. Blinks, glances and the voice go on
-## over them; the idle temper steps aside.
+## The expressions a face can be asked to hold (the creator's buttons): life shape -> weight. Blinks, glances and the voice
+## go on over them; the idle temper steps aside. Weighed so that the brows, the lids and the lips move as those of 24 actors
+## do between their neutral face and the emotion played strong (RAVDESS, tools/character/face_survey/README.md): a joy
+## lifts the brows a little and does not shut the eyes, an anger lowers the brows and opens the lids.
 const EXPRESSIONS: Dictionary = {
 	&"neutral": {},
-	&"smile": {&"smile": 0.7, &"happy": 0.5, &"squint": 0.35, &"cheeks_raised": 1.0},
-	&"laugh": {&"happy": 1.0, &"lips_apart": 0.5, &"jaw_open": 0.2, &"squint": 0.5, &"cheeks_raised": 1.0},
-	&"wink": {&"smile": 0.9, &"blink_left": 1.0, &"squint": 0.2},
-	&"surprise": {&"brows_up": 1.0, &"eyes_wide": 1.0, &"jaw_open": 0.55, &"mouth_round": 0.4},
-	&"sad": {&"sad": 2.0, &"mouth_corners_down": 0.8, &"brows_up": 0.3},
-	&"angry": {&"angry": 2.0, &"brows_frown": 1.0, &"squint": 0.4, &"mouth_closed": 0.5},
-	&"disgust": {&"disgusted": 0.8, &"brows_frown": 0.6, &"squint": 0.3},
-	&"fear": {&"scared": 0.8, &"brows_up": 0.5, &"brows_frown": 0.35, &"eyes_wide": 1.0},
+	&"smile": {&"smile": 0.45, &"happy": 0.4, &"cheeks_raised": 0.7, &"squint": 0.15, &"brows_up": 0.1, &"lips_apart": 0.08},
+	&"laugh": {&"happy": 0.75, &"smile": 0.4, &"lips_apart": 0.4, &"jaw_open": 0.15, &"cheeks_raised": 1.0, &"squint": 0.25,
+			&"brows_up": 0.25},
+	&"wink": {&"smile": 0.7, &"happy": 0.15, &"blink_left": 1.0, &"cheeks_raised": 0.4, &"squint": 0.15},
+	&"surprise": {&"brows_up": 0.7, &"eyes_wide": 0.75, &"jaw_open": 0.65, &"mouth_round": 0.12},
+	&"sad": {&"sad": 1.2, &"mouth_corners_down": 0.6, &"brows_up": 0.12, &"squint": 0.12},
+	&"angry": {&"angry": 0.9, &"brows_frown": 0.6, &"eyes_wide": 0.9, &"disgusted": 0.12, &"mouth_closed": 0.5},
+	&"disgust": {&"disgusted": 0.45, &"angry": 0.3, &"brows_frown": 0.5, &"squint": 0.35, &"mouth_corners_down": 0.3},
+	&"fear": {&"eyes_wide": 0.9, &"brows_up": 0.45, &"sad": 0.6, &"brows_frown": 0.2, &"jaw_open": 0.22, &"mouth_wide": 0.15},
 }
 ## The idle shapes the temper and the drift move (_express): an expression held quiets them.
 const IDLE_SHAPES: Array[StringName] = [&"brows_up", &"brows_frown", &"squint", &"smile", &"happy", &"sad", &"angry"]

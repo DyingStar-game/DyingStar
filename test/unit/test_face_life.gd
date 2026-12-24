@@ -198,13 +198,14 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 	assert_lt(shape.call(&"eyes_wide"), 0.5, "an expression eases in, it does not snap")
 	for _i in 60:
 		face._process(1.0 / 60.0)
-	assert_almost_eq(shape.call(&"eyes_wide"), 1.0, 1e-4)
-	assert_almost_eq(shape.call(&"brows_up"), 1.0, 1e-4)
+	var surprise: Dictionary = FaceLife.EXPRESSIONS[&"surprise"]
+	assert_almost_eq(shape.call(&"eyes_wide"), float(surprise[&"eyes_wide"]), 1e-4)
+	assert_almost_eq(shape.call(&"brows_up"), float(surprise[&"brows_up"]), 1e-4)
 	assert_almost_eq(shape.call(&"sad"), 0.0, 1e-4, "the idle temper steps aside")
 	face.expression = &"sad"
 	for _i in 60:
 		face._process(1.0 / 60.0)
-	assert_almost_eq(shape.call(&"sad"), 2.0, 1e-4, "a faint shape is held past its full weight")
+	assert_almost_eq(shape.call(&"sad"), float(FaceLife.EXPRESSIONS[&"sad"][&"sad"]), 1e-4, "held to its weight, past 1 or not")
 	assert_almost_eq(shape.call(&"eyes_wide"), 0.0, 1e-4, "the previous expression is gone")
 	face.expression = &"wink"
 	var shut: float = 1.0
@@ -270,7 +271,8 @@ func test_a_new_look_keeps_the_face_alive_and_its_expression() -> void:
 		await get_tree().process_frame
 		frames += 1
 		assert_true(looks.is_live(), "frame %d: the face never goes plain" % frames)
-		assert_almost_eq(looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"eyes_wide")), 1.0, 1e-3,
+		assert_almost_eq(looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"eyes_wide")),
+				float(FaceLife.EXPRESSIONS[&"surprise"][&"eyes_wide"]), 1e-3,
 				"frame %d: nor drops its expression" % frames)
 	assert_ne(looks.head_mesh().mesh, first, "the new head is shown")
 	assert_true(looks.is_live())

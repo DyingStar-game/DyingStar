@@ -256,8 +256,21 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    `PhotoAppearance.lips_over_skin` gives them). `LIPS_NATURAL` and its spread are the same measure on photos of bare
    lips (the study's 166 fair-skinned FFHQ photos).
 
-The skin's grain and the face's own shade come from `tools/character/skin_detail/` (`make_skin_grain.py`,
-`bake_face_ao.py`, the latter run by Blender).
+The skin's grain, pores and lines and the face's own shade come from `tools/character/skin_detail/`
+(`make_skin_grain.py`, `bake_face_pores.py`, `make_face_lines.py`, `bake_face_ao.py` and, for the inside of the mouth,
+`bake_mouth_shade.py`; the last two run by Blender).
+
+### Expressions and mouths
+
+`photo_pairs.tscn ... --express=smile,laugh,angry` (or `all`) also takes each face holding `FaceLife.EXPRESSIONS`.
+
+- **How far a face moves**: `expression_measure.py` puts our expressions beside those of RAVDESS' 24 actors, tracked. Weighed
+  by eye, ours drew the brows of an anger 10 mm down over shut lids (the actors: 4 mm, their lids wider open), those of a
+  laugh lower (theirs rise), and a sadness raised the inner brows 8 mm. A held expression is set at about 1.4 times the
+  actors' mean over a clip: their emotion at its height.
+- **What a mouth shows**: `mouth_measure.py`. On 520 smiles and laughs of FFHQ the front teeth are 1.35 times as bright as the
+  skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners; the tongue is 0.66, the gap between
+  them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet.
 
 ## The hair people wear (random heads)
 
