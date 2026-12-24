@@ -17,10 +17,17 @@ uniform float lid_shadow : hint_range(0.0, 1.0) = 0.55;
 // Whiteness: the painted sclera is pink with veins; this pulls it towards white, 0..1. A real white of the
 // eye is warmer than the skin around it is (FFHQ, face_survey/eye_measure.py): little or none.
 uniform float whiten : hint_range(0.0, 1.0) = 0.0;
+// The cornea's width against the hole painted in the map: 0.86 brings it from 13.6 to 11.7 mm, a real iris' width.
+uniform float cornea_scale : hint_range(0.5, 1.0) = 0.86;
+// The white's own hue: the map's is a grey one, a real one is a little yellow and pink beside the skin (photos: 1.5
+// times as red as green where ours was 1.26).
+uniform vec3 tint = vec3(1.18, 0.95, 0.87);
+// How much stronger than painted the veins are, 0 (as painted) .. 2: at the size an eye is seen, the map's vanish.
+uniform float veins : hint_range(0.0, 4.0) = 1.2;
 // The socket's shade, 0..1: the brow, the lids and the nose hide most of the sky (and often the sun) from the
 // eye, which the engine's shadows and SSAO are too coarse to catch. Measured on 2 582 FFHQ eyes, the lit
 // white of the eye is 0.75-1.1 times as bright as the skin under it (not brighter).
-uniform float socket_light : hint_range(0.0, 1.0) = 0.62;
+uniform float socket_light : hint_range(0.0, 1.0) = 0.54;
 // The upper lid's shade on the eye under it, 0..1 (how dark at the lid), and the lower lid's: an eye evenly lit
 // from lid to lid is a glass ball set in the face. Laid by how much the eye's surface faces up or down -- the
 // lids hide what faces further.
@@ -34,16 +41,23 @@ void vertex() {
 }
 
 void fragment() {
-	vec4 texel = texture(albedo_texture, UV);
+	vec2 from_axis = UV - vec2(0.5);
+	float r = length(from_axis) * 2.0;
+	vec2 uv = vec2(0.5) + from_axis / mix(cornea_scale, 1.0, smoothstep(0.25, 0.7, r));
+	vec4 texel = texture(albedo_texture, uv);
 	float cover = smoothstep(0.02, 0.09, max(texel.r, max(texel.g, texel.b)));
 	ALPHA = cover;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
-	float r = length(UV - vec2(0.5)) * 2.0;
-	vec3 white = mix(texel.rgb, vec3(dot(texel.rgb, vec3(0.3333))) * vec3(1.02, 1.0, 0.98), whiten);
+	// (the painted map against itself blurred: what is darker than its surroundings is a vein; not by the cornea's edge)
+	vec3 around = textureLod(albedo_texture, uv, 5.0).rgb;
+	texel.rgb *= mix(vec3(1.0), pow(clamp(texel.rgb / max(around, vec3(1e-3)), vec3(0.3), vec3(1.15)), vec3(veins)), smoothstep(0.42, 0.55, r));
+	vec3 white = tint * mix(texel.rgb, vec3(dot(texel.rgb, vec3(0.3333))) * vec3(1.02, 1.0, 0.98), whiten);
 	float lids = mix(1.0, 1.0 - upper_lid_shade, smoothstep(0.02, 0.42, facing_up))
 			* mix(1.0, 1.0 - lower_lid_shade, smoothstep(-0.2, -0.5, facing_up));
+	// Towards the cornea the white is as dark as the map's own edge, and no darker: black, it drew the iris an outline.
+	white = max(white, vec3(0.045, 0.036, 0.031));
 	ALBEDO = white * socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r)) * lids;
-	NORMAL_MAP = texture(normal_texture, UV).rgb;
+	NORMAL_MAP = texture(normal_texture, uv).rgb;
 	NORMAL_MAP_DEPTH = 0.5;
 	ROUGHNESS = roughness_base;
 	SPECULAR = 0.25;

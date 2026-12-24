@@ -119,10 +119,10 @@ STYLES = [
 # them is a fair sample -- strands shuffled, shell layers from the cap up by halves. A level shows once its
 # error is under a pixel (~3 m for 4 mm at 1080p).
 CARD_LODS = ((0.004, 0.5), (0.010, 0.25), (0.025, 0.125))
-# Eyebrows and eyelashes: some 1 100 to 2 900 strips and 700, of which the 48 first are their shade (shade_strips), kept
+# Eyebrows and eyelashes: some 1 100 to 2 900 strips and 620, of which the 48 first are their shade (shade_strips), kept
 # at every level. Few hairs are left to a far eye, each as wide as those it stands for: too few made black blots of it.
 BROW_LODS = ((0.003, 0.4), (0.008, 0.15), (0.020, 0.05))
-LASH_LODS = ((0.003, 0.5), (0.008, 0.25), (0.020, 0.10))
+LASH_LODS = ((0.003, 0.5), (0.008, 0.25), (0.020, 0.12))
 # --- beards ----------------------------------------------------------------------------------------------
 # id, the zones it covers, shell layers, height (m) at full length, density
 BEARDS = [
@@ -218,6 +218,12 @@ UPPER_LASH_COPIES = 1
 UPPER_LASH_JITTER = 0.0003  # m, at the root
 UPPER_LASH_LEAN = 0.10  # share of its length a copy's tip is off the lash it copies
 UPPER_LASH_SHORTEST = 0.7
+# At the eye's outer corner the model's lashes fan out over each other, all as long: from the front, 4 mm of black wedge
+# past the eye, a painted cat's eye on everyone. From LASH_CORNER of the lid outwards they shorten to so much of
+# themselves at the corner, and so many of them go.
+LASH_CORNER = 0.66
+LASH_CORNER_LENGTH = 0.42
+LASH_CORNER_GONE = 0.55
 LOWER_LASH_LENGTH = 0.7
 LOWER_LASH_FINE = 0.4  # how fine they are (COLOR.a: human_hair_strands' hairline_width): hardly seen on most photos
 # The strips of shade along a lid (each eye has two), how long one is over the lid, how high half of it is (m) and how
@@ -830,10 +836,14 @@ def eyelashes(head, raw, rng):
             smooth = np.stack([np.convolve(np.pad(roots[:, axis], 4, mode="edge"), np.ones(9) / 9.0, mode="valid") for axis in range(3)], 1)
             shades.append(shade_strips(head, smooth + np.array(LID_SHADE_AT), lambda at, h=half: h * smoothstep(-0.05, 0.12, at) * smoothstep(1.08, 0.75, at),
                                        lambda at, d=dark: np.full(len(at), d), LID_SHADES, LID_SHADE_LENGTH, RIBBON_SEGMENTS + 1, on_skin=False))
+            inner, outer = np.abs(roots[:, 0]).min(), np.abs(roots[:, 0]).max()
             for lash in own:
-                strands.append(resample(lash, RIBBON_SEGMENTS + 1, 1.0 if lid > 0.0 else LOWER_LASH_LENGTH))
-                for _copy in range(UPPER_LASH_COPIES if lid > 0.0 else 0):
-                    copy = resample(lash, RIBBON_SEGMENTS + 1, rng.uniform(UPPER_LASH_SHORTEST, 1.0))
+                corner = float(smoothstep(LASH_CORNER, 1.0, (abs(lash[0, 0]) - inner) / (outer - inner)))
+                short = 1.0 - (1.0 - LASH_CORNER_LENGTH) * corner
+                if rng.random() >= LASH_CORNER_GONE * corner:
+                    strands.append(resample(lash, RIBBON_SEGMENTS + 1, short * (1.0 if lid > 0.0 else LOWER_LASH_LENGTH)))
+                for _copy in range(UPPER_LASH_COPIES if lid > 0.0 and rng.random() >= LASH_CORNER_GONE * corner else 0):
+                    copy = resample(lash, RIBBON_SEGMENTS + 1, short * rng.uniform(UPPER_LASH_SHORTEST, 1.0))
                     length = np.linalg.norm(np.diff(copy, axis=0), axis=1).sum()
                     strands.append(copy + rng.normal(0.0, UPPER_LASH_JITTER, (1, 3)) + t * rng.normal(0.0, UPPER_LASH_LEAN * length, (1, 3)))
             fine += [1.0 if lid > 0.0 else LOWER_LASH_FINE] * (len(strands) - len(fine))

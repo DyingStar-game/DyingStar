@@ -18,8 +18,9 @@ const SKIN_SHADER := preload("res://assets/_universe/characters/human/shaders/hu
 const SKIN_FAR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin_far.gdshader")
 const EYE_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye.gdshader")
 const EYE_WET_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye_wet.gdshader")
-## Where the cornea's rim is on the sclera's map, from its centre (0) to its edge (1): the black disc cut out of it.
-const CORNEA_RIM: float = 0.26
+## Where the cornea's rim is on the sclera's mesh, from its centre (0) to its edge (1): the black disc cut out of its map,
+## as human_eye.gdshader's cornea_scale draws it in.
+const CORNEA_RIM: float = 0.224
 const IRIS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_iris.gdshader")
 const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair.gdshader")
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
@@ -472,19 +473,12 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"grain_texture", load(SKIN_DIR + "skin_detail_grain.png"))
 				mat.set_shader_parameter(&"grain_scale", 6.0 if zone == "Face" else 15.0)
 			made = mat
-		"Iris":
+		"Iris", "Pupil":  # one map across both: the pupil opens and closes on it (human_iris.gdshader)
 			var iris := ShaderMaterial.new()
 			iris.shader = IRIS_SHADER
 			iris.set_shader_parameter(&"albedo_texture", load(SKIN_DIR + "vitruvian_iris_colour.webp"))
 			iris.set_shader_parameter(&"normal_texture", load(SKIN_DIR + "vitruvian_iris_normal.webp"))
 			made = iris
-		"Pupil":
-			var pupil := StandardMaterial3D.new()
-			pupil.albedo_color = Color.BLACK
-			# Matte: the shine on a pupil is the tear film's, over it (a glossy pupil showed a black dome).
-			pupil.roughness = 1.0
-			pupil.metallic_specular = 0.0
-			made = pupil
 		"Sclera_Cornea":
 			var sclera := ShaderMaterial.new()
 			sclera.shader = EYE_SHADER
@@ -519,8 +513,10 @@ static func _wet_film(cornea: bool = false) -> ShaderMaterial:
 		if cornea:
 			wet.set_shader_parameter(&"cornea_rim", CORNEA_RIM)
 		else:
-			# The tear line is a thin ridge: with the cornea's wide catch-light the sun drew it as a white bar.
-			wet.set_shader_parameter(&"glint_roughness", 0.08)
+			# The tear line is a thin ridge: with the cornea's wide catch-light the sun drew it as a white bar, and with
+			# all of water's shine a lamp drew a row of white dots along the lower lid.
+			wet.set_shader_parameter(&"glint_roughness", 0.1)
+			wet.set_shader_parameter(&"film_specular", 0.14)
 		_zones[key] = wet
 	return _zones[key]
 
