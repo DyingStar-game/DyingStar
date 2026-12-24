@@ -92,8 +92,9 @@ public partial class HairGroomNative : RefCounted
     private const double PartFade = 0.045, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
     private const double ShoulderAcross = 0.3, ShoulderDown = 0.15, LandingBelow = 0.08, ShoulderSideways = 0.5;
     private const int LandingRounds = 2;
-    // HairGroom.PART_LEAD, PART_RISE, PART_FLAT, PART_CLOSED, PART_PILED, VOLUME_OF_LENGTH, CLING_REACH.
+    // HairGroom.PART_LEAD, PART_RISE, PART_FLAT, PART_CLOSED, PART_PILED, VOLUME_OF_LENGTH, CLING_REACH, FRONT_ASIDE.
     private const double PartLead = 0.065, PartRise = 0.07, PartFlat = 0.12, PartClosed = 0.05, PartPiled = 0.6, VolumeOfLength = 0.4, ClingReach = 0.05;
+    private const double FrontAside = 0.035;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -198,6 +199,7 @@ public partial class HairGroomNative : RefCounted
     {
         Vector3 rel = p - _centre;
         Vector3 f;
+        double frontSide = Smoothstep(-FrontAside, FrontAside, (double)rel.X) * 2.0 - 1.0;
         switch (kind)
         {
             case FlowBack:
@@ -212,6 +214,7 @@ public partial class HairGroomNative : RefCounted
             {
                 double partX = kind == FlowCentre ? 0.0 : (kind == FlowLeft ? 0.028 : -0.028);
                 double side = rel.X >= partX ? 1.0 : -1.0;
+                frontSide = side;
                 double swept = style[Swept];
                 f = Mul(new Vector3(side * 0.95, -0.7, -0.2), 1.0 - swept) + Mul(new Vector3(side * 0.6, -0.35, -0.85), swept);
                 double behind = PastParting(p);
@@ -237,7 +240,7 @@ public partial class HairGroomNative : RefCounted
         if (style[Fringe] <= 0.0 && kind != FlowBack && kind != FlowTie)
         {
             double front = Smoothstep(0.02, 0.06, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0) * (1.0 - style[Curtain]);
-            f = Mul(f, 1.0 - front) + Mul(new Vector3((rel.X >= 0.0 ? 1.0 : -1.0) * 0.6, 0.25, -0.8), front);
+            f = Mul(f, 1.0 - front) + Mul(new Vector3(frontSide * 0.6, 0.25, -0.8), front);
         }
         return f.Normalized();
     }

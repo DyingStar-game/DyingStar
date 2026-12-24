@@ -76,6 +76,9 @@ const PART_FLAT: float = 0.12
 const PART_CLOSED: float = 0.05
 ## ... and piles up over it: this much nearer the top of the volume than its own layer (0..1).
 const PART_PILED: float = 0.6
+## How far from the middle (m) hair combed off the forehead goes aside as much as it does: between the two sides it goes
+## straight back. Aside from the middle itself, every short cut had a small parting over the nose.
+const FRONT_ASIDE: float = 0.035
 ## A hair stands off the head by this share of its own length at most (0..1), whatever the volume: 13 mm of coils
 ## floated 4 cm over the skull, the cap of a mushroom over shaved sides.
 const VOLUME_OF_LENGTH: float = 0.4
@@ -558,6 +561,7 @@ static func _off_ears(head: HairHead) -> PackedFloat32Array:
 func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 	var rel: Vector3 = p - _head.centre
 	var f: Vector3
+	var front_side: float = smoothstep(-FRONT_ASIDE, FRONT_ASIDE, rel.x) * 2.0 - 1.0
 	match kind:
 		"back":
 			f = Vector3(0.0, -0.25, -1.0)
@@ -566,6 +570,7 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		"part_centre", "part_left", "part_right":
 			var part_x: float = {"part_centre": 0.0, "part_left": 0.028, "part_right": -0.028}[kind]
 			var side: float = 1.0 if rel.x >= part_x else -1.0
+			front_side = side
 			var swept: float = style["swept"]
 			f = Vector3(side * 0.95, -0.7, -0.2) * (1.0 - swept) + Vector3(side * 0.6, -0.35, -0.85) * swept
 			var behind: float = _past_parting(p)
@@ -585,7 +590,7 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		# Without a fringe the front is combed back and aside, off the forehead (FFHQ: a bare forehead of
 		# ~0.8 eye distances under hair worn without one).
 		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
-		f = f * (1.0 - front) + Vector3((1.0 if rel.x >= 0.0 else -1.0) * 0.6, 0.25, -0.8) * front
+		f = f * (1.0 - front) + Vector3(front_side * 0.6, 0.25, -0.8) * front
 	return f.normalized()
 
 
