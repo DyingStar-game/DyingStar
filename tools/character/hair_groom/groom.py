@@ -2,6 +2,7 @@
 """Hair, eyebrows and eyelashes for the character bank, generated.
 
     python3 tools/character/hair_groom/groom.py build/character/human_bank.npz build/character/vitruvian_raw.npz .
+    ... --only=eyebrows,eyelashes   # those again in a finished bank, all the rest as it is
 
 Reads the bank (build_vitruvian_bank.py, after refit_outfits.py) and the raw export (the eyebrow and eyelash
 strands of the Vitruvian model), and writes back into the bank the worn assets of kinds `hair`, `eyebrows`,
@@ -20,9 +21,11 @@ A hair style is two meshes:
                           them (HairStrands): thin strands around each guide, one mesh per style.
 
 A beard is a thin shell over the zones it covers (jaw, moustache, chin) under hairs grown there, combed down
-the cheeks and sideways under the nose; eyebrows are the model's own strands (12 styles) over a soft patch of
-the skin's triangles; eyelashes its lash curves. Those hairs ride the skin (style "hairs": every vertex bound
-to the 3 head vertices nearest to it, the rule the outfits use), so they follow every face and move with it.
+the cheeks and sideways under the nose. Eyebrows are grown along the lines of the model's own strands (12 styles),
+as full, as high and as slanted as FFHQ's photos show them, eyelashes on its lash curves; both over wide faint
+strips that shade the skin (human_hair_strands.gdshader shade_strips). Those hairs ride the skin (style "hairs":
+every vertex bound to the 3 head vertices nearest to it, the rule the outfits use), so they follow every face and
+move with it.
 
 Vertex colours carry what the shaders need: R = how far along its strand a vertex is (a shorter cut clips
 there), G = a random value per strand, B = the layer (0 = against the head, 1 = the outermost), A = the
@@ -115,7 +118,10 @@ STYLES = [
 # them is a fair sample -- strands shuffled, shell layers from the cap up by halves. A level shows once its
 # error is under a pixel (~3 m for 4 mm at 1080p).
 CARD_LODS = ((0.004, 0.5), (0.010, 0.25), (0.025, 0.125))
-FINE_LODS = ((0.003, 0.34), (0.008, 0.08))  # eyebrow hairs, eyelashes
+# Eyebrows and eyelashes: some 1 100 to 2 900 strips and 700, of which the 48 first are their shade (shade_strips), kept
+# at every level. Few hairs are left to a far eye, each as wide as those it stands for: too few made black blots of it.
+BROW_LODS = ((0.003, 0.4), (0.008, 0.15), (0.020, 0.05))
+LASH_LODS = ((0.003, 0.5), (0.008, 0.25), (0.020, 0.10))
 # --- beards ----------------------------------------------------------------------------------------------
 # Where a beard grows, on the neutral face (m, the game's frame: +Y up, the face looks along +Z).
 MOUTH_Y = 1.560  # the line between the lips
@@ -150,43 +156,87 @@ STRAND_KINDS = {"straight": (0.004, 0.8, 0.0008), "wavy": (0.005, 0.6, 0.002), "
                 "afro": (0.006, 1.0, 0.004)}
 
 BEARD_CHILDREN = 4  # hairs around each grown strand of a beard
-# An eyebrow's hairs lie along the skin, 4-10 mm long and ~0.1 mm thick, ~250 to a brow. The model's brow strands
-# are 2 mm dashes: each gives only a root and a direction, and BROW_CHILDREN hairs grow there, their roots and
-# directions a little apart, BROW_LENGTH long, lying on the skin and rising off it towards the tip.
-BROW_CHILDREN = 12
-BROW_ROOT_JITTER = 0.0008  # m
-# The model's roots lie in a thin line: grown there, a brow was a 1.5 mm stroke. Roots are spread across the brow
-# by this half height (m), from the head (inner end) to the tail. Measured on 1 500 FFHQ faces (face_survey/
-# brow_measure.py), the band is 0.114 / 0.100 / 0.082 of the distance between the pupils high at its head, body
-# and tail (7 / 6 / 5 mm); with (2.4, 0.8) mm ours measured 0.064 / 0.07 / 0.054.
-BROW_HALF_HEIGHT = (0.0038, 0.0018)
-# Share of the hairs left out at the very tail, thinning from half way: a real brow fades out there (FFHQ: its
-# tail is 0.59 as dark as hairs hiding the skin, its body 0.78), ours ended as dark as it began.
-BROW_TAIL_THIN = 0.65
+# --- eyebrows ----------------------------------------------------------------------------------------------
+# An eyebrow's hairs lie along the skin, 5-11 mm long and ~0.1 mm thick, 300 to 1 000 to a brow. The model's 12 styles
+# are a few dozen dashes of 2-7 mm each: what is kept of them is the line they draw (brow_line) and how full one is
+# next to another. How hair lies in a brow is what FFHQ's photos show: where it is on 1 614 brows (how dark against the
+# skin, along the brow and across it), which way it lies on 3 430 (the direction of the fine detail). Grown evenly
+# between two edges and crossing at 27 degrees, a brow was a rubber stamp with a square head.
+BROW_SEGMENTS = 3  # of a hair
+# Hairs on each brow for a style of 100 dashes, and how they follow the dashes (1 = as many times more, 0 = the same for
+# all): the thinnest style had a third of the fullest one's hairs, where one photo in ten is that thin.
+BROW_HAIRS = 880
+BROW_HAIRS_POWER = 0.75
+# How far past the model's dashes a brow goes at its head and at its tail, over its length: FFHQ's are 0.60 to 0.79 of
+# the distance between the pupils long, the model's 0.47 to 0.64.
+BROW_PAST = (0.11, 0.10)
+# ... and the hairs before this share of it are a man's alone: his brows begin nearer the nose (COLOR.r 1, as the edges').
+BROW_MANS_HEAD = 0.03
+# Along the brow, 0 at its head (by the nose) .. 1 at its tail: the stations of the tables below.
+BROW_AT = np.linspace(0.0, 1.0, 11)
+# How much hair there is, over the body's: a brow comes in over a third of its length and goes out over the last one.
+BROW_FULL = (0.18, 0.55, 0.88, 1.05, 1.07, 1.03, 0.97, 0.86, 0.69, 0.44, 0.13)
+# How much of the model's own unevenness along the brow each style keeps, 0..1 (its dashes leave holes a brow has not).
+BROW_UNEVEN = 0.35
+# Half the height (mm) over which the hairs' middles are spread: a dome, thick in the middle, thin at both edges. A
+# man's; how near an edge a hair is goes with it (COLOR.r: |u| * BROW_EDGE's), for the shader to leave out a woman's
+# there (human_hair_strands.gdshader female_plucked): hers are 0.88 / 0.77 / 0.64 as high at the head, body and tail.
+BROW_HALF = (4.4, 5.1, 5.6, 5.8, 5.8, 5.7, 5.5, 5.1, 4.5, 3.5, 2.0)
+BROW_EDGE = (0.75, 1.1)  # at the head, at the tail
+# Which way the hairs lie, deg from the brow's line (+ = up), at the brow's lower edge and at its upper one.
+BROW_WAY_LOW = (74.0, 44.0, 24.0, 12.0, 6.0, 4.0, 7.0, 11.0, 15.0, 17.0, 17.0)
+BROW_WAY_HIGH = (74.0, 34.0, 8.0, -7.0, -12.0, -13.0, -11.0, -7.0, -5.0, -3.0, -2.0)
+BROW_HEAD = 0.18  # ... of the line as it is from here on, for those before
+BROW_WAY_SPREAD = 9.0  # deg, how far one hair strays from the way of its neighbours
+BROW_BEND = 20.0  # deg, how much a hair turns down towards the tail from its root to its tip
+BROW_LENGTH = (5.0, 6.4, 7.6, 8.6, 9.2, 9.2, 8.8, 8.2, 7.4, 6.4, 5.4)  # mm
+BROW_LENGTH_SPREAD = (0.65, 1.15)
+BROW_LIFT = (0.0003, 0.0008)  # height off the skin at the root and at the tip (m)
+# Hairs gather in small tufts: so many of them to one, each drawn at its tip so far towards the tuft's own hair.
+BROW_TUFT = 6
+BROW_TUFT_PULL = 0.55
+# The down under a brow and around it blurs its edges: so many more hairs, over a half height so many times the
+# brow's, so long over its hairs; they are finer (the density at the root, COLOR.a: human_hair_strands' hairline).
+BROW_DOWN = 0.25
+BROW_DOWN_REACH = 1.35
+BROW_DOWN_LENGTH = 0.6
+BROW_DOWN_FINE = 0.45
+BROW_FINE = (0.5, 1.0)  # ... that of the others: no two are as thick
+# Under them all the skin is in the shade, softly: wide see-through strips laid along the brow, the first of its
+# mesh (human_hair_strands.gdshader shade_strips), as many on each brow; so long (over the brow), so high over the
+# hairs' half height, and how dark together at the fullest (0..1, for a style of 100 dashes). Without it each hair was
+# a pen's stroke on bare skin.
+BROW_SHADES = 24
+BROW_SHADE_LENGTH = 0.30
+BROW_SHADE_HALF = 1.25
+BROW_SHADE_DARK = 0.36
 # A brow shorter than BROW_MIN_LENGTH (m, from its head to its tail along the face's width) is stretched to
 # BROW_SPAN, how far from the middle of the face a brow's head and its tail are (m; the medians of the model's
 # other styles). One model style (Eyebrows009) is 21 mm from above the pupil outwards: grown as it came it read
 # as a brow cut in half, the others span 33 to 41 mm.
 BROW_MIN_LENGTH = 0.033
 BROW_SPAN = (0.015, 0.0525)
-# Which way a brow's hairs grow: up (and a little out) at its head; along its body the lower ones up and out, the
-# upper ones down and out, meeting in its middle (a herringbone); down and out at its tail. Tilt of the body's
-# rows (up per unit out), and how much of the model's own direction is kept.
-BROW_HERRINGBONE = 0.5
-BROW_MODEL_DIRECTION = 0.3
-BROW_TURN = 0.12  # spread of a hair's direction around its strand's (~7 degrees)
-BROW_LENGTH = (0.0045, 0.0085)  # m
-BROW_LIFT = (0.0003, 0.0008)  # height off the skin at the root and at the tip (m)
 RIBBON_SEGMENTS = 4
-# The lower lid's lashes are fewer, shorter and finer than the upper's (~75 of 6-8 mm against ~120 of 8-12 mm);
-# the model gives both lids nearly as many, as long: a brush under the eye. Share of them kept, and of their length.
-LOWER_LASH_KEEP = 0.3
+# --- eyelashes ----------------------------------------------------------------------------------------------
+# The model's lashes are as many and as long as real ones (112 of 6-11 mm on an upper lid, 94 of 4-6 mm on a lower one),
+# each a hair ~0.1 mm thick at its root and none at its tip. Drawn thick and three times over, to make the dark line
+# FFHQ's photos show along the upper lid (0.07 to 0.11 of the skin's light, men and women, fair or dark), they were
+# false lashes on every face, and from 3 m on the eye was a black hole. That line is a shade laid along the lid
+# (lid_shade), the lashes hairs over it: some UPPER_LASH_COPIES more of them, a little shorter, leaning their own way.
+UPPER_LASH_COPIES = 1
+UPPER_LASH_JITTER = 0.0003  # m, at the root
+UPPER_LASH_LEAN = 0.10  # share of its length a copy's tip is off the lash it copies
+UPPER_LASH_SHORTEST = 0.7
 LOWER_LASH_LENGTH = 0.7
-# ... and the upper lid's ~112 per eye are thin for its dark fringe: each gets this many jittered copies, a
-# little shorter (from UPPER_LASH_SHORTEST of its length up to all of it).
-UPPER_LASH_COPIES = 2
-UPPER_LASH_JITTER = 0.0003
-UPPER_LASH_SHORTEST = 0.75
+LOWER_LASH_FINE = 0.4  # how fine they are (COLOR.a: human_hair_strands' hairline_width): hardly seen on most photos
+# The strips of shade along a lid (each eye has two), how long one is over the lid, how high half of it is (m) and how
+# dark they are together, on the upper lid and on the lower.
+LID_SHADES = 12
+LID_SHADE_LENGTH = 0.35
+LID_SHADE_HALF = (0.0010, 0.0006)
+LID_SHADE_DARK = (0.86, 0.12)
+LID_SHADE_AT = (0.0, 0.0, 0.0008)  # where it is from the lashes' roots (m): before the lid's edge
+SHADE_WIDEST = 0.010  # m: the half height of a strip of shade is COLOR.a times this (human_hair_strands.gdshader)
 
 
 def unit(v):
@@ -572,11 +622,12 @@ def beard_hairs(head, zones, beard, rng):
     return skinned_strands(head, strands, colour, skin, CARD_LODS, rng)
 
 
-def skinned_strands(head, strands, colour, normal, lods, rng):
+def skinned_strands(head, strands, colour, normal, lods, rng=None):
     """Hairs that ride the skin -- a beard, eyebrows, eyelashes -- for human_hair_strands.gdshader: each a
     strip of two vertices per point, both at the point (the shader gives the strip its width, across the
     line of sight). UV.x = the side, UV.y = along the hair; the tangent is the hair's direction; `normal`
-    what it is lit with. Every vertex rides the 3 skin vertices nearest to it."""
+    what it is lit with. Every vertex rides the 3 skin vertices nearest to it. The hairs are drawn in a random
+    order (rng), or as they come (None: already in one)."""
     count, n, _ = strands.shape
     verts = np.repeat(strands[:, :, None, :], 2, 2).reshape(-1, 3)
     along = np.broadcast_to(np.linspace(0.0, 1.0, n)[None, :, None], (count, n, 2))
@@ -587,7 +638,8 @@ def skinned_strands(head, strands, colour, normal, lods, rng):
     direction = np.repeat(unit(np.gradient(strands, axis=1))[:, :, None, :], 2, 2).reshape(-1, 3)
     base = (np.arange(count)[:, None] * n + np.arange(n - 1)[None, :]) * 2
     quad = np.stack([base, base + 2, base + 1, base + 1, base + 2, base + 3], 2).reshape(-1).astype(np.int32)
-    arrays = bound(head, verts, uv, colours, shuffled(quad, (n - 1) * 2, rng), lods, normals)
+    index = quad if rng is None else shuffled(quad, (n - 1) * 2, rng)
+    arrays = bound(head, verts, uv, colours, index, lods, normals)
     arrays["tangent"] = np.concatenate([direction, np.ones((len(direction), 1))], 1).astype(np.float32)
     return arrays
 
@@ -660,75 +712,196 @@ def stretched_brow(head, model):
     return model
 
 
+def brow_line(head, roots):
+    """The line one brow's dashes draw, from its head to its tail: points on the skin, evenly along it, with how far
+    along each is (m), and how full the model has it there over its mean."""
+    ax = np.abs(roots[:, 0])
+    side = np.sign(np.median(roots[:, 0]))
+    lo, hi = np.percentile(ax, [1, 99])
+    at = np.linspace(lo, hi, 41)
+    # The middle height of the dashes near each point: a curve fitted through them, the nearest counting most (a mean
+    # alone flattens the ends, where a brow's tail goes down).
+    line = np.zeros((len(at), 3))
+    for k, x in enumerate(at):
+        w = np.exp(-0.5 * ((ax - x) / (0.14 * (hi - lo))) ** 2)
+        for axis in (1, 2):
+            line[k, axis] = np.polyval(np.polyfit(ax - x, roots[:, axis], 2, w=np.sqrt(w)), 0.0)
+    line[:, 0] = side * at
+    # ... and on past its ends, the way it goes there.
+    before = line[0] - (line[4] - line[0]) / 4.0 * np.linspace(40.0 * BROW_PAST[0], 0.0, 4)[:-1, None]
+    after = line[-1] + (line[-1] - line[-5]) / 4.0 * np.linspace(0.0, 40.0 * BROW_PAST[1], 6)[1:, None]
+    line = np.concatenate([before, line, after])
+    for _pass in range(3):
+        distance, normal, _q = head.surface(line)
+        line -= normal * distance[:, None]
+    line = resample(line, len(at))
+    arc = np.linspace(0.0, np.linalg.norm(np.diff(line, axis=0), axis=1).sum(), len(at))
+    nearest = arc[np.argmin(np.linalg.norm(roots[:, None] - line[None], axis=2), axis=1)] / arc[-1]
+    full = np.exp(-0.5 * ((np.linspace(0.0, 1.0, len(at))[:, None] - nearest[None]) / 0.08) ** 2)
+    # (A dash near an end has half its share past it.)
+    full = full.sum(1) / np.exp(-0.5 * ((np.linspace(0.0, 1.0, 41)[:, None] - np.linspace(0.0, 1.0, 201)[None]) / 0.08) ** 2).sum(1)
+    return line, arc, full / full.mean()
+
+
+def brow_hairs(head, roots, count, down, rng):
+    """count hairs of the brow whose dashes start at `roots`, or of the down about it: (hairs, points, 3), the skin's
+    normals under them, and how near the brow's edge each is, 0..1."""
+    line, arc, uneven = brow_line(head, roots)
+    share = arc / arc[-1]
+    full = np.interp(share, BROW_AT, BROW_FULL) * uneven ** BROW_UNEVEN
+    upto = np.concatenate([[0.0], np.cumsum(0.5 * (full[1:] + full[:-1]))])
+    s = np.interp(rng.random(count) * upto[-1], upto, share)
+    if down:  # past both ends too
+        s = s + rng.normal(0.0, 0.04, count)
+    u = rng.beta(2.0, 2.0, count) * 2.0 - 1.0  # -1 the lower edge .. 1 the upper: a dome
+    at = np.clip(s, 0.0, 1.0)
+    half = np.interp(at, BROW_AT, BROW_HALF) * 0.001 * (BROW_DOWN_REACH if down else 1.0)
+    length = np.interp(at, BROW_AT, BROW_LENGTH) * 0.001 * rng.uniform(*BROW_LENGTH_SPREAD, count) * (BROW_DOWN_LENGTH if down else 1.0)
+    way = np.interp(at, BROW_AT, BROW_WAY_LOW) * (0.5 - 0.5 * u) + np.interp(at, BROW_AT, BROW_WAY_HIGH) * (0.5 + 0.5 * u)
+    way = np.radians(way + rng.normal(0.0, BROW_WAY_SPREAD * (1.6 if down else 1.0), count))
+    middle = np.stack([np.interp(at, share, line[:, axis]) for axis in range(3)], 1)
+    # (At its head a line may climb: the hairs there stand up from the way the brow goes on.)
+    tangent = np.gradient(line, axis=0)
+    tangent = unit(np.stack([np.interp(np.maximum(at, BROW_HEAD), share, tangent[:, axis]) for axis in range(3)], 1))
+    _d, normal, _q = head.surface(middle)
+    up = unit(np.cross(normal, tangent))
+    up *= np.sign(up[:, 1:2] + 1e-9)
+    along = unit(tangent - normal * (tangent * normal).sum(1, keepdims=True))
+    middle = middle + up * (u * half)[:, None] + along * ((s - at) * arc[-1])[:, None]
+    # From the hair's middle back to its root, then on to its tip, turning down as it goes.
+    bend = np.radians(BROW_BEND) * rng.uniform(0.5, 1.5, count)
+    steps = np.stack([np.cos(way[:, None] + bend[:, None] * (0.5 - (np.arange(BROW_SEGMENTS) + 0.5) / BROW_SEGMENTS)),
+                      np.sin(way[:, None] + bend[:, None] * (0.5 - (np.arange(BROW_SEGMENTS) + 0.5) / BROW_SEGMENTS))], 2)
+    plane = np.concatenate([np.zeros((count, 1, 2)), np.cumsum(steps, axis=1)], 1) * (length / BROW_SEGMENTS)[:, None, None]
+    plane -= plane.mean(1, keepdims=True)
+    strands = middle[:, None] + along[:, None] * plane[..., :1] + up[:, None] * plane[..., 1:]
+    leaders = rng.permutation(count)[:max(count // BROW_TUFT, 1)]
+    leader = leaders[np.argmin(np.linalg.norm(middle[:, None] - middle[leaders][None], axis=2), axis=1)]
+    pull = BROW_TUFT_PULL * rng.random((count, 1)) * np.linspace(0.0, 1.0, BROW_SEGMENTS + 1)[None, :]
+    strands += (strands[leader] - strands) * pull[..., None]
+    flat = strands.reshape(-1, 3)
+    lift = np.tile(BROW_LIFT[0] + (BROW_LIFT[1] - BROW_LIFT[0]) * np.linspace(0.0, 1.0, BROW_SEGMENTS + 1), count)
+    for _pass in range(2):
+        distance, normal, _q = head.surface(flat)
+        flat = flat + normal * (lift - distance)[:, None]  # lying on the skin, never under it
+    edge = np.abs(u) * np.interp(at, (0.0, 1.0), BROW_EDGE) * (BROW_DOWN_REACH if down else 1.0)
+    edge[s < BROW_MANS_HEAD] = 1.0
+    return flat.reshape(strands.shape), normal.reshape(strands.shape), np.clip(edge, 0.0, 1.0)
+
+
+def shade_strips(head, line, half, dark, count, length, points, on_skin=True):
+    """`count` strips of shade along a line on the skin (human_hair_strands.gdshader shade_strips): (count, points, 3), the
+    skin's normals there, and their vertex colours (B = the root of how opaque, A = the half height over SHADE_WIDEST). half (m) and
+    dark (0..1, all the strips together) at a share of the line; length: a strip's, over the line's. on_skin: laid down
+    on the skin, else left where the line is (a lid's edge: the skin nearest to it may be the lid's inside)."""
+    arc = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+    middle = (np.arange(count) + 0.5) / count
+    at = np.clip(middle[:, None] + np.linspace(-0.5, 0.5, points)[None] * length, 0.0, 1.0)
+    strips = np.stack([np.interp(at, arc / arc[-1], line[:, axis]) for axis in range(3)], 2)
+    flat = strips.reshape(-1, 3)
+    distance, normal, _q = head.surface(flat)
+    if on_skin:
+        flat = flat + normal * (0.5 * BROW_LIFT[0] - distance)[:, None]
+    # (Each point of the line lies under count * length strips, at half their strength on the average.)
+    opaque = 1.0 - (1.0 - np.clip(dark(middle), 0.0, 0.95)) ** (1.0 / max(0.5 * count * length, 1.0))
+    colour = np.zeros((count, points, 4))
+    colour[..., 1] = 0.3
+    colour[..., 2] = np.sqrt(opaque)[:, None]
+    colour[..., 3] = np.clip(half(at) / SHADE_WIDEST, 0.0, 1.0)
+    return flat.reshape(strips.shape), normal.reshape(strips.shape), colour
+
+
+def brow_shade(head, roots):
+    """The strips of shade under the brow whose dashes start at `roots`."""
+    line, _arc, _uneven = brow_line(head, roots)
+    fullest = BROW_SHADE_DARK * (len(roots) / 100.0) ** (0.5 * BROW_HAIRS_POWER)
+    return shade_strips(head, line, lambda t: np.interp(t, BROW_AT, BROW_HALF) * 0.001 * BROW_SHADE_HALF,
+                        lambda t: fullest * np.interp(t, BROW_AT, BROW_FULL), BROW_SHADES, BROW_SHADE_LENGTH, BROW_SEGMENTS + 1)
+
+
 def eyebrows(head, raw, style, rng):
     a, b = raw["brow_style_ptr"][style], raw["brow_style_ptr"][style + 1]
     model = stretched_brow(head, strand_set(raw["brow_points"], raw["brow_strand_ptr"], a, b))
-    count = len(model) * BROW_CHILDREN
-    roots = np.repeat(model[:, 0], BROW_CHILDREN, 0) + rng.normal(0.0, BROW_ROOT_JITTER, (count, 3))
-    # Where along its brow each root is: 0 at the head (nearest the nose), 1 at the tail.
-    ax = np.abs(roots[:, 0])
-    pos = np.zeros(count)
+    parts, normals, colours, shades = [], [], [], []
     for side in (-1.0, 1.0):
-        on = np.sign(roots[:, 0]) == side
-        if on.any():
-            lo, hi = np.percentile(ax[on], [2, 98])
-            pos[on] = np.clip((ax[on] - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
-    # Across the brow: up on the skin, and out (towards the tail).
-    _d, skin_normal, _q = head.surface(roots)
-    out = np.stack([np.sign(roots[:, 0]), np.zeros(count), np.zeros(count)], 1)
-    up = unit(np.cross(skin_normal, out) * np.sign(roots[:, 0])[:, None])
-    up *= np.sign(up[:, 1:2] + 1e-9)  # pointing up the face
-    out = unit(np.cross(up, skin_normal) * np.sign(roots[:, 0])[:, None])
-    out *= np.sign((out[:, 0] * np.sign(roots[:, 0]))[:, None] + 1e-9)
-    across = rng.uniform(-1.0, 1.0, count)  # -1 the brow's lower edge .. 1 its upper
-    taper = BROW_HALF_HEIGHT[0] + (BROW_HALF_HEIGHT[1] - BROW_HALF_HEIGHT[0]) * pos
-    roots = roots + up * (across * taper)[:, None]
-    head_part = 1.0 - np.clip(pos / 0.2, 0.0, 1.0)
-    tail_part = np.clip((pos - 0.7) / 0.3, 0.0, 1.0)
-    tilt = (-across * BROW_HERRINGBONE) * (1.0 - head_part) * (1.0 - tail_part) - 0.3 * tail_part
-    grown = unit(out * (1.0 - 0.6 * head_part)[:, None] + up * (tilt + 0.9 * head_part)[:, None])
-    model_dir = np.repeat(unit(model[:, -1] - model[:, 0]), BROW_CHILDREN, 0)
-    along = unit(grown + BROW_MODEL_DIRECTION * model_dir + rng.normal(0.0, BROW_TURN, (count, 3)))
-    t = np.linspace(0.0, 1.0, RIBBON_SEGMENTS + 1)
-    strands = roots[:, None] + along[:, None] * (rng.uniform(*BROW_LENGTH, (count, 1)) * t)[:, :, None]
-    n = len(t)
-    flat = strands.reshape(-1, 3)
-    distance, normal, _q = head.surface(flat)
-    lift = np.tile(BROW_LIFT[0] + (BROW_LIFT[1] - BROW_LIFT[0]) * t, count)
-    flat = flat + normal * (lift - distance)[:, None]  # lying on the skin, never under it
-    strands = flat.reshape(count, n, 3)
-    normal = normal.reshape(count, n, 3)
-    kept = rng.random(count) >= BROW_TAIL_THIN * np.clip((pos - 0.5) / 0.5, 0.0, 1.0)
-    strands, normal, count = strands[kept], normal[kept], int(kept.sum())
-    colour = np.broadcast_to(np.array([0.0, 0.5, 1.0, 1.0]), (count, n, 4)).copy()
-    colour[:, :, 1] = rng.random((count, 1))
-    return [(skinned_strands(head, strands, colour, normal, FINE_LODS, rng), "hairs", None)]
+        roots = model[np.sign(model[:, 0, 0]) == side, 0]
+        shades.append(brow_shade(head, roots))
+        for down in (False, True):
+            count = int(round(BROW_HAIRS * (len(roots) / 100.0) ** BROW_HAIRS_POWER * (BROW_DOWN if down else 1.0)))
+            strands, normal, edge = brow_hairs(head, roots, count, down, rng)
+            fine = np.full(count, BROW_DOWN_FINE) if down else rng.uniform(*BROW_FINE, count)
+            # (A finer hair is kept by the shader where its random value is under 1.4 times that density, and 0.1.)
+            ident = rng.random(count) * np.minimum(fine * 1.4 + 0.1, 1.0)
+            colour = np.stack([edge, ident, np.ones(count), fine], 1)[:, None].repeat(BROW_SEGMENTS + 1, 1)
+            parts.append(strands)
+            normals.append(normal)
+            colours.append(colour)
+    strands, normal, colour = np.concatenate(parts), np.concatenate(normals), np.concatenate(colours)
+    order = rng.permutation(len(strands))  # any first share of the hairs is a fair sample (BROW_LODS, the shader's lod_share)
+    strands, normal, colour = (np.concatenate([part[k] for part in shades] + [own[order]])
+                               for k, own in enumerate((strands, normal, colour)))
+    return [(skinned_strands(head, strands, colour, normal, BROW_LODS), "hairs", None)]
 
 
 def eyelashes(head, raw, rng):
     ptr, points = raw["lash_ptr"], raw["lash_points"]
     lashes = [points[ptr[i]:ptr[i + 1]].astype(np.float64) for i in range(len(ptr) - 1)]
     # The two lids' roots lie at two heights: split at the widest gap between them.
-    roots = np.sort([lash[0, 1] for lash in lashes])
-    gap = int(np.argmax(np.diff(roots)))
-    split = 0.5 * (roots[gap] + roots[gap + 1])
-    strands = []
-    for lash in lashes:
-        lower = lash[0, 1] < split
-        if lower and rng.random() > LOWER_LASH_KEEP:
-            continue
-        strands.append(resample(lash, RIBBON_SEGMENTS + 1, LOWER_LASH_LENGTH if lower else 1.0))
-        if not lower:
-            for _copy in range(UPPER_LASH_COPIES):
-                copy = resample(lash, RIBBON_SEGMENTS + 1, rng.uniform(UPPER_LASH_SHORTEST, 1.0))
-                strands.append(copy + rng.normal(0.0, UPPER_LASH_JITTER, (1, 3)))
-    strands = np.stack(strands)
-    print(f"eyelashes: {len(strands)} from {len(lashes)}, lids split {(roots[gap + 1] - roots[gap]) * 1000:.1f} mm apart")
+    heights = np.sort([lash[0, 1] for lash in lashes])
+    gap = int(np.argmax(np.diff(heights)))
+    split = 0.5 * (heights[gap] + heights[gap + 1])
+    shades, strands, fine = [], [], []
+    t = np.linspace(0.0, 1.0, RIBBON_SEGMENTS + 1)[:, None]
+    for side in (-1.0, 1.0):
+        for lid, half, dark in zip((1.0, -1.0), LID_SHADE_HALF, LID_SHADE_DARK):
+            own = [lash for lash in lashes if np.sign(lash[0, 0]) == side and np.sign(lash[0, 1] - split) == lid]
+            roots = np.array(sorted((lash[0] for lash in own), key=lambda root: abs(root[0])))
+            smooth = np.stack([np.convolve(np.pad(roots[:, axis], 4, mode="edge"), np.ones(9) / 9.0, mode="valid") for axis in range(3)], 1)
+            shades.append(shade_strips(head, smooth + np.array(LID_SHADE_AT), lambda at, h=half: h * smoothstep(-0.05, 0.12, at) * smoothstep(1.08, 0.75, at),
+                                       lambda at, d=dark: np.full(len(at), d), LID_SHADES, LID_SHADE_LENGTH, RIBBON_SEGMENTS + 1, on_skin=False))
+            for lash in own:
+                strands.append(resample(lash, RIBBON_SEGMENTS + 1, 1.0 if lid > 0.0 else LOWER_LASH_LENGTH))
+                for _copy in range(UPPER_LASH_COPIES if lid > 0.0 else 0):
+                    copy = resample(lash, RIBBON_SEGMENTS + 1, rng.uniform(UPPER_LASH_SHORTEST, 1.0))
+                    length = np.linalg.norm(np.diff(copy, axis=0), axis=1).sum()
+                    strands.append(copy + rng.normal(0.0, UPPER_LASH_JITTER, (1, 3)) + t * rng.normal(0.0, UPPER_LASH_LEAN * length, (1, 3)))
+            fine += [1.0 if lid > 0.0 else LOWER_LASH_FINE] * (len(strands) - len(fine))
+    order = rng.permutation(len(strands))  # any first share of them is a fair sample
+    strands, fine = np.stack(strands)[order], np.array(fine)[order]
+    print(f"eyelashes: {len(strands)} from {len(lashes)}, lids split {(heights[gap + 1] - heights[gap]) * 1000:.1f} mm apart")
     count, n, _ = strands.shape
     _d, normal, _q = head.surface(strands[:, 0])
-    colour = np.broadcast_to(np.array([0.0, 0.5, 1.0, 1.0]), (count, n, 4)).copy()
-    colour[:, :, 1] = rng.random((count, 1))
-    return [(skinned_strands(head, strands, colour, np.repeat(normal[:, None], n, 1), FINE_LODS, rng), "hairs", None)]
+    # (A finer hair is kept by the shader where its random value is under 1.4 times that density, and 0.1.)
+    colour = np.stack([np.zeros(count), rng.random(count) * np.minimum(fine * 1.4 + 0.1, 1.0), np.ones(count), fine], 1)[:, None].repeat(n, 1)
+    normal = np.repeat(normal[:, None], n, 1)
+    strands, normal, colour = (np.concatenate([part[k] for part in shades] + [own]) for k, own in enumerate((strands, normal, colour)))
+    return [(skinned_strands(head, strands, colour, normal, LASH_LODS), "hairs", None)]
+
+
+def brow_style(head, raw, slot):
+    if raw["brow_style_ptr"][slot + 1] == raw["brow_style_ptr"][slot]:
+        sys.exit(f"eyebrow style {raw['brow_styles'][slot]} has no strand: run export_vitruvian.py again")
+    parts = eyebrows(head, raw, slot, np.random.default_rng(SEED + 100 + slot))
+    print(f"eyebrows {slot:2d}: {len(parts[0][0]['uv']) // (2 * (BROW_SEGMENTS + 1)) - 2 * BROW_SHADES} hairs, {len(parts[0][0]['uv'])} vertices")
+    return parts
+
+
+def lashes(head, raw):
+    return eyelashes(head, raw, np.random.default_rng(SEED + 200))
+
+
+def again(kinds, bank, raw, head):
+    """The bank's eyebrows or eyelashes (`kinds`) made again where they are, its other assets untouched."""
+    make = {"eyebrows": lambda slot: brow_style(head, raw, slot), "eyelashes": lambda _slot: lashes(head, raw)}
+    if not set(kinds) <= set(make):
+        sys.exit(f"--only={','.join(kinds)}: only {' and '.join(make)} can be made again by themselves")
+    for i, m in enumerate(json.loads(str(bank["asset_meta_json"]))):
+        if m["kind"] not in kinds:
+            continue
+        for key in [k for k in bank if k.startswith(f"asset{i}_")]:
+            del bank[key]
+        for k, v in make[m["kind"]](m["slot"])[0][0].items():
+            bank[f"asset{i}_{k}"] = v
 
 
 def main():
@@ -738,6 +911,11 @@ def main():
     bank = dict(np.load(bank_path, allow_pickle=True))
     raw = np.load(raw_path, allow_pickle=True)
     head = Head(bank)
+    only = [a.split("=", 1)[1] for a in sys.argv[4:] if a.startswith("--only=")]
+    if only:
+        again(only[0].split(","), bank, raw, head)
+        np.savez_compressed(bank_path, **bank)
+        return
     textures_path = os.path.join(os.path.dirname(os.path.abspath(bank_path)), "textures.json")
     old_textures = json.load(open(textures_path)) if os.path.exists(textures_path) else {}
     old_meta = json.loads(str(bank["asset_meta_json"])) if "asset_meta_json" in bank else []
@@ -769,12 +947,7 @@ def main():
             f"{name} {len(a['strand_points'])} guide points" if name == "strands" else f"{name} {len(a['index']) // 3} triangles"
             for a, name, _t in parts))
     for slot in range(len(raw["brow_styles"])):
-        rng = np.random.default_rng(SEED + 100 + slot)
-        if raw["brow_style_ptr"][slot + 1] == raw["brow_style_ptr"][slot]:
-            sys.exit(f"eyebrow style {raw['brow_styles'][slot]} has no strand: run export_vitruvian.py again")
-        parts = eyebrows(head, raw, slot, rng)
-        add("eyebrows", slot, {"id": str(raw["brow_styles"][slot]).lower(), "gender": "any"}, parts)
-        print(f"eyebrows {slot:2d}: {len(parts[0][0]['index']) // 3} triangles")
+        add("eyebrows", slot, {"id": str(raw["brow_styles"][slot]).lower(), "gender": "any"}, brow_style(head, raw, slot))
     catalogue["beard"] = [{"id": "none", "gender": "any"}]
     zones = beard_zones(head)
     for slot, beard in enumerate(BEARDS, start=1):
@@ -785,7 +958,7 @@ def main():
             parts.append((beard_hairs(head, zones, beard, beard_rng), "hairs", None))
         add("beard", slot, {"id": beard["id"], "gender": "male"}, parts)
         print(f"beard {beard['id']:10s}: " + ", ".join(f"{len(a['index']) // 3}" for a, _n, _t in parts) + " triangles")
-    add("eyelashes", 0, {"id": "eyelashes", "gender": "any"}, eyelashes(head, raw, np.random.default_rng(SEED + 200)))
+    add("eyelashes", 0, {"id": "eyelashes", "gender": "any"}, lashes(head, raw))
 
     guard(os.path.join(root, CATALOGUE_REL), {"assets": catalogue}, ["assets/" + kind for kind in catalogue])
     textures_map, meta = {}, []

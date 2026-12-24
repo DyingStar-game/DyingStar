@@ -42,19 +42,19 @@ const ROLE_BY_NAME: Array = [
 
 const SKIN_DIR := "res://assets/_universe/characters/human/skin/"
 ## How much darker than the hair the strands of each kind are (human_hair.gdshader darken).
-const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.8}
+const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.65}
 ## Width (m) of a hair of each kind drawn as hairs (human_hair_strands.gdshader); a head of hair's is
 ## HairStrands.HAIR_WIDTH.
-## An eyebrow hair is ~0.1 mm thick at its root (a hair under a pixel covers its share of it:
-## human_hair_strands.gdshader), and a brow has more of them than the bank's styles carry: drawn at 0.17 mm, a
-## man's brow has the height and the darkness of the band a photo shows (tools/character/face_survey/
-## brow_measure.py: FFHQ men 0.11 of the distance between the pupils high at mid-brow, ours 0.09 against 0.076
-## at 0.12 mm; a woman's is FEMALE_WIDTH_BY_KIND). An eyelash ~0.15 mm at its root, tapering: drawn thinner, the
-## lashes made no dark line along the lid where a photo has one. A beard's hair is the thickest of the body, ~0.15
+## An eyebrow hair is ~0.1 mm thick at its root; drawn at 0.125 mm, 500 to 1 300 of them make a brow as full as those of
+## FFHQ's faces (tools/character/hair_groom; a woman's: FEMALE_WIDTH_BY_KIND, FEMALE_PLUCKED). Under a pixel a hair
+## covers its share of it, at any distance (human_hair_strands.gdshader lod_by_point): with a least opacity, a brow
+## was a stamp from a metre on. An eyelash is ~0.1 mm thick at its root too: at 0.18 mm and three times over, everyone wore
+## false lashes, and from 3 m on the eye was a black hole (the dark line along the lid is a shade, groom.py's LID_*).
+## A beard's hair is the thickest of the body, ~0.15
 ## mm, and a beard has far more of them than BeardGroom grows: at 0.4 mm they still fill it (the skin's shade under
 ## them carries its darkness: PhotoBeard's measures do not move from 0.6 mm), where at 0.6 mm they read as the
 ## bristles of a brush up close.
-const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0004, "eyebrows": 0.00017, "eyelashes": 0.00018}
+const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0004, "eyebrows": 0.000125, "eyelashes": 0.00011}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
 const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}
@@ -71,13 +71,20 @@ const GREY_SHARE_BY_KIND: Dictionary = {"eyebrows": 0.55, "eyelashes": 0.15}
 const HAIRS_PER_STRAND_BY_KIND: Dictionary = {"beard": 1.0, "eyebrows": 1.0, "eyelashes": 1.0}
 ## Share of its length each kind keeps on a man (human_hair_strands.gdshader male_kept), when not all of it: the
 ## model's lashes are a made-up woman's.
-const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.55}
-## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same:
-## FFHQ women's brows are three quarters as high as men's at mid-brow and two thirds at the tail (brow_measure.py).
-const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.7}
-## Least opacity of a hair's strip of each kind (human_hair_strands.gdshader min_coverage), when not the
-## shader's: eyebrows and lashes keep all their hairs at any distance, so a thin one may stay faint.
-const MIN_COVERAGE_BY_KIND: Dictionary = {"eyebrows": 0.16, "eyelashes": 0.18}
+const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.75}
+## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same.
+const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.88, "eyelashes": 1.35}
+## How far out from the brow's middle a woman's hairs go (human_hair_strands.gdshader female_plucked): FFHQ women's
+## brows are as dark as men's, but 0.88 as high at the head, 0.77 at the body and 0.64 at the tail (1 614 brows).
+const FEMALE_PLUCKED: float = 0.68
+## How many strips of shade begin the mesh of each kind (human_hair_strands.gdshader shade_strips): both brows' of
+## tools/character/hair_groom/groom.py's BROW_SHADES, the four lids' LID_SHADES.
+const SHADE_STRIPS_BY_KIND: Dictionary = {"eyebrows": 48, "eyelashes": 48}
+## How much darker than the hair that shade is (human_hair_strands.gdshader shade_darken), when not the shader's.
+const SHADE_DARKEN_BY_KIND: Dictionary = {"eyelashes": 0.9}
+## Share of its root's width each kind keeps at its tip (human_hair_strands.gdshader tip_width), when not the shader's:
+## the hairs of a face end in a point.
+const TIP_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.2}
 ## Tiles of the shell's dot texture across the skin's UV for each kind (human_hair_shell.gdshader tiling, default
 ## 4): a beard's stubble and a scalp's are finer than 1.5 mm dots, read as a shadow, not as spots (at a hairline, a
 ## dark ragged rim).
@@ -98,6 +105,9 @@ const SHELL_COVER_STEP: float = 0.05
 ## The lips' box in the face's UV square (u0, v0, u1, v1; human_skin_detail.gdshaderinc lip_box): measured on the
 ## bank's face, the nostrils just above it, the eyes far off.
 const LIP_BOX := Vector4(0.36, 0.6, 0.64, 0.71)
+
+## An error (m) no level of detail is drawn for: the levels a mesh does not have (_set_face_lod).
+const LOD_NEVER: float = 1000.0
 
 static var _cache: Dictionary = {}  # [role, texture id] -> Material
 static var _styles: Dictionary = {}  # a head of hair's asset instance id -> its style's strands Material
@@ -253,7 +263,8 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 			return made
 	var shader: Shader = _hair_shader(asset)
 	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
-			snappedf(asset.shell_cover, SHELL_COVER_STEP) if shell else 0.0]
+			snappedf(asset.shell_cover, SHELL_COVER_STEP) if shell else 0.0,
+			asset.vertex.size() if SHADE_STRIPS_BY_KIND.has(String(asset.kind)) else 0]
 	if volume != null:
 		var shared: Material = _hair_material_of(asset, key, shell)
 		var mat := shared.duplicate() as ShaderMaterial
@@ -290,6 +301,26 @@ static func _set_lod(mat: ShaderMaterial, lod: Dictionary) -> void:
 	mat.set_shader_parameter(&"lod_errors", errors)
 	mat.set_shader_parameter(&"lod_shares", shares)
 	mat.set_shader_parameter(&"style_length", float(lod.get("longest", 0.0)))
+
+
+## The same for the hairs of a face ([param asset]'s: eyebrows, eyelashes), a surface of the head's mesh drawn with the asset's own
+## levels of detail: its hairs are laid out one after the other, any first share of them a fair sample.
+static func _set_face_lod(mat: ShaderMaterial, asset: HumanAssetData) -> void:
+	var errors := Vector4.ONE * LOD_NEVER
+	var shares := Vector4.ONE
+	for i in 4:
+		var level: int = mini(i, asset.lods.size() / 2 - 1)
+		if level >= 0:
+			errors[i] = asset.lods[level * 2] if level == i else LOD_NEVER
+			shares[i] = asset.lods[level * 2 + 1]
+	var points: int = 1
+	while points * 2 < asset.uv.size() and asset.uv[points * 2 - 2].y < 0.999:
+		points += 1
+	mat.set_shader_parameter(&"lod_by_point", 1.0)
+	mat.set_shader_parameter(&"vertices_per_hair", points * 2)
+	mat.set_shader_parameter(&"hair_count", asset.uv.size() / (points * 2))
+	mat.set_shader_parameter(&"lod_errors", errors)
+	mat.set_shader_parameter(&"lod_shares", shares)
 
 
 ## What the strands shader needs to move a head of hair's hairs with the strands HairMotion simulates (its
@@ -343,13 +374,19 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 	else:
 		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH))
 	mat.set_shader_parameter(&"darken", DARKEN_BY_KIND.get(String(asset.kind), 0.0))
-	if not shell and MIN_COVERAGE_BY_KIND.has(String(asset.kind)):
-		mat.set_shader_parameter(&"min_coverage", MIN_COVERAGE_BY_KIND[String(asset.kind)])
+	if not shell and TIP_WIDTH_BY_KIND.has(String(asset.kind)):
+		mat.set_shader_parameter(&"tip_width", TIP_WIDTH_BY_KIND[String(asset.kind)])
 	if SPEC_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"spec_strength", SPEC_BY_KIND[String(asset.kind)])
 	mat.set_shader_parameter(&"is_beard", 1.0 if asset.kind == &"beard" else 0.0)
 	if not shell and asset.kind == &"eyebrows":
 		mat.set_shader_parameter(&"is_brow", 1.0)
+		mat.set_shader_parameter(&"female_plucked", FEMALE_PLUCKED)
+	if not shell and SHADE_STRIPS_BY_KIND.has(String(asset.kind)):
+		mat.set_shader_parameter(&"shade_strips", SHADE_STRIPS_BY_KIND[String(asset.kind)])
+		if SHADE_DARKEN_BY_KIND.has(String(asset.kind)):
+			mat.set_shader_parameter(&"shade_darken", SHADE_DARKEN_BY_KIND[String(asset.kind)])
+		_set_face_lod(mat, asset)
 	if not shell:
 		mat.set_shader_parameter(&"grey_share", GREY_SHARE_BY_KIND.get(String(asset.kind), 1.0))
 		mat.set_shader_parameter(&"male_kept", MALE_KEPT_BY_KIND.get(String(asset.kind), 1.0))

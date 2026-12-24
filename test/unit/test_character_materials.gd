@@ -68,3 +68,35 @@ func test_two_puppets_share_their_materials() -> void:
 	assert_eq(a.size(), b.size())
 	for k in a.size():
 		assert_same(a[k][2], b[k][2], "%s: one shared material, not one per avatar" % a[k][0].name)
+
+
+# The bank's eyebrows and eyelashes (tools/character/hair_groom/groom.py) and the shader have to agree on which strips
+# are the shade under the hairs: the first SHADE_STRIPS_BY_KIND ones of each, kept at every level of detail.
+func test_brows_and_lashes_begin_with_the_strips_of_their_shade() -> void:
+	var seen: Dictionary = {"eyebrows": 0, "eyelashes": 0}
+	for asset: HumanAssetData in HumanBuilder.prepare().bank.assets:
+		var kind: String = String(asset.kind)
+		if not seen.has(kind):
+			continue
+		var label: String = "%s %d" % [kind, asset.slot]
+		seen[kind] += 1
+		var mat := ShaderMaterial.new()
+		CharacterMaterials._set_face_lod(mat, asset)
+		var per_hair: int = mat.get_shader_parameter(&"vertices_per_hair")
+		var hairs: int = mat.get_shader_parameter(&"hair_count")
+		assert_eq(per_hair * hairs, asset.vertex.size(), "%s: whole hairs" % label)
+		var strips: int = CharacterMaterials.SHADE_STRIPS_BY_KIND[kind]
+		var alike := true
+		var others := 0
+		for hair in hairs:
+			var shade: bool = is_equal_approx(asset.color[hair * per_hair].g, asset.color[0].g)
+			if hair < strips:
+				alike = alike and shade
+			elif not shade:
+				others += 1
+		assert_true(alike, "%s: its first %d strips are the shade" % [label, strips])
+		assert_gt(others, int((hairs - strips) * 0.9), "%s: the rest are hairs" % label)
+		assert_lt(asset.vertex.size(), 26000, "%s: what a face carries in each of its 17 shapes" % label)
+		for i in range(1, asset.lods.size(), 2):
+			assert_gt(hairs * asset.lods[i], strips * 1.3, "%s: hairs left at every level" % label)
+	assert_eq(seen, {"eyebrows": 12, "eyelashes": 1})

@@ -35,37 +35,38 @@ const MIN_PUPILS_PX: float = 18.0
 ## The catalogue's eyebrow styles as this measure reads them on our own renders (x the head's mass, y the body's,
 ## z the tail's), on a woman's face and on a man's (a woman's brows are drawn thinner and her brow bone shades them
 ## less), and how deep each reads (STYLE_DEPTH: a sparse style shows the skin between its hairs): each style drawn on
-## plain faces of 25 and of 62 years, fair skin, dark hair (eumelanin 0.9), under the creator's light, measure()'s
-## means. To make them again after a change of the brows' assets or shading (2026-12-14: the skin's and the creator's
-## light had changed; a woman's first style read 0.109 at the head before, 0.090 now):
-##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- "--plain=f25:1:25:2;m25:0:25:2;f62:1:62:2;m62:0:62:2"
+## plain faces of 25 years, fair skin, dark hair (eumelanin 0.9), under the creator's light, measure()'s means. On our
+## faces of 62 the shade by the nose hides half of a brow's head, which it does on no photo, whatever the age (1 178
+## FFHQ photos: the head weighs the body's at 25 as past 60): they were in the means until 2026-12-24.
+## To make them again after a change of the brows' assets or shading (2026-12-24: the brows were grown anew):
+##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- "--plain=f25:1:25:2;m25:0:25:2"
 ##       --set=<dark hair per name> --sweep=eyebrows:0,1,...,11 --bare --size=1024 --view=0.40 --lift=-0.03 --out=<dir>
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.090, 0.075, 0.069), Vector3(0.053, 0.045, 0.050), Vector3(0.077, 0.073, 0.077),
-	Vector3(0.080, 0.093, 0.062), Vector3(0.050, 0.096, 0.063), Vector3(0.034, 0.046, 0.035),
-	Vector3(0.011, 0.020, 0.046), Vector3(0.065, 0.094, 0.063), Vector3(0.067, 0.019, 0.026),
-	Vector3(0.023, 0.050, 0.021), Vector3(0.033, 0.047, 0.036), Vector3(0.057, 0.077, 0.022),
+	Vector3(0.096, 0.091, 0.081), Vector3(0.061, 0.061, 0.049), Vector3(0.093, 0.082, 0.076),
+	Vector3(0.089, 0.088, 0.062), Vector3(0.075, 0.104, 0.076), Vector3(0.057, 0.060, 0.035),
+	Vector3(0.045, 0.050, 0.028), Vector3(0.095, 0.091, 0.032), Vector3(0.066, 0.055, 0.025),
+	Vector3(0.081, 0.061, 0.003), Vector3(0.052, 0.052, 0.043), Vector3(0.091, 0.074, 0.017),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.106, 0.085, 0.077), Vector3(0.069, 0.055, 0.063), Vector3(0.089, 0.084, 0.084),
-	Vector3(0.090, 0.102, 0.072), Vector3(0.066, 0.105, 0.076), Vector3(0.038, 0.058, 0.046),
-	Vector3(0.017, 0.027, 0.058), Vector3(0.090, 0.100, 0.072), Vector3(0.073, 0.030, 0.031),
-	Vector3(0.032, 0.059, 0.034), Vector3(0.041, 0.061, 0.045), Vector3(0.071, 0.092, 0.031),
+	Vector3(0.104, 0.110, 0.100), Vector3(0.071, 0.076, 0.065), Vector3(0.103, 0.100, 0.096),
+	Vector3(0.105, 0.107, 0.086), Vector3(0.087, 0.121, 0.102), Vector3(0.066, 0.074, 0.045),
+	Vector3(0.054, 0.061, 0.037), Vector3(0.108, 0.109, 0.038), Vector3(0.071, 0.068, 0.035),
+	Vector3(0.087, 0.072, 0.004), Vector3(0.057, 0.066, 0.056), Vector3(0.100, 0.090, 0.017),
 ]
-const STYLE_DEPTH_FEMALE: Array[float] = [0.84, 0.63, 0.80, 0.86, 0.77, 0.62, 0.29, 0.77, 0.52, 0.48, 0.56, 0.79]
-const STYLE_DEPTH_MALE: Array[float] = [0.89, 0.72, 0.85, 0.87, 0.82, 0.69, 0.37, 0.85, 0.62, 0.57, 0.65, 0.83]
+const STYLE_DEPTH_FEMALE: Array[float] = [0.80, 0.65, 0.75, 0.78, 0.78, 0.57, 0.53, 0.84, 0.60, 0.65, 0.52, 0.76]
+const STYLE_DEPTH_MALE: Array[float] = [0.82, 0.67, 0.78, 0.81, 0.80, 0.60, 0.54, 0.84, 0.63, 0.67, 0.56, 0.77]
 ## What a brow of each shade keeps of a dark one's depth and of its mass (CharacterAppearance.brow_shade 1 ..
 ## BROW_SHADES; 1 = the tables' dark hair): the styles 0 and 3 drawn in every shade on the faces of 25 years, over
 ## the same at the tables' hair (the same commands, --sweep=brow_shade:1,...,15). Under FIRST_SHADE a brow is as
 ## light as the skin and reads as nothing, or as its own shadow: those shades are not read.
-const SHADE_DEPTH: Array[float] = [0.33, 0.15, 0.14, 0.27, 0.42, 0.54, 0.65, 0.74, 0.82, 0.88, 0.93, 0.96, 0.99, 1.01, 1.01]
-const SHADE_MASS: Array[float] = [0.26, 0.06, 0.08, 0.21, 0.36, 0.49, 0.61, 0.72, 0.80, 0.88, 0.92, 0.96, 0.98, 1.01, 1.01]
+const SHADE_DEPTH: Array[float] = [0.44, 0.16, 0.15, 0.27, 0.41, 0.53, 0.64, 0.73, 0.81, 0.87, 0.92, 0.96, 0.99, 1.01, 1.01]
+const SHADE_MASS: Array[float] = [0.29, 0.05, 0.09, 0.21, 0.36, 0.49, 0.61, 0.71, 0.79, 0.86, 0.92, 0.96, 0.99, 1.00, 1.01]
 const FIRST_SHADE: int = 3
-## What a mass and a depth are read to (their weight in look_for(), one over each squared): the spread of the same
-## style from one face to the next.
-const MASS_SPREAD: float = 0.015
+## What a mass (the head's, the body's, the tail's) and a depth are read to (their weight, one over each squared): the
+## spread of the same style from one face to the next.
+const MASS_SPREAD := Vector3(0.015, 0.015, 0.02)
 const DEPTH_SPREAD: float = 0.08
 ## The brows keep the hair's colour unless a shade of their own reads this much nearer the photo (in those spreads,
 ## squared, a measure): of 166 FFHQ faces of light skin, 2 in 5 then take their own, nearly all darker than the hair,
@@ -113,26 +114,37 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	return out
 
 
-## The catalogue's eyebrow style nearest [param measures] (measure()'s) on a [param female] or male face, by its head
-## and its body, those that could be read; -1 when neither could: the brows are then left as they were. The tail is
-## left out: real brows thin out towards it (FFHQ: 0.03 to 0.04 at the median) where our tidy styles stay heavy (0.05
-## to 0.09), so that with it nearly half the faces took one of the four tufted styles, whose tail is short.
+## The catalogue's eyebrow style nearest [param measures] (measure()'s) on a [param female] or male face, by its head,
+## its body and its tail, those that could be read; -1 when neither of the first two could: the brows are then left as
+## they were. (The tail was left out until 2026-12-24: our styles stayed heavy there, where real brows thin out. Now
+## they do too, and without it one style of the twelve took a third of the men.)
 static func style_for(measures: Dictionary, female: bool) -> int:
-	var want := Vector2(float(measures.get("head", -1.0)), float(measures.get("body", -1.0)))
+	var want: Vector3 = _wanted(measures)
+	if want.x < 0.0 and want.y < 0.0:
+		return -1
 	var styles: Array[Vector3] = STYLE_MASS_FEMALE if female else STYLE_MASS_MALE
 	var best := -1
 	var best_d: float = INF
 	for k in mini(styles.size(), CharacterAppearance.choice_count("eyebrows")):
-		var d := 0.0
-		var read := 0
-		for axis in 2:
-			if want[axis] >= 0.0:
-				d += pow(want[axis] - styles[k][axis], 2.0)
-				read += 1
-		if read > 0 and d / read < best_d:
-			best_d = d / read
+		var gap: Vector2 = _mass_gap(want, styles[k])
+		if gap.x / gap.y < best_d:
+			best_d = gap.x / gap.y
 			best = k
 	return best
+
+
+static func _wanted(measures: Dictionary) -> Vector3:
+	return Vector3(float(measures.get("head", -1.0)), float(measures.get("body", -1.0)), float(measures.get("tail", -1.0)))
+
+
+## How far [param masses] are from those of a photo ([param want], -1 where not read): x the squares' sum, in
+## MASS_SPREAD, y how many were read.
+static func _mass_gap(want: Vector3, masses: Vector3) -> Vector2:
+	var gap := Vector2.ZERO
+	for axis in 3:
+		if want[axis] >= 0.0:
+			gap += Vector2(pow((want[axis] - masses[axis]) / MASS_SPREAD[axis], 2.0), 1.0)
+	return gap
 
 
 ## The eyebrows nearest [param measures] (measure()'s) on a [param female] or male face whose hair is of
@@ -142,7 +154,7 @@ static func style_for(measures: Dictionary, female: bool) -> int:
 ## against the photo's. Without a depth, style_for()'s style and the hair's colour.
 static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float) -> Dictionary:
 	var depth: float = float(measures.get("depth", -1.0))
-	var want := Vector2(float(measures.get("head", -1.0)), float(measures.get("body", -1.0)))
+	var want: Vector3 = _wanted(measures)
 	if depth < 0.0 or (want.x < 0.0 and want.y < 0.0):
 		return {"style": style_for(measures, female), "shade": 0}
 	var masses: Array[Vector3] = STYLE_MASS_FEMALE if female else STYLE_MASS_MALE
@@ -152,13 +164,8 @@ static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float) 
 	for k in mini(masses.size(), CharacterAppearance.choice_count("eyebrows")):
 		for shade: int in [0] + range(FIRST_SHADE, CharacterAppearance.BROW_SHADES + 1):
 			var at: float = 1.0 + (CharacterAppearance.BROW_SHADES - 1) * hair_eumelanin if shade == 0 else float(shade)
-			var d: float = pow((depth - depths[k] * _share(SHADE_DEPTH, at)) / DEPTH_SPREAD, 2.0)
-			var read := 1
-			for axis in 2:
-				if want[axis] >= 0.0:
-					d += pow((want[axis] - masses[k][axis] * _share(SHADE_MASS, at)) / MASS_SPREAD, 2.0)
-					read += 1
-			d /= read
+			var gap: Vector2 = _mass_gap(want, masses[k] * _share(SHADE_MASS, at))
+			var d: float = (gap.x + pow((depth - depths[k] * _share(SHADE_DEPTH, at)) / DEPTH_SPREAD, 2.0)) / (gap.y + 1.0)
 			if d < best.x:
 				best = Vector3(d, k, shade)
 			if shade == 0 and d < own.x:

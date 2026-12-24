@@ -68,8 +68,11 @@ is appended to the catalogue is appended too.
   the game makes the hairs around the guides once per style (`HairStrands`: thousands of strips a fraction
   of a millimetre wide, turned to the camera by `human_hair_strands.gdshader`), as one unskinned mesh on
   the Head bone shared by everyone who wears the style, fitted to each head by a transform. Beards,
-  eyebrows (the model's 12 strand sets) and eyelashes are hairs too, bound to the skin so they move with
-  the face.
+  eyebrows and eyelashes are hairs too, bound to the skin so they move with the face. The eyebrows' 12 styles
+  follow the lines of the model's strand sets; how full they are along the brow, how high and which way their
+  hairs lie are FFHQ's (the `BROW_*` tables). `groom.py ... --only=eyebrows,eyelashes` remakes those alone in a
+  finished bank (then `pack_human_bank.tscn`); the photo reader's tables follow
+  (`tools/character/face_survey/README.md`, point 5).
 - **Origins.** The model's own origin keys barely move a face: `HumanMacros.ORIGIN_FEATURES` adds, per
   origin, the feature sliders that make its faces.
 

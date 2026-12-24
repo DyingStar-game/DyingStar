@@ -43,9 +43,12 @@ uniform float hairs_per_strand : hint_range(1.0, 30.0) = 10.0;
 // Share of their length these hairs keep on a man (hair_look.w), 0..1: a man's lashes are shorter and less curled
 // than the model's, a woman's made-up ones; all of it everywhere at 1.
 uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
-// These hairs' width on a woman over a man's (hair_look.w), and their least opacity's, 0..1: a woman's brows are
-// finer, more often shaped.
-uniform float female_width : hint_range(0.0, 1.0) = 1.0;
+// These hairs' width on a woman over a man's (hair_look.w), and their least opacity's: a woman's brows are finer, more
+// often shaped, her lashes thicker, more often made up.
+uniform float female_width : hint_range(0.0, 2.0) = 1.0;
+// How far out from the middle of the brow a woman's hairs go (eyebrows' COLOR.r: how near its edge a hair is), 0..1:
+// lower = a narrower, tidier brow, plucked round its edge; 1.2 = a man's.
+uniform float female_plucked : hint_range(0.0, 1.2) = 1.2;
 // Strength of the highlights (R, TT and TRT together), 0..2: 1 = Karis' hair, 0 = matt (eyelashes). 0.7 with
 // the hairs' shade on each other (extinction_scale 0.06) keeps the hair's median brightness of the former
 // lighting, on which hair_colour() and the photo reader were set (FFHQ): higher = glossier, brighter hair.
@@ -114,6 +117,17 @@ uniform vec4 lod_errors = vec4(1.0);
 uniform vec4 lod_shares = vec4(1.0);
 // The share of the hairs the mesh has at its finest (a HairPortrait's in the world: half).
 uniform float lod_most : hint_range(0.0, 1.0) = 1.0;
+// 1 = the same for hairs of a face (eyebrows, eyelashes), one point at a time by its own distance: they are a surface of the
+// head's mesh, whose box is where the body rests, and have none of their own.
+uniform float lod_by_point = 0.0;
+// The first strips of the mesh are not hairs but the shade a brow or the lashes lay on the skin (groom.py's
+// shade_strips): wide and see-through, COLOR.a = their half height (of SHADE_WIDEST, m), COLOR.b = the root of how opaque.
+uniform int shade_strips = 0;
+// How much darker than the hair colour that shade is, 0..1: a brow's is its hairs', the lashes' line is dark on anyone.
+uniform float shade_darken : hint_range(0.0, 1.0) = 0.25;
+const float SHADE_WIDEST = 0.01;
+// The last of the hairs drawn (this share of them) get finer and finer instead of going at once.
+const float LOD_FADE = 0.2;
 // The game view's mesh_lod_threshold (pixels), set by RenderApplier.
 global uniform float mesh_lod_threshold;
 
@@ -174,6 +188,8 @@ varying vec2 strip_uv;
 // The hair's true half width and its drawn half width (true + soft edge), in pixels.
 varying float true_half;
 varying float drawn_half;
+// How opaque a strip of shade is (shade_strips); 0 = a hair.
+varying float skin_shade;
 
 #ifdef HAIR_PORTRAIT
 // ── A head of hair seen close (HairPortrait; HairPortraitNative.Build makes the tables) ─────────────────
@@ -412,6 +428,18 @@ void vertex() {
 		dropped = rank > share;
 		widen = 1.0 / share;
 	}
+#ifndef HAIR_PORTRAIT
+	if (lod_by_point > 0.5 && !flat_view) {
+		float scale = max(length(MODEL_MATRIX[0].xyz), max(length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz)));
+		float allowed = mesh_lod_threshold * length(at) * 2.0 / abs(PROJECTION_MATRIX[0][0] * VIEWPORT_SIZE.x * scale);
+		// (The strips of shade come first and are never thinned.)
+		float hairs = float(hair_count - shade_strips);
+		float share = max(lod_share(allowed) * float(hair_count) - float(shade_strips), 1.0) / hairs;
+		float rank = (float(VERTEX_ID / vertices_per_hair - shade_strips) + 0.5) / hairs;
+		// (Two points of a hair may not agree: it thins between them, where a dropped one's points go elsewhere.)
+		widen = clamp((share - rank) / (LOD_FADE * share), 0.0, 1.0) / (share * (1.0 - 0.5 * LOD_FADE));
+	}
+#endif
 #ifdef HAIR_PORTRAIT
 	// (With COLOR.a how solid it is.) A hair comes out of the skin thin.
 	float fine = floor(look.z) * 0.01 * mix(0.6, 1.0, smoothstep(0.0, 0.003, lock_look.w));
@@ -420,6 +448,14 @@ void vertex() {
 	float fine = mix(hairline_width, 1.0, smoothstep(0.2, 0.9, COLOR.a));
 #endif
 	true_half = 0.5 * hair_width * mix(female_width, 1.0, hair_look.w) * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
+#ifndef HAIR_PORTRAIT
+	skin_shade = VERTEX_ID / vertices_per_hair < shade_strips ? COLOR.b * COLOR.b : 0.0;
+	if (skin_shade > 0.0) {
+		true_half = COLOR.a * SHADE_WIDEST * mix(min(female_plucked, 1.0), 1.0, hair_look.w) / pixel;
+	} else if (is_brow > 0.5) {
+		true_half *= mix(1.0 - smoothstep(female_plucked - 0.1, female_plucked + 0.1, COLOR.r), 1.0, hair_look.w);
+	}
+#endif
 #ifdef HAIR_PORTRAIT
 	// Never under a pixel but where hairs are seen one by one (COLOR.a: the hairline, the flyaways): seen through, a hair
 	// hides none of those behind it, and every one of the forty layers of a short cut was lit. Fewer of them instead, as
@@ -433,7 +469,7 @@ void vertex() {
 	lock_look.z = max(2.0 * true_half * pixel / 0.00003, 1.0);
 #endif
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
-	drawn_half = max(true_half, 0.5) + expand_pixels;
+	drawn_half = true_half > 0.0 ? max(true_half, 0.5) + expand_pixels : 0.0;
 	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
 	// A dropped hair: all its vertices on one point, nothing drawn.
 	POSITION = dropped ? vec4(0.0, 0.0, 2.0, 1.0) : PROJECTION_MATRIX * vec4(at, 1.0);
@@ -460,15 +496,15 @@ void fragment() {
 #else
 	float hairs_stood_for = hairs_per_strand;
 #endif
-	// A shorter cut: every hair ends near the kept length, none at quite the same place.
-	float length_kept = mix(hair_look.x, hair_look.y, is_beard);
+	// A shorter cut: every hair ends near the kept length, none at quite the same place (eyebrows are never cut).
+	float length_kept = is_brow > 0.5 ? 1.0 : mix(hair_look.x, hair_look.y, is_beard);
 	float kept = length_kept >= 0.999 ? 2.0 : length_kept * (0.88 + 0.24 * ident);
 	// The hairline thins out: fewer hairs where the hair is sparse.
 #ifdef HAIR_PORTRAIT
 	// (its table's hairs are as many as the hair is dense: none to leave out).
 	if (COLOR.r > kept) {
 #else
-	if (COLOR.r > kept || ident > COLOR.a * 1.4 + 0.1) {
+	if (COLOR.r > kept || (skin_shade <= 0.0 && ident > COLOR.a * 1.4 + 0.1)) {
 #endif
 		discard;
 	}
@@ -479,7 +515,7 @@ void fragment() {
 	float cover = clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
 	if (true_half < 0.5) {
 		// Where the hair thins out (the hairline) its hairs are finer, the floor lower: the skin shows through.
-		float floor_cover = lod_compensate > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)
+		float floor_cover = lod_compensate + lod_by_point > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)
 				* mix(0.35, 1.0, smoothstep(0.2, 0.9, COLOR.a));
 		cover *= max(2.0 * true_half / (1.0 + expand_pixels), floor_cover);
 	}
@@ -492,6 +528,13 @@ void fragment() {
 	float tip = tip_fade > 0.0 ? 1.0 - smoothstep(strip_end - max(tip_fade, 1.0 - strip_end), strip_end, strip_uv.y) : 1.0;
 	float cut = length_kept >= 0.999 ? 1.0 : 1.0 - smoothstep(kept - 0.03, kept, COLOR.r);
 	ALPHA = cover * tip * cut;
+#ifndef HAIR_PORTRAIT
+	if (skin_shade > 0.0) {
+		// A dome across and along: no edge anywhere.
+		vec2 dome = 1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0);
+		ALPHA = skin_shade * dome.x * dome.x * dome.y;
+	}
+#endif
 #ifdef HAIR_PORTRAIT
 	// No two come out of the skin in line: along a parting their ends made a comb.
 	ALPHA *= smoothstep(0.0, 0.0006, lock_look.w - ROOT_SPREAD * fract(ident * 41.3));
@@ -527,7 +570,7 @@ void fragment() {
 	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker
 	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
 	// faces remade, 2026-12-13); 0.07 with this.
-	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
+	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), skin_shade > 0.0 ? shade_darken : darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation;
 #ifdef HAIR_PORTRAIT
 	base *= lock_look.y * between_hairs;
