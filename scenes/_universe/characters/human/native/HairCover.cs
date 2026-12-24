@@ -108,7 +108,7 @@ internal static class HairCover
     }
 
     /// <summary>The points of each hair, from the skull's centre: where the shader places them, but for how each strays.</summary>
-    private static void Trace(float[] path, int points, int laid, float[] table, int row, float[] guides, int samples, double relief)
+    internal static void Trace(float[] path, int points, int laid, float[] table, int row, float[] guides, int samples, double relief)
     {
         var way = new double[3];
         for (int h = 0; h < laid; h++)

@@ -196,7 +196,10 @@ public partial class BeardPortraitNative : RefCounted
                 bytes[k + 3] = (float)length[g];
             }
         }
-        return new Godot.Collections.Array { bytes, samples, guides, table, hairs };
+        return new Godot.Collections.Array
+        {
+            bytes, samples, guides, HairPortraitNative.InLayers(table, HairTexels * 4, hairs, bytes, samples, 0.0), hairs,
+        };
     }
 
     /// <summary>The axes of a triangle of skin: along its first side, across it, off the skin (the shader's skin_axes).</summary>

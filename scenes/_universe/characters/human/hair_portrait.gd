@@ -33,13 +33,17 @@ const BEARD_KNOBS: Array[String] = ["lock_radius", "lock_pull", "lock_tight", "s
 const VERTICES: int = 1400000
 ## The most hairs of a head, and the width of all of them side by side (m), of hair of the fewest segments and of the
 ## most: fewer hairs are wider by as much, so that the hair covers as much; the longer it is the more it lies over itself.
-const HAIRS: int = 40000
+const HAIRS: int = 40960
+## Layers the hairs of a table come in, the deepest first (HairPortraitNative.InLayers, the shader's HAIR_LAYERS), and what
+## their number is rounded to: LODS' shares of every layer are whole hairs.
+const LAYERS: int = 32
+const HAIRS_STEP: int = 512
 const WIDTH_OF_ALL := Vector2(12.0, 6.5)
 ## Hairs of a beard that covers every zone, of the least density, of a middling one (0.5) and of the most: a man has 20 to 80
 ## of them a square centimetre. In steps of BEARD_HAIRS_STEP (their meshes are shared). And how wide one is (m). A stubble,
 ## whose hairs hide none of the others, has STUBBLE_HAIRS times as many.
 const BEARD_HAIRS := Vector3(8000, 16000, 22000)
-const BEARD_HAIRS_STEP: int = 1000
+const BEARD_HAIRS_STEP: int = 1024
 const BEARD_WIDTH: float = 0.00013
 const STUBBLE_HAIRS: float = 1.4
 ## Segments a beard's hair comes in, and how much of it one of them may be (m), straight and in the tightest curls.
@@ -51,6 +55,10 @@ const BEARD_SAMPLES: int = 17
 const SHORT_GUIDES: int = 2400
 ## The shader's strand_variation of a head of hair: less than the shared mesh's, whose hairs nothing else tells apart.
 const STRAND_VARIATION: float = 0.2
+## The shader's expand_pixels, wider than the shared mesh's: hairs lying one along the other a pixel apart run into each
+## other, as on a photo, instead of leaving dotted dark lines between them (isolated dark pixels: 1.9 % of the hair at 0.7
+## px, 1.2 % at 1.4, 0.4 % on 150 FFHQ photos). A head of hair's alone: a beard, one sees hair by hair.
+const SOFT_EDGE: float = 1.3
 ## A drawn hair wider than this (m) is drawn as several side by side.
 const SUB_HAIR: float = 0.0003
 ## Where hair may be, in its mesh's frame (m): the shared meshes' box (a head's own is tighter: bounds).
@@ -145,7 +153,7 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 		made.segments = s
 		if s >= int(style["draw_seg"]):
 			break
-	made.hairs = mini(HAIRS, VERTICES / (2 * (made.segments + 1)))
+	made.hairs = mini(HAIRS, VERTICES / (2 * (made.segments + 1))) / HAIRS_STEP * HAIRS_STEP
 	made.hair_width = lerpf(WIDTH_OF_ALL.x, WIDTH_OF_ALL.y,
 			clampf(inverse_lerp(SEGMENTS[1], SEGMENTS[-2], made.segments), 0.0, 1.0)) / made.hairs
 	var knobs := {
@@ -400,6 +408,8 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 		mat.set_shader_parameter(&"cover_size", cover_box.size)
 		mat.set_shader_parameter(&"strand_variation", STRAND_VARIATION)
 	mat.set_shader_parameter(&"hair_width", hair_width)
+	if skin.is_empty():
+		mat.set_shader_parameter(&"expand_pixels", SOFT_EDGE)
 	mat.set_shader_parameter(&"style_length", longest)
 	mat.set_shader_parameter(&"hair_count", hairs)
 	mat.set_shader_parameter(&"vertices_per_hair", (segments + 1) * 2)
@@ -442,6 +452,16 @@ static func _table(data: PackedFloat32Array, width: int, height: int) -> ImageTe
 	return ImageTexture.create_from_image(Image.create_from_data(width, height, false, Image.FORMAT_RGBAF, data.to_byte_array()))
 
 
+## The triangles of the first [param of_share] (0..1) of the hairs of every layer, the deepest layer first: [param all]
+## holds [param a_hair] indices for each of [param of_hairs] hairs, one after the other.
+static func _index_of(all: PackedInt32Array, a_hair: int, of_hairs: int, of_share: float) -> PackedInt32Array:
+	var layer: int = of_hairs / LAYERS
+	var index := PackedInt32Array()
+	for i in LAYERS:
+		index.append_array(all.slice(i * layer * a_hair, (i * layer + int(layer * of_share)) * a_hair))
+	return index
+
+
 ## The mesh of [param of_hairs] hairs of [param of_segments] segments, [param most] of them (0..1): their triangles'
 ## order and nothing else, shared by every head. Any thread.
 static func mesh_of(of_segments: int, of_hairs: int, most: float = 1.0) -> ArrayMesh:
@@ -452,13 +472,14 @@ static func mesh_of(of_segments: int, of_hairs: int, most: float = 1.0) -> Array
 	_meshes_lock.unlock()
 	if made != null:
 		return made
-	var index: PackedInt32Array = HairStrands.stride_index(drawn, of_segments + 1, 1)
+	var all: PackedInt32Array = HairStrands.stride_index(of_hairs, of_segments + 1, 1)
+	var index: PackedInt32Array = _index_of(all, of_segments * 6, of_hairs, most)
 	var lods: Array = []
 	for lod: Array in LODS:
 		if float(lod[1]) >= most:
 			continue
 		lods.append(float(lod[0]))
-		lods.append(index.slice(0, int(of_hairs * float(lod[1])) * of_segments * 6).to_byte_array())
+		lods.append(_index_of(all, of_segments * 6, of_hairs, float(lod[1])).to_byte_array())
 	made = ArrayMesh.new()
 	# No vertex array at all: the engine's own flag for it, which add_surface_from_arrays cannot be given a count with.
 	made.set(&"_surfaces", [{

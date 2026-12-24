@@ -210,6 +210,8 @@ const float LOCK_SEEN = 0.0022;
 // ── A head of hair seen close (HairPortrait; HairPortraitNative.Build makes the tables) ─────────────────
 // The guide strands: a row each, evenly along it; xyz = how far from its root it is there (m), a = its length (m).
 uniform sampler2D portrait_guides : filter_linear, repeat_disable;
+// They come in HAIR_LAYERS equal layers, the deepest first, so that the soft edge of a hair is laid over those under it.
+const int HAIR_LAYERS = 32;
 // The hairs, HAIR_TEXELS each, HAIRS_A_ROW a row: [root (m, from the skull's centre), share of its guides' length],
 // [root from its first guide's, whose lock it is in, and how strongly it is drawn to it at the tip 0..1], [its three
 // guides, where its wisp's middle is from it (WISP_REACH, 8 bits an axis)], [the second and third guides' weights,
@@ -555,7 +557,12 @@ void vertex() {
 		float scale = max(length(MODEL_MATRIX[0].xyz), max(length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz)));
 		float allowed = mesh_lod_threshold * distance * 2.0 / abs(PROJECTION_MATRIX[0][0] * VIEWPORT_SIZE.x * scale);
 		float share = min(lod_share(allowed), lod_most);
+#ifdef HAIR_PORTRAIT
+		int layer = hair_count / HAIR_LAYERS;
+		float rank = (float(VERTEX_ID / vertices_per_hair % layer) + 0.5) / float(layer);
+#else
 		float rank = (float(VERTEX_ID / vertices_per_hair) + 0.5) / float(hair_count);
+#endif
 		dropped = rank > share;
 		widen = 1.0 / share;
 	}

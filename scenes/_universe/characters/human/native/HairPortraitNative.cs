@@ -13,6 +13,9 @@ public partial class HairPortraitNative : RefCounted
     /// <summary>Texels (4 floats) a hair takes in its table, and hairs in a row of it: the shader's HAIR_TEXELS,
     /// HAIRS_A_ROW.</summary>
     public const int HairTexels = 5, HairsARow = 512;
+    /// <summary>Layers the hairs of a table come in, the deepest first (InLayers): HairPortrait.LAYERS, the shader's
+    /// HAIR_LAYERS.</summary>
+    public const int Layers = 32;
     /// <summary>What a hair's pull towards its wisp is packed with: 8 bits an axis, up to this far (m) (the shader's
     /// WISP_REACH).</summary>
     internal const double WispReach = 0.004;
@@ -282,6 +285,7 @@ public partial class HairPortraitNative : RefCounted
         }
         var all = new Godot.Collections.Array { bytes, samples, guides, table, made };
         all.AddRange(HairCover.Of(table, HairTexels * 4, hairs, bytes, samples, knobs[HairWidth], LockRelief, own, centre, skull));
+        all[3] = InLayers(table, HairTexels * 4, hairs, bytes, samples, LockRelief);
         return all;
     }
 
@@ -667,7 +671,8 @@ public partial class HairPortraitNative : RefCounted
             share[j] /= sum;
     }
 
-    /// <summary>The place of each hair in the table: any first share of them covers the whole head (levels of detail).</summary>
+    /// <summary>The place of each hair in the table, before InLayers: any first share of them covers the whole head (levels
+    /// of detail).</summary>
     internal static int[] Order(int count)
     {
         var key = new double[count];
@@ -682,6 +687,70 @@ public partial class HairPortraitNative : RefCounted
         for (int i = 0; i < count; i++)
             rank[at[i]] = i;
         return rank;
+    }
+
+    /// <summary>
+    /// The hairs of [table] ([row] floats each, laid out by Order) in Layers equal layers, the deepest first. Drawn in that
+    /// order, the soft edge of a hair lies over those under it: a deep, dark hair drawn after it painted it over, and
+    /// dotted black lines ran between the hairs of a lock. Within its layer each keeps its place: any first share of
+    /// every layer covers the whole head. [guides], [samples], [relief]: HairCover.Trace's.
+    /// </summary>
+    internal static float[] InLayers(float[] table, int row, int hairs, float[] guides, int samples, double relief)
+    {
+        int size = hairs / Layers;
+        if (size == 0)
+            return table;
+        // How far out a point is, against those that are where it is: from the skull's middle, or for what hangs lower from
+        // the line down from it.
+        const int points = 9, around = 36, up = 8, down = 48;
+        const double band = 0.015;
+        var path = new float[hairs * points * 3];
+        HairCover.Trace(path, points, hairs, table, row, guides, samples, relief);
+        var cell = new int[hairs * points];
+        var far = new float[hairs * points];
+        var count = new int[(up + down) * around];
+        var sum = new double[count.Length];
+        var squares = new double[count.Length];
+        for (int i = 0; i < far.Length; i++)
+        {
+            double x = path[i * 3], y = path[i * 3 + 1], z = path[i * 3 + 2];
+            double flat = x * x + z * z, d = Math.Sqrt(y > 0.0 ? flat + y * y : flat);
+            double ring = around;
+            int level = up + Math.Min((int)(-y / band), down - 1);
+            if (y > 0.0)
+            {
+                level = Math.Min((int)(Math.Asin(Math.Min(y / d, 1.0)) / (0.5 * Math.PI) * up), up - 1);
+                // (As wide near the crown as over the ears.)
+                ring = Math.Max(Math.Floor(around * Math.Cos((level + 0.5) / up * 0.5 * Math.PI)), 4.0);
+            }
+            int c = level * around + Math.Clamp((int)((Math.Atan2(x, z) / Math.Tau + 0.5) * ring), 0, around - 1);
+            cell[i] = c;
+            far[i] = (float)d;
+            count[c]++;
+            sum[c] += d;
+            squares[c] += d * d;
+        }
+        var outer = new double[hairs];
+        var slot = new int[hairs];
+        for (int h = 0; h < hairs; h++)
+        {
+            slot[h] = h;
+            for (int i = h * points + 1; i < (h + 1) * points; i++)
+            {
+                int c = cell[i];
+                double mean = sum[c] / count[c];
+                outer[h] += (far[i] - mean) / (Math.Sqrt(Math.Max(squares[c] / count[c] - mean * mean, 0.0)) + 0.001);
+            }
+        }
+        Array.Sort(outer, slot);
+        var layer = new int[hairs];
+        for (int i = 0; i < hairs; i++)
+            layer[slot[i]] = Math.Min(i / size, Layers - 1);
+        var filled = new int[Layers];
+        var sorted = new float[table.Length];
+        for (int h = 0; h < hairs; h++)
+            Array.Copy(table, h * row, sorted, (layer[h] * size + filled[layer[h]]++) * row, row);
+        return sorted;
     }
 
     /// <summary>0..1, the same for the same number.</summary>

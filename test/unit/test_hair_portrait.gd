@@ -130,22 +130,49 @@ func test_the_tables_hold_what_the_shader_reads() -> void:
 
 
 func test_any_first_share_of_the_hairs_covers_the_head() -> void:
-	# The levels of detail draw the first ones: an eighth of them must be everywhere they all are.
+	# The levels of detail draw the first ones of every layer: an eighth of them must be everywhere they all are.
 	var cut: HairCut = _cut("side_part")
 	var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
 	var all: Dictionary = {}
 	var first: Dictionary = {}
+	var layer: int = p.hairs / HairPortrait.LAYERS
+	assert_eq(p.hairs % HairPortrait.HAIRS_STEP, 0, "layers of as many hairs")
 	for h in p.hairs:
 		var t: Vector4 = _texel(p, h, 0)
 		var where := Vector3i(floori(t.x / 0.04), floori(t.y / 0.04), floori(t.z / 0.04))
 		all[where] = int(all.get(where, 0)) + 1
-		if h < p.hairs / 8:
+		if h % layer < layer / 8:
 			first[where] = int(first.get(where, 0)) + 1
 	for where: Vector3i in all:
 		if all[where] < 400:
 			continue
 		var share: float = float(first.get(where, 0)) / float(all[where])
 		assert_between(share, 0.125 * 0.6, 0.125 * 1.5, "%s has its share" % where)
+
+
+func test_the_deepest_hairs_are_drawn_first() -> void:
+	# The soft edge of a hair drawn before those under it was painted over: dotted black lines between the hairs of a lock.
+	for id in ["long_straight", "side_part", "afro"]:
+		var cut: HairCut = _cut(id)
+		var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+		var out := PackedFloat64Array()  # how far out the middle of the hairs of each quarter of the head's are (m)
+		out.resize(4)
+		var count := PackedInt32Array()
+		count.resize(4)
+		for h in range(0, p.hairs, 3):
+			var root: Vector4 = _texel(p, h, 0)
+			var weights: Vector4 = _texel(p, h, 3)
+			if root.w <= 0.0 or weights.x + weights.y > 0.3:
+				continue  # (one that follows its first guide: where it is is easily told)
+			var k: int = (int(_texel(p, h, 2).x) * p.samples + int(root.w * 0.5 * (p.samples - 1))) * 4
+			var at := Vector3(root.x + p.guide_data[k], root.y + p.guide_data[k + 1], root.z + p.guide_data[k + 2])
+			out[h * 4 / p.hairs] += Vector3(at.x, maxf(at.y, 0.0), at.z).length()
+			count[h * 4 / p.hairs] += 1
+		for i in 4:
+			out[i] /= maxi(count[i], 1)
+		assert_gt(out[1], out[0], "%s: the first ones drawn are the deepest" % id)
+		assert_gt(out[3], out[2], "%s: the last ones lie over the others" % id)
+		assert_gt(out[3], out[0] + 0.008, "%s: by as much as the hair is thick" % id)
 
 
 func test_hair_too_short_for_strands_is_hairs_too() -> void:
@@ -190,6 +217,10 @@ func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	assert_eq(mesh.surface_get_array_index_len(0), 1600 * 8 * 6)
 	var half: ArrayMesh = HairPortrait.mesh_of(8, 1600, 0.5)
 	assert_eq(half.surface_get_array_index_len(0), 800 * 8 * 6, "the world's heads: half of them at most")
+	var index: PackedInt32Array = half.surface_get_arrays(0)[Mesh.ARRAY_INDEX]
+	var layer: int = 1600 / HairPortrait.LAYERS
+	assert_eq(index[0] / 18, 0, "the first hairs of the first layer")
+	assert_eq(index[(layer / 2) * 8 * 6] / 18, layer, "then those of the next")
 
 
 func test_the_few_nearest_heads_have_a_seat() -> void:
