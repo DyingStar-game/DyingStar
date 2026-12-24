@@ -1,6 +1,6 @@
-// Human skin seen from afar (CharacterMaterials picks it past NEAR_DISTANCE): the engine's own lighting,
-// no micro relief. human_skin.gdshader is the close-up one; both read the same maps and the same
-// per-avatar values, so swapping them does not change a person's look.
+// Human skin seen from afar (CharacterMaterials picks it past NEAR_DISTANCE): one normal, no micro relief.
+// human_skin.gdshader is the close-up one; both read the same maps and the same per-avatar values, and take the
+// lights alike (human_skin_light.gdshaderinc), so swapping them does not change a person's look.
 //
 // One set of maps per body zone (face, torso, arms, legs), shared by every avatar; what differs from one
 // person to the next is three numbers.
@@ -52,6 +52,8 @@ uniform float transmittance_boost : hint_range(0.0, 1.0) = 0.15;
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 #include "human_skin_detail.gdshaderinc"
+#include "human_lamp.gdshaderinc"
+#include "human_skin_light.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
@@ -65,8 +67,8 @@ void fragment() {
 	float bearded;
 	float lined;
 	vec2 lids;
-	ALBEDO = skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV, skin_look.x, false, lips,
-			bearded, lined, lids);
+	ALBEDO = SHADE_TINT * skin_details_colour(albedo * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV,
+			skin_look.x, false, lips, bearded, lined, lids);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;
@@ -80,4 +82,12 @@ void fragment() {
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
 	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
+}
+
+void light() {
+	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
+	DIFFUSE_LIGHT += skin_lit(skin_scattered(vec3(dot(NORMAL, LIGHT)), skin_look.x, 1.0) * light_colour);
+	// (Rougher towards the silhouette, as close up: a wet white line ran along a cheek lit from behind.)
+	float edge = 1.0 - max(dot(NORMAL, VIEW), 0.0);
+	SPECULAR_LIGHT += skin_shine(NORMAL, VIEW, LIGHT, min(ROUGHNESS * ROUGHNESS + 0.5 * edge * edge, 1.0), specular_level) * light_colour;
 }

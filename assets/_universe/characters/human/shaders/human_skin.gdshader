@@ -59,10 +59,6 @@ uniform float grain_sheen : hint_range(0.0, 0.5) = 0.12;
 uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, repeat_disable;
 // How much of that shade dims the lights too (the ambient light takes all of it), 0..1.
 uniform float occlusion_on_lights : hint_range(0.0, 1.0) = 0.45;
-// How much warmer the skin's colour is in that shade, 0..1: light that reaches into a fold has bounced off skin
-// on its way, and comes out redder -- grey shade in the nostrils' rim, the lips' corners and the ears' folds is
-// what clay has.
-uniform float occlusion_warmth : hint_range(0.0, 1.0) = 0.5;
 // How much of that shade is kept, 0..1. It is the neutral face's: on a nose made wide or a jaw made heavy the folds
 // it darkens are no longer there, and at full strength it drew a dark band across the nose's wings.
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
@@ -133,6 +129,7 @@ uniform float beard_dullness : hint_range(0.0, 1.0) = 0.9;
 #include "human_skin_detail.gdshaderinc"
 #include "human_skin_flaws.gdshaderinc"
 #include "human_lamp.gdshaderinc"
+#include "human_skin_light.gdshaderinc"
 
 // The dark skin comes in early along the tone: a middle tone is a brown skin, not a tanned light one.
 const float TONE_CURVE = 0.6;
@@ -149,7 +146,6 @@ const float MARKS_AGED = 0.35;
 const float MARKS_FEMALE = 0.87;
 
 varying mat3 tangent_frame;
-varying vec3 lit_albedo;
 varying vec2 micro_slope;
 varying vec2 line_slope;
 varying float melanin;
@@ -211,10 +207,7 @@ void fragment() {
 	albedo *= reached;
 	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
 	float open_sky = baked_shade * reached;
-	// Warmer in the shade, less so on a dark skin (melanin takes the bounced light before it tints anything).
-	albedo *= mix(vec3(1.0), vec3(1.1, 0.86, 0.8), (1.0 - baked_shade) * occlusion_warmth * mix(1.0, 0.4, melanin));
-	ALBEDO = albedo;
-	lit_albedo = albedo;
+	ALBEDO = albedo * SHADE_TINT;
 	AO = open_sky;
 	AO_LIGHT_AFFECT = occlusion_on_lights;
 	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded)
@@ -244,16 +237,6 @@ void fragment() {
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
 }
 
-float distribution_ggx(float n_dot_h, float alpha) {
-	float a2 = alpha * alpha;
-	float d = 1.0 + (a2 - 1.0) * n_dot_h * n_dot_h;
-	return a2 / (PI * d * d);
-}
-
-float geometry_ggx(float n_dot_l, float n_dot_v, float alpha) {
-	return 0.5 / max(mix(2.0 * n_dot_l * n_dot_v, n_dot_l + n_dot_v, alpha), 1e-4);
-}
-
 void light() {
 	// A ceiling panel's light too (human_lamp): unasked for, it never came here.
 	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT));
@@ -263,40 +246,23 @@ void light() {
 	vec2 slope_r = (textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0) * sculpt_relief + lines * 0.75;
 	vec2 slope_g = (textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
 	vec2 slope_b = (textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
-	float wrap = 0.5;
-	float sf = falloff_softness;
-	// Melanin absorbs the scattered light: a dark skin's channels fall off together.
-	float spread = mix(1.0, 0.35, melanin);
-	vec3 wrapped = vec3(
-		smoothstep(mix(0.44, 0.4, spread) / sf, 1.2 * sf, dot(to_view(slope_r * normal_strength), LIGHT) * wrap + (1.0 - wrap)),
-		smoothstep(mix(0.44, 0.425, spread) / sf, 1.2 * sf, dot(to_view(slope_g * normal_strength), LIGHT) * wrap + (1.0 - wrap)),
-		smoothstep(0.44 / sf, 1.2 * sf, dot(to_view(slope_b * normal_strength), LIGHT) * wrap + (1.0 - wrap)));
+	vec3 wrapped = skin_scattered(vec3(dot(to_view(slope_r * normal_strength), LIGHT), dot(to_view(slope_g * normal_strength), LIGHT),
+			dot(to_view(slope_b * normal_strength), LIGHT)), melanin, falloff_softness);
 	// A sun's shadow edge, red a little further in.
 	vec3 reach = vec3(ATTENUATION);
 	if (LIGHT_IS_DIRECTIONAL) {
 		reach.r = pow(ATTENUATION, 1.0 - shadow_bleed * mix(1.0, 0.35, melanin));
 	}
-	DIFFUSE_LIGHT += wrapped * reach * light_colour;
+	DIFFUSE_LIGHT += skin_lit(wrapped * reach * light_colour);
 
-	// Specular: two GGX lobes, a sharp one over a broad one. Rougher where the relief is finer than the pixels
-	// (spec_variance: else its facets sparkle), and towards the silhouette: skin seen edge-on is down and
-	// flakes, a light behind the head drew a wet white line along the cheek.
-	vec3 half_vector = normalize(VIEW + LIGHT);
-	float n_dot_l = max(dot(NORMAL, LIGHT), 0.0);
-	float n_dot_v = max(dot(NORMAL, VIEW), 0.0);
-	float n_dot_h = max(dot(NORMAL, half_vector), 0.0);
-	float l_dot_h = max(dot(LIGHT, half_vector), 0.0);
-	float f0 = 0.04 * specular_level * specular_level * 4.0;
-	float m = 1.0 - l_dot_h;
-	float fresnel = f0 + (clamp(50.0 * f0, 0.0, 1.0) - f0) * m * m * m * m * m;
-	float edge = 1.0 - n_dot_v;
+	// The shine: rougher where the relief is finer than the pixels (spec_variance: else its facets sparkle), and towards the
+	// silhouette: skin seen edge-on is down and flakes, a light behind the head drew a wet white line along the cheek.
+	float edge = 1.0 - max(dot(NORMAL, VIEW), 0.0);
 	float alpha = clamp(ROUGHNESS * ROUGHNESS + spec_variance + edge * edge * grazing_roughness, 0.0, 1.0);
-	float sharp = distribution_ggx(n_dot_h, alpha) * geometry_ggx(n_dot_l, n_dot_v, alpha);
-	float broad = distribution_ggx(n_dot_h, alpha + 0.3) * geometry_ggx(n_dot_l, n_dot_v, alpha + 0.3);
 	// No shine from a light the surface itself turns its back to: a bump's facet that faces it is in the
 	// surface's own shade (a light behind the head drew white scratches along every wrinkle of the cheek).
 	float horizon = smoothstep(-0.02, 0.22, dot(surface_normal, LIGHT));
-	SPECULAR_LIGHT += max(n_dot_l * mix(broad, sharp, 0.6) * 2.0 * fresnel, 0.0) * horizon * spec_occlusion * light_colour * PI * ATTENUATION;
+	SPECULAR_LIGHT += skin_shine(NORMAL, VIEW, LIGHT, alpha, specular_level) * horizon * spec_occlusion * light_colour * ATTENUATION;
 	// The down on a face: lit from behind or the side, it glows softly along the silhouette.
 	float fuzz_light = fuzz * edge * edge * edge * smoothstep(-0.2, 0.6, dot(NORMAL, LIGHT));
 	DIFFUSE_LIGHT += fuzz_light * ATTENUATION * light_colour;
