@@ -645,6 +645,13 @@ func brow_colour() -> Color:
 	return pigment_colour(float(brow_shade - 1) / float(BROW_SHADES - 1), hair_pheomelanin, hair_grey)
 
 
+## The eyebrows' pigment alone (sRGB): brow_colour with none of the grey, whose white hairs are drawn among it
+## (human_hair_strands.gdshaderinc). Taken back out of the mixed colour, a white head's was lost: its brows were slate.
+func brow_pigment() -> Color:
+	var own: float = hair_eumelanin if brow_shade == 0 else float(brow_shade - 1) / float(BROW_SHADES - 1)
+	return pigment_colour(own, hair_pheomelanin, 0.0)
+
+
 ## The lips' colour worn (sRGB, an albedo) and how much of the lips it covers (alpha); alpha 0 for bare lips.
 func lip_tint() -> Color:
 	if lip_colour == 0:

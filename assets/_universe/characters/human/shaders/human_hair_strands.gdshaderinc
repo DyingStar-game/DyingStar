@@ -162,8 +162,8 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 // x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
-// rgb = the eyebrows' own linear colour (CharacterAppearance.brow_colour, the grey mixed in as hair_colour's), a = 1
-// when the avatar's brows have one, 0 when they are the hair's. Index 6.
+// rgb = the eyebrows' pigment, linear (CharacterAppearance.brow_pigment: without the grey, unlike hair_colour), a = 1 when
+// it was given, 0 when the brows are the hair's. Index 6.
 instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
@@ -676,7 +676,8 @@ void fragment() {
 		vec2 dome = 1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0);
 		ALPHA = skin_shade * dome.x * dome.x * dome.y;
 		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film.)
-		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a), LUMINANCE));
+		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(is_brow * brow_colour.a > 0.5
+				? mix(brow_colour.rgb, to_linear(WHITE_HAIR), hair_look.z * grey_share) : hair_colour.rgb, LUMINANCE));
 	}
 #endif
 #ifdef HAIR_PORTRAIT
@@ -684,15 +685,16 @@ void fragment() {
 	ALPHA *= mix(smoothstep(0.0, 0.0006, lock_look.w - ROOT_SPREAD * fract(ident * 41.3)), 1.0, straight);
 #endif
 	ALPHA *= sea_fog_near_eye(length(VERTEX));
-	vec3 coloured = mix(hair_colour.rgb, brow_colour.rgb, is_brow * brow_colour.a);
+	bool own_pigment = is_brow * brow_colour.a > 0.5;
+	vec3 coloured = own_pigment ? brow_colour.rgb : hair_colour.rgb;
 	float pigmented = 1.0;
 	if (hair_look.z > 0.001) {
 		// Greying hair is white hairs among coloured ones, not every hair a little greyer. The pigment's colour
 		// back from under the grey (CharacterAppearance.hair_colour mixes them, in sRGB), then this kind's shade
 		// (its share of the grey) as the mean of its hairs: that share of them white, the others the pigment's.
 		// Seen from too far to tell a hair from the next, the head is the shade it was.
-		vec3 pigment_srgb = clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.z) / max(1.0 - hair_look.z, 0.08),
-				vec3(0.0), vec3(1.0));
+		vec3 pigment_srgb = own_pigment ? to_srgb(brow_colour.rgb) : clamp((to_srgb(coloured) - WHITE_HAIR * hair_look.z)
+				/ max(1.0 - hair_look.z, 0.08), vec3(0.0), vec3(1.0));
 		vec3 pigment = to_linear(pigment_srgb);
 		vec3 white = to_linear(WHITE_HAIR);
 		vec3 shade = to_linear(mix(pigment_srgb, WHITE_HAIR, hair_look.z * grey_share));
@@ -706,7 +708,7 @@ void fragment() {
 		float whites = hairs_stood_for < 1.5 ? step(fract(ident * 157.6), share)
 				: clamp(share + sqrt(share * (1.0 - share) / hairs_stood_for) * chance, 0.0, 1.0);
 		// Nearly white, the pigment under the grey is no longer known: the shade itself.
-		float known = 1.0 - smoothstep(0.9, 1.0, hair_look.z);
+		float known = own_pigment ? 1.0 : 1.0 - smoothstep(0.9, 1.0, hair_look.z);
 		coloured = mix(shade, mix(pigment, white, whites), known);
 		pigmented = mix(1.0 - hair_look.z * grey_share, 1.0 - whites, known);
 	}
