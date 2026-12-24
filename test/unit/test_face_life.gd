@@ -187,6 +187,14 @@ func test_a_low_brow_does_not_shut_the_eyes() -> void:
 	assert_eq(low[&"smile"], 0.2)
 
 
+## A head turned to its left stands on the right tendon of its neck; a body that turns as one does not.
+func test_a_neck_turns_on_its_other_side() -> void:
+	assert_almost_eq(FaceLife.head_yaw(Basis.IDENTITY, Basis(Vector3.UP, 0.6)), 0.6, 1e-4)
+	assert_almost_eq(FaceLife.head_yaw(Basis(Vector3.UP, 0.4), Basis(Vector3.UP, 0.4)), 0.0, 1e-4)
+	for shape: StringName in [&"neck_left", &"neck_right"]:
+		assert_gt(float(FaceLife.EXPRESSIONS[&"fear"].get(shape, 0.0)), 0.5, "fear strains the neck")
+
+
 func test_the_pupils_follow_the_light() -> void:
 	assert_lt(FaceLife.pupils_in(1.0), -0.6, "pinpoints in the full light of day")
 	assert_gt(FaceLife.pupils_in(0.0), 0.6, "wide open at night")

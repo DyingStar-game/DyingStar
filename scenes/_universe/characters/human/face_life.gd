@@ -60,13 +60,16 @@ const EXPRESSIONS: Dictionary = {
 	&"neutral": {},
 	&"smile": {&"smile": 0.45, &"happy": 0.4, &"cheeks_raised": 0.7, &"squint": 0.15, &"brows_up": 0.1, &"lips_apart": 0.08},
 	&"laugh": {&"happy": 0.75, &"smile": 0.4, &"lips_apart": 0.4, &"jaw_open": 0.15, &"cheeks_raised": 1.0, &"squint": 0.25,
-			&"brows_up": 0.25},
+			&"brows_up": 0.25, &"neck_left": 0.25, &"neck_right": 0.25},
 	&"wink": {&"smile": 0.7, &"happy": 0.15, &"blink_left": 1.0, &"cheeks_raised": 0.4, &"squint": 0.15},
 	&"surprise": {&"brows_up": 0.7, &"eyes_wide": 0.75, &"jaw_open": 0.65, &"mouth_round": 0.12},
 	&"sad": {&"sad": 1.2, &"mouth_corners_down": 0.6, &"brows_up": 0.12, &"squint": 0.12},
-	&"angry": {&"angry": 0.9, &"brows_frown": 0.6, &"eyes_wide": 0.9, &"disgusted": 0.12, &"mouth_closed": 0.5},
-	&"disgust": {&"disgusted": 0.45, &"angry": 0.3, &"brows_frown": 0.5, &"squint": 0.35, &"mouth_corners_down": 0.3},
-	&"fear": {&"eyes_wide": 0.9, &"brows_up": 0.45, &"sad": 0.6, &"brows_frown": 0.2, &"jaw_open": 0.22, &"mouth_wide": 0.15},
+	&"angry": {&"angry": 0.9, &"brows_frown": 0.6, &"eyes_wide": 0.9, &"disgusted": 0.12, &"mouth_closed": 0.5,
+			&"neck_left": 0.5, &"neck_right": 0.5},
+	&"disgust": {&"disgusted": 0.45, &"angry": 0.3, &"brows_frown": 0.5, &"squint": 0.35, &"mouth_corners_down": 0.3,
+			&"neck_left": 0.4, &"neck_right": 0.4},
+	&"fear": {&"eyes_wide": 0.9, &"brows_up": 0.45, &"sad": 0.6, &"brows_frown": 0.2, &"jaw_open": 0.22, &"mouth_wide": 0.15,
+			&"neck_left": 0.7, &"neck_right": 0.7},
 }
 ## A laugh shakes: the jaw drops and closes a little, in "ha"s (per second), by up to this weight.
 const LAUGH_HA_PER_S: float = 4.5
@@ -76,6 +79,9 @@ const LAUGH_HA_WEIGHT: float = 0.18
 const BROW_OVER_EYE: float = 0.0012
 ## A shape that moves that skin by less than this at full weight (m) is not counted.
 const BROW_MOVES: float = 0.0009
+## A head turned aside by this much (deg) from the chest stands on the full tendon of the neck's other side, which starts
+## to show at the first of the two.
+const NECK_TURN_DEG := Vector2(8.0, 50.0)
 ## How deep a held expression folds the cheeks (face_motion, 0..1): fully, the fold caught the key light in a
 ## white streak on a dark cheek.
 const EXPRESSION_FOLDS: float = 0.5
@@ -169,6 +175,7 @@ var _values: Dictionary = {}  # life shape -> weight of this frame
 var _shown_head: int = 0  # instance id of the live mesh the indices below are for
 var _indices: Dictionary = {}  # life shape -> blend shape index
 var _head_bone: int = -1
+var _chest_bone: int = -1
 var _time: float = 0.0
 var _blink_in: float = 2.0
 var _blink_t: float = -1.0
@@ -296,12 +303,14 @@ func _process(delta: float) -> void:
 		_read_brows(_looks.live_bake())
 		var skeleton := head.get_parent() as Skeleton3D
 		_head_bone = skeleton.find_bone("Head") if skeleton != null else -1
+		_chest_bone = skeleton.find_bone("UpperChest") if skeleton != null else -1
 		ClientPerf.scope_end("face:new_head", tok)
 		tok = ClientPerf.scope_begin()
 	_time += delta
 	_values.clear()
 	_blink(delta)
 	_gaze(delta, head)
+	_turn_neck(head)
 	_speak(delta)
 	_express(delta)
 	_widen_pupils(delta)
@@ -481,6 +490,27 @@ func _angles_to_viewer(head: MeshInstance3D) -> Vector2:
 	if absf(angles.x) > GLANCE_MAX_YAW_DEG or absf(angles.y) > GLANCE_MAX_PITCH_DEG:
 		return nothing
 	return angles
+
+
+## The neck of a head turned aside: the tendon that turned it stands out, on the other side.
+func _turn_neck(head: MeshInstance3D) -> void:
+	var skeleton := head.get_parent() as Skeleton3D
+	if skeleton == null or _head_bone == -1 or _chest_bone == -1:
+		return
+	var aside: float = rad_to_deg(head_yaw(_turn_of(skeleton, _chest_bone), _turn_of(skeleton, _head_bone)))
+	_values[&"neck_right"] = smoothstep(NECK_TURN_DEG.x, NECK_TURN_DEG.y, aside)
+	_values[&"neck_left"] = smoothstep(NECK_TURN_DEG.x, NECK_TURN_DEG.y, -aside)
+
+
+## How a bone is turned from its rest, in the skeleton's frame.
+static func _turn_of(skeleton: Skeleton3D, bone: int) -> Basis:
+	return skeleton.get_bone_global_pose(bone).basis.orthonormalized() * skeleton.get_bone_global_rest(bone).basis.orthonormalized().inverse()
+
+
+## How far (rad) a head is turned to its left on its chest, from how each is turned from its rest.
+static func head_yaw(chest: Basis, head: Basis) -> float:
+	var ahead: Vector3 = chest.inverse() * (head * Vector3.BACK)  # (at rest a face looks along +Z)
+	return atan2(ahead.x, ahead.z)
 
 
 func _speak(delta: float) -> void:

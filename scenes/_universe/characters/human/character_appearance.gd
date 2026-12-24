@@ -521,8 +521,7 @@ static func fnv1a(data: PackedByteArray) -> int:
 ## What a blink has left to close, in the blink shape's units: 1, less what the lids already rest down with age
 ## (HumanMacros.lids_at_rest), more or less what the lid slider opens or lowers them (LID_OPENING_KEY).
 func lid_room() -> float:
-	var opened: float = float(modifiers.get(modifier_id(LID_OPENING_KEY), 0.0)) * slider_range(LID_OPENING_KEY)
-	return 1.0 - HumanMacros.lids_at_rest(macros) + LID_OPENING_ROOM * opened
+	return 1.0 - HumanMacros.lids_at_rest(macros) + LID_OPENING_ROOM * slider(LID_OPENING_KEY)
 
 
 ## How much more one half of this person's face moves than the other when it expresses something, as a share: at the mouth
@@ -531,6 +530,11 @@ func lopsided() -> Vector2:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash([shape_hash(), "lopsided"])
 	return Vector2(clampf(rng.randfn(0.0, LOPSIDED_MOUTH), -0.25, 0.25), clampf(rng.randfn(0.0, LOPSIDED_BROWS), -0.3, 0.3))
+
+
+## The weight a face or body slider gives its shape key now; 0 when it was not touched.
+func slider(key: String) -> float:
+	return float(modifiers.get(modifier_id(key), 0.0)) * slider_range(key)
 
 
 ## [[target key, weight]] of the face and body sliders: each is one shape key, weighted by its value.

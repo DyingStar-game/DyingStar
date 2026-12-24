@@ -162,3 +162,21 @@ func test_real_faces_widen_some_sliders() -> void:
 			weight = pair[1]
 	assert_almost_eq(weight, CharacterAppearance.slider_range(key), 1e-6, "a slider at full travel reaches its range")
 	assert_almost_eq(CharacterAppearance.slider_range("Nose_NostrilSize"), 1.0, 1e-6, "an unmeasured slider is as it was")
+
+
+## The neck's own shapes: an Adam's apple is a man's, tendons stand out with age and leanness and are lost in fat.
+func test_a_neck_goes_by_sex_age_and_build() -> void:
+	var of := func(key: String, gender: float, years: float, fat: float, lean: float) -> float:
+		for pair: Array in HumanMacros.neck_stack({"gender": gender, "age": HumanMacros.age_of(years), "height": 0.5}, fat, lean):
+			if pair[0] == key:
+				return pair[1]
+		return -1.0
+	assert_gt(of.call("Neck_Larynx", 1.0, 30.0, 0.0, 0.0), 0.9)
+	assert_lt(of.call("Neck_Larynx", 0.0, 30.0, 0.0, 0.0), 0.2)
+	var young: float = of.call("Neck_Tendon_Left", 0.0, 25.0, 0.0, 0.0)
+	assert_eq(young, of.call("Neck_Tendon_Right", 0.0, 25.0, 0.0, 0.0))
+	assert_gt(of.call("Neck_Tendon_Left", 0.0, 75.0, 0.0, 0.0), young + 0.2)
+	assert_gt(of.call("Neck_Tendon_Left", 0.0, 25.0, 0.0, 1.0), young * 1.2)
+	assert_lt(of.call("Neck_Tendon_Left", 0.0, 25.0, 1.0, 0.0), young * 0.3)
+	for key: String in HumanMacros.NECK_SHAPES:
+		assert_true(HumanMorph.shared().bank.target_names.has(key), "%s is in the bank" % key)

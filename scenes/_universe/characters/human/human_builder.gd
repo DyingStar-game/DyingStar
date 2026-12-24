@@ -196,6 +196,9 @@ const LIFE_SHAPES: Array = [
 	# Lips parted on closed teeth (s, t, d, n), and the lower lip under the upper teeth (f, v).
 	[&"teeth_shown", {"FACS_d_t_n_19": 1.0}],
 	[&"lip_bitten", {"FACS_Lips_Dn_Bite": 1.0, "FACS_Lips_Up_Raised_M": 0.35}],
+	# The tendons of the neck, on the side they pull (tools/character/human_bank/neck_keys.py).
+	[&"neck_left", {"Neck_Tendon_Left": 1.0}],
+	[&"neck_right", {"Neck_Tendon_Right": 1.0}],
 	[&"mouth_corners_down", {"FACS_Frown_Left": 1.0, "FACS_Frown_Right": 1.0}],
 	[&"lips_apart", {"FACS_Opened_GLOBAL_Left": 1.0, "FACS_Opened_GLOBAL_Right": 1.0}],
 ]
@@ -390,9 +393,10 @@ static func _split_head(bank: HumanBank) -> void:
 
 
 ## Which half of the face a key of LIFE_SHAPES moves, for CharacterAppearance.lopsided: x of the mouth, y of the brows and the
-## cheeks, 1 for one half and -1 for the other; 0 for a key of both, or of the lids and the eyeballs, which go together.
+## cheeks, 1 for one half and -1 for the other; 0 for a key of both, or of the lids and the eyeballs, which go together, or of
+## the neck.
 static func _side_of(key: String) -> Vector2:
-	if key.contains("Eyes_Closed") or key.contains("_Look_"):
+	if key.contains("Eyes_Closed") or key.contains("_Look_") or key.begins_with("Neck_"):
 		return Vector2.ZERO
 	var side: float = 1.0 if key.ends_with("_Left") else (-1.0 if key.ends_with("_Right") else 0.0)
 	var mouth: bool = key.contains("Lips") or key.contains("Opened_GLOBAL") or key.begins_with("FACS_Frown_")
@@ -505,6 +509,8 @@ static func order_for(appearance: CharacterAppearance, lods: bool = true, live: 
 	order.lopsided = appearance.lopsided()
 	var stack: Array = HumanMacros.target_stack(bank.macro_config, appearance.macros, appearance.origins)
 	stack.append_array(appearance.modifier_stack())
+	stack.append_array(HumanMacros.neck_stack(appearance.macros, appearance.slider("BodyType_Fat"),
+			maxf(appearance.slider("BodyType_Lean"), appearance.slider("BodyType_Emaciated"))))
 	for pair: Array in stack:
 		var slot: int = _target_slot.get(pair[0], -1)
 		if slot == -1:

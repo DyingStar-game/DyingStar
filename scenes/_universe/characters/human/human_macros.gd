@@ -167,6 +167,15 @@ const AGE_FEATURES_FEMALE: Dictionary = {
 ## The lids' shapes REST_LIDS and OLD_LIDS weigh: a blink's (HumanBuilder.LIFE_SHAPES), so that a blink over them still
 ## ends shut (FaceLife closes what is left).
 const LID_KEYS: Array[String] = ["FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]
+## The neck's own shapes (tools/character/human_bank/neck_keys.py), which no slider moves -- the base body's is a smooth
+## tube: how much of each everyone has (x), how much more a man has (y) and full old age gives (z).
+const NECK_SHAPES: Dictionary = {
+	"Neck_Tendon_Left": Vector3(0.7, 0.3, 0.45), "Neck_Tendon_Right": Vector3(0.7, 0.3, 0.45),
+	"Neck_Hollow": Vector3(0.8, 0.0, 0.3), "Neck_Larynx": Vector3(0.12, 0.88, 0.0),
+}
+## What a fat body hides of them, and what a lean one shows more (share, at the slider's end).
+const NECK_LOST_IN_FAT: float = 0.85
+const NECK_SHOWN_LEAN: float = 0.4
 ## The slider that makes a face lopsided, and what one of its units does to the lids beyond its own shape (which
 ## leaves the eyes alike): one closes by that much of a blink, the other opens as much.
 const ASYMMETRY_KEY: String = "Generic_Assymetry"
@@ -235,6 +244,13 @@ static func target_stack(config: Dictionary, macros: Dictionary, origins: Packed
 			for key: String in features:
 				out.append([key, features[key] * w * ORIGIN_FEATURE_GAIN])
 	return out
+
+
+## [[target key, weight]] of the neck's shapes (NECK_SHAPES) for the macro sliders and how fat and how lean the body is.
+static func neck_stack(macros: Dictionary, fat: float, lean: float) -> Array:
+	var had := Vector3(1.0, clampf(2.0 * float(macros.get("gender", DEFAULTS["gender"])) - 1.0, 0.0, 1.0), old_of(macros))
+	var shown: float = (1.0 - NECK_LOST_IN_FAT * clampf(fat, 0.0, 1.0)) * (1.0 + NECK_SHOWN_LEAN * clampf(lean, 0.0, 1.0))
+	return NECK_SHAPES.keys().map(func(key: String) -> Array: return [key, (NECK_SHAPES[key] as Vector3).dot(had) * shown])
 
 
 ## [[target key, weight]] of what a lopsided face has beyond its slider's shape, for the slider's value (-1..1).
