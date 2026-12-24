@@ -1,6 +1,5 @@
 // Hair seen end-on: the skin's own triangles lifted in layers (tools/character/hair_groom, "shell"), each
-// keeping the hairs taller than itself. A buzz cut, the stubble of a shaved side, the scalp between the
-// ribbons of a longer style, and the mass of an eyebrow under its hairs.
+// keeping the hairs taller than itself: a buzz cut, and the shaved sides under longer hair.
 //
 // The vertex colour: R = 1 where strands lie over the shell (a longer head of hair over shaved sides: the
 // hairline is theirs, the shell keeps inside it), G = a random value per vertex, B = the layer's height (0 at the skin .. 1 the hairs'
@@ -44,18 +43,16 @@ uniform float wrap : hint_range(0.0, 1.0) = 0.1;
 // How much the short hairs rise from the skin against how much they lie along it (the shell's tangent):
 // 0 = flat along the skin, higher = standing up.
 uniform float stand : hint_range(0.0, 3.0) = 0.6;
-// 1 = this is a beard: its length is the avatar's beard length (hair_look.y), not its hair's.
-uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
 // How far the hairs lean, in tiles per unit of height: 0 = standing straight.
 uniform vec2 lean = vec2(0.0, 0.25);
 // Share of the dots the cap keeps where the hair is dense, 0..1: 1 = whole, no skin between them (a buzz cut);
-// lower = skin between the dots, over the shade under them (a stubble: whole, its cap was a black block).
+// lower = skin between the dots (short hair: whole, its cap was a black block).
 uniform float cap_share : hint_range(0.0, 1.0) = 1.0;
 
 // ── Per avatar ──────────────────────────────────────────────────────────────────────────────────────
 // Linear hair colour (CharacterAppearance.hair_colour). Index 9, the characters' 8..11.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
-// How much of the length is kept, 0..1 (1 = uncut): x = the hair's, y = the beard's.
+// How much of the length is kept, 0..1 (1 = uncut): x = the hair's.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
 
 // The hairs' direction, in view space, for light().
@@ -75,13 +72,12 @@ void fragment() {
 	// Under strands the shell keeps well inside the hairline: at its edge, skin shows between the strands' roots
 	// as on a real head, where a stippled, shadowed cap drew a dark ragged band.
 	float sparse = mix(smoothstep(0.0, 0.75, density), smoothstep(0.85, 1.0, density), COLOR.r);
-	float height = hair.r * mix(0.45, 1.0, mix(hair_look.x, hair_look.y, is_beard)) * step(1.0 - sparse, hair.b * 0.999 + 0.001);
+	float height = hair.r * mix(0.45, 1.0, hair_look.x) * step(1.0 - sparse, hair.b * 0.999 + 0.001);
 	// The lowest layer is the cap: whole where the hair is dense, so that no skin shows between the dots.
-	// The finer dots (tiling 12: a beard's, a head of hair's) are read unfiltered there: the mipmaps' average would
+	// The finer dots (tiling 12, a head of hair's) are read unfiltered there: the mipmaps' average would
 	// fill the gaps between them (a painted mask), the dots themselves, under a pixel, read as a shadow with skin
 	// between -- at a hairline, a fine stipple instead of the 1.5 mm dark spots a coarse tiling drew.
 	float cap_g = textureLod(dot_texture, UV * tiling, 0.0).g;
-	// (Under a beard's hairs there is no shell: BeardGroom draws the skin seen through them, style "scalp".)
 	float cap = step(layer, 0.01) * step(1.0 - sparse * sparse * cap_share, cap_g + 0.001);
 	if (cap < 0.5 && (layer < 0.01 || height < layer)) {
 		discard;

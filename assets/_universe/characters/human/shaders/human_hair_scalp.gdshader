@@ -4,8 +4,8 @@
 // opaque cap appeared at a density of 0.85 and drew a hard edge 1.5 cm in from the hairline, with stippled
 // specks along it.
 //
-// The vertex colour: R = 1 (strands lie over it), G = a random value per vertex, B = 0 (the cap), A = the
-// hair's density there. Drawn before the strands (render_priority -1, CharacterMaterials), writing no depth:
+// The vertex colour: G = a random value per vertex, B = 0 (the cap), A = the hair's density there (R is the
+// shell's, human_hair_shell). Drawn before the strands (render_priority -1, CharacterMaterials), writing no depth:
 // the strands blend over it.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -34,15 +34,6 @@ uniform float scalp_cover : hint_range(0.0, 1.0) = 0.85;
 // How the cover follows the density, from the hairline in: 1 = in proportion, higher = the cover comes in
 // later (more skin at the hairline), lower = sooner.
 uniform float cover_curve : hint_range(0.3, 3.0) = 1.3;
-// Share of that cover a stubble keeps, 0..1: with no hairs over it (COLOR.r = 0, a stubble's shade) the layer is
-// all there is of the beard under its dots, and hairs a few millimetres long seen end-on shade the skin far less
-// than a beard does. Whole, a dark stubble was a block painted over the lip: 0.73 of the way from the skin's
-// lightness to the hair's under the nose, where FFHQ's dark-haired men with a short beard measure 0.18 (their full
-// beards 0.55). At 0.2: 0.27 under the nose, 0.13 on the chin (PhotoBeard's measures, shaven faces taken off).
-uniform float stubble_cover : hint_range(0.0, 1.0) = 0.2;
-// The same for a stubble of fair hair (white or blond; grey between the two): the layer is the hairs' colour, and
-// under a white or grey stubble it was a grey mask painted round the mouth.
-uniform float fair_stubble_cover : hint_range(0.0, 1.0) = 0.15;
 // How much darker than the hair colour the roots are, 0..1: the light barely reaches the skin under the hair.
 uniform float root_shadow : hint_range(0.0, 1.0) = 0.45;
 // How much darker than the hair colour, 0..1 (as the other hair shaders).
@@ -83,9 +74,6 @@ void fragment() {
 	float density = COLOR.a;
 	float grain = texture(dot_texture, UV * tiling).g;
 	ALPHA = scalp_cover * pow(clamp(density, 0.0, 1.0), cover_curve);
-	// (Linear luminance: 0.003 black, 0.05 mid brown, 0.36 blond, 0.48 white.)
-	float fair = smoothstep(0.03, 0.3, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
-	ALPHA *= mix(mix(stubble_cover, fair_stubble_cover, fair), 1.0, COLOR.r);
 	ALPHA *= sea_fog_near_eye(length(VERTEX));
 	// The blackest hair's colour, as the strands' (human_hair_strands).
 	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);

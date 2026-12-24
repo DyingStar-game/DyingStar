@@ -393,7 +393,8 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"tip_width", TIP_WIDTH_BY_KIND[String(asset.kind)])
 	if SPEC_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"spec_strength", SPEC_BY_KIND[String(asset.kind)])
-	mat.set_shader_parameter(&"is_beard", 1.0 if asset.kind == &"beard" else 0.0)
+	if not shell and asset.kind == &"beard":
+		mat.set_shader_parameter(&"is_beard", 1.0)
 	if not shell and asset.kind == &"eyebrows":
 		mat.set_shader_parameter(&"is_brow", 1.0)
 		mat.set_shader_parameter(&"female_plucked", FEMALE_PLUCKED)

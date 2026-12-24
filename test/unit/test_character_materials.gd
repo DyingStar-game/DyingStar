@@ -96,7 +96,8 @@ func test_brows_and_lashes_begin_with_the_strips_of_their_shade() -> void:
 				others += 1
 		assert_true(alike, "%s: its first %d strips are the shade" % [label, strips])
 		assert_gt(others, int((hairs - strips) * 0.9), "%s: the rest are hairs" % label)
-		assert_lt(asset.vertex.size(), 26000, "%s: what a face carries in each of its 17 shapes" % label)
+		assert_lt(asset.vertex.size(), 26000, "%s: what a face carries in each of its %d shapes"
+				% [label, HumanBuilder.LIFE_SHAPES.size()])
 		for i in range(1, asset.lods.size(), 2):
 			assert_gt(hairs * asset.lods[i], strips * 1.3, "%s: hairs left at every level" % label)
 	assert_eq(seen, {"eyebrows": 12, "eyelashes": 1})

@@ -68,8 +68,9 @@ extends Resource
 ## of the triangles, and shows once its error is under a pixel. For meshes the engine's simplifier cannot
 ## reduce (loose ribbons of hair, shell layers); empty = the engine makes them.
 @export var lods: PackedFloat32Array
-## How the asset is drawn when its kind does not say: "cards" (ribbons of hair) or "shell" (hair seen
-## end-on, in layers over the skin); empty for the others.
+## How the asset is drawn when its kind does not say: "shell" (hair seen end-on, in layers over the skin), "scalp"
+## (the skin seen through longer hair) or "hairs" (strips, the first of them the shade under the others); empty for the
+## others.
 @export var style: StringName
 ## For a shell: the share of the skin its lowest layer hides where the hair is dense, 0..1 (human_hair_shell.gdshader
 ## cap_share): lower = more skin between the short hairs. 0 = not said, its kind's (CharacterMaterials).
