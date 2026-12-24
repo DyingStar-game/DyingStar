@@ -408,6 +408,8 @@ var _pinned_chunks: Dictionary = {}
 ## set_pinned_chunks() can recompute the effective resident set without
 ## requiring server.gd to re-push the zone keys every tick.
 var _last_desired_keys: PackedStringArray = PackedStringArray()
+## SERVER: when the tiles of each missing chunk were asked for last (TileResidency.prefetch_due).
+var _prefetch_asked: Dictionary = {}
 ## zone ∪ pins as of the last _apply_residency, BEFORE the coarse chunks under fine pins are dropped:
 ## the items on a coarse tile are still wanted when finer collision replaces its ground.
 var _residency_keys: Dictionary = {}
@@ -1500,7 +1502,7 @@ func _apply_residency() -> void:
 	# Le garde n'examine que quatre chunks par frame : sans cette passe, une zone neuve
 	# demanderait ses tuiles au compte-gouttes et mettrait des minutes à devenir solide.
 	# Non bloquant, et sans effet sur une planète qui ne streame pas.
-	TileResidency.prefetch_chunks(planet_data, missing)
+	TileResidency.prefetch_chunks(planet_data, TileResidency.prefetch_due(_prefetch_asked, missing, Time.get_ticks_msec()))
 
 	# Bridges outlive the chunks that reference them; collect the ones nothing
 	# has claimed back, after the load pass has had its chance to.
