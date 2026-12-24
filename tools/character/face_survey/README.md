@@ -52,7 +52,12 @@ cd ~/datasets/ffhq
    beard of 8 mm 0.49 / 0.39 / 0.42, the full one of 2 cm 0.81 / 0.65 / 0.67.
    `skin_texture_measure.py`: how much texture skin has, zone by zone and scale by scale (0.6 mm to 1 cm), ours over the
    photos' of the same faces (`photo_pairs.tscn --list`): under 1, ours is the smoother. What the skin's relief and its
-   blotches are set on.
+   blotches are set on. On 184 pairs in the creator's light, 0.6-1.3 / 1.3-2.5 / 2.5-5 / 5-10 mm (2026-12-24): forehead
+   0.87 / 0.88 / 0.70 / 0.67, cheeks 1.25 / 0.97 / 0.85 / 0.75, chin 0.96 / 0.83 / 0.83 / 0.80, nose 0.91 / 0.85 / 0.86 /
+   1.02 (before: forehead 0.51 / 0.47 / 0.44 / 0.55). A photo's widest band also holds its light and its folds.
+   `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`
+   (`human_skin_light.gdshaderinc`) is set on. Where the skin is a third as light as the lit cheek, ln(r/g) is 0.17 over it
+   on 300 photos and 0.12 on ours (0.46 before: the picture's tone curve and saturation deepen what is dark).
    `hair_measure.py --grey`: the hair's lightness by age, on FFHQ (ages from ffhq-features) and on our random
    people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): what
    the age hair greys from is set on (`CharacterAppearance.GREY_FROM_YEARS`, 44 give or take 10 from a person to the
