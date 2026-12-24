@@ -408,8 +408,10 @@ var _pinned_chunks: Dictionary = {}
 ## set_pinned_chunks() can recompute the effective resident set without
 ## requiring server.gd to re-push the zone keys every tick.
 var _last_desired_keys: PackedStringArray = PackedStringArray()
-## SERVER: when the tiles of each missing chunk were asked for last (TileResidency.prefetch_due).
+## SERVER: when the tiles of each missing chunk were asked for last (TileResidency.prefetch_due), and the worker task asking
+## for the last ones (_prefetch_zone), -1 when none.
 var _prefetch_asked: Dictionary = {}
+var _prefetch_task := -1
 ## zone ∪ pins as of the last _apply_residency, BEFORE the coarse chunks under fine pins are dropped:
 ## the items on a coarse tile are still wanted when finer collision replaces its ground.
 var _residency_keys: Dictionary = {}
@@ -1502,11 +1504,26 @@ func _apply_residency() -> void:
 	# Le garde n'examine que quatre chunks par frame : sans cette passe, une zone neuve
 	# demanderait ses tuiles au compte-gouttes et mettrait des minutes à devenir solide.
 	# Non bloquant, et sans effet sur une planète qui ne streame pas.
-	TileResidency.prefetch_chunks(planet_data, TileResidency.prefetch_due(_prefetch_asked, missing, Time.get_ticks_msec()))
+	_prefetch_zone(missing)
 
 	# Bridges outlive the chunks that reference them; collect the ones nothing
 	# has claimed back, after the load pass has had its chance to.
 	_sweep_orphan_bridges()
+
+
+## SERVER: asks for the tiles of the chunks of [param missing] that are due, on a worker, one task at a time: looking at a tile
+## reads it when it is on the disk, and the first look at a zone held the main thread up to 0.8 s (Tarsis 3, 2026-12-24).
+func _prefetch_zone(missing: Array) -> void:
+	if _prefetch_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_prefetch_task):
+			return  # the others at the next sweep, an eighth of a second later
+		PerfTasks.wait(_prefetch_task, "planet_terrain")
+		_prefetch_task = -1
+	var due := TileResidency.prefetch_due(_prefetch_asked, missing, Time.get_ticks_msec())
+	if due.is_empty() or (planet_data.remote_source == null and planet_data.remote_modifiers == null):
+		return
+	var data := planet_data
+	_prefetch_task = PerfTasks.add_task("residency:prefetch", func() -> void: TileResidency.prefetch_chunks(data, due))
 
 
 ## SERVER: the chunk keys currently wanted (zone ∪ pins), as a set. Do not modify it.
@@ -1618,8 +1635,9 @@ func _load_chunk(key: String) -> void:
 	for entry in _server_chunk_queue:
 		if (entry as Dictionary).get("key", "") == key:
 			return
+	# Left to the next physics frame (_server_poll_chunk_tasks). Drained here, a zone that arrives had each of its 25
+	# chunks look at eight of them, their tiles still on their way: 300 ms in one sweep (Tarsis 3, 2026-12-24).
 	_server_chunk_queue.append({ "key": key, "ipix": ipix, "col_res": col_res })
-	_server_drain_chunk_queue()
 
 
 ## Free the collision shape and any spawned feature nodes for [param key].
@@ -1674,8 +1692,8 @@ func _drop_stale_chunk(key: String) -> void:
 # ------------------------------------------------------------------
 
 ## Promote entries from _server_chunk_queue into active tasks up to
-## MAX_SERVER_CHUNK_TASKS.  Called after every task completion and after
-## every _load_chunk() enqueue so the pipeline self-drains each frame.
+## MAX_SERVER_CHUNK_TASKS.  Called every physics frame (_server_poll_chunk_tasks),
+## after the completed tasks are taken.
 func _server_drain_chunk_queue() -> void:
 	# Un chunk différé retourne en fin de file. Sans borne, le drain le ressortirait
 	# aussitôt et tournerait sur la file entière à chaque appel — c'est ce motif exact
@@ -2637,6 +2655,9 @@ func _join_worker_tasks() -> void:
 	for id in _forest_tasks:
 		join_task(id)
 	_forest_tasks.clear()
+	if _prefetch_task >= 0:
+		join_task(_prefetch_task)
+		_prefetch_task = -1
 	if planet_data != null:
 		planet_data.join_village_bed_jobs()
 		planet_data.join_line_merge()

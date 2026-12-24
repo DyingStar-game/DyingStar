@@ -342,7 +342,7 @@ static func prefetch_chunks(data: PlanetData, keys: Array) -> int:
 				continue
 			# Même remontée que le garde : sur un pack creux la tuile exacte peut ne pas
 			# exister, et c'est son ancêtre qu'il faut rapatrier. presence_of() ne bloque
-			# jamais — ce code tourne sur le thread principal.
+			# jamais.
 			var ns: int = t.y
 			var ip: int = t.x
 			while ns >= data.export_nside_min:

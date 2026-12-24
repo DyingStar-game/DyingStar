@@ -1489,20 +1489,14 @@ func _load_chunk_floats_impl(ipix: int, nside: int = -1) -> PackedFloat32Array:
 	var ns := nside if nside > 0 else export_nside
 	var id := _tile_id(ipix, ns)
 
-	if _server_no_evict:
-		var hit: Variant = _chunk_floats.get(id)
-		if hit != null:
-			return hit
-		if chunk_heightmaps_dir != "" and _file_load_and_cache(ipix, ns) != null:
-			return _chunk_floats.get(id, PackedFloat32Array())
-		return PackedFloat32Array()
-
+	# The server reads under the lock too: with streamed tiles its cache fills while other threads read it.
 	_cache_mutex.lock()
 	var cached: Variant = _chunk_floats.get(id)
 	if cached != null:
-		_cache_seq += 1
-		_cache_tick.erase(id)  # to the end of the order: the most recently read
-		_cache_tick[id] = _cache_seq
+		if not _server_no_evict:
+			_cache_seq += 1
+			_cache_tick.erase(id)  # to the end of the order: the most recently read
+			_cache_tick[id] = _cache_seq
 		_cache_mutex.unlock()
 		return cached
 	_cache_mutex.unlock()
@@ -1518,9 +1512,11 @@ func _load_chunk_floats_impl(ipix: int, nside: int = -1) -> PackedFloat32Array:
 func _load_chunk_heightmap_impl(ipix: int, nside: int = -1) -> Image:
 	var ns := nside if nside > 0 else export_nside
 	var id := _tile_id(ipix, ns)
-	# Server fast path: cache is read-only after preload, skip mutex + LRU.
+	# Server fast path: nothing is evicted, skip the LRU.
 	if _server_no_evict:
+		_cache_mutex.lock()
 		var cached := _chunk_images.get(id) as Image
+		_cache_mutex.unlock()
 		if cached != null:
 			return cached
 		# File mode: lazily load the exported tile (thread-safe via mutex).
