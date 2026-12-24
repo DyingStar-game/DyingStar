@@ -88,6 +88,8 @@ uniform float skin_smoothness : hint_range(0.0, 10.0) = 4.0;
 uniform float falloff_softness : hint_range(0.7, 2.0) = 1.0;
 // Subsurface scattering strength of the engine's skin pass, 0..1.
 uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
+// How open to the sky (occlusion_texture) the skin must be to scatter fully: under it, in a hollow, less and less.
+uniform float sss_open : hint_range(0.0, 1.0) = 0.5;
 // Colour of light that passes through thin parts (ears, fingers) when backlit.
 uniform vec4 transmittance_color : source_color = vec4(0.85, 0.3, 0.22, 1.0);
 // Thickness (m) under which back light still passes through.
@@ -231,7 +233,8 @@ void fragment() {
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
-	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin);
+	// (nor in a hollow: bright teeth scattered an orange rim onto the lips' dark inner edge)
+	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin) * smoothstep(0.05, sss_open, baked_shade);
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
 	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;

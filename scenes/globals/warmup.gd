@@ -226,7 +226,8 @@ var _said_waiting: bool = false
 static func person_shaders() -> Array[Shader]:
 	return [
 		CharacterMaterials.SKIN_SHADER, CharacterMaterials.SKIN_FAR_SHADER, CharacterMaterials.EYE_SHADER,
-		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.HAIR_SHADER,
+		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.MOUTH_SHADER,
+		CharacterMaterials.HAIR_SHADER,
 		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SHELL_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
 		HairPortrait.SHADER, HairPortrait.BEARD_SHADER,
 	]

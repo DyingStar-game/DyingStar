@@ -22,6 +22,7 @@ const EYE_WET_SHADER := preload("res://assets/_universe/characters/human/shaders
 ## as human_eye.gdshader's cornea_scale draws it in.
 const CORNEA_RIM: float = 0.224
 const IRIS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_iris.gdshader")
+const MOUTH_SHADER := preload("res://assets/_universe/characters/human/shaders/human_mouth.gdshader")
 const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair.gdshader")
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
 const HAIR_SHELL_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader")
@@ -498,10 +499,11 @@ static func _zone_material(zone: String, near: bool) -> Material:
 			sclera.next_pass = _wet_film(true) if near else null
 			made = sclera
 		"Mouth":
-			var mouth: StandardMaterial3D = _plain(load(SKIN_DIR + "vitruvian_mouth_colour.webp"),
-					load(SKIN_DIR + "vitruvian_mouth_normal.webp"), 0.3)
-			mouth.subsurf_scatter_enabled = Subsurface.on
-			mouth.subsurf_scatter_strength = 0.3
+			var mouth := ShaderMaterial.new()
+			mouth.shader = MOUTH_SHADER
+			mouth.set_shader_parameter(&"albedo_texture", load(SKIN_DIR + "vitruvian_mouth_colour.webp"))
+			mouth.set_shader_parameter(&"normal_texture", load(SKIN_DIR + "vitruvian_mouth_normal.webp"))
+			mouth.set_shader_parameter(&"shade_texture", load(SKIN_DIR + "skin_detail_mouth_shade.webp"))
 			made = mouth
 		"Tearline":
 			made = _wet_film()
