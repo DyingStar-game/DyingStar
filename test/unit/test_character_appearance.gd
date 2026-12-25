@@ -121,6 +121,23 @@ func test_a_version_7_look_keeps_its_marks_where_they_were() -> void:
 		assert_eq(back.skin_seed, CharacterAppearance.fnv1a(shape), "the seed its marks had")
 
 
+# Was (2026-12-25): a face past the creator's limits, as most read from a photo are, was brought within them when it was
+# shown, and it was that face's shape that laid its marks out: read back from its code, its moles went elsewhere.
+func test_an_old_look_past_the_limits_keeps_its_marks_too() -> void:
+	# (a look read from a photo, and what version 7 of the game laid its marks out by)
+	const CODE: String = "B-SLlAAAAAAAAAAAAAAA6YtzAAAB_yQ-_wIAAP8AABrHQ4JWPGQkK44ANRAAAAEA____mU2Z_wA-APsF8h0dHnEgKS" \
+			+ "_5PDdJ0kr-WUZgimEwYuFjJGSBZU9mf2cRaD5pgWrma39sE21Bbn9vf3A-cTVypXPXdFl1v3Zld9J4BXlieoF7enyBfR9-An-BgJ" \
+			+ "6B74Lygy6EDIUfhg6Hg4jtiQWKooswjBONAo7mj2CQYJM6lJaVCgIDAAAEAAA"
+	const SEED: int = 1395996263
+	var look: CharacterAppearance = CharacterAppearance.decode(CODE)
+	assert_not_null(look)
+	assert_gt(CreatorLimits.load_of(look), CreatorLimits.budget(), "past the limits")
+	assert_eq(look.skin_seed, SEED, "from its code")
+	var document: Dictionary = CharacterDocument.to_document(look)
+	(document["skin"] as Dictionary).erase("seed")  # as a document of then
+	assert_eq((CharacterDocument.from_document(document)["look"] as CharacterAppearance).skin_seed, SEED, "from its document")
+
+
 func test_marks_stay_put_when_a_slider_moves() -> void:
 	var a: CharacterAppearance = CharacterAppearance.random(31)
 	var b: CharacterAppearance = a.duplicate_appearance()

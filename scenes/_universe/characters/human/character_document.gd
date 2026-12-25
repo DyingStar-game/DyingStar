@@ -16,7 +16,7 @@ extends RefCounted
 ##
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
 ## new version: a document without them has brows of the hair's colour and bare lips. So did the skin's flaws (0 without
-## them), its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_of_shape) and
+## them), its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_before) and
 ## "eyebrow_density" (without it, brows as full as they were drawn by then: CharacterAppearance.BROWS_BEFORE).
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
@@ -163,7 +163,7 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 		look.modifiers[id] = _f(sliders, key, 0.0)
 	look.canonicalise()
 	var seeded: Variant = skin.get("seed")
-	look.skin_seed = int(seeded) & 0xFFFFFFFF if seeded is int or seeded is float else look.seed_of_shape()
+	look.skin_seed = int(seeded) & 0xFFFFFFFF if seeded is int or seeded is float else look.seed_before()
 	out["look"] = look
 	return out
 

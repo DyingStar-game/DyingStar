@@ -401,7 +401,7 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.brow_density = BROWS_BEFORE
 	a.canonicalise()
 	if data[0] < 8:
-		a.skin_seed = a.seed_of_shape()
+		a.skin_seed = a.seed_before()
 	return a
 
 
@@ -500,7 +500,13 @@ func shape_hash() -> int:
 	return fnv1a(shape)
 
 
-## The seed of a look that has none of its own (made before version 8): what its marks were laid out by.
+## The seed of a look that has none of its own (made before version 8): what its marks were laid out by, the look as it was
+## shown, within the creator's limits (a face read from a photo is nearly always past them).
+func seed_before() -> int:
+	return CreatorLimits.limit(self, 1.0).seed_of_shape()
+
+
+## A seed that is its shape's: the same for the same body, whatever its marks were laid out by.
 func seed_of_shape() -> int:
 	return fnv1a(_shape_bytes())
 
