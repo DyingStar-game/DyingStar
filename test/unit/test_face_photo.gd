@@ -564,12 +564,12 @@ func test_a_lipstick_is_read_only_far_from_bare_lips() -> void:
 			"our renders' measure of bare lips and of each colour")
 	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_NATURAL), 0, "the photos' usual bare lips are bare")
 	var red: int = 1 + CharacterAppearance.LIP_NAMES.find("red")
-	# Lips that show against real bare ones what our red shows against our bare ones.
-	var as_red: Vector3 = PhotoAppearance.LIPS_NATURAL + PhotoAppearance.LIPS_DRAWN[red] - PhotoAppearance.LIPS_DRAWN[0]
-	assert_eq(PhotoAppearance.lip_colour_of(as_red), red, "a red lipstick is red")
+	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[red]), red, "a red lipstick is red")
+	for k in range(1, PhotoAppearance.LIPS_DRAWN.size()):
+		assert_has([0, k], PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[k]), "never another colour than the one worn")
 	var nude: int = 1 + CharacterAppearance.LIP_NAMES.find("nude")
-	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_NATURAL + PhotoAppearance.LIPS_DRAWN[nude] - PhotoAppearance.LIPS_DRAWN[0]),
-			0, "a colour as near bare lips as one mouth is from the next is left bare")
+	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[nude]), 0,
+			"a colour as near bare lips as one mouth is from the next is left bare")
 	# On colours: the same lips whatever the photo's exposure, and none where the lips or the cheeks were not read.
 	var skin := Vector3(0.45, 0.25, 0.18)
 	var bare := Vector3(0.78, 0.62, 0.72) * skin

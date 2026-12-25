@@ -156,16 +156,18 @@ const IRIS_ZOOM_MARGIN: int = 2
 ## skin (linear), less that skin, in Lab -- what the photo's light and exposure leave alone.
 const LIP_SKIN := Vector3(0.55, 0.30, 0.22)
 ## That measure on our renders of each lip colour (CharacterAppearance.lip_colour: bare first, then LIP_TINTS), on
-## three women's fair faces in the creator's light (measured again on 2026-12-24, the lips' own colour set on photos).
+## three women's fair faces in the creator's light (measured again on 2026-12-25: the lips' own colour and the
+## lipsticks' are set on photos since).
 const LIPS_DRAWN: Array[Vector3] = [
-	Vector3(-14.3, 10.9, -1.4), Vector3(-16.9, 13.9, -3.6), Vector3(-9.2, 6.5, -0.1), Vector3(-6.1, 9.8, 2.8),
-	Vector3(-12.5, 26.1, 11.6), Vector3(-10.1, 20.8, -10.8), Vector3(-17.5, 26.3, -3.9), Vector3(-17.5, 16.3, -12.7),
-	Vector3(-22.8, 33.8, 14.2), Vector3(-28.6, 22.1, 3.5), Vector3(-30.2, 15.2, -7.4), Vector3(-29.8, 11.7, -15.1),
-	Vector3(-24.6, 10.4, 0.5), Vector3(-19.4, 37.6, -9.1), Vector3(-17.3, 36.1, 21.9), Vector3(-33.0, 3.2, -8.1)]
+	Vector3(-19.9, 10.8, -3.2), Vector3(-19.7, 15.2, -4.1), Vector3(-14.8, 8.7, -0.8), Vector3(-13.5, 13.6, 2.1),
+	Vector3(-18.7, 24.5, 6.4), Vector3(-15.8, 24.4, -3.0), Vector3(-19.9, 28.7, -4.0), Vector3(-20.9, 17.1, -6.4),
+	Vector3(-29.0, 29.2, 7.4), Vector3(-32.3, 23.0, 3.0), Vector3(-33.7, 15.6, -8.1), Vector3(-33.2, 11.8, -16.3),
+	Vector3(-28.2, 10.5, 0.0), Vector3(-25.3, 34.0, -2.6), Vector3(-24.3, 31.0, 15.6), Vector3(-36.5, 2.9, -9.2)]
 ## The same measure on photos' bare lips: its median on the 166 fair-skinned FFHQ photos remade, and the inverse of its
 ## spread. A photo's lips are painted only LIPS_AWAY of those spreads from that median or more (a Mahalanobis
-## distance), and with the colour that is nearer what the photo shows than our bare lips by LIPS_MARGIN (Lab) at
-## least -- the photo's measure moved by what our bare lips show against real ones. At 2.5: 4 of those photos' 72
+## distance), and with the colour of ours nearest what the photo shows, nearer it than bare lips usually are by
+## LIPS_MARGIN (Lab) at least. That measure is taken as it is: a lipstick covers the lips (moved by what our bare
+## lips show against real ones, corals came out red, and plums wine). At 2.5: 4 of those photos' 72
 ## women, the four who wear lipstick; of the ten of 2026-12-13 the one in vivid red (6.3 away), and none of the three
 ## in a discreet rose or peach (1.7 to 2.0, among the bare lips: under 2.0 two bare mouths were painted). Fair skins
 ## only (the drawn colours were measured on them), and not men's: a moustache's shade read as a dark lipstick on 9
@@ -327,20 +329,19 @@ static func lip_colour_for(measures: Dictionary) -> int:
 
 
 ## The lip colour of lips that measure [param over_skin] on a photo (lips_over_skin()): 0, bare lips, unless they are
-## far from every bare mouth's (LIPS_AWAY) and a colour of ours is nearer them than our bare lips (LIPS_MARGIN).
+## far from every bare mouth's (LIPS_AWAY) and nearer a colour of ours than bare lips' usual one (LIPS_MARGIN).
 static func lip_colour_of(over_skin: Vector3) -> int:
 	var off: Vector3 = over_skin - LIPS_NATURAL
 	if sqrt(maxf(off.dot(LIPS_NATURAL_SPREAD * off), 0.0)) <= LIPS_AWAY:
 		return 0
-	var want: Vector3 = off + LIPS_DRAWN[0]
 	var best := 0
 	var best_d: float = INF
-	for k in LIPS_DRAWN.size():
-		var d: float = want.distance_to(LIPS_DRAWN[k])
+	for k in range(1, LIPS_DRAWN.size()):
+		var d: float = over_skin.distance_to(LIPS_DRAWN[k])
 		if d < best_d:
 			best_d = d
 			best = k
-	return best if want.distance_to(LIPS_DRAWN[0]) - best_d > LIPS_MARGIN else 0
+	return best if off.length() - best_d > LIPS_MARGIN else 0
 
 
 ## The Individual Typology Angle (degrees) of a Lab colour: high fair, low dark.
