@@ -25,7 +25,6 @@ const IRIS_SHADER := preload("res://assets/_universe/characters/human/shaders/hu
 const MOUTH_SHADER := preload("res://assets/_universe/characters/human/shaders/human_mouth.gdshader")
 const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair.gdshader")
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
-const HAIR_SHELL_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader")
 const HAIR_SCALP_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader")
 ## How much of the skin the roots and their shade hide under a head's hair drawn hair by hair (HairPortrait), 0..1. Its
 ## hairs do the rest; but the skin between them, in the open light, was specks of orange, and the whorl a bald spot.
@@ -98,12 +97,6 @@ const SHADE_DARKEN_BY_KIND: Dictionary = {"eyelashes": 0.9}
 ## Share of its root's width each kind keeps at its tip (human_hair_strands.gdshader tip_width), when not the shader's:
 ## the hairs of a face end in a point.
 const TIP_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.2}
-## Tiles of the shell's dot texture across the skin's UV for each kind (human_hair_shell.gdshader tiling, default
-## 4): a scalp's stubble is finer than 1.5 mm dots, read as a shadow, not as spots (at a hairline, a dark ragged rim).
-const SHELL_TILING_BY_KIND: Dictionary = {"hair": 12.0}
-## A shell that says its own share (HumanAssetData.shell_cover: a buzz cut's, by its length) has it rounded to this:
-## the shells of a crowd share a handful of materials.
-const SHELL_COVER_STEP: float = 0.05
 
 ## An error (m) no level of detail is drawn for: the levels a mesh does not have (_set_face_lod).
 const LOD_NEVER: float = 1000.0
@@ -262,9 +255,8 @@ static func portrait_scalp(asset: HumanAssetData) -> Material:
 	mat.shader = HAIR_SCALP_SHADER
 	mat.render_priority = -1
 	mat.set_shader_parameter(&"dot_texture", asset.albedo)
-	mat.set_shader_parameter(&"tiling", SHELL_TILING_BY_KIND["hair"])
 	mat.set_shader_parameter(&"scalp_cover", PORTRAIT_SCALP_COVER)
-	mat.set_shader_parameter(&"shade_alone", 1.0)
+	mat.set_shader_parameter(&"hairs_over", 1.0)
 	AtmosphereRenderer.share_air(mat)
 	_cache[key] = mat
 	return mat
@@ -280,7 +272,7 @@ static func _bare_strands() -> HumanAssetData:
 
 
 static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
-	var shell: bool = asset.style == &"shell" or asset.style == &"scalp"
+	var shell: bool = asset.style == &"scalp"
 	var volume: HairVolume = null if shell or asset.kind != &"hair" else HairStrands.volume_of(asset)
 	if volume != null:
 		_styles_lock.lock()
@@ -290,7 +282,6 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 			return made
 	var shader: Shader = _hair_shader(asset)
 	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
-			snappedf(asset.shell_cover, SHELL_COVER_STEP) if shell else 0.0,
 			asset.vertex.size() if _lod_by_point(asset) else 0]
 	if volume != null:
 		var shared: Material = _hair_material_of(asset, key, shell)
@@ -376,12 +367,7 @@ static func forget_style(asset: HumanAssetData) -> void:
 
 
 static func _hair_shader(asset: HumanAssetData) -> Shader:
-	match asset.style:
-		&"shell":
-			return HAIR_SHELL_SHADER
-		&"scalp":
-			return HAIR_SCALP_SHADER
-	return HAIR_STRANDS_SHADER
+	return HAIR_SCALP_SHADER if asset.style == &"scalp" else HAIR_STRANDS_SHADER
 
 
 static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) -> Material:
@@ -389,14 +375,9 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		return _cache[key]
 	var mat := ShaderMaterial.new()
 	mat.shader = _hair_shader(asset)
-	if asset.style == &"scalp":
-		mat.render_priority = -1  # under the strands: drawn before them, which blend over it
 	if shell:
+		mat.render_priority = -1  # under the strands: drawn before them, which blend over it
 		mat.set_shader_parameter(&"dot_texture", asset.albedo)
-		if SHELL_TILING_BY_KIND.has(String(asset.kind)):
-			mat.set_shader_parameter(&"tiling", SHELL_TILING_BY_KIND[String(asset.kind)])
-		if asset.style == &"shell" and asset.shell_cover > 0.0:
-			mat.set_shader_parameter(&"cap_share", snappedf(asset.shell_cover, SHELL_COVER_STEP))
 	else:
 		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH))
 	mat.set_shader_parameter(&"darken", DARKEN_BY_KIND.get(String(asset.kind), 0.0))

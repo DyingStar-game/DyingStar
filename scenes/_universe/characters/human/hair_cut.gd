@@ -16,11 +16,10 @@ const BYTES: int = 12
 ## Bytes of a cut stored before low_line (appearance version 4), and before flyaways (version 5).
 const V4_BYTES: int = 10
 const V5_BYTES: int = 11
-## Under this length (m, on top) the hair is a stubble: the shell alone, no strands.
+## Under this length (m, on top) the hair is a stubble: a shade on the scalp (HairGroom._shell), no strands.
 const SHELL_ONLY_BELOW: float = 0.012
-## Under a longer top, hair shorter than this (m: shaved sides) is the shell's alone; from this on it has its strands, over
-## the shell while under SHELL_ONLY_BELOW.
-const SHAVED_BELOW: float = 0.006
+## Under a longer top, hair shorter than this (m: shaved sides) is that shade alone; from this on it has its strands, over it.
+const SHAVED_BELOW: float = 0.009
 ## The hair on top at its shortest (m): top_length() at a length of 0.
 const TOP_SHORTEST: float = 0.004
 

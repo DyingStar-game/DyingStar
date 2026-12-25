@@ -21,9 +21,7 @@ func test_every_preset_grows_hair_on_the_scalp_and_out_of_the_head() -> void:
 		var made: Array[HumanAssetData] = HairGroom.new(head).grow(HairCut.preset(id))
 		var ms: int = Time.get_ticks_msec() - started
 		var cut := HairCut.preset(id)
-		# Under strands over the whole head, the scalp seen through them; a buzz cut and shaved sides, the shell.
-		var covered: bool = not cut.shell_only() and cut.side_length() >= HairCut.SHELL_ONLY_BELOW
-		assert_eq(made[0].style, &"scalp" if covered else &"shell", "%s: a scalp or a shell first" % id)
+		assert_eq(made[0].style, &"scalp", "%s: the scalp seen through the hairs first" % id)
 		assert_gt(made[0].index.size(), 0, "%s: the shell has triangles" % id)
 		if cut.shell_only():
 			assert_eq(made.size(), 1, "%s: a stubble is its shell alone" % id)
@@ -60,7 +58,7 @@ func test_the_styles_past_the_catalogue_grow_and_name_a_style_of_it() -> void:
 		seen[cut.to_bytes().hex_encode()] = true
 		assert_eq(HairCut.from_bytes(cut.to_bytes()).to_bytes(), cut.to_bytes(), "%s: a look stores it whole" % id)
 		var made: Array[HumanAssetData] = HairGroom.new(head).grow(cut)
-		assert_eq(made.size(), 2, "%s: a scalp or a shell, and strands" % id)
+		assert_eq(made.size(), 2, "%s: a scalp, and strands" % id)
 		assert_gt(HairStrands.guide_count(made[1]), 300, "%s: guides" % id)
 
 
@@ -240,30 +238,65 @@ func test_every_beard_preset_grows_on_the_face() -> void:
 	assert_lt(moustache.covers, full.covers * 0.5)
 
 
-## A buzz cut is not a cap painted on the skull: the shorter the hair, the more skin shows between it (the shell's
-## own share of cover, which its material takes), up to where strands take over.
-func test_a_buzz_cut_shows_more_skin_the_shorter_it_is() -> void:
+## How much of the skin the hair of [param cut] hides, 0..1 (its shell's colour), over the places of the scalp where
+## [param there] (their direction from the skull's centre) is true: [the least, the most].
+func _hidden(cut: HairCut, there: Callable) -> Vector2:
 	var head: HairHead = HairHead.shared()
+	var shell: HumanAssetData = HairGroom.new(head).grow(cut)[0]
+	var out := Vector2(1.0, 0.0)
+	for r in head.shell_vertex.size():
+		var rel: Vector3 = (head.scalp_position[head.shell_vertex[r]] - head.centre).normalized()
+		if shell.color[r].a > 0.9 and bool(there.call(rel)):
+			out = Vector2(minf(out.x, shell.color[r].b), maxf(out.y, shell.color[r].b))
+	return out
+
+
+## A buzz cut is not a cap painted on the skull: the shorter the hair, the more skin shows between it.
+func test_a_buzz_cut_shows_more_skin_the_shorter_it_is() -> void:
 	var shaved := HairCut.preset("buzz")
 	shaved.length = 0.0
 	var grown := HairCut.preset("buzz")
 	grown.length = 0.075
 	assert_true(grown.shell_only(), "11 mm: still the shell alone")
-	var covers: Array[float] = []
-	for cut: HairCut in [shaved, HairCut.preset("buzz"), grown]:
-		var shell: HumanAssetData = HairGroom.new(head).grow(cut)[0]
-		assert_eq(shell.style, &"shell")
-		covers.append(shell.shell_cover)
-		var mat := CharacterMaterials.human_material(shell, null) as ShaderMaterial
-		assert_almost_eq(float(mat.get_shader_parameter(&"cap_share")), shell.shell_cover, 0.03,
-				"%s: its material hides that share of the skin" % cut.key())
-	assert_almost_eq(covers[0], HairGroom.SHELL_COVER.x, 0.001, "the shortest cut: the most skin")
-	assert_between(covers[1], 0.4, 0.6, "a buzz cut (6 mm): about half")
-	assert_gt(covers[2], covers[1] + 0.2, "longer: fuller")
-	assert_lt(covers[2], HairGroom.SHELL_COVER.y + 0.001, "never more than under strands")
-	var scalp: HumanAssetData = HairGroom.new(head).grow(HairCut.preset("medium_wavy"))[0]
-	assert_eq(scalp.style, &"scalp")
-	assert_eq(scalp.shell_cover, 0.0, "the scalp under strands keeps its own shader's cover")
+	var on_top := func(rel: Vector3) -> bool: return rel.y > 0.9
+	var hidden: Array = [shaved, HairCut.preset("buzz"), grown].map(func(cut: HairCut) -> float: return _hidden(cut, on_top).y)
+	assert_between(hidden[0], 0.5, 0.65, "the shortest cut (4 mm): the skin, darkened")
+	assert_between(hidden[1], 0.65, 0.85, "a buzz cut (6 mm): most of it hidden")
+	assert_gt(hidden[2], 0.88, "longer (11 mm): a full head")
+	assert_gt(_hidden(HairCut.preset("medium_wavy"), on_top).x, 0.99, "and under long hair, all of it")
+
+
+## A barber's fade: over clipped sides the hair is longer and longer up the head, and hides the skin more and more.
+func test_clipped_sides_fade_into_the_top() -> void:
+	var cut := HairCut.preset("short_crop")
+	cut.sides = 0.0
+	var last: float = 0.0
+	for k in 5:
+		var low: float = -0.1 + 0.2 * k
+		var ring := func(rel: Vector3) -> bool: return rel.z < -0.2 and rel.y > low and rel.y < low + 0.1
+		var here: Vector2 = _hidden(cut, ring)
+		assert_gt((here.x + here.y) * 0.5, last - 0.001, "higher up the back (%.1f), no lighter" % low)
+		last = (here.x + here.y) * 0.5
+	assert_between(_hidden(cut, func(rel: Vector3) -> bool: return rel.y < 0.15).y, 0.4, 0.6, "over the ears, clipped at 3 mm")
+	assert_gt(last, 0.95, "near the top, all hidden")
+
+
+## The shell's own square is the scalp in metres: on the skin's, four times narrower behind the head, its tufts were dashes.
+func test_the_shell_is_laid_out_in_metres() -> void:
+	var shell: HumanAssetData = HairGroom.new(HairHead.shared()).grow(HairCut.preset("buzz"))[0]
+	var head: HairHead = HairHead.shared()
+	var ratios: Array[float] = []
+	for t in range(0, shell.index.size(), 3):
+		for j in 3:
+			var a: int = shell.index[t + j]
+			var b: int = shell.index[t + (j + 1) % 3]
+			var apart: float = head.scalp_position[head.shell_vertex[a]].distance_to(head.scalp_position[head.shell_vertex[b]])
+			if apart > 0.002:
+				ratios.append(shell.uv[a].distance_to(shell.uv[b]) / apart)
+	ratios.sort()
+	assert_between(ratios[ratios.size() / 2], 0.8, 1.4, "a metre is a metre")
+	assert_gt(ratios[ratios.size() / 50], 0.5, "nowhere half of one")
+	assert_lt(ratios[ratios.size() * 49 / 50], 2.6, "nor three (the nape, farthest from the middle)")
 
 
 ## A beard has no volume to shade its hairs from each other: the light through them crosses several hairs' pigment
@@ -318,11 +351,10 @@ func test_sides_long_enough_to_see_have_strands_over_their_shell() -> void:
 	var cut := HairCut.new()
 	cut.length = 0.09
 	cut.curl = 0.9
-	cut.sides = 0.6
+	cut.sides = 0.9
 	assert_between(cut.side_length(), HairCut.SHAVED_BELOW * 1.1, HairCut.SHELL_ONLY_BELOW, "shorter than a head of strands")
 	for native: bool in [true, false]:
 		var made: Array[HumanAssetData] = HairGroom.new(HairHead.shared()).grow(cut, native)
-		assert_eq(made[0].style, &"shell", "the shell is still there (C# %s)" % native)
 		var low: int = 0
 		for k in HairStrands.guide_count(made[1]):
 			low += int((made[1].strand_points[k * made[1].strand_size] - HairHead.shared().centre).normalized().y < 0.25)
@@ -1013,7 +1045,8 @@ func test_long_parted_hair_falls_from_its_parting_over_the_foreheads_corners() -
 			var corners: int = _over_the_corners(made, head)
 			gut.p("parting %d C# %s: %d guides of %d over the forehead's corners, %d in front of the face"
 					% [part, native, corners, HairStrands.guide_count(made), across])
-			assert_gt(corners, 40, "parting %d: the hair falls over the forehead's corners" % part)
+			# (36 to 78 of them over 36 heads of hair that differ by a hair's breadth.)
+			assert_gt(corners, 30, "parting %d: the hair falls over the forehead's corners" % part)
 			assert_eq(across, 0, "parting %d: no hair hangs in front of the face" % part)
 	# Not what is combed back, short, or worn with a fringe (which falls over the forehead its own way).
 	var back := HairCut.preset("long_straight")
@@ -1058,8 +1091,14 @@ func test_long_hair_stands_off_the_top_of_the_head() -> void:
 	flat.volume = 0.0
 	var full := HairCut.preset("long_straight")
 	full.volume = 1.0
-	var low: Vector2 = _top_and_width(flat, head)
-	var high: Vector2 = _top_and_width(full, head)
+	# (The highest hair of one head stands up to 4 mm higher or lower than another's, by chance: the mean of six.)
+	var low := Vector2.ZERO
+	var high := Vector2.ZERO
+	for k in 6:
+		flat.density = 0.5 + 0.004 * k
+		full.density = flat.density
+		low += _top_and_width(flat, head) / 6.0
+		high += _top_and_width(full, head) / 6.0
 	gut.p("skull %.3f m over its centre; hair %.3f at no volume, %.3f at the most; at the ears %.3f and %.3f from the axis"
 			% [skull, low.x, high.x, low.y, high.y])
 	assert_gt(low.x - skull, 0.003, "long hair stands off the top of the head, even flat")

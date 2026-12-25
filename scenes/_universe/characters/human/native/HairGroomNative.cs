@@ -62,6 +62,8 @@ public partial class HairGroomNative : RefCounted
     private const double TailBand = 0.012, TailBandOut = 0.0125, TailBandRound = 3.2, TailTied = 0.011, TailFull = 0.35, TailThin = 0.5;
     private const double TailEndsFrom = 0.45, TailEndsTo = 1.05, TailBends = 0.035, TailStray = 0.006, PuffOut = 0.8;
     private const double BackFallsFully = -0.08, BackFallsFrom = 0.0;  // HairGroom.BACK_FALLS
+    private const double StrandsAllFrom = 0.013;
+    private const double FadeFrom = 0.2, FadeTo = 1.4, FadeCurve = 1.2, FadedSidesFrom = 0.008, FadedSidesTo = 0.02;
 
     /// <summary>HairGroom._tie_point.</summary>
     private static Vector3 TiePoint(int tie) => tie == TiePonytail ? TiePonytailAt : (tie == TieTopBun ? TieTopBunAt : TieBunAt);
@@ -352,7 +354,6 @@ public partial class HairGroomNative : RefCounted
         int count = (int)style[Guides];
         int n = (int)style[DrawSeg] + 1;
         double top = style[Top];
-        double sideLen = style[Side];
         var points = new List<Vector3>(count * n);
         var colours = new List<Color>(count);
         var refs = new List<int>(count * 3);
@@ -369,28 +370,25 @@ public partial class HairGroomNative : RefCounted
             Vector3 normal = (_scalpNormal[i0] * bary.X + _scalpNormal[i1] * bary.Y + _scalpNormal[i2] * bary.Z).Normalized();
             double rootDensity = (double)density[i0] * bary.X + (double)density[i1] * bary.Y + (double)density[i2] * bary.Z;
             Vector3 rel = root - _centre;
-            double height = Math.Clamp((double)rel.Normalized().Y, 0.0, 1.0);
-            double onTop = Smoothstep(0.25, 0.85, height);
-            if (part == PartCrest)
-                onTop = Smoothstep(0.66, 0.74, height) * Smoothstep(0.04, 0.03, Math.Abs((double)rel.X));
             double own = Range(0.8, 1.1);
-            double length = (sideLen + (top - sideLen) * onTop) * own;
+            double length = LengthAt(rel, part, style);
             length *= 1.0 + (style[Front] - 1.0) * Smoothstep(0.035, 0.07, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0);
-            // Shaved there by the cut's length at this place, not by this hair's own (hair_groom.gd).
-            bool shaved = length < style[Shaved] * own;
+            // How many of the hairs are strands there, by the cut's length at this place, not by this hair's own (hair_groom.gd).
+            double stranded = Smoothstep(style[Shaved], StrandsAllFrom, length);
+            length *= own;
             if (fringe > 0.0 && rel.Z > FringeFrom && Math.Abs((double)rel.X) < 0.06)
             {
                 double thrown = FringeAside(flow, (double)rel.X) / Math.Sqrt(0.8 * 0.8 + 0.75 * 0.75);
                 length = (fringe + FringeReach * Math.Max(FringeFront - (double)rel.Z, 0.0)) * Math.Sqrt(1.0 + thrown * thrown);
                 length = Lerp(length, Math.Min(top, FringeSweptLength), style[Sweep]) * Range(0.85, 1.1);
-                shaved = false;
+                stranded = 1.0;
             }
             double layer = Uniform();
             if (rootDensity < BabyEdge && layer > rootDensity / BabyEdge)
             {
                 length = Math.Min(length, BabyLengthMin + (BabyLengthMax - BabyLengthMin) * (rootDensity / BabyEdge));
             }
-            if (shaved != shortOnly)
+            if (layer >= stranded != shortOnly)
                 continue;
             double reach = style[CombReach];
             if (fringe <= 0.0 && style[Curtain] < 0.5 && rel.Z > 0.03 && Math.Abs((double)rel.X) < 0.07)
@@ -468,6 +466,21 @@ public partial class HairGroomNative : RefCounted
             }
         }
         return Shuffled(points, colours, refs, weights, n);
+    }
+
+    /// <summary>HairGroom._length_at: how long the hair is where the scalp is [rel] from the skull's centre.</summary>
+    private static double LengthAt(Vector3 rel, int part, double[] style)
+    {
+        double height = Math.Clamp((double)rel.Normalized().Y, 0.0, 1.0);
+        double onTop = Smoothstep(0.25, 0.85, height);
+        if (part == PartCrest)
+            onTop = Smoothstep(0.66, 0.74, height) * Smoothstep(0.04, 0.03, Math.Abs((double)rel.X));
+        else
+        {
+            double fade = Math.Pow(Math.Clamp((Math.Asin(height) - FadeFrom) / (FadeTo - FadeFrom), 0.0, 1.0), FadeCurve);
+            onTop = Lerp(fade, onTop, Smoothstep(FadedSidesFrom, FadedSidesTo, style[Side]));
+        }
+        return style[Side] + (style[Top] - style[Side]) * onTop;
     }
 
     private static int LowerBound(double[] a, double value)

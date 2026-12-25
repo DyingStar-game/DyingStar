@@ -268,12 +268,24 @@ const FLYAWAY_FRONT := Vector2(0.015, 0.04)
 ## BABY_EDGE -- are no longer than BABY_LENGTH (m, at the edge .. at BABY_EDGE): without them a hairline is the rim
 ## of a wig, every hair of it as long as the cut. Longer than HairCut.SHELL_ONLY_BELOW: none is left out for it.
 const BABY_EDGE: float = 0.6
-## Share of the skin a shell of short hair hides where the hair is dense (human_hair_shell.gdshader cap_share),
-## from the shortest cut (HairCut.TOP_SHORTEST) to HairCut.SHELL_ONLY_BELOW, where strands take over with the
-## scalp seen through them (human_hair_scalp.gdshader scalp_cover, 0.85). Whole at any length, a buzz cut was a
-## black cap painted on the skull: 4 L* for black hair cut at 6 mm, where our longer hair measures 15 to 19 and
-## FFHQ's dark-haired men 13.5 (PhotoBeard's hair lightness). With these, 14.5 at 6 mm.
-const SHELL_COVER := Vector2(0.35, 0.85)
+## Hair this long (m) keeps from the eye 63 % of what the skin under it would send back, twice as long 86 %, and so on (Beer's
+## law: 200 hairs of 0.08 mm a square centimetre, half laid down, and the light goes through them twice, in and out): a man's
+## sides clipped at 3 mm are his skin, darkened. Hidden whole at any length, a buzz cut was a black cap painted on the skull,
+## where FFHQ's dark-haired men have grey sides that darken upwards (0.04 to 0.28 of the forehead's light).
+const HIDES_OVER: float = 0.0044
+## The skull's radius (m), for how far apart two places of the scalp are (_shell).
+const SCALP_RADIUS: float = 0.095
+## From this length on (m) hair is all strands; shorter, the fewer the shorter it is, down to none at HairCut.SHAVED_BELOW. As many
+## of them a few millimetres long, each far wider than a hair, were black flecks on the skin, and ended all on one line.
+const STRANDS_ALL_FROM: float = 0.013
+## Over sides as short as FADED_SIDES_FROM (m), and less and less up to FADED_SIDES_TO, the hair grows longer evenly all the way
+## up the head, between these angles (rad, 0 the ears .. PI / 2 the top) and by this power: a barber's fade, its ends one under
+## the other. As over longer sides, slowly then fast, all the hair of the top ended on one line, a cap set on the clipped sides.
+const FADE_FROM: float = 0.2
+const FADE_TO: float = 1.4
+const FADE_CURVE: float = 1.2
+const FADED_SIDES_FROM: float = 0.008
+const FADED_SIDES_TO: float = 0.02
 const BABY_LENGTH := Vector2(0.014, 0.04)
 ## Baldness from the crown (HairCut.crown_bald 1): how far round it no hair grows, and over what the hair comes back (m).
 const BALD_CROWN: float = 0.085
@@ -569,9 +581,6 @@ static func style_of(cut: HairCut) -> Dictionary:
 	var short: float = 1.0 - smoothstep(SHORT_BELOW.x, SHORT_BELOW.y, float(s["top"]))
 	s["guides"] = roundi(GUIDES * lerpf(0.6, 1.4, cut.density)
 			* minf(lerpf(1.0, SHORT_GUIDES, short), float(BUDGET_DRAW_SEGMENTS) / float(s["draw_seg"])))
-	s["shell_height"] = clampf(cut.side_length(), 0.0015, 0.0045)
-	# Under short hair (or shaved sides) the shell is the hair itself, seen end-on: many layers.
-	s["shell_layers"] = 8 if cut.side_length() < HairCut.SHELL_ONLY_BELOW else 2
 	return s
 
 
@@ -867,26 +876,23 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		var normal: Vector3 = (_head.scalp_normal[i0] * bary.x + _head.scalp_normal[i1] * bary.y + _head.scalp_normal[i2] * bary.z).normalized()
 		var root_density: float = density[i0] * bary.x + density[i1] * bary.y + density[i2] * bary.z
 		var rel: Vector3 = root - _head.centre
-		var height: float = clampf(rel.normalized().y, 0.0, 1.0)
-		var on_top: float = smoothstep(0.25, 0.85, height)
-		if cut.part == HairCut.Part.CREST:  # only the middle strip is long
-			on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
 		var own: float = _range(0.8, 1.1)
-		var length: float = (side_len + (top - side_len) * on_top) * own
+		var length: float = _length_at(rel, cut.part, style)
 		length *= 1.0 + (float(style["front"]) - 1.0) * smoothstep(0.035, 0.07, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0)
-		# Shaved there by the cut's length at this place, not by this hair's own: a top of 13 mm lost every hair
-		# drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
-		var shaved: bool = length < float(style["shaved"]) * own
+		# How many of the hairs are strands there, by the cut's length at this place, not by this hair's own: a top of 13 mm
+		# lost every hair drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
+		var stranded: float = smoothstep(float(style["shaved"]), STRANDS_ALL_FROM, length)
+		length *= own
 		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
 			# (Thrown aside, it has farther to go to end as low.)
 			var thrown: float = _fringe_aside(style["flow"], rel.x) / FRINGE_WAY.length()
 			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * sqrt(1.0 + thrown * thrown)
 			length = lerpf(length, minf(top, FRINGE_SWEPT_LENGTH), float(style["sweep"])) * _range(0.85, 1.1)
-			shaved = false
+			stranded = 1.0
 		var layer: float = _uniform()
 		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
 			length = minf(length, lerpf(BABY_LENGTH.x, BABY_LENGTH.y, root_density / BABY_EDGE))
-		if shaved:
+		if layer >= stranded:  # (those that lie on the head stay)
 			continue  # the shell is the hair
 		# Without a fringe the front is combed back all along, or it falls over the forehead -- but for a curtain's,
 		# which falls from its parting (CURTAIN_LENGTH).
@@ -1451,85 +1457,59 @@ func _bank_point(compact: int) -> Vector3:
 	return _head.scalp_position[at] if at < _head.scalp_vertex.size() and _head.scalp_vertex[at] == compact else Vector3.ZERO
 
 
-## The shell: the scalp's triangles lifted in layers where hair grows (groom.shell), drawn as hair seen
-## end-on (human_hair_shell.gdshader).
-## Under a head of hair whose strands cover it all (sides not shaved), only the cap, drawn as the scalp seen
-## through the hairs (style "scalp", human_hair_scalp.gdshader): a shade fading out over the whole hairline,
-## where the shell's cap appeared at a density of 0.85 and drew a hard edge inside it. A buzz cut and shaved
-## sides keep the shell: there it is the hair.
+## How long the hair of [param style] is (m) where the scalp is [param rel] from the skull's centre, before what the front, a
+## fringe and chance make of it: the top's over the head, the sides' below, one becoming the other in between.
+static func _length_at(rel: Vector3, part: int, style: Dictionary) -> float:
+	var height: float = clampf(rel.normalized().y, 0.0, 1.0)
+	var on_top: float = smoothstep(0.25, 0.85, height)
+	if part == HairCut.Part.CREST:  # only the middle strip is long
+		on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
+	else:
+		var fade: float = pow(clampf((asin(height) - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0), FADE_CURVE)
+		on_top = lerpf(fade, on_top, smoothstep(FADED_SIDES_FROM, FADED_SIDES_TO, float(style["side"])))
+	return float(style["side"]) + (float(style["top"]) - float(style["side"])) * on_top
+
+
+## The shell: the scalp's triangles where hair grows, half a millimetre over the skin, drawn as the scalp seen through the
+## hairs (human_hair_scalp.gdshader): a shade fading out over the whole hairline, and the lighter the shorter the hair is
+## there. A buzz cut and shaved sides are that shade alone but from close by (HairPortrait). They were layers of dots, one
+## a hair: smaller than a pixel from three metres, a few black specks on a bare skin.
 func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> HumanAssetData:
-	var layers: int = style["shell_layers"]
-	var height: float = style["shell_height"]
-	var first: float = 0.0005
-	var under: float = 0.0 if cut.shell_only() else 1.0  # strands over it: the hairline is theirs
-	var scalp: bool = not cut.shell_only() and cut.side_length() >= HairCut.SHELL_ONLY_BELOW
-	if scalp:
-		layers = 1
 	# (Coily hair closes over its parting, and a fringe cut straight covers the parting's end.)
-	var parting: Vector2 = parting_of(style, _head) if scalp and float(style["coily"]) < 0.5 else Vector2.INF
+	var parting: Vector2 = parting_of(style, _head) if float(style["coily"]) < 0.5 and not cut.shell_only() else Vector2.INF
 	var parted_to: float = FRINGE_FALLS.x if float(style["fringe"]) > 0.0 and float(style["sweep"]) < 0.5 else INF
-	var render: int = _head.shell_vertex.size()
-	var grain := PackedFloat32Array()
-	grain.resize(render)
-	for r in render:
-		grain[r] = _uniform()
-	# Only the triangles where some hair grows.
-	var tris := PackedInt32Array()
-	for t in _head.shell_index.size() / 3:
-		var any: bool = false
-		for j in 3:
-			any = any or density[_head.shell_vertex[_head.shell_index[t * 3 + j]]] > 0.004
-		if any:
-			tris.append_array(_head.shell_index.slice(t * 3, t * 3 + 3))
 	var asset := HumanAssetData.new()
 	asset.kind = &"hair"
 	asset.part = 0
 	asset.id = StringName("cut_" + cut.key())
 	asset.gender = &"any"
-	asset.style = &"scalp" if scalp else &"shell"
-	if not scalp:
-		# The shorter the hair, the more skin between it: a buzz cut's own length, shaved sides' under longer hair.
-		var short_hair: float = cut.top_length() if cut.shell_only() else cut.side_length()
-		asset.shell_cover = lerpf(SHELL_COVER.x, SHELL_COVER.y, clampf(inverse_lerp(HairCut.TOP_SHORTEST,
-				HairCut.SHELL_ONLY_BELOW, short_hair), 0.0, 1.0))
+	asset.style = &"scalp"
 	asset.albedo = load("res://assets/_universe/characters/human/hair/hair_shell.png")
 	asset.scale_pairs = PackedInt32Array([-1, -1, -1, -1, -1, -1])
 	asset.scale_ref = PackedFloat32Array([1.0, 1.0, 1.0])
-	# The cap first, then the tips, then the layers between: from afar the first ones are enough.
-	var order: Array[int] = [0]
-	if layers > 1:
-		order.append(layers - 1)
-	if layers > 2:
-		order.append(layers / 2)
-	for k in layers:
-		if not order.has(k):
-			order.append(k)
-	for layer in layers:
-		var t: float = float(layer) / maxi(layers - 1, 1)
-		var lift: float = first + (height - first) * t if layers > 1 else first
-		for r in render:
-			var v: int = _head.shell_vertex[r]
-			var compact: int = _head.scalp_vertex[v]
-			asset.refs.append_array([compact, compact, compact])
-			asset.weights.append_array([1.0, 0.0, 0.0])
-			asset.offsets.append(_head.scalp_normal[v] * lift)
-			asset.vertex.append(layer * render + r)
-			asset.uv.append(_head.shell_uv[r])
-			asset.tangent.append_array(_head.shell_tangent.slice(r * 4, r * 4 + 4))
-			asset.bones.append_array([_head.head_bone, 0, 0, 0])
-			asset.bone_weights.append_array([1.0, 0.0, 0.0, 0.0])
-			if scalp:
-				var at: Vector3 = _head.scalp_position[v] - _head.centre
-				var along: float = minf(at.z - parting.y, parted_to - at.z)
-				asset.color.append(Color(clampf(0.5 + 0.5 * (at.x - parting.x) / PART_TOLD.x, 0.0, 1.0),
-						clampf((along / PART_TOLD.y + 0.125) / 1.125, 0.0, 1.0), t, density[v]))
-			else:
-				asset.color.append(Color(under, grain[r], t, density[v]))
-	for layer in order:
-		for k in tris.size():
-			asset.index.append(tris[k] + layer * render)
-	if layers > 3:
-		asset.lods.append_array([0.003, 3.0 / layers])
-	if layers > 1:
-		asset.lods.append_array([0.008, 1.0 / layers])
+	for r in _head.shell_vertex.size():
+		var v: int = _head.shell_vertex[r]
+		var compact: int = _head.scalp_vertex[v]
+		var at: Vector3 = _head.scalp_position[v] - _head.centre
+		var along: float = minf(at.z - parting.y, parted_to - at.z)
+		asset.refs.append_array([compact, compact, compact])
+		asset.weights.append_array([1.0, 0.0, 0.0])
+		asset.offsets.append(_head.scalp_normal[v] * 0.0005)
+		asset.vertex.append(r)
+		# In metres over the scalp, round from its top: the skin's own square is four times narrower behind the head.
+		var round_it := Vector2(at.x, at.z)
+		asset.uv.append(round_it.normalized() * atan2(round_it.length(), at.y) * SCALP_RADIUS)
+		asset.tangent.append_array(_head.shell_tangent.slice(r * 4, r * 4 + 4))
+		asset.bones.append_array([_head.head_bone, 0, 0, 0])
+		asset.bone_weights.append_array([1.0, 0.0, 0.0, 0.0])
+		asset.color.append(Color(clampf(0.5 + 0.5 * (at.x - parting.x) / PART_TOLD.x, 0.0, 1.0),
+				clampf((along / PART_TOLD.y + 0.125) / 1.125, 0.0, 1.0),
+				1.0 - exp(-_length_at(at, cut.part, style) / HIDES_OVER), density[v]))
+	# Only the triangles where some hair grows.
+	for t in _head.shell_index.size() / 3:
+		var any: bool = false
+		for j in 3:
+			any = any or density[_head.shell_vertex[_head.shell_index[t * 3 + j]]] > 0.004
+		if any:
+			asset.index.append_array(_head.shell_index.slice(t * 3, t * 3 + 3))
 	return asset

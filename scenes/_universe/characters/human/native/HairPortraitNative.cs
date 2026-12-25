@@ -51,9 +51,9 @@ public partial class HairPortraitNative : RefCounted
     private const int RelaxPasses = 16;
     /// <summary>How far a lock's middle stands over its edges (m): the shader's lock_relief.</summary>
     private const double LockRelief = 0.003;
-    /// <summary>The width over the others' of hair of a few millimetres, where the drawn hairs are as many a real head has
-    /// (its skin shows between them), and the lengths (m) over which that goes to the others'.</summary>
-    private const double ShortWidth = 0.7, ShortFrom = 0.010, ShortTo = 0.022;
+    /// <summary>Hair of a few millimetres stands by itself, hair by hair: this much of the others' width, in no wisp nor lock (in
+    /// tufts, clipped sides were a black fur), and the lengths (m) over which it becomes like theirs.</summary>
+    private const double ShortWidth = 0.5, ShortFrom = 0.010, ShortTo = 0.022;
     /// <summary>How near the skin (m) hair follows this head's own scalp, and how far off it no longer does.</summary>
     private const double FollowsFrom = 0.02, FollowsTo = 0.09;
     /// <summary>Along how many points of a guide that is worked out, at most.</summary>
@@ -258,6 +258,7 @@ public partial class HairPortraitNative : RefCounted
             double grown = length[found[0]] * share[0] + length[found[1]] * share[1] + length[found[2]] * share[2];
             double full = Smoothstep(ShortFrom, ShortTo, grown);
             wide *= ShortWidth + (1.0 - ShortWidth) * full;
+            solid *= full;  // (seen through where it is thinner than a pixel: fewer of them, opaque, were black strokes on bare skin)
             double layer = 0.0, clipped = 0.0;
             for (int j = 0; j < 3; j++)
             {
@@ -270,8 +271,8 @@ public partial class HairPortraitNative : RefCounted
             if (random.NextDouble() < sparse * SmallHairs)
                 left *= 0.12 + 0.38 * random.NextDouble();
             // How strongly the hairs of a guide draw together towards the tip: some locks tight, others loose.
-            double pull = isFlyaway ? 0.0 : knobs[StrandPull] * (0.15 + 0.85 * Hash(found[0])) * (0.7 + 0.3 * random.NextDouble());
-            wisp *= knobs[WispPull] * (0.4 + 0.6 * random.NextDouble());
+            double pull = isFlyaway ? 0.0 : knobs[StrandPull] * (0.15 + 0.85 * Hash(found[0])) * (0.7 + 0.3 * random.NextDouble()) * full;
+            wisp *= knobs[WispPull] * (0.4 + 0.6 * random.NextDouble()) * full;
             Vector3 rel = rooted - centre;
             int k = rank[h] / HairsARow * HairsARow * HairTexels * 4 + rank[h] % HairsARow * HairTexels * 4;
             table[k] = (float)rel.X;

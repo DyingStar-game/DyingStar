@@ -38,7 +38,7 @@ func test_every_light_of_a_character_takes_the_ceiling_lamps() -> void:
 func test_the_lamps_compile_with_the_shaders() -> void:
 	# A light() that names LIGHT_IS_AREA must still be a shader the engine takes: a broken one draws nothing.
 	for file: String in ["human_skin.gdshader", "human_hair_strands.gdshader", "human_hair_portrait.gdshader",
-			"human_beard_portrait.gdshader", "human_hair_shell.gdshader", "human_hair_scalp.gdshader"]:
+			"human_beard_portrait.gdshader", "human_hair_scalp.gdshader"]:
 		var shader: Shader = load(SHADERS + file)
 		assert_not_null(shader, file)
 		assert_gt(shader.get_shader_uniform_list().size(), 0, "%s compiles (its uniforms are listed)" % file)

@@ -16,8 +16,6 @@ const USERS := {
 			"res://scenes/_universe/characters/human/character_materials.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc":
 			"res://scenes/_universe/characters/human/character_materials.gd",
-	"res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader":
-			"res://scenes/_universe/characters/human/character_materials.gd",
 	"res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader":
 			"res://scenes/_universe/characters/human/character_materials.gd",
 }
