@@ -161,7 +161,9 @@
   "lightblue",
   "deepblue",
   "grey",
-  "ice"
+  "ice",
+  "browndark",
+  "amber"
  ],
  "origins": [
   "Race_African",

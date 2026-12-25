@@ -78,7 +78,7 @@ const EYE_LIGHTNESS_WEIGHT: float = 0.3
 ## An iris' family is told first, the catalogue colour then within it (eye_colour_for): EYE_TINTS' indices of the brown,
 ## hazel/green and blue/grey eyes. Matched against the tints alone, by hue, brown eyes came out green or blue more often
 ## than not (27 of 66 photos right) and a webcam's pink whites made them bluer still.
-const EYE_FAMILIES: Array = [[0, 1], [2, 3], [4, 5, 6, 7, 8]]
+const EYE_FAMILIES: Array = [[0, 1, 9, 10], [2, 3], [4, 5, 6, 7, 8]]
 ## The families' means of [log of the iris' lightness over the white's, log of its red over blue over the white's, log of
 ## the iris' own green over blue], and the inverse of their pooled spread: a linear discriminant, equal odds per family,
 ## fitted on 66 FFHQ faces whose eyes were labelled by eye (2026-11-16), each also shrunk to a webcam's (an iris ~10 px,

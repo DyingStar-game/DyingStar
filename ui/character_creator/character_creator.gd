@@ -82,7 +82,8 @@ const EYE_SWATCHES: Dictionary = {
 	"green": [Color(0.35, 0.5, 0.25), "%%CHAR_EYE_GREEN"], "bluegreen": [Color(0.3, 0.5, 0.5), "%%CHAR_EYE_BLUEGREEN"],
 	"blue": [Color(0.3, 0.45, 0.7), "%%CHAR_EYE_BLUE"], "lightblue": [Color(0.5, 0.65, 0.85), "%%CHAR_EYE_LIGHTBLUE"],
 	"deepblue": [Color(0.15, 0.25, 0.55), "%%CHAR_EYE_DEEPBLUE"], "grey": [Color(0.55, 0.58, 0.6), "%%CHAR_EYE_GREY"],
-	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"],
+	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"], "browndark": [Color(0.16, 0.09, 0.05), "%%CHAR_EYE_DARKBROWN"],
+	"amber": [Color(0.7, 0.42, 0.12), "%%CHAR_EYE_AMBER"],
 }
 ## The swatch of bare lips, among the colours they may wear (CharacterAppearance.LIP_TINTS).
 const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
