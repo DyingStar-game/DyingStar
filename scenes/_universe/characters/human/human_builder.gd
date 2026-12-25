@@ -561,6 +561,29 @@ static func stature_of(order: Order, points := PackedVector3Array()) -> float:
 	return order.stature
 
 
+## The triangles of body zone [param z] that a garment of [param worn] leaves in sight under its edge although it hides one of
+## their corners (HumanAssetData.shown), when nothing else hides any: [param hidden], by how many each body vertex is.
+static func shown_at_edges(worn: Array[HumanAssetData], hidden: PackedByteArray, z: int) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var bank: HumanBank = HumanMorph.shared().bank
+	var first: int = floori(bank.zone_index_ptr[z] / 3.0)
+	var count: int = floori(_zone_index[z].size() / 3.0)
+	for asset in worn:
+		for t in asset.shown:
+			if t < first or t >= first + count:
+				continue
+			var corners: PackedInt32Array = _zone_index[z].slice(3 * (t - first), 3 * (t - first) + 3)
+			var by_it_alone: bool = true
+			for corner in corners:
+				var v: int = _zone_map[z][corner]
+				if hidden[v] != 0:
+					var at: int = asset.delete.bsearch(v)
+					by_it_alone = by_it_alone and hidden[v] == 1 and at < asset.delete.size() and asset.delete[at] == v
+			if by_it_alone:
+				out.append_array(corners)
+	return out
+
+
 ## Bake a body (any thread, after prepare()). template: the template skeleton's global rest of each bank
 ## bone (its rotations are kept, its bone directions are the T pose the body is turned to).
 static func build(order: Order, template: Array[Transform3D]) -> Baked:
@@ -591,11 +614,11 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 			worn.insert(order.hair_at + k, hair[k])
 	if not order.live:
 		baked.hair_colliders = _hair_colliders(baked, bank, morph, points, joints, worn)
-	var hidden := PackedByteArray()
+	var hidden := PackedByteArray()  # by how many of what is worn
 	hidden.resize(points.size())
 	for asset in worn:
 		for v in asset.delete:
-			hidden[v] = 1
+			hidden[v] += 1
 	# A garment under another is not drawn where it hangs on skin the one over it hides (a trouser leg in a boot).
 	var under: Dictionary = {}  # garment instance id -> per garment vertex, 1 when hidden by those over it
 	var over := PackedByteArray()
@@ -651,6 +674,7 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 		var a: int = bank.zone_vertex_ptr[z]
 		var b: int = bank.zone_vertex_ptr[z + 1]
 		var visible: PackedInt32Array = morph.visible_triangles(_zone_index[z], _zone_map[z], hidden)
+		visible.append_array(shown_at_edges(worn, hidden, z))
 		if shut and zone == FACE_ZONE:
 			visible.append_array(morph.visible_triangles(_mouth_cap, _zone_map[z], hidden))
 		if visible.is_empty():

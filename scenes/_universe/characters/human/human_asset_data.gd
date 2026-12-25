@@ -73,6 +73,9 @@ extends Resource
 @export var style: StringName
 ## Compact body vertices hidden under this asset (their triangles are dropped from the body).
 @export var delete: PackedInt32Array
+## Body triangles (their number in the bank's body_index) drawn although `delete` has one of their corners: those one can look
+## at under the edge of a garment. `delete` is in ascending order then.
+@export var shown: PackedInt32Array
 ## Colour texture (alpha = coverage for hair, brows and lashes).
 @export var albedo: Texture2D
 ## Tangent-space normal map, or null.

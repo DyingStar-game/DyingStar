@@ -24,8 +24,10 @@ can be worn together come from the GDD page "Équipements du personnage" (techni
   - `ds_body_signature`. A garment carries it, and the game refuses a garment bound to another body.
 - `convert_bank_outfits.py`: MakeHuman's outfits (refit_outfits.py put them in the bank) become garment
   files, unchanged to the bit. `--strip` takes them out of the bank npz.
-- `hide_again.py`: hides more of the skin a garment already made covers, what lies close under the cloth and well inside
-  its edges. MakeHuman's own lists stopped some 3 cm short of a collar: a strong neck came through the shirt there.
+- `hide_again.py`: sets again what a garment already made hides of the skin. More, where the skin lies close under the cloth,
+  well inside its edges: MakeHuman's own lists stopped some 3 cm short of a collar, and a strong neck came through the shirt
+  there. Less at the edges themselves, triangle by triangle (`shown`): a triangle hidden by its far corner left a black hole
+  beside a neck, under a sleeve or a pair of shorts. Look at the result on strong, heavy and thin bodies, from above too.
 - `garment_labels.py`: registers a garment in `human_catalogue.json` and the frozen order the tests check.
   It also names every garment in `localisation.csv` (`%%GARMENT_<ID>`).
 
