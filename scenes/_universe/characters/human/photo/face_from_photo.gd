@@ -32,7 +32,10 @@ const BALD_AMOUNT: float = 0.3
 ## Measured again with the fit about the reader (2026-12-14, shape_of): the eyes read 0.406 wide and 0.126 open with
 ## Eye_Size at 0.2 (0.79 and 0.40 of the spread under the photos'), 0.415 and 0.133 at 0.4 (0.39 and 0.15 under); the
 ## mouth 0.804 (0.20 over), the lower lip 0.146 (0.05 over). To measure after any change of the shape's chain.
-const RENDER_LEAN: Dictionary = {"Eye_Size": 0.4, "Mouth_Lips_Length": -0.2, "Mouth_Lips_LowerAngle": 0.2}
+## Again with real eyes round the lids and faces that age as filmed heads do (2026-12-25, distances over that between the
+## eyes' outer corners, both seen from the same height): the eyes, the mouth and the lips within 0.15 of the photos' spread, the
+## nose's width 0.53 under (1.4 mm); 0.36 with Nose_Width at 0.5, half its way (a photo's nearer lens widens a nose too).
+const RENDER_LEAN: Dictionary = {"Eye_Size": 0.4, "Mouth_Lips_Length": -0.2, "Mouth_Lips_LowerAngle": 0.2, "Nose_Width": 0.5}
 
 static var _detector: Object = null
 
@@ -53,8 +56,8 @@ static func available() -> bool:
 	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
 
 
-## [param look] with RENDER_LEAN taken off: its eyes, its mouth's length and its lower lip moved by what our renders
-## show of them against the photos'.
+## [param look] with RENDER_LEAN taken off: its eyes, its mouth's length, its lower lip and its nose moved by what our
+## renders show of them against the photos'.
 static func without_render_lean(look: CharacterAppearance) -> CharacterAppearance:
 	var out: CharacterAppearance = look.duplicate_appearance()
 	for key: String in RENDER_LEAN:

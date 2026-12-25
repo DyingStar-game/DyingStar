@@ -367,8 +367,10 @@ func test_what_our_renders_show_against_photos_is_taken_off() -> void:
 	var eyes: int = CharacterAppearance.modifier_id("Eye_Size")
 	var mouth: int = CharacterAppearance.modifier_id("Mouth_Lips_Length")
 	for key: String in FaceFromPhoto.RENDER_LEAN:
-		assert_ne(CharacterAppearance.modifier_id(key), -1, "%s is a slider of the creator" % key)
-		assert_true(FaceFit.keys().has(key), "and one the fit sets")
+		var id: int = CharacterAppearance.modifier_id(key)
+		assert_ne(id, -1, "%s is a slider of the creator" % key)
+		look.modifiers[id] = 0.3
+		assert_false(look.body_modifiers().has(id), "%s is not kept from the base: it would grow from photo to photo" % key)
 	look.modifiers[eyes] = 0.1
 	look.modifiers[mouth] = -0.95
 	var made: CharacterAppearance = FaceFromPhoto.without_render_lean(look)
