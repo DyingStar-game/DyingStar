@@ -627,25 +627,29 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 	var bald: float = cut.crown_bald * BALD_CROWN
 	var bare: float = smoothstep(0.0, BALD_BARE, cut.crown_bald)
 	var forward: float = smoothstep(BALD_FORWARD.x, BALD_FORWARD.y, cut.crown_bald) * BALD_REACH
+	var line_points: PackedVector3Array = _front_points(cut)
 	var out := PackedFloat32Array()
 	out.resize(_head.scalp_vertex.size())
 	for v in out.size():
 		var p: Vector3 = _head.scalp_position[v]
 		var rel: Vector3 = (p - _head.centre).normalized()
-		var temples: float = smoothstep(0.25, 0.75, absf(rel.x)) * smoothstep(-0.2, 0.4, rel.z)
 		# The bank's hairline sits ~3 cm low at the front for FFHQ's (a bare forehead of 0.94 eye distances
 		# under hair worn without a fringe): the front line replaces it there.
 		var azimuth: float = absf(atan2(rel.x, rel.z))
 		var front: float = _front_line(azimuth, cut.round_line) - LOW_LINE_DROP * cut.low_line
 		var bank_line: float = rel.y - _head.scalp_above[v]
-		var line: float = maxf(bank_line, front) + cut.recession * (0.12 + 0.22 * temples)
+		var line: float = maxf(bank_line, front) + _receded(rel, cut.recession)
 		# How far inside the hairline (m), across it: the line is level over the forehead and falls steeply at the
 		# temples, where the height over it says nothing of how near it is.
 		var slope: float = (_front_line(azimuth + LINE_SLOPE_OVER, cut.round_line) - _front_line(azimuth - LINE_SLOPE_OVER, cut.round_line)) \
 				/ (2.0 * LINE_SLOPE_OVER) if front > bank_line else 0.0
 		var level: float = maxf(Vector2(rel.x, rel.z).length(), 0.1)
 		var across: float = (p - _head.centre).length() / Vector2(level, slope / level).length()
-		var inside: float = minf(_head.scalp_edge[v], (rel.y - line) * across + RAISED_LINE_LEAD)
+		var above: float = (rel.y - line) * across
+		if front > bank_line and above > 0.0 and above < HAIRLINE_WIDTH:
+			# (True near the line alone: over a temple, where it falls, that made two bare patches of the top of the head.)
+			above = maxf(above, _off_line(rel, line_points) * (p - _head.centre).length())
+		var inside: float = minf(_head.scalp_edge[v], above + RAISED_LINE_LEAD)
 		var d: float = smoothstep(0.0, HAIRLINE_WIDTH, inside)
 		if bald > 0.0:
 			d *= lerpf(1.0, smoothstep(bald, bald + BALD_FADE, _from_crown(p, forward)), bare)
@@ -664,6 +668,37 @@ func _from_crown(p: Vector3, forward: float) -> float:
 	if forward <= 0.0 or ahead <= 0.0:
 		return near
 	return minf(near, Vector2(asin(clampf(at.x / at.length(), -1.0, 1.0)) * at.length(), maxf(ahead - forward, 0.0)).length())
+
+
+## How much higher (0..1 of the skull) a hairline receded by [param recession] is at [param rel] (from the skull's centre, one
+## long): the most at the temples.
+static func _receded(rel: Vector3, recession: float) -> float:
+	return recession * (0.12 + 0.22 * smoothstep(0.25, 0.75, absf(rel.x)) * smoothstep(-0.2, 0.4, rel.z))
+
+
+## The front hairline of [param cut] on the left half of a skull one unit round, from the middle back.
+static func _front_points(cut: HairCut) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for k in LINE_AZIMUTH.size() - 1:
+		for step in 3:
+			var azimuth: float = lerpf(LINE_AZIMUTH[k], LINE_AZIMUTH[k + 1], step / 3.0)
+			var height: float = _front_line(azimuth, cut.round_line) - LOW_LINE_DROP * cut.low_line
+			for _receding in 2:  # (it recedes by where it is)
+				var level: float = sqrt(maxf(1.0 - height * height, 0.0))
+				var at := Vector3(sin(azimuth) * level, height, cos(azimuth) * level)
+				height = minf(_front_line(azimuth, cut.round_line) - LOW_LINE_DROP * cut.low_line + _receded(at, cut.recession), 0.999)
+			var level: float = sqrt(1.0 - height * height)
+			out.append(Vector3(sin(azimuth) * level, height, cos(azimuth) * level))
+	return out
+
+
+## How far [param rel] (from the skull's centre, one long) is from [param line] (_front_points), the skull one unit round.
+static func _off_line(rel: Vector3, line: PackedVector3Array) -> float:
+	var there := Vector3(absf(rel.x), rel.y, rel.z)
+	var nearest: float = INF
+	for k in line.size() - 1:
+		nearest = minf(nearest, there.distance_squared_to(Geometry3D.get_closest_point_to_segment(there, line[k], line[k + 1])))
+	return sqrt(nearest)
 
 
 ## The front hairline's height at [param azimuth] (rad, either side): LINE_ROUND when [param round_line], else LINE_SQUARE.

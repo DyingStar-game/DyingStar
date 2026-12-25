@@ -281,6 +281,22 @@ func test_clipped_sides_fade_into_the_top() -> void:
 	assert_gt(last, 0.95, "near the top, all hidden")
 
 
+## The top of a head is as full as its sides: far over a hairline that falls steeply at the temples, how near it was came from
+## its slope, and two patches of the skull were half bare under a cut of a few millimetres.
+func test_the_top_of_the_head_has_no_bare_patch() -> void:
+	var head: HairHead = HairHead.shared()
+	for round_line: bool in [false, true]:
+		var cut := HairCut.preset("buzz")
+		cut.round_line = round_line
+		var density: PackedFloat32Array = HairGroom.new(head).root_weights(cut)[1]
+		var barest: float = 1.0
+		for v in density.size():
+			var rel: Vector3 = (head.scalp_position[v] - head.centre).normalized()
+			if rel.y > 0.9 and rel.z < 0.38:
+				barest = minf(barest, density[v])
+		assert_gt(barest, 0.9, "round hairline %s" % round_line)
+
+
 ## The shell's own square is the scalp in metres: on the skin's, four times narrower behind the head, its tufts were dashes.
 func test_the_shell_is_laid_out_in_metres() -> void:
 	var shell: HumanAssetData = HairGroom.new(HairHead.shared()).grow(HairCut.preset("buzz"))[0]
