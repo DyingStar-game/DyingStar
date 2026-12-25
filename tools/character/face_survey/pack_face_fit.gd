@@ -1,8 +1,8 @@
 extends Node
 
-## Packs the face survey's landmark correspondences (corr.npz, tools/character/face_survey/correspond.py) into the
-## game's FaceFitData resource, for fitting a face to photos in the game, with the learned landmarks -> shape map
-## (regress.py train-views' model.npz). Run headless:
+## Packs where MediaPipe's landmarks lie on our heads and how surely (corr.npz, tools/character/real_heads/
+## reader_marks.py) into the game's FaceFitData resource, for fitting a face to photos in the game, with the learned
+## landmarks -> shape map (regress.py train-views' model.npz). Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/pack_face_fit.tscn -- --npz=<corr.npz> [--model=<model.npz>]
 ##       [--reader=<ava_reader.npz>]  (the slider reader learnt on real faces: ava/ava_learn.py --export)
 
@@ -31,8 +31,11 @@ func _pack(path: String, model: String, reader: String = "") -> int:
 	data.vertices = _payload("vertices", "<i4").to_int32_array()
 	data.bary = _payload("bary", "<f4").to_float32_array()
 	data.valid = _payload("valid", "|b1")
-	if data.vertices.size() != FaceFitData.LANDMARKS * 3 or data.valid.size() != FaceFitData.LANDMARKS:
-		push_error("unexpected sizes: %d vertices, %d valid" % [data.vertices.size(), data.valid.size()])
+	data.sureness = _payload("sureness", "<f4").to_float32_array()
+	if data.vertices.size() != FaceFitData.LANDMARKS * 3 or data.valid.size() != FaceFitData.LANDMARKS \
+			or data.sureness.size() != FaceFitData.LANDMARKS:
+		push_error("unexpected sizes: %d vertices, %d valid, %d sureness" % [data.vertices.size(), data.valid.size(),
+				data.sureness.size()])
 		return 1
 	_zip.close()
 	if not model.is_empty():

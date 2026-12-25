@@ -74,6 +74,27 @@ $PY population.py $W/means_first.json $W/means_more.json
 `write_keys.py` writes its sliders whole each time, always last in the catalogue: a slider is known by its place there, and a
 saved character must find its own again.
 
+## The photo reader
+
+A face is made from a photo by laying our head's landmarks on the photo's (`FaceFromPhoto`). Once the heads change, so do the
+places the detector sees them at, and the sliders that make a real head. Both are read again on random people of ours, hair and
+clothes on, and on the 256 people's meshes:
+
+```bash
+# 8. Where the landmarks lie on our heads, and how surely (S: a folder of its own; people.json, looks.json, shapes.json: looks.tscn's).
+godot --headless --path ../../.. res://tools/character/real_heads/looks.tscn -- --random=<seed>:300 --out=$S/marks
+godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --looks=$S/marks_looks.json --front --rise=5 --size=512 \
+    --poses --out=$S/marks_drawn
+$PY $SURVEY/landmarks.py $TASK $S/marks_drawn/lm.npz $S/marks_drawn
+$PY reader_marks.py $S/marks_shapes.json $S/marks_drawn <the last corr.npz> $S/corr.npz
+#    The reader (../face_survey/README.md, 9.), on today's two bases.
+godot --headless --path ../../.. res://tools/character/face_survey/eval_now.tscn -- --model --out=$S/bases
+$PY $SURVEY/ava/ava_targets.py $S/bases <Ava-256's folder>/targets.json
+$PY -I $SURVEY/ava/ava_learn.py $S/bases --export $S/reader.npz
+godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz --reader=$S/reader.npz
+#    Last, FaceFromPhoto.RENDER_LEAN: photo_pairs.tscn --list= on photos, both read by landmarks.py.
+```
+
 ## What it reaches
 
 - The 61 keys make these 256 people within 1.36 mm (rms over the face); their measures keep 0.96 of their spread.

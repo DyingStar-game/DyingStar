@@ -3,7 +3,7 @@ extends Resource
 
 ## Where MediaPipe's 478 face landmarks lie on our head, for fitting a face to photos in the game (FaceFit):
 ## each landmark is a point of one triangle of the bank's mesh (three vertices and their barycentric weights).
-## Measured on our own neutral head (tools/character/face_survey/correspond.py: rays cast on its render), packed
+## Measured on renders of random people of ours (tools/character/real_heads/reader_marks.py: rays cast on them), packed
 ## by tools/character/face_survey/pack_face_fit.tscn -- no person's data. Never edit by hand.
 ##
 ## It also carries the learned map from landmarks to the face's shape (tools/character/face_survey/regress.py,
@@ -20,6 +20,10 @@ const LANDMARKS: int = 478
 @export var bary: PackedFloat32Array
 ## Per landmark, 1 when it found our head (a few, deep in the mouth, did not).
 @export var valid: PackedByteArray
+## Per landmark, how much it counts in the fit, 1 for a middling one inside the face: more where the detector always
+## sees it at the same place of our heads (the lids, the lips: 0.7 mm), less where it wanders from a picture to the
+## next (the forehead, the jaw, the cheeks' outline: 3 mm).
+@export var sureness: PackedFloat32Array
 
 @export_group("Shape regression")
 ## The bank vertices the predicted shape is given at (the face's front, regress.py face_vertex_set).

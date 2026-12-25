@@ -63,19 +63,24 @@ class Drawn:
         uv = np.stack([size / 2 + far * v[:, 0], size / 2 - far * v[:, 1]], 1)
         return head.cast(uv, -v[:, 2], self.front, self.lm["points"][i][:, :2] * size)
 
-    def places(self):
-        """Per landmark, its median place on our head at rest, both sides alike: (vertices, barycentrics), and the points."""
+    def seen(self):
+        """Per picture, its landmarks on our head at rest, mm; NaN for those that fell beside the face."""
         global _drawn
         _drawn = self
         with Pool(8) as pool:
             got = np.array(pool.map(_cast_drawn, range(len(self.lm["paths"])), chunksize=4))
-        tri, rest = got[..., 0].astype(int), self.people.head.rest
-        p = (rest[self.front[np.maximum(tri, 0)]] * got[..., 1:, None]).sum(2)
+        tri = got[..., 0].astype(int)
+        p = (self.people.head.rest[self.front[np.maximum(tri, 0)]] * got[..., 1:, None]).sum(2)
         p[tri < 0] = np.nan
-        p = np.nanmedian(p, 0)
+        print("landmarks on our own drawings: found %.3f" % (tri >= 0).mean())
+        return p
+
+    def places(self, seen=None):
+        """Per landmark, its median place on our head at rest, both sides alike: (vertices, barycentrics), and the points."""
+        p = np.nanmedian(self.seen() if seen is None else seen, 0)
         p[:468] = (p[:468] + p[mark_mirror()] * [-1, 1, 1]) / 2
-        _, t, b, off = head.closest_on_mesh(p, rest, self.front)
-        print("landmarks on our own drawings: found %.3f, %.2f mm off the surface at most" % ((tri >= 0).mean(), off[:468].max()))
+        _, t, b, off = head.closest_on_mesh(p, self.people.head.rest, self.front)
+        print("their median places: %.2f mm off the surface at most" % off[:468].max())
         return self.front[t], b, p
 
 

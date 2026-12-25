@@ -101,13 +101,14 @@ cd ~/datasets/ffhq
    fits the creator's sliders to every mesh, for the man's and the woman's base (`eval_now.oracle`: 0.81 mm);
    `ava/ava_learn.py` learns a ridge from the photos' landmarks (aligned per view as `FaceFitNative.Read` does) to
    those sliders, per base and set of views, judges it on NoW (independent people) and `--export`s it for
-   `pack_face_fit.tscn --reader=`. On NoW (metrical, 20 people): the reader alone 1.72 mm from the front, 1.64
+   `pack_face_fit.tscn --reader=`. Bases that change (their sex, age and origins' faces) ask for all three again. On NoW (metrical, 20 people): the reader alone 1.72 mm from the front, 1.64
    with both sides; half the reader and half the landmark fit (the game's until 2026-12-14) 1.61 from
    the front, 1.59 with the sides -- against 1.78 for the landmark fit alone and 1.96 for the base face.
    Since then the game fits the front photo's landmarks about the reader's sliders (`FaceFromPhoto.shape_of`, its
    ridge at `SHAPE_PRIOR` of its strength): halved with the reader, the fit no longer landed on its photo, and every
    face came out near the same one. `photo_pairs.tscn --overlay` shows it per photo (below); `shape_of`'s comment
-   has the figures on FFHQ photos and on NoW through the whole chain.
+   has the figures on FFHQ photos and on NoW through the whole chain. The fit counts each landmark by how surely the
+   detector sees it at its place of our heads (`FaceFitData.sureness`, `../real_heads/reader_marks.py`).
    The targets are fitted with a ridge of 0.01 (`AVA_RIDGE`) over FaceFit's keys, the creator's nine nose sliders
    among them: with 0.001 FLAME's directions chased the meshes' details (rms 1.44 on NoW's scans, 7 % at their
    bounds) and the reader learnt those extremes -- a pointed nose on a webcam photo; the nose sliders bring the

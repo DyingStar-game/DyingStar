@@ -18,7 +18,7 @@ const MODELS: String = "res://assets/_universe/characters/human/face_models"
 const LEARN_SHAPE: bool = false
 ## The strength of the ridge that holds the fitted face to the reader's (FaceFit.fit's prior_scale): lower follows the
 ## photo's landmarks closer, and their noise with them (shape_of() has the figures).
-const SHAPE_PRIOR: float = 0.3
+const SHAPE_PRIOR: float = 0.5
 ## A head with less hair than this (PhotoHair "amount", in half face heights squared) is shaven.
 const BALD_AMOUNT: float = 0.3
 ## What a face made from a photo still shows against its photo once drawn, taken off (stored slider values, added to
@@ -29,13 +29,12 @@ const BALD_AMOUNT: float = 0.3
 ## 0.144), whatever the sex, the age or the origin. With these, on the same photos: the eye's width from 0.89 of the
 ## spread between people under the photo's to 0.33, its opening from 0.34 under to level, the mouth's width from
 ## 0.64 over to 0.14, the lower lip from 0.44 over to 0.15. Men past 55 keep a mouth wider than their photo's.
-## Measured again with the fit about the reader (2026-12-14, shape_of): the eyes read 0.406 wide and 0.126 open with
-## Eye_Size at 0.2 (0.79 and 0.40 of the spread under the photos'), 0.415 and 0.133 at 0.4 (0.39 and 0.15 under); the
-## mouth 0.804 (0.20 over), the lower lip 0.146 (0.05 over). To measure after any change of the shape's chain.
-## Again with real eyes round the lids and faces that age as filmed heads do (2026-12-25, distances over that between the
-## eyes' outer corners, both seen from the same height): the eyes, the mouth and the lips within 0.15 of the photos' spread, the
-## nose's width 0.53 under (1.4 mm); 0.36 with Nose_Width at 0.5, half its way (a photo's nearer lens widens a nose too).
-const RENDER_LEAN: Dictionary = {"Eye_Size": 0.4, "Mouth_Lips_Length": -0.2, "Mouth_Lips_LowerAngle": 0.2, "Nose_Width": 0.5}
+## To measure after any change of the shape's chain. Last with the landmarks' table and the reader made on today's heads
+## (2026-12-25, distances over that between the eyes' outer corners, both seen from the same height, in spreads between
+## people): without it the eyes 0.39 narrow and 0.20 shut, the mouth 0.31 wide, the nose 0.42 narrow, the lower lip within
+## 0.1 (it was moved too until then); with it the eyes, the mouth, the lips and the face's width within 0.08, the nose 0.49
+## narrow (1.3 mm: a photo's nearer lens widens a nose too) and the face 0.34 short (1.7 %).
+const RENDER_LEAN: Dictionary = {"Eye_Size": 0.2, "Mouth_Lips_Length": -0.2, "Nose_Width": 0.5}
 
 static var _detector: Object = null
 
@@ -56,8 +55,8 @@ static func available() -> bool:
 	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
 
 
-## [param look] with RENDER_LEAN taken off: its eyes, its mouth's length, its lower lip and its nose moved by what our
-## renders show of them against the photos'.
+## [param look] with RENDER_LEAN taken off: its eyes, its mouth's length and its nose moved by what our renders show of
+## them against the photos'.
 static func without_render_lean(look: CharacterAppearance) -> CharacterAppearance:
 	var out: CharacterAppearance = look.duplicate_appearance()
 	for key: String in RENDER_LEAN:
@@ -80,15 +79,17 @@ static func without_render_lean(look: CharacterAppearance) -> CharacterAppearanc
 ## halved, the fit no longer landed on its photo. On 184 FFHQ photos, our head's landmarks set on the photo
 ## (FaceFit.placed) were 3.2 hundredths of the distance between the eyes from the photo's, where a stranger's head is
 ## at 4.3, and the face's proportions kept 0.70 of the spread between people as error: every face came out near the
-## same one. Measured the same way, and on the NoW benchmark's scans (20 people, the chain's end, mm):
-##   the chain until then                 3.2 hundredths, 0.70 of the spread left, 1.81 mm
-##   about the reader, the whole ridge    2.6, 0.58, 1.63
-##   0.3 of it (SHAPE_PRIOR)              2.3, 0.52, 1.69
-##   0.1 of it                            2.1, 0.50, 1.77
-## A looser ridge follows the photo closer and the scans less: at 0.1 the keys a front photo hardly shows run to their
-## ends (the nose's bridge on half our own renders fitted). The bias is no longer taken off: about the reader, what
-## the fit gives our renders is what the reader knows of real faces, and without it the scans were nearer at every
-## strength (1.73 mm with the old table at 0.3, 1.96 with one measured again for this chain).
+## same one. About the reader: 2.3 and 0.52. The bias is no longer taken off: what the fit gives our renders is what the
+## reader knows of real faces, and without it the scans were nearer.
+## Measured again (2026-12-25) once the landmarks' table and the reader were made on today's heads and each landmark counted
+## by its sureness, and on the NoW benchmark's scans (20 people, the chain's end, mm):
+##   0.3 of the ridge             1.6 hundredths, 0.42 of the spread left, 1.73 mm
+##   0.5 (SHAPE_PRIOR)            1.7, 0.45, 1.70
+##   the whole ridge              1.8, 0.50, 1.68
+##   twice                        1.9, 0.56, 1.68
+##   0.3, the landmarks all alike 1.5, 0.42, 1.76 (0.3 for the outline's)
+## A looser ridge follows the photo closer and the scans less: the keys a front photo hardly shows run to their ends. With
+## RENDER_LEAN, which larger eyes take from the scans, 1.72.
 static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides: Array[PackedVector3Array] = [],
 		prior: float = SHAPE_PRIOR) -> Dictionary:
 	var read: Dictionary = FaceFit.read(front, sides, base.is_female())

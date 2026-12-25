@@ -12,6 +12,11 @@ func test_the_landmark_correspondences_are_packed() -> void:
 	assert_not_null(data, "face_fit.res (tools/character/face_survey/pack_face_fit.tscn)")
 	assert_eq(data.vertices.size(), FaceFitData.LANDMARKS * 3)
 	assert_gt(data.valid.count(1), 470, "nearly every landmark lies on our head")
+	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	assert_eq(weights.size(), FaceFitData.LANDMARKS)
+	for sure: int in [159, 145, 0, 17]:  # the lids' and the lips' middles, always seen at the same place
+		for loose: int in [152, 172, 234, 10]:  # the chin, the jaw, the cheek's edge, the forehead's top
+			assert_gt(weights[sure], 2.0 * weights[loose], "landmark %d counts more than %d" % [sure, loose])
 
 
 func test_the_detector_finds_mediapipes_landmarks() -> void:
@@ -963,6 +968,56 @@ func test_the_landmark_fit_alone_finds_a_known_face_again_from_three_views() -> 
 	assert_lt(expression, 0.25, "little expression found on a neutral face")
 	var fitted: CharacterAppearance = result["look"]
 	assert_false(fitted.modifiers.is_empty(), "the look carries the fitted sliders")
+
+
+# Was (2026-12-25, 184 neutral FFHQ photos): the fit lowered the jaw on two shut mouths in three to reach a long face's
+# chin, then the look, made without the photo's expression, came out too short.
+func test_shut_lips_give_no_lowered_jaw() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+	var m: Dictionary = FaceFit.model(look)
+	var keys: Array = m["keys"]
+	var jaw := PackedFloat32Array()
+	for key: String in keys:
+		jaw.append(0.7 if key == "FACS_aa_02" else 0.0)
+	var opened: PackedVector3Array = _head(m["base"], m["deltas"], jaw)
+	var long: PackedVector3Array = m["base"]
+	for i in FaceFit.LOWER_LIP_INSIDE.size():
+		var under: int = FaceFit.LOWER_LIP_INSIDE[i]
+		assert_gt(long[under].y - opened[under].y, 0.01, "landmark %d goes down with the jaw: it is the lower lip's" % under)
+		var over: int = FaceFit.UPPER_LIP_INSIDE[i]
+		assert_lt(long[over].y - opened[over].y, 0.004, "and %d stays: the upper lip's" % over)
+	for i in long.size():
+		if long[i].y < long[17].y:  # under the lower lip: a chin 5 mm lower
+			long[i].y -= 0.005
+	for i in FaceFit.LOWER_LIP_INSIDE.size():  # and lips that touch
+		long[FaceFit.LOWER_LIP_INSIDE[i]] = long[FaceFit.UPPER_LIP_INSIDE[i]]
+	var shut: PackedVector3Array = _photo(long)
+	var open: PackedVector3Array = _photo(opened)
+	assert_eq(FaceFit.lips_parted(shut), 0.0, "lips that touch are shut")
+	assert_gt(FaceFit.lips_parted(open), 0.03, "and these are parted")
+	assert_lt(_lowered(look, shut), 1e-6, "a long lower face with shut lips is no lowered jaw")
+	assert_gt(_lowered(look, open), 0.3, "an open mouth is one")
+
+
+## How far the fit of [param points] lowers the jaw, its three expressions together.
+func _lowered(look: CharacterAppearance, points: PackedVector3Array) -> float:
+	var weights: Dictionary = FaceFit.fit(look, [points] as Array[PackedVector3Array], PackedFloat32Array(), 1.0, false)["weights"]
+	var out := 0.0
+	for key: String in FaceFit.JAW_DROPS:
+		assert_true(weights.has(key), "%s is in the bank" % key)
+		out += float(weights.get(key, 0.0))
+	return out
+
+
+## A head's landmarks (m) as a front photo's: pixels, y down, MediaPipe's depth (towards the camera negative).
+func _photo(head: PackedVector3Array) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for p in head:
+		out.append(Vector3(p.x * 3000.0 + 500.0, 5500.0 - p.y * 3000.0, -p.z * 3000.0))
+	return out
 
 
 func _head(base: PackedVector3Array, deltas: PackedFloat32Array, weights: PackedFloat32Array) -> PackedVector3Array:

@@ -40,13 +40,27 @@ const EXPRESSION_KEYS: Array[String] = ["FACS_Happy", "FACS_Smile_Lips_Closed", 
 	"FACS_Eyebrows_Frown_Left", "FACS_Eyebrows_Frown_Right", "FACS_Cheeks_Raised_Left", "FACS_Cheeks_Raised_Right",
 	"FACS_Lips_Up_Raised_M", "FACS_Lips_Dn_Lower_M", "FACS_Lips_Up_Corner_Wide_Left", "FACS_Lips_Up_Corner_Wide_Right",
 	"FACS_Kiss", "FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right", "FACS_Sad", "FACS_Angry"]
+## The expressions that lower the chin, and by how much at weight 1 (m, on our head). A mouth shut on the photo shuts
+## them, one ajar bounds them by its gap: free, they took a long lower face for a lowered jaw -- on 184 neutral photos
+## (2026-12-25) FACS_Jaw_Lower came out at 0.14 with the lips shut as with them parted, 0.25 past 60 years -- and the
+## look, made without the photo's expression, lost it: its face too short, an old one's by 4 %.
+const JAW_DROPS: Dictionary = {"FACS_Jaw_Lower": 0.006, "FACS_aa_02": 0.021, "FACS_Mouth_Large_Opened": 0.039}
+## Lips no further apart than this, over the face's width, are shut (the detector reads 0.001 to 0.005 between shut ones).
+const LIPS_SHUT: float = 0.006
+const LIPS_INSIDE: Array[int] = [13, 14]
+const CHEEKS: Array[int] = [234, 454]
+## The lips' inner lines, the lower one's landmarks and the upper one's over them. On a shut mouth they are one line, the
+## upper lip's edge, which counts for both; past this gap (as LIPS_SHUT) each counts for its own lip. (The lower one's lay on
+## the upper lip until 2026-12-25: a mouth ajar on the photo gave an upper lip thicker by a quarter.)
+const LIPS_APART: float = 0.012
+const LOWER_LIP_INSIDE: Array[int] = [95, 88, 178, 87, 14, 317, 402, 318, 324]
+const UPPER_LIP_INSIDE: Array[int] = [191, 80, 81, 82, 13, 312, 311, 310, 415]
 ## Ridge of a key, per unit of landmark weight (m^2 a unit of weight squared): how far a key moves for the
 ## landmarks' sake. FLAME's directions are each one deviation of real faces; the sliders' units are larger.
 const FLAME_PRIOR: float = 2e-7
 const EXTRA_PRIOR: float = 1e-7
 const EXPRESSION_PRIOR: float = 1e-7
-## The face's outline slides along the cheek in MediaPipe's mesh: its landmarks count for less.
-const OVAL_WEIGHT: float = 0.3
+## The landmarks of the face's outline in MediaPipe's mesh.
 const FACE_OVAL: Array[int] = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148,
 	176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109]
 const ROUNDS: int = 8
@@ -167,15 +181,13 @@ static func model(look: CharacterAppearance) -> Dictionary:
 	return {"base": base, "normals": normals, "deltas": deltas, "keys": used, "shape_base": shape_base, "shape_deltas": shape_deltas}
 
 
-## Per landmark, how much it counts: 0 where our head has no match, OVAL_WEIGHT on the outline.
+## Per landmark, how much it counts: 0 where our head has no match, else how surely it is read (FaceFitData.sureness).
 static func landmark_weights() -> PackedFloat32Array:
 	var data: FaceFitData = FaceFitData.load_shared()
 	var out := PackedFloat32Array()
 	out.resize(FaceFitData.LANDMARKS)
 	for i in FaceFitData.LANDMARKS:
-		out[i] = 1.0 if data.valid[i] else 0.0
-	for i in FACE_OVAL:
-		out[i] *= OVAL_WEIGHT
+		out[i] = data.sureness[i] if data.valid[i] else 0.0
 	return out
 
 
@@ -199,10 +211,18 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 	var lower := PackedFloat32Array()
 	var upper := PackedFloat32Array()
 	var prior := PackedFloat32Array()
+	var head: PackedVector3Array = m["base"]
+	var apart: float = lips_parted(views[0])
+	var parted: float = apart * head[CHEEKS[0]].distance_to(head[CHEEKS[1]])
+	var counts: PackedFloat32Array = landmark_weights()
+	for i in LOWER_LIP_INSIDE.size():
+		var own: float = counts[LOWER_LIP_INSIDE[i]] * minf(apart / LIPS_APART, 1.0)
+		counts[UPPER_LIP_INSIDE[i]] += counts[LOWER_LIP_INSIDE[i]] - own
+		counts[LOWER_LIP_INSIDE[i]] = own
 	for key in used:
 		if is_expression(key):
 			lower.append(0.0)
-			upper.append(1.0)
+			upper.append(clampf(parted / float(JAW_DROPS[key]), 0.0, 1.0) if JAW_DROPS.has(key) else 1.0)
 			prior.append(EXPRESSION_PRIOR)
 			continue
 		var reach: float = CharacterAppearance.slider_range(key)
@@ -218,8 +238,7 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 		view_list.append({"points": views[v], "weight": view_weights[v] if v < view_weights.size() else 1.0})
 	var result: Dictionary = {"weights": learned, "rms": 0.0, "poses": []}
 	if refine or learned.is_empty():
-		result = solver.call("Fit", m["base"], m["normals"], m["deltas"], lower, upper, prior, landmark_weights(), view_list, ROUNDS,
-				learned)
+		result = solver.call("Fit", m["base"], m["normals"], m["deltas"], lower, upper, prior, counts, view_list, ROUNDS, learned)
 	var weights: PackedFloat32Array = result["weights"]
 	weights.resize(used.size())  # the learned weights alone stop before the expressions: 0
 	var fitted: CharacterAppearance = look.duplicate_appearance()
@@ -236,6 +255,13 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array],
 			fitted.modifiers[id] = clampf(weights[j] / CharacterAppearance.slider_range(used[j]), -1.0, 1.0)
 	fitted.canonicalise()
 	return {"look": fitted, "weights": by_key, "rms": result["rms"], "poses": result["poses"]}
+
+
+## How far apart the lips of a photo are (its landmarks [param points]), over the face's width: 0 for shut ones.
+static func lips_parted(points: PackedVector3Array) -> float:
+	var gap: Vector3 = points[LIPS_INSIDE[0]] - points[LIPS_INSIDE[1]]
+	var width: Vector3 = points[CHEEKS[0]] - points[CHEEKS[1]]
+	return maxf(Vector2(gap.x, gap.y).length() / maxf(Vector2(width.x, width.y).length(), 1e-6) - LIPS_SHUT, 0.0)
 
 
 ## The shape keys' weights (the expressions' 0, after them) whose head is nearest the shape the learned map predicts
