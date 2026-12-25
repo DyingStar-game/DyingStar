@@ -27,8 +27,9 @@ const HAIR_SHADER := preload("res://assets/_universe/characters/human/shaders/hu
 const HAIR_STRANDS_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_strands.gdshader")
 const HAIR_SHELL_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_shell.gdshader")
 const HAIR_SCALP_SHADER := preload("res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader")
-## How much of the skin the roots hide under a head's hair drawn hair by hair (HairPortrait), 0..1: its hairs do the rest.
-const PORTRAIT_SCALP_COVER: float = 0.55
+## How much of the skin the roots and their shade hide under a head's hair drawn hair by hair (HairPortrait), 0..1. Its
+## hairs do the rest; but the skin between them, in the open light, was specks of orange, and the whorl a bald spot.
+const PORTRAIT_SCALP_COVER: float = 0.97
 
 enum Role { SKIN, EYE, HAIR, TEETH, TONGUE, CLOTH, SHOES, HARD, GLASS }
 
