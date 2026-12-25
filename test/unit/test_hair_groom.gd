@@ -363,6 +363,24 @@ func test_baldness_takes_the_front_before_it_leaves_a_horseshoe() -> void:
 	assert_lt(before, 0.05, "bald to the forehead: no band of hair along it")
 
 
+func test_a_little_baldness_thins_the_crown_before_it_bares_it() -> void:
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	var crown: Vector3 = head.crown - head.centre
+	var before: float = 1.01
+	for bald: float in [0.0, 0.03, 0.08, 0.15, 0.22, 0.3]:
+		var cut := HairCut.preset("short_crop")
+		cut.crown_bald = bald
+		var there: float = _density_at(groom._scalp_density(cut), head, crown)
+		gut.p("crown_bald %.2f: %.2f of the hair" % [bald, there])
+		assert_lt(there, before, "at %.2f, less hair than with less of it" % bald)
+		before = there
+		if bald <= 0.03:
+			assert_gt(there, 0.9, "at %.2f nobody sees it" % bald)
+		elif bald <= 0.15:
+			assert_between(there, 0.3, 0.95, "at %.2f it is thin, not a hole" % bald)
+
+
 func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
 	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).

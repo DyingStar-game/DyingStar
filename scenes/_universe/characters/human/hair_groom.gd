@@ -239,6 +239,8 @@ const BABY_LENGTH := Vector2(0.014, 0.04)
 ## Baldness from the crown (HairCut.crown_bald 1): how far round it no hair grows, and over what the hair comes back (m).
 const BALD_CROWN: float = 0.085
 const BALD_FADE: float = 0.025
+## Under this much baldness the crown is thin, not bare: at once bare, the least of it was a hole two centimetres wide.
+const BALD_BARE: float = 0.3
 ## From this much baldness to that, it goes forward too, up to BALD_REACH (m) from the crown: no man keeps a band of thick
 ## hair along the forehead before a bald crown, the front thins out and goes, and a horseshoe is left (FFHQ).
 const BALD_FORWARD := Vector2(0.45, 0.85)
@@ -566,6 +568,7 @@ func grow(cut: HairCut, native: bool = true) -> Array[HumanAssetData]:
 func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 	var ears: PackedFloat32Array = _off_ears(_head)
 	var bald: float = cut.crown_bald * BALD_CROWN
+	var bare: float = smoothstep(0.0, BALD_BARE, cut.crown_bald)
 	var forward: float = smoothstep(BALD_FORWARD.x, BALD_FORWARD.y, cut.crown_bald) * BALD_REACH
 	var out := PackedFloat32Array()
 	out.resize(_head.scalp_vertex.size())
@@ -588,7 +591,7 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 		var inside: float = minf(_head.scalp_edge[v], (rel.y - line) * across + RAISED_LINE_LEAD)
 		var d: float = smoothstep(0.0, HAIRLINE_WIDTH, inside)
 		if bald > 0.0:
-			d *= smoothstep(bald, bald + BALD_FADE, _from_crown(p, forward))
+			d *= lerpf(1.0, smoothstep(bald, bald + BALD_FADE, _from_crown(p, forward)), bare)
 		d *= ears[v]
 		out[v] = d
 	return out

@@ -259,6 +259,7 @@ static func _draw_hair(a: CharacterAppearance, origin: int, d: Numbers) -> void:
 	var cut := HairCut.new()
 	for k in fields.size():
 		cut.set(fields[k], clampf(float(family["cut"][k]) + d.bell(-1.5, 1.5) * float(family["spread"][k]), 0.0, 1.0))
+	cut.crown_bald = 0.0  # no photo from the front shows the crown: who loses it is _draw_baldness's
 	cut.tie = d.pick(family["tie"])
 	# A crest goes with a tie: the statistics' crest is the label of a few bun renders (in every family it comes as often as
 	# the bun), and no photo matched a crest worn loose. Drawn apart from the tie, one random head in fourteen wore a long
@@ -320,7 +321,7 @@ static func _draw_baldness(a: CharacterAppearance, cut: HairCut, rates: Dictiona
 			cut.density = minf(cut.density, 0.3)
 		1:
 			cut.recession = maxf(cut.recession, d.bell(0.3, 0.8))
-			cut.crown_bald = maxf(cut.crown_bald, d.bell(0.0, 0.5))
+			cut.crown_bald = d.bell(0.0, 0.5)
 			cut.low_line = 0.0
 
 

@@ -198,6 +198,19 @@ func test_bald_men_keep_little_hair() -> void:
 	assert_between(bald.size(), PEOPLE / 200, PEOPLE / 25, "a few men with a shaven head")
 
 
+## The crown is not seen from the front, so photos tell nothing of it: only a man who is balding loses hair there. By what
+## the reader had put there, nearly every man was tonsured.
+func test_only_balding_men_are_bald_at_the_crown() -> void:
+	var bald: Callable = func(a: CharacterAppearance) -> bool: return a.cut != null and a.cut.crown_bald > 0.01
+	assert_eq(_share(_people().filter(func(a: CharacterAppearance) -> bool: return a.is_female()), bald), 0.0, "no woman is")
+	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
+	var young: float = _share(men.filter(func(a: CharacterAppearance) -> bool: return a.years() < 30.0), bald)
+	var old: float = _share(men.filter(func(a: CharacterAppearance) -> bool: return a.years() > 60.0), bald)
+	gut.p("bald at the crown: %.0f %% of the men under 30, %.0f %% over 60" % [young * 100.0, old * 100.0])
+	assert_lt(young, 0.2, "few young men are")
+	assert_gt(old, young + 0.15, "and more of the old")
+
+
 func test_lips_worn_go_by_sex_and_age() -> void:
 	assert_eq(RandomLook.LIPS_FAIR.size(), CharacterAppearance.LIP_TINTS.size(), "one share per tint")
 	assert_eq(RandomLook.LIPS_DARK.size(), CharacterAppearance.LIP_TINTS.size(), "one share per tint")

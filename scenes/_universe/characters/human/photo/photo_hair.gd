@@ -387,6 +387,8 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 		for pair: Array in near:
 			ranked.append([float((pair[1] as HairCut).get(field)), 1.0 / (0.05 + float(pair[0]))])
 		out.set(field, minf(float(out.get(field)), weighted_quantile(ranked, BALDING_QUANTILE)))
+	if out.crown_bald < HairGroom.BALD_FORWARD.x:
+		out.crown_bald = 0.0  # it would not show from the front: nothing says there is any
 	if out.length < TIE_LENGTH:
 		out.tie = HairCut.Tie.LOOSE
 		out.part = HairCut.Part.CROWN

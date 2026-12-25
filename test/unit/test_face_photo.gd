@@ -710,6 +710,19 @@ func test_the_cut_is_a_whole_one_the_most_like_its_neighbours() -> void:
 		balding[k] = entry.call(cut, 1.0 + 0.01 * k)
 	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": balding}
 	assert_gt(PhotoHair.match_cut([seen] as Array[Dictionary]).recession, 0.45, "all five: it recedes")
+	# A bald crown is not seen from the front until it comes to the forehead: less than that is nobody's.
+	for bald: float in [0.25, 0.7]:
+		for k in 5:
+			var cut := HairCut.new()
+			cut.length = 0.15
+			cut.crown_bald = bald + 0.01 * k
+			balding[k] = entry.call(cut, 1.0 + 0.01 * k)
+		PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": balding}
+		var told: float = PhotoHair.match_cut([seen] as Array[Dictionary]).crown_bald
+		if bald < HairGroom.BALD_FORWARD.x:
+			assert_eq(told, 0.0, "a tonsure of %.2f in all the renders: nothing in the photo says so" % bald)
+		else:
+			assert_gt(told, 0.6, "a dome bare to the forehead shows")
 	# Hair the frame cuts is at least that long: the long render is as near as the photo can tell.
 	PhotoHair._library = {"turn_45": "45", "spread": spread, "cuts": [cuts[1], cuts[6]]}
 	var cropped: Dictionary = seen.duplicate()
