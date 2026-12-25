@@ -92,8 +92,18 @@ uniform float skin_smoothness : hint_range(0.0, 10.0) = 4.0;
 uniform float falloff_softness : hint_range(0.7, 2.0) = 1.0;
 // Subsurface scattering strength of the engine's skin pass, 0..1.
 uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
-// The lids' folds take a little less of the red than of the rest: skin shading skin, warm.
+// How much more or less a fine dark mark (a line, a pore) takes of each colour than it does of green: scattered, the light
+// round it fills it in, the red furthest, and it shows redder and yellower than it is. Set on 259 FFHQ faces over 45, whose
+// lines are 0.55 redder (ln red/green) and 0.2 yellower per unit of darkness: where one shade was taken off all three, ours
+// were 0.85 and 0.43. (With no scattering a line has to be drawn as red as it shows: CharacterMaterials.)
+uniform vec3 mark_hue = vec3(1.6, 1.0, 0.8);
+// The same of the lids' folds: skin shading skin, warm.
 uniform vec3 lid_hue = vec3(0.9, 1.0, 1.0);
+// The engine scatters light along the picture's rows, then along its columns: a dot as fine as a pore becomes a plus sign, and
+// a skin full of them a cloth. The red, scattered the furthest, is given to it already soft: so many levels of the maps
+// further down, and so little of the finest grain.
+uniform float red_blur : hint_range(0.0, 4.0) = 2.5;
+uniform float red_grain : hint_range(0.0, 1.0) = 0.0;
 // How open to the sky (occlusion_texture) the skin must be to scatter fully: under it, in a hollow, less and less.
 uniform float sss_open : hint_range(0.0, 1.0) = 0.5;
 // Colour of light that passes through thin parts (ears, fingers) when backlit.
@@ -182,7 +192,9 @@ void fragment() {
 	tangent_frame = mat3(TANGENT, BINORMAL, NORMAL);
 	surface_normal = NORMAL;
 	melanin = skin_look.x;
-	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, pow(melanin, TONE_CURVE));
+	float dark = pow(melanin, TONE_CURVE);
+	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, dark);
+	albedo.r = mix(texture(albedo_light, UV, red_blur).r, texture(albedo_dark, UV, red_blur).r, dark);
 	float warmth = skin_look.y - 0.5;
 	albedo *= skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
 	float lips;
@@ -213,15 +225,16 @@ void fragment() {
 	if (smile_map > 0.5) {
 		marks *= mix(MARKS_FEMALE, 1.0, skin_look.w) * (1.0 + MARKS_AGED * skin_look.z) * pore_marks * flaws.pores;
 		marks *= 1.0 - flaws.smooth_skin;
-		albedo *= exp((texture(pore_texture, UV).r - 0.50196) * PORE_SPAN * marks);
+		vec2 marked = vec2(texture(pore_texture, UV, red_blur).r, texture(pore_texture, UV).r) - 0.50196;
+		albedo *= exp(marked.xyy * PORE_SPAN * marks * mark_hue);
 	}
 	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
 	// Lips have no pores.
 	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips) * (1.0 - flaws.smooth_skin);
-	albedo *= mix(1.0, grain.b, grain_pores * pores);
+	albedo *= mix(vec3(1.0), vec3(grain.b), grain_pores * pores * vec3(red_grain, 1.0, 1.0));
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
-	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);
-	albedo *= pow(vec3(reached), mix(vec3(1.0), lid_hue, lids.x));
+	albedo *= mix(vec3(1.0), vec3(micro.b * 1.25), micro_ao_strength * pores * vec3(red_grain, 1.0, 1.0));
+	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x));
 	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;
