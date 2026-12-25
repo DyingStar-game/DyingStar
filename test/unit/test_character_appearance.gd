@@ -231,7 +231,11 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(a.encode().length(), b.encode().length(), "on the byte that was reserved: a look is no longer")
 	assert_eq(a.shape_hash(), b.shape_hash(), "they never rebuild a mesh")
 	assert_ne(a.look_hash(), b.look_hash(), "and are another look")
-	assert_eq(b.lip_tint(), Color(CharacterAppearance.LIP_TINTS[7], CharacterAppearance.LIP_COVER))
+	b.skin_tone = 0.2
+	assert_true(b.lip_tint().is_equal_approx(Color(CharacterAppearance.LIP_TINTS[7], CharacterAppearance.LIP_COVER)), "as it is on fair lips")
+	b.skin_tone = 0.9
+	assert_between(b.lip_tint().srgb_to_linear().r / CharacterAppearance.LIP_TINTS[7].srgb_to_linear().r,
+			CharacterAppearance.LIP_ON_DARK - 0.02, CharacterAppearance.LIP_ON_DARK + 0.02, "the same colour is darker on dark lips")
 	assert_lt(b.brow_colour().get_luminance(), 0.5 * a.brow_colour().get_luminance(), "a blond head's black brows are dark")
 	b.lip_colour = 99
 	b.brow_shade = 99

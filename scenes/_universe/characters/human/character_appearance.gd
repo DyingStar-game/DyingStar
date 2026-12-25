@@ -637,15 +637,20 @@ func skin_hue() -> Vector3:
 ## The colours lips may wear (sRGB albedos), lip_colour - 1 their position: append only, a look stores the position.
 ## From natural shades darker or pinker than the bare lips' to lipsticks; LIP_NAMES names them in a character's document.
 const LIP_TINTS: Array[Color] = [
-	Color(0.50, 0.28, 0.29), Color(0.60, 0.40, 0.36), Color(0.70, 0.43, 0.38), Color(0.66, 0.27, 0.24),
-	Color(0.68, 0.34, 0.43), Color(0.56, 0.22, 0.29), Color(0.50, 0.27, 0.34), Color(0.50, 0.04, 0.06),
-	Color(0.36, 0.03, 0.06), Color(0.30, 0.07, 0.14), Color(0.28, 0.11, 0.20), Color(0.36, 0.19, 0.16),
-	Color(0.58, 0.10, 0.30), Color(0.60, 0.13, 0.06), Color(0.15, 0.06, 0.07),
+	Color(0.50, 0.28, 0.29), Color(0.54, 0.35, 0.32), Color(0.59, 0.35, 0.32), Color(0.56, 0.25, 0.24),
+	Color(0.61, 0.29, 0.33), Color(0.56, 0.22, 0.29), Color(0.49, 0.26, 0.29), Color(0.43, 0.04, 0.09),
+	Color(0.36, 0.03, 0.07), Color(0.30, 0.07, 0.14), Color(0.28, 0.11, 0.20), Color(0.36, 0.19, 0.16),
+	Color(0.50, 0.09, 0.22), Color(0.50, 0.13, 0.09), Color(0.15, 0.06, 0.07),
 ]
 const LIP_NAMES: Array[String] = ["rosewood", "nude", "peach", "coral", "pink", "rose", "mauve", "red", "deep_red", "wine",
 		"plum", "brown", "fuchsia", "orange_red", "dark"]
 ## How much of the lips a colour worn covers, 0..1: their own shows through a little, with their creases.
 const LIP_COVER: float = 0.85
+## On the darkest skins (LIP_DARK_SKIN: from this tone on, whole at that one) a colour worn is as much darker (its light): it
+## lets through some of the lips under it. Painted lips are 0.5 (ln) darker than the cheek on photos, black women's as the
+## others'; one paint on every skin was 0.1 lighter than a black woman's cheek, and shone like a toy.
+const LIP_ON_DARK: float = 0.55
+const LIP_DARK_SKIN := Vector2(0.3, 0.8)
 ## How many shades eyebrows may have of their own (brow_shade 1..BROW_SHADES: eumelanin 0 .. 1).
 const BROW_SHADES: int = 15
 
@@ -736,7 +741,8 @@ func brow_pigment() -> Color:
 func lip_tint() -> Color:
 	if lip_colour == 0:
 		return Color(0.0, 0.0, 0.0, 0.0)
-	return Color(LIP_TINTS[lip_colour - 1], LIP_COVER)
+	var kept: float = lerpf(1.0, LIP_ON_DARK, smoothstep(LIP_DARK_SKIN.x, LIP_DARK_SKIN.y, skin_tone))
+	return Color((LIP_TINTS[lip_colour - 1].srgb_to_linear() * kept).linear_to_srgb(), LIP_COVER)
 
 
 ## The colour (sRGB) of hair of these pigments.
