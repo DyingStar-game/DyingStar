@@ -138,6 +138,29 @@ func test_the_darkest_skins_are_coloured_as_the_darkest_of_photos() -> void:
 			assert_almost_eq(log(past[c] / darkest[c]), 0.0, 0.08, "at %s, over the cheek" % at)
 
 
+# A lower lip photos have dark asked for more than the map can make of the painted one: each channel stopped at the same end,
+# and it came out grey under a pink edge.
+func test_past_its_reach_a_map_keeps_the_colour_and_not_the_lightness() -> void:
+	var model: ComplexionModel = ComplexionModel.load_shared()
+	var who: Array = ComplexionMaps.figures(_look(3))
+	var asked: PackedByteArray = _map(_look(3))
+	for more: float in [-2.0, 2.0]:
+		var light: PackedByteArray = model.own_light.duplicate()
+		for cell in range(0, light.size(), 16):  # the first of the eight traits: everyone's
+			light.encode_half(cell, light.decode_half(cell) + more)
+		var native: Object = (ComplexionMaps._native.get_script() as Script).new()
+		assert_true(native.call("Configure", model.mean, light, model.axes, model.parts, model.places, model.mottle, model.painted,
+				model.cover, model.line_zones))
+		var cut: PackedByteArray = native.call("Bake", who[0], who[1])
+		for at: Vector2i in LIPS + [CHEEK, FOREHEAD]:
+			var before: Vector3i = _texel(asked, at)
+			var after: Vector3i = _texel(cut, at)
+			assert_eq(mini(after.x, mini(after.y, after.z)) if more < 0.0 else maxi(after.x, maxi(after.y, after.z)),
+					0 if more < 0.0 else 255, "as far as it goes at %s" % at)
+			assert_almost_eq(after.x - after.y, before.x - before.y, 2, "as red at %s" % at)
+			assert_almost_eq(after.z - after.y, before.z - before.y, 2, "as blue at %s" % at)
+
+
 func test_the_baked_map_carries_the_depth_of_the_lines() -> void:
 	var look: CharacterAppearance = _look(3)
 	var depth: Array[int] = []

@@ -41,7 +41,7 @@ uniform float freckle_darkness : hint_range(0.0, 1.0) = 0.62;
 uniform float base_redness : hint_range(0.0, 1.0) = 0.25;
 // The faces' complexions, a layer each (ComplexionMaps): what a person's own skin is over the painted one, which was
 // everyone's, makeup and blotches with it. rgb = how much redder, greener, bluer it is there (log scale: 0.5 = as painted,
-// COMPLEXION_RANGE to either end); a = how deep their lines are there at rest, 0..1 of LINES_FULL.
+// COMPLEXION_RANGE from one end to the other); a = how deep their lines are there at rest, 0..1 of LINES_FULL.
 uniform sampler2DArray complexion_maps : filter_linear_mipmap_anisotropic, repeat_disable;
 // How much of a complexion shows, 0 (the painted skin) .. 1.
 uniform float complexion_shown : hint_range(0.0, 1.0) = 1.0;

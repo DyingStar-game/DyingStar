@@ -48,6 +48,8 @@ public partial class ComplexionNative : RefCounted
     /// <summary>The darkest tone the photos tell of: past it a skin is coloured as it is there. Carried on, the lower lip of the
     /// darkest skins was half as light again as their cheeks.</summary>
     private const float DarkestTold = 0.76f;
+    /// <summary>The most a map makes of the painted skin, either way (ln): half of human_skin_detail's COMPLEXION_RANGE.</summary>
+    private const float Reach = 0.7f;
     private readonly float[][] _mottle = new float[Bands][];   // [y, x, 3]: how far each band varies (r/g, b/g with it, b/g alone)
     private readonly float[][] _noise = new float[Bands * 2][];  // tiles of band-passed noise, one standard deviation
 
@@ -161,9 +163,15 @@ public partial class ComplexionNative : RefCounted
                 }
                 float green = light - (0.27f * rg + 0.06f * bg);
                 float jitter = (((x * 73 + y * 151) & 63) + 0.5f) / 64f;
-                map[o] = Coded((green + rg - Paint(i, 0, dark) + even[0]) * cover, jitter);
-                map[o + 1] = Coded((green - Paint(i, 1, dark) + even[1]) * cover, jitter);
-                map[o + 2] = Coded((green + bg - Paint(i, 2, dark) + even[2]) * cover, jitter);
+                float toRed = green + rg - Paint(i, 0, dark) + even[0], toGreen = green - Paint(i, 1, dark) + even[1];
+                float toBlue = green + bg - Paint(i, 2, dark) + even[2];
+                // Past the map's reach the lightness is given up, not the colour: cut one by one, all three ended alike, and
+                // the inside of the lips came out grey.
+                float over = MathF.Min(0f, MathF.Min(toRed, MathF.Min(toGreen, toBlue)) + Reach)
+                    + MathF.Max(0f, MathF.Max(toRed, MathF.Max(toGreen, toBlue)) - Reach);
+                map[o] = Coded((toRed - over) * cover, jitter);
+                map[o + 1] = Coded((toGreen - over) * cover, jitter);
+                map[o + 2] = Coded((toBlue - over) * cover, jitter);
             }
         }
         return map;
@@ -217,8 +225,9 @@ public partial class ComplexionNative : RefCounted
         return ((y + down) & (Side - 1)) * Side + ((x + at) & (Side - 1));
     }
 
-    /// <summary>A log ratio as a byte: 128 = none, 1.4 to either end (human_skin_detail COMPLEXION_RANGE).</summary>
-    private static byte Coded(float v, float jitter) => (byte)Math.Clamp((int)MathF.Floor(v / 1.4f * 255f + 127.5f + jitter), 0, 255);
+    /// <summary>A log ratio as a byte: 128 = none, Reach at either end.</summary>
+    private static byte Coded(float v, float jitter) =>
+        (byte)Math.Clamp((int)MathF.Floor(v / (2f * Reach) * 255f + 127.5f + jitter), 0, 255);
 
     /// <summary>A symmetric grid from the half that is stored.</summary>
     private static float[] Whole(byte[] halves, int from, int side, int channels)
