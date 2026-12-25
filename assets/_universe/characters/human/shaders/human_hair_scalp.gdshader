@@ -38,15 +38,21 @@ uniform float cover_curve : hint_range(0.3, 3.0) = 1.3;
 uniform float root_shadow : hint_range(0.0, 1.0) = 0.45;
 // Half the width of a parting (m) where it is widest: the scalp is drawn there over the skin, for the skin in the hair's
 // shade was a line of orange. Higher = a wider parting.
-uniform float part_width : hint_range(0.0, 0.01) = 0.0026;
+uniform float part_width : hint_range(0.0, 0.01) = 0.0022;
 // The scalp along it, on the lightest skin and on the darkest: paler than the face, for it never sees the sun.
 uniform vec3 scalp_light : source_color = vec3(0.77, 0.65, 0.57);
 uniform vec3 scalp_dark : source_color = vec3(0.27, 0.19, 0.15);
 // How much of the skin under it is hidden along the line, 0..1.
 uniform float part_cover : hint_range(0.0, 1.0) = 0.65;
+// How much of the light a parting loses to the hair that rises on both sides of it, 0..1: all of what comes from the side,
+// none of what comes straight down on it. Higher = a darker line.
+uniform float part_shade : hint_range(0.0, 1.0) = 0.7;
+// How much of a parting the roots and the hairs that leave it hide, 0..1: they cross it as fine dark lines. Higher = more
+// hidden.
+uniform float part_crossed : hint_range(0.0, 1.0) = 0.6;
 // HairGroom.PART_TOLD; HairPortraitNative's PartStray and PartWave (m), the same line as the hairs'.
 const vec2 PART_TOLD = vec2(0.02, 0.16);
-const float PART_STRAY = 0.0013;
+const float PART_STRAY = 0.0006;
 const float PART_WAVE = 0.031;
 // How much darker than the hair colour, 0..1 (as the other hair shaders).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
@@ -68,6 +74,7 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 varying vec3 hair_direction;
+varying float bare;  // how much of the scalp is seen along a parting, 0..1
 
 float scalp_random(vec2 cell) {
 	return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
@@ -85,9 +92,11 @@ float scalp_noise(vec2 at) {
 float parted(vec2 at) {
 	float wave = at.y / PART_WAVE * TAU;
 	float across = abs(at.x - PART_STRAY * (0.8 * sin(wave) + 0.2 * sin(wave * 2.7)));
-	float wide = part_width * (0.2 + 0.8 * scalp_noise(vec2(at.y / 0.009, 3.0)));
+	float wide = part_width * (0.45 + 0.55 * scalp_noise(vec2(at.y / 0.009, 3.0)));
 	float roots = scalp_noise(vec2(at.x / 0.0018, at.y / 0.0006));
-	return (1.0 - smoothstep(0.0, wide, across + (roots - 0.4) * 0.001)) * smoothstep(0.0, 0.02, at.y);
+	float hairs = scalp_noise(vec2(at.x / 0.004 + (at.x > 0.0 ? 40.0 : 0.0), at.y / 0.00035));
+	return (1.0 - smoothstep(0.0, wide, across + (roots - 0.4) * 0.001)) * smoothstep(0.0, 0.02, at.y)
+			* (1.0 - part_crossed * smoothstep(0.35, 0.65, hairs));
 }
 
 // 1 = the cap alone of a shell whose hairs are drawn over it one by one (HairPortrait): not the layers above it.
@@ -113,11 +122,11 @@ void fragment() {
 	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (grain - 0.5) * 2.0 * strand_variation;
 	vec2 at_part = vec2(COLOR.r * 2.0 - 1.0, COLOR.g * 1.125 - 0.125) * PART_TOLD;
-	float bare = abs(at_part.x) < 0.008 ? parted(at_part) * smoothstep(0.1, 0.7, density) : 0.0;
+	bare = abs(at_part.x) < 0.008 ? parted(at_part) * smoothstep(0.1, 0.7, density) : 0.0;
 	ALPHA = mix(ALPHA, part_cover, bare);
 	ALPHA *= sea_fog_near_eye(length(VERTEX));
 	ALBEDO = mix(base * (1.0 - root_shadow), mix(scalp_light, scalp_dark, pow(skin_look.x, 0.6)), bare);
-	AO = 1.0 - ambient_shade * (1.0 - bare);
+	AO = 1.0 - ambient_shade * (1.0 - bare * (1.0 - part_shade));
 	hair_direction = normalize(TANGENT + NORMAL * 0.3);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -125,6 +134,7 @@ void fragment() {
 
 void light() {
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION;
+	lit *= 1.0 - bare * part_shade * (1.0 - smoothstep(0.4, 1.0, dot(NORMAL, LIGHT)));
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap);
 	SPECULAR_LIGHT += lit * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness, radians(3.0),
 			spec_strength, 1.0, 1.0);

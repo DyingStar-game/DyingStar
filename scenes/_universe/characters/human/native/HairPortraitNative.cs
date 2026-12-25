@@ -69,7 +69,7 @@ public partial class HairPortraitNative : RefCounted
     private const double PartCross = 0.4, PartCrossed = 0.005;
     /// <summary>How far a parting strays from a straight line (m), and over what length: the same as the scalp seen along it
     /// (human_hair_scalp.gdshader).</summary>
-    private const double PartStray = 0.0013, PartWave = 0.031;
+    private const double PartStray = 0.0006, PartWave = 0.031;
 
     /// <summary>
     /// The tables of a head of hair: [guides (float[], rgba per point: the displacement from the root (m), the guide's
