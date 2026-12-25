@@ -287,6 +287,23 @@ func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:
 		assert_almost_eq((fair * hue).dot(light) / fair.dot(light), 1.0, 0.03)
 
 
+# Every tone was as golden as the next: brown skins looked grey and their lips mauve. Measured on people, a South Asian skin
+# is yellower than a European one, and than an African one.
+func test_brown_skins_are_the_most_golden() -> void:
+	var a: CharacterAppearance = CharacterAppearance.new()
+	var gold: Callable = func(tone: float) -> float:
+		a.skin_tone = tone
+		return log(a.skin_hue().y / a.skin_hue().z)
+	assert_almost_eq(gold.call(0.1), 0.0, 0.001, "a fair skin keeps its yellow")
+	assert_almost_eq(gold.call(0.55), 0.105, 0.001, "a brown one has a tenth more")
+	assert_between(gold.call(1.0), 0.0, 0.05, "a dark one hardly any")
+	var before: float = gold.call(0.0)
+	for i in range(1, 101):
+		var now: float = gold.call(i / 100.0)
+		assert_lt(absf(now - before), 0.005, "no step at tone %.2f" % (i / 100.0))
+		before = now
+
+
 func test_random_looks_are_varied_and_plausible() -> void:
 	var women: int = 0
 	var bearded_men: int = 0

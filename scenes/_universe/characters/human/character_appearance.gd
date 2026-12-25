@@ -594,9 +594,16 @@ func skin_tint() -> Color:
 ## fifth too red, a brick, an East Asian one's nearly so.
 const SKIN_RED: Array[float] = [-0.019, 0.066, -0.094, -0.017, -0.152, 0.041, 0.034]
 const SKIN_RED_TONE: float = 0.76
+## How much more golden (ln of green over blue; y) than the two painted skins mixed by the tone (x) people's skin is, straight
+## between these: brown skins are the most golden of all, fair and dark ones much less. Mixed alone, every tone was nearly as
+## golden: brown skins came out greyish, and their lips mauve. How far a South Asian skin is from a European one measured
+## by a spectrophotometer (Leeds-Liverpool database, Wang et al. 2015: hue angles of 60 and 54 degrees, 53 for African skins),
+## which FFHQ's photos show too, whatever their light.
+const SKIN_GOLD: Array[Vector2] = [Vector2(0.15, 0.0), Vector2(0.35, 0.025), Vector2(0.55, 0.105), Vector2(0.76, 0.036)]
 
 
-## What the painted skins are multiplied by (linear), all over the body, for them to be this person's (SKIN_RED): as light.
+## What the painted skins are multiplied by (linear), all over the body, for them to be this person's (SKIN_RED, SKIN_GOLD):
+## as light.
 func skin_hue() -> Vector3:
 	var total: float = 0.0
 	for weight: float in origins:
@@ -606,8 +613,11 @@ func skin_hue() -> Vector3:
 	var sex: float = 1.0 - 2.0 * float(macros["gender"])
 	var red: float = SKIN_RED[0] + SKIN_RED[1] * age + SKIN_RED[2] * tone + SKIN_RED[3] * tone * tone \
 			+ SKIN_RED[4] * float(origins[ORIGIN_EAST_ASIAN]) / maxf(total, 1.0) + SKIN_RED[5] * sex + SKIN_RED[6] * sex * age
-	var green: float = exp(-0.27 * red)  # (ComplexionNative's: red counts for that much of the light)
-	return Vector3(green * exp(red), green, green)
+	var gold: float = SKIN_GOLD[0].y
+	for i in range(1, SKIN_GOLD.size()):
+		gold = lerpf(gold, SKIN_GOLD[i].y, clampf(inverse_lerp(SKIN_GOLD[i - 1].x, SKIN_GOLD[i].x, skin_tone), 0.0, 1.0))
+	var green: float = exp(-0.27 * red + 0.06 * gold)  # (ComplexionNative's: red and blue count for that much of the light)
+	return Vector3(green * exp(red), green, green * exp(-gold))
 
 
 ## The colours lips may wear (sRGB albedos), lip_colour - 1 their position: append only, a look stores the position.
