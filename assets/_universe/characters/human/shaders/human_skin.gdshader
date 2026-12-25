@@ -247,8 +247,9 @@ void fragment() {
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;
 	line_slope = lines.xy + smile.xy + flaws.slope;
 	if (smile_map > 0.5) {
-		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain * (1.0 - lips),
-				VERTEX, tangent_frame);
+		// (None on the lips: its slope, not its height, which dropped at their edge and drew a dark line round them.)
+		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain,
+				VERTEX, tangent_frame) * (1.0 - lips);
 	}
 	if (smile_map < 0.5) {
 		line_slope += (texture(age_normal_texture, UV).rg * 2.0 - 1.0) * skin_look.z * age_relief;
