@@ -106,6 +106,21 @@ func test_binds_carry_the_mesh_and_the_body_stands_on_the_ground() -> void:
 	assert_eq((head.mesh as ArrayMesh).get_blend_shape_count(), 0, "a plain head carries no blend shape")
 
 
+func test_a_body_baked_before_any_skeleton_does_not_spoil_the_next() -> void:
+	var known: Dictionary = HumanMeshCache._template
+	HumanMeshCache._template = {}
+	HumanMeshCache._template_rests = []
+	HumanMeshCache._bases()  # a bake with no puppet yet
+	HumanMeshCache.set_template(_skeleton(_puppet()))
+	var rests: Array[Transform3D] = HumanMeshCache._bases()
+	var shoulder: int = HumanMorph.shared().bank.bone_names.find("LeftShoulder")
+	assert_eq(rests[shoulder], HumanMeshCache._template["LeftShoulder"], "the skeleton's, once there is one")
+	assert_ne(rests[shoulder], Transform3D.IDENTITY)
+	if not known.is_empty():
+		HumanMeshCache._template = known
+		HumanMeshCache._template_rests = []
+
+
 func test_height_scales_the_whole_body() -> void:
 	var short: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var tall: CharacterAppearance = short.duplicate_appearance()

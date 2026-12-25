@@ -29,6 +29,7 @@ static func set_template(skeleton: Skeleton3D) -> void:
 		return
 	for bone in skeleton.get_bone_count():
 		_template[skeleton.get_bone_name(bone)] = skeleton.get_bone_global_rest(bone)
+	_template_rests.clear()  # (a body baked before any skeleton was known had none)
 
 
 static func has_template() -> bool:
