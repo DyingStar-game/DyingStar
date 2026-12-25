@@ -12,7 +12,7 @@ extends Control
 ##       [--turn=<degrees>] [--rise=<degrees>] [--front] [--poses]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
-##       [--overlay] [--express=<expression>,...] [--aa=none|msaa2|msaa4|smaa|fxaa|taa]
+##       [--overlay] [--express=<expression>,...] [--aa=none|msaa2|msaa4|smaa|fxaa|taa] [--texture]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -53,6 +53,8 @@ extends Control
 ## elsewhere; landmarks that part say where the fit did not follow.
 ## --aa: how the picture's edges are smoothed, the creator's own way otherwise (several joined by +: --aa=msaa2+smaa, most
 ## players' settings): hairs are drawn differently under MSAA or TAA (HairPortrait.smooths).
+## --texture draws the face's skin as where on its texture each pixel is, in place of its colours (red u, green v, blue what
+## 16 v has past the point; all else black): which part of the complexion's map a lip shows (../complexion/match_photos.py).
 ## photo_pairs_sheet.py lays each photo beside its renders.
 
 ## Name -> yaw (rad).
@@ -81,8 +83,19 @@ const OVERLAY_MARGIN: float = 0.3
 const OVERLAY_PHOTO := Color(0.1, 1.0, 0.2)
 const OVERLAY_HEAD := Color(1.0, 0.15, 0.1)
 const OVERLAY_LINK := Color(1.0, 0.9, 0.1)
+## --texture: what is drawn in place of every material, the face's skin with "skin" on.
+const TEXTURE_CODE: String = """shader_type spatial;
+render_mode unshaded, fog_disabled;
+uniform bool skin = false;
+void fragment() {
+	vec3 at = skin ? vec3(UV, fract(UV.y * 16.0)) : vec3(0.0);
+	ALBEDO = mix(at / 12.92, pow((at + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), at));
+}
+"""
 
 var _preview: CreatorPreview
+var _where: ShaderMaterial = null  # --texture: the face's skin
+var _nowhere: ShaderMaterial = null  # and all else
 
 
 func _ready() -> void:
@@ -115,8 +128,10 @@ func _ready() -> void:
 				Viewport.SCREEN_SPACE_AA_FXAA if aa.has("fxaa") else Viewport.SCREEN_SPACE_AA_DISABLED)
 		_preview._viewport.use_taa = aa.has("taa")
 	_relight(String(args.get("light", "creator")))
-	if args.has("linear"):
+	if args.has("linear") or args.has("texture"):
 		_measured()
+	if args.has("texture"):
+		_unlit()
 	await get_tree().process_frame
 	var looks: Dictionary = {}
 	if args.has("looks"):
@@ -210,6 +225,8 @@ func _ready() -> void:
 		for drawing: Array in _drawings(variants.keys(), expressions):
 			var variant: String = drawing[0]
 			_hold(drawing[1])
+			if args.has("texture"):
+				_draw_texture()
 			var undo: Array = _set_parameters(variants[variant])
 			var suffix: String = "".join(drawing.filter(func(part: String) -> bool: return not part.is_empty()).map(
 					func(part: String) -> String: return "_" + part))
@@ -426,6 +443,33 @@ func _measured() -> void:
 	world.environment.tonemap_exposure = 0.25
 	world.environment.adjustment_enabled = false
 	world.environment.glow_enabled = false
+
+
+## --texture: a pixel is the colour its shader gives, and nothing else.
+func _unlit() -> void:
+	var world: WorldEnvironment = _preview._viewport.find_children("*", "WorldEnvironment", true, false)[0]
+	world.environment.tonemap_exposure = 1.0
+	world.camera_attributes = null
+	_preview._camera.attributes = null
+	var shader := Shader.new()
+	shader.code = TEXTURE_CODE
+	_where = ShaderMaterial.new()
+	_where.shader = shader
+	_where.set_shader_parameter("skin", true)
+	_nowhere = ShaderMaterial.new()
+	_nowhere.shader = shader
+
+
+## --texture: the figure as it is now, its face's skin drawn as where on its texture it is.
+func _draw_texture() -> void:
+	var skin: Material = CharacterMaterials.human_material(&"Face", null)
+	for mesh: MeshInstance3D in _preview.find_children("*", "MeshInstance3D", true, false):
+		if mesh.mesh == null:
+			continue
+		for i in mesh.mesh.get_surface_count():
+			mesh.set_surface_override_material(i, _where if mesh.get_active_material(i) in [skin, _where] else _nowhere)
+		if mesh.material_override != null and mesh.material_override != skin:
+			mesh.material_override = _nowhere
 
 
 ## --light=day: out of doors as the game shows it -- its sky shader over Sandbox's air, [param sun] tinted and dimmed

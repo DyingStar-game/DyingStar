@@ -34,26 +34,36 @@ godot --headless --path ../../.. res://tools/character/complexion/pack_complexio
 ```
 
 Step 5 sets the lips, the lids, the cheeks and how red the skin is on photos, through the game's own renders, two or three
-rounds of it: draw faces, measure, move the maps, pack, draw again.
+rounds of it: draw faces, measure, move the maps, pack, draw again. The same faces are drawn once more as where on their texture
+each pixel is, which tells what a lip shows of the maps.
 
 ```bash
 $PY match_photos.py measure ~/datasets/ffhq/survey/neutral_lm.npz $W/photos_colours.npz --labelled   # once
-godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --looks=<looks.json> --bare --out=$W/round1
+$PY match_photos.py lips $W/photos_colours.npz --model $W/complexion.npz $W/start.npz   # once: the lips as the photos alone tell
+DRAW="godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --looks=<looks.json> --bare --front"
+$DRAW --out=$W/texture --texture   # once
+$DRAW --out=$W/round1
 $PY ../face_survey/landmarks.py ~/datasets/ffhq/face_landmarker.task $W/round1/lm.npz <list of its *_front.png>
-$PY match_photos.py measure $W/round1/lm.npz $W/round1/colours.npz
-$PY match_photos.py lips $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv --model $W/complexion.npz $W/next.npz
+$PY match_photos.py measure $W/round1/lm.npz $W/round1/colours.npz --texture $W/texture $W/start.npz
+$PY match_photos.py lips $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv --model $W/start.npz $W/next.npz --gain 1
 $PY match_photos.py lids $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # then --model too
 $PY match_photos.py cheeks $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv   # then --model too
 $PY match_photos.py skin $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # for SKIN_RED (below)
 ```
 
-The model shipped on 2026-12-25 went through these steps: five rounds on the lips over 184 people, one on the cheeks, one on the
-lids (gain 0.6), then two more on the lips over random people of every age and origin (`photo_pairs.tscn --random`), and two
-more (gain 0.9) once brown skins were golden enough (below). What these rounds taught:
+The model shipped on 2026-12-25 went through these steps: one round on the cheeks, one on the lids (gain 0.6), then the lips, from
+what the photos alone tell and in two rounds over 338 random people of every age and origin (`photo_pairs.tscn --random`), once
+brown skins were golden enough (below). What these rounds taught:
 
 - **Where the lower lip is.** Closed, the lips touch: MediaPipe's landmarks of the line between them all fall on the upper lip's
   side, and the inside of the mouth lies between the two on the map. The lower lip's colour was painted in there, unseen, and the
   lip stayed the painted skin's. `face_layout.Layout.lower_lip_line` finds its own side of the line.
+- **A thin lip does not show what a full one does.** It is rolled in: its outside is all one sees of it. Moved as if every lip
+  showed the same bands, the maps went wrong for one person in ten, their hidden inside painted darker at each round: old men had
+  a grey lower lip edged with pink. Each render now tells of what it shows. And what is left of an old lip's outside on a photo is
+  skin: what age does to lips is first read on their inside, since our old heads have thin lips too.
+- **A map has an end.** It makes the painted skin twice as dark or as light at most (0.7, ln). Past that the lightness is given up
+  and the colour kept (`ComplexionNative.Bake`): each channel cut by itself, all three ended alike, a grey.
 - **Mauve lips are a skin's doing.** Lips are told over the cheeks. While brown cheeks were not golden enough (below), lips as far
   from them as on photos came out mauve. Look at the lips by themselves too, not only over the cheeks.
 - **Bare lips only.** Six random people in forty wear lipstick: they stay out of `faces.tsv`, as the photos labelled made up stay
@@ -85,9 +95,9 @@ brown skins are the most golden, ln(b/g) 0.17 under fair ones, where the painted
 
 Against 2,900 photos, at the same age, sex, tone and origin (ln; `match_photos.py lips`, `lids`, `cheeks` and `skin` print these
 tables for the faces they are given): lips over the cheeks within 0.05 in each band of each lip, but for the inside of the lower
-one, 0.1 to 0.15 lighter on fair faces (0.3 on old men's); lids over the cheeks within 0.1 before their fold was drawn (above);
-cheeks and forehead by themselves, r/g within 0.04 and b/g within 0.03 on brown and dark skins, 0.1 on fair ones, whose photos
-tell their light's yellow as much as theirs.
+one, 0.1 lighter on fair faces (0.25 on old men's), as dark as a map can make it; lids over the cheeks within 0.1 before their
+fold was drawn (above); cheeks and forehead by themselves, r/g within 0.04 and b/g within 0.03 on brown and dark skins, 0.1 on
+fair ones, whose photos tell their light's yellow as much as theirs.
 
 What reads a photo is told by our own renders too: after a change of the lips, `PhotoAppearance.LIPS_DRAWN` is measured again
 (`../face_survey/README.md`).
