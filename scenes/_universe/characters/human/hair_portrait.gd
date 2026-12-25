@@ -25,7 +25,7 @@ const OPTION: String = "hair_close_up"
 ## Order of the figures the builder takes (HairPortraitNative).
 const KNOBS: Array[String] = ["clump", "clump_tip", "frizz", "longest", "lock_radius", "lock_pull", "lock_tight",
 		"strand_pull", "stray_share", "stray_reach", "flyaway_hairs", "length_spread", "wisp_hairs", "wisp_pull", "sway_radius",
-		"sway_reach", "sway_length", "hair_width"]
+		"sway_reach", "sway_length", "hair_width", "part_x", "part_from"]
 ## The same of the beard's builder (BeardPortraitNative).
 const BEARD_KNOBS: Array[String] = ["lock_radius", "lock_pull", "lock_tight", "strand_pull", "stray_share", "stray_reach",
 		"frizz", "length_spread", "solid", "reach"]
@@ -156,12 +156,13 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 	made.hairs = mini(HAIRS, VERTICES / (2 * (made.segments + 1))) / HAIRS_STEP * HAIRS_STEP
 	made.hair_width = lerpf(WIDTH_OF_ALL.x, WIDTH_OF_ALL.y,
 			clampf(inverse_lerp(SEGMENTS[1], SEGMENTS[-2], made.segments), 0.0, 1.0)) / made.hairs
+	var parting: Vector2 = HairGroom.parting_of(style, head)
 	var knobs := {
 		"clump": style["clump"], "clump_tip": style["clump_tip"], "frizz": style["kind_frizz"],
 		"longest": made.longest, "lock_radius": 0.009, "lock_pull": 0.6, "lock_tight": 0.5,
 		"strand_pull": 0.6, "stray_share": 0.03, "stray_reach": 0.006, "flyaway_hairs": 2.0, "length_spread": 0.3,
 		"wisp_hairs": 9.0, "wisp_pull": 0.7, "sway_radius": 0.024, "sway_reach": 0.005, "sway_length": 0.16,
-		"hair_width": made.hair_width,
+		"hair_width": made.hair_width, "part_x": parting.x, "part_from": parting.y,
 	}
 	knobs.merge(overrides, true)
 	var figures := PackedFloat64Array()

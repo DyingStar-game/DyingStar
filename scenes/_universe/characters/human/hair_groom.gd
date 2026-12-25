@@ -58,6 +58,8 @@ const FRINGE_FALLS := Vector2(0.033, 0.041)
 const FRINGE_SHARE: float = 0.1
 const FRINGE_GAIN_MAX: float = 6.0
 const TIE_PONYTAIL := Vector3(0.0, 0.035, -0.105)  # from the skull's centre
+## The combs that part the hair, and how far from the middle of the head (m) each does.
+const PARTINGS: Dictionary = {"part_centre": 0.0, "part_left": 0.028, "part_right": -0.028}
 ## A parting ends at the whorl: over this far behind it (m) the hair turns from combed aside to falling down the
 ## back of the head. Parted all the way down, long hair opened as a curtain on the nape (seen from behind, as a
 ## player sees their own character).
@@ -76,9 +78,20 @@ const PART_FLAT: float = 0.12
 const PART_CLOSED: float = 0.05
 ## ... and piles up over it: this much nearer the top of the volume than its own layer (0..1).
 const PART_PILED: float = 0.6
+## ... but stands off the middle of the head by this share only of what it does beside it (0..1), a height it comes to
+## from PART_BEHIND_FROM (m) in front of the whorl to PART_BEHIND_TO behind it. At its whole height there, reached on
+## the way to the whorl, it went up in a step where the parting stops: two lobes over the top of the head, 4.1 mm of a
+## valley between them (median of 47 random women's partings, up to 23) where 74 FFHQ women's make 2.4; so, 2.3 (2026-12-24).
+const PART_BEHIND: float = 0.8
+const PART_BEHIND_FROM: float = 0.065
+const PART_BEHIND_TO: float = 0.02
 ## How far from the middle (m) hair combed off the forehead goes aside as much as it does: between the two sides it goes
 ## straight back. Aside from the middle itself, every short cut had a small parting over the nose.
 const FRONT_ASIDE: float = 0.035
+## Along its line the scalp is seen, not the shade of the hair over it: the cap's vertices carry how far they are from the line
+## (COLOR.r: up to x (m), either way from 0.5) and past its end (COLOR.g: from -y / 8 to y (m)), and its shader draws the line
+## (human_hair_scalp.gdshader). Shaded as under the hair, or by the cap's vertices alone, 8 mm apart, it was an orange stripe.
+const PART_TOLD := Vector2(0.02, 0.16)
 ## A hair stands off the head by this share of its own length at most (0..1), whatever the volume: 13 mm of coils
 ## floated 4 cm over the skull, the cap of a mushroom over shaved sides.
 const VOLUME_OF_LENGTH: float = 0.4
@@ -411,6 +424,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["stiff"] = 0.7
 		s["cling"] = 0.0
 	s["tie"] = cut.tie
+	s["coily"] = coily if cut.tie == HairCut.Tie.LOOSE else 0.0
 	s["flyaways"] = cut.flyaways
 	s["loose_len"] = maxf(top, LOOSE_LEAST if cut.tie != HairCut.Tie.LOOSE else minf(LOOSE_LEAST, top * LOOSE_OVER))
 	s["shaved"] = HairCut.SHELL_ONLY_BELOW if cut.shell_only() else HairCut.SHAVED_BELOW
@@ -595,7 +609,7 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		"tie":
 			f = _head.centre + _tie_point(style["tie"]) - p
 		"part_centre", "part_left", "part_right":
-			var part_x: float = {"part_centre": 0.0, "part_left": 0.028, "part_right": -0.028}[kind]
+			var part_x: float = PARTINGS[kind]
 			var side: float = 1.0 if rel.x >= part_x else -1.0
 			front_side = side
 			var swept: float = style["swept"]
@@ -619,6 +633,14 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
 		f = f * (1.0 - front) + Vector3(front_side * 0.6, 0.25, -0.8) * front
 	return f.normalized()
+
+
+## Where the hair of [param style] (style_of) is parted on [param head]: how far the line is from the middle of the head
+## (x), and how far in front of the skull's centre it stops (y), m; Vector2.INF where it is not parted.
+static func parting_of(style: Dictionary, head: HairHead) -> Vector2:
+	if not PARTINGS.has(style["flow"]):
+		return Vector2.INF
+	return Vector2(PARTINGS[style["flow"]], head.crown.z - head.centre.z + PART_LEAD - PART_FADE * 0.5)
 
 
 ## How far a parting is closed at [param p], 0 (combed aside) .. 1 (the whorl and behind it).
@@ -879,7 +901,7 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var bare_front: bool = float(style["fringe"]) <= 0.0 and curtain < 0.5
 	var edge: float = FACE_HALF_WIDTH - CURTAIN_COVER * curtain
 	var edge_y: float = _head.centre.y + FACE_TOP_FROM_CENTRE + CURTAIN_ABOVE * layer
-	var part_x: float = 0.028 if style["flow"] == "part_left" else (-0.028 if style["flow"] == "part_right" else 0.0)
+	var part_x: float = PARTINGS.get(style["flow"], 0.0)
 	var part_side: float = 1.0 if rel.x >= part_x else -1.0
 	var top_volume: float = float(style["top_volume"])
 	var parted: bool = String(style["flow"]).begins_with("part")
@@ -923,7 +945,8 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 		if parted:
 			var closed: float = _past_parting(point)
 			var beside: float = smoothstep(0.0, PART_RISE, absf(point.x - _head.centre.x - part_x))
-			off *= lerpf(PART_FLAT, 1.0, maxf(closed, beside)) * lerpf(layer, 1.0, PART_PILED * closed * (1.0 - beside))
+			var behind: float = PART_BEHIND * smoothstep(-PART_BEHIND_FROM, PART_BEHIND_TO, _head.crown.z - point.z)
+			off *= lerpf(PART_FLAT, 1.0, maxf(behind, beside)) * lerpf(layer, 1.0, PART_PILED * closed * (1.0 - beside))
 		else:
 			off *= layer
 		off += 0.0015
@@ -1226,6 +1249,9 @@ func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> Hum
 	var scalp: bool = not cut.shell_only() and cut.side_length() >= HairCut.SHELL_ONLY_BELOW
 	if scalp:
 		layers = 1
+	# (Coily hair closes over its parting, and a fringe cut straight covers the parting's end.)
+	var parting: Vector2 = parting_of(style, _head) if scalp and float(style["coily"]) < 0.5 else Vector2.INF
+	var parted_to: float = FRINGE_FALLS.x if float(style["fringe"]) > 0.0 else INF
 	var render: int = _head.shell_vertex.size()
 	var grain := PackedFloat32Array()
 	grain.resize(render)
@@ -1276,7 +1302,13 @@ func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> Hum
 			asset.tangent.append_array(_head.shell_tangent.slice(r * 4, r * 4 + 4))
 			asset.bones.append_array([_head.head_bone, 0, 0, 0])
 			asset.bone_weights.append_array([1.0, 0.0, 0.0, 0.0])
-			asset.color.append(Color(under, grain[r], t, density[v]))
+			if scalp:
+				var at: Vector3 = _head.scalp_position[v] - _head.centre
+				var along: float = minf(at.z - parting.y, parted_to - at.z)
+				asset.color.append(Color(clampf(0.5 + 0.5 * (at.x - parting.x) / PART_TOLD.x, 0.0, 1.0),
+						clampf((along / PART_TOLD.y + 0.125) / 1.125, 0.0, 1.0), t, density[v]))
+			else:
+				asset.color.append(Color(under, grain[r], t, density[v]))
 	for layer in order:
 		for k in tris.size():
 			asset.index.append(tris[k] + layer * render)

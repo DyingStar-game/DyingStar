@@ -88,6 +88,7 @@ public partial class HairGroomNative : RefCounted
     private const double CombReachMax = 2.0;  // HairGroom.COMB_REACH_MAX
     private const double FringeFallsFrom = 0.033;
     private const double FringeFallsFully = 0.041;
+    private const double PartedAt = 0.028;  // HairGroom.PARTINGS
     // HairGroom.PART_FADE, SHOULDER_BELOW, SHOULDER_Z, SHOULDER_STOPS, SHOULDER_OVER, LANDING_BELOW, LANDING_ROUNDS.
     private const double PartFade = 0.045, ShoulderBelow = 0.13, ShoulderZ = -0.035, ShoulderStops = 0.7;
     private const double ShoulderAcross = 0.3, ShoulderDown = 0.15, LandingBelow = 0.08, ShoulderSideways = 0.5;
@@ -95,6 +96,8 @@ public partial class HairGroomNative : RefCounted
     // HairGroom.PART_LEAD, PART_RISE, PART_FLAT, PART_CLOSED, PART_PILED, VOLUME_OF_LENGTH, CLING_REACH, FRONT_ASIDE.
     private const double PartLead = 0.065, PartRise = 0.07, PartFlat = 0.12, PartClosed = 0.05, PartPiled = 0.6, VolumeOfLength = 0.4, ClingReach = 0.05;
     private const double FrontAside = 0.035;
+    // HairGroom.PART_BEHIND, PART_BEHIND_FROM, PART_BEHIND_TO.
+    private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -212,7 +215,7 @@ public partial class HairGroomNative : RefCounted
             case FlowLeft:
             case FlowRight:
             {
-                double partX = kind == FlowCentre ? 0.0 : (kind == FlowLeft ? 0.028 : -0.028);
+                double partX = kind == FlowCentre ? 0.0 : (kind == FlowLeft ? PartedAt : -PartedAt);
                 double side = rel.X >= partX ? 1.0 : -1.0;
                 frontSide = side;
                 double swept = style[Swept];
@@ -461,7 +464,7 @@ public partial class HairGroomNative : RefCounted
         bool bareFront = style[Fringe] <= 0.0 && curtain < 0.5;
         double edge = FaceHalfWidth - CurtainCover * curtain;
         double edgeY = (double)_centre.Y + FaceTopFromCentre + CurtainAbove * layer;
-        double partX = flow == FlowLeft ? 0.028 : (flow == FlowRight ? -0.028 : 0.0);
+        double partX = flow == FlowLeft ? PartedAt : (flow == FlowRight ? -PartedAt : 0.0);
         double partSide = (double)rel.X >= partX ? 1.0 : -1.0;
         double topVolume = style[TopVolume];
         bool parted = flow == FlowCentre || flow == FlowLeft || flow == FlowRight;
@@ -507,7 +510,8 @@ public partial class HairGroomNative : RefCounted
             {
                 double closed = PastParting(point);
                 double beside = Smoothstep(0.0, PartRise, Math.Abs((double)point.X - (double)_centre.X - partX));
-                off *= Lerp(PartFlat, 1.0, Math.Max(closed, beside)) * Lerp(layer, 1.0, PartPiled * closed * (1.0 - beside));
+                double behind = PartBehind * Smoothstep(-PartBehindFrom, PartBehindTo, (double)_crown.Z - (double)point.Z);
+                off *= Lerp(PartFlat, 1.0, Math.Max(behind, beside)) * Lerp(layer, 1.0, PartPiled * closed * (1.0 - beside));
             }
             else
             {

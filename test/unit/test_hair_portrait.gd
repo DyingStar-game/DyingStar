@@ -209,6 +209,38 @@ func test_a_parting_is_no_wider_than_a_few_millimetres() -> void:
 		assert_gt(int(bins.get(at, 0)), 8, "hairs from %d mm of the middle" % (at * 2))
 
 
+func test_hair_leaves_a_parting_on_its_own_side() -> void:
+	# Going with the nearest guides, a hair crossed the line or not as their roots fell: a stair of bare squares a centimetre wide.
+	for part: int in [HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT]:
+		var cut: HairCut = _cut("long_straight")
+		cut.part = part
+		var line: Vector2 = HairGroom.parting_of(HairGroom.style_of(cut), HairHead.shared())
+		assert_almost_eq(line.x, [0.0, 0.0, 0.028, -0.028][part], 1e-6, "part %d: where the line is" % part)
+		var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+		var near: int = 0
+		var wrong: int = 0
+		var at_line: int = 0
+		var crossing: int = 0
+		for h in p.hairs:
+			var root: Vector4 = _texel(p, h, 0)
+			var off: float = root.x - line.x
+			if root.z < line.y + 0.02 or root.z > 0.05 or root.y < 0.05 or absf(off) > 0.012:
+				continue
+			var guide: int = int(_texel(p, h, 2).x)
+			var over: bool = signf(p.guide_data[(guide * p.samples + 2) * 4]) != signf(off)
+			if absf(off) > 0.0065:  # (HairPortraitNative.PartCrossed, and how far the line strays)
+				near += 1
+				wrong += 1 if over else 0
+			elif absf(off) < 0.003:
+				at_line += 1
+				crossing += 1 if over else 0
+		gut.p("part %d: %d of %d hairs by the line go over it, %d of %d on it" % [part, wrong, near, crossing, at_line])
+		assert_gt(near, 200, "part %d: hairs to measure" % part)
+		assert_lt(wrong * 50, near, "part %d: hair by a parting goes away from it" % part)
+		assert_between(float(crossing) / at_line, 0.1, 0.5, "part %d: some of the line's own cross it, or it is a bare stripe" % part)
+	assert_eq(HairGroom.parting_of(HairGroom.style_of(_cut("short_crop")), HairHead.shared()), Vector2.INF, "no parting: nowhere")
+
+
 func test_hair_drawn_straight_from_point_to_point_stays_over_the_skin() -> void:
 	# A hair of a bob is drawn in 2 cm segments: they cut into the round of the skull, and one hair in three on the top of the
 	# head dived under the skin a few millimetres from its root.

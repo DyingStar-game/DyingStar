@@ -60,7 +60,16 @@ public partial class HairPortraitNative : RefCounted
     /// <summary>Order of the knobs (HairPortrait.KNOBS).</summary>
     private const int ClumpRadius = 0, ClumpTip = 1, Frizz = 2, Longest = 3, LockRadius = 4, LockPull = 5, LockTight = 6,
         StrandPull = 7, StrayShare = 8, StrayReach = 9, FlyawayHairs = 10, LengthSpread = 11, WispHairs = 12, WispPull = 13,
-        SwayRadius = 14, SwayReach = 15, SwayLength = 16, HairWidth = 17;
+        SwayRadius = 14, SwayReach = 15, SwayLength = 16, HairWidth = 17, PartX = 18, PartFrom = 19;
+    /// <summary>This near a parting (m), a hair goes with the guides of its own side of it. By the nearest ones it went over the
+    /// line or not as their roots fell, and the parting was a stair of bare squares a centimetre wide.</summary>
+    private const double PartReach = 0.012;
+    /// <summary>... but for this share of those on the line itself, fewer and fewer up to PartCrossed (m) from it, which lie over
+    /// it to the other side: a parting is a thin line some hairs cross, not a bare stripe.</summary>
+    private const double PartCross = 0.4, PartCrossed = 0.005;
+    /// <summary>How far a parting strays from a straight line (m), and over what length: the same as the scalp seen along it
+    /// (human_hair_scalp.gdshader).</summary>
+    private const double PartStray = 0.0013, PartWave = 0.031;
 
     /// <summary>
     /// The tables of a head of hair: [guides (float[], rgba per point: the displacement from the root (m), the guide's
@@ -173,6 +182,8 @@ public partial class HairPortraitNative : RefCounted
         var two = new int[2];
         var far = new double[2];
         var share = new double[3];
+        var around = new int[12];
+        var howFar = new double[12];
         int made = Math.Min(hairs, onScalp + loose + onTie);
         for (int h = 0; h < made; h++)
         {
@@ -191,6 +202,16 @@ public partial class HairPortraitNative : RefCounted
                 solid = 1.0 - Smoothstep(0.3, 0.9, thin[h]);
                 sparse = 1.0 - Smoothstep(0.1, 0.9, thick[h]);
                 near.Nearest(at[h], found, apart);
+                Vector3 from = at[h] - centre;
+                if (from.Z > knobs[PartFrom] && Math.Abs((double)from.X - knobs[PartX]) < PartReach)
+                {
+                    double along = (from.Z - knobs[PartFrom]) / PartWave * Math.Tau;
+                    double line = knobs[PartX] + PartStray * (0.8 * Math.Sin(along) + 0.2 * Math.Sin(along * 2.7));
+                    double side = from.X >= line ? 1.0 : -1.0;
+                    if (random.NextDouble() < PartCross * (1.0 - Math.Abs(from.X - line) / PartCrossed))
+                        side = -side;
+                    OnItsSide(at[h], side, centre.X + knobs[PartX], root, near, around, howFar, found, apart);
+                }
                 Between(shape, samples, length, found, apart, share, random);
                 off = at[h] - root[found[0]];
                 lockTag = Middle(apart[0], apart[1], found[0] != found[1]);
@@ -291,6 +312,27 @@ public partial class HairPortraitNative : RefCounted
         all.AddRange(HairCover.Of(table, HairTexels * 4, hairs, bytes, samples, knobs[HairWidth], LockRelief, own, centre, skull));
         all[3] = InLayers(table, HairTexels * 4, hairs, bytes, samples, LockRelief);
         return all;
+    }
+
+    /// <summary>The guides nearest [p] on its [side] (1 or -1) of the line at [x]: into [found] and [apart], left as they were
+    /// where none of those [around] it is.</summary>
+    private static void OnItsSide(Vector3 p, double side, double x, Vector3[] root, Grid near, int[] around, double[] howFar,
+        int[] found, double[] apart)
+    {
+        near.Nearest(p, around, howFar);
+        int kept = 0;
+        for (int j = 0; j < around.Length && kept < found.Length; j++)
+        {
+            if (((double)root[around[j]].X - x) * side < 0.0 || howFar[j] >= 1.0)
+                continue;
+            found[kept] = around[j];
+            apart[kept++] = howFar[j];
+        }
+        for (; kept > 0 && kept < found.Length; kept++)
+        {
+            found[kept] = found[0];
+            apart[kept] = 1.0;
+        }
     }
 
     /// <summary>How far in its lock a hair is, 0 (between two) .. 63 (in its middle), from how far the lock's middle and

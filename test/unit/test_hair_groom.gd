@@ -901,6 +901,31 @@ func test_long_hair_without_a_parting_lies_on_the_head() -> void:
 		assert_lt(standing * 100, count * 3 / 2, "long hair lies on the head, not in arches over it")
 
 
+# A parting was a stripe of orange skin 8 mm wide (the cap's vertices are that far apart), then a ruler's line.
+func test_the_scalp_is_seen_along_a_parting() -> void:
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var cap := func(cut: HairCut) -> PackedColorArray:
+		var made: HumanAssetData = HairGroom.new(head).grow(cut)[0]
+		assert_eq(made.style, &"scalp")
+		return made.color
+	var cut: HairCut = HairCut.preset("long_straight")
+	var on_it: int = 0
+	for c: Color in cap.call(cut):
+		on_it += 1 if absf(c.r - 0.5) < 0.25 and c.g > 0.12 else 0
+	assert_gt(on_it, 10, "the cap knows where the line is")
+	cut.curl = 1.0
+	for c: Color in cap.call(cut):
+		assert_eq(c.g, 0.0, "coily hair closes over it")
+	var shader: String = FileAccess.get_file_as_string("res://assets/_universe/characters/human/shaders/human_hair_scalp.gdshader")
+	var native: String = FileAccess.get_file_as_string(HairPortrait.NATIVE_PATH)
+	var number := func(text: String, name: String) -> float:
+		return float(RegEx.create_from_string(name + " = ([0-9.]+)").search(text).get_string(1))
+	assert_eq(number.call(shader, "PART_STRAY"), number.call(native, "PartStray"), "the hairs leave the line the scalp shows along")
+	assert_eq(number.call(shader, "PART_WAVE"), number.call(native, "PartWave"))
+	assert_string_contains(shader, "PART_TOLD = vec2(%s, %s)" % [HairGroom.PART_TOLD.x, HairGroom.PART_TOLD.y])
+
+
 func test_the_hairline_is_where_photos_put_it() -> void:
 	# The temples were bare 9 cm up, and a hand's width of skin showed over the ears: on 3,850 FFHQ portraits of people
 	# with short hair (2026-12-24) it begins 0.955 (men) and 0.926 (women) of half a face's width from the middle at
@@ -969,4 +994,4 @@ func test_a_parting_does_not_split_the_heads_outline() -> void:
 					right = maxf(right, tops[o])
 				deepest = maxf(deepest, minf(left, right) - tops[c])
 			gut.p("parting %d C# %s: the deepest valley in the outline is %.1f mm" % [part, native, deepest * 1000.0])
-			assert_lt(deepest, 0.006, "parting %d: a dome, not a heart" % part)
+			assert_lt(deepest, 0.004, "parting %d: a dome, not a heart" % part)

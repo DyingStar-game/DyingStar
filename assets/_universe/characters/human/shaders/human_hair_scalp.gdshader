@@ -4,8 +4,8 @@
 // opaque cap appeared at a density of 0.85 and drew a hard edge 1.5 cm in from the hairline, with stippled
 // specks along it.
 //
-// The vertex colour: G = a random value per vertex, B = 0 (the cap), A = the hair's density there (R is the
-// shell's, human_hair_shell). Drawn before the strands (render_priority -1, CharacterMaterials), writing no depth:
+// The vertex colour: R, G = how far it is from the parting's line and past its end (HairGroom.PART_TOLD),
+// B = 0 (the cap), A = the hair's density there. Drawn before the strands (render_priority -1, CharacterMaterials), writing no depth:
 // the strands blend over it.
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
@@ -36,6 +36,18 @@ uniform float scalp_cover : hint_range(0.0, 1.0) = 0.85;
 uniform float cover_curve : hint_range(0.3, 3.0) = 1.3;
 // How much darker than the hair colour the roots are, 0..1: the light barely reaches the skin under the hair.
 uniform float root_shadow : hint_range(0.0, 1.0) = 0.45;
+// Half the width of a parting (m) where it is widest: the scalp is drawn there over the skin, for the skin in the hair's
+// shade was a line of orange. Higher = a wider parting.
+uniform float part_width : hint_range(0.0, 0.01) = 0.0026;
+// The scalp along it, on the lightest skin and on the darkest: paler than the face, for it never sees the sun.
+uniform vec3 scalp_light : source_color = vec3(0.77, 0.65, 0.57);
+uniform vec3 scalp_dark : source_color = vec3(0.27, 0.19, 0.15);
+// How much of the skin under it is hidden along the line, 0..1.
+uniform float part_cover : hint_range(0.0, 1.0) = 0.65;
+// HairGroom.PART_TOLD; HairPortraitNative's PartStray and PartWave (m), the same line as the hairs'.
+const vec2 PART_TOLD = vec2(0.02, 0.16);
+const float PART_STRAY = 0.0013;
+const float PART_WAVE = 0.031;
 // How much darker than the hair colour, 0..1 (as the other hair shaders).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
 // How much lighter or darker the roots vary from one spot to the next, 0..1.
@@ -52,8 +64,31 @@ uniform float wrap : hint_range(0.0, 1.0) = 0.1;
 // ── Per avatar ──────────────────────────────────────────────────────────────────────────────────────
 // Linear hair colour (CharacterAppearance.hair_colour). Index 9, the characters' 8..11.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
+// x = the skin's tone (human_skin.gdshader). Index 8.
+instance uniform vec4 skin_look : instance_index(8) = vec4(0.2, 0.5, 0.0, 0.5);
 
 varying vec3 hair_direction;
+
+float scalp_random(vec2 cell) {
+	return fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+}
+
+float scalp_noise(vec2 at) {
+	vec2 cell = floor(at);
+	vec2 in_cell = smoothstep(vec2(0.0), vec2(1.0), fract(at));
+	return mix(mix(scalp_random(cell), scalp_random(cell + vec2(1.0, 0.0)), in_cell.x),
+			mix(scalp_random(cell + vec2(0.0, 1.0)), scalp_random(cell + vec2(1.0, 1.0)), in_cell.x), in_cell.y);
+}
+
+// How much of the scalp is seen at a point [at] (m: across the parting's line, along it from its end), 0..1: a line that
+// strays, wide here and closed there, its edges broken by the roots of the hairs that leave it to either side.
+float parted(vec2 at) {
+	float wave = at.y / PART_WAVE * TAU;
+	float across = abs(at.x - PART_STRAY * (0.8 * sin(wave) + 0.2 * sin(wave * 2.7)));
+	float wide = part_width * (0.2 + 0.8 * scalp_noise(vec2(at.y / 0.009, 3.0)));
+	float roots = scalp_noise(vec2(at.x / 0.0018, at.y / 0.0006));
+	return (1.0 - smoothstep(0.0, wide, across + (roots - 0.4) * 0.001)) * smoothstep(0.0, 0.02, at.y);
+}
 
 // 1 = the cap alone of a shell whose hairs are drawn over it one by one (HairPortrait): not the layers above it.
 uniform float shade_alone = 0.0;
@@ -74,12 +109,15 @@ void fragment() {
 	float density = COLOR.a;
 	float grain = texture(dot_texture, UV * tiling).g;
 	ALPHA = scalp_cover * pow(clamp(density, 0.0, 1.0), cover_curve);
-	ALPHA *= sea_fog_near_eye(length(VERTEX));
 	// The blackest hair's colour, as the strands' (human_hair_strands).
 	vec3 base = mix(max(hair_colour.rgb, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), darken);
 	base *= 1.0 + (grain - 0.5) * 2.0 * strand_variation;
-	ALBEDO = base * (1.0 - root_shadow);
-	AO = 1.0 - ambient_shade;
+	vec2 at_part = vec2(COLOR.r * 2.0 - 1.0, COLOR.g * 1.125 - 0.125) * PART_TOLD;
+	float bare = abs(at_part.x) < 0.008 ? parted(at_part) * smoothstep(0.1, 0.7, density) : 0.0;
+	ALPHA = mix(ALPHA, part_cover, bare);
+	ALPHA *= sea_fog_near_eye(length(VERTEX));
+	ALBEDO = mix(base * (1.0 - root_shadow), mix(scalp_light, scalp_dark, pow(skin_look.x, 0.6)), bare);
+	AO = 1.0 - ambient_shade * (1.0 - bare);
 	hair_direction = normalize(TANGENT + NORMAL * 0.3);
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
