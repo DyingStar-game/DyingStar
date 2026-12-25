@@ -153,7 +153,7 @@ SkinFlaws skin_flaws_at(vec2 uv) {
 	if (skin_flaws.y > 0.0) {
 		flaw_veins(mm, skin_flaws.y, seed, region.r, flaws);
 	}
-	float allowed = region.a * (1.0 - skin_details_lids(region.b).x);
+	float allowed = skin_details_marks(region.a) * (1.0 - skin_details_lids(region.b).x);
 	flaws.tint = mix(vec3(1.0), flaws.tint, allowed);
 	flaws.slope *= allowed;
 	flaws.smooth_skin *= allowed;

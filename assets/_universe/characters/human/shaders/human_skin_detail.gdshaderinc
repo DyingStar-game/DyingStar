@@ -3,8 +3,8 @@
 // (CharacterAppearance skin details), drawn where the zone's region map allows it (tools/character/skin_detail).
 // Included by human_skin.gdshader (everything) and human_skin_far.gdshader (colour only, no spots).
 
-// Where each detail may show (skin_detail_<zone>_regions): R redness, G freckles, B under-eye shadow (ComplexionMaps),
-// A marks allowed (not on the lips, the lids' rims, in the nostrils).
+// Where each detail may show (skin_detail_<zone>_regions): R redness, G freckles, B the lids, A 1 where marks are allowed, 0.5
+// where none are (the lids' rims, the nostrils), down to 0 on the lips.
 uniform sampler2D region_texture : filter_linear_mipmap, repeat_disable;
 // The face's lines, forehead to neck, in a few layouts (tools/character/skin_detail/make_face_lines.py): RG = their relief
 // (tangent-space slopes, 0.5 = flat, LINE_SLOPE to either end), B = how deep in one the skin is (1 = smooth, 0 = the
@@ -43,9 +43,6 @@ uniform float base_redness : hint_range(0.0, 1.0) = 0.25;
 uniform sampler2DArray complexion_maps : filter_linear_mipmap_anisotropic, repeat_disable;
 // How much of a complexion shows, 0 (the painted skin) .. 1.
 uniform float complexion_shown : hint_range(0.0, 1.0) = 1.0;
-// The lips' UV box (u0, v0, u1, v1): the face's only, empty elsewhere. In it, where the region map bars marks
-// and the painted skin is red, the lips are tinted.
-uniform vec4 lip_box = vec4(0.0);
 const float COMPLEXION_RANGE = 1.4;
 // How many of the lips' fine vertical lines there are across the face's UV square. Their colour only: the sculpt has the
 // creases themselves, and a second set of them over its own drew a comb, down onto the skin under the lower lip.
@@ -117,6 +114,11 @@ vec2 detail_hash(vec2 p) {
 // How much of the face's thin eyelid skin this point is (x), and of their moist rims (y), 0..1 (region_texture's blue).
 vec2 skin_details_lids(float blue) {
 	return smile_map * clamp(vec2(blue * 2.0, blue * 2.0 - 1.0), 0.0, 1.0);
+}
+
+// Whether marks may be where region_texture's alpha is this, 0..1.
+float skin_details_marks(float alpha) {
+	return clamp(alpha * 2.0 - 1.0, 0.0, 1.0);
 }
 
 float detail_noise(vec2 p) {
@@ -193,17 +195,14 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		red *= 0.8 + 0.4 * detail_noise(uv * 60.0 + seed * 3.0);
 		albedo = mix(albedo, albedo * vec3(1.06, 0.8, 0.8), red);
 	}
-	// The lips: where the region map bars marks and the painted skin is red.
-	if (uv.x > lip_box.x && uv.x < lip_box.z && uv.y > lip_box.y && uv.y < lip_box.w) {
-		vec3 painted = texture(albedo_light, uv).rgb;
-		float lip_red = (painted.r - painted.g) / (painted.r + painted.g + painted.b + 1e-4);
-		float lip = (1.0 - region.a) * smoothstep(0.29, 0.34, lip_red) * smoothstep(lip_box.y, lip_box.y + 0.012, uv.y);
+	float marks = skin_details_marks(region.a);
+	lips = clamp(1.0 - region.a * 2.0, 0.0, 1.0);
+	if (lips > 0.0) {
 		// A colour worn over them, whoever wears it.
-		albedo = mix(albedo, lip_paint.rgb, lip * lip_paint.a);
+		albedo = mix(albedo, lip_paint.rgb, lips * lip_paint.a);
 		// Their lines, a little darker in the hollow of each.
 		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
-		albedo *= 1.0 - lip * 0.14 * (crease - 0.5);
-		lips = lip;
+		albedo *= 1.0 - lips * 0.14 * (crease - 0.5);
 	}
 	// A beard: shaven, its hairs, cut at the skin, still darken it; worn, they hide the skin and keep the light off it.
 	if (smile_map > 0.5 && face_motion.y + beard_look.y + beard_look.z > 0.0) {
@@ -224,7 +223,7 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		if (skin_detail.x > 0.0) {  // (most people have none)
 			// Freckles come in clusters: denser here, sparser there.
 			float cluster = smoothstep(0.25, 0.75, detail_noise(uv * 14.0 + seed * 9.0));
-			float freckle_density = clamp(skin_detail.x * region.g * (0.6 + 0.9 * cluster), 0.0, 0.95) * region.a;
+			float freckle_density = clamp(skin_detail.x * region.g * (0.6 + 0.9 * cluster), 0.0, 0.95) * marks;
 			vec2 freckle = detail_spots(uv, freckle_scale, freckle_density, 0.42, seed);
 			// Darkest in red: the skin's light scattering under it smears the red channel, which kept freckles orange
 			// (centre over ring 0.97 / 0.86 / 0.76) where a photo's are a neutral brown (0.92 / 0.89 / 0.87); now 0.89 /
@@ -233,13 +232,13 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 			albedo = mix(albedo, melanin_dot, freckle.x * freckle_darkness * (0.55 + 0.45 * freckle.y) * mix(1.0, 0.3, melanin));
 		}
 		// Moles: few, larger, darker, anywhere marks are allowed.
-		vec2 mole = detail_spots(uv, mole_scale, skin_detail.y * 0.22 * region.a, 0.11, seed + 0.37);
+		vec2 mole = detail_spots(uv, mole_scale, skin_detail.y * 0.22 * marks, 0.11, seed + 0.37);
 		albedo = mix(albedo, albedo * vec3(0.42, 0.3, 0.24), mole.x * (0.7 + 0.3 * mole.y));
 		// Age spots: where the sun reaches (the freckles' places), from fifty on, more on an uneven skin; hardly
 		// seen on a dark one.
 		float aged = smoothstep(0.35, 1.0, skin_look.z);
 		if (aged > 0.0) {
-			float spot_density = aged * (0.05 + 0.12 * skin_marks.y) * (0.4 + 0.6 * region.g) * region.a;
+			float spot_density = aged * (0.05 + 0.12 * skin_marks.y) * (0.4 + 0.6 * region.g) * marks;
 			vec2 spot = detail_spots(uv, age_spot_scale * freckle_scale / 115.0, spot_density, 0.34, seed + 0.71);
 			albedo = mix(albedo, albedo * vec3(0.74, 0.62, 0.52), spot.x * age_spot_darkness * (0.5 + 0.5 * spot.y) * aged
 					* mix(1.0, 0.3, melanin));

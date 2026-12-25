@@ -65,6 +65,8 @@ uniform float swell_height = 0.0003;
 uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, repeat_disable;
 // How much of that shade dims the lights too (the ambient light takes all of it), 0..1.
 uniform float occlusion_on_lights : hint_range(0.0, 1.0) = 0.45;
+// The same on the lips: closed, they shade each other down to the line between them, whatever the light.
+uniform float occlusion_on_lips : hint_range(0.0, 1.0) = 1.0;
 // How much of that shade is kept, 0..1. It is the neutral face's: on a nose made wide or a jaw made heavy the folds
 // it darkens are no longer there, and at full strength it drew a dark band across the nose's wings.
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
@@ -222,7 +224,7 @@ void fragment() {
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;
 	AO = open_sky;
-	AO_LIGHT_AFFECT = occlusion_on_lights;
+	AO_LIGHT_AFFECT = mix(occlusion_on_lights, occlusion_on_lips, lips);
 	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded)
 			* (1.0 - lid_dullness * lids.x);
 	// The reliefs, summed in tangent space (their slopes add).

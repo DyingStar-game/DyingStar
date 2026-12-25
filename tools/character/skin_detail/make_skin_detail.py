@@ -13,8 +13,9 @@ Writes assets/_universe/characters/human/skin/:
   skin_detail_<zone>_regions.webp  RGBA, where each skin detail of human_skin.gdshader may show:
         R = redness (cheeks, nose, chin, ears; knuckles, elbows, knees)
         G = freckles (nose bridge and cheeks first, then forehead; shoulders, upper back, forearms)
-        B = the eyelids: up to 0.5 their thin skin, above it their moist rims (the face's only)
-        A = marks allowed (freckles, moles): not on the lips, the eyelids' rims, inside the nostrils
+        B = the eyelids: up to 0.5 their thin skin, above it their moist rims, inside the lashes (the face's only)
+        A = 1 where marks are allowed (freckles, moles), 0.5 where none are (round the lips, the eyelids' rims, inside the
+            nostrils), and from there down to 0 the lips
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
@@ -28,7 +29,9 @@ import os
 import sys
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
+from scipy.interpolate import CubicSpline
+from scipy.ndimage import gaussian_filter
 
 OUT_REL = "assets/_universe/characters/human/skin"
 SIZES = {"Face": 2048, "Torso": 1024, "Arms": 1024, "Legs": 1024}
@@ -36,11 +39,22 @@ CREDIT = "Discord - ddurieux - 456525763215228948\n"
 # Steepest slope of the cheek over a smile's fold (tangent space). Steeper, it caught the light in a white arc on each cheek:
 # a fold is a shadow first, and that is a line of the face (make_face_lines.py).
 SMILE_FOLD_SLOPE = 0.4
-# The fold beside the mouth, from the nose's wing down, on the base body's left half (x, y in mm): where it runs on 601
-# photos of FFHQ, on average (make_face_lines.py's field); and where a dimple is.
-FOLD = ((22.0, 1602.2), (25.8, 1597.5), (30.5, 1591.7), (35.0, 1586.0), (38.6, 1580.8), (41.0, 1575.3), (42.5, 1569.8),
-        (42.6, 1564.5), (41.2, 1559.0), (39.4, 1553.7), (38.2, 1547.7))
+# The fold beside the mouth, from the nose's wing down, on the base body's left half (x, y in mm): the median of where
+# FFHQ-Wrinkle's tracers put it on 383 smiling faces, level by level; and where a dimple is.
+FOLD = ((20.4, 1601.9), (21.3, 1599.2), (23.5, 1594.1), (27.1, 1588.5), (30.6, 1583.4), (33.4, 1578.8), (34.7, 1574.6),
+        (36.0, 1570.3), (35.9, 1566.3), (35.3, 1562.7), (34.8, 1558.7), (34.8, 1554.4), (34.1, 1550.1))
 DIMPLE = (39.5, 1557.5)
+# The lips' outline on the face's UV square, from a corner to the middle: where photos have it (MediaPipe's landmarks on our
+# face, tools/character/complexion/face_layout.py); and how far past it their colour still is (units of the square).
+UPPER_LIP = ((0.3854, 0.6307), (0.4040, 0.6121), (0.4206, 0.6017), (0.4411, 0.5904), (0.4684, 0.5865), (0.5000, 0.5969))
+LOWER_LIP = ((0.3854, 0.6307), (0.4048, 0.6513), (0.4216, 0.6626), (0.4420, 0.6738), (0.4708, 0.6798), (0.5000, 0.6820))
+PAST_LIPS = 0.0014
+# The lashes' two rows on the same square, from the eye's outer corner to the inner: the lids' moist rims lie between them, and
+# are all there within RIM_SOFT.
+UPPER_LASHES = ((0.318, 0.3630), (0.360, 0.3635), (0.390, 0.3625), (0.405, 0.3635), (0.420, 0.3670), (0.430, 0.3725))
+LOWER_LASHES = ((0.318, 0.3770), (0.330, 0.3820), (0.350, 0.3850), (0.370, 0.3850), (0.390, 0.3840), (0.410, 0.3820), (0.420, 0.3795),
+                (0.430, 0.3735))
+RIM_SOFT = 0.0018
 DIMPLE_SLOPE = 0.42
 
 
@@ -153,8 +167,37 @@ class Landmarks:
               f"lips {len(lips)} pts, top {self.top:.3f}")
 
 
+def rims(size):
+    """How much of the lids' moist rims each texel of the face is, 0..1: what lies between the two rows of lashes."""
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    u = np.minimum(u, 1.0 - u)
+    over, under = (np.interp(u, *zip(*line)) for line in (UPPER_LASHES, LOWER_LASHES))
+    ends = smoothstep(UPPER_LASHES[0][0], UPPER_LASHES[0][0] + RIM_SOFT, u) * smoothstep(
+        UPPER_LASHES[-1][0], UPPER_LASHES[-1][0] - RIM_SOFT, u)
+    return ends * smoothstep(over, over + RIM_SOFT, v) * smoothstep(under, under - RIM_SOFT, v)
+
+
+def lips(size):
+    """How much of a lip each texel of the face is, 0..1: the outline bent smoothly through its points, its edge soft."""
+    fine = 4
+    sides = []
+    for half in (UPPER_LIP, LOWER_LIP):
+        points = np.array(half + tuple((1.0 - u, v) for u, v in half[-2::-1]))
+        t = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(points, axis=0), axis=1))])
+        spline = CubicSpline(t, points)
+        curve = spline(np.linspace(0.0, t[-1], 400))
+        away = spline(np.linspace(0.0, t[-1], 400), 1)
+        away = np.stack([away[:, 1], -away[:, 0]], -1) / np.linalg.norm(away, axis=1, keepdims=True)
+        sides.append(curve + away * PAST_LIPS * (1.0 if half is UPPER_LIP else -1.0))
+    drawn = Image.new("L", (size * fine // 2, size * fine // 2))
+    ring = np.concatenate([sides[0], sides[1][::-1]]) * (size * fine // 2)
+    ImageDraw.Draw(drawn).polygon([tuple(p) for p in ring], fill=255)
+    soft = gaussian_filter(np.asarray(drawn.resize((size, size), Image.BOX), dtype=np.float32) / 255.0, 1.4 * size / 2048.0)
+    return np.clip(soft, 0.0, 1.0)
+
+
 def face_regions(p, lm):
-    """R redness, G freckles, B eyelids, A marks allowed -- for points p of the face zone."""
+    """R redness, G freckles, B eyelids, A marks allowed and lips -- for points p of the face zone."""
     q = p.copy()
     q[..., 0] = np.abs(q[..., 0])  # symmetric
     front = smoothstep(0.0, 0.035, q[..., 2])
@@ -170,15 +213,15 @@ def face_regions(p, lm):
                 + blob(q, (0.0, lm.nose_tip[1] + 0.008, lm.nose_tip[2]), (0.01, 0.01, 0.03)) * 0.7
                 + smoothstep(lm.brow_y + 0.01, lm.brow_y + 0.03, q[..., 1]) * smoothstep(lm.top - 0.01, lm.top - 0.04, q[..., 1]) * 0.35
                 ) * front
-    # The lids, by how far from the eyeball the skin is: their edge touches it, their front is 2 to 3 mm off.
+    # The lids, by how far from the eyeball the skin is, and their rims, between the two rows of lashes.
     off = np.linalg.norm(q - lm.ball, axis=-1) - lm.ball_radius
-    lids = smoothstep(0.0095, 0.0045, off) * 0.5 + smoothstep(0.0028, 0.0014, off) * 0.5
+    lids = smoothstep(0.0095, 0.0045, off) * 0.5 + rims(p.shape[0]) * 0.5
     # Not on the lips, the lids' rims, inside the nostrils.
     lip = ((q[..., 0] / lm.lips_half[0]) ** 2 + ((q[..., 1] - lm.mouth_y) / lm.lips_half[1]) ** 2 < 1.0) & (q[..., 2] > 0.05)
     eye_d = np.hypot((q[..., 0] - lm.eye[0]) / 0.017, (q[..., 1] - lm.eye[1]) / (lm.eye_half_height + 0.003))
     lid = (eye_d < 1.0) & (q[..., 2] > lm.eye[2] - 0.02)
     nostril = (np.hypot(q[..., 0] - lm.nose_wing[0] * 0.55, q[..., 1] - (lm.nose_wing[1] - 0.004)) < 0.006) & (q[..., 2] > 0.06)
-    marks = 1.0 - (lip | lid | nostril).astype(np.float32)
+    marks = (1.0 - 0.5 * (lip | lid | nostril)) * (1.0 - lips(p.shape[0]))
     return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), lids, marks], -1)
 
 
@@ -269,7 +312,7 @@ def main():
         print(f"{zone}: {seen.mean() * 100:.0f} % of the UV square covered")
         regions = face_regions(posmap, lm) if zone == "Face" else body_regions(posmap, zone)
         Image.fromarray((np.clip(regions, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
-            os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, method=6)
+            os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, exact=True, method=6)
         if zone == "Face":
             fold, dimple = smile(posmap, lm)
             fold = dilate(fold[..., None], seen)[..., 0]

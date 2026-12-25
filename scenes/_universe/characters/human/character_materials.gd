@@ -100,9 +100,6 @@ const SHELL_TILING_BY_KIND: Dictionary = {"hair": 12.0}
 ## A shell that says its own share (HumanAssetData.shell_cover: a buzz cut's, by its length) has it rounded to this:
 ## the shells of a crowd share a handful of materials.
 const SHELL_COVER_STEP: float = 0.05
-## The lips' box in the face's UV square (u0, v0, u1, v1; human_skin_detail.gdshaderinc lip_box): measured on the
-## bank's face, the nostrils just above it, the eyes far off.
-const LIP_BOX := Vector4(0.36, 0.6, 0.64, 0.71)
 
 ## An error (m) no level of detail is drawn for: the levels a mesh does not have (_set_face_lod).
 const LOD_NEVER: float = 1000.0
@@ -474,7 +471,6 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"beard_texture", load(SKIN_DIR + "skin_detail_face_beard.webp"))
 				mat.set_shader_parameter(&"stubble_texture", load(SKIN_DIR + "skin_detail_stubble.png"))
 				mat.set_shader_parameter(&"smile_map", 1.0)
-				mat.set_shader_parameter(&"lip_box", LIP_BOX)
 				if near:
 					mat.set_shader_parameter(&"occlusion_texture", load(SKIN_DIR + "skin_detail_face_ao.webp"))
 					mat.set_shader_parameter(&"pore_texture", load(SKIN_DIR + "skin_detail_face_pores.webp"))

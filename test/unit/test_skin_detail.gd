@@ -78,6 +78,21 @@ func test_random_freckles_go_with_fair_skin() -> void:
 	assert_gt(fair_freckled, 0, "some fair people are freckled (%d of %d)" % [fair_freckled, fair])
 
 
+# The lips' colour was painted 3 mm inside the mouth, and the lids' wet rims were nowhere.
+func test_the_regions_map_knows_the_lips_and_the_lids() -> void:
+	var map: Image = (load("res://assets/_universe/characters/human/skin/skin_detail_face_regions.webp") as Texture2D).get_image()
+	if map.is_compressed():
+		map.decompress()
+	var at := func(u: float, v: float) -> Color: return map.get_pixel(int(u * map.get_width()), int(v * map.get_height()))
+	assert_lt(at.call(0.5, 0.612).a, 0.1, "the upper lip")
+	assert_lt(at.call(0.5, 0.665).a, 0.1, "the lower lip")
+	for spot: Vector2 in [Vector2(0.32, 0.5), Vector2(0.68, 0.5), Vector2(0.5, 0.25)]:
+		assert_gt(at.call(spot.x, spot.y).a, 0.9, "marks may be anywhere at %s" % spot)
+		assert_lt(at.call(spot.x, spot.y).b, 0.1, "no lid at %s" % spot)
+	assert_between(at.call(0.345, 0.35).b, 0.3, 0.7, "the upper lid's thin skin")
+	assert_gt(at.call(0.345, 0.374).b, 0.9, "wet between the lashes")
+
+
 func test_the_shaders_get_them() -> void:
 	var puppet: Node3D = (load(PUPPET) as PackedScene).instantiate()
 	add_child_autofree(puppet)
