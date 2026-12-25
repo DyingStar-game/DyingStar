@@ -74,10 +74,41 @@ func test_all_random_keeps_what_is_locked() -> void:
 	var locks: Dictionary = {}
 	for k: String in locked:
 		locks[k] = true
+	assert_gt(absf(LookFields.value(look, locked[1])), 0.05, "the axis stands somewhere")
 	for seed_value in 12:
 		var out: CharacterAppearance = LookFields.draw(look, LookFields.all_keys(), locks, seed_value)
 		for k: String in locked:
 			assert_true(_same(LookFields.value(out, k), LookFields.value(look, k)), "seed %d: %s kept" % [seed_value, k])
+
+
+# Was (2026-12-25): "All random" kept a locked face as numbers, whatever the sex and the origins drawn with it, where the
+# creator's own sliders of these take the same person along.
+func test_all_random_keeps_who_a_locked_face_is() -> void:
+	var look: CharacterAppearance = _look()
+	var own: PackedFloat32Array = FacePopulation.own(look)
+	var locks: Dictionary = {}
+	for k: String in LookFields.menu_keys(&"face", &"overall"):
+		locks[k] = true
+	var others: int = 0
+	for seed_value in 12:
+		var out: CharacterAppearance = LookFields.draw(look, LookFields.all_keys(), locks, seed_value)
+		others += 1 if out.is_female() else 0
+		_assert_own_face(out, own, "seed %d: the same person, whatever their sex and origins" % seed_value)
+	assert_gt(others, 2, "of the other sex too")
+	for seed_value in 6:
+		var out: CharacterAppearance = LookFields.draw(look, LookFields.all_keys(), {"macro:age": true}, seed_value)
+		assert_almost_eq(out.years(), look.years(), 0.5, "the age locked")
+		_assert_own_face(out, FacePopulation.own(CharacterAppearance.random(seed_value)), "seed %d: the face drawn, of that age" % seed_value)
+
+
+func _assert_own_face(look: CharacterAppearance, wanted: PackedFloat32Array, why: String) -> void:
+	var own: PackedFloat32Array = FacePopulation.own(look)
+	assert_eq(own.size(), wanted.size(), why)
+	var worst: float = 0.0
+	for k in own.size():
+		if absf(float(look.modifiers.get(CharacterAppearance.modifier_id(FacePopulation.keys()[k]), 0.0))) < 0.999:
+			worst = maxf(worst, absf(own[k] - wanted[k]))
+	assert_lt(worst, 0.1, why)  # a slider is stored by 1/127 of its travel, 4 deviations; one at its end moves its axes
 
 
 func test_a_menu_draw_changes_its_unlocked_lines_only() -> void:
@@ -130,6 +161,26 @@ func test_vary_moves_a_little_within_the_limits() -> void:
 	for k: String in LookFields.menu_keys(&"body", &"shape"):
 		assert_true(_same(LookFields.value(out, k), LookFields.value(look, k)), "%s: another menu untouched" % k)
 	assert_lte(CreatorLimits.load_of(out), CreatorLimits.budget() + 0.01)
+
+
+# Was (2026-12-25): each "Vary" moved the slider every face of the population wears whole, by which it is told: after a few,
+# the sex, the age and the origins no longer took the face along.
+func test_a_face_varied_again_and_again_is_still_of_the_population() -> void:
+	var look: CharacterAppearance = _look()
+	for seed_value in 60:
+		look = LookFields.vary(look, LookFields.menu_keys(&"face", &"overall"), {}, seed_value)
+	assert_false(FacePopulation.own(look).is_empty())
+
+
+func test_the_marks_layout_leaves_the_rest_of_the_seed() -> void:
+	for of: int in [0, 1, 996, 610000, 123456789, 0xFFFFFF00] as Array[int]:
+		for layout: int in [0, 5, 996] as Array[int]:
+			var out: int = CharacterCreator._laid_out(of, layout)
+			assert_between(out, 0, 0xFFFFFFFF, "a seed is stored in 32 bits")
+			assert_eq(out % CharacterCreator.SKIN_LAYOUTS, layout, "the layout asked")
+			assert_eq(out % HumanAppearance.BEARD_THICKNESSES, of % HumanAppearance.BEARD_THICKNESSES, "a beard as thick")
+			if of < 0xF0000000:
+				assert_eq(CharacterCreator._laid_out(out, of % CharacterCreator.SKIN_LAYOUTS), of, "and back, the same person")
 
 
 func test_draws_are_deterministic() -> void:

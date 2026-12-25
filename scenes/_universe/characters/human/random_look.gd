@@ -294,7 +294,7 @@ static func _draw_fringe(cut: HairCut, a: CharacterAppearance, d: Numbers) -> vo
 	cut.fringe = lerpf(span.x, span.y, d.unit())
 	# A parting throws a fringe aside with the rest of the hair, when it is long enough: short under a parting, it was a patch
 	# of cropped hair stuck on top of the forehead.
-	if cut.part != HairCut.Part.CROWN and cut.fringe <= FRINGE_PARTIAL.y and cut.top_length() < HairGroom.CURTAIN_LENGTH.y:
+	if cut.part != HairCut.Part.CROWN and cut.fringe <= FRINGE_PARTIAL.y and cut.top_length() < HairCut.CURTAIN_LENGTH.y:
 		cut.fringe = 0.0
 
 

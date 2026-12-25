@@ -175,6 +175,12 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 		if not bridge.is_empty():
 			look = FaceFit.with_weights(look, bridge["weights"])
 			out["profile"] = bridge
+	# A mark, a make-up or an eyebrow lighter than the hair that the photo does not tell of is not the base's either, whose
+	# are drawn: a scar in the middle of a cheek that has none.
+	for detail: StringName in CharacterAppearance.SKIN_FLAWS:
+		look.set(detail, 0.0)
+	look.lip_colour = 0
+	look.brow_shade = 0
 	var seen: Dictionary = PhotoAppearance.measure(photos[0], reads[0]["detection"])
 	var colours: Dictionary = PhotoAppearance.estimate(seen, base.years(), base.origin_tone())
 	for key: String in colours:

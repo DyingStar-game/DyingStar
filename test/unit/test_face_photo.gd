@@ -316,6 +316,8 @@ func test_a_look_is_made_from_a_photo() -> void:
 	var jaw: int = CharacterAppearance.modifier_id("Chin_ChinCleft")
 	base.modifiers[heavy] = 0.5  # the body chosen: kept
 	base.modifiers[jaw] = 1.0  # a face slider the photo does not set: the face is the photo's, not the base's
+	base.scars = 0.6  # nor its marks
+	base.vessels = 0.6
 	var photos: Array[Image] = [load(FACE).get_image()]
 	var t0: int = Time.get_ticks_msec()
 	var result: Dictionary = FaceFromPhoto.make(base, photos)
@@ -329,6 +331,8 @@ func test_a_look_is_made_from_a_photo() -> void:
 	assert_almost_eq(float(made.modifiers.get(heavy, 0.0)), 0.5, 0.01, "its sliders too: a heavy character stays heavy")
 	assert_almost_eq(float(made.modifiers.get(jaw, 0.0)), 0.0, 0.01, "the base's face sliders are not")
 	assert_lt(base.wrinkles, 0.3, "the base's skin is a young face's")
+	for flaw: StringName in CharacterAppearance.SKIN_FLAWS:
+		assert_eq(made.get(flaw), 0.0, "no %s the photo does not tell of" % flaw)
 	var detection: Dictionary = FaceFromPhoto.detector().call("Detect", photos[0], false)
 	var brows: Dictionary = PhotoBrows.look_for(PhotoBrows.measure(photos[0], detection), true, made.hair_eumelanin)
 	assert_eq(made.eyebrows, brows["style"], "the eyebrows are the photo's")

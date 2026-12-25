@@ -2,7 +2,9 @@ class_name LookFields
 extends RefCounted
 
 ## Every field of a look the character creator edits, by a stable key, and the creator's random draws over them:
-## a line's die, a menu's "Random", "All random" and "Vary", each leaving the LOCKED fields as they are.
+## a line's die, a menu's "Random", "All random" and "Vary", each leaving the LOCKED fields as they are. (A locked face is
+## the same person's: where the sex, the age or the origins change, it goes along as when the creator's own sliders move
+## them, FacePopulation.)
 ##
 ## Keys: "macro:gender|age|height", "origin:<i>", "mod:<catalogue key>" (a slider), "axis:<id>" (an overall shape
 ## axis, FaceAxes: kept by its position, its sliders moved back along it), "prop:<property>" (skin, hair colour,
@@ -117,7 +119,7 @@ static func value(look: CharacterAppearance, key: String) -> Variant:
 		"mod":
 			return float(look.modifiers.get(CharacterAppearance.modifier_id(name), 0.0))
 		"axis":
-			return FaceAxes.value_of(look, _axis_shares(name))
+			return FaceAxes.value_of(look, _axis(name))
 		"prop":
 			return look.get(name)
 		"cut":
@@ -155,9 +157,9 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 			else:
 				to.modifiers.erase(id)
 		"axis":
-			var shares: Dictionary = _axis_shares(name)
-			for i in 3:  # the axes overlap: what another axis moved is taken back again
-				FaceAxes.move(to, shares, FaceAxes.value_of(from, shares) - FaceAxes.value_of(to, shares))
+			var axis: Array = _axis(name)
+			for i in 3:  # (a slider may stop at the end of its travel)
+				FaceAxes.move(to, axis, FaceAxes.value_of(from, axis) - FaceAxes.value_of(to, axis))
 		"prop":
 			to.set(name, from.get(name))
 		"cut":
@@ -205,8 +207,12 @@ static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		for k: String in free:
 			if k.begins_with("mod:") and _is_face_slider(k):
 				_draw_face_slider(current, out, k, rng)
+	_restore(current, out, locks, keys)
+	if not whole:
 		_carry_face(current, out, free)
-	_restore(current, out, locks, keys if not whole else all_keys())
+	elif out.macros != drawn.macros or out.origins != drawn.origins or _is_face_locked(locks):
+		FacePopulation.wear(out, FacePopulation.own(current if _is_face_locked(locks) else drawn))
+	_restore_axes(current, out, locks, keys)
 	_finish(out)
 	return out
 
@@ -224,6 +230,8 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		var name: String = k.substr(kind.length() + 1)
 		match kind:
 			"mod":
+				if name == FacePopulation.keys()[0]:  # what every face takes, whoever it is
+					continue
 				var id: int = CharacterAppearance.modifier_id(name)
 				var entry: Dictionary = CharacterAppearance.catalogue()["modifiers"][id]
 				var tab: String = String(entry["tab"])
@@ -240,8 +248,9 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 				var target: Object = out.cut if kind == "cut" else out.beard_cut
 				if target.get(name) is float:
 					target.set(name, clampf(float(target.get(name)) + rng.randfn(0.0, VARY_CUT), 0.0, 1.0))
-	_carry_face(current, out, keys)
 	_restore(current, out, locks, keys)
+	_carry_face(current, out, keys)
+	_restore_axes(current, out, locks, keys)
 	_finish(out)
 	return out
 
@@ -277,11 +286,15 @@ static func _mod_keys(tab: String) -> Array:
 	return keys
 
 
-static func _axis_shares(id: String) -> Dictionary:
+static func _axis(id: String) -> Array:
 	for axis: Array in FaceAxes.axes():
 		if String(axis[0]) == id:
-			return axis[2]
-	return {}
+			return axis
+	return []
+
+
+static func _is_face_locked(locks: Dictionary) -> bool:
+	return locks.get("mod:" + FacePopulation.keys()[0], false)
 
 
 ## The face of [param out] set among the people it is now of, when its sex, age or origins were changed ([param changed]:
@@ -331,18 +344,20 @@ static func _set_slider(out: CharacterAppearance, id: int, v: float, from: float
 		out.modifiers[id] = v
 
 
-## The locked keys among [param keys] (and every locked key, for all of them) taken back from [param current]:
-## after a style, a garment row or an axis moved them along with what was drawn.
+## The locked keys among [param keys] taken back from [param current], after a style, a garment row or an axis moved them
+## along with what was drawn; but the axes (_restore_axes).
 static func _restore(current: CharacterAppearance, out: CharacterAppearance, locks: Dictionary, keys: Array) -> void:
-	var axes: Array = []
 	for k: String in keys:
-		if locks.get(k, false):
-			if k.begins_with("axis:"):
-				axes.append(k)  # last: on the sliders as the other keys left them
-			else:
+		if locks.get(k, false) and not k.begins_with("axis:"):
+			copy(current, out, k)
+
+
+## The locked axes among [param keys], last: on the sliders as everything else left them.
+static func _restore_axes(current: CharacterAppearance, out: CharacterAppearance, locks: Dictionary, keys: Array) -> void:
+	for i in 3:  # they overlap: what one moves of another is taken back again
+		for k: String in keys:
+			if locks.get(k, false) and k.begins_with("axis:"):
 				copy(current, out, k)
-	for k: String in axes:
-		copy(current, out, k)
 
 
 static func _finish(out: CharacterAppearance) -> void:

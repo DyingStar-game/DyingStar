@@ -391,12 +391,21 @@ func _modifier_rows(tab: StringName) -> void:
 ## The overall shape (FaceAxes): each slider moves several detailed ones; its position is read from them.
 func _axis_rows() -> void:
 	for axis: Array in FaceAxes.axes():
-		var shares: Dictionary = axis[2]
-		var at: Array = [FaceAxes.value_of(look, shares)]  # where the slider was, so a move is a difference
+		var at: Array = [FaceAxes.value_of(look, axis)]  # where the slider was, so a move is a difference
 		_slider_row(axis[1], -1.0, 1.0, 1.0 / 127.0, at[0], _percent,
 				func(v: float) -> void:
-					FaceAxes.move(look, shares, v - at[0])
+					FaceAxes.move(look, axis, v - at[0])
 					at[0] = v, "axis:%s" % axis[0])
+
+
+## [param of] (a look's skin_seed) with its marks laid out the [param layout]th way, a man's shaven beard as thick as it was;
+## with the layout it had, itself again (a temper and an uneven smile come from the whole number).
+static func _laid_out(of: int, layout: int) -> int:
+	var both: int = SKIN_LAYOUTS * HumanAppearance.BEARD_THICKNESSES  # they share no divisor: one number under it has each pair
+	var out: int = of - of % both + layout
+	while out % HumanAppearance.BEARD_THICKNESSES != of % HumanAppearance.BEARD_THICKNESSES:
+		out += SKIN_LAYOUTS
+	return out if out <= 0xFFFFFFFF else out - both
 
 
 func _skin_rows() -> void:
@@ -418,7 +427,7 @@ func _skin_rows() -> void:
 	# Where they are, and the moles, the freckles and the lines with them.
 	_slider_row("%%CHAR_SKIN_LAYOUT", 0.0, SKIN_LAYOUTS - 1.0, 1.0, float(look.skin_seed % SKIN_LAYOUTS),
 			func(v: float) -> String: return "%d" % (int(v) + 1),
-			func(v: float) -> void: look.skin_seed = int(v), "prop:skin_seed")
+			func(v: float) -> void: look.skin_seed = _laid_out(look.skin_seed, int(v)), "prop:skin_seed")
 	_rows.add_child(_factory.header("%%CHAR_LIPS"))
 	var lips_line: HBoxContainer = _factory.row("%%CHAR_LIPS_COLOUR")
 	_row_tools(lips_line, "prop:lip_colour")

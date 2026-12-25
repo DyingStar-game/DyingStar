@@ -22,6 +22,8 @@ const SHELL_ONLY_BELOW: float = 0.012
 const SHAVED_BELOW: float = 0.009
 ## The hair on top at its shortest (m): top_length() at a length of 0.
 const TOP_SHORTEST: float = 0.004
+## The hair on top (m) from which a parted cut begins to fall as a curtain, and from which it wholly does (HairGroom).
+const CURTAIN_LENGTH := Vector2(0.1, 0.16)
 
 ## 0..1: how long the hair is on top, from shaved (0) to the waist (1); see top_length().
 var length: float = 0.3

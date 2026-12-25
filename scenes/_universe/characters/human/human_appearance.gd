@@ -65,6 +65,8 @@ const TURN_S: float = 0.5
 const TURN_OVER: float = 0.6
 ## Share of a style's length kept at the shortest cut (hair_length = 0): the hair shaders clip the rest.
 const MIN_HAIR_KEPT: float = 0.4
+## How many thicknesses of shaven beard men have, by their skin_seed.
+const BEARD_THICKNESSES: int = 613
 const HEAD_NODE_NAME := &"HumanHead"
 
 var appearance: CharacterAppearance = null
@@ -847,7 +849,7 @@ static func stubble_of(look: CharacterAppearance) -> float:
 		return 0.0
 	var male: float = clampf(2.0 * float(look.macros["gender"]) - 1.0, 0.0, 1.0)
 	var dark: float = smoothstep(0.45, 0.9, 1.0 - look.hair_colour().get_luminance())
-	var own: float = lerpf(0.65, 1.0, float(look.skin_seed % 613) / 613.0)
+	var own: float = lerpf(0.65, 1.0, float(look.skin_seed % BEARD_THICKNESSES) / BEARD_THICKNESSES)
 	return male * dark * own * lerpf(1.0, 0.4, look.skin_tone)
 
 

@@ -29,7 +29,7 @@ const FACE_TOP_FROM_CENTRE: float = 0.0306  # above the brows, from the skull's 
 ## most. On ten photos of women wearing a parting (2026-12-13) the forehead is bare 0.70 of half a face's height in
 ## the middle, 0.47 at 4.2 cm from it and 0.21 at 5.2 cm; our renders of them 0.73, 0.56 and 0.45, and 0.67, 0.43
 ## and 0.21 with the curtain.
-const CURTAIN_LENGTH := Vector2(0.1, 0.16)
+const CURTAIN_LENGTH: Vector2 = HairCut.CURTAIN_LENGTH
 const CURTAIN_COVER: float = 0.01
 const CURTAIN_COVER_FADE: float = 0.04
 const CURTAIN_ABOVE: float = 0.012
