@@ -47,6 +47,14 @@ const HEAD_SHADOW_HEIGHT_M: float = 0.34
 ## The Walk clip looks clean (feet match the ground) at this ground speed, so its playback is scaled by
 ## planar_speed / this (clamped) to kill foot-sliding at other walk speeds. Calibrated in-game.
 const WALK_REF_SPEED: float = 1.0
+## The gaits that go another pace: how fast (m/s) the carrying foot of each clip goes back under the body, measured on
+## the clips (test_body_ik.gd checks them). Played like Walk, or at their own pace whatever the body's, they slid by 20 to
+## 30 cm at every step.
+const CLIP_SPEED: Dictionary = {
+	&"Walk_L": 0.66, &"Walk_R": 0.68, &"Walk_Carry": 0.70,
+	&"Crouch_Fwd": 0.74, &"Crouch_Bwd": 0.73, &"Crouch_Left": 0.48, &"Crouch_Right": 0.43,
+	&"Crawl_Fwd": 0.61, &"Crawl_Bwd": 0.45, &"Crawl_Left": 0.29, &"Crawl_Right": 0.31,
+}
 const WARP_MIN: float = 0.4
 ## Absolute ceiling on the walk warp. The real cap is derived per player in setup() -- the top of the
 ## mouse wheel -- and this only guards against an absurd walk_speed_max in a scene.
@@ -1008,7 +1016,7 @@ func _physics_process(delta: float) -> void:
 ## Pick the clip for the current state, highest priority first.
 func _select_clip(delta: float) -> StringName:
 	var s: Dictionary = _player.locomotion_sample
-	_target_speed_scale = 1.0  # reset each frame; only the walk tier warps it (see _locomotion_clip)
+	_target_speed_scale = 1.0  # reset each frame; a gait plays at the pace of the body (see _paced)
 	_tier_held += delta  # ages the current locomotion tier (see TIER_MIN_HOLD in _tier_for_speed)
 	if s.is_empty():
 		return _idle
@@ -1123,7 +1131,7 @@ func _select_clip(delta: float) -> StringName:
 		return _idle_clip(delta)
 	_reset_idle()
 	if carrying and _has(anim_set.carry_move):
-		return anim_set.carry_move
+		return _paced(anim_set.carry_move, speed)
 	return _locomotion_clip(speed, float(s.get("forward", 0.0)), float(s.get("right", 0.0)))
 
 ## Standing idle: mostly the base idle, with an occasional variation (look around, fold arms…) for life.
@@ -1327,8 +1335,13 @@ func _locomotion_clip(speed: float, forward: float, right: float) -> StringName:
 	# not slide. This IS the fast-walk gait at the top of the wheel -- the same clip, played faster,
 	# rather than a different one. _warp_max reaches the top wheel notch, so the fastest walk still
 	# plants its feet; the old 1.8 ceiling would have made them skate above 1.8 m/s.
-	_target_speed_scale = clampf(speed / WALK_REF_SPEED, WARP_MIN, _warp_max)
-	return _clip_or(_walk_dir(fs, rs), _clip_or(anim_set.walk_fwd, _idle))
+	return _paced(_clip_or(_walk_dir(fs, rs), _clip_or(anim_set.walk_fwd, _idle)), speed)
+
+
+## [param clip], played as fast as its own steps go over the ground at [param speed] (m/s).
+func _paced(clip: StringName, speed: float) -> StringName:
+	_target_speed_scale = clampf(speed / float(CLIP_SPEED.get(clip, WALK_REF_SPEED)), WARP_MIN, _warp_max)
+	return clip
 
 ## Locomotion tier with hysteresis: once in a tier, the speed must cross the boundary by TIER_HYSTERESIS
 ## to switch, so a speed hovering on the boundary does not jitter between Walk and Sprint.
@@ -1367,10 +1380,10 @@ func _crouch_clip(speed: float, forward: float, right: float) -> StringName:
 	var fs: int = (1 if nf > DIR_DEADZONE else (-1 if nf < -DIR_DEADZONE else 0))
 	var rs: int = (1 if nr > DIR_DEADZONE else (-1 if nr < -DIR_DEADZONE else 0))
 	if fs > 0:
-		return _clip_or(anim_set.crouch_fwd, _idle)
+		return _paced(_clip_or(anim_set.crouch_fwd, _idle), speed)
 	if fs < 0:
-		return _clip_or(anim_set.crouch_bwd, _clip_or(anim_set.crouch_fwd, _idle))
-	return _clip_or(anim_set.crouch_left if rs < 0 else anim_set.crouch_right, _clip_or(anim_set.crouch_fwd, _idle))
+		return _paced(_clip_or(anim_set.crouch_bwd, _clip_or(anim_set.crouch_fwd, _idle)), speed)
+	return _paced(_clip_or(anim_set.crouch_left if rs < 0 else anim_set.crouch_right, _clip_or(anim_set.crouch_fwd, _idle)), speed)
 
 ## Prone/crawling directional gait: idle when still, else one of the 4 cardinal crawl clips (diagonals fall
 ## to forward). A missing clip falls back to prone_fwd / the idle.
@@ -1383,10 +1396,10 @@ func _crawl_clip(speed: float, forward: float, right: float) -> StringName:
 	var fs: int = (1 if nf > DIR_DEADZONE else (-1 if nf < -DIR_DEADZONE else 0))
 	var rs: int = (1 if nr > DIR_DEADZONE else (-1 if nr < -DIR_DEADZONE else 0))
 	if fs > 0:
-		return _clip_or(anim_set.prone_fwd, _idle)
+		return _paced(_clip_or(anim_set.prone_fwd, _idle), speed)
 	if fs < 0:
-		return _clip_or(anim_set.prone_bwd, _clip_or(anim_set.prone_fwd, _idle))
-	return _clip_or(anim_set.prone_left if rs < 0 else anim_set.prone_right, _clip_or(anim_set.prone_fwd, _idle))
+		return _paced(_clip_or(anim_set.prone_bwd, _clip_or(anim_set.prone_fwd, _idle)), speed)
+	return _paced(_clip_or(anim_set.prone_left if rs < 0 else anim_set.prone_right, _clip_or(anim_set.prone_fwd, _idle)), speed)
 
 ## In-place turn clip when standing still but pivoting fast enough: left/right from the yaw-rate sign, or
 ## &"" (too slow / clip missing / disabled). Flip turn_left/turn_right in the set if the sides feel swapped.
