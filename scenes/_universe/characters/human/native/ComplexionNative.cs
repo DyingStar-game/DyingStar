@@ -23,7 +23,7 @@ public partial class ComplexionNative : RefCounted
     /// <summary>Places the model tells apart: the lips, under the eyes, the cheeks and forehead (what colours are told over).</summary>
     private const int PlaceKinds = 3;
     /// <summary>Zones of the face's lines, and where their depths start in what a person is given as (Bake's who).</summary>
-    private const int LineZones = 8;
+    private const int LineZones = 9;
     private const int FirstLine = 7;
     /// <summary>ln(luminance) per unit of ln(r/g) and of ln(b/g): R2 0.65 to 0.8 over the photos' skins.</summary>
     private const float LinkRed = -1.24f;
@@ -37,7 +37,7 @@ public partial class ComplexionNative : RefCounted
     private static readonly float[] AgeGain = { 0.2f, 0.15f, 0.08f };
 
     private float[] _mean;        // [y, x, trait, 2]: the skin of people of these traits
-    private float[] _lipLight;    // [y, x, trait]: the lips' lightness, which their colour does not tell
+    private float[] _ownLight;    // [y, x, trait]: lightness the colour does not tell: all of the lips', what lids have less
     private float[] _axes;        // [y, x, 2, 3]: redness, shadows under the eyes: r/g, b/g, lightness
     private float[] _parts;       // [y, x, component, 2]: the ways people differ, one standard deviation each
     private float[] _places;      // [y, x, 3]: how much of a lip, how much of under an eye, how much of the skin all is told over
@@ -45,22 +45,25 @@ public partial class ComplexionNative : RefCounted
     private float[] _painted;     // [light | dark, y, x, 3], linear
     private byte[] _lineZones;    // [y, x, zone], the left half: how much of each zone of the face's lines
     private byte[] _cover;        // [y, x]: how much of the map shows (it ends before the ears, the neck, the scalp)
+    /// <summary>The darkest tone the photos tell of: past it a skin is coloured as it is there. Carried on, the lower lip of the
+    /// darkest skins was half as light again as their cheeks.</summary>
+    private const float DarkestTold = 0.76f;
     private readonly float[][] _mottle = new float[Bands][];   // [y, x, 3]: how far each band varies (r/g, b/g with it, b/g alone)
     private readonly float[][] _noise = new float[Bands * 2][];  // tiles of band-passed noise, one standard deviation
 
     /// <summary>Read the model: half floats, little-endian, the left half of each symmetric grid (ComplexionModel).</summary>
-    public bool Configure(byte[] mean, byte[] lipLight, byte[] axes, byte[] parts, byte[] places, byte[] mottle, byte[] painted,
+    public bool Configure(byte[] mean, byte[] ownLight, byte[] axes, byte[] parts, byte[] places, byte[] mottle, byte[] painted,
             byte[] cover, byte[] lineZones)
     {
         int cells = Grid * Grid / 2;
-        if (mean.Length != cells * Traits * 4 || lipLight.Length != cells * Traits * 2 || axes.Length != cells * 12
+        if (mean.Length != cells * Traits * 4 || ownLight.Length != cells * Traits * 2 || axes.Length != cells * 12
                 || places.Length != cells * PlaceKinds * 2 || parts.Length % (cells * 4) != 0 || cover.Length != Side * Side
                 || mottle.Length != Bands * Coarse * Coarse / 2 * 6 || painted.Length != 2 * Side * Side * 6
                 || lineZones.Length != Coarse * Coarse / 2 * LineZones)
             return false;
         _partCount = parts.Length / (cells * 4);
         _mean = Whole(mean, 0, Grid, Traits * 2);
-        _lipLight = Whole(lipLight, 0, Grid, Traits);
+        _ownLight = Whole(ownLight, 0, Grid, Traits);
         _axes = Whole(axes, 0, Grid, 6);
         _parts = Whole(parts, 0, Grid, _partCount * 2);
         _places = Whole(places, 0, Grid, PlaceKinds);
@@ -84,7 +87,7 @@ public partial class ComplexionNative : RefCounted
     {
         float sex = who[0], age = (Math.Clamp(who[1], 18f, 80f) - 40f) / 20f, tone = who[2], asian = who[3];
         float redness = who[4], shadow = who[5], uneven = who[6];
-        float u = (tone - 0.2f) / 0.56f;
+        float u = (Math.Min(tone, DarkestTold) - 0.2f) / 0.56f;
         float[] trait = { 1f, age, age * age - 0.5f, u, u * u, asian, sex, sex * age };
         var dice = new Dice((ulong)seed);
         var z = new float[_partCount];
@@ -94,15 +97,15 @@ public partial class ComplexionNative : RefCounted
         var broad = new float[Grid * Grid * 3];
         for (int c = 0; c < Grid * Grid; c++)
         {
-            float rg = 0f, bg = 0f, lip = 0f;
+            float rg = 0f, bg = 0f, own = 0f;
             for (int t = 0; t < Traits; t++)
             {
                 rg += trait[t] * _mean[(c * Traits + t) * 2];
                 bg += trait[t] * _mean[(c * Traits + t) * 2 + 1];
-                lip += trait[t] * _lipLight[c * Traits + t];
+                own += trait[t] * _ownLight[c * Traits + t];
             }
             float inLip = _places[c * PlaceKinds], underEye = _places[c * PlaceKinds + 1];
-            float light = (rg * LinkRed + bg * LinkBlue) * (1f - inLip) + lip * inLip;
+            float light = (rg * LinkRed + bg * LinkBlue) * (1f - inLip) + own;
             int a = c * 6;
             float dr = redness * _axes[a] + shadow * _axes[a + 3], db = redness * _axes[a + 1] + shadow * _axes[a + 4];
             float apart = 1f - LipsAlikeOnDark * inLip * Math.Clamp(tone, 0f, 1f);
@@ -121,12 +124,12 @@ public partial class ComplexionNative : RefCounted
         // The mottling of each band, from tiles of noise laid elsewhere for each person.
         var shift = new int[Bands * 2];
         var gain = new float[Bands];
-        float own = uneven * MathF.Exp(dice.Normal() * 0.15f);
+        float mottled = uneven * MathF.Exp(dice.Normal() * 0.15f);
         for (int b = 0; b < Bands; b++)
         {
             shift[b * 2] = (int)(dice.Next() % (ulong)(Side * Side));
             shift[b * 2 + 1] = (int)(dice.Next() % (ulong)(Side * Side));
-            gain[b] = own * MathF.Exp(AgeGain[b] * age);
+            gain[b] = mottled * MathF.Exp(AgeGain[b] * age);
         }
         // The painted skin of this tone is taken off: its large blotches were everyone's.
         float dark = MathF.Pow(Math.Clamp(tone, 0f, 1f), 0.6f);

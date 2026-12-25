@@ -31,15 +31,22 @@ const UNEVEN_MEAN: float = 0.3
 ## Position of East Asian among the catalogue's origins.
 const EAST_ASIAN: int = CharacterAppearance.ORIGIN_EAST_ASIAN
 ## The deepest lines a map can tell of (human_skin_detail's LINES_FULL), 1 = as deep as they are drawn.
-const LINES_FULL: float = 1.5
+const LINES_FULL: float = 2.5
 ## How deep a face's lines are at rest, zone by zone (forehead, frown, crow's feet, under the eyes, folds beside the mouth,
 ## cheeks, lips and chin, neck), without any (CharacterAppearance.wrinkles 0) and with all of them, on a man and on a woman:
-## how often those of FFHQ traced by hand (FFHQ-Wrinkle, 601 faces) have one there before 35 and past 50.
-const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.05, 0.16, 0.17, 0.0, 0.03, 0.07]
-const LINES_MAN: Array[float] = [1.0, 0.95, 1.0, 0.9, 0.95, 0.75, 0.55, 0.9]
-const LINES_WOMAN: Array[float] = [0.55, 0.5, 1.0, 0.95, 0.95, 0.7, 0.85, 0.8]
+## first how often those of FFHQ traced by hand (FFHQ-Wrinkle, 601 faces) have one there before 35 and past 50, then what
+## leaves each zone with the contrast photos of that sex and age have there, between 0.6 and 10 mm (age_texture, 2026-12-25).
+const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.08, 0.35, 0.1, 0.0, 0.03, 0.07]
+const LINES_MAN: Array[float] = [0.9, 1.0, 1.5, 1.95, 1.15, 1.15, 0.6, 0.9]
+const LINES_WOMAN: Array[float] = [0.65, 0.8, 1.45, 1.9, 1.15, 1.15, 1.1, 0.9]
 ## How far a zone's differ from one person to the next (standard deviation of their log).
 const LINES_SPREAD: float = 0.35
+## How deep the fold of the upper lids is, the last zone, 1 = as drawn: no wrinkle, one is born with it or without, whatever
+## the age. Photos show it on 70 to 90 % of faces and on 40 to 60 % of East Asian ones: LID_FOLD_NONE of these have none.
+const LID_FOLD: float = 0.95
+const LID_FOLD_NONE: float = 0.45
+## The slider that deepens it (1 = twice as deep) or takes it away (-1).
+const LID_FOLD_SLIDER: String = "Eyes_EyelidsCrease"
 ## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps).
 const FAR_YEARS: float = 16.0
 const FAR_TONES: float = 6.0
@@ -82,7 +89,7 @@ static func prepare() -> void:
 	_lock.lock()
 	if _native != null and not _ready_to_bake:
 		var model: ComplexionModel = ComplexionModel.load_shared()
-		_ready_to_bake = model != null and bool(_native.call("Configure", model.mean, model.lip_light, model.axes, model.parts,
+		_ready_to_bake = model != null and bool(_native.call("Configure", model.mean, model.own_light, model.axes, model.parts,
 				model.places, model.mottle, model.painted, model.cover, model.line_zones))
 	_lock.unlock()
 
@@ -153,7 +160,8 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 	if not own:
 		var years: float = snappedf(look.years(), FAR_YEARS)
 		return [PackedFloat32Array([signf(sex), years, roundf(look.skin_tone * FAR_TONES) / FAR_TONES, roundf(east_asian), 0.0, 0.0,
-				1.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1), 0]
+				1.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1)
+				+ PackedFloat32Array([LID_FOLD * (1.0 - LID_FOLD_NONE * roundf(east_asian)) / LINES_FULL]), 0]
 	var redness: float = remap(look.redness, 0.0, REDNESS_MEAN, REDNESS.x, 0.0) if look.redness < REDNESS_MEAN \
 			else remap(look.redness, REDNESS_MEAN, 1.0, 0.0, REDNESS.y)
 	var shadows: float = (look.eye_bags - CharacterAppearance.eye_bags_at(look.years())) * 10.0 * EYE_BAGS_TENTH
@@ -161,7 +169,8 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
 	var seed_value: int = look.skin_seed % 997
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
-			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value), seed_value]
+			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value)
+			+ PackedFloat32Array([lid_fold(east_asian, look.slider(LID_FOLD_SLIDER), seed_value)]), seed_value]
 
 
 ## How deep the lines of each zone of a face are (LINES_MAN's zones), 0..1 of LINES_FULL, on a face with [param lines] of them
@@ -175,6 +184,16 @@ static func line_depths(lines: float, sex: float, seed_value: int) -> PackedFloa
 		var own: float = exp(clampf(dice.randfn(), -2.0, 2.0) * LINES_SPREAD) if seed_value >= 0 else 1.0
 		out.append(clampf(lerpf(LINES_YOUNG[zone], full, lines) * own / LINES_FULL, 0.0, 1.0))
 	return out
+
+
+## How deep the fold of someone's upper lids is, 0..1 of LINES_FULL: [param east_asian] 0..1 of their origins, [param slider]
+## what LID_FOLD_SLIDER is set to.
+static func lid_fold(east_asian: float, slider: float, seed_value: int) -> float:
+	var dice := RandomNumberGenerator.new()
+	dice.seed = hash([seed_value, "lids"])
+	var own: float = exp(clampf(dice.randfn(), -2.0, 2.0) * LINES_SPREAD)
+	var folded: float = smoothstep(LID_FOLD_NONE - 0.15, LID_FOLD_NONE + 0.15, dice.randf())
+	return clampf(LID_FOLD * own * lerpf(1.0, folded, east_asian) * maxf(1.0 + slider, 0.0) / LINES_FULL, 0.0, 1.0)
 
 
 ## Let everything go (tests).

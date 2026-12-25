@@ -4,6 +4,9 @@ extends GutTest
 
 const CHEEK := Vector2i(80, 140)
 const FOREHEAD := Vector2i(128, 58)
+const LIPS: Array[Vector2i] = [Vector2i(128, 163), Vector2i(128, 168)]
+## The rows of the upper lids' fold.
+const LIDS := Vector2i(70, 100)
 
 
 func before_all() -> void:
@@ -89,6 +92,52 @@ func test_lines_come_with_age_and_are_one_s_own() -> void:
 	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 13), "nor are they everyone's")
 
 
+func test_the_shader_reads_lines_as_deep_as_they_are_told() -> void:
+	var text: String = FileAccess.get_file_as_string("res://assets/_universe/characters/human/shaders/human_skin_detail.gdshaderinc")
+	var found: RegExMatch = RegEx.create_from_string("const float LINES_FULL = ([0-9.]+);").search(text)
+	assert_not_null(found)
+	assert_eq(float(found.get_string(1)), ComplexionMaps.LINES_FULL)
+	for full: Array in [ComplexionMaps.LINES_MAN, ComplexionMaps.LINES_WOMAN]:
+		assert_lt(full.max(), ComplexionMaps.LINES_FULL, "the deepest fits, and some more than it")
+
+
+# Every upper lid was a smooth ball, then every one had the same dark crescent.
+func test_upper_lids_have_a_fold_or_not() -> void:
+	var folded: int = 0
+	for who in 200:
+		assert_gt(ComplexionMaps.lid_fold(0.0, 0.0, who), 0.1)
+		folded += 1 if ComplexionMaps.lid_fold(1.0, 0.0, who) > 0.1 else 0
+	assert_between(folded, 80, 140, "about half of East Asian lids have one (of 200)")
+	assert_eq(ComplexionMaps.lid_fold(0.0, -1.0, 7), 0.0, "the slider takes it away")
+	assert_almost_eq(ComplexionMaps.lid_fold(0.0, 0.5, 7), 1.5 * ComplexionMaps.lid_fold(0.0, 0.0, 7), 1e-4, "or deepens it")
+	var look: CharacterAppearance = _look(3)
+	look.origins.fill(0.0)
+	var changed: Array[int] = [0, 0]
+	look.modifiers.erase(CharacterAppearance.modifier_id(ComplexionMaps.LID_FOLD_SLIDER))
+	var with_it: PackedByteArray = _map(look)
+	look.modifiers[CharacterAppearance.modifier_id(ComplexionMaps.LID_FOLD_SLIDER)] = -1.0
+	var without: PackedByteArray = _map(look)
+	for i in ComplexionMaps.SIDE * ComplexionMaps.SIDE:
+		if absi(with_it[i * 4 + 3] - without[i * 4 + 3]) > 8:
+			var row: int = i / ComplexionMaps.SIDE
+			changed[1 if row >= LIDS.x and row <= LIDS.y else 0] += 1
+	assert_gt(changed[1], 20, "drawn over the eyes")
+	assert_eq(changed[0], 0, "and nowhere else")
+
+
+# Photos tell nothing of skins darker than their darkest: carried on past it, what tones add turned the lips of the
+# darkest lilac.
+func test_the_darkest_skins_are_coloured_as_the_darkest_of_photos() -> void:
+	var over_cheek := func(tone: float, at: Vector2i) -> Vector3:
+		var map: PackedByteArray = _map(_look(3, tone))
+		return _seen(map, at, tone) / _seen(map, CHEEK, tone)
+	for at: Vector2i in LIPS + [FOREHEAD]:
+		var darkest: Vector3 = over_cheek.call(0.76, at)
+		var past: Vector3 = over_cheek.call(0.9, at)
+		for c in 3:
+			assert_almost_eq(log(past[c] / darkest[c]), 0.0, 0.08, "at %s, over the cheek" % at)
+
+
 func test_the_baked_map_carries_the_depth_of_the_lines() -> void:
 	var look: CharacterAppearance = _look(3)
 	var depth: Array[int] = []
@@ -114,6 +163,18 @@ func _map(look: CharacterAppearance) -> PackedByteArray:
 func _texel(map: PackedByteArray, at: Vector2i) -> Vector3i:
 	var i: int = (at.y * ComplexionMaps.SIDE + at.x) * 4
 	return Vector3i(map[i], map[i + 1], map[i + 2])
+
+
+## The colour of the skin at [param at] (linear): the painted one's, of [param tone], and what [param map] does to it.
+func _seen(map: PackedByteArray, at: Vector2i, tone: float) -> Vector3:
+	var painted: PackedByteArray = ComplexionModel.load_shared().painted
+	var i: int = at.y * ComplexionMaps.SIDE + at.x
+	var dark: int = ComplexionMaps.SIDE * ComplexionMaps.SIDE + i
+	var out := Vector3.ZERO
+	for c in 3:
+		var skin: float = lerpf(painted.decode_half((i * 3 + c) * 2), painted.decode_half((dark * 3 + c) * 2), pow(tone, 0.6))
+		out[c] = skin * exp((map[i * 4 + c] / 255.0 - 0.50196) * 1.4)  # human_skin_detail COMPLEXION_RANGE
+	return out
 
 
 ## How much redder than green a cheek is with all the redness than with none, ln.

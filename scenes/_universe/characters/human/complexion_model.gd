@@ -17,8 +17,9 @@ const PATH: String = "res://assets/_universe/characters/human/complexion_model.r
 ## The mean skin: 128 x 128 (left half), per cell 8 traits (1, age, age squared, tone, tone squared, East Asian, sex, sex x
 ## age: ComplexionNative.Bake) x 2.
 @export var mean: PackedByteArray
-## The lips' own lightness (ln), which their colour does not tell: 128 x 128 (left half) x the same 8 traits.
-@export var lip_light: PackedByteArray
+## Lightness (ln) the skin's colour does not tell: all of the lips', and how much darker than the rest the lids are:
+## 128 x 128 (left half) x the same 8 traits.
+@export var own_light: PackedByteArray
 ## What one standard deviation of redness, then of shadows under the eyes, changes: 128 x 128 (left half) x 2 x (red / green,
 ## blue / green, lightness).
 @export var axes: PackedByteArray
@@ -35,8 +36,8 @@ const PATH: String = "res://assets/_universe/characters/human/complexion_model.r
 ## Where a complexion shows, 0..255: 256 x 256 bytes. It fades out before the ears, the neck and the scalp, which no photo
 ## shows well.
 @export var cover: PackedByteArray
-## Which of the face's lines are where, 0..255: 64 x 64 (left half) x 8 zones (ComplexionMaps.LINES_MAN's; made with the lines
-## by tools/character/skin_detail/make_face_lines.py). How deep a person's are in each is baked with their colours.
+## Which of the face's lines are where, 0..255: 64 x 64 (left half) x 9 zones (ComplexionMaps.LINES_MAN's, then the upper lids'
+## fold; made with the lines by tools/character/skin_detail/make_face_lines.py). How deep a person's are in each is baked with their colours.
 @export var line_zones: PackedByteArray
 
 

@@ -15,7 +15,7 @@ const float LINE_SLOPE = 0.8;
 // Which of them an expression deepens: R the forehead's, G the frown's, B those round the eyes, A those beside the mouth.
 uniform sampler2D line_zone_texture : filter_linear, repeat_disable;
 // How deep a person's lines are at rest where their complexion's alpha is 1 (ComplexionMaps.LINES_FULL).
-const float LINES_FULL = 1.5;
+const float LINES_FULL = 2.5;
 // What a smile does to the skin (tangent-space slopes, 0.5 = flat): RG = its folds (nasolabial folds, the
 // cheek over them, crow's feet), BA = dimples. The face's only (smile_map = 1 there).
 uniform sampler2D smile_texture : filter_linear_mipmap_anisotropic, repeat_disable;
@@ -28,6 +28,8 @@ uniform float smile_occlusion : hint_range(0.0, 1.0) = 0.35;
 // How much the deepest expression line darkens the skin in it, and how much of the lights' shine it keeps out, 0..1:
 // a crease is a shadow before it is a relief -- its relief alone drew a thin line of light along each one.
 uniform float line_occlusion : hint_range(0.0, 1.0) = 0.35;
+// The same of the lids' folds, 0..1: skin lies over skin there, and what is under it hardly sees the light.
+uniform float lid_occlusion : hint_range(0.0, 1.0) = 0.4;
 uniform float line_dullness : hint_range(0.0, 1.0) = 0.9;
 // Freckles across the zone's UV square: higher = smaller, more numerous (a face's square is a head).
 uniform float freckle_scale = 115.0;
@@ -72,7 +74,7 @@ const float STUBBLE_COVER = 0.05;
 // Age spots across the zone's UV square (higher = smaller, more numerous), and how much the darkest darkens the
 // skin of the oldest face, 0..1: flat brown patches a face and the back of a hand gather from fifty on.
 uniform float age_spot_scale = 30.0;
-uniform float age_spot_darkness : hint_range(0.0, 1.0) = 0.3;
+uniform float age_spot_darkness : hint_range(0.0, 1.0) = 0.42;
 
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // Which of the complexion_maps is this person's (0 = the painted face as it is). Index 2.
@@ -238,7 +240,7 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		// seen on a dark one.
 		float aged = smoothstep(0.35, 1.0, skin_look.z);
 		if (aged > 0.0) {
-			float spot_density = aged * (0.05 + 0.12 * skin_marks.y) * (0.4 + 0.6 * region.g) * marks;
+			float spot_density = aged * (0.09 + 0.18 * skin_marks.y) * (0.4 + 0.6 * region.g) * marks;
 			vec2 spot = detail_spots(uv, age_spot_scale * freckle_scale / 115.0, spot_density, 0.34, seed + 0.71);
 			albedo = mix(albedo, albedo * vec3(0.74, 0.62, 0.52), spot.x * age_spot_darkness * (0.5 + 0.5 * spot.y) * aged
 					* mix(1.0, 0.3, melanin));

@@ -161,7 +161,8 @@ def main():
     axes[:, :, 0, 0], axes[:, :, 0, 1] = REDNESS[0] * blood, REDNESS[1] * blood
     axes[:, :, 1] = TIRED * photos["tired"] / SHOWN * photos["under_eyes"][..., None]
     paint = painted()
-    np.savez(out, mean=left_half(mean_skin(photos, even, in_lips)), lip_light=left_half(photos["light"] / SHOWN[2]),
+    np.savez(out, mean=left_half(mean_skin(photos, even, in_lips)),
+             own_light=left_half(photos["light"] / SHOWN[2] * photos["lips"][..., None]),
              axes=left_half(axes), parts=left_half(ways_to_differ(photos, even, in_lips)),
              mottle=mottling(photos, even), cover=cover(layout, paint[0]),
              places=left_half(np.stack([photos["lips"], fl.mirrored(photos["under_eyes"]),

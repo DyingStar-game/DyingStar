@@ -118,6 +118,8 @@ class Layout:
         ids = np.where(~np.isnan(self.places[:, 0]))[0]
         base = bank["base"].astype(np.float64)
         faces = vertex[triangles]
+        self.at = (found["bary"][:, :, None] * base[found["vertices"]]).sum(1)  # each landmark on our head (m)
+        self.skin, self.skin_uv = base[faces], uv[triangles]
         across = np.cross(base[faces[:, 1]] - base[faces[:, 0]], base[faces[:, 2]] - base[faces[:, 0]])
         normals = np.zeros_like(base)
         for k in range(3):
@@ -146,6 +148,32 @@ class Layout:
         grow = max(1, int(round(side / 256)))
         holes = cv2.dilate(holes, np.ones((2 * grow + 1, 2 * grow + 1), np.uint8))
         self.mask = inside.reshape(side, side) & seen & (holes == 0)
+
+    def lower_lip_line(self, ids):
+        """The lower lip's own side of the line between the lips, for landmarks on that line. [places] has them on the upper
+        lip's side: closed, the lips touch there, but on the map the inside of the mouth lies between the two."""
+        at, uv = self.skin, self.skin_uv
+        out = self.places[list(ids)].copy()
+        a, b, c = at[:, 0], at[:, 1], at[:, 2]
+        area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (b[:, 1] - a[:, 1])
+        for k, i in enumerate(ids):
+            x, y = self.at[i, :2]
+            above = None
+            for down in np.arange(-0.0005, 0.0035, 0.0001):  # down the face, the frontmost skin of each step
+                row = y - down
+                w1 = ((x - a[:, 0]) * (c[:, 1] - a[:, 1]) - (c[:, 0] - a[:, 0]) * (row - a[:, 1])) / area
+                w2 = ((b[:, 0] - a[:, 0]) * (row - a[:, 1]) - (x - a[:, 0]) * (b[:, 1] - a[:, 1])) / area
+                w0 = 1 - w1 - w2
+                hit = np.where((w0 >= 0) & (w1 >= 0) & (w2 >= 0) & (np.abs(area) > 1e-12))[0]
+                if not len(hit):
+                    continue
+                t = hit[np.argmax((w0 * a[:, 2] + w1 * b[:, 2] + w2 * c[:, 2])[hit])]
+                place = w0[t] * uv[t, 0] + w1[t] * uv[t, 1] + w2[t] * uv[t, 2]
+                if above is not None and place[1] - above[1] > 0.01:  # over the inside of the mouth
+                    out[k] = place
+                    break
+                above = place
+        return out
 
     def _raster(self, uv, triangles, values):
         """Per-vertex values drawn over the square."""

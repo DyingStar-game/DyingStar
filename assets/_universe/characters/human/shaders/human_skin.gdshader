@@ -92,6 +92,8 @@ uniform float skin_smoothness : hint_range(0.0, 10.0) = 4.0;
 uniform float falloff_softness : hint_range(0.7, 2.0) = 1.0;
 // Subsurface scattering strength of the engine's skin pass, 0..1.
 uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
+// The lids' folds take a little less of the red than of the rest: skin shading skin, warm.
+uniform vec3 lid_hue = vec3(0.9, 1.0, 1.0);
 // How open to the sky (occlusion_texture) the skin must be to scatter fully: under it, in a hollow, less and less.
 uniform float sss_open : hint_range(0.0, 1.0) = 0.5;
 // Colour of light that passes through thin parts (ears, fingers) when backlit.
@@ -193,7 +195,7 @@ void fragment() {
 	vec3 lines = skin_details_lines(UV, lined);
 	vec3 smile = skin_details_smile(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
-	float reached = (1.0 - line_occlusion * min(lines.z, 1.0)) * (1.0 - smile_occlusion * smile.z);
+	float reached = (1.0 - mix(line_occlusion, lid_occlusion, lids.x) * min(lines.z, 1.0)) * (1.0 - smile_occlusion * smile.z);
 	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
 	// face laid elsewhere on each person; on the body, blotches of a few centimetres too (a face's are in its complexion).
 	// More of it with age and with an uneven tone; a dark skin shows its blood less.
@@ -219,7 +221,7 @@ void fragment() {
 	albedo *= mix(1.0, grain.b, grain_pores * pores);
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(1.0, micro.b * 1.25, micro_ao_strength * pores);
-	albedo *= reached;
+	albedo *= pow(vec3(reached), mix(vec3(1.0), lid_hue, lids.x));
 	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;
