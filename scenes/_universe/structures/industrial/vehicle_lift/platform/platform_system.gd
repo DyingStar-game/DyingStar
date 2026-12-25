@@ -52,6 +52,8 @@ func _ready() -> void:
 		if railing and not platform_railing_json.is_empty():
 			VehicleLift.generate_railings(railing, platform_railing_json)
 	else:
+		if not GameOrchestrator.is_server() and has_node(^"Platform/Railing") and not platform_railing_json.is_empty():
+			VehicleLift.add_handrails(get_node(^"Platform/Railing"), platform_railing_json)
 		if GameOrchestrator.is_server():
 			var parent_lift: Node3D = get_parent()
 			if parent_lift is VehicleLift and parent_lift.has_method("platform_system_spawned"):
