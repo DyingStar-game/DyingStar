@@ -17,7 +17,8 @@ const PLATFORM_INITIAL_POSITION: Vector3 = Vector3(0.0,0.0,2.425)
 @export var platform_scene_path: String = PLATFORM_SCENE_PATH
 ## Where the platform hangs from this system (m, in its frame): its spring holds it there.
 @export var platform_offset: Vector3 = PLATFORM_INITIAL_POSITION
-## Railing layout generated on the platform in the editor (VehicleLift.generate_railings); empty = none.
+## Railing layout generated on the platform in the editor (VehicleLift.generate_railings), and where hands rest on it in game
+## (platform.gd); empty = none.
 @export_file("*.json") var platform_railing_json: String = \
 		"res://scenes/_universe/structures/industrial/vehicle_lift/platform/railing_datas.json"
 
@@ -52,8 +53,6 @@ func _ready() -> void:
 		if railing and not platform_railing_json.is_empty():
 			VehicleLift.generate_railings(railing, platform_railing_json)
 	else:
-		if not GameOrchestrator.is_server() and has_node(^"Platform/Railing") and not platform_railing_json.is_empty():
-			VehicleLift.add_handrails(get_node(^"Platform/Railing"), platform_railing_json)
 		if GameOrchestrator.is_server():
 			var parent_lift: Node3D = get_parent()
 			if parent_lift is VehicleLift and parent_lift.has_method("platform_system_spawned"):
