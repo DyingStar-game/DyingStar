@@ -48,6 +48,8 @@ const LETTERS: Dictionary = {
 ## What stands for a letter of another script, or a digit: the lips move, they cannot be read.
 const FOREIGN: Array[String] = ["ka", "si", "mo", "le", "ra", "u", "sa", "fi"]
 const PAUSES: String = ",;:.!?…"
+## What a voice murmurs whose words are not known, in SOUNDS.
+const MURMUR: String = "kalomesarikomelafusemajoli"
 ## The lips are ahead of the sound they make by this much (s).
 const AHEAD_S: float = 0.05
 
@@ -163,5 +165,4 @@ static func at(sounds: String, t: float) -> PackedFloat32Array:
 
 ## The lips' weights (SHAPES) at [param t] s of an endless murmur: a voice of which only the loudness is known.
 static func babble(t: float) -> PackedFloat32Array:
-	const MURMUR: String = "kalomesarikobelafusemajoli"
 	return PackedFloat32Array(SOUNDS[MURMUR[int(t / 0.09) % MURMUR.length()]])

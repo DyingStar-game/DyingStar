@@ -32,6 +32,8 @@ func test_every_sound_moves_life_shapes_within_their_reach() -> void:
 	for letters: String in MouthSpeech.LETTERS:
 		for sound in String(MouthSpeech.LETTERS[letters]):
 			assert_true(MouthSpeech.SOUNDS.has(sound), "%s is said %s" % [letters, sound])
+	for sound in MouthSpeech.MURMUR:
+		assert_true(MouthSpeech.SOUNDS.has(sound), "and murmured %s" % sound)
 
 
 func test_lines_are_spelled_as_they_are_said() -> void:
