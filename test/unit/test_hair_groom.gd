@@ -992,6 +992,33 @@ func test_a_flyaway_keeps_by_the_head() -> void:
 		assert_lt(far, 0.045, "no loop over the head")
 
 
+func test_coily_hair_is_cut_to_a_dome() -> void:
+	# As long as the hair and bent at random, its guides were loops of 2 to 3 cm, some twice as far off the head as the others.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for length: float in [0.36, 0.6, 0.8]:
+		var cut: HairCut = HairCut.preset("afro")
+		cut.length = length
+		var style: Dictionary = HairGroom.style_of(cut)
+		assert_almost_eq(float(style["top"]), cut.top_length() * HairGroom.COIL_SHRINK, 1e-6, "the rest of its length is in its coils")
+		for native: bool in [true, false]:
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+			var n: int = made.strand_size
+			var far: Array[float] = []
+			for k in range(0, HairStrands.guide_count(made), 3):
+				if made.strand_points[k * n].y - head.centre.y > 0.07:
+					far.append(float(head.surface(made.strand_points[k * n + n - 1])[0]))
+			far.sort()
+			gut.p("length %.2f C# %s: its tips %.0f mm off the head, one in twenty past %.0f, dome %.0f" % [length, native,
+					far[far.size() / 2] * 1000.0, far[int(far.size() * 0.95)] * 1000.0, float(style["dome"]) * 1000.0])
+			assert_lt(far[int(far.size() * 0.95)], float(style["dome"]) + 0.012, "none stands out of the others")
+			assert_gt(far[far.size() / 2], 0.5 * float(style["dome"]), "and most reach near them")
+	assert_eq(float(HairGroom.style_of(HairCut.preset("curly"))["domed"]), 0.0, "curls fall as they did")
+	var tied: HairCut = HairCut.preset("bun")
+	tied.curl = 1.0
+	assert_eq(float(HairGroom.style_of(tied)["coily"]), 0.0, "pulled to a tie, it lies straight")
+
+
 # A parting was a stripe of orange skin 8 mm wide (the cap's vertices are that far apart), then a ruler's line.
 func test_the_scalp_is_seen_along_a_parting() -> void:
 	HumanBuilder.prepare()

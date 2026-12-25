@@ -308,6 +308,15 @@ func test_wavy_guides_do_not_wind_into_springs() -> void:
 		assert_lt(turns[turns.size() * 9 / 10], 15.0, "curl %.2f: guides are smooth" % curl)  # (73 when they wound)
 
 
+func test_coily_hairs_wind_in_coils_of_their_own() -> void:
+	for id: String in ["afro", "short_coils", "curly", "long_straight"]:
+		var p: HairPortrait = HairPortrait.of_cut(_cut(id), _strands_of(_cut(id)))
+		var coil: Vector3 = p.material(ShaderMaterial.new()).get_shader_parameter(&"coil")
+		gut.p("%s: coils %.1f mm wide, %.0f mm long, %.1f a hair at most" % [id, coil.x * 2000.0, coil.y * 1000.0, coil.z])
+		assert_eq(coil.x > 0.0, id == "afro" or id == "short_coils", "%s" % id)
+		assert_gte(p.segments / coil.z, 6.0, "%s: a turn is drawn with points enough to be round" % id)
+
+
 func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	var mesh: ArrayMesh = HairPortrait.mesh_of(8, 1600)
 	assert_same(HairPortrait.mesh_of(8, 1600), mesh, "one for every head")

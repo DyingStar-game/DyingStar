@@ -233,6 +233,9 @@ uniform float volume_lift : hint_range(0.0, 0.02) = 0.006;
 // How much nearer one another a hair's points are at its root than evenly along it (the power of their share of it):
 // long hair turns over the top of the head within two centimetres, where a point a centimetre drew corners. 1 = evenly.
 uniform float root_points : hint_range(1.0, 2.0) = 1.0;
+// The coils its hairs wind in over their guides' way: how wide from their middle (m), how long one is (m), and how many a hair
+// has points for.
+uniform vec3 coil = vec3(0.0, 0.01, 10.0);
 // A drawn hair is this many side by side: long curls take so many points that their hairs are few, and wide.
 uniform float sub_hairs : hint_range(1.0, 6.0) = 1.0;
 #ifdef HAIR_ON_SKIN
@@ -269,6 +272,9 @@ const int HAIRS_A_ROW = 512;
 const float WISP_REACH = 0.004;
 // Within how far of where it is rooted (m) a hair comes out of the skin.
 const float ROOT_SPREAD = 0.001;
+// How far from its root (m) a hair's coils are as wide as they get.
+const float COIL_OPENS = 0.012;
+const float COIL_LOOSE = 0.3;
 // Hairs thinner than a pixel are left out, but for as many as they are pixels wide, times this: tips are finer still.
 const float THINNED = 1.2;
 // The size of a pixel over a hair's length from which that hair is drawn less and less bent, and from which straight.
@@ -333,8 +339,9 @@ vec3 guide_at(float guide, float t) {
 }
 
 // Where a hair is at [param t] of its length (0..1), from its root: between its three guides, drawn towards the tip to
-// its wisp's middle and to its lock's, straying a little its own way.
-vec3 hair_at(float t, vec3 guides, vec3 weights, vec4 lock, vec3 wisp, float stray, float ident) {
+// its wisp's middle and to its lock's, straying a little its own way. [param wound]: its coils, how wide (m), how far it turns
+// over its guide's length (rad), and that length (m); [param from]: where each axis starts to turn (rad).
+vec3 hair_at(float t, vec3 guides, vec3 weights, vec4 lock, vec3 wisp, float stray, float ident, vec3 wound, vec3 from) {
 	vec3 between = guide_at(guides.x, t) * weights.x;
 	if (weights.y > 0.001) {
 		between += guide_at(guides.y, t) * weights.y;
@@ -346,7 +353,12 @@ vec3 hair_at(float t, vec3 guides, vec3 weights, vec4 lock, vec3 wisp, float str
 	vec3 there = mix(between + wisp * smoothstep(0.05, 0.6, t), guide_at(guides.x, t) - lock.xyz, drawn);
 	vec3 phase = fract(ident * vec3(13.71, 37.43, 71.93)) * 6.2832;
 	vec3 waves = vec3(3.0) + fract(ident * vec3(91.7, 53.1, 29.3)) * 6.0;
-	return there + stray * t * sin(phase + t * waves);
+	there += stray * t * sin(phase + t * waves);
+	if (wound.x > 0.0) {
+		// (The three axes at one pace: a ring, in a plane of its own.)
+		there += wound.x * smoothstep(0.0, COIL_OPENS, t * wound.z) * sin(from + t * wound.y);
+	}
+	return there;
 }
 #endif
 
@@ -444,8 +456,18 @@ void vertex() {
 	float step = mix(half_step * root_points * pow(max(point, half_step), root_points - 1.0), 1.0, straight);
 	uint packed = uint(guides.w);
 	vec3 wisp = (vec3(uvec3(packed, packed >> 8u, packed >> 16u) & uvec3(255u)) / 127.5 - 1.0) * WISP_REACH;
-	vec3 before = hair_at(max(along_hair - step, 0.0), guides.xyz, weights, lock, wisp, look.w, own.x);
-	vec3 after = hair_at(min(along_hair + step, mix(1.0, rooted.w, straight)), guides.xyz, weights, lock, wisp, look.w, own.x);
+	// A wisp's hairs coil together, but for COIL_LOOSE of them, each with a turn of its own.
+	vec3 wound = vec3(0.0);
+	vec3 from = vec3(0.0);
+	if (coil.x > 0.0) {
+		vec3 loose = hash_of(uint(own.x * 65521.0) + 31u);
+		uint of = uint(own.z) >> 18u;
+		vec3 shared = hash_of(loose.x < COIL_LOOSE ? uint(own.x * 65521.0) : of * 131u + uint(guides.x));
+		wound = vec3(coil.x * (0.5 + 0.9 * shared.x + 0.2 * loose.y), min(grown / (coil.y * (0.8 + 0.5 * shared.y)), coil.z) * 6.2832, grown);
+		from = (hash_of(of * 173u + uint(guides.x) + 7u) + (loose - 0.5) * 0.25) * 6.2832;
+	}
+	vec3 before = hair_at(max(along_hair - step, 0.0), guides.xyz, weights, lock, wisp, look.w, own.x, wound, from);
+	vec3 after = hair_at(min(along_hair + step, mix(1.0, rooted.w, straight)), guides.xyz, weights, lock, wisp, look.w, own.x, wound, from);
 	// (Its root where it is rooted: the mean of the two is a quarter of a segment on, and partings were 8 mm wide.)
 	vec3 from_root = strip_uv.y > 0.0 ? mix(0.5 * (before + after), after * strip_uv.y * stretched, straight) : vec3(0.0);
 #ifdef HAIR_ON_SKIN

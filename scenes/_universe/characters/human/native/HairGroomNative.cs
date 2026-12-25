@@ -31,7 +31,7 @@ public partial class HairGroomNative : RefCounted
         Volume = 8, Frizz = 9, Curl = 10, Pitch = 11, Front = 12, Fringe = 13, Tail = 14, Bun = 15, Guides = 16,
         Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
         FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27, Cling = 28, Swept = 29, Shaved = 30,
-        Sweep = 31, SweptTo = 32, SweptDrop = 33;
+        Sweep = 31, SweptTo = 32, SweptDrop = 33, Domed = 34, Dome = 35;
     // HairGroom.CURL_LOCKS (a Vector3 there: single precision, hence 0.35f).
     private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
@@ -101,6 +101,9 @@ public partial class HairGroomNative : RefCounted
     // HairGroom.PART_BEHIND, PART_BEHIND_FROM, PART_BEHIND_TO, ROOT_RISE.
     private const double CombedBackShort = 0.1, CombedBackLong = 0.18;  // HairGroom.COMBED_BACK_LENGTH
     private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02, RootRise = 0.5;
+
+    // HairGroom.COIL_DOME_DEEP, COIL_DOME_UNDER, COIL_DOME_WHOLE.
+    private const double CoilDomeDeep = 0.7, CoilDomeUnder = -0.09, CoilDomeWhole = -0.03;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -494,6 +497,8 @@ public partial class HairGroomNative : RefCounted
         double topVolume = style[TopVolume];
         bool parted = flow == FlowCentre || flow == FlowLeft || flow == FlowRight;
         double cling = style[Cling] * (1.0 - quiff);
+        double domed = style[Domed];
+        double dome = style[Dome] * (CoilDomeDeep + (1.0 - CoilDomeDeep) * layer);
         double over = 0.0;
         double carry = style[FrizzCarry];
         Vector3 push = Vector3.Zero;
@@ -551,6 +556,13 @@ public partial class HairGroomNative : RefCounted
                 var (away, outward) = Surface(point);
                 if (away > off && away < ClingReach)
                     point -= Mul(outward, (away - off) * cling);
+            }
+            if (domed > 0.0)
+            {
+                var (away, outward) = Surface(point);
+                double past = away - Math.Max(dome, off);
+                if (past > 0.0)
+                    point -= Mul(outward, past * domed * Smoothstep(CoilDomeUnder, CoilDomeWhole, (double)point.Y - (double)_centre.Y));
             }
             // A hair landed on a shoulder goes on over it, to the front or to the back, and falls from its edge.
             if ((double)point.Y < (double)_centre.Y - ShoulderBelow && point.DistanceTo(previous) < step * ShoulderStops)

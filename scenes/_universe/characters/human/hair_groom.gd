@@ -279,6 +279,21 @@ const COMB_REACH_MAX: float = 2.0
 ## they were: left to its weight past COMB_OVER, it falls apart in spikes.
 const COMB_HELD_BELOW: float = 0.18
 const CURL_TOGETHER := Vector3(0.85, 0.45, 0.8)
+## Coily hair is wound on itself all along: its guides go this share of its length (style "coily"), and the rest is in the
+## coils of their own (style "curl") and of each hair (HairPortrait.COIL). They stand out from the head and hold their way
+## (COIL_LIFT, COIL_STIFF, over straight hair's), bent a little at random (COIL_FRIZZ). As long as the hair and bent more
+## (0.85) to reach no farther, they were loops of 2 to 3 cm with corners: wire, where a photo has a cloud of coils.
+const COIL_SHRINK: float = 0.55
+const COIL_LIFT: float = 0.55
+const COIL_STIFF: float = 0.4
+const COIL_FRIZZ: float = 0.3
+## Cut to a dome, as coily hair is worn: none stands farther off the head than COIL_DOME.x (m) and .y of its length, a hair of
+## the deepest layer COIL_DOME_DEEP of that; from COIL_DOME_UNDER (m, from the skull's centre) up, whole at COIL_DOME_WHOLE:
+## what hangs lower is not on the head. A few locks stood out of the others by as much again, and the top was ragged.
+const COIL_DOME := Vector2(0.008, 0.45)
+const COIL_DOME_DEEP: float = 0.7
+const COIL_DOME_UNDER: float = -0.09
+const COIL_DOME_WHOLE: float = -0.03
 const CURL_LOCKS := Vector3(7.0, 6.0, 0.35)
 const DRAW_SPACING: float = 0.018
 const CURL_POINTS: float = 9.0
@@ -298,7 +313,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
 		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
-		"shaved", "sweep", "swept_to", "swept_drop"]
+		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -423,16 +438,16 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["side"] = cut.side_length()
 	s["seg"] = clampi(int(top / 0.03) + 3, 4, 12)
 	s["strand_seg"] = mini(int(s["seg"]) + 2 + roundi(c * 8.0), 18)
-	s["lift"] = lerpf(0.25, 0.12, smoothstep(0.03, 0.2, top)) + 0.1 * curly + 0.45 * coily
+	s["lift"] = lerpf(0.25, 0.12, smoothstep(0.03, 0.2, top)) + 0.1 * curly + COIL_LIFT * coily
 	s["gravity"] = lerpf(0.35, 1.1, long_hair) * (1.0 - 0.95 * coily)
 	s["comb"] = lerpf(0.7, 1.0, smoothstep(0.03, 0.12, top)) * (1.0 - 0.9 * coily)
 	s["comb_reach"] = clampf(COMB_OVER / top, COMB_REACH_MIN, COMB_REACH_MAX)
 	if cut.part == HairCut.Part.UP or cut.part == HairCut.Part.CREST:
 		s["comb_reach"] = COMB_REACH_MIN if top > COMB_HELD_BELOW else COMB_REACH_MAX
-	s["stiff"] = 0.5 - 0.2 * coily
+	s["stiff"] = 0.5 + COIL_STIFF * coily
 	s["volume"] = lerpf(0.007, 0.016, cut.volume) + 0.03 * coily
 	s["top_volume"] = lerpf(TOP_VOLUME.x, TOP_VOLUME.y, cut.volume) * long_hair * (1.0 - coily)
-	s["frizz"] = 0.03 + 0.04 * c + 0.85 * coily
+	s["frizz"] = 0.03 + 0.04 * c + COIL_FRIZZ * coily
 	s["curl"] = 0.0 if c < 0.15 else lerpf(0.004, 0.009, curly) * (1.0 - 0.7 * coily)
 	s["pitch"] = lerpf(0.08, 0.045, curly) * (1.0 - 0.6 * coily)
 	s["curl_together"] = CURL_TOGETHER.x * (1.0 - smoothstep(CURL_TOGETHER.y, CURL_TOGETHER.z, c))
@@ -488,6 +503,11 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["bun"] = 0.03 + 0.015 * smoothstep(0.1, 0.5, top)
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
 			s["bun"] = (0.028 + 0.012 * smoothstep(0.1, 0.5, top)) * lerpf(0.9, 1.3, cut.volume)
+	else:
+		for key: String in ["top", "side", "loose_len", "shaved"]:
+			s[key] = float(s[key]) * lerpf(1.0, COIL_SHRINK, coily)
+	s["domed"] = 0.0 if cut.part == HairCut.Part.UP or cut.part == HairCut.Part.CREST else s["coily"]
+	s["dome"] = COIL_DOME.x + COIL_DOME.y * float(s["top"])
 	s["draw_seg"] = _draw_segments(s, cut.tie)
 	if float(s["curl"]) > 0.0:
 		s["pitch"] = maxf(float(s["pitch"]), float(s["top"]) * MIN_CURL_POINTS / float(s["draw_seg"]))
@@ -891,7 +911,7 @@ func root_weights(cut: HairCut) -> Array:
 func short_guides(cut: HairCut, density: PackedFloat32Array, count: int) -> Array:
 	var twin: Object = _configured_native(_head)
 	var style: Dictionary = style_of(cut).duplicate()
-	if twin == null or cut.side_length() >= float(style["shaved"]) * 1.1:
+	if twin == null or minf(cut.side_length(), float(style["side"])) >= float(style["shaved"]) * 1.1:
 		return []
 	_seed(cut.to_bytes())
 	style["guides"] = count
@@ -969,6 +989,8 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var top_volume: float = float(style["top_volume"])
 	var parted: bool = String(style["flow"]).begins_with("part")
 	var cling: float = float(style["cling"]) * (1.0 - quiff)
+	var domed: float = float(style["domed"])
+	var dome: float = float(style["dome"]) * lerpf(COIL_DOME_DEEP, 1.0, layer)
 	var over: float = 0.0
 	var carry: float = float(style.get("frizz_carry", 0.0))
 	var push := Vector3.ZERO
@@ -1020,6 +1042,12 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 			var near: Array = _head.surface(point)
 			if float(near[0]) > off and float(near[0]) < CLING_REACH:
 				point -= (near[1] as Vector3) * ((float(near[0]) - off) * cling)
+		if domed > 0.0:
+			var near: Array = _head.surface(point)
+			var past: float = float(near[0]) - maxf(dome, off)
+			if past > 0.0:
+				point -= (near[1] as Vector3) \
+						* (past * domed * smoothstep(COIL_DOME_UNDER, COIL_DOME_WHOLE, point.y - _head.centre.y))
 		if point.y < _head.centre.y - SHOULDER_BELOW and point.distance_to(previous) < step * SHOULDER_STOPS:
 			var up: Vector3 = _head.surface(point)[1]
 			if over == 0.0:
