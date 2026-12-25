@@ -172,6 +172,9 @@ varying float spec_occlusion;
 varying vec3 surface_normal;
 varying float sculpt_relief;
 
+// How far a facet's green and blue may pass its red, whose light spreads wider under the skin: a pore's edge, no more.
+const float MOST_OVER_RED = 1.25;
+
 // A tangent-space slope (xy of a normal map, -1..1) as a view-space normal.
 vec3 to_view(vec2 slope) {
 	return normalize(tangent_frame * vec3(slope, 1.0));
@@ -276,14 +279,20 @@ void fragment() {
 void light() {
 	// A ceiling panel's light too (human_lamp): unasked for, it never came here.
 	vec3 light_colour = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT));
+	// A bump's facet that faces a light the surface itself turns its back to is in the surface's own shade: neither its shine (a
+	// light behind the head drew white scratches along every wrinkle of the cheek) nor its folds (one from above, a bright
+	// line over each eye).
+	float facing = dot(surface_normal, LIGHT);
 	// Diffuse: one normal per channel, red the most blurred (it scatters the furthest), each wrapped
 	// past the terminator. The pores stay on green and blue.
-	vec2 lines = line_slope * line_scatter;
+	vec2 lines = line_slope * line_scatter * smoothstep(-0.05, 0.12, facing);
 	vec2 slope_r = (textureLod(normal_texture, UV, skin_smoothness).rg * 2.0 - 1.0) * sculpt_relief + lines * 0.75;
 	vec2 slope_g = (textureLod(normal_texture, UV, skin_smoothness * 0.8).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
 	vec2 slope_b = (textureLod(normal_texture, UV, skin_smoothness * 0.7).rg * 2.0 - 1.0) * sculpt_relief + micro_slope + lines;
 	vec3 wrapped = skin_scattered(vec3(dot(to_view(slope_r * normal_strength), LIGHT), dot(to_view(slope_g * normal_strength), LIGHT),
 			dot(to_view(slope_b * normal_strength), LIGHT)), melanin, falloff_softness);
+	// (Never much more green or blue than red: the facet of a deep line, lit through them alone, came out blue-green.)
+	wrapped.gb = min(wrapped.gb, vec2(wrapped.r * MOST_OVER_RED));
 	// A sun's shadow edge, red a little further in.
 	vec3 reach = vec3(ATTENUATION);
 	if (LIGHT_IS_DIRECTIONAL) {
@@ -295,9 +304,7 @@ void light() {
 	// silhouette: skin seen edge-on is down and flakes, a light behind the head drew a wet white line along the cheek.
 	float edge = 1.0 - max(dot(NORMAL, VIEW), 0.0);
 	float alpha = clamp(ROUGHNESS * ROUGHNESS + spec_variance + edge * edge * grazing_roughness, 0.0, 1.0);
-	// No shine from a light the surface itself turns its back to: a bump's facet that faces it is in the
-	// surface's own shade (a light behind the head drew white scratches along every wrinkle of the cheek).
-	float horizon = smoothstep(-0.02, 0.22, dot(surface_normal, LIGHT));
+	float horizon = smoothstep(-0.02, 0.22, facing);
 	SPECULAR_LIGHT += skin_shine(NORMAL, VIEW, LIGHT, alpha, specular_level) * horizon * spec_occlusion * light_colour * ATTENUATION;
 	// The down on a face: lit from behind or the side, it glows softly along the silhouette.
 	float fuzz_light = fuzz * edge * edge * edge * smoothstep(-0.2, 0.6, dot(NORMAL, LIGHT));
