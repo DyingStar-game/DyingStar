@@ -20,9 +20,10 @@ public partial class HairPortraitNative : RefCounted
     /// WISP_REACH).</summary>
     internal const double WispReach = 0.004;
     /// <summary>A guide rooted on the scalp, one that goes its own way (a flyaway), one rooted on the tie of a tied head
-    /// of hair (a tail's, a bun's: by its HumanAssetData.strand_free, HairMotionBinding.TAIL_FIXED and BUN_FIXED).</summary>
+    /// of hair (a tail's, a bun's: by its HumanAssetData.strand_free, HairMotionBinding.TAIL_FIXED, WRAP_FIXED and
+    /// BUN_FIXED).</summary>
     private const byte OnScalp = 0, Flyaway = 1, OnTie = 2;
-    private const double TailFixed = 0.02, BunFixed = 0.03;
+    private const double TailFixed = 0.02, WrapFixed = 1.0, BunFixed = 0.03;
     /// <summary>A guide farther than this from every neighbour, over its length, goes its own way.</summary>
     private const double Loner = 0.4;
     /// <summary>A guide that turns this many times as much along a metre as the head's (their median), and this much in all
@@ -501,7 +502,8 @@ public partial class HairPortraitNative : RefCounted
         var kept = new List<int>();
         for (int g = 0; g < root.Length; g++)
         {
-            if (g < free.Length && (Math.Abs(free[g] - TailFixed) < 1e-5 || Math.Abs(free[g] - BunFixed) < 1e-5))
+            if (g < free.Length && (Math.Abs(free[g] - TailFixed) < 1e-5 || Math.Abs(free[g] - BunFixed) < 1e-5
+                || Math.Abs(free[g] - WrapFixed) < 1e-5))
                 kind[g] = OnTie;
             else if (length[g] > 0.001)
                 kept.Add(g);

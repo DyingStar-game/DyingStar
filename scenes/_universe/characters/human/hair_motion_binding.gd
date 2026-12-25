@@ -23,6 +23,8 @@ const RIGID: float = 99.0
 const GLOBAL_FIXED: float = -1.0
 ## How far from its root a tail moves (m): it swings from its tie.
 const TAIL_FIXED: float = 0.02
+## The hairs wound round a tail's base do not: farther from their root than they are long (m).
+const WRAP_FIXED: float = 1.0
 ## How far from its root a bun's hair moves (m): it only quivers.
 const BUN_FIXED: float = 0.03
 ## How far from its root a fringe moves (m): it is short.

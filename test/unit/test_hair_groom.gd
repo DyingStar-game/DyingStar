@@ -427,6 +427,94 @@ func test_hair_combed_back_falls_straight_down_the_nape() -> void:
 		assert_gt(tips, roots * 0.75, "%s: it does not gather in the middle of the nape, like a tail" % id)
 
 
+## The guides of [param made] past its tie, and those of the scalp combed to it, each as its points.
+func _past_and_before_the_tie(made: HumanAssetData) -> Array:
+	var past: Array = []
+	var before: Array = []
+	for g in HairStrands.guide_count(made):
+		var points: PackedVector3Array = made.strand_points.slice(g * made.strand_size, (g + 1) * made.strand_size)
+		if is_equal_approx(made.strand_free[g], HairMotionBinding.TAIL_FIXED):
+			past.append(points)
+		elif made.strand_free[g] >= HairMotionBinding.RIGID:
+			before.append(points)
+	return [past, before]
+
+
+func test_tied_hair_ends_at_its_tie() -> void:
+	var head: HairHead = HairHead.shared()
+	for id: String in ["ponytail", "bun", "top_bun"]:
+		var cut := HairCut.preset(id)
+		cut.curl = 0.0
+		var tie: Vector3 = head.centre + HairGroom._tie_point(cut.tie)
+		var before: Array = _past_and_before_the_tie(HairGroom.new(head).grow(cut)[1])[1]
+		assert_gt(before.size(), 300, "%s: the scalp's hairs" % id)
+		var past_it: int = 0
+		for points: PackedVector3Array in before:
+			var least: float = INF
+			for p in points:
+				least = minf(least, p.distance_to(tie))
+			past_it += 1 if points[points.size() - 1].distance_to(tie) > least + 0.003 else 0
+		assert_lt(past_it, before.size() / 50, "%s: they do not go on round it, in a knot" % id)
+
+
+func test_a_ponytail_is_gathered_then_full_then_thins_out() -> void:
+	var head: HairHead = HairHead.shared()
+	for curl: float in [0.0, 0.45]:
+		var cut := HairCut.preset("ponytail")
+		cut.curl = curl
+		var past: Array = _past_and_before_the_tie(HairGroom.new(head).grow(cut)[1])[0]
+		var longest: float = 0.0
+		for points: PackedVector3Array in past:
+			var length: float = 0.0
+			for i in range(1, points.size()):
+				length += points[i].distance_to(points[i - 1])
+			longest = maxf(longest, length)
+		# How far its hairs are from their middle, and how many of them are left, so far down it.
+		var wide := {}
+		var left := {}
+		for at: float in [0.02, 0.4, 0.9]:
+			var there: Array[Vector3] = []
+			for points: PackedVector3Array in past:
+				var run: float = 0.0
+				for i in range(1, points.size()):
+					var step: float = points[i].distance_to(points[i - 1])
+					if run + step >= at * longest:
+						there.append(points[i - 1].lerp(points[i], (at * longest - run) / step))
+						break
+					run += step
+			var middle := Vector3.ZERO
+			for p in there:
+				middle += p / there.size()
+			var sum: float = 0.0
+			for p in there:
+				sum += p.distance_to(middle) / there.size()
+			wide[at] = sum
+			left[at] = float(there.size()) / past.size()
+		gut.p("curl %.2f: %s of the hairs, %.1f, %.1f and %.1f mm from their middle" % [curl, left.values(),
+				wide[0.02] * 1000.0, wide[0.4] * 1000.0, wide[0.9] * 1000.0])
+		assert_lt(wide[0.02], 0.012, "gathered at its tie")
+		assert_gt(wide[0.4], wide[0.02] * 1.4, "full past it")
+		assert_lt(left[0.9], 0.45, "thinning out to its tip, not cut square")
+		assert_gt(left[0.4], 0.95)
+
+
+func test_tied_coils_are_a_puff_not_a_tail() -> void:
+	var head: HairHead = HairHead.shared()
+	var cut := HairCut.preset("ponytail")
+	cut.length = 0.6
+	var drop := {}
+	for curl: float in [0.1, 1.0]:
+		cut.curl = curl
+		var lowest: float = 0.0
+		var past: Array = _past_and_before_the_tie(HairGroom.new(head).grow(cut)[1])[0]
+		for points: PackedVector3Array in past:
+			lowest += (points[points.size() - 1].y - points[0].y) / past.size()
+		drop[curl] = lowest
+	gut.p("the tips are %s m over the tie" % [drop.values()])
+	assert_lt(drop[0.1], -0.1, "straight hair hangs from its tie")
+	assert_gt(drop[1.0], -0.02, "coils stand round it")
+
+
 func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
 	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).

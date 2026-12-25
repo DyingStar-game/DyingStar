@@ -191,6 +191,36 @@ const EAR_PINNA: float = 0.2
 const EAR_OVERHANG := Vector2(0.012, 0.005)
 ## A top bun's tie: on top of the head (the scalp's highest point is 0.115 m above the skull's centre).
 const TIE_TOP_BUN := Vector3(0.0, 0.112, -0.005)
+## A ponytail (_ponytail): its hairs, how many of them go round its base, over the band that ties it, over what length of it (m),
+## how far off its middle (m) and how far round (rad).
+const TAIL_HAIRS: int = 420
+const TAIL_WRAP: int = 36
+const TAIL_BAND: float = 0.012
+const TAIL_BAND_OUT: float = 0.0125
+const TAIL_BAND_ROUND: float = 3.2
+## Half as wide as it is at the tie (m), and where it is fullest with the least (x) and the most volume (y): there from TAIL_FULL
+## of its length on, and TAIL_THIN of it narrower again at its tip.
+const TAIL_TIED: float = 0.011
+const TAIL_WIDE := Vector2(0.018, 0.03)
+const TAIL_FULL: float = 0.35
+const TAIL_THIN: float = 0.5
+## Its hairs end between these shares of its length, more of them near the second: it thins out to its tip. All about as long,
+## it ended square, like a broom.
+const TAIL_ENDS_FROM: float = 0.45
+const TAIL_ENDS_TO: float = 1.05
+## How far it goes on out of its tie before its weight has it (m), how far each of its hairs strays at its tip (m), and the
+## segments of the line they follow.
+const TAIL_BENDS: float = 0.035
+const TAIL_STRAY: float = 0.006
+const TAIL_LINE: int = 16
+## Coils do not hang from a tie: they stand round it in a ball (a puff), its radius x (m) and y of the tail's length, z (m) at
+## most; its middle is that much of its radius out of the tie.
+const PUFF := Vector3(0.03, 0.2, 0.075)
+const PUFF_OUT: float = 0.8
+## Drawn to a tie, hair keeps this much of its curl: past it, a tail has it all.
+const TIED_CURL: float = 0.4
+## The loose hairs of a tied head are this long at most (m): as long as the tail's, a few hung down the nape in a strap.
+const TIED_LOOSE: float = 0.14
 ## Hair combed back falls straight down behind the head, from this far behind its middle on (m: x fully, y not at all). Combed
 ## back there too, all of it went to the middle of the nape, and hung from it like a tail.
 const BACK_FALLS := Vector2(-0.08, 0.0)
@@ -324,7 +354,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
 		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
-		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome"]
+		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome", "tail_wide", "tail_curl", "puff", "puff_wide"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -511,6 +541,12 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["top_volume"] = 0.0
 		s["cling"] = 0.0
 		s["tail"] = maxf(top * 0.9, 0.12)
+		s["tail_wide"] = lerpf(TAIL_WIDE.x, TAIL_WIDE.y, cut.volume)
+		s["tail_curl"] = s["curl"]
+		s["curl"] = float(s["curl"]) * TIED_CURL
+		s["puff"] = coily if cut.tie == HairCut.Tie.PONYTAIL else 0.0
+		s["puff_wide"] = minf(PUFF.x + PUFF.y * float(s["tail"]), PUFF.z)
+		s["loose_len"] = minf(float(s["loose_len"]), TIED_LOOSE)
 		s["bun"] = 0.03 + 0.015 * smoothstep(0.1, 0.5, top)
 		if cut.tie == HairCut.Tie.TOP_BUN:  # a top knot: larger, the more so with the volume
 			s["bun"] = (0.028 + 0.012 * smoothstep(0.1, 0.5, top)) * lerpf(0.9, 1.3, cut.volume)
@@ -521,7 +557,8 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["dome"] = COIL_DOME.x + COIL_DOME.y * float(s["top"])
 	s["draw_seg"] = _draw_segments(s, cut.tie)
 	if float(s["curl"]) > 0.0:
-		s["pitch"] = maxf(float(s["pitch"]), float(s["top"]) * MIN_CURL_POINTS / float(s["draw_seg"]))
+		var longest: float = maxf(float(s["top"]), float(s["tail"]) if cut.tie == HairCut.Tie.PONYTAIL else 0.0)
+		s["pitch"] = maxf(float(s["pitch"]), longest * MIN_CURL_POINTS / float(s["draw_seg"]))
 	# How hairs gather round a guide: straight -> wavy -> curly -> coily.
 	var k: float = c * 3.0
 	var i: int = mini(int(k), 2)
@@ -545,6 +582,8 @@ static func _draw_segments(s: Dictionary, tie: int) -> int:
 	var want: int = grown
 	if tie == HairCut.Tie.PONYTAIL:
 		want = clampi(ceili(float(s["tail"]) / TAIL_DRAW_SPACING), TIED_DRAW_SEGMENTS, TAIL_DRAW_SEGMENTS)
+		if float(s["tail_curl"]) > 0.0:
+			want = clampi(ceili(float(s["tail"]) * MIN_CURL_POINTS / float(s["pitch"])), want, BUDGET_DRAW_SEGMENTS)
 	elif tie != HairCut.Tie.LOOSE:
 		want = TIED_DRAW_SEGMENTS
 	else:
@@ -864,7 +903,10 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 			if rel.z > 0.03 and absf(rel.x) < 0.07:
 				length = minf(length, lerpf(FLYAWAY_FRONT.x, FLYAWAY_FRONT.y, layer))
 			grow_style = _loose_style(style)
-		var strand: PackedVector3Array = _smoothed(_grow_one(root, normal, length, layer, grow_style, reach), n)
+		var strand: PackedVector3Array = _grow_one(root, normal, length, layer, grow_style, reach)
+		if cut.tie != HairCut.Tie.LOOSE and not loose:
+			strand = _to_tie(strand, _head.centre + _tie_point(cut.tie))
+		strand = _smoothed(strand, n)
 		if style["curl"] > 0.0:
 			strand = _curl(strand, style, 0.0015 + minf(float(style["volume"]), length * VOLUME_OF_LENGTH) * layer)
 		# Hair frames a face, it does not hang across it: what falls in front of it is drawn aside -- or, coming
@@ -896,9 +938,15 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		var extra: Array = _gathered(style, int(style["strand_seg"]) + 1)
 		var tie_point: Vector3 = _head.centre + _tie_point(cut.tie)
 		var near: Array = _nearest_scalp(tie_point)
-		for e: PackedVector3Array in extra[0]:
-			points.append_array(_smoothed(e, n))
-			colours.append(Color(1.0 if cut.tie == HairCut.Tie.PONYTAIL else 0.0, _uniform(), _uniform(), 1.0))
+		var past: Dictionary = style.duplicate()
+		past["curl"] = style["tail_curl"]
+		for s in (extra[0] as Array).size():
+			var hangs: bool = cut.tie == HairCut.Tie.PONYTAIL and s >= TAIL_WRAP
+			var strand: PackedVector3Array = _smoothed(extra[0][s], n)
+			if hangs and float(past["curl"]) > 0.0:
+				strand = _curl(strand, past, 0.006)
+			points.append_array(strand)
+			colours.append(Color(1.0 if hangs else 0.0, _uniform(), _uniform(), 1.0))
 			refs.append_array(near)
 			weights.append_array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0])
 		if cut.tie == HairCut.Tie.PONYTAIL:
@@ -1169,25 +1217,11 @@ static func _lock_wave(u: float) -> float:
 
 ## The hair past its tie: a tail hanging from it or a bun wound around it (groom.gathered): [strands].
 func _gathered(style: Dictionary, n: int) -> Array:
-	var ponytail: bool = style["tie"] == HairCut.Tie.PONYTAIL
 	var tie: Vector3 = _head.centre + _tie_point(style["tie"])
 	var outward: Vector3 = (tie - _head.centre).normalized()
 	var strands: Array = []
-	if ponytail:
-		for _s in 420:
-			var point: Vector3 = _clear_of_head(tie + _normal3() * 0.008, 0.004)
-			var direction: Vector3 = (outward * 0.9 + Vector3(0.0, 0.25, 0.0) + _normal3() * 0.12).normalized()
-			var length: float = float(style["tail"]) * _range(0.75, 1.05)
-			var strand := PackedVector3Array([point])
-			for k in n - 1:
-				var t: float = float(k + 1) / (n - 1)
-				var want: Vector3 = direction * 0.55 + Vector3.DOWN * (0.35 + 0.9 * t) + _normal3() * 0.05
-				var previous: Vector3 = point
-				point = _clear_of_head(point + want.normalized() * length / (n - 1), 0.012)
-				direction = (point - previous).normalized()
-				strand.append(point)
-			strands.append(strand)
-		return [strands]
+	if style["tie"] == HairCut.Tie.PONYTAIL:
+		return [_ponytail(style, n, tie, outward)]
 	if style["tie"] == HairCut.Tie.TOP_BUN:
 		return [_top_bun(style, n, tie, outward)]
 	var radius: float = style["bun"]
@@ -1206,6 +1240,78 @@ func _gathered(style: Dictionary, n: int) -> Array:
 			strand.append(_clear_of_head(centre + axis * shift + e1 * cos(angle) * ring + e2 * sin(angle) * ring, 0.003))
 		strands.append(strand)
 	return [strands]
+
+
+## [param strand], combed towards a tie, as far as where it comes nearest to it: grown on, it went round and round it, and
+## the hair of the whole head stood there in a knot.
+static func _to_tie(strand: PackedVector3Array, tie: Vector3) -> PackedVector3Array:
+	var least: float = strand[strand.size() - 1].distance_squared_to(tie)
+	var at: int = -1
+	var end := Vector3.ZERO
+	for k in strand.size() - 1:
+		var along: Vector3 = strand[k + 1] - strand[k]
+		var q: Vector3 = strand[k] + along * clampf((tie - strand[k]).dot(along) / maxf(along.length_squared(), 1e-12), 0.0, 1.0)
+		var d: float = q.distance_squared_to(tie)
+		if d < least:
+			least = d
+			at = k
+			end = q
+	if at < 0:
+		return strand
+	var out := PackedVector3Array(strand)
+	out[at + 1] = end
+	return _cut_at(out, at + 1)
+
+
+## A ponytail's hairs: a sheaf round a line that leaves the tie and falls, gathered at the tie, fullest past it and thinning
+## out to its tip. The first TAIL_WRAP go round its base, over the band. Coils stand round the tie in a ball (PUFF).
+func _ponytail(style: Dictionary, n: int, tie: Vector3, outward: Vector3) -> Array:
+	var tail: float = style["tail"]
+	var wide: float = style["tail_wide"]
+	var puff: float = style["puff"]
+	var ball: float = style["puff_wide"]
+	var step: float = tail * TAIL_ENDS_TO / TAIL_LINE
+	var keep: float = TAIL_BENDS / (TAIL_BENDS + step)
+	var direction: Vector3 = (outward * 0.9 + Vector3(0.0, 0.25, 0.0)).normalized()
+	var line := PackedVector3Array([_clear_of_head(tie, TAIL_TIED)])
+	for k in TAIL_LINE:
+		direction = (direction * keep + Vector3.DOWN * (1.0 - keep)).normalized()
+		var next: Vector3 = _clear_of_head(line[k] + direction * step, _tail_wide(TAIL_ENDS_TO * (k + 1) / TAIL_LINE, wide) * 0.8)
+		direction = (next - line[k]).normalized()
+		line.append(next)
+	var strands: Array = []
+	for s in TAIL_HAIRS:
+		var wrap: bool = s < TAIL_WRAP
+		var angle: float = _range(0.0, TAU)
+		var out_by: float = sqrt(_uniform())
+		var ends: float = TAIL_ENDS_FROM + (TAIL_ENDS_TO - TAIL_ENDS_FROM) * sqrt(_uniform())
+		var turn: float = _range(-0.7, 0.7)
+		var stray: Vector3 = _normal3()
+		# Its way out of the tie in a puff, as far as the ball's surface.
+		var way: Vector3 = (outward * 0.5 + stray * 0.6).normalized()
+		var towards: float = way.dot(outward) * ball * PUFF_OUT
+		var reach: float = (towards + sqrt(maxf(towards * towards + ball * ball * (1.0 - PUFF_OUT * PUFF_OUT), 0.0))) * (0.8 + 0.2 * out_by)
+		var strand := PackedVector3Array()
+		for k in n:
+			var u: float = float(k) / (n - 1)
+			var t: float = out_by * TAIL_BAND / tail if wrap else ends * u
+			var at: float = t / TAIL_ENDS_TO * TAIL_LINE
+			var i: int = mini(int(at), TAIL_LINE - 1)
+			var across: Vector3 = (line[i + 1] - line[i]).normalized().cross(Vector3.RIGHT).normalized()
+			var a: float = angle + (TAIL_BAND_ROUND * u if wrap else turn * t)
+			var r: float = TAIL_BAND_OUT if wrap else out_by * _tail_wide(t, wide)
+			var p: Vector3 = line[i] + (line[i + 1] - line[i]) * (at - i) + (Vector3.RIGHT * cos(a) + across * sin(a)) * r
+			if not wrap:
+				p += stray * (TAIL_STRAY * t)
+				p += (line[0] + way * (reach * u) - p) * puff
+			strand.append(_clear_of_head(p, 0.003))
+		strands.append(strand)
+	return strands
+
+
+## Half as wide as a ponytail is (m), [param t] of its length from the tie, [param wide] where it is fullest.
+static func _tail_wide(t: float, wide: float) -> float:
+	return (TAIL_TIED + (wide - TAIL_TIED) * smoothstep(0.0, TAIL_FULL, t)) * (1.0 - TAIL_THIN * smoothstep(TAIL_FULL, TAIL_ENDS_TO, t))
 
 
 ## A top bun's hairs: each spirals round a flattened ring on the tie (a twisted coil). Messy with the flyaways: a
@@ -1316,8 +1422,9 @@ func _wrap(cut: HairCut, points: PackedVector3Array, n: int, colours: PackedColo
 
 ## Per guide, from how far along it the hair may move (HumanAssetData.strand_free): a loose cut's hairs past the
 ## shaders' fixed length; a fringe's near its root (it is short, unless swept); of a tied cut, the tail and the bun just past
-## the tie (their guides are rooted on it, weighted a third to each of the 3 scalp vertices nearest it), its
-## flyaways (R = 1, rooted on the scalp) like a loose cut's, the scalp's hairs never (gathered to the tie).
+## the tie (their guides are rooted on it, weighted a third to each of the 3 scalp vertices nearest it), the hairs round a
+## tail's base (R = 0) not at all, its flyaways (R = 1, rooted on the scalp) like a loose cut's, the scalp's hairs never
+## (gathered to the tie).
 func _free_from(cut: HairCut, points: PackedVector3Array, n: int, colours: PackedColorArray,
 		weights: PackedFloat32Array) -> PackedFloat32Array:
 	var free := PackedFloat32Array()
@@ -1327,7 +1434,9 @@ func _free_from(cut: HairCut, points: PackedVector3Array, n: int, colours: Packe
 		var on_tie: bool = absf(weights[k * 3] - 1.0 / 3.0) < 1e-5 and absf(weights[k * 3 + 1] - 1.0 / 3.0) < 1e-5
 		var rel: Vector3 = points[k * n] - _head.centre
 		if cut.tie != HairCut.Tie.LOOSE and on_tie:
-			free[k] = HairMotionBinding.TAIL_FIXED if cut.tie == HairCut.Tie.PONYTAIL else HairMotionBinding.BUN_FIXED
+			free[k] = HairMotionBinding.BUN_FIXED
+			if cut.tie == HairCut.Tie.PONYTAIL:
+				free[k] = HairMotionBinding.TAIL_FIXED if colours[k].r > 0.5 else HairMotionBinding.WRAP_FIXED
 		elif cut.tie == HairCut.Tie.LOOSE or colours[k].r > 0.5:
 			var fringe: bool = hung and rel.z > FRINGE_FROM and absf(rel.x) < 0.06
 			free[k] = HairMotionBinding.FRINGE_FIXED if fringe else HairMotionBinding.GLOBAL_FIXED
