@@ -29,6 +29,24 @@ func _surfaces(model: Node) -> Array:
 	return out
 
 
+# A colour of ours the mirrors' double was not given: seen in a mirror, we were someone else.
+func test_the_mirrors_double_gets_every_colour_of_ours() -> void:
+	const SHADERS := "res://assets/_universe/characters/human/shaders/"
+	var slots: Dictionary = {}
+	for file in DirAccess.get_files_at(SHADERS):
+		if not file.get_extension() in ["gdshader", "gdshaderinc"]:
+			continue
+		var text: String = FileAccess.get_file_as_string(SHADERS + file)
+		for found in RegEx.create_from_string("instance uniform \\w+ (\\w+)\\s*:\\s*instance_index\\((\\d+)\\)").search_all(text):
+			var parameter := StringName(found.get_string(1))
+			var slot: int = int(found.get_string(2))
+			assert_true(MirrorDouble.INSTANCE_PARAMETERS.has(parameter), "%s (%s)" % [parameter, file])
+			assert_eq(slots.get(slot, parameter), parameter, "one colour a slot (%d)" % slot)
+			assert_lt(slot, 16, "an instance has 16 of them")
+			slots[slot] = parameter
+	assert_gt(slots.size(), 12)
+
+
 func test_no_surface_is_alpha_blended() -> void:
 	for s in _surfaces(_model()):
 		var mat: Material = s[2]

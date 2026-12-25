@@ -611,6 +611,29 @@ func skin_tint() -> Color:
 	return Color(c.r * (1.0 + w * 0.1), c.g * (1.0 + w * 0.02), c.b * (1.0 - w * 0.3))
 
 
+## How much redder than the two painted skins, mixed by the tone, people's skin is (ln of red over green): for anyone, by age
+## (20 years, from 40 on, 18 to 80), by tone (0.56 of it, from 0.2 on, up to SKIN_RED_TONE), by its square, where they are
+## East Asian, by sex (-1 a man, 1 a woman) and by age and sex. What the cheeks and foreheads of 2 300 FFHQ faces show over
+## those of 300 of ours in the creator's light (tools/character/complexion/match_photos.py skin): a black man's skin was a
+## fifth too red, a brick, an East Asian one's nearly so.
+const SKIN_RED: Array[float] = [-0.019, 0.066, -0.094, -0.017, -0.152, 0.041, 0.034]
+const SKIN_RED_TONE: float = 0.76
+
+
+## What the painted skins are multiplied by (linear), all over the body, for them to be this person's (SKIN_RED): as light.
+func skin_hue() -> Vector3:
+	var total: float = 0.0
+	for weight: float in origins:
+		total += weight
+	var age: float = (clampf(years(), 18.0, 80.0) - 40.0) / 20.0
+	var tone: float = (minf(skin_tone, SKIN_RED_TONE) - 0.2) / 0.56
+	var sex: float = 1.0 - 2.0 * float(macros["gender"])
+	var red: float = SKIN_RED[0] + SKIN_RED[1] * age + SKIN_RED[2] * tone + SKIN_RED[3] * tone * tone \
+			+ SKIN_RED[4] * float(origins[ORIGIN_EAST_ASIAN]) / maxf(total, 1.0) + SKIN_RED[5] * sex + SKIN_RED[6] * sex * age
+	var green: float = exp(-0.27 * red)  # (ComplexionNative's: red counts for that much of the light)
+	return Vector3(green * exp(red), green, green)
+
+
 ## The colours lips may wear (sRGB albedos), lip_colour - 1 their position: append only, a look stores the position.
 ## From natural shades darker or pinker than the bare lips' to lipsticks; LIP_NAMES names them in a character's document.
 const LIP_TINTS: Array[Color] = [

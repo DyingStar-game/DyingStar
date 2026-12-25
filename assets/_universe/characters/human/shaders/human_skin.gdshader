@@ -180,7 +180,7 @@ void fragment() {
 	melanin = skin_look.x;
 	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, pow(melanin, TONE_CURVE));
 	float warmth = skin_look.y - 0.5;
-	albedo *= vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
+	albedo *= skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
 	float lips;
 	float bearded;
 	float lined;

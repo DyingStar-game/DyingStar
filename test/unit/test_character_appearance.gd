@@ -240,6 +240,36 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(b.brow_shade, CharacterAppearance.BROW_SHADES)
 
 
+# Skins were two painted ones, mixed: photos (FFHQ, 6 500 faces) show a woman's redder than a man's, the more so with
+# age, an East Asian's and a dark one's less so.
+func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:
+	var a: CharacterAppearance = CharacterAppearance.new()
+	a.skin_tone = 0.2
+	a.macros = {"gender": 0.0, "age": HumanMacros.age_of(40.0), "height": 0.5}
+	a.canonicalise()
+	var woman: Vector3 = a.skin_hue()
+	assert_almost_eq(woman.x, 1.0, 0.12, "most people's is close to the painted ones")
+	a.macros["gender"] = 1.0
+	assert_lt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "a man's is less red")
+	a.macros["gender"] = 0.0
+	a.macros["age"] = HumanMacros.age_of(75.0)
+	assert_gt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "an older woman's is redder")
+	a.macros["age"] = HumanMacros.age_of(40.0)
+	a.origins[CharacterAppearance.ORIGIN_EAST_ASIAN] = 1.0
+	assert_lt(a.skin_hue().x / a.skin_hue().y, woman.x / woman.y, "an East Asian woman's is less so")
+	a.origins[CharacterAppearance.ORIGIN_EAST_ASIAN] = 0.0
+	a.skin_tone = 0.76
+	var dark: Vector3 = a.skin_hue()
+	assert_lt(dark.x / dark.y, woman.x / woman.y, "and a dark one's")
+	a.skin_tone = 1.0
+	assert_eq(a.skin_hue(), dark, "no photo tells of darker ones: they take the darkest's")
+	# A hue, not a shade: the light a fair skin sends back stays what it was.
+	var fair := Vector3(0.55, 0.30, 0.22)
+	var light := Vector3(0.2126, 0.7152, 0.0722)
+	for hue: Vector3 in [woman, dark]:
+		assert_almost_eq((fair * hue).dot(light) / fair.dot(light), 1.0, 0.03)
+
+
 func test_random_looks_are_varied_and_plausible() -> void:
 	var women: int = 0
 	var bearded_men: int = 0

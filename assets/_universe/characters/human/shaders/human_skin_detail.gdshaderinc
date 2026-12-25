@@ -80,6 +80,8 @@ uniform float age_spot_darkness : hint_range(0.0, 1.0) = 0.3;
 // ── Per avatar (HumanAppearance) ────────────────────────────────────────────────────────────────────
 // Which of the complexion_maps is this person's (0 = the painted face as it is). Index 2.
 instance uniform float complexion : instance_index(2) = 0.0;
+// What the painted skins' colour is multiplied by, all over the body: this person's own (CharacterAppearance.skin_hue). Index 5.
+instance uniform vec3 skin_hue : instance_index(5) = vec3(1.0);
 // x = freckles, y = moles, z = expression lines (baked: ComplexionMaps), w = redness; 0..1. Index 12 (the characters own 8..13).
 instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.2, 0.3);
 // x = shadows under the eyes, y = uneven tone, z = this person's seed (0..1), w = dimples (0..1).

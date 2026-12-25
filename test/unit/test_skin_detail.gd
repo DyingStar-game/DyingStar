@@ -95,6 +95,7 @@ func test_the_shaders_get_them() -> void:
 		assert_between(marks.z, 0.0, 1.0, "the person's seed")
 		var flaws: Vector4 = mesh.get_instance_shader_parameter(&"skin_flaws")
 		assert_almost_eq(flaws.z, 0.8, 0.01, "scars")
+		assert_true((mesh.get_instance_shader_parameter(&"skin_hue") as Vector3).is_equal_approx(a.skin_hue()), "the skin's own hue")
 	var face: ShaderMaterial = CharacterMaterials.human_material(&"Face", a) as ShaderMaterial
 	assert_not_null(face.get_shader_parameter(&"region_texture"))
 	assert_not_null(face.get_shader_parameter(&"line_maps"), "the lines of a face")
