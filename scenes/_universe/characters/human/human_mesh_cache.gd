@@ -12,6 +12,8 @@ extends RefCounted
 const CAPACITY: int = 48
 ## Bakes running at once.
 const MAX_RUNNING: int = 2
+## The bit that tells a live head's key from its plain body's (shape hashes are 32 bits).
+const LIVE_KEY: int = 1 << 40
 
 static var _done: Dictionary = {}  # shape_hash -> HumanBuilder.Baked
 static var _lru: Array[int] = []  # shape hashes, least recently used first
@@ -60,7 +62,7 @@ static func request(appearance: CharacterAppearance, lods: bool = true, live: bo
 
 ## The cache key of a shape: its hash, and whether it is the live head.
 static func key_of(shape_hash: int, live: bool) -> int:
-	return shape_hash | (1 << 40) if live else shape_hash
+	return shape_hash | LIVE_KEY if live else shape_hash
 
 
 static func _order_key(order: HumanBuilder.Order) -> int:
@@ -122,6 +124,15 @@ static func build_now(appearance: CharacterAppearance, lods: bool = true, live: 
 ## Whether anything is still baking or queued.
 static func busy() -> bool:
 	return not _running.is_empty() or not _queue.is_empty()
+
+
+## Let go of the live heads (each some 10 MB of video memory) kept for whoever comes near again: those still worn stay with their
+## avatars, the others are baked again if they are asked for.
+static func forget_live() -> void:
+	for key: int in _done.keys():
+		if key & LIVE_KEY:
+			_done.erase(key)
+			_lru.erase(key)
 
 
 static func clear() -> void:

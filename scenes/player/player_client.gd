@@ -3198,7 +3198,9 @@ func client_channel_data_update(data: Dictionary) -> void:
 				player.tap_hold_until_ms = Time.get_ticks_msec() + int(ScreenPoke.HOLD_KEEP_S * 1000.0)
 		elif action.begins_with("emote:") and action != _last_emote_action:
 			_last_emote_action = action
-			player.emote_key = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			var emote: String = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			if _sfx_live or emote != BodyHands.REACH_EMOTE:  # the last door worked before we came is old
+				player.emote_key = emote
 			var reached: Variant = BodyHands.parse_reach(action)  # with the point the hand goes to, or not
 			if reached != null and _sfx_live:
 				player.reach_point = reached

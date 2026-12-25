@@ -22,6 +22,11 @@ func _init() -> void:
 	name = "PassengerGaze"
 
 
+## The faces that were alive are not kept for later: the game that comes needs their memory.
+func _exit_tree() -> void:
+	HumanMeshCache.forget_live()
+
+
 func _process(delta: float) -> void:
 	var group: Node = get_parent().get_node_or_null(^"Passengers")
 	if group == null or camera == null:

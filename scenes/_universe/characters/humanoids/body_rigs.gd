@@ -57,7 +57,7 @@ var hands_on_things: bool = true
 var hips_drop_max: float = BodyIK.MOST_DROP_M
 ## How far apart it keeps its feet when it stands still, as a share of the clip's stance.
 var stance: float = 1.0
-## Whether its arms are a gesture's now (an emote): no tool nor rail keeps them from it.
+## Whether its arms are a gesture's now (an emote): no rail keeps them from it, and the tool is on the belt (CharacterAnimator).
 var gesturing: bool = false
 
 var _id: int = 0  # its key in _asking: a RefCounted cannot ask itself any more as it goes
@@ -154,6 +154,8 @@ func at_work(delta: float) -> bool:
 	var works: bool = _near or not _quiet
 	if _slept or not works:
 		_reach_seen = _player.reach_serial  # what it worked while nobody saw it is not played late
+		_reach_left = 0.0
+		_rails.fill(null)  # nor is the rail it leaned on where it was: it has turned, or gone
 	return works
 
 
@@ -316,10 +318,10 @@ static func touching(point: Vector3, side: int) -> Array:
 ## [param seated], then a rail; and one hand goes to what has just been worked, whatever it held.
 func _wanted(seated: bool) -> Array:
 	var holds: Array = _of_the_load()
-	if holds.is_empty() and not gesturing and not seated:
+	if holds.is_empty() and not seated:
 		holds = _of_the_tool()
 	if _still_for <= RAIL_AFTER_S or gesturing:
-		_rails = [null, null]
+		_rails.fill(null)
 	elif holds.is_empty():
 		holds = _of_the_rails()
 	if _reach_left > 0.0:

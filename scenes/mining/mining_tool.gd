@@ -195,6 +195,8 @@ var _perforator_base: Vector3 = Vector3.ZERO  # rest pos or reach target (the an
 var _tip_gizmo: MeshInstance3D = null  # debug sphere on the bit tip (calibration)
 var _equipped: bool = false  # logical "tool equipped" state (visibility also depends on stow)
 var _stowed: bool = false    # true while the perforator is stowed (player carrying an ore)
+## Drawn on the belt though it is equipped, while an emote has the hands (CharacterAnimator); at work it is in them all the same.
+var put_away: bool = false
 var _others_aim: float = 0.0  # 0 at rest .. 1 on the rock, another player's tool (see _aim_in_hands)
 var _others_hit: Vector3 = Vector3.ZERO  # and the point it is on, in the body's frame
 var _perforate_player: AudioStreamPlayer3D = null  # held looping perforation sound (reused, not freed)
@@ -262,8 +264,8 @@ func _process(delta: float) -> void:
 		# Orient the tool toward the rock while perforating (both clicks) OR during the
 		# off-fault "rejected" jab, so the failed attempt looks the same (orient + plunge
 		# + snap back). During plain aiming it stays on the camera pitch.
-		if not _perforator_active():
-			# Stowed (carrying or not equipped): fixed lowered pose, no camera influence.
+		if not in_hand():
+			# Stowed (carrying, not equipped, or put away): fixed lowered pose, no camera influence.
 			_equipment_mount.aim_target = null
 			_equipment_mount.follow_pitch = false
 		elif orient_tool_at_rock and (is_perforating or _reject_t >= 0.0) and _camera != null:
@@ -286,7 +288,7 @@ func _process(delta: float) -> void:
 		# THIS tool's own offset, so it follows the body (walk/crouch/jump). (The owner doesn't see his own
 		# stowed tool; this is for remotes.) Falls back to the fixed mount pose if the puppet has no belt.
 		var belt: Node3D = _belt_mount()
-		if belt != null and not _perforator_active():
+		if belt != null and not in_hand():
 			_perforator.global_transform = belt.global_transform * _holster_transform()
 	# Perforation visual runs on EVERY instance, driven by is_perforating.
 	_update_perforation_visual(dt)
@@ -317,7 +319,7 @@ func _holster_transform() -> Transform3D:
 ## Decide the perforator's rest target: stowed pose (carrying an ore) vs reach. The tool
 ## STAYS visible at the stow pose (just lowered), it is not hidden — for everyone (#124).
 func _update_stow_and_reach(delta: float) -> void:
-	var active := _perforator_active()
+	var active := in_hand()
 	if active:
 		_update_reach(delta)
 	else:
@@ -474,10 +476,10 @@ func set_stowed(value: bool) -> void:
 func _perforator_active() -> bool:
 	return _perforator != null and _equipped and not _stowed
 
-## Is the perforator out in the hand (equipped, not stowed for a load)? VR holds it in the hand then
-## (VrTool).
+## Is the perforator out in the hand (equipped, neither stowed for a load nor put away for an emote)? VR
+## holds it in the hand then (VrTool).
 func in_hand() -> bool:
-	return _perforator_active()
+	return _perforator_active() and (not put_away or is_perforating or _reject_t >= 0.0)
 
 
 ## The ray the tool aims rocks with: from the camera, or from the aiming hand in VR (VrPointer).

@@ -90,6 +90,8 @@ const LAP_GATHER: float = 0.65
 const LAP_UNKNOWN: Array[Vector2] = [Vector2(0.4, 0.1), Vector2(0.7, 0.09)]
 ## An arm reaches with its elbow still a little bent: this share of its length.
 const STRAIGHTEST: float = 0.985
+## The emote a body plays as it works a door or a button (PlayerServer._relay_reach).
+const REACH_EMOTE: String = "interact"
 ## The hands of a body seen again (pause) are where they are told to be for so many frames, not on their way there: the first asks
 ## the clip whether it has them on the thighs.
 const SEEN_AGAIN: int = 2
@@ -331,6 +333,7 @@ func drop() -> void:
 func pause() -> void:
 	active = false
 	_seen_again = SEEN_AGAIN
+	_lap_in = 0.0
 
 
 ## Where the two hands hold a crate whose box, once turned, reaches [param half] (m) each way from its middle [param middle]
@@ -353,7 +356,7 @@ static func on_a_crate(middle: Vector3, half: Vector3) -> Array:
 ## The `action` event of the [param n]-th time a hand goes to what it works, at [param point] (the body's frame), with the
 ## body's own gesture (an emote): "emote:interact:<n>:x:y:z", or "emote:interact:<n>" when the point is not known (null).
 static func reach_action(n: int, point: Variant) -> String:
-	return "emote:interact:%d" % n + (":%.3f:%.3f:%.3f" % [point.x, point.y, point.z] if point != null else "")
+	return "emote:%s:%d" % [REACH_EMOTE, n] + (":%.3f:%.3f:%.3f" % [point.x, point.y, point.z] if point != null else "")
 
 
 ## The point of a reach_action, null when [param action] has none.

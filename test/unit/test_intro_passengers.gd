@@ -89,7 +89,23 @@ func test_the_passenger_who_speaks_is_heard_and_looked_at() -> void:
 		assert_eq(face.is_speaking(), i == 0, "the nearest to the eye says its line")
 		assert_eq((gazes[figures[i]] as BodyGaze).is_speaking(), i == 0)
 		assert_eq((figures[i].get_node(^"Puppet/HumanAppearance") as HumanAppearance).face_life, i < 2, "alive near the eye alone")
-	assert_false((figures[0].get_node(^"Puppet/FaceLife") as FaceLife)._line.contains("%"), "it says the words, not their key")
+	var key: String = "%%INTRO_NPC_LINE_1"
+	assert_ne(MouthSpeech.sounds_of(tr(key)), MouthSpeech.sounds_of(key))
+	assert_eq((figures[0].get_node(^"Puppet/FaceLife") as FaceLife)._line, MouthSpeech.sounds_of(tr(key)), "it says the words, not their key")
+
+
+# Was (2026-12-25): the live heads of the passengers walked past stayed in video memory for the whole game, some 10 MB each.
+func test_the_intro_s_living_faces_are_not_kept() -> void:
+	var cabin: Node3D = _cabin([Vector3.ZERO, Vector3(0.0, 0.0, 6.0)], Vector3(0.9, 1.2, -0.2))
+	var plain: int = 7
+	HumanMeshCache._store(plain, HumanBuilder.Baked.new())
+	HumanMeshCache._store(HumanMeshCache.key_of(plain, true), HumanBuilder.Baked.new())
+	cabin.get_node(^"PassengerGaze").free()
+	assert_false(HumanMeshCache._done.keys().any(func(key: int) -> bool: return (key & HumanMeshCache.LIVE_KEY) != 0))
+	assert_false(HumanMeshCache._lru.any(func(key: int) -> bool: return (key & HumanMeshCache.LIVE_KEY) != 0))
+	assert_true(HumanMeshCache._done.has(plain), "the bodies stay, whoever wears them next")
+	HumanMeshCache._done.erase(plain)
+	HumanMeshCache._lru.erase(plain)
 
 
 func test_a_seated_figure_s_hands_are_laid_on_its_thighs() -> void:

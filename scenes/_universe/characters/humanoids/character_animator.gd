@@ -55,8 +55,6 @@ const CLIP_SPEED: Dictionary = {
 	&"Crouch_Fwd": 0.74, &"Crouch_Bwd": 0.73, &"Crouch_Left": 0.48, &"Crouch_Right": 0.43,
 	&"Crawl_Fwd": 0.61, &"Crawl_Bwd": 0.45, &"Crawl_Left": 0.29, &"Crawl_Right": 0.31,
 }
-## The emote a body plays as it works a door or a button (PlayerServer._relay_reach).
-const REACH_EMOTE: String = "interact"
 ## With its hips lower than this (m) over its feet, a body is not standing on them: sitting on the ground, lying.
 const STANDING_HIPS_M: float = 0.35
 const WARP_MIN: float = 0.4
@@ -269,7 +267,9 @@ var _emote_enter: StringName = &""  # resolved emote clips (from the animation s
 var _emote_idle: StringName = &""
 var _emote_exit: StringName = &""
 var _emote_seen: String = ""  # last player.emote_key processed, to detect a fresh request
+var _emote_key: String = ""  # the emote under way, while _emote_phase is not NONE
 var _vault_clip: StringName = &""  # resolved climb clip while a vault plays (&"" = none)
+var _tools_held: bool = true  # see _hold_tools
 var _vault_seen: String = ""  # last player.vault_key processed, to detect a fresh vault (like emotes)
 var _vault_key: String = ""  # current vault TYPE (vault / climb_1m / climb_2m), selects the pose offset
 var _vault_height: float = 0.0  # obstacle height (m) of the current vault, for the height-based pose offset
@@ -339,7 +339,8 @@ func _ready() -> void:
 ## is not seen, yet the engine kept posing 53 bones per avatar per frame (1.3 ms for 30 hidden
 ## puppets, test/perf/remote_players_bench `noskel`), plus this script on top (0.7 ms). Resuming
 ## simply continues the current clip; a one-shot (emote, vault, stance transition) waits, paused,
-## and finishes once back on screen. PlayerClient drives it from a VisibleOnScreenNotifier3D.
+## and finishes once back on screen, but what it worked or climbed all unseen is not played late.
+## PlayerClient drives it from a VisibleOnScreenNotifier3D.
 func set_dormant(dormant: bool) -> void:
 	if dormant == _dormant:
 		return
@@ -348,6 +349,10 @@ func set_dormant(dormant: bool) -> void:
 		_anim.active = not dormant
 	if dormant and _rigs != null:
 		_rigs.sleep()
+	if not dormant and _player != null:
+		_vault_seen = _player.vault_key
+		if _player.emote_key == BodyHands.REACH_EMOTE and not _lying_shown:  # (in bed the emote under way is another)
+			_end_emote()
 	set_process(not dormant and _anim != null and anim_set != null)
 
 ## Called by PlayerClient once `player` and the puppet are in the tree.
@@ -701,6 +706,7 @@ func _process(delta: float) -> void:
 		var pivot := Vector3(0.0, float_pivot_height, 0.0)
 		_puppet.basis = tip * _puppet_base_basis
 		_puppet.position = _puppet_base_position + offset + pivot - tip * pivot
+	_hold_tools(not _emote_takes_hands() or _player.vr_rig != null or _player.vr_hands_live)
 	if _rigs != null and _puppet != null and _rigs.at_work(delta):
 		if _rigs.takes_settings():
 			_rigs.feet_on_ground = feet_on_ground
@@ -722,6 +728,23 @@ func _process(delta: float) -> void:
 			and _player.flashlight.get_parent() == _player.head_mount:
 		aim_torch(_player.flashlight, _player.camera_pivot, _player.torch_head_offset,
 				breath_angle(Time.get_ticks_msec() / 1000.0, torch_breath_deg, torch_breath_period_s))
+
+## Whether an emote under way needs the hands. The gesture at something out of their reach does not: they keep the tool, the body
+## alone makes it.
+func _emote_takes_hands() -> bool:
+	return _emote_phase != EmotePhase.NONE and _emote_key != BodyHands.REACH_EMOTE
+
+
+## The tool out in the hands stays there ([param held]), or goes to the belt for as long as an emote takes them: nothing would
+## hold it.
+func _hold_tools(held: bool) -> void:
+	if held == _tools_held:
+		return
+	_tools_held = held
+	for tool: Node in [_player.get(&"mining_tool"), _player.get(&"repair_held")]:
+		if tool != null:
+			tool.set(&"put_away", not held)
+
 
 ## Put our own camera pivot at the body's eyes for the pose it is in (owner only, once a frame).
 func _place_camera(delta: float) -> void:
@@ -1137,7 +1160,7 @@ func _select_clip(delta: float) -> StringName:
 	# Emote (on foot): start on a fresh request; a staged emote plays its exit when you move, else drops.
 	if _player.emote_key != _emote_seen:
 		_emote_seen = _player.emote_key
-		if _player.emote_key == REACH_EMOTE and _rigs != null and _rigs.takes_reach():
+		if _player.emote_key == BodyHands.REACH_EMOTE and _rigs != null and _rigs.takes_reach():
 			_end_emote()  # a hand goes there by itself: the clip's gesture, another arm's, is for the bodies it does not
 		else:
 			_start_emote(_player.emote_key)
@@ -1234,6 +1257,7 @@ func _pick_idle_variation() -> StringName:
 # --- Emotes (see EmoteCatalog) ------------------------------------------------------------------------
 ## Begin the emote for `key` ("" = none). Skipped if its clips aren't on this puppet (e.g. UAL2 not merged).
 func _start_emote(key: String) -> void:
+	_emote_key = key
 	var def: Dictionary = EmoteCatalog.get_emote(key)
 	_emote_enter = _emote_field(def, "enter")
 	_emote_idle = _emote_field(def, "idle")

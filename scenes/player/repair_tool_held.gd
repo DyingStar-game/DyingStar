@@ -29,6 +29,8 @@ const BELT_SCALE := 1.0
 var _mount: EquipmentMount = null
 var _item: Node3D = null
 var _out := false
+## On the belt though it is out, while an emote has the hands (CharacterAnimator).
+var put_away := false
 
 
 ## Build the mount on the hand, pitched by [param camera_pivot] (after add_child).
@@ -58,7 +60,7 @@ func setup(camera_pivot: Node3D) -> void:
 
 ## The wrench while it is out in the hand, null while it is not.
 func in_hand() -> Node3D:
-	return _item if _out else null
+	return _item if _out and not put_away else null
 
 
 ## Show the wrench in hand ([param out] true), or back on the belt when the player still owns it.
@@ -75,7 +77,7 @@ func _process(_delta: float) -> void:
 	if not _item.visible:
 		return
 	var belt: Node3D = body.get("belt_mount") as Node3D if body != null else null
-	if _out or belt == null:
+	if in_hand() != null or belt == null:
 		_item.transform = Transform3D(Basis.from_euler(ITEM_ROTATION_DEG * (PI / 180.0)).scaled(
 				Vector3.ONE * ITEM_SCALE), ITEM_OFFSET)
 	else:

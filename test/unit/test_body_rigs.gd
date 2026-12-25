@@ -28,10 +28,11 @@ class Body:
 class Tool:
 	extends Node
 	var is_perforating: bool = false
+	var put_away: bool = false
 	var mount: Node3D = null
 
 	func in_hand() -> bool:
-		return mount != null
+		return mount != null and not put_away
 
 	func equipment_mount() -> Node3D:
 		return mount
@@ -162,8 +163,9 @@ func test_what_was_worked_unseen_is_not_played_late() -> void:
 	_body.reach_serial += 1
 	_live(0.3)
 	_camera.position = Vector3(0.0, 1.6, -2.5)
-	_live(0.6)
-	assert_false(_hands().holds(1), "worked by a body too far to be looked at")
+	for k in 12:  # (it notices the camera within BodyRigs.ASK_S; a hand would be back after REACH_S)
+		_live(0.05)
+		assert_false(_hands().holds(1), "worked by a body too far to be looked at")
 	_rigs.sleep()
 	_body.reach_serial += 1
 	_live(0.3)
@@ -171,6 +173,9 @@ func test_what_was_worked_unseen_is_not_played_late() -> void:
 	_body.reach_serial += 1
 	_live(0.2)
 	assert_true(_hands().holds(1), "the next one is seen")
+	_rigs.sleep()
+	_live(0.1)
+	assert_false(_hands().holds(1), "but not what is left of it, seen again much later")
 
 
 # Was (2026-12-25): an emote waved with its hands on the drill or the rail, and a driver kept a hand on the wrench.
@@ -189,8 +194,12 @@ func test_a_gesture_has_its_arms() -> void:
 	assert_true(_hands().holds(0) and _hands().holds(1), "a tool out, in both hands")
 	_rigs.gesturing = true
 	_live(0.2)
-	assert_false(_hands().holds(0) or _hands().holds(1), "a gesture has them")
+	assert_true(_hands().holds(0) and _hands().holds(1), "the gesture at a button too far for a hand leaves it there")
+	tool.put_away = true
+	_live(0.2)
+	assert_false(_hands().holds(0) or _hands().holds(1), "an emote has them (CharacterAnimator puts the tool on the belt)")
 	_rigs.gesturing = false
+	tool.put_away = false
 	_live(0.2)
 	assert_true(_hands().holds(0) and _hands().holds(1))
 	_body.locomotion_sample = {"seated": true, "driver": true}
@@ -209,6 +218,22 @@ func test_a_gesture_has_its_arms() -> void:
 	_rigs.gesturing = true
 	_live(0.2)
 	assert_false(_hands().holds(1), "but it waves")
+	Handrails._rails.clear()
+
+
+# Was (2026-12-25): seen again after it had turned round, a body had its hand stretched to where the rail had been.
+func test_the_rail_is_looked_for_again_once_seen_again() -> void:
+	Handrails._rails.clear()
+	var rail := Node3D.new()
+	add_child_autofree(rail)
+	Handrails.add(rail, Vector3(0.35, 0.95, -2.0), Vector3(0.35, 0.95, 2.0))
+	_live(1.5)
+	assert_true(_hands().holds(1) and not _hands().holds(0), "the rail is on its right")
+	_rigs.sleep()
+	_body.rotate_y(PI)
+	_camera.position = Vector3(0.0, 1.6, 2.5)
+	_live(0.05)
+	assert_true(_hands().holds(0) and not _hands().holds(1), "and now on its left")
 	Handrails._rails.clear()
 
 
