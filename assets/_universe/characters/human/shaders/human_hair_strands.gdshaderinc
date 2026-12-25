@@ -552,17 +552,20 @@ void vertex() {
 #ifdef HAIR_PORTRAIT
 	model_pos += outward * volume_lift;
 	int guide = int(guides.x);
+	// (How far along its guide, whose way it goes: a hair cut shorter, or a small one of the hairline, does not swing like all of it.)
+	float along_guide = along_hair;
 #else
 	int guide = (VERTEX_ID / vertices_per_hair) % guide_count;
+	float along_guide = strip_uv.y;
 #endif
 	// (A portrait's guides past the style's are of hair too short to move.)
 	bool may_move = has_motion > 0.5 && guide < guide_count;
 	if (may_move && hair_motion.x > 0.5) {
-		VERTEX = hair_moved(VERTEX, TANGENT, guide, strip_uv.y, int(hair_motion.x + 0.5) - 1);
+		VERTEX = hair_moved(VERTEX, TANGENT, guide, along_guide, int(hair_motion.x + 0.5) - 1);
 	} else if (may_move && dot(hair_motion.yzw, hair_motion.yzw) > 0.0) {
 		// Farther off, the hair swings as one (HairMotion's pendulum: yzw, m at 10 cm past the fixed length).
 		vec4 b = texelFetch(motion_binding, ivec2(guide % 256, guide / 256), 0);
-		float past = max(strip_uv.y * b.x - (b.y < 0.0 ? fixed_length * -b.y : b.y), 0.0);
+		float past = max(along_guide * b.x - (b.y < 0.0 ? fixed_length * -b.y : b.y), 0.0);
 		VERTEX += hair_swung(TANGENT, hair_motion.yzw * (smoothstep(0.0, free_blend, past) / 0.1), past);
 	} else if (is_beard > 0.5 && hair_motion.w > 0.0) {
 		// A long beard's end swings: past beard_fixed, as much as it is past it.

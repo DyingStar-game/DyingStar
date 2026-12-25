@@ -92,7 +92,10 @@ func _floats(name: String) -> PackedFloat32Array:
 
 
 func _payload(name: String, want: String) -> PackedByteArray:
-	var bytes: PackedByteArray = _zip.read_file(name + ".npy")
+	var bytes: PackedByteArray = _zip.read_file(name + ".npy") if _zip.file_exists(name + ".npy") else PackedByteArray()
+	if bytes.is_empty():
+		push_error("no %s in this file" % name)
+		return bytes
 	var start: int = bytes.decode_u16(8) + 10 if bytes[6] < 2 else bytes.decode_u32(8) + 12
 	var header: String = bytes.slice(10 if bytes[6] < 2 else 12, start).get_string_from_ascii()
 	var descr: String = RegEx.create_from_string("'descr':\\s*'([^']+)'").search(header).get_string(1)

@@ -2890,9 +2890,6 @@ func _refresh_remote_lod() -> void:
 	var near: bool = not _beyond(not _remote_near, d, REMOTE_DETAIL_ENTER, REMOTE_DETAIL_EXIT)
 	if near != _remote_near:
 		_remote_near = near
-		var looks := _looks()
-		if looks != null:
-			looks.set_detail(near)
 		if _remote_arms != null:
 			_remote_arms.fingers = near  # a far VR avatar's fingers stay the clip's
 	var alive: bool = not _beyond(not _remote_alive, d, REMOTE_LIFE_EXIT, REMOTE_LIFE_ENTER)
@@ -2905,6 +2902,7 @@ func _refresh_remote_lod() -> void:
 		_light_the_face(REMOTE_LIGHT_CHECK_S)
 	var close_looks := _looks()
 	if close_looks != null:
+		close_looks.set_detail(near)  # said again each time: a complexion it was refused is asked for anew
 		close_looks.near_eye(cam.global_position)
 	var head_scale: float = far_head_scale(cam)
 	var far_head: bool = _beyond(_remote_far_head, d, REMOTE_FAR_HEAD_ENTER * head_scale, REMOTE_FAR_HEAD_EXIT * head_scale)

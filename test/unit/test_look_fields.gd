@@ -101,6 +101,40 @@ func test_all_random_keeps_who_a_locked_face_is() -> void:
 		_assert_own_face(out, FacePopulation.own(CharacterAppearance.random(seed_value)), "seed %d: the face drawn, of that age" % seed_value)
 
 
+# Was (2026-12-25): with the age locked at 68, "All random" gave a face of 68 the dark full hair and the smooth skin of the person
+# of thirty or so that the draw had met; and a menu's "Random" gave the hair or the skin of any age.
+func test_what_is_drawn_for_a_kept_age_is_of_that_age() -> void:
+	var look: CharacterAppearance = _look()
+	var grey: Array[int] = [0, 0]
+	var lines: Array[float] = [0.0, 0.0]
+	var tries: int = 16
+	for i in 2:
+		look.macros["age"] = HumanMacros.age_of([22.0, 68.0][i])
+		for seed_value in tries:
+			var out: CharacterAppearance = LookFields.draw(look, LookFields.all_keys(), {"macro:age": true}, seed_value)
+			assert_almost_eq(out.years(), look.years(), 0.5, "the age kept")
+			var hair: CharacterAppearance = LookFields.draw(look, LookFields.menu_keys(&"hair", &""), {}, seed_value)
+			for drawn: CharacterAppearance in [out, hair]:
+				grey[i] += 1 if drawn.hair_grey > 0.3 else 0
+			lines[i] += out.wrinkles / tries
+			lines[i] += LookFields.draw(look, LookFields.menu_keys(&"skin", &""), {}, seed_value).wrinkles / tries
+	assert_eq(grey[0], 0, "nobody of 22 is grey")
+	assert_gt(grey[1], tries, "most are at 68")
+	assert_gt(lines[1], lines[0] * 1.5, "and lined")
+
+
+# Was (2026-12-25): the face of a person of another age and mix of origins was given as numbers.
+func test_a_face_drawn_alone_is_set_among_the_character_s_own_people() -> void:
+	var look: CharacterAppearance = _look()
+	look.macros["age"] = HumanMacros.age_of(68.0)
+	look.origins[CharacterAppearance.ORIGIN_AFRICAN] = 0.3
+	for seed_value in 6:
+		var out: CharacterAppearance = LookFields.draw(look, LookFields.menu_keys(&"face", &"overall"), {}, seed_value)
+		var who: CharacterAppearance = LookFields.random_like(seed_value, int(look.is_female()), look.main_origin(), look.macros["age"])
+		assert_eq(who.years(), look.years())
+		_assert_own_face(out, FacePopulation.own(who), "seed %d: the person drawn, one of these people" % seed_value)
+
+
 func _assert_own_face(look: CharacterAppearance, wanted: PackedFloat32Array, why: String) -> void:
 	var own: PackedFloat32Array = FacePopulation.own(look)
 	assert_eq(own.size(), wanted.size(), why)

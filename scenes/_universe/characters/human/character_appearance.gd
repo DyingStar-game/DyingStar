@@ -810,9 +810,9 @@ func origin_tone() -> float:
 # --- random looks --------------------------------------------------------------------------------------
 
 ## A plausible adult, the same for the same seed on every machine (RandomLook): who a non-player character or a player
-## without a saved look appears as.
-static func random(seed_value: int) -> CharacterAppearance:
-	return RandomLook.draw(seed_value)
+## without a saved look appears as. [param age] (its slider's value, 0..1): of that age whoever it is, below 0 of their own.
+static func random(seed_value: int, age: float = -1.0) -> CharacterAppearance:
+	return RandomLook.draw(seed_value, age)
 
 
 ## [param list] ([[position, tint]...]) made canonical: garments the catalogue has, each once, tints on 0..255,

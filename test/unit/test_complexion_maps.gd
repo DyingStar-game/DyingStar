@@ -83,6 +83,27 @@ func test_more_faces_than_layers_share_the_kinds() -> void:
 	assert_false(ComplexionMaps.refused(900))
 
 
+# Was (2026-12-25): a face refused its own colours kept its kind's until it was walked away from: nothing asked again.
+func test_a_face_refused_its_own_colours_gets_them_once_there_is_room() -> void:
+	for i in ComplexionMaps.LAYERS - 1:
+		ComplexionMaps.build_now(_look(i), i + 1)
+	var puppet: Node3D = (load("res://scenes/_universe/characters/humanoids/human_puppet.tscn") as PackedScene).instantiate()
+	add_child_autofree(puppet)
+	var looks: HumanAppearance = puppet.get_node(^"HumanAppearance")
+	looks.use_lods = false
+	looks.set_appearance_now(_look(900))
+	assert_true(ComplexionMaps.refused(looks.get_instance_id()), "every layer is worn")
+	ComplexionMaps.release(7)
+	var shown: int = looks._complexion
+	for k in 600:
+		looks.set_detail(true)  # as PlayerClient says it, a few times a second
+		await get_tree().process_frame
+		if looks._complexion != shown:
+			break
+	assert_ne(looks._complexion, shown, "somebody left: its own")
+	assert_false(ComplexionMaps.refused(looks.get_instance_id()))
+
+
 func test_people_seen_from_afar_leave_room_for_the_nearest() -> void:
 	var kinds: Dictionary = {}
 	for k in 250:

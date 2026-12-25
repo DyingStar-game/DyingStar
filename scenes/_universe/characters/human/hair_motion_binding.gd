@@ -62,7 +62,7 @@ var _texture: ImageTexture = null
 
 ## A fresh C# twin when DyingStar.dll carries it, else null. Main thread (C# objects are made there).
 static func native_instance() -> Object:
-	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Bind", "Step", "SetAvatar"])
+	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Bind", "Step", "SetAvatar", "SteerAll"])
 	return script.new() if script != null else null
 
 

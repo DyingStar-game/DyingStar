@@ -169,9 +169,12 @@ class Numbers:
 		return weights.size() - 1
 
 
-## The whole look of [param seed_value].
-static func draw(seed_value: int) -> CharacterAppearance:
+## The whole look of [param seed_value]; of the age [param age] (the slider's value) when that is not below 0: the hair, the skin and
+## the face that go with it, for the creator to draw somebody of an age it keeps.
+static func draw(seed_value: int, age: float = -1.0) -> CharacterAppearance:
 	var a: CharacterAppearance = person(seed_value)
+	if age >= 0.0:
+		a.macros["age"] = age
 	var origin: int = a.main_origin()
 	_draw_colours(a, origin, Numbers.new(seed_value, "colours"))
 	_draw_hair(a, origin, Numbers.new(seed_value, "hair"))

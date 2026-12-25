@@ -12,7 +12,8 @@ extends RefCounted
 ## "cut:<field>" / "beard_cut:<field>", "garment:<zone>:<layer>" (an outfit picker's garments).
 ##
 ## Coherent draws: a draw that does not touch the sex nor the origins takes its values from a random look of the
-## same sex and main origin (random_like), so a skin, a head of hair or a face drawn goes with the character.
+## same sex and main origin (random_like), and of the same age unless that is drawn too, so a skin, a head of hair or a
+## face drawn goes with the character.
 
 const FACE_TABS: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears"]
 const FLAME_TAB: String = "flame"
@@ -188,15 +189,16 @@ static func copy(from: CharacterAppearance, to: CharacterAppearance, key: String
 static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, seed_value: int) -> CharacterAppearance:
 	var free: Array = keys.filter(func(k: String) -> bool: return not locks.get(k, false))
 	var identity: bool = free.any(func(k: String) -> bool: return k == "macro:gender" or k.begins_with("origin:"))
+	var age: float = -1.0 if free.has("macro:age") else float(current.macros["age"])
 	var drawn: CharacterAppearance
 	if identity:
-		drawn = CharacterAppearance.random(seed_value)
+		drawn = CharacterAppearance.random(seed_value, age)
 		# what of the sex and the origins is locked is the character's: drawn again with them
 		if locks.get("macro:gender", false) or _origins_locked(locks):
 			drawn = random_like(seed_value, int(current.is_female()) if locks.get("macro:gender", false) else -1,
-					current.main_origin() if _origins_locked(locks) else -1)
+					current.main_origin() if _origins_locked(locks) else -1, age)
 	else:
-		drawn = random_like(seed_value, int(current.is_female()), current.main_origin())
+		drawn = random_like(seed_value, int(current.is_female()), current.main_origin(), age)
 	var whole: bool = keys.size() >= all_keys().size()
 	var out: CharacterAppearance = drawn.duplicate_appearance() if whole else current.duplicate_appearance()
 	if not whole:
@@ -209,7 +211,7 @@ static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 				_draw_face_slider(current, out, k, rng)
 	_restore(current, out, locks, keys)
 	if not whole:
-		_carry_face(current, out, free)
+		_carry_face(current, out, free, drawn)
 	elif out.macros != drawn.macros or out.origins != drawn.origins or _is_face_locked(locks):
 		FacePopulation.wear(out, FacePopulation.own(current if _is_face_locked(locks) else drawn))
 	_restore_axes(current, out, locks, keys)
@@ -256,15 +258,15 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 
 
 ## The first look random() draws from [param seed_value] on (every LIKE_STRIDE) that is a woman when
-## [param female] is 1, a man when 0, and whose main origin is [param origin] (-1: any).
-static func random_like(seed_value: int, female: int, origin: int) -> CharacterAppearance:
+## [param female] is 1, a man when 0, and whose main origin is [param origin] (-1: any); of the age [param age] (random()).
+static func random_like(seed_value: int, female: int, origin: int, age: float = -1.0) -> CharacterAppearance:
 	var s: int = seed_value
 	for i in LIKE_TRIES:
 		var who: CharacterAppearance = RandomLook.person(s)
 		if (female < 0 or int(who.is_female()) == female) and (origin < 0 or who.main_origin() == origin):
 			break
 		s += LIKE_STRIDE
-	return CharacterAppearance.random(s)
+	return CharacterAppearance.random(s, age)
 
 
 ## A catalogue face slider's spread in real faces (face_stats.json, stored value), else FACE_SPREAD.
@@ -297,11 +299,14 @@ static func _is_face_locked(locks: Dictionary) -> bool:
 	return locks.get("mod:" + FacePopulation.keys()[0], false)
 
 
-## The face of [param out] set among the people it is now of, when its sex, age or origins were changed ([param changed]:
-## the keys that were) and its face was not: [param current]'s, as the creator's own sliders carry it (FacePopulation).
-static func _carry_face(current: CharacterAppearance, out: CharacterAppearance, changed: Array) -> void:
+## The face of [param out] set among the people it is now of (FacePopulation; [param changed]: the keys that were changed). When its
+## sex, age or origins were and its face was not: [param current]'s, as the creator's own sliders carry it. When its face was drawn:
+## that of [param drawn], the person it comes from, whose mix of origins is another.
+static func _carry_face(current: CharacterAppearance, out: CharacterAppearance, changed: Array, drawn: CharacterAppearance = null) -> void:
 	var whose: bool = changed.any(func(k: String) -> bool: return k in ["macro:gender", "macro:age"] or k.begins_with("origin:"))
-	if whose and not changed.any(func(k: String) -> bool: return k.begins_with("mod:" + FacePopulation.PREFIX + "Real")):
+	if drawn != null and changed.has("mod:" + FacePopulation.keys()[0]):
+		FacePopulation.wear(out, FacePopulation.own(drawn))
+	elif whose and not changed.any(func(k: String) -> bool: return k.begins_with("mod:" + FacePopulation.PREFIX + "Real")):
 		FacePopulation.wear(out, FacePopulation.own(current))
 
 

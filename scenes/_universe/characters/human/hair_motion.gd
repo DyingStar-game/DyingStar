@@ -250,7 +250,7 @@ func _step_native(delta: float) -> void:
 				e.wind = _wind(e, frame, to_frame, _head_world(e).origin)
 				e.reset = false
 			var look := e.look.get_ref() as HumanAppearance
-			_native.call("Steer", e.id, e.want, frame, e.wind, e.sheltered, _double_hair(e),
+			_native.call("SteerAll", e.id, e.want, frame, e.wind, e.sheltered, _double_hair(e),
 					look.portrait_mesh() if look != null else null, look.beard_mesh() if look != null else null)
 			e.tier = e.want  # what it is heading for: the tiers' hysteresis reads it (the native side eases there)
 	_native.call("Tune", PackedFloat64Array([damping, drag, shape_root, shape_tip, gravity_scale, margin, iterations]))

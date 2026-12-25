@@ -383,7 +383,7 @@ var _use_native: bool = true
 
 ## A fresh C# twin when DyingStar.dll carries it, else null. Main thread (C# objects are made there).
 static func native_instance() -> Object:
-	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Configure", "Strands"])
+	var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Configure", "Strands", "ShortStrands"])
 	return script.new() if script != null else null
 
 

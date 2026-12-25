@@ -493,7 +493,7 @@ public partial class HairMotionNative : RefCounted
     /// on no planet -- the wind is then the air's own speed past it), its mirror double's hair, and its own hair and
     /// beard drawn hair by hair (HairPortrait): each null without one.
     /// </summary>
-    public void Steer(int id, int want, Node3D frame, Vector3 wind, bool sheltered, MeshInstance3D doubleHair,
+    public void SteerAll(int id, int want, Node3D frame, Vector3 wind, bool sheltered, MeshInstance3D doubleHair,
         MeshInstance3D portrait, MeshInstance3D beard)
     {
         if (!_tracked.TryGetValue(id, out Tracked t))

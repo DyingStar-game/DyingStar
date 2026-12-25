@@ -36,6 +36,8 @@ cd ~/datasets/ffhq
    (2.97 mm for the mean face). `pack_face_fit.tscn
    -- --npz=corr.npz --model=model_views.npz` ships it in `face_fit.res`, for the game's photo-to-character
    (`FaceFit`: the learned shape, the sliders fitted to it, then the landmark fit for the expression and pose).
+   (That `corr.npz` is the one `../real_heads/reader_marks.py` makes of step 3's: it also says how surely each
+   landmark is seen where it is, `sureness`, without which nothing is packed. See `../real_heads/README.md`, step 8.)
 6. `skin_measure.py`: relative skin numbers per photo (tone, redness, shadows, spots, creases, evenness).
    `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
    (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
