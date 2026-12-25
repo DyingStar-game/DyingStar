@@ -30,6 +30,10 @@ public partial class HairPortraitNative : RefCounted
     private const double Crumpled = 2.5, CrumpledTurn = 2.0;
     /// <summary>How far off the skin (m) hair lies at least, and how far from its root it is there.</summary>
     private const double Clear = 0.0008, ClearFrom = 0.004;
+    /// <summary>The radius of a skull (m), where it is roundest. A hair is drawn straight from one of its points to the next: as much higher over the
+    /// skin as that cuts into its round. The 2 cm segments of a bob dived under it from 3 to 7 mm off a parting, one hair in
+    /// three on the top of the head, and left squares of bare skin.</summary>
+    private const double SkullRound = 0.055;
     /// <summary>The width (m) of the hairs that are seen one by one: those that go their own way, and those at the
     /// hairline, along a parting and round the whorl, where nothing lies over the roots and the skin is covered no sooner
     /// than there are hairs to do it.</summary>
@@ -307,6 +311,7 @@ public partial class HairPortraitNative : RefCounted
         for (int g = 0; g < root.Length; g++)
         {
             double step = length[g] / (samples - 1);
+            double clear = Clear + Math.Min(step * step / SkullRound, 0.002);
             for (int i = 1; i < samples; i++)
             {
                 Vector3 p = root[g] + shape[g * samples + i];
@@ -324,7 +329,7 @@ public partial class HairPortraitNative : RefCounted
                     outward += normal[v] * w;
                     sum += w;
                 }
-                double under = Clear * Math.Min(i * step / ClearFrom, 1.0) - over / sum;
+                double under = clear * Math.Min(i * step / ClearFrom, 1.0) - over / sum;
                 if (under > 0.0)
                     shape[g * samples + i] += outward.Normalized() * under;
             }
@@ -554,10 +559,14 @@ public partial class HairPortraitNative : RefCounted
                 weight[j] = 1.0 / Math.Pow(apart[j] + 0.15 * radius, 3.0);
                 sum += weight[j];
             }
+            // (Along the guide as it was: read off the point just moved, the way it goes turned with it, more at each point where
+            // they lie nearer each other than they are moved, and wavy hair wound into springs a centimetre long.)
+            Vector3 before = shape[g * samples];
             for (int i = 1; i < samples; i++)
             {
                 double t = i / (double)(samples - 1), s = t * length[g];
-                Vector3 along = (shape[g * samples + i] - shape[g * samples + i - 1]).Normalized();
+                Vector3 along = (shape[g * samples + i] - before).Normalized();
+                before = shape[g * samples + i];
                 Vector3 outward = (root[g] + shape[g * samples + i] - centre).Normalized();
                 Vector3 aside = along.Cross(outward);
                 double side = 0.0, up = 0.0;

@@ -209,6 +209,73 @@ func test_a_parting_is_no_wider_than_a_few_millimetres() -> void:
 		assert_gt(int(bins.get(at, 0)), 8, "hairs from %d mm of the middle" % (at * 2))
 
 
+func test_hair_drawn_straight_from_point_to_point_stays_over_the_skin() -> void:
+	# A hair of a bob is drawn in 2 cm segments: they cut into the round of the skull, and one hair in three on the top of the
+	# head dived under the skin a few millimetres from its root.
+	var cut: HairCut = _cut("bob")
+	cut.volume = 0.2
+	var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+	var head: HairHead = HairHead.shared()
+	var under: int = 0
+	var seen: int = 0
+	for h in range(0, p.hairs, 11):
+		var root: Vector4 = _texel(p, h, 0)
+		if root.y < 0.09:
+			continue
+		var guide: int = int(_texel(p, h, 2).x) * p.samples
+		var from := Vector3(root.x, root.y, root.z)
+		# Its first segment: two of the guide's points.
+		var to: Vector3 = from + Vector3(p.guide_data[(guide + 2) * 4], p.guide_data[(guide + 2) * 4 + 1], p.guide_data[(guide + 2) * 4 + 2])
+		for s in [0.3, 0.5, 0.7]:
+			seen += 1
+			var at: Vector3 = from.lerp(to, s)
+			if at.length() < _skull_at(head, at):
+				under += 1
+	gut.p("%d of %d places under the skin, segments of %d a hair" % [under, seen, p.segments])
+	assert_gt(seen, 1000, "hairs to measure")
+	assert_lt(under * 20, seen, "hair lies on the skin")
+
+
+## How far from the skull's centre the scalp is towards [param way] (m): on its triangle there.
+func _skull_at(head: HairHead, way: Vector3) -> float:
+	for t in head.scalp_triangles.size() / 3:
+		var a: Vector3 = head.scalp_position[head.scalp_triangles[t * 3]] - head.centre
+		if a.normalized().dot(way.normalized()) < 0.97:
+			continue
+		var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3.ZERO, way.normalized(), a,
+				head.scalp_position[head.scalp_triangles[t * 3 + 1]] - head.centre, head.scalp_position[head.scalp_triangles[t * 3 + 2]] - head.centre)
+		if hit != null:
+			return (hit as Vector3).length()
+	return 0.0
+
+
+func test_wavy_guides_do_not_wind_into_springs() -> void:
+	# The sway's own way along a guide was read off the points it had just moved: hair hardly wavy, whose points are 3 mm
+	# apart, was wound into springs of a centimetre -- crimped lengths, braided fringes.
+	for curl: float in [0.0, 0.18, 0.25]:
+		var cut := HairCut.new()
+		cut.length = 0.68
+		cut.sides = 0.68
+		cut.volume = 0.3
+		cut.curl = curl
+		cut.part = HairCut.Part.RIGHT
+		var p: HairPortrait = HairPortrait.of_cut(cut, _strands_of(cut))
+		var turns := PackedFloat32Array()
+		for g in range(0, p.guides, 3):
+			var before := Vector3.ZERO
+			for i in range(1, p.samples):
+				var k: int = (g * p.samples + i) * 4
+				var step := Vector3(p.guide_data[k] - p.guide_data[k - 4], p.guide_data[k + 1] - p.guide_data[k - 3],
+						p.guide_data[k + 2] - p.guide_data[k - 2])
+				if before.length() > 1e-6 and step.length() > 1e-6:
+					turns.append(rad_to_deg(before.angle_to(step)))
+				before = step
+		turns.sort()
+		gut.p("curl %.2f: %d points a guide, it turns %.1f deg a point (median), %.1f (9 in 10)" % [curl, p.samples,
+				turns[turns.size() / 2], turns[turns.size() * 9 / 10]])
+		assert_lt(turns[turns.size() * 9 / 10], 15.0, "curl %.2f: guides are smooth" % curl)  # (73 when they wound)
+
+
 func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	var mesh: ArrayMesh = HairPortrait.mesh_of(8, 1600)
 	assert_same(HairPortrait.mesh_of(8, 1600), mesh, "one for every head")
