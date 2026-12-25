@@ -91,6 +91,9 @@ func test_the_regions_map_knows_the_lips_and_the_lids() -> void:
 		assert_lt(at.call(spot.x, spot.y).b, 0.1, "no lid at %s" % spot)
 	assert_between(at.call(0.345, 0.35).b, 0.3, 0.7, "the upper lid's thin skin")
 	assert_gt(at.call(0.345, 0.374).b, 0.9, "wet between the lashes")
+	# The skin's square is four times narrower than the head behind it: a mole there was a dash two centimetres long.
+	for spot: Vector2 in [Vector2(0.03, 0.4), Vector2(0.97, 0.4), Vector2(0.5, 0.8)]:
+		assert_between(at.call(spot.x, spot.y).a, 0.45, 0.55, "no mole behind the head nor under the chin, at %s" % spot)
 
 
 func test_the_shaders_get_them() -> void:

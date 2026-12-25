@@ -15,7 +15,7 @@ Writes assets/_universe/characters/human/skin/:
         G = freckles (nose bridge and cheeks first, then forehead; shoulders, upper back, forearms)
         B = the eyelids: up to 0.5 their thin skin, above it their moist rims, inside the lashes (the face's only)
         A = 1 where marks are allowed (freckles, moles), 0.5 where none are (round the lips, the eyelids' rims, inside the
-            nostrils), and from there down to 0 the lips
+            nostrils, behind the head where they would not be round), and from there down to 0 the lips
   skin_detail_face_smile.webp      RGBA, tangent-space slopes (0.5 = flat) of what a smile does to the skin:
         RG = its folds (the nasolabial folds deepened, a cheek bulging over them, crow's feet), BA = dimples.
         human_skin.gdshader adds them as the face smiles (FaceLife), the dimples by the person's own amount.
@@ -56,6 +56,9 @@ LOWER_LASHES = ((0.318, 0.3770), (0.330, 0.3820), (0.350, 0.3850), (0.370, 0.385
                 (0.430, 0.3735))
 RIM_SOFT = 0.0018
 DIMPLE_SLOPE = 0.42
+# How many times longer than wide the skin is on its square where marks begin to be fewer, and where there are none: the back of
+# the head is laid out four times narrower than it is, and a mole there was a dash two centimetres long.
+ROUND_ENOUGH, TOO_LONG = 2.2, 3.0
 
 
 def smoothstep(a, b, x):
@@ -196,8 +199,28 @@ def lips(size):
     return np.clip(soft, 0.0, 1.0)
 
 
-def face_regions(p, lm):
-    """R redness, G freckles, B eyelids, A marks allowed and lips -- for points p of the face zone."""
+def stretch(pos, uv, tris):
+    """How many times longer than wide a round spot of the UV square is on the skin, at each vertex."""
+    e1, e2 = pos[tris[:, 1]] - pos[tris[:, 0]], pos[tris[:, 2]] - pos[tris[:, 0]]
+    u1, u2 = uv[tris[:, 1]] - uv[tris[:, 0]], uv[tris[:, 2]] - uv[tris[:, 0]]
+    det = u1[:, 0] * u2[:, 1] - u2[:, 0] * u1[:, 1]
+    det = np.where(np.abs(det) < 1e-14, 1e-14, det)[:, None]
+    du = (e1 * u2[:, 1:2] - e2 * u1[:, 1:2]) / det
+    dv = (e2 * u1[:, 0:1] - e1 * u2[:, 0:1]) / det
+    a, b, c = (du * du).sum(1), (du * dv).sum(1), (dv * dv).sum(1)
+    middle, apart = (a + c) * 0.5, np.sqrt(((a - c) * 0.5) ** 2 + b * b)
+    longer = np.sqrt((middle + apart) / np.maximum(middle - apart, 1e-12))
+    area = np.linalg.norm(np.cross(e1, e2), axis=1)
+    total, weight = np.zeros(len(pos)), np.zeros(len(pos))
+    for corner in range(3):
+        np.add.at(total, tris[:, corner], np.minimum(longer, 10.0) * area)
+        np.add.at(weight, tris[:, corner], area)
+    return total / np.maximum(weight, 1e-12)
+
+
+def face_regions(p, lm, longer):
+    """R redness, G freckles, B eyelids, A marks allowed and lips -- for points p of the face zone, the skin [longer] there
+    than wide on its square (stretch)."""
     q = p.copy()
     q[..., 0] = np.abs(q[..., 0])  # symmetric
     front = smoothstep(0.0, 0.035, q[..., 2])
@@ -221,7 +244,8 @@ def face_regions(p, lm):
     eye_d = np.hypot((q[..., 0] - lm.eye[0]) / 0.017, (q[..., 1] - lm.eye[1]) / (lm.eye_half_height + 0.003))
     lid = (eye_d < 1.0) & (q[..., 2] > lm.eye[2] - 0.02)
     nostril = (np.hypot(q[..., 0] - lm.nose_wing[0] * 0.55, q[..., 1] - (lm.nose_wing[1] - 0.004)) < 0.006) & (q[..., 2] > 0.06)
-    marks = (1.0 - 0.5 * (lip | lid | nostril)) * (1.0 - lips(p.shape[0]))
+    round_there = smoothstep(TOO_LONG, ROUND_ENOUGH, longer)
+    marks = (0.5 + 0.5 * round_there * ~(lip | lid | nostril)) * (1.0 - lips(p.shape[0]))
     return np.stack([np.clip(red, 0, 1), np.clip(freckles, 0, 1), lids, marks], -1)
 
 
@@ -307,10 +331,11 @@ def main():
         uv = bank["body_uv"][vptr[z]:vptr[z + 1]].astype(np.float64)
         pos = verts[bank["body_vertex"][vptr[z]:vptr[z + 1]]]
         tris = bank["body_index"][iptr[z]:iptr[z + 1]].reshape(-1, 3)
-        posmap, seen = rasterise(uv, tris, pos, size)
+        posmap, seen = rasterise(uv, tris, np.column_stack([pos, stretch(pos, uv, tris)]), size)
         posmap = dilate(posmap, seen)
+        posmap, longer = posmap[..., :3], posmap[..., 3]
         print(f"{zone}: {seen.mean() * 100:.0f} % of the UV square covered")
-        regions = face_regions(posmap, lm) if zone == "Face" else body_regions(posmap, zone)
+        regions = face_regions(posmap, lm, longer) if zone == "Face" else body_regions(posmap, zone)
         Image.fromarray((np.clip(regions, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(
             os.path.join(out, f"skin_detail_{zone.lower()}_regions.webp"), "WEBP", quality=90, exact=True, method=6)
         if zone == "Face":
