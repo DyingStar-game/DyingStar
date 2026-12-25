@@ -249,6 +249,7 @@ func test_hair_goes_on_the_body_and_brows_on_the_head() -> void:
 	assert_eq(baked.hair_asset.style, &"strands")
 	assert_same(baked.hair_mesh, HairStrands.mesh_of(baked.hair_asset), "one mesh per cut")
 	var other: CharacterAppearance = CharacterAppearance.random(62)
+	other.macros["gender"] = look.macros["gender"]  # a woman's hairline is round, a man's is not
 	other.hair = 2
 	other.cut = other.style_cut(2)
 	assert_same(HumanMeshCache.build_now(other, false).hair_mesh, baked.hair_mesh, "another head, the same cut: the same hair mesh")

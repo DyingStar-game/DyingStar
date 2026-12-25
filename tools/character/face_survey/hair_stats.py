@@ -3,9 +3,11 @@
 CharacterAppearance.random() draws heads of hair and beards from. Aggregates only -- no photo, no person.
 
     python3 hair_stats.py <cuts.json> <photos.tsv> <ffhq hair.npz> <project root> [--seen=<seen.json>]
+        [--brows=<brows.json,...> --who=<ethnicity.npz>]
 
 cuts.json: the cut the game's own reader gives each photo (PhotoHair.match_cut, as the creator's "From photos": a
-woman's "cut", a man's "cut_man"), written by measure_photos.tscn --only=hair on FFHQ adults facing the camera, then --only=cuts on its output.
+woman's "cut", a man's "cut_man"), written by measure_photos.tscn --only=hair on FFHQ adults facing the camera, then
+--only=cuts on its output.
 photos.tsv: "<path>\t<female 0|1>\t<years>..." a line (ffhq-features' gender and age), as many photos per sex and
 age band as wanted, heads under a hat or a scarf left out (ffhq-features' headwear and invisible hair: the reader
 takes a cap for a shaven head). Heads turned past PhotoHair.SIDE_TURN are left out too: the reader matches those
@@ -34,7 +36,8 @@ from scipy.cluster.vq import kmeans2
 OUT_REL = "assets/_universe/characters/human/hair_stats.json"
 LIBRARY_REL = "assets/_universe/characters/human/hair_library.json"
 CREDIT = ("NVIDIA - Flickr-Faces-HQ (FFHQ) - https://github.com/NVlabs/ffhq-dataset - CC BY-NC-SA 4.0\n"
-          "Brno University of Technology (DCGM) - FFHQ features - https://github.com/DCGM/ffhq-features-dataset - CC BY-NC-SA 4.0\n")
+          "Brno University of Technology (DCGM) - FFHQ features - https://github.com/DCGM/ffhq-features-dataset - CC BY-NC-SA 4.0\n"
+          "Kärkkäinen & Joo - FairFace - https://github.com/joojs/fairface - CC BY 4.0\n")
 CUT_FIELDS = ("length", "sides", "volume", "curl", "density", "fringe", "recession", "crown_bald", "low_line")
 CUT_BYTES = (0, 1, 2, 3, 4, 5, 6, 7, 10)  # each field's byte in HairCut.to_bytes
 PART_BYTE, TIE_BYTE = 8, 9
@@ -45,6 +48,13 @@ FAMILIES = 8
 SIDE_TURN = 0.2  # PhotoHair.SIDE_TURN
 MILD_BALDNESS = 0.25  # under what CharacterAppearance._draw_beard gives a balding head (0.3)
 BALDNESS_FIELDS = (CUT_FIELDS.index("recession"), CUT_FIELDS.index("crown_bald"))
+BROW_STYLES = 12  # the catalogue's eyebrows
+# FacePopulation's groups of origins, by FairFace's (White, Black, Latino, East Asian, Southeast Asian, Indian, Middle Eastern).
+BROW_ORIGINS = {"African": [1], "East Asian": [3, 4], "European": [0], "Hispanic": [2], "Middle Eastern": [6], "South Asian": [5]}
+BROWS_SURE = (0.6, 0.9)  # how sure FairFace is of the origin and of the sex
+BROWS_AGES = np.array([1.5, 6, 15, 25, 35, 45, 55, 65, 75])  # the middles of its age bands
+BROWS_YOUNG = 45
+BROWS_HELD = 30
 # PhotoHair.FEATURES: the measures a match compares, and how much each counts.
 FEATURES = {"amount": 1.0, "crown": 1.0, "forehead": 1.5, "fringe": 1.5, "temples": 1.0, "below_chin": 1.5, "width": 1.0}
 
@@ -76,6 +86,40 @@ def nearest_tied(library, shape, tie):
         if d < best_d:
             best, best_d = raw, d
     return best
+
+
+def brows(measures, who):
+    """How often each eyebrow style of the catalogue is worn (PhotoBrows.style_for, measure_photos.tscn --only=brows on
+    FFHQ's neutral front photos): per sex, by age, and how many times more or less often by origin than by all under
+    BROWS_YOUNG -- held to 1 where few photos tell (as if BROWS_HELD more were like everybody's). Origins, sexes and ages
+    are FairFace's (ethnicity.py), sure ones only."""
+    told = np.load(who, allow_pickle=True)
+    at = {str(p): k for k, p in enumerate(told["paths"])}
+    groups, sexes, ages = told["groups"], told["sexes"], told["ages"]
+    rows = []
+    for m in measures:
+        k = at.get(m["path"], -1)
+        if k < 0 or not m["brows"] or min(m["brows"].get(s, -1.0) for s in ("head", "body", "tail")) < 0:
+            continue
+        years = float(ages[k] @ BROWS_AGES / ages[k].sum())
+        if groups[k].max() >= BROWS_SURE[0] and sexes[k].max() >= BROWS_SURE[1] and years >= AGE_BANDS[0][0]:
+            female = bool(sexes[k].argmax() == 1)
+            rows.append((female, years, int(groups[k].argmax()), m["style_female" if female else "style_male"]))
+    female, years, group, style = (np.array(c) for c in zip(*rows))
+    out = {}
+    for name, sex in (("female", True), ("male", False)):
+        def count(sel):
+            return np.bincount(style[(female == sex) & sel], minlength=BROW_STYLES).astype(float)
+        by_age = [count((years >= lo) & (years < hi)) + 0.5 for lo, hi in AGE_BANDS]
+        young = years < BROWS_YOUNG
+        everybody = (count(young) + 0.5) / (count(young) + 0.5).sum()
+        by_origin = {}
+        for origin, of in BROW_ORIGINS.items():
+            n = count(young & np.isin(group, of))
+            by_origin[origin] = [round(float(v), 2) for v in (n + BROWS_HELD * everybody) / (n.sum() + BROWS_HELD) / everybody]
+            print(f"brows, {name}, {origin}: {int(n.sum())} photos, {by_origin[origin]}")
+        out[name] = {"by_age": [[round(float(v), 3) for v in n / n.sum()] for n in by_age], "by_origin": by_origin}
+    return out
 
 
 def main():
@@ -151,11 +195,17 @@ def main():
     for lo, hi in AGE_BANDS:
         sel = m_all & (real["age"] >= lo) & (real["age"] < hi)
         b, mo, sb, bald = real["beard"][sel], real["moustache"][sel], real["sideburns"][sel], real["bald"][sel]
-        out["beard"][f"{lo}-{hi}"] = {"beard": round(float(np.nanmean(b > 0.5)), 3), "moustache_only": round(float(np.nanmean((mo > 0.5) & (b <= 0.5))), 3),
+        out["beard"][f"{lo}-{hi}"] = {"beard": round(float(np.nanmean(b > 0.5)), 3),
+                                      "moustache_only": round(float(np.nanmean((mo > 0.5) & (b <= 0.5))), 3),
                                       "stubble": round(float(np.nanmean((b > 0.2) & (b <= 0.5))), 3),
                                       "sideburns": round(float(np.nanmean(sb > 0.5)), 3), "bald": round(float(np.nanmean(bald > 0.5)), 3),
                                       "balding": round(float(np.nanmean((bald > 0.2) & (bald <= 0.5))), 3)}
         print(f"men {lo}-{hi}: {out['beard'][f'{lo}-{hi}']}")
+    if "brows" in options:
+        out["brows"] = brows([m for path in options["brows"].split(",") for m in json.load(open(path))], options["who"])
+    else:  # as they were
+        kept = os.path.join(root, OUT_REL)
+        out["brows"] = json.load(open(kept)).get("brows", {}) if os.path.exists(kept) else {}
     json.dump(out, open(os.path.join(root, OUT_REL), "w"), indent=1)
     open(os.path.join(root, os.path.splitext(OUT_REL)[0] + ".txt"), "w").write(CREDIT)
     print(f"-> {OUT_REL}")

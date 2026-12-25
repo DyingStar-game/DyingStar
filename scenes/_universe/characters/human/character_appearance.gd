@@ -54,11 +54,6 @@ const MAX_GARMENTS: int = 24
 ## nothing there would be naked; canonicalise puts on what is missing (dressed). Underwear (layer 0) will meet the
 ## rule too, and be what a bare look gets: the lowest layer is put on first.
 const COVERED_ZONES: Array = ["3", "8"]
-## Where a random look draws its garments, in order: [GDD zone, the layers drawn there, chance, only when nothing
-## worn yet covers the zone]. Clothing on the torso and legs (a suit covers both), shoes, sometimes a jacket or a coat,
-## rarely gloves or a hat.
-const RANDOM_GARMENT_PLACES: Array = [["3", [1], 1.0, true], ["8", [1], 1.0, true], ["9", [1, 2], 0.97, true],
-		["3", [2, 3], 0.25, false], ["5", [1, 2], 0.08, true], ["1", [1, 2, 3], 0.1, true]]
 ## Versions 7 and 6: the slider count right after the beard's settings.
 const V7_HEADER_BYTES: int = 57
 ## Versions 5 and 4: a cut of HairCut.V5_BYTES / V4_BYTES, the beard's settings right after it, the slider count
@@ -80,17 +75,6 @@ const SKIN_FLAWS_AT: int = 60
 const BROW_DENSITY_AT: int = 64
 ## How much a beard curls (BeardCut.curl) under straight hair and under the curliest: no man's is quite straight.
 const BEARD_CURL := Vector2(0.15, 1.0)
-## Share of people with cheek dimples (random()).
-const DIMPLE_CHANCE: float = 0.25
-## When a random person's hair turns grey: from an age of their own, GREY_FROM_YEARS give or take GREY_FROM_SPREAD
-## (one standard deviation, years), to white GREY_OVER_YEARS later. Set on the lightness of FFHQ men's hair by age
-## (hair_measure.py, 2 304 men; women's is dyed): at 50-55 it runs from 10 (still dark) to 62 (white) between the
-## tenth and the ninetieth percentile, median 29, and at 65-72 from 32 to 78, median 57. Everyone turning grey from
-## 38, give or take 2.5 years, made every random person past 50 grey (lightness 42 to 64 at 50-60, where photos run
-## from 12 to 67) and white by 68.
-const GREY_FROM_YEARS: float = 44.0
-const GREY_FROM_SPREAD: float = 10.0
-const GREY_OVER_YEARS: float = 34.0
 ## The skin's details, each 0..1, in their byte order (30..35).
 const SKIN_DETAILS: Array[StringName] = [&"freckles", &"moles", &"wrinkles", &"redness", &"eye_bags", &"unevenness"]
 ## What a skin lived through, each 0..1, in their byte order (SKIN_FLAWS_AT on).
@@ -107,27 +91,6 @@ const ORIGIN_WHITE: int = 2
 ## real faces along one of FLAME's identity directions; a slider's full travel reaches FLAME_RANGE of them.
 const FLAME_PREFIX: String = "FLAME_Identity_"
 const FLAME_RANGE: float = 3.0
-## A random face is FLAME's first: every one of its directions drawn as real faces spread along them (1 sd each).
-## Drawn at random over their travel, the catalogue's face sliders pouted the lips, rounded the eyes into a doll's and
-## puffed the cheeks -- where faces fitted to photos, FLAME's alone, looked real (rated by eye against random
-## European faces, 2026-11-20). Directions past the first 20 add little, but what they add is real. A few sliders are
-## drawn after them, narrowly: RANDOM_FEATURES.
-const RANDOM_FLAME_DIRECTIONS: int = 50
-const RANDOM_FLAME_SPREAD: float = 1.0
-## What a random face draws of its own besides FLAME's directions: [slider key, spread (of the slider's travel, a
-## normal draw around what the face already has)]. The bank keeps FLAME's first 50 directions: they carry the skull
-## and the face's proportions, which random faces spread 0.8-0.9 as much as real ones, but not the small shapes that
-## tell two mouths or two pairs of eyes apart. Against FFHQ's neutral front photos (head within 5 degrees, mouth shut;
-## variety_measure.py, 2026-12-11) the lips' thickness spread 0.55 of the photos', the mouth's width 0.7, the eyes'
-## opening 0.45 and their width 0.7. Each spread is what brings its measure to about 0.85 of the photos' (the rest of
-## theirs is the pose and the expression); measured after: lips 0.8, mouth 0.9, eye opening 0.6, eye width 0.85. A
-## slider drawn over its whole travel made dolls (RANDOM_FLAME_DIRECTIONS); these stay within a quarter of it, and
-## under CreatorLimits. The last three are shapes no slider moved alone before (face_survey/feature_keys.py): how high
-## the eyebrows sit (a deviation of the draw is 1.5 mm), how far the lids open (0.5 mm) and how wide the nose's wings
-## are (0.7 mm a side) -- about what real faces add to what FLAME's directions already vary. New features go at the
-## end: each takes its own draws, the ones before keep theirs.
-const RANDOM_FEATURES: Array = [["Mouth_Lips_Height", 0.125], ["Mouth_Lips_Length", 0.15], ["Mouth_Lips_UpperLipArch", 0.2],
-		["Eye_Size", 0.14], ["Eyes_EyebrowsHeight", 0.22], ["Eyes_EyelidsOpening", 0.22], ["Nose_Width", 0.17]]
 ## The slider that opens or lowers the lids at rest, and what a blink gains to close per unit of its shape key (0..1
 ## of a blink; lost when the slider lowers them): its shape is 0.234 of the bank's closed-eyes key, measured on the
 ## upper lids' margin (feature_keys.py's mix at its gain; shut, the lids then meet within 0.5 mm over the slider's
@@ -142,16 +105,6 @@ const LOPSIDED_BROWS: float = 0.12
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
 const WRINKLES_FROM_YEARS: float = 22.0
 const WRINKLES_FULL_AT_YEARS: float = 70.0
-## How lopsided a random face is: its asymmetry slider is drawn around 0 with this spread, and kept within the
-## limit. Nobody's face is its own mirror image, and one that is reads as made; 0.35 is seen without being noticed,
-## 0.7 is somebody with a crooked face.
-const RANDOM_ASYMMETRY_SPREAD: float = 0.3
-const RANDOM_ASYMMETRY_LIMIT: float = 0.7
-## Sliders the draw among the body's sliders leaves alone: a cleft chin is a choice, not a draw; the asymmetry has its
-## own draw (RANDOM_ASYMMETRY_SPREAD); and the skull's bumps, which a head of hair -- one rigid mesh carried by an
-## affine fit (HairStrands.fit) -- cannot follow.
-const RANDOM_LEFT_ALONE: Array[String] = ["Generic_Assymetry", "Chin_ChinCleft", "Mouth_NoTeeth", "Head_TopScalpPotrusion",
-		"Head_SideScalpPotrusion", "Head_BackScalpPotrusion"]
 const MAX_BYTES: int = HEADER_BYTES + 2 * MAX_MODIFIERS + 1 + 3 * MAX_GARMENTS
 const CATALOGUE_PATH: String = "res://assets/_universe/characters/human/human_catalogue.json"
 ## What real faces do with some sliders (tools/character/face_survey/stats.py, from FFHQ's adults): how far
@@ -160,23 +113,6 @@ const FACE_STATS_PATH: String = "res://assets/_universe/characters/human/face_st
 ## What hair real people wear (tools/character/face_survey/hair_stats.py, from FFHQ's adults): per sex and
 ## age band, families of heads of hair and how often each is worn; beard and baldness rates.
 const HAIR_STATS_PATH: String = "res://assets/_universe/characters/human/hair_stats.json"
-## The hair settings hair_stats.json first had (length .. crown_bald): drawn from the look's own numbers; later
-## ones (low_line) from their own, so that a new field leaves every NPC's face as it was.
-const FIRST_HAIR_FIELDS: int = 8
-## How often a random head wears a fringe: the chance of one per unit of its family's fringe (hair_stats.json), for
-## a man (x) and a woman (y). That number is a mean over heads with a fringe and heads without (0.2 to 0.3 for most
-## women's families, 0.07 to 0.23 for men's by age), and HairGroom cuts a fringe from 0.02: worn as drawn, nine
-## random women in ten had a short fringe, a third of them hair down to the brows (hair_measure.py: a bare forehead
-## under 0.3 eye distances on the midline) where 15 % of FFHQ's women have, and 11 % a fringe that leaves more of the
-## forehead bare (men: 4 % and 9 %). A head whose hair is tied or combed back shows no fringe and gets none. Set
-## again when hair_stats.json is (2.2 and 1.8 until men's cuts became short ones, whose fringe shows: 2026-12-13):
-## random men 14 % with a fringe and 4 % to the brows, women 27 % and 16 % (4 000 heads).
-const FRINGE_CHANCE := Vector2(0.9, 1.1)
-## Of the fringes worn, the share that come down to the brows (a man's, a woman's), and the HairCut.fringe of those
-## and of the shorter ones (lowest, highest).
-const FRINGE_FULL_SHARE := Vector2(0.3, 0.6)
-const FRINGE_FULL := Vector2(0.5, 1.0)
-const FRINGE_PARTIAL := Vector2(0.05, 0.3)
 ## The catalogue's slider tabs that shape the head; the others shape the body.
 const FACE_TABS: Array[String] = ["head", "eyes", "nose", "mouth", "jaw", "ears", "flame"]
 ## Skin tone a body of each origin tends to (catalogue "origins" order), for random looks.
@@ -828,6 +764,15 @@ func body_modifiers() -> Dictionary:
 	return out
 
 
+## The origin the look has most of (a position in the catalogue's list).
+func main_origin() -> int:
+	var most: int = 0
+	for i in ORIGINS:
+		if origins[i] > origins[most]:
+			most = i
+	return most
+
+
 ## The skin tone the look's origins tend to (ORIGIN_TONES, by their weights; a middle one with no origin chosen).
 func origin_tone() -> float:
 	var tone: float = 0.0
@@ -840,191 +785,10 @@ func origin_tone() -> float:
 
 # --- random looks --------------------------------------------------------------------------------------
 
-## A plausible adult, the same for the same seed on every machine (integer generator, no transcendental
-## maths in what is stored): who a non-player character or a player without a saved look appears as.
+## A plausible adult, the same for the same seed on every machine (RandomLook): who a non-player character or a player
+## without a saved look appears as.
 static func random(seed_value: int) -> CharacterAppearance:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var u := func() -> float: return float(rng.randi() & 0xFFFFFF) / 16777216.0
-	var bell := func(lo: float, hi: float) -> float: return lo + (hi - lo) * (u.call() + u.call() + u.call()) / 3.0
-	var a := CharacterAppearance.new()
-	var female: bool = u.call() < 0.5
-	a.macros["gender"] = bell.call(0.0, 0.2) if female else bell.call(0.8, 1.0)
-	a.macros["age"] = HumanMacros.age_of(18.0 + 55.0 * u.call() * u.call() + 4.0 * u.call())
-	a.macros["height"] = bell.call(0.15, 0.7) if female else bell.call(0.35, 0.9)
-	# One origin, plainly (its features are what make a face African, East Asian, European...), a quarter of
-	# the time mixed with a little of another. The six broad groups are as likely: the seven South Asian
-	# origins of the base model share one draw.
-	var group: int = rng.randi() % 6
-	var main: int = group if group < 5 else 5 + rng.randi() % (ORIGINS - 5)
-	a.origins[main] = bell.call(0.8, 1.0)
-	if u.call() < 0.25:
-		var other: int = rng.randi() % ORIGINS
-		if other != main:
-			a.origins[other] = bell.call(0.1, 0.35)
-	a.skin_tone = clampf(a.origin_tone() + bell.call(-0.12, 0.12), 0.0, 1.0)
-	a.skin_warmth = bell.call(0.38, 0.62)
-	# Eyes: brown wherever the skin is dark; any colour among light-skinned people.
-	var eyes: int = maxi((catalogue()["eye_colours"] as Array).size(), 1)
-	a.eye_colour = 0 if (main != ORIGIN_WHITE and u.call() < 0.92) or u.call() < a.skin_tone * 2.2 else rng.randi() % eyes
-	# Hair: a style for the body, its pigment from the skin's, greying with age.
-	a.hair = random_choice(rng, "hair", "female" if female else "male", 0.0 if female else 0.1)
-	a.hair_length = bell.call(0.55, 1.0)  # most people wear a style as it is cut; some a little shorter
-	a.hair_eumelanin = clampf(a.skin_tone * 1.6 + bell.call(-0.2, 0.7), 0.05, 1.0)
-	a.hair_pheomelanin = bell.call(0.6, 1.0) if a.skin_tone < 0.2 and u.call() < 0.08 else bell.call(0.0, 0.3)
-	if main != ORIGIN_WHITE:  # dark hair everywhere but among Europeans, where it is any colour
-		a.hair_eumelanin = maxf(a.hair_eumelanin, bell.call(0.8, 1.0))
-		a.hair_pheomelanin = minf(a.hair_pheomelanin, 0.15)
-	if main == ORIGIN_AFRICAN and u.call() < 0.8:  # coiled hair, worn short, as an afro or in curls
-		a.hair = random_among(rng, "hair", ["afro", "buzz", "curly", "short_crop"], a.hair)
-	elif main == ORIGIN_EAST_ASIAN and u.call() < 0.85:  # straight hair: no curls
-		for _try in 6:
-			if not ["afro", "curly", "medium_wavy"].has(String(catalogue()["assets"]["hair"][a.hair]["id"])):
-				break
-			a.hair = random_choice(rng, "hair", "female" if female else "male", 0.0)
-	# One draw of three, as before: every draw after it stays what it was (from_uuid's faces).
-	var grey_from: float = GREY_FROM_YEARS + GREY_FROM_SPREAD * bell.call(-3.0, 3.0)
-	a.hair_grey = clampf((a.years() - grey_from) / GREY_OVER_YEARS, 0.0, 1.0)
-	a.cut = a.style_cut(a.hair, a.hair_length)
-	a.hair_length = 1.0
-	var worn: Dictionary = hair_stats()
-	var band: int = 0
-	if not worn.is_empty():
-		while band < worn["age_bands"].size() - 1 and a.years() >= float(worn["age_bands"][band][1]):
-			band += 1
-		var by_age: Array = worn["hair"]["female" if female else "male"]
-		# Women over 60 had no families in the first statistics (too few photos) and drew none of the look's
-		# numbers for their hair: they still draw none, now that they have families.
-		var own_numbers: bool = female and band == worn["age_bands"].size() - 1
-		if not own_numbers and not (by_age[band] as Array).is_empty():
-			_draw_cut(a, by_age[band], u, bell, main, seed_value)
-		else:
-			# Their own age's families, or with too few photos of this sex at this age to tell any, those of the
-			# nearest age that has some. From numbers of their own: from the look's, every draw after them would
-			# shift and these people would change faces.
-			var near: int = band
-			while near > 0 and (by_age[near] as Array).is_empty():
-				near -= 1
-			var aged := RandomNumberGenerator.new()
-			aged.seed = hash([seed_value, "hair_of_nearest_age"])
-			var aged_u := func() -> float: return float(aged.randi() & 0xFFFFFF) / 16777216.0
-			var aged_bell := func(lo: float, hi: float) -> float:
-				return lo + (hi - lo) * (aged_u.call() + aged_u.call() + aged_u.call()) / 3.0
-			_draw_cut(a, by_age[near], aged_u, aged_bell, main, seed_value)
-	a.eyebrows = rng.randi() % maxi(choice_count("eyebrows"), 1)
-	a.eyelashes = rng.randi() % maxi(choice_count("eyelashes"), 1)
-	a.beard = 1 + rng.randi() % maxi(choice_count("beard") - 1, 1) if not female and u.call() < 0.4 else 0
-	a.beard_length = bell.call(0.0, 0.8)
-	a.beard_cut = a.beard_style_cut(a.beard, a.beard_length)
-	a.beard_length = 1.0
-	if not worn.is_empty() and not female:
-		_draw_beard(a, worn["beard"].values()[band], u, bell)
-	random_choice(rng, "outfit", "female" if female else "male", 0.0)  # drawn still: every draw after it stays put
-	# A face of their own: FLAME's, a real face -- its origin's features (HumanMacros) on top. Then a few body
-	# sliders. A normal draw from four uniforms: plain arithmetic, the same on every machine.
-	var normal := func() -> float: return (u.call() + u.call() + u.call() + u.call() - 2.0) * 1.7320508
-	for k in RANDOM_FLAME_DIRECTIONS:
-		var flame_id: int = modifier_id("%s%02d" % [FLAME_PREFIX, k])
-		if flame_id != -1:
-			a.modifiers[flame_id] = clampf(normal.call() * RANDOM_FLAME_SPREAD / FLAME_RANGE, -1.0, 1.0)
-	# A face of an origin FFHQ shows enough of (FaceTypes: European, African, East Asian) is drawn as its faces of
-	# that sex and age are: the mean face, one type per trait by its share, FLAME around them -- from numbers of its
-	# own, so the draws above and after stay put.
-	var typed_face: bool = FaceTypes.available(main, female)
-	if typed_face:
-		var own := RandomNumberGenerator.new()
-		own.seed = hash([seed_value, "face_types"])
-		var ou := func() -> float: return float(own.randi() & 0xFFFFFF) / 16777216.0
-		var on := func() -> float: return (ou.call() + ou.call() + ou.call() + ou.call() - 2.0) * 1.7320508
-		var typed: Dictionary = FaceTypes.face(main, female, a.years(), ou, on)
-		for key: String in typed["values"]:
-			var typed_id: int = modifier_id(key)
-			if typed_id != -1:
-				a.modifiers[typed_id] = clampf(float(typed["values"][key]), -1.0, 1.0)
-	# The small shapes FLAME's first directions leave alike from face to face (RANDOM_FEATURES) -- from numbers of
-	# their own: the draws above and after stay put.
-	var featured := RandomNumberGenerator.new()
-	featured.seed = hash([seed_value, "features"])
-	for feature: Array in RANDOM_FEATURES:
-		var feature_id: int = modifier_id(String(feature[0]))
-		var drawn: float = 0.0
-		for _draw in 4:
-			drawn += float(featured.randi() & 0xFFFFFF) / 16777216.0
-		if feature_id != -1:
-			a.modifiers[feature_id] = clampf(float(a.modifiers.get(feature_id, 0.0))
-					+ (drawn - 2.0) * 1.7320508 * float(feature[1]), -1.0, 1.0)
-	var sliders: Array = catalogue()["modifiers"]
-	var body_ids: Array[int] = []
-	for id in sliders.size():
-		if not String(sliders[id]["key"]) in RANDOM_LEFT_ALONE and not FACE_TABS.has(sliders[id]["tab"]):
-			body_ids.append(id)
-	for _body in mini(6 + rng.randi() % 4, body_ids.size()):
-		var id: int = body_ids[rng.randi() % body_ids.size()]
-		var v: float = bell.call(-0.7, 0.7)
-		a.modifiers[id] = absf(v) if sliders[id]["unipolar"] else v
-	# A face a little lopsided, as every face is -- from numbers of its own: the draws above and after stay put.
-	var asymmetry_id: int = modifier_id(HumanMacros.ASYMMETRY_KEY)
-	if asymmetry_id != -1:
-		var lopsided := RandomNumberGenerator.new()
-		lopsided.seed = hash([seed_value, "asymmetry"])
-		var spread: float = 0.0
-		for _draw in 4:
-			spread += float(lopsided.randi() & 0xFFFFFF) / 16777216.0
-		a.modifiers[asymmetry_id] = clampf((spread - 2.0) * 1.7320508 * RANDOM_ASYMMETRY_SPREAD,
-				-RANDOM_ASYMMETRY_LIMIT, RANDOM_ASYMMETRY_LIMIT)
-	# The skin: freckles on fair skin, mostly with red or light hair; lines and shadows that come with age.
-	var fair: float = clampf(1.0 - a.skin_tone / 0.35, 0.0, 1.0)
-	var freckle_chance: float = fair * (0.75 if a.hair_pheomelanin > 0.4 else 0.25)
-	a.freckles = bell.call(0.2, 0.9) if u.call() < freckle_chance else 0.0
-	a.moles = bell.call(0.0, 0.7)
-	a.wrinkles = clampf(wrinkles_at(a.years()) + bell.call(-0.15, 0.15), 0.0, 1.0)
-	a.redness = bell.call(0.1, 0.6) * (1.0 - a.skin_tone * 0.6)
-	a.eye_bags = clampf(0.15 + 0.4 * clampf((a.years() - 30.0) / 40.0, 0.0, 1.0) + bell.call(-0.1, 0.25), 0.0, 1.0)
-	a.unevenness = bell.call(0.1, 0.6)
-	# Cheek dimples: about one person in four (drawn last, so the rest of a seeded look stays as it was).
-	a.dimples = bell.call(0.4, 1.0) if u.call() < DIMPLE_CHANCE else 0.0
-	# Garments from their own numbers: the catalogue's garments grow, and a draw among them must leave the face be.
-	a.garments = random_garments(hash([seed_value, "garments"]), "female" if female else "male")
-	a.canonicalise()
-	# Types and features drawn together may, rarely, sum past the creator's budget (as fitted: strength 1, whatever it
-	# is set to now, so that a seed always gives the same look): shown as it would be, and stored so.
-	var out: CharacterAppearance = CreatorLimits.limit(a, 1.0)
-	out.skin_seed = out.seed_of_shape()
-	return out
-
-
-## A plausible outfit for [param gender] ("male" / "female"), the same for the same seed: [[position, 0]...].
-## Drawn place after place (RANDOM_GARMENT_PLACES), among the garments that suit the gender and go with those
-## already drawn (GarmentRules).
-static func random_garments(seed_value: int, gender: String) -> Array:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_value
-	var entries: Array = garment_entries()
-	var worn: Array = []
-	var out: Array = []
-	for place: Array in RANDOM_GARMENT_PLACES:
-		var zone: Dictionary = {"zones": [place[0]]}
-		if float(rng.randi() & 0xFFFF) / 65536.0 >= float(place[2]):
-			continue
-		if place[3] and worn.any(func(w: Dictionary) -> bool: return GarmentRules.overlap(w, zone)):
-			continue
-		var fits: Array[int] = []
-		for i in entries.size():
-			var e: Dictionary = entries[i]
-			if String(e["id"]) == "none" or not (place[1] as Array).has(int(e.get("layer", 1))):
-				continue
-			if e.get("gender", "any") != gender and e.get("gender", "any") != "any":
-				continue
-			if not GarmentRules.overlap(e, zone):
-				continue
-			if worn.all(func(w: Dictionary) -> bool: return GarmentRules.conflict(w, e) == ""):
-				fits.append(i)
-		if fits.is_empty():
-			continue
-		var pick: int = fits[rng.randi() % fits.size()]
-		worn.append(entries[pick])
-		out.append([pick, 0])
-	return out
+	return RandomLook.draw(seed_value)
 
 
 ## [param list] ([[position, tint]...]) made canonical: garments the catalogue has, each once, tints on 0..255,
@@ -1123,142 +887,6 @@ func garments_hide(what: String) -> bool:
 ## A random look seeded by a text (a player or NPC uuid): the same text, the same person everywhere.
 static func from_uuid(uuid: String) -> CharacterAppearance:
 	return random(fnv1a(uuid.to_utf8_buffer()))
-
-
-## A random choice of [param kind] (hair, outfit...) that suits [param gender] ("male" / "female"), or
-## "none" (slot 0) with [param none_chance] when the kind has it.
-static func random_choice(rng: RandomNumberGenerator, kind: String, gender: String, none_chance: float) -> int:
-	var entries: Array = catalogue()["assets"].get(kind, [])
-	if entries.is_empty():
-		return 0
-	if none_chance > 0.0 and float(rng.randi() & 0xFFFF) / 65536.0 < none_chance and entries[0]["id"] == "none":
-		return 0
-	var fits: Array[int] = []
-	for i in entries.size():
-		if entries[i]["id"] != "none" and (entries[i]["gender"] == gender or entries[i]["gender"] == "any"):
-			fits.append(i)
-	return fits[rng.randi() % fits.size()] if not fits.is_empty() else 0
-
-
-## A head of hair drawn from the families real people of this sex and age wear (hair_stats.json): one
-## family by how often it is worn, its settings around its typical cut, its parting and tie as often as
-## they come. Coiled hair for most of African origin, straight for most of East Asian origin. Baldness
-## and receding hairlines with age, as often as in the photos (men).
-static func _draw_cut(a: CharacterAppearance, families: Array, u: Callable, bell: Callable, main: int, seed_value: int) -> void:
-	if families.is_empty():
-		return
-	var pick: float = u.call()
-	var family: Dictionary = families[-1]
-	for f: Dictionary in families:
-		pick -= float(f["weight"])
-		if pick <= 0.0:
-			family = f
-			break
-	var fields: Array = hair_stats()["fields"]
-	var cut := HairCut.new()
-	# Settings added after the first families are drawn from their own numbers: drawn from the look's, they
-	# would shift every draw after them -- every NPC's face (from_uuid) would change with the hair statistics.
-	var late := RandomNumberGenerator.new()
-	late.seed = hash([seed_value, "hair_late_fields"])
-	for k in fields.size():
-		var spread: float = float(family["spread"][k])
-		var roll: float = bell.call(-1.5, 1.5) if k < FIRST_HAIR_FIELDS else (late.randf() + late.randf() + late.randf()) - 1.5
-		cut.set(fields[k], clampf(float(family["cut"][k]) + roll * spread, 0.0, 1.0))
-	cut.part = _pick_index(family["part"], u.call())
-	cut.tie = _pick_index(family["tie"], u.call())
-	if main == ORIGIN_AFRICAN and u.call() < 0.8:
-		cut.curl = bell.call(0.75, 1.0)
-	elif main == ORIGIN_EAST_ASIAN and u.call() < 0.85:
-		cut.curl = minf(cut.curl, bell.call(0.0, 0.15))
-	# Loose hairs, from the same numbers as the late fields: not in the statistics (photos cannot tell them).
-	cut.flyaways = late.randf() * 0.5 if late.randf() < 0.5 else 0.0
-	# A fringe or none (FRINGE_CHANCE), drawn last from those numbers: the family's fringe is a mean over both.
-	var fringe_rolls: Array = [late.randf(), late.randf(), late.randf()]
-	# A crest goes with a tie: the statistics' crest is the label of a few bun renders (in every family it comes as
-	# often as the bun), and no photo matched a crest worn loose. Drawn apart from the tie, one random head in
-	# fourteen wore a long mohawk, hair standing a hand high all round. Worn loose, another of the family's partings.
-	var part_roll: float = late.randf()
-	if cut.part == HairCut.Part.CREST and cut.tie == HairCut.Tie.LOOSE:
-		cut.part = _pick_other_index(family["part"], HairCut.Part.CREST, part_roll, HairCut.Part.BACK)
-	var woman: float = 1.0 if a.is_female() else 0.0
-	var shows: bool = cut.tie == HairCut.Tie.LOOSE and cut.part < HairCut.Part.BACK
-	if not shows or fringe_rolls[0] >= cut.fringe * lerpf(FRINGE_CHANCE.x, FRINGE_CHANCE.y, woman):
-		cut.fringe = 0.0
-	else:
-		var full: bool = fringe_rolls[1] < lerpf(FRINGE_FULL_SHARE.x, FRINGE_FULL_SHARE.y, woman)
-		var span: Vector2 = FRINGE_FULL if full else FRINGE_PARTIAL
-		cut.fringe = lerpf(span.x, span.y, fringe_rolls[2])
-	a.cut = cut
-	a.hair = maxi(a.hair, 1)
-
-
-## A beard as often as men of this age wear one (hair_stats.json: full beard, moustache alone, stubble),
-## and a bald head or a receding hairline as often.
-static func _draw_beard(a: CharacterAppearance, rates: Dictionary, u: Callable, bell: Callable) -> void:
-	var roll: float = u.call()
-	var styles: Array = catalogue()["assets"].get("beard", [])
-	var slot := func(id: String) -> int:
-		for i in styles.size():
-			if styles[i]["id"] == id:
-				return i
-		return 0
-	a.beard = 0
-	if roll < float(rates["beard"]):
-		a.beard = slot.call("full")
-		a.beard_cut = BeardCut.preset("full")
-		a.beard_cut.length = bell.call(0.15, 0.6)
-		a.beard_cut.neck = bell.call(0.0, 1.0)
-		a.beard_cut.cheeks = bell.call(0.5, 1.0)
-	elif roll < float(rates["beard"]) + float(rates["moustache_only"]):
-		a.beard = slot.call("moustache")
-		a.beard_cut = BeardCut.preset("moustache")
-		a.beard_cut.length = bell.call(0.15, 0.4)
-	elif roll < float(rates["beard"]) + float(rates["moustache_only"]) + float(rates["stubble"]):
-		a.beard = slot.call("stubble")
-		a.beard_cut = BeardCut.preset("stubble")
-		a.beard_cut.density = bell.call(0.25, 0.7)
-	var bald: float = u.call()
-	if bald < float(rates["bald"]):
-		a.cut.recession = bell.call(0.7, 1.0)
-		a.cut.crown_bald = bell.call(0.6, 1.0)
-		a.cut.length = minf(a.cut.length, bell.call(0.0, 0.25))
-	elif bald < float(rates["bald"]) + float(rates["balding"]):
-		a.cut.recession = maxf(a.cut.recession, bell.call(0.3, 0.8))
-		a.cut.crown_bald = maxf(a.cut.crown_bald, bell.call(0.0, 0.5))
-	if bald < float(rates["bald"]) + float(rates["balding"]):
-		a.cut.low_line = 0.0  # a receding line is not a low one
-
-
-static func _pick_index(weights: Array, roll: float) -> int:
-	for i in weights.size():
-		roll -= float(weights[i])
-		if roll <= 0.0:
-			return i
-	return weights.size() - 1
-
-
-## An index drawn by [param weights] with [param skipped] left out ([param roll] in 0..1); [param fallback] when
-## the others weigh nothing.
-static func _pick_other_index(weights: Array, skipped: int, roll: float, fallback: int) -> int:
-	var others: Array = weights.duplicate()
-	others[skipped] = 0.0
-	var total: float = 0.0
-	for w: float in others:
-		total += w
-	if total <= 0.0:
-		return fallback
-	var index: int = _pick_index(others, roll * total)
-	return fallback if index == skipped else index
-
-
-## The position of one of [param ids] in a kind's list, drawn at random; [param fallback] if none is there.
-static func random_among(rng: RandomNumberGenerator, kind: String, ids: Array, fallback: int) -> int:
-	var entries: Array = catalogue()["assets"].get(kind, [])
-	var fits: Array[int] = []
-	for i in entries.size():
-		if ids.has(String(entries[i]["id"])):
-			fits.append(i)
-	return fits[rng.randi() % fits.size()] if not fits.is_empty() else fallback
 
 
 # --- presets -------------------------------------------------------------------------------------------

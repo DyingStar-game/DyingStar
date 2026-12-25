@@ -69,7 +69,7 @@ func _pick_people(wanted: Array[int], first_seed: int, count: int, skip: PackedS
 	while missing > 0:
 		if not skip.has(str(seed_value)):
 			var look := CharacterAppearance.random(seed_value)
-			var group: int = mini(_main_origin(look), GROUPS - 1)
+			var group: int = mini(look.main_origin(), GROUPS - 1)
 			for entry: Dictionary in plan:
 				if (entry["people"] as Array).size() > count or entry["female"] != look.is_female() \
 						or absf(look.years() - float(entry["years"])) > AGE_SLACK \
@@ -86,14 +86,6 @@ func _pick_people(wanted: Array[int], first_seed: int, count: int, skip: PackedS
 
 static func _person(id: String, look: CharacterAppearance) -> Dictionary:
 	return {"id": id, "years": look.years(), "origins": Array(look.origins), "look": look.encode()}
-
-
-static func _main_origin(look: CharacterAppearance) -> int:
-	var main: int = 0
-	for i in CharacterAppearance.ORIGINS:
-		if look.origins[i] > look.origins[main]:
-			main = i
-	return main
 
 
 func _render(plan: Array) -> void:

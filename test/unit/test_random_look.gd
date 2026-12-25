@@ -1,0 +1,217 @@
+extends GutTest
+## RandomLook: who a seed appears as, theme by theme -- the person, the hair, the beard, the eyebrows, the face, the body,
+## the skin, the garments -- each drawn as often as real people have it.
+##
+## Run with:
+##     godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_random_look.gd -gexit
+
+const PEOPLE: int = 1200
+
+static var _drawn: Array[CharacterAppearance] = []
+
+
+func _people() -> Array[CharacterAppearance]:
+	if _drawn.is_empty():
+		for seed_value in PEOPLE:
+			_drawn.append(RandomLook.draw(seed_value))
+	return _drawn
+
+
+func after_all() -> void:
+	_drawn.clear()
+
+
+func _share(of: Array, holds: Callable) -> float:
+	return float(of.filter(holds).size()) / maxi(of.size(), 1)
+
+
+func test_a_seed_is_one_person_whoever_asks() -> void:
+	for seed_value in 60:
+		var who: CharacterAppearance = RandomLook.person(seed_value)
+		var whole: CharacterAppearance = _people()[seed_value]
+		assert_eq(who.is_female(), whole.is_female())
+		assert_eq(who.main_origin(), whole.main_origin())
+		assert_almost_eq(who.years(), whole.years(), 0.2)
+		assert_eq(whole.encode(), CharacterAppearance.random(seed_value).encode())
+
+
+func test_the_groups_of_origins_are_as_likely() -> void:
+	var count: Array[int] = [0, 0, 0, 0, 0, 0]
+	for a in _people():
+		count[mini(a.main_origin(), 5)] += 1
+	for group in count.size():
+		assert_between(count[group], PEOPLE / 8, PEOPLE / 4.5, "group %d: about one in six" % group)
+
+
+func test_the_numbers_of_a_theme_are_its_own() -> void:
+	var one := RandomLook.Numbers.new(7, "hair")
+	var same := RandomLook.Numbers.new(7, "hair")
+	var other := RandomLook.Numbers.new(7, "brows")
+	var alike: int = 0
+	for i in 50:
+		var v: float = one.unit()
+		assert_eq(v, same.unit(), "the same numbers for the same seed")
+		alike += 1 if v == other.unit() else 0
+	assert_eq(alike, 0, "another theme, other numbers")
+	var sum := Vector2.ZERO
+	for i in 4000:
+		var v: float = one.normal()
+		sum += Vector2(v, v * v)
+	assert_almost_eq(sum.x / 4000.0, 0.0, 0.06)
+	assert_almost_eq(sum.y / 4000.0, 1.0, 0.08, "one deviation")
+	var picked: Array[int] = [0, 0, 0]
+	for i in 3000:
+		picked[one.pick([1.0, 0.0, 3.0])] += 1
+	assert_eq(picked[1], 0, "what weighs nothing is never picked")
+	assert_between(picked[2], 2100, 2400, "three times in four")
+	assert_eq(one.pick([0.0, 0.0], 5), 5, "nothing to pick from")
+
+
+## Pale eyes are a European's half the time, some people's elsewhere, and next to nobody's in Africa and East Asia; the
+## brown ones go from near black to amber.
+func test_eyes_go_by_origin() -> void:
+	var colours: Array = CharacterAppearance.catalogue()["eye_colours"]
+	for name in RandomLook.EYES_BROWN + RandomLook.EYES_PALE:
+		assert_has(colours, name, "a colour of the catalogue")
+	assert_eq(RandomLook.EYES_BROWN.size() + RandomLook.EYES_PALE.size(), colours.size(), "every colour is drawn")
+	assert_eq(CharacterAppearance.EYE_TINTS.size(), colours.size(), "and has its tint")
+	assert_eq(RandomLook.PALE_CHANCE.size(), FacePopulation.GROUPS.size())
+	var pale := {}
+	var people := {}
+	var seen := {}
+	for seed_value in 1500:
+		var a: CharacterAppearance = RandomLook.person(seed_value)
+		var group: int = mini(a.main_origin(), FacePopulation.GROUPS.size() - 1)
+		RandomLook._draw_eyes(a, a.main_origin(), RandomLook.Numbers.new(seed_value, "colours"))
+		people[group] = people.get(group, 0) + 1
+		pale[group] = pale.get(group, 0) + int(RandomLook.EYES_PALE.has(colours[a.eye_colour]))
+		seen[a.eye_colour] = true
+	assert_eq(seen.size(), colours.size(), "no colour is left out")
+	for group: int in people:
+		assert_almost_eq(float(pale[group]) / people[group], RandomLook.PALE_CHANCE[group], 0.09, FacePopulation.GROUPS[group])
+
+
+## A woman's eyebrows are thin and sparse more often than a man's, and brows thin out with age: as photos show them.
+func test_eyebrows_go_by_sex_and_age() -> void:
+	var stats: Dictionary = CharacterAppearance.hair_stats()["brows"]
+	for sex: String in ["female", "male"]:
+		assert_eq((stats[sex]["by_age"] as Array).size(), (CharacterAppearance.hair_stats()["age_bands"] as Array).size())
+		for shares: Array in stats[sex]["by_age"]:
+			assert_eq(shares.size(), CharacterAppearance.choice_count("eyebrows"), "a share per style of the catalogue")
+		for group: String in FacePopulation.GROUPS:
+			assert_eq((stats[sex]["by_origin"][group] as Array).size(), CharacterAppearance.choice_count("eyebrows"), group)
+	var women: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.is_female())
+	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
+	# How heavy a style is, as it reads on a face (PhotoBrows).
+	var heavy := func(of: Array) -> float:
+		var sum: float = 0.0
+		for a: CharacterAppearance in of:
+			sum += PhotoBrows.STYLE_MASS_MALE[a.eyebrows].y
+		return sum / of.size()
+	assert_lt(heavy.call(women), heavy.call(men) - 0.005, "a woman's are lighter")
+	var old: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() > 50.0)
+	var young: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() < 30.0)
+	assert_lt(heavy.call(old), heavy.call(young), "they thin out with age")
+	var full := func(of: Array) -> float:
+		var sum: float = 0.0
+		for a: CharacterAppearance in of:
+			sum += a.brow_density
+		return sum / of.size()
+	assert_lt(full.call(old), full.call(young) - 0.03, "and lose some of their hairs")
+	assert_lt(full.call(women), full.call(men) - 0.05, "a woman's have fewer")
+	for a in _people():
+		assert_between(a.brow_density, RandomLook.BROWS_LEAST - 0.01, 1.0)
+	for a in _people():
+		if a.brow_shade > 0:
+			assert_lt(a.hair_eumelanin, RandomLook.FAIR_HAIR, "a shade of their own over fair hair only")
+
+
+func test_skins_tell_age_and_sex() -> void:
+	var young: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.years() < 25.0)
+	var older: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.years() > 45.0)
+	var spotted := func(a: CharacterAppearance) -> bool: return a.blemishes > 0.0
+	assert_between(_share(young, spotted), 0.25, 0.5, "spots come with youth")
+	assert_lt(_share(older, spotted), 0.15, "and go with it")
+	var fair: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.skin_tone < 0.2)
+	var dark: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.skin_tone > 0.4)
+	var veined := func(a: CharacterAppearance) -> bool: return a.vessels > 0.0
+	assert_gt(_share(fair, veined), 0.08, "broken vessels show on fair skin")
+	assert_eq(_share(dark, veined), 0.0, "not on dark skin")
+	assert_between(_share(_people(), func(a: CharacterAppearance) -> bool: return a.scars > 0.0), 0.02, 0.1, "few have a scar")
+
+
+## As in the photos: a woman's hair turns grey, or shows it, some years after a man's.
+func test_hair_greys_with_age_a_man_s_first() -> void:
+	var grey := func(a: CharacterAppearance) -> bool: return a.hair_grey > 0.15  # from where grey shows
+	var at := func(female: bool, from: float, to: float) -> float:
+		var of: Array = _people().filter(
+				func(a: CharacterAppearance) -> bool: return a.is_female() == female and a.years() >= from and a.years() < to)
+		return _share(of, grey)
+	for female: bool in [false, true]:
+		assert_lt(at.call(female, 18.0, 34.0), 0.04, "nobody young is grey")
+		assert_gt(at.call(female, 62.0, 90.0), 0.4, "most old people are")
+	assert_gt(at.call(false, 52.0, 66.0), at.call(true, 52.0, 66.0) + 0.05, "a man's first")
+	var white: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.years() > 60.0 and a.hair_grey > 0.8)
+	assert_lt(white.size(), 0.15 * _people().filter(func(a: CharacterAppearance) -> bool: return a.years() > 60.0).size(),
+			"snow white is the lot of few, even past 60")
+
+
+## Of FFHQ's men, a fifth at 18-25 years have hair over the forehead, 4 % past 40 -- and then never down to the brows.
+func test_a_man_s_fringe_goes_with_youth() -> void:
+	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
+	var young: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() < 25.0)
+	var older: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() > RandomLook.FRINGE_AGES.y)
+	var fringed := func(a: CharacterAppearance) -> bool: return a.cut.fringe > 0.0
+	assert_gt(_share(young, fringed), 0.18)
+	assert_lt(_share(older, fringed), 0.1)
+	for a: CharacterAppearance in older:
+		assert_lte(a.cut.fringe, RandomLook.FRINGE_PARTIAL.y + 0.01, "a man of %d with hair to his brows" % int(a.years()))
+
+
+## What a bald man has left he shaves or clips to the skin, the more so the younger; else he keeps it short.
+func test_bald_men_keep_little_hair() -> void:
+	var bands: int = (CharacterAppearance.hair_stats()["age_bands"] as Array).size()
+	assert_eq(RandomLook.BALD_SHAVEN.size(), bands, "a share per age band")
+	assert_eq(RandomLook.BALD_CLIPPED.size(), bands, "a share per age band")
+	var last: float = 1.0
+	for band in bands:
+		var shaven: int = 0
+		var clipped: int = 0
+		for seed_value in 500:
+			var a := CharacterAppearance.new()
+			a.hair = 1
+			var cut := HairCut.new()
+			cut.length = 0.5
+			cut.low_line = 0.4
+			RandomLook._draw_baldness(a, cut, {"bald": 1.0, "balding": 0.0}, band, RandomLook.Numbers.new(seed_value, "hair"))
+			assert_lte(cut.length, 0.2, "short")
+			assert_gte(minf(cut.recession, cut.crown_bald), 0.65, "over a bare dome")
+			assert_eq(cut.low_line, 0.0)
+			shaven += 1 if a.hair == 0 else 0
+			clipped += 1 if a.hair != 0 and cut.length <= RandomLook.BALD_CLIPPED_LENGTH else 0
+		assert_almost_eq(shaven / 500.0, RandomLook.BALD_SHAVEN[band], 0.06)
+		var bare: float = (shaven + clipped) / 500.0
+		assert_lt(bare, last, "the older, the more men keep what they have")
+		last = bare
+	assert_eq(_people().filter(func(a: CharacterAppearance) -> bool: return a.is_female() and a.hair == 0).size(), 0)
+	var bald: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.hair == 0)
+	assert_between(bald.size(), PEOPLE / 200, PEOPLE / 25, "a few men with a shaven head")
+
+
+func test_lips_worn_go_by_sex_and_age() -> void:
+	assert_eq(RandomLook.LIPS_FAIR.size(), CharacterAppearance.LIP_TINTS.size(), "one share per tint")
+	assert_eq(RandomLook.LIPS_DARK.size(), CharacterAppearance.LIP_TINTS.size(), "one share per tint")
+	var worn := func(a: CharacterAppearance) -> bool: return a.lip_colour > 0
+	var women: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.is_female())
+	assert_eq(_share(_people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female()), worn), 0.0)
+	assert_between(_share(women.filter(func(a: CharacterAppearance) -> bool: return a.years() < 35.0), worn), 0.28, 0.46)
+	assert_lt(_share(women.filter(func(a: CharacterAppearance) -> bool: return a.years() > 60.0), worn), 0.2)
+
+
+func test_ears_differ_from_head_to_head() -> void:
+	for key in RandomLook.EAR_KEYS:
+		var id: int = CharacterAppearance.modifier_id(key)
+		assert_ne(id, -1, "%s is a creator slider" % key)
+		var worn: Array = _people().map(func(a: CharacterAppearance) -> float: return float(a.modifiers.get(id, 0.0)))
+		assert_between(float(worn.max()), 0.5, 1.0, key)
+		assert_gte(float(worn.min()), 0.0)

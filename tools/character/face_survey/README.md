@@ -59,25 +59,21 @@ cd ~/datasets/ffhq
    (`human_skin_light.gdshaderinc`) is set on. Where the skin is a third as light as the lit cheek, ln(r/g) is 0.17 over it
    on 300 photos and 0.12 on ours (0.46 before: the picture's tone curve and saturation deepen what is dark).
    `hair_measure.py --grey`: the hair's lightness by age, on FFHQ (ages from ffhq-features) and on our random
-   people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): what
-   the age hair greys from is set on (`CharacterAppearance.GREY_FROM_YEARS`, 44 give or take 10 from a person to the
-   next, white 34 years later). FFHQ men's L\* (10th / median / 90th percentile): 6 / 21 / 48 at 40-50, 13 / 37 / 67
-   at 50-60, 26 / 53 / 73 at 60-70; ours 16 / 20 / 39, 20 / 41 / 62 and 17 / 45 / 63 (n = 43, 21, 7; every one of
-   ours past 50 was grey before, 42 / 54 / 64 at 50-60). Women's hair in photos is dyed: ours grey as men's. The
-   ages are an estimator's, which white hair makes older: the photos' slope is, if anything, steeper than life's.
+   people (`photo_pairs.tscn --random=<seed>:<count>:-1:40`: those of 40 and over, with the run's `faces.tsv`): how
+   light hair gets as it greys. FFHQ men's L\* (10th / median / 90th percentile): 6 / 21 / 48 at 40-50, 13 / 37 / 67
+   at 50-60, 26 / 53 / 73 at 60-70. When it greys is told by ffhq-features' own hair colours: the share of heads called grey
+   at each age, a man's and a woman's -- hers is often dyed; how light it is by then, by the light of the hair just over the
+   hairline over the forehead's (`RandomLook.GREY_MAN` and `GREY_WOMAN`, their comment has the figures).
    `hair_measure.py --summary` on a `photo_pairs.tscn --random` run (landmarks first, features `-`): the bare
    forehead and the fringe of our random people beside FFHQ's, what how often a random head wears a fringe is set
-   on (`CharacterAppearance.FRINGE_CHANCE`). Women with hair down to the brows (a bare forehead under 0.3 eye
-   distances on the midline): FFHQ 16 %, ours 20 % (36 % before: `hair_stats.json`'s fringe is a mean over heads
-   with one and without, and worn as drawn it gave nine women in ten a short one); men 4 % and 4 % (n = 64 and 56).
-   Without a fringe our foreheads are the photos' (0.94 to 0.97 eye distances against 0.97).
+   on (`RandomLook.FRINGE_WOMAN`, `FRINGE_MAN_YOUNG`). `hair_stats.json`'s fringe is a mean over heads with one and without: worn as drawn it
+   gave nine women in ten a short one, and 36 % hair down to the brows (a bare forehead under 0.3 eye distances on the
+   midline) where FFHQ has 15 %. Without a fringe our foreheads are the photos' (0.94 to 0.97 eye distances against 0.97).
    `variety_measure.py`: how much our random faces spread beside the photos of their origin, measure by measure
    (`photo_pairs.tscn --random=<seed>:<count>:<origin>`; `--tight 5` keeps the photos facing the camera, mouth
-   shut): what `CharacterAppearance.RANDOM_FEATURES` are set on. The skull's proportions spread nearly as real ones
-   do; the lips, the eyes' opening, the brows' height and the nose's width about half as much -- the bank keeps
-   FLAME's first 50 directions. The creator has sliders for the lips, the mouth's width and the eyes' size (drawn
-   narrowly since); none moved the brows' height, the lids' opening or the nose's width alone before
-   `feature_keys.py` (step 12).
+   shut). FLAME's first 50 directions gave the skull's proportions nearly the spread of real ones, and the lips, the eyes'
+   opening, the brows' height and the nose's width about half of it: why random faces are now learnt whole from real heads
+   (`../real_heads/README.md`).
 7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
    for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
    darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
@@ -146,8 +142,7 @@ cd ~/datasets/ffhq
     stay faces one meets, about 2.5 to 3 deviations of real faces by anthropometry's orders of magnitude (brow height
     and lid opening spread ~1-2.5 mm, the nose's width ~2-3 mm). MediaPipe's landmarks read the brows' move nearly
     whole on our renders (2.1 photo deviations a slider unit) but a third of the lids' and a sixth of the nose's:
-    `variety_measure.py` shows the brows' gain (0.55 -> 0.70 of the photos' spread once drawn by
-    `CharacterAppearance.RANDOM_FEATURES`) and next to nothing of the two others, which are judged by eye. A blink
+    `variety_measure.py` shows the brows' gain and next to nothing of the two others, which are judged by eye. A blink
     closes what the lid slider leaves (`CharacterAppearance.lid_room`).
 
 ## What a player can make (creator survey)
@@ -189,29 +184,21 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8 --cap Eyes_EyebrowsHeight:+:0.75
    --cap Nose_Width:-:0.75`.
 
-## Face types per origin (random faces)
+## Random faces
 
-What `CharacterAppearance.random()` draws for an origin FFHQ shows enough of (`FaceTypes`, one
-`<origin>_face_types.json` per origin: European, African, East Asian).
+A random person (`CharacterAppearance.random`, drawn by `RandomLook`) is people's statistics, never a person:
 
-1. `ethnicity.py` (FairFace, `~/datasets/ffhq/.torch`): the origin FFHQ's adults read as -> `ethnicity.npz`; the photos
-   of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
-2. `fit_photos.tscn --origin=<i>` (headless, the creator's "From photos" fit over a base of that origin): per photo its
-   FLAME, jaw and nose weights. The types in the game were made with the fit of 2026-11 (about the base face, half the
-   reader's sliders); `fit_photos` now runs the game's present one (`FaceFromPhoto.shape_of`, about the reader):
-   before making types again, measure the next step's bias with it too, and check the types against FFHQ as below.
-3. `fit_bias.py`: renders of known random faces (`creator_survey.tscn --controls --no-types`) fitted the same way ->
-   what the fit adds to any face (the nose's bridge sunk, the jaw moved...), taken off every photo. For the types
-   only: off a player's photo it made the face worse against NoW's scans once the fit is about the reader (1.69 mm
-   without, 1.96 with), what the reader gives our renders being what it knows of real faces.
-4. `face_types.py --origin <name> --fit-bias <json> [--reject SEX:TRAIT:TYPE] [--min-photos N]`: per sex, trait and age
-   band the types (k-means of the trait's landmark shapes), kept until they cover 70 % of the band. A sex under 600
-   photos is left out (East Asian men: 300); Indian, Latino and Middle Eastern adults are too few in FFHQ: no file.
-5. `render_types.tscn --origin=<i> --scale=2` renders each type for the review page.
+- **The face, whole**: `FacePopulation`, learnt from 256 real heads and set on FFHQ's photos (`../real_heads/README.md`).
+- **Who an FFHQ photo shows**: `ethnicity.py` (FairFace, `~/datasets/ffhq/.torch`) reads the origin, the sex and an age band of
+  FFHQ's adults -> `ethnicity.npz`, the one everything told "by origin" below and in `../complexion` comes from; and the photos
+  of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
+- **The eyes' colours**: `eye_measure.py --groups` then `--families` (its doc) tell which of our irises each photo's is nearest,
+  origin by origin.
+- **Hair, beards, eyebrows' styles**: `hair_stats.json`, below. **How full the eyebrows are** (`RandomLook.BROWS_WOMAN` and
+  `BROWS_MAN`): `measure_photos.tscn` on 6,500 neutral photos and on our own renders, their brows' mass at the middle of the arch
+  side by side, by sex and age; a style is one density for all its wearers, and worn whole the brows were up to twice too heavy.
 
-Measured 2026-11-21 (MediaPipe, frontal neutral FFHQ photos of the same origin, the same seeds with and without
-types): the types keep the variety (two thirds of the photos' in 2D, as FLAME alone) and widen the face by 0.2-0.9
-sd, the women's most -- less once the fit bias is off; the rest is the photos' own (perspective, silhouette).
+FairFace is also the judge: it should read our random women as women, our men as men and people as the age they are drawn at.
 
 ## Real faces beside ours, close up (realism)
 
@@ -290,8 +277,9 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 ## The hair people wear (random heads)
 
 `assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from:
-per sex and age band, eight families of cuts and how often each is worn. It is learnt through the game's own photo
-reader, so that a random head wears what a photo of somebody would have been read as:
+per sex and age band, eight families of cuts and how often each is worn; and, with `--brows` and `--who`, how often each style
+of eyebrows is, by sex, age and origin (`"brows"`). It is learnt through the game's own photo reader, so that a random head wears
+what a photo of somebody would have been read as:
 
 ```bash
 # photos.tsv: "<path>\t<female 0|1>\t<years>\t<yaw>", FFHQ adults facing the camera (|yaw| < 20), as many per sex and
@@ -326,10 +314,10 @@ On 2026-12-25 again, after the partings, the swept fringes and the coily hair; t
 photos are taken (`--rise=7`), and no longer from the creator's camera, 3 degrees under, whence the same hair stands lower
 over the brows: seen as the photos are, the hair picked comes 0.55 spread off a man's (0.61 through the renders from
 under; nearer on 65 heads of 96) and 0.64 off a woman's (0.68; 49 of 84).
-After `hair_stats.py`: set `CharacterAppearance.FRINGE_CHANCE` again (`test_random_heads_wear_a_fringe_or_none`:
-14 % of random men and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
-`test_character_appearance.gd` -- its hair alone may change (a new field or family must not move the look's own
-draws: women over 60 keep theirs apart).
+After `hair_stats.py`: set `RandomLook.FRINGE_WOMAN` and `FRINGE_MAN_YOUNG` again (`test_random_heads_wear_a_fringe_or_none`:
+17 % of random men, the young above all, and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
+`test_character_appearance.gd` -- its hair, beard and brows alone may change: each theme is drawn from numbers of its
+own (`RandomLook.Numbers`).
 
 Known limit: of 36 men read at random, 5 with short hair still came out with a bob or long hair combed back
 (thick short hair, a busy background); about one random man in five wears hair over the ears, twice what the

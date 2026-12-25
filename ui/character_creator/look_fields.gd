@@ -192,9 +192,9 @@ static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		# what of the sex and the origins is locked is the character's: drawn again with them
 		if locks.get("macro:gender", false) or _origins_locked(locks):
 			drawn = random_like(seed_value, int(current.is_female()) if locks.get("macro:gender", false) else -1,
-					main_origin(current) if _origins_locked(locks) else -1)
+					current.main_origin() if _origins_locked(locks) else -1)
 	else:
-		drawn = random_like(seed_value, int(current.is_female()), main_origin(current))
+		drawn = random_like(seed_value, int(current.is_female()), current.main_origin())
 	var whole: bool = keys.size() >= all_keys().size()
 	var out: CharacterAppearance = drawn.duplicate_appearance() if whole else current.duplicate_appearance()
 	if not whole:
@@ -248,22 +248,12 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 ## [param female] is 1, a man when 0, and whose main origin is [param origin] (-1: any).
 static func random_like(seed_value: int, female: int, origin: int) -> CharacterAppearance:
 	var s: int = seed_value
-	var a: CharacterAppearance
 	for i in LIKE_TRIES:
-		a = CharacterAppearance.random(s)
-		if (female < 0 or int(a.is_female()) == female) and (origin < 0 or main_origin(a) == origin):
-			return a
+		var who: CharacterAppearance = RandomLook.person(s)
+		if (female < 0 or int(who.is_female()) == female) and (origin < 0 or who.main_origin() == origin):
+			break
 		s += LIKE_STRIDE
-	return a
-
-
-## The origin [param look] has most of.
-static func main_origin(look: CharacterAppearance) -> int:
-	var best: int = 0
-	for i in CharacterAppearance.ORIGINS:
-		if look.origins[i] > look.origins[best]:
-			best = i
-	return best
+	return CharacterAppearance.random(s)
 
 
 ## A catalogue face slider's spread in real faces (face_stats.json, stored value), else FACE_SPREAD.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Which FFHQ adults are of European origin, as FairFace's classifier reads them -- to learn European faces' types
-(face_types.py). Nothing here is shipped: the classifier is a tool, its per-photo guesses stay in ~/datasets.
+"""Which origin FFHQ's adults read as to FairFace's classifier -- to set our faces beside photos of their own origin
+(real_heads/, complexion/, variety_measure.py). Nothing here is shipped: the classifier is a tool, its per-photo guesses
+stay in ~/datasets.
 
 FairFace (Kärkkäinen & Joo 2021, github.com/joojs/fairface, CC BY 4.0): a ResNet-34 trained on a race-balanced set,
 18 outputs -- 7 groups (White, Black, Latino_Hispanic, East Asian, Southeast Asian, Indian, Middle Eastern), 2 sexes,

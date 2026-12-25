@@ -106,7 +106,7 @@ func test_draws_keep_the_character_sex_and_origin() -> void:
 				LookFields.menu_keys(&"face", &"overall")]:
 			var out: CharacterAppearance = LookFields.draw(look, menu, {}, seed_value)
 			assert_eq(out.is_female(), look.is_female())
-			assert_eq(LookFields.main_origin(out), LookFields.main_origin(look))
+			assert_eq(out.main_origin(), look.main_origin())
 		var all_but_sex: CharacterAppearance = LookFields.draw(look, LookFields.all_keys(), {"macro:gender": true}, seed_value)
 		assert_eq(all_but_sex.is_female(), look.is_female(), "the sex locked, all random keeps it")
 

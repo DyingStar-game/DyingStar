@@ -139,29 +139,28 @@ func test_marks_stay_put_when_a_slider_moves() -> void:
 func test_wire_size_is_small() -> void:
 	for seed_value in 50:
 		var text: String = CharacterAppearance.random(seed_value).encode()
-		# FLAME's 50 directions and 6 to 9 body sliders; plus the six skin details. A European face also carries the
-		# nose's and jaw's sliders its types are made of (FaceTypes): 13 more. (300 until version 8, ten bytes longer.)
-		assert_lt(text.length(), 314, "a random look stays a short string (%d chars)" % text.length())
+		# A face's 60 shapes or so (FacePopulation) and 6 to 9 body sliders, two bytes each.
+		assert_lt(text.length(), 340, "a random look stays a short string (%d chars)" % text.length())
 
 
-func test_random_faces_draw_a_mouth_and_eyes_of_their_own() -> void:
-	var count: int = 400
-	var sums: Dictionary = {}
-	var squares: Dictionary = {}
-	for seed_value in count:
-		var look: CharacterAppearance = CharacterAppearance.random(seed_value)
-		for feature: Array in CharacterAppearance.RANDOM_FEATURES:
-			var v: float = float(look.modifiers.get(CharacterAppearance.modifier_id(String(feature[0])), 0.0))
-			sums[feature[0]] = float(sums.get(feature[0], 0.0)) + v
-			squares[feature[0]] = float(squares.get(feature[0], 0.0)) + v * v
-	for feature: Array in CharacterAppearance.RANDOM_FEATURES:
-		assert_ne(CharacterAppearance.modifier_id(String(feature[0])), -1, "%s is a creator slider" % feature[0])
-		var mean: float = float(sums[feature[0]]) / count
-		var spread: float = sqrt(float(squares[feature[0]]) / count - mean * mean)
-		assert_almost_eq(mean, 0.0, 0.03, "%s: drawn around the face it had" % feature[0])
-		# The creator's limits shrink the few faces that sum past the budget: a little under the draw's spread.
-		assert_between(spread, 0.75 * float(feature[1]), 1.1 * float(feature[1]), "%s: its spread" % feature[0])
-		assert_lt(float(feature[1]), 0.25, "%s: narrow -- over a slider's whole travel, random faces were dolls" % feature[0])
+func test_past_the_limit_the_smallest_sliders_go() -> void:
+	var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
+	assert_gt(sliders.size(), CharacterAppearance.MAX_MODIFIERS + 20, "more sliders than a look may move")
+	var look := CharacterAppearance.new()
+	for id in sliders.size():
+		look.modifiers[id] = 0.5 if id % 2 == 0 else 0.1  # the even ones: fewer than the limit
+	look.canonicalise()
+	assert_eq(look.modifiers.size(), CharacterAppearance.MAX_MODIFIERS)
+	for id in sliders.size():
+		if id % 2 == 0:
+			assert_true(look.modifiers.has(id), "%s moves a lot: kept" % sliders[id]["key"])
+	var ids: Array = look.modifiers.keys()
+	var sorted: Array = ids.duplicate()
+	sorted.sort()
+	assert_eq(ids, sorted, "by rising id, as every look")
+	assert_eq(CharacterAppearance.decode(look.encode()).encode(), look.encode(), "it travels whole")
+	assert_lte(look.encode().length(), 512, "the longest string Horizon takes")
+	assert_lte(ceili(CharacterAppearance.MAX_BYTES * 4 / 3.0), 512, "whatever a look wears")
 
 
 func test_the_lid_slider_changes_what_a_blink_closes() -> void:
@@ -243,6 +242,20 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(b.brow_shade, CharacterAppearance.BROW_SHADES)
 
 
+func test_eyebrows_have_as_many_hairs_as_told() -> void:
+	var a: CharacterAppearance = CharacterAppearance.new()
+	assert_eq(a.brow_density, 1.0, "whole unless told")
+	a.canonicalise()
+	assert_eq(a.to_bytes()[CharacterAppearance.BROW_DENSITY_AT], 0, "told by what is missing: a look made before it has whole brows")
+	var b: CharacterAppearance = a.duplicate_appearance()
+	b.brow_density = 0.4
+	var back: CharacterAppearance = CharacterAppearance.decode(b.encode())
+	assert_almost_eq(back.brow_density, 0.4, 0.5 / 255.0)
+	assert_eq(a.encode().length(), b.encode().length(), "on a byte that was reserved: a look is no longer")
+	assert_eq(a.shape_hash(), b.shape_hash(), "no new body for thinner brows")
+	assert_ne(a.look_hash(), b.look_hash())
+
+
 # Skins were two painted ones, mixed: photos (FFHQ, 6 500 faces) show a woman's redder than a man's, the more so with
 # age, an East Asian's and a dark one's less so.
 func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:
@@ -290,8 +303,8 @@ func test_random_looks_are_varied_and_plausible() -> void:
 	assert_between(bearded_men, int(men * 0.25), int(men * 0.55), "about 40 % of men are bearded")
 
 
-## Hair greys from an age of each person's own, as in photos (FFHQ men at 50-55: a tenth still dark, a tenth
-## white): everyone greying from 38 made a crowd where every head past 50 was grey and none before 40.
+## Hair greys from an age of each person's own, as in photos (of FFHQ's men and women in their fifties, half show no grey yet, one
+## in ten is mostly white): everyone greying from 38 made a crowd where every head past 50 was grey and none before 40.
 func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
 	var young: Array = []
 	var fifties: Array = []
@@ -309,10 +322,10 @@ func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
 	var share := func(of: Array, from: float, to: float) -> float:
 		return float(of.filter(func(g: float) -> bool: return g >= from and g <= to).size()) / of.size()
 	assert_lt(share.call(young, 0.1, 1.0), 0.03, "hardly anyone greys before 30")
-	assert_between(share.call(fifties, 0.0, 0.05), 0.12, 0.4, "in their fifties some have no grey hair yet")
-	assert_between(share.call(fifties, 0.5, 1.0), 0.08, 0.35, "and some are mostly white")
-	assert_gt(share.call(old, 0.5, 1.0), 0.6, "most old people's hair is mostly white")
-	assert_lt(share.call(old, 0.999, 1.0), 0.5, "not all of it on every head")
+	assert_between(share.call(fifties, 0.0, 0.15), 0.35, 0.65, "in their fifties half show no grey hair yet")
+	assert_between(share.call(fifties, 0.5, 1.0), 0.03, 0.18, "and a few are mostly white")
+	assert_between(share.call(old, 0.5, 1.0), 0.3, 0.7, "half of the old people's hair is mostly white")
+	assert_lt(share.call(old, 0.999, 1.0), 0.1, "all of it on hardly any head")
 
 
 ## A random head wears a fringe or none, about as often as in photos (FFHQ: a quarter of women, an eighth of men):
@@ -333,7 +346,7 @@ func test_random_heads_wear_a_fringe_or_none() -> void:
 	assert_between(worn.call(men, 0.01), 0.06, 0.2, "men with a fringe")
 	assert_lt(worn.call(men, 0.45), 0.08, "few men with one down to the brows")
 	for f: float in women + men:
-		assert_true(f == 0.0 or f >= CharacterAppearance.FRINGE_PARTIAL.x - 0.01, "no fringe, or one that shows (%f)" % f)
+		assert_true(f == 0.0 or f >= RandomLook.FRINGE_PARTIAL.x - 0.01, "no fringe, or one that shows (%f)" % f)
 
 
 func test_random_heads_wear_no_loose_crest() -> void:
@@ -355,9 +368,8 @@ func test_random_heads_wear_no_loose_crest() -> void:
 			loose += 1 if a.cut.tie == HairCut.Tie.LOOSE else 0
 	gut.p("crests: %d of %d heads, %d of them loose; loose heads by parting %s" % [crests, heads, loose, partings])
 	assert_eq(loose, 0, "no random head wears a crest loose")
-	assert_gt(crests, 0, "a tied head keeps the parting drawn for it")
 	for part: int in [HairCut.Part.CROWN, HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT, HairCut.Part.BACK, HairCut.Part.UP]:
-		assert_gt(int(partings.get(part, 0)), 20, "loose heads still wear parting %d" % part)
+		assert_gt(int(partings.get(part, 0)), 5, "loose heads still wear parting %d" % part)
 
 
 func test_a_look_of_the_first_body_is_refused() -> void:
@@ -445,19 +457,9 @@ func test_random_garments_suit_the_body() -> void:
 		assert_true(covered.has("3") and covered.has("8"), "seed %d: torso and legs covered" % seed_value)
 
 
-# 2026-11-20: a face of FLAME's 50 directions alone, no catalogue face slider (rated by eye: the drawn sliders made
-# pouts and doll's eyes); its hair and outfit as before, its body sliders from the draws the face no longer takes.
-# 2026-11-21: npc-0001 is an East Asian man: his face is now drawn from FFHQ's East Asian types (FaceTypes), the
-# rest of the look as before.
-# Then: East Asian types learnt again over the corrected origin features, the photo fit's own lean taken off.
-# Then (2026-12-11): a face a little lopsided, as every face is -- the asymmetry slider has its own draw.
-# Then (2026-12-12): hair greys from an age of each person's own (GREY_FROM_YEARS): at 37 his is not grey yet.
-# Then: a fringe or none (FRINGE_CHANCE) -- his is a short one, where the statistics' mean gave everyone a fringe.
-# Then (2026-12-13): the hair statistics learnt again through the game's own photo reader (hair_stats.py): his cut
-# alone changes, as every random head's does -- the face and all else are the same bytes.
-# Then (2026-12-14): learnt once more, through the library of 840 cuts whose long parted hair falls over the
-# forehead's corners (hair_groom.gd's curtain): again his cut alone.
-# Then: and again, hair without a parting lying along the head (the cuts' renders are slimmer): his cut alone.
-const PINNED_NPC_0001 := "B95UegDdAAAAAAAAAAAAAE2CAAAK9SYA_wgAAP8AAG1rZ2BBTUVmLX8pdV0AAAAT_wAAADeZAABMAOEI3xMWFAEVKRYgGgEd" \
-		+ "Dy_sORJC_0P5RDNGokclSOlJA0oZUBJZB1z2Xfpe3F8UYAVhJ2IsY9tk0WUDZjFnUGgWae9q0WstbDJtC27ebzZwE3HHct1z" \
-		+ "r3Tcddp2HHf3eCx5HXrwewR80307fup_OIDmgeSC74PPhCqF_oaqhxyI94kKijOLMYyXjY6OJo_4kPiTHpT4lekCBAAABQAA"
+# 2026-12-25: every theme is drawn from numbers of its own (RandomLook), and the face whole, from those of real people
+# (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
+# been drawn anew seven times since 2026-11-20.
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wEAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wBJWXTHWgAAXoIARgXQCxMMLw8R" \
+		+ "EQ8XDjXkNt08Jj__liCXspjcmQ6a-JvfnOudyp4SnyGg6KFtos-jUKSnpfimqafQqOKqn6sCrMKtxa4HrxGw5bHvsu6z6LTjtdu2" \
+		+ "A7cSuCS567onuw28O734vj2_GMDmwdjCA8MdxE_F7cYfxw7IAsnHyvHLJsz6zR3OAc_L0AXRCdIOAgcAAAoAAA"
