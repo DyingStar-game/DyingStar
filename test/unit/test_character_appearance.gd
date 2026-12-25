@@ -109,6 +109,7 @@ func test_a_version_7_look_keeps_its_marks_where_they_were() -> void:
 		assert_not_null(back, "a version 7 look reads")
 		assert_eq(back.modifiers, a.modifiers, "its sliders")
 		assert_eq(back.garments, a.garments, "its garments")
+		assert_almost_eq(back.brow_density, CharacterAppearance.BROWS_BEFORE, 0.5 / 255.0, "as much brow as it had")
 		for flaw in CharacterAppearance.SKIN_FLAWS:
 			assert_eq(float(back.get(flaw)), 0.0, "no %s" % flaw)
 		# What its marks were laid out by: the hash of its shape, as version 7 worked it out.
@@ -246,7 +247,7 @@ func test_eyebrows_have_as_many_hairs_as_told() -> void:
 	var a: CharacterAppearance = CharacterAppearance.new()
 	assert_eq(a.brow_density, 1.0, "whole unless told")
 	a.canonicalise()
-	assert_eq(a.to_bytes()[CharacterAppearance.BROW_DENSITY_AT], 0, "told by what is missing: a look made before it has whole brows")
+	assert_eq(a.to_bytes()[CharacterAppearance.BROW_DENSITY_AT], 0, "told by what is missing")
 	var b: CharacterAppearance = a.duplicate_appearance()
 	b.brow_density = 0.4
 	var back: CharacterAppearance = CharacterAppearance.decode(b.encode())

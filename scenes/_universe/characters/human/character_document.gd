@@ -16,7 +16,8 @@ extends RefCounted
 ##
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
 ## new version: a document without them has brows of the hair's colour and bare lips. So did the skin's flaws (0 without
-## them) and its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_of_shape).
+## them), its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_of_shape) and
+## "eyebrow_density" (without it, brows as full as they were drawn by then: CharacterAppearance.BROWS_BEFORE).
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
 ##
@@ -131,7 +132,7 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.eyebrows = _find_asset("eyebrows", d.get("eyebrows"), warnings)
 	look.eyelashes = _find_asset("eyelashes", d.get("eyelashes"), warnings)
 	look.brow_shade = int(d.get("eyebrow_shade", 0)) if typeof(d.get("eyebrow_shade")) in [TYPE_INT, TYPE_FLOAT] else 0
-	look.brow_density = _f(d, "eyebrow_density", 1.0)
+	look.brow_density = _f(d, "eyebrow_density", CharacterAppearance.BROWS_BEFORE)
 	var lips: Variant = d.get("lips", BARE_LIPS)
 	if typeof(lips) == TYPE_STRING and String(lips) != BARE_LIPS:
 		look.lip_colour = CharacterAppearance.LIP_NAMES.find(String(lips)) + 1

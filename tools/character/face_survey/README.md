@@ -315,7 +315,7 @@ photos are taken (`--rise=7`), and no longer from the creator's camera, 3 degree
 over the brows: seen as the photos are, the hair picked comes 0.55 spread off a man's (0.61 through the renders from
 under; nearer on 65 heads of 96) and 0.64 off a woman's (0.68; 49 of 84).
 After `hair_stats.py`: set `RandomLook.FRINGE_WOMAN` and `FRINGE_MAN_YOUNG` again (`test_random_heads_wear_a_fringe_or_none`:
-17 % of random men, the young above all, and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
+15 % of random men, the young above all, and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
 `test_character_appearance.gd` -- its hair, beard and brows alone may change: each theme is drawn from numbers of its
 own (`RandomLook.Numbers`).
 

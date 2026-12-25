@@ -118,7 +118,8 @@ func test_lips_and_brows_colours_are_kept_by_name() -> void:
 	assert_eq(back["warnings"], [], "a document without them is read as before")
 	assert_eq((back["look"] as CharacterAppearance).lip_colour, 0)
 	assert_eq((back["look"] as CharacterAppearance).brow_shade, 0)
-	assert_eq((back["look"] as CharacterAppearance).brow_density, 1.0, "as full as their style is drawn")
+	assert_almost_eq((back["look"] as CharacterAppearance).brow_density, CharacterAppearance.BROWS_BEFORE, 0.5 / 255.0,
+			"as much brow as it had")
 	doc["lips"] = "retired_colour"
 	back = CharacterDocument.from_document(doc)
 	assert_eq((back["warnings"] as Array).size(), 1, "an unknown colour: bare lips and a warning")
@@ -131,6 +132,7 @@ func test_missing_fields_take_their_defaults() -> void:
 	var plain := CharacterAppearance.new()
 	plain.canonicalise()
 	plain.skin_seed = plain.seed_of_shape()
+	plain.brow_density = CharacterAppearance.BROWS_BEFORE
 	assert_eq((back["look"] as CharacterAppearance).encode(), plain.encode(), "an empty document is the default look")
 
 

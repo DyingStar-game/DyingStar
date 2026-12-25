@@ -31,7 +31,8 @@ extends RefCounted
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
 ##
-## Versions 7 (no seed nor flaws, N at 56: a skin with none, its seed what its marks were laid out by, the shape), 6
+## Versions 7 (no seed, flaws nor brow density, N at 56: a skin with none, its seed what its marks were laid out by, the
+## shape, and BROWS_BEFORE), 6
 ## (nor garments: the outfit at byte 29, worn as the garments the catalogue lists for it), 5 (a cut of 11 bytes: no
 ## flyaways, beard at 47, N at 55), 4 (10 bytes: nor a low hairline), 3 (no hair or beard settings, N at 36) and 2 (nor
 ## skin details, N at 30) are still read: before version 4 the hair and the beard are their style's settings (HairCut /
@@ -73,6 +74,10 @@ const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
 ## Where what is missing of the eyebrows is.
 const BROW_DENSITY_AT: int = 64
+## brow_density of the looks made before it was told (up to version 7, and the documents without it). Their brows lost the
+## hairs that lay under the skin: 138 of those looks, drawn as they were and as they are, have the same brows at this one,
+## where their style whole would weigh 1.4 times theirs.
+const BROWS_BEFORE: float = 0.66
 ## How much a beard curls (BeardCut.curl) under straight hair and under the curliest: no man's is quite straight.
 const BEARD_CURL := Vector2(0.15, 1.0)
 ## The skin's details, each 0..1, in their byte order (30..35).
@@ -170,6 +175,7 @@ var lip_colour: int = 0
 ## hair leaves the brows their colour, and many brows are darker than the head's hair.
 var brow_shade: int = 0
 ## How many of their style's hairs the eyebrows have, 0 (none) .. 1 (all): thin brows, plucked ones, those age empties.
+## BROWS_BEFORE in a look made before it.
 var brow_density: float = 1.0
 ## Slider id -> value (-1..1, or 0..1 for a one-sided slider).
 var modifiers: Dictionary = {}
@@ -391,6 +397,8 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		for i in SKIN_FLAWS.size():
 			a.set(SKIN_FLAWS[i], data[SKIN_FLAWS_AT + i] / 255.0)
 		a.brow_density = (255 - data[BROW_DENSITY_AT]) / 255.0
+	else:
+		a.brow_density = BROWS_BEFORE
 	a.canonicalise()
 	if data[0] < 8:
 		a.skin_seed = a.seed_of_shape()
