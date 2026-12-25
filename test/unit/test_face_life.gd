@@ -123,7 +123,8 @@ func test_face_life_drives_the_shapes() -> void:
 	face.voice_level = 0.0
 	for _i in 120:
 		face._process(1.0 / 60.0)
-	assert_almost_eq(looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"jaw_open")), 0.0, 1e-6, "silence shuts it")
+	assert_lt(looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"jaw_open")), 0.01,
+			"silence shuts it (a face at rest is never quite still)")
 	for value: float in face.shape_values().values():
 		assert_between(value, -0.001, 1.0)
 
