@@ -76,6 +76,7 @@ var _portrait: MeshInstance3D = null  # the hair drawn hair by hair, while shown
 var _portrait_key: int = 0  # whose it is (HairPortrait.key_of)
 var _portrait_cut: String = ""  # its cut's key: the same cut on another face keeps it until its own is built
 var _portrait_for_double: bool = false  # only the mirrors' double shows it (set_hair_portrait)
+var _whole_edges: bool = false  # drawn without soft edges of their own (_smooth_edges)
 var _portrait_in: float = 0.0  # how far it has taken the shared mesh's place, 0..1 (_take_turns)
 var _beard: MeshInstance3D = null  # the beard drawn hair by hair, while shown; its key and its cut's likewise
 var _beard_key: int = 0
@@ -221,6 +222,7 @@ func near_eye(eye: Vector3) -> void:
 		return
 	var head: Vector3 = _skeleton.global_transform * _skeleton.get_bone_global_pose(_skeleton.find_bone("Head")).origin
 	set_hair_portrait(HairPortrait.seat(get_instance_id(), head.distance_to(eye)))
+	_smooth_edges()
 
 
 ## The MeshInstance3D of the baked head (face, eyes, mouth), or null while the imported body is shown.
@@ -409,6 +411,7 @@ func _take_beard() -> bool:
 	_beard_follower = BeardFollower.new()
 	_beard.add_child(_beard_follower)
 	_hair_carrier().add_child(_beard)
+	_smooth_edges(true)
 	_show_hair()
 	return true
 
@@ -436,8 +439,21 @@ func _take_hair() -> bool:
 	if _hair != null:  # it moves with the shared mesh from its first frame
 		_portrait.set_instance_shader_parameter(&"hair_motion", _hair.get_instance_shader_parameter(&"hair_motion"))
 	_hair_carrier().add_child(_portrait)
+	_smooth_edges(true)
 	_show_hair()
 	return true
+
+
+## Leave the hairs drawn hair by hair their own soft edges, or none where the view that shows them smooths them
+## (HairPortrait.smooths): a mirror's does not. [param anew]: one was just made.
+func _smooth_edges(anew: bool = false) -> void:
+	var whole: bool = not _portrait_for_double and HairPortrait.smooths(get_viewport())
+	if whole == _whole_edges and not anew:
+		return
+	_whole_edges = whole
+	for node: MeshInstance3D in [_portrait, _beard]:
+		if node != null:
+			(node.material_override as ShaderMaterial).set_shader_parameter(&"whole_edges", 1.0 if whole else 0.0)
 
 
 ## Whether the hairs drawn hair by hair, or the shared mesh's, are on their way in or out.

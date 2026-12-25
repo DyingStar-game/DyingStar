@@ -317,6 +317,20 @@ func test_coily_hairs_wind_in_coils_of_their_own() -> void:
 		assert_gte(p.segments / coil.z, 6.0, "%s: a turn is drawn with points enough to be round" % id)
 
 
+func test_hairs_keep_whole_edges_where_the_view_smooths_them() -> void:
+	var view := SubViewport.new()
+	autofree(view)
+	assert_false(HairPortrait.smooths(null), "no view: soft edges")
+	assert_false(HairPortrait.smooths(view), "nothing smooths them")
+	view.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA
+	assert_false(HairPortrait.smooths(view), "nor does a filter over the picture")
+	view.msaa_3d = Viewport.MSAA_2X
+	assert_true(HairPortrait.smooths(view), "MSAA does, sample by sample")
+	view.msaa_3d = Viewport.MSAA_DISABLED
+	view.use_taa = true
+	assert_true(HairPortrait.smooths(view), "and TAA, frame after frame")
+
+
 func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	var mesh: ArrayMesh = HairPortrait.mesh_of(8, 1600)
 	assert_same(HairPortrait.mesh_of(8, 1600), mesh, "one for every head")

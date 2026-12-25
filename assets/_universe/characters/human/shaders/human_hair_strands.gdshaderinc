@@ -22,6 +22,10 @@ uniform float tip_width : hint_range(0.0, 1.0) = 0.45;
 uniform float hairline_width : hint_range(0.0, 1.0) = 0.35;
 // Soft edge added on each side of a hair (pixels): wider = smoother edges, a little more blur.
 uniform float expand_pixels : hint_range(0.3, 2.0) = 0.7;
+// 1 = a hair a pixel wide or more has no soft edge: the viewport's own smoothing (MSAA, TAA: HairPortrait.smooths) does it,
+// each sample taking the hair in front of it. Laid over one another, soft edges are hidden by any hair drawn after them,
+// though it lies behind: a dotted dark line between two light hairs.
+uniform float whole_edges : hint_range(0.0, 1.0) = 0.0;
 // The least a hair's strip is opaque, 0..1, however thin and far, for hairs that drop with distance
 // (levels of detail) without lod_compensate: what is left must cover more; lower = hair thins out with distance.
 uniform float min_coverage : hint_range(0.0, 1.0) = 0.6;
@@ -637,6 +641,9 @@ void vertex() {
 #endif
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
 	drawn_half = true_half > 0.0 ? max(true_half, 0.5) + expand_pixels : 0.0;
+	if (whole_edges > 0.5 && true_half >= 0.5) {
+		drawn_half = true_half;
+	}
 	at += across * (strip_uv.x - 0.5) * 2.0 * drawn_half * pixel;
 #ifdef HAIR_PORTRAIT
 	dropped = dropped || fract(own.x * 57.31) >= hair_colour.a;
@@ -689,7 +696,7 @@ void fragment() {
 	// drawn a pixel wide (plus the edge) and covers only its share of that: summed across the strip, as
 	// much as its true width.
 	float dist = abs(strip_uv.x - 0.5) * 2.0 * drawn_half;
-	float cover = clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
+	float cover = whole_edges > 0.5 && true_half >= 0.5 ? 1.0 : clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
 	if (true_half < 0.5) {
 		// Where the hair thins out (the hairline) its hairs are finer, the floor lower: the skin shows through.
 		float floor_cover = lod_compensate + lod_by_point > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)

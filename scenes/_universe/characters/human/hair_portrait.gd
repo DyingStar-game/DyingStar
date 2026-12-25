@@ -445,6 +445,13 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 	return mat
 
 
+## Whether [param view] smooths the edges of what it draws sample by sample (MSAA) or frame after frame (TAA, FSR 2): a hair
+## then needs no soft edge of its own (the shader's whole_edges).
+static func smooths(view: Viewport) -> bool:
+	return view != null and (view.msaa_3d != Viewport.MSAA_DISABLED or view.use_taa
+			or view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
+
+
 ## A node that draws these hairs, in the frame of the style's shared mesh, casting no shadow (that mesh does). Main
 ## thread.
 func instance(style: ShaderMaterial, moves: bool) -> MeshInstance3D:
