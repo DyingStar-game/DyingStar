@@ -339,24 +339,33 @@ func _build_rows(keep_place: bool = false) -> void:
 		MenuFocus.take.call_deferred(_rows)
 
 
+## The sex, the age and the origins carry the face with them: what sets it apart stays, the mean it is set around moves
+## (FacePopulation; nothing for a face that is not one of its own).
 func _shape_rows() -> void:
+	var apart: PackedFloat32Array = FacePopulation.own(look)
+	var with_face := func(change: Callable) -> Callable:
+		return func(v: float) -> void:
+			change.call(v)
+			FacePopulation.wear(look, apart)
 	_rows.add_child(_factory.header("%%CHAR_SUB_SHAPE"))
-	_macro_row("%%CHAR_GENDER", "gender")
+	_macro_row("%%CHAR_GENDER", "gender", with_face)
 	_slider_row("%%CHAR_AGE", HumanMacros.MIN_YEARS, HumanMacros.MAX_YEARS, 1.0, roundf(look.years()),
 			func(v: float) -> String: return "%d" % int(v),
-			func(v: float) -> void: look.macros["age"] = HumanMacros.age_of(v), "macro:age")
+			with_face.call(func(v: float) -> void: look.macros["age"] = HumanMacros.age_of(v)), "macro:age")
 	_macro_row("%%CHAR_HEIGHT", "height")
 	_modifier_rows(&"shape")
 	_rows.add_child(_factory.header("%%CHAR_ORIGIN"))
 	var origins: Array = CharacterAppearance.catalogue().get("origin_labels", [])
 	for i in mini(origins.size(), CharacterAppearance.ORIGINS):
 		_slider_row(String(origins[i]), 0.0, 1.0, 1.0 / 255.0, look.origins[i], _percent,
-				func(v: float) -> void: look.origins[i] = v, "origin:%d" % i)
+				with_face.call(func(v: float) -> void: look.origins[i] = v), "origin:%d" % i)
 
 
-func _macro_row(label_key: String, macro: String) -> void:
+## [param wrap] makes of a slider's change what else it brings (none: the change alone).
+func _macro_row(label_key: String, macro: String, wrap := Callable()) -> void:
+	var change := func(v: float) -> void: look.macros[macro] = v
 	_slider_row(label_key, 0.0, 1.0, 1.0 / 255.0, look.macros[macro], _percent,
-			func(v: float) -> void: look.macros[macro] = v, "macro:" + macro)
+			wrap.call(change) if wrap.is_valid() else change, "macro:" + macro)
 
 
 ## The face or body sliders of one catalogue tab (head, nose, torso...), in catalogue order. A face slider stops where

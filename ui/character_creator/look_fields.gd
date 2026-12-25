@@ -205,6 +205,7 @@ static func draw(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 		for k: String in free:
 			if k.begins_with("mod:") and _is_face_slider(k):
 				_draw_face_slider(current, out, k, rng)
+		_carry_face(current, out, free)
 	_restore(current, out, locks, keys if not whole else all_keys())
 	_finish(out)
 	return out
@@ -239,6 +240,7 @@ static func vary(current: CharacterAppearance, keys: Array, locks: Dictionary, s
 				var target: Object = out.cut if kind == "cut" else out.beard_cut
 				if target.get(name) is float:
 					target.set(name, clampf(float(target.get(name)) + rng.randfn(0.0, VARY_CUT), 0.0, 1.0))
+	_carry_face(current, out, keys)
 	_restore(current, out, locks, keys)
 	_finish(out)
 	return out
@@ -280,6 +282,14 @@ static func _axis_shares(id: String) -> Dictionary:
 		if String(axis[0]) == id:
 			return axis[2]
 	return {}
+
+
+## The face of [param out] set among the people it is now of, when its sex, age or origins were changed ([param changed]:
+## the keys that were) and its face was not: [param current]'s, as the creator's own sliders carry it (FacePopulation).
+static func _carry_face(current: CharacterAppearance, out: CharacterAppearance, changed: Array) -> void:
+	var whose: bool = changed.any(func(k: String) -> bool: return k in ["macro:gender", "macro:age"] or k.begins_with("origin:"))
+	if whose and not changed.any(func(k: String) -> bool: return k.begins_with("mod:" + FacePopulation.PREFIX + "Real")):
+		FacePopulation.wear(out, FacePopulation.own(current))
 
 
 static func _origins_locked(locks: Dictionary) -> bool:
