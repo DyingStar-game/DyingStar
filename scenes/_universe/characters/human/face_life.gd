@@ -170,6 +170,9 @@ var expression: StringName = &"neutral"
 ## unless told.
 var daylight: float = LIT_ROOM
 
+## The rig that turns the head to who is looked at, if this body has one (BodyGaze sets it).
+var body_gaze: BodyGaze = null
+
 var _looks: HumanAppearance
 var _rng := RandomNumberGenerator.new()
 var _values: Dictionary = {}  # life shape -> weight of this frame
@@ -478,13 +481,17 @@ func _angles_to_viewer(head: MeshInstance3D) -> Vector2:
 		if camera == null:
 			return nothing
 		target = camera.global_position
-	var pose: Transform3D = skeleton.get_bone_global_pose(_head_bone)
-	if absf(pose.basis.determinant()) < 1e-4:
-		return nothing  # our own head, collapsed in first person
-	# The head's turn from its rest, in the skeleton's frame: there the face looks along +Z, +X is its left.
-	var turn: Basis = pose.basis.orthonormalized() * skeleton.get_bone_global_rest(_head_bone).basis.orthonormalized().inverse()
-	var eyes: Vector3 = pose.origin + turn * EYES_FROM_HEAD
-	var to: Vector3 = turn.inverse() * (skeleton.global_transform.affine_inverse() * target - eyes)
+	# The head's turn from its rest, in the skeleton's frame, and its eyes: there the face looks along +Z, +X is its left.
+	var head_now := Transform3D()
+	if body_gaze != null and body_gaze.active:
+		head_now = body_gaze.head_shown()
+	else:
+		var pose: Transform3D = skeleton.get_bone_global_pose(_head_bone)
+		if absf(pose.basis.determinant()) < 1e-4:
+			return nothing  # our own head, collapsed in first person
+		head_now.basis = _turn_of(skeleton, _head_bone)
+		head_now.origin = pose.origin + head_now.basis * EYES_FROM_HEAD
+	var to: Vector3 = head_now.basis.inverse() * (skeleton.global_transform.affine_inverse() * target - head_now.origin)
 	var distance: float = to.length()
 	if distance < 0.3 or (distance > glance_range_m and not has_gaze_point):
 		return nothing
@@ -499,7 +506,8 @@ func _turn_neck(head: MeshInstance3D) -> void:
 	var skeleton := head.get_parent() as Skeleton3D
 	if skeleton == null or _head_bone == -1 or _chest_bone == -1:
 		return
-	var aside: float = rad_to_deg(head_yaw(_turn_of(skeleton, _chest_bone), _turn_of(skeleton, _head_bone)))
+	var aside: float = rad_to_deg(body_gaze.neck_turned() if body_gaze != null and body_gaze.active \
+			else head_yaw(_turn_of(skeleton, _chest_bone), _turn_of(skeleton, _head_bone)))
 	_values[&"neck_right"] = smoothstep(NECK_TURN_DEG.x, NECK_TURN_DEG.y, aside)
 	_values[&"neck_left"] = smoothstep(NECK_TURN_DEG.x, NECK_TURN_DEG.y, -aside)
 
