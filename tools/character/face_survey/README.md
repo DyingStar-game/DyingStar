@@ -322,8 +322,10 @@ Render it again when the cuts' shape changes (`pack_hair_library.py` has the com
 library itself, tell what the change alone does). On 2026-12-24, after the cuts were laid on the head, a head's hair is
 0.15 eye distance narrower: read through the old renders the 184 photos of the study gave cuts 0.60 spread off their
 photo's width for the women (0.36 for the hair's amount), 0.46 (0.28) through the new.
-On 2026-12-25 again, after the partings, the swept fringes and the coily hair: over nine measures of the outline men's
-cuts come 0.42 spread off their photo (0.44 through the old renders), women's as far off as before (0.58).
+On 2026-12-25 again, after the partings, the swept fringes and the coily hair; then from 7 degrees over the face, as
+photos are taken (`--rise=7`), and no longer from the creator's camera, 3 degrees under, whence the same hair stands lower
+over the brows: seen as the photos are, the hair picked comes 0.55 spread off a man's (0.61 through the renders from
+under; nearer on 65 heads of 96) and 0.64 off a woman's (0.68; 49 of 84).
 After `hair_stats.py`: set `CharacterAppearance.FRINGE_CHANCE` again (`test_random_heads_wear_a_fringe_or_none`:
 14 % of random men and 27 % of women wear a fringe, FFHQ's 13 % and 26 %), and update the pinned NPC of
 `test_character_appearance.gd` -- its hair alone may change (a new field or family must not move the look's own

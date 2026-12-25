@@ -7,12 +7,16 @@ game itself (measure_photos.tscn --only=hair: PhotoHair.measure), with the cut's
     godot --headless --path . res://tools/character/face_survey/hair_library_looks.tscn -- --out=<dir> --count=200 --short=200 --long=240
     for turn in 45 -45; do                             # the front view comes with each: one is kept
       godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --looks=<dir>/looks.json \
-          --out=<dir>/turn_$turn --turn=$turn --light=day --view=0.5 --size=1024
+          --out=<dir>/turn_$turn --turn=$turn --light=day --view=0.5 --size=1024 --rise=7
     done
     # <dir>/tiles/<name>_y0.png, <name>_y45.png, <name>_y-45.png: the front and the two turned views, renamed
     ls <dir>/tiles/*.png > tiles.txt
     godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=tiles.txt --out=m.json --only=hair
     python3 pack_hair_library.py <dir>/cuts.txt m.json [--out assets/_universe/characters/human/hair_library.json]
+
+Seen from 7 degrees over the face (--rise=7), as photos of people are taken (FFHQ: some 8 degrees). Seen as the
+creator's camera sees them, 3 degrees under, the same hair stands lower over the brows: the photos read, and the random
+hair drawn from their statistics, came out some 1.3 cm too tall on top (2026-12-25).
 
 A tile is <name>_y<yaw>.png; cuts.txt has "<name> <female 0|1> <cut bytes, hex>". Only our renders' numbers are
 kept: no person's data.
