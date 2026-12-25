@@ -84,6 +84,9 @@ class Baked:
 	## first-person camera's eye (CharacterAnimator.eye_point). A face's sliders move the eyes in the head, and
 	## the head sits on a neck whose length the body sets: taken from the bake, not from one character.
 	var eye_in_head := Vector3.ZERO
+	## The line the shoes rest on, over the ground the bare soles stand on (y = 0): its height under the ankles (x) and
+	## under the toes' joints (y), and how far past those joints the shoes go (z), all in m. Zero: barefoot.
+	var soles := Vector3.ZERO
 	## Scale the morphed body was given to stand at its order's height_m (Order.stature).
 	var stature: float = 1.0
 	## Time the bake took on its worker (ms).
@@ -160,6 +163,8 @@ const VISOR_FROM: float = 0.0074
 const VISOR_TO: float = 0.0134
 ## Bones that keep the body's own direction (no turn to the template's): the spine and the head.
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
+## Highest (m) a garment's lowest point is over the bare soles' ground for it to be under the foot: a shoe, not a hem.
+const SOLE_MOST_M: float = 0.035
 ## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
 ## (body_height): no slider moves the top of the head by more than a few centimetres among them.
 const CROWN_BAND_M: float = 0.1
@@ -215,6 +220,8 @@ static var _body_bones := PackedInt32Array()  # 4 per render vertex
 static var _body_weights := PackedFloat32Array()
 static var _asset_topology: Dictionary = {}  # HumanAssetData instance id -> [index cw, bones int32]
 static var _hips: int = -1
+static var _foot: int = -1  # the left ones
+static var _toes: int = -1
 static var _head: int = -1
 static var _pupil_points := PackedInt32Array()  # the morphed points of EYE_ZONE, each once (eye_in_head)
 static var _ball_points: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]  # BALL_ZONE's: the left eye's, the right's
@@ -297,6 +304,8 @@ static func _prepare_now(native: Object) -> void:
 	for asset: HumanAssetData in bank.assets:
 		_asset_topology[asset.get_instance_id()] = _topology_of(asset)
 	_hips = bank.bone_names.find("Hips")
+	_foot = bank.bone_names.find("LeftFoot")
+	_toes = bank.bone_names.find("LeftToes")
 	_head = bank.bone_names.find("Head")
 	var eye_zone: int = bank.zone_names.find(EYE_ZONE)
 	if eye_zone != -1:
@@ -712,6 +721,8 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 			if drawn.is_empty():
 				continue
 		var arrays: Array = _asset_surface(morph, points, asset, topology[0])
+		if asset.kind == &"garment":
+			_stand_on(baked, arrays[0], GarmentLibrary.around_the_foot(asset, _foot, _toes))
 		var shapes: Array = []
 		var eyes: PackedVector3Array = _eyeballs(points) if asset.kind == &"eyelashes" and order.live else PackedVector3Array()
 		for moved in moved_points:
@@ -965,6 +976,36 @@ static func _pose_skeleton(baked: Baked, bank: HumanBank, points: PackedVector3A
 		var eye: Vector3 = baked.rests[_head].origin + turns[_head] * (centre - joints[_head])
 		baked.eye_in_head = baked.rests[_head].affine_inverse() * eye
 	return joints
+
+
+## The shoes a body stands in: Baked.soles, from the garment vertices [param around] its left foot ([param fitted]: all of
+## the garment's). The line under them goes through the lowest one of the heel and the lowest one of the forefoot.
+static func _stand_on(baked: Baked, fitted: PackedVector3Array, around: PackedInt32Array) -> void:
+	if around.is_empty() or _foot == -1 or _toes == -1:
+		return
+	var carry: Transform3D = baked.rests[_foot] * baked.skin.get_bind_pose(_foot)
+	var ankle: Vector3 = baked.rests[_foot].origin
+	var ahead: Vector3 = (baked.rests[_toes].origin - ankle) * Vector3(1.0, 0.0, 1.0)
+	var length: float = ahead.length()
+	ahead /= length
+	var heel := Vector2(0.0, INF)  # along the foot from the ankle, height
+	var fore := Vector2(0.0, INF)
+	var tip: float = 0.0
+	for v in around:
+		var at: Vector3 = carry * fitted[v]
+		var along: float = (at - ankle).dot(ahead)
+		if along < length * 0.3:
+			if at.y < heel.y:
+				heel = Vector2(along, at.y)
+		elif along > length * 0.6 and at.y < fore.y:
+			fore = Vector2(along, at.y)
+		tip = maxf(tip, along - length)
+	if heel.y > SOLE_MOST_M or fore.y > SOLE_MOST_M:  # a trouser's hem, a sock: nothing under the foot
+		return
+	var rise: float = (fore.y - heel.y) / (fore.x - heel.x)
+	var soles := Vector3(heel.y - rise * heel.x, heel.y + rise * (length - heel.x), tip)
+	if baked.soles == Vector3.ZERO or soles.y < baked.soles.y:
+		baked.soles = soles
 
 
 static func _add_surface(importer: ImporterMesh, surface: Array, uv: PackedVector2Array, index: PackedInt32Array,

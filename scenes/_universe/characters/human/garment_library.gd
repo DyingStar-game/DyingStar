@@ -8,6 +8,7 @@ extends RefCounted
 static var _mutex: Mutex = Mutex.new()
 static var _assets: Dictionary = {}  # garment id -> HumanAssetData (null: missing, said once)
 static var _topology: Dictionary = {}  # HumanAssetData instance id -> [index clockwise, bones int32]
+static var _foot: Dictionary = {}  # HumanAssetData instance id -> its vertices around a foot
 
 
 ## The garment [param id] (its catalogue id), loaded once; null when it has no file (the error is pushed once).
@@ -48,6 +49,28 @@ static func worn(appearance: CharacterAppearance) -> Array[HumanAssetData]:
 static func topology(a: HumanAssetData) -> Array:
 	_mutex.lock()
 	var out: Array = _topology.get(a.get_instance_id(), [])
+	_mutex.unlock()
+	return out
+
+
+## The render vertices of the garment [param a] that go with one foot (its bones [param foot] and [param toes]) more than
+## with any other bone: found once. Empty for what does not reach the feet.
+static func around_the_foot(a: HumanAssetData, foot: int, toes: int) -> PackedInt32Array:
+	_mutex.lock()
+	var known: bool = _foot.has(a.get_instance_id())
+	var out: PackedInt32Array = _foot.get(a.get_instance_id(), PackedInt32Array())
+	_mutex.unlock()
+	if known:
+		return out
+	for v in a.bones.size() / 4:
+		var most: int = 0
+		for k in range(1, 4):
+			if a.bone_weights[v * 4 + k] > a.bone_weights[v * 4 + most]:
+				most = k
+		if a.bones[v * 4 + most] == foot or a.bones[v * 4 + most] == toes:
+			out.append(v)
+	_mutex.lock()
+	_foot[a.get_instance_id()] = out
 	_mutex.unlock()
 	return out
 

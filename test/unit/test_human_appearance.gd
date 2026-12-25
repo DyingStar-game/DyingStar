@@ -121,6 +121,40 @@ func test_a_body_baked_before_any_skeleton_does_not_spoil_the_next() -> void:
 		HumanMeshCache._template_rests = []
 
 
+func test_the_shoes_say_what_the_feet_stand_on() -> void:
+	# Against the mesh as it is drawn: the lowest of the heel and of the forefoot, in the pose at rest.
+	for id: String in ["mh_shoes01", "mh_shoes03", "mh_shoes04_female"]:
+		var look: CharacterAppearance = CharacterAppearance.random(29)
+		var worn: Array = look.garments.filter(
+				func(g: Array) -> bool: return not String(CharacterAppearance.garment_entries()[g[0]]["id"]).contains("shoes"))
+		look.garments = CharacterAppearance.canonical_garments(worn + [[CharacterAppearance.garment_index(id), 0]])
+		var puppet: Node3D = _puppet()
+		var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+		looks.set_appearance_now(look)
+		var skeleton: Skeleton3D = _skeleton(puppet)
+		var soles: Vector3 = skeleton.get_meta(&"soles", Vector3.ZERO)
+		assert_ne(soles, Vector3.ZERO, "%s is under the feet" % id)
+		assert_between(soles.z, 0.05, 0.11, "%s: its tip past the toes' joint (m)" % id)
+		var ankle: Vector3 = skeleton.get_bone_global_rest(skeleton.find_bone("LeftFoot")).origin
+		var toes: Vector3 = skeleton.get_bone_global_rest(skeleton.find_bone("LeftToes")).origin
+		var ahead: Vector3 = (toes - ankle) * Vector3(1.0, 0.0, 1.0)
+		var body: MeshInstance3D = looks.body_mesh()
+		var drawn: Transform3D
+		for i in body.skin.get_bind_count():
+			if body.skin.get_bind_name(i) == &"LeftFoot":
+				drawn = skeleton.get_bone_global_rest(skeleton.find_bone("LeftFoot")) * body.skin.get_bind_pose(i)
+		var under: float = INF  # the shoe's lowest point, over the line it is said to rest on
+		for s in body.mesh.get_surface_count():
+			if not body.mesh.surface_get_name(s).contains("shoes"):
+				continue
+			for v: Vector3 in body.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]:
+				var at: Vector3 = drawn * v
+				if at.x * ankle.x > 0.0:
+					var along: float = (at - ankle).dot(ahead.normalized()) / ahead.length()
+					under = minf(under, at.y - lerpf(soles.x, soles.y, along))
+		assert_almost_eq(under, 0.0, 0.004, "%s rests on that line" % id)
+
+
 func test_height_scales_the_whole_body() -> void:
 	var short: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var tall: CharacterAppearance = short.duplicate_appearance()

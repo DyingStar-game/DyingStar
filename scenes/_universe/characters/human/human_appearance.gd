@@ -723,6 +723,7 @@ func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 	_skeleton.motion_scale = baked.hips_height
 	_skeleton.set_meta(&"human_refit", true)
 	_skeleton.set_meta(&"eye_in_head", baked.eye_in_head)  # the first-person eye (CharacterAnimator.eye_point)
+	_skeleton.set_meta(&"soles", baked.soles)  # what the feet stand on (BodyIK)
 
 
 ## Replace the skinned meshes on the skeleton (the imported ones, or a previous bake) by the baked body.
