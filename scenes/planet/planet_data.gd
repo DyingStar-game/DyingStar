@@ -6042,7 +6042,7 @@ func apply_pack_canyon_globals() -> void:
 	var lut: Array = CanyonLinesScript.build_lut(CanyonLinesScript.stack(CanyonLinesScript.LUT_STACK), cset, lo, hi)
 	RenderingServer.global_shader_parameter_set(&"canyon_pack_lut", lut[0])
 	RenderingServer.global_shader_parameter_set(&"canyon_pack_range", Vector4(float(lut[1]), float(lut[2]), 1.0,
-			CanyonLinesScript.FLAT_STRATA))
+			CanyonLinesScript.stack_rubble_color().srgb_to_linear().get_luminance()))
 
 
 ## The set carving the pack tile that answers for elevation tile ([param ipix], [param nside]) (null: no line there),
@@ -7615,6 +7615,14 @@ func ground_vertex_tint_at(dir: Vector3, height_m: float = NAN) -> Color:
 	var cor_bd: BiomeDefinition = get_biome_by_type(ArideDesertCorundumPlateauTerrain.BIOME_TYPE) \
 			if corundum_default_biome else null
 	return PlanetChunk.road_ground_tint(self, dir, zone, cor_bd, height_m)
+
+
+## The tone of the bare rock under the ground at [param dir], as a canyon's walls make their light and their dark of it
+## (canyon_rock.gdshaderinc): the ground's [param vertex] colour where that rock is the ground itself, else what the ground
+## shows, which is its light.
+func bare_rock_tone_at(dir: Vector3, vertex: Color) -> Color:
+	var shown := nova_ground_at(dir)
+	return vertex if shown.is_empty() else (shown.colour as Color) / 0.72
 
 
 ## The colour of a corundum plateau's rock at [param dir] at the depth of its canals (richer than on the plateau): what

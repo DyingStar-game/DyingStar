@@ -1,5 +1,5 @@
 @tool
-extends Node3D
+extends "res://scenes/planet/hung_rock.gd"
 ## The canal walls of one terrain chunk with their real relief (CanalWallNative): meshes hung on the chunk's own node,
 ## finer as the viewer comes near, none past [constant FAR_M], where the terrain's flat wall and its shader are enough.
 ## The flat wall stays: the relief stands in front of it, so no gap can open between two meshes of different pitch.
@@ -21,22 +21,15 @@ const GROUP_M := 90.0
 const HOLD := 0.12
 ## A new mesh starts on the shape of the one it replaces and takes its own in this long (s).
 const EASE_S := 1.2
-const CHECK_S := 0.2
-const PARAMETERS := [&"chunk_origin_mod", &"chunk_center_local", &"chunk_pitch_m"]
-## The one that changes once the chunk is there: where the star is.
-const STAR := &"star_dir_world"
 
 ## Pitch (m) of the same relief in the collision.
 const COLLISION_PITCH_M := 4.0
-
-const ChunkWork := preload("res://scenes/planet/chunk_work.gd")
 
 static var _script: Script
 static var _tried := false
 static var _mutex := Mutex.new()
 
 var _data: PlanetData
-var _chunk: MeshInstance3D
 var _groups: Array[Dictionary] = []
 ## Their making, on a worker (_grouped).
 var _grouping: ChunkWork
@@ -45,8 +38,6 @@ var _easing: Array[Dictionary] = []
 ## Around all of them, and is any drawn or being built?
 var _box := AABB()
 var _idle := true
-var _star: Variant
-var _wait := 0.0
 # Read on the main thread for the workers.
 var _centre := Vector3.ZERO
 var _slot := 0
@@ -156,11 +147,6 @@ func _process(delta: float) -> void:
 		_idle = _idle and g.node == null and g.work == null
 
 
-## The share [param step] of the way back to the shape replaced, as drawn: without a jerk at either end.
-static func eased(step: float) -> float:
-	return step * step * (3.0 - 2.0 * step)
-
-
 ## The pitch wanted at [param dist] m for a group drawn at [param now] (0 = not drawn).
 static func pitch_at(dist: float, now: float) -> float:
 	for level: Array in LEVELS:
@@ -180,21 +166,7 @@ static func _build(args: Array, tints: PackedColorArray, slot: int, from: float)
 	var count := (a[0] as PackedVector3Array).size()
 	if count == 0:
 		return null
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = a[0]
-	arrays[Mesh.ARRAY_NORMAL] = a[1]
-	arrays[Mesh.ARRAY_INDEX] = a[2]
-	arrays[Mesh.ARRAY_COLOR] = n.Colours(tints, a[4])
-	arrays[Mesh.ARRAY_CUSTOM0] = a[3]
-	arrays[Mesh.ARRAY_CUSTOM2] = a[5]
-	arrays[Mesh.ARRAY_CUSTOM3] = n.Weights(count, slot)
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-			(Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-			| (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM2_SHIFT)
-			| (Mesh.ARRAY_CUSTOM_RGBA8_UNORM << Mesh.ARRAY_FORMAT_CUSTOM3_SHIFT))
-	return mesh
+	return _mesh_from(a[0], a[1], a[2], n.Colours(tints, a[4]), null, a[3], a[5], n.Weights(count, slot))
 
 
 func _show(g: Dictionary, mesh: ArrayMesh, pitch: float) -> void:
@@ -204,32 +176,7 @@ func _show(g: Dictionary, mesh: ArrayMesh, pitch: float) -> void:
 	g.pitch = pitch
 	if mesh == null:
 		return
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = _chunk.get_active_material(0)
-	mi.layers = _chunk.layers
-	_follow(mi)
-	mi.set_instance_shader_parameter("nova_palette", _chunk.get_instance_shader_parameter("nova_palette"))
 	if g.step <= 0.0:
 		_easing.append(g)
 	g.step = 1.0
-	mi.set_instance_shader_parameter(&"lod_morph", 1.0)
-	add_child(mi)
-	g.node = mi
-
-
-## What the chunk's shader is told per chunk.
-func _follow(mi: MeshInstance3D) -> void:
-	for p: StringName in PARAMETERS:
-		mi.set_instance_shader_parameter(p, _chunk.get_instance_shader_parameter(p))
-	mi.set_instance_shader_parameter(STAR, _chunk.get_instance_shader_parameter(STAR))
-
-
-## The star has moved since the last look: all of them are told.
-func _turn_to_star() -> void:
-	var star: Variant = _chunk.get_instance_shader_parameter(STAR)
-	if star == _star:
-		return
-	_star = star
-	for mi: MeshInstance3D in get_children():
-		mi.set_instance_shader_parameter(STAR, star)
+	g.node = _hung(mesh, 1.0)
