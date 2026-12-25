@@ -145,6 +145,36 @@ func test_an_elbow_goes_where_its_arm_is_most_at_ease() -> void:
 		assert_lt(there.distance_to(wrist), 0.002, "%s: and the wrist is where it was asked" % what)
 
 
+# Was (2026-12-25): looked for all round the arm at its first hold only, an elbow went to the next things held from there, and stayed
+# where the last one had left it more often than not.
+func test_each_thing_held_has_its_own_elbow() -> void:
+	for what: String in HELD:
+		var side: int = HELD[what][0]
+		var holds: Array = [[], []]
+		holds[side] = HELD[what].slice(1)
+		_rig.drop()
+		_hold(holds, DT * 1.5)
+		_rig._process_modification_with_delta(DT)
+		var own: float = _rig._holds[side].elbow
+		for other: String in HELD:
+			if other == what or HELD[other][0] != side:
+				continue
+			for apart: bool in [true, false]:
+				var before: Array = [[], []]
+				before[side] = HELD[other].slice(1)
+				_rig.drop()
+				for frame in 30:
+					_hold(before, DT * 1.5)
+					_rig._process_modification_with_delta(DT)
+				if apart:
+					_hold([], 1.0)
+				for frame in (1 if apart else 60):
+					_hold(holds, DT * 1.5)
+					_rig._process_modification_with_delta(DT)
+				assert_almost_eq(rad_to_deg(_rig._holds[side].elbow), rad_to_deg(own), 6.0,
+						"%s after %s, %s" % [what, other, "the hand free between" if apart else "straight from it"])
+
+
 func test_a_hand_let_go_is_the_clip_s_again() -> void:
 	var before: Array = range(_skeleton.get_bone_count()).map(
 			func(b: int) -> Quaternion: return _skeleton.get_bone_pose_rotation(b))

@@ -36,6 +36,11 @@ public partial class BodyFeetNative : RefCounted
     private const double HoldReachM = 0.14, HoldTurn = 35.0 * Deg;
     /// <summary>That small step: its length (s) and how high (m) the foot is lifted.</summary>
     private const double StepS = 0.28, StepLiftM = 0.035;
+    /// <summary>
+    /// A body that is this far (m) from where it was the frame before, and further than it goes in this long (s), has been put
+    /// there: a teleport, or it walked on while nobody saw it. Its feet are not where they were held.
+    /// </summary>
+    private const double JumpM = 0.3, JumpS = 0.2;
     /// <summary>How fast (1/s) what is left of a hold fades once the foot is in the air.</summary>
     private const double LetGoRate = 9.0;
     /// <summary>Slowest speed (m/s) at which the body is walking rather than standing (CharacterAnimator.MOVE_EPSILON).</summary>
@@ -249,9 +254,16 @@ public partial class BodyFeetNative : RefCounted
             // Another frame under the same feet (boarding, a building's threshold): what is held is where it is seen.
             Transform3D moved = toParent * _wasToParent.AffineInverse();
             _wasToParent = toParent;
-            _rise = moved.Basis * _rise;
-            _climbs = moved.Basis * _climbs;
-            _ways = moved.Basis * _ways * moved.Basis.Transposed();
+            if (_fresh)  // the feet were not followed on the way (a ride, seated): the slope was another place's
+            {
+                ForgetSlope();
+            }
+            else
+            {
+                _rise = moved.Basis * _rise;
+                _climbs = moved.Basis * _climbs;
+                _ways = moved.Basis * _ways * moved.Basis.Transposed();
+            }
             _slopeFrom = toParent.Origin;
             foreach (Leg leg in _legs)
             {
@@ -259,6 +271,10 @@ public partial class BodyFeetNative : RefCounted
                 leg.HeldAhead = moved.Basis * leg.HeldAhead;
                 leg.RayFrom = Vector3.Inf;
             }
+        }
+        else if (toParent.Origin.DistanceTo(_wasToParent.Origin) > JumpM + velocity.Length() * JumpS)
+        {
+            _fresh = true;
         }
         _toParent = toParent;
         _velocity = velocity;
@@ -285,9 +301,7 @@ public partial class BodyFeetNative : RefCounted
         _slopeFrom = _toParent.Origin;
         if (far > 1.0)  // elsewhere: a teleport, a ride
         {
-            _rise = Vector3.Zero;
-            _climbs = Vector3.Zero;
-            _ways = new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero);
+            ForgetSlope();
         }
         else if (Math.Abs(climbed) < far * SlopeMost)
         {
@@ -303,6 +317,13 @@ public partial class BodyFeetNative : RefCounted
             _climbs = _climbs * SlopeKeeps + along * (climbed / far);
             _rise = known.Inverse() * _climbs;
         }
+    }
+
+    private void ForgetSlope()
+    {
+        _rise = Vector3.Zero;
+        _climbs = Vector3.Zero;
+        _ways = new Basis(Vector3.Zero, Vector3.Zero, Vector3.Zero);
     }
 
     /// <summary>

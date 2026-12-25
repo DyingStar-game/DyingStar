@@ -198,6 +198,44 @@ func test_the_slope_is_learned_from_the_way_gone() -> void:
 	assert_eq(_rig._feet.Rise(), Vector3.ZERO, "elsewhere, nothing is known of the ground")
 
 
+# Was (2026-12-25): the slope learned before a ride was still the ground's where one got off.
+func test_a_slope_stays_where_it_was_learned() -> void:
+	var rise := Vector3(0.25, 0.0, -0.4)
+	var at := Vector3.ZERO
+	_rig.drive(1.0, Transform3D.IDENTITY, 1, Vector3.ZERO, 0.0)
+	_rig._process_modification_with_delta(DT)
+	for step in 120:
+		at += Vector3(cos(step * 0.05), 0.0, sin(step * 0.05)) * 0.03
+		at.y = rise.dot(at)
+		_rig.drive(1.0, Transform3D(Basis.IDENTITY, at), 1, Vector3.ZERO, 0.0)
+	_rig.drive(1.0, Transform3D(Basis.IDENTITY, Vector3(7.0, 0.0, 0.0)), 2, Vector3.ZERO, 0.0)
+	assert_lt(_rig._feet.Rise().distance_to(rise), 0.04, "over a threshold, another frame, the same ground under the other foot")
+	_rig.rest()  # seated: driven elsewhere
+	_rig.drive(1.0, Transform3D(Basis.IDENTITY, Vector3(7.0, 0.0, 0.0)), 3, Vector3.ZERO, 0.0)
+	assert_eq(_rig._feet.Rise(), Vector3.ZERO, "off a ride, nothing is known of the ground")
+
+
+# Was (2026-12-25): a foot held where the body no longer was stretched its leg back there, for a quarter of a second.
+func test_a_body_put_elsewhere_has_its_feet_under_it() -> void:
+	for jump: Vector3 in [Vector3(30.0, 0.0, 8.0), Vector3(0.0, 0.0, -0.6)]:
+		_walk("Idle", 1.0, Vector2.ZERO, 0.0)
+		var there: Transform3D = Transform3D(Basis.IDENTITY, jump) * LocalFrame.of(_skeleton, _puppet.get_parent())
+		var aside: float = 0.0
+		var down: float = 0.0
+		var usual: float = _rig._feet.Drop()
+		for frame in 20:
+			_anim.advance(DT)
+			var clip: Array = [0, 1].map(func(i: int) -> Vector3: return _skeleton.get_bone_global_pose(_leg(i).foot).origin)
+			_rig.drive(1.0, there, 1, Vector3.ZERO, 0.0)
+			_rig.look_for_ground(null, Transform3D.IDENTITY, RADIUS, DT)
+			_rig._process_modification_with_delta(DT)
+			for i in 2:
+				aside = maxf(aside, ((_leg(i).target as Vector3) - clip[i]).slide(Vector3.UP).length())
+			down = maxf(down, _rig._feet.Drop())
+		assert_lt(aside, 0.03, "%.1f m further, no foot is held behind (m)" % jump.length())
+		assert_lt(down, usual + 0.01, "nor the hips brought down for it (m)")
+
+
 func test_the_bed_of_a_truck_that_drives_is_where_it_is_drawn() -> void:
 	var truck := RigidBody3D.new()
 	truck.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC

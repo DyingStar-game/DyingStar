@@ -90,6 +90,9 @@ const LAP_GATHER: float = 0.65
 const LAP_UNKNOWN: Array[Vector2] = [Vector2(0.4, 0.1), Vector2(0.7, 0.09)]
 ## An arm reaches with its elbow still a little bent: this share of its length.
 const STRAIGHTEST: float = 0.985
+## The hands of a body seen again (pause) are where they are told to be for so many frames, not on their way there: the first asks
+## the clip whether it has them on the thighs.
+const SEEN_AGAIN: int = 2
 
 ## Whether the chest leans to help a hand, besides turning. Not on our own body: under the first-person camera it shows its collar.
 var leans: bool = true
@@ -105,6 +108,7 @@ var _legs: Array = []  # [thigh bone, shin bone] of the left leg and of the righ
 var _lap := PackedVector2Array()  # how thick the thighs are (HumanBuilder.Baked.lap)
 var _lap_from := Vector2(randf_range(LAP_NEAREST.x, LAP_NEAREST.y), randf_range(LAP_NEAREST.x, LAP_NEAREST.y))
 var _lap_in: float = 0.0  # s before the clip is asked again (LAP_ASK_S)
+var _seen_again: int = 0  # frames left of SEEN_AGAIN
 
 
 ## What one hand holds: all in the skeleton's space.
@@ -128,6 +132,7 @@ class Hold:
 	var elbow: float = 0.0  # how far round the arm its elbow is (radians, from where it hangs), and where it goes
 	var elbow_to: float = 0.0
 	var elbow_in: float = 0.0  # seconds before that is looked for again
+	var anew: bool = true  # ... all round the arm: the hand sets out, or goes to something else
 	var play: float = 0.0  # how far the hand is turned on what it holds (radians, HAND_PLAY), and where that goes
 	var play_to: float = 0.0
 	var closed: Array[Quaternion] = []  # the fingers' joints (Rest.joints), closed by closed_by, the index's too unless pointed
@@ -268,6 +273,7 @@ func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, 
 static func _go_to(h: Hold, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, points: bool) -> void:
 	if h.weight > 0.0 and (h.points != points or h.at.distance_squared_to(at) > ELSEWHERE_M * ELSEWHERE_M):
 		h.passing = 1.0
+		h.anew = true
 		h.from_wrist = h.wrist
 		h.from_hand = h.hand.get_rotation_quaternion()
 		h.from_closed = h.closed.duplicate()
@@ -287,6 +293,10 @@ func let_go(side: int) -> void:
 
 ## Once a frame, after the holds are said: whether there is anything to do, and how far each hand is in it.
 func drive(delta: float) -> void:
+	var at_once: bool = _seen_again > 0
+	if at_once:
+		_seen_again -= 1
+		delta = INF
 	var seated: bool = on_lap and not _legs.is_empty()
 	var any: bool = seated
 	for h in _holds:
@@ -297,18 +307,30 @@ func drive(delta: float) -> void:
 			h.thumb = move_toward(h.thumb, 1.0 if h.curl < FLAT_CURL and not h.points else 0.0, delta / TAKE_S)
 		elif h.weight <= 0.0:
 			h.thumb = 0.0
+			h.anew = true
+		if at_once:
+			h.passing = 0.0
 		any = any or h.weight > 0.0
 	active = any
 
 
-## At once, nothing held: the arms are the clip's (a body put to sleep, a seat taken).
+## At once, nothing held: the arms are the clip's.
 func drop() -> void:
 	for h in _holds:
 		h.on = false
 		h.laid = false
 		h.weight = 0.0
 		h.passing = 0.0
+		h.thumb = 0.0
+		h.anew = true
+	_seen_again = 0
 	active = false
+
+
+## Nobody sees this body any more: the arms cost nothing. Seen again (drive), its hands are where they are told to be, at once.
+func pause() -> void:
+	active = false
+	_seen_again = SEEN_AGAIN
 
 
 ## Where the two hands hold a crate whose box, once turned, reaches [param half] (m) each way from its middle [param middle]
@@ -534,17 +556,19 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 	var from: Vector3 = skeleton.get_bone_global_pose(arm.upper).origin
 	var out: float = 1.0 if side == 0 else -1.0
 	h.elbow_in -= delta
-	if h.elbow_in <= 0.0 or h.passing >= 1.0:
+	if h.elbow_in <= 0.0 or h.anew:
 		h.elbow_in = LAP_ELBOW_EVERY_S if h.laid else ELBOW_EVERY_S
-		if h.weight <= delta / TAKE_S:  # setting out: found at once, not followed
+		if h.anew and h.passing <= 0.0:  # setting out: found at once, not followed
 			h.play = 0.0
 			_settle(h, arm, rest, from, out, NAN)
 			h.play = h.play_to
 			_settle(h, arm, rest, from, out, h.elbow_to)
 			h.elbow = h.elbow_to
 			h.play = h.play_to
+			_aim(rest, h, 0.0)
 		else:
-			_settle(h, arm, rest, from, out, h.elbow)
+			_settle(h, arm, rest, from, out, NAN if h.anew else h.elbow_to)
+		h.anew = false
 	h.elbow = lerpf(h.elbow, h.elbow_to, 1.0 - exp(-ELBOW_RATE * delta))
 	h.play = lerpf(h.play, h.play_to, 1.0 - exp(-ELBOW_RATE * delta))
 	var posed: Array[Basis] = arm_to(arm, rest, from, h.wrist, h.hand, out, h.elbow)

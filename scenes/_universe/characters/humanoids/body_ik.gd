@@ -60,12 +60,11 @@ func remeasure(skeleton: Skeleton3D) -> void:
 ## come down by [param most_drop] (m). [param space] is asked for what lies under its feet, a capsule of [param radius] (m).
 func follow(weight: float, body: Node3D, puppet: Node3D, in_puppet: Transform3D, space: PhysicsDirectSpaceState3D, going: Vector3,
 		yaw_rate: float, most_drop: float, radius: float, delta: float) -> void:
+	if weight <= 0.0:
+		rest()
+		return
 	if weight != influence:
 		influence = weight
-	if weight <= 0.0:
-		active = false
-		_feet.Rest()
-		return
 	if not active:
 		active = true
 	_feet.Follow(body, puppet, in_puppet, space, going, yaw_rate, most_drop, radius, delta)
@@ -77,12 +76,19 @@ func follow(weight: float, body: Node3D, puppet: Node3D, in_puppet: Transform3D,
 ## axes. [param most_drop]: how far (m) the hips may come down.
 func drive(weight: float, to_parent: Transform3D, parent_id: int, velocity: Vector3, yaw_rate: float,
 		most_drop: float = MOST_DROP_M) -> void:
-	active = weight > 0.0
+	if weight <= 0.0:
+		rest()
+		return
+	active = true
 	influence = weight
-	if active:
-		_feet.Drive(to_parent, parent_id, velocity, yaw_rate, most_drop)
-	else:
-		_feet.Rest()
+	_feet.Drive(to_parent, parent_id, velocity, yaw_rate, most_drop)
+
+
+## The feet are the clip's at once: nothing holds them, or nobody sees the body. Driven again, they start from the clip's place.
+func rest() -> void:
+	active = false
+	influence = 0.0
+	_feet.Rest()
 
 
 ## After drive: [param space] is asked with a ray down ([param to_world]:

@@ -708,6 +708,7 @@ func _process(delta: float) -> void:
 			_rigs.hands_on_things = hands_on_things
 			_rigs.hips_drop_max = own_hips_drop_max if _is_local else BodyIK.MOST_DROP_M
 			_rigs.stance = _stance_now()
+		_rigs.gesturing = _emote_phase != EmotePhase.NONE
 		_rigs.drive(delta, _on_its_feet())
 	_drive_hands(delta)  # after the puppet moved: the grips are taken in the skeleton's space as it is now
 	# First-person camera placed at the body's eyes (position only; the mouse still owns orientation), so

@@ -66,8 +66,13 @@ func _ready() -> void:
 	var on_screen := VisibleOnScreenNotifier3D.new()
 	on_screen.aabb = AABB(Vector3(-1.0 - walk_radius, 0.0, -1.0 - walk_radius),
 		Vector3(2.0 + 2.0 * walk_radius, 2.0, 2.0 + 2.0 * walk_radius))
-	on_screen.screen_exited.connect(_anim.pause)
-	on_screen.screen_entered.connect(func() -> void: _anim.play(_playing))
+	on_screen.screen_exited.connect(func() -> void:
+		_anim.pause()
+		if _hands != null:
+			_hands.pause())
+	on_screen.screen_entered.connect(func() -> void:
+		_lay_hands()
+		_anim.play(_playing))
 	add_child(on_screen)
 	if looks != null:
 		var near := Timer.new()
@@ -75,11 +80,9 @@ func _ready() -> void:
 		near.autostart = true
 		near.timeout.connect(func() -> void:
 			var camera := get_viewport().get_camera_3d()
-			var seen : bool = camera != null and on_screen.is_on_screen()
-			if seen:
+			if camera != null and on_screen.is_on_screen():
 				looks.near_eye(camera.global_position)
-			if _hands != null:
-				_hands.on_lap = seen and camera.global_position.distance_to(global_position) < LAP_NEAR_M)
+			_lay_hands())
 		add_child(near)
 
 
@@ -101,7 +104,16 @@ func _measure_hands() -> void:
 		return
 	_hands = BodyHands.attach(found[0] as Skeleton3D)
 	if _hands != null:
+		_hands.pause()  # nobody has seen them yet: on its thighs from the first
+		_lay_hands()
 		_anim.mixer_applied.connect(func() -> void: _hands.drive(get_process_delta_time()))
+
+
+## A seated figure's hands lie on its thighs once the camera is near enough to tell. They are moved as its clip plays: on screen.
+func _lay_hands() -> void:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if _hands != null:
+		_hands.on_lap = camera != null and camera.global_position.distance_to(global_position) < LAP_NEAR_M
 
 
 func _process(delta: float) -> void:

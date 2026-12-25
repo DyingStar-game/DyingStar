@@ -173,18 +173,23 @@ func drive(weight: float, viewer: Vector3, delta: float) -> void:
 	if looks_around:
 		_look_around(viewer, delta)
 	_since += delta
-	if _at != null or _at_viewer or is_speaking():
+	var moves: bool = _at != null or _at_viewer or is_speaking() or _talking > 0.0 or _head_turn.length_squared() \
+			+ _head_speed.length_squared() + _chest_turn * _chest_turn + _chest_speed * _chest_speed >= STILL
+	if moves:
 		if not active:
 			active = true
-	elif active and _talking <= 0.0 and _head_turn.length_squared() + _head_speed.length_squared() + _chest_turn * _chest_turn \
-			+ _chest_speed * _chest_speed < STILL:
+	elif active:
 		_rest()
+
+
+## Nobody sees this body any more: its head stays as it is turned, for when they do again (drive), and costs nothing. It can still
+## be looked at.
+func pause() -> void:
+	active = false
 
 
 ## The head is the clip's, and costs nothing.
 func _rest() -> void:
-	if not active:
-		return
 	active = false
 	_head_turn = Vector2.ZERO
 	_head_speed = Vector2.ZERO

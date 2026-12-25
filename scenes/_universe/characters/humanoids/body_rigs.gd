@@ -57,6 +57,8 @@ var hands_on_things: bool = true
 var hips_drop_max: float = BodyIK.MOST_DROP_M
 ## How far apart it keeps its feet when it stands still, as a share of the clip's stance.
 var stance: float = 1.0
+## Whether its arms are a gesture's now (an emote): no tool nor rail keeps them from it.
+var gesturing: bool = false
 
 var _id: int = 0  # its key in _asking: a RefCounted cannot ask itself any more as it goes
 var _player: Node3D = null
@@ -71,6 +73,7 @@ var _near: bool = false  # among the bodies near enough
 var _asked: bool = false  # a frame when what seldom changes is read again (ASK_S)
 var _ask_in: float = 0.0
 var _quiet: bool = true  # nothing under way: a far body costs a test a frame
+var _slept: bool = false  # not driven since nobody saw it (sleep): what it does then, it does at once
 var _feet_weight: float = 0.0
 var _gaze_weight: float = 0.0
 var _gaze_on: bool = false
@@ -121,11 +124,20 @@ func remeasure() -> void:
 		_hands.remeasure(_skeleton)
 
 
-## Nobody sees this body: its place among the nearest is another's.
+## Nobody sees this body: its place among the nearest is another's. Its rigs, which the skeleton would go on running for nobody, stop
+## as they are.
 func sleep() -> void:
 	_near = false
 	_ask_in = 0.0
+	_hands_in = 0.0
+	_slept = true
 	_asking.erase(_id)
+	if _feet != null:
+		_feet.rest()
+	if _gaze != null:
+		_gaze.pause()
+	if _hands != null:
+		_hands.pause()
 
 
 ## Once a frame, before drive: whether there is anything to do. A body too far from the camera, with nothing under way, has
@@ -139,7 +151,10 @@ func at_work(delta: float) -> bool:
 		_space = _player.get_world_3d().direct_space_state
 		var camera: Camera3D = _player.get_viewport().get_camera_3d()
 		_near = camera != null and among_nearest(_id, camera.global_position.distance_to(_player.global_position))
-	return _near or not _quiet
+	var works: bool = _near or not _quiet
+	if _slept or not works:
+		_reach_seen = _player.reach_serial  # what it worked while nobody saw it is not played late
+	return works
 
 
 func _notification(what: int) -> void:
@@ -175,12 +190,20 @@ func drive(delta: float, stands: bool) -> void:
 	_drive_gaze(delta, sample)
 	_drive_hands(delta, stands, sample)
 	_quiet = _feet_weight <= 0.0 and _gaze_weight <= 0.0 and not (_hands != null and _hands.active)
+	_slept = false
+
+
+## [param weight] a frame nearer to 1 when it is [param on], to 0 else, in [param seconds] from the one to the other; at once for
+## a body nobody saw.
+func _eased(weight: float, on: bool, seconds: float, delta: float) -> float:
+	var goal: float = 1.0 if on else 0.0
+	return goal if _slept else move_toward(weight, goal, delta / seconds)
 
 
 func _drive_feet(delta: float, on: bool, s: Dictionary) -> void:
 	if _feet == null:
 		return
-	_feet_weight = move_toward(_feet_weight, 1.0 if on else 0.0, delta / (FEET_IN_S if on else FEET_OUT_S))
+	_feet_weight = _eased(_feet_weight, on, FEET_IN_S if on else FEET_OUT_S, delta)
 	if _feet_weight <= 0.0:
 		if _feet.active:  # once, on letting go
 			_feet.follow(0.0, _player, _puppet, _in_puppet, _space, Vector3.ZERO, 0.0, 0.0, _radius, delta)
@@ -213,7 +236,7 @@ func _drive_gaze(delta: float, s: Dictionary) -> void:
 	if _asked:
 		_gaze_on = _near and looks_at_people and not _player.floating and not _player.vr_hands_live and not bool(s.get("lying", false))
 		_gaze.looks_around = _player.is_npc
-	_gaze_weight = move_toward(_gaze_weight, 1.0 if _gaze_on else 0.0, delta / GAZE_S)
+	_gaze_weight = _eased(_gaze_weight, _gaze_on, GAZE_S, delta)
 	if _gaze_weight <= 0.0 and not _gaze.present:
 		return
 	var seen_from := Vector3.INF
@@ -239,9 +262,12 @@ func _drive_hands(delta: float, stands: bool, s: Dictionary) -> void:
 	_still_for = _still_for + HANDS_ASK_S - _hands_in if still else 0.0
 	_hands_in = HANDS_ASK_S
 	var ours: bool = _hands_are_ours()
-	var holds: Array = _wanted() if ours else []
-	_hands.on_lap = ours and bool(s.get("seated", false)) and not bool(s.get("driver", false))  # (a driver's are on the wheel)
+	var seated: bool = bool(s.get("seated", false))
+	var holds: Array = _wanted(seated) if ours else []
+	_hands.on_lap = ours and seated and not bool(s.get("driver", false))  # (a driver's are on the wheel)
 	if holds.is_empty() and not _hands.active and not _hands.on_lap:
+		if _slept:
+			_hands.drop()  # what they held before is not there
 		return
 	var to_skeleton: Transform3D = _in_body().affine_inverse()
 	for side in 2:
@@ -280,21 +306,22 @@ func takes_reach() -> bool:
 ## How hand [param side] touches [param point] (BodyHands.hold's, the body's frame). Pure.
 static func touching(point: Vector3, side: int) -> Array:
 	var mirror := Vector3(1.0 if side == 1 else -1.0, 1.0, 1.0)
-	var fingers: Vector3 = ((point - REACH_FROM * mirror).normalized() + Vector3.FORWARD).normalized()
+	var fingers: Vector3 = (point - REACH_FROM * mirror).normalized() + Vector3.FORWARD
+	fingers = fingers.normalized() if fingers.length_squared() > 1e-6 else Vector3.FORWARD  # (a point right behind: no way halfway)
 	return [point, REACH_PALM * mirror, fingers, REACH_CURL, true]
 
 
 ## What the two hands hold now, left then right: each [at, palm, fingers, curl] in the body's frame, and true after them for an
-## index that points (BodyHands.hold), empty for a hand that is free; or nothing at all. What is carried first, then a tool, then a
-## rail; and one hand goes to what has just been worked, whatever it held.
-func _wanted() -> Array:
+## index that points (BodyHands.hold), empty for a hand that is free; or nothing at all. What is carried first, then a tool, unless
+## [param seated], then a rail; and one hand goes to what has just been worked, whatever it held.
+func _wanted(seated: bool) -> Array:
 	var holds: Array = _of_the_load()
-	if holds.is_empty():
+	if holds.is_empty() and not gesturing and not seated:
 		holds = _of_the_tool()
-	if holds.is_empty() and _still_for > RAIL_AFTER_S:
-		holds = _of_the_rails()
-	elif _still_for <= RAIL_AFTER_S:
+	if _still_for <= RAIL_AFTER_S or gesturing:
 		_rails = [null, null]
+	elif holds.is_empty():
+		holds = _of_the_rails()
 	if _reach_left > 0.0:
 		if holds.is_empty():
 			holds = [[], []]

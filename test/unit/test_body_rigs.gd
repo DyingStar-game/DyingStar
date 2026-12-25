@@ -108,7 +108,8 @@ func test_a_near_body_has_its_feet_on_the_ground() -> void:
 	assert_false(_rigs._feet.active, "and lets go of it once far")
 
 
-func test_a_crate_carried_is_held_by_both_hands() -> void:
+## A crate in the body's arms.
+func _carry() -> void:
 	var crate := RigidBody3D.new()
 	crate.freeze = true
 	var shape := CollisionShape3D.new()
@@ -118,6 +119,10 @@ func test_a_crate_carried_is_held_by_both_hands() -> void:
 	crate.position = Vector3(0.0, 1.15, -0.36)
 	_body.add_child(crate)
 	_body.carries = true
+
+
+func test_a_crate_carried_is_held_by_both_hands() -> void:
+	_carry()
 	_live(0.6)
 	for side in 2:
 		assert_true(_hands().holds(side), "hand %d on it" % side)
@@ -126,6 +131,85 @@ func test_a_crate_carried_is_held_by_both_hands() -> void:
 	_body.carries = false
 	_live(0.6)
 	assert_false(_hands().holds(0) or _hands().holds(1), "put down: free again")
+
+
+# Was (2026-12-25): off the screen the three rigs went on with the skeleton, and back on it the feet and the hands were seen on their
+# way to where they already were.
+func test_a_body_nobody_sees_costs_nothing_and_is_found_as_it_is() -> void:
+	_carry()
+	_live(0.6)
+	_rigs.sleep()
+	for rig: SkeletonModifier3D in [_rigs._feet, _rigs._gaze, _rigs._hands]:
+		assert_false(rig.active, "%s sleeps" % rig.name)
+	_live(DT)
+	assert_eq(_rigs._feet.influence, 1.0, "seen again: the feet on the ground at once")
+	assert_true(_hands().active)
+	assert_eq(_hands()._holds[0].weight, 1.0, "and the hands on the crate")
+	_rigs.sleep()
+	_body.carries = false  # put down meanwhile
+	_live(DT)
+	assert_false(_hands().active, "nothing in the hands any more")
+	assert_eq(_hands()._holds[0].weight, 0.0)
+	_body.carries = true  # and picked up before our eyes
+	_live(BodyRigs.HANDS_ASK_S + 0.1)
+	assert_between(_hands()._holds[0].weight, 0.1, 0.9, "the hands go to it")
+
+
+func test_what_was_worked_unseen_is_not_played_late() -> void:
+	_body.reach_point = Vector3(0.28, 1.25, -0.45)
+	_camera.position = Vector3(0.0, 1.6, -40.0)
+	_live(1.0)
+	_body.reach_serial += 1
+	_live(0.3)
+	_camera.position = Vector3(0.0, 1.6, -2.5)
+	_live(0.6)
+	assert_false(_hands().holds(1), "worked by a body too far to be looked at")
+	_rigs.sleep()
+	_body.reach_serial += 1
+	_live(0.3)
+	assert_false(_hands().holds(1), "or off the screen")
+	_body.reach_serial += 1
+	_live(0.2)
+	assert_true(_hands().holds(1), "the next one is seen")
+
+
+# Was (2026-12-25): an emote waved with its hands on the drill or the rail, and a driver kept a hand on the wrench.
+func test_a_gesture_has_its_arms() -> void:
+	var tool := Tool.new()
+	add_child_autofree(tool)
+	tool.mount = Node3D.new()
+	_body.add_child(tool.mount)
+	for side in 2:
+		var grip := Node3D.new()
+		grip.name = BodyRigs.GRIPS[side]
+		grip.position = Vector3(0.15 if side == 1 else -0.15, 1.15, -0.4)
+		tool.mount.add_child(grip)
+	_body.mining_tool = tool
+	_live(0.6)
+	assert_true(_hands().holds(0) and _hands().holds(1), "a tool out, in both hands")
+	_rigs.gesturing = true
+	_live(0.2)
+	assert_false(_hands().holds(0) or _hands().holds(1), "a gesture has them")
+	_rigs.gesturing = false
+	_live(0.2)
+	assert_true(_hands().holds(0) and _hands().holds(1))
+	_body.locomotion_sample = {"seated": true, "driver": true}
+	_live(0.2)
+	assert_false(_hands().holds(0) or _hands().holds(1), "a driver has a wheel")
+	_body.locomotion_sample = {"planar_speed": 1.0}  # up and away, to a rail
+	_body.mining_tool = null
+	_live(0.2)
+	_body.locomotion_sample = {}
+	Handrails._rails.clear()
+	var rail := Node3D.new()
+	add_child_autofree(rail)
+	Handrails.add(rail, Vector3(0.35, 0.95, -2.0), Vector3(0.35, 0.95, 2.0))
+	_live(1.5)
+	assert_true(_hands().holds(1), "a rail runs by its right hand")
+	_rigs.gesturing = true
+	_live(0.2)
+	assert_false(_hands().holds(1), "but it waves")
+	Handrails._rails.clear()
 
 
 func test_the_drill_is_held_by_its_two_grips() -> void:
@@ -193,6 +277,7 @@ func test_the_fingertips_touch_what_is_worked() -> void:
 			assert_lt((held[2] as Vector3).z, -0.5, "pointing ahead")
 			assert_lt((held[1] as Vector3).y, 0.0, "the palm down")
 			assert_lt((held[1] as Vector3).x * (1.0 if side == 1 else -1.0), 0.0, "and turned in")
+	assert_eq(BodyRigs.touching(BodyRigs.REACH_FROM + Vector3.BACK, 1)[2], Vector3.FORWARD, "right behind the shoulder: still a way to point")
 
 
 func test_the_slope_is_read_under_a_body_that_never_walked() -> void:
