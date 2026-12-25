@@ -115,7 +115,7 @@ A direct mode (read and write through the API with an admin token) can be added 
 | | Sheet / document (this file) | Replicated string |
 |---|---|---|
 | Where | Backend, export and import | Network, Horizon's saved player |
-| Form | JSON, named | About 200 characters of base64url, positions in `human_catalogue.json` |
+| Form | JSON, named | About 290 characters of base64url (512 at most, Horizon's limit for a string), positions in `human_catalogue.json` |
 | Versioning | `version` + `CharacterMigrations` | Byte 0, read back to v2 by `CharacterAppearance.from_bytes` |
 
 Because the replicated string stores positions, `human_catalogue.json` is **append-only**:
