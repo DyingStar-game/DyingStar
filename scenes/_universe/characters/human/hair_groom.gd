@@ -117,6 +117,12 @@ const FRONT_ASIDE: float = 0.035
 ## (COLOR.r: up to x (m), either way from 0.5) and past its end (COLOR.g: from -y / 8 to y (m)), and its shader draws the line
 ## (human_hair_scalp.gdshader). Shaded as under the hair, or by the cap's vertices alone, 8 mm apart, it was an orange stripe.
 const PART_TOLD := Vector2(0.02, 0.16)
+## Hair without a parting goes away from its whorl, turning round it by this much of its way out everywhere, and by WHORL_SWIRL
+## more at its middle, down to nothing WHORL_OVER (m) from it: the first hairs go round before they leave. Straight out from
+## it, they left a crater, bare in its middle, with a rim of light.
+const WHORL_TWIST: float = 0.3
+const WHORL_SWIRL: float = 2.5
+const WHORL_OVER: float = 0.05
 ## A hair stands off the head by this share of what it has run from its root at most (0..1): it rises as it goes. Pushed to
 ## the top of its volume at its first step, the hair at the whorl came out of the scalp like a fountain, and turned
 ## sharply on itself.
@@ -690,7 +696,8 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 			# over the top of long hair worn without a parting (2026-12-14).
 			var off_head: Vector3 = rel.normalized()
 			away = (away - off_head * maxf(away.dot(off_head), 0.0)).normalized()
-			f = away + 0.3 * Vector3.UP.cross(away)
+			var swirl: float = WHORL_SWIRL * (1.0 - smoothstep(0.0, WHORL_OVER, p.distance_to(_head.crown)))
+			f = away + WHORL_TWIST * Vector3.UP.cross(away) + swirl * off_head.cross(away)
 	if style["fringe"] <= 0.0 and kind != "back" and kind != "tie":
 		# Without a fringe the front is combed back and aside, off the forehead (FFHQ: a bare forehead of
 		# ~0.8 eye distances under hair worn without one).

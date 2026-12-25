@@ -381,6 +381,33 @@ func test_a_little_baldness_thins_the_crown_before_it_bares_it() -> void:
 			assert_between(there, 0.3, 0.95, "at %.2f it is thin, not a hole" % bald)
 
 
+## The angle (deg) at which hair without a parting leaves at [param d] m from the whorl, against straight away from it, on
+## average round it.
+func _turned(groom: HairGroom, head: HairHead, style: Dictionary, d: float) -> float:
+	var up: Vector3 = (head.crown - head.centre).normalized()
+	var side: Vector3 = up.cross(Vector3.RIGHT).normalized()
+	var sum: float = 0.0
+	for i in 12:
+		var round_it: float = TAU * i / 12.0
+		var p: Vector3 = head.crown + (Vector3.RIGHT * cos(round_it) + side * sin(round_it)) * d
+		var out: Vector3 = p - head.crown
+		var normal: Vector3 = (p - head.centre).normalized()
+		out = (out - normal * out.dot(normal)).normalized()
+		var goes: Vector3 = groom._flow("crown", p, style)
+		sum += rad_to_deg((goes - normal * goes.dot(normal)).normalized().angle_to(out))
+	return sum / 12.0
+
+
+func test_hair_goes_round_its_whorl_before_it_leaves_it() -> void:
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	var style: Dictionary = HairGroom.style_of(HairCut.preset("short_crop"))
+	assert_eq(style["flow"], "crown", "a cut without a parting")
+	assert_gt(_turned(groom, head, style, 0.01), 55.0, "beside its middle, hair goes round it")
+	assert_lt(_turned(groom, head, style, 0.055), 25.0, "farther, away from it")
+	assert_lt(_turned(groom, head, style, 0.03), _turned(groom, head, style, 0.02), "less and less of the one")
+
+
 func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
 	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).

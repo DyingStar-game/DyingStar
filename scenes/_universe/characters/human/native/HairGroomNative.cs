@@ -102,6 +102,7 @@ public partial class HairGroomNative : RefCounted
     private const double CombedBackShort = 0.1, CombedBackLong = 0.18;  // HairGroom.COMBED_BACK_LENGTH
     private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02, RootRise = 0.5;
 
+    private const double WhorlTwist = 0.3, WhorlSwirl = 2.5, WhorlOver = 0.05;  // HairGroom.WHORL_TWIST, WHORL_SWIRL, WHORL_OVER
     // HairGroom.COIL_DOME_DEEP, COIL_DOME_UNDER, COIL_DOME_WHOLE.
     private const double CoilDomeDeep = 0.7, CoilDomeUnder = -0.09, CoilDomeWhole = -0.03;
 
@@ -253,7 +254,8 @@ public partial class HairGroomNative : RefCounted
                 // Along the head, never off it (hair_groom.gd's _flow).
                 Vector3 offHead = rel.Normalized();
                 away = (away - Mul(offHead, Math.Max((double)away.Dot(offHead), 0.0))).Normalized();
-                f = away + Mul(Vector3.Up.Cross(away), 0.3);
+                double swirl = WhorlSwirl * (1.0 - Smoothstep(0.0, WhorlOver, (double)p.DistanceTo(_crown)));
+                f = away + Mul(Vector3.Up.Cross(away), WhorlTwist) + Mul(offHead.Cross(away), swirl);
                 break;
             }
         }
