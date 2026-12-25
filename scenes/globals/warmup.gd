@@ -239,7 +239,8 @@ static func portrait_surfaces() -> Array:
 	return [HairPortrait.SHADER, HairPortrait.BEARD_SHADER].map(func(shader: Shader) -> Array:
 			var material := ShaderMaterial.new()
 			material.shader = shader
-			return [HairPortrait.mesh_of(1, HairPortrait.LAYERS), material])
+			# (Some hairs in every layer, at every level of detail.)
+			return [HairPortrait.mesh_of(1, HairPortrait.HAIRS_STEP), material])
 
 
 ## Start the warm-up once per session, where something is drawn; [param trace]: with the start's trace in the log

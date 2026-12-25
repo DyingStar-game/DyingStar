@@ -99,7 +99,7 @@ const CAPACITY: int = 12
 
 static var _native: Object = null
 static var _beard_native: Object = null
-static var _meshes: Dictionary = {}  # Vector3i(segments, hairs, hairs drawn at most) -> ArrayMesh
+static var _meshes: Dictionary = {}  # Vector3i(segments, hairs, hairs drawn at most) -> ArrayMesh, while one is drawn or kept
 static var _meshes_lock := Mutex.new()
 static var _done: Dictionary = {}  # key (key_of) -> HairPortrait, least recently used first
 static var _running: Dictionary = {}  # key -> [task id, result holder Array]
@@ -294,9 +294,14 @@ static func _keep(key: int, made: HairPortrait) -> void:
 	if made == null:
 		_failed[key] = true
 		return
+	if made.share < 1.0:  # back in the world: the creator's, with all their hairs, are of no more use
+		for other: int in _done.keys():
+			if (_done[other] as HairPortrait).share >= 1.0:
+				_done.erase(other)
 	_done[key] = made
 	while _done.size() > CAPACITY:
 		_done.erase(_done.keys()[0])
+	_drop_unused_meshes()
 
 
 ## Whether [param cut] (a HairCut, a BeardCut, or null) on [param baked] may have a portrait: some hair, the C# to make
@@ -347,6 +352,7 @@ static func clear() -> void:
 	_done.clear()
 	_failed.clear()
 	_seats.clear()
+	_drop_unused_meshes()
 
 
 ## Whether the head [param id] (an instance id), [param distance] m from the eye, is one of the SEATS nearest: asked by
@@ -484,6 +490,17 @@ static func _index_of(all: PackedInt32Array, a_hair: int, of_hairs: int, of_shar
 	for i in LAYERS:
 		index.append_array(all.slice(i * layer * a_hair, (i * layer + int(layer * of_share)) * a_hair))
 	return index
+
+
+## Let go of the meshes no portrait has any more: 15 to 30 MiB of video memory each.
+static func _drop_unused_meshes() -> void:
+	_meshes_lock.lock()
+	for key: Vector3i in _meshes.keys():
+		var kept: ArrayMesh = _meshes[key]
+		_meshes.erase(key)
+		if kept.get_reference_count() > 1:  # someone's besides ours
+			_meshes[key] = kept
+	_meshes_lock.unlock()
 
 
 ## The mesh of [param of_hairs] hairs of [param of_segments] segments, [param most] of them (0..1): their triangles'

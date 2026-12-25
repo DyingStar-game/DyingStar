@@ -101,3 +101,9 @@ extends Resource
 ## Garments only: the body it was bound to (garment_bind.body_signature); the importer refuses a garment
 ## whose signature is not the bank's.
 @export var body_signature: String
+
+## What the game made of it, kept as long as it is worn: a head of hair's mesh (HairStrands alone reads and sets it, under its
+## lock), and the materials that are this one's alone, its hairs' and their shadow's (CharacterMaterials, main thread).
+var made_mesh: ArrayMesh = null
+var made_material: Material = null
+var made_shadow: Material = null

@@ -62,7 +62,23 @@ func test_a_style_becomes_strips_of_hair() -> void:
 	assert_almost_eq(colour[0].r, 0.0, 1e-6, "a root is at the start of its length")
 	assert_gt(colour[6].r, 0.5, "a tip is far along the style's longest strand")
 	assert_same(HairStrands.mesh_of(asset), HairStrands.mesh_of(asset), "made once")
-	HairStrands.clear()
+
+
+func test_a_cut_still_worn_keeps_what_was_made_of_it() -> void:
+	var cut := HairCut.preset("bob")
+	var strands: HumanAssetData = HairGroom.assets_for(cut)[1]
+	var mesh: WeakRef = weakref(HairStrands.mesh_of(strands))
+	var material: WeakRef = weakref(CharacterMaterials.human_material(strands, null))
+	assert_eq((material.get_ref() as ShaderMaterial).get_shader_parameter(&"has_volume"), 1.0, "with its hairs' shadows on each other")
+	# As once CAPACITY other cuts have been met: a village's people each have their own.
+	HairGroom._cache.erase(cut.key())
+	HairGroom._order.erase(cut.key())
+	assert_not_null(HairStrands.volume_of(strands), "whoever wears it still has its light")
+	assert_false(HairStrands.lod_of(strands).is_empty(), "its levels of detail")
+	assert_same(CharacterMaterials.human_material(strands, null), material.get_ref(), "its material")
+	strands = null
+	assert_null(mesh.get_ref(), "nobody does: nothing is left of it")
+	assert_null(material.get_ref())
 
 
 func test_a_shade_under_the_hairs_is_never_more_than_opaque() -> void:

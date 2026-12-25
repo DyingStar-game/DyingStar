@@ -452,8 +452,9 @@ void vertex() {
 	vec3 weights = vec3(1.0 - look.x - look.y, look.xy);
 	float along_hair = strip_uv.y * rooted.w;
 	float grown = textureLod(portrait_guides, vec2(0.0, (guides.x + 0.5) / float(textureSize(portrait_guides, 0).y)), 0.0).a;
-	// The size of a pixel (m) at the skull's centre: one measure for all of a hair.
-	float whole = (PROJECTION_MATRIX[3][3] > 0.5 ? 2.0 : -(MODELVIEW_MATRIX * vec4(portrait_centre, 1.0)).z * 2.0)
+	// The size of a pixel (m) at the skull's centre: one measure for all of a hair. (Looking down on long hair from close by, the
+	// skull is behind the eye.)
+	float whole = (PROJECTION_MATRIX[3][3] > 0.5 ? 2.0 : max(-(MODELVIEW_MATRIX * vec4(portrait_centre, 1.0)).z, 0.05) * 2.0)
 			/ abs(PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
 	// A hair hardly longer than its strip is wide goes straight from its root to its tip: each of its points' own way
 	// swung the strip's ends about, and a stubble covered five times its share of the skin from 6 m.
@@ -584,7 +585,11 @@ void vertex() {
 	told_apart = min(HAIR_SEEN / pixel, 1.0);
 #endif
 	float widen = 1.0;
+#ifdef HAIR_PORTRAIT
+	bool dropped = rooted.w <= 0.0;  // no place was found for this one: its row is empty
+#else
 	bool dropped = false;
+#endif
 	if (lod_compensate > 0.5 && !flat_view) {
 		// The engine's measure: the camera's distance to the box (world axes), the mesh's largest scale.
 		vec3 half_box = 0.5 * lod_box_size;
@@ -643,8 +648,8 @@ void vertex() {
 	} else if (is_brow > 0.5) {
 		true_half *= mix(1.0 - smoothstep(female_plucked - 0.1, female_plucked + 0.1, COLOR.r), 1.0, hair_look.w);
 	}
-#endif
-#ifdef HAIR_PORTRAIT
+#else
+	skin_shade = 0.0;
 	// Never under a pixel but where hairs are seen one by one (COLOR.a: the hairline, the flyaways): seen through, a hair
 	// hides none of those behind it, and every one of the forty layers of a short cut was lit. Fewer of them instead, as
 	// many as cover as much (the whole hair by one measure, its root's from the skull's centre: all its points or none).

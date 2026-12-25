@@ -416,7 +416,7 @@ static func _configured_native(head: HairHead) -> Object:
 
 
 ## The assets of [param cut]: [shell, strands] (strands absent under HairCut.SHELL_ONLY_BELOW), made on
-## first use (any thread) and kept while used.
+## first use (any thread); the CAPACITY last ones are kept, with the mesh made of them (HairStrands), and those that are worn.
 static func assets_for(cut: HairCut) -> Array[HumanAssetData]:
 	var key: String = cut.key()
 	_mutex.lock()
@@ -428,7 +428,7 @@ static func assets_for(cut: HairCut) -> Array[HumanAssetData]:
 		return found
 	_mutex.unlock()
 	var made: Array[HumanAssetData] = HairGroom.new(HairHead.shared()).grow(cut)
-	var dropped: Array = []
+	var dropped: Array = []  # let go of outside the mutex: a mesh goes with it
 	_mutex.lock()
 	if _cache.has(key):  # another worker made it meanwhile: keep one
 		made = _cache[key]
@@ -437,13 +437,9 @@ static func assets_for(cut: HairCut) -> Array[HumanAssetData]:
 		_order.append(key)
 		while _order.size() > CAPACITY:
 			var old: String = _order.pop_front()
-			dropped.append_array(_cache[old])
+			dropped.append(_cache[old])
 			_cache.erase(old)
 	_mutex.unlock()
-	# Outside the mutex: HairStrands holds its lock while it builds, and asks for the C# twin (this mutex)
-	# meanwhile -- forgetting under this one deadlocked a worker against another.
-	for asset: HumanAssetData in dropped:
-		HairStrands.forget(asset)
 	return made
 
 

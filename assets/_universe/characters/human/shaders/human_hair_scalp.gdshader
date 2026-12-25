@@ -150,7 +150,9 @@ void fragment() {
 	FOG = vec4(air_cover > 1e-4 ? air_light / air_cover : vec3(0.0), air_cover);
 	float density = COLOR.a;
 	float grain = texture(dot_texture, UV * tiling).g;
-	float hides = mix(mix(COLOR.b, 1.0, smoothstep(HIDES_ALL.x, HIDES_ALL.y, COLOR.b)), pow(COLOR.b, UNDER_HAIRS), hairs_over);
+	// (At the rim of a sliver of a triangle MSAA reads it outside of what its corners say.)
+	float told = clamp(COLOR.b, 0.0, 1.0);
+	float hides = mix(mix(told, 1.0, smoothstep(HIDES_ALL.x, HIDES_ALL.y, told)), pow(told, UNDER_HAIRS), hairs_over);
 	// (Seen aslant, through as much more of it: half the way is the eye's.)
 	hides = 1.0 - pow(1.0 - min(hides, 0.999), 0.5 + 0.5 / max(dot(NORMAL, VIEW), 0.25));
 	// What it does not hide is the scalp, for the most part this layer's own.

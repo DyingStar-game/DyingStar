@@ -172,6 +172,11 @@ func track(look: HumanAppearance) -> void:
 	_tier_clock = TIER_INTERVAL  # choose at once
 
 
+## Some avatar's hair or beard is drawn by another mesh than before (HumanAppearance): moved too from this frame on.
+func steer_at_once() -> void:
+	_tier_clock = TIER_INTERVAL
+
+
 func _ready() -> void:
 	_native = HairMotionBinding.native_instance()
 	if _native != null:
@@ -244,7 +249,9 @@ func _step_native(delta: float) -> void:
 				e.sheltered = _sheltered(e, frame)
 				e.wind = _wind(e, frame, to_frame, _head_world(e).origin)
 				e.reset = false
-			_native.call("Steer", e.id, e.want, frame, e.wind, e.sheltered, _double_hair(e))
+			var look := e.look.get_ref() as HumanAppearance
+			_native.call("Steer", e.id, e.want, frame, e.wind, e.sheltered, _double_hair(e),
+					look.portrait_mesh() if look != null else null, look.beard_mesh() if look != null else null)
 			e.tier = e.want  # what it is heading for: the tiers' hysteresis reads it (the native side eases there)
 	_native.call("Tune", PackedFloat64Array([damping, drag, shape_root, shape_tip, gravity_scale, margin, iterations]))
 	_native.call("TuneSwing", swing_stiffness, swing_damping, fixed_length)
@@ -455,29 +462,22 @@ func _double_hair(e: Entry) -> MeshInstance3D:
 	return carrier.get_child(0) as MeshInstance3D if carrier != null and carrier.get_child_count() > 0 else null
 
 
-## The avatar's beard, if it is long enough to, swings by [param shown] (m at 10 cm past its fixed length, world axes): the
-## head's mesh, and the hairs drawn in its place (HairPortrait), each in its own axes.
+## The avatar's beard, if it is long enough to, swings by [param shown] (m at 10 cm past its fixed length, world axes).
 func _set_beard_motion(e: Entry, shown: Vector3) -> void:
-	if e.beard_length <= 0.0:
+	if e.beard_length <= 0.0 or not is_instance_valid(e.head):
 		return
-	var look := e.look.get_ref() as HumanAppearance
-	for mesh: MeshInstance3D in [e.head if is_instance_valid(e.head) else null, look.beard_mesh() if look != null else null]:
-		if mesh != null:
-			var own: Vector3 = mesh.global_basis.inverse() * shown
-			mesh.set_instance_shader_parameter(&"hair_motion",
-					Vector4(own.x, own.y, own.z, e.beard_length) if shown != Vector3.ZERO else Vector4.ZERO)
+	var own: Vector3 = e.head.global_basis.inverse() * shown
+	e.head.set_instance_shader_parameter(&"hair_motion",
+			Vector4(own.x, own.y, own.z, e.beard_length) if shown != Vector3.ZERO else Vector4.ZERO)
 
 
-## The avatar's hair_motion on its hair, and on its mirror double's copy.
+## The avatar's hair_motion on its hair, and on its mirror double's copy. (Hair drawn hair by hair needs the C#, which then
+## moves it: HairMotionNative.SetHair.)
 func _set_hair_motion(e: Entry, value: Vector4) -> void:
 	if value == e.hair_value:
 		return
 	e.hair_value = value
 	e.hair.set_instance_shader_parameter(&"hair_motion", value)
-	var look := e.look.get_ref() as HumanAppearance
-	var portrait: MeshInstance3D = look.portrait_mesh() if look != null else null
-	if portrait != null:
-		portrait.set_instance_shader_parameter(&"hair_motion", value)
 	var double: MeshInstance3D = _double_hair(e)
 	if double != null:
 		double.set_instance_shader_parameter(&"hair_motion", value)

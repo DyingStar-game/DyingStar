@@ -346,6 +346,25 @@ func test_the_shared_mesh_is_an_order_of_triangles() -> void:
 	assert_eq(index[(layer / 2) * 8 * 6] / 18, layer, "then those of the next")
 
 
+func test_a_mesh_no_portrait_has_any_more_is_let_go() -> void:
+	var held: ArrayMesh = HairPortrait.mesh_of(8, 1600)
+	var unused: WeakRef = weakref(HairPortrait.mesh_of(12, 1600))
+	assert_not_null(unused.get_ref(), "kept for the portrait that asks next")
+	HairPortrait._drop_unused_meshes()
+	assert_null(unused.get_ref(), "15 to 30 MiB of video memory")
+	assert_same(HairPortrait.mesh_of(8, 1600), held, "one that is drawn stays")
+
+
+func test_the_warm_up_draws_hairs_at_every_level_of_detail() -> void:
+	assert_eq(Warmup.portrait_surfaces().size(), 2, "a head of hair and a beard")
+	for pair: Array in Warmup.portrait_surfaces():
+		var mesh: ArrayMesh = pair[0]
+		var levels: Array = (mesh.get(&"_surfaces") as Array)[0]["lods"]
+		assert_eq(levels.size(), HairPortrait.LODS.size() * 2, "[error, triangles] each")
+		for i in range(1, levels.size(), 2):
+			assert_gt((levels[i] as PackedByteArray).size(), 0, "the engine makes no buffer of nothing")
+
+
 func test_the_few_nearest_heads_have_a_seat() -> void:
 	HairPortrait.clear()
 	for id in [1, 2, 3, 4]:
@@ -576,22 +595,62 @@ func test_a_beard_seen_close_shows_its_hairs_and_the_heads_its_shadow() -> void:
 	assert_true(shown.call(&"shadow_only") in [null, 0.0], "the head's own back in sight")
 
 
-func test_a_long_beard_drawn_hair_by_hair_swings() -> void:
+# ── What moves them ─────────────────────────────────────────────────────────────────────────────────
+
+## A HairMotion that follows [param looks] (the game's own needs a display), an eye 2 m in front of the face.
+func _motion_of(looks: HumanAppearance) -> HairMotion:
+	var eye := Camera3D.new()
+	add_child_autofree(eye)
+	eye.global_position = looks.skeleton().global_transform * Vector3(0.0, 1.6, 2.0)
+	eye.current = true
+	var motion := HairMotion.new()
+	add_child_autofree(motion)
+	motion.set_process(false)
+	motion.track(looks)
+	return motion
+
+
+## The hair_motion [param of] was last told.
+func _told(of: MeshInstance3D) -> Vector4:
+	var value: Variant = of.get_instance_shader_parameter(&"hair_motion")
+	return value if value != null else Vector4.ZERO
+
+
+func test_hairs_drawn_one_by_one_follow_the_strands_of_the_shared_mesh() -> void:
+	var looks: HumanAppearance = _puppet(_look_with(_cut("long_straight")))
+	var motion: HairMotion = _motion_of(looks)
+	for frame in 30:
+		motion.step(1.0 / 60.0)
+	looks.set_hair_portrait(true)
+	await _wait_for_portrait(looks)
+	var row: float = _told(looks.hair_mesh()).x
+	assert_gt(row, 0.5, "its strands are simulated: a row of their texture")
+	assert_eq(_told(looks.portrait_mesh()).x, row, "the same row from its first frame")
+	motion.track(looks)  # as each time a look is applied: a colour, a garment
+	for frame in 30:
+		motion.step(1.0 / 60.0)
+	assert_ne(_told(looks.hair_mesh()).x, row, "another row now")
+	assert_eq(_told(looks.portrait_mesh()), _told(looks.hair_mesh()), "and there too: the old one is nobody's, or someone else's")
+
+
+func test_a_long_beard_drawn_hair_by_hair_swings_as_the_heads_own() -> void:
 	var cut: BeardCut = _beard("full")
 	cut.length = 0.9
-	var look: CharacterAppearance = _bearded(cut)
-	var looks: HumanAppearance = _puppet(look)
+	var looks: HumanAppearance = _puppet(_bearded(cut))
+	var motion: HairMotion = _motion_of(looks)
+	motion.step(1.0 / 60.0)
 	looks.set_hair_portrait(true)
 	await _until(func() -> bool: return looks.beard_mesh() != null)
-	var motion := HairMotion.new()
-	var entry := HairMotion.Entry.new()
-	entry.look = weakref(looks)
-	entry.head = looks.head_mesh()
-	entry.beard_length = 0.1
-	motion._set_beard_motion(entry, Vector3(0.0, 0.0, 0.02))
-	var swing: Vector4 = looks.beard_mesh().get_instance_shader_parameter(&"hair_motion")
-	assert_almost_eq(Vector3(swing.x, swing.y, swing.z).length(), 0.02, 0.0005, "as the head's own")
-	assert_almost_eq(swing.w, 0.1, 1e-6, "of its length")
-	motion._set_beard_motion(entry, Vector3.ZERO)
-	assert_eq(looks.beard_mesh().get_instance_shader_parameter(&"hair_motion"), Vector4.ZERO, "still again")
-	motion.free()
+	motion.steer_at_once()  # (HumanAppearance does, where there is a HairMotion)
+	var puppet := looks.get_parent() as Node3D
+	puppet.rotation.y = 0.7
+	for frame in 20:
+		puppet.position.x += 0.004 * frame  # it sets off
+		motion.step(1.0 / 60.0)
+	var beard: Vector4 = _told(looks.beard_mesh())
+	var head: Vector4 = _told(looks.head_mesh())
+	assert_gt(Vector3(beard.x, beard.y, beard.z).length(), 0.005, "it lags behind")
+	assert_almost_eq(beard.w, looks.beard_length(), 1e-5, "of its length")
+	var apart: Vector3 = looks.beard_mesh().global_basis * Vector3(beard.x, beard.y, beard.z) \
+			- looks.head_mesh().global_basis * Vector3(head.x, head.y, head.z)
+	assert_almost_eq(apart.length(), 0.0, 1e-4, "the same way, each in its own axes")

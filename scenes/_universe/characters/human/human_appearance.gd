@@ -526,6 +526,9 @@ func _show_hair() -> void:
 	_dress_beard(_head, _beard_in if _beard != null and seen else 0.0)
 	_show_shares()
 	_refresh_double()
+	var motion: HairMotion = HairMotion.of(self)  # (none on a server)
+	if motion != null:
+		motion.steer_at_once()  # what moves may be other meshes now
 
 
 ## The local player's mirror double copies meshes, materials and colours: copy them again.

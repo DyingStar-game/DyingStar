@@ -102,8 +102,6 @@ const TIP_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.2}
 const LOD_NEVER: float = 1000.0
 
 static var _cache: Dictionary = {}  # [role, texture id] -> Material
-static var _styles: Dictionary = {}  # a head of hair's asset instance id -> its style's strands Material
-static var _styles_lock := Mutex.new()
 static var _bare: HumanAssetData  # _bare_strands
 static var _beard: HumanAssetData  # beard_portrait_material's
 static var _pores: NoiseTexture2D
@@ -201,7 +199,7 @@ static func garment_role(asset: HumanAssetData) -> Role:
 ## The shared material of generated hair (tools/character/hair_groom): hairs -- a head of hair, a beard,
 ## eyebrows, eyelashes -- or the shell that is hair seen end-on, or the scalp seen through the strands. One
 ## per kind; a head of hair's strands, one per style, with the light its hairs stop (HairStrands.volume_of):
-## their shadows on each other.
+## their shadows on each other; a beard's hairs, one per beard, which know how many they are.
 static func _hair_material(asset: HumanAssetData, near: bool) -> Material:
 	var made: Material = _hair_material_made(asset, near)
 	if made is ShaderMaterial:
@@ -236,13 +234,11 @@ static func beard_portrait_material(portrait: HairPortrait) -> ShaderMaterial:
 
 ## What a beard of the head's mesh ([param asset]) is drawn with while its hairs are a HairPortrait's: its shadow alone.
 static func beard_shadow(asset: HumanAssetData) -> Material:
-	var shown := _hair_material_made(asset, true) as ShaderMaterial
-	var key: Array = ["beard_shadow", shown.get_instance_id()]
-	if not _cache.has(key):
-		var mat := shown.duplicate() as ShaderMaterial
+	if asset.made_shadow == null:
+		var mat := _hair_material_made(asset, true).duplicate() as ShaderMaterial
 		mat.set_shader_parameter(&"shadow_only", 1.0)
-		_cache[key] = mat
-	return _cache[key]
+		asset.made_shadow = mat
+	return asset.made_shadow
 
 
 ## What stands for the scalp's shell or shade ([param asset]) under a head of hair drawn hair by hair: the roots' shade
@@ -271,21 +267,24 @@ static func _bare_strands() -> HumanAssetData:
 	return _bare
 
 
+## The material [param asset] has for itself (a head of hair's strands once their mesh is made, a beard's hairs), kept with it,
+## else its kind's. Main thread.
 static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
+	if asset.made_material != null:
+		return asset.made_material
 	var shell: bool = asset.style == &"scalp"
+	var beard: bool = asset.kind == &"beard" and _lod_by_point(asset)
 	var volume: HairVolume = null if shell or asset.kind != &"hair" else HairStrands.volume_of(asset)
-	if volume != null:
-		_styles_lock.lock()
-		var made: Material = _styles.get(asset.get_instance_id())
-		_styles_lock.unlock()
-		if made != null:
-			return made
 	var shader: Shader = _hair_shader(asset)
 	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
-			asset.vertex.size() if _lod_by_point(asset) else 0]
-	if volume != null:
-		var shared: Material = _hair_material_of(asset, key, shell)
-		var mat := shared.duplicate() as ShaderMaterial
+			asset.vertex.size() if _lod_by_point(asset) and not beard else 0]
+	var shared: Material = _hair_material_of(asset, key, shell)
+	if volume == null and not beard:
+		return shared
+	var mat := shared.duplicate() as ShaderMaterial
+	if beard:  # (as many hairs as no other's: kept by that number, every beard met left a material behind)
+		_set_face_lod(mat, asset)
+	else:
 		mat.set_shader_parameter(&"density_volume", volume.texture())
 		mat.set_shader_parameter(&"volume_origin", volume.origin)
 		mat.set_shader_parameter(&"volume_size", volume.size)
@@ -293,11 +292,8 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 		mat.set_shader_parameter(&"has_volume", 1.0)
 		_set_lod(mat, HairStrands.lod_of(asset))
 		_set_motion(mat, HairStrands.motion_of(asset), HairStrands.lod_of(asset))
-		_styles_lock.lock()
-		_styles[asset.get_instance_id()] = mat
-		_styles_lock.unlock()
-		return mat
-	return _hair_material_of(asset, key, shell)
+	asset.made_material = mat
+	return mat
 
 
 ## What the strands shader needs to keep a head of hair's coverage across its levels of detail
@@ -356,14 +352,6 @@ static func _set_motion(mat: ShaderMaterial, motion: HairMotionBinding, lod: Dic
 	mat.set_shader_parameter(&"fixed_length", HairMotionBinding.FIXED_LENGTH)
 	mat.set_shader_parameter(&"free_blend", HairMotionBinding.FREE_BLEND)
 	mat.set_shader_parameter(&"has_motion", 1.0)
-
-
-## Let go of the material made for a head of hair's style (HairStrands.forget: its cut is no longer used;
-## any thread -- HairGroom's cache lets cuts go on the bakes' workers).
-static func forget_style(asset: HumanAssetData) -> void:
-	_styles_lock.lock()
-	_styles.erase(asset.get_instance_id())
-	_styles_lock.unlock()
 
 
 static func _hair_shader(asset: HumanAssetData) -> Shader:
