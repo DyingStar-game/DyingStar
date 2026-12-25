@@ -14,3 +14,9 @@ surface_material_override/0 = ExtResource("2_body")
 
 [node name="hammerdrill_decals" parent="." index="2"]
 surface_material_override/0 = ExtResource("3_decal")
+
+[node name="GripLeft" type="Marker3D" parent="." index="3"]
+transform = Transform3D(0, 0, 1, 0, 1, 0, -1, 0, 0, -0.147, 0.347, 0)
+
+[node name="GripRight" type="Marker3D" parent="." index="4"]
+transform = Transform3D(0, 0, 1, -1, 0, 0, 0, -1, 0, 0.16, 0.155, -0.023)

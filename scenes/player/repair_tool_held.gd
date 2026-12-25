@@ -8,6 +8,12 @@ extends Node3D
 
 ## Where the hand is on the body (m, player frame): the perforator's (MiningTool.equipment_hand_offset).
 const HAND_OFFSET := Vector3(0.4, 1.0, -0.4)
+## The same on the OTHER players, as we see them: where their hand holds it (BodyRigs).
+const HAND_OFFSET_OTHERS := Vector3(0.24, 1.02, -0.3)
+## Where the right hand holds it, on the prop: the palm's centre on the handle's side, its -Z where the fingers point, its -Y
+## where the palm faces. The handle crosses the palm, as in any fist round a tool.
+const GRIP_AT := Vector3(-0.12, 0.0, 0.01)
+const GRIP_FINGERS_DEG: float = 55.0
 ## How the wrench lies in the hand: its head (+X in the prop) pointing forward (-Z), the grip on the pivot.
 const ITEM_ROTATION_DEG := Vector3(0.0, 90.0, 20.0)
 const ITEM_OFFSET := Vector3(0.0, 0.0, -0.15)
@@ -29,7 +35,7 @@ var _out := false
 func setup(camera_pivot: Node3D) -> void:
 	_mount = EquipmentMount.new()
 	_mount.name = "RepairMount"
-	_mount.position = HAND_OFFSET
+	_mount.position = HAND_OFFSET_OTHERS if get_parent().get("remote_player") == true else HAND_OFFSET
 	_mount.pitch_source = camera_pivot
 	add_child(_mount)
 	_item = Node3D.new()
@@ -40,8 +46,19 @@ func setup(camera_pivot: Node3D) -> void:
 		copy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		_item.add_child(copy)
 	prop.free()
+	var grip := Marker3D.new()
+	grip.name = "GripRight"
+	# On the prop the head is towards +X, its flat faces look along Z: in the hand, +X is ahead and -Z the body's left.
+	var fingers: Vector3 = Vector3.RIGHT.rotated(Vector3.BACK, -deg_to_rad(GRIP_FINGERS_DEG))
+	grip.transform = Transform3D(Basis(Vector3.BACK.cross(-fingers), Vector3.BACK, -fingers), GRIP_AT)
+	_item.add_child(grip)
 	_mount.hold(_item)
 	_item.visible = false
+
+
+## The wrench while it is out in the hand, null while it is not.
+func in_hand() -> Node3D:
+	return _item if _out else null
 
 
 ## Show the wrench in hand ([param out] true), or back on the belt when the player still owns it.
