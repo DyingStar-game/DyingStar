@@ -879,18 +879,19 @@ func test_long_parted_hair_falls_from_its_parting_over_the_foreheads_corners() -
 	assert_eq(float(HairGroom.style_of(tied)["curtain"]), 0.0, "tied back: no curtain")
 
 
-## How far over the skull's centre [param cut]'s hair stands at most (m), and the widest it is from the head's
-## axis at the ears' height (m).
+## How high a head of hair stands over the skull's centre and how far from the axis it is at the ears (its outline: past the
+## strays, one guide in twenty).
 func _top_and_width(cut: HairCut, head: HairHead) -> Vector2:
 	var made: HumanAssetData = HairGroom.new(head).grow(cut, true)[1]
 	var top: float = 0.0
-	var wide: float = 0.0
+	var aside: Array[float] = []
 	for p: Vector3 in made.strand_points:
 		var at: Vector3 = p - head.centre
 		top = maxf(top, at.y)
 		if absf(at.y) < 0.02 and absf(at.z) < 0.03:
-			wide = maxf(wide, absf(at.x))
-	return Vector2(top, wide)
+			aside.append(absf(at.x))
+	aside.sort()
+	return Vector2(top, aside[int(aside.size() * 0.95)])
 
 
 func test_long_hair_stands_off_the_top_of_the_head() -> void:
@@ -910,12 +911,11 @@ func test_long_hair_stands_off_the_top_of_the_head() -> void:
 	gut.p("skull %.3f m over its centre; hair %.3f at no volume, %.3f at the most; at the ears %.3f and %.3f from the axis"
 			% [skull, low.x, high.x, low.y, high.y])
 	assert_gt(low.x - skull, 0.003, "long hair stands off the top of the head, even flat")
-	assert_gt(high.x - low.x, 0.012, "and by its volume")
+	assert_gt(high.x - low.x, 0.008, "and by its volume")
 	assert_lt(high.x - skull, 0.045, "not a helmet")
 	assert_lt(high.y - low.y, high.x - low.x, "its volume lifts the top more than it widens the sides")
 	var short := HairCut.preset("short_crop")
 	assert_lt(float(HairGroom.style_of(short)["top_volume"]), 0.001, "short hair stands by itself")
-
 
 
 func test_long_hair_without_a_parting_lies_on_the_head() -> void:
@@ -946,6 +946,50 @@ func test_long_hair_without_a_parting_lies_on_the_head() -> void:
 		gut.p("C# %s: %d of %d hairs over 4 cm off the top of the head" % [native, standing, count])
 		assert_gt(count, 500, "hairs to measure")
 		assert_lt(standing * 100, count * 3 / 2, "long hair lies on the head, not in arches over it")
+
+
+func test_long_hair_without_a_parting_goes_back_all_over_the_top() -> void:
+	# Combed forward from the whorl and back from the forehead, long hair met itself in a ridge across the top of the head.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var cut := HairCut.new()
+	cut.set_top_length(0.4)
+	cut.sides = 0.6
+	cut.volume = 0.8
+	cut.part = HairCut.Part.CROWN
+	for native: bool in [true, false]:
+		var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+		var n: int = made.strand_size
+		var top: int = 0
+		var forward: int = 0
+		for k in HairStrands.guide_count(made):
+			var root: Vector3 = made.strand_points[k * n] - head.centre
+			if root.y < 0.09 or root.z < 0.0 or absf(root.x) > 0.05:
+				continue
+			top += 1
+			forward += 1 if made.strand_points[k * n + 3].z - head.centre.z > root.z + 0.005 else 0
+		gut.p("C# %s: %d of %d hairs of the top go forward" % [native, forward, top])
+		assert_gt(top, 50, "hairs to measure")
+		assert_lt(forward * 20, top, "they go back")
+
+
+func test_a_flyaway_keeps_by_the_head() -> void:
+	# One out of a cut of 40 cm stood in a loop 5 cm over the head.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	var cut := HairCut.preset("long_straight")
+	cut.flyaways = 1.0
+	for native: bool in [true, false]:
+		var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
+		var n: int = made.strand_size
+		var far: float = 0.0
+		for k in HairStrands.guide_count(made):
+			for i in n:
+				var p: Vector3 = made.strand_points[k * n + i]
+				if p.y > head.centre.y + 0.04:
+					far = maxf(far, float(head.surface(p)[0]))
+		gut.p("C# %s: the farthest hair over the brows is %.0f mm off the head" % [native, far * 1000.0])
+		assert_lt(far, 0.045, "no loop over the head")
 
 
 # A parting was a stripe of orange skin 8 mm wide (the cap's vertices are that far apart), then a ruler's line.

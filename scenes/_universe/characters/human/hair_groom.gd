@@ -100,6 +100,16 @@ const PART_PILED: float = 0.6
 const PART_BEHIND: float = 0.8
 const PART_BEHIND_FROM: float = 0.065
 const PART_BEHIND_TO: float = 0.02
+## Without a fringe the front is combed back, off the forehead: from how far in front of the skull's centre (m), and by
+## where fully. Long hair without a parting is so from its whorl on, by its length on top (m): combed forward from the
+## whorl and back from the forehead, the two met in a ridge across the top of the head.
+const COMBED_BACK := Vector2(0.02, 0.06)
+const COMBED_BACK_LONG := Vector2(-0.055, -0.01)
+const COMBED_BACK_LENGTH := Vector2(0.1, 0.18)
+## ... and which way (aside, up, forward), other hair and that long hair: combed as much up and aside, its volume at the
+## middle, it stood 3 cm over the skull, in two mounds, where the hair of FFHQ's women stands about one.
+const COMBED_BACK_WAY := Vector3(0.6, 0.25, -0.8)
+const COMBED_BACK_WAY_LONG := Vector3(0.4, -0.15, -0.8)
 ## How far from the middle (m) hair combed off the forehead goes aside as much as it does: between the two sides it goes
 ## straight back. Aside from the middle itself, every short cut had a small parting over the nose.
 const FRONT_ASIDE: float = 0.035
@@ -107,6 +117,10 @@ const FRONT_ASIDE: float = 0.035
 ## (COLOR.r: up to x (m), either way from 0.5) and past its end (COLOR.g: from -y / 8 to y (m)), and its shader draws the line
 ## (human_hair_scalp.gdshader). Shaded as under the hair, or by the cap's vertices alone, 8 mm apart, it was an orange stripe.
 const PART_TOLD := Vector2(0.02, 0.16)
+## A hair stands off the head by this share of what it has run from its root at most (0..1): it rises as it goes. Pushed to
+## the top of its volume at its first step, the hair at the whorl came out of the scalp like a fountain, and turned
+## sharply on itself.
+const ROOT_RISE: float = 0.5
 ## A hair stands off the head by this share of its own length at most (0..1), whatever the volume: 13 mm of coils
 ## floated 4 cm over the skull, the cap of a mushroom over shaved sides.
 const VOLUME_OF_LENGTH: float = 0.4
@@ -194,6 +208,9 @@ const FLYAWAY_GRAVITY: float = 0.9
 const FLYAWAY_COMB: float = 0.15
 const FLYAWAY_STIFF: float = 0.3
 const FLYAWAY_FRIZZ: float = 0.35
+## A flyaway keeps by the head as short hair does (CLING_REACH), this strongly (0..1): let go, one out of a cut of 40 cm
+## stood in a loop 5 cm over it.
+const FLYAWAY_CLING: float = 0.35
 ## How much of a flyaway's random push carries from one step of its growth to the next (0..1; the cut's own hairs:
 ## 0, a push drawn anew at each step -- a coil's kinks). Drawn anew, a flyaway of a few long steps was a broken
 ## line down the forehead, turning 39 degrees at a tenth of its points; carried, it bends one way, then another.
@@ -654,8 +671,11 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 	if style["fringe"] <= 0.0 and kind != "back" and kind != "tie":
 		# Without a fringe the front is combed back and aside, off the forehead (FFHQ: a bare forehead of
 		# ~0.8 eye distances under hair worn without one).
-		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
-		f = f * (1.0 - front) + Vector3(front_side * 0.6, 0.25, -0.8) * front
+		var long_back: float = smoothstep(COMBED_BACK_LENGTH.x, COMBED_BACK_LENGTH.y, float(style["top"])) if kind == "crown" else 0.0
+		var from: Vector2 = COMBED_BACK.lerp(COMBED_BACK_LONG, long_back)
+		var front: float = smoothstep(from.x, from.y, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
+		var way: Vector3 = COMBED_BACK_WAY.lerp(COMBED_BACK_WAY_LONG, long_back)
+		f = f * (1.0 - front) + Vector3(front_side * way.x, way.y, way.z) * front
 	return f.normalized()
 
 
@@ -708,7 +728,7 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["quiff"] = 0.0
 	s["curtain"] = 0.0
 	s["top_volume"] = 0.0
-	s["cling"] = 0.0
+	s["cling"] = FLYAWAY_CLING
 	return s
 
 
@@ -993,7 +1013,7 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 			off *= lerpf(PART_FLAT, 1.0, maxf(behind, beside)) * lerpf(layer, 1.0, PART_PILED * closed * (1.0 - beside))
 		else:
 			off *= layer
-		off += 0.0015
+		off = minf(off, ROOT_RISE * step * (k + 1)) + 0.0015
 		for _pass in 2:
 			point = _clear_of_head(point, off)
 		if cling > 0.0:

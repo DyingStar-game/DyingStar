@@ -230,6 +230,9 @@ uniform float lock_turn : hint_range(0.0, 0.5) = 0.25;
 // How far out of its volume the hair takes its light (m): these thin hairs lie under the surface of the wide strips the
 // volume was made of; 0 = as deep as they lie, darker.
 uniform float volume_lift : hint_range(0.0, 0.02) = 0.006;
+// How much nearer one another a hair's points are at its root than evenly along it (the power of their share of it):
+// long hair turns over the top of the head within two centimetres, where a point a centimetre drew corners. 1 = evenly.
+uniform float root_points : hint_range(1.0, 2.0) = 1.0;
 // A drawn hair is this many side by side: long curls take so many points that their hairs are few, and wide.
 uniform float sub_hairs : hint_range(1.0, 6.0) = 1.0;
 #ifdef HAIR_ON_SKIN
@@ -424,7 +427,8 @@ void vertex() {
 	vec4 guides = texelFetch(portrait_hairs, texel + ivec2(2, 0), 0);
 	vec4 look = texelFetch(portrait_hairs, texel + ivec2(3, 0), 0);
 	vec4 own = texelFetch(portrait_hairs, texel + ivec2(4, 0), 0);
-	strip_uv = vec2(float(VERTEX_ID % 2), float((VERTEX_ID % vertices_per_hair) / 2) / float(points - 1));
+	float point = float((VERTEX_ID % vertices_per_hair) / 2) / float(points - 1);
+	strip_uv = vec2(float(VERTEX_ID % 2), pow(point, root_points));
 	vec3 weights = vec3(1.0 - look.x - look.y, look.xy);
 	float along_hair = strip_uv.y * rooted.w;
 	float grown = textureLod(portrait_guides, vec2(0.0, (guides.x + 0.5) / float(textureSize(portrait_guides, 0).y)), 0.0).a;
@@ -436,7 +440,8 @@ void vertex() {
 	straight = smoothstep(STRAIGHT_FROM.x, STRAIGHT_FROM.y, whole / max(grown * rooted.w, 0.0001));
 	// One shorter than a pixel is drawn a pixel long, and covers as much less of it.
 	float stretched = max(whole / max(grown * rooted.w, 0.0001), 1.0);
-	float step = mix(0.5 / float(points - 1), 1.0, straight);
+	float half_step = 0.5 / float(points - 1);
+	float step = mix(half_step * root_points * pow(max(point, half_step), root_points - 1.0), 1.0, straight);
 	uint packed = uint(guides.w);
 	vec3 wisp = (vec3(uvec3(packed, packed >> 8u, packed >> 16u) & uvec3(255u)) / 127.5 - 1.0) * WISP_REACH;
 	vec3 before = hair_at(max(along_hair - step, 0.0), guides.xyz, weights, lock, wisp, look.w, own.x);

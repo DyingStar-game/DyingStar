@@ -36,7 +36,7 @@ public partial class HairGroomNative : RefCounted
     private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
     private const double FlyawayShare = 0.015, FlyawayEdge = 0.25, FlyawayLift = 0.2, FlyawayGravity = 0.9, FlyawayComb = 0.15,
-        FlyawayStiff = 0.3, FlyawayFrizz = 0.35, FlyawayLengthMin = 0.25, FlyawayLengthMax = 0.8;
+        FlyawayStiff = 0.3, FlyawayFrizz = 0.35, FlyawayCling = 0.35, FlyawayLengthMin = 0.25, FlyawayLengthMax = 0.8;
     // HairGroom.FLYAWAY_CARRY: how much of a flyaway's random push carries from one step to the next.
     private const double FlyawayCarry = 0.7;
     // HairGroom.FLYAWAY_FRONT: above the forehead a flyaway is a short wisp.
@@ -71,7 +71,7 @@ public partial class HairGroomNative : RefCounted
         s[Quiff] = 0.0;
         s[Curtain] = 0.0;
         s[TopVolume] = 0.0;
-        s[Cling] = 0.0;
+        s[Cling] = FlyawayCling;
         return s;
     }
     // HairGroom.BABY_EDGE, BABY_LENGTH: the hairline's short fine hairs.
@@ -98,8 +98,9 @@ public partial class HairGroomNative : RefCounted
     // HairGroom.PART_LEAD, PART_RISE, PART_FLAT, PART_CLOSED, PART_PILED, VOLUME_OF_LENGTH, CLING_REACH, FRONT_ASIDE.
     private const double PartLead = 0.065, PartRise = 0.07, PartFlat = 0.12, PartClosed = 0.05, PartPiled = 0.6, VolumeOfLength = 0.4, ClingReach = 0.05;
     private const double FrontAside = 0.035;
-    // HairGroom.PART_BEHIND, PART_BEHIND_FROM, PART_BEHIND_TO.
-    private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02;
+    // HairGroom.PART_BEHIND, PART_BEHIND_FROM, PART_BEHIND_TO, ROOT_RISE.
+    private const double CombedBackShort = 0.1, CombedBackLong = 0.18;  // HairGroom.COMBED_BACK_LENGTH
+    private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02, RootRise = 0.5;
 
     /// <summary>The neutral head (HairHead's fields).</summary>
     public void Configure(int[] scalpVertex, Vector3[] scalpPosition, Vector3[] scalpNormal, int[] triangles,
@@ -255,8 +256,11 @@ public partial class HairGroomNative : RefCounted
         }
         if (style[Fringe] <= 0.0 && kind != FlowBack && kind != FlowTie)
         {
-            double front = Smoothstep(0.02, 0.06, rel.Z) * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0) * (1.0 - style[Curtain]);
-            f = Mul(f, 1.0 - front) + Mul(new Vector3(frontSide * 0.6, 0.25, -0.8), front);
+            // Long hair without a parting is combed back from its whorl on (HairGroom.COMBED_BACK_LONG).
+            double back = kind == FlowCrown ? Smoothstep(CombedBackShort, CombedBackLong, style[Top]) : 0.0;
+            double front = Smoothstep(Lerp(0.02, -0.055, back), Lerp(0.06, -0.01, back), rel.Z)
+                * (Math.Abs((double)rel.X) < 0.07 ? 1.0 : 0.0) * (1.0 - style[Curtain]);
+            f = Mul(f, 1.0 - front) + Mul(new Vector3(frontSide * Lerp(0.6, 0.4, back), Lerp(0.25, -0.15, back), -0.8), front);
         }
         return f.Normalized();
     }
@@ -539,7 +543,7 @@ public partial class HairGroomNative : RefCounted
             {
                 off *= layer;
             }
-            off += 0.0015;
+            off = Math.Min(off, RootRise * step * (k + 1)) + 0.0015;
             for (int pass = 0; pass < 2; pass++)
                 point = ClearOfHead(point, off);
             if (cling > 0.0)

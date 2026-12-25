@@ -34,6 +34,10 @@ const VERTICES: int = 1400000
 ## The most hairs of a head, and the width of all of them side by side (m), of hair of the fewest segments and of the
 ## most: fewer hairs are wider by as much, so that the hair covers as much; the longer it is the more it lies over itself.
 const HAIRS: int = 40960
+## The shader's root_points of straight hair; that of curls of CURLS_EVENLY (m, the style's curl) or more, which turn all
+## along, are even.
+const ROOT_POINTS: float = 1.5
+const CURLS_EVENLY: float = 0.007
 ## Layers the hairs of a table come in, the deepest first (HairPortraitNative.InLayers, the shader's HAIR_LAYERS), and what
 ## their number is rounded to: LODS' shares of every layer are whole hairs.
 const LAYERS: int = 32
@@ -103,6 +107,7 @@ var segments: int = 8
 var guides: int = 0
 var samples: int = 0
 var hair_width: float = 0.0003
+var root_points: float = 1.0
 ## The style's longest strand (m).
 var longest: float = 0.1
 ## Where its hair is, in its mesh's frame (m): what its levels of detail measure their distance to.
@@ -156,6 +161,7 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 	made.hairs = mini(HAIRS, VERTICES / (2 * (made.segments + 1))) / HAIRS_STEP * HAIRS_STEP
 	made.hair_width = lerpf(WIDTH_OF_ALL.x, WIDTH_OF_ALL.y,
 			clampf(inverse_lerp(SEGMENTS[1], SEGMENTS[-2], made.segments), 0.0, 1.0)) / made.hairs
+	made.root_points = lerpf(ROOT_POINTS, 1.0, minf(float(style["curl"]) / CURLS_EVENLY, 1.0))
 	var parting: Vector2 = HairGroom.parting_of(style, head)
 	var knobs := {
 		"clump": style["clump"], "clump_tip": style["clump_tip"], "frizz": style["kind_frizz"],
@@ -412,6 +418,7 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 	mat.set_shader_parameter(&"hair_width", hair_width)
 	if skin.is_empty():
 		mat.set_shader_parameter(&"expand_pixels", SOFT_EDGE)
+	mat.set_shader_parameter(&"root_points", root_points)
 	mat.set_shader_parameter(&"style_length", longest)
 	mat.set_shader_parameter(&"hair_count", hairs)
 	mat.set_shader_parameter(&"vertices_per_hair", (segments + 1) * 2)
