@@ -772,9 +772,11 @@ void fragment() {
 				smoothstep(0.03, 0.12, lighter));
 		// A drawn hair stands for several (hairs_per_strand): as many of them white as chance gives it, its
 		// colour their mean -- drawn all white or all coloured, a head's wide hairs were a zebra's stripes.
+		// (And seen from farther off, all the hairs of a pixel theirs: a grey head three metres away was striped black.)
 		float chance = (fract(ident * 157.6) + fract(ident * 311.7 + 0.37) - 1.0) / 0.408;
 		float whites = hairs_stood_for < 1.5 ? step(fract(ident * 157.6), share)
 				: clamp(share + sqrt(share * (1.0 - share) / hairs_stood_for) * chance, 0.0, 1.0);
+		whites = mix(share, whites, told_apart);
 		// Nearly white, the pigment under the grey is no longer known: the shade itself.
 		float known = own_pigment ? 1.0 : 1.0 - smoothstep(0.9, 1.0, hair_look.z);
 		coloured = mix(shade, mix(pigment, white, whites), known);
