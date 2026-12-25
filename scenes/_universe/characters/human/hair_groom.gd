@@ -191,6 +191,9 @@ const EAR_PINNA: float = 0.2
 const EAR_OVERHANG := Vector2(0.012, 0.005)
 ## A top bun's tie: on top of the head (the scalp's highest point is 0.115 m above the skull's centre).
 const TIE_TOP_BUN := Vector3(0.0, 0.112, -0.005)
+## Hair combed back falls straight down behind the head, from this far behind its middle on (m: x fully, y not at all). Combed
+## back there too, all of it went to the middle of the nape, and hung from it like a tail.
+const BACK_FALLS := Vector2(-0.08, 0.0)
 ## A top bun is a twisted coil: its hairs spiral round a flattened ring sitting on the tie -- the ring's radius and
 ## the coil's thickness, as shares of the bun's size, and how flat it is (its height over its width).
 const TOP_BUN_RING: float = 0.42
@@ -674,7 +677,8 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 	var front_side: float = smoothstep(-FRONT_ASIDE, FRONT_ASIDE, rel.x) * 2.0 - 1.0
 	match kind:
 		"back":
-			f = Vector3(0.0, -0.25, -1.0)
+			var falls: float = 1.0 - smoothstep(BACK_FALLS.x, BACK_FALLS.y, rel.z)
+			f = Vector3(0.0, -0.25, -1.0) * (1.0 - falls) + Vector3(0.0, -1.0, -0.25) * falls
 		"tie":
 			f = _head.centre + _tie_point(style["tie"]) - p
 		"part_centre", "part_left", "part_right":

@@ -55,6 +55,8 @@ public partial class HairGroomNative : RefCounted
     private const double TopBunRing = 0.42, TopBunCoil = 0.58, TopBunFlat = 1.0;
     private const int TopBunHairs = 800;
 
+    private const double BackFallsFully = -0.08, BackFallsFrom = 0.0;  // HairGroom.BACK_FALLS
+
     /// <summary>HairGroom._tie_point.</summary>
     private static Vector3 TiePoint(int tie) => tie == TiePonytail ? TiePonytailAt : (tie == TieTopBun ? TieTopBunAt : TieBunAt);
 
@@ -223,8 +225,11 @@ public partial class HairGroomNative : RefCounted
         switch (kind)
         {
             case FlowBack:
-                f = new Vector3(0.0, -0.25, -1.0);
+            {
+                double falls = 1.0 - Smoothstep(BackFallsFully, BackFallsFrom, rel.Z);
+                f = Mul(new Vector3(0.0, -0.25, -1.0), 1.0 - falls) + Mul(new Vector3(0.0, -1.0, -0.25), falls);
                 break;
+            }
             case FlowTie:
                 f = _centre + TiePoint(tie) - p;
                 break;

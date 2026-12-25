@@ -408,6 +408,25 @@ func test_hair_goes_round_its_whorl_before_it_leaves_it() -> void:
 	assert_lt(_turned(groom, head, style, 0.03), _turned(groom, head, style, 0.02), "less and less of the one")
 
 
+func test_hair_combed_back_falls_straight_down_the_nape() -> void:
+	var head: HairHead = HairHead.shared()
+	for id: String in ["swept_back", "long_swept_back"]:
+		var made: HumanAssetData = HairGroom.new(head).grow(HairCut.preset(id))[1]
+		var roots: float = 0.0
+		var tips: float = 0.0
+		var count: int = 0
+		for g in HairStrands.guide_count(made):
+			var root: Vector3 = made.strand_points[g * made.strand_size] - head.centre
+			if root.z > -0.05 or root.y > 0.03:
+				continue
+			count += 1
+			roots += absf(root.x)
+			tips += absf(made.strand_points[(g + 1) * made.strand_size - 1].x - head.centre.x)
+		assert_gt(count, 50, "%s: hair behind the head" % id)
+		gut.p("%s: %.1f mm from the middle at the root, %.1f at the tip" % [id, roots / count * 1000.0, tips / count * 1000.0])
+		assert_gt(tips, roots * 0.75, "%s: it does not gather in the middle of the nape, like a tail" % id)
+
+
 func test_a_flyaway_is_a_wisp_not_a_zigzag() -> void:
 	# A hair escaping the cut was grown with a random push at every step (FLYAWAY_FRIZZ), each drawn anew: on a
 	# tied head (7 steps of over a centimetre) a broken line across the forehead, like a crack (2026-12-12).
