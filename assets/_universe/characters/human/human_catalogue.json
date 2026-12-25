@@ -900,6 +900,372 @@
    "tab": "nose",
    "label": "%%CHAR_MOD_NOSE_WIDTH",
    "unipolar": false
+  },
+  {
+   "key": "Head_Real_00",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_00",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_01",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_01",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_02",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_02",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_03",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_03",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_04",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_04",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_05",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_05",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_06",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_06",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_07",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_07",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_08",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_08",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_09",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_09",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_10",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_10",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_11",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_11",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_12",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_12",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_13",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_13",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_14",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_14",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_15",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_15",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_16",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_16",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_17",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_17",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_18",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_18",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_19",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_19",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_20",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_20",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_21",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_21",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_22",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_22",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_23",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_23",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_24",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_24",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_25",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_25",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_26",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_26",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_27",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_27",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_28",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_28",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_29",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_29",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_30",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_30",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_31",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_31",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_32",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_32",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_33",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_33",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_34",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_34",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_35",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_35",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_36",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_36",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_37",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_37",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_38",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_38",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_39",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_39",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_40",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_40",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_41",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_41",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_42",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_42",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_43",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_43",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_44",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_44",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_45",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_45",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_46",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_46",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_47",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_47",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_48",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_48",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_49",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_49",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_50",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_50",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_51",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_51",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Real_52",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_REAL_52",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_01",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_01",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_02",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_02",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_03",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_03",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_04",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_04",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_05",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_05",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_06",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_06",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_07",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_07",
+   "unipolar": false
+  },
+  {
+   "key": "Head_Uneven_08",
+   "tab": "flame",
+   "label": "%%CHAR_MOD_HEAD_UNEVEN_08",
+   "unipolar": false
   }
  ],
  "assets": {

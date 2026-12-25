@@ -93,8 +93,9 @@ const SKIN_DETAILS: Array[StringName] = [&"freckles", &"moles", &"wrinkles", &"r
 ## What a skin lived through, each 0..1, in their byte order (SKIN_FLAWS_AT on).
 const SKIN_FLAWS: Array[StringName] = [&"blemishes", &"vessels", &"scars", &"pores"]
 const ORIGINS: int = 12
-## Sliders an appearance may move (the creator offers ~100; nobody needs them all moved at once).
-const MAX_MODIFIERS: int = 96
+## Sliders an appearance may move, of the ~200 there are: a random face takes some 60 (FacePopulation), a body ten, and a
+## player's own changes come on top. As many as keep an encoded look under the 512 characters Horizon lets a string have.
+const MAX_MODIFIERS: int = 120
 ## Positions of three origins in the catalogue's list (append-only), which a random look treats apart.
 const ORIGIN_AFRICAN: int = 0
 const ORIGIN_EAST_ASIAN: int = 1
@@ -277,6 +278,8 @@ static func hair_stats() -> Dictionary:
 static func slider_range(key: String) -> float:
 	if key.begins_with(FLAME_PREFIX):
 		return FLAME_RANGE
+	if key.begins_with(FacePopulation.PREFIX) and FacePopulation.keys().has(key):
+		return FacePopulation.RANGE
 	return float((face_stats().get(key, {}) as Dictionary).get("range", 1.0))
 
 
@@ -499,9 +502,24 @@ func canonicalise() -> void:
 			continue
 		var value: float = clampf(float(modifiers[id]), 0.0 if sliders[id]["unipolar"] else -1.0, 1.0)
 		var s: int = _s8(value)
-		if s != 0 and clean.size() < MAX_MODIFIERS:
+		if s != 0:
 			clean[id] = s / 127.0
-	modifiers = clean
+	modifiers = _largest(clean)
+
+
+## [param values] (slider id -> value, by rising id) with no more than MAX_MODIFIERS of them: those that move the most. A
+## face made of many small shapes loses the smallest of them, which nobody sees, and not the last of the catalogue.
+static func _largest(values: Dictionary) -> Dictionary:
+	if values.size() <= MAX_MODIFIERS:
+		return values
+	var by_size: Array = values.keys()
+	by_size.sort_custom(func(x: int, y: int) -> bool:
+		var of_x: float = absf(values[x])
+		var of_y: float = absf(values[y])
+		return of_x > of_y if of_x != of_y else x < y)
+	for id: int in by_size.slice(MAX_MODIFIERS):
+		values.erase(id)
+	return values
 
 
 func duplicate_appearance() -> CharacterAppearance:
@@ -1249,6 +1267,9 @@ static func preset(preset_name: String) -> CharacterAppearance:
 	for i: int in outfit_garments(random_choice(rng, "outfit", "female" if female else "male", 0.0)):
 		a.garments.append([i, 0])
 	a.skin_defaults()
+	var face: Dictionary = FacePopulation.mean_face(a.origins, a.macros["gender"], a.years())
+	for key: String in face:
+		a.modifiers[modifier_id(key)] = face[key]
 	a.canonicalise()
 	a.skin_seed = a.seed_of_shape()
 	return a

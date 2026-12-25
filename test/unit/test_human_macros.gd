@@ -5,7 +5,7 @@ extends GutTest
 ## Run with:
 ##     godot --headless -s addons/gut/gut_cmdln.gd -gtest=res://test/unit/test_human_macros.gd -gexit
 
-const CONFIG := {"female": "Gender_Female", "male": "Gender_Male", "old": "Age_Old", "origins": ["A", "B", "C"]}
+const CONFIG := {"female": "Gender_Female", "male": "Gender_Male", "origins": ["A", "B", "C"]}
 
 
 func _stack(macros: Dictionary, origins: Array = [0.0, 0.0, 0.0]) -> Dictionary:
@@ -34,11 +34,14 @@ func test_gender_goes_from_woman_through_neutral_to_man() -> void:
 func test_age_is_adult_and_old_age_comes_late() -> void:
 	assert_almost_eq(HumanMacros.years_of(0.0), 18.0, 1e-6, "the youngest body is an adult")
 	assert_almost_eq(HumanMacros.years_of(HumanMacros.age_of(47.0)), 47.0, 1e-4)
-	assert_false(_stack({"age": HumanMacros.age_of(25.0)}).has("Age_Old"))
+	var young: Dictionary = _stack({"age": HumanMacros.age_of(25.0)})
+	for key: String in [HumanMacros.AGE_BODY] + HumanMacros.AGE_FACES:
+		assert_false(young.has(key), key)
 	var old_man: Dictionary = _stack({"age": HumanMacros.age_of(85.0), "gender": 1.0})
-	assert_almost_eq(float(old_man["Age_Old"]), HumanMacros.OLD_SHAPE_GAIN, 1e-4)
-	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})["Age_Old"]),
-			HumanMacros.OLD_SHAPE_GAIN_FEMALE, 1e-4, "the old-age key is an old man's: lighter on a woman")
+	var old_woman: Dictionary = _stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})
+	assert_almost_eq(float(old_man[HumanMacros.AGE_BODY]), HumanMacros.OLD_SHAPE_GAIN, 1e-4)
+	assert_almost_eq(float(old_woman[HumanMacros.AGE_BODY]), HumanMacros.OLD_SHAPE_GAIN_FEMALE, 1e-4,
+			"the old-age key is an old man's: lighter on a woman")
 
 
 func test_age_shapes_the_features_and_youth_leaves_them() -> void:
@@ -51,24 +54,21 @@ func test_age_shapes_the_features_and_youth_leaves_them() -> void:
 		assert_false(young.has(key), "%s is age's alone" % key)
 		assert_almost_eq(float(old[key]), HumanMacros.AGE_FEATURES[key], 1e-4, key)
 		assert_almost_eq(float(midway[key]), 0.5 * HumanMacros.AGE_FEATURES[key], 1e-4, "%s grows with the years" % key)
-	assert_false(old.has("Face_FrontalBone_BrowRidge"), "a man keeps the brow age gives him")
-	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.0})["Face_FrontalBone_BrowRidge"]),
-			HumanMacros.AGE_FEATURES_FEMALE["Face_FrontalBone_BrowRidge"], 1e-4)
+	assert_almost_eq(float(_stack({"age": HumanMacros.age_of(85.0), "gender": 0.5})["Mouth_Lips_Length"]),
+			0.5 * HumanMacros.AGE_FEATURES_MALE["Mouth_Lips_Length"], 1e-4, "a man's, as much as one is a man")
 
 
-func test_an_old_woman_keeps_a_softer_face_than_an_old_man() -> void:
-	var man: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 1.0})
-	var woman: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 0.0})
-	for key: String in ["Cheeks_BoneDefinition", "Nose_Tip_Potrusion"]:
-		assert_gt(float(woman[key]), 0.0, "%s: age still shows on her" % key)
-		assert_lt(float(woman[key]), float(man[key]), "%s: less than on him" % key)
-	assert_almost_eq(float(woman["Cheeks_BoneDefinition"]),
-			HumanMacros.AGE_FEATURES["Cheeks_BoneDefinition"] + HumanMacros.AGE_FEATURES_FEMALE["Cheeks_BoneDefinition"], 1e-4)
-	assert_false(man.has("Jaw_Definition"), "an old man keeps his jaw's edge")
-	assert_lt(float(woman["Jaw_Definition"]), 0.0)
+func test_a_woman_and_a_man_have_eyes_and_an_old_age_of_their_own() -> void:
+	for gender: float in [0.0, 0.25, 0.5, 1.0]:
+		var face: Dictionary = _stack({"age": HumanMacros.age_of(57.5), "gender": gender})
+		for shapes: Array[String] in [HumanMacros.EYE_SHAPES, HumanMacros.AGE_FACES]:
+			var full: float = 0.5 if shapes == HumanMacros.AGE_FACES else 1.0  # 57.5 years: half of old age
+			assert_almost_eq(float(face[shapes[0]]), full * (1.0 - gender), 1e-4, "%s at gender %.2f" % [shapes[0], gender])
+			assert_almost_eq(float(face[shapes[1]]), full * gender, 1e-4, "%s at gender %.2f" % [shapes[1], gender])
 	var young: Dictionary = _summed({"age": HumanMacros.age_of(25.0), "gender": 0.0})
-	for key: String in HumanMacros.AGE_FEATURES_FEMALE:
-		assert_false(young.has(key) and not HumanMacros.REST_FEATURES.has(key), "%s is age's alone" % key)
+	var old: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 0.0})
+	for key: String in HumanMacros.AGE_FEATURES_MALE:
+		assert_almost_eq(float(old.get(key, 0.0)), float(young.get(key, 0.0)), 1e-6, "%s: what age does of it is a man's" % key)
 
 
 func test_every_face_rests_with_its_lids_part_way_down() -> void:

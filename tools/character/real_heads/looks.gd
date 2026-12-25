@@ -1,0 +1,72 @@
+extends Node
+
+## What the game makes of people told by their sex, age, origins and shape keys, for the tools of this folder: their looks,
+## which photo_pairs.tscn draws, and the shape keys their heads are made of.
+##
+##   godot --headless --path . res://tools/character/real_heads/looks.tscn -- --spec=<people.json> --out=<name>
+##   godot --headless --path . res://tools/character/real_heads/looks.tscn -- --random=<first seed>:<count> --out=<name>
+##
+## people.json: {"<name>": {"male": 0..1, "years": 35, "origins": [12 weights], "sliders": {"<key>": weight}}}: a body no slider
+## moves but those, weights in their shape keys' units. --random: CharacterAppearance.random's people instead.
+## Writes <name>_looks.json ({"<name>": "<encoded look>"}) and <name>_shapes.json: "people", per name its sex, years, main
+## origin, stature, sliders and "weights", every shape key its body is built with; and "sliders", the catalogue's: key, tab, range.
+
+func _ready() -> void:
+	var args: Dictionary = {}
+	for a in OS.get_cmdline_user_args():
+		var kv: PackedStringArray = a.trim_prefix("--").split("=", true, 1)
+		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
+	var people: Dictionary = {}
+	if args.has("random"):
+		var span: PackedStringArray = String(args["random"]).split(":")
+		for k in int(span[1]):
+			people["r%d" % (int(span[0]) + k)] = CharacterAppearance.random(int(span[0]) + k)
+	else:
+		var spec: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(args["spec"]))
+		for person: String in spec:
+			people[person] = _made(spec[person])
+	var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
+	var keys: Array = Array(HumanBuilder.prepare().bank.target_names)
+	var looks: Dictionary = {}
+	var shapes: Dictionary = {}
+	for person: String in people:
+		var look: CharacterAppearance = people[person]
+		looks[person] = look.encode()
+		look = CharacterAppearance.decode(looks[person])
+		var moved: Dictionary = {}
+		for id: int in look.modifiers:
+			var key: String = sliders[id]["key"]
+			moved[key] = snappedf(look.modifiers[id] * CharacterAppearance.slider_range(key), 1e-4)
+		var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+		var weights: Dictionary = {}
+		for i in order.targets.size():
+			var key: String = String(keys[order.targets[i]])
+			weights[key] = float(weights.get(key, 0.0)) + order.weights[i]
+		shapes[person] = {"female": look.is_female(), "years": look.years(), "origin": look.main_origin(),
+				"stature": HumanBuilder.stature_of(order), "sliders": moved, "weights": weights}
+	_write(String(args["out"]) + "_looks.json", looks)
+	_write(String(args["out"]) + "_shapes.json", {"people": shapes, "sliders": sliders.map(func(m: Dictionary) -> Dictionary:
+			return {"key": m["key"], "tab": m["tab"], "range": CharacterAppearance.slider_range(String(m["key"]))})})
+	print("%d people -> %s" % [people.size(), args["out"]])
+	get_tree().quit()
+
+
+func _made(told: Dictionary) -> CharacterAppearance:
+	var out := CharacterAppearance.new()
+	out.macros["gender"] = float(told["male"])
+	out.macros["age"] = HumanMacros.age_of(float(told["years"]))
+	for i in CharacterAppearance.ORIGINS:
+		out.origins[i] = float(told["origins"][i])
+	out.skin_tone = out.origin_tone()
+	out.wrinkles = CharacterAppearance.wrinkles_at(out.years())
+	for key: String in told.get("sliders", {}):
+		var stored: float = float(told["sliders"][key]) / CharacterAppearance.slider_range(key)
+		out.modifiers[CharacterAppearance.modifier_id(key)] = clampf(stored, -1.0, 1.0)
+	out.canonicalise()
+	return out
+
+
+func _write(path: String, what: Dictionary) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(what))
+	file.close()
