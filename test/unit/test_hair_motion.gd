@@ -23,7 +23,7 @@ func _grown(preset: String) -> HumanAssetData:
 
 
 func test_a_loose_cut_moves_past_its_fixed_length_and_its_fringe_near_the_root() -> void:
-	var asset: HumanAssetData = _grown("bob")
+	var asset: HumanAssetData = _grown("long_fringe")  # (a bob's is swept from its parting, and moves with its hair)
 	assert_not_null(asset)
 	assert_eq(asset.strand_free.size(), asset.color.size(), "one code per guide")
 	var fringe: int = 0
@@ -31,7 +31,7 @@ func test_a_loose_cut_moves_past_its_fixed_length_and_its_fringe_near_the_root()
 		assert_true(_is(code, HairMotionBinding.GLOBAL_FIXED) or _is(code, HairMotionBinding.FRINGE_FIXED),
 				"a loose cut's guide moves past the fixed length, or is its fringe (%f)" % code)
 		fringe += 1 if _is(code, HairMotionBinding.FRINGE_FIXED) else 0
-	assert_gt(fringe, 0, "a bob's fringe moves near its root")
+	assert_gt(fringe, 0, "a fringe that hangs moves near its root")
 
 
 func test_a_ponytail_moves_its_tail_and_keeps_the_scalp() -> void:

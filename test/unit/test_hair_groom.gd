@@ -472,6 +472,8 @@ func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 		for k in mini(fast.strand_points.size(), slow.strand_points.size()):
 			differ += 1 if fast.strand_points[k].distance_to(slow.strand_points[k]) > 1e-5 else 0
 		assert_lt(differ, slow.strand_points.size() / 100, "part %d: and the same fringe (%d points differ)" % [part, differ])
+		if part != HairCut.Part.CENTRE:
+			continue  # combed over the forehead instead: test_a_fringe_is_swept_from_a_side_parting
 		var n: int = slow.strand_size
 		var cut_short: int = 0
 		var forward: int = 0
@@ -488,6 +490,50 @@ func test_a_fringe_falls_over_the_forehead_under_a_parting() -> void:
 		assert_lt(longest, 0.12, "part %d: all cut at the fringe's level, none hanging down the face" % part)
 		assert_gt(cut_short, 50, "part %d: the hairs of a fringe, more than the hairline's edge" % part)
 		assert_gt(float(forward) / cut_short, 0.8, "part %d: they fall forward, not aside (%d of %d)" % [part, forward, cut_short])
+
+
+## Of the forehead (a grid over it, down to the brows), the share [param made]'s hair covers.
+func _forehead_covered(made: HumanAssetData, head: HairHead) -> float:
+	var cells: Dictionary = {}
+	for k in made.strand_points.size() - 1:
+		for t: float in [0.0, 0.25, 0.5, 0.75]:
+			var at: Vector3 = made.strand_points[k].lerp(made.strand_points[k + 1], t) - head.centre
+			if at.z > 0.05 and absf(at.x) < 0.05 and at.y > 0.02 and at.y < 0.06:
+				cells[Vector2i(floori((at.x + 0.05) / 0.005), floori((at.y - 0.02) / 0.005))] = true
+	return cells.size() / 160.0
+
+
+func test_a_fringe_is_swept_from_a_side_parting() -> void:
+	# Cut straight across under a side parting, a fringe of long hair was a lock of half the forehead's width with a square
+	# end in the middle of it: on photos it goes over the forehead from the parting and ends beside the face.
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for part: int in [HairCut.Part.LEFT, HairCut.Part.RIGHT]:
+		var line: float = HairGroom.PARTINGS[HairGroom.style_of(_side_parted(part))["flow"]]
+		var covered: Array[float] = []
+		for fringe: float in [0.0, 0.35, 1.0]:
+			var cut: HairCut = HairCut.preset("bob")
+			cut.part = part
+			cut.fringe = fringe
+			var made: HumanAssetData = HairGroom.new(head).grow(cut, true)[1]
+			var n: int = made.strand_size
+			var aside: int = 0
+			var all: int = 0
+			for k in HairStrands.guide_count(made):
+				var root: Vector3 = made.strand_points[k * n] - head.centre
+				if root.z < HairGroom.FRINGE_FROM + 0.001 or (root.x - line) * line > 0.0 or absf(root.x - line) > 0.05:
+					continue
+				all += 1
+				aside += 1 if absf(made.strand_points[k * n + n - 1].x - head.centre.x) > 0.75 * HairGroom.FACE_HALF_WIDTH else 0
+			covered.append(_forehead_covered(made, head))
+			gut.p("part %d fringe %.2f: %d of %d hairs from the wide side end beside the face, forehead covered %.2f"
+					% [part, fringe, aside, all, covered[-1]])
+			assert_gt(all, 25, "part %d: hairs to measure" % part)
+			# (The fullest comes down steeper, to the brows.)
+			assert_gt(float(aside) / all, 0.8 if fringe < 0.5 else 0.4,
+					"part %d fringe %.2f: it goes over the forehead and ends beside the face" % [part, fringe])
+		assert_gt(covered[1], covered[0], "part %d: a fringe comes lower over the forehead" % part)
+		assert_gt(covered[2], covered[1] + 0.05, "part %d: and the more of it the lower" % part)
 
 
 ## Greying hair is white hairs among coloured ones. A head's drawn hairs each stand for several real ones (the
@@ -530,6 +576,7 @@ func test_a_hair_cut_above_the_eyes_keeps_its_points_along_it() -> void:
 	var head: HairHead = HairHead.shared()
 	for id: String in ["bob", "long_fringe"]:
 		var cut := HairCut.preset(id)
+		cut.part = HairCut.Part.CROWN if id == "bob" else cut.part  # (under its parting it is swept aside, not cut)
 		for native: bool in [true, false]:
 			var made: HumanAssetData = HairGroom.new(head).grow(cut, native)[1]
 			var n: int = made.strand_size

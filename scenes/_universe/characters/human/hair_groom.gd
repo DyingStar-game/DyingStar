@@ -51,6 +51,21 @@ const FRINGE_FROM: float = 0.037
 const FRINGE_FRONT: float = 0.045
 const FRINGE_REACH: float = 1.4
 const FRINGE_FALLS := Vector2(0.033, 0.041)
+## The way a fringe falls, and how far aside with it from a side parting (_fringe_aside): over its wide side, over its
+## narrow one. Straight down from the line, as from the whorl, it was a row of spikes with bare skin on one side.
+const FRINGE_WAY := Vector3(0.0, -0.8, 0.75)
+const FRINGE_ASIDE := Vector2(0.95, 0.5)
+## Hair long enough for a curtain wears its fringe swept (style "sweep"): from a side parting over the forehead to the
+## far temple, from a middle one to both sides unless the fringe covers the forehead (HairCut.fringe from FRINGE_CUT.x,
+## wholly at .y: then it is cut straight across). It is a curtain that falls lower -- to FRINGE_SWEPT.x (m from the
+## skull's centre) at the edge of the face for the least fringe, .y for the most -- and as long as the hair, up to
+## FRINGE_SWEPT_LENGTH (m). Most of FFHQ's women's fringes are so; ours were all cut at mid-forehead (2026-12-25).
+const FRINGE_CUT := Vector2(0.45, 0.65)
+const FRINGE_SWEPT := Vector2(0.036, 0.0)
+const FRINGE_SWEPT_LENGTH: float = 0.17
+## ... and the fuller it is, the more it falls before it goes aside: this much steeper at the parting than straight to
+## where it is going (a share of it, for the most fringe). Straight all the way, the fullest left half a forehead bare.
+const FRINGE_SWEPT_DROP: float = 0.9
 ## A fringe hangs over bare skin, where the rest of the hair lies on hair: its section gets FRINGE_SHARE of the
 ## guides (taken from the rest of the head, which keeps the others), by rooting up to FRINGE_GAIN_MAX times more of
 ## them there. By its area alone it had 1 to 3 in a hundred -- 23 to 76 guides: the teeth of a rake down the
@@ -266,7 +281,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
 		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
-		"shaved"]
+		"shaved", "sweep", "swept_to", "swept_drop"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
@@ -408,7 +423,14 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["fringe"] = lerpf(0.02, 0.07, cut.fringe) if cut.fringe >= 0.02 else 0.0
 	s["flow"] = ["crown", "part_centre", "part_left", "part_right", "back", "back", "back"][cut.part]
 	var parted: bool = cut.part == HairCut.Part.CENTRE or cut.part == HairCut.Part.LEFT or cut.part == HairCut.Part.RIGHT
-	s["curtain"] = smoothstep(CURTAIN_LENGTH.x, CURTAIN_LENGTH.y, top) if parted and cut.fringe < 0.02 else 0.0
+	s["curtain"] = smoothstep(CURTAIN_LENGTH.x, CURTAIN_LENGTH.y, top) if parted else 0.0
+	s["sweep"] = 0.0
+	s["swept_to"] = lerpf(FRINGE_SWEPT.x, FRINGE_SWEPT.y, cut.fringe)
+	s["swept_drop"] = FRINGE_SWEPT_DROP * cut.fringe
+	if cut.fringe >= 0.02:
+		if cut.part == HairCut.Part.CENTRE:
+			s["curtain"] *= 1.0 - smoothstep(FRINGE_CUT.x, FRINGE_CUT.y, cut.fringe)
+		s["sweep"] = s["curtain"]
 	s["swept"] = (1.0 - smoothstep(SWEPT_SIDES.x, SWEPT_SIDES.y, cut.sides)) * (1.0 - smoothstep(SWEPT_TOP.x, SWEPT_TOP.y, top)) \
 			if parted else 0.0
 	s["cling"] = (1.0 - smoothstep(CLING_LENGTH.x, CLING_LENGTH.y, top)) * (1.0 - coily)
@@ -442,6 +464,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["front"] = 1.0
 		s["fringe"] = 0.0
 		s["curtain"] = 0.0
+		s["sweep"] = 0.0
 		s["top_volume"] = 0.0
 		s["cling"] = 0.0
 		s["tail"] = maxf(top * 0.9, 0.12)
@@ -617,8 +640,9 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 			var behind: float = _past_parting(p)
 			f = f * (1.0 - behind) + Vector3(pow(clampf(rel.x / PART_CLOSED, -1.0, 1.0), 3.0) * 0.2, -1.0, -0.25) * behind
 			if style["fringe"] > 0.0:  # the front falls forward over the forehead
-				var front: float = smoothstep(FRINGE_FALLS.x, FRINGE_FALLS.y, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0)
-				f = f * (1.0 - front) + Vector3(0.0, -0.8, 0.75) * front
+				var front: float = smoothstep(FRINGE_FALLS.x, FRINGE_FALLS.y, rel.z) * (1.0 if absf(rel.x) < 0.06 else 0.0) \
+						* (1.0 - float(style["sweep"]))
+				f = f * (1.0 - front) + (FRINGE_WAY + Vector3(_fringe_aside(kind, rel.x), 0.0, 0.0)) * front
 		_:  # "crown": away from the whorl, with a twist
 			var away: Vector3 = (p - _head.crown).normalized()
 			# Along the head, never off it: beside the skull, away from the whorl is out into the air, and a long
@@ -633,6 +657,18 @@ func _flow(kind: String, p: Vector3, style: Dictionary) -> Vector3:
 		var front: float = smoothstep(0.02, 0.06, rel.z) * (1.0 if absf(rel.x) < 0.07 else 0.0) * (1.0 - float(style["curtain"]))
 		f = f * (1.0 - front) + Vector3(front_side * 0.6, 0.25, -0.8) * front
 	return f.normalized()
+
+
+## How far aside a fringe is thrown for FRINGE_WAY down and forward, [param x] m from the middle of a head combed as
+## [param flow]: 0 where it is not parted.
+static func _fringe_aside(flow: String, x: float) -> float:
+	if not PARTINGS.has(flow):
+		return 0.0
+	var part_x: float = PARTINGS[flow]
+	if part_x == 0.0:
+		return 0.0
+	var side: float = 1.0 if x >= part_x else -1.0
+	return side * (FRINGE_ASIDE.x if side * part_x < 0.0 else FRINGE_ASIDE.y)
 
 
 ## Where the hair of [param style] (style_of) is parted on [param head]: how far the line is from the middle of the head
@@ -749,7 +785,10 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		# drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
 		var shaved: bool = length < float(style["shaved"]) * own
 		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
-			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * _range(0.85, 1.1)
+			# (Thrown aside, it has farther to go to end as low.)
+			var thrown: float = _fringe_aside(style["flow"], rel.x) / FRINGE_WAY.length()
+			length = (fringe + FRINGE_REACH * maxf(FRINGE_FRONT - rel.z, 0.0)) * sqrt(1.0 + thrown * thrown)
+			length = lerpf(length, minf(top, FRINGE_SWEPT_LENGTH), float(style["sweep"])) * _range(0.85, 1.1)
 			shaved = false
 		var layer: float = _uniform()
 		if root_density < BABY_EDGE and layer > root_density / BABY_EDGE:
@@ -903,6 +942,10 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var edge_y: float = _head.centre.y + FACE_TOP_FROM_CENTRE + CURTAIN_ABOVE * layer
 	var part_x: float = PARTINGS.get(style["flow"], 0.0)
 	var part_side: float = 1.0 if rel.x >= part_x else -1.0
+	var drop: float = 0.0
+	if part_side * part_x <= 0.0:  # a fringe swept over the wide side of the parting (FRINGE_SWEPT)
+		edge_y += (float(style["swept_to"]) - FACE_TOP_FROM_CENTRE) * float(style["sweep"])
+		drop = float(style["swept_drop"]) * float(style["sweep"])
 	var top_volume: float = float(style["top_volume"])
 	var parted: bool = String(style["flow"]).begins_with("part")
 	var cling: float = float(style["cling"]) * (1.0 - quiff)
@@ -930,13 +973,14 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 			# Over the forehead a curtain's hair falls no steeper than straight to the face's edge: along the skin,
 			# and level once it is as low as it may come.
 			var to_edge: float = edge - part_side * (point.x - _head.centre.x)
-			var room: float = maxf(point.y - edge_y, 0.0)
+			var room: float = maxf(point.y - edge_y, 0.0) * (1.0 + drop * to_edge / (edge + absf(part_x)))
 			var falling: Vector3 = want.normalized()
-			if -falling.y * to_edge > room * part_side * falling.x:
+			var held: float = curtain if -falling.y * to_edge > room * part_side * falling.x else drop
+			if held > 0.0:
 				var skin: Vector3 = _head.surface(point)[1]
 				var along := Vector3(part_side * to_edge, -room, 0.0)
 				along -= skin * along.dot(skin)
-				want = falling.lerp(along.normalized(), curtain)
+				want = falling.lerp(along.normalized(), held)
 		var previous: Vector3 = point
 		point += want.normalized() * step
 		var off: float = volume
@@ -1209,20 +1253,21 @@ func _wrap(cut: HairCut, points: PackedVector3Array, n: int, colours: PackedColo
 
 
 ## Per guide, from how far along it the hair may move (HumanAssetData.strand_free): a loose cut's hairs past the
-## shaders' fixed length; a fringe's near its root (it is short); of a tied cut, the tail and the bun just past
+## shaders' fixed length; a fringe's near its root (it is short, unless swept); of a tied cut, the tail and the bun just past
 ## the tie (their guides are rooted on it, weighted a third to each of the 3 scalp vertices nearest it), its
 ## flyaways (R = 1, rooted on the scalp) like a loose cut's, the scalp's hairs never (gathered to the tie).
 func _free_from(cut: HairCut, points: PackedVector3Array, n: int, colours: PackedColorArray,
 		weights: PackedFloat32Array) -> PackedFloat32Array:
 	var free := PackedFloat32Array()
 	free.resize(colours.size())
+	var hung: bool = cut.fringe >= 0.02 and float(style_of(cut)["sweep"]) < 0.5
 	for k in free.size():
 		var on_tie: bool = absf(weights[k * 3] - 1.0 / 3.0) < 1e-5 and absf(weights[k * 3 + 1] - 1.0 / 3.0) < 1e-5
 		var rel: Vector3 = points[k * n] - _head.centre
 		if cut.tie != HairCut.Tie.LOOSE and on_tie:
 			free[k] = HairMotionBinding.TAIL_FIXED if cut.tie == HairCut.Tie.PONYTAIL else HairMotionBinding.BUN_FIXED
 		elif cut.tie == HairCut.Tie.LOOSE or colours[k].r > 0.5:
-			var fringe: bool = cut.fringe >= 0.02 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06
+			var fringe: bool = hung and rel.z > FRINGE_FROM and absf(rel.x) < 0.06
 			free[k] = HairMotionBinding.FRINGE_FIXED if fringe else HairMotionBinding.GLOBAL_FIXED
 		else:
 			free[k] = HairMotionBinding.RIGID
@@ -1251,7 +1296,7 @@ func _shell(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> Hum
 		layers = 1
 	# (Coily hair closes over its parting, and a fringe cut straight covers the parting's end.)
 	var parting: Vector2 = parting_of(style, _head) if scalp and float(style["coily"]) < 0.5 else Vector2.INF
-	var parted_to: float = FRINGE_FALLS.x if float(style["fringe"]) > 0.0 else INF
+	var parted_to: float = FRINGE_FALLS.x if float(style["fringe"]) > 0.0 and float(style["sweep"]) < 0.5 else INF
 	var render: int = _head.shell_vertex.size()
 	var grain := PackedFloat32Array()
 	grain.resize(render)
