@@ -69,6 +69,7 @@ Fields added since version 1 without a new version, and what a document without 
 | Field | Without it |
 |---|---|
 | `lips`, `eyebrow_shade` | bare lips, brows of the hair's colour |
+| `eyebrow_density` | 1: brows as full as their style is drawn |
 | `skin.blemishes`, `skin.vessels`, `skin.scars`, `skin.pores` | 0: a skin without that flaw |
 | `skin.seed` (32-bit integer: places the moles, freckles, lines, scars, and decides how the face moves) | the one its shape gave before: every mark stays where it was |
 

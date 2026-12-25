@@ -64,6 +64,13 @@ const STYLE_DEPTH_MALE: Array[float] = [0.84, 0.72, 0.82, 0.83, 0.81, 0.67, 0.60
 const SHADE_DEPTH: Array[float] = [0.43, 0.18, 0.14, 0.27, 0.41, 0.54, 0.65, 0.74, 0.81, 0.87, 0.92, 0.96, 0.99, 1.01, 1.01]
 const SHADE_MASS: Array[float] = [0.28, 0.06, 0.08, 0.22, 0.37, 0.51, 0.62, 0.72, 0.80, 0.86, 0.91, 0.96, 0.99, 1.00, 1.01]
 const FIRST_SHADE: int = 3
+## What a brow keeps of its mass (x its head, y its body, z its tail) and of its depth (w) with these of its hairs
+## (CharacterAppearance.brow_density), drawn so on 20 women and 20 men, over the same whole.
+const DENSITIES: Array[float] = [0.25, 0.5, 0.75, 1.0]
+const DENSITY_SHARE: Array[Vector4] = [Vector4(0.6, 0.3, 0.25, 0.55), Vector4(0.78, 0.6, 0.5, 0.78), Vector4(0.9, 0.84, 0.75, 0.91),
+		Vector4(1.0, 1.0, 1.0, 1.0)]
+## A brow is read whole unless thinner ones read this much nearer the photo, times what is missing of them.
+const WHOLE_GAIN: float = 0.6
 ## What a mass (the head's, the body's, the tail's) and a depth are read to (their weight, one over each squared): the
 ## spread of the same style from one face to the next.
 const MASS_SPREAD := Vector3(0.015, 0.015, 0.02)
@@ -149,29 +156,34 @@ static func _mass_gap(want: Vector3, masses: Vector3) -> Vector2:
 
 ## The eyebrows nearest [param measures] (measure()'s) on a [param female] or male face whose hair is of
 ## [param hair_eumelanin]: { "style": the catalogue's (-1 when the brows were not read), "shade":
-## CharacterAppearance.brow_shade (0: the hair's colour) }. Style and shade are told together, a pale band being
-## a heavy brow of a light shade or a thin dark one: each style's mass and depth at each shade (the tables above)
-## against the photo's. Without a depth, style_for()'s style and the hair's colour.
+## CharacterAppearance.brow_shade (0: the hair's colour), "density": CharacterAppearance.brow_density }. They are told
+## together, a pale band being a heavy brow of a light shade or a thin dark one: each style's mass and depth at each shade
+## and density (the tables above) against the photo's. Without a depth, style_for()'s style whole, of the hair's colour.
 static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float) -> Dictionary:
 	var depth: float = float(measures.get("depth", -1.0))
 	var want: Vector3 = _wanted(measures)
 	if depth < 0.0 or (want.x < 0.0 and want.y < 0.0):
-		return {"style": style_for(measures, female), "shade": 0}
+		return {"style": style_for(measures, female), "shade": 0, "density": 1.0}
 	var masses: Array[Vector3] = STYLE_MASS_FEMALE if female else STYLE_MASS_MALE
 	var depths: Array[float] = STYLE_DEPTH_FEMALE if female else STYLE_DEPTH_MALE
-	var best := Vector3(INF, -1.0, 0.0)  # the gap, the style, the shade
-	var own := Vector3(INF, -1.0, 0.0)
+	var best := Vector4(INF, -1.0, 0.0, 1.0)  # the gap, the style, the shade, the density
+	var own := best
 	for k in mini(masses.size(), CharacterAppearance.choice_count("eyebrows")):
 		for shade: int in [0] + range(FIRST_SHADE, CharacterAppearance.BROW_SHADES + 1):
 			var at: float = 1.0 + (CharacterAppearance.BROW_SHADES - 1) * hair_eumelanin if shade == 0 else float(shade)
-			var gap: Vector2 = _mass_gap(want, masses[k] * _share(SHADE_MASS, at))
-			var d: float = (gap.x + pow((depth - depths[k] * _share(SHADE_DEPTH, at)) / DEPTH_SPREAD, 2.0)) / (gap.y + 1.0)
-			if d < best.x:
-				best = Vector3(d, k, shade)
-			if shade == 0 and d < own.x:
-				own = Vector3(d, k, 0.0)
-	var pick: Vector3 = own if own.x <= best.x + OWN_SHADE_GAIN else best
-	return {"style": int(pick.y), "shade": int(pick.z)}
+			var of_shade: Vector3 = masses[k] * _share(SHADE_MASS, at)
+			var deep: float = depths[k] * _share(SHADE_DEPTH, at)
+			for n in DENSITIES.size():
+				var left: Vector4 = DENSITY_SHARE[n]
+				var gap: Vector2 = _mass_gap(want, of_shade * Vector3(left.x, left.y, left.z))
+				var d: float = (gap.x + pow((depth - deep * left.w) / DEPTH_SPREAD, 2.0)) / (gap.y + 1.0) \
+						+ WHOLE_GAIN * (1.0 - DENSITIES[n])
+				if d < best.x:
+					best = Vector4(d, k, shade, DENSITIES[n])
+				if shade == 0 and d < own.x:
+					own = Vector4(d, k, 0.0, DENSITIES[n])
+	var pick: Vector4 = own if own.x <= best.x + OWN_SHADE_GAIN else best
+	return {"style": int(pick.y), "shade": int(pick.z), "density": pick.w}
 
 
 ## A shade table's value at [param shade] (1 .. BROW_SHADES, between two shades too), none under FIRST_SHADE.

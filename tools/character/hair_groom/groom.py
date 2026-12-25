@@ -28,8 +28,9 @@ every vertex bound to the 3 head vertices nearest to it, the rule the outfits us
 move with it.
 
 Vertex colours carry what the shaders need: R = how far along its strand a vertex is (a shorter cut clips
-there), G = a random value per strand, B = the layer (0 = against the head, 1 = the outermost), A = the
-density of the hair at the root (the hairline fades).
+there), G = a random value per strand, B = the layer (0 = against the head, 1 = the outermost; an eyebrow's
+hair: how far along the brow it grows, 0 = its head, 1 = its tail), A = the density of the hair at the root (the
+hairline fades).
 """
 import json
 import os
@@ -727,7 +728,7 @@ def brow_line(head, roots):
 
 def brow_hairs(head, roots, count, down, rng):
     """count hairs of the brow whose dashes start at `roots`, or of the down about it: (hairs, points, 3), the skin's
-    normals under them, and how near the brow's edge each is, 0..1."""
+    normals under them, how near the brow's edge each is, 0..1, and how far along it, 0 (its head) .. 1."""
     line, arc, uneven = brow_line(head, roots)
     share = arc / arc[-1]
     full = np.interp(share, BROW_AT, BROW_FULL) * uneven ** BROW_UNEVEN
@@ -768,7 +769,7 @@ def brow_hairs(head, roots, count, down, rng):
         flat = flat + normal * (lift - distance)[:, None]  # lying on the skin, never under it
     edge = np.abs(u) * np.interp(at, (0.0, 1.0), BROW_EDGE) * (BROW_DOWN_REACH if down else 1.0)
     edge[s < BROW_MANS_HEAD] = 1.0
-    return flat.reshape(strands.shape), normal.reshape(strands.shape), np.clip(edge, 0.0, 1.0)
+    return flat.reshape(strands.shape), normal.reshape(strands.shape), np.clip(edge, 0.0, 1.0), at
 
 
 def shade_strips(head, line, half, dark, count, length, points, on_skin=True):
@@ -810,11 +811,11 @@ def eyebrows(head, raw, style, rng):
         shades.append(brow_shade(head, roots))
         for down in (False, True):
             count = int(round(BROW_HAIRS * (len(roots) / 100.0) ** BROW_HAIRS_POWER * (BROW_DOWN if down else 1.0)))
-            strands, normal, edge = brow_hairs(head, roots, count, down, rng)
+            strands, normal, edge, along = brow_hairs(head, roots, count, down, rng)
             fine = np.full(count, BROW_DOWN_FINE) if down else rng.uniform(*BROW_FINE, count)
             # (A finer hair is kept by the shader where its random value is under 1.4 times that density, and 0.1.)
             ident = rng.random(count) * np.minimum(fine * 1.4 + 0.1, 1.0)
-            colour = np.stack([edge, ident, np.ones(count), fine], 1)[:, None].repeat(BROW_SEGMENTS + 1, 1)
+            colour = np.stack([edge, ident, along, fine], 1)[:, None].repeat(BROW_SEGMENTS + 1, 1)
             parts.append(strands)
             normals.append(normal)
             colours.append(colour)

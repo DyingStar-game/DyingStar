@@ -170,8 +170,8 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 // x = how much of the style's length is kept, 0..1 (1 = uncut), y = the beard's, z = how grey the hair is, 0..1
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
-// rgb = the eyebrows' pigment, linear (CharacterAppearance.brow_pigment: without the grey, unlike hair_colour), a = 1 when
-// it was given, 0 when the brows are the hair's. Index 6.
+// rgb = the eyebrows' pigment, linear (CharacterAppearance.brow_pigment: without the grey, unlike hair_colour), a = 0 when
+// the brows are the hair's colour, else how many of their hairs are there (brow_density), 0.51 none .. 1 all. Index 6.
 instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
@@ -619,6 +619,18 @@ void vertex() {
 	true_half = 0.5 * hair_width * mix(female_width, 1.0, hair_look.w) * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
 #ifndef HAIR_PORTRAIT
 	skin_shade = VERTEX_ID / vertices_per_hair < shade_strips ? COLOR.b * COLOR.b : 0.0;
+	if (is_brow * brow_colour.a > 0.5) {
+		// Its head empties first and its tail last (COLOR.b: how far along the brow a hair is); what is left is finer, and
+		// shades the skin less.
+		int strip = VERTEX_ID / vertices_per_hair;
+		int strips = max(shade_strips / 2, 1);
+		float along_brow = strip < shade_strips ? (float(strip % strips) + 0.5) / float(strips) : COLOR.b;
+		float left = pow(max((brow_colour.a - 0.51) / 0.49, 0.0),
+				mix(1.7, 1.0, smoothstep(0.0, 0.35, along_brow)) - 0.7 * smoothstep(0.55, 0.85, along_brow));
+		dropped = dropped || (strip >= shade_strips && fract(COLOR.g * 77.71) >= left);
+		skin_shade *= left;
+		true_half *= mix(0.8, 1.0, left);
+	}
 	if (skin_shade > 0.0) {
 		true_half = COLOR.a * SHADE_WIDEST * mix(min(female_plucked, 1.0), 1.0, hair_look.w) / pixel;
 	} else if (is_brow > 0.5) {
@@ -785,7 +797,7 @@ void fragment() {
 		ALBEDO = base;
 	} else {
 		// Darker against the head and at the roots, where light does not reach between the hairs.
-		float lit = mix(1.0 - inner_shadow, 1.0, COLOR.b) * mix(1.0 - inner_shadow, 1.05, smoothstep(0.0, 0.5, strip_uv.y));
+		float lit = mix(1.0 - inner_shadow, 1.0, max(COLOR.b, is_brow)) * mix(1.0 - inner_shadow, 1.05, smoothstep(0.0, 0.5, strip_uv.y));
 		ALBEDO = base * lit;
 	}
 	// Lit as the volume the hair makes, whichever side of a strip is seen.

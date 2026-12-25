@@ -812,7 +812,7 @@ func _paint(instance: MeshInstance3D) -> void:
 	var hair: Color = appearance.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
 	var brow: Color = appearance.brow_pigment().srgb_to_linear()
-	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, 1.0))
+	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, lerpf(0.51, 1.0, appearance.brow_density)))
 	var lips: Color = appearance.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	instance.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))

@@ -25,7 +25,8 @@ extends RefCounted
 ##   48..55  the beard's settings (BeardCut.to_bytes)
 ##   56..59  the skin's seed, u32 little-endian (skin_seed)
 ##   60..63  the skin's flaws (SKIN_FLAWS order): blemishes, thread veins, scars, enlarged pores
-##   64..65  reserved, 0
+##   64      how much of its eyebrows is missing (brow_density: 0 = none, 255 = all)
+##   65      reserved, 0
 ##   66      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
@@ -75,6 +76,8 @@ const BEARD_CUT_AT: int = 48
 ## Where the skin's seed (four bytes) and its flaws start.
 const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
+## Where what is missing of the eyebrows is.
+const BROW_DENSITY_AT: int = 64
 ## How much a beard curls (BeardCut.curl) under straight hair and under the curliest: no man's is quite straight.
 const BEARD_CURL := Vector2(0.15, 1.0)
 ## Share of people with cheek dimples (random()).
@@ -230,6 +233,8 @@ var lip_colour: int = 0
 ## The eyebrows' shade: 0 = the hair's; else their own, 1 (the lightest blond) .. BROW_SHADES (black). Dyed or bleached
 ## hair leaves the brows their colour, and many brows are darker than the head's hair.
 var brow_shade: int = 0
+## How many of their style's hairs the eyebrows have, 0 (none) .. 1 (all): thin brows, plucked ones, those age empties.
+var brow_density: float = 1.0
 ## Slider id -> value (-1..1, or 0..1 for a one-sided slider).
 var modifiers: Dictionary = {}
 
@@ -286,6 +291,12 @@ static func slider_range(key: String) -> float:
 ## Number of choices of an asset kind (hair, eyebrows, eyelashes...).
 static func choice_count(kind: String) -> int:
 	return (catalogue()["assets"].get(kind, []) as Array).size()
+
+
+## The position of [param id] in a kind's list ("hair", "beard", "outfit"...), 0 when it is not there.
+static func slot_of(kind: String, id: String) -> int:
+	var entries: Array = catalogue()["assets"].get(kind, [])
+	return maxi(entries.find_custom(func(e: Dictionary) -> bool: return e["id"] == id), 0)
 
 
 ## The catalogue's garments: {id, zones, support, layer, access, hides, material, gender} each, in their
@@ -358,6 +369,7 @@ func to_bytes() -> PackedByteArray:
 	out.encode_u32(SKIN_SEED_AT, skin_seed)
 	for i in SKIN_FLAWS.size():
 		out[SKIN_FLAWS_AT + i] = _u8(get(SKIN_FLAWS[i]))
+	out[BROW_DENSITY_AT] = 255 - _u8(brow_density)
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -442,6 +454,7 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.skin_seed = data.decode_u32(SKIN_SEED_AT)
 		for i in SKIN_FLAWS.size():
 			a.set(SKIN_FLAWS[i], data[SKIN_FLAWS_AT + i] / 255.0)
+		a.brow_density = (255 - data[BROW_DENSITY_AT]) / 255.0
 	a.canonicalise()
 	if data[0] < 8:
 		a.skin_seed = a.seed_of_shape()
@@ -477,6 +490,7 @@ func canonicalise() -> void:
 	dimples = _q(dimples)
 	lip_colour = clampi(lip_colour, 0, LIP_TINTS.size())
 	brow_shade = clampi(brow_shade, 0, BROW_SHADES)
+	brow_density = _q(brow_density)
 	eye_colour = _slot(eye_colour, (cat["eye_colours"] as Array).size())
 	hair = _slot(hair, choice_count("hair"))
 	hair_eumelanin = _q(hair_eumelanin)
@@ -1260,11 +1274,11 @@ static func preset(preset_name: String) -> CharacterAppearance:
 	a.macros["age"] = HumanMacros.age_of(28.0)
 	a.macros["height"] = 0.4 if female else 0.55
 	a.hair_length = 1.0  # the style as it is cut
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
-	a.hair = random_choice(rng, "hair", "female" if female else "male", 0.0)
+	a.hair = slot_of("hair", "bob" if female else "swept_back")
 	a.cut = a.style_cut(a.hair)
-	for i: int in outfit_garments(random_choice(rng, "outfit", "female" if female else "male", 0.0)):
+	a.eyebrows = slot_of("eyebrows", "eyebrows007" if female else "eyebrows002")
+	a.brow_density = 0.75
+	for i: int in outfit_garments(slot_of("outfit", "female_casual02" if female else "male_casual02")):
 		a.garments.append([i, 0])
 	a.skin_defaults()
 	var face: Dictionary = FacePopulation.mean_face(a.origins, a.macros["gender"], a.years())

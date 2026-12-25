@@ -194,11 +194,13 @@ static func make(base: CharacterAppearance, photos: Array[Image], profile: Image
 		var style: int = PhotoBrows.style_for(brow_measures, base.is_female())
 		if style >= 0:
 			look.eyebrows = style
+			look.brow_density = 1.0
 	else:
 		var brows: Dictionary = PhotoBrows.look_for(brow_measures, base.is_female(), look.hair_eumelanin)
 		if int(brows["style"]) >= 0:
 			look.eyebrows = brows["style"]
 			look.brow_shade = brows["shade"]
+			look.brow_density = brows["density"]
 	if not (beard["scores"] as Dictionary).is_empty():
 		look.beard = beard["slot"]
 		look.beard_length = 1.0

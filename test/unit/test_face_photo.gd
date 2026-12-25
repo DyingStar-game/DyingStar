@@ -539,7 +539,10 @@ func test_the_eyebrows_shade_is_read_with_their_style() -> void:
 		var mass: Vector3 = (PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE)[0]
 		var depth: float = (PhotoBrows.STYLE_DEPTH_FEMALE if female else PhotoBrows.STYLE_DEPTH_MALE)[0]
 		var dark: Dictionary = {"head": mass.x, "body": mass.y, "tail": mass.z, "depth": depth}
-		assert_eq(PhotoBrows.look_for(dark, female, 0.9), {"style": 0, "shade": 0}, "dark brows under dark hair are the hair's colour")
+		assert_eq(PhotoBrows.look_for(dark, female, 0.9), {"style": 0, "shade": 0, "density": 1.0},
+				"dark brows under dark hair are the hair's colour, and whole")
+		var thin: Dictionary = {"head": 0.024, "body": 0.02, "tail": 0.012, "depth": 0.34}
+		assert_lt(float(PhotoBrows.look_for(thin, female, 0.9)["density"]), 1.0, "thinner than any style: some of its hairs are missing")
 		var blonde: Dictionary = PhotoBrows.look_for(dark, female, 0.15)
 		assert_eq(blonde["style"], 0, "the same brows under blond hair keep their style")
 		assert_gte(blonde["shade"], 12, "and take a dark shade of their own")
@@ -550,8 +553,9 @@ func test_the_eyebrows_shade_is_read_with_their_style() -> void:
 				"depth": depth * PhotoBrows.SHADE_DEPTH[k]}, female, 0.95)
 		assert_between(int(pale["shade"]), PhotoBrows.FIRST_SHADE, PhotoBrows.FIRST_SHADE + 3, "pale brows under black hair: a light shade")
 		assert_eq(PhotoBrows.look_for({"head": mass.x, "body": mass.y}, female, 0.15),
-				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0}, "no depth read: the style alone")
-	assert_eq(PhotoBrows.look_for({}, true, 0.5), {"style": -1, "shade": 0}, "nothing from brows that were not read")
+				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0, "density": 1.0},
+				"no depth read: the style alone")
+	assert_eq(PhotoBrows.look_for({}, true, 0.5), {"style": -1, "shade": 0, "density": 1.0}, "nothing from brows that were not read")
 
 
 # Was (2026-12-14): a photo's vivid red lipstick came out our pale pink lips.

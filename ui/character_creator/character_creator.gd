@@ -457,6 +457,8 @@ func _hair_rows() -> void:
 		_slider_row("%%CHAR_EYEBROW_SHADE", 0.0, float(CharacterAppearance.BROW_SHADES), 1.0, float(look.brow_shade),
 				func(v: float) -> String: return tr("%%CHAR_EYEBROW_AS_HAIR") if roundi(v) == 0 else "%d" % roundi(v),
 				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
+		_slider_row("%%CHAR_EYEBROW_DENSITY", 0.0, 1.0, 1.0 / 255.0, look.brow_density, _percent,
+				func(v: float) -> void: look.brow_density = v, "prop:brow_density")
 	if CharacterAppearance.choice_count("eyelashes") > 0:
 		_choice_row("%%CHAR_EYELASHES", "eyelashes", look.eyelashes, func(i: int) -> void: look.eyelashes = i,
 				"prop:eyelashes")

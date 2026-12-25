@@ -183,8 +183,7 @@ func test_random_is_deterministic_and_pinned() -> void:
 	assert_ne(CharacterAppearance.random(42).encode(), CharacterAppearance.random(43).encode())
 	# Pinned: an NPC's face is drawn from its uuid on every client. If this string changes, every NPC and
 	# every player without a saved look changes face -- only on purpose.
-	# (Written by version 7: read back, the same person, marks included.)
-	assert_eq(CharacterAppearance.from_uuid("npc-0001").encode(), CharacterAppearance.decode(PINNED_NPC_0001).encode())
+	assert_eq(CharacterAppearance.from_uuid("npc-0001").encode(), PINNED_NPC_0001)
 
 
 func test_colours_do_not_change_the_shape() -> void:
