@@ -1255,9 +1255,10 @@ public partial class CanyonPackSetNative : RefCounted
     /// in the surface (the wall switch on the inner canyon's axis, benches crossed over a span, cones thinned out, every
     /// side feature within reach counted). 19 to 21: the floor's weight
     /// linear across the walls' foot (FootRamp), the feet coloured where the surface has them, a butte down on the floor
-    /// before the axis. 22: a wall's first bench and a cliff's least width come in gradually. 23: a wall's last trace of weight
-    /// goes further past its plan (RimTail).</summary>
-    public int ReliefRevision() => 23;
+    /// before the axis. 22: a wall's first bench and a cliff's least width come in gradually.
+    /// The published line profiles and crossings and the pads' settled altitudes hold on it: a change of the colour weights alone
+    /// (RimTail) bumps the chunk cache key instead (PlanetTerrain.initialize), or a server works them all out again.</summary>
+    public int ReliefRevision() => 22;
 
     private double MeanderAmp(double widthTop) => _relief ? Math.Min(_rMeander * widthTop, _rMeanderMax) : 0.0;
 
