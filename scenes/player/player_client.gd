@@ -1840,6 +1840,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# put the load down as well.
 		var console: Interactable = _aimed_interactable()
 		if console != null:
+			if console.worked_by_hand():
+				player.client_send_action_to_server({"action": "reach", "p": _aimed_point()})
 			console.interact(player)
 			return
 		# On foot, looking at a door handle: open/close that door (server-authoritative).
@@ -2091,7 +2093,15 @@ func _toggle_door(handle: VehicleDoorHandle) -> void:
 		"target_uuid": str(veh.uuid),
 		"door_id": handle.door_id,
 		"side": handle.aimed_side(player.interact_ray.get_collision_point()),
+		"p": _aimed_point(),
 	})
+
+
+## Where the interaction ray meets what it aims at, in our body's frame, as the server is told it: the hand goes there.
+func _aimed_point() -> Dictionary:
+	var p: Vector3 = player.to_local(player.interact_ray.get_collision_point())
+	return {"x": p.x, "y": p.y, "z": p.z}
+
 
 ## The Interactable (a console) under the crosshair, or null. Crates answer `interact()` too — whether they
 ## can be carried — but only an Interactable is something `action` USES.
@@ -2928,6 +2938,7 @@ func _remote_hands_in(text: String) -> void:
 	if hands.size() != 2:
 		return
 	_remote_hands = hands
+	player.vr_hands_live = not (hands[0].is_empty() and hands[1].is_empty())
 	if _remote_arms == null and not (hands[0].is_empty() and hands[1].is_empty()):
 		_remote_arms = VrArms.new()
 		_remote_arms.name = "RemoteVrArms"
@@ -3188,6 +3199,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		elif action.begins_with("emote:") and action != _last_emote_action:
 			_last_emote_action = action
 			player.emote_key = action.split(":")[1]  # "emote:<key>:<n>" -> the emote key
+			var reached: Variant = BodyHands.parse_reach(action)  # with the point the hand goes to, or not
+			if reached != null and _sfx_live:
+				player.reach_point = reached
+				player.reach_serial += 1
 		elif action.begins_with("seat:") and action != _last_seat_action:
 			_last_seat_action = action
 			var seat_role: String = action.split(":")[1]

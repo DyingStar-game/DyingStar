@@ -188,6 +188,8 @@ var _last_tap_p: Vector3 = Vector3(0.0, 1.4, -0.5)
 ## Screen button blips relayed (ScreenPoke.blip_action), and when the last one was (ms).
 var _blip_count: int = 0
 var _last_blip_ms: int = -1000000
+## When the last reach of a hand was relayed (ms): see _relay_reach.
+var _last_reach_ms: int = -1000000
 ## Vault (climb-onto): a scripted forward+up slide over a low obstacle / ledge, replicated like the
 ## jump ("vault:<key>:<n>" on the whitelisted action field) so every body plays the matching climb clip.
 ## While _vaulting the physics step just drives the slide (gravity/input/move suspended).
@@ -726,6 +728,9 @@ func server_action_received(data: Dictionary) -> void:
 					_last_tap_p = p
 					_tap_count += 1
 					player.server_send_properties_to_client({"action": ScreenPoke.tap_action(_tap_count, p)})
+		"reach":
+			# A hand goes to what E works (BodyHands): an EVENT for all to see, within the same bounds as a screen tap.
+			_relay_reach(_point_in(data))
 		"screen_hold":
 			# The finger kept on the screen, the button held (ScreenPoke): the same event, the same bounds.
 			var held_data = data.get("p")
@@ -915,8 +920,7 @@ func server_action_received(data: Dictionary) -> void:
 						# On foot: the reach-out gesture for everyone, and the door moves when the hand gets
 						# there -- not the instant the key is pressed, ahead of the arm. What the press asked
 						# for is kept: if the wind slams the door meanwhile, the hand does not reopen it.
-						_emote_count += 1
-						player.server_send_properties_to_client({"action": "emote:interact:%d" % _emote_count})
+						_relay_reach(_point_in(data), true)
 						var want_open: bool = not veh_d.is_door_open(door_id)
 						get_tree().create_timer(DOOR_REACH_S).timeout.connect(func() -> void:
 							if is_instance_valid(veh_d) and veh_d.is_door_open(door_id) != want_open:
@@ -3386,6 +3390,25 @@ func _npc_nav_world_root() -> Node3D:
 ## one may be relayed: within the eye's height plus an arm's reach, not faster than TAP_MIN_MS. Pure.
 static func may_relay_tap(p: Vector3, since_ms: int) -> bool:
 	return since_ms >= TAP_MIN_MS and p.length() <= TAP_BODY_REACH_M
+
+
+## The point (the body's frame) a client's [param data] says as "p", null when it says none.
+static func _point_in(data: Dictionary) -> Variant:
+	var p: Variant = data.get("p")
+	return Vector3(float(p.get("x", 0.0)), float(p.get("y", 0.0)), float(p.get("z", 0.0))) if p is Dictionary else null
+
+
+## The reach-out gesture, for all to see: the body's clip, and the hand on [param at] (the body's frame) when that is known and
+## within bounds. Without a point it plays only if [param anyway].
+func _relay_reach(at: Variant, anyway: bool = false) -> void:
+	var now: int = Time.get_ticks_msec()
+	if at == null or not may_relay_tap(at, now - _last_reach_ms):
+		if not anyway:
+			return
+		at = null
+	_last_reach_ms = now
+	_emote_count += 1
+	player.server_send_properties_to_client({"action": BodyHands.reach_action(_emote_count, at)})
 
 
 ## A screen took this player's button press (a lift's Call, Up, Stop, Down): an EVENT for the others to
