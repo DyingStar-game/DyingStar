@@ -50,6 +50,48 @@ func test_no_chosen_look_is_the_random_one() -> void:
 	assert_eq(figure.appearance().encode(), CharacterAppearance.decode(PassengerLooks.LOOKS[0]).encode())
 
 
+## A cabin with [param places] taken by passengers, an eye at [param eye] and the two parts that make them live: the lines, then the
+## gazes, as the intro has them.
+func _cabin(places: Array[Vector3], eye: Vector3) -> Node3D:
+	var cabin: Node3D = add_child_autofree(Node3D.new())
+	var group := Node3D.new()
+	group.name = "Passengers"
+	cabin.add_child(group)
+	for i in places.size():
+		var figure: Mannequin = MannequinScene.instantiate()
+		figure.look = PassengerLooks.LOOKS[i]
+		figure.clip = &"Sitting_Idle"
+		figure.position = places[i]
+		figure.set_meta(ShuttleCabin.META_SEAT_Z, places[i].z)
+		group.add_child(figure)
+	var camera := Camera3D.new()
+	cabin.add_child(camera)
+	camera.position = eye
+	for part: String in ["passenger_lines", "passenger_gaze"]:
+		var node: Node3D = (load("res://levels/intro_shuttle/%s.gd" % part) as GDScript).new()
+		node.set(&"camera", camera)
+		if part == "passenger_lines":
+			node.set(&"active", func() -> bool: return true)
+		cabin.add_child(node)
+	return cabin
+
+
+# Was (2026-12-25): the gazes looked for the face where it is not, and no line was ever said by a face: nobody turned to who spoke.
+func test_the_passenger_who_speaks_is_heard_and_looked_at() -> void:
+	var cabin: Node3D = _cabin([Vector3.ZERO, Vector3(0.0, 0.0, 1.2), Vector3(0.0, 0.0, 6.0)], Vector3(0.9, 1.2, -0.2))
+	var figures: Array[Node] = cabin.get_node(^"Passengers").get_children()
+	cabin.get_node(^"PassengerLines")._process(1.0 / 60.0)
+	cabin.get_node(^"PassengerGaze")._process(1.0 / 60.0)
+	var gazes: Dictionary = cabin.get_node(^"PassengerGaze")._gazes
+	for i in 3:
+		var face: FaceLife = figures[i].get_node(^"Puppet/FaceLife")
+		assert_eq((gazes[figures[i]] as BodyGaze).face, face, "passenger %d's gaze has its face" % i)
+		assert_eq(face.is_speaking(), i == 0, "the nearest to the eye says its line")
+		assert_eq((gazes[figures[i]] as BodyGaze).is_speaking(), i == 0)
+		assert_eq((figures[i].get_node(^"Puppet/HumanAppearance") as HumanAppearance).face_life, i < 2, "alive near the eye alone")
+	assert_false((figures[0].get_node(^"Puppet/FaceLife") as FaceLife)._line.contains("%"), "it says the words, not their key")
+
+
 func test_a_seated_figure_s_hands_are_laid_on_its_thighs() -> void:
 	var seated: Mannequin = MannequinScene.instantiate()
 	seated.clip = &"Sitting_Idle"

@@ -5,6 +5,9 @@ extends Node3D
 
 ## How near the eye must be to a passenger for their gaze to be worked out at all (m): who they look at is BodyGaze's.
 const NEAR_M := 7.0
+## Nearer than the first (m) a passenger's face is alive (FaceLife): its eyes go before its head, its lips say its line
+## (PassengerLines). Past the second it is still again: such a face takes some 10 MB of video memory.
+const ALIVE_M := Vector2(3.5, 4.5)
 ## Seconds a passenger's gaze takes to come and go.
 const EASE_S := 0.7
 
@@ -28,11 +31,14 @@ func _process(delta: float) -> void:
 		var passenger := figure as Node3D
 		if not _gazes.has(passenger):
 			_gazes[passenger] = _add_gaze(passenger)
+		var far: float = eye.distance_to(passenger.position)
+		var looks := passenger.get_node_or_null(^"Puppet/HumanAppearance") as HumanAppearance
+		if looks != null:
+			looks.set_life(far < (ALIVE_M.y if looks.face_life else ALIVE_M.x))
 		var gaze: BodyGaze = _gazes[passenger]
 		if gaze == null:
 			continue
-		var near: bool = eye.distance_to(passenger.position) < NEAR_M
-		_weights[passenger] = move_toward(float(_weights.get(passenger, 0.0)), 1.0 if near else 0.0, delta / EASE_S)
+		_weights[passenger] = move_toward(float(_weights.get(passenger, 0.0)), 1.0 if far < NEAR_M else 0.0, delta / EASE_S)
 		gaze.drive(_weights[passenger], camera.global_position, delta)
 
 
@@ -45,5 +51,5 @@ func _add_gaze(passenger: Node3D) -> BodyGaze:
 		if hands != null:  # they reach from where the gaze leaves the chest
 			found[0].move_child(gaze, hands.get_index())
 		gaze.looks_around = true
-		gaze.face = passenger.get_node_or_null(^"FaceLife") as FaceLife
+		gaze.face = passenger.get_node_or_null(^"Puppet/FaceLife") as FaceLife
 	return gaze
