@@ -75,6 +75,7 @@ static var _corundum_logged := false
 const GlobalsDefs := preload("res://scenes/globals/globals.gd")
 const CanalWalls := preload("res://scenes/planet/canal_walls.gd")
 const PlateauBlocks := preload("res://scenes/planet/plateau_blocks.gd")
+const CanyonBlocks := preload("res://scenes/planet/canyon_blocks.gd")
 const MassifCrystals := preload("res://scenes/planet/volcano/massif_crystals.gd")
 
 
@@ -2483,9 +2484,13 @@ static func generate_mesh_healpix(
 	var _skirt_start := _grid_quad_count * 6
 	for si in range(_skirt_start, indices.size()):
 		base_indices.append(indices[si])
+	# What the broken rock of a canyon's walls is laid out from (CanyonBlocks): the grid whole, then the patch.
+	var _cy_ground := indices.slice(0, _skirt_start) if hp_mode and data.has_pack_canyons() else PackedInt32Array()
 	# Append the refinement patch: its sub-vertices go at the end of every
 	# per-vertex array (colour bilinear from the cell's corners, detail layer
 	# from the nearest corner, no skirt offset), its triangles re-indexed.
+	var _rf_first := 0  # its first vertex, and the grid's nearest to each
+	var _rf_near := PackedInt32Array()
 	if not _rw_ref.is_empty():
 		var _rf_pos: Array = _rw_ref["pos"]
 		var _rf_dirs: PackedVector3Array = _rw_ref["dirs"]
@@ -2493,6 +2498,7 @@ static func generate_mesh_healpix(
 		var _rf_quad: PackedInt32Array = _rw_ref["quad_of"]
 		var _rf_frac: PackedVector2Array = _rw_ref["frac"]
 		var _rf_base := vertices.size()
+		_rf_first = _rf_base
 		var _rf_ncoarse := (res + 1) * (res + 1)
 		for _ri in _rf_pos.size():
 			var _qi: int = _rf_quad[_ri]
@@ -2507,6 +2513,7 @@ static func generate_mesh_healpix(
 				_near = _c11 if _f.y >= 0.5 else _c10
 			elif _f.y >= 0.5:
 				_near = _c01
+			_rf_near.append(_near)
 			vertices.append(_world_to_local(_rf_pos[_ri], cc_f32, _wp_f32))
 			normals.append(_rf_norms[_ri])
 			uvs.append(PlanetData.direction_to_uv(_rf_dirs[_ri]))
@@ -2543,6 +2550,8 @@ static func generate_mesh_healpix(
 			for j in 3:
 				var _ti := _rf_tris[_t0 + j]
 				var _vi := _ti if _ti < _rf_ncoarse else _rf_base + (_ti - _rf_ncoarse)
+				if not _cy_ground.is_empty():
+					_cy_ground.append(_vi)
 				if _dst_k >= 0:
 					var _lst: PackedInt32Array = _patch_over[_dst_k]
 					_lst.append(_vi)
@@ -2775,7 +2784,8 @@ static func generate_mesh_healpix(
 		for _vi in _rim.size():
 			var _off := Vector3(skirt_offsets[_vi * 3], skirt_offsets[_vi * 3 + 1], skirt_offsets[_vi * 3 + 2])
 			# No block stands where the network is kept off (corundum_rock.gdshaderinc, COR_BARE).
-			if _vi < _block_free.size() and _block_free[_vi] == 0 and _rim[_vi] > 0.0:
+			var _on := _rf_near[_vi - _rf_first] if _vi >= _rf_first and _vi - _rf_first < _rf_near.size() else _vi
+			if _on < _block_free.size() and _block_free[_on] == 0 and _rim[_vi] > 0.0:
 				_rim[_vi] = 3000.0
 			elif _rim[_vi] > 0.0:
 				_rim[_vi] = minf(_rim[_vi], 190.0)  # well under COR_BARE
@@ -2840,11 +2850,20 @@ static func generate_mesh_healpix(
 				_canal_col.append(colors[_k])
 			mesh.set_meta(&"canal_walls_colors", _canal_col)
 			mesh.set_meta(&"canal_walls_slot", maxi(_pal.find(_canal_vid), 0))
+		if _cy_chunk:
+			CanyonBlocks.keep(mesh, data, hp_nside, hp_ipix, cc_f32, [vertices, _cy_ground, _rw_ref_quads], colors,
+					arrays[Mesh.ARRAY_CUSTOM3])
 		if hp_mode:
 			var _grid_n := (res + 1) * (res + 1)
 			mesh.set_meta("nova_res", res)
 			mesh.set_meta("nova_grid", vertices.slice(0, _grid_n))
 			mesh.set_meta("nova_vid", nova_vid.slice(0, _grid_n))
+			var _fine: Array = []
+			if _cy_chunk:
+				_fine = CanyonBlocks.ground_of(_fine, data, cc_f32, [vertices, _cy_ground, _rw_ref_quads],
+						PackedVector3Array() if _pk_flips.is_empty() else mesh.get_meta("nova_grid"))
+			if not _fine.is_empty():
+				mesh.set_meta("nova_fine", _fine)
 	if _ph:
 		prof["nova"] = Time.get_ticks_usec() - _t_nova
 	# A chunk whose every quad belongs to an overlay surface (an outcrop zone
@@ -4313,6 +4332,9 @@ static func generate_collision_shape(
 				faces[fi + 4] = grid[i + res + 1] - col_origin
 				faces[fi + 5] = grid[i + res + 2] - col_origin
 			fi += 6
+	# The ground alone, for the broken rock of the canyons' walls (CanyonBlocks): the grid, then the refinement patch.
+	var _cy_ground := faces.duplicate() if hp_mode and data.has_pack_canyons() else PackedVector3Array()
+	var _cy_quads := PackedByteArray()
 	if hp_mode and _cor_col_walls(data, _col_crack_spacing):
 		faces.append_array(_canal_wall_faces(data, grid, _col_carved, res, _col_pk_flips, col_origin, _col_crack_spacing))
 		faces.append_array(PlateauBlocks.collision_faces(data, hp_nside, hp_ipix, grid, grid_dirs, col_origin, _col_pz_zones,
@@ -4356,11 +4378,15 @@ static func generate_collision_shape(
 				faces = _without_quads(faces, _rw_ref["quads"], res)
 				var _rf_pos: Array = _rw_ref["pos"]
 				var _rf_n := (res + 1) * (res + 1)
+				var _rf_from := faces.size()
 				for _ti in (_rw_ref["tris"] as PackedInt32Array):
 					if _ti < _rf_n:
 						faces.append(grid[_ti] - col_origin)
 					else:
 						faces.append((_rf_pos[_ti - _rf_n] as Vector3) - col_origin)
+				if not _cy_ground.is_empty():
+					_cy_ground.append_array(faces.slice(_rf_from))
+					_cy_quads = _rw_ref["quads"]
 		for _rw_pair in _col_rw:
 			var _rw_zone: Dictionary = _rw_pair[0]
 			var _rw_cl: PackedVector2Array = _rw_zone.get("centerline", PackedVector2Array())
@@ -4405,6 +4431,8 @@ static func generate_collision_shape(
 										else _rw_sampler,
 								RoadRibbon.UvMode.FLOW, 8.0, Callable(),
 								RoadRibbon.Edges.new(RoadTerrain.edge_bevels(_rd_strip, _rd_layout), _rd_whole))["faces"])
+	if not _cy_ground.is_empty():
+		faces.append_array(CanyonBlocks.collision_faces(data, hp_nside, hp_ipix, _cy_ground, _cy_quads, col_origin))
 
 	var shape := ConcavePolygonShape3D.new()
 	# Zéro = tous les sommets ont lu leur propre tuile ; la forme est persistable.
@@ -4418,6 +4446,12 @@ static func generate_collision_shape(
 		for _gi in grid.size():
 			_nova_grid[_gi] = grid[_gi] - col_origin
 		shape.set_meta("nova_grid", _nova_grid)
+		var _fine: Array = []
+		if not _cy_ground.is_empty():
+			_fine = CanyonBlocks.ground_of(_fine, data, col_origin, [_cy_ground, PackedInt32Array(range(_cy_ground.size())), _cy_quads],
+					PackedVector3Array() if _col_pk_flips.is_empty() else _nova_grid)
+		if not _fine.is_empty():
+			shape.set_meta("nova_fine", _fine)
 	# Collide from BOTH sides. Unlike the visual mesh, the collision faces get
 	# no winding correction, so their one-sided front can end up facing inward
 	# (toward the planet centre) — leaving bodies to fall straight through the

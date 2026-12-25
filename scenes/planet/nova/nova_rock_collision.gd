@@ -28,21 +28,24 @@ static func layer_descs(body: NovaBody, radius: float, default_rock: String) -> 
 	return descs
 
 
-## The chunk-local grid the rocks of chunk ([param nside], [param ipix]) stand on: the one [param shape] keeps,
-## or, for a shape read back from an older disk cache, the grid of a shape built again (worker only, the cost
-## of a chunk's collision).
-static func chunk_grid(data: PlanetData, nside: int, ipix: int, shape: ConcavePolygonShape3D) -> PackedVector3Array:
-	if shape != null and shape.has_meta("nova_grid"):
-		return shape.get_meta("nova_grid")
-	var again := PlanetChunk.generate_collision_shape_healpix(data, nside, ipix, data.collision_col_res_for(nside))
-	return again.get_meta("nova_grid", PackedVector3Array()) if again != null else PackedVector3Array()
+## What the rocks of chunk ([param nside], [param ipix]) stand on: [its chunk-local grid, its cells cut finer
+## (NovaScatter.Ground.fine)], as [param shape] keeps them, or, for a shape read back from an older disk cache, those of a
+## shape built again (worker only, the cost of a chunk's collision).
+static func chunk_ground(data: PlanetData, nside: int, ipix: int, shape: ConcavePolygonShape3D) -> Array:
+	var from := shape
+	if from == null or not from.has_meta("nova_grid"):
+		from = PlanetChunk.generate_collision_shape_healpix(data, nside, ipix, data.collision_col_res_for(nside))
+	if from == null:
+		return [PackedVector3Array(), []]
+	return [from.get_meta("nova_grid", PackedVector3Array()), from.get_meta("nova_fine", [])]
 
 
 ## The colliding rocks of one chunk, as NovaScatter.solid_parts gives them (chunk-local), from its
-## [param grid] ((res+1)² points). Pure but for the zones read from [param data]; thread-safe like the
-## client's laying. [param cancel]: [false], set to true to stop (an empty answer then).
+## [param grid] ((res+1)² points) and its cells cut finer ([param fine]: chunk_ground). Pure but for the zones read
+## from [param data]; thread-safe like the client's laying. [param cancel]: [false], set to true to stop (an empty answer
+## then).
 static func lay(descs: Array, data: PlanetData, body: NovaBody, nside: int, ipix: int, grid: PackedVector3Array,
-		origin: Vector3, cancel: Array = []) -> Array:
+		origin: Vector3, cancel: Array = [], fine: Array = []) -> Array:
 	var res := roundi(sqrt(float(grid.size()))) - 1
 	if res < 1 or descs.is_empty():
 		return []
@@ -50,7 +53,7 @@ static func lay(descs: Array, data: PlanetData, body: NovaBody, nside: int, ipix
 	vid.resize(grid.size())  # the zones answer (zone_context); the grid's ids are only a fallback
 	var zones := NovaScatter.zone_context(data, nside, ipix, body)
 	return NovaScatter.solid_parts(NovaScatter.lay_chunk(descs, nside, ipix,
-			NovaScatter.Ground.new(res, grid, vid, origin), zones, cancel, true))
+			NovaScatter.Ground.new(res, grid, vid, origin, fine), zones, cancel, true))
 
 
 ## A StaticBody3D at [param origin] holding [param parts] (lay's: [transform, shape, …]), or null when there

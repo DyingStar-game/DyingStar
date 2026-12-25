@@ -65,10 +65,6 @@ const CRACK_FADE_M := 150.0
 const PLAN_NOISE_SHARE := 0.08
 const PLAN_NOISE_MAX_M := 120.0
 const PLAN_NOISE_LEN_M := 900.0
-## How much of its bed's colour a FLAT pack canyon face keeps (benches, platforms, terrace tops: their ground is the
-## plateau's rubble), the cliffs keeping all of it (canyon_strata.gdshaderinc, canyon_pack_range.w). A colour, like
-## STACKS': GDScript only, no chunk cache rebuild.
-const FLAT_STRATA := 0.3
 ## The strata LUT of the pack canyons (build_lut): metres of altitude per texel at best, and the most texels.
 const LUT_STEP_M := 0.5
 const LUT_MAX_TEXELS := 16384

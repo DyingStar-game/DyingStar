@@ -639,6 +639,10 @@ vec3 shore_wall_rock(vec3 p, vec3 dx, vec3 dy, vec3 n, vec3 mod, vec4 tint, floa
 
 // The corundum plateaus' rock (Nova "ground/corundum*"): corundum_rock().
 #include "res://assets/_universe/environment/terrain/corundum_rock.gdshaderinc"
+#ifdef NOVA
+// The rock laid bare by a canyon, the ground's own: canyon_rock().
+#include "res://assets/_universe/environment/terrain/canyon_rock.gdshaderinc"
+#endif
 
 // Triplanar read of a Nova texture array at tiling s (planes: X → zy, Y → xz, Z → xy), each projection at
 // its own position (the columns of pm: steep parallax), over the projections weighing more than
@@ -1279,6 +1283,16 @@ void fragment() {
 	float crack_day = 1.0;  // how much of the sun comes down to a point of a canal
 	float mod_detail = mod;
 	vec3 sn_detail = sn_m;
+	// A canyon's rock (canyon_rock.gdshaderinc): how much of the fragment it is, then what it is worked out from and gives.
+	float cy_w = canyon_pack_range.z > 0.5 && (rock.w > 0.5 * CANYON_PACK_FLAG || crack_w > 15000.0) ? canyon_weights(COLOR.a).x : 0.0;
+	float cy_sum = 0.0;
+	float cy_cor = 0.0;
+	vec3 cy_light = vec3(0.0);
+	vec3 cy_deep = vec3(0.0);
+	float cy_rough = 0.0;
+	float cy_bed = 0.0;
+	float cy_flat = 0.0;  // how much of the canyon's flat ground it is: floor, scree, benches
+	float cy_steep = 0.0;
 	if (st_sum > 0.004) {
 		// A sharp choice between the three projections: the planet's ground faces no axis over most of its
 		// surface, and a wide blend lays two stretched copies of every stone over each other.
@@ -1363,6 +1377,15 @@ void fragment() {
 				crack_day = mix(1.0, lit, smoothstep(380.0, 490.0, cam_dist));
 			}
 		}
+#ifdef NOVA
+		if (cy_w > 0.003 && crack_w < 15000.0) {
+			float stands = dot(nrm_m, slab_up);
+			float face_up = canyon_face_up(tri_dx, tri_dy, slab_up, stands);
+			cy_bed = smoothstep(0.47, 1.0, canyon_weights(COLOR.a).y) * smoothstep(0.80, 0.95, face_up);
+			cy_steep = 1.0 - canyon_flat(stands, face_up);
+			cy_flat = max(1.0 - cy_steep, cy_bed);
+		}
+#endif
 		// How far the evening is here, 0 by day and 1 from the full evening to the end of the night.
 		float night = 1.0 - smoothstep(nova_evening.x, nova_evening.y, dot(star_dir_world, planet_radial_world));
 		for (int i = 0; i < 4; i++) {
@@ -1388,6 +1411,29 @@ void fragment() {
 			// Slabs near enough to be the whole look (ground_slabs.gdshaderinc): the ground's own textures, its overlays
 			// and its relief are not read at all (they would only be thrown away under the slabs).
 			vec4 p11 = nova_param(id, 11);
+			vec4 p19 = nova_param(id, 19);
+			if (cy_w > 0.003) {
+				// The mean of this ground as it is drawn, which its rock is: its image's, its gain, its tint.
+				vec3 tone = own_color;
+				vec3 dark = pow(max(tone, vec3(0.0)), vec3(1.40)) * 0.50;
+				if (p19.a > 0.0) {
+					dark = mix(dark, nova_param(id, 20).rgb * 0.95, 0.22);
+				} else {
+					vec4 dusk = night > 0.0 ? nova_param(id, 23) : vec4(0.0);
+					vec3 mean = p0.x >= 0.0 ? textureLod(nova_albedo, vec3(0.5, 0.5, p0.x), 16.0).rgb * p1.x : vec3(1.0);
+					tone = mix(vec3(1.0), mean, p0.w) * mix(p8.rgb, dusk.rgb, dusk.w * night) * mix(own_color, vec3(1.0), p7.w) / 0.72;
+					// Its dark is a deeper hue of it: greyer, a pale ground's walls were a grey rock from elsewhere.
+					float lum = dot(tone, vec3(0.2126, 0.7152, 0.0722));
+					dark = max(mix(vec3(lum), tone, 2.0), vec3(0.0)) * pow(lum, 0.40) * 0.50;
+				}
+				cy_sum += wi;
+				cy_light += wi * tone * 0.72;
+				cy_deep += wi * dark;
+				cy_cor += p19.a > 0.0 ? wi : 0.0;
+				if (cy_w > 0.99 && (cy_flat <= 0.0 || p19.a > 0.0)) {
+					continue;  // nothing of the ground itself shows
+				}
+			}
 			// The shore cliff's slabs (column 13, their tints in 14 to 16, the colour itself: own colour 1), where the
 			// variant has none of its own.
 			bool shore_slab = p11.x <= 0.0 && shore_w > 0.0 && nova_param(id, 13).x > 0.0;
@@ -1404,7 +1450,6 @@ void fragment() {
 				continue;
 			}
 			// A corundum plateau's rock (corundum_rock.gdshaderinc) is the whole look: none of the ground's textures is read.
-			vec4 p19 = nova_param(id, 19);
 			if (p19.a > 0.0 && !(shore_slab && shore_w > 0.999)) {
 				vec4 p20 = nova_param(id, 20);
 				vec4 p21 = nova_param(id, 21);
@@ -1801,6 +1846,29 @@ void fragment() {
 		} else {
 			st_sum = 0.0;
 		}
+#ifdef NOVA
+		if (cy_sum > 0.0) {
+			cy_light /= cy_sum;
+			cy_deep /= cy_sum;
+			cy_cor /= cy_sum;
+			if (cy_w < 0.99) {
+				// Past the rim the ground takes over in tongues, not along the line; what is steep is rock as long as it climbs.
+				cy_w = max(smoothstep(0.30, 0.70, cy_w + (cor_n(tri_pos.xz + tri_pos.yy, 9.0).x - 0.5) * 0.7
+						+ (cor_n(tri_pos.zx + tri_pos.yy, 2.3).x - 0.5) * 0.4), cy_steep * smoothstep(0.004, 0.03, cy_w));
+			}
+			vec3 cy_bend;
+			float cy_wall;
+			canyon_rock(tri_pos, cor_alt, slab_up, nrm_m, tri_dx, tri_dy, crack_w, vec3(UV, detail_scale), cy_bed, cy_flat,
+					cy_cor > 0.01, cy_light, cy_deep, cam_dist, slab_pix_m, cy_light, cy_bend, cy_rough, cy_wall);
+			// The flat ground of a canyon is its biome's own; only a corundum plateau's is drawn with the rock.
+			cy_w *= 1.0 - cy_flat * (1.0 - cy_cor);
+			sn_m = normalize(mix(sn_m, normalize(nrm_m + cy_bend), cy_w));
+			cor_glow = cor_w * (1.0 - cy_w) * cor_glow + cy_w * cy_cor * mix(0.35, 1.0, cy_wall);
+			cor_w *= 1.0 - cy_w;
+		} else {
+			cor_glow *= cor_w;
+		}
+#endif
 	} else {
 		st_sum = 0.0;
 	}
@@ -1822,18 +1890,27 @@ void fragment() {
 		ALBEDO = orbit_ground_colour(ALBEDO, body_pos, cam_dist, from_orbit);
 	}
 #endif
+	// A canyon's rock in place of the ground's; on a body without Nova, its beds' colours (canyon_strata.gdshaderinc) at the
+	// vertex's altitude (CUSTOM1.w), its rubble rougher than its cliffs.
+	float strata_rough = 0.0;
+	if (cy_sum > 0.0) {
+		ALBEDO = mix(ALBEDO, clamp(cy_light, vec3(0.0), vec3(1.0)), cy_w * (1.0 - from_orbit));
+	} else {
+		cy_w = 0.0;
+	}
 	if (cor_w > 0.0) {
 		// In a canal's shade: the sky's light only, a little bluer.
 		ALBEDO *= mix(vec3(1.0), mix(crack_paint_shade * vec3(0.87, 0.91, 1.0), vec3(1.0), min(crack_day, 1.0)) * max(crack_day, 1.0), cor_w * (1.0 - from_orbit));
+	}
+	if (cor_glow > 0.0) {
 		// The walls are translucent: a little of the day comes through the rock, into their shade too.
-		EMISSION += ALBEDO * star_light_color * star_light_energy * COR_GLOW * cor_w * cor_glow * (1.0 - from_orbit)
+		EMISSION += ALBEDO * star_light_color * star_light_energy * COR_GLOW * cor_glow * (1.0 - from_orbit)
 				* smoothstep(-0.02, 0.3, dot(star_dir_world, planet_radial_world));
 	}
-	// Canyon strata (canyon_strata.gdshaderinc): the layer's colour in place of the zone's tint, on canyon ground only,
-	// at the vertex's altitude (CUSTOM1.w); its rubble rougher than its cliffs.
-	float cy_rough = 0.0;
-	ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
-			canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, cy_rough);
+	if (cy_sum <= 0.0) {
+		ALBEDO = canyon_strata_albedo(ALBEDO, COLOR, rock.w, tri_pos, slope,
+				canyon_face_up(tri_dx, tri_dy, w2m * planet_up, slope), cam_dist, strata_rough);
+	}
 	// The crack network painted where this chunk is too coarse to carve it, lit by the star (crack_paint_light).
 	if (crack_paint > 0.0 && (cor_w < 1.0 || from_orbit > 0.0)) {
 		float pixel_m = length(fwidth(body_pos));
@@ -1842,15 +1919,17 @@ void fragment() {
 				mat3(MODEL_MATRIX), dot(normalize(world_normal), planet_radial_world));
 		// The shade is the sky's: a little bluer than the ground's own colour.
 		vec3 tint = mix(vec3(0.82, 0.88, 1.0), vec3(1.0), clamp(ck.x, 0.0, 1.0));
-		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y * max(1.0 - cor_w, from_orbit));
+		ALBEDO = mix(ALBEDO, clamp(ALBEDO * ck.x * tint, vec3(0.0), vec3(1.0)), ck.y * max(1.0 - max(cor_w, cy_w), from_orbit));
 	}
 
 	// Increase roughness on steep cliff faces for a more matte rock look.
 	ROUGHNESS = mix(mix(roughness, st_rough, st_sum), min(roughness + 0.1, 1.0), cliff_factor);
-	ROUGHNESS = clamp(ROUGHNESS + cy_rough, 0.0, 1.0);
+	ROUGHNESS = clamp(ROUGHNESS + strata_rough, 0.0, 1.0);
 	METALLIC  = metallic;
 	ROUGHNESS = mix(ROUGHNESS, st_rough, cor_w);  // its walls are polished too
 	SPECULAR  = mix(0.5 + 0.5 * glint_on, cor_spec, cor_w);
+	ROUGHNESS = mix(ROUGHNESS, cy_rough, cy_w);
+	SPECULAR  = mix(SPECULAR, mix(0.45, 0.6, cy_cor), cy_w);
 
 	// Far terrain: shade on the TRUE smooth planet radial (world space) so distant coarse chunks light on
 	// a clean sphere normal (crisp great-circle terminator) instead of their wandering vertex normals (the

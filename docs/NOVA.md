@@ -122,6 +122,17 @@ l'étoile là où il est, donc la limite du soir se voit aussi de loin, et les t
   de la planète) et,
   déjà là, `nova_cam_cell` / `nova_cam_rest`.
 
+### Canyons de Tarsis 3
+
+- La roche d'un canyon est celle du sol qu'il coupe : son clair et son sombre viennent du profil de ce sol (image, gain,
+  teinte ; « Corindon » s'il en porte). Changer le sol change donc ses parois (`canyon_rock.gdshaderinc`).
+- Sur les morceaux les plus fins, la paroi se brise en blocs (`CanyonBlocksNative.cs`, `canyon_blocks.gd`) : couches usées,
+  creux, surplombs. Ils sortent de la roche quand on approche, sont dans la collision du serveur, et s'écartent des routes
+  et des villages comme les objets semés. Plus loin, les blocs sont dessinés sur la paroi du terrain.
+- Les pierres du fond sont une couche du corps (`nova/bodies/tarsis_3/_default.tres`, « scatter/s7 », réservée aux
+  canyons), réglable comme les autres. Elles portent la teinte de la roche mise à nu.
+- Le tracé et la profondeur des canyons viennent de la carte ; rien ici ne les change.
+
 ### Occlusion, rugosité, hauteur ; matières d'ambientCG
 
 - Une matière du sol peut porter une troisième image (« Occlusion, rugosité, hauteur », une carte par canal

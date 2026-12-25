@@ -246,9 +246,10 @@ void cor_wall(vec3 p, vec2 h, float alt, float down, float size, bool shaped, fl
 // The ground between the blocks and on the canals' floor: dust, grit towards the walls (foot, 0 to 1).
 // into: metres from a canal's wall on its floor (0: not in a canal): scree along the walls, bare rock swept out of the dust,
 // drifts, all large enough to be seen from the plateau.
-void cor_floor(vec2 q, vec2 qdx, vec2 qdy, float foot, float into, vec3 light, vec3 deep, float dist, float pix, out vec3 alb, out vec2 dn) {
+void cor_floor(vec2 q, vec2 qdx, vec2 qdy, float foot, float into, vec3 light, vec3 deep, vec3 dust, float dist, float pix,
+		out vec3 alb, out vec2 dn) {
 	vec3 a = cor_n(q, 46.0), b = cor_n(q + 17.0, 7.0);
-	vec3 soil = mix(COR_DUST, mix(light, deep, 0.4), 0.38) * 0.88;
+	vec3 soil = mix(dust, mix(light, deep, 0.4), 0.38) * 0.88;
 	alb = soil * (0.78 + 0.28 * a.x + 0.18 * b.x);
 	dn = -(a.yz * 1.2 + b.yz * 0.30);
 	if (into > 0.0) {
@@ -337,7 +338,7 @@ void corundum_rock(vec3 p, float alt, vec3 up, vec3 n, vec3 dx, vec3 dy, vec3 vi
 		// Its pillars run along its axis: read where that axis meets the bare sphere.
 		if (where_w > 12900.0) {
 			// Rubble and drifts, bare rock where it is steep.
-			cor_floor(q, qdx, qdy, 0.8, 14.0, light, deep, dist, pix, alb, dn);
+			cor_floor(q, qdx, qdy, 0.8, 14.0, light, deep, COR_DUST, dist, pix, alb, dn);
 			float bare_k = clamp((where_w - 13000.0) / 100.0, 0.0, 1.0);
 			alb = mix(alb, mix(light, deep, 0.55), max(0.75 * bare_k, smoothstep(300.0, 1500.0, dist)));
 			bend = ta * dn.x + tb * dn.y;
@@ -429,7 +430,7 @@ void corundum_rock(vec3 p, float alt, vec3 up, vec3 n, vec3 dx, vec3 dy, vec3 vi
 		if (bare < 1.0) {
 			vec3 dusty;
 			vec2 dd;
-			cor_floor(q, qdx, qdy, 0.7, 0.0, light, deep, dist, pix, dusty, dd);
+			cor_floor(q, qdx, qdy, 0.7, 0.0, light, deep, COR_DUST, dist, pix, dusty, dd);
 			alb = mix(dusty, alb, bare);
 			dn = mix(dd, dn, bare);
 			rough = mix(0.93, rough, bare);
@@ -438,7 +439,7 @@ void corundum_rock(vec3 p, float alt, vec3 up, vec3 n, vec3 dx, vec3 dy, vec3 vi
 		return;
 	}
 	float foot = where_w < 0.0 ? smoothstep(-52.0, -6.0, where_w) : 0.7;
-	cor_floor(q, qdx, qdy, foot, max(-where_w, 0.0), light, deep, dist, pix, alb, dn);
+	cor_floor(q, qdx, qdy, foot, max(-where_w, 0.0), light, deep, COR_DUST, dist, pix, alb, dn);
 	if (where_w >= 0.0) {
 		// Under the blocks, seen between them: from afar the rock's, or grey flakes show while they rise.
 		alb = mix(alb, mix(light, deep, 0.35), smoothstep(250.0, 900.0, dist));

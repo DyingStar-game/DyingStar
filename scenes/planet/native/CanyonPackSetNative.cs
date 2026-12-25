@@ -1255,8 +1255,9 @@ public partial class CanyonPackSetNative : RefCounted
     /// in the surface (the wall switch on the inner canyon's axis, benches crossed over a span, cones thinned out, every
     /// side feature within reach counted). 19 to 21: the floor's weight
     /// linear across the walls' foot (FootRamp), the feet coloured where the surface has them, a butte down on the floor
-    /// before the axis. 22: a wall's first bench and a cliff's least width come in gradually.</summary>
-    public int ReliefRevision() => 22;
+    /// before the axis. 22: a wall's first bench and a cliff's least width come in gradually. 23: a wall's last trace of weight
+    /// goes further past its plan (RimTail).</summary>
+    public int ReliefRevision() => 23;
 
     private double MeanderAmp(double widthTop) => _relief ? Math.Min(_rMeander * widthTop, _rMeanderMax) : 0.0;
 
@@ -2380,6 +2381,10 @@ public partial class CanyonPackSetNative : RefCounted
     /// (ShadeAt's test of a floor profile line's mouth): one fine cell.</summary>
     private const double FootStrip = 6.5;
 
+    /// <summary>How far past the plan of a wall wide m its last trace of weight goes (m): where the ground stands higher than the
+    /// line's own depth the wall climbs on past that plan, and what is steep there is still its rock.</summary>
+    private static double RimTail(double wide) => Math.Max(0.35 * wide, 30.0);
+
     private static double FootRamp(double d, double len) => Math.Clamp((d + 0.5 * len) / (1.5 * len), 0.0, 1.0);
 
     /// <summary>The vertex's floor weight: the foot's ramp in its lower half, the wash's extra paleness (over the
@@ -2477,10 +2482,10 @@ public partial class CanyonPackSetNative : RefCounted
             }
             else
             {
-                w = (1.0 - _rRimFade) * (1.0 - SmoothStep(mainW, mainW + 30.0, xm));
+                w = (1.0 - _rRimFade) * (1.0 - SmoothStep(mainW, mainW + RimTail(mainW), xm));
                 b = BandAbove;
             }
-            for (int it = 0, nIt = GullyCount(l, wt0, wf0, wTop, _natPerM * Math.Max(depth0, 0.0) + 8.0); it < nIt; it++)
+            for (int it = 0, nIt = GullyCount(l, wt0, wf0, wTop, 1.35 * _natPerM * Math.Max(depth0, 0.0) + 38.0); it < nIt; it++)
             {
                 if (!GullyNth(l, it, s, side, wt0, wf0, wTop, depth0, out Gully g))
                     continue;
@@ -2488,6 +2493,7 @@ public partial class CanyonPackSetNative : RefCounted
                 double wg = g.Wg * (1.0 - 0.5 * tg);
                 double rise = GullyRise(g, tg);
                 double reach = wg + g.Ww * (1.0 - rise) + 8.0;
+                w = Math.Max(w, (1.0 - _rRimFade) * (1.0 - SmoothStep(reach, reach + RimTail(g.Ww * (1.0 - rise)), dg)));
                 if (dg <= reach)
                 {
                     // A side canyon: canyon all of it; its floor alluvium low down (the flat pixels), rock higher up.
