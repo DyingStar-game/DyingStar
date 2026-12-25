@@ -271,6 +271,10 @@ uniform float cover_shade : hint_range(0.0, 1.0) = 0.45;
 uniform float cover_gain : hint_range(1.0, 4.0) = 1.9;
 // How much of lock_variation is a lock's, a big lock's and a wisp's: the light of hair changes over centimetres.
 const vec3 LOCK_PARTS = vec3(0.3, 2.4, 0.2);
+// Short hair lies in no such locks: it has SHORT_LOCKS of that up to the first of these lengths (m), all of it from the
+// second. With all of it, a fair head cropped short was a leopard's.
+const vec2 LOCKS_FROM = vec2(0.04, 0.16);
+const float SHORT_LOCKS = 0.2;
 #endif
 const int HAIRS_A_ROW = 512;
 const float WISP_REACH = 0.004;
@@ -526,8 +530,11 @@ void vertex() {
 	furrow /= (1.0 - 0.25 * shade) * (1.0 - 0.175 * shade);
 	furrow = mix(1.0, furrow, gathered);
 #endif
-	lock_look = vec4(furrow,
-			1.0 + 2.0 * lock_variation * lock_seen * dot(vec3(mine.x, within.z, within.w) - 0.5, LOCK_PARTS), 1.0, along_hair * grown);
+	float varied = lock_variation * lock_seen;
+#ifndef HAIR_ON_SKIN
+	varied *= mix(SHORT_LOCKS, 1.0, smoothstep(LOCKS_FROM.x, LOCKS_FROM.y, grown));
+#endif
+	lock_look = vec4(furrow, 1.0 + 2.0 * varied * dot(vec3(mine.x, within.z, within.w) - 0.5, LOCK_PARTS), 1.0, along_hair * grown);
 #ifdef HAIR_ON_SKIN
 	// (Short hair comes out of the skin in as much less of its length: a stubble was lost there.)
 	lock_look.w *= max(ROOT_FADES / max(grown * rooted.w, 0.0005), 1.0);
