@@ -10,6 +10,9 @@ extends Node3D
 
 ## Seconds between two measures of how far the camera is (HumanAppearance.near_eye).
 const NEAR_CHECK_S : float = 0.25
+## The camera this near (m), a seated figure's hands are laid on its thighs, which the clips have them inside of (BodyHands).
+const LAP_NEAR_M : float = 5.0
+const SEATED_CLIPS : String = "Sitting"
 ## The walk clip is tuned for 1 m/s (CharacterAnimator.WALK_REF_SPEED): feet do not slide at it.
 const WALK_SPEED : float = 1.0
 
@@ -31,6 +34,7 @@ const WALK_SPEED : float = 1.0
 var _anim : AnimationPlayer
 var _playing : StringName
 var _angle : float = 0.0
+var _hands : BodyHands = null
 
 @onready var _puppet : Node3D = $Puppet
 
@@ -39,11 +43,13 @@ func _ready() -> void:
 	# Off until the clip is known to play: Godot turns _process on for any script that has one, and
 	# a figure left standing (unknown clip, no walk) would divide by its zero walk radius there.
 	set_process(false)
+	_anim = _puppet.get_node("AnimationPlayer")
 	var looks := _puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance
 	if looks != null:
 		looks.face_life = face_life
+		if walk_radius <= 0.0 and String(clip).begins_with(SEATED_CLIPS):
+			looks.appearance_applied.connect(_measure_hands)
 		looks.set_appearance(appearance())
-	_anim = _puppet.get_node("AnimationPlayer")
 	_playing = &"Walk" if walk_radius > 0.0 else clip
 	if not _anim.has_animation(_playing):
 		push_warning("Mannequin %s: no clip '%s'" % [name, _playing])
@@ -69,8 +75,11 @@ func _ready() -> void:
 		near.autostart = true
 		near.timeout.connect(func() -> void:
 			var camera := get_viewport().get_camera_3d()
-			if camera != null and on_screen.is_on_screen():
-				looks.near_eye(camera.global_position))
+			var seen : bool = camera != null and on_screen.is_on_screen()
+			if seen:
+				looks.near_eye(camera.global_position)
+			if _hands != null:
+				_hands.on_lap = seen and camera.global_position.distance_to(global_position) < LAP_NEAR_M)
 		add_child(near)
 
 
@@ -80,6 +89,19 @@ func appearance() -> CharacterAppearance:
 	if look != "" and chosen == null:
 		push_warning("Mannequin %s: its look is not one, a random one instead" % name)
 	return chosen if chosen != null else CharacterAppearance.from_uuid(look_seed if look_seed != "" else String(name))
+
+
+## The body a seated figure has now: its hands go on those thighs.
+func _measure_hands() -> void:
+	var found : Array[Node] = _puppet.find_children("*", "Skeleton3D", true, false)
+	if found.is_empty():
+		return
+	if _hands != null:
+		_hands.remeasure(found[0] as Skeleton3D)
+		return
+	_hands = BodyHands.attach(found[0] as Skeleton3D)
+	if _hands != null:
+		_anim.mixer_applied.connect(func() -> void: _hands.drive(get_process_delta_time()))
 
 
 func _process(delta: float) -> void:

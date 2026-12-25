@@ -1,6 +1,7 @@
 extends GutTest
 ## The hands on what is carried or worked (BodyHands): a crate held by its sides, or from under when it is too wide; the palm
-## where it is told, facing as told; the clip's arms again once let go; and the event that says where a hand goes.
+## where it is told, facing as told; the clip's arms again once let go; the hands of a seated body on its thighs, not in them; and
+## the event that says where a hand goes.
 
 const DT: float = 1.0 / 60.0
 ## What people hold or touch, as BodyRigs says it to the rig (body's frame): [hand, at, palm, fingers, curl].
@@ -258,6 +259,107 @@ func test_the_reach_event_says_where_the_hand_goes() -> void:
 	assert_null(BodyHands.parse_reach(BodyHands.reach_action(3, null)), "no point known: the gesture alone")
 	assert_null(BodyHands.parse_reach("emote:wave:3"))
 	assert_null(BodyHands.parse_reach("tap:1:0.1:0.2:0.3"))
+
+
+## Seated in [param clip] for [param seconds], the hands free: the rig works over each frame of the clip, as in the game.
+func _sit(clip: StringName, seconds: float) -> void:
+	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
+	anim.play(clip)
+	_rig.on_lap = true
+	for frame in int(seconds / DT):
+		anim.advance(DT)
+		_rig.drive(DT)
+		_rig._process_modification_with_delta(DT)
+
+
+## Over the thigh of leg [param side], in the skeleton's space: how far (m) the palm of that hand is from the top of it (negative
+## inside), and how far along it (0 the hip .. 1 the knee).
+func _over_thigh(side: int) -> Vector2:
+	var hip: Vector3 = _skeleton.get_bone_global_pose(_rig._legs[side][0]).origin
+	var knee: Vector3 = _skeleton.get_bone_global_pose(_rig._legs[side][1]).origin
+	var at: Vector3 = _to_skeleton() * (_palm(side)[0] as Vector3) - hip
+	var share: float = at.dot((knee - hip).normalized()) / hip.distance_to(knee)
+	return Vector2(at.dot(Vector3.UP.slide((knee - hip).normalized()).normalized()) - BodyHands.thickness_at(_rig._lap, share), share)
+
+
+func test_a_seated_body_lays_its_hands_on_its_thighs() -> void:
+	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
+	for clip: StringName in [&"Sitting_Idle", &"Sitting_Idle02", &"Sitting_Nodding"]:
+		anim.play(clip)
+		anim.advance(0.5)
+		for side in 2:
+			assert_lt(_over_thigh(side).x, -0.005, "%s alone has hand %d in the leg" % [clip, side])
+		_rig.drop()
+		_sit(clip, 1.0)
+		for side in 2:
+			var over: Vector2 = _over_thigh(side)
+			assert_almost_eq(over.x, 0.0, 0.008, "%s: hand %d on the thigh" % [clip, side])
+			assert_between(over.y, BodyHands.LAP_NEAREST.x - 0.03, BodyHands.LAP_FARTHEST, "%s: short of the knee" % clip)
+			var palm: Array = _palm(side)
+			assert_lt(rad_to_deg((palm[1] as Vector3).angle_to(Vector3.DOWN)), 25.0, "%s: its palm on it" % clip)
+			assert_gt((palm[2] as Vector3).dot(Vector3.FORWARD), 0.5, "%s: the fingers towards the knee" % clip)
+
+
+func test_a_hand_the_clip_has_in_the_air_stays_there() -> void:
+	_sit(&"Sitting_Talking", 1.0)
+	for side in 2:
+		assert_eq(_rig._holds[side].weight, 0.0, "hand %d talks" % side)
+	_rig.on_lap = false
+	_rig.drive(DT)
+	assert_false(_rig.active, "standing up, there is nothing left to do")
+
+
+func test_a_body_that_stands_up_has_its_hands_back() -> void:
+	_sit(&"Sitting_Idle", 1.0)
+	assert_eq(_rig._holds[0].weight, 1.0)
+	assert_eq(_rig._holds[1].weight, 1.0)
+	_rig.on_lap = false
+	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
+	var index: int = _rig._arms[1].fingers[3][0]
+	var before := Quaternion.IDENTITY
+	for frame in 40:
+		anim.advance(DT)
+		_rig.drive(DT)
+		_rig._process_modification_with_delta(DT)
+		var now: Quaternion = _skeleton.get_bone_pose_rotation(index)
+		if frame > 0:
+			assert_lt(rad_to_deg(now.angle_to(before)), 4.0, "its fingers never jump")
+		before = now
+	assert_false(_rig.active, "both are the clip's again")
+
+
+func test_what_a_hand_does_comes_before_the_thigh() -> void:
+	_sit(&"Sitting_Idle", 0.5)
+	var anim: AnimationPlayer = _puppet.get_node("AnimationPlayer")
+	var to: Transform3D = _to_skeleton()
+	var button := Vector3(0.2, 1.0, -0.4)
+	for frame in 40:
+		anim.advance(DT)
+		_rig.hold(1, to * button, to.basis * Vector3.DOWN, to.basis * Vector3.FORWARD, 0.5, true)
+		_rig.drive(DT)
+		_rig._process_modification_with_delta(DT)
+	assert_lt(_tip(1).distance_to(button), 0.01, "the right hand on the button")
+	assert_almost_eq(_over_thigh(0).x, 0.0, 0.008, "the left one stays on the thigh")
+	_rig.let_go(1)
+	_sit(&"Sitting_Idle", 1.2)
+	assert_almost_eq(_over_thigh(1).x, 0.0, 0.008, "and the other comes back to its own")
+
+
+func test_the_place_on_a_thigh() -> void:
+	var lap := PackedVector2Array([Vector2(0.4, 0.11), Vector2(0.7, 0.09)])
+	assert_almost_eq(BodyHands.thickness_at(lap, 0.2), 0.11, 1e-6, "as at the first measure before it")
+	assert_almost_eq(BodyHands.thickness_at(lap, 0.55), 0.1, 1e-6)
+	assert_almost_eq(BodyHands.thickness_at(lap, 0.9), 0.09, 1e-6, "and as at the last past it")
+	var knee := Vector3(0.0, 0.0, 0.45)
+	var inside: Array = BodyHands.on_a_thigh(Vector3.ZERO, knee, lap, Vector3(0.05, 0.04, 0.2), Vector3.BACK, 0.6)
+	assert_almost_eq((inside[0] as Vector3).z, 0.6 * 0.45, 1e-5, "no nearer to the hip than it may")
+	assert_almost_eq((inside[0] as Vector3).y, BodyHands.thickness_at(lap, 0.6) - BodyHands.LAP_PRESS_M, 0.001, "on top of it")
+	assert_lt(absf((inside[0] as Vector3).x), 0.01, "about the middle")
+	assert_lt(float(inside[3]), 0.0, "and the clip had it inside")
+	var above: Array = BodyHands.on_a_thigh(Vector3.ZERO, knee, lap, Vector3(0.0, 0.3, 0.3), Vector3.BACK, 0.6)
+	assert_gt(float(above[3]), BodyHands.LAP_TAKES_M.y, "a hand in the air is over it")
+	var across: Array = BodyHands.on_a_thigh(Vector3.ZERO, knee, lap, Vector3(0.0, 0.04, 0.3), Vector3.RIGHT, 0.6)
+	assert_almost_eq((across[2] as Vector3).angle_to(Vector3.BACK), BodyHands.LAP_INWARD, 0.06, "the fingers turn little inward")
 
 
 func test_a_flat_hand_has_its_thumb_beside_it() -> void:

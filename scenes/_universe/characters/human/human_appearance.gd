@@ -724,6 +724,7 @@ func _refit_skeleton(baked: HumanBuilder.Baked) -> void:
 	_skeleton.set_meta(&"human_refit", true)
 	_skeleton.set_meta(&"eye_in_head", baked.eye_in_head)  # the first-person eye (CharacterAnimator.eye_point)
 	_skeleton.set_meta(&"soles", baked.soles)  # what the feet stand on (BodyIK)
+	_skeleton.set_meta(&"lap", baked.lap)  # what the hands lie on, seated (BodyHands)
 
 
 ## Replace the skinned meshes on the skeleton (the imported ones, or a previous bake) by the baked body.

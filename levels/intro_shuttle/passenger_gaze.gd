@@ -41,6 +41,9 @@ func _add_gaze(passenger: Node3D) -> BodyGaze:
 	var found: Array[Node] = passenger.find_children("*", "Skeleton3D", true, false)
 	var gaze: BodyGaze = BodyGaze.attach(found[0] as Skeleton3D) if not found.is_empty() else null
 	if gaze != null:
+		var hands: Node = found[0].get_node_or_null(^"BodyHands")
+		if hands != null:  # they reach from where the gaze leaves the chest
+			found[0].move_child(gaze, hands.get_index())
 		gaze.looks_around = true
 		gaze.face = passenger.get_node_or_null(^"FaceLife") as FaceLife
 	return gaze

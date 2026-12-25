@@ -237,3 +237,19 @@ func test_only_the_nearest_bodies_have_it() -> void:
 	for i in 12:
 		BodyRigs.among_nearest(1000 + i, INF)
 	assert_eq(BodyRigs._asking.size(), 0, "who wants it no more is forgotten")
+
+
+func test_a_passenger_s_hands_lie_on_its_thighs() -> void:
+	_body.locomotion_sample = {"seated": true}
+	_live(0.3)
+	assert_true(_hands().on_lap, "nothing else to do")
+	assert_true(_hands().active)
+	_body.locomotion_sample = {"seated": true, "driver": true}
+	_live(1.0)
+	assert_false(_hands().on_lap, "a driver's are on the wheel")
+	assert_false(_hands().active)
+	_body.locomotion_sample = {"seated": true}
+	_live(0.3)
+	_camera.position = Vector3(0.0, 1.6, -40.0)
+	_live(1.0)
+	assert_false(_hands().on_lap, "nobody near to see them")

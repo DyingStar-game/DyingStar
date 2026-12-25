@@ -87,6 +87,9 @@ class Baked:
 	## The line the shoes rest on, over the ground the bare soles stand on (y = 0): its height under the ankles (x) and
 	## under the toes' joints (y), and how far past those joints the shoes go (z), all in m. Zero: barefoot.
 	var soles := Vector3.ZERO
+	## The lap of the body once seated: how far (m, y) the front of a thigh, its clothes included, is from the line that runs from
+	## the hip to the knee, at some shares (x) of the way.
+	var lap := PackedVector2Array()
 	## Scale the morphed body was given to stand at its order's height_m (Order.stature).
 	var stature: float = 1.0
 	## Time the bake took on its worker (ms).
@@ -165,6 +168,11 @@ const VISOR_TO: float = 0.0134
 const TRUNK_BONES: Array[StringName] = [&"Hips", &"Spine", &"Chest", &"UpperChest", &"Neck", &"Head"]
 ## Highest (m) a garment's lowest point is over the bare soles' ground for it to be under the foot: a shoe, not a hem.
 const SOLE_MOST_M: float = 0.035
+## Where along a thigh its lap is measured (Baked.lap), 0 at the hip .. 1 at the knee (nearer to it the thigh thins no more once
+## the knee is bent); from what is no farther than this along it from there (same) and to either side of its front (m).
+const LAP_AT: Array[float] = [0.4, 0.55, 0.7]
+const LAP_ALONG: float = 0.08
+const LAP_ASIDE_M: float = 0.02
 ## Vertices this close (m) under the base body's top are the crown's, where a body's height is measured
 ## (body_height): no slider moves the top of the head by more than a few centimetres among them.
 const CROWN_BAND_M: float = 0.1
@@ -222,6 +230,9 @@ static var _asset_topology: Dictionary = {}  # HumanAssetData instance id -> [in
 static var _hips: int = -1
 static var _foot: int = -1  # the left ones
 static var _toes: int = -1
+static var _thigh: int = -1
+static var _shin: int = -1
+static var _thigh_skin := PackedInt32Array()  # the compact vertices that go with the left thigh more than with any other bone
 static var _head: int = -1
 static var _pupil_points := PackedInt32Array()  # the morphed points of EYE_ZONE, each once (eye_in_head)
 static var _ball_points: Array[PackedInt32Array] = [PackedInt32Array(), PackedInt32Array()]  # BALL_ZONE's: the left eye's, the right's
@@ -306,6 +317,9 @@ static func _prepare_now(native: Object) -> void:
 	_hips = bank.bone_names.find("Hips")
 	_foot = bank.bone_names.find("LeftFoot")
 	_toes = bank.bone_names.find("LeftToes")
+	_thigh = bank.bone_names.find("LeftUpperLeg")
+	_shin = bank.bone_names.find("LeftLowerLeg")
+	_thigh_skin = GarmentLibrary.most_on(bank.skin_bones, bank.skin_weights, PackedInt32Array([_thigh]))
 	_head = bank.bone_names.find("Head")
 	var eye_zone: int = bank.zone_names.find(EYE_ZONE)
 	if eye_zone != -1:
@@ -609,6 +623,8 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 	baked.shape_hash = order.shape_hash
 	baked.stature = order.stature
 	var joints: PackedVector3Array = _pose_skeleton(baked, bank, points, template)
+	if not order.live:
+		_lay_over(baked, points, _thigh_skin)
 
 	baked.live = order.live
 	var worn: Array[HumanAssetData] = order.assets.duplicate()
@@ -723,6 +739,7 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 		var arrays: Array = _asset_surface(morph, points, asset, topology[0])
 		if asset.kind == &"garment":
 			_stand_on(baked, arrays[0], GarmentLibrary.around_the_foot(asset, _foot, _toes))
+			_lay_over(baked, arrays[0], GarmentLibrary.on_the_thigh(asset, _thigh))
 		var shapes: Array = []
 		var eyes: PackedVector3Array = _eyeballs(points) if asset.kind == &"eyelashes" and order.live else PackedVector3Array()
 		for moved in moved_points:
@@ -1006,6 +1023,34 @@ static func _stand_on(baked: Baked, fitted: PackedVector3Array, around: PackedIn
 	var soles := Vector3(heel.y - rise * heel.x, heel.y + rise * (length - heel.x), tip)
 	if baked.soles == Vector3.ZERO or soles.y < baked.soles.y:
 		baked.soles = soles
+
+
+## The lap a body has once seated: Baked.lap, widened by the vertices [param on_it] of its left thigh, skin or garment ([param
+## fitted]: all of the body's, or of the garment's).
+static func _lay_over(baked: Baked, fitted: PackedVector3Array, on_it: PackedInt32Array) -> void:
+	if on_it.is_empty() or _thigh == -1 or _shin == -1:
+		return
+	var carry: Transform3D = baked.rests[_thigh] * baked.skin.get_bind_pose(_thigh)
+	var hip: Vector3 = baked.rests[_thigh].origin
+	var along: Vector3 = baked.rests[_shin].origin - hip
+	var length: float = along.length()
+	along /= length
+	var ahead: Vector3 = Vector3.BACK.slide(along).normalized()  # (the rest pose faces +Z)
+	var aside: Vector3 = ahead.cross(along)
+	var lap: PackedVector2Array = baked.lap
+	if lap.is_empty():
+		for share in LAP_AT:
+			lap.append(Vector2(share, 0.0))
+	for v in on_it:
+		var at: Vector3 = carry * fitted[v] - hip
+		if absf(at.dot(aside)) > LAP_ASIDE_M:
+			continue
+		var share: float = at.dot(along) / length
+		var out: float = at.dot(ahead)
+		for k in LAP_AT.size():
+			if absf(share - LAP_AT[k]) < LAP_ALONG and out > lap[k].y:
+				lap[k] = Vector2(lap[k].x, out)
+	baked.lap = lap
 
 
 static func _add_surface(importer: ImporterMesh, surface: Array, uv: PackedVector2Array, index: PackedInt32Array,

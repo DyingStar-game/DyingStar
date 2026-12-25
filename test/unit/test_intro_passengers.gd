@@ -48,3 +48,23 @@ func test_no_chosen_look_is_the_random_one() -> void:
 	assert_eq(figure.appearance().encode(), CharacterAppearance.from_uuid("someone").encode())
 	figure.look = PassengerLooks.LOOKS[0]
 	assert_eq(figure.appearance().encode(), CharacterAppearance.decode(PassengerLooks.LOOKS[0]).encode())
+
+
+func test_a_seated_figure_s_hands_are_laid_on_its_thighs() -> void:
+	var seated: Mannequin = MannequinScene.instantiate()
+	seated.clip = &"Sitting_Idle"
+	var standing: Mannequin = MannequinScene.instantiate()
+	for figure: Mannequin in [seated, standing]:
+		figure.look = PassengerLooks.LOOKS[0]
+		add_child_autofree(figure)
+		(figure.get_node("Puppet/HumanAppearance") as HumanAppearance).set_appearance_now(figure.appearance())
+	assert_null(standing._hands, "a figure on its feet needs none")
+	assert_not_null(seated._hands)
+	if seated._hands == null:
+		return
+	var skeleton: Skeleton3D = seated._hands.get_skeleton()
+	assert_eq(seated._hands._lap, skeleton.get_meta(&"lap"), "measured on the body it was given")
+	# The gaze turns the chest, and comes later: the hands reach from where it leaves the shoulders.
+	var gaze: Node3D = autofree((load("res://levels/intro_shuttle/passenger_gaze.gd") as GDScript).new())
+	var added: BodyGaze = gaze._add_gaze(seated)
+	assert_lt(added.get_index(), seated._hands.get_index(), "the hands after the gaze")

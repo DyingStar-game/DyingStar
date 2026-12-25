@@ -238,8 +238,10 @@ func _drive_hands(delta: float, stands: bool, s: Dictionary) -> void:
 	var still: bool = stands and float(s.get("planar_speed", 0.0)) < STILL_MPS and absf(float(s.get("yaw_rate", 0.0))) < STILL_MPS
 	_still_for = _still_for + HANDS_ASK_S - _hands_in if still else 0.0
 	_hands_in = HANDS_ASK_S
-	var holds: Array = _wanted() if _hands_are_ours() else []
-	if holds.is_empty() and not _hands.active:
+	var ours: bool = _hands_are_ours()
+	var holds: Array = _wanted() if ours else []
+	_hands.on_lap = ours and bool(s.get("seated", false)) and not bool(s.get("driver", false))  # (a driver's are on the wheel)
+	if holds.is_empty() and not _hands.active and not _hands.on_lap:
 		return
 	var to_skeleton: Transform3D = _in_body().affine_inverse()
 	for side in 2:

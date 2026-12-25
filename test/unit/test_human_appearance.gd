@@ -155,6 +155,22 @@ func test_the_shoes_say_what_the_feet_stand_on() -> void:
 		assert_almost_eq(under, 0.0, 0.004, "%s rests on that line" % id)
 
 
+func test_the_thighs_say_what_the_hands_lie_on() -> void:
+	var bare: CharacterAppearance = CharacterAppearance.preset("default_male")
+	bare.garments = []
+	var laps: Array = []
+	for look: CharacterAppearance in [bare, CharacterAppearance.preset("default_male")]:
+		var baked: HumanBuilder.Baked = HumanMeshCache.build_now(look, false)
+		assert_eq(baked.lap.size(), HumanBuilder.LAP_AT.size())
+		for k in baked.lap.size():
+			assert_between(baked.lap[k].y, 0.06, 0.13, "the thigh's front from the line of its joints (m)")
+			if k > 0:
+				assert_lt(baked.lap[k].y, baked.lap[k - 1].y, "thinner towards the knee")
+		laps.append(baked.lap)
+	for k in HumanBuilder.LAP_AT.size():
+		assert_between(laps[1][k].y - laps[0][k].y, -0.001, 0.03, "the trousers over the skin (m)")
+
+
 func test_height_scales_the_whole_body() -> void:
 	var short: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var tall: CharacterAppearance = short.duplicate_appearance()

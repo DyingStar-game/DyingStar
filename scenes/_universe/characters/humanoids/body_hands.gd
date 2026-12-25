@@ -1,8 +1,8 @@
 class_name BodyHands
 extends SkeletonModifier3D
 ## Puts a character's hands on what it holds or touches: the sides of the crate it carries, both handles of a tool, the
-## handle or the button E works, a rail it stands by. Runs after the feet and the gaze, before the DataPad's rig and the
-## screen's (WristRaise, ScreenPoke), which take their arm over this one's as they rise.
+## handle or the button E works, a rail it stands by, its own thighs once seated (on_lap). Runs after the feet and the gaze,
+## before the DataPad's rig and the screen's (WristRaise, ScreenPoke), which take their arm over this one's as they rise.
 ##
 ## Each arm has one hold at a time (Hold): where its palm goes, where the palm faces, where the fingers point and how far
 ## they close. BodyRigs says them once a frame (hold, let_go), in the SKELETON's space, worked out through local transforms
@@ -20,12 +20,13 @@ const LEAVE_S: float = 0.35
 const ELSEWHERE_M: float = 0.08
 ## Which way an elbow hangs from its shoulder: a little out to its side, down, a little behind. It swings round the arm from
 ## there (radians) to where the arm is most at ease (strain): looked for all round as the hand sets out, by ELBOW_STEP; then
-## beside where it is every ELBOW_EVERY_S, and followed at this rate (1/s).
+## beside where it is every ELBOW_EVERY_S (a hand on a thigh hardly moves: LAP_ELBOW_EVERY_S), and followed at this rate (1/s).
 const ELBOW := Vector3(0.18, -0.5, -0.22)
 const ELBOW_ROUND: float = deg_to_rad(120.0)
 const ELBOW_STEP: float = deg_to_rad(30.0)
 const ELBOW_BESIDE: float = deg_to_rad(8.0)
 const ELBOW_EVERY_S: float = 0.1
+const LAP_ELBOW_EVERY_S: float = 0.6
 const ELBOW_RATE: float = 7.0
 ## The hand turns this far (radians) on what it holds, about its palm, to follow its forearm: no bar is held quite square.
 const HAND_PLAY: float = deg_to_rad(38.0)
@@ -68,22 +69,49 @@ const THUMB_LIFT: float = deg_to_rad(26.0)
 const THUMB_IN: float = 0.3
 ## The share of the hand's turn about the forearm that the forearm takes, the wrist has the rest.
 const FOREARM_TURNS: float = 0.55
+## A seated body lays its hands on its thighs (on_lap): the clips were made on slimmer ones, and have them inside. A palm that
+## comes this near (m) over where it lies is taken there, and let go past the second.
+const LAP_TAKES_M := Vector2(0.02, 0.05)
+## How often (s) the clip is asked where it has them.
+const LAP_ASK_S: float = 0.08
+## Where on a thigh a hand lies: as far from the hip as the clip has it, but no nearer than somewhere between these shares of the
+## way to the knee, its own for each hand of each body, nor further than this one: nearer, the elbows stick out; no further to
+## either side of its top than this share of its thickness; this far (m) into the cloth.
+const LAP_NEAREST := Vector2(0.58, 0.7)
+const LAP_FARTHEST: float = 0.9
+const LAP_ASIDE: float = 0.06
+const LAP_PRESS_M: float = 0.004
+## It points towards the knee, inward by no more than this (radians), each finger closed that much, index to little: at rest they
+## bend a little, on a thigh they lie nearly straight, and less spread: that share of the way to all pointing the same way.
+const LAP_INWARD: float = deg_to_rad(16.0)
+const LAP_CURLS: Array[float] = [0.08, -0.08, -0.13, -0.2]
+const LAP_GATHER: float = 0.65
+## The lap (HumanBuilder.Baked.lap) of a body nobody measured.
+const LAP_UNKNOWN: Array[Vector2] = [Vector2(0.4, 0.1), Vector2(0.7, 0.09)]
 ## An arm reaches with its elbow still a little bent: this share of its length.
 const STRAIGHTEST: float = 0.985
 
 ## Whether the chest leans to help a hand, besides turning. Not on our own body: under the first-person camera it shows its collar.
 var leans: bool = true
+## Whether the body is seated with its hands free: they lie on its thighs where the clip has them there.
+var on_lap: bool = false
 
 var _arms: Array[HandsOnWheel.Arm] = []
 var _rests: Array[Rest] = [Rest.new(), Rest.new()]
 var _holds: Array[Hold] = [Hold.new(), Hold.new()]
 var _back: Array = []  # [bone, share] of each bone of BACK, empty on a rig that lacks one
 var _head: int = -1
+var _legs: Array = []  # [thigh bone, shin bone] of the left leg and of the right one, empty on a rig that lacks one
+var _lap := PackedVector2Array()  # how thick the thighs are (HumanBuilder.Baked.lap)
+var _lap_from := Vector2(randf_range(LAP_NEAREST.x, LAP_NEAREST.y), randf_range(LAP_NEAREST.x, LAP_NEAREST.y))
+var _lap_in: float = 0.0  # s before the clip is asked again (LAP_ASK_S)
 
 
 ## What one hand holds: all in the skeleton's space.
 class Hold:
 	var on: bool = false
+	var laid: bool = false  # nothing held: on the thigh (on_lap)
+	var on_thigh: bool = false  # ... which is where it was last told to go: what it closes on
 	var thumb: float = 0.0  # eased, 0 = the clip's thumb .. 1 = beside the palm
 	var weight: float = 0.0  # eased, 0 = the clip's arm .. 1 = the hand there
 	var at: Vector3 = Vector3.ZERO  # the palm's centre, on what it touches
@@ -105,6 +133,7 @@ class Hold:
 	var closed: Array[Quaternion] = []  # the fingers' joints (Rest.joints), closed by closed_by, the index's too unless pointed
 	var closed_by: float = -1.0
 	var pointed: bool = false
+	var draped: bool = false  # ... or each as on a thigh (LAP_CURLS)
 
 
 ## An arm at rest: its bones, from the frame of their direction and of the elbow's hinge (_frame), which turn with it.
@@ -139,6 +168,10 @@ static func attach(skeleton: Skeleton3D) -> BodyHands:
 			break
 		rig._back.append([skeleton.find_bone(part[0]), part[1]])
 	rig._head = skeleton.find_bone("Head")
+	for side: String in ["Left", "Right"]:
+		rig._legs.append([skeleton.find_bone(side + "UpperLeg"), skeleton.find_bone(side + "LowerLeg")])
+	if rig._legs.any(func(leg: Array) -> bool: return leg.has(-1)):
+		rig._legs.clear()
 	rig._measure_rests(skeleton)
 	skeleton.add_child(rig)
 	rig.active = false
@@ -154,6 +187,9 @@ func remeasure(skeleton: Skeleton3D) -> void:
 
 ## The rest pose holds the arms out, the crook of the elbows ahead (+Z): that is what says where their hinge is.
 func _measure_rests(skeleton: Skeleton3D) -> void:
+	_lap = skeleton.get_meta(&"lap", PackedVector2Array())
+	if _lap.is_empty():
+		_lap = PackedVector2Array(LAP_UNKNOWN)
 	for i in _arms.size():
 		var upper: Transform3D = skeleton.get_bone_global_rest(_arms[i].upper).orthonormalized()
 		var lower: Transform3D = skeleton.get_bone_global_rest(_arms[i].lower).orthonormalized()
@@ -224,13 +260,17 @@ func holds(side: int) -> bool:
 ## [param fingers] and closed by [param curl] (0..1), all in the skeleton's space; when it [param points], the index is straight
 ## and its tip is what goes there. Said again every frame it holds.
 func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, points: bool = false) -> void:
-	var h: Hold = _holds[side]
+	_holds[side].on = true
+	_holds[side].on_thigh = false
+	_go_to(_holds[side], at, palm, fingers, curl, points)
+
+
+static func _go_to(h: Hold, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, points: bool) -> void:
 	if h.weight > 0.0 and (h.points != points or h.at.distance_squared_to(at) > ELSEWHERE_M * ELSEWHERE_M):
 		h.passing = 1.0
 		h.from_wrist = h.wrist
 		h.from_hand = h.hand.get_rotation_quaternion()
 		h.from_closed = h.closed.duplicate()
-	h.on = true
 	h.at = at
 	h.palm = palm
 	h.fingers = fingers
@@ -238,17 +278,22 @@ func hold(side: int, at: Vector3, palm: Vector3, fingers: Vector3, curl: float, 
 	h.points = points
 
 
-## Hand [param side] goes back to the clip.
+## Hand [param side] goes back to the clip, or to its thigh (on_lap).
 func let_go(side: int) -> void:
-	_holds[side].on = false
+	if _holds[side].on:
+		_holds[side].on = false
+		_lap_in = 0.0
 
 
 ## Once a frame, after the holds are said: whether there is anything to do, and how far each hand is in it.
 func drive(delta: float) -> void:
-	var any: bool = false
+	var seated: bool = on_lap and not _legs.is_empty()
+	var any: bool = seated
 	for h in _holds:
-		h.weight = move_toward(h.weight, 1.0 if h.on else 0.0, delta / (TAKE_S if h.on else LEAVE_S))
-		if h.on:
+		h.laid = h.laid and seated and not h.on
+		var there: bool = h.on or h.laid
+		h.weight = move_toward(h.weight, 1.0 if there else 0.0, delta / (TAKE_S if there else LEAVE_S))
+		if there:
 			h.thumb = move_toward(h.thumb, 1.0 if h.curl < FLAT_CURL and not h.points else 0.0, delta / TAKE_S)
 		elif h.weight <= 0.0:
 			h.thumb = 0.0
@@ -260,6 +305,7 @@ func drive(delta: float) -> void:
 func drop() -> void:
 	for h in _holds:
 		h.on = false
+		h.laid = false
 		h.weight = 0.0
 		h.passing = 0.0
 	active = false
@@ -300,14 +346,70 @@ func _process_modification_with_delta(delta: float) -> void:
 	var skeleton: Skeleton3D = get_skeleton()
 	if skeleton == null or delta <= 0.0:  # (0: a pass of the physics step, before the one that is drawn)
 		return
+	_lap_in -= delta
+	if on_lap and _lap_in <= 0.0 and not _legs.is_empty():
+		_lap_in = LAP_ASK_S
+		for side in 2:
+			_lay(skeleton, side)
 	for side in 2:
 		if _holds[side].weight > 0.0:
 			_aim(_rests[side], _holds[side], delta)
-	if not _back.is_empty():
+	if not _back.is_empty() and _holds.any(_may_fall_short):
 		_bend_back(skeleton)
 	for side in 2:
 		if _holds[side].weight > 0.0:
 			_place(skeleton, side, delta)
+
+
+## A hand on its thigh does not, once there.
+static func _may_fall_short(h: Hold) -> bool:
+	return h.weight > 0.0 and (not h.laid or h.passing > 0.0)
+
+
+## Hand [param side] on its thigh when it holds nothing and the clip has it there, or in it: from this frame's pose of the clip.
+func _lay(skeleton: Skeleton3D, side: int) -> void:
+	var h: Hold = _holds[side]
+	if h.on:
+		return
+	var arm: HandsOnWheel.Arm = _arms[side]
+	var hand: Transform3D = skeleton.get_bone_global_pose(arm.hand).orthonormalized()
+	var fingers: Vector3 = hand.basis * arm.reach
+	var palm: Vector3 = hand.origin + fingers * _rests[side].palm.x + hand.basis * arm.palm * PALM_M
+	var place: Array = on_a_thigh(skeleton.get_bone_global_pose(_legs[side][0]).origin,
+			skeleton.get_bone_global_pose(_legs[side][1]).origin, _lap, palm, fingers, _lap_from[side])
+	h.laid = place[3] < (LAP_TAKES_M.y if h.laid else LAP_TAKES_M.x)
+	if h.laid:
+		h.on_thigh = true
+		_go_to(h, place[0], place[1], place[2], 0.0, false)
+
+
+## Where a hand lies on a thigh that runs from [param hip] to [param knee], as thick as [param lap] says
+## (HumanBuilder.Baked.lap), when the clip has its palm at [param palm] and its fingers pointing [param fingers]; no nearer to the
+## hip than the share [param nearest] of the way: [at, palm, fingers], as hold takes them, and how far (m) the clip has the palm
+## over the thigh, negative inside. Pure.
+static func on_a_thigh(hip: Vector3, knee: Vector3, lap: PackedVector2Array, palm: Vector3, fingers: Vector3, nearest: float) -> Array:
+	var along: Vector3 = knee - hip
+	var length: float = along.length()
+	along /= length
+	var up: Vector3 = Vector3.UP.slide(along).normalized()
+	var aside: Vector3 = along.cross(up)
+	var share: float = clampf((palm - hip).dot(along) / length, nearest, LAP_FARTHEST)
+	var thick: float = thickness_at(lap, share)
+	var off: float = clampf((palm - hip).dot(aside), -thick * LAP_ASIDE, thick * LAP_ASIDE)
+	var at: Vector3 = hip + along * share * length + aside * off + up * (sqrt(thick * thick - off * off) - LAP_PRESS_M)
+	# It lies flat across the thigh, whose top is, and along it on the slope that goes down to the knee.
+	var out: Vector3 = (up - along * (thickness_at(lap, share + 0.1) - thickness_at(lap, share - 0.1)) / (0.2 * length)).normalized()
+	var ahead: Vector3 = along.slide(out).normalized()
+	var askew: float = ahead.signed_angle_to(fingers.slide(out), out)
+	return [at, -out, ahead.rotated(out, clampf(askew, -LAP_INWARD, LAP_INWARD)), (palm - at).dot(up)]
+
+
+## How thick (m) a thigh measured as [param lap] is at [param share] of the way from the hip to the knee. Pure.
+static func thickness_at(lap: PackedVector2Array, share: float) -> float:
+	for k in range(1, lap.size()):
+		if share < lap[k].x:
+			return lerpf(lap[k - 1].y, lap[k].y, maxf(0.0, inverse_lerp(lap[k - 1].x, lap[k].x, share)))
+	return lap[-1].y
 
 
 ## Where [param h] has the wrist this frame, and how the hand is turned: for the palm, or the index, to touch what it holds,
@@ -433,7 +535,7 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 	var out: float = 1.0 if side == 0 else -1.0
 	h.elbow_in -= delta
 	if h.elbow_in <= 0.0 or h.passing >= 1.0:
-		h.elbow_in = ELBOW_EVERY_S
+		h.elbow_in = LAP_ELBOW_EVERY_S if h.laid else ELBOW_EVERY_S
 		if h.weight <= delta / TAKE_S:  # setting out: found at once, not followed
 			h.play = 0.0
 			_settle(h, arm, rest, from, out, NAN)
@@ -450,9 +552,10 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 	_blend(skeleton, arm.upper, (above.inverse() * posed[0]).get_rotation_quaternion(), share)
 	_blend(skeleton, arm.lower, (posed[0].inverse() * posed[1]).get_rotation_quaternion(), share)
 	_blend(skeleton, arm.hand, (posed[1].inverse() * h.hand).get_rotation_quaternion(), share)
-	if h.closed_by != h.curl or h.pointed != h.points:
+	if h.closed_by != h.curl or h.pointed != h.points or h.draped != h.on_thigh:
 		h.closed_by = h.curl
 		h.pointed = h.points
+		h.draped = h.on_thigh
 		_close(skeleton, arm, rest, h)
 	_close_fingers(skeleton, rest.joints, h, share)
 	if h.thumb > 0.0:
@@ -558,14 +661,19 @@ static func _close(skeleton: Skeleton3D, arm: HandsOnWheel.Arm, rest: Rest, h: H
 	var axis: Vector3 = arm.reach.cross(arm.palm).normalized()
 	rest.joints.clear()
 	h.closed.clear()
-	for chain: Array in arm.fingers:
-		var curl: float = 0.0 if h.points and chain == arm.fingers[0] else h.curl
+	for f in arm.fingers.size():
+		var chain: Array = arm.fingers[f]
+		var curl: float = LAP_CURLS[f] if h.on_thigh else (0.0 if h.points and f == 0 else h.curl)
 		var parent := Basis.IDENTITY
 		for j in chain.size():
 			var bone: int = chain[j]
 			if bone == -1:
 				break
-			var joint: Basis = Basis(axis, deg_to_rad(CURL_DEG[j] * curl)) * parent * skeleton.get_bone_rest(bone).basis
+			var from: Basis = parent * skeleton.get_bone_rest(bone).basis
+			if h.on_thigh and j == 0 and chain[1] != -1:
+				var along: Vector3 = (from * skeleton.get_bone_rest(chain[1]).origin).slide(arm.palm)
+				from = Basis(arm.palm, along.signed_angle_to(arm.reach, arm.palm) * LAP_GATHER) * from
+			var joint: Basis = Basis(axis, deg_to_rad(CURL_DEG[j] * curl)) * from
 			rest.joints.append(bone)
 			h.closed.append((parent.inverse() * joint).get_rotation_quaternion())
 			parent = joint
