@@ -19,9 +19,9 @@ uniform float lid_shadow : hint_range(0.0, 1.0) = 0.55;
 uniform float whiten : hint_range(0.0, 1.0) = 0.0;
 // The cornea's width against the hole painted in the map: 0.86 brings it from 13.6 to 11.7 mm, a real iris' width.
 uniform float cornea_scale : hint_range(0.5, 1.0) = 0.86;
-// The white's own hue: the map's is a grey one, a real one is a little yellow and pink beside the skin (photos: 1.5
-// times as red as green where ours was 1.26).
-uniform vec3 tint = vec3(1.18, 0.95, 0.87);
+// The white's own hue over the map's grey. Beside the skin under it, photos' is far less red, and a little bluer (FFHQ, 1 938
+// faces of every origin: ln(red/green) 0.35 under fair skin's, 0.6 under dark skin's): redder than this, it is a salmon.
+uniform vec3 tint = vec3(1.05, 1.0, 0.96);
 // How much stronger than painted the veins are, 0 (as painted) .. 2: at the size an eye is seen, the map's vanish.
 uniform float veins : hint_range(0.0, 4.0) = 1.2;
 // The socket's shade, 0..1: the brow, the lids and the nose hide most of the sky (and often the sun) from the

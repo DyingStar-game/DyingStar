@@ -97,8 +97,8 @@ instance uniform vec4 beard_zones : instance_index(0) = vec4(0.0);
 instance uniform vec4 beard_look : instance_index(1) = vec4(0.0);
 // Linear hair colour (human_hair_strands.gdshaderinc). Index 9.
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
-// What the lids' rims, wet and thin over their blood, are to the skin beside them: a pink, where the painted skin's is orange.
-uniform vec3 lid_rim_tint = vec3(0.86, 1.04, 1.28);
+// What the lids' rims, wet and thin over their blood, are to the painted ones: a pink, where those are orange.
+uniform vec3 lid_rim_tint = vec3(0.98, 0.98, 1.10);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
