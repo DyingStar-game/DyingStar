@@ -65,6 +65,18 @@ func test_a_style_becomes_strips_of_hair() -> void:
 	HairStrands.clear()
 
 
+func test_a_shade_under_the_hairs_is_never_more_than_opaque() -> void:
+	# At the rim of a sliver of a triangle MSAA reads its UV far outside it. The dome of a shade strip, squared, then came
+	# out as an opacity of a hundred: lone white pixels in brows and lashes, white discs with the glow. It stops at 0.
+	var code: String = FileAccess.get_file_as_string(
+			"res://assets/_universe/characters/human/shaders/human_hair_strands.gdshaderinc")
+	var dome: RegExMatch = RegEx.create_from_string("vec2 dome = ([^;]+);").search(code)
+	assert_not_null(dome, "the shade strips' dome is told in the shader")
+	if dome != null:
+		assert_string_starts_with(dome.get_string(1), "max(")
+		assert_string_ends_with(dome.get_string(1), "vec2(0.0))")
+
+
 func test_far_levels_of_detail_draw_fewer_points_of_fewer_hairs() -> void:
 	# A long hair has the points of its curves seen close; from 3 m half of them draw the same hair.
 	assert_eq(HairStrands.lod_stride(0, 24), 1, "the first level thins the hairs only")

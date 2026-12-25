@@ -720,8 +720,9 @@ void fragment() {
 	ALPHA = cover * tip * cut;
 #ifndef HAIR_PORTRAIT
 	if (skin_shade > 0.0) {
-		// A dome across and along: no edge anywhere.
-		vec2 dome = 1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0);
+		// A dome across and along: no edge anywhere. (Never under 0: at the rim of a sliver of a triangle MSAA reads its UV
+		// far outside it, and a shade opaque a hundred times over was a white pixel, a white disc with the glow.)
+		vec2 dome = max(1.0 - (strip_uv * 2.0 - 1.0) * (strip_uv * 2.0 - 1.0), vec2(0.0));
 		ALPHA = skin_shade * dome.x * dome.x * dome.y;
 		// (White hairs shade nothing: painted under them, on a dark skin, theirs was a pale blue film.)
 		ALPHA *= 1.0 - 0.8 * smoothstep(0.08, 0.35, dot(is_brow * brow_colour.a > 0.5
