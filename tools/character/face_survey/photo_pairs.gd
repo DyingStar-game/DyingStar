@@ -9,10 +9,10 @@ extends Control
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
 ##       [--light=creator|sun[:deg]|soft|day[:deg]|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
-##       [--turn=<degrees>]
+##       [--turn=<degrees>] [--rise=<degrees>] [--front] [--poses]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
-##       [--overlay] [--express=<expression>,...]
+##       [--overlay] [--express=<expression>,...] [--aa=none|msaa2|msaa4|smaa|fxaa|taa]
 ##
 ## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
@@ -22,12 +22,18 @@ extends Control
 ## --bare draws them without hair nor beard (the skin and the shape alone). --variants: shader settings to try, drawn
 ## one after the other on each look ({"shiny": {"Face": {"roughness_floor": 0.1}}}: per variant, per body zone of
 ## CharacterMaterials, shader parameters), written as <name>_<variant>_<view>.png -- the zones' shared materials are
-## changed for this run only. --view is the height of the scene the image shows at the face (m; a head is ~0.24),
+## changed for this run only. The zone "Hair" is the head of hair seen from close by (HairPortrait).
+## --view is the height of the scene the image shows at the face (m; a head is ~0.24),
 ## --sweep draws each look once per value of one of its fields (--sweep=eyebrows:0,1,2: the eyebrow styles), written
 ## as <name>_<field><value>_<view>.png. --lift and --side move what its centre looks at up and to the image's right
 ## (m): --view=0.10 --lift=-0.012 is the eyes. --turn is how far the second view (written as three_quarter) is turned,
 ## in degrees: 75 is a profile, -75 the other one (--turn=-77 --view=0.15 --side=-0.02 --lift=-0.05: an ear and the
 ## jaw under it).
+## --rise is how high over the face the camera stands (degrees; the creator's is 3.4 under it, FFHQ's photographers were
+## mostly 1 to 14 over it): a jaw seen from under looks heavier.
+## --front leaves that second view out: half the time for a large series whose landmarks alone are read.
+## --poses writes <out>/poses.json, per picture where the camera stood in the frame of the body at rest (_pose): what is read
+## on the picture can be laid back on the head it shows (tools/character/real_heads/features.py).
 ## --plain draws no photo's face but plain ones, no slider moved (--plain="m25:0:25:2;m70:0:70:2": what age alone does
 ## to a man's face).
 ## --mods draws each look once more per set of sliders added to it, the weights in their shape keys' units
@@ -45,6 +51,8 @@ extends Control
 ## per photo, the mean gap of the face's inside and of its outline, in hundredths of the distance between the eyes.
 ## Landmarks that meet under a face that looks like anyone say the head follows its photo and the likeness is lost
 ## elsewhere; landmarks that part say where the fit did not follow.
+## --aa: how the picture's edges are smoothed, the creator's own way otherwise (several joined by +: --aa=msaa2+smaa, most
+## players' settings): hairs are drawn differently under MSAA or TAA (HairPortrait.smooths).
 ## photo_pairs_sheet.py lays each photo beside its renders.
 
 ## Name -> yaw (rad).
@@ -56,7 +64,7 @@ const HOLD_STEPS: int = 12
 const HOLD_STEP_S: float = 0.1
 ## The outfit everyone wears (an outfit of the first catalogue: the garments it became).
 const OUTFIT: int = 1
-## The base's gender macro for a woman and a man, and its main origin's weight (as fit_photos.gd).
+## The base's gender macro for a woman and a man, and its main origin's weight.
 const WOMAN: float = 0.1
 const MAN: float = 0.9
 const ORIGIN_WEIGHT: float = 0.9
@@ -89,6 +97,8 @@ func _ready() -> void:
 	var shift := Vector2(float(args.get("side", "0")), float(args.get("lift", "0")))
 	# How far the second view is turned (deg): the three-quarter view, a profile near 75, its other side when negative.
 	var turn: float = deg_to_rad(float(args.get("turn", "0"))) if args.has("turn") else float(VIEWS["three_quarter"])
+	# How high over the face the camera stands (deg); NAN: the creator's own height.
+	var rise: float = deg_to_rad(float(args["rise"])) if args.has("rise") else NAN
 	DirAccess.make_dir_recursive_absolute(out)
 	_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
 	_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -97,6 +107,13 @@ func _ready() -> void:
 	_preview.stretch = false
 	_preview._viewport.size = Vector2i(size, size)
 	_preview._viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	# The anti-aliasing of another view than the creator's (MSAA 4x): "msaa2", "smaa", "fxaa", "taa" or "none", joined by "+".
+	if args.has("aa"):
+		var aa: PackedStringArray = String(args["aa"]).split("+")
+		_preview._viewport.msaa_3d = Viewport.MSAA_2X if aa.has("msaa2") else (Viewport.MSAA_4X if aa.has("msaa4") else Viewport.MSAA_DISABLED)
+		_preview._viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_SMAA if aa.has("smaa") else (
+				Viewport.SCREEN_SPACE_AA_FXAA if aa.has("fxaa") else Viewport.SCREEN_SPACE_AA_DISABLED)
+		_preview._viewport.use_taa = aa.has("taa")
 	_relight(String(args.get("light", "creator")))
 	if args.has("linear"):
 		_measured()
@@ -122,7 +139,7 @@ func _ready() -> void:
 		var seed_value: int = int(span[0])
 		while looks.size() < int(span[1]):
 			var drawn_look: CharacterAppearance = CharacterAppearance.random(seed_value)
-			var of_origin: bool = span.size() < 3 or int(span[2]) < 0 or _main_origin(drawn_look) == int(span[2])
+			var of_origin: bool = span.size() < 3 or int(span[2]) < 0 or drawn_look.main_origin() == int(span[2])
 			if of_origin and (span.size() < 4 or drawn_look.years() >= float(span[3])):
 				looks["r%03d" % seed_value] = drawn_look
 			seed_value += 1
@@ -171,6 +188,7 @@ func _ready() -> void:
 		expressions.append_array(PackedStringArray(FaceLife.EXPRESSIONS.keys().filter(func(k: StringName) -> bool: return k != &"neutral")))
 	else:
 		expressions.append_array(String(args.get("express", "")).split(",", false))
+	var poses: Dictionary = {}
 	for name: String in drawn:
 		var look: CharacterAppearance = drawn[name]
 		var shown: CharacterAppearance = CharacterAppearance.decode(look.encode())
@@ -195,16 +213,20 @@ func _ready() -> void:
 			var undo: Array = _set_parameters(variants[variant])
 			var suffix: String = "".join(drawing.filter(func(part: String) -> bool: return not part.is_empty()).map(
 					func(part: String) -> String: return "_" + part))
-			for view_name: String in VIEWS:
+			for view_name: String in ["front"] if args.has("front") else VIEWS.keys():
 				_preview._yaw = turn if view_name == "three_quarter" else VIEWS[view_name]
 				_preview._zoom = 1.0
 				for i in SETTLE_FRAMES:
 					_preview._place_camera(1.0)
+					if not is_nan(rise):
+						_raise_camera(rise)
 					_preview._camera.fov = rad_to_deg(2.0 * atan(view * 0.5 / CreatorPreview.FACE_DISTANCE))
 					_preview._camera.global_position += _preview._camera.global_basis * Vector3(shift.x, shift.y, 0.0)
 					await get_tree().process_frame
 				RenderingServer.force_draw(false)
 				_preview._viewport.get_texture().get_image().save_png(out.path_join("%s%s_%s.png" % [name, suffix, view_name]))
+				if args.has("poses"):
+					poses["%s%s_%s" % [name, suffix, view_name]] = _pose()
 			for entry: Array in undo:
 				(entry[0] as ShaderMaterial).set_shader_parameter(entry[1], entry[2])
 		print("photo pairs: %s" % name)
@@ -212,11 +234,15 @@ func _ready() -> void:
 		var file := FileAccess.open(out.path_join("looks.json"), FileAccess.WRITE)
 		file.store_string(JSON.stringify(encoded, "\t"))
 		file.close()
+	if args.has("poses"):
+		var placed := FileAccess.open(out.path_join("poses.json"), FileAccess.WRITE)
+		placed.store_string(JSON.stringify(poses))
+		placed.close()
 	var who := FileAccess.open(out.path_join("faces.tsv"), FileAccess.WRITE)
 	for name: String in looks:
 		if looks[name] != null:
 			var look: CharacterAppearance = looks[name]
-			who.store_line("%s\t%d\t%.1f\t%d\t%.3f" % [name, int(look.is_female()), look.years(), _main_origin(look), look.skin_tone])
+			who.store_line("%s\t%d\t%.1f\t%d\t%.3f" % [name, int(look.is_female()), look.years(), look.main_origin(), look.skin_tone])
 	who.close()
 	print("photo pairs: %d in %s" % [encoded.size(), out])
 	get_tree().quit()
@@ -248,12 +274,38 @@ func _hold(expression: String) -> void:
 			face._process(HOLD_STEP_S)
 
 
+## Where the camera stands from the body at rest, as its Head bone is drawn: [x, y, z (m), its three axes, field of view
+## (degrees), size of the picture (px)]. The skeleton's own pose would not do: its modifiers turn the head after it.
+func _pose() -> Array:
+	var drawn := Transform3D.IDENTITY
+	for mesh: MeshInstance3D in _preview.find_children("*", "MeshInstance3D", true, false):
+		if mesh.skin == null or mesh.mesh == null or mesh.get_skin_reference() == null:
+			continue
+		var skeleton: Skeleton3D = mesh.get_node_or_null(mesh.skeleton) as Skeleton3D
+		for b in mesh.skin.get_bind_count():
+			var bone: int = mesh.skin.get_bind_bone(b)
+			var bone_name: String = String(mesh.skin.get_bind_name(b))
+			if skeleton != null and (bone_name == "Head" or (bone != -1 and skeleton.get_bone_name(bone) == "Head")):
+				drawn = skeleton.global_transform * RenderingServer.skeleton_bone_get_transform(mesh.get_skin_reference().get_skeleton(), b)
+	var at: Transform3D = drawn.affine_inverse() * _preview._camera.global_transform
+	var out: Array = [at.origin.x, at.origin.y, at.origin.z]
+	for axis in 3:
+		out.append_array([at.basis[axis].x, at.basis[axis].y, at.basis[axis].z])
+	return out + [_preview._camera.fov, _preview._viewport.size.x]
+
+
+## Set the camera [param rise] (radians) over the face it looks at, as far from it as it was.
+func _raise_camera(rise: float) -> void:
+	var from := Vector3(sin(_preview._yaw) * cos(rise), sin(rise), cos(_preview._yaw) * cos(rise))
+	_preview._camera.look_at_from_position(_preview._aim + from * _preview._distance, _preview._aim)
+
+
 ## Set a variant's shader parameters ({zone: {parameter: value}}) on the zones' close-up materials; returns what to
 ## put back: [material, parameter, former value] each.
 func _set_parameters(zones: Dictionary) -> Array:
 	var undo: Array = []
 	for zone: String in zones:
-		var material := CharacterMaterials.human_material(StringName(zone), null) as ShaderMaterial
+		var material := (_hair_material() if zone == "Hair" else CharacterMaterials.human_material(StringName(zone), null)) as ShaderMaterial
 		if material == null:
 			continue
 		for parameter: String in zones[zone]:
@@ -267,13 +319,13 @@ func _set_parameters(zones: Dictionary) -> Array:
 	return undo
 
 
-## The origin [param look] has most of (catalogue index).
-func _main_origin(look: CharacterAppearance) -> int:
-	var main: int = 0
-	for i in look.origins.size():
-		if look.origins[i] > look.origins[main]:
-			main = i
-	return main
+## The material of the head of hair in the picture (HairPortrait's), null without one.
+func _hair_material() -> Material:
+	for node: Node in _preview.find_children("*", "MeshInstance3D", true, false):
+		var material := (node as MeshInstance3D).material_override as ShaderMaterial
+		if material != null and material.shader == HairPortrait.SHADER:
+			return material
+	return null
 
 
 ## The looks FaceFromPhoto makes of the list's photos, by the photo's base name. [param overlay]: where to write each

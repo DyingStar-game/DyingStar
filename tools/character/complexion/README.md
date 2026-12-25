@@ -33,8 +33,8 @@ $PY fit_complexion.py $W $W/complexion.npz
 godot --headless --path ../../.. res://tools/character/complexion/pack_complexion.tscn -- --npz=$W/complexion.npz
 ```
 
-Step 5 sets the lips and the cheeks on photos through the game's own renders, two or three rounds of it: draw faces, measure,
-move the maps, pack, draw again.
+Step 5 sets the lips, the lids, the cheeks and how red the skin is on photos, through the game's own renders, two or three
+rounds of it: draw faces, measure, move the maps, pack, draw again.
 
 ```bash
 $PY match_photos.py measure ~/datasets/ffhq/survey/neutral_lm.npz $W/photos_colours.npz --labelled   # once
@@ -42,16 +42,41 @@ godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --lo
 $PY ../face_survey/landmarks.py ~/datasets/ffhq/face_landmarker.task $W/round1/lm.npz <list of its *_front.png>
 $PY match_photos.py measure $W/round1/lm.npz $W/round1/colours.npz
 $PY match_photos.py lips $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv --model $W/complexion.npz $W/next.npz
+$PY match_photos.py lids $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # then --model too
 $PY match_photos.py cheeks $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv   # then --model too
+$PY match_photos.py skin $W/photos_colours.npz $W/round1/colours.npz $W/round1/faces.tsv     # for SKIN_RED (below)
 ```
 
-The model shipped on 2026-12-24 went through these steps: three rounds on the lips over 184 people, then one on the cheeks. The
-lips' ln(b/g) was then lowered by 0.05, and by 0.09 per unit of `u` (tone) on darker skins: lips are told over the cheeks, and the
-photos' cheeks, under their warm lights, are yellower than ours, which made brown skins' lips mauve.
+The model shipped on 2026-12-25 went through these steps: five rounds on the lips over 184 people, one on the cheeks, one on the
+lids (gain 0.6), then two more on the lips over random people of every age and origin (`photo_pairs.tscn --random`). What these
+rounds taught:
+
+- **Where the lower lip is.** Closed, the lips touch: MediaPipe's landmarks of the line between them all fall on the upper lip's
+  side, and the inside of the mouth lies between the two on the map. The lower lip's colour was painted in there, unseen, and the
+  lip stayed the painted skin's. `face_layout.Layout.lower_lip_line` finds its own side of the line.
+- **Lips less blue than measured** (`LESS_BLUE`). They are told over the cheeks, and the photos' cheeks, under their warm lights,
+  are yellower than ours: aimed at as measured, brown skins' lips came out mauve.
+- **A lightness of their own** (`own_light`). Elsewhere a colour carries its lightness with it, as blood under a skin does; lips
+  and lids do not follow that rule, so the model holds how light they are by themselves.
+- **No darker than photos tell** (`ComplexionNative.DarkestTold`). FFHQ has too few of the darkest skins for a trend to be read
+  past a tone of 0.76: the maps of a darker skin are that tone's.
+- **When to stop.** Once the upper lids' fold is drawn (`../skin_detail/make_face_lines.py`), what is measured over the lashes holds
+  its shade too, and reads 0.1 to 0.2 redder than the photos'. Taken off the map, everyone wore a violet eye shadow: the lids
+  keep the colours of the round before the fold.
+- **Lipstick on a dark skin.** The colour a lipstick is sold as shows on fair lips; on dark ones the lip shows through
+  (`CharacterAppearance.LIP_ON_DARK`).
+
+### How red a skin is
+
+The maps are told over the cheeks and the forehead of the painted skin they are laid on, so they cannot say how red the whole skin
+is. The painted skins, seen as the game draws them, were redder than the photos' on dark and on East Asian skins, and did not
+redden with age. `match_photos.py skin` compares cheeks and forehead by themselves and prints what is to be added to
+`CharacterAppearance.SKIN_RED`, which multiplies the skin all over the body. Two rounds. A photo's exposure is its photographer's,
+and so is much of its yellow: only r/g is taken from them, neither the lightness nor b/g.
 
 ## What it reaches
 
-Lips over the cheeks (ln of lightness, r/g and b/g; 1,260 photos of bare lips, 184 of our people): within about 0.1 in each band
-of each lip for every age, sex and tone tried; b/g is kept 0.05 to 0.1 under on purpose (above). Cheeks over the forehead, r/g:
-0.09 at 25 and 0.14 at 65 for a fair man, 0.12 and 0.17 for a woman, as on the photos (2,302). `match_photos.py lips` and
-`cheeks` print these tables for the faces they are given.
+Against 2,900 photos, at the same age, sex, tone and origin (ln; `match_photos.py lips`, `lids`, `cheeks` and `skin` print these
+tables for the faces they are given): lips over the cheeks within about 0.1 in each band of each lip, b/g kept 0.05 to 0.1 under on
+purpose (above); lids over the cheeks within 0.1 before their fold was drawn (above); cheeks and forehead, r/g by themselves,
+within about 0.05.
