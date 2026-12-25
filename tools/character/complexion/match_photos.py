@@ -42,16 +42,13 @@ PUPILS_APART = 63.0  # mm
 EYE_AT = (0.368, 0.078)
 LID_AT = {"upper lids": (0.363, -0.052), "lower lids": (0.377, 0.047)}
 PLACES = ("cheeks", "forehead", *BANDS, *LIDS)
-# The game's tone of FairFace's groups, as PhotoAppearance reads skins.
-TONES = np.array([0.16, 0.74, 0.35, 0.2, 0.3, 0.5, 0.3])
+# The tone of FairFace's groups in the game: random people's of each origin (CharacterAppearance.ORIGIN_TONES).
+TONES = np.array([0.14, 0.78, 0.39, 0.3, 0.42, 0.57, 0.38])
 LINK = (-1.24, 0.44)  # the lightness a change of r/g and of b/g brings in the game (ComplexionNative)
 SHOWN = np.array([0.8, 0.85, 1.0])  # what a picture makes of a change of the skin: lightness, r/g, b/g
 # Of face_layout.traits, those a fit can tell apart here: all but age squared for the lips, but tone squared for the cheeks.
 TRAITS = {"lips": (0, 1, 3, 4, 5, 6, 7), "lids": (0, 1, 3, 5, 6, 7), "cheeks": (0, 1, 2, 3, 5, 6),
           "skin": (0, 1, 3, 4, 5, 6, 7)}
-# Lips are told over the cheeks, and the photos' cheeks, under their warm lights, are yellower than ours: aimed at as measured,
-# brown skins' lips came out mauve. So much is taken off the ln(b/g) aimed at, per trait (always, and per unit of tone).
-LESS_BLUE = {0: 0.05, 3: 0.09}
 RIDGE = {"lips": (1e-6, 2, 0.5, 0.5, 2, 2, 4), "lids": (1e-6, 2, 2, 2, 1, 4), "cheeks": (1e-6, 2, 2, 2, 3, 3),
          "skin": (1e-6, 2, 0.5, 0.5, 2, 2, 4)}
 FEATURES = {"lips": tuple(BANDS), "lids": tuple(LIDS), "cheeks": ("cheeks",), "skin": ("cheeks", "forehead")}
@@ -197,9 +194,6 @@ def gap(what, photos, ours, faces):
         x = fl.traits(*(np.array([float(v)]) for v in who)).astype(np.float64)[:, use]
         for label, c in ((name, theirs), ("", mine)):
             print("%-22s" % label, " | ".join(" ".join("%+.2f" % v for v in three) for three in (x @ c)[0].reshape(-1, 3)))
-    if what == "lips":
-        for trait, less in LESS_BLUE.items():
-            theirs[use.index(trait), 2::3] -= less
     return theirs - mine
 
 

@@ -48,14 +48,16 @@ $PY match_photos.py skin $W/photos_colours.npz $W/round1/colours.npz $W/round1/f
 ```
 
 The model shipped on 2026-12-25 went through these steps: five rounds on the lips over 184 people, one on the cheeks, one on the
-lids (gain 0.6), then two more on the lips over random people of every age and origin (`photo_pairs.tscn --random`). What these
-rounds taught:
+lids (gain 0.6), then two more on the lips over random people of every age and origin (`photo_pairs.tscn --random`), and two
+more (gain 0.9) once brown skins were golden enough (below). What these rounds taught:
 
 - **Where the lower lip is.** Closed, the lips touch: MediaPipe's landmarks of the line between them all fall on the upper lip's
   side, and the inside of the mouth lies between the two on the map. The lower lip's colour was painted in there, unseen, and the
   lip stayed the painted skin's. `face_layout.Layout.lower_lip_line` finds its own side of the line.
-- **Lips less blue than measured** (`LESS_BLUE`). They are told over the cheeks, and the photos' cheeks, under their warm lights,
-  are yellower than ours: aimed at as measured, brown skins' lips came out mauve.
+- **Mauve lips are a skin's doing.** Lips are told over the cheeks. While brown cheeks were not golden enough (below), lips as far
+  from them as on photos came out mauve. Look at the lips by themselves too, not only over the cheeks.
+- **Bare lips only.** Six random people in forty wear lipstick: they stay out of `faces.tsv`, as the photos labelled made up stay
+  out of theirs.
 - **A lightness of their own** (`own_light`). Elsewhere a colour carries its lightness with it, as blood under a skin does; lips
   and lids do not follow that rule, so the model holds how light they are by themselves.
 - **No darker than photos tell** (`ComplexionNative.DarkestTold`). FFHQ has too few of the darkest skins for a trend to be read
@@ -66,7 +68,7 @@ rounds taught:
 - **Lipstick on a dark skin.** The colour a lipstick is sold as shows on fair lips; on dark ones the lip shows through
   (`CharacterAppearance.LIP_ON_DARK`).
 
-### How red a skin is
+### How red and how golden a skin is
 
 The maps are told over the cheeks and the forehead of the painted skin they are laid on, so they cannot say how red the whole skin
 is. The painted skins, seen as the game draws them, were redder than the photos' on dark and on East Asian skins, and did not
@@ -74,9 +76,18 @@ redden with age. `match_photos.py skin` compares cheeks and forehead by themselv
 `CharacterAppearance.SKIN_RED`, which multiplies the skin all over the body. Two rounds. A photo's exposure is its photographer's,
 and so is much of its yellow: only r/g is taken from them, neither the lightness nor b/g.
 
+The yellow comes from people measured with a spectrophotometer. In the Leeds-Liverpool database (Wang et al., "Measuring human skin
+colour", 2015: 188 people) the hue angle is 54 degrees on European skins, 60 on South Asian and East Asian ones, 53 on African ones:
+brown skins are the most golden, ln(b/g) 0.17 under fair ones, where the painted skins had them 0.07 under.
+`CharacterAppearance.SKIN_GOLD` is what was missing, by tone. The photos show the same, more strongly (0.25).
+
 ## What it reaches
 
 Against 2,900 photos, at the same age, sex, tone and origin (ln; `match_photos.py lips`, `lids`, `cheeks` and `skin` print these
-tables for the faces they are given): lips over the cheeks within about 0.1 in each band of each lip, b/g kept 0.05 to 0.1 under on
-purpose (above); lids over the cheeks within 0.1 before their fold was drawn (above); cheeks and forehead, r/g by themselves,
-within about 0.05.
+tables for the faces they are given): lips over the cheeks within 0.05 in each band of each lip, but for the inside of the lower
+one, 0.1 to 0.15 lighter on fair faces (0.3 on old men's); lids over the cheeks within 0.1 before their fold was drawn (above);
+cheeks and forehead by themselves, r/g within 0.04 and b/g within 0.03 on brown and dark skins, 0.1 on fair ones, whose photos
+tell their light's yellow as much as theirs.
+
+What reads a photo is told by our own renders too: after a change of the lips, `PhotoAppearance.LIPS_DRAWN` is measured again
+(`../face_survey/README.md`).
