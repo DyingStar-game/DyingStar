@@ -93,6 +93,7 @@ var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the
 var _smiles: Dictionary = {}  # smile / happy shape -> weight held by set_face_shape
 var _smiling: float = 0.0  # what the skin's folds and the pupils were last told (face_motion)
 var _pupils: float = 0.0
+var _lines := Vector4.ZERO  # how much deeper what it expresses makes its lines (face_lines)
 var _near: bool = true
 var _baked: HumanBuilder.Baked = null
 var _shown_shape: int = -1
@@ -167,9 +168,11 @@ func set_appearance_now(look: CharacterAppearance) -> void:
 
 ## Close-up materials (the skin's own lighting, micro relief, wet eyes) or the light ones: an avatar seen
 ## from afar does not need the first, and they cost per light and pixel. PlayerClient switches a remote
-## avatar by its distance; our own body, the creator's figure and anything else stay close-up.
+## avatar by its distance (a few times a second); our own body, the creator's figure and anything else stay close-up.
 func set_detail(near: bool) -> void:
 	if near == _near:
+		if near and ComplexionMaps.refused(get_instance_id()):
+			set_process(true)  # someone may have left it a layer
 		return
 	_near = near
 	_apply_look()
@@ -288,6 +291,7 @@ func set_life(on: bool) -> void:
 		_live = null
 		_shape_index.clear()
 		_smiling = 0.0
+		_lines = Vector4.ZERO
 		_head.mesh = _still_head(_baked)
 		_apply_look()
 
@@ -337,6 +341,7 @@ func _send_motion() -> void:
 ## The lines of the face deepened by what it expresses (FaceLife): the forehead's, the frown's, those round the eyes and
 ## those beside the mouth, 1 = as deep as a lined face's at rest.
 func set_face_lines(depths: Vector4) -> void:
+	_lines = depths
 	if _head != null:
 		_head.set_instance_shader_parameter(&"face_lines", depths)
 
@@ -825,7 +830,7 @@ func _paint(instance: MeshInstance3D) -> void:
 			a.dimples))
 	instance.set_instance_shader_parameter(&"skin_flaws", Vector4(a.blemishes, a.vessels, a.scars, a.pores))
 	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
-	instance.set_instance_shader_parameter(&"face_lines", Vector4.ZERO)
+	instance.set_instance_shader_parameter(&"face_lines", _lines)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	instance.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(a), _pupils, 0.0))

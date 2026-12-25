@@ -76,8 +76,18 @@ func test_more_faces_than_layers_share_the_kinds() -> void:
 	for i in ComplexionMaps.LAYERS - 1:
 		ComplexionMaps.build_now(_look(i), i + 1)
 	assert_true(ComplexionMaps.request(_look(900), 900, true) <= 0, "no room: no layer of its own")
+	assert_true(ComplexionMaps.refused(900), "to ask again")
+	assert_false(ComplexionMaps.refused(7), "who has theirs has not to")
 	ComplexionMaps.release(7)
 	assert_eq(ComplexionMaps.request(_look(900), 900, true), -1, "someone left: baking")
+	assert_false(ComplexionMaps.refused(900))
+
+
+func test_people_seen_from_afar_leave_room_for_the_nearest() -> void:
+	var kinds: Dictionary = {}
+	for k in 250:
+		kinds[hash(ComplexionMaps.figures(CharacterAppearance.random(k + 77), false))] = true
+	assert_lt(kinds.size(), ComplexionMaps.LAYERS * 2 / 3, "a crowd of %d kinds" % kinds.size())
 
 
 func test_lines_come_with_age_and_are_one_s_own() -> void:

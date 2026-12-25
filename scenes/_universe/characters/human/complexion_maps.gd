@@ -47,9 +47,10 @@ const LID_FOLD: float = 0.95
 const LID_FOLD_NONE: float = 0.45
 ## The slider that deepens it (1 = twice as deep) or takes it away (-1).
 const LID_FOLD_SLIDER: String = "Eyes_EyelidsCrease"
-## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps).
-const FAR_YEARS: float = 16.0
-const FAR_TONES: float = 6.0
+## People seen from afar are told apart by sex, age (steps of FAR_YEARS) and tone (FAR_TONES steps): 21 kinds among 47 of them,
+## 34 among 250 (2026-12-25), which leaves the nearest ones layers of their own.
+const FAR_YEARS: float = 20.0
+const FAR_TONES: float = 4.0
 
 static var _native: Object = null
 static var _ready_to_bake: bool = false
@@ -58,6 +59,7 @@ static var _maps: Texture2DArray = null
 static var _layers: Dictionary = {}  # key -> layer, least recently used first
 static var _free: Array[int] = []  # layers nobody has had
 static var _holds: Dictionary = {}  # instance id of who shows one -> key
+static var _refused: Dictionary = {}  # instance id of who asked for its own when there was no layer left -> true
 static var _running: Dictionary = {}  # key -> [task id, holder Array of the baked Image]
 static var _queue: Dictionary = {}  # key -> figures, first asked first
 
@@ -104,11 +106,16 @@ static func request(look: CharacterAppearance, holder: int, own: bool) -> int:
 	poll()
 	var who: Array = figures(look, own)
 	var key: int = hash(who)
+	if own:
+		_refused.erase(holder)
 	if _layers.has(key):
 		return _held(key, holder)
 	if not _running.has(key) and not _queue.has(key):
 		if not _room():  # more faces close by than layers
-			return request(look, holder, false) if own else 0
+			if not own:
+				return 0
+			_refused[holder] = true
+			return request(look, holder, false)
 		_queue[key] = who
 		_start()
 	return -1
@@ -133,9 +140,15 @@ static func build_now(look: CharacterAppearance, holder: int, own: bool = true) 
 	return _held(key, holder) if _layers.has(key) else 0
 
 
+## Whether [param holder] was given its kind's, for want of a layer for its own: to be asked for again now and then.
+static func refused(holder: int) -> bool:
+	return _refused.has(holder)
+
+
 ## [param holder] shows no complexion any more.
 static func release(holder: int) -> void:
 	_holds.erase(holder)
+	_refused.erase(holder)
 
 
 ## Collect the finished maps and start the next ones.
@@ -203,6 +216,7 @@ static func clear() -> void:
 	_running.clear()
 	_queue.clear()
 	_holds.clear()
+	_refused.clear()
 	_layers.clear()
 	_free.clear()
 	_maps = null

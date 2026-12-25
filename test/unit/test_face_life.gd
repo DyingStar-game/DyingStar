@@ -175,6 +175,59 @@ func test_a_written_line_is_said_by_the_lips_then_they_stop() -> void:
 		assert_almost_eq(shape.call(name), 0.0, 0.01, "%s at rest once it is said" % name)
 
 
+func test_a_line_nobody_sees_said_ends_all_the_same() -> void:
+	var puppet: Node3D = _puppet(CharacterAppearance.random(59), false)
+	var face: FaceLife = puppet.get_node("FaceLife")
+	face.say("Papa va au bout du four.")
+	assert_true(face.is_speaking())
+	for _i in 60 * 6:
+		face._process(1.0 / 60.0)
+	assert_false(face.is_speaking(), "a head that nods along with it stops with it")
+
+
+func test_the_mouth_shuts_in_the_pauses_of_a_voice() -> void:
+	var buses: int = AudioServer.bus_count
+	if AudioServer.get_bus_index(VoiceMeter.OWN_BUS) == -1:
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(buses, VoiceMeter.OWN_BUS)
+	VoiceMeter.own_bands()  # its analyser is there from now on
+	var puppet: Node3D = _puppet(CharacterAppearance.random(59), true)
+	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+	var face: FaceLife = puppet.get_node("FaceLife")
+	face.expression_strength = 0.0
+	face.own_voice = true
+	VoiceMeter.own_level = 1.0
+	for _i in 30:
+		face._process(1.0 / 60.0)
+	assert_true(face.is_speaking())
+	VoiceMeter.own_level = 0.0
+	var before: float = looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"jaw_open"))
+	for i in 24:
+		face._process(1.0 / 60.0)
+		var open: float = looks.head_mesh().get_blend_shape_value(looks.face_shape_index(&"jaw_open"))
+		assert_lte(open, before + 0.001, "silence says nothing: the mouth only shuts")
+		before = open
+	assert_lt(before, 0.02, "and it is shut in less than half a second")
+	AudioServer.bus_count = maxi(buses, 1)
+
+
+func test_a_speaker_freed_as_it_speaks_leaves_nothing_behind() -> void:
+	var puppet: Node3D = _puppet(CharacterAppearance.random(59), true)
+	var face: FaceLife = puppet.get_node("FaceLife")
+	var buses: int = AudioServer.bus_count
+	var speaker := AudioStreamPlayer.new()
+	speaker.name = FaceLife.SPEAKER_PREFIX + "1"
+	puppet.add_child(speaker)
+	face._process(1.0 / 60.0)
+	assert_eq(AudioServer.bus_count, buses + 1, "it has the speaker's level")
+	face._voice = 0.8
+	speaker.free()
+	for _i in 60:
+		face._process(1.0 / 60.0)
+	assert_false(face.is_speaking())
+	assert_eq(AudioServer.bus_count, buses, "its bus went with it")
+
+
 ## An anger brings the brows down before the eyes; a low brow stops short of them.
 func test_a_low_brow_does_not_shut_the_eyes() -> void:
 	var drops: Dictionary = {&"brows_frown": 0.0055, &"angry": 0.0042, &"brows_up": -0.0074}
@@ -324,6 +377,28 @@ func test_an_expression_deepens_the_lines_it_folds() -> void:
 		folds.append((head.get_instance_shader_parameter(&"face_lines") as Vector4).x)
 	assert_gt(folds[0], 0.2, "a raised brow folds a young forehead")
 	assert_gt(folds[1], folds[0] * 1.5, "and an old one more")
+
+
+func test_a_change_of_colour_or_of_lines_keeps_the_folds_of_an_expression() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(53)
+	look.wrinkles = 0.0
+	var puppet: Node3D = _puppet(look, true)
+	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+	var face: FaceLife = puppet.get_node("FaceLife")
+	var fold := func() -> float: return (looks.head_mesh().get_instance_shader_parameter(&"face_lines") as Vector4).x
+	face.expression = &"surprise"
+	for _i in 40:
+		face._process(1.0 / 60.0)
+	var before: float = fold.call()
+	var next: CharacterAppearance = look.duplicate_appearance()
+	next.hair_eumelanin = 0.9 if look.hair_eumelanin < 0.5 else 0.1
+	next.wrinkles = 1.0
+	assert_eq(next.shape_hash(), look.shape_hash(), "the same body: nothing is baked")
+	looks.set_appearance(next)
+	assert_almost_eq(fold.call(), before, 1e-6, "still raised, its brows still fold its forehead")
+	for _i in 10:
+		face._process(1.0 / 60.0)
+	assert_gt(fold.call(), before * 1.5, "and deeper with the lines the slider gave it")
 
 
 func test_a_new_look_keeps_the_face_alive_and_its_expression() -> void:

@@ -205,7 +205,6 @@ var _speaker: Node = null
 var _speaker_in: float = 0.0
 var _mood := Vector3.ZERO  # happy, sad, angry: the face's resting temper
 var _lid_room: float = 1.0  # what a blink has left to close (CharacterAppearance.lid_room)
-var _lined := LINES_OF_THE_YOUNG  # how deep this person's expressions fold their skin (.. Vector4.ONE)
 var _brow_way: float = INF  # how far this person's brows may come down (m)
 var _brow_drops: Dictionary = {}  # life shape -> how far it brings them down (m, less than 0: up)
 var _held: Dictionary = {}  # life shape -> weight of the held expression, eased
@@ -236,7 +235,6 @@ func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
 	_lid_room = _looks.appearance.lid_room()
-	_lined = LINES_OF_THE_YOUNG.lerp(Vector4.ONE, _looks.appearance.wrinkles)
 	var temper := RandomNumberGenerator.new()
 	temper.seed = _looks.appearance.skin_seed
 	_articulation = clampf(1.0 + ARTICULATION * _own_way(), 0.6, 1.5)
@@ -285,6 +283,9 @@ func _process(delta: float) -> void:
 	if not _line.is_empty():  # said even if nobody is near enough to see it
 		_line_t += delta
 	if not _looks.is_live():
+		_voice = 0.0
+		if not _line.is_empty() and _line_t > MouthSpeech.duration(_line):
+			_line = ""
 		if _shown_head != 0:
 			_shown_head = 0
 			_stop_listening()
@@ -344,7 +345,7 @@ func _process(delta: float) -> void:
 	if absf(_sent_pupil - _pupil) > PUPIL_STEP:
 		_sent_pupil = _pupil
 		_looks.set_pupils(_pupil)
-	var lines: Vector4 = lines_of(_values) * _lined
+	var lines: Vector4 = lines_of(_values) * LINES_OF_THE_YOUNG.lerp(Vector4.ONE, _looks.appearance.wrinkles)
 	var moved: Vector4 = (lines - _sent_lines).abs()
 	if maxf(maxf(moved.x, moved.y), maxf(moved.z, moved.w)) > LINES_STEP:
 		_sent_lines = lines
@@ -523,9 +524,15 @@ func _speak(delta: float) -> void:
 	var wanted := PackedFloat32Array()
 	if _voice > 0.0:
 		_line = ""  # (a voice of its own is heard over any line)
-		var bands: PackedFloat32Array = VoiceMeter.own_bands() if own_voice else VoiceMeter.bands(_speaker)
-		if bands.is_empty() or voice_level >= heard:
-			wanted = MouthSpeech.babble(_time)
+		var bands := PackedFloat32Array()
+		if own_voice:
+			bands = VoiceMeter.own_bands()
+		elif is_instance_valid(_speaker):
+			bands = VoiceMeter.bands(_speaker)
+		if heard <= 0.0:
+			pass  # a pause: the lips shut
+		elif bands.is_empty() or voice_level >= heard:
+			wanted = MouthSpeech.babble(_time)  # a level alone moves the lips anyhow
 		else:
 			_loudest = maxf(_loudest - LOUDEST_FADES_DB_S * delta, MouthSpeech.loudness(bands))
 			wanted = MouthSpeech.of_bands(bands, _loudest)
@@ -552,11 +559,11 @@ func _heard(delta: float) -> float:
 		return clampf(VoiceMeter.own_level * 4.0, 0.0, 1.0)
 	_speaker_in -= delta
 	if _speaker_in <= 0.0:
-		_speaker_in = SPEAKER_SEARCH_S
 		var found: Node = _find_speaker()
-		if found != _speaker:
+		if found != _speaker or not is_instance_valid(_speaker):
 			_stop_listening()
 			_speaker = found
+		_speaker_in = SPEAKER_SEARCH_S
 	return VoiceMeter.level(_speaker) if is_instance_valid(_speaker) else 0.0
 
 
@@ -576,8 +583,8 @@ func _find_speaker() -> Node:
 func _stop_listening() -> void:
 	if is_instance_valid(_speaker):
 		VoiceMeter.release(_speaker)
-	elif _speaker != null:
-		VoiceMeter.sweep()  # freed with the player's voice: its bus goes too
+	else:
+		VoiceMeter.sweep()  # freed with the player's voice, perhaps: its bus goes too
 	_speaker = null
 	_speaker_in = 0.0
 

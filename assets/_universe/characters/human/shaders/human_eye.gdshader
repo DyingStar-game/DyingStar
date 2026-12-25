@@ -63,7 +63,7 @@ void fragment() {
 	texel.rgb *= mix(vec3(1.0), pow(clamp(texel.rgb / max(around, vec3(1e-3)), vec3(0.3), vec3(1.15)), vec3(veins)), smoothstep(0.42, 0.55, r));
 	vec3 white = tint * mix(texel.rgb, vec3(dot(texel.rgb, vec3(0.3333))) * vec3(1.02, 1.0, 0.98), whiten);
 	float lids = mix(1.0, 1.0 - upper_lid_shade, smoothstep(0.02, 0.42, facing_up))
-			* mix(1.0, 1.0 - lower_lid_shade, smoothstep(-0.2, -0.5, facing_up));
+			* mix(1.0 - lower_lid_shade, 1.0, smoothstep(-0.5, -0.2, facing_up));
 	// Towards the cornea the white is as dark as the map's own edge, and no darker: black, it drew the iris an outline.
 	white = max(white, vec3(0.045, 0.036, 0.031));
 	white *= socket_light * mix(1.0, 1.0 - lid_shadow, smoothstep(0.35, 0.95, r));

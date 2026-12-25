@@ -127,7 +127,7 @@ void flaw_scars(vec2 uv, float amount, float seed, inout SkinFlaws flaws) {
 		float bow = (more.x - 0.5) * 5.0 * sin(PI * clamp(t, 0.0, 1.0)) + (detail_noise(vec2(t * span * 0.35, seed * 91.0)) - 0.5) * 1.1;
 		float off = dot(to, side) - bow;
 		float half_width = (0.8 + 0.7 * more.y) * (0.75 + 0.6 * detail_noise(vec2(t * span * 0.5, seed * 37.0 + 5.0)));
-		float ends = smoothstep(-0.02, 0.14, t) * smoothstep(1.02, 0.82, t);
+		float ends = smoothstep(-0.02, 0.14, t) * (1.0 - smoothstep(0.82, 1.02, t));
 		float inside = exp(-off * off / (half_width * half_width)) * ends;
 		float beside = exp(-off * off / (half_width * half_width * 7.0)) * ends;
 		vec3 pale = mix(vec3(1.26, 1.24, 1.27), vec3(1.5, 1.62, 1.72), skin_look.x);
