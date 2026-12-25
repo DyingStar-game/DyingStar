@@ -1724,33 +1724,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "african_face_types.json",
-			"path": "res://assets/_universe/characters/human/african_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "antenna.png",
 			"path": "res://assets/textures/map_markers/antenna.png",
 			"author": "WarpZone",
@@ -2489,60 +2462,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "east_asian_face_types.json",
-			"path": "res://assets/_universe/characters/human/east_asian_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "FairFace",
-			"source": "Kärkkäinen & Joo",
-			"id": "",
-			"url": "https://github.com/joojs/fairface",
-			"license": "CC BY 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "european_face_types.json",
-			"path": "res://assets/_universe/characters/human/european_face_types.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "exploration.png",
 			"path": "res://assets/textures/mission_categories/exploration.png",
 			"author": "WarpZone",
@@ -2577,6 +2496,42 @@
 			"id": "",
 			"url": "https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker",
 			"license": "Apache-2.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "Ava-256",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_population.json",
+			"path": "res://assets/_universe/characters/human/face_population.json",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "face_stats.json",
@@ -2752,6 +2707,15 @@
 		{
 			"asset": "hair_stats.json",
 			"path": "res://assets/_universe/characters/human/hair_stats.json",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "hair_stats.json",
+			"path": "res://assets/_universe/characters/human/hair_stats.json",
 			"author": "FFHQ features",
 			"source": "Brno University of Technology (DCGM)",
 			"id": "",
@@ -2815,7 +2779,7 @@
 		{
 			"asset": "human_bank.res",
 			"path": "res://assets/_universe/characters/human/human_bank.res",
-			"author": "Ava-256 (the nose bridge's shapes, measured on its 3D faces)",
+			"author": "Ava-256 (faces' mean, the main ways they differ and age, eyes' surroundings, nose bridges: measured on its 3D faces)",
 			"source": "Meta Platforms",
 			"id": "",
 			"url": "https://github.com/facebookresearch/ava-256",

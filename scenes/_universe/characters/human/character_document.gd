@@ -10,7 +10,8 @@ extends RefCounted
 ##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
 ##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ..., seed},
 ##    "eyes": {"colour": id}, "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
-##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyelashes": id, "lips": name, "beard": {style, length, "cut": {..., shape}},
+##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyelashes": id, "lips": name,
+##    "beard": {style, length, "cut": {..., shape}},
 ##    "garments": [{"id": id, "tint": 0..255}, ...], "sliders": {key: value}}
 ##
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
