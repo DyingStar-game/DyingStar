@@ -59,6 +59,13 @@ const TURN_MOST: float = deg_to_rad(30.0)
 const LEAN_MOST: float = deg_to_rad(20.0)
 const BACK_HELPS_M := Vector2(0.08, 0.2)
 const BACK: Array = [["Spine", 0.4], ["Chest", 0.35], ["UpperChest", 0.25]]
+## The bones of a thumb. The clips have it as at rest, well out of the palm's plane: in what a flat hand lies on. Closed less
+## than this on something, a hand has it lifted by that angle (radians), beside the palm; round a handle it is the clip's.
+const THUMB: Array[String] = ["ThumbMetacarpal", "ThumbProximal", "ThumbDistal"]
+const FLAT_CURL: float = 0.4
+const THUMB_LIFT: float = deg_to_rad(26.0)
+## ... and brought this share of the way back to the fingers.
+const THUMB_IN: float = 0.3
 ## The share of the hand's turn about the forearm that the forearm takes, the wrist has the rest.
 const FOREARM_TURNS: float = 0.55
 ## An arm reaches with its elbow still a little bent: this share of its length.
@@ -77,6 +84,7 @@ var _head: int = -1
 ## What one hand holds: all in the skeleton's space.
 class Hold:
 	var on: bool = false
+	var thumb: float = 0.0  # eased, 0 = the clip's thumb .. 1 = beside the palm
 	var weight: float = 0.0  # eased, 0 = the clip's arm .. 1 = the hand there
 	var at: Vector3 = Vector3.ZERO  # the palm's centre, on what it touches
 	var palm: Vector3 = Vector3.LEFT  # where the palm faces
@@ -107,6 +115,7 @@ class Rest:
 	var down: Vector3 = Vector3.UP  # shoulder to elbow, in the upper arm bone's space
 	var along: Vector3 = Vector3.UP  # elbow to wrist, in the forearm bone's space
 	var joints: PackedInt32Array = []  # the fingers' bones, one finger after the other, knuckle out
+	var thumb: Array = []  # [bone, its rotation] of each joint of the thumb, beside the palm
 	var palm: Vector3 = Vector3.ZERO  # from the wrist to what the palm touches, and to the tip of the index: X where the
 	var tip: Vector3 = Vector3.ZERO  # fingers point, Y where the palm faces (_hand_of)
 	var to_bone: Basis = Basis.IDENTITY  # from that frame to the hand bone's
@@ -159,6 +168,7 @@ func _measure_rests(skeleton: Skeleton3D) -> void:
 		rest.to_bone = Basis(_arms[i].reach, _arms[i].palm, _arms[i].reach.cross(_arms[i].palm)).inverse()
 		rest.palm = Vector3(_arms[i].knuckles * PALM_AT, PALM_M, 0.0)
 		rest.tip = rest.to_bone * _tip_of(skeleton, _arms[i], hand)
+		rest.thumb = _thumb_beside(skeleton, _arms[i], hand, "Left" if i == 0 else "Right")
 		_holds[i].closed_by = -1.0
 
 
@@ -169,6 +179,21 @@ static func _tip_of(skeleton: Skeleton3D, arm: HandsOnWheel.Arm, hand: Transform
 		return arm.reach * arm.knuckles * 2.0
 	var last: Vector3 = skeleton.get_bone_global_rest(index[-1]).origin
 	return hand.affine_inverse() * (last + (last - skeleton.get_bone_global_rest(index[-2]).origin) * LAST_PHALANX)
+
+
+## [bone, its rotation] of each joint of a thumb lifted beside the palm (THUMB_LIFT), empty on a hand that lacks one.
+static func _thumb_beside(skeleton: Skeleton3D, arm: HandsOnWheel.Arm, hand: Transform3D, side: String) -> Array:
+	var out: Array = []
+	for joint: String in THUMB:
+		var bone: int = skeleton.find_bone(side + joint)
+		if bone == -1:
+			return []
+		out.append([bone, skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()])
+	var along: Vector3 = hand.basis.inverse() * (skeleton.get_bone_global_rest(out[-1][0]).origin
+			- skeleton.get_bone_global_rest(out[0][0]).origin)
+	var back := Quaternion(arm.palm, along.slide(arm.palm).signed_angle_to(arm.reach, arm.palm) * THUMB_IN)
+	out[0][1] = back * Quaternion(arm.palm.cross(along).normalized(), THUMB_LIFT) * (out[0][1] as Quaternion)
+	return out
 
 
 ## The frame of a bone that runs [param along] beside an elbow that bends about [param hinge].
@@ -223,6 +248,10 @@ func drive(delta: float) -> void:
 	var any: bool = false
 	for h in _holds:
 		h.weight = move_toward(h.weight, 1.0 if h.on else 0.0, delta / (TAKE_S if h.on else LEAVE_S))
+		if h.on:
+			h.thumb = move_toward(h.thumb, 1.0 if h.curl < FLAT_CURL and not h.points else 0.0, delta / TAKE_S)
+		elif h.weight <= 0.0:
+			h.thumb = 0.0
 		any = any or h.weight > 0.0
 	active = any
 
@@ -426,6 +455,9 @@ func _place(skeleton: Skeleton3D, side: int, delta: float) -> void:
 		h.pointed = h.points
 		_close(skeleton, arm, rest, h)
 	_close_fingers(skeleton, rest.joints, h, share)
+	if h.thumb > 0.0:
+		for joint: Array in rest.thumb:
+			_blend(skeleton, joint[0], joint[1], share * h.thumb)
 
 
 ## The fingers [param share] (0..1) of the way from the clip's to closed on what they hold.

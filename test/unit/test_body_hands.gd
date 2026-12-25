@@ -258,3 +258,21 @@ func test_the_reach_event_says_where_the_hand_goes() -> void:
 	assert_null(BodyHands.parse_reach(BodyHands.reach_action(3, null)), "no point known: the gesture alone")
 	assert_null(BodyHands.parse_reach("emote:wave:3"))
 	assert_null(BodyHands.parse_reach("tap:1:0.1:0.2:0.3"))
+
+
+func test_a_flat_hand_has_its_thumb_beside_it() -> void:
+	var arm: HandsOnWheel.Arm = _rig._arms[0]
+	var tip: int = _skeleton.find_bone("LeftThumbDistal")
+	var hand: Transform3D = _skeleton.get_bone_global_rest(arm.hand)
+	var at_rest: float = (_skeleton.get_bone_global_rest(tip).origin - hand.origin).dot(hand.basis.orthonormalized() * arm.palm)
+	for curl: float in [0.1, 0.85]:
+		_hold([[Vector3(-0.2, 1.05, -0.36), Vector3.RIGHT, Vector3(0.0, -0.3, -1.0), curl], []], 1.0)
+		_rig._process_modification_with_delta(DT)
+		hand = _skeleton.get_bone_global_pose(arm.hand)
+		var out: float = (_skeleton.get_bone_global_pose(tip).origin - hand.origin).dot(hand.basis.orthonormalized() * arm.palm)
+		if curl < BodyHands.FLAT_CURL:
+			assert_lt(out, at_rest - 0.02, "against a crate, not in it (m out of the palm)")
+		else:
+			assert_eq(_rig._holds[0].thumb, 0.0, "round a handle it is the clip's")
+		_rig.drop()
+		(_puppet.get_node("AnimationPlayer") as AnimationPlayer).advance(DT)
