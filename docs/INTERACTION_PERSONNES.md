@@ -41,6 +41,10 @@ crier) ; canal de parole à 25 m ; le PNJ non visé se tait ; le PNJ visé s'arr
 réplique de PNJ est dite en plusieurs lignes ; la langue du joueur arrive aux PNJ distants ; `say_rejected` arrive au joueur.
 Restent des bribes au-delà de la moitié de la portée, et les sous-titres (lot 2).
 
+**Le voisin entend** (demandé le 2026-12-26) : le destinataire vient de la visée, jamais du texte. Un PNJ à portée de voix
+retient 3 min les dernières phrases dites à d'autres (4 au plus), sans appeler le modèle ni répondre, et ne vient pas saluer
+quelqu'un en pleine discussion. Si on lui parle ensuite, il sait ce qui s'est dit. Remplace « ne répond pas » du §8.
+
 **Secrets d'un autre joueur** : en jeu, un PNJ ne relit que les souvenirs de celui qui lui parle (`store.rs`, `recall`) ; seul
 le banc lui donne ceux d'un autre.
 
