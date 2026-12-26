@@ -118,9 +118,19 @@ func test_eyebrows_go_by_sex_and_age() -> void:
 			sum += a.brow_density
 		return sum / of.size()
 	assert_lt(full.call(old), full.call(young) - 0.03, "and lose some of their hairs")
-	assert_lt(full.call(women), full.call(men) - 0.05, "a woman's have fewer")
+	assert_lt(full.call(women), full.call(men) - 0.01, "a woman's have fewer")
+	var thick := func(of: Array) -> float:
+		var sum: float = 0.0
+		for a: CharacterAppearance in of:
+			sum += a.brow_thickness
+		return sum / of.size()
+	assert_almost_eq(thick.call(_people()), 0.5, 0.04, "as thick as usual, taken together")
+	var oldest: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() > 62.0)
+	assert_lt(thick.call(oldest), thick.call(young) - 0.06, "an old man's are thinner")
 	for a in _people():
 		assert_between(a.brow_density, RandomLook.BROWS_LEAST - 0.01, 1.0)
+	var unusual := func(a: CharacterAppearance) -> bool: return absf(a.brow_thickness - 0.5) > 0.2
+	assert_gt(_share(_people(), unusual), 0.25, "and people differ")
 	for a in _people():
 		if a.brow_shade > 0:
 			assert_lt(a.hair_eumelanin, RandomLook.FAIR_HAIR, "a shade of their own over fair hair only")

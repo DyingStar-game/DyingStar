@@ -241,7 +241,8 @@ static func _beard_of(traits: Dictionary) -> Dictionary:
 static func _wear_brows(look: CharacterAppearance, measures: Dictionary) -> void:
 	var brows: Dictionary
 	if look.skin_tone >= PhotoAppearance.DARK_SKIN_TONE:
-		brows = {"style": PhotoBrows.style_for(measures, look.is_female()), "shade": 0, "density": 1.0}
+		brows = {"style": PhotoBrows.style_for(measures, look.is_female()), "shade": 0, "density": 1.0,
+				"thickness": PhotoBrows.thickness_for(measures, look.is_female())}
 	else:
 		brows = PhotoBrows.look_for(measures, look.is_female(), look.hair_eumelanin)
 	if int(brows["style"]) < 0:
@@ -249,6 +250,7 @@ static func _wear_brows(look: CharacterAppearance, measures: Dictionary) -> void
 	look.eyebrows = brows["style"]
 	look.brow_shade = brows["shade"]
 	look.brow_density = brows["density"]
+	look.brow_thickness = brows["thickness"]
 
 
 ## The haircut the photos show ([param seen]: see()'s): the one the photo's network reads (PhotoLook), combed each way it finds likely,

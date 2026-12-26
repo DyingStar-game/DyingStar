@@ -588,7 +588,7 @@ func test_the_eyebrows_are_matched_to_a_style() -> void:
 	var faint: int = PhotoBrows.style_for({"head": 0.03, "body": 0.03}, true)
 	assert_ne(heavy, faint)
 	assert_gt(PhotoBrows.STYLE_MASS_FEMALE[heavy].x + PhotoBrows.STYLE_MASS_FEMALE[heavy].y,
-			PhotoBrows.STYLE_MASS_FEMALE[faint].x + PhotoBrows.STYLE_MASS_FEMALE[faint].y + 0.08)
+			PhotoBrows.STYLE_MASS_FEMALE[faint].x + PhotoBrows.STYLE_MASS_FEMALE[faint].y + 0.04)
 	var script: Script = NativeScript.load_usable("res://scenes/_universe/characters/human/native/FaceDetectNative.cs", ["Detect"])
 	if script == null:
 		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
@@ -619,10 +619,13 @@ func test_the_eyebrows_are_matched_to_a_style() -> void:
 # blonde's brown brows came out white, grey hair's dark ones grey.
 # Was (2026-12-26): under a fringe or a hat, a photo's brows were the catalogue's first, heavier than nine women in ten.
 func test_brows_a_photo_does_not_show_are_the_usual_ones() -> void:
-	var brows: Dictionary = CharacterAppearance.hair_stats()["brows"]
-	for sex: String in ["female", "male"]:
-		for band: Array in brows[sex]["by_age"]:
-			assert_eq(band.find(band.max()), PhotoBrows.USUAL["style"], "the style the most of them have (%s)" % sex)
+	var usual: int = PhotoBrows.USUAL["style"]
+	for female: bool in [true, false]:
+		var mass: Vector3 = (PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE)[usual]
+		var depth: float = (PhotoBrows.STYLE_DEPTH_FEMALE if female else PhotoBrows.STYLE_DEPTH_MALE)[usual]
+		var drawn: Dictionary = {"head": mass.x, "body": mass.y, "tail": mass.z, "depth": depth}
+		var median: Dictionary = PhotoBrows.MEDIAN_FEMALE if female else PhotoBrows.MEDIAN_MALE
+		assert_lt(PhotoBrows.gap_of(median, drawn), 0.5, "the median brow's, a woman's and a man's")
 	for tone: float in [0.2, 0.8]:
 		var look := CharacterAppearance.new()
 		look.skin_tone = tone
@@ -642,23 +645,77 @@ func test_the_eyebrows_shade_is_read_with_their_style() -> void:
 		var mass: Vector3 = (PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE)[0]
 		var depth: float = (PhotoBrows.STYLE_DEPTH_FEMALE if female else PhotoBrows.STYLE_DEPTH_MALE)[0]
 		var dark: Dictionary = {"head": mass.x, "body": mass.y, "tail": mass.z, "depth": depth}
-		assert_eq(PhotoBrows.look_for(dark, female, 0.9), {"style": 0, "shade": 0, "density": 1.0},
+		assert_eq(PhotoBrows.look_for(dark, female, 0.9), {"style": 0, "shade": 0, "density": 1.0, "thickness": 0.5},
 				"dark brows under dark hair are the hair's colour, and whole")
 		var thin: Dictionary = {"head": 0.024, "body": 0.02, "tail": 0.012, "depth": 0.34}
 		assert_lt(float(PhotoBrows.look_for(thin, female, 0.9)["density"]), 1.0, "thinner than any style: some of its hairs are missing")
 		var blonde: Dictionary = PhotoBrows.look_for(dark, female, 0.15)
 		assert_eq(blonde["style"], 0, "the same brows under blond hair keep their style")
 		assert_gte(blonde["shade"], 12, "and take a dark shade of their own")
-		# The palest brows read, under black hair: a light shade of their own (a deeper pale band is as well a thin
-		# style of the hair's colour, and keeps it).
+		# The palest brows read, under black hair: few hairs of its colour, or a light shade of their own.
 		var k: int = PhotoBrows.FIRST_SHADE - 1
 		var pale: Dictionary = PhotoBrows.look_for({"head": mass.x * PhotoBrows.SHADE_MASS[k], "body": mass.y * PhotoBrows.SHADE_MASS[k],
 				"depth": depth * PhotoBrows.SHADE_DEPTH[k]}, female, 0.95)
-		assert_between(int(pale["shade"]), PhotoBrows.FIRST_SHADE, PhotoBrows.FIRST_SHADE + 3, "pale brows under black hair: a light shade")
+		assert_true(float(pale["density"]) <= 0.25 or int(pale["shade"]) in range(PhotoBrows.FIRST_SHADE, PhotoBrows.FIRST_SHADE + 4),
+				"pale brows under black hair: %s" % pale)
 		assert_eq(PhotoBrows.look_for({"head": mass.x, "body": mass.y}, female, 0.15),
-				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0, "density": 1.0},
+				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0, "density": 1.0, "thickness": 0.5},
 				"no depth read: the style alone")
-	assert_eq(PhotoBrows.look_for({}, true, 0.5), {"style": -1, "shade": 0, "density": 1.0}, "nothing from brows that were not read")
+	assert_eq(PhotoBrows.look_for({}, true, 0.5), {"style": -1, "shade": 0, "density": 1.0, "thickness": 0.5},
+			"nothing from brows that were not read")
+
+
+## A face of one colour, 160 px between its pupils, whose two brows are dark bars [param thick] px high, their middle [param lower] px
+## under their landmarks': { "image", "detection" }.
+func _bars_for_brows(thick: int, lower: int) -> Dictionary:
+	var image := Image.create_empty(600, 400, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.8, 0.6, 0.5))
+	var points := PackedVector3Array()
+	points.resize(478)
+	points.fill(Vector3(300.0, 320.0, 0.0))
+	points[468] = Vector3(220.0, 200.0, 0.0)
+	points[473] = Vector3(380.0, 200.0, 0.0)
+	for side in 2:
+		for k in 5:
+			var x: float = 170.0 + 20.0 * k if side == 0 else 430.0 - 20.0 * k
+			for edge in 2:
+				points[PhotoBrows.BROWS[side][edge][k]] = Vector3(x, 145.0 + 10.0 * edge, 0.0)
+		image.fill_rect(Rect2i(160 if side == 0 else 340, 150 + lower - (thick >> 1), 100, thick), Color(0.55, 0.42, 0.36))
+	return {"image": image, "detection": {"found": true, "points": points}}
+
+
+# Was (2026-12-26): thick or thin, a brow was drawn as thick as its style: a photo's thin dark ones came out thin and pale.
+func test_how_thick_the_eyebrows_are_is_read_apart() -> void:
+	for female: bool in [true, false]:
+		var table: Array[float] = PhotoBrows.THICK_FEMALE if female else PhotoBrows.THICK_MALE
+		assert_eq(table.size(), PhotoBrows.THICKNESSES.size())
+		assert_eq(PhotoBrows.THICK_MASS.size(), table.size())
+		for k in table.size():
+			assert_almost_eq(PhotoBrows.thickness_for({"thick": table[k]}, female), PhotoBrows.THICKNESSES[k], 1e-4)
+		assert_eq(PhotoBrows.thickness_for({"thick": 0.001}, female), 0.0, "none thinner than the thinnest")
+		assert_eq(PhotoBrows.thickness_for({"thick": 0.3}, female), 1.0)
+		assert_eq(PhotoBrows.thickness_for({}, female), 0.5, "as usual where it was not read")
+	for thick: int in [8, 12, 20]:
+		var drawn: Dictionary = _bars_for_brows(thick, 0)
+		assert_almost_eq(float(PhotoBrows.measure(drawn["image"], drawn["detection"])["thick"]), thick / 160.0, 0.01, "%d px" % thick)
+	# The same style, thinner, is the same style.
+	var mass: Vector3 = PhotoBrows.STYLE_MASS_FEMALE[6] * PhotoBrows.THICK_MASS[1]
+	var thin: Dictionary = PhotoBrows.look_for({"head": mass.x, "body": mass.y, "tail": mass.z, "depth": PhotoBrows.STYLE_DEPTH_FEMALE[6],
+			"thick": PhotoBrows.THICK_FEMALE[1]}, true, 0.9)
+	assert_eq([thin["style"], thin["density"]], [6, 1.0])
+	assert_almost_eq(float(thin["thickness"]), PhotoBrows.THICKNESSES[1], 1e-4)
+
+
+# The landmarks follow a brow's curve by half: its hairs are found by themselves.
+func test_how_far_the_hairs_are_from_a_brows_landmarks() -> void:
+	for lower: int in [-6, 0, 6]:
+		var drawn: Dictionary = _bars_for_brows(12, lower)
+		for off: float in PhotoBrows.off_landmarks(drawn["image"], drawn["detection"]):
+			assert_almost_eq(off, lower / 160.0, 0.006, "%d px lower" % lower)
+	var bare: Dictionary = _bars_for_brows(0, 0)
+	for off: float in PhotoBrows.off_landmarks(bare["image"], bare["detection"]):
+		assert_true(is_nan(off), "no hair, nowhere")
+	assert_true(is_nan(PhotoBrows.off_landmarks(bare["image"], {})[0]), "nor without a face")
 
 
 # Was (2026-12-14): a photo's vivid red lipstick came out our pale pink lips. And (2026-12-26): a woman of 58 with bare lips under a

@@ -85,9 +85,12 @@ const HAIRS_PER_STRAND_BY_KIND: Dictionary = {"beard": 1.0, "eyebrows": 1.0, "ey
 const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.75}
 ## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same.
 const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.88, "eyelashes": 1.35}
-## How far out from the brow's middle a woman's hairs go (human_hair_strands.gdshader female_plucked): FFHQ women's
-## brows are as dark as men's, but 0.88 as high at the head, 0.77 at the body and 0.64 at the tail (1 614 brows).
-const FEMALE_PLUCKED: float = 0.68
+## How far out from the brow's middle the hairs go of a woman and of a man whose brows are as thick as usual
+## (human_hair_strands.gdshader female_plucked, male_plucked; CharacterAppearance.brow_thickness makes it half to twice as much):
+## their bands are then 5.1 and 6.3 mm high where those of FFHQ's neutral front photos are 4.9 and 6.1 (PhotoBrows' "thick"; 6 132
+## people). They were 16 % and 30 % thicker until 2026-12-26.
+const FEMALE_PLUCKED: float = 0.455
+const MALE_PLUCKED: float = 0.61
 ## How much nearer the eye an eyebrow is drawn (m, human_hair_strands.gdshader towards_eye): out of the skin that bulges
 ## between two points of its hairs.
 const BROW_TOWARDS_EYE: float = 0.0012
@@ -382,6 +385,7 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"is_brow", 1.0)
 		mat.set_shader_parameter(&"towards_eye", BROW_TOWARDS_EYE)
 		mat.set_shader_parameter(&"female_plucked", FEMALE_PLUCKED)
+		mat.set_shader_parameter(&"male_plucked", MALE_PLUCKED)
 	if not shell and SHADE_STRIPS_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"shade_strips", SHADE_STRIPS_BY_KIND[String(asset.kind)])
 		if SHADE_DARKEN_BY_KIND.has(String(asset.kind)):

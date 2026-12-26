@@ -829,8 +829,7 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"skin_hue", appearance.skin_hue())
 	var hair: Color = appearance.hair_colour().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"hair_colour", Vector4(hair.r, hair.g, hair.b, 1.0))
-	var brow: Color = appearance.brow_pigment().srgb_to_linear()
-	instance.set_instance_shader_parameter(&"brow_colour", Vector4(brow.r, brow.g, brow.b, lerpf(0.51, 1.0, appearance.brow_density)))
+	instance.set_instance_shader_parameter(&"brow_colour", brow_paint(appearance))
 	var lips: Color = appearance.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	instance.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
@@ -848,6 +847,13 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	_eye_paint = a.eye_paint()
 	instance.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(a), _pupils, _eye_paint))
+
+
+## What the eyebrows of [param look] are drawn with (human_hair_strands brow_colour): their pigment, how many of their hairs are there and
+## how thick they are.
+static func brow_paint(look: CharacterAppearance) -> Vector4:
+	var pigment: Color = look.brow_pigment().srgb_to_linear()
+	return Vector4(pigment.r, pigment.g, pigment.b, 1.0 + roundf(look.brow_density * 255.0) + 0.99 * look.brow_thickness)
 
 
 ## How dark a person's shaven beard shows under the skin, 0..1 (human_skin_detail face_motion.y): none on a woman,

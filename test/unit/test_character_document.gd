@@ -103,8 +103,10 @@ func test_lips_and_brows_colours_are_kept_by_name() -> void:
 	look.lip_colour = 1 + CharacterAppearance.LIP_NAMES.find("red")
 	look.brow_shade = 12
 	look.brow_density = 102 / 255.0
+	look.brow_thickness = 51 / 255.0
 	var doc: Dictionary = CharacterDocument.to_document(look)
 	assert_eq(doc["lips"], "red", "the lips' colour by its name")
+	assert_almost_eq(float(doc["eyebrow_thickness"]), 0.2, 1e-3)
 	assert_eq(doc["eyebrow_shade"], 12)
 	var back: Dictionary = CharacterDocument.parse(CharacterDocument.stringify(doc))
 	assert_eq(back["warnings"], [])
@@ -114,12 +116,14 @@ func test_lips_and_brows_colours_are_kept_by_name() -> void:
 	doc.erase("lips")
 	doc.erase("eyebrow_shade")
 	doc.erase("eyebrow_density")
+	doc.erase("eyebrow_thickness")
 	back = CharacterDocument.from_document(doc)
 	assert_eq(back["warnings"], [], "a document without them is read as before")
 	assert_eq((back["look"] as CharacterAppearance).lip_colour, 0)
 	assert_eq((back["look"] as CharacterAppearance).brow_shade, 0)
 	assert_almost_eq((back["look"] as CharacterAppearance).brow_density, CharacterAppearance.BROWS_BEFORE, 0.5 / 255.0,
 			"as much brow as it had")
+	assert_almost_eq((back["look"] as CharacterAppearance).brow_thickness, 0.5, 0.5 / 255.0, "as thick as usual")
 	doc["lips"] = "retired_colour"
 	back = CharacterDocument.from_document(doc)
 	assert_eq((back["warnings"] as Array).size(), 1, "an unknown colour: bare lips and a warning")

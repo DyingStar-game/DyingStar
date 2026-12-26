@@ -53,6 +53,7 @@ var gaps := PackedFloat32Array()
 var hair_gaps := PackedFloat32Array()
 var brow_gaps := PackedFloat32Array()
 var _photo: Dictionary  # FaceFromPhoto.see()'s
+var _photo_brows_off := PackedFloat32Array()  # PhotoBrows.off_landmarks()'s, of the photo
 var _made: Dictionary  # FaceFromPhoto.build()'s, the last time
 ## What the character shows over what it was asked, so far (FaceFromPhoto.build()'s argument).
 var _lean: Dictionary = {}
@@ -82,6 +83,8 @@ func _init(made: Dictionary) -> void:
 	_rival = made.get("rival", null)
 	if _rival != null:
 		rounds += 1
+	if not (_photo.get("photos", []) as Array).is_empty():
+		_photo_brows_off = PhotoBrows.off_landmarks(_photo["photos"][0], _photo["reads"][0]["detection"])
 
 
 func look() -> CharacterAppearance:
@@ -238,7 +241,7 @@ func _judge_brows(seen: Dictionary, picture: Image) -> void:
 	brow_gaps.append(gap)
 	if _nearest_brows.is_empty() or gap < float(_nearest_brows["gap"]):
 		var worn: Dictionary = {}
-		for field: StringName in [&"eyebrows", &"brow_shade", &"brow_density"]:
+		for field: StringName in [&"eyebrows", &"brow_shade", &"brow_density", &"brow_thickness"]:
 			worn[field] = look().get(field)
 		_nearest_brows = {"gap": gap, "asked": _lean.get("brows", _photo["brows"]), "shown": shown, "worn": worn}
 	else:
@@ -341,13 +344,25 @@ static func corner(from: Dictionary) -> Vector2:
 
 
 ## Where each landmark of the character drawn is on the photo (its pixels): [param seen] is FaceDetectNative.Detect's on its
-## [param picture], drawn as [param from] says.
+## [param picture], drawn as [param from] says. A brow's are moved by how much further from them its hairs are than the photo's from
+## its own: it is the hairs that are to be where the photo's are.
 func _on_photo(seen: Dictionary, picture: Image, from: Dictionary) -> PackedVector2Array:
 	var px: float = pixel(picture, from)
 	var at: Vector2 = corner(from)
 	var out := PackedVector2Array()
 	for point: Vector3 in seen["points"]:
 		out.append(at + Vector2(point.x, point.y) * px)
+	if _photo_brows_off.is_empty():
+		return out
+	var off: PackedFloat32Array = PhotoBrows.off_landmarks(picture, seen)
+	var pupils: float = out[468].distance_to(out[473])
+	for k in off.size():
+		var further: float = off[k] - _photo_brows_off[k]
+		if is_nan(further):
+			continue
+		for brow: Array in PhotoBrows.BROWS:
+			for edge: Array in brow:
+				out[int(edge[k])].y += further * pupils
 	return out
 
 

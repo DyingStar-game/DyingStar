@@ -4,7 +4,7 @@ extends RefCounted
 ## What a character looks like: body and face shape, skin, eyes, hair, beard and the garments it wears --
 ## small enough to travel as one replicated string, and the same bytes on every machine.
 ##
-## The wire form is a versioned byte string in base64url (no padding), 68 bytes plus 2 per face / body
+## The wire form is a versioned byte string in base64url (no padding), 69 bytes plus 2 per face / body
 ## slider moved off its default and 3 per garment worn (version 8: a skin's own seed and its flaws):
 ##
 ##   0       version (8)
@@ -28,7 +28,8 @@ extends RefCounted
 ##   64      how much of its eyebrows is missing (brow_density: 0 = none, 255 = all)
 ##   65      the eyes' make-up: how much shadow (low 3 bits: 0 = none .. EYE_SHADOW_MOST), its colour (the next 3 bits: its
 ##           position in SHADOW_TINTS) and the line along the upper lashes (high 2 bits: LINER_NAMES)
-##   66      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
+##   66      how thick its eyebrows are (brow_thickness: 0.5 = as usual for its sex)
+##   67      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
 ##
@@ -49,7 +50,7 @@ extends RefCounted
 ## dedicated server can validate appearances. Every body is an adult: the age slider starts at 18 years.
 
 const VERSION: int = 8
-const HEADER_BYTES: int = 67
+const HEADER_BYTES: int = 68
 ## Garments a look may wear at once (a dozen make a full outfit with gloves, a coat and a helmet).
 const MAX_GARMENTS: int = 24
 ## GDD zones a look always wears something on: the torso and the legs. There is no underwear yet, so a look with
@@ -73,9 +74,10 @@ const BEARD_CUT_AT: int = 48
 ## Where the skin's seed (four bytes) and its flaws start.
 const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
-## Where what is missing of the eyebrows is, and the eyes' make-up.
+## Where what is missing of the eyebrows is, the eyes' make-up, and how thick the eyebrows are.
 const BROW_DENSITY_AT: int = 64
 const EYE_MAKEUP_AT: int = 65
+const BROW_THICKNESS_AT: int = 66
 ## brow_density of the looks made before it was told (up to version 7, and the documents without it). Their brows lost the
 ## hairs that lay under the skin: 138 of those looks, drawn as they were and as they are, have the same brows at this one,
 ## where their style whole would weigh 1.4 times theirs.
@@ -184,6 +186,9 @@ var brow_shade: int = 0
 ## How many of their style's hairs the eyebrows have, 0 (none) .. 1 (all): thin brows, plucked ones, those age empties.
 ## BROWS_BEFORE in a look made before it.
 var brow_density: float = 1.0
+## How thick the band of their hairs is, 0 (half the usual for the sex) .. 0.5 (the usual) .. 1 (twice): plucked round its edges,
+## or grown.
+var brow_thickness: float = 0.5
 ## Slider id -> value (-1..1, or 0..1 for a one-sided slider).
 var modifiers: Dictionary = {}
 
@@ -320,6 +325,7 @@ func to_bytes() -> PackedByteArray:
 		out[SKIN_FLAWS_AT + i] = _u8(get(SKIN_FLAWS[i]))
 	out[BROW_DENSITY_AT] = 255 - _u8(brow_density)
 	out[EYE_MAKEUP_AT] = eye_shadow | (shadow_colour << 3) | (eye_liner << 6)
+	out[BROW_THICKNESS_AT] = _u8(brow_thickness)
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -408,6 +414,7 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.eye_shadow = data[EYE_MAKEUP_AT] & 0x07
 		a.shadow_colour = (data[EYE_MAKEUP_AT] >> 3) & 0x07
 		a.eye_liner = data[EYE_MAKEUP_AT] >> 6
+		a.brow_thickness = data[BROW_THICKNESS_AT] / 255.0
 	else:
 		a.brow_density = BROWS_BEFORE
 	a.canonicalise()
@@ -449,6 +456,7 @@ func canonicalise() -> void:
 	eye_liner = clampi(eye_liner, 0, LINER_NAMES.size() - 1)
 	brow_shade = clampi(brow_shade, 0, BROW_SHADES)
 	brow_density = _q(brow_density)
+	brow_thickness = _q(brow_thickness)
 	eye_colour = _slot(eye_colour, (cat["eye_colours"] as Array).size())
 	hair = _slot(hair, choice_count("hair"))
 	hair_eumelanin = _q(hair_eumelanin)

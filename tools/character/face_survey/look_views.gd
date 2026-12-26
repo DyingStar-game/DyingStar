@@ -161,6 +161,7 @@ static func look_of(seed_value: int, rng: RandomNumberGenerator) -> CharacterApp
 	if rng.randf() < 0.5:
 		look.eyebrows = rng.randi_range(1, CharacterAppearance.choice_count("eyebrows") - 1)
 		look.brow_density = rng.randf_range(0.35, 1.0)
+		look.brow_thickness = rng.randf_range(0.1, 0.9)
 		look.brow_shade = rng.randi_range(0, CharacterAppearance.BROW_SHADES)
 	if rng.randf() < 0.4:
 		look.skin_tone = clampf(look.skin_tone + rng.randfn(0.0, 0.12), 0.0, 1.0)

@@ -157,11 +157,18 @@ BEARD_CHILDREN = 4  # hairs around each grown strand of a beard
 BROW_SEGMENTS = 3  # of a hair
 # Hairs on each brow for a style of 100 dashes, and how they follow the dashes (1 = as many times more, 0 = the same for
 # all): the thinnest style had a third of the fullest one's hairs, where one photo in ten is that thin.
-BROW_HAIRS = 880
+BROW_HAIRS = 960
 BROW_HAIRS_POWER = 0.75
 # How far past the model's dashes a brow goes at its head and at its tail, over its length: FFHQ's are 0.60 to 0.79 of
 # the distance between the pupils long, the model's 0.47 to 0.64.
-BROW_PAST = (0.11, 0.10)
+BROW_PAST = (0.11, 0.19)
+# How much higher than the model's dashes a brow runs (mm), at stations out from the pupil (mm, the face's front view). Each of
+# FFHQ's brows followed from its middle to its tail (800 people, PhotoBrows.off_landmarks) goes down later and less than the
+# model's, whose tails hung 1 to 3 mm lower: a rounder brow is an older and a sadder one. Raised until ours, drawn and followed
+# the same way, ran where theirs do; the more past the dashes' end, from which the line goes on as steep as it was there.
+BROW_RAISE_AT = (6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0)
+BROW_RAISE = (0.0, 0.15, 0.5, 0.95, 1.4, 1.85, 2.4, 3.2, 4.3, 5.8, 8.0)
+BROW_PUPIL = 31.0  # mm from the middle of the face
 # ... and the hairs before this share of it are a man's alone: his brows begin nearer the nose (COLOR.r 1, as the edges').
 BROW_MANS_HEAD = 0.03
 # Along the brow, 0 at its head (by the nose) .. 1 at its tail: the stations of the tables below.
@@ -170,11 +177,12 @@ BROW_AT = np.linspace(0.0, 1.0, 11)
 BROW_FULL = (0.18, 0.55, 0.88, 1.05, 1.07, 1.03, 0.97, 0.86, 0.69, 0.44, 0.13)
 # How much of the model's own unevenness along the brow each style keeps, 0..1 (its dashes leave holes a brow has not).
 BROW_UNEVEN = 0.35
-# Half the height (mm) over which the hairs' middles are spread: a dome, thick in the middle, thin at both edges. A
-# man's; how near an edge a hair is goes with it (COLOR.r: |u| * BROW_EDGE's), for the shader to leave out a woman's
-# there (human_hair_strands.gdshader female_plucked): hers are 0.88 / 0.77 / 0.64 as high at the head, body and tail.
-BROW_HALF = (4.4, 5.1, 5.6, 5.8, 5.8, 5.7, 5.5, 5.1, 4.5, 3.5, 2.0)
-BROW_EDGE = (0.75, 1.1)  # at the head, at the tail
+# Half the height (mm) over which the hairs' middles are spread: a dome, thick in the middle, thin at both edges. That of
+# the thickest brows; how near an edge a hair is goes with it (COLOR.r: |u| * BROW_EDGE's), for the shader to leave out those
+# past the person's own thickness (human_hair_strands.gdshaderinc female_plucked, male_plucked). FFHQ's, each brow followed by
+# itself, are at half their darkness 5.5 / 5.0 / 4.5 mm thick at the head, body and tail for women, 6.0 / 6.0 / 5.5 for men.
+BROW_HALF = (5.4, 6.1, 6.4, 6.4, 6.3, 6.3, 6.1, 6.0, 5.8, 5.1, 3.5)
+BROW_EDGE = (0.70, 0.88)  # at the head, at the tail
 # Which way the hairs lie, deg from the brow's line (+ = up), at the brow's lower edge and at its upper one.
 BROW_WAY_LOW = (74.0, 44.0, 24.0, 12.0, 6.0, 4.0, 7.0, 11.0, 15.0, 17.0, 17.0)
 BROW_WAY_HIGH = (74.0, 34.0, 8.0, -7.0, -12.0, -13.0, -11.0, -7.0, -5.0, -3.0, -2.0)
@@ -715,6 +723,7 @@ def brow_line(head, roots):
         for axis in (1, 2):
             line[k, axis] = np.polyval(np.polyfit(ax - x, roots[:, axis], 2, w=np.sqrt(w)), 0.0)
     line[:, 0] = side * at
+    line[:, 1] += 0.001 * np.interp(at * 1000.0 - BROW_PUPIL, BROW_RAISE_AT, BROW_RAISE)
     # ... and on past its ends, the way it goes there.
     before = line[0] - (line[4] - line[0]) / 4.0 * np.linspace(40.0 * BROW_PAST[0], 0.0, 4)[:-1, None]
     after = line[-1] + (line[-1] - line[-5]) / 4.0 * np.linspace(0.0, 40.0 * BROW_PAST[1], 6)[1:, None]
@@ -724,7 +733,7 @@ def brow_line(head, roots):
         line -= normal * distance[:, None]
     line = resample(line, len(at))
     arc = np.linspace(0.0, np.linalg.norm(np.diff(line, axis=0), axis=1).sum(), len(at))
-    nearest = arc[np.argmin(np.linalg.norm(roots[:, None] - line[None], axis=2), axis=1)] / arc[-1]
+    nearest = arc[np.argmin(np.abs(ax[:, None] - np.abs(line[None, :, 0])), axis=1)] / arc[-1]
     full = np.exp(-0.5 * ((np.linspace(0.0, 1.0, len(at))[:, None] - nearest[None]) / 0.08) ** 2)
     # (A dash near an end has half its share past it.)
     full = full.sum(1) / np.exp(-0.5 * ((np.linspace(0.0, 1.0, 41)[:, None] - np.linspace(0.0, 1.0, 201)[None]) / 0.08) ** 2).sum(1)

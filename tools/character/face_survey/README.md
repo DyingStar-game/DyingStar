@@ -196,9 +196,10 @@ A random person (`CharacterAppearance.random`, drawn by `RandomLook`) is people'
   of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
 - **The eyes' colours**: `eye_measure.py --groups` then `--families` (its doc) tell which of our irises each photo's is nearest,
   origin by origin.
-- **Hair, beards, eyebrows' styles**: `hair_stats.json`, below. **How full the eyebrows are** (`RandomLook.BROWS_WOMAN` and
-  `BROWS_MAN`): `measure_photos.tscn` on 6,500 neutral photos and on our own renders, their brows' mass at the middle of the arch
-  side by side, by sex and age; a style is one density for all its wearers, and worn whole the brows were up to twice too heavy.
+- **Hair, beards, eyebrows' styles**: `hair_stats.json`, below. **How full and how thick the eyebrows are**
+  (`RandomLook.BROWS_WOMAN` and `BROWS_MAN`): what `PhotoBrows.look_for` reads on 6 132 neutral photos by sex and age
+  (`measure_photos.tscn --only=brows`); drawn so, their masses are the photos' to within a tenth. A style is one density for all its
+  wearers: worn whole the brows were up to twice too heavy, and as thick for everybody a sixth (women) to a third (men) too thick.
 
 FairFace is also the judge: it should read our random women as women, our men as men and people as the age they are drawn at.
 
@@ -243,8 +244,10 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
    in the shade read 20 times darker than in the sun against the skin beside it; measured, 1.5 times.
 
 5. What `FaceFromPhoto` reads against tables of our own renders must be measured again when the renders change (the
-   skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles and shades
-   (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`: the commands are in `photo_brows.gd`) and the lips' colours
+   skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles, shades, densities and thicknesses
+   (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`, `DENSITY_SHARE`, `THICK_*`: the commands are in `photo_brows.gd`), the
+   eyes' make-up (`PhotoMakeup.LINES_READ`, `STEPS_READ`, `STRENGTH`, `HUES_DRAWN`: bare women with `--sweep=eye_liner:0,1,2,3`,
+   `eye_shadow:3,5,7` and `shadow_colour:0,...,7`, read by `lids_measure.py`'s `lids()`) and the lips' colours
    (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="t20:1:30:2;t85:1:30:0" --set=<skin_tone 0.2 and 0.85> --bare
    --front --sweep=lip_colour:0,1,...,15`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
    `PhotoAppearance.lips_over_skin` gives them). `LIPS_BARE` is the same measure on photos of bare lips, by skin tone (300 of
@@ -324,6 +327,15 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 - **What a face does for nothing**: the same tool. The brows wander by 0.35 mm on a silent face and 0.8 on a speaking one, the
   corners of the lips by 0.55 and 1.4, each forgetting where it was in about 0.3 s; speaking, one blinks 26 times a minute.
   The two halves of a face are not as strong: `CharacterAppearance.lopsided`.
+
+### Where a brow's hairs are
+
+`dump_landmarks.tscn`'s landmarks say where a brow is, not where its hairs run: from face to face the middle of the hairs spreads
+2.8 mm at the tail, the landmarks 1.5 (800 people of FFHQ). A brow put where its landmarks were came out as everybody's, flatter
+than an arched one, lower than a high one. `PhotoBrows.off_landmarks` finds the hairs by themselves, on the photo and on the
+character drawn, and `PhotoMirror` lays the ones on the others. Averaging photos laid over each other says nothing of how thick a brow
+is: each is measured on its own middle (`PhotoBrows.measure`'s "thick"), or the mean of thin brows at different heights is one thick
+band -- what the catalogue's had been set on.
 
 ## The hair people wear (random heads)
 

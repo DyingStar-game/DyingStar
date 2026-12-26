@@ -50,9 +50,10 @@ uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
 // These hairs' width on a woman over a man's (hair_look.w), and their least opacity's: a woman's brows are finer, more
 // often shaped, her lashes thicker, more often made up.
 uniform float female_width : hint_range(0.0, 2.0) = 1.0;
-// How far out from the middle of the brow a woman's hairs go (eyebrows' COLOR.r: how near its edge a hair is), 0..1:
-// lower = a narrower, tidier brow, plucked round its edge; 1.2 = a man's.
+// How far out from the middle of the brow a woman's hairs go and a man's (eyebrows' COLOR.r: how near its edge a hair is), 0..1, for
+// brows as thick as usual (brow_colour.a makes them half as thick to twice): lower = a narrower brow; 1.2 = all of its hairs.
 uniform float female_plucked : hint_range(0.0, 1.2) = 1.2;
+uniform float male_plucked : hint_range(0.0, 1.2) = 1.2;
 // Strength of the highlights (R, TT and TRT together), 0..2: 1 = Karis' hair, 0 = matt (eyelashes). 0.7 with
 // the hairs' shade on each other (extinction_scale 0.06) keeps the hair's median brightness of the former
 // lighting, on which hair_colour() and the photo reader were set (FFHQ): higher = glossier, brighter hair.
@@ -171,7 +172,8 @@ instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.
 // (hair_colour has it mixed in already), w = how much of a man the body is, 0..1.
 instance uniform vec4 hair_look : instance_index(11) = vec4(1.0, 1.0, 0.0, 0.0);
 // rgb = the eyebrows' pigment, linear (CharacterAppearance.brow_pigment: without the grey, unlike hair_colour), a = 0 when
-// the brows are the hair's colour, else how many of their hairs are there (brow_density), 0.51 none .. 1 all. Index 6.
+// the brows are the hair's colour, else 1 + how many of their hairs are there (brow_density, 0 .. 255) + how thick they are
+// (brow_thickness, 0 .. 0.99). Index 6.
 instance uniform vec4 brow_colour : instance_index(6) = vec4(0.1, 0.07, 0.05, 0.0);
 // HairMotion. A head of hair: x = its row in hair_motion_rows + 1, or 0 and yzw = its swing as one (m, in the mesh's
 // frame, at 10 cm past the fixed length; all 0 = still). A beard: xyz = its swing (likewise past beard_fixed), w = its
@@ -640,16 +642,20 @@ void vertex() {
 		int strip = VERTEX_ID / vertices_per_hair;
 		int strips = max(shade_strips / 2, 1);
 		float along_brow = strip < shade_strips ? (float(strip % strips) + 0.5) / float(strips) : COLOR.b;
-		float left = pow(max((brow_colour.a - 0.51) / 0.49, 0.0),
+		float left = pow((floor(brow_colour.a) - 1.0) / 255.0,
 				mix(1.7, 1.0, smoothstep(0.0, 0.35, along_brow)) - 0.7 * smoothstep(0.55, 0.85, along_brow));
 		dropped = dropped || (strip >= shade_strips && fract(COLOR.g * 77.71) >= left);
 		skin_shade *= left;
 		true_half *= mix(0.8, 1.0, left);
 	}
+	float plucked = mix(female_plucked, male_plucked, hair_look.w);
+	if (is_brow * brow_colour.a > 0.5) {
+		plucked *= exp2(2.0 * fract(brow_colour.a) / 0.99 - 1.0);
+	}
 	if (skin_shade > 0.0) {
-		true_half = COLOR.a * SHADE_WIDEST * mix(min(female_plucked, 1.0), 1.0, hair_look.w) / pixel;
+		true_half = COLOR.a * SHADE_WIDEST * min(plucked, 1.0) / pixel;
 	} else if (is_brow > 0.5) {
-		true_half *= mix(1.0 - smoothstep(female_plucked - 0.1, female_plucked + 0.1, COLOR.r), 1.0, hair_look.w);
+		true_half *= 1.0 - smoothstep(plucked - 0.1, plucked + 0.1, COLOR.r);
 	}
 #else
 	skin_shade = 0.0;

@@ -483,3 +483,40 @@ func test_brows_are_asked_what_they_lacked() -> void:
 	var hidden: Dictionary = {"head": -1.0, "body": -1.0, "tail": -1.0, "depth": -1.0}
 	assert_almost_eq(PhotoBrows.gap_of(want, hidden), PhotoBrows.HIDDEN, 1e-5, "brows that do not show are no match")
 	assert_gt(PhotoBrows.gap_of(want, hidden), PhotoBrows.gap_of(want, shown), "worse than some a little too heavy")
+
+
+# Was (2026-12-26): a brow was put where its landmarks were on the photo, and those follow its curve by half: arched ones came out flat.
+func test_a_brows_hairs_are_put_where_the_photos_are() -> void:
+	if not FaceFromPhoto.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var mirror := PhotoMirror.new(FaceFromPhoto.make([image] as Array[Image]))
+	var from: Dictionary = mirror.view()
+	var picture: Image = _as_seen(image, from)
+	var seen: Dictionary = FaceFromPhoto.detector().call("Detect", picture, true)
+	var points: PackedVector3Array = seen["points"]
+	var pupils: float = points[468].distance_to(points[473])
+	var brows: Array[int] = []
+	for brow: Array in PhotoBrows.BROWS:
+		for edge: Array in brow:
+			brows.append_array(edge)
+	var plain := PackedVector2Array()
+	for point: Vector3 in points:
+		plain.append(PhotoMirror.corner(from) + Vector2(point.x, point.y) * PhotoMirror.pixel(picture, from))
+	var same: PackedVector2Array = mirror._on_photo(seen, picture, from)
+	# The same face, the strip its brows are in laid lower, its landmarks where they were.
+	var lower: int = roundi(0.03 * pupils)
+	var low: Image = picture.duplicate()
+	var strip := Rect2i(0, roundi(minf(points[105].y, points[334].y) - 0.16 * pupils), picture.get_width(), roundi(0.3 * pupils))
+	low.blit_rect(picture, strip, strip.position + Vector2i(0, lower))
+	var moved: PackedVector2Array = mirror._on_photo(seen, low, from)
+	var further: float = 0.0
+	for i in plain.size():
+		if brows.has(i):
+			assert_lt(same[i].distance_to(plain[i]) / PhotoMirror.pixel(picture, from), 0.02 * pupils, "the photo's own brows are where they are")
+			further += (moved[i].y - same[i].y) / PhotoMirror.pixel(picture, from) / brows.size()
+		else:
+			assert_eq(moved[i], plain[i], "nothing else moves")
+	assert_almost_eq(further, float(lower), 0.012 * pupils, "hairs that show lower are told so")

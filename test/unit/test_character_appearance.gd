@@ -316,6 +316,26 @@ func test_eyebrows_have_as_many_hairs_as_told() -> void:
 	assert_ne(a.look_hash(), b.look_hash())
 
 
+func test_eyebrows_are_as_thick_as_told() -> void:
+	var a: CharacterAppearance = CharacterAppearance.new()
+	assert_eq(a.brow_thickness, 0.5, "as usual unless told")
+	a.canonicalise()
+	assert_almost_eq(CharacterAppearance.decode(a.encode()).brow_thickness, 0.5, 0.5 / 255.0)
+	var b: CharacterAppearance = a.duplicate_appearance()
+	b.brow_thickness = 0.8
+	b.brow_density = 0.4
+	b.canonicalise()
+	var back: CharacterAppearance = CharacterAppearance.decode(b.encode())
+	assert_almost_eq(back.brow_thickness, 0.8, 0.5 / 255.0)
+	assert_eq(a.shape_hash(), b.shape_hash(), "no new body for it")
+	assert_ne(a.look_hash(), b.look_hash())
+	# What the hairs' shader is told: both in one number (human_hair_strands.gdshaderinc).
+	for look: CharacterAppearance in [a, b, back]:
+		var told: float = HumanAppearance.brow_paint(look).w
+		assert_almost_eq((floorf(told) - 1.0) / 255.0, look.brow_density, 1e-4)
+		assert_almost_eq((told - floorf(told)) / 0.99, look.brow_thickness, 1e-3)
+
+
 # Skins were two painted ones, mixed: photos (FFHQ, 6 500 faces) show a woman's redder than a man's, the more so with
 # age, an East Asian's and a dark one's less so.
 func test_a_skins_hue_goes_by_sex_age_tone_and_origin() -> void:

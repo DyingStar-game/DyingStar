@@ -485,6 +485,8 @@ func _hair_rows() -> void:
 				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
 		_slider_row("%%CHAR_EYEBROW_DENSITY", 0.0, 1.0, 1.0 / 255.0, look.brow_density, _percent,
 				func(v: float) -> void: look.brow_density = v, "prop:brow_density")
+		_slider_row("%%CHAR_EYEBROW_THICKNESS", 0.0, 1.0, 1.0 / 255.0, look.brow_thickness, _centred,
+				func(v: float) -> void: look.brow_thickness = v, "prop:brow_thickness")
 
 
 ## The style a head of hair starts from (HairCut.PRESETS, by catalogue id, then HairCut.MORE_PRESETS), or none:

@@ -72,7 +72,7 @@ static func menu_keys(tab: StringName, subtab: StringName) -> Array:
 			keys.append("beard_style")
 			for f: String in BEARD_FIELDS:
 				keys.append("beard_cut:" + f)
-			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:brow_density"])
+			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:brow_density", "prop:brow_thickness"])
 		&"eyes":
 			for p: String in EYE_PROPS:
 				keys.append("prop:" + p)

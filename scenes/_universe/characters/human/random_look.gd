@@ -74,13 +74,14 @@ const STRAIGHT_CHANCE: float = 0.85
 const FAIR_HAIR: float = 0.55
 const DARKER_BROWS_CHANCE: float = 0.4
 const DARKER_BROWS_BY: int = 4
-## How many of their style's hairs the eyebrows have (CharacterAppearance.brow_density) at BROWS_AT years, a woman's and a
-## man's, and how far people differ: as heavy across their middle as those of FFHQ's 6 500 neutral front photos of that sex
-## and age (PhotoBrows), where the styles whole were up to twice as heavy -- a woman of 60 had the brows of one of 20.
-const BROWS_AT := Vector3(24.0, 38.0, 55.0)
-const BROWS_WOMAN := Vector3(0.75, 0.64, 0.56)
-const BROWS_MAN := Vector3(0.78, 0.82, 0.68)
-const BROWS_SPREAD: float = 0.15
+## At BROWS_AT years, a woman's and a man's eyebrows: how many of their style's hairs they have (CharacterAppearance.brow_density), how
+## thick they are (brow_thickness); how far people differ in each, and how far the two go together. As PhotoBrows reads the 6 132
+## neutral front photos of FFHQ whose sex and age are sure: drawn so, the median brow of each age weighs theirs to within a tenth.
+const BROWS_AT := Vector4(24.0, 38.0, 52.0, 66.0)
+const BROWS_WOMAN: Array[Vector4] = [Vector4(0.84, 0.78, 0.69, 0.71), Vector4(0.52, 0.48, 0.5, 0.5)]
+const BROWS_MAN: Array[Vector4] = [Vector4(0.9, 0.79, 0.75, 0.69), Vector4(0.54, 0.51, 0.5, 0.36)]
+const BROWS_SPREAD := Vector2(0.2, 0.22)
+const BROWS_TOGETHER: float = 0.31
 const BROWS_LEAST: float = 0.2
 
 ## Women who wear a colour on their lips: the share at the first age and at the last, half of FFHQ's (0.73 up to 35, 0.46 at
@@ -361,7 +362,7 @@ static func _draw_beard(a: CharacterAppearance, d: Numbers) -> void:
 
 
 ## Eyebrows as people of this sex, age and origin have them (hair_stats.json "brows": the catalogue's styles as often as
-## photos show each), of the hair's colour, or darker than fair hair, and as full as theirs.
+## photos show each), of the hair's colour, or darker than fair hair, and as full and as thick as theirs.
 static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void:
 	var brows: Dictionary = CharacterAppearance.hair_stats().get("brows", {})
 	if brows.is_empty():
@@ -376,11 +377,17 @@ static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void
 	if a.hair_eumelanin < FAIR_HAIR and a.hair_grey < 0.3 and d.chance(DARKER_BROWS_CHANCE):
 		var of_hair: int = roundi(1.0 + (CharacterAppearance.BROW_SHADES - 1) * a.hair_eumelanin)
 		a.brow_shade = mini(of_hair + DARKER_BROWS_BY, CharacterAppearance.BROW_SHADES)
-	var full: Vector3 = BROWS_WOMAN if a.is_female() else BROWS_MAN
-	var years: float = a.years()
-	var usual: float = lerpf(full.x, full.y, clampf(inverse_lerp(BROWS_AT.x, BROWS_AT.y, years), 0.0, 1.0)) if years < BROWS_AT.y \
-			else lerpf(full.y, full.z, clampf(inverse_lerp(BROWS_AT.y, BROWS_AT.z, years), 0.0, 1.0))
-	a.brow_density = clampf(usual + BROWS_SPREAD * d.normal(), BROWS_LEAST, 1.0)
+	var usual: Array[Vector4] = BROWS_WOMAN if a.is_female() else BROWS_MAN
+	var fuller: float = d.normal()
+	var thicker: float = BROWS_TOGETHER * fuller + sqrt(1.0 - BROWS_TOGETHER * BROWS_TOGETHER) * d.normal()
+	a.brow_density = clampf(_at_years(usual[0], a.years()) + BROWS_SPREAD.x * fuller, BROWS_LEAST, 1.0)
+	a.brow_thickness = clampf(_at_years(usual[1], a.years()) + BROWS_SPREAD.y * thicker, 0.0, 1.0)
+
+
+## What of [param usual] (at BROWS_AT) somebody of [param years] has.
+static func _at_years(usual: Vector4, years: float) -> float:
+	var i: int = 0 if years < BROWS_AT.y else 1 if years < BROWS_AT.z else 2
+	return lerpf(usual[i], usual[i + 1], clampf(inverse_lerp(BROWS_AT[i], BROWS_AT[i + 1], years), 0.0, 1.0))
 
 
 ## Bare lips, or a colour worn on them (LIPS_WORN).

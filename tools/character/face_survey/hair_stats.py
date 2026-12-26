@@ -89,7 +89,7 @@ def nearest_tied(library, shape, tie):
 
 
 def brows(measures, who):
-    """How often each eyebrow style of the catalogue is worn (PhotoBrows.style_for, measure_photos.tscn --only=brows on
+    """How often each eyebrow style of the catalogue is worn (PhotoBrows.look_for, measure_photos.tscn --only=brows on
     FFHQ's neutral front photos): per sex, by age, and how many times more or less often by origin than by all under
     BROWS_YOUNG -- held to 1 where few photos tell (as if BROWS_HELD more were like everybody's). Origins, sexes and ages
     are FairFace's (ethnicity.py), sure ones only."""
@@ -104,7 +104,7 @@ def brows(measures, who):
         years = float(ages[k] @ BROWS_AGES / ages[k].sum())
         if groups[k].max() >= BROWS_SURE[0] and sexes[k].max() >= BROWS_SURE[1] and years >= AGE_BANDS[0][0]:
             female = bool(sexes[k].argmax() == 1)
-            rows.append((female, years, int(groups[k].argmax()), m["style_female" if female else "style_male"]))
+            rows.append((female, years, int(groups[k].argmax()), m["female" if female else "male"]["style"]))
     female, years, group, style = (np.array(c) for c in zip(*rows))
     out = {}
     for name, sex in (("female", True), ("male", False)):
