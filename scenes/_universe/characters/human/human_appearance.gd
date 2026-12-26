@@ -838,8 +838,8 @@ func _paint(instance: MeshInstance3D) -> void:
 	var a: CharacterAppearance = appearance
 	instance.set_instance_shader_parameter(&"skin_detail", Vector4(a.freckles, a.moles, a.wrinkles, a.redness))
 	# (z: the seed that places this person's freckles, moles, lines and flaws.)
-	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness, float(a.skin_seed % 997) / 997.0,
-			a.dimples))
+	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness,
+			float(a.skin_seed % ComplexionMaps.SEEDS) / ComplexionMaps.SEEDS, a.dimples))
 	instance.set_instance_shader_parameter(&"skin_flaws", Vector4(a.blemishes, a.vessels, a.scars, a.pores))
 	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
 	instance.set_instance_shader_parameter(&"face_lines", _lines)

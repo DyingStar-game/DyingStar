@@ -329,7 +329,9 @@ func _set_parameters(zones: Dictionary) -> Array:
 		for parameter: String in zones[zone]:
 			undo.append([material, parameter, material.get_shader_parameter(parameter)])
 			var value: Variant = zones[zone][parameter]
-			if value is Array and (value as Array).size() == 3:
+			if value is Array and (value as Array).size() == 2:
+				value = Vector2(value[0], value[1])
+			elif value is Array and (value as Array).size() == 3:
 				value = Vector3(value[0], value[1], value[2])
 			elif value is Array and (value as Array).size() == 4:
 				value = Vector4(value[0], value[1], value[2], value[3])

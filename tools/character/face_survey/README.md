@@ -39,6 +39,8 @@ cd ~/datasets/ffhq
    `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
    (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
    or on our renders (`photo_pairs.tscn`), to set the eye shaders and the bank's eyebrows on FFHQ's numbers.
+   `eye_field.py`: the colours about an eye, every 0.4 mm on a grid laid by its two corners, on 1 350 photos and on our bare heads,
+   and what the painted skin lacks of them (`../vitruvian/eye_edges.py`).
    `age_measure.py`: what age and sex do to a face's proportions (lips, mouth, jaw, lower face, eyes, brows) on
    FFHQ's neutral front adults, beside our plain faces of the same ages (`photo_pairs.tscn --plain`; `--mods`
    shows what one slider does): what `HumanMacros.AGE_FEATURES` are set on.
@@ -54,6 +56,9 @@ cd ~/datasets/ffhq
    blotches are set on. On 184 pairs in the creator's light, 0.6-1.3 / 1.3-2.5 / 2.5-5 / 5-10 mm (2026-12-24): forehead
    0.87 / 0.88 / 0.70 / 0.67, cheeks 1.25 / 0.97 / 0.85 / 0.75, chin 0.96 / 0.83 / 0.83 / 0.80, nose 0.91 / 0.85 / 0.86 /
    1.02 (before: forehead 0.51 / 0.47 / 0.44 / 0.55). A photo's widest band also holds its light and its folds.
+   `lines_measure.py`: the same where a face has its lines (crow's feet, under the eyes, frown, forehead, from the nose to the
+   mouth, under its corners), by sex and age, on photos of people at rest: what `ComplexionMaps.LINES_MAN` and `LINES_WOMAN` are
+   set on. Not of the same people, so any of ours will do (`photo_pairs.tscn --looks`).
    `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`
    (`human_skin_light.gdshaderinc`) is set on. Where the skin is a third as light as the lit cheek, ln(r/g) is 0.17 over it
    on 300 photos and 0.12 on ours (0.46 before: the picture's tone curve and saturation deepen what is dark).
@@ -315,10 +320,21 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   skin the photos' teeth are 2.1 times as light as the cheek and the tongue 1.2 times (ours were 3.8 and 2.9).
 
 - **What made-up eyes show**: `lids_measure.py photos` reads the lids of 2 818 of FFHQ's women at fifteen places against their
-  skin, `lids_measure.py law` prints what `PhotoMakeup` reads a photo's make-up with: how much shadow, in units of what the
-  made-up ones wear on average, and of which colour. Three steps of `eye_shadow` with a mascara and a thin line are that average
-  on our faces, drawn and read the same way (2026-12-26). A liner's thickness is not told by a photo of a face: 1.27 mm of dark
-  along the lashes of made-up eyes, 1.20 along bare ones.
+  skin, `lids_measure.py law` prints what `PhotoMakeup` reads a photo's make-up with: how much of it, in units of what the
+  made-up ones wear on average, and of which colour. On our faces, drawn and read the same way (2026-12-26), a mascara alone reads
+  as 0.24, with a thin line 0.71, with a full one 1.01, three steps of `eye_shadow` more as 0.23 more. A liner's thickness is not
+  told by a photo of a face: 1.27 mm of dark along the lashes of made-up eyes, 1.20 along bare ones.
+- **Where it lies**: `eye_field.py photos` (450 women made up, 450 bare). The mean of the ones less that of the others is no shadow:
+  it is the line, the lashes and the shadow at once, darkest at the eye's outer corner, and a shadow painted by it was three times
+  too dark there. Told apart face by face -- what goes with the light of the lid's middle, what with the lashes' line -- the shadow
+  lies over the middle of the lid and fades before both corners; the dark under the eye goes with the line, by half of it, and hardly
+  with the shadow. What shows of each on the photos was brought to the face's square as `eye_field.py correct` does the skin's:
+  `SHADOW_SPOTS` and `SMUDGE_SPOTS` of `human_skin_detail.gdshaderinc`.
+- **How a mouth is held**: `mouth_measure.py corners`. Let go, as people are scanned (Ava-256, 400 corners of women) and as our
+  heads are made, the corners of a mouth are 1 mm lower than its line 8 mm inside. On photos of women of twenty who do not smile
+  (FFHQ, 120 corners) they are 0.3 to 0.4 mm higher; past 45, 0.3 lower. Ours, let go, looked sad and older than they were:
+  `FaceLife.HELD` holds them. The dark there (`../vitruvian/hollows.py`) runs out nearly level, 0.39 of the cheek's light at 2 mm,
+  0.60 at 4, 0.72 at 6 (ours 0.40, 0.59, 0.80), as red as photos have it (ln r/g over the cheek 0.76, ours 0.78).
 - **What the lips do with a voice**: `speech_measure.py` (RAVDESS' 24 actors, 1 430 takes, voice and tracked face). Ordinary
   speech parts the lips by 1.9 mm (median), 12 mm at the widest; a "b" shuts them; they are 33 to 67 ms ahead of the sound.
   A sound tells a quarter of what the lips do, even to a neural net trained on these takes: `MouthSpeech.of_bands` keeps to

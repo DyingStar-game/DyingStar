@@ -414,12 +414,10 @@ static func _draw_eye_makeup(a: CharacterAppearance, d: Numbers) -> void:
 		return
 	a.eyelashes = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
 	var much: float = 1.0 + SHADOW_SPREAD * d.normal()
-	a.eye_shadow = clampi(roundi(much * PhotoMakeup.USUAL_STEPS), 0, CharacterAppearance.EYE_SHADOW_MOST)
 	a.shadow_colour = d.pick(PhotoMakeup.OFTEN)
-	if much > PhotoMakeup.LINED_FROM.x:
-		a.eye_liner = 2 if much > PhotoMakeup.LINED_FROM.y else 1
-		if d.chance(WINGED_CHANCE):
-			a.eye_liner = 3
+	var drawn: Vector2i = PhotoMakeup.lined_and_shaded(much, a.shadow_colour, d.chance(WINGED_CHANCE))
+	a.eye_liner = drawn.x
+	a.eye_shadow = drawn.y
 
 
 ## A face of their own, drawn whole (FacePopulation).

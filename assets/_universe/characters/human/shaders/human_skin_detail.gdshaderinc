@@ -107,18 +107,27 @@ instance uniform vec4 beard_look : instance_index(1) = vec4(0.0);
 instance uniform vec4 hair_colour : instance_index(9) = vec4(0.1, 0.07, 0.05, 1.0);
 // What the lids' rims, wet and thin over their blood, are to the painted ones: a pink, where those are orange.
 uniform vec3 lid_rim_tint = vec3(0.98, 0.98, 1.10);
+// The eye's inner corner: the flap of skin between it and the eyeball, painted one salmon over 7 mm. Only its first 3 mm are flesh, in
+// more shade than painted and less orange; the rest is the white of the eye going under it, darker than it is by the iris (its albedo
+// there). From where to where along the face's square (across), and what is between the lids (down). As FFHQ's bare eyes are, on average
+// (face_survey/eye_field.py: 0.18 off in the logarithm of the light); the skin round it is painted so (tools/character/vitruvian/eye_edges.py).
+uniform vec3 corner_flesh_tint = vec3(0.36, 0.38, 0.38);
+uniform vec3 corner_white = vec3(0.093, 0.078, 0.074);
+const vec2 CORNER_FLESH_AT = vec2(0.4105, 0.3985);
+const vec4 CORNER_BETWEEN = vec4(0.3655, 0.3675, 0.3775, 0.3800);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
 
-// Where a shadow goes on the lids, on one half of the face's square (the other is its mirror): four soft spots -- how much, where, one over
-// their width and height, how they lean -- that make our lids, drawn with it and read as a photo is (lids_measure.py), darker by what the
-// made-up lids of FFHQ's young women are than bare ones, on average, at each of its fifteen places (0.05 off, in optical depth).
-const vec3 SHADOW_SPOTS[4] = vec3[4](vec3(0.427, 0.3297, 0.3512), vec3(0.720, 0.3520, 0.3535), vec3(0.488, 0.3308, 0.3337),
-		vec3(0.200, 0.3376, 0.3842));
-const vec3 SHADOW_SHAPES[4] = vec3[4](vec3(68.1, 71.1, 0.0), vec3(22.2, 48.0, 0.02), vec3(30.0, 72.1, 0.03), vec3(37.3, 210.0, 0.01));
-// How much of the skin the most shadow covers where it is the darkest: 1 - exp(-this).
-uniform float shadow_cover : hint_range(0.0, 6.0) = 4.0;
+// Where a shadow goes on the lids, on one half of the face's square (the other is its mirror): two soft spots over the lid and its fold --
+// how much, where; one over their width and height, how they lean -- that darken ours, place by place, by what the lids of FFHQ's women
+// are darker by where more of it is worn (900 photos, face_survey/eye_field.py), a line along the lashes being told apart: with the
+// line's, the shadow was put at the outer corner, three times too dark there.
+const vec3 SHADOW_SPOTS[2] = vec3[2](vec3(0.235, 0.3869, 0.3392), vec3(0.205, 0.3535, 0.3418));
+const vec3 SHADOW_SHAPES[2] = vec3[2](vec3(33.0, 66.0, 0.26), vec3(32.0, 62.0, 0.44));
+// How much of the skin the most shadow covers where a spot is 1: 1 - exp(-this). Fewer steps of it cover less than their share: as little
+// at three, the usual, as on most photos, and yet a colour at seven.
+uniform float shadow_cover : hint_range(0.0, 12.0) = 8.0;
 // The albedo of a shadow whose tint is 1: CharacterAppearance.eye_paint gives a pigment's colour over SHADOW_WHITEST, and the skins it
 // lies on are as dark here as 0.4 of real ones.
 const float SHADOW_WHITE = 0.12;
@@ -130,18 +139,15 @@ uniform vec3 liner_colour = vec3(0.011, 0.009, 0.009);
 uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
 const float LINER_UNDER = 0.5;
 const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
-// How far out of the eye's outer corner, and over it, a point about it is seen from the front (mm): what it is at CORNER_AT, and what a
-// millimetre out and one up on the face's square add (the skin folds there, and its square is askew).
-const vec2 CORNER_AT = vec2(0.33, 0.345);
-const vec2 CORNER_SEEN = vec2(2.8, 2.8);
-const mat2 CORNER_TURN = mat2(vec2(0.81, -0.51), vec2(0.71, 0.71));
+// What goes with it, smudged, whoever draws it: past the outer corner, along the outer half of the lower lashes, over the upper ones and
+// towards the brow's tail. Spots as the shadow's, that make our lined eyes as dark, place by place, as FFHQ's; and by kind how much of it.
+const vec3 SMUDGE_SPOTS[4] = vec3[4](vec3(0.68, 0.3222, 0.3707), vec3(0.48, 0.3384, 0.3785), vec3(0.75, 0.3539, 0.3584),
+		vec3(0.12, 0.3190, 0.3451));
+const vec3 SMUDGE_SHAPES[4] = vec3[4](vec3(84.7, 115.0, 0.53), vec3(36.4, 180.0, 0.10), vec3(34.5, 81.3, 0.12), vec3(73.0, 44.6, 0.43));
+const vec4 SMUDGE_BY = vec4(0.0, 1.0, 1.5, 1.5);
 // A winged line's wing: 8 mm out and 3.4 up, straight when seen from the front, it is bent on the face's square, where the skin folds. Its
 // middle line there, and half how thick it is at each point (mm of the square).
 const vec3 LINER_WING[3] = vec3[3](vec3(0.3352, 0.3632, 1.40), vec3(0.3292, 0.3350, 0.55), vec3(0.3180, 0.3225, 0.04));
-// A shadow stops along the line that goes up from the outer corner: so much for a millimetre out, softened over this (mm).
-const float SHADOW_EDGE = 0.38;
-const vec2 SHADOW_EDGE_SOFT = vec2(-1.6, 1.6);
-
 // Two random numbers 0..1 per point, without sin(): a GPU's sin() loses its precision on the hundreds of
 // cells a zone has, and the dots then cluster or vanish ("hash without sine", Dave Hoskins, MIT).
 vec2 detail_hash(vec2 p) {
@@ -211,6 +217,13 @@ float paint_band(float at, float from, float to, float wide) {
 	return clamp((to - at) / wide + 0.5, 0.0, 1.0) - clamp((from - at) / wide + 0.5, 0.0, 1.0);
 }
 
+// How much of a soft spot is at [param at]: how much and where (spot), one over its width and its height and how it leans (shape).
+float soft_spot(vec2 at, vec3 spot, vec3 shape) {
+	vec2 off = at - spot.yz;
+	off = vec2(off.x, off.y - shape.z * off.x) * shape.xy;
+	return spot.x * exp(-dot(off, off));
+}
+
 // [param albedo] under the make-up of the eyes (face_motion.w), at [param uv] of the face's square; [param pixel]: how much of it a
 // pixel is; [param painted]: how much of the skin the make-up hides here.
 vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted) {
@@ -221,15 +234,12 @@ vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted
 	}
 	uint paint = uint(face_motion.w + 0.5);
 	vec3 tint = vec3(float(paint & 31u), float((paint >> 5u) & 31u), float((paint >> 10u) & 31u)) / 31.0;
-	vec2 seen = CORNER_SEEN + CORNER_TURN * ((CORNER_AT - at) * EYE_MM);
-	float clean = smoothstep(SHADOW_EDGE_SOFT.x, SHADOW_EDGE_SOFT.y, seen.y - SHADOW_EDGE * seen.x);
 	float shade = 0.0;
-	for (int i = 0; i < 4; i++) {
-		vec2 off = at - SHADOW_SPOTS[i].yz;
-		off = vec2(off.x, off.y - SHADOW_SHAPES[i].z * off.x) * SHADOW_SHAPES[i].xy;
-		shade += SHADOW_SPOTS[i].x * exp(-dot(off, off)) * (i < 3 ? clean : 1.0);
+	for (int i = 0; i < 2; i++) {
+		shade += soft_spot(at, SHADOW_SPOTS[i], SHADOW_SHAPES[i]);
 	}
-	painted = 1.0 - exp(-shadow_cover * float((paint >> 15u) & 7u) / 7.0 * shade);
+	float much = float((paint >> 15u) & 7u) / 7.0;
+	painted = 1.0 - exp(-shadow_cover * much * sqrt(much) * shade);
 	albedo = mix(albedo, tint * tint * SHADOW_WHITE, painted);
 	int kind = int((paint >> 18u) & 3u);
 	if (kind == 0) {
@@ -252,7 +262,11 @@ vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted
 			line = max(line, paint_band(length(off - part * along), -half_high, half_high, wide));
 		}
 	}
-	line *= liner_cover;
+	float smudge = 0.0;
+	for (int i = 0; i < 4; i++) {
+		smudge += soft_spot(at, SMUDGE_SPOTS[i], SMUDGE_SHAPES[i]);
+	}
+	line = 1.0 - (1.0 - line * liner_cover) * exp(-SMUDGE_BY[kind] * smudge);
 	painted = max(painted, line);
 	return mix(albedo, liner_colour, line);
 }
@@ -275,6 +289,13 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		albedo *= exp((own.rgb - 0.50196) * COMPLEXION_RANGE * complexion_shown);
 		lined = own.a * LINES_FULL;
 		albedo *= mix(vec3(1.0), lid_rim_tint, lids.y);
+		float across = min(uv.x, 1.0 - uv.x);
+		if (lids.y > 0.0) {
+			float between = smoothstep(CORNER_BETWEEN.x, CORNER_BETWEEN.y, uv.y) * smoothstep(CORNER_BETWEEN.w, CORNER_BETWEEN.z, uv.y)
+					* step(0.38, across) * lids.y;
+			albedo *= mix(vec3(1.0), corner_flesh_tint, between);
+			albedo = mix(albedo, corner_white, between * 0.9 * smoothstep(CORNER_FLESH_AT.x, CORNER_FLESH_AT.y, across));
+		}
 	} else {
 		// The body. Uneven tone: broad blotches of slightly darker, redder or yellower skin.
 		float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;

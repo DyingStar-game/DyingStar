@@ -55,16 +55,17 @@ LASH_LINE = ((0.4240, 0.3725), (0.420, 0.3670), (0.405, 0.3630), (0.390, 0.3620)
 # What the layouts have, each its own: forehead lines (how many, how long, how deep), the frown's (u of each line from the
 # middle, in thousandths, with its length and its depth), how many crow's feet, folds under the eye, cheek lines, how marked
 # the edge of the bags under the eyes is (0..1), and the upper lid's fold: how high it is (share of the sculpt's height over
-# the lashes, 6 mm), how deep, how much the skin over it hangs on the outer side, and how deep a second one over it is.
+# the lashes, 6 mm), how deep, and how much the skin over it hangs on the outer side. (One fold only: two of the layouts had a second
+# over it, as one lid in four has at twenty and one in three past fifty, and half of the young women they went to looked forty.)
 LAYOUT = (
     {"forehead": (4, 74.0, 0.9), "frown": ((-20, 15, 0.9), (22, 13, 0.7)), "feet": 4, "under": 3, "cheek": 2, "second_fold": 0.5,
-     "bag": 0.9, "lid": (1.25, 1.0, 0.0, 0.0)},
+     "bag": 0.9, "lid": (1.25, 1.0, 0.0)},
     {"forehead": (3, 42.0, 0.7), "frown": ((-17, 17, 0.8),), "feet": 3, "under": 2, "cheek": 1, "second_fold": 0.0, "bag": 0.35,
-     "lid": (1.5, 0.9, 0.0, 0.3)},
+     "lid": (1.5, 0.9, 0.0)},
     {"forehead": (6, 56.0, 0.6), "frown": ((-25, 11, 0.6), (3, 9, 0.45), (24, 14, 0.7)), "feet": 6, "under": 4, "cheek": 3,
-     "second_fold": 0.7, "bag": 0.6, "lid": (1.02, 0.9, 0.55, 0.0)},
+     "second_fold": 0.7, "bag": 0.6, "lid": (1.02, 0.9, 0.55)},
     {"forehead": (3, 96.0, 1.0), "frown": ((-22, 12, 0.5), (19, 18, 1.0)), "feet": 5, "under": 2, "cheek": 2, "second_fold": 0.35,
-     "bag": 1.0, "lid": (1.36, 1.0, 0.3, 0.2)},
+     "bag": 1.0, "lid": (1.36, 1.0, 0.3)},
 )
 
 
@@ -148,7 +149,7 @@ class Canvas:
         window = np.s_[lo[1]:hi[1] + 1, lo[0]:hi[0] + 1]
         cut = s * (0.8 * np.exp(-(d / width) ** 2) + np.where(under, 0.28 * np.exp(-d / 1.1), 0.0))
         self.groove[window] = np.maximum(self.groove[window], cut.reshape(ys.shape))
-        lift = np.where(under, 0.0, s * 0.42 * np.exp(-((d - 1.5) / 1.0) ** 2))
+        lift = np.where(under, 0.0, s * 0.26 * np.exp(-((d - 1.7) / 1.3) ** 2))
         self.rise[window] = np.maximum(self.rise[window], lift.reshape(ys.shape))
         dark = s * np.where(under, 0.85 * np.exp(-d / 4.0), 0.4 * np.exp(-(d / 0.9) ** 2))
         self.shade[window] = np.maximum(self.shade[window], dark.reshape(ys.shape))
@@ -378,7 +379,7 @@ def neck(canvas, rng, places):
 
 def upper_lids(canvas, rng, kind):
     """The fold over the lashes, from the inner corner to past the outer one."""
-    high, deep, hangs, second = kind["lid"]
+    high, deep, hangs = kind["lid"]
     fold, lashes = np.array(LID_FOLD), np.array(LASH_LINE)
     t = np.linspace(0.0, 1.0, 60)
     fold = np.stack([np.interp(t, np.linspace(0.0, 1.0, len(fold)), fold[:, k]) for k in (0, 1)], -1)
@@ -391,14 +392,9 @@ def upper_lids(canvas, rng, kind):
         share = own * (1.0 - 0.45 * hangs * smoothstep(0.45, 0.85, t)) + 0.012 * np.sin(t * 9.0 + rng.uniform(0.0, 6.28))
         line = np.stack([fold[:, 0], edge + (fold[:, 1] - edge) * share], -1)
         strength = deep * smoothstep(0.02, 0.22, t) * smoothstep(0.98, 0.74 + 0.12 * hangs, t)
-        others = [(line, strength)]
-        if second > 0.0:
-            others.append((np.stack([line[:, 0], edge + (line[:, 1] - edge) * rng.uniform(1.3, 1.42)], -1),
-                           second * smoothstep(0.2, 0.4, t) * smoothstep(0.95, 0.7, t)))
-        for points, how in others:
-            if side == 1:
-                points = np.stack([1.0 - points[:, 0], points[:, 1]], -1)
-            canvas.fold(points, how, sign)
+        if side == 1:
+            line = np.stack([1.0 - line[:, 0], line[:, 1]], -1)
+        canvas.fold(line, strength, sign)
     # No shade on the eye's side of the lashes, whose skin is the lid's rim.
     rim = np.interp(0.5 - np.abs(u - 0.5), lashes[::-1, 0], lashes[::-1, 1])
     canvas.shade *= smoothstep(rim + 0.004, rim, v)

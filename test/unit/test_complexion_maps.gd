@@ -165,8 +165,10 @@ func test_the_darkest_skins_are_coloured_as_the_darkest_of_photos() -> void:
 	for at: Vector2i in LIPS + [FOREHEAD]:
 		var darkest: Vector3 = over_cheek.call(0.76, at)
 		var past: Vector3 = over_cheek.call(0.9, at)
+		# (The colour: somebody's lips may be as dark as the map can make them, and stay so on a darker face.)
 		for c in 3:
-			assert_almost_eq(log(past[c] / darkest[c]), 0.0, 0.08, "at %s, over the cheek" % at)
+			assert_almost_eq(log(past[c] / darkest[c]) - log(past.y / darkest.y), 0.0, 0.05, "at %s, over the cheek" % at)
+		assert_almost_eq(log(past.y / darkest.y), 0.0, 0.2, "at %s, over the cheek" % at)
 
 
 # A lower lip photos have dark asked for more than the map can make of the painted one: each channel stopped at the same end,

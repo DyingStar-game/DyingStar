@@ -245,6 +245,12 @@ func test_eyes_made_up_go_by_sex_age_and_lips() -> void:
 	var bare: Array = young.filter(func(a: CharacterAppearance) -> bool: return a.lip_colour == 0)
 	assert_gt(_share(lipstick, worn), _share(bare, worn) + 0.4, "the one seldom goes without the other")
 	assert_eq(_share(women.filter(func(a: CharacterAppearance) -> bool: return not worn.call(a)), painted), 0.0, "no shadow without a mascara")
+	var made_up: Array = women.filter(worn)
+	var unlined := func(a: CharacterAppearance) -> bool: return a.eye_liner == 0
+	var winged := func(a: CharacterAppearance) -> bool: return a.eye_liner == 3
+	assert_between(_share(made_up, unlined), 0.08, 0.32, "a mascara alone now and then")
+	assert_between(_share(made_up, winged), 0.03, 0.2, "and some lines go on past the eye")
+	assert_gt(_share(made_up, func(a: CharacterAppearance) -> bool: return a.eye_shadow > 0), 0.5)
 
 
 func test_ears_differ_from_head_to_head() -> void:

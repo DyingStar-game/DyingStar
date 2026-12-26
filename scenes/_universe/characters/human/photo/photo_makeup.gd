@@ -8,7 +8,8 @@ extends RefCounted
 ## skin's does (lids()): what bare lids have there goes by the skin's lightness and the origin, and what is left is weighed by how 1 554
 ## made-up women of FFHQ differ from 1 060 bare ones (tools/character/face_survey/lids_measure.py, 2026-12-26), in units of what the
 ## made-up ones wear on average. One photo tells it to within 0.66 of that, for people who differ by 0.76: it is believed by half.
-## How thick a line is drawn along the lashes no photo of a webcam's size tells: it goes by the shadow.
+## How thick a line is drawn along the lashes no photo of a webcam's size tells: it goes by the whole, of which it is most. That it goes
+## on past the eye in a wing is seen: a dark streak beside both outer corners (_wing()).
 
 ## Landmarks of each eye, from its outer corner to its inner one: the upper lashes, the fold over the lid, under the brow, the lower
 ## lashes, just under them.
@@ -24,9 +25,10 @@ const ROWS: Array[Vector3] = [Vector3(0, 1, 0.35), Vector3(0, 1, 0.65), Vector3(
 const COLUMNS: Array = [[0, 1], [2, 3, 4], [5, 6]]
 ## The skin the lids are read against: cheeks and forehead.
 const SKIN_AT: Array[int] = [50, 280, 101, 330, 36, 266, 205, 425, 151, 108, 337]
-## The bell a place is seen through (its deviation), and the skin, of the distance between the eyes.
+## The bell a place is seen through (its deviation), the skin, and a line past the eye, of the distance between the eyes.
 const WIDE: float = 0.0113
 const SKIN_WIDE: float = 0.03
+const WING_BLUR: float = 0.0032
 ## The light of bare lids over the skin's at each place (a logarithm; rows, then columns): on a skin of USUAL_LIGHT (the logarithm of
 ## what it sends), then what a unit of that light, an East Asian and an African origin add.
 const USUAL_LIGHT: float = -1.044
@@ -41,31 +43,50 @@ const BARE: Array[Vector4] = [
 const WEIGHTS: Array[float] = [-0.51, -0.30, -0.18, -0.07, -0.37, 0.22, 0.25, 0.14, 0.62, -0.74, -0.74, -0.12, 0.50, 0.23, 0.54]
 ## How much of what one photo tells is believed, over the usual amount (1).
 const BELIEVED: float = 0.57
-## The steps of CharacterAppearance.eye_shadow a usual amount is, in its first colour, and what a mascara and a thin line read as alone.
-const USUAL_STEPS: float = 3.0
-const LINE_ALONE: float = 0.27
+## A line going on past an eye in a wing, in mm of an eye EYE_LONG wide: a streak from one of WING_RISES over its outer corner along one of
+## WING_SLOPES, seen WING_SPAN past it, against the skin WING_BESIDE above and below. Such streaks are that much darker (logarithms: both
+## eyes' mean, and each) beside the eyes of one made-up woman of FFHQ in seven, mostly drawn there; one narrower than NARROW (its opening
+## over its width) is folded there by a laugh.
+const EYE_LONG: float = 25.6
+const WING_RISES: Array[float] = [-0.5, 0.5, 1.5]
+const WING_SLOPES: Array[float] = [0.0, 0.2, 0.4, 0.6, 0.8]
+const WING_SPAN := Vector2(2.9, 6.9)
+const WING_BESIDE: float = 2.4
+const WING_POINTS: int = 7
+const WINGED_FROM := Vector2(-1.0, -0.8)
+const NARROW: float = 0.24
+## Each eye's outer and inner corner, and the middle of its upper and lower lashes.
+const EYES: Array = [[33, 133, 159, 145], [263, 362, 386, 374]]
+## What a mascara with no line, a thin one, a full one and a winged one reads as on our faces, drawn and read the same way (2026-12-26);
+## and what of CharacterAppearance.eye_shadow's first colour, over them: so many steps read as so much, more of them as this power of it.
+const LINES_READ: Array[float] = [0.24, 0.71, 1.01, 1.07]
+const STEPS_READ := Vector2(3.0, 0.23)
+const STEPS_POWER: float = 0.85
+## Without a line, how much of what is left over the mascara is a shadow (the rest: longer lashes, a line too thin to be drawn).
+const UNLINED: float = 0.4
 ## The odds of eye make-up from which some is worn, and the amounts from which a thin line is drawn along the lashes, then a full one.
 const WORN_FROM: float = 0.5
-const LINED_FROM := Vector2(0.45, 1.5)
+const LINED_FROM := Vector2(0.45, 1.25)
 ## The colour of bare lids' outer half over the skin's: red over green and green over blue (logarithms), told like BARE.
 const BARE_HUE: Array[Vector4] = [Vector4(0.068, 0.228, 0.020, -0.132), Vector4(0.102, 0.037, 0.096, -0.256)]
 const HUE_PLACES: Array[int] = [0, 1, 3, 4]
 ## How that differs with a usual amount of each of CharacterAppearance.SHADOW_TINTS on (our own characters, read the same way), how often
 ## each is taken to be worn, and how far one photo is read from it.
-const HUES_DRAWN: Array[Vector2] = [Vector2(-0.07, -0.09), Vector2(0.11, 0.03), Vector2(-0.06, -0.11), Vector2(0.12, -0.33),
-	Vector2(0.37, 0.27), Vector2(0.33, -0.24), Vector2(-0.35, -0.65), Vector2(-0.28, 0.12)]
+const HUES_DRAWN: Array[Vector2] = [Vector2(-0.03, -0.06), Vector2(0.06, 0.0), Vector2(-0.02, -0.06), Vector2(0.06, -0.16),
+	Vector2(0.21, 0.11), Vector2(0.2, -0.14), Vector2(-0.16, -0.36), Vector2(-0.11, 0.04)]
 const OFTEN: Array[float] = [0.34, 0.26, 0.10, 0.07, 0.10, 0.07, 0.03, 0.03]
 const HUE_ERROR: float = 0.22
 ## How much of a shadow as many steps of each colour read as, over the first one's; and the amount from which a grey one is the darkest of
 ## them (charcoal), whose hue is the first's.
-const STRENGTH: Array[float] = [1.0, 1.28, 1.53, 1.38, 0.96, 0.82, 1.12, 1.14]
+const STRENGTH: Array[float] = [1.0, 1.2, 1.34, 1.25, 0.96, 0.86, 1.07, 1.11]
 const DARK_FROM: float = 1.6
 const GREY: int = 0
 const DARK: int = 2
 
 
 ## How light the lids of the face at [param points] (landmarks, pixels of [param image]) are over its skin: { "over": the light of each
-## place over the skin's (linear RGB; ROWS, then COLUMNS; both eyes' mean), "skin" }; {} without the landmarks.
+## place over the skin's (linear RGB; ROWS, then COLUMNS; both eyes' mean), "skin", "wings": what each eye's outer corner has beside it
+## (_wing()) }; {} without the landmarks.
 static func lids(image: Image, points: PackedVector3Array) -> Dictionary:
 	if image == null or points.size() < 468:
 		return {}
@@ -90,7 +111,7 @@ static func lids(image: Image, points: PackedVector3Array) -> Dictionary:
 					var low: Vector2 = _at(points, LINES[int(row.x)][eye][k])
 					sum += _seen(image, low.lerp(_at(points, LINES[int(row.y)][eye][k]), row.z), WIDE * apart)
 			over.append(sum / (2.0 * columns.size()) / skin)
-	return {"over": over, "skin": skin}
+	return {"over": over, "skin": skin, "wings": Vector2(_wing(image, points, 0, skin, apart), _wing(image, points, 1, skin, apart))}
 
 
 ## What of CharacterAppearance's a woman's eyes wear whose lids measure [param read] (lids()') on her photo and whose network's
@@ -102,11 +123,25 @@ static func of(read: Dictionary, traits: Dictionary) -> Dictionary:
 	out["eyelashes"] = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
 	var much: float = amount_of(read, traits["groups"]) if not read.is_empty() else 1.0
 	var colour: int = colour_of(read, traits["groups"], much) if not read.is_empty() else GREY
-	var steps: float = USUAL_STEPS * (much - LINE_ALONE) / (1.0 - LINE_ALONE) / STRENGTH[colour]
-	out["eye_shadow"] = clampi(roundi(steps), 0, CharacterAppearance.EYE_SHADOW_MOST)
-	out["shadow_colour"] = colour if out["eye_shadow"] > 0 else 0
-	out["eye_liner"] = 0 if much < LINED_FROM.x else 1 if much < LINED_FROM.y else 2
+	var drawn: Vector2i = lined_and_shaded(much, colour, winged(read))
+	out["eye_liner"] = drawn.x
+	out["eye_shadow"] = drawn.y
+	out["shadow_colour"] = colour if drawn.y > 0 else 0
 	return out
+
+
+## Whether a line goes on past both eyes that measure [param read] (lids()') in a wing.
+static func winged(read: Dictionary) -> bool:
+	var wings: Vector2 = read.get("wings", Vector2.ZERO)
+	return (wings.x + wings.y) * 0.5 < WINGED_FROM.x and maxf(wings.x, wings.y) < WINGED_FROM.y
+
+
+## The line (x, CharacterAppearance.eye_liner) and the steps of a shadow of [param colour] (y, eye_shadow) that, with a mascara, read on
+## our faces as [param much], 1 = the usual photo of made-up eyes; [param wing]: whatever line there is goes on past the eye.
+static func lined_and_shaded(much: float, colour: int, wing: bool = false) -> Vector2i:
+	var line: int = 0 if much < LINED_FROM.x else 3 if wing else 1 if much < LINED_FROM.y else 2
+	var over: float = maxf(much - LINES_READ[line], 0.0) * (UNLINED if line == 0 else 1.0) / (STEPS_READ.y * STRENGTH[colour])
+	return Vector2i(line, clampi(roundi(STEPS_READ.x * pow(over, STEPS_POWER)), 0, CharacterAppearance.EYE_SHADOW_MOST))
 
 
 ## How much shadow made-up lids that measure [param read] wear, 1 = as much as on the usual photo of made-up eyes; [param groups]:
@@ -142,6 +177,34 @@ static func colour_of(read: Dictionary, groups: PackedFloat32Array, much: float)
 static func _told_by(skin: Vector3, groups: PackedFloat32Array) -> Vector4:
 	var light: float = log(maxf(PhotoAppearance.luminance(skin), 1e-4)) - USUAL_LIGHT
 	return Vector4(1.0, light, groups[3] + groups[4], groups[1])
+
+
+## How much darker (a logarithm, below 0) the darkest streak going on past the outer corner of [param eye] (EYES) is than the skin above
+## and below it; 0 for an eye narrower than NARROW.
+static func _wing(image: Image, points: PackedVector3Array, eye: int, skin: Vector3, apart: float) -> float:
+	var outer: Vector2 = _at(points, EYES[eye][0])
+	var along: Vector2 = (outer - _at(points, EYES[eye][1])) / EYE_LONG
+	if _at(points, EYES[eye][2]).distance_to(_at(points, EYES[eye][3])) < NARROW * EYE_LONG * along.length():
+		return 0.0
+	var up: Vector2 = along.orthogonal() if along.orthogonal().y < 0.0 else -along.orthogonal()
+	var wide: float = maxf(WING_BLUR * apart, 0.5)
+	var darkest: float = 0.0
+	for slope in WING_SLOPES:
+		var beside: Vector2 = (up - along * slope) * WING_BESIDE / sqrt(1.0 + slope * slope)
+		for rise in WING_RISES:
+			var over: float = 0.0
+			for k in WING_POINTS:
+				var past: float = lerpf(WING_SPAN.x, WING_SPAN.y, k / (WING_POINTS - 1.0))
+				var at: Vector2 = outer + along * past + up * (rise + slope * past)
+				over += _light(image, at, wide, skin)
+				over -= 0.5 * (_light(image, at + beside, wide, skin) + _light(image, at - beside, wide, skin))
+			darkest = minf(darkest, over / WING_POINTS)
+	return darkest
+
+
+## The logarithm of the light of [param image] at the pixel [param at] over the [param skin]'s.
+static func _light(image: Image, at: Vector2, wide: float, skin: Vector3) -> float:
+	return log(maxf(PhotoAppearance.luminance(_seen(image, at, wide) / skin), 1e-4))
 
 
 static func _at(points: PackedVector3Array, i: int) -> Vector2:

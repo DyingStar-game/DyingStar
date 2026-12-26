@@ -778,8 +778,11 @@ func test_the_eyes_make_up_is_read_by_its_odds_and_the_lids() -> void:
 		before = shown
 	var darkest: Dictionary = PhotoMakeup.of(_lids(3.0), {"eyes": 0.95, "groups": groups})
 	assert_eq(darkest["shadow_colour"], PhotoMakeup.DARK, "the darkest greys are a charcoal")
-	assert_eq(PhotoMakeup.of({}, {"eyes": 0.95, "groups": groups})["eye_shadow"], roundi(PhotoMakeup.USUAL_STEPS),
+	assert_eq(PhotoMakeup.of({}, {"eyes": 0.95, "groups": groups})["eye_shadow"], PhotoMakeup.lined_and_shaded(1.0, 0).y,
 			"the usual one where no lid was read")
+	assert_eq(PhotoMakeup.lined_and_shaded(0.3, 0).x, 0, "a mascara alone")
+	assert_eq(PhotoMakeup.lined_and_shaded(1.0, 0).x, 1, "the usual line is a thin one")
+	assert_eq(PhotoMakeup.lined_and_shaded(1.5, 0).x, 2, "eyes made up more have a full one")
 	# Its colour: the first one where nothing tells, a blue where it is plainly blue.
 	assert_eq(PhotoMakeup.colour_of(_lids(1.0), groups, 1.0), 0)
 	var blue: Vector2 = PhotoMakeup.HUES_DRAWN[6] * 2.5
@@ -813,6 +816,38 @@ func test_lids_are_read_against_the_skin() -> void:
 	assert_lt((read["over"][1] as Vector3).y, 0.5, "darker over the lashes")
 	assert_almost_eq((read["over"][13] as Vector3).y, 1.0, 0.03, "and not under the eye")
 	assert_eq(PhotoMakeup.lids(image, PackedVector3Array()), {}, "nothing without a face")
+
+
+# Was (2026-12-26): a line drawn on past the eye came out as one that stops at its corner.
+func test_a_winged_line_is_seen_past_both_eyes() -> void:
+	var image := Image.create_empty(600, 400, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.8, 0.6, 0.5))
+	var points := PackedVector3Array()
+	points.resize(478)
+	points.fill(Vector3(300.0, 320.0, 0.0))
+	var corners: Array[Vector2] = [Vector2(180.0, 200.0), Vector2(420.0, 200.0)]
+	for eye in 2:
+		var out: float = -1.0 if eye == 0 else 1.0
+		var marks: Array = PhotoMakeup.EYES[eye]
+		for k in 4:
+			var at: Vector2 = corners[eye] - Vector2(out, 0.0) * [0.0, 76.8, 38.4, 38.4][k] + Vector2(0.0, [0.0, 0.0, -14.0, 12.0][k])
+			points[marks[k]] = Vector3(at.x, at.y, 0.0)
+	assert_false(PhotoMakeup.winged(PhotoMakeup.lids(image, points)), "none beside bare eyes")
+	assert_false(PhotoMakeup.winged({}), "none where nothing was read")
+	for eye in 2:
+		# (3 px a mm; the wing goes 8 mm out and up by a half of it.)
+		for x in 24:
+			var at := Vector2i(corners[eye] + Vector2(-x if eye == 0 else x, -0.5 * x))
+			image.fill_rect(Rect2i(at - Vector2i(1, 2), Vector2i(3, 5)), Color(0.1, 0.08, 0.08))
+		var read: Dictionary = PhotoMakeup.lids(image, points)
+		assert_lt((read["wings"] as Vector2)[eye], PhotoMakeup.WINGED_FROM.x, "eye %d's is seen" % eye)
+		assert_eq(PhotoMakeup.winged(read), eye == 1, "one alone is a shadow, or a lash")
+	assert_eq(PhotoMakeup.lined_and_shaded(1.0, 0, true).x, 3, "the line there is goes on past the eye")
+	assert_eq(PhotoMakeup.lined_and_shaded(0.2, 0, true).x, 0, "a mascara alone has none")
+	for marks: Array in PhotoMakeup.EYES:
+		points[marks[2]].y = 196.0
+		points[marks[3]].y = 204.0
+	assert_eq(PhotoMakeup.lids(image, points)["wings"], Vector2.ZERO, "an eye a laugh narrows is folded there")
 
 
 func test_a_beard_is_read_from_a_photo() -> void:

@@ -19,6 +19,8 @@ Per eye, in linear RGB (the photo's light is unknown, so colours are compared wi
   skin         mean of a patch under the eye
   shown        visible height of the opening over the iris' diameter (1 = the lids just touch the iris)
   iris_width   the iris' diameter over the eye's width (corner to corner)
+  lit, outer, inner   the light of the lit white, and of what lies half-way from the iris to each corner of the eye, over the
+               cheeks' and the forehead's (lids_measure.py's skin): how much of an eye its lids and lashes keep in the shade
 
 --groups takes as many photos of each of FairFace's groups (ethnicity.py), among those it is sure of, twice as many White ones:
 how rare a colour is cannot be read on a few. --families then says which of our eye colours each group's irises are nearest, told
@@ -37,6 +39,8 @@ from concurrent.futures import ProcessPoolExecutor
 import cv2
 import numpy as np
 
+import lids_measure
+
 EYES = (  # (contour, iris centre, iris rim, under-eye skin)
     ([33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], 468, (469, 470, 471, 472), 230),
     ([263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249], 473, (474, 475, 476, 477), 450),
@@ -49,6 +53,7 @@ LUMA = np.array([0.2126, 0.7152, 0.0722])
 APART = np.array([0.45, 0.2, 0.25])  # what counts as far: ln lightness, r/g and b/g of an iris over its white
 UPPER = {33: 159, 263: 386}
 LOWER = {33: 145, 263: 374}
+CORNER_AT = (0.35, 0.5, 0.65)  # of the way from the iris to a corner
 
 
 def linear(srgb):
@@ -78,12 +83,15 @@ def find_iris(lum, c, radius):
 
 
 def measure(image, pts, debug=None):
-    """Per eye: iris, rim, sclera, skin (linear RGB), shown, iris_width -- or None when unusable."""
+    """Per eye: iris, rim, sclera, skin (linear RGB), shown, iris_width, (lit, outer, inner) -- or None when unusable."""
     h, w = image.shape[:2]
     p = pts[:, :2] * (w, h)
     lin = linear(image[:, :, ::-1])  # BGR -> RGB
     lum = lin @ (0.2126, 0.7152, 0.0722)
     yy, xx = np.mgrid[0:h, 0:w]
+    rgb = image[:, :, ::-1]
+    apart = np.linalg.norm(p[[33, 133]].mean(0) - p[[362, 263]].mean(0))
+    face = np.median([lids_measure.seen(rgb, p[i], lids_measure.SKIN_WIDE * apart) for i in lids_measure.SKIN_AT], 0) @ LUMA
     out = []
     for contour, centre, rim_ids, under in EYES:
         poly = p[contour].astype(np.int32)
@@ -123,7 +131,13 @@ def measure(image, pts, debug=None):
         skin = lin[sy - half:sy + half, sx - half:sx + half].reshape(-1, 3).mean(0)
         width = np.linalg.norm(p[contour[0]] - p[contour[8]])
         shown = (p[LOWER[contour[0]], 1] - p[UPPER[contour[0]], 1]) / (2.0 * radius)
-        out.append((iris, rim, sclera, skin, shown, 2.0 * radius / width))
+        lit = [sclera @ LUMA]
+        for corner in (contour[0], contour[8]):
+            way = p[corner] - p[centre]
+            far = np.linalg.norm(way)
+            lit.append(np.mean([lids_measure.seen(rgb, p[centre] + way / far * (guess + (far - guess) * k), 0.05 * guess)
+                                for k in CORNER_AT], 0) @ LUMA)
+        out.append((iris, rim, sclera, skin, shown, 2.0 * radius / width, np.array(lit) / max(face, 1e-4)))
     return out
 
 
@@ -193,12 +207,12 @@ def main():
     rows, kept = [], []
     with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
         for i, m in zip(chosen, pool.map(measure_file, ((str(paths[i]), points[i]) for i in chosen), chunksize=8)):
-            for iris, rim, sclera, skin, shown, iris_width in m or ():
-                rows.append(np.concatenate([iris, rim, sclera, skin, [shown, iris_width]]))
+            for iris, rim, sclera, skin, shown, iris_width, lit in m or ():
+                rows.append(np.concatenate([iris, rim, sclera, skin, [shown, iris_width], lit]))
                 kept.append(i)
     rows, kept = np.array(rows), np.array(kept, int)
     np.savez(args.out, rows=rows, index=kept, group=group[kept], paths=np.array([str(paths[i]) for i in kept]),
-             columns=np.array(["iris"] * 3 + ["rim"] * 3 + ["sclera"] * 3 + ["skin"] * 3 + ["shown", "iris_width"]))
+             columns=np.array(["iris"] * 3 + ["rim"] * 3 + ["sclera"] * 3 + ["skin"] * 3 + ["shown", "iris_width", "lit", "outer", "inner"]))
     summarise(rows)
 
 
@@ -216,6 +230,8 @@ def summarise(rows):
     print(f"  rim / iris luminance      {q(rim @ y / np.maximum(iris @ y, 1e-4))}")
     print(f"  shown (opening / iris)    {q(rows[:, 12])}")
     print(f"  iris diameter / eye width {q(rows[:, 13])}")
+    if rows.shape[1] > 14:
+        print(f"  over the cheeks' light: the lit white {q(rows[:, 14])}, half-way to the outer corner {q(rows[:, 15])}, to the inner one {q(rows[:, 16])}")
 
 
 if __name__ == "__main__":

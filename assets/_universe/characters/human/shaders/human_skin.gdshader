@@ -48,8 +48,8 @@ uniform float grain_pigment : hint_range(0.0, 3.0) = 1.0;
 // The face's own pores and fine lines, as dark marks in its colour (tools/character/skin_detail/bake_face_pores.py): red,
 // 0.5 = the skin's own lightness. The face's only (smile_map = 1 there).
 uniform sampler2D pore_texture : filter_linear_mipmap_anisotropic, repeat_disable;
-// How much of them shows, 0..2.
-uniform float pore_marks : hint_range(0.0, 2.0) = 1.5;
+// How much of them shows, 0..2 (at 1.5 skins of every age were redder by 0.6 to 1.3 mm than on photos: 1.7 to 2 times).
+uniform float pore_marks : hint_range(0.0, 2.0) = 1.2;
 // How dark the pores' pits are, 0..1.
 uniform float grain_pores : hint_range(0.0, 1.0) = 0.5;
 // How far the sheen varies from place to place (roughness, +-), 0..0.5.
@@ -79,6 +79,11 @@ uniform float normal_strength : hint_range(0.0, 2.0) = 1.5;
 // for all, 1.01 and 1.29 with these (1.15 for the women at 0.75 and 0.4).
 uniform float female_relief : hint_range(0.0, 1.0) = 0.6;
 uniform float female_pores : hint_range(0.0, 1.0) = 0.3;
+// How uneven her shine is, and how much her skin swells, 0..1 of a man's, and how much duller it is (its roughness, over the map's). With
+// a man's shine a cheek of twenty was crackled in patches, like wet leather, and looked ten years older: 1.15 to 1.27 times the contrast
+// photos of women of that age have from 0.6 to 5 mm, and 1.4 to 1.5 beside the nose; a man's is right (skin_texture_measure.py, 2026-12-26).
+uniform float female_sheen : hint_range(0.0, 1.0) = 0.35;
+uniform float female_dullness : hint_range(1.0, 1.5) = 1.15;
 // Roughness multiplier over the map: lower = oilier, shinier skin.
 uniform float roughness_scale : hint_range(0.0, 2.0) = 1.0;
 // Roughness added to the map: the sculpt's map alone reads as wet skin under a hard sun.
@@ -101,7 +106,8 @@ uniform vec3 mark_hue = vec3(1.6, 1.0, 0.8);
 uniform vec3 lid_hue = vec3(0.9, 1.0, 1.0);
 // The engine scatters light along the picture's rows, then along its columns: a dot as fine as a pore becomes a plus sign, and
 // a skin full of them a cloth. The red, scattered the furthest, is given to it already soft: so many levels of the maps
-// further down, and so little of the finest grain.
+// further down, and so little of the finest grain. (Not in a hollow, where nothing scatters: half as dark in red as in the other two, the
+// corners of a mouth glowed orange.)
 uniform float red_blur : hint_range(0.0, 4.0) = 2.5;
 uniform float red_grain : hint_range(0.0, 1.0) = 0.0;
 // How open to the sky (occlusion_texture) the skin must be to scatter fully: under it, in a hollow, less and less.
@@ -197,7 +203,9 @@ void fragment() {
 	melanin = skin_look.x;
 	float dark = pow(melanin, TONE_CURVE);
 	vec3 albedo = mix(texture(albedo_light, UV).rgb, texture(albedo_dark, UV).rgb, dark);
-	albedo.r = mix(texture(albedo_light, UV, red_blur).r, texture(albedo_dark, UV, red_blur).r, dark);
+	float open_to_sky = texture(occlusion_texture, UV).r;
+	float red_soft = red_blur * smoothstep(0.05, sss_open, open_to_sky);
+	albedo.r = mix(texture(albedo_light, UV, red_soft).r, texture(albedo_dark, UV, red_soft).r, dark);
 	float warmth = skin_look.y - 0.5;
 	albedo *= skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3);
 	float lips;
@@ -233,13 +241,14 @@ void fragment() {
 		albedo *= exp(marked.xyy * PORE_SPAN * marks * mark_hue);
 	}
 	sculpt_relief = mix(female_relief, 1.0, skin_look.w);
+	float uneven_shine = mix(female_sheen, 1.0, skin_look.w);
 	// Lips have no pores.
 	float pores = mix(female_pores, 1.0, skin_look.w) * (1.0 - 0.85 * lips) * (1.0 - flaws.smooth_skin);
 	albedo *= mix(vec3(1.0), vec3(grain.b), grain_pores * pores * vec3(red_grain, 1.0, 1.0));
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(vec3(1.0), vec3(micro.b * 1.25), micro_ao_strength * pores * vec3(red_grain, 1.0, 1.0));
 	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x));
-	float baked_shade = mix(1.0, texture(occlusion_texture, UV).r, occlusion_strength);
+	float baked_shade = mix(1.0, open_to_sky, occlusion_strength);
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;
 	AO = open_sky;
@@ -252,7 +261,7 @@ void fragment() {
 	line_slope = lines.xy + smile.xy + flaws.slope;
 	if (smile_map > 0.5) {
 		// (None on the lips: its slope, not its height, which dropped at their edge and drew a dark line round them.)
-		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain,
+		line_slope += skin_swell(textureLod(grain_texture, grain_uv.yx * 0.33, 4.0).r * swell_height * uneven_gain * uneven_shine,
 				VERTEX, tangent_frame) * (1.0 - lips);
 	}
 	if (smile_map < 0.5) {
@@ -265,8 +274,9 @@ void fragment() {
 	NORMAL_MAP = n * 0.5 + 0.5;
 	NORMAL_MAP_DEPTH = normal_strength;
 	// (The lips' too: made glossier, their creases drew white streaks down the lower one. Bare lips are satin.)
-	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale + roughness_floor
-			+ (grain.a - 0.5) * 2.0 * grain_sheen + (1.0 - grain.b) * 0.3 + (grain_wide.r - 0.5) * sheen_patches * smile_map, 0.05, 1.0);
+	ROUGHNESS = clamp(texture(roughness_texture, UV).r * roughness_scale * mix(female_dullness, 1.0, max(skin_look.w, lips))
+			+ roughness_floor + ((grain.a - 0.5) * 2.0 * grain_sheen + (grain_wide.r - 0.5) * sheen_patches * smile_map) * uneven_shine
+			+ (1.0 - grain.b) * 0.3, 0.05, 1.0);
 	ROUGHNESS = mix(ROUGHNESS, max(ROUGHNESS, lid_roughness), lids.x);
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.

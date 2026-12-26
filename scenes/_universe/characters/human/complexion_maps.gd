@@ -35,12 +35,16 @@ const LINES_FULL: float = 2.5
 ## How deep a face's lines are at rest, zone by zone (forehead, frown, crow's feet, under the eyes, folds beside the mouth,
 ## cheeks, lips and chin, neck), without any (CharacterAppearance.wrinkles 0) and with all of them, on a man and on a woman:
 ## first how often those of FFHQ traced by hand (FFHQ-Wrinkle, 601 faces) have one there before 35 and past 50, then what
-## leaves each zone with the contrast photos of that sex and age have there, between 0.6 and 10 mm (age_texture, 2026-12-25).
+## leaves each zone with the contrast photos of that sex and age have there, between 0.6 and 10 mm (age_texture, 2026-12-25). The folds
+## beside the mouth and the crow's feet again on faces at rest (lines_measure.py, 2026-12-26): past 45, the first were twice as marked
+## as on photos.
 const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.08, 0.35, 0.1, 0.0, 0.03, 0.07]
-const LINES_MAN: Array[float] = [0.9, 1.0, 1.5, 1.95, 1.15, 1.15, 0.6, 0.9]
-const LINES_WOMAN: Array[float] = [0.65, 0.8, 1.45, 1.9, 1.15, 1.15, 1.1, 0.9]
+const LINES_MAN: Array[float] = [0.9, 1.0, 1.15, 1.95, 0.6, 1.15, 0.6, 0.9]
+const LINES_WOMAN: Array[float] = [0.65, 0.8, 1.1, 1.9, 0.45, 1.15, 1.1, 0.9]
 ## How far a zone's differ from one person to the next (standard deviation of their log).
 const LINES_SPREAD: float = 0.35
+## How many different skins the seeds of people give (skin_seed, modulo this).
+const SEEDS: int = 997
 ## How deep the fold of the upper lids is, the last zone, 1 = as drawn: no wrinkle, one is born with it or without, whatever
 ## the age. Photos show it on 70 to 90 % of faces and on 40 to 60 % of East Asian ones: LID_FOLD_NONE of these have none.
 const LID_FOLD: float = 0.95
@@ -180,7 +184,7 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 	var shadows: float = (look.eye_bags - CharacterAppearance.eye_bags_at(look.years())) * 10.0 * EYE_BAGS_TENTH
 	var uneven: float = lerpf(UNEVEN.x, UNEVEN.y, look.unevenness / UNEVEN_MEAN) if look.unevenness < UNEVEN_MEAN \
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
-	var seed_value: int = look.skin_seed % 997
+	var seed_value: int = look.skin_seed % SEEDS
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
 			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value)
 			+ PackedFloat32Array([lid_fold(east_asian, look.slider(LID_FOLD_SLIDER), seed_value)]), seed_value]
