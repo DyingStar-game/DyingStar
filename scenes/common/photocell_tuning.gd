@@ -25,6 +25,13 @@ const CLEAR_NOON_LUX := 100000.0
 ## wait in that range, so a village comes on one lamp at a time.
 @export_range(0.0, 600.0, 1.0, "suffix:s") var max_delay_s: float = 120.0
 
+## In a storm the lamps come on whatever the hour, once its dust leaves less than this share of the daylight over their
+## village (Planet.dust_light_at); they are the photocell's own again once it leaves storm_over.
+@export_range(0.0, 1.0, 0.01) var storm_under: float = 0.5
+@export_range(0.0, 1.0, 0.01) var storm_over: float = 0.6
+## Longest wait (s) of a lamp a storm switches on: a wall crosses a village in seconds.
+@export_range(0.0, 600.0, 1.0, "suffix:s") var storm_max_delay_s: float = 10.0
+
 
 ## The dusk threshold as a daylight share (Planet.daylight_at's unit).
 func on_below_light() -> float:
