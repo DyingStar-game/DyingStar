@@ -210,7 +210,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		if cuts["rival"] != null:
 			out["rival"] = cuts["rival"]
 	look.canonicalise()
-	look.skin_seed = look.seed_of_shape()
+	look.skin_seed = PhotoSeed.of(look.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)))
 	out["look"] = look
 	return out
 

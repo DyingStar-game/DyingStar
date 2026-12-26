@@ -355,6 +355,30 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 		assert_almost_eq(shape.call(name), 0.0, 1e-4, "%s gone with the expression" % name)
 
 
+# Was (2026-12-26): a mouth let go, as our heads are modelled, has its corners a millimetre low: a face of twenty looked sad, and past
+# forty.
+func test_the_corners_of_a_mouth_are_held_but_for_a_picture() -> void:
+	var puppet: Node3D = _puppet(CharacterAppearance.random(53), true)
+	var looks: HumanAppearance = puppet.get_node("HumanAppearance")
+	var face: FaceLife = puppet.get_node("FaceLife")
+	var shown := func(shape: StringName) -> float:
+		return looks.head_mesh().get_blend_shape_value(looks.face_shape_index(shape))
+	face._process(1.0 / 60.0)
+	var own: float = face.shape_values().get(&"smile", 0.0)
+	assert_almost_eq(shown.call(&"smile"), own + float(FaceLife.HELD[&"smile"]), FaceLife.SEND_STEP, "held")
+	assert_lt(looks._smiling, float(FaceLife.HELD[&"smile"]), "which is no smile, and folds no cheek")
+	face.expression = &"sad"
+	for _i in 60:
+		face._process(1.0 / 60.0)
+	var sad: float = FaceLife.EXPRESSIONS[&"sad"].get(&"smile", 0.0)
+	assert_almost_eq(shown.call(&"smile"), sad, FaceLife.SEND_STEP, "an expression has the mouth to itself")
+	face.expression = &"neutral"
+	face.still = true
+	for _i in 60:
+		face._process(1.0 / 60.0)
+	assert_almost_eq(shown.call(&"smile"), 0.0, FaceLife.SEND_STEP, "let go")
+
+
 func test_an_expression_deepens_the_lines_it_folds() -> void:
 	var names: Array = HumanBuilder.LIFE_SHAPES.map(func(shape: Array) -> StringName: return shape[0])
 	for shape: StringName in FaceLife.SHAPE_LINES:

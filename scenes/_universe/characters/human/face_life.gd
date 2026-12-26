@@ -108,6 +108,10 @@ const SHAPE_LINES: Dictionary = {
 const LINES_OF_THE_YOUNG := Vector4(0.4, 0.4, 0.4, 0.85)
 ## The deepest an expression makes them.
 const LINES_DEEPEST: float = 1.2
+## How a face is held, whatever else it does: a face let go, as people are scanned and as ours are modelled, has the corners of its
+## mouth a millimetre lower than its lips' line (400 corners of 134 women, at any age); held before somebody or a camera, without a
+## smile, a young one has them no lower. Let go, a face of twenty looked sad, and past forty.
+const HELD: Dictionary = {&"smile": 0.25}
 ## A face at rest, silent (x) and speaking (y), measured on 24 actors (RAVDESS, tools/character/face_survey/README.md): how
 ## far its brows go up or down with the mood of the moment (weight, standard deviation), over about how long (s); then how
 ## much they twitch over that, which takes DRIFT_TWITCH_S; and the same mood for the corners of the lips.
@@ -172,7 +176,7 @@ var daylight: float = LIT_ROOM
 
 ## The rig that turns the head to who is looked at, if this body has one (BodyGaze sets it).
 var body_gaze: BodyGaze = null
-## Held at rest, for a picture: no blink, no drift, no temper, the eyes straight ahead.
+## Let go, for a picture: no blink, no drift, no temper, the lips not held (HELD), the eyes straight ahead.
 var still: bool = false
 
 var _looks: HumanAppearance
@@ -240,17 +244,22 @@ func _on_appearance_applied() -> void:
 	if _looks.appearance == null:
 		return
 	_lid_room = _looks.appearance.lid_room()
-	var temper := RandomNumberGenerator.new()
-	temper.seed = _looks.appearance.skin_seed
 	_articulation = clampf(1.0 + ARTICULATION * _own_way(), 0.6, 1.5)
+	_mood = temper_of(_looks.appearance.skin_seed)
+
+
+## The temper (happy, sad, angry: 0..1) the face of somebody of [param skin_seed] rests in.
+static func temper_of(skin_seed: int) -> Vector3:
+	var temper := RandomNumberGenerator.new()
+	temper.seed = skin_seed
 	var kind: float = temper.randf()
-	_mood = Vector3.ZERO
 	if kind < 0.35:
-		_mood.x = temper.randf_range(0.05, 0.22)
-	elif kind < 0.5:
-		_mood.y = temper.randf_range(0.05, 0.18)
-	elif kind < 0.62:
-		_mood.z = temper.randf_range(0.05, 0.15)
+		return Vector3(temper.randf_range(0.05, 0.22), 0.0, 0.0)
+	if kind < 0.5:
+		return Vector3(0.0, temper.randf_range(0.05, 0.18), 0.0)
+	if kind < 0.62:
+		return Vector3(0.0, 0.0, temper.randf_range(0.05, 0.15))
+	return Vector3.ZERO
 
 
 ## How much more than others this person moves its lips to speak, in standard deviations.
@@ -334,10 +343,11 @@ func _process(delta: float) -> void:
 	folds = 0.0 if still else maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
 	ClientPerf.scope_end("face:life", tok)
 	tok = ClientPerf.scope_begin()
+	var held: float = 0.0 if still else 1.0 - _holding
 	for shape: StringName in _indices:
 		var index: int = _indices[shape]
 		if index != -1:
-			var weight: float = clampf(_values.get(shape, 0.0), 0.0, MAX_SHAPE_WEIGHT)
+			var weight: float = clampf(_values.get(shape, 0.0) + held * float(HELD.get(shape, 0.0)), 0.0, MAX_SHAPE_WEIGHT)
 			if shape == &"blink_left" or shape == &"blink_right":
 				weight *= _lid_room
 			# A weight that did not move is not sent again: each send marks the head's blend shapes dirty, and
