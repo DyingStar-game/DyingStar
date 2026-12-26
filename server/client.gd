@@ -73,6 +73,8 @@ var horizon_tls_verify: bool = true
 ## there, and a typed reference would stop this whole script from parsing without it (unit tests).
 var link = null
 var player_entity
+## The channel of what players and NPCs say (items_def/player_def.json).
+const SPEECH_CHANNEL := 3
 var players_list: Dictionary = {}
 ## A player's slower channels (zone 1: its appearance), by uuid, while its channel 0 has not built it
 ## yet: both zones enter together, in either order. Applied by create_player, dropped with the player.
@@ -959,6 +961,9 @@ func _create_object(event: Dictionary) -> void:
 			create_generic_object(new_event)
 
 func delete_object(event: Dictionary) -> void:
+	if int(event["channel"]) == SPEECH_CHANNEL and players_list.has(event["object_id"]):
+		# Out of earshot: the null that ends the line will not come.
+		_player_side_channel(event["object_id"], {"conversation": null})
 	if int(event["channel"]) == 0:
 		match event["object_type"]:
 			# "player" is what the server actually sends (the object definition name in

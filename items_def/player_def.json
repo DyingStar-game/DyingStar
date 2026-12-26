@@ -79,13 +79,12 @@
 		},
 		{
 			"zone": 3,
-			"distance": 25.0,
+			"distance": 10.0,
 			"frequency": 10.0,
 			"properties": [
 				"conversation",
 				"conversation_lang",
 				"conversation_to",
-				"conversation_voice",
 				"say_rejected"
 			]
 		}

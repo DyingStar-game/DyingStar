@@ -6,12 +6,8 @@ extends RefCounted
 ##
 ## Pure helpers, so a test can pin the limits without standing up a body.
 
-## How far (m) a line carries, by how loud it is said. The NPC service keeps the same (npc `Voice::range_m`),
-## and Horizon carries speech no further than the loudest (`player_def.json`, zone 3).
-const VOICE_RANGE_M: Dictionary = {"whisper": 3.0, "say": 8.0, "shout": 25.0}
-const VOICE_SAY := "say"
-## What a player types before a line to change its loudness.
-const VOICE_COMMANDS: Dictionary = {"/c": "whisper", "/w": "whisper", "/cri": "shout", "/y": "shout"}
+## How far (m) a voice carries. Horizon sends speech no further, a step aside (`player_def.json`, zone 3).
+const RANGE_M := 8.0
 
 ## Longest line a PLAYER may say (characters). A longer one is REJECTED, not cut: the speaker is told
 ## and rewrites it, instead of seeing half a sentence go out. An NPC's is said in several lines ([method split]).
@@ -57,31 +53,6 @@ static func check(raw: String, since_last: float, queued: int, is_npc: bool = fa
 	if queued >= (MAX_QUEUED_NPC if is_npc else MAX_QUEUED):
 		return ERR_QUEUE_FULL
 	return ""
-
-
-## The loudness [param sent] names, a normal voice for anything else. Pure.
-static func voice_of(sent: Variant) -> String:
-	return sent if typeof(sent) == TYPE_STRING and VOICE_RANGE_M.has(sent) else VOICE_SAY
-
-
-## How far (m) a line said with [param voice] is heard. Pure.
-static func range_of(voice: Variant) -> float:
-	return VOICE_RANGE_M[voice_of(voice)]
-
-
-## The quietest voice, from a normal one up, that carries to someone [param distance] m away: how an NPC, which
-## does not choose, answers whoever spoke to it. Pure.
-static func voice_reaching(distance: float) -> String:
-	return VOICE_SAY if distance <= VOICE_RANGE_M[VOICE_SAY] else "shout"
-
-
-## What a player typed, its loudness command taken off: `{ text, voice }`. Pure.
-static func typed(raw: String) -> Dictionary:
-	var text := sanitize(raw)
-	var command := text.get_slice(" ", 0).to_lower()
-	if VOICE_COMMANDS.has(command):
-		return {"text": text.substr(command.length()).strip_edges(), "voice": VOICE_COMMANDS[command]}
-	return {"text": text, "voice": VOICE_SAY}
 
 
 ## [param text] in lines of at most [param longest] characters, cut after a sentence when one ends in the second

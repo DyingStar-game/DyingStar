@@ -13,9 +13,8 @@ Elles passent avant le reste du document, qui n'est pas encore réécrit.
 - **But : immersif, pour un MMO.**
 - **Texte libre et choix prédéfinis, les deux.** On peut toujours écrire ce qu'on veut à un PNJ ; les choix s'y ajoutent.
 - **Des sous-titres mieux intégrés** que le texte actuel sur la tête du PNJ. Forme exacte à dessiner.
-- **Portée des paroles réduite** : une conversation reste au plus près du PNJ ou du joueur. Distances à valider ;
-  proposition : 3 m en chuchotant, 8 m en parlant, 25 m en criant.
-
+- **Une seule voix, 8 m** : ni chuchoter ni crier pour le moment, et **jamais de commande `/…` dans le chat** pour agir. Si des
+  modes de voix reviennent, il faudra une autre solution.
 - **S'en mêler** (question 2) : non au début.
 - **Joueur abordé** (3) : pas d'acceptation, un signe discret ; « ne pas déranger » et un blocage qui coupe texte et voix.
 - **PNJ ou joueur** (4) : aucune étiquette ; seule la roue d'actions le révèle.
@@ -25,9 +24,8 @@ Elles passent avant le reste du document, qui n'est pas encore réécrit.
 - **Saluer** (8) : voir « Geste de salut » plus bas.
 - **Noms inconnus** tant que la personne ne s'est pas présentée, pour les PNJ et les citoyens. Entre joueurs, le nom reste visible.
 
-Constat sur la portée : `conversation` est dans le canal à 200 m de `player_def.json`, avec la position. Il faut la mettre
-(avec `conversation_lang`) dans un canal à part, de la portée du cri, des deux côtés (jeu et Horizon). Sous cette distance, le
-serveur de jeu et les clients appliquent la portée de la voix employée ; l'écoute des PNJ (15 m) suit la même règle.
+La parole a son propre canal réseau (zone 3 de `player_def.json`, 10 m : la voix et un pas), des deux côtés (jeu et Horizon).
+C'est lui seul qui borne la portée ; il était à 200 m, avec la position.
 
 **Geste de salut** (essayé en image le 2026-12-26, pas en jeu). Aucun des 254 clips ne s'appelle « saluer », mais dans
 `Idle_Rail_Call` le bras droit salue ; le corps y est penché sur une rambarde. Les rotations du bras droit (épaule, bras,
@@ -36,10 +34,9 @@ entrée et sortie du geste (le bras est déjà à moitié levé au début), emot
 `wave` dans les emotes permises aux PNJ (`npc/src/gateway/act.rs:15`). Les emotes `yes` et `no` existent déjà pour répondre.
 
 **Lot 1 écrit le 2026-12-26** (tests unitaires seulement, pas encore essayé en jeu) : viser quelqu'un à 8 m et appuyer sur
-« action » ouvre la saisie « À : lui » ; `conversation_to` et `conversation_voice` (`/c` ou `/w` chuchoter, `/cri` ou `/y`
-crier) ; canal de parole à 25 m ; le PNJ non visé se tait ; le PNJ visé s'arrête et se tourne avant le modèle ; une longue
+« action » ouvre la saisie « À : lui » ; `conversation_to` ; canal de parole à 10 m ; le PNJ non visé se tait ; le PNJ visé s'arrête et se tourne avant le modèle ; une longue
 réplique de PNJ est dite en plusieurs lignes ; la langue du joueur arrive aux PNJ distants ; `say_rejected` arrive au joueur.
-Restent des bribes au-delà de la moitié de la portée, et les sous-titres (lot 2).
+Restent les sous-titres (lot 2).
 
 **Le voisin entend** (demandé le 2026-12-26) : le destinataire vient de la visée, jamais du texte. Un PNJ à portée de voix
 retient 3 min les dernières phrases dites à d'autres (4 au plus), sans appeler le modèle ni répondre, et ne vient pas saluer

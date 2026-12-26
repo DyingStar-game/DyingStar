@@ -348,12 +348,11 @@ var _last_say_ms: int = -100000
 ## through [method show_say_rejected] if it refuses too.
 func _say(message: String) -> bool:
 	var now_ms: int = Time.get_ticks_msec()
-	var said: Dictionary = SayMessage.typed(message)
-	var error: String = SayMessage.check(said["text"], (now_ms - _last_say_ms) / 1000.0, 0)
+	var error: String = SayMessage.check(message, (now_ms - _last_say_ms) / 1000.0, 0)
 	if error != "":
 		show_say_rejected(error)
 		return false
-	var text: String = said["text"]
+	var text: String = SayMessage.sanitize(message)
 	_last_say_ms = now_ms
 	var me: Player = Player.of(self)
 	if me == null:
@@ -361,9 +360,9 @@ func _say(message: String) -> bool:
 	# The SAME action an NPC's lines use ("dialog"): every game server already understands it, and the
 	# line then follows the NPC path to the end (queue, `conversation`, bubble over the head).
 	# `lang`: the language of the game, for an NPC that answers in the language it is spoken to.
-	# `to`: who we looked at when we started to write, `voice`: how far it carries.
+	# `to`: who we looked at when we started to write.
 	me.client_send_action_to_server({"action": "dialog", "text": text, "lang": TranslationServer.get_locale(),
-			"to": _spoken_to, "voice": said["voice"]})
+			"to": _spoken_to})
 	receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, Globals.player_name))
 	return true
 

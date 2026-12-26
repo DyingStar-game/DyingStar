@@ -3,8 +3,8 @@ extends RefCounted
 ## CLIENT: the player or NPC under the crosshair, who a line is then said to. They are picked by where they stand
 ## (CrowdPick, as the crowd's citizens are): nothing is added to the physics. Used by path (no class_name).
 
-## Farthest (m) someone can be spoken to by looking at them: as far as a normal voice carries.
-const REACH_M := 8.0
+## Farthest (m) someone can be spoken to by looking at them: as far as a voice carries.
+const REACH_M := SayMessage.RANGE_M
 ## Where on their body the sight line ends (m above the feet).
 const CHEST_M := 1.2
 

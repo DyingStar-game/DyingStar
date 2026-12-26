@@ -2724,12 +2724,6 @@ func aimed_person() -> Node3D:
 	return PersonAim.aimed(player, player.camera, agent.players_list.values(), _sight_ray)
 
 
-## Whether a line said by this avatar with [param voice] carries to the local player.
-func _within_earshot(voice: Variant) -> bool:
-	var me: Node3D = PlayerLocation.local_player()
-	return me == null or me.global_position.distance_to(player.global_position) <= SayMessage.range_of(voice)
-
-
 static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 	if not is_instance_valid(_tag_layer):
 		_tag_layer = CanvasLayer.new()
@@ -3292,8 +3286,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 				# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
 				# str(null) is the literal "<null>", which would hang that text over the NPC's head.
 				var line = data["conversation"]
-				var heard: bool = line != null and _within_earshot(data.get("conversation_voice"))
-				_conversation_text.text = said_text(str(line)) if heard else ""
+				_conversation_text.text = "" if line == null else said_text(str(line))
 				# Empty text must not leave an invisible-but-present bubble; _update_name_tag re-shows it
 				# as soon as there is something to read again.
 				if _conversation_text.text.is_empty():
