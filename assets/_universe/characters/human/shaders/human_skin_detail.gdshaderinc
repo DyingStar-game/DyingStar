@@ -58,6 +58,10 @@ const vec4 SHAVEN_ZONES = vec4(1.0, 1.0, 0.8, 0.55);
 // white (which passes it on).
 uniform float beard_shadow : hint_range(0.0, 1.0) = 0.75;
 uniform float beard_shadow_fair : hint_range(0.0, 1.0) = 0.3;
+// How much of the skin's own colour a beard takes off it where it is thickest, 0..1 (higher = greyer), and what grey is left: on
+// photos a beard is less red than the cheeks over it (Lab a* 6.6 less at the moustache, 4 at the chin; 0.4 and 0.9 on ours without).
+uniform float beard_greys : hint_range(0.0, 1.0) = 0.4;
+const vec3 BEARD_GREY = vec3(0.96, 1.0, 0.84);
 // How light the hairs that stand for a long beard's are, over their own colour, black ones and white ones: black hairs
 // shade each other, white ones light each other.
 const vec2 BEARD_DEPTH = vec2(0.35, 1.1);
@@ -217,6 +221,7 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		float fair = smoothstep(0.02, 0.35, dot(hair_colour.rgb, vec3(0.2126, 0.7152, 0.0722)));
 		bearded = worn * beard_look.z;
 		albedo *= 1.0 - bearded * mix(beard_shadow, beard_shadow_fair, fair);
+		albedo = mix(albedo, BEARD_GREY * dot(albedo, vec3(0.2126, 0.7152, 0.0722)), bearded * beard_greys);
 		vec3 hairs = hair_colour.rgb * mix(1.0, mix(BEARD_DEPTH.x, BEARD_DEPTH.y, fair), beard_look.z);
 		albedo = mix(albedo, hairs, clamp(worn * beard_look.y * mix(1.0, hair / STUBBLE_COVER * 0.6, beard_look.w), 0.0, 1.0));
 	}
