@@ -213,6 +213,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 	look.moles = 0.0
 	var colours: Dictionary = seen["colours"]
 	wear_colours(look, seen, float(lean.get("shade", 0.0)))
+	look.vessels = PhotoTraits.vessels_of(look)  # (they show on the skin's own tone, not on its origins')
 	var estimate: Dictionary = PhotoAppearance.estimate(colours, look.skin_tone, seen["traits"]["groups"])
 	for key: String in estimate:
 		look.set(key, estimate[key])

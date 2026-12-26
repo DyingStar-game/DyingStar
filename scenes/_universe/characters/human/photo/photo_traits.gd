@@ -51,6 +51,19 @@ const MAN_HEIGHT: float = 0.55
 ## What each wears to begin with (a catalogue's outfit).
 const WOMAN_OUTFIT: String = "female_casual02"
 const MAN_OUTFIT: String = "male_casual02"
+## What years leave on a skin, which the photo's network does not tell, from none at AGED's x to all of it at its y: the lines and the
+## shadows under the eyes of somebody that much older, a woman or a man; and on a man the wide pores, the broken vessels (on skin fairer
+## than FAIR_SKIN) and the uneven tone random people have by the luck of the draw (RandomLook). Set on 31 women and 8 men of FFHQ of 42
+## to 62 (2026-12-26), for as much texture as their photos' skin has (skin_texture_measure.py): without it a man's forehead had 0.88 of
+## it at 1.3 to 2.5 mm and 0.68 at 2.5 to 5, his cheeks 0.92 and 0.60, and he was read 7 years younger than his photo; a woman's had
+## 0.92 and 0.87, and her cheeks, often under a make-up on the photo, 1.25 and 1.20 already.
+const AGED := Vector2(30.0, 50.0)
+const WOMAN_LINES: float = 8.0
+const MAN_LINES: float = 15.0
+const MAN_PORES: float = 0.45
+const MAN_VESSELS: float = 0.35
+const MAN_UNEVENNESS: float = 0.6
+const FAIR_SKIN: float = 0.35
 
 
 ## Who [param image] shows ([param detection]: FaceDetectNative.Detect's): { "male": 0..1, "years", "groups":
@@ -143,7 +156,29 @@ static func blank(traits: Dictionary) -> CharacterAppearance:
 	out.origins = origins(traits.get("groups", PackedFloat32Array()))
 	out.skin_tone = out.origin_tone()
 	out.skin_defaults()
+	_show_years(out)
 	for i: int in CharacterAppearance.outfit_garments(CharacterAppearance.slot_of("outfit", WOMAN_OUTFIT if female else MAN_OUTFIT)):
 		out.garments.append([i, 0])
 	out.canonicalise()
 	return out
+
+
+## Marks the skin of [param look] with its years, as most people's are (AGED).
+static func _show_years(look: CharacterAppearance) -> void:
+	var years: float = look.years()
+	var aged: float = smoothstep(AGED.x, AGED.y, years)
+	var lines_of: float = years + aged * (WOMAN_LINES if look.is_female() else MAN_LINES)
+	look.wrinkles = CharacterAppearance.wrinkles_at(lines_of)
+	look.eye_bags = CharacterAppearance.eye_bags_at(lines_of)
+	if look.is_female():
+		return
+	look.pores = MAN_PORES * aged
+	look.vessels = vessels_of(look)
+	look.unevenness = lerpf(look.unevenness, MAN_UNEVENNESS, aged)
+
+
+## The broken vessels the years of [param look] leave on a man's skin, the fairer the more (AGED).
+static func vessels_of(look: CharacterAppearance) -> float:
+	if look.is_female():
+		return 0.0
+	return MAN_VESSELS * smoothstep(AGED.x, AGED.y, look.years()) * clampf(1.0 - look.skin_tone / FAIR_SKIN, 0.0, 1.0)
