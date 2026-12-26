@@ -2,15 +2,21 @@ class_name FaceFitData
 extends Resource
 
 ## Where MediaPipe's 478 face landmarks lie on our head, for fitting a face to photos in the game (FaceFit):
-## each landmark is a point of one triangle of the bank's mesh (three vertices and their barycentric weights).
-## Measured on renders of random people of ours (tools/character/real_heads/reader_marks.py: rays cast on them); and what a
-## smile does to them, learnt over FFHQ's adults (tools/character/face_survey/smile_learn.py). Packed by
-## tools/character/face_survey/pack_face_fit.tscn -- no person's data. Never edit by hand.
+## each landmark is a point of one triangle of the bank's mesh (three vertices and their barycentric weights), measured on
+## renders of random people of ours (tools/character/real_heads/reader_marks.py: rays cast on them); how a detector errs from there on
+## photos, learnt over 256 people whose heads are known (tools/character/real_heads/misread.py); and what a smile does to them, learnt
+## over FFHQ's adults (tools/character/face_survey/smile_learn.py). Packed by tools/character/face_survey/pack_face_fit.tscn -- no
+## person's data. Never edit by hand.
 
 const PATH: String = "res://assets/_universe/characters/human/face_fit.res"
 const LANDMARKS: int = 478
 ## The smiles of [member smiles]: an ordinary one, and what showing the teeth adds to it.
 const SMILES: Array[String] = ["Smile_Shut", "Smile_Teeth"]
+## What is read, each with errors of its own: a photo of a face; one turned aside, the nose to the picture's right (the errors of one turned
+## the other way are its mirror's).
+enum Reading { PHOTO, ASIDE }
+## The ways a reading errs from one photo to the next that are told.
+const WAYS: int = 40
 
 ## Per landmark, the three bank vertices (indices into HumanBank.base) of its triangle.
 @export var vertices: PackedInt32Array
@@ -18,10 +24,14 @@ const SMILES: Array[String] = ["Smile_Shut", "Smile_Teeth"]
 @export var bary: PackedFloat32Array
 ## Per landmark, 1 when it found our head (a few, deep in the mouth, did not).
 @export var valid: PackedByteArray
-## Per landmark, how much it counts in the fit, 1 for a middling one inside the face: more where the detector always
-## sees it at the same place of our heads (the lids, the lips: 0.7 mm), less where it wanders from a picture to the
-## next (the forehead, the jaw, the cheeks' outline: 3 mm).
-@export var sureness: PackedFloat32Array
+## Per landmark, the one it is in a mirror.
+@export var mirror: PackedInt32Array
+## Per reading, how far off its place each landmark is read as a rule (x, y, z: m on the head, across it, up and forward).
+@export var usual: PackedFloat32Array
+## Per reading, the WAYS main ways it errs from a photo to the next, each one deviation: per landmark, by how much it is moved (as above).
+@export var ways: PackedFloat32Array
+## Per reading, how far each landmark still is from where both say (m), 0 where no photo of the kind tells it.
+@export var unsure: PackedFloat32Array
 ## Per smile of SMILES and per landmark, by how much it moves (x, y, z: across the face, up, forward), in distances between the
 ## eyes' centres.
 @export var smiles: PackedFloat32Array
@@ -72,4 +82,49 @@ func smile_moves(marks: PackedVector3Array, expression: Dictionary) -> PackedVec
 		for i in LANDMARKS:
 			var at: int = from + i * 3
 			out[i] += Vector3(smiles[at], smiles[at + 1], smiles[at + 2]) * weight
+	return out
+
+
+## [member usual] of [param reading], for a head turned the other way where [param mirrored].
+func usual_of(reading: Reading, mirrored: bool = false) -> PackedVector3Array:
+	var from: int = reading * LANDMARKS * 3
+	var flat: PackedFloat32Array = usual.slice(from, from + LANDMARKS * 3)
+	if mirrored:
+		flat = _in_a_mirror(flat)
+	var out := PackedVector3Array()
+	out.resize(LANDMARKS)
+	for i in LANDMARKS:
+		out[i] = Vector3(flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2])
+	return out
+
+
+## [member ways] of [param reading]: WAYS x LANDMARKS x 3.
+func ways_of(reading: Reading, mirrored: bool = false) -> PackedFloat32Array:
+	var size: int = WAYS * LANDMARKS * 3
+	var out: PackedFloat32Array = ways.slice(reading * size, (reading + 1) * size)
+	return _in_a_mirror(out) if mirrored else out
+
+
+## How surely each landmark is read on [param reading]: 1 over the square of how far off it is (m), 0 for one that no photo tells or that
+## found no place on our head.
+func sureness(reading: Reading, mirrored: bool = false) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(LANDMARKS)
+	for i in LANDMARKS:
+		var off: float = unsure[reading * LANDMARKS + (mirror[i] if mirrored else i)]
+		out[i] = 1.0 / (off * off) if off > 0.0 and valid[i] else 0.0
+	return out
+
+
+## Moves of the landmarks (any number of sets, LANDMARKS x 3 each), as a mirror shows them.
+func _in_a_mirror(moves: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(moves.size())
+	for from in range(0, moves.size(), LANDMARKS * 3):
+		for i in LANDMARKS:
+			var to: int = from + i * 3
+			var at: int = from + mirror[i] * 3
+			out[to] = -moves[at]
+			out[to + 1] = moves[at + 1]
+			out[to + 2] = moves[at + 2]
 	return out

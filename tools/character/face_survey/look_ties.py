@@ -12,6 +12,9 @@ women whose hair is tied for short-haired, and they came out with a man's cut. N
     one linear output more over what its layers see. Nothing else of it moves.
 Against the eye, each fifth of the 246 taught to neither (2026-12-26): CLIP right on 87 %, the network on 87 % too (area under the curve
 0.95, for 0.88 of what the drawn characters had taught it). It was taught on women alone: a man's tells nothing.
+
+Those 246 are the hard ones. Of women taken at random it takes one in eight whose hair is loose for tied: how much hair the photo shows
+tells the more of them (PhotoHair.amount_of(), PhotoLook.TIED_AMOUNT).
 """
 import json
 import os
@@ -34,7 +37,8 @@ LOOSE = ("a photo of a woman with short hair", "a photo of a woman with a pixie 
 # How many of the main directions of CLIP's descriptions are looked at, and the two regressions' ridges (the best over the folds).
 DIRECTIONS, RIDGE_EYE, RIDGE_NET = 64, 30.0, 300.0
 FOLDS = 5
-WORN_FROM = 0.42  # (PhotoLook.TIED_FROM)
+# The odds the network alone was worn from. (PhotoLook.tied() now weighs how much hair the photo shows too.)
+WORN_FROM = 0.42
 
 
 def described(folder, women):

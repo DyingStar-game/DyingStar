@@ -89,15 +89,14 @@ cd ~/datasets/ffhq
    ```
 
    `--mirror` with `--heads`, on a screen (no `--headless`): the characters put right first, as the creator does (`PhotoMirror`),
-   which is what players get.
+   which is what players get: their brows, their lids and their hair, no other part of the face.
 
    On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.54 mm (they
-   can make real faces), the mean face of a person's sex, age and origins 1.77, the character made of the front photo 1.68, of
-   the front and both sides 1.64; put right, 1.70 and 1.69. A tenth of a millimetre is all a photo's landmarks tell of a face
-   beyond who it is: what makes a character look like its photo is judged on pictures (`photo_likeness.tscn`, below), and putting it
-   right brings its features nearer the photo's there for nothing lost here. Let further go than it is (each landmark believed up to
-   0.4 of the eyes' distance off, the shape three times as free to follow), it lays a chin exactly on the photo's and makes worse
-   heads than anybody's: 1.89.
+   can make real faces), the mean face of a person's sex, age and origins 1.65, the character made of the front photo 1.46, of
+   the front and both sides 1.44. Before the reader's own errors were told apart from the face's shape (`misread.py`,
+   ../real_heads/README.md) and foreheads were a woman's and a man's, those were 1.77, 1.68 and 1.64: women came out with a man's
+   brow, broad and older than their photo. Putting the whole face right by how it reads once drawn took it away from the scans at each
+   time (1.51, 1.62, 1.71) while it brought it nearer the photo on pictures: that is not a judge of shape.
    `eval_multiview.tscn` + `eval_multiview.py`
    ask the same without scans on the FEI face database (fei.edu.br/~cet: 200 people from profile to profile): how
    alike one person's shapes from separate photos are, and how well a shape explains a side photo it did not see.
@@ -272,6 +271,9 @@ cp $DAY/face_traits.onnx assets/_universe/characters/human/face_models/
 
 `look_ties.py` teaches the last output alone, whether a woman's hair is tied behind her head: our own pictures do not teach it (a bun's
 front is a short cut's), and no label of FFHQ's says it. `ties_by_eye.json` is the few photos somebody looked at; it stays with them.
+They were chosen among those whose hair reads short. Of 157 women taken at random (2026-12-26: 29 tied, 110 loose and long, 18 short) it
+took one in eight of the others for tied, and `PhotoLook.tied()` weighs how much hair the photo shows with it: one in twenty now, for
+three in a hundred fewer of the tied. (Laying a tied cut and a loose one on the photo, and keeping the nearer, told no better than that.)
 
 Learn it again when what it reads changes: the cuts' or the beards' shape (`HairGroom`, `BeardGroom`), a setting added to
 `PhotoLook`'s lists, the creator's light. Our pictures come from `RandomLook`, half of them further than people wear.
@@ -286,8 +288,8 @@ godot --path . res://tools/character/face_survey/photo_likeness.tscn -- --list=p
 python3 photo_likeness.py DIR [DIR before] --sheet sheet.jpg --front
 ```
 
-It prints, per photo and per time the character was drawn, how far its face (`PhotoMirror.gap_of`: 0 the same, 1 a stranger's),
-its hair and its brows still are, and how the hair was combed. Take photos the network never learnt from (FFHQ numbers that are 7
+It prints, per photo and per time the character was drawn, how far its brows and lids (`PhotoMirror.gap_of`: 0 the same, 1 a
+stranger's), its hair and its brows' darkness still are, and how the hair was combed. Take photos the network never learnt from (FFHQ numbers that are 7
 modulo 20), as people take them: turned a little, dim, smiling a little. The photos of the older studies, all from the front and well
 lit, were kinder than players': a bench on them said all was well where a man seen from three quarters came out as somebody else
 (2026-12-25).

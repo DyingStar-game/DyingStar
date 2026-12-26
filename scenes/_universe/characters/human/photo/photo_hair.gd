@@ -118,6 +118,17 @@ const PARTING_PENALTY: float = 0.1
 static var _library: Dictionary = {}
 
 
+## How much hair a photo shows ([param detection]: FaceDetectNative.Detect's, with its mask), in squares of half the face's height; NAN
+## without a face, or on one too small.
+static func amount_of(detection: Dictionary) -> float:
+	var mask: Image = detection.get("mask", null)
+	if mask == null or not detection.get("found", false):
+		return NAN
+	var points: PackedVector3Array = detection["points"]
+	var unit: float = 0.5 * Vector2(points[TOP].x, points[TOP].y).distance_to(Vector2(points[CHIN].x, points[CHIN].y))
+	return mask.get_data().count(CLASS_HAIR) / (unit * unit) if unit >= 20.0 else NAN
+
+
 ## A photo's hair measures ([param image], FaceDetectNative.Detect's [param detection] with its mask, the
 ## [param detector] for the hair's texture): { "turn", "amount", "crown", "forehead", "fringe", "fringe_side",
 ## "temples", "below_chin", "cropped", "width", "coherence" (-1 unknown), "parted" and "parting" (parting()) },
@@ -139,7 +150,7 @@ static func measure(image: Image, detection: Dictionary, detector: Object = null
 	top = h if top < 0 else top / w
 	var bottom: int = data.rfind(CLASS_HAIR)
 	bottom = -1 if bottom < 0 else bottom / w
-	out["amount"] = data.count(CLASS_HAIR) / (unit * unit)
+	out["amount"] = amount_of(detection)
 	var brow_y: float = 0.5 * ((p.call(BROW_L) as Vector2).y + (p.call(BROW_R) as Vector2).y)
 	var mid_x: float = 0.5 * ((p.call(BROW_L) as Vector2).x + (p.call(BROW_R) as Vector2).x)
 	out["crown"] = (brow_y - top) / unit if bottom >= 0 else 0.0

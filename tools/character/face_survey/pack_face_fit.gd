@@ -1,9 +1,10 @@
 extends Node
 
-## Packs where MediaPipe's landmarks lie on our heads and how surely (corr.npz, tools/character/real_heads/
-## reader_marks.py), and what a smile does to them (smile.npz, smile_learn.py), into the game's FaceFitData resource, for fitting a
-## face to photos in the game. Either alone leaves the other as it is there. Run headless:
-##   godot --headless --path . res://tools/character/face_survey/pack_face_fit.tscn -- --npz=<corr.npz> --smiles=<smile.npz>
+## Packs where MediaPipe's landmarks lie on our heads (corr.npz, tools/character/real_heads/reader_marks.py), how they are misread on
+## photos (misread.npz, misread.py there) and what a smile does to them (smile.npz, smile_learn.py), into the game's FaceFitData resource,
+## for fitting a face to photos in the game. Each alone leaves the others as they are there. Run headless:
+##   godot --headless --path . res://tools/character/face_survey/pack_face_fit.tscn -- --npz=<corr.npz> --misread=<misread.npz> \
+##       --smiles=<smile.npz>
 
 var _zip := ZIPReader.new()
 
@@ -11,7 +12,7 @@ var _zip := ZIPReader.new()
 func _ready() -> void:
 	var files: Dictionary = {}
 	for a in OS.get_cmdline_user_args():
-		for name: String in ["npz", "smiles"]:
+		for name: String in ["npz", "misread", "smiles"]:
 			if a.begins_with("--%s=" % name):
 				files[name] = a.trim_prefix("--%s=" % name)
 	get_tree().quit(_pack(files))
@@ -26,10 +27,10 @@ func _pack(files: Dictionary) -> int:
 		if _zip.open(files[name]) != OK:
 			push_error("cannot open '%s'" % files[name])
 			return 1
-		read = read and (_read_marks(data) if name == "npz" else _read_smiles(data))
+		read = read and {"npz": _read_marks, "misread": _read_misread, "smiles": _read_smiles}[name].call(data)
 		_zip.close()
 	if not read or data.vertices.is_empty():
-		push_error("nothing packed (--npz=<corr.npz>, --smiles=<smile.npz>)")
+		push_error("nothing packed (--npz=<corr.npz>, --misread=<misread.npz>, --smiles=<smile.npz>)")
 		return 1
 	var err: int = ResourceSaver.save(data, FaceFitData.PATH, ResourceSaver.FLAG_COMPRESS)
 	print("PACK face fit: %d landmarks (%d valid), %d smiles -> %s (%s)" % [FaceFitData.LANDMARKS, data.valid.count(1),
@@ -41,11 +42,23 @@ func _read_marks(data: FaceFitData) -> bool:
 	data.vertices = _payload("vertices", "<i4").to_int32_array()
 	data.bary = _payload("bary", "<f4").to_float32_array()
 	data.valid = _payload("valid", "|b1")
-	data.sureness = _payload("sureness", "<f4").to_float32_array()
-	if data.vertices.size() == FaceFitData.LANDMARKS * 3 and data.valid.size() == FaceFitData.LANDMARKS \
-			and data.sureness.size() == FaceFitData.LANDMARKS:
+	if data.vertices.size() == FaceFitData.LANDMARKS * 3 and data.valid.size() == FaceFitData.LANDMARKS:
 		return true
-	push_error("unexpected sizes: %d vertices, %d valid, %d sureness" % [data.vertices.size(), data.valid.size(), data.sureness.size()])
+	push_error("unexpected sizes: %d vertices, %d valid" % [data.vertices.size(), data.valid.size()])
+	return false
+
+
+func _read_misread(data: FaceFitData) -> bool:
+	data.mirror = _payload("mirror", "<i4").to_int32_array()
+	data.usual = _payload("usual", "<f4").to_float32_array()
+	data.ways = _payload("ways", "<f4").to_float32_array()
+	data.unsure = _payload("unsure", "<f4").to_float32_array()
+	var each: int = FaceFitData.Reading.size() * FaceFitData.LANDMARKS
+	if data.mirror.size() == FaceFitData.LANDMARKS and data.usual.size() == each * 3 and data.unsure.size() == each \
+			and data.ways.size() == each * 3 * FaceFitData.WAYS:
+		return true
+	push_error("unexpected sizes: %d in the mirror, %d usual, %d ways, %d unsure" % [data.mirror.size(), data.usual.size(), data.ways.size(),
+			data.unsure.size()])
 	return false
 
 

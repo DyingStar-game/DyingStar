@@ -30,7 +30,7 @@ const MOUTH: int = 13
 ## The rays, each side: degrees below the level of the eyes (above it, negative). One more goes straight down.
 const RAYS: Array[float] = [-40.0, -20.0, 0.0, 15.0, 30.0, 45.0, 60.0, 75.0]
 ## The first of them that comes to the jaw's underside (degrees): the skin goes on to the neck there, and our head's outline is the
-## neck's. Read for PhotoMirror, which sets the character drawn against the photo.
+## neck's. They tell nothing of the face.
 const UNDER_JAW: float = 40.0
 ## A head turned more than this (degrees) has a near side, whose rays above UNDER_JAW tell nothing, and a far one, whose
 ## rays above the mouth pass before the ear.
@@ -47,11 +47,10 @@ const OVAL_COVERED: float = 0.9
 ## Under this many pixels between the eyes' corners the mask is too coarse to tell an outline.
 const MIN_UNIT: float = 24.0
 ## What the mask reads over a face's own outline (m): on the photos of 20 people whose faces were scanned (NoW, 2026-12-26), the
-## scan stood before the photo as our head is, the rays above UNDER_JAW 0.5 mm further, 2.7 give or take from one to the next. On
-## renders of ours it reads 2.1 mm short of it (our cheeks darken more at their edge): the photos' taken for the same, every face
-## was widened by 2.6 mm a side, and was further from its scan than before (1.71 mm for 1.63).
+## scan stood before the photo as our head is, the rays above UNDER_JAW 0.5 mm further, 2.7 give or take from one to the next. (On
+## renders of ours it reads 2.1 mm short of it, our cheeks darken more at their edge: never to be measured there. The photos' taken for the
+## same, every face was widened by 2.6 mm a side, and was further from its scan than before, 1.71 mm for 1.63.)
 const MASK_OVER_FACE: float = 0.0005
-const MASK_OVER_RENDER: float = -0.0021
 ## How much further a smile brings the cheeks' edge (m, per ray of RAYS, for the smile of most people who do: FaceFit's "Smile_Shut" at
 ## 1), which the landmarks do not show: on 33 people photographed at rest and smiling (NoW), the face made of the first photo stood before
 ## the second. Taken for the face's, it filled out whoever smiled.
@@ -162,15 +161,15 @@ static func _oval(points: PackedVector3Array, centre: Vector2, way: Vector2) -> 
 
 
 ## [param look] with its face's outline brought to the one [param seen] (measure's) of the photo whose landmarks are [param points]: the
-## smallest change of it that does, each ray counting by RAY_NOISE, along the directions real heads differ in (FacePopulation), counted in
-## what it displaces of the landmarks the face was fitted to. [param expression]: the photo's (FaceFit.fit()'s weights). The same look
-## where the photo tells nothing. [param near]: from how near the photo was taken (FaceFit.fit()'s).
-static func fit(look: CharacterAppearance, seen: Dictionary, points: PackedVector3Array, expression: Dictionary = {},
-		near: float = -1.0) -> CharacterAppearance:
+## likeliest face of those the landmarks leave, each ray counting by RAY_NOISE, along the ways real heads differ (FacePopulation). [param
+## face]: what the photo's landmarks told of it (FaceFromPhoto.shape_of()'s: its "weights", "near", "read" and "sure"). The same look where
+## the photo tells nothing.
+static func fit(look: CharacterAppearance, seen: Dictionary, points: PackedVector3Array, face: Dictionary) -> CharacterAppearance:
 	var data: FaceFitData = FaceFitData.load_shared()
 	if seen.is_empty() or data == null:
 		return look
-	var stood: Dictionary = FaceFit.pose_on(look, points, expression, near)
+	var expression: Dictionary = face["weights"]
+	var stood: Dictionary = FaceFit.pose_on(look, points, expression, face["near"], face["read"])
 	if stood.is_empty():
 		return look
 	var morph: HumanMorph = HumanBuilder.prepare()
@@ -187,41 +186,26 @@ static func fit(look: CharacterAppearance, seen: Dictionary, points: PackedVecto
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
 	if not told or law.is_empty():
 		return look
-	# Per direction, how far it moves the landmarks and the outline along each ray (m, at weight 1): worked out on the engine's workers.
-	var told_of: Array = []
+	# Per way, how far it moves the outline along each ray (m, at weight 1): worked out on the engine's workers.
+	var told_of: Array[PackedFloat32Array] = []
 	told_of.resize(law.size())
 	var task: int = PerfTasks.add_group_task("creator:photo_outline", func(j: int) -> void:
 		var moved: PackedVector3Array = morph.with_target(body, morph.bank.target_index(law[j]), 1.0)
-		var moved_marks: PackedVector3Array = data.landmarks(moved)
-		var theirs: PackedFloat32Array = reach(moved, moved_marks[MOUTH] + smile, tris, stood, along)
+		var theirs: PackedFloat32Array = reach(moved, data.landmarks(moved)[MOUTH] + smile, tris, stood, along)
 		for w in theirs.size():
 			theirs[w] -= ours[w]
-		var shifts := PackedFloat32Array()
-		for i in marks.size():
-			var d: Vector3 = moved_marks[i] - marks[i]
-			shifts.append_array([d.x, d.y, d.z])
-		told_of[j] = [theirs, shifts], law.size(), -1, true, "photo outline")
+		told_of[j] = theirs, law.size(), -1, true, "photo outline")
 	PerfTasks.wait_group(task, "photo_outline")
 	var moves := PackedFloat32Array()
-	var shifts := PackedFloat32Array()
-	for one: Array in told_of:
-		moves.append_array(one[0])
-		shifts.append_array(one[1])
-	# The directions as they go together in people, one deviation each (FaceFit.model()).
+	for one in told_of:
+		moves.append_array(one)
+	# The ways as they go together in people, one deviation each (FaceFit.model()).
 	var root: PackedFloat32Array = FacePopulation.root()
-	var solver: Object = FaceFit.native()
-	var ridge := PackedFloat32Array()
-	ridge.resize(law.size())
-	ridge.fill(FaceFit.LAW_PRIOR * FaceFromPhoto.SHAPE_PRIOR)
 	var counts := PackedFloat32Array()
 	for weight in asked[1]:
-		counts.append(weight * ridge[0] / (RAY_NOISE * RAY_NOISE))
-	# (The oval's landmarks are the ones that do not tell the outline.)
-	var weights: PackedFloat32Array = FaceFit.landmark_weights()
-	for i in FaceFit.FACE_OVAL:
-		weights[i] = 0.0
-	var steps: PackedFloat32Array = solver.call("Outlined", solver.call("Mixed", shifts, law.size(), 0, root), weights, ridge,
-			solver.call("Mixed", moves, law.size(), 0, root), asked[0], counts)
+		counts.append(weight / (RAY_NOISE * RAY_NOISE))
+	var solver: Object = FaceFit.native()
+	var steps: PackedFloat32Array = solver.call("Outlined", face["sure"], solver.call("Mixed", moves, law.size(), 0, root), asked[0], counts)
 	var fitted: CharacterAppearance = look.duplicate_appearance()
 	for k in law.size():
 		var step: float = 0.0

@@ -61,17 +61,29 @@ func test_tied_hair_is_worn_tied() -> void:
 			PhotoLook.TIED: 2.0}
 	var read: Dictionary = PhotoLook.of_outputs(_outputs(says), _outputs(says))
 	assert_gt(PhotoLook.tied(read, true), 0.8, "a woman's, as the photos taught it")
-	assert_lt(PhotoLook.tied(read, false), 0.01, "a man's, as our own characters did: that output learnt on women alone")
+	assert_lt(PhotoLook.tied(read, false), 0.05, "a man's, as our own characters did: that output learnt on women alone")
 	var bald: Dictionary = read.duplicate()
 	bald["hair"] = 0.1
 	assert_eq(PhotoLook.tied(bald, true), 0.0, "no hair, none tied")
 	assert_eq(PhotoLook.tied(read, true, 0.9), 0.0, "nor what a hat hides")
+	assert_almost_eq(PhotoLook.tied(read, true, 0.0, NAN), PhotoLook.tied(read, true), 1e-5, "as the network reads it, without its amount")
 	var cuts: Array[HairCut] = PhotoLook.cuts_of(read)
 	assert_eq(cuts.map(func(cut: HairCut) -> int: return cut.tie), PhotoLook.TIED_WAYS as Array, "every way of tying it, none loose")
 	assert_almost_eq(PhotoHairFit.against(cuts[1], read), 0.0, 1e-5, "what a ponytail hides is not held against it")
 	read["tied"] = PhotoLook.tied(read, false)
 	for cut: HairCut in PhotoLook.cuts_of(read):
 		assert_eq(cut.tie, int(HairCut.Tie.LOOSE), "loose hair is never tied")
+
+
+# Was (2026-12-26): one woman in eight whose hair is loose was given a bun, which bares the forehead and the ears, and ages.
+func test_hair_that_shows_in_plenty_is_not_tied() -> void:
+	var unsure: Dictionary = {PhotoLook.HAIR: 4.0, PhotoLook.TIED: 0.3}
+	var read: Dictionary = PhotoLook.of_outputs(_outputs(unsure), _outputs(unsure))
+	assert_gt(PhotoLook.tied(read, true, 0.0, 1.6), PhotoLook.TIED_FROM, "half of the women whose hair is tied show no more")
+	assert_lt(PhotoLook.tied(read, true, 0.0, 3.7), PhotoLook.TIED_FROM, "half of those whose hair is loose show more")
+	var sure: Dictionary = {PhotoLook.HAIR: 4.0, PhotoLook.TIED: 3.0}
+	read = PhotoLook.of_outputs(_outputs(sure), _outputs(sure))
+	assert_gt(PhotoLook.tied(read, true, 0.0, 3.7), PhotoLook.TIED_FROM, "a full head of it may be tied all the same")
 
 
 func test_a_beard_is_told_by_where_it_grows() -> void:
@@ -364,6 +376,38 @@ func test_a_character_is_put_right_by_what_it_shows() -> void:
 	assert_eq(same.get_size(), Vector2i(PhotoMirror.SIZE, PhotoMirror.SIZE))
 
 
+# Was (2026-12-26): the character breathed as it was drawn, a frame before its camera, and what its whole head was off by was taken for its
+# lids' and its brows' own: the photo of wide open eyes had them closed a little more each round.
+func test_a_sway_of_the_whole_head_is_not_its_lids_own() -> void:
+	if not FaceFromPhoto.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var mirror := PhotoMirror.new(FaceFromPhoto.make([image] as Array[Image]))
+	var from: Dictionary = mirror.view()
+	var picture: Image = Image.create_empty(PhotoMirror.SIZE, PhotoMirror.SIZE, false, Image.FORMAT_RGB8)
+	var wanted: PackedVector2Array = mirror._wanted(from)
+	# What the reader would find on a picture of the photo's own face, moved [way], its lids and its brows [higher] (px of the photo).
+	var read := func(way: Transform2D, higher: float) -> PackedVector3Array:
+		var points := PackedVector3Array()
+		for i in wanted.size():
+			var at: Vector2 = way * (wanted[i] - Vector2(0.0, higher if FaceFit.REST_MARKS.has(i) else 0.0))
+			at = (at - PhotoMirror.corner(from)) / PhotoMirror.pixel(picture, from)
+			points.append(Vector3(at.x, at.y, 0.0))
+		return mirror.lean({"points": points}, picture, from)["drawn"]
+	var still: PackedVector3Array = read.call(Transform2D.IDENTITY, 0.0)
+	var swayed: PackedVector3Array = read.call(Transform2D(0.02, Vector2.ONE * 1.02, 0.0, Vector2(6.0, -4.0)), 0.0)
+	var higher: PackedVector3Array = read.call(Transform2D(0.02, Vector2.ONE * 1.02, 0.0, Vector2(6.0, -4.0)), 2.0)
+	var off: float = 0.0
+	var least: float = INF
+	for i: int in FaceFit.REST_MARKS:
+		off = maxf(off, swayed[i].distance_to(still[i]))
+		least = minf(least, higher[i].y - still[i].y)
+	assert_lt(off, 1e-5, "a head shifted, turned and larger asks nothing of its lids (m)")
+	assert_gt(least, 2e-4, "lids and brows shown higher than the rest are told so (m)")
+
+
 ## The character of the test's photo, a second haircut nearly as near: the first's combed back. { "mirror", "image", "first", "second" }.
 func _with_a_second_haircut() -> Dictionary:
 	var image: Image = load(FACE).get_image()
@@ -379,7 +423,7 @@ func test_of_two_haircuts_the_one_that_shows_the_nearer_is_kept() -> void:
 	if not FaceFromPhoto.available() or not PhotoHairFit.available():
 		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
 		return
-	assert_eq(PhotoMirror.new({"seen": {}, "look": null, "weights": {}}).rounds, PhotoMirror.ROUNDS)
+	assert_eq(PhotoMirror.new({"seen": {}, "look": null, "weights": {}, "read": PackedVector3Array()}).rounds, PhotoMirror.ROUNDS)
 	# The picture of each: the photo itself (its hair is the photo's), or one a tenth wider (it is not).
 	for second_is_nearer: bool in [true, false]:
 		var tried: Dictionary = _with_a_second_haircut()

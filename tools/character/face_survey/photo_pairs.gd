@@ -1,8 +1,8 @@
 extends Control
 
 ## Real faces against ours, close up: per photo, the character FaceFromPhoto.make makes of it at once (before the creator
-## looks at it and puts it right, PhotoMirror: photo_likeness.tscn draws that), of the sex and age the list says, drawn
-## through the creator's own preview (its lights, its portrait lens) from the front and three-quarter, large enough to
+## looks at it and puts its brows, lids and hair right, PhotoMirror: photo_likeness.tscn draws that), of the sex and age the list
+## says, drawn through the creator's own preview (its lights, its portrait lens) from the front and three-quarter, large enough to
 ## judge the skin and the features beside the photo. A dev tool: photos and what is made of them stay beside the photos
 ## (~/datasets), never in the project.
 ##

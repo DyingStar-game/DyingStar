@@ -87,9 +87,19 @@ godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --lo
     --poses --out=$S/marks_drawn
 $PY $SURVEY/landmarks.py $TASK $S/marks_drawn/lm.npz $S/marks_drawn
 $PY reader_marks.py $S/marks_shapes.json $S/marks_drawn <the last corr.npz> $S/corr.npz
-godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz
-#    Last, FaceFromPhoto.RENDER_LEAN: photo_pairs.tscn --list= on photos, both read by landmarks.py.
+
+# 9. How the detector errs on photos: the 256 people's own, front and aside, read as the game reads one, against their heads
+#    (people_looks.json, people_marks.f32, people_shapes.json: looks.tscn's for people.json).
+godot --headless --path ../../.. res://tools/character/face_survey/dump_landmarks.tscn -- --list=<their photos> --out=$S/photos.jsonl
+$PY misread.py $S/people $S/photos.jsonl $S/corr.npz $S/misread.npz
+godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz --misread=$S/misread.npz
 ```
+
+A landmark is not off by itself: a whole brow, a jaw's edge or a cheek is read a few millimetres away, and more so on an unusual
+face, which the detector draws back to a usual one. What it does to everybody, the 40 ways it errs from a photo to the next and what is
+left of each landmark are told apart (`misread.py`), and `FaceFit` looks for the likeliest person and errors together. The same was
+learnt of our own drawings, to put a character right by how it is read once drawn: each time took the faces further from the scans
+(1.46 mm as first made, then 1.51, 1.62, 1.71), so a photo is asked once, and only brows, lids and hair are put right (`PhotoMirror`).
 
 ## What it reaches
 

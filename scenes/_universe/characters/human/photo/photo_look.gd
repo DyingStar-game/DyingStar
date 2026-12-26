@@ -59,9 +59,15 @@ const CREST_LONGEST: float = 0.5
 ## A way of combing the hair less likely than this is not tried; how much fuller than read a cut is tried too.
 const WAY_ODDS: float = 0.03
 const MORE_VOLUME: float = 0.25
-## Hair is tied from these odds on: of 246 women told by eye, none of them taught to the network that reads them, 85 % of those whose hair
-## is tied reach them, and 9 % of the others (look_ties.py; at a half it misses more of them: what teaches it is not sure of itself either).
-const TIED_FROM: float = 0.42
+## Hair is tied from these odds on (tied()'s).
+const TIED_FROM: float = 0.5
+## What tells tied hair besides what the network reads: how little of it shows (PhotoHair.amount_of(): half of the tied show 1.6 or less,
+## nine in ten of the loose 2.6 or more). The amount that says nothing, and what one more takes off the odds' logarithm. (By the network
+## alone, from 0.42 on, one woman in eight whose hair is loose or short was given a bun, and seven of the twelve who wore one on 51 photos:
+## it bares the forehead and the ears, and ages. So, one in twenty, and 87 % of the tied are told, for 89 %: 403 women told by eye,
+## 2026-12-26, 157 of them taken at random and the others among those whose hair reads short.)
+const TIED_AMOUNT: float = 2.5
+const TIED_LESS: float = 0.6
 ## The ways it may be tied, and what of it the front of a head does not show. (Not on top of the head: a photo cut over the hair tells
 ## nothing against one.)
 const TIED_WAYS: Array[int] = [HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]
@@ -126,14 +132,15 @@ static func _shares(values: PackedFloat32Array) -> PackedFloat32Array:
 	return out
 
 
-## The odds that the hair [param read] (of_outputs()') tells is tied behind the head, a woman's or not ([param female]); none under a hat
-## ([param hat]: its odds), which hides what tells it. From the front it shows what short hair combed back does: taught on our own
-## characters alone, the network read nearly every photo of it as short ("ties"), and women came out in a man's cut. Its last output
-## learnt it on photos, of women (tools/character/face_survey/look_ties.py).
-static func tied(read: Dictionary, female: bool, hat: float = 0.0) -> float:
+## The odds that the hair [param read] (of_outputs()') tells is tied behind the head, a woman's or not ([param female]), when the photo
+## shows [param amount] of it (PhotoHair.amount_of()); none under a hat ([param hat]: its odds), which hides what tells it. From the front
+## it shows what short hair combed back does: taught on our own characters alone, the network read nearly every photo of it as short
+## ("ties"), and women came out in a man's cut. Its last output learnt it on photos, of women (tools/character/face_survey/look_ties.py).
+static func tied(read: Dictionary, female: bool, hat: float = 0.0, amount: float = TIED_AMOUNT) -> float:
 	if float(read["hair"]) < 0.5 or hat >= 0.5:
 		return 0.0
-	return float(read["tied"]) if female else 1.0 - float(read["ties"][HairCut.Tie.LOOSE])
+	var odds: float = clampf(float(read["tied"]) if female else 1.0 - float(read["ties"][HairCut.Tie.LOOSE]), 0.02, 0.98)
+	return _odds(log(odds / (1.0 - odds)) - (TIED_LESS * (amount - TIED_AMOUNT) if not is_nan(amount) else 0.0))
 
 
 ## The haircuts [param read] (of_outputs()', its "tied" what tied() says) tells: tied, one per TIED_WAYS; loose, one per way of combing it

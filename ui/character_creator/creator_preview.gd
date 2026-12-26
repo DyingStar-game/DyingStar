@@ -77,6 +77,7 @@ var _rise: float = 0.08
 var _expressions: Dictionary = {}  # FaceLife.EXPRESSIONS key -> its button
 var _worn: int = 0  # how many looks were put on so far: tells tried() that another took its place
 var _posing: bool = false  # the one on is tried(), to be compared to a photo
+var _motion: AnimationPlayer  # the figure's
 
 
 func _ready() -> void:
@@ -116,9 +117,9 @@ func _ready() -> void:
 	# No face units here: they make a bake ~1.3 s, and every slider drag bakes.
 	stage.add_child(_puppet)
 	_skeleton = _puppet.get_node("Body/Armature/GeneralSkeleton") as Skeleton3D
-	var player: AnimationPlayer = _puppet.get_node("AnimationPlayer")
-	if player.has_animation(&"Idle"):
-		player.play(&"Idle")
+	_motion = _puppet.get_node("AnimationPlayer")
+	if _motion.has_animation(&"Idle"):
+		_motion.play(&"Idle")
 	# The idle clip bows the head some 17 degrees (in the game, a player's camera aims it): here the face is
 	# what is being made, it looks straight ahead.
 	_skeleton.add_child(LevelHead.new())
@@ -271,6 +272,9 @@ func seen(from: Dictionary, size: int) -> Image:
 	var head: int = _skeleton.find_bone("Head") if _skeleton != null else -1
 	if DisplayServer.get_name() == "headless" or head == -1:
 		return null
+	# It holds its breath for it: a camera is placed by where the last frame left the head, which breathing took up to a millimetre from
+	# there, and four on a busy machine.
+	_motion.speed_scale = 0.0
 	var face := _puppet.get_node_or_null(^"FaceLife") as FaceLife
 	if face != null:
 		face.still = true
@@ -284,6 +288,7 @@ func seen(from: Dictionary, size: int) -> Image:
 		camera.look_at_from_position(aim + way * (from["towards"] as Vector3) * distance, aim, way * (from["up"] as Vector3)))
 	if face != null:
 		face.still = false
+	_motion.speed_scale = 1.0
 	return image
 
 

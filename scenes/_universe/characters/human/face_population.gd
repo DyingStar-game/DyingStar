@@ -2,7 +2,7 @@ class_name FacePopulation
 extends RefCounted
 
 ## Whole faces, drawn as real heads vary (face_population.json, written by tools/character/real_heads/population.py from
-## 256 heads filmed in 3D, their means per origin set on FFHQ's photos).
+## 256 heads filmed in 3D: the means of each origin and sex, and how people differ from them).
 ##
 ## A nose, a mouth and a jaw drawn each on its own go badly together: people do not come so. Here a face is one draw:
 ## the mean of its origins, sex and age, then the directions real heads differ along (the sliders Head_Real_*: both

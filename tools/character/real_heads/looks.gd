@@ -8,8 +8,9 @@ extends Node
 ##
 ## people.json: {"<name>": {"male": 0..1, "years": 35, "origins": [12 weights], "sliders": {"<key>": weight}}}: a body no slider
 ## moves but those, weights in their shape keys' units. --random: CharacterAppearance.random's people instead.
-## Writes <name>_looks.json ({"<name>": "<encoded look>"}) and <name>_shapes.json: "people", per name its sex, years, main
-## origin, stature, sliders and "weights", every shape key its body is built with; and "sliders", the catalogue's: key, tab, range.
+## Writes <name>_looks.json ({"<name>": "<encoded look>"}), <name>_shapes.json: "people", per name its sex, years, main
+## origin, stature, sliders and "weights", every shape key its body is built with; and "sliders", the catalogue's: key, tab, range;
+## and <name>_marks.f32, per name in that order: MediaPipe's 478 landmarks on its head (x y z, m, as tall as it stands), their normals.
 
 func _ready() -> void:
 	var args: Dictionary = {}
@@ -27,6 +28,8 @@ func _ready() -> void:
 			people[person] = _made(spec[person])
 	var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
 	var keys: Array = Array(HumanBuilder.prepare().bank.target_names)
+	var data: FaceFitData = FaceFitData.load_shared()
+	var marks := FileAccess.open(String(args["out"]) + "_marks.f32", FileAccess.WRITE)
 	var looks: Dictionary = {}
 	var shapes: Dictionary = {}
 	for person: String in people:
@@ -42,8 +45,15 @@ func _ready() -> void:
 		for i in order.targets.size():
 			var key: String = String(keys[order.targets[i]])
 			weights[key] = float(weights.get(key, 0.0)) + order.weights[i]
+		var body: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
+		var stature: float = HumanBuilder.stature_of(order, body)
 		shapes[person] = {"female": look.is_female(), "years": look.years(), "origin": look.main_origin(),
-				"stature": HumanBuilder.stature_of(order), "sliders": moved, "weights": weights}
+				"stature": stature, "sliders": moved, "weights": weights}
+		for p in data.landmarks(body):
+			_store(marks, p * stature)
+		for p in data.normals(body):
+			_store(marks, p)
+	marks.close()
 	_write(String(args["out"]) + "_looks.json", looks)
 	_write(String(args["out"]) + "_shapes.json", {"people": shapes, "sliders": sliders.map(func(m: Dictionary) -> Dictionary:
 			return {"key": m["key"], "tab": m["tab"], "range": CharacterAppearance.slider_range(String(m["key"]))})})
@@ -64,6 +74,12 @@ func _made(told: Dictionary) -> CharacterAppearance:
 		out.modifiers[CharacterAppearance.modifier_id(key)] = clampf(stored, -1.0, 1.0)
 	out.canonicalise()
 	return out
+
+
+func _store(file: FileAccess, p: Vector3) -> void:
+	file.store_float(p.x)
+	file.store_float(p.y)
+	file.store_float(p.z)
 
 
 func _write(path: String, what: Dictionary) -> void:

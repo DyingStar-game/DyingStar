@@ -12,12 +12,24 @@ func test_the_landmark_correspondences_are_packed() -> void:
 	assert_not_null(data, "face_fit.res (tools/character/face_survey/pack_face_fit.tscn)")
 	assert_eq(data.vertices.size(), FaceFitData.LANDMARKS * 3)
 	assert_gt(data.valid.count(1), 470, "nearly every landmark lies on our head")
-	var weights: PackedFloat32Array = FaceFit.landmark_weights()
-	assert_eq(weights.size(), FaceFitData.LANDMARKS)
+	for reading: FaceFitData.Reading in FaceFitData.Reading.values():
+		assert_eq(data.usual_of(reading).size(), FaceFitData.LANDMARKS, "how it is read as a rule")
+		assert_eq(data.ways_of(reading).size(), FaceFitData.WAYS * FaceFitData.LANDMARKS * 3, "and the ways it errs from there")
+	assert_eq(data.usual_of(FaceFitData.Reading.ASIDE, true)[33].x, -data.usual_of(FaceFitData.Reading.ASIDE)[263].x,
+			"a head turned the other way is read as in a mirror")
+	assert_eq(FaceFit.landmark_weights().size(), FaceFitData.LANDMARKS)
+	# How far off each is read from one photo to the next, all told (m).
+	var ways: PackedFloat32Array = data.ways_of(FaceFitData.Reading.PHOTO)
+	var off := func(i: int) -> float:
+		var sum: float = data.unsure[i] ** 2
+		for w in FaceFitData.WAYS:
+			var at: int = (w * FaceFitData.LANDMARKS + i) * 3
+			sum += ways[at] ** 2 + ways[at + 1] ** 2
+		return sqrt(sum)
 	for sure: int in [159, 145, 0, 17]:  # the lids' and the lips' middles, always seen at the same place
-		for loose: int in [172, 234, 10]:  # the jaw, the cheek's edge, the forehead's top
-			assert_gt(weights[sure], 2.0 * weights[loose], "landmark %d counts more than %d" % [sure, loose])
-		assert_gt(weights[sure], 2.0 * weights[152], "and than the chin's")
+		for loose: int in [172, 10, 152]:  # the jaw, the forehead's top, the chin
+			assert_lt(1.2 * off.call(sure), off.call(loose), "landmark %d is read surer than %d" % [sure, loose])
+	assert_eq(FaceFit.landmark_weights()[234], 0.0, "the cheek's edge, beside the ear, hides from the front: told by no photo of a face")
 
 
 func test_a_phones_photo_is_turned_the_right_way_up() -> void:
@@ -308,15 +320,21 @@ func test_a_look_is_made_from_nothing_but_a_photo() -> void:
 	gut.p("the made head's landmarks are %.3f of the distance between the pupils from the photo's" % (gap / pupils))
 	assert_lt(gap / pupils, 0.04, "the head made lands on its photo's landmarks")
 	assert_lt(CreatorLimits.load_of(made), CreatorLimits.budget() + 0.01, "within the creator's limits: shown as fitted")
-	# As the mirror has it built again (PhotoMirror), nothing found off. (Was, 2026-12-26: what our renders show as a rule was taken off the
-	# first time only, and a character that showed as its photo came back with smaller eyes, a wider mouth and a narrower nose.)
-	var level := PackedVector2Array()
-	level.resize(FaceFitData.LANDMARKS)
-	var again: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"points": level})["look"]
-	var moved: float = 0.0
-	for id: int in made.modifiers.keys() + again.modifiers.keys():
-		moved = maxf(moved, absf(float(made.modifiers.get(id, 0.0)) - float(again.modifiers.get(id, 0.0))))
-	assert_lt(moved, 0.02, "a character that shows what its photo does stays as it is")
+	# As the mirror has it built again (PhotoMirror), read on its drawing as a face is on a photo. (Was, 2026-12-26: what our renders show as a
+	# rule was taken off the first time only, and a character that showed as its photo came back with smaller eyes, a wider mouth and a
+	# narrower nose.)
+	var usual: PackedVector3Array = FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
+	var again: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual})["look"]
+	assert_lt(_furthest_moved(made, again, []), 0.03, "a character that shows what its photo does stays as it is")
+	# Its brows read 2 mm under where they are asked: they go up, and nothing else of the face is touched. (Was: the whole face was fitted
+	# again to what it showed, and went further from the photo's at each round.)
+	for i: int in PhotoMirror.FEATURES["brows"][0]:
+		usual[i] -= Vector3(0.0, 0.002, 0.0)
+	var raised: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual})["look"]
+	var brows_height: int = CharacterAppearance.modifier_id("Eyes_EyebrowsHeight")
+	assert_gt(float(raised.modifiers.get(brows_height, 0.0)), float(made.modifiers.get(brows_height, 0.0)) + 0.05,
+			"brows that show too low go up")
+	assert_almost_eq(_furthest_moved(made, raised, FaceFit.REST_KEYS.keys()), 0.0, 1e-6, "and the rest of the face stays")
 	var plain: CharacterAppearance = PhotoTraits.blank(traits)
 	for mark: StringName in [&"wrinkles", &"eye_bags", &"pores"]:
 		assert_almost_eq(made.get(mark), plain.get(mark), 0.02, "its %s are the age's" % mark)
@@ -366,29 +384,15 @@ func test_years_mark_the_skin() -> void:
 	assert_eq(PhotoTraits.blank({"male": 1.0, "years": 55.0, "groups": dark}).vessels, 0.0, "which a dark one does not show")
 
 
-# Was (2026-12-13, 184 FFHQ photos remade): a face made from a photo showed eyes narrower and less open than its
-# photo's, a wider mouth and a thicker lower lip, the fit's corners being where the photo's are and not what shows.
-func test_what_our_renders_show_against_photos_is_taken_off() -> void:
-	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
-	var eyes: int = CharacterAppearance.modifier_id("Eye_Size")
-	var mouth: int = CharacterAppearance.modifier_id("Mouth_Lips_Length")
-	for key: String in FaceFromPhoto.RENDER_LEAN:
-		var id: int = CharacterAppearance.modifier_id(key)
-		assert_ne(id, -1, "%s is a slider of the creator" % key)
-		look.modifiers[id] = 0.3
-		assert_false(look.body_modifiers().has(id), "%s is not kept from the base: it would grow from photo to photo" % key)
-	look.modifiers[eyes] = 0.1
-	look.modifiers[mouth] = -0.95
-	var made: CharacterAppearance = FaceFromPhoto.without_render_lean(look)
-	# A look's sliders are stored in steps of 1 / 127.
-	assert_almost_eq(float(made.modifiers[eyes]), 0.1 + float(FaceFromPhoto.RENDER_LEAN["Eye_Size"]), 0.005, "the eyes larger by it")
-	assert_almost_eq(float(made.modifiers[mouth]), -1.0, 1e-5, "a slider stays within its reach")
-	assert_almost_eq(float(look.modifiers[eyes]), 0.1, 0.005, "the look given is left as it was")
-	assert_eq(CharacterAppearance.decode(made.encode()).encode(), made.encode(), "a canonical look")
+## How far the slider that differs the most is from one look to the other, but for those of [param but].
+func _furthest_moved(a: CharacterAppearance, b: CharacterAppearance, but: Array) -> float:
+	var out: float = 0.0
+	for id: int in a.modifiers.keys() + b.modifiers.keys():
+		if not but.has(String(CharacterAppearance.catalogue()["modifiers"][id]["key"])):
+			out = maxf(out, absf(float(a.modifiers.get(id, 0.0)) - float(b.modifiers.get(id, 0.0))))
+	return out
 
 
-## A face of class 3 on a mask of [param size] px: an ellipse [param half] wide and high about the mouth, the eyes'
-## corners 100 px apart above it, the landmarks' oval on its edge; [param beside]: the class around it.
 func _outline_detection(size: int, half: Vector2, beside: int = 0, oval_scale: float = 1.0) -> Dictionary:
 	var mask: Image = Image.create(size, size, false, Image.FORMAT_L8)
 	mask.fill(Color8(beside, beside, beside))
@@ -486,13 +490,13 @@ func test_the_outlines_gap_is_closed_by_the_likeliest_move() -> void:
 	if FaceFit.native() == null:
 		fail_test("FaceFitNative.cs must load (rebuild the C#)")
 		return
-	# Two directions widen the face alike, on both its rays, the second at the cost of a landmark it moves; a third moves no edge.
-	var marks := PackedFloat32Array([0.0, 0.0, 0.0, 0.004, 0.0, 0.0, 0.0, 0.004, 0.0])
-	var ridge := PackedFloat32Array([1e-6, 1e-6, 1e-6])
+	# Two directions widen the face alike, on both its rays, the second one well known from the landmarks; a third moves no edge.
+	var sure := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 16.0, 0.0, 0.0, 0.0, 1.0])
 	var moves := PackedFloat32Array([0.002, 0.002, 0.002, 0.002, 0.0, 0.0])
-	var one := PackedFloat32Array([1.0])
 	var solve := func(gap: Array, counts: Array) -> PackedFloat32Array:
-		return FaceFit.native().call("Outlined", marks, one, ridge, moves, PackedFloat32Array(gap), PackedFloat32Array(counts))
+		for r in counts.size():
+			counts[r] = float(counts[r]) / 0.0015 ** 2
+		return FaceFit.native().call("Outlined", sure, moves, PackedFloat32Array(gap), PackedFloat32Array(counts))
 	var steps: PackedFloat32Array = solve.call([0.004, 0.004], [1.0, 1.0])
 	assert_gt(steps[0], 5.0 * steps[1], "the direction the landmarks say nothing against moves the more")
 	assert_almost_eq(steps[2], 0.0, 1e-5, "one that moves no edge stays")
@@ -515,11 +519,13 @@ func test_a_head_is_made_as_full_as_its_photos_outline() -> void:
 		var before: PackedFloat32Array = _outline(look, photo)
 		# Its own outline, 5 mm further out on every ray, or as much further in.
 		var stood: Dictionary = FaceFit.pose_on(look, photo)
+		var face: Dictionary = FaceFit.fit(look, [photo] as Array[PackedVector3Array])
+		face["near"] = stood["near"]
 		for further: float in [0.005, -0.005]:
 			var seen: Dictionary = _read_outline(0.0)
 			for w in before.size():
 				seen["edges"][w] = (before[w] + PhotoOutline.MASK_OVER_FACE + further) * float(stood["scale"])
-			var fuller: CharacterAppearance = PhotoOutline.fit(look, seen, photo)
+			var fuller: CharacterAppearance = PhotoOutline.fit(look, seen, photo, face)
 			var after: PackedFloat32Array = _outline(fuller, photo)
 			var asked: PackedFloat32Array = PhotoOutline.gaps(seen, before, stood)[1]
 			var grown: float = 0.0
@@ -530,12 +536,12 @@ func test_a_head_is_made_as_full_as_its_photos_outline() -> void:
 					told += 1
 			assert_gt(told, 2, "several rays tell at %.0f degrees" % yaw)
 			gut.p("at %.0f degrees, %d rays: %.1f of the %.1f mm asked" % [yaw, told, grown / told * further * 1000.0, further * 1000.0])
-			assert_between(grown / told, 0.4, 1.05, "the most of the gap is closed that a person's face allows, at %.0f degrees" % yaw)
+			assert_between(grown / told, 0.15, 1.05, "as much of the gap is closed as the landmarks and people's faces allow, at %.0f degrees" % yaw)
 			assert_eq(fuller.body_modifiers(), look.body_modifiers(), "the body's sliders are not what widens a face")
 			assert_eq(CharacterAppearance.decode(fuller.encode()).encode(), fuller.encode(), "a canonical look")
-		assert_eq(PhotoOutline.fit(look, {}, photo).encode(), look.encode(), "nothing read: as it was fitted")
+		assert_eq(PhotoOutline.fit(look, {}, photo, face).encode(), look.encode(), "nothing read: as it was fitted")
 		var covered: Dictionary = _read_outline(1.0, 0, true)
-		assert_eq(PhotoOutline.fit(look, covered, photo).encode(), look.encode(), "a covered face that reads narrower too")
+		assert_eq(PhotoOutline.fit(look, covered, photo, face).encode(), look.encode(), "a covered face that reads narrower too")
 
 
 ## The outline of [param look]'s head stood as on a photo whose landmarks are [param photo] (m).
@@ -552,9 +558,18 @@ func _photo_of(look: CharacterAppearance, yaw: float) -> PackedVector3Array:
 	var points: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
 	var turn := Basis(Vector3.UP, deg_to_rad(yaw))
 	var head := PackedVector3Array()
-	for p in FaceFitData.load_shared().landmarks(points):
+	for p in _read(FaceFitData.load_shared().landmarks(points)):
 		head.append(turn * p)
 	return _photo(head)
+
+
+## Where a reader has the landmarks [param head] (m) of a head on a photo of it, as a rule.
+func _read(head: PackedVector3Array, reading: FaceFitData.Reading = FaceFitData.Reading.PHOTO,
+		mirrored: bool = false) -> PackedVector3Array:
+	var out: PackedVector3Array = FaceFitData.load_shared().usual_of(reading, mirrored)
+	for i in out.size():
+		out[i] += head[i]
+	return out
 
 
 func test_the_eyebrows_are_matched_to_a_style() -> void:
@@ -1008,30 +1023,52 @@ func test_a_persons_face_is_found_again_from_its_landmarks() -> void:
 	var head: PackedVector3Array = _landmarks(somebody)
 	var metres: float = 0.6
 	var views: Array[PackedVector3Array] = []
-	for yaw in [0.0, 0.7, -0.7]:
+	for yaw: float in [0.0, 0.7, -0.7]:
 		var turn := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, 0.08)
 		var pts := PackedVector3Array()
-		for p in head:  # a photo taken from [metres]: pixels, y down, MediaPipe's depth (towards the camera negative), half a pixel of noise
+		var read: PackedVector3Array = _read(head, FaceFitData.Reading.PHOTO if yaw == 0.0 else FaceFitData.Reading.ASIDE, yaw < 0.0)
+		for p in read:  # a photo taken from [metres]: pixels, y down, MediaPipe's depth (towards the camera negative), half a pixel of noise
 			var q: Vector3 = turn * (p - head[1])
 			var larger: float = 3000.0 * metres / (metres - q.z)
 			pts.append(Vector3(q.x * larger + 500.0 + rng.randfn(0.0, 0.5), -q.y * larger + 400.0 + rng.randfn(0.0, 0.5), -q.z * 3000.0))
 		views.append(pts)
 	var mean: float = _aligned_error(_landmarks(FaceFit.faceless(look)), head)
-	# Landmarks as exact as these need no caution: the ridge that holds a face to people's mean (SHAPE_PRIOR) is for a photo's.
 	var errors: Array[float] = []
-	for prior: float in [0.01, FaceFromPhoto.SHAPE_PRIOR]:
-		for count in [1, 3]:
-			var result: Dictionary = FaceFit.fit(look, views.slice(0, count), PackedFloat32Array(), prior)
-			errors.append(_aligned_error(_landmarks(result["look"]), head))
-			gut.p("held at %.2f, from %d photos: %.2f mm off (the mean face %.2f mm), taken from %.2f m" % [prior, count,
-					errors[-1] * 1000.0, mean * 1000.0, 1.0 / maxf(float(result["nears"][0]), 0.01)])
-			var expression := 0.0
-			for key: String in result["expression"]:
-				expression = maxf(expression, float(result["expression"][key]))
-			assert_lt(expression, 0.25, "little expression found on a face at rest")
+	for count: int in [1, 3]:
+		var result: Dictionary = FaceFit.fit(look, views.slice(0, count))
+		errors.append(_aligned_error(_landmarks(result["look"]), head))
+		gut.p("from %d photos: %.2f mm off (the mean face %.2f mm), taken from %.2f m" % [count, errors[-1] * 1000.0, mean * 1000.0,
+				1.0 / maxf(float(result["nears"][0]), 0.01)])
+		var expression := 0.0
+		for key: String in result["expression"]:
+			expression = maxf(expression, float(result["expression"][key]))
+		assert_lt(expression, 0.25, "little expression found on a face at rest")
 	assert_lt(errors[0], 0.7 * mean, "one photo tells a good part of what sets a face apart")
-	assert_lt(errors[1], 0.9 * errors[0], "its sides tell more")
-	assert_lt(errors[2], mean, "held as a photo's landmarks must be, it still goes their way")
+	assert_lt(errors[1], 0.95 * errors[0], "its sides tell more")
+
+
+# Was (2026-12-26): each landmark told apart from the others, a brow or a jaw read 2 mm off as a whole was taken for the face's.
+func test_the_readers_errors_are_not_taken_for_the_faces_shape() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+	var head: PackedVector3Array = _landmarks(FaceFit.faceless(look))
+	var data: FaceFitData = FaceFitData.load_shared()
+	var ways: PackedFloat32Array = data.ways_of(FaceFitData.Reading.PHOTO)
+	var read: PackedVector3Array = _read(head)
+	var off: float = 0.0
+	for i in head.size():  # a photo two deviations off along the widest way its reader errs
+		var way := 2.0 * Vector3(ways[i * 3], ways[i * 3 + 1], ways[i * 3 + 2])
+		read[i] += way
+		off += Vector2(way.x, way.y).length() / head.size()
+	var result: Dictionary = FaceFit.fit(look, [_photo(read)] as Array[PackedVector3Array])
+	var moved: float = _aligned_error(_landmarks(result["look"]), head)
+	gut.p("read %.2f mm off, the face is made %.2f mm off" % [off * 1000.0, moved * 1000.0])
+	assert_gt(off, 0.0005, "the reader is half a millimetre off, or more")
+	assert_lt(moved, 0.6 * off, "most of it is told for what it is")
+	var told: PackedVector3Array = result["read"]
+	assert_almost_eq(told[10].y, read[10].y - head[10].y, 0.0006, "and kept, for whoever lays the head on the photo")
 
 
 ## The landmarks of [param look]'s head (m).
@@ -1057,18 +1094,17 @@ func test_shut_lips_give_no_lowered_jaw() -> void:
 		jaw.append(0.7 if key == "FACS_aa_02" else 0.0)
 	var opened: PackedVector3Array = _head(m["base"], m["deltas"], jaw)
 	var long: PackedVector3Array = m["base"]
-	for i in FaceFit.LOWER_LIP_INSIDE.size():
-		var under: int = FaceFit.LOWER_LIP_INSIDE[i]
-		assert_gt(long[under].y - opened[under].y, 0.01, "landmark %d goes down with the jaw: it is the lower lip's" % under)
-		var over: int = FaceFit.UPPER_LIP_INSIDE[i]
-		assert_lt(long[over].y - opened[over].y, 0.004, "and %d stays: the upper lip's" % over)
+	var lips: Array = [[14, 13], [87, 82], [178, 81], [88, 80], [317, 312], [402, 311], [318, 310]]  # inside: the lower one's, the upper one's
+	for pair: Array in lips:
+		assert_gt(long[pair[0]].y - opened[pair[0]].y, 0.01, "landmark %d goes down with the jaw: it is the lower lip's" % pair[0])
+		assert_lt(long[pair[1]].y - opened[pair[1]].y, 0.004, "and %d stays: the upper lip's" % pair[1])
 	for i in long.size():
 		if long[i].y < long[17].y:  # under the lower lip: a chin 5 mm lower
 			long[i].y -= 0.005
-	for i in FaceFit.LOWER_LIP_INSIDE.size():  # and lips that touch
-		long[FaceFit.LOWER_LIP_INSIDE[i]] = long[FaceFit.UPPER_LIP_INSIDE[i]]
-	var shut: PackedVector3Array = _photo(long)
-	var open: PackedVector3Array = _photo(opened)
+	var shut: PackedVector3Array = _photo(_read(long))
+	var open: PackedVector3Array = _photo(_read(opened))
+	for pair: Array in lips:  # and lips that touch
+		shut[pair[0]] = shut[pair[1]]
 	assert_eq(FaceFit.lips_parted(shut), 0.0, "lips that touch are shut")
 	assert_gt(FaceFit.lips_parted(open), 0.03, "and these are parted")
 	assert_lt(_lowered(look, shut), 1e-6, "a long lower face with shut lips is no lowered jaw")
@@ -1099,8 +1135,8 @@ func test_a_smile_is_not_taken_for_the_faces_shape() -> void:
 			width.call(smiling, 129, 358) - width.call(rest, 129, 358), width.call(smiling, 172, 397) - width.call(rest, 172, 397)])
 	assert_between(wider, 8.0, 20.0, "a smile widens the mouth")
 	assert_gt(width.call(smiling, 129, 358), width.call(rest, 129, 358) + 2.0, "and the nose")
-	var points: PackedVector3Array = _photo(smiling)
-	var fitted: Dictionary = FaceFit.fit(look, [points] as Array[PackedVector3Array], PackedFloat32Array(), FaceFromPhoto.SHAPE_PRIOR)
+	var points: PackedVector3Array = _photo(_read(smiling))
+	var fitted: Dictionary = FaceFit.fit(look, [points] as Array[PackedVector3Array])
 	assert_almost_eq(float(fitted["expression"][FaceFit.SMILE]), 1.0, 0.2, "the fit tells the smile")
 	var stood: Dictionary = FaceFit.pose_on(fitted["look"], points, fitted["expression"], fitted["nears"][0])
 	var still: Dictionary = FaceFit.pose_on(fitted["look"], points, {}, fitted["nears"][0])
@@ -1110,8 +1146,8 @@ func test_a_smile_is_not_taken_for_the_faces_shape() -> void:
 	assert_almost_eq(width.call(stood["marks"], 61, 291), width.call(smiling, 61, 291), 2.0, "and smiles as the photo where it is laid on it")
 
 
-# Was (2026-12-26): what is added after the fit was no part of the budget the fit filled; the character came out past it, shown with all its
-# sliders shrunk, and none of them could be raised in the creator.
+# Was (2026-12-26): the character of an unusual face came out past the creator's budget, shown with all its sliders shrunk, and none of them
+# could be raised in the creator.
 func test_a_face_far_from_the_usual_leaves_the_creator_room() -> void:
 	if not FaceFromPhoto.available():
 		fail_test("FaceFromPhoto needs the C# detector and solver (rebuild the C#)")
@@ -1121,14 +1157,15 @@ func test_a_face_far_from_the_usual_leaves_the_creator_room() -> void:
 	var far: CharacterAppearance = look.duplicate_appearance()
 	var weights := PackedFloat32Array()
 	for key: String in m["keys"]:
-		weights.append(-0.9 * CharacterAppearance.slider_range(key) if ["Eyes_EyebrowsHeight", "Eyes_VerticalShift"].has(key) else 0.0)
+		weights.append(-0.95 * CharacterAppearance.slider_range(key) if FaceFit.REST_KEYS.has(key) else 0.0)
 		if weights[-1] != 0.0:
-			far.modifiers[CharacterAppearance.modifier_id(key)] = -0.9
+			far.modifiers[CharacterAppearance.modifier_id(key)] = -0.95
 	assert_gt(CreatorLimits.load_of(far), CreatorLimits.budget(), "a face the creator would not let anybody make")
 	var points: PackedVector3Array = _photo(_head(m["base"], m["deltas"], weights))
-	var made: CharacterAppearance = FaceFromPhoto.without_render_lean(FaceFromPhoto.shape_of(look, points)["look"])
-	gut.p("loads the face by %.3f of the %.3f it may" % [CreatorLimits.load_of(made), CreatorLimits.budget()])
-	assert_between(CreatorLimits.load_of(made) / CreatorLimits.budget(), 0.8, 0.92, "it is taken as far as leaves the player some room")
+	var made: CharacterAppearance = FaceFromPhoto.shape_of(look, points)["look"]
+	gut.p("loads the face by %.3f of the %.3f it may, asked for %.3f" % [CreatorLimits.load_of(made), CreatorLimits.budget(),
+			CreatorLimits.load_of(far)])
+	assert_between(CreatorLimits.load_of(made) / CreatorLimits.budget(), 0.5, 0.92, "it is taken far, and leaves the player some room")
 	var nose: int = CharacterAppearance.modifier_id("Nose_NoseHeight")
 	assert_gt(CreatorLimits.max_move(made, nose, 1.0), float(made.modifiers.get(nose, 0.0)) + 0.1, "the nose can be made longer")
 

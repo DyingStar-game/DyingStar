@@ -2,12 +2,15 @@ using System;
 using Godot;
 
 /// <summary>
-/// A face's shape from its landmarks on one or more photos (FaceFit, the game's photo-to-character): the weights of a
-/// few shape keys (FLAME's identity directions, some of the creator's sliders) that make our head's landmarks land
-/// on the photos'. Rounds alternate:
-///   1. how the head stands on each photo (Stance): its size, turn and place, and from how near it was taken, by Gauss-Newton on what
-///      the photo shows, x and y, from a similarity that MediaPipe's depth starts;
-///   2. the weights, every photo at once, by regularised least squares on the photos' x and y, each key held to its bounds.
+/// A face's shape from its landmarks on one or more photos (FaceFit, the game's photo-to-character): the likeliest weights of a few shape
+/// keys (the ways real heads differ, a photo's expression, some of the creator's sliders), told where a detector reads the landmarks of our
+/// head on the photos and how it errs.
+///
+/// It does not err one landmark at a time: a brow, a jaw, a cheek's edge are read a few millimetres off all together, more so on an
+/// unusual face. Taken for noise of each landmark, those errors went into the faces. So a photo has unknowns of its own beside the head's
+/// weights: how the head stands on it (Stance), from how near it was taken, and how much of each of the reader's usual errors it has. All are looked for together,
+/// by Gauss-Newton on what the photo shows, x and y, each unknown held as the likeliest it is; from a stance that MediaPipe's depth starts.
+///
 /// MediaPipe's depth is no measure of a face but its guess from a mean one: followed, even at 0.15 of x and y, it spoilt the noses (NoW's
 /// scans, 2026-12-26: 1.86 mm off, 1.68 without, a mean face's 1.66).
 /// The landmarks' model (their positions on the base head and each key's displacement of them) comes from the
@@ -16,13 +19,14 @@ using Godot;
 public partial class FaceFitNative : RefCounted
 {
     /// <summary>
-    /// How near a photo was taken, 1 over the metres to the head: what is likely before its landmarks say, how far they may take it from
-    /// there, and how exact one of them is on the head (m). A face from an arm's length has a nose a tenth larger than from across a room. On
-    /// NoW's photos (2026-12-26) the selfies come out at 0.52 m, those somebody else took with a phone at 0.7 to 0.9.
+    /// How near a photo was taken, 1 over the metres to the head: what is likely before its landmarks say, and how far they may take it
+    /// from there. A face from an arm's length has a nose a tenth larger than from across a room.
     /// </summary>
-    private const double UsualNear = 0.7, NearSpread = 0.8, MostNear = 3.0, LandmarkNoise = 0.35e-3;
-    /// <summary>Gauss-Newton's steps for a stance: from nowhere, and from the last round's.</summary>
-    private const int StanceSteps = 8, StanceAgain = 3;
+    private const double UsualNear = 1.0 / 1.2, NearSpread = 0.6, MostNear = 3.0;
+    /// <summary>Gauss-Newton's steps for a stance alone.</summary>
+    private const int StanceSteps = 8;
+    /// <summary>The unknowns of a stance: a turn about x, y and z, a move across and up (m), its size (a logarithm), its nearness.</summary>
+    private const int StanceUnknowns = 7;
 
     /// <summary>
     /// How a head stands on a photo: a point h of it (m) is at q = Turn * (h - Middle) before the camera (x right, y up, z towards it, m), and falls
@@ -40,6 +44,17 @@ public partial class FaceFitNative : RefCounted
         {
             double size = Scale / (1.0 - Near * before.Z);
             return new Vector2((float)(At.X + size * before.X), (float)(At.Y + size * before.Y));
+        }
+
+        /// <summary>Moved by the step of its StanceUnknowns that [steps] has from [at] on.</summary>
+        public void Move(double[] steps, int at)
+        {
+            var turned = new Vector3((float)steps[at], (float)steps[at + 1], (float)steps[at + 2]);
+            if (turned.Length() > 1e-12)
+                Turn = new Basis(turned.Normalized(), turned.Length()) * Turn;
+            At += new Vector3((float)(steps[at + 3] * Scale), (float)(steps[at + 4] * Scale), 0.0f);
+            Scale *= Math.Exp(Math.Clamp(steps[at + 5], -0.2, 0.2));
+            Near = Math.Clamp(Near + steps[at + 6], 0.0, MostNear);
         }
 
         /// <summary>
@@ -108,82 +123,303 @@ public partial class FaceFitNative : RefCounted
         return reach;
     }
 
+    /// <summary>A photo the head is fitted to, and what is looked for of it alone.</summary>
+    private sealed class Photo
+    {
+        public Vector3[] Points;
+        public float[] Counts, Ways;
+        public Vector3[] Off;
+        public double Near;
+        /// <summary>How many Ways, and where theirs and the stance's unknowns are among them all.</summary>
+        public int WayCount, WaysAt, StanceAt;
+        public Stance Stance;
+    }
+
     /// <summary>
-    /// [baseLandmarks]: our head's N landmarks (m, +Y up, the face looking along +Z), [normals]: their skin's normals.
-    /// [deltas]: K x N x 3, each key's
-    /// displacement of them at weight 1. [lower] / [upper]: each key's bounds; [prior]: each key's ridge (m^2 a unit
-    /// of weight squared, per unit of landmark weight). [landmarkWeights]: per landmark (0 to leave it out).
-    /// [views]: per photo a Dictionary { "points": Vector3[] N (photo pixels: x right, y down, z MediaPipe's: towards
-    /// the camera negative), "weight": float, "near": 1 over the metres it was taken from, looked for without it }. Returns { "weights":
-    /// float[] K, "poses": an Array of Stance.Told()'s, "nears": float[] (1 over metres, per photo), "rms": residual (m, on the head) }.
-    /// [priorMean]: per key, the weight its ridge pulls it towards, or null / empty for none (0). [loadDown] / [loadUp]: what a key loads
-    /// the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and [budget] the most they may come to together:
-    /// the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such limit. [loadAfter]: per key, what is added
-    /// to its weight once the face is fitted, which loads it too (null / empty: nothing).
+    /// [baseLandmarks]: our head's N landmarks (m, +Y up, the face looking along +Z), [normals]: their skin's normals. [deltas]: K x N x 3,
+    /// each key's displacement of them at weight 1. [lower] / [upper]: each key's bounds; [prior]: how sure it is that a key is not moved (1
+    /// over the square of what is usual of its weight). [views]: per photo a Dictionary { "points": Vector3[] N (photo pixels: x right, y
+    /// down, z MediaPipe's: towards the camera negative), "counts": float[] N (how surely each landmark is read: 1 over the square of the
+    /// metres it is off on the head, 0 to leave it out), "off": Vector3[] N or nothing (m, on the head: what the reader adds to every
+    /// photo's landmarks), "ways": float[] M x N x 3 or nothing (the ways it errs from a photo to the next, one deviation each), "near": 1
+    /// over the metres it was taken from, looked for where it is under 0 or missing }.
+    /// Returns { "weights": float[] K, "poses": an Array of Stance.Told()'s, "nears": float[] (1 over metres, per photo), "read": an Array of
+    /// Vector3[] N (m, on the head: how far off it reads each landmark there, both told together), "rms": what is left between the
+    /// landmarks (m, on the head), "head": Vector3[] N, the landmarks moved by the first [toldTogether] keys alone, "sure": float[] T x T, how
+    /// surely those are then known, together (the inverse of their covariance) }.
+    /// [loadDown] / [loadUp]: what a key loads the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and
+    /// [budget] the most they may come to together: the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such
+    /// limit.
     /// </summary>
     public Godot.Collections.Dictionary Fit(Vector3[] baseLandmarks, Vector3[] normals, float[] deltas, float[] lower, float[] upper,
-        float[] prior, float[] landmarkWeights, Godot.Collections.Array views, int rounds, float[] priorMean = null, float[] loadDown = null,
-        float[] loadUp = null, double budget = 0.0, float[] loadAfter = null)
+        float[] prior, Godot.Collections.Array views, int rounds, int toldTogether, float[] loadDown, float[] loadUp, double budget)
     {
-        int n = baseLandmarks.Length;
-        int k = prior.Length;
-        var w = new double[k];
-        for (int j = 0; priorMean != null && j < Math.Min(k, priorMean.Length); j++)
-            w[j] = priorMean[j];
-        var poses = new Stance[views.Count];
-        var near = new double[views.Count];
-        var obs = new Vector3[views.Count][];
-        var viewWeight = new double[views.Count];
-        for (int v = 0; v < views.Count; v++)
+        int k = prior.Length, all = k;
+        var photos = new Photo[views.Count];
+        for (int v = 0; v < photos.Length; v++)
         {
-            var view = (Godot.Collections.Dictionary)views[v];
-            Vector3[] pts = (Vector3[])view["points"];
-            obs[v] = new Vector3[n];
-            for (int i = 0; i < n; i++)
-                obs[v][i] = new Vector3(pts[i].X, -pts[i].Y, -pts[i].Z);
-            viewWeight[v] = view.ContainsKey("weight") ? (double)view["weight"] : 1.0;
-            near[v] = view.ContainsKey("near") ? (double)view["near"] : -1.0;
+            photos[v] = PhotoOf((Godot.Collections.Dictionary)views[v], baseLandmarks.Length);
+            photos[v].WaysAt = all;
+            all += photos[v].WayCount;
         }
-        var head = new Vector3[n];
-        var seen = new float[views.Count][];
-        double rms = 0.0;
+        var w = new double[all];
+        foreach (Photo photo in photos)
+        {
+            photo.StanceAt = all;
+            all += StanceUnknowns;
+        }
+        // (The keys alone have bounds and load the face.)
+        float[] least = Widened(lower, all, float.MinValue), most = Widened(upper, all, float.MaxValue);
+        var limits = new Limits(Widened(loadDown, all, 0.0f), Widened(loadUp, all, 0.0f), budget, all);
+        double[,] a = null;
         double price = 0.0;  // what a unit of load costs, once the budget is full (SolveWithin)
         for (int round = 0; round < rounds; round++)
         {
-            for (int i = 0; i < n; i++)
+            a = new double[all, all];
+            var b = new double[all];
+            Vector3[] head = Moved(baseLandmarks, deltas, w, 0, k);
+            foreach (Photo photo in photos)
             {
-                double x = baseLandmarks[i].X, y = baseLandmarks[i].Y, z = baseLandmarks[i].Z;
-                for (int j = 0; j < k; j++)
-                {
-                    int at = (j * n + i) * 3;
-                    x += w[j] * deltas[at];
-                    y += w[j] * deltas[at + 1];
-                    z += w[j] * deltas[at + 2];
-                }
-                head[i] = new Vector3((float)x, (float)y, (float)z);
-            }
-            for (int v = 0; v < views.Count; v++)
-            {
+                Vector3[] shows = Shown(photo, head, w);
                 if (round == 0)
-                    poses[v] = StanceOf(head, normals, landmarkWeights, obs[v], near[v]);
-                else
-                    Settle(ref poses[v], head, normals, landmarkWeights, obs[v], near[v] < 0.0, StanceAgain);
-                seen[v] = Visible(normals, landmarkWeights, poses[v].Turn);
+                    photo.Stance = StanceOf(shows, normals, photo.Counts, photo.Points, photo.Near);
+                Gather(photo, shows, normals, deltas, k, w, a, b);
             }
-            w = SolveWeights(baseLandmarks, deltas, lower, upper, prior, priorMean, seen, obs, poses, viewWeight,
-                new Limits(loadDown, loadUp, loadAfter, budget, k), round < rounds - 1 ? 2 : 8, head, w, ref price, out rms);
+            for (int j = 0; j < w.Length; j++)
+                a[j, j] += j < k ? prior[j] : 1.0;
+            double[] found = SolveWithin(a, b, least, most, limits, round < rounds - 1 ? 2 : 8, ref price);
+            Array.Copy(found, w, w.Length);
+            foreach (Photo photo in photos)
+                photo.Stance.Move(found, photo.StanceAt);
         }
-        var weights = new float[k];
-        for (int j = 0; j < k; j++)
-            weights[j] = (float)w[j];
-        var poseArray = new Godot.Collections.Array();
-        var nears = new float[views.Count];
-        for (int v = 0; v < views.Count; v++)
+        var out_ = new Godot.Collections.Dictionary { ["weights"] = Singles(w, 0, k) };
+        var poses = new Godot.Collections.Array();
+        var read = new Godot.Collections.Array();
+        var nears = new float[photos.Length];
+        Vector3[] fitted = Moved(baseLandmarks, deltas, w, 0, k);
+        double left = 0.0, counted = 0.0;
+        for (int v = 0; v < photos.Length; v++)
         {
-            poseArray.Add(poses[v].Told());
-            nears[v] = (float)poses[v].Near;
+            Photo photo = photos[v];
+            poses.Add(photo.Stance.Told());
+            nears[v] = (float)photo.Stance.Near;
+            Vector3[] shows = Shown(photo, fitted, w);
+            float[] seen = Visible(normals, photo.Counts, photo.Stance.Turn);
+            var off = new Vector3[shows.Length];
+            for (int i = 0; i < shows.Length; i++)
+            {
+                off[i] = shows[i] - fitted[i];
+                Vector2 on = photo.Stance.Lay(photo.Stance.Before(shows[i]));
+                double x = (on.X - photo.Points[i].X) / photo.Stance.Scale, y = (on.Y - photo.Points[i].Y) / photo.Stance.Scale;
+                left += seen[i] * (x * x + y * y);
+                counted += seen[i];
+            }
+            read.Add(off);
         }
-        return new Godot.Collections.Dictionary { ["weights"] = weights, ["poses"] = poseArray, ["nears"] = nears, ["rms"] = rms };
+        out_["poses"] = poses;
+        out_["read"] = read;
+        out_["nears"] = nears;
+        out_["rms"] = Math.Sqrt(left / Math.Max(counted, 1e-12));
+        if (toldTogether > 0)
+        {
+            out_["head"] = Moved(baseLandmarks, deltas, w, 0, toldTogether);
+            out_["sure"] = Sure(a, toldTogether, j => j < k && (w[j] <= lower[j] || w[j] >= upper[j]));
+        }
+        return out_;
+    }
+
+    private static Photo PhotoOf(Godot.Collections.Dictionary view, int n)
+    {
+        float[] ways = view.ContainsKey("ways") ? (float[])view["ways"] : Array.Empty<float>();
+        Vector3[] off = view.ContainsKey("off") ? (Vector3[])view["off"] : Array.Empty<Vector3>();
+        return new Photo
+        {
+            Points = Observed((Vector3[])view["points"]), Counts = (float[])view["counts"], Ways = ways, WayCount = ways.Length / (3 * n),
+            Off = off.Length == n ? off : null, Near = view.ContainsKey("near") ? (double)view["near"] : -1.0,
+        };
+    }
+
+    private static float[] Widened(float[] values, int size, float with)
+    {
+        var wide = new float[size];
+        int count = values == null ? 0 : Math.Min(values.Length, size);
+        for (int j = 0; j < size; j++)
+            wide[j] = j < count ? values[j] : with;
+        return wide;
+    }
+
+    private static float[] Singles(double[] values, int from, int count)
+    {
+        var out_ = new float[count];
+        for (int j = 0; j < count; j++)
+            out_[j] = (float)values[from + j];
+        return out_;
+    }
+
+    /// <summary>[points] moved by the [count] keys of [deltas] whose weights are [w]'s from [from] on.</summary>
+    private static Vector3[] Moved(Vector3[] points, float[] deltas, double[] w, int from, int count)
+    {
+        int n = points.Length;
+        var moved = new Vector3[n];
+        for (int i = 0; i < n; i++)
+        {
+            double x = points[i].X, y = points[i].Y, z = points[i].Z;
+            for (int j = 0; j < count; j++)
+            {
+                int at = (j * n + i) * 3;
+                double weight = w[from + j];
+                x += weight * deltas[at];
+                y += weight * deltas[at + 1];
+                z += weight * deltas[at + 2];
+            }
+            moved[i] = new Vector3((float)x, (float)y, (float)z);
+        }
+        return moved;
+    }
+
+    /// <summary>Where the reader has the landmarks of [head] on [photo]: the errors it makes on all, and those it makes there, on top.</summary>
+    private static Vector3[] Shown(Photo photo, Vector3[] head, double[] w)
+    {
+        Vector3[] shows = Moved(head, photo.Ways, w, photo.WaysAt, photo.WayCount);
+        for (int i = 0; photo.Off != null && i < shows.Length; i++)
+            shows[i] += photo.Off[i];
+        return shows;
+    }
+
+    /// <summary>
+    /// Adds to the normal equations [a] x = [b] what [photo] says of the unknowns: the keys' weights, how much it has of each way the reader
+    /// errs (both as they are, [w] being the last found), and a step of its stance. [shows]: its Shown() landmarks.
+    /// </summary>
+    private static void Gather(Photo photo, Vector3[] shows, Vector3[] normals, float[] deltas, int k, double[] w, double[,] a, double[] b)
+    {
+        int n = shows.Length, weights = k + photo.WayCount, count = weights + StanceUnknowns;
+        Stance pose = photo.Stance;
+        float[] seen = Visible(normals, photo.Counts, pose.Turn);
+        // One row a landmark shown and an axis: per unknown what it moves there, and that times the row's weight.
+        var moved = new double[count][];
+        var weighed = new double[count][];
+        for (int j = 0; j < count; j++)
+        {
+            moved[j] = new double[2 * n];
+            weighed[j] = new double[2 * n];
+        }
+        var told = new double[2 * n];
+        var steps = new double[2, StanceUnknowns];
+        int rows = 0;
+        for (int i = 0; i < n; i++)
+        {
+            double counts = seen[i];
+            if (counts <= 0.0)
+                continue;
+            // On the photo, at the head's scale, about the head of the weights so far: what a move towards the camera enlarges.
+            Vector3 q = pose.Before(shows[i]);
+            double f = 1.0 / (1.0 - pose.Near * q.Z), bend = f * f * pose.Near;
+            told[rows] = (photo.Points[i].X - pose.At.X) / pose.Scale - q.X * f;
+            told[rows + 1] = (photo.Points[i].Y - pose.At.Y) / pose.Scale - q.Y * f;
+            for (int j = 0; j < weights; j++)
+            {
+                float[] from = j < k ? deltas : photo.Ways;
+                int at = ((j < k ? j : j - k) * n + i) * 3;
+                Vector3 move = pose.Turn * new Vector3(from[at], from[at + 1], from[at + 2]);
+                double x = move.X * f + q.X * bend * move.Z, y = move.Y * f + q.Y * bend * move.Z;
+                double now = w[j < k ? j : photo.WaysAt + j - k];
+                moved[j][rows] = x;
+                moved[j][rows + 1] = y;
+                told[rows] += now * x;
+                told[rows + 1] += now * y;
+            }
+            StanceRows(q, f, bend, steps);
+            for (int j = 0; j < StanceUnknowns; j++)
+            {
+                moved[weights + j][rows] = steps[0, j];
+                moved[weights + j][rows + 1] = steps[1, j];
+            }
+            for (int j = 0; j < count; j++)
+            {
+                weighed[j][rows] = counts * moved[j][rows];
+                weighed[j][rows + 1] = counts * moved[j][rows + 1];
+            }
+            rows += 2;
+        }
+        int Place(int j) => j < k ? j : j < weights ? photo.WaysAt + j - k : photo.StanceAt + j - weights;
+        // The unknowns against each other, on every core: nine tenths of the time a face takes to fit.
+        System.Threading.Tasks.Parallel.For(0, count, j =>
+        {
+            double[] mine = weighed[j];
+            int row = Place(j);
+            for (int l = j; l < count; l++)
+            {
+                double[] other = moved[l];
+                double sum = 0.0;
+                for (int r = 0; r < rows; r++)
+                    sum += mine[r] * other[r];
+                a[row, Place(l)] += sum;
+                if (l != j)
+                    a[Place(l), row] += sum;
+            }
+            double all = 0.0;
+            for (int r = 0; r < rows; r++)
+                all += mine[r] * told[r];
+            b[row] += all;
+        });
+        HoldStance(a, b, photo.StanceAt, pose.Near, photo.Near < 0.0);
+    }
+
+    /// <summary>
+    /// Of the unknowns of a stance from [at] on: its nearness held to what is usual where it is looked for ([free]), else to what it is; and the
+    /// others kept solvable.
+    /// </summary>
+    private static void HoldStance(double[,] a, double[] b, int at, double near, bool free)
+    {
+        int last = at + StanceUnknowns - 1;
+        if (free)
+        {
+            a[last, last] += 1.0 / (NearSpread * NearSpread);
+            b[last] += (UsualNear - near) / (NearSpread * NearSpread);
+        }
+        else
+        {
+            for (int j = 0; j < b.Length; j++)
+                a[last, j] = a[j, last] = 0.0;
+            a[last, last] = 1.0;
+            b[last] = 0.0;
+        }
+        for (int j = at; j <= last; j++)
+            a[j, j] *= 1.0 + 1e-9;
+    }
+
+    /// <summary>
+    /// How surely the first [count] unknowns of the normal equations [a] are known, together, whatever the others are (the inverse of their
+    /// covariance: the others' share taken off), those [known] left out.
+    /// </summary>
+    private static float[] Sure(double[,] a, int count, Func<int, bool> known)
+    {
+        var others = new System.Collections.Generic.List<int>();
+        for (int j = count; j < a.GetLength(0); j++)
+            if (!known(j))
+                others.Add(j);
+        int m = others.Count;
+        var held = new double[m, m];
+        for (int x = 0; x < m; x++)
+            for (int y = 0; y < m; y++)
+                held[x, y] = a[others[x], others[y]];
+        var none = new double?[m];
+        var sure = new float[count * count];
+        System.Threading.Tasks.Parallel.For(0, count, l =>
+        {
+            var column = new double[m];
+            for (int x = 0; x < m; x++)
+                column[x] = a[others[x], l];
+            double[] solved = SolveFixed(held, column, none);
+            for (int j = 0; j < count; j++)
+            {
+                double sum = a[j, l];
+                for (int x = 0; x < m; x++)
+                    sum -= a[j, others[x]] * solved[x];
+                sure[j * count + l] = (float)sum;
+            }
+        });
+        return sure;
     }
 
     /// <summary>
@@ -210,43 +446,28 @@ public partial class FaceFitNative : RefCounted
     }
 
     /// <summary>
-    /// The smallest change of a head fitted to a photo's landmarks that brings its outline to the photo's: its keys' steps. [marks] (K keys x N
-    /// landmarks x 3): what each key moves of the landmarks at weight 1 (m), [landmarkWeights]: how much each counts (the mean of them is what
-    /// a move is counted in); [prior]: each key's ridge (m^2 a unit of weight squared); [moves] (K x R): how far it moves the outline along each
-    /// ray (m), [gap]: how much further each ray must go (m), [counts]: how much its square counts against the landmarks' mean (0: not told).
+    /// The likeliest change of a head fitted to a photo's landmarks once its outline is told too: its keys' steps. [sure] (K x K): how surely
+    /// they are known from the landmarks (Fit's); [moves] (K x R): how far each moves the outline along each ray at weight 1 (m), [gap]: how
+    /// much further each ray must go (m), [counts]: how surely it is read (1 over the square of the metres it is off; 0: not told).
     /// </summary>
-    public float[] Outlined(float[] marks, float[] landmarkWeights, float[] prior, float[] moves, float[] gap, float[] counts)
+    public float[] Outlined(float[] sure, float[] moves, float[] gap, float[] counts)
     {
-        int k = prior.Length, n = landmarkWeights.Length, rays = gap.Length;
-        double total = 0.0;
-        foreach (float weight in landmarkWeights)
-            total += weight;
+        int rays = gap.Length, k = moves.Length / Math.Max(rays, 1);
         var a = new double[k, k];
         var b = new double[k];
         for (int j = 0; j < k; j++)
         {
-            for (int l = 0; l <= j; l++)
+            for (int l = 0; l < k; l++)
             {
-                double sum = 0.0;
-                for (int i = 0; i < n; i++)
-                {
-                    int p = (j * n + i) * 3, q = (l * n + i) * 3;
-                    sum += landmarkWeights[i] * ((double)marks[p] * marks[q] + (double)marks[p + 1] * marks[q + 1] + (double)marks[p + 2] * marks[q + 2]);
-                }
-                sum /= Math.Max(total, 1e-9);
+                double sum = sure[j * k + l];
                 for (int r = 0; r < rays; r++)
                     sum += counts[r] * (double)moves[j * rays + r] * moves[l * rays + r];
-                a[j, l] = a[l, j] = sum;
+                a[j, l] = sum;
             }
-            a[j, j] += prior[j];
             for (int r = 0; r < rays; r++)
                 b[j] += counts[r] * (double)moves[j * rays + r] * gap[r];
         }
-        double[] steps = SolveFixed(a, b, new double?[k]);
-        var told = new float[k];
-        for (int j = 0; j < k; j++)
-            told[j] = (float)steps[j];
-        return told;
+        return Singles(SolveFixed(a, b, new double?[k]), 0, k);
     }
 
     /// <summary>
@@ -306,73 +527,59 @@ public partial class FaceFitNative : RefCounted
             Middle = middle, Scale = laid.Item1, Turn = laid.Item2, Near = near < 0.0 ? UsualNear : near,
             At = laid.Item2 * middle * (float)laid.Item1 + laid.Item3,
         };
-        Settle(ref stance, head, normals, weights, obs, near < 0.0, StanceSteps);
+        Settle(ref stance, head, normals, weights, obs, near < 0.0);
         return stance;
     }
 
     /// <summary>
-    /// Gauss-Newton's [steps] of a stance on the landmarks' x and y: its turn, place and size and, where [free], from how near it was taken.
+    /// Gauss-Newton's steps of a stance on the landmarks' x and y: its turn, place and size and, where [free], from how near it was taken.
     /// </summary>
-    private static void Settle(ref Stance stance, Vector3[] head, Vector3[] normals, float[] weights, Vector3[] obs, bool free, int steps)
+    private static void Settle(ref Stance stance, Vector3[] head, Vector3[] normals, float[] weights, Vector3[] obs, bool free)
     {
-        const int Unknown = 7;
-        var row = new double[2, Unknown];
-        for (int step = 0; step < steps; step++)
+        var rows = new double[2, StanceUnknowns];
+        for (int step = 0; step < StanceSteps; step++)
         {
             float[] shown = Visible(normals, weights, stance.Turn);
-            var m = new double[Unknown, Unknown];
-            var g = new double[Unknown];
-            double sum = 0.0, scale = stance.Scale, near = stance.Near;
+            var a = new double[StanceUnknowns, StanceUnknowns];
+            var b = new double[StanceUnknowns];
             for (int i = 0; i < head.Length; i++)
             {
                 double w = shown[i];
                 if (w <= 0.0)
                     continue;
-                sum += w;
                 Vector3 q = stance.Before(head[i]);
-                double f = 1.0 / (1.0 - near * q.Z), bend = f * f * near;
-                double[] off = { (obs[i].X - stance.At.X) / scale - q.X * f, (obs[i].Y - stance.At.Y) / scale - q.Y * f };
-                for (int axis = 0; axis < 2; axis++)
+                double f = 1.0 / (1.0 - stance.Near * q.Z);
+                double offX = (obs[i].X - stance.At.X) / stance.Scale - q.X * f, offY = (obs[i].Y - stance.At.Y) / stance.Scale - q.Y * f;
+                StanceRows(q, f, f * f * stance.Near, rows);
+                for (int j = 0; j < StanceUnknowns; j++)
                 {
-                    double at = axis == 0 ? q.X : q.Y;
-                    // Turned a little about x, y, z: q moves by the axis crossed with it.
-                    row[axis, 0] = (axis == 0 ? 0.0 : -q.Z * f) + at * bend * q.Y;
-                    row[axis, 1] = (axis == 0 ? q.Z * f : 0.0) - at * bend * q.X;
-                    row[axis, 2] = axis == 0 ? -q.Y * f : q.X * f;
-                    row[axis, 3] = axis == 0 ? 1.0 : 0.0;
-                    row[axis, 4] = axis == 0 ? 0.0 : 1.0;
-                    row[axis, 5] = at * f;
-                    row[axis, 6] = at * f * f * q.Z;
-                    for (int a = 0; a < Unknown; a++)
-                    {
-                        g[a] += w * row[axis, a] * off[axis];
-                        for (int b = 0; b < Unknown; b++)
-                            m[a, b] += w * row[axis, a] * row[axis, b];
-                    }
+                    b[j] += w * (rows[0, j] * offX + rows[1, j] * offY);
+                    for (int l = 0; l < StanceUnknowns; l++)
+                        a[j, l] += w * (rows[0, j] * rows[0, l] + rows[1, j] * rows[1, l]);
                 }
             }
-            if (free)
-            {
-                double hold = LandmarkNoise * LandmarkNoise * sum / (NearSpread * NearSpread);
-                m[6, 6] += hold;
-                g[6] += hold * (UsualNear - near);
-            }
-            else
-            {
-                for (int a = 0; a < Unknown; a++)
-                    m[6, a] = m[a, 6] = 0.0;
-                m[6, 6] = 1.0;
-                g[6] = 0.0;
-            }
-            for (int a = 0; a < Unknown; a++)
-                m[a, a] *= 1.0 + 1e-9;
-            double[] d = SolveFixed(m, g, new double?[Unknown]);
-            var turned = new Vector3((float)d[0], (float)d[1], (float)d[2]);
-            if (turned.Length() > 1e-12)
-                stance.Turn = new Basis(turned.Normalized(), turned.Length()) * stance.Turn;
-            stance.At += new Vector3((float)(d[3] * scale), (float)(d[4] * scale), 0.0f);
-            stance.Scale = scale * Math.Exp(Math.Clamp(d[5], -0.2, 0.2));
-            stance.Near = Math.Clamp(near + d[6], 0.0, MostNear);
+            HoldStance(a, b, 0, stance.Near, free);
+            stance.Move(SolveFixed(a, b, new double?[StanceUnknowns]), 0);
+        }
+    }
+
+    /// <summary>
+    /// How a point [q] before the camera moves on the photo (m, at the head's scale; rows: x and y) with each unknown of the stance, enlarged [f]
+    /// times there and by [bend] more a metre nearer.
+    /// </summary>
+    private static void StanceRows(Vector3 q, double f, double bend, double[,] rows)
+    {
+        for (int axis = 0; axis < 2; axis++)
+        {
+            double at = axis == 0 ? q.X : q.Y;
+            // Turned a little about x, y, z: q moves by the axis crossed with it.
+            rows[axis, 0] = (axis == 0 ? 0.0 : -q.Z * f) + at * bend * q.Y;
+            rows[axis, 1] = (axis == 0 ? q.Z * f : 0.0) - at * bend * q.X;
+            rows[axis, 2] = axis == 0 ? -q.Y * f : q.X * f;
+            rows[axis, 3] = axis == 0 ? 1.0 : 0.0;
+            rows[axis, 4] = axis == 0 ? 0.0 : 1.0;
+            rows[axis, 5] = at * f;
+            rows[axis, 6] = at * f * f * q.Z;
         }
     }
 
@@ -498,127 +705,28 @@ public partial class FaceFitNative : RefCounted
         return new[] { v[0, best], v[1, best], v[2, best], v[3, best] };
     }
 
-    // --- weights: regularised least squares in the cameras' frames ---------------------------------------
-
-    private static double[] SolveWeights(Vector3[] baseLandmarks, float[] deltas, float[] lower, float[] upper, float[] prior,
-        float[] priorMean, float[][] landmarkWeights, Vector3[][] obs, Stance[] poses, double[] viewWeight,
-        Limits limits, int steps, Vector3[] about, double[] so, ref double price, out double rms)
-    {
-        int n = baseLandmarks.Length, k = prior.Length;
-        var ata = new double[k, k];
-        var atb = new double[k];
-        double total = 0.0;
-        // One row a landmark shown, a photo and an axis: per key what it moves there, and that times the row's weight.
-        var moved = new double[k][];
-        var weighed = new double[k][];
-        for (int j = 0; j < k; j++)
-        {
-            moved[j] = new double[obs.Length * n * 2];
-            weighed[j] = new double[obs.Length * n * 2];
-        }
-        int rows = 0;
-        for (int v = 0; v < obs.Length; v++)
-        {
-            Stance pose = poses[v];
-            for (int i = 0; i < n; i++)
-            {
-                double wi = landmarkWeights[v][i] * viewWeight[v];
-                if (wi <= 0.0)
-                    continue;
-                // On the photo, at the head's scale, about the head of the weights so far ([about]): what a move towards the camera enlarges.
-                Vector3 q = pose.Before(about[i]);
-                double f = 1.0 / (1.0 - pose.Near * q.Z), bend = f * f * pose.Near;
-                double offX = (obs[v][i].X - pose.At.X) / pose.Scale - q.X * f, offY = (obs[v][i].Y - pose.At.Y) / pose.Scale - q.Y * f;
-                for (int j = 0; j < k; j++)
-                {
-                    int at = (j * n + i) * 3;
-                    Vector3 dk = pose.Turn * new Vector3(deltas[at], deltas[at + 1], deltas[at + 2]);
-                    double x = dk.X * f + q.X * bend * dk.Z, y = dk.Y * f + q.Y * bend * dk.Z;
-                    moved[j][rows] = x;
-                    moved[j][rows + 1] = y;
-                    weighed[j][rows] = wi * x;
-                    weighed[j][rows + 1] = wi * y;
-                    offX += so[j] * x;
-                    offY += so[j] * y;
-                }
-                for (int j = 0; j < k; j++)
-                    atb[j] += weighed[j][rows] * offX + weighed[j][rows + 1] * offY;
-                total += wi * 2.0;
-                rows += 2;
-            }
-        }
-        // The keys against each other, on every core: nine tenths of the time a face takes to fit.
-        System.Threading.Tasks.Parallel.For(0, k, j =>
-        {
-            double[] a = weighed[j];
-            for (int l = j; l < k; l++)
-            {
-                double[] b = moved[l];
-                double sum = 0.0;
-                for (int q = 0; q < rows; q++)
-                    sum += a[q] * b[q];
-                ata[j, l] = sum;
-            }
-        });
-        for (int j = 0; j < k; j++)
-            for (int l = 0; l < j; l++)
-                ata[j, l] = ata[l, j];
-        for (int j = 0; j < k; j++)
-        {
-            ata[j, j] += prior[j] * total;
-            if (priorMean != null && j < priorMean.Length)
-                atb[j] += prior[j] * total * priorMean[j];
-        }
-        double[] w = SolveWithin(ata, atb, lower, upper, limits, steps, ref price);
-        // The residual, for the report (m on the head, all views and axes weighted).
-        double err = 0.0;
-        for (int v = 0; v < obs.Length; v++)
-        {
-            Stance pose = poses[v];
-            for (int i = 0; i < n; i++)
-            {
-                double wi = landmarkWeights[v][i] * viewWeight[v];
-                if (wi <= 0.0)
-                    continue;
-                Vector3 p = baseLandmarks[i];
-                for (int j = 0; j < k; j++)
-                {
-                    int at = (j * n + i) * 3;
-                    p += new Vector3(deltas[at], deltas[at + 1], deltas[at + 2]) * (float)w[j];
-                }
-                Vector2 on = pose.Lay(pose.Before(p));
-                double dx = (on.X - obs[v][i].X) / pose.Scale, dy = (on.Y - obs[v][i].Y) / pose.Scale;
-                err += wi * (dx * dx + dy * dy);
-            }
-        }
-        rms = Math.Sqrt(err / Math.Max(total, 1e-12) * 2.0);
-        return w;
-    }
+    // --- the unknowns, each within its bounds and the face within its budget ------------------------------
 
     /// <summary>
-    /// What a face's weights load it by (Fit's loadDown, loadUp and loadAfter) and the most they may come to; no limit without a budget,
+    /// What a face's weights load it by (Fit's loadDown and loadUp) and the most they may come to; no limit without a budget,
     /// or without a load for each of the [keys].
     /// </summary>
     private readonly struct Limits
     {
-        private readonly float[] _down, _up, _after;
+        private readonly float[] _down, _up;
         private readonly double _budget;
         private readonly bool _any;
 
-        public Limits(float[] down, float[] up, float[] after, double budget, int keys)
+        public Limits(float[] down, float[] up, double budget, int keys)
         {
             _down = down;
             _up = up;
-            _after = after != null && after.Length >= keys ? after : null;
             _budget = budget;
             _any = budget > 0.0 && down != null && up != null && down.Length >= keys && up.Length >= keys;
         }
 
-        /// <summary>What is added to key [j] once the face is fitted.</summary>
-        public double After(int j) => _after != null ? _after[j] : 0.0;
-
-        /// <summary>What key [j] at weight [w] loads the face by, per unit of what it then is squared.</summary>
-        public double Of(int j, double w) => w + After(j) < 0.0 ? _down[j] : _up[j];
+        /// <summary>What key [j] at weight [w] loads the face by, per unit of it squared.</summary>
+        public double Of(int j, double w) => w < 0.0 ? _down[j] : _up[j];
 
         /// <summary>Whether [w] loads the face more than it may be.</summary>
         public bool Past(double[] w)
@@ -627,7 +735,7 @@ public partial class FaceFitNative : RefCounted
                 return false;
             double sum = 0.0;
             for (int j = 0; j < w.Length; j++)
-                sum += Of(j, w[j]) * (w[j] + After(j)) * (w[j] + After(j));
+                sum += Of(j, w[j]) * w[j] * w[j];
             return sum > _budget;
         }
     }
@@ -647,17 +755,12 @@ public partial class FaceFitNative : RefCounted
         var held = new double[k];
         for (int j = 0; j < k; j++)
             held[j] = ata[j, j];
-        var pulled = new double[k];
         double[] side = w;
         double[] At(double at)
         {
             for (int j = 0; j < k; j++)
-            {
-                double load = at * limits.Of(j, side[j]);
-                ata[j, j] = held[j] + load;
-                pulled[j] = atb[j] - load * limits.After(j);  // (towards where it weighs nothing once that is added)
-            }
-            double[] found = SolveBounded(ata, pulled, lower, upper);
+                ata[j, j] = held[j] + at * limits.Of(j, side[j]);
+            double[] found = SolveBounded(ata, atb, lower, upper);
             side = found;
             return found;
         }

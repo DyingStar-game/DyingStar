@@ -117,10 +117,10 @@ func _notification(what: int) -> void:
 
 
 ## Lays the head of [param look] on a photo ([param image], FaceDetectNative.Detect's [param detection] with its mask) for the cuts
-## to be tried on; false when it cannot be. [param over]: how far past its hair they are laid, over()'s for a character made of this photo
-## already (USUAL_OVER where there is none). [param near]: from how near the photo was taken (FaceFit.fit()'s).
-func add(look: CharacterAppearance, image: Image, detection: Dictionary, expression: Dictionary = {},
-		over := PackedFloat32Array(), near: float = -1.0) -> bool:
+## to be tried on; false when it cannot be. [param face]: how it stands there (FaceFromPhoto.shape_of()'s "weights", "near" and
+## "read"; as the photo's landmarks tell where there is none). [param over]: how far past its hair they are laid, over()'s for a
+## character made of this photo already (USUAL_OVER where there is none).
+func add(look: CharacterAppearance, image: Image, detection: Dictionary, face: Dictionary = {}, over := PackedFloat32Array()) -> bool:
 	var mask: Image = detection.get("mask", null)
 	if mask == null or not detection.get("found", false) or not available():
 		return false
@@ -135,7 +135,8 @@ func add(look: CharacterAppearance, image: Image, detection: Dictionary, express
 	var w: int = roundi(2.0 * GRID_SIDE * CELLS_PER_UNIT)
 	var h: int = roundi((GRID_ABOVE + GRID_BELOW) * CELLS_PER_UNIT)
 	var seen: Dictionary = FaceFromPhoto.detector().call("Cells", image, mask, corner, cell, w, h, CLASS_HAIR, maxf(1.0, FLOW_SPREAD * unit))
-	var stood: Dictionary = FaceFit.pose_on(look, points, expression, near)
+	var stood: Dictionary = FaceFit.pose_on(look, points, face.get("weights", {}), float(face.get("near", -1.0)),
+			face.get("read", PackedVector3Array()))
 	if seen.is_empty() or stood.is_empty():
 		return false
 	var hair := PackedFloat32Array()

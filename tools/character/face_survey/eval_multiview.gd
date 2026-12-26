@@ -13,7 +13,7 @@ extends Node
 ##
 ## With --heldout="11>02|11>09|11,09>02|11,02>09|0>02|0>09" it asks instead how well a shape fitted to some photos
 ## (before ">"; 0: the mean face, nothing fitted) explains a photo it did not see (after it): the shape held, only
-## the pose and the expression fitted to that photo, the landmarks' residual (mm, on the head). A side photo carries
+## the pose, the expression and the reader's errors fitted to that photo, the landmarks' residual (mm, on the head). A side photo carries
 ## 3D the front does not when, with it, the other side is better explained. Writes <prefix>_heldout.json.
 
 
@@ -114,16 +114,16 @@ func _heldout(args: Dictionary) -> void:
 	var base: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var m: Dictionary = FaceFit.model(base)
 	# The expressions alone, which are the last of its keys.
-	var expressions: int = (m["keys"] as Array[String]).filter(FaceFit.is_expression).size()
-	var deltas: PackedFloat32Array = (m["deltas"] as PackedFloat32Array).slice(-expressions * FaceFitData.LANDMARKS * 3)
+	var worn: Array[String] = (m["keys"] as Array[String]).filter(FaceFit.is_expression)
+	var deltas: PackedFloat32Array = (m["deltas"] as PackedFloat32Array).slice(-worn.size() * FaceFitData.LANDMARKS * 3)
 	var none := PackedFloat32Array()
-	var whole := PackedFloat32Array()
+	var lower := PackedFloat32Array()
+	var upper := PackedFloat32Array()
 	var prior := PackedFloat32Array()
-	none.resize(expressions)
-	whole.resize(expressions)
-	whole.fill(1.0)
-	prior.resize(expressions)
-	prior.fill(FaceFit.EXPRESSION_PRIOR)
+	for key in worn:
+		lower.append(0.0)
+		upper.append(FaceFit._most(key))
+		prior.append(1.0 / FaceFit._usual(key) ** 2)
 	var report: Array = []
 	for person in range(int(range_text[0]), int(range_text[1]) + 1):
 		var cache: Dictionary = {}
@@ -143,9 +143,10 @@ func _heldout(args: Dictionary) -> void:
 				if views.size() != sides[0].split(",").size():
 					continue
 				made = FaceFromPhoto.shape_of(base, views[0], views.slice(1))["look"]
-			var result: Dictionary = FaceFit.native().call("Fit", _shape(made), m["normals"], deltas, none, whole, prior,
-					FaceFit.landmark_weights(), [{"points": target, "weight": 1.0, "near": -1.0}], FaceFit.ROUNDS, none, PackedFloat32Array(),
-					PackedFloat32Array(), 0.0)
+			var aside: bool = absf(FaceFit.turn(target)) >= FacePhotoCheck.MIN_SIDE_TURN
+			var view: Dictionary = FaceFit._view(target, FaceFitData.Reading.ASIDE if aside else FaceFitData.Reading.PHOTO, -1.0)
+			var result: Dictionary = FaceFit.native().call("Fit", _shape(made), m["normals"], deltas, lower, upper, prior, [view],
+					FaceFit.ROUNDS, 0, none, none, 0.0, none)
 			entry[test] = float(result["rms"]) * 1000.0
 		report.append(entry)
 		print("PERSON %d %s" % [person, entry])

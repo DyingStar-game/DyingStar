@@ -2,12 +2,13 @@ class_name PhotoMirror
 extends RefCounted
 
 ## A character made from a photo, looked at as the photo looks at its person, and put right by what differs (the
-## photo-to-character). The game's readers were set on photos and on tables of our heads: on one head drawn they do not land
-## where the tables say -- a brow is where its hairs are, not where its skin is, a lid where the lashes' shade ends -- and what
-## a photo asked for was not what the character showed (2026-12-25, 24 photos never seen: the brows' height followed the
-## photos' with r = 0.51, the eyes' opening with 0.63, where the nose and the jaw are at 0.8). So the character is drawn
-## (CreatorPreview.seen) from the photo's own angle and read by the same reader: how far it shows from what it was asked is its
-## lean(), and it is built again with that taken off (FaceFromPhoto.build).
+## photo-to-character). What a photo asks for is not all of what the character shows: a brow is where its hairs are, not where its skin
+## is, a lid where the lashes' shade ends, and hair lies as it is combed. So the character is drawn (CreatorPreview.seen) from the photo's
+## own angle and read by the same reader, and how far its brows, its lids and its hair show from what they were asked is taken off when
+## it is built again (FaceFromPhoto.build).
+##
+## The rest of its face is left as the photo told it: it was put right so too, and got no nearer but further from the true one
+## (FaceFromPhoto).
 ##
 ## Needs pictures, so a screen: without one, the character stays as FaceFromPhoto.make() made it.
 
@@ -20,24 +21,17 @@ const MOST_DISTANCE: float = 6.0
 const SIZE: int = 512
 ## How many times a character is drawn and built again; then the last one is drawn to be judged (settle()).
 const ROUNDS: int = 3
-## The furthest a landmark is believed to be read off its place (distances between the eyes): further, something else was read. (Not to be
-## loosened for a chin that shows a little long to fall in its place: on the 20 people of NoW, whose heads were scanned, the character put
-## right is 1.70 mm from the scan on average, 1.68 before; with 0.4 here and a shape three times as free to follow, 1.89. 2026-12-26.)
+## The furthest a landmark is believed to be read off its place (distances between the eyes): further, something else was read.
 const MAX_LEAN: float = 0.15
-## What a face is known by, each part's landmarks, and how far apart they are on the photos of two strangers of one sex, laid one on the
-## other (distances between the irises; 1 589 of FFHQ's neutral faces seen from the front, 2026-12-25): a part counts by the share of that
-## it is off. All 478 counted alike, a face with its eyes wide open was as near its photo as the same with the photo's narrowed ones.
+## What is put right of a face, each part's landmarks, and how far apart they are on the photos of two strangers of one sex, laid one on
+## the other (distances between the irises; 1 589 of FFHQ's neutral faces seen from the front, 2026-12-25): a part counts by the share of
+## that it is off.
 const FEATURES: Dictionary = {
 	"eyes": [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7, 468,
 			263, 466, 388, 387, 386, 385, 384, 398, 362, 382, 381, 380, 374, 373, 390, 249, 473], 0.044],
 	"brows": [[70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276], 0.058],
-	"nose": [[1, 2, 4, 5, 6, 19, 94, 168, 195, 197, 98, 97, 326, 327, 48, 115, 220, 45, 275, 440, 344, 278, 64, 294, 129, 358], 0.061],
-	"mouth": [[61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185,
-			78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191], 0.048],
-	"chin": [FaceFit.CHIN, 0.051],
 }
-## The same of the outline (the median ray), and of the lids' shape: each eye's between its corners, in its own widths.
-const STRANGERS_OUTLINE: float = 0.115
+## The same of the lids' shape: each eye's between its corners, in its own widths.
 const STRANGERS_LIDS: float = 0.034
 const LIDS: Array = [[33, 133, [246, 161, 160, 159, 158, 157, 173, 7, 163, 144, 145, 153, 154, 155]],
 	[263, 362, [466, 388, 387, 386, 385, 384, 398, 249, 390, 373, 374, 380, 381, 382]]]
@@ -53,8 +47,8 @@ const FIRST_MOVE: float = 0.045
 ## How many times this one is drawn and built again: ROUNDS, and once more when two haircuts are nearly as near the photo's, for the second
 ## one to be drawn without the first being moved less.
 var rounds: int = ROUNDS
-## How far from its photo each character drawn showed, in their order: its face (gap_of()), its hair (PhotoHairFit.gap_shown()) and its
-## brows (PhotoBrows.gap_of()).
+## How far from its photo each character drawn showed, in their order: its eyes and brows (gap_of()), its hair
+## (PhotoHairFit.gap_shown()) and its brows (PhotoBrows.gap_of()).
 var gaps := PackedFloat32Array()
 var hair_gaps := PackedFloat32Array()
 var brow_gaps := PackedFloat32Array()
@@ -62,8 +56,8 @@ var _photo: Dictionary  # FaceFromPhoto.see()'s
 var _made: Dictionary  # FaceFromPhoto.build()'s, the last time
 ## What the character shows over what it was asked, so far (FaceFromPhoto.build()'s argument).
 var _lean: Dictionary = {}
-## The character whose face showed the nearest its photo's of those drawn: { "made", "gap": gap_of(), "lean": what it was built with,
-## "next": the lean its picture asks for }; and how much of the way to that the next one is taken.
+## The character whose eyes and brows showed the nearest their photo's of those drawn: { "made", "gap": gap_of(), "lean": what it
+## was built with, "next": the lean its picture asks for }; and how much of the way to that the next one is taken.
 var _nearest: Dictionary = {}
 var _stride: float = 1.0
 ## The hair, apart: the one does not wait for the other. Of each way of combing it that was drawn (HairCut.Part), the haircut that showed
@@ -84,7 +78,7 @@ var _shade: float = 0.0
 ## For the character [param made] by FaceFromPhoto.make().
 func _init(made: Dictionary) -> void:
 	_photo = made["seen"]
-	_made = {"look": made["look"], "weights": made["weights"]}
+	_made = {"look": made["look"], "weights": made["weights"], "read": made["read"], "near": float(_photo.get("near", -1.0))}
 	_rival = made.get("rival", null)
 	if _rival != null:
 		rounds += 1
@@ -96,16 +90,17 @@ func look() -> CharacterAppearance:
 
 ## How the photo looks at its person, for the head of look(): stand()'s.
 func view() -> Dictionary:
-	return stand(CreatorLimits.limit(look()), _photo["front"], _made["weights"], float(_photo.get("near", -1.0)))
+	return stand(CreatorLimits.limit(look()), _photo["front"], _made)
 
 
-## How a photo whose landmarks are [param points] looks at a head: that of [param worn], wearing the photo's [param expression] to be laid
-## on it. The square of the photo to show: "middle" (px), "unit" (half the face's height, px); the camera on the head at rest: "aim" (the
-## point in the square's middle, m), "towards" (from there to the camera), "distance" (to it, m: a face taken from an arm's length has a
-## larger nose, and must be looked at from there), "up", "half" (what half the square's side covers at the aim, m); and
-## FaceFit.pose_on()'s. [param near]: from how near the photo was taken (FaceFit.fit()'s). {} without the solver.
-static func stand(worn: CharacterAppearance, points: PackedVector3Array, expression: Dictionary, near: float = -1.0) -> Dictionary:
-	var out: Dictionary = FaceFit.pose_on(worn, points, expression, near)
+## How a photo whose landmarks are [param points] looks at a head: that of [param worn], standing there as [param face] says (its
+## expression, "weights"; "near"; "read": FaceFromPhoto.shape_of()'s). The square of the photo to show: "middle" (px), "unit"
+## (half the face's height, px); the camera on the head at rest: "aim" (the point in the square's middle, m), "towards" (from
+## there to the camera), "distance" (to it, m: a face taken from an arm's length has a larger nose, and must be looked at from
+## there), "up", "half" (what half the square's side covers at the aim, m); and FaceFit.pose_on()'s. {} without the solver.
+static func stand(worn: CharacterAppearance, points: PackedVector3Array, face: Dictionary = {}) -> Dictionary:
+	var out: Dictionary = FaceFit.pose_on(worn, points, face.get("weights", {}), float(face.get("near", -1.0)),
+			face.get("read", PackedVector3Array()))
 	if out.is_empty():
 		return {}
 	var at := func(i: int) -> Vector2: return Vector2(points[i].x, points[i].y)
@@ -134,8 +129,8 @@ static func stand(worn: CharacterAppearance, points: PackedVector3Array, express
 
 
 ## The character built again from what [param picture] of it shows (CreatorPreview.seen(view(), SIZE)); as it was when the reader
-## finds no face there. From the nearest face of those drawn so far: where the last one went further from the photo's, half as far that
-## way. (All the way each time, one photo in two came nearest at the second or the third round, then went off.) Any thread.
+## finds no face there. From the nearest of those drawn so far: where the last one went further from the photo, half as far that way. (All
+## the way each time, one photo in two came nearest at the second or the third round, then went off.) Any thread.
 func put_right(picture: Image, from: Dictionary) -> CharacterAppearance:
 	if _judge(picture, from):
 		_lean = _between(_nearest["lean"], _nearest["next"], _stride)
@@ -149,7 +144,8 @@ func put_right(picture: Image, from: Dictionary) -> CharacterAppearance:
 	return look()
 
 
-## The character whose face showed the nearest its photo's, with the haircut that did, [param picture] being the last one's. Any thread.
+## The character whose eyes and brows showed the nearest their photo's, with the haircut that did, [param picture] being the last one's. Any
+## thread.
 func settle(picture: Image, from: Dictionary) -> CharacterAppearance:
 	_judge(picture, from)
 	if not _nearest.is_empty():
@@ -187,8 +183,7 @@ func _judge_hair(seen: Dictionary, picture: Image, from: Dictionary) -> void:
 	var laid := PhotoHairFit.new()
 	var worn: CharacterAppearance = CreatorLimits.limit(look())
 	if worn.hair == 0 or not PhotoHairFit.available() \
-			or not laid.add(worn, _photo["photos"][0], _photo["reads"][0]["detection"], _made["weights"], PackedFloat32Array(),
-					float(_photo.get("near", -1.0))):
+			or not laid.add(worn, _photo["photos"][0], _photo["reads"][0]["detection"], _made):
 		return
 	var shown: Dictionary = laid.shown(picture, seen["mask"], from)
 	var cut: HairCut = worn.hair_cut()
@@ -263,55 +258,33 @@ func _judge_shade(seen: Dictionary, picture: Image) -> void:
 
 ## [param share] of the way from the lean [param a] to [param b].
 static func _between(a: Dictionary, b: Dictionary, share: float) -> Dictionary:
-	var from: PackedVector2Array = a.get("points", PackedVector2Array())
+	var from: PackedVector3Array = a["drawn"] if a.has("drawn") else FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
 	var out: Dictionary = b.duplicate()
-	var points: PackedVector2Array = b["points"].duplicate()
-	for i in points.size():
-		points[i] = (from[i] if not from.is_empty() else Vector2.ZERO).lerp(points[i], share)
-	out["points"] = points
+	var drawn: PackedVector3Array = b["drawn"].duplicate()
+	for i in drawn.size():
+		drawn[i] = from[i].lerp(drawn[i], share)
+	out["drawn"] = drawn
 	return out
 
 
-## How far the character shows from its photo: 0 the same face, 1 as far as a stranger's. The mean over what a face is known by (FEATURES,
-## its lids' shape, its outline), the photo's expression taken off, less what a shift, a tilt or another size of the whole head
-## explains: that is where the photo stands, not who it shows.
+## How far the character's eyes and brows show from its photo's: 0 the same, 1 as far as a stranger's. The mean over FEATURES and the lids'
+## shape, the photo's expression taken off, less what a shift, a tilt or another size of the whole head explains: that is where the photo
+## stands, not who it shows.
 func gap_of(seen: Dictionary, picture: Image, from: Dictionary) -> float:
-	var px: float = pixel(picture, from)
-	var off: PackedVector2Array = _off(seen, picture, from)
+	var shown: PackedVector2Array = _on_photo(seen, picture, from)
+	var wanted: PackedVector2Array = _wanted(from)
 	var weights: PackedFloat32Array = FaceFit.landmark_weights()
 	for i in FaceFit.FACE_OVAL:
 		weights[i] = 0.0
-	var shown := PackedVector2Array()
-	var wanted := PackedVector2Array()
-	for i in off.size():
-		shown.append(Vector2(seen["points"][i].x, seen["points"][i].y) * px)
-		wanted.append(shown[i] - off[i])
 	var way: Transform2D = _nearest_way(shown, wanted, weights)
-	var parts := PackedFloat32Array()
+	var pupils: float = wanted[468].distance_to(wanted[473])
+	var out: float = _lids_off(shown, wanted) / STRANGERS_LIDS
 	for feature: String in FEATURES:
 		var sum: float = 0.0
 		for i: int in FEATURES[feature][0]:
 			sum += (way * shown[i]).distance_to(wanted[i])
-		parts.append(sum / FEATURES[feature][0].size() / _pupils() / float(FEATURES[feature][1]))
-	parts.append(_lids_off(shown, wanted) / STRANGERS_LIDS)
-	var theirs: Dictionary = _photo["outline"]
-	var ours: Dictionary = PhotoOutline.measure(seen)
-	if not theirs.is_empty() and not ours.is_empty():
-		px *= way.get_scale().x
-		var edges := PackedFloat32Array()
-		# (The mask does not read an edge where it does on a photo, on a drawing.)
-		var short: float = (PhotoOutline.MASK_OVER_FACE - PhotoOutline.MASK_OVER_RENDER) * float(from["scale"])
-		for w in ours["edges"].size():
-			if theirs["edges"][w] > 0.0 and ours["edges"][w] > 0.0 and not theirs["covered"][w]:
-				var over: float = short if PhotoOutline.ray_of(w).x < PhotoOutline.UNDER_JAW else 0.0
-				edges.append(absf(ours["edges"][w] * px + over - theirs["edges"][w]))
-		edges.sort()
-		if not edges.is_empty():
-			parts.append(minf(edges[edges.size() / 2] / _pupils() / STRANGERS_OUTLINE, 1.0))
-	var out: float = 0.0
-	for part in parts:
-		out += part / parts.size()
-	return out
+		out += sum / FEATURES[feature][0].size() / pupils / float(FEATURES[feature][1])
+	return out / (FEATURES.size() + 1)
 
 
 ## How far the lids are from [param wanted]'s, each eye laid by its corners (its widths).
@@ -357,11 +330,6 @@ static func _nearest_way(from: PackedVector2Array, to: PackedVector2Array, weigh
 	return way
 
 
-func _pupils() -> float:
-	var front: PackedVector3Array = _photo["front"]
-	return Vector2(front[468].x, front[468].y).distance_to(Vector2(front[473].x, front[473].y))
-
-
 ## What a pixel of the character's [param picture], drawn as [param from] (stand()'s) says, covers of the photo (its pixels), and where on
 ## it its top left corner is.
 static func pixel(picture: Image, from: Dictionary) -> float:
@@ -372,42 +340,45 @@ static func corner(from: Dictionary) -> Vector2:
 	return (from["middle"] as Vector2) - Vector2.ONE * HALF_SIDE * float(from["unit"])
 
 
-## How far each landmark of the character drawn ([param seen], [param picture], [param from]: lean()'s) is from the photo's (its pixels).
-##
-## The photo wears its expression and the character none: what the fit found of it is taken off the photo's landmarks first.
-func _off(seen: Dictionary, picture: Image, from: Dictionary) -> PackedVector2Array:
-	var points: PackedVector3Array = seen["points"]
+## Where each landmark of the character drawn is on the photo (its pixels): [param seen] is FaceDetectNative.Detect's on its
+## [param picture], drawn as [param from] says.
+func _on_photo(seen: Dictionary, picture: Image, from: Dictionary) -> PackedVector2Array:
 	var px: float = pixel(picture, from)
 	var at: Vector2 = corner(from)
-	var data: FaceFitData = FaceFitData.load_shared()
-	var worn_marks: PackedVector2Array = FaceFit.laid(from["marks"], from)  # with the photo's expression, as tall as it stands
-	var marks: PackedVector2Array = FaceFit.laid(data.landmarks(_rest()), from)
-	var front: PackedVector3Array = _photo["front"]
 	var out := PackedVector2Array()
-	for i in points.size():
-		var wanted: Vector2 = Vector2(front[i].x, front[i].y) - (worn_marks[i] - marks[i])
-		out.append(at + Vector2(points[i].x, points[i].y) * px - wanted)
+	for point: Vector3 in seen["points"]:
+		out.append(at + Vector2(point.x, point.y) * px)
 	return out
 
 
-## The body of look() at rest, as it is drawn (within the creator's limits), as tall as it stands (m).
-func _rest() -> PackedVector3Array:
-	var order: HumanBuilder.Order = HumanBuilder.order_for(CreatorLimits.limit(look()), false)
-	var rest: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
-	var stature: float = HumanBuilder.stature_of(order, rest)
-	for i in rest.size():
-		rest[i] *= stature
-	return rest
+## Where they are to be: the photo's own, its expression taken off, which the character does not wear.
+func _wanted(from: Dictionary) -> PackedVector2Array:
+	var with: PackedVector2Array = FaceFit.laid(from["marks"], from)
+	var without: PackedVector2Array = FaceFit.laid(FaceFit.marks_of(CreatorLimits.limit(look())), from)
+	var front: PackedVector3Array = _photo["front"]
+	var out := PackedVector2Array()
+	for i in front.size():
+		out.append(Vector2(front[i].x, front[i].y) - (with[i] - without[i]))
+	return out
 
 
-## What the character shows ([param seen]: FaceDetectNative.Detect's on its [param picture], drawn as [param from] says) over what the photo
-## does, on top of the lean found so far: "points", per landmark (px of the photo). (Not its outline: the mask does not read it on a drawing
-## where it does on a photo, and PhotoOutline takes our head's from its shape.)
+## How far off its landmarks the character is read (as _on_photo()): "drawn", per landmark (m on its head, across the view), for
+## FaceFit.at_rest(). Once the rest of its face is laid on the photo's: what a drawing shows shifted, turned or larger as a whole is
+## where it is read to stand, and taken for its lids' and its brows' own it closed the ones and lowered the others.
 func lean(seen: Dictionary, picture: Image, from: Dictionary) -> Dictionary:
-	var over: PackedVector2Array = _off(seen, picture, from)
-	var most: float = MAX_LEAN * _pupils()
-	var before: PackedVector2Array = _lean.get("points", PackedVector2Array())
-	var points := PackedVector2Array()
-	for i in over.size():
-		points.append(((before[i] if not before.is_empty() else Vector2.ZERO) + over[i]).limit_length(most))
-	return {"points": points}
+	var shown: PackedVector2Array = _on_photo(seen, picture, from)
+	var weights: PackedFloat32Array = FaceFit.landmark_weights()
+	for i: int in FaceFit.FACE_OVAL + FaceFit.REST_MARKS:
+		weights[i] = 0.0
+	shown = _nearest_way(shown, _wanted(from), weights) * shown
+	var marks: PackedVector3Array = FaceFit.marks_of(CreatorLimits.limit(look()))
+	var laid: PackedVector2Array = FaceFit.laid(marks, from)
+	var basis: Basis = from["basis"]
+	var most: float = MAX_LEAN * marks[468].distance_to(marks[473])
+	var drawn := PackedVector3Array()
+	for i in shown.size():
+		var off: Vector2 = shown[i] - laid[i]
+		var nearer: float = (float(from["scale"]) * (basis * marks[i]) + from["origin"] - from["pivot"]).z
+		var metre: float = float(from["scale"]) / maxf(1.0 - float(from["near"]) * nearer, 0.1)  # (px a metre covers there)
+		drawn.append((basis.transposed() * Vector3(off.x, -off.y, 0.0) / metre).limit_length(most))
+	return {"drawn": drawn}

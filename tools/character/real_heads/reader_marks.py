@@ -9,7 +9,7 @@ far each landmark wanders from it says how much it counts in the fit (sureness).
 inner lines meet: each is laid on its own lip (own_lips).
 <people_shapes.json>, <series>: looks.tscn --random's people and their pictures, as features.py's (hair and all: photos show it),
 at --rise=5, about where photographers stand. <former corr.npz>: for the irises, read on the eyeballs, which this face has not.
-Then: pack_face_fit.tscn --npz=<corr.npz> --reader=<ava_reader.npz>, and FaceFromPhoto.RENDER_LEAN measured again.
+Then: misread.py, which learns how far from there a photo's landmarks are seen.
 """
 import json
 import sys
