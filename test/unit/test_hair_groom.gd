@@ -109,6 +109,60 @@ func test_the_csharp_twin_grows_the_same_hair() -> void:
 		gut.p("%s: C# %.0f ms" % [id, fast_ms])
 
 
+# Was (2026-12-26): a quiff's hair weighed nothing however long, and stood up to 40 cm above the head.
+func test_long_hair_falls_out_of_a_quiff() -> void:
+	HumanBuilder.prepare()
+	var short: float = _height(HairCut.Part.UP, 0.45)
+	gut.p("above the crown: %.1f cm at 15 cm long, %.1f at 20, %.1f at 30, %.1f at 55" % [100.0 * short,
+			100.0 * _height(HairCut.Part.UP, 0.55), 100.0 * _height(HairCut.Part.UP, 0.7), 100.0 * _height(HairCut.Part.UP, 1.0)])
+	assert_gt(short, _height(HairCut.Part.BACK, 0.45) + 0.02, "a quiff stands over hair combed back")
+	for length: float in [0.55, 0.7, 1.0]:
+		assert_almost_eq(_height(HairCut.Part.UP, length), _height(HairCut.Part.BACK, length), 0.01, "%.2f long: it lies back" % length)
+
+
+## How far above the crown (m) the hair of a cut combed [param part]'s way goes, [param length] long.
+func _height(part: int, length: float) -> float:
+	var cut := HairCut.new()
+	cut.part = part
+	cut.length = length
+	cut.volume = 0.8
+	var top: float = -INF
+	for point: Vector3 in HairGroom.new(HairHead.shared()).guides(cut, 0.3)[0]:
+		top = maxf(top, point.y)
+	return top - HairHead.shared().crown.y
+
+
+# Was (2026-12-26): few strands have the highest layers, and each stood alone up to 12 mm over the outline of long hair; those
+# of the whorl sprang up 2 cm from their roots.
+func test_long_hair_lies_on_itself_on_top_of_the_head() -> void:
+	HumanBuilder.prepare()
+	var head: HairHead = HairHead.shared()
+	for part: int in [HairCut.Part.CROWN, HairCut.Part.BACK]:
+		var cut := HairCut.new()
+		cut.part = part
+		cut.length = 0.8
+		cut.volume = 0.5
+		var got: Array = HairGroom.new(head).guides(cut)
+		var on_top := PackedFloat64Array()
+		var whorl := PackedFloat64Array()
+		for i in got[0].size():
+			var point: Vector3 = got[0][i]
+			if (point - head.centre).normalized().y < 0.9 or i % int(got[1]) == 0:
+				continue
+			on_top.append(head.surface(point)[0])
+			if point.distance_to(head.crown) < 0.03:
+				whorl.append(on_top[-1])
+		on_top.sort()
+		whorl.sort()
+		var most: float = on_top[-1]
+		var usual: float = on_top[int(on_top.size() * 0.9)]
+		gut.p("combed %d: off the scalp %.1f mm at most, one point in ten over %.1f; round the whorl over %.1f" % [part, 1000.0 * most,
+				1000.0 * usual, 1000.0 * whorl[int(whorl.size() * 0.9)]])
+		assert_lt(most - usual, 0.0045, "combed %d: no strand stands alone over the others" % part)
+		if part == HairCut.Part.CROWN:
+			assert_lt(whorl[int(whorl.size() * 0.9)], usual * 0.55, "it lies flat where it whorls")
+
+
 ## The turns (deg) between the consecutive segments of every guide of [param strands], sorted.
 func _turns(strands: HumanAssetData) -> Array:
 	var n: int = strands.strand_size

@@ -32,7 +32,7 @@ public partial class HairGroomNative : RefCounted
         Clump = 17, ClumpTip = 18, KindFrizz = 19, Quiff = 20, Flyaways = 21, LooseLen = 22, DrawSeg = 23,
         FrizzCarry = 24, CurlTogether = 25, Curtain = 26, TopVolume = 27, Cling = 28, Swept = 29, Shaved = 30,
         Sweep = 31, SweptTo = 32, SweptDrop = 33, Domed = 34, Dome = 35, TailWideKnob = 36, TailCurl = 37, Puff = 38,
-        PuffWide = 39;
+        PuffWide = 39, Laid = 40;
     // HairGroom.CURL_LOCKS (a Vector3 there: single precision, hence 0.35f).
     private const double CurlLocksX = 7.0, CurlLocksZ = 6.0, CurlLocksShift = 0.35f;
     // HairGroom.FLYAWAY_SHARE, FLYAWAY_EDGE, FLYAWAY_LIFT, FLYAWAY_GRAVITY, FLYAWAY_COMB, FLYAWAY_STIFF, FLYAWAY_FRIZZ, FLYAWAY_LENGTH.
@@ -82,6 +82,7 @@ public partial class HairGroomNative : RefCounted
         s[Curtain] = 0.0;
         s[TopVolume] = 0.0;
         s[Cling] = FlyawayCling;
+        s[Laid] = 0.0;
         return s;
     }
     // HairGroom.BABY_EDGE, BABY_LENGTH: the hairline's short fine hairs.
@@ -113,6 +114,8 @@ public partial class HairGroomNative : RefCounted
     private const double PartBehind = 0.8, PartBehindFrom = 0.065, PartBehindTo = 0.02, RootRise = 0.5;
 
     private const double WhorlTwist = 0.3, WhorlSwirl = 2.5, WhorlOver = 0.05;  // HairGroom.WHORL_TWIST, WHORL_SWIRL, WHORL_OVER
+    // HairGroom.LAID_OUTER (a Vector2 there: single precision), LAID_WHORL, LAID_RISE.
+    private const double LaidOuterFrom = 0.55f, LaidOuterOver = 0.4f, LaidWhorl = 0.8, LaidRise = 0.08;
     // HairGroom.COIL_DOME_DEEP, COIL_DOME_UNDER, COIL_DOME_WHOLE.
     private const double CoilDomeDeep = 0.7, CoilDomeUnder = -0.09, CoilDomeWhole = -0.03;
 
@@ -532,6 +535,10 @@ public partial class HairGroomNative : RefCounted
         double topVolume = style[TopVolume];
         bool parted = flow == FlowCentre || flow == FlowLeft || flow == FlowRight;
         double cling = style[Cling] * (1.0 - quiff);
+        // Long hair lies on itself on top of the head (HairGroom.LAID_OUTER).
+        double laid = style[Laid];
+        double outer = layer - laid * (1.0 - LaidOuterOver) * Math.Max(layer - LaidOuterFrom, 0.0);
+        double whorl = flow == FlowCrown ? laid * LaidWhorl : 0.0;
         double domed = style[Domed];
         double dome = style[Dome] * (CoilDomeDeep + (1.0 - CoilDomeDeep) * layer);
         double over = 0.0;
@@ -581,7 +588,7 @@ public partial class HairGroomNative : RefCounted
             }
             else
             {
-                off *= layer;
+                off *= outer * (1.0 - whorl * (1.0 - Smoothstep(0.0, LaidRise, point.DistanceTo(_crown))));
             }
             off = Math.Min(off, RootRise * step * (k + 1)) + 0.0015;
             for (int pass = 0; pass < 2; pass++)

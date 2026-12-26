@@ -136,6 +136,15 @@ const VOLUME_OF_LENGTH: float = 0.4
 ## longer lying on it.
 const CLING_LENGTH := Vector2(0.06, 0.2)
 const CLING_REACH: float = 0.05
+## Long hair (CLING_LENGTH) worn loose and unparted lies on itself on top of the head (style "laid"). A strand of the
+## layers over LAID_OUTER.x stands only .y as far above it as its own would have it: the highest are few, and each showed
+## alone over the outline, up to 12 mm higher than the others. It lies flat where it whorls, nothing being under it there:
+## LAID_WHORL less of its volume at the whorl, all of it from LAID_RISE (m) away; at its full volume from the first step it
+## sprang up round the whorl, a small fountain (2026-12-26). Hairs that fold back on themselves there, where the front combed
+## back meets the whorl's, are left to it: held to 60 degrees a step, they went on forward and hung over the forehead.
+const LAID_OUTER := Vector2(0.55, 0.4)
+const LAID_WHORL: float = 0.8
+const LAID_RISE: float = 0.08
 ## Short sides under a parted top (sides under SWEPT_SIDES.x of the top, 0..1; none past .y) are combed back over the
 ## ears as much as down, up to a top of SWEPT_TOP.x (m), none past .y: combed straight down, a man's side parting was
 ## a bowl.
@@ -238,6 +247,10 @@ const QUIFF_STIFF: float = 0.95
 const QUIFF_HOLD: float = 1.0
 ## Where a quiff stands: from this far in front of the skull's centre (m), whole past the second.
 const QUIFF_Z := Vector2(-0.01, 0.035)
+## How long (m) the hair of a quiff may be and stand whole, and from when it does not at all: its weight has it fall with the rest. Held
+## up whatever its length, it stood 6 cm above the crown at 15 cm, 17 at 20 and 40 at the longest: a peacock's tail round the head, on
+## one random young woman in fifty too (2026-12-26).
+const QUIFF_STANDS := Vector2(0.16, 0.22)
 ## Flyaways (HairCut.flyaways 1): the share of hairs that escape the cut, plus this times how far the root is into
 ## the hairline's fade (1 at its edge); their lift, weight, comb, stiffness and added frizz.
 const FLYAWAY_SHARE: float = 0.015
@@ -366,7 +379,7 @@ const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/Hair
 const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravity", "comb", "comb_reach", "stiff", "volume",
 		"frizz", "curl", "pitch", "front", "fringe", "tail", "bun", "guides", "clump", "clump_tip", "kind_frizz", "quiff",
 		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
-		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome", "tail_wide", "tail_curl", "puff", "puff_wide"]
+		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome", "tail_wide", "tail_curl", "puff", "puff_wide", "laid"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
 ## Where guides() starts its random numbers, for every cut.
 const GUIDES_STATE: int = 2166136261
@@ -517,10 +530,13 @@ static func style_of(cut: HairCut) -> Dictionary:
 	s["swept"] = (1.0 - smoothstep(SWEPT_SIDES.x, SWEPT_SIDES.y, cut.sides)) * (1.0 - smoothstep(SWEPT_TOP.x, SWEPT_TOP.y, top)) \
 			if parted else 0.0
 	s["cling"] = (1.0 - smoothstep(CLING_LENGTH.x, CLING_LENGTH.y, top)) * (1.0 - coily)
+	s["laid"] = 0.0 if parted else smoothstep(CLING_LENGTH.x, CLING_LENGTH.y, top) * (1.0 - coily)
 	s["quiff"] = 0.0
 	if cut.part == HairCut.Part.UP:  # the front swept up off the forehead, then back
-		s["quiff"] = lerpf(0.5, 1.0, cut.volume)
-		s["front"] = 1.3
+		var stands: float = 1.0 - smoothstep(QUIFF_STANDS.x, QUIFF_STANDS.y, top)
+		s["quiff"] = lerpf(0.5, 1.0, cut.volume) * stands
+		s["front"] = lerpf(s["front"], 1.3, stands)
+		s["laid"] = float(s["laid"]) * (1.0 - stands)
 		s["fringe"] = 0.0
 	if cut.part == HairCut.Part.CREST:  # a strip along the middle, standing
 		s["lift"] = 0.75
@@ -528,6 +544,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["comb"] = 0.5
 		s["stiff"] = 0.7
 		s["cling"] = 0.0
+		s["laid"] = 0.0
 	s["tie"] = cut.tie
 	s["coily"] = coily if cut.tie == HairCut.Tie.LOOSE else 0.0
 	s["flyaways"] = cut.flyaways
@@ -550,6 +567,7 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["sweep"] = 0.0
 		s["top_volume"] = 0.0
 		s["cling"] = 0.0
+		s["laid"] = 0.0
 		s["tail"] = maxf(top * 0.9, 0.12)
 		s["tail_wide"] = lerpf(TAIL_WIDE.x, TAIL_WIDE.y, cut.volume)
 		s["tail_curl"] = s["curl"]
@@ -844,6 +862,7 @@ static func _loose_style(style: Dictionary) -> Dictionary:
 	s["curtain"] = 0.0
 	s["top_volume"] = 0.0
 	s["cling"] = FLYAWAY_CLING
+	s["laid"] = 0.0
 	return s
 
 
@@ -1118,6 +1137,9 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 	var top_volume: float = float(style["top_volume"])
 	var parted: bool = String(style["flow"]).begins_with("part")
 	var cling: float = float(style["cling"]) * (1.0 - quiff)
+	var laid: float = float(style["laid"])
+	var outer: float = layer - laid * (1.0 - LAID_OUTER.y) * maxf(layer - LAID_OUTER.x, 0.0)
+	var whorl: float = laid * LAID_WHORL if style["flow"] == "crown" else 0.0
 	var domed: float = float(style["domed"])
 	var dome: float = float(style["dome"]) * lerpf(COIL_DOME_DEEP, 1.0, layer)
 	var over: float = 0.0
@@ -1163,7 +1185,7 @@ func _grow_one(root: Vector3, normal: Vector3, length: float, layer: float, styl
 			var behind: float = PART_BEHIND * smoothstep(-PART_BEHIND_FROM, PART_BEHIND_TO, _head.crown.z - point.z)
 			off *= lerpf(PART_FLAT, 1.0, maxf(behind, beside)) * lerpf(layer, 1.0, PART_PILED * closed * (1.0 - beside))
 		else:
-			off *= layer
+			off *= outer * (1.0 - whorl * (1.0 - smoothstep(0.0, LAID_RISE, point.distance_to(_head.crown))))
 		off = minf(off, ROOT_RISE * step * (k + 1)) + 0.0015
 		for _pass in 2:
 			point = _clear_of_head(point, off)
