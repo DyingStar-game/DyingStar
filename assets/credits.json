@@ -1841,24 +1841,6 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
-			"asset": "beard_model.json",
-			"path": "res://assets/_universe/characters/human/beard_model.json",
-			"author": "FFHQ features",
-			"source": "Brno University of Technology (DCGM)",
-			"id": "",
-			"url": "https://github.com/DCGM/ffhq-features-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
-			"asset": "beard_model.json",
-			"path": "res://assets/_universe/characters/human/beard_model.json",
-			"author": "Flickr-Faces-HQ (FFHQ)",
-			"source": "NVIDIA",
-			"id": "",
-			"url": "https://github.com/NVlabs/ffhq-dataset",
-			"license": "CC BY-NC-SA 4.0"
-		},
-		{
 			"asset": "bed.glb",
 			"path": "res://assets/_universe/props/furniture/chamber/bed.glb",
 			"author": "Irong",
@@ -2482,11 +2464,29 @@
 		{
 			"asset": "face_fit.res",
 			"path": "res://assets/_universe/characters/human/face_fit.res",
-			"author": "Ava-256",
-			"source": "Meta Platforms",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
 			"id": "",
-			"url": "https://github.com/facebookresearch/ava-256",
-			"license": "CC BY-NC 4.0"
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_fit.res",
+			"path": "res://assets/_universe/characters/human/face_fit.res",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_fit.res",
+			"path": "res://assets/_universe/characters/human/face_fit.res",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
 		},
 		{
 			"asset": "face_landmarks.onnx",
@@ -2550,6 +2550,51 @@
 			"id": "",
 			"url": "https://github.com/NVlabs/ffhq-dataset",
 			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "OpenCLIP (ViT-H/14, LAION-2B weights)",
+			"source": "LAION",
+			"id": "",
+			"url": "https://github.com/mlfoundations/open_clip",
+			"license": "MIT"
+		},
+		{
+			"asset": "face_traits.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_traits.onnx",
+			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
 		},
 		{
 			"asset": "factory.png",
