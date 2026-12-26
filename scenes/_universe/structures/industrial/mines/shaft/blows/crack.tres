@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="RockBlow" format=3]
+
+[ext_resource type="Script" path="res://scenes/common/rock_spray/rock_blow.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+chips = 18
+chip_min_m = 0.008
+chip_max_m = 0.07
+chip_speed_m_s = 1.6
+spread = 0.7
+puffs = 5
+puff_m = 0.25
+puff_speed_m_s = 0.6
+puff_density = 0.7
+spark_chance = 0.0
+sparks = 0

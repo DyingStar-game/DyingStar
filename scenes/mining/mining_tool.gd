@@ -180,6 +180,8 @@ var _target_on_fault: bool = false     # whether that aim point is on a fault (c
 var _target_duration: float = PERFORATION_DURATION  # how long that target must be perforated
 var _target_request: Dictionary = {}   # a mine face's own action, sent instead of perforate_rock
 var _fracture_face: Node = null        # the mine face whose layer cracks while it is drilled (every instance)
+## Where the bit stands on that face's rock (the face's frame).
+var _bit_on_face := Vector3.ZERO
 var _reject_t: float = -1.0            # >=0 while playing the off-fault "rejected" jab
 var _perforator_base: Vector3 = Vector3.ZERO  # rest pos or reach target (the animation jabs on top of this)
 var _tip_gizmo: MeshInstance3D = null  # debug sphere on the bit tip (calibration)
@@ -325,6 +327,8 @@ func _update_reach(delta: float) -> void:
 	if reach_enabled and _equipment_mount != null and _perforator_active() \
 			and (is_perforating or _reject_t >= 0.0):
 		var hit: Vector3 = _aim_point()
+		if _fracture_face != null and is_instance_valid(_fracture_face):
+			hit = (_fracture_face as Node3D).to_global(_bit_on_face)
 		# Solve the perforator position so the tip (basis * bit_tip_offset) == hit.
 		target = _equipment_mount.to_local(hit) - (_perforator.basis * bit_tip_offset)
 		var off: Vector3 = target - _perforator_rest_pos
@@ -587,7 +591,7 @@ func _begin_fracture() -> void:
 	if not _is_owner():
 		_target_duration = face.perforation_duration()
 	_fracture_face = face
-	face.fracture_begin(_rock_ray.get_collision_point())
+	_bit_on_face = (face as Node3D).to_local(face.fracture_begin(_rock_ray.get_collision_point()))
 
 
 ## The drilling stopped: held to the end, the layer is about to fall; let go, its cracks close.
@@ -602,9 +606,12 @@ func _end_fracture() -> void:
 func _update_perforation_visual(delta: float) -> void:
 	if not is_perforating or _perforator == null:
 		return
+	var struck := _strikes()
 	_perforation_t += delta
 	if _fracture_face != null and is_instance_valid(_fracture_face):
 		_fracture_face.fracture_progress(_perforation_t / maxf(_target_duration, 0.001))
+		if _strikes() > struck:
+			_fracture_face.drill_strike()
 	var phase: float = absf(sin(_perforation_t * perforation_hammer_freq * TAU))
 	if animate_bit_only and _bit:
 		# The chisel/bit reciprocates along its local axis; the body only trembles.
@@ -614,6 +621,10 @@ func _update_perforation_visual(delta: float) -> void:
 		# Whole-tool jab along the aim (-Z) + tremble.
 		var shake := Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), 0.0) * perforation_shake_amplitude
 		_perforator.position = _perforator_base - Vector3(0.0, 0.0, phase * perforation_hammer_amplitude) + shake
+
+## How many times the bit has struck the rock so far: each time it is fully out (the jab of _update_perforation_visual).
+func _strikes() -> int:
+	return int(_perforation_t * perforation_hammer_freq * 2.0 + 0.5)
 
 ## Owner-local feedback when perforating off a fault: one quick out-and-back jab, then
 ## the tool snaps back to rest. Nothing is sent to the server (no cut).
