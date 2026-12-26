@@ -49,6 +49,7 @@
 				"conversation",
 				"crowd_talk",
 				"lent",
+				"conversation_lang",
 				"npc_arrived"
 			]
 		},

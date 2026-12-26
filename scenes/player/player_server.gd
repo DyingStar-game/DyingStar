@@ -249,6 +249,8 @@ var _glide_frame: Node = null
 # _DIALOG_LINE_INTERVAL seconds, so they read one after the other.
 ## Lines still waiting to be said, oldest first (FIFO).
 var _dialog_queue: Array[String] = []
+## The language of each queued line, same order as _dialog_queue ("" when its speaker sent none).
+var _dialog_langs: Array[String] = []
 ## Seconds left before the current line is replaced by the next one (or cleared).
 var _dialog_timer: float = 0.0
 ## True while a line is on the clients' screens, i.e. while we still owe them a clearing null. This is
@@ -1006,7 +1008,7 @@ func server_action_received(data: Dictionary) -> void:
 			# the same check (SayMessage.check); a rejected line is reported to its speaker, never dropped silently.
 			var text = data.get("text", null)
 			if text != null:
-				_server_say(str(text))
+				_server_say(str(text), SayMessage.language_of(data.get("lang", null)))
 		"action":
 			print("action key pressed by player")
 			if player.hands_item != null:
@@ -3681,7 +3683,9 @@ func _server_update_dialog(delta: float) -> void:
 		_dialog_active = false
 		return
 	print(_dialog_queue)
-	player.server_send_properties_to_client({"conversation": _dialog_queue.pop_front()})
+	# `conversation_lang` travels with the line, so whoever reads it (an NPC's brain) knows its language.
+	var lang: String = _dialog_langs.pop_front() if not _dialog_langs.is_empty() else ""
+	player.server_send_properties_to_client({"conversation": _dialog_queue.pop_front(), "conversation_lang": lang})
 	_dialog_active = true
 	_dialog_timer = _DIALOG_LINE_INTERVAL
 
@@ -3691,13 +3695,14 @@ var _say_since_last: float = 1000.0
 ## Server: a line said by this body, a player's (SAY channel) or an NPC's (AI). It goes into the dialog
 ## queue, so it is paced, replicated (`conversation`) and shown the same way for both. SayMessage.check
 ## decides; a rejected line is not queued and its speaker is told why ([method _server_say_rejected]).
-func _server_say(raw: String) -> void:
+func _server_say(raw: String, lang: String = "") -> void:
 	var error := SayMessage.check(raw, _say_since_last, _dialog_queue.size(), player.is_npc)
 	if error != "":
 		_server_say_rejected(error)
 		return
 	_say_since_last = 0.0
 	_dialog_queue.append(SayMessage.sanitize(raw))
+	_dialog_langs.append(lang)
 
 ## Tell the speaker its line was rejected so it can try again: the reason travels as the `say_rejected`
 ## property of the speaker's GORC object, for a player and for an NPC alike (whoever controls the body

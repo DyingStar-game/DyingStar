@@ -33,3 +33,16 @@ func test_npc_may_burst_but_obeys_the_same_content_rules() -> void:
 func test_every_error_has_a_message_key() -> void:
 	for error in [SayMessage.ERR_EMPTY, SayMessage.ERR_TOO_LONG, SayMessage.ERR_TOO_FAST, SayMessage.ERR_QUEUE_FULL]:
 		assert_true(SayMessage.message_key(error).begins_with("%%CHAT_SAY_REJECTED_"))
+
+
+func test_the_language_of_a_line_is_the_primary_subtag_or_nothing() -> void:
+	assert_eq(SayMessage.language_of("fr_FR"), "fr")
+	assert_eq(SayMessage.language_of("en-US"), "en")
+	assert_eq(SayMessage.language_of(" ES "), "es")
+	assert_eq(SayMessage.language_of("fil_PH"), "fil")
+	assert_eq(SayMessage.language_of(""), "")
+	assert_eq(SayMessage.language_of(null), "")
+	assert_eq(SayMessage.language_of(42), "")
+	assert_eq(SayMessage.language_of("français"), "")
+	assert_eq(SayMessage.language_of("x"), "")
+	assert_eq(SayMessage.language_of("<script>"), "")
