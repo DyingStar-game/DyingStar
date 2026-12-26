@@ -8,7 +8,9 @@ extends RefCounted
 ## did -- the mouth's first, then the eyes'. So a face carries a LOAD: over the catalogue's face tabs, the tab's
 ## weight times the sum of its sliders' squares; and the load stays within a BUDGET. A slider that breaks faces sooner
 ## one way has a weight of its own that way (the lower lip's corners pulled down). FLAME's sliders (the creator's
-## overall shape axes) are real faces' directions: they carry none, nor do the body's.
+## overall shape axes) are real faces' directions: they carry none, nor do the body's. Narrow eyes are nothing but ordinary:
+## lids brought down weigh next to nothing since 2026-12-26 ("later" in the file: weights set after the fit), when 14 of 51
+## people made from their photos were kept wide-eyed, or lost some of their face to it.
 ## The body takes its sliders well, together too: only a CAP stops the odd one that breaks it alone, that way, at a
 ## value (BodyType_Emaciated, 2026-11-21), outside the load.
 ##
@@ -29,6 +31,9 @@ static var _budget: float = -1.0
 ## Per catalogue slider id, the load per squared unit below 0 and above it.
 static var _down := PackedFloat32Array()
 static var _up := PackedFloat32Array()
+## The same before the weights set since ("later"): what a look of then was shown within (limit()'s [param before]).
+static var _down_before := PackedFloat32Array()
+static var _up_before := PackedFloat32Array()
 ## Per catalogue slider id, the furthest it may go below 0 (as a positive value) and above it (INF: no cap).
 static var _cap_down := PackedFloat32Array()
 static var _cap_up := PackedFloat32Array()
@@ -41,20 +46,27 @@ static func _ensure() -> void:
 	var tabs: Dictionary = parsed.get("tabs", {}) if parsed is Dictionary else {}
 	_budget = float(parsed.get("budget", INF)) if parsed is Dictionary else INF
 	var directions: Dictionary = parsed.get("directions", {}) if parsed is Dictionary else {}
+	var later: Dictionary = parsed.get("later", {}) if parsed is Dictionary else {}
 	var caps: Dictionary = parsed.get("caps", {}) if parsed is Dictionary else {}
 	var sliders: Array = CharacterAppearance.catalogue()["modifiers"]
-	_down.resize(sliders.size())
-	_up.resize(sliders.size())
+	_down_before.resize(sliders.size())
+	_up_before.resize(sliders.size())
 	_cap_down.resize(sliders.size())
 	_cap_up.resize(sliders.size())
 	for id in sliders.size():
 		var tab_weight: float = float(tabs.get(String(sliders[id]["tab"]), 0.0))
 		var own: Dictionary = directions.get(String(sliders[id]["key"]), {})
-		_down[id] = float(own.get("-", tab_weight))
-		_up[id] = float(own.get("+", tab_weight))
+		_down_before[id] = float(own.get("-", tab_weight))
+		_up_before[id] = float(own.get("+", tab_weight))
 		var cap_of: Dictionary = caps.get(String(sliders[id]["key"]), {})
 		_cap_down[id] = float(cap_of.get("-", INF))
 		_cap_up[id] = float(cap_of.get("+", INF))
+	_down = _down_before.duplicate()
+	_up = _up_before.duplicate()
+	for key: String in later:
+		var id: int = CharacterAppearance.modifier_id(key)
+		_down[id] = float(later[key].get("-", _down[id]))
+		_up[id] = float(later[key].get("+", _up[id]))
 
 
 ## The load a face may carry at [param at_strength] (negative: the current strength; INF: no limit).
@@ -75,34 +87,36 @@ static func cap(id: int, v: float, at_strength: float = -1.0) -> float:
 	return INF if is_inf(raw) else floorf(raw / sqrt(s) * STEPS) / STEPS
 
 
-## The load slider [param id] carries per squared unit, set to [param v] (0: none).
-static func weight(id: int, v: float) -> float:
+## The load slider [param id] carries per squared unit, set to [param v] (0: none). [param before]: as limit().
+static func weight(id: int, v: float, before: bool = false) -> float:
 	_ensure()
 	if id < 0 or id >= _up.size():
 		return 0.0
+	if before:
+		return _down_before[id] if v < 0.0 else _up_before[id]
 	return _down[id] if v < 0.0 else _up[id]
 
 
-## The load of [param look]'s face.
-static func load_of(look: CharacterAppearance) -> float:
+## The load of [param look]'s face. [param before]: as limit().
+static func load_of(look: CharacterAppearance, before: bool = false) -> float:
 	var total: float = 0.0
 	for id: int in look.modifiers:
 		var v: float = float(look.modifiers[id])
-		total += weight(id, v) * v * v
+		total += weight(id, v, before) * v * v
 	return total
 
 
 ## [param look] as it may be shown: a copy, within the budget and the caps. Over the budget, every slider that carries
 ## a load shrinks by the same factor -- the face keeps its character, only less of it; a slider past its cap stops at
-## it. Idempotent. [param at_strength]: as budget().
-static func limit(look: CharacterAppearance, at_strength: float = -1.0) -> CharacterAppearance:
+## it. Idempotent. [param at_strength]: as budget(). [param before]: by the weights a look of version 7 or older was shown by.
+static func limit(look: CharacterAppearance, at_strength: float = -1.0, before: bool = false) -> CharacterAppearance:
 	var out: CharacterAppearance = look.duplicate_appearance()
-	var total: float = load_of(out)
+	var total: float = load_of(out, before)
 	var allowed: float = budget(at_strength)
 	if total > allowed + EPSILON:
 		var shrink: float = sqrt(allowed / total)
 		for id: int in out.modifiers.keys():
-			if weight(id, float(out.modifiers[id])) > 0.0:
+			if weight(id, float(out.modifiers[id]), before) > 0.0:
 				var v: float = float(out.modifiers[id]) * shrink
 				v = signf(v) * floorf(absf(v) * STEPS) / STEPS
 				if v == 0.0:

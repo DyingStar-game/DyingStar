@@ -503,7 +503,7 @@ func shape_hash() -> int:
 ## The seed of a look that has none of its own (made before version 8): what its marks were laid out by, the look as it was
 ## shown, within the creator's limits (a face read from a photo is nearly always past them).
 func seed_before() -> int:
-	return CreatorLimits.limit(self, 1.0).seed_of_shape()
+	return CreatorLimits.limit(self, 1.0, true).seed_of_shape()
 
 
 ## A seed that is its shape's: the same for the same body, whatever its marks were laid out by.

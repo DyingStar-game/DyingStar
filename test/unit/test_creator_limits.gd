@@ -44,6 +44,20 @@ func test_the_mouth_weighs_most_and_flame_nothing() -> void:
 	assert_lt(CreatorLimits.budget(), 1.0)
 
 
+# Was (2026-12-26): a face made from the photo of someone with narrow eyes was past the limits for them alone, and lost some of
+# all that made it theirs.
+func test_narrow_eyes_weigh_next_to_nothing_but_on_an_old_look() -> void:
+	var lids: int = _id("Eyes_EyelidsOpening")
+	assert_lt(CreatorLimits.weight(lids, -1.0), 0.1 * CreatorLimits.budget(), "lids brought down")
+	assert_gt(CreatorLimits.weight(lids, 1.0), CreatorLimits.budget(), "not eyes held wide open")
+	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
+	look.modifiers[lids] = -1.0
+	look.modifiers[_id("Nose_NoseHeight")] = 0.5
+	look.canonicalise()
+	assert_eq(CreatorLimits.limit(look).encode(), look.encode(), "narrow eyes are within the limits")
+	assert_gt(CreatorLimits.limit(look, 1.0, true).modifiers[lids], -1.0, "they were past those an old look was shown within")
+
+
 func test_random_looks_and_presets_are_untouched() -> void:
 	for seed_value in 300:
 		var look: CharacterAppearance = CharacterAppearance.random(seed_value)
