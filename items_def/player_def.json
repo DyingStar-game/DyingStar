@@ -46,10 +46,8 @@
 				"parent_id",
 				"spawn_appartment_id",
 				"is_npc",
-				"conversation",
 				"crowd_talk",
 				"lent",
-				"conversation_lang",
 				"npc_arrived"
 			]
 		},
@@ -77,6 +75,18 @@
 			],
 			"properties": [
 				"vr_hands"
+			]
+		},
+		{
+			"zone": 3,
+			"distance": 25.0,
+			"frequency": 10.0,
+			"properties": [
+				"conversation",
+				"conversation_lang",
+				"conversation_to",
+				"conversation_voice",
+				"say_rejected"
 			]
 		}
 	]

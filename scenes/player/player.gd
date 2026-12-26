@@ -1341,6 +1341,10 @@ func server_unseat_in_place(ends_ride: bool = true) -> Dictionary:
 func server_reseat(kept: Dictionary) -> bool:
 	return _role != null and _role.has_method("reseat") and _role.reseat(kept)
 
+## CLIENT: the player or NPC we look at and may speak to, null for nobody (see PlayerClient.aimed_person).
+func aimed_person() -> Node3D:
+	return _role.aimed_person() if _role is PlayerClient else null
+
 
 ## SERVER: walk this body back [param distance] m along the world direction [param dir], facing the way it looks
 ## (a mine layer it broke falls in front of it). The client role has no such method.

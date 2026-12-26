@@ -96,6 +96,7 @@ const OWN_CATCH_UP_RATE: float = 25.0
 ## Created by Player as a child node (so it gets its own _process / _unhandled_input from the engine);
 ## it reaches the shared body, nodes and state through `player`. (Filled in incrementally.)
 
+const PersonAim := preload("res://scenes/player/person_aim.gd")
 const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
 
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
@@ -125,6 +126,8 @@ var _view_check_s: float = 0.0
 var _pointed_at: Vector3 = Vector3.ZERO
 
 var _conversation_text: Label = null
+## The last refusal the server sent for a line of ours ("reason:number").
+var _last_say_refusal: String = ""
 ## Social notifications at the top of the screen (null on a remote avatar — see setup()).
 var _notifications: NotificationStack = null
 ## Whether the notification being pushed is money earned (ChatNetwork.is_gain): it chimes, it does not beep.
@@ -956,7 +959,7 @@ func _process(_delta: float) -> void:
 
 	# Someone of the village's crowd: they can be talked to.
 	if not player.interact_label.visible and not player._owner_carrying \
-			and not CrowdTalk.aimed(player.camera).is_empty():
+			and (not CrowdTalk.aimed(player.camera).is_empty() or aimed_person() != null):
 		player.interact_label.text = _prompt(&"action", tr("%%HUD_TALK"))
 		player.interact_label.show()
 
@@ -1881,6 +1884,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			if not person.is_empty():
 				CrowdTalk.ask(player, person)
 				return
+			if aimed_person() != null and player.direct_chat != null:
+				player.direct_chat.speak()  # it asks us who we look at
+				return
 		var target_uuid := str(aim.uuid) if aim != null else ""
 		player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
 		# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
@@ -2708,6 +2714,22 @@ func _screens_root() -> Node:
 	return _screens
 
 
+## The player or NPC we look at and may speak to, null for nobody.
+func aimed_person() -> Node3D:
+	var agent: Node = NetworkOrchestrator.network_agent
+	if agent == null or not "players_list" in agent:
+		return null
+	if _sight_ray == null:
+		_sight_ray = SightLine.make_ray(self)
+	return PersonAim.aimed(player, player.camera, agent.players_list.values(), _sight_ray)
+
+
+## Whether a line said by this avatar with [param voice] carries to the local player.
+func _within_earshot(voice: Variant) -> bool:
+	var me: Node3D = PlayerLocation.local_player()
+	return me == null or me.global_position.distance_to(player.global_position) <= SayMessage.range_of(voice)
+
+
 static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 	if not is_instance_valid(_tag_layer):
 		_tag_layer = CanvasLayer.new()
@@ -3079,7 +3101,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		player.apply_torch_mode()
 	if data.has("say_rejected") and not player.remote_player:
 		# The server refused a line we said (reason:counter): tell the speaker so it can try again.
-		var reason: String = str(data["say_rejected"]).split(":")[0]
+		# Numbered, and sent again with every line we say: only a new number is a new refusal.
+		var refusal: String = str(data["say_rejected"])
+		var reason: String = refusal.split(":")[0] if refusal != _last_say_refusal else ""
+		_last_say_refusal = refusal
 		if player.direct_chat != null:
 			player.direct_chat.show_say_rejected(reason)
 	if data.has("crowd_talk") and not player.remote_player:
@@ -3261,14 +3286,14 @@ func client_channel_data_update(data: Dictionary) -> void:
 			player.seated_role = str(data["seat"])
 			player.lying_found = not live and player.seated_role == "bed"  # in bed when we first saw it
 		if data.has("conversation"):
-			print("RECU!!!")
 			if _conversation_text == null:
 				_conversation_text.visible = false
 			else:
 				# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
 				# str(null) is the literal "<null>", which would hang that text over the NPC's head.
 				var line = data["conversation"]
-				_conversation_text.text = "" if line == null else said_text(str(line))
+				var heard: bool = line != null and _within_earshot(data.get("conversation_voice"))
+				_conversation_text.text = said_text(str(line)) if heard else ""
 				# Empty text must not leave an invisible-but-present bubble; _update_name_tag re-shows it
 				# as soon as there is something to read again.
 				if _conversation_text.text.is_empty():

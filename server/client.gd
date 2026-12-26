@@ -560,7 +560,7 @@ func _route(event: Dictionary) -> bool:
 			if player_event_type == "gorc_zone_enter":
 				create_object(event)
 			elif player_event_type == "gorc_zone_exit":
-				delete_player(event)
+				delete_object(event)  # of channel 0 only: leaving earshot is not leaving sight
 			elif player_event_type == "move":
 				player_update(event)
 			elif player_event_type == "update_property":
