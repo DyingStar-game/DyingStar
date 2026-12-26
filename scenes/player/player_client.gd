@@ -958,7 +958,7 @@ func _process(_delta: float) -> void:
 			player.interact_label.show()
 
 	# Someone of the village's crowd: they can be talked to.
-	if not player.interact_label.visible and not player._owner_carrying \
+	if not player.interact_label.visible and not player._owner_carrying and not _chat_writing() \
 			and (not CrowdTalk.aimed(player.camera).is_empty() or aimed_person() != null):
 		player.interact_label.text = _prompt(&"action", tr("%%HUD_TALK"))
 		player.interact_label.show()
