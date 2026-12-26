@@ -618,7 +618,9 @@ func client_talk_to(player: Node, citizen: int) -> void:
 	var s := PropSync.of(self)
 	if s == null or s.uuid == "" or citizen < 0:
 		return
-	player.client_send_action_to_server({ "action": "crowd_talk", "village": s.uuid, "citizen": citizen })
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	player.client_send_action_to_server({ "action": "crowd_talk", "village": s.uuid, "citizen": citizen,
+			"yaw": view.yaw_of(citizen) if view != null else 0.0 })
 
 
 ## SERVER: tell the clients which citizens are lent to a talking NPC ([param wire]: CrowdBorrows.held_wire), when it changed.
@@ -629,6 +631,8 @@ func server_set_crowd_held(wire: String) -> void:
 	if s == null or s.uuid == "":
 		return
 	crowd_held = wire
+	if _crowd_bodies != null:
+		_crowd_bodies.drop(CrowdBorrows.held_from_wire(wire))
 	s.server_prop_update({ CrowdSnapshot.PROP_HELD: wire })
 
 

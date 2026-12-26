@@ -98,7 +98,8 @@ func step_ahead(space: RID, snapshot: CrowdSnapshot, places: Array, routes: Crow
 			_watched = _result[1]
 			var world: Dictionary = {}  # the village has moved since (its planet turns): placed where it is now
 			for citizen: int in _result[2]:
-				world[citizen] = xform * (_result[2][citizen] as Vector3)
+				if not held.has(citizen):  # lent since: a parleur stands there now
+					world[citizen] = xform * (_result[2][citizen] as Vector3)
 			apply(space, world, _since_applied)
 			_since_applied = 0.0
 	var inverse := xform.affine_inverse()
@@ -136,13 +137,7 @@ static func watch(pos: PackedVector3Array, players_local: Array) -> PackedInt32A
 ## Gives the citizens of [param wanted] their bodies in [param space] (moved to where they are, with the speed that gets
 ## them there so a player is pushed rather than jolted), and takes the others' away. [param dt]: seconds since the last call.
 func apply(space: RID, wanted_now: Dictionary, dt: float) -> void:
-	for citizen: int in _bodies.keys():
-		if not wanted_now.has(citizen):
-			var rid: RID = _bodies[citizen]
-			PhysicsServer3D.body_set_collision_layer(rid, 0)
-			_spare.append(rid)
-			_bodies.erase(citizen)
-			_last.erase(citizen)
+	drop(PackedInt32Array(_bodies.keys().filter(func(c: int) -> bool: return not wanted_now.has(c))))
 	for citizen: int in wanted_now:
 		var rid: RID = _bodies[citizen] if _bodies.has(citizen) else _take(space)
 		_bodies[citizen] = rid
@@ -151,6 +146,16 @@ func apply(space: RID, wanted_now: Dictionary, dt: float) -> void:
 		_last[citizen] = at
 		PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM, Transform3D(Basis.IDENTITY, at))
 		PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY, velocity)
+
+
+## Take the bodies of [param citizens] away now: a parleur is put where they stand, and would be pushed.
+func drop(citizens: PackedInt32Array) -> void:
+	for citizen in citizens:
+		if _bodies.has(citizen):
+			PhysicsServer3D.body_set_collision_layer(_bodies[citizen], 0)
+			_spare.append(_bodies[citizen])
+			_bodies.erase(citizen)
+			_last.erase(citizen)
 
 
 ## Whether the positions of a beat are being worked out: what they are made from must not change.

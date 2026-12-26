@@ -7,6 +7,19 @@ const CROWD_BORROW_SERVER := preload("res://server/crowd_borrow_server.gd")
 class Body extends Node3D:
 	var client_uuid := ""
 	var lines_said := 0
+	var is_npc := false
+	var npc_go_to_position: Variant = null
+	var npc_face_position: Variant = null
+	func server_teleport_to(to: Node, local: Vector3) -> void:
+		reparent(to)
+		position = local
+
+
+## The citizen's place of the plan is given.
+class Lender extends "res://server/crowd_borrow_server.gd":
+	var place := Vector3.ZERO
+	func _home(_village_id: String, _citizen: int) -> Dictionary:
+		return { "local": place, "world": place }
 
 
 func test_a_line_of_either_side_counts_and_silence_does_not() -> void:
@@ -27,3 +40,53 @@ func test_the_player_script_counts_its_lines() -> void:
 	var names := (load("res://scenes/player/player.gd") as Script).get_script_property_list().map(
 			func(p: Dictionary) -> String: return p["name"])
 	assert_has(names, "lines_said", "read by name on the bodies: a missing one would read as silence")
+
+
+func test_the_parleur_arrives_the_way_the_citizen_faced_then_turns_to_the_player() -> void:
+	var village: Node3D = add_child_autofree(Node3D.new())
+	village.rotation.y = 0.7
+	var npc: Body = Body.new()
+	add_child_autofree(npc)
+	var server: Node = autofree(CROWD_BORROW_SERVER.new())
+	server._stand(npc, village, Vector3(1, 0, 2), PI / 2.0, Vector3(5, 0, 2))
+	assert_eq(npc.position, Vector3(1, 0, 2))
+	var front := village.global_basis.inverse() * -npc.global_basis.z
+	assert_almost_eq(front, Vector3(1, 0, 0), Vector3.ONE * 0.001, "a quarter turn from +Z")
+	assert_eq(npc.npc_face_position, Vector3(5, 0, 2))
+
+
+func test_it_walks_back_and_is_exchanged_there_or_out_of_sight() -> void:
+	var server := Lender.new()
+	autofree(server)
+	var npc: Body = Body.new()
+	npc.client_uuid = "n"
+	npc.is_npc = true
+	var player: Body = Body.new()
+	player.client_uuid = "p"
+	var ground: Node3D = add_child_autofree(Node3D.new())
+	ground.add_child(npc)
+	ground.add_child(player)
+	server.bodies = func() -> Array: return [npc, player]
+	server._table.add_parleur("n")
+	server._table.request("p", "v", 3, 0.0)
+	server.place = Vector3(20, 0, 0)
+	player.position = Vector3(-10, 0, 0)
+	assert_false(server._unseen("v", 3), "the player would see it")
+	server._walk_back("n")
+	assert_eq(npc.npc_go_to_position, Vector3(20, 0, 0))
+	server.place = Vector3(23, 0, 0)
+	server._walk_back("n")
+	assert_eq(npc.npc_go_to_position, Vector3(23, 0, 0), "the citizen walks too")
+	server._stop_walk(npc)
+	assert_null(npc.npc_go_to_position, "spoken to on its way")
+	npc.position = Vector3(22.6, 0, 0)
+	assert_true(server._unseen("v", 3), "one is where the other is")
+	npc.position = Vector3.ZERO
+	player.position = Vector3(-200, 0, 0)
+	assert_true(server._unseen("v", 3), "nobody near")
+
+
+func test_a_parleur_has_no_name_to_show() -> void:
+	var talk: Script = load("res://scenes/_universe/characters/crowd/crowd_talk.gd")
+	assert_eq(talk.shown_name("Parleur A"), "")
+	assert_eq(talk.shown_name("Elvis Ledner", "Someone"), "Elvis Ledner")

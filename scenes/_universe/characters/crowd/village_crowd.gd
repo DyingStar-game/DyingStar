@@ -141,6 +141,11 @@ func pick(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
 	return _close_by[found][1] if found >= 0 else -1
 
 
+## Which way [param citizen] faces as drawn here (rad, village frame, 0 = +Z): the server does not work it out.
+func yaw_of(citizen: int) -> float:
+	return _yaw[citizen] if citizen < _yaw.size() else 0.0
+
+
 ## How many citizens are drawn now.
 func drawn() -> int:
 	return _capsules.count()

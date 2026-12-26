@@ -127,3 +127,13 @@ func test_between_two_looks_at_everyone_the_bodies_are_where_a_whole_look_puts_t
 	assert_eq(b.keys(), a.keys())
 	for c: int in a:
 		assert_almost_eq(b.get(c, Vector3.INF), a[c], Vector3(0.02, 0.02, 0.02))
+
+
+func test_a_lent_citizen_loses_its_body_at_once() -> void:
+	var bodies := CrowdBodies.new()
+	var space := PhysicsServer3D.space_create()
+	bodies.apply(space, { 3: Vector3.ZERO, 5: Vector3.ONE }, 0.2)
+	bodies.drop(PackedInt32Array([5, 9]))
+	assert_eq(bodies.in_play(), 1)
+	bodies.release()
+	PhysicsServer3D.free_rid(space)

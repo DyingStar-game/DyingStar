@@ -3,6 +3,8 @@ extends PanelContainer
 
 signal send_message
 
+const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
+
 ## Channel enum name -> its translation key.
 const CHANNEL_LABELS : Dictionary = {
 	"GENERAL": "%%CHAT_GENERAL",
@@ -594,14 +596,19 @@ func _hide_chat() -> void:
 ## The uuid of who the line being written is said to, "" for whoever is around.
 var _spoken_to: String = ""
 
-## Open the input line to speak to whoever the player looks at.
-func speak() -> void:
+## Open the input line to speak to whoever the player looks at, or to [param to] (a uuid: a citizen who was just asked).
+func speak(to: String = "") -> void:
+	if can_write:
+		return
 	if not is_shown:
 		_show_chat()
 	var at: int = channel_selector.get_item_index(ChatChannel.ChannelE.SAY)
 	if at != -1:
 		channel_selector.select(at)
 	_start_writing()
+	if to != "":
+		_spoken_to = to
+		_show_listener(tr("%%CHAT_SOMEONE_HERE"))
 
 
 ## Take who the player looks at as the listener, and name them in the empty input line.
@@ -609,7 +616,7 @@ func _choose_listener() -> void:
 	var me: Player = Player.of(self)
 	var person: Node3D = me.aimed_person() if me != null else null
 	_spoken_to = str(person.get("client_uuid")) if person != null else ""
-	_show_listener(str(person.name) if person != null else "")
+	_show_listener(CrowdTalk.shown_name(str(person.name), tr("%%CHAT_SOMEONE_HERE")) if person != null else "")
 
 
 func _show_listener(listener: String) -> void:

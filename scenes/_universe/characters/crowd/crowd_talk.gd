@@ -42,3 +42,9 @@ static func refusal(answer: Variant) -> String:
 	if not answer is Dictionary or bool((answer as Dictionary).get("ok", false)):
 		return ""
 	return WHY.get(str((answer as Dictionary).get("why", "")), "%%HUD_TALK_LEAVING")
+
+
+## The name to show for a body named [param name]: a citizen played by a parleur is a stranger ([param stranger]), never
+## "Parleur A".
+static func shown_name(name: String, stranger: String = "") -> String:
+	return stranger if name.begins_with(CrowdBorrowServer.PARLEUR_PREFIX) else name

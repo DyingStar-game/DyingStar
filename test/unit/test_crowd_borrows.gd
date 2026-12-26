@@ -1,8 +1,8 @@
 extends GutTest
 
 const V := "village-1"
-var never_watched := func(_v: String, _c: int) -> bool: return false
-var always_watched := func(_v: String, _c: int) -> bool: return true
+var unseen := func(_v: String, _c: int) -> bool: return true
+var seen := func(_v: String, _c: int) -> bool: return false
 
 
 func _table(parleurs: int = 2) -> CrowdBorrows:
@@ -65,13 +65,28 @@ func test_the_same_number_in_two_villages_is_two_citizens() -> void:
 func test_idle_talk_ends_and_frees_the_parleur() -> void:
 	var t := _table(1)
 	t.request("alice", V, 5, 0.0)
-	assert_eq(t.tick(CrowdBorrows.IDLE_S - 1.0, always_watched)["handed_back"].size(), 0)
+	assert_eq(t.tick(CrowdBorrows.IDLE_S - 1.0, seen)["over"].size(), 0)
 	t.spoke(V, 5, CrowdBorrows.IDLE_S - 1.0)
-	assert_eq(t.tick(CrowdBorrows.IDLE_S + 10.0, always_watched)["handed_back"].size(), 0, "a word restarts the clock")
-	var out := t.tick(CrowdBorrows.IDLE_S * 2.0 + 5.0, always_watched)
-	assert_eq(out["handed_back"].size(), 1)
+	assert_eq(t.tick(CrowdBorrows.IDLE_S + 10.0, seen)["over"].size(), 0, "a word restarts the clock")
+	var out := t.tick(CrowdBorrows.IDLE_S * 2.0 + 5.0, seen)
+	assert_eq(out["over"].size(), 1)
+	assert_eq(t.free_count(), 0, "it walks back")
+	t.tick(CrowdBorrows.IDLE_S * 2.0 + 6.0, unseen)
 	assert_eq(t.free_count(), 1)
 	assert_true(t.request("bob", V, 9, 500.0)["ok"], "the parleur serves again")
+
+
+func test_a_word_to_one_who_walks_back_starts_the_talk_again() -> void:
+	var t := _table(1)
+	t.request("alice", V, 5, 0.0)
+	t.leave("alice", 1.0)
+	var over := 1.0 + CrowdBorrows.GRACE_S
+	assert_eq(t.tick(over, seen)["over"].size(), 1)
+	assert_true(t.borrow_of_npc("npc0")["ended"])
+	t.spoke(V, 5, over + 1.0)
+	assert_false(t.borrow_of_npc("npc0")["ended"])
+	assert_eq(t.tick(over + CrowdBorrows.GRACE_S, seen)["over"].size(), 0, "a passer-by keeps it")
+	assert_eq(t.tick(over + 1.0 + CrowdBorrows.GRACE_S, seen)["over"].size(), 1)
 
 
 func test_nobody_left_in_the_talk_ends_it_after_a_grace() -> void:
@@ -79,8 +94,8 @@ func test_nobody_left_in_the_talk_ends_it_after_a_grace() -> void:
 	t.request("alice", V, 5, 0.0)
 	t.spoke(V, 5, 10.0)
 	t.leave("alice", 10.0)
-	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S - 1.0, always_watched)["handed_back"].size(), 0)
-	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S + 1.0, always_watched)["handed_back"].size(), 1)
+	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S - 1.0, seen)["over"].size(), 0)
+	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S + 1.0, seen)["over"].size(), 1)
 
 
 func test_coming_back_within_the_grace_keeps_the_talk() -> void:
@@ -88,7 +103,7 @@ func test_coming_back_within_the_grace_keeps_the_talk() -> void:
 	t.request("alice", V, 5, 0.0)
 	t.leave("alice", 10.0)
 	t.request("alice", V, 5, 12.0)
-	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S + 1.0, always_watched)["handed_back"].size(), 0)
+	assert_eq(t.tick(10.0 + CrowdBorrows.GRACE_S + 1.0, seen)["over"].size(), 0)
 
 
 func test_one_talk_cannot_last_forever() -> void:
@@ -98,32 +113,32 @@ func test_one_talk_cannot_last_forever() -> void:
 	while now + 30.0 < CrowdBorrows.MAX_S:
 		now += 30.0
 		t.spoke(V, 5, now)
-		assert_eq(t.tick(now, always_watched)["handed_back"].size(), 0, "lively talk at %d s" % int(now))
+		assert_eq(t.tick(now, seen)["over"].size(), 0, "lively talk at %d s" % int(now))
 	t.spoke(V, 5, CrowdBorrows.MAX_S)
-	assert_eq(t.tick(CrowdBorrows.MAX_S + 1.0, always_watched)["handed_back"].size(), 1)
+	assert_eq(t.tick(CrowdBorrows.MAX_S + 1.0, seen)["over"].size(), 1)
 
 
 func test_the_citizen_stays_hidden_while_watched_then_returns() -> void:
 	var t := _table()
 	t.request("alice", V, 5, 0.0)
-	t.tick(CrowdBorrows.IDLE_S + 1.0, always_watched)
+	t.tick(CrowdBorrows.IDLE_S + 1.0, seen)
 	assert_eq(t.held(V), PackedInt32Array([5]), "handed back but still hidden")
-	assert_eq(t.tick(CrowdBorrows.IDLE_S + 5.0, always_watched)["returned"].size(), 0)
-	assert_eq(t.tick(CrowdBorrows.IDLE_S + 6.0, never_watched)["returned"].size(), 1)
+	assert_eq(t.tick(CrowdBorrows.IDLE_S + 5.0, seen)["returned"].size(), 0)
+	assert_eq(t.tick(CrowdBorrows.IDLE_S + 6.0, unseen)["returned"].size(), 1)
 	assert_eq(t.held(V).size(), 0)
 
 
 func test_a_watched_citizen_returns_at_last() -> void:
 	var t := _table()
 	t.request("alice", V, 5, 0.0)
-	t.tick(CrowdBorrows.IDLE_S + 1.0, always_watched)
-	assert_eq(t.tick(CrowdBorrows.IDLE_S + 1.0 + CrowdBorrows.RETURN_WAIT_S, always_watched)["returned"].size(), 1)
+	t.tick(CrowdBorrows.IDLE_S + 1.0, seen)
+	assert_eq(t.tick(CrowdBorrows.IDLE_S + 1.0 + CrowdBorrows.RETURN_WAIT_S, seen)["returned"].size(), 1)
 
 
 func test_a_citizen_being_handed_back_cannot_be_asked_for() -> void:
 	var t := _table()
 	t.request("alice", V, 5, 0.0)
-	t.tick(CrowdBorrows.IDLE_S + 1.0, always_watched)
+	t.tick(CrowdBorrows.IDLE_S + 1.0, seen)
 	var r := t.request("bob", V, 5, CrowdBorrows.IDLE_S + 2.0)
 	assert_false(r["ok"])
 	assert_eq(r["why"], "ending")

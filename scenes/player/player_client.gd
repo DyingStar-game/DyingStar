@@ -114,6 +114,9 @@ var _name_tag: Label = null
 var _animator = null  # the puppet's CharacterAnimator (untyped, like in setup), null on a rig without one
 ## A refusal said where the prompts are, for FLASH_PROMPT_S (_flash_prompt), and until when (ms).
 var _flash_text: String = ""
+## We asked to talk to a citizen and wait for the answer; the number of the last answer seen.
+var _talk_asked: bool = false
+var _talk_answer: String = ""
 var _flash_until_ms: int = 0
 ## Whether the prompt shown this frame is "put the tool down": about nothing under the crosshair, so
 ## it has no line (_prompt_target).
@@ -342,7 +345,7 @@ func setup() -> void:
 		player.camera.current = false
 		# No shadow until the owner's TorchShadowBudget hands one out (the nearest few only).
 		player.flashlight.shadow_enabled = false
-		_setup_name_tag(str(player.name))
+		_setup_name_tag(CrowdTalk.shown_name(str(player.name)))
 		_setup_conversation_text()
 		if animator != null:
 			_setup_animation_dormancy(animator)
@@ -1503,6 +1506,22 @@ func _share_screen_view(delta: float) -> void:
 		ScreenTarget.send(used, {"state": ScreenLock.STATE, "view": view})
 
 
+## The server's answer to "talk to this citizen" (CrowdBorrowServer), sent again with every property of ours: only a new
+## number, after we asked, is an answer. Yes: the input line opens, said to who stands there now.
+func _hear_talk_answer(answer: Variant) -> void:
+	var number: String = str((answer as Dictionary).get("n", "")) if answer is Dictionary else ""
+	var is_new: bool = _talk_asked and number != _talk_answer
+	_talk_answer = number
+	if not is_new:
+		return
+	_talk_asked = false
+	var no: String = CrowdTalk.refusal(answer)
+	if no != "":
+		_flash_prompt(tr(no))
+	elif player.direct_chat != null:
+		player.direct_chat.speak(str(answer.get("npc", "")))
+
+
 ## Say [param text] where the prompts are, in red, for FLASH_PROMPT_S: a key pressed for nothing
 ## (the tool you do not have) answers there, where the eye already is, not in a notification.
 func _flash_prompt(text: String) -> void:
@@ -1882,6 +1901,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if aim == null and not player._owner_carrying:
 			var person: Dictionary = CrowdTalk.aimed(player.camera)
 			if not person.is_empty():
+				_talk_asked = true
 				CrowdTalk.ask(player, person)
 				return
 			if aimed_person() != null and player.direct_chat != null:
@@ -3007,7 +3027,8 @@ func _log_said_line(text: String) -> void:
 	if me == null or not ("direct_chat" in me) or me.direct_chat == null:
 		return
 	me.direct_chat.receive_message_from_server(
-			ChatMessage.new(text, ChatChannel.ChannelE.SAY, str(player.name)))
+			ChatMessage.new(text, ChatChannel.ChannelE.SAY,
+					CrowdTalk.shown_name(str(player.name), tr("%%CHAT_SOMEONE"))))
 
 ## Project the head position to the screen (CPU, double precision) and place the 2D tag there,
 ## centered over the head and hidden when the player is behind the camera.
@@ -3045,7 +3066,7 @@ func _update_name_tag() -> void:
 ## Set the remote player's name tag text (no-op until the tag exists).
 func set_player_name(player_name) -> void:
 	if _name_tag != null:
-		_name_tag.text = str(player_name)
+		_name_tag.text = CrowdTalk.shown_name(str(player_name))
 
 ## Owner-local: predict whether the carry key picks up or drops, to stow/unstow the
 ## perforator right away. The server stays authoritative (it may reject, e.g. a piece
@@ -3102,9 +3123,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 		if player.direct_chat != null:
 			player.direct_chat.show_say_rejected(reason)
 	if data.has("crowd_talk") and not player.remote_player:
-		var no: String = CrowdTalk.refusal(data["crowd_talk"])
-		if no != "":
-			_flash_prompt(tr(no))
+		_hear_talk_answer(data["crowd_talk"])
 	if data.has("carry_prompt") and not player.remote_player:
 		player._carry_prompt = str(data["carry_prompt"])  # server-decided E prompt for the owner
 	if data.has(Player.MINING_TOOL_KEY):

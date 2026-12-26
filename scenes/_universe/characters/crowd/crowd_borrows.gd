@@ -16,8 +16,9 @@ const IDLE_S := 90.0
 const MAX_S := 600.0
 ## With nobody left in the talk, the body is handed back after this long (s) (a player who steps away and comes back).
 const GRACE_S := 15.0
-## A citizen handed back stays hidden until nobody sees where the plan puts them, or this long (s).
-const RETURN_WAIT_S := 120.0
+## When the talk is over the parleur walks to where the plan has the citizen by now; the two are exchanged there, or as
+## soon as nobody sees it, or after this long (s).
+const RETURN_WAIT_S := 90.0
 
 ## One borrow: `{ npc, village, citizen, players: {id: true}, started, last_word, empty_since, ended }`.
 var _borrows: Dictionary = {}  # key "village:citizen" -> Dictionary
@@ -46,17 +47,13 @@ func parleur_count() -> int:
 
 
 func free_count() -> int:
-	# A parleur is busy until its borrow is over (handed back); the citizen may stay hidden a while longer without it.
-	var busy := 0
-	for b: Dictionary in _borrows.values():
-		if not b["ended"]:
-			busy += 1
-	return maxi(_parleurs.size() - busy, 0)
+	# A parleur is busy until it has walked back and the citizen shows again.
+	return maxi(_parleurs.size() - _borrows.size(), 0)
 
 
 ## [param player] wants to talk to [param citizen] of [param village]. `{ ok: true, npc, joined }` or `{ ok: false, why }`
 ## with why = "player_limit" (already talking to someone), "no_parleur" (all busy or none), "ending" (the citizen is
-## being handed back).
+## walking back: speak to them, see [method spoke]).
 func request(player: String, village: String, citizen: int, now_s: float) -> Dictionary:
 	var key := key_of(village, citizen)
 	if _borrows.has(key):
@@ -81,11 +78,16 @@ func request(player: String, village: String, citizen: int, now_s: float) -> Dic
 	return { "ok": true, "npc": npc, "joined": false }
 
 
-## Somebody spoke in the talk (the player or the citizen): it is not idle.
+## Somebody spoke in the talk (the player or the citizen, or a passer-by it answers): it is not idle. Said to one who was
+## walking back, it starts the talk again.
 func spoke(village: String, citizen: int, now_s: float) -> void:
 	var b: Variant = _borrows.get(key_of(village, citizen))
-	if b != null and not b["ended"]:
-		b["last_word"] = now_s
+	if b == null:
+		return
+	b["last_word"] = now_s
+	b["ended"] = false
+	if b["players"].is_empty():
+		b["empty_since"] = now_s
 
 
 ## [param player] stops talking to everyone (walked away, left, closed the talk).
@@ -102,19 +104,19 @@ func borrow_of(village: String, citizen: int) -> Dictionary:
 			"ended": b["ended"] }
 
 
-## The citizen a parleur plays now, or {}.
+## The citizen a parleur plays now (`ended`: it walks back), or {}.
 func borrow_of_npc(npc: String) -> Dictionary:
 	for b: Dictionary in _borrows.values():
-		if b["npc"] == npc and not b["ended"]:
+		if b["npc"] == npc:
 			return borrow_of(b["village"], b["citizen"])
 	return {}
 
 
-## Hand back what is over. Returns `{ handed_back: [borrow...], returned: [borrow...] }`: those whose parleur is free to go
-## now (the caller moves the NPC away and gives its look back), and those whose citizen may show again at their place of
-## the plan ([param watched]: Callable(village, citizen) -> bool, whether a player could see it happen).
-func tick(now_s: float, watched: Callable) -> Dictionary:
-	var handed_back: Array = []
+## Hand back what is over. Returns `{ over: [borrow...], returned: [borrow...] }`: those whose parleur walks back from now
+## on, and those exchanged now (the caller moves the NPC away and gives its look back, the citizen shows again).
+## [param unseen]: Callable(village, citizen) -> bool, whether the exchange can be made without a player noticing.
+func tick(now_s: float, unseen: Callable) -> Dictionary:
+	var ended: Array = []
 	var returned: Array = []
 	for key: String in _borrows.keys():
 		var b: Dictionary = _borrows[key]
@@ -124,14 +126,14 @@ func tick(now_s: float, watched: Callable) -> Dictionary:
 			if over:
 				b["ended"] = true
 				b["ended_at"] = now_s
-				handed_back.append(borrow_of(b["village"], b["citizen"]))
-		elif now_s - float(b["ended_at"]) >= RETURN_WAIT_S or not bool(watched.call(b["village"], b["citizen"])):
+				ended.append(borrow_of(b["village"], b["citizen"]))
+		elif now_s - float(b["ended_at"]) >= RETURN_WAIT_S or bool(unseen.call(b["village"], b["citizen"])):
 			returned.append(borrow_of(b["village"], b["citizen"]))
 			_borrows.erase(key)
-	return { "handed_back": handed_back, "returned": returned }
+	return { "over": ended, "returned": returned }
 
 
-## The citizens of [param village] that are not drawn by the crowd now (lent or just handed back and not yet shown again).
+## The citizens of [param village] that are not drawn by the crowd now (lent, or the parleur walks back).
 func held(village: String) -> PackedInt32Array:
 	var out := PackedInt32Array()
 	for b: Dictionary in _borrows.values():
@@ -168,8 +170,7 @@ func _talking(player: String) -> int:
 func _free_parleur() -> String:
 	var taken: Dictionary = {}
 	for b: Dictionary in _borrows.values():
-		if not b["ended"]:
-			taken[b["npc"]] = true
+		taken[b["npc"]] = true
 	var ids: Array = _parleurs.keys()
 	ids.sort()
 	for id: String in ids:
