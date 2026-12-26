@@ -9,7 +9,8 @@ extends RefCounted
 ##
 ##   {"format": "dyingstar.character", "version": 1, "written_by": "<game version>",
 ##    "body": {gender, age, height}, "origins": {name: weight}, "skin": {tone, warmth, dimples, freckles, ..., seed},
-##    "eyes": {"colour": id}, "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
+##    "eyes": {"colour": id, "shadow": 0..1, "shadow_colour": name, "liner": name},
+##    "hair": {style, eumelanin, pheomelanin, grey, length, "cut": {..., part, tie}},
 ##    "eyebrows": id, "eyebrow_shade": 0..15, "eyebrow_density": 0..1, "eyelashes": id, "lips": name,
 ##    "beard": {style, length, "cut": {..., shape}},
 ##    "garments": [{"id": id, "tint": 0..255}, ...], "sliders": {key: value}}
@@ -17,7 +18,8 @@ extends RefCounted
 ## "eyebrow_shade" (0 = the hair's colour) and "lips" (CharacterAppearance.LIP_NAMES, "bare" for none) came later, with no
 ## new version: a document without them has brows of the hair's colour and bare lips. So did the skin's flaws (0 without
 ## them), its "seed" (without one, that of its shape, which placed its marks: CharacterAppearance.seed_before) and
-## "eyebrow_density" (without it, brows as full as they were drawn by then: CharacterAppearance.BROWS_BEFORE).
+## "eyebrow_density" (without it, brows as full as they were drawn by then: CharacterAppearance.BROWS_BEFORE). And so did the eyes'
+## make-up, none without it: "shadow" (a share of the most), "shadow_colour" (CharacterAppearance.SHADOW_NAMES), "liner" (LINER_NAMES).
 ##
 ## Version 2 wears garments; version 1 had one "outfit" (CharacterMigrations turns it into its garments).
 ##
@@ -71,7 +73,10 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 		"format": FORMAT, "version": VERSION,
 		"written_by": str(ProjectSettings.get_setting("application/config/version", "")),
 		"body": body, "origins": origins, "skin": skin,
-		"eyes": {"colour": _id(cat["eye_colours"], look.eye_colour)},
+		"eyes": {"colour": _id(cat["eye_colours"], look.eye_colour),
+				"shadow": _r(float(look.eye_shadow) / CharacterAppearance.EYE_SHADOW_MOST),
+				"shadow_colour": CharacterAppearance.SHADOW_NAMES[look.shadow_colour],
+				"liner": CharacterAppearance.LINER_NAMES[look.eye_liner]},
 		"hair": {"style": _asset("hair", look.hair), "eumelanin": _r(look.hair_eumelanin),
 				"pheomelanin": _r(look.hair_pheomelanin), "grey": _r(look.hair_grey), "length": _r(look.hair_length),
 				"cut": hair_cut},
@@ -117,7 +122,11 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.dimples = _f(skin, "dimples", look.dimples)
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		look.set(detail, _f(skin, String(detail), look.get(detail)))
-	look.eye_colour = _find(cat["eye_colours"], _dict(d, "eyes").get("colour"), "eye colour", warnings)
+	var eyes: Dictionary = _dict(d, "eyes")
+	look.eye_colour = _find(cat["eye_colours"], eyes.get("colour"), "eye colour", warnings)
+	look.eye_shadow = roundi(_f(eyes, "shadow", 0.0) * CharacterAppearance.EYE_SHADOW_MOST)
+	look.shadow_colour = _find(CharacterAppearance.SHADOW_NAMES, eyes.get("shadow_colour"), "eye shadow", warnings)
+	look.eye_liner = _find(CharacterAppearance.LINER_NAMES, eyes.get("liner"), "eye liner", warnings)
 	var hair: Dictionary = _dict(d, "hair")
 	look.hair = _find_asset("hair", hair.get("style"), warnings)
 	look.hair_eumelanin = _f(hair, "eumelanin", look.hair_eumelanin)

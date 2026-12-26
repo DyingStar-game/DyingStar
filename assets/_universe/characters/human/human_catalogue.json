@@ -1377,6 +1377,10 @@
    {
     "id": "eyelashes",
     "gender": "any"
+   },
+   {
+    "id": "mascara",
+    "gender": "any"
    }
   ],
   "beard": [

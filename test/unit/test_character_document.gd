@@ -126,6 +126,33 @@ func test_lips_and_brows_colours_are_kept_by_name() -> void:
 	assert_eq((back["look"] as CharacterAppearance).lip_colour, 0)
 
 
+func test_the_eyes_make_up_is_kept_by_name() -> void:
+	var look: CharacterAppearance = CharacterAppearance.random(11)
+	look.eye_shadow = 5
+	look.shadow_colour = CharacterAppearance.SHADOW_NAMES.find("plum")
+	look.eye_liner = CharacterAppearance.LINER_NAMES.find("winged")
+	look.eyelashes = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
+	look.canonicalise()
+	var doc: Dictionary = CharacterDocument.to_document(look)
+	assert_eq(doc["eyes"]["shadow_colour"], "plum")
+	assert_eq(doc["eyes"]["liner"], "winged")
+	assert_eq(doc["eyelashes"], CharacterAppearance.MASCARA)
+	var back: Dictionary = CharacterDocument.parse(CharacterDocument.stringify(doc))
+	assert_eq(back["warnings"], [])
+	assert_eq((back["look"] as CharacterAppearance).encode(), look.encode(), "and back the same")
+	# A document written before it (no new version): bare eyes.
+	for field: String in ["shadow", "shadow_colour", "liner"]:
+		(doc["eyes"] as Dictionary).erase(field)
+	doc["eyelashes"] = "eyelashes"
+	back = CharacterDocument.from_document(doc)
+	assert_eq(back["warnings"], [], "a document without it is read as before")
+	assert_eq((back["look"] as CharacterAppearance).eye_paint(), 0.0)
+	assert_eq((back["look"] as CharacterAppearance).eye_colour, look.eye_colour)
+	doc["eyes"]["shadow_colour"] = "retired_colour"
+	back = CharacterDocument.from_document(doc)
+	assert_eq((back["warnings"] as Array).size(), 1, "an unknown colour: the first one and a warning")
+
+
 func test_missing_fields_take_their_defaults() -> void:
 	var back: Dictionary = CharacterDocument.from_document({"format": CharacterDocument.FORMAT, "version": 1})
 	assert_eq(back["error"], "")

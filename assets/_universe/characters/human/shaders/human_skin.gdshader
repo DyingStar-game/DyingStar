@@ -204,7 +204,8 @@ void fragment() {
 	float bearded;
 	float lined;
 	vec2 lids;
-	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined, lids);
+	float painted;
+	albedo = skin_details_colour(albedo, UV, melanin, true, lips, bearded, lined, lids, painted);
 	SkinFlaws flaws = skin_flaws_at(UV);
 	albedo *= flaws.tint;
 	vec3 lines = skin_details_lines(UV, lined);
@@ -270,7 +271,8 @@ void fragment() {
 	SPECULAR = specular_level;
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	// (nor in a hollow: bright teeth scattered an orange rim onto the lips' dark inner edge)
-	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin) * smoothstep(0.05, sss_open, baked_shade);
+	// (nor under the eyes' make-up, which lies on the skin: spread like the light in it, a line along the lashes was a brown blur)
+	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin) * smoothstep(0.05, sss_open, baked_shade) * (1.0 - painted);
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
 	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;

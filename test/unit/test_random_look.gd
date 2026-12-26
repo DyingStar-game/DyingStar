@@ -221,6 +221,22 @@ func test_lips_worn_go_by_sex_and_age() -> void:
 	assert_lt(_share(women.filter(func(a: CharacterAppearance) -> bool: return a.years() > 60.0), worn), 0.2)
 
 
+func test_eyes_made_up_go_by_sex_age_and_lips() -> void:
+	assert_eq(PhotoMakeup.OFTEN.size(), CharacterAppearance.SHADOW_TINTS.size(), "one share per shadow")
+	var worn := func(a: CharacterAppearance) -> bool: return a.eyelashes > 0
+	var painted := func(a: CharacterAppearance) -> bool: return a.eye_paint() > 0.0
+	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
+	assert_eq(_share(men, worn) + _share(men, painted), 0.0, "men's eyes are bare")
+	var women: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.is_female())
+	var young: Array = women.filter(func(a: CharacterAppearance) -> bool: return a.years() < 40.0)
+	assert_between(_share(young, worn), 0.34, 0.54, "half of what the photos show, where people are dressed for a picture")
+	assert_lt(_share(women.filter(func(a: CharacterAppearance) -> bool: return a.years() > 62.0), worn), _share(young, worn) - 0.1)
+	var lipstick: Array = young.filter(func(a: CharacterAppearance) -> bool: return a.lip_colour > 0)
+	var bare: Array = young.filter(func(a: CharacterAppearance) -> bool: return a.lip_colour == 0)
+	assert_gt(_share(lipstick, worn), _share(bare, worn) + 0.4, "the one seldom goes without the other")
+	assert_eq(_share(women.filter(func(a: CharacterAppearance) -> bool: return not worn.call(a)), painted), 0.0, "no shadow without a mascara")
+
+
 func test_ears_differ_from_head_to_head() -> void:
 	for key in RandomLook.EAR_KEYS:
 		var id: int = CharacterAppearance.modifier_id(key)

@@ -19,6 +19,8 @@ const FACE_TABS: Array = ["head", "eyes", "nose", "mouth", "jaw", "ears"]
 const FLAME_TAB: String = "flame"
 const SKIN_PROPS: Array = ["skin_tone", "skin_warmth", "freckles", "moles", "wrinkles", "redness", "eye_bags", "unevenness",
 	"dimples", "blemishes", "vessels", "scars", "pores", "skin_seed", "lip_colour"]
+## The make-up of the eyes: colours of the skin too, but set beside the eyes' own.
+const EYE_PROPS: Array = ["eye_colour", "eye_shadow", "shadow_colour", "eye_liner", "eyelashes"]
 const HAIR_COLOUR_PROPS: Array = ["hair_eumelanin", "hair_pheomelanin", "hair_grey"]
 const CUT_FIELDS: Array = ["length", "sides", "volume", "curl", "density", "fringe", "recession", "crown_bald", "low_line",
 	"flyaways", "part", "tie"]
@@ -70,9 +72,10 @@ static func menu_keys(tab: StringName, subtab: StringName) -> Array:
 			keys.append("beard_style")
 			for f: String in BEARD_FIELDS:
 				keys.append("beard_cut:" + f)
-			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:brow_density", "prop:eyelashes"])
+			keys.append_array(["prop:eyebrows", "prop:brow_shade", "prop:brow_density"])
 		&"eyes":
-			keys.append("prop:eye_colour")
+			for p: String in EYE_PROPS:
+				keys.append("prop:" + p)
 		&"outfit":
 			for zone: Array in CharacterCreator.GARMENT_ZONES:
 				for layer in CharacterCreator.GARMENT_LAYERS.size():

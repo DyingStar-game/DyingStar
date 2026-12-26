@@ -92,6 +92,14 @@ const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
 const LIP_LABELS: Array[String] = ["%%CHAR_LIPS_ROSEWOOD", "%%CHAR_LIPS_NUDE", "%%CHAR_LIPS_PEACH", "%%CHAR_LIPS_CORAL",
 	"%%CHAR_LIPS_PINK", "%%CHAR_LIPS_ROSE", "%%CHAR_LIPS_MAUVE", "%%CHAR_LIPS_RED", "%%CHAR_LIPS_DEEP_RED", "%%CHAR_LIPS_WINE",
 	"%%CHAR_LIPS_PLUM", "%%CHAR_LIPS_BROWN", "%%CHAR_LIPS_FUCHSIA", "%%CHAR_LIPS_ORANGE_RED", "%%CHAR_LIPS_DARK"]
+## The same of the eye shadows' colours (CharacterAppearance.SHADOW_TINTS), and of the lines along the lashes (LINER_NAMES).
+const SHADOW_LABELS: Array[String] = ["%%CHAR_SHADOW_TAUPE", "%%CHAR_SHADOW_BROWN", "%%CHAR_SHADOW_CHARCOAL", "%%CHAR_SHADOW_PLUM",
+	"%%CHAR_SHADOW_COPPER", "%%CHAR_SHADOW_ROSE", "%%CHAR_SHADOW_BLUE", "%%CHAR_SHADOW_GREEN"]
+const LINER_LABELS: Array[String] = ["%%CHAR_NONE", "%%CHAR_LINER_THIN", "%%CHAR_LINER_FULL", "%%CHAR_LINER_WINGED"]
+## The catalogue's eyelashes, in its order.
+const LASH_LABELS: Array[String] = ["%%CHAR_LASHES_BARE", "%%CHAR_LASHES_MASCARA"]
+## How much shadow a click on its colour puts on bare lids, of CharacterAppearance.EYE_SHADOW_MOST.
+const USUAL_SHADOW: int = 3
 ## The outfit tab: one group per GDD zone (the first zone of a garment's code), in this order.
 const GARMENT_ZONES: Array = [["1", "%%CHAR_GARMENT_HEAD"], ["3", "%%CHAR_GARMENT_TORSO"], ["4", "%%CHAR_GARMENT_ARMS"],
 	["5", "%%CHAR_GARMENT_HANDS"], ["8", "%%CHAR_GARMENT_LEGS"], ["9", "%%CHAR_GARMENT_FEET"], ["0", "%%CHAR_GARMENT_BODY"]]
@@ -477,9 +485,6 @@ func _hair_rows() -> void:
 				func(v: float) -> void: look.brow_shade = roundi(v), "prop:brow_shade")
 		_slider_row("%%CHAR_EYEBROW_DENSITY", 0.0, 1.0, 1.0 / 255.0, look.brow_density, _percent,
 				func(v: float) -> void: look.brow_density = v, "prop:brow_density")
-	if CharacterAppearance.choice_count("eyelashes") > 0:
-		_choice_row("%%CHAR_EYELASHES", "eyelashes", look.eyelashes, func(i: int) -> void: look.eyelashes = i,
-				"prop:eyelashes")
 
 
 ## The style a head of hair starts from (HairCut.PRESETS, by catalogue id, then HairCut.MORE_PRESETS), or none:
@@ -561,6 +566,26 @@ func _eye_rows() -> void:
 	for colour: Variant in CharacterAppearance.catalogue()["eye_colours"]:
 		swatches.append(EYE_SWATCHES.get(colour, [Color.GRAY, "%%CHAR_EYE_COLOUR"]))
 	_swatch_grid(swatches, look.eye_colour, func(i: int) -> void: look.eye_colour = i, 5)
+	_rows.add_child(_factory.header("%%CHAR_EYE_MAKEUP"))
+	_slider_row("%%CHAR_EYE_SHADOW", 0.0, float(CharacterAppearance.EYE_SHADOW_MOST), 1.0, float(look.eye_shadow),
+			func(v: float) -> String: return tr("%%CHAR_NONE") if roundi(v) == 0 else "%d" % roundi(v),
+			func(v: float) -> void: look.eye_shadow = roundi(v), "prop:eye_shadow")
+	var shadow_line: HBoxContainer = _factory.row("%%CHAR_SHADOW_COLOUR")
+	_row_tools(shadow_line, "prop:shadow_colour")
+	_rows.add_child(shadow_line)
+	var shadows: Array = []
+	for i in CharacterAppearance.SHADOW_TINTS.size():
+		shadows.append([CharacterAppearance.SHADOW_TINTS[i], SHADOW_LABELS[i]])
+	_swatch_grid(shadows, look.shadow_colour, _wear_shadow, 8)
+	_pick_row("%%CHAR_EYE_LINER", LINER_LABELS, look.eye_liner, func(i: int) -> void: look.eye_liner = i, "prop:eye_liner")
+	_pick_row("%%CHAR_EYELASHES", LASH_LABELS, look.eyelashes, func(i: int) -> void: look.eyelashes = i, "prop:eyelashes")
+
+
+## The eye shadow of colour [param colour]: a usual amount of it on lids that wear none.
+func _wear_shadow(colour: int) -> void:
+	look.shadow_colour = colour
+	if look.eye_shadow == 0:
+		look.eye_shadow = USUAL_SHADOW
 
 
 ## A grid of round colour buttons, [param columns] a line: [param swatches] are [Color, tooltip] each, [param current]
@@ -640,7 +665,7 @@ func _garment_row(label_key: String, choices: Array[int], key: String) -> void:
 	_rows.add_child(line)
 
 
-## A line choosing one asset of [param kind] (eyebrows, eyelashes...): "None", then "Style 1", "Style 2"...
+## A line choosing one asset of [param kind] (eyebrows...): "None", then "Style 1", "Style 2"...
 func _choice_row(label_key: String, kind: String, current: int, apply: Callable, key: String = "") -> void:
 	var line: HBoxContainer = _factory.row(label_key)
 	var picker: OptionButton = _factory.option_button()

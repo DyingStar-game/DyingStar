@@ -90,6 +90,14 @@ const LIPS_WORN: Array = [35.0, 68.0, 0.37, 0.02]
 const LIPS_FAIR: Array[float] = [3.0, 2.0, 1.0, 0.5, 0.7, 2.0, 0.5, 1.0, 1.0, 0.7, 0.3, 0.7, 0.15, 0.15, 0.05]
 const LIPS_DARK: Array[float] = [3.0, 1.0, 0.2, 0.2, 0.15, 0.6, 1.0, 1.0, 1.2, 1.2, 0.7, 2.5, 0.15, 0.2, 0.15]
 
+## Women whose eyes are made up: the share at the first age and at the last of those with bare lips and of those with a colour on
+## them. Half of FFHQ's together (0.89 up to 40, 0.71 at 52, 0.51 at 62, 0.29 past 70), and as there seldom one without the other:
+## 0.94 of its painted lips go with made-up eyes, 0.63 of its bare ones (13 000 women of 18 to 40). How far they differ in how
+## much, the usual amount being 1, and how many of the lines drawn along the lashes go on past the eye in a wing.
+const EYES_WORN: Array = [45.0, 75.0, [0.2, 0.85], [0.12, 0.7]]
+const SHADOW_SPREAD: float = 0.6
+const WINGED_CHANCE: float = 0.12
+
 ## The ears' own sliders, which the heads the faces are learnt from do not tell (hair hid them): each drawn from none to
 ## about EARS_SPREAD of its travel, one deviation.
 const EAR_KEYS: Array[String] = ["Ear_Length", "Ear_Height", "Ears_Lobe", "Ears_Round"]
@@ -181,6 +189,7 @@ static func draw(seed_value: int, age: float = -1.0) -> CharacterAppearance:
 	_draw_beard(a, Numbers.new(seed_value, "beard"))
 	_draw_brows(a, origin, Numbers.new(seed_value, "brows"))
 	_draw_lips(a, Numbers.new(seed_value, "lips"))
+	_draw_eye_makeup(a, Numbers.new(seed_value, "eye make-up"))
 	_draw_face(a, Numbers.new(seed_value, "face"))
 	_draw_ears(a, Numbers.new(seed_value, "ears"))
 	_draw_body(a, Numbers.new(seed_value, "body"))
@@ -354,7 +363,6 @@ static func _draw_beard(a: CharacterAppearance, d: Numbers) -> void:
 ## Eyebrows as people of this sex, age and origin have them (hair_stats.json "brows": the catalogue's styles as often as
 ## photos show each), of the hair's colour, or darker than fair hair, and as full as theirs.
 static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void:
-	a.eyelashes = d.one_of(CharacterAppearance.choice_count("eyelashes"))
 	var brows: Dictionary = CharacterAppearance.hair_stats().get("brows", {})
 	if brows.is_empty():
 		a.eyebrows = d.one_of(CharacterAppearance.choice_count("eyebrows"))
@@ -387,6 +395,24 @@ static func _draw_lips(a: CharacterAppearance, d: Numbers) -> void:
 	for k in LIPS_FAIR.size():
 		often.append(lerpf(LIPS_FAIR[k], LIPS_DARK[k], dark))
 	a.lip_colour = 1 + d.pick(often)
+
+
+## Bare eyes, or a mascara and as much shadow and line as the photos of made-up women have (EYES_WORN). Men wear none.
+static func _draw_eye_makeup(a: CharacterAppearance, d: Numbers) -> void:
+	if not a.is_female():
+		return
+	var at: float = clampf(inverse_lerp(EYES_WORN[0], EYES_WORN[1], a.years()), 0.0, 1.0)
+	var painted: int = 1 if a.lip_colour > 0 else 0
+	if not d.chance(lerpf(EYES_WORN[2][painted], EYES_WORN[3][painted], at)):
+		return
+	a.eyelashes = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
+	var much: float = 1.0 + SHADOW_SPREAD * d.normal()
+	a.eye_shadow = clampi(roundi(much * PhotoMakeup.USUAL_STEPS), 0, CharacterAppearance.EYE_SHADOW_MOST)
+	a.shadow_colour = d.pick(PhotoMakeup.OFTEN)
+	if much > PhotoMakeup.LINED_FROM.x:
+		a.eye_liner = 2 if much > PhotoMakeup.LINED_FROM.y else 1
+		if d.chance(WINGED_CHANCE):
+			a.eye_liner = 3
 
 
 ## A face of their own, drawn whole (FacePopulation).

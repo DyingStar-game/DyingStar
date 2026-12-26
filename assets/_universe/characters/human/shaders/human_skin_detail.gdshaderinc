@@ -90,7 +90,9 @@ instance uniform vec4 skin_detail : instance_index(12) = vec4(0.0, 0.3, 0.2, 0.3
 // x = shadows under the eyes, y = uneven tone, z = this person's seed (0..1), w = dimples (0..1).
 instance uniform vec4 skin_marks : instance_index(13) = vec4(0.3, 0.3, 0.0, 0.0);
 // x = how much the face smiles now, 0..1 (FaceLife's smile and happy shapes), y = how dark this person's shaven
-// beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman). Index 14.
+// beard shows under the skin, 0..1 (HumanAppearance.stubble_of: none on a woman), w = the make-up of their eyes, a whole number:
+// five bits for each channel of the shadow's colour (its square root), three for how much of it, two for the line
+// (CharacterAppearance.eye_paint). Index 14.
 instance uniform vec4 face_motion : instance_index(14) = vec4(0.0);
 // How much deeper than at rest the lines of the forehead, of the frown, round the eyes and beside the mouth are now, by what
 // the face expresses (FaceLife), 1 = as deep as drawn. Index 4.
@@ -108,6 +110,37 @@ uniform vec3 lid_rim_tint = vec3(0.98, 0.98, 1.10);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
+
+// Where a shadow goes on the lids, on one half of the face's square (the other is its mirror): four soft spots -- how much, where, one over
+// their width and height, how they lean -- that make our lids, drawn with it and read as a photo is (lids_measure.py), darker by what the
+// made-up lids of FFHQ's young women are than bare ones, on average, at each of its fifteen places (0.05 off, in optical depth).
+const vec3 SHADOW_SPOTS[4] = vec3[4](vec3(0.427, 0.3297, 0.3512), vec3(0.720, 0.3520, 0.3535), vec3(0.488, 0.3308, 0.3337),
+		vec3(0.200, 0.3376, 0.3842));
+const vec3 SHADOW_SHAPES[4] = vec3[4](vec3(68.1, 71.1, 0.0), vec3(22.2, 48.0, 0.02), vec3(30.0, 72.1, 0.03), vec3(37.3, 210.0, 0.01));
+// How much of the skin the most shadow covers where it is the darkest: 1 - exp(-this).
+uniform float shadow_cover : hint_range(0.0, 6.0) = 4.0;
+// The albedo of a shadow whose tint is 1: CharacterAppearance.eye_paint gives a pigment's colour over SHADOW_WHITEST, and the skins it
+// lies on are as dark here as 0.4 of real ones.
+const float SHADOW_WHITE = 0.12;
+// How many millimetres of our face its square's sides are, about the eyes.
+const vec2 EYE_MM = vec2(278.0, 167.0);
+// The line along the upper lashes: its colour (linear), how much of the skin it covers, how far under the lashes' roots it starts (mm),
+// and by kind (none, thin, full, winged) how high it is at the outer corner, of which a third at the inner one (mm).
+uniform vec3 liner_colour = vec3(0.011, 0.009, 0.009);
+uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
+const float LINER_UNDER = 0.5;
+const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
+// How far out of the eye's outer corner, and over it, a point about it is seen from the front (mm): what it is at CORNER_AT, and what a
+// millimetre out and one up on the face's square add (the skin folds there, and its square is askew).
+const vec2 CORNER_AT = vec2(0.33, 0.345);
+const vec2 CORNER_SEEN = vec2(2.8, 2.8);
+const mat2 CORNER_TURN = mat2(vec2(0.81, -0.51), vec2(0.71, 0.71));
+// A winged line's wing: 8 mm out and 3.4 up, straight when seen from the front, it is bent on the face's square, where the skin folds. Its
+// middle line there, and half how thick it is at each point (mm of the square).
+const vec3 LINER_WING[3] = vec3[3](vec3(0.3352, 0.3632, 1.40), vec3(0.3292, 0.3350, 0.55), vec3(0.3180, 0.3225, 0.04));
+// A shadow stops along the line that goes up from the outer corner: so much for a millimetre out, softened over this (mm).
+const float SHADOW_EDGE = 0.38;
+const vec2 SHADOW_EDGE_SOFT = vec2(-1.6, 1.6);
 
 // Two random numbers 0..1 per point, without sin(): a GPU's sin() loses its precision on the hundreds of
 // cells a zone has, and the dots then cluster or vanish ("hash without sine", Dave Hoskins, MIT).
@@ -173,16 +206,68 @@ float beard_thickness(vec4 zones, vec4 amounts, float connect) {
 			+ dot(zones.zw, amounts.zw), 0.0, 1.0);
 }
 
+// How much of a pixel [param wide] (mm) a band from [param from] to [param to] covers, seen from [param at] (mm).
+float paint_band(float at, float from, float to, float wide) {
+	return clamp((to - at) / wide + 0.5, 0.0, 1.0) - clamp((from - at) / wide + 0.5, 0.0, 1.0);
+}
+
+// [param albedo] under the make-up of the eyes (face_motion.w), at [param uv] of the face's square; [param pixel]: how much of it a
+// pixel is; [param painted]: how much of the skin the make-up hides here.
+vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted) {
+	painted = 0.0;
+	vec2 at = vec2(min(uv.x, 1.0 - uv.x), uv.y);
+	if (at.x < 0.25 || abs(at.y - 0.345) > 0.075) {
+		return albedo;  // (nowhere near an eye)
+	}
+	uint paint = uint(face_motion.w + 0.5);
+	vec3 tint = vec3(float(paint & 31u), float((paint >> 5u) & 31u), float((paint >> 10u) & 31u)) / 31.0;
+	vec2 seen = CORNER_SEEN + CORNER_TURN * ((CORNER_AT - at) * EYE_MM);
+	float clean = smoothstep(SHADOW_EDGE_SOFT.x, SHADOW_EDGE_SOFT.y, seen.y - SHADOW_EDGE * seen.x);
+	float shade = 0.0;
+	for (int i = 0; i < 4; i++) {
+		vec2 off = at - SHADOW_SPOTS[i].yz;
+		off = vec2(off.x, off.y - SHADOW_SHAPES[i].z * off.x) * SHADOW_SHAPES[i].xy;
+		shade += SHADOW_SPOTS[i].x * exp(-dot(off, off)) * (i < 3 ? clean : 1.0);
+	}
+	painted = 1.0 - exp(-shadow_cover * float((paint >> 15u) & 7u) / 7.0 * shade);
+	albedo = mix(albedo, tint * tint * SHADOW_WHITE, painted);
+	int kind = int((paint >> 18u) & 3u);
+	if (kind == 0) {
+		return albedo;
+	}
+	// The roots of the upper lashes, from the inner corner to the outer one.
+	float x = at.x - 0.375;
+	float roots = 0.36127 + x * (0.92 * x - 0.00207);
+	float outwards = clamp((0.413 - at.x) / 0.082, 0.0, 1.0);
+	float wide = max(pixel * EYE_MM.y, 0.3);
+	float high = LINER_HEIGHTS[kind] * mix(0.33, 1.0, outwards * outwards) * smoothstep(0.0, 0.2, outwards) * smoothstep(0.321, 0.333, at.x);
+	float line = paint_band((roots - at.y) * EYE_MM.y, -LINER_UNDER, high, wide) * smoothstep(0.0, 0.08, outwards)
+			* smoothstep(0.321, 0.329, at.x);
+	if (kind == 3) {
+		for (int i = 0; i < 2; i++) {
+			vec2 part = (LINER_WING[i + 1].xy - LINER_WING[i].xy) * EYE_MM;
+			vec2 off = (at - LINER_WING[i].xy) * EYE_MM;
+			float along = clamp(dot(off, part) / dot(part, part), 0.0, 1.0);
+			float half_high = mix(LINER_WING[i].z, LINER_WING[i + 1].z, along);
+			line = max(line, paint_band(length(off - part * along), -half_high, half_high, wide));
+		}
+	}
+	line *= liner_cover;
+	painted = max(painted, line);
+	return mix(albedo, liner_colour, line);
+}
+
 // The person's own skin over the painted one. melanin = skin tone (0 light .. 1 dark). lips = how much of a lip
 // this point is, 0..1; bearded = how much a beard keeps the light off it, 0..1; lined = how
-// deep this person's lines are here at rest (skin_details_lines); lids = skin_details_lids.
+// deep this person's lines are here at rest (skin_details_lines); lids = skin_details_lids; painted = how much of it the eyes' make-up hides.
 vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out float lips, out float bearded, out float lined,
-		out vec2 lids) {
+		out vec2 lids, out float painted) {
 	vec4 region = texture(region_texture, uv);
 	float seed = skin_marks.z;
 	lips = 0.0;
 	bearded = 0.0;
 	lined = 0.0;
+	painted = 0.0;
 	lids = skin_details_lids(region.b);
 	if (smile_map > 0.5) {
 		// The face: its own complexion (redness, shadows under the eyes and an uneven tone are in it).
@@ -209,6 +294,9 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		// Their lines, a little darker in the hollow of each.
 		float crease = detail_noise(vec2(uv.x * lip_crease_scale, uv.y * 28.0 + seed * 7.0));
 		albedo *= 1.0 - lips * 0.14 * (crease - 0.5);
+	}
+	if (smile_map > 0.5 && face_motion.w > 0.5) {
+		albedo = skin_details_eye_paint(albedo, uv, length(vec2(dFdx(uv.y), dFdy(uv.y))), painted);
 	}
 	// A beard: shaven, its hairs, cut at the skin, still darken it; worn, they hide the skin and keep the light off it.
 	if (smile_map > 0.5 && face_motion.y + beard_look.y + beard_look.z > 0.0) {

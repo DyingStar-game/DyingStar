@@ -6,9 +6,9 @@ extends RefCounted
 ## (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), and who it shows read from the front one by the photo's
 ## network: a woman or a man, how old, of which origins (PhotoTraits; the player's word over it), the haircut, the beard and the
 ## colours (PhotoLook). The face's shape is that of the likeliest person of theirs whose landmarks fall on the photos' (FaceFit), then
-## as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes and a lipstick are read from the front one's colours
-## (PhotoAppearance), its eyebrows measured (PhotoBrows), and the haircut read is laid over the photo and moved until it covers its hair
-## (PhotoHairFit). The skin's lines are the age's.
+## as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes, a lipstick (PhotoAppearance) and the make-up of the
+## eyes (PhotoMakeup) are read from the front one's colours, its eyebrows measured (PhotoBrows), and the haircut read is laid over the
+## photo and moved until it covers its hair (PhotoHairFit). The skin's lines are the age's.
 ##
 ## What the character then shows is not yet what the photo does: PhotoMirror looks at it as the photo looks at its person, and has its
 ## brows, its lids and its hair built again by what differs. Not the rest of its face: read on a drawing, a face is drawn back to
@@ -195,6 +195,9 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		look.set(key, estimate[key])
 	if base.is_female():
 		look.lip_colour = PhotoAppearance.lip_colour_for(colours, float(seen["traits"]["lips"]), look.skin_tone)
+		var eyes: Dictionary = PhotoMakeup.of(colours.get("lids", {}), seen["traits"])
+		for key: String in eyes:
+			look.set(key, eyes[key])
 	# The skin's lines and the shadows under the eyes, which no photo tells reliably, are the age's (PhotoTraits.blank).
 	_wear_brows(look, lean.get("brows", seen["brows"]))
 	look.beard = seen["beard"]["slot"]

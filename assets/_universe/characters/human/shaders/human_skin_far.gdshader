@@ -67,8 +67,9 @@ void fragment() {
 	float bearded;
 	float lined;
 	vec2 lids;
+	float painted;
 	ALBEDO = SHADE_TINT * skin_details_colour(albedo * skin_hue * vec3(1.0 + warmth * 0.1, 1.0 + warmth * 0.02, 1.0 - warmth * 0.3), UV,
-			skin_look.x, false, lips, bearded, lined, lids);
+			skin_look.x, false, lips, bearded, lined, lids, painted);
 	// The two reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	vec3 aged = texture(age_normal_texture, UV).rgb * 2.0 - 1.0;

@@ -127,7 +127,8 @@ const CHIN: int = 152
 
 
 ## The colours measured on a photo ([param image], FaceDetectNative.Detect's [param detection], with its mask):
-## { "skin", "forehead", "lips", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough of it) }, {} without a face.
+## { "skin", "forehead", "lips", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough of it), "lids": PhotoMakeup.lids()' },
+## {} without a face.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	if not detection.get("found", false):
 		return {}
@@ -149,6 +150,7 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	out["skin"] = _band_mean(skin, 0.25, 0.75)
 	out["forehead"] = _band_mean(_patch(img, mask, _xy(points[FOREHEAD]), PATCH * iod, CLASS_FACE_SKIN), 0.25, 0.75)
 	out["lips"] = _band_mean(_lips(img, points), 0.25, 0.75)
+	out["lids"] = PhotoMakeup.lids(img, points)
 	if mask != null:
 		var hair: Array[Vector3] = _class_pixels(img, mask, CLASS_HAIR)
 		if hair.size() > 50:

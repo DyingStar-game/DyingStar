@@ -95,6 +95,7 @@ var _shape_index: Dictionary = {}  # life shape name -> blend shape index of the
 var _smiles: Dictionary = {}  # smile / happy shape -> weight held by set_face_shape
 var _smiling: float = 0.0  # what the skin's folds and the pupils were last told (face_motion)
 var _pupils: float = 0.0
+var _eye_paint: float = 0.0  # the make-up of its eyes (CharacterAppearance.eye_paint)
 var _lines := Vector4.ZERO  # how much deeper what it expresses makes its lines (face_lines)
 var _near: bool = true
 var _baked: HumanBuilder.Baked = null
@@ -342,7 +343,7 @@ func set_pupils(amount: float) -> void:
 
 func _send_motion() -> void:
 	if _head != null:
-		_head.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(appearance), _pupils, 0.0))
+		_head.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(appearance), _pupils, _eye_paint))
 
 
 ## The lines of the face deepened by what it expresses (FaceLife): the forehead's, the frown's, those round the eyes and
@@ -845,7 +846,8 @@ func _paint(instance: MeshInstance3D) -> void:
 	instance.set_instance_shader_parameter(&"face_lines", _lines)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()
 	instance.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
-	instance.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(a), _pupils, 0.0))
+	_eye_paint = a.eye_paint()
+	instance.set_instance_shader_parameter(&"face_motion", Vector4(_smiling, stubble_of(a), _pupils, _eye_paint))
 
 
 ## How dark a person's shaven beard shows under the skin, 0..1 (human_skin_detail face_motion.y): none on a woman,

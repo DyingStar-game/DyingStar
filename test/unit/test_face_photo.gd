@@ -689,6 +689,75 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 	assert_eq(PhotoAppearance.lip_colour_for({}, 0.95, 0.3), 0)
 
 
+# What lids()' places show on bare lids of a usual skin, and with so much of what made-up ones are darker by there.
+func _lids(much: float, light: float = 1.0, darker := Vector3.ONE) -> Dictionary:
+	var over: Array[Vector3] = []
+	var place: float = 0.0
+	for w in PhotoMakeup.WEIGHTS:
+		place += w * w
+	for i in PhotoMakeup.WEIGHTS.size():
+		# (Along the weights, whose own product is 1: so much shadow, whatever the lids it lies on.)
+		over.append(Vector3.ONE * exp(PhotoMakeup.BARE[i].x + much * PhotoMakeup.WEIGHTS[i] / place) * darker)
+	return {"over": over, "skin": Vector3.ONE * exp(PhotoMakeup.USUAL_LIGHT) * light}
+
+
+# Was (2026-12-26): nothing of it was read, and a woman of 20 made up on her photo came out bare, tired and older.
+func test_the_eyes_make_up_is_read_by_its_odds_and_the_lids() -> void:
+	var groups := PackedFloat32Array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+	assert_eq(PhotoMakeup.WEIGHTS.size(), PhotoMakeup.ROWS.size() * PhotoMakeup.COLUMNS.size())
+	assert_eq(PhotoMakeup.BARE.size(), PhotoMakeup.WEIGHTS.size())
+	for list: Array in [PhotoMakeup.HUES_DRAWN, PhotoMakeup.OFTEN, PhotoMakeup.STRENGTH]:
+		assert_eq(list.size(), CharacterAppearance.SHADOW_TINTS.size())
+	var none: Dictionary = {"eye_shadow": 0, "shadow_colour": 0, "eye_liner": 0, "eyelashes": 0}
+	assert_eq(PhotoMakeup.of(_lids(2.0), {"eyes": 0.2, "groups": groups}), none, "eyes the network sees bare are bare, dark as their lids are")
+	var before: float = -1.0
+	for much: float in [0.0, 1.0, 2.0, 3.0]:
+		assert_almost_eq(PhotoMakeup.amount_of(_lids(much), groups), 1.0 + PhotoMakeup.BELIEVED * (much - 1.0), 0.02)
+		var worn: Dictionary = PhotoMakeup.of(_lids(much), {"eyes": 0.95, "groups": groups})
+		# (Fewer steps of a darker colour make as much.)
+		var shown: float = worn["eye_shadow"] * PhotoMakeup.STRENGTH[worn["shadow_colour"]]
+		assert_gt(shown, before, "the darker the lids, the more shadow")
+		assert_eq(worn["eyelashes"], CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA), "with a mascara")
+		before = shown
+	var darkest: Dictionary = PhotoMakeup.of(_lids(3.0), {"eyes": 0.95, "groups": groups})
+	assert_eq(darkest["shadow_colour"], PhotoMakeup.DARK, "the darkest greys are a charcoal")
+	assert_eq(PhotoMakeup.of({}, {"eyes": 0.95, "groups": groups})["eye_shadow"], roundi(PhotoMakeup.USUAL_STEPS),
+			"the usual one where no lid was read")
+	# Its colour: the first one where nothing tells, a blue where it is plainly blue.
+	assert_eq(PhotoMakeup.colour_of(_lids(1.0), groups, 1.0), 0)
+	var blue: Vector2 = PhotoMakeup.HUES_DRAWN[6] * 2.5
+	var bare := Vector2(PhotoMakeup.BARE_HUE[0].x, PhotoMakeup.BARE_HUE[1].x) + blue
+	assert_eq(PhotoMakeup.colour_of(_lids(1.0, 1.0, Vector3(exp(bare.x), 1.0, exp(-bare.y))), groups, 2.5), 6, "a blue shadow")
+
+
+# lids() on a drawing: a skin of one colour, then darker over one eye's lid; whatever the exposure.
+func test_lids_are_read_against_the_skin() -> void:
+	var image := Image.create_empty(400, 400, false, Image.FORMAT_RGB8)
+	image.fill(Color(0.8, 0.6, 0.5))
+	var points := PackedVector3Array()
+	points.resize(478)
+	points.fill(Vector3(200.0, 320.0, 0.0))
+	for eye in 2:
+		for line in PhotoMakeup.LINES.size():
+			for k in 7:
+				# (From the outer corner to the inner one; the lashes, the fold and the brow going up, what is under the eye down.)
+				var y: float = [150.0, 140.0, 125.0, 160.0, 166.0][line]
+				points[PhotoMakeup.LINES[line][eye][k]] = Vector3(120.0 + 6.0 * k if eye == 0 else 280.0 - 6.0 * k, y, 0.0)
+	points[33] = Vector3(118.0, 152.0, 0.0)
+	points[133] = Vector3(158.0, 152.0, 0.0)
+	points[263] = Vector3(282.0, 152.0, 0.0)
+	points[362] = Vector3(242.0, 152.0, 0.0)
+	var read: Dictionary = PhotoMakeup.lids(image, points)
+	assert_eq((read["over"] as Array).size(), PhotoMakeup.WEIGHTS.size())
+	for over: Vector3 in read["over"]:
+		assert_almost_eq(over.x, 1.0, 0.01, "lids of the skin's colour")
+	image.fill_rect(Rect2i(110, 138, 180, 12), Color(0.4, 0.3, 0.25))
+	read = PhotoMakeup.lids(image, points)
+	assert_lt((read["over"][1] as Vector3).y, 0.5, "darker over the lashes")
+	assert_almost_eq((read["over"][13] as Vector3).y, 1.0, 0.03, "and not under the eye")
+	assert_eq(PhotoMakeup.lids(image, PackedVector3Array()), {}, "nothing without a face")
+
+
 func test_a_beard_is_read_from_a_photo() -> void:
 	if not FaceFromPhoto.available():
 		fail_test("the photo-to-character needs the C# detector (rebuild the C#)")

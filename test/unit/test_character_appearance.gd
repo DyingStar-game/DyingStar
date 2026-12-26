@@ -260,6 +260,48 @@ func test_lips_and_brows_wear_colours_of_their_own() -> void:
 	assert_eq(b.brow_shade, CharacterAppearance.BROW_SHADES)
 
 
+# Was (2026-12-26): a lipstick was all the make-up there was, where nine young women in ten of FFHQ's have their eyes made up: made from her
+# photo, one looked bare and tired beside it.
+func test_eyes_wear_a_make_up_of_their_own() -> void:
+	assert_eq(CharacterAppearance.SHADOW_NAMES.size(), CharacterAppearance.SHADOW_TINTS.size(), "a name per shadow")
+	assert_lte(CharacterAppearance.SHADOW_TINTS.size(), 8, "a shadow's colour travels on three bits")
+	assert_lte(CharacterAppearance.EYE_SHADOW_MOST, 7, "how much of it on three more")
+	assert_lte(CharacterAppearance.LINER_NAMES.size(), 4, "and the line on two")
+	var bare: CharacterAppearance = CharacterAppearance.random(9)
+	assert_eq([bare.eye_shadow, bare.eye_liner, bare.eyelashes], [0, 0, 0], "a random look's eyes are bare")
+	assert_eq(bare.eye_paint(), 0.0, "and the skin is told of nothing to paint there")
+	for shadow: int in [0, 3, CharacterAppearance.EYE_SHADOW_MOST]:
+		for colour in CharacterAppearance.SHADOW_TINTS.size():
+			for liner in CharacterAppearance.LINER_NAMES.size():
+				var worn: CharacterAppearance = bare.duplicate_appearance()
+				worn.eye_shadow = shadow
+				worn.shadow_colour = colour
+				worn.eye_liner = liner
+				var back: CharacterAppearance = CharacterAppearance.decode(worn.encode())
+				if [back.eye_shadow, back.shadow_colour, back.eye_liner] != [shadow, colour, liner]:
+					fail_test("shadow %d of colour %d, line %d: another one arrives" % [shadow, colour, liner])
+				var paint: float = back.eye_paint()
+				if paint != floorf(paint) or paint >= 16777216.0:
+					fail_test("%f is no whole number the shader gets as it is" % paint)
+				if ((int(paint) >> 15) & 7) != shadow or (int(paint) >> 18) != liner:
+					fail_test("shadow %d, line %d: the shader is told of another one" % [shadow, liner])
+	var made_up: CharacterAppearance = bare.duplicate_appearance()
+	made_up.eye_shadow = 3
+	made_up.eye_liner = 1
+	assert_eq(made_up.shape_hash(), bare.shape_hash(), "a shadow and a line never rebuild a mesh")
+	assert_ne(made_up.look_hash(), bare.look_hash(), "and are another look")
+	assert_eq(made_up.encode().length(), bare.encode().length(), "on the byte that was reserved")
+	made_up.eyelashes = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
+	assert_gt(made_up.eyelashes, 0, "a mascara is a style of lashes")
+	assert_ne(made_up.shape_hash(), bare.shape_hash(), "of its own hairs")
+	made_up.eye_shadow = 99
+	made_up.shadow_colour = 99
+	made_up.eye_liner = 99
+	made_up.canonicalise()
+	assert_eq([made_up.eye_shadow, made_up.shadow_colour, made_up.eye_liner], [CharacterAppearance.EYE_SHADOW_MOST,
+			CharacterAppearance.SHADOW_TINTS.size() - 1, CharacterAppearance.LINER_NAMES.size() - 1], "unknown ones are brought back to known ones")
+
+
 func test_eyebrows_have_as_many_hairs_as_told() -> void:
 	var a: CharacterAppearance = CharacterAppearance.new()
 	assert_eq(a.brow_density, 1.0, "whole unless told")
@@ -494,7 +536,8 @@ func test_random_garments_suit_the_body() -> void:
 
 # 2026-12-25: every theme is drawn from numbers of its own (RandomLook), and the face whole, from those of real people
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
-# been drawn anew seven times since 2026-11-20.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wEAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wApfED8WgAAXoIARwXQCxMMLw8R" \
+# been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
+# her brows, which are others for it.
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wBDAb6-WgAAXoMARwXQCxMMLw8R" \
 		+ "EQ8XDjXkNt08Jj__liCXtpjYmQea7ZvfnOid1p7snzeg7qF2orejGaTApfqmtafZqNep6qq2qxWs3a3VrgGvArDuseCy9rPutO61" \
 		+ "5LYNtx64G7kJuiS7DLxAvQe-Mb8RwNjB6MIMwxHEOsX3xifH98gMyczKAcsmzPrNHc4Bz8vQBdEJ0g4CBwAACgAA"

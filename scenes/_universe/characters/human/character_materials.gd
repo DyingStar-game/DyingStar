@@ -64,6 +64,8 @@ const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.65}
 ## them than BeardGroom gives the head's mesh, which is seen from past arm's length: at 0.4 mm they still fill it, over the
 ## skin's shade.
 const HAIR_WIDTH_BY_KIND: Dictionary = {"beard": 0.0004, "eyebrows": 0.000125, "eyelashes": 0.00011}
+## The same for one style of a kind (its catalogue id): a mascara lays its paste all around a lash.
+const HAIR_WIDTH_BY_STYLE: Dictionary = {"mascara": 0.00016}
 ## Strength of the highlights of each kind of hair (human_hair_strands.gdshader spec_strength, 1 = a real
 ## hair's), when not the shader's: a head of hair's bands, on lashes a few pixels long, grey them.
 const SPEC_BY_KIND: Dictionary = {"eyelashes": 0.0, "eyebrows": 0.3}
@@ -277,7 +279,7 @@ static func _hair_material_made(asset: HumanAssetData, _near: bool) -> Material:
 	var volume: HairVolume = null if shell or asset.kind != &"hair" else HairStrands.volume_of(asset)
 	var shader: Shader = _hair_shader(asset)
 	var key: Array = [shader.get_rid().get_id(), asset.kind, asset.albedo.get_rid().get_id() if asset.albedo != null else 0,
-			asset.vertex.size() if _lod_by_point(asset) and not beard else 0]
+			asset.vertex.size() if _lod_by_point(asset) and not beard else 0, HAIR_WIDTH_BY_STYLE.has(String(asset.id))]
 	var shared: Material = _hair_material_of(asset, key, shell)
 	if volume == null and not beard:
 		return shared
@@ -367,7 +369,8 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.render_priority = -1  # under the strands: drawn before them, which blend over it
 		mat.set_shader_parameter(&"dot_texture", asset.albedo)
 	else:
-		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH))
+		var of_kind: float = HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH)
+		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_STYLE.get(String(asset.id), of_kind))
 	mat.set_shader_parameter(&"darken", DARKEN_BY_KIND.get(String(asset.kind), 0.0))
 	if not shell and TIP_WIDTH_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"tip_width", TIP_WIDTH_BY_KIND[String(asset.kind)])

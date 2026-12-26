@@ -224,12 +224,17 @@ EYEBALL_RADIUS = 0.01265
 LID_EDGE = 0.0022  # m: the skin this near to it is the lids' edges
 # At the eye's outer corner the model's lashes fan out over each other, all as long: from the front, 4 mm of black wedge
 # past the eye, a painted cat's eye on everyone. From LASH_CORNER of the lid outwards they shorten to so much of
-# themselves at the corner, and so many of them go.
+# themselves at the corner, and so many of them go: LASH_STYLES' corner.
 LASH_CORNER = 0.66
-LASH_CORNER_LENGTH = 0.42
-LASH_CORNER_GONE = 0.55
-LOWER_LASH_LENGTH = 0.7
-LOWER_LASH_FINE = 0.4  # how fine they are (COLOR.a: human_hair_strands' hairline_width): hardly seen on most photos
+# The styles, in the catalogue's order: bare lashes; and a mascara's, each a little longer (and thicker: the game's
+# CharacterMaterials.HAIR_WIDTH_BY_STYLE), nearly as long at the eye's outer corner as before it, gathered by LASH_CLUMP towards
+# their tips. lower: how long the lower lid's are, of the model's, and how fine (COLOR.a: human_hair_strands' hairline_width) --
+# bare ones are hardly seen on most photos.
+LASH_STYLES = [
+    dict(id="eyelashes", length=1.0, corner=(0.42, 0.55), clump=0.0, lower=(0.7, 0.4)),
+    dict(id="mascara", length=1.12, corner=(0.85, 0.2), clump=0.35, lower=(0.85, 0.42)),
+]
+LASH_CLUMP = 3
 # The strips of shade along a lid (each eye has two), how long one is over the lid, how high half of it is (m) and how
 # dark they are together, on the upper lid and on the lower.
 LID_SHADES = 12
@@ -826,7 +831,18 @@ def eyebrows(head, raw, style, rng):
     return [(skinned_strands(head, strands, colour, normal, BROW_LODS), "hairs", None)]
 
 
-def eyelashes(head, raw, rng):
+def clumped(strands, share):
+    """`strands`, one beside the other along a lid, with their tips drawn together by LASH_CLUMP: `share` of the way at the tip."""
+    order = np.argsort([abs(strand[0, 0]) for strand in strands])
+    out = np.stack(strands)
+    along = np.linspace(0.0, 1.0, out.shape[1])[None, :, None] ** 2
+    for k in range(0, len(order), LASH_CLUMP):
+        own = order[k:k + LASH_CLUMP]
+        out[own] += (out[own].mean(0, keepdims=True) - out[own]) * along * share
+    return list(out)
+
+
+def eyelashes(head, raw, style, rng):
     ptr, points = raw["lash_ptr"], raw["lash_points"]
     lashes = [points[ptr[i]:ptr[i + 1]].astype(np.float64) for i in range(len(ptr) - 1)]
     # The two lids' roots lie at two heights: split at the widest gap between them.
@@ -834,6 +850,7 @@ def eyelashes(head, raw, rng):
     gap = int(np.argmax(np.diff(heights)))
     split = 0.5 * (heights[gap] + heights[gap + 1])
     shades, strands, fine = [], [], []
+    (corner_length, corner_gone), (lower_length, lower_fine) = style["corner"], style["lower"]
     t = np.linspace(0.0, 1.0, RIBBON_SEGMENTS + 1)[:, None]
     for side in (-1.0, 1.0):
         for lid, half, dark in zip((1.0, -1.0), LID_SHADE_HALF, LID_SHADE_DARK):
@@ -843,19 +860,23 @@ def eyelashes(head, raw, rng):
             shades.append(shade_strips(head, smooth + np.array(LID_SHADE_AT), lambda at, h=half: h * smoothstep(-0.05, 0.12, at) * smoothstep(1.08, 0.75, at),
                                        lambda at, d=dark: np.full(len(at), d), LID_SHADES, LID_SHADE_LENGTH, RIBBON_SEGMENTS + 1, on_skin=False))
             inner, outer = np.abs(roots[:, 0]).min(), np.abs(roots[:, 0]).max()
+            first = len(strands)
             for lash in own:
+                lash = lash[0] + (lash - lash[0]) * style["length"]
                 corner = float(smoothstep(LASH_CORNER, 1.0, (abs(lash[0, 0]) - inner) / (outer - inner)))
-                short = 1.0 - (1.0 - LASH_CORNER_LENGTH) * corner
-                if rng.random() >= LASH_CORNER_GONE * corner:
-                    strands.append(resample(lash, RIBBON_SEGMENTS + 1, short * (1.0 if lid > 0.0 else LOWER_LASH_LENGTH)))
-                for _copy in range(UPPER_LASH_COPIES if lid > 0.0 and rng.random() >= LASH_CORNER_GONE * corner else 0):
+                short = 1.0 - (1.0 - corner_length) * corner
+                if rng.random() >= corner_gone * corner:
+                    strands.append(resample(lash, RIBBON_SEGMENTS + 1, short * (1.0 if lid > 0.0 else lower_length)))
+                for _copy in range(UPPER_LASH_COPIES if lid > 0.0 and rng.random() >= corner_gone * corner else 0):
                     copy = resample(lash, RIBBON_SEGMENTS + 1, short * rng.uniform(UPPER_LASH_SHORTEST, 1.0))
                     length = np.linalg.norm(np.diff(copy, axis=0), axis=1).sum()
                     strands.append(copy + rng.normal(0.0, UPPER_LASH_JITTER, (1, 3)) + t * rng.normal(0.0, UPPER_LASH_LEAN * length, (1, 3)))
-            fine += [1.0 if lid > 0.0 else LOWER_LASH_FINE] * (len(strands) - len(fine))
+            if style["clump"] > 0.0:
+                strands[first:] = clumped(strands[first:], style["clump"])
+            fine += [1.0 if lid > 0.0 else lower_fine] * (len(strands) - len(fine))
     order = rng.permutation(len(strands))  # any first share of them is a fair sample
     strands, fine = np.stack(strands)[order], np.array(fine)[order]
-    print(f"eyelashes: {len(strands)} from {len(lashes)}, lids split {(heights[gap + 1] - heights[gap]) * 1000:.1f} mm apart")
+    print(f"{style['id']}: {len(strands)} from {len(lashes)}, lids split {(heights[gap + 1] - heights[gap]) * 1000:.1f} mm apart")
     count, n, _ = strands.shape
     _d, normal, _q = head.surface(strands[:, 0])
     # (A finer hair is kept by the shader where its random value is under 1.4 times that density, and 0.1.)
@@ -886,16 +907,36 @@ def brow_style(head, raw, slot):
     return parts
 
 
-def lashes(head, raw):
-    return eyelashes(head, raw, np.random.default_rng(SEED + 200))
+def lashes(head, raw, slot):
+    return eyelashes(head, raw, LASH_STYLES[slot], np.random.default_rng(SEED + 200))
 
 
-def again(kinds, bank, raw, head):
-    """The bank's eyebrows or eyelashes (`kinds`) made again where they are, its other assets untouched."""
-    make = {"eyebrows": lambda slot: brow_style(head, raw, slot), "eyelashes": lambda _slot: lashes(head, raw)}
+def lash_entries():
+    """The catalogue's eyelashes."""
+    return [{"id": style["id"], "gender": "any"} for style in LASH_STYLES]
+
+
+def again(kinds, bank, raw, head, root):
+    """The bank's eyebrows or eyelashes (`kinds`) made again where they are, a style of lashes it has not yet after its last
+    asset, its other assets untouched."""
+    make = {"eyebrows": lambda slot: brow_style(head, raw, slot), "eyelashes": lambda slot: lashes(head, raw, slot)}
     if not set(kinds) <= set(make):
         sys.exit(f"--only={','.join(kinds)}: only {' and '.join(make)} can be made again by themselves")
-    for i, m in enumerate(json.loads(str(bank["asset_meta_json"]))):
+    meta = json.loads(str(bank["asset_meta_json"]))
+    if "eyelashes" in kinds:
+        guard(os.path.join(root, CATALOGUE_REL), {"assets": {"eyelashes": lash_entries()}}, ["assets/eyelashes"])
+        there = {m["slot"] for m in meta if m["kind"] == "eyelashes"}
+        meta += [{"kind": "eyelashes", "slot": slot, "part": 0, "id": style["id"], "gender": "any", "style": "hairs"}
+                 for slot, style in enumerate(LASH_STYLES) if slot not in there]
+        bank["asset_meta_json"] = np.array(json.dumps(meta))
+        listed = json.loads(str(bank["assets_json"]))
+        listed["eyelashes"] = lash_entries()
+        bank["assets_json"] = np.array(json.dumps(listed))
+        cat_path = os.path.join(root, CATALOGUE_REL)
+        runtime = json.load(open(cat_path))
+        runtime["assets"]["eyelashes"] = lash_entries()
+        json.dump(runtime, open(cat_path, "w"), indent=1)
+    for i, m in enumerate(meta):
         if m["kind"] not in kinds:
             continue
         for key in [k for k in bank if k.startswith(f"asset{i}_")]:
@@ -913,7 +954,7 @@ def main():
     head = Head(bank)
     only = [a.split("=", 1)[1] for a in sys.argv[4:] if a.startswith("--only=")]
     if only:
-        again(only[0].split(","), bank, raw, head)
+        again(only[0].split(","), bank, raw, head, root)
         np.savez_compressed(bank_path, **bank)
         return
     textures_path = os.path.join(os.path.dirname(os.path.abspath(bank_path)), "textures.json")
@@ -958,7 +999,8 @@ def main():
             parts.append((beard_hairs(head, zones, beard, beard_rng), "hairs", None))
         add("beard", slot, {"id": beard["id"], "gender": "male"}, parts)
         print(f"beard {beard['id']:10s}: " + ", ".join(f"{len(a['index']) // 3}" for a, _n, _t in parts) + " triangles")
-    add("eyelashes", 0, {"id": "eyelashes", "gender": "any"}, lashes(head, raw))
+    for slot, entry in enumerate(lash_entries()):
+        add("eyelashes", slot, entry, lashes(head, raw, slot))
 
     guard(os.path.join(root, CATALOGUE_REL), {"assets": catalogue}, ["assets/" + kind for kind in catalogue])
     textures_map, meta = {}, []

@@ -65,6 +65,28 @@ func test_every_lip_colour_has_its_name() -> void:
 		assert_eq(CharacterCreator.LIP_LABELS[i], "%%CHAR_LIPS_" + CharacterAppearance.LIP_NAMES[i].to_upper())
 
 
+func test_every_make_up_of_the_eyes_has_its_name() -> void:
+	assert_eq(CharacterCreator.SHADOW_LABELS.size(), CharacterAppearance.SHADOW_TINTS.size(), "a label per shadow")
+	for i in mini(CharacterCreator.SHADOW_LABELS.size(), CharacterAppearance.SHADOW_NAMES.size()):
+		assert_eq(CharacterCreator.SHADOW_LABELS[i], "%%CHAR_SHADOW_" + CharacterAppearance.SHADOW_NAMES[i].to_upper())
+	assert_eq(CharacterCreator.LINER_LABELS.size(), CharacterAppearance.LINER_NAMES.size(), "a label per line")
+	for i in range(1, mini(CharacterCreator.LINER_LABELS.size(), CharacterAppearance.LINER_NAMES.size())):
+		assert_eq(CharacterCreator.LINER_LABELS[i], "%%CHAR_LINER_" + CharacterAppearance.LINER_NAMES[i].to_upper())
+	assert_eq(CharacterCreator.LASH_LABELS.size(), CharacterAppearance.choice_count("eyelashes"), "a label per style of lashes")
+	assert_eq(CharacterCreator.LASH_LABELS[CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)], "%%CHAR_LASHES_MASCARA")
+
+
+# A colour clicked on bare lids shows at once; on lids that wear some, it is another colour of as much.
+func test_a_shadow_picked_is_worn() -> void:
+	var creator: CharacterCreator = _creator()
+	creator.look.eye_shadow = 0
+	creator._wear_shadow(4)
+	assert_eq([creator.look.shadow_colour, creator.look.eye_shadow], [4, CharacterCreator.USUAL_SHADOW])
+	creator.look.eye_shadow = 6
+	creator._wear_shadow(2)
+	assert_eq([creator.look.shadow_colour, creator.look.eye_shadow], [2, 6])
+
+
 func test_every_face_and_body_slider_is_offered() -> void:
 	var creator: CharacterCreator = _creator()
 	var offered: int = 0

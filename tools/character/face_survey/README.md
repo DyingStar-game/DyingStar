@@ -311,6 +311,11 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet. Beside a dark
   skin the photos' teeth are 2.1 times as light as the cheek and the tongue 1.2 times (ours were 3.8 and 2.9).
 
+- **What made-up eyes show**: `lids_measure.py photos` reads the lids of 2 818 of FFHQ's women at fifteen places against their
+  skin, `lids_measure.py law` prints what `PhotoMakeup` reads a photo's make-up with: how much shadow, in units of what the
+  made-up ones wear on average, and of which colour. Three steps of `eye_shadow` with a mascara and a thin line are that average
+  on our faces, drawn and read the same way (2026-12-26). A liner's thickness is not told by a photo of a face: 1.27 mm of dark
+  along the lashes of made-up eyes, 1.20 along bare ones.
 - **What the lips do with a voice**: `speech_measure.py` (RAVDESS' 24 actors, 1 430 takes, voice and tracked face). Ordinary
   speech parts the lips by 1.9 mm (median), 12 mm at the widest; a "b" shuts them; they are 33 to 67 ms ahead of the sound.
   A sound tells a quarter of what the lips do, even to a neural net trained on these takes: `MouthSpeech.of_bands` keeps to

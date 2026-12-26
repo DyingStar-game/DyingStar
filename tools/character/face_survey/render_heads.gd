@@ -143,6 +143,7 @@ func _render(look: CharacterAppearance, yaw: float, stem: String, size: int, pit
 	var lips: Color = look.lip_tint()
 	var lips_linear: Color = lips.srgb_to_linear()
 	head.set_instance_shader_parameter(&"lip_paint", Vector4(lips_linear.r, lips_linear.g, lips_linear.b, lips.a))
+	head.set_instance_shader_parameter(&"face_motion", Vector4(0.0, HumanAppearance.stubble_of(look), 0.0, look.eye_paint()))
 	var eye: Color = look.eye_tint().srgb_to_linear()
 	head.set_instance_shader_parameter(&"eye_colour", Vector3(eye.r, eye.g, eye.b))
 	_holder.add_child(head)

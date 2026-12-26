@@ -26,7 +26,8 @@ extends RefCounted
 ##   56..59  the skin's seed, u32 little-endian (skin_seed)
 ##   60..63  the skin's flaws (SKIN_FLAWS order): blemishes, thread veins, scars, enlarged pores
 ##   64      how much of its eyebrows is missing (brow_density: 0 = none, 255 = all)
-##   65      reserved, 0
+##   65      the eyes' make-up: how much shadow (low 3 bits: 0 = none .. EYE_SHADOW_MOST), its colour (the next 3 bits: its
+##           position in SHADOW_TINTS) and the line along the upper lashes (high 2 bits: LINER_NAMES)
 ##   66      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
@@ -72,8 +73,9 @@ const BEARD_CUT_AT: int = 48
 ## Where the skin's seed (four bytes) and its flaws start.
 const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
-## Where what is missing of the eyebrows is.
+## Where what is missing of the eyebrows is, and the eyes' make-up.
 const BROW_DENSITY_AT: int = 64
+const EYE_MAKEUP_AT: int = 65
 ## brow_density of the looks made before it was told (up to version 7, and the documents without it). Their brows lost the
 ## hairs that lay under the skin: 138 of those looks, drawn as they were and as they are, have the same brows at this one,
 ## where their style whole would weigh 1.4 times theirs.
@@ -171,6 +173,11 @@ var pores: float = 0.0
 var skin_seed: int = 0
 ## The lips' colour: 0 = their own, bare; else LIP_TINTS[lip_colour - 1], worn over them (a lipstick, a tint).
 var lip_colour: int = 0
+## The eyes' make-up: how much shadow the lids wear, 0 (none) .. EYE_SHADOW_MOST, its colour (its position in SHADOW_TINTS), and
+## the line drawn along the upper lashes (its position in LINER_NAMES, 0 = none). A mascara is a style of [member eyelashes].
+var eye_shadow: int = 0
+var shadow_colour: int = 0
+var eye_liner: int = 0
 ## The eyebrows' shade: 0 = the hair's; else their own, 1 (the lightest blond) .. BROW_SHADES (black). Dyed or bleached
 ## hair leaves the brows their colour, and many brows are darker than the head's hair.
 var brow_shade: int = 0
@@ -312,6 +319,7 @@ func to_bytes() -> PackedByteArray:
 	for i in SKIN_FLAWS.size():
 		out[SKIN_FLAWS_AT + i] = _u8(get(SKIN_FLAWS[i]))
 	out[BROW_DENSITY_AT] = 255 - _u8(brow_density)
+	out[EYE_MAKEUP_AT] = eye_shadow | (shadow_colour << 3) | (eye_liner << 6)
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -397,6 +405,9 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		for i in SKIN_FLAWS.size():
 			a.set(SKIN_FLAWS[i], data[SKIN_FLAWS_AT + i] / 255.0)
 		a.brow_density = (255 - data[BROW_DENSITY_AT]) / 255.0
+		a.eye_shadow = data[EYE_MAKEUP_AT] & 0x07
+		a.shadow_colour = (data[EYE_MAKEUP_AT] >> 3) & 0x07
+		a.eye_liner = data[EYE_MAKEUP_AT] >> 6
 	else:
 		a.brow_density = BROWS_BEFORE
 	a.canonicalise()
@@ -433,6 +444,9 @@ func canonicalise() -> void:
 	skin_warmth = _q(skin_warmth)
 	dimples = _q(dimples)
 	lip_colour = clampi(lip_colour, 0, LIP_TINTS.size())
+	eye_shadow = clampi(eye_shadow, 0, EYE_SHADOW_MOST)
+	shadow_colour = clampi(shadow_colour, 0, SHADOW_TINTS.size() - 1)
+	eye_liner = clampi(eye_liner, 0, LINER_NAMES.size() - 1)
 	brow_shade = clampi(brow_shade, 0, BROW_SHADES)
 	brow_density = _q(brow_density)
 	eye_colour = _slot(eye_colour, (cat["eye_colours"] as Array).size())
@@ -643,6 +657,20 @@ const LIP_COVER: float = 0.85
 ## others'; one paint on every skin was 0.1 lighter than a black woman's cheek, and shone like a toy.
 const LIP_ON_DARK: float = 0.55
 const LIP_DARK_SKIN := Vector2(0.3, 0.8)
+## How much shadow the lids may wear (eye_shadow), and its colours (sRGB albedos), shadow_colour their position: append only, eight at
+## most. The first is what the made-up lids of FFHQ's young women are over their bare ones, on average: greyer than the skin, and half as
+## light where they wear the most of it. SHADOW_NAMES and LINER_NAMES name them, and the lines, in a character's document.
+const EYE_SHADOW_MOST: int = 7
+const SHADOW_TINTS: Array[Color] = [
+	Color(0.37, 0.31, 0.29), Color(0.33, 0.22, 0.17), Color(0.14, 0.135, 0.145), Color(0.30, 0.17, 0.25),
+	Color(0.52, 0.30, 0.19), Color(0.55, 0.34, 0.36), Color(0.20, 0.27, 0.40), Color(0.22, 0.28, 0.20),
+]
+## What a channel of a tint is in the skin's shader when it is 1 (linear): lighter tints would not fit.
+const SHADOW_WHITEST: float = 0.3
+const SHADOW_NAMES: Array[String] = ["taupe", "brown", "charcoal", "plum", "copper", "rose", "blue", "green"]
+const LINER_NAMES: Array[String] = ["none", "thin", "full", "winged"]
+## The catalogue's eyelashes under a mascara.
+const MASCARA: String = "mascara"
 ## How many shades eyebrows may have of their own (brow_shade 1..BROW_SHADES: eumelanin 0 .. 1).
 const BROW_SHADES: int = 15
 
@@ -735,8 +763,27 @@ func brow_pigment() -> Color:
 func lip_tint() -> Color:
 	if lip_colour == 0:
 		return Color(0.0, 0.0, 0.0, 0.0)
-	var kept: float = lerpf(1.0, LIP_ON_DARK, smoothstep(LIP_DARK_SKIN.x, LIP_DARK_SKIN.y, skin_tone))
+	var kept: float = _worn_on_skin()
 	return Color((LIP_TINTS[lip_colour - 1].srgb_to_linear() * kept).linear_to_srgb(), LIP_COVER)
+
+
+## How light a colour worn is on this skin, over the lightest ones (LIP_ON_DARK).
+func _worn_on_skin() -> float:
+	return lerpf(1.0, LIP_ON_DARK, smoothstep(LIP_DARK_SKIN.x, LIP_DARK_SKIN.y, skin_tone))
+
+
+## The eyes' make-up in one number, as the skin's shader takes it (human_skin_detail, face_motion.w): 0 for none; else five bits for
+## each of its colour's three channels (the square root of what it reflects, over SHADOW_WHITEST), three for how much shadow, two for the
+## line. A whole number a 32-bit float holds.
+func eye_paint() -> float:
+	if eye_shadow == 0 and eye_liner == 0:
+		return 0.0
+	var tint: Color = SHADOW_TINTS[shadow_colour].srgb_to_linear() * _worn_on_skin() / SHADOW_WHITEST
+	return float(_five_bits(tint.r) | (_five_bits(tint.g) << 5) | (_five_bits(tint.b) << 10) | (eye_shadow << 15) | (eye_liner << 18))
+
+
+static func _five_bits(channel: float) -> int:
+	return clampi(roundi(31.0 * sqrt(channel)), 0, 31)
 
 
 ## The colour (sRGB) of hair of these pigments.

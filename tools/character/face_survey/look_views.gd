@@ -23,7 +23,8 @@ const PUPPET := preload("res://scenes/_universe/characters/humanoids/human_puppe
 const CUT: Array[StringName] = PhotoLook.CUT_SETTINGS
 const BEARD: Array[StringName] = PhotoLook.BEARD_SETTINGS
 const COLOURS: Array[StringName] = PhotoLook.COLOURS
-const SLOTS: Array[StringName] = [&"eyebrows", &"brow_shade", &"lip_colour", &"eye_colour"]
+const SLOTS: Array[StringName] = [&"eyebrows", &"brow_shade", &"lip_colour", &"eye_colour", &"eye_shadow", &"shadow_colour", &"eye_liner",
+	&"eyelashes"]
 ## The expressions people are photographed with: FaceLife.EXPRESSIONS keys, by how often.
 const WORN: Array[StringName] = [&"neutral", &"neutral", &"neutral", &"smile", &"smile", &"laugh", &"surprise", &"sad", &"angry"]
 
@@ -167,6 +168,11 @@ static func look_of(seed_value: int, rng: RandomNumberGenerator) -> CharacterApp
 		look.redness = rng.randf()
 	if look.is_female() and rng.randf() < 0.3:
 		look.lip_colour = rng.randi_range(0, CharacterAppearance.LIP_TINTS.size())
+	if look.is_female() and rng.randf() < 0.3:
+		look.eye_shadow = rng.randi_range(0, CharacterAppearance.EYE_SHADOW_MOST)
+		look.shadow_colour = rng.randi_range(0, CharacterAppearance.SHADOW_TINTS.size() - 1)
+		look.eye_liner = rng.randi_range(0, CharacterAppearance.LINER_NAMES.size() - 1)
+		look.eyelashes = rng.randi_range(0, CharacterAppearance.choice_count("eyelashes") - 1)
 	look.canonicalise()
 	return CreatorLimits.limit(look)
 
