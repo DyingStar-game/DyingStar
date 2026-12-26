@@ -61,6 +61,10 @@ const SETTINGS: Dictionary = {
 ## The ways a cut may be combed (a crest is a style of its own: only a cut that is one stays one).
 const PARTS: Array[int] = [HairCut.Part.CROWN, HairCut.Part.CENTRE, HairCut.Part.LEFT, HairCut.Part.RIGHT, HairCut.Part.BACK,
 	HairCut.Part.UP]
+## A cut combed another way that is laid no further than this past the nearest one is worth being drawn (rival_of()): where hair goes is
+## told laid, how full it looks only drawn. (On 49 photos, 2026-12-26: 13 have such a second cut, which showed the nearer on 5; of the 15
+## whose second one was laid 0.03 to 0.12 further, on 2.)
+const RIVAL: float = 0.03
 const CLASS_HAIR: int = 1
 const CLASS_OTHERS: int = 5
 const NATIVE_PATH: String = "res://scenes/_universe/characters/human/native/PhotoHairNative.cs"
@@ -198,9 +202,9 @@ static func _shown_vertices(triangles: PackedInt32Array) -> Array:
 
 
 ## The cut nearest the photos added, of [param starts] and what moving their settings gives, none of them going against what the photo's
-## network reads for nothing ([param told]: PhotoLook.of_outputs'; {}: the outlines alone): { "cut", "gap": gap_of() it and against() it,
-## "start": the least of the starts' }; {} without a photo or a start.
-func best(starts: Array[HairCut], told: Dictionary = {}) -> Dictionary:
+## network reads for nothing ([param told]: PhotoLook.of_outputs'; {}: the outlines alone), nor combed a way of [param beaten]
+## (HairCut.Part): { "cut", "gap": gap_of() it and against() it, "start": the least of the starts' }; {} without a photo or a start.
+func best(starts: Array[HairCut], told: Dictionary = {}, beaten: Array[int] = []) -> Dictionary:
 	if _views.is_empty() or starts.is_empty():
 		return {}
 	var gaps: PackedFloat32Array = _gaps(starts, told)
@@ -209,7 +213,31 @@ func best(starts: Array[HairCut], told: Dictionary = {}) -> Dictionary:
 	var runs: Array = []
 	for k in mini(MOVED[0], order.size()):
 		runs.append({"cut": starts[order[k]], "gap": gaps[order[k]]})
-	for s in STEPS.size():
+	var found: Dictionary = _moved(runs, told, 0, beaten)
+	return {"cut": found["cut"], "gap": found["gap"], "start": gaps[order[0]]}
+
+
+## The nearest cut combed any other way than [param nearest] (best()'s, of [param told]), moved as best() moves them, when it is laid no
+## more than RIVAL further from the photos; null when none is, or when that one is tied.
+func rival_of(nearest: Dictionary, told: Dictionary = {}) -> HairCut:
+	var cut: HairCut = nearest["cut"]
+	if _views.is_empty() or cut.tie != HairCut.Tie.LOOSE:
+		return null
+	var others: Array[HairCut] = []
+	for part: int in PARTS:
+		if part != cut.part:
+			others.append(_combed(cut, part))
+	var gaps: PackedFloat32Array = _gaps(others, told)
+	var runs: Array = []
+	for i in others.size():
+		runs.append({"cut": others[i], "gap": gaps[i]})
+	var found: Dictionary = _moved(runs, told, 1)
+	return found["cut"] if float(found["gap"]) < float(nearest["gap"]) + RIVAL else null
+
+
+## The nearest cut the [param runs] ({ "cut", "gap" } each) come to, moved from the [param first] of STEPS on.
+func _moved(runs: Array, told: Dictionary, first: int, beaten: Array[int] = []) -> Dictionary:
+	for s in range(first, STEPS.size()):
 		var step: float = STEPS[s]
 		runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["gap"] < b["gap"])
 		runs = runs.slice(0, MOVED[s])
@@ -219,7 +247,7 @@ func best(starts: Array[HairCut], told: Dictionary = {}) -> Dictionary:
 			for r in runs.size():
 				if runs[r].get("still", -1.0) == step:
 					continue
-				for cut: HairCut in _moves(runs[r]["cut"], step):
+				for cut: HairCut in _moves(runs[r]["cut"], step, beaten):
 					tried.append(cut)
 					owner.append(r)
 			if tried.is_empty():
@@ -236,19 +264,24 @@ func best(starts: Array[HairCut], told: Dictionary = {}) -> Dictionary:
 				else:
 					runs[r]["still"] = step
 	runs.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["gap"] < b["gap"])
-	return {"cut": runs[0]["cut"], "gap": runs[0]["gap"], "start": gaps[order[0]]}
+	return runs[0]
 
 
-## [param cut] with each of its settings a step up and down, and combed each other way.
-static func _moves(cut: HairCut, step: float) -> Array[HairCut]:
+## [param cut] combed as [param part] says.
+static func _combed(cut: HairCut, part: int) -> HairCut:
+	var out: HairCut = HairCut.from_bytes(cut.to_bytes())
+	out.round_line = cut.round_line
+	out.part = part
+	return out
+
+
+## [param cut] with each of its settings a step up and down, and combed each other way but those [param beaten].
+static func _moves(cut: HairCut, step: float, beaten: Array[int] = []) -> Array[HairCut]:
 	var out: Array[HairCut] = []
 	if step == STEPS[0] and cut.tie == HairCut.Tie.LOOSE:
 		for part: int in PARTS:
-			if part != cut.part:
-				var combed: HairCut = HairCut.from_bytes(cut.to_bytes())
-				combed.round_line = cut.round_line
-				combed.part = part
-				out.append(combed)
+			if part != cut.part and not beaten.has(part):
+				out.append(_combed(cut, part))
 	for setting: StringName in SETTINGS:
 		if cut.tie != HairCut.Tie.LOOSE and PhotoLook.TIED_CUT.has(setting):
 			continue  # (it does not show)

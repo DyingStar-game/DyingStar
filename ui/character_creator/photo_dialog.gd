@@ -644,15 +644,15 @@ func _put_right(result: Dictionary) -> CharacterAppearance:
 	var mirror := PhotoMirror.new(result)
 	if preview == null:
 		return mirror.look()
-	for i in PhotoMirror.ROUNDS + 1:
-		_status.text = tr("%%PHOTO_COMPARING") % [i + 1, PhotoMirror.ROUNDS + 1]
+	for i in mirror.rounds + 1:
+		_status.text = tr("%%PHOTO_COMPARING") % [i + 1, mirror.rounds + 1]
 		var from: Dictionary = await _apart(func() -> Dictionary: return mirror.view())
 		if _leaving or from.is_empty():
 			break
 		var picture: Image = await preview.tried(mirror.look(), from, PhotoMirror.SIZE)
 		if _leaving or picture == null:
 			break
-		if i < PhotoMirror.ROUNDS:
+		if i < mirror.rounds:
 			await _apart(func() -> CharacterAppearance: return mirror.put_right(picture, from))
 		else:
 			await _apart(func() -> CharacterAppearance: return mirror.settle(picture, from))

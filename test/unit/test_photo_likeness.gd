@@ -224,6 +224,40 @@ func test_a_cut_is_moved_until_it_covers_the_photos_hair() -> void:
 	assert_gt(laid.gap_shown(turned), 0.1, "the same hair combed across it is")
 
 
+func test_a_second_way_of_combing_hair_is_proposed_when_laid_nearly_as_near() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoHairFit needs its C# (rebuild it)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var worn := HairCut.new()
+	worn.part = HairCut.Part.CENTRE
+	worn.length = 0.5
+	var photo: Dictionary = _haired(look, worn)
+	assert_false(photo.is_empty(), "the head laid on the photo")
+	if photo.is_empty():
+		return
+	var laid: PhotoHairFit = photo["laid"]
+	var least: float = INF
+	for part: int in PhotoHairFit.PARTS:
+		if part != worn.part:
+			least = minf(least, laid.gap_of(PhotoHairFit._combed(worn, part)))
+	var rival: HairCut = laid.rival_of({"cut": worn, "gap": least})
+	assert_not_null(rival, "another way of combing it is laid as near")
+	if rival != null:
+		assert_ne(rival.part, worn.part, "it is combed another way")
+		assert_lt(laid.gap_of(rival), least, "and its settings were moved")
+	assert_null(laid.rival_of({"cut": worn, "gap": -1.0}), "none is near enough to the one that is much nearer")
+	var tied: HairCut = HairCut.from_bytes(worn.to_bytes())
+	tied.tie = HairCut.Tie.BUN
+	assert_null(laid.rival_of({"cut": tied, "gap": 10.0}), "how tied hair is combed does not show")
+	var beaten: Array[int] = [HairCut.Part.LEFT, HairCut.Part.BACK]
+	var ways: Dictionary = {}
+	for cut: HairCut in PhotoHairFit._moves(worn, PhotoHairFit.STEPS[0], beaten):
+		ways[cut.part] = true
+	assert_false(ways.has(HairCut.Part.LEFT) or ways.has(HairCut.Part.BACK), "a way that was drawn and beaten is not tried again")
+	assert_true(ways.has(HairCut.Part.RIGHT) and ways.has(HairCut.Part.UP), "the others are")
+
+
 func _mean(values: PackedFloat32Array) -> float:
 	var sum: float = 0.0
 	for v in values:
@@ -328,6 +362,42 @@ func test_a_character_is_put_right_by_what_it_shows() -> void:
 	assert_eq(kept.modifiers, again.modifiers, "the second was the nearest: its face")
 	assert_eq(mirror.gaps.size(), 3, "each picture judged once")
 	assert_eq(same.get_size(), Vector2i(PhotoMirror.SIZE, PhotoMirror.SIZE))
+
+
+## The character of the test's photo, a second haircut nearly as near: the first's combed back. { "mirror", "image", "first", "second" }.
+func _with_a_second_haircut() -> Dictionary:
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var made: Dictionary = FaceFromPhoto.make([image] as Array[Image])
+	var first: HairCut = (made["look"] as CharacterAppearance).cut
+	var second: HairCut = PhotoHairFit._combed(first, HairCut.Part.UP if first.part == HairCut.Part.BACK else HairCut.Part.BACK)
+	made["rival"] = second
+	return {"mirror": PhotoMirror.new(made), "image": image, "first": first, "second": second}
+
+
+func test_of_two_haircuts_the_one_that_shows_the_nearer_is_kept() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	assert_eq(PhotoMirror.new({"seen": {}, "look": null, "weights": {}}).rounds, PhotoMirror.ROUNDS)
+	# The picture of each: the photo itself (its hair is the photo's), or one a tenth wider (it is not).
+	for second_is_nearer: bool in [true, false]:
+		var tried: Dictionary = _with_a_second_haircut()
+		var mirror: PhotoMirror = tried["mirror"]
+		var wide: Array = [1.1, 1.0] if second_is_nearer else [1.0, 1.1]
+		var kept: HairCut = tried["second"] if second_is_nearer else tried["first"]
+		var beaten: HairCut = tried["first"] if second_is_nearer else tried["second"]
+		assert_eq(mirror.rounds, PhotoMirror.ROUNDS + 1, "a round for the second haircut")
+		var from: Dictionary = mirror.view()
+		mirror.put_right(_as_seen(tried["image"], from, wide[0]), from)
+		assert_eq(mirror.look().cut.to_bytes(), (tried["second"] as HairCut).to_bytes(), "the second is worn next, as it was laid")
+		from = mirror.view()
+		mirror.put_right(_as_seen(tried["image"], from, wide[1]), from)
+		assert_ne(mirror.look().cut.part, beaten.part, "then none is combed as the one that showed further")
+		from = mirror.view()
+		mirror.settle(_as_seen(tried["image"], from, 1.2), from)
+		gut.p("gaps of the hair %s: combed %s" % [mirror.hair_gaps, HairCut.Part.keys()[mirror.look().cut.part]])
+		assert_eq(mirror.look().cut.to_bytes(), kept.to_bytes(), "the one that showed the nearest is kept")
 
 
 func test_hair_that_shows_too_light_is_made_darker() -> void:

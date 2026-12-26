@@ -20,7 +20,9 @@ const MOST_DISTANCE: float = 6.0
 const SIZE: int = 512
 ## How many times a character is drawn and built again; then the last one is drawn to be judged (settle()).
 const ROUNDS: int = 3
-## The furthest a landmark is believed to be read off its place (distances between the eyes): further, something else was read.
+## The furthest a landmark is believed to be read off its place (distances between the eyes): further, something else was read. (Not to be
+## loosened for a chin that shows a little long to fall in its place: on the 20 people of NoW, whose heads were scanned, the character put
+## right is 1.70 mm from the scan on average, 1.68 before; with 0.4 here and a shape three times as free to follow, 1.89. 2026-12-26.)
 const MAX_LEAN: float = 0.15
 ## What a face is known by, each part's landmarks, and how far apart they are on the photos of two strangers of one sex, laid one on the
 ## other (distances between the irises; 1 589 of FFHQ's neutral faces seen from the front, 2026-12-25): a part counts by the share of that
@@ -44,7 +46,13 @@ const LIDS: Array = [[33, 133, [246, 161, 160, 159, 158, 157, 173, 7, 163, 144, 
 ## than this (as logarithms): the rest is the photo's light, which leaves a head's hair darker, or lighter, by half as a rule.
 const SHADE_SHARE: float = 0.5
 const SHADE_MOST: float = 0.7
+## How much nearer its photo's a haircut may still come the first time it is moved by what it showed (a quarter of 147 did as much or more,
+## 2026-12-26): one that was drawn but once is moved before one a little nearer that was moved already.
+const FIRST_MOVE: float = 0.045
 
+## How many times this one is drawn and built again: ROUNDS, and once more when two haircuts are nearly as near the photo's, for the second
+## one to be drawn without the first being moved less.
+var rounds: int = ROUNDS
 ## How far from its photo each character drawn showed, in their order: its face (gap_of()), its hair (PhotoHairFit.gap_shown()) and its
 ## brows (PhotoBrows.gap_of()).
 var gaps := PackedFloat32Array()
@@ -58,9 +66,12 @@ var _lean: Dictionary = {}
 ## "next": the lean its picture asks for }; and how much of the way to that the next one is taken.
 var _nearest: Dictionary = {}
 var _stride: float = 1.0
-## The haircut that showed the nearest the photo's, apart: the one does not wait for the other. { "hair_gap", "cut", "hair":
-## PhotoHairFit.over()'s }
-var _nearest_hair: Dictionary = {}
+## The hair, apart: the one does not wait for the other. Of each way of combing it that was drawn (HairCut.Part), the haircut that showed
+## the nearest the photo's: { "hair_gap", "cut", "hair": PhotoHairFit.over()'s, "drawn": how many were combed so }. Which of two ways is
+## the photo's is told by what they show, each moved by it.
+var _hair: Dictionary = {}
+## The haircut combed another way that is nearly as near as the one first made (FaceFromPhoto.build()'s), until it is worn.
+var _rival: HairCut = null
 ## And the brows: { "gap": PhotoBrows.gap_of()'s, "asked": the measures they were chosen by, "shown": theirs, "worn": { field: value } }.
 var _nearest_brows: Dictionary = {}
 var _brows_stride: float = 1.0
@@ -74,6 +85,9 @@ var _shade: float = 0.0
 func _init(made: Dictionary) -> void:
 	_photo = made["seen"]
 	_made = {"look": made["look"], "weights": made["weights"]}
+	_rival = made.get("rival", null)
+	if _rival != null:
+		rounds += 1
 
 
 func look() -> CharacterAppearance:
@@ -125,7 +139,7 @@ static func stand(worn: CharacterAppearance, points: PackedVector3Array, express
 func put_right(picture: Image, from: Dictionary) -> CharacterAppearance:
 	if _judge(picture, from):
 		_lean = _between(_nearest["lean"], _nearest["next"], _stride)
-		_lean.merge(_nearest_hair)
+		_lean.merge(_hair_to_move())
 		if not _nearest_brows.is_empty():
 			_lean["brows"] = PhotoBrows.corrected(_nearest_brows["asked"], _photo["brows"], _nearest_brows["shown"], _brows_stride)
 		_lean["shade"] = _shade
@@ -141,8 +155,8 @@ func settle(picture: Image, from: Dictionary) -> CharacterAppearance:
 	if not _nearest.is_empty():
 		_made = _nearest["made"]
 		_made["look"] = look().duplicate_appearance()
-		if not _nearest_hair.is_empty():
-			look().cut = _nearest_hair["cut"]
+		if not _hair.is_empty():
+			look().cut = _hair[_combed_nearest(0.0)]["cut"]
 		for field: StringName in _nearest_brows.get("worn", {}):
 			look().set(field, _nearest_brows["worn"][field])
 		FaceFromPhoto.wear_colours(look(), _photo, _shade)
@@ -167,8 +181,8 @@ func _judge(picture: Image, from: Dictionary) -> bool:
 	return true
 
 
-## _judge()'s, of the hair. A cut that showed no nearer than another still tells how far a cut is laid from what it shows: the next one is
-## looked for over the mean of both.
+## _judge()'s, of the hair. A cut that showed no nearer than another combed the same way still tells how far a cut is laid from what
+## it shows: the next one is looked for over the mean of both.
 func _judge_hair(seen: Dictionary, picture: Image, from: Dictionary) -> void:
 	var laid := PhotoHairFit.new()
 	var worn: CharacterAppearance = CreatorLimits.limit(look())
@@ -181,13 +195,43 @@ func _judge_hair(seen: Dictionary, picture: Image, from: Dictionary) -> void:
 	var gap: float = laid.gap_shown(shown) + PhotoHairFit.against(cut, _photo["traits"]["look"])
 	hair_gaps.append(gap)
 	var over: PackedFloat32Array = laid.over(cut, shown["hair"])
-	if _nearest_hair.is_empty() or gap < float(_nearest_hair["hair_gap"]):
-		_nearest_hair = {"hair_gap": gap, "cut": cut, "hair": over}
+	var way: Dictionary = _hair.get_or_add(cut.part, {"hair_gap": INF, "drawn": 0})
+	way["drawn"] += 1
+	if gap < float(way["hair_gap"]):
+		way.merge({"hair_gap": gap, "cut": cut, "hair": over}, true)
 	else:
-		var before: PackedFloat32Array = _nearest_hair["hair"]
+		var before: PackedFloat32Array = way["hair"]
 		for i in over.size():
 			over[i] = 0.5 * (over[i] + before[i])
-		_nearest_hair["hair"] = over
+		way["hair"] = over
+
+
+## Of the ways of combing the hair that were drawn, the one that showed the nearest the photo's, one drawn but once taken as [param first]
+## nearer.
+func _combed_nearest(first: float) -> int:
+	var out: int = -1
+	var least: float = INF
+	for part: int in _hair:
+		var gap: float = float(_hair[part]["hair_gap"]) - (first if _hair[part]["drawn"] == 1 else 0.0)
+		if gap < least:
+			least = gap
+			out = part
+	return out
+
+
+## What FaceFromPhoto.build() is told of the hair: the rival is to be worn, or the haircut that promises most is to be moved, combed as
+## it is or as none was yet.
+func _hair_to_move() -> Dictionary:
+	if _rival != null:
+		var rival: HairCut = _rival
+		_rival = null
+		return {"rival": rival}
+	if _hair.is_empty():
+		return {}
+	var way: int = _combed_nearest(FIRST_MOVE)
+	var others: Array = _hair.keys()
+	others.erase(way)
+	return {"cut": _hair[way]["cut"], "hair": _hair[way]["hair"], "beaten": others}
 
 
 ## _judge()'s, of the brows.

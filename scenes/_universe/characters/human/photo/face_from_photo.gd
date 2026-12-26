@@ -128,7 +128,7 @@ static func make(photos: Array[Image], profile: Image = null, said: Dictionary =
 	(out["problems"] as Array)[0] = FacePhotoCheck.problems(seen["reads"][0]["check"], FacePhotoCheck.Role.FRONT, built["expression"])
 	out["landmarks"] = seen["front"]
 	out["seen"] = seen
-	for key: String in ["look", "weights", "profile"]:
+	for key: String in ["look", "weights", "profile", "rival"]:
 		if built.has(key):
 			out[key] = built[key]
 	return out
@@ -185,10 +185,11 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	return out
 
 
-## The character of what photos show ([param seen]: see()'s): { "look", "weights": FaceFit.fit's, "expression", "profile", "near" }; {}
-## without the solver. What our renders show as a rule is taken off (RENDER_LEAN), and what a character made so was then seen to show over
-## what it was asked, or to lack ([param lean], PhotoMirror's: "points" of its face, "hair" and "cut" of its hair, "shade" of it, "brows";
-## {} the first time).
+## The character of what photos show ([param seen]: see()'s): { "look", "weights": FaceFit.fit's, "expression", "profile", "near", "rival":
+## a haircut nearly as near the photo's (PhotoHairFit.rival_of()), the first time, where there is one }; {} without the solver. What our
+## renders show as a rule is taken off (RENDER_LEAN), and what a character made so was then seen to show over what it was asked, or to
+## lack ([param lean], PhotoMirror's: "points" of its face, "hair" and "cut" of its hair, "beaten": the ways of combing it that showed
+## further, "rival": the cut to wear this time, "shade" of it, "brows"; {} the first time).
 static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 	var base: CharacterAppearance = seen["base"]
 	var front: PackedVector3Array = seen["front"]
@@ -226,7 +227,10 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		look.beard_cut = seen["beard"]["cut"]
 	look.hair = 0 if float(seen["traits"]["look"]["hair"]) < 0.5 else 1
 	if look.hair != 0:
-		look.cut = _cut_of(look, seen, face["weights"], lean, face["near"])
+		var cuts: Dictionary = _cuts_of(look, seen, face["weights"], lean, face["near"])
+		look.cut = cuts["cut"]
+		if cuts["rival"] != null:
+			out["rival"] = cuts["rival"]
 	look.canonicalise()
 	look.skin_seed = look.seed_of_shape()
 	out["look"] = look
@@ -271,8 +275,11 @@ static func _wear_brows(look: CharacterAppearance, measures: Dictionary) -> void
 
 ## The haircut the photos show ([param seen]: see()'s): the one the photo's network reads (PhotoLook), combed each way it finds likely,
 ## laid on the photos with the head of [param look] and moved until one covers their hair (PhotoHairFit) -- without its C#, as it is
-## read. [param expression]: the front photo's (FaceFit.fit()'s "weights"). [param lean]: build()'s, whose cut is tried too.
-static func _cut_of(look: CharacterAppearance, seen: Dictionary, expression: Dictionary, lean: Dictionary, near: float) -> HairCut:
+## read: { "cut", "rival": the first time, another nearly as near, or null }. [param expression]: the front photo's (FaceFit.fit()'s
+## "weights"). [param lean]: build()'s, whose cut is tried too, and whose "rival" is worn as it is.
+static func _cuts_of(look: CharacterAppearance, seen: Dictionary, expression: Dictionary, lean: Dictionary, near: float) -> Dictionary:
+	if lean.has("rival"):
+		return {"cut": lean["rival"], "rival": null}
 	var told: Dictionary = seen["traits"]["look"]
 	var laid := PhotoHairFit.new()
 	var any: bool = false
@@ -280,9 +287,17 @@ static func _cut_of(look: CharacterAppearance, seen: Dictionary, expression: Dic
 		for i: int in seen["used"]:
 			any = laid.add(look, seen["photos"][i], seen["reads"][i]["detection"], expression if i == 0 else {},
 					lean.get("hair", PackedFloat32Array()) if i == 0 else PackedFloat32Array(), near if i == 0 else -1.0) or any
-	var starts: Array[HairCut] = PhotoLook.cuts_of(told)
+	var beaten: Array[int] = []
+	beaten.assign(lean.get("beaten", []))
+	var starts: Array[HairCut] = []
+	for cut in PhotoLook.cuts_of(told):
+		if not beaten.has(cut.part):
+			starts.append(cut)
 	if lean.has("cut"):
 		starts.append(lean["cut"])
 	for cut in starts:
 		cut.round_line = look.is_female()
-	return laid.best(starts, told)["cut"] if any else starts[0]
+	if not any:
+		return {"cut": starts[0], "rival": null}
+	var found: Dictionary = laid.best(starts, told, beaten)
+	return {"cut": found["cut"], "rival": laid.rival_of(found, told) if not lean.has("points") else null}
