@@ -45,6 +45,12 @@ const ENTRY_OUT_M := 0.4
 ## Layout path -> its streets, read once.
 static var _routes_cache: Dictionary = {}
 
+## Layout path -> what stands above its ground, read with its places.
+static var _floors_cache: Dictionary = {}
+
+## Layout path -> its doors in a storm, read with its places.
+static var _shelters_cache: Dictionary = {}
+
 ## Layout path -> its places, read once: a layout is not read again for each village that uses it.
 static var _cache: Dictionary = {}
 
@@ -176,7 +182,9 @@ static func of_scene(scene_path: String) -> Array:
 		return []
 	var layout: Node = packed.instantiate()
 	var items: Array = []
+	var floors := CrowdFloors.new()
 	for item: Node in PoiVillagesScript.top_items(layout):
+		floors.add_item(item, layout)
 		var frame: Transform3D = LayoutLine.frame_in(item, layout)
 		var entry := { "key": str(item.name), "type": PropSync.of(item).type_name, "scene": item.scene_file_path, "pos": frame.origin }
 		var door_rooms := door_rooms_of(item, frame)
@@ -206,8 +214,10 @@ static func of_scene(scene_path: String) -> Array:
 					hi = Vector2(maxf(hi.x, c.x), maxf(hi.y, c.z))
 				entry["bounds"] = Rect2(lo, hi - lo)
 		items.append(entry)
+	_shelters_cache[path] = CrowdRoutes.Shelters.of_layout(layout, PoiVillagesScript.top_items(layout), LayoutRoads.of(path))
 	layout.free()
 	_cache[path] = from_items(items)
+	_floors_cache[path] = floors
 	return _cache[path]
 
 
@@ -216,5 +226,8 @@ static func of_scene(scene_path: String) -> Array:
 static func routes_of_scene(scene_path: String) -> CrowdRoutes:
 	var path := scene_path if scene_path.begins_with("res://") else "res://" + scene_path
 	if not _routes_cache.has(path):
+		of_scene(path)
 		_routes_cache[path] = CrowdRoutes.from_roads(LayoutRoads.of(path))
+		(_routes_cache[path] as CrowdRoutes).floors = _floors_cache.get(path)
+		(_routes_cache[path] as CrowdRoutes).shelters = _shelters_cache.get(path)
 	return _routes_cache[path]

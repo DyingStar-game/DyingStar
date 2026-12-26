@@ -68,3 +68,62 @@ func test_the_server_and_a_client_get_the_same_scene() -> void:
 			PackedVector3Array())
 	assert_eq(a["pos"], b["pos"])
 	assert_eq(a["hidden"], b["hidden"])
+
+
+func test_the_beats_worked_out_ahead_give_the_same_bodies_one_beat_later() -> void:
+	var places: Array = [{ "kind": "home", "pos": Vector3.ZERO }, { "kind": "work", "pos": Vector3(5, 0, 0) }]
+	var snapshot := CrowdSnapshot.new()
+	snapshot.identity_seed = "ahead"
+	snapshot.size = 60
+	snapshot.draw_cap = 60
+	var space := PhysicsServer3D.space_create()
+	var now := CrowdBodies.new()
+	var ahead := CrowdBodies.new()
+	now.step(space, snapshot, places, null, Transform3D.IDENTITY, 12.0, [Vector3.ZERO], 0.2)
+	ahead.step_ahead(space, snapshot, places, null, Transform3D.IDENTITY, 12.0, [Vector3.ZERO], 0.2)
+	assert_eq(ahead.in_play(), 0, "asked for, not there yet")
+	while not WorkerThreadPool.is_task_completed(ahead._task):
+		OS.delay_msec(1)
+	ahead.step_ahead(space, snapshot, places, null, Transform3D.IDENTITY, 12.0, [Vector3.ZERO], 0.2)
+	assert_gt(now.in_play(), 0)
+	assert_eq(ahead._last, now._last)
+	now.release()
+	ahead.release()
+	PhysicsServer3D.free_rid(space)
+
+
+func test_in_a_dense_crowd_the_closest_have_the_bodies() -> void:
+	var pos := PackedVector3Array()
+	var hidden := PackedByteArray()
+	var n := CrowdBodies.POOL_MAX * 2
+	for c in n:
+		pos.append(Vector3(10.0 * (n - c) / n, 0, 0))  # the last citizens are the closest
+		hidden.append(0)
+	var out := CrowdBodies.wanted({ "pos": pos, "hidden": hidden }, Transform3D.IDENTITY, [Vector3.ZERO])
+	assert_eq(out.size(), CrowdBodies.POOL_MAX)
+	assert_true(out.has(n - 1), "the one against the player")
+	assert_false(out.has(0), "the farthest goes without")
+
+
+func test_between_two_looks_at_everyone_the_bodies_are_where_a_whole_look_puts_them() -> void:
+	var village := "scenes/_universe/structures/urban/villages/ares_village_mining.tscn"
+	var places := CrowdPlaces.of_scene(village)
+	var routes := CrowdPlaces.routes_of_scene(village)
+	var snapshot := CrowdSnapshot.new()
+	snapshot.identity_seed = "beats"
+	snapshot.size = 4000
+	snapshot.draw_cap = 4000
+	snapshot.day_s = 90000.0
+	var players := [routes.node_at(3, 0.0)]
+	var first := CrowdScene.positions(snapshot, places, routes, 19.5, players, PackedVector3Array(), PackedInt32Array(), players)
+	var hour := 19.5 + 0.2 / 3750.0
+	var whole := CrowdScene.positions(snapshot, places, routes, hour, players, first["pos"], PackedInt32Array(), players)
+	var watched := CrowdBodies.watch(first["pos"], players)
+	var part := CrowdScene.positions_of(watched, snapshot, places, routes, hour, players, first["pos"], PackedInt32Array())
+	var a := CrowdBodies.wanted(whole, Transform3D.IDENTITY, players)
+	var b := CrowdBodies.wanted(part, Transform3D.IDENTITY, players, CrowdBodies.REACH_M, watched)
+	assert_gt(a.size(), 0)
+	assert_lt(watched.size(), 2000, "a part of the village only")
+	assert_eq(b.keys(), a.keys())
+	for c: int in a:
+		assert_almost_eq(b.get(c, Vector3.INF), a[c], Vector3(0.02, 0.02, 0.02))

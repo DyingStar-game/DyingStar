@@ -26,3 +26,12 @@ func test_height_within_spread() -> void:
 	for c in 300:
 		var h := CrowdLooks.height_of(7, c)
 		assert_between(h, 1.0 - CrowdLooks.HEIGHT_SPREAD - 0.001, 1.0 + CrowdLooks.HEIGHT_SPREAD + 0.001)
+
+
+func test_those_who_meet_do_not_all_wear_the_same_look() -> void:
+	var by_corner := {}
+	for c in 6000:
+		var corner := int(CrowdPlan.unit(5, c, 40) * CrowdPlan.CORNERS)
+		(by_corner.get_or_add(corner, {}) as Dictionary)[CrowdLooks.variant_of(5, c)] = true
+	for corner: int in by_corner:
+		assert_gt((by_corner[corner] as Dictionary).size(), 12)

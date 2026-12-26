@@ -28,6 +28,17 @@ var revision: int = 0
 ## Length of the village's day (s): the planet's (PoiVillages.crowd_day_length_s). Not on the wire: each machine reads its
 ## own planet, which is the same one. Set by whoever holds the snapshot before asking for plans.
 var day_s: float = CrowdPlan.DAY_LENGTH_S
+## The ground they walk on (null: flat). Not on the wire either: the same terrain on each machine.
+var ground: CrowdGround = null
+## The village's storm alarm bends its people's day (null: no alarm). Not on the wire: each machine makes it from the
+## village's replicated alarm. Set between two looks, never during one.
+const Alert := preload("res://scenes/_universe/characters/crowd/crowd_alert.gd")
+var alert: Alert = null
+var _runs: Array = []
+var _runs_key := ""
+var _runs_to := -INF
+var _schedule: Array = []  # CrowdSnapshot.Alert.schedule
+const RUNS_AHEAD_S := 0.6
 
 
 ## A snapshot from the simulator's answer ([param facts]: the village population facts), or null when it is not one:
@@ -115,7 +126,122 @@ func village_seed() -> int:
 func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	if citizen < 0 or citizen >= size:
 		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
-	return CrowdPlan.plan(village_seed(), citizen, hour, places, routes, day_s)
+	var day := CrowdPlan.at(_profile(citizen, places, routes), hour)
+	if alert == null:
+		return day
+	return alert.bend(_runs[citizen], day) if _runs_key == alert.key() and citizen < _runs.size() else day
+
+
+## Whether the runs of all those who have set off by now are known.
+func _has_runs() -> bool:
+	return alert == null or (_runs_key == alert.key() and _runs.size() >= drawn() and _runs_to >= alert.now)
+
+
+## Work out the run of each one shortly before they set off, a few at each look (one thread: CrowdScene, before a look). All at
+## once held the whole crowd still for half a second.
+func prepare_runs(places: Array, routes: CrowdRoutes) -> void:
+	if _has_runs() or places.is_empty():
+		return
+	if _runs_key != alert.key() or _runs.size() < drawn():
+		_runs = []
+		_runs.resize(drawn())
+		_runs_key = alert.key()
+		_schedule = []
+	if routes != null and routes.shelters != null:
+		routes.shelters.build(places, routes)
+	if not alert.out and _schedule.is_empty():
+		_schedule = alert.schedule(_seed_hash, _runs.size(), _profile.bind(places, routes), day_s, routes)
+	_runs_to = alert.now + RUNS_AHEAD_S
+	for c in _runs.size():
+		if _runs[c] != null:
+			continue
+		var planned: Variant = null if alert.out else _schedule[c]
+		var from: float = alert.returns(_seed_hash, c) if alert.out else (alert.since if planned == null else planned[0])
+		if from <= _runs_to:
+			var fallen: Array = []
+			if planned != null and planned[7] >= 0:
+				fallen = [planned[7], _profile(planned[7], places, routes), _schedule[planned[7]]]
+			_runs[c] = alert.run_of(_seed_hash, c, _profile(c, places, routes), day_s, routes, planned, fallen)
+
+
+## The citizens' profiles, kept while the village's places, streets and day stay the ones they were made with.
+var _profiles: Array[CrowdPlan.Profile] = []
+var _made_places: Array = []
+var _made_routes: CrowdRoutes = null
+var _made_day_s := 0.0
+var _made_seed := ""
+var _seed_hash := 0
+
+
+## Every citizen before this one has their day (written last, by know_days: a reader of it alone needs no lock).
+var _known_to := 0
+var _preparing := -1
+
+
+## Whether everyone's day over [param places] and [param routes] is worked out; if not, a worker starts on it (once). For who
+## looks from the main thread (the server's bodies): hundreds of days at once would stall it.
+func is_prepared(places: Array, routes: CrowdRoutes) -> bool:
+	if _preparing >= 0:
+		if not WorkerThreadPool.is_task_completed(_preparing):
+			return false
+		PerfTasks.wait(_preparing, "crowd_snapshot")
+		_preparing = -1
+	if has_days(places, routes):
+		return true
+	if drawn() == 0 or places.is_empty():
+		return true
+	_preparing = PerfTasks.add_task("crowd:days", CrowdScene.prepare.bind(self, places, routes), false, "CrowdSnapshot")
+	return false
+
+
+## Take over the days [param older] worked out: a citizen's does not depend on the size of the crowd nor on the step.
+func adopt(older: CrowdSnapshot) -> void:
+	if older == null or older == self or older.identity_seed != identity_seed:
+		return
+	_profiles = older._profiles.duplicate()
+	_made_places = older._made_places
+	_made_routes = older._made_routes
+	_made_day_s = older._made_day_s
+	_made_seed = older._made_seed
+	_seed_hash = older._seed_hash
+	_known_to = older._known_to
+
+
+## Whether everyone's day over [param places] and [param routes] is worked out: plan then only reads (several threads may).
+func has_days(places: Array, routes: CrowdRoutes) -> bool:
+	return _is_made_with(places, routes) and _known_to >= drawn() and _profiles.size() >= size
+
+
+## Work out everyone's day. One thread at a time, and no other looks at this crowd before has_days says so
+## (CrowdScene.prepare holds the lock).
+func know_days(places: Array, routes: CrowdRoutes) -> void:
+	for c in drawn():
+		_profile(c, places, routes)
+	_known_to = drawn()
+
+
+func _is_made_with(places: Array, routes: CrowdRoutes) -> bool:
+	return (drawn() > 0 and is_same(places, _made_places) and routes == _made_routes and day_s == _made_day_s
+			and identity_seed == _made_seed)
+
+
+func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
+	if not _is_made_with(places, routes):
+		_made_places = places
+		_made_routes = routes
+		_made_day_s = day_s
+		_made_seed = identity_seed
+		_seed_hash = village_seed()
+		_profiles.clear()
+		_known_to = 0
+		_profiles.resize(size)
+	if _profiles.size() < size:
+		_profiles.resize(size)
+	var p := _profiles[citizen]
+	if p == null:
+		p = CrowdPlan.profile(_seed_hash, citizen, places, routes, day_s)
+		_profiles[citizen] = p
+	return p
 
 
 ## Whether [param other] is the very same crowd (same village, seed, size and step).

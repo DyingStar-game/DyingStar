@@ -19,6 +19,7 @@ static var _known: Dictionary = {}
 const ENV_FORCE := "DS_CROWD_FORCE"
 static var _forced: Dictionary = {}
 static var _forced_read: bool = false
+static var _forced_snapshots: Dictionary = {}  # village id -> CrowdSnapshot
 
 
 ## `name=size` pairs separated by commas -> { name: size }; what is not a pair of a name and a size >= 0 is left out. Pure.
@@ -38,10 +39,13 @@ static func snapshot_for(village_id: String, village_name: String) -> CrowdSnaps
 		_forced = parse_forced(OS.get_environment(ENV_FORCE))
 		_forced_read = true
 	if _forced.has(village_name):
+		if _forced_snapshots.has(village_id):
+			return _forced_snapshots[village_id]
 		var out := CrowdSnapshot.new()
 		out.village_id = village_id
 		out.identity_seed = "forced:" + village_id
 		out.size = int(_forced[village_name])
+		_forced_snapshots[village_id] = out  # one and the same: it holds its citizens' days (CrowdSnapshot.is_prepared)
 		return out
 	return of(village_id)
 
@@ -64,6 +68,7 @@ static func sync(call: Callable, village_ids: Array) -> Array[String]:
 		var fresh := CrowdSnapshot.from_facts(answer.get("data"))
 		var held: CrowdSnapshot = _known.get(village) as CrowdSnapshot
 		if fresh != null and fresh.village_id == village and taken(held, fresh):
+			fresh.adopt(held)
 			_known[village] = fresh
 			if not fresh.same_as(held):
 				changed.append(village)

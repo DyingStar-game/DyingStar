@@ -55,4 +55,39 @@ func test_a_whole_crowd_on_one_spot_never_moves_anyone_further_than_the_bound() 
 		dir.append(Vector3.ZERO)
 	var final := _eased(pos, dir)
 	for i in 60:
-		assert_lte(final[i].distance_to(pos[i]), CrowdSeparation.MAX_STEP_M + 0.0001)
+		assert_lte(final[i].distance_to(pos[i]), CrowdSeparation.MAX_STEP_M + CrowdSeparation.MAX_PUSH_M + 0.0001)
+
+
+func test_a_throng_ends_up_with_nobody_in_another() -> void:
+	var pos: Array = []
+	var dir: Array = []
+	for i in 40:  # four on each spot, some walking, all within a few metres
+		pos.append(Vector3((i / 4) % 5, 0.0, (i / 4) / 5) * 1.6)
+		dir.append(Vector3.RIGHT if i % 3 == 0 else Vector3.ZERO)
+	var final := _eased(pos, dir)
+	for i in 40:
+		for j in i:
+			assert_gt(final[i].distance_to(final[j]), 0.4, "%d and %d" % [i, j])
+
+
+func test_the_native_twin_gives_the_same_steps() -> void:
+	CrowdSeparation.warm()
+	if CrowdSeparation._native == null:
+		pending("DyingStar.dll has no CrowdSeparationNative: build the C# project")
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var pos := PackedVector3Array()
+	var dir := PackedVector3Array()
+	var hidden := PackedByteArray()
+	for i in 1500:
+		var twice := i % 50 == 1
+		pos.append(pos[i - 1] if twice else Vector3(rng.randf_range(-20, 20), 3.0 * (i % 7 / 6), rng.randf_range(-20, 20)))
+		dir.append(Vector3.ZERO if i % 3 == 0 else Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized())
+		hidden.append(1 if i % 11 == 0 else 0)
+	var slow := CrowdSeparation.offsets_in_gdscript(pos, dir, hidden)
+	var fast := CrowdSeparation.offsets(pos, dir, hidden)
+	var worst := 0.0
+	for i in pos.size():
+		worst = maxf(worst, slow[i].distance_to(fast[i]))
+	assert_lt(worst, 0.000001)

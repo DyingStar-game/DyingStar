@@ -17,6 +17,13 @@ const JOIN_M := 1.0
 ## Street nodes closer than this (m) are the same node.
 const KEY_M := 0.05
 
+## What stands above the ground along them (slabs, ramps), or null.
+var floors: CrowdFloors = null
+## Where one takes shelter from a storm, or null (not built before CrowdScene.prepare).
+const Shelters := preload("res://scenes/_universe/characters/crowd/crowd_shelters.gd")
+var shelters: Shelters = null
+## (village seed, meeting point) -> where its group stands, from its street node (CrowdPlan._corner_middle). Kept.
+var middles: Dictionary = {}
 var _nodes: Array[Vector3] = []
 ## Per node: [[neighbour, length], ...].
 var _adj: Array = []
@@ -24,6 +31,7 @@ var _ids: Dictionary = {}
 var _anchors: Dictionary = {}
 var _routes: Dictionary = {}
 var _paths: Dictionary = {}
+var _trees: Dictionary = {}
 
 
 ## The streets of [param roads] (`{ points: PackedVector2Array }` in the layout's x, z, as LayoutRoads lists them).
@@ -124,7 +132,31 @@ func anchor_of(place: int, pos: Vector3) -> Vector3:
 	return _anchors[place]
 
 
+## The street node [param node], at height [param y].
+func node_at(node: int, y: float) -> Vector3:
+	return Vector3(_nodes[node].x, y, _nodes[node].z)
+
+
+## The nodes from [param from_id] to [param to_id], or empty when no street links them. The whole tree of shortest ways
+## from a node is worked out once and kept (_trees): a village asks for hundreds of ways from the same few points.
 func _dijkstra(from_id: int, to_id: int) -> PackedInt32Array:
+	if not _trees.has(from_id):
+		_trees[from_id] = _tree(from_id)
+	var prev: PackedInt32Array = _trees[from_id]
+	if from_id != to_id and prev[to_id] < 0:
+		return PackedInt32Array()
+	var path := PackedInt32Array()
+	var at := to_id
+	while at != -1:
+		path.append(at)
+		at = prev[at]
+	path.reverse()
+	return path
+
+
+## Per node: the one before it on the shortest way from [param from_id] (-1: none). The nearest open node
+## is taken first, the lowest number on a tie: ties are broken the same way on every machine.
+func _tree(from_id: int) -> PackedInt32Array:
 	var n := _nodes.size()
 	var dist := PackedFloat64Array()
 	dist.resize(n)
@@ -135,31 +167,26 @@ func _dijkstra(from_id: int, to_id: int) -> PackedInt32Array:
 	var done := PackedByteArray()
 	done.resize(n)
 	dist[from_id] = 0.0
-	for _step in n:
-		var u := -1
-		var best := INF
-		for k in n:
-			if done[k] == 0 and dist[k] < best:
-				best = dist[k]
-				u = k
-		if u < 0 or u == to_id:
-			break
+	var open := PackedInt32Array([from_id])
+	while not open.is_empty():
+		var pick := 0
+		for k in range(1, open.size()):
+			var a := open[k]
+			var b := open[pick]
+			if dist[a] < dist[b] or (dist[a] == dist[b] and a < b):
+				pick = k
+		var u := open[pick]
+		open.remove_at(pick)
 		done[u] = 1
 		for e: Array in _adj[u]:
 			var v: int = e[0]
 			var nd: float = dist[u] + float(e[1])
-			if nd < dist[v]:
+			if done[v] == 0 and nd < dist[v]:
+				if dist[v] == INF:
+					open.append(v)
 				dist[v] = nd
 				prev[v] = u
-	if dist[to_id] == INF:
-		return PackedInt32Array()
-	var path := PackedInt32Array()
-	var at := to_id
-	while at != -1:
-		path.append(at)
-		at = prev[at]
-	path.reverse()
-	return path
+	return prev
 
 
 ## The way from place [param i] (at [param a]) to place [param j] (at [param b]): `{ points, cum }`, the points of the
@@ -195,15 +222,19 @@ func route_length(i: int, a: Vector3, j: int, b: Vector3) -> float:
 
 ## The point at the fraction [param t] (0..1) of the way from place [param i] to place [param j].
 func point_at(i: int, a: Vector3, j: int, b: Vector3, t: float) -> Vector3:
-	var r := route(i, a, j, b)
-	var pts: PackedVector3Array = r["points"]
-	var cum: PackedFloat64Array = r["cum"]
+	return point_on(route(i, a, j, b), a, b, t)
+
+
+## The point at the fraction [param t] (0..1) of [param way] (a route from [param a] to [param b]).
+static func point_on(way: Dictionary, a: Vector3, b: Vector3, t: float) -> Vector3:
+	var pts: PackedVector3Array = way["points"]
+	var cum: PackedFloat64Array = way["cum"]
 	var total: float = cum[cum.size() - 1]
 	if total <= 0.0:
 		return a
-	var at := clampf(t, 0.0, 1.0) * total
+	var reached := clampf(t, 0.0, 1.0) * total
 	for k in range(1, pts.size()):
-		if at <= cum[k]:
+		if reached <= cum[k]:
 			var span: float = cum[k] - cum[k - 1]
-			return pts[k - 1] if span <= 0.0 else pts[k - 1].lerp(pts[k], (at - cum[k - 1]) / span)
+			return pts[k - 1] if span <= 0.0 else pts[k - 1].lerp(pts[k], (reached - cum[k - 1]) / span)
 	return b

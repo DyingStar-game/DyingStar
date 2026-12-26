@@ -1,55 +1,57 @@
 class_name CrowdFar
 extends Node3D
 
-## CLIENT: the crowd seen from afar, with real bodies. One look per variant (CrowdLooks), baked once by HumanMeshCache and
-## drawn with one MultiMesh per part (body and clothes, head, hair) for all the citizens who wear it: 900 people are a
-## few dozen draw calls. The bodies stand in the pose they were modelled in (arms down, no walk cycle): at this distance
-## it is the silhouette, the clothes and the colours that count; the ones close enough to be looked at are real puppets
-## (CrowdNear), which hide their copy here.
+## CLIENT: the crowd beyond the few real people around the camera (CrowdNear). Each look of the village (CrowdLooks) has a
+## light body (CrowdBody) in three finenesses, each drawn by one MultiMesh for all the citizens who wear it: a few draw
+## calls a look, however many they are. They walk and stand on the graphics card, and slide there from one look of the plan to
+## the next (`progress`).
 ##
-## Until a variant is baked its citizens are not drawn here (VillageCrowd keeps drawing capsules for them).
+## The instances are written by [method compose], on the worker that works out where everyone is (VillageCrowd): the main
+## thread only hands the finished buffers over.
 
-## Floats of one instance in a MultiMesh buffer (a 3x4 transform).
-const STRIDE := 12
+## Floats of one instance: a 3x4 transform, a colour (the way to go, walking or not), a custom (crowd_body.gdshader).
+const STRIDE := 20
+## How fast the walk's clip is played against the citizens' pace (the clip is made for CrowdNear.WALK_SPEED_M).
+const WALK_RATE := CrowdPlan.WALK_SPEED_M_S / CrowdNear.WALK_SPEED_M
 
-## One look (variant): its three parts and what they were made with.
+## Citizens closer than this to the camera (m) who are not real people (CrowdNear) wear the game's own pictures.
+@export var close_m: float = 14.0
+## Citizens closer than this to the camera (m) have the finer light body.
+@export var mid_m: float = 45.0
+## Whose place in the buffers is remembered (m): farther than any puppet (CrowdNear.keep_radius_m).
+const ROWS_M := 80.0
+## The most citizens drawn, the nearest ones: whoever has a body on the server (CrowdBodies.REACH_M) is always seen.
+@export var most: int = 900
+
 class Look:
 	extends RefCounted
-	var baked: HumanBuilder.Baked
-	var parts: Array[MultiMeshInstance3D] = []
-	## The part that wears the hair (its instances are placed apart: the hair hangs on the head), or null.
-	var hair_part: MultiMeshInstance3D = null
-	var hair_offset := Transform3D.IDENTITY
-	var citizens := PackedInt32Array()  # everyone who wears it (drawn by this look when shown)
-	var buffer := PackedFloat32Array()
-	var hair_buffer := PackedFloat32Array()
+	var body: CrowdBody = null
+	## Drawn by band: close, mid, far; and the close ones' shadows (the far body casts them).
+	var bands: Array[MultiMeshInstance3D] = []
+	var shadows: MultiMeshInstance3D = null
+	var citizens := PackedInt32Array()
 
 var _seed: int = 0
-var _variants: Array[Look] = []
+var _looks: Array[Look] = []
 var _of := PackedInt32Array()
 var _height := PackedFloat32Array()
-var _yaw := PackedFloat32Array()
-var _from := PackedVector3Array()
-var _to := PackedVector3Array()
-var _hidden := PackedByteArray()
-var _skip := PackedByteArray()
-var _reach_m: float = 1000.0
+var _bounds := AABB()
 
 
-## The village's seed and how many citizens are drawn (changes: the looks of the citizens are drawn again).
-func configure(crowd_seed: int, count: int, reach_m: float) -> void:
-	_reach_m = reach_m
-	if crowd_seed == _seed and _of.size() == count and not _variants.is_empty():
+## The village's seed and how many citizens there are (a change gives them their looks again).
+func configure(crowd_seed: int, count: int, village_m: float) -> void:
+	_bounds = CrowdScene.bounds(village_m)
+	if crowd_seed == _seed and _of.size() == count and not _looks.is_empty():
 		return
-	for v in _variants:
-		for part in v.parts:
-			part.queue_free()
-	_variants.clear()
+	for look in _looks:
+		for drawn_by in look.bands:
+			drawn_by.queue_free()
+		if look.shadows != null:
+			look.shadows.queue_free()
+	_looks.clear()
 	_seed = crowd_seed
 	_of.resize(count)
 	_height.resize(count)
-	_yaw.resize(count)
-	_yaw.fill(0.0)
 	var lists: Array = []
 	for k in CrowdLooks.VARIANTS:
 		lists.append([])
@@ -57,15 +59,15 @@ func configure(crowd_seed: int, count: int, reach_m: float) -> void:
 		_of[c] = CrowdLooks.variant_of(crowd_seed, c)
 		_height[c] = CrowdLooks.height_of(crowd_seed, c)
 		(lists[_of[c]] as Array).append(c)
-	# Built apart then given: a Packed*Array reached through a property is a copy, changing it changes nothing.
 	for k in CrowdLooks.VARIANTS:
 		var look := Look.new()
 		look.citizens = PackedInt32Array(lists[k])
-		_variants.append(look)
-	_from.resize(count)
-	_to.resize(count)
-	_hidden.resize(count)
-	_skip.resize(count)
+		_looks.append(look)
+
+
+## The volume of hair of look [param variant] (CrowdBody.wig).
+func wig_of(variant: int) -> ArrayMesh:
+	return _looks[variant].body.wig if variant >= 0 and variant < _looks.size() and _looks[variant].body != null else null
 
 
 func variant_of(citizen: int) -> int:
@@ -76,125 +78,217 @@ func height_of(citizen: int) -> float:
 	return _height[citizen] if citizen < _height.size() else 1.0
 
 
-## Whether the variant's body is baked and drawn here.
+## Whether the variant's light body is made.
 func is_ready(variant: int) -> bool:
-	return variant < _variants.size() and _variants[variant].baked != null
+	return variant < _looks.size() and _looks[variant].body != null
 
 
-## How many variants are baked.
+## How many variants have their light body.
 func ready_count() -> int:
 	var n := 0
-	for v in _variants:
-		if v.baked != null:
+	for look in _looks:
+		if look.body != null:
 			n += 1
 	return n
 
 
-## Ask for the bodies not yet baked (a few at a time: the cache bakes two at once) and take the finished ones.
+## Whether everybody has a body (nobody is left to the capsules).
+func all_ready() -> bool:
+	for look in _looks:
+		if look.body == null and not look.citizens.is_empty():
+			return false
+	return true
+
+
+## Ask for the bodies not yet made (a few at a time) and take the finished ones.
 func poll_bakes() -> void:
-	if OS.has_feature("dedicated_server") or _variants.is_empty() or not HumanBuilder.warm():
+	if OS.has_feature("dedicated_server") or _looks.is_empty() or all_ready() or not HumanBuilder.warm() \
+			or not HumanMeshCache.has_template():
 		return
 	HumanMeshCache.poll()
-	for i in _variants.size():
-		var v: Look = _variants[i]
-		if v.baked != null or v.citizens.is_empty():
+	var asked := 0
+	for i in _looks.size():
+		var look := _looks[i]
+		if look.body != null or look.citizens.is_empty():
 			continue
-		var baked := HumanMeshCache.request(CrowdLooks.appearance(_seed, i), true)
-		if baked != null:
-			_build(i, baked)
-
-
-## Where each citizen was and is, who is hidden (asleep, at work inside) and who is drawn by a puppet instead (skip).
-func retarget(from: PackedVector3Array, to: PackedVector3Array, hidden: PackedByteArray, skip: PackedByteArray,
-		yaw: PackedFloat32Array) -> void:
-	var n := mini(_of.size(), to.size())
-	for c in n:
-		_from[c] = from[c] if c < from.size() else to[c]
-		_to[c] = to[c]
-		_hidden[c] = hidden[c]
-		_skip[c] = skip[c] if c < skip.size() else 0
-		_yaw[c] = yaw[c] if c < yaw.size() else 0.0
-
-
-## Put every citizen at [param progress] (0..1) of the way from where they were to where they are.
-func place(progress: float) -> void:
-	for v in _variants:
-		if v.baked == null:
+		look.body = CrowdBody.request(CrowdLooks.appearance(_seed, i))
+		if look.body != null:
+			var n := look.citizens.size()
+			look.bands = [_drawn_by(look.body.close, null, n, "Close%d" % i), _drawn_by(look.body.mid, look.body.material, n, "Mid%d" % i),
+					_drawn_by(look.body.far, look.body.material, n, "Far%d" % i)]
+			look.shadows = _drawn_by(look.body.far, look.body.material, n, "Shadow%d" % i)
+			look.shadows.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 			continue
-		# Taken out of the look so that they are the only reference: written in place, not copied at each write.
-		var body := v.buffer
-		var hair := v.hair_buffer
-		v.buffer = PackedFloat32Array()
-		v.hair_buffer = PackedFloat32Array()
-		var shown := 0
-		for c in v.citizens:
-			if _hidden[c] != 0 or _skip[c] != 0:
-				continue
-			var at: Vector3 = _from[c].lerp(_to[c], progress)
-			var placed := Transform3D(Basis(Vector3.UP, _yaw[c]).scaled(Vector3.ONE * _height[c]), at)
-			var o := shown * STRIDE
-			var row := _row(placed)
-			for i in STRIDE:
-				body[o + i] = row[i]
-			if not hair.is_empty():
-				row = _row(placed * v.hair_offset)
-				for i in STRIDE:
-					hair[o + i] = row[i]
-			shown += 1
-		v.buffer = body
-		v.hair_buffer = hair
-		for part in v.parts:
-			part.multimesh.buffer = hair if part == v.hair_part else body
-			part.multimesh.visible_instance_count = shown
+		asked += 1
+		if asked >= 2 * HumanMeshCache.MAX_RUNNING:
+			return
 
 
-## A transform as a MultiMesh buffer holds it: three rows of the basis, each followed by the origin's coordinate.
-static func _row(t: Transform3D) -> PackedFloat32Array:
-	return PackedFloat32Array([t.basis.x.x, t.basis.y.x, t.basis.z.x, t.origin.x, t.basis.x.y, t.basis.y.y, t.basis.z.y,
-			t.origin.y, t.basis.x.z, t.basis.y.z, t.basis.z.z, t.origin.z])
-
-
-func _build(index: int, baked: HumanBuilder.Baked) -> void:
-	var v: Look = _variants[index]
-	v.baked = baked
-	var look := CrowdLooks.appearance(_seed, index)
-	var count: int = v.citizens.size()
-	v.buffer = _zeros(count * STRIDE)
-	_part(v, baked.mesh, baked.surface_assets, look, count)
-	_part(v, baked.head_mesh, baked.head_surface_assets, look, count)
-	if baked.hair_mesh != null:
-		var bone: int = HumanMorph.shared().bank.bone_names.find("Head")
-		var head: Transform3D = baked.rests[bone] if bone != -1 else Transform3D.IDENTITY
-		v.hair_offset = head * baked.hair_transform
-		v.hair_buffer = _zeros(count * STRIDE)
-		v.hair_part = _part(v, baked.hair_mesh, [baked.hair_asset], look, count)
-
-
-## One MultiMesh of the variant. Its materials are put on the (shared) mesh: the avatars set their own on their instances,
-## which come first, so they are not changed.
-func _part(v: Look, mesh: Mesh, assets: Array, look: CharacterAppearance, count: int) -> MultiMeshInstance3D:
-	if mesh == null:
-		return null
-	for s in mesh.get_surface_count():
-		mesh.surface_set_material(s, CharacterMaterials.human_material(assets[s], look, false))
+func _drawn_by(mesh: ArrayMesh, material: ShaderMaterial, count: int, label: String) -> MultiMeshInstance3D:
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.use_custom_data = true
 	multimesh.mesh = mesh
 	multimesh.instance_count = count
 	multimesh.visible_instance_count = 0
-	var instance := MultiMeshInstance3D.new()
-	instance.multimesh = multimesh
-	instance.name = "Look%d_%d" % [_variants.find(v), v.parts.size()]
-	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	instance.custom_aabb = CrowdScene.bounds(_reach_m)
-	HumanAppearance.dress_params(instance, look)
-	add_child(instance)
-	v.parts.append(instance)
-	return instance
-
-
-static func _zeros(size: int) -> PackedFloat32Array:
-	var out := PackedFloat32Array()
-	out.resize(size)
-	out.fill(0.0)
+	var out := MultiMeshInstance3D.new()
+	out.name = label
+	out.multimesh = multimesh
+	out.material_override = material
+	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	out.custom_aabb = _bounds
+	add_child(out)
 	return out
+
+
+## Who wears what, for [method compose] (a worker must not read this node).
+func wardrobe() -> Dictionary:
+	var lists: Array = []
+	for look in _looks:
+		lists.append(look.citizens)
+	return { "seed": _seed, "citizens": lists, "height": _height, "close_m": close_m, "mid_m": mid_m, "most": most }
+
+
+## The instances of every look: `{ rows: { citizen: three times their place in the buffer, plus their band } (those within
+## ROWS_M, who may have a puppet), looks: [[close buffer, close count, mid.., far..], ...] }`.
+## Pure, any thread. [param viewer]: the camera, in the village's frame. [param gust]: CrowdLooks.clip_of's. [param once]: citizen ->
+## [how far they are in a movement made once (0..1), how much further at the next look].
+static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVector3Array, pos: PackedVector3Array,
+		hidden: PackedByteArray, yaw: PackedFloat32Array, walks: PackedByteArray, activity: PackedInt32Array, gust := 0.0, once := {}) -> Dictionary:
+	var crowd_seed: int = wardrobe_now["seed"]
+	var height: PackedFloat32Array = wardrobe_now["height"]
+	var close2: float = wardrobe_now["close_m"] * wardrobe_now["close_m"]
+	var mid2: float = wardrobe_now["mid_m"] * wardrobe_now["mid_m"]
+	var reach2 := _reach2(viewer, pos, hidden, wardrobe_now["most"])
+	var lists: Array = wardrobe_now["citizens"]
+	var made: Array = []
+	made.resize(lists.size())
+	var work := func(i: int) -> void:
+		made[i] = _compose_look(lists[i], crowd_seed, height, close2, mid2, reach2, viewer, before, pos, hidden, yaw, walks, activity, gust, once)
+	if pos.size() < CrowdScene.PART:
+		for i in lists.size():
+			work.call(i)
+	elif not lists.is_empty():
+		PerfTasks.wait_group(PerfTasks.add_group_task("crowd:compose", work, lists.size(), CrowdScene.MAX_PARTS), "crowd")
+	var rows: Dictionary = {}
+	for look: Array in made:
+		rows.merge(look.pop_back())
+	return { "rows": rows, "looks": made, "viewer": viewer }
+
+
+## The instances of one look: [close buffer, close count, the same for mid and far, { citizen: row } for those close by].
+static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, height: PackedFloat32Array, close2: float, mid2: float, reach2: float,
+		viewer: Vector3, before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByteArray, yaw: PackedFloat32Array,
+		walks: PackedByteArray, activity: PackedInt32Array, gust: float, once: Dictionary) -> Array:
+	var rows: Dictionary = {}
+	var buffers: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
+	var counts: Array[int] = [0, 0, 0]
+	for band in 3:
+		# Filled apart, one at a time: a buffer that two names hold is copied at each write.
+		var buffer := PackedFloat32Array()
+		buffer.resize(citizens.size() * STRIDE)
+		var n := 0
+		for c in citizens:
+			if c >= pos.size() or hidden[c] != 0:
+				continue
+			var at := pos[c]
+			var d2 := at.distance_squared_to(viewer)
+			if d2 > reach2 or (0 if d2 <= close2 else (1 if d2 <= mid2 else 2)) != band:
+				continue
+			var from: Vector3 = before[c] if c < before.size() else at
+			var way := at - from
+			if way.length_squared() > CrowdScene.JUMP_M * CrowdScene.JUMP_M:
+				from = at
+				way = Vector3.ZERO
+			var h := height[c]
+			var wide := CrowdLooks.width_of(crowd_seed, c)
+			var s := sin(yaw[c])
+			var k := cos(yaw[c])
+			var o := n * STRIDE
+			buffer[o] = k * wide
+			buffer[o + 2] = s * wide
+			buffer[o + 3] = from.x
+			buffer[o + 5] = h
+			buffer[o + 7] = from.y
+			buffer[o + 8] = -s * wide
+			buffer[o + 10] = k * wide
+			buffer[o + 11] = from.z
+			# The way in the citizen's own frame (turned back, unscaled).
+			buffer[o + 12] = (k * way.x - s * way.z) / wide
+			buffer[o + 13] = way.y / h
+			buffer[o + 14] = (s * way.x + k * way.z) / wide
+			buffer[o + 15] = float(walks[c])
+			buffer[o + 17] = float(CrowdLooks.clip_of(crowd_seed, c, activity[c], walks[c], gust))
+			if once.has(c):
+				buffer[o + 16] = once[c][0]
+				buffer[o + 18] = -once[c][1]
+			else:
+				buffer[o + 16] = CrowdLooks.phase_of(crowd_seed, c)
+				buffer[o + 18] = WALK_RATE if walks[c] == 1 else 1.0
+			buffer[o + 19] = float(CrowdLooks.colours_of(crowd_seed, c))
+			if d2 < ROWS_M * ROWS_M:
+				rows[c] = n * 3 + band
+			n += 1
+		buffers[band] = buffer
+		counts[band] = n
+	return [buffers[0], counts[0], buffers[1], counts[1], buffers[2], counts[2], rows]
+
+
+## The squared distance to [param viewer] within which there are [param most_drawn] citizens out of doors (INF: all).
+static func _reach2(viewer: Vector3, pos: PackedVector3Array, hidden: PackedByteArray, most_drawn: int) -> float:
+	if pos.size() <= most_drawn:
+		return INF
+	var far := PackedFloat32Array()
+	for c in pos.size():
+		if hidden[c] == 0:
+			far.append(pos[c].distance_squared_to(viewer))
+	if far.size() <= most_drawn:
+		return INF
+	far.sort()
+	return far[most_drawn]
+
+
+## Draw what [method compose] made, but for the citizens of [param covered]: a real person (CrowdNear) stands for them.
+func show_composed(composed: Dictionary, covered: PackedInt32Array) -> void:
+	var rows: Dictionary = composed["rows"]
+	var looks: Array = composed["looks"]
+	# The shadows first: those of the real people too, who cast none of their own.
+	for i in mini(looks.size(), _looks.size()):
+		var look := _looks[i]
+		if look.body == null or (looks[i][0] as PackedFloat32Array).size() != look.citizens.size() * STRIDE:
+			continue
+		_give(look.shadows.multimesh, looks[i][0], looks[i][1])
+		# Around those alone: with the village's bounds, every lamp of the village would draw them all for its shadows.
+		look.shadows.custom_aabb = AABB(composed["viewer"] - Vector3.ONE * (close_m + 2.0), Vector3.ONE * 2.0 * (close_m + 2.0))
+	for c in covered:
+		var row: int = rows.get(c, -1)
+		if row < 0:
+			continue
+		var look: Array = looks[variant_of(c)]
+		var side := 2 * (row % 3)
+		var buffer: PackedFloat32Array = look[side]
+		look[side] = null  # held by one name only while it is written: not copied
+		for k in 12:
+			buffer[row / 3 * STRIDE + k] = 0.0
+		look[side] = buffer
+	for i in mini(looks.size(), _looks.size()):
+		var look := _looks[i]
+		if look.body == null or (looks[i][0] as PackedFloat32Array).size() != look.citizens.size() * STRIDE:
+			continue
+		for band in 3:
+			_give(look.bands[band].multimesh, looks[i][2 * band], looks[i][2 * band + 1])
+
+
+static func _give(multimesh: MultiMesh, buffer: PackedFloat32Array, shown: int) -> void:
+	if shown > 0:
+		multimesh.buffer = buffer
+	multimesh.visible_instance_count = shown
+
+
+## Slide everyone to [param progress] (0..1) of the way to where they are.
+func slide(progress: float) -> void:
+	for look in _looks:
+		if look.body != null:
+			for material in look.body.materials:
+				material.set_shader_parameter(&"progress", progress)

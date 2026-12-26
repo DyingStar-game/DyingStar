@@ -2,8 +2,8 @@ class_name VillageCrowd
 extends Node3D
 
 ## CLIENT: a village's background crowd. Asks the plan where everyone is (CrowdScene, a few times a second) and hands it to
-## who draws them: real people close by (CrowdNear), real bodies further (CrowdFar), capsules for those whose body is not
-## baked yet (CrowdCapsules). Each citizen is [CrowdPlan] of (seed, number, hour, places);
+## who draws them: real people close by (CrowdNear), light bodies further (CrowdFar), capsules for those whose body is not
+## made yet (CrowdCapsules). All that depends on the number of citizens is worked out on a worker (_look). Each citizen is [CrowdPlan] of (seed, number, hour, places);
 ## the seed and the size are the village's replicated `crowd_seed` and `crowd_size` (the server states them, see
 ## CrowdSnapshot), so every client draws the same people and the server can place a body where one stands.
 ##
@@ -11,16 +11,37 @@ extends Node3D
 
 ## How many times a second the citizens are moved. Higher = smoother and dearer.
 @export var update_hz: float = 4.0
-## How many times a second the far bodies (CrowdFar) are slid between two looks of the plan: they are moved by the CPU.
-@export var far_hz: float = 15.0
 ## Every this many seconds the cost of the crowd is printed (drawn, update time); 0 = never.
 @export var log_every_s: float = 5.0
 
+## Planar speed (m/s) above which a citizen walks.
+const MOVING_M_S := 0.3
+## And above which they run.
+const RUNNING_M_S := 2.2
+## This far out of the village (m) the crowd is looked at four times less; past HIDDEN_M (a person is under a pixel) it is
+## not drawn, nor looked at again until it comes back in sight: a client holds every village within 10 km.
+const SLOW_M := 400.0
+const HIDDEN_M := 2500.0
+
+## Asked at each look: `() -> CrowdAlert`, the village's alarm (null: none); `() -> Array`, the vehicles around (CrowdAvoid.car).
+var alert_now := Callable()
+var cars_now := Callable()
+
+const CrowdSound := preload("res://scenes/_universe/characters/crowd/crowd_sound.gd")
+
+var _sound := CrowdSound.new()
+## The players around at the last look (this frame).
+var _people: Array = []
+## The closest citizens at the last look, [squared distance, citizen].
+var _close_by: Array = []
 var _snapshot: CrowdSnapshot = null
 var _places: Array = []
 var _routes: CrowdRoutes = null
 var _capsules := CrowdCapsules.new()
 var _since_update := 0.0
+var _since_asked := 0.0
+## Seconds the last looks took to follow each other.
+var _interval := 0.25
 var _since_log := 0.0
 var _last_cost_us := 0
 var _last_said: String = ""
@@ -31,11 +52,20 @@ var _last: PackedVector3Array = PackedVector3Array()
 var _held := PackedInt32Array()
 var _hidden_now := PackedByteArray()
 var _yaw := PackedFloat32Array()
+## When the last look was asked for (s, engine time): the citizens' pace is measured over it.
+var _asked_at := 0.0
 var _far := CrowdFar.new()
 var _near := CrowdNear.new()
-var _since_far := 0.0
-var _since_look_s := 1.0
-var _far_cost_us := 0
+## The look of the plan under way on a worker (-1: none), where it leaves its answer, and the citizens it was asked for.
+var _task := -1
+var _result: Array = []
+var _scene_cost_us := 0
+
+
+## The ground's fringe on the village's walls (TerrainBlend) would dress them too: snow up to the knees, and its values
+## written over the colours of skin and hair (the same instance uniform slots). Before it enters the tree.
+func _init() -> void:
+	add_to_group(TerrainBlend.NO_FRINGE_GROUP)
 
 
 func _ready() -> void:
@@ -45,12 +75,20 @@ func _ready() -> void:
 	add_child(_far)
 	_near.name = "Near"
 	add_child(_near)
+	_sound.name = "Sound"
+	_sound.is_hers = func(c: int) -> bool: return CrowdLooks.citizen_look(_snapshot.village_seed(), c).is_female()
+	add_child(_sound)
+	_read_settings()
+	SettingsManager.render.changed.connect(_read_settings)
 
 
 ## Draw [param snapshot] over [param places] of the village [param village_name] whose radius is [param radius_m]; a
 ## size that did not change moves nothing but the citizens. What it is made of is said once, and again when it changes.
 func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = null, village_name: String = "",
 		radius_m: float = 0.0) -> void:
+	CrowdSeparation.warm()
+	_drop_look()
+	snapshot.adopt(_snapshot)
 	_snapshot = snapshot
 	_places = places
 	_routes = routes
@@ -61,7 +99,7 @@ func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = nu
 	_capsules.setup(count, reach)
 	_far.configure(snapshot.village_seed(), count, reach)
 	_say(village_name, snapshot, budget, count)
-	_update()
+	_look()
 
 
 func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int) -> void:
@@ -84,7 +122,8 @@ func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int
 func set_held(held: PackedInt32Array) -> void:
 	_held = held
 	if _snapshot != null:
-		_update()
+		_drop_look()
+		_look()
 
 
 ## The citizen a player looks at (a ray in the world's frame), or -1: citizens have no collision on the client, so they are
@@ -92,7 +131,14 @@ func set_held(held: PackedInt32Array) -> void:
 func pick(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
 	if _last.is_empty():
 		return -1
-	return CrowdPick.along(to_local(world_from), (global_basis.inverse() * world_dir).normalized(), max_m, _last, _hidden_now)
+	# Among those close by alone: asked at each frame.
+	var pos := PackedVector3Array()
+	var hidden := PackedByteArray()
+	for entry: Array in _close_by:
+		pos.append(_last[entry[1]])
+		hidden.append(_hidden_now[entry[1]])
+	var found := CrowdPick.along(to_local(world_from), (global_basis.inverse() * world_dir).normalized(), max_m, pos, hidden)
+	return _close_by[found][1] if found >= 0 else -1
 
 
 ## How many citizens are drawn now.
@@ -100,35 +146,62 @@ func drawn() -> int:
 	return _capsules.count()
 
 
+## The player's graphics settings (Settings > Graphics): how many are drawn, how many of them as full characters.
+func _read_settings(_keys: Array = []) -> void:
+	_far.most = int(SettingsManager.render.effective("crowd_max"))
+	_near.pool_size = int(SettingsManager.render.effective("crowd_people"))
+
+
+func _exit_tree() -> void:
+	_drop_look()
+
+
 func _process(delta: float) -> void:
 	if _snapshot == null or drawn() == 0:
 		return
+	var away := _away()
+	_far.visible = away < HIDDEN_M
 	_since_update += delta
-	_since_look_s += delta
 	_far.poll_bakes()
-	_near.glide(delta)
-	_since_far += delta
-	if _since_far >= 1.0 / maxf(far_hz, 1.0):
-		_since_far = 0.0
-		var started := Time.get_ticks_usec()
-		_far.place(_progress())
-		_far_cost_us = Time.get_ticks_usec() - started
-	if _since_update >= 1.0 / maxf(update_hz, 0.1):
+	_since_asked += delta
+	if _task >= 0 and WorkerThreadPool.is_task_completed(_task):
+		_take_look()
+		# They walk to this look for as long as it took to come: a big crowd is looked at less often, not by jerks.
+		_interval = clampf(lerpf(_interval, _since_update, 0.5), 0.1, 2.0)
 		_since_update = 0.0
-		_update()
-	_capsules.slide(_progress())
+	elif _task < 0 and _since_asked >= _pause(away):
+		_look()
+	if not _far.visible:
+		return
+	var progress := _progress()
+	_far.slide(progress)
+	_near.slide(progress, delta, _people)
+	_capsules.slide(progress)
 	if log_every_s > 0.0:
 		_since_log += delta
 		if _since_log >= log_every_s:
 			_since_log = 0.0
-			print("[VillageCrowd] %s: %d drawn of %d, moved in %d us, far %d us (%d/%d looks baked), %d puppets (%d shown)" % [
-					get_parent().name, drawn(), _snapshot.size, _last_cost_us, _far_cost_us, _far.ready_count(),
+			print("[VillageCrowd] %s: %d drawn of %d, planned in %d us off the main thread, moved in %d us (%d/%d looks made), %d puppets (%d shown)" % [
+					get_parent().name, drawn(), _snapshot.size, _scene_cost_us, _last_cost_us, _far.ready_count(),
 					CrowdLooks.VARIANTS, _near.active_count(), _near.shown_count()])
+
+
+## How far the camera is out of the village (m, negative inside).
+func _away() -> float:
+	var camera := get_viewport().get_camera_3d()
+	return camera.global_position.distance_to(global_position) - _reach_m if camera != null else 0.0
+
+
+## Seconds between two looks of a village the camera is [param away] from: longer from afar, where nobody sees a step.
+func _pause(away: float) -> float:
+	if away >= HIDDEN_M:
+		return INF if not _last.is_empty() else 2.0
+	return (1.0 if away < SLOW_M else 4.0) / maxf(update_hz, 0.1)
 
 
 ## How far (0..1) the crowd is between the last look of the plan and the next.
 func _progress() -> float:
-	return clampf(_since_update * maxf(update_hz, 0.1), 0.0, 1.0)
+	return clampf(_since_update / _interval, 0.0, 1.0)
 
 
 ## The hour of the village's day (0..24) at the shared reference time.
@@ -150,38 +223,114 @@ func _players_near() -> Array:
 	return out
 
 
-## The real bodies: heading and speed of each citizen, the puppets of the nearest, the far copies of the others.
-func _tiers(before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByteArray, dir: PackedVector3Array) -> void:
-	var n := pos.size()
-	var dt := maxf(_since_look_s, 0.05)
-	_since_look_s = 0.0
-	if _yaw.size() != n:
-		_yaw.resize(n)
-		_yaw.fill(0.0)
-	var speed := PackedFloat32Array()
-	speed.resize(n)
-	for c in n:
-		# The heading is the scene's (CrowdScene: one rule for client and server); the pace, what was walked since.
-		if c < dir.size() and dir[c] != Vector3.ZERO:
-			_yaw[c] = atan2(-dir[c].x, -dir[c].z)
-		if c < before.size():
-			var length := Vector2(pos[c].x - before[c].x, pos[c].z - before[c].z).length()
-			if length < CrowdScene.JUMP_M:
-				speed[c] = length / dt
+## Ask for where everyone is now: worked out on a worker (CrowdScene is pure), taken by _take_look when it is done.
+## The main thread only reads the clock and the players.
+func _look() -> void:
+	var snapshot := _snapshot
+	var places := _places
+	var routes := _routes
+	var hour := hour_now()
+	var players := _players_near()
+	_people = players
+	snapshot.alert = alert_now.call() if alert_now.is_valid() else null
+	var cars: Array = cars_now.call() if cars_now.is_valid() else []
+	var last := _last
+	var held := _held.duplicate()
 	var camera := get_viewport().get_camera_3d()
 	var viewer := to_local(camera.global_position) if camera != null else Vector3(1e9, 0.0, 1e9)
-	_near.update(_snapshot.village_seed(), viewer, pos, hidden, speed, _yaw, _far.variant_of, _far.height_of)
-	_far.retarget(before if before.size() == n else pos, pos, hidden, _near.covered(), _yaw)
-	_since_far = 1.0  # place at once
+	var wardrobe := _far.wardrobe()
+	var now := Time.get_ticks_usec() / 1e6
+	var dt := clampf(now - _asked_at, 0.05, 2.0)
+	_asked_at = now
+	_since_asked = 0.0
+	var yaw := _yaw.duplicate()
+	var near_m := _near.keep_radius_m
+	var most := maxi(_near.pool_size * 2, 16)
+	var result: Array = []
+	_result = result
+	_task = PerfTasks.add_task("crowd:look", func() -> void:
+		var started := Time.get_ticks_usec()
+		var scene := CrowdScene.positions(snapshot, places, routes, hour, players, last, held, [viewer], CrowdScene.APART_M, cars)
+		var pos: PackedVector3Array = scene["pos"]
+		var hidden: PackedByteArray = scene["hidden"]
+		var before := last if last.size() == pos.size() else pos
+		scene["before"] = before
+		scene["walks"] = _headings(before, pos, scene["dir"], scene["face"], dt, yaw, snapshot.alert != null and not snapshot.alert.out,
+				scene["activity"], scene["aim"])
+		scene["yaw"] = yaw
+		scene["gust"] = snapshot.alert.gust if snapshot.alert != null else 0.0
+		var share := dt / CrowdBody.Gestures.FALL_S
+		var once: Dictionary = {}
+		for c: int in scene["beat"]:
+			once[c] = [maxf(scene["beat"][c] - share, 0.0), share]
+		scene["once"] = once
+		scene["composed"] = CrowdFar.compose(wardrobe, viewer, before, pos, hidden, yaw, scene["walks"], scene["activity"], scene["gust"], once)
+		scene["heard"] = CrowdSound.hear(viewer, pos, hidden, scene["walks"], scene["activity"])
+		scene["near"] = CrowdNear.candidates(viewer, pos, hidden, near_m, most)
+		result.append(scene)
+		result.append(Time.get_ticks_usec() - started), false, "CrowdScene")
 
 
-func _update() -> void:
+## The finished look, handed to who draws the citizens.
+func _take_look() -> void:
+	PerfTasks.wait(_task, "village_crowd")
+	_task = -1
+	if _result.is_empty():
+		return
 	var started := Time.get_ticks_usec()
-	var scene := CrowdScene.positions(_snapshot, _places, _routes, hour_now(), _players_near(), _last, _held)
-	var before: PackedVector3Array = _last
+	var scene: Dictionary = _result[0]
+	_scene_cost_us = _result[1]
 	_last = scene["pos"]
+	_close_by = scene["near"]
+	_sound.listen(scene["heard"])
 	_hidden_now = scene["hidden"]
-	_tiers(before, scene["pos"], scene["hidden"], scene["dir"])
-	_capsules.draw(before, scene["pos"], scene["hidden"], scene["activity"],
-			func(citizen: int) -> bool: return _far.is_ready(_far.variant_of(citizen)))
+	_yaw = scene["yaw"]
+	if _far.all_ready() and _far.visible:  # real people are for whoever may walk up to them
+		_near.prepare(_snapshot.village_seed())
+	_near.wig_of = _far.wig_of
+	_near.update(_snapshot.village_seed(), scene["near"], _last, scene["walks"], scene["activity"], _yaw, _far.variant_of,
+			_far.height_of, scene["gust"], scene["once"])
+	_far.show_composed(scene["composed"], _near.covered())
+	_capsules.visible = not _far.all_ready()
+	if _capsules.visible:
+		_capsules.draw(scene["before"], _last, _hidden_now, scene["activity"],
+				func(citizen: int) -> bool: return _far.is_ready(_far.variant_of(citizen)))
 	_last_cost_us = Time.get_ticks_usec() - started
+
+
+## Forget the look under way (what it was asked about has changed, or the village leaves).
+func _drop_look() -> void:
+	if _task >= 0:
+		PerfTasks.wait(_task, "village_crowd")
+		_task = -1
+	_result = []
+
+
+## Who walked (1) or ran (2, only when they [param may_run]: jostled in a dense street, one steps aside as fast) since the last
+## look ([param dt] s ago), and where each one faces now (written in [param yaw]). The character's
+## body looks along its own +Z (player.tscn turns it round; nothing does here).
+static func _headings(before: PackedVector3Array, pos: PackedVector3Array, dir: PackedVector3Array,
+		face: PackedVector3Array, dt: float, yaw: PackedFloat32Array, may_run := false,
+		activity := PackedInt32Array(), aim := PackedVector3Array()) -> PackedByteArray:
+	var n := pos.size()
+	if yaw.size() != n:
+		yaw.resize(n)
+		yaw.fill(0.0)
+	var walks := PackedByteArray()
+	walks.resize(n)
+	for c in n:
+		if face[c] != Vector3.ZERO:
+			yaw[c] = atan2(face[c].x, face[c].z)
+			continue
+		# On their way: along it, however they are jostled (their displacement made them spin).
+		if aim.size() == n and aim[c] != Vector3.ZERO:
+			walks[c] = 2 if aim[c].length_squared() > 2.0 else 1
+			yaw[c] = atan2(aim[c].x, aim[c].z)
+			continue
+		if dir[c] == Vector3.ZERO or (may_run and activity.size() == n and activity[c] >= CrowdPlan.Activity.ALARMED):
+			continue
+		var length := Vector2(pos[c].x - before[c].x, pos[c].z - before[c].z).length()
+		if length > MOVING_M_S * dt and length < CrowdScene.JUMP_M:
+			walks[c] = 2 if may_run and length > RUNNING_M_S * dt else 1
+			yaw[c] = atan2(dir[c].x, dir[c].z)
+	return walks

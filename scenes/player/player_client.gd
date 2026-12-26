@@ -96,6 +96,8 @@ const OWN_CATCH_UP_RATE: float = 25.0
 ## Created by Player as a child node (so it gets its own _process / _unhandled_input from the engine);
 ## it reaches the shared body, nodes and state through `player`. (Filled in incrementally.)
 
+const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
+
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
 ## cyclic class_name dependency (Player references PlayerServer/PlayerClient, which reference Player) and
 ## break global script compilation. Untyped duck-typing still reaches every Player member.
@@ -951,6 +953,12 @@ func _process(_delta: float) -> void:
 			player.interact_label.text = tr("%%HUD_PART_STAND_UP")
 			player.interact_label.modulate = SettingsStyle.ALERT_COLOR
 			player.interact_label.show()
+
+	# Someone of the village's crowd: they can be talked to.
+	if not player.interact_label.visible and not player._owner_carrying \
+			and not CrowdTalk.aimed(player.camera).is_empty():
+		player.interact_label.text = _prompt(&"action", tr("%%HUD_TALK"))
+		player.interact_label.show()
 
 	# A refusal just said (_flash_prompt), where the prompts are, while nothing else is to be said.
 	if not player.interact_label.visible and Time.get_ticks_msec() < _flash_until_ms:
@@ -1868,6 +1876,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
+		if aim == null and not player._owner_carrying:
+			var person: Dictionary = CrowdTalk.aimed(player.camera)
+			if not person.is_empty():
+				CrowdTalk.ask(player, person)
+				return
 		var target_uuid := str(aim.uuid) if aim != null else ""
 		player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
 		# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
@@ -3069,6 +3082,10 @@ func client_channel_data_update(data: Dictionary) -> void:
 		var reason: String = str(data["say_rejected"]).split(":")[0]
 		if player.direct_chat != null:
 			player.direct_chat.show_say_rejected(reason)
+	if data.has("crowd_talk") and not player.remote_player:
+		var no: String = CrowdTalk.refusal(data["crowd_talk"])
+		if no != "":
+			_flash_prompt(tr(no))
 	if data.has("carry_prompt") and not player.remote_player:
 		player._carry_prompt = str(data["carry_prompt"])  # server-decided E prompt for the owner
 	if data.has(Player.MINING_TOOL_KEY):

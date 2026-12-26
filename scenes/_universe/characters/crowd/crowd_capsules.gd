@@ -13,6 +13,7 @@ const ACTIVITY_COLORS: Array[Color] = [
 	Color(0.95, 0.8, 0.2),
 	Color(0.25, 0.5, 0.95),
 	Color(0.3, 0.85, 0.4),
+	Color(0.95, 0.35, 0.2),
 ]
 ## A citizen's body: the capsule the server gives them (CrowdBodies), so what is seen is what is bumped into.
 const BODY_HEIGHT_M := CrowdBodies.BODY_HEIGHT_M
@@ -76,7 +77,7 @@ func draw(before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByt
 			way = Vector3.ZERO
 		multimesh.set_instance_transform(citizen, Transform3D(shown, from + lift))
 		multimesh.set_instance_custom_data(citizen, Color(way.x, way.y, way.z, 0.0))
-		multimesh.set_instance_color(citizen, ACTIVITY_COLORS[activity[citizen]])
+		multimesh.set_instance_color(citizen, ACTIVITY_COLORS[mini(activity[citizen], ACTIVITY_COLORS.size() - 1)])
 
 
 ## Slide every capsule to [param progress] (0..1) of its way.

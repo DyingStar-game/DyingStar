@@ -323,6 +323,7 @@
   "res://scenes/_universe/structures/urban/walls/wall_segment_20m.tscn",
   "res://scenes/_universe/vehicles/ground/trucks/flatbed_small_mini_truck.tscn",
   "res://scenes/_universe/vehicles/ground/trucks/truck.tscn",
-  "res://scenes/_universe/vehicles/spaceship/spaceship.tscn"
+  "res://scenes/_universe/vehicles/spaceship/spaceship.tscn",
+  "res://scenes/_universe/vehicles/traffic/background_truck.tscn"
  ]
 }

@@ -11,7 +11,13 @@ extends RefCounted
 ## places and the same hour ([method Globals.reference_time] is the shared clock).
 
 ## What a citizen does.
-enum Activity { SLEEPING, COMMUTING, WORKING, LEISURE }
+## A walker heads for the point of their way this far ahead (m).
+const AIM_M := 0.8
+
+## From ALARMED on, the storm's siren (CrowdSnapshot.Alert): looking for what comes, STARTLED, FROZEN on the spot, URGING those they
+## talk with; WAITING for their turn at a door; FALLEN on the way, HELPING one who
+## fell.
+enum Activity { SLEEPING, COMMUTING, WORKING, LEISURE, ALARMED, STARTLED, FROZEN, URGING, WAITING, FALLEN, HELPING }
 
 ## Kinds of place a village lists (its `places`: `{ "kind": String, "pos": Vector3 }`).
 const KIND_HOME := "home"
@@ -37,7 +43,26 @@ const SCATTER_M := 6.0
 ## With streets (CrowdRoutes): a citizen stands within this of their place's street node, and walks within this of
 ## the middle of the street.
 const STAND_M := 3.0
-const WALK_M := 1.2
+const WALK_M := 2.2
+## The spot at either end of a walk is reached from the citizen's own line along the street over this length (m), or
+## 2.5 times how far it is: nobody hurries sideways.
+const EASE_M := 8.0
+## This share of the citizens works at night: their day is the others' half a day later, so a village never empties.
+const NIGHT_SHARE := 0.12
+## The evening: between two walks a citizen stops this share of the time, in one of the small groups that stand around the
+## place (GROUPS_A_PLACE of them, within GROUP_SPREAD_M of its street), on a ring of GROUP_RADIUS_M and facing its middle.
+const PAUSE_SHARE := 0.45
+const GROUPS_A_PLACE := 14
+## With streets, the groups are not around the places but all along the streets: this many meeting points, each within
+## CORNER_M of a street node of its own, so nobody pools anywhere (a gathering is for an event).
+const CORNERS := 110
+const CORNER_M := 5.0
+## That many meeting points (and groups a place) for each block of this many citizens, so that a group stays a few people
+## however many live there.
+const BLOCK := 600
+const CORNER_DRAWS := 16
+const GROUP_SPREAD_M := 9.0
+const GROUP_RADIUS_M := 0.75
 ## Leaving the room in the morning and going back to it in the evening take this long (s, whatever the length of the day).
 ## A home with no room listed has no such step.
 const DOOR_S := 6.0
@@ -55,6 +80,8 @@ const WORK_SPREAD_M := 9.0
 const WALK_SPEED_M_S := 1.4
 const MIN_WALK_S := 3.0
 const MAX_WALK_S := 90.0
+## On a longer day than DAY_LENGTH_S a walk may take up to this share of it: nobody has to run.
+const MAX_WALK_SHARE := 1.0 / 40.0
 
 
 ## The hour of the crowd's day (0..24) at [param reference_time] (Globals.reference_time(), seconds).
@@ -109,104 +136,292 @@ static func place_of(village_seed: int, citizen: int, kind: String, places: Arra
 ## [param routes] when there are some: its length over the pace, within the bounds above. Pure.
 static func leg_hours(from: int, a: Vector3, to: int, b: Vector3, routes: CrowdRoutes = null, day_s: float = DAY_LENGTH_S) -> float:
 	var length := routes.route_length(from, a, to, b) if routes != null and routes.has_roads() else a.distance_to(b)
-	var seconds := clampf(length / WALK_SPEED_M_S, MIN_WALK_S, MAX_WALK_S)
+	var seconds := clampf(length / WALK_SPEED_M_S, MIN_WALK_S, maxf(MAX_WALK_S, day_s * MAX_WALK_SHARE))
 	return seconds / hour_s(day_s)
 
 
-## The plan of one citizen at `hour` (0..24, the village's local hour): `{ "activity": Activity, "pos": Vector3,
-## "from": int, "to": int, "hidden": bool }` (`from`/`to`: indices of the places walked between, -1 when none; `hidden`:
-## asleep or inside at work, neither drawn nor given a body). A village with no home returns the origin; one with no
-## workplace keeps its citizens at leisure. A home that lists `rooms` (CrowdPlaces: `{ room, front }`) gives each citizen
-## their own: they sleep in it, come out of its door in the morning, live at their doorstep, and go back in at night.
-## A trip lasts as long as its length asks (leg_hours), so a citizen walks at one pace, and every change of movement
-## starts where the last one ended.
-static func plan(village_seed: int, citizen: int, hour: float, places: Array, routes: CrowdRoutes = null,
-		day_s: float = DAY_LENGTH_S) -> Dictionary:
+## One walk of a citizen's day, resolved once: between which places, their own spot at each end, and the streets' way.
+class Leg:
+	extends RefCounted
+	var from := -1
+	var to := -1
+	var a := Vector3.ZERO
+	var b := Vector3.ZERO
+	var spot_a := Vector3.ZERO
+	var spot_b := Vector3.ZERO
+	## Their own line along the way, and the share of it taken to leave spot_a for it (and it for spot_b).
+	var line := Vector3.ZERO
+	var ease := 0.5
+	## CrowdRoutes.route(from, a, to, b), or empty without streets (straight line).
+	var way: Dictionary = {}
+
+
+## Everything of a citizen's day that does not depend on the hour: their places, their door, their hours and their walks.
+## Made once per citizen (profile) and then only read (at): a village of hundreds is looked at several times a second.
+class Profile:
+	extends RefCounted
+	var has_home := false
+	var home := -1
+	var work := -1
+	var leisure := -1
+	var room: Dictionary = {}
+	var home_pos := Vector3.ZERO
+	var door := Vector3.ZERO
+	var doorstep := Vector3.ZERO
+	var outdoors := false
+	var yard := Vector3.ZERO
+	var work_at := Vector3.ZERO
+	var leisure_stand := Vector3.ZERO
+	## Hours added to the village's (NIGHT_SHARE).
+	var lag := 0.0
+	## Where they look when they stand: their own way at work or at their door, the middle of their group in the evening.
+	var face := Vector3.ZERO
+	var face_a := Vector3.ZERO
+	var face_b := Vector3.ZERO
+	var chat_a := Vector3.ZERO
+	var wake := 0.0
+	var end := 0.0
+	var sleep := 0.0
+	var door_h := 0.0
+	var home_at := 0.0
+	var leave := 0.0
+	var to_work := 0.0
+	var to_leisure := 0.0
+	var to_home := 0.0
+	var morning: Leg = null
+	var evening: Leg = null
+	var back: Leg = null
+	## The evening's walk to and fro (null when the evening is too short for one), and how many there and back fit.
+	var stroll: Leg = null
+	var loops := 1
+
+
+static func _leg(from: int, a: Vector3, to: int, b: Vector3, spot_a: Vector3, spot_b: Vector3, line: Vector3,
+		routes: CrowdRoutes) -> Leg:
+	var leg := Leg.new()
+	leg.from = from
+	leg.to = to
+	leg.a = a
+	leg.b = b
+	leg.spot_a = spot_a
+	leg.spot_b = spot_b
+	leg.line = line
+	if routes != null and routes.has_roads():
+		leg.way = routes.route(from, a, to, b)
+	var length: float = leg.way["cum"][-1] if not leg.way.is_empty() else a.distance_to(b)
+	var aside := maxf(spot_a.distance_to(line), spot_b.distance_to(line))
+	leg.ease = clampf(maxf(EASE_M, aside * 2.5) / maxf(length, 0.01), 0.02, 0.5)
+	return leg
+
+
+## Whether a citizen is of those who live half a day later than the others.
+static func works_at_night(village_seed: int, citizen: int) -> bool:
+	return unit(village_seed, citizen, 14) < NIGHT_SHARE
+
+
+## A direction along the ground for (seed, a, b): visual only.
+static func _way_of(village_seed: int, a: int, b: int) -> Vector3:
+	var v := Vector3(unit(village_seed, a, b) - 0.5, 0.0, unit(village_seed, a, b + 100) - 0.5)
+	return v.normalized() if v.length_squared() > 1e-6 else Vector3.FORWARD
+
+
+## The spot of a citizen in a group at place [param place], from the place's street, and which way they face there.
+static func _group_spot(village_seed: int, citizen: int, place: int, salt: int) -> Array:
+	var group := int(unit(village_seed, citizen, salt) * GROUPS_A_PLACE) + GROUPS_A_PLACE * (citizen / BLOCK) + 1000 * (place + 1)
+	var middle := Vector3((unit(village_seed, -group, 12) * 2.0 - 1.0) * GROUP_SPREAD_M, 0.0,
+			(unit(village_seed, -group, 13) * 2.0 - 1.0) * GROUP_SPREAD_M)
+	var out := _way_of(village_seed, citizen, salt + 1)
+	return [middle + out * GROUP_RADIUS_M, -out]
+
+
+## The street node of meeting point [param corner].
+static func _corner_node(village_seed: int, corner: int, routes: CrowdRoutes) -> int:
+	return int(unit(village_seed, -1 - corner, 22) * routes.node_count()) % routes.node_count()
+
+
+## Where the group of meeting point [param corner] stands, from its street node: the first of a few draws with nothing in the
+## way (a wall, a conveyor belt), else the middle of the street.
+static func _corner_middle(village_seed: int, corner: int, routes: CrowdRoutes) -> Vector3:
+	var key := Vector2i(village_seed, corner)
+	if routes.middles.has(key):
+		return routes.middles[key]
+	var node := routes.node_at(_corner_node(village_seed, corner, routes), 0.0)
+	var out := Vector3.ZERO
+	for draw in CORNER_DRAWS:
+		var middle := _way_of(village_seed, -1 - corner, 23 + 200 * draw) * CORNER_M * (1.0 if draw < CORNER_DRAWS / 2 else 0.5)
+		if routes.floors == null or (routes.floors.is_free(node + middle, GROUP_RADIUS_M + 0.4) and routes.floors.is_open(node, node + middle)):
+			out = middle
+			break
+	routes.middles[key] = out
+	return out
+
+
+## A citizen's spot in the group of meeting point [param corner], from its street node, and which way they face there.
+static func _corner_spot(village_seed: int, citizen: int, corner: int, salt: int, routes: CrowdRoutes) -> Array:
+	var middle := _corner_middle(village_seed, corner, routes)
+	var out := _way_of(village_seed, citizen, salt + 1)
+	return [middle + out * GROUP_RADIUS_M, -out]
+
+
+## The day of one citizen over the village's [param places] and streets. A village with no home gives a profile that is
+## always asleep at the origin; one with no workplace keeps its citizens at leisure.
+static func profile(village_seed: int, citizen: int, places: Array, routes: CrowdRoutes = null,
+		day_s: float = DAY_LENGTH_S) -> Profile:
+	var p := Profile.new()
 	var home := place_of(village_seed, citizen, KIND_HOME, places, 1)
 	var work := place_of(village_seed, citizen, KIND_WORK, places, 2)
 	var leisure := place_of(village_seed, citizen, KIND_LEISURE, places, 3)
 	if home < 0:
-		return { "activity": Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
+		return p
 	if work < 0:
 		work = leisure if leisure >= 0 else home
 	if leisure < 0:
 		leisure = home
+	p.has_home = true
+	p.home = home
+	p.work = work
+	p.leisure = leisure
 	var streets := routes != null and routes.has_roads()
 	var rooms: Array = places[home].get("rooms", [])
 	var has_room := not rooms.is_empty()
-	var room: Dictionary = rooms[int(unit(village_seed, citizen, 8) * rooms.size()) % rooms.size()] if has_room else {}
-	var home_pos: Vector3 = places[home]["pos"]
-	var door: Vector3 = room["front"] if has_room else (routes.anchor_of(home, home_pos) if streets else home_pos)
+	p.room = rooms[int(unit(village_seed, citizen, 8) * rooms.size()) % rooms.size()] if has_room else {}
+	p.home_pos = places[home]["pos"]
+	p.door = p.room["front"] if has_room else (routes.anchor_of(home, p.home_pos) if streets else p.home_pos)
 	var shift := (unit(village_seed, citizen, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS
 	var spot := scatter(village_seed, citizen)
 	var stand := spot * (STAND_M / SCATTER_M) if streets else spot
 	var walk := spot * (WALK_M / SCATTER_M) if streets else spot
-	var doorstep := spot * (DOORSTEP_M / SCATTER_M) if has_room else stand
-	var outdoors := unit(village_seed, citizen, 9) < OUTSIDE_SHARE
-	var yard := spot * (WORK_SPREAD_M / SCATTER_M)
+	p.lag = 12.0 if works_at_night(village_seed, citizen) else 0.0
+	p.face = _way_of(village_seed, citizen, 15)
+	p.doorstep = spot * (DOORSTEP_M / SCATTER_M) if has_room else stand
+	p.outdoors = unit(village_seed, citizen, 9) < OUTSIDE_SHARE
+	p.yard = spot * (WORK_SPREAD_M / SCATTER_M)
 	var work_pos: Vector3 = places[work]["pos"]
 	# At work: outdoors, by the street in front of the building; indoors, at its wall nearest to that street when the
 	# building's ground is known (else its own point), where they go in and out.
-	var work_at := work_pos
+	p.work_at = work_pos
 	if streets:
 		var street := routes.anchor_of(work, work_pos)
-		if outdoors:
-			work_at = street
+		if p.outdoors:
+			p.work_at = street
 		elif places[work].has("bounds"):
-			work_at = CrowdPlaces.entry_toward(places[work]["bounds"], street, work_pos.y)
-	var work_spot := yard if outdoors else Vector3.ZERO
+			p.work_at = CrowdPlaces.entry_toward(places[work]["bounds"], street, work_pos.y)
+	var work_spot := p.yard if p.outdoors else Vector3.ZERO
+	# The evening is spent at a meeting point of the streets (without streets, around the leisure place).
 	var leisure_pos: Vector3 = places[leisure]["pos"]
-	var h := fposmod(hour, 24.0)
-	var wake := WAKE_HOUR + shift
-	var end := WORK_END_HOUR + shift
-	var sleep := SLEEP_HOUR + shift
-	var door_h := DOOR_S / hour_s(day_s) if has_room else 0.0
-	var home_at := sleep - door_h
-	var to_work := leg_hours(home, door, work, work_at, routes, day_s)
-	var to_leisure := leg_hours(work, work_at, leisure, leisure_pos, routes, day_s)
-	var to_home := leg_hours(leisure, leisure_pos, home, door, routes, day_s)
-	var leave := wake + door_h + DEPART_DELAY_S / hour_s(day_s)
-	if h < wake:
-		return _asleep(home, places, room)
-	if h < wake + door_h:
-		return _step(room["room"], door, (h - wake) / door_h, home)
-	if h < leave:
-		return _stand(Activity.LEISURE, home, door, doorstep, routes, false)
-	if h < leave + to_work:
-		return _walk(home, work, (h - leave) / to_work, door, work_at, doorstep, work_spot, routes)
-	if h < end:
-		if not outdoors:
-			return _inside(Activity.WORKING, work, work_at)
-		return _stand(Activity.WORKING, work, work_at, yard, routes, false)
-	if h < end + to_leisure:
-		return _walk(work, leisure, (h - end) / to_leisure, work_at, leisure_pos, work_spot, walk, routes)
-	if h < home_at - to_home:
-		return _stroll(village_seed, citizen, places, leisure, end + to_leisure, h, home_at - to_home, walk, routes, day_s)
-	if h < home_at:
-		return _walk(leisure, home, (h - (home_at - to_home)) / to_home, leisure_pos, door, walk, doorstep, routes)
-	if h < sleep:
-		return _step(door, room["room"], (h - home_at) / door_h, home)
-	return _asleep(home, places, room)
+	var block := CORNERS * (citizen / BLOCK)
+	var corner := block + int(unit(village_seed, citizen, 40) * CORNERS)
+	if streets:
+		leisure_pos = routes.node_at(_corner_node(village_seed, corner, routes), leisure_pos.y)
+	p.leisure_stand = leisure_pos
+	var group := _corner_spot(village_seed, citizen, corner, 16, routes) if streets else _group_spot(village_seed, citizen, leisure, 16)
+	p.chat_a = group[0]
+	p.face_a = group[1]
+	p.wake = WAKE_HOUR + shift
+	p.end = WORK_END_HOUR + shift
+	p.sleep = SLEEP_HOUR + shift
+	p.door_h = DOOR_S / hour_s(day_s) if has_room else 0.0
+	p.home_at = p.sleep - p.door_h
+	p.to_work = leg_hours(home, p.door, work, p.work_at, routes, day_s)
+	p.to_leisure = leg_hours(work, p.work_at, leisure, leisure_pos, routes, day_s)
+	p.to_home = leg_hours(leisure, leisure_pos, home, p.door, routes, day_s)
+	p.leave = p.wake + p.door_h + DEPART_DELAY_S / hour_s(day_s)
+	p.morning = _leg(home, p.door, work, p.work_at, p.doorstep, work_spot, walk, routes)
+	p.evening = _leg(work, p.work_at, leisure, leisure_pos, work_spot, p.chat_a, walk, routes)
+	p.back = _leg(leisure, leisure_pos, home, p.door, p.chat_a, p.doorstep, walk, routes)
+	# The evening at leisure: a walk to and fro between the citizen's own leisure place and another place of the village
+	# (the route and the pace make the period, rounded so that the citizen is back at the start when the evening ends and
+	# sets off home from it). Each walks on their own, so the village's evening is spread along its streets, not gathered.
+	var window := (p.home_at - p.to_home) - (p.end + p.to_leisure)
+	var other := int(unit(village_seed, citizen, 10) * places.size()) % places.size()
+	if other == leisure:
+		other = (other + 1) % places.size()
+	if window > 0.02:
+		var a := leisure_pos
+		var b: Vector3 = places[other]["pos"]
+		var there := _group_spot(village_seed, citizen, other, 18)
+		if streets:
+			var next := block + (corner - block + 1 + int(unit(village_seed, citizen, 41) * (CORNERS - 1))) % CORNERS
+			b = routes.node_at(_corner_node(village_seed, next, routes), leisure_pos.y)
+			there = _corner_spot(village_seed, citizen, next, 18, routes)
+		p.face_b = there[1]
+		var length := routes.route_length(leisure, a, other, b) if streets else a.distance_to(b)
+		var per_hour := WALK_SPEED_M_S * hour_s(day_s)
+		p.loops = maxi(1, roundi(window * (1.0 - PAUSE_SHARE) / maxf(2.0 * length / per_hour, 0.05)))
+		p.stroll = _leg(leisure, a, other, b, p.chat_a, there[0], walk, routes)
+	return p
+
+
+## Where the citizen of [param p] is at [param hour] (0..24, the village's local hour): `{ "activity": Activity,
+## "pos": Vector3, "from": int, "to": int, "hidden": bool, "face": Vector3 }` (`face`: where they look, zero when they walk; `aim`: where a walker heads, flat;
+## `from`/`to`: indices of the places walked between, -1 when
+## none; `hidden`: asleep or inside at work, neither drawn nor given a body).
+static func at(p: Profile, hour: float) -> Dictionary:
+	if not p.has_home:
+		return { "activity": Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
+	var h := fposmod(hour + p.lag, 24.0)
+	if h < p.wake:
+		return _asleep(p)
+	if h < p.wake + p.door_h:
+		return _step(p.room["room"], p.door, (h - p.wake) / p.door_h, p.home)
+	if h < p.leave:
+		return _stand(Activity.LEISURE, p.home, p.door + p.doorstep, p.face)
+	if h < p.leave + p.to_work:
+		return _walk(p.morning, (h - p.leave) / p.to_work)
+	if h < p.end:
+		if not p.outdoors:
+			return _inside(Activity.WORKING, p.work, p.work_at)
+		return _stand(Activity.WORKING, p.work, p.work_at + p.yard, p.face)
+	if h < p.end + p.to_leisure:
+		return _walk(p.evening, (h - p.end) / p.to_leisure)
+	if h < p.home_at - p.to_home:
+		if p.stroll == null:
+			return _stand(Activity.LEISURE, p.leisure, p.leisure_stand + p.chat_a, p.face_a)
+		var from_h := p.end + p.to_leisure
+		var x := (h - from_h) / ((p.home_at - p.to_home - from_h) / p.loops)
+		# There and back, with a stop at each end (half of one at each end of the evening).
+		var there := 1.0 - absf(2.0 * fposmod(x, 1.0) - 1.0)
+		var t := (there - PAUSE_SHARE * 0.5) / (1.0 - PAUSE_SHARE)
+		var out := _walk(p.stroll, t)
+		out["activity"] = Activity.LEISURE
+		if t <= 0.0 or t >= 1.0:
+			out["aim"] = Vector3.ZERO
+		elif fposmod(x, 1.0) > 0.5:
+			out["aim"] = -(out["aim"] as Vector3)
+		if t <= 0.0:
+			out["face"] = p.face_a
+		elif t >= 1.0:
+			out["face"] = p.face_b
+		return out
+	if h < p.home_at:
+		return _walk(p.back, (h - (p.home_at - p.to_home)) / p.to_home)
+	if h < p.sleep:
+		return _step(p.door, p.room["room"], (h - p.home_at) / p.door_h, p.home)
+	return _asleep(p)
+
+
+## The plan of one citizen at [param hour]: their profile and where it puts them, in one go (see at for the answer). Whoever
+## asks for many hours of the same citizens keeps the profiles (CrowdSnapshot.plan).
+static func plan(village_seed: int, citizen: int, hour: float, places: Array, routes: CrowdRoutes = null,
+		day_s: float = DAY_LENGTH_S) -> Dictionary:
+	return at(profile(village_seed, citizen, places, routes, day_s), hour)
 
 
 ## Asleep: in the room when the home has some (where nobody sees them), else at the home's own point.
-static func _asleep(home: int, places: Array, room: Dictionary) -> Dictionary:
-	var at: Vector3 = room["room"] if not room.is_empty() else places[home]["pos"]
-	return { "activity": Activity.SLEEPING, "pos": at, "from": -1, "to": home, "hidden": true }
+static func _asleep(p: Profile) -> Dictionary:
+	var where: Vector3 = p.room["room"] if not p.room.is_empty() else p.home_pos
+	return { "activity": Activity.SLEEPING, "pos": where, "from": -1, "to": p.home, "hidden": true }
 
 
 ## The few steps between a room and its door, [param t] of the way (0..1): on the move, between two points.
 static func _step(a: Vector3, b: Vector3, t: float, home: int) -> Dictionary:
-	return { "activity": Activity.COMMUTING, "pos": a.lerp(b, clampf(t, 0.0, 1.0)), "from": home, "to": home, "hidden": false }
+	return { "activity": Activity.COMMUTING, "pos": a.lerp(b, clampf(t, 0.0, 1.0)), "from": home, "to": home, "hidden": false,
+			"aim": Vector3(b.x - a.x, 0.0, b.z - a.z).normalized() }
 
 
-## Standing at place [param place], at [param base]: on the street in front of it (its street node) when it has streets
-## and [param snap], plus the citizen's own spot.
-static func _stand(activity: int, place: int, base: Vector3, spot: Vector3, routes: CrowdRoutes, snap: bool) -> Dictionary:
-	var at := base
-	if snap and routes != null and routes.has_roads():
-		at = routes.anchor_of(place, base)
-	return { "activity": activity, "pos": at + spot, "from": -1, "to": place, "hidden": false }
+## Standing at place [param place], at [param where].
+static func _stand(activity: int, place: int, where: Vector3, face: Vector3) -> Dictionary:
+	return { "activity": activity, "pos": where, "from": -1, "to": place, "hidden": false, "face": face }
 
 
 ## Inside the building of place [param place] (at [param base]): at work, where nobody sees them.
@@ -214,32 +429,25 @@ static func _inside(activity: int, place: int, base: Vector3) -> Dictionary:
 	return { "activity": activity, "pos": base, "from": -1, "to": place, "hidden": true }
 
 
-## The evening at leisure: a walk to and fro between the citizen's own leisure place and another place of the village (the
-## route and the pace make the period, rounded so that the citizen is back at the start when the evening ends and sets
-## off home from it). Each walks on their own, so the village's evening is spread along its streets, not gathered.
-static func _stroll(village_seed: int, citizen: int, places: Array, leisure: int, from_h: float, h: float, to_h: float,
-		walk: Vector3, routes: CrowdRoutes, day_s: float = DAY_LENGTH_S) -> Dictionary:
-	var to := int(unit(village_seed, citizen, 10) * places.size()) % places.size()
-	if to == leisure:
-		to = (to + 1) % places.size()
-	var a: Vector3 = places[leisure]["pos"]
-	var b: Vector3 = places[to]["pos"]
-	var window := to_h - from_h
-	if window <= 0.02:
-		return _stand(Activity.LEISURE, leisure, places[leisure]["pos"], walk, routes, true)
-	var length := routes.route_length(leisure, a, to, b) if routes != null and routes.has_roads() else a.distance_to(b)
-	var per_hour := WALK_SPEED_M_S * hour_s(day_s)
-	var loops := maxi(1, roundi(window / maxf(2.0 * length / per_hour, 0.05)))
-	var x := (h - from_h) / (window / loops)
-	var out := _walk(leisure, to, 1.0 - absf(2.0 * fposmod(x, 1.0) - 1.0), a, b, walk, walk, routes)
-	out["activity"] = Activity.LEISURE
-	return out
+## On the way of [param leg], [param t] of it (0..1): along the streets when there are some, else straight. The citizen's
+## leaves the spot they stood at for their own line along the street, then it for the next spot: they never jump where the
+## walk meets the stand.
+static func _walk(leg: Leg, t: float) -> Dictionary:
+	var k := clampf(t, 0.0, 1.0)
+	var at := _on_way(leg, k)
+	# Where they head: what is a step ahead of them (behind them, at the end).
+	var length: float = leg.way["cum"][-1] if not leg.way.is_empty() else leg.a.distance_to(leg.b)
+	var step := minf(AIM_M / maxf(length, AIM_M), 1.0)
+	var aim := _on_way(leg, k + step) - at if k + step <= 1.0 else at - _on_way(leg, k - step)
+	return { "activity": Activity.COMMUTING, "pos": at, "from": leg.from, "to": leg.to, "hidden": false,
+			"aim": Vector3(aim.x, 0.0, aim.z).normalized() }
 
 
-## On the way from place [param from] (at [param a], the citizen's own spot there [param spot_a]) to place [param to] (at
-## [param b], [param spot_b]), [param t] of it (0..1): along the streets when there are some, else straight. The spot
-## slides from one end's to the other's, so the citizen never jumps where the walk meets the stand.
-static func _walk(from: int, to: int, t: float, a: Vector3, b: Vector3, spot_a: Vector3, spot_b: Vector3,
-		routes: CrowdRoutes) -> Dictionary:
-	var at := routes.point_at(from, a, to, b, t) if routes != null and routes.has_roads() else a.lerp(b, clampf(t, 0.0, 1.0))
-	return { "activity": Activity.COMMUTING, "pos": at + spot_a.lerp(spot_b, clampf(t, 0.0, 1.0)), "from": from, "to": to, "hidden": false }
+static func _on_way(leg: Leg, k: float) -> Vector3:
+	var where := CrowdRoutes.point_on(leg.way, leg.a, leg.b, k) if not leg.way.is_empty() else leg.a.lerp(leg.b, k)
+	var spot := leg.line
+	if k < leg.ease:
+		spot = leg.spot_a.lerp(leg.line, k / leg.ease)
+	elif k > 1.0 - leg.ease:
+		spot = leg.spot_b.lerp(leg.line, (1.0 - k) / leg.ease)
+	return where + spot

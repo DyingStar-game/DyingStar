@@ -14,6 +14,20 @@ const PLACES: Array = [
 ]
 
 
+## The village's hour at which citizen [param citizen] lives hour [param own] of their day (some work at night).
+func _at(s: int, citizen: int, own: float) -> float:
+	return own - 12.0 if CrowdPlan.works_at_night(s, citizen) else own
+
+
+func test_some_work_at_night_and_live_the_same_day_half_a_day_later() -> void:
+	var night := 0
+	for citizen in 1000:
+		if CrowdPlan.works_at_night(5, citizen):
+			night += 1
+			assert_eq(CrowdPlan.plan(5, citizen, 1.0, PLACES)["activity"], CrowdPlan.Activity.WORKING)
+	assert_almost_eq(night / 1000.0, CrowdPlan.NIGHT_SHARE, 0.04)
+
+
 func test_same_inputs_give_the_same_plan() -> void:
 	var s := CrowdPlan.seed_of("0f2f6a1e-8c0a-4c43-9d0e-2a3a8f8f0001")
 	for citizen in 50:
@@ -29,8 +43,8 @@ func test_the_seed_comes_from_the_uuid_only() -> void:
 func test_a_citizen_sleeps_at_night_and_works_by_day() -> void:
 	var s := 12345
 	for citizen in 30:
-		assert_eq(CrowdPlan.plan(s, citizen, 3.0, PLACES)["activity"], CrowdPlan.Activity.SLEEPING)
-		assert_eq(CrowdPlan.plan(s, citizen, 13.0, PLACES)["activity"], CrowdPlan.Activity.WORKING)
+		assert_eq(CrowdPlan.plan(s, citizen, _at(s, citizen, 3.0), PLACES)["activity"], CrowdPlan.Activity.SLEEPING)
+		assert_eq(CrowdPlan.plan(s, citizen, _at(s, citizen, 13.0), PLACES)["activity"], CrowdPlan.Activity.WORKING)
 
 
 func test_the_walk_stays_between_its_two_places() -> void:
@@ -38,7 +52,7 @@ func test_the_walk_stays_between_its_two_places() -> void:
 	for citizen in 30:
 		for step in 48:
 			var p := CrowdPlan.plan(s, citizen, step * 0.5, PLACES)
-			var slack := CrowdPlan.SCATTER_M + 0.001
+			var slack := CrowdPlan.WORK_SPREAD_M + 0.001  # the widest spot: outdoors at work
 			assert_true(p["pos"].x >= -slack and p["pos"].x <= 100.0 + slack, "x within the places, give or take a citizen's own spot")
 
 
@@ -66,7 +80,7 @@ func test_at_work_most_are_inside_and_the_few_outdoors_are_spread_not_stacked() 
 	var inside := 0
 	var spots := {}
 	for citizen in 400:
-		var p := CrowdPlan.plan(s, citizen, 12.0, PLACES)
+		var p := CrowdPlan.plan(s, citizen, _at(s, citizen, 12.0), PLACES)
 		assert_eq(p["activity"], CrowdPlan.Activity.WORKING)
 		if p["hidden"]:
 			inside += 1
@@ -78,7 +92,7 @@ func test_at_work_most_are_inside_and_the_few_outdoors_are_spread_not_stacked() 
 	assert_lt(inside, 400 * 0.9, "but some are outdoors")
 	assert_eq(spots.size(), 400 - inside, "each of those outdoors has a spot of their own")
 	assert_eq(CrowdPlan.scatter(s, 7), CrowdPlan.scatter(s, 7), "the same on every machine")
-	assert_eq(CrowdPlan.plan(s, 7, 3.0, PLACES)["pos"], PLACES[CrowdPlan.plan(s, 7, 3.0, PLACES)["to"]]["pos"], "asleep: at home itself")
+	assert_eq(CrowdPlan.plan(s, 7, _at(s, 7, 3.0), PLACES)["pos"], PLACES[CrowdPlan.plan(s, 7, _at(s, 7, 3.0), PLACES)["to"]]["pos"], "asleep: at home itself")
 
 
 func test_the_evening_is_a_walk_that_spreads_the_citizens_along_the_paths_not_a_gathering() -> void:
@@ -133,18 +147,20 @@ func test_a_citizen_with_a_room_sleeps_in_it_leaves_by_its_door_and_comes_back()
 	var s := 321
 	var found := 0
 	for citizen in 40:
-		var asleep := CrowdPlan.plan(s, citizen, 3.0, ROOMS_PLACES)
+		var asleep := CrowdPlan.plan(s, citizen, _at(s, citizen, 3.0), ROOMS_PLACES)
 		assert_eq(asleep["activity"], CrowdPlan.Activity.SLEEPING)
 		var room: Vector3 = asleep["pos"]
 		assert_true(room == (ROOMS_PLACES[0]["rooms"][0]["room"] as Vector3) or room == (ROOMS_PLACES[0]["rooms"][1]["room"] as Vector3),
 				"asleep in one of the building's rooms, nowhere else")
 		# Just after the wake-up they are on the way out: between the room and its door.
 		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
-		var leaving := CrowdPlan.plan(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5, ROOMS_PLACES)
+		var leaving := CrowdPlan.plan(s, citizen, _at(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5),
+				ROOMS_PLACES)
 		assert_eq(leaving["activity"], CrowdPlan.Activity.COMMUTING)
 		assert_gt((leaving["pos"] as Vector3).x, room.x, "out of the room, towards the door")
 		# And before the night they step back in.
-		var back := CrowdPlan.plan(s, citizen, CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5, ROOMS_PLACES)
+		var back := CrowdPlan.plan(s, citizen, _at(s, citizen, CrowdPlan.SLEEP_HOUR + shift - CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5),
+				ROOMS_PLACES)
 		assert_eq(back["activity"], CrowdPlan.Activity.COMMUTING)
 		found += 1
 	assert_eq(found, 40)

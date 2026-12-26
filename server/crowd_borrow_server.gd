@@ -63,6 +63,9 @@ func talk(player: Node, data: Dictionary) -> void:
 	if village == null or citizen < 0:
 		_tell(player, { "ok": false, "why": "unknown" })
 		return
+	if _storm(village):
+		_tell(player, { "ok": false, "why": "storm" })  # everyone runs for shelter
+		return
 	var uuid := str(PropSync.of(village).uuid)
 	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(uuid, str(village.name))
 	if snapshot == null or citizen >= snapshot.drawn():
@@ -96,6 +99,10 @@ func _tick() -> void:
 		var npc := _player(npc_id)
 		if borrow.is_empty() or npc == null:
 			continue
+		if _storm(_village(str(borrow["village"]))):
+			for p: String in borrow["players"]:
+				_table.leave(p, now)
+			continue
 		var said := str(npc.get("conversation"))
 		if said != str(_said.get(npc_id, "")):
 			_said[npc_id] = said
@@ -112,6 +119,11 @@ func _tick() -> void:
 		var v := _village(str(b["village"]))
 		if v != null:
 			v.call("server_set_crowd_held", _table.held_wire(str(b["village"])))
+
+
+## Whether the storm alarm sounds in [param village]: nobody stays to talk.
+func _storm(village: Node3D) -> bool:
+	return village != null and str(village.get("alarm")) != String(VillageAlarm.OFF)
 
 
 ## Whether a player could see the citizen of the borrow come back: one within [constant WATCH_M] of where it was lent.

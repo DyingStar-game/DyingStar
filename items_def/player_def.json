@@ -47,6 +47,8 @@
 				"spawn_appartment_id",
 				"is_npc",
 				"conversation",
+				"crowd_talk",
+				"lent",
 				"npc_arrived"
 			]
 		},
