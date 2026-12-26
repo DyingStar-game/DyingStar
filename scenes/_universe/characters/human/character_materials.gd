@@ -16,6 +16,7 @@ extends RefCounted
 const Subsurface := preload("res://scenes/globals/subsurface.gd")
 const SKIN_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin.gdshader")
 const SKIN_FAR_SHADER := preload("res://assets/_universe/characters/human/shaders/human_skin_far.gdshader")
+const DYED_SHADER := preload("res://assets/_universe/characters/human/shaders/garment_dyed.gdshader")
 const EYE_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye.gdshader")
 const EYE_WET_SHADER := preload("res://assets/_universe/characters/human/shaders/human_eye_wet.gdshader")
 ## Where the cornea's rim is on the sclera's map, from its centre (0) to its edge (1): the black disc cut out of it.
@@ -157,7 +158,7 @@ static func material_for(role: Role, source: BaseMaterial3D) -> Material:
 ## The material of one surface of a baked body (HumanBuilder). [param what] is the body zone's name
 ## (StringName: "Face", "Torso", "Iris"...) or the worn asset (HumanAssetData). Shared between avatars:
 ## what differs per person is instance uniforms (skin_look, hair_colour), set by HumanAppearance.
-static func human_material(what: Variant, _appearance: CharacterAppearance, near: bool = true) -> Material:
+static func human_material(what: Variant, appearance: CharacterAppearance, near: bool = true) -> Material:
 	if what is StringName or what is String:
 		return _zone_material(String(what), near)
 	var asset := what as HumanAssetData
@@ -165,6 +166,9 @@ static func human_material(what: Variant, _appearance: CharacterAppearance, near
 		"hair", "eyebrows", "eyelashes", "beard":
 			return _hair_material(asset, near)
 	var cloth_role: Role = garment_role(asset)
+	var tint: int = GarmentTint.tint_of(asset, appearance)
+	if tint > 0 and cloth_role == Role.CLOTH:
+		return _dyed_material(asset, tint)
 	return _shared(cloth_role, asset.albedo, func() -> Material:
 		var source := StandardMaterial3D.new()
 		source.albedo_texture = asset.albedo
@@ -175,6 +179,22 @@ static func human_material(what: Variant, _appearance: CharacterAppearance, near
 			source.ao_enabled = true
 			source.ao_texture = asset.ao
 		return _cloth_material(cloth_role, source))
+
+
+## The shared material of a garment in a dye (GarmentTint).
+static func _dyed_material(asset: HumanAssetData, tint: int) -> Material:
+	var key: Array = [&"dyed", asset.albedo.get_rid().get_id() if asset.albedo != null else 0, tint]
+	if not _cache.has(key):
+		var made := ShaderMaterial.new()
+		made.shader = DYED_SHADER
+		made.set_shader_parameter(&"albedo_texture", asset.albedo)
+		if asset.normal != null:
+			made.set_shader_parameter(&"normal_texture", asset.normal)
+		if asset.ao != null:
+			made.set_shader_parameter(&"ao_texture", asset.ao)
+		made.set_shader_parameter(&"dye", GarmentTint.vector(tint))
+		_cache[key] = made
+	return _cache[key]
 
 
 ## How a garment is lit, from its material (GarmentFormat: cloth, leather, hard, glass); a bank outfit's pieces

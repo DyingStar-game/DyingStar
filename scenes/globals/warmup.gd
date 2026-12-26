@@ -221,7 +221,7 @@ var _said_waiting: bool = false
 ## warmed person does not (a scalp, a shell of hair), and its shader is compiled ahead all the same.
 static func person_shaders() -> Array[Shader]:
 	return [
-		CharacterMaterials.SKIN_SHADER, CharacterMaterials.SKIN_FAR_SHADER, CharacterMaterials.EYE_SHADER,
+		CharacterMaterials.SKIN_SHADER, CharacterMaterials.SKIN_FAR_SHADER, CharacterMaterials.EYE_SHADER, CharacterMaterials.DYED_SHADER,
 		CharacterMaterials.EYE_WET_SHADER, CharacterMaterials.IRIS_SHADER, CharacterMaterials.HAIR_SHADER,
 		CharacterMaterials.HAIR_STRANDS_SHADER, CharacterMaterials.HAIR_SHELL_SHADER, CharacterMaterials.HAIR_SCALP_SHADER,
 	]

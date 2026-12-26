@@ -73,6 +73,10 @@ func _ready() -> void:
 		set_appearance(CharacterAppearance.preset(preset_name))
 
 
+## The dye of the garments whose tint is GarmentTint.WORN_BY_EACH; set it before the look.
+var dye := GarmentTint.PLAIN
+
+
 ## Wear [param look] (null is ignored), within the creator's limits (CreatorLimits.limit: a face pushed past what
 ## looks human is shown less pushed; [param look] itself is left as it is). The body follows when baked, the colours
 ## at once if the shape is already shown.
@@ -408,8 +412,11 @@ func _apply_look() -> void:
 ## The look's materials and per-avatar colours on one of the baked meshes.
 func _dress(instance: MeshInstance3D, assets: Array) -> void:
 	for s in instance.mesh.get_surface_count():
-		instance.set_surface_override_material(s, CharacterMaterials.human_material(assets[s], appearance, _near))
+		var worn := CharacterMaterials.human_material(assets[s], appearance, _near)
+		if instance.get_surface_override_material(s) != worn:
+			instance.set_surface_override_material(s, worn)
 	dress_params(instance, appearance)
+	instance.set_instance_shader_parameter(&"garment_dye", dye)
 	instance.set_instance_shader_parameter(&"face_motion", Vector4(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)),
 			stubble_of(appearance), 0.0, 0.0))
 
