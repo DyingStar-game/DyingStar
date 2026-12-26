@@ -368,6 +368,8 @@ const NATIVE_STYLE: Array[String] = ["top", "side", "strand_seg", "lift", "gravi
 		"flyaways", "loose_len", "draw_seg", "frizz_carry", "curl_together", "curtain", "top_volume", "cling", "swept",
 		"shaved", "sweep", "swept_to", "swept_drop", "domed", "dome", "tail_wide", "tail_curl", "puff", "puff_wide"]
 const FLOWS: Array[String] = ["crown", "part_centre", "part_left", "part_right", "back", "tie"]
+## Where guides() starts its random numbers, for every cut.
+const GUIDES_STATE: int = 2166136261
 
 static var _native: Object = null  # HairGroomNative, made on the main thread (adopt_native), configured on first use
 static var _native_ready: bool = false
@@ -1020,6 +1022,34 @@ func short_guides(cut: HairCut, density: PackedFloat32Array, count: int) -> Arra
 		knobs.append(float(style.get(key, 0.0)))
 	var got: Array = twin.call("ShortStrands", _state, density, knobs, FLOWS.find(style["flow"]), cut.part)
 	return [got[0], got[1]]
+
+
+## Where the hair of [param cut] goes, without its meshes (PhotoHairFit tries many): [its guide strands' points, how many each
+## has, the hair's density at each scalp vertex] -- [param share] of the guides it is worn with, from the same numbers each time (the
+## same cut gives the same guides, and two of about one length the same roots: a longer one has more joints, which take more of them);
+## no points for a cut too short for strands. [param density]: _scalp_density's, when the caller has it already. In C# only: empty
+## without it.
+func guides(cut: HairCut, share: float = 1.0, density: PackedFloat32Array = PackedFloat32Array()) -> Array:
+	var twin: Object = _configured_native(_head)
+	if twin == null:
+		return []
+	if density.is_empty():
+		density = _scalp_density(cut)
+	if cut.shell_only():
+		return [PackedVector3Array(), 2, density]
+	_state = GUIDES_STATE
+	var style: Dictionary = style_of(cut)
+	style["guides"] = maxi(roundi(float(style["guides"]) * share), 1)
+	var knobs := PackedFloat64Array()
+	for key in NATIVE_STYLE:
+		knobs.append(float(style.get(key, 0.0)))
+	var got: Array = twin.call("Strands", _state, density, knobs, FLOWS.find(style["flow"]), cut.part, cut.tie)
+	return [got[0], int(style["draw_seg"]) + 1, density]
+
+
+## The hair's density at each scalp vertex for [param cut] (guides(): the same for every cut of the same hairline and crown).
+func density_of(cut: HairCut) -> PackedFloat32Array:
+	return _scalp_density(cut)
 
 
 ## How many roots scalp triangle [param t] takes: its area by its density.

@@ -185,6 +185,11 @@ func is_applied() -> bool:
 	return _shown_shape != -1
 
 
+## True once all of the look asked for is worn: its body, and what comes in after it -- its live head, its own skin, its hair.
+func is_settled() -> bool:
+	return is_applied() and _shown_shape == _wanted_shape and not is_processing()
+
+
 ## The MeshInstance3D of the baked body, or null while the imported one is shown.
 func body_mesh() -> MeshInstance3D:
 	return _mesh

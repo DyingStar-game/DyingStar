@@ -1,0 +1,232 @@
+class_name PhotoLook
+extends RefCounted
+
+## What settings of ours would draw the person a photo shows -- the haircut, the beard, the colours -- as the photo's network reads
+## them (FaceDetectNative.Traits, whose first outputs are PhotoTraits').
+##
+## It learnt them on 30 000 pictures of our own characters, whose every setting is known (tools/character/face_survey/look_views.gd),
+## and at the same time who people are on 33 000 photos, made not to tell the ones from the others (look_train.py): what it learnt
+## on the drawn ones holds on the photographed. On 26 photos it never saw, against what an eye tells of them (2026-12-25): the hair's
+## length off by a factor 1.30 where the measures of its silhouette (PhotoHair) were by 1.67, a parting that would do on 72 % for
+## 39 %, a beard or none right on 96 % for 62 %, the hair's shade off by 0.10 for 0.19. A silhouette does not tell a short cut from a
+## long one combed back, nor where the hair is parted; it tells better where the hair ends (PhotoHairFit takes both).
+
+## Where each part starts among its outputs, past PhotoTraits', and how many there are.
+const HAIR: int = 0
+const CUT: int = 1
+const PART: int = 11
+const TIE: int = 18
+const COLOURS_AT: int = 22
+const BEARD: int = 33
+const BEARD_CUT: int = 34
+const BROWS: int = 41
+const SHADE: int = 57
+const TIED: int = 58
+const OUTPUTS: int = 59
+const PARTS: int = 7
+const TIES: int = 4
+const STYLES: int = 16
+const CUT_SETTINGS: Array[StringName] = [&"length", &"sides", &"volume", &"curl", &"density", &"fringe", &"recession", &"crown_bald",
+	&"low_line", &"flyaways"]
+const COLOURS: Array[StringName] = [&"hair_eumelanin", &"hair_pheomelanin", &"hair_grey", &"skin_tone", &"skin_warmth", &"redness",
+	&"brow_density", &"freckles", &"wrinkles", &"eye_bags", &"unevenness"]
+const BEARD_SETTINGS: Array[StringName] = [&"moustache", &"chin", &"cheeks", &"neck", &"length", &"density", &"connect"]
+## How much over what an eye sees on photos it reads the skin's tone: 88 of them (0.10 off, 0.07 with this taken off; the cheeks against
+## the white of the eye and the lips, which told it before, 0.19).
+const TONE_OVER: float = 0.08
+## The hair's pigments that look, drawn on our heads, as photographed hair does of which the network reads so much: x read, y to wear. It
+## learnt to tell our own characters' hair, which under the creator's light is lighter over the skin than photographed hair of the same
+## name: worn as read, hair came out twice as light as its photo's, and black hair brown (4 819 of FFHQ's photos, 2026-12-26: hair read
+## at 0.75 is 0.088 of the skin's light on them, and hair drawn at 0.75 0.15). The red it reads on everybody (RED_OF_ALL) is no colour of
+## black hair, which on photos has none.
+const EUMELANIN_WORN: Array[Vector2] = [Vector2(0.0, 0.12), Vector2(0.1, 0.2), Vector2(0.2, 0.33), Vector2(0.3, 0.46), Vector2(0.4, 0.55),
+	Vector2(0.5, 0.67), Vector2(0.6, 0.75), Vector2(0.7, 0.85), Vector2(0.8, 0.93), Vector2(0.85, 0.98), Vector2(0.9, 1.0), Vector2(1.0, 1.0)]
+const RED_OF_ALL: float = 0.13
+const NOT_RED := Vector2(0.83, 0.94)
+## The same of the grey: hair read half grey is, on the photos, as light over the skin as ours at 0.3 of it. And the odds of grey hair the
+## network's other reading gives (PhotoTraits', learnt on photos), from none is drawn to all that is read: of nine photos read grey past
+## 0.3, the five whose people are grey have 0.88 to 0.99, the four who are not, cropped or fair under a cold light, 0.47 to 0.82.
+const GREY_WORN: float = 0.6
+const GREY_ODDS := Vector2(0.75, 0.9)
+## How much lighter hair looks over the skin (as a logarithm) with a unit more of grey, and with a unit less of eumelanin (our heads drawn
+## in the creator with each, the usual part of their ranges).
+const GREY_LIGHTER: float = 3.6
+const EUMELANIN_DARKER: float = 4.5
+## How much over what an eye sees on photos the network reads the hair's curl: 33 photos, 0.18 off, 0.12 with this taken off.
+const CURL_OVER: float = 0.13
+## Hair read longer than this (17 cm) is no crest: the wind's work, or hair piled on the head. (Worn as one it stood a forearm high.)
+const CREST_LONGEST: float = 0.5
+## A way of combing the hair less likely than this is not tried; how much fuller than read a cut is tried too.
+const WAY_ODDS: float = 0.03
+const MORE_VOLUME: float = 0.25
+## Hair is tied from these odds on: of 246 women told by eye, none of them taught to the network that reads them, 85 % of those whose hair
+## is tied reach them, and 9 % of the others (look_ties.py; at a half it misses more of them: what teaches it is not sure of itself either).
+const TIED_FROM: float = 0.42
+## The ways it may be tied, and what of it the front of a head does not show. (Not on top of the head: a photo cut over the hair tells
+## nothing against one.)
+const TIED_WAYS: Array[int] = [HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]
+const TIED_CUT: Dictionary = {&"length": 0.7, &"sides": 1.0, &"volume": 0.2, &"fringe": 0.0}
+## A beard's density, which it does not tell (0.00 of its spread on renders); a stubble's is the catalogue's.
+const BEARD_DENSITY: float = 0.6
+## A zone of the face a beard covers less than this is bare.
+const WORN: float = 0.25
+## The partings of a mirror image.
+const MIRRORED: Dictionary = {HairCut.Part.LEFT: HairCut.Part.RIGHT, HairCut.Part.RIGHT: HairCut.Part.LEFT}
+
+
+## What the outputs [param face] for a photo and [param mirror] for its mirror image tell (from this class's first on): the mean of both.
+## { "hair": 0..1 (bald at 0), "cut": { setting: value }, "parts": PackedFloat32Array (each HairCut.Part's odds), "ties": each
+## HairCut.Tie's), "tied": 0..1 (a woman's: tied()), "colours": { field of CharacterAppearance: value }, "beard": 0..1, "beard_cut":
+## { setting: value }, "brows": each style's odds, "shade": 0..1 of CharacterAppearance.BROW_SHADES }; {} for too few.
+static func of_outputs(face: PackedFloat32Array, mirror: PackedFloat32Array) -> Dictionary:
+	if face.size() < OUTPUTS or mirror.size() < OUTPUTS:
+		return {}
+	var both := PackedFloat32Array()
+	both.resize(OUTPUTS)
+	for i in OUTPUTS:
+		var other: int = i
+		if i >= PART and i < PART + PARTS:
+			other = PART + int(MIRRORED.get(i - PART, i - PART))
+		both[i] = 0.5 * (face[i] + mirror[other])
+	var out: Dictionary = {"hair": _odds(both[HAIR]), "beard": _odds(both[BEARD]), "shade": clampf(both[SHADE], 0.0, 1.0),
+			"ties": _shares(both.slice(TIE, TIE + TIES)), "tied": _odds(both[TIED]), "brows": _shares(both.slice(BROWS, BROWS + STYLES))}
+	out["cut"] = _named(CUT_SETTINGS, both, CUT)
+	var parts: PackedFloat32Array = both.slice(PART, PART + PARTS)
+	if float(out["cut"][&"length"]) > CREST_LONGEST:
+		parts[HairCut.Part.CREST] = -INF
+	out["parts"] = _shares(parts)
+	out["colours"] = _named(COLOURS, both, COLOURS_AT)
+	out["beard_cut"] = _named(BEARD_SETTINGS, both, BEARD_CUT)
+	out["beard_cut"][&"length"] = pow(out["beard_cut"][&"length"], 2.0)  # (learnt as its square root: a stubble's millimetres count)
+	return out
+
+
+static func _named(names: Array[StringName], values: PackedFloat32Array, at: int) -> Dictionary:
+	var out: Dictionary = {}
+	for i in names.size():
+		out[names[i]] = clampf(values[at + i], 0.0, 1.0)
+	return out
+
+
+static func _odds(value: float) -> float:
+	return 1.0 / (1.0 + exp(-value))
+
+
+static func _shares(values: PackedFloat32Array) -> PackedFloat32Array:
+	var most: float = -INF
+	for v in values:
+		most = maxf(most, v)
+	var out := PackedFloat32Array()
+	var sum: float = 0.0
+	for v in values:
+		out.append(exp(v - most))
+		sum += out[-1]
+	for i in out.size():
+		out[i] /= sum
+	return out
+
+
+## The odds that the hair [param read] (of_outputs()') tells is tied behind the head, a woman's or not ([param female]); none under a hat
+## ([param hat]: its odds), which hides what tells it. From the front it shows what short hair combed back does: taught on our own
+## characters alone, the network read nearly every photo of it as short ("ties"), and women came out in a man's cut. Its last output
+## learnt it on photos, of women (tools/character/face_survey/look_ties.py).
+static func tied(read: Dictionary, female: bool, hat: float = 0.0) -> float:
+	if float(read["hair"]) < 0.5 or hat >= 0.5:
+		return 0.0
+	return float(read["tied"]) if female else 1.0 - float(read["ties"][HairCut.Tie.LOOSE])
+
+
+## The haircuts [param read] (of_outputs()', its "tied" what tied() says) tells: tied, one per TIED_WAYS; loose, one per way of combing it
+## at least WAY_ODDS likely, the likeliest first, each as full as it reads and MORE_VOLUME fuller (what it tells the least surely).
+static func cuts_of(read: Dictionary) -> Array[HairCut]:
+	if float(read["tied"]) >= TIED_FROM:
+		return _tied_cuts_of(read)
+	var odds: PackedFloat32Array = read["parts"]
+	var ways: Array = range(odds.size()).filter(func(part: int) -> bool: return odds[part] >= WAY_ODDS or part == likeliest(odds))
+	ways.sort_custom(func(a: int, b: int) -> bool: return odds[a] > odds[b])
+	var out: Array[HairCut] = []
+	for part: int in ways:
+		for more: float in [0.0, MORE_VOLUME]:
+			var cut: HairCut = _cut_of(read, part)
+			cut.volume = minf(cut.volume + more, 1.0)
+			out.append(cut)
+	return out
+
+
+static func _tied_cuts_of(read: Dictionary) -> Array[HairCut]:
+	var out: Array[HairCut] = []
+	for tie: int in TIED_WAYS:
+		var cut: HairCut = _cut_of(read, likeliest(read["parts"]))
+		cut.tie = tie
+		for setting: StringName in TIED_CUT:
+			cut.set(setting, TIED_CUT[setting])
+		out.append(cut)
+	return out
+
+
+static func _cut_of(read: Dictionary, part: int) -> HairCut:
+	var cut := HairCut.new()
+	for setting: StringName in read["cut"]:
+		cut.set(setting, read["cut"][setting])
+	cut.curl = maxf(cut.curl - CURL_OVER, 0.0)
+	cut.part = part
+	return cut
+
+
+static func likeliest(odds: PackedFloat32Array) -> int:
+	var best: int = 0
+	for i in odds.size():
+		if odds[i] > odds[best]:
+			best = i
+	return best
+
+
+## The beard [param read] tells on a man: { "slot": the catalogue's style it starts from (CharacterAppearance.beard, 0 for none), "cut":
+## BeardCut, null for none }.
+static func beard_of(read: Dictionary) -> Dictionary:
+	if float(read["beard"]) < 0.5:
+		return {"slot": 0, "cut": null}
+	var cut := BeardCut.new()
+	for setting: StringName in read["beard_cut"]:
+		cut.set(setting, read["beard_cut"][setting])
+	cut.density = BEARD_DENSITY
+	var id: String = "full"
+	if cut.is_stubble():
+		id = "stubble"
+		cut.density = BeardCut.preset(id).density
+	elif maxf(cut.chin, cut.cheeks) < WORN:
+		id = "moustache"
+	elif cut.cheeks < WORN:
+		id = "goatee"
+	return {"slot": CharacterAppearance.slot_of("beard", id), "cut": cut}
+
+
+## The colours [param read] tells: { field of CharacterAppearance: value }, on hair as likely grey as [param grey] (PhotoTraits' odds).
+static func colours_of(read: Dictionary, grey: float = 1.0) -> Dictionary:
+	var told: Dictionary = read["colours"]
+	var eumelanin: float = told[&"hair_eumelanin"]
+	var no_red: float = clampf((eumelanin - NOT_RED.x) / (NOT_RED.y - NOT_RED.x), 0.0, 1.0)
+	return {
+		&"skin_tone": clampf(float(told[&"skin_tone"]) - TONE_OVER, 0.0, 1.0),
+		&"hair_eumelanin": _worn(EUMELANIN_WORN, eumelanin),
+		&"hair_pheomelanin": maxf(float(told[&"hair_pheomelanin"]) - RED_OF_ALL * no_red, 0.0),
+		&"hair_grey": GREY_WORN * float(told[&"hair_grey"]) * smoothstep(GREY_ODDS.x, GREY_ODDS.y, grey),
+	}
+
+
+## The hair of [param look] made to show [param lighter] over the skin than it does (as a logarithm; under 0: darker), by its grey if it
+## has some, then by its pigment.
+static func lighten_hair(look: CharacterAppearance, lighter: float) -> void:
+	if look.hair_grey > 0.02:
+		var grey: float = clampf(look.hair_grey + lighter / GREY_LIGHTER, 0.0, 1.0)
+		lighter -= (grey - look.hair_grey) * GREY_LIGHTER
+		look.hair_grey = grey
+	look.hair_eumelanin = clampf(look.hair_eumelanin - lighter / EUMELANIN_DARKER, 0.0, 1.0)
+
+
+## What [param table] (x read, y to wear, in x's order) gives for [param read].
+static func _worn(table: Array[Vector2], read: float) -> float:
+	for i in range(1, table.size()):
+		if read <= table[i].x:
+			return lerpf(table[i - 1].y, table[i].y, (read - table[i - 1].x) / (table[i].x - table[i - 1].x))
+	return table[-1].y

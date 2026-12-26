@@ -219,3 +219,60 @@ func test_an_expression_button_holds_a_face_not_a_look() -> void:
 	assert_eq(creator.look.encode(), before, "an expression is presentation: the look is the same")
 	assert_eq(creator._history.can_undo(), could_undo, "and no undo step")
 	assert_eq(CreatorPreview.EXPRESSION_BUTTONS.size(), FaceLife.EXPRESSIONS.size(), "a button per expression")
+
+
+## The creator with its "From photos" open, nobody holding a mouse.
+func _photo_window(creator: CharacterCreator) -> PhotoDialog:
+	creator._from_photos()
+	return creator.find_children("*", "PhotoDialog", true, false)[0]
+
+
+# Was (2026-12-26): Esc in the photo window closed the creator under it, the look being made with it, A opened a second window over the
+# first, and the arrows moved the creator's own lines behind it.
+func test_the_photo_window_has_the_keys_while_it_is_up() -> void:
+	var pointer: bool = InputDevice.pointer
+	InputDevice.pointer = false
+	var creator: CharacterCreator = _creator()
+	creator._open_tab(&"face")
+	await wait_process_frames(2)  # (its first line takes the focus at the end of the frame)
+	var line: Control = _sliders(creator)[0]
+	var dialog: PhotoDialog = _photo_window(creator)
+	var focused: Control = get_viewport().gui_get_focus_owner()
+	assert_true(focused != null and dialog.is_ancestor_of(focused), "its first button has the focus")
+	assert_true(MenuFocus.modal, "the bar and the tabs leave the keys to it")
+	assert_eq(line.get_focus_mode_with_override(), Control.FOCUS_NONE, "a line of the creator behind it cannot take them")
+	var esc := InputEventAction.new()
+	esc.action = &"ui_cancel"
+	esc.pressed = true
+	get_viewport().push_input(esc)
+	await wait_process_frames(2)
+	assert_false(is_instance_valid(dialog), "Esc closes the window")
+	assert_true(is_instance_valid(creator) and creator.is_inside_tree(), "not the creator")
+	assert_false(MenuFocus.modal)
+	line.grab_focus()
+	assert_true(line.has_focus(), "whose lines take the keys again")
+	InputDevice.pointer = pointer
+
+
+# Was (2026-12-26): the creator closed, or left, while a character was being made froze the game until the step under way ended.
+func test_leaving_the_photo_window_does_not_wait_for_its_work() -> void:
+	if not FaceFromPhoto.available():
+		fail_test("FaceFromPhoto needs the C# detector and solver (rebuild the C#)")
+		return
+	var creator: CharacterCreator = _creator()
+	var before: String = creator.look.encode()
+	var dialog: PhotoDialog = _photo_window(creator)
+	dialog._take(0, (load("res://test/data/face/npc_face.png") as Texture2D).get_image())
+	assert_true(dialog._who.visible, "who the photo shows is told")
+	dialog._on_make()
+	assert_true(dialog._make.disabled and dialog._sex.disabled and not dialog._age.editable, "nothing else to do meanwhile")
+	assert_false(dialog._cancel.disabled, "but to give up")
+	await wait_process_frames(2)
+	dialog._cancel.pressed.emit()
+	await wait_process_frames(2)
+	var work: Thread = PerfTasks._lasting[-1][0]
+	assert_false(is_instance_valid(dialog), "gone at once")
+	assert_true(work.is_alive(), "while what it was making is not done")
+	assert_eq(creator.look.encode(), before, "the look being edited is as it was")
+	await wait_until(func() -> bool: return not work.is_started(), 30.0)
+	assert_false(work.is_started(), "which ends by itself")

@@ -879,12 +879,18 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 
 
-## The look made from the player's photos (PhotoDialog), over the body chosen so far: undoable like any change.
+## A character made from the player's photos (PhotoDialog), of nothing else: it takes the place of the look being edited,
+## undoable like any change.
 func _from_photos() -> void:
 	_commit_pending()
 	var dialog := PhotoDialog.new()
-	dialog.base = look.duplicate_appearance()
+	dialog.preview = _preview
 	dialog.made.connect(func(made_look: CharacterAppearance) -> void: _show(made_look))
+	dialog.given_up.connect(func() -> void: _preview.set_appearance(look))
+	# The arrows do not reach the creator's own lines behind it: one moved would change the figure while the photo is compared to it.
+	var behind: Control = $Root
+	behind.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_DISABLED
+	dialog.tree_exiting.connect(func() -> void: behind.focus_behavior_recursive = Control.FOCUS_BEHAVIOR_INHERITED)
 	add_child(dialog)
 
 

@@ -106,13 +106,29 @@ static func face(origins: PackedFloat32Array, gender: float, years: float, norma
 				uneven += drawn[k] * drawn[k]
 		if even <= _rare_even and uneven <= _rare_uneven:
 			break
-	for k in drawn.size():
+	return _stored(away(weights, drawn))
+
+
+## The weights [param mean_weights] of a face (mean()'s) taken [param drawn] away from it: a standard deviation of real heads each, in the
+## directions the law is told by. (None for the first key: it is what every face takes, whoever it is.)
+static func away(mean_weights: PackedFloat32Array, drawn: PackedFloat32Array) -> PackedFloat32Array:
+	var out: PackedFloat32Array = mean_weights.duplicate()
+	for k in mini(drawn.size(), _spread.size()):
 		var row: PackedFloat32Array = _spread[k]
-		var from_mean: float = 0.0
 		for j in row.size():
-			from_mean += row[j] * drawn[j]
-		weights[k + 1] += from_mean  # the first key is what every face takes, whoever it is
-	return _stored(weights)
+			out[k + 1] += row[j] * drawn[j]
+	return out
+
+
+## What each of away()'s directions adds to each of keys() but the first: a square table, the rows the keys'.
+static func root() -> PackedFloat32Array:
+	_ensure()
+	var out := PackedFloat32Array()
+	out.resize(_spread.size() * _spread.size())
+	for k in _spread.size():
+		for j in _spread[k].size():
+			out[k * _spread.size() + j] = _spread[k][j]
+	return out
 
 
 ## The mean face as stored slider values by key: where a face made by hand starts from.

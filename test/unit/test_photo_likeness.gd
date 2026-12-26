@@ -1,0 +1,371 @@
+extends GutTest
+
+## What makes a character look like its photo beyond its face's shape: the haircut, the beard and the colours the photo's network reads
+## (PhotoLook), the cut laid over the photo's hair (PhotoHairFit), and the character looked at as the photo looks at its person, then
+## put right (PhotoMirror).
+
+const FACE := "res://test/data/face/npc_face.png"
+
+
+## What the network would say of a photo of loose hair, every other output nought but [param values] ({ output: value }).
+func _outputs(values: Dictionary) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(PhotoLook.OUTPUTS)
+	out[PhotoLook.TIED] = -4.0
+	for i: int in values:
+		out[i] = values[i]
+	return out
+
+
+func test_what_the_network_reads_becomes_settings() -> void:
+	assert_true(PhotoLook.of_outputs(PackedFloat32Array([1.0]), PackedFloat32Array([1.0])).is_empty(), "too few outputs tell nothing")
+	# Parted on the left of the face, so on the right of its mirror image.
+	var left: int = PhotoLook.PART + HairCut.Part.LEFT
+	var right: int = PhotoLook.PART + HairCut.Part.RIGHT
+	var length: int = PhotoLook.CUT + PhotoLook.CUT_SETTINGS.find(&"length")
+	var beard_length: int = PhotoLook.BEARD_CUT + PhotoLook.BEARD_SETTINGS.find(&"length")
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({PhotoLook.HAIR: 3.0, left: 4.0, length: 0.3, beard_length: 0.5}),
+			_outputs({PhotoLook.HAIR: 5.0, right: 4.0, length: 0.5, beard_length: 0.5}))
+	assert_gt(float(read["hair"]), 0.95, "there is hair")
+	assert_almost_eq(float(read["cut"][&"length"]), 0.4, 1e-5, "the mean of the photo and its mirror image")
+	assert_eq(PhotoLook.likeliest(read["parts"]), HairCut.Part.LEFT, "the mirror's right is the face's left")
+	assert_lt(float(read["parts"][HairCut.Part.RIGHT]), 0.1)
+	var sum: float = 0.0
+	for odds: float in read["parts"]:
+		sum += odds
+	assert_almost_eq(sum, 1.0, 1e-5, "odds")
+	assert_almost_eq(float(read["beard_cut"][&"length"]), 0.25, 1e-5, "a beard's length was learnt as its square root")
+
+
+func test_the_cuts_tried_are_the_likely_ways_of_combing_it() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({}), _outputs({}))
+	read["cut"][&"curl"] = 0.5
+	read["cut"][&"volume"] = 0.9
+	var odds := PackedFloat32Array()
+	odds.resize(PhotoLook.PARTS)
+	odds[HairCut.Part.BACK] = 0.7
+	odds[HairCut.Part.UP] = 0.28
+	odds[HairCut.Part.CENTRE] = 0.5 * PhotoLook.WAY_ODDS
+	read["parts"] = odds
+	var cuts: Array[HairCut] = PhotoLook.cuts_of(read)
+	assert_eq(cuts.map(func(cut: HairCut) -> int: return cut.part), [HairCut.Part.BACK, HairCut.Part.BACK, HairCut.Part.UP, HairCut.Part.UP],
+			"the likeliest first, each as full as it reads and fuller, none for a doubt")
+	assert_almost_eq(cuts[0].volume, 0.9, 1e-5)
+	assert_almost_eq(cuts[1].volume, 1.0, 1e-5, "no fuller than full")
+	assert_almost_eq(cuts[0].curl, 0.5 - PhotoLook.CURL_OVER, 1e-5, "less the curl it reads on straight hair")
+
+
+# Was (2026-12-26): hair tied behind the head read as short, and the woman came out in a man's cut.
+func test_tied_hair_is_worn_tied() -> void:
+	var says: Dictionary = {PhotoLook.HAIR: 4.0, PhotoLook.TIE: 8.0, PhotoLook.PART + HairCut.Part.BACK: 3.0, PhotoLook.CUT: 0.3,
+			PhotoLook.TIED: 2.0}
+	var read: Dictionary = PhotoLook.of_outputs(_outputs(says), _outputs(says))
+	assert_gt(PhotoLook.tied(read, true), 0.8, "a woman's, as the photos taught it")
+	assert_lt(PhotoLook.tied(read, false), 0.01, "a man's, as our own characters did: that output learnt on women alone")
+	var bald: Dictionary = read.duplicate()
+	bald["hair"] = 0.1
+	assert_eq(PhotoLook.tied(bald, true), 0.0, "no hair, none tied")
+	assert_eq(PhotoLook.tied(read, true, 0.9), 0.0, "nor what a hat hides")
+	var cuts: Array[HairCut] = PhotoLook.cuts_of(read)
+	assert_eq(cuts.map(func(cut: HairCut) -> int: return cut.tie), PhotoLook.TIED_WAYS as Array, "every way of tying it, none loose")
+	assert_almost_eq(PhotoHairFit.against(cuts[1], read), 0.0, 1e-5, "what a ponytail hides is not held against it")
+	read["tied"] = PhotoLook.tied(read, false)
+	for cut: HairCut in PhotoLook.cuts_of(read):
+		assert_eq(cut.tie, int(HairCut.Tie.LOOSE), "loose hair is never tied")
+
+
+func test_a_beard_is_told_by_where_it_grows() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({PhotoLook.BEARD: -2.0}), _outputs({PhotoLook.BEARD: -2.0}))
+	assert_eq(PhotoLook.beard_of(read), {"slot": 0, "cut": null}, "none")
+	read["beard"] = 0.9
+	var styles: Array = CharacterAppearance.catalogue()["assets"]["beard"]
+	var kinds: Dictionary = {
+		"full": {&"moustache": 0.8, &"chin": 0.9, &"cheeks": 0.7, &"length": 0.3},
+		"goatee": {&"moustache": 0.8, &"chin": 0.9, &"cheeks": 0.1, &"length": 0.3},
+		"moustache": {&"moustache": 0.8, &"chin": 0.1, &"cheeks": 0.0, &"length": 0.2},
+		"stubble": {&"moustache": 0.8, &"chin": 0.9, &"cheeks": 0.7, &"length": 0.02},
+	}
+	for id: String in kinds:
+		read["beard_cut"] = kinds[id]
+		var beard: Dictionary = PhotoLook.beard_of(read)
+		assert_eq(String(styles[beard["slot"]]["id"]), id)
+		assert_almost_eq((beard["cut"] as BeardCut).chin, float(kinds[id][&"chin"]), 1e-5, "the %s covers what it reads" % id)
+	var worn: BeardCut = PhotoLook.beard_of(read)["cut"]
+	assert_almost_eq(worn.density, BeardCut.preset("stubble").density, 1e-5, "a stubble is as thick as the catalogue's")
+
+
+# Was (2026-12-25): the shadow of a shaven man's beard, which the network reads as a stubble, was drawn as one.
+func test_a_stubble_is_worn_only_where_the_photo_shows_facial_hair() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({PhotoLook.BEARD: 4.0}), _outputs({PhotoLook.BEARD: 4.0}))
+	read["beard_cut"] = {&"moustache": 0.8, &"chin": 0.8, &"cheeks": 0.6, &"length": 0.01}
+	var shaven := {"look": read, "moustache": 0.15, "beard": 0.16, "sideburns": 0.10}
+	assert_true(FaceFromPhoto._beard_of(shaven)["cut"] == null, "the shadow of a shaven beard")
+	var stubbled := {"look": read, "moustache": 0.30, "beard": 0.29, "sideburns": 0.17}
+	assert_true(FaceFromPhoto._beard_of(stubbled)["cut"] != null, "a stubble")
+	shaven["look"] = read.duplicate(true)
+	shaven["look"]["beard_cut"][&"length"] = 0.4
+	assert_true(FaceFromPhoto._beard_of(shaven)["cut"] != null, "a beard long enough to have hairs is the other reading's alone to tell")
+
+
+# Was (2026-12-26, 49 photos): hair worn as the network reads it came out twice as light as its photo's, and black hair auburn.
+func test_hair_is_worn_as_dark_as_it_shows() -> void:
+	var read: Dictionary = PhotoLook.of_outputs(_outputs({}), _outputs({}))
+	var worn := func(eumelanin: float, pheomelanin: float, grey: float, odds: float) -> Dictionary:
+		read["colours"].merge({&"hair_eumelanin": eumelanin, &"hair_pheomelanin": pheomelanin, &"hair_grey": grey}, true)
+		return PhotoLook.colours_of(read, odds)
+	var before: float = -1.0
+	for step in 21:
+		var dark: float = worn.call(step / 20.0, 0.0, 0.0, 0.0)[&"hair_eumelanin"]
+		assert_gte(dark, step / 20.0, "darker than it reads")
+		assert_gte(dark, before, "and the darker it reads the darker it is")
+		before = dark
+	assert_almost_eq(before, 1.0, 1e-5, "the blackest is black")
+	assert_almost_eq(float(worn.call(0.95, PhotoLook.RED_OF_ALL, 0.0, 0.0)[&"hair_pheomelanin"]), 0.0, 1e-5, "black hair has no red")
+	assert_almost_eq(float(worn.call(0.4, 0.8, 0.0, 0.0)[&"hair_pheomelanin"]), 0.8, 1e-5, "red hair keeps its own")
+	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.6)[&"hair_grey"]), 0.0, 1e-5, "no grey where the other reading doubts of it")
+	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.95)[&"hair_grey"]), 0.5 * PhotoLook.GREY_WORN, 1e-5, "and some where it does not")
+
+
+func test_hair_is_made_lighter_by_its_grey_then_its_pigment() -> void:
+	var look := CharacterAppearance.new()
+	look.hair_eumelanin = 0.5
+	look.hair_grey = 0.0
+	PhotoLook.lighten_hair(look, 0.45)
+	assert_almost_eq(look.hair_eumelanin, 0.5 - 0.45 / PhotoLook.EUMELANIN_DARKER, 1e-5, "no grey: less pigment")
+	assert_eq(look.hair_grey, 0.0)
+	look.hair_eumelanin = 0.5
+	look.hair_grey = 0.4
+	PhotoLook.lighten_hair(look, -0.36)
+	assert_almost_eq(look.hair_grey, 0.4 - 0.36 / PhotoLook.GREY_LIGHTER, 1e-5, "grey hair too light: less of it is grey")
+	assert_almost_eq(look.hair_eumelanin, 0.5, 1e-5)
+	PhotoLook.lighten_hair(look, -10.0)
+	assert_eq(Vector2(look.hair_grey, look.hair_eumelanin), Vector2(0.0, 1.0), "no darker than black")
+
+
+func test_the_distance_to_the_hairs_edge() -> void:
+	var script: Script = NativeScript.load_usable(PhotoHairFit.NATIVE_PATH, ["Edge"])
+	assert_true(script != null, "PhotoHairNative.cs must load, or this tests nothing (rebuild the C#)")
+	if script == null:
+		return
+	# A band of hair, columns 10 to 19 of 40, over every row.
+	var hair := PackedFloat32Array()
+	hair.resize(40 * 12)
+	for i in hair.size():
+		hair[i] = 1.0 if i % 40 >= 10 and i % 40 < 20 else 0.0
+	var edge: PackedFloat32Array = script.new().call("Edge", 40, 12, hair, 6.0)
+	var row: int = 6 * 40
+	assert_almost_eq(edge[row + 10], 0.5, 1e-4, "the first cell of the hair is half a cell inside")
+	assert_almost_eq(edge[row + 9], -0.5, 1e-4, "and the one before it half a cell out")
+	assert_almost_eq(edge[row + 6], -3.5, 1e-4)
+	assert_almost_eq(edge[row + 14], 4.5, 1e-4)
+	assert_almost_eq(edge[row + 35], -6.0, 1e-4, "no further than asked")
+
+
+## The photo of a face whose hair is [param cut]: { "image", "detection" (its mask repainted), "laid": the fit it was drawn by }.
+func _haired(look: CharacterAppearance, cut: HairCut) -> Dictionary:
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, true)
+	var laid := PhotoHairFit.new()
+	if not laid.add(look, image, detection):
+		return {}
+	var drawn: Image = laid.drawn(cut)
+	var view: Dictionary = laid.seen()
+	var mask: Image = detection["mask"]
+	for y in mask.get_height():
+		for x in mask.get_width():
+			var at := Vector2i(((Vector2(x + 0.5, y + 0.5) - (view["corner"] as Vector2)) / float(view["cell"])).floor())
+			var hair: bool = Rect2i(Vector2i.ZERO, view["size"]).has_point(at) and drawn.get_pixelv(at).r8 == 2
+			if hair or mask.get_pixel(x, y).r8 == PhotoHairFit.CLASS_HAIR:
+				mask.set_pixel(x, y, Color8(PhotoHairFit.CLASS_HAIR if hair else 0, 0, 0))
+	return {"image": image, "detection": detection, "laid": laid}
+
+
+func test_a_cut_is_moved_until_it_covers_the_photos_hair() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoHairFit needs its C# (rebuild it)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var worn := HairCut.new()
+	worn.part = HairCut.Part.CENTRE
+	worn.length = 0.5
+	var photo: Dictionary = _haired(look, worn)
+	assert_false(photo.is_empty(), "the head laid on the photo")
+	if photo.is_empty():
+		return
+	var laid := PhotoHairFit.new()
+	var none := PackedFloat32Array()
+	none.resize((photo["laid"] as PhotoHairFit).seen()["hair"].size())  # its hair is what a cut covers laid, no more
+	assert_true(laid.add(look, photo["image"], photo["detection"], {}, none))
+	var short: HairCut = HairCut.from_bytes(worn.to_bytes())
+	short.length = 0.35
+	var found: Dictionary = laid.best([short] as Array[HairCut])
+	gut.p("hair of length 0.50, tried from 0.35: %.2f, gap %.2f for %.2f, its own %.2f" % [
+			(found["cut"] as HairCut).length, found["gap"], found["start"], laid.gap_of(worn)])
+	assert_lt(float(found["gap"]), 0.75 * float(found["start"]), "it covers the photo's hair better than what it started from")
+	assert_almost_eq((found["cut"] as HairCut).length, 0.5, 0.08, "by growing")
+	# What a cut shows once drawn is not where it is laid: how far it goes past, about each cell.
+	var view: Dictionary = laid.seen()
+	var size: Vector2i = view["size"]
+	var drawn: PackedByteArray = laid.drawn(worn).get_data()
+	var shown := PackedFloat32Array()
+	for cell in drawn:
+		shown.append(1.0 if cell == 2 else 0.0)
+	assert_almost_eq(_mean(laid.over(worn, shown)), 0.0, 0.05, "a character that shows its hair where it was laid")
+	var edge: PackedFloat32Array = view["native"].call("Edge", size.x, size.y, shown, 8.0)
+	for i in shown.size():
+		shown[i] = 1.0 if edge[i] > 2.0 else 0.0
+	assert_between(_mean(laid.over(worn, shown)), 0.5, 3.0, "one whose hair shows two cells short of it, about its edge")
+	assert_almost_eq(laid.gap_shown(view), 0.0, 1e-5, "the photo's own hair is no way from it")
+	var turned: Dictionary = {"hair": view["hair"], "across": PackedFloat32Array(), "lean": PackedFloat32Array()}
+	for key: String in ["across", "lean"]:
+		for value: float in view[key]:
+			turned[key].append(-value)
+	assert_gt(laid.gap_shown(turned), 0.1, "the same hair combed across it is")
+
+
+func _mean(values: PackedFloat32Array) -> float:
+	var sum: float = 0.0
+	for v in values:
+		sum += v
+	return sum / maxi(values.size(), 1)
+
+
+# Was (2026-12-26): what a cut goes past its place was told up to six cells (2 cm) beside where it does.
+func test_the_means_of_a_grid_stay_in_their_place() -> void:
+	var size := Vector2i(134, 179)
+	var across := PackedFloat32Array()
+	var down := PackedFloat32Array()
+	for y in size.y:
+		for x in size.x:
+			across.append(x)
+			down.append(y)
+	across = PhotoHairFit._around(across, size, 134.0)
+	down = PhotoHairFit._around(down, size, 179.0)
+	assert_eq(across.size(), size.x * size.y, "as many cells")
+	for cell: Vector2i in [Vector2i(20, 20), Vector2i(67, 90), Vector2i(110, 160)]:
+		assert_almost_eq(across[cell.y * size.x + cell.x], float(cell.x), 1.0, "%s, across" % cell)
+		assert_almost_eq(down[cell.y * size.x + cell.x], float(cell.y), 1.0, "%s, down" % cell)
+
+
+# Was (2026-12-26): a woman whose long hair the wind blew about had it stand a forearm high.
+func test_long_hair_is_read_as_no_crest() -> void:
+	var odds: Dictionary = {}
+	for part in PhotoLook.PARTS:
+		odds[PhotoLook.PART + part] = 3.0 if part == HairCut.Part.CREST else (1.0 if part == HairCut.Part.UP else 0.0)
+	for length: float in [0.3, 0.85]:
+		var outputs: PackedFloat32Array = _outputs(odds.merged({PhotoLook.CUT: length}))
+		var read: Dictionary = PhotoLook.of_outputs(outputs, outputs)
+		var sum: float = 0.0
+		for share: float in read["parts"]:
+			sum += share
+		assert_almost_eq(sum, 1.0, 1e-4, "shares")
+		assert_eq(PhotoLook.likeliest(read["parts"]), HairCut.Part.CREST if length < 0.5 else HairCut.Part.UP, "%.2f long" % length)
+		var crests: Array = PhotoLook.cuts_of(read).filter(func(cut: HairCut) -> bool: return cut.part == HairCut.Part.CREST)
+		assert_eq(crests.is_empty(), length > 0.5, "%.2f long: a crest is tried on short hair only" % length)
+
+
+func test_going_against_the_network_costs() -> void:
+	var told: Dictionary = PhotoLook.of_outputs(_outputs({}), _outputs({}))
+	told["cut"][&"length"] = 0.4
+	told["cut"][&"fringe"] = 0.3
+	var odds := PackedFloat32Array([0.02, 0.0, 0.8, 0.1, 0.05, 0.0, 0.03])
+	told["parts"] = odds
+	var own: HairCut = PhotoLook.cuts_of(told)[0]
+	assert_almost_eq(PhotoHairFit.against(own, told), 0.0, 1e-5, "its own cut costs nothing")
+	assert_eq(PhotoHairFit.against(own, {}), 0.0, "nor any where nothing was read")
+	var other: HairCut = HairCut.from_bytes(own.to_bytes())
+	other.length = 0.45
+	var near: float = PhotoHairFit.against(other, told)
+	other.length = 0.6
+	assert_gt(PhotoHairFit.against(other, told), 4.0 * near, "further costs more, more than in proportion")
+	other = HairCut.from_bytes(own.to_bytes())
+	other.part = HairCut.Part.RIGHT
+	var likely: float = PhotoHairFit.against(other, told)
+	other.part = HairCut.Part.UP
+	assert_gt(PhotoHairFit.against(other, told), likely, "a way of combing it costs as it is unlikely")
+
+
+## The photo of [param image] seen as the mirror sees a character ([param from]: PhotoMirror.stand's), [param wide] times as wide.
+func _as_seen(image: Image, from: Dictionary, wide: float = 1.0) -> Image:
+	var corner: Vector2 = PhotoMirror.corner(from)
+	var side: float = 2.0 * PhotoMirror.HALF_SIDE * float(from["unit"])
+	var square: Image = Image.create_empty(ceili(side), ceili(side), false, Image.FORMAT_RGB8)
+	square.fill(Color(0.1, 0.1, 0.12))
+	square.blit_rect(image, Rect2i(Vector2i.ZERO, image.get_size()), -Vector2i(corner.round()))
+	square.resize(roundi(PhotoMirror.SIZE * wide), PhotoMirror.SIZE, Image.INTERPOLATE_CUBIC)
+	var out: Image = Image.create_empty(PhotoMirror.SIZE, PhotoMirror.SIZE, false, Image.FORMAT_RGB8)
+	out.blit_rect(square, Rect2i((square.get_width() - PhotoMirror.SIZE) / 2, 0, PhotoMirror.SIZE, PhotoMirror.SIZE), Vector2i.ZERO)
+	return out
+
+
+func test_a_character_is_put_right_by_what_it_shows() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var made: Dictionary = FaceFromPhoto.make([image] as Array[Image])
+	var mirror := PhotoMirror.new(made)
+	var from: Dictionary = mirror.view()
+	assert_almost_eq((from["towards"] as Vector3).length(), 1.0, 1e-4, "how the photo looks at the head")
+	# A picture of the character that would be the photo itself, then one of a face a tenth wider.
+	var same: Image = _as_seen(image, from)
+	var wide: Image = _as_seen(image, from, 1.1)
+	var first: CharacterAppearance = mirror.look()
+	var again: CharacterAppearance = mirror.put_right(wide, from)
+	assert_ne(again.encode(), first.encode(), "a face shown too wide is built again")
+	var from_again: Dictionary = mirror.view()
+	mirror.put_right(_as_seen(image, from_again), from_again)
+	gut.p("gaps %s, of the hair %s, of the brows %s" % [mirror.gaps, mirror.hair_gaps, mirror.brow_gaps])
+	assert_lt(mirror.gaps[1], 0.12, "the photo itself is no way from it")
+	assert_gt(mirror.gaps[0], 2.0 * mirror.gaps[1], "the wide face was")
+	assert_lt(mirror.hair_gaps[1], mirror.hair_gaps[0], "and its hair")
+	assert_almost_eq(mirror.brow_gaps[1], 0.0, 0.35, "the photo's brows are the photo's")
+	# Whatever comes after, the character that showed the nearest is the one kept.
+	var last: Dictionary = mirror.view()
+	var kept: CharacterAppearance = mirror.settle(_as_seen(image, last, 1.1), last)
+	assert_eq(kept.modifiers, again.modifiers, "the second was the nearest: its face")
+	assert_eq(mirror.gaps.size(), 3, "each picture judged once")
+	assert_eq(same.get_size(), Vector2i(PhotoMirror.SIZE, PhotoMirror.SIZE))
+
+
+func test_hair_that_shows_too_light_is_made_darker() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var made: Dictionary = FaceFromPhoto.make([image] as Array[Image])
+	# Read as brown: the photo's own is as dark as hair gets.
+	made["seen"]["traits"]["look"]["colours"]["hair_eumelanin"] = 0.6
+	FaceFromPhoto.wear_colours(made["look"], made["seen"])
+	var mirror := PhotoMirror.new(made)
+	var from: Dictionary = mirror.view()
+	var pale: Image = _as_seen(image, from)
+	var seen: Dictionary = FaceFromPhoto.detector().call("Detect", pale, true)
+	for y in pale.get_height():
+		for x in pale.get_width():
+			if (seen["mask"] as Image).get_pixel(x, y).r8 == PhotoHairFit.CLASS_HAIR:
+				pale.set_pixel(x, y, pale.get_pixel(x, y).lerp(Color.WHITE, 0.25))
+	var first: float = mirror.look().hair_eumelanin
+	var again: CharacterAppearance = mirror.put_right(pale, from)
+	gut.p("eumelanin %.2f, then %.2f" % [first, again.hair_eumelanin])
+	assert_gt(again.hair_eumelanin, first + 0.05, "hair drawn lighter than the photo's is made darker")
+
+
+func test_brows_are_asked_what_they_lacked() -> void:
+	var want: Dictionary = {"head": 0.10, "body": 0.09, "tail": 0.05, "depth": 0.7}
+	var shown: Dictionary = {"head": 0.12, "body": 0.09, "tail": -1.0, "depth": 0.9}
+	var next: Dictionary = PhotoBrows.corrected(want, want, shown, 1.0)
+	assert_almost_eq(float(next["head"]), 0.08, 1e-5, "too heavy at the head: less is asked")
+	assert_almost_eq(float(next["body"]), 0.09, 1e-5)
+	assert_almost_eq(float(next["tail"]), 0.05, 1e-5, "one that was not read is left")
+	assert_almost_eq(float(PhotoBrows.corrected(want, want, shown, 0.5)["depth"]), 0.6, 1e-5, "half the way")
+	assert_almost_eq(PhotoBrows.gap_of(want, want), 0.0, 1e-6)
+	assert_gt(PhotoBrows.gap_of(want, shown), 1.0, "further than one spread of what a style reads")
+	assert_eq(PhotoBrows.gap_of({}, shown), 0.0, "nothing read on the photo, nothing to judge")
+	# Was (2026-12-26): a character whose fringe hid its brows was the nearest of all, and they were never put right.
+	var hidden: Dictionary = {"head": -1.0, "body": -1.0, "tail": -1.0, "depth": -1.0}
+	assert_almost_eq(PhotoBrows.gap_of(want, hidden), PhotoBrows.HIDDEN, 1e-5, "brows that do not show are no match")
+	assert_gt(PhotoBrows.gap_of(want, hidden), PhotoBrows.gap_of(want, shown), "worse than some a little too heavy")

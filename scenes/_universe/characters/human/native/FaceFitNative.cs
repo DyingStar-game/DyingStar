@@ -4,20 +4,109 @@ using Godot;
 /// <summary>
 /// A face's shape from its landmarks on one or more photos (FaceFit, the game's photo-to-character): the weights of a
 /// few shape keys (FLAME's identity directions, some of the creator's sliders) that make our head's landmarks land
-/// on the photos' -- the method of tools/character/face_survey/fit.py, without Python. Rounds alternate:
-///   1. each photo's pose (scale, rotation, shift) by a weighted similarity fit of our head's landmarks onto the
-///      photo's (Horn's quaternion method, in 3D with MediaPipe's depth);
-///   2. the weights, every photo at once, by regularised least squares in the cameras' frames (MediaPipe's depth
-///      counts DepthWeight of x and y), each key held to its bounds.
+/// on the photos'. Rounds alternate:
+///   1. how the head stands on each photo (Stance): its size, turn and place, and from how near it was taken, by Gauss-Newton on what
+///      the photo shows, x and y, from a similarity that MediaPipe's depth starts;
+///   2. the weights, every photo at once, by regularised least squares on the photos' x and y, each key held to its bounds.
+/// MediaPipe's depth is no measure of a face but its guess from a mean one: followed, even at 0.15 of x and y, it spoilt the noses (NoW's
+/// scans, 2026-12-26: 1.86 mm off, 1.68 without, a mean face's 1.66).
 /// The landmarks' model (their positions on the base head and each key's displacement of them) comes from the
 /// bank (FaceFit.gd samples it); this only solves.
 /// </summary>
 public partial class FaceFitNative : RefCounted
 {
-    private const double DepthWeight = 0.15;
+    /// <summary>
+    /// How near a photo was taken, 1 over the metres to the head: what is likely before its landmarks say, how far they may take it from
+    /// there, and how exact one of them is on the head (m). A face from an arm's length has a nose a tenth larger than from across a room. On
+    /// NoW's photos (2026-12-26) the selfies come out at 0.52 m, those somebody else took with a phone at 0.7 to 0.9.
+    /// </summary>
+    private const double UsualNear = 0.7, NearSpread = 0.8, MostNear = 3.0, LandmarkNoise = 0.35e-3;
+    /// <summary>Gauss-Newton's steps for a stance: from nowhere, and from the last round's.</summary>
+    private const int StanceSteps = 8, StanceAgain = 3;
+
+    /// <summary>
+    /// How a head stands on a photo: a point h of it (m) is at q = Turn * (h - Middle) before the camera (x right, y up, z towards it, m), and falls
+    /// on the photo at At + Scale * q / (1 - Near * q.z) (pixels, y up). At.z is where MediaPipe's depth has the head's middle.
+    /// </summary>
+    private struct Stance
+    {
+        public Vector3 Middle, At;
+        public double Scale, Near;
+        public Basis Turn;
+
+        public readonly Vector3 Before(Vector3 point) => Turn * (point - Middle);
+
+        public readonly Vector2 Lay(Vector3 before)
+        {
+            double size = Scale / (1.0 - Near * before.Z);
+            return new Vector2((float)(At.X + size * before.X), (float)(At.Y + size * before.Y));
+        }
+
+        /// <summary>
+        /// { "scale", "basis", "origin" }: photo = scale * basis * head + origin in (x, -y, -z) pixels, for a head seen from afar, and "pivot", "near" (1 over
+        /// pixels): what lies past the pivot's depth is drawn towards it (Bent).
+        /// </summary>
+        public readonly Godot.Collections.Dictionary Told() => new()
+        {
+            ["scale"] = Scale, ["basis"] = Turn, ["origin"] = At - Turn * Middle * (float)Scale, ["pivot"] = At, ["near"] = Near / Scale,
+        };
+    }
+
+    /// <summary>
+    /// Where a point laid as from afar (photo = scale * basis * head + origin, Stance.Told) falls on a photo taken from near: drawn away from
+    /// [pivot] the more, the nearer the camera it is.
+    /// </summary>
+    public static Vector3 Bent(Vector3 laid, Vector3 pivot, double near)
+    {
+        double size = 1.0 / Math.Max(1.0 - near * (laid.Z - pivot.Z), 0.1);
+        return new Vector3((float)(pivot.X + (laid.X - pivot.X) * size), (float)(pivot.Y + (laid.Y - pivot.Y) * size), laid.Z);
+    }
+
     /// <summary>A landmark counts on a photo as its skin faces the camera: none under this cosine, all over the second
     /// (on a profile, the hidden half's landmarks are MediaPipe's guesses).</summary>
     private const double HiddenBelow = 0.05, SeenAbove = 0.35;
+
+    /// <summary>
+    /// How far a surface reaches from [centre] along each of [ways] (unit vectors), in the photo's pixels (x right, y down) once
+    /// [toPhoto] has laid it there, as from afar, and [pivot] and [near] from as near as it was taken (Bent): per way the furthest crossing
+    /// with a side of one of its [triangles] (three of [points] each), 0 where there is none. A head's outline, whatever way it is
+    /// turned (PhotoOutline).
+    /// </summary>
+    public float[] Reach(Vector3[] points, int[] triangles, Transform3D toPhoto, Vector3 pivot, double near, Vector2 centre, Vector2[] ways)
+    {
+        var x = new double[points.Length];
+        var y = new double[points.Length];
+        var laid = new bool[points.Length];
+        foreach (int i in triangles)
+        {
+            if (laid[i])
+                continue;
+            Vector3 p = Bent(toPhoto * points[i], pivot, near);
+            x[i] = p.X - centre.X;
+            y[i] = -p.Y - centre.Y;
+            laid[i] = true;
+        }
+        var reach = new float[ways.Length];
+        for (int w = 0; w < ways.Length; w++)
+        {
+            double dx = ways[w].X, dy = ways[w].Y, most = 0.0;
+            for (int t = 0; t < triangles.Length; t += 3)
+            {
+                for (int e = 0; e < 3; e++)
+                {
+                    int a = triangles[t + e], b = triangles[t + (e + 1) % 3];
+                    double ca = dx * y[a] - dy * x[a], cb = dx * y[b] - dy * x[b];
+                    if (ca * cb > 0.0 || ca == cb)
+                        continue;
+                    double f = ca / (ca - cb), at = (dx * x[a] + dy * y[a]) * (1.0 - f) + (dx * x[b] + dy * y[b]) * f;
+                    if (at > most)
+                        most = at;
+                }
+            }
+            reach[w] = (float)most;
+        }
+        return reach;
+    }
 
     /// <summary>
     /// [baseLandmarks]: our head's N landmarks (m, +Y up, the face looking along +Z), [normals]: their skin's normals.
@@ -25,20 +114,24 @@ public partial class FaceFitNative : RefCounted
     /// displacement of them at weight 1. [lower] / [upper]: each key's bounds; [prior]: each key's ridge (m^2 a unit
     /// of weight squared, per unit of landmark weight). [landmarkWeights]: per landmark (0 to leave it out).
     /// [views]: per photo a Dictionary { "points": Vector3[] N (photo pixels: x right, y down, z MediaPipe's: towards
-    /// the camera negative), "weight": float }. Returns { "weights": float[] K, "poses": Array of { "scale", "basis",
-    /// "origin" } (photo = scale * basis * head + origin, in (x, -y, -z) pixels), "rms": residual (m, on the head) }.
-    /// [priorMean]: per key, the weight its ridge pulls it towards (the learned shape's, Predict + FitShape), or
-    /// null / empty for none (0).
+    /// the camera negative), "weight": float, "near": 1 over the metres it was taken from, looked for without it }. Returns { "weights":
+    /// float[] K, "poses": an Array of Stance.Told()'s, "nears": float[] (1 over metres, per photo), "rms": residual (m, on the head) }.
+    /// [priorMean]: per key, the weight its ridge pulls it towards, or null / empty for none (0). [loadDown] / [loadUp]: what a key loads
+    /// the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and [budget] the most they may come to together:
+    /// the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such limit. [loadAfter]: per key, what is added
+    /// to its weight once the face is fitted, which loads it too (null / empty: nothing).
     /// </summary>
     public Godot.Collections.Dictionary Fit(Vector3[] baseLandmarks, Vector3[] normals, float[] deltas, float[] lower, float[] upper,
-        float[] prior, float[] landmarkWeights, Godot.Collections.Array views, int rounds, float[] priorMean = null)
+        float[] prior, float[] landmarkWeights, Godot.Collections.Array views, int rounds, float[] priorMean = null, float[] loadDown = null,
+        float[] loadUp = null, double budget = 0.0, float[] loadAfter = null)
     {
         int n = baseLandmarks.Length;
         int k = prior.Length;
         var w = new double[k];
         for (int j = 0; priorMean != null && j < Math.Min(k, priorMean.Length); j++)
             w[j] = priorMean[j];
-        var poses = new (double s, Basis r, Vector3 t)[views.Count];
+        var poses = new Stance[views.Count];
+        var near = new double[views.Count];
         var obs = new Vector3[views.Count][];
         var viewWeight = new double[views.Count];
         for (int v = 0; v < views.Count; v++)
@@ -49,10 +142,12 @@ public partial class FaceFitNative : RefCounted
             for (int i = 0; i < n; i++)
                 obs[v][i] = new Vector3(pts[i].X, -pts[i].Y, -pts[i].Z);
             viewWeight[v] = view.ContainsKey("weight") ? (double)view["weight"] : 1.0;
+            near[v] = view.ContainsKey("near") ? (double)view["near"] : -1.0;
         }
         var head = new Vector3[n];
         var seen = new float[views.Count][];
         double rms = 0.0;
+        double price = 0.0;  // what a unit of load costs, once the budget is full (SolveWithin)
         for (int round = 0; round < rounds; round++)
         {
             for (int i = 0; i < n; i++)
@@ -69,45 +164,216 @@ public partial class FaceFitNative : RefCounted
             }
             for (int v = 0; v < views.Count; v++)
             {
-                // Twice: the pose from every landmark, then from those it shows only.
-                poses[v] = Similarity(head, obs[v], landmarkWeights);
-                seen[v] = Visible(normals, landmarkWeights, poses[v].r);
-                poses[v] = Similarity(head, obs[v], seen[v]);
-                seen[v] = Visible(normals, landmarkWeights, poses[v].r);
+                if (round == 0)
+                    poses[v] = StanceOf(head, normals, landmarkWeights, obs[v], near[v]);
+                else
+                    Settle(ref poses[v], head, normals, landmarkWeights, obs[v], near[v] < 0.0, StanceAgain);
+                seen[v] = Visible(normals, landmarkWeights, poses[v].Turn);
             }
-            w = SolveWeights(baseLandmarks, deltas, lower, upper, prior, priorMean, seen, obs, poses, viewWeight, out rms);
+            w = SolveWeights(baseLandmarks, deltas, lower, upper, prior, priorMean, seen, obs, poses, viewWeight,
+                new Limits(loadDown, loadUp, loadAfter, budget, k), round < rounds - 1 ? 2 : 8, head, w, ref price, out rms);
         }
         var weights = new float[k];
         for (int j = 0; j < k; j++)
             weights[j] = (float)w[j];
         var poseArray = new Godot.Collections.Array();
-        foreach (var (s, r, t) in poses)
-            poseArray.Add(new Godot.Collections.Dictionary { ["scale"] = s, ["basis"] = r, ["origin"] = t });
-        return new Godot.Collections.Dictionary { ["weights"] = weights, ["poses"] = poseArray, ["rms"] = rms };
+        var nears = new float[views.Count];
+        for (int v = 0; v < views.Count; v++)
+        {
+            poseArray.Add(poses[v].Told());
+            nears[v] = (float)poses[v].Near;
+        }
+        return new Godot.Collections.Dictionary { ["weights"] = weights, ["poses"] = poseArray, ["nears"] = nears, ["rms"] = rms };
     }
 
     /// <summary>
-    /// Where a head's landmarks fall on a photo, the head as it is (no key solved): [head] its N landmarks (m),
-    /// [normals] and [landmarkWeights] as Fit's, [points] the photo's (pixels, as Fit's views). Returns N points in the
-    /// photo's pixels (x right, y down), the head posed on the photo as Fit poses it. What a fitted face still misses
-    /// of its photo, to draw over it (FaceFit.placed).
+    /// [deltas] (K keys x N points x 3) with the keys from [first] on replaced by as many that each move several of them at once: the j-th
+    /// new one moves them by the j-th column of [root] (rows: the old keys, one after the other).
     /// </summary>
-    public Vector2[] Place(Vector3[] head, Vector3[] normals, float[] landmarkWeights, Vector3[] points)
+    public float[] Mixed(float[] deltas, int keys, int first, float[] root)
     {
-        int n = head.Length;
-        var obs = new Vector3[n];
-        for (int i = 0; i < n; i++)
-            obs[i] = new Vector3(points[i].X, -points[i].Y, -points[i].Z);
-        var pose = Similarity(head, obs, landmarkWeights);
-        float[] seen = Visible(normals, landmarkWeights, pose.Item2);
-        pose = Similarity(head, obs, seen);
-        var placed = new Vector2[n];
-        for (int i = 0; i < n; i++)
+        int count = (int)Math.Round(Math.Sqrt(root.Length)), each = deltas.Length / Math.Max(keys, 1);
+        var mixed = (float[])deltas.Clone();
+        for (int j = 0; j < count; j++)
         {
-            Vector3 p = (float)pose.Item1 * (pose.Item2 * head[i]) + pose.Item3;
-            placed[i] = new Vector2(p.X, -p.Y);
+            int to = (first + j) * each;
+            Array.Clear(mixed, to, each);
+            for (int k = 0; k < count; k++)
+            {
+                float share = root[k * count + j];
+                int from = (first + k) * each;
+                for (int i = 0; share != 0.0f && i < each; i++)
+                    mixed[to + i] += share * deltas[from + i];
+            }
         }
-        return placed;
+        return mixed;
+    }
+
+    /// <summary>
+    /// The smallest change of a head fitted to a photo's landmarks that brings its outline to the photo's: its keys' steps. [marks] (K keys x N
+    /// landmarks x 3): what each key moves of the landmarks at weight 1 (m), [landmarkWeights]: how much each counts (the mean of them is what
+    /// a move is counted in); [prior]: each key's ridge (m^2 a unit of weight squared); [moves] (K x R): how far it moves the outline along each
+    /// ray (m), [gap]: how much further each ray must go (m), [counts]: how much its square counts against the landmarks' mean (0: not told).
+    /// </summary>
+    public float[] Outlined(float[] marks, float[] landmarkWeights, float[] prior, float[] moves, float[] gap, float[] counts)
+    {
+        int k = prior.Length, n = landmarkWeights.Length, rays = gap.Length;
+        double total = 0.0;
+        foreach (float weight in landmarkWeights)
+            total += weight;
+        var a = new double[k, k];
+        var b = new double[k];
+        for (int j = 0; j < k; j++)
+        {
+            for (int l = 0; l <= j; l++)
+            {
+                double sum = 0.0;
+                for (int i = 0; i < n; i++)
+                {
+                    int p = (j * n + i) * 3, q = (l * n + i) * 3;
+                    sum += landmarkWeights[i] * ((double)marks[p] * marks[q] + (double)marks[p + 1] * marks[q + 1] + (double)marks[p + 2] * marks[q + 2]);
+                }
+                sum /= Math.Max(total, 1e-9);
+                for (int r = 0; r < rays; r++)
+                    sum += counts[r] * (double)moves[j * rays + r] * moves[l * rays + r];
+                a[j, l] = a[l, j] = sum;
+            }
+            a[j, j] += prior[j];
+            for (int r = 0; r < rays; r++)
+                b[j] += counts[r] * (double)moves[j * rays + r] * gap[r];
+        }
+        double[] steps = SolveFixed(a, b, new double?[k]);
+        var told = new float[k];
+        for (int j = 0; j < k; j++)
+            told[j] = (float)steps[j];
+        return told;
+    }
+
+    /// <summary>
+    /// How a head stands on a photo, as Fit poses it (Stance.Told()), the head as it is (no key solved): [head] its N landmarks (m), [normals]
+    /// and [landmarkWeights] as Fit's, [points] the photo's (pixels, as Fit's views), [near] 1 over the metres it was taken from, looked for
+    /// under 0.
+    /// </summary>
+    public Godot.Collections.Dictionary Pose(Vector3[] head, Vector3[] normals, float[] landmarkWeights, Vector3[] points, double near)
+    {
+        return StanceOf(head, normals, landmarkWeights, Observed(points), near).Told();
+    }
+
+    /// <summary>
+    /// Where the points [head] (m) fall on a photo they stand on as [told] says (Pose's or one of Fit's "poses"): its pixels (x right, y down).
+    /// </summary>
+    public Vector2[] Lay(Vector3[] head, Godot.Collections.Dictionary told)
+    {
+        double scale = (double)told["scale"], near = (double)told["near"];
+        var basis = (Basis)told["basis"];
+        Vector3 origin = (Vector3)told["origin"], pivot = (Vector3)told["pivot"];
+        var laid = new Vector2[head.Length];
+        for (int i = 0; i < head.Length; i++)
+        {
+            Vector3 p = Bent(basis * head[i] * (float)scale + origin, pivot, near);
+            laid[i] = new Vector2(p.X, -p.Y);
+        }
+        return laid;
+    }
+
+    /// <summary>A photo's landmarks (pixels: x right, y down, MediaPipe's depth) as the camera has them: x right, y up, z towards it.</summary>
+    private static Vector3[] Observed(Vector3[] points)
+    {
+        var seen = new Vector3[points.Length];
+        for (int i = 0; i < points.Length; i++)
+            seen[i] = new Vector3(points[i].X, -points[i].Y, -points[i].Z);
+        return seen;
+    }
+
+    /// <summary>The stance of [head] on a photo ([obs]: Observed's), as near as [near] says, or as its landmarks do under 0.</summary>
+    private static Stance StanceOf(Vector3[] head, Vector3[] normals, float[] weights, Vector3[] obs, double near)
+    {
+        // Twice: a similarity by every landmark, then by those it shows only.
+        var laid = Similarity(head, obs, weights);
+        laid = Similarity(head, obs, Visible(normals, weights, laid.Item2));
+        Vector3 middle = Vector3.Zero;
+        double sum = 0.0;
+        for (int i = 0; i < head.Length; i++)
+        {
+            if (weights[i] <= 0.0f)
+                continue;
+            middle += head[i] * weights[i];
+            sum += weights[i];
+        }
+        middle /= (float)sum;
+        var stance = new Stance
+        {
+            Middle = middle, Scale = laid.Item1, Turn = laid.Item2, Near = near < 0.0 ? UsualNear : near,
+            At = laid.Item2 * middle * (float)laid.Item1 + laid.Item3,
+        };
+        Settle(ref stance, head, normals, weights, obs, near < 0.0, StanceSteps);
+        return stance;
+    }
+
+    /// <summary>
+    /// Gauss-Newton's [steps] of a stance on the landmarks' x and y: its turn, place and size and, where [free], from how near it was taken.
+    /// </summary>
+    private static void Settle(ref Stance stance, Vector3[] head, Vector3[] normals, float[] weights, Vector3[] obs, bool free, int steps)
+    {
+        const int Unknown = 7;
+        var row = new double[2, Unknown];
+        for (int step = 0; step < steps; step++)
+        {
+            float[] shown = Visible(normals, weights, stance.Turn);
+            var m = new double[Unknown, Unknown];
+            var g = new double[Unknown];
+            double sum = 0.0, scale = stance.Scale, near = stance.Near;
+            for (int i = 0; i < head.Length; i++)
+            {
+                double w = shown[i];
+                if (w <= 0.0)
+                    continue;
+                sum += w;
+                Vector3 q = stance.Before(head[i]);
+                double f = 1.0 / (1.0 - near * q.Z), bend = f * f * near;
+                double[] off = { (obs[i].X - stance.At.X) / scale - q.X * f, (obs[i].Y - stance.At.Y) / scale - q.Y * f };
+                for (int axis = 0; axis < 2; axis++)
+                {
+                    double at = axis == 0 ? q.X : q.Y;
+                    // Turned a little about x, y, z: q moves by the axis crossed with it.
+                    row[axis, 0] = (axis == 0 ? 0.0 : -q.Z * f) + at * bend * q.Y;
+                    row[axis, 1] = (axis == 0 ? q.Z * f : 0.0) - at * bend * q.X;
+                    row[axis, 2] = axis == 0 ? -q.Y * f : q.X * f;
+                    row[axis, 3] = axis == 0 ? 1.0 : 0.0;
+                    row[axis, 4] = axis == 0 ? 0.0 : 1.0;
+                    row[axis, 5] = at * f;
+                    row[axis, 6] = at * f * f * q.Z;
+                    for (int a = 0; a < Unknown; a++)
+                    {
+                        g[a] += w * row[axis, a] * off[axis];
+                        for (int b = 0; b < Unknown; b++)
+                            m[a, b] += w * row[axis, a] * row[axis, b];
+                    }
+                }
+            }
+            if (free)
+            {
+                double hold = LandmarkNoise * LandmarkNoise * sum / (NearSpread * NearSpread);
+                m[6, 6] += hold;
+                g[6] += hold * (UsualNear - near);
+            }
+            else
+            {
+                for (int a = 0; a < Unknown; a++)
+                    m[6, a] = m[a, 6] = 0.0;
+                m[6, 6] = 1.0;
+                g[6] = 0.0;
+            }
+            for (int a = 0; a < Unknown; a++)
+                m[a, a] *= 1.0 + 1e-9;
+            double[] d = SolveFixed(m, g, new double?[Unknown]);
+            var turned = new Vector3((float)d[0], (float)d[1], (float)d[2]);
+            if (turned.Length() > 1e-12)
+                stance.Turn = new Basis(turned.Normalized(), turned.Length()) * stance.Turn;
+            stance.At += new Vector3((float)(d[3] * scale), (float)(d[4] * scale), 0.0f);
+            stance.Scale = scale * Math.Exp(Math.Clamp(d[5], -0.2, 0.2));
+            stance.Near = Math.Clamp(near + d[6], 0.0, MostNear);
+        }
     }
 
     /// <summary>Per landmark, its weight on a photo seen from [r]: as its skin faces the camera.</summary>
@@ -235,47 +501,65 @@ public partial class FaceFitNative : RefCounted
     // --- weights: regularised least squares in the cameras' frames ---------------------------------------
 
     private static double[] SolveWeights(Vector3[] baseLandmarks, float[] deltas, float[] lower, float[] upper, float[] prior,
-        float[] priorMean, float[][] landmarkWeights, Vector3[][] obs, (double s, Basis r, Vector3 t)[] poses, double[] viewWeight, out double rms)
+        float[] priorMean, float[][] landmarkWeights, Vector3[][] obs, Stance[] poses, double[] viewWeight,
+        Limits limits, int steps, Vector3[] about, double[] so, ref double price, out double rms)
     {
         int n = baseLandmarks.Length, k = prior.Length;
         var ata = new double[k, k];
         var atb = new double[k];
         double total = 0.0;
-        var row = new double[k];
-        double[] axisWeight = { 1.0, 1.0, DepthWeight };
+        // One row a landmark shown, a photo and an axis: per key what it moves there, and that times the row's weight.
+        var moved = new double[k][];
+        var weighed = new double[k][];
+        for (int j = 0; j < k; j++)
+        {
+            moved[j] = new double[obs.Length * n * 2];
+            weighed[j] = new double[obs.Length * n * 2];
+        }
+        int rows = 0;
         for (int v = 0; v < obs.Length; v++)
         {
-            var (s, r, t) = poses[v];
+            Stance pose = poses[v];
             for (int i = 0; i < n; i++)
             {
                 double wi = landmarkWeights[v][i] * viewWeight[v];
                 if (wi <= 0.0)
                     continue;
-                // In the camera's frame, at the head's scale: (obs - t) / s against R (base + sum w delta).
-                Vector3 target = (obs[v][i] - t) / (float)s;
-                Vector3 b0 = r * baseLandmarks[i];
-                var dk = new Vector3[k];
+                // On the photo, at the head's scale, about the head of the weights so far ([about]): what a move towards the camera enlarges.
+                Vector3 q = pose.Before(about[i]);
+                double f = 1.0 / (1.0 - pose.Near * q.Z), bend = f * f * pose.Near;
+                double offX = (obs[v][i].X - pose.At.X) / pose.Scale - q.X * f, offY = (obs[v][i].Y - pose.At.Y) / pose.Scale - q.Y * f;
                 for (int j = 0; j < k; j++)
                 {
                     int at = (j * n + i) * 3;
-                    dk[j] = r * new Vector3(deltas[at], deltas[at + 1], deltas[at + 2]);
+                    Vector3 dk = pose.Turn * new Vector3(deltas[at], deltas[at + 1], deltas[at + 2]);
+                    double x = dk.X * f + q.X * bend * dk.Z, y = dk.Y * f + q.Y * bend * dk.Z;
+                    moved[j][rows] = x;
+                    moved[j][rows + 1] = y;
+                    weighed[j][rows] = wi * x;
+                    weighed[j][rows + 1] = wi * y;
+                    offX += so[j] * x;
+                    offY += so[j] * y;
                 }
-                for (int axis = 0; axis < 3; axis++)
-                {
-                    double aw = wi * axisWeight[axis];
-                    double b = target[axis] - b0[axis];
-                    for (int j = 0; j < k; j++)
-                        row[j] = dk[j][axis];
-                    for (int j = 0; j < k; j++)
-                    {
-                        atb[j] += aw * row[j] * b;
-                        for (int l = j; l < k; l++)
-                            ata[j, l] += aw * row[j] * row[l];
-                    }
-                    total += aw;
-                }
+                for (int j = 0; j < k; j++)
+                    atb[j] += weighed[j][rows] * offX + weighed[j][rows + 1] * offY;
+                total += wi * 2.0;
+                rows += 2;
             }
         }
+        // The keys against each other, on every core: nine tenths of the time a face takes to fit.
+        System.Threading.Tasks.Parallel.For(0, k, j =>
+        {
+            double[] a = weighed[j];
+            for (int l = j; l < k; l++)
+            {
+                double[] b = moved[l];
+                double sum = 0.0;
+                for (int q = 0; q < rows; q++)
+                    sum += a[q] * b[q];
+                ata[j, l] = sum;
+            }
+        });
         for (int j = 0; j < k; j++)
             for (int l = 0; l < j; l++)
                 ata[j, l] = ata[l, j];
@@ -285,12 +569,12 @@ public partial class FaceFitNative : RefCounted
             if (priorMean != null && j < priorMean.Length)
                 atb[j] += prior[j] * total * priorMean[j];
         }
-        double[] w = SolveBounded(ata, atb, lower, upper);
+        double[] w = SolveWithin(ata, atb, lower, upper, limits, steps, ref price);
         // The residual, for the report (m on the head, all views and axes weighted).
         double err = 0.0;
         for (int v = 0; v < obs.Length; v++)
         {
-            var (s, r, t) = poses[v];
+            Stance pose = poses[v];
             for (int i = 0; i < n; i++)
             {
                 double wi = landmarkWeights[v][i] * viewWeight[v];
@@ -302,12 +586,106 @@ public partial class FaceFitNative : RefCounted
                     int at = (j * n + i) * 3;
                     p += new Vector3(deltas[at], deltas[at + 1], deltas[at + 2]) * (float)w[j];
                 }
-                Vector3 d = r * p - (obs[v][i] - t) / (float)s;
-                err += wi * (d.X * d.X + d.Y * d.Y + DepthWeight * d.Z * d.Z);
+                Vector2 on = pose.Lay(pose.Before(p));
+                double dx = (on.X - obs[v][i].X) / pose.Scale, dy = (on.Y - obs[v][i].Y) / pose.Scale;
+                err += wi * (dx * dx + dy * dy);
             }
         }
-        rms = Math.Sqrt(err / Math.Max(total, 1e-12) * 3.0 / (2.0 + DepthWeight));
+        rms = Math.Sqrt(err / Math.Max(total, 1e-12) * 2.0);
         return w;
+    }
+
+    /// <summary>
+    /// What a face's weights load it by (Fit's loadDown, loadUp and loadAfter) and the most they may come to; no limit without a budget,
+    /// or without a load for each of the [keys].
+    /// </summary>
+    private readonly struct Limits
+    {
+        private readonly float[] _down, _up, _after;
+        private readonly double _budget;
+        private readonly bool _any;
+
+        public Limits(float[] down, float[] up, float[] after, double budget, int keys)
+        {
+            _down = down;
+            _up = up;
+            _after = after != null && after.Length >= keys ? after : null;
+            _budget = budget;
+            _any = budget > 0.0 && down != null && up != null && down.Length >= keys && up.Length >= keys;
+        }
+
+        /// <summary>What is added to key [j] once the face is fitted.</summary>
+        public double After(int j) => _after != null ? _after[j] : 0.0;
+
+        /// <summary>What key [j] at weight [w] loads the face by, per unit of what it then is squared.</summary>
+        public double Of(int j, double w) => w + After(j) < 0.0 ? _down[j] : _up[j];
+
+        /// <summary>Whether [w] loads the face more than it may be.</summary>
+        public bool Past(double[] w)
+        {
+            if (!_any)
+                return false;
+            double sum = 0.0;
+            for (int j = 0; j < w.Length; j++)
+                sum += Of(j, w[j]) * (w[j] + After(j)) * (w[j] + After(j));
+            return sum > _budget;
+        }
+    }
+
+    /// <summary>
+    /// SolveBounded's weights whose load is within the budget: where theirs is over it, what each key loads the face by is added to its
+    /// ridge at a [price] raised until they are (the least costly way to give up some of the fit). A key's load depends on its side
+    /// of 0: the one the last weights tried had. The price found, the closer to the least one the more [steps],
+    /// is where the next round starts looking.
+    /// </summary>
+    private static double[] SolveWithin(double[,] ata, double[] atb, float[] lower, float[] upper, Limits limits, int steps, ref double price)
+    {
+        double[] w = SolveBounded(ata, atb, lower, upper);
+        if (!limits.Past(w))
+            return w;
+        int k = atb.Length;
+        var held = new double[k];
+        for (int j = 0; j < k; j++)
+            held[j] = ata[j, j];
+        var pulled = new double[k];
+        double[] side = w;
+        double[] At(double at)
+        {
+            for (int j = 0; j < k; j++)
+            {
+                double load = at * limits.Of(j, side[j]);
+                ata[j, j] = held[j] + load;
+                pulled[j] = atb[j] - load * limits.After(j);  // (towards where it weighs nothing once that is added)
+            }
+            double[] found = SolveBounded(ata, pulled, lower, upper);
+            side = found;
+            return found;
+        }
+        // The price that fills the budget: four times as much until it is under, then between the last two.
+        double low = 0.0, high = price > 0.0 ? price : 1e-6;
+        double[] best = At(high);
+        while (limits.Past(best) && high < 1e6)
+        {
+            low = high;
+            high *= 4.0;
+            best = At(high);
+        }
+        for (int step = 0; step < steps; step++)
+        {
+            double middle = low > 0.0 ? Math.Sqrt(low * high) : 0.5 * high;
+            double[] tried = At(middle);
+            if (limits.Past(tried))
+                low = middle;
+            else
+            {
+                high = middle;
+                best = tried;
+            }
+        }
+        price = high;
+        for (int j = 0; j < k; j++)
+            ata[j, j] = held[j];
+        return best;
     }
 
     /// <summary>Bounds: solve, hold the keys past theirs at the bound, solve the others again.</summary>
@@ -330,191 +708,6 @@ public partial class FaceFitNative : RefCounted
                 break;
         }
         return w;
-    }
-
-    // --- the learned shape: landmarks -> dense face (tools/character/face_survey/regress.py apply) -------
-
-    /// <summary>
-    /// The face's dense shape predicted from photos' landmarks by a learned linear map (FaceFitData's shape_*), the
-    /// method of tools/character/face_survey/regress.py: per view of [views] (Vector3[] 478 each: pixels, x right,
-    /// y down, MediaPipe's depth), its landmarks turned to (x, -y, -z) and aligned by a similarity on that view's
-    /// mean landmarks ([meanLandmarks], the views' one after another); all of them, standardised by [featureMean] /
-    /// [featureStd], times [beta] (features x C) give C coefficients of the shape's [components] (C x V x 3) about
-    /// [meanShape] (V x 3), drawn back to [maxSpread] deviations rms (of [coeffStd]) when further. Returns V points
-    /// (m, our head's frame, the size of the training heads').
-    /// </summary>
-    public Vector3[] Predict(Godot.Collections.Array views, float[] meanLandmarks, float[] featureMean, float[] featureStd,
-        float[] beta, float[] meanShape, float[] components, float[] coeffStd = null, float maxSpread = 0.0f)
-    {
-        int features = featureMean.Length;
-        int c = beta.Length / features;
-        int v = meanShape.Length / 3;
-        double[] coeffs = Linear(views, meanLandmarks, featureMean, featureStd, beta, c);
-        // A photo unlike the training renders makes the map extrapolate: the coefficients, over their spread on the
-        // training faces ([coeffStd]), are drawn back to an rms of [maxSpread] at most.
-        if (coeffStd != null && coeffStd.Length == c && maxSpread > 0.0f)
-        {
-            double sum = 0.0;
-            for (int j = 0; j < c; j++)
-                sum += coeffs[j] * coeffs[j] / Math.Max((double)coeffStd[j] * coeffStd[j], 1e-30);
-            double spread = Math.Sqrt(sum / c);
-            if (spread > maxSpread)
-                for (int j = 0; j < c; j++)
-                    coeffs[j] *= maxSpread / spread;
-        }
-        var out_ = new Vector3[v];
-        for (int i = 0; i < v; i++)
-        {
-            double x = meanShape[i * 3], y = meanShape[i * 3 + 1], z = meanShape[i * 3 + 2];
-            for (int j = 0; j < c; j++)
-            {
-                int at = j * v * 3 + i * 3;
-                x += coeffs[j] * components[at];
-                y += coeffs[j] * components[at + 1];
-                z += coeffs[j] * components[at + 2];
-            }
-            out_[i] = new Vector3((float)x, (float)y, (float)z);
-        }
-        return out_;
-    }
-
-    /// <summary>
-    /// The creator's shape sliders read from photos' landmarks by a linear map learnt on real faces (FaceFitData's
-    /// reader_*: tools/character/face_survey/ava/ava_learn.py, on Ava-256): the views' landmarks aligned and
-    /// standardised as Predict's, times [beta] (features x K), plus [weightMean] (K). Returns the K weights.
-    /// </summary>
-    public float[] Read(Godot.Collections.Array views, float[] meanLandmarks, float[] featureMean, float[] featureStd,
-        float[] beta, float[] weightMean)
-    {
-        int k = weightMean.Length;
-        double[] w = Linear(views, meanLandmarks, featureMean, featureStd, beta, k);
-        var out_ = new float[k];
-        for (int j = 0; j < k; j++)
-            out_[j] = (float)(w[j] + weightMean[j]);
-        return out_;
-    }
-
-    /// <summary>Per view, its landmarks turned to (x, -y, -z) and aligned by a similarity on that view's mean
-    /// ([meanLandmarks], one view after another), standardised, times [beta] (features x [c]).</summary>
-    private static double[] Linear(Godot.Collections.Array views, float[] meanLandmarks, float[] featureMean, float[] featureStd,
-        float[] beta, int c)
-    {
-        int features = featureMean.Length;
-        var coeffs = new double[c];
-        int f0 = 0;
-        foreach (Variant item in views)
-        {
-            Vector3[] points = item.AsVector3Array();
-            int n = points.Length;
-            var p = new Vector3[n];
-            var reference = new Vector3[n];
-            var ones = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                p[i] = new Vector3(points[i].X, -points[i].Y, -points[i].Z);
-                int r0 = f0 + i * 3;
-                reference[i] = new Vector3(meanLandmarks[r0], meanLandmarks[r0 + 1], meanLandmarks[r0 + 2]);
-                ones[i] = 1.0f;
-            }
-            var (s, r, t) = Similarity(p, reference, ones);
-            for (int i = 0; i < n; i++)
-            {
-                Vector3 q = r * p[i] * (float)s + t;
-                for (int axis = 0; axis < 3; axis++)
-                {
-                    int f = f0 + i * 3 + axis;
-                    double x = (q[axis] - featureMean[f]) / featureStd[f];
-                    int row = f * c;
-                    for (int j = 0; j < c; j++)
-                        coeffs[j] += x * beta[row + j];
-                }
-            }
-            f0 += n * 3;
-        }
-        if (f0 != features)
-            GD.PushError($"FaceFitNative: {f0} landmark features for a linear map of {features}");
-        return coeffs;
-    }
-
-    /// <summary>
-    /// The keys' weights whose head is nearest a dense [target] shape (Predict's), the target aligned on the head by a
-    /// similarity each round: [baseShape] V points, [deltas] K x V x 3 (each key at weight 1), [prior] each key's
-    /// ridge (m^2 a unit of weight squared, absolute), [lower] / [upper] its bounds. Returns { "weights": float[] K,
-    /// "rms": the head's distance to the aligned target (m) }.
-    /// </summary>
-    public Godot.Collections.Dictionary FitShape(Vector3[] baseShape, float[] deltas, float[] lower, float[] upper, float[] prior,
-        Vector3[] target, int rounds)
-    {
-        int n = baseShape.Length, k = prior.Length;
-        var ata = new double[k, k];
-        var column = new double[k];
-        for (int i = 0; i < n * 3; i++)
-        {
-            for (int j = 0; j < k; j++)
-                column[j] = deltas[j * n * 3 + i];
-            for (int j = 0; j < k; j++)
-            {
-                double a = column[j];
-                if (a == 0.0)
-                    continue;
-                for (int l = j; l < k; l++)
-                    ata[j, l] += a * column[l];
-            }
-        }
-        for (int j = 0; j < k; j++)
-        {
-            for (int l = 0; l < j; l++)
-                ata[j, l] = ata[l, j];
-            ata[j, j] += prior[j];
-        }
-        var ones = new float[n];
-        Array.Fill(ones, 1.0f);
-        var w = new double[k];
-        var head = new Vector3[n];
-        var aligned = new Vector3[n];
-        double rms = 0.0;
-        for (int round = 0; round <= rounds; round++)
-        {
-            for (int i = 0; i < n; i++)
-            {
-                double x = baseShape[i].X, y = baseShape[i].Y, z = baseShape[i].Z;
-                for (int j = 0; j < k; j++)
-                {
-                    if (w[j] == 0.0)
-                        continue;
-                    int at = (j * n + i) * 3;
-                    x += w[j] * deltas[at];
-                    y += w[j] * deltas[at + 1];
-                    z += w[j] * deltas[at + 2];
-                }
-                head[i] = new Vector3((float)x, (float)y, (float)z);
-            }
-            var (s, r, t) = Similarity(target, head, ones);
-            double err = 0.0;
-            for (int i = 0; i < n; i++)
-            {
-                aligned[i] = r * target[i] * (float)s + t;
-                err += (aligned[i] - head[i]).LengthSquared();
-            }
-            rms = Math.Sqrt(err / Math.Max(n, 1));
-            if (round == rounds)
-                break;  // the last pass only measures
-            var atb = new double[k];
-            for (int i = 0; i < n; i++)
-            {
-                Vector3 d = aligned[i] - baseShape[i];
-                for (int j = 0; j < k; j++)
-                {
-                    int at = (j * n + i) * 3;
-                    atb[j] += deltas[at] * d.X + deltas[at + 1] * d.Y + deltas[at + 2] * d.Z;
-                }
-            }
-            w = SolveBounded(ata, atb, lower, upper);
-        }
-        var weights = new float[k];
-        for (int j = 0; j < k; j++)
-            weights[j] = (float)w[j];
-        return new Godot.Collections.Dictionary { ["weights"] = weights, ["rms"] = rms };
     }
 
     /// <summary>Solves ata w = atb with some weights held (Cholesky on the free ones).</summary>

@@ -172,6 +172,8 @@ var daylight: float = LIT_ROOM
 
 ## The rig that turns the head to who is looked at, if this body has one (BodyGaze sets it).
 var body_gaze: BodyGaze = null
+## Held at rest, for a picture: no blink, no drift, no temper, the eyes straight ahead.
+var still: bool = false
 
 var _looks: HumanAppearance
 var _rng := RandomNumberGenerator.new()
@@ -313,21 +315,23 @@ func _process(delta: float) -> void:
 		tok = ClientPerf.scope_begin()
 	_time += delta
 	_values.clear()
-	_blink(delta)
-	_gaze(delta, head)
-	_turn_neck(head)
-	_speak(delta)
-	_express(delta)
-	_widen_pupils(delta)
+	if not still:
+		_blink(delta)
+		_gaze(delta, head)
+		_turn_neck(head)
+		_speak(delta)
+		_express(delta)
+		_widen_pupils(delta)
 	var folds: float = maxf(_values.get(&"smile", 0.0), _values.get(&"happy", 0.0))
-	_hold_expression(delta)
+	if not still:
+		_hold_expression(delta)
 	keep_brows_off(_values, _brow_drops, _brow_way)
 	var shut: float = _lips[MouthSpeech.CLOSED]
 	if shut > 0.05:  # a "b" shuts the lips of a smile too
 		for shape: StringName in PART_THE_LIPS:
 			if _values.has(shape):
 				_values[shape] *= 1.0 - 0.85 * shut
-	folds = maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
+	folds = 0.0 if still else maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
 	ClientPerf.scope_end("face:life", tok)
 	tok = ClientPerf.scope_begin()
 	for shape: StringName in _indices:

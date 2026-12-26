@@ -3,8 +3,15 @@ extends Control
 
 ## The creator's "From photos": the player gives a front photo of their face, and one or two from the side, from
 ## files or the webcam; each is checked as soon as it is given (FacePhotoCheck: what to fix, in words) and its
-## detected points drawn over its thumbnail, then FaceFromPhoto makes the look over the body already chosen
-## (gender, age, height from the Body tab). The webcam opens a large live view, mirrored, with an oval to put the
+## detected points drawn over its thumbnail, then FaceFromPhoto makes a character of them, from nothing: the one open
+## in the creator gives it nothing. What the front photo tells of who it shows -- a woman or a man, how old (PhotoTraits)
+## -- is shown, for the player to put right before the character is made. The character is then looked at as the photo looks at
+## its person and put right by what differs, a few times (PhotoMirror, on the creator's own figure).
+##
+## A window over the creator: the keys and the pad are its own while it is up (MenuFocus.modal), Esc or B gives up -- or comes back from
+## the webcam. The character is made on a thread that nobody waits for: the player who leaves meanwhile leaves at once.
+##
+## The webcam opens a large live view, mirrored, with an oval to put the
 ## face in that turns green when the frame passes the checks (run on a worker a few times a second), and the head's
 ## turn; the photo is taken after a countdown, so a side one is posed, not clicked. The photos stay in memory, read
 ## once: nothing of them is kept or sent.
@@ -15,6 +22,8 @@ extends Control
 
 ## The look made, for the creator to show (undoable like any other change).
 signal made(look: CharacterAppearance)
+## The player gave up: the creator's figure may be wearing a try.
+signal given_up
 
 const SLOTS: Array[String] = ["%%PHOTO_SLOT_FRONT", "%%PHOTO_SLOT_SIDE", "%%PHOTO_SLOT_OTHER_SIDE", "%%PHOTO_SLOT_PROFILE"]
 ## The slot of the true profile (the nose's bridge), apart from the photos the face is made from.
@@ -43,8 +52,8 @@ const MARKS: Array[int] = [468, 473, 1, 61, 291]
 ## FaceFit.turn() against the head's yaw (degrees), from our renders: 40 degrees turn 0.57, 75 turn 1.24.
 const TURN_DEGREES: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.57, 40.0), Vector2(1.24, 75.0), Vector2(1.6, 90.0)]
 
-## The body the look is made over (the creator's current look).
-var base: CharacterAppearance
+## The figure the character is tried on while it is put right (PhotoMirror), or null: it then stays as it is first made.
+var preview: CreatorPreview = null
 
 var _photos: Array[Image] = [null, null, null, null]
 var _points: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
@@ -54,7 +63,16 @@ var _notes: Array[Label] = []
 var _camera_buttons: Array[Button] = []
 var _row: HBoxContainer
 var _make: Button
+var _cancel: Button
 var _status: Label
+var _working: bool = false  # _on_make's work is under way
+var _leaving: bool = false  # the player gave up meanwhile
+var _menus_were_modal: bool = false  # what MenuFocus.modal was when the window opened, given back when it goes
+# What the front photo tells of who it shows, and what the player says instead (PhotoTraits.told's).
+var _who: HBoxContainer
+var _sex: OptionButton
+var _age: SpinBox
+var _said: Dictionary = {}
 var _file_dialog: FileDialog
 var _file_slot: int = 0
 # The live webcam view.
@@ -110,14 +128,17 @@ func _ready() -> void:
 	_live = _live_panel()
 	_live.visible = false
 	column.add_child(_live)
+	_who = _who_row()
+	_who.visible = false
+	column.add_child(_who)
 	column.add_child(_label("%%PHOTO_PRIVACY", 13, true))
 	_status = _label("", 15, true)
 	column.add_child(_status)
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	column.add_child(actions)
-	var cancel := _button("%%PHOTO_CANCEL", queue_free)
-	actions.add_child(cancel)
+	_cancel = _button("%%PHOTO_CANCEL", _on_cancel)
+	actions.add_child(_cancel)
 	_make = _button("%%PHOTO_MAKE", _on_make)
 	_make.add_theme_color_override("font_color", SettingsStyle.ACTIVE_COLOR)
 	_make.disabled = true
@@ -132,18 +153,44 @@ func _ready() -> void:
 	if not FaceFromPhoto.available():
 		_status.text = "%%PHOTO_UNAVAILABLE"
 	else:
-		_status.text = "%%PHOTO_BODY_NOTE"
+		_status.text = "%%PHOTO_FROM_NOTHING"
+		PhotoHairFit.available()  # (its C# objects are made here, on the main thread)
 	# The cameras come a moment later, listed on CameraServer's thread (and as they are plugged in).
 	CameraServer.camera_feeds_updated.connect(_on_feeds_updated)
 	CameraServer.monitoring_feeds = true
 	_on_feeds_updated()
+	_menus_were_modal = MenuFocus.modal
+	MenuFocus.modal = true
+	if InputDevice.pointer:
+		get_viewport().gui_release_focus()  # (or Enter would press what opened this window again)
+	else:
+		MenuFocus.take(self)
 
 
 func _exit_tree() -> void:
+	_leaving = true
+	MenuFocus.modal = _menus_were_modal
 	_stop_camera()
 	if CameraServer.camera_feeds_updated.is_connected(_on_feeds_updated):
 		CameraServer.camera_feeds_updated.disconnect(_on_feeds_updated)
 	# The monitoring stays on: stopping it joins CameraServer's thread, which sleeps a second between two scans.
+
+
+## Nothing has the focus and somebody reaches for the window without the mouse: its first item takes it, and that press is spent on it.
+func _input(event: InputEvent) -> void:
+	if visible and get_viewport().gui_get_focus_owner() == null and MenuFocus.wants_focus(event) and MenuFocus.take(self):
+		get_viewport().set_input_as_handled()
+
+
+## Esc, or B on the gamepad: back from the webcam to the photos, else out of the window -- not of the creator under it.
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or not (event.is_action_pressed(&"pause") or event.is_action_pressed(&"ui_cancel")):
+		return
+	get_viewport().set_input_as_handled()
+	if _camera_feed != null:
+		_close_camera()
+	else:
+		_on_cancel()
 
 
 # --- slots -------------------------------------------------------------------------------------------------------
@@ -188,6 +235,8 @@ func _choose_file(i: int) -> void:
 
 
 func _on_file(path: String) -> void:
+	if _working:
+		return  # (chosen in a window opened before)
 	var image := Image.new()
 	if image.load(path) != OK:
 		_notes[_file_slot].text = "%%PHOTO_CHECK_NO_FACE"
@@ -209,9 +258,44 @@ func _take(i: int, image: Image) -> void:
 	_points[i] = detection["points"] if detection.get("found", false) else PackedVector3Array()
 	if i == PROFILE_SLOT:
 		_profile_outline = read.get("profile", {}).get("points", PackedVector2Array())
+	elif i == 0:
+		_show_who(read.get("traits", {}))
 	(_previews[i].get_meta(&"points") as Control).queue_redraw()
 	_notes[i].text = _problems_text(read["problems"])
 	_make.disabled = not FaceFromPhoto.available() or _photos[0] == null
+
+
+## The line that says who the front photo shows, as read, each control one the player may correct it with.
+func _who_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	var caption := _label("%%PHOTO_READ", 15, true)
+	caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(caption)
+	_sex = OptionButton.new()
+	_sex.add_theme_font_override("font", SettingsRowFactory.FONT)
+	_sex.add_item("%%PHOTO_WOMAN")
+	_sex.add_item("%%PHOTO_MAN")
+	_sex.item_selected.connect(func(index: int) -> void: _said["female"] = index == 0)
+	row.add_child(_sex)
+	row.add_child(_label("%%CHAR_AGE", 15))
+	_age = SpinBox.new()
+	_age.min_value = HumanMacros.MIN_YEARS
+	_age.max_value = HumanMacros.MAX_YEARS
+	_age.get_line_edit().add_theme_font_override("font", SettingsRowFactory.FONT)
+	_age.value_changed.connect(func(value: float) -> void: _said["years"] = value)
+	row.add_child(_age)
+	return row
+
+
+## Shows [param traits] (PhotoTraits.read's, of a new front photo): what the player said of the photo before is forgotten.
+func _show_who(traits: Dictionary) -> void:
+	_said = {}
+	_who.visible = not traits.is_empty()
+	if traits.is_empty():
+		return
+	_sex.select(0 if PhotoTraits.is_female(traits) else 1)
+	_age.set_value_no_signal(roundf(PhotoTraits.years(traits)))
 
 
 ## What slot [param i]'s photo is for.
@@ -510,15 +594,39 @@ func _capture() -> void:
 
 func _on_make() -> void:
 	_close_camera()
-	_make.disabled = true
+	_hold(true)
 	_status.text = "%%PHOTO_WORKING"
-	await get_tree().process_frame  # the words shown before the work holds the frame
-	await get_tree().process_frame
 	var photos: Array[Image] = []
 	for i in PROFILE_SLOT:
 		if _photos[i] != null:
 			photos.append(_photos[i])
-	var result: Dictionary = FaceFromPhoto.make(base, photos, _photos[PROFILE_SLOT])
+	var look: CharacterAppearance = await _character(photos)
+	_hold(false)
+	if look != null:
+		made.emit(look)
+		queue_free()
+	else:
+		_status.text = "%%PHOTO_FAILED"
+
+
+## While a character is made ([param working]), all that can be done is to give up.
+func _hold(working: bool) -> void:
+	_working = working
+	_make.disabled = working
+	_sex.disabled = working
+	_age.editable = not working
+	for button: Node in _row.find_children("*", "BaseButton", true, false):
+		(button as BaseButton).disabled = working
+	if working and not InputDevice.pointer:
+		_cancel.grab_focus()
+
+
+## The character of [param photos] and of the profile one, each slot told what is wrong with its own; null when the front one shows no
+## face, or once the player gave up.
+func _character(photos: Array[Image]) -> CharacterAppearance:
+	var result: Dictionary = await _apart(FaceFromPhoto.make.bind(photos, _photos[PROFILE_SLOT], _said))
+	if _leaving:
+		return null
 	var problems: Array = result["problems"]
 	var slot := 0
 	for i in PROFILE_SLOT:
@@ -527,11 +635,52 @@ func _on_make() -> void:
 			slot += 1
 	if _photos[PROFILE_SLOT] != null:
 		_notes[PROFILE_SLOT].text = _problems_text(result["profile_problems"])
-	if result["look"] == null:
-		_status.text = "%%PHOTO_FAILED"
-		_make.disabled = false
-		return
-	made.emit(result["look"])
+	return await _put_right(result) if result["look"] != null else null
+
+
+## The character [param result] is (FaceFromPhoto.make's) once put right by what shows of it on the creator's figure (PhotoMirror);
+## null once the player left.
+func _put_right(result: Dictionary) -> CharacterAppearance:
+	var mirror := PhotoMirror.new(result)
+	if preview == null:
+		return mirror.look()
+	for i in PhotoMirror.ROUNDS + 1:
+		_status.text = tr("%%PHOTO_COMPARING") % [i + 1, PhotoMirror.ROUNDS + 1]
+		var from: Dictionary = await _apart(func() -> Dictionary: return mirror.view())
+		if _leaving or from.is_empty():
+			break
+		var picture: Image = await preview.tried(mirror.look(), from, PhotoMirror.SIZE)
+		if _leaving or picture == null:
+			break
+		if i < PhotoMirror.ROUNDS:
+			await _apart(func() -> CharacterAppearance: return mirror.put_right(picture, from))
+		else:
+			await _apart(func() -> CharacterAppearance: return mirror.settle(picture, from))
+		if _leaving:
+			break
+	return null if _leaving else mirror.look()
+
+
+## What [param work] returns, done on a thread of its own: the window answers meanwhile. A thread rather than one of the engine's
+## workers: the work gives them parts of it and waits for these. Static, it ends without the window too, when the creator is closed
+## meanwhile (4 s at most, which it would be frozen for if it waited): [param work] must keep what it needs -- a lambda does, an object's
+## method does not.
+static func _apart(work: Callable) -> Variant:
+	var out: Array = []
+	var thread: Thread = PerfTasks.start_lasting_thread("creator:photo", func() -> void: out.append(work.call()), [false])
+	if thread == null:
+		return work.call()
+	var tree := Engine.get_main_loop() as SceneTree
+	while thread.is_alive():
+		await tree.process_frame
+	thread.wait_to_finish()
+	return out[0]
+
+
+## At once: what is being made meanwhile ends without the window (_apart).
+func _on_cancel() -> void:
+	_leaving = true
+	given_up.emit()
 	queue_free()
 
 

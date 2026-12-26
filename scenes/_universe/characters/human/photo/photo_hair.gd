@@ -1,8 +1,11 @@
 class_name PhotoHair
 extends RefCounted
 
-## A head of hair from photos (the photo-to-character, no Python): each photo's hair, as the segmenter sees it, is
-## measured as the face survey measured FFHQ's (tools/character/face_survey/hair_measure.py), but in half face
+## What people wear on their heads, read off photos by the thousand: how the face survey learnt the cuts random people are given
+## (tools/character/face_survey/measure_photos.tscn, hair_stats.py: hair_stats.json). The photo-to-character read its cuts so too, until
+## its network did it better (2026-12-25: PhotoLook, PhotoHairFit); it only takes this class's landmarks now.
+##
+## Each photo's hair, as the segmenter sees it, is measured as hair_measure.py measured FFHQ's, but in half face
 ## heights (forehead's top to chin: a turned head keeps it, while the distance between the eyes it was measured in
 ## shrinks to nothing on a profile), then matched against a library of our own renders of the cuts people wear
 ## (those CharacterAppearance.random() draws), measured the same way from the front and turned 45 degrees each way
@@ -66,11 +69,9 @@ const CURLY_CURL: float = 0.65
 ## Hair darker than this (linear luminance, PhotoAppearance's "hair") shows no strands to read a texture from: black
 ## hair in the shade read as curly (coherence 0.13 to 0.35 on straight East Asian hair). See texture_shows().
 const TEXTURE_MIN_LUMINANCE: float = 0.01
-## The hair's texture (coherence, which tells the curl) is only read on a face this large (half its height, px)
-## and this sharp (FacePhotoCheck's sharpness, checked by FaceFromPhoto): a small or soft webcam frame's hair reads
-## as curly.
+## The hair's texture (coherence, which tells the curl) is only read on a face this large (half its height, px): a small
+## frame's hair reads as curly. (So does a soft one's, which nothing here leaves out.)
 const TEXTURE_MIN_UNIT: float = 100.0
-const TEXTURE_MIN_SHARPNESS: float = 0.2
 ## What part_read() tells besides a HairCut.Part: strands that show no parting, and strands that could not be read.
 const NO_PARTING: int = -2
 const PARTING_UNREAD: int = -1
@@ -80,11 +81,10 @@ const PARTING_UNREAD: int = -1
 const PARTING_REACH: float = 1.0
 const PARTING_ABOVE: float = 0.35
 const PARTING_ERODE: float = 0.03
-## The smallest face (half its height, px) a parting is read on. Under TEXTURE_MIN_UNIT, or on a photo softer than
-## TEXTURE_MIN_SHARPNESS (FaceFromPhoto), strands that show no parting tell nothing, though: on the same 152 photos
-## shrunk to 80 px, as many partings are placed right (67 of 85 for 71; 64 of 81 once blurred to a sharpness of 0.1
-## to 0.2) but the curls and the hair combed back of 67 heads without one read as parted for 36, where 19 did full
-## size.
+## The smallest face (half its height, px) a parting is read on. Under TEXTURE_MIN_UNIT, or on a soft photo, strands that
+## show no parting tell nothing, though: on the same 152 photos shrunk to 80 px, as many partings are placed right (67 of
+## 85 for 71; 64 of 81 once blurred to a sharpness of 0.1 to 0.2) but the curls and the hair combed back of 67 heads
+## without one read as parted for 36, where 19 did full size.
 const PARTING_MIN_UNIT: float = 40.0
 ## Too little hair there (half face heights squared: a frame cut at the forehead, a shaven head), or strands too
 ## tangled (their mean coherence: curls, coils, a blurred photo), and no parting is read.
@@ -135,19 +135,11 @@ static func measure(image: Image, detection: Dictionary, detector: Object = null
 	if unit < 20.0:
 		return {}
 	var out: Dictionary = {"turn": FaceFit.turn(points)}
-	var count := 0
-	var top: int = h
-	var bottom: int = -1
-	for y in h:
-		var row_has := false
-		for x in w:
-			if data[y * w + x] == CLASS_HAIR:
-				count += 1
-				row_has = true
-		if row_has:
-			top = mini(top, y)
-			bottom = y
-	out["amount"] = count / (unit * unit)
+	var top: int = data.find(CLASS_HAIR)
+	top = h if top < 0 else top / w
+	var bottom: int = data.rfind(CLASS_HAIR)
+	bottom = -1 if bottom < 0 else bottom / w
+	out["amount"] = data.count(CLASS_HAIR) / (unit * unit)
 	var brow_y: float = 0.5 * ((p.call(BROW_L) as Vector2).y + (p.call(BROW_R) as Vector2).y)
 	var mid_x: float = 0.5 * ((p.call(BROW_L) as Vector2).x + (p.call(BROW_R) as Vector2).x)
 	out["crown"] = (brow_y - top) / unit if bottom >= 0 else 0.0
@@ -166,14 +158,13 @@ static func measure(image: Image, detection: Dictionary, detector: Object = null
 	var left := 0
 	var right := 0
 	var cells := 0
+	var from_x: int = clampi(x0, 0, w)
+	var to_x: int = clampi(x1, 0, w)
+	var half_x: int = clampi((x0 + x1) / 2, from_x, to_x)
 	for y in range(y0, maxi(y1, y0)):
-		for x in range(clampi(x0, 0, w), clampi(x1, 0, w)):
-			cells += 1
-			if data[y * w + x] == CLASS_HAIR:
-				if x < (x0 + x1) / 2:
-					left += 1
-				else:
-					right += 1
+		cells += to_x - from_x
+		left += data.slice(y * w + from_x, y * w + half_x).count(CLASS_HAIR)
+		right += data.slice(y * w + half_x, y * w + to_x).count(CLASS_HAIR)
 	out["fringe"] = float(left + right) / maxi(cells, 1)
 	var halves: float = float(cells) / 2.0
 	var l: float = left / maxf(halves, 1.0)
@@ -183,10 +174,11 @@ static func measure(image: Image, detection: Dictionary, detector: Object = null
 	var first: int = w
 	var last: int = -1
 	for y in clampi(ear_y, 1, h):
-		for x in w:
-			if data[y * w + x] == CLASS_HAIR:
-				first = mini(first, x)
-				last = maxi(last, x)
+		var row: PackedByteArray = data.slice(y * w, (y + 1) * w)
+		var here: int = row.find(CLASS_HAIR)
+		if here >= 0:
+			first = mini(first, here)
+			last = maxi(last, row.rfind(CLASS_HAIR))
 	out["width"] = (last - first) / unit if last >= 0 else 0.0
 	out["coherence"] = -1.0
 	out["parted"] = -1.0
@@ -313,19 +305,12 @@ static func view_of(turn: float) -> String:
 	return right if turn > 0.0 else ("-45" if right == "45" else "45")
 
 
-## The cut whose renders measure nearest the photos' [param views] (each measure()'s), or null without a library:
-## among the NEIGHBOURS nearest renders, the one whose settings are the most like the others' (their weighted
-## medians), taken whole but for its hairline and crown, no barer than BALDING_QUANTILE of them. Its curl is the
-## render's: curl_for() sets a photo's from its texture. Its parting is the one the front photo's strands show
-## (part_read()): the renders with another are set back (PARTING_PENALTY), those with a parting left out where the
-## strands show none, and the cut chosen wears the parting read. [param hidden_short]: hair a photo from the front does not
-## show is taken to be short (BELOW_CHIN_FLOOR) -- a man's; left false, hair that could as well be long behind the
-## head may be read long, as a woman's combed or tied back most often is. A side photo shows it, and the choice is
-## not made.
-static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> HairCut:
+## The library's cuts by how near their renders measure to the photos' [param views], the nearest first: [the gap, the cut]
+## each. Its arguments are match_cut()'s, which says what is compared; empty without a library.
+static func ranked(views: Array[Dictionary], hidden_short: bool = false) -> Array:
 	var lib: Dictionary = library()
 	if lib.is_empty() or views.is_empty():
-		return null
+		return []
 	# A tie shows from the side only (from the front, hair tied back looks short): without a side photo, the renders
 	# of tied hair are left out -- a man's short cut matched a bun's front, and wore long hair behind.
 	var side := false
@@ -362,9 +347,24 @@ static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> H
 				n += 1
 		if n > 0:
 			scored.append([d / n + (PARTING_PENALTY if parting >= 0 and cut.part != parting else 0.0), cut])
+	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	return scored
+
+
+## The cut whose renders measure nearest the photos' [param views] (each measure()'s), or null without a library:
+## among the NEIGHBOURS nearest renders, the one whose settings are the most like the others' (their weighted
+## medians), taken whole but for its hairline and crown, no barer than BALDING_QUANTILE of them. Its curl is the
+## render's: curl_for() sets a photo's from its texture. Its parting is the one the front photo's strands show
+## (part_read()): the renders with another are set back (PARTING_PENALTY), those with a parting left out where the
+## strands show none, and the cut chosen wears the parting read. [param hidden_short]: hair a photo from the front does not
+## show is taken to be short (BELOW_CHIN_FLOOR) -- a man's; left false, hair that could as well be long behind the
+## head may be read long, as a woman's combed or tied back most often is. A side photo shows it, and the choice is
+## not made.
+static func match_cut(views: Array[Dictionary], hidden_short: bool = false) -> HairCut:
+	var parting: int = part_read(views)
+	var scored: Array = ranked(views, hidden_short)
 	if scored.is_empty():
 		return null
-	scored.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	var near: Array = scored.slice(0, NEIGHBOURS)
 	var typical: Dictionary = {}  # setting -> the neighbours' weighted median
 	for field: String in SETTING_SPREAD:

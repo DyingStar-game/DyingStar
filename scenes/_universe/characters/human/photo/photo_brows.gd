@@ -75,10 +75,17 @@ const WHOLE_GAIN: float = 0.6
 ## spread of the same style from one face to the next.
 const MASS_SPREAD := Vector3(0.015, 0.015, 0.02)
 const DEPTH_SPREAD: float = 0.08
+const SPREADS: Dictionary = {"head": MASS_SPREAD.x, "body": MASS_SPREAD.y, "tail": MASS_SPREAD.z, "depth": DEPTH_SPREAD}
 ## The brows keep the hair's colour unless a shade of their own reads this much nearer the photo (in those spreads,
 ## squared, a measure): of 166 FFHQ faces of light skin, 2 in 5 then take their own, nearly all darker than the hair,
 ## by 4 shades at the median -- a blonde's brown brows, which drawn in her hair's colour were white.
 const OWN_SHADE_GAIN: float = 1.5
+## What a measure the photo has and a character drawn does not -- a fringe over its brows -- counts for in gap_of(), in spreads: taken
+## for no gap at all, the picture that hid its brows was the nearest for good, and they were never put right.
+const HIDDEN: float = 2.0
+## The brows of a photo that shows none (a fringe or a hat over them, no light): the style the most people have, women and men, at any age
+## (hair_stats.json), of the hair's colour. The first of the catalogue, which a new character has, is heavier than nine women in ten.
+const USUAL: Dictionary = {"style": 6, "shade": 0, "density": 0.75}
 
 
 ## The brows of a photo ([param image], FaceDetectNative.Detect's [param detection]): { "head", "body", "tail": the
@@ -152,6 +159,30 @@ static func _mass_gap(want: Vector3, masses: Vector3) -> Vector2:
 		if want[axis] >= 0.0:
 			gap += Vector2(pow((want[axis] - masses[axis]) / MASS_SPREAD[axis], 2.0), 1.0)
 	return gap
+
+
+## How far the brows that measure [param shown] are from a photo's, that measure [param want] (measure()'s both), in the spreads a style
+## reads with from one face to the next (HIDDEN where only the photo's are read); 0 where the photo's are not.
+static func gap_of(want: Dictionary, shown: Dictionary) -> float:
+	var sum: float = 0.0
+	var count: int = 0
+	for key: String in SPREADS:
+		if float(want.get(key, -1.0)) < 0.0:
+			continue
+		var read: float = float(shown.get(key, -1.0))
+		sum += pow((float(want[key]) - read) / float(SPREADS[key]) if read >= 0.0 else HIDDEN, 2.0)
+		count += 1
+	return sqrt(sum / maxi(count, 1))
+
+
+## [param asked] (measure()'s) moved by [param share] of what the brows it gave lack: they measure [param shown] where the photo's measure
+## [param want].
+static func corrected(asked: Dictionary, want: Dictionary, shown: Dictionary, share: float) -> Dictionary:
+	var out: Dictionary = asked.duplicate()
+	for key: String in SPREADS:
+		if float(want.get(key, -1.0)) >= 0.0 and float(shown.get(key, -1.0)) >= 0.0:
+			out[key] = maxf(float(asked[key]) + share * (float(want[key]) - float(shown[key])), 0.0)
+	return out
 
 
 ## The eyebrows nearest [param measures] (measure()'s) on a [param female] or male face whose hair is of

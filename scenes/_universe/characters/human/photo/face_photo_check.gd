@@ -27,7 +27,7 @@ const TEXT: Dictionary = {
 ## The face's height (forehead's top to chin, pixels) under which MediaPipe's landmarks get loose (a 100 px face
 ## gave a poor fit, 200 px good ones).
 const MIN_FACE_HEIGHT: float = 150.0
-## A front photo's largest FaceFit.turn() (about 13 degrees of yaw; the regression learnt fronts up to 18).
+## A front photo's largest FaceFit.turn() (about 13 degrees of yaw): turned more, it hides a side of the face.
 const MAX_FRONT_TURN: float = 0.2
 ## The face skin's mean luminance (0..1, sRGB) bounds, and the share of clipped pixels allowed.
 const MIN_BRIGHTNESS: float = 0.18
@@ -38,11 +38,10 @@ const MAX_CLIPPED: float = 0.08
 ## clearly blurred are refused.
 const MIN_SHARPNESS: float = 0.1
 const SHARP_SIZE: int = 160
-## A side photo's smallest FaceFit.turn() (about 25 degrees of yaw): less turned, it tells little the front does not,
-## and the learnt shape takes it for a 40-degree view.
+## A side photo's smallest FaceFit.turn() (about 25 degrees of yaw): less turned, it tells little the front does not.
 const MIN_SIDE_TURN: float = 0.35
-## A side photo's largest FaceFit.turn() (about 65 degrees): the reader learnt sides of 0.55 to 1.1 (Ava-256's 45
-## degree cameras) and the hair library's are 45 degrees, so a true profile (1.5 and more) is read by nothing.
+## A side photo's largest FaceFit.turn() (about 65 degrees): past it MediaPipe's landmarks are loose (MIN_PROFILE_TURN), and a
+## true profile (1.5 and more) is the profile photo's.
 const MAX_SIDE_TURN: float = 1.1
 ## A profile photo's smallest FaceFit.turn(): MediaPipe's landmarks are loose on a true profile, their turn too
 ## (Ava-256's cameras: 98 % of the 75-degree views reach it, 71-88 % of the 90-degree ones, 8-22 % of the 45-degree).
@@ -59,10 +58,10 @@ const SMILE_MEAN: Array[float] = [0.087, 0.4231, 0.0817, 0.0986, 0.164]
 const SMILE_STD: Array[float] = [0.0756, 0.0607, 0.0547, 0.025, 0.0347]
 const SMILE_WEIGHTS: Array[float] = [0.083, 2.5929, 0.8901, -0.3807, -0.5598]
 const SMILE_BIAS: float = 2.3851
-## Expression weights (FaceFit's FACS keys) past which the photo is not neutral: the fit takes an expression for
-## the face's shape only so far.
+## Expression weights (FaceFit's keys) past which the photo is not neutral: the fit tells an expression from the face's shape only so
+## far. (A smile: 33 people of NoW's at rest weigh 0.32 at most but one in twenty, 0.72 as a rule smiling.)
 const MAX_EXPRESSION: Dictionary = {
-	"FACS_Happy": 0.35, "FACS_Smile_Lips_Closed": 0.4, "FACS_Mouth_Large_Opened": 0.3, "FACS_Jaw_Lower": 0.35,
+	"Smile_Shut": 0.4, "Smile_Teeth": 0.4, "FACS_Mouth_Large_Opened": 0.3, "FACS_Jaw_Lower": 0.35,
 	"FACS_aa_02": 0.35, "FACS_Eyes_Closed_Left": 0.5, "FACS_Eyes_Closed_Right": 0.5, "FACS_Kiss": 0.4,
 }
 
