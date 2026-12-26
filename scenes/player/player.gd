@@ -443,6 +443,8 @@ var client_last_global_rotation = Vector3.ZERO
 # NPC (server-authoritative). Set on spawn by server.gd; PlayerServer reads these to drive movement.
 ## True when this Player is a server-controlled NPC instead of a networked client.
 var is_npc: bool = false
+## SERVER: how many lines this body has said, for whoever must know that it still talks (CrowdBorrowServer).
+var lines_said: int = 0
 ## Server: this player asked for the clocks of its moves (client.ini debug_move_clocks, through Horizon's
 ## spawn of it): its positions carry servergodot_ms.
 var move_clocks: bool = false

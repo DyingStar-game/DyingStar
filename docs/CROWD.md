@@ -126,7 +126,7 @@ joueur vise un citoyen (VillageCrowd.pick) ─ action "crowd_talk" ─▶ Player
    ─▶ parleur téléporté à la place du citoyen (server_teleport_to), son apparence (CrowdLooks) + propriété `lent`
    ─▶ village `crowd_held` ("3,17") : le citoyen n'est plus dessiné chez personne
    gateway : Me.lent ─▶ client du cluster (client/citizen.rs : nom, caractère, métier tirés de la graine) ─▶ llm_turn
-fin (90 s sans parole, 10 min au plus, joueur parti) : parleur renvoyé + apparence rendue ; le citoyen revient quand plus
+fin (90 s sans parole du parleur ni des joueurs, `Player.lines_said`, 10 min au plus, joueur parti) : parleur renvoyé + apparence rendue ; le citoyen revient quand plus
 personne ne voit sa place du plan (ou après 2 min).
 ```
 

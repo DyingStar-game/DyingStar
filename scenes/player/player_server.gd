@@ -3685,6 +3685,7 @@ func _server_update_dialog(delta: float) -> void:
 		_dialog_active = false
 		return
 	player.server_send_properties_to_client(_dialog_queue.pop_front())
+	player.lines_said += 1
 	_dialog_active = true
 	_dialog_timer = _DIALOG_LINE_INTERVAL
 

@@ -40,7 +40,7 @@ var bodies: Callable = func() -> Array: return get_tree().get_nodes_in_group("pl
 var _table := CrowdBorrows.new()
 ## npc uuid -> where it was and how it looked, to put it back: { parent: Node, local: Vector3, look: String }.
 var _origin: Dictionary = {}
-## npc uuid -> its last `conversation` text, to notice a word.
+## npc uuid -> the lines said so far in its talk ([method _lines_said]), to notice a word.
 var _said: Dictionary = {}
 ## Where each lent citizen stands (village-local), by CrowdBorrows key, for the "does anyone see it" question.
 var _spots: Dictionary = {}
@@ -103,8 +103,8 @@ func _tick() -> void:
 			for p: String in borrow["players"]:
 				_table.leave(p, now)
 			continue
-		var said := str(npc.get("conversation"))
-		if said != str(_said.get(npc_id, "")):
+		var said := _lines_said(npc, borrow["players"])
+		if said != int(_said.get(npc_id, -1)):
 			_said[npc_id] = said
 			_table.spoke(borrow["village"], int(borrow["citizen"]), now)
 		for p: String in borrow["players"]:
@@ -150,7 +150,7 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position, "look": _look_of(npc) }
 	npc.call_deferred("server_teleport_to", village, seen["local"])
 	_set_look(npc, look.encode())
-	_said[npc_id] = str(npc.get("conversation"))
+	_said[npc_id] = -1
 	npc.call("server_send_properties_to_client", { "lent": {
 		"c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 		"k": str(places[work].get("scene", "")) if work >= 0 else "" } })
@@ -195,6 +195,16 @@ func _sync_parleurs() -> void:
 			_table.remove_parleur(id)
 			_origin.erase(id)
 	_known = here
+
+
+## How many lines [param npc] and the players it talks with have said: it moves for as long as somebody speaks.
+func _lines_said(npc: Node, players: Array) -> int:
+	var total := int(npc.get("lines_said"))
+	for uuid: Variant in players:
+		var body := _player(str(uuid))
+		if body != null:
+			total += int(body.get("lines_said"))
+	return total
 
 
 func _village(uuid: String) -> Node3D:
