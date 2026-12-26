@@ -1,9 +1,10 @@
 extends Control
 
-## Real faces against ours, close up: per photo, the character the creator's "From photos" makes of it
-## (FaceFromPhoto.make over a base of the photo's sex and age), drawn through the creator's own preview (its lights,
-## its portrait lens) from the front and three-quarter, large enough to judge the skin and the features beside the
-## photo. A dev tool: photos and what is made of them stay beside the photos (~/datasets), never in the project.
+## Real faces against ours, close up: per photo, the character FaceFromPhoto.make makes of it at once (before the creator
+## looks at it and puts it right, PhotoMirror: photo_likeness.tscn draws that), of the sex and age the list says, drawn
+## through the creator's own preview (its lights, its portrait lens) from the front and three-quarter, large enough to
+## judge the skin and the features beside the photo. A dev tool: photos and what is made of them stay beside the photos
+## (~/datasets), never in the project.
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
@@ -14,7 +15,7 @@ extends Control
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##       [--overlay] [--express=<expression>,...] [--aa=none|msaa2|msaa4|smaa|fxaa|taa] [--texture]
 ##
-## photos.tsv: per line "<path>\t<female 0|1>\t<years>[\t<origin index>]". Writes <out>/<name>_front.png,
+## photos.tsv: per line "<path>\t<female 0|1>\t<years>" (more columns are left out). Writes <out>/<name>_front.png,
 ## <out>/<name>_three_quarter.png and <out>/looks.json (name -> encoded look). With --looks the photos are not
 ## read again: the looks of an earlier run are drawn as they are (a change of shader or texture, compared on the
 ## same faces). --set: per name, CharacterAppearance fields to overwrite before drawing ({"03066": {"skin_tone": 0.2,
@@ -66,7 +67,7 @@ const HOLD_STEPS: int = 12
 const HOLD_STEP_S: float = 0.1
 ## The outfit everyone wears (an outfit of the first catalogue: the garments it became).
 const OUTFIT: int = 1
-## The base's gender macro for a woman and a man, and its main origin's weight.
+## --plain: the gender macro of a woman and of a man, and the weight of their origin.
 const WOMAN: float = 0.1
 const MAN: float = 0.9
 const ORIGIN_WEIGHT: float = 0.9
@@ -360,12 +361,8 @@ func _fit(list: String, overlay: String = "") -> Dictionary:
 		var image: Image = Image.load_from_file(cols[0])
 		if image == null:
 			continue
-		var base := CharacterAppearance.new()
-		base.macros["gender"] = WOMAN if cols[1] == "1" else MAN
-		base.macros["age"] = HumanMacros.age_of(float(cols[2]))
-		base.macros["height"] = 0.5
-		base.origins[int(cols[3]) if cols.size() > 3 else 2] = ORIGIN_WEIGHT
-		var made: Dictionary = FaceFromPhoto.make(base, [image] as Array[Image])
+		var said: Dictionary = {"female": cols[1] == "1", "years": float(cols[2])}
+		var made: Dictionary = FaceFromPhoto.make([image] as Array[Image], null, said)
 		if made["look"] == null:
 			push_warning("no face in %s" % cols[0])
 			continue

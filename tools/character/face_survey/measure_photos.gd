@@ -1,20 +1,22 @@
 extends Node
 
 ## Measures photos as the game's photo-to-character does (FaceDetectNative, PhotoAppearance.measure,
-## FacePhotoCheck.measure) and writes the numbers and the settings they give (PhotoAppearance.estimate), to check
-## it on real photos. Run headless:
+## FacePhotoCheck.measure) and writes the numbers, what its network reads ("traits": PhotoTraits.read) and the colours
+## they give ("estimate": PhotoLook.colours_of, PhotoAppearance.estimate), to check it on real photos. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=<paths.txt> --out=<measures.json>
-##       [--years=30] [--only=brows|hair|cuts]
+##       [--only=brows|hair|cuts]
 ## --only=brows writes the eyebrows' measures alone (PhotoBrows.measure, and the styles they give a woman and a man): fast, the face is
 ## not segmented. What PhotoBrows.STYLE_MASS is made with, on our renders of each style.
 ## --only=hair writes the hair's shape alone (PhotoHair.measure, as "hair_shape"), without the colours, which take most of
 ## the time: what pack_hair_library.py makes the hair library with, on our renders of its cuts.
-## --only=cuts reads no photo: --list is a file --only=hair wrote, and each of its heads gets the cut the game would give
-## it from that one photo ("cut" a woman's and "cut_man" a man's, whose hidden hair is taken short: HairCut bytes in hex,
-## PhotoHair.match_cut then curl_for; "shaven": less hair than FaceFromPhoto.BALD_AMOUNT, no cut). What hair_stats.py
-## learns the cuts people wear from.
+## --only=cuts reads no photo: --list is a file --only=hair wrote, and each of its heads gets the cut of the library that
+## measures nearest it ("cut" a woman's and "cut_man" a man's, whose hidden hair is taken short: HairCut bytes in hex,
+## PhotoHair.match_cut then curl_for; "shaven": less hair than BALD_AMOUNT, no cut). What hair_stats.py learns the cuts
+## people wear from; the game itself reads a photo's cut otherwise (PhotoLook, PhotoHairFit).
 
 const DETECTOR: String = "res://scenes/_universe/characters/human/native/FaceDetectNative.cs"
+## Less hair than this (PhotoHair.measure's "amount", in units of the eyes' spacing squared) is a shaven head.
+const BALD_AMOUNT: float = 0.3
 
 
 func _ready() -> void:
@@ -49,8 +51,13 @@ func _ready() -> void:
 			out.append({"path": path.strip_edges(), "hair_shape": PhotoHair.measure(image, detection, detector)})
 			continue
 		var colours: Dictionary = PhotoAppearance.measure(image, detection)
-		var entry: Dictionary = {"path": path.strip_edges(), "check": FacePhotoCheck.measure(image, detection),
-				"estimate": PhotoAppearance.estimate(colours, float(args.get("years", "30")))}
+		var traits: Dictionary = PhotoTraits.read(image, detection, detector)
+		var told: bool = traits.has("look")
+		var estimate: Dictionary = PhotoLook.colours_of(traits["look"], traits["hair"][&"grey"]) if told else {}
+		var groups: PackedFloat32Array = traits["groups"] if told else PackedFloat32Array()
+		estimate.merge(PhotoAppearance.estimate(colours, float(estimate.get(&"skin_tone", 0.0)), groups))
+		var entry: Dictionary = {"path": path.strip_edges(), "check": FacePhotoCheck.measure(image, detection), "traits": traits,
+				"estimate": estimate}
 		for key: String in colours:
 			var v: Variant = colours[key]
 			entry[key] = [v.x, v.y, v.z] if v is Vector3 else v
@@ -73,7 +80,7 @@ func _write_cuts(measures: String, out: String) -> void:
 		if shape.is_empty():
 			continue
 		var entry: Dictionary = {"path": head["path"], "hair_shape": shape}
-		entry["shaven"] = float(shape.get("amount", 1.0)) < FaceFromPhoto.BALD_AMOUNT
+		entry["shaven"] = float(shape.get("amount", 1.0)) < BALD_AMOUNT
 		var views: Array[Dictionary] = [shape]
 		# The reader's two answers, a woman's ("cut") and a man's ("cut_man": what the photo hides is short).
 		for key: String in [] if entry["shaven"] else ["cut", "cut_man"]:

@@ -5,7 +5,7 @@ there is taken off (the nose's shade, the cheeks turning away). What the skin's 
 (human_skin_detail.gdshaderinc: beard_shadow, BeardGroom.zone_amounts).
 
     # 1. The photos: dark-haired men facing the camera, by their facial hair labels (0.1 shaven, 0.4 a short beard,
-    #    0.6 and more a beard), then PhotoBeard's measures of them.
+    #    0.6 and more a beard), then measure_beards.gd's measures of them.
     python3 stubble_measure.py --list photos.txt --ffhq ~/datasets/ffhq
     godot --headless --path . res://tools/character/face_survey/measure_beards.tscn -- --list=photos.txt --out=photos.jsonl
     # 2. Our renders: the same faces shaven and bearded (photo_pairs.tscn --looks, the front views), names

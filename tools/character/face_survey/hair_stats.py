@@ -5,9 +5,9 @@ CharacterAppearance.random() draws heads of hair and beards from. Aggregates onl
     python3 hair_stats.py <cuts.json> <photos.tsv> <ffhq hair.npz> <project root> [--seen=<seen.json>]
         [--brows=<brows.json,...> --who=<ethnicity.npz>]
 
-cuts.json: the cut the game's own reader gives each photo (PhotoHair.match_cut, as the creator's "From photos": a
-woman's "cut", a man's "cut_man"), written by measure_photos.tscn --only=hair on FFHQ adults facing the camera, then
---only=cuts on its output.
+cuts.json: the cut of our library that measures nearest each photo's hair (PhotoHair.match_cut: a woman's "cut", a man's
+"cut_man"), written by measure_photos.tscn --only=hair on FFHQ adults facing the camera, then --only=cuts on its output.
+(The photo-to-character reads a cut better since its network, 2026-12-25: PhotoLook. Not learnt again through it yet.)
 photos.tsv: "<path>\t<female 0|1>\t<years>..." a line (ffhq-features' gender and age), as many photos per sex and
 age band as wanted, heads under a hat or a scarf left out (ffhq-features' headwear and invisible hair: the reader
 takes a cap for a shaven head). Heads turned past PhotoHair.SIDE_TURN are left out too: the reader matches those

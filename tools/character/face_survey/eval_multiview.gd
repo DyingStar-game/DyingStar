@@ -12,11 +12,9 @@ extends Node
 ## shape at our head's 478 landmarks, x y z float32; zeros when the front has no face).
 ##
 ## With --heldout="11>02|11>09|11,09>02|11,02>09|0>02|0>09" it asks instead how well a shape fitted to some photos
-## (before ">"; 0: the base face, nothing fitted) explains a photo it did not see (after it): the shape held, only
+## (before ">"; 0: the mean face, nothing fitted) explains a photo it did not see (after it): the shape held, only
 ## the pose and the expression fitted to that photo, the landmarks' residual (mm, on the head). A side photo carries
 ## 3D the front does not when, with it, the other side is better explained. Writes <prefix>_heldout.json.
-
-const DETECTOR: String = "res://scenes/_universe/characters/human/native/FaceDetectNative.cs"
 
 
 func _ready() -> void:
@@ -36,10 +34,6 @@ func _ready() -> void:
 	var range_text: PackedStringArray = String(args.get("people", "1-200")).split("-")
 	var sets: PackedStringArray = String(args.get("sets", "11|13|11,02,09|13,03,08|11,09|13,08")).split("|")
 	var base: CharacterAppearance = CharacterAppearance.preset("default_male")
-	var m: Dictionary = FaceFit.model(base)
-	var shape_base: PackedVector3Array = m["base"]
-	var shape_deltas: PackedFloat32Array = m["deltas"]
-	var shape_keys: Array = m["keys"]  # the expressions' weights are left at 0 below
 	var files: Dictionary = {}
 	for s in sets:
 		files[s] = FileAccess.open("%s_%s.f32" % [args["out"], s.replace(",", "-")], FileAccess.WRITE)
@@ -57,7 +51,7 @@ func _ready() -> void:
 					points[n] = null
 					var image: Image = Image.load_from_file(String(args["dir"]).path_join(pattern % [person, n]))
 					if image != null:
-						var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, false)
+						var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, true)
 						if detection.get("found", false):
 							points[n] = detection["points"]
 							turns[n] = FaceFit.turn(detection["points"])
@@ -71,20 +65,13 @@ func _ready() -> void:
 				views.append(points[n])
 				used.append(n)
 			var shape := PackedFloat32Array()
-			shape.resize(shape_base.size() * 3)
+			shape.resize(FaceFitData.LANDMARKS * 3)
 			if not views.is_empty():
-				var fit: Dictionary = FaceFit.fit(base, views)
-				var weights: Dictionary = fit.get("weights", {})
-				for i in shape_base.size():
-					var v: Vector3 = shape_base[i]
-					for k in shape_keys.size():
-						var w: float = 0.0 if FaceFit.is_expression(shape_keys[k]) else float(weights.get(shape_keys[k], 0.0))
-						if w != 0.0:
-							var at: int = (k * shape_base.size() + i) * 3
-							v += w * Vector3(shape_deltas[at], shape_deltas[at + 1], shape_deltas[at + 2])
-					shape[i * 3] = v.x
-					shape[i * 3 + 1] = v.y
-					shape[i * 3 + 2] = v.z
+				var made: PackedVector3Array = _shape(FaceFromPhoto.shape_of(base, views[0], views.slice(1))["look"])
+				for i in made.size():
+					shape[i * 3] = made[i].x
+					shape[i * 3 + 1] = made[i].y
+					shape[i * 3 + 2] = made[i].z
 			(files[s] as FileAccess).store_buffer(shape.to_byte_array())
 			entry[s] = used
 		entry["turns"] = turns
@@ -93,9 +80,20 @@ func _ready() -> void:
 	for s in sets:
 		(files[s] as FileAccess).close()
 	var f := FileAccess.open("%s.json" % args["out"], FileAccess.WRITE)
-	f.store_string(JSON.stringify({"sets": sets, "vertices": shape_base.size(), "people": report}))
+	f.store_string(JSON.stringify({"sets": sets, "vertices": FaceFitData.LANDMARKS, "people": report}))
 	f.close()
 	get_tree().quit()
+
+
+## The landmarks of the head of [param look] at rest, as tall as it stands (m).
+static func _shape(look: CharacterAppearance) -> PackedVector3Array:
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
+	var body: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
+	var stature: float = HumanBuilder.stature_of(order, body)
+	var out: PackedVector3Array = FaceFitData.load_shared().landmarks(body)
+	for i in out.size():
+		out[i] *= stature
+	return out
 
 
 ## The landmarks of photo [param n] of [param person] (null without a face), cached in [param cache].
@@ -104,7 +102,7 @@ func _points(args: Dictionary, person: int, n: int, cache: Dictionary) -> Varian
 		cache[n] = null
 		var image: Image = Image.load_from_file(String(args["dir"]).path_join(String(args.get("pattern", "%d-%02d.jpg")) % [person, n]))
 		if image != null:
-			var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, false)
+			var detection: Dictionary = FaceFromPhoto.detector().call("Detect", image, true)
 			if detection.get("found", false):
 				cache[n] = detection["points"]
 	return cache[n]
@@ -115,7 +113,17 @@ func _heldout(args: Dictionary) -> void:
 	var tests: PackedStringArray = String(args["heldout"]).split("|")
 	var base: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var m: Dictionary = FaceFit.model(base)
-	var used: Array[String] = m["keys"]
+	# The expressions alone, which are the last of its keys.
+	var expressions: int = (m["keys"] as Array[String]).filter(FaceFit.is_expression).size()
+	var deltas: PackedFloat32Array = (m["deltas"] as PackedFloat32Array).slice(-expressions * FaceFitData.LANDMARKS * 3)
+	var none := PackedFloat32Array()
+	var whole := PackedFloat32Array()
+	var prior := PackedFloat32Array()
+	none.resize(expressions)
+	whole.resize(expressions)
+	whole.fill(1.0)
+	prior.resize(expressions)
+	prior.fill(FaceFit.EXPRESSION_PRIOR)
 	var report: Array = []
 	for person in range(int(range_text[0]), int(range_text[1]) + 1):
 		var cache: Dictionary = {}
@@ -125,7 +133,7 @@ func _heldout(args: Dictionary) -> void:
 			var target: Variant = _points(args, person, int(sides[1]), cache)
 			if target == null:
 				continue
-			var weights: Dictionary = {}
+			var made: CharacterAppearance = FaceFit.faceless(base)
 			if sides[0] != "0":
 				var views: Array[PackedVector3Array] = []
 				for n_text in sides[0].split(","):
@@ -134,25 +142,10 @@ func _heldout(args: Dictionary) -> void:
 						views.append(pts)
 				if views.size() != sides[0].split(",").size():
 					continue
-				weights = FaceFit.fit(base, views).get("weights", {})
-			var lower := PackedFloat32Array()
-			var upper := PackedFloat32Array()
-			var prior := PackedFloat32Array()
-			var start := PackedFloat32Array()
-			for key in used:
-				var w: float = float(weights.get(key, 0.0))
-				if FaceFit.is_expression(key):
-					lower.append(0.0)
-					upper.append(1.0)
-					prior.append(FaceFit.EXPRESSION_PRIOR)
-					start.append(0.0)
-				else:
-					lower.append(w)
-					upper.append(w)
-					prior.append(1.0)
-					start.append(w)
-			var result: Dictionary = FaceFit.native().call("Fit", m["base"], m["normals"], m["deltas"], lower, upper, prior,
-					FaceFit.landmark_weights(), [{"points": target, "weight": 1.0}], FaceFit.ROUNDS, start)
+				made = FaceFromPhoto.shape_of(base, views[0], views.slice(1))["look"]
+			var result: Dictionary = FaceFit.native().call("Fit", _shape(made), m["normals"], deltas, none, whole, prior,
+					FaceFit.landmark_weights(), [{"points": target, "weight": 1.0, "near": -1.0}], FaceFit.ROUNDS, none, PackedFloat32Array(),
+					PackedFloat32Array(), 0.0)
 			entry[test] = float(result["rms"]) * 1000.0
 		report.append(entry)
 		print("PERSON %d %s" % [person, entry])

@@ -76,9 +76,9 @@ saved character must find its own again.
 
 ## The photo reader
 
-A face is made from a photo by laying our head's landmarks on the photo's (`FaceFromPhoto`). Once the heads change, so do the
-places the detector sees them at, and the sliders that make a real head. Both are read again on random people of ours, hair and
-clothes on, and on the 256 people's meshes:
+A face is made from a photo by laying our head's landmarks on the photo's (`FaceFromPhoto`), moved along the directions these
+people differ in (`FacePopulation`). Once the heads change, so do the places the detector sees them at, which are read again on
+random people of ours, hair and clothes on:
 
 ```bash
 # 8. Where the landmarks lie on our heads, and how surely (S: a folder of its own; people.json, looks.json, shapes.json: looks.tscn's).
@@ -87,11 +87,7 @@ godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --lo
     --poses --out=$S/marks_drawn
 $PY $SURVEY/landmarks.py $TASK $S/marks_drawn/lm.npz $S/marks_drawn
 $PY reader_marks.py $S/marks_shapes.json $S/marks_drawn <the last corr.npz> $S/corr.npz
-#    The reader (../face_survey/README.md, 9.), on today's two bases.
-godot --headless --path ../../.. res://tools/character/face_survey/eval_now.tscn -- --model --out=$S/bases
-$PY $SURVEY/ava/ava_targets.py $S/bases <Ava-256's folder>/targets.json
-$PY -I $SURVEY/ava/ava_learn.py $S/bases --export $S/reader.npz
-godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz --reader=$S/reader.npz
+godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit.tscn -- --npz=$S/corr.npz
 #    Last, FaceFromPhoto.RENDER_LEAN: photo_pairs.tscn --list= on photos, both read by landmarks.py.
 ```
 

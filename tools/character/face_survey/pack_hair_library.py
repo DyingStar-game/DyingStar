@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The game's hair library (assets/_universe/characters/human/hair_library.json) for the photo-to-character's
-PhotoHair.match_cut: our own renders of the cuts CharacterAppearance.random() draws (those people wear, a woman's on
+"""The hair library (assets/_universe/characters/human/hair_library.json) PhotoHair.match_cut tells the cuts of photos by,
+for hair_stats.py: our own renders of the cuts CharacterAppearance.random() draws (those people wear, a woman's on
 a woman's head and a man's on a man's), each seen from the front and turned 45 degrees each way, measured by the
 game itself (measure_photos.tscn --only=hair: PhotoHair.measure), with the cut's settings.
 

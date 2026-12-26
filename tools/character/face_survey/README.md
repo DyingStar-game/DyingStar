@@ -28,16 +28,13 @@ cd ~/datasets/ffhq
 5. `regress.py train` learns, on the random renders, landmarks -> dense face shape (ridge on its principal
    components); `regress.py apply` predicts photos' shapes, fits the sliders to them and keeps what the
    sliders cannot make (the residual: what the creator lacks).
-   `regress.py train-views` does it over the same faces seen from the front and turned (`render_heads.tscn
-   --random=2000 --flame --seed=7 --size=512`, then again with `--yaw=40` and `--yaw=-40`: the same seed, the
-   same faces; also `--yaw=75` and `--yaw=-75` for true profiles, which MediaPipe finds on about half the faces):
-   one regression per set of views holding the front, one turned view a side. On held-out FLAME faces: 1.80 mm
-   from the front alone, 1.25 mm with a side at 40 degrees, 1.37 mm with a profile, 1.10 mm with both sides at 40
-   (2.97 mm for the mean face). `pack_face_fit.tscn
-   -- --npz=corr.npz --model=model_views.npz` ships it in `face_fit.res`, for the game's photo-to-character
-   (`FaceFit`: the learned shape, the sliders fitted to it, then the landmark fit for the expression and pose).
-   (That `corr.npz` is the one `../real_heads/reader_marks.py` makes of step 3's: it also says how surely each
-   landmark is seen where it is, `sureness`, without which nothing is packed. See `../real_heads/README.md`, step 8.)
+   Where the detector sees each landmark on our heads, and how surely, is `../real_heads/reader_marks.py`'s to say (its
+   `corr.npz` is step 3's, set right): `pack_face_fit.tscn -- --npz=corr.npz` ships it in `face_fit.res`, which the game's
+   photo-to-character lays a head on a photo by (`FaceFit`).
+   `smile_learn.py`, then `pack_face_fit.tscn -- --smiles=smile.npz`: what a smile does to the landmarks, over FFHQ's adults, in the same
+   file. A photo's smile is told by it and left out of the face. The bank's own smiles draw the jaw in by a tenth and leave the nose as it
+   is, where people's widen the nose by 7 hundredths of the eyes' distance and hardly touch the jaw: told by those, whoever smiled was
+   given a mouth, a nose and a jaw too wide.
 6. `skin_measure.py`: relative skin numbers per photo (tone, redness, shadows, spots, creases, evenness).
    `eye_measure.py` (white of the eye against the skin, iris against the white, iris size) and `brow_measure.py`
    (height, darkness and mass of the brow's band at its head, body and tail) read the same landmarks on photos
@@ -76,46 +73,40 @@ cd ~/datasets/ffhq
    shut). FLAME's first 50 directions gave the skull's proportions nearly the spread of real ones, and the lips, the eyes'
    opening, the brows' height and the nose's width about half of it: why random faces are now learnt whole from real heads
    (`../real_heads/README.md`).
-7. `measure_beards.tscn` + `beard_model.py`: the game's beard reading (`PhotoBeard`). The segmenter takes a beard
-   for skin, so `PhotoBeard.measure` reads, in five zones (moustache, chin, cheeks, sideburns, neck), how much
-   darker, less coloured and finer-textured they are than the upper cheeks; `beard_model.py` learns ridge
-   regressions from those to FFHQ's facial hair labels (features/json, Azure's moustache / beard / sideburns), one
-   from every measure for whether there is facial hair and one per zone from that zone's own (the labels go
-   together, so only that tells a moustache from a beard), and writes their coefficients to `beard_model.json`.
-   On 5 700 front photos (every bearded man, as many stubbled and shaven, 500 women), held out: facial hair or
-   not AUC 0.94 (0.92 among men), MAE 0.11 on the labels' 0..1 (0.20 guessing their mean); the neck's measures
-   tell nothing (the neck follows the beard's length).
+7. `measure_beards.tscn`: what a beard does to the skin, which the segmenter takes it for: in five zones (moustache, chin,
+   cheeks, sideburns, neck), how much darker, less coloured and finer-textured than the upper cheeks. `stubble_measure.py`
+   (above) reads it. The game told a photo's beard from these, by regressions learnt on FFHQ's facial hair labels, until its
+   photo's network did (2026-12-26, "Who a photo shows" below): which beard, how long, where it grows.
 8. Real faces, not our renders: `eval_now.tscn` + `eval_now.py` measure the photo-to-character's shapes against
    the NoW benchmark's scans (now.is.tue.mpg.de, after registering; its evaluation redone without the MPI
-   libraries: crop, 7-landmark alignment, rigid ICP, scan-to-mesh distance; `metrical` keeps the face's size).
-   On its 20 validation people (metrical, mean per person): the sliders fitted straight to the scans 0.71 mm (they
-   can make real faces), the base face 1.96, the learned shape from the front 2.13 and from the front and both
-   sides 2.12 (worse than nothing: learnt on our renders, it does not carry to real photos), the landmark fit
-   alone from the front 1.78 (the game's since), with the sides 1.85. `eval_multiview.tscn` + `eval_multiview.py`
+   libraries: crop, 7-landmark alignment, rigid ICP, scan-to-mesh distance; `metrical` keeps the face's size):
+
+   ```bash
+   godot --headless --path ../../.. res://tools/character/face_survey/eval_now.tscn -- --model --out=$S
+   godot --headless --path ../../.. res://tools/character/face_survey/eval_now.tscn -- --heads --root=<iphone_pictures> \
+       --list=<imagepathsvalidation.txt> --out=$S [--part=0/2]   # and --part=1/2 beside it
+   python3 eval_now.py --now <the benchmark> --heads $S
+   ```
+
+   On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.54 mm (they
+   can make real faces), the mean face of a person's sex, age and origins 1.77, the character made of the front photo 1.69, of
+   the front and both sides 1.64. A quarter of a millimetre is all a photo's landmarks tell of a face beyond who it is:
+   what makes a character look like its photo is judged on pictures (`photo_likeness.tscn`, below).
+   `eval_multiview.tscn` + `eval_multiview.py`
    ask the same without scans on the FEI face database (fei.edu.br/~cet: 200 people from profile to profile): how
    alike one person's shapes from separate photos are, and how well a shape explains a side photo it did not see.
-9. The slider reader learnt on real faces (`ava/`): Ava-256 (Meta, CC BY-NC 4.0, github.com/facebookresearch/ava-256:
-   256 people, a dome of calibrated cameras, a tracked 3D mesh per frame). `ava/fetch.py` takes only what is
-   needed by HTTP range reads of its zips (626 MB, not the 4 TB package): per person two neutral frames
-   (`EXP_neutral_peak`) seen from the front and about 45 degrees each way, with their meshes, head poses and
+9. A slider reader learnt on real faces (`ava/`), the game's until 2026-12-26: Ava-256 (Meta, CC BY-NC 4.0,
+   github.com/facebookresearch/ava-256: 256 people, a dome of calibrated cameras, a tracked 3D mesh per frame).
+   `ava/fetch.py` takes only what is needed by HTTP range reads of its zips (626 MB, not the 4 TB package): per person two
+   neutral frames (`EXP_neutral_peak`) seen from the front and about 45 degrees each way, with their meshes, head poses and
    cameras. `dump_landmarks.tscn` reads MediaPipe's landmarks on the photos as the game does; `ava/ava_prepare.py`
    places NoW's 7 alignment landmarks on Ava's topology and keeps its outer surface (no mouth bag); `ava/ava_targets.py`
    fits the creator's sliders to every mesh, for the man's and the woman's base (`eval_now.oracle`: 0.81 mm);
-   `ava/ava_learn.py` learns a ridge from the photos' landmarks (aligned per view as `FaceFitNative.Read` does) to
-   those sliders, per base and set of views, judges it on NoW (independent people) and `--export`s it for
-   `pack_face_fit.tscn --reader=`. Bases that change (their sex, age and origins' faces) ask for all three again. On NoW (metrical, 20 people): the reader alone 1.72 mm from the front, 1.64
-   with both sides; half the reader and half the landmark fit (the game's until 2026-12-14) 1.61 from
-   the front, 1.59 with the sides -- against 1.78 for the landmark fit alone and 1.96 for the base face.
-   Since then the game fits the front photo's landmarks about the reader's sliders (`FaceFromPhoto.shape_of`, its
-   ridge at `SHAPE_PRIOR` of its strength): halved with the reader, the fit no longer landed on its photo, and every
-   face came out near the same one. `photo_pairs.tscn --overlay` shows it per photo (below); `shape_of`'s comment
-   has the figures on FFHQ photos and on NoW through the whole chain. The fit counts each landmark by how surely the
-   detector sees it at its place of our heads (`FaceFitData.sureness`, `../real_heads/reader_marks.py`).
-   The targets are fitted with a ridge of 0.01 (`AVA_RIDGE`) over FaceFit's keys, the creator's nine nose sliders
-   among them: with 0.001 FLAME's directions chased the meshes' details (rms 1.44 on NoW's scans, 7 % at their
-   bounds) and the reader learnt those extremes -- a pointed nose on a webcam photo; the nose sliders bring the
-   nose's error on the scans from 0.89 to 0.73 mm. With them: NoW 1.68 mm for the reader alone from the front,
-   1.61 half and half.
+   `ava/ava_learn.py` learns a ridge from the photos' landmarks to those sliders, per base and set of views, and judges it on
+   NoW (independent people): 1.72 mm from the front alone, 1.64 with both sides; the landmarks fitted about what it read, 1.66.
+   The law of real heads (`FacePopulation`: 256 people's meshes and FFHQ's photos, `../real_heads/README.md`) as what the
+   landmark fit leans on does better without it, from one photo or several (8.), and does not have to be learnt again when the
+   base bodies change. `ava/` stays for the nose's profile (10., 11.), which is measured on the same meshes.
 10. The nose's bridge (`ava/ava_dorsum.py`): our nose sliders move the bridge's top or the whole lower nose, never its
     middle, so a hump or a scooped bridge was made of steps. `modes` measures, on Ava-256's meshes, the middle
     outline along the bridge minus our head's whose sliders were fitted to that mesh: the misses' first two
@@ -124,7 +115,7 @@ cd ~/datasets/ffhq
     `Nose_Dorsum_Hump` and `Nose_Dorsum_Curve` (3 deviations at a slider's end), then the bank is packed again.
     Only a profile shows them: read from the front or the 45-degree sides (learnt on Ava-256) they help nothing
     (NoW 1.61 mm from the front, 1.64 instead of 1.59 with the sides), so `FaceFit.PROFILE_KEYS` keeps them out of
-    the reader; fitted to a NoW scan's own side outline they bring the nose from 1.45 to 1.30 mm (the nine older
+    the fit; fitted to a NoW scan's own side outline they bring the nose from 1.45 to 1.30 mm (the nine older
     nose sliders fitted the same way made it worse, 1.67-2.13: they change its width too).
 11. The profile photo (the creator's fourth, optional): `PhotoProfile.measure` reads the face's edge row by row from
     the segmenter's mask (person against background, kept where it is skin), the rows and the scale from the face
@@ -184,8 +175,11 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    the brows raised whole (1 of 7) and the nose's wings pinched whole (1 of 7); none at 0.75, none of the untouched.
    Both ends are capped at 0.75 (the lids' slider and the other ways are not).
    Current file: `fit_limits.py` on series eu2 (`:clip`), eu3, eu4, eu5 (verdicts 2026-11-20c..f) `--target 0.03
-   --direction Mouth_Lips_LowerAngle:- --cap BodyType_Emaciated:+:0.8 --cap Eyes_EyebrowsHeight:+:0.75
-   --cap Nose_Width:-:0.75`.
+   --direction Mouth_Lips_LowerAngle:- --later Eyes_EyelidsOpening:-:0.025 --cap BodyType_Emaciated:+:0.8
+   --cap Eyes_EyebrowsHeight:+:0.75 --cap Nose_Width:-:0.75`. Narrowed lids have a weight of their own since
+   2026-12-26 (`--later`: set by hand, and left out for the looks shown before it): the slider is younger than those series, so it had the eyes' tab's (0.625), learnt on sliders that change an
+   eye's size and place -- while whole on 7 faces, it broke none, and at its end an eye is a quarter less open. A narrow-eyed face
+   made from its photo spent on it what the rest of the face needed.
 
 ## Random faces
 
@@ -246,10 +240,50 @@ To judge the skin, the eyes, the brows and the lips against photos rather than b
 5. What `FaceFromPhoto` reads against tables of our own renders must be measured again when the renders change (the
    skin's or the creator's light, the brows' assets, the lips' shading): the eyebrows' styles and shades
    (`PhotoBrows.STYLE_MASS_*`, `STYLE_DEPTH_*`, `SHADE_*`: the commands are in `photo_brows.gd`) and the lips' colours
-   (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="f25:1:25:2;f45:1:45:2;f30e:1:30:1" --sweep=lip_colour:0,1,...,15
-   --bare`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
-   `PhotoAppearance.lips_over_skin` gives them). `LIPS_NATURAL` and its spread are the same measure on photos of bare
-   lips (the study's 166 fair-skinned FFHQ photos).
+   (`PhotoAppearance.LIPS_DRAWN`: `photo_pairs.tscn --plain="t20:1:30:2;t85:1:30:0" --set=<skin_tone 0.2 and 0.85> --bare
+   --front --sweep=lip_colour:0,1,...,15`, then `measure_photos.tscn` on the fronts and, per colour, the lips over the cheek as
+   `PhotoAppearance.lips_over_skin` gives them). `LIPS_BARE` is the same measure on photos of bare lips, by skin tone (300 of
+   FFHQ's women, 2026-12-26: those whose odds of lipstick the network reads low).
+
+### Who a photo shows, and what would draw them: the photo's network
+
+`face_traits.onnx` (`FaceDetectNative.Traits`, read by `PhotoTraits` and `PhotoLook`) tells a photo's sex, age and origins, and the
+settings of ours that would draw its hair, its beard and its colours. How it learns, and what it is worth, is `look_train.py`'s comment.
+
+```bash
+DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey                    # (from the repository's root)
+python3 $SURVEY/look_crops.py $DAY/crops                                        # FFHQ's photos as the game cuts them, 6 min
+#   beside them: held.txt, the FFHQ numbers of the photos kept to judge by (with one in twenty, nothing is learnt from them), and what the
+#   network starts from, weights/mobilenet_v3_large_v2.pth (https://download.pytorch.org/models/mobilenet_v3_large-5c1a4163.pth)
+godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/views --seed=10000 --looks=10000 --views=3 --booths=7 \
+    --backs=$DAY/crops/crops.npy                                                # 30 000 pictures of ours, 36 min
+~/datasets/ffhq/.torch/bin/python $SURVEY/look_train.py $DAY/crops $DAY/views $DAY/look.pt                             # 22 min
+HF_HUB_OFFLINE=1 ~/datasets/clip/.venv/bin/python $SURVEY/look_ties.py $DAY/crops $DAY/ties_by_eye.json $DAY/look.pt $DAY/look_ties.pt    # 10 min
+PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
+    ~/datasets/ffhq/.torch/bin/python $SURVEY/look_export.py $DAY/look_ties.pt $DAY/face_traits.onnx     # (and its check beside it)
+cp $DAY/face_traits.onnx assets/_universe/characters/human/face_models/
+```
+
+`look_ties.py` teaches the last output alone, whether a woman's hair is tied behind her head: our own pictures do not teach it (a bun's
+front is a short cut's), and no label of FFHQ's says it. `ties_by_eye.json` is the few photos somebody looked at; it stays with them.
+
+Learn it again when what it reads changes: the cuts' or the beards' shape (`HairGroom`, `BeardGroom`), a setting added to
+`PhotoLook`'s lists, the creator's light. Our pictures come from `RandomLook`, half of them further than people wear.
+
+### Is it that person?
+
+`photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
+put right (`PhotoMirror`) -- and draws each at its photo's own angle, so that one lies over the other; `photo_likeness.py` compares.
+
+```bash
+godot --path . res://tools/character/face_survey/photo_likeness.tscn -- --list=photos.tsv --out=DIR --front
+python3 photo_likeness.py DIR [DIR before] --sheet sheet.jpg --front
+```
+
+It prints, per photo and per time the character was drawn, how far its face (`PhotoMirror.gap_of`: 0 the same, 1 a stranger's),
+its hair and its brows still are. Take photos the network never learnt from (FFHQ numbers that are 7 modulo 20), as people
+take them: turned a little, dim, smiling a little. The photos of the older studies, all from the front and well lit, were kinder than
+players': a bench on them said all was well where a man seen from three quarters came out as somebody else (2026-12-25).
 
 The skin's grain, pores and lines and the face's own shade come from `tools/character/skin_detail/`
 (`make_skin_grain.py`, `bake_face_pores.py`, `make_face_lines.py`, `bake_face_ao.py` and, for the inside of the mouth,
@@ -281,8 +315,9 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 
 `assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from:
 per sex and age band, eight families of cuts and how often each is worn; and, with `--brows` and `--who`, how often each style
-of eyebrows is, by sex, age and origin (`"brows"`). It is learnt through the game's own photo reader, so that a random head wears
-what a photo of somebody would have been read as:
+of eyebrows is, by sex, age and origin (`"brows"`). It is learnt from the hair's outline and strands on each photo (`PhotoHair`), which
+is how the photo-to-character read a cut until its network (2026-12-25, above): learning these statistics again through it is
+still to do -- it would settle the known limits below.
 
 ```bash
 # photos.tsv: "<path>\t<female 0|1>\t<years>\t<yaw>", FFHQ adults facing the camera (|yaw| < 20), as many per sex and

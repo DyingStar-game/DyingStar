@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The photo-to-character's faces against the NoW benchmark's scans (eval_now.tscn's model and fits), following
+"""The photo-to-character's faces against the NoW benchmark's scans (eval_now.tscn's model and heads), following
 its evaluation (github.com/soubhiksanyal/now_evaluation) without its MPI libraries: the scan cropped about the face's
 centre from its 7 landmarks, our face aligned on them, then rigidly onto the scan (ICP), and every scan vertex's
 distance to our surface. "metrical": rotation and translation only, so the face's size counts (ours is the body's
@@ -8,18 +8,21 @@ true size); "nonmetrical": a scale too (the benchmark's first protocol).
 Also the sliders' own limit ("oracle"): the creator's shape sliders fitted straight to each scan -- what no photo
 reading can beat; if it is far from 0, the sliders lack what real faces have.
 
-    python3 eval_now.py --now ~/datasets/now --fits <dir>   (dir: eval_now.tscn's model_*.json/.f32 and fits.json)
+    python3 eval_now.py --now ~/datasets/now --heads <dir>   (dir: what eval_now.tscn's --model and --heads write)
 """
 import argparse
+import glob
 import json
 import os
 import sys
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from scipy.optimize import lsq_linear
 from scipy.spatial import cKDTree
 
 BASES = ("default_male", "default_female")
+KINDS = ("mean", "front", "sides")
 
 
 def load_model(stem):
@@ -188,65 +191,48 @@ def summary(name, distances):
     return f"{name:34s} median {np.median(d):.3f} mean {np.mean(d):.3f} std {np.std(d):.3f} mm"
 
 
+def scan_of(now, person):
+    """A person's scan, cropped, and its 7 landmarks."""
+    folder = os.path.join(now, "scans", person)
+    obj = [f for f in os.listdir(folder) if f.endswith(".obj")][0]
+    marks = load_pp(os.path.join(now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
+    return crop(load_obj(os.path.join(folder, obj))[0], marks), marks
+
+
+def errors_of(job):
+    """One person's distances to their scan: per head made of their photos, and the sliders' own limit."""
+    person, female, args = job
+    model = load_model(os.path.join(args.heads, "model_" + BASES[int(female)]))
+    scale = args.protocol == "nonmetrical"
+    scan, marks = scan_of(args.now, person)
+    out = {"oracle": scan_error(scan, oracle(scan, marks, model, scale)[0], model)}
+    for kind in KINDS:
+        path = os.path.join(args.heads, f"{person}_{kind}.f32")
+        if os.path.exists(path):
+            face = model["base"].copy()  # (the model holds a few vertices more: its landmarks' beside the face)
+            made = np.fromfile(path, dtype=np.float32).reshape(-1, 3)
+            face[:len(made)] = made
+            out[kind] = scan_error(scan, align(scan, marks, face, model, scale), model)
+    return person, out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--now", default=os.path.expanduser("~/datasets/now"))
-    ap.add_argument("--fits", required=True)
+    ap.add_argument("--heads", required=True)
     ap.add_argument("--protocol", default="metrical", choices=("metrical", "nonmetrical"))
-    ap.add_argument("--single", action="store_true", help="also every validation photo alone (the official protocol)")
     args = ap.parse_args()
-    scale = args.protocol == "nonmetrical"
-    models = {b: load_model(os.path.join(args.fits, "model_" + b)) for b in BASES}
-    fits = json.load(open(os.path.join(args.fits, "fits.json")))
-    people = sorted(next(iter(fits["sets"].values())).keys())
-    results = {}
-    chosen = {}
-    for person in people:
-        scan_dir = os.path.join(args.now, "scans", person)
-        obj = [f for f in os.listdir(scan_dir) if f.endswith(".obj")][0]
-        scan_v, _ = load_obj(os.path.join(scan_dir, obj))
-        lmk = load_pp(os.path.join(args.now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
-        scan = crop(scan_v, lmk)
-        line = [person[-8:]]
-        per_base = {}
-        for base in BASES:
-            m = models[base]
-            ov, _ = oracle(scan, lmk, m, scale)
-            per_base[base] = {"oracle": scan_error(scan, ov, m)}
-            per_base[base]["base face"] = scan_error(scan, align(scan, lmk, m["base"], m, scale), m)
-            for cond in ("front_only", "front_left", "front_right", "front_both"):
-                w = fits["sets"][base][person].get(cond)
-                if w is not None:
-                    per_base[base][cond] = scan_error(scan, align(scan, lmk, mesh_of(m, w), m, scale), m)
-        # The player tells their sex: the base whose sliders fit the scan best.
-        base = min(BASES, key=lambda b: np.mean(per_base[b]["oracle"]))
-        chosen[person] = base
-        for cond, d in per_base[base].items():
-            results.setdefault(cond, []).append(d)
-            line.append(f"{cond} {np.mean(d):.2f}")
-        print(" | ".join(line) + f" ({base[8:]})", flush=True)
-    print(f"\n{args.protocol}, {len(people)} people, each on the base of their sex (by the sliders' best fit):")
-    for cond in ("oracle", "base face", "front_only", "front_left", "front_right", "front_both"):
-        if cond in results:
-            print(summary(f"{cond} ({len(results[cond])})", results[cond]))
-    if args.single:
-        by_kind = {}
-        for path, w in fits["single"][BASES[0]].items():
-            person = path.split("/")[0]
-            base = chosen.get(person, BASES[0])
-            w = fits["single"][base][path]
-            m = models[base]
-            scan_dir = os.path.join(args.now, "scans", person)
-            obj = [f for f in os.listdir(scan_dir) if f.endswith(".obj")][0]
-            scan_v, _ = load_obj(os.path.join(scan_dir, obj))
-            lmk = load_pp(os.path.join(args.now, "scans_lmks_onlypp", person, obj.replace(".obj", "_picked_points.pp")))
-            scan = crop(scan_v, lmk)
-            d = scan_error(scan, align(scan, lmk, mesh_of(m, w), m, scale), m)
-            by_kind.setdefault(path.split("/")[1], []).append(d)
-            by_kind.setdefault("all", []).append(d)
-        print("\nOne photo, one face (the benchmark's protocol), by kind of photo:")
-        for kind, ds in sorted(by_kind.items()):
-            print(summary(f"{kind} ({len(ds)})", ds))
+    people = {}
+    for path in sorted(glob.glob(os.path.join(args.heads, "heads_*.json"))):
+        people.update(json.load(open(path)))
+    with ProcessPoolExecutor(max(os.cpu_count() // 2, 1)) as pool:
+        done = list(pool.map(errors_of, [(person, read["female"], args) for person, read in sorted(people.items())]))
+    for person, found in done:
+        print(person[-8:], " | ".join(f"{kind} {np.mean(d):.2f}" for kind, d in found.items()))
+    print(f"\n{args.protocol}, {len(people)} people:")
+    for kind in ("oracle", *KINDS):
+        errors = [found[kind] for _, found in done if kind in found]
+        print(summary(f"{kind} ({len(errors)})", errors), f"a person's mean {np.mean([d.mean() for d in errors]):.3f}")
 
 
 if __name__ == "__main__":
