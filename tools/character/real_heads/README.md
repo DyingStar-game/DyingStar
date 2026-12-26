@@ -58,18 +58,18 @@ $PY features.py $W/people_shapes.json $W/people_drawn
 $PY keys.py && $PY population.py && $PY write_keys.py          # then pack and import as in 5.
 ```
 
-Last, the means are set on FFHQ. What a detector adds to a drawing, and the height a photo is taken from, are read on the 256
-people, drawn and photographed:
+Last, a check: how our random faces are read beside FFHQ's thousands, both seen by the same detector.
 
 ```bash
 # 7. The people drawn again (6.'s three commands), and 2,000 random ones drawn and read the same way.
 godot --headless --path ../../.. res://tools/character/real_heads/looks.tscn -- --random=200000:2000 --out=$W/random
-$PY against_photos.py $W/random_shapes.json $W/random_drawn $W/people_drawn $W/means_first.json
-$PY population.py $W/means_first.json
-#    Once more on faces drawn from these means: what is left is added to them.
-$PY against_photos.py $W/random_shapes.json $W/random_drawn $W/people_drawn $W/means_more.json
-$PY population.py $W/means_first.json $W/means_more.json
+$PY against_photos.py $W/random_shapes.json $W/random_drawn $W/people_drawn
 ```
+
+It can also tell what to add to the means for that gap to close (`means.json`, which `population.py` takes). Until 2026-12-26 it was
+added: but a detector does not read a photo and a drawing alike, and what it reads otherwise went into every face. The mean face of
+somebody's sex, age and origin was then 1.77 mm from their scan (NoW's 20 people, `../face_survey/eval_now.py`); left as the 256
+people have it, 1.69, and 1.65 with each sex's forehead (`keys.py`).
 
 `write_keys.py` writes its sliders whole each time, always last in the catalogue: a slider is known by its place there, and a
 saved character must find its own again.
@@ -96,10 +96,9 @@ godot --headless --path ../../.. res://tools/character/face_survey/pack_face_fit
 - The 61 keys make these 256 people within 1.36 mm (rms over the face); their measures keep 0.96 of their spread.
 - Drawn in 3D, random faces' measures vary 1.03 times as real heads' (median) and their correlations are 0.044 from real ones'
   (`population.py`).
-- Read on pictures (`against_photos.py`, 2,000 random faces beside 3,857 photos), the mean of each origin and sex is 0.16 to
-  0.31 deviations from the photos', from 0.47 to 0.79 before step 7 and 0.28 to 0.39 after its first round. Their measures vary
-  0.87 times as the photos': the 256 people themselves, once drawn, vary 0.94 times as their own photos, a detector finding
-  drawn eyes and lips more alike than photographed ones. The correlations are 0.17 apart, the detector's own share.
+- On scans of people who are not among these (NoW's 20), the mean face of their sex, age and origin is 1.65 mm away.
+- Read on pictures (`against_photos.py`), faces drawn vary 0.87 times as the photos': the 256 people themselves, once drawn, vary
+  0.94 times as their own photos, a detector finding drawn eyes and lips more alike than photographed ones.
 - A skull is not told by the captures, hair hides it: `skull.py` follows the face by an affine move and holds the length and
   breadth of each group's head to anthropometry's.
 

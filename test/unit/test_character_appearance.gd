@@ -495,6 +495,6 @@ func test_random_garments_suit_the_body() -> void:
 # 2026-12-25: every theme is drawn from numbers of its own (RandomLook), and the face whole, from those of real people
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
 # been drawn anew seven times since 2026-11-20.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wEAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wBJWXTHWgAAXoIARgXQCxMMLw8R" \
-		+ "EQ8XDjXkNt08Jj__liCXspjcmQ6a-JvfnOudyp4SnyGg6KFtos-jUKSnpfimqafQqOKqn6sCrMKtxa4HrxGw5bHvsu6z6LTjtdu2" \
-		+ "A7cSuCS567onuw28O734vj2_GMDmwdjCA8MdxE_F7cYfxw7IAsnHyvHLJsz6zR3OAc_L0AXRCdIOAgcAAAoAAA"
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wEAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wApfED8WgAAXoIARwXQCxMMLw8R" \
+		+ "EQ8XDjXkNt08Jj__liCXtpjYmQea7ZvfnOid1p7snzeg7qF2orejGaTApfqmtafZqNep6qq2qxWs3a3VrgGvArDuseCy9rPutO61" \
+		+ "5LYNtx64G7kJuiS7DLxAvQe-Mb8RwNjB6MIMwxHEOsX3xifH98gMyczKAcsmzPrNHc4Bz8vQBdEJ0g4CBwAACgAA"

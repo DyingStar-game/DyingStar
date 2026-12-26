@@ -134,7 +134,8 @@ const REST_FEATURES: Dictionary = {
 	"FACS_Frown_Left": -0.35, "FACS_Frown_Right": -0.35, "Eyes_EyebrowsAngle": 0.5, "Nose_NasalBone_AnteriorNasalAperature": 0.5,
 }
 ## What surrounds real eyes -- the lids' edges and fold, the orbit, the inner corner -- a woman's and a man's, in place of
-## the base model's: every face takes them, by its sex (tools/character/real_heads: the mean of 256 heads filmed in 3D).
+## the base model's, and what a sex's forehead has that the shapes of whole heads miss (keys.py's foreheads()): every face takes them, by
+## its sex (tools/character/real_heads: the mean of 256 heads filmed in 3D).
 const EYE_SHAPES: Array[String] = ["Eyes_Real_Female", "Eyes_Real_Male"]
 ## What full old age (OLD_AT_YEARS) does to a face, a woman's and a man's: how those same heads differ with their years,
 ## carried on past the eldest of them (55 years for most) as straight as it goes.

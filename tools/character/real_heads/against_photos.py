@@ -1,4 +1,4 @@
-"""The means of each origin and sex, 256 people's, set on FFHQ's thousands of photos.
+"""The means of each origin and sex, 256 people's, beside FFHQ's thousands of photos (README.md: a check, the means are not set on it).
 
     python against_photos.py <random_shapes.json> <random series> <people series> [means.json]
 
@@ -10,7 +10,8 @@ photographed; so is the height a photo was taken from; and how a nearer camera c
 between our random faces and the photos' is then told in the photos' own ways to differ, and the smallest change of the means
 that takes it off is looked for, along the keys as real heads vary along them: what all share, what a sex shares, then each group.
 
-Prints the gap before and after, in deviations of the photos; writes what to add to the means (population.py).
+Prints the gap before and after, in deviations of the photos; writes, where asked, what would have to be added to the means (population.py
+takes it).
 """
 import json
 import os

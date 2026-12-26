@@ -4,8 +4,9 @@
 
 -> keys.npz: names (Head_Real_00, the mean, worn whole; Head_Real_01.. the ways both sides share, a few of them the eyes' and the
 mouth's alone; Head_Uneven_01.. the lopsided ones), fields (one deviation of people each), eyes (how far each moves the two
-eyeballs), amounts (per person, how much of each key makes them); clean.npz: the people's own fields, as the keys follow them; and
-people.json: those people told by the keys, for looks.tscn (their pictures are what features.py reads).
+eyeballs), amounts (per person, how much of each key makes them), forehead_* (what they miss of a sex's forehead); clean.npz: the
+people's own fields, as the keys follow them; and people.json: those people told by the keys, for looks.tscn (their pictures are what
+features.py reads).
 
 Only means and principal directions come out of here: nobody's face, nor anything of the size of a detail.
 """
@@ -47,8 +48,8 @@ def fairly(people):
     return w / w.mean()
 
 
-def cleaned(people, targets):
-    """The people's fields without their beards and parted lips, carried over the whole head."""
+def bare(people, targets):
+    """The people's fields without their beards and parted lips."""
     n = len(targets)
     apart = np.clip(people.lips_apart, 0, 4)
     beard = people.beard * people.male
@@ -56,8 +57,11 @@ def cleaned(people, targets):
     x = np.c_[extra, told_of(people)]
     ridge = np.r_[np.full(3, 0.5), np.full(8, 0.02), np.full(7, 3.0), 2.0, 3.0]
     c = np.linalg.solve(x.T @ x + np.diag(ridge), x.T @ targets.reshape(n, -1))
-    fields = targets - (extra @ c[:3]).reshape(targets.shape)
-    skull = Skull(people, targets)
+    return targets - (extra @ c[:3]).reshape(targets.shape)
+
+
+def cleaned(people, fields, skull):
+    """bare()'s fields carried over the whole head."""
     out = np.stack([skull.over(u, m, g, SMOOTH) for u, m, g in zip(fields, people.male, people.group)])
     for man in (True, False):
         everyone = fields[people.male == man].mean(0)
@@ -68,6 +72,27 @@ def cleaned(people, targets):
                 more, size, to = skull.to_real(people.bases[k].mean(0), mean, man, g, SMOOTH)
                 out[k] += people.head.even(more)
                 print("%-16s %-5s skull %.0f x %.0f mm (real: %.0f x %.0f)" % (name, "men" if man else "women", *size, *to))
+    return out
+
+
+def foreheads(people, fields, made):
+    """What the keys miss of a sex's forehead, over what they make of its people: { "Male", "Female": a field }.
+
+    Hair hides it on most captures, a woman's above all: from one person to the next it says nothing, and the keys carry the brows' slope on
+    up there, which left every woman a forehead 1.3 mm too full. Over a hundred people the hair is told, and the mean is the forehead's.
+    (On NoW's scanned people, who are not among these: women's heads 1.72 mm off before, 1.66 after.)
+    """
+    face, out = people.head, {}
+    p, weight = face.rest, fairly(people)
+    up, wide = p[:, 1] - head.EYE[1], abs(p[:, 0])
+    share = head.step(20, 40, up) * (1 - head.step(44, 62, wide)) * (p[:, 2] > 0)
+    for name, sex in (("Male", people.male), ("Female", ~people.male)):
+        left = face.even(np.tensordot(weight[sex] / weight[sex].sum(), fields[sex] - made[sex], 1))
+        # Its level, which is all that is sure: how far the whole of it stands before or behind, never the marks of a hairline.
+        skin = share * face.area * (up < 52) * (wide < 40) * (face.above < 0)
+        level = (left[:, 2] * skin).sum() / (share * skin).sum()
+        out[name] = face.even(head.normals(p, face.faces) * [1, 0, 1] * (level * share)[:, None])
+        print("%-6s foreheads: %+.2f mm" % (name, level))
     return out
 
 
@@ -111,7 +136,8 @@ def main():
     face = head.Face()
     people = People(face)
     targets = np.load(head.work(sys.argv[1] if len(sys.argv) > 1 else "targets_photos.npz"))["targets"].astype(float)
-    fields = cleaned(people, targets)
+    own, skull = bare(people, targets), Skull(people, targets)
+    fields = cleaned(people, own, skull)
     ways, anchors = Ways(people, OnOurHead(face)), lay.read_anchors()
     mirrored = np.stack([face.mirror(u) for u in fields])
     alike, uneven = (fields + mirrored) / 2, (fields - mirrored) / 2
@@ -140,13 +166,15 @@ def main():
     keys, eyes = (np.array(k) for k in zip(*done))
     amounts = np.c_[np.ones(people.count), np.concatenate(used, 1), amounts]
     names = ["Head_Real_%02d" % i for i in range(len(both))] + ["Head_Uneven_%02d" % (i + 1) for i in range(UNEVEN)]
-    np.savez_compressed(head.work("keys.npz"), names=names, fields=keys.astype(np.float32), eyes=eyes, amounts=amounts)
+    remade = np.tensordot(amounts, keys, 1)
+    fronts = foreheads(people, own, remade)
+    np.savez_compressed(head.work("keys.npz"), names=names, fields=keys.astype(np.float32), eyes=eyes, amounts=amounts,
+                        **{"forehead_" + sex: u for sex, u in fronts.items()})
     np.savez_compressed(head.work("clean.npz"), fields=fields.astype(np.float32))
     with open(head.work("plain.json")) as f:
         plain = json.load(f)
     with open(head.work("people.json"), "w") as f:
         json.dump({w: {**plain[w], "sliders": dict(zip(names, row))} for w, row in zip(people.who, amounts.tolist())}, f)
-    remade = np.tensordot(amounts, keys, 1)
     of = [spread(np.stack(list(measures(ways.places.drawn(people.bases + f)).values()), 1), ways.cells)[0] for f in (remade, fields)]
     print("%d keys: these people within %.2f mm, their measures' spread kept %.2f" % (
         len(names), people.rms(remade - fields), np.median(of[0] / of[1])))

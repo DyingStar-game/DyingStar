@@ -2,9 +2,9 @@
 
     python write_keys.py            (then human_bank/pack_human_bank.tscn, and an --import)
 
-base_shapes.npz (Eyes_Real_*, Age_Face_*), Age_Body -- the model's own old age, under the neck alone -- and keys.npz
-(Head_Real_*, Head_Uneven_*), written again whole each time, always last and in this order: a slider is known by its place in
-the catalogue, and those after it would change places.
+base_shapes.npz (Eyes_Real_*, which take each sex's forehead from keys.npz, and Age_Face_*), Age_Body -- the model's own old age, under
+the neck alone -- and keys.npz (Head_Real_*, Head_Uneven_*), written again whole each time, always last and in this order: a slider is
+known by its place in the catalogue, and those after it would change places.
 """
 import json
 import os
@@ -69,7 +69,7 @@ def main():
     face = head.Face()
     whole, base, keys = Whole(face), np.load(head.work("base_shapes.npz")), np.load(head.work("keys.npz"))
     targets = read_targets(face.raw)
-    made = {"Eyes_Real_" + s: whole.of(base["Eyes_Real_" + s], teeth=False) for s in ("Male", "Female")}
+    made = {"Eyes_Real_" + s: whole.of(base["Eyes_Real_" + s] + keys["forehead_" + s], teeth=False) for s in ("Male", "Female")}
     made.update({"Age_Face_" + s: whole.of(base["Age_Face_" + s]) for s in ("Male", "Female")})
     made["Age_Body"] = old_body(face, targets)
     names = [str(n) for n in keys["names"]]
