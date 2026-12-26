@@ -7,7 +7,8 @@ Three questions, each on the photo's own angle:
     "own" is how alike a character and its own photo are (cosine), "rank" where its photo comes among all of them, "first" the
     share of the characters whose own photo is the nearest one;
   - where things are: the 478 landmarks of both, laid one over the other, by part (hundredths of the distance between the eyes);
-  - what covers what: the segmenter's hair and face skin on both (intersection over union), and the colours it reads (Lab).
+  - what covers what: the segmenter's hair and face skin on both, where the photo goes (intersection over union), and the colours
+    it reads (Lab).
 Needs numpy, pillow and onnxruntime.
 """
 
@@ -60,6 +61,19 @@ def lab(c):
     return np.array([116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])])
 
 
+def inside(photo, cells):
+    """The cells of the segmenter's grid (cells a side) that the photo covers. Its square goes on, black, past the edges of a photo
+    taken from near: the segmenter sees hair there, and a head made whole has some."""
+    block = photo.size[0] // cells
+    light = np.asarray(photo).max(-1)[: block * cells, : block * cells]
+    lit = light.reshape(cells, block, cells, block).max((1, 3)) > 6
+    rows, columns = np.where(lit.mean(1) > 0.3)[0], np.where(lit.mean(0) > 0.3)[0]
+    out = np.zeros_like(lit)
+    if len(rows) and len(columns):
+        out[rows[0] : rows[-1] + 1, columns[0] : columns[-1] + 1] = True
+    return out
+
+
 def read(folder, session):
     """Per name: { "own" (its features, photo and made), the gaps by part, the overlaps, the colours } of one run."""
     seen = {}
@@ -84,6 +98,8 @@ def read(folder, session):
         apart = np.linalg.norm(p[468] - p[473])
         gaps = {k: 100 * np.linalg.norm(laid[i] - p[i], axis=1).mean() / apart for k, i in PARTS.items()}
         cp, cm = (np.array(one[k]["classes"]) for k in ("photo", "made"))
+        covered = inside(Image.open(os.path.join(folder, "%s_photo.png" % name)).convert("RGB"), int(round(len(cp) ** 0.5))).reshape(-1)
+        cp, cm = cp[covered], cm[covered]
         over = {}
         for k, c in (("hair", HAIR), ("skin", FACE_SKIN)):
             both, any_ = ((cp == c) & (cm == c)).sum(), ((cp == c) | (cm == c)).sum()
@@ -136,8 +152,9 @@ def sheet(folders, names, scores, path, front):
         for k, (kind, folder) in enumerate(kinds):
             picture = Image.open(os.path.join(folder, "%s_%s.png" % (n, kind))).convert("RGB")
             w = picture.size[0]
-            cut = int(0.12 * w)
-            out.paste(picture.crop((cut, int(0.06 * w), w - cut, w - 2 * cut + int(0.06 * w))).resize((tile, tile), Image.LANCZOS), (x0 + k * tile, y0 + 16))
+            cut, top = int(0.12 * w), int(0.06 * w)
+            square = picture.crop((cut, top, w - cut, w - 2 * cut + top)).resize((tile, tile), Image.LANCZOS)
+            out.paste(square, (x0 + k * tile, y0 + 16))
         draw.text((x0 + 2, y0 + 2), "%s  %s" % (n, "  ".join("%.2f (%d)" % s[n] for s in scores if n in s)), (220, 220, 220), font=font)
     out.save(path, quality=88)
     print(path, out.size)

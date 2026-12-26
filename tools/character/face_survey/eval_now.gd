@@ -14,7 +14,8 @@ extends Node
 ## origins read, nothing else told): <person>_front.f32 from the least turned one alone, <person>_sides.f32 with the most
 ## turned each way too, <person>_mean.f32 the mean face of people like them, before any landmark. Each is the vertices of
 ## model_<base>'s face, in its order (mm). heads_<part>.json: per person, the photos and the sex read. eval_now.py tells how
-## far they are from the scans.
+## far they are from the scans. With --mirror, on a screen (not --headless), each character is then looked at and put right
+## (PhotoMirror): the faces written are the ones players get, not what the photos' landmarks alone gave.
 
 const BASES: Array[String] = ["default_male", "default_female"]
 ## NoW's 7 landmarks (its annotations.png: an eye's outer and inner corners, the other's inner and outer, the
@@ -22,6 +23,9 @@ const BASES: Array[String] = ["default_male", "default_female"]
 const NOW_LANDMARKS: Array[int] = [33, 133, 362, 263, 2, 61, 291]
 ## The turn (FaceFit.turn) of a side photo as the creator asks for one, about 45 degrees.
 const SIDE_TURN: float = 0.57
+
+## Where the characters are drawn to be put right (--mirror); null: they are left as they are first made.
+var _preview: CreatorPreview = null
 
 
 func _ready() -> void:
@@ -38,8 +42,13 @@ func _ready() -> void:
 		var extra: PackedStringArray = String(args.get("extra-keys", "")).split(",", false)  # sliders to try beyond FaceFit's
 		for base in BASES:
 			_export_model(CharacterAppearance.preset(base), String(args["out"]).path_join("model_" + base), extra)
+	if args.has("mirror"):
+		_preview = (load("res://ui/character_creator/creator_preview.gd") as GDScript).new()
+		_preview.set_anchors_preset(Control.PRESET_FULL_RECT)
+		add_child(_preview)
+		await get_tree().process_frame
 	if args.has("heads"):
-		_heads(args)
+		await _heads(args)
 	get_tree().quit()
 
 
@@ -143,11 +152,11 @@ func _heads(args: Dictionary) -> void:
 		if used.is_empty():
 			continue
 		var front: Dictionary = FaceFromPhoto.make([used["front"][1]] as Array[Image])
-		_write_face(front["look"], vertices, stem + "_front.f32")
+		_write_face(await _put_right(front), vertices, stem + "_front.f32")
 		_write_face(FaceFit.faceless(front["seen"]["base"]), vertices, stem + "_mean.f32")
 		if used.has("left") and used.has("right"):
 			var sides: Dictionary = FaceFromPhoto.make([used["front"][1], used["left"][1], used["right"][1]] as Array[Image])
-			_write_face(sides["look"], vertices, stem + "_sides.f32")
+			_write_face(await _put_right(sides), vertices, stem + "_sides.f32")
 		report[names[k]] = {"female": (front["look"] as CharacterAppearance).is_female(), "years": front["traits"]["years"]}
 		for side: String in used:
 			report[names[k]][side] = used[side][0]
@@ -155,6 +164,21 @@ func _heads(args: Dictionary) -> void:
 	var f := FileAccess.open(String(args["out"]).path_join("heads_%s.json" % part[0]), FileAccess.WRITE)
 	f.store_string(JSON.stringify(report))
 	f.close()
+
+
+## The character [param made] (FaceFromPhoto.make()'s) once the creator has put it right; as it was made without --mirror.
+func _put_right(made: Dictionary) -> CharacterAppearance:
+	if _preview == null:
+		return made["look"]
+	var mirror := PhotoMirror.new(made)
+	for i in mirror.rounds + 1:
+		var from: Dictionary = mirror.view()
+		var picture: Image = await _preview.tried(mirror.look(), from, PhotoMirror.SIZE)
+		if i < mirror.rounds:
+			mirror.put_right(picture, from)
+		else:
+			mirror.settle(picture, from)
+	return mirror.look()
 
 
 ## The photos of one person the creator would be given, of [param paths] under [param root]: { "front": [path, Image] the least turned,

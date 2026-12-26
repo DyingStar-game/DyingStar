@@ -88,10 +88,16 @@ cd ~/datasets/ffhq
    python3 eval_now.py --now <the benchmark> --heads $S
    ```
 
+   `--mirror` with `--heads`, on a screen (no `--headless`): the characters put right first, as the creator does (`PhotoMirror`),
+   which is what players get.
+
    On its 20 validation people (metrical, mean per person, 2026-12-26): the sliders fitted straight to the scans 0.54 mm (they
-   can make real faces), the mean face of a person's sex, age and origins 1.77, the character made of the front photo 1.69, of
-   the front and both sides 1.64. A quarter of a millimetre is all a photo's landmarks tell of a face beyond who it is:
-   what makes a character look like its photo is judged on pictures (`photo_likeness.tscn`, below).
+   can make real faces), the mean face of a person's sex, age and origins 1.77, the character made of the front photo 1.68, of
+   the front and both sides 1.64; put right, 1.70 and 1.69. A tenth of a millimetre is all a photo's landmarks tell of a face
+   beyond who it is: what makes a character look like its photo is judged on pictures (`photo_likeness.tscn`, below), and putting it
+   right brings its features nearer the photo's there for nothing lost here. Let further go than it is (each landmark believed up to
+   0.4 of the eyes' distance off, the shape three times as free to follow), it lays a chin exactly on the photo's and makes worse
+   heads than anybody's: 1.89.
    `eval_multiview.tscn` + `eval_multiview.py`
    ask the same without scans on the FEI face database (fei.edu.br/~cet: 200 people from profile to profile): how
    alike one person's shapes from separate photos are, and how well a shape explains a side photo it did not see.
@@ -281,9 +287,10 @@ python3 photo_likeness.py DIR [DIR before] --sheet sheet.jpg --front
 ```
 
 It prints, per photo and per time the character was drawn, how far its face (`PhotoMirror.gap_of`: 0 the same, 1 a stranger's),
-its hair and its brows still are. Take photos the network never learnt from (FFHQ numbers that are 7 modulo 20), as people
-take them: turned a little, dim, smiling a little. The photos of the older studies, all from the front and well lit, were kinder than
-players': a bench on them said all was well where a man seen from three quarters came out as somebody else (2026-12-25).
+its hair and its brows still are, and how the hair was combed. Take photos the network never learnt from (FFHQ numbers that are 7
+modulo 20), as people take them: turned a little, dim, smiling a little. The photos of the older studies, all from the front and well
+lit, were kinder than players': a bench on them said all was well where a man seen from three quarters came out as somebody else
+(2026-12-25).
 
 The skin's grain, pores and lines and the face's own shade come from `tools/character/skin_detail/`
 (`make_skin_grain.py`, `bake_face_pores.py`, `make_face_lines.py`, `bake_face_ao.py` and, for the inside of the mouth,

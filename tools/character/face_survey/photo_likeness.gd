@@ -66,7 +66,7 @@ func _ready() -> void:
 			photo.resize(roundi(photo.get_width() * less), roundi(photo.get_height() * less), Image.INTERPOLATE_LANCZOS)
 		var t0: int = Time.get_ticks_msec()
 		var one: Dictionary = kept[name] if args.has("looks") else await _made(photo, cols if args.has("told") else PackedStringArray(),
-				int(args.get("rounds", str(PhotoMirror.ROUNDS))))
+				int(args.get("rounds", "-1")))
 		if one.is_empty():
 			push_warning("no face in %s" % cols[0])
 			continue
@@ -101,9 +101,9 @@ static func _write(path: String, what: Dictionary) -> void:
 	file.close()
 
 
-## The character of [param photo], put right [param rounds] times, and how the photo looks at its head (PhotoMirror.stand's, as arrays): {
-## "look" (encoded), "traits", "middle", "unit", "half", "aim", "up", "towards", "distance" }; {} without a face. [param told]:
-## photos.tsv's columns, the sex and the age taken from them.
+## The character of [param photo], put right [param rounds] times (-1: as many as in the creator), and how the photo looks at its head
+## (PhotoMirror.stand's, as arrays): { "look" (encoded), "traits", "middle", "unit", "half", "aim", "up", "towards", "distance" }; {}
+## without a face. [param told]: photos.tsv's columns, the sex and the age taken from them.
 func _made(photo: Image, told: PackedStringArray, rounds: int) -> Dictionary:
 	var said: Dictionary = {}
 	if told.size() > 2:
@@ -114,7 +114,11 @@ func _made(photo: Image, told: PackedStringArray, rounds: int) -> Dictionary:
 	if made["look"] == null:
 		return {}
 	var mirror := PhotoMirror.new(made)
+	if rounds < 0:
+		rounds = mirror.rounds
+	var combed := PackedStringArray()
 	for i in rounds + 1 if rounds > 0 else 0:
+		combed.append(HairCut.Part.keys()[mirror.look().hair_cut().part])
 		var from: Dictionary = mirror.view()
 		var picture: Image = await _preview.tried(mirror.look(), from, PhotoMirror.SIZE)
 		times.append(Time.get_ticks_msec())
@@ -125,8 +129,8 @@ func _made(photo: Image, told: PackedStringArray, rounds: int) -> Dictionary:
 		times.append(Time.get_ticks_msec())
 	var told_gaps := func(gaps: PackedFloat32Array, digits: String) -> String:
 		return " ".join(Array(gaps).map(func(g: float) -> String: return digits % g))
-	print("photo likeness: gaps %s, of the hair %s, of the brows %s" % [told_gaps.call(mirror.gaps, "%.2f"),
-			told_gaps.call(mirror.hair_gaps, "%.2f"), told_gaps.call(mirror.brow_gaps, "%.1f")])
+	print("photo likeness: gaps %s, of the hair %s (%s), of the brows %s" % [told_gaps.call(mirror.gaps, "%.2f"),
+			told_gaps.call(mirror.hair_gaps, "%.3f"), " ".join(combed), told_gaps.call(mirror.brow_gaps, "%.1f")])
 	var steps: Array = range(1, times.size()).map(func(i: int) -> String: return str(times[i] - times[i - 1]))
 	print("photo likeness: ms, reading then per round drawing and putting right: %s" % " ".join(steps))
 	var at: Dictionary = mirror.view()
