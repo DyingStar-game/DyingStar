@@ -115,6 +115,18 @@ static var _live: Array[MineSite] = []
 ## Loudness of that sound in decibels (0 = the sample's own level).
 @export_range(-40.0, 12.0, 0.5) var sfx_layer_fall_db: float = 0.0
 
+@export_group("Broken rock")
+## What each strike of the drill throws off the face: chips, dust, sparks.
+@export var drill_blow: RockBlow = preload("res://scenes/_universe/structures/industrial/mines/shaft/blows/drill.tres")
+## What comes out of a crack as it opens.
+@export var crack_blow: RockBlow = preload("res://scenes/_universe/structures/industrial/mines/shaft/blows/crack.tres")
+## The grit that keeps falling from the open cracks while the face is drilled, several times a second.
+@export var trickle_blow: RockBlow = preload("res://scenes/_universe/structures/industrial/mines/shaft/blows/trickle.tres")
+## What each block sheds as the layer falls.
+@export var fall_blow: RockBlow = preload("res://scenes/_universe/structures/industrial/mines/shaft/blows/fall.tres")
+## What each piece of the layer's thin rim, which makes no block, breaks into as the layer falls.
+@export var burst_blow: RockBlow = preload("res://scenes/_universe/structures/industrial/mines/shaft/blows/burst.tres")
+
 @export_group("Dust cloud")
 ## Time (s) the dust of a fallen layer takes to clear from the gallery: the view comes back slowly, then the gallery
 ## clears towards the end. Higher = the dust hangs longer.
@@ -177,8 +189,9 @@ var _cells_dug: Dictionary = {}
 ## Layers waited for (MineFracture.blocks_for): ref_key -> {ref, gap, waiters}.
 var _fracture_jobs: Dictionary = {}
 ## CLIENT: the layer drilled at a face, by gallery id: {step, from, to, hit, state, progress, deadline, node, blocks,
-## onsets, tilts, cracked, gone}. state: "drilling", "done" (drilled, the server's answer awaited), "falling" (the
-## layer fell, its rocks awaited) or "closing" (let go before the end: the wall shuts again).
+## onsets, tilts, cracked, gone, breakage, rock}. state: "drilling", "done" (drilled, the server's answer awaited),
+## "falling" (the layer fell, its rocks awaited) or "closing" (let go before the end: the wall shuts again). breakage:
+## its MineBreakage. rock: MineCells.rock as the drilling began, the layer still shut.
 var _previews: Dictionary = {}
 ## Client: the rock the mine is dug in as the caves show it ([method _mineral]), once looked up.
 var _mineral_value: CaveMineral = null
@@ -696,16 +709,17 @@ func _process(delta: float) -> void:
 # ------------------------------------------------------------------------------------------------ the drilled face
 
 ## CLIENT: a player started drilling gallery [param id]'s face at [param hit] (world): its layer shows, its blocks
-## crack open as the drilling goes on (fracture_progress).
-func fracture_begin(id: int, hit: Vector3) -> void:
+## crack open as the drilling goes on (fracture_progress). Returns where the bit meets the rock one sees (world): the
+## face's shell the tool hits is behind it.
+func fracture_begin(id: int, hit: Vector3) -> Vector3:
     if GameOrchestrator.is_server() or not _dug.has(id) or not MineLayout.face_open(_layout, id, faces, gallery_max_m):
-        return
+        return hit
     var step := int(face_step.get(str(id), 0))
     var from := float(_dug[id])
     var reach := minf(float(gallery_max_m.get(str(id), 0.0)), float(_layout.settings.gallery_cap_m))
     var to := minf(from + layer_m, reach)
     if to - from < 0.05:
-        return
+        return hit
     var local_hit := face_frame(id, from).affine_inverse() * (global_transform.affine_inverse() * hit)
     var preview: Variant = _previews.get(id)
     if preview != null and int(preview.step) == step and str(preview.state) != "falling":
@@ -715,15 +729,29 @@ func fracture_begin(id: int, hit: Vector3) -> void:
         preview.onsets = PackedFloat32Array()
         _sync_cells()
         _apply_onsets(id)
-        return
+        return _aim_bit(id, hit)
     if preview != null:
         _drop_preview(id)
     _previews[id] = {"step": step, "from": from, "to": to, "hit": local_hit, "state": "drilling", "progress": 0.0,
         "deadline": 0.0, "node": null, "blocks": [], "onsets": PackedFloat32Array(), "tilts": [], "cracked": {},
-        "gone": {}, "shown": false}
+        "gone": {}, "shown": false, "breakage": MineBreakage.new(self, id, from),
+        "rock": _cells.rock() if _cells != null else null}
     set_process(true)
     _sync_cells()
     fragments_for(id, step, from, to, 0.0, func(blocks: Array) -> void: _preview_ready(id, step, blocks))
+    return _aim_bit(id, hit)
+
+
+## The bit of the tool that hits gallery [param id]'s shell at [param hit] stands on the rock one sees before it, at
+## the point returned (both in the world).
+func _aim_bit(id: int, hit: Vector3) -> Vector3:
+    var preview: Dictionary = _previews[id]
+    var at := global_transform.affine_inverse() * hit
+    var out := face_frame(id, float(preview.from)).basis.z
+    if preview.rock != null:
+        at = MineCells.way_out(preview.rock, at, out, MineFace.SHELL_BEHIND_M * 5.0)
+    (preview.breakage as MineBreakage).aim(at)
+    return global_transform * at
 
 
 ## CLIENT: how far (0..1) the drilling of gallery [param id]'s face has gone.
@@ -731,6 +759,13 @@ func fracture_progress(id: int, progress: float) -> void:
     var preview: Variant = _previews.get(id)
     if preview != null and str(preview.state) == "drilling":
         preview.progress = clampf(progress, 0.0, 1.0)
+
+
+## CLIENT: the drill strikes gallery [param id]'s face.
+func drill_strike(id: int) -> void:
+    var preview: Variant = _previews.get(id)
+    if preview != null and str(preview.state) == "drilling":
+        (preview.breakage as MineBreakage).drill()
 
 
 ## CLIENT: the drilling of gallery [param id]'s face stopped: [param completed] = held to the end (the layer falls
@@ -841,6 +876,8 @@ func _update_previews(delta: float) -> void:
             preview.shown = true
             node.visible = true
         _pose_blocks(id, preview)
+        if state == "drilling":
+            (preview.breakage as MineBreakage).work(delta)
 
 
 ## Where each block of a drilled layer stands: shut until the cracks reach it, then out of the wall by up to
@@ -866,7 +903,9 @@ func _pose_blocks(id: int, preview: Dictionary) -> void:
         if opened > 0.05 and not (preview.cracked as Dictionary).has(index):
             preview.cracked[index] = true
             if drilling:
-                _crack_puff(centroid, frame.basis)
+                (preview.breakage as MineBreakage).crack(block)
+                if not Sfx3D.muted():
+                    Sfx3D.play_pitched(self, sfx_crack, sfx_crack_db, 3.0, 30.0, Sfx3D.Attenuation.REALISTIC, 1.0, centroid)
         var tilt: Array = preview.tilts[index]
         var basis := Basis(tilt[0], deg_to_rad(crack_tilt_deg) * float(tilt[1]) * opened)
         var shift := out * crack_open_m * opened
@@ -880,20 +919,11 @@ func _pose_blocks(id: int, preview: Dictionary) -> void:
 func _drop_preview(id: int) -> void:
     var preview: Variant = _previews.get(id)
     _previews.erase(id)
+    if preview != null:
+        (preview.breakage as MineBreakage).end()
     if preview != null and preview.node != null and is_instance_valid(preview.node):
         (preview.node as Node).queue_free()
     _sync_cells()
-
-
-## A wisp of dust where a block cracks ([param at], mine frame), blown out along [param basis]'s +Z (the face's
-## frame: into the gallery), and its sound.
-func _crack_puff(at: Vector3, basis: Basis) -> void:
-    var dust := _dust(12, 1.5, Vector3.ONE * 0.25, 0.3)
-    dust.transform = Transform3D(basis, at)
-    add_child(dust)
-    dust.emitting = true
-    if sfx_crack != null and not Sfx3D.muted():
-        Sfx3D.play(dust, sfx_crack, sfx_crack_db, 3.0, 30.0, Sfx3D.Attenuation.REALISTIC)
 
 
 ## The ore_seed of rock [param index] of a layer ([param seed_str]) whose purity (RockMining.ore_richness: the
@@ -934,21 +964,24 @@ func _layer_fell(id: int) -> void:
     if not _dug.has(id):
         return
     var preview: Variant = _previews.get(id)
+    var breakage: MineBreakage = null
+    var blocks: Array = []
     if preview != null and int(preview.step) < int(face_step.get(str(id), 0)):
         preview.state = "falling"
         preview.progress = 1.0
         preview.deadline = Time.get_ticks_msec() / 1000.0 + FRACTURE_WAIT_S
-        for block: Dictionary in preview.blocks:
+        breakage = preview.breakage
+        blocks = preview.blocks
+        for block: Dictionary in blocks:
             if MineFracture.is_dust(block):
                 rock_arrived(id, int(preview.step), int(block.index))  # dust: no rock will come
-    var frame := face_frame(id, float(_dug[id]))
-    var dust := _dust(80, 4.0, Vector3(float(_layout.settings.gallery_width_m) * 0.4, 1.5, 0.6), 0.8)
-    dust.transform = frame * Transform3D(Basis.IDENTITY, Vector3(0.0, 1.8, -1.0))
-    add_child(dust)
-    dust.emitting = true
+    if breakage == null:
+        breakage = MineBreakage.new(self, id, float(_dug[id]))
+    breakage.fall(blocks)
     _raise_dust_cloud(id)
-    if sfx_layer_fall != null and not Sfx3D.muted():
-        Sfx3D.play(dust, sfx_layer_fall, sfx_layer_fall_db, 6.0, 60.0, Sfx3D.Attenuation.REALISTIC)
+    if not Sfx3D.muted():
+        var middle := face_frame(id, float(_dug[id])) * Vector3(0.0, 1.8, -1.0)
+        Sfx3D.play_pitched(self, sfx_layer_fall, sfx_layer_fall_db, 6.0, 60.0, Sfx3D.Attenuation.REALISTIC, 1.0, middle)
 
 
 ## CLIENT: the dust of a fallen layer of gallery [param id] rushes up the gallery from the face and clears in
@@ -966,42 +999,6 @@ func _raise_dust_cloud(id: int) -> void:
     cloud.visibility_m = dust_visibility_m
     add_child(cloud)
     cloud.setup(path, maxf(width, height) * 0.5 + 1.0, dust_color)
-
-
-## A one-shot puff of rock dust: [param amount] motes living [param lifetime] s from a box of
-## [param extents] (half sizes, m), each [param mote_m] m across. Freed when done; the caller places and starts it.
-func _dust(amount: int, lifetime: float, extents: Vector3, mote_m: float) -> CPUParticles3D:
-    var dust := CPUParticles3D.new()
-    dust.one_shot = true
-    dust.amount = amount
-    dust.lifetime = lifetime
-    dust.explosiveness = 0.9
-    dust.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-    dust.emission_box_extents = extents
-    dust.direction = Vector3.BACK
-    dust.spread = 60.0
-    dust.initial_velocity_min = 0.5
-    dust.initial_velocity_max = 2.5
-    dust.gravity = Vector3(0.0, -0.4, 0.0)
-    dust.damping_min = 0.6
-    dust.damping_max = 1.2
-    dust.scale_amount_min = 0.6
-    dust.scale_amount_max = 1.6
-    var quad := QuadMesh.new()
-    quad.size = Vector2.ONE * mote_m
-    var material := StandardMaterial3D.new()
-    material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    material.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-    material.vertex_color_use_as_albedo = true
-    quad.material = material
-    dust.mesh = quad
-    var fade := Gradient.new()
-    fade.set_color(0, Color(0.55, 0.5, 0.44, 0.55))
-    fade.set_color(1, Color(0.55, 0.5, 0.44, 0.0))
-    dust.color_ramp = fade
-    dust.finished.connect(dust.queue_free)
-    return dust
 
 
 ## Where the lift stands in the mine frame (the face of its rails, at the ground): its platform's front just short of
@@ -1115,6 +1112,12 @@ func wall_mineral() -> CaveMineral:
     # Not found is asked again next time: the planet's zones may not be read yet.
     _mineral_known = _mineral_value != null
     return _mineral_value
+
+
+## The gravity (m/s²) of the body the mine is dug in.
+func gravity() -> float:
+    var terrain := _planet_terrain()
+    return terrain.planet_data.surface_gravity if terrain != null and terrain.planet_data != null else PlanetData.new().surface_gravity
 
 
 ## The planet's rock at the mine, or null without a planet or where no catalogue rock applies.

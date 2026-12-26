@@ -127,6 +127,8 @@ const RUNTIME_SURFACES: Array[String] = [
 	"res://scenes/ui/star_map/star_map.gd",
 	# The arrival on a planet: its ground, the massifs' rock, the dust, the shuttle's fire.
 	"res://scenes/globals/arrival_surfaces.gd",
+	# The chips, dust and sparks of broken rock (RockSpray), made at a drill's first strike.
+	"res://scenes/common/rock_spray/rock_spray.gd",
 ]
 ## Shaders compiled on the main thread when a material first uses them, on no mesh the warm-up draws: the
 ## sky and the aerial perspective, with their tables. The first player in the world paid them as it appeared,
