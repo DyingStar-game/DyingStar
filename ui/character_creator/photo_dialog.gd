@@ -237,8 +237,8 @@ func _choose_file(i: int) -> void:
 func _on_file(path: String) -> void:
 	if _working:
 		return  # (chosen in a window opened before)
-	var image := Image.new()
-	if image.load(path) != OK:
+	var image: Image = PhotoFile.read(path)
+	if image == null:
 		_notes[_file_slot].text = "%%PHOTO_CHECK_NO_FACE"
 		return
 	_take(_file_slot, image)

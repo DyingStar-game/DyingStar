@@ -20,6 +20,28 @@ func test_the_landmark_correspondences_are_packed() -> void:
 		assert_gt(weights[sure], 2.0 * weights[152], "and than the chin's")
 
 
+func test_a_phones_photo_is_turned_the_right_way_up() -> void:
+	# A sensor lying on its side: what is up on the scene (green) is on the right of its picture.
+	var lying := Image.create(48, 32, false, Image.FORMAT_RGB8)
+	lying.fill(Color.RED)
+	lying.fill_rect(Rect2i(32, 0, 16, 32), Color.GREEN)
+	var plain: PackedByteArray = lying.save_jpg_to_buffer(0.95)
+	assert_eq(PhotoFile.of_bytes(plain).get_size(), Vector2i(48, 32), "a picture that says nothing stays as it is")
+	for big: bool in [false, true]:
+		# EXIF's segment: the byte order, one tag, "turn me a quarter to the left" (8).
+		var tiff: PackedByteArray = [0x4D, 0x4D, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 8, 0, 0, 0, 0, 0, 0] if big \
+				else [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 0]
+		var segment := PackedByteArray([0xFF, PhotoFile.APP1, 0, 2 + PhotoFile.EXIF.size() + tiff.size()]) + PhotoFile.EXIF + tiff
+		var phones: PackedByteArray = plain.slice(0, 2) + segment + plain.slice(2)
+		assert_eq(PhotoFile.orientation_of(phones), 8)
+		var up: Image = PhotoFile.of_bytes(phones)
+		assert_eq(up.get_size(), Vector2i(32, 48), "stood up")
+		assert_gt(up.get_pixel(16, 4).g, 0.8, "the scene's top is at the top")
+		assert_gt(up.get_pixel(16, 40).r, 0.8)
+	assert_not_null(PhotoFile.of_bytes(lying.save_webp_to_buffer()), "a file is what its bytes are, whatever its name")
+	assert_null(PhotoFile.of_bytes("not a picture".to_utf8_buffer()))
+
+
 func test_the_detector_finds_mediapipes_landmarks() -> void:
 	var script: Script = NativeScript.load_usable("res://scenes/_universe/characters/human/native/FaceDetectNative.cs", ["Detect"])
 	assert_true(script != null, "FaceDetectNative.cs must load, or this tests nothing (rebuild the C#)")
