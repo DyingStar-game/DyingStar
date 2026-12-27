@@ -16,7 +16,7 @@ Elles passent avant le reste du document, qui n'est pas encore réécrit.
 - **Deux portées, sans commande** (2026-12-27) : la ligne ouverte en visant quelqu'un **parle** (8 m, à cette personne) ;
   le chat de gauche, onglet « Crier », **crie** (25 m, à personne en particulier). Un PNJ répond à un cri dans les 10 m ;
   plus loin, il l'a seulement entendu. Horizon : canal 4 (`shout`), à déployer avec le serveur de jeu.
-- Ni chuchoter, et **jamais de commande `/…` dans le chat** pour agir. Si des
+- Pas de chuchotement, et **jamais de commande `/…` dans le chat** pour agir. Si des
   modes de voix reviennent, il faudra une autre solution.
 - **S'en mêler** (question 2) : non au début.
 - **Joueur abordé** (3) : pas d'acceptation, un signe discret ; « ne pas déranger » et un blocage qui coupe texte et voix.
