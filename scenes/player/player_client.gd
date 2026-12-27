@@ -96,7 +96,7 @@ const OWN_CATCH_UP_RATE: float = 25.0
 ## Created by Player as a child node (so it gets its own _process / _unhandled_input from the engine);
 ## it reaches the shared body, nodes and state through `player`. (Filled in incrementally.)
 
-const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
+const Acquaintances := preload("res://scenes/player/acquaintances.gd")
 
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
 ## cyclic class_name dependency (Player references PlayerServer/PlayerClient, which reference Player) and
@@ -343,12 +343,13 @@ func setup() -> void:
 		player.camera.current = false
 		# No shadow until the owner's TorchShadowBudget hands one out (the nearest few only).
 		player.flashlight.shadow_enabled = false
-		_setup_name_tag(CrowdTalk.shown_name(str(player.name)))
+		_setup_name_tag()
 		speech.make_mark(_name_tag_layer(get_tree()))
 		if animator != null:
 			_setup_animation_dormancy(animator)
 		_puppet_meshes.assign(player.puppet.find_children("*", "MeshInstance3D", true, false))
 		return
+	Acquaintances.recall()
 	keep_out_of_torch_shadow(player.puppet, player.flashlight)
 	player._interp.speed = OWN_CATCH_UP_RATE
 	if MovementProbe.wanted():
@@ -960,8 +961,7 @@ func _process(_delta: float) -> void:
 
 	# Someone of the village's crowd: they can be talked to.
 	if not player.interact_label.visible and not player._owner_carrying and not _chat_writing() \
-			and speech.can_talk():
-		player.interact_label.text = _prompt(&"action", tr("%%HUD_TALK"))
+			and _show_talk_prompt():
 		player.interact_label.show()
 
 	# A refusal just said (_flash_prompt), where the prompts are, while nothing else is to be said.
@@ -2719,12 +2719,20 @@ static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 		tree.root.add_child.call_deferred(_tag_layer)
 	return _tag_layer
 
-## Build the 2D screen-space name tag for a remote player. The shared CanvasLayer keeps it in screen
+## The prompt to talk to who is before us; false for nobody.
+func _show_talk_prompt() -> bool:
+	var what: String = speech.talk_prompt()
+	if what != "":
+		player.interact_label.text = _prompt(&"action", what)
+	return what != ""
+
+
+## Build what is drawn over a remote player's head: no name (one learns it when they give it, see Acquaintances), the
+## place of the speech mark. The shared CanvasLayer keeps it in screen
 ## space (immune to the 3D camera), and _update_name_tag positions it over the head every frame.
-func _setup_name_tag(player_name: String) -> void:
+func _setup_name_tag() -> void:
 	var layer := _name_tag_layer(get_tree())
 	_name_tag = ServiceStyle.over_the_world(Label.new(), 15)
-	_name_tag.text = player_name
 	layer.add_child(_name_tag)
 
 
@@ -2997,11 +3005,6 @@ func _update_name_tag() -> void:
 	_name_tag.visible = true
 	_name_tag.position = cam.unproject_position(head) - _name_tag.size * 0.5
 	speech.place_mark(_name_tag)
-
-## Set the remote player's name tag text (no-op until the tag exists).
-func set_player_name(player_name) -> void:
-	if _name_tag != null:
-		_name_tag.text = CrowdTalk.shown_name(str(player_name))
 
 ## Owner-local: predict whether the carry key picks up or drops, to stow/unstow the
 ## perforator right away. The server stays authoritative (it may reject, e.g. a piece

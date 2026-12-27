@@ -14,6 +14,9 @@ const TO_ME_SIZE := 22
 const OVERHEARD_SIZE := 17
 const OVERHEARD_ALPHA := 0.8
 const FADE_S := 0.15
+## Somebody gives their name: how long the line is read before the name takes the stranger's place, and how long it shines (s).
+const REVEAL_AFTER_S := 0.9
+const REVEAL_SHINE_S := 1.2
 ## Room left to the label past the measured words (px), or it would wrap the last one.
 const ROUNDING := 4.0
 ## Within this share of the screen from its middle a speaker needs no arrow.
@@ -55,6 +58,15 @@ func expect(body: Node3D, shown_name: String) -> void:
 	queue.expect(speaker, shown_name, _now())
 	_refresh({ speaker: weakref(body) })
 	set_process(true)
+
+
+## [param body] says who they are in the line just shown: their [param name] takes the stranger's place, shining.
+func reveal(body: Node3D, name_given: String) -> void:
+	var speaker := str(body.get_instance_id())
+	await get_tree().create_timer(REVEAL_AFTER_S).timeout
+	queue.rename(speaker, name_given)
+	if _rows.has(speaker):
+		_rows[speaker]["revealed"] = _now()
 
 
 ## Whether an answer of [param body] to us is awaited.
@@ -141,7 +153,7 @@ func _write(speaker: String) -> void:
 	var side := _side(row["body"].get_ref())
 	var before := "◀  " if side < 0 else ""
 	var words := "  %s%s" % [entry.text(), "  ▶" if side > 0 else ""]
-	var who := "[b][color=#%s]%s[/color][/b]" % [ServiceStyle.ACCENT.to_html(false), _plain(entry.name)]
+	var who := "[b][color=#%s]%s[/color][/b]" % [_name_color(row).to_html(false), _plain(entry.name)]
 	var bbcode := before + who + _plain(words)
 	if bbcode == row["bbcode"]:
 		return
@@ -153,6 +165,12 @@ func _write(speaker: String) -> void:
 	var widest: float = screen.x * WIDTH_SHARE - 30.0
 	label.custom_minimum_size.x = fitting_width(before, entry.name, words, size, widest)
 	label.text = bbcode
+
+
+## The name's colour: white when it has just been given, then as every name.
+static func _name_color(row: Dictionary) -> Color:
+	var shine: float = 1.0 - (_now() - float(row.get("revealed", -REVEAL_SHINE_S))) / REVEAL_SHINE_S
+	return ServiceStyle.ACCENT.lerp(Color.WHITE, clampf(shine, 0.0, 1.0))
 
 
 ## The narrowest width (px) that holds [param before], the bold [param who] and [param words] in as few lines as

@@ -106,12 +106,6 @@ func test_it_walks_back_and_is_exchanged_there_or_out_of_sight() -> void:
 	assert_true(server._unseen("v", 3), "nobody near")
 
 
-func test_a_parleur_has_no_name_to_show() -> void:
-	var talk: Script = load("res://scenes/_universe/characters/crowd/crowd_talk.gd")
-	assert_eq(talk.shown_name("Parleur A"), "")
-	assert_eq(talk.shown_name("Elvis Ledner", "Someone"), "Elvis Ledner")
-
-
 func test_an_npc_moved_to_another_frame_still_turns_to_the_same_place() -> void:
 	var village: Node3D = add_child_autofree(Node3D.new())
 	village.transform = Transform3D(Basis(Vector3.UP, 1.2), Vector3(40, 0, 7))

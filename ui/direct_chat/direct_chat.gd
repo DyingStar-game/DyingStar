@@ -3,7 +3,6 @@ extends PanelContainer
 
 signal send_message
 
-const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
 
 ## Channel enum name -> its translation key.
 const CHANNEL_LABELS : Dictionary = {
@@ -626,7 +625,8 @@ func speak(to: String = "") -> void:
 	_spoken_to = to if to != "" else (str(person.get("client_uuid")) if person != null else "")
 	var listener: String = "" if _spoken_to == "" else tr("%%CHAT_SOMEONE_HERE")
 	if person != null and str(person.get("client_uuid")) == _spoken_to:
-		listener = CrowdTalk.shown_name(str(person.name), listener)
+		var known: String = person.speech().known_name()
+		listener = known if known != "" else listener
 	if _talk == null:
 		_talk = TalkLine.new()
 		_talk.submitted.connect(_on_talk_submitted)

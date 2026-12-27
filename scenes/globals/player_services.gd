@@ -316,6 +316,17 @@ func profile_get_by_id(player_id: String) -> Dictionary:
 
 
 # ---------------------------------------------------------------------------------------------
+# Acquaintances: whose name the player knows (players, NPCs, citizens of a crowd)
+# ---------------------------------------------------------------------------------------------
+
+func acquaintances_list() -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/me/acquaintances")
+
+func acquaintance_add(person: String, name_given: String) -> Dictionary:
+	return await _http_put(SERVICE_SOCIAL, "/api/me/acquaintances/%s" % person.uri_encode(), {"name": name_given})
+
+
+# ---------------------------------------------------------------------------------------------
 # Blocks
 # ---------------------------------------------------------------------------------------------
 

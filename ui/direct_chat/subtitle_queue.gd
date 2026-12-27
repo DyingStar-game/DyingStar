@@ -91,6 +91,13 @@ func tick(now: float) -> bool:
 	return changed
 
 
+## [param speaker] has just given their [param name].
+func rename(speaker: String, name: String) -> void:
+	var entry := _of(speaker)
+	if entry != null:
+		entry.name = name
+
+
 func _of(speaker: String) -> Entry:
 	for e in entries:
 		if e.speaker == speaker:

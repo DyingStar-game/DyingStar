@@ -127,3 +127,13 @@ func test_the_label_keeps_a_measured_line_whole() -> void:
 	await wait_process_frames(3)
 	assert_gt(label.size.y, tall)
 	assert_lt(label.get_line_count(), 4)
+
+
+func test_a_name_just_given_takes_the_strangers_place() -> void:
+	var subs: Subtitles = add_child_autofree(Subtitles.new())
+	var body: Node3D = add_child_autofree(Node3D.new())
+	subs.say(body, "Inconnu", "Je m'appelle Karim.", true)
+	subs.reveal(body, "Karim Okafor")
+	assert_string_contains(subs._rows.values()[0]["bbcode"], "Inconnu")
+	await wait_seconds(Subtitles.REVEAL_AFTER_S + 0.2)
+	assert_string_contains(subs._rows.values()[0]["bbcode"], "Karim Okafor")

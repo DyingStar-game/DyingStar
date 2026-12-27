@@ -5,6 +5,7 @@ extends Node
 ## a mark over its head, and an NPC moves its lips (SpeechBabble).
 
 const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
+const Acquaintances := preload("res://scenes/player/acquaintances.gd")
 const PersonAim := preload("res://scenes/player/person_aim.gd")
 
 ## Over the head of somebody speaking.
@@ -19,6 +20,9 @@ signal refused(text: String)
 var body: Player = null
 ## Where our own screens go: () -> Node.
 var screens: Callable
+
+## The citizen of a crowd this body stands for (the `lent` property), {} for itself.
+var stands_for: Dictionary = {}
 
 var _mark: Label = null
 var _babble: SpeechBabble = null
@@ -67,9 +71,14 @@ func aimed_person() -> Node3D:
 	return PersonAim.aimed(body, body.camera, PersonAim.people().values(), _sight_ray)
 
 
-## Whether somebody before us, a citizen of a crowd included, can be spoken to.
-func can_talk() -> bool:
-	return not CrowdTalk.aimed(body.camera).is_empty() or aimed_person() != null
+## What the key would do with who is before us, a citizen of a crowd included: talk, to whom if we know. "" for nobody.
+func talk_prompt() -> String:
+	var citizen: Dictionary = CrowdTalk.aimed(body.camera)
+	var person: Node3D = aimed_person() if citizen.is_empty() else null
+	if citizen.is_empty() and person == null:
+		return ""
+	var known: String = person.speech().known_name() if person != null else Acquaintances.name_of(CrowdTalk.id_of(citizen))
+	return tr("%%HUD_TALK") if known == "" else tr("%%HUD_TALK_TO") % known
 
 
 ## Speak to whoever is before us: a citizen is asked first ([method _hear_answer]). False for nobody.
@@ -93,15 +102,23 @@ func said(text: String, to: String) -> void:
 		subtitles().expect(listener, name_of(listener))
 
 
-## How [param person] is named to us: a citizen is a stranger.
+## How [param person] is named to us: a stranger until they give their name.
 func name_of(person: Node) -> String:
-	return CrowdTalk.shown_name(str(person.name), tr("%%CHAT_SOMEONE"))
+	var known: String = person.speech().known_name()
+	return known if known != "" else tr("%%CHAT_SOMEONE")
+
+
+## The name we know this body by, "" for a stranger.
+func known_name() -> String:
+	return Acquaintances.name_of(Acquaintances.id_of(body, stands_for))
 
 
 # --- What the server tells --------------------------------------------------------------------
 
 ## The replicated properties about speech in [param data]; [param live]: a change, not what was there when we arrived.
 func receive(data: Dictionary, live: bool) -> void:
+	if data.has("lent"):
+		stands_for = data["lent"] if data["lent"] is Dictionary else {}
 	if not body.remote_player:
 		if data.has("say_rejected"):
 			_hear_refusal(str(data["say_rejected"]))
@@ -183,6 +200,9 @@ func _tell_us(text: String, to: String) -> void:
 	# Nobody named (an older server, a line of a script): the answer we were waiting for is for us.
 	var to_us: bool = to == str(me.horizon_id()) if to != "" else ours.subtitles().is_expecting(body)
 	ours.subtitles().say(body, name_of(body), text, to_us)
+	var real: String = Acquaintances.real_name(body, stands_for)
+	if Acquaintances.gives_name(text, real) and Acquaintances.meet(Acquaintances.id_of(body, stands_for), real):
+		ours.subtitles().reveal(body, real)
 	if me.direct_chat != null:
 		me.direct_chat.receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, name_of(body)))
 
