@@ -47,44 +47,51 @@ const REDNESS_AT: float = 3.0
 const REDNESS_DEFAULT: float = 0.3
 const REDNESS_PER_UNIT: float = 0.025
 ## Eyes: what an iris of each catalogue colour (CharacterAppearance.EYE_TINTS) measures on our own faces drawn in the creator, over the
-## white beside it (linear), and its luminance over the cheek's: measure()'s means on four fair faces (2026-12-26). A photo's are matched
-## to those, the hue over the white (the lids shade both alike) and the lightness over the cheek, which is what one sees: over a white in
-## the lids' shade every dark brown iris was a light brown one, and drawn 1.5 times as light as its photo's, 2.4 times on brown skins.
-const EYES_DRAWN: Array[Vector3] = [Vector3(0.077, 0.049, 0.039), Vector3(0.131, 0.081, 0.060), Vector3(0.134, 0.121, 0.082),
-		Vector3(0.126, 0.140, 0.118), Vector3(0.124, 0.154, 0.163), Vector3(0.170, 0.197, 0.204), Vector3(0.083, 0.109, 0.125),
-		Vector3(0.147, 0.156, 0.149), Vector3(0.209, 0.229, 0.225), Vector3(0.045, 0.028, 0.021), Vector3(0.155, 0.094, 0.061)]
-const EYES_OVER_CHEEK: Array[float] = [0.052, 0.084, 0.108, 0.120, 0.128, 0.166, 0.095, 0.134, 0.201, 0.030, 0.096]
+## cheeks' skin (logarithms): how light it is, how much redder (red over green) and how much bluer (blue over green). measure()'s means on
+## four fair faces, 2026-12-27. Over the white beside it, which is pink, veined or in the lids' shade, one iris was any of three colours.
+const EYES_DRAWN: Array[Vector3] = [Vector3(-2.77, 0.11, -0.08), Vector3(-2.30, 0.10, -0.15), Vector3(-2.03, -0.27, -0.22),
+		Vector3(-1.93, -0.47, 0.00), Vector3(-1.84, -0.56, 0.23), Vector3(-1.60, -0.51, 0.21), Vector3(-2.15, -0.65, 0.31),
+		Vector3(-1.81, -0.43, 0.12), Vector3(-1.48, -0.46, 0.16), Vector3(-3.37, 0.11, -0.08), Vector3(-2.15, 0.14, -0.25),
+		Vector3(-2.11, -0.13, -0.18)]
+## How far a photo is off in each of the three.
+const EYES_ERROR := Vector3(0.4, 0.15, 0.15)
 ## A darker cheek makes the same iris lighter over it: the logarithm of by how much, per unit of the skin's tone past the first.
 const CHEEK_DARKER := Vector2(0.25, 1.6)
-## An iris' family is told first, the catalogue colour then within it (eye_colour_for): the catalogue's places of the brown,
-## hazel/green and blue/grey eyes. Matched against the tints alone, by hue, brown eyes came out green or blue more often
-## than not (27 of 66 photos right) and a webcam's pink whites made them bluer still.
-const EYE_FAMILIES: Array = [[0, 1, 9, 10], [2, 3], [4, 5, 6, 7, 8]]
-## The families' means of [log of the iris' lightness over the white's, log of its red over blue over the white's, log of
-## the iris' own green over blue], and the inverse of their pooled spread: a linear discriminant, equal odds per family,
-## fitted on 66 FFHQ faces whose eyes were labelled by eye (2026-11-16), each also shrunk to a webcam's (an iris ~10 px,
-## blurred, JPEG) under a neutral, a warm and a cool cast -- 69 % right whatever the cast (brown 71 %, hazel 66 %, blue
-## 66 %), where the tints alone were 29-41 %. The few iris pixels a webcam gives behind glasses' glare stay unreadable.
-const EYE_FAMILY_MEANS: Array[Vector3] = [Vector3(-2.54468, 0.53074, 0.32804), Vector3(-1.75885, 0.2729, 0.38895),
-		Vector3(-1.82505, -0.04414, 0.08945)]
-const EYE_FAMILY_SPREAD := Basis(Vector3(3.99344, 2.44947, -2.22383), Vector3(2.44947, 12.95833, -8.91843),
-		Vector3(-2.22383, -8.91843, 12.23052))
-## The inverse of the first one's spread alone, all that a black and white photo tells of an iris (by the three, 6 brown eyes of 41 were
-## told blue once their photo had lost its colours: grey is what a blue iris is).
-const EYE_LIGHTNESS_SPREAD: float = 3.483
+## The families irises come in: the catalogue's places of the brown, hazel or green, and blue or grey eyes. Which one a photo's is of is
+## told first (eye_family), then the nearest of its colours (eye_colour_for). By the nearest of all, the lids' shade made half the brown
+## eyes of Africans deep blue.
+const EYE_FAMILIES: Array = [[0, 1, 9, 10], [2, 3, 11], [4, 5, 6, 7, 8]]
+## What tells the last two from brown (linear discriminants, equal odds per family): what is added first, then by logarithm of the iris'
+## lightness over the skin's and over the white's, and of the red over green and blue over green of the iris, of the white and of the
+## skin -- those two say what the photo's light is. Fitted on 267 of FFHQ's irises told by eye (face_survey/eye_family.py, 2026-12-27), as
+## they are and shrunk to 8 .. 3 pixels of radius and saved as JPEG: 0.77 of those left out of the fit told right full size, 0.71 at 4
+## pixels (hazel and green ones 0.72 and 0.68). Until then 0.59 and 0.57 were, and one hazel or green eye in sixteen.
+const EYE_FAMILY_LAW: Array = [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		[6.781, 1.227, 1.038, -5.214, -1.667, -1.183, -3.438, 1.585, -0.201],
+		[8.428, 1.517, 0.871, -7.086, 2.535, 2.803, -2.446, -0.070, 0.180]]
+## How much redder (x) and bluer (y) than the cheeks' a white of the eye is, at the least and at the most (all but 3 in 100 on either
+## side of the same photos): one further off holds a lid, a lens' edge or a reflection, and says nothing of the light.
+const EYE_WHITE_LEAST := Vector2(-0.66, -0.10)
+const EYE_WHITE_MOST := Vector2(0.09, 0.43)
+## The cheeks' colour over that of the white of the eye (linear, the same photos' mean): theirs on a photo that shows none.
+const EYE_SKIN_USUAL := Vector3(1.455, 1.083, 0.946)
+## A black and white photo tells the lightness over the white alone: each family's mean, and one over their spread squared. (By the hues
+## too, 6 brown eyes of 41 were told blue once their photo had lost its colours: grey is what a blue iris is.)
+const EYE_LIGHTNESS := Vector3(-2.446, -1.843, -1.732)
+const EYE_LIGHTNESS_SPREAD: float = 3.375
 ## How often each family's eyes come with each of the seven origins PhotoTraits tells (its order): a brown iris in the shade, beside a
-## reddish white, reads blue as easily as not, and two of the seven brown-eyed East Asian faces of 49 photos were given blue eyes.
-const EYE_FAMILY_ODDS: Array[Vector3] = [Vector3(0.38, 0.2, 0.42), Vector3(0.985, 0.01, 0.005), Vector3(0.85, 0.1, 0.05),
+## reddish white, reads blue as easily as not, and two of the seven brown-eyed East Asian faces of 49 photos were given blue eyes. White
+## people's: the 260 labelled by eye, and those too dark to be (hazel or green: 0.35, where 0.2 had been taken for granted).
+const EYE_FAMILY_ODDS: Array[Vector3] = [Vector3(0.36, 0.35, 0.29), Vector3(0.985, 0.01, 0.005), Vector3(0.85, 0.1, 0.05),
 		Vector3(0.985, 0.01, 0.005), Vector3(0.985, 0.01, 0.005), Vector3(0.95, 0.035, 0.015), Vector3(0.85, 0.1, 0.05)]
 ## An iris this dark (linear luminance) is brown whatever its hue, a near-black's being the noise's: in shaded
 ## sockets, 18 of 31 African-origin faces came out blue-eyed, their irises at 0.002 to 0.009 where the darkest blue
 ## ones of 59 are at 0.010.
 const DARK_IRIS: float = 0.01
-## The most the white of an eye may be redder than blue (the log of its red over its blue) for its cast to be taken
-## off the iris: past it it is no white (a yellowed or veined one, the lid's shade on it), and taking all of it off
-## turned brown eyes blue. With DARK_IRIS: 150 of 173 FFHQ eyes labelled by eye (2026-12-13) told right, from 131
-## (brown 84 of 93 from 69, hazel 15 of 21 from 11, blue 51 of 59 as before).
-const WHITE_CAST: float = 0.8
+## A small iris takes the hue of what is round it, a JPEG's colours being half as sharp as its light: at 4 pixels of radius a blue one is
+## 0.6 as far from the skin's hue as it is full size, at 3 pixels 0.4 (the same irises). What is kept of it at a radius: 1 less x over
+## it, over y; z at the least.
+const IRIS_HUE_KEPT := Vector3(1.7, 0.92, 0.35)
 ## The hair's amount (PhotoHair's: its pixels over the half face height squared) under which the segmenter's "hair"
 ## is as much scalp and background as hair (a short cut, a receding head), and from which it is hair alone.
 const THIN_AMOUNT := Vector2(1.0, 2.5)
@@ -108,27 +115,30 @@ const IRIS_ZOOM_MARGIN: int = 2
 ## skin (linear), less that skin, in Lab -- what the photo's light and exposure leave alone.
 const LIP_SKIN := Vector3(0.55, 0.30, 0.22)
 ## That measure on our renders of each lip colour (CharacterAppearance.lip_colour: bare first, then LIP_TINTS), on a woman of 30
-## of skin tone LIPS_TONES.x in the creator's light, and what a skin of LIPS_TONES.y adds to it for every colour worn (2026-12-26).
+## of skin tone LIPS_TONES.x in the creator's light, and what a skin of LIPS_TONES.y adds to it for every colour worn (2026-12-27).
 const LIPS_DRAWN: Array[Vector3] = [
-	Vector3(-19.9, 11.3, -3.3), Vector3(-20.0, 15.0, -4.0), Vector3(-14.5, 8.7, -0.6), Vector3(-13.1, 13.4, 2.2),
-	Vector3(-18.9, 24.5, 6.5), Vector3(-15.8, 24.2, -3.0), Vector3(-20.1, 28.7, -4.0), Vector3(-21.3, 17.0, -6.3),
-	Vector3(-29.5, 29.1, 7.3), Vector3(-32.6, 22.5, 2.7), Vector3(-34.3, 15.1, -8.2), Vector3(-33.9, 11.4, -16.3),
-	Vector3(-28.5, 10.4, 0.1), Vector3(-25.8, 34.0, -2.6), Vector3(-24.7, 31.0, 15.7), Vector3(-37.3, 2.1, -9.5)]
-const LIPS_ON_DARK := Vector3(8.5, 2.0, -3.0)
+	Vector3(-19.3, 10.8, -2.9), Vector3(-21.8, 17.7, -2.5), Vector3(-16.5, 10.5, 0.8), Vector3(-15.0, 15.6, 3.9),
+	Vector3(-20.7, 27.7, 9.6), Vector3(-17.2, 27.3, -1.5), Vector3(-21.9, 32.2, -2.2), Vector3(-23.2, 19.9, -5.0),
+	Vector3(-31.7, 33.8, 13.4), Vector3(-35.5, 27.5, 8.5), Vector3(-37.9, 19.8, -5.8), Vector3(-37.6, 15.5, -16.3),
+	Vector3(-31.3, 13.6, 3.4), Vector3(-27.7, 38.0, 0.3), Vector3(-26.5, 35.1, 21.9), Vector3(-42.6, 5.7, -7.2)]
+const LIPS_ON_DARK := Vector3(5.4, 0.0, -4.2)
 const LIPS_TONES := Vector2(0.2, 0.85)
 ## The same measure on photos' bare lips (y, z, w), by skin tone (x): 300 of FFHQ's women, those the network sees little lipstick
-## on. And how far a photo's lips are read from what they are, its light and one mouth's own colour together.
+## on. What the lipsticks of photos, glossier than ours, add to that of a colour worn. And how far a photo's lips are read from what they
+## are, its light and one mouth's own colour together: when it is asked whether they wear one, then which.
 const LIPS_BARE: Array[Vector4] = [Vector4(0.2, -16.7, 8.9, -4.4), Vector4(0.5, -14.0, 9.0, -6.5), Vector4(0.7, -10.4, 5.0, -10.3),
 		Vector4(0.85, -6.0, 1.5, -14.0)]
+const LIPS_GLOSS := Vector3(3.0, -2.1, -2.1)
 const LIPS_ERROR := Vector3(8.0, 7.0, 8.0)
+const LIPS_NEAR := Vector3(6.0, 5.5, 6.5)
 ## The forehead's top and the chin, on the face's outline (the half face height, PhotoHair's unit).
 const FACE_TOP: int = 10
 const CHIN: int = 152
 
 
 ## The colours measured on a photo ([param image], FaceDetectNative.Detect's [param detection], with its mask):
-## { "skin", "forehead", "lips", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough of it), "lids": PhotoMakeup.lids()' },
-## {} without a face.
+## { "skin", "forehead", "lips", "sclera", "iris", "hair": linear RGB (Vector3; hair only with enough of it), "iris_radius": in pixels,
+## "lids": PhotoMakeup.lids()' }, {} without a face.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	if not detection.get("found", false):
 		return {}
@@ -144,6 +154,7 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 		_eye(img, points, eye, sclera, iris)
 	out["sclera"] = _band_mean(sclera, 0.8, 0.98)  # the lit white: the lashes and the lid's shade out
 	out["iris"] = _band_mean(iris, 0.1, 0.7)  # the catch-lights and the white's glare out, the lashes' shade too
+	out["iris_radius"] = 0.5 * (_iris_radius(points, EYES[0]) + _iris_radius(points, EYES[1]))
 	var skin: Array[Vector3] = []
 	for c in CHEEKS:
 		skin.append_array(_patch(img, mask, _xy(points[c]), PATCH * iod, CLASS_FACE_SKIN))
@@ -151,6 +162,8 @@ static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	out["forehead"] = _band_mean(_patch(img, mask, _xy(points[FOREHEAD]), PATCH * iod, CLASS_FACE_SKIN), 0.25, 0.75)
 	out["lips"] = _band_mean(_lips(img, points), 0.25, 0.75)
 	out["lids"] = PhotoMakeup.lids(img, points)
+	if not out["lids"].is_empty():
+		out["lids"]["white"] = out["sclera"]
 	if mask != null:
 		var hair: Array[Vector3] = _class_pixels(img, mask, CLASS_HAIR)
 		if hair.size() > 50:
@@ -186,17 +199,17 @@ static func estimate(measures: Dictionary, skin_tone: float, groups := PackedFlo
 	var iris: Vector3 = measures.get("iris", Vector3.ZERO)
 	var sclera: Vector3 = measures.get("sclera", Vector3.ZERO)
 	if iris != Vector3.ZERO and sclera != Vector3.ZERO:
-		var family: int = 0 if skin_tone >= DARK_SKIN_TONE else eye_family(iris, sclera, eye_odds(groups), colourless)
-		var darker: float = exp(CHEEK_DARKER.y * maxf(skin_tone - CHEEK_DARKER.x, 0.0))
-		var ratio := Vector3(iris.x / maxf(sclera.x, 1e-4), iris.y / maxf(sclera.y, 1e-4), iris.z / maxf(sclera.z, 1e-4))
-		out["eye_colour"] = eye_colour_for(Vector3.ZERO if colourless else ratio,
-				luminance(iris) / maxf(luminance(skin) * darker, 1e-4) if skin != Vector3.ZERO else 0.0, EYE_FAMILIES[family])
+		var cheek: Vector3 = skin if skin != Vector3.ZERO else sclera * EYE_SKIN_USUAL
+		var family: int = 0 if skin_tone >= DARK_SKIN_TONE else eye_family(iris, sclera, cheek, eye_odds(groups), colourless)
+		var seen: Vector3 = _iris_over(iris, cheek, measures.get("iris_radius", INF), colourless)
+		seen.x -= CHEEK_DARKER.y * maxf(skin_tone - CHEEK_DARKER.x, 0.0)
+		out["eye_colour"] = eye_colour_for(seen, EYE_FAMILIES[family])
 	return out
 
 
 ## Whether a photo is a black and white one ([param measures]: measure()'s): by its cheeks, or what shows of the rest.
 static func is_colourless(measures: Dictionary) -> bool:
-	for part: String in ["skin", "forehead", "iris"]:
+	for part: String in ["skin", "forehead", "lips", "sclera", "iris"]:  # a blue iris is nearly grey: it tells last
 		var colour: Vector3 = measures.get(part, Vector3.ZERO)
 		if colour != Vector3.ZERO:
 			var lab: Vector3 = lab_of(colour)
@@ -231,70 +244,90 @@ static func lip_colour_for(measures: Dictionary, worn: float, tone: float) -> in
 	return lip_colour_of(lips_over_skin(lips, skin), worn, tone)
 
 
-## The likeliest lip colour of lips that measure [param over_skin] on a photo (lips_over_skin()): bare (0) or one of ours, by what
-## each measures (LIPS_BARE, LIPS_DRAWN), by the odds [param worn] that one is worn, and by how often each is (RandomLook.LIPS_FAIR).
-## (By the measure alone, until 2026-12-26: under a lamp's light bare lips passed for plum, and a dark skin wore nothing.)
+## The likeliest lip colour of lips that measure [param over_skin] on a photo (lips_over_skin()): first whether they are bare or wear one
+## of ours, whichever, then the likeliest of them: by what each measures (LIPS_BARE, LIPS_DRAWN), by the odds [param worn] that one is
+## worn, and by how often each is (RandomLook.LIPS_FAIR; only its root tells which: by those shares themselves, dark reds and corals came
+## out rosewood, the usual one. LIPS_GLOSS and LIPS_NEAR are those that gave 120 made-up mouths the colour an eye does, 2026-12-27).
+## (By the measure alone, until 2026-12-26: under a lamp's light bare lips passed for plum, and a dark skin wore nothing. Then each colour
+## alone against bare lips, until the day after: with the odds of a lipstick shared out among fifteen, one woman in four of those who wore
+## one had none.)
 static func lip_colour_of(over_skin: Vector3, worn: float, tone: float) -> int:
 	var dark: float = clampf(inverse_lerp(LIPS_TONES.x, LIPS_TONES.y, tone), 0.0, 1.0)
 	var bare: Vector4 = LIPS_BARE[0]
 	for i in range(1, LIPS_BARE.size()):
 		bare = bare.lerp(LIPS_BARE[i], clampf(inverse_lerp(LIPS_BARE[i - 1].x, LIPS_BARE[i].x, tone), 0.0, 1.0))
-	var often := PackedFloat32Array()
+	var best := 0
+	var most: float = 0.0
+	var any: float = 0.0
 	var all: float = 0.0
 	for k in RandomLook.LIPS_FAIR.size():
-		often.append(lerpf(RandomLook.LIPS_FAIR[k], RandomLook.LIPS_DARK[k], dark))
-		all += often[k]
+		var often: float = lerpf(RandomLook.LIPS_FAIR[k], RandomLook.LIPS_DARK[k], dark)
+		var off: Vector3 = over_skin - LIPS_DRAWN[k + 1] - LIPS_ON_DARK * dark - LIPS_GLOSS
+		all += often
+		any += often * exp(-0.5 * (off / LIPS_ERROR).length_squared())
+		var likely: float = sqrt(often) * exp(-0.5 * (off / LIPS_NEAR).length_squared())
+		if likely > most:
+			most = likely
+			best = k + 1
 	var odds: float = clampf(worn, 0.01, 0.99)
-	var best := 0
-	var best_score: float = log(1.0 - odds) - 0.5 * ((over_skin - Vector3(bare.y, bare.z, bare.w)) / LIPS_ERROR).length_squared()
-	for k in range(1, LIPS_DRAWN.size()):
-		var off: Vector3 = over_skin - LIPS_DRAWN[k] - LIPS_ON_DARK * dark
-		var score: float = log(odds * often[k - 1] / all) - 0.5 * (off / LIPS_ERROR).length_squared()
-		if score > best_score:
-			best_score = score
-			best = k
-	return best
+	var unworn: float = exp(-0.5 * ((over_skin - Vector3(bare.y, bare.z, bare.w)) / LIPS_ERROR).length_squared())
+	return best if odds * any / all > (1.0 - odds) * unworn else 0
 
 
-## The family of an iris ([param iris] and the [param sclera] beside it, linear): brown, hazel/green or blue/grey
-## (EYE_FAMILIES' index), the likeliest by the linear discriminant of EYE_FAMILY_MEANS where each is as likely as [param odds]; brown for
-## an iris too dark to have a hue (DARK_IRIS). By its lightness alone on a [param colourless] photo.
-static func eye_family(iris: Vector3, sclera: Vector3, odds: Vector3 = Vector3.ONE / 3.0, colourless: bool = false) -> int:
-	if luminance(iris) < DARK_IRIS:
+## The family (EYE_FAMILIES) an iris is most likely of ([param iris], the [param sclera] beside it and the cheeks' [param skin], linear),
+## each coming as often as [param odds]: EYE_FAMILY_LAW. Brown for an iris too dark to have a hue (DARK_IRIS); by its lightness alone on
+## a [param colourless] photo.
+static func eye_family(iris: Vector3, sclera: Vector3, skin: Vector3, odds: Vector3 = Vector3.ONE / 3.0, colourless: bool = false) -> int:
+	var light: float = luminance(iris)
+	if light < DARK_IRIS:
 		return 0
-	var ratio := Vector3(iris.x / maxf(sclera.x, 1e-4), iris.y / maxf(sclera.y, 1e-4), iris.z / maxf(sclera.z, 1e-4))
-	var cast: float = minf(log(maxf(sclera.x, 1e-4) / maxf(sclera.z, 1e-4)), WHITE_CAST)
-	var v := Vector3(log(maxf((ratio.x + ratio.y + ratio.z) / 3.0, 1e-4)), log(maxf(iris.x, 1e-4) / maxf(iris.z, 1e-4)) - cast,
-			log(maxf(iris.y, 1e-4) / maxf(iris.z, 1e-4)))
-	var best := 0
-	var best_d: float = INF
-	for k in EYE_FAMILY_MEANS.size():
-		var d: Vector3 = v - EYE_FAMILY_MEANS[k]
-		var m: float = (EYE_LIGHTNESS_SPREAD * d.x * d.x if colourless else d.dot(EYE_FAMILY_SPREAD * d)) - 2.0 * log(maxf(odds[k], 1e-4))
-		if m < best_d:
-			best_d = m
-			best = k
-	return best
+	var over_white: float = log(light / maxf(luminance(sclera), 1e-4))
+	var told: Array[float] = [1.0, log(light / maxf(luminance(skin), 1e-4)), over_white]
+	var beside: Vector2 = _hue(skin)
+	for hue: Vector2 in [_hue(iris), beside + (_hue(sclera) - beside).clamp(EYE_WHITE_LEAST, EYE_WHITE_MOST), beside]:
+		told.append_array([hue.x, hue.y])
+	var likely := Vector3.ZERO
+	for k in 3:
+		likely[k] = log(maxf(odds[k], 1e-4))
+		if colourless:
+			likely[k] -= 0.5 * EYE_LIGHTNESS_SPREAD * pow(over_white - EYE_LIGHTNESS[k], 2.0)
+			continue
+		for i in told.size():
+			likely[k] += told[i] * EYE_FAMILY_LAW[k][i]
+	return likely.max_axis_index()
 
 
-## The eye colour (catalogue index), of [param among], whose iris drawn (EYES_DRAWN, EYES_OVER_CHEEK) is the nearest one of colour
-## [param ratio] over the white beside it and of luminance [param over_cheek] over a fair cheek's: by its hue and its lightness, both as
-## logarithms; by one of them where the other is 0 (a photo without colours, a cheek that does not show).
-static func eye_colour_for(ratio: Vector3, over_cheek: float, among: Array) -> int:
-	var want: Array = _split(_log3v(ratio))
+## The eye colour (catalogue index), of [param among], nearest to an iris that is [param seen] over the cheeks as EYES_DRAWN has it (a
+## NAN: that is not known).
+static func eye_colour_for(seen: Vector3, among: Array) -> int:
 	var best: int = among[0]
-	var best_d: float = INF
+	var least: float = INF
 	for k: int in among:
-		var have: Array = _split(_log3v(EYES_DRAWN[k]))
-		var d: float = 0.0
-		if ratio != Vector3.ZERO:
-			d += ((want[1] as Vector3) - (have[1] as Vector3)).length_squared()
-		if over_cheek > 0.0:
-			d += pow(log(over_cheek / EYES_OVER_CHEEK[k]), 2.0)
-		if d < best_d:
-			best_d = d
+		var off: float = 0.0
+		for i in 3:
+			if not is_nan(seen[i]):
+				off += pow((seen[i] - EYES_DRAWN[k][i]) / EYES_ERROR[i], 2.0)
+		if off < least:
+			least = off
 			best = k
 	return best
+
+
+## An iris over the cheeks (linear colours) as EYES_DRAWN has ours; the hue of one of a small [param radius] (px) is as far from theirs as
+## it is full size (IRIS_HUE_KEPT). A [param colourless] photo tells none: NAN.
+static func _iris_over(iris: Vector3, skin: Vector3, radius: float, colourless: bool) -> Vector3:
+	var light: float = log(maxf(luminance(iris), 1e-4) / maxf(luminance(skin), 1e-4))
+	if colourless:
+		return Vector3(light, NAN, NAN)
+	var kept: float = clampf((1.0 - IRIS_HUE_KEPT.x / maxf(radius, 0.1)) / IRIS_HUE_KEPT.y, IRIS_HUE_KEPT.z, 1.0)
+	var hue: Vector2 = (_hue(iris) - _hue(skin)) / kept
+	return Vector3(light, hue.x, hue.y)
+
+
+## How red (x) and how blue (y) a linear colour is over its green, as logarithms.
+static func _hue(c: Vector3) -> Vector2:
+	var green: float = maxf(c.y, 1e-4)
+	return Vector2(log(maxf(c.x, 1e-4) / green), log(maxf(c.z, 1e-4) / green))
 
 
 ## CIE Lab (D65) of a linear RGB colour.
@@ -318,15 +351,21 @@ static func _linear_rgb(img: Image, x: int, y: int) -> Vector3:
 	return Vector3(c.r, c.g, c.b)
 
 
+## The radius of an iris (px), [param eye] one of EYES.
+static func _iris_radius(points: PackedVector3Array, eye: Array) -> float:
+	var radius := 0.0
+	for i: int in eye[2]:
+		radius += _xy(points[i]).distance_to(_xy(points[eye[1]])) / 4.0
+	return radius
+
+
 ## One eye: the sclera's pixels (inside the opening, outside 1.15 iris radii) and the iris' (0.45..0.85 of its radius).
 static func _eye(img: Image, points: PackedVector3Array, eye: Array, sclera: Array[Vector3], iris: Array[Vector3]) -> void:
 	var polygon := PackedVector2Array()
 	for i: int in eye[0]:
 		polygon.append(_xy(points[i]))
 	var centre: Vector2 = _xy(points[eye[1]])
-	var radius := 0.0
-	for i: int in eye[2]:
-		radius += _xy(points[i]).distance_to(centre) / 4.0
+	var radius: float = _iris_radius(points, eye)
 	var box := Rect2(polygon[0], Vector2.ZERO)
 	for p in polygon:
 		box = box.expand(p)
@@ -432,13 +471,3 @@ static func luminance(c: Vector3) -> float:
 
 static func _lab_f(t: float) -> float:
 	return pow(t, 1.0 / 3.0) if t > 0.008856 else 7.787 * t + 16.0 / 116.0
-
-
-static func _log3v(c: Vector3) -> Vector3:
-	return Vector3(log(maxf(c.x, 1e-4)), log(maxf(c.y, 1e-4)), log(maxf(c.z, 1e-4)))
-
-
-## A log colour as [its mean (lightness), what is left (hue and chroma)].
-static func _split(l: Vector3) -> Array:
-	var mean: float = (l.x + l.y + l.z) / 3.0
-	return [mean, l - Vector3(mean, mean, mean)]

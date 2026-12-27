@@ -787,7 +787,8 @@ func test_the_brows_sliders_lay_their_hairs_on_the_photos() -> void:
 
 
 # Was (2026-12-14): a photo's vivid red lipstick came out our pale pink lips. And (2026-12-26): a woman of 58 with bare lips under a
-# lamp's light wore plum, and one of dark skin in deep red wore nothing.
+# lamp's light wore plum, and one of dark skin in deep red wore nothing. And (2026-12-27): a discreet lipstick was not seen, the odds that
+# one is worn being shared out among all of ours.
 func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 	assert_eq(PhotoAppearance.LIPS_DRAWN.size(), CharacterAppearance.LIP_TINTS.size() + 1,
 			"our renders' measure of bare lips and of each colour")
@@ -800,8 +801,12 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 		var dark: float = inverse_lerp(PhotoAppearance.LIPS_TONES.x, PhotoAppearance.LIPS_TONES.y, tone.x)
 		var worn: Vector3 = PhotoAppearance.LIPS_DRAWN[red] + PhotoAppearance.LIPS_ON_DARK * dark
 		assert_eq(PhotoAppearance.lip_colour_of(worn, 0.95, tone.x), red, "and a red lipstick is red")
-	assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[plum], 0.1, 0.4), 0, "lips seen bare stay so in a lamp's light")
-	assert_has([plum, wine], PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[plum], 0.95, 0.2),
+	# Was (2026-12-27): the odds of a lipstick shared out among fifteen, one painted woman in four had bare lips.
+	var usual := Vector3(PhotoAppearance.LIPS_BARE[0].y, PhotoAppearance.LIPS_BARE[0].z, PhotoAppearance.LIPS_BARE[0].w)
+	assert_ne(PhotoAppearance.lip_colour_of(usual, 0.8, PhotoAppearance.LIPS_BARE[0].x), 0, "one of the lips' colour is worn where it is seen")
+	var seen_plum := Vector3(-34.0, 11.0, -16.0)
+	assert_eq(PhotoAppearance.lip_colour_of(seen_plum, 0.1, 0.4), 0, "lips seen bare stay so in a lamp's light")
+	assert_has([plum, wine], PhotoAppearance.lip_colour_of(seen_plum, 0.95, 0.2),
 			"and where one is seen they wear plum, or wine, worn more often")
 	# On colours: the same lips whatever the photo's exposure, and none where the lips or the cheeks were not read.
 	var skin := Vector3(0.45, 0.25, 0.18)
@@ -837,16 +842,23 @@ func test_the_eyes_make_up_is_read_by_its_odds_and_the_lids() -> void:
 	assert_eq(PhotoMakeup.of(_lids(2.0), {"eyes": 0.2, "groups": groups}), none, "eyes the network sees bare are bare, dark as their lids are")
 	var before: float = -1.0
 	for much: float in [0.0, 1.0, 2.0, 3.0]:
-		assert_almost_eq(PhotoMakeup.amount_of(_lids(much), groups), 1.0 + PhotoMakeup.BELIEVED * (much - 1.0), 0.02)
+		assert_almost_eq(PhotoMakeup.amount_of(_lids(much), groups), 1.0 + PhotoMakeup.BELIEVED.y * (much - 1.0), 0.02)
 		var worn: Dictionary = PhotoMakeup.of(_lids(much), {"eyes": 0.95, "groups": groups})
 		# (Fewer steps of a darker colour make as much.)
 		var shown: float = worn["eye_shadow"] * PhotoMakeup.STRENGTH[worn["shadow_colour"]]
 		assert_gt(shown, before, "the darker the lids, the more shadow")
 		assert_eq(worn["eyelashes"], CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA), "with a mascara")
 		before = shown
-	var darkest: Dictionary = PhotoMakeup.of(_lids(3.0), {"eyes": 0.95, "groups": groups})
+	# Was (2026-12-27): a full line and a dark shadow on eyes that were but in the shade, which the network was not sure of.
+	var unsure: Dictionary = PhotoMakeup.of(_lids(1.6), {"eyes": 0.6, "groups": groups})
+	var sure: Dictionary = PhotoMakeup.of(_lids(1.6), {"eyes": 0.99, "groups": groups})
+	assert_lt(unsure["eye_shadow"], sure["eye_shadow"], "less where the network hesitates")
+	assert_lt(unsure["eye_liner"], sure["eye_liner"])
+	assert_almost_eq(PhotoMakeup.usual_at(0.5), 0.0, 0.001)
+	assert_eq(PhotoMakeup.usual_at(0.999), 1.0)
+	var darkest: Dictionary = PhotoMakeup.of(_lids(3.0), {"eyes": 0.99, "groups": groups})
 	assert_eq(darkest["shadow_colour"], PhotoMakeup.DARK, "the darkest greys are a charcoal")
-	assert_eq(PhotoMakeup.of({}, {"eyes": 0.95, "groups": groups})["eye_shadow"], PhotoMakeup.lined_and_shaded(1.0, 0).y,
+	assert_eq(PhotoMakeup.of({}, {"eyes": 0.99, "groups": groups})["eye_shadow"], PhotoMakeup.lined_and_shaded(1.0, 0).y,
 			"the usual one where no lid was read")
 	assert_eq(PhotoMakeup.lined_and_shaded(0.3, 0).x, 0, "a mascara alone")
 	assert_eq(PhotoMakeup.lined_and_shaded(1.0, 0).x, 1, "the usual line is a thin one")
@@ -855,7 +867,15 @@ func test_the_eyes_make_up_is_read_by_its_odds_and_the_lids() -> void:
 	assert_eq(PhotoMakeup.colour_of(_lids(1.0), groups, 1.0), 0)
 	var blue: Vector2 = PhotoMakeup.HUES_DRAWN[6] * 2.5
 	var bare := Vector2(PhotoMakeup.BARE_HUE[0].x, PhotoMakeup.BARE_HUE[1].x) + blue
-	assert_eq(PhotoMakeup.colour_of(_lids(1.0, 1.0, Vector3(exp(bare.x), 1.0, exp(-bare.y))), groups, 2.5), 6, "a blue shadow")
+	var lit: Dictionary = _lids(1.0, 1.0, Vector3(exp(bare.x), 1.0, exp(-bare.y)))
+	assert_eq(PhotoMakeup.colour_of(lit, groups, 2.5), 6, "a blue shadow")
+	# Was (2026-12-27): the sky on the eyes of somebody with a fringe, a blue shadow worn at its fullest.
+	var by: Array[Vector2] = PhotoMakeup.BY_EYE_WHITE
+	var sky: Vector2 = Transform2D(Vector2(by[0].x, by[1].x), Vector2(by[0].y, by[1].y), Vector2.ZERO).affine_inverse() * blue
+	for light: Vector2 in [sky, Vector2.ZERO]:
+		light += PhotoMakeup.EYE_WHITE
+		lit["white"] = (lit["skin"] as Vector3) * Vector3(exp(light.x), 1.0, exp(-light.y))
+		assert_eq(PhotoMakeup.colour_of(lit, groups, 2.5), PhotoMakeup.DARK if light.y < -1.0 else 6, "whites %s over the skin" % light)
 
 
 func test_the_skin_s_make_up_is_told_by_the_rest_of_it() -> void:

@@ -2,12 +2,14 @@ class_name PhotoMakeup
 extends RefCounted
 
 ## The make-up of the eyes a woman's photo shows: how much shadow her lids wear and of which colour, the line and the mascara that go
-## with it (CharacterAppearance's eye_shadow, shadow_colour, eye_liner, eyelashes).
+## with it (CharacterAppearance's eye_shadow, shadow_colour, eye_liner, eyelashes); and the foundation and the blusher that women made up
+## so usually wear at her age (skin_with()).
 ##
 ## Whether her eyes are made up at all, the photo's network tells (PhotoTraits' "eyes"). How much, the light of her lids over her
 ## skin's does (lids()): what bare lids have there goes by the skin's lightness and the origin, and what is left is weighed by how 1 554
 ## made-up women of FFHQ differ from 1 060 bare ones (tools/character/face_survey/lids_measure.py, 2026-12-26), in units of what the
-## made-up ones wear on average. One photo tells it to within 0.66 of that, for people who differ by 0.76: it is believed by half.
+## made-up ones wear on average. One photo tells it to within 0.66 of that, for people who differ by 0.76: it is believed by half, over
+## what is usually worn by eyes that the network is as sure of (usual_at()).
 ## How thick a line is drawn along the lashes no photo of a webcam's size tells: it goes by the whole, of which it is most. That it goes
 ## on past the eye in a wing is seen: a dark streak beside both outer corners (_wing()).
 
@@ -41,8 +43,12 @@ const BARE: Array[Vector4] = [
 ]
 ## What each place's difference from that weighs in how much shadow is worn.
 const WEIGHTS: Array[float] = [-0.51, -0.30, -0.18, -0.07, -0.37, 0.22, 0.25, 0.14, 0.62, -0.74, -0.74, -0.12, 0.50, 0.23, 0.54]
-## How much of what one photo tells is believed, over the usual amount (1).
-const BELIEVED: float = 0.57
+## Made-up eyes wear on average so much for each unit of the logarithm of their odds, and no more than the usual amount (1): next to none
+## where the network hesitates (946 women of FFHQ it was never taught, 2026-12-27). It hesitates where the eyes are in the shade, and
+## bare lids in the shade read as a shadow worn.
+const BY_SURE: float = 0.27
+## How much of what one photo's lids tell is believed, over that: where it is worn by none (x), where by the usual amount (y).
+const BELIEVED := Vector2(0.4, 0.57)
 ## A line going on past an eye in a wing, in mm of an eye EYE_LONG wide: a streak from one of WING_RISES over its outer corner along one of
 ## WING_SLOPES, seen WING_SPAN past it, against the skin WING_BESIDE above and below. Such streaks are that much darker (logarithms: both
 ## eyes' mean, and each) beside the eyes of one made-up woman of FFHQ in seven, mostly drawn there; one narrower than NARROW (its opening
@@ -68,14 +74,19 @@ const UNLINED: float = 0.4
 const WORN_FROM: float = 0.5
 const LINED_FROM := Vector2(0.45, 1.25)
 ## The colour of bare lids' outer half over the skin's: red over green and green over blue (logarithms), told like BARE.
-const BARE_HUE: Array[Vector4] = [Vector4(0.068, 0.228, 0.020, -0.132), Vector4(0.102, 0.037, 0.096, -0.256)]
+const BARE_HUE: Array[Vector4] = [Vector4(0.061, 0.179, 0.008, -0.093), Vector4(0.080, 0.037, 0.118, -0.126)]
+## A light of another colour on the eyes than on the cheeks (the sky under a fringe, a lamp on one side) colours the lids too, and the
+## white of the eyes with them: what that white has over the skin, in the same two logarithms, beyond the usual (EYE_WHITE) adds so much
+## of its x and of its y to each of the two above. (2026-12-27: of 47 women of FFHQ whose lids were read as blue, 15 had but a blue light.)
+const EYE_WHITE := Vector2(-0.283, -0.144)
+const BY_EYE_WHITE: Array[Vector2] = [Vector2(0.28, -0.11), Vector2(-0.13, 0.61)]
 const HUE_PLACES: Array[int] = [0, 1, 3, 4]
 ## How that differs with a usual amount of each of CharacterAppearance.SHADOW_TINTS on (our own characters, read the same way), how often
 ## each is taken to be worn, and how far one photo is read from it.
 const HUES_DRAWN: Array[Vector2] = [Vector2(-0.03, -0.06), Vector2(0.06, 0.0), Vector2(-0.02, -0.06), Vector2(0.06, -0.16),
 	Vector2(0.21, 0.11), Vector2(0.2, -0.14), Vector2(-0.16, -0.36), Vector2(-0.11, 0.04)]
 const OFTEN: Array[float] = [0.34, 0.26, 0.10, 0.07, 0.10, 0.07, 0.03, 0.03]
-const HUE_ERROR: float = 0.22
+const HUE_ERROR: float = 0.2
 ## How much of a shadow as many steps of each colour read as, over the first one's; and the amount from which a grey one is the darkest of
 ## them (charcoal), whose hue is the first's.
 const STRENGTH: Array[float] = [1.0, 1.2, 1.34, 1.25, 0.96, 0.86, 1.07, 1.11]
@@ -128,7 +139,8 @@ static func of(read: Dictionary, traits: Dictionary) -> Dictionary:
 	if float(traits.get("eyes", 0.0)) < WORN_FROM:
 		return out
 	out["eyelashes"] = CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
-	var much: float = amount_of(read, traits["groups"]) if not read.is_empty() else 1.0
+	var usual: float = usual_at(float(traits["eyes"]))
+	var much: float = amount_of(read, traits["groups"], usual) if not read.is_empty() else usual
 	var colour: int = colour_of(read, traits["groups"], much) if not read.is_empty() else GREY
 	var drawn: Vector2i = lined_and_shaded(much, colour, winged(read))
 	out["eye_liner"] = drawn.x
@@ -160,18 +172,24 @@ static func lined_and_shaded(much: float, colour: int, wing: bool = false) -> Ve
 	return Vector2i(line, clampi(roundi(STEPS_READ.x * pow(over, STEPS_POWER)), 0, CharacterAppearance.EYE_SHADOW_MOST))
 
 
+## How much shadow (amount_of()'s) is worn on average by eyes made up with these [param odds].
+static func usual_at(odds: float) -> float:
+	return clampf(BY_SURE * log(maxf(odds, 1e-4) / maxf(1.0 - odds, 1e-4)), 0.0, 1.0)
+
+
 ## How much shadow made-up lids that measure [param read] wear, 1 = as much as on the usual photo of made-up eyes; [param groups]:
-## the odds of the photo's origins (PhotoTraits).
-static func amount_of(read: Dictionary, groups: PackedFloat32Array) -> float:
+## the odds of the photo's origins (PhotoTraits); [param usual]: usual_at()'s.
+static func amount_of(read: Dictionary, groups: PackedFloat32Array, usual: float = 1.0) -> float:
 	var by: Vector4 = _told_by(read["skin"], groups)
 	var told: float = 0.0
 	for i in WEIGHTS.size():
 		var light: float = log(maxf(PhotoAppearance.luminance(read["over"][i]), 1e-4))
 		told += WEIGHTS[i] * (light - BARE[i].dot(by))
-	return maxf(1.0 + BELIEVED * (told - 1.0), 0.0)
+	return maxf(usual + lerpf(BELIEVED.x, BELIEVED.y, usual) * (told - usual), 0.0)
 
 
-## The likeliest colour (its position in CharacterAppearance.SHADOW_TINTS) of [param much] shadow (amount_of()'s) on those lids.
+## The likeliest colour (its position in CharacterAppearance.SHADOW_TINTS) of [param much] shadow (amount_of()'s) on the lids that measure
+## [param read] (lids()', and "white": the light of the white of the eyes, linear, as far as it was read).
 static func colour_of(read: Dictionary, groups: PackedFloat32Array, much: float) -> int:
 	var by: Vector4 = _told_by(read["skin"], groups)
 	var hue := Vector2.ZERO
@@ -179,6 +197,11 @@ static func colour_of(read: Dictionary, groups: PackedFloat32Array, much: float)
 		var c: Vector3 = (read["over"][i] as Vector3).max(Vector3.ONE * 1e-4)
 		hue += Vector2(log(c.x / c.y), log(c.y / c.z)) / HUE_PLACES.size()
 	hue -= Vector2(BARE_HUE[0].dot(by), BARE_HUE[1].dot(by))
+	var white: Vector3 = read.get("white", Vector3.ZERO)
+	if white != Vector3.ZERO:
+		var over_skin: Vector3 = (white / (read["skin"] as Vector3)).max(Vector3.ONE * 1e-4)
+		var light: Vector2 = Vector2(log(over_skin.x / over_skin.y), log(over_skin.y / over_skin.z)) - EYE_WHITE
+		hue -= Vector2(BY_EYE_WHITE[0].dot(light), BY_EYE_WHITE[1].dot(light))
 	var best: int = 0
 	var best_score: float = -INF
 	for k in HUES_DRAWN.size():

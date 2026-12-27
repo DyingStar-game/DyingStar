@@ -399,6 +399,10 @@ own line left to read off its drawings. The brow's masses are put right the same
 say is the face's, and is taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping
 the luckiest reading.
 
+  Two lights pass for make-up (2026-12-27). A blue one on the eyes, for a blue shadow: the white of the eyes shows it, and what
+  it does to the lids is taken off. Shade, for a dark one: of 20 pairs of eyes the network hesitated about (odds of 0.5 to 0.85)
+  whose lids read dark, 18 were bare and in the shade. So how much is worn is told from what eyes it is as sure of wear on average
+  (`lids_measure.py odds`, then `sure`: `PhotoMakeup.BY_SURE`).
 Averaging photos laid over each other says nothing of how thick a brow is: each is measured on its own middle (`PhotoBrows.measure`'s
 "thick"), or the mean of thin brows at different heights is one thick band -- what the catalogue's had been set on. A brow's head is
 often paler than its body: read against the body's darkness it was found 1 to 2.5 mm too low, so it is read against its own.
