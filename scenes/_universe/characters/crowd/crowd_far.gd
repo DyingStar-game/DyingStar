@@ -140,6 +140,8 @@ func _drawn_by(mesh: ArrayMesh, material: ShaderMaterial, count: int, label: Str
 	multimesh.mesh = mesh
 	multimesh.instance_count = count
 	multimesh.visible_instance_count = 0
+	# Said once: else the engine reads every instance again for it each time the buffer is given.
+	multimesh.custom_aabb = _bounds
 	var out := MultiMeshInstance3D.new()
 	out.name = label
 	out.multimesh = multimesh

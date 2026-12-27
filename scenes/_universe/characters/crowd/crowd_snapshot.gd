@@ -163,9 +163,11 @@ func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) 
 	if citizen < 0 or citizen >= size:
 		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
 	var day := CrowdPlan.at(_today(citizen, places, routes), hour)
-	if alert == null:
+	# Read once: the server may end the alert while a worker plans.
+	var now := alert
+	if now == null:
 		return day
-	return alert.bend(_runs[citizen], day) if _runs_key == alert.key() and citizen < _runs.size() else day
+	return now.bend(_runs[citizen], day) if _runs_key == now.key() and citizen < _runs.size() else day
 
 
 ## Whether the runs of all those who have set off by now are known.
@@ -352,11 +354,6 @@ func _today(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profi
 			CrowdRules.start_of(CrowdRules.day_of(reference, day_s, p.lag), day_s, p.lag) - sun_s):
 		return p
 	return _strict_profile(citizen)
-
-
-## The day of [param citizen] now ([method CrowdPlan.profile]). One thread at a time, as know_days.
-func day_plan(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
-	return _today(citizen, places, routes)
 
 
 ## Who holds the place [param citizen] now: the number their name, colours and memories go by (CrowdRules.PLACES).

@@ -132,6 +132,9 @@ func _say(village_name: String, snapshot: CrowdSnapshot, budget: int, count: int
 
 ## The citizens lent to a talking NPC: they are not drawn while it is them (CrowdBorrows).
 func set_held(held: PackedInt32Array) -> void:
+	# Said again by the replicated property after a borrow this client showed at once: nothing to draw anew.
+	if held == _held:
+		return
 	_held = held
 	if _snapshot != null:
 		_drop_look()
