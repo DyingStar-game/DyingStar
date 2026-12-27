@@ -44,8 +44,8 @@ ne montre la parole de proximité que quand on l'ouvre.
 **Ligne de réponse** (`ui/direct_chat/talk_line.gd`, essayée en jeu le 2026-12-27) : « action » sur quelqu'un ouvre « À lui »
 sous les sous-titres, sans ouvrir le chat ni libérer la souris. Entrée dit, Échap laisse ; une phrase refusée reste à corriger,
 la raison dessous. Un « … » attend la réponse d'un PNJ (10 s au plus). Sa bouche suit les syllabes du texte
-(`speech_babble.gd`) et on l'entend baragouiner (`babble_voice.gd`) : deux voix de femme et trois d'homme prises sur Freesound
-(CC0 ou CC BY), découpées et mises au même niveau ; une voix et une hauteur fixes par personne.
+(`speech_babble.gd`) et on l'entend baragouiner (`babble_voice.gd`) : une voix de femme (`f01`) et une d'homme (`m02`)
+prises sur Freesound (CC0 et CC BY), découpées et mises au même niveau ; une hauteur fixe par personne.
 
 **Le voisin entend** (demandé le 2026-12-26) : le destinataire vient de la visée, jamais du texte. Un PNJ à portée de voix
 retient 3 min les dernières phrases dites à d'autres (4 au plus), sans appeler le modèle ni répondre, et ne vient pas saluer

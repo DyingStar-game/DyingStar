@@ -5,10 +5,10 @@ extends AudioStreamPlayer3D
 
 const CLIPS := "res://assets/_universe/audio/sfx/characters/babble/babble_%s_%02d.ogg"
 ## Voice -> how many clips it has.
-const HERS := { "f01": 16, "f02": 7 }
-const HIS := { "m01": 4, "m02": 4, "m03": 16 }
-## Pitch of a person, around the recording's: more would sound tampered with.
-const PITCH := 0.05
+const HERS := { "f01": 16 }
+const HIS := { "m02": 4 }
+## Pitch of a person, around the recording's: what tells two people of one voice apart; more would sound tampered with.
+const PITCH := 0.08
 ## Loudness (dB) of the voice at UNIT_M from it.
 const VOICE_DB := -5.0
 const UNIT_M := 2.0

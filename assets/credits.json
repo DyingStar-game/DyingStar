@@ -264,6 +264,186 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "babble_f01_01.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_01.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_02.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_02.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_03.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_03.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_04.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_04.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_05.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_05.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_06.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_06.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_07.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_07.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_08.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_08.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_09.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_09.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_10.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_10.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_11.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_11.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_12.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_12.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_13.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_13.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_14.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_14.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_15.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_15.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_f01_16.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_f01_16.ogg",
+			"author": "cloyen",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/800349/",
+			"license": "CC0"
+		},
+		{
+			"asset": "babble_m02_01.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_01.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_02.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_02.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_03.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_03.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "babble_m02_04.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/babble/babble_m02_04.ogg",
+			"author": "elcharrua",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/530226/",
+			"license": "CC BY 4.0"
+		},
+		{
 			"asset": "button.mp3",
 			"path": "res://assets/_universe/audio/sfx/ui/button.mp3",
 			"author": "RescopicSound",
