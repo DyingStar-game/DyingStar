@@ -45,7 +45,7 @@ const NAV: Array = [
 ]
 
 ## The sections the PLUS app holds (plus_panel.gd): news about one of them lights the PLUS tab.
-const PLUS_APPS: PackedStringArray = ["reports", "diagnostics"]
+const PLUS_APPS: PackedStringArray = ["laws", "reports", "diagnostics"]
 ## A rail tab's width (px): the mock-up's fixed tiles, scaled to the tablet's 1920.
 const NAV_TAB_WIDTH: float = 156.0
 ## The rail's height (px).

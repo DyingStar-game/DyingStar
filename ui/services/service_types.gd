@@ -531,6 +531,54 @@ static func report_line(report: Dictionary) -> String:
 		report_reason_label(report.get("reason")), report_status_label(report.get("status"))]
 
 
+## One law of a place, as a player reads it: its title, what it costs the first time, the time left to put it right,
+## and the permits that spare from it. The first sanctions are said; a second offence may cost more.
+static func law_line(law: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	var steps: Array = law.get("steps", []) if law.get("steps") is Array else []
+	for sanction: Dictionary in (steps[0] if not steps.is_empty() else []):
+		match str(sanction.get("type", "")):
+			"fine":
+				if sanction.get("per") is Dictionary:
+					parts.append(text("%%SVC_FMT_LAW_FINE_FROM") % int(float(sanction.get("amount", 0))))
+				else:
+					parts.append(text("%%SVC_FMT_LAW_FINE") % int(float(sanction.get("amount", 0))))
+			"standing":
+				parts.append(text("%%NOTIF_LAW_STANDING") % int(float(sanction.get("points", 0))))
+			"warning":
+				parts.append(text("%%SVC_LBL_LAW_WARNING"))
+	if steps.size() > 1:
+		parts.append(text("%%SVC_LBL_LAW_REPEAT"))
+	if int(float(law.get("graceMinutes", 0))) > 0:
+		parts.append(text("%%SVC_FMT_LAW_GRACE") % int(float(law.get("graceMinutes", 0))))
+	var permits: Array = law.get("permits", []) if law.get("permits") is Array else []
+	if not permits.is_empty():
+		parts.append(text("%%SVC_FMT_LAW_PERMITS") % ", ".join(PackedStringArray(permits)))
+	return dash(law.get("title")) if parts.is_empty() else "%s  ·  %s" % [dash(law.get("title")), " · ".join(parts)]
+
+
+## One offence of the player: when, where, which law, and what became of it.
+static func offence_line(offence: Dictionary) -> String:
+	var outcome := ""
+	match str(offence.get("status", "")):
+		"open":
+			outcome = text("%%SVC_FMT_OFFENCE_OPEN") % date_time_text(offence.get("dueAt"))
+		"dropped":
+			outcome = text("%%SVC_LBL_OFFENCE_DROPPED")
+		"pardoned":
+			outcome = text("%%SVC_LBL_OFFENCE_PARDONED")
+		_:
+			outcome = text("%%SVC_FMT_LAW_FINE") % int(float(offence.get("fineDebited", 0)))
+			var lost: Dictionary = offence.get("standingLost") if offence.get("standingLost") is Dictionary else {}
+			var points := 0
+			for domain: String in lost:
+				points += absi(int(float(lost[domain])))
+			if points > 0:
+				outcome += " · " + text("%%NOTIF_LAW_STANDING") % points
+	return "%s  %s  %s  ·  %s" % [date_time_text(offence.get("occurredAt")), dash(offence.get("place")),
+			dash(offence.get("title")), outcome]
+
+
 static func sanction_line(sanction: Dictionary) -> String:
 	var expiry: String = dash(sanction.get("expiresAt"))
 	var until: String = "" if sanction.get("expiresAt") == null \

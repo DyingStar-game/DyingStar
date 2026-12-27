@@ -37,10 +37,13 @@ const SERVICE_INVENTORY: String = "inventory"
 const SERVICE_MARKET: String = "market"
 ## The universe simulator: the federation's prices (the town hall's market board).
 const SERVICE_SIMULATOR: String = "universesimulator"
+## The laws of the villages, and what the player did against them.
+const SERVICE_LAW: String = "law"
 
 ## Every service behind the gateway, in display order. Drives config loading and the diagnostics.
 const SERVICES: PackedStringArray = [
 	SERVICE_SOCIAL, SERVICE_MISSION, SERVICE_ECONOMIE, SERVICE_INVENTORY, SERVICE_MARKET, SERVICE_SIMULATOR,
+	SERVICE_LAW,
 ]
 
 ## Scheme used to reach the services. `[services] scheme` in client.ini picks `http` (default) or
@@ -60,6 +63,7 @@ const DEFAULT_BASE: Dictionary = {
 	SERVICE_INVENTORY: "http://services.dyingstar.local/inventory",
 	SERVICE_MARKET: "http://services.dyingstar.local/market",
 	SERVICE_SIMULATOR: "http://services.dyingstar.local/universesimulator",
+	SERVICE_LAW: "http://services.dyingstar.local/law",
 }
 
 var _http: HTTPRequest = null
@@ -661,6 +665,16 @@ func mission_confirm(mission_id: String, objective_id: String) -> Dictionary:
 func my_missions(status: String = "", limit: int = 20, offset: int = 0) -> Dictionary:
 	return await _http_get(SERVICE_MISSION, "/api/me/missions",
 			{"status": status, "limit": limit, "offset": offset})
+
+
+## The laws in force in the village [param village_id], in the player's language.
+func village_laws(village_id: String) -> Dictionary:
+	return await _http_get(SERVICE_LAW, "/api/laws", {"placeId": village_id})
+
+
+## What I did against the laws, the newest first.
+func my_offences(limit: int = 20, offset: int = 0) -> Dictionary:
+	return await _http_get(SERVICE_LAW, "/api/me/offences", {"limit": limit, "offset": offset})
 
 
 ## The missions I created, as their issuer sees them: every one of them, all statuses, with none of
