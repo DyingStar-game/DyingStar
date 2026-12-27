@@ -13,7 +13,7 @@ const CHARS_PER_S := 15.0
 const SHORTEST_S := 2.0
 ## Shown while an answer is awaited, and for how long at most (s).
 const THINKING := "…"
-const THINKING_S := 8.0
+const THINKING_S := 10.0
 
 
 class Entry:
