@@ -106,6 +106,8 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 		"infra.fine", "infra.compensation":
 			# Charpy's repairs (services ADR 0022): the culprit fined, the holder beaten to the repair paid.
 			return infra_text(type, data)
+		"law.warning", "law.reminder", "law.fine", "law.pardon":
+			return law_text(type, data)
 		"place_name_approved":
 			# ARES (the admins) approved the name a discoverer proposed (Discovery): the place, not a who.
 			return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % str(data.get("name", ""))
@@ -145,6 +147,36 @@ static func infra_text(type: String, data: Dictionary) -> String:
 		return TranslationServer.translate("%%NOTIF_INFRA_FINE") % [amount, currency, village]
 	return TranslationServer.translate("%%NOTIF_INFRA_FINE_UNPAID") % [village, amount, currency, unpaid, currency,
 			int(float(data.get("standing", 0)))]
+
+
+## What a law of the place says to the player (service law): told to put it right before a fine, reminded without one,
+## fined, or pardoned. The law's title comes in every language it was written in. Pure.
+static func law_text(type: String, data: Dictionary) -> String:
+	var title := ServiceTypes.in_language(data.get("title"), TranslationServer.get_locale())
+	var place := str(data.get("place", ""))
+	var currency := str(data.get("currency", ""))
+	var amount := int(float(data.get("amount", 0)))
+	match type:
+		"law.warning":
+			var minutes := int(float(data.get("minutes", 0)))
+			var fine := int(float(data.get("fine", 0)))
+			if fine > 0:
+				return TranslationServer.translate("%%NOTIF_LAW_WARNING_FINE") % [place, title, minutes, fine, currency]
+			return TranslationServer.translate("%%NOTIF_LAW_WARNING") % [place, title, minutes]
+		"law.reminder":
+			return TranslationServer.translate("%%NOTIF_LAW_REMINDER") % [place, title]
+		"law.pardon":
+			return TranslationServer.translate("%%NOTIF_LAW_PARDON") % [place, title, amount, currency]
+	var unpaid := int(float(data.get("unpaid", 0)))
+	var parts: PackedStringArray = [TranslationServer.translate("%%NOTIF_LAW_FINE") % [place, title, amount, currency]]
+	if amount == 0 and unpaid == 0:  # the sanction is standing alone
+		parts = [TranslationServer.translate("%%NOTIF_LAW_REMINDER") % [place, title]]
+	if unpaid > 0:
+		parts.append(TranslationServer.translate("%%NOTIF_LAW_UNPAID") % [unpaid, currency])
+	var standing := int(float(data.get("standing", 0)))
+	if standing != 0:
+		parts.append(TranslationServer.translate("%%NOTIF_LAW_STANDING") % absi(standing))
+	return " · ".join(parts)
 
 
 ## "Sold at M0001: 120 kg of Crushed gold ore, +1500 credits", in the player's language. A warehouse

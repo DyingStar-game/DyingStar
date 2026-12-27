@@ -1,0 +1,319 @@
+class_name LawWatch
+extends RefCounted
+
+## SERVER: what the laws of the villages bear on, watched where players are (service law). The service says which
+## laws are in force in the villages this server holds ([method refresh], every minute); once a second
+## ([method watch]) each player there is measured against them: the vehicle they drive, the one they left, or their
+## being there at all. An offence that begins is reported, and said over when it ends: a law may leave time to put it
+## right. The service decides everything else: who is spared, the warning, the fine.
+##
+## Where no law bears on an act, nothing is measured nor sent. What a player leaves behind when they log off stays an
+## offence (a truck across the depot), but a vehicle nobody got out of is not one: its driver lost the connection.
+
+## The acts watched here. `damage` is not: the simulator reports it, once the repair is paid (InfraDamages).
+const DRIVING := "driving"
+const PARKING := "parking"
+const PRESENCE := "presence"
+## Who notes the offences this file sees: the village's cameras and sensors.
+const DETECTION := "auto"
+## How long (s) something must last to be an offence: a jolt that throws a truck over the limit is none.
+const CONFIRM_S := 2.0
+## How long (s) it must have stopped to be over: a truck that hovers about the limit is one offence, not ten.
+const LINGER_S := {DRIVING: 60.0, PARKING: 2.0, PRESENCE: 10.0}
+## An offence that leaves no time to put it right counts at most once in this time (s), whatever begins again.
+const REPEAT_S := 600.0
+## Under this speed (km/h) a vehicle nobody drives is parked; over it, it is still rolling.
+const STOPPED_KMH := 2.0
+## A vehicle not seen for this long (s) is forgotten: its offence, if any, was told.
+const FORGET_S := 7200.0
+
+## Village uuid -> its laws in force that this file can see, as the service gives them.
+static var _laws: Dictionary = {}
+## Vehicle uuid -> {player, driven, seen}: who drove it last, whether they still do.
+static var _drivers: Dictionary = {}
+## "lineId|object|player" -> an offence under way (_open).
+static var _episodes: Dictionary = {}
+static var _flushing := false
+
+
+# ── What the service says ───────────────────────────────────────────────────
+
+## Reads the laws of the villages of [param tree] through [param call], the law service's internal API (func(method,
+## path, body) -> {ok, data}). A service that does not answer leaves the laws as they were.
+static func refresh(call: Callable, tree: SceneTree) -> void:
+	var ids: Array[String] = VillageCrowds.uuids_of(tree.get_nodes_in_group(&"poi_villages"))
+	if ids.is_empty():
+		_laws = {}
+		return
+	var answer: Dictionary = await call.call(HTTPClient.METHOD_GET, "/laws?placeIds=" + ",".join(ids).uri_encode(), {})
+	var data: Variant = answer.get("data")
+	if bool(answer.get("ok", false)) and data is Dictionary and (data as Dictionary).get("places") is Dictionary:
+		_laws = watchable((data as Dictionary).places)
+
+
+## The laws of [param places] this file can see for itself, the villages without one left out. Pure.
+static func watchable(places: Dictionary) -> Dictionary:
+	var out: Dictionary = {}
+	for village: Variant in places:
+		var seen: Array = (places[village] as Array).filter(func(law: Variant) -> bool:
+			return law is Dictionary and str(law.get("act", "")) in LINGER_S and DETECTION in (law.get("detections", []) as Array))
+		if not seen.is_empty():
+			out[str(village)] = seen
+	return out
+
+
+## Whether [param measures] meet every one of a law's [param conditions]. The same reading as the service's
+## (services/law/src/rules.ts): a number not measured meets nothing, a text not measured is "". Pure.
+static func meets(conditions: Array, measures: Dictionary) -> bool:
+	for condition: Dictionary in conditions:
+		if not _meets_one(condition, measures.get(str(condition.get("attribute", "")))):
+			return false
+	return true
+
+
+static func _meets_one(condition: Dictionary, value: Variant) -> bool:
+	var op := str(condition.get("op", ""))
+	if op == "one_of" or op == "none_of":
+		var text := str(value) if value != null else ""
+		return (text in (condition.get("values", []) as Array)) == (op == "one_of")
+	if not (value is float or value is int):
+		return false
+	var number := float(value)
+	match op:
+		"at_least":
+			return number >= float(condition.get("value", INF))
+		"at_most":
+			return number <= float(condition.get("value", -INF))
+		"between":
+			var from := float(condition.get("from", 0.0))
+			var to := float(condition.get("to", 0.0))
+			return number >= from and number < to if from <= to else number >= from or number < to
+	return false
+
+
+# ── What happens ────────────────────────────────────────────────────────────
+
+## Measures the players of [param players] (uuid -> Player) and the vehicles left in [param tree], at [param now] (s,
+## unix), and opens or closes their offences. [method flush] tells them.
+static func watch(players: Dictionary, tree: SceneTree, now: float) -> void:
+	if _laws.is_empty() and _episodes.is_empty():
+		_drivers.clear()
+		return
+	var places := _places(tree, now)
+	var facts: Array[Dictionary] = []
+	var driven: Dictionary = {}
+	for id: Variant in players:
+		var player := players[id] as Player
+		if player == null or not is_instance_valid(player) or not player.is_inside_tree() or player.is_npc:
+			continue
+		var place := _place_of(places, player.global_position)
+		var vehicle := _driven_by(player)
+		if vehicle != null and vehicle.uuid != "":
+			driven[vehicle.uuid] = true
+			_drivers[vehicle.uuid] = {"player": str(id), "driven": true, "seen": now}
+			if not place.is_empty():
+				facts.append(_fact(DRIVING, str(id), vehicle.uuid, place, _driving_measures(vehicle)))
+		if not place.is_empty():
+			var on_foot := "no" if is_instance_valid(player._seat_node) else "yes"
+			facts.append(_fact(PRESENCE, str(id), str(id), place, {"on_foot": on_foot}))
+	var unseen := _watch_parked(tree, places, driven, facts, now)
+	note(facts, unseen, now)
+
+
+## The vehicles somebody drove here and left: added to [param facts]. Returns those this server does not hold now
+## (asleep, nobody near): nothing is known of them, so nothing is over.
+static func _watch_parked(tree: SceneTree, places: Array[Dictionary], driven: Dictionary, facts: Array[Dictionary],
+		now: float) -> Dictionary:
+	var unseen: Dictionary = _drivers.duplicate()
+	for node: Node in tree.get_nodes_in_group(&"vehicle"):
+		var vehicle := node as Vehicle
+		if vehicle == null or not _drivers.has(vehicle.uuid):
+			continue
+		unseen.erase(vehicle.uuid)
+		var left: Dictionary = _drivers[vehicle.uuid]
+		left.seen = now
+		if driven.has(vehicle.uuid) or vehicle.pilot_uuid != "":
+			continue
+		left.driven = false
+		var place := _place_of(places, vehicle.global_position)
+		if not place.is_empty() and absf(vehicle.forward_speed_kmh()) < STOPPED_KMH:
+			facts.append(_fact(PARKING, left.player, vehicle.uuid, place, {"vehicle": InfraDamages.kind_of(vehicle)}))
+	for uuid: String in unseen:
+		if now - float(_drivers[uuid].seen) > FORGET_S:
+			_drivers.erase(uuid)
+	return unseen
+
+
+## Opens, keeps or closes the offences from what is seen now ([param facts]: {act, player, object, village, measures}).
+## [param unseen]: the objects nothing is known of, whose offences are left as they are.
+static func note(facts: Array[Dictionary], unseen: Dictionary, now: float) -> void:
+	for fact: Dictionary in facts:
+		for law: Dictionary in _laws.get(fact.village, []):
+			if str(law.get("act", "")) != fact.act or not meets(law.get("conditions", []), fact.measures):
+				continue
+			var id := "%s|%s|%s" % [law.get("lineId", ""), fact.object, fact.player]
+			if not _episodes.has(id):
+				_episodes[id] = _open(fact, law, now)
+			var episode: Dictionary = _episodes[id]
+			if episode.over:
+				continue  # the last one is still being told: this one opens after
+			episode.last = now
+			if not episode.told and float(fact.measures.get("speed", 0.0)) > float(episode.body.measures.get("speed", 0.0)):
+				episode.body.measures = fact.measures  # a fine may grow with the speed: the fastest seen
+	for id: String in _episodes.keys():
+		var episode: Dictionary = _episodes[id]
+		if episode.over:
+			continue
+		if unseen.has(episode.body.objectId):
+			if now - float(episode.last) > FORGET_S:
+				_episodes.erase(id)
+			continue
+		if now > float(episode.last) and not episode.confirmed:
+			_episodes.erase(id)  # it did not last
+		elif now - float(episode.last) >= float(LINGER_S[episode.body.act]):
+			episode.over = true
+		elif now - float(episode.since) >= CONFIRM_S:
+			episode.confirmed = true
+
+
+static func _open(fact: Dictionary, law: Dictionary, now: float) -> Dictionary:
+	var line := str(law.get("lineId", ""))
+	var lasting := int(law.get("graceMinutes", 0)) > 0
+	var step := int(now) if lasting else int(now / REPEAT_S)
+	return {
+		"since": now, "last": now, "confirmed": false, "over": false, "told": false, "lasting": lasting,
+		"body": {
+			"key": "%s:%s:%s:%s:%d" % [fact.act, line, fact.object, fact.player, step],
+			"act": fact.act, "placeId": fact.village, "playerId": fact.player, "objectId": fact.object, "lineId": line,
+			"detection": DETECTION, "occurredAt": Time.get_datetime_string_from_unix_time(int(now)) + "Z",
+			"measures": fact.measures,
+		},
+	}
+
+
+## Tells the service the offences begun and over, through [param call]. What it could not take (unreachable, or a
+## service it needs is down) is tried again at the next turn; what it refuses is dropped, and said.
+static func flush(call: Callable) -> void:
+	if _flushing:
+		return
+	_flushing = true
+	for id: String in _episodes.keys():
+		var episode: Dictionary = _episodes.get(id, {})
+		if episode.is_empty() or not episode.confirmed:
+			continue
+		if not episode.told and not await _tell(call, "/offences", episode.body):
+			break
+		episode.told = true
+		if not episode.over:
+			continue
+		# Nothing to put right without a grace: the service closed it when it was told.
+		if episode.lasting and not await _tell(call, "/offences/cleared",
+				{"act": episode.body.act, "objectId": episode.body.objectId, "lineId": episode.body.lineId}):
+			break
+		if _episodes.get(id) == episode:
+			_episodes.erase(id)
+	_flushing = false
+
+
+## True when the service took [param body], or refused it for good.
+static func _tell(call: Callable, path: String, body: Dictionary) -> bool:
+	var result: Dictionary = await call.call(HTTPClient.METHOD_POST, path, body)
+	if bool(result.get("ok", false)):
+		return true
+	var status := int(result.get("status", 0))
+	if status == 0 or status >= 500 or status == 401 or status == 403 or status == 429:
+		return false
+	push_warning("[LawWatch] %s refused (%s): %s" % [path, str(result.get("error", status)), body.get("key", body.objectId)])
+	return true
+
+
+## SERVER (MissionHeartbeat.forget): [param player_id] left this server. What they were doing is over; the vehicle they
+## had got out of stays where they left it, the one they were driving is nobody's fault.
+static func forget_player(player_id: String) -> void:
+	for uuid: String in _drivers.keys():
+		if _drivers[uuid].player == player_id and _drivers[uuid].driven:
+			_drivers.erase(uuid)
+	_end(func(body: Dictionary) -> bool: return body.playerId == player_id and body.act != PARKING)
+
+
+## SERVER (GameServer._on_prop_delete): [param uuid] left the world for good.
+static func note_gone(uuid: String) -> void:
+	_drivers.erase(uuid)
+	_end(func(body: Dictionary) -> bool: return body.objectId == uuid)
+
+
+## The offences [param which] picks (by their body) are over: told so at the next flush, forgotten when nothing was yet.
+static func _end(which: Callable) -> void:
+	for id: String in _episodes.keys():
+		if not which.call(_episodes[id].body):
+			continue
+		if _episodes[id].confirmed:
+			_episodes[id].over = true
+		else:
+			_episodes.erase(id)
+
+
+# ── Measures ────────────────────────────────────────────────────────────────
+
+## The villages of [param tree] with laws: {id, at, radius, alarm, hour, zones}.
+static func _places(tree: SceneTree, now: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for node: Node in tree.get_nodes_in_group(&"poi_villages"):
+		var sync := PropSync.of(node)
+		if sync == null or not _laws.has(sync.uuid):
+			continue
+		var village := node as Node3D
+		out.append({"id": sync.uuid, "at": village.global_position, "radius": float(village.get("radius_m")),
+				"alarm": str(village.get("alarm")), "hour": hour_at(village, now),
+				"zones": tree.get_nodes_in_group(LawZone.GROUP)})
+	return out
+
+
+## The hour of the sun (0-24) over [param node] at [param now], null where a day has no meaning.
+static func hour_at(node: Node3D, now: float) -> Variant:
+	var planet := Planet.of(node)
+	if planet == null or planet.rotation_period_hours <= 0.0:
+		return null
+	var day_s: float = planet.rotation_period_hours * 3600.0
+	return CrowdPlan.hour_at(now + planet.solar_shift_s(planet.to_local(node.global_position), now), day_s)
+
+
+static func _place_of(places: Array[Dictionary], at: Vector3) -> Dictionary:
+	for place: Dictionary in places:
+		if at.distance_to(place.at) <= place.radius:
+			return place.merged({"where": at})
+	return {}
+
+
+static func _fact(act: String, player: String, object: String, place: Dictionary, more: Dictionary) -> Dictionary:
+	var measures := {"zone": "", "alarm": place.alarm}
+	for zone: Node in place.zones:
+		if (zone as LawZone).contains(place.where):
+			measures.zone = (zone as LawZone).code
+			break
+	if place.hour != null:
+		measures.hour = snappedf(place.hour, 0.01)
+	return {"act": act, "player": player, "object": object, "village": place.id, "measures": measures.merged(more)}
+
+
+static func _driven_by(player: Player) -> Vehicle:
+	var seat: Node = player._seat_node
+	if not is_instance_valid(seat) or not seat.has_method("vehicle") or not seat.is_driver_seat():
+		return null
+	return seat.vehicle() as Vehicle
+
+
+static func _driving_measures(vehicle: Vehicle) -> Dictionary:
+	return {
+		"vehicle": InfraDamages.kind_of(vehicle), "speed": snappedf(absf(vehicle.forward_speed_kmh()), 0.1),
+		"lights": "yes" if vehicle.is_headlights_on() else "no",
+		"load": snappedf(vehicle.get_cargo_mass() / maxf(vehicle.max_payload, 1.0) * 100.0, 0.1),
+	}
+
+
+## Forget everything (a test).
+static func clear() -> void:
+	_laws = {}
+	_drivers = {}
+	_episodes = {}
+	_flushing = false

@@ -41,6 +41,7 @@ const INFRA_DAMAGES_SCRIPT := "res://server/infra_damages.gd"
 const REPAIR_MISSION_SCRIPT := "res://server/repair_mission.gd"
 const INSPECTION_GROUND_SCRIPT := "res://server/inspection_ground.gd"
 const VILLAGE_CROWDS_SCRIPT := "res://server/village_crowds.gd"
+const LAW_WATCH_SCRIPT := "res://server/law_watch.gd"
 ## Planet.GROUP, spelt out for the same reason (test_boot_light_autoloads checks they agree).
 const PLANET_GROUP := &"planet"
 const HTTP_CLIENT := preload("res://ui/services/http_client.gd")
@@ -66,6 +67,10 @@ const BREAKDOWN_INTERVAL_S: float = 60.0
 const DAMAGE_INTERVAL_S: float = 60.0
 ## How soon (s) after such a blow: the blows of one crash come together.
 const DAMAGE_SOON_S: float = 5.0
+## How often the laws of the villages this server holds are read (s): a law begins a few minutes after it is written.
+const LAWS_INTERVAL_S: float = 60.0
+## How often the players of those villages are measured against them (s).
+const LAW_WATCH_INTERVAL_S: float = 1.0
 ## Request timeout, shorter than the beat so a hung call can never overlap the next one.
 const TIMEOUT_S: float = 3.0
 ## The schema's `maxItems` on the batch array: a roster larger than this is sent in several calls,
@@ -94,6 +99,10 @@ const DEFAULT_INVENTORY_URL: String = "http://service-inventory:3000"
 const ENV_USIM_URL: String = "USIM_API_URL"
 const INI_KEY_USIM_URL: String = "usim_url"
 const DEFAULT_USIM_URL: String = "http://service-universesimulator:9600"
+## The law service's internal API (LawWatch). `[mission] law_url` in server.ini, or LAW_API_URL; "" there: no laws.
+const ENV_LAW_URL: String = "LAW_API_URL"
+const INI_KEY_LAW_URL: String = "law_url"
+const DEFAULT_LAW_URL: String = "http://service-law:3000"
 ## A call keyed on a move (a goods move, the sale that follows it) is tried this many times, this long
 ## apart (s): the services answer a key they have seen with what they did the first time, so an attempt
 ## whose answer was lost costs nothing to ask again.
@@ -110,6 +119,7 @@ const MINERAL_GOOD_PREFIX: String = "ore."
 var _url: String = ""
 var _inventory_url: String = ""
 var _usim_url: String = ""
+var _law_url: String = ""
 var _http: HTTPRequest = null
 var _client: HttpClient = null
 var _timer: Timer = null
@@ -181,12 +191,23 @@ func _ready() -> void:
 	damages.autostart = true
 	damages.timeout.connect(_sync_damages)
 	add_child(damages)
+	var laws := Timer.new()
+	laws.wait_time = LAWS_INTERVAL_S
+	laws.autostart = true
+	laws.timeout.connect(_read_laws)
+	add_child(laws)
+	var law_watch := Timer.new()
+	law_watch.wait_time = LAW_WATCH_INTERVAL_S
+	law_watch.autostart = true
+	law_watch.timeout.connect(_watch_laws)
+	add_child(law_watch)
 
 
 func _load_config() -> void:
 	_url = OS.get_environment(ENV_URL).strip_edges()
 	_inventory_url = OS.get_environment(ENV_INVENTORY_URL).strip_edges()
 	_usim_url = OS.get_environment(ENV_USIM_URL).strip_edges()
+	_law_url = OS.get_environment(ENV_LAW_URL).strip_edges()
 	var config := ConfigFile.new()
 	var loaded: bool = config.load("server.ini") == OK
 	if _url == "":
@@ -198,6 +219,10 @@ func _load_config() -> void:
 	if _usim_url == "":
 		_usim_url = str(config.get_value(INI_SECTION, INI_KEY_USIM_URL, DEFAULT_USIM_URL)).strip_edges() \
 				if loaded else DEFAULT_USIM_URL
+	if _law_url == "":
+		_law_url = str(config.get_value(INI_SECTION, INI_KEY_LAW_URL, DEFAULT_LAW_URL)).strip_edges() \
+				if loaded else DEFAULT_LAW_URL
+	_law_url = _law_url.rstrip("/")
 	_url = _url.rstrip("/")
 	_inventory_url = _inventory_url.rstrip("/")
 	_usim_url = _usim_url.rstrip("/")
@@ -261,6 +286,8 @@ func forget(player_id: String) -> void:
 		if now - int(_gone[id]) > GONE_KEPT_MS:
 			_gone.erase(id)
 	_gone[player_id] = now
+	if _is_active():
+		load(LAW_WATCH_SCRIPT).forget_player(player_id)
 
 
 ## What this player physically has with them, as {goodType: quantity}. A full snapshot, not a delta:
@@ -458,6 +485,27 @@ func _sync_damages() -> void:
 	if open != _damages_reported:
 		_damages_reported = open
 		print("[InfraDamages] %d damaged object(s) reported" % open)
+
+
+## The law service's internal API.
+func law_internal(method: HTTPClient.Method, path: String, body: Variant) -> Dictionary:
+	return await _internal(_law_url != "" and _is_active(), _law_url, method, path, body)
+
+
+## Read the laws in force in the villages this server holds (LawWatch).
+func _read_laws() -> void:
+	if _law_url != "" and _is_active():
+		load(LAW_WATCH_SCRIPT).refresh(law_internal, get_tree())
+
+
+## Measure the players against them, and tell the service the offences begun and over.
+func _watch_laws() -> void:
+	var agent: Node = _game_server()
+	if _law_url == "" or not _is_active() or agent == null:
+		return
+	var watch: GDScript = load(LAW_WATCH_SCRIPT)
+	watch.watch(agent.get("players_list"), get_tree(), Globals.reference_time())
+	watch.flush(law_internal)
 
 
 ## Lay on the ground the inspection sites the simulator made since the last look (services ADR 0019).

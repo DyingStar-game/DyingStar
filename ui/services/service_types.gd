@@ -864,6 +864,17 @@ static func localised_name(item: Dictionary, locale: String) -> String:
 	return str(item.get("name", ""))
 
 
+## A text written in several languages ([param texts]: {en, fr, …}) in [param locale], else in English, else in any. Pure.
+static func in_language(texts: Variant, locale: String) -> String:
+	if not texts is Dictionary or (texts as Dictionary).is_empty():
+		return ""
+	var by_language: Dictionary = texts
+	for language: String in [locale.get_slice("_", 0), "en"]:
+		if str(by_language.get(language, "")) != "":
+			return str(by_language[language])
+	return str(by_language.values()[0])
+
+
 ## An ISO date of the services ("2026-11-08T14:26:06.102Z", UTC) as a player reads it, in their own
 ## time zone: "08/11/2026 15:26". "—" when there is none. [param bias_min]: minutes ahead of UTC,
 ## the system's as it is now by default (a date of last summer reads with today's offset).
