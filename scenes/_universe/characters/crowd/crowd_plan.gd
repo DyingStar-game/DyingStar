@@ -194,6 +194,16 @@ class Profile:
 	## The evening's walk to and fro (null when the evening is too short for one), and how many there and back fit.
 	var stroll: Leg = null
 	var loops := 1
+	## The meal at the canteen (-1: at work, with their ration): when they leave for it, the walk, the group they wait in, the door.
+	var canteen := -1
+	var meal_at := 0.0
+	var to_meal := 0.0
+	var meal_step := 0.0
+	var meal_spot := Vector3.ZERO
+	var meal_door := Vector3.ZERO
+	var face_meal := Vector3.ZERO
+	var meal_out: Leg = null
+	var meal_back: Leg = null
 
 
 static func _leg(from: int, a: Vector3, to: int, b: Vector3, spot_a: Vector3, spot_b: Vector3, line: Vector3,
@@ -219,6 +229,82 @@ static func works_at_night(village_seed: int, citizen: int) -> bool:
 	return unit(village_seed, citizen, 14) < NIGHT_SHARE
 
 
+## Where the village eats and drinks, and the share of it that does: few enough that the street before them is lively, never
+## full. The others eat their ration at work, and spend the evening at a street corner.
+const CANTEEN := "canteen"
+const BAR := "bar"
+const CANTEEN_SHARE := 0.12
+const BAR_SHARE := 0.03
+## Groups that stand before one of them.
+const GROUPS_BEFORE := 12
+## The meal (hours): when it starts at the earliest and at the latest, the wait before the door, the time inside.
+const MEAL_FROM := 11.5
+const MEAL_TO := 14.0
+const MEAL_WAIT_H := 0.1
+const MEAL_INSIDE_H := 0.35
+## A canteen so far (hours of walk) that the meal would eat the afternoon: they stay at work.
+const MEAL_WALK_MAX_H := 0.75
+
+
+## The index in [param places] of the building of scene [param scene], -1 without one.
+static func _building(places: Array, scene: String) -> int:
+	for i in places.size():
+		if str(places[i].get("scene", "")) == scene:
+			return i
+	return -1
+
+
+## A citizen's spot in one of the groups before the building [param place], from its street, and which way they face there.
+static func _spot_before(village_seed: int, citizen: int, place: int, salt: int, routes: CrowdRoutes, pos: Vector3) -> Array:
+	var group := 1000000 + 100 * place + int(unit(village_seed, citizen, salt) * GROUPS_BEFORE)
+	var middle := _free_middle(village_seed, group, routes.anchor_of(place, Vector3(pos.x, 0.0, pos.z)), routes)
+	var out := _way_of(village_seed, citizen, salt + 1)
+	return [middle + out * GROUP_RADIUS_M, -out]
+
+
+## The meal at the canteen of [param p], who works at [param work] from [param work_spot]; nothing when there is none near enough.
+static func _plan_meal(p: Profile, village_seed: int, citizen: int, places: Array, work_spot: Vector3, line: Vector3,
+		routes: CrowdRoutes, day_s: float) -> void:
+	var canteen := _building(places, CANTEEN)
+	if canteen < 0 or canteen == p.work or unit(village_seed, citizen, 42) >= CANTEEN_SHARE:
+		return
+	var pos: Vector3 = places[canteen]["pos"]
+	var street := routes.anchor_of(canteen, pos)
+	var walk := leg_hours(p.work, p.work_at, canteen, street, routes, day_s)
+	if walk > MEAL_WALK_MAX_H:
+		return
+	var spot := _spot_before(village_seed, citizen, canteen, 43, routes, pos)
+	p.canteen = canteen
+	p.meal_at = lerpf(MEAL_FROM, MEAL_TO, unit(village_seed, citizen, 45))
+	p.to_meal = walk
+	p.meal_spot = street + (spot[0] as Vector3)
+	p.face_meal = spot[1]
+	p.meal_door = CrowdPlaces.entry_toward(places[canteen]["bounds"], street, pos.y) if places[canteen].has("bounds") else street
+	p.meal_step = p.meal_spot.distance_to(p.meal_door) / (WALK_SPEED_M_S * hour_s(day_s))
+	p.meal_out = _leg(p.work, p.work_at, canteen, street, work_spot, spot[0], line, routes)
+	p.meal_back = _leg(canteen, street, p.work, p.work_at, spot[0], work_spot, line, routes)
+
+
+## Where [param p] is [param x] hours after they left for their meal, {} once they are back at work.
+static func _meal(p: Profile, x: float) -> Dictionary:
+	if x < p.to_meal:
+		return _walk(p.meal_out, x / p.to_meal)
+	x -= p.to_meal
+	if x < MEAL_WAIT_H:
+		return _stand(Activity.LEISURE, p.canteen, p.meal_spot, p.face_meal)
+	x -= MEAL_WAIT_H
+	if x < p.meal_step:
+		return _step(p.meal_spot, p.meal_door, x / p.meal_step, p.canteen)
+	x -= p.meal_step
+	if x < MEAL_INSIDE_H:
+		return _inside(Activity.LEISURE, p.canteen, p.meal_door)
+	x -= MEAL_INSIDE_H
+	if x < p.meal_step:
+		return _step(p.meal_door, p.meal_spot, x / p.meal_step, p.canteen)
+	x -= p.meal_step
+	return _walk(p.meal_back, x / p.to_meal) if x < p.to_meal else {}
+
+
 ## A direction along the ground for (seed, a, b): visual only.
 static func _way_of(village_seed: int, a: int, b: int) -> Vector3:
 	var v := Vector3(unit(village_seed, a, b) - 0.5, 0.0, unit(village_seed, a, b + 100) - 0.5)
@@ -242,10 +328,14 @@ static func _corner_node(village_seed: int, corner: int, routes: CrowdRoutes) ->
 ## Where the group of meeting point [param corner] stands, from its street node: the first of a few draws with nothing in the
 ## way (a wall, a conveyor belt), else the middle of the street.
 static func _corner_middle(village_seed: int, corner: int, routes: CrowdRoutes) -> Vector3:
+	return _free_middle(village_seed, corner, routes.node_at(_corner_node(village_seed, corner, routes), 0.0), routes)
+
+
+## The same for a group [param corner] that stands by the point [param node] of a street.
+static func _free_middle(village_seed: int, corner: int, node: Vector3, routes: CrowdRoutes) -> Vector3:
 	var key := Vector2i(village_seed, corner)
 	if routes.middles.has(key):
 		return routes.middles[key]
-	var node := routes.node_at(_corner_node(village_seed, corner, routes), 0.0)
 	var out := Vector3.ZERO
 	for draw in CORNER_DRAWS:
 		var middle := _way_of(village_seed, -1 - corner, 23 + 200 * draw) * CORNER_M * (1.0 if draw < CORNER_DRAWS / 2 else 0.5)
@@ -329,6 +419,8 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 	p.morning = _leg(home, p.door, work, p.work_at, p.doorstep, work_spot, walk, routes)
 	p.evening = _leg(work, p.work_at, leisure, leisure_pos, work_spot, p.chat_a, walk, routes)
 	p.back = _leg(leisure, leisure_pos, home, p.door, p.chat_a, p.doorstep, walk, routes)
+	if streets:
+		_plan_meal(p, village_seed, citizen, places, work_spot, walk, routes, day_s)
 	# The evening at leisure: a walk to and fro between the citizen's own leisure place and another place of the village
 	# (the route and the pace make the period, rounded so that the citizen is back at the start when the evening ends and
 	# sets off home from it). Each walks on their own, so the village's evening is spread along its streets, not gathered.
@@ -344,6 +436,11 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 			var next := block + (corner - block + 1 + int(unit(village_seed, citizen, 41) * (CORNERS - 1))) % CORNERS
 			b = routes.node_at(_corner_node(village_seed, next, routes), leisure_pos.y)
 			there = _corner_spot(village_seed, citizen, next, 18, routes)
+			var bar := _building(places, BAR)
+			if bar >= 0 and unit(village_seed, citizen, 46) < BAR_SHARE:
+				b = routes.anchor_of(bar, places[bar]["pos"])
+				there = _spot_before(village_seed, citizen, bar, 47, routes, b)
+				other = bar
 		p.face_b = there[1]
 		var length := routes.route_length(leisure, a, other, b) if streets else a.distance_to(b)
 		var per_hour := WALK_SPEED_M_S * hour_s(day_s)
@@ -369,6 +466,10 @@ static func at(p: Profile, hour: float) -> Dictionary:
 	if h < p.leave + p.to_work:
 		return _walk(p.morning, (h - p.leave) / p.to_work)
 	if h < p.end:
+		if p.canteen >= 0 and h >= p.meal_at:
+			var meal := _meal(p, h - p.meal_at)
+			if not meal.is_empty():
+				return meal
 		if not p.outdoors:
 			return _inside(Activity.WORKING, p.work, p.work_at)
 		return _stand(Activity.WORKING, p.work, p.work_at + p.yard, p.face)
