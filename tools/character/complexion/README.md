@@ -99,6 +99,32 @@ $PY own_light.py set $W/lack2.npz $W/own1.npz $W/own2.npz --gain 0.8    # then p
 Under their photos' light, the cheeks of the women of twenty had 0.6 to 0.7 of the play of light of their photos, then 0.9. The same
 pictures say, roughly, whether cheeks stand further forward than ours (`own_light.py cheeks`, `../real_heads/population.py` `CHEEKS`).
 
+### Which parts of a face are red
+
+The broad colours came from Multiface's 13 people. With them our heads had a redder nose and redder skin between the brows than the
+2,769 bare faces of FFHQ, and paler skin about the mouth and at the eyes' inner corners. The photos could not be believed before: shade
+reddens a skin.
+Our heads can be put in that shade too. `own_light.py relit` draws each of them as its own photo is lit, colours included; `colour`
+reads them as the photos were read (step 1), and brings the maps to what step 2 learnt of the photos: what a light does to a skin is
+then on both sides.
+
+```bash
+$PY own_light.py relit $W/run $W/stage2 $W/relit
+$PY own_light.py colour $W/run $W/relit $W/photos_model.npz $W/own2.npz $W/red1.npz    # then pack, draw the stage, relit again
+$PY own_light.py colour $W/run $W/relit2 $W/photos_model.npz $W/red1.npz $W/red2.npz --gain 0.8
+```
+
+Two rounds: the second moved the maps by a third of what the first did. How light each part is `colour` leaves as it was: `lack` and
+`set` once more, last.
+
+### What make-up does to it
+
+A woman whose eyes and lips are made up has made-up skin too: on FFHQ's, the red of the nose, of the mouth's sides and of the eyes'
+corners is gone, the shade there is lighter, and the outer cheekbones are pinker. In its photo's own light, what
+a made-up face has over a bare one is the bare one's pattern upside down (r -0.86): one number, how much of it is hidden, tells most of
+it. That is the `foundation` of `ComplexionNative.Bake`; the `blusher` is the rest. `foundation.py` tells how much of each goes with
+made-up eyes and painted lips at each age (`PhotoMakeup.SKIN_WITH_BOTH`...). The skin's grain stays: it is what a face is not smooth by.
+
 ### How red and how golden a skin is
 
 The maps are told over the cheeks and the forehead of the painted skin they are laid on, so they cannot say how red the whole skin

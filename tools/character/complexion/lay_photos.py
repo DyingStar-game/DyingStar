@@ -66,7 +66,6 @@ def main():
     ap.add_argument("--workers", type=int, default=12)
     ap.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
-    os.makedirs(args.out, exist_ok=True)
     z = np.load(args.landmarks, allow_pickle=True)
     paths, points, matrices = [str(p) for p in z["paths"]], z["points"], z["matrices"]
     origins = np.load(os.path.join(fl.FFHQ, "survey/ethnicity.npz"), allow_pickle=True)["groups"]  # of the same faces, in order
@@ -82,20 +81,27 @@ def main():
     chosen = [chosen[k] for k in np.random.default_rng(1).permutation(len(chosen))]
     if args.limit:
         chosen = chosen[:args.limit]
+    laid = write(args.out, [(paths[i], points[i], matrices[i]) for i, _ in chosen],
+                 [{**d, "path": paths[i], "groups": origins[i]} for i, d in chosen], args.workers)
+    print("%d photos chosen, %d laid" % (len(chosen), laid))
+
+
+def write(folder, jobs, people, workers):
+    """Lay pictures ([jobs]: path, landmarks, matrix each) of [people] (what is known of each) and write them down; how many could be."""
+    os.makedirs(folder, exist_ok=True)
     layout = fl.Layout(fl.SIDE)
     keep = np.where(layout.mask.reshape(-1))[0]
-    np.savez(os.path.join(args.out, "layout.npz"), keep=keep, mask=layout.mask, places=layout.places)
-    skins, people = [], []
-    with ProcessPoolExecutor(args.workers, initializer=_start) as pool:
-        jobs = ((paths[i], points[i], matrices[i]) for i, _ in chosen)
-        for (i, d), laid in zip(chosen, pool.map(_one, jobs, chunksize=8)):
+    np.savez(os.path.join(folder, "layout.npz"), keep=keep, mask=layout.mask, places=layout.places)
+    skins, kept = [], []
+    with ProcessPoolExecutor(workers, initializer=_start) as pool:
+        for one, laid in zip(people, pool.map(_one, jobs, chunksize=8)):
             if laid is None:
                 continue
             skins.append(laid[0].reshape(-1, 3)[keep])
-            people.append({**d, "path": paths[i], "groups": origins[i], "off": laid[1], "light": laid[2]})
-    np.save(os.path.join(args.out, "skin256.npy"), np.array(skins))
-    np.savez(os.path.join(args.out, "people.npz"), **{k: np.array([p[k] for p in people]) for k in people[0]})
-    print("%d photos chosen, %d laid" % (len(chosen), len(skins)))
+            kept.append({**one, "off": laid[1], "light": laid[2]})
+    np.save(os.path.join(folder, "skin256.npy"), np.array(skins))
+    np.savez(os.path.join(folder, "people.npz"), **{k: np.array([p[k] for p in kept]) for k in kept[0]})
+    return len(kept)
 
 
 if __name__ == "__main__":
