@@ -38,45 +38,52 @@ const SECTION_STEP: float = 0.005
 const DARKEST_LOG: float = 2.5
 ## No brow's hairs are further than this from where the landmarks have them (distances between the pupils): something else was read.
 const MOST_OFF: float = 0.075
-## Where a brow's line is read (line()): how many places there are, how far the last one is from the fourth of BROWS' pairs to the head's,
-## and the corners of the eyes it is measured from. The hairs of the head are at least this share as dark as at the fourth, no more than so
-## many times as thick, and no further than this from where they are there (distances between the pupils).
-const LINE_PLACES: int = 5
-const HEAD_AT: float = 0.75
+## Where a brow's line is read (line()), from its tail to its head: so far out from the middle of its eye, towards the temple
+## (distances between the pupils: 22, 16, 8, 0 and -9 mm), and the corners of the eyes it is measured from. The same places on a
+## photo and on a drawing: the landmarks' own are 2 mm further out (up to 4) on a head of ours, at rest, than on the photo of
+## somebody who smiles, and there a brow is lower: our tails, read so, seemed to fall when they did not (2026-12-27). The hairs of
+## the head are at least this share as dark as at the fourth, no more than so many times as thick, and no further than this from
+## where they are there (distances between the pupils).
+const LINE_AT: Array[float] = [0.355, 0.258, 0.129, 0.0, -0.145]
 const HEAD_DEPTH: float = 0.3
 const HEAD_THICK: float = 1.2
 const EDGE_REACH: float = 0.06
 const EYES: Array = [[33, 133], [263, 362]]
 ## The creator's sliders that move a brow's line, and what a weight of one of each adds to it; the line of each style of the catalogue
-## over their mean (0 at a tail that is not read); both as line() reads them on our own renders (2026-12-27: 16 faces, 8 women and 8 men;
-## once its style's is off, a face's line comes out within 0.4 mm of the same).
+## over their mean (0 at a tail most faces do not show); both as line() reads them on our own renders (2026-12-27: 16 faces, 8 women and
+## 8 men; once its style's is off, a face's line comes out within 0.2 to 0.4 mm of the same).
 ## To make them again after a change of the brows' assets: tools/character/face_survey/brow_lines.py.
-const SLIDERS: Array[String] = ["Eyes_EyebrowsHeight", "Eyes_EyebrowsAngle", "Eyes_EyebrowsDroop"]
+const SLIDERS: Array[String] = ["Eyes_EyebrowsHeight", "Eyes_EyebrowsAngle", "Eyes_EyebrowsDroop", "Eyes_EyebrowsTail"]
 const SLIDER_MOVES: Array = [
-	[0.0576, 0.0789, 0.0971, 0.0947, 0.0702],
-	[-0.0016, -0.0023, 0.0, -0.0132, -0.0640],
-	[-0.0050, -0.0048, -0.0232, -0.0266, -0.0047],
+	[0.0599, 0.0777, 0.0893, 0.0776, 0.0613],
+	[0.0013, 0.0004, -0.0001, -0.0095, -0.0494],
+	[0.0050, -0.0060, -0.0238, -0.0252, -0.0141],
+	[0.0981, 0.0519, 0.0061, -0.0075, -0.0058],
 ]
 const STYLE_LINES: Array = [
-	[-0.0053, -0.0099, 0.0103, 0.0147, -0.0067],
-	[-0.0157, -0.0195, -0.0168, -0.0092, 0.0105],
-	[-0.0250, -0.0088, 0.0062, -0.0117, 0.0067],
-	[0.0290, -0.0069, -0.0083, 0.0101, 0.0048],
-	[-0.0019, -0.0048, -0.0074, 0.0107, 0.0171],
-	[0.0140, 0.0026, 0.0158, 0.0134, -0.0024],
-	[0.0, 0.0096, -0.0161, -0.0101, 0.0031],
-	[0.0, -0.0062, 0.0029, 0.0046, 0.0020],
-	[0.0207, 0.0059, 0.0030, -0.0089, 0.0086],
-	[0.0, 0.0262, 0.0157, -0.0012, -0.0252],
-	[-0.0011, 0.0036, -0.0060, -0.0042, -0.0031],
-	[0.0, 0.0083, 0.0007, -0.0082, -0.0154],
+	[-0.0097, 0.0012, 0.0085, 0.0124, 0.0043],
+	[-0.0236, -0.0132, -0.0135, -0.0081, 0.0044],
+	[-0.0151, 0.0020, 0.0084, -0.0118, -0.0043],
+	[0.0012, -0.0081, -0.0062, 0.0072, 0.0158],
+	[-0.0035, -0.0057, -0.0057, 0.0038, 0.0174],
+	[-0.0019, 0.0114, 0.0199, 0.0144, -0.0003],
+	[0.0220, -0.0070, -0.0218, -0.0111, 0.0033],
+	[-0.0133, -0.0065, 0.0061, 0.0031, 0.0087],
+	[0.0038, -0.0027, -0.0039, -0.0059, 0.0075],
+	[0.0366, 0.0208, 0.0099, 0.0009, -0.0278],
+	[-0.0039, 0.0044, -0.0040, -0.0043, -0.0087],
+	[0.0075, 0.0033, 0.0023, -0.0006, -0.0202],
 ]
-## How far off a photo's line is read at each place (1 300 FFHQ photos: from half of what its two brows differ by), and how far
+## How far off a photo's line is read at each place (3 119 people of FFHQ: half of what the two brows of one differ by), and how far
 ## each slider is then from what the landmarks made of it, as a rule. The sliders are found one after the other, that many times
 ## over.
-const LINE_SPREADS: Array[float] = [0.019, 0.015, 0.013, 0.011, 0.015]
-const SLIDER_SPREADS: Array[float] = [0.25, 0.5, 0.7]
+const LINE_SPREADS: Array[float] = [0.018, 0.016, 0.015, 0.012, 0.014]
+const SLIDER_SPREADS: Array[float] = [0.25, 0.5, 0.7, 0.45]
 const SLIDER_TURNS: int = 24
+## How much lower than at rest a smile of 1 has the brows, alike all along them (distances between the pupils): 0.5 mm, 245 people of
+## Ava-256 filmed both ways. The keys that explain a smiling photo's landmarks lower them twice as much, and the squint among them tilts
+## them, tail up and head down: no smile of theirs does.
+const SMILE_LOWERS: float = 0.008
 ## A brow is followed from its arch to its tail by such steps, the next hairs being looked for no further than this from where the last
 ## ones lead (distances between the pupils), as long as they are this share as dark as at the arch: they get thin there.
 const FOLLOW_STEP: float = 0.016
@@ -93,46 +100,47 @@ const MIN_PUPILS_PX: float = 18.0
 ## plain faces of 22, 28, 34 and 40 years, fair skin, dark hair (eumelanin 0.9), under the creator's light, measure()'s
 ## means. On our faces of 62 the shade by the nose hides half of a brow's head, which it does on no photo, whatever the
 ## age (1 178 FFHQ photos: the head weighs the body's at 25 as past 60): they were in the means until 2026-12-24.
-## To make them again after a change of the brows' assets or shading (2026-12-26: thinner, longer, their tails higher):
+## To make them again after a change of the brows' assets or shading (2026-12-27: longer, ending in a point):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- "--plain=f22:1:22:2;f28:1:28:2;...;m40:0:40:2"
 ##       --set=<dark hair per name> --sweep=eyebrows:0,1,...,11 --bare --size=1024 --view=0.40 --lift=-0.03 --out=<dir>
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
 ## test_face_photo.gd checks there is one per style.
 const STYLE_MASS_FEMALE: Array[Vector3] = [
-	Vector3(0.102, 0.087, 0.076), Vector3(0.078, 0.066, 0.054), Vector3(0.099, 0.086, 0.072),
-	Vector3(0.093, 0.085, 0.063), Vector3(0.085, 0.096, 0.074), Vector3(0.073, 0.059, 0.043),
-	Vector3(0.075, 0.059, 0.040), Vector3(0.101, 0.087, 0.041), Vector3(0.087, 0.063, 0.029),
-	Vector3(0.096, 0.066, 0.016), Vector3(0.074, 0.062, 0.050), Vector3(0.105, 0.080, 0.024),
+	Vector3(0.083, 0.081, 0.074), Vector3(0.074, 0.065, 0.048), Vector3(0.089, 0.082, 0.069),
+	Vector3(0.087, 0.080, 0.062), Vector3(0.078, 0.089, 0.072), Vector3(0.068, 0.059, 0.039),
+	Vector3(0.066, 0.054, 0.039), Vector3(0.091, 0.082, 0.049), Vector3(0.074, 0.057, 0.035),
+	Vector3(0.091, 0.063, 0.024), Vector3(0.067, 0.057, 0.047), Vector3(0.096, 0.072, 0.030),
 ]
 const STYLE_MASS_MALE: Array[Vector3] = [
-	Vector3(0.125, 0.109, 0.095), Vector3(0.093, 0.085, 0.065), Vector3(0.122, 0.112, 0.092),
-	Vector3(0.119, 0.106, 0.077), Vector3(0.110, 0.120, 0.089), Vector3(0.087, 0.079, 0.052),
-	Vector3(0.095, 0.074, 0.047), Vector3(0.127, 0.112, 0.050), Vector3(0.106, 0.078, 0.040),
-	Vector3(0.108, 0.084, 0.019), Vector3(0.090, 0.075, 0.060), Vector3(0.123, 0.103, 0.031),
+	Vector3(0.089, 0.096, 0.100), Vector3(0.089, 0.082, 0.065), Vector3(0.101, 0.100, 0.092),
+	Vector3(0.095, 0.097, 0.084), Vector3(0.082, 0.103, 0.096), Vector3(0.076, 0.075, 0.054),
+	Vector3(0.077, 0.069, 0.053), Vector3(0.104, 0.105, 0.068), Vector3(0.086, 0.073, 0.051),
+	Vector3(0.101, 0.081, 0.034), Vector3(0.078, 0.069, 0.062), Vector3(0.104, 0.093, 0.043),
 ]
-const STYLE_DEPTH_FEMALE: Array[float] = [0.84, 0.68, 0.84, 0.83, 0.82, 0.67, 0.62, 0.86, 0.69, 0.73, 0.66, 0.80]
-const STYLE_DEPTH_MALE: Array[float] = [0.86, 0.73, 0.87, 0.84, 0.82, 0.71, 0.68, 0.88, 0.74, 0.77, 0.72, 0.84]
+const STYLE_DEPTH_FEMALE: Array[float] = [0.85, 0.72, 0.83, 0.84, 0.84, 0.68, 0.61, 0.86, 0.69, 0.75, 0.63, 0.80]
+const STYLE_DEPTH_MALE: Array[float] = [0.85, 0.74, 0.83, 0.84, 0.84, 0.69, 0.63, 0.87, 0.71, 0.77, 0.64, 0.82]
 ## What a brow of each shade keeps of a dark one's depth and of its mass (CharacterAppearance.brow_shade 1 ..
 ## BROW_SHADES; 1 = the tables' dark hair): the styles 0 and 3 drawn in every shade on the faces of 28 and 40 years, over
 ## the same at the tables' hair (the same commands, --sweep=brow_shade:1,...,15,0). Under FIRST_SHADE a brow is as
 ## light as the skin and reads as nothing, or as its own shadow: those shades are not read.
-const SHADE_DEPTH: Array[float] = [0.50, 0.41, 0.38, 0.39, 0.46, 0.55, 0.64, 0.73, 0.81, 0.87, 0.92, 0.96, 0.99, 1.01, 1.01]
-const SHADE_MASS: Array[float] = [0.34, 0.23, 0.22, 0.29, 0.40, 0.52, 0.62, 0.72, 0.80, 0.86, 0.91, 0.96, 0.99, 1.01, 1.01]
+const SHADE_DEPTH: Array[float] = [0.53, 0.41, 0.38, 0.43, 0.50, 0.58, 0.67, 0.75, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
+const SHADE_MASS: Array[float] = [0.49, 0.31, 0.30, 0.38, 0.48, 0.58, 0.67, 0.75, 0.82, 0.88, 0.92, 0.96, 0.99, 1.01, 1.02]
 const FIRST_SHADE: int = 3
 ## What a brow keeps of its mass (x its head, y its body, z its tail) and of its depth (w) with these of its hairs
 ## (CharacterAppearance.brow_density): the styles 0, 3, 6 and 9 drawn so on the same eight faces, over the same whole.
 const DENSITIES: Array[float] = [0.25, 0.5, 0.75, 1.0]
-const DENSITY_SHARE: Array[Vector4] = [Vector4(0.53, 0.29, 0.62, 0.51), Vector4(0.62, 0.55, 0.77, 0.67), Vector4(0.82, 0.81, 0.9, 0.86),
+const DENSITY_SHARE: Array[Vector4] = [Vector4(0.57, 0.31, 0.24, 0.51), Vector4(0.57, 0.54, 0.57, 0.63), Vector4(0.76, 0.79, 0.81, 0.82),
 		Vector4(1.0, 1.0, 1.0, 1.0)]
 ## How thick our brows read (measure()'s "thick") at these of CharacterAppearance.brow_thickness, a woman's and a man's, and what they
 ## then weigh over those as thick as usual (x the head, y the body, z the tail), drawn so in the same styles on the same faces.
 const THICKNESSES: Array[float] = [0.0, 0.25, 0.5, 0.75, 1.0]
-const THICK_FEMALE: Array[float] = [0.043, 0.061, 0.083, 0.106, 0.119]
-const THICK_MALE: Array[float] = [0.058, 0.078, 0.103, 0.120, 0.125]
-const THICK_MASS: Array[Vector3] = [Vector3(0.79, 0.63, 0.61), Vector3(0.88, 0.79, 0.80), Vector3.ONE, Vector3(1.12, 1.22, 1.23),
-	Vector3(1.17, 1.34, 1.34)]
-## A brow is read whole unless thinner ones read this much nearer the photo, times what is missing of them.
-const WHOLE_GAIN: float = 0.6
+const THICK_FEMALE: Array[float] = [0.037, 0.053, 0.075, 0.098, 0.116]
+const THICK_MALE: Array[float] = [0.049, 0.069, 0.093, 0.112, 0.125]
+const THICK_MASS: Array[Vector3] = [Vector3(0.76, 0.57, 0.60), Vector3(0.85, 0.76, 0.80), Vector3.ONE, Vector3(1.16, 1.29, 1.19),
+	Vector3(1.29, 1.49, 1.32)]
+## A brow is read whole unless one that lacks hairs reads this much nearer the photo, times the square of what it lacks: a few missing are
+## usual, three in four hardly ever. Read by how dark they are alone, the pale and full brows of fair and grey men came out bare.
+const WHOLE_GAIN: float = 2.4
 ## What a mass (the head's, the body's, the tail's) and a depth are read to (their weight, one over each squared): the
 ## spread of the same style from one face to the next.
 const MASS_SPREAD := Vector3(0.015, 0.015, 0.02)
@@ -144,6 +152,11 @@ const SPREADS: Dictionary = {"head": MASS_SPREAD.x, "body": MASS_SPREAD.y, "tail
 ## squared, a measure): of 166 FFHQ faces of light skin, 2 in 5 then take their own, nearly all darker than the hair,
 ## by 4 shades at the median -- a blonde's brown brows, which drawn in her hair's colour were white.
 const OWN_SHADE_GAIN: float = 1.5
+## A brow's own pigment is no lighter than the hair's by more than PALER_MOST (eumelanin), and under dark hair no lighter than a dark
+## blond's (PALEST_UNDER_DARK). It is told by how dark it lies on the skin, not by its colour: with no such limit, 7 people in 136 had a
+## blonde's brows, cream, under brown, black or grey hair (2026-12-27).
+const PALER_MOST: float = 0.4
+const PALEST_UNDER_DARK: float = 0.42
 ## What a measure the photo has and a character drawn does not -- a fringe over its brows -- counts for in gap_of(), in spreads: taken
 ## for no gap at all, the picture that hid its brows was the nearest for good, and they were never put right.
 const HIDDEN: float = 2.0
@@ -151,8 +164,8 @@ const HIDDEN: float = 2.0
 const MEDIAN_FEMALE: Dictionary = {"head": 0.079, "body": 0.066, "tail": 0.036, "depth": 0.69}
 const MEDIAN_MALE: Dictionary = {"head": 0.090, "body": 0.086, "tail": 0.057, "depth": 0.74}
 ## The brows of a photo that shows none (a fringe or a hat over them, no light), of the hair's colour: those that read the nearest both
-## medians. The first of the catalogue, which a new character has, is heavier than nine women in ten.
-const USUAL: Dictionary = {"style": 5, "shade": 0, "density": 1.0, "thickness": 0.5}
+## medians (the first of the catalogue, which a new character has, has a tail heavier than nine women's in ten).
+const USUAL: Dictionary = {"style": 8, "shade": 0, "density": 1.0, "thickness": 0.6}
 
 
 ## What the light does down one line across a brow: from the forehead's skin to the lid's, how far it falls under theirs at each row.
@@ -276,7 +289,8 @@ class Band:
 ## band's mass at each station, the two brows' mean (-1 where neither could be read: a fringe over it, no light),
 ## "depth": how far the light falls at the band's darkest, 0 (the skin's) .. 1 (black), the mean of the head's and the
 ## body's (-1 when neither was read): the brows' colour against the skin's, where the mass is their colour times their
-## height }, {} without a face large enough.
+## height, "thick": that height, where they are at least half as dark as at their darkest (distances between the pupils; -1 when it was
+## not read) }, {} without a face large enough.
 static func measure(image: Image, detection: Dictionary) -> Dictionary:
 	if not detection.get("found", false):
 		return {}
@@ -413,7 +427,8 @@ static func _between(table: Array[float], at: float) -> float:
 ## [param hair_eumelanin]: { "style": the catalogue's (-1 when the brows were not read), "shade":
 ## CharacterAppearance.brow_shade (0: the hair's colour), "density": CharacterAppearance.brow_density, "thickness":
 ## CharacterAppearance.brow_thickness }. How thick is read by itself; the others are told together, a pale band being a heavy brow of a
-## light shade or a thin dark one: each style's mass and depth at each shade and density (the tables above) against the photo's.
+## light shade or a thin dark one: each style's mass and depth at each shade (none paler than PALER_MOST lets it) and density (the
+## tables above) against the photo's.
 ## Without a depth, style_for()'s style whole, of the hair's colour. [param off]: style_for()'s.
 static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float, off := PackedFloat32Array()) -> Dictionary:
 	var depth: float = float(measures.get("depth", -1.0))
@@ -424,13 +439,15 @@ static func look_for(measures: Dictionary, female: bool, hair_eumelanin: float, 
 	var of_thick: Vector3 = _mass_at(thickness)
 	var best := Vector4(INF, -1.0, 0.0, 1.0)  # the gap, the style, the shade, the density
 	var own := best
+	var palest: int = maxi(FIRST_SHADE,
+			1 + ceili((CharacterAppearance.BROW_SHADES - 1) * minf(hair_eumelanin - PALER_MOST, PALEST_UNDER_DARK) - 1e-3))
 	for k in mini(STYLE_MASS_FEMALE.size(), CharacterAppearance.choice_count("eyebrows")):
-		for shade: int in [0] + range(FIRST_SHADE, CharacterAppearance.BROW_SHADES + 1):
+		for shade: int in [0] + range(palest, CharacterAppearance.BROW_SHADES + 1):
 			for density in DENSITIES:
 				var reads: Vector4 = _reads(k, shade, density, female, hair_eumelanin)
 				var gap: Vector2 = _mass_gap(want, Vector3(reads.x, reads.y, reads.z) * of_thick)
 				var d: float = (gap.x + pow((depth - reads.w) / DEPTH_SPREAD, 2.0)) / (gap.y + 1.0) \
-						+ WHOLE_GAIN * (1.0 - density) + (off[k] if k < off.size() else 0.0)
+						+ WHOLE_GAIN * (1.0 - density) * (1.0 - density) + (off[k] if k < off.size() else 0.0)
 				if d < best.x:
 					best = Vector4(d, k, shade, density)
 				if shade == 0 and d < own.x:
@@ -446,14 +463,13 @@ static func _share(table: Array[float], shade: float) -> float:
 	return lerpf(table[i - 1], table[mini(i, table.size() - 1)], at - i)
 
 
-## How high the hairs of a photo's brows are over the line through the middles of its eyes (distances between the pupils), at LINE_PLACES
-## places from the tail to the head, the two brows' mean; NAN where they could not be read. The landmarks only say where to look: they
-## follow a brow's curve by half (FFHQ, 800 people: the middle of the hairs spreads 2.8 mm at the tail, the landmarks 1.5), and its head
-## by a third. The first four are the middle of the hairs at BROWS' pairs; the last one is HEAD_AT of the way from there to the head's
-## (_by_edge()).
+## How high the hairs of a photo's brows are over the line through the middles of its eyes (distances between the pupils), at the places
+## of LINE_AT, the two brows' mean; NAN where they could not be read. The landmarks only say how high to look: they follow a brow's curve
+## by half (FFHQ, 800 people: the middle of the hairs spreads 2.8 mm at the tail, the landmarks 1.5), and its head by a third. The first
+## four are the middle of the hairs, the tail's followed from the third outwards (_followed()); the head's: _by_edge().
 static func line(image: Image, detection: Dictionary) -> PackedFloat32Array:
 	var out := PackedFloat32Array()
-	out.resize(LINE_PLACES)
+	out.resize(LINE_AT.size())
 	out.fill(NAN)
 	if not detection.get("found", false):
 		return out
@@ -463,24 +479,25 @@ static func line(image: Image, detection: Dictionary) -> PackedFloat32Array:
 	if pupils < MIN_PUPILS_PX:
 		return out
 	var img: Image = _rgb(image)
-	var eyes: Vector2 = 0.5 * ((at.call(EYES[0][0]) as Vector2) + (at.call(EYES[0][1]) as Vector2))
-	var along: Vector2 = 0.5 * ((at.call(EYES[1][0]) as Vector2) + (at.call(EYES[1][1]) as Vector2)) - eyes
-	var up: Vector2 = Vector2(along.y, -along.x).normalized()
+	var eyes: Array[Vector2] = []
+	for corners: Array in EYES:
+		eyes.append(0.5 * ((at.call(corners[0]) as Vector2) + (at.call(corners[1]) as Vector2)))
+	var along: Vector2 = (eyes[1] - eyes[0]).normalized()
 	var sums := PackedVector2Array()  # the sum, how many
-	sums.resize(LINE_PLACES)
-	for brow: Array in BROWS:
-		var middle: Array[Vector2] = _middle(points, brow)  # from the head
-		var next: Band = Band.across(img, middle[1], pupils)
-		var head: Vector2 = middle[1].lerp(middle[0], HEAD_AT)
-		var off: PackedFloat32Array = _followed(img, middle.slice(2), pupils)
+	sums.resize(LINE_AT.size())
+	for side in BROWS.size():
+		var middle: Array[Vector2] = _middle(points, BROWS[side])
+		var places: Array[Vector2] = []
+		for far in LINE_AT:
+			places.append(_out_at(middle, eyes[side], along * (2.0 * side - 1.0), far * pupils))
+		var off: PackedFloat32Array = _followed(img, [places[2], places[1], places[0]], pupils)
 		off.reverse()
-		off.append_array(_by_edge(next, Band.across(img, head, pupils)))
-		var places: Array[Vector2] = [middle[4], middle[3], middle[2], middle[1], head]
+		off.append_array(_by_edge(Band.across(img, places[3], pupils), Band.across(img, places[4], pupils)))
 		for k in off.size():
 			if not is_nan(off[k]):
 				var hairs: Vector2 = places[k] + Vector2(0.0, clampf(off[k], -MOST_OFF, MOST_OFF) * pupils)
-				sums[k] += Vector2((hairs - eyes).dot(up) / pupils, 1.0)
-	for k in LINE_PLACES:
+				sums[k] += Vector2((hairs - eyes[0]).dot(Vector2(along.y, -along.x)) / pupils, 1.0)
+	for k in sums.size():
 		if sums[k].y > 0.0:
 			out[k] = sums[k].x / sums[k].y
 	return out
@@ -501,20 +518,12 @@ static func _by_edge(next: Band, head: Band) -> PackedFloat32Array:
 	return out
 
 
-## How much higher over the eyes than without it an expression has the landmarks of the brows, at line()'s places (distances between the
-## pupils): [param moves], what it moves each of them by on the photo (px), whose pupils are [param pupils] apart.
-static func lifted(moves: PackedVector2Array, pupils: float) -> PackedFloat32Array:
-	var eyes: float = 0.0
-	for corners: Array in EYES:
-		eyes += 0.25 * (moves[corners[0]].y + moves[corners[1]].y)
-	var at_pairs := PackedFloat32Array()
-	for k in LINE_PLACES:
-		var sum: float = 0.0
-		for brow: Array in BROWS:
-			sum += 0.25 * (moves[brow[0][k]].y + moves[brow[1][k]].y)
-		at_pairs.append((eyes - sum) / pupils)
-	at_pairs[LINE_PLACES - 1] = lerpf(at_pairs[LINE_PLACES - 2], at_pairs[LINE_PLACES - 1], HEAD_AT)
-	return at_pairs
+## [param of], a line of a photo whose smile is [param smile] strong (FaceFit.SMILE's weight), as it would be with the face at rest.
+static func at_rest(of: PackedFloat32Array, smile: float) -> PackedFloat32Array:
+	var out: PackedFloat32Array = of.duplicate()
+	for k in out.size():
+		out[k] += SMILE_LOWERS * smile
+	return out
 
 
 ## What the brows of [param look] add to their face's own line, as line() has it: their style's and their sliders'.
@@ -523,7 +532,7 @@ static func added(look: CharacterAppearance) -> PackedFloat32Array:
 	for j in SLIDERS.size():
 		var at: float = float(look.modifiers.get(CharacterAppearance.modifier_id(SLIDERS[j]), 0.0))
 		var weight: float = at * CharacterAppearance.slider_range(SLIDERS[j])
-		for k in LINE_PLACES:
+		for k in LINE_AT.size():
 			out[k] += weight * float(SLIDER_MOVES[j][k])
 	return out
 
@@ -571,6 +580,19 @@ static func misfits(lacks: PackedFloat32Array, told: Dictionary) -> PackedFloat3
 	for style in STYLE_LINES.size():
 		out.append(float(laid(lacks, style, told)["off"]))
 	return out
+
+
+## The point of [param middle] (_middle()'s) that is [param far] px from [param eye] towards [param way] (its brow's tail); past its ends,
+## as high as they are.
+static func _out_at(middle: Array[Vector2], eye: Vector2, way: Vector2, far: float) -> Vector2:
+	var before: Vector2 = middle[0]
+	for point in middle:
+		var out: float = (point - eye).dot(way)
+		if out >= far:
+			var last: float = (before - eye).dot(way)
+			return before.lerp(point, (far - last) / (out - last)) if out > last else point + way * (far - out)
+		before = point
+	return before + way * (far - (before - eye).dot(way))
 
 
 ## How far the hairs are under (+) or over each point of [param middle] (from a brow's arch to its tail), followed along it; NAN past

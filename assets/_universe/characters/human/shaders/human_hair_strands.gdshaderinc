@@ -37,6 +37,8 @@ uniform float is_beard : hint_range(0.0, 1.0) = 0.0;
 uniform float is_brow : hint_range(0.0, 1.0) = 0.0;
 // How much darker than the hair colour, 0..1 (0 = the hair colour itself).
 uniform float darken : hint_range(0.0, 1.0) = 0.0;
+// What that leads to, linear (at 1, whatever the hair's colour).
+uniform vec3 darkest = vec3(0.012, 0.01, 0.009);
 // How much of the head's grey these hairs take, 0..1 (hair_look.z): eyebrows turn grey after the hair, eyelashes
 // hardly ever -- at 1 an old man's lashes were as white as his hair.
 uniform float grey_share : hint_range(0.0, 1.0) = 1.0;
@@ -50,10 +52,11 @@ uniform float male_kept : hint_range(0.0, 1.0) = 1.0;
 // These hairs' width on a woman over a man's (hair_look.w), and their least opacity's: a woman's brows are finer, more
 // often shaped, her lashes thicker, more often made up.
 uniform float female_width : hint_range(0.0, 2.0) = 1.0;
-// How far out from the middle of the brow a woman's hairs go and a man's (eyebrows' COLOR.r: how near its edge a hair is), 0..1, for
-// brows as thick as usual (brow_colour.a makes them half as thick to twice): lower = a narrower brow; 1.2 = all of its hairs.
-uniform float female_plucked : hint_range(0.0, 1.2) = 1.2;
-uniform float male_plucked : hint_range(0.0, 1.2) = 1.2;
+// How far out from the middle of the brow a woman's hairs go and a man's (eyebrows' COLOR.r: how near its edge a hair is), 0..1, at the
+// brow's head (x) and at its tail (y), for brows as thick as usual (brow_colour.a makes them half as thick to twice): lower = a
+// narrower brow; 1.2 = all of its hairs. A man's is as thick all along, a woman's thins out.
+uniform vec2 female_plucked = vec2(1.2);
+uniform vec2 male_plucked = vec2(1.2);
 // Strength of the highlights (R, TT and TRT together), 0..2: 1 = Karis' hair, 0 = matt (eyelashes). 0.7 with
 // the hairs' shade on each other (extinction_scale 0.06) keeps the hair's median brightness of the former
 // lighting, on which hair_colour() and the photo reader were set (FFHQ): higher = glossier, brighter hair.
@@ -197,6 +200,13 @@ varying vec3 model_pos;
 varying mat3 view_to_model;
 // The hair's direction, in view space, for light().
 varying vec3 hair_direction;
+// How far a hair is pushed out from where its style has it, 0..1 (none of it up to the first of these, in m, all from the
+// second): how much what was worked out there of the hair over it is no longer so. Long hair laid on a back is pushed onto
+// it, layer under layer, those that saw no light among them: from the neck down it was black, on a blonde (until 2026-12-27).
+varying float strayed;
+const vec2 STRAYS = vec2(0.006, 0.025);
+// The light such hair gets past the hairs over it, 0..1: as light, at 0.5, as the back of the head it hangs from.
+const float STRAYED_LIGHT = 0.5;
 // UV, or what stands for it in a packed head of hair (read in place of UV everywhere).
 varying vec2 strip_uv;
 // The hair's true half width and its drawn half width (true + soft edge), in pixels.
@@ -257,7 +267,7 @@ const float TURNS_WITH_SKIN = 0.012;
 const float ROOT_FADES = 0.02;
 // How dark hair is in the furrows between two locks, 0..1 (0 = as light as on top of them); higher = locks that stand out more.
 uniform float lock_shade : hint_range(0.0, 1.0) = 0.7;
-const vec3 LOCK_PARTS = vec3(1.0, 1.0, 0.7);
+const vec3 lock_parts = vec3(1.0, 1.0, 0.7);
 #else
 const int HAIR_TEXELS = 5;
 // From where the light gets to each place in the hair, past the hairs that lie over it (HairCover): a = the share of the ways
@@ -272,7 +282,9 @@ uniform float cover_shade : hint_range(0.0, 1.0) = 0.45;
 // What the hair in the light gets for it: 1.9 keeps a head as light as it is from farther off, where nothing shades it so.
 uniform float cover_gain : hint_range(1.0, 4.0) = 1.9;
 // How much of lock_variation is a lock's, a big lock's and a wisp's: the light of hair changes over centimetres.
-const vec3 LOCK_PARTS = vec3(0.3, 2.4, 0.2);
+uniform vec3 lock_parts = vec3(0.3, 2.4, 0.2);
+// How much of it a lock's highlights have as well, 0..1 (0 = its colour alone, which hardly shows on dark hair).
+uniform float lock_shine : hint_range(0.0, 1.0) = 0.0;
 // Short hair lies in no such locks: it has SHORT_LOCKS of that up to the first of these lengths (m), all of it from the
 // second. With all of it, a fair head cropped short was a leopard's.
 const vec2 LOCKS_FROM = vec2(0.04, 0.16);
@@ -537,7 +549,8 @@ void vertex() {
 #ifndef HAIR_ON_SKIN
 	varied *= mix(SHORT_LOCKS, 1.0, smoothstep(LOCKS_FROM.x, LOCKS_FROM.y, grown));
 #endif
-	lock_look = vec4(furrow, 1.0 + 2.0 * varied * dot(vec3(mine.x, within.z, within.w) - 0.5, LOCK_PARTS), 1.0, along_hair * grown);
+	lock_look = vec4(furrow, max(1.0 + 2.0 * varied * dot(vec3(mine.x, within.z, within.w) - 0.5, lock_parts), 0.2), 1.0,
+			along_hair * grown);
 #ifdef HAIR_ON_SKIN
 	// (Short hair comes out of the skin in as much less of its length: a stubble was lost there.)
 	lock_look.w *= max(ROOT_FADES / max(grown * rooted.w, 0.0005), 1.0);
@@ -562,6 +575,7 @@ void vertex() {
 #endif
 	// (A portrait's guides past the style's are of hair too short to move.)
 	bool may_move = has_motion > 0.5 && guide < guide_count;
+	vec3 styled = VERTEX;
 	if (may_move && hair_motion.x > 0.5) {
 		VERTEX = hair_moved(VERTEX, TANGENT, guide, along_guide, int(hair_motion.x + 0.5) - 1);
 	} else if (may_move && dot(hair_motion.yzw, hair_motion.yzw) > 0.0) {
@@ -574,6 +588,11 @@ void vertex() {
 		float past = max(COLOR.r * hair_motion.w - beard_fixed, 0.0);
 		VERTEX += hair_swung(TANGENT, hair_motion.xyz * (smoothstep(0.0, free_blend, past) / 0.1), past);
 	}
+	strayed = smoothstep(STRAYS.x, STRAYS.y, dot((VERTEX - styled).xz, NORMAL.xz) / max(length(NORMAL.xz), 0.01));
+#if defined(HAIR_PORTRAIT) && !defined(HAIR_ON_SKIN)
+	free_ways = mix(free_ways, vec4(0.5 * NORMAL, 0.5), strayed);
+	lock_look.x = mix(lock_look.x, 1.0, strayed);
+#endif
 	view_to_model = inverse(mat3(MODEL_MATRIX)) * mat3(INV_VIEW_MATRIX);
 	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vec3 along = normalize((MODELVIEW_MATRIX * vec4(TANGENT, 0.0)).xyz);
@@ -635,20 +654,23 @@ void vertex() {
 #endif
 	true_half = 0.5 * hair_width * mix(female_width, 1.0, hair_look.w) * fine * widen * mix(1.0, tip_width, strip_uv.y) / pixel;
 #ifndef HAIR_PORTRAIT
-	skin_shade = VERTEX_ID / vertices_per_hair < shade_strips ? COLOR.b * COLOR.b : 0.0;
+	int strip = VERTEX_ID / vertices_per_hair;
+	skin_shade = strip < shade_strips ? COLOR.b * COLOR.b : 0.0;
+	// (COLOR.b: how far along the brow a hair is.)
+	int strips = max(shade_strips / 2, 1);
+	float along_brow = strip < shade_strips ? (float(strip % strips) + 0.5) / float(strips) : COLOR.b;
 	if (is_brow * brow_colour.a > 0.5) {
-		// Its head empties first and its tail last (COLOR.b: how far along the brow a hair is); what is left is finer, and
-		// shades the skin less.
-		int strip = VERTEX_ID / vertices_per_hair;
-		int strips = max(shade_strips / 2, 1);
-		float along_brow = strip < shade_strips ? (float(strip % strips) + 0.5) / float(strips) : COLOR.b;
-		float left = pow((floor(brow_colour.a) - 1.0) / 255.0,
-				mix(1.7, 1.0, smoothstep(0.0, 0.35, along_brow)) - 0.7 * smoothstep(0.55, 0.85, along_brow));
-		dropped = dropped || (strip >= shade_strips && fract(COLOR.g * 77.71) >= left);
+		// Its head empties first (the shade by the nose stays there, whatever the hairs), its tail as its middle: on 6 132 people of
+		// FFHQ, a brow that lacks hairs lacks as many there. What is left shades the skin less.
+		float left = pow((floor(brow_colour.a) - 1.0) / 255.0, mix(1.7, 1.0, smoothstep(0.0, 0.35, along_brow)));
+		// (As much by finer hairs as by fewer: with fewer alone, those that stayed were strokes on bare skin.)
+		float there = sqrt(left);
+		dropped = dropped || (strip >= shade_strips && fract(COLOR.g * 77.71) >= there);
 		skin_shade *= left;
-		true_half *= mix(0.8, 1.0, left);
+		true_half *= mix(0.8, 1.0, left) * there;
 	}
-	float plucked = mix(female_plucked, male_plucked, hair_look.w);
+	vec2 of_sex = mix(female_plucked, male_plucked, hair_look.w);
+	float plucked = mix(of_sex.x, of_sex.y, along_brow);
 	if (is_brow * brow_colour.a > 0.5) {
 		plucked *= exp2(2.0 * fract(brow_colour.a) / 0.99 - 1.0);
 	}
@@ -674,6 +696,10 @@ void vertex() {
 #endif
 	// A hair under a pixel is drawn a pixel wide and covers it partly (fragment()).
 	drawn_half = true_half > 0.0 ? max(true_half, 0.5) + expand_pixels : 0.0;
+#if defined(HAIR_PORTRAIT) && !defined(HAIR_ON_SKIN)
+	// One seen by itself has its soft edge on either side of its own, not past it: over bare skin it was twice as wide as it is.
+	drawn_half = mix(max(true_half - 0.5 * expand_pixels, 0.0) + expand_pixels, drawn_half, COLOR.a);
+#endif
 	if (whole_edges > 0.5 && true_half >= 0.5) {
 		drawn_half = true_half;
 	}
@@ -730,12 +756,18 @@ void fragment() {
 	// much as its true width.
 	float dist = abs(strip_uv.x - 0.5) * 2.0 * drawn_half;
 	float cover = whole_edges > 0.5 && true_half >= 0.5 ? 1.0 : clamp((drawn_half - dist) / expand_pixels, 0.0, 1.0);
+#if defined(HAIR_PORTRAIT) && !defined(HAIR_ON_SKIN)
+	// (One seen by itself hides as much as it is wide, whatever its soft edge.)
+	float hides = min(2.0 * true_half / max(2.0 * drawn_half - expand_pixels, 0.01), 1.0);
+	cover *= true_half < 0.5 ? hides : mix(hides, 1.0, COLOR.a);
+#else
 	if (true_half < 0.5) {
 		// Where the hair thins out (the hairline) its hairs are finer, the floor lower: the skin shows through.
 		float floor_cover = lod_compensate + lod_by_point > 0.5 ? 0.0 : min_coverage * mix(female_width, 1.0, hair_look.w)
 				* mix(0.35, 1.0, smoothstep(0.2, 0.9, COLOR.a));
 		cover *= max(2.0 * true_half / (1.0 + expand_pixels), floor_cover);
 	}
+#endif
 	// The tip fades, and so does the end of a cut hair.
 	// A man's share of these hairs' length (male_kept): they end sooner along the strip, tapering there.
 	float strip_end = mix(1.0, male_kept, hair_look.w);
@@ -800,7 +832,7 @@ void fragment() {
 	// hair catching the light a little differently. Held at 0.02 it was all of dark hair's colour: every head darker
 	// than a mid brown was the same anthracite, 0.28 of the skin's light where photos' black hair is 0.03 (184 FFHQ
 	// faces remade, 2026-12-13); 0.07 with this.
-	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), vec3(0.012, 0.01, 0.009), skin_shade > 0.0 ? shade_darken : darken);
+	vec3 base = mix(max(coloured, vec3(0.004, 0.0035, 0.003)), darkest, skin_shade > 0.0 ? shade_darken : darken);
 	base *= 1.0 + (ident - 0.5) * 2.0 * strand_variation * told_apart;
 #ifdef HAIR_PORTRAIT
 	// (White hair has little of it left to tell its locks apart by: its patches were a cow's.)
@@ -811,7 +843,7 @@ void fragment() {
 	if (has_volume > 0.5) {
 		// The ambient light that gets in between the hairs to this one.
 		float depth = texture(density_volume, (model_pos - volume_origin) / volume_size).g;
-		AO = mix(1.0, exp(-extinction_scale * depth), ambient_shade);
+		AO = mix(1.0, mix(exp(-extinction_scale * depth), STRAYED_LIGHT, strayed), ambient_shade);
 #ifdef HAIR_ON_SKIN
 		AO *= furrow_light(lock_look.x, base);
 #elif defined(HAIR_PORTRAIT)
@@ -850,7 +882,7 @@ void light() {
 		// Eight cells in four steps, longer and longer: the density is as smooth as the cells are wide.
 		float tau = textureLod(density_volume, from + 0.5 * dir, 0.0).r + textureLod(density_volume, from + 1.5 * dir, 0.0).r
 				+ 2.0 * textureLod(density_volume, from + 3.0 * dir, 0.0).r + 4.0 * textureLod(density_volume, from + 6.0 * dir, 0.0).r;
-		through = exp(-extinction_scale * tau * volume_cell);
+		through = mix(exp(-extinction_scale * tau * volume_cell), STRAYED_LIGHT, strayed);
 	}
 	vec3 lit = lamp_colour(LIGHT_COLOR, LIGHT_IS_AREA, LIGHT_AREA_DIFFUSE_MULTIPLIER, dot(NORMAL, LIGHT)) * ATTENUATION * head_block;
 #ifdef HAIR_ON_SKIN
@@ -860,6 +892,9 @@ void light() {
 #endif
 	DIFFUSE_LIGHT += lit * hair_scatter(hair_direction, NORMAL, LIGHT, wrap) * sqrt(through)
 			* hair_scatter_tint(ALBEDO, through, deep_tint);
+#if defined(HAIR_PORTRAIT) && !defined(HAIR_ON_SKIN)
+	lit *= mix(1.0, lock_look.y, lock_shine);
+#endif
 	SPECULAR_LIGHT += lit * through * hair_highlights(hair_direction, VIEW, LIGHT, ALBEDO, roughness,
 			radians(cuticle_tilt), spec_strength, transmission, through_hairs);
 }

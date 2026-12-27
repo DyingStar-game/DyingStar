@@ -89,8 +89,8 @@ def nearest_tied(library, shape, tie):
 
 
 def brows(measures, who):
-    """How often each eyebrow style of the catalogue is worn (PhotoBrows.look_for, measure_photos.tscn --only=brows on
-    FFHQ's neutral front photos): per sex, by age, and how many times more or less often by origin than by all under
+    """How often each eyebrow style of the catalogue is worn (measure_photos.tscn --only=brows on FFHQ's neutral front photos: each
+    counts for all the styles it may be, "styles"): per sex, by age, and how many times more or less often by origin than by all under
     BROWS_YOUNG -- held to 1 where few photos tell (as if BROWS_HELD more were like everybody's). Origins, sexes and ages
     are FairFace's (ethnicity.py), sure ones only."""
     told = np.load(who, allow_pickle=True)
@@ -104,12 +104,12 @@ def brows(measures, who):
         years = float(ages[k] @ BROWS_AGES / ages[k].sum())
         if groups[k].max() >= BROWS_SURE[0] and sexes[k].max() >= BROWS_SURE[1] and years >= AGE_BANDS[0][0]:
             female = bool(sexes[k].argmax() == 1)
-            rows.append((female, years, int(groups[k].argmax()), m["female" if female else "male"]["style"]))
-    female, years, group, style = (np.array(c) for c in zip(*rows))
+            rows.append((female, years, int(groups[k].argmax()), m["female" if female else "male"]["styles"]))
+    female, years, group, styles = (np.array(c) for c in zip(*rows))
     out = {}
     for name, sex in (("female", True), ("male", False)):
         def count(sel):
-            return np.bincount(style[(female == sex) & sel], minlength=BROW_STYLES).astype(float)
+            return styles[(female == sex) & sel].reshape(-1, BROW_STYLES).sum(0)
         by_age = [count((years >= lo) & (years < hi)) + 0.5 for lo, hi in AGE_BANDS]
         young = years < BROWS_YOUNG
         everybody = (count(young) + 0.5) / (count(young) + 0.5).sum()

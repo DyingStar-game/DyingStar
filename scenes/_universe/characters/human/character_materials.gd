@@ -52,7 +52,13 @@ const MARK_HUE_UNSCATTERED := Vector3(0.95, 1.0, 1.0)
 ## photos.
 const SMOOTHNESS_SCATTERED: float = 2.0
 ## How much darker than the hair the strands of each kind are (human_hair.gdshader darken).
-const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.65}
+const DARKEN_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.95}
+## The same for one style of a kind (its catalogue id): a mascara is as black on anyone.
+const DARKEN_BY_STYLE: Dictionary = {"mascara": 1.0}
+## What that leads to (linear, human_hair_strands.gdshader darkest), when not the shader's near black. The darkest of the lashes' line is
+## 0.022 of the skin's light on photos of dark-haired women with bare eyes (exp(-3.8)), 0.036 on blonde ones', 0.018 to 0.022 under a
+## mascara (FFHQ, 400 women of 17 to 38); it went by the hair, from 0.0098 under black hair to 0.05: painted on, or none.
+const DARKEST_BY_KIND: Dictionary = {"eyelashes": Vector3(0.022, 0.0185, 0.0165)}
 ## Width (m) of a hair of each kind drawn as hairs (human_hair_strands.gdshader); a head of hair's is
 ## HairStrands.HAIR_WIDTH.
 ## An eyebrow hair is ~0.1 mm thick at its root; drawn at 0.125 mm, 500 to 1 300 of them make a brow as full as those of
@@ -85,20 +91,21 @@ const HAIRS_PER_STRAND_BY_KIND: Dictionary = {"beard": 1.0, "eyebrows": 1.0, "ey
 const MALE_KEPT_BY_KIND: Dictionary = {"eyelashes": 0.75}
 ## Width of each kind's hairs on a woman over a man's (human_hair_strands.gdshader female_width), when not the same.
 const FEMALE_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.88, "eyelashes": 1.35}
-## How far out from the brow's middle the hairs go of a woman and of a man whose brows are as thick as usual
-## (human_hair_strands.gdshader female_plucked, male_plucked; CharacterAppearance.brow_thickness makes it half to twice as much):
-## their bands are then 5.1 and 6.3 mm high where those of FFHQ's neutral front photos are 4.9 and 6.1 (PhotoBrows' "thick"; 6 132
-## people). They were 16 % and 30 % thicker until 2026-12-26.
-const FEMALE_PLUCKED: float = 0.455
-const MALE_PLUCKED: float = 0.61
-## How much nearer the eye an eyebrow is drawn (m, human_hair_strands.gdshader towards_eye): out of the skin that bulges
-## between two points of its hairs.
-const BROW_TOWARDS_EYE: float = 0.0012
+## How far out from the brow's middle the hairs go, at its head (x) and at its tail (y), of a woman and of a man whose brows are as thick
+## as usual (human_hair_strands.gdshaderinc female_plucked, male_plucked; CharacterAppearance.brow_thickness makes it half to twice as
+## much): a woman's thins out to a point, a man's does not (FFHQ, 500 people each: 7.3 and 8.5 mm by the nose, 4.2 and 6.9 mm 20 mm
+## out from the pupil; at 0.455 and 0.61 all along, until 2026-12-27, a man's tail was a quarter too thin).
+const FEMALE_PLUCKED := Vector2(0.42, 0.42)
+const MALE_PLUCKED := Vector2(0.3, 0.9)
+## How much nearer the eye the hairs of each kind are drawn (m, human_hair_strands.gdshader towards_eye): a brow's, out of the skin
+## that bulges between two points of its hairs; the lashes, out of the lid's fold that hangs over their roots, through which only their
+## tips came, a row of short hairs by themselves over the eye (until 2026-12-27).
+const TOWARDS_EYE_BY_KIND: Dictionary = {"eyebrows": 0.0012, "eyelashes": 0.003}
 ## How many strips of shade begin the mesh of each kind (human_hair_strands.gdshader shade_strips): both brows' of
 ## tools/character/hair_groom/groom.py's BROW_SHADES, the four lids' LID_SHADES.
 const SHADE_STRIPS_BY_KIND: Dictionary = {"eyebrows": 48, "eyelashes": 48}
 ## How much darker than the hair that shade is (human_hair_strands.gdshader shade_darken), when not the shader's.
-const SHADE_DARKEN_BY_KIND: Dictionary = {"eyelashes": 0.9}
+const SHADE_DARKEN_BY_KIND: Dictionary = {"eyelashes": 0.95}
 ## Share of its root's width each kind keeps at its tip (human_hair_strands.gdshader tip_width), when not the shader's:
 ## the hairs of a face end in a point.
 const TIP_WIDTH_BY_KIND: Dictionary = {"eyebrows": 0.25, "eyelashes": 0.2}
@@ -374,7 +381,9 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 	else:
 		var of_kind: float = HAIR_WIDTH_BY_KIND.get(String(asset.kind), HairStrands.HAIR_WIDTH)
 		mat.set_shader_parameter(&"hair_width", HAIR_WIDTH_BY_STYLE.get(String(asset.id), of_kind))
-	mat.set_shader_parameter(&"darken", DARKEN_BY_KIND.get(String(asset.kind), 0.0))
+	mat.set_shader_parameter(&"darken", DARKEN_BY_STYLE.get(String(asset.id), DARKEN_BY_KIND.get(String(asset.kind), 0.0)))
+	if DARKEST_BY_KIND.has(String(asset.kind)):
+		mat.set_shader_parameter(&"darkest", DARKEST_BY_KIND[String(asset.kind)])
 	if not shell and TIP_WIDTH_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"tip_width", TIP_WIDTH_BY_KIND[String(asset.kind)])
 	if SPEC_BY_KIND.has(String(asset.kind)):
@@ -383,9 +392,10 @@ static func _hair_material_of(asset: HumanAssetData, key: Array, shell: bool) ->
 		mat.set_shader_parameter(&"is_beard", 1.0)
 	if not shell and asset.kind == &"eyebrows":
 		mat.set_shader_parameter(&"is_brow", 1.0)
-		mat.set_shader_parameter(&"towards_eye", BROW_TOWARDS_EYE)
 		mat.set_shader_parameter(&"female_plucked", FEMALE_PLUCKED)
 		mat.set_shader_parameter(&"male_plucked", MALE_PLUCKED)
+	if not shell and TOWARDS_EYE_BY_KIND.has(String(asset.kind)):
+		mat.set_shader_parameter(&"towards_eye", TOWARDS_EYE_BY_KIND[String(asset.kind)])
 	if not shell and SHADE_STRIPS_BY_KIND.has(String(asset.kind)):
 		mat.set_shader_parameter(&"shade_strips", SHADE_STRIPS_BY_KIND[String(asset.kind)])
 		if SHADE_DARKEN_BY_KIND.has(String(asset.kind)):

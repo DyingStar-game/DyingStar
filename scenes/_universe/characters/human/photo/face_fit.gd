@@ -58,11 +58,19 @@ const REST_EXPRESSIONS: Array[String] = ["FACS_Eyes_Squint", "FACS_Lower_Eyelid_
 	"FACS_Eyes_Closed_Right", "FACS_Sad", "FACS_Angry"]
 ## Those of them a smile makes: a smiling photo keeps them.
 const SMILE_EXPRESSIONS: Array[String] = ["FACS_Eyes_Squint", "FACS_Lower_Eyelid_Squint", "FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right"]
-## The creator's sliders that set it, and how far each goes for one deviation of real faces (the first two are not in the survey).
+## The creator's sliders that set it, and how far each goes for one deviation of real faces (the first two are not in the survey; the
+## brows' tail: 2.4 mm, 3 119 people of FFHQ).
 const REST_KEYS: Dictionary = {"Eyes_EyebrowsHeight": 0.45, "Eyes_EyelidsOpening": 0.8, "Eyes_EyebrowsAngle": 0.8,
-	"Eyes_EyebrowsDroop": 0.8, "Eye_Size": 0.47}
-## A smile this strong keeps the lids it narrows; none, and they are the face's.
+	"Eyes_EyebrowsDroop": 0.8, "Eyes_EyebrowsTail": 0.45, "Eye_Size": 0.47}
+## A smile this strong keeps the lids it narrows; none, and they are the face's. It is one, too: of 150 people whom the reader finds at
+## rest, one has as much.
 const REST_SMILE: float = 0.4
+## The smile that bares the teeth, beside SMILE, and from how much of it on they show: all of 45 smiles that did had more, none of 45 that
+## did not.
+const SMILE_ON_TEETH: String = "Smile_Teeth"
+const TEETH_SHOW: float = 0.3
+## How far a smile of SMILE's weight 1 takes the corners of the mouth up (m, on our head).
+const SMILE_LIFTS: float = 0.0132
 ## The landmarks those sliders are told by: the brows', the lids', the irises'. What is read of them there and not explained by the head's
 ## shape is no error of the reader's: 2 mm of the brows' height is one person's from another.
 const REST_MARKS: Array[int] = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 300, 293, 334, 296, 336, 285, 295, 282, 283, 276,
@@ -110,6 +118,7 @@ static func native() -> Object:
 static func keys() -> Array[String]:
 	var out: Array[String] = []
 	out.append_array(FacePopulation.keys().slice(1))
+	out.append_array(FaceFitData.SMILES)
 	out.append_array(REST_KEYS.keys())
 	out.append_array(EXPRESSION_KEYS)
 	return out
@@ -118,7 +127,6 @@ static func keys() -> Array[String]:
 static func is_expression(key: String) -> bool:
 	return key.begins_with("FACS_") or FaceFitData.SMILES.has(key)
 
-	out.append_array(FaceFitData.SMILES)
 
 ## The furthest [param key] goes, as a weight.
 static func _most(key: String) -> float:
@@ -180,6 +188,11 @@ static func _model_over(look: CharacterAppearance) -> Dictionary:
 	var deltas := PackedFloat32Array()
 	var used: Array[String] = []
 	for key in keys():
+		if FaceFitData.SMILES.has(key):
+			for d in data.smile_moves(base, {key: 1.0}):
+				deltas.append_array([d.x, d.y, d.z])
+			used.append(key)
+			continue
 		var slot: int = bank.target_index(key)
 		if slot == -1:
 			continue
@@ -188,11 +201,6 @@ static func _model_over(look: CharacterAppearance) -> Dictionary:
 		for i in moved.size():
 			var d: Vector3 = (moved[i] * stature) - base[i]
 			deltas.append_array([d.x, d.y, d.z])
-		if FaceFitData.SMILES.has(key):
-			for d in data.smile_moves(base, {key: 1.0}):
-				deltas.append_array([d.x, d.y, d.z])
-			used.append(key)
-			continue
 		used.append(key)
 	# The ways real heads differ as they go together: one standard deviation of people each, none telling of another.
 	deltas = native().call("Mixed", deltas, used.size(), 0, FacePopulation.root())

@@ -102,11 +102,12 @@ func test_eyebrows_go_by_sex_and_age() -> void:
 			assert_eq((stats[sex]["by_origin"][group] as Array).size(), CharacterAppearance.choice_count("eyebrows"), group)
 	var women: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.is_female())
 	var men: Array = _people().filter(func(a: CharacterAppearance) -> bool: return not a.is_female())
-	# How heavy a style is, as it reads on a face (PhotoBrows).
+	# How heavy they are, as they read on one face (PhotoBrows).
 	var heavy := func(of: Array) -> float:
 		var sum: float = 0.0
 		for a: CharacterAppearance in of:
-			sum += PhotoBrows.STYLE_MASS_MALE[a.eyebrows].y
+			var worn := {"style": a.eyebrows, "shade": 0, "density": a.brow_density, "thickness": a.brow_thickness}
+			sum += float(PhotoBrows.expected(worn, false, 0.9)["body"])
 		return sum / of.size()
 	assert_lt(heavy.call(women), heavy.call(men) - 0.005, "a woman's are lighter")
 	var old: Array = men.filter(func(a: CharacterAppearance) -> bool: return a.years() > 50.0)
@@ -134,6 +135,29 @@ func test_eyebrows_go_by_sex_and_age() -> void:
 	for a in _people():
 		if a.brow_shade > 0:
 			assert_lt(a.hair_eumelanin, RandomLook.FAIR_HAIR, "a shade of their own over fair hair only")
+
+
+# Was (2026-12-27): every random person's brows lay as the mean face's: too high on men and past thirty, their tails flat, which hardens a
+# face.
+func test_brows_lie_by_sex_age_and_origin() -> void:
+	var usual := func(key: String, holds: Callable) -> float:
+		var id: int = CharacterAppearance.modifier_id(key)
+		var some: Array = _people().filter(holds)
+		return some.reduce(func(sum: float, a: CharacterAppearance) -> float: return sum + float(a.modifiers.get(id, 0.0)), 0.0) / some.size()
+	var women := func(a: CharacterAppearance) -> bool: return a.is_female()
+	var men := func(a: CharacterAppearance) -> bool: return not a.is_female()
+	var girls := func(a: CharacterAppearance) -> bool: return a.is_female() and a.years() < 28.0
+	var ladies := func(a: CharacterAppearance) -> bool: return a.is_female() and a.years() > 45.0
+	assert_lt(usual.call("Eyes_EyebrowsHeight", men), usual.call("Eyes_EyebrowsHeight", women) - 0.05, "a man's are lower")
+	assert_lt(usual.call("Eyes_EyebrowsTail", men), usual.call("Eyes_EyebrowsTail", girls) - 0.1, "their tails fall more than a young woman's")
+	assert_lt(usual.call("Eyes_EyebrowsTail", ladies), usual.call("Eyes_EyebrowsTail", girls) - 0.08, "hers do with age")
+	var indian := func(a: CharacterAppearance) -> bool: return a.is_female() and a.main_origin() >= 5
+	var african := func(a: CharacterAppearance) -> bool: return a.is_female() and a.main_origin() == 0
+	assert_lt(usual.call("Eyes_EyebrowsHeight", indian), usual.call("Eyes_EyebrowsHeight", african) - 0.4, "by where one's family is from")
+	for key in PhotoBrows.SLIDERS:
+		var id: int = CharacterAppearance.modifier_id(key)
+		var worn: Array = _people().map(func(a: CharacterAppearance) -> float: return float(a.modifiers.get(id, 0.0)))
+		assert_gt(float(worn.max()) - float(worn.min()), 0.5, "people differ: %s" % key)
 
 
 func test_skins_tell_age_and_sex() -> void:

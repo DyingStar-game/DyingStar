@@ -57,9 +57,9 @@ cd ~/datasets/ffhq
    blotches are set on. On 184 pairs in the creator's light, 0.6-1.3 / 1.3-2.5 / 2.5-5 / 5-10 mm (2026-12-24): forehead
    0.87 / 0.88 / 0.70 / 0.67, cheeks 1.25 / 0.97 / 0.85 / 0.75, chin 0.96 / 0.83 / 0.83 / 0.80, nose 0.91 / 0.85 / 0.86 /
    1.02 (before: forehead 0.51 / 0.47 / 0.44 / 0.55). A photo's widest band also holds its light and its folds.
-   `lines_measure.py`: the same where a face has its lines (crow's feet, under the eyes, frown, forehead, from the nose to the
    `relief_by_light.py`: the same relief by how light the skin is, against people of the same sex and age (few photos show a dark skin
    past forty): what `ComplexionMaps.LINES_BY_TONE` is set on.
+   `lines_measure.py`: the same where a face has its lines (crow's feet, under the eyes, frown, forehead, from the nose to the
    mouth, under its corners), by sex and age, on photos of people at rest: what `ComplexionMaps.LINES_MAN` and `LINES_WOMAN` are
    set on. Not of the same people, so any of ours will do (`photo_pairs.tscn --looks`).
    `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`
@@ -150,7 +150,9 @@ cd ~/datasets/ffhq
     and lid opening spread ~1-2.5 mm, the nose's width ~2-3 mm). MediaPipe's landmarks read the brows' move nearly
     whole on our renders (2.1 photo deviations a slider unit) but a third of the lids' and a sixth of the nose's:
     `variety_measure.py` shows the brows' gain and next to nothing of the two others, which are judged by eye. A blink
-    closes what the lid slider leaves (`CharacterAppearance.lid_room`).
+    closes what the lid slider leaves (`CharacterAppearance.lid_room`). A fourth, `Eyes_EyebrowsTail`, is made of no key of
+    the model's, which has none for it: the skin of the brow's outer end slides over the head's own surface, its hairs with it, by
+    what people differ there (3 119 of FFHQ, "Where a brow's hairs are" below). Its ends are 5 mm of the tail's hairs, two deviations.
 
 ## What a player can make (creator survey)
 
@@ -188,11 +190,13 @@ Where the creator's sliders must stop: looks made the way a player makes them, j
    the brows raised whole (1 of 7) and the nose's wings pinched whole (1 of 7); none at 0.75, none of the untouched.
    Both ends are capped at 0.75 (the lids' slider and the other ways are not).
    Current file: `fit_limits.py` on series eu2 (`:clip`), eu3, eu4, eu5 (verdicts 2026-11-20c..f) `--target 0.03
-   --direction Mouth_Lips_LowerAngle:- --later Eyes_EyelidsOpening:-:0.025 --cap BodyType_Emaciated:+:0.8
+   --direction Mouth_Lips_LowerAngle:- --later Eyes_EyelidsOpening:-:0.025 --later Eyes_EyebrowsHeight:-:0.1 --later Eyes_EyebrowsTail:-:0.025
+   --later Eyes_EyebrowsTail:+:0.025 --cap BodyType_Emaciated:+:0.8
    --cap Eyes_EyebrowsHeight:+:0.75 --cap Nose_Width:-:0.75`. Narrowed lids have a weight of their own since
    2026-12-26 (`--later`: set by hand, and left out for the looks shown before it): the slider is younger than those series, so it had the eyes' tab's (0.625), learnt on sliders that change an
    eye's size and place -- while whole on 7 faces, it broke none, and at its end an eye is a quarter less open. A narrow-eyed face
-   made from its photo spent on it what the rest of the face needed.
+   made from its photo spent on it what the rest of the face needed. The brow's tail (step 12, 2026-12-27) has the same weight,
+   both ways, and brows brought down one of 0.1: they broke none of those 7 faces either, and are ordinary on men.
 
 ## Random faces
 
@@ -202,8 +206,9 @@ A random person (`CharacterAppearance.random`, drawn by `RandomLook`) is people'
 - **Who an FFHQ photo shows**: `ethnicity.py` (FairFace, `~/datasets/ffhq/.torch`) reads the origin, the sex and an age band of
   FFHQ's adults -> `ethnicity.npz`, the one everything told "by origin" below and in `../complexion` comes from; and the photos
   of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
-- **The eyes' colours**: `eye_measure.py --groups` then `--families` (its doc) tell which of our irises each photo's is nearest,
-  origin by origin.
+- **The eyes' colours**: `eye_family.py read --count` then `people` (its doc) read adults' irises origin by origin, as the game reads a
+  photo's, and tell which of ours each is nearest: `RandomLook.PALE_CHANCE`, `BROWNS_WORN` and `PALES_WORN`. Its `fit` sets how a
+  photo's eyes are told brown, hazel or blue (`PhotoAppearance.EYE_FAMILY_LAW`), on irises told by eye.
 - **The hair's colours**: how dark and how red people's hair is (`RandomLook.DARK_WOMAN`, `DARK_MAN`, `DARK_ELSEWHERE`,
   `RED_OF_FAIR`) is what the photos' network reads on FFHQ's (`measure_photos.tscn`, its "estimate"), as the game wears it. The
   colour those pigments are drawn in (`CharacterAppearance.pigment_colour`) is set by `hair_hue.py`: hair's hue over the skin
@@ -314,16 +319,16 @@ $SHAPE <look_train.py's look.pt> $DAY/drawn.pt                                  
 for k in 0 1 2 3 -1; do                                                         # then from real people too: 4 min each
     $SHAPE $DAY/drawn.pt $DAY/real_$k.pt --people=32 --marks=$DAY/fits/photos --epochs=2 --rate=2e-4 --fold=$k; done
 .venv/bin/python $SURVEY/shape_sure.py $DAY/metric.npz $DAY/sure.npz $DAY/real_[0-3].pt.people.npz
+$TORCH $SURVEY/smile_seen.py learn $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/shape $DAY/fits $DAY/smile_seen.npz     # a smile, 2 min
 PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
     $TORCH $SURVEY/shape_export.py $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/smile_seen.npz $DAY/face_shape.onnx     # (and its check)
 cp $DAY/face_shape.onnx assets/_universe/characters/human/face_models/
+godot --headless --path . res://$SURVEY/pack_face_fit.tscn -- --smiles=$DAY/smile_seen.npz
 ```
 
-$TORCH $SURVEY/smile_seen.py learn $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/shape $DAY/fits $DAY/smile_seen.npz     # a smile, 2 min
 Four of the five networks taught from real people leave a quarter of them out, for `shape_sure.py` to know what it is worth on people it
 never saw; the fifth, taught from all of them, is the game's.
 
-godot --headless --path . res://$SURVEY/pack_face_fit.tscn -- --smiles=$DAY/smile_seen.npz
 What it is worth (2026-12-26). On Ava-256's 256 people, each read by a network that never saw them, one photo from the front: the face
 is 3.31 mm off where the landmarks alone leave 3.42 and the mean face the game takes 4.07; of what sets a face's relief apart from the
 mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.41 mm from one photo (1.44 without it, 1.64 for the mean face),
@@ -332,11 +337,6 @@ how far forward a face stands.
 
 Learn it again when the law of faces moves (`../real_heads/population.py`): its directions are what it tells. (The network itself speaks in
 keys' weights: a law worked out again from the same keys can wait.)
-
-### Is it that person?
-
-`photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
-put right (`PhotoMirror`) -- and draws each at its photo's own angle, so that one lies over the other; `photo_likeness.py` compares.
 
 **A smile is not a shape.** Half of FFHQ smiles, and neither the landmarks' fit nor the network had seen a smile apart from the face that
 wears it. By both together, a whole smile widened the mouth and the nose by a deviation of people (+1.2 and +1.0), thinned the upper lip
@@ -353,6 +353,11 @@ marks marks $DAY/after/photos --told=$DAY/told/told_photos.f32; marks people $DA
 
 (Learnt again over fits made with the moves it wrote, it adds to them what is still left.) `outline_over.tscn` then measures how much
 further a smile brings the cheeks' edge, which no landmark shows: `PhotoOutline.CHEEKS_SMILING`.
+
+### Is it that person?
+
+`photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
+put right (`PhotoMirror`) -- and draws each at its photo's own angle, so that one lies over the other; `photo_likeness.py` compares.
 
 ```bash
 godot --path . res://tools/character/face_survey/photo_likeness.tscn -- --list=photos.tsv --out=DIR --front
@@ -376,9 +381,16 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 - **How far a face moves**: `expression_measure.py` puts our expressions beside those of RAVDESS' 24 actors, tracked. Weighed
   by eye, ours drew the brows of an anger 10 mm down over shut lids (the actors: 4 mm, their lids wider open), those of a
   laugh lower (theirs rise), and a sadness raised the inner brows 8 mm. A held expression is set at about 1.4 times the
-  actors' mean over a clip: their emotion at its height.
+  actors' mean over a clip: their emotion at its height. The smiles are people's own, in 3D (`../real_heads/README.md`), and come out
+  within 1 mm of the actors' joy at the mouth's corners, the nose's wings and the lids (they part the lips by 2 mm more: the
+  actors were speaking).
+- **What a smile draws beside the mouth**: `fold_measure.py`. On 240 smiles of people of 18 to 27 the fold from the nose to the mouth is a
+  soft one: its shade spreads over 3 to 4 mm on each side, takes a fifth to a quarter of the light with the lips shut and a third on the
+  teeth, two thirds as much of the red as of the green. Past 48 it is there at rest, and a smile adds little. Ours was a relief, whose
+  far side caught the light in a pale ridge that no photo has.
 - **What a mouth shows**: `mouth_measure.py`. On 520 smiles and laughs of FFHQ the front teeth are 1.35 times as bright as the
-  skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners; the tongue is 0.66, the gap between
+  skin (red over green 1.25 to 1.3), half of that at the canines, a tenth at the corners, where a smile shows the dark inside of the
+  cheeks (`../skin_detail/bake_mouth_shade.py`); the tongue is 0.66, the gap between
   them 0.45. Before `human_mouth.gdshader`, ours were 2 all along the row, the tongue 1.07 and the red of a sweet. Beside a dark
   skin the photos' teeth are 2.1 times as light as the cheek and the tongue 1.2 times (ours were 3.8 and 2.9).
 
@@ -387,6 +399,10 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
   made-up ones wear on average, and of which colour. On our faces, drawn and read the same way (2026-12-26), a mascara alone reads
   as 0.24, with a thin line 0.71, with a full one 1.01, three steps of `eye_shadow` more as 0.23 more. A liner's thickness is not
   told by a photo of a face: 1.27 mm of dark along the lashes of made-up eyes, 1.20 along bare ones.
+  Two lights pass for make-up (2026-12-27). A blue one on the eyes, for a blue shadow: the white of the eyes shows it, and what
+  it does to the lids is taken off. Shade, for a dark one: of 20 pairs of eyes the network hesitated about (odds of 0.5 to 0.85)
+  whose lids read dark, 18 were bare and in the shade. So how much is worn is told from what eyes it is as sure of wear on average
+  (`lids_measure.py odds`, then `sure`: `PhotoMakeup.BY_SURE`).
 - **Where it lies**: `eye_field.py photos` (450 women made up, 450 bare). The mean of the ones less that of the others is no shadow:
   it is the line, the lashes and the shadow at once, darkest at the eye's outer corner, and a shadow painted by it was three times
   too dark there. Told apart face by face -- what goes with the light of the lid's middle, what with the lashes' line -- the shadow
@@ -411,29 +427,50 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 
 `dump_landmarks.tscn`'s landmarks say where a brow is, not where its hairs run: from face to face the middle of the hairs spreads
 2.8 mm at the tail, the landmarks 1.5 (800 people of FFHQ). A brow put where its landmarks were came out as everybody's, flatter
-than an arched one, lower than a high one. `PhotoBrows.line` finds the hairs by themselves: how high over the eyes they run at five
-places from the tail to the head, on a photo as on a character drawn. What a face's own line is, what each style of the catalogue adds
-to it and what the sliders do simply add up (`brow_lines.py` makes both tables; what is left from one face to the next is 0.25 to
-0.4 mm), so the style and the sliders are solved for the photo's line at once (`PhotoBrows.laid`) and `PhotoMirror` has only the face's
-own line left to read off its drawings. The brow's masses are put right the same way: what the drawings read over what the tables
-say is the face's, and is taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping
-the luckiest reading.
+than an arched one, lower than a high one. `PhotoBrows.line` finds the hairs by themselves: how high over the eyes they run at
+five places from the tail to the head, on a photo as on a character drawn, each so many millimetres out from the middle of the
+eye. (Read at the landmarks' own places, which are 2 mm further out, up to 4, on a head of ours, at rest, than on the photo of
+somebody who smiles, every tail of ours was compared with a place where the photo's was higher: they all came out flat, and faces
+hard.) What a face's own line is, what each style of the catalogue adds to it and what the sliders do simply add up
+(`brow_lines.py` makes both tables; what is left from one face to the next is 0.2 to 0.4 mm), so the style and the sliders are
+solved for the photo's line at once (`PhotoBrows.laid`) and `PhotoMirror` has only the face's own line left to read off its
+drawings. The brow's masses are put right the same way: what the drawings read over what the tables say is the face's, and is
+taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping the luckiest reading.
 
-  Two lights pass for make-up (2026-12-27). A blue one on the eyes, for a blue shadow: the white of the eyes shows it, and what
-  it does to the lids is taken off. Shade, for a dark one: of 20 pairs of eyes the network hesitated about (odds of 0.5 to 0.85)
-  whose lids read dark, 18 were bare and in the shade. So how much is worn is told from what eyes it is as sure of wear on average
-  (`lids_measure.py odds`, then `sure`: `PhotoMakeup.BY_SURE`).
+Nothing in the creator moved a brow's tail, and it is where brows differ the most: 2.4 mm from one person to the next, falling with age,
+lower on men (over the brow's own middle, 22 mm out from the eye's: women -2.1 mm at 17-30, -3.3 at 45-58; men -2.3 and -4.5). Judged on
+young women alone, whose tails ours have, it did not show; men and older people had a flat brow, which hardens a face. Hence a slider of
+its own, told by the photo's hairs as the three others are; random people have the usual of their sex and age (`RandomLook`).
+
+How far a brow goes was missed the same way, no measure looking past 22 mm: followed one by one from the arch outwards, FFHQ's
+are still 0.39 (women) and 0.55 (men) as dark as at the arch 24 mm out from the pupil, ours were 0.22 and 0.35, and as thick
+there as in their middle. A brow that stops square over the eye's corner coarsens a face more than one a little too heavy does.
+They are grown to where people's go since (`hair_groom/groom.py`: `BROW_PAST`, `BROW_FULL`, `BROW_HALF`), a woman's to a point,
+a man's as thick all along (`CharacterMaterials.FEMALE_PLUCKED`, `MALE_PLUCKED`: at the head and at the tail). Hairs that a brow
+lacks are missing all along it, at its tail as in its middle (on photos the one weighs as much over the other whatever their
+darkness).
+
+How a brow starts was hidden by a mean. No two start at the same place, so that all of them together seem to come in over a
+third of their length, and ours were grown so: each head faded out in a wisp by the nose. One by one, FFHQ's go from a fifth of
+their darkness to four fifths in 7.5 mm (645 women's) and 8.5 (720 men's), one in five in less than 3; ours took 10 to 12,
+and now take 7 and 8.
+
+Every table of `PhotoBrows`, the styles people wear (`hair_stats.json`) and `RandomLook`'s brows are to be made again after such
+changes of the brows' shape, in that order.
+
 Averaging photos laid over each other says nothing of how thick a brow is: each is measured on its own middle (`PhotoBrows.measure`'s
 "thick"), or the mean of thin brows at different heights is one thick band -- what the catalogue's had been set on. A brow's head is
 often paler than its body: read against the body's darkness it was found 1 to 2.5 mm too low, so it is read against its own.
 
 ## The hair people wear (random heads)
 
-`assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from:
-per sex and age band, eight families of cuts and how often each is worn; and, with `--brows` and `--who`, how often each style
-of eyebrows is, by sex, age and origin (`"brows"`). It is learnt from the hair's outline and strands on each photo (`PhotoHair`), which
-is how the photo-to-character read a cut until its network (2026-12-25, above): learning these statistics again through it is
-still to do -- it would settle the known limits below.
+`assets/_universe/characters/human/hair_stats.json` is what `CharacterAppearance.random()` draws a head of hair from: per sex
+and age band, eight families of cuts and how often each is worn; and, with `--brows` and `--who`, how often each style of
+eyebrows is, by sex, age and origin (`"brows"`): a photo tells a brow's style only roughly, so it counts for every style it may
+be, as much as it may (`measure_photos.gd`'s `brows_of()`; given to the nearest one alone, three women in ten wore the same).
+The cuts are learnt from the hair's outline and strands on each photo (`PhotoHair`), which is how the photo-to-character read a
+cut until its network (2026-12-25, above): learning these statistics again through it is still to do -- it would settle the
+known limits below.
 
 ```bash
 # photos.tsv: "<path>\t<female 0|1>\t<years>\t<yaw>", FFHQ adults facing the camera (|yaw| < 20), as many per sex and

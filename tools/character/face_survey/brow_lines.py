@@ -5,7 +5,7 @@ which PhotoBrows.laid lays a photo's brows by. From our own renders, to run agai
         --sweep=eyebrows:0,1,2,3,4,5,6,7,8,9,10,11 --out=<styles>
     godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --looks=<looks.json> --bare --size=1024 --view=0.40 --lift=-0.03 \\
         "--mods=height-=Eyes_EyebrowsHeight:-0.5;height+=Eyes_EyebrowsHeight:0.5;angle-=Eyes_EyebrowsAngle:-0.5;angle+=Eyes_EyebrowsAngle:0.5;\\
-droop-=Eyes_EyebrowsDroop:-1;droop+=Eyes_EyebrowsDroop:1" --out=<moves>
+droop-=Eyes_EyebrowsDroop:-1;droop+=Eyes_EyebrowsDroop:1;tail-=Eyes_EyebrowsTail:-0.5;tail+=Eyes_EyebrowsTail:0.5" --out=<moves>
     godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --only=brows --list=<fronts.txt> --out=<m.json>
     python brow_lines.py --styles <styles.json> --moves <moves.json>
 
@@ -22,7 +22,7 @@ import numpy as np
 
 PUPILS_MM = 62.0
 READ_ON = 0.25  # the share of the faces a place of a style must be read on
-WEIGHTS = {"height": 0.5, "angle": 0.5, "droop": 1.0}  # of the pictures --mods names: `height-` and `height+`...
+WEIGHTS = {"height": 0.5, "angle": 0.5, "droop": 1.0, "tail": 0.5}  # of the pictures --mods names: `height-` and `height+`...
 
 
 def lines(path):

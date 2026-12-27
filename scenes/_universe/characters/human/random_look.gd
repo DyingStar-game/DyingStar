@@ -89,15 +89,31 @@ const STRAIGHT_CHANCE: float = 0.85
 const FAIR_HAIR: float = 0.55
 const DARKER_BROWS_CHANCE: float = 0.4
 const DARKER_BROWS_BY: int = 4
-## At BROWS_AT years, a woman's and a man's eyebrows: how many of their style's hairs they have (CharacterAppearance.brow_density), how
-## thick they are (brow_thickness); how far people differ in each, and how far the two go together. As PhotoBrows reads the 6 132
-## neutral front photos of FFHQ whose sex and age are sure: drawn so, the median brow of each age weighs theirs to within a tenth.
+## At BROWS_AT years, a woman's and a man's eyebrows: how many of their style's hairs they have (CharacterAppearance.brow_density; past 1,
+## all of them more often), how thick they are (brow_thickness); how far people differ in each, and how far the two go together. Set on
+## 480 random people drawn and read as FFHQ's neutral front photos are (PhotoBrows, 6 132 whose sex and age are sure; 2026-12-27): the
+## median brow weighs what theirs does to within a tenth up to thirty, a quarter past it.
 const BROWS_AT := Vector4(24.0, 38.0, 52.0, 66.0)
-const BROWS_WOMAN: Array[Vector4] = [Vector4(0.84, 0.78, 0.69, 0.71), Vector4(0.52, 0.48, 0.5, 0.5)]
-const BROWS_MAN: Array[Vector4] = [Vector4(0.9, 0.79, 0.75, 0.69), Vector4(0.54, 0.51, 0.5, 0.36)]
+const BROWS_WOMAN: Array[Vector4] = [Vector4(0.95, 0.76, 0.66, 0.64), Vector4(0.53, 0.48, 0.53, 0.55)]
+const BROWS_MAN: Array[Vector4] = [Vector4(1.1, 0.95, 0.8, 0.5), Vector4(0.54, 0.5, 0.52, 0.32)]
 const BROWS_SPREAD := Vector2(0.2, 0.22)
 const BROWS_TOGETHER: float = 0.31
 const BROWS_LEAST: float = 0.2
+## At BROWS_AT years, how a woman's and a man's eyebrows lie on the mean face of their sex and age, as PhotoBrows.SLIDERS have it (how
+## high, how tilted, how arched, how high at the tail), and how far people differ in each. Set on the same 480 people, their brows
+## followed as those of 3 119 of FFHQ's: from the head to 24 mm out they run within a millimetre of theirs, over the height at the pupil,
+## which is within two. A man's are lower, and a tail falls with age, a man's from thirty on.
+const BROWS_LIE_WOMAN: Array[Vector4] = [Vector4(-0.15, -0.45, -0.6, -0.45), Vector4(-0.08, 0.1, -0.1, 0.12),
+	Vector4(0.08, 0.08, -0.02, -0.25), Vector4(-0.05, -0.32, -0.12, -0.3)]
+const BROWS_LIE_MAN: Array[Vector4] = [Vector4(-0.45, -0.8, -0.6, -0.6), Vector4(-0.45, -0.3, -0.25, -0.5),
+	Vector4(-0.3, 0.05, 0.1, -0.3), Vector4(0.0, -0.5, -0.55, -0.4)]
+const BROWS_LIE_SPREAD: Array[float] = [0.25, 0.3, 0.35, 0.4]
+## How much higher than that they are on a woman and on a man of each of FacePopulation.GROUPS: what 775 of FFHQ who do not smile show
+## over the mean faces, which have the brows of South Asian women 3 mm too high.
+const BROWS_HIGHER_WOMAN: Array[float] = [0.3, 0.15, 0.15, -0.15, -0.2, -0.75]
+const BROWS_HIGHER_MAN: Array[float] = [-0.35, 0.15, 0.0, -0.3, 0.3, -0.25]
+## A tilted brow is an arched one, to this correlation.
+const TILTED_AND_ARCHED: float = 0.5
 
 ## Women who wear a colour on their lips: the share at the first age and at the last, half of FFHQ's (0.73 up to 35, 0.46 at
 ## 50, 0.02 past 65: people dressed for a picture). Which one, by how often: CharacterAppearance.LIP_TINTS in order, on a fair
@@ -265,7 +281,7 @@ static func _draw_colours(a: CharacterAppearance, origin: int, d: Numbers) -> vo
 	a.hair_grey = clampf(pow(since / greys.z, greys.w) * exp(GREY_PACE * d.bell(-3.0, 3.0)), 0.0, 1.0)
 
 
-## Brown eyes of some kind, or pale ones, as often as people of [param origin] have them.
+## Brown eyes of some kind, or those of another colour, as often as people of [param origin] have them.
 static func _draw_eyes(a: CharacterAppearance, origin: int, d: Numbers) -> void:
 	var group: int = mini(origin, FacePopulation.GROUPS.size() - 1)
 	var pale: float = PALE_CHANCE[group]
@@ -404,6 +420,20 @@ static func _draw_brows(a: CharacterAppearance, origin: int, d: Numbers) -> void
 	var thicker: float = BROWS_TOGETHER * fuller + sqrt(1.0 - BROWS_TOGETHER * BROWS_TOGETHER) * d.normal()
 	a.brow_density = clampf(_at_years(usual[0], a.years()) + BROWS_SPREAD.x * fuller, BROWS_LEAST, 1.0)
 	a.brow_thickness = clampf(_at_years(usual[1], a.years()) + BROWS_SPREAD.y * thicker, 0.0, 1.0)
+	var lie: Array[Vector4] = BROWS_LIE_WOMAN if a.is_female() else BROWS_LIE_MAN
+	var higher: Array[float] = BROWS_HIGHER_WOMAN if a.is_female() else BROWS_HIGHER_MAN
+	var tilted: float = 0.0
+	for j in PhotoBrows.SLIDERS.size():
+		var apart: float = d.normal()
+		if j == 1:
+			tilted = apart
+		elif j == 2:
+			apart = TILTED_AND_ARCHED * tilted + sqrt(1.0 - TILTED_AND_ARCHED * TILTED_AND_ARCHED) * apart
+		var weight: float = _at_years(lie[j], a.years()) + BROWS_LIE_SPREAD[j] * apart
+		if j == 0:
+			weight += higher[mini(origin, FacePopulation.GROUPS.size() - 1)]
+		var reach: float = CharacterAppearance.slider_range(PhotoBrows.SLIDERS[j])
+		a.modifiers[CharacterAppearance.modifier_id(PhotoBrows.SLIDERS[j])] = clampf(weight / reach, -1.0, 1.0)
 
 
 ## What of [param usual] (at BROWS_AT) somebody of [param years] has.

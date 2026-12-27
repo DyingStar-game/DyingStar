@@ -55,7 +55,6 @@ var _photo_line := PackedFloat32Array()  # PhotoBrows.line()'s, of the photo
 ## The line its face's brows would have with no slider moved and of no style (PhotoBrows.line()'s, less added()'s), as each picture of it
 ## showed: per place, the sum and how many. It is the face's own: each picture tells it better.
 var _bare := PackedVector2Array()
-var _lifted := PackedFloat32Array()  # how much higher than at rest the photo's expression has them: a smile lowers them by a millimetre
 var _made: Dictionary  # FaceFromPhoto.build()'s, the last time
 ## What the character shows over what it was asked, so far (FaceFromPhoto.build()'s argument).
 var _lean: Dictionary = {}
@@ -86,8 +85,7 @@ func _init(made: Dictionary) -> void:
 	_rival = made.get("rival", null)
 	if _rival != null:
 		rounds += 1
-	_bare.resize(PhotoBrows.LINE_PLACES)
-	_lifted.resize(PhotoBrows.LINE_PLACES)
+	_bare.resize(PhotoBrows.LINE_AT.size())
 	if not (_photo.get("photos", []) as Array).is_empty():
 		_photo_line = PhotoBrows.line(_photo["photos"][0], _photo["reads"][0]["detection"])
 
@@ -171,7 +169,7 @@ func _judge(picture: Image, from: Dictionary) -> bool:
 	if not seen.get("found", false):
 		return false
 	_judge_hair(seen, picture, from)
-	_judge_brows(seen, picture, from)
+	_judge_brows(seen, picture)
 	_judge_shade(seen, picture)
 	var gap: float = gap_of(seen, picture, from)
 	gaps.append(gap)
@@ -235,10 +233,8 @@ func _hair_to_move() -> Dictionary:
 
 
 ## _judge()'s, of the brows.
-func _judge_brows(seen: Dictionary, picture: Image, from: Dictionary) -> void:
+func _judge_brows(seen: Dictionary, picture: Image) -> void:
 	var worn: CharacterAppearance = CreatorLimits.limit(look())
-	var front: PackedVector3Array = _photo["front"]
-	_lifted = PhotoBrows.lifted(_expression(from), Vector2(front[468].x, front[468].y).distance_to(Vector2(front[473].x, front[473].y)))
 	var line: PackedFloat32Array = PhotoBrows.line(picture, seen)
 	var added: PackedFloat32Array = PhotoBrows.added(worn)
 	for k in line.size():
@@ -265,12 +261,12 @@ func _brows_asked() -> Dictionary:
 	return out
 
 
-## What its brows must add to its face's own line to lie on the photo's, less what its expression has there (PhotoBrows.laid()); NAN where
+## What its brows must add to its face's own line to lie on the photo's, less what its smile has there (PhotoBrows.laid()); NAN where
 ## either was not read.
 func _line_lacks() -> PackedFloat32Array:
-	var out: PackedFloat32Array = _photo_line.duplicate()
+	var out: PackedFloat32Array = PhotoBrows.at_rest(_photo_line, float((_made["weights"] as Dictionary).get(FaceFit.SMILE, 0.0)))
 	for k in out.size():
-		out[k] = out[k] - _lifted[k] - _bare[k].x / _bare[k].y if _bare[k].y > 0.0 else NAN
+		out[k] = out[k] - _bare[k].x / _bare[k].y if _bare[k].y > 0.0 else NAN
 	return out
 
 

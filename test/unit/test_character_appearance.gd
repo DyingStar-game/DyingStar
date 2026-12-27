@@ -100,7 +100,8 @@ func _without_garments(a: CharacterAppearance) -> PackedByteArray:
 
 func test_a_version_7_look_keeps_its_marks_where_they_were() -> void:
 	for s in 20:
-		var a: CharacterAppearance = CharacterAppearance.random(s)
+		# (as version 7 could show it: brows may lie lower since)
+		var a: CharacterAppearance = CreatorLimits.limit(CharacterAppearance.random(s), 1.0, true)
 		a.blemishes = 0.6  # which it cannot tell
 		a.skin_seed = 12345
 		var v7: PackedByteArray = _before_the_skins_seed(a)
@@ -572,7 +573,8 @@ func test_random_garments_suit_the_body() -> void:
 # 2026-12-25: every theme is drawn from numbers of its own (RandomLook), and the face whole, from those of real people
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
 # been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
-# her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXbZBRgXQCxMM" \
-		+ "Lw8REQ8XDjXkNt08Jj__liCXtZjfmQWa75vjnOud4p7knzWg6qF5or6jGqTApfqmr6fcqNup-aqsqxCs1q3ZrvSvBLDwsdGyBrPttO-1" \
-		+ "3bYStxa4DbkGuiS7A7wyvRa-Nr8BwNvB2cIKwwvEMMX4xi7H98gNycvLJsz6zR3OAc_L0AXRCdIOAgcAAAoAAA"
+# her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them, and her brows lie
+# as those of people of her sex, age and origin do (RandomLook), no longer as the mean face's.
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wC7hq5gWgAAXmgAX7ZBSgXQCxMMLw8REQ8XDiz" \
+		+ "kLfs15DbdPCY__5PYliCXtZjfmQWa75vjnOud4p7knzWg6qF5or6jGqTApfqmr6fcqNup-aqsqxCs1q3ZrvSvBLDwsdGyBrPttO-13bYStxa4DbkGuiS7A7wyvRa-Nr8" \
+		+ "BwNvB2cIKwwvEMMX4xi7H98gNycvLJsz6zR3OAc_L0AXRCdIO0_QCBwAACgAA"

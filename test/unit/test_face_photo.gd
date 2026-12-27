@@ -5,6 +5,13 @@ extends GutTest
 
 const FACE := "res://test/data/face/npc_face.png"
 const FACE_LANDMARKS := "res://test/data/face/npc_face_landmarks.json"
+## What a photo shows of a fair cheek, of the white of an eye and of three irises (linear), and what a lamp makes of them.
+const FAIR := Vector3(0.45, 0.25, 0.19)
+const EYE_WHITE := Vector3(0.45, 0.34, 0.27)
+const BLUE_IRIS := Vector3(0.045, 0.05, 0.052)
+const HAZEL_IRIS := Vector3(0.05, 0.036, 0.022)
+const BROWN_IRIS := Vector3(0.022, 0.013, 0.0085)
+const WARM := Vector3(1.2, 1.0, 0.85)
 
 
 func test_the_landmark_correspondences_are_packed() -> void:
@@ -107,30 +114,22 @@ func test_a_photo_is_checked_before_it_is_used() -> void:
 func test_a_photos_colours_are_read_back_on_the_creators_scales() -> void:
 	var tints: int = CharacterAppearance.EYE_TINTS.size()
 	assert_eq(PhotoAppearance.EYES_DRAWN.size(), tints, "each eye colour as our own faces show it")
-	assert_eq(PhotoAppearance.EYES_OVER_CHEEK.size(), tints, "and how light it is over their cheeks")
 	var told: Array[int] = []
 	for family: Array in PhotoAppearance.EYE_FAMILIES:
 		for k: int in family:
 			told.append(k)
-			assert_eq(PhotoAppearance.eye_colour_for(PhotoAppearance.EYES_DRAWN[k], PhotoAppearance.EYES_OVER_CHEEK[k], family), k,
-					"eye colour %d found again" % k)
+			assert_eq(PhotoAppearance.eye_colour_for(PhotoAppearance.EYES_DRAWN[k], family), k, "eye colour %d found again" % k)
 	told.sort()
 	assert_eq(told, range(tints) as Array[int], "every eye colour is of one family")
-	# An iris' family first: each family's mean is told as that family (iris over a white of 1, its green/blue given).
-	for f in PhotoAppearance.EYE_FAMILY_MEANS.size():
-		var m: Vector3 = PhotoAppearance.EYE_FAMILY_MEANS[f]
-		var light: float = exp(m.x) * 3.0
-		# A ratio of that lightness and red/blue whose green sits so that the iris' own green/blue is m.z.
-		var b: float = light / (exp(m.y) + exp(m.z) + 1.0)
-		var iris := Vector3(b * exp(m.y), b * exp(m.z), b)
-		assert_eq(PhotoAppearance.eye_family(iris, Vector3.ONE), f, "family %d told from its mean" % f)
 	# A dark eye in a shaded socket: its near-black iris has the noise's hue, the white beside it the lid's.
-	assert_eq(PhotoAppearance.eye_family(Vector3(0.004, 0.005, 0.008), Vector3(0.2, 0.15, 0.1)), 0, "an iris too dark for a hue is brown")
-	var brown_iris := Vector3(0.04, 0.022, 0.014)
-	assert_eq(PhotoAppearance.eye_family(brown_iris, Vector3(0.9, 0.5, 0.2)), 0, "a brown iris beside a yellowed white stays brown")
-	assert_eq(PhotoAppearance.eye_family(brown_iris * Vector3(1.6, 1.0, 0.7), Vector3(0.8, 0.5, 0.35)), 0, "and under a warm light")
-	assert_eq(PhotoAppearance.eye_family(Vector3(0.06, 0.07, 0.075) * Vector3(1.6, 1.0, 0.7), Vector3(0.8, 0.5, 0.35)), 2,
-			"where a blue one stays blue")
+	var black := Vector3(0.004, 0.005, 0.008)
+	assert_eq(PhotoAppearance.eye_family(black, Vector3(0.2, 0.15, 0.1), FAIR), 0, "an iris too dark for a hue is brown")
+	assert_eq(PhotoAppearance.eye_family(BROWN_IRIS, Vector3(0.9, 0.5, 0.2), FAIR), 0, "a brown iris beside a yellowed white stays brown")
+	assert_eq(PhotoAppearance.eye_family(BROWN_IRIS * WARM, EYE_WHITE * WARM, FAIR * WARM), 0, "and under a warm light")
+	assert_eq(PhotoAppearance.eye_family(BLUE_IRIS, EYE_WHITE, FAIR), 2, "a blue iris is blue")
+	assert_eq(PhotoAppearance.eye_family(BLUE_IRIS * WARM, EYE_WHITE * WARM, FAIR * WARM), 2, "under a warm light too")
+	assert_eq(PhotoAppearance.eye_family(HAZEL_IRIS, EYE_WHITE, FAIR), 1, "a hazel one is neither")
+	assert_eq(PhotoAppearance.eye_family(HAZEL_IRIS * WARM, EYE_WHITE * WARM, FAIR * WARM), 1, "under a warm light too")
 	var script: Script = NativeScript.load_usable("res://scenes/_universe/characters/human/native/FaceDetectNative.cs", ["Detect"])
 	if script == null:
 		fail_test("FaceDetectNative.cs must load (rebuild the C#)")
@@ -190,13 +189,36 @@ func test_a_black_and_white_photo_tells_no_hue() -> void:
 
 # Was (2026-12-26): with no cheek to compare it to (a mask, a scarf), an iris was always the lightest of its family.
 func test_an_iris_is_told_without_a_cheek() -> void:
-	var brown := PhotoAppearance.EYES_DRAWN[0] * 0.6
-	var hidden: Dictionary = {"iris": brown, "sclera": Vector3.ONE * 0.6}
-	assert_eq(PhotoAppearance.estimate(hidden, 0.2)["eye_colour"], 0, "by its hue alone")
+	var cheek: Vector3 = EYE_WHITE * PhotoAppearance.EYE_SKIN_USUAL
+	for iris: Vector3 in [BROWN_IRIS, HAZEL_IRIS, BLUE_IRIS]:
+		var hidden: Dictionary = PhotoAppearance.estimate({"iris": iris, "sclera": EYE_WHITE}, 0.2)
+		var shown: Dictionary = PhotoAppearance.estimate(_colours(cheek, iris, EYE_WHITE), 0.2)
+		assert_eq(hidden["eye_colour"], shown["eye_colour"], "over the skin the white goes with as a rule")
+
+
+# Was (2026-12-27, a young woman's photo of 340 px): her green and brown eyes were made a flat brown. Hazel was no colour of the
+# catalogue, and hazel or green eyes were taken to be half as common as they are.
+func test_hazel_eyes_are_told() -> void:
+	var white := Vector3(0.390, 0.321, 0.254)
+	var skin := Vector3(0.579, 0.285, 0.166)
+	var seen: Dictionary = _colours(skin, Vector3(0.0595, 0.0313, 0.0162), white)
+	seen["iris_radius"] = 4.7
+	var colours: Array = CharacterAppearance.catalogue()["eye_colours"]
+	var groups := PackedFloat32Array([0.95, 0.0, 0.05, 0.0, 0.0, 0.0, 0.0])
+	assert_eq(colours[PhotoAppearance.estimate(seen, 0.19, groups)["eye_colour"]], "hazel", "as that photo has them")
+
+
+# Was: on a small photo every eye was brown or grey, its iris a few pixels its lids and its skin are mixed in.
+func test_a_small_irises_hue_is_as_far_from_the_skins_as_a_large_ones() -> void:
+	var near: Vector3 = PhotoAppearance._iris_over(FAIR.lerp(BLUE_IRIS, 0.6), FAIR, 4.0, false)
+	var full: Vector3 = PhotoAppearance._iris_over(FAIR.lerp(BLUE_IRIS, 0.6), FAIR, 40.0, false)
+	assert_lt(near.y, full.y, "bluer than it reads")
+	assert_almost_eq(near.x, full.x, 1e-6, "and as light")
+	assert_true(is_nan(PhotoAppearance._iris_over(BLUE_IRIS, FAIR, 40.0, true).y), "a photo without colours tells no hue")
 
 
 func test_a_dark_skins_eyes_are_brown() -> void:
-	var blue := {"iris": Vector3(0.06, 0.07, 0.075), "sclera": Vector3(0.6, 0.58, 0.55), "skin": Vector3(0.45, 0.25, 0.19)}
+	var blue: Dictionary = _colours(FAIR, BLUE_IRIS, EYE_WHITE)
 	assert_has(PhotoAppearance.EYE_FAMILIES[2], int(PhotoAppearance.estimate(blue, 0.2)["eye_colour"]), "a blue iris is a blue eye")
 	assert_has(PhotoAppearance.EYE_FAMILIES[0], int(PhotoAppearance.estimate(blue, 0.8)["eye_colour"]),
 			"but a brown one on a dark skin, whatever a shaded iris shows")
@@ -211,7 +233,7 @@ func test_an_iris_that_may_be_either_is_what_is_usual_among_its_people() -> void
 		var groups := PackedFloat32Array()
 		groups.resize(PhotoTraits.ORIGINS_OF.size())
 		groups[group] = 1.0
-		return PhotoAppearance.eye_family(iris, white, PhotoAppearance.eye_odds(groups))
+		return PhotoAppearance.eye_family(iris, white, FAIR, PhotoAppearance.eye_odds(groups))
 	assert_eq(of.call(0), 2, "a doubtful light iris is blue on a European face")
 	assert_eq(of.call(3), 0, "and brown on an East Asian one")
 	var alike: Vector3 = PhotoAppearance.eye_odds(PackedFloat32Array())
@@ -223,7 +245,7 @@ func test_an_iris_that_may_be_either_is_what_is_usual_among_its_people() -> void
 func test_a_small_eye_is_read_enlarged() -> void:
 	var white := Vector3(0.6, 0.58, 0.55)
 	var blue := Vector3(0.09, 0.11, 0.13)
-	assert_eq(PhotoAppearance.eye_family(blue, white), 2, "the iris painted is a light one")
+	assert_eq(PhotoAppearance.eye_family(blue, white, FAIR), 2, "the iris painted is a light one")
 	for radius: float in [12.0, 4.0, 2.6]:
 		var eye: Dictionary = _painted_eye(radius, blue, white)
 		var sclera: Array[Vector3] = []
@@ -232,7 +254,7 @@ func test_a_small_eye_is_read_enlarged() -> void:
 		assert_gt(iris.size(), 20, "an iris %.1f px in radius gives enough pixels" % radius)
 		var seen: Vector3 = PhotoAppearance._band_mean(iris, 0.1, 0.7)
 		gut.p("iris %.1f px: %d pixels, %s over %s" % [radius, iris.size(), seen, PhotoAppearance._band_mean(sclera, 0.8, 0.98)])
-		assert_eq(PhotoAppearance.eye_family(seen, PhotoAppearance._band_mean(sclera, 0.8, 0.98)), 2,
+		assert_eq(PhotoAppearance.eye_family(seen, PhotoAppearance._band_mean(sclera, 0.8, 0.98), FAIR), 2,
 				"and is told light at %.1f px" % radius)
 
 
@@ -626,13 +648,10 @@ func test_the_eyebrows_are_matched_to_a_style() -> void:
 # blonde's brown brows came out white, grey hair's dark ones grey.
 # Was (2026-12-26): under a fringe or a hat, a photo's brows were the catalogue's first, heavier than nine women in ten.
 func test_brows_a_photo_does_not_show_are_the_usual_ones() -> void:
-	var usual: int = PhotoBrows.USUAL["style"]
 	for female: bool in [true, false]:
-		var mass: Vector3 = (PhotoBrows.STYLE_MASS_FEMALE if female else PhotoBrows.STYLE_MASS_MALE)[usual]
-		var depth: float = (PhotoBrows.STYLE_DEPTH_FEMALE if female else PhotoBrows.STYLE_DEPTH_MALE)[usual]
-		var drawn: Dictionary = {"head": mass.x, "body": mass.y, "tail": mass.z, "depth": depth}
 		var median: Dictionary = PhotoBrows.MEDIAN_FEMALE if female else PhotoBrows.MEDIAN_MALE
-		assert_lt(PhotoBrows.gap_of(median, drawn), 0.5, "the median brow's, a woman's and a man's")
+		var drawn: Dictionary = PhotoBrows.expected(PhotoBrows.USUAL, female, 0.9)
+		assert_lt(PhotoBrows.gap_of(median, drawn), 0.4, "the median brow's, a woman's and a man's")
 	for tone: float in [0.2, 0.8]:
 		var look := CharacterAppearance.new()
 		look.skin_tone = tone
@@ -659,12 +678,15 @@ func test_the_eyebrows_shade_is_read_with_their_style() -> void:
 		var blonde: Dictionary = PhotoBrows.look_for(dark, female, 0.15)
 		assert_eq(blonde["style"], 0, "the same brows under blond hair keep their style")
 		assert_gte(blonde["shade"], 12, "and take a dark shade of their own")
-		# The palest brows read, under black hair: few hairs of its colour, or a light shade of their own.
+		# The palest brows read, under black hair: few hairs, never a blonde's.
 		var k: int = PhotoBrows.FIRST_SHADE - 1
-		var pale: Dictionary = PhotoBrows.look_for({"head": mass.x * PhotoBrows.SHADE_MASS[k], "body": mass.y * PhotoBrows.SHADE_MASS[k],
-				"depth": depth * PhotoBrows.SHADE_DEPTH[k]}, female, 0.95)
-		assert_true(float(pale["density"]) <= 0.25 or int(pale["shade"]) in range(PhotoBrows.FIRST_SHADE, PhotoBrows.FIRST_SHADE + 4),
-				"pale brows under black hair: %s" % pale)
+		for hair: float in [0.95, 0.75]:
+			var pale: Dictionary = PhotoBrows.look_for({"head": mass.x * PhotoBrows.SHADE_MASS[k], "body": mass.y * PhotoBrows.SHADE_MASS[k],
+					"depth": depth * PhotoBrows.SHADE_DEPTH[k]}, female, hair)
+			assert_lte(float(pale["density"]), 0.5, "pale brows under dark hair: %s" % pale)
+			var palest: float = minf(hair - PhotoBrows.PALER_MOST, PhotoBrows.PALEST_UNDER_DARK) - 1e-3
+			assert_true(int(pale["shade"]) == 0 or (int(pale["shade"]) - 1.0) / (CharacterAppearance.BROW_SHADES - 1) >= palest,
+					"a blonde's brows under dark hair: %s" % pale)
 		assert_eq(PhotoBrows.look_for({"head": mass.x, "body": mass.y}, female, 0.15),
 				{"style": PhotoBrows.style_for({"head": mass.x, "body": mass.y}, female), "shade": 0, "density": 1.0, "thickness": 0.5},
 				"no depth read: the style alone")
@@ -720,23 +742,21 @@ func test_where_the_hairs_of_the_brows_are() -> void:
 	for lower: int in [-6, 0, 6]:
 		var drawn: Dictionary = _bars_for_brows(12, lower)
 		var line: PackedFloat32Array = PhotoBrows.line(drawn["image"], drawn["detection"])
-		assert_eq(line.size(), PhotoBrows.LINE_PLACES)
+		assert_eq(line.size(), PhotoBrows.LINE_AT.size())
 		for height: float in line:
 			assert_almost_eq(height, (50.0 - lower) / 160.0, 0.006, "%d px lower, over the eyes" % lower)
 	var bare: Dictionary = _bars_for_brows(0, 0)
 	for height: float in PhotoBrows.line(bare["image"], bare["detection"]):
 		assert_true(is_nan(height), "no hair, nowhere")
 	assert_true(is_nan(PhotoBrows.line(bare["image"], {})[0]), "nor without a face")
-	# An expression that lowers the brows by 3 px and the whole face by 2, 160 px between the pupils.
-	var moves := PackedVector2Array()
-	moves.resize(478)
-	moves.fill(Vector2(0.0, 2.0))
-	for brow: Array in PhotoBrows.BROWS:
-		for edge: Array in brow:
-			for i: int in edge:
-				moves[i].y = 5.0
-	for lift: float in PhotoBrows.lifted(moves, 160.0):
-		assert_almost_eq(lift, -3.0 / 160.0, 1e-6)
+	# A smile lowers them, alike from the tail to the head, by half a millimetre (62 mm between the pupils).
+	var smiling := PackedFloat32Array([0.20, 0.25, NAN, 0.27, 0.24])
+	var still: PackedFloat32Array = PhotoBrows.at_rest(smiling, 0.0)
+	var rested: PackedFloat32Array = PhotoBrows.at_rest(smiling, 1.0)
+	for k in [0, 1, 3, 4]:
+		assert_eq(still[k], smiling[k])
+		assert_between((rested[k] - smiling[k]) * 62.0, 0.4, 0.6, "place %d" % k)
+	assert_true(is_nan(rested[2]), "not read, still not known")
 
 
 # Was (2026-12-27): the head of a brow is paler than its body on many photos, and was read against that: 2 mm too low where it fades.
@@ -756,12 +776,12 @@ func test_the_faded_head_of_a_brow_is_where_its_own_hairs_are() -> void:
 func test_the_brows_sliders_lay_their_hairs_on_the_photos() -> void:
 	assert_eq(PhotoBrows.STYLE_LINES.size(), CharacterAppearance.choice_count("eyebrows"), "a line per style")
 	for row: Array in PhotoBrows.STYLE_LINES + PhotoBrows.SLIDER_MOVES:
-		assert_eq(row.size(), PhotoBrows.LINE_PLACES)
+		assert_eq(row.size(), PhotoBrows.LINE_AT.size())
 	for key in PhotoBrows.SLIDERS:
 		assert_true(FaceFit.REST_KEYS.has(key), "a slider of a face at rest: %s" % key)
 	var look := CharacterAppearance.new()
 	look.eyebrows = 4
-	var worn: Dictionary = {"Eyes_EyebrowsHeight": 0.3, "Eyes_EyebrowsAngle": -0.4, "Eyes_EyebrowsDroop": 0.6}
+	var worn: Dictionary = {"Eyes_EyebrowsHeight": 0.3, "Eyes_EyebrowsAngle": -0.4, "Eyes_EyebrowsDroop": 0.6, "Eyes_EyebrowsTail": -0.5}
 	FaceFromPhoto.wear_brows(look, {"style": 4, "shade": 0, "density": 1.0, "thickness": 0.5, "sliders": worn})
 	var lacks: PackedFloat32Array = PhotoBrows.added(look)
 	var right: Dictionary = PhotoBrows.laid(lacks, 4, worn)
@@ -799,7 +819,7 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 		var bare := Vector3(tone.y, tone.z, tone.w)
 		assert_eq(PhotoAppearance.lip_colour_of(bare, 0.3, tone.x), 0, "the photos' usual bare lips are bare at tone %.2f" % tone.x)
 		var dark: float = inverse_lerp(PhotoAppearance.LIPS_TONES.x, PhotoAppearance.LIPS_TONES.y, tone.x)
-		var worn: Vector3 = PhotoAppearance.LIPS_DRAWN[red] + PhotoAppearance.LIPS_ON_DARK * dark
+		var worn: Vector3 = PhotoAppearance.LIPS_DRAWN[red] + PhotoAppearance.LIPS_ON_DARK * dark + PhotoAppearance.LIPS_GLOSS
 		assert_eq(PhotoAppearance.lip_colour_of(worn, 0.95, tone.x), red, "and a red lipstick is red")
 	# Was (2026-12-27): the odds of a lipstick shared out among fifteen, one painted woman in four had bare lips.
 	var usual := Vector3(PhotoAppearance.LIPS_BARE[0].y, PhotoAppearance.LIPS_BARE[0].z, PhotoAppearance.LIPS_BARE[0].w)
@@ -808,6 +828,10 @@ func test_a_lipstick_is_read_by_its_colour_and_its_odds() -> void:
 	assert_eq(PhotoAppearance.lip_colour_of(seen_plum, 0.1, 0.4), 0, "lips seen bare stay so in a lamp's light")
 	assert_has([plum, wine], PhotoAppearance.lip_colour_of(seen_plum, 0.95, 0.2),
 			"and where one is seen they wear plum, or wine, worn more often")
+	# Was (2026-12-27): dark reds and corals came out the usual rose, whose every share counted.
+	for named: String in ["deep_red", "coral", "nude"]:
+		var colour: int = CharacterAppearance.LIP_NAMES.find(named) + 1
+		assert_eq(PhotoAppearance.lip_colour_of(PhotoAppearance.LIPS_DRAWN[colour] + PhotoAppearance.LIPS_GLOSS, 0.95, 0.2), colour, named)
 	# On colours: the same lips whatever the photo's exposure, and none where the lips or the cheeks were not read.
 	var skin := Vector3(0.45, 0.25, 0.18)
 	var natural := Vector3(0.78, 0.62, 0.72) * skin

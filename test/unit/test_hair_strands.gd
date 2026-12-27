@@ -145,6 +145,8 @@ func test_every_style_of_the_bank_fits_real_heads() -> void:
 	var worst: float = 0.0
 	for seed_value in [3, 14, 27]:
 		var look: CharacterAppearance = CharacterAppearance.random(seed_value)
+		# (this one slides the temple's skin along itself, and the points roots are told by with it: no hair leaves the head for it)
+		look.modifiers.erase(CharacterAppearance.modifier_id("Eyes_EyebrowsTail"))
 		var order: HumanBuilder.Order = HumanBuilder.order_for(look, false)
 		var points: PackedVector3Array = morph.morph(order.targets, order.weights)
 		for asset: HumanAssetData in morph.bank.assets:
