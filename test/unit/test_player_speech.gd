@@ -27,3 +27,13 @@ func test_the_mark_is_shown_only_with_the_tag_and_while_speaking() -> void:
 	assert_true(speech._mark.visible)
 	speech.place_mark(null)
 	assert_false(speech._mark.visible, "too far, or behind us")
+
+
+func test_a_guard_is_known_by_the_uniform_anybody_else_is_a_stranger() -> void:
+	var speech := PlayerSpeech.new(null, Callable())
+	add_child_autofree(speech)
+	assert_eq(speech.stranger(), "%%CHAT_SOMEONE")
+	speech.stands_for = { "c": 1, "r": CrowdStatus.WORKER }
+	assert_eq(speech.stranger(), "%%CHAT_SOMEONE")
+	speech.stands_for = { "c": 1, "r": CrowdStatus.GUARD }
+	assert_eq(speech.stranger(), "%%CROWD_GUARD")

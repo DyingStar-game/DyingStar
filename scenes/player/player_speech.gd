@@ -105,7 +105,12 @@ func said(text: String, to: String) -> void:
 ## How [param person] is named to us: a stranger until they give their name.
 func name_of(person: Node) -> String:
 	var known: String = person.speech().known_name()
-	return known if known != "" else tr("%%CHAT_SOMEONE")
+	return known if known != "" else tr(person.speech().stranger())
+
+
+## What we call whoever this body is until we know their name: a guard is known by the uniform.
+func stranger() -> String:
+	return "%%CROWD_GUARD" if str(stands_for.get("r", "")) == CrowdStatus.GUARD else "%%CHAT_SOMEONE"
 
 
 ## The name we know this body by, "" for a stranger.

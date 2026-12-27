@@ -285,23 +285,36 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 	var lent := { "c": who, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
 	lent.merge(day_of(plan))
-	var head := head_of(snapshot, citizen, places)
-	if not head.is_empty():
-		lent["o"] = head
+	var known: Array = []
+	for holder in heads_among(snapshot, places):
+		var held: Dictionary = snapshot.heads[known.size()]
+		if holder == citizen:
+			lent["o"] = held
+		known.append(_person(snapshot, holder, places).merged({ "t": held["t"], "n": "" if held.get("f", false) else held["n"] }))
+	if not known.is_empty():
+		lent["p"] = known
 	return lent
 
 
-## The company [param citizen] heads or the village office they hold (CrowdSnapshot.heads): the village's first
-## executives do, {} for anybody else. Pure.
-static func head_of(snapshot: CrowdSnapshot, citizen: int, places: Array) -> Dictionary:
-	if snapshot.heads.is_empty() or not _is(CrowdStatus.EXECUTIVE, snapshot, citizen, places):
-		return {}
-	var before := 0
-	for c in citizen:
-		before += int(_is(CrowdStatus.EXECUTIVE, snapshot, c, places))
-		if before >= snapshot.heads.size():
-			return {}
-	return snapshot.heads[before]
+## The citizens who hold CrowdSnapshot.heads (the companies headed, the village's offices), in its order: the village's
+## first executives, fewer when it has not as many. Pure.
+static func heads_among(snapshot: CrowdSnapshot, places: Array) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for c in snapshot.size:
+		if out.size() >= snapshot.heads.size():
+			break
+		if _is(CrowdStatus.EXECUTIVE, snapshot, c, places):
+			out.append(c)
+	return out
+
+
+## [param citizen] as the others know them, for the NPC's client to name: `{ "c": number, "g": "f"|"m", "k": workplace }`. For
+## those with a post of their own: nobody is transferred from one, so the place and the person have one number. Pure.
+static func _person(snapshot: CrowdSnapshot, citizen: int, places: Array) -> Dictionary:
+	var seed_value := snapshot.village_seed()
+	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
+	var work := CrowdStatus.work_of(seed_value, citizen, places)
+	return { "c": citizen, "g": "f" if look.is_female() else "m", "k": str(places[work].get("scene", "")) if work >= 0 else "" }
 
 
 static func _is(status: String, snapshot: CrowdSnapshot, citizen: int, places: Array) -> bool:
@@ -328,6 +341,7 @@ func _around(village: Node3D, snapshot: CrowdSnapshot, local: Vector3) -> Dictio
 		if scene["hidden"][c] == 0 and pos[c].distance_squared_to(local) < GUARD_HEARS_M * GUARD_HEARS_M \
 				and _is(CrowdStatus.GUARD, snapshot, c, places):
 			out["q"] = true
+			out["u"] = _person(snapshot, c, places)
 			break
 	return out
 

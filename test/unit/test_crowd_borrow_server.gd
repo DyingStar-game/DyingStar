@@ -175,14 +175,13 @@ func test_the_executives_of_a_village_head_the_companies_that_sit_there() -> voi
 			"heads": [{ "corporationId": "a", "name": "ARES Mining", "title": "Généralissime" }, { "corporationId": "b", "name": "ARES Energy" }],
 			"officers": [{ "entityId": "s", "name": "M0001", "title": "Greffier" }], "workIsShort": true })
 	assert_true(snapshot.work_is_short)
-	var found: Array = []
-	for c in 2000:
-		var head: Dictionary = CROWD_BORROW_SERVER.head_of(snapshot, c, places)
-		if not head.is_empty():
-			found.append([c, head["n"], head["t"]])
-	assert_eq(found.map(func(f: Array) -> Array: return [f[1], f[2]]), [["ARES Mining", "Généralissime"], ["ARES Energy", ""],
-			["M0001", "Greffier"]])
-	assert_true(CROWD_BORROW_SERVER.head_of(snapshot, found[2][0], places)["f"], "of the village, not of a company")
-	assert_ne(found[0][0], found[1][0], "each their own")
+	var holders := CROWD_BORROW_SERVER.heads_among(snapshot, places)
+	assert_eq(holders.size(), 3, "two companies, then the village's office")
+	assert_ne(holders[0], holders[1], "each their own")
+	for c in holders:
+		assert_true(CROWD_BORROW_SERVER._is(CrowdStatus.EXECUTIVE, snapshot, c, places))
+	var clerk := CROWD_BORROW_SERVER._person(snapshot, holders[2], places)
+	assert_eq(clerk["c"], holders[2])
+	assert_true(clerk["g"] in ["f", "m"] and clerk["k"] != "", "named and found by the others")
 	snapshot.heads.clear()
-	assert_eq(CROWD_BORROW_SERVER.head_of(snapshot, found[0][0], places), {})
+	assert_eq(CROWD_BORROW_SERVER.heads_among(snapshot, places).size(), 0)
