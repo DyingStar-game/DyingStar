@@ -179,6 +179,21 @@ personne ne voit sa place du plan (ou après 2 min).
 Pour filmer : la planète avance de 140 km toutes les 4 s sur son orbite. Une caméra `top_level` doit être recalée après
 `process_frame`, puis `force_update_transform()`, sinon une image montre un autre endroit. Un joueur n'est pas concerné.
 
+## La vie d'ARES (2026-12-27, écrit et testé hors du jeu, pas encore vu en jeu)
+
+- **Règles du village** : propriété `crowd_rules` (`CrowdRules`), écrite par universesimulator : jour des mutations, heure du
+  couvre-feu, part de ceux qui restent, inspection annoncée, citoyens gardés. Une place (0 à 99 999) change d'occupant à chaque
+  mutation (`holder`) ; ceux qui comptent pour un joueur (`kept`) gardent la leur.
+- **Statuts** (`CrowdStatus`) : brigades de dix qui vont et viennent ensemble, rondes de gardes, itinérants, convois de réfugiés,
+  visite du capo. On baisse le ton près d'un garde (`around`, 12 m).
+- **Mineurs** (`MineCrowd`, client seul) : jusqu'à dix, parmi ceux du village au travail à cette heure et habillés pour. Certains
+  forent la paroi avec le perforateur des joueurs, les autres le portent à la ceinture. Décor : ni collision, ni parole ;
+  ils n'extraient rien.
+- **Ascenseur de la mine** (`MineLiftRiders`) : trois mineurs au plus l'empruntent, et les joueurs passent avant : ils ne
+  l'appellent ni ne le retiennent, montent 5 s après l'arrêt, laissent sa place à un joueur et tout le pont à un véhicule,
+  descendent au niveau suivant. Jamais au fond (le pont s'arrête au-dessus de la fosse). Chaque client les dessine de son côté :
+  deux joueurs peuvent ne pas voir les mêmes.
+
 ## Interaction avec une personne (à faire évoluer)
 
 Aujourd'hui, parler à un PNJ et parler à un citoyen suivent deux chemins de code. Avant d'ajouter d'autres actions, prévoir

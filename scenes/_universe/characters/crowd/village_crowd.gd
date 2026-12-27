@@ -52,6 +52,11 @@ var _last: PackedVector3Array = PackedVector3Array()
 ## The citizens lent to a talking NPC (PoiVillages.crowd_held): not drawn.
 var _held := PackedInt32Array()
 var _hidden_now := PackedByteArray()
+var _activity := PackedInt32Array()
+## Who works at the mine (its places' scenes start so), whether they are there now or not.
+const MINE_SCENES := "mine_"
+var _miners := PackedInt32Array()
+var _miners_known := false
 var _yaw := PackedFloat32Array()
 ## When the last look was asked for (s, engine time): the citizens' pace is measured over it.
 var _asked_at := 0.0
@@ -101,6 +106,7 @@ func show_crowd(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes = nu
 	_reach_m = reach
 	_capsules.setup(count, reach)
 	_far.configure(snapshot.village_seed(), count, reach)
+	_miners_known = false
 	_say(village_name, snapshot, budget, count)
 	_look()
 
@@ -147,6 +153,24 @@ func pick(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
 ## The number of who holds the place [param citizen] now (CrowdRules.PLACES).
 func holder_of(citizen: int) -> int:
 	return _far.holders[citizen] if citizen >= 0 and citizen < _far.holders.size() else citizen
+
+
+## Who is at work inside the mine now: the village does not show them, the mine does (MineCrowd).
+func miners() -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for c in _miners:
+		if c < _activity.size() and _activity[c] == CrowdPlan.Activity.WORKING and _hidden_now[c] != 0 and not _held.has(c):
+			out.append(c)
+	return out
+
+
+func crowd_seed() -> int:
+	return _snapshot.village_seed() if _snapshot != null else 0
+
+
+## How many people the graphics settings give this crowd (full characters).
+func people_shown() -> int:
+	return _near.pool_size
 
 
 ## Which way [param citizen] faces as drawn here (rad, village frame, 0 = +Z): the server does not work it out.
@@ -272,12 +296,15 @@ func _look() -> void:
 	var yaw := _yaw.duplicate()
 	var near_m := _near.keep_radius_m
 	var most := maxi(_near.pool_size * 2, 16)
+	var miners_known := _miners_known
 	var result: Array = []
 	_result = result
 	_task = PerfTasks.add_task("crowd:look", func() -> void:
 		var started := Time.get_ticks_usec()
 		var scene := CrowdScene.positions(snapshot, places, routes, hour, players, last, held, [viewer], CrowdScene.APART_M, cars)
 		scene["holders"] = snapshot.holders(places, routes)
+		if not miners_known:
+			scene["miners"] = CrowdStatus.staff_of(snapshot.village_seed(), snapshot.drawn(), places, MINE_SCENES)
 		var pos: PackedVector3Array = scene["pos"]
 		var hidden: PackedByteArray = scene["hidden"]
 		var before := last if last.size() == pos.size() else pos
@@ -314,6 +341,10 @@ func _take_look() -> void:
 	_close_by = scene["near"]
 	_sound.listen(scene["heard"])
 	_hidden_now = scene["hidden"]
+	_activity = scene["activity"]
+	if scene.has("miners"):
+		_miners = scene["miners"]
+		_miners_known = true
 	_yaw = scene["yaw"]
 	if _far.all_ready() and _far.visible:  # real people are for whoever may walk up to them
 		_near.prepare(_snapshot.village_seed())

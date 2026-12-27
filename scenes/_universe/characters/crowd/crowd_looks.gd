@@ -6,6 +6,8 @@ extends RefCounted
 ## the same people, nothing is sent (the draws are CrowdPlan's). Few looks because each is a baked body (HumanMeshCache,
 ## 3 to 5 MB): a crowd of 900 cannot have 900. Pure.
 
+## The outfit with bare legs.
+const SHORTS := "mh_female_casualsuit02"
 ## Looks per village.
 const VARIANTS := 24
 ## A citizen's height, against the look's: between 1 - this and 1 + this.
@@ -100,6 +102,17 @@ static func citizen_look(crowd_seed: int, citizen: int) -> CharacterAppearance:
 			_worn.clear()
 		_worn[key] = coloured(appearance(crowd_seed, variant), key[1])
 	return _worn[key]
+
+
+## Whether citizen [param citizen] is dressed for a mine: shoes on, legs covered.
+static func fit_for_mine(crowd_seed: int, citizen: int) -> bool:
+	var shod := false
+	for worn: Array in appearance(crowd_seed, variant_of(crowd_seed, citizen)).garments:
+		var garment: Dictionary = CharacterAppearance.catalogue()["garments"][worn[0]]
+		if garment["id"] == SHORTS:
+			return false
+		shod = shod or (garment["zones"] as Array).has("9")
+	return shod
 
 
 ## A number 0..1 specific to a citizen, for what must not be in step (the walk's phase).

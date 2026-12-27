@@ -55,6 +55,16 @@ static func work_of(village_seed: int, citizen: int, places: Array) -> int:
 	return production[int(CrowdPlan.brigade_unit(village_seed, citizen, 2) * production.size()) % production.size()]
 
 
+## Those of the first [param count] citizens who work in a building whose scene's name starts with [param scenes]. Pure.
+static func staff_of(village_seed: int, count: int, places: Array, scenes: String) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	for c in count:
+		var work := work_of(village_seed, c, places)
+		if work >= 0 and str(places[work].get("scene", "")).begins_with(scenes):
+			out.append(c)
+	return out
+
+
 ## The status of [param citizen], who works at [param work_scene] (a scene's name, "" for nowhere), in a village whose
 ## production has [param shares] of each. Refugees are drawn from the other end: more of them makes nobody lose their
 ## place, they stand where itinerant workers did. Pure.

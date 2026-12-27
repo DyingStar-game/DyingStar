@@ -44,3 +44,12 @@ func test_the_simulator_says_how_many_refugees_there_are_and_they_take_nobodys_p
 	assert_eq(CrowdStatus.shares_from(null), CrowdStatus.AT_PRODUCTION, "a simulator that does not say")
 	var facts := { "villageId": "v", "identitySeed": "s", "crowd": 3, "revision": 0, "statuses": { "refugee": 0.4 } }
 	assert_eq(CrowdSnapshot.from_facts(facts).statuses, { "refugee": 0.4, "worker": 0.0, "foreman": 0.0 })
+
+
+func test_the_staff_of_the_mine_are_those_who_work_there() -> void:
+	var places := CrowdPlaces.of_scene(VILLAGE)
+	var staff := CrowdStatus.staff_of(SEED, 500, places, "mine_")
+	assert_gt(staff.size(), 50)
+	for c in staff:
+		assert_true(str(places[CrowdStatus.work_of(SEED, c, places)]["scene"]).begins_with("mine_"))
+	assert_eq(CrowdStatus.staff_of(SEED, 500, [], "mine_").size(), 0)
