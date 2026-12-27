@@ -185,3 +185,19 @@ func test_the_executives_of_a_village_head_the_companies_that_sit_there() -> voi
 	assert_true(clerk["g"] in ["f", "m"] and clerk["k"] != "", "named and found by the others")
 	snapshot.heads.clear()
 	assert_eq(CROWD_BORROW_SERVER.heads_among(snapshot, places).size(), 0)
+
+
+func test_a_convoy_is_news_to_all_and_more_to_those_it_moves() -> void:
+	var s := CrowdSnapshot.new()
+	s.day_s = 90000.0
+	s.rules.convoy_at = 1800050000.0
+	s.rules.convoy_share = 0.04
+	s.convoy_talk_to = 1800400000.0
+	s._movers = { 3: null, 4: null }
+	s.rules.kept = { 4: 4 }
+	var told := func(at: float) -> Array:
+		s.set_time(at, at)
+		return [3, 4, 5].map(func(c: int) -> Dictionary: return CROWD_BORROW_SERVER.convoy_of(s, c))
+	assert_eq(told.call(1799900000.0), [{ "z": true }, {}, {}])
+	assert_eq(told.call(1800200000.0), [{ "y": true, "a": true }, { "y": true }, { "y": true }])
+	assert_eq(told.call(1800400001.0), [{}, {}, {}])

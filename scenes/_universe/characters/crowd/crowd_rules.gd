@@ -2,13 +2,15 @@ class_name CrowdRules
 extends RefCounted
 
 ## What the simulator decides of a village's life and every machine must know alike to draw the same people: how long the
-## itinerant workers stay, whom the transfers spare, the curfew, an officer's inspection. The server reads it with the
+## itinerant workers stay, whom the transfers spare, the curfew, an officer's inspection, a convoy of refugees. The server reads it with the
 ## crowd's facts and replicates it as one short string (CrowdSnapshot.PROP_RULES); nothing else is sent: who is there on
 ## which day is worked out from it and the shared clock.
 
 ## A citizen is a place in the village (a bunk, a work post: 0..size-1) and whoever holds it now. The one who holds place 17
 ## for the n-th time is number n * PLACES + 17: their name, colours, size and memories go by that number, their day by the place.
 const PLACES := 100000
+## Hour of the village's day a convoy passes at.
+const CONVOY_HOUR := 10.0
 
 ## Real days an itinerant worker stays at most (0: nobody is ever transferred).
 var transfer_days := 0.0
@@ -21,6 +23,11 @@ var inspection_from := 0.0
 var inspection_to := 0.0
 ## Shares of the workers and foremen among those at the production (CrowdStatus): they hold their post, the others move on.
 var settled_share := float(CrowdStatus.AT_PRODUCTION[CrowdStatus.WORKER]) + float(CrowdStatus.AT_PRODUCTION[CrowdStatus.FOREMAN])
+## The last convoy of refugees or the next one: a moment (unix seconds; 0: none) of the day it passes on, its rank, and the share
+## of the production's posts it changes the people of (they came with the one before, and leave with it).
+var convoy_at := 0.0
+var convoy_number := 0
+var convoy_share := 0.0
 ## Place -> the citizen who holds it for good (they count for players).
 var kept: Dictionary = {}
 
@@ -43,6 +50,11 @@ static func from_facts(facts: Dictionary) -> CrowdRules:
 	if inspection is Array and (inspection as Array).size() == 2:
 		out.inspection_from = _number(inspection[0])
 		out.inspection_to = _number(inspection[1])
+	var convoy: Variant = (events as Dictionary).get("convoy") if events is Dictionary else null
+	if convoy is Dictionary:
+		out.convoy_at = maxf(_number(convoy.get("at")), 0.0)
+		out.convoy_number = maxi(int(_number(convoy.get("number"))), 1)
+		out.convoy_share = snappedf(clampf(_number(convoy.get("share")), 0.0, 1.0), 0.0001)
 	var said: Variant = facts.get("kept")
 	out._keep(said if said is Array else [])
 	return out
@@ -64,7 +76,8 @@ func to_wire() -> String:
 	var who: Array = kept.values()
 	who.sort()
 	return ";".join([String.num(transfer_days, 3), String.num(curfew_hour, 2), String.num(settled_share, 4), str(int(inspection_from)),
-			str(int(inspection_to)), ",".join(who.map(func(c: int) -> String: return str(c))), String.num(hour_shift, 2)])
+			str(int(inspection_to)), ",".join(who.map(func(c: int) -> String: return str(c))), String.num(hour_shift, 2),
+			str(int(convoy_at)), str(convoy_number), String.num(convoy_share, 4)])
 
 
 ## [member hour_shift] alone, read at every look. Pure.
@@ -75,7 +88,7 @@ static func hour_shift_of(wire: String) -> float:
 static func from_wire(wire: String) -> CrowdRules:
 	var out := CrowdRules.new()
 	var parts := wire.split(";")
-	if parts.size() != 7:
+	if parts.size() != 10:
 		return out
 	out.transfer_days = parts[0].to_float()
 	out.curfew_hour = parts[1].to_float()
@@ -84,6 +97,9 @@ static func from_wire(wire: String) -> CrowdRules:
 	out.inspection_to = parts[4].to_float()
 	out._keep(Array(parts[5].split(",", false)).map(func(c: String) -> int: return c.to_int()))
 	out.hour_shift = parts[6].to_float()
+	out.convoy_at = parts[7].to_float()
+	out.convoy_number = parts[8].to_int()
+	out.convoy_share = parts[9].to_float()
 	return out
 
 
@@ -100,6 +116,28 @@ static func day_of(reference: float, day_s: float, lag: float) -> int:
 
 static func start_of(day: int, day_s: float, lag: float) -> float:
 	return (day - lag / 24.0) * day_s
+
+
+## Whether whoever holds [param place] came with a convoy and leaves with the next: the uppermost of the refugees' draws
+## (CrowdStatus.of), among those who live by day ([param lag]). Pure.
+func comes_by_convoy(village_seed: int, place: int, moves_on: bool, lag: float) -> bool:
+	return (convoy_at > 0.0 and moves_on and lag == 0.0
+			and CrowdPlan.unit(village_seed, place, CrowdStatus.SALT_STATUS) >= 1.0 - convoy_share)
+
+
+## The day of the village the convoy passes on, its sun [param sun_s] ahead of the shared time.
+func convoy_day(sun_s: float, day_s: float) -> int:
+	return day_of(convoy_at + sun_s, day_s, 0.0)
+
+
+## Whether the convoy has passed at [param reference] (CrowdSnapshot.reference).
+func has_passed(reference: float, sun_s: float, day_s: float) -> bool:
+	return convoy_at > 0.0 and reference >= (convoy_day(sun_s, day_s) + CONVOY_HOUR / 24.0) * day_s
+
+
+## Who holds the place [param place] of [method comes_by_convoy]: whom the last convoy that [param passed] brought.
+func newcomer(place: int, passed: bool) -> int:
+	return place + PLACES * (convoy_number if passed else convoy_number - 1)
 
 
 ## Who holds the place [param place] on [param day]. [param moves_on]: the post is one of those people are transferred from

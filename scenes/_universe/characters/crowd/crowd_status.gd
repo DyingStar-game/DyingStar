@@ -31,7 +31,7 @@ const POSTS := {
 ## takes refugees in has more of them).
 const AT_PRODUCTION := { REFUGEE: 0.05, WORKER: 0.03, FOREMAN: 0.03 }
 
-const _SALT_STATUS := 50
+const SALT_STATUS := 50
 
 
 ## The index in [param places] of where [param citizen] works, -1 when there is nowhere. Pure.
@@ -71,7 +71,7 @@ static func staff_of(village_seed: int, count: int, places: Array, scenes: Strin
 static func of(village_seed: int, citizen: int, work_scene: String, shares: Dictionary = AT_PRODUCTION) -> String:
 	if POSTS.has(work_scene):
 		return POSTS[work_scene][1]
-	var draw := CrowdPlan.unit(village_seed, citizen, _SALT_STATUS)
+	var draw := CrowdPlan.unit(village_seed, citizen, SALT_STATUS)
 	if draw >= 1.0 - float(shares.get(REFUGEE, 0.0)):
 		return REFUGEE
 	for status: String in [WORKER, FOREMAN]:
@@ -84,7 +84,7 @@ static func of(village_seed: int, citizen: int, work_scene: String, shares: Dict
 ## Whether [param citizen]'s post is one people are transferred from: itinerant workers and refugees, never the few who have
 ## a place of their own ([param settled_share]: workers and foremen of the production). Pure.
 static func moves_on(village_seed: int, citizen: int, work_scene: String, settled_share: float) -> bool:
-	return not POSTS.has(work_scene) and CrowdPlan.unit(village_seed, citizen, _SALT_STATUS) >= settled_share
+	return not POSTS.has(work_scene) and CrowdPlan.unit(village_seed, citizen, SALT_STATUS) >= settled_share
 
 
 ## The simulator's `statuses` ([param said]) as [method of] takes them; the lore's when it says nothing (an older one). Pure.

@@ -265,6 +265,7 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	_said[npc_id] = -1
 	var lent := _lent(village, snapshot, citizen)
 	lent.merge(_around(village, snapshot, seen["local"]))
+	lent.merge(convoy_of(snapshot, citizen))
 	npc.call("server_send_properties_to_client", { "lent": lent })
 	return true
 
@@ -280,8 +281,7 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 	var routes: CrowdRoutes = CrowdPlaces.routes_of_scene(str(village.get("spawn_scene")))
 	var plan := CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s, snapshot.rules)
 	if who < 0:
-		var today := CrowdRules.day_of(snapshot.reference, snapshot.day_s, plan.lag)
-		who = snapshot.rules.holder(seed_value, citizen, plan.moves_on, today, snapshot.day_s)
+		who = snapshot.holder(citizen, places, routes)
 	var lent := { "c": who, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
 	lent.merge(day_of(plan))
@@ -324,14 +324,12 @@ static func _is(status: String, snapshot: CrowdSnapshot, citizen: int, places: A
 
 
 ## What goes on around the citizen who stands at [param local], as they would tell it: a guard who hears them, an officer's
-## inspection, a convoy of refugees.
+## inspection.
 func _around(village: Node3D, snapshot: CrowdSnapshot, local: Vector3) -> Dictionary:
 	var out := {}
 	var now := Globals.reference_time()
 	if now >= snapshot.rules.inspection_from and now < snapshot.rules.inspection_to:
 		out["i"] = true
-	if snapshot.convoy:
-		out["y"] = true
 	if snapshot.work_is_short:
 		out["l"] = true
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
@@ -343,6 +341,21 @@ func _around(village: Node3D, snapshot: CrowdSnapshot, local: Vector3) -> Dictio
 			out["q"] = true
 			out["u"] = _person(snapshot, c, places)
 			break
+	return out
+
+
+## What the convoy of refugees is to [param citizen]: "y" it came these days, "a" and they came with it, "z" it comes soon and
+## they leave with it. Pure.
+static func convoy_of(snapshot: CrowdSnapshot, citizen: int) -> Dictionary:
+	var out := {}
+	var moves := snapshot.is_mover(citizen)
+	if not snapshot.rules.has_passed(snapshot.reference, snapshot.sun_s, snapshot.day_s):
+		if moves and snapshot.rules.convoy_at > 0.0:
+			out["z"] = true
+	elif snapshot.reference - snapshot.sun_s < snapshot.convoy_talk_to:
+		out["y"] = true
+		if moves:
+			out["a"] = true
 	return out
 
 

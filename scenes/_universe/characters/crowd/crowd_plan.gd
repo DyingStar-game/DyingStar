@@ -234,6 +234,17 @@ class Profile:
 	var face_meal := Vector3.ZERO
 	var meal_out: Leg = null
 	var meal_back: Leg = null
+	## A day lived otherwise from one midnight to the next (null: the usual one).
+	var move: Move = null
+
+
+## What takes the place of a citizen's whole day (crowd_convoy.gd).
+class Move:
+	extends RefCounted
+
+
+	func at(_p: Profile, _hour: float) -> Dictionary:
+		return {}
 
 
 static func _leg(from: int, a: Vector3, to: int, b: Vector3, spot_a: Vector3, spot_b: Vector3, line: Vector3,
@@ -526,6 +537,8 @@ static func at(p: Profile, hour: float) -> Dictionary:
 	if not p.has_home:
 		return { "activity": Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
 	var h := fposmod(hour + p.lag, 24.0)
+	if p.move != null:
+		return p.move.at(p, h)
 	if h < p.wake:
 		return _asleep(p)
 	if h < p.wake + p.door_h:

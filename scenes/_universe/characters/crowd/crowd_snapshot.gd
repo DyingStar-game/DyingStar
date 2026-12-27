@@ -30,10 +30,10 @@ var statuses: Dictionary = CrowdStatus.AT_PRODUCTION
 var rules := CrowdRules.new()
 ## Who heads a company of the power and lives here: `{ "id": corporation, "n": its name, "t": their title }`, then who holds an
 ## office of the village (`"f": true`, "id" its political entity, "n" its name); the server gives each a citizen
-## (CrowdBorrowServer). Whether a convoy of refugees came lately, whether the site lacks goods to work. Only the server
-## reads them: not on the wire.
+## (CrowdBorrowServer). Until when (unix s) the village talks of the convoy of refugees, whether the site lacks goods to work.
+## Only the server reads them: not on the wire.
 var heads: Array = []
-var convoy := false
+var convoy_talk_to := 0.0
 var work_is_short := false
 ## The time the day is read at, which whoever looks sets before a look: which day it is, 0: day zero. That of the village's sun
 ## (PoiVillages.crowd_time), [member sun_s] ahead of the shared time (Globals.reference_time).
@@ -55,6 +55,7 @@ var _runs_key := ""
 var _runs_to := -INF
 var _schedule: Array = []  # CrowdSnapshot.Alert.schedule
 const RUNS_AHEAD_S := 0.6
+const Convoy := preload("res://scenes/_universe/characters/crowd/crowd_convoy.gd")
 
 
 ## A snapshot from the simulator's answer ([param facts]: the village population facts), or null when it is not one:
@@ -90,7 +91,8 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 					"f": true })
 	out.work_is_short = bool(d.get("workIsShort", false))
 	var events: Variant = d.get("events")
-	out.convoy = events is Dictionary and bool((events as Dictionary).get("convoy", false))
+	var convoy: Variant = (events as Dictionary).get("convoy") if events is Dictionary else null
+	out.convoy_talk_to = CrowdRules._number((convoy as Dictionary).get("until")) if convoy is Dictionary else 0.0
 	return out
 
 
@@ -207,6 +209,9 @@ var _made_seed := ""
 var _made_rules := ""
 ## The same people's days under inspection (rules.is_strict), empty when none is in sight.
 var _strict: Array[CrowdPlan.Profile] = []
+## Place -> its day when a convoy passes (crowd_convoy.gd), for those whose people it changes; worked out with the days.
+var _movers: Dictionary = {}
+var _movers_known := false
 var _seed_hash := 0
 
 
@@ -242,13 +247,15 @@ func adopt(older: CrowdSnapshot) -> void:
 	_made_seed = older._made_seed
 	_made_rules = older._made_rules
 	_strict = older._strict.duplicate()
+	_movers = older._movers
+	_movers_known = older._movers_known and older.drawn() == drawn()
 	_seed_hash = older._seed_hash
 	_known_to = older._known_to
 
 
 ## Whether everyone's day over [param places] and [param routes] is worked out: plan then only reads (several threads may).
 func has_days(places: Array, routes: CrowdRoutes) -> bool:
-	return _is_made_with(places, routes) and _known_to >= drawn() and _profiles.size() >= size
+	return _is_made_with(places, routes) and _known_to >= drawn() and _movers_known and _profiles.size() >= size
 
 
 ## Work out everyone's day. One thread at a time, and no other looks at this crowd before has_days says so
@@ -258,7 +265,21 @@ func know_days(places: Array, routes: CrowdRoutes) -> void:
 		_profile(c, places, routes)
 		if not _strict.is_empty():
 			_strict_profile(c)
+	_know_movers()
 	_known_to = drawn()
+
+
+## In the file, the nearest numbers follow each other: a brigade leaves its dormitory, and comes, together.
+func _know_movers() -> void:
+	var movers := {}
+	for c in drawn():
+		var p := _profiles[c]
+		if rules.comes_by_convoy(_seed_hash, c, p.moves_on, p.lag):
+			var day := CrowdPlan.profile(_seed_hash, c, _made_places, _made_routes, day_s, rules)
+			if Convoy.plan(day, _seed_hash, c, movers.size(), _made_places, _made_routes, day_s):
+				movers[c] = day
+	_movers = movers
+	_movers_known = true
 
 
 func _is_made_with(places: Array, routes: CrowdRoutes) -> bool:
@@ -268,7 +289,8 @@ func _is_made_with(places: Array, routes: CrowdRoutes) -> bool:
 
 ## What of the rules the days depend on.
 func _rules_key() -> String:
-	return "%s;%s;%s" % [rules.curfew_hour, rules.settled_share, rules.inspection_to > 0.0]
+	return "%s;%s;%s;%s" % [rules.curfew_hour, rules.settled_share, rules.inspection_to > 0.0,
+			rules.convoy_share if rules.convoy_at > 0.0 else 0.0]
 
 
 func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
@@ -279,6 +301,8 @@ func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Pro
 		_made_seed = identity_seed
 		_made_rules = _rules_key()
 		_strict.clear()
+		_movers = {}
+		_movers_known = false
 		if rules.inspection_to > 0.0:
 			_strict.resize(size)
 		_seed_hash = village_seed()
@@ -307,9 +331,21 @@ func set_time(village_time: float, shared_time: float) -> void:
 	sun_s = village_time - shared_time
 
 
-## The day [param citizen] is living: under inspection, it is another one.
+## Whether the convoys change who holds the place [param citizen] (days known): not of one who is kept.
+func is_mover(citizen: int) -> bool:
+	return _movers.has(citizen) and not rules.kept.has(citizen)
+
+
+## Those who leave with the convoy or come with it, on the day it passes: place -> day.
+func movers_today() -> Dictionary:
+	return _movers if rules.convoy_at > 0.0 and CrowdRules.day_of(reference, day_s, 0.0) == rules.convoy_day(sun_s, day_s) else {}
+
+
+## The day [param citizen] is living: under inspection, or when a convoy passes for them, it is another one.
 func _today(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
 	var p := _profile(citizen, places, routes)
+	if is_mover(citizen) and not movers_today().is_empty():
+		return _movers[citizen]
 	if _strict.is_empty() or not rules.is_strict(
 			CrowdRules.start_of(CrowdRules.day_of(reference, day_s, p.lag), day_s, p.lag) - sun_s):
 		return p
@@ -324,6 +360,8 @@ func day_plan(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Pro
 ## Who holds the place [param citizen] now: the number their name, colours and memories go by (CrowdRules.PLACES).
 func holder(citizen: int, places: Array, routes: CrowdRoutes) -> int:
 	var p := _profile(citizen, places, routes)
+	if is_mover(citizen):
+		return rules.newcomer(citizen, rules.has_passed(reference, sun_s, day_s))
 	return rules.holder(_seed_hash, citizen, p.moves_on, CrowdRules.day_of(reference, day_s, p.lag), day_s)
 
 
@@ -333,7 +371,7 @@ var _holders_of := []
 
 ## [method holder] of everyone drawn. The same array until somebody may have changed. One thread at a time, days known.
 func holders(places: Array, routes: CrowdRoutes) -> PackedInt32Array:
-	var key := [floori(2.0 * reference / day_s), drawn(), rules.to_wire(), identity_seed]
+	var key := [floori(2.0 * reference / day_s), rules.has_passed(reference, sun_s, day_s), drawn(), rules.to_wire(), identity_seed]
 	if _holders_of != key:
 		var out := PackedInt32Array()
 		out.resize(drawn() if not places.is_empty() else 0)
