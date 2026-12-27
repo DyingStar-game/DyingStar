@@ -82,7 +82,7 @@ var _shade: float = 0.0
 ## For the character [param made] by FaceFromPhoto.make().
 func _init(made: Dictionary) -> void:
 	_photo = made["seen"]
-	_made = {"look": made["look"], "weights": made["weights"], "read": made["read"], "near": float(_photo.get("near", -1.0))}
+	_made = {"look": made["look"], "weights": made["weights"], "read": made["read"], "near": float(made.get("near", -1.0))}
 	_rival = made.get("rival", null)
 	if _rival != null:
 		rounds += 1
