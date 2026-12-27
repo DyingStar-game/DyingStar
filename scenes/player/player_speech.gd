@@ -9,6 +9,8 @@ const PersonAim := preload("res://scenes/player/person_aim.gd")
 
 ## Over the head of somebody speaking.
 const MARK := "…"
+## The same words again within this long (s) are the same line, replicated twice as a zone is entered.
+const SAME_LINE_S := 6.0
 
 ## Something the player asked for was refused: [param text] tells why.
 signal refused(text: String)
@@ -22,6 +24,8 @@ var _mark: Label = null
 var _babble: SpeechBabble = null
 var _subtitles: Subtitles = null
 var _sight_ray: RayCast3D = null
+var _last_line := ""
+var _last_line_ms := 0
 ## We asked to talk to a citizen and wait for the answer; the number of the last answer seen.
 var _asked := false
 var _last_answer := ""
@@ -142,7 +146,7 @@ func _speak(text: String, to: String, live: bool) -> void:
 	if _mark != null:
 		_mark.text = "" if text.is_empty() else MARK
 		_mark.visible = not text.is_empty()
-	if text.is_empty() or not live:
+	if text.is_empty() or not live or _is_said_again(text):
 		return
 	_tell_us(text, to)
 	if body.is_npc and body.puppet != null:  # a player has a voice of their own
@@ -150,6 +154,13 @@ func _speak(text: String, to: String, live: bool) -> void:
 			_babble = SpeechBabble.new()
 			body.puppet.add_child(_babble)
 		_babble.say(text)
+
+
+func _is_said_again(text: String) -> bool:
+	var again: bool = text == _last_line and Time.get_ticks_msec() - _last_line_ms < SAME_LINE_S * 1000.0
+	_last_line = text
+	_last_line_ms = Time.get_ticks_msec()
+	return again
 
 
 ## What this body says, in our subtitles and our chat.
