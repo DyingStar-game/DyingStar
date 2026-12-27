@@ -3,6 +3,8 @@ extends CanvasLayer
 ## What the people around us say, low on the screen (SubtitleQueue): what is said to us plainly, what we overhear smaller
 ## and dimmer, with an arrow towards a speaker out of view. One for the local player, made at the first word.
 
+## Sets the background's opacity from how bright the scene is behind it.
+const BACK_SHADER := preload("res://ui/direct_chat/subtitle_back.gdshader")
 const LAYER := 14
 const NODE_NAME := "Subtitles"
 ## The bottom edge, as a share of the screen's height, and the widest line, as a share of its width.
@@ -10,7 +12,7 @@ const BOTTOM_SHARE := 0.86
 const WIDTH_SHARE := 0.5
 const TO_ME_SIZE := 22
 const OVERHEARD_SIZE := 17
-const OVERHEARD_ALPHA := 0.7
+const OVERHEARD_ALPHA := 0.8
 const FADE_S := 0.15
 ## Room left to the label past the measured words (px), or it would wrap the last one.
 const ROUNDING := 4.0
@@ -98,13 +100,16 @@ func _row(body: WeakRef) -> Dictionary:
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var back := StyleBoxFlat.new()
-	back.bg_color = Color(ServiceStyle.BG, 0.72)
+	back.bg_color = Color(ServiceStyle.BG, 1.0)
 	back.set_corner_radius_all(6)
 	back.content_margin_left = 14
 	back.content_margin_right = 14
 	back.content_margin_top = 5
 	back.content_margin_bottom = 6
 	panel.add_theme_stylebox_override("panel", back)
+	var tint := ShaderMaterial.new()
+	tint.shader = BACK_SHADER
+	panel.material = tint
 	var label := RichTextLabel.new()
 	label.bbcode_enabled = true
 	label.fit_content = true
@@ -126,7 +131,13 @@ func _write(speaker: String) -> void:
 	if entry == null:
 		return
 	var panel: Control = row["panel"]
-	panel.modulate.a = clampf((_now() - float(row["born"])) / FADE_S, 0.0, 1.0) * (1.0 if entry.to_me else OVERHEARD_ALPHA)
+	panel.modulate.a = clampf((_now() - float(row["born"])) / FADE_S, 0.0, 1.0)
+	# The words alone are dimmer: their background keeps them readable in front of a bright scene.
+	(row["label"] as Control).modulate.a = 1.0 if entry.to_me else OVERHEARD_ALPHA
+	var screen := get_viewport().get_visible_rect().size
+	var box := panel.get_global_rect()
+	(panel.material as ShaderMaterial).set_shader_parameter("area",
+			Vector4(box.position.x / screen.x, box.position.y / screen.y, box.size.x / screen.x, box.size.y / screen.y))
 	var side := _side(row["body"].get_ref())
 	var before := "◀  " if side < 0 else ""
 	var words := "  %s%s" % [entry.text(), "  ▶" if side > 0 else ""]
@@ -139,7 +150,7 @@ func _write(speaker: String) -> void:
 	var label: RichTextLabel = row["label"]
 	label.add_theme_font_size_override("normal_font_size", size)
 	label.add_theme_font_size_override("bold_font_size", size)
-	var widest: float = get_viewport().get_visible_rect().size.x * WIDTH_SHARE - 30.0
+	var widest: float = screen.x * WIDTH_SHARE - 30.0
 	label.custom_minimum_size.x = fitting_width(before, entry.name, words, size, widest)
 	label.text = bbcode
 
