@@ -117,6 +117,10 @@ const LOPSIDED_BROWS: float = 0.12
 ## skin_measure.py): their median rises nearly linearly from the mid-twenties and keeps rising past 60.
 const WRINKLES_FROM_YEARS: float = 22.0
 const WRINKLES_FULL_AT_YEARS: float = 70.0
+## A woman wears those of somebody older, from none at WOMAN_LINED's x to WOMAN_LINES years at its y: with a man's lines, those of FFHQ past
+## 45 were read as years younger than their photos (FairFace).
+const WOMAN_LINED := Vector2(30.0, 50.0)
+const WOMAN_LINES: float = 12.0
 const MAX_BYTES: int = HEADER_BYTES + 2 * MAX_MODIFIERS + 1 + 3 * MAX_GARMENTS
 const CATALOGUE_PATH: String = "res://assets/_universe/characters/human/human_catalogue.json"
 ## What real faces do with some sliders (tools/character/face_survey/stats.py, from FFHQ's adults): how far
@@ -587,8 +591,13 @@ func lid_room() -> float:
 ## How much more one half of this person's face moves than the other when it expresses something, as a share: at the mouth
 ## (x) and at the brows (y). Nobody smiles evenly; a face that does looks made.
 func lopsided() -> Vector2:
+	return lopsided_of(skin_seed)
+
+
+## lopsided() of whoever has [param skin].
+static func lopsided_of(skin: int) -> Vector2:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = hash([skin_seed, "lopsided"])
+	rng.seed = hash([skin, "lopsided"])
 	return Vector2(clampf(rng.randfn(0.0, LOPSIDED_MOUTH), -0.25, 0.25), clampf(rng.randfn(0.0, LOPSIDED_BROWS), -0.3, 0.3))
 
 
@@ -712,6 +721,7 @@ const EYE_TINTS: Array[Color] = [
 	Color(0.352, 0.370, 0.392),
 	Color(0.145, 0.070, 0.036),
 	Color(0.342, 0.203, 0.078),
+	Color(0.297, 0.229, 0.143),
 ]
 
 
@@ -721,7 +731,6 @@ func eye_tint() -> Color:
 
 
 ## The head of hair as HairGroom grows it, or null for none.
-	Color(0.297, 0.229, 0.143),
 func hair_cut() -> HairCut:
 	if hair == 0:
 		return null
@@ -822,9 +831,14 @@ static func pigment_colour(hair_eumelanin: float, hair_pheomelanin: float, hair_
 	return c.lerp(Color(0.72, 0.71, 0.69), hair_grey)
 
 
-## The expression lines of a typical face of [param age] years (0..1).
-static func wrinkles_at(age: float) -> float:
-	return clampf((age - WRINKLES_FROM_YEARS) / (WRINKLES_FULL_AT_YEARS - WRINKLES_FROM_YEARS), 0.0, 1.0)
+## The expression lines of a typical face of [param age] years (0..1), a woman's or not.
+static func wrinkles_at(age: float, female: bool) -> float:
+	return clampf((lined_years(age, female) - WRINKLES_FROM_YEARS) / (WRINKLES_FULL_AT_YEARS - WRINKLES_FROM_YEARS), 0.0, 1.0)
+
+
+## The age whose lines a face of [param age] years wears (WOMAN_LINES).
+static func lined_years(age: float, female: bool) -> float:
+	return age + (smoothstep(WOMAN_LINED.x, WOMAN_LINED.y, age) * WOMAN_LINES if female else 0.0)
 
 
 ## The shadows under the eyes of a typical face of [param age] years (0..1): they deepen from 30 to 70.
@@ -837,7 +851,7 @@ func skin_defaults() -> void:
 	var age: float = years()
 	freckles = 0.0
 	moles = 0.3
-	wrinkles = wrinkles_at(age)
+	wrinkles = wrinkles_at(age, is_female())
 	redness = 0.35 * (1.0 - skin_tone * 0.7)
 	eye_bags = eye_bags_at(age)
 	unevenness = 0.3

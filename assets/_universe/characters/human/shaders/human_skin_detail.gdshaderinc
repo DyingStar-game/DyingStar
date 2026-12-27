@@ -14,6 +14,9 @@ const float LINE_LAYOUTS = 4.0;
 const float LINE_SLOPE = 0.8;
 // Which of them an expression deepens: R the forehead's, G the frown's, B those round the eyes, A those beside the mouth.
 uniform sampler2D line_zone_texture : filter_linear, repeat_disable;
+// Beside a line is where this level of detail of the map (3 mm a texel) is at least this deep in one.
+const float LINE_NEAR = 0.08;
+const float LINE_NEAR_LOD = 2.0;
 // How deep a person's lines are at rest where their complexion's alpha is 1 (ComplexionMaps.LINES_FULL).
 const float LINES_FULL = 2.5;
 // What a smile does to the skin (tangent-space slopes, 0.5 = flat): RG = its folds (nasolabial folds, the
@@ -35,6 +38,8 @@ uniform float line_dullness : hint_range(0.0, 1.0) = 0.9;
 uniform float freckle_scale = 115.0;
 // Moles across the zone's UV square: higher = more, smaller.
 uniform float mole_scale = 16.0;
+// The same of its sides: they drew a wet white stroke along every deep one, as from a corner of the mouth to the chin.
+uniform float line_sides : hint_range(0.0, 1.0) = 0.8;
 // How much a freckle darkens the skin at full strength, 0..1.
 uniform float freckle_darkness : hint_range(0.0, 1.0) = 0.62;
 // Redness everyone has on their hands and limbs, whatever their redness amount, 0..1 (a face's is its complexion's).
@@ -377,10 +382,13 @@ vec3 skin_details_lines(vec2 uv, float lined) {
 	}
 	float pick = skin_marks.z * LINE_LAYOUTS * 2.0;
 	float turned = step(LINE_LAYOUTS, pick);
-	vec3 line = texture(line_maps, vec3(mix(uv.x, 1.0 - uv.x, turned), uv.y, mod(floor(pick), LINE_LAYOUTS))).rgb;
-	float depth = lined + dot(texture(line_zone_texture, uv), face_lines);
+	vec3 at = vec3(mix(uv.x, 1.0 - uv.x, turned), uv.y, mod(floor(pick), LINE_LAYOUTS));
+	vec3 line = texture(line_maps, at).rgb;
+	float told = dot(texture(line_zone_texture, uv), face_lines);
+	// (Its lines alone: the hills between them are those of a skin that has lost its hold, and a smile raised them on a face of twenty.)
+	float near = told > 0.0 ? smoothstep(0.0, LINE_NEAR, 1.0 - textureLod(line_maps, at, LINE_NEAR_LOD).b) : 0.0;
 	vec2 slope = (line.rg * 2.0 - 1.00392) * LINE_SLOPE;
-	return vec3(slope.x * (1.0 - 2.0 * turned), slope.y, 1.0 - line.b) * depth;
+	return vec3(vec2(slope.x * (1.0 - 2.0 * turned), slope.y) * (lined + told * near), (1.0 - line.b) * (lined + told));
 }
 
 // What a smile does to the skin here: xy = the slope of its folds and dimples, z = how much of them there is, 0..1.

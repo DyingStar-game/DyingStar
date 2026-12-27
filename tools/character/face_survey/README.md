@@ -57,6 +57,8 @@ cd ~/datasets/ffhq
    0.87 / 0.88 / 0.70 / 0.67, cheeks 1.25 / 0.97 / 0.85 / 0.75, chin 0.96 / 0.83 / 0.83 / 0.80, nose 0.91 / 0.85 / 0.86 /
    1.02 (before: forehead 0.51 / 0.47 / 0.44 / 0.55). A photo's widest band also holds its light and its folds.
    `lines_measure.py`: the same where a face has its lines (crow's feet, under the eyes, frown, forehead, from the nose to the
+   `relief_by_light.py`: the same relief by how light the skin is, against people of the same sex and age (few photos show a dark skin
+   past forty): what `ComplexionMaps.LINES_BY_TONE` is set on.
    mouth, under its corners), by sex and age, on photos of people at rest: what `ComplexionMaps.LINES_MAN` and `LINES_WOMAN` are
    set on. Not of the same people, so any of ours will do (`photo_pairs.tscn --looks`).
    `shade_measure.py`: what colour a face takes in its own shade, on photos and on our renders: what `SHADE_TINT`

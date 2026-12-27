@@ -118,14 +118,24 @@ func test_people_seen_from_afar_leave_room_for_the_nearest() -> void:
 
 func test_lines_come_with_age_and_are_one_s_own() -> void:
 	for sex: float in [-1.0, 1.0]:
-		var young: PackedFloat32Array = ComplexionMaps.line_depths(0.0, sex, -1)
-		var old: PackedFloat32Array = ComplexionMaps.line_depths(1.0, sex, -1)
-		assert_eq(young.size(), ComplexionMaps.LINES_MAN.size())
-		for zone in young.size():
-			assert_lt(young[zone], 0.2, "zone %d: a young face is smooth" % zone)
-			assert_gt(old[zone], young[zone] * 2.0, "zone %d: an old one is lined" % zone)
-	assert_eq(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 12), "whose they are does not change")
-	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 12), ComplexionMaps.line_depths(0.7, 0.0, 13), "nor are they everyone's")
+		for tone: float in [0.0, 0.5, 1.0]:
+			var young: PackedFloat32Array = ComplexionMaps.line_depths(0.0, sex, tone, -1)
+			var old: PackedFloat32Array = ComplexionMaps.line_depths(1.0, sex, tone, -1)
+			assert_eq(young.size(), ComplexionMaps.LINES_MAN.size())
+			for zone in young.size():
+				assert_lt(young[zone], 0.2, "zone %d: a young face is smooth" % zone)
+				assert_gt(old[zone], young[zone] * 2.0, "zone %d: an old one is lined" % zone)
+	assert_eq(ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), "whose they are does not change")
+	assert_ne(ComplexionMaps.line_depths(0.7, 0.0, 0.3, 12), ComplexionMaps.line_depths(0.7, 0.0, 0.3, 13), "nor are they everyone's")
+
+
+# Was (2026-12-27): as deep on every skin, a woman of 46 with a dark one was read as 61, fair ones of her age as 35.
+func test_lines_are_deeper_on_a_fair_skin() -> void:
+	var fair: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.1, -1)
+	var dark: PackedFloat32Array = ComplexionMaps.line_depths(1.0, 1.0, 0.8, -1)
+	for zone in fair.size():
+		assert_between(fair[zone] / dark[zone], 1.2, 1.6, "zone %d" % zone)
+	assert_eq(ComplexionMaps.line_depths(0.0, 1.0, 0.1, -1), ComplexionMaps.line_depths(0.0, 1.0, 0.8, -1), "a young face: as smooth")
 
 
 func test_the_shader_reads_lines_as_deep_as_they_are_told() -> void:
@@ -134,7 +144,7 @@ func test_the_shader_reads_lines_as_deep_as_they_are_told() -> void:
 	assert_not_null(found)
 	assert_eq(float(found.get_string(1)), ComplexionMaps.LINES_FULL)
 	for full: Array in [ComplexionMaps.LINES_MAN, ComplexionMaps.LINES_WOMAN]:
-		assert_lt(full.max(), ComplexionMaps.LINES_FULL, "the deepest fits, and some more than it")
+		assert_lt(full.max() * ComplexionMaps.LINES_BY_TONE.x, ComplexionMaps.LINES_FULL, "the deepest fits, and some more than it")
 
 
 # Every upper lid was a smooth ball, then every one had the same dark crescent.

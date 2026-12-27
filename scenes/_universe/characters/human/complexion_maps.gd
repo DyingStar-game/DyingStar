@@ -39,10 +39,15 @@ const LINES_FULL: float = 2.5
 ## first how often those of FFHQ traced by hand (FFHQ-Wrinkle, 601 faces) have one there before 35 and past 50, then what
 ## leaves each zone with the contrast photos of that sex and age have there, between 0.6 and 10 mm (age_texture, 2026-12-25). The folds
 ## beside the mouth and the crow's feet again on faces at rest (lines_measure.py, 2026-12-26): past 45, the first were twice as marked
-## as on photos.
-const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.08, 0.35, 0.1, 0.0, 0.03, 0.07]
-const LINES_MAN: Array[float] = [0.9, 1.0, 1.15, 1.95, 0.6, 1.15, 0.6, 0.9]
-const LINES_WOMAN: Array[float] = [0.65, 0.8, 1.1, 1.9, 0.45, 1.15, 1.1, 0.9]
+## as on photos. Those under the eyes again once their crease was drawn where photos have it (2026-12-27, 180 random people beside FFHQ's
+## who do not smile): women had 1.3 to 1.6 times the relief of photos there from twenty-four on, which aged the young ones by years.
+const LINES_YOUNG: Array[float] = [0.03, 0.03, 0.08, 0.2, 0.1, 0.0, 0.03, 0.07]
+const LINES_MAN: Array[float] = [0.9, 1.0, 1.15, 1.65, 0.6, 1.15, 0.6, 0.9]
+const LINES_WOMAN: Array[float] = [0.65, 0.8, 1.1, 1.25, 0.45, 1.15, 1.1, 0.9]
+## How much of the lines that come with age are drawn on the fairest skin and on the darkest. Drawn alike on all, the relief of a face
+## past 38 had 0.7 of the contrast photos have where the skin is the fairest and 1.05 where it is the darkest (relief_by_light.py, 56
+## characters against 1 078 of FFHQ's people of the same sex and age), and the fair ones were read 2 to 4 years younger than their photos.
+const LINES_BY_TONE := Vector2(1.2, 0.75)
 ## How far a zone's differ from one person to the next (standard deviation of their log).
 const LINES_SPREAD: float = 0.35
 ## How many different skins the seeds of people give (skin_seed, modulo this).
@@ -178,8 +183,9 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 	var east_asian: float = look.origins[EAST_ASIAN] / maxf(total, 1.0)
 	if not own:
 		var years: float = snappedf(look.years(), FAR_YEARS)
-		return [PackedFloat32Array([signf(sex), years, roundf(look.skin_tone * FAR_TONES) / FAR_TONES, roundf(east_asian), 0.0, 0.0,
-				1.0, 0.0, 0.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1)
+		var tone: float = roundf(look.skin_tone * FAR_TONES) / FAR_TONES
+		return [PackedFloat32Array([signf(sex), years, tone, roundf(east_asian), 0.0, 0.0, 1.0, 0.0, 0.0])
+				+ line_depths(CharacterAppearance.wrinkles_at(years, sex > 0.0), signf(sex), tone, -1)
 				+ PackedFloat32Array([LID_FOLD * (1.0 - LID_FOLD_NONE * roundf(east_asian)) / LINES_FULL]), 0]
 	var redness: float = remap(look.redness, 0.0, REDNESS_MEAN, REDNESS.x, 0.0) if look.redness < REDNESS_MEAN \
 			else remap(look.redness, REDNESS_MEAN, 1.0, 0.0, REDNESS.y)
@@ -188,18 +194,20 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
 	var seed_value: int = look.skin_seed % SEEDS
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
-			shadows, uneven, FOUNDATION_HIDES * look.foundation, look.blush]) + line_depths(look.wrinkles, sex, seed_value)
+			shadows, uneven, FOUNDATION_HIDES * look.foundation, look.blush])
+			+ line_depths(look.wrinkles, sex, look.skin_tone, seed_value)
 			+ PackedFloat32Array([lid_fold(east_asian, look.slider(LID_FOLD_SLIDER), seed_value)]), seed_value]
 
 
 ## How deep the lines of each zone of a face are (LINES_MAN's zones), 0..1 of LINES_FULL, on a face with [param lines] of them
-## (CharacterAppearance.wrinkles); [param sex] -1 a man .. 1 a woman; [param seed_value] whose they are, -1 = most people's.
-static func line_depths(lines: float, sex: float, seed_value: int) -> PackedFloat32Array:
+## (CharacterAppearance.wrinkles); [param sex] -1 a man .. 1 a woman; [param tone] their skin's; [param seed_value] whose they are,
+## -1 = most people's.
+static func line_depths(lines: float, sex: float, tone: float, seed_value: int) -> PackedFloat32Array:
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash([seed_value, "lines"])
 	var out := PackedFloat32Array()
 	for zone in LINES_YOUNG.size():
-		var full: float = lerpf(LINES_MAN[zone], LINES_WOMAN[zone], sex * 0.5 + 0.5)
+		var full: float = lerpf(LINES_MAN[zone], LINES_WOMAN[zone], sex * 0.5 + 0.5) * lerpf(LINES_BY_TONE.x, LINES_BY_TONE.y, tone)
 		var own: float = exp(clampf(dice.randfn(), -2.0, 2.0) * LINES_SPREAD) if seed_value >= 0 else 1.0
 		out.append(clampf(lerpf(LINES_YOUNG[zone], full, lines) * own / LINES_FULL, 0.0, 1.0))
 	return out

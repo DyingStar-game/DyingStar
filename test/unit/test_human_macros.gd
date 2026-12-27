@@ -61,14 +61,32 @@ func test_age_shapes_the_features_and_youth_leaves_them() -> void:
 func test_a_woman_and_a_man_have_eyes_and_an_old_age_of_their_own() -> void:
 	for gender: float in [0.0, 0.25, 0.5, 1.0]:
 		var face: Dictionary = _stack({"age": HumanMacros.age_of(57.5), "gender": gender})
-		for shapes: Array[String] in [HumanMacros.EYE_SHAPES, HumanMacros.AGE_FACES]:
-			var full: float = 0.5 if shapes == HumanMacros.AGE_FACES else 1.0  # 57.5 years: half of old age
-			assert_almost_eq(float(face[shapes[0]]), full * (1.0 - gender), 1e-4, "%s at gender %.2f" % [shapes[0], gender])
-			assert_almost_eq(float(face[shapes[1]]), full * gender, 1e-4, "%s at gender %.2f" % [shapes[1], gender])
+		var aged: float = 0.5  # 57.5 years: half of old age, and more on a woman's face
+		var aged_woman: float = HumanMacros.old_woman_of({"age": HumanMacros.age_of(57.5)})
+		for shape: Array in [[HumanMacros.EYE_SHAPES, 1.0, 1.0], [HumanMacros.AGE_FACES, aged_woman, aged]]:
+			assert_almost_eq(float(face[shape[0][0]]), shape[1] * (1.0 - gender), 1e-4, "%s at gender %.2f" % [shape[0][0], gender])
+			assert_almost_eq(float(face[shape[0][1]]), shape[2] * gender, 1e-4, "%s at gender %.2f" % [shape[0][1], gender])
 	var young: Dictionary = _summed({"age": HumanMacros.age_of(25.0), "gender": 0.0})
 	var old: Dictionary = _summed({"age": HumanMacros.age_of(85.0), "gender": 0.0})
 	for key: String in HumanMacros.AGE_FEATURES_MALE:
 		assert_almost_eq(float(old.get(key, 0.0)), float(young.get(key, 0.0)), 1e-6, "%s: what age does of it is a man's" % key)
+
+
+func test_a_womans_face_ages_fastest_from_her_mid_forties_to_sixty() -> void:
+	var old_at := func(years: float) -> Vector2:
+		var macros: Dictionary = {"age": HumanMacros.age_of(years)}
+		return Vector2(HumanMacros.old_of(macros), HumanMacros.old_woman_of(macros))
+	for years: float in [20.0, 30.0, 40.0, HumanMacros.WOMAN_TURN.x]:
+		assert_almost_eq((old_at.call(years) as Vector2).y, (old_at.call(years) as Vector2).x, 1e-4, "no more than anybody at %.0f" % years)
+	var span: float = HumanMacros.OLD_AT_YEARS - HumanMacros.OLD_FROM_YEARS
+	for years: float in [HumanMacros.WOMAN_TURN.y, 75.0]:
+		var at: Vector2 = old_at.call(years)
+		assert_almost_eq((at.y - at.x) * span, HumanMacros.WOMAN_TURN_YEARS, 1e-3, "all of it from 60 on, at %.0f" % years)
+	var before: float = -INF
+	for years in range(18, 91):
+		var now: float = (old_at.call(float(years)) as Vector2).y
+		assert_true(now >= before, "never younger with the years: %d" % years)
+		before = now
 
 
 func test_every_face_rests_with_its_lids_part_way_down() -> void:

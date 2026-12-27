@@ -481,7 +481,7 @@ static func _draw_skin(a: CharacterAppearance, d: Numbers) -> void:
 	var years: float = a.years()
 	a.freckles = d.bell(0.2, 0.9) if d.chance(fair * (0.75 if a.hair_pheomelanin > 0.4 else 0.25)) else 0.0
 	a.moles = d.bell(0.0, 0.7)
-	a.wrinkles = clampf(CharacterAppearance.wrinkles_at(years) + d.bell(-0.15, 0.15), 0.0, 1.0)
+	a.wrinkles = clampf(CharacterAppearance.wrinkles_at(years, a.is_female()) + d.bell(-0.15, 0.15), 0.0, 1.0)
 	a.redness = d.bell(0.0, 0.75) * (1.0 - a.skin_tone * 0.6)
 	a.eye_bags = clampf(CharacterAppearance.eye_bags_at(years) + d.bell(-0.15, 0.25), 0.0, 1.0)
 	a.unevenness = d.bell(0.1, 0.6)

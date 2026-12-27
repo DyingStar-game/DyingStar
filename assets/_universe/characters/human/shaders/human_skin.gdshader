@@ -67,6 +67,9 @@ uniform sampler2D occlusion_texture : hint_default_white, filter_linear_mipmap, 
 uniform float occlusion_on_lights : hint_range(0.0, 1.0) = 0.45;
 // The same on the lips: closed, they shade each other down to the line between them, whatever the light.
 uniform float occlusion_on_lips : hint_range(0.0, 1.0) = 1.0;
+// How much of the skin's shine a colour worn on them leaves the lips, 0..1. Whole, it lay over the lower one as a white veil: that lip was a
+// fifth lighter than on the photos of women with a lipstick, and its red paler by 6 (Lab's a), where the upper one's was right.
+uniform float lip_paint_shine : hint_range(0.0, 1.0) = 0.3;
 // How much of that shade is kept, 0..1. It is the neutral face's: on a nose made wide or a jaw made heavy the folds
 // it darkens are no longer there, and at full strength it drew a dark band across the nose's wings.
 uniform float occlusion_strength : hint_range(0.0, 1.0) = 0.8;
@@ -254,8 +257,10 @@ void fragment() {
 	ALBEDO = albedo * SHADE_TINT;
 	AO = open_sky;
 	AO_LIGHT_AFFECT = mix(occlusion_on_lights, occlusion_on_lips, lips);
-	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - beard_dullness * bearded)
-			* (1.0 - lid_dullness * lids.x);
+	// (A line's two sides stand in each other's way: they shine no more than its bottom.)
+	spec_occlusion = open_sky * (1.0 - line_dullness * min(lines.z, 1.0)) * (1.0 - line_sides * smoothstep(0.06, 0.3, length(lines.xy)))
+			* (1.0 - beard_dullness * bearded)
+			* (1.0 - lid_dullness * lids.x) * mix(1.0, lip_paint_shine, lips * lip_paint.a);
 	// The reliefs, summed in tangent space (their slopes add).
 	vec3 base = texture(normal_texture, UV).rgb * 2.0 - 1.0;
 	micro_slope = (micro.rg * 2.0 - 1.0) * micro_normal_strength * pores;

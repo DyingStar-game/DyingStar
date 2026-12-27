@@ -6,7 +6,7 @@ that move them are drawn together (`FacePopulation`), about the mean of an origi
 
 What leaves this folder for the game are means, principal directions and how they spread: `Head_Real_*` and `Head_Uneven_*` (how
 lopsided a face is), `Eyes_Real_*`, `Age_Face_*` and `Age_Body` in the character's bank, and `face_population.json`. No face of
-anyone, nor anything of the size of a detail.
+anyone, nor anything of the size of a detail. And what a smile does to them all, `Smile_Real_*` (below).
 
 ## What it is learnt from
 
@@ -78,8 +78,36 @@ further out than their heads' over the cheekbone, for women as for men and at ev
 gap to within 0.2 mm. `population.py` gives the means it (`CHEEKS`), the features kept in place; people differ around them as the captures
 say. The shade on FFHQ's photos (`../complexion/own_light.py cheeks`) says so too, but not by how much: it hardly changes with that travel.
 
+Old women are few among them, six over 55: `base_shapes.py` carries on what the years do to the others, straight on. Women's faces
+do not age so. Among 88 people of 26 to 90, they changed about twice as fast as men's, and up to three times as fast from 50 to 60
+([Windhager and others 2019](https://doi.org/10.1002/ajpa.23878)); on these heads, 0.55 mm a decade for women and 0.76 for men, the
+noise taken off (the slopes of two halves of the people, one against the other). `HumanMacros.WOMAN_TURN` adds 15 years of ageing to
+the shape of a woman's face from 45 to 60.
+
 `write_keys.py` writes its sliders whole each time, always last in the catalogue: a slider is known by its place there, and a
 saved character must find its own again.
+
+## Their smiles
+
+The same people were photographed smiling. What a smile did to their heads is every smile of the game (`HumanBuilder.LIFE_SHAPES`):
+
+```bash
+$PY -I $SURVEY/ava/fetch.py ~/datasets/ava256/smiles --smiles --ids=256_ids.csv                    # their photos, smiling
+godot --headless --path ../../.. res://tools/character/face_survey/dump_landmarks.tscn -- --list=<those photos> \
+    --out=$HOME/datasets/ava256/landmarks_smiles.jsonl
+$PY smile_keys.py choose                                                                           # lips shut, or on the teeth
+$PY -I $SURVEY/ava/fetch.py ~/datasets/ava256/smiles --smile-meshes=$W/smiles.json --ids=256_ids.csv    # those heads, in 3D
+$PY smile_keys.py learn $W/smile_sheets                                                            # then pack and import as in 5.
+```
+
+A smile with the lips shut (219 people) brings the mouth's corners 4.5 mm out, 8.5 up and 7.2 back, round the teeth; one on the teeth
+(128) 5.3, 6.5 and 10.8. The game's, made by hand, went out and up along the front of the face: a mouth too wide, which aged a young
+one. A smile has its age: of 18 to 27, its corners go 5.1 mm out and 8.1 up, past 48 4.0 and 10.2, and the cheeks 4.7 then 6.4, three times
+what chance would make of as many people. A man's and a woman's are about 1 mm apart. `Order.smile_of` tells the builder both.
+
+No fold is in the keys, everybody's is elsewhere: `../skin_detail/make_skin_detail.py` draws the one from the nose to the mouth, as dark, as
+wide and of the colour that photos have it (`../face_survey/fold_measure.py`). Nor is anyone's as strong on both sides: the unevenness of
+their lifts is 0.11 of the lift (one deviation), `CharacterAppearance.lopsided`'s measure.
 
 ## The photo reader
 

@@ -8,14 +8,19 @@ hand on 601 photos of FFHQ (FFHQ-Wrinkle), laid on our face's UV square and aver
 direction at each place (cos and sin of twice the angle, weighted by how sure it is) and how often a line is there, under
 35, from 35 to 50 and over 50. Every line is drawn anew along those directions; none is anyone's.
 
+Between the lines the skin is not flat either (uneven()): soft hills and hollows, 3 to 10 mm across. On 1 791 unsmiling faces of
+FFHQ, zone by zone and age by age, the colours of our older skins had the contrast of photos' (0.9 to 1.2 of it), their light half
+to two thirds of it on the cheeks, at the mouth's corners and on the brow: what was missing was relief, and they looked too smooth
+and too young. They come with the lines, as deep as each zone's are: a skin of twenty has none.
+
 Writes, under assets/_universe/characters/human/skin/ (credit: skin_detail_face_lines.txt):
 
   skin_detail_face_lines.webp   the layouts side by side, SIZE px each, imported as a texture array:
         RG = the relief's slopes (tangent space, 0.5 = flat, SLOPE_RANGE to either end), B = how deep in a line the skin is
         (1 = smooth, 0 = the deepest). human_skin_detail.gdshaderinc draws one, chosen by the person's seed.
   skin_detail_face_line_zones.webp   which lines an expression deepens: R forehead (brows up), G frown, B round the eyes,
-        A beside the mouth. ZONES (all nine) go to the complexion's model (tools/character/complexion): how much of each
-        zone's lines a person has is baked with their skin.
+        A beside the mouth. The nine zones() go to the complexion's model (tools/character/complexion): how much of each
+        zone's lines a person has is baked with their skin. `python3 make_face_lines.py zones .` writes this one alone.
 
 The fold of the upper lid is one of them, though no wrinkle: everyone's from birth or nobody's, whatever the age. On 850
 photos it shows on 70 to 90 % of the faces (40 to 60 % of East Asian ones), 3 to 7 mm over the lashes, 4 to 9 L darker than
@@ -46,27 +51,46 @@ INNER_EYE = (0.428, 0.378)
 # The fold beside the mouth, from the nose's wing down: the median of where the tracers put it on 78 faces at rest, level by level.
 MOUTH_FOLD = ((0.414, 0.470), (0.411, 0.478), (0.404, 0.494), (0.397, 0.510), (0.387, 0.526), (0.376, 0.542), (0.365, 0.558),
               (0.356, 0.574), (0.350, 0.590), (0.347, 0.606), (0.347, 0.622), (0.350, 0.638), (0.354, 0.654), (0.355, 0.670))
-MOUTH_CORNER = (0.372, 0.642)
+# Where a smile stops deepening it (v, from none of it to all): the mouth's corner is at 0.613.
+SMILE_ENDS = (0.645, 0.6)
+# From the mouth's corner to the jaw, where the fold above goes on, bending in under the lip.
+MOUTH_LINE = ((0.3535, 0.628), (0.355, 0.645), (0.356, 0.662), (0.360, 0.678), (0.366, 0.692), (0.375, 0.706))
+# The crease under the lower lid, from beside the outer corner inward, and the long fold of a cheek, from under its bone to the jaw. (These
+# three: the crests of where the tracers put lines on those over 50, face_line_stats' density. Drawn by eye, the first was 3 mm too low and
+# stopped short of the corner, and the second was a few short strokes down the cheek: scars.)
+LID_CREASE = ((0.287, 0.379), (0.297, 0.387), (0.310, 0.395), (0.323, 0.401), (0.348, 0.403), (0.373, 0.402), (0.398, 0.400),
+              (0.423, 0.395), (0.438, 0.389))
+CHEEK_FOLD = ((0.290, 0.528), (0.296, 0.548), (0.300, 0.572), (0.302, 0.604), (0.305, 0.634), (0.313, 0.664), (0.324, 0.694),
+              (0.337, 0.720))
 # The upper lid from the eye's inner corner outward, past its outer one: where the sculpt folds it, and the lashes' line.
 LID_FOLD = ((0.4235, 0.3700), (0.418, 0.3625), (0.409, 0.3535), (0.398, 0.3455), (0.385, 0.3395), (0.370, 0.3355), (0.355, 0.3340),
             (0.342, 0.3345), (0.331, 0.3375), (0.322, 0.3425), (0.313, 0.3480), (0.304, 0.3540))
 LASH_LINE = ((0.4240, 0.3725), (0.420, 0.3670), (0.405, 0.3630), (0.390, 0.3620), (0.360, 0.3630), (0.330, 0.3630), (0.318, 0.3620),
              (0.300, 0.3620))
 # What the layouts have, each its own: forehead lines (how many, how long, how deep), the frown's (u of each line from the
-# middle, in thousandths, with its length and its depth), how many crow's feet, folds under the eye, cheek lines, how marked
-# the edge of the bags under the eyes is (0..1), and the upper lid's fold: how high it is (share of the sculpt's height over
-# the lashes, 6 mm), how deep, and how much the skin over it hangs on the outer side. (One fold only: two of the layouts had a second
-# over it, as one lid in four has at twenty and one in three past fifty, and half of the young women they went to looked forty.)
+# middle, in thousandths, with its length and its depth), how many crow's feet, folds under the eye below the lid's crease, how
+# deep the cheek's long fold is (0 = none), how marked the edge of the bags under the eyes is (0..1), and the upper lid's fold:
+# how high it is (share of the sculpt's height over the lashes, 6 mm), how deep, and how much the skin over it hangs on the outer
+# side. (One fold only: two of the layouts had a second over it, as one lid in four has at twenty and one in three past fifty, and
+# half of the young women they went to looked forty.)
 LAYOUT = (
-    {"forehead": (4, 74.0, 0.9), "frown": ((-20, 15, 0.9), (22, 13, 0.7)), "feet": 4, "under": 3, "cheek": 2, "second_fold": 0.5,
+    {"forehead": (4, 74.0, 0.9), "frown": ((-20, 15, 0.9), (22, 13, 0.7)), "feet": 4, "under": 2, "cheek": 0.6, "second_fold": 0.5,
      "bag": 0.9, "lid": (1.25, 1.0, 0.0)},
-    {"forehead": (3, 42.0, 0.7), "frown": ((-17, 17, 0.8),), "feet": 3, "under": 2, "cheek": 1, "second_fold": 0.0, "bag": 0.35,
-     "lid": (1.5, 0.9, 0.0)},
-    {"forehead": (6, 56.0, 0.6), "frown": ((-25, 11, 0.6), (3, 9, 0.45), (24, 14, 0.7)), "feet": 6, "under": 4, "cheek": 3,
+    {"forehead": (3, 42.0, 0.7), "frown": ((-21, 17, 0.8), (17, 10, 0.45)), "feet": 3, "under": 1, "cheek": 0.0, "second_fold": 0.0,
+     "bag": 0.35, "lid": (1.5, 0.9, 0.0)},
+    {"forehead": (6, 56.0, 0.6), "frown": ((-25, 11, 0.6), (3, 9, 0.45), (24, 14, 0.7)), "feet": 6, "under": 3, "cheek": 0.8,
      "second_fold": 0.7, "bag": 0.6, "lid": (1.02, 0.9, 0.55)},
-    {"forehead": (3, 96.0, 1.0), "frown": ((-22, 12, 0.5), (19, 18, 1.0)), "feet": 5, "under": 2, "cheek": 2, "second_fold": 0.35,
+    {"forehead": (3, 96.0, 1.0), "frown": ((-22, 12, 0.5), (19, 18, 1.0)), "feet": 5, "under": 1, "cheek": 0.35, "second_fold": 0.35,
      "bag": 1.0, "lid": (1.36, 1.0, 0.3)},
 )
+# The soft relief between the lines (uneven()): (how wide its lumps are, in units, and how many times longer than wide) -> how steep it is,
+# at depth 1, on the forehead, the frown's place, the crow's feet's, under the eyes, beside the mouth, on the cheeks, on the lips and chin,
+# on the neck, and besides about the mouth's corners.
+UNEVEN = {
+    (0.8, 1.3): (0.04, 0.05, 0.06, 0.025, 0.03, 0.014, 0.0, 0.03, 0.05),
+    (1.7, 1.3): (0.065, 0.06, 0.1, 0.03, 0.035, 0.032, 0.0, 0.04, 0.075),
+    (3.2, 1.2): (0.07, 0.06, 0.11, 0.04, 0.03, 0.045, 0.0, 0.05, 0.09),
+}
 
 
 class Field:
@@ -88,7 +112,8 @@ class Field:
 
 def trace(field, start, heading, length, rng, wander=0.12, follow=1.0, bend=0.0, slow=0.0):
     """A line from start (u, v), first towards heading (radians), length long: along the field where it is sure (follow
-    of it), else straight on, bending by bend radians every 10 units; it wavers by wander radians, and by slow in waves of 20 to 50 units."""
+    of it), else straight on, bending by bend radians every 10 units; it wavers by wander radians, and by slow in waves of 20 to 50
+    units."""
     points = [np.array(start, dtype=np.float64)]
     angle = heading
     drift = 0.0
@@ -125,6 +150,7 @@ class Canvas:
         self.groove = np.zeros((size, size), dtype=np.float32)
         self.rise = np.zeros((size, size), dtype=np.float32)
         self.shade = np.zeros((size, size), dtype=np.float32)
+        self.hills = np.zeros((size, size), dtype=np.float32)
 
     def fold(self, points, strength, below, width=0.5, reach=8.0):
         """Skin folded over itself along points (u, v): a sharp line, the skin over it hanging a little and what it hides from
@@ -233,11 +259,17 @@ def crows_feet(canvas, field, rng, kind):
         for k in range(count):
             share = k / (count - 1.0)
             angle = -0.62 + 1.3 * share + rng.normal(0.0, 0.09)  # from up to down, away from the eye
-            start = np.array(OUTER_EYE) + np.array([-np.cos(angle), np.sin(angle)]) * rng.uniform(2.5, 6.5) / UNITS
+            start = np.array(OUTER_EYE) + np.array([-np.cos(angle), np.sin(angle)]) * rng.uniform(2.5, 5.0) / UNITS
             heading = np.pi - angle if side == 0 else angle
-            points = trace(field, place(start, side), heading, rng.uniform(13.0, 27.0) * (1.0 - 0.3 * abs(share - 0.55)), rng,
+            # (Traced, half of them stop within 9 units of the corner, and next to none goes past 20.)
+            points = trace(field, place(start, side), heading, rng.uniform(8.0, 19.0) * (1.0 - 0.3 * abs(share - 0.55)), rng,
                            wander=0.12, follow=0.15, bend=sign * rng.uniform(-0.3, 0.12) * share, slow=0.08)
-            canvas.line(points, rng.uniform(0.45, 0.95), rng.uniform(0.5, 0.8), rng, ends=(0.2, 0.6), broken=0.3)
+            canvas.line(points, rng.uniform(0.45, 0.95), rng.uniform(0.5, 0.8), rng, ends=(0.15, 0.6), broken=0.3)
+        for _ in range(rng.integers(1, 3)):  # down along the orbit's rim, where the cheek hangs from it
+            start = (rng.uniform(0.284, 0.304), rng.uniform(0.392, 0.408))
+            heading = np.pi * 0.5 + (0.3 if side == 0 else -0.3) * rng.uniform(0.2, 1.4)
+            points = trace(field, place(start, side), heading, rng.uniform(8.0, 17.0), rng, wander=0.1, follow=0.4)
+            canvas.line(points, rng.uniform(0.3, 0.6), rng.uniform(0.55, 0.85), rng, ends=(0.3, 0.6), broken=0.3)
         for _ in range(6):
             angle = rng.uniform(-0.7, 0.9)
             start = np.array(OUTER_EYE) + np.array([-np.cos(angle), np.sin(angle)]) * rng.uniform(5.0, 15.0) / UNITS
@@ -249,7 +281,13 @@ def crows_feet(canvas, field, rng, kind):
 def under_eyes(canvas, field, rng, kind):
     for side, _ in both_sides():
         outward = np.pi if side == 0 else 0.0
-        for k in range(kind["under"]):  # the lower lid's own folds, along it
+        # The crease under the lower lid, all along it: the line most people have, and the deepest there.
+        path = resampled(np.array(LID_CREASE) + (0.0, rng.uniform(-0.003, 0.004)))
+        if side == 1:
+            path[:, 0] = 1.0 - path[:, 0]
+        path = path[int(rng.uniform(0.0, 0.1) * len(path)):int(rng.uniform(0.68, 0.98) * len(path))]
+        canvas.line(path, rng.uniform(0.75, 1.0), rng.uniform(0.75, 1.05), rng, ends=(0.12, 0.5), broken=0.2, swell=0.3)
+        for k in range(1, 1 + kind["under"]):  # the lid's own folds below it
             v = 0.402 + 0.0135 * k + rng.uniform(-0.003, 0.003)
             start = (0.415 - 0.006 * k - rng.uniform(0.0, 0.02), v)
             points = trace(field, place(start, side), outward, rng.uniform(17.0, 30.0), rng, wander=0.1, follow=0.9, slow=0.06)
@@ -294,16 +332,16 @@ def creased(size, rng, angle, apart):
 
 
 def crepe(canvas, rng):
-    """The fine creases of a thinned skin, crossing each other: the cheeks down to the jaw, and below the eyes."""
+    """The fine creases of a thinned skin: down the cheeks to the jaw, and across below the eyes. (No others across the cheeks': seen from
+    the side, by the ear, they read as scales.)"""
     size = canvas.size
     v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
     for side, sign in both_sides():
         a = u if side == 0 else 1.0 - u
-        cheek = smoothstep(0.17, 0.23, a) * smoothstep(0.375, 0.33, a) * smoothstep(0.42, 0.48, v) * smoothstep(0.8, 0.7, v)
+        cheek = smoothstep(0.2, 0.28, a) * smoothstep(0.375, 0.33, a) * smoothstep(0.42, 0.48, v) * smoothstep(0.8, 0.7, v)
         lid = smoothstep(0.31, 0.34, a) * smoothstep(0.43, 0.41, a) * smoothstep(0.392, 0.402, v) * smoothstep(0.47, 0.44, v)
         patchy = np.clip(0.65 + 0.35 * soft_noise(size, rng, 11.0), 0.1, 1.2)
-        net = 0.42 * creased(size, rng, np.pi * 0.5 + sign * rng.uniform(0.15, 0.4), 2.7)  # down the cheek, leaning in
-        net = np.maximum(net, 0.27 * creased(size, rng, np.pi * 0.5 - sign * rng.uniform(0.45, 0.8), 3.3))
+        net = 0.28 * creased(size, rng, np.pi * 0.5 + sign * rng.uniform(0.15, 0.4), 2.7)  # down the cheek, leaning in
         fine = 0.4 * creased(size, rng, sign * rng.uniform(0.05, 0.25), 1.9)
         canvas.groove = np.maximum(canvas.groove, ((cheek * net + lid * fine) * patchy).astype(np.float32))
 
@@ -318,13 +356,24 @@ def resampled(points):
     return np.stack([np.interp(at, run, curve[:, k]) for k in (0, 1)], -1)
 
 
+def along(crest, aside, side, rng):
+    """A person's own line along crest (u, v of the left half), up to aside to either side of it and bending as it goes."""
+    path = np.array(crest)
+    down = np.linspace(0.0, 1.0, len(path))
+    path[:, 0] += rng.uniform(-1.0, 1.0) * aside + 0.4 * aside * np.sin(down * rng.uniform(3.0, 6.0) + rng.uniform(0.0, 6.28))
+    if side == 1:
+        path[:, 0] = 1.0 - path[:, 0]
+    return path
+
+
 def mouth_folds(canvas, field, rng, kind):
     for side, _ in both_sides():
         # The fold itself, where photos have it, give or take 1 mm by the nose and 3 by the mouth: a soft shadow, the crease in
         # it faint. (Followed along the field from the nose's wing, it ended 1 cm too far out: a scar on the cheek.)
         path = np.array(MOUTH_FOLD)
         down = np.linspace(0.0, 1.0, len(path))
-        path[:, 0] += rng.uniform(-1.0, 1.0) * (0.002 + 0.006 * down) + 0.0025 * np.sin(down * rng.uniform(3.0, 6.0) + rng.uniform(0.0, 6.28))
+        aside = rng.uniform(-1.0, 1.0) * (0.002 + 0.006 * down)
+        path[:, 0] += aside + 0.0025 * np.sin(down * rng.uniform(3.0, 6.0) + rng.uniform(0.0, 6.28))
         if side == 1:
             path[:, 0] = 1.0 - path[:, 0]
         points = resampled(path)
@@ -336,19 +385,17 @@ def mouth_folds(canvas, field, rng, kind):
             beside = (0.362 - rng.uniform(0.0, 0.012), rng.uniform(0.522, 0.55))
             points = trace(field, place(beside, side), down, rng.uniform(16.0, 27.0), rng, wander=0.08, follow=0.6)
             canvas.line(points, kind["second_fold"], rng.uniform(0.9, 1.3), rng, ends=(0.45, 0.45), broken=0.25)
-        # From the mouth's corner down to the jaw.
-        start = (MOUTH_CORNER[0] - rng.uniform(0.004, 0.012), MOUTH_CORNER[1] + 0.012)
-        points = trace(field, place(start, side), np.pi * 0.5 + (0.25 if side == 0 else -0.25), rng.uniform(19.0, 31.0), rng, wander=0.08,
-                       follow=0.35)
-        canvas.line(points, rng.uniform(0.5, 0.85), rng.uniform(1.1, 1.6), rng, ends=(0.3, 0.5), broken=0.15, swell=0.3)
+        points = resampled(along(MOUTH_LINE, 0.004, side, rng))
+        canvas.line(points[int(rng.uniform(0.0, 0.25) * len(points)):], rng.uniform(0.6, 0.95), rng.uniform(1.2, 1.8), rng, ends=(0.3, 0.5),
+                    broken=0.15, swell=0.3)
 
 
 def cheeks(canvas, field, rng, kind):
     for side, _ in both_sides():
-        for _ in range(max(kind["cheek"] + rng.integers(-1, 2), 1)):
-            start = (rng.uniform(0.265, 0.325), rng.uniform(0.49, 0.6))
-            points = trace(field, place(start, side), np.pi * 0.5, rng.uniform(10.0, 27.0), rng, wander=0.08, follow=0.9)
-            canvas.line(points, rng.uniform(0.35, 0.8), rng.uniform(0.7, 1.1), rng, ends=(0.4, 0.45), broken=0.3)
+        if kind["cheek"] > 0.0:  # one long fold, soft as the one beside the mouth, or a part of it
+            points = resampled(along(CHEEK_FOLD, 0.007, side, rng))
+            points = points[int(rng.uniform(0.0, 0.3) * len(points)):int(rng.uniform(0.75, 1.0) * len(points))]
+            canvas.line(points, kind["cheek"] * rng.uniform(0.8, 1.0), rng.uniform(1.2, 1.8), rng, ends=(0.45, 0.5), broken=0.12, swell=0.3)
         for _ in range(8):
             start = (rng.uniform(0.2, 0.34), rng.uniform(0.43, 0.66))
             points = trace(field, place(start, side), np.pi * 0.5, rng.uniform(5.0, 12.0), rng, wander=0.2, follow=0.7)
@@ -424,11 +471,56 @@ def zones(size):
     return np.stack([forehead_at, frown_at, feet, under, fold, cheek, centre, below * throat, lid], -1).astype(np.float32)
 
 
+def moved(size):
+    """Which lines an expression deepens, as a picture (the head of this file)."""
+    parts = zones(size)
+    v = ((np.arange(size) + 0.5) / size)[:, None]
+    # A smile folds the cheek down to the mouth's corner. What runs from there to the jaw, and the lines of the lips, come with age and
+    # are there at rest: deepened by the smile of a face of twenty, they made it forty (of eleven of FFHQ's, none has a line there).
+    beside = parts[..., 4] * smoothstep(*SMILE_ENDS, v)
+    told = np.stack([parts[..., 0], parts[..., 1], parts[..., 2] + parts[..., 3], beside], -1)
+    return Image.fromarray((np.clip(told, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8), "RGBA")
+
+
+def swells(size, rng, reach, longer, angle):
+    """Smooth noise (0 on average, 1 of deviation), its lumps `reach` units wide and `longer` times that along angle (radians)."""
+    fy, fx = np.meshgrid(np.fft.fftfreq(size) * size / UNITS, np.fft.fftfreq(size) * size / UNITS, indexing="ij")
+    on, off = fx * np.cos(angle) + fy * np.sin(angle), fy * np.cos(angle) - fx * np.sin(angle)
+    keep = np.exp(-2.0 * np.pi ** 2 * ((on * reach * longer) ** 2 + (off * reach) ** 2))
+    out = np.fft.ifft2(np.fft.fft2(rng.normal(size=(size, size))) * keep).real
+    return (out / out.std()).astype(np.float32)
+
+
+def uneven(canvas, rng):
+    """The soft hills and hollows, 3 to 10 mm across, of a skin that has thinned and lost its hold: what the light finds on an older
+    face between its lines (without them the colours of our older skins had the contrast of photos', their light half of it)."""
+    size = canvas.size
+    v, u = (np.mgrid[0:size, 0:size] + 0.5) / size
+    a = np.abs(u - 0.5)
+    parts = zones(size)
+    mouth = np.exp(-((a - 0.135) / 0.035) ** 2 - ((v - 0.675) / 0.05) ** 2)
+    eye = smoothstep(0.2, 0.17, a) * smoothstep(0.29, 0.31, v) * smoothstep(0.41, 0.39, v) * smoothstep(0.05, 0.07, a)
+    apple = np.exp(-((a - 0.165) / 0.05) ** 2 - ((v - 0.505) / 0.05) ** 2)  # which stays the fullest, and the jaw's edge
+    jaw = smoothstep(0.7, 0.78, v)
+    # Along the brow and round the eye's outer corner they lie across, down the cheeks they hang, leaning in: each way by how much of it.
+    flat = gaussian_filter(np.clip(parts[..., 0] + parts[..., 2], 0.0, 1.0), 6.0 * canvas.px)
+    left = (1.0 - flat) * smoothstep(0.56, 0.44, u)
+    ways = np.sqrt(np.stack([flat, left, np.clip(1.0 - flat - left, 0.0, 1.0)]))
+    for (reach, longer), slopes in UNEVEN.items():
+        level = sum(parts[..., zone] * slopes[zone] for zone in range(8)) + mouth * slopes[8]
+        level = gaussian_filter(level * (1.0 - 0.75 * apple) * (1.0 - 0.3 * jaw), 4.0 * canvas.px) * (1.0 - eye)
+        hills = sum(way * swells(size, rng, reach, longer, angle) for way, angle in zip(ways, (0.0, np.pi * 0.5 + 0.3, np.pi * 0.5 - 0.3)))
+        canvas.hills += (hills * level * reach * 1.41 / DEEPEST).astype(np.float32)
+
+
 def main():
     if len(sys.argv) < 3:
         sys.exit(__doc__)
     here = os.path.dirname(os.path.abspath(__file__))
     out = os.path.join(sys.argv[2], OUT_REL)
+    moved(256).save(os.path.join(out, "skin_detail_face_line_zones.webp"), "WEBP", lossless=True, exact=True, method=6)
+    if sys.argv[1] == "zones":
+        return
     field = Field(os.path.join(here, "face_line_stats.npz"))
     bank = np.load(sys.argv[1], allow_pickle=True)
     z = [str(name) for name in bank["zone_names"]].index("Face")
@@ -452,7 +544,8 @@ def main():
         lips_and_chin(canvas, field, rng)
         neck(canvas, rng, places)
         upper_lids(canvas, rng, kind)
-        height = (canvas.rise * (1.0 - np.minimum(canvas.groove * 2.0, 1.0)) - canvas.groove) * DEEPEST
+        uneven(canvas, rng)
+        height = (canvas.rise * (1.0 - np.minimum(canvas.groove * 2.0, 1.0)) - canvas.groove + canvas.hills) * DEEPEST
         mm = UNITS / SIZE
         du = (np.roll(height, -1, axis=1) - np.roll(height, 1, axis=1)) * 0.5 / mm
         dv = (np.roll(height, -1, axis=0) - np.roll(height, 1, axis=0)) * 0.5 / mm
@@ -463,10 +556,6 @@ def main():
         tiles.append((tile * 255.0 + 0.5).astype(np.uint8))
     sheet = np.vstack([np.hstack(tiles[:2]), np.hstack(tiles[2:])])
     Image.fromarray(sheet, "RGB").save(os.path.join(out, "skin_detail_face_lines.webp"), "WEBP", lossless=True, method=6)
-    parts = zones(256)
-    moved = np.stack([parts[..., 0], parts[..., 1], parts[..., 2] + parts[..., 3], parts[..., 4] + 0.6 * parts[..., 6]], -1)
-    Image.fromarray((np.clip(moved, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8), "RGBA").save(
-        os.path.join(out, "skin_detail_face_line_zones.webp"), "WEBP", lossless=True, exact=True, method=6)
     print("written to", out)
 
 

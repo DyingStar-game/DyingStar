@@ -63,6 +63,20 @@ func test_a_version_2_look_gets_details_that_suit_it() -> void:
 	assert_lt(young.wrinkles, 0.2, "a 28-year-old only faint ones")
 
 
+# Was (2026-12-27): with the lines of a man of their age, women past 45 were read as years younger than they were.
+func test_a_woman_is_lined_as_one_of_her_age() -> void:
+	assert_eq(CharacterAppearance.wrinkles_at(28.0, true), CharacterAppearance.wrinkles_at(28.0, false), "at 28, as a man")
+	assert_almost_eq(CharacterAppearance.wrinkles_at(55.0, true) - CharacterAppearance.wrinkles_at(55.0, false),
+			CharacterAppearance.WOMAN_LINES / 48.0, 0.001, "at 55, those of some years more")
+	var lines: Array[float] = [0.0, 0.0]
+	for i in 2:
+		var look: CharacterAppearance = CharacterAppearance.preset("default_female" if i == 0 else "default_male")
+		look.macros["age"] = HumanMacros.age_of(55.0)
+		for seed_value in 24:
+			lines[i] += LookFields.draw(look, LookFields.menu_keys(&"skin", &""), {}, seed_value).wrinkles / 24.0
+	assert_between(lines[0] - lines[1], 0.15, 0.35, "and so are those drawn at random")
+
+
 func test_random_freckles_go_with_fair_skin() -> void:
 	var dark_freckled: int = 0
 	var fair: int = 0

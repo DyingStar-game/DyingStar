@@ -51,15 +51,11 @@ const MAN_HEIGHT: float = 0.55
 ## What each wears to begin with (a catalogue's outfit).
 const WOMAN_OUTFIT: String = "female_casual02"
 const MAN_OUTFIT: String = "male_casual02"
-## What years leave on a skin, which the photo's network does not tell, from none at AGED's x to all of it at its y: the lines and the
-## shadows under the eyes of somebody that much older, a woman or a man; and on a man the wide pores, the broken vessels (on skin fairer
-## than FAIR_SKIN) and the uneven tone random people have by the luck of the draw (RandomLook). Set on 31 women and 8 men of FFHQ of 42
-## to 62 (2026-12-26), for as much texture as their photos' skin has (skin_texture_measure.py): without it a man's forehead had 0.88 of
-## it at 1.3 to 2.5 mm and 0.68 at 2.5 to 5, his cheeks 0.92 and 0.60, and he was read 7 years younger than his photo; a woman's had
-## 0.92 and 0.87, and her cheeks, often under a make-up on the photo, 1.25 and 1.20 already.
+## What years leave on a man's skin beside its lines, which the photo's network does not tell, from none at AGED's x to all of it at its y:
+## the wide pores, the broken vessels (on skin fairer than FAIR_SKIN) and the uneven tone random people have by the luck of the draw
+## (RandomLook). With these, 16 men of FFHQ's of 45 to 73 have the texture of their photos' skin (2026-12-27, skin_texture_measure.py:
+## up to 5 mm, 1.02 to 1.10 of it on the forehead, 1.00 to 1.16 on the lit cheek) and are read as 51 years old for their 49 (FairFace).
 const AGED := Vector2(30.0, 50.0)
-const WOMAN_LINES: float = 8.0
-const MAN_LINES: float = 15.0
 const MAN_PORES: float = 0.45
 const MAN_VESSELS: float = 0.35
 const MAN_UNEVENNESS: float = 0.6
@@ -165,13 +161,10 @@ static func blank(traits: Dictionary) -> CharacterAppearance:
 
 ## Marks the skin of [param look] with its years, as most people's are (AGED).
 static func _show_years(look: CharacterAppearance) -> void:
-	var years: float = look.years()
-	var aged: float = smoothstep(AGED.x, AGED.y, years)
-	var lines_of: float = years + aged * (WOMAN_LINES if look.is_female() else MAN_LINES)
-	look.wrinkles = CharacterAppearance.wrinkles_at(lines_of)
-	look.eye_bags = CharacterAppearance.eye_bags_at(lines_of)
+	look.eye_bags = CharacterAppearance.eye_bags_at(CharacterAppearance.lined_years(look.years(), look.is_female()))
 	if look.is_female():
 		return
+	var aged: float = smoothstep(AGED.x, AGED.y, look.years())
 	look.pores = MAN_PORES * aged
 	look.vessels = vessels_of(look)
 	look.unevenness = lerpf(look.unevenness, MAN_UNEVENNESS, aged)
