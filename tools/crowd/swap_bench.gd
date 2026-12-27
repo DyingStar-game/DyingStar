@@ -68,7 +68,7 @@ func _swap(crowd: VillageCrowd, avatar: Node3D, camera: Camera3D, snapshot: Crow
 		print("[Swap] citizen %d has no body close up, skipped" % c)
 		return
 	var before := _picture("swap%d_0_citizen" % n)
-	var pose: Array = crowd.pose_of(c)
+	var pose: Array = crowd._near.pose_of(c)
 	# What the server's words do, in the order it sends them.
 	avatar.position = slot.puppet.position
 	avatar.rotation = Vector3(0, slot.puppet.rotation.y + PI, 0)
@@ -84,7 +84,7 @@ func _swap(crowd: VillageCrowd, avatar: Node3D, camera: Camera3D, snapshot: Crow
 		var ms := Time.get_ticks_msec() - started
 		if right < 0 and looks.shows_wanted():
 			right = ms
-		if gone < 0 and crowd.pose_of(c).is_empty():
+		if gone < 0 and crowd._near.pose_of(c).is_empty():
 			gone = ms
 		if shots < 3 and ms >= [0, 150, 1200][shots]:
 			shots += 1

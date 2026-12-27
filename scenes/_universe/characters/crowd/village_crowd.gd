@@ -146,9 +146,16 @@ func yaw_of(citizen: int) -> float:
 	return _yaw[citizen] if citizen < _yaw.size() else 0.0
 
 
-## The pose [param citizen] is drawn in: [clip, at (s)], [] when not drawn close up.
-func pose_of(citizen: int) -> Array:
-	return _near.pose_of(citizen)
+## A body stands for [param citizen] from now on: gone at once, without waiting for the next look nor for the village to say they
+## are held. Returns the pose they were in: [clip, at (s)], [] when not drawn close up.
+func give_way(citizen: int) -> Array:
+	var pose := _near.pose_of(citizen)
+	_near.let_go(citizen)
+	if not _held.has(citizen):
+		var held := _held.duplicate()
+		held.append(citizen)
+		set_held(held)
+	return pose
 
 
 ## How many citizens are drawn now.

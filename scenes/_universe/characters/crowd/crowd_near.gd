@@ -176,6 +176,12 @@ func pose_of(citizen: int) -> Array:
 	return [StringName(slot.anim.current_animation), slot.anim.current_animation_position]
 
 
+## Take the puppet of [param citizen] away at once. Their light body, hidden under it, stays so until the next look.
+func let_go(citizen: int) -> void:
+	if _by_citizen.has(citizen):
+		_release(_by_citizen[citizen])
+
+
 func active_count() -> int:
 	return _by_citizen.size()
 

@@ -30,9 +30,9 @@ func stand_for(lent: Variant, looks: Node, animator: Node, tree: SceneTree) -> b
 	if looks != null:
 		looks.dye = CrowdLooks.dye_of(village_seed, number)
 		looks.set_appearance(CrowdLooks.citizen_look(village_seed, number))
+	var pose: Array = CrowdTalk.take_place(tree, str(citizen.get("v", "")), number)
 	if animator != null:
 		animator.set_size(CrowdLooks.width_of(village_seed, number), CrowdLooks.height_of(village_seed, number))
-		var pose: Array = CrowdTalk.pose_of(tree, str(citizen.get("v", "")), number)
 		if not pose.is_empty():
 			animator.take_pose(pose[0], pose[1])
 	return true
