@@ -110,7 +110,7 @@ func name_of(person: Node) -> String:
 
 ## The name we know this body by, "" for a stranger.
 func known_name() -> String:
-	return Acquaintances.name_of(Acquaintances.id_of(body, stands_for))
+	return Acquaintances.name_for(body, stands_for) if body.is_npc else Acquaintances.name_of(Acquaintances.id_of(body, stands_for))
 
 
 # --- What the server tells --------------------------------------------------------------------

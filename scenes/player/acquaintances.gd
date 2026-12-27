@@ -6,6 +6,8 @@ const CitizenName := preload("res://scenes/_universe/characters/crowd/citizen_na
 
 ## Person ([method id_of], [method citizen_id]) -> name.
 static var _known: Dictionary = {}
+## The names of the citizens we know (name -> true): one who has become somebody of their own keeps their name.
+static var _citizens: Dictionary = {}
 static var _asked := false
 
 
@@ -31,6 +33,21 @@ static func name_of(person: String) -> String:
 	return str(_known.get(person, ""))
 
 
+## What we call [param body]. A citizen we met may have become an NPC since (services/npc, settlers.rs): another person to the
+## services, the same one to us, by their name.
+static func name_for(body: Node, lent: Dictionary) -> String:
+	var person := id_of(body, lent)
+	if lent.is_empty() and not _known.has(person) and _citizens.has(str(body.name)):
+		meet(person, str(body.name))
+	return name_of(person)
+
+
+static func _keep(person: String, name: String) -> void:
+	_known[person] = name
+	if person.begins_with("citizen:"):
+		_citizens[name] = true
+
+
 ## Whether somebody named [param name] gives their name in [param line]: their first name, a word of its own.
 static func gives_name(line: String, name: String) -> bool:
 	var first := name.get_slice(" ", 0).to_lower()
@@ -53,7 +70,7 @@ static func _is_letter(text: String, at: int) -> bool:
 static func meet(person: String, name: String) -> bool:
 	if person == "" or name == "" or _known.get(person, "") == name:
 		return false
-	_known[person] = name
+	_keep(person, name)
 	PlayerServices.acquaintance_add(person, name)
 	return true
 
@@ -74,4 +91,4 @@ static func _remember(answer: Dictionary, id_key: String, name_key: String) -> v
 		return
 	for item: Variant in items:
 		if item is Dictionary and str(item.get(id_key, "")) != "" and str(item.get(name_key, "")) != "":
-			_known[str(item[id_key])] = str(item[name_key])
+			_keep(str(item[id_key]), str(item[name_key]))

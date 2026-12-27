@@ -41,3 +41,19 @@ func test_social_gives_back_who_was_met() -> void:
 	assert_eq(Acquaintances.name_of("p-1"), "Elvis Ledner")
 	Acquaintances._remember({ "ok": false, "data": null }, "person", "name")
 	assert_eq(Acquaintances.name_of("p-1"), "Elvis Ledner", "no answer forgets nobody")
+
+
+func test_a_citizen_we_know_who_becomes_an_npc_is_still_known() -> void:
+	var npc := Stub.new()
+	autofree(npc)
+	npc.name = "Rosa Petit"
+	npc.client_uuid = "npc-9"
+	assert_eq(Acquaintances.name_for(npc, {}), "")
+	Acquaintances.meet(Acquaintances.citizen_id("village-x", 88), "Rosa Petit")
+	assert_eq(Acquaintances.name_for(npc, {}), "Rosa Petit")
+	assert_eq(Acquaintances.name_of("npc-9"), "Rosa Petit")
+
+
+class Stub:
+	extends Node
+	var client_uuid := ""
