@@ -69,9 +69,11 @@ const TIED_FROM: float = 0.5
 const TIED_AMOUNT: float = 2.5
 const TIED_LESS: float = 0.6
 ## The ways it may be tied, and what of it the front of a head does not show. (Not on top of the head: a photo cut over the hair tells
-## nothing against one.)
+## nothing against one.) How high it stands over the head shows, and is the photo's: at 0.2 for everybody it was a bathing cap.
 const TIED_WAYS: Array[int] = [HairCut.Tie.BUN, HairCut.Tie.PONYTAIL]
-const TIED_CUT: Dictionary = {&"length": 0.7, &"sides": 1.0, &"volume": 0.2, &"fringe": 0.0}
+const TIED_CUT: Dictionary = {&"length": 0.7, &"sides": 1.0, &"fringe": 0.0}
+## The hairs that escape from it, too thin for the network to tell: some do from nearly every tied head of hair.
+const TIED_FLYAWAYS: float = 0.5
 ## A beard's density, which it does not tell (0.00 of its spread on renders); a stubble's is the catalogue's.
 const BEARD_DENSITY: float = 0.6
 ## A zone of the face a beard covers less than this is bare.
@@ -167,6 +169,7 @@ static func _tied_cuts_of(read: Dictionary) -> Array[HairCut]:
 		cut.tie = tie
 		for setting: StringName in TIED_CUT:
 			cut.set(setting, TIED_CUT[setting])
+		cut.flyaways = maxf(cut.flyaways, TIED_FLYAWAYS)
 		out.append(cut)
 	return out
 

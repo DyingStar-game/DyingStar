@@ -75,6 +75,34 @@ func test_tied_hair_is_worn_tied() -> void:
 		assert_eq(cut.tie, int(HairCut.Tie.LOOSE), "loose hair is never tied")
 
 
+# Was (2026-12-27): every photo's tied hair lay as flat on the head as a bathing cap.
+func test_tied_hair_stands_as_high_as_the_photo_s() -> void:
+	if not FaceFromPhoto.available() or not PhotoHairFit.available():
+		fail_test("PhotoHairFit needs its C# (rebuild it)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var says: Dictionary = {PhotoLook.HAIR: 4.0, PhotoLook.TIED: 2.0, PhotoLook.CUT + PhotoLook.CUT_SETTINGS.find(&"volume"): 0.4}
+	var read: Dictionary = PhotoLook.of_outputs(_outputs(says), _outputs(says))
+	var asked: HairCut = PhotoLook.cuts_of(read)[0]
+	assert_almost_eq(asked.volume, 0.4, 1e-5, "as the network reads it, to begin with")
+	assert_gt(asked.flyaways, 0.3, "a few hairs escape from it")
+	var found: Array[float] = []
+	for volume: float in [0.1, 0.8]:
+		var worn: HairCut = HairCut.from_bytes(asked.to_bytes())
+		worn.round_line = asked.round_line
+		worn.volume = volume
+		var photo: Dictionary = _haired(look, worn)
+		assert_false(photo.is_empty(), "the head laid on the photo")
+		if photo.is_empty():
+			return
+		var none := PackedFloat32Array()
+		none.resize((photo["laid"] as PhotoHairFit).seen()["hair"].size())  # its hair is what a cut covers laid, no more
+		var laid := PhotoHairFit.new()
+		assert_true(laid.add(look, photo["image"], photo["detection"], {}, none))
+		found.append(laid.best([asked] as Array[HairCut], read)["cut"].volume)
+	assert_gt(found[1], found[0] + 0.2, "then as the photo shows it: %.2f and %.2f" % [found[0], found[1]])
+
+
 # Was (2026-12-26): one woman in eight whose hair is loose was given a bun, which bares the forehead and the ears, and ages.
 func test_hair_that_shows_in_plenty_is_not_tied() -> void:
 	var unsure: Dictionary = {PhotoLook.HAIR: 4.0, PhotoLook.TIED: 0.3}
