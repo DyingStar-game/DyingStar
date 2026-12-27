@@ -15,6 +15,14 @@ extends Node3D
 ## Of them, how many take the lift (three at most).
 @export_range(0, 3) var lift_riders: int = 3
 
+@export_group("Head lamp")
+## Brightness of a miner's head lamp: higher = the rock round them brighter, 0 = no lamp.
+@export_range(0.0, 8.0, 0.1) var lamp_energy: float = 2.0
+## How far (m) a miner's head lamp lights: higher = lit further, a little dearer to draw.
+@export_range(1.0, 15.0, 0.5, "suffix:m") var lamp_range_m: float = 7.0
+## Colour of the miners' head lamps.
+@export var lamp_color: Color = Color(1.0, 0.86, 0.66)
+
 @export_group("Hammer drill")
 ## Loudness (dB) of a miner's hammer drill: higher = louder.
 @export var drill_db: float = -8.0
@@ -38,6 +46,11 @@ const DRILL_SOUND := preload("res://assets/_universe/audio/sfx/machine/tools/ham
 const BIT := ^"hammerdrill_chiselflat"
 ## On the belt, as MiningTool stows it (player.tscn).
 const STOWED_AT := Vector3(-0.145, 0.07, -0.1)
+## The head lamp's bulb, from the head's bone (m, in the miner's own frame: up, then before them), and its light, further out:
+## it falls on them and on what they work at.
+const BULB_AT := Vector3(0.0, 0.2, 0.09)
+const LIGHT_AT := Vector3(0.0, 0.3, 0.45)
+const BULB_M := 0.022
 const STOWED_DEG := Vector3(19.6, 83.175, 99.77)
 ## In hand: what of the model (its bit points to -X) is between the hands, and how far from the wall one stands.
 const GRIP := Vector3(-0.02, 0.17, 0.0)
@@ -75,6 +88,8 @@ class Miner:
 	var at := Vector3.ZERO
 	var belt: BoneAttachment3D = null
 	var hands: Array[BoneAttachment3D] = []
+	var head: BoneAttachment3D = null
+	var lamp: Node3D = null
 	var sound: AudioStreamPlayer3D = null
 	var drills := false
 	var clock := 0.0
@@ -83,6 +98,7 @@ class Miner:
 		return post < 0 and rider == null
 
 
+var _crowd: VillageCrowd = null
 var _riders := MineLiftRiders.new()
 var _levels := PackedFloat32Array()
 var _fit_of := PackedInt32Array()
@@ -142,12 +158,13 @@ func _process(delta: float) -> void:
 		if not m.is_free() and m.puppet.visible:
 			_glance(m, delta)
 			_hold(m, delta)
+			m.lamp.position = m.puppet.global_transform.affine_inverse() * m.head.global_position
 
 
 func _look() -> void:
 	var camera := get_viewport().get_camera_3d()
 	var mine := get_parent() as MineSite
-	var village := mine.get_parent().get_node_or_null("VillageCrowd") as VillageCrowd if mine != null else null
+	var village := _village(mine) if mine != null else null
 	var here := to_local(camera.global_position) if camera != null else Vector3.INF
 	if village == null or here == Vector3.INF or not mine.contains_global(camera.global_position):
 		_empty()
@@ -200,6 +217,18 @@ func _look() -> void:
 		people[citizen] = true
 		places -= 1
 		_employ(entry[1], citizen, village)
+
+
+## The crowd of the village [param mine] belongs to: the one whose ground it is on (the mine is the planet's child in the world,
+## not the village's).
+func _village(mine: MineSite) -> VillageCrowd:
+	if not is_instance_valid(_crowd) or not _crowd.is_inside_tree():
+		_crowd = null
+		for node: Node in get_tree().get_nodes_in_group(CrowdBorrowServer.POI_VILLAGES.GROUP):
+			var view := node.get_node_or_null("VillageCrowd") as VillageCrowd
+			if view != null and view.reaches(mine.global_position):
+				_crowd = view
+	return _crowd
 
 
 ## The miners at work who are dressed for it: a body is baked per outfit, nobody gets another one to go down.
@@ -370,10 +399,38 @@ func _new_miner() -> Miner:
 	return m
 
 
+## A head lamp: the bulb one sees, and a light without shadows.
+func _lamp() -> Node3D:
+	var out := Node3D.new()
+	var bulb := MeshInstance3D.new()
+	bulb.mesh = SphereMesh.new()
+	(bulb.mesh as SphereMesh).radius = BULB_M
+	(bulb.mesh as SphereMesh).height = 2.0 * BULB_M
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = lamp_color
+	bulb.material_override = glow
+	bulb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	bulb.position = BULB_AT
+	out.add_child(bulb)
+	var light := OmniLight3D.new()
+	light.light_color = lamp_color
+	light.light_energy = lamp_energy
+	light.omni_range = lamp_range_m
+	light.shadow_enabled = false
+	light.position = LIGHT_AT
+	out.add_child(light)
+	out.visible = lamp_energy > 0.0
+	return out
+
+
 func _equip(m: Miner) -> void:
 	var skeleton: Skeleton3D = m.puppet.find_children("*", "Skeleton3D", true, false)[0]
 	m.belt = _on_bone(skeleton, &"Hips")
 	m.hands = [_on_bone(skeleton, &"LeftHand"), _on_bone(skeleton, &"RightHand")]
+	m.head = _on_bone(skeleton, &"Head")
+	m.lamp = _lamp()
+	m.puppet.add_child(m.lamp)
 	m.drill = DRILL_SCENE.instantiate()
 	m.puppet.add_child(m.drill)
 	m.bit = m.drill.get_node(BIT)

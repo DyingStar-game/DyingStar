@@ -59,7 +59,7 @@ const FILE_SHARE := 0.6
 const BEATS := 3
 const _BEATS := 4000000
 const ROUNDS_SHARE := 0.7
-const ROUNDS_PAUSE := 0.12
+const ROUNDS_PAUSE := 0.35
 ## They set off together this long (hours) after the beat wakes; whoever is there before waits at the post.
 const MUSTER_H := 0.6
 ## Curfew: the itinerant workers are in up to this long (hours) before it; under inspection, it is this much earlier.

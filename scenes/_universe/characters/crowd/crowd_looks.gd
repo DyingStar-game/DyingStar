@@ -20,6 +20,9 @@ const HAIRS: Array[Vector2] = [Vector2.ZERO, Vector2(-0.35, 0.05), Vector2(-0.18
 const SKINS: Array[float] = [-0.1, -0.03, 0.04, 0.11]
 ## The draws of a citizen's look (CrowdPlan.unit salts): never one the plan of their day uses
 ## (1 to 19, 40 and up; 20 and 21 were once both, and everyone in a group wore the same look).
+## The dye of the guards' uniform, which nobody else wears (GarmentTint.DYES + 1: charcoal), and what those who draw it get.
+const UNIFORM := 5
+const _NOT_UNIFORM := 4
 const _SALT_VARIANT := 20
 const _SALT_HEIGHT := 21
 const _SALT_PHASE := 22
@@ -66,8 +69,10 @@ static func width_of(crowd_seed: int, citizen: int) -> float:
 
 
 ## The colours of a citizen, as one number the light bodies' instances carry: dye + 16 * hair + 256 * skin.
-static func colours_of(crowd_seed: int, citizen: int) -> int:
-	return (int(CrowdPlan.unit(crowd_seed, citizen, _SALT_TINT) * (GarmentTint.DYES.size() + 1))
+## [param guard]: they wear the uniform.
+static func colours_of(crowd_seed: int, citizen: int, guard := false) -> int:
+	var dye := int(CrowdPlan.unit(crowd_seed, citizen, _SALT_TINT) * (GarmentTint.DYES.size() + 1))
+	return ((UNIFORM if guard else (_NOT_UNIFORM if dye == UNIFORM else dye))
 			+ 16 * int(CrowdPlan.unit(crowd_seed, citizen, _SALT_HAIR) * HAIRS.size())
 			+ 256 * int(CrowdPlan.unit(crowd_seed, citizen, _SALT_SKIN) * SKINS.size()))
 
@@ -86,8 +91,8 @@ static func coloured(look: CharacterAppearance, colours: int) -> CharacterAppear
 
 
 ## The dye of a citizen's clothes (HumanAppearance.dye).
-static func dye_of(crowd_seed: int, citizen: int) -> Vector3:
-	return GarmentTint.vector(colours_of(crowd_seed, citizen) & 15)
+static func dye_of(crowd_seed: int, citizen: int, guard := false) -> Vector3:
+	return GarmentTint.vector(colours_of(crowd_seed, citizen, guard) & 15)
 
 
 static var _worn: Dictionary = {}  # [look seed, colours] -> CharacterAppearance

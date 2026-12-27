@@ -4,6 +4,7 @@ extends Node
 ## by at night. Each player has their own, nothing goes over the network. One per VillageCrowd; used by path (no class_name).
 
 const Acquaintances := preload("res://scenes/player/acquaintances.gd")
+const Guards := preload("res://scenes/_universe/characters/crowd/crowd_guards.gd")
 const BUMPED := ["%%CROWD_BUMPED_1", "%%CROWD_BUMPED_2", "%%CROWD_BUMPED_3"]
 const SIREN := ["%%CROWD_SIREN_1", "%%CROWD_SIREN_2"]
 const NIGHT := ["%%CROWD_NIGHT_1", "%%CROWD_NIGHT_2"]
@@ -16,7 +17,9 @@ const NIGHT_M := 2.5
 const NIGHT_FROM_H := 22.0
 const NIGHT_TO_H := 5.0
 ## The least time (s) between two remarks of a kind.
-const EVERY_S := { BUMPED: 6.0, SIREN: 20.0, NIGHT: 120.0 }
+const EVERY_S := { BUMPED: 6.0, SIREN: 20.0, NIGHT: 120.0, Guards.CHECK: 14.0, Guards.MOVE_ON: 45.0, Guards.CURFEW: 25.0 }
+## Whoever is checked answers this long (s) after the guard spoke.
+const ANSWER_S := 2.6
 ## Only so many looks closely at who is around: the nearest.
 const LOOKED_AT := 4
 
@@ -50,12 +53,36 @@ func look(at: Vector3, near: Array, siren: bool, hour: float, village: String, c
 			return
 
 
-func _say(citizen: int, body: Node3D, text: String, village: String, crowd_seed: int) -> void:
+## The guards have a word for those they deal with ([param dealing]: CrowdGuards.checks), one at a time. [param number]: the
+## number of who holds a place; [param body_of]: their body as shown, or null.
+func orders(dealing: Dictionary, number: Callable, body_of: Callable, curfew: bool, village: String, crowd_seed: int) -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	for g: int in dealing:
+		var whom: int = dealing[g]
+		var lines: Array = Guards.CHECK if whom != Guards.PLAYER else (Guards.CURFEW if curfew else Guards.MOVE_ON)
+		var body: Node3D = body_of.call(g)
+		if body == null or now - float(_said.get(lines, -INF)) < float(EVERY_S[lines]):
+			continue
+		_said[lines] = now
+		_say(number.call(g), body, tr(lines.pick_random()), village, crowd_seed, tr("%%CROWD_GUARD"))
+		if whom != Guards.PLAYER:
+			get_tree().create_timer(ANSWER_S).timeout.connect(_answer.bind(whom, number, body_of, village, crowd_seed))
+		return
+
+
+func _answer(citizen: int, number: Callable, body_of: Callable, village: String, crowd_seed: int) -> void:
+	var body: Node3D = body_of.call(citizen) if body_of.is_valid() else null
+	if body != null and is_inside_tree():
+		_say(number.call(citizen), body, tr(Guards.ANSWER.pick_random()), village, crowd_seed)
+
+
+## [param stranger]: what the player calls them until they know their name.
+func _say(citizen: int, body: Node3D, text: String, village: String, crowd_seed: int, stranger := tr("%%CHAT_SOMEONE")) -> void:
 	var me := PlayerLocation.local_player() as Player
 	if me == null:
 		return
 	var known: String = Acquaintances.name_of(Acquaintances.citizen_id(village, citizen))
-	me.speech().subtitles().say(body, known if known != "" else tr("%%CHAT_SOMEONE"), text, false)
+	me.speech().subtitles().say(body, known if known != "" else stranger, text, false)
 	if _voice == null:
 		_voice = BabbleVoice.new()
 		add_child(_voice)

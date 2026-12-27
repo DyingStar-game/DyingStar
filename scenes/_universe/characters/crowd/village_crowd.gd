@@ -57,6 +57,7 @@ var _hidden_now := PackedByteArray()
 var _activity := PackedInt32Array()
 ## Who works at the mine (its places' scenes start so), whether they are there now or not.
 const MINE_SCENES := "mine_"
+const Guards := preload("res://scenes/_universe/characters/crowd/crowd_guards.gd")
 var _miners := PackedInt32Array()
 var _miners_known := false
 var _yaw := PackedFloat32Array()
@@ -164,6 +165,11 @@ func miners() -> PackedInt32Array:
 		if c < _activity.size() and _activity[c] == CrowdPlan.Activity.WORKING and _hidden_now[c] != 0 and not _held.has(c):
 			out.append(c)
 	return out
+
+
+## Whether [param at] (world) is on the village's ground.
+func reaches(at: Vector3) -> bool:
+	return is_inside_tree() and to_local(at).length() <= _reach_m
 
 
 func crowd_seed() -> int:
@@ -311,6 +317,7 @@ func _look() -> void:
 		scene["holders"] = snapshot.holders(places, routes)
 		if not miners_known:
 			scene["miners"] = CrowdStatus.staff_of(snapshot.village_seed(), snapshot.drawn(), places, MINE_SCENES)
+			scene["guards"] = Guards.of(snapshot.village_seed(), snapshot.drawn(), places)
 		var pos: PackedVector3Array = scene["pos"]
 		var hidden: PackedByteArray = scene["hidden"]
 		var before := last if last.size() == pos.size() else pos
@@ -351,14 +358,21 @@ func _take_look() -> void:
 	if scene.has("miners"):
 		_miners = scene["miners"]
 		_miners_known = true
+		_far.guards = scene["guards"]
+		_near.guards = scene["guards"]
 	_yaw = scene["yaw"]
+	var me := PlayerLocation.local_player()
+	var player := to_local(me.global_position) if me != null and is_inside_tree() else Vector3.INF
+	var calm: bool = _snapshot.alert == null or _snapshot.alert.out
+	var dealing := Guards.checks(_far.guards, scene["near"], _last, scene["walks"], player) if calm else {}
+	Guards.face(dealing, _last, _yaw, _activity, scene["walks"], player)
 	if _far.all_ready() and _far.visible:  # real people are for whoever may walk up to them
 		_near.prepare(_snapshot.village_seed())
 	_near.wig_of = _far.wig_of
-	_near.update(_snapshot.village_seed(), scene["near"], _last, scene["walks"], scene["activity"], _yaw, _far.variant_of,
+	_near.update(_snapshot.village_seed(), scene["near"], _last, scene["walks"], _activity, _yaw, _far.variant_of,
 			_far.height_of, scene["gust"], scene["once"])
 	_far.show_composed(scene["composed"], _near.covered())
-	_let_them_remark(scene["near"])
+	_let_them_remark(scene["near"], dealing)
 	_capsules.visible = not _far.all_ready()
 	if _capsules.visible:
 		_capsules.draw(scene["before"], _last, _hidden_now, scene["activity"],
@@ -367,7 +381,7 @@ func _take_look() -> void:
 
 
 ## Those close to the player may have a word for them.
-func _let_them_remark(near: Array) -> void:
+func _let_them_remark(near: Array, dealing: Dictionary) -> void:
 	var me := PlayerLocation.local_player()
 	var village := PropSync.of(get_parent())
 	if me == null or village == null:
@@ -377,6 +391,10 @@ func _let_them_remark(near: Array) -> void:
 		var body: Node3D = _near.body_of(entry[1])
 		if body != null:
 			close.append([holder_of(entry[1]), body])
+	var number := func(c: int) -> int: return holder_of(c) if c >= 0 else c
+	var body_of := func(c: int) -> Node3D: return _near.body_of(c) if c >= 0 else null
+	_remarks.orders(dealing, number, body_of, Guards.is_curfew(hour_now(), _snapshot.rules.curfew_hour), str(village.uuid),
+			_snapshot.village_seed())
 	var siren: bool = _snapshot.alert != null and not _snapshot.alert.out
 	_remarks.look(to_local(me.global_position), close, siren, hour_now(), str(village.uuid), _snapshot.village_seed())
 

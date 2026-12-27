@@ -40,6 +40,8 @@ const SNAP_M := 3.0
 @export var radius_m: float = 35.0
 ## A puppet keeps its citizen until they are this far (m): a margin so that nobody flickers on the edge.
 @export var keep_radius_m: float = 42.0
+## Who wears the guards' uniform: citizen -> true (CrowdGuards.of).
+var guards: Dictionary = {}
 
 class Slot:
 	extends RefCounted
@@ -319,7 +321,7 @@ func _assign(slot: Slot, citizen: int) -> void:
 	slot.puppet.visible = false
 	slot.clip = &""
 	slot.glance.become(_seed, citizen)
-	slot.looks.dye = CrowdLooks.dye_of(_seed, _holder(citizen))
+	slot.looks.dye = CrowdLooks.dye_of(_seed, _holder(citizen), guards.has(citizen))
 	slot.looks.set_appearance(CrowdLooks.citizen_look(_seed, _holder(citizen)))  # the same body: colours only
 
 
