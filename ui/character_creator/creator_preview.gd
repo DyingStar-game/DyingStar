@@ -59,6 +59,8 @@ const EXPRESSION_BUTTONS: Array = [
 	[&"disgust", preload("res://ui/character_creator/icons/face-grimace-regular-full.svg"), "%%CHAR_EXPR_DISGUST"],
 	[&"fear", preload("res://ui/character_creator/icons/face-frown-open-regular-full.svg"), "%%CHAR_EXPR_FEAR"],
 ]
+## The expressions without a button of their own (a photo's: PhotoDialog.made), and the one that is lit for them.
+const LIT_FOR: Dictionary = {&"smile_shut": &"smile"}
 ## An expression button's side and the gap to the view's corner (px); an idle button's tint.
 const EXPRESSION_BUTTON_PX: float = 30.0
 const EXPRESSION_MARGIN_PX: float = 12.0
@@ -147,10 +149,11 @@ func set_expression(key: StringName) -> void:
 	var face := _puppet.get_node_or_null(^"FaceLife") as FaceLife
 	if face != null:
 		face.expression = key
+	var lit: StringName = LIT_FOR.get(key, key)
 	for k: StringName in _expressions:
 		var button: Button = _expressions[k]
-		button.set_pressed_no_signal(k == key)
-		_paint_expression(button, k == key)
+		button.set_pressed_no_signal(k == lit)
+		_paint_expression(button, k == lit)
 
 
 ## The expression held on the figure's face.

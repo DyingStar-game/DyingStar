@@ -108,6 +108,9 @@ uniform vec3 mark_hue = vec3(1.6, 1.0, 0.8);
 // The same of the lids' folds. On FFHQ's women under 35 a fold is a brown line, a quarter darker than the lid about it (ln) and 0.07 redder;
 // ours, with the red spared (0.9), was an orange one, as light as the lid.
 uniform vec3 lid_hue = vec3(1.35, 1.0, 0.85);
+// The same of a smile's folds beside the mouth, too wide for the scattered light to fill in: on 240 smiles of people of 18 to 27 they take
+// two thirds as much of the red as of the green, and a fifth more of the blue (tools/character/face_survey/fold_measure.py).
+uniform vec3 fold_hue = vec3(1.1, 1.0, 1.05);
 // The engine scatters light along the picture's rows, then along its columns: a dot as fine as a pore becomes a plus sign, and
 // a skin full of them a cloth. The red, scattered the furthest, is given to it already soft: so many levels of the maps
 // further down, and so little of the finest grain. (Not in a hollow, where nothing scatters: half as dark in red as in the other two, the
@@ -223,7 +226,7 @@ void fragment() {
 	vec3 lines = skin_details_lines(UV, lined);
 	vec3 smile = skin_details_smile(UV);
 	// How much light reaches the skin: an expression line, a smile's folds and dimples are a little in shadow.
-	float reached = (1.0 - mix(line_occlusion, lid_occlusion, lids.x) * min(lines.z, 1.0)) * (1.0 - smile_occlusion * smile.z);
+	float reached = 1.0 - mix(line_occlusion, lid_occlusion, lids.x) * min(lines.z, 1.0);
 	// The grain, read twice, as it is and wider (turned, so the two never line up and neither's repeat shows): specks, on a
 	// face laid elsewhere on each person; on the body, blotches of a few centimetres too (a face's are in its complexion).
 	// More of it with age and with an uneven tone; a dark skin shows its blood less.
@@ -251,7 +254,8 @@ void fragment() {
 	albedo *= mix(vec3(1.0), vec3(grain.b), grain_pores * pores * vec3(red_grain, 1.0, 1.0));
 	vec4 micro = texture(micro_detail_texture, UV * micro_scale);
 	albedo *= mix(vec3(1.0), vec3(micro.b * 1.25), micro_ao_strength * pores * vec3(red_grain, 1.0, 1.0));
-	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x));
+	albedo *= pow(vec3(reached), mix(mark_hue, lid_hue, lids.x)) * pow(vec3(1.0 - smile.z), fold_hue);
+	reached *= 1.0 - smile.z;
 	float baked_shade = mix(1.0, open_to_sky, occlusion_strength);
 	float open_sky = baked_shade * reached;
 	ALBEDO = albedo * SHADE_TINT;

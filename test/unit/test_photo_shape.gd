@@ -19,15 +19,20 @@ func test_a_face_and_its_mirror_image_say_the_same() -> void:
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
 	var uneven: int = law.find("Head_Uneven_01")
 	assert_gt(uneven, 0, "the law has uneven keys")
+	var each: int = law.size() + FaceFitData.SMILES.size()  # as read on a photo, then on its mirror image
 	var both := PackedFloat32Array()
-	both.resize(law.size() * 2)
+	both.resize(each * 2)
 	both[0] = 1.0
-	both[law.size()] = 0.6
+	both[each] = 0.6
 	both[uneven] = 0.5
-	both[law.size() + uneven] = -0.3
+	both[each + uneven] = -0.3
+	both[law.size()] = 0.9
+	both[each + law.size()] = 0.7
 	var told: Dictionary = PhotoShape.of_outputs({"ways": both, "sure": PackedFloat32Array([1.0])})
 	assert_almost_eq(told["ways"][0], 0.8, 1e-5, "a wide face is as wide in a mirror")
 	assert_almost_eq(told["ways"][uneven], 0.4, 1e-5, "one that leans to the left leans to the right")
+	assert_almost_eq(told["ways"][law.size()], 0.8, 1e-5, "and it smiles as much")
+	assert_eq(PhotoShape.of_outputs({"ways": both.slice(4)}), {}, "another network's numbers are not taken for these")
 	assert_eq(PhotoShape.of_outputs({}), {}, "no network, no word")
 	var other: Dictionary = told.duplicate(true)
 	other["ways"][0] = 0.2
@@ -69,6 +74,67 @@ func test_what_the_picture_shows_counts_as_it_is_sure() -> void:
 	var half: float = away.call({"ways": ways, "sure": sure.call(3.0)})
 	gut.p("the landmarks alone: %.2f of the way; and one half sure: %.2f" % [alone, half])
 	assert_between(half, alone + 0.1, 0.9, "and in between, it is weighed")
+
+
+# Was (2026-12-27): what the network tells of a smiling face, more than its landmarks show, was taken for its shape: a mouth and a nose too
+# wide by as much as sets two people apart.
+func test_a_smile_the_picture_shows_is_worn_as_a_smile() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var look: CharacterAppearance = CharacterAppearance.preset("default_female")
+	var usual: PackedFloat32Array = FacePopulation.mean(look.origins, float(look.macros["gender"]), look.years()).slice(1)
+	var each: int = usual.size() + FaceFitData.SMILES.size()
+	var views: Array[PackedVector3Array] = [_photo_of(FaceFit.faceless(look))]
+	var fitted := func(smile: float) -> Dictionary:
+		var ways: PackedFloat32Array = usual.duplicate()
+		ways.append_array([smile, 0.0])
+		var sure := PackedFloat32Array()
+		sure.resize(each * each)
+		sure[usual.size() * (each + 1)] = 1e4  # (the smile alone is sure)
+		return FaceFit.fit(look, views, PackedFloat32Array(), {"ways": ways, "sure": sure})
+	assert_lt(float(fitted.call(0.0)["expression"][FaceFit.SMILE]), 0.05, "none seen, none worn")
+	assert_almost_eq(float(fitted.call(0.8)["expression"][FaceFit.SMILE]), 0.8, 0.1, "one seen is worn by the photo's expression")
+
+
+# The network speaks of keys and of smiles, the fit solves for the ways the keys go together in: what is said of the one must be what is
+# said of the other.
+func test_what_is_told_of_the_keys_and_the_smiles_is_told_of_the_ways() -> void:
+	if FaceFit.native() == null:
+		fail_test("FaceFitNative.cs must load (rebuild the C#)")
+		return
+	var root: PackedFloat32Array = FacePopulation.root()
+	var count: int = FacePopulation.keys().size() - 1
+	var each: int = count + FaceFitData.SMILES.size()
+	var random := RandomNumberGenerator.new()
+	random.seed = 5
+	var usual := PackedFloat32Array()
+	var shape := PackedFloat32Array()  # a face, as deviations along the ways, and a smile
+	for k in each:
+		shape.append(random.randfn() * 0.5 if k < count else 0.7)
+		if k < count:
+			usual.append(random.randfn() * 0.1)
+	var told: PackedFloat32Array = shape.duplicate()
+	for k in count:
+		told[k] = usual[k]
+		for j in count:
+			told[k] += root[k * count + j] * shape[j]
+	var sure := PackedFloat32Array()  # each number known, a little less where the next one is
+	sure.resize(each * each)
+	for k in each:
+		sure[k * each + k] = 4.0
+		sure[k * each + (k + 1) % each] = 0.5
+		sure[((k + 1) % each) * each + k] = 0.5
+	var word: Dictionary = FaceFit.native().call("Retold", told, sure, usual, root)
+	assert_eq((word["says"] as PackedFloat32Array).size(), each, "of each way, then of each smile")
+	var off := 0.0
+	for k in each:
+		var says := 0.0
+		for j in each:
+			says += word["sure"][k * each + j] * shape[j]
+		off = maxf(off, absf(says - word["says"][k]))
+	assert_lt(off, 1e-3, "it says of the ways and the smiles what was said of the keys and the smiles")
+	assert_almost_eq(word["sure"][each * each - 1], 4.0, 1e-5, "a smile is known as surely as it was")
 
 
 # Was (2026-12-26): left after four passes, the solver gave an expression at -0.0002, under the 0 it starts from: no bounds for the next
@@ -126,12 +192,14 @@ func test_the_network_tells_a_drawn_face() -> void:
 	var detection: Dictionary = detector.call("Detect", image, false)
 	var told: Dictionary = PhotoShape.read(image, detection, detector)
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
-	assert_eq((told["ways"] as PackedFloat32Array).size(), law.size(), "a weight for each of the law's keys")
+	var each: int = law.size() + FaceFitData.SMILES.size()
+	assert_eq((told["ways"] as PackedFloat32Array).size(), each, "a weight for each of the law's keys, then for each smile")
+	assert_between(told["ways"][law.size()], -0.5, 0.5, "a face at rest does not smile")
 	var sure: PackedFloat32Array = told["sure"]
-	assert_eq(sure.size(), law.size() * law.size())
-	for k in law.size():
-		assert_gte(sure[k * law.size() + k], 0.0)
-		assert_almost_eq(sure[k * law.size()], sure[k], 1e-3 + absf(sure[k]) * 1e-3, "sureness goes both ways")
+	assert_eq(sure.size(), each * each)
+	for k in each:
+		assert_gte(sure[k * each + k], 0.0)
+		assert_almost_eq(sure[k * each], sure[k], 1e-3 + absf(sure[k]) * 1e-3, "sureness goes both ways")
 	# (Its word alone is far off along the ways it hardly tells: it is what the fit makes of it that must be somebody's.)
 	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
 	var views: Array[PackedVector3Array] = [detection["points"]]

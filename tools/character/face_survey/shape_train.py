@@ -5,7 +5,7 @@
 
 (~/datasets/ffhq/.torch/bin/python; the whole recipe is in README.md, "The shape a photo shows".)
 
-478 landmarks of a photo from the front tell a seventh of what sets a face apart from the mean one of its sex, age and origin
+478 landmarks of a photo from the front tell an eighth of what sets a face apart from the mean one of its sex, age and origin
 (Ava-256's people, whose heads are known). The rest came out as the mean face's, and a mean face is smooth: the cheeks had a quarter of
 the relief of anybody's. A photo shows more: how light falls on a cheekbone, a nose's edges, a fold.
 
@@ -38,6 +38,7 @@ SIZE = 192
 VIEW = 256                       # look_views.tscn's
 WIDE, TALL, DOWN = 1.5, 1.35, 0.35  # shape_crops.py's frame
 UNEVEN = 8                       # the last directions are of a lopsided face: a mirrored one has them the other way
+SMILES = 2                       # shape_marks.tscn's last numbers of a photo
 KINDS = ("neutral", "smile", "laugh", "surprise", "sad", "angry")
 AGE_UNIT = 50.0
 look_train.SIZE = SIZE
@@ -70,11 +71,15 @@ class Net(nn.Module):
         kept = kept.get("net", kept)
         self.features.load_state_dict({name[9:]: value for name, value in kept.items() if name.startswith("features.")})
 
-    def forward(self, x, fool=0.0):
-        """x: n x 3 x SIZE x SIZE, 0..1. The shape; how it stands, wears and is; what the judge says (None where nobody is fooled)."""
+    def seen(self, x):
+        """x: n x 3 x SIZE x SIZE, 0..1. The shape, and what is seen of the whole picture (n x WIDTH)."""
         seen = self.features((x - self.mean) / self.std)
         whole = seen.mean((2, 3))
-        shape = self.shape(torch.cat([whole, self.where(seen)], 1))
+        return self.shape(torch.cat([whole, self.where(seen)], 1)), whole
+
+    def forward(self, x, fool=0.0):
+        """The shape; how it stands, wears and is; what the judge says (None where nobody is fooled)."""
+        shape, whole = self.seen(x)
         return shape, self.stance(whole), self.judge(Reversed.apply(whole, fool)) if fool > 0 else None
 
 
@@ -176,7 +181,7 @@ class Landmarks:
 
     def __init__(self, folder, law, count):
         ways = len(law.root)
-        rows = np.concatenate([np.fromfile(path, np.float32).reshape(-1, 1 + ways * (ways + 2))
+        rows = np.concatenate([np.fromfile(path, np.float32).reshape(-1, 1 + ways * (ways + 2) + SMILES)[:, :-SMILES]
                                for path in sorted(glob.glob(os.path.join(folder, "fit_*.f32")))])
         self.known = np.zeros(count, bool)
         self.usual, self.word = np.zeros((2, count, ways), np.float32)

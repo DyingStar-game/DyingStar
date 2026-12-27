@@ -6,12 +6,12 @@ extends RefCounted
 ## people like it: the ways real heads differ from it (FacePopulation: how much each does between people, and how they go together,
 ## measured on 256 heads filmed in 3D) that put our head's landmarks where a reader has them on the photos (FaceFitNative.cs solves).
 ##
-## Where a reader has them is not where they are: a whole brow, a jaw, a cheek's edge are read some 2 mm off together, more so on an
-## unusual face, which it draws back to a usual one. How it errs is learnt on people whose heads are known (FaceFitData.usual, ways,
-## unsure) and looked for with the head's shape. What the picture itself shows of that shape (PhotoShape) counts beside them, each as it
-## is sure. And a photo tells nothing of what is towards it, so it is seen from as near as it was
-## taken -- a face at arm's length shows a larger nose and hides its ears. MediaPipe's own depth is not used: guessed from the photo, not
-## seen there, it drew every nose out.
+## Where a reader has them is not where they are: a whole brow, a jaw, a cheek's edge are read some 2 mm off together, more so on
+## an unusual face, which it draws back to a usual one. How it errs is learnt on people whose heads are known (FaceFitData.usual,
+## ways, unsure) and looked for with the head's shape. What the picture itself shows of that shape (PhotoShape) counts beside
+## them, each as it is sure. And a photo tells nothing of what is towards it, so it is seen from as near as it was taken -- a face
+## at arm's length shows a larger nose and hides its ears. MediaPipe's own depth is not used: guessed from the photo, not seen
+## there, it drew every nose out.
 ##
 ## Then what a head at rest may do and one photo cannot tell from an expression, its brows and its lids: REST_KEYS. These alone are then
 ## put right by what the character shows once it is drawn (at_rest(), PhotoMirror).
@@ -38,11 +38,13 @@ const EXPRESSION_KEYS: Array[String] = ["FACS_Mouth_Large_Opened", "FACS_Jaw_Low
 	"FACS_Eyebrows_Frown_Left", "FACS_Eyebrows_Frown_Right", "FACS_Cheeks_Raised_Left", "FACS_Cheeks_Raised_Right",
 	"FACS_Lips_Up_Raised_M", "FACS_Lips_Dn_Lower_M",
 	"FACS_Kiss", "FACS_Eyes_Closed_Left", "FACS_Eyes_Closed_Right", "FACS_Sad", "FACS_Angry"]
-## The smiles a photo's is told by (FaceFitData.SMILES, learnt over real faces) and how far they go (1: an ordinary smile). A smile
-## widens the nose and leaves the jaw as wide as it was; the bank's (FACS_Happy, FACS_Smile_Lips_Closed) leave the nose and draw the jaw
-## in by a tenth: told by those, a smiling photo gave a face whose mouth, nose and jaw were all too wide. On 33 people of NoW's
-## photographed at rest and smiling (2026-12-26), the faces made of one's two photos lay 1.73 mm apart, for 2.26 between two people;
-## with these, 1.20: a smile is hardly ever somebody's shape.
+## The smiles a photo's is told by (FaceFitData.SMILES, learnt over real faces) and how far they go (1: an ordinary smile). A
+## smile widens the nose and leaves the jaw as wide as it was; the bank's (FACS_Happy, FACS_Smile_Lips_Closed) leave the nose and
+## draw the jaw in by a tenth: told by those, a smiling photo gave a face whose mouth, nose and jaw were all too wide. What a
+## smile still left in the landmarks' face, and in the one PhotoShape reads, is learnt over people at rest and smiling
+## (tools/character/face_survey/smile_seen.py). On 33 people of NoW's photographed both ways, who taught none of it, the faces
+## made of one's two photos lie 1.30 mm apart (1.62 before that, 2026-12-27), for 2.62 between two people: a smile is hardly ever
+## somebody's shape.
 const SMILE: String = "Smile_Shut"
 const SMILE_MOST: float = 2.5
 ## What is usual of an expression on a photo, of the most it may be.
@@ -103,8 +105,8 @@ static func native() -> Object:
 	return _native
 
 
-## What a face is fitted with: the ways real heads differ (all of FacePopulation's but the first, which is what every face takes), the
-## sliders of a face at rest, the expressions of the bank.
+## What a face is fitted with: the ways real heads differ (all of FacePopulation's but the first, which is what every face takes), then
+## the smiles (FaceFitData's), as PhotoShape tells of both, the sliders of a face at rest, the expressions of the bank.
 static func keys() -> Array[String]:
 	var out: Array[String] = []
 	out.append_array(FacePopulation.keys().slice(1))
@@ -116,6 +118,7 @@ static func keys() -> Array[String]:
 static func is_expression(key: String) -> bool:
 	return key.begins_with("FACS_") or FaceFitData.SMILES.has(key)
 
+	out.append_array(FaceFitData.SMILES)
 
 ## The furthest [param key] goes, as a weight.
 static func _most(key: String) -> float:
@@ -143,8 +146,8 @@ static func faceless(look: CharacterAppearance) -> CharacterAppearance:
 
 
 ## The landmarks' model over [param look]'s body with no face of its own (faceless()): { "base": PackedVector3Array (478, m),
-## "normals": their skin's normals, "deltas": PackedFloat32Array (K x 478 x 3, each key at weight 1), "keys": Array[String] (the bank's
-## ones, then FaceFitData's smiles), "law": how many of them, the first ones, are the ways of FacePopulation: not the bank's own there, but
+## "normals": their skin's normals, "deltas": PackedFloat32Array (K x 478 x 3, each key at weight 1), "keys": Array[String] (keys(), but
+## those the bank lacks), "law": how many of them, the first ones, are the ways of FacePopulation: not the bank's own there, but
 ## as they go together in people, each one deviation of them and telling nothing of the others (its "spread") }.
 ##
 ## The last one is kept: a character is fitted, then its outline, its bridge and its brows are set, over the same body.
@@ -185,11 +188,12 @@ static func _model_over(look: CharacterAppearance) -> Dictionary:
 		for i in moved.size():
 			var d: Vector3 = (moved[i] * stature) - base[i]
 			deltas.append_array([d.x, d.y, d.z])
+		if FaceFitData.SMILES.has(key):
+			for d in data.smile_moves(base, {key: 1.0}):
+				deltas.append_array([d.x, d.y, d.z])
+			used.append(key)
+			continue
 		used.append(key)
-	for smile in FaceFitData.SMILES:
-		for d in data.smile_moves(base, {smile: 1.0}):
-			deltas.append_array([d.x, d.y, d.z])
-		used.append(smile)
 	# The ways real heads differ as they go together: one standard deviation of people each, none telling of another.
 	deltas = native().call("Mixed", deltas, used.size(), 0, FacePopulation.root())
 	return {"base": base, "normals": normals, "deltas": deltas, "keys": used, "law": FacePopulation.keys().size() - 1}
@@ -255,7 +259,7 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nea
 
 
 ## FaceFitNative.Fit's answer for fit()'s [param views] and [param nears] over [param m] (model()'s), and its [param word] on what the
-## pictures show ("sure" and "says", FaceFitNative.Retold's; {}: nothing).
+## pictures show of the face and of its smile ("sure" and "says", FaceFitNative.Retold's; {}: nothing).
 static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := PackedFloat32Array(), word: Dictionary = {}) -> Dictionary:
 	var photos: Array = []
 	for v in views.size():

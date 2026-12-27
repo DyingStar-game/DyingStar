@@ -2,16 +2,17 @@
 """Real faces for the network that reads a face's shape (shape_train.py), cut as the game cuts one for it (FaceDetectNative.Shape):
 the face alone, its eyes level.
 
-    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl> <out dir> [photos=16000]
+    .venv/bin/python shape_crops.py <look_crops.py's labels.npz> <Ava-256's landmarks.jsonl>[,<smiling>] <out dir> [photos=16000]
 
 photos.npy, photos.npz   FFHQ's (N x SIZE x SIZE x 3 bytes; "male", "years"), whose shape nobody knows: what a photo looks like
 marks.f32                who each of them shows and its landmarks, for shape_marks.tscn to tell what they say of its shape
 people.npy, people.npz   Ava-256's 256 people from the front and aside, whose heads were captured: "who", "camera", "turn", and how much
                          of each of face_population.json's keys theirs has ("face": ../real_heads/keys.py) and the mean one of people
-                         like them ("usual")
+                         like them ("usual"); then, "smiling", from the front as they smile
+people.f32               as marks.f32, those photos of theirs from the front, numbered by their place in people.npy
 
-<landmarks.jsonl>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 9.). All of it stays beside the photos
-(~/datasets).
+<landmarks.jsonl>, <smiling>: dump_landmarks.tscn's on Ava's photos (../real_heads/README.md, 9.), at rest and smiling (ava/fetch.py,
+--smiles). All of it stays beside the photos (~/datasets).
 """
 import json
 import os
@@ -61,7 +62,7 @@ def cut(jobs, path):
 
 
 def true_faces():
-    """Per person of Ava's: their face, the mean one of their origin, sex and age (keys' weights), whether a man, how old."""
+    """Per person of Ava's: their face, the mean one of their origin, sex and age (keys' weights), whether a man, how old, their group."""
     import head
     import population
     from people import People
@@ -80,12 +81,19 @@ def true_faces():
         older = (people.age[i] - law["mean_age"]) / 15
         mean = np.array(law["means"][group_of[people.group[i]]][sex]) + np.array(law["per_15_years"][sex]) * older
         # (The captures have the cheekbones too far back, which their mean face was then given: theirs too.)
-        out[who] = (amounts[i] + population.CHEEKS[sex] * cheeks, mean, bool(people.male[i]), float(people.age[i]))
+        out[who] = (amounts[i] + population.CHEEKS[sex] * cheeks, mean, bool(people.male[i]), float(people.age[i]), people.group[i])
     return out
 
 
+def rows(numbers, male, years, group, points):
+    """marks.f32's: photos' [numbers], who they show, their landmarks (px), people alike one after the other."""
+    kind = np.stack([male, np.clip(np.round(years / 6) * 6, 18, 84)], 1)  # (as few kinds of people as will do)
+    out = np.c_[numbers, kind, np.eye(7)[group], points.reshape(len(points), -1)]
+    return out[np.lexsort((group, kind[:, 1], kind[:, 0]))].astype(np.float32)
+
+
 def main():
-    labels, marks, folder = np.load(sys.argv[1]), sys.argv[2], sys.argv[3]
+    labels, marks, folder = np.load(sys.argv[1]), sys.argv[2].split(","), sys.argv[3]
     most = int(sys.argv[4]) if len(sys.argv) > 4 else 16000
     os.makedirs(folder, exist_ok=True)
     y, points = labels["y"], labels["points"]
@@ -95,23 +103,25 @@ def main():
     cut([(os.path.join(FFHQ, i[:2] + "000", i + ".png"), points[k][list(FRAMED_BY), :2] * 1024.0) for i, k in zip(ids, good)],
         os.path.join(folder, "photos.npy"))
     np.savez(os.path.join(folder, "photos.npz"), ids=ids, male=y[good, 0] > 0.5, years=y[good, 1])
-    kind = np.stack([y[good, 0] > 0.5, np.clip(np.round(y[good, 1] / 6) * 6, 18, 84)], 1)  # (as few kinds of people as will do)
-    group = labels["groups"][good].argmax(1)
-    rows = np.c_[np.arange(len(good)), kind, np.eye(7)[group], points[good].reshape(len(good), -1) * 1024.0]
-    rows[np.lexsort((group, kind[:, 1], kind[:, 0]))].astype(np.float32).tofile(os.path.join(folder, "marks.f32"))
+    rows(np.arange(len(good)), y[good, 0] > 0.5, y[good, 1], labels["groups"][good].argmax(1), points[good] * 1024.0).tofile(
+        os.path.join(folder, "marks.f32"))
     print(len(ids), "photos", flush=True)
-    true, jobs, told = true_faces(), [], []
-    with open(marks) as f:
-        for one in map(json.loads, f):
-            who, camera = os.path.basename(os.path.dirname(one["path"])), os.path.splitext(one["path"])[0].split("_")[-1]
-            if one["found"] and who in true and camera in ("front", "left", "right"):
-                jobs.append((one["path"], np.array(one["points"]).reshape(-1, 3)[list(FRAMED_BY), :2]))
-                told.append((who, camera, one["turn"], *true[who]))
+    true, jobs, told, theirs = true_faces(), [], [], []
+    for smiling, path in enumerate(marks):
+        with open(path) as f:
+            for one in map(json.loads, f):
+                who, camera = os.path.basename(os.path.dirname(one["path"])), os.path.splitext(one["path"])[0].split("_")[-1]
+                if one["found"] and who in true and camera in ("front", "left", "right"):
+                    theirs.append(np.array(one["points"]).reshape(-1, 3))
+                    jobs.append((one["path"], theirs[-1][list(FRAMED_BY), :2]))
+                    told.append((who, camera, one["turn"], *true[who], smiling > 0))
     cut(jobs, os.path.join(folder, "people.npy"))
-    np.savez(os.path.join(folder, "people.npz"), who=[t[0] for t in told], camera=[t[1] for t in told], turn=[t[2] for t in told],
-             face=np.array([t[3] for t in told], np.float32), usual=np.array([t[4] for t in told], np.float32), male=[t[5] for t in told],
-             years=[t[6] for t in told])
-    print(len(jobs), "pictures of", len({t[0] for t in told}), "people")
+    who, camera, turn, face, usual, male, years, group, smiling = (np.array(of) for of in zip(*told))
+    np.savez(os.path.join(folder, "people.npz"), who=who, camera=camera, turn=turn, face=face.astype(np.float32),
+             usual=usual.astype(np.float32), male=male, years=years, smiling=smiling)
+    front = np.flatnonzero(camera == "front")
+    rows(front, male[front], years[front], group[front], np.array(theirs)[front]).tofile(os.path.join(folder, "people.f32"))
+    print(len(jobs), "pictures of", len(set(who)), "people,", smiling.sum(), "of them as they smile")
 
 
 if __name__ == "__main__":

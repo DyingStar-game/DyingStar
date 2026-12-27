@@ -120,6 +120,8 @@ class Order:
 	var stature: float = 1.0
 	## How unevenly the face moves (CharacterAppearance.lopsided).
 	var lopsided := Vector2.ZERO
+	## How much of what age (x) and sex (y) change in a smile is theirs: LIFE_SHAPES' keys in "_Aged" and "_Male".
+	var smile_of := Vector2.ZERO
 	## Make levels of detail (~100 ms more): every avatar in the world; not the creator's preview.
 	var lods: bool = true
 	## Bake the head alone, with LIFE_SHAPES as blend shapes (a face seen close up).
@@ -179,7 +181,7 @@ const CROWN_BAND_M: float = 0.1
 ## The blend shapes of a live head, in order: [name, {bank target: weight}]. Sides are the CHARACTER's
 ## (its left is +X). Each is a sum of the base model's face units, so that one shape does one job: a
 ## glance to the left moves both eyes. Kept few -- a shape costs ~0.6 MB of video memory per live head. A key that moves
-## one half of the face is a little stronger on one side, by person (CharacterAppearance.lopsided). The last seven serve
+## one half of the face is a little stronger on one side, by person (CharacterAppearance.lopsided). The last six serve
 ## the expressions a face is asked to hold (FaceLife.EXPRESSIONS) and what it says (MouthSpeech).
 const LIFE_SHAPES: Array = [
 	[&"blink_left", {"FACS_Eyes_Closed_Right": 1.0}],
@@ -194,16 +196,17 @@ const LIFE_SHAPES: Array = [
 	[&"mouth_round", {"FACS_Kiss": 1.0}],
 	[&"mouth_wide", {"FACS_y_iy_ih_ix_06": 1.0, "FACS_Lips_Dn_Raised": 0.6}],
 	[&"mouth_closed", {"FACS_p_b_m_21": 1.0}],
-	[&"smile", {"FACS_Smile_Lips_Closed_Left": 0.9, "FACS_Smile_Lips_Closed_Right": 0.9}],
+	# (a smile is what people's do to their heads, the lips shut and on the teeth, by their age and their sex:
+	# tools/character/real_heads/smile_keys.py)
+	[&"smile", {"Smile_Real_Shut_Left": 1.0, "Smile_Real_Shut_Right": 1.0, "Smile_Real_Shut_Aged": 1.0, "Smile_Real_Shut_Male": 1.0}],
 	[&"brows_up", {"FACS_Eyebrows_Raised_Left": 1.0, "FACS_Eyebrows_Raised_Right": 1.0}],
 	# (the model's frown draws the brows 7 mm together and leaves them as high: a real one lowers them, 2 mm closer)
 	[&"brows_frown", {"FACS_Eyebrows_Frown_Left": 0.4, "FACS_Eyebrows_Frown_Right": 0.4,
 			"FACS_Eyebrows_Lower_Left": 1.0, "FACS_Eyebrows_Lower_Right": 1.0}],
 	[&"squint", {"FACS_Eyes_Squint": 1.0}],
-	[&"happy", {"FACS_Happy": 1.0}],
+	[&"happy", {"Smile_Real_Teeth_Left": 1.0, "Smile_Real_Teeth_Right": 1.0, "Smile_Real_Teeth_Aged": 1.0, "Smile_Real_Teeth_Male": 1.0}],
 	[&"sad", {"FACS_Sad": 1.0}],
 	[&"angry", {"FACS_Angry": 1.0}],
-	[&"cheeks_raised", {"FACS_Cheeks_Raised_Left": 1.0, "FACS_Cheeks_Raised_Right": 1.0}],
 	[&"eyes_wide", {"FACS_Eyes_Opened_Max_Left": 1.0, "FACS_Eyes_Opened_Max_Right": 1.0}],
 	[&"disgusted", {"FACS_Disgusted": 1.0}],
 	# Lips parted on closed teeth (s, t, d, n), and the lower lip under the upper teeth (f, v).
@@ -213,8 +216,13 @@ const LIFE_SHAPES: Array = [
 	[&"neck_left", {"Neck_Tendon_Left": 1.0}],
 	[&"neck_right", {"Neck_Tendon_Right": 1.0}],
 	[&"mouth_corners_down", {"FACS_Frown_Left": 1.0, "FACS_Frown_Right": 1.0}],
-	[&"lips_apart", {"FACS_Opened_GLOBAL_Left": 1.0, "FACS_Opened_GLOBAL_Right": 1.0}],
 ]
+
+## The age (years) LIFE_SHAPES' smiles are told at, how many more "_Aged" adds to them, and the youngest and the oldest of those who
+## told (smile_keys.py's YEARS and YEARS_TOLD).
+const SMILE_AT: float = 30.0
+const SMILE_AGED: float = 30.0
+const SMILE_YEARS := Vector2(18.0, 60.0)
 
 ## Make levels of detail when an order asks for them (tests turn it off: it is most of a bake's time).
 static var generate_lods: bool = true
@@ -246,7 +254,8 @@ static var _head_index := PackedInt32Array()  # the head's triangles (clockwise)
 static var _head_tangent := PackedFloat32Array()
 static var _head_border := PackedInt32Array()  # head vertices the body shares (the neck): no shape moves them
 static var _head_border_rest := PackedInt32Array()  # the same vertices among ALL the render vertices
-static var _life_targets: Array = []  # per LIFE_SHAPES entry: [bank targets, weights, the half of the face each moves (_side_of)]
+## Per LIFE_SHAPES entry: [bank targets, weights, the half of the face each moves (_side_of), what of a person each is told by (_whose)].
+static var _life_targets: Array = []
 static var _mouth_cap := PackedInt32Array()  # triangles (clockwise, FACE_ZONE's own vertices) across its lips
 
 
@@ -406,13 +415,15 @@ static func _split_head(bank: HumanBank) -> void:
 		var targets := PackedInt32Array()
 		var weights := PackedFloat32Array()
 		var sides := PackedVector2Array()
+		var whose := PackedVector2Array()
 		for key: String in shape[1]:
 			var slot: int = _target_slot.get(key, -1)
 			if slot != -1:
 				targets.append(slot)
 				weights.append(shape[1][key])
 				sides.append(_side_of(key))
-		_life_targets.append([targets, weights, sides])
+				whose.append(_whose(key))
+		_life_targets.append([targets, weights, sides, whose])
 	_mouth_cap = _cap_mouth(bank)
 
 
@@ -423,8 +434,26 @@ static func _side_of(key: String) -> Vector2:
 	if key.contains("Eyes_Closed") or key.contains("_Look_") or key.begins_with("Neck_"):
 		return Vector2.ZERO
 	var side: float = 1.0 if key.ends_with("_Left") else (-1.0 if key.ends_with("_Right") else 0.0)
-	var mouth: bool = key.contains("Lips") or key.contains("Opened_GLOBAL") or key.begins_with("FACS_Frown_")
+	var mouth: bool = key.contains("Lips") or key.contains("Opened_GLOBAL") or key.begins_with("FACS_Frown_") or key.begins_with("Smile_")
 	return Vector2(side, 0.0) if mouth else Vector2(0.0, side)
+
+
+## The body's [param points] (as tall as it stands) with one of LIFE_SHAPES at full weight, as [param order]'s person moves.
+static func _with_life(order: Order, points: PackedVector3Array, shape: int) -> PackedVector3Array:
+	var morph: HumanMorph = prepare()
+	var pair: Array = _life_targets[shape]
+	var moved: PackedVector3Array = points
+	for k in (pair[0] as PackedInt32Array).size():
+		var weight: float = pair[1][k] * order.stature * (1.0 + order.lopsided.dot(pair[2][k]))
+		if pair[3][k] != Vector2.ZERO:
+			weight *= order.smile_of.dot(pair[3][k])
+		moved = morph.with_target(moved, pair[0][k], weight)
+	return moved
+
+
+## What of a person a key of LIFE_SHAPES weighs by (Order.smile_of): x their age, y their sex; ZERO, it is everybody's.
+static func _whose(key: String) -> Vector2:
+	return Vector2(1.0 if key.ends_with("_Aged") else 0.0, 1.0 if key.ends_with("_Male") else 0.0)
 
 
 ## The triangles that close the face skin between its lips (clockwise, over FACE_ZONE's own vertices), for
@@ -531,6 +560,8 @@ static func order_for(appearance: CharacterAppearance, lods: bool = true, live: 
 	order.live = live
 	order.height_m = HumanMacros.height_m(appearance.macros["height"])
 	order.lopsided = appearance.lopsided()
+	order.smile_of = Vector2((clampf(appearance.years(), SMILE_YEARS.x, SMILE_YEARS.y) - SMILE_AT) / SMILE_AGED,
+			lerpf(-1.0, 1.0, appearance.macros["gender"]))
 	var stack: Array = HumanMacros.target_stack(bank.macro_config, appearance.macros, appearance.origins)
 	stack.append_array(appearance.modifier_stack())
 	stack.append_array(HumanMacros.neck_stack(appearance.macros, appearance.slider("BodyType_Fat"),
@@ -667,10 +698,8 @@ static func build(order: Order, template: Array[Transform3D]) -> Baked:
 	var moved_head: Array = []
 	if order.live:
 		baked.brow_room = _visor_height(points)
-		for pair: Array in _life_targets:
-			var moved: PackedVector3Array = points
-			for k in (pair[0] as PackedInt32Array).size():
-				moved = morph.with_target(moved, pair[0][k], pair[1][k] * order.stature * (1.0 + order.lopsided.dot(pair[2][k])))
+		for shape in LIFE_SHAPES.size():
+			var moved: PackedVector3Array = _with_life(order, points, shape)
 			moved_points.append(moved)
 			baked.brow_drops.append(baked.brow_room - _visor_height(moved))
 			moved_head.append(_head_shape(morph, moved, body))

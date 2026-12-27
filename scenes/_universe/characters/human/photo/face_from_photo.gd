@@ -23,6 +23,9 @@ const MODELS: String = "res://assets/_universe/characters/human/face_models"
 ## Facial hair less plain than this on a photo (the most of PhotoTraits' moustache, beard and sideburns) is a shaven man's: on 29 photos
 ## told by eye (2026-12-26) the 12 shaven men read 0.07 to 0.24, the two stubbles 0.20 and 0.30, the beards 0.23 and more but one.
 const STUBBLE_SHOWS: float = 0.25
+## The outer corners of the eyes and the corners of the mouth among the landmarks: the character's right one, its left one.
+const EYES_OUT: Array[int] = [33, 263]
+const CORNERS: Array[int] = [61, 291]
 
 static var _detector: Object = null
 
@@ -100,6 +103,32 @@ static func make(photos: Array[Image], profile: Image = null, said: Dictionary =
 	return out
 
 
+## How who the front photo shows looks at it ([param made]: make()'s), one of FaceLife.EXPRESSIONS: smiling, with the lips shut or on the
+## teeth, or neutral. Their character shows a face at rest, which one's own friends would not say is the same until it smiles as well.
+static func expression_of(made: Dictionary) -> StringName:
+	var told: Dictionary = made["weights"]
+	if float(told.get(FaceFit.SMILE, 0.0)) < FaceFit.REST_SMILE:
+		return &"neutral"
+	return &"smile" if float(told.get(FaceFit.SMILE_ON_TEETH, 0.0)) >= FaceFit.TEETH_SHOW else &"smile_shut"
+
+
+## How much more one corner of the mouth goes up than the other in the smile of the front photo ([param front]: its landmarks;
+## [param face]: FaceFit.fit's), as CharacterAppearance.lopsided's x: the character's left one, or right one (less than 0). 0 at rest.
+## Told against the made face set on the photo, whose halves are alike: a turned head does not count.
+static func uneven_smile(front: PackedVector3Array, face: Dictionary) -> float:
+	var smile: float = float((face["expression"] as Dictionary).get(FaceFit.SMILE, 0.0))
+	if smile < FaceFit.REST_SMILE:
+		return 0.0
+	var stood: Dictionary = FaceFit.pose_on(face["look"], front, face["expression"])
+	if stood.is_empty():
+		return 0.0
+	var ours: PackedVector2Array = FaceFit.laid(stood["marks"], stood)
+	var up: Vector2 = (ours[EYES_OUT[1]] - ours[EYES_OUT[0]]).normalized().orthogonal()
+	var off := func(mark: int) -> float: return (Vector2(front[mark].x, front[mark].y) - ours[mark]).dot(up)
+	var higher: float = (off.call(CORNERS[1]) - off.call(CORNERS[0])) / float(stood["scale"])
+	return higher / (2.0 * FaceFit.SMILE_LIFTS * smile)
+
+
 ## Everything the photos show (make()'s arguments): { "problems", "profile_problems" } and, when the front one shows a face,
 ## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks,
 ## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
@@ -171,6 +200,7 @@ static func _face_of(seen: Dictionary) -> Dictionary:
 		if not bridge.is_empty():
 			face["look"] = FaceFit.with_weights(face["look"], bridge["weights"])
 			face["profile"] = bridge
+	seen["uneven"] = uneven_smile(seen["front"], face)
 	seen["face"] = FaceFit.at_rest(face)
 	return seen["face"]
 
@@ -222,7 +252,8 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		if cuts["rival"] != null:
 			out["rival"] = cuts["rival"]
 	look.canonicalise()
-	look.skin_seed = PhotoSeed.of(look.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)))
+	look.skin_seed = PhotoSeed.of(look.seed_of_shape(), float((face.get("expression", {}) as Dictionary).get(FaceFit.SMILE, 0.0)),
+			float(seen["uneven"]))
 	out["look"] = look
 	return out
 

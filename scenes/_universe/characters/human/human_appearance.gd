@@ -326,10 +326,16 @@ func set_face_shape(shape: StringName, weight: float) -> void:
 		_head.set_blend_shape_value(index, weight)
 	if shape == &"smile" or shape == &"happy":
 		_smiles[shape] = weight
-		set_smile(maxf(_smiles.get(&"smile", 0.0), _smiles.get(&"happy", 0.0)))
+		set_smile(folds_of(_smiles))
 
 
-## How much the face smiles now, 0..1: the skin folds (nasolabial folds, dimples) with it.
+## How deep a smile folds the cheeks, 0..1, by the weights of a face's life shapes: with the lips shut, three quarters as deep as on the
+## teeth (on photos of the same groups of people, tools/character/face_survey/fold_measure.py).
+static func folds_of(weights: Dictionary) -> float:
+	return clampf(0.75 * float(weights.get(&"smile", 0.0)) + float(weights.get(&"happy", 0.0)), 0.0, 1.0)
+
+
+## How deep a smile folds the cheeks now, 0..1 (folds_of): the shade of the folds beside the mouth, and the dimples.
 func set_smile(amount: float) -> void:
 	_smiling = amount
 	_send_motion()

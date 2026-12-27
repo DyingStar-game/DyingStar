@@ -32,7 +32,8 @@ cd ~/datasets/ffhq
    `corr.npz` is step 3's, set right): `pack_face_fit.tscn -- --npz=corr.npz` ships it in `face_fit.res`, which the game's
    photo-to-character lays a head on a photo by (`FaceFit`).
    `smile_learn.py`, then `pack_face_fit.tscn -- --smiles=smile.npz`: what a smile does to the landmarks, over FFHQ's adults, in the same
-   file. A photo's smile is told by it and left out of the face. The bank's own smiles draw the jaw in by a tenth and leave the nose as it
+   file (`smile_seen.py`'s now, which begins with these: below, "The shape a photo shows"). A photo's smile is told by it and left out of
+   the face. The bank's own smiles draw the jaw in by a tenth and leave the nose as it
    is, where people's widen the nose by 7 hundredths of the eyes' distance and hardly touch the jaw: told by those, whoever smiled was
    given a mouth, a nose and a jaw too wide.
 6. `skin_measure.py`: relative skin numbers per photo (tone, redness, shadows, spots, creases, evenness).
@@ -302,24 +303,27 @@ silent: how full its cheeks are, how its bones stand out. `FaceFit` weighs its w
 ```bash
 DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey; TORCH=$HOME/datasets/ffhq/.torch/bin/python    # (from the repository's root)
 .venv/bin/python $SURVEY/shape_metric.py $DAY/metric.npz                        # (needs ../real_heads' keys.npz)
-.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> <Ava-256>/landmarks.jsonl $DAY/shape               # 3 min
+.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> <Ava-256>/landmarks.jsonl,<Ava-256>/landmarks_smiles.jsonl \
+    $DAY/shape                                                                  # 3 min (the smiles: ava/fetch.py --smiles)
 for i in 0 1 2; do godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/faces --seed=$((600000 + i * 10000)) --looks=4000 --views=3 \
     --booths=6 --face --backs=<look_crops.py's crops.npy> & done; wait          # 36 000 pictures of ours, 47 min
-for i in $(seq 0 7); do godot --headless --path . res://$SURVEY/shape_marks.tscn -- --in=$DAY/shape/marks.f32 --out=$DAY/marks --part=$i/8 & done
-wait                                                                            # what FFHQ's landmarks say, 15 min
+marks() { for i in $(seq 0 7); do godot --headless --path . res://$SURVEY/shape_marks.tscn -- --in=$DAY/shape/$1.f32 --out=$2 --part=$i/8 $3 & done; wait; }
+marks marks $DAY/fits/photos; marks people $DAY/fits/people                     # what landmarks say of FFHQ's and of Ava's, 15 min
 SHAPE="$TORCH $SURVEY/shape_train.py $DAY/faces $DAY/shape $DAY/metric.npz"
 $SHAPE <look_train.py's look.pt> $DAY/drawn.pt                                  # from our pictures, 10 min
 for k in 0 1 2 3 -1; do                                                         # then from real people too: 4 min each
-    $SHAPE $DAY/drawn.pt $DAY/real_$k.pt --people=32 --marks=$DAY/marks --epochs=2 --rate=2e-4 --fold=$k; done
+    $SHAPE $DAY/drawn.pt $DAY/real_$k.pt --people=32 --marks=$DAY/fits/photos --epochs=2 --rate=2e-4 --fold=$k; done
 .venv/bin/python $SURVEY/shape_sure.py $DAY/metric.npz $DAY/sure.npz $DAY/real_[0-3].pt.people.npz
 PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
-    $TORCH $SURVEY/shape_export.py $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/face_shape.onnx                   # (and its check beside it)
+    $TORCH $SURVEY/shape_export.py $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/smile_seen.npz $DAY/face_shape.onnx     # (and its check)
 cp $DAY/face_shape.onnx assets/_universe/characters/human/face_models/
 ```
 
+$TORCH $SURVEY/smile_seen.py learn $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/shape $DAY/fits $DAY/smile_seen.npz     # a smile, 2 min
 Four of the five networks taught from real people leave a quarter of them out, for `shape_sure.py` to know what it is worth on people it
 never saw; the fifth, taught from all of them, is the game's.
 
+godot --headless --path . res://$SURVEY/pack_face_fit.tscn -- --smiles=$DAY/smile_seen.npz
 What it is worth (2026-12-26). On Ava-256's 256 people, each read by a network that never saw them, one photo from the front: the face
 is 3.31 mm off where the landmarks alone leave 3.42 and the mean face the game takes 4.07; of what sets a face's relief apart from the
 mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.41 mm from one photo (1.44 without it, 1.64 for the mean face),
@@ -333,6 +337,22 @@ keys' weights: a law worked out again from the same keys can wait.)
 
 `photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and
 put right (`PhotoMirror`) -- and draws each at its photo's own angle, so that one lies over the other; `photo_likeness.py` compares.
+
+**A smile is not a shape.** Half of FFHQ smiles, and neither the landmarks' fit nor the network had seen a smile apart from the face that
+wears it. By both together, a whole smile widened the mouth and the nose by a deviation of people (+1.2 and +1.0), thinned the upper lip
+(-0.6) and shortened the chin (-0.8). `smile_seen.py` learns what a smile leaves in each, from 15 000 people of FFHQ's and from Ava's 256,
+each at rest and smiling; it is then taken off, as much as the photo smiles. What is left (2026-12-27): 0.07 in the middle of twelve measures
+of 16 000 faces, for 0.48. On 33 people of NoW's photographed both ways, who taught none of it, the faces made of one's two photos lie 1.30 mm
+apart for 1.62 (two people's, 2.62), the smiling one's mouth 0.2 hundredths of the eyes' distance wider for 5.9. To tell it again:
+
+```bash
+~/datasets/ffhq/.onnx/bin/python $SURVEY/smile_seen.py told assets/_universe/characters/human/face_models/face_shape.onnx $DAY/shape $DAY/told
+marks marks $DAY/after/photos --told=$DAY/told/told_photos.f32; marks people $DAY/after/people --told=$DAY/told/told_people.f32
+.venv/bin/python $SURVEY/smile_seen.py left $DAY/metric.npz $DAY/shape $DAY/after
+```
+
+(Learnt again over fits made with the moves it wrote, it adds to them what is still left.) `outline_over.tscn` then measures how much
+further a smile brings the cheeks' edge, which no landmark shows: `PhotoOutline.CHEEKS_SMILING`.
 
 ```bash
 godot --path . res://tools/character/face_survey/photo_likeness.tscn -- --list=photos.tsv --out=DIR --front

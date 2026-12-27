@@ -5,8 +5,8 @@ extends Resource
 ## each landmark is a point of one triangle of the bank's mesh (three vertices and their barycentric weights), measured on
 ## renders of random people of ours (tools/character/real_heads/reader_marks.py: rays cast on them); how a detector errs from there on
 ## photos, learnt over 256 people whose heads are known (tools/character/real_heads/misread.py); and what a smile does to them, learnt
-## over FFHQ's adults (tools/character/face_survey/smile_learn.py). Packed by tools/character/face_survey/pack_face_fit.tscn -- no
-## person's data. Never edit by hand.
+## over FFHQ's adults and over those 256 (tools/character/face_survey/smile_learn.py, then smile_seen.py). Packed by
+## tools/character/face_survey/pack_face_fit.tscn -- no person's data. Never edit by hand.
 
 const PATH: String = "res://assets/_universe/characters/human/face_fit.res"
 const LANDMARKS: int = 478

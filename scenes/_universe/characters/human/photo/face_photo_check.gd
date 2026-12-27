@@ -59,7 +59,7 @@ const SMILE_STD: Array[float] = [0.0756, 0.0607, 0.0547, 0.025, 0.0347]
 const SMILE_WEIGHTS: Array[float] = [0.083, 2.5929, 0.8901, -0.3807, -0.5598]
 const SMILE_BIAS: float = 2.3851
 ## Expression weights (FaceFit's keys) past which the photo is not neutral: the fit tells an expression from the face's shape only so
-## far. (A smile: 33 people of NoW's at rest weigh 0.32 at most but one in twenty, 0.72 as a rule smiling.)
+## far. (A smile: of FFHQ's people, by their labels, 2 in 100 weigh more than this at rest, and 94 of those who smile.)
 const MAX_EXPRESSION: Dictionary = {
 	"Smile_Shut": 0.4, "Smile_Teeth": 0.4, "FACS_Mouth_Large_Opened": 0.3, "FACS_Jaw_Lower": 0.35,
 	"FACS_aa_02": 0.35, "FACS_Eyes_Closed_Left": 0.5, "FACS_Eyes_Closed_Right": 0.5, "FACS_Kiss": 0.4,

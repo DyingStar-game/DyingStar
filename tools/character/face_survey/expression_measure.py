@@ -9,7 +9,8 @@ track    RAVDESS' tracked faces (24 actors, 2 452 clips; https://zenodo.org/reco
          neutral clips, on our head's scale (mm). The words are the same in every clip: what the mouth does to say them
          goes with the neutral. A clip's mean is about two thirds of the emotion at its strongest.
 compare  prints, up (+) and outwards (+), how far the brows, the lids, the nose's wings and the lips go: in each of
-         HumanBuilder.LIFE_SHAPES, in each expression as it is weighed, and in the actors played strong.
+         HumanBuilder.LIFE_SHAPES, in each expression as it is weighed, and in the actors played strong. (A smile is told
+         at thirty, between a woman's and a man's: what age and sex do to it is left out.)
 
 corr.npz places MediaPipe's landmarks on our mesh (README.md, steps 1-3); the 68 points are read off it.
 """
@@ -20,6 +21,9 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "flame"))
+from transfer_flame import read_targets  # noqa: E402
 
 EMOTIONS = {2: "calm", 3: "happy", 4: "sad", 5: "angry", 6: "fear", 7: "disgust", 8: "surprise"}
 FIXED = [0, 1, 15, 16, 27, 28, 29, 30, 36, 39, 42, 45]  # points no expression moves much
@@ -94,8 +98,12 @@ def told(name, move):
 
 
 def compare(moves, raw_path, bank_path, corr_path, root):
-    raw, corr, bank = np.load(raw_path, allow_pickle=True), np.load(corr_path), np.load(bank_path, allow_pickle=True)
-    names = [str(n) for n in raw["key_names"]]
+    raw, corr, bank = ({name: kept[name] for name in kept.files} for kept in
+                       (np.load(path, allow_pickle=True) for path in (raw_path, corr_path, bank_path)))
+    keys = {str(name): (index, delta * 1000.0) for name, index, delta in
+            ((n, raw["key_index"][a:b], raw["key_delta"][a:b]) for n, a, b in zip(raw["key_names"], raw["key_ptr"], raw["key_ptr"][1:]))}
+    for name, index, delta, scale in read_targets(bank):
+        keys.setdefault(name, (index, delta * scale * 1000.0))  # learnt since (real_heads/smile_keys.py)
     rest = raw["verts"].astype(float) * 1000.0
     zone = [str(z) for z in bank["zone_names"]].index("Face")
     skin = np.unique(bank["body_vertex"][bank["zone_vertex_ptr"][zone]:bank["zone_vertex_ptr"][zone + 1]])
@@ -113,9 +121,8 @@ def compare(moves, raw_path, bank_path, corr_path, root):
         """How far a sum of the model's keys moves the 68 points (mm)."""
         field = np.zeros_like(rest)
         for key, weight in weights.items():
-            k = names.index(key)
-            a, b = raw["key_ptr"][k], raw["key_ptr"][k + 1]
-            field[raw["key_index"][a:b]] += raw["key_delta"][a:b] * 1000.0 * weight
+            if not key.endswith(("_Aged", "_Male")):
+                np.add.at(field, keys[key][0], keys[key][1] * weight)
         at = (field[corr["vertices"]] * corr["bary"][..., None]).sum(1)[AMONG_478]
         for point, vertices in lids.items():
             at[point] = field[vertices].mean(0)

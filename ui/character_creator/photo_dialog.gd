@@ -20,8 +20,9 @@ extends Control
 ## and a Linux feed needs a format before it starts. Godot 4.7 has no camera on Windows (its CameraWindows is a
 ## stub): the webcam buttons stay hidden there.
 
-## The look made, for the creator to show (undoable like any other change).
-signal made(look: CharacterAppearance)
+## The look made, for the creator to show (undoable like any other change); [param expression]: how who the front photo shows looks at it
+## (FaceFromPhoto.expression_of).
+signal made(look: CharacterAppearance, expression: StringName)
 ## The player gave up: the creator's figure may be wearing a try.
 signal given_up
 
@@ -73,6 +74,7 @@ var _who: HBoxContainer
 var _sex: OptionButton
 var _age: SpinBox
 var _said: Dictionary = {}
+var _expression: StringName = &"neutral"  # that of the front photo the last character was made from
 var _file_dialog: FileDialog
 var _file_slot: int = 0
 # The live webcam view.
@@ -603,7 +605,7 @@ func _on_make() -> void:
 	var look: CharacterAppearance = await _character(photos)
 	_hold(false)
 	if look != null:
-		made.emit(look)
+		made.emit(look, _expression)
 		queue_free()
 	else:
 		_status.text = "%%PHOTO_FAILED"
@@ -635,6 +637,7 @@ func _character(photos: Array[Image]) -> CharacterAppearance:
 			slot += 1
 	if _photos[PROFILE_SLOT] != null:
 		_notes[PROFILE_SLOT].text = _problems_text(result["profile_problems"])
+	_expression = FaceFromPhoto.expression_of(result)
 	return await _put_right(result) if result["look"] != null else null
 
 

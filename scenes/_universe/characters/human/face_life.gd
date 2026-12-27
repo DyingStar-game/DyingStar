@@ -58,10 +58,10 @@ const SPEAKER_PREFIX: String = "LKAudio_"
 ## lifts the brows a little and does not shut the eyes, an anger lowers the brows and opens the lids.
 const EXPRESSIONS: Dictionary = {
 	&"neutral": {},
-	&"smile": {&"smile": 0.45, &"happy": 0.4, &"cheeks_raised": 0.7, &"squint": 0.15, &"brows_up": 0.1, &"lips_apart": 0.08},
-	&"laugh": {&"happy": 0.75, &"smile": 0.4, &"lips_apart": 0.4, &"jaw_open": 0.15, &"cheeks_raised": 1.0, &"squint": 0.25,
-			&"brows_up": 0.25, &"neck_left": 0.25, &"neck_right": 0.25},
-	&"wink": {&"smile": 0.7, &"happy": 0.15, &"blink_left": 1.0, &"cheeks_raised": 0.4, &"squint": 0.15},
+	&"smile": {&"happy": 0.85, &"brows_up": 0.12},
+	&"smile_shut": {&"smile": 0.9, &"brows_up": 0.08},
+	&"laugh": {&"happy": 1.1, &"jaw_open": 0.15, &"squint": 0.1, &"brows_up": 0.22, &"neck_left": 0.25, &"neck_right": 0.25},
+	&"wink": {&"smile": 0.8, &"happy": 0.1, &"blink_left": 1.0, &"squint": 0.1},
 	&"surprise": {&"brows_up": 0.7, &"eyes_wide": 0.75, &"jaw_open": 0.65, &"mouth_round": 0.12},
 	&"sad": {&"sad": 1.2, &"mouth_corners_down": 0.6, &"brows_up": 0.12, &"squint": 0.12},
 	&"angry": {&"angry": 0.9, &"brows_frown": 0.6, &"eyes_wide": 0.9, &"disgusted": 0.12, &"mouth_closed": 0.5,
@@ -73,7 +73,7 @@ const EXPRESSIONS: Dictionary = {
 }
 ## A laugh shakes: the jaw drops and closes a little, in "ha"s (per second), by up to this weight.
 const LAUGH_HA_PER_S: float = 4.5
-const LAUGH_HA_WEIGHT: float = 0.18
+const LAUGH_HA_WEIGHT: float = 0.25
 ## A brow that frowns brings its skin down before the eye: no lower than this over the eye's middle (m), however angry the
 ## face. Low brows, or old ones, have little way to go: unchecked they shut the eyes like a visor.
 const BROW_OVER_EYE: float = 0.0012
@@ -82,16 +82,12 @@ const BROW_MOVES: float = 0.0009
 ## A head turned aside by this much (deg) from the chest stands on the full tendon of the neck's other side, which starts
 ## to show at the first of the two.
 const NECK_TURN_DEG := Vector2(8.0, 50.0)
-## How far a held expression bulges the cheeks over their fold (face_motion, 0..1), whose crease is a line of its own
-## (SHAPE_LINES): fully, the bulge caught the key light in a white streak on a dark cheek.
-const EXPRESSION_FOLDS: float = 0.5
 ## How much each life shape deepens the lines of the forehead (x), of the frown (y), round the eyes (z) and beside the mouth
 ## (w), per unit of its weight (HumanAppearance.set_face_lines).
 const SHAPE_LINES: Dictionary = {
 	&"brows_up": Vector4(1.0, 0.0, 0.0, 0.0),
 	&"brows_frown": Vector4(0.0, 1.0, 0.1, 0.0),
 	&"squint": Vector4(0.0, 0.1, 0.8, 0.0),
-	&"cheeks_raised": Vector4(0.0, 0.0, 0.35, 0.2),
 	&"eyes_wide": Vector4(0.3, 0.0, 0.0, 0.0),
 	&"smile": Vector4(0.0, 0.0, 0.35, 0.4),
 	&"happy": Vector4(0.0, 0.0, 0.4, 0.45),
@@ -104,14 +100,16 @@ const SHAPE_LINES: Dictionary = {
 	&"blink_right": Vector4(0.0, 0.0, 0.1, 0.0),
 }
 ## How deep an expression's lines are on a face with none at rest, 0..1 of those of a face lined all over (the same four
-## places): a cheek pushed up folds beside the mouth at any age.
-const LINES_OF_THE_YOUNG := Vector4(0.4, 0.4, 0.4, 0.85)
+## places). (A cheek pushed up folds beside the mouth at any age: softly, HumanAppearance.set_smile. A line there made of one of twenty
+## someone twice that age.)
+const LINES_OF_THE_YOUNG := Vector4(0.4, 0.4, 0.4, 0.35)
 ## The deepest an expression makes them.
 const LINES_DEEPEST: float = 1.2
 ## How a face is held, whatever else it does: a face let go, as people are scanned and as ours are modelled, has the corners of its
 ## mouth a millimetre lower than its lips' line (400 corners of 134 women, at any age); held before somebody or a camera, without a
-## smile, a young one has them no lower. Let go, a face of twenty looked sad, and past forty.
-const HELD: Dictionary = {&"smile": 0.25}
+## smile, a young one has them no lower. Let go, a face of twenty looked sad, and past forty. (Held so, people made from photos of them
+## at rest have the corners of their mouth where the photo has them.)
+const HELD: Dictionary = {&"smile": 0.14}
 ## A face at rest, silent (x) and speaking (y), measured on 24 actors (RAVDESS, tools/character/face_survey/README.md): how
 ## far its brows go up or down with the mood of the moment (weight, standard deviation), over about how long (s); then how
 ## much they twitch over that, which takes DRIFT_TWITCH_S; and the same mood for the corners of the lips.
@@ -129,7 +127,7 @@ const SPEAKING_BLINKS: float = 0.6
 const ACTS: Array = [
 	[{&"mouth_closed": 0.55}, 0.9, 1.0, 0.0],  # lips pressed
 	[{&"mouth_corners_down": 0.3, &"mouth_closed": 0.25}, 1.1, 0.5, 0.0],
-	[{&"smile": 0.22, &"cheeks_raised": 0.15}, 1.4, 0.7, 0.2],
+	[{&"smile": 0.2}, 1.4, 0.7, 0.2],
 	[{&"brows_up": 0.22}, 0.55, 0.6, 1.6],  # what is said matters
 	[{&"brows_up": 0.3, &"eyes_wide": 0.12}, 0.8, 0.2, 0.7],
 	[{&"brows_frown": 0.3, &"squint": 0.12}, 1.0, 0.5, 0.6],
@@ -142,7 +140,7 @@ const ACT_EVERY_S := Vector2(7.0, 3.5)
 const LIPS_IN_S: float = 0.036
 const LIPS_OUT_S: float = 0.077
 ## The life shapes that part the lips.
-const PART_THE_LIPS: Array[StringName] = [&"happy", &"lips_apart", &"jaw_open", &"teeth_shown", &"mouth_wide"]
+const PART_THE_LIPS: Array[StringName] = [&"happy", &"jaw_open", &"teeth_shown", &"mouth_wide"]
 ## How much each person's way of speaking opens the mouth, from one to the next (standard deviation, as a share).
 const ARTICULATION: float = 0.2
 ## The voice's loudest is forgotten this fast (dB/s): what is loud is told against it (MouthSpeech.of_bands).
@@ -155,7 +153,8 @@ const PUPIL_CLOSES: float = 2.5
 const PUPIL_OPENS: float = 0.5
 const PUPIL_BREATH: float = 0.09
 ## What an expression held does to them.
-const PUPIL_FELT: Dictionary = {&"fear": 0.4, &"surprise": 0.3, &"laugh": 0.15, &"smile": 0.1, &"angry": -0.15, &"disgust": -0.3}
+const PUPIL_FELT: Dictionary = {
+	&"fear": 0.4, &"surprise": 0.3, &"laugh": 0.15, &"smile": 0.1, &"smile_shut": 0.1, &"angry": -0.15, &"disgust": -0.3}
 ## Highest weight a life shape is given (an expression's may pass 1, see EXPRESSIONS).
 const MAX_SHAPE_WEIGHT: float = 2.0
 
@@ -331,16 +330,17 @@ func _process(delta: float) -> void:
 		_speak(delta)
 		_express(delta)
 		_widen_pupils(delta)
-	var folds: float = maxf(_values.get(&"smile", 0.0), _values.get(&"happy", 0.0))
-	if not still:
 		_hold_expression(delta)
+	# A shut lid does not follow the eye up: it went in under itself, a black patch on a wink.
+	var open: float = 1.0 - clampf(maxf(_values.get(&"blink_left", 0.0), _values.get(&"blink_right", 0.0)), 0.0, 1.0)
+	_values[&"look_up"] = _values.get(&"look_up", 0.0) * open
+	var smile: float = HumanAppearance.folds_of(_values)
 	keep_brows_off(_values, _brow_drops, _brow_way)
 	var shut: float = _lips[MouthSpeech.CLOSED]
 	if shut > 0.05:  # a "b" shuts the lips of a smile too
 		for shape: StringName in PART_THE_LIPS:
 			if _values.has(shape):
 				_values[shape] *= 1.0 - 0.85 * shut
-	folds = 0.0 if still else maxf(folds, EXPRESSION_FOLDS * maxf(_held.get(&"smile", 0.0), _held.get(&"happy", 0.0)))
 	ClientPerf.scope_end("face:life", tok)
 	tok = ClientPerf.scope_begin()
 	var held: float = 0.0 if still else 1.0 - _holding
@@ -355,7 +355,6 @@ func _process(delta: float) -> void:
 			if absf(float(_sent_weights.get(index, -1.0)) - weight) > SEND_STEP:
 				_sent_weights[index] = weight
 				head.set_blend_shape_value(index, weight)
-	var smile: float = clampf(folds, 0.0, 1.0)
 	if absf(_sent_smile - smile) > SEND_STEP:
 		_sent_smile = smile
 		_looks.set_smile(smile)
@@ -623,9 +622,8 @@ func _express(delta: float) -> void:
 	_values[&"brows_up"] = k * maxf(0.0, brows)
 	_values[&"brows_frown"] = k * (maxf(0.0, -brows) * FROWN_PER_RAISE + _mood.z * 0.6)
 	_values[&"squint"] = k * maxf(0.0, _lids.step(delta, 3.5, _rng)) * 0.08
-	_values[&"smile"] = k * (_mood.x * 0.5 + maxf(0.0, corners))
+	_values[&"smile"] = k * (_mood.x + maxf(0.0, corners))
 	_values[&"mouth_corners_down"] = k * maxf(0.0, -corners)
-	_values[&"happy"] = k * _mood.x
 	_values[&"sad"] = k * _mood.y
 	_values[&"angry"] = k * _mood.z
 	_act_in -= delta
@@ -688,7 +686,6 @@ func _hold_expression(delta: float) -> void:
 	if expression == &"laugh":
 		var ha: float = LAUGH_HA_WEIGHT * _holding * absf(sin(_time * PI * LAUGH_HA_PER_S))
 		_values[&"jaw_open"] = _values.get(&"jaw_open", 0.0) + ha
-		_values[&"lips_apart"] = _values.get(&"lips_apart", 0.0) + ha
 
 
 ## A value that wanders about 0 as a muscle does: from one random height (of deviation 1) to the next.

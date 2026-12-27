@@ -78,12 +78,12 @@ const BEARD_LABELS: Dictionary = {"none": "%%CHAR_NONE", "full": "%%CHAR_BEARD_F
 const FRAMING: Dictionary = {&"face": &"face", &"skin": &"face", &"hair": &"hair", &"eyes": &"face"}
 ## The swatch shown for each eye colour (human_catalogue.json eye_colours), and its name.
 const EYE_SWATCHES: Dictionary = {
-	"brown": [Color(0.33, 0.2, 0.1), "%%CHAR_EYE_BROWN"], "brownlight": [Color(0.55, 0.38, 0.2), "%%CHAR_EYE_HAZEL"],
+	"brown": [Color(0.33, 0.2, 0.1), "%%CHAR_EYE_BROWN"], "brownlight": [Color(0.55, 0.38, 0.2), "%%CHAR_EYE_LIGHTBROWN"],
 	"green": [Color(0.35, 0.5, 0.25), "%%CHAR_EYE_GREEN"], "bluegreen": [Color(0.3, 0.5, 0.5), "%%CHAR_EYE_BLUEGREEN"],
 	"blue": [Color(0.3, 0.45, 0.7), "%%CHAR_EYE_BLUE"], "lightblue": [Color(0.5, 0.65, 0.85), "%%CHAR_EYE_LIGHTBLUE"],
 	"deepblue": [Color(0.15, 0.25, 0.55), "%%CHAR_EYE_DEEPBLUE"], "grey": [Color(0.55, 0.58, 0.6), "%%CHAR_EYE_GREY"],
 	"ice": [Color(0.75, 0.85, 0.92), "%%CHAR_EYE_ICE"], "browndark": [Color(0.16, 0.09, 0.05), "%%CHAR_EYE_DARKBROWN"],
-	"amber": [Color(0.7, 0.42, 0.12), "%%CHAR_EYE_AMBER"],
+	"amber": [Color(0.7, 0.42, 0.12), "%%CHAR_EYE_AMBER"], "hazel": [Color(0.5, 0.45, 0.24), "%%CHAR_EYE_HAZEL"],
 }
 ## The swatch of bare lips, among the colours they may wear (CharacterAppearance.LIP_TINTS).
 const LIPS_BARE_SWATCH := Color(0.78, 0.6, 0.56)
@@ -917,7 +917,10 @@ func _from_photos() -> void:
 	_commit_pending()
 	var dialog := PhotoDialog.new()
 	dialog.preview = _preview
-	dialog.made.connect(func(made_look: CharacterAppearance) -> void: _show(made_look))
+	dialog.made.connect(func(made_look: CharacterAppearance, expression: StringName) -> void:
+		_show(made_look)
+		# It is about to be set against the photo: at rest, who smiles on it looks like someone else, and older. The button is lit.
+		_preview.set_expression(expression))
 	dialog.given_up.connect(func() -> void: _preview.set_appearance(look))
 	# The arrows do not reach the creator's own lines behind it: one moved would change the figure while the photo is compared to it.
 	var behind: Control = $Root

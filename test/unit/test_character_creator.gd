@@ -240,7 +240,11 @@ func test_an_expression_button_holds_a_face_not_a_look() -> void:
 		assert_eq((creator._preview._expressions[key] as Button).button_pressed, key == &"laugh", "%s pressed" % key)
 	assert_eq(creator.look.encode(), before, "an expression is presentation: the look is the same")
 	assert_eq(creator._history.can_undo(), could_undo, "and no undo step")
-	assert_eq(CreatorPreview.EXPRESSION_BUTTONS.size(), FaceLife.EXPRESSIONS.size(), "a button per expression")
+	assert_eq(CreatorPreview.EXPRESSION_BUTTONS.size() + CreatorPreview.LIT_FOR.size(), FaceLife.EXPRESSIONS.size(), "a button per expression")
+	for key: StringName in CreatorPreview.LIT_FOR:
+		assert_true(FaceLife.EXPRESSIONS.has(key), "or one that is lit for it: %s" % key)
+		creator._preview.set_expression(key)
+		assert_true((creator._preview._expressions[CreatorPreview.LIT_FOR[key]] as Button).button_pressed)
 
 
 ## The creator with its "From photos" open, nobody holding a mouse.
@@ -274,6 +278,26 @@ func test_the_photo_window_has_the_keys_while_it_is_up() -> void:
 	line.grab_focus()
 	assert_true(line.has_focus(), "whose lines take the keys again")
 	InputDevice.pointer = pointer
+
+
+# Was (2026-12-27): who smiled on the photo was shown with the corners of their mouth 7 mm lower, and ten years older for it.
+func test_the_character_of_a_smiling_photo_is_first_seen_smiling() -> void:
+	var creator: CharacterCreator = _creator()
+	var before: String = creator.look.encode()
+	for expression: StringName in [&"smile_shut", &"smile", &"neutral"]:
+		var look: CharacterAppearance = RandomLook.person(7 if expression == &"smile" else 8)
+		_photo_window(creator).made.emit(look, expression)
+		assert_eq(creator._preview.expression(), expression)
+		assert_eq(creator.look.encode(), look.duplicate_appearance().encode(), "the look has no smile of its own")
+	assert_ne(creator.look.encode(), before)
+
+
+# Was (2026-12-27): whatever the smile of the photo, its character's bared the teeth.
+func test_the_smile_of_a_photo_is_shut_or_on_the_teeth() -> void:
+	assert_eq(FaceFromPhoto.expression_of({"weights": {FaceFit.SMILE: 0.66, FaceFit.SMILE_ON_TEETH: 0.05}}), &"smile_shut")
+	assert_eq(FaceFromPhoto.expression_of({"weights": {FaceFit.SMILE: 0.96, FaceFit.SMILE_ON_TEETH: 1.1}}), &"smile")
+	assert_eq(FaceFromPhoto.expression_of({"weights": {FaceFit.SMILE: 0.2, FaceFit.SMILE_ON_TEETH: 0.35}}), &"neutral", "lips parted")
+	assert_eq(FaceFromPhoto.expression_of({"look": null, "weights": {}}), &"neutral", "no face, no smile")
 
 
 # Was (2026-12-26): the creator closed, or left, while a character was being made froze the game until the step under way ended.

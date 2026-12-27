@@ -110,6 +110,18 @@ func test_the_regions_map_knows_the_lips_and_the_lids() -> void:
 		assert_between(at.call(spot.x, spot.y).a, 0.45, 0.55, "no mole behind the head nor under the chin, at %s" % spot)
 
 
+# Was (2026-12-27): the smile of a face of twenty drew the lines of one of fifty from the corners of its mouth to its jaw.
+func test_a_smile_folds_the_cheeks_down_to_the_mouth_and_no_lower() -> void:
+	var map: Image = (load("res://assets/_universe/characters/human/skin/skin_detail_face_line_zones.webp") as Texture2D).get_image()
+	if map.is_compressed():
+		map.decompress()
+	for u: float in [0.4, 0.62]:
+		var at := func(v: float) -> float: return map.get_pixel(int(u * map.get_width()), int(v * map.get_height())).a
+		assert_gt(at.call(0.55), 0.9, "from the nose to the mouth's corner")
+		assert_almost_eq(at.call(0.67), 0.0, 0.01, "from there to the jaw")
+	assert_almost_eq(map.get_pixel(map.get_width() / 2, int(0.64 * map.get_height())).a, 0.0, 0.01, "nor the lips")
+
+
 func test_the_shaders_get_them() -> void:
 	var puppet: Node3D = (load(PUPPET) as PackedScene).instantiate()
 	add_child_autofree(puppet)

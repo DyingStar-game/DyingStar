@@ -6,10 +6,11 @@ using Godot;
 /// keys (the ways real heads differ, a photo's expression, some of the creator's sliders), told where a detector reads the landmarks of our
 /// head on the photos and how it errs.
 ///
-/// It does not err one landmark at a time: a brow, a jaw, a cheek's edge are read a few millimetres off all together, more so on an
-/// unusual face. Taken for noise of each landmark, those errors went into the faces. So a photo has unknowns of its own beside the head's
-/// weights: how the head stands on it (Stance), from how near it was taken, and how much of each of the reader's usual errors it has. All are looked for together,
-/// by Gauss-Newton on what the photo shows, x and y, each unknown held as the likeliest it is; from a stance that MediaPipe's depth starts.
+/// It does not err one landmark at a time: a brow, a jaw, a cheek's edge are read a few millimetres off all together, more so on
+/// an unusual face. Taken for noise of each landmark, those errors went into the faces. So a photo has unknowns of its own beside
+/// the head's weights: how the head stands on it (Stance), from how near it was taken, and how much of each of the reader's usual
+/// errors it has. All are looked for together, by Gauss-Newton on what the photo shows, x and y, each unknown held as the
+/// likeliest it is; from a stance that MediaPipe's depth starts.
 ///
 /// MediaPipe's depth is no measure of a face but its guess from a mean one: followed, even at 0.15 of x and y, it spoilt the noses (NoW's
 /// scans, 2026-12-26: 1.86 mm off, 1.68 without, a mean face's 1.66).
@@ -149,8 +150,8 @@ public partial class FaceFitNative : RefCounted
     /// surely those are then known, together (the inverse of their covariance) }.
     /// [loadDown] / [loadUp]: what a key loads the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and
     /// [budget] the most they may come to together: the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such
-    /// limit. [saysSure] and [says] (T x T, T): another reader's word on the first [toldTogether] keys, who looks at the pictures and not at
-    /// their landmarks (Retold). Empty: nobody's.
+    /// limit. [saysSure] and [says] (S x S, S): another reader's word on the first S keys, who looks at the pictures and not at their
+    /// landmarks (Retold). Empty: nobody's.
     /// </summary>
     public Godot.Collections.Dictionary Fit(Vector3[] baseLandmarks, Vector3[] normals, float[] deltas, float[] lower, float[] upper,
         float[] prior, Godot.Collections.Array views, int rounds, int toldTogether, float[] loadDown, float[] loadUp, double budget,
@@ -454,23 +455,30 @@ public partial class FaceFitNative : RefCounted
     }
 
     /// <summary>
-    /// What a reader says of a face's keys, as Fit takes its word: [told] (T weights) and [sure] (T x T: how surely, together, the inverse of
-    /// its errors' covariance), in place of those keys what they move as they go together, [root]'s columns (Mixed), told from [usual] (T
-    /// weights). Returns { "sure": T x T, "says": T, "sure" times what it says }.
+    /// What a reader says of a face's keys, as Fit takes its word: [told] (S weights) and [sure] (S x S: how surely, together, the inverse of
+    /// its errors' covariance), in place of the first T keys what they move as they go together, [root]'s columns (T x T: Mixed), told from
+    /// [usual] (T weights). Those past them (a photo's smiles) are told as they are, from none. Returns { "sure": S x S, "says": S, "sure"
+    /// times what it says }.
     /// </summary>
     public Godot.Collections.Dictionary Retold(float[] told, float[] sure, float[] usual, float[] root)
     {
-        int count = told.Length;
-        var half = new double[count, count];  // sure * root
+        int count = told.Length, mixed = usual.Length;
+        var ways = new double[count, count];
+        for (int j = 0; j < count; j++)
+        {
+            for (int c = 0; c < count; c++)
+                ways[j, c] = j < mixed && c < mixed ? root[j * mixed + c] : j == c ? 1.0 : 0.0;
+        }
+        var half = new double[count, count];  // sure * ways
         var gap = new double[count];          // sure * (told - usual)
         for (int j = 0; j < count; j++)
         {
             for (int l = 0; l < count; l++)
             {
                 double share = sure[j * count + l];
-                gap[j] += share * (told[l] - (double)usual[l]);
+                gap[j] += share * (l < mixed ? told[l] - (double)usual[l] : told[l]);
                 for (int c = 0; share != 0.0 && c < count; c++)
-                    half[j, c] += share * root[l * count + c];
+                    half[j, c] += share * ways[l, c];
             }
         }
         var surely = new float[count * count];
@@ -479,13 +487,13 @@ public partial class FaceFitNative : RefCounted
         {
             double all = 0.0;
             for (int l = 0; l < count; l++)
-                all += root[l * count + j] * gap[l];
+                all += ways[l, j] * gap[l];
             says[j] = (float)all;
             for (int c = 0; c < count; c++)
             {
                 double sum = 0.0;
                 for (int l = 0; l < count; l++)
-                    sum += root[l * count + j] * half[l, c];
+                    sum += ways[l, j] * half[l, c];
                 surely[j * count + c] = (float)sum;
             }
         }

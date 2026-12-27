@@ -5,6 +5,12 @@ poses and the cameras' calibration (K scaled to the images).
 
     python3 -I fetch.py ~/datasets/ava256/data --ids <ava-256 clone>/256_ids.csv [--count N] [--threads 8] [--profiles]
 About 2.4 MB and 10 s an identity (626 MB for the 256), not the 4 TB package.
+
+--smiles: instead, and in a folder of their own (~/datasets/ava256/smiles), the front photos alone of the same people as they smile, for
+what a smile does to a reading of the face (../smile_seen.py): eight of the end of EXP_cheek002, where they suck their cheeks in, puff them
+out, smile, then smile with all their teeth.
+--smile-meshes=<chosen.json>: the registered meshes (PLY) of some of those photos' frames, beside them; chosen.json, written by
+../../real_heads/smile_keys.py choose, says which: {"shut": {identity: frame}, "teeth": {...}}. 90 KB each.
 """
 import argparse, csv, io, json, math, os, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
@@ -19,6 +25,8 @@ SCALE = 0.25  # the 4TB package's images are a quarter of the calibration's reso
 TARGETS = {"front": 0.0, "left": -45.0, "right": 45.0}
 # --profiles: the views a profile photo is taken from, 75 (a phone's "profile", NoW's) to 90 degrees.
 PROFILES = {"left75": -75.0, "left90": -92.0, "right75": 75.0, "right90": 92.0}
+# --smiles: the segment, the share of it where people smile, how many frames of that.
+SMILES = ("EXP_cheek002", 0.55, 0.98, 8)
 
 
 def get(url):
@@ -79,6 +87,41 @@ def _images(base, cal, views, chosen, dest):
     return cams
 
 
+def fetch_smiles(row, out):
+    folder = f"{row['mcd']}--{row['mct']}--{row['sid']}"
+    dest = os.path.join(out, row["sid"])
+    if os.path.exists(os.path.join(dest, "meta.json")):
+        return row["sid"], "done"
+    base = BASE + folder + "/decoder/"
+    segment, begins, ends, count = SMILES
+    frames = [line.split(",")[1].zfill(6) for line in get(base + "frame_list.csv").decode().splitlines() if line.startswith(segment + ",")]
+    if not frames:
+        return row["sid"], "no smile"
+    chosen = [frames[int(len(frames) * (begins + (ends - begins) * (i + 0.5) / count))] for i in range(count)]
+    cal = json.loads(get(base + "camera_calibration.json"))["KRT"]
+    pose = np.loadtxt(io.StringIO(open_zip(base + "head_pose/head_pose.zip").read(chosen[count // 2] + ".txt").decode()))
+    view = min((yaw ** 2 + 2.0 * pitch ** 2, cam["cameraId"], yaw, pitch) for cam in cal for yaw, pitch in [angles(cam, pose)])
+    os.makedirs(dest, exist_ok=True)
+    cams = _images(base, cal, {"front": view}, chosen, dest)
+    json.dump({"identity": row["sid"], "capture": folder, "frames": chosen, "cameras": cams,
+               "licence": "Ava-256, Meta Platforms, CC BY-NC 4.0 (github.com/facebookresearch/ava-256)"},
+              open(os.path.join(dest, "meta.json"), "w"), indent=1)
+    return row["sid"], f"front {view[2]:+.0f}/{view[3]:+.0f}"
+
+
+def fetch_smile_meshes(sid, frames, out):
+    dest = os.path.join(out, sid)
+    missing = [f for f in frames if not os.path.exists(os.path.join(dest, f + ".ply"))]
+    if missing:
+        base = BASE + json.load(open(os.path.join(dest, "meta.json")))["capture"] + "/decoder/"
+        meshes = open_zip(base + "kinematic_tracking/registration_vertices.zip")
+        for f in missing:
+            data = meshes.read(f + ".ply")
+            with open(os.path.join(dest, f + ".ply"), "wb") as file:
+                file.write(data)
+    return sid, f"{len(missing)} meshes"
+
+
 def fetch(row, out, profiles=False):
     folder = f"{row['mcd']}--{row['mct']}--{row['sid']}"
     dest = os.path.join(out, row["sid"])
@@ -119,14 +162,26 @@ def main():
     ap.add_argument("--count", type=int, default=256)
     ap.add_argument("--threads", type=int, default=8)
     ap.add_argument("--profiles", action="store_true", help="also fetch the profile views (PROFILES), adding them to identities already fetched")
+    ap.add_argument("--smiles", action="store_true", help="fetch the front photos of the same people smiling (SMILES), alone")
+    ap.add_argument("--smile-meshes", help="fetch the registered meshes of the smiles that this file names")
     ap.add_argument("--ids", required=True, help="256_ids.csv of github.com/facebookresearch/ava-256")
     args = ap.parse_args()
     rows = list(csv.DictReader(open(args.ids)))[: args.count]
     lock = threading.Lock()
+    named = {}
+    if args.smile_meshes:
+        chosen = json.load(open(args.smile_meshes))
+        for frames in (chosen["shut"], chosen["teeth"]):
+            for sid, frame in frames.items():
+                named.setdefault(sid, set()).add(frame)
+        rows = [row for row in rows if row["sid"] in named]
 
     def run(row):
         try:
-            sid, note = fetch(row, args.out, args.profiles)
+            if args.smile_meshes:
+                sid, note = fetch_smile_meshes(row["sid"], sorted(named[row["sid"]]), args.out)
+            else:
+                sid, note = fetch_smiles(row, args.out) if args.smiles else fetch(row, args.out, args.profiles)
         except Exception as e:  # one identity's failure must not stop the rest
             sid, note = row["sid"], f"FAILED {e!r}"
         with lock:

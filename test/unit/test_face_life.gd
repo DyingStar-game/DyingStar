@@ -267,6 +267,24 @@ func test_the_pupils_follow_the_light() -> void:
 	assert_lt((head.get_instance_shader_parameter(&"face_motion") as Vector4).z, -0.4, "they close faster than they open")
 
 
+# Was (2026-12-27): winking at somebody taller, the shut lid followed the eye up and went in under itself: a black patch on it.
+func test_a_shut_lid_does_not_follow_the_eye_up() -> void:
+	var face: FaceLife = _puppet(CharacterAppearance.random(53), true).get_node("FaceLife")
+	for expression: StringName in [&"neutral", &"wink"]:
+		face.expression = expression
+		for _i in 60:
+			face._wander = Vector2(0.0, 12.0)
+			face._glancing = false
+			face._gaze_in = 1000.0
+			face._blink_in = 1000.0
+			face._process(1.0 / 60.0)
+		var up: float = face.shape_values()[&"look_up"]
+		if expression == &"wink":
+			assert_almost_eq(up, 0.0, 1e-4, "shut")
+		else:
+			assert_gt(up, 0.4, "open")
+
+
 func test_two_people_do_not_smile_alike() -> void:
 	var one: Vector2 = CharacterAppearance.random(71).lopsided()
 	var other: Vector2 = CharacterAppearance.random(72).lopsided()
@@ -276,6 +294,36 @@ func test_two_people_do_not_smile_alike() -> void:
 		var some: Vector2 = CharacterAppearance.random(k).lopsided()
 		assert_lt(absf(some.x), 0.26)
 		assert_lt(absf(some.y), 0.31)
+
+
+## How a face life shape moves the mouth of somebody: { "corner": its left corner's move, "gap": how much further apart the lips are } (mm).
+func _mouth_moved(shape: StringName, years: float, gender: float) -> Dictionary:
+	var look := CharacterAppearance.new()
+	look.macros["gender"] = gender
+	look.macros["age"] = HumanMacros.age_of(years)
+	var order: HumanBuilder.Order = HumanBuilder.order_for(look, true)
+	order.lopsided = Vector2.ZERO
+	var rest: PackedVector3Array = HumanBuilder.prepare().morph(order.targets, order.weights)
+	var names: Array = HumanBuilder.LIFE_SHAPES.map(func(one: Array) -> StringName: return one[0])
+	var was: PackedVector3Array = FaceFitData.load_shared().landmarks(rest)
+	var now: PackedVector3Array = FaceFitData.load_shared().landmarks(HumanBuilder._with_life(order, rest, names.find(shape)))
+	return {"corner": (now[291] - was[291]) * 1000.0, "gap": ((now[13].y - now[14].y) - (was[13].y - was[14].y)) * 1000.0}
+
+
+# Was (2026-12-27): a smile, in whatever mix of the model's own keys, took the corners of the mouth up along the front of the face, where
+# those of 219 people go 7 mm back round their teeth; and one of twenty smiled as one of sixty.
+func test_a_smile_goes_round_the_teeth_and_is_of_its_age_and_sex() -> void:
+	var young: Dictionary = _mouth_moved(&"smile", 22.0, 0.0)
+	var corner: Vector3 = young["corner"]
+	assert_between(corner.y, 5.0, 12.0, "up")
+	assert_between(corner.x, 3.0, 8.0, "outwards")
+	assert_between(corner.z, -10.0, -5.0, "and back")
+	assert_almost_eq(float(young["gap"]), 0.0, 0.8, "the lips stay shut")
+	assert_gt(float(_mouth_moved(&"happy", 22.0, 0.0)["gap"]), 4.0, "but on the teeth")
+	var old: Vector3 = _mouth_moved(&"smile", 60.0, 0.0)["corner"]
+	assert_gt(old.y, corner.y + 1.0, "an old one goes up more")
+	assert_lt(old.x, corner.x - 0.5, "and less outwards")
+	assert_ne(_mouth_moved(&"smile", 22.0, 1.0)["corner"] as Vector3, corner, "a man's is his own")
 
 
 func test_voice_meter_gives_a_speaker_its_own_bus_and_takes_it_back() -> void:
@@ -351,7 +399,7 @@ func test_a_held_expression_eases_in_and_out_over_the_idle_life() -> void:
 	face.expression = &"neutral"
 	for _i in 60:
 		face._process(1.0 / 60.0)
-	for name: StringName in [&"eyes_wide", &"cheeks_raised", &"lips_apart", &"disgusted", &"teeth_shown"]:
+	for name: StringName in [&"eyes_wide", &"happy", &"disgusted", &"teeth_shown"]:
 		assert_almost_eq(shape.call(name), 0.0, 1e-4, "%s gone with the expression" % name)
 
 

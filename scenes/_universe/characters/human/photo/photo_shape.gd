@@ -5,16 +5,20 @@ extends RefCounted
 ## nose, a fold.
 ##
 ## Faces that are not alike have the same landmarks. Of what sets a face apart from the mean one of people like it, those of a photo from
-## the front tell a seventh (Ava-256's 256 people, whose heads are known): the rest was the mean face's, and a mean face is smooth. The
+## the front tell an eighth (Ava-256's 256 people, whose heads are known): the rest was the mean face's, and a mean face is smooth. The
 ## faces made so had a quarter of the relief people have on their cheeks.
 ##
 ## Read by a network (face_shape.onnx, run by FaceDetectNative.Shape), taught on pictures of our own characters, whose shape is known
 ## (tools/character/face_survey/shape_train.py, which has its figures). It tells how much the face has of each of FacePopulation's keys
-## but the first, and how surely: FaceFit weighs its word against the landmarks'.
+## but the first, how much it smiles (FaceFitData.SMILES), and how surely: FaceFit weighs its word against the landmarks'.
+##
+## A smile is told with the shape for it to be taken off it (tools/character/face_survey/smile_seen.py). Taken for a shape, it widened the
+## mouth and the nose of whoever smiled by as much as sets two people apart, and thinned their lips (2026-12-27).
 
 
-## The face of [param detection] (FaceDetectNative.Detect's) on [param image]: { "ways": how much it has of each of those keys (weights),
-## "sure": how surely that is told, all together (the inverse of the errors' covariance) }; {} without a face or the network.
+## The face of [param detection] (FaceDetectNative.Detect's) on [param image]: { "ways": how much it has of each of those keys, then of each
+## smile (weights), "sure": how surely that is told, all together (the inverse of the errors' covariance) }; {} without a face or
+## the network.
 static func read(image: Image, detection: Dictionary, detector: Object) -> Dictionary:
 	if detector == null or image == null or not detection.get("found", false) or not detector.has_method("Shape"):
 		return {}
@@ -26,11 +30,13 @@ static func read(image: Image, detection: Dictionary, detector: Object) -> Dicti
 static func of_outputs(outputs: Dictionary) -> Dictionary:
 	var both: PackedFloat32Array = outputs.get("ways", PackedFloat32Array())
 	var law: PackedStringArray = FacePopulation.keys().slice(1)
-	if law.is_empty() or both.size() != law.size() * 2:
+	var each: int = law.size() + FaceFitData.SMILES.size()
+	if law.is_empty() or both.size() != each * 2:
 		return {}
 	var ways := PackedFloat32Array()
-	for k in law.size():
-		ways.append(0.5 * (both[k] + (-both[law.size() + k] if law[k].begins_with(FacePopulation.UNEVEN) else both[law.size() + k])))
+	for k in each:
+		var uneven: bool = k < law.size() and law[k].begins_with(FacePopulation.UNEVEN)
+		ways.append(0.5 * (both[k] + (-both[each + k] if uneven else both[each + k])))
 	return {"ways": ways, "sure": outputs["sure"]}
 
 

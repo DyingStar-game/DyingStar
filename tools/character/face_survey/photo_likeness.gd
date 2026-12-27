@@ -193,7 +193,7 @@ func _wear(look: CharacterAppearance) -> void:
 func _hold(look: CharacterAppearance) -> void:
 	var mood: Vector3 = FaceLife.temper_of(look.skin_seed)
 	var head: MeshInstance3D = _preview._looks.head_mesh()
-	var weights: Dictionary = {&"smile": float(FaceLife.HELD[&"smile"]) + 0.5 * mood.x, &"happy": mood.x, &"sad": mood.y, &"angry": mood.z}
+	var weights: Dictionary = {&"smile": float(FaceLife.HELD[&"smile"]) + mood.x, &"sad": mood.y, &"angry": mood.z}
 	for shape: StringName in weights:
 		var index: int = _preview._looks.face_shape_index(shape)
 		if index != -1:

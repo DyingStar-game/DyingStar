@@ -13,7 +13,6 @@ import os
 import sys
 
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 SURVEY = os.path.expanduser("~/datasets/ffhq/survey/adults_lm.npz")
 # What a smile leaves where it is: the forehead, the temples, the bridge of the nose and the eyes' corners. Heads are laid by them.
@@ -48,6 +47,8 @@ def sized(head):
 
 def mean_head(heads):
     """The mean of heads, once laid on each other: the same on both sides; and each landmark's twin on the other side."""
+    from scipy.optimize import linear_sum_assignment  # (smile_seen.py reads this file where there is none)
+
     mean = heads[0]
     for _ in range(5):
         mean = sized(lay(heads, mean, list(range(478))).mean(0))
