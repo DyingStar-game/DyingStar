@@ -43,7 +43,7 @@ static func refusal(answer: Variant) -> String:
 ## Who [param person] ([method aimed]) is to the player's acquaintances.
 static func id_of(person: Dictionary) -> String:
 	var sync := PropSync.of(person["village"])
-	return Acquaintances.citizen_id(sync.uuid if sync != null else "", person["citizen"])
+	return Acquaintances.citizen_id(sync.uuid if sync != null else "", (person["village"] as Node).call("crowd_holder_of", person["citizen"]))
 
 
 ## A body takes the place of [param citizen] of the village [param uuid]: they are not drawn here from now on. Returns the pose

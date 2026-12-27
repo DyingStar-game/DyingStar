@@ -29,6 +29,7 @@
 				"crowd_seed",
 				"crowd_size",
 				"crowd_cap",
+				"crowd_rules",
 				"crowd_held"
 			]
 		}

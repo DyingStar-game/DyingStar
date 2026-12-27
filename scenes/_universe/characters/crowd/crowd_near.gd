@@ -60,6 +60,19 @@ class Slot:
 
 var _slots: Array[Slot] = []
 var _by_citizen: Dictionary = {}  # citizen -> Slot
+## Who holds each place (CrowdSnapshot.holders). A puppet whose citizen gave their place up is given back.
+var holders := PackedInt32Array():
+	set(value):
+		for c: int in _by_citizen.keys():
+			if _holder(c) != (value[c] if c < value.size() else c):
+				_release(_by_citizen[c])
+		holders = value
+
+
+func _holder(citizen: int) -> int:
+	return holders[citizen] if citizen < holders.size() else citizen
+
+
 var _seed: int = 0
 var _covered := PackedInt32Array()
 ## Citizens to give a puppet to, [citizen, variant], the farthest first: one a frame (a body to dress each), so that a crowd
@@ -116,7 +129,7 @@ func update(crowd_seed: int, near: Array, pos: PackedVector3Array, walks: Packed
 		if slot == null:
 			_waiting.push_front([c, int(variant_of.call(c))])
 			continue  # their light body stays until their turn
-		var wide := CrowdLooks.width_of(crowd_seed, c)
+		var wide := CrowdLooks.width_of(crowd_seed, _holder(c))
 		slot.puppet.scale = Vector3(wide, float(height_of.call(c)), wide)
 		var close := CLOSE_UP_KEEP_M if slot.close else CLOSE_UP_M
 		slot.close = wanted[c] < close * close
@@ -306,8 +319,8 @@ func _assign(slot: Slot, citizen: int) -> void:
 	slot.puppet.visible = false
 	slot.clip = &""
 	slot.glance.become(_seed, citizen)
-	slot.looks.dye = CrowdLooks.dye_of(_seed, citizen)
-	slot.looks.set_appearance(CrowdLooks.citizen_look(_seed, citizen))  # the same body: colours only
+	slot.looks.dye = CrowdLooks.dye_of(_seed, _holder(citizen))
+	slot.looks.set_appearance(CrowdLooks.citizen_look(_seed, _holder(citizen)))  # the same body: colours only
 
 
 ## Hair strand by strand for [param slot], or its volume of hair.

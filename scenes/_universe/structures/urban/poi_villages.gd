@@ -33,6 +33,8 @@ var crowd_size: int = 0
 var crowd_cap: int = 0
 ## The citizens lent to a talking NPC right now ("3,17"): not drawn, their place is the NPC's (CrowdBorrows).
 var crowd_held: String = ""
+## What the simulator decides of the crowd's life (CrowdRules.to_wire).
+var crowd_rules: String = ""
 
 ## The group the villages are in: the admin tools find the one a player stands in (PlayerServer).
 const GROUP := &"poi_villages"
@@ -154,12 +156,15 @@ func apply_prop_data(data: Dictionary) -> void:
 		crowd_size = int(data[CrowdSnapshot.PROP_SIZE])  # an int, whatever Horizon's JSON hands back
 	if data.has(CrowdSnapshot.PROP_CAP):
 		crowd_cap = int(data[CrowdSnapshot.PROP_CAP])
+	if data.has(CrowdSnapshot.PROP_RULES):
+		crowd_rules = str(data[CrowdSnapshot.PROP_RULES])
 	if data.has(CrowdSnapshot.PROP_HELD):
 		crowd_held = str(data[CrowdSnapshot.PROP_HELD])
 		var view := get_node_or_null("VillageCrowd") as VillageCrowd
 		if view != null:
 			view.set_held(CrowdBorrows.held_from_wire(crowd_held))
-	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE) or data.has(CrowdSnapshot.PROP_CAP):
+	if data.has(CrowdSnapshot.PROP_SEED) or data.has(CrowdSnapshot.PROP_SIZE) or data.has(CrowdSnapshot.PROP_CAP) \
+			or data.has(CrowdSnapshot.PROP_RULES):
 		_show_crowd.call_deferred()
 
 	# A client registers the villages it receives. The server already knows them all from their data
@@ -528,9 +533,8 @@ func _show_crowd() -> void:
 		gust.wind_now = func() -> Array: return _gust() + [_storm_side()] if alarm != String(VillageAlarm.OFF) else [0.0, 0.0, Vector3.ZERO]
 		gust.ground_at = _dust_ground_at
 		add_child(gust)
-	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
 	view.set_held(CrowdBorrows.held_from_wire(crowd_held))
-	var snapshot := CrowdSnapshot.from_wire(s.uuid, held)
+	var snapshot := CrowdSnapshot.from_wire(s.uuid, _crowd_wire())
 	snapshot.day_s = crowd_day_length_s()
 	snapshot.ground = _ground_of_crowd()
 	view.show_crowd(snapshot, CrowdPlaces.of_scene(spawn_scene),
@@ -595,15 +599,27 @@ func server_crowd_tick() -> void:
 	if snapshot == null:
 		return
 	var wire := snapshot.to_wire()
-	var held := { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap }
-	if _crowd_told and not snapshot.differs_from_wire(held):
+	if _crowd_told and not snapshot.differs_from_wire(_crowd_wire()):
 		return
 	_crowd_told = true
 	crowd_seed = str(wire[CrowdSnapshot.PROP_SEED])
 	crowd_size = int(wire[CrowdSnapshot.PROP_SIZE])
 	crowd_cap = int(wire[CrowdSnapshot.PROP_CAP])
+	crowd_rules = str(wire[CrowdSnapshot.PROP_RULES])
 	s.server_prop_update(wire)
 	print("[PoiVillages] %s: crowd of %d (revision %d)" % [name, crowd_size, snapshot.revision])
+
+
+## The crowd as replicated (CrowdSnapshot.to_wire).
+func _crowd_wire() -> Dictionary:
+	return { CrowdSnapshot.PROP_SEED: crowd_seed, CrowdSnapshot.PROP_SIZE: crowd_size, CrowdSnapshot.PROP_CAP: crowd_cap,
+			CrowdSnapshot.PROP_RULES: crowd_rules }
+
+
+## CLIENT: the number of who holds the place [param citizen] of the crowd now (CrowdRules.PLACES).
+func crowd_holder_of(citizen: int) -> int:
+	var view := get_node_or_null("VillageCrowd") as VillageCrowd
+	return view.holder_of(citizen) if view != null else citizen
 
 
 ## CLIENT: the citizen of this village a ray (the player's look) meets, or -1.
@@ -677,6 +693,7 @@ func _crowd_inputs(snapshot: CrowdSnapshot) -> Dictionary:
 	snapshot.day_s = crowd_day_length_s()
 	snapshot.ground = _ground_of_crowd()
 	snapshot.alert = _crowd_alert()
+	snapshot.reference = Globals.reference_time()
 	return { "places": CrowdPlaces.of_scene(spawn_scene), "routes": CrowdPlaces.routes_of_scene(spawn_scene),
 			"hour": CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), "held": CrowdBorrows.held_from_wire(crowd_held) }
 

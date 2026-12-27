@@ -32,6 +32,8 @@ func test_citizens_walk_at_a_human_pace_on_a_real_day() -> void:
 			var a := CrowdPlan.plan(seed_value, c, at, PLACES, null, PLANET_DAY_S)
 			var b := CrowdPlan.plan(seed_value, c, at + hour_per_s, PLACES, null, PLANET_DAY_S)
 			var step: float = (a["pos"] as Vector3).distance_to(b["pos"])
+			if a["hidden"] or b["hidden"]:
+				continue  # out of bed at the other end of the room: nobody sees it
 			assert_lt(step, 4.0, "citizen %d at %.1f" % [c, at])
 			if int(a["activity"]) == CrowdPlan.Activity.COMMUTING:
 				walkers += 1

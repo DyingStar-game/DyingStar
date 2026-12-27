@@ -32,8 +32,9 @@ const _SALT_LOOK := 0x5A17
 
 
 ## Which of the village's looks citizen [param citizen] wears.
+## The place's, whoever holds it (CrowdRules.PLACES): a transfer changes neither the bodies to bake nor the sex, only the rest.
 static func variant_of(crowd_seed: int, citizen: int) -> int:
-	return mini(int(CrowdPlan.unit(crowd_seed, citizen, _SALT_VARIANT) * VARIANTS), VARIANTS - 1)
+	return mini(int(CrowdPlan.unit(crowd_seed, CrowdRules.place_of(citizen), _SALT_VARIANT) * VARIANTS), VARIANTS - 1)
 
 
 ## The seed of one look of the village (what CharacterAppearance.random takes).

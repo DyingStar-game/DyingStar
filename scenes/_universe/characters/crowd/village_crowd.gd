@@ -144,6 +144,11 @@ func pick(world_from: Vector3, world_dir: Vector3, max_m: float) -> int:
 	return _close_by[found][1] if found >= 0 else -1
 
 
+## The number of who holds the place [param citizen] now (CrowdRules.PLACES).
+func holder_of(citizen: int) -> int:
+	return _far.holders[citizen] if citizen >= 0 and citizen < _far.holders.size() else citizen
+
+
 ## Which way [param citizen] faces as drawn here (rad, village frame, 0 = +Z): the server does not work it out.
 func yaw_of(citizen: int) -> float:
 	return _yaw[citizen] if citizen < _yaw.size() else 0.0
@@ -258,6 +263,7 @@ func _look() -> void:
 	var held := _held.duplicate()
 	var camera := get_viewport().get_camera_3d()
 	var viewer := to_local(camera.global_position) if camera != null else Vector3(1e9, 0.0, 1e9)
+	snapshot.reference = Globals.reference_time()
 	var wardrobe := _far.wardrobe()
 	var now := Time.get_ticks_usec() / 1e6
 	var dt := clampf(now - _asked_at, 0.05, 2.0)
@@ -271,6 +277,7 @@ func _look() -> void:
 	_task = PerfTasks.add_task("crowd:look", func() -> void:
 		var started := Time.get_ticks_usec()
 		var scene := CrowdScene.positions(snapshot, places, routes, hour, players, last, held, [viewer], CrowdScene.APART_M, cars)
+		scene["holders"] = snapshot.holders(places, routes)
 		var pos: PackedVector3Array = scene["pos"]
 		var hidden: PackedByteArray = scene["hidden"]
 		var before := last if last.size() == pos.size() else pos
@@ -300,6 +307,9 @@ func _take_look() -> void:
 	var started := Time.get_ticks_usec()
 	var scene: Dictionary = _result[0]
 	_scene_cost_us = _result[1]
+	if scene["holders"] != _far.holders:
+		_far.holders = scene["holders"]
+		_near.holders = scene["holders"]
 	_last = scene["pos"]
 	_close_by = scene["near"]
 	_sound.listen(scene["heard"])
@@ -329,7 +339,7 @@ func _let_them_remark(near: Array) -> void:
 	for entry: Array in near:
 		var body: Node3D = _near.body_of(entry[1])
 		if body != null:
-			close.append([entry[1], body])
+			close.append([holder_of(entry[1]), body])
 	var siren: bool = _snapshot.alert != null and not _snapshot.alert.out
 	_remarks.look(to_local(me.global_position), close, siren, hour_now(), str(village.uuid), _snapshot.village_seed())
 

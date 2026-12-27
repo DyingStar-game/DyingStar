@@ -13,7 +13,7 @@ const GUARD := "guard"
 const EXECUTIVE := "executive"
 
 ## The posts of the services: scene of the building -> [share of the village working there, their status]. Everybody else
-## works at the village's production (the mine, the depot, the garage), evenly.
+## works at the village's production (the mine, the depot, the garage), brigade by brigade.
 const POSTS := {
 	"guard_post": [0.015, GUARD],
 	"security_fire_station": [0.005, GUARD],
@@ -51,7 +51,8 @@ static func work_of(village_seed: int, citizen: int, places: Array) -> int:
 			return i
 	if production.is_empty():
 		return -1
-	return production[int((draw - held) / (1.0 - held) * production.size()) % production.size()]
+	# A brigade works, and walks to work, together.
+	return production[int(CrowdPlan.brigade_unit(village_seed, citizen, 2) * production.size()) % production.size()]
 
 
 ## The status of [param citizen], who works at [param work_scene] (a scene's name, "" for nowhere), in a village whose
@@ -68,6 +69,12 @@ static func of(village_seed: int, citizen: int, work_scene: String, shares: Dict
 		if draw < 0.0:
 			return status
 	return ITINERANT
+
+
+## Whether [param citizen]'s post is one people are transferred from: itinerant workers and refugees, never the few who have
+## a place of their own ([param settled_share]: workers and foremen of the production). Pure.
+static func moves_on(village_seed: int, citizen: int, work_scene: String, settled_share: float) -> bool:
+	return not POSTS.has(work_scene) and CrowdPlan.unit(village_seed, citizen, _SALT_STATUS) >= settled_share
 
 
 ## The simulator's `statuses` ([param said]) as [method of] takes them; the lore's when it says nothing (an older one). Pure.

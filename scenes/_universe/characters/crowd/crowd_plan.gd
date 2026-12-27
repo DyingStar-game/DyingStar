@@ -47,6 +47,25 @@ const WALK_M := 2.2
 ## The spot at either end of a walk is reached from the citizen's own line along the street over this length (m), or
 ## 2.5 times how far it is: nobody hurries sideways.
 const EASE_M := 8.0
+## People live and work by brigades of this many (the lore: a team leader for ten): the same dormitory, the same hours, the same
+## workplace, one behind the other on the way, this long (s) apart.
+const BRIGADE := 10
+const RANK_S := 1.5
+const _BRIGADES := 3000000
+## How far a brigade's file is from the middle of the street, as a share of WALK_M; each one a little aside.
+const FILE_SHARE := 0.6
+## Guards on their rounds: this many beats a village, each with its hours (one of them at night) and its way from the post to
+## a corner and back; this share of the guards walk one, all of them under inspection, stopping this share of the time.
+const BEATS := 3
+const _BEATS := 4000000
+const ROUNDS_SHARE := 0.7
+const ROUNDS_PAUSE := 0.12
+## They set off together this long (hours) after the beat wakes; whoever is there before waits at the post.
+const MUSTER_H := 0.6
+## Curfew: the itinerant workers are in up to this long (hours) before it; under inspection, it is this much earlier.
+const CURFEW_SPREAD_H := 1.0
+const STRICT_H := 2.0
+
 ## This share of the citizens works at night: their day is the others' half a day later, so a village never empties.
 const NIGHT_SHARE := 0.12
 ## The evening: between two walks a citizen stops this share of the time, in one of the small groups that stand around the
@@ -115,21 +134,26 @@ static func unit(village_seed: int, citizen: int, salt: int) -> float:
 	return float(mix(mix(village_seed, citizen), salt)) / 4294967296.0
 
 
+## The same for the whole brigade of [param citizen].
+static func brigade_unit(village_seed: int, citizen: int, salt: int) -> float:
+	return unit(village_seed, _BRIGADES + citizen / BRIGADE, salt)
+
+
 ## The citizen's own spot around the places they go to. Plain products and sums only (no trigonometry, which two
 ## machines do not promise to answer to the last bit).
 static func scatter(village_seed: int, citizen: int) -> Vector3:
 	return Vector3((unit(village_seed, citizen, 5) * 2.0 - 1.0) * SCATTER_M, 0.0, (unit(village_seed, citizen, 6) * 2.0 - 1.0) * SCATTER_M)
 
 
-## Index of the place of `kind` that a citizen belongs to, or -1 when the village has none of that kind.
-static func place_of(village_seed: int, citizen: int, kind: String, places: Array, salt: int) -> int:
+## Index of the place of `kind` that the draw [param draw] (0..1) gives, or -1 when the village has none of that kind.
+static func place_of(draw: float, kind: String, places: Array) -> int:
 	var indices: Array[int] = []
 	for i in places.size():
 		if places[i].get("kind", "") == kind:
 			indices.append(i)
 	if indices.is_empty():
 		return -1
-	return indices[int(unit(village_seed, citizen, salt) * indices.size()) % indices.size()]
+	return indices[int(draw * indices.size()) % indices.size()]
 
 
 ## How long (hours of the crowd's day) the walk from [param a] to [param b] takes at WALK_SPEED_M_S, along the streets of
@@ -194,6 +218,12 @@ class Profile:
 	## The evening's walk to and fro (null when the evening is too short for one), and how many there and back fit.
 	var stroll: Leg = null
 	var loops := 1
+	## A guard's rounds (null: at their post), and how many in their hours.
+	var rounds: Leg = null
+	var rounds_from := 0.0
+	var laps := 1
+	## Whether people are transferred from this post (CrowdStatus.moves_on).
+	var moves_on := false
 	## The meal at the canteen (-1: at work, with their ration): when they leave for it, the walk, the group they wait in, the door.
 	var canteen := -1
 	var meal_at := 0.0
@@ -226,7 +256,7 @@ static func _leg(from: int, a: Vector3, to: int, b: Vector3, spot_a: Vector3, sp
 
 ## Whether a citizen is of those who live half a day later than the others.
 static func works_at_night(village_seed: int, citizen: int) -> bool:
-	return unit(village_seed, citizen, 14) < NIGHT_SHARE
+	return brigade_unit(village_seed, citizen, 14) < NIGHT_SHARE
 
 
 ## Where the village eats and drinks, and the share of it that does: few enough that the street before them is lively, never
@@ -305,6 +335,26 @@ static func _meal(p: Profile, x: float) -> Dictionary:
 	return _walk(p.meal_back, x / p.to_meal) if x < p.to_meal else {}
 
 
+## The rounds of a guard: from the post's street to the corner of their beat and back, for as long as they are on duty. Those of
+## a beat have the same hours and the same way: they walk it together.
+static func _plan_rounds(p: Profile, village_seed: int, beat: int, work_spot: Vector3, line: Vector3, routes: CrowdRoutes,
+		day_s: float) -> void:
+	var there := routes.node_at(_corner_node(village_seed, _BEATS + beat, routes), p.work_at.y)
+	var length := routes.route_length(p.work, p.work_at, p.leisure, there)
+	p.rounds_from = maxf(p.wake + MUSTER_H, p.leave + p.to_work)
+	var on_duty := p.end - p.rounds_from
+	var lap_h := 2.0 * length / (WALK_SPEED_M_S * hour_s(day_s)) / (1.0 - ROUNDS_PAUSE)
+	if length < 10.0 or on_duty <= 0.0:
+		return
+	p.laps = maxi(1, roundi(on_duty / lap_h))
+	p.rounds = _leg(p.work, p.work_at, p.leisure, there, work_spot, line, line, routes)
+
+
+## Hours added to a citizen's day: their brigade's, and their rank in its file.
+static func _shift(village_seed: int, citizen: int, day_s: float) -> float:
+	return (brigade_unit(village_seed, citizen, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS + citizen % BRIGADE * RANK_S / hour_s(day_s)
+
+
 ## A direction along the ground for (seed, a, b): visual only.
 static func _way_of(village_seed: int, a: int, b: int) -> Vector3:
 	var v := Vector3(unit(village_seed, a, b) - 0.5, 0.0, unit(village_seed, a, b + 100) - 0.5)
@@ -354,15 +404,20 @@ static func _corner_spot(village_seed: int, citizen: int, corner: int, salt: int
 
 
 ## The day of one citizen over the village's [param places] and streets. A village with no home gives a profile that is
-## always asleep at the origin; one with no workplace keeps its citizens at leisure.
+## always asleep at the origin; one with no workplace keeps its citizens at leisure. [param rules]: what the simulator decides
+## (null: nothing); [param strict]: a day under inspection.
 static func profile(village_seed: int, citizen: int, places: Array, routes: CrowdRoutes = null,
-		day_s: float = DAY_LENGTH_S) -> Profile:
+		day_s: float = DAY_LENGTH_S, rules: CrowdRules = null, strict := false) -> Profile:
 	var p := Profile.new()
-	var home := place_of(village_seed, citizen, KIND_HOME, places, 1)
+	var home := place_of(brigade_unit(village_seed, citizen, 1), KIND_HOME, places)
 	var work := CrowdStatus.work_of(village_seed, citizen, places)
-	var leisure := place_of(village_seed, citizen, KIND_LEISURE, places, 3)
+	var leisure := place_of(unit(village_seed, citizen, 3), KIND_LEISURE, places)
 	if home < 0:
 		return p
+	var work_scene := str(places[work].get("scene", "")) if work >= 0 else ""
+	var is_guard: bool = CrowdStatus.POSTS.has(work_scene) and CrowdStatus.POSTS[work_scene][1] == CrowdStatus.GUARD
+	var beat := int(unit(village_seed, citizen, 48) * BEATS)
+	p.moves_on = CrowdStatus.moves_on(village_seed, citizen, work_scene, rules.settled_share if rules != null else 0.0)
 	if work < 0:
 		work = leisure if leisure >= 0 else home
 	if leisure < 0:
@@ -374,17 +429,25 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 	var streets := routes != null and routes.has_roads()
 	var rooms: Array = places[home].get("rooms", [])
 	var has_room := not rooms.is_empty()
-	p.room = rooms[int(unit(village_seed, citizen, 8) * rooms.size()) % rooms.size()] if has_room else {}
+	# A dormitory's doors: the brigade's; apartments: each their own.
+	var room_draw := brigade_unit(village_seed, citizen, 8) if rooms.size() <= 2 else unit(village_seed, citizen, 8)
+	p.room = rooms[int(room_draw * rooms.size()) % rooms.size()] if has_room else {}
 	p.home_pos = places[home]["pos"]
 	p.door = p.room["front"] if has_room else (routes.anchor_of(home, p.home_pos) if streets else p.home_pos)
-	var shift := (unit(village_seed, citizen, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS
+	var shift := _shift(village_seed, citizen, day_s)
+	p.lag = 12.0 if works_at_night(village_seed, citizen) else 0.0
+	if is_guard:
+		shift = (unit(village_seed, _BEATS + beat, 4) * 2.0 - 1.0) * MAX_SHIFT_HOURS
+		p.lag = 12.0 if beat == 0 else 0.0
 	var spot := scatter(village_seed, citizen)
 	var stand := spot * (STAND_M / SCATTER_M) if streets else spot
 	var walk := spot * (WALK_M / SCATTER_M) if streets else spot
-	p.lag = 12.0 if works_at_night(village_seed, citizen) else 0.0
+	if streets and not is_guard:
+		walk = walk * (1.0 - FILE_SHARE) + scatter(village_seed, _BRIGADES + citizen / BRIGADE) * (WALK_M / SCATTER_M) * FILE_SHARE
 	p.face = _way_of(village_seed, citizen, 15)
 	p.doorstep = spot * (DOORSTEP_M / SCATTER_M) if has_room else stand
-	p.outdoors = unit(village_seed, citizen, 9) < OUTSIDE_SHARE
+	var on_rounds := streets and is_guard and (strict or unit(village_seed, citizen, 49) < ROUNDS_SHARE)
+	p.outdoors = on_rounds or unit(village_seed, citizen, 9) < OUTSIDE_SHARE
 	p.yard = spot * (WORK_SPREAD_M / SCATTER_M)
 	var work_pos: Vector3 = places[work]["pos"]
 	# At work: outdoors, by the street in front of the building; indoors, at its wall nearest to that street when the
@@ -411,15 +474,21 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 	p.end = WORK_END_HOUR + shift
 	p.sleep = SLEEP_HOUR + shift
 	p.door_h = DOOR_S / hour_s(day_s) if has_room else 0.0
-	p.home_at = p.sleep - p.door_h
 	p.to_work = leg_hours(home, p.door, work, p.work_at, routes, day_s)
 	p.to_leisure = leg_hours(work, p.work_at, leisure, leisure_pos, routes, day_s)
 	p.to_home = leg_hours(leisure, leisure_pos, home, p.door, routes, day_s)
+	if rules != null and rules.curfew_hour > 0.0 and p.moves_on and p.lag == 0.0:
+		var curfew := rules.curfew_hour - (STRICT_H if strict else 0.0) - brigade_unit(village_seed, citizen, 52) * CURFEW_SPREAD_H
+		var soonest := p.end + p.to_leisure + p.to_home + p.door_h + 0.1
+		p.sleep = minf(p.sleep, maxf(curfew + citizen % BRIGADE * RANK_S / hour_s(day_s), soonest))
+	p.home_at = p.sleep - p.door_h
 	p.leave = p.wake + p.door_h + DEPART_DELAY_S / hour_s(day_s)
 	p.morning = _leg(home, p.door, work, p.work_at, p.doorstep, work_spot, walk, routes)
 	p.evening = _leg(work, p.work_at, leisure, leisure_pos, work_spot, p.chat_a, walk, routes)
 	p.back = _leg(leisure, leisure_pos, home, p.door, p.chat_a, p.doorstep, walk, routes)
-	if streets:
+	if on_rounds:
+		_plan_rounds(p, village_seed, beat, work_spot, walk, routes, day_s)
+	elif streets:
 		_plan_meal(p, village_seed, citizen, places, work_spot, walk, routes, day_s)
 	# The evening at leisure: a walk to and fro between the citizen's own leisure place and another place of the village
 	# (the route and the pace make the period, rounded so that the citizen is back at the start when the evening ends and
@@ -470,6 +539,8 @@ static func at(p: Profile, hour: float) -> Dictionary:
 			var meal := _meal(p, h - p.meal_at)
 			if not meal.is_empty():
 				return meal
+		if p.rounds != null and h >= p.rounds_from:
+			return _to_and_fro(p.rounds, (h - p.rounds_from) / ((p.end - p.rounds_from) / p.laps), ROUNDS_PAUSE, Activity.WORKING, p.face, p.face)
 		if not p.outdoors:
 			return _inside(Activity.WORKING, p.work, p.work_at)
 		return _stand(Activity.WORKING, p.work, p.work_at + p.yard, p.face)
@@ -479,26 +550,28 @@ static func at(p: Profile, hour: float) -> Dictionary:
 		if p.stroll == null:
 			return _stand(Activity.LEISURE, p.leisure, p.leisure_stand + p.chat_a, p.face_a)
 		var from_h := p.end + p.to_leisure
-		var x := (h - from_h) / ((p.home_at - p.to_home - from_h) / p.loops)
-		# There and back, with a stop at each end (half of one at each end of the evening).
-		var there := 1.0 - absf(2.0 * fposmod(x, 1.0) - 1.0)
-		var t := (there - PAUSE_SHARE * 0.5) / (1.0 - PAUSE_SHARE)
-		var out := _walk(p.stroll, t)
-		out["activity"] = Activity.LEISURE
-		if t <= 0.0 or t >= 1.0:
-			out["aim"] = Vector3.ZERO
-		elif fposmod(x, 1.0) > 0.5:
-			out["aim"] = -(out["aim"] as Vector3)
-		if t <= 0.0:
-			out["face"] = p.face_a
-		elif t >= 1.0:
-			out["face"] = p.face_b
-		return out
+		return _to_and_fro(p.stroll, (h - from_h) / ((p.home_at - p.to_home - from_h) / p.loops), PAUSE_SHARE, Activity.LEISURE,
+				p.face_a, p.face_b)
 	if h < p.home_at:
 		return _walk(p.back, (h - (p.home_at - p.to_home)) / p.to_home)
 	if h < p.sleep:
 		return _step(p.door, p.room["room"], (h - p.home_at) / p.door_h, p.home)
 	return _asleep(p)
+
+
+## [param x] times the way of [param leg] there and back, with a stop at each end (half of one at the start and at the end),
+## [param pause] of the time in all.
+static func _to_and_fro(leg: Leg, x: float, pause: float, activity: int, face_a: Vector3, face_b: Vector3) -> Dictionary:
+	var there := 1.0 - absf(2.0 * fposmod(x, 1.0) - 1.0)
+	var t := (there - pause * 0.5) / (1.0 - pause)
+	var out := _walk(leg, t)
+	out["activity"] = activity
+	if t <= 0.0 or t >= 1.0:
+		out["aim"] = Vector3.ZERO
+		out["face"] = face_a if t <= 0.0 else face_b
+	elif fposmod(x, 1.0) > 0.5:
+		out["aim"] = -(out["aim"] as Vector3)
+	return out
 
 
 ## The plan of one citizen at [param hour]: their profile and where it puts them, in one go (see at for the answer). Whoever

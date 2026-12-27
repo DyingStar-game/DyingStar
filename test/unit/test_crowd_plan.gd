@@ -153,7 +153,7 @@ func test_a_citizen_with_a_room_sleeps_in_it_leaves_by_its_door_and_comes_back()
 		assert_true(room == (ROOMS_PLACES[0]["rooms"][0]["room"] as Vector3) or room == (ROOMS_PLACES[0]["rooms"][1]["room"] as Vector3),
 				"asleep in one of the building's rooms, nowhere else")
 		# Just after the wake-up they are on the way out: between the room and its door.
-		var shift := (CrowdPlan.unit(s, citizen, 4) * 2.0 - 1.0) * CrowdPlan.MAX_SHIFT_HOURS
+		var shift := CrowdPlan._shift(s, citizen, CrowdPlan.DAY_LENGTH_S)
 		var leaving := CrowdPlan.plan(s, citizen, _at(s, citizen, CrowdPlan.WAKE_HOUR + shift + CrowdPlan.DOOR_S / CrowdPlan.hour_s() * 0.5),
 				ROOMS_PLACES)
 		assert_eq(leaving["activity"], CrowdPlan.Activity.COMMUTING)

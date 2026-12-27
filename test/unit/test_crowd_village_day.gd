@@ -51,7 +51,7 @@ func test_the_canteen_fills_at_noon_and_the_bar_in_the_evening_and_neither_is_a_
 		var p := CrowdPlan.profile(SEED, citizen, places, routes, 90000.0)
 		for h: float in [9.0, 12.5, 13.0, 19.5]:
 			var now := CrowdPlan.at(p, h)
-			if p.canteen >= 0 and not now["hidden"] and now["activity"] == CrowdPlan.Activity.LEISURE and now["to"] == p.canteen:
+			if p.canteen >= 0 and p.lag == 0.0 and not now["hidden"] and now["activity"] == CrowdPlan.Activity.LEISURE and now["to"] == p.canteen:
 				at_canteen[h] = int(at_canteen.get(h, 0)) + 1
 			if not now["hidden"] and (now["pos"] as Vector3).distance_to(bar) < 8.0:
 				at_bar[h] = int(at_bar.get(h, 0)) + 1

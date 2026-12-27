@@ -36,6 +36,12 @@ var _looks: Array[Look] = []
 var _of := PackedInt32Array()
 var _height := PackedFloat32Array()
 var _bounds := AABB()
+## Who holds each place (CrowdSnapshot.holders): whose colours and size they have. Empty: the places' first.
+var holders := PackedInt32Array():
+	set(value):
+		holders = value
+		for c in mini(_height.size(), value.size()):
+			_height[c] = CrowdLooks.height_of(_seed, value[c])
 
 
 ## The village's seed and how many citizens there are (a change gives them their looks again).
@@ -57,7 +63,7 @@ func configure(crowd_seed: int, count: int, village_m: float) -> void:
 		lists.append([])
 	for c in count:
 		_of[c] = CrowdLooks.variant_of(crowd_seed, c)
-		_height[c] = CrowdLooks.height_of(crowd_seed, c)
+		_height[c] = CrowdLooks.height_of(crowd_seed, holders[c] if c < holders.size() else c)
 		(lists[_of[c]] as Array).append(c)
 	for k in CrowdLooks.VARIANTS:
 		var look := Look.new()
@@ -147,7 +153,7 @@ func wardrobe() -> Dictionary:
 	var lists: Array = []
 	for look in _looks:
 		lists.append(look.citizens)
-	return { "seed": _seed, "citizens": lists, "height": _height, "close_m": close_m, "mid_m": mid_m, "most": most }
+	return { "seed": _seed, "citizens": lists, "height": _height, "holders": holders, "close_m": close_m, "mid_m": mid_m, "most": most }
 
 
 ## The instances of every look: `{ rows: { citizen: three times their place in the buffer, plus their band } (those within
@@ -158,6 +164,7 @@ static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVec
 		hidden: PackedByteArray, yaw: PackedFloat32Array, walks: PackedByteArray, activity: PackedInt32Array, gust := 0.0, once := {}) -> Dictionary:
 	var crowd_seed: int = wardrobe_now["seed"]
 	var height: PackedFloat32Array = wardrobe_now["height"]
+	var held_by: PackedInt32Array = wardrobe_now.get("holders", PackedInt32Array())
 	var close2: float = wardrobe_now["close_m"] * wardrobe_now["close_m"]
 	var mid2: float = wardrobe_now["mid_m"] * wardrobe_now["mid_m"]
 	var reach2 := _reach2(viewer, pos, hidden, wardrobe_now["most"])
@@ -165,7 +172,7 @@ static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVec
 	var made: Array = []
 	made.resize(lists.size())
 	var work := func(i: int) -> void:
-		made[i] = _compose_look(lists[i], crowd_seed, height, close2, mid2, reach2, viewer, before, pos, hidden, yaw, walks, activity, gust, once)
+		made[i] = _compose_look(lists[i], crowd_seed, held_by, height, close2, mid2, reach2, viewer, before, pos, hidden, yaw, walks, activity, gust, once)
 	if pos.size() < CrowdScene.PART:
 		for i in lists.size():
 			work.call(i)
@@ -178,7 +185,7 @@ static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVec
 
 
 ## The instances of one look: [close buffer, close count, the same for mid and far, { citizen: row } for those close by].
-static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, height: PackedFloat32Array, close2: float, mid2: float, reach2: float,
+static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, held_by: PackedInt32Array, height: PackedFloat32Array, close2: float, mid2: float, reach2: float,
 		viewer: Vector3, before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByteArray, yaw: PackedFloat32Array,
 		walks: PackedByteArray, activity: PackedInt32Array, gust: float, once: Dictionary) -> Array:
 	var rows: Dictionary = {}
@@ -202,7 +209,8 @@ static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, height: P
 				from = at
 				way = Vector3.ZERO
 			var h := height[c]
-			var wide := CrowdLooks.width_of(crowd_seed, c)
+			var who := held_by[c] if c < held_by.size() else c
+			var wide := CrowdLooks.width_of(crowd_seed, who)
 			var s := sin(yaw[c])
 			var k := cos(yaw[c])
 			var o := n * STRIDE
@@ -226,7 +234,7 @@ static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, height: P
 			else:
 				buffer[o + 16] = CrowdLooks.phase_of(crowd_seed, c)
 				buffer[o + 18] = WALK_RATE if walks[c] == 1 else 1.0
-			buffer[o + 19] = float(CrowdLooks.colours_of(crowd_seed, c))
+			buffer[o + 19] = float(CrowdLooks.colours_of(crowd_seed, who))
 			if d2 < ROWS_M * ROWS_M:
 				rows[c] = n * 3 + band
 			n += 1

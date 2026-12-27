@@ -26,6 +26,14 @@ var draw_cap: int = 0
 ## Shares of the statuses among those at the village's production (CrowdStatus). Only the server reads it, for a citizen it
 ## lends: not on the wire.
 var statuses: Dictionary = CrowdStatus.AT_PRODUCTION
+## What the simulator decides of their life (transfers, curfew, inspection).
+var rules := CrowdRules.new()
+## Who heads a company of the power and lives here: `{ "id": corporation, "n": its name, "t": their title }`; the server gives each
+## a citizen (CrowdBorrowServer). Whether a convoy of refugees came lately. Only the server reads them: not on the wire.
+var heads: Array = []
+var convoy := false
+## The shared time (Globals.reference_time) whoever looks sets before a look: which day it is. 0: day zero.
+var reference := 0.0
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
 var revision: int = 0
 ## Length of the village's day (s): the planet's (PoiVillages.crowd_day_length_s). Not on the wire: each machine reads its
@@ -65,22 +73,30 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	out.revision = int(rev)
 	out.draw_cap = maxi(0, int(d.get("drawCap", 0)))
 	out.statuses = CrowdStatus.shares_from(d.get("statuses"))
+	out.rules = CrowdRules.from_facts(d)
+	var said: Variant = d.get("heads")
+	for head: Variant in said if said is Array else []:
+		if head is Dictionary and head.has("corporationId"):
+			out.heads.append({ "id": str(head["corporationId"]), "n": str(head.get("name", "")), "t": str(head.get("title", "")) })
+	var events: Variant = d.get("events")
+	out.convoy = events is Dictionary and bool((events as Dictionary).get("convoy", false))
 	return out
 
 
-## The two properties a village replicates (items_def/poi_village_def.json, channel 6: to the clients and servers
-## near it, once a second at most, and only what changed): the seed and the size. About 60 bytes. The revision
+## The properties a village replicates (items_def/poi_village_def.json, channel 6: to the clients and servers
+## near it, once a second at most, and only what changed): the seed, the size, the rules. About 100 bytes. The revision
 ## orders the snapshots on the SERVER (it never goes back to an older one); a client has no use for it. Sent when
 ## the size changes and to whoever comes within range of the village, never on a timer of its own.
 const PROP_SEED := "crowd_seed"
 const PROP_SIZE := "crowd_size"
 const PROP_CAP := "crowd_cap"
+const PROP_RULES := "crowd_rules"
 ## The citizens lent to a talking NPC ("3,17", CrowdBorrows.held_wire): replicated apart, it changes with each talk.
 const PROP_HELD := "crowd_held"
 
 
 func to_wire() -> Dictionary:
-	return { PROP_SEED: identity_seed, PROP_SIZE: size, PROP_CAP: draw_cap }
+	return { PROP_SEED: identity_seed, PROP_SIZE: size, PROP_CAP: draw_cap, PROP_RULES: rules.to_wire() }
 
 
 ## A snapshot of [param village] from the properties [method to_wire] sent (revision 0: it does not know it).
@@ -90,18 +106,20 @@ static func from_wire(village: String, wire: Dictionary) -> CrowdSnapshot:
 	out.identity_seed = str(wire.get(PROP_SEED, ""))
 	out.size = maxi(0, int(wire.get(PROP_SIZE, 0)))
 	out.draw_cap = maxi(0, int(wire.get(PROP_CAP, 0)))
+	out.rules = CrowdRules.from_wire(str(wire.get(PROP_RULES, "")))
 	return out
 
 
 ## Whether [param wire] says something a holder of this snapshot does not know yet.
 func differs_from_wire(wire: Dictionary) -> bool:
 	return (str(wire.get(PROP_SEED, "")) != identity_seed or int(wire.get(PROP_SIZE, 0)) != size
-			or int(wire.get(PROP_CAP, 0)) != draw_cap)
+			or int(wire.get(PROP_CAP, 0)) != draw_cap or str(wire.get(PROP_RULES, "")) != rules.to_wire())
 
 
-## The snapshot as a plain dictionary (all four fields), for the server's own bookkeeping, and back.
+## The snapshot as a plain dictionary (what every machine shares), for the server's own bookkeeping, and back.
 func to_dict() -> Dictionary:
-	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision, "draw_cap": draw_cap }
+	return { "village_id": village_id, "identity_seed": identity_seed, "size": size, "revision": revision, "draw_cap": draw_cap,
+			"rules": rules.to_wire() }
 
 
 static func from_dict(d: Dictionary) -> CrowdSnapshot:
@@ -111,6 +129,7 @@ static func from_dict(d: Dictionary) -> CrowdSnapshot:
 	out.size = maxi(0, int(d.get("size", 0)))
 	out.revision = maxi(0, int(d.get("revision", 0)))
 	out.draw_cap = maxi(0, int(d.get("draw_cap", 0)))
+	out.rules = CrowdRules.from_wire(str(d.get("rules", "")))
 	return out
 
 
@@ -130,7 +149,7 @@ func village_seed() -> int:
 func plan(citizen: int, hour: float, places: Array, routes: CrowdRoutes = null) -> Dictionary:
 	if citizen < 0 or citizen >= size:
 		return { "activity": CrowdPlan.Activity.SLEEPING, "pos": Vector3.ZERO, "from": -1, "to": -1, "hidden": true }
-	var day := CrowdPlan.at(_profile(citizen, places, routes), hour)
+	var day := CrowdPlan.at(_today(citizen, places, routes), hour)
 	if alert == null:
 		return day
 	return alert.bend(_runs[citizen], day) if _runs_key == alert.key() and citizen < _runs.size() else day
@@ -154,7 +173,7 @@ func prepare_runs(places: Array, routes: CrowdRoutes) -> void:
 	if routes != null and routes.shelters != null:
 		routes.shelters.build(places, routes)
 	if not alert.out and _schedule.is_empty():
-		_schedule = alert.schedule(_seed_hash, _runs.size(), _profile.bind(places, routes), day_s, routes)
+		_schedule = alert.schedule(_seed_hash, _runs.size(), _today.bind(places, routes), day_s, routes)
 	_runs_to = alert.now + RUNS_AHEAD_S
 	for c in _runs.size():
 		if _runs[c] != null:
@@ -164,8 +183,8 @@ func prepare_runs(places: Array, routes: CrowdRoutes) -> void:
 		if from <= _runs_to:
 			var fallen: Array = []
 			if planned != null and planned[7] >= 0:
-				fallen = [planned[7], _profile(planned[7], places, routes), _schedule[planned[7]]]
-			_runs[c] = alert.run_of(_seed_hash, c, _profile(c, places, routes), day_s, routes, planned, fallen)
+				fallen = [planned[7], _today(planned[7], places, routes), _schedule[planned[7]]]
+			_runs[c] = alert.run_of(_seed_hash, c, _today(c, places, routes), day_s, routes, planned, fallen)
 
 
 ## The citizens' profiles, kept while the village's places, streets and day stay the ones they were made with.
@@ -174,6 +193,9 @@ var _made_places: Array = []
 var _made_routes: CrowdRoutes = null
 var _made_day_s := 0.0
 var _made_seed := ""
+var _made_rules := ""
+## The same people's days under inspection (rules.is_strict), empty when none is in sight.
+var _strict: Array[CrowdPlan.Profile] = []
 var _seed_hash := 0
 
 
@@ -207,6 +229,8 @@ func adopt(older: CrowdSnapshot) -> void:
 	_made_routes = older._made_routes
 	_made_day_s = older._made_day_s
 	_made_seed = older._made_seed
+	_made_rules = older._made_rules
+	_strict = older._strict.duplicate()
 	_seed_hash = older._seed_hash
 	_known_to = older._known_to
 
@@ -221,12 +245,19 @@ func has_days(places: Array, routes: CrowdRoutes) -> bool:
 func know_days(places: Array, routes: CrowdRoutes) -> void:
 	for c in drawn():
 		_profile(c, places, routes)
+		if not _strict.is_empty():
+			_strict_profile(c)
 	_known_to = drawn()
 
 
 func _is_made_with(places: Array, routes: CrowdRoutes) -> bool:
 	return (drawn() > 0 and is_same(places, _made_places) and routes == _made_routes and day_s == _made_day_s
-			and identity_seed == _made_seed)
+			and identity_seed == _made_seed and _rules_key() == _made_rules)
+
+
+## What of the rules the days depend on.
+func _rules_key() -> String:
+	return "%s;%s;%s" % [rules.curfew_hour, rules.settled_share, rules.inspection_to > 0.0]
 
 
 func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
@@ -235,6 +266,10 @@ func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Pro
 		_made_routes = routes
 		_made_day_s = day_s
 		_made_seed = identity_seed
+		_made_rules = _rules_key()
+		_strict.clear()
+		if rules.inspection_to > 0.0:
+			_strict.resize(size)
 		_seed_hash = village_seed()
 		_profiles.clear()
 		_known_to = 0
@@ -243,12 +278,56 @@ func _profile(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Pro
 		_profiles.resize(size)
 	var p := _profiles[citizen]
 	if p == null:
-		p = CrowdPlan.profile(_seed_hash, citizen, places, routes, day_s)
+		p = CrowdPlan.profile(_seed_hash, citizen, places, routes, day_s, rules)
 		_profiles[citizen] = p
 	return p
+
+
+func _strict_profile(citizen: int) -> CrowdPlan.Profile:
+	if _strict.size() < size:
+		_strict.resize(size)
+	if _strict[citizen] == null:
+		_strict[citizen] = CrowdPlan.profile(_seed_hash, citizen, _made_places, _made_routes, day_s, rules, true)
+	return _strict[citizen]
+
+
+## The day [param citizen] is living: under inspection, it is another one.
+func _today(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
+	var p := _profile(citizen, places, routes)
+	if _strict.is_empty() or not rules.is_strict(CrowdRules.start_of(CrowdRules.day_of(reference, day_s, p.lag), day_s, p.lag)):
+		return p
+	return _strict_profile(citizen)
+
+
+## The day of [param citizen] now ([method CrowdPlan.profile]). One thread at a time, as know_days.
+func day_plan(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
+	return _today(citizen, places, routes)
+
+
+## Who holds the place [param citizen] now: the number their name, colours and memories go by (CrowdRules.PLACES).
+func holder(citizen: int, places: Array, routes: CrowdRoutes) -> int:
+	var p := _profile(citizen, places, routes)
+	return rules.holder(_seed_hash, citizen, p.moves_on, CrowdRules.day_of(reference, day_s, p.lag), day_s)
+
+
+var _holders := PackedInt32Array()
+var _holders_of := []
+
+
+## [method holder] of everyone drawn. The same array until somebody may have changed. One thread at a time, days known.
+func holders(places: Array, routes: CrowdRoutes) -> PackedInt32Array:
+	var key := [floori(2.0 * reference / day_s), drawn(), rules.to_wire(), identity_seed]
+	if _holders_of != key:
+		var out := PackedInt32Array()
+		out.resize(drawn() if not places.is_empty() else 0)
+		for c in out.size():
+			out[c] = holder(c, places, routes)
+		_holders = out
+		_holders_of = key
+	return _holders
 
 
 ## Whether [param other] is the very same crowd (same village, seed, size and step).
 func same_as(other: CrowdSnapshot) -> bool:
 	return (other != null and village_id == other.village_id and identity_seed == other.identity_seed
-			and size == other.size and revision == other.revision and draw_cap == other.draw_cap)
+			and size == other.size and revision == other.revision and draw_cap == other.draw_cap and rules.to_wire() == other.rules.to_wire())

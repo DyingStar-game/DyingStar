@@ -46,7 +46,8 @@ func test_two_machines_with_the_same_snapshot_draw_the_same_crowd() -> void:
 func test_a_client_gets_only_the_seed_and_the_size_and_draws_the_same_crowd() -> void:
 	var server := CrowdSnapshot.from_facts(_facts(300, 7))
 	var wire := server.to_wire()
-	assert_eq(wire.keys(), [CrowdSnapshot.PROP_SEED, CrowdSnapshot.PROP_SIZE, CrowdSnapshot.PROP_CAP], "three properties, no revision")
+	assert_eq(wire.keys(), [CrowdSnapshot.PROP_SEED, CrowdSnapshot.PROP_SIZE, CrowdSnapshot.PROP_CAP, CrowdSnapshot.PROP_RULES],
+			"four properties, no revision")
 	var client := CrowdSnapshot.from_wire(VILLAGE, wire)
 	assert_false(client.differs_from_wire(wire))
 	for citizen in 300:
