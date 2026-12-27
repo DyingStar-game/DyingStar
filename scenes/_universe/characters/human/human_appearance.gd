@@ -75,6 +75,12 @@ func _ready() -> void:
 
 ## The dye of the garments whose tint is GarmentTint.WORN_BY_EACH; set it before the look.
 var dye := GarmentTint.PLAIN
+## Something covers their head: the hair is not shown.
+var hatted := false:
+	set(value):
+		hatted = value
+		if _hair != null:
+			_hair.visible = not value
 
 
 ## Wear [param look] (null is ignored), within the creator's limits (CreatorLimits.limit: a face pushed past what
@@ -373,6 +379,7 @@ func _swap_meshes(baked: HumanBuilder.Baked) -> void:
 		_hair.transform = baked.hair_transform
 		_hair.layers = _layers
 		_hair.cast_shadow = _cast_shadow
+		_hair.visible = not hatted
 		attachment.add_child(_hair)
 
 

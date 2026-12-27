@@ -20,11 +20,14 @@ const STRANDS_M := 5.0
 const Glance := preload("res://scenes/_universe/characters/crowd/crowd_glance.gd")
 ## Their eyes above their feet (m), as those of whoever they look at.
 const EYES_M := 1.6
+const GuardGear := preload("res://scenes/_universe/characters/crowd/guard_gear.gd")
 const WIG_SHADER := preload("res://scenes/_universe/characters/crowd/crowd_wig.gdshader")
 ## The volume of hair of a look (its number), or null (CrowdFar.wig_of).
 var wig_of := Callable()
 ## at each step.
 const KEEP_BIAS := 0.6
+## So does a guard: they are to be seen coming, and to speak.
+const GUARD_BIAS := 0.4
 ## The face's fine skin and lighting within this (m), kept until CLOSE_UP_KEEP_M. (Not HumanAppearance's far head: changing
 ## a skinned mesh on the way is a hitch of some 40 ms, seen in game.)
 const CLOSE_UP_M := 7.0
@@ -111,7 +114,8 @@ func update(crowd_seed: int, near: Array, pos: PackedVector3Array, walks: Packed
 	var r2 := radius_m * radius_m
 	var wanted: Dictionary = {}  # citizen -> squared distance
 	var ranked: Array = near.map(func(e: Array) -> Array:
-		return [e[0], e[1], e[0] * (KEEP_BIAS * KEEP_BIAS if _by_citizen.has(e[1]) else 1.0)])
+		return [e[0], e[1], e[0] * (KEEP_BIAS * KEEP_BIAS if _by_citizen.has(e[1]) else 1.0)
+				* (GUARD_BIAS * GUARD_BIAS if guards.has(e[1]) else 1.0)])
 	ranked.sort_custom(func(a: Array, b: Array) -> bool: return a[2] < b[2])
 	for entry: Array in ranked:
 		if wanted.size() >= pool_size:
@@ -321,6 +325,7 @@ func _assign(slot: Slot, citizen: int) -> void:
 	slot.puppet.visible = false
 	slot.clip = &""
 	slot.glance.become(_seed, citizen)
+	GuardGear.wear(slot.looks, guards.has(citizen))
 	slot.looks.dye = CrowdLooks.dye_of(_seed, _holder(citizen), guards.has(citizen))
 	slot.looks.set_appearance(CrowdLooks.citizen_look(_seed, _holder(citizen)))  # the same body: colours only
 
@@ -340,8 +345,8 @@ func _comb(slot: Slot, strands: bool) -> void:
 		strands = true
 	var colour := slot.looks.appearance.hair_colour().srgb_to_linear()
 	slot.wig.set_instance_shader_parameter(&"hair_colour", Vector4(colour.r, colour.g, colour.b, 1.0))
-	hair.visible = strands
-	slot.wig.visible = not strands
+	hair.visible = strands and not slot.looks.hatted
+	slot.wig.visible = not strands and not slot.looks.hatted
 
 
 static var _wig_shared: ShaderMaterial = null
