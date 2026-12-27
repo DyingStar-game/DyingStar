@@ -29,7 +29,7 @@ uniform float smile_occlusion : hint_range(0.0, 1.0) = 0.35;
 // a crease is a shadow before it is a relief -- its relief alone drew a thin line of light along each one.
 uniform float line_occlusion : hint_range(0.0, 1.0) = 0.35;
 // The same of the lids' folds, 0..1: skin lies over skin there, and what is under it hardly sees the light.
-uniform float lid_occlusion : hint_range(0.0, 1.0) = 0.4;
+uniform float lid_occlusion : hint_range(0.0, 1.0) = 0.5;
 uniform float line_dullness : hint_range(0.0, 1.0) = 0.9;
 // Freckles across the zone's UV square: higher = smaller, more numerous (a face's square is a head).
 uniform float freckle_scale = 115.0;
@@ -134,11 +134,13 @@ const float SHADOW_WHITE = 0.12;
 // How many millimetres of our face its square's sides are, about the eyes.
 const vec2 EYE_MM = vec2(278.0, 167.0);
 // The line along the upper lashes: its colour (linear), how much of the skin it covers, how far under the lashes' roots it starts (mm),
-// and by kind (none, thin, full, winged) how high it is at the outer corner, of which a third at the inner one (mm).
+// and by kind (none, thin, full, winged) how high it is at the outer corner, of which a third at the inner one (mm), and what share of
+// liner_cover it has: as solid as a full one, a thin one was darker at the lashes than photos' by a third (ln).
 uniform vec3 liner_colour = vec3(0.011, 0.009, 0.009);
 uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
 const float LINER_UNDER = 0.5;
 const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
+const vec4 LINER_COVERS = vec4(0.0, 0.7, 0.9, 0.85);
 // From the inner corner it comes in little by little, whole at this share of the lid: along FFHQ's made-up lids the lashes' line is darker
 // than along bare ones by 0.3 (ln) at a fifth of the way, 0.65 at the middle, 0.8 beyond. Whole from the corner on, it was a doll's.
 const float LINER_FADE = 0.5;
@@ -269,7 +271,7 @@ vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted
 	for (int i = 0; i < 4; i++) {
 		smudge += soft_spot(at, SMUDGE_SPOTS[i], SMUDGE_SHAPES[i]);
 	}
-	line = 1.0 - (1.0 - line * liner_cover) * exp(-SMUDGE_BY[kind] * smudge);
+	line = 1.0 - (1.0 - line * liner_cover * LINER_COVERS[kind]) * exp(-SMUDGE_BY[kind] * smudge);
 	painted = max(painted, line);
 	return mix(albedo, liner_colour, line);
 }

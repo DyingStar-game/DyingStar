@@ -102,8 +102,9 @@ uniform float sss_strength : hint_range(0.0, 1.0) = 0.3;
 // lines are 0.55 redder (ln red/green) and 0.2 yellower per unit of darkness: where one shade was taken off all three, ours
 // were 0.85 and 0.43. (With no scattering a line has to be drawn as red as it shows: CharacterMaterials.)
 uniform vec3 mark_hue = vec3(1.6, 1.0, 0.8);
-// The same of the lids' folds: skin shading skin, warm.
-uniform vec3 lid_hue = vec3(0.9, 1.0, 1.0);
+// The same of the lids' folds. On FFHQ's women under 35 a fold is a brown line, a quarter darker than the lid about it (ln) and 0.07 redder;
+// ours, with the red spared (0.9), was an orange one, as light as the lid.
+uniform vec3 lid_hue = vec3(1.35, 1.0, 0.85);
 // The engine scatters light along the picture's rows, then along its columns: a dot as fine as a pore becomes a plus sign, and
 // a skin full of them a cloth. The red, scattered the furthest, is given to it already soft: so many levels of the maps
 // further down, and so little of the finest grain. (Not in a hollow, where nothing scatters: half as dark in red as in the other two, the

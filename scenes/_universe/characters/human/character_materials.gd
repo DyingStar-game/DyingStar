@@ -43,7 +43,7 @@ const ROLE_BY_NAME: Array = [
 ]
 
 const SKIN_DIR := "res://assets/_universe/characters/human/skin/"
-## The skin shader's mark_hue where the engine does not scatter light in skin. Scattering spreads red further than green and
+## The skin shader's mark_hue and lid_hue where the engine does not scatter light in skin. Scattering spreads red further than green and
 ## blue, so a line drawn neutral comes out bluish and the shader's own hue makes up for it; unscattered, that same hue is a red
 ## scratch. This one was set for lines to look, option off, as they do with it on.
 const MARK_HUE_UNSCATTERED := Vector3(0.95, 1.0, 1.0)
@@ -465,6 +465,7 @@ static func _zone_material(zone: String, near: bool) -> Material:
 				mat.set_shader_parameter(&"grain_scale", 6.0 if zone == "Face" else 15.0)
 				if not Subsurface.on:
 					mat.set_shader_parameter(&"mark_hue", MARK_HUE_UNSCATTERED)
+					mat.set_shader_parameter(&"lid_hue", MARK_HUE_UNSCATTERED)
 				else:  # the engine's pass blurs the skin's light already: with both, a face was of wax
 					mat.set_shader_parameter(&"skin_smoothness", SMOOTHNESS_SCATTERED)
 			made = mat
