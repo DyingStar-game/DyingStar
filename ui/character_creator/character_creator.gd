@@ -436,6 +436,11 @@ func _skin_rows() -> void:
 	_slider_row("%%CHAR_SKIN_LAYOUT", 0.0, SKIN_LAYOUTS - 1.0, 1.0, float(look.skin_seed % SKIN_LAYOUTS),
 			func(v: float) -> String: return "%d" % (int(v) + 1),
 			func(v: float) -> void: look.skin_seed = _laid_out(look.skin_seed, int(v)), "prop:skin_seed")
+	_rows.add_child(_factory.header("%%CHAR_FACE_MAKEUP"))
+	_slider_row("%%CHAR_FOUNDATION", 0.0, 1.0, 1.0 / 255.0, look.foundation, _percent,
+			func(v: float) -> void: look.foundation = v, "prop:foundation")
+	_slider_row("%%CHAR_BLUSH", 0.0, 1.0, 1.0 / 255.0, look.blush, _percent,
+			func(v: float) -> void: look.blush = v, "prop:blush")
 	_rows.add_child(_factory.header("%%CHAR_LIPS"))
 	var lips_line: HBoxContainer = _factory.row("%%CHAR_LIPS_COLOUR")
 	_row_tools(lips_line, "prop:lip_colour")

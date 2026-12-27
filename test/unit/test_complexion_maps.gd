@@ -7,6 +7,11 @@ const FOREHEAD := Vector2i(128, 58)
 const LIPS: Array[Vector2i] = [Vector2i(128, 163), Vector2i(128, 168)]
 ## The rows of the upper lids' fold.
 const LIDS := Vector2i(70, 100)
+## The middle of an upper lid, and the skin beside a wing of the nose.
+const LID := Vector2i(94, 88)
+const WING := Vector2i(108, 134)
+## The middle of a blusher.
+const CHEEKBONE := Vector2i(67, 115)
 
 
 func before_all() -> void:
@@ -194,6 +199,46 @@ func test_past_its_reach_a_map_keeps_the_colour_and_not_the_lightness() -> void:
 			assert_almost_eq(after.z - after.y, before.z - before.y, 2, "as blue at %s" % at)
 
 
+# Was (2026-12-27): a woman made from a photo she is made up on kept a bare skin, red about the nose and the mouth, and looked older.
+func test_a_foundation_hides_the_skin_s_colours_and_not_its_grain() -> void:
+	var look: CharacterAppearance = _look(3)
+	look.foundation = 0.0
+	look.blush = 0.0
+	var bare: PackedByteArray = _map(look)
+	look.foundation = 1.0
+	var worn: PackedByteArray = _map(look)
+	var hidden: Array[float] = []
+	for map: PackedByteArray in [bare, worn]:
+		var beside: Vector3 = _around(map, WING, look.skin_tone)
+		var cheek: Vector3 = _around(map, CHEEK, look.skin_tone)
+		hidden.append(log(beside.x / beside.y) - log(cheek.x / cheek.y))
+	assert_gt(hidden[0], 0.05, "beside the nose a bare skin is redder than the cheek")
+	assert_lt(absf(hidden[1]), 0.35 * hidden[0], "and a foundation hides it")
+	for at: Vector2i in LIPS + [LID]:
+		assert_eq(_texel(worn, at), _texel(bare, at), "it is not worn at %s" % at)
+	# Its grain: how light a skin is from one texel to the next.
+	assert_almost_eq(_grain(worn), _grain(bare), 0.12 * _grain(bare), "a made-up skin has the grain it had")
+	look.foundation = 0.5
+	assert_ne(_map(look), worn, "half of it is another skin")
+
+
+func test_a_blusher_is_worn_on_the_cheekbones() -> void:
+	var look: CharacterAppearance = _look(3)
+	look.foundation = 0.0
+	look.blush = 0.0
+	var bare: PackedByteArray = _map(look)
+	look.blush = 1.0
+	var worn: PackedByteArray = _map(look)
+	var redder := func(at: Vector2i) -> float:
+		var before: Vector3 = _around(bare, at, look.skin_tone)
+		var after: Vector3 = _around(worn, at, look.skin_tone)
+		return log(after.x / after.y) - log(before.x / before.y)
+	assert_gt(redder.call(CHEEKBONE), 0.15, "redder there")
+	assert_almost_eq(redder.call(Vector2i(255 - CHEEKBONE.x, CHEEKBONE.y)), redder.call(CHEEKBONE), 0.02, "on both sides")
+	for at: Vector2i in LIPS + [LID, FOREHEAD]:
+		assert_almost_eq(redder.call(at), 0.0, 0.01, "not at %s" % at)
+
+
 func test_the_baked_map_carries_the_depth_of_the_lines() -> void:
 	var look: CharacterAppearance = _look(3)
 	var depth: Array[int] = []
@@ -219,6 +264,26 @@ func _map(look: CharacterAppearance) -> PackedByteArray:
 func _texel(map: PackedByteArray, at: Vector2i) -> Vector3i:
 	var i: int = (at.y * ComplexionMaps.SIDE + at.x) * 4
 	return Vector3i(map[i], map[i + 1], map[i + 2])
+
+
+## The same over a few texels about [param at].
+func _around(map: PackedByteArray, at: Vector2i, tone: float) -> Vector3:
+	var sum := Vector3.ZERO
+	for y in range(-3, 4):
+		for x in range(-3, 4):
+			sum += _seen(map, at + Vector2i(x, y), tone) / 49.0
+	return sum
+
+
+## How far (mean, in steps of the map) a texel of the forehead and of the cheeks is as light as the next.
+func _grain(map: PackedByteArray) -> float:
+	var sum: float = 0.0
+	for middle: Vector2i in [CHEEK, FOREHEAD]:
+		for y in range(-6, 7):
+			for x in range(-6, 7):
+				var step: Vector3i = _texel(map, middle + Vector2i(x + 1, y)) - _texel(map, middle + Vector2i(x, y))
+				sum += absf(0.2126 * step.x + 0.7152 * step.y + 0.0722 * step.z) / 338.0
+	return sum
 
 
 ## The colour of the skin at [param at] (linear): the painted one's, of [param tone], and what [param map] does to it.

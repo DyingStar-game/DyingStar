@@ -840,7 +840,9 @@ func _paint(instance: MeshInstance3D) -> void:
 	# (z: the seed that places this person's freckles, moles, lines and flaws.)
 	instance.set_instance_shader_parameter(&"skin_marks", Vector4(a.eye_bags, a.unevenness,
 			float(a.skin_seed % ComplexionMaps.SEEDS) / ComplexionMaps.SEEDS, a.dimples))
-	instance.set_instance_shader_parameter(&"skin_flaws", Vector4(a.blemishes, a.vessels, a.scars, a.pores))
+	# (Freckles, which the body has too, show through a foundation.)
+	var bare: float = 1.0 - ComplexionMaps.FOUNDATION_HIDES * a.foundation
+	instance.set_instance_shader_parameter(&"skin_flaws", Vector4(a.blemishes * bare, a.vessels * bare, a.scars, a.pores))
 	instance.set_instance_shader_parameter(&"complexion", float(_complexion))
 	instance.set_instance_shader_parameter(&"face_lines", _lines)
 	var eye: Color = appearance.eye_tint().srgb_to_linear()

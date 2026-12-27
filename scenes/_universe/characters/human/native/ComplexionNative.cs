@@ -25,7 +25,7 @@ public partial class ComplexionNative : RefCounted
     private const int PlaceKinds = 3;
     /// <summary>Zones of the face's lines, and where their depths start in what a person is given as (Bake's who).</summary>
     private const int LineZones = 9;
-    private const int FirstLine = 7;
+    private const int FirstLine = 9;
     /// <summary>ln(luminance) per unit of ln(r/g) and of ln(b/g): R2 0.65 to 0.8 over the photos' skins.</summary>
     private const float LinkRed = -1.24f;
     private const float LinkBlue = 0.44f;
@@ -34,6 +34,20 @@ public partial class ComplexionNative : RefCounted
     // How much less the lips' colour differs from one person to the next on the darkest skin (72 dark-skinned faces of FFHQ
     // against 841 fair ones: red over green varies by 0.20 to 0.28, against 0.25 to 0.35).
     private const float LipsAlikeOnDark = 0.3f;
+    // The eyes' openings on the map: the middle of the left one's (u), half its width, the upper lashes' line (v) and how far up the lid
+    // goes, the lower ones' and how far down (tools/character/complexion/match_photos.py: EYE_AT, LID_AT). A foundation stops there.
+    private const float EyeAt = 0.368f, EyeHalf = 0.078f, UpperLashes = 0.363f, UpperLid = 0.052f, LowerLashes = 0.377f, LowerLid = 0.02f;
+    /// <summary>How much less a foundation evens the mottling's colour than the broad one (foundation.py: a woman who hides half of the
+    /// one hides 0.3 of the other). Its light, which is the skin's grain, stays.</summary>
+    private const float CoverOfMottling = 0.6f;
+    /// <summary>The same of how light each part is: lit alike, a made-up woman's face keeps more of its play from light to dark than of its
+    /// redness (own_light.py lack: a third to two fifths of the one hidden, for three fifths of the other).</summary>
+    private const float CoverOfLight = 0.65f;
+    // Where a blusher goes: the outer cheekbone (the left one's middle, u and v), how far along it and across (standard deviations), the
+    // way the bone rises towards the temple (cosine, sine), and how much redder it makes the skin at most (ln r/g), half of that on the
+    // darkest one: foundation.py, FFHQ's made-up women over bare ones.
+    private const float BlushAcross = 0.262f, BlushDown = 0.45f, BlushLong = 0.062f, BlushWide = 0.042f, BlushCos = 0.76f, BlushSin = 0.65f;
+    private const float BlushMost = 0.25f;
     /// <summary>How the mottling of each band grows with age, per 20 years from 40.</summary>
     private static readonly float[] AgeGain = { 0.2f, 0.15f, 0.08f };
 
@@ -85,19 +99,22 @@ public partial class ComplexionNative : RefCounted
     /// <summary>The map of one person, RGBA8, Side x Side: their skin's colours over the painted one's, and in alpha how much
     /// of the face's lines shows. [who]: how much of a woman (-1 a man .. 1), age in years, skin tone 0..1, how East Asian
     /// 0..1, redness and shadows under the eyes in standard deviations from people like them, how uneven the skin is (1 = as
-    /// people like them), then how deep the lines of each zone are (ComplexionMaps.line_depths), 0..1 of LINES_FULL.</summary>
+    /// people like them), how much of its colours a foundation hides (0 = none .. 1 = all: one colour), how much blusher the cheeks
+    /// wear (0..1), then how deep the lines of each zone are (ComplexionMaps.line_depths), 0..1 of LINES_FULL.</summary>
     public byte[] Bake(float[] who, long seed)
     {
         float sex = who[0], age = (Math.Clamp(who[1], 18f, 80f) - 40f) / 20f, tone = who[2], asian = who[3];
-        float redness = who[4], shadow = who[5], uneven = who[6];
+        float redness = who[4], shadow = who[5], uneven = who[6], foundation = who[7];
+        float blusher = who[8] * BlushMost * (1f - 0.5f * Math.Clamp(tone, 0f, 1f));
         float u = (Math.Min(tone, DarkestTold) - 0.2f) / 0.56f;
         float[] trait = { 1f, age, age * age - 0.5f, u, u * u, asian, sex, sex * age };
         var dice = new Dice((ulong)seed);
         var z = new float[_partCount];
         for (int k = 0; k < _partCount; k++)
             z[k] = Math.Clamp(dice.Normal(), -FarthestDraw, FarthestDraw);
-        // The broad colours, on the model's grid: r/g, b/g, lightness.
+        // The broad colours, on the model's grid: r/g, b/g, lightness; and what of them a foundation hides.
         var broad = new float[Grid * Grid * 3];
+        float[] hidden = foundation > 0f ? new float[Grid * Grid] : null;
         for (int c = 0; c < Grid * Grid; c++)
         {
             float rg = 0f, bg = 0f, own = 0f;
@@ -119,11 +136,13 @@ public partial class ComplexionNative : RefCounted
             }
             light += dr * LinkRed + db * LinkBlue;
             light += shadow * underEye * 0.6f * (_axes[a + 5] - _axes[a + 3] * LinkRed - _axes[a + 4] * LinkBlue);
-            broad[c * 3] = rg + dr;
-            broad[c * 3 + 1] = bg + db;
-            broad[c * 3 + 2] = light;
+            float hides = hidden == null ? 0f : hidden[c] = foundation * (1f - inLip) * Covered(c);
+            float blushed = blusher > 0f ? blusher * Blushing(c) : 0f;
+            broad[c * 3] = (rg + dr) * (1f - hides) + blushed;
+            broad[c * 3 + 1] = (bg + db) * (1f - hides);
+            broad[c * 3 + 2] = light * (1f - CoverOfLight * hides) + blushed * LinkRed;
         }
-        float[] fine = Finer(broad, Grid, 3);
+        float[] fine = Finer(broad, Grid, 3), finelyHidden = hidden == null ? null : Finer(hidden, Grid, 1);
         // The mottling of each band, from tiles of noise laid elsewhere for each person.
         var shift = new int[Bands * 2];
         var gain = new float[Bands];
@@ -153,13 +172,14 @@ public partial class ComplexionNative : RefCounted
                     continue;
                 }
                 float rg = fine[i * 3], bg = fine[i * 3 + 1], light = fine[i * 3 + 2];
+                float mottleThrough = finelyHidden == null ? 1f : 1f - CoverOfMottling * finelyHidden[i];
                 for (int b = 0; b < Bands; b++)
                 {
                     float[] m = _mottle[b];
                     float n0 = _noise[b * 2][Wrapped(x, y, shift[b * 2])], n1 = _noise[b * 2 + 1][Wrapped(x, y, shift[b * 2 + 1])];
                     float dr = m[i * 3] * n0 * gain[b], db = (m[i * 3 + 1] * n0 + m[i * 3 + 2] * n1) * gain[b];
-                    rg += dr;
-                    bg += db;
+                    rg += dr * mottleThrough;
+                    bg += db * mottleThrough;
                     light += dr * LinkRed + db * LinkBlue;
                 }
                 float green = light - (0.27f * rg + 0.06f * bg);
@@ -176,6 +196,26 @@ public partial class ComplexionNative : RefCounted
             }
         }
         return map;
+    }
+
+    /// <summary>How much of a foundation a cell of the model's grid wears, 0..1: none on the lids, less red than the cheeks as they are,
+    /// and which have their own make-up.</summary>
+    private static float Covered(int cell)
+    {
+        float u = (cell % Grid + 0.5f) / Grid, v = (cell / Grid + 0.5f) / Grid;
+        float across = (MathF.Min(u, 1f - u) - EyeAt) / EyeHalf;
+        float down = v < UpperLashes ? (UpperLashes - v) / UpperLid : v > LowerLashes ? (v - LowerLashes) / LowerLid : 0f;
+        float t = Math.Clamp((across * across + down * down - 0.8f) / 0.7f, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    /// <summary>How much of a blusher a cell of the model's grid wears, 0..1.</summary>
+    private static float Blushing(int cell)
+    {
+        float u = (cell % Grid + 0.5f) / Grid, v = (cell / Grid + 0.5f) / Grid;
+        float x = MathF.Min(u, 1f - u) - BlushAcross, y = v - BlushDown;
+        float along = (x * BlushCos + y * BlushSin) / BlushLong, across = (y * BlushCos - x * BlushSin) / BlushWide;
+        return MathF.Exp(-0.5f * (along * along + across * across));
     }
 
     /// <summary>How much of the lines shows at each texel, 0..1, from how deep those of each zone are.</summary>

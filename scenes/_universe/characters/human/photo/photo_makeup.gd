@@ -82,6 +82,13 @@ const STRENGTH: Array[float] = [1.0, 1.2, 1.34, 1.25, 0.96, 0.86, 1.07, 1.11]
 const DARK_FROM: float = 1.6
 const GREY: int = 0
 const DARK: int = 2
+## The foundation (x, CharacterAppearance.foundation) and the blusher (y, blush) that go with made-up eyes and painted lips, then with
+## either alone, up to SKIN_YEARS.x and from SKIN_YEARS.y on: what the skin of FFHQ's women who wear those has over bare ones', in shares
+## of what a whole foundation and a whole blusher do to our own heads (tools/character/complexion/foundation.py, 2026-12-27).
+const SKIN_WITH_BOTH: Array[Vector2] = [Vector2(0.88, 0.62), Vector2(0.22, 0.62)]
+const SKIN_WITH_EYES: Array[Vector2] = [Vector2(0.27, 0.05), Vector2(0.07, 0.4)]
+const SKIN_WITH_LIPS: Array[Vector2] = [Vector2(0.45, 0.1), Vector2(0.2, 0.4)]
+const SKIN_YEARS := Vector2(24.0, 48.0)
 
 
 ## How light the lids of the face at [param points] (landmarks, pixels of [param image]) are over its skin: { "over": the light of each
@@ -134,6 +141,15 @@ static func of(read: Dictionary, traits: Dictionary) -> Dictionary:
 static func winged(read: Dictionary) -> bool:
 	var wings: Vector2 = read.get("wings", Vector2.ZERO)
 	return (wings.x + wings.y) * 0.5 < WINGED_FROM.x and maxf(wings.x, wings.y) < WINGED_FROM.y
+
+
+## The foundation (x) and the blusher (y) usually worn at [param years] by a woman whose eyes are made up ([param eyes]) and whose lips are
+## painted ([param lips]). A photo's light and its compression hide how even a skin is, not that the rest is made up.
+static func skin_with(eyes: bool, lips: bool, years: float) -> Vector2:
+	if not eyes and not lips:
+		return Vector2.ZERO
+	var worn: Array[Vector2] = SKIN_WITH_BOTH if eyes and lips else SKIN_WITH_EYES if eyes else SKIN_WITH_LIPS
+	return worn[0].lerp(worn[1], clampf(inverse_lerp(SKIN_YEARS.x, SKIN_YEARS.y, years), 0.0, 1.0))
 
 
 ## The line (x, CharacterAppearance.eye_liner) and the steps of a shadow of [param colour] (y, eye_shadow) that, with a mascara, read on

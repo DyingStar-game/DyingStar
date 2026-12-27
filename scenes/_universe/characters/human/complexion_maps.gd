@@ -28,6 +28,8 @@ const EYE_BAGS_TENTH: float = 0.65
 ## is a little over 1: at 1, red and yellow varied by 0.6 to 0.8 of what they do on 184 photos over 1.3 to 5 mm, now 0.7 to 1.
 const UNEVEN := Vector3(0.4, 1.4, 2.6)
 const UNEVEN_MEAN: float = 0.3
+## How much of a skin's colours a whole foundation (CharacterAppearance.foundation 1) hides.
+const FOUNDATION_HIDES: float = 0.9
 ## Position of East Asian among the catalogue's origins.
 const EAST_ASIAN: int = CharacterAppearance.ORIGIN_EAST_ASIAN
 ## The deepest lines a map can tell of (human_skin_detail's LINES_FULL), 1 = as deep as they are drawn.
@@ -177,7 +179,7 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 	if not own:
 		var years: float = snappedf(look.years(), FAR_YEARS)
 		return [PackedFloat32Array([signf(sex), years, roundf(look.skin_tone * FAR_TONES) / FAR_TONES, roundf(east_asian), 0.0, 0.0,
-				1.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1)
+				1.0, 0.0, 0.0]) + line_depths(CharacterAppearance.wrinkles_at(years), signf(sex), -1)
 				+ PackedFloat32Array([LID_FOLD * (1.0 - LID_FOLD_NONE * roundf(east_asian)) / LINES_FULL]), 0]
 	var redness: float = remap(look.redness, 0.0, REDNESS_MEAN, REDNESS.x, 0.0) if look.redness < REDNESS_MEAN \
 			else remap(look.redness, REDNESS_MEAN, 1.0, 0.0, REDNESS.y)
@@ -186,7 +188,7 @@ static func figures(look: CharacterAppearance, own: bool = true) -> Array:
 			else lerpf(UNEVEN.y, UNEVEN.z, inverse_lerp(UNEVEN_MEAN, 1.0, look.unevenness))
 	var seed_value: int = look.skin_seed % SEEDS
 	return [PackedFloat32Array([sex, look.years(), look.skin_tone, east_asian, redness * lerpf(1.0, REDNESS_ON_DARK, look.skin_tone),
-			shadows, uneven]) + line_depths(look.wrinkles, sex, seed_value)
+			shadows, uneven, FOUNDATION_HIDES * look.foundation, look.blush]) + line_depths(look.wrinkles, sex, seed_value)
 			+ PackedFloat32Array([lid_fold(east_asian, look.slider(LID_FOLD_SLIDER), seed_value)]), seed_value]
 
 

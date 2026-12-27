@@ -302,6 +302,20 @@ func test_eyes_wear_a_make_up_of_their_own() -> void:
 			CharacterAppearance.SHADOW_TINTS.size() - 1, CharacterAppearance.LINER_NAMES.size() - 1], "unknown ones are brought back to known ones")
 
 
+func test_a_foundation_and_a_blusher_travel_in_the_look() -> void:
+	var bare := CharacterAppearance.new()
+	for worn: String in ["foundation", "blush"]:
+		assert_eq(bare.get(worn), 0.0, "nobody wears a %s unasked" % worn)
+		for much: float in [0.2, 1.0]:
+			var a: CharacterAppearance = bare.duplicate_appearance()
+			a.set(worn, much)
+			var back: CharacterAppearance = CharacterAppearance.decode(a.encode())
+			assert_almost_eq(float(back.get(worn)), much, 0.5 / 255.0)
+			back.set(worn, 0.0)
+			assert_eq(back.encode(), bare.encode(), "on a byte of its own")
+			assert_eq(a.shape_hash(), bare.shape_hash(), "a colour, never another mesh")
+
+
 func test_eyebrows_have_as_many_hairs_as_told() -> void:
 	var a: CharacterAppearance = CharacterAppearance.new()
 	assert_eq(a.brow_density, 1.0, "whole unless told")
@@ -559,6 +573,6 @@ func test_random_garments_suit_the_body() -> void:
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
 # been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
 # her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXUYF0AsTDC8P" \
-		+ "EREPFw415DbdPCY__5Ygl7WY35kFmu-b45zrneKe5J81oOqheaK-oxqkwKX6pq-n3KjbqfmqrKsQrNat2a70rwSw8LHRsgaz7bTv" \
-		+ "td22ErcWuA25BrokuwO8Mr0Wvja_AcDbwdnCCsMLxDDF-MYux_fIDcnLyybM-s0dzgHPy9AF0QnSDgIHAAAKAAA"
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXbZBRgXQCxMM" \
+		+ "Lw8REQ8XDjXkNt08Jj__liCXtZjfmQWa75vjnOud4p7knzWg6qF5or6jGqTApfqmr6fcqNup-aqsqxCs1q3ZrvSvBLDwsdGyBrPttO-1" \
+		+ "3bYStxa4DbkGuiS7A7wyvRa-Nr8BwNvB2cIKwwvEMMX4xi7H98gNycvLJsz6zR3OAc_L0AXRCdIOAgcAAAoAAA"

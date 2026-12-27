@@ -857,6 +857,17 @@ func test_the_eyes_make_up_is_read_by_its_odds_and_the_lids() -> void:
 	assert_eq(PhotoMakeup.colour_of(_lids(1.0, 1.0, Vector3(exp(bare.x), 1.0, exp(-bare.y))), groups, 2.5), 6, "a blue shadow")
 
 
+func test_the_skin_s_make_up_is_told_by_the_rest_of_it() -> void:
+	assert_eq(PhotoMakeup.skin_with(false, false, 20.0), Vector2.ZERO, "a bare face wears none")
+	var young: Vector2 = PhotoMakeup.skin_with(true, true, 20.0)
+	assert_eq(young, PhotoMakeup.SKIN_WITH_BOTH[0])
+	assert_lt(PhotoMakeup.skin_with(true, true, 35.0).x, young.x, "less foundation from there on")
+	assert_true(PhotoMakeup.skin_with(true, true, 60.0).is_equal_approx(PhotoMakeup.SKIN_WITH_BOTH[1]))
+	for alone: Vector2 in [PhotoMakeup.skin_with(true, false, 20.0), PhotoMakeup.skin_with(false, true, 20.0)]:
+		assert_between(alone.x, 0.1, 0.6 * young.x, "with one alone, some foundation")
+		assert_lt(alone.y, 0.5 * young.y, "and next to no blusher")
+
+
 # lids() on a drawing: a skin of one colour, then darker over one eye's lid; whatever the exposure.
 func test_lids_are_read_against_the_skin() -> void:
 	var image := Image.create_empty(400, 400, false, Image.FORMAT_RGB8)

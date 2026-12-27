@@ -112,6 +112,8 @@ const LIPS_DARK: Array[float] = [3.0, 1.0, 0.2, 0.2, 0.15, 0.6, 1.0, 1.0, 1.2, 1
 const EYES_WORN: Array = [45.0, 75.0, [0.2, 0.85], [0.12, 0.7]]
 const SHADOW_SPREAD: float = 0.6
 const WINGED_CHANCE: float = 0.12
+## How far the foundation and the blusher that go with them differ from one to the next, over the usual ones (PhotoMakeup.skin_with).
+const SKIN_MAKEUP_SPREAD: float = 0.5
 
 ## The ears' own sliders, which the heads the faces are learnt from do not tell (hair hid them): each drawn from none to
 ## about EARS_SPREAD of its travel, one deviation.
@@ -213,6 +215,7 @@ static func draw(seed_value: int, age: float = -1.0) -> CharacterAppearance:
 	_draw_brows(a, origin, Numbers.new(seed_value, "brows"))
 	_draw_lips(a, Numbers.new(seed_value, "lips"))
 	_draw_eye_makeup(a, Numbers.new(seed_value, "eye make-up"))
+	_draw_skin_makeup(a, Numbers.new(seed_value, "foundation"))
 	_draw_face(a, Numbers.new(seed_value, "face"))
 	_draw_ears(a, Numbers.new(seed_value, "ears"))
 	_draw_body(a, Numbers.new(seed_value, "body"))
@@ -436,6 +439,14 @@ static func _draw_eye_makeup(a: CharacterAppearance, d: Numbers) -> void:
 	var drawn: Vector2i = PhotoMakeup.lined_and_shaded(much, a.shadow_colour, d.chance(WINGED_CHANCE))
 	a.eye_liner = drawn.x
 	a.eye_shadow = drawn.y
+
+
+## The foundation and the blusher that go with made-up eyes and painted lips, more or less of each.
+static func _draw_skin_makeup(a: CharacterAppearance, d: Numbers) -> void:
+	var mascara: bool = a.eyelashes == CharacterAppearance.slot_of("eyelashes", CharacterAppearance.MASCARA)
+	var usual: Vector2 = PhotoMakeup.skin_with(mascara, a.lip_colour > 0, a.years())
+	a.foundation = clampf(usual.x * (1.0 + SKIN_MAKEUP_SPREAD * d.normal()), 0.0, 1.0)
+	a.blush = clampf(usual.y * (1.0 + SKIN_MAKEUP_SPREAD * d.normal()), 0.0, 1.0)
 
 
 ## A face of their own, drawn whole (FacePopulation).

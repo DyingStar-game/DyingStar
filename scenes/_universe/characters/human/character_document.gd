@@ -55,6 +55,8 @@ static func to_document(look: CharacterAppearance) -> Dictionary:
 	var skin: Dictionary = {"tone": _r(look.skin_tone), "warmth": _r(look.skin_warmth), "dimples": _r(look.dimples)}
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		skin[String(detail)] = _r(look.get(detail))
+	skin["foundation"] = _r(look.foundation)
+	skin["blush"] = _r(look.blush)
 	skin["seed"] = look.skin_seed
 	var hair_cut: Dictionary = {}
 	for field in HAIR_CUT_FIELDS:
@@ -123,6 +125,8 @@ static func from_document(doc: Variant, with_steps: Variant = null) -> Dictionar
 	look.dimples = _f(skin, "dimples", look.dimples)
 	for detail: StringName in CharacterAppearance.SKIN_DETAILS + CharacterAppearance.SKIN_FLAWS:
 		look.set(detail, _f(skin, String(detail), look.get(detail)))
+	look.foundation = _f(skin, "foundation", 0.0)
+	look.blush = _f(skin, "blush", 0.0)
 	var eyes: Dictionary = _dict(d, "eyes")
 	look.eye_colour = _find(cat["eye_colours"], eyes.get("colour"), "eye colour", warnings)
 	look.eye_shadow = roundi(_f(eyes, "shadow", 0.0) * CharacterAppearance.EYE_SHADOW_MOST)

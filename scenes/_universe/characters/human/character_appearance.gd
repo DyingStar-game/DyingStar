@@ -4,7 +4,7 @@ extends RefCounted
 ## What a character looks like: body and face shape, skin, eyes, hair, beard and the garments it wears --
 ## small enough to travel as one replicated string, and the same bytes on every machine.
 ##
-## The wire form is a versioned byte string in base64url (no padding), 69 bytes plus 2 per face / body
+## The wire form is a versioned byte string in base64url (no padding), 71 bytes plus 2 per face / body
 ## slider moved off its default and 3 per garment worn (version 8: a skin's own seed and its flaws):
 ##
 ##   0       version (8)
@@ -29,7 +29,8 @@ extends RefCounted
 ##   65      the eyes' make-up: how much shadow (low 3 bits: 0 = none .. EYE_SHADOW_MOST), its colour (the next 3 bits: its
 ##           position in SHADOW_TINTS) and the line along the upper lashes (high 2 bits: LINER_NAMES)
 ##   66      how thick its eyebrows are (brow_thickness: 0.5 = as usual for its sex)
-##   67      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
+##   67..68  its foundation and its blusher (foundation, blush: 0 = none)
+##   69      N sliders, then N x (slider id u8 = position in the catalogue, value s8 / 127)
 ##   then    G garments, then G x (garment u16 little-endian = position in the catalogue's "garments", tint u8:
 ##           0 = its own colours)
 ##
@@ -50,7 +51,7 @@ extends RefCounted
 ## dedicated server can validate appearances. Every body is an adult: the age slider starts at 18 years.
 
 const VERSION: int = 8
-const HEADER_BYTES: int = 68
+const HEADER_BYTES: int = 70
 ## Garments a look may wear at once (a dozen make a full outfit with gloves, a coat and a helmet).
 const MAX_GARMENTS: int = 24
 ## GDD zones a look always wears something on: the torso and the legs. There is no underwear yet, so a look with
@@ -74,10 +75,12 @@ const BEARD_CUT_AT: int = 48
 ## Where the skin's seed (four bytes) and its flaws start.
 const SKIN_SEED_AT: int = 56
 const SKIN_FLAWS_AT: int = 60
-## Where what is missing of the eyebrows is, the eyes' make-up, and how thick the eyebrows are.
+## Where what is missing of the eyebrows is, the eyes' make-up, how thick the eyebrows are, the foundation and the blusher.
 const BROW_DENSITY_AT: int = 64
 const EYE_MAKEUP_AT: int = 65
 const BROW_THICKNESS_AT: int = 66
+const FOUNDATION_AT: int = 67
+const BLUSH_AT: int = 68
 ## brow_density of the looks made before it was told (up to version 7, and the documents without it). Their brows lost the
 ## hairs that lay under the skin: 138 of those looks, drawn as they were and as they are, have the same brows at this one,
 ## where their style whole would weigh 1.4 times theirs.
@@ -173,6 +176,11 @@ var pores: float = 0.0
 ## What places this person's moles, freckles, lines and scars, and decides how their face moves (32 bits). A number of
 ## its own: laid out by the shape's hash, as they were until version 8, all of them jumped at every move of a slider.
 var skin_seed: int = 0
+## How much foundation the face wears, 0 (none) .. 1: it hides the skin's colours (redness, the shadows under the eyes), its spots and
+## thread veins, and leaves its grain, its pores and its lines (ComplexionMaps).
+var foundation: float = 0.0
+## How much blusher the cheekbones wear, 0 (none) .. 1.
+var blush: float = 0.0
 ## The lips' colour: 0 = their own, bare; else LIP_TINTS[lip_colour - 1], worn over them (a lipstick, a tint).
 var lip_colour: int = 0
 ## The eyes' make-up: how much shadow the lids wear, 0 (none) .. EYE_SHADOW_MOST, its colour (its position in SHADOW_TINTS), and
@@ -326,6 +334,8 @@ func to_bytes() -> PackedByteArray:
 	out[BROW_DENSITY_AT] = 255 - _u8(brow_density)
 	out[EYE_MAKEUP_AT] = eye_shadow | (shadow_colour << 3) | (eye_liner << 6)
 	out[BROW_THICKNESS_AT] = _u8(brow_thickness)
+	out[FOUNDATION_AT] = _u8(foundation)
+	out[BLUSH_AT] = _u8(blush)
 	var ids: Array = modifiers.keys()
 	ids.sort()
 	out[HEADER_BYTES - 1] = ids.size()
@@ -415,6 +425,8 @@ static func from_bytes(data: PackedByteArray) -> CharacterAppearance:
 		a.shadow_colour = (data[EYE_MAKEUP_AT] >> 3) & 0x07
 		a.eye_liner = data[EYE_MAKEUP_AT] >> 6
 		a.brow_thickness = data[BROW_THICKNESS_AT] / 255.0
+		a.foundation = data[FOUNDATION_AT] / 255.0
+		a.blush = data[BLUSH_AT] / 255.0
 	else:
 		a.brow_density = BROWS_BEFORE
 	a.canonicalise()
@@ -450,6 +462,8 @@ func canonicalise() -> void:
 	skin_tone = _q(skin_tone)
 	skin_warmth = _q(skin_warmth)
 	dimples = _q(dimples)
+	foundation = _q(foundation)
+	blush = _q(blush)
 	lip_colour = clampi(lip_colour, 0, LIP_TINTS.size())
 	eye_shadow = clampi(eye_shadow, 0, EYE_SHADOW_MOST)
 	shadow_colour = clampi(shadow_colour, 0, SHADOW_TINTS.size() - 1)

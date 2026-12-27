@@ -206,6 +206,10 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		var eyes: Dictionary = PhotoMakeup.of(colours.get("lids", {}), seen["traits"])
 		for key: String in eyes:
 			look.set(key, eyes[key])
+		var skin: Vector2 = PhotoMakeup.skin_with(float(seen["traits"]["eyes"]) >= PhotoMakeup.WORN_FROM,
+				float(seen["traits"]["lips"]) >= PhotoMakeup.WORN_FROM, look.years())
+		look.foundation = skin.x
+		look.blush = skin.y
 	# The skin's lines and the shadows under the eyes, which no photo tells reliably, are the age's (PhotoTraits.blank).
 	wear_brows(look, brows)
 	look.beard = seen["beard"]["slot"]

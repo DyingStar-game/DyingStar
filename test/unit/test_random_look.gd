@@ -271,6 +271,22 @@ func test_eyes_made_up_go_by_sex_age_and_lips() -> void:
 	assert_gt(_share(made_up, func(a: CharacterAppearance) -> bool: return a.eye_shadow > 0), 0.5)
 
 
+# FFHQ's women whose eyes and lips are both made up have the more even skin, and pinker cheekbones; with one alone, less so.
+func test_the_skin_s_make_up_goes_with_the_rest_of_it() -> void:
+	var both: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.eyelashes > 0 and a.lip_colour > 0)
+	var one: Array = _people().filter(func(a: CharacterAppearance) -> bool: return (a.eyelashes > 0) != (a.lip_colour > 0))
+	var none: Array = _people().filter(func(a: CharacterAppearance) -> bool: return a.eyelashes == 0 and a.lip_colour == 0)
+	assert_gt(both.size(), 30)
+	assert_eq(_share(none, func(a: CharacterAppearance) -> bool: return a.foundation + a.blush > 0.0), 0.0, "bare faces, men's too: none")
+	for product: String in ["foundation", "blush"]:
+		var worn := func(some: Array) -> Array: return some.map(func(a: CharacterAppearance) -> float: return a.get(product))
+		var usual := func(some: Array) -> float:
+			return worn.call(some).reduce(func(sum: float, v: float) -> float: return sum + v, 0.0) / some.size()
+		assert_gt(usual.call(both), 1.4 * usual.call(one), "with both, more %s" % product)
+		var amounts: Array = worn.call(both)
+		assert_gt(float(amounts.max()), float(amounts.min()) + 0.3, "more or less of it")
+
+
 func test_ears_differ_from_head_to_head() -> void:
 	for key in RandomLook.EAR_KEYS:
 		var id: int = CharacterAppearance.modifier_id(key)
