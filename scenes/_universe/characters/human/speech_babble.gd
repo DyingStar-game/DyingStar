@@ -1,7 +1,8 @@
 class_name SpeechBabble
 extends Node
 ## An NPC speaking, until it has a real voice: the rhythm of its words, from their letters (syllables, a breath at a comma, a
-## longer one at a full stop), moves its mouth (FaceLife.voice_level). A new line follows the one being said.
+## longer one at a full stop), moves its mouth (FaceLife.voice_level) and gives it a sound ([member voice]). A new line follows
+## the one being said.
 
 const SYLLABLE_S := 0.16
 ## Letters of a syllable, about, in the languages of the game.
@@ -10,6 +11,9 @@ const COMMA_S := 0.22
 const STOP_S := 0.42
 ## The longest it talks (s), whatever it still has to say: the subtitles are gone by then.
 const MOST_S := 14.0
+
+## What is heard of it, null for a mouth that only moves.
+var voice: BabbleVoice = null
 
 var _syllables: Array = []  # [starts at (s), lasts (s), how loud 0..1], in order
 var _now := 0.0
@@ -51,6 +55,16 @@ static func level_at(syllables: Array, at: float) -> float:
 	return 0.0
 
 
+## How long (s) from [param at] to the next breath in [param syllables] (plan), 0 while breathing. Pure.
+static func until_breath(syllables: Array, at: float) -> float:
+	var end := at
+	for s: Array in syllables:
+		if s[0] > end + 0.001:
+			break
+		end = maxf(end, s[0] + s[1])
+	return end - at
+
+
 ## Say [param text], after what is being said.
 func say(text: String) -> void:
 	var from: float = _now
@@ -74,6 +88,8 @@ func _process(delta: float) -> void:
 	var face := get_parent().get_node_or_null(^"FaceLife") as FaceLife
 	if face != null:
 		face.voice_level = level_at(_syllables, _now)
+	if voice != null:
+		voice.talk(until_breath(_syllables, _now))
 	if _syllables.is_empty():
 		_now = 0.0
 		set_process(false)

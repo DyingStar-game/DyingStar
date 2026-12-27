@@ -45,3 +45,31 @@ func test_the_mouth_moves_then_rests() -> void:
 	assert_gt(loudest, 0.5)
 	assert_between(steps * 0.02, 0.7, 2.5)
 	assert_eq(face.voice_level, 0.0)
+
+
+func test_the_sound_stops_at_each_breath() -> void:
+	var syllables := SpeechBabble.plan("Oui, oui")
+	var first_end: float = syllables[1][0] + syllables[1][1]
+	assert_almost_eq(SpeechBabble.until_breath(syllables, 0.0), first_end, 0.001)
+	assert_eq(SpeechBabble.until_breath(syllables, first_end + 0.01), 0.0, "it breathes")
+
+
+func test_a_person_always_has_the_same_voice_and_every_clip_is_there() -> void:
+	assert_eq(BabbleVoice.voice_of("elvis", false), BabbleVoice.voice_of("elvis", false))
+	var heard := {}
+	for i in 60:
+		assert_true(BabbleVoice.HERS.has(BabbleVoice.voice_of(str(i), true)[0]))
+		heard[BabbleVoice.voice_of(str(i), false)[0]] = true
+	assert_eq(heard.size(), BabbleVoice.HIS.size(), "every voice is somebody's")
+	for voices: Dictionary in [BabbleVoice.HERS, BabbleVoice.HIS]:
+		for voice: String in voices:
+			for i in voices[voice]:
+				assert_true(ResourceLoader.exists(BabbleVoice.CLIPS % [voice, i + 1]), "%s %d" % [voice, i + 1])
+
+
+func test_a_clip_fits_what_is_left_to_say_and_is_not_the_last_one() -> void:
+	var lengths := PackedFloat32Array([0.5, 1.0, 1.5])
+	assert_eq(BabbleVoice.pick(lengths, 0.9, 0, 0.5), 1, "the only one that fits, but the last")
+	assert_eq(BabbleVoice.pick(lengths, 0.1, -1, 0.5), 0, "none fits: the shortest")
+	assert_eq(BabbleVoice.pick(lengths, 5.0, -1, 0.99), 2)
+	assert_eq(BabbleVoice.pick(PackedFloat32Array([0.5]), 5.0, 0, 0.0), 0, "a single clip may be repeated")

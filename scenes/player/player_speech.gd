@@ -150,10 +150,7 @@ func _speak(text: String, to: String, live: bool) -> void:
 		return
 	_tell_us(text, to)
 	if body.is_npc and body.puppet != null:  # a player has a voice of their own
-		if _babble == null:
-			_babble = SpeechBabble.new()
-			body.puppet.add_child(_babble)
-		_babble.say(text)
+		_babble_out(text)
 
 
 func _is_said_again(text: String) -> bool:
@@ -161,6 +158,18 @@ func _is_said_again(text: String) -> bool:
 	_last_line = text
 	_last_line_ms = Time.get_ticks_msec()
 	return again
+
+
+## The NPC's lips and voice, at its head: a woman's or a man's as its look is now (a citizen is stood for by any NPC).
+func _babble_out(text: String) -> void:
+	if _babble == null:
+		_babble = SpeechBabble.new()
+		_babble.voice = BabbleVoice.new()
+		body.puppet.add_child(_babble)
+		(body.head_mount if is_instance_valid(body.head_mount) else body.puppet).add_child(_babble.voice)
+	var looks := body.puppet.get_node_or_null(^"HumanAppearance") as HumanAppearance
+	_babble.voice.be(str(body.client_uuid), looks != null and looks.appearance != null and looks.appearance.is_female())
+	_babble.say(text)
 
 
 ## What this body says, in our subtitles and our chat.

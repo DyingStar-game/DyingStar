@@ -417,6 +417,96 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "crowd_gasp_001.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_gasp_001.ogg",
+			"author": "ShangusBurger",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/ShangusBurger/sounds/763875/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_murmur_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_murmur_001.ogg",
+			"author": "eguobyte",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/s/360703/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_panic_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_panic_001.ogg",
+			"author": "IENBA",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/IENBA/sounds/491405/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_run_001.ogg",
+			"path": "res://assets/_universe/audio/ambience/crowd_run_001.ogg",
+			"author": "craigsmith",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/craigsmith/sounds/480677/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_001.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_001.ogg",
+			"author": "Klangkobold",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Klangkobold/sounds/547964/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_002.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_002.ogg",
+			"author": "DarkNightPrincess",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/DarkNightPrincess/sounds/625318/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_003.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_003.ogg",
+			"author": "tonsil5",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/tonsil5/sounds/416543/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_004.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_004.ogg",
+			"author": "Reitanna",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Reitanna/sounds/241573/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_006.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_006.ogg",
+			"author": "Jerome_Walter_Bigoli_Bang",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Jerome_Walter_Bigoli_Bang/sounds/795434/",
+			"license": "CC0"
+		},
+		{
+			"asset": "crowd_shout_008.ogg",
+			"path": "res://assets/_universe/audio/sfx/characters/crowd/crowd_shout_008.ogg",
+			"author": "Jerome_Walter_Bigoli_Bang",
+			"source": "Freesound",
+			"id": "",
+			"url": "https://freesound.org/people/Jerome_Walter_Bigoli_Bang/sounds/795434/",
+			"license": "CC0"
+		},
+		{
 			"asset": "dispenser-delivery.ogg",
 			"path": "res://assets/_universe/audio/sfx/structures/dispenser-delivery.ogg",
 			"author": "JarredGibb",
