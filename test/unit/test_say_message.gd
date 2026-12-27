@@ -69,5 +69,8 @@ func test_speech_has_a_channel_of_its_own_a_step_past_a_voice() -> void:
 			for key: String in ["conversation_lang", "conversation_to", "say_rejected"]:
 				assert_has(channel["properties"], key)
 			assert_does_not_have(channel["properties"], "position")
-			return
-	fail_test("no channel carries speech")
+		if "shout" in channel["properties"]:
+			assert_eq(float(channel["distance"]), SayMessage.SHOUT_RANGE_M + 2.0)
+			assert_eq(channel["properties"], ["shout", "shout_lang"])
+	assert_eq(def["channels"].filter(func(c: Dictionary) -> bool:
+		return "shout" in c["properties"] or "conversation" in c["properties"]).size(), 2)

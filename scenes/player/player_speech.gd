@@ -113,6 +113,8 @@ func receive(data: Dictionary, live: bool) -> void:
 		# str(null) is the literal "<null>".
 		var line: Variant = data["conversation"]
 		_speak("" if line == null else text_of(str(line)), str(data.get("conversation_to", "")), live)
+	if data.has("shout") and not (data["shout"] == null and data.get("conversation") != null):
+		_speak("" if data["shout"] == null else str(data["shout"]), "", live)
 
 
 ## The server refused a line we said (reason:number), and says so again with every line of ours: only a new number is a

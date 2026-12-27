@@ -75,6 +75,8 @@ var link = null
 var player_entity
 ## The channel of what players and NPCs say (items_def/player_def.json).
 const SPEECH_CHANNEL := 3
+## That of what they shout, heard from farther.
+const SHOUT_CHANNEL := 4
 var players_list: Dictionary = {}
 ## A player's slower channels (zone 1: its appearance), by uuid, while its channel 0 has not built it
 ## yet: both zones enter together, in either order. Applied by create_player, dropped with the player.
@@ -964,6 +966,8 @@ func delete_object(event: Dictionary) -> void:
 	if int(event["channel"]) == SPEECH_CHANNEL and players_list.has(event["object_id"]):
 		# Out of earshot: the null that ends the line will not come.
 		_player_side_channel(event["object_id"], {"conversation": null})
+	if int(event["channel"]) == SHOUT_CHANNEL and players_list.has(event["object_id"]):
+		_player_side_channel(event["object_id"], {"shout": null})
 	if int(event["channel"]) == 0:
 		match event["object_type"]:
 			# "player" is what the server actually sends (the object definition name in

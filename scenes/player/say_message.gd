@@ -8,6 +8,8 @@ extends RefCounted
 
 ## How far (m) a voice carries. Horizon sends speech no further, a step aside (`player_def.json`, zone 3).
 const RANGE_M := 8.0
+## How far (m) what is written in the chat carries: shouted, to nobody in particular (`player_def.json`, zone 4).
+const SHOUT_RANGE_M := 25.0
 
 ## Longest line a PLAYER may say (characters). A longer one is REJECTED, not cut: the speaker is told
 ## and rewrites it, instead of seeing half a sentence go out. An NPC's is said in several lines ([method split]).

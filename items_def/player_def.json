@@ -87,6 +87,15 @@
 				"conversation_to",
 				"say_rejected"
 			]
+		},
+		{
+			"zone": 4,
+			"distance": 27.0,
+			"frequency": 10.0,
+			"properties": [
+				"shout",
+				"shout_lang"
+			]
 		}
 	]
 }

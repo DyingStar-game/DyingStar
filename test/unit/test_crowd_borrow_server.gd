@@ -90,3 +90,13 @@ func test_a_parleur_has_no_name_to_show() -> void:
 	var talk: Script = load("res://scenes/_universe/characters/crowd/crowd_talk.gd")
 	assert_eq(talk.shown_name("Parleur A"), "")
 	assert_eq(talk.shown_name("Elvis Ledner", "Someone"), "Elvis Ledner")
+
+
+func test_an_npc_moved_to_another_frame_still_turns_to_the_same_place() -> void:
+	var village: Node3D = add_child_autofree(Node3D.new())
+	village.transform = Transform3D(Basis(Vector3.UP, 1.2), Vector3(40, 0, 7))
+	var planet: Node3D = add_child_autofree(Node3D.new())
+	planet.transform = Transform3D(Basis(Vector3.UP, -0.5), Vector3(-10, 3, 0))
+	var turned: Vector3 = Player.same_place(Vector3(5, 0, 2), village, planet)
+	assert_almost_eq(planet.to_global(turned), village.to_global(Vector3(5, 0, 2)), Vector3.ONE * 0.001)
+	assert_null(Player.same_place(null, village, planet), "nothing to turn to")

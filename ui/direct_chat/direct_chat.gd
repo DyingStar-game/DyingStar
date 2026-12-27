@@ -362,9 +362,9 @@ func _say(message: String) -> bool:
 	# The SAME action an NPC's lines use ("dialog"): every game server already understands it, and the
 	# line then follows the NPC path to the end (queue, `conversation`, bubble over the head).
 	# `lang`: the language of the game, for an NPC that answers in the language it is spoken to.
-	# `to`: who we looked at when we started to write.
+	# `to`: who we looked at when we started to write. In the chat itself one shouts, to everyone around.
 	me.client_send_action_to_server({"action": "dialog", "text": text, "lang": TranslationServer.get_locale(),
-			"to": _spoken_to})
+			"to": _spoken_to, "shout": not _is_talking()})
 	receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, Globals.player_name))
 	me.speech().said(text, _spoken_to)
 	return true
@@ -497,8 +497,9 @@ func channel_mark(channel: int) -> Texture2D:
 	return BugReportDialog.mark_of(Color(get_hexa_color_from_hash(str(channel))))
 
 
-## The selector's text in the colour of the channel it will send to.
+## The selector's text in the colour of the channel it will send to, and how far that one reaches.
 func _tint_selector() -> void:
+	_show_reach()
 	var channel: int = channel_selector.get_selected_id()
 	if channel < 0:
 		channel_selector.remove_theme_color_override("font_color")
@@ -649,26 +650,16 @@ func _stop_talking() -> void:
 	can_write = false
 
 
-## Take who the player looks at as the listener, and name them in the empty input line.
-func _choose_listener() -> void:
-	var me: Player = Player.of(self)
-	var person: Node3D = me.speech().aimed_person() if me != null else null
-	_spoken_to = str(person.get("client_uuid")) if person != null else ""
-	_show_listener(CrowdTalk.shown_name(str(person.name), tr("%%CHAT_SOMEONE_HERE")) if person != null else "")
-
-
-func _show_listener(listener: String) -> void:
-	if channel_selector.get_selected_id() != ChatChannel.ChannelE.SAY:
-		input_field.placeholder_text = ""
-	elif listener.is_empty():
-		input_field.placeholder_text = tr("%%CHAT_SAY_AROUND")
-	else:
-		input_field.placeholder_text = tr("%%CHAT_SAY_TO") % listener
+## What the empty input line tells: on the channel of the voice, that one shouts.
+func _show_reach() -> void:
+	var shouts: bool = channel_selector.get_selected_id() == ChatChannel.ChannelE.SAY
+	input_field.placeholder_text = tr("%%CHAT_SHOUT_AROUND") if shouts else ""
 
 
 ## Focus the input line: the player can type and the mouse is freed.
 func _start_writing() -> void:
-	_choose_listener()
+	_spoken_to = ""
+	_show_reach()
 	can_write = true
 	_rebuild_log()
 	input_bar.visible = true
