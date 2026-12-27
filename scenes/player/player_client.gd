@@ -1881,16 +1881,21 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
-		if aim == null and not player._owner_carrying and speech.talk():
-			return
-		var target_uuid := str(aim.uuid) if aim != null else ""
-		player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
-		# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
-		# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
-		# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).
-		if (aim != null and aim.interact()) or player._owner_carrying:
-			_play_clothes_sfx(false)
-		_predict_carry_stow(aim)
+		if aim != null or player._owner_carrying or not speech.talk():
+			_take_or_drop(aim)
+
+
+## Take [param aim], what is under our crosshair (null: nothing), or put down what we carry.
+func _take_or_drop(aim: Variant) -> void:
+	var target_uuid := str(aim.uuid) if aim != null else ""
+	player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
+	# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
+	# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
+	# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).
+	if (aim != null and aim.interact()) or player._owner_carrying:
+		_play_clothes_sfx(false)
+	_predict_carry_stow(aim)
+
 
 ## True when the seat is occupied (E won't work). Only the DRIVER seat's occupancy is
 ## replicated (via the vehicle's pilot_uuid); a passenger seat reads as free for now.

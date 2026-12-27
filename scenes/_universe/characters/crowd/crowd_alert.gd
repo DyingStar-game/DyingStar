@@ -104,7 +104,8 @@ func returns(village_seed: int, c: int) -> float:
 
 
 ## What everyone does at the siren: per citizen [when they hear it (s), when they run (s), when they go through the door (s), their
-## pace (m/s), their mood, how many a second go through that door, where they are, the one who falls that they may help (-1: nobody)], or null for those
+## pace (m/s), their mood, how many a second go through that door, where they are, the one who falls that they may help (-1: nobody)], or
+## null for those
 ## indoors. [param day_of]: func(c) -> their CrowdPlan.Profile. Worked out once an
 ## alarm, for all: they queue at the doors.
 func schedule(village_seed: int, count: int, day_of: Callable, day_s: float, routes: CrowdRoutes) -> Array:
@@ -189,7 +190,8 @@ static func _news(village_seed: int, at: Vector3) -> float:
 	for dx in range(-1, 2):
 		for dz in range(-1, 2):
 			var key := ((x + dx) * 73856093) ^ ((z + dz) * 19349663)
-			var first := Vector2(x + dx + CrowdPlan.unit(village_seed, key, _SALT_NEWS), z + dz + CrowdPlan.unit(village_seed, key, _SALT_NEWS + 1)) * NEWS_M
+			var first := Vector2(x + dx + CrowdPlan.unit(village_seed, key, _SALT_NEWS),
+					z + dz + CrowdPlan.unit(village_seed, key, _SALT_NEWS + 1)) * NEWS_M
 			nearest = minf(nearest, first.distance_squared_to(Vector2(at.x, at.z)))
 	return minf(sqrt(nearest) / NEWS_M_S, NEWS_S)
 
@@ -207,7 +209,8 @@ static func _mood(village_seed: int, c: int, talking: bool) -> Mood:
 
 ## The run of citizen [param c]: [when it starts (s), how long it lasts (s), its way (CrowdPlan.Leg; null: they stay in
 ## until its end)], then, at the siren, [when they hear it (s), their pace (m/s), their mood, where they turn to look (zero: nowhere),
-## when they turn (s), how many a second go through their door, what stops them on the way ([when (s), how long (s), CrowdPlan.Activity, where
+## when they turn (s), how many a second go through their door, what stops them on the way ([when (s), how long (s), CrowdPlan.Activity,
+## where
 ## they look], [] for nothing)]. Worked out once a run (CrowdSnapshot). [param planned]: theirs of [method schedule] (null: indoors).
 ## [param fallen]: [citizen, their profile, theirs of the schedule] of the one they may help, or [].
 func run_of(village_seed: int, c: int, p: CrowdPlan.Profile, day_s: float, routes: CrowdRoutes, planned: Variant = null,

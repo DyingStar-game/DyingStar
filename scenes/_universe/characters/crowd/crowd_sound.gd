@@ -93,7 +93,8 @@ func _voice(stream: AudioStream, db: float, size: float, far: float, attenuation
 
 
 ## What is heard from [param ear]: `{ many: per quarter around it, how many people it amounts to; from: per quarter, where from;
-## walkers: [[squared distance, citizen, place, 1 walking or 2 running], ...] the closest first; afraid, rush: how many frightened and running people it amounts to; afraid_from: where from; crier:
+## walkers: [[squared distance, citizen, place, 1 walking or 2 running], ...] the closest first; afraid, rush: how many frightened and
+## running people it amounts to; afraid_from: where from; crier:
 ## [citizen, place] of a frightened one, or [] }`. Pure, any thread.
 static func hear(ear: Vector3, pos: PackedVector3Array, hidden: PackedByteArray, walks: PackedByteArray,
 		activity := PackedInt32Array()) -> Dictionary:

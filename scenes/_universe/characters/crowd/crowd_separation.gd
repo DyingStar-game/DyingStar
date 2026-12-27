@@ -116,7 +116,8 @@ static func _part_ways(pos: PackedVector3Array, hidden: PackedByteArray, out: Pa
 			for dz in range(-1, 2):
 				var j: int = last_in.get(cell + Vector2i(dx, dz), -1)
 				while j >= 0:
-					if j < k and absf(pos[who[j]].y - pos[who[k]].y) <= 2.5 and Vector2(x[j] - x[k], z[j] - z[k]).length_squared() < 1.7 * REACH_M * REACH_M:
+					if j < k and absf(pos[who[j]].y - pos[who[k]].y) <= 2.5 \
+							and Vector2(x[j] - x[k], z[j] - z[k]).length_squared() < 1.7 * REACH_M * REACH_M:
 						a.append(k)
 						b.append(j)
 					j = before[j]

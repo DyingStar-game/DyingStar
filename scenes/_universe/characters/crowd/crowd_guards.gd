@@ -30,7 +30,8 @@ static func of(village_seed: int, count: int, places: Array) -> Dictionary:
 	return out
 
 
-## Whom each guard deals with: guard -> a citizen (one who stands still does), or PLAYER (on their way too). [param near]: [_, citizen] of those close by, the
+## Whom each guard deals with: guard -> a citizen (one who stands still does), or PLAYER (on their way too). [param near]: [_, citizen] of
+## those close by, the
 ## nearest first; [param player]: their feet, INF for nobody. Nobody deals with two at once. Pure.
 static func checks(guards: Dictionary, near: Array, pos: PackedVector3Array, walks: PackedByteArray, player: Vector3) -> Dictionary:
 	var out := {}

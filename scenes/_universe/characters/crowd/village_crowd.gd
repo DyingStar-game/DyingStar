@@ -3,7 +3,8 @@ extends Node3D
 
 ## CLIENT: a village's background crowd. Asks the plan where everyone is (CrowdScene, a few times a second) and hands it to
 ## who draws them: real people close by (CrowdNear), light bodies further (CrowdFar), capsules for those whose body is not
-## made yet (CrowdCapsules). All that depends on the number of citizens is worked out on a worker (_look). Each citizen is [CrowdPlan] of (seed, number, hour, places);
+## made yet (CrowdCapsules). All that depends on the number of citizens is worked out on a worker (_look). Each citizen is [CrowdPlan] of
+## (seed, number, hour, places);
 ## the seed and the size are the village's replicated `crowd_seed` and `crowd_size` (the server states them, see
 ## CrowdSnapshot), so every client draws the same people and the server can place a body where one stands.
 ##
@@ -241,7 +242,8 @@ func _process(delta: float) -> void:
 		_since_log += delta
 		if _since_log >= log_every_s:
 			_since_log = 0.0
-			print("[VillageCrowd] %s: %d drawn of %d, planned in %d us off the main thread, moved in %d us (%d/%d looks made), %d puppets (%d shown)" % [
+			print("[VillageCrowd] %s: %d drawn of %d, planned in %d us off the main thread, "
+					+ "moved in %d us (%d/%d looks made), %d puppets (%d shown)" % [
 					get_parent().name, drawn(), _snapshot.size, _scene_cost_us, _last_cost_us, _far.ready_count(),
 					CrowdLooks.VARIANTS, _near.active_count(), _near.shown_count()])
 

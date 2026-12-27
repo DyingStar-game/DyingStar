@@ -16,7 +16,8 @@ const HEIGHT_SPREAD := 0.05
 const WIDTH_SPREAD := 0.06
 ## The colours a citizen has of their own over their look's body, which nothing has to be baked for: the dye of their clothes
 ## (GarmentTint), the shade of their hair (steps of its two pigments from the look's) and of their skin.
-const HAIRS: Array[Vector2] = [Vector2.ZERO, Vector2(-0.35, 0.05), Vector2(-0.18, 0.2), Vector2(0.15, 0.0), Vector2(0.3, 0.0), Vector2(-0.1, 0.5)]
+const HAIRS: Array[Vector2] = [Vector2.ZERO, Vector2(-0.35, 0.05), Vector2(-0.18, 0.2), Vector2(0.15, 0.0),
+		Vector2(0.3, 0.0), Vector2(-0.1, 0.5)]
 const SKINS: Array[float] = [-0.1, -0.03, 0.04, 0.11]
 ## The draws of a citizen's look (CrowdPlan.unit salts): never one the plan of their day uses
 ## (1 to 19, 40 and up; 20 and 21 were once both, and everyone in a group wore the same look).

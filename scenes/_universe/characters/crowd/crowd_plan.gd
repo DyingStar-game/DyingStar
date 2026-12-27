@@ -530,7 +530,8 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 
 
 ## Where the citizen of [param p] is at [param hour] (0..24, the village's local hour): `{ "activity": Activity,
-## "pos": Vector3, "from": int, "to": int, "hidden": bool, "face": Vector3 }` (`face`: where they look, zero when they walk; `aim`: where a walker heads, flat;
+## "pos": Vector3, "from": int, "to": int, "hidden": bool, "face": Vector3 }` (`face`: where they look, zero when they walk; `aim`: where
+## a walker heads, flat;
 ## `from`/`to`: indices of the places walked between, -1 when
 ## none; `hidden`: asleep or inside at work, neither drawn nor given a body).
 static func at(p: Profile, hour: float) -> Dictionary:

@@ -30,9 +30,12 @@ static func bounds(reach_m: float) -> AABB:
 	return AABB(Vector3(-reach_m, -50.0, -reach_m), Vector3(2.0 * reach_m, 150.0, 2.0 * reach_m))
 
 
-## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array, dir: PackedVector3Array, face: PackedVector3Array, aim: PackedVector3Array }` (dir: where
-## each one is heading, flat and unit, zero when still: what they mean to do, never how they were pushed, else those who stand go round in circles) for the citizens 0..snapshot.drawn()-1,
-## in the village's frame, `face` where those who stand look (zero for the others), `aim` where those on their way head, whoever pushes them (length 2: they run) ([param players_local]: the players' positions in it). [param _prev]: the `pos` of the last call
+## `{ pos: PackedVector3Array, hidden: PackedByteArray, activity: PackedInt32Array, dir: PackedVector3Array, face: PackedVector3Array,
+## aim: PackedVector3Array }` (dir: where
+## each one is heading, flat and unit, zero when still: what they mean to do, never how they were pushed, else those who stand go round in
+## circles) for the citizens 0..snapshot.drawn()-1,
+## in the village's frame, `face` where those who stand look (zero for the others), `aim` where those on their way head, whoever pushes
+## them (length 2: they run) ([param players_local]: the players' positions in it). [param _prev]: the `pos` of the last call
 ## (not needed any more). [param held]: the citizens lent to a talking NPC
 ## (CrowdBorrows): they are not drawn (nor given a body), their place is the NPC's. [param around]: the points (same frame)
 ## near which citizens must not overlap; empty = everywhere. [param cars]: the vehicles they step out of the way of (CrowdAvoid.car).

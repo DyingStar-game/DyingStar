@@ -166,7 +166,8 @@ func wardrobe() -> Dictionary:
 ## Pure, any thread. [param viewer]: the camera, in the village's frame. [param gust]: CrowdLooks.clip_of's. [param once]: citizen ->
 ## [how far they are in a movement made once (0..1), how much further at the next look].
 static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVector3Array, pos: PackedVector3Array,
-		hidden: PackedByteArray, yaw: PackedFloat32Array, walks: PackedByteArray, activity: PackedInt32Array, gust := 0.0, once := {}) -> Dictionary:
+		hidden: PackedByteArray, yaw: PackedFloat32Array, walks: PackedByteArray, activity: PackedInt32Array,
+		gust := 0.0, once := {}) -> Dictionary:
 	var crowd_seed: int = wardrobe_now["seed"]
 	var height: PackedFloat32Array = wardrobe_now["height"]
 	var held_by: PackedInt32Array = wardrobe_now.get("holders", PackedInt32Array())
@@ -177,8 +178,11 @@ static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVec
 	var lists: Array = wardrobe_now["citizens"]
 	var made: Array = []
 	made.resize(lists.size())
+	var who_is := { "seed": crowd_seed, "holders": held_by, "guards": guards_now, "height": height }
+	var bands := Vector3(close2, mid2, reach2)
+	var moves := { "before": before, "pos": pos, "hidden": hidden, "yaw": yaw, "walks": walks, "activity": activity, "once": once }
 	var work := func(i: int) -> void:
-		made[i] = _compose_look(lists[i], crowd_seed, held_by, guards_now, height, close2, mid2, reach2, viewer, before, pos, hidden, yaw, walks, activity, gust, once)
+		made[i] = _compose_look(lists[i], who_is, bands, viewer, moves, gust)
 	if pos.size() < CrowdScene.PART:
 		for i in lists.size():
 			work.call(i)
@@ -191,9 +195,20 @@ static func compose(wardrobe_now: Dictionary, viewer: Vector3, before: PackedVec
 
 
 ## The instances of one look: [close buffer, close count, the same for mid and far, { citizen: row } for those close by].
-static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, held_by: PackedInt32Array, guards_now: Dictionary,
-		height: PackedFloat32Array, close2: float, mid2: float, reach2: float, viewer: Vector3, before: PackedVector3Array, pos: PackedVector3Array, hidden: PackedByteArray, yaw: PackedFloat32Array,
-		walks: PackedByteArray, activity: PackedInt32Array, gust: float, once: Dictionary) -> Array:
+## [param who_is], [param moves]: compose's, the same for every look. [param bands]: how far each band goes, squared (m2).
+static func _compose_look(citizens: PackedInt32Array, who_is: Dictionary, bands: Vector3, viewer: Vector3, moves: Dictionary,
+		gust: float) -> Array:
+	var crowd_seed: int = who_is["seed"]
+	var held_by: PackedInt32Array = who_is["holders"]
+	var guards_now: Dictionary = who_is["guards"]
+	var height: PackedFloat32Array = who_is["height"]
+	var before: PackedVector3Array = moves["before"]
+	var pos: PackedVector3Array = moves["pos"]
+	var hidden: PackedByteArray = moves["hidden"]
+	var yaw: PackedFloat32Array = moves["yaw"]
+	var walks: PackedByteArray = moves["walks"]
+	var activity: PackedInt32Array = moves["activity"]
+	var once: Dictionary = moves["once"]
 	var rows: Dictionary = {}
 	var buffers: Array[PackedFloat32Array] = [PackedFloat32Array(), PackedFloat32Array(), PackedFloat32Array()]
 	var counts: Array[int] = [0, 0, 0]
@@ -207,7 +222,7 @@ static func _compose_look(citizens: PackedInt32Array, crowd_seed: int, held_by: 
 				continue
 			var at := pos[c]
 			var d2 := at.distance_squared_to(viewer)
-			if d2 > reach2 or (0 if d2 <= close2 else (1 if d2 <= mid2 else 2)) != band:
+			if d2 > bands.z or (0 if d2 <= bands.x else (1 if d2 <= bands.y else 2)) != band:
 				continue
 			var from: Vector3 = before[c] if c < before.size() else at
 			var way := at - from

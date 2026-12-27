@@ -13,7 +13,8 @@ const PUPPET := preload("res://scenes/_universe/characters/humanoids/human_puppe
 ## The walk clip is tuned for this ground speed (m/s): feet do not slide at it (CharacterAnimator.WALK_REF_SPEED).
 const WALK_SPEED_M := 1.0
 ## A citizen who has a puppet counts as this much closer than they are: in a dense crowd the puppets do not change hands
-## The closest ones, one for this many full characters and within this distance (m), have their hair strand by strand, as the players; the others the
+## The closest ones, one for this many full characters and within this distance (m), have their hair strand by strand, as the players; the
+## others the
 ## volume of hair of their light body: 40 heads of strands were 20 ms of an image (RX 7900 XTX, 2560x1440).
 const PER_STRANDS := 12
 const STRANDS_M := 5.0

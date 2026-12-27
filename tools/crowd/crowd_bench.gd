@@ -126,7 +126,8 @@ func _measure(snapshot: CrowdSnapshot, places: Array, routes: CrowdRoutes) -> vo
 					for by in look.bands:
 						drawn += by.multimesh.visible_instance_count
 			print("[CrowdBench] light bodies drawn: %d, crowd visible %s" % [drawn, crowd._far.is_visible_in_tree()])
-			print("[CrowdBench] %5d citizens, %2d people (%d shown): %4.0f fps, 1%% worst %5.1f ms, GPU %4.1f ms, render CPU %4.1f ms, look %5.1f ms (worker), main %4.2f ms (worst %4.2f), cap %d, %.1f M triangles" % [
+			print("[CrowdBench] %5d citizens, %2d people (%d shown): %4.0f fps, 1%% worst %5.1f ms, GPU %4.1f ms, render CPU %4.1f ms, "
+					+ "look %5.1f ms (worker), main %4.2f ms (worst %4.2f), cap %d, %.1f M triangles" % [
 					int(count), int(people), crowd._near.shown_count(), 1000.0 * times.size() / 3000.0,
 					times[int(times.size() * 0.99)], gpu[gpu.size() / 2], cpu[cpu.size() / 2], crowd._scene_cost_us / 1000.0,
 					main[main.size() / 2] / 1000.0, main[-1] / 1000.0, Engine.max_fps,

@@ -1,7 +1,8 @@
 class_name TrafficSwitch
 extends RefCounted
 
-## Whether the background vehicles exist in the game (off: set aside on 2026-12-26, a truck a player cannot use breaks the game's promise, see docs/CROWD_VEHICLES.md). Off: nothing of them is read, drawn nor given a body.
+## Whether the background vehicles exist in the game (off: set aside on 2026-12-26, a truck a player cannot use breaks the game's promise,
+## see docs/CROWD_VEHICLES.md). Off: nothing of them is read, drawn nor given a body.
 ## The server and the clients must agree (a truck with a body nobody draws is an invisible wall): the constant is the
 ## same build's on both, and the variable of the environment, for a test, has to be set on both sides.
 

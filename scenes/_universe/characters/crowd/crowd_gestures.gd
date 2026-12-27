@@ -11,7 +11,8 @@ const KEYS_A_SECOND := 24.0
 const MELT_S := 0.16
 ## How long somebody who falls is held up (s): Fall and Trip last that.
 const FALL_S := 2.7
-const _ARMS: Array[String] = ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand"]
+const _ARMS: Array[String] = ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand",
+		"RightShoulder", "RightUpperArm", "RightLowerArm", "RightHand"]
 const _LEFT: Array[String] = ["LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "UpperChest", "Neck", "Head"]
 
 static var _library: AnimationLibrary = null
@@ -81,7 +82,10 @@ static func _cut(pieces: Array, loops: bool, over := &"", over_at := 0.0, bones:
 			if p > 0 and into < MELT_S:
 				var last: Array = pieces[p - 1]
 				var was: Variant = _at(last[0], path, type, last[2])
-				value = (was as Quaternion).slerp(value, into / MELT_S) if type == Animation.TYPE_ROTATION_3D else (was as Vector3).lerp(value, into / MELT_S)
+				if type == Animation.TYPE_ROTATION_3D:
+					value = (was as Quaternion).slerp(value, into / MELT_S)
+				else:
+					value = (was as Vector3).lerp(value, into / MELT_S)
 			if type == Animation.TYPE_ROTATION_3D:
 				out.rotation_track_insert_key(track, time, value)
 			else:

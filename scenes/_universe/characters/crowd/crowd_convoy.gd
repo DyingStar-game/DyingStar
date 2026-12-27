@@ -75,7 +75,9 @@ static func plan(p: CrowdPlan.Profile, village_seed: int, citizen: int, rank: in
 	m._out.turn_h = PASSES_H - (count - rank) * each_h - m._out.walk_h * (1.0 - m._out.place_k)
 	m._out.from_h = PASSES_H - count * each_h - GATHER_H - m._out.walk_h + rank * each_h * 0.5
 	var office := routes.anchor_of(services, places[services]["pos"])
-	var office_door := CrowdPlaces.entry_toward(places[services]["bounds"], office, office.y) - office if places[services].has("bounds") else Vector3.ZERO
+	var office_door := Vector3.ZERO
+	if places[services].has("bounds"):
+		office_door = CrowdPlaces.entry_toward(places[services]["bounds"], office, office.y) - office
 	m._into = _queue(depot, street, services, office, door, office_door, line, rank, routes, day_s)
 	m._into.from_h = PASSES_H + LANDED_H + rank * each_h
 	m._into.turn_h = PASSES_H + LANDED_H + m._into.walk_h + REGISTER_H + rank * each_h
