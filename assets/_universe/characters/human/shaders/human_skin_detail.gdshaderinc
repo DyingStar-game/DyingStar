@@ -111,11 +111,12 @@ uniform vec3 lid_rim_tint = vec3(0.98, 0.98, 1.10);
 // more shade than painted and less orange; the rest is the white of the eye going under it, darker than it is by the iris (its albedo
 // there). From where to where along the face's square (across), and what is between the lids (down). As FFHQ's bare eyes are, on average
 // (face_survey/eye_field.py: 0.18 off in the logarithm of the light); the skin round it is painted so (tools/character/vitruvian/eye_edges.py).
-uniform vec3 corner_flesh_tint = vec3(0.36, 0.38, 0.38);
-uniform vec3 corner_white = vec3(0.093, 0.078, 0.074);
-const vec2 CORNER_FLESH_AT = vec2(0.4105, 0.3985);
+uniform vec3 corner_flesh_tint = vec3(0.50, 0.53, 0.55);
+uniform vec3 corner_white = vec3(0.225, 0.176, 0.155);
+const vec2 CORNER_FLESH_AT = vec2(0.4123, 0.4022);
 const vec4 CORNER_BETWEEN = vec4(0.3655, 0.3675, 0.3775, 0.3800);
 // rgb = the colour the lips wear (linear albedo: CharacterAppearance.lip_tint, a lipstick or a tint), a = how much of
+uniform vec3 lid_rim_temple = vec3(0.84, 0.98, 1.10);
 // the lips it covers, 0 (bare lips) .. 1. Index 7.
 instance uniform vec4 lip_paint : instance_index(7) = vec4(0.0);
 
@@ -136,7 +137,7 @@ const vec2 EYE_MM = vec2(278.0, 167.0);
 // The line along the upper lashes: its colour (linear), how much of the skin it covers, how far under the lashes' roots it starts (mm),
 // and by kind (none, thin, full, winged) how high it is at the outer corner, of which a third at the inner one (mm), and what share of
 // liner_cover it has: as solid as a full one, a thin one was darker at the lashes than photos' by a third (ln).
-uniform vec3 liner_colour = vec3(0.011, 0.009, 0.009);
+uniform vec3 liner_colour = vec3(0.018, 0.015, 0.0145);
 uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
 const float LINER_UNDER = 0.5;
 const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
@@ -293,17 +294,17 @@ vec3 skin_details_colour(vec3 albedo, vec2 uv, float melanin, bool spots, out fl
 		vec4 own = texture(complexion_maps, vec3(uv, complexion));
 		albedo *= exp((own.rgb - 0.50196) * COMPLEXION_RANGE * complexion_shown);
 		lined = own.a * LINES_FULL;
-		albedo *= mix(vec3(1.0), lid_rim_tint, lids.y);
 		float across = min(uv.x, 1.0 - uv.x);
 		if (lids.y > 0.0) {
 			float between = smoothstep(CORNER_BETWEEN.x, CORNER_BETWEEN.y, uv.y) * smoothstep(CORNER_BETWEEN.w, CORNER_BETWEEN.z, uv.y)
 					* step(0.38, across) * lids.y;
-			albedo *= mix(vec3(1.0), corner_flesh_tint, between);
+			albedo *= mix(vec3(1.0), corner_flesh_tint * mix(vec3(0.88, 1.0, 1.0), vec3(1.3, 0.97, 0.97), smoothstep(0.409, 0.419, across)), between);
 			albedo = mix(albedo, corner_white, between * 0.9 * smoothstep(CORNER_FLESH_AT.x, CORNER_FLESH_AT.y, across));
 		}
 	} else {
 		// The body. Uneven tone: broad blotches of slightly darker, redder or yellower skin.
 		float blotch = detail_noise(uv * 9.0 + seed * 17.0) * 0.65 + detail_noise(uv * 31.0 + seed * 5.0) * 0.35;
+		albedo *= mix(vec3(1.0), mix(lid_rim_temple, lid_rim_tint, smoothstep(0.36, 0.39, across)), lids.y);
 		float uneven = skin_marks.y * (blotch - 0.5) * 2.0;
 		albedo *= 1.0 - 0.09 * uneven;
 		albedo *= mix(vec3(1.0), vec3(1.03, 0.97, 0.94), clamp(uneven, 0.0, 1.0) * 0.6);

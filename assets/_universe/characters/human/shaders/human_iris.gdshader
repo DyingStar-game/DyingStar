@@ -23,13 +23,16 @@ uniform float rim : hint_range(0.3, 1.0) = 0.69;
 // The pupil's edge at rest, same scale: 0.18 is 3.6 mm wide. face_motion.z widens or narrows it by up to pupil_play.
 uniform float pupil : hint_range(0.05, 0.5) = 0.18;
 uniform float pupil_play : hint_range(0.0, 0.2) = 0.09;
+// How much lighter the iris is towards its rim than the map has it by the pupil: people's are darkest round the pupil and lightest a
+// little before their edge, where the map's was darkest (FFHQ's bare eyes, 2026-12-27).
+uniform float rim_light : hint_range(0.5, 3.0) = 2.1;
 // Darkening of the iris' outer rim (the limbal ring), 0..1.
-uniform float limbal_ring : hint_range(0.0, 1.0) = 0.6;
+uniform float limbal_ring : hint_range(0.0, 1.0) = 0.3;
 // Brightness of the iris against the chosen colour: it sits in the socket's shade (see human_eye.gdshader
 // socket_light). Beside the skin under the eye, a brown iris is 0.08 as bright and a pale one 0.15 (48 FFHQ faces and
-// ours made from them): the pale ones, half as bright again as that, shone. brightness is a brown one's, evenness how
-// much less a pale one gets.
-uniform float brightness : hint_range(0.0, 4.0) = 0.77;
+// ours made from them): the pale ones, half as bright again as that, shone. brightness is a brown one's by its
+// pupil, evenness how much less a pale one gets.
+uniform float brightness : hint_range(0.0, 4.0) = 0.56;
 uniform float evenness : hint_range(0.0, 1.0) = 0.21;
 // How much of the chosen colour's saturation the iris keeps, 0 (grey) .. 1 (as chosen). The cornea in front of
 // it mirrors the whole room, which washes every real iris: on the same faces, a brown iris is 1.9 times as red as
@@ -39,7 +42,7 @@ uniform float saturation : hint_range(0.0, 1.0) = 0.3;
 // photos, 0.87 as chosen).
 uniform float warmth : hint_range(0.0, 0.5) = 0.1;
 // The upper lid's and the lashes' shade on the top of the iris, 0..1 (how dark at its upper rim).
-uniform float lid_shade : hint_range(0.0, 1.0) = 0.6;
+uniform float lid_shade : hint_range(0.0, 1.0) = 0.66;
 
 // How much the cornea gathers a light from the side onto the far side of the iris, 0..1: lit from the left, an
 // iris is brighter on its right and darker under the rim on its left. What gives an eye its depth in the sun.
@@ -79,8 +82,8 @@ void fragment() {
 	vec3 colour = mix(vec3(eye_lum), eye_colour, saturation) * vec3(1.0 + warmth, 1.0, 1.0 - warmth) * hue;
 	colour *= pow(eye_lum / BROWN, -evenness);
 	float out_there = r / rim;
-	ALBEDO = colour * shade * brightness * mix(1.0, 1.0 - limbal_ring, smoothstep(0.62, 1.02, out_there));
-	ALBEDO *= mix(1.0, 1.0 - lid_shade, smoothstep(-0.12, 1.1, (0.5 - UV.y) * 2.0 / rim));
+	ALBEDO = colour * shade * brightness * mix(1.0, rim_light, smoothstep(0.4, 0.9, out_there)) * mix(1.0, 1.0 - limbal_ring, smoothstep(0.78, 1.0, out_there));
+	ALBEDO *= mix(1.0, 1.0 - lid_shade, smoothstep(-0.4, 0.9, (0.5 - UV.y) * 2.0 / rim));
 	ALBEDO = mix(vec3(PUPIL_VEIL), ALBEDO, smoothstep(-0.06, 0.06, across_iris));
 	NORMAL_MAP = texture(normal_texture, uv).rgb;
 	ROUGHNESS = 0.45;

@@ -16,17 +16,18 @@ const GROUPS: int = 6
 ## Share of people of mixed origins (a little of another one).
 const MIXED_CHANCE: float = 0.25
 
-## The eyes' colours (catalogue names), the brown ones and the pale ones, and how often people of each origin
-## (FacePopulation.GROUPS) have pale ones; of either kind, how often each colour comes. From the irises of 1 938 FFHQ faces told
-## by the nearest of ours, rendered (face_survey/eye_measure.py). Where pale eyes are rare, photos show too many -- coloured
-## lenses, the sky mirrored in near-black irises -- and the share is set lower.
+## The eyes' colours (catalogue names), the brown ones and the others, and how often people of each origin (FacePopulation.GROUPS)
+## have those; of either kind, how often each colour comes. From the irises of 1 319 FFHQ adults read as a photo's are
+## (PhotoAppearance; face_survey/eye_family.py), a European's also from 260 told by eye: 0.36 brown, 0.35 hazel or green, 0.29 blue or
+## grey. Where such eyes are rare, photos show too many -- coloured lenses, the sky mirrored in near-black irises -- and the share is
+## set lower.
 const EYES_BROWN: Array[String] = ["browndark", "brown", "brownlight", "amber"]
-const EYES_PALE: Array[String] = ["green", "bluegreen", "blue", "lightblue", "deepblue", "grey", "ice"]
-const PALE_CHANCE: Array[float] = [0.005, 0.005, 0.52, 0.12, 0.15, 0.03]
-const BROWNS_WORN: Array = [[0.6, 0.36, 0.03, 0.01], [0.45, 0.38, 0.1, 0.07], [0.2, 0.36, 0.2, 0.24], [0.42, 0.4, 0.12, 0.06],
-		[0.26, 0.45, 0.09, 0.2], [0.57, 0.36, 0.03, 0.04]]
-const PALES_WORN: Array[float] = [0.25, 0.08, 0.1, 0.05, 0.12, 0.31, 0.09]
-## Among Europeans, pale eyes go with a pale skin: so much more often per unit of skin tone under PALE_TONE.
+const EYES_PALE: Array[String] = ["hazel", "green", "bluegreen", "blue", "lightblue", "deepblue", "grey", "ice"]
+const PALE_CHANCE: Array[float] = [0.005, 0.005, 0.64, 0.12, 0.15, 0.03]
+const BROWNS_WORN: Array = [[0.54, 0.4, 0.05, 0.01], [0.48, 0.42, 0.08, 0.02], [0.3, 0.38, 0.14, 0.18], [0.37, 0.45, 0.12, 0.06],
+		[0.42, 0.32, 0.12, 0.14], [0.58, 0.34, 0.06, 0.02]]
+const PALES_WORN: Array[float] = [0.16, 0.09, 0.3, 0.06, 0.07, 0.17, 0.11, 0.04]
+## Among Europeans, those go with a pale skin: so much more often per unit of skin tone under PALE_TONE.
 const PALE_PER_TONE: float = 1.8
 const PALE_TONE: float = 0.16
 

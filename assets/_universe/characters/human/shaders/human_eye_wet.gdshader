@@ -18,13 +18,21 @@ uniform float glint_roughness : hint_range(0.0, 1.0) = 0.2;
 // as on a dome, and stays on the cornea further round the eye.
 uniform float cornea_rim : hint_range(0.0, 1.0) = 0.0;
 uniform float cornea_bulge : hint_range(0.0, 1.0) = 0.35;
+// The most a light shines with on the film off the cornea, against the light itself: on the tear line and at the eye's corner, whose
+// folds are narrower than a pixel, a point of light as bright as the cornea's was a white speck.
+uniform float glint_most : hint_range(0.0, 4.0) = 0.025;
+
+// How much of the cornea is here, 0 (none) .. 1.
+varying float dome;
 
 void fragment() {
 	ALBEDO = vec3(0.0);
 	ROUGHNESS = film_roughness;
 	SPECULAR = film_specular;
+	dome = 0.0;
 	if (cornea_rim > 0.0) {
 		float r = length(UV - vec2(0.5)) * 2.0;
+		dome = 1.0 - smoothstep(cornea_rim, 1.2 * cornea_rim, r);
 		// Which way the map's radius grows on the surface, in view space (no tangents needed).
 		vec3 dpdx = dFdx(VERTEX);
 		vec3 dpdy = dFdy(VERTEX);
@@ -50,5 +58,6 @@ void light() {
 	float spread = a2 / (PI * lobe * lobe);
 	float f0 = 0.16 * film_specular * film_specular;
 	float fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(VIEW, half_way), 0.0), 5.0);
-	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * SPECULAR_AMOUNT * (n_l * spread * fresnel * 0.25 / max(n_l * n_v, 0.05));
+	float shine = n_l * spread * fresnel * 0.25 / max(n_l * n_v, 0.05);
+	SPECULAR_LIGHT += LIGHT_COLOR * ATTENUATION * SPECULAR_AMOUNT * mix(min(shine, glint_most), shine, dome);
 }

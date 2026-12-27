@@ -5,8 +5,9 @@
   *_height                    -> tangent-space normal map (OpenGL convention, as Godot reads them), its
                                  strength set so the 99th percentile slope is SLOPE_P99: the heights have no
                                  stated unit, and what matters is that pores and folds read at a glance.
-                                 The face's without the folds of its eyelids (without_lid_folds), its finest
-                                 grain softened (softer_grain)
+                                 The face's without the folds of its eyelids (without_lid_folds) nor the
+                                 crease under its left mouth corner (without_mouth_crease), its finest grain
+                                 softened (softer_grain)
   *_roughness                 -> grey WebP
 
 Writes assets/_universe/characters/human/skin/vitruvian_<name>.webp and the credit file vitruvian.txt.
@@ -59,6 +60,22 @@ def without_lid_folds(slopes: np.ndarray) -> np.ndarray:
     return slopes + (fine - slopes) * inside
 
 
+# The model's left mouth corner has a crease going down to its chin, which its right has not: a line of sixty on every face, whatever its age
+# (a face's own lines are skin_detail/make_face_lines.py's). About that corner (centre and half sizes, on the face's square) the relief is
+# the right one's, mirrored.
+CREASE_AT = (0.638, 0.672)
+CREASE_SIZE = (0.066, 0.110)
+
+
+def without_mouth_crease(slopes: np.ndarray) -> np.ndarray:
+    size = slopes.shape[0]
+    at = (np.arange(size) + 0.5) / size
+    away = np.hypot((at[None, :] - CREASE_AT[0]) / CREASE_SIZE[0], (at[:, None] - CREASE_AT[1]) / CREASE_SIZE[1])
+    inside = 1.0 - np.clip((away - 0.65) / 0.35, 0.0, 1.0)
+    inside = (inside * inside * (3.0 - 2.0 * inside))[..., None].astype(np.float32)
+    return slopes + (slopes[:, ::-1] * np.array([-1.0, 1.0], np.float32) - slopes) * inside
+
+
 # What the relief has finer than GRAIN_FINE (mm, a bell's deviation) keeps GRAIN_RELIEF of its depth, the face over but on its nose and its
 # lips (centres and half sizes). On cheeks it showed 1.4 to 1.7 times the contrast photos do at 0.6 to 1.3 mm, at every age and on both
 # sexes, 0.84 without it (2026-12-26, 80 people made from their photos against 709 of FFHQ's, skin_texture_measure.py): a skin of twenty
@@ -86,7 +103,7 @@ def normal_from_height(height: np.ndarray, slope_p99: float, face: bool = False)
     scale = slope_p99 / max(float(np.percentile(np.hypot(du, dv), 99.0)), 1e-9)
     slopes = np.stack([-du * scale, dv * scale], axis=-1)
     if face:
-        slopes = without_lid_folds(softer_grain(slopes))
+        slopes = without_lid_folds(without_mouth_crease(softer_grain(slopes)))
     n = np.concatenate([slopes, np.ones_like(height)[..., None]], axis=-1)
     n /= np.linalg.norm(n, axis=-1, keepdims=True)
     return n * 0.5 + 0.5

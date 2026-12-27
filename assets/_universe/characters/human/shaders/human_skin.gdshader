@@ -283,7 +283,8 @@ void fragment() {
 	// Dark skin scatters less visibly: melanin absorbs before the light spreads.
 	// (nor in a hollow: bright teeth scattered an orange rim onto the lips' dark inner edge)
 	// (nor under the eyes' make-up, which lies on the skin: spread like the light in it, a line along the lashes was a brown blur)
-	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin) * smoothstep(0.05, sss_open, baked_shade) * (1.0 - painted);
+	SSS_STRENGTH = sss_strength * mix(1.0, 0.55, melanin) * smoothstep(0.05, sss_open, baked_shade) * (1.0 - painted)
+			* (1.0 - lids.y * smoothstep(0.39, 0.36, min(UV.x, 1.0 - UV.x)));
 	SSS_TRANSMITTANCE_COLOR = transmittance_color;
 	SSS_TRANSMITTANCE_DEPTH = transmittance_depth;
 	SSS_TRANSMITTANCE_BOOST = transmittance_boost;
