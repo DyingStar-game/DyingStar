@@ -268,9 +268,10 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionary
 	var seed_value := snapshot.village_seed()
 	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
-	var work := CrowdPlan.place_of(seed_value, citizen, CrowdPlan.KIND_WORK, places, 2)
+	var work := CrowdStatus.work_of(seed_value, citizen, places)
+	var scene := str(places[work].get("scene", "")) if work >= 0 else ""
 	var lent := { "c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
-			"k": str(places[work].get("scene", "")) if work >= 0 else "" }
+			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
 	var routes: CrowdRoutes = CrowdPlaces.routes_of_scene(str(village.get("spawn_scene")))
 	lent.merge(day_of(CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s)))
 	return lent

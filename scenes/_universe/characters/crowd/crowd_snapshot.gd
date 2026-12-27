@@ -23,6 +23,9 @@ var size: int = 0
 ## The most of them a client draws (the simulator's `crowd_draw_cap` for the village): a display budget, not part
 ## of who the citizens are. 0 = the client's own default.
 var draw_cap: int = 0
+## Shares of the statuses among those at the village's production (CrowdStatus). Only the server reads it, for a citizen it
+## lends: not on the wire.
+var statuses: Dictionary = CrowdStatus.AT_PRODUCTION
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
 var revision: int = 0
 ## Length of the village's day (s): the planet's (PoiVillages.crowd_day_length_s). Not on the wire: each machine reads its
@@ -61,6 +64,7 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	out.size = int(crowd)
 	out.revision = int(rev)
 	out.draw_cap = maxi(0, int(d.get("drawCap", 0)))
+	out.statuses = CrowdStatus.shares_from(d.get("statuses"))
 	return out
 
 

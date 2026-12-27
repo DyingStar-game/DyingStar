@@ -269,7 +269,7 @@ static func profile(village_seed: int, citizen: int, places: Array, routes: Crow
 		day_s: float = DAY_LENGTH_S) -> Profile:
 	var p := Profile.new()
 	var home := place_of(village_seed, citizen, KIND_HOME, places, 1)
-	var work := place_of(village_seed, citizen, KIND_WORK, places, 2)
+	var work := CrowdStatus.work_of(village_seed, citizen, places)
 	var leisure := place_of(village_seed, citizen, KIND_LEISURE, places, 3)
 	if home < 0:
 		return p

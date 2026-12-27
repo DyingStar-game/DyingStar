@@ -18,6 +18,8 @@ const HOME_SCENES: PackedStringArray = ["dormitory"]
 const HOME_FALLBACK_SCENES: PackedStringArray = ["spawn_building"]
 const WORK_SCENES: PackedStringArray = [
 	"cargo_depot", "garage", "mine_portal", "mine_site", "mine_administration", "mine_maintenance", "changing_rooms",
+	"guard_post", "security_fire_station", "infirmary", "canteen", "bar", "retail_shop", "school", "municipal_services", "town_hall",
+	"geology_department",
 ]
 const LEISURE_SCENES: PackedStringArray = ["food_dispenser", "teleporter"]
 ## The types of networked props that say it by themselves.
