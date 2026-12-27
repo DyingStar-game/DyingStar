@@ -9,8 +9,8 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_pairs.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--size=1024] [--view=0.30] [--looks=<looks.json>] [--set=<fields.json>] [--bare]
-##       [--light=creator|sun[:deg]|soft|day[:deg]|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>] [--lift=0.0] [--side=0.0]
-##       [--turn=<degrees>] [--rise=<degrees>] [--front] [--poses]
+##       [--light=creator|softbox|sun[:deg]|soft|day[:deg]|top[:deg]|panel[:m]] [--linear] [--variants=<variants.json>]
+##       [--lift=0.0] [--side=0.0] [--turn=<degrees>] [--rise=<degrees>] [--front] [--poses]
 ##       [--sweep=<field>:<v1>,<v2>...] [--plain=<name>:<female 0|1>:<years>:<origin index>;...]
 ##       [--random=<first seed>:<count>[:<origin index>[:<years>]]] [--mods=<name>=<slider key>:<weight>,...;...]
 ##       [--overlay] [--express=<expression>,...] [--aa=none|msaa2|msaa4|smaa|fxaa|taa] [--texture]
@@ -72,6 +72,9 @@ const WOMAN: float = 0.1
 const MAN: float = 0.9
 const ORIGIN_WEIGHT: float = 0.9
 const GameLook := preload("res://scenes/common/game_look.gd")
+## --light=softbox: the key's, the fill's and the rim's direction (degrees), energy and width (degrees: a wide lamp's shadows are soft).
+const SOFTBOX: Array = [[Vector3(-28.0, -38.0, 0.0), 1.65, 5.0], [Vector3(-6.0, 48.0, 0.0), 0.22, 0.0],
+	[Vector3(-16.0, 158.0, 0.0), 0.2, 0.0]]
 ## --light=day: the air of the planet the game is played on (Sandbox) and the height of its plateau over the
 ## planet's sphere (m), as the Asset TurnTable's game lighting; the sky's ray-march steps ("High").
 const DAY_PROFILE: String = "res://scenes/planet/atmospheres/tarsis_3.tres"
@@ -516,11 +519,18 @@ func _game_day(env: Environment, sun: DirectionalLight3D) -> void:
 ## hard sun from the side (60 degrees by default; less, and its shadow's edge falls on the cheek) and a dim sky (a
 ## planet's noon), "day[:degrees to the side]" the game's own day (_game_day), "soft" an overcast sky alone,
 ## "top[:degrees behind]" a lamp overhead in a dim room: it grazes the forehead and the cheeks, where a relief shows
-## the most; "panel[:metres above the head]" the game's LED panel there instead (3 m by default).
+## the most; "panel[:metres above the head]" the game's LED panel there instead (3 m by default). And "softbox", a portrait
+## studio's in place of the creator's (SOFTBOX): what its own could become.
 func _relight(light: String) -> void:
 	if light == "creator":
 		return
 	var lamps: Array[Node] = _preview._viewport.find_children("*", "DirectionalLight3D", true, false)
+	if light == "softbox":
+		for i in SOFTBOX.size():
+			lamps[i].rotation_degrees = SOFTBOX[i][0]
+			lamps[i].light_energy = SOFTBOX[i][1]
+			lamps[i].light_angular_distance = SOFTBOX[i][2]
+		return
 	for i in lamps.size():
 		var lamp := lamps[i] as DirectionalLight3D
 		if light.begins_with("panel"):

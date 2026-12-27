@@ -163,7 +163,7 @@ BROW_HAIRS_POWER = 0.75
 # the distance between the pupils long, the model's 0.47 to 0.64.
 BROW_PAST = (0.11, 0.19)
 # How much higher than the model's dashes a brow runs (mm), at stations out from the pupil (mm, the face's front view). Each of
-# FFHQ's brows followed from its middle to its tail (800 people, PhotoBrows.off_landmarks) goes down later and less than the
+# FFHQ's brows followed from its middle to its tail (800 people, PhotoBrows.line) goes down later and less than the
 # model's, whose tails hung 1 to 3 mm lower: a rounder brow is an older and a sadder one. Raised until ours, drawn and followed
 # the same way, ran where theirs do; the more past the dashes' end, from which the line goes on as steep as it was there.
 BROW_RAISE_AT = (6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0)
@@ -249,6 +249,9 @@ LID_SHADES = 12
 LID_SHADE_LENGTH = 0.35
 LID_SHADE_HALF = (0.0010, 0.0006)
 LID_SHADE_DARK = (0.86, 0.12)
+# ... and how much of that there is, from the eye's inner corner on: few lashes grow there, and short ones. On FFHQ's bare eyes the
+# line's light is 0.19 of the skin's a fifth of the way along the lid and 0.11 at its middle.
+LID_SHADE_ALONG = ((0.0, 0.12, 0.25, 0.4), (0.25, 0.35, 0.75, 1.0))
 LID_SHADE_AT = (0.0, 0.0, 0.0008)  # where it is from the lashes' roots (m): before the lid's edge
 SHADE_WIDEST = 0.010  # m: the half height of a strip of shade is COLOR.a times this (human_hair_strands.gdshader)
 
@@ -867,7 +870,8 @@ def eyelashes(head, raw, style, rng):
             roots = np.array(sorted((lash[0] for lash in own), key=lambda root: abs(root[0])))
             smooth = np.stack([np.convolve(np.pad(roots[:, axis], 4, mode="edge"), np.ones(9) / 9.0, mode="valid") for axis in range(3)], 1)
             shades.append(shade_strips(head, smooth + np.array(LID_SHADE_AT), lambda at, h=half: h * smoothstep(-0.05, 0.12, at) * smoothstep(1.08, 0.75, at),
-                                       lambda at, d=dark: np.full(len(at), d), LID_SHADES, LID_SHADE_LENGTH, RIBBON_SEGMENTS + 1, on_skin=False))
+                                       lambda at, d=dark: d * np.interp(at, *LID_SHADE_ALONG), LID_SHADES, LID_SHADE_LENGTH,
+                                       RIBBON_SEGMENTS + 1, on_skin=False))
             inner, outer = np.abs(roots[:, 0]).min(), np.abs(roots[:, 0]).max()
             first = len(strands)
             for lash in own:

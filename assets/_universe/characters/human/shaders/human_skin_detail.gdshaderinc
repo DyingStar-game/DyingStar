@@ -139,6 +139,9 @@ uniform vec3 liner_colour = vec3(0.011, 0.009, 0.009);
 uniform float liner_cover : hint_range(0.0, 1.0) = 0.9;
 const float LINER_UNDER = 0.5;
 const vec4 LINER_HEIGHTS = vec4(0.0, 1.0, 2.1, 2.3);
+// From the inner corner it comes in little by little, whole at this share of the lid: along FFHQ's made-up lids the lashes' line is darker
+// than along bare ones by 0.3 (ln) at a fifth of the way, 0.65 at the middle, 0.8 beyond. Whole from the corner on, it was a doll's.
+const float LINER_FADE = 0.5;
 // What goes with it, smudged, whoever draws it: past the outer corner, along the outer half of the lower lashes, over the upper ones and
 // towards the brow's tail. Spots as the shadow's, that make our lined eyes as dark, place by place, as FFHQ's; and by kind how much of it.
 const vec3 SMUDGE_SPOTS[4] = vec3[4](vec3(0.68, 0.3222, 0.3707), vec3(0.48, 0.3384, 0.3785), vec3(0.75, 0.3539, 0.3584),
@@ -251,7 +254,7 @@ vec3 skin_details_eye_paint(vec3 albedo, vec2 uv, float pixel, out float painted
 	float outwards = clamp((0.413 - at.x) / 0.082, 0.0, 1.0);
 	float wide = max(pixel * EYE_MM.y, 0.3);
 	float high = LINER_HEIGHTS[kind] * mix(0.33, 1.0, outwards * outwards) * smoothstep(0.0, 0.2, outwards) * smoothstep(0.321, 0.333, at.x);
-	float line = paint_band((roots - at.y) * EYE_MM.y, -LINER_UNDER, high, wide) * smoothstep(0.0, 0.08, outwards)
+	float line = paint_band((roots - at.y) * EYE_MM.y, -LINER_UNDER, high, wide) * smoothstep(0.0, LINER_FADE, outwards)
 			* smoothstep(0.321, 0.329, at.x);
 	if (kind == 3) {
 		for (int i = 0; i < 2; i++) {
