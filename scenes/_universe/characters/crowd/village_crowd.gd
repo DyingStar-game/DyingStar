@@ -30,6 +30,7 @@ var cars_now := Callable()
 const CrowdSound := preload("res://scenes/_universe/characters/crowd/crowd_sound.gd")
 
 var _sound := CrowdSound.new()
+var _remarks: Node = preload("res://scenes/_universe/characters/crowd/crowd_remarks.gd").new()
 ## The players around at the last look (this frame).
 var _people: Array = []
 ## The closest citizens at the last look, [squared distance, citizen].
@@ -78,6 +79,8 @@ func _ready() -> void:
 	_sound.name = "Sound"
 	_sound.is_hers = func(c: int) -> bool: return CrowdLooks.citizen_look(_snapshot.village_seed(), c).is_female()
 	add_child(_sound)
+	_remarks.name = "Remarks"
+	add_child(_remarks)
 	_read_settings()
 	SettingsManager.render.changed.connect(_read_settings)
 
@@ -308,11 +311,27 @@ func _take_look() -> void:
 	_near.update(_snapshot.village_seed(), scene["near"], _last, scene["walks"], scene["activity"], _yaw, _far.variant_of,
 			_far.height_of, scene["gust"], scene["once"])
 	_far.show_composed(scene["composed"], _near.covered())
+	_let_them_remark(scene["near"])
 	_capsules.visible = not _far.all_ready()
 	if _capsules.visible:
 		_capsules.draw(scene["before"], _last, _hidden_now, scene["activity"],
 				func(citizen: int) -> bool: return _far.is_ready(_far.variant_of(citizen)))
 	_last_cost_us = Time.get_ticks_usec() - started
+
+
+## Those close to the player may have a word for them.
+func _let_them_remark(near: Array) -> void:
+	var me := PlayerLocation.local_player()
+	var village := PropSync.of(get_parent())
+	if me == null or village == null:
+		return
+	var close: Array = []
+	for entry: Array in near:
+		var body: Node3D = _near.body_of(entry[1])
+		if body != null:
+			close.append([entry[1], body])
+	var siren: bool = _snapshot.alert != null and not _snapshot.alert.out
+	_remarks.look(to_local(me.global_position), close, siren, hour_now(), str(village.uuid), _snapshot.village_seed())
 
 
 ## Forget the look under way (what it was asked about has changed, or the village leaves).

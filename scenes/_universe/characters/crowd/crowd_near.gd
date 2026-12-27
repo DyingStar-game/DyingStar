@@ -176,6 +176,12 @@ func pose_of(citizen: int) -> Array:
 	return [StringName(slot.anim.current_animation), slot.anim.current_animation_position]
 
 
+## The puppet of [param citizen] as shown, null without one.
+func body_of(citizen: int) -> Node3D:
+	var slot: Slot = _by_citizen.get(citizen)
+	return slot.puppet if slot != null and slot.shown else null
+
+
 ## Take the puppet of [param citizen] away at once. Their light body, hidden under it, stays so until the next look.
 func let_go(citizen: int) -> void:
 	if _by_citizen.has(citizen):

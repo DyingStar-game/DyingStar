@@ -624,15 +624,20 @@ func speak(to: String = "") -> void:
 	var person: Node3D = me.speech().aimed_person() if me != null else null
 	_spoken_to = to if to != "" else (str(person.get("client_uuid")) if person != null else "")
 	var listener: String = "" if _spoken_to == "" else tr("%%CHAT_SOMEONE_HERE")
+	# A citizen just asked has no body here yet: an NPC all the same.
+	var to_npc: bool = _spoken_to != "" and (person == null or bool(person.get("is_npc")))
+	var choices: Array = TalkLine.TO_A_STRANGER if to_npc else []
 	if person != null and str(person.get("client_uuid")) == _spoken_to:
 		var known: String = person.speech().known_name()
 		listener = known if known != "" else listener
+		if known != "" and to_npc:
+			choices = TalkLine.TO_AN_ACQUAINTANCE
 	if _talk == null:
 		_talk = TalkLine.new()
 		_talk.submitted.connect(_on_talk_submitted)
 		add_child(_talk)
 	can_write = true
-	_talk.open(listener)
+	_talk.open(listener, choices)
 
 
 func _on_talk_submitted(text: String) -> void:

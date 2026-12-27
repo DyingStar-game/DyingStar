@@ -22,6 +22,7 @@ var _page_search: ServicePage
 var _blocks: VBoxContainer
 var _page_blocks: ServicePage
 var _search: LineEdit
+var _met: VBoxContainer
 
 ## Le dernier payload d'amis, gardé pour que le filtre local re-rende sans refaire un appel réseau.
 var _friends_cache: Array = []
@@ -35,11 +36,12 @@ func _build() -> void:
 
 	var pages := _segments_pages(PackedStringArray([
 			tr("%%SVC_TAB_CONTACTS"), tr("%%SVC_TAB_REQUESTS"),
-			tr("%%SVC_TAB_ADD"), tr("%%SVC_TAB_BLOCKED")]))
+			tr("%%SVC_TAB_ADD"), tr("%%SVC_TAB_BLOCKED"), tr("%%SVC_TAB_MET")]))
 	_build_contacts_page(pages[0])
 	_build_requests_page(pages[1])
 	_build_add_page(pages[2])
 	_build_blocks_page(pages[3])
+	_build_met_page(pages[4])
 	add_chrome(_status_line())
 
 
@@ -163,6 +165,18 @@ func _build_blocks_page(page: VBoxContainer) -> void:
 
 
 # ---------------------------------------------------------------------------------------------
+# Tab 4 — the people met: whose name the player was given, NPCs and citizens included
+# ---------------------------------------------------------------------------------------------
+
+func _build_met_page(page: VBoxContainer) -> void:
+	_frameless(page)
+	var card := _panel(tr("%%SVC_LBL_PEOPLE_MET"))
+	_met = _list_box()
+	card.body.add_child(_scroll(_met))
+	page.add_child(card)
+
+
+# ---------------------------------------------------------------------------------------------
 # Chargement
 # ---------------------------------------------------------------------------------------------
 
@@ -173,6 +187,7 @@ func refresh() -> void:
 	await _load_requests()
 	await _load_suggestions()
 	await _load_blocks()
+	_apply_met(await PlayerServices.acquaintances_list())
 	_end_refresh()
 
 
@@ -523,6 +538,24 @@ func _apply_blocks(result: Dictionary) -> void:
 		count += 1
 	if count == 0:
 		_blocks.add_child(_empty_state(tr("%%SVC_SOC_NO_BLOCKED"), tr("%%SVC_SOC_NO_BLOCKED_TEXT")))
+
+
+## The latest met first.
+func _apply_met(result: Dictionary) -> void:
+	_clear(_met)
+	if not bool(result.get("ok", false)):
+		_met.add_child(_empty_state(HttpClient.describe_error(result), ""))
+		return
+	var data: Variant = result.get("data")
+	var people: Array = data.get("items", []) if data is Dictionary else []
+	people.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.get("metAt")) > str(b.get("metAt")))
+	for person: Dictionary in people:
+		var villager: bool = str(person.get("person", "")).begins_with("citizen:")
+		var met := tr("%%SVC_FMT_MET_ON") % ServiceTypes.date_time_text(person.get("metAt"))
+		_met.add_child(_contact_card({ "displayName": person.get("name", "?") },
+				"%s · %s" % [tr("%%SVC_LBL_VILLAGER"), met] if villager else met, "", []))
+	if people.is_empty():
+		_met.add_child(_empty_state(tr("%%SVC_SOC_NOBODY_MET"), tr("%%SVC_SOC_NOBODY_MET_TEXT")))
 
 
 func _remove_friend(player_id: String) -> void:

@@ -350,6 +350,7 @@ func setup() -> void:
 		_puppet_meshes.assign(player.puppet.find_children("*", "MeshInstance3D", true, false))
 		return
 	Acquaintances.recall()
+	preload("res://scenes/player/loading_leftovers.gd").give_back(get_tree())
 	keep_out_of_torch_shadow(player.puppet, player.flashlight)
 	player._interp.speed = OWN_CATCH_UP_RATE
 	if MovementProbe.wanted():
