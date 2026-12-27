@@ -24,15 +24,15 @@ RIDGE = 2 * np.r_[np.full(7, 0.5), 0.02, np.full(7, 4.0), 6.0, 12.0]
 SHRUNK = 0.08   # of the correlations, taken off: noise
 WIDER = 1.05    # the spread the keys lose of people's, given back
 UNEVEN = 0.8    # faces a little less lopsided than the captures say: part of it is the captures'
-# How much further forward than the captures have them the cheeks of a sex stand (mm). Cameras alone tell a skin with nothing on it badly,
-# and the mesh they pull stays too flat there: a woman's cheeks, a man's having his beard's grain. NoW's scans have women's 1.8 mm further
-# forward, men's 0.4. The shade on FFHQ's photos (../complexion/own_light.py cheeks), which owes them nothing, says the same way and no
-# more: women's 4 mm (-0.1 to 9.8), men's -0.6 (-6 to 1.6).
-CHEEKS = {"female": 1.8, "male": 0.0}
+# How much further forward than the captures have them the cheekbones stand (mm). A capture is smoother than its person: seen from three
+# quarters, the far cheek's edge on the captured people's own photos is further out than their heads' (outlines.py), over the bone by 1.5 mm
+# of travel for women (1.2 to 1.8) and 1.6 for men (1.1 to 2.0), under it by next to nothing.
+CHEEKS = {"female": 1.5, "male": 1.5}
 # Where that is, mm across and up from between the eyes, and what of it each place takes; and what stays as it was.
-FORWARD = {(32, -14): 0.9, (27, -32): 0.9, (46, -18): 1.0, (42, -40): 1.0, (30, -66): 0.35, (40, -60): 0.3, (56, 8): 0.15}
+FORWARD = {(50, -6): 0.3, (48, -14): 1.0, (44, -21): 1.0, (37, -26): 1.1, (31, -19): 1.0, (27, -28): 1.0, (34, -32): 0.8, (36, -38): 0.4,
+           (45, -40): 0.25}
 STAYS = ((0, 4), (0, -2), (0, -8), (0, -14), (0, -20), (0, -26), (0, -32), (0, 16), (0, 40), (35, 42), (18, 18), (38, 16), (9, -18),
-         (12, 1), (0, -60), (0, -72))
+         (12, 1), (0, -60), (0, -72), (30, -64), (40, -58), (47, -52))
 SURE, ABOUT = 0.3, 0.5  # mm: how near its place each spot is to come, the cheeks' rims less
 SEEN = 1.2              # mm: and the landmarks, across and down: a photo's face keeps its features
 PATH = os.path.join(head.HUMAN, "face_population.json")
@@ -47,7 +47,7 @@ def cheeks_forward(face, fields, root):
     rows, to = [], []
     for spot in (*FORWARD, *STAYS):
         share = FORWARD.get(spot, 0.0)
-        front = p[:, 2] > (0 if spot == (56, 8) else 25)
+        front = p[:, 2] > 20
         sides = [np.argsort(np.hypot(p[:, 0] - side * spot[0], p[:, 1] - head.EYE[1] - spot[1]) + 1e3 * ~(front & (across < 62)))[:6]
                  for side in (1, -1)]
         sure = ABOUT if 0 < share < 0.5 else SURE
@@ -56,6 +56,16 @@ def cheeks_forward(face, fields, root):
     seen = OnOurHead(face).on(ways)[:, :468, :2].reshape(len(ways), -1).T / SEEN
     a, b = np.concatenate([rows, seen]), np.r_[to, np.zeros(len(seen))]
     return root @ np.linalg.solve(a.T @ a + np.eye(len(ways)), a.T @ b)
+
+
+def law_root(path=PATH):
+    """The root of the law of faces already written."""
+    with open(path) as f:
+        rows = json.load(f)["spread"]
+    root = np.zeros((len(rows), len(rows)))
+    for i, row in enumerate(rows):
+        root[i, :len(row)] = row
+    return root
 
 
 def numbers(values):

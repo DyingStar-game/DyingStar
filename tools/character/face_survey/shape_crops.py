@@ -71,10 +71,7 @@ def true_faces():
     amounts = keys["amounts"]
     with open(population.PATH) as f:
         law = json.load(f)
-    root = np.zeros((len(law["spread"]),) * 2)
-    for k, row in enumerate(law["spread"]):
-        root[k, :len(row)] = row
-    cheeks = np.r_[0, population.cheeks_forward(people.head, keys["fields"][1:].astype(float), root)]
+    cheeks = np.r_[0, population.cheeks_forward(people.head, keys["fields"][1:].astype(float), population.law_root())]
     group_of = {v: k for k, v in population.GROUPS.items()}
     group_of[4] = "East Asian"  # (Southeast Asian people: the game has one for both)
     out = {}
@@ -82,7 +79,7 @@ def true_faces():
         sex = "male" if people.male[i] else "female"
         older = (people.age[i] - law["mean_age"]) / 15
         mean = np.array(law["means"][group_of[people.group[i]]][sex]) + np.array(law["per_15_years"][sex]) * older
-        # (The captures have women's cheeks too far back, which their mean face was then given: theirs too.)
+        # (The captures have the cheekbones too far back, which their mean face was then given: theirs too.)
         out[who] = (amounts[i] + population.CHEEKS[sex] * cheeks, mean, bool(people.male[i]), float(people.age[i]))
     return out
 

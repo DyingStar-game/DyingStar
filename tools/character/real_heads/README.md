@@ -56,6 +56,7 @@ godot --path ../../.. res://tools/character/face_survey/photo_pairs.tscn -- --lo
 $PY $SURVEY/landmarks.py $TASK $W/people_drawn/lm.npz $W/people_drawn
 $PY features.py $W/people_shapes.json $W/people_drawn
 $PY keys.py && $PY population.py && $PY write_keys.py          # then pack and import as in 5.
+$PY outlines.py                                                # how far the cheekbones are from the people's own photos (below)
 ```
 
 Last, a check: how our random faces are read beside FFHQ's thousands, both seen by the same detector.
@@ -71,10 +72,11 @@ added: but a detector does not read a photo and a drawing alike, and what it rea
 somebody's sex, age and origin was then 1.77 mm from their scan (NoW's 20 people, `../face_survey/eval_now.py`); left as the 256
 people have it, 1.69, and 1.65 with each sex's forehead (`keys.py`).
 
-A capture's skin is where cameras agree it is, and on a bare cheek they have little to agree on: the mesh stays too flat there. NoW's
-scans have a woman's cheeks some 2 mm further forward than the captures do, a man's, whose beard has a grain, where they are. The shade
-on photos (`../complexion/own_light.py cheeks`), which owes the scans nothing, says so too, but not by how much: it hardly changes with
-that travel. `population.py` gives the means it (`CHEEKS`), the features kept in place.
+A capture is smoother than its person: its skin is where photos agree it is, and on a bare cheek they have little to agree on.
+`outlines.py` measures it on the captured people's own photos: seen from three quarters by the same camera, the far cheek's edge is
+further out than their heads' over the cheekbone, for women as for men and at every age, and hardly under it. 1.5 mm of travel close that
+gap to within 0.2 mm. `population.py` gives the means it (`CHEEKS`), the features kept in place; people differ around them as the captures
+say. The shade on FFHQ's photos (`../complexion/own_light.py cheeks`) says so too, but not by how much: it hardly changes with that travel.
 
 `write_keys.py` writes its sliders whole each time, always last in the catalogue: a slider is known by its place there, and a
 saved character must find its own again.
@@ -111,7 +113,8 @@ learnt of our own drawings, to put a character right by how it is read once draw
 - The 61 keys make these 256 people within 1.36 mm (rms over the face); their measures keep 0.96 of their spread.
 - Drawn in 3D, random faces' measures vary 1.03 times as real heads' (median) and their correlations are 0.044 from real ones'
   (`population.py`).
-- On scans of people who are not among these (NoW's 20), the mean face of their sex, age and origin is 1.65 mm away.
+- On scans of people who are not among these (NoW's 20), the mean face of their sex, age and origin is 1.64 mm away; they judge, nothing is
+  taken from them.
 - Read on pictures (`against_photos.py`), faces drawn vary 0.87 times as the photos': the 256 people themselves, once drawn, vary
   0.94 times as their own photos, a detector finding drawn eyes and lips more alike than photographed ones.
 - A skull is not told by the captures, hair hides it: `skull.py` follows the face by an affine move and holds the length and

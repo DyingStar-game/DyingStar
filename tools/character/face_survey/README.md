@@ -315,7 +315,7 @@ never saw; the fifth, taught from all of them, is the game's.
 
 What it is worth (2026-12-26). On Ava-256's 256 people, each read by a network that never saw them, one photo from the front: the face
 is 3.31 mm off where the landmarks alone leave 3.42 and the mean face the game takes 4.07; of what sets a face's relief apart from the
-mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.40 mm from one photo (1.44 without it, 1.64 for the mean face),
+mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.41 mm from one photo (1.44 without it, 1.64 for the mean face),
 and 0.70 of their cheeks' own relief for 0.62. It tells about a quarter of what each way is: a photo from the front still shows little of
 how far forward a face stands.
 

@@ -557,7 +557,7 @@ func test_random_garments_suit_the_body() -> void:
 # 2026-12-25: every theme is drawn from numbers of its own (RandomLook), and the face whole, from those of real people
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
 # been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
-# her brows, which are others for it. The same day, women's cheeks came forward (FacePopulation's law), hers with them.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCKHyChWgAAXn4AXUYF0AsTDC8P" \
-		+ "EREPFw415DbdPCY__5Ygl7WY3ZkKmuqb4pzqneWe6p8yoPKhf6K7oxGkuaUGpq2n26jYqfmqqKsPrNSt1q4Br_yw7rHKs-u08LXb" \
-		+ "thW3FbgVuQW6K7sKvDq9Fr4xvwzA1cHhwgvDDMQtxfnGMsf0yBXJzsr-yybM-s0dzgHPy9AF0QnSDgIHAAAKAAA"
+# her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them.
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXUYF0AsTDC8P" \
+		+ "EREPFw415DbdPCY__5Ygl7WY35kFmu-b45zrneKe5J81oOqheaK-oxqkwKX6pq-n3KjbqfmqrKsQrNat2a70rwSw8LHRsgaz7bTv" \
+		+ "td22ErcWuA25BrokuwO8Mr0Wvja_AcDbwdnCCsMLxDDF-MYux_fIDcnLyybM-s0dzgHPy9AF0QnSDgIHAAAKAAA"
