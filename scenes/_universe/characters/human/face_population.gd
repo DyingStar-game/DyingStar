@@ -12,8 +12,9 @@ extends RefCounted
 ## Never named by an autoload (it loads CharacterAppearance's catalogue): loaded where a random look is drawn.
 
 const PATH: String = "res://assets/_universe/characters/human/face_population.json"
-## Every key of the population starts by one of these.
+## Every key of the population starts by the first; those that make the sides differ, by the second.
 const PREFIX: String = "Head_"
+const UNEVEN: String = "Head_Uneven_"
 ## A slider's full travel, in standard deviations of real heads (its shape key is one). A mean may be 3 away from the
 ## base's face, and a person 3 away from their mean the other way.
 const RANGE: float = 4.0

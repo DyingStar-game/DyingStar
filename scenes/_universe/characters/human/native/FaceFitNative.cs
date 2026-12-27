@@ -149,10 +149,12 @@ public partial class FaceFitNative : RefCounted
     /// surely those are then known, together (the inverse of their covariance) }.
     /// [loadDown] / [loadUp]: what a key loads the face by per unit of its weight squared, below 0 and above it (CreatorLimits), and
     /// [budget] the most they may come to together: the nearest face within it, not the nearest face shrunk to it afterwards. Empty: no such
-    /// limit.
+    /// limit. [saysSure] and [says] (T x T, T): another reader's word on the first [toldTogether] keys, who looks at the pictures and not at
+    /// their landmarks (Retold). Empty: nobody's.
     /// </summary>
     public Godot.Collections.Dictionary Fit(Vector3[] baseLandmarks, Vector3[] normals, float[] deltas, float[] lower, float[] upper,
-        float[] prior, Godot.Collections.Array views, int rounds, int toldTogether, float[] loadDown, float[] loadUp, double budget)
+        float[] prior, Godot.Collections.Array views, int rounds, int toldTogether, float[] loadDown, float[] loadUp, double budget,
+        float[] saysSure, float[] says)
     {
         int k = prior.Length, all = k;
         var photos = new Photo[views.Count];
@@ -187,6 +189,12 @@ public partial class FaceFitNative : RefCounted
             }
             for (int j = 0; j < w.Length; j++)
                 a[j, j] += j < k ? prior[j] : 1.0;
+            for (int j = 0; j < says.Length; j++)
+            {
+                b[j] += says[j];
+                for (int l = 0; l < says.Length; l++)
+                    a[j, l] += saysSure[j * says.Length + l];
+            }
             double[] found = SolveWithin(a, b, least, most, limits, round < rounds - 1 ? 2 : 8, ref price);
             Array.Copy(found, w, w.Length);
             foreach (Photo photo in photos)
@@ -443,6 +451,45 @@ public partial class FaceFitNative : RefCounted
             }
         }
         return mixed;
+    }
+
+    /// <summary>
+    /// What a reader says of a face's keys, as Fit takes its word: [told] (T weights) and [sure] (T x T: how surely, together, the inverse of
+    /// its errors' covariance), in place of those keys what they move as they go together, [root]'s columns (Mixed), told from [usual] (T
+    /// weights). Returns { "sure": T x T, "says": T, "sure" times what it says }.
+    /// </summary>
+    public Godot.Collections.Dictionary Retold(float[] told, float[] sure, float[] usual, float[] root)
+    {
+        int count = told.Length;
+        var half = new double[count, count];  // sure * root
+        var gap = new double[count];          // sure * (told - usual)
+        for (int j = 0; j < count; j++)
+        {
+            for (int l = 0; l < count; l++)
+            {
+                double share = sure[j * count + l];
+                gap[j] += share * (told[l] - (double)usual[l]);
+                for (int c = 0; share != 0.0 && c < count; c++)
+                    half[j, c] += share * root[l * count + c];
+            }
+        }
+        var surely = new float[count * count];
+        var says = new float[count];
+        for (int j = 0; j < count; j++)
+        {
+            double all = 0.0;
+            for (int l = 0; l < count; l++)
+                all += root[l * count + j] * gap[l];
+            says[j] = (float)all;
+            for (int c = 0; c < count; c++)
+            {
+                double sum = 0.0;
+                for (int l = 0; l < count; l++)
+                    sum += root[l * count + j] * half[l, c];
+                surely[j * count + c] = (float)sum;
+            }
+        }
+        return new Godot.Collections.Dictionary { ["sure"] = surely, ["says"] = says };
     }
 
     /// <summary>
@@ -791,13 +838,17 @@ public partial class FaceFitNative : RefCounted
         return best;
     }
 
-    /// <summary>Bounds: solve, hold the keys past theirs at the bound, solve the others again.</summary>
+    /// <summary>
+    /// Bounds: solve, hold the keys past theirs at the bound, solve the others again, until none is past its own (each pass holds one more).
+    /// Left after four passes, an expression came out at -0.0002: below the 0 it starts from, no bounds for the next fit, and no character
+    /// (2 photos of 680).
+    /// </summary>
     private static double[] SolveBounded(double[,] ata, double[] atb, float[] lower, float[] upper)
     {
         int k = atb.Length;
         var fixedAt = new double?[k];
         double[] w = new double[k];
-        for (int pass = 0; pass < 4; pass++)
+        for (int pass = 0; pass <= k; pass++)
         {
             w = SolveFixed(ata, atb, fixedAt);
             bool changed = false;

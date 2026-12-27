@@ -5,10 +5,11 @@ extends RefCounted
 ## It is made from nothing but them: no other character's body, colours or marks are under it. Each photo is checked
 ## (FacePhotoCheck), its face found (FaceDetectNative: ONNX Runtime), and who it shows read from the front one by the photo's
 ## network: a woman or a man, how old, of which origins (PhotoTraits; the player's word over it), the haircut, the beard and the
-## colours (PhotoLook). The face's shape is that of the likeliest person of theirs whose landmarks fall on the photos' (FaceFit), then
-## as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes, a lipstick (PhotoAppearance) and the make-up of the
-## eyes (PhotoMakeup) are read from the front one's colours, its eyebrows measured (PhotoBrows), and the haircut read is laid over the
-## photo and moved until it covers its hair (PhotoHairFit). The skin's lines are the age's.
+## colours (PhotoLook). The face's shape is that of the likeliest person of theirs who looks as the photos do (PhotoShape) and whose
+## landmarks fall on theirs (FaceFit), then as full as the front one's outline (PhotoOutline). The skin's warmth, the eyes, a
+## lipstick (PhotoAppearance) and the make-up of the eyes (PhotoMakeup) are read from the front one's colours, its eyebrows
+## measured (PhotoBrows), and the haircut read is laid over the photo and moved until it covers its hair (PhotoHairFit). The
+## skin's lines are the age's.
 ##
 ## What the character then shows is not yet what the photo does: PhotoMirror looks at it as the photo looks at its person, and has its
 ## brows, its lids and its hair built again by what differs. Not the rest of its face: read on a drawing, a face is drawn back to
@@ -30,7 +31,7 @@ static var _detector: Object = null
 ## feature is then off).
 static func detector() -> Object:
 	if _detector == null:
-		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Cells"])
+		var script: Script = NativeScript.load_usable(DETECTOR_PATH, ["Load", "Detect", "Traits", "Shape", "Cells"])
 		if script != null:
 			var made: Object = script.new()
 			if made.call("Load", MODELS):
@@ -42,12 +43,14 @@ static func available() -> bool:
 	return detector() != null and FaceFit.native() != null and FaceFitData.load_shared() != null
 
 
-## The face's shape from the [param front] photo's landmarks and the [param sides]' over [param base]: FaceFit.fit()'s, and "near": 1 over
-## the metres the front one was taken from; {} without the solver. Before its outline and its bridge (_face_of()).
-static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides: Array[PackedVector3Array] = []) -> Dictionary:
+## The face's shape from the [param front] photo's landmarks, the [param sides]' and what the pictures show of it ([param shown]:
+## PhotoShape's, {} for none) over [param base]: FaceFit.fit()'s, and "near": 1 over the metres the front one was taken from; {} without
+## the solver. Before its outline and its bridge (_face_of()).
+static func shape_of(base: CharacterAppearance, front: PackedVector3Array, sides: Array[PackedVector3Array] = [],
+		shown: Dictionary = {}) -> Dictionary:
 	var views: Array[PackedVector3Array] = [front]
 	views.append_array(sides)
-	var out: Dictionary = FaceFit.fit(base, views)
+	var out: Dictionary = FaceFit.fit(base, views, PackedFloat32Array(), shown)
 	if not out.is_empty():
 		out["near"] = out["nears"][0]
 	return out
@@ -99,9 +102,10 @@ static func make(photos: Array[Image], profile: Image = null, said: Dictionary =
 
 ## Everything the photos show (make()'s arguments): { "problems", "profile_problems" } and, when the front one shows a face,
 ## "reads": read()'s of each, "used": the places in [param photos] of those that serve, "photos", "front": its landmarks,
-## "sides": theirs, "traits", "base": the new character they are the character of (PhotoTraits.blank), "beard": _beard_of()'s, "outline":
-## PhotoOutline.measure's ("bearded" where a beard longer than a stubble hides the jaw's), "colours": PhotoAppearance.measure's, "brows":
-## PhotoBrows.measure's, "bridge": the profile's outline }.
+## "sides": theirs, "shape": what they all show of the face's (PhotoShape.together()'s), "traits", "base": the new character they
+## are the character of (PhotoTraits.blank), "beard": _beard_of()'s, "outline": PhotoOutline.measure's ("bearded" where a beard
+## longer than a stubble hides the jaw's), "colours": PhotoAppearance.measure's, "brows": PhotoBrows.measure's, "bridge": the
+## profile's outline }.
 static func see(photos: Array[Image], profile: Image = null, said: Dictionary = {}) -> Dictionary:
 	var problems: Array = []
 	var reads: Array[Dictionary] = []
@@ -116,12 +120,14 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 		return out
 	var used: Array[int] = []
 	var sides: Array[PackedVector3Array] = []
+	var shapes: Array[Dictionary] = []
 	for i in reads.size():
 		var side_problems: Array = reads[i]["problems"]
 		var usable: bool = i == 0 or not (side_problems.has(FacePhotoCheck.Problem.NOT_TURNED) or side_problems.has(
 				FacePhotoCheck.Problem.TOO_TURNED))
 		if reads[i]["detection"].get("found", false) and usable:
 			used.append(i)
+			shapes.append(PhotoShape.read(photos[i], reads[i]["detection"], detector()))
 			if i != 0:
 				sides.append(reads[i]["detection"]["points"])
 	var front: Dictionary = reads[0]["detection"]
@@ -130,6 +136,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 	out["used"] = used
 	out["front"] = front["points"]
 	out["sides"] = sides
+	out["shape"] = PhotoShape.together(shapes)
 	out["traits"] = PhotoTraits.told(reads[0]["traits"], said)
 	var base: CharacterAppearance = PhotoTraits.blank(out["traits"])
 	out["base"] = base
@@ -154,7 +161,7 @@ static func see(photos: Array[Image], profile: Image = null, said: Dictionary = 
 static func _face_of(seen: Dictionary) -> Dictionary:
 	if seen.has("face"):
 		return seen["face"]
-	var face: Dictionary = shape_of(seen["base"], seen["front"], seen["sides"])
+	var face: Dictionary = shape_of(seen["base"], seen["front"], seen["sides"], seen["shape"])
 	if face.is_empty():
 		return {}
 	face["look"] = PhotoOutline.fit(face["look"], seen["outline"], seen["front"], face)

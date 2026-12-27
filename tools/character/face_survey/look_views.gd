@@ -6,15 +6,19 @@ extends Node
 ##
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/look_views.tscn -- --out=<dir> [--seed=0] [--looks=100] [--views=3] [--booths=6]
-##       [--backs=<crops.npy>] [--sheet]
+##       [--backs=<crops.npy>] [--sheet] [--face]
 ##
 ## Writes <out>/views_<seed>.bin (SIZE x SIZE RGB pictures end to end) and <out>/views_<seed>.jsonl (per picture its character's seed,
 ## where its eyes and its mouth's corners are, its angles, its settings). --backs: pictures (a .npy of N x S x S x 3 bytes) blurred
-## (their corners alone), for the backdrops. --sheet: a .png of each instead, to look at.
+## (their corners alone), for the backdrops. --sheet: a .png of each instead, to look at. --face: from nearer, the face alone, and with
+## each its shape, which shape_train.py learns to tell: how much of each of FacePopulation's keys it has ("face"), and how much the mean
+## face of people like it has ("usual").
 
 const SIZE: int = 256
 ## Half the square looked at (m), at the eyes and the mouth's middle.
 const HALF: float = 0.19
+## The same with --face.
+const FACE_HALF: float = 0.125
 ## The eyes' and the mouth's corners among MediaPipe's landmarks: what a photo is framed by (FaceDetectNative.Traits).
 const FRAMED_BY: Array[int] = [468, 473, 61, 291]
 const GameLook := preload("res://scenes/common/game_look.gd")
@@ -36,6 +40,7 @@ var _sheet: bool = false
 var _pictures: FileAccess = null
 var _lines: FileAccess = null
 var _backs: String = ""
+var _face: bool = false
 var _started: int = 0
 var _done: int = 0
 
@@ -51,6 +56,7 @@ func _ready() -> void:
 	_views = int(args.get("views", "3"))
 	_sheet = args.has("sheet")
 	_backs = String(args.get("backs", ""))
+	_face = args.has("face")
 	DirAccess.make_dir_recursive_absolute(_out)
 	_pictures = FileAccess.open(_out.path_join("views_%06d.bin" % _next), FileAccess.WRITE)
 	_lines = FileAccess.open(_out.path_join("views_%06d.jsonl" % _next), FileAccess.WRITE)
@@ -62,6 +68,7 @@ func _ready() -> void:
 	var booths: Array[Booth] = []
 	for i in int(args.get("booths", "6")):
 		var booth := Booth.new()
+		booth.half = FACE_HALF if _face else HALF
 		add_child(booth)
 		booths.append(booth)
 	for booth in booths:
@@ -80,6 +87,9 @@ func _work(booth: Booth) -> void:
 		var marks: PackedVector3Array = await _prepared(look)
 		await booth.wear(look)
 		var said: Dictionary = settings_of(look)
+		if _face:
+			said = {"female": look.is_female(), "years": snappedf(look.years(), 0.1), "skin_tone": said["skin_tone"], "face": face_of(look),
+					"usual": face_of(FaceFit.faceless(look))}
 		for view in _views:
 			var from: Dictionary = await booth.photograph(marks, rng, _backdrop(rng))
 			var image: Image = from["image"]
@@ -240,6 +250,15 @@ static func settings_of(look: CharacterAppearance) -> Dictionary:
 	return out
 
 
+## How much the face of [param look] has of each of FacePopulation's keys (shape-key weights).
+static func face_of(look: CharacterAppearance) -> Array:
+	var out: Array = []
+	for key: String in FacePopulation.keys():
+		var worn: float = look.modifiers.get(CharacterAppearance.modifier_id(key), 0.0)
+		out.append(snappedf(worn * CharacterAppearance.slider_range(key), 0.001))
+	return out
+
+
 ## Something to stand before: a picture of --backs brought down to a few colours, or two colours of its own.
 func _backdrop(rng: RandomNumberGenerator) -> Image:
 	if _backs != "" and rng.randf() < 0.8:
@@ -269,6 +288,9 @@ func _backdrop(rng: RandomNumberGenerator) -> Image:
 ## A small studio: a figure in a world of its own, its lights and its camera.
 class Booth:
 	extends Node
+
+	## Half the square looked at (m).
+	var half: float = HALF
 
 	var _viewport := SubViewport.new()
 	var _looks: HumanAppearance
@@ -371,7 +393,7 @@ class Booth:
 		for i: int in FRAMED_BY:
 			middle += marks[i] / FRAMED_BY.size()
 		var aim: Vector3 = _skeleton.global_transform * (middle + _moved()) + across * offset.x + up * offset.y
-		_camera.fov = rad_to_deg(2.0 * atan(HALF / distance))
+		_camera.fov = rad_to_deg(2.0 * atan(half / distance))
 		_camera.look_at_from_position(aim + towards * distance, aim, up)
 		_back.look_at_from_position(aim - towards * 1.5, aim - towards * 3.0, up)
 

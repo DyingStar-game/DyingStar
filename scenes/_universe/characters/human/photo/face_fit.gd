@@ -8,7 +8,8 @@ extends RefCounted
 ##
 ## Where a reader has them is not where they are: a whole brow, a jaw, a cheek's edge are read some 2 mm off together, more so on an
 ## unusual face, which it draws back to a usual one. How it errs is learnt on people whose heads are known (FaceFitData.usual, ways,
-## unsure) and looked for with the head's shape. And a photo tells nothing of what is towards it, so it is seen from as near as it was
+## unsure) and looked for with the head's shape. What the picture itself shows of that shape (PhotoShape) counts beside them, each as it
+## is sure. And a photo tells nothing of what is towards it, so it is seen from as near as it was
 ## taken -- a face at arm's length shows a larger nose and hides its ears. MediaPipe's own depth is not used: guessed from the photo, not
 ## seen there, it drew every nose out.
 ##
@@ -96,7 +97,7 @@ static var _mutex := Mutex.new()
 ## The solver (C#), or null when the C# assembly is not there (the feature is then off).
 static func native() -> Object:
 	if _native == null:
-		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Fit", "FitProfile", "Pose", "Lay", "Reach", "Mixed", "Outlined"])
+		var script: Script = NativeScript.load_usable(NATIVE_PATH, ["Fit", "FitProfile", "Pose", "Lay", "Reach", "Mixed", "Retold", "Outlined"])
 		if script != null:
 			_native = script.new()
 	return _native
@@ -216,7 +217,8 @@ static func _view(points: PackedVector3Array, reading: FaceFitData.Reading, near
 
 ## Fits the face of [param look] (its body as the player chose it) to [param views]: per photo, its 478 landmarks
 ## (FaceDetectNative "points"), the front photo first, the others turned aside. [param nears]: per photo, 1 over the metres it was taken
-## from, looked for where it is under 0 or missing. Returns {} without the solver, else:
+## from, looked for where it is under 0 or missing. [param shown]: the face as the pictures show it (PhotoShape.read()'s); {}: their
+## landmarks alone tell. Returns {} without the solver, else:
 ##   "look": the fitted CharacterAppearance, "weights": { key: weight }, its expression as it is worn once the brows and lids are the face's
 ##   "expression": the whole of it as the photo first looked ({ key: weight }; FacePhotoCheck)
 ##   "stood": how the head stands on the front photo (pose_on()'s, without its body), "nears": per photo, as [param nears]
@@ -224,31 +226,25 @@ static func _view(points: PackedVector3Array, reading: FaceFitData.Reading, near
 ##   "sure": how surely the ways real heads differ are then known, together (FaceFitNative.Fit)
 ##   "rms": what is left between the front photo's landmarks and the head's (m)
 ##   "front", "model": the front photo and the body (model()), for at_rest()
-static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nears := PackedFloat32Array()) -> Dictionary:
+static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nears := PackedFloat32Array(),
+		shown: Dictionary = {}) -> Dictionary:
 	var solver: Object = native()
 	if solver == null or FaceFitData.load_shared() == null or views.is_empty():
 		return {}
 	var m: Dictionary = model(look)
 	var used: Array[String] = m["keys"]
 	var law: int = m["law"]
-	var photos: Array = []
-	for v in views.size():
-		photos.append(_view(views[v], FaceFitData.Reading.ASIDE if v > 0 else FaceFitData.Reading.PHOTO, nears[v] if v < nears.size() else -1.0))
-	var bounds: Array[PackedFloat32Array] = _bounds(m, views[0])
-	for j in used.size():
-		if REST_KEYS.has(used[j]):  # (at_rest()'s: until then what looks like them is an expression)
-			bounds[0][j] = 0.0
-			bounds[1][j] = 0.0
-	var none := PackedFloat32Array()
-	var solved: Dictionary = solver.call("Fit", m["base"], m["normals"], m["deltas"], bounds[0], bounds[1], bounds[2], photos, ROUNDS, law,
-			none, none, 0.0)
+	var usual: PackedFloat32Array = FacePopulation.mean(look.origins, float(look.macros["gender"]), look.years())
+	var word: Dictionary = {}
+	if not shown.is_empty():
+		word = solver.call("Retold", shown["ways"], shown["sure"], usual.slice(1), FacePopulation.root())
+	var solved: Dictionary = solve(m, views, nears, word)
 	var found: PackedFloat32Array = solved["weights"]
 	var expression: Dictionary = {}
 	for j in range(law, used.size()):
 		if is_expression(used[j]):
 			expression[used[j]] = found[j]
-	var worn: PackedFloat32Array = FacePopulation.away(FacePopulation.mean(look.origins, float(look.macros["gender"]), look.years()),
-			found.slice(0, law))
+	var worn: PackedFloat32Array = FacePopulation.away(usual, found.slice(0, law))
 	var weights: Dictionary = {}
 	for k in law:
 		weights[used[k]] = worn[k + 1]
@@ -256,6 +252,23 @@ static func fit(look: CharacterAppearance, views: Array[PackedVector3Array], nea
 	# them, a heavy or a muscular character came out of its photo with the default body).
 	return at_rest({"look": with_weights(faceless(look), weights), "weights": weights, "expression": expression, "nears": solved["nears"],
 			"read": solved["read"][0], "sure": solved["sure"], "front": views[0], "model": m})
+
+
+## FaceFitNative.Fit's answer for fit()'s [param views] and [param nears] over [param m] (model()'s), and its [param word] on what the
+## pictures show ("sure" and "says", FaceFitNative.Retold's; {}: nothing).
+static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := PackedFloat32Array(), word: Dictionary = {}) -> Dictionary:
+	var photos: Array = []
+	for v in views.size():
+		photos.append(_view(views[v], FaceFitData.Reading.ASIDE if v > 0 else FaceFitData.Reading.PHOTO, nears[v] if v < nears.size() else -1.0))
+	var used: Array[String] = m["keys"]
+	var bounds: Array[PackedFloat32Array] = _bounds(m, views[0])
+	for j in used.size():
+		if REST_KEYS.has(used[j]):  # (at_rest()'s: until then what looks like them is an expression)
+			bounds[0][j] = 0.0
+			bounds[1][j] = 0.0
+	var none := PackedFloat32Array()
+	return native().call("Fit", m["base"], m["normals"], m["deltas"], bounds[0], bounds[1], bounds[2], photos, ROUNDS, m["law"],
+			none, none, 0.0, word.get("sure", none), word.get("says", none))
 
 
 ## The face [param face] (fit()'s, whose "look" the photo's outline or its profile may have moved since) with the brows, the lids and the
@@ -287,7 +300,7 @@ static func at_rest(face: Dictionary, drawn := PackedVector3Array()) -> Dictiona
 	var solved: Dictionary = native().call("Fit", marks_of(look), m["normals"],
 			(m["deltas"] as PackedFloat32Array).slice(law * FaceFitData.LANDMARKS * 3), bounds[0], bounds[1], bounds[2],
 			[{"points": face["front"], "counts": landmark_weights(), "off": read, "near": face["nears"][0]}], ROUNDS, 0,
-			loads[0], loads[1], 0.0 if is_inf(budget) else budget)
+			loads[0], loads[1], 0.0 if is_inf(budget) else budget, PackedFloat32Array(), PackedFloat32Array())
 	var found: Dictionary = {}
 	for j in others.size():
 		found[others[j]] = solved["weights"][j]

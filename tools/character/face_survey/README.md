@@ -286,6 +286,42 @@ three in a hundred fewer of the tied. (Laying a tied cut and a loose one on the 
 Learn it again when what it reads changes: the cuts' or the beards' shape (`HairGroom`, `BeardGroom`), a setting added to
 `PhotoLook`'s lists, the creator's light. Our pictures come from `RandomLook`, half of them further than people wear.
 
+### The shape a photo shows: the second network
+
+`face_shape.onnx` (`FaceDetectNative.Shape`, read by `PhotoShape`) tells a face's shape from the picture itself, where its landmarks are
+silent: how full its cheeks are, how its bones stand out. `FaceFit` weighs its word against theirs. What it learns from, and why, is
+`shape_train.py`'s comment; how far it is believed, `shape_sure.py`'s.
+
+```bash
+DAY=$HOME/datasets/<day>; SURVEY=tools/character/face_survey; TORCH=$HOME/datasets/ffhq/.torch/bin/python    # (from the repository's root)
+.venv/bin/python $SURVEY/shape_metric.py $DAY/metric.npz                        # (needs ../real_heads' keys.npz)
+.venv/bin/python $SURVEY/shape_crops.py <look_crops.py's labels.npz> <Ava-256>/landmarks.jsonl $DAY/shape               # 3 min
+for i in 0 1 2; do godot --path . res://$SURVEY/look_views.tscn -- --out=$DAY/faces --seed=$((600000 + i * 10000)) --looks=4000 --views=3 \
+    --booths=6 --face --backs=<look_crops.py's crops.npy> & done; wait          # 36 000 pictures of ours, 47 min
+for i in $(seq 0 7); do godot --headless --path . res://$SURVEY/shape_marks.tscn -- --in=$DAY/shape/marks.f32 --out=$DAY/marks --part=$i/8 & done
+wait                                                                            # what FFHQ's landmarks say, 15 min
+SHAPE="$TORCH $SURVEY/shape_train.py $DAY/faces $DAY/shape $DAY/metric.npz"
+$SHAPE <look_train.py's look.pt> $DAY/drawn.pt                                  # from our pictures, 10 min
+for k in 0 1 2 3 -1; do                                                         # then from real people too: 4 min each
+    $SHAPE $DAY/drawn.pt $DAY/real_$k.pt --people=32 --marks=$DAY/marks --epochs=2 --rate=2e-4 --fold=$k; done
+.venv/bin/python $SURVEY/shape_sure.py $DAY/metric.npz $DAY/sure.npz $DAY/real_[0-3].pt.people.npz
+PYTHONPATH=$HOME/datasets/ffhq/.onnx/lib/python3.12/site-packages \
+    $TORCH $SURVEY/shape_export.py $DAY/real_-1.pt $DAY/metric.npz $DAY/sure.npz $DAY/face_shape.onnx                   # (and its check beside it)
+cp $DAY/face_shape.onnx assets/_universe/characters/human/face_models/
+```
+
+Four of the five networks taught from real people leave a quarter of them out, for `shape_sure.py` to know what it is worth on people it
+never saw; the fifth, taught from all of them, is the game's.
+
+What it is worth (2026-12-26). On Ava-256's 256 people, each read by a network that never saw them, one photo from the front: the face
+is 3.31 mm off where the landmarks alone leave 3.42 and the mean face the game takes 4.07; of what sets a face's relief apart from the
+mean's, 0.52 is kept, for 0.43. On NoW's 20 scans, which taught nothing: 1.40 mm from one photo (1.44 without it, 1.64 for the mean face),
+and 0.70 of their cheeks' own relief for 0.62. It tells about a quarter of what each way is: a photo from the front still shows little of
+how far forward a face stands.
+
+Learn it again when the law of faces moves (`../real_heads/population.py`): its directions are what it tells. (The network itself speaks in
+keys' weights: a law worked out again from the same keys can wait.)
+
 ### Is it that person?
 
 `photo_likeness.tscn` makes characters from a list of photos as the creator does -- from the photo alone, then drawn, looked at and

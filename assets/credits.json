@@ -2534,6 +2534,51 @@
 			"license": "CC BY-NC-SA 4.0"
 		},
 		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "Ava-256",
+			"source": "Meta Platforms",
+			"id": "",
+			"url": "https://github.com/facebookresearch/ava-256",
+			"license": "CC BY-NC 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "FairFace",
+			"source": "Kärkkäinen & Joo",
+			"id": "",
+			"url": "https://github.com/joojs/fairface",
+			"license": "CC BY 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "FFHQ features",
+			"source": "Brno University of Technology (DCGM)",
+			"id": "",
+			"url": "https://github.com/DCGM/ffhq-features-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "Flickr-Faces-HQ (FFHQ)",
+			"source": "NVIDIA",
+			"id": "",
+			"url": "https://github.com/NVlabs/ffhq-dataset",
+			"license": "CC BY-NC-SA 4.0"
+		},
+		{
+			"asset": "face_shape.onnx",
+			"path": "res://assets/_universe/characters/human/face_models/face_shape.onnx",
+			"author": "torchvision (MobileNetV3, ImageNet weights)",
+			"source": "PyTorch",
+			"id": "",
+			"url": "https://github.com/pytorch/vision",
+			"license": "BSD-3-Clause"
+		},
+		{
 			"asset": "face_stats.json",
 			"path": "res://assets/_universe/characters/human/face_stats.json",
 			"author": "FFHQ features",

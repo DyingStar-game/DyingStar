@@ -8,9 +8,11 @@ extends Control
 ## Needs a GPU (not --headless):
 ##   godot --path . res://tools/character/face_survey/photo_likeness.tscn -- --list=<photos.tsv> --out=<dir>
 ##       [--skip=0] [--count=1000] [--size=512] [--shrink=640] [--rounds=2] [--looks=<made.json>] [--told] [--front] [--set=<fields.json>]
-##       [--limits=1]
+##       [--limits=1] [--held]
 ##
 ## --limits: how strongly the creator's limits hold the faces (CreatorLimits.strength; 0: not at all).
+## --held: also <name>_held.png, the face as it is met, its mouth held and its temper on it (FaceLife): the others show it let go, as the
+## heads it is made from were captured, for its landmarks to be laid over the photo's.
 ##
 ## photos.tsv: per line a path, then what is known of the person ("<female 0|1>\t<years>"), which --told says to the reader in
 ## place of what it reads. Writes <out>/<name>_photo.png and <name>_made.png (the same square of both), <name>_front.png with
@@ -84,6 +86,10 @@ func _ready() -> void:
 		var drawn: Image = await _preview.seen(from, size)
 		drawn.convert(Image.FORMAT_RGB8)
 		drawn.save_png(out.path_join(name + "_made.png"))
+		if args.has("held"):
+			_hold(look)
+			(await _preview.seen(from, size)).save_png(out.path_join(name + "_held.png"))
+			_wear(look)
 		if args.has("front"):
 			from.merge({"up": Vector3.UP, "towards": Vector3.BACK, "distance": CreatorPreview.FACE_DISTANCE}, true)
 			(await _preview.seen(from, size)).save_png(out.path_join(name + "_front.png"))
@@ -181,6 +187,17 @@ func _wear(look: CharacterAppearance) -> void:
 	if motion != null:
 		motion.set_process(false)
 	_preview.focus(&"face")
+
+
+## Holds the figure's face as FaceLife does at rest, less what moves on it.
+func _hold(look: CharacterAppearance) -> void:
+	var mood: Vector3 = FaceLife.temper_of(look.skin_seed)
+	var head: MeshInstance3D = _preview._looks.head_mesh()
+	var weights: Dictionary = {&"smile": float(FaceLife.HELD[&"smile"]) + 0.5 * mood.x, &"happy": mood.x, &"sad": mood.y, &"angry": mood.z}
+	for shape: StringName in weights:
+		var index: int = _preview._looks.face_shape_index(shape)
+		if index != -1:
+			head.set_blend_shape_value(index, weights[shape])
 
 
 ## What the game's reader sees on [param picture]: { "points": its landmarks (px), "classes": per cell of a GRID x GRID grid the class

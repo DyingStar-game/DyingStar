@@ -13,7 +13,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 /// (tools/character/face_survey/export_onnx.py); the pre- and post-processing follow MediaPipe's graphs and OpenCV's
 /// pixel conventions, so the landmarks land within ~0.5 px of MediaPipe's (tools: scratchpad parity check). A fourth one,
 /// ours (tools/character/face_survey/look_train.py), tells who the face is -- sex, age, origins (PhotoTraits) -- and what settings of
-/// ours would draw their hair, their beard and their colours (PhotoLook).
+/// ours would draw their hair, their beard and their colours (PhotoLook); a fifth (shape_train.py) what shape it has (PhotoShape).
 /// Client only: the dedicated server never loads it. Runs on the CPU (ONNX Runtime), well under a second a photo.
 /// </summary>
 public partial class FaceDetectNative : RefCounted
@@ -22,6 +22,7 @@ public partial class FaceDetectNative : RefCounted
     private const int MeshSize = 256;
     private const int SegmenterSize = 256;
     private const int TraitsSize = 176;
+    private const int ShapeSize = 192;
     private const float MinScore = 0.5f;
     private const float NmsOverlap = 0.3f;
     private const float RoiScale = 1.5f;
@@ -32,9 +33,10 @@ public partial class FaceDetectNative : RefCounted
     private InferenceSession _mesh;
     private InferenceSession _segmenter;
     private InferenceSession _traits;
+    private InferenceSession _shape;
     private float[] _anchors = Array.Empty<float>();
 
-    /// <summary>Loads the four models from a res:// folder (read as bytes: works from a packed export too).</summary>
+    /// <summary>Loads the five models from a res:// folder (read as bytes: works from a packed export too).</summary>
     public bool Load(string folder)
     {
         try
@@ -44,6 +46,7 @@ public partial class FaceDetectNative : RefCounted
             _mesh = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_landmarks.onnx"), options);
             _segmenter = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/selfie_multiclass.onnx"), options);
             _traits = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_traits.onnx"), options);
+            _shape = new InferenceSession(FileAccess.GetFileAsBytes(folder + "/face_shape.onnx"), options);
             _anchors = Anchors();
             return true;
         }
@@ -54,7 +57,7 @@ public partial class FaceDetectNative : RefCounted
         }
     }
 
-    public bool IsLoaded() => _detector != null && _mesh != null && _segmenter != null && _traits != null;
+    public bool IsLoaded() => _detector != null && _mesh != null && _segmenter != null && _traits != null && _shape != null;
 
     // --- images as float RGB ---------------------------------------------------------------------------
 
@@ -405,13 +408,45 @@ public partial class FaceDetectNative : RefCounted
 
     /// <summary>
     /// What the traits' network gives for the face of landmarks [points] (Detect's) on [image], as it comes (PhotoTraits and PhotoLook have
-    /// its order), then what it gives for its mirror image; empty without a face. The face is framed as the photos it learnt on
-    /// (FFHQ's own framing, look_crops.py): a square level with the eyes and the mouth, four times as wide as the eyes are apart (or
-    /// 3.6 times as they are from the mouth), black past the photo's edge.
+    /// its order), then what it gives for its mirror image; empty without a face. The face is framed as the photos it learnt on (FFHQ's
+    /// own framing, look_crops.py): four times as wide as the eyes are apart.
     /// </summary>
     public float[] Traits(Image image, Vector3[] points)
     {
-        if (_traits == null || image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
+        float[] faces = Framed(image, points, TraitsSize, 2.0, 1.8, 0.1);
+        return faces.Length == 0 || _traits == null ? Array.Empty<float>() : Read(_traits, faces, TraitsSize)[0];
+    }
+
+    /// <summary>
+    /// What the shape's network gives for the same face: "ways", how far it is from the mean one along each of the ways real heads differ
+    /// (PhotoShape has their order), then its mirror image's, end to end; and "sure", how surely it tells them, together (the inverse of
+    /// their errors' covariance). Empty without a face. Framed closer than for Traits: shape_crops.py.
+    /// </summary>
+    public Godot.Collections.Dictionary Shape(Image image, Vector3[] points)
+    {
+        float[] faces = Framed(image, points, ShapeSize, 1.5, 1.35, 0.35);
+        if (faces.Length == 0 || _shape == null)
+            return new Godot.Collections.Dictionary();
+        float[][] read = Read(_shape, faces, ShapeSize);
+        return new Godot.Collections.Dictionary { ["ways"] = read[0], ["sure"] = read[1] };
+    }
+
+    /// <summary>What [network] gives for two pictures of [size] px a side (Framed's), each of its outputs as it comes.</summary>
+    private static float[][] Read(InferenceSession network, float[] faces, int size)
+    {
+        var tensor = new DenseTensor<float>(faces, new[] { 2, 3, size, size });
+        using var results = network.Run(new[] { NamedOnnxValue.CreateFromTensor(network.InputMetadata.Keys.First(), tensor) });
+        return results.Select(one => one.AsEnumerable<float>().ToArray()).ToArray();
+    }
+
+    /// <summary>
+    /// The face of landmarks [points] on [image] as a network takes it, and its mirror image: 2 x 3 x [size] x [size], 0..1; empty without
+    /// one. A square level with the eyes and the mouth, half of it [wide] times as wide as the eyes are apart (or [tall] times as they are
+    /// from the mouth, the larger), its middle [down] of the way from the eyes to the mouth; black past the photo's edge.
+    /// </summary>
+    private static float[] Framed(Image image, Vector3[] points, int size, double wide, double tall, double down)
+    {
+        if (image == null || image.IsEmpty() || points == null || points.Length <= IrisR)
             return Array.Empty<float>();
         Rgb rgb = Rgb.From(image);
         double elx = points[IrisL].X, ely = points[IrisL].Y, erx = points[IrisR].X, ery = points[IrisR].Y;
@@ -421,25 +456,25 @@ public partial class FaceDetectNative : RefCounted
         double length = Math.Sqrt(ax * ax + ay * ay);
         if (length < 1e-6)
             return Array.Empty<float>();
-        double half = Math.Max(Math.Sqrt(eyesX * eyesX + eyesY * eyesY) * 2.0, Math.Sqrt(downX * downX + downY * downY) * 1.8);
+        double half = Math.Max(Math.Sqrt(eyesX * eyesX + eyesY * eyesY) * wide, Math.Sqrt(downX * downX + downY * downY) * tall);
         ax *= half / length;
         ay *= half / length;
-        double cx = eyeX + downX * 0.1, cy = eyeY + downY * 0.1;
+        double cx = eyeX + downX * down, cy = eyeY + downY * down;
         // Each pixel is the mean of as many samples a side as it covers pixels of the photo.
-        int n = Math.Max(1, (int)Math.Ceiling(2.0 * half / TraitsSize));
-        var input = new float[2 * 3 * TraitsSize * TraitsSize];
-        int plane = TraitsSize * TraitsSize;
-        Parallel.For(0, TraitsSize, y =>
+        int n = Math.Max(1, (int)Math.Ceiling(2.0 * half / size));
+        var input = new float[2 * 3 * size * size];
+        int plane = size * size;
+        Parallel.For(0, size, y =>
         {
             var sample = new float[3];
             var sum = new double[3];
-            for (int x = 0; x < TraitsSize; x++)
+            for (int x = 0; x < size; x++)
             {
                 Array.Clear(sum);
                 for (int j = 0; j < n; j++)
                     for (int i = 0; i < n; i++)
                     {
-                        double u = 2.0 * (x + (i + 0.5) / n) / TraitsSize - 1.0, v = 2.0 * (y + (j + 0.5) / n) / TraitsSize - 1.0;
+                        double u = 2.0 * (x + (i + 0.5) / n) / size - 1.0, v = 2.0 * (y + (j + 0.5) / n) / size - 1.0;
                         rgb.Sample(cx + u * ax - v * ay, cy + u * ay + v * ax, sample, 0);
                         for (int c = 0; c < 3; c++)
                             sum[c] += sample[c];
@@ -447,14 +482,12 @@ public partial class FaceDetectNative : RefCounted
                 for (int c = 0; c < 3; c++)
                 {
                     float value = (float)(sum[c] / (n * n * 255.0));
-                    input[c * plane + y * TraitsSize + x] = value;
-                    input[(3 + c) * plane + y * TraitsSize + (TraitsSize - 1 - x)] = value;
+                    input[c * plane + y * size + x] = value;
+                    input[(3 + c) * plane + y * size + (size - 1 - x)] = value;
                 }
             }
         });
-        var tensor = new DenseTensor<float>(input, new[] { 2, 3, TraitsSize, TraitsSize });
-        using var results = _traits.Run(new[] { NamedOnnxValue.CreateFromTensor(_traits.InputMetadata.Keys.First(), tensor) });
-        return results.First().AsEnumerable<float>().ToArray();
+        return input;
     }
 
     // --- hair texture --------------------------------------------------------------------------------------
