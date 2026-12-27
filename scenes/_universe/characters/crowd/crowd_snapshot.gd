@@ -28,10 +28,13 @@ var draw_cap: int = 0
 var statuses: Dictionary = CrowdStatus.AT_PRODUCTION
 ## What the simulator decides of their life (transfers, curfew, inspection).
 var rules := CrowdRules.new()
-## Who heads a company of the power and lives here: `{ "id": corporation, "n": its name, "t": their title }`; the server gives each
-## a citizen (CrowdBorrowServer). Whether a convoy of refugees came lately. Only the server reads them: not on the wire.
+## Who heads a company of the power and lives here: `{ "id": corporation, "n": its name, "t": their title }`, then who holds an
+## office of the village (`"f": true`, "id" its political entity, "n" its name); the server gives each a citizen
+## (CrowdBorrowServer). Whether a convoy of refugees came lately, whether the site lacks goods to work. Only the server
+## reads them: not on the wire.
 var heads: Array = []
 var convoy := false
+var work_is_short := false
 ## The shared time (Globals.reference_time) whoever looks sets before a look: which day it is. 0: day zero.
 var reference := 0.0
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
@@ -78,6 +81,12 @@ static func from_facts(facts: Variant) -> CrowdSnapshot:
 	for head: Variant in said if said is Array else []:
 		if head is Dictionary and head.has("corporationId"):
 			out.heads.append({ "id": str(head["corporationId"]), "n": str(head.get("name", "")), "t": str(head.get("title", "")) })
+	var officers: Variant = d.get("officers")
+	for officer: Variant in officers if officers is Array else []:
+		if officer is Dictionary and officer.has("entityId"):
+			out.heads.append({ "id": str(officer["entityId"]), "n": str(officer.get("name", "")), "t": str(officer.get("title", "")),
+					"f": true })
+	out.work_is_short = bool(d.get("workIsShort", false))
 	var events: Variant = d.get("events")
 	out.convoy = events is Dictionary and bool((events as Dictionary).get("convoy", false))
 	return out

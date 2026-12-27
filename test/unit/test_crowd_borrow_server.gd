@@ -172,13 +172,17 @@ func test_an_npc_moved_to_another_frame_still_turns_to_the_same_place() -> void:
 func test_the_executives_of_a_village_head_the_companies_that_sit_there() -> void:
 	var places := CrowdPlaces.of_scene("scenes/_universe/structures/urban/villages/ares_village_mining.tscn")
 	var snapshot := CrowdSnapshot.from_facts({ "villageId": "v", "identitySeed": "heads", "crowd": 2000, "revision": 1,
-			"heads": [{ "corporationId": "a", "name": "ARES Mining", "title": "Généralissime" }, { "corporationId": "b", "name": "ARES Energy" }] })
+			"heads": [{ "corporationId": "a", "name": "ARES Mining", "title": "Généralissime" }, { "corporationId": "b", "name": "ARES Energy" }],
+			"officers": [{ "entityId": "s", "name": "M0001", "title": "Greffier" }], "workIsShort": true })
+	assert_true(snapshot.work_is_short)
 	var found: Array = []
 	for c in 2000:
 		var head: Dictionary = CROWD_BORROW_SERVER.head_of(snapshot, c, places)
 		if not head.is_empty():
 			found.append([c, head["n"], head["t"]])
-	assert_eq(found.map(func(f: Array) -> Array: return [f[1], f[2]]), [["ARES Mining", "Généralissime"], ["ARES Energy", ""]])
+	assert_eq(found.map(func(f: Array) -> Array: return [f[1], f[2]]), [["ARES Mining", "Généralissime"], ["ARES Energy", ""],
+			["M0001", "Greffier"]])
+	assert_true(CROWD_BORROW_SERVER.head_of(snapshot, found[2][0], places)["f"], "of the village, not of a company")
 	assert_ne(found[0][0], found[1][0], "each their own")
 	snapshot.heads.clear()
 	assert_eq(CROWD_BORROW_SERVER.head_of(snapshot, found[0][0], places), {})

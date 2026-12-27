@@ -194,6 +194,12 @@ Pour filmer : la planète avance de 140 km toutes les 4 s sur son orbite. Une ca
   descendent au niveau suivant. Jamais au fond (le pont s'arrête au-dessus de la fosse). Chaque client les dessine de son côté :
   deux joueurs peuvent ne pas voir les mêmes.
 
+**Postes du village.** Le Second et le Greffier (`officers` du simulateur) sont des cadres du village, choisis après les
+dirigeants d'entreprise (`CrowdBorrowServer.head_of`). Ils deviennent PNJ au premier mot, et prennent alors le poste dans
+`social`. ARES est fermée aux joueurs (`federation.npcOnly`).
+
+**Manque de travail.** Quand le site manque de marchandises (`workIsShort`), les habitants en parlent selon leur statut.
+
 ## Interaction avec une personne (à faire évoluer)
 
 Aujourd'hui, parler à un PNJ et parler à un citoyen suivent deux chemins de code. Avant d'ajouter d'autres actions, prévoir

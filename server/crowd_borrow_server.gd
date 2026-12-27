@@ -291,7 +291,8 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 	return lent
 
 
-## The company [param citizen] heads (CrowdSnapshot.heads): the first executives of the village do, {} for anybody else. Pure.
+## The company [param citizen] heads or the village office they hold (CrowdSnapshot.heads): the village's first
+## executives do, {} for anybody else. Pure.
 static func head_of(snapshot: CrowdSnapshot, citizen: int, places: Array) -> Dictionary:
 	if snapshot.heads.is_empty() or not _is(CrowdStatus.EXECUTIVE, snapshot, citizen, places):
 		return {}
@@ -318,6 +319,8 @@ func _around(village: Node3D, snapshot: CrowdSnapshot, local: Vector3) -> Dictio
 		out["i"] = true
 	if snapshot.convoy:
 		out["y"] = true
+	if snapshot.work_is_short:
+		out["l"] = true
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
 	var scene: Dictionary = village.call("crowd_scene_now", snapshot)
 	var pos: PackedVector3Array = scene.get("pos", PackedVector3Array())
