@@ -69,7 +69,7 @@ brown skins were golden enough (below). What these rounds taught:
 - **Bare lips only.** Six random people in forty wear lipstick: they stay out of `faces.tsv`, as the photos labelled made up stay
   out of theirs.
 - **A lightness of their own** (`own_light`). Elsewhere a colour carries its lightness with it, as blood under a skin does; lips
-  and lids do not follow that rule, so the model holds how light they are by themselves.
+  and lids do not follow that rule, so the model holds how light they are by themselves, and neither do cheekbones (below).
 - **No darker than photos tell** (`ComplexionNative.DarkestTold`). FFHQ has too few of the darkest skins for a trend to be read
   past a tone of 0.76: the maps of a darker skin are that tone's.
 - **When to stop.** Once the upper lids' fold is drawn (`../skin_detail/make_face_lines.py`), what is measured over the lashes holds
@@ -77,6 +77,27 @@ brown skins were golden enough (below). What these rounds taught:
   keep the colours of the round before the fold.
 - **Lipstick on a dark skin.** The colour a lipstick is sold as shows on fair lips; on dark ones the lip shows through
   (`CharacterAppearance.LIP_ON_DARK`).
+
+### How light a cheekbone is
+
+By its redness a cheek was dark, so the apples of ours were 0.15 to 0.2 (ln) darker than photos have them and the skin under the bone
+lighter: a face with no volume. How light a skin is by itself no photo tells before its light is taken off it, which shade and shape
+make up as well. `own_light.py` puts each photo's own light on our head of that person: any light is a mix of one lamp at a time.
+What is left, people being lit from every side, is the skin's. Two rounds, on the characters made from 80 photos
+(`../face_survey/photo_likeness.tscn`: `$W/run`, whose `made_*.json` put together are `looks.json`):
+
+```bash
+STAGE="godot --path ../../.. res://tools/character/face_survey/light_stage.tscn -- --looks=$W/looks.json"
+$STAGE --out=$W/stage1    # then dump_landmarks.tscn on its *_00.png, to $W/stage1/lm.jsonl
+$PY own_light.py lack $W/run $W/stage1 $W/lack1.npz
+$PY own_light.py set $W/lack1.npz $W/complexion.npz $W/own1.npz    # then pack
+$STAGE --out=$W/stage2    # drawn with it, and read again
+$PY own_light.py lack $W/run $W/stage2 $W/lack2.npz
+$PY own_light.py set $W/lack2.npz $W/own1.npz $W/own2.npz --gain 0.8    # then pack
+```
+
+Under their photos' light, the cheeks of the women of twenty had 0.6 to 0.7 of the play of light of their photos, then 0.9. The same
+pictures say, roughly, whether cheeks stand further forward than ours (`own_light.py cheeks`, `../real_heads/population.py` `CHEEKS`).
 
 ### How red and how golden a skin is
 

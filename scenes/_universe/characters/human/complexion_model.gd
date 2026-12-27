@@ -17,8 +17,8 @@ const PATH: String = "res://assets/_universe/characters/human/complexion_model.r
 ## The mean skin: 128 x 128 (left half), per cell 8 traits (1, age, age squared, tone, tone squared, East Asian, sex, sex x
 ## age: ComplexionNative.Bake) x 2.
 @export var mean: PackedByteArray
-## Lightness (ln) the skin's colour does not tell: all of the lips', and how much darker than the rest the lids are:
-## 128 x 128 (left half) x the same 8 traits.
+## Lightness (ln) the skin's colour does not tell: all of the lips', how much darker than the rest the lids are, how much lighter the
+## cheekbones and the nose's ridge: 128 x 128 (left half) x the same 8 traits.
 @export var own_light: PackedByteArray
 ## What one standard deviation of redness, then of shadows under the eyes, changes: 128 x 128 (left half) x 2 x (red / green,
 ## blue / green, lightness).

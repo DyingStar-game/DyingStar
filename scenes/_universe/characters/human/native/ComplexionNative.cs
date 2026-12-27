@@ -8,7 +8,8 @@ using Godot;
 /// many people's photos; no texel of anyone's skin is in it.
 ///
 /// Colour is worked out in two numbers, ln(red / green) and ln(blue / green), and the lightness follows from them (Link):
-/// where a skin is redder or browner it is darker, as measured in the photos -- so no photo's light is ever baked.
+/// where a skin is redder or browner it is darker, as measured in the photos. What does not follow -- lips, lids, the light apple of a
+/// cheek -- is told apart (_ownLight), of photos whose light was taken off: no photo's light is ever baked.
 /// Configure once, on one thread; Bake from any thread after that.
 /// </summary>
 public partial class ComplexionNative : RefCounted
@@ -37,7 +38,7 @@ public partial class ComplexionNative : RefCounted
     private static readonly float[] AgeGain = { 0.2f, 0.15f, 0.08f };
 
     private float[] _mean;        // [y, x, trait, 2]: the skin of people of these traits
-    private float[] _ownLight;    // [y, x, trait]: lightness the colour does not tell: all of the lips', what lids have less
+    private float[] _ownLight;    // [y, x, trait]: lightness the colour does not tell: all of the lips', what lids have less, cheekbones more
     private float[] _axes;        // [y, x, 2, 3]: redness, shadows under the eyes: r/g, b/g, lightness
     private float[] _parts;       // [y, x, component, 2]: the ways people differ, one standard deviation each
     private float[] _places;      // [y, x, 3]: how much of a lip, how much of under an eye, how much of the skin all is told over

@@ -71,6 +71,11 @@ added: but a detector does not read a photo and a drawing alike, and what it rea
 somebody's sex, age and origin was then 1.77 mm from their scan (NoW's 20 people, `../face_survey/eval_now.py`); left as the 256
 people have it, 1.69, and 1.65 with each sex's forehead (`keys.py`).
 
+A capture's skin is where cameras agree it is, and on a bare cheek they have little to agree on: the mesh stays too flat there. NoW's
+scans have a woman's cheeks some 2 mm further forward than the captures do, a man's, whose beard has a grain, where they are. The shade
+on photos (`../complexion/own_light.py cheeks`), which owes the scans nothing, says so too, but not by how much: it hardly changes with
+that travel. `population.py` gives the means it (`CHEEKS`), the features kept in place.
+
 `write_keys.py` writes its sliders whole each time, always last in the catalogue: a slider is known by its place there, and a
 saved character must find its own again.
 
