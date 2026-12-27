@@ -102,3 +102,28 @@ func test_the_line_to_somebody_names_them_and_keeps_refused_words() -> void:
 	assert_eq(line._hint.text, "trop vite")
 	line.close()
 	assert_false(line.visible)
+
+
+func test_the_background_hugs_a_short_line_and_evens_a_long_one() -> void:
+	var short := Subtitles.fitting_width("", "Denise", "  Bonjour.", 22, 600.0)
+	assert_between(short, 100.0, 250.0)
+	assert_gt(Subtitles.fitting_width("◀  ", "Denise", "  Bonjour.", 22, 600.0), short, "the arrow takes its room only when shown")
+	var words := "  Je crois que le dépôt de marchandises est à 217 m au nord-est."
+	var even := Subtitles.fitting_width("", "Christian Magnier", words, 22, 600.0)
+	assert_lt(even, 520.0, "two even lines, not a full one and a lone word")
+	assert_gt(even, 350.0)
+
+
+func test_the_label_keeps_a_measured_line_whole() -> void:
+	var subs: Subtitles = add_child_autofree(Subtitles.new())
+	var body: Node3D = add_child_autofree(Node3D.new())
+	subs.say(body, "Denise Cisse", "Je t'accompagne au dépôt.", true)
+	await wait_process_frames(3)
+	var label: RichTextLabel = subs._rows.values()[0]["label"]
+	assert_eq(label.get_line_count(), 1)
+	assert_lt(label.size.x - label.get_content_width(), 12.0, "no empty band beside the words")
+	var tall := label.size.y
+	subs.say(body, "Denise Cisse", "Je crois que le dépôt de marchandises est à 217 m au nord-est, derrière le grand hangar jaune.", true)
+	await wait_process_frames(3)
+	assert_gt(label.size.y, tall)
+	assert_lt(label.get_line_count(), 4)

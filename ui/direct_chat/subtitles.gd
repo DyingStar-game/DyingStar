@@ -12,6 +12,8 @@ const TO_ME_SIZE := 22
 const OVERHEARD_SIZE := 17
 const OVERHEARD_ALPHA := 0.7
 const FADE_S := 0.15
+## Room left to the label past the measured words (px), or it would wrap the last one.
+const ROUNDING := 4.0
 ## Within this share of the screen from its middle a speaker needs no arrow.
 const IN_VIEW := 0.5
 
@@ -126,8 +128,10 @@ func _write(speaker: String) -> void:
 	var panel: Control = row["panel"]
 	panel.modulate.a = clampf((_now() - float(row["born"])) / FADE_S, 0.0, 1.0) * (1.0 if entry.to_me else OVERHEARD_ALPHA)
 	var side := _side(row["body"].get_ref())
+	var before := "◀  " if side < 0 else ""
+	var words := "  %s%s" % [entry.text(), "  ▶" if side > 0 else ""]
 	var who := "[b][color=#%s]%s[/color][/b]" % [ServiceStyle.ACCENT.to_html(false), _plain(entry.name)]
-	var bbcode := "%s%s  %s%s" % ["◀  " if side < 0 else "", who, _plain(entry.text()), "  ▶" if side > 0 else ""]
+	var bbcode := before + who + _plain(words)
 	if bbcode == row["bbcode"]:
 		return
 	row["bbcode"] = bbcode
@@ -135,11 +139,33 @@ func _write(speaker: String) -> void:
 	var label: RichTextLabel = row["label"]
 	label.add_theme_font_size_override("normal_font_size", size)
 	label.add_theme_font_size_override("bold_font_size", size)
-	# As wide as the words, up to the widest line; then it wraps.
-	var words := "%s  %s  ▶" % [entry.name, entry.text()]
-	var wide: float = ServiceStyle.FONT_BOLD.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	label.custom_minimum_size.x = minf(wide + 8.0, get_viewport().get_visible_rect().size.x * WIDTH_SHARE - 30.0)
+	var widest: float = get_viewport().get_visible_rect().size.x * WIDTH_SHARE - 30.0
+	label.custom_minimum_size.x = fitting_width(before, entry.name, words, size, widest)
 	label.text = bbcode
+
+
+## The narrowest width (px) that holds [param before], the bold [param who] and [param words] in as few lines as
+## [param widest] does: the background hugs the words, and a long line is cut in even ones, not with a word left alone.
+static func fitting_width(before: String, who: String, words: String, size: int, widest: float) -> float:
+	var text := TextParagraph.new()
+	text.add_string(before, ServiceStyle.FONT, size)
+	text.add_string(who, ServiceStyle.FONT_BOLD, size)
+	text.add_string(words, ServiceStyle.FONT, size)
+	var whole := ceilf(text.get_non_wrapped_size().x) + ROUNDING
+	if whole <= widest:
+		return whole
+	text.width = widest - ROUNDING
+	var lines := text.get_line_count()
+	var low := widest / lines * 0.5
+	var high := widest
+	while high - low > 4.0:
+		var middle := (low + high) * 0.5
+		text.width = middle - ROUNDING
+		if text.get_line_count() <= lines:
+			high = middle
+		else:
+			low = middle
+	return ceilf(high)
 
 
 ## What a person typed is text, never markup.
