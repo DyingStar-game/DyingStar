@@ -25,7 +25,8 @@ Elles passent avant le reste du document, qui n'est pas encore réécrit.
 - **Muet** (6) : la sanction coupe aussi la parole de proximité.
 - **Citoyens qui parlent en même temps** (7) : 6 par serveur pour commencer, puis mesurer.
 - **Saluer** (8) : voir « Geste de salut » plus bas.
-- **Noms inconnus** tant que la personne ne s'est pas présentée, pour les PNJ et les citoyens. Entre joueurs, le nom reste visible.
+- **Noms inconnus** tant que la personne ne s'est pas présentée, pour les PNJ, les citoyens et les
+  joueurs. Aucun nom au-dessus des têtes : une fois donné, il se lit dans les sous-titres et l'invite « Parler à … ».
 
 La parole a son propre canal réseau (zone 3 de `player_def.json`, 10 m : la voix et un pas), des deux côtés (jeu et Horizon).
 C'est lui seul qui borne la portée ; il était à 200 m, avec la position.
