@@ -146,6 +146,11 @@ func yaw_of(citizen: int) -> float:
 	return _yaw[citizen] if citizen < _yaw.size() else 0.0
 
 
+## The pose [param citizen] is drawn in: [clip, at (s)], [] when not drawn close up.
+func pose_of(citizen: int) -> Array:
+	return _near.pose_of(citizen)
+
+
 ## How many citizens are drawn now.
 func drawn() -> int:
 	return _capsules.count()

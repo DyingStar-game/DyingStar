@@ -168,6 +168,14 @@ func _look_at_someone(slot: Slot, people: Array, delta: float) -> void:
 		slot.face.set(&"gaze_point", to_global(closest + Vector3.UP * EYES_M))
 
 
+## The clip the puppet of [param citizen] plays and where it is in it (s): [clip, at], [] without a puppet.
+func pose_of(citizen: int) -> Array:
+	var slot: Slot = _by_citizen.get(citizen)
+	if slot == null or not slot.shown or slot.anim == null or slot.anim.current_animation == "":
+		return []
+	return [StringName(slot.anim.current_animation), slot.anim.current_animation_position]
+
+
 func active_count() -> int:
 	return _by_citizen.size()
 

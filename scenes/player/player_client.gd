@@ -2823,6 +2823,9 @@ const LOOK_GRACE_S: float = 0.4
 
 ## Whether this avatar's look came from the network (its `appearance` property).
 var _look_received: bool = false
+## The look replicated for this body, and the citizen it stands for meanwhile (the `lent` property), {} for none.
+var _own_look: String = ""
+var _citizen: Dictionary = {}
 
 
 ## Every avatar wears a look of its own. The one the server holds (`appearance`, see _wear_appearance)
@@ -2879,6 +2882,37 @@ func _wear_appearance(text: String) -> void:
 		looks.set_appearance(look)
 	if not player.remote_player:
 		CharacterStore.confirm(text)
+
+
+## This body stands for a citizen of a village's crowd ([param lent]: CrowdBorrowServer), or no more (null): their body,
+## colours, size and pose at once. Drawn here from the plan as the crowd draws them: the replicated look comes up to a
+## second later, and has neither their size nor their pose.
+func _stand_for_citizen(lent: Variant) -> void:
+	var citizen: Dictionary = lent if lent is Dictionary else {}
+	if citizen == _citizen:
+		return
+	_citizen = citizen
+	if _wrist_model != null:
+		_wrist_model.visible = citizen.is_empty()  # the crowd wears none
+	var looks := _looks()
+	var animator = player.puppet.get_node_or_null("CharacterAnimator") if player.puppet != null else null
+	if citizen.is_empty():
+		if animator != null:
+			animator.set_size(1.0, 1.0)
+		if _own_look != "":
+			_wear_appearance(_own_look)
+		return
+	var village_seed := int(citizen.get("s", 0))
+	var number := int(citizen.get("c", 0))
+	_look_received = true
+	if looks != null:
+		looks.dye = CrowdLooks.dye_of(village_seed, number)
+		looks.set_appearance(CrowdLooks.citizen_look(village_seed, number))
+	if animator != null:
+		animator.set_size(CrowdLooks.width_of(village_seed, number), CrowdLooks.height_of(village_seed, number))
+		var pose: Array = CrowdTalk.pose_of(get_tree(), str(citizen.get("v", "")), number)
+		if not pose.is_empty():
+			animator.take_pose(pose[0], pose[1])
 
 
 func _looks() -> HumanAppearance:
@@ -3102,8 +3136,12 @@ func client_channel_data_update(data: Dictionary) -> void:
 			data["rotation"]["y"],
 			data["rotation"]["z"]
 		)
+	if data.has("lent") and player.remote_player:
+		_stand_for_citizen(data["lent"])  # before the look, which must not undress the citizen
 	if data.has("appearance"):
-		_wear_appearance(str(data["appearance"]))
+		_own_look = str(data["appearance"])
+		if _citizen.is_empty():
+			_wear_appearance(_own_look)
 	if data.has("flashlight"):
 		var torch_on := bool(data["flashlight"])  # replicated torch state (owner + remotes)
 		# Click only on a REAL flip, and never on the state a remote player spawns with (a torch that

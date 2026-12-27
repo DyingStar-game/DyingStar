@@ -3,11 +3,12 @@ extends Node
 
 ## SERVER: lends a citizen of a village's background crowd to a talking NPC. A player asks to talk to citizen N of a village
 ## ("crowd_talk" action); this checks it against the same plan the clients draw (CrowdScene), takes a free "parleur" of this
-## server from [CrowdBorrows], puts the parleur's body where the citizen stands, in the citizen's look, and tells it who it
-## is (the `lent` player property, relayed by the NPC gateway to the NPC's client, which plays the citizen's persona). The
+## server from [CrowdBorrows], puts the parleur's body where the citizen stands and says who it stands for: the `lent` player
+## property, by which the players' clients dress it (PlayerClient) and the NPC's client, through the NPC gateway, plays the
+## citizen's persona. The
 ## citizen is hidden on every client meanwhile (the village's `crowd_held`). When the talk is over the parleur walks to
 ## where the plan has the citizen by now, and the two are exchanged there (or at once if nobody sees it): the parleur goes
-## back where it was, in its own look, and the citizen shows again.
+## back where it was, itself again, and the citizen shows again.
 ##
 ## The brain stays in the NPC client: this only does what the world's authority does (who stands where, what they look like).
 ##
@@ -42,7 +43,7 @@ var body_of: Callable = func(uuid: String) -> Node3D:
 var bodies: Callable = func() -> Array: return get_tree().get_nodes_in_group("player")
 
 var _table := CrowdBorrows.new()
-## npc uuid -> where it was and how it looked, to put it back: { parent: Node, local: Vector3, look: String }.
+## npc uuid -> where it was, to put it back: { parent: Node, local: Vector3 }.
 var _origin: Dictionary = {}
 ## npc uuid -> the lines said so far in its talk ([method _lines_said]), to notice a word.
 var _said: Dictionary = {}
@@ -187,9 +188,8 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
 	var work := CrowdPlan.place_of(seed_value, citizen, CrowdPlan.KIND_WORK, places, 2)
-	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position, "look": _look_of(npc) }
+	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position }
 	_stand.call_deferred(npc, village, seen["local"], yaw if is_finite(yaw) else 0.0, village.to_local(player.global_position))
-	_set_look(npc, look.encode())
 	_said[npc_id] = -1
 	npc.call("server_send_properties_to_client", { "lent": {
 		"c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
@@ -223,8 +223,6 @@ func _hand_back(npc_id: String) -> void:
 	if not origin.is_empty():
 		if is_instance_valid(origin["parent"]):
 			npc.call_deferred("server_teleport_to", origin["parent"], origin["local"])
-		if str(origin["look"]) != "":
-			_set_look(npc, str(origin["look"]))
 
 
 ## Where the citizen is now: `{ local, world }` (village frame and world), as the clients draw them; {} when not seen,
@@ -272,16 +270,6 @@ func _village(uuid: String) -> Node3D:
 
 func _player(uuid: String) -> Node3D:
 	return body_of.call(uuid)
-
-
-## The look an NPC wears now (its replicated `appearance`), to give it back.
-func _look_of(npc: Node) -> String:
-	var a: Variant = npc.get("appearance")
-	return str(a) if a != null else ""
-
-
-func _set_look(npc: Node, text: String) -> void:
-	npc.call("server_set_appearance", text)
 
 
 ## Numbered: the player's properties are sent again at each of their changes, a refusal must be said once.

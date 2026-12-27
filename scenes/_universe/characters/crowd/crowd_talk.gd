@@ -48,3 +48,13 @@ static func refusal(answer: Variant) -> String:
 ## "Parleur A".
 static func shown_name(name: String, stranger: String = "") -> String:
 	return stranger if name.begins_with(CrowdBorrowServer.PARLEUR_PREFIX) else name
+
+
+## The pose [param citizen] of the village [param uuid] is drawn in here (VillageCrowd.pose_of), [] when it is not.
+static func pose_of(tree: SceneTree, uuid: String, citizen: int) -> Array:
+	for node: Node in tree.get_nodes_in_group(CrowdBorrowServer.POI_VILLAGES.GROUP):
+		var sync := PropSync.of(node)
+		var view := node.get_node_or_null("VillageCrowd") as VillageCrowd
+		if sync != null and sync.uuid == uuid and view != null:
+			return view.pose_of(citizen)
+	return []
