@@ -211,8 +211,8 @@ func test_a_warehouse_refuses_the_players_own_goods_it_buys_no_more() -> void:
 
 
 func test_a_line_the_game_has_an_npc_say_is_read_in_the_players_language() -> void:
-	assert_eq(PlayerClient.said_text("Hello Kira"), "Hello Kira", "what somebody typed: as it was said")
-	var said := PlayerClient.said_text("%%NPC_WAREHOUSE_FULL")
+	assert_eq(PlayerSpeech.text_of("Hello Kira"), "Hello Kira", "what somebody typed: as it was said")
+	var said := PlayerSpeech.text_of("%%NPC_WAREHOUSE_FULL")
 	assert_false(said.begins_with("%%"), "the key is translated, not shown")
 	assert_string_contains(said, "ARES")
 

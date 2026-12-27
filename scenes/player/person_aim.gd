@@ -9,6 +9,12 @@ const REACH_M := SayMessage.RANGE_M
 const CHEST_M := 1.2
 
 
+## Every player and NPC this client knows, by uuid.
+static func people() -> Dictionary:
+	var agent: Node = NetworkOrchestrator.network_agent
+	return agent.players_list if agent != null and "players_list" in agent else {}
+
+
 ## Who [param me] looks at through [param camera] among [param people] (players and NPCs), null for nobody or when a
 ## solid hides them ([param ray]: SightLine.make_ray).
 static func aimed(me: Node3D, camera: Camera3D, people: Array, ray: RayCast3D) -> Node3D:

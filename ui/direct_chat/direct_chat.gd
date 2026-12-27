@@ -366,7 +366,7 @@ func _say(message: String) -> bool:
 	me.client_send_action_to_server({"action": "dialog", "text": text, "lang": TranslationServer.get_locale(),
 			"to": _spoken_to})
 	receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, Globals.player_name))
-	me.client_said(text, _spoken_to)
+	me.speech().said(text, _spoken_to)
 	return true
 
 ## Tell the player in the log that a line was not said, and why (a [constant SayMessage] ERR_* reason).
@@ -621,7 +621,7 @@ func speak(to: String = "") -> void:
 	if can_write:
 		return
 	var me: Player = Player.of(self)
-	var person: Node3D = me.aimed_person() if me != null else null
+	var person: Node3D = me.speech().aimed_person() if me != null else null
 	_spoken_to = to if to != "" else (str(person.get("client_uuid")) if person != null else "")
 	var listener: String = "" if _spoken_to == "" else tr("%%CHAT_SOMEONE_HERE")
 	if person != null and str(person.get("client_uuid")) == _spoken_to:
@@ -652,7 +652,7 @@ func _stop_talking() -> void:
 ## Take who the player looks at as the listener, and name them in the empty input line.
 func _choose_listener() -> void:
 	var me: Player = Player.of(self)
-	var person: Node3D = me.aimed_person() if me != null else null
+	var person: Node3D = me.speech().aimed_person() if me != null else null
 	_spoken_to = str(person.get("client_uuid")) if person != null else ""
 	_show_listener(CrowdTalk.shown_name(str(person.name), tr("%%CHAT_SOMEONE_HERE")) if person != null else "")
 

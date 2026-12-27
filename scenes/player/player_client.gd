@@ -96,7 +96,6 @@ const OWN_CATCH_UP_RATE: float = 25.0
 ## Created by Player as a child node (so it gets its own _process / _unhandled_input from the engine);
 ## it reaches the shared body, nodes and state through `player`. (Filled in incrementally.)
 
-const PersonAim := preload("res://scenes/player/person_aim.gd")
 const CrowdTalk := preload("res://scenes/_universe/characters/crowd/crowd_talk.gd")
 
 ## The body / facade this role drives (a Player). Untyped ON PURPOSE: typing it `Player` would create a
@@ -114,9 +113,6 @@ var _name_tag: Label = null
 var _animator = null  # the puppet's CharacterAnimator (untyped, like in setup), null on a rig without one
 ## A refusal said where the prompts are, for FLASH_PROMPT_S (_flash_prompt), and until when (ms).
 var _flash_text: String = ""
-## We asked to talk to a citizen and wait for the answer; the number of the last answer seen.
-var _talk_asked: bool = false
-var _talk_answer: String = ""
 var _flash_until_ms: int = 0
 ## Whether the prompt shown this frame is "put the tool down": about nothing under the crosshair, so
 ## it has no line (_prompt_target).
@@ -128,13 +124,8 @@ var _shared_view: Dictionary = {}
 var _view_check_s: float = 0.0
 var _pointed_at: Vector3 = Vector3.ZERO
 
-var _conversation_text: Label = null
-## An NPC's talk (SpeechBabble), made at its first word.
-var _babble: SpeechBabble = null
-## What is said around us (the owner's).
-var _subtitles: Subtitles = null
-## The last refusal the server sent for a line of ours ("reason:number").
-var _last_say_refusal: String = ""
+## What this body says, and whom ours speaks to.
+var speech: PlayerSpeech = null
 ## Social notifications at the top of the screen (null on a remote avatar — see setup()).
 var _notifications: NotificationStack = null
 ## Whether the notification being pushed is money earned (ChatNetwork.is_gain): it chimes, it does not beep.
@@ -341,6 +332,9 @@ func setup() -> void:
 	var looks := _looks()
 	if looks != null and not player.remote_player:
 		looks.set_life(true)
+	speech = PlayerSpeech.new(player, _screens_root)
+	speech.refused.connect(_flash_prompt)
+	add_child(speech)
 	_wear_default_look.call_deferred()  # deferred: a remote's uuid is set right after it enters the tree
 	_mount_torch()  # every avatar, owner and remote alike: the beam belongs on the head, not on a camera
 	_mount_wrist_datapad(animator)  # every avatar too, before our own body moves to its render layer
@@ -350,7 +344,7 @@ func setup() -> void:
 		# No shadow until the owner's TorchShadowBudget hands one out (the nearest few only).
 		player.flashlight.shadow_enabled = false
 		_setup_name_tag(CrowdTalk.shown_name(str(player.name)))
-		_setup_conversation_text()
+		speech.make_mark(_name_tag_layer(get_tree()))
 		if animator != null:
 			_setup_animation_dormancy(animator)
 		_puppet_meshes.assign(player.puppet.find_children("*", "MeshInstance3D", true, false))
@@ -966,7 +960,7 @@ func _process(_delta: float) -> void:
 
 	# Someone of the village's crowd: they can be talked to.
 	if not player.interact_label.visible and not player._owner_carrying and not _chat_writing() \
-			and (not CrowdTalk.aimed(player.camera).is_empty() or aimed_person() != null):
+			and speech.can_talk():
 		player.interact_label.text = _prompt(&"action", tr("%%HUD_TALK"))
 		player.interact_label.show()
 
@@ -1510,22 +1504,6 @@ func _share_screen_view(delta: float) -> void:
 		ScreenTarget.send(used, {"state": ScreenLock.STATE, "view": view})
 
 
-## The server's answer to "talk to this citizen" (CrowdBorrowServer), sent again with every property of ours: only a new
-## number, after we asked, is an answer. Yes: the input line opens, said to who stands there now.
-func _hear_talk_answer(answer: Variant) -> void:
-	var number: String = str((answer as Dictionary).get("n", "")) if answer is Dictionary else ""
-	var is_new: bool = _talk_asked and number != _talk_answer
-	_talk_answer = number
-	if not is_new:
-		return
-	_talk_asked = false
-	var no: String = CrowdTalk.refusal(answer)
-	if no != "":
-		_flash_prompt(tr(no))
-	elif player.direct_chat != null:
-		player.direct_chat.speak(str(answer.get("npc", "")))
-
-
 ## Say [param text] where the prompts are, in red, for FLASH_PROMPT_S: a key pressed for nothing
 ## (the tool you do not have) answers there, where the eye already is, not in a notification.
 func _flash_prompt(text: String) -> void:
@@ -1902,15 +1880,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
-		if aim == null and not player._owner_carrying:
-			var person: Dictionary = CrowdTalk.aimed(player.camera)
-			if not person.is_empty():
-				_talk_asked = true
-				CrowdTalk.ask(player, person)
-				return
-			if aimed_person() != null and player.direct_chat != null:
-				player.direct_chat.speak()  # it asks us who we look at
-				return
+		if aim == null and not player._owner_carrying and speech.talk():
+			return
 		var target_uuid := str(aim.uuid) if aim != null else ""
 		player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
 		# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
@@ -2738,16 +2709,6 @@ func _screens_root() -> Node:
 	return _screens
 
 
-## The player or NPC we look at and may speak to, null for nobody.
-func aimed_person() -> Node3D:
-	var agent: Node = NetworkOrchestrator.network_agent
-	if agent == null or not "players_list" in agent:
-		return null
-	if _sight_ray == null:
-		_sight_ray = SightLine.make_ray(self)
-	return PersonAim.aimed(player, player.camera, agent.players_list.values(), _sight_ray)
-
-
 static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 	if not is_instance_valid(_tag_layer):
 		_tag_layer = CanvasLayer.new()
@@ -2762,25 +2723,9 @@ static func _name_tag_layer(tree: SceneTree) -> CanvasLayer:
 ## space (immune to the 3D camera), and _update_name_tag positions it over the head every frame.
 func _setup_name_tag(player_name: String) -> void:
 	var layer := _name_tag_layer(get_tree())
-	_name_tag = Label.new()
+	_name_tag = ServiceStyle.over_the_world(Label.new(), 15)
 	_name_tag.text = player_name
-	_name_tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_tag.add_theme_font_size_override("font_size", 15)
-	_name_tag.add_theme_color_override("font_outline_color", Color.BLACK)
-	_name_tag.add_theme_constant_override("outline_size", 6)
-	_name_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_name_tag)
-
-func _setup_conversation_text() -> void:
-	var layer := _name_tag_layer(get_tree())
-	_conversation_text = Label.new()
-	_conversation_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_conversation_text.add_theme_font_size_override("font_size", 26)
-	_conversation_text.add_theme_color_override("font_outline_color", Color.BLACK)
-	_conversation_text.add_theme_constant_override("outline_size", 6)
-	_conversation_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_conversation_text.visible = false  # nothing said yet
-	layer.add_child(_conversation_text)
 
 
 ## Past this distance (m) a remote avatar wears the light skin and eye materials (HumanAppearance.set_detail);
@@ -2820,9 +2765,9 @@ const LOOK_GRACE_S: float = 0.4
 
 ## Whether this avatar's look came from the network (its `appearance` property).
 var _look_received: bool = false
-## The look replicated for this body, and the citizen it stands for meanwhile (the `lent` property), {} for none.
+## The look replicated for this body, and the citizen it stands for meanwhile (the `lent` property).
 var _own_look: String = ""
-var _citizen: Dictionary = {}
+var _stand_in := CitizenStandIn.new()
 
 
 ## Every avatar wears a look of its own. The one the server holds (`appearance`, see _wear_appearance)
@@ -2881,35 +2826,16 @@ func _wear_appearance(text: String) -> void:
 		CharacterStore.confirm(text)
 
 
-## This body stands for a citizen of a village's crowd ([param lent]: CrowdBorrowServer), or no more (null): their body,
-## colours, size and pose at once. Drawn here from the plan as the crowd draws them: the replicated look comes up to a
-## second later, and has neither their size nor their pose.
+## This body stands for a citizen of a village's crowd ([param lent]), or no more (null).
 func _stand_for_citizen(lent: Variant) -> void:
-	var citizen: Dictionary = lent if lent is Dictionary else {}
-	if citizen == _citizen:
+	if not _stand_in.stand_for(lent, _looks(), _animator, get_tree()):
 		return
-	_citizen = citizen
 	if _wrist_model != null:
-		_wrist_model.visible = citizen.is_empty()  # the crowd wears none
-	var looks := _looks()
-	var animator = player.puppet.get_node_or_null("CharacterAnimator") if player.puppet != null else null
-	if citizen.is_empty():
-		if animator != null:
-			animator.set_size(1.0, 1.0)
-		if _own_look != "":
-			_wear_appearance(_own_look)
-		return
-	var village_seed := int(citizen.get("s", 0))
-	var number := int(citizen.get("c", 0))
-	_look_received = true
-	if looks != null:
-		looks.dye = CrowdLooks.dye_of(village_seed, number)
-		looks.set_appearance(CrowdLooks.citizen_look(village_seed, number))
-	if animator != null:
-		animator.set_size(CrowdLooks.width_of(village_seed, number), CrowdLooks.height_of(village_seed, number))
-		var pose: Array = CrowdTalk.pose_of(get_tree(), str(citizen.get("v", "")), number)
-		if not pose.is_empty():
-			animator.take_pose(pose[0], pose[1])
+		_wrist_model.visible = not _stand_in.is_on()  # the crowd wears none
+	if _stand_in.is_on():
+		_look_received = true
+	elif _own_look != "":
+		_wear_appearance(_own_look)
 
 
 func _looks() -> HumanAppearance:
@@ -3041,53 +2967,8 @@ func _notification(what: int) -> void:
 			_dust.release()  # the cloud lives in the parent's frame, not under the body
 		if is_instance_valid(_name_tag):
 			_name_tag.queue_free()
-		if is_instance_valid(_conversation_text):
-			_conversation_text.queue_free()
 		if is_instance_valid(_screens):
 			_screens.queue_free()
-
-## A line said as each player reads it: a translation key (a line the game itself has an NPC say) in
-## their language, anything else as it was said. Pure, for the tests.
-static func said_text(line: String) -> String:
-	return TranslationServer.translate(line) if line.begins_with("%%") else line
-
-
-## The owner's subtitles, made at the first word.
-func subtitles() -> Subtitles:
-	if _subtitles == null:
-		_subtitles = Subtitles.new()
-		_screens_root().add_child(_subtitles)
-	return _subtitles
-
-
-## The owner said [param text] to [param to] (a uuid, "" for nobody): shown too, and "…" for an NPC who will answer.
-func said(text: String, to: String) -> void:
-	subtitles().say(player, tr("%%CHAT_YOU"), text, false)
-	var agent: Node = NetworkOrchestrator.network_agent
-	var listener: Variant = agent.players_list.get(to) if agent != null and "players_list" in agent else null
-	if is_instance_valid(listener) and listener.is_npc:
-		subtitles().expect(listener, CrowdTalk.shown_name(str(listener.name), tr("%%CHAT_SOMEONE")))
-
-
-## Over the head of somebody speaking.
-const SPEAKING_MARK := "…"
-
-
-## This avatar says [param text], to the player [param to] ("" = nobody in particular): in our subtitles and our chat log.
-func _show_said_line(text: String, to: String) -> void:
-	var me: Node3D = PlayerLocation.local_player()
-	if me == null:
-		return
-	var shown := CrowdTalk.shown_name(str(player.name), tr("%%CHAT_SOMEONE"))
-	if me.get("_role") is PlayerClient:
-		var said_around: Subtitles = (me._role as PlayerClient).subtitles()
-		# Nobody named (an older server, a line of a script): the answer we were waiting for is for us.
-		said_around.say(player, shown, text, to == str(me.horizon_id()) if to != "" else said_around.is_expecting(player))
-	if not ("direct_chat" in me) or me.direct_chat == null:
-		return
-	me.direct_chat.receive_message_from_server(
-			ChatMessage.new(text, ChatChannel.ChannelE.SAY,
-					shown))
 
 ## Project the head position to the screen (CPU, double precision) and place the 2D tag there,
 ## centered over the head and hidden when the player is behind the camera.
@@ -3111,16 +2992,11 @@ func _update_name_tag() -> void:
 	if cam == null or cam.is_position_behind(head) \
 			or player.global_position.distance_to(cam.global_position) > NAME_TAG_MAX_DISTANCE:
 		_name_tag.visible = false
-		if _conversation_text != null:
-			_conversation_text.visible = false
+		speech.place_mark(null)
 		return
 	_name_tag.visible = true
 	_name_tag.position = cam.unproject_position(head) - _name_tag.size * 0.5
-	# Conversation line rides just under the name tag, sharing its visibility rules.
-	if _conversation_text != null and not _conversation_text.text.is_empty():
-		_conversation_text.visible = true
-		_conversation_text.position = _name_tag.position \
-				+ Vector2(_name_tag.size.x * 0.5 - _conversation_text.size.x * 0.5, _name_tag.size.y)
+	speech.place_mark(_name_tag)
 
 ## Set the remote player's name tag text (no-op until the tag exists).
 func set_player_name(player_name) -> void:
@@ -3165,7 +3041,7 @@ func client_channel_data_update(data: Dictionary) -> void:
 		_stand_for_citizen(data["lent"])  # before the look, which must not undress the citizen
 	if data.has("appearance"):
 		_own_look = str(data["appearance"])
-		if _citizen.is_empty():
+		if not _stand_in.is_on():
 			_wear_appearance(_own_look)
 	if data.has("flashlight"):
 		var torch_on := bool(data["flashlight"])  # replicated torch state (owner + remotes)
@@ -3177,16 +3053,9 @@ func client_channel_data_update(data: Dictionary) -> void:
 	if data.has("torch_uv"):
 		player.torch_uv = bool(data["torch_uv"])  # replicated UV mode (owner + remotes)
 		player.apply_torch_mode()
-	if data.has("say_rejected") and not player.remote_player:
-		# The server refused a line we said (reason:counter): tell the speaker so it can try again.
-		# Numbered, and sent again with every line we say: only a new number is a new refusal.
-		var refusal: String = str(data["say_rejected"])
-		var reason: String = refusal.split(":")[0] if refusal != _last_say_refusal else ""
-		_last_say_refusal = refusal
-		if player.direct_chat != null:
-			player.direct_chat.show_say_rejected(reason)
-	if data.has("crowd_talk") and not player.remote_player:
-		_hear_talk_answer(data["crowd_talk"])
+	if data.has("is_npc"):
+		player.is_npc = bool(data["is_npc"])
+	speech.receive(data, live)
 	if data.has("carry_prompt") and not player.remote_player:
 		player._carry_prompt = str(data["carry_prompt"])  # server-decided E prompt for the owner
 	if data.has(Player.MINING_TOOL_KEY):
@@ -3361,26 +3230,6 @@ func client_channel_data_update(data: Dictionary) -> void:
 			# into its GORC zone) that the avatar it just built is sitting rather than standing.
 			player.seated_role = str(data["seat"])
 			player.lying_found = not live and player.seated_role == "bed"  # in bed when we first saw it
-		if data.has("is_npc"):
-			player.is_npc = bool(data["is_npc"])
-		if data.has("conversation"):
-			# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
-			# str(null) is the literal "<null>".
-			var line = data["conversation"]
-			var said: String = "" if line == null else said_text(str(line))
-			if _conversation_text != null:
-				# Over the head only a mark, so that one sees WHO speaks: the words are in the subtitles.
-				_conversation_text.text = "" if said.is_empty() else SPEAKING_MARK
-				_conversation_text.visible = not said.is_empty()
-			# What is said NOW is shown and kept in our chat log; a line already up when we arrived (not live) is
-			# not replayed.
-			if live and not said.is_empty():
-				_show_said_line(said, str(data.get("conversation_to", "")))
-				if player.is_npc and player.puppet != null:  # a player has a voice of their own
-					if _babble == null:
-						_babble = SpeechBabble.new()
-						player.puppet.add_child(_babble)
-					_babble.say(said)
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).

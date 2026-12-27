@@ -14,9 +14,9 @@ const WIDTH_SHARE := Subtitles.WIDTH_SHARE
 const FEW_LEFT := 30
 
 var field := LineEdit.new()
-var _who := Label.new()
-var _left := Label.new()
-var _hint := Label.new()
+var _who := ServiceStyle.label("", ServiceStyle.ACCENT, 19, true)
+var _left := ServiceStyle.label("", ServiceStyle.TEXT, 15)
+var _hint := ServiceStyle.over_the_world(ServiceStyle.label("", Color.WHITE), 14, 4)
 
 
 func _init() -> void:
@@ -45,27 +45,20 @@ func _init() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
 	panel.add_child(row)
-	_dress(_who, ServiceStyle.FONT_BOLD, 19, ServiceStyle.ACCENT)
 	row.add_child(_who)
 	field.flat = true
 	field.max_length = SayMessage.MAX_LENGTH
 	field.caret_blink = true
 	field.context_menu_enabled = false
 	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	field.add_theme_font_override("font", ServiceStyle.FONT)
-	field.add_theme_font_size_override("font_size", 19)
+	ServiceStyle.font_of(field, 19)
 	field.add_theme_color_override("font_color", Color.WHITE)
 	for style: String in ["normal", "focus"]:
 		field.add_theme_stylebox_override(style, StyleBoxEmpty.new())
 	field.text_changed.connect(_on_changed)
 	field.text_submitted.connect(_on_submitted)
 	row.add_child(field)
-	_dress(_left, ServiceStyle.FONT, 15, ServiceStyle.TEXT)
 	row.add_child(_left)
-	_dress(_hint, ServiceStyle.FONT, 14, Color.WHITE)
-	_hint.add_theme_color_override("font_outline_color", Color.BLACK)
-	_hint.add_theme_constant_override("outline_size", 4)
-	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_hint)
 
 
@@ -100,10 +93,3 @@ func _on_changed(text: String) -> void:
 func _on_submitted(text: String) -> void:
 	if text.strip_edges() != "":
 		submitted.emit(text)
-
-
-static func _dress(label: Label, font: Font, size: int, colour: Color) -> void:
-	label.add_theme_font_override("font", font)
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", colour)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
