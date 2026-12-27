@@ -46,19 +46,18 @@ const OVAL_MAX: float = 1.2
 const OVAL_COVERED: float = 0.9
 ## Under this many pixels between the eyes' corners the mask is too coarse to tell an outline.
 const MIN_UNIT: float = 24.0
-## What the mask reads over a face's own outline (m): on the photos of 20 people whose faces were scanned (NoW, 2026-12-26), the
-## scan stood before the photo as our head is, the rays above UNDER_JAW 0.5 mm further, 2.7 give or take from one to the next. (On
-## renders of ours it reads 2.1 mm short of it, our cheeks darken more at their edge: never to be measured there. The photos' taken for the
-## same, every face was widened by 2.6 mm a side, and was further from its scan than before, 1.71 mm for 1.63.)
-const MASK_OVER_FACE: float = 0.0005
 ## How much further a smile brings the cheeks' edge (m, per ray of RAYS, for the smile of most people who do: FaceFit's "Smile_Shut" at
-## 1), which the landmarks do not show: on 33 people photographed at rest and smiling (NoW), the face made of the first photo stood before
-## the second. Taken for the face's, it filled out whoever smiled.
-const CHEEKS_SMILING: Array[float] = [0.0024, 0.0024, 0.0021, 0.0012, 0.0006, 0.0, 0.0, 0.0]
+## 1), which the landmarks do not show: on Ava-256's people, at rest and smiling, their own heads stood before both photos
+## (outline_over.tscn, 2026-12-27; a photo from the front tells the rays from the eyes' level down: the two above are taken as the first
+## of these). Taken for the face's, it filled out whoever smiled.
+const CHEEKS_SMILING: Array[float] = [0.0017, 0.0017, 0.0017, 0.001, 0.001, 0.0, 0.0, 0.0]
 ## The widest gap a ray asks for (m), however much further it reads: past it something else was read (another face, a hand).
 const MAX_GAP: float = 0.014
-## How far off its place a ray is read (m): what it counts for against the landmarks and against how much real faces differ.
-const RAY_NOISE: float = 0.00245
+## How far off its place a ray is read (m): what it counts for against the landmarks and against how much real faces differ. One deviation
+## from one to the next of those people at rest. The mask's edge is as a rule within 0.5 mm of their heads', inside it, less than two kinds
+## of photos differ by: it is taken as the face's own. (On renders of ours it reads 2.1 mm short of it, our cheeks darken more at their
+## edge: never to be measured there.)
+const RAY_NOISE: float = 0.0021
 ## What an edge that something else hides counts for, where our head is not even that wide.
 const HIDDEN: float = 0.4
 ## The face's triangles the outline can run through: no further behind the ears' landmarks than this (m; the nape is as wide
@@ -246,8 +245,8 @@ static func gaps(seen: Dictionary, ours: PackedFloat32Array, stood: Dictionary, 
 		var beside: int = seen["beside"][w]
 		var far: bool = absf(turn) > TURNED and signf(turn) == ray.y
 		var near: bool = absf(turn) > TURNED and signf(turn) == -ray.y
-		var over: float = MASK_OVER_FACE + (CHEEKS_SMILING[w % RAYS.size()] * smile if w < 2 * RAYS.size() else 0.0)
-		var gap: float = clampf(edges[w] / float(stood["scale"]) - over - ours[w], -MAX_GAP, MAX_GAP)
+		var smiling: float = CHEEKS_SMILING[w % RAYS.size()] * smile if w < 2 * RAYS.size() else 0.0
+		var gap: float = clampf(edges[w] / float(stood["scale"]) - smiling - ours[w], -MAX_GAP, MAX_GAP)
 		var told: bool = edges[w] >= 0.0 and ours[w] > 0.0 and ray.x < UNDER_JAW and not near and (far or ray.x >= 0.0)
 		var hidden: bool = beside != CLASS_BACKGROUND and beside != CLASS_HAIR
 		if bearded and ray.x >= 0.0 or gap < 0.0 and (bool(seen["covered"][w]) or hidden):

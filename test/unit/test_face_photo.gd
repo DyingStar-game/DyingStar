@@ -469,7 +469,7 @@ func test_what_an_outline_asks_of_our_head() -> void:
 	var jaw: int = PhotoOutline.RAYS.find(60.0)
 	# Facing the camera: each side from the mouth's level to the jaw's corner; the ears' place and the jaw's underside tell nothing.
 	var asked: Array[PackedFloat32Array] = PhotoOutline.gaps(_read_outline(75.0), ours, _standing(0.0))
-	assert_almost_eq(asked[0][left], 0.005 - PhotoOutline.MASK_OVER_FACE, 1e-5, "wider by the gap, less what the mask reads over any face")
+	assert_almost_eq(asked[0][left], 0.005, 1e-5, "wider by the gap")
 	assert_eq([asked[1][left], asked[1][right]], [1.0, 1.0], "both sides count")
 	var smiling: PackedFloat32Array = PhotoOutline.gaps(_read_outline(75.0), ours, _standing(0.0), 1.0)[0]
 	assert_almost_eq(smiling[left], asked[0][left] - PhotoOutline.CHEEKS_SMILING[left], 1e-5, "less what a smile adds to the cheeks")
@@ -531,7 +531,7 @@ func test_a_head_is_made_as_full_as_its_photos_outline() -> void:
 		for further: float in [0.005, -0.005]:
 			var seen: Dictionary = _read_outline(0.0)
 			for w in before.size():
-				seen["edges"][w] = (before[w] + PhotoOutline.MASK_OVER_FACE + further) * float(stood["scale"])
+				seen["edges"][w] = (before[w] + further) * float(stood["scale"])
 			var fuller: CharacterAppearance = PhotoOutline.fit(look, seen, photo, face)
 			var after: PackedFloat32Array = _outline(fuller, photo)
 			var asked: PackedFloat32Array = PhotoOutline.gaps(seen, before, stood)[1]
