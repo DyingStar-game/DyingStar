@@ -14,6 +14,8 @@ const PLACES := 100000
 var transfer_days := 0.0
 ## Hour of the village's day the itinerant workers are home by (0: no curfew).
 var curfew_hour := 0.0
+## Hours the village's day is moved on by, to look at another one (tests, filming); the sky stays as it is.
+var hour_shift := 0.0
 ## An officer's inspection, from and to (unix seconds; to 0: none in sight). It bears on the citizens' whole days that start in it.
 var inspection_from := 0.0
 var inspection_to := 0.0
@@ -33,6 +35,7 @@ static func from_facts(facts: Dictionary) -> CrowdRules:
 	var out := CrowdRules.new()
 	out.transfer_days = clampf(_number(facts.get("transferDays")), 0.0, 3650.0)
 	out.curfew_hour = clampf(_number(facts.get("curfewHour")), 0.0, 24.0)
+	out.hour_shift = clampf(_number(facts.get("hourShift")), -24.0, 24.0)
 	var statuses := CrowdStatus.shares_from(facts.get("statuses"))
 	out.settled_share = snappedf(float(statuses[CrowdStatus.WORKER]) + float(statuses[CrowdStatus.FOREMAN]), 0.0001)
 	var events: Variant = facts.get("events")
@@ -61,13 +64,18 @@ func to_wire() -> String:
 	var who: Array = kept.values()
 	who.sort()
 	return ";".join([String.num(transfer_days, 3), String.num(curfew_hour, 2), String.num(settled_share, 4), str(int(inspection_from)),
-			str(int(inspection_to)), ",".join(who.map(func(c: int) -> String: return str(c)))])
+			str(int(inspection_to)), ",".join(who.map(func(c: int) -> String: return str(c))), String.num(hour_shift, 2)])
+
+
+## [member hour_shift] alone, read at every look. Pure.
+static func hour_shift_of(wire: String) -> float:
+	return wire.get_slice(";", 6).to_float()
 
 
 static func from_wire(wire: String) -> CrowdRules:
 	var out := CrowdRules.new()
 	var parts := wire.split(";")
-	if parts.size() != 6:
+	if parts.size() != 7:
 		return out
 	out.transfer_days = parts[0].to_float()
 	out.curfew_hour = parts[1].to_float()
@@ -75,6 +83,7 @@ static func from_wire(wire: String) -> CrowdRules:
 	out.inspection_from = parts[3].to_float()
 	out.inspection_to = parts[4].to_float()
 	out._keep(Array(parts[5].split(",", false)).map(func(c: String) -> int: return c.to_int()))
+	out.hour_shift = parts[6].to_float()
 	return out
 
 

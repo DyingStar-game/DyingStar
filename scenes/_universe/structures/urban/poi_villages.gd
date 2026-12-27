@@ -749,11 +749,12 @@ func crowd_day_length_s() -> float:
 
 
 ## The time (s) the crowd's day is read at: the shared time, moved on to the sun of the village, so that people are up when
-## it is. The same on every machine.
+## it is; or at the hour the simulator's setting `crowd_hour_shift` asks for. The same on every machine.
 func crowd_time() -> float:
 	var now := Globals.reference_time()
 	var planet := _planet()
-	return now + float(planet.call("solar_shift_s", planet.to_local(global_position), now)) if planet != null else now
+	var ahead: float = planet.call("solar_shift_s", planet.to_local(global_position), now) if planet != null else 0.0
+	return now + ahead + CrowdRules.hour_shift_of(crowd_rules) * CrowdPlan.hour_s(crowd_day_length_s())
 
 
 ## The world positions of the human players within reach of this village's crowd.

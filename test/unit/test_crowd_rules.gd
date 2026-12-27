@@ -8,13 +8,14 @@ const DAY_S := 90000.0
 
 
 func _rules() -> CrowdRules:
-	return CrowdRules.from_facts({ "transferDays": 30.0, "curfewHour": 22.0, "statuses": { "refugee": 0.1, "worker": 0.05, "foreman": 0.03 },
+	return CrowdRules.from_facts({ "transferDays": 30.0, "curfewHour": 22.0, "hourShift": -5.5, "statuses": { "refugee": 0.1, "worker": 0.05, "foreman": 0.03 },
 			"events": { "inspection": [1800000000, 1800043200], "convoy": true }, "kept": [17, 200018] })
 
 
 func test_the_rules_read_back_as_they_were_said_and_an_older_simulator_has_none() -> void:
 	var said := _rules()
 	assert_eq(CrowdRules.from_wire(said.to_wire()).to_wire(), said.to_wire())
+	assert_eq([said.hour_shift, CrowdRules.hour_shift_of(said.to_wire()), CrowdRules.hour_shift_of("")], [-5.5, -5.5, 0.0])
 	assert_eq([said.transfer_days, said.curfew_hour, said.settled_share, said.kept], [30.0, 22.0, 0.08, { 17: 17, 18: 200018 }])
 	var none := CrowdRules.from_facts({})
 	assert_eq([none.transfer_days, none.curfew_hour, none.is_strict(1800000000.0)], [0.0, 0.0, false])
