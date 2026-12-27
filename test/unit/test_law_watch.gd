@@ -240,7 +240,7 @@ func test_a_truck_left_in_a_village_is_seen() -> void:
 	LawWatch.watch({}, get_tree(), NOW + 4)
 	await LawWatch.flush(_call)
 	assert_eq(_said.size(), 1)
-	assert_eq(_said[0][1].measures, {"zone": [], "alarm": "off", "vehicle": "truck"})
+	assert_eq(_said[0][1].measures, {"zone": [], "alarm": "off", "vehicle": "truck", "owner": "nobody"})
 	truck.global_position = Vector3(5000, 0, 0)
 	LawWatch.watch({}, get_tree(), NOW + 5)
 	LawWatch.watch({}, get_tree(), NOW + 7)
@@ -267,3 +267,40 @@ func test_what_the_law_says_to_the_player() -> void:
 	TranslationServer.set_locale(was)
 	assert_eq(ServiceTypes.in_language({"fr": "Oui"}, "de_DE"), "Oui")
 	assert_eq(ServiceTypes.in_language(null, "fr"), "")
+
+
+func test_what_the_service_still_waits_for_is_taken_up_by_a_server_that_starts() -> void:
+	_law("presence", [], 5)
+	var waiting := {"act": "presence", "placeId": VILLAGE, "playerId": "P", "objectId": "P", "lineId": "L1"}
+	LawWatch.adopt([waiting, {"act": "theft", "objectId": "crate"}], NOW)
+	LawWatch.adopt([waiting], NOW + 1.0)
+	assert_eq(LawWatch._episodes.size(), 1, "once, and only what is watched here")
+	await _see_nothing(NOW + 5.0)
+	assert_eq(_said, [], "not told again")
+	await _see_nothing(NOW + 11.0)
+	assert_eq(_said, [["/offences/cleared", {"act": "presence", "objectId": "P", "lineId": "L1"}]])
+
+
+func test_a_law_bears_on_players_unless_it_says_citizens() -> void:
+	assert_true(LawWatch.bears_on({}, false))
+	assert_false(LawWatch.bears_on({}, true))
+	assert_true(LawWatch.bears_on({"subjects": ["npc"]}, true))
+	assert_false(LawWatch.bears_on({"subjects": ["npc"]}, false))
+
+
+func test_the_plate_says_whose_vehicle_it_is() -> void:
+	assert_eq(LawWatch.owner_of("kira", "kira"), "self")
+	assert_eq(LawWatch.owner_of("kira", "orin"), "other")
+	assert_eq(LawWatch.owner_of("", "orin"), "nobody")
+
+
+func test_what_was_reported_is_kept_until_the_service_takes_it() -> void:
+	_law("theft")
+	LawWatch.put_right("theft", "crate")
+	_answer = {"ok": false, "status": 0}
+	await LawWatch.flush(_call)
+	assert_eq(LawWatch._reports.size(), 1, "unreachable: kept")
+	_answer = {"ok": true}
+	await LawWatch.flush(_call)
+	assert_eq(LawWatch._reports.size(), 0)
+	assert_eq(_said[-1], ["/offences/cleared", {"act": "theft", "objectId": "crate"}])

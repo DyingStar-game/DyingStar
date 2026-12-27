@@ -106,8 +106,13 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 		"infra.fine", "infra.compensation":
 			# Charpy's repairs (services ADR 0022): the culprit fined, the holder beaten to the repair paid.
 			return infra_text(type, data)
-		"law.warning", "law.reminder", "law.fine", "law.pardon":
+		"law.warning", "law.reminder", "law.fine", "law.pardon", "law.reward":
 			return law_text(type, data)
+		"law.authorization":
+			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION") % [str(data.get("power", "")), str(data.get("code", ""))]
+		"law.authorization_ended":
+			return TranslationServer.translate("%%NOTIF_LAW_AUTHORIZATION_ENDED") % [str(data.get("power", "")),
+					str(data.get("code", ""))]
 		"place_name_approved":
 			# ARES (the admins) approved the name a discoverer proposed (Discovery): the place, not a who.
 			return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % str(data.get("name", ""))
@@ -167,6 +172,14 @@ static func law_text(type: String, data: Dictionary) -> String:
 			return TranslationServer.translate("%%NOTIF_LAW_REMINDER") % [place, title]
 		"law.pardon":
 			return TranslationServer.translate("%%NOTIF_LAW_PARDON") % [place, title, amount, currency]
+		"law.reward":
+			var won := int(float(data.get("standing", 0)))
+			var said: PackedStringArray = [TranslationServer.translate("%%NOTIF_LAW_THANKS") % [place, title]]
+			if amount > 0:
+				said.append(TranslationServer.translate("%%NOTIF_LAW_REWARD") % [amount, currency])
+			if won > 0:
+				said.append(TranslationServer.translate("%%NOTIF_LAW_PRAISE") % won)
+			return " · ".join(said)
 	var unpaid := int(float(data.get("unpaid", 0)))
 	var parts: PackedStringArray = [TranslationServer.translate("%%NOTIF_LAW_FINE") % [place, title, amount, currency]]
 	if amount == 0 and unpaid == 0:  # the sanction is standing alone

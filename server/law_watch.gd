@@ -14,6 +14,16 @@ extends RefCounted
 const DRIVING := "driving"
 const PARKING := "parking"
 const PRESENCE := "presence"
+## What is told when it happens ([method report]), not watched: goods stolen, stolen goods sold, someone else's home
+## opened, goods brought back.
+const THEFT := "theft"
+const HANDLING := "handling"
+const INTRUSION := "intrusion"
+const RETURN := "return"
+const REPORTED: Array[String] = [THEFT, HANDLING, INTRUSION, RETURN]
+## Whom a law bears on: the players when it does not say.
+const PLAYER := "player"
+const NPC := "npc"
 ## Who notes the offences this file sees: the village's cameras and sensors.
 const DETECTION := "auto"
 ## How long (s) something must last to be an offence: a jolt that throws a truck over the limit is none.
@@ -36,6 +46,8 @@ static var _circles: Dictionary = {}
 static var _drivers: Dictionary = {}
 ## "lineId|object|player" -> an offence under way (_open).
 static var _episodes: Dictionary = {}
+## What happened and is still to be told ([method report], [method put_right]), oldest first: [path, body].
+static var _reports: Array[Array] = []
 static var _flushing := false
 
 
@@ -55,6 +67,28 @@ static func refresh(call: Callable, tree: SceneTree) -> void:
 		_laws = watchable((data as Dictionary).places)
 		var circles: Variant = (data as Dictionary).get("zones")
 		_circles = circles if circles is Dictionary else {}
+		var under_way: Variant = (data as Dictionary).get("underWay")
+		if under_way is Array:
+			adopt(under_way, Globals.reference_time())
+
+
+## The offences the service still leaves time to put right ([param under_way]), taken up as if seen here: a server that
+## has just started, or been handed a village, would otherwise never say they are over, and they would be fined.
+static func adopt(under_way: Array, now: float) -> void:
+	for offence: Variant in under_way:
+		if not offence is Dictionary or str(offence.get("act", "")) not in LINGER_S:
+			continue
+		var player := str(offence.get("playerId", ""))
+		var object := str(offence.get("objectId", ""))
+		var line := str(offence.get("lineId", ""))
+		var id := "%s|%s|%s" % [line, object, player]
+		if _episodes.has(id):
+			continue
+		var fact := {"act": offence.act, "player": player, "object": object, "village": str(offence.get("placeId", "")),
+				"measures": {}}
+		_episodes[id] = _open(fact, {"lineId": line, "graceMinutes": 1}, now).merged({"confirmed": true, "told": true}, true)
+		if offence.act == PARKING and not _drivers.has(object):
+			_drivers[object] = {"player": player, "driven": false, "seen": now}
 
 
 ## The laws of [param places] this file can see for itself, the villages without one left out. Pure.
@@ -62,10 +96,22 @@ static func watchable(places: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for village: Variant in places:
 		var seen: Array = (places[village] as Array).filter(func(law: Variant) -> bool:
-			return law is Dictionary and str(law.get("act", "")) in LINGER_S and DETECTION in (law.get("detections", []) as Array))
+			return law is Dictionary and (str(law.get("act", "")) in LINGER_S or str(law.get("act", "")) in REPORTED) \
+					and DETECTION in (law.get("detections", []) as Array))
 		if not seen.is_empty():
 			out[str(village)] = seen
 	return out
+
+
+## Whether [param law] bears on a simulated citizen ([param npc]), or on a player.
+static func bears_on(law: Dictionary, npc: bool) -> bool:
+	return (NPC if npc else PLAYER) in (law.get("subjects", [PLAYER]) as Array)
+
+
+## Whether a law of [param village] on [param act] bears on it, on a simulated citizen or a player.
+static func _has_law(village: String, act: String, npc: bool = false) -> bool:
+	return _laws.get(village, []).any(func(law: Dictionary) -> bool:
+		return str(law.get("act", "")) == act and bears_on(law, npc))
 
 
 ## Whether [param measures] meet every one of a law's [param conditions]. The same reading as the service's
@@ -127,20 +173,26 @@ static func watch(players: Dictionary, tree: SceneTree, now: float) -> void:
 	var places := _places(tree, now)
 	var facts: Array[Dictionary] = []
 	var driven: Dictionary = {}
+	var npcs: bool = _laws.values().any(func(laws: Array) -> bool:
+		return laws.any(func(law: Dictionary) -> bool: return bears_on(law, true)))
 	for id: Variant in players:
 		var player := players[id] as Player
-		if player == null or not is_instance_valid(player) or not player.is_inside_tree() or player.is_npc:
+		if player == null or not is_instance_valid(player) or not player.is_inside_tree():
+			continue
+		var npc: bool = player.is_npc
+		if npc and not npcs:
 			continue
 		var place := _place_of(places, player.global_position)
 		var vehicle := _driven_by(player)
 		if vehicle != null and vehicle.uuid != "":
 			driven[vehicle.uuid] = true
-			_drivers[vehicle.uuid] = {"player": str(id), "driven": true, "seen": now}
-			if not place.is_empty():
-				facts.append(_fact(DRIVING, str(id), vehicle.uuid, place, _driving_measures(vehicle)))
-		if not place.is_empty():
+			_drivers[vehicle.uuid] = {"player": str(id), "name": str(player.name), "npc": npc, "driven": true, "seen": now}
+			if not place.is_empty() and _has_law(place.id, DRIVING, npc):
+				facts.append(_fact(DRIVING, str(id), vehicle.uuid, place,
+						_driving_measures(vehicle, str(player.name)), npc))
+		if not place.is_empty() and _has_law(place.id, PRESENCE, npc):
 			var on_foot := "no" if is_instance_valid(player._seat_node) else "yes"
-			facts.append(_fact(PRESENCE, str(id), str(id), place, {"on_foot": on_foot}))
+			facts.append(_fact(PRESENCE, str(id), str(id), place, {"on_foot": on_foot}, npc))
 	var unseen := _watch_parked(tree, places, driven, facts, now)
 	note(facts, unseen, now)
 
@@ -161,8 +213,10 @@ static func _watch_parked(tree: SceneTree, places: Array[Dictionary], driven: Di
 			continue
 		left.driven = false
 		var place := _place_of(places, vehicle.global_position)
-		if not place.is_empty() and absf(vehicle.forward_speed_kmh()) < STOPPED_KMH:
-			facts.append(_fact(PARKING, left.player, vehicle.uuid, place, {"vehicle": InfraDamages.kind_of(vehicle)}))
+		var npc := bool(left.get("npc", false))
+		if not place.is_empty() and _has_law(place.id, PARKING, npc) and absf(vehicle.forward_speed_kmh()) < STOPPED_KMH:
+			facts.append(_fact(PARKING, left.player, vehicle.uuid, place, {"vehicle": InfraDamages.kind_of(vehicle),
+					"owner": owner_of(vehicle.spawned_by.name, str(left.get("name", "")))}, npc))
 	for uuid: String in unseen:
 		if now - float(_drivers[uuid].seen) > FORGET_S:
 			_drivers.erase(uuid)
@@ -174,7 +228,7 @@ static func _watch_parked(tree: SceneTree, places: Array[Dictionary], driven: Di
 static func note(facts: Array[Dictionary], unseen: Dictionary, now: float) -> void:
 	for fact: Dictionary in facts:
 		for law: Dictionary in _laws.get(fact.village, []):
-			if str(law.get("act", "")) != fact.act or not meets(law.get("conditions", []), fact.measures):
+			if str(law.get("act", "")) != fact.act or not bears_on(law, fact.get("npc", false)) or not meets(law.get("conditions", []), fact.measures):
 				continue
 			var id := "%s|%s|%s" % [law.get("lineId", ""), fact.object, fact.player]
 			if not _episodes.has(id):
@@ -222,6 +276,11 @@ static func flush(call: Callable) -> void:
 	if _flushing:
 		return
 	_flushing = true
+	while not _reports.is_empty():
+		if not await _tell(call, _reports[0][0], _reports[0][1]):
+			_flushing = false
+			return
+		_reports.pop_front()
 	for id: String in _episodes.keys():
 		var episode: Dictionary = _episodes.get(id, {})
 		if episode.is_empty() or not episode.confirmed:
@@ -238,6 +297,43 @@ static func flush(call: Callable) -> void:
 		if _episodes.get(id) == episode:
 			_episodes.erase(id)
 	_flushing = false
+
+
+## [param player_id] did [param act] to [param object] at [param where] (a node there): told to the service when a law of
+## that village bears on it. It happened, once: nothing is watched, [method put_right] says it was undone.
+static func report(act: String, player_id: String, object: String, where: Node3D, measures: Dictionary) -> void:
+	var now := Globals.reference_time()
+	var place := _place_at(where, now)
+	if place.is_empty() or player_id == "":
+		return
+	var fact := _fact(act, player_id, object, place, measures)
+	if not _laws.get(place.id, []).any(func(law: Dictionary) -> bool:
+			return str(law.get("act", "")) == act and bears_on(law, false) and meets(law.get("conditions", []), fact.measures)):
+		return
+	var body: Dictionary = _open(fact, {}, now).body
+	body.erase("lineId")
+	body.key = "%s:%s:%s:%d" % [act, object, player_id, int(now)]
+	_reports.append(["/offences", body])
+
+
+## What was done to [param object] by [param act] was undone: in time, the service forgets it.
+static func put_right(act: String, object: String) -> void:
+	if not _laws.is_empty():
+		_reports.append(["/offences/cleared", {"act": act, "objectId": object}])
+
+
+## Whether a law on [param act] is really in force (not on trial) for the players at [param where].
+static func in_force(act: String, where: Node3D) -> bool:
+	var place := _place_at(where, Globals.reference_time())
+	return not place.is_empty() and _laws.get(place.id, []).any(func(law: Dictionary) -> bool:
+		return str(law.get("act", "")) == act and bool(law.get("enforced", false)) and bears_on(law, false))
+
+
+## The village with laws [param where] stands in, {} for none.
+static func _place_at(where: Node3D, now: float) -> Dictionary:
+	if _laws.is_empty() or where == null or not where.is_inside_tree():
+		return {}
+	return _place_of(_places(where.get_tree(), now), where.global_position)
 
 
 ## True when the service took [param body], or refused it for good.
@@ -311,11 +407,13 @@ static func _place_of(places: Array[Dictionary], at: Vector3) -> Dictionary:
 	return {}
 
 
-static func _fact(act: String, player: String, object: String, place: Dictionary, more: Dictionary) -> Dictionary:
+static func _fact(act: String, player: String, object: String, place: Dictionary, more: Dictionary,
+		npc: bool = false) -> Dictionary:
 	var measures := {"zone": _zones_at(place), "alarm": place.alarm}
 	if place.hour != null:
 		measures.hour = snappedf(place.hour, 0.01)
-	return {"act": act, "player": player, "object": object, "village": place.id, "measures": measures.merged(more)}
+	return {"act": act, "player": player, "object": object, "village": place.id, "npc": npc,
+			"measures": measures.merged(more)}
 
 
 ## Every zone the spot of [param place] is in: the kinds of place marked in the scenes, then the circles the laws name.
@@ -349,8 +447,16 @@ static func _driven_by(player: Player) -> Vehicle:
 	return seat.vehicle() as Vehicle
 
 
-static func _driving_measures(vehicle: Vehicle) -> Dictionary:
+## Whose vehicle it is to [param driver]: [param plate] is the name on it, of who had it delivered. Pure.
+static func owner_of(plate: String, driver: String) -> String:
+	if plate == "":
+		return "nobody"
+	return "self" if plate == driver or driver == "" else "other"
+
+
+static func _driving_measures(vehicle: Vehicle, driver: String) -> Dictionary:
 	return {
+		"owner": owner_of(vehicle.spawned_by.name, driver),
 		"vehicle": InfraDamages.kind_of(vehicle), "speed": snappedf(absf(vehicle.forward_speed_kmh()), 0.1),
 		"lights": "yes" if vehicle.is_headlights_on() else "no",
 		"load": snappedf(vehicle.get_cargo_mass() / maxf(vehicle.max_payload, 1.0) * 100.0, 0.1),
@@ -363,4 +469,5 @@ static func clear() -> void:
 	_circles = {}
 	_drivers = {}
 	_episodes = {}
+	_reports = []
 	_flushing = false

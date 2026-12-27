@@ -23,6 +23,7 @@ extends RefCounted
 ##   reserved_for  shelved, kept for a transport: {mission, title, name, ids} — who may take it off the shelf
 ##   for_mission  taken off a shelf for a transport, until it is delivered: {id, title, name, ids} — the plate
 ##               says MISSION, and TransportReservations counts it as on its way
+##   stolen      {from, by, victim, at}, found, left_by, left_at: what became of it (WarehouseDelivery), never shown
 
 const KIND_CRUSHED := "crushed"
 const KIND_INGOT := "ingot"
@@ -89,6 +90,8 @@ static func refined(crushed_content: Dictionary) -> Dictionary:
 	# A mission's ore gives a mission's ingots: the load keeps its mark through the refinery.
 	if crushed_content.get("for_mission") is Dictionary:
 		out["for_mission"] = crushed_content["for_mission"]
+	if crushed_content.get("stolen") is Dictionary:
+		out["stolen"] = crushed_content["stolen"]  # melted down, still stolen
 	return out
 
 
@@ -135,6 +138,15 @@ static func crushed_purity(input_purity: float, roll: float, spread: float = 0.0
 static func holder_of(content: Dictionary) -> String:
 	var carrier := str(content.get("carrier_id", ""))
 	return carrier if carrier != "" else str(content.get("miner_id", ""))
+
+
+## What the plate shows of [param content]: without what became of the crate, which would make a drawing of its own for
+## each crate put down.
+static func shown(content: Dictionary) -> Dictionary:
+	var out := content.duplicate()
+	for mark: String in ["stolen", "found", "left_by", "left_at"]:
+		out.erase(mark)
+	return out
 
 
 ## Whether [param content] is a crate of crushed ore (the Crusher's).

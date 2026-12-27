@@ -584,10 +584,10 @@ func _on_box_counter_body_entered(body: Node3D) -> void:
 	var id := _box_uuid(body)
 	if id == "" or pnj_reception_deposited_item.has(id):
 		return
-	# Only a crate its depositor may deposit (their own, a mission partner's) is offered to the
-	# storekeepers: anybody else's stays on the counter (WarehouseDelivery.may_deposit).
+	# Only a crate the warehouse takes from its depositor is offered to the storekeepers: any other stays
+	# on the counter (WarehouseDelivery.outcome_of).
 	var depositor := WarehouseDelivery.depositor_of(body, null)
-	if not await WarehouseDelivery.may_deposit(body, depositor):
+	if await WarehouseDelivery.outcome(body, depositor, uuid) == "":
 		print("[cargo_depot] %s left on the counter: %s may not deposit it" % [id, depositor])
 		return
 	# Nor one the warehouse buys no more: shelved by a storekeeper, it would be given away. Asked of the

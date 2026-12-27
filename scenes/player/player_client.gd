@@ -52,6 +52,8 @@ const REMOTE_HALF_RATE_EXIT: float = 12.0
 ## 32 m and only comes back at 28 is something a player walking back and forth sees, and calls a bug.
 ## The half-rate switch below keeps its hysteresis because nobody can see that one flip.
 const REMOTE_SHADOW_DISTANCE: float = 40.0
+## What the server says of a thing that is somebody else's (_compute_carry_prompt), before and after the first press.
+const THEFT_PROMPTS := {"steal": "%%HUD_STEAL", "steal_sure": "%%HUD_STEAL_SURE", "intrude": "%%HUD_INTRUDE"}
 ## How long (s) a refusal stays where the prompts are (_flash_prompt).
 const FLASH_PROMPT_S: float = 3.0
 ## Farthest (m) the crosshair reaches a 3D screen from the eye (_point_screen).
@@ -927,6 +929,11 @@ func _process(_delta: float) -> void:
 			else:
 				player.interact_label.text = _prompt(&"action",
 						tr("%%HUD_CARRY_NAMED") % what if what != "" else tr("%%HUD_CARRY"))
+			player.interact_label.show()
+		elif player._carry_prompt in THEFT_PROMPTS:
+			# Somebody else's: taking it is a theft, said before the press that does it.
+			player.interact_label.text = _prompt(&"action", tr(THEFT_PROMPTS[player._carry_prompt]))
+			player.interact_label.modulate = SettingsStyle.ALERT_COLOR
 			player.interact_label.show()
 		elif player._carry_prompt == "locked":
 			# A part of a running vehicle: no key to press, only why — in red, it is a refusal.
@@ -1881,14 +1888,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Otherwise pick up / drop. Send the uuid of the carriable under OUR crosshair so the
 		# server grabs exactly that one (its own ray can be slightly off and grab a neighbour).
 		var aim = player._aimed_carriable()
+		if aim == null and not player._owner_carrying and _use_foreign_furniture():
+			return
 		if aim != null or player._owner_carrying or not speech.talk():
 			_take_or_drop(aim)
+
+
+## Under our crosshair, something of somebody else's home: say so, and ask the server, which refuses it, or warns and
+## lets us do it where a law on intrusion is in force. False when there is no such thing.
+func _use_foreign_furniture() -> bool:
+	var target := player.interact_ray.get_collider() as FurnitureTarget if player.interact_ray.is_colliding() else null
+	if target == null or target.refusal(player) == "" or not _seen(target):
+		return false
+	_flash_prompt(tr("%%HUD_NOT_YOURS"))
+	target.interact(player)
+	return true
 
 
 ## Take [param aim], what is under our crosshair (null: nothing), or put down what we carry.
 func _take_or_drop(aim: Variant) -> void:
 	var target_uuid := str(aim.uuid) if aim != null else ""
 	player.client_send_action_to_server({"action": "action", "target_uuid": target_uuid})
+	if player._carry_prompt in THEFT_PROMPTS:
+		return  # a warning first: the server says when it is in our hands
 	# Reaching for something, or putting the load down: the clothes rustle on the key, for the owner
 	# (the others hear the pick-up from the replicated `carrying`). Only for what can be taken: a
 	# piece still too heavy rustled as if grabbed and stayed on the ground (playtest 2026-11-10).

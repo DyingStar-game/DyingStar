@@ -122,6 +122,7 @@ var _usim_url: String = ""
 var _law_url: String = ""
 var _http: HTTPRequest = null
 var _client: HttpClient = null
+var _law_client: HttpClient = null
 var _timer: Timer = null
 
 ## player uuid -> {onFoot: bool, passenger: bool}. The authority for the two seat flags: set when
@@ -165,6 +166,11 @@ func _ready() -> void:
 	_http.timeout = TIMEOUT_S
 	add_child(_http)
 	_client = HTTP_CLIENT.new(_http)
+	# The laws have their own: a client sends one call at a time, and theirs come every second.
+	var law_http := HTTPRequest.new()
+	law_http.timeout = TIMEOUT_S
+	add_child(law_http)
+	_law_client = HTTP_CLIENT.new(law_http)
 	_timer = Timer.new()
 	_timer.wait_time = INTERVAL_S
 	_timer.autostart = true
@@ -320,12 +326,16 @@ func credit_mined(player_id: String, good_type: String, units: int) -> void:
 ## True when the inventory accepted it (the caller may wait for that: WarehouseDelivery does).
 ## [param sell]: the goods are the player's own (WarehouseDelivery.is_sellable) -- what their missions do
 ## not count of a drop into a warehouse is sold to the federation (services ADR 0016).
+## [param seller]: who is paid, the player themselves when not named (stolen goods pay who brings them).
 func drop_carried(player_id: String, good_type: String, units: int, destination: Dictionary,
-		move_key: String = "", sell: bool = false) -> bool:
+		move_key: String = "", sell: bool = false, seller: String = "") -> bool:
 	if not await _carried_delta(player_id, good_type, -units, {"to": destination}):
 		return false
 	if not sell:
 		_report_goods_move(player_id, good_type, units, "drop", destination, move_key)
+		return true
+	if seller != "" and seller != player_id:
+		_sell(seller, good_type, units, str(destination.get("holderId", "")), move_key)
 		return true
 	var counted: int = await _report_goods_move(player_id, good_type, units, "drop", destination, move_key)
 	var surplus := sale_quantity(units, counted)
@@ -390,6 +400,12 @@ func load_carried(player_id: String, good_type: String, units: int, source: Dict
 		return false
 	_report_goods_move(player_id, good_type, units, "load", source, move_key)
 	return true
+
+
+## Goods move between [param player_id]'s hands and [param warehouse] outside any mission: stolen from it
+## ([param units] > 0), or given back (< 0). True when the inventory accepted it.
+func move_unreported(player_id: String, good_type: String, units: int, warehouse: Dictionary) -> bool:
+	return await _carried_delta(player_id, good_type, units, {"from" if units > 0 else "to": warehouse})
 
 
 ## Tell the mission service that goods really moved between [param player_id] and a warehouse — a
@@ -489,7 +505,7 @@ func _sync_damages() -> void:
 
 ## The law service's internal API.
 func law_internal(method: HTTPClient.Method, path: String, body: Variant) -> Dictionary:
-	return await _internal(_law_url != "" and _is_active(), _law_url, method, path, body)
+	return await _internal(_law_url != "" and _is_active(), _law_url, method, path, body, _law_client)
 
 
 ## Read the laws in force in the villages this server holds (LawWatch).
@@ -523,13 +539,13 @@ func inventory_internal(method: HTTPClient.Method, path: String, body: Variant) 
 
 
 func _internal(active: bool, base_url: String, method: HTTPClient.Method, path: String,
-		body: Variant) -> Dictionary:
+		body: Variant, client: HttpClient = _client) -> Dictionary:
 	if not active:
 		return {"ok": false, "error": "NOT_CONFIGURED"}
 	var headers: PackedStringArray = await ServiceAuth.authorization_header()
 	if headers.is_empty():
 		return {"ok": false, "error": "NO_SERVICE_TOKEN"}
-	return await _client.request(method, "%s/api/internal%s" % [base_url, path], headers, body)
+	return await client.request(method, "%s/api/internal%s" % [base_url, path], headers, body)
 
 
 ## One `POST .../stacks/{goodType}/carried`. [param counterparty] is empty for a mining credit, and

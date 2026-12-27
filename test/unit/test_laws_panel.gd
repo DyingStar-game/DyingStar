@@ -38,11 +38,11 @@ func test_the_page_builds_and_reads_the_village_the_player_is_in() -> void:
 
 
 func test_a_law_says_what_it_costs() -> void:
-	var line := ServiceTypes.law_line({"title": "Dépôt encombré", "graceMinutes": 10.0, "permits": ["transporteur"],
+	var line := ServiceTypes.law_line({"title": "Dépôt encombré", "graceMinutes": 10.0, "authorizations": ["transporteur"],
 			"steps": [[{"type": "fine", "amount": 200.0}, {"type": "standing", "domain": "transport", "points": 5.0}],
 			[{"type": "fine", "amount": 500.0}]]})
 	assert_eq(line, "Dépôt encombré  ·  200 crédits d'amende · -5 de réputation · davantage en cas de récidive · "
-			+ "10 min pour y remédier · sauf avec le permis : transporteur")
+			+ "10 min pour y remédier · sauf avec l'autorisation : transporteur")
 	assert_string_contains(ServiceTypes.law_line({"title": "Dégâts", "steps": [[{"type": "fine", "amount": 0.0,
 			"per": {"attribute": "cost", "rate": 1.0, "above": 0.0}}]]}), "selon la gravité")
 	assert_eq(ServiceTypes.law_line({"title": "Dégâts", "power": {"name": "ARES", "level": "federation"}}), "[ARES] Dégâts")
