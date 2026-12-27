@@ -2278,6 +2278,8 @@ func _create_player_untraced(event: Dictionary) -> void:
 
 	var spawned_entity_instance = player_scene.instantiate()
 	spawned_entity_instance.name = player_data["name"]
+	# The node's name does not tell who it is: Godot renames it when the body it replaces is still in the same place.
+	spawned_entity_instance.player_display_name = str(player_data["name"])
 
 	# The only place is_npc is set: PlayerServer.setup() trims the NPC body from it once in the tree.
 	if spawn_is_npc(player_data):

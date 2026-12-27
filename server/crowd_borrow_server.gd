@@ -84,6 +84,8 @@ func talk(player: Node, data: Dictionary) -> void:
 	_sync_parleurs()
 	var result := _table.request(who, uuid, citizen, _now())
 	if not bool(result["ok"]):
+		print("[CrowdBorrow] %s refused for citizen %d: %s (%d parleurs here, %d free)" % [who, citizen, result["why"],
+				_table.parleur_count(), _table.free_count()])
 		_tell(player, result)
 		return
 	if not bool(result["joined"]):
@@ -239,7 +241,7 @@ func _where(village: Node3D, snapshot: CrowdSnapshot, citizen: int, hidden_too: 
 func _sync_parleurs() -> void:
 	var here: Dictionary = {}
 	for node: Node in bodies.call():
-		if bool(node.get("is_npc")) and str(node.name).begins_with(PARLEUR_PREFIX):
+		if bool(node.get("is_npc")) and str(node.get("player_display_name")).begins_with(PARLEUR_PREFIX):
 			here[str(node.get("client_uuid"))] = true
 	for id: String in here:
 		_table.add_parleur(id)

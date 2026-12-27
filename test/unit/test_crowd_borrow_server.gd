@@ -8,6 +8,7 @@ class Body extends Node3D:
 	var client_uuid := ""
 	var lines_said := 0
 	var is_npc := false
+	var player_display_name := ""
 	var npc_go_to_position: Variant = null
 	var npc_face_position: Variant = null
 	func server_teleport_to(to: Node, local: Vector3) -> void:
@@ -53,6 +54,25 @@ func test_the_parleur_arrives_the_way_the_citizen_faced_then_turns_to_the_player
 	var front := village.global_basis.inverse() * -npc.global_basis.z
 	assert_almost_eq(front, Vector3(1, 0, 0), Vector3.ONE * 0.001, "a quarter turn from +Z")
 	assert_eq(npc.npc_face_position, Vector3(5, 0, 2))
+
+
+func test_a_parleur_back_before_its_old_body_is_gone_is_still_one() -> void:
+	var home: Node3D = add_child_autofree(Node3D.new())
+	var old := Body.new()
+	old.name = "Parleur A"
+	home.add_child(old)
+	old.queue_free()
+	var back := Body.new()
+	back.name = "Parleur A"
+	back.player_display_name = "Parleur A"
+	back.client_uuid = "a"
+	back.is_npc = true
+	home.add_child(back)
+	assert_false(str(back.name).begins_with("Parleur"), "Godot renamed the node")
+	var server: Node = autofree(CROWD_BORROW_SERVER.new())
+	server.bodies = func() -> Array: return [back]
+	server._sync_parleurs()
+	assert_eq(server._table.parleur_count(), 1)
 
 
 func test_it_walks_back_and_is_exchanged_there_or_out_of_sight() -> void:
