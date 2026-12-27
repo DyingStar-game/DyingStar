@@ -9,6 +9,7 @@ extends RefCounted
 ## animator skips the emote (has_animation guard).
 
 const EMOTES: Dictionary = {
+	"wave": {"text": "%%EMOTE_WAVE", "idle": "emote_wave"},
 	"dance": {"text": "%%EMOTE_DANCE", "idle": "emote_dance"},
 	"celebration": {"text": "%%EMOTE_CELEBRATION", "idle": "emote_celebration"},
 	"crying": {"text": "%%EMOTE_CRYING", "idle": "emote_crying"},
@@ -31,6 +32,7 @@ const EMOTES: Dictionary = {
 
 ## Wheel layout: order + grouping. An entry with "key" is a single emote; one with "keys" is a submenu.
 const WHEEL: Array = [
+	{"key": "wave"},
 	{"key": "dance"},
 	{"key": "celebration"},
 	{"key": "crying"},

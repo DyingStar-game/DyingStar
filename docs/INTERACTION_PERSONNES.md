@@ -29,9 +29,8 @@ C'est lui seul qui borne la portée ; il était à 200 m, avec la position.
 
 **Geste de salut** (essayé en image le 2026-12-26, pas en jeu). Aucun des 254 clips ne s'appelle « saluer », mais dans
 `Idle_Rail_Call` le bras droit salue ; le corps y est penché sur une rambarde. Les rotations du bras droit (épaule, bras,
-avant-bras, main : 4 os) posées sur `Idle` ou `Sitting_Idle` donnent un salut correct, debout et assis, en 2,5 s. Reste à faire :
-entrée et sortie du geste (le bras est déjà à moitié levé au début), emote `wave` dans `EmoteCatalog`, sa clé de traduction, et
-`wave` dans les emotes permises aux PNJ (`npc/src/gateway/act.rs:15`). Les emotes `yes` et `no` existent déjà pour répondre.
+avant-bras, main : 4 os) posées sur `Idle` ou `Sitting_Idle` donnent un salut correct, debout et assis, en 2,5 s. **Écrit le
+2026-12-27** (`gesture_clips.gd`, debout seulement) : emote `wave` dans la roue, et les PNJ la font avec leur premier bonjour. Les emotes `yes` et `no` existent déjà pour répondre.
 
 **Lot 1 écrit le 2026-12-26** (tests unitaires seulement, pas encore essayé en jeu) : viser quelqu'un à 8 m et appuyer sur
 « action » ouvre la saisie « À : lui » ; `conversation_to` ; canal de parole à 10 m ; le PNJ non visé se tait ; le PNJ visé s'arrête et se tourne avant le modèle ; une longue

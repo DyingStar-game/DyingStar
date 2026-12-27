@@ -356,6 +356,7 @@ func setup(player_body, is_local: bool) -> void:
 		_head_cam.stance_switched(BLEND * STANCE_SWITCH_SETTLE)
 	if _anim != null:
 		_anim.animation_finished.connect(_on_anim_finished)
+		GestureClips.add_to(_anim)
 		_idle = _resolve_idle()
 		_play(_idle)  # start on idle at once — never a bare T-pose, even before the state logic runs
 	set_process(_anim != null and anim_set != null)
