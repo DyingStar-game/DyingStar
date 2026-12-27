@@ -5,9 +5,10 @@ extends Node
 ## they give ("estimate": PhotoLook.colours_of, PhotoAppearance.estimate), to check it on real photos. Run headless:
 ##   godot --headless --path . res://tools/character/face_survey/measure_photos.tscn -- --list=<paths.txt> --out=<measures.json>
 ##       [--only=brows|hair|cuts]
-## --only=brows writes the eyebrows' measures alone (PhotoBrows.measure, and the ones they give a dark-haired woman and man, "female" and
-## "male": PhotoBrows.look_for): fast, the face is not segmented. What PhotoBrows.STYLE_MASS is made with, on our renders of each style,
-## and what hair_stats.py learns the brows people have from.
+## --only=brows writes the eyebrows' measures alone (PhotoBrows.measure, where their hairs run, "line": PhotoBrows.line, null where they are
+## not read, and the ones they give a dark-haired woman and man, "female" and "male": PhotoBrows.look_for): fast, the face is not segmented.
+## What PhotoBrows' tables are made with, on our renders (STYLE_MASS_* and brow_lines.py's), and what hair_stats.py learns the brows people
+## have from.
 ## --only=hair writes the hair's shape alone (PhotoHair.measure, as "hair_shape"), without the colours, which take most of
 ## the time: what pack_hair_library.py makes the hair library with, on our renders of its cuts.
 ## --only=cuts reads no photo: --list is a file --only=hair wrote, and each of its heads gets the cut of the library that
@@ -45,8 +46,10 @@ func _ready() -> void:
 		if image == null:
 			continue
 		if args.get("only", "") == "brows":
-			var brows: Dictionary = PhotoBrows.measure(image, detector.call("Detect", image, false))
-			out.append({"path": path.strip_edges(), "brows": brows, "female": PhotoBrows.look_for(brows, true, DARK_HAIR),
+			var found: Dictionary = detector.call("Detect", image, false)
+			var brows: Dictionary = PhotoBrows.measure(image, found)
+			var line: Array = Array(PhotoBrows.line(image, found)).map(func(v: float) -> Variant: return null if is_nan(v) else v)
+			out.append({"path": path.strip_edges(), "brows": brows, "line": line, "female": PhotoBrows.look_for(brows, true, DARK_HAIR),
 					"male": PhotoBrows.look_for(brows, false, DARK_HAIR)})
 			continue
 		var detection: Dictionary = detector.call("Detect", image, true)

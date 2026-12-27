@@ -367,10 +367,15 @@ func test_a_character_is_put_right_by_what_it_shows() -> void:
 	assert_lt(mirror.gaps[1], 0.12, "the photo itself is no way from it")
 	assert_gt(mirror.gaps[0], 2.0 * mirror.gaps[1], "the wide face was")
 	assert_lt(mirror.hair_gaps[1], mirror.hair_gaps[0], "and its hair")
-	assert_almost_eq(mirror.brow_gaps[1], 0.0, 0.35, "the photo's brows are the photo's")
+	assert_lt(mirror.brow_gaps[1], 0.8, "the photo's brows are the photo's (seen a tenth wider, they were a little lower)")
 	# Whatever comes after, the character that showed the nearest is the one kept.
 	var last: Dictionary = mirror.view()
 	var kept: CharacterAppearance = mirror.settle(_as_seen(image, last, 1.1), last)
+	for key in PhotoBrows.SLIDERS:  # (what was seen of its brows since counts too)
+		var id: int = CharacterAppearance.modifier_id(key)
+		assert_almost_eq(float(kept.modifiers.get(id, 0.0)), float(again.modifiers.get(id, 0.0)), 0.1, "its brows where they were: %s" % key)
+		kept.modifiers.erase(id)
+		again.modifiers.erase(id)
 	assert_eq(kept.modifiers, again.modifiers, "the second was the nearest: its face")
 	assert_eq(mirror.gaps.size(), 3, "each picture judged once")
 	assert_eq(same.get_size(), Vector2i(PhotoMirror.SIZE, PhotoMirror.SIZE))
@@ -468,14 +473,28 @@ func test_hair_that_shows_too_light_is_made_darker() -> void:
 	assert_gt(again.hair_eumelanin, first + 0.05, "hair drawn lighter than the photo's is made darker")
 
 
+# Was (2026-12-27): the brows of the round that read the nearest were kept, and one reading in small is off by as much as two
+# styles are: the same photo gave whole brows, then others a quarter of whose hairs were missing.
 func test_brows_are_asked_what_they_lacked() -> void:
+	for female: bool in [true, false]:
+		for style in PhotoBrows.STYLE_LINES.size():
+			for worn: Dictionary in [{"shade": 0, "density": 1.0, "thickness": 0.5}, {"shade": 8, "density": 0.5, "thickness": 0.25}]:
+				worn["style"] = style
+				var told: Dictionary = PhotoBrows.expected(worn, female, 0.9)
+				var found: Dictionary = PhotoBrows.look_for(told, female, 0.9)
+				assert_almost_eq(PhotoBrows.gap_of(told, PhotoBrows.expected(found, female, 0.9)), 0.0, 0.6, "read so, worn so: %s" % worn)
+				if worn["density"] == 1.0:
+					assert_eq(found, worn, "the usual brows of a style are told by what they read")
+	var mirror := PhotoMirror.new({"seen": {"brows": {"head": 0.10, "body": 0.09, "tail": 0.05, "depth": 0.7}}, "look": null, "weights": {},
+			"read": PackedVector3Array()})
+	assert_eq(mirror._brows_asked(), mirror._photo["brows"], "nothing drawn yet: the photo's")
+	mirror._brows_over = {"head": Vector2(0.04, 2.0), "depth": Vector2(-0.2, 1.0)}  # (0.02 heavier than told, twice; paler by 0.2)
+	var next: Dictionary = mirror._brows_asked()
+	assert_almost_eq(float(next["head"]), 0.08, 1e-5, "too heavy at the head on this face: less is asked")
+	assert_almost_eq(float(next["body"]), 0.09, 1e-5, "one that was not read is left")
+	assert_almost_eq(float(next["depth"]), 0.9, 1e-5, "too pale: darker")
 	var want: Dictionary = {"head": 0.10, "body": 0.09, "tail": 0.05, "depth": 0.7}
 	var shown: Dictionary = {"head": 0.12, "body": 0.09, "tail": -1.0, "depth": 0.9}
-	var next: Dictionary = PhotoBrows.corrected(want, want, shown, 1.0)
-	assert_almost_eq(float(next["head"]), 0.08, 1e-5, "too heavy at the head: less is asked")
-	assert_almost_eq(float(next["body"]), 0.09, 1e-5)
-	assert_almost_eq(float(next["tail"]), 0.05, 1e-5, "one that was not read is left")
-	assert_almost_eq(float(PhotoBrows.corrected(want, want, shown, 0.5)["depth"]), 0.6, 1e-5, "half the way")
 	assert_almost_eq(PhotoBrows.gap_of(want, want), 0.0, 1e-6)
 	assert_gt(PhotoBrows.gap_of(want, shown), 1.0, "further than one spread of what a style reads")
 	assert_eq(PhotoBrows.gap_of({}, shown), 0.0, "nothing read on the photo, nothing to judge")
@@ -492,31 +511,33 @@ func test_a_brows_hairs_are_put_where_the_photos_are() -> void:
 		return
 	var image: Image = load(FACE).get_image()
 	image.convert(Image.FORMAT_RGB8)
-	var mirror := PhotoMirror.new(FaceFromPhoto.make([image] as Array[Image]))
-	var from: Dictionary = mirror.view()
+	var made: Dictionary = FaceFromPhoto.make([image] as Array[Image])
+	var from: Dictionary = PhotoMirror.new(made).view()
 	var picture: Image = _as_seen(image, from)
 	var seen: Dictionary = FaceFromPhoto.detector().call("Detect", picture, true)
 	var points: PackedVector3Array = seen["points"]
 	var pupils: float = points[468].distance_to(points[473])
-	var brows: Array[int] = []
-	for brow: Array in PhotoBrows.BROWS:
-		for edge: Array in brow:
-			brows.append_array(edge)
-	var plain := PackedVector2Array()
-	for point: Vector3 in points:
-		plain.append(PhotoMirror.corner(from) + Vector2(point.x, point.y) * PhotoMirror.pixel(picture, from))
-	var same: PackedVector2Array = mirror._on_photo(seen, picture, from)
 	# The same face, the strip its brows are in laid lower, its landmarks where they were.
 	var lower: int = roundi(0.03 * pupils)
 	var low: Image = picture.duplicate()
 	var strip := Rect2i(0, roundi(minf(points[105].y, points[334].y) - 0.16 * pupils), picture.get_width(), roundi(0.3 * pupils))
 	low.blit_rect(picture, strip, strip.position + Vector2i(0, lower))
-	var moved: PackedVector2Array = mirror._on_photo(seen, low, from)
-	var further: float = 0.0
-	for i in plain.size():
-		if brows.has(i):
-			assert_lt(same[i].distance_to(plain[i]) / PhotoMirror.pixel(picture, from), 0.02 * pupils, "the photo's own brows are where they are")
-			further += (moved[i].y - same[i].y) / PhotoMirror.pixel(picture, from) / brows.size()
-		else:
-			assert_eq(moved[i], plain[i], "nothing else moves")
-	assert_almost_eq(further, float(lower), 0.012 * pupils, "hairs that show lower are told so")
+	var asked: Array[PackedFloat32Array] = []
+	for shown: Image in [picture, low]:
+		var mirror := PhotoMirror.new(made)
+		mirror._judge_brows(seen, shown, from)
+		asked.append(mirror._line_lacks())
+	var worn: PackedFloat32Array = PhotoBrows.added(CreatorLimits.limit(made["look"]))
+	for k in worn.size():
+		if is_nan(asked[0][k]):
+			continue
+		assert_almost_eq(asked[0][k], worn[k], 0.02, "a face that shows its photo's brows asks for those it wears")
+		assert_almost_eq(asked[1][k] - asked[0][k], lower / pupils, 0.012, "hairs that show lower are to be higher by as much")
+	assert_false(is_nan(asked[0][2]), "(they are read)")
+	# What a face's brows would be with none is its own: a second picture tells it better, whatever the brows worn then.
+	var mirror := PhotoMirror.new(made)
+	mirror._judge_brows(seen, picture, from)
+	(mirror.look() as CharacterAppearance).eyebrows = (mirror.look().eyebrows + 1) % PhotoBrows.STYLE_LINES.size()
+	mirror._judge_brows(seen, picture, from)
+	var next: PackedFloat32Array = PhotoBrows.added(CreatorLimits.limit(mirror.look()))
+	assert_almost_eq(mirror._line_lacks()[2], 0.5 * (worn[2] + next[2]), 0.02)

@@ -322,15 +322,21 @@ func test_a_look_is_made_from_nothing_but_a_photo() -> void:
 	assert_lt(CreatorLimits.load_of(made), CreatorLimits.budget() + 0.01, "within the creator's limits: shown as fitted")
 	# As the mirror has it built again (PhotoMirror), read on its drawing as a face is on a photo. (Was, 2026-12-26: what our renders show as a
 	# rule was taken off the first time only, and a character that showed as its photo came back with smaller eyes, a wider mouth and a
-	# narrower nose.)
+	# narrower nose.) Its brows' hairs show where the photo has them: they add to its face what they must.
 	var usual: PackedVector3Array = FaceFitData.load_shared().usual_of(FaceFitData.Reading.PHOTO)
-	var again: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual})["look"]
-	assert_lt(_furthest_moved(made, again, []), 0.03, "a character that shows what its photo does stays as it is")
-	# Its brows read 2 mm under where they are asked: they go up, and nothing else of the face is touched. (Was: the whole face was fitted
+	var line: PackedFloat32Array = PhotoBrows.added(made)
+	var again: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual, "line": line})["look"]
+	var moved: float = _furthest_moved(made, again, [])
+	gut.p("shown as its photo, its sliders move by %.3f at most (%s)" % [moved, again.modifiers.keys().filter(func(id: int) -> bool:
+			return absf(float(again.modifiers[id]) - float(made.modifiers.get(id, 0.0))) > 0.02).map(func(id: int) -> String:
+			return String(CharacterAppearance.catalogue()["modifiers"][id]["key"]))])
+	assert_lt(moved, 0.06, "a character that shows what its photo does stays as it is")  # (its brows' marks tell no more how it stands)
+	assert_eq(again.eyebrows, made.eyebrows)
+	# Its brows show 2 mm under the photo's: they go up, and nothing else of the face is touched. (Was: the whole face was fitted
 	# again to what it showed, and went further from the photo's at each round.)
-	for i: int in PhotoMirror.FEATURES["brows"][0]:
-		usual[i] -= Vector3(0.0, 0.002, 0.0)
-	var raised: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual})["look"]
+	for k in line.size():
+		line[k] += 0.032
+	var raised: CharacterAppearance = FaceFromPhoto.build(result["seen"], {"drawn": usual, "line": line})["look"]
 	var brows_height: int = CharacterAppearance.modifier_id("Eyes_EyebrowsHeight")
 	assert_gt(float(raised.modifiers.get(brows_height, 0.0)), float(made.modifiers.get(brows_height, 0.0)) + 0.05,
 			"brows that show too low go up")
@@ -629,9 +635,9 @@ func test_brows_a_photo_does_not_show_are_the_usual_ones() -> void:
 	for tone: float in [0.2, 0.8]:
 		var look := CharacterAppearance.new()
 		look.skin_tone = tone
-		FaceFromPhoto._wear_brows(look, {"head": -1.0, "body": -1.0, "tail": -1.0, "depth": -1.0})
+		FaceFromPhoto.wear_brows(look, FaceFromPhoto._brows_for(look, {"head": -1.0, "body": -1.0, "tail": -1.0, "depth": -1.0}))
 		assert_eq(look.eyebrows, PhotoBrows.USUAL["style"], "none read, on a skin of %.1f" % tone)
-		FaceFromPhoto._wear_brows(look, {})
+		FaceFromPhoto.wear_brows(look, FaceFromPhoto._brows_for(look, {}))
 		assert_eq(look.eyebrows, PhotoBrows.USUAL["style"], "no face large enough to read them on")
 
 
@@ -676,6 +682,8 @@ func _bars_for_brows(thick: int, lower: int) -> Dictionary:
 	points[468] = Vector3(220.0, 200.0, 0.0)
 	points[473] = Vector3(380.0, 200.0, 0.0)
 	for side in 2:
+		for corner in 2:
+			points[PhotoBrows.EYES[side][corner]] = Vector3(300.0 + (120.0 - 80.0 * corner) * (2 * side - 1), 200.0, 0.0)
 		for k in 5:
 			var x: float = 170.0 + 20.0 * k if side == 0 else 430.0 - 20.0 * k
 			for edge in 2:
@@ -707,15 +715,74 @@ func test_how_thick_the_eyebrows_are_is_read_apart() -> void:
 
 
 # The landmarks follow a brow's curve by half: its hairs are found by themselves.
-func test_how_far_the_hairs_are_from_a_brows_landmarks() -> void:
+func test_where_the_hairs_of_the_brows_are() -> void:
 	for lower: int in [-6, 0, 6]:
 		var drawn: Dictionary = _bars_for_brows(12, lower)
-		for off: float in PhotoBrows.off_landmarks(drawn["image"], drawn["detection"]):
-			assert_almost_eq(off, lower / 160.0, 0.006, "%d px lower" % lower)
+		var line: PackedFloat32Array = PhotoBrows.line(drawn["image"], drawn["detection"])
+		assert_eq(line.size(), PhotoBrows.LINE_PLACES)
+		for height: float in line:
+			assert_almost_eq(height, (50.0 - lower) / 160.0, 0.006, "%d px lower, over the eyes" % lower)
 	var bare: Dictionary = _bars_for_brows(0, 0)
-	for off: float in PhotoBrows.off_landmarks(bare["image"], bare["detection"]):
-		assert_true(is_nan(off), "no hair, nowhere")
-	assert_true(is_nan(PhotoBrows.off_landmarks(bare["image"], {})[0]), "nor without a face")
+	for height: float in PhotoBrows.line(bare["image"], bare["detection"]):
+		assert_true(is_nan(height), "no hair, nowhere")
+	assert_true(is_nan(PhotoBrows.line(bare["image"], {})[0]), "nor without a face")
+	# An expression that lowers the brows by 3 px and the whole face by 2, 160 px between the pupils.
+	var moves := PackedVector2Array()
+	moves.resize(478)
+	moves.fill(Vector2(0.0, 2.0))
+	for brow: Array in PhotoBrows.BROWS:
+		for edge: Array in brow:
+			for i: int in edge:
+				moves[i].y = 5.0
+	for lift: float in PhotoBrows.lifted(moves, 160.0):
+		assert_almost_eq(lift, -3.0 / 160.0, 1e-6)
+
+
+# Was (2026-12-27): the head of a brow is paler than its body on many photos, and was read against that: 2 mm too low where it fades.
+func test_the_faded_head_of_a_brow_is_where_its_own_hairs_are() -> void:
+	var drawn: Dictionary = _bars_for_brows(14, 0)
+	for faded: Color in [Color(0.55, 0.42, 0.36), Color(0.69, 0.52, 0.44)]:
+		# The head as dark as the body, then paler; the shade of the socket right under it.
+		for side in 2:
+			var from: int = 236 if side == 0 else 340
+			(drawn["image"] as Image).fill_rect(Rect2i(from, 143, 24, 14), faded)
+			(drawn["image"] as Image).fill_rect(Rect2i(from, 157, 24, 20), Color(0.7, 0.525, 0.44))
+		assert_almost_eq(PhotoBrows.line(drawn["image"], drawn["detection"])[4], 50.0 / 160.0, 0.012, "%s" % faded)
+
+
+# Was (2026-12-27): the brows' sliders were set by their landmarks, moved by how far the hairs were from them in another style: some
+# women's brows came out tilted, 2 mm too low by the nose, and angry.
+func test_the_brows_sliders_lay_their_hairs_on_the_photos() -> void:
+	assert_eq(PhotoBrows.STYLE_LINES.size(), CharacterAppearance.choice_count("eyebrows"), "a line per style")
+	for row: Array in PhotoBrows.STYLE_LINES + PhotoBrows.SLIDER_MOVES:
+		assert_eq(row.size(), PhotoBrows.LINE_PLACES)
+	for key in PhotoBrows.SLIDERS:
+		assert_true(FaceFit.REST_KEYS.has(key), "a slider of a face at rest: %s" % key)
+	var look := CharacterAppearance.new()
+	look.eyebrows = 4
+	var worn: Dictionary = {"Eyes_EyebrowsHeight": 0.3, "Eyes_EyebrowsAngle": -0.4, "Eyes_EyebrowsDroop": 0.6}
+	FaceFromPhoto.wear_brows(look, {"style": 4, "shade": 0, "density": 1.0, "thickness": 0.5, "sliders": worn})
+	var lacks: PackedFloat32Array = PhotoBrows.added(look)
+	var right: Dictionary = PhotoBrows.laid(lacks, 4, worn)
+	assert_almost_eq(float(right["off"]), 0.0, 1e-3)
+	for key: String in worn:
+		assert_almost_eq(float(right["sliders"][key]), float(worn[key]), 0.01, "what they add asks for them: %s" % key)
+	# Told otherwise by the landmarks, the hairs are believed.
+	var found: Dictionary = PhotoBrows.laid(lacks, 4, {})
+	look.modifiers.clear()
+	FaceFromPhoto.wear_brows(look, {"style": 4, "shade": 0, "density": 1.0, "thickness": 0.5, "sliders": found["sliders"]})
+	var shown: PackedFloat32Array = PhotoBrows.added(look)
+	for k in shown.size():
+		assert_almost_eq(shown[k], lacks[k], 0.01, "0.6 mm at most from the photo's hairs")
+	# A style whose own line is the photo's needs no slider, and is the one chosen.
+	var off: PackedFloat32Array = PhotoBrows.misfits(PackedFloat32Array(PhotoBrows.STYLE_LINES[9]), {})
+	assert_eq(Array(off).find(Array(off).min()), 9)
+	# Where nothing is known, the landmarks' word stays; and no slider goes past its reach.
+	var unread := PackedFloat32Array([NAN, NAN, NAN, NAN, NAN])
+	assert_eq(PhotoBrows.laid(unread, 4, worn), {"sliders": worn, "off": 0.0})
+	for key: String in PhotoBrows.SLIDERS:
+		assert_between(float(PhotoBrows.laid(PackedFloat32Array([1.0, 1.0, -1.0, 1.0, -1.0]), 4, {})["sliders"][key]),
+				-CharacterAppearance.slider_range(key), CharacterAppearance.slider_range(key))
 
 
 # Was (2026-12-14): a photo's vivid red lipstick came out our pale pink lips. And (2026-12-26): a woman of 58 with bare lips under a

@@ -384,10 +384,17 @@ The skin's grain, pores and lines and the face's own shade come from `tools/char
 
 `dump_landmarks.tscn`'s landmarks say where a brow is, not where its hairs run: from face to face the middle of the hairs spreads
 2.8 mm at the tail, the landmarks 1.5 (800 people of FFHQ). A brow put where its landmarks were came out as everybody's, flatter
-than an arched one, lower than a high one. `PhotoBrows.off_landmarks` finds the hairs by themselves, on the photo and on the
-character drawn, and `PhotoMirror` lays the ones on the others. Averaging photos laid over each other says nothing of how thick a brow
-is: each is measured on its own middle (`PhotoBrows.measure`'s "thick"), or the mean of thin brows at different heights is one thick
-band -- what the catalogue's had been set on.
+than an arched one, lower than a high one. `PhotoBrows.line` finds the hairs by themselves: how high over the eyes they run at five
+places from the tail to the head, on a photo as on a character drawn. What a face's own line is, what each style of the catalogue adds
+to it and what the sliders do simply add up (`brow_lines.py` makes both tables; what is left from one face to the next is 0.25 to
+0.4 mm), so the style and the sliders are solved for the photo's line at once (`PhotoBrows.laid`) and `PhotoMirror` has only the face's
+own line left to read off its drawings. The brow's masses are put right the same way: what the drawings read over what the tables
+say is the face's, and is taken off what the photo's brow is asked. Keeping the round that read the nearest instead was keeping
+the luckiest reading.
+
+Averaging photos laid over each other says nothing of how thick a brow is: each is measured on its own middle (`PhotoBrows.measure`'s
+"thick"), or the mean of thin brows at different heights is one thick band -- what the catalogue's had been set on. A brow's head is
+often paler than its body: read against the body's darkness it was found 1 to 2.5 mm too low, so it is read against its own.
 
 ## The hair people wear (random heads)
 

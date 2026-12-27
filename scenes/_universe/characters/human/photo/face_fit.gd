@@ -275,8 +275,9 @@ static func solve(m: Dictionary, views: Array[PackedVector3Array], nears := Pack
 ## expression its front photo then shows: the expressions that look like the first two gone (REST_EXPRESSIONS), within the creator's budget.
 ## [param drawn]: how far off its landmarks the character is read where the game draws it (PhotoMirror: m, on the head), which
 ## tells where its REST_MARKS must be for it to show them where the photo does; without it, they are off as a photo's are as a
-## rule.
-static func at_rest(face: Dictionary, drawn := PackedVector3Array()) -> Dictionary:
+## rule. [param brows]: the brows' sliders ({ key: weight }), where their hairs told them (PhotoBrows.laid()): the landmarks, which follow
+## a brow's curve by half, then say nothing of them.
+static func at_rest(face: Dictionary, drawn := PackedVector3Array(), brows: Dictionary = {}) -> Dictionary:
 	var m: Dictionary = face["model"]
 	var law: int = m["law"]
 	var others: Array[String] = (m["keys"] as Array[String]).slice(law)
@@ -288,6 +289,9 @@ static func at_rest(face: Dictionary, drawn := PackedVector3Array()) -> Dictiona
 	for j in others.size():
 		if REST_EXPRESSIONS.has(others[j]):
 			bounds[1][j] = float(expression[others[j]]) * smiles if SMILE_EXPRESSIONS.has(others[j]) else 0.0
+		elif brows.has(others[j]):
+			bounds[0][j] = brows[others[j]]
+			bounds[1][j] = brows[others[j]]
 	var look: CharacterAppearance = (face["look"] as CharacterAppearance).duplicate_appearance()
 	for key: String in REST_KEYS:
 		look.modifiers.erase(CharacterAppearance.modifier_id(key))
@@ -295,11 +299,17 @@ static func at_rest(face: Dictionary, drawn := PackedVector3Array()) -> Dictiona
 	var read: PackedVector3Array = (face["read"] as PackedVector3Array).duplicate()
 	for i in REST_MARKS:
 		read[i] = off[i]
+	var counts: PackedFloat32Array = landmark_weights()
+	if not brows.is_empty():
+		for brow: Array in PhotoBrows.BROWS:
+			for edge: Array in brow:
+				for i: int in edge:
+					counts[i] = 0.0
 	var loads: Array[PackedFloat32Array] = _loads(others)
 	var budget: float = CreatorLimits.budget() * BUDGET_USED
 	var solved: Dictionary = native().call("Fit", marks_of(look), m["normals"],
 			(m["deltas"] as PackedFloat32Array).slice(law * FaceFitData.LANDMARKS * 3), bounds[0], bounds[1], bounds[2],
-			[{"points": face["front"], "counts": landmark_weights(), "off": read, "near": face["nears"][0]}], ROUNDS, 0,
+			[{"points": face["front"], "counts": counts, "off": read, "near": face["nears"][0]}], ROUNDS, 0,
 			loads[0], loads[1], 0.0 if is_inf(budget) else budget, PackedFloat32Array(), PackedFloat32Array())
 	var found: Dictionary = {}
 	for j in others.size():

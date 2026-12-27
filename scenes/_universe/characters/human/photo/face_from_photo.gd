@@ -178,15 +178,16 @@ static func _face_of(seen: Dictionary) -> Dictionary:
 ## The character of what photos show ([param seen]: see()'s): { "look", "weights": FaceFit.fit's, "expression", "read", "profile", "near",
 ## "rival": a haircut nearly as near the photo's (PhotoHairFit.rival_of()), the first time, where there is one }; {} without the solver.
 ## [param lean]: what a character made so was then seen to show over what it was asked, or to lack (PhotoMirror's: "drawn", how far off
-## its brows and its lids are read, "hair" and "cut" of its hair, "beaten": the ways of combing it that showed further, "rival": the
-## cut to wear this time, "shade" of it, "brows"; {} the first time).
+## its lids are read, "hair" and "cut" of its hair, "beaten": the ways of combing it that showed further, "rival": the cut to wear this
+## time, "shade" of it, "brows": the measures to choose them by, "line": what they must add to its face's own; {} the first time).
 static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 	var base: CharacterAppearance = seen["base"]
 	var face: Dictionary = _face_of(seen)
 	if face.is_empty():
 		return {}
+	var brows: Dictionary = brows_of(seen, lean)
 	if lean.has("drawn"):
-		face = FaceFit.at_rest(face, lean["drawn"])
+		face = FaceFit.at_rest(face, lean["drawn"], brows["sliders"])
 	var out: Dictionary = {}
 	for key: String in ["weights", "expression", "near", "read", "profile"]:
 		if face.has(key):
@@ -206,7 +207,7 @@ static func build(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
 		for key: String in eyes:
 			look.set(key, eyes[key])
 	# The skin's lines and the shadows under the eyes, which no photo tells reliably, are the age's (PhotoTraits.blank).
-	_wear_brows(look, lean.get("brows", seen["brows"]))
+	wear_brows(look, brows)
 	look.beard = seen["beard"]["slot"]
 	if seen["beard"]["cut"] != null:
 		look.beard_cut = seen["beard"]["cut"]
@@ -242,22 +243,46 @@ static func _beard_of(traits: Dictionary) -> Dictionary:
 	return out
 
 
-## The eyebrows of [param look]: the catalogue's style and the shade that measure the nearest the photo's
-## ([param measures]: PhotoBrows.measure's), or PhotoBrows.USUAL where it shows none. On a dark skin the style alone, by the band's mass:
+## The eyebrows of whom the photos show ([param seen]: see()'s; [param lean]: build()'s): PhotoBrows.look_for()'s, which measure the
+## nearest the photo's and lie the nearest its line, or PhotoBrows.USUAL where it shows none; and "sliders": those that lay them there
+## ({ key: weight }), {} before a character was drawn, whose face's own line is not known.
+static func brows_of(seen: Dictionary, lean: Dictionary = {}) -> Dictionary:
+	var like: CharacterAppearance = (seen["base"] as CharacterAppearance).duplicate_appearance()
+	wear_colours(like, seen, float(lean.get("shade", 0.0)))
+	var measures: Dictionary = lean.get("brows", seen["brows"])
+	var lacks: PackedFloat32Array = lean.get("line", PackedFloat32Array())
+	var told: Dictionary = seen["face"]["weights"] if seen.has("face") else {}
+	var out: Dictionary = _brows_for(like, measures, PhotoBrows.misfits(lacks, told) if not lacks.is_empty() else lacks)
+	out["sliders"] = PhotoBrows.laid(lacks, out["style"], told)["sliders"] if not lacks.is_empty() else {}
+	return out
+
+
+## The catalogue's style and the shade that measure the nearest the photo's ([param measures]: PhotoBrows.measure's; [param off]:
+## PhotoBrows.misfits()') on the skin and with the hair of [param look]. On a dark skin the style alone, by the band's mass:
 ## the shades' tables are a fair face's, on which a brow as shallow as a black one on a dark skin is a light one.
-static func _wear_brows(look: CharacterAppearance, measures: Dictionary) -> void:
+static func _brows_for(look: CharacterAppearance, measures: Dictionary, off := PackedFloat32Array()) -> Dictionary:
 	var brows: Dictionary
 	if look.skin_tone >= PhotoAppearance.DARK_SKIN_TONE:
-		brows = {"style": PhotoBrows.style_for(measures, look.is_female()), "shade": 0, "density": 1.0,
+		brows = {"style": PhotoBrows.style_for(measures, look.is_female(), off), "shade": 0, "density": 1.0,
 				"thickness": PhotoBrows.thickness_for(measures, look.is_female())}
 	else:
-		brows = PhotoBrows.look_for(measures, look.is_female(), look.hair_eumelanin)
-	if int(brows["style"]) < 0:
-		brows = PhotoBrows.USUAL
+		brows = PhotoBrows.look_for(measures, look.is_female(), look.hair_eumelanin, off)
+	return brows if int(brows["style"]) >= 0 else PhotoBrows.USUAL.duplicate()
+
+
+## The eumelanin of the hair that [param look]'s brows are told by, as _brows_for() does: a dark skin's are taken for black.
+static func brows_hair(look: CharacterAppearance) -> float:
+	return 1.0 if look.skin_tone >= PhotoAppearance.DARK_SKIN_TONE else look.hair_eumelanin
+
+
+## Gives [param look] the eyebrows [param brows] (brows_of()'s; without "sliders", or none: its own stay).
+static func wear_brows(look: CharacterAppearance, brows: Dictionary) -> void:
 	look.eyebrows = brows["style"]
 	look.brow_shade = brows["shade"]
 	look.brow_density = brows["density"]
 	look.brow_thickness = brows["thickness"]
+	for key: String in brows.get("sliders", {}):
+		look.modifiers[CharacterAppearance.modifier_id(key)] = float(brows["sliders"][key]) / CharacterAppearance.slider_range(key)
 
 
 ## The haircut the photos show ([param seen]: see()'s): the one the photo's network reads (PhotoLook), combed each way it finds likely,
