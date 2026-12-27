@@ -57,6 +57,7 @@ is appended to the catalogue is appended too.
   grown man: on the upper lids `convert_textures.py` keeps its fine grain and drops its folds (`without_lid_folds`),
   which every young woman wore too; the lids' own fold is drawn by age (`../skin_detail/make_face_lines.py`). His finest
   grain is softened too (`softer_grain`), but on the nose and the lips: every cheek of twenty had the pores of one of sixty.
+  A crease of his, from the left corner of the mouth to the chin, is taken off with the right one's skin (`without_mouth_crease`).
   `--only=face_height` makes that one map again.
 - **Hollows.** The model has no nostrils (they end a few millimetres in, as light as the skin round them) and the corners of
   its mouth are smooth: `hollows.py` paints both, in the face's two colours (`convert_textures.py`,
@@ -65,7 +66,10 @@ is appended to the catalogue is appended too.
   the temple. `eye_edges.py` puts in the two colours what FFHQ's bare-eyed photos have there and our heads lack
   (`eye_edges.npz`, made by `../face_survey/eye_field.py correct`: a mean over 900 faces, nobody's). Within 3 mm of the lids'
   edges ours were 0.32 (women) and 0.23 (men) off the photos', in the logarithm of the light; now 0.22 and 0.14, the rest being the
-  creator's light. The white of the eye, the flesh of its corner and what a made-up eye wears are the shaders'
+  creator's light. His upper lids, once orange, were left a grey green, which on a man with wide lids passed for a slate eye shadow:
+  they take the hue of the skin round them, as photos' bare lids have it to 0.03 (`lid_hued`; `LID_OVER_SKIN` takes off the red the
+  game's shade adds by itself: set it on heads as drawn). The white of the eye, the flesh of its corner and what a made-up eye wears
+  are the shaders'
   (`human_eye.gdshader`, `human_skin_detail.gdshaderinc`).
 - **Outfits.** Worn as garments now, each its own file (`tools/character/garments`); MakeHuman's six outfits came
   from here, re-fitted (`refit_outfits.py`) then turned into garments (`convert_bank_outfits.py`): the bones carry each garment from a MakeHuman

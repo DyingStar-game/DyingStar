@@ -698,8 +698,8 @@ const BROW_SHADES: int = 15
 
 ## The iris colour of each catalogue eye colour (sRGB), in "eye_colours" order: an albedo, as dark as an iris
 ## is. From 2 582 FFHQ eyes (face_survey/eye_measure.py): irises gather in a few families -- dark brown, amber,
-## hazel, grey-blue, blue -- far less saturated than painted eyes, ~0.06 (brown) to ~0.2 (blue) as bright as
-## the white beside them; their colour is the measured one against the white, a little stronger (a photo dulls it).
+## hazel, grey-blue, blue -- far less saturated than painted eyes; drawn, they are as light and as coloured over the cheeks as
+## people's (PhotoAppearance.EYES_DRAWN), 0.06 (brown) to 0.15 (blue) times the skin.
 const EYE_TINTS: Array[Color] = [
 	Color(0.225, 0.125, 0.085),
 	Color(0.305, 0.185, 0.115),
@@ -721,6 +721,7 @@ func eye_tint() -> Color:
 
 
 ## The head of hair as HairGroom grows it, or null for none.
+	Color(0.297, 0.229, 0.143),
 func hair_cut() -> HairCut:
 	if hair == 0:
 		return null

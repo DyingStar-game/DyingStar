@@ -120,7 +120,7 @@ STYLES = [
 # them is a fair sample -- strands shuffled, shell layers from the cap up by halves. A level shows once its
 # error is under a pixel (~3 m for 4 mm at 1080p).
 CARD_LODS = ((0.004, 0.5), (0.010, 0.25), (0.025, 0.125))
-# Eyebrows and eyelashes: some 1 100 to 2 900 strips and 620, of which the 48 first are their shade (shade_strips), kept
+# Eyebrows and eyelashes: some 1 700 to 4 100 strips and 1 050, of which the 48 first are their shade (shade_strips), kept
 # at every level. Few hairs are left to a far eye, each as wide as those it stands for: too few made black blots of it.
 BROW_LODS = ((0.003, 0.4), (0.008, 0.15), (0.020, 0.05))
 LASH_LODS = ((0.003, 0.5), (0.008, 0.25), (0.020, 0.12))
@@ -157,51 +157,61 @@ BEARD_CHILDREN = 4  # hairs around each grown strand of a beard
 BROW_SEGMENTS = 3  # of a hair
 # Hairs on each brow for a style of 100 dashes, and how they follow the dashes (1 = as many times more, 0 = the same for
 # all): the thinnest style had a third of the fullest one's hairs, where one photo in ten is that thin.
-BROW_HAIRS = 960
+BROW_HAIRS = 1120
 BROW_HAIRS_POWER = 0.75
-# How far past the model's dashes a brow goes at its head and at its tail, over its length: FFHQ's are 0.60 to 0.79 of
-# the distance between the pupils long, the model's 0.47 to 0.64.
-BROW_PAST = (0.11, 0.19)
-# How much higher than the model's dashes a brow runs (mm), at stations out from the pupil (mm, the face's front view). Each of
-# FFHQ's brows followed from its middle to its tail (800 people, PhotoBrows.line) goes down later and less than the
-# model's, whose tails hung 1 to 3 mm lower: a rounder brow is an older and a sadder one. Raised until ours, drawn and followed
-# the same way, ran where theirs do; the more past the dashes' end, from which the line goes on as steep as it was there.
+# How far past the model's dashes a brow goes at its head and at its tail, over its length: 24 mm out from the pupil a woman's
+# is still 0.39 as dark as at its arch, a man's 0.55 (500 people of FFHQ each, 17 to 45 years, their brows followed one by
+# one), and ours, longer by 0.19 at the tail, were 0.22 and 0.35: 3 mm short, and cut off square. At the head a woman's is half
+# as dark 16 mm in from the pupil: ours is at 16.5.
+BROW_PAST = (0.035, 0.4)
+# How much higher than the model's dashes a brow runs (mm), at stations out from the pupil (mm, the face's front view): the
+# mean of the styles, as often as each is worn, drawn and read by PhotoBrows.line, then runs where FFHQ's do (1 000 people of
+# 17 to 45 years; over its height at the pupil, 8, 16 and 22 mm out: +1.1, +0.4 and -2.1 mm for women, +0.6, 0.0 and -2.4
+# for men). The model's own tails hang 1 to 3 mm lower: a rounder brow is an older and a sadder one. To be set on brows drawn,
+# not on this line: a brow's hairs grow past it, downwards at its tail, and are read there.
 BROW_RAISE_AT = (6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 28.0)
-BROW_RAISE = (0.0, 0.15, 0.5, 0.95, 1.4, 1.85, 2.4, 3.2, 4.3, 5.8, 8.0)
+BROW_RAISE = (0.45, 0.9, 1.5, 2.0, 2.6, 3.1, 3.45, 4.05, 5.0, 6.3, 9.5)
 BROW_PUPIL = 31.0  # mm from the middle of the face
-# ... and the hairs before this share of it are a man's alone: his brows begin nearer the nose (COLOR.r 1, as the edges').
-BROW_MANS_HEAD = 0.03
+# No tail falls faster than so many mm a mm (FFHQ's by 0.55, 0.7 at their very end); past the dashes' end it goes on as
+# steep as it was there.
+BROW_STEEPEST = 0.75
 # Along the brow, 0 at its head (by the nose) .. 1 at its tail: the stations of the tables below.
 BROW_AT = np.linspace(0.0, 1.0, 11)
-# How much hair there is, over the body's: a brow comes in over a third of its length and goes out over the last one.
-BROW_FULL = (0.18, 0.55, 0.88, 1.05, 1.07, 1.03, 0.97, 0.86, 0.69, 0.44, 0.13)
+# How much hair there is, over the body's: a brow comes in at once and goes out slowly from its middle on. (From a fifth of its
+# darkness to four fifths in 7.5 mm for a woman's, 8.5 for a man's, each of FFHQ's by itself: all laid over each other, which do
+# not start at the same place, they seem to take a third of their length, and ours, grown so, faded out in a wisp by the nose.)
+BROW_FULL = (0.42, 0.86, 1.04, 1.09, 1.08, 0.97, 0.74, 0.58, 0.54, 0.47, 0.25)
 # How much of the model's own unevenness along the brow each style keeps, 0..1 (its dashes leave holes a brow has not).
 BROW_UNEVEN = 0.35
-# Half the height (mm) over which the hairs' middles are spread: a dome, thick in the middle, thin at both edges. That of
-# the thickest brows; how near an edge a hair is goes with it (COLOR.r: |u| * BROW_EDGE's), for the shader to leave out those
-# past the person's own thickness (human_hair_strands.gdshaderinc female_plucked, male_plucked). FFHQ's, each brow followed by
-# itself, are at half their darkness 5.5 / 5.0 / 4.5 mm thick at the head, body and tail for women, 6.0 / 6.0 / 5.5 for men.
-BROW_HALF = (5.4, 6.1, 6.4, 6.4, 6.3, 6.3, 6.1, 6.0, 5.8, 5.1, 3.5)
+# Half the height (mm) over which the hairs' middles are spread: a dome, thick in the middle, thin at both edges, and coming to a
+# point at its tail. That of the thickest brows; how near an edge a hair is goes with it (COLOR.r: |u| * BROW_EDGE's), for the
+# shader to leave out those past the person's own thickness (human_hair_strands.gdshaderinc female_plucked, male_plucked).
+# FFHQ's, each brow followed by itself, are at half their darkness 7.3, 6.5, 5.1 and 4.0 mm thick for women at 12 mm in from
+# the pupil, over it, 12 and 22 mm out, 8.5, 8.1, 7.8 and 7.0 for men: a woman's brow thins out, a man's does not.
+BROW_HALF = (4.6, 5.7, 6.3, 6.4, 6.3, 6.3, 6.2, 6.1, 5.8, 4.9, 2.4)
 BROW_EDGE = (0.70, 0.88)  # at the head, at the tail
 # Which way the hairs lie, deg from the brow's line (+ = up), at the brow's lower edge and at its upper one.
 BROW_WAY_LOW = (74.0, 44.0, 24.0, 12.0, 6.0, 4.0, 7.0, 11.0, 15.0, 17.0, 17.0)
 BROW_WAY_HIGH = (74.0, 34.0, 8.0, -7.0, -12.0, -13.0, -11.0, -7.0, -5.0, -3.0, -2.0)
 BROW_HEAD = 0.18  # ... of the line as it is from here on, for those before
-BROW_WAY_SPREAD = 9.0  # deg, how far one hair strays from the way of its neighbours
+BROW_WAY_SPREAD = 6.0  # deg, how far one hair strays from the way of its neighbours
 BROW_BEND = 20.0  # deg, how much a hair turns down towards the tail from its root to its tip
-BROW_LENGTH = (5.0, 6.4, 7.6, 8.6, 9.2, 9.2, 8.8, 8.2, 7.4, 6.4, 5.4)  # mm
+BROW_LENGTH = (4.2, 5.6, 7.2, 8.4, 9.2, 9.2, 8.8, 8.2, 7.4, 6.6, 5.6)  # mm
 BROW_LENGTH_SPREAD = (0.65, 1.15)
 BROW_LIFT = (0.0003, 0.0008)  # height off the skin at the root and at the tip (m)
-# Hairs gather in small tufts: so many of them to one, each drawn at its tip so far towards the tuft's own hair.
+# Hairs gather in small tufts: so many of them to one, each drawn at its tip so far towards the tuft's own hair. Little: drawn by
+# half, straying by 9 degrees and rooted at random, they were strokes with bare skin between, and a woman of 35 had an old man's
+# brow. What is between 0.2 and 0.8 mm wide in a brow, over its darkness: 0.084 and 0.111 on the sharp photos of FFHQ's women of 18 to
+# 30 and of 30 to 45 years, 0.108 on men's; ours 0.125, 0.148 and 0.107 so, 0.083, 0.096 and 0.081 since (2026-12-27).
 BROW_TUFT = 6
-BROW_TUFT_PULL = 0.55
+BROW_TUFT_PULL = 0.15
 # The down under a brow and around it blurs its edges: so many more hairs, over a half height so many times the
 # brow's, so long over its hairs; they are finer (the density at the root, COLOR.a: human_hair_strands' hairline).
 BROW_DOWN = 0.25
 BROW_DOWN_REACH = 1.35
 BROW_DOWN_LENGTH = 0.6
 BROW_DOWN_FINE = 0.45
-BROW_FINE = (0.5, 1.0)  # ... that of the others: no two are as thick
+BROW_FINE = (0.4, 0.75)  # ... that of the others: no two are as thick (what they leave uncovered is BROW_SHADE_DARK's)
 # Under them all the skin is in the shade, softly: wide see-through strips laid along the brow, the first of its
 # mesh (human_hair_strands.gdshader shade_strips), as many on each brow; so long (over the brow), so high over the
 # hairs' half height, and how dark together at the fullest (0..1, for a style of 100 dashes). Without it each hair was
@@ -209,7 +219,7 @@ BROW_FINE = (0.5, 1.0)  # ... that of the others: no two are as thick
 BROW_SHADES = 24
 BROW_SHADE_LENGTH = 0.30
 BROW_SHADE_HALF = 1.25
-BROW_SHADE_DARK = 0.36
+BROW_SHADE_DARK = 0.5
 # A brow shorter than BROW_MIN_LENGTH (m, from its head to its tail along the face's width) is stretched to
 # BROW_SPAN, how far from the middle of the face a brow's head and its tail are (m; the medians of the model's
 # other styles). One model style (Eyebrows009) is 21 mm from above the pupil outwards: grown as it came it read
@@ -223,10 +233,10 @@ RIBBON_SEGMENTS = 4
 # FFHQ's photos show along the upper lid (0.07 to 0.11 of the skin's light, men and women, fair or dark), they were
 # false lashes on every face, and from 3 m on the eye was a black hole. That line is a shade laid along the lid
 # (lid_shade), the lashes hairs over it: some UPPER_LASH_COPIES more of them, a little shorter, leaning their own way.
-UPPER_LASH_COPIES = 1
+UPPER_LASH_COPIES = 3
 UPPER_LASH_JITTER = 0.0003  # m, at the root
 UPPER_LASH_LEAN = 0.10  # share of its length a copy's tip is off the lash it copies
-UPPER_LASH_SHORTEST = 0.7
+UPPER_LASH_SHORTEST = 0.6
 EYEBALL = (0.0335, 1.6346, 0.0474)  # the left one's centre, on the base head (m)
 EYEBALL_RADIUS = 0.01265
 LID_EDGE = 0.0022  # m: the skin this near to it is the lids' edges
@@ -247,8 +257,8 @@ LASH_CLUMP = 3
 # dark they are together, on the upper lid and on the lower.
 LID_SHADES = 12
 LID_SHADE_LENGTH = 0.35
-LID_SHADE_HALF = (0.0010, 0.0006)
-LID_SHADE_DARK = (0.86, 0.12)
+LID_SHADE_HALF = (0.0020, 0.0006)
+LID_SHADE_DARK = (0.78, 0.12)
 # ... and how much of that there is, from the eye's inner corner on: few lashes grow there, and short ones. On FFHQ's bare eyes the
 # line's light is 0.19 of the skin's a fifth of the way along the lid and 0.11 at its middle.
 LID_SHADE_ALONG = ((0.0, 0.12, 0.25, 0.4), (0.25, 0.35, 0.75, 1.0))
@@ -727,6 +737,9 @@ def brow_line(head, roots):
             line[k, axis] = np.polyval(np.polyfit(ax - x, roots[:, axis], 2, w=np.sqrt(w)), 0.0)
     line[:, 0] = side * at
     line[:, 1] += 0.001 * np.interp(at * 1000.0 - BROW_PUPIL, BROW_RAISE_AT, BROW_RAISE)
+    slope = np.gradient(line[:, 1], at)
+    fall = np.where(at * 1000.0 > BROW_PUPIL, np.maximum(slope, BROW_STEEPEST * np.tanh(slope / BROW_STEEPEST)), slope)
+    line[1:, 1] = line[0, 1] + np.cumsum(0.5 * (fall[1:] + fall[:-1]) * np.diff(at))
     # ... and on past its ends, the way it goes there.
     before = line[0] - (line[4] - line[0]) / 4.0 * np.linspace(40.0 * BROW_PAST[0], 0.0, 4)[:-1, None]
     after = line[-1] + (line[-1] - line[-5]) / 4.0 * np.linspace(0.0, 40.0 * BROW_PAST[1], 6)[1:, None]
@@ -750,10 +763,13 @@ def brow_hairs(head, roots, count, down, rng):
     share = arc / arc[-1]
     full = np.interp(share, BROW_AT, BROW_FULL) * uneven ** BROW_UNEVEN
     upto = np.concatenate([[0.0], np.cumsum(0.5 * (full[1:] + full[:-1]))])
-    s = np.interp(rng.random(count) * upto[-1], upto, share)
+    # (Dealt out evenly, not at random, which leaves bare holes between the hairs: Roberts' two-dimensional sequence.)
+    even = (rng.random(2) + np.arange(1, count + 1)[:, None] * (0.7548776662466927, 0.5698402909980532)) % 1.0
+    s = np.interp(even[:, 0] * upto[-1], upto, share)
     if down:  # past both ends too
         s = s + rng.normal(0.0, 0.04, count)
-    u = rng.beta(2.0, 2.0, count) * 2.0 - 1.0  # -1 the lower edge .. 1 the upper: a dome
+    # -1 the lower edge .. 1 the upper: a dome (as many as a beta law of 2 and 2 has: what is under v is v^2 (3 - 2 v)).
+    u = 2.0 * (0.5 - np.sin(np.arcsin(1.0 - 2.0 * even[:, 1]) / 3.0)) - 1.0
     at = np.clip(s, 0.0, 1.0)
     half = np.interp(at, BROW_AT, BROW_HALF) * 0.001 * (BROW_DOWN_REACH if down else 1.0)
     length = np.interp(at, BROW_AT, BROW_LENGTH) * 0.001 * rng.uniform(*BROW_LENGTH_SPREAD, count) * (BROW_DOWN_LENGTH if down else 1.0)
@@ -785,7 +801,6 @@ def brow_hairs(head, roots, count, down, rng):
         distance, normal, _q = head.surface(flat)
         flat = flat + normal * (lift - distance)[:, None]  # lying on the skin, never under it
     edge = np.abs(u) * np.interp(at, (0.0, 1.0), BROW_EDGE) * (BROW_DOWN_REACH if down else 1.0)
-    edge[s < BROW_MANS_HEAD] = 1.0
     return flat.reshape(strands.shape), normal.reshape(strands.shape), np.clip(edge, 0.0, 1.0), at
 
 

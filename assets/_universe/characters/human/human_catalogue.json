@@ -1266,6 +1266,12 @@
    "tab": "flame",
    "label": "%%CHAR_MOD_HEAD_UNEVEN_08",
    "unipolar": false
+  },
+  {
+   "key": "Eyes_EyebrowsTail",
+   "tab": "eyes",
+   "label": "%%CHAR_MOD_EYES_EYEBROWSTAIL",
+   "unipolar": false
   }
  ],
  "assets": {
@@ -1467,7 +1473,8 @@
   "grey",
   "ice",
   "browndark",
-  "amber"
+  "amber",
+  "hazel"
  ],
  "origins": [
   "Race_African",

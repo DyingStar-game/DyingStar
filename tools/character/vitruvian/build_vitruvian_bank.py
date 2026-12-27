@@ -77,7 +77,7 @@ ORIGINS = ("Race_African", "Race_EastAsian", "Race_White", "Race_Hispanic", "Rac
 SHAPE_KEYS = ("BodyType_Fat", "BodyType_Emaciated", "BodyType_Muscular", "BodyType_Lean", "BodyType_LongProportions")
 NOT_SLIDERS = ("Gender_", "Race_", "Age_", "Fantasy_", "FACS_", "Mouth_NoTeeth")
 EYE_COLOURS = ("brown", "brownlight", "green", "bluegreen", "blue", "lightblue", "deepblue", "grey", "ice", "browndark",
-               "amber")
+               "amber", "hazel")
 TABS = (("BodyType_", "shape"), ("Generic_", "head"), ("Head_", "head"), ("Neck_", "head"), ("Face_", "head"),
         ("Eyes_", "eyes"), ("Eye_", "eyes"), ("Nose_", "nose"), ("Mouth_", "mouth"), ("Chin_", "jaw"), ("Jaw_", "jaw"),
         ("Cheeks_", "jaw"), ("Ear_", "ears"), ("Ears_", "ears"), ("Shoulders_", "torso"), ("Torso_", "torso"),

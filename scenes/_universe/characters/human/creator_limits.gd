@@ -10,7 +10,8 @@ extends RefCounted
 ## one way has a weight of its own that way (the lower lip's corners pulled down). FLAME's sliders (the creator's
 ## overall shape axes) are real faces' directions: they carry none, nor do the body's. Narrow eyes are nothing but ordinary:
 ## lids brought down weigh next to nothing since 2026-12-26 ("later" in the file: weights set after the fit), when 14 of 51
-## people made from their photos were kept wide-eyed, or lost some of their face to it.
+## people made from their photos were kept wide-eyed, or lost some of their face to it. Brows brought down, and their tails, next to
+## nothing either (2026-12-27).
 ## The body takes its sliders well, together too: only a CAP stops the odd one that breaks it alone, that way, at a
 ## value (BodyType_Emaciated, 2026-11-21), outside the load.
 ##

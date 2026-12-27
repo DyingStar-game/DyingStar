@@ -50,6 +50,9 @@ func test_narrow_eyes_weigh_next_to_nothing_but_on_an_old_look() -> void:
 	var lids: int = _id("Eyes_EyelidsOpening")
 	assert_lt(CreatorLimits.weight(lids, -1.0), 0.1 * CreatorLimits.budget(), "lids brought down")
 	assert_gt(CreatorLimits.weight(lids, 1.0), CreatorLimits.budget(), "not eyes held wide open")
+	for side: float in [-1.0, 1.0]:
+		assert_lt(CreatorLimits.weight(_id("Eyes_EyebrowsTail"), side), 0.1 * CreatorLimits.budget(), "a brow's tail, at both ends")
+	assert_lt(CreatorLimits.weight(_id("Eyes_EyebrowsHeight"), -1.0), 0.3 * CreatorLimits.budget(), "brows brought down")
 	var look: CharacterAppearance = CharacterAppearance.preset("default_male")
 	look.modifiers[lids] = -1.0
 	look.modifiers[_id("Nose_NoseHeight")] = 0.5

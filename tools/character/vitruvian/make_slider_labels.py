@@ -66,6 +66,7 @@ NAMES = {
     "Nose_Dorsum_Curve": ("Nose: bridge, full top / full bottom", "Nez : arête pleine en haut / en bas"),
     # tools/character/face_survey/feature_keys.py
     "Nose_Width": ("Nose: width of the wings", "Nez : largeur des ailes"), "Eyes_EyebrowsHeight": ("Eyebrows: height", "Sourcils : hauteur"),
+    "Eyes_EyebrowsTail": ("Eyebrows: tail", "Sourcils : queue"),
     "Eyes_EyelidsOpening": ("Eyelids: opening", "Paupières : ouverture"),
     "Mouth_Lips_Length": ("Mouth: width", "Bouche : largeur"), "Mouth_Lips_Height": ("Lips: thickness", "Lèvres : épaisseur"),
     "Mouth_Lips_BottomLipDepth": ("Lower lip: fullness", "Lèvre inférieure : volume"),
