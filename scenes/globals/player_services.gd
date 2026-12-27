@@ -50,16 +50,16 @@ const DEFAULT_SCHEME: String = "http"
 
 ## The single gateway FQDN every service is reached through. Each service is a path under it
 ## (`/social`, `/mission`, `/economie`, `/inventory`, `/market`), overridden by client.ini.
-const DEFAULT_GATEWAY: String = "http://service.dyingstar.local"
+const DEFAULT_GATEWAY: String = "http://services.dyingstar.local"
 
 ## Fallback per-service base URLs (gateway + path), overridden by client.ini [<service>] url/path.
 const DEFAULT_BASE: Dictionary = {
-	SERVICE_SOCIAL: "http://service.dyingstar.local/social",
-	SERVICE_MISSION: "http://service.dyingstar.local/mission",
-	SERVICE_ECONOMIE: "http://service.dyingstar.local/economie",
-	SERVICE_INVENTORY: "http://service.dyingstar.local/inventory",
-	SERVICE_MARKET: "http://service.dyingstar.local/market",
-	SERVICE_SIMULATOR: "http://service.dyingstar.local/universesimulator",
+	SERVICE_SOCIAL: "http://services.dyingstar.local/social",
+	SERVICE_MISSION: "http://services.dyingstar.local/mission",
+	SERVICE_ECONOMIE: "http://services.dyingstar.local/economie",
+	SERVICE_INVENTORY: "http://services.dyingstar.local/inventory",
+	SERVICE_MARKET: "http://services.dyingstar.local/market",
+	SERVICE_SIMULATOR: "http://services.dyingstar.local/universesimulator",
 }
 
 var _http: HTTPRequest = null

@@ -77,7 +77,7 @@ const PLACE_EPSILON_M: float = 2.0
 ## Environment override for the mission base url (the chart/kube way). Wins over server.ini.
 const ENV_URL: String = "MISSION_API_URL"
 ## Base url when neither the environment nor server.ini says otherwise: the in-cluster gateway.
-const DEFAULT_URL: String = "http://service.dyingstar.local/mission"
+const DEFAULT_URL: String = "http://services.dyingstar.local/mission"
 ## server.ini section and key holding the base url. `url=""` there disables the heartbeat even
 ## when auth is configured.
 const INI_SECTION: String = "mission"
