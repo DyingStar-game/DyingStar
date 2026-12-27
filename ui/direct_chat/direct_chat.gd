@@ -366,6 +366,7 @@ func _say(message: String) -> bool:
 	me.client_send_action_to_server({"action": "dialog", "text": text, "lang": TranslationServer.get_locale(),
 			"to": _spoken_to})
 	receive_message_from_server(ChatMessage.new(text, ChatChannel.ChannelE.SAY, Globals.player_name))
+	me.client_said(text, _spoken_to)
 	return true
 
 ## Tell the player in the log that a line was not said, and why (a [constant SayMessage] ERR_* reason).
@@ -373,6 +374,9 @@ func show_say_rejected(error: String) -> void:
 	var reason: String = tr(SayMessage.message_key(error))
 	if error == SayMessage.ERR_TOO_LONG:
 		reason = reason % SayMessage.MAX_LENGTH  # the only message that names a number
+	if _is_talking():
+		_talk.refuse(reason)
+		return
 	receive_message_from_server(ChatMessage.new(
 			"[color=#FF6B6B]%s[/color]" % reason, ChatChannel.ChannelE.UNSPECIFIED, tr("%%CHAT_SAY_NOTICE")))
 
@@ -511,11 +515,22 @@ func _show_filter_tabs() -> void:
 	filter_tabs.modulate.a = 1.0 if can_write else TABS_REST_ALPHA
 
 
+## Whether the log, open to write in it ([param reading]) or at rest, shows a message of [param channel]: what is said around
+## is read in the subtitles, and only kept here for whoever opens the chat. Static and pure.
+static func shows_line(channel: int, filter: int, reading: bool) -> bool:
+	return passes_filter(channel, filter) and (reading or channel != ChatChannel.ChannelE.SAY or filter == channel)
+
+
+## The chat itself is open to write in (not a line to somebody before us).
+func _is_reading() -> bool:
+	return can_write and not _is_talking()
+
+
 ## The log again from the messages kept, each with its own time, the tab's channel only.
 func _rebuild_log() -> void:
 	output_field.clear()
 	for message: ChatMessage in messages_list:
-		if passes_filter(message.channel, _filter):
+		if shows_line(message.channel, _filter, _is_reading()):
 			parse_message(message)
 
 
@@ -531,7 +546,7 @@ func _input(event: InputEvent) -> void:
 		# Godot's GUI focus system (ui_focus_next), which then walks the focus through every
 		# focusable control on screen. Only the initial press cycles the channel, so holding TAB
 		# does not spin through the list.
-		if not event.echo:
+		if not event.echo and not _is_talking():
 			_cycle_channel()
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed("pause"):
@@ -542,7 +557,7 @@ func _input(event: InputEvent) -> void:
 func _unhandled_input(event):
 	if not _is_local(): return
 
-	if not is_shown:
+	if not is_shown and not _is_talking():
 		# F12 reveals the chat.
 		if event.is_action_pressed("toggle_chat"):
 			_show_chat()
@@ -596,19 +611,42 @@ func _hide_chat() -> void:
 ## The uuid of who the line being written is said to, "" for whoever is around.
 var _spoken_to: String = ""
 
-## Open the input line to speak to whoever the player looks at, or to [param to] (a uuid: a citizen who was just asked).
+## The line written to somebody before us, made at the first word.
+var _talk: TalkLine = null
+
+
+## Write to whoever the player looks at, or to [param to] (a uuid: a citizen who was just asked): a line under the
+## subtitles, the chat itself stays as it is.
 func speak(to: String = "") -> void:
 	if can_write:
 		return
-	if not is_shown:
-		_show_chat()
-	var at: int = channel_selector.get_item_index(ChatChannel.ChannelE.SAY)
-	if at != -1:
-		channel_selector.select(at)
-	_start_writing()
-	if to != "":
-		_spoken_to = to
-		_show_listener(tr("%%CHAT_SOMEONE_HERE"))
+	var me: Player = Player.of(self)
+	var person: Node3D = me.aimed_person() if me != null else null
+	_spoken_to = to if to != "" else (str(person.get("client_uuid")) if person != null else "")
+	var listener: String = "" if _spoken_to == "" else tr("%%CHAT_SOMEONE_HERE")
+	if person != null and str(person.get("client_uuid")) == _spoken_to:
+		listener = CrowdTalk.shown_name(str(person.name), listener)
+	if _talk == null:
+		_talk = TalkLine.new()
+		_talk.submitted.connect(_on_talk_submitted)
+		add_child(_talk)
+	can_write = true
+	_talk.open(listener)
+
+
+func _on_talk_submitted(text: String) -> void:
+	if _say(text):
+		_stop_talking()
+
+
+## Whether a line to somebody before us is being written.
+func _is_talking() -> bool:
+	return _talk != null and _talk.visible
+
+
+func _stop_talking() -> void:
+	_talk.close()
+	can_write = false
 
 
 ## Take who the player looks at as the listener, and name them in the empty input line.
@@ -632,6 +670,7 @@ func _show_listener(listener: String) -> void:
 func _start_writing() -> void:
 	_choose_listener()
 	can_write = true
+	_rebuild_log()
 	input_bar.visible = true
 	# Show the backdrop only while typing, for comfort when composing a message.
 	add_theme_stylebox_override("panel", _write_bg)
@@ -642,9 +681,13 @@ func _start_writing() -> void:
 
 ## Leave write mode: release the input line and recapture the mouse for gameplay.
 func _stop_writing() -> void:
+	if _is_talking():
+		_stop_talking()
+		return
 	if input_field.has_focus():
 		input_field.release_focus()
 	can_write = false
+	_rebuild_log()
 	input_bar.visible = false
 	# Back to the transparent box → the log is background-free once the message is
 	# sent or the input closes (re-apply, don't remove — see _ready).
@@ -675,7 +718,7 @@ func receive_message_from_server(receveid_message: ChatMessage) -> void:
 		# Rebuilt from the newest _LOG_KEEP only, each line with its own time (see parse_message).
 		messages_list = messages_list.slice(-_LOG_KEEP)
 		_rebuild_log()
-	elif passes_filter(receveid_message.channel, _filter):
+	elif shows_line(receveid_message.channel, _filter, _is_reading()):
 		parse_message(receveid_message)
 	var marked: Array[int] = tabs_marked_by(receveid_message.channel, _filter)
 	if not marked.is_empty():

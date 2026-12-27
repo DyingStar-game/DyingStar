@@ -70,3 +70,35 @@ func test_what_is_typed_is_never_markup() -> void:
 	var label: RichTextLabel = subtitles._rows.values()[0]["label"]
 	assert_true(label.get_parsed_text().contains("[url=x]clic[/url]"))
 	assert_true(subtitles.is_speaking(body))
+
+
+func test_an_answer_is_awaited_then_takes_its_place() -> void:
+	var q := SubtitleQueue.new()
+	q.expect("a", "Karl", 0.0)
+	assert_eq(_texts(q), [SubtitleQueue.THINKING])
+	q.say("a", "Karl", "Derrière la mairie.", true, 1.0)
+	assert_eq(_texts(q), ["Derrière la mairie."])
+	q.expect("a", "Karl", 1.5)
+	assert_eq(_texts(q), ["Derrière la mairie."], "still being read")
+	q.expect("b", "Lena", 5.0)
+	q.tick(5.0 + SubtitleQueue.THINKING_S)
+	assert_eq(_texts(q), [], "no answer: gone")
+
+
+func test_the_line_to_somebody_names_them_and_keeps_refused_words() -> void:
+	var line := TalkLine.new()
+	add_child_autofree(line)
+	watch_signals(line)
+	line.open("Karl")
+	assert_true(line.visible)
+	assert_true(line._who.text.contains("Karl"))
+	line.field.text_submitted.emit("   ")
+	assert_signal_not_emitted(line, "submitted")
+	line.field.text = "Bonjour"
+	line.field.text_submitted.emit("Bonjour")
+	assert_signal_emitted_with_parameters(line, "submitted", ["Bonjour"])
+	line.refuse("trop vite")
+	assert_eq(line.field.text, "Bonjour")
+	assert_eq(line._hint.text, "trop vite")
+	line.close()
+	assert_false(line.visible)

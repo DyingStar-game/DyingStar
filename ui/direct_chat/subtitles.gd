@@ -45,6 +45,20 @@ func say(body: Node3D, shown_name: String, text: String, to_me: bool) -> void:
 	set_process(true)
 
 
+## [param body] has just been spoken to: "…" until they answer.
+func expect(body: Node3D, shown_name: String) -> void:
+	var speaker := str(body.get_instance_id())
+	queue.expect(speaker, shown_name, _now())
+	_refresh({ speaker: weakref(body) })
+	set_process(true)
+
+
+## Whether an answer of [param body] to us is awaited.
+func is_expecting(body: Node3D) -> bool:
+	var entry := queue._of(str(body.get_instance_id()))
+	return entry != null and entry.lines[0][0] == SubtitleQueue.THINKING
+
+
 ## Whether [param body] is shown saying something now.
 func is_speaking(body: Node3D) -> bool:
 	return _rows.has(str(body.get_instance_id()))
@@ -138,6 +152,8 @@ func _side(body: Variant) -> int:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or not is_instance_valid(body) or not (body as Node3D).is_inside_tree():
 		return 0
+	if (body as Node3D).is_ancestor_of(camera):
+		return 0  # ourselves
 	return side_of(camera.global_transform, camera.fov, get_viewport().get_visible_rect().size.aspect(),
 			(body as Node3D).global_position)
 

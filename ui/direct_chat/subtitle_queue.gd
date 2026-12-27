@@ -11,6 +11,9 @@ const MOST_LINES := 3
 const START_S := 1.2
 const CHARS_PER_S := 15.0
 const SHORTEST_S := 2.0
+## Shown while an answer is awaited, and for how long at most (s).
+const THINKING := "…"
+const THINKING_S := 8.0
 
 
 class Entry:
@@ -34,6 +37,20 @@ static func reading_s(text: String) -> float:
 	return maxf(SHORTEST_S, START_S + text.length() / CHARS_PER_S)
 
 
+## [param speaker], shown as [param name], has just been spoken to: they are thinking of an answer.
+func expect(speaker: String, name: String, now: float) -> void:
+	tick(now)
+	if _of(speaker) != null or not _make_room(true):
+		return
+	var entry := Entry.new()
+	entry.speaker = speaker
+	entry.name = name
+	entry.to_me = true
+	entry.since = now
+	entry.lines.append([THINKING, now + THINKING_S])
+	entries.append(entry)
+
+
 ## [param speaker], shown as [param name], says [param text] at [param now]; [param to_me]: to us.
 func say(speaker: String, name: String, text: String, to_me: bool, now: float) -> void:
 	if text.strip_edges() == "":
@@ -47,7 +64,9 @@ func say(speaker: String, name: String, text: String, to_me: bool, now: float) -
 		entry.speaker = speaker
 		entry.since = now
 		entries.append(entry)
-	elif not entry.lines.is_empty() and entry.lines[-1][0] == text and entry.to_me == to_me:
+	elif entry.lines[0][0] == THINKING:
+		entry.lines.clear()
+	elif entry.lines[-1][0] == text and entry.to_me == to_me:
 		return  # the same words again, replicated twice
 	elif entry.to_me != to_me:
 		entry.lines.clear()  # turning to somebody else: another sentence

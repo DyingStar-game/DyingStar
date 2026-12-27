@@ -129,6 +129,10 @@ var _view_check_s: float = 0.0
 var _pointed_at: Vector3 = Vector3.ZERO
 
 var _conversation_text: Label = null
+## An NPC's talk (SpeechBabble), made at its first word.
+var _babble: SpeechBabble = null
+## What is said around us (the owner's).
+var _subtitles: Subtitles = null
 ## The last refusal the server sent for a line of ours ("reason:number").
 var _last_say_refusal: String = ""
 ## Social notifications at the top of the screen (null on a remote avatar — see setup()).
@@ -3048,6 +3052,23 @@ static func said_text(line: String) -> String:
 	return TranslationServer.translate(line) if line.begins_with("%%") else line
 
 
+## The owner's subtitles, made at the first word.
+func subtitles() -> Subtitles:
+	if _subtitles == null:
+		_subtitles = Subtitles.new()
+		_screens_root().add_child(_subtitles)
+	return _subtitles
+
+
+## The owner said [param text] to [param to] (a uuid, "" for nobody): shown too, and "…" for an NPC who will answer.
+func said(text: String, to: String) -> void:
+	subtitles().say(player, tr("%%CHAT_YOU"), text, false)
+	var agent: Node = NetworkOrchestrator.network_agent
+	var listener: Variant = agent.players_list.get(to) if agent != null and "players_list" in agent else null
+	if is_instance_valid(listener) and listener.is_npc:
+		subtitles().expect(listener, CrowdTalk.shown_name(str(listener.name), tr("%%CHAT_SOMEONE")))
+
+
 ## Over the head of somebody speaking.
 const SPEAKING_MARK := "…"
 
@@ -3058,13 +3079,10 @@ func _show_said_line(text: String, to: String) -> void:
 	if me == null:
 		return
 	var shown := CrowdTalk.shown_name(str(player.name), tr("%%CHAT_SOMEONE"))
-	var screens: Node = me._role._screens_root() if me.get("_role") is PlayerClient else null
-	if screens != null:
-		var subtitles := screens.get_node_or_null(Subtitles.NODE_NAME) as Subtitles
-		if subtitles == null:
-			subtitles = Subtitles.new()
-			screens.add_child(subtitles)
-		subtitles.say(player, shown, text, to != "" and to == str(me.horizon_id()))
+	if me.get("_role") is PlayerClient:
+		var said_around: Subtitles = (me._role as PlayerClient).subtitles()
+		# Nobody named (an older server, a line of a script): the answer we were waiting for is for us.
+		said_around.say(player, shown, text, to == str(me.horizon_id()) if to != "" else said_around.is_expecting(player))
 	if not ("direct_chat" in me) or me.direct_chat == null:
 		return
 	me.direct_chat.receive_message_from_server(
@@ -3343,6 +3361,8 @@ func client_channel_data_update(data: Dictionary) -> void:
 			# into its GORC zone) that the avatar it just built is sitting rather than standing.
 			player.seated_role = str(data["seat"])
 			player.lying_found = not live and player.seated_role == "bed"  # in bed when we first saw it
+		if data.has("is_npc"):
+			player.is_npc = bool(data["is_npc"])
 		if data.has("conversation"):
 			# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
 			# str(null) is the literal "<null>".
@@ -3356,6 +3376,11 @@ func client_channel_data_update(data: Dictionary) -> void:
 			# not replayed.
 			if live and not said.is_empty():
 				_show_said_line(said, str(data.get("conversation_to", "")))
+				if player.is_npc and player.puppet != null:  # a player has a voice of their own
+					if _babble == null:
+						_babble = SpeechBabble.new()
+						player.puppet.add_child(_babble)
+					_babble.say(said)
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).

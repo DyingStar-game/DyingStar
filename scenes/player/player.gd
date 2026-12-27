@@ -1138,6 +1138,12 @@ func apply_torch_mode() -> void:
 		uv_beam.visible = torch_uv
 
 
+## The owner said [param text] to [param to] (see PlayerClient.said).
+func client_said(text: String, to: String) -> void:
+	if _role is PlayerClient:
+		(_role as PlayerClient).said(text, to)
+
+
 func server_send_properties_to_client(data: Dictionary):
 	emit_signal(
 		"hs_server_player_update",

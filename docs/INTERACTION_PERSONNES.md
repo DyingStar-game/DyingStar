@@ -39,7 +39,13 @@ réplique de PNJ est dite en plusieurs lignes ; la langue du joueur arrive aux P
 
 **Sous-titres écrits le 2026-12-27** (`ui/direct_chat/subtitles.gd`, `subtitle_queue.gd`) : en bas de l'écran, le nom puis la
 phrase, affichée le temps de la lire. Ce qu'on nous dit est net ; ce qu'on entend à côté est plus petit et estompé ; une flèche
-indique une personne hors de vue. Au-dessus de la tête ne reste qu'un « … ». Le journal du chat garde tout.
+indique une personne hors de vue. Au-dessus de la tête ne reste qu'un « … ». Le chat garde tout, mais
+ne montre la parole de proximité que quand on l'ouvre.
+
+**Ligne de réponse** (`ui/direct_chat/talk_line.gd`, essayée en jeu le 2026-12-27) : « action » sur quelqu'un ouvre « À lui »
+sous les sous-titres, sans ouvrir le chat ni libérer la souris. Entrée dit, Échap laisse ; une phrase refusée reste à corriger,
+la raison dessous. Un « … » attend la réponse d'un PNJ (8 s au plus). Sa bouche suit les syllabes du texte
+(`speech_babble.gd`) ; un bruitage doit s'y ajouter.
 
 **Le voisin entend** (demandé le 2026-12-26) : le destinataire vient de la visée, jamais du texte. Un PNJ à portée de voix
 retient 3 min les dernières phrases dites à d'autres (4 au plus), sans appeler le modèle ni répondre, et ne vient pas saluer
