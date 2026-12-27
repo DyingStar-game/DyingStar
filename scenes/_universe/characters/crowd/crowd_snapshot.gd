@@ -271,13 +271,15 @@ func know_days(places: Array, routes: CrowdRoutes) -> void:
 
 ## In the file, the nearest numbers follow each other: a brigade leaves its dormitory, and comes, together.
 func _know_movers() -> void:
-	var movers := {}
+	var file := PackedInt32Array()
 	for c in drawn():
-		var p := _profiles[c]
-		if rules.comes_by_convoy(_seed_hash, c, p.moves_on, p.lag):
-			var day := CrowdPlan.profile(_seed_hash, c, _made_places, _made_routes, day_s, rules)
-			if Convoy.plan(day, _seed_hash, c, movers.size(), _made_places, _made_routes, day_s):
-				movers[c] = day
+		if rules.comes_by_convoy(_seed_hash, c, _profiles[c].moves_on, _profiles[c].lag):
+			file.append(c)
+	var movers := {}
+	for rank in file.size():
+		var day := CrowdPlan.profile(_seed_hash, file[rank], _made_places, _made_routes, day_s, rules)
+		if Convoy.plan(day, _seed_hash, file[rank], rank, file.size(), _made_places, _made_routes, day_s):
+			movers[file[rank]] = day
 	_movers = movers
 	_movers_known = true
 

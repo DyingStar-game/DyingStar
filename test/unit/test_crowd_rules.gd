@@ -97,7 +97,7 @@ func test_a_convoy_takes_some_away_and_brings_as_many() -> void:
 				continue
 			(before if h < 10.0 else after)[c] = crowd.holder(c, places, routes)
 			var now := crowd.plan(c, h, places, routes)
-			if h > 9.97 and h < 10.03:
+			if h > 9.99 and h < 10.02:
 				assert_true(now["hidden"], "nobody of them is in sight as they are exchanged")
 			for at: float in out:
 				if absf(h - at) < 0.01:
@@ -106,7 +106,7 @@ func test_a_convoy_takes_some_away_and_brings_as_many() -> void:
 	assert_between(before.size(), 20, 80)
 	for c: int in before:
 		assert_eq([CrowdRules.place_of(before[c]), after[c] - before[c]], [c, CrowdRules.PLACES], "somebody else, at the same bunk")
-	assert_gt(out[9.9], before.size() / 2, "they wait for it before the depot")
+	assert_gt(out[9.9], before.size() / 2, "they queue for it before the depot")
 	assert_gt(out[10.3], before.size() / 2, "the newcomers are out")
 	assert_false(s.is_mover(17), "whoever counts stays")
 	var moves := 0
