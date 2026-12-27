@@ -29,6 +29,9 @@ const FORGET_S := 7200.0
 
 ## Village uuid -> its laws in force that this file can see, as the service gives them.
 static var _laws: Dictionary = {}
+## Village uuid -> the circles its laws name (points of interest): {code, x, y, z, radiusM}, metres from the centre of
+## the planet in its own frame.
+static var _circles: Dictionary = {}
 ## Vehicle uuid -> {player, driven, seen}: who drove it last, whether they still do.
 static var _drivers: Dictionary = {}
 ## "lineId|object|player" -> an offence under way (_open).
@@ -44,11 +47,14 @@ static func refresh(call: Callable, tree: SceneTree) -> void:
 	var ids: Array[String] = VillageCrowds.uuids_of(tree.get_nodes_in_group(&"poi_villages"))
 	if ids.is_empty():
 		_laws = {}
+		_circles = {}
 		return
 	var answer: Dictionary = await call.call(HTTPClient.METHOD_GET, "/laws?placeIds=" + ",".join(ids).uri_encode(), {})
 	var data: Variant = answer.get("data")
 	if bool(answer.get("ok", false)) and data is Dictionary and (data as Dictionary).get("places") is Dictionary:
 		_laws = watchable((data as Dictionary).places)
+		var circles: Variant = (data as Dictionary).get("zones")
+		_circles = circles if circles is Dictionary else {}
 
 
 ## The laws of [param places] this file can see for itself, the villages without one left out. Pure.
@@ -63,7 +69,8 @@ static func watchable(places: Dictionary) -> Dictionary:
 
 
 ## Whether [param measures] meet every one of a law's [param conditions]. The same reading as the service's
-## (services/law/src/rules.ts): a number not measured meets nothing, a text not measured is "". Pure.
+## (services/law/src/rules.ts): a number not measured meets nothing, a text not measured is "". A measure
+## may be several texts at once (the zones one is in): one of them is enough. Pure.
 static func meets(conditions: Array, measures: Dictionary) -> bool:
 	return conditions.all(func(condition: Dictionary) -> bool: return _meets_one(condition, measures))
 
@@ -78,8 +85,9 @@ static func _meets_one(condition: Dictionary, measures: Dictionary) -> bool:
 		return of.any(func(inner: Dictionary) -> bool: return _meets_one(inner, measures)) == (op == "any")
 	var value: Variant = measures.get(str(condition.get("attribute", "")))
 	if op == "one_of" or op == "none_of":
-		var text := str(value) if value != null else ""
-		return (text in (condition.get("values", []) as Array)) == (op == "one_of")
+		var texts: Array = value if value is Array else [str(value) if value != null else ""]
+		var wanted: Array = condition.get("values", [])
+		return texts.any(func(text: Variant) -> bool: return text in wanted) == (op == "one_of")
 	if not (value is float or value is int):
 		return false
 	var number := float(value)
@@ -272,7 +280,7 @@ static func _end(which: Callable) -> void:
 
 # ── Measures ────────────────────────────────────────────────────────────────
 
-## The villages of [param tree] with laws: {id, at, radius, alarm, hour, zones}.
+## The villages of [param tree] with laws: {id, at, radius, alarm, hour, zones, circles, planet}.
 static func _places(tree: SceneTree, now: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for node: Node in tree.get_nodes_in_group(&"poi_villages"):
@@ -282,7 +290,8 @@ static func _places(tree: SceneTree, now: float) -> Array[Dictionary]:
 		var village := node as Node3D
 		out.append({"id": sync.uuid, "at": village.global_position, "radius": float(village.get("radius_m")),
 				"alarm": str(village.get("alarm")), "hour": hour_at(village, now),
-				"zones": tree.get_nodes_in_group(LawZone.GROUP)})
+				"zones": tree.get_nodes_in_group(LawZone.GROUP), "circles": _circles.get(sync.uuid, []),
+				"planet": Planet.of(node)})
 	return out
 
 
@@ -303,14 +312,34 @@ static func _place_of(places: Array[Dictionary], at: Vector3) -> Dictionary:
 
 
 static func _fact(act: String, player: String, object: String, place: Dictionary, more: Dictionary) -> Dictionary:
-	var measures := {"zone": "", "alarm": place.alarm}
-	for zone: Node in place.zones:
-		if (zone as LawZone).contains(place.where):
-			measures.zone = (zone as LawZone).code
-			break
+	var measures := {"zone": _zones_at(place), "alarm": place.alarm}
 	if place.hour != null:
 		measures.hour = snappedf(place.hour, 0.01)
 	return {"act": act, "player": player, "object": object, "village": place.id, "measures": measures.merged(more)}
+
+
+## Every zone the spot of [param place] is in: the kinds of place marked in the scenes, then the circles the laws name.
+static func _zones_at(place: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for node: Node in place.zones:
+		var zone := node as LawZone
+		if zone.code not in out and zone.contains(place.where):
+			out.append(zone.code)
+	var planet: Planet = place.planet
+	if planet == null or (place.circles as Array).is_empty():
+		return out
+	var spot := planet.to_local(place.where)
+	for circle: Dictionary in place.circles:
+		if in_circle(circle, spot):
+			out.append(str(circle.code))
+	return out
+
+
+## Whether [param spot] (metres from the centre of the planet, in its frame) is over or under the ground of
+## [param circle]: its height does not count, a circle is drawn on a map. Pure.
+static func in_circle(circle: Dictionary, spot: Vector3) -> bool:
+	var center := Vector3(circle.x, circle.y, circle.z)
+	return (spot - center).slide(center.normalized()).length() <= float(circle.radiusM)
 
 
 static func _driven_by(player: Player) -> Vehicle:
@@ -331,6 +360,7 @@ static func _driving_measures(vehicle: Vehicle) -> Dictionary:
 ## Forget everything (a test).
 static func clear() -> void:
 	_laws = {}
+	_circles = {}
 	_drivers = {}
 	_episodes = {}
 	_flushing = false

@@ -80,6 +80,37 @@ func test_conditions_put_together_and_values_worked_out() -> void:
 	assert_false(LawWatch.meets(loaded, {"speed": 60.0}), "not measured: nothing met")
 
 
+func test_several_zones_at_once() -> void:
+	var bay := [{"attribute": "zone", "op": "one_of", "values": ["poi:bay"]}]
+	var not_bay := [{"attribute": "zone", "op": "none_of", "values": ["poi:bay"]}]
+	assert_true(LawWatch.meets(bay, {"zone": ["depot", "poi:bay"]}))
+	assert_false(LawWatch.meets(bay, {"zone": ["depot"]}))
+	assert_false(LawWatch.meets(bay, {"zone": []}))
+	assert_false(LawWatch.meets(not_bay, {"zone": ["depot", "poi:bay"]}))
+	assert_true(LawWatch.meets(not_bay, {"zone": []}))
+
+
+func test_a_circle_is_on_the_ground_whatever_the_height() -> void:
+	# The square of M0001, on Tarsis 3: 40 m wide.
+	var center := Vector3(4450564, 2674090, 3675868)
+	var circle := {"code": "poi:a", "x": center.x, "y": center.y, "z": center.z, "radiusM": 40}
+	var up := center.normalized()
+	var along := up.cross(Vector3.UP).normalized()
+	assert_true(LawWatch.in_circle(circle, center + along * 39.0))
+	assert_false(LawWatch.in_circle(circle, center + along * 41.0))
+	assert_true(LawWatch.in_circle(circle, center + along * 39.0 + up * 60.0), "on a roof, or in a dip")
+
+
+func test_the_circles_come_with_the_laws() -> void:
+	var circle := {"code": "poi:a", "x": 1.0, "y": 0.0, "z": 0.0, "radiusM": 5.0}
+	var place := {"zones": [], "circles": [circle], "planet": null, "where": Vector3.ZERO}
+	assert_eq(LawWatch._zones_at(place), [] as Array[String], "no planet, no circle")
+	var planet := Planet.new()
+	add_child_autofree(planet)
+	place.planet = planet
+	assert_eq(LawWatch._zones_at(place), ["poi:a"] as Array[String])
+
+
 func test_only_the_laws_the_game_sees_for_itself_are_watched() -> void:
 	var laws := [{"act": "driving", "detections": ["auto"]}, {"act": "damage", "detections": ["auto"]},
 			{"act": "parking", "detections": ["guard"]}]
@@ -209,7 +240,7 @@ func test_a_truck_left_in_a_village_is_seen() -> void:
 	LawWatch.watch({}, get_tree(), NOW + 4)
 	await LawWatch.flush(_call)
 	assert_eq(_said.size(), 1)
-	assert_eq(_said[0][1].measures, {"zone": "", "alarm": "off", "vehicle": "truck"})
+	assert_eq(_said[0][1].measures, {"zone": [], "alarm": "off", "vehicle": "truck"})
 	truck.global_position = Vector3(5000, 0, 0)
 	LawWatch.watch({}, get_tree(), NOW + 5)
 	LawWatch.watch({}, get_tree(), NOW + 7)
