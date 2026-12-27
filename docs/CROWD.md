@@ -184,6 +184,11 @@ Pour filmer : la planète avance de 140 km toutes les 4 s sur son orbite. Une ca
 - **Règles du village** : propriété `crowd_rules` (`CrowdRules`), écrite par universesimulator : jour des mutations, heure du
   couvre-feu, part de ceux qui restent, inspection annoncée, citoyens gardés. Une place (0 à 99 999) change d'occupant à chaque
   mutation (`holder`) ; ceux qui comptent pour un joueur (`kept`) gardent la leur.
+- **Convoi de réfugiés** (`crowd_convoy.gd`) : le simulateur dit un moment et un numéro (`events.convoy`, deux jours avant) ; le
+  jeu le fait passer à 10 h du village ce jour-là. 4 % des places de la production changent d'occupant : les anciens vont à pied
+  au dépôt, les nouveaux en sortent en file, attendent aux services municipaux, puis rejoignent leur dortoir. Qui compte pour
+  un joueur ne part pas.
+- **Liens** (`crowd_ties.gd`) : famille, ami, rival, tirés de la graine, réciproques ; seul un citoyen prêté les emporte.
 - **Statuts** (`CrowdStatus`) : brigades de dix qui vont et viennent ensemble, rondes de gardes, itinérants, convois de réfugiés,
   visite du capo. On baisse le ton près d'un garde (`around`, 12 m).
 - **Gardes d'ARES** (`crowd_guards.gd`, client seul) : tenue sombre qui leur est réservée et casque (`guard_gear.gd`). À l'arrêt,

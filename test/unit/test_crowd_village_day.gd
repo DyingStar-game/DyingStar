@@ -59,3 +59,43 @@ func test_the_canteen_fills_at_noon_and_the_bar_in_the_evening_and_neither_is_a_
 	assert_between(int(at_canteen.get(12.5, 0)), 4, 60)
 	assert_eq(int(at_canteen.get(9.0, 0)), 0, "nobody eats lunch at nine")
 	assert_between(int(at_bar.get(19.5, 0)), 10, 80)
+
+
+## A whole day of everybody, looked at every six minutes: who never goes to work or never goes home, who is said to walk and
+## stays where they are (stuck), who sleeps in the street.
+func test_everybody_lives_a_whole_day_and_nobody_is_stuck() -> void:
+	var places := CrowdPlaces.of_scene(VILLAGE)
+	var routes := CrowdPlaces.routes_of_scene(VILLAGE)
+	var rules := CrowdRules.from_facts({ "transferDays": 30.0, "curfewHour": 22.0 })
+	var idle := []
+	var homeless := []
+	var stuck := []
+	var step := 0.1
+	for citizen in 1000:
+		var p := CrowdPlan.profile(SEED, citizen, places, routes, 90000.0, rules)
+		var worked := 0.0
+		var slept := 0.0
+		for i in roundi(24.0 / step):
+			var now := CrowdPlan.at(p, i * step)
+			match now["activity"]:
+				CrowdPlan.Activity.WORKING:
+					worked += step
+				CrowdPlan.Activity.SLEEPING:
+					slept += step
+					if not now["hidden"]:
+						homeless.append(citizen)
+				CrowdPlan.Activity.COMMUTING:
+					# Half a minute later they are further on, but at the very end of the walk or around a hairpin.
+					var moved := false
+					for later: float in [0.004, 0.008, 0.012]:
+						var then := CrowdPlan.at(p, i * step + later)
+						moved = moved or then["activity"] != now["activity"] or (then["pos"] as Vector3).distance_to(now["pos"]) > 1.0
+					if not moved:
+						stuck.append([citizen, i * step])
+		if worked < 5.0:
+			idle.append([citizen, worked])
+		if slept < 5.0:
+			homeless.append(citizen)
+	assert_eq(idle.slice(0, 10), [], "%d never work" % idle.size())
+	assert_eq(homeless.slice(0, 10), [], "%d without a night" % homeless.size())
+	assert_eq(stuck.slice(0, 10), [], "%d stuck" % stuck.size())

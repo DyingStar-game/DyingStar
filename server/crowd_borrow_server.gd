@@ -19,6 +19,7 @@ extends Node
 const POI_VILLAGES := preload("res://scenes/_universe/structures/urban/poi_villages.gd")
 ## The NPCs that may play a citizen are named after this.
 const PARLEUR_PREFIX := "Parleur"
+const CrowdTies := preload("res://scenes/_universe/characters/crowd/crowd_ties.gd")
 ## A player must stand within this of the citizen to talk to them (m, world).
 const TALK_REACH_M := 4.5
 ## A player this far from their talk (m) has walked away from it.
@@ -293,7 +294,20 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 		known.append(_person(snapshot, holder, places).merged({ "t": held["t"], "n": "" if held.get("f", false) else held["n"] }))
 	if not known.is_empty():
 		lent["p"] = known
+	var ties := ties_of(snapshot, citizen, places, routes)
+	if not ties.is_empty():
+		lent["b"] = ties
 	return lent
+
+
+## Whom [param citizen] is tied to (CrowdTies), by the number of who holds the place now: `[{ "c", "g": "f"|"m", "r": bond }]`.
+static func ties_of(snapshot: CrowdSnapshot, citizen: int, places: Array, routes: CrowdRoutes) -> Array:
+	var seed_value := snapshot.village_seed()
+	var holder := func(c: int) -> int: return snapshot.holder(c, places, routes)
+	var is_female := func(c: int) -> bool: return CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, c)).is_female()
+	var is_new := func(c: int) -> bool: return convoy_of(snapshot, c).has("a")
+	return CrowdTies.of(seed_value, citizen, snapshot.drawn(), holder, is_female, is_new).map(func(t: Dictionary) -> Dictionary:
+		return { "c": holder.call(t["place"]), "g": "f" if is_female.call(t["place"]) else "m", "r": t["bond"] })
 
 
 ## The citizens who hold CrowdSnapshot.heads (the companies headed, the village's offices), in its order: the village's
