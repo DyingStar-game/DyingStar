@@ -25,7 +25,7 @@ const OPTION: String = "hair_close_up"
 ## Order of the figures the builder takes (HairPortraitNative).
 const KNOBS: Array[String] = ["clump", "clump_tip", "frizz", "longest", "lock_radius", "lock_pull", "lock_tight",
 		"strand_pull", "stray_share", "stray_reach", "flyaway_hairs", "length_spread", "wisp_hairs", "wisp_pull", "sway_radius",
-		"sway_reach", "sway_length", "hair_width", "part_x", "part_from"]
+		"sway_reach", "sway_length", "hair_width", "part_x", "part_from", "tied", "tie_x", "tie_y", "tie_z"]
 ## The same of the beard's builder (BeardPortraitNative).
 const BEARD_KNOBS: Array[String] = ["lock_radius", "lock_pull", "lock_tight", "strand_pull", "stray_share", "stray_reach",
 		"frizz", "length_spread", "solid", "reach"]
@@ -63,6 +63,17 @@ const BEARD_SAMPLES: int = 17
 const SHORT_GUIDES: int = 2400
 ## The shader's strand_variation of a head of hair: less than the shared mesh's, whose hairs nothing else tells apart.
 const STRAND_VARIATION: float = 0.2
+## The shader's lock_parts of tied hair: its strands run side by side from the hairline to the tie, each its own shade, and nothing else
+## tells them apart; how much of that their highlights show, nearly all there is to see of dark hair; how far a strand's middle stands
+## over its edges (m: less than loose hair's, or the outline of a head from behind is a saw); how dark the hair is in between, and what
+## the hair in the light gets for it. Set on 22 women with their hair tied, 10 to 30 mm past the hairline: their light varies by 0.11,
+## 0.14 and 0.21 (of its logarithm) over 1, 3 and 8 mm, ours by 0.08, 0.10 and 0.18, where lit and shaded as loose hair it did by 0.07,
+## 0.06 and 0.08: a bathing cap.
+const TIED_LOCK_PARTS := Vector3(0.15, 2.6, 1.6)
+const TIED_LOCK_SHINE: float = 1.0
+const TIED_RELIEF: float = 0.002
+const TIED_COVER_SHADE: float = 0.8
+const TIED_COVER_GAIN: float = 2.8
 ## The shader's expand_pixels, wider than the shared mesh's: hairs lying one along the other a pixel apart run into each
 ## other, as on a photo, instead of leaving dotted dark lines between them (isolated dark pixels: 1.9 % of the hair at 0.7
 ## px, 1.2 % at 1.4, 0.4 % on 150 FFHQ photos). A head of hair's alone: a beard, one sees hair by hair.
@@ -114,6 +125,8 @@ var hair_width: float = 0.0003
 var root_points: float = 1.0
 ## How much of COIL its hairs wind in, 0..1.
 var coily: float = 0.0
+## Drawn to a tie: its strands run all the way to it (HairPortraitNative.Strips).
+var tied: bool = false
 ## The style's longest strand (m).
 var longest: float = 0.1
 ## Where its hair is, in its mesh's frame (m): what its levels of detail measure their distance to.
@@ -175,8 +188,12 @@ static func of_cut(cut: HairCut, asset: HumanAssetData, scalp := PackedVector3Ar
 		"longest": made.longest, "lock_radius": 0.009, "lock_pull": 0.6, "lock_tight": 0.5,
 		"strand_pull": 0.6, "stray_share": 0.03, "stray_reach": 0.006, "flyaway_hairs": 2.0, "length_spread": 0.3,
 		"wisp_hairs": 9.0, "wisp_pull": 0.7, "sway_radius": 0.024, "sway_reach": 0.005, "sway_length": 0.16,
-		"hair_width": made.hair_width, "part_x": parting.x, "part_from": parting.y,
+		"hair_width": made.hair_width, "part_x": parting.x, "part_from": parting.y, "tied": 0.0, "tie_x": 0.0, "tie_y": 0.0, "tie_z": 0.0,
 	}
+	if cut.tie != HairCut.Tie.LOOSE:
+		made.tied = true
+		var tie: Vector3 = HairGroom._tie_point(cut.tie)
+		knobs.merge({"tied": 1.0, "tie_x": tie.x, "tie_y": tie.y, "tie_z": tie.z}, true)
 	knobs.merge(overrides, true)
 	var figures := PackedFloat64Array()
 	for key in KNOBS:
@@ -428,6 +445,12 @@ func material(style: ShaderMaterial) -> ShaderMaterial:
 		mat.set_shader_parameter(&"cover_origin", cover_box.position)
 		mat.set_shader_parameter(&"cover_size", cover_box.size)
 		mat.set_shader_parameter(&"strand_variation", STRAND_VARIATION)
+	if tied:
+		mat.set_shader_parameter(&"lock_parts", TIED_LOCK_PARTS)
+		mat.set_shader_parameter(&"lock_shine", TIED_LOCK_SHINE)
+		mat.set_shader_parameter(&"lock_relief", TIED_RELIEF)
+		mat.set_shader_parameter(&"cover_shade", TIED_COVER_SHADE)
+		mat.set_shader_parameter(&"cover_gain", TIED_COVER_GAIN)
 	mat.set_shader_parameter(&"hair_width", hair_width)
 	if skin.is_empty():
 		mat.set_shader_parameter(&"expand_pixels", SOFT_EDGE)

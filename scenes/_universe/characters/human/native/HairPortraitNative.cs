@@ -35,16 +35,24 @@ public partial class HairPortraitNative : RefCounted
     /// skin as that cuts into its round. The 2 cm segments of a bob dived under it from 3 to 7 mm off a parting, one hair in
     /// three on the top of the head, and left squares of bare skin.</summary>
     private const double SkullRound = 0.055;
+    /// <summary>The radius of a skull over the forehead and the temples (m).</summary>
+    private const double SkullRadius = 0.09;
     /// <summary>The width (m) of the hairs that are seen one by one: those that go their own way, and those at the
     /// hairline, along a parting and round the whorl, where nothing lies over the roots and the skin is covered no sooner
     /// than there are hairs to do it.</summary>
-    private const double FineWidth = 0.00014;
+    private const double FineWidth = 0.0001;
     /// <summary>There, the hairs are as many times more as they are finer, up to this many.</summary>
     private const double FineRoots = 5.0;
     /// <summary>The most of a scalp a parting and a whorl take (Partings).</summary>
     private const double PartedAtMost = 0.25;
-    /// <summary>Share of the hairs that stay short where hair is at its sparsest.</summary>
+    /// <summary>Share of the hairs that stay short where hair is at its sparsest: those of a hairline that never grow out. Each goes
+    /// its own way, by one of RimGuides guides of their own: RimShort to RimLong m long, turned from the way the hair is combed by RimTurn
+    /// (rad, one deviation), and standing off the skin by RimStands (rad, the least and the most). Lying with the others and as long, a
+    /// hairline was a comb's teeth.</summary>
     private const double SmallHairs = 0.75;
+    private const int RimGuides = 900;
+    private const double RimShort = 0.005, RimLong = 0.03, RimTurn = 0.55, RimBends = 0.3;
+    private static readonly double[] RimStands = { 0.25, 0.8 };
     /// <summary>A point where a guide turns this many times as sharply as the head's hair does (its median), and this much
     /// at least (rad), is eased (Relax), so many times over.</summary>
     private const double SharpTurn = 3.0, SharpLeast = 0.12;
@@ -54,6 +62,8 @@ public partial class HairPortraitNative : RefCounted
     /// <summary>Hair of a few millimetres stands by itself, hair by hair: this much of the others' width, in no wisp nor lock (in
     /// tufts, clipped sides were a black fur), and the lengths (m) over which it becomes like theirs.</summary>
     private const double ShortWidth = 0.5, ShortFrom = 0.010, ShortTo = 0.022;
+    /// <summary>How wide the strands of tied hair are, round the way to its tie (rad: some 10 mm and 3 mm where the head is widest).</summary>
+    private const double StripWide = 0.11, StripNarrow = 0.034;
     /// <summary>How near the skin (m) hair follows this head's own scalp, and how far off it no longer does.</summary>
     private const double FollowsFrom = 0.02, FollowsTo = 0.09;
     /// <summary>Along how many points of a guide that is worked out, at most.</summary>
@@ -61,7 +71,8 @@ public partial class HairPortraitNative : RefCounted
     /// <summary>Order of the knobs (HairPortrait.KNOBS).</summary>
     private const int ClumpRadius = 0, ClumpTip = 1, Frizz = 2, Longest = 3, LockRadius = 4, LockPull = 5, LockTight = 6,
         StrandPull = 7, StrayShare = 8, StrayReach = 9, FlyawayHairs = 10, LengthSpread = 11, WispHairs = 12, WispPull = 13,
-        SwayRadius = 14, SwayReach = 15, SwayLength = 16, HairWidth = 17, PartX = 18, PartFrom = 19;
+        SwayRadius = 14, SwayReach = 15, SwayLength = 16, HairWidth = 17, PartX = 18, PartFrom = 19, Tied = 20, TieX = 21, TieY = 22,
+        TieZ = 23;
     /// <summary>This near a parting (m), a hair goes with the guides of its own side of it. By the nearest ones it went over the
     /// line or not as their roots fell, and the parting was a stair of bare squares a centimetre wide.</summary>
     private const double PartReach = 0.012;
@@ -118,6 +129,7 @@ public partial class HairPortraitNative : RefCounted
             Array.Copy(root, landed, guides);
         }
 
+        Grid rim = Rim(ref root, ref shape, ref length, ref landed, samples, near, triangles, scalp, normal, own, weight, density, random);
         // How the hairs are shared out: the scalp's, a few on each flyaway, the tail's or the bun's.
         var flyaways = new List<int>();
         var tied = new List<int>();
@@ -166,6 +178,7 @@ public partial class HairPortraitNative : RefCounted
             thick[h] = density[i0] * a + density[i1] * b + density[i2] * c;
             thin[h] = parts[t] ? 1.0 : 1.0 - Smoothstep(0.35, 0.95, thick[h]);
         }
+        Strips strips = knobs[Tied] > 0.5 ? new Strips(new Vector3(knobs[TieX], knobs[TieY], knobs[TieZ]), random) : null;
         Grid wisps = null;
         if (knobs[WispHairs] > 1.0 && onScalp > 0)
         {
@@ -185,23 +198,35 @@ public partial class HairPortraitNative : RefCounted
         var share = new double[3];
         var around = new int[12];
         var howFar = new double[12];
+        var some = new int[5];
+        var someFar = new double[5];
         int made = Math.Min(hairs, onScalp + loose + onTie);
         for (int h = 0; h < made; h++)
         {
-            Vector3 rooted;
-            Vector3 off = Vector3.Zero, wisp = Vector3.Zero;
+            Vector3 rooted = h < onScalp ? here[h] : Vector3.Zero, off = Vector3.Zero, wisp = Vector3.Zero;
             double wide = 1.0, solid = 1.0, stray = 0.0, sparse = 0.0;
             int lockTag = 63, bigTag = 63, bigSeed = 32, wispSeed = 32;
-            bool isFlyaway = false;
+            bool isFlyaway = false, isSmall = false;
             share[0] = 1.0;
             share[1] = share[2] = 0.0;
             if (h < onScalp)
             {
-                rooted = here[h];
                 // (No two alike, or the hairline is a comb.)
                 wide = 1.0 + (fine * (0.7 + 0.6 * random.NextDouble()) - 1.0) * thin[h];
                 solid = 1.0 - Smoothstep(0.3, 0.9, thin[h]);
                 sparse = 1.0 - Smoothstep(0.1, 0.9, thick[h]);
+                // Where hair is sparse (the hairline, round a bald crown), some of it has stopped growing: short, fine hairs.
+                isSmall = rim != null && random.NextDouble() < sparse * SmallHairs;
+                if (isSmall)
+                {
+                    rim.Nearest(at[h], some, someFar);
+                    found[0] = found[1] = found[2] = some[random.Next(some.Length)];
+                    off = at[h] - root[found[0]];
+                    solid = 0.0;
+                }
+            }
+            if (h < onScalp && !isSmall)
+            {
                 near.Nearest(at[h], found, apart);
                 Vector3 from = at[h] - centre;
                 if (from.Z > knobs[PartFrom] && Math.Abs((double)from.X - knobs[PartX]) < PartReach)
@@ -228,6 +253,8 @@ public partial class HairPortraitNative : RefCounted
                     wisp = at[two[0]] - at[h];
                     wispSeed = (int)(Hash(two[0] * 13 + 5) * 63.0);
                 }
+                if (strips != null)
+                    (bigTag, bigSeed, lockTag, wispSeed) = strips.Of(from);
                 if (random.NextDouble() < knobs[StrayShare])
                 {
                     stray = knobs[StrayReach] * (0.4 + 0.6 * random.NextDouble());
@@ -236,7 +263,7 @@ public partial class HairPortraitNative : RefCounted
                     solid = 0.0;
                 }
             }
-            else
+            else if (h >= onScalp)
             {
                 isFlyaway = h < onScalp + loose;
                 int g = isFlyaway ? flyaways[(h - onScalp) % flyaways.Count] : tied[(h - onScalp - loose) % tied.Count];
@@ -267,11 +294,8 @@ public partial class HairPortraitNative : RefCounted
                 clipped += info.R * share[j];
             }
             double left = 1.0 - knobs[LengthSpread] * random.NextDouble() * random.NextDouble();
-            // Where hair is sparse (the hairline, round a bald crown), some of it has stopped growing: short, fine hairs.
-            if (random.NextDouble() < sparse * SmallHairs)
-                left *= 0.12 + 0.38 * random.NextDouble();
             // How strongly the hairs of a guide draw together towards the tip: some locks tight, others loose.
-            double pull = isFlyaway ? 0.0 : knobs[StrandPull] * (0.15 + 0.85 * Hash(found[0])) * (0.7 + 0.3 * random.NextDouble()) * full;
+            double pull = isFlyaway || isSmall ? 0.0 : knobs[StrandPull] * (0.15 + 0.85 * Hash(found[0])) * (0.7 + 0.3 * random.NextDouble()) * full;
             wisp *= knobs[WispPull] * (0.4 + 0.6 * random.NextDouble()) * full;
             Vector3 rel = rooted - centre;
             int k = rank[h] / HairsARow * HairsARow * HairTexels * 4 + rank[h] % HairsARow * HairTexels * 4;
@@ -297,6 +321,7 @@ public partial class HairPortraitNative : RefCounted
             // How far along the style's longest strand its end is: what a shorter cut clips.
             table[k + 19] = (float)(clipped * grown * left / knobs[Longest]);
         }
+        guides = root.Length;
         var bytes = new float[guides * samples * 4];
         for (int g = 0; g < guides; g++)
         {
@@ -315,6 +340,122 @@ public partial class HairPortraitNative : RefCounted
         all[3] = InLayers(table, HairTexels * 4, hairs, bytes, samples, LockRelief);
         return all;
     }
+
+    /// <summary>
+    /// The strands of a tied head of hair: all of it runs to its tie, so that two hairs lie in one strand when they go the same way round
+    /// it, wherever along the way they are rooted. By where they are rooted, as loose hair's, each place showed hairs of ten locks
+    /// lying over one another, and a tied head was one even brown. In wide strands, and in each of these narrow ones.
+    /// </summary>
+    private sealed class Strips
+    {
+        private readonly Vector3 _across, _aside;
+        private readonly double[] _wide, _narrow;  // where each ends (rad round the tie's way, 0 .. a turn)
+        private readonly int[] _wideSeed, _narrowSeed;
+
+        internal Strips(Vector3 tie, Random random)
+        {
+            Vector3 axis = tie.Normalized();
+            _across = axis.Cross(Mathf.Abs(axis.X) < 0.9 ? Vector3.Right : Vector3.Up).Normalized();
+            _aside = axis.Cross(_across);
+            (_wide, _wideSeed) = Cut(StripWide, random);
+            (_narrow, _narrowSeed) = Cut(StripNarrow, random);
+        }
+
+        private static (double[], int[]) Cut(double width, Random random)
+        {
+            var ends = new List<double>();
+            var seeds = new List<int>();
+            for (double at = 0.0; at < Math.Tau;)
+            {
+                at += width * Math.Exp(Gauss(random) * 0.45);
+                ends.Add(Math.Min(at, Math.Tau));
+                seeds.Add(random.Next(64));
+            }
+            return (ends.ToArray(), seeds.ToArray());
+        }
+
+        /// <summary>Of a hair rooted [from] the skull's centre: how far in its wide strand it is (0 at its edge .. 63 in its middle) and that
+        /// strand's own number, then the same of its narrow one.</summary>
+        internal (int, int, int, int) Of(Vector3 from)
+        {
+            double round = Math.Atan2(from.Dot(_aside), from.Dot(_across));
+            if (round < 0.0)
+                round += Math.Tau;
+            int i = Math.Min(Below(_wide, round), _wide.Length - 1), j = Math.Min(Below(_narrow, round), _narrow.Length - 1);
+            return (Within(_wide, i, round), _wideSeed[i], Within(_narrow, j, round), _narrowSeed[j]);
+        }
+
+        private static int Within(double[] ends, int i, double round)
+        {
+            double start = i > 0 ? ends[i - 1] : 0.0;
+            double half = Math.Max(0.5 * (ends[i] - start), 1e-6);
+            return (int)(Math.Clamp(Math.Min(round - start, ends[i] - round) / half, 0.0, 1.0) * 63.0);
+        }
+    }
+
+    /// <summary>
+    /// Guides for the short fine hairs of a hairline (SmallHairs), added after the others: rooted where hair thins out ([weight], [density]:
+    /// Build's), each turned its own way from that of the hair around it. Null where hair thins out nowhere.
+    /// </summary>
+    private static Grid Rim(ref Vector3[] root, ref Vector3[] shape, ref double[] length, ref Vector3[] landed, int samples, Grid near,
+        int[] triangles, Vector3[] scalp, Vector3[] normal, Vector3[] own, float[] weight, float[] density, Random random)
+    {
+        var cumulative = new double[weight.Length];
+        double total = 0.0;
+        for (int t = 0; t < weight.Length; t++)
+        {
+            double full = (density[triangles[t * 3]] + density[triangles[t * 3 + 1]] + density[triangles[t * 3 + 2]]) / 3.0;
+            total += weight[t] * (1.0 - Smoothstep(0.1, 0.9, full));
+            cumulative[t] = total;
+        }
+        int before = root.Length;
+        if (total <= 0.0 || before == 0)
+            return null;
+        Array.Resize(ref root, before + RimGuides);
+        Array.Resize(ref shape, (before + RimGuides) * samples);
+        Array.Resize(ref length, before + RimGuides);
+        Array.Resize(ref landed, before + RimGuides);
+        var added = new List<int>();
+        var found = new int[1];
+        var apart = new double[1];
+        for (int g = before; g < root.Length; g++)
+        {
+            int t = Math.Min(Below(cumulative, (g - before + random.NextDouble()) / RimGuides * total), weight.Length - 1);
+            double r1 = Math.Sqrt(random.NextDouble()), r2 = random.NextDouble();
+            double a = 1.0 - r1, b = r1 * (1.0 - r2), c = r1 * r2;
+            int i0 = triangles[t * 3], i1 = triangles[t * 3 + 1], i2 = triangles[t * 3 + 2];
+            root[g] = scalp[i0] * a + scalp[i1] * b + scalp[i2] * c;
+            landed[g] = own[i0] * a + own[i1] * b + own[i2] * c;
+            Vector3 outward = (normal[i0] * a + normal[i1] * b + normal[i2] * c).Normalized();
+            near.Nearest(root[g], found, apart);
+            double of = length[found[0]];
+            // Which way the hair around it goes over its first centimetre, along the skin.
+            Vector3 way = shape[found[0] * samples + Math.Clamp((int)(0.01 / Math.Max(of, 0.001) * (samples - 1)), 1, samples - 1)];
+            way -= outward * way.Dot(outward);
+            if (way.LengthSquared() < 1e-12)
+                way = outward.Cross(Vector3.Right);
+            way = way.Normalized();
+            double turn = Math.Clamp(Gauss(random) * RimTurn, -1.8, 1.8);
+            way = way * Math.Cos(turn) + outward.Cross(way) * Math.Sin(turn);
+            Vector3 aside = outward.Cross(way);
+            double full = density[i0] * a + density[i1] * b + density[i2] * c;
+            length[g] = Math.Min((RimShort + (RimLong - RimShort) * Math.Pow(random.NextDouble(), 1.5)) * (0.6 + 0.4 * full), 0.8 * of);
+            double stands = RimStands[0] + (RimStands[1] - RimStands[0]) * random.NextDouble(), bends = Gauss(random) * RimBends;
+            for (int i = 1; i < samples; i++)
+            {
+                double u = i / (double)(samples - 1), s = u * length[g];
+                // (It stands up from its root, then lies down along the round of the skull.)
+                double up = s * Math.Sin(stands) * (1.0 - 0.7 * u) - 0.5 * s * s / SkullRadius;
+                shape[g * samples + i] = way * (s * Math.Cos(stands)) + aside * (s * u * bends) + outward * up;
+            }
+            added.Add(g);
+        }
+        return new Grid(root, added, 0.012);
+    }
+
+    /// <summary>A number of no more than a few units, one deviation being 1 (Box and Muller's).</summary>
+    private static double Gauss(Random random) =>
+        Math.Sqrt(-2.0 * Math.Log(1.0 - random.NextDouble())) * Math.Cos(Math.Tau * random.NextDouble());
 
     /// <summary>The guides nearest [p] on its [side] (1 or -1) of the line at [x]: into [found] and [apart], left as they were
     /// where none of those [around] it is.</summary>
@@ -585,6 +726,7 @@ public partial class HairPortraitNative : RefCounted
         double[] knobs, Random random)
     {
         double radius = knobs[SwayRadius];
+        bool tied = knobs[Tied] > 0.5;
         if (radius <= 0.0 || knobs[SwayReach] <= 0.0 || kept.Count == 0)
             return;
         List<int> middles = Apart(root, kept, radius, random);
@@ -623,8 +765,8 @@ public partial class HairPortraitNative : RefCounted
                     up += (Math.Sin(p[1] + turn) - Math.Sin(p[1]) * (1.0 - t)) * weight[j] / sum;
                 }
                 double reach = knobs[SwayReach] * Math.Min(s / 0.04, 1.0);
-                // Never into the head: what goes up may only go up.
-                shape[g * samples + i] += (aside * side + outward * Math.Max(up * 0.6, 0.0)) * reach;
+                // Never into the head: what goes up may only go up. (Drawn to a tie, hair hardly goes aside.)
+                shape[g * samples + i] += (aside * (side * (tied ? 0.3 : 1.0)) + outward * Math.Max(up * (tied ? 0.8 : 0.6), 0.0)) * reach;
             }
         }
     }

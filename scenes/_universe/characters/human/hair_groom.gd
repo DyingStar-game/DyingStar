@@ -17,6 +17,19 @@ const CAPACITY: int = 24
 const HAIRLINE_WIDTH: float = 0.02
 ## Where a raised hairline's fade starts under its raised line (m): its middle where groom.HAIRLINE_FADE put it.
 const RAISED_LINE_LEAD: float = 0.004
+## Over the forehead it takes longer where hair is drawn hair by hair (HairPortrait), and on the shade of the scalp under it: how far
+## under the line its first hairs grow (m), and over how much (m) they come to be as many as behind. Combed back from there, hair hides
+## the skin from a fifth to four fifths over 9 mm of a photo (22 women with their hair tied; the middle of it where it was), where over
+## HAIRLINE_WIDTH it did over 5: the edge of a wig. The shared mesh's hairs, three times as wide, would be a comb's teeth there.
+const FRONT_FADE := Vector2(0.0125, 0.045)
+## No hairline is an even curve: how far one strays to either side (m), over what length along it (m), and how much its fade is longer
+## or shorter from one place to the next (0..1).
+const LINE_STRAYS := Vector3(0.006, 0.024, 0.4)
+## The same at the nape, from NAPE_FROM.x to NAPE_FROM.y m behind the skull's middle on: how far up its edge goes at the most (m), and over
+## what width it fades (m) where hair is drawn hair by hair.
+const NAPE_FROM := Vector2(0.01, 0.05)
+const NAPE_STRAYS: float = 0.012
+const NAPE_FADE: float = 0.03
 ## What hangs in front of the face is kept this far from the middle (m) and under FACE_TOP (groom.py).
 const FACE_HALF_WIDTH: float = 0.072
 const FACE_TOP_FROM_CENTRE: float = 0.0306  # above the brows, from the skull's centre (groom FACE_TOP)
@@ -230,6 +243,10 @@ const PUFF_OUT: float = 0.8
 const TIED_CURL: float = 0.4
 ## The loose hairs of a tied head are this long at most (m): as long as the tail's, a few hung down the nape in a strap.
 const TIED_LOOSE: float = 0.14
+## A tied hair is as long as it takes to reach its tie over the head: this many times the straight way there (the way round
+## a head is up to 1.25 times as long, with the hair's own height over it). All of 13 cm long, those of the forehead stopped
+## in the air behind the crown, and stood there as a point over the others.
+const TIED_REACH: float = 1.45
 ## Hair combed back falls straight down behind the head, from this far behind its middle on (m: x fully, y not at all). Combed
 ## back there too, all of it went to the middle of the nape, and hung from it like a tail.
 const BACK_FALLS := Vector2(-0.08, 0.0)
@@ -299,6 +316,10 @@ const FADE_TO: float = 1.4
 const FADE_CURVE: float = 1.2
 const FADED_SIDES_FROM: float = 0.008
 const FADED_SIDES_TO: float = 0.02
+## The back of the head, from the first of these to the second (m behind the skull's middle), is cut so over sides longer than that,
+## up to these lengths (m): two centimetres of hair stood out from under eight, a bowl on the back of one man's head in ten.
+const FADED_BEHIND := Vector2(0.025, 0.065)
+const FADED_BACK := Vector2(0.025, 0.045)
 const BABY_LENGTH := Vector2(0.014, 0.04)
 ## Baldness from the crown (HairCut.crown_bald 1): how far round it no hair grows, and over what the hair comes back (m).
 const BALD_CROWN: float = 0.085
@@ -566,8 +587,8 @@ static func style_of(cut: HairCut) -> Dictionary:
 		s["curtain"] = 0.0
 		s["sweep"] = 0.0
 		s["top_volume"] = 0.0
-		s["cling"] = 0.0
-		s["laid"] = 0.0
+		s["cling"] = 0.7
+		s["laid"] = 1.0
 		s["tail"] = maxf(top * 0.9, 0.12)
 		s["tail_wide"] = lerpf(TAIL_WIDE.x, TAIL_WIDE.y, cut.volume)
 		s["tail_curl"] = s["curl"]
@@ -627,23 +648,28 @@ func grow(cut: HairCut, native: bool = true) -> Array[HumanAssetData]:
 	_use_native = native
 	_seed(cut.to_bytes())
 	var style: Dictionary = style_of(cut)
-	var density: PackedFloat32Array = _scalp_density(cut)
-	var out: Array[HumanAssetData] = [_shell(cut, style, density)]
+	var out: Array[HumanAssetData] = [_shell(cut, style, _scalp_density(cut, true))]
 	if not cut.shell_only():
-		var strands: HumanAssetData = _strands(cut, style, density)
+		var strands: HumanAssetData = _strands(cut, style, _scalp_density(cut))
 		if strands != null:
 			out.append(strands)
 	return out
 
 
 ## How much hair grows at each scalp vertex for this cut: the hairline raised by its recession (more at the
-## temples), the crown bald.
-func _scalp_density(cut: HairCut) -> PackedFloat32Array:
+## temples), the crown bald. [param fine]: for hair drawn hair by hair and for its shade, whose edge fades over more (FRONT_FADE).
+func _scalp_density(cut: HairCut, fine: bool = false) -> PackedFloat32Array:
 	var ears: PackedFloat32Array = _off_ears(_head)
 	var bald: float = cut.crown_bald * BALD_CROWN
 	var bare: float = smoothstep(0.0, BALD_BARE, cut.crown_bald)
 	var forward: float = smoothstep(BALD_FORWARD.x, BALD_FORWARD.y, cut.crown_bald) * BALD_REACH
 	var line_points: PackedVector3Array = _front_points(cut)
+	var strays := FastNoiseLite.new()
+	strays.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	strays.seed = hash([cut.round_line, roundi(cut.low_line * 255.0), roundi(cut.recession * 255.0)])
+	strays.frequency = 1.0 / LINE_STRAYS.y
+	strays.fractal_octaves = 2
+	var fade: Vector2 = FRONT_FADE if fine else Vector2(RAISED_LINE_LEAD, HAIRLINE_WIDTH)
 	var out := PackedFloat32Array()
 	out.resize(_head.scalp_vertex.size())
 	for v in out.size():
@@ -662,11 +688,18 @@ func _scalp_density(cut: HairCut) -> PackedFloat32Array:
 		var level: float = maxf(Vector2(rel.x, rel.z).length(), 0.1)
 		var across: float = (p - _head.centre).length() / Vector2(level, slope / level).length()
 		var above: float = (rel.y - line) * across
-		if front > bank_line and above > 0.0 and above < HAIRLINE_WIDTH:
+		if front > bank_line and above > 0.0 and above < fade.y:
 			# (True near the line alone: over a temple, where it falls, that made two bare patches of the top of the head.)
 			above = maxf(above, _off_line(rel, line_points) * (p - _head.centre).length())
-		var inside: float = minf(_head.scalp_edge[v], above + RAISED_LINE_LEAD)
-		var d: float = smoothstep(0.0, HAIRLINE_WIDTH, inside)
+		# The nape's edge strays as well, and thins out over more: a straight line from ear to ear was a cap's.
+		var behind: float = smoothstep(-NAPE_FROM.x, -NAPE_FROM.y, p.z - _head.centre.z)
+		var nape: float = behind * NAPE_STRAYS * (0.5 + strays.get_noise_3dv(p))
+		var d: float = smoothstep(nape, nape + lerpf(HAIRLINE_WIDTH, NAPE_FADE if fine else HAIRLINE_WIDTH, behind), _head.scalp_edge[v])
+		if above < 2.0 * fade.y:
+			var frontal: float = smoothstep(0.0, 0.05, front - bank_line)
+			var from: float = lerpf(-RAISED_LINE_LEAD, -fade.x - LINE_STRAYS.x * strays.get_noise_3dv(p), frontal)
+			var over: float = lerpf(HAIRLINE_WIDTH, fade.y * (1.0 + LINE_STRAYS.z * strays.get_noise_3dv(p + Vector3.ONE)), frontal)
+			d = minf(d, smoothstep(from, from + over, above))
 		if bald > 0.0:
 			d *= lerpf(1.0, smoothstep(bald, bald + BALD_FADE, _from_crown(p, forward)), bare)
 		d *= ears[v]
@@ -935,6 +968,8 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 		# lost every hair drawn shorter than 12 -- four in ten, a sparse tuft over the skull.
 		var stranded: float = smoothstep(float(style["shaved"]), STRANDS_ALL_FROM, length)
 		length *= own
+		if cut.tie != HairCut.Tie.LOOSE:
+			length = maxf(length, root.distance_to(_head.centre + _tie_point(cut.tie)) * TIED_REACH)
 		if fringe > 0.0 and rel.z > FRINGE_FROM and absf(rel.x) < 0.06:
 			# (Thrown aside, it has farther to go to end as low.)
 			var thrown: float = _fringe_aside(style["flow"], rel.x) / FRINGE_WAY.length()
@@ -1013,9 +1048,9 @@ func _strands(cut: HairCut, style: Dictionary, density: PackedFloat32Array) -> H
 
 
 ## Where the hair of [param cut] is rooted (HairPortrait): [how many of its roots each scalp triangle takes, against the
-## others; the density at each scalp vertex].
+## others; the density at each scalp vertex], of hair drawn hair by hair.
 func root_weights(cut: HairCut) -> Array:
-	var density: PackedFloat32Array = _scalp_density(cut)
+	var density: PackedFloat32Array = _scalp_density(cut, true)
 	var gain: float = _fringe_gain(density) if float(style_of(cut)["fringe"]) > 0.0 else 1.0
 	var out := PackedFloat32Array()
 	out.resize(_head.scalp_triangles.size() / 3)
@@ -1345,8 +1380,8 @@ static func _to_tie(strand: PackedVector3Array, tie: Vector3) -> PackedVector3Ar
 			least = d
 			at = k
 			end = q
-	if at < 0:
-		return strand
+	if at < 0:  # (evenly along it as well: whether its end is the nearest point or a hair before it is a matter of rounding)
+		return _cut_at(strand, strand.size() - 1)
 	var out := PackedVector3Array(strand)
 	out[at + 1] = end
 	return _cut_at(out, at + 1)
@@ -1549,7 +1584,9 @@ static func _length_at(rel: Vector3, part: int, style: Dictionary) -> float:
 		on_top = smoothstep(0.66, 0.74, height) * smoothstep(0.04, 0.03, absf(rel.x))
 	else:
 		var fade: float = pow(clampf((asin(height) - FADE_FROM) / (FADE_TO - FADE_FROM), 0.0, 1.0), FADE_CURVE)
-		on_top = lerpf(fade, on_top, smoothstep(FADED_SIDES_FROM, FADED_SIDES_TO, float(style["side"])))
+		var side: float = style["side"]
+		on_top = lerpf(fade, on_top, smoothstep(FADED_SIDES_FROM, FADED_SIDES_TO, side))
+		on_top = lerpf(on_top, fade, smoothstep(FADED_BEHIND.x, FADED_BEHIND.y, -rel.z) * (1.0 - smoothstep(FADED_BACK.x, FADED_BACK.y, side)))
 	return float(style["side"]) + (float(style["top"]) - float(style["side"])) * on_top
 
 

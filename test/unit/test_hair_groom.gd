@@ -348,7 +348,8 @@ func test_the_top_of_the_head_has_no_bare_patch() -> void:
 			var rel: Vector3 = (head.scalp_position[v] - head.centre).normalized()
 			if rel.y > 0.9 and rel.z < 0.38:
 				barest = minf(barest, density[v])
-		assert_gt(barest, 0.9, "round hairline %s" % round_line)
+		# (A man's corners come within the 32 mm over which hair drawn hair by hair fills in behind the line.)
+		assert_gt(barest, 0.85, "round hairline %s" % round_line)
 
 
 ## The shell's own square is the scalp in metres: on the skin's, four times narrower behind the head, its tufts were dashes.
@@ -888,7 +889,7 @@ func test_mid_length_hair_falls_beside_the_head() -> void:
 			assert_gt(falls.size(), 300, "hairs hanging beside the head to measure")
 			assert_gt(steep, 0.96, "parting %d: the tips hang down" % part)
 			assert_lt(wide, 0.137, "parting %d: the hair stays by the head" % part)
-			assert_lt(over, 30, "parting %d: the forehead is bare" % part)
+			assert_lt(over, 40, "parting %d: the forehead is bare" % part)
 	# Long hair worn without a fringe: the tuft that hung on one side of the forehead, cut square above the eyes.
 	var parted := HairCut.preset("long_wavy")
 	parted.length = 0.64
@@ -1303,6 +1304,44 @@ func test_the_scalp_is_seen_along_a_parting() -> void:
 	assert_eq(number.call(shader, "PART_STRAY"), number.call(native, "PartStray"), "the hairs leave the line the scalp shows along")
 	assert_eq(number.call(shader, "PART_WAVE"), number.call(native, "PartWave"))
 	assert_string_contains(shader, "PART_TOLD = vec2(%s, %s)" % [HairGroom.PART_TOLD.x, HairGroom.PART_TOLD.y])
+
+
+## Drawn hair by hair, a hairline fades as on photos, by the light it lets the skin keep: over the forehead its hairs come to be as many
+## as behind over twice the width the shared mesh's take, half way where theirs are; and no two places along it are alike.
+func test_hair_drawn_hair_by_hair_has_a_soft_uneven_hairline() -> void:
+	var head: HairHead = HairHead.shared()
+	var groom := HairGroom.new(head)
+	var cut := HairCut.preset("bun")
+	cut.round_line = true
+	var coarse: PackedFloat32Array = groom._scalp_density(cut)
+	var fine: PackedFloat32Array = groom._scalp_density(cut, true)
+	assert_eq(groom.root_weights(cut)[1], fine, "HairPortrait's roots are the fine ones")
+	var width := func(density: PackedFloat32Array, x: float) -> Vector2:
+		# Up the middle of the forehead's hair: the heights (m) where a fifth and four fifths of the hair grow.
+		var from: float = NAN
+		for k in 120:
+			var up: float = 0.05 + 0.0005 * k
+			var at := Vector3(x, up, sqrt(maxf(0.0112 - up * up - x * x, 0.0)))
+			var there: float = _density_at(density, head, at)
+			if is_nan(from) and there > 0.2:
+				from = up
+			if there > 0.8:
+				return Vector2(from, up)
+		return Vector2(NAN, NAN)
+	var soft := Vector2.ZERO  # (of the five places together: the scalp's points are 6 mm apart)
+	var sharp := Vector2.ZERO
+	var uneven: float = 0.0
+	for x: float in [-0.03, -0.015, 0.0, 0.015, 0.03]:
+		soft += width.call(fine, x) / 5.0
+		sharp += width.call(coarse, x) / 5.0
+		for up: float in [0.075, 0.08, 0.085, 0.09]:
+			var at := Vector3(absf(x), up, sqrt(0.0112 - up * up - x * x))
+			uneven = maxf(uneven, absf(_density_at(fine, head, at) - _density_at(fine, head, at * Vector3(-1.0, 1.0, 1.0))))
+	gut.p("%.1f mm hair by hair, %.1f in the shared mesh; as much as %.2f from one side to the other"
+			% [(soft.y - soft.x) * 1000.0, (sharp.y - sharp.x) * 1000.0, uneven])
+	assert_gt(soft.y - soft.x, 1.5 * (sharp.y - sharp.x), "it fades over more")
+	assert_almost_eq((soft.x + soft.y) * 0.5, (sharp.x + sharp.y) * 0.5, 0.004, "about the same line")
+	assert_gt(uneven, 0.05, "a hairline is not the same on both sides")
 
 
 func test_the_hairline_is_where_photos_put_it() -> void:

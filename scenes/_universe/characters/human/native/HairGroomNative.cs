@@ -63,7 +63,9 @@ public partial class HairGroomNative : RefCounted
     private const double TailEndsFrom = 0.45, TailEndsTo = 1.05, TailBends = 0.035, TailStray = 0.006, PuffOut = 0.8;
     private const double BackFallsFully = -0.08, BackFallsFrom = 0.0;  // HairGroom.BACK_FALLS
     private const double StrandsAllFrom = 0.013;
+    private const double TiedReach = 1.45;
     private const double FadeFrom = 0.2, FadeTo = 1.4, FadeCurve = 1.2, FadedSidesFrom = 0.008, FadedSidesTo = 0.02;
+    private const double FadedBehindFrom = 0.025, FadedBehindTo = 0.065, FadedBackFrom = 0.025, FadedBackTo = 0.045;
 
     /// <summary>HairGroom._tie_point.</summary>
     private static Vector3 TiePoint(int tie) => tie == TiePonytail ? TiePonytailAt : (tie == TieTopBun ? TieTopBunAt : TieBunAt);
@@ -379,6 +381,8 @@ public partial class HairGroomNative : RefCounted
             // How many of the hairs are strands there, by the cut's length at this place, not by this hair's own (hair_groom.gd).
             double stranded = Smoothstep(style[Shaved], StrandsAllFrom, length);
             length *= own;
+            if (tie != TieLoose)
+                length = Math.Max(length, (double)root.DistanceTo(_centre + TiePoint(tie)) * TiedReach);
             if (fringe > 0.0 && rel.Z > FringeFrom && Math.Abs((double)rel.X) < 0.06)
             {
                 double thrown = FringeAside(flow, (double)rel.X) / Math.Sqrt(0.8 * 0.8 + 0.75 * 0.75);
@@ -482,6 +486,7 @@ public partial class HairGroomNative : RefCounted
         {
             double fade = Math.Pow(Math.Clamp((Math.Asin(height) - FadeFrom) / (FadeTo - FadeFrom), 0.0, 1.0), FadeCurve);
             onTop = Lerp(fade, onTop, Smoothstep(FadedSidesFrom, FadedSidesTo, style[Side]));
+            onTop = Lerp(onTop, fade, Smoothstep(FadedBehindFrom, FadedBehindTo, -(double)rel.Z) * (1.0 - Smoothstep(FadedBackFrom, FadedBackTo, style[Side])));
         }
         return style[Side] + (style[Top] - style[Side]) * onTop;
     }
@@ -741,7 +746,7 @@ public partial class HairGroomNative : RefCounted
             }
         }
         if (at < 0)
-            return strand;
+            return CutAt(strand, strand.Length - 1);
         var cut = (Vector3[])strand.Clone();
         cut[at + 1] = end;
         return CutAt(cut, at + 1);
