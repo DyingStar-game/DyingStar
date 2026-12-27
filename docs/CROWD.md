@@ -186,6 +186,9 @@ Pour filmer : la planète avance de 140 km toutes les 4 s sur son orbite. Une ca
   mutation (`holder`) ; ceux qui comptent pour un joueur (`kept`) gardent la leur.
 - **Statuts** (`CrowdStatus`) : brigades de dix qui vont et viennent ensemble, rondes de gardes, itinérants, convois de réfugiés,
   visite du capo. On baisse le ton près d'un garde (`around`, 12 m).
+- **Gardes d'ARES** (`crowd_guards.gd`, client seul) : tenue sombre qui leur est réservée et casque (`guard_gear.gd`). À l'arrêt,
+  un garde se tourne vers qui se tient à moins de 3,5 m et contrôle son badge ; il fait circuler le joueur (4 m) et rappelle le
+  couvre-feu. Il ne déplace personne : les positions restent celles du plan, les mêmes partout.
 - **Mineurs** (`MineCrowd`, client seul) : jusqu'à dix, parmi ceux du village au travail à cette heure et habillés pour. Certains
   forent la paroi avec le perforateur des joueurs, les autres le portent à la ceinture. Décor : ni collision, ni parole ;
   ils n'extraient rien.
