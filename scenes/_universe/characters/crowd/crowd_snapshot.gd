@@ -35,8 +35,10 @@ var rules := CrowdRules.new()
 var heads: Array = []
 var convoy := false
 var work_is_short := false
-## The shared time (Globals.reference_time) whoever looks sets before a look: which day it is. 0: day zero.
+## The time the day is read at, which whoever looks sets before a look: which day it is, 0: day zero. That of the village's sun
+## (PoiVillages.crowd_time), [member sun_s] ahead of the shared time (Globals.reference_time).
 var reference := 0.0
+var sun_s := 0.0
 ## The simulation step of these figures (0 while the engine is off: nothing moves).
 var revision: int = 0
 ## Length of the village's day (s): the planet's (PoiVillages.crowd_day_length_s). Not on the wire: each machine reads its
@@ -300,10 +302,16 @@ func _strict_profile(citizen: int) -> CrowdPlan.Profile:
 	return _strict[citizen]
 
 
+func set_time(village_time: float, shared_time: float) -> void:
+	reference = village_time
+	sun_s = village_time - shared_time
+
+
 ## The day [param citizen] is living: under inspection, it is another one.
 func _today(citizen: int, places: Array, routes: CrowdRoutes) -> CrowdPlan.Profile:
 	var p := _profile(citizen, places, routes)
-	if _strict.is_empty() or not rules.is_strict(CrowdRules.start_of(CrowdRules.day_of(reference, day_s, p.lag), day_s, p.lag)):
+	if _strict.is_empty() or not rules.is_strict(
+			CrowdRules.start_of(CrowdRules.day_of(reference, day_s, p.lag), day_s, p.lag) - sun_s):
 		return p
 	return _strict_profile(citizen)
 

@@ -26,6 +26,8 @@ const HIDDEN_M := 2500.0
 ## Asked at each look: `() -> CrowdAlert`, the village's alarm (null: none); `() -> Array`, the vehicles around (CrowdAvoid.car).
 var alert_now := Callable()
 var cars_now := Callable()
+## `() -> float`: the time the crowd's day is read at (PoiVillages.crowd_time); the shared time without it.
+var time_now := Callable()
 
 const CrowdSound := preload("res://scenes/_universe/characters/crowd/crowd_sound.gd")
 
@@ -253,9 +255,13 @@ func _progress() -> float:
 	return clampf(_since_update / _interval, 0.0, 1.0)
 
 
-## The hour of the village's day (0..24) at the shared reference time.
+func _time() -> float:
+	return time_now.call() if time_now.is_valid() else Globals.reference_time()
+
+
+## The hour of the village's day (0..24): the sun's.
 func hour_now() -> float:
-	return CrowdPlan.hour_at(Globals.reference_time(), _snapshot.day_s if _snapshot != null else CrowdPlan.DAY_LENGTH_S)
+	return CrowdPlan.hour_at(_time(), _snapshot.day_s if _snapshot != null else CrowdPlan.DAY_LENGTH_S)
 
 
 ## The positions, in this village's frame, of the players (and characters) close enough to be walked into.
@@ -287,7 +293,7 @@ func _look() -> void:
 	var held := _held.duplicate()
 	var camera := get_viewport().get_camera_3d()
 	var viewer := to_local(camera.global_position) if camera != null else Vector3(1e9, 0.0, 1e9)
-	snapshot.reference = Globals.reference_time()
+	snapshot.set_time(_time(), Globals.reference_time())
 	var wardrobe := _far.wardrobe()
 	var now := Time.get_ticks_usec() / 1e6
 	var dt := clampf(now - _asked_at, 0.05, 2.0)

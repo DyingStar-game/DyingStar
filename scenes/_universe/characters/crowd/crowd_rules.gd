@@ -84,7 +84,7 @@ func is_strict(day_start: float) -> bool:
 
 
 ## Which of their days (since the epoch) somebody whose hours are [param lag] ahead of the village's is living at
-## [param reference] (Globals.reference_time). It starts at their own midnight: they are asleep, nobody sees it. Pure.
+## [param reference] (CrowdSnapshot.reference). It starts at their own midnight: they are asleep, nobody sees it. Pure.
 static func day_of(reference: float, day_s: float, lag: float) -> int:
 	return floori(reference / day_s + lag / 24.0)
 

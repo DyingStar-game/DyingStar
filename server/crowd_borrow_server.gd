@@ -280,7 +280,7 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1
 	var routes: CrowdRoutes = CrowdPlaces.routes_of_scene(str(village.get("spawn_scene")))
 	var plan := CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s, snapshot.rules)
 	if who < 0:
-		var today := CrowdRules.day_of(Globals.reference_time(), snapshot.day_s, plan.lag)
+		var today := CrowdRules.day_of(snapshot.reference, snapshot.day_s, plan.lag)
 		who = snapshot.rules.holder(seed_value, citizen, plan.moves_on, today, snapshot.day_s)
 	var lent := { "c": who, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }

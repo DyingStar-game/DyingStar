@@ -527,6 +527,7 @@ func _show_crowd() -> void:
 		view.name = "VillageCrowd"
 		view.alert_now = _crowd_alert
 		view.cars_now = _cars_near_crowd
+		view.time_now = crowd_time
 		add_child(view)
 		var gust := VillageGust.new()
 		gust.name = "VillageGust"
@@ -693,9 +694,9 @@ func _crowd_inputs(snapshot: CrowdSnapshot) -> Dictionary:
 	snapshot.day_s = crowd_day_length_s()
 	snapshot.ground = _ground_of_crowd()
 	snapshot.alert = _crowd_alert()
-	snapshot.reference = Globals.reference_time()
+	snapshot.set_time(crowd_time(), Globals.reference_time())
 	return { "places": CrowdPlaces.of_scene(spawn_scene), "routes": CrowdPlaces.routes_of_scene(spawn_scene),
-			"hour": CrowdPlan.hour_at(Globals.reference_time(), snapshot.day_s), "held": CrowdBorrows.held_from_wire(crowd_held) }
+			"hour": CrowdPlan.hour_at(snapshot.reference, snapshot.day_s), "held": CrowdBorrows.held_from_wire(crowd_held) }
 
 
 var _crowd_ground: CrowdGround = null
@@ -737,14 +738,22 @@ func _park_trucks() -> void:
 				CrowdPlaces.routes_of_scene(spawn_scene))
 
 
-## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts
-## (`planetary_hour = (unix / 3600) mod rotation_h`), so the crowd and the NPCs are at the same hour. A planet that does not
+## Length (s) of this village's day, for the crowd: its planet's rotation, which the sky turns by and the NPC clock counts,
+## so the crowd and the NPCs are at the same hour. A planet that does not
 ## spin (or no planet) gives the crowd's own short day. To watch a whole day while testing, shorten the planet's
 ## `rotation_period_hours`.
 func crowd_day_length_s() -> float:
 	var planet := _planet()
 	var hours: float = float(planet.get("rotation_period_hours")) if planet != null else 0.0
 	return hours * 3600.0 if hours > 0.0 else CrowdPlan.DAY_LENGTH_S
+
+
+## The time (s) the crowd's day is read at: the shared time, moved on to the sun of the village, so that people are up when
+## it is. The same on every machine.
+func crowd_time() -> float:
+	var now := Globals.reference_time()
+	var planet := _planet()
+	return now + float(planet.call("solar_shift_s", planet.to_local(global_position), now)) if planet != null else now
 
 
 ## The world positions of the human players within reach of this village's crowd.
@@ -785,7 +794,10 @@ func _note_alarm() -> void:
 
 ## What the alarm makes of the crowd's day now (CrowdSnapshot.alert).
 func _crowd_alert() -> CrowdSnapshot.Alert:
-	var alert := CrowdSnapshot.Alert.of(alarm, alarm_since, _alarm_raised, Globals.reference_time())
+	var now := Globals.reference_time()
+	var ahead := crowd_time() - now  # the crowd's day is told in the sun's time, the alarm in the shared one
+	var raised := _alarm_raised + ahead if _alarm_raised >= 0.0 else _alarm_raised
+	var alert := CrowdSnapshot.Alert.of(alarm, alarm_since + ahead, raised, now + ahead)
 	if alert != null and not alert.out:
 		alert.storm = _storm_side()
 		alert.gust = _gust()[0]

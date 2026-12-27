@@ -408,6 +408,19 @@ func orbit_offset_at(t: float) -> Vector3:
 	return _orbit.position_at(t) if _orbit != null else orbital_position
 
 
+## How far (s) the local solar time at [param local_point] (this planet's frame) is ahead of a clock that counts the
+## planet's turns since the epoch, at time [param t]: added to [param t], it gives the hour of the sun there
+## (get_local_solar_time, which only a client can ask: the server turns nothing). It creeps by a day over a year, and falls
+## back by one then. 0 for a body that does not turn round a star. The NPC gateway counts the same (services/npc,
+## solar.rs, pinned by the same figures). Pure.
+func solar_shift_s(local_point: Vector3, t: float) -> float:
+	if rotation_period_hours <= 0.0 or not has_orbit() or get_parent() is Planet:
+		return 0.0
+	var to_star := Basis(Vector3.BACK, deg_to_rad(axial_tilt_deg)).inverse() * -orbit_offset_at(t)
+	var ahead := atan2(-local_point.z, local_point.x) - atan2(-to_star.z, to_star.x)
+	return fposmod(ahead / TAU + 0.5, 1.0) * rotation_period_hours * 3600.0
+
+
 ## The LOCAL position, under [param frame], of a point known in [param frame]'s PARENT frame — what a
 ## Kepler orbit gives. A Planet's basis tips and SPINS on the client, and an orbiting child (a moon, a
 ## station) must not be swept around by that day on top of its real orbit, so the basis is cancelled.

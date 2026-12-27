@@ -8,7 +8,7 @@ extends RefCounted
 ##
 ## Everything is integer-hashed (64-bit integers wrap the same way on every machine), and floats are only
 ## derived from the hash, so two machines get the same answer to the last bit as long as they read the same
-## places and the same hour ([method Globals.reference_time] is the shared clock).
+## places and the same hour (PoiVillages.crowd_time: the shared clock, set to the village's sun).
 
 ## What a citizen does.
 ## A walker heads for the point of their way this far ahead (m).
@@ -103,7 +103,7 @@ const MAX_WALK_S := 90.0
 const MAX_WALK_SHARE := 1.0 / 40.0
 
 
-## The hour of the crowd's day (0..24) at [param reference_time] (Globals.reference_time(), seconds).
+## The hour of the crowd's day (0..24) at [param reference_time] (s, PoiVillages.crowd_time).
 static func hour_at(reference_time: float, day_s: float = DAY_LENGTH_S) -> float:
 	return fposmod(reference_time / day_s, 1.0) * 24.0
 
