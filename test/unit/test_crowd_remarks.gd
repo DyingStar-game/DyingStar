@@ -1,5 +1,5 @@
 extends GutTest
-## CrowdRemarks: when a citizen has a word for the player; TalkLine: what may be said at the press of a key.
+## CrowdRemarks: when a citizen has a word for the player; TalkLine: what may be said without writing it.
 
 const REMARKS := preload("res://scenes/_universe/characters/crowd/crowd_remarks.gd")
 
@@ -14,22 +14,30 @@ func test_a_citizen_speaks_up_when_run_into_at_the_siren_and_at_night() -> void:
 	assert_eq(REMARKS.about(2.0, 1.0, false, 14.0), [])
 
 
-func test_a_digit_says_a_choice_until_something_is_written() -> void:
+func test_the_arrows_and_the_pointer_go_through_the_choices_until_something_is_written() -> void:
 	var line := TalkLine.new()
 	add_child_autofree(line)
 	watch_signals(line)
 	line.open("", TalkLine.TO_A_STRANGER)
-	var two := InputEventKey.new()
-	two.physical_keycode = KEY_2
-	two.pressed = true
-	line._on_key(two)
+	var down := InputEventKey.new()
+	down.keycode = KEY_DOWN
+	down.pressed = true
+	line._on_key(down)
+	line._on_submitted("")
 	assert_signal_emitted_with_parameters(line, "submitted", [tr("%%TALK_ASK_WORK")])
-	line.field.text = "J'ai "
-	line._on_key(two)
-	assert_signal_emit_count(line, "submitted", 1, "a digit of the sentence")
-	var nine := InputEventKey.new()
-	nine.physical_keycode = KEY_9
-	assert_eq(TalkLine.choice_of(nine, 4), -1)
+	line._choices.light(-1)
+	assert_eq(line._choices.lit, 3, "round from the top")
+	(line._choices.get_child(0) as Button).mouse_entered.emit()
+	assert_eq(line._choices.lit, 0)
+	(line._choices.get_child(0) as Button).pressed.emit()
+	assert_signal_emitted_with_parameters(line, "submitted", [tr("%%TALK_ASK_NAME")])
+	line.field.text = "Salut"
+	line._on_changed("Salut")
+	assert_false(line._choices.visible, "one writes")
+	line.open("", [])
+	line._on_submitted("")
+	assert_signal_emit_count(line, "submitted", 2, "nothing to say to another player")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 
 func test_what_is_offered_is_translated() -> void:

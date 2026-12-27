@@ -653,6 +653,7 @@ func _is_talking() -> bool:
 func _stop_talking() -> void:
 	_talk.close()
 	can_write = false
+	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
 
 
 ## What the empty input line tells: on the channel of the voice, that one shouts.

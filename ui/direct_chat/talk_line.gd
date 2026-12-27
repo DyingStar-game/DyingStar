@@ -10,7 +10,8 @@ const LAYER := 15
 const TOP_SHARE := 0.875
 ## Its width, as a share of the screen's: the subtitles'.
 const WIDTH_SHARE := Subtitles.WIDTH_SHARE
-## What may be said at the press of a key (1, 2…) while nothing is written.
+const TalkChoices := preload("res://ui/direct_chat/talk_choices.gd")
+## What may be said without writing it.
 const TO_A_STRANGER := ["%%TALK_ASK_NAME", "%%TALK_ASK_WORK", "%%TALK_ASK_NEWS", "%%TALK_BYE"]
 const TO_AN_ACQUAINTANCE := ["%%TALK_ASK_REMEMBER", "%%TALK_ASK_WORK", "%%TALK_ASK_NEWS", "%%TALK_BYE"]
 ## The letters left are shown under this many.
@@ -19,8 +20,7 @@ const FEW_LEFT := 30
 var field := LineEdit.new()
 var _who := ServiceStyle.label("", ServiceStyle.ACCENT, 19, true)
 var _left := ServiceStyle.label("", ServiceStyle.TEXT, 15)
-var _choices: Array = []
-var _offer := ServiceStyle.over_the_world(ServiceStyle.label("", Color.WHITE), 16, 4)
+var _choices := TalkChoices.new()
 var _hint := ServiceStyle.over_the_world(ServiceStyle.label("", Color.WHITE), 14, 4)
 
 
@@ -65,19 +65,21 @@ func _init() -> void:
 	field.gui_input.connect(_on_key)
 	row.add_child(field)
 	row.add_child(_left)
-	_offer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_offer)
 	box.add_child(_hint)
+	_choices.chosen.connect(func(text: String) -> void: submitted.emit(text))
+	add_child(_choices)
 
 
-## Open, empty, to speak to [param listener] (a name, "" for whoever is around). [param choices]: what may be said at the press
-## of a key (translation keys).
+## Open, empty, to speak to [param listener] (a name, "" for whoever is around). [param choices]: what may be said without
+## writing it (translation keys): the pointer is shown for them.
 func open(listener: String, choices: Array = []) -> void:
-	_choices = choices
+	_choices.offer(choices)
 	_who.text = tr("%%CHAT_SAY_AROUND") if listener == "" else tr("%%CHAT_SAY_TO") % listener
 	field.text = ""
 	_on_changed("")
 	visible = true
+	if not choices.is_empty():
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	field.grab_focus()
 
 
@@ -94,34 +96,21 @@ func refuse(why: String) -> void:
 
 
 func _on_changed(text: String) -> void:
-	_offer.visible = text == "" and not _choices.is_empty()
-	var numbered: Array = range(_choices.size()).map(func(i: int) -> String: return "[%d] %s" % [i + 1, tr(_choices[i])])
-	_offer.text = "    ".join(numbered)
+	_choices.visible = text == "" and _choices.get_child_count() > 0
 	var left := SayMessage.MAX_LENGTH - text.length()
 	_left.text = str(left) if left < FEW_LEFT else ""
 	_hint.text = "%s  %s      %s  %s" % ["[%s]" % tr("%%KEY_ENTER"), tr("%%TALK_SAY"), "[%s]" % tr("%%KEY_ESCAPE"), tr("%%TALK_LEAVE")]
 	_hint.modulate = Color.WHITE
 
 
-## A number pressed before any letter says that choice.
+## Until a letter is written, up and down go through the choices.
 func _on_key(event: InputEvent) -> void:
-	var key := event as InputEventKey
-	if key == null or not key.pressed or key.echo or field.text != "":
-		return
-	var chosen := choice_of(key, _choices.size())
-	if chosen >= 0:
+	if _choices.visible and _choices.steer(event):
 		field.accept_event()
-		submitted.emit(tr(_choices[chosen]))
-
-
-## Which of [param count] choices [param key] is for, -1 for none: the row of digits, shifted or not (a French keyboard), or the pad.
-static func choice_of(key: InputEventKey, count: int) -> int:
-	var at := int(key.physical_keycode) - KEY_1
-	if at < 0 or at > 8:
-		at = int(key.keycode) - KEY_KP_1
-	return at if at >= 0 and at < count else -1
 
 
 func _on_submitted(text: String) -> void:
 	if text.strip_edges() != "":
 		submitted.emit(text)
+	elif _choices.visible:
+		_choices.say_lit()
