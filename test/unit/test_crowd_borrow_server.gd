@@ -75,6 +75,16 @@ func test_a_parleur_back_before_its_old_body_is_gone_is_still_one() -> void:
 	assert_eq(server._table.parleur_count(), 1)
 
 
+func test_the_day_of_a_citizen_is_the_plans() -> void:
+	var places := [{ "kind": "home", "pos": Vector3(1, 0, 2) }, { "kind": "work", "pos": Vector3(40, 0, 2) }]
+	var plan := CrowdPlan.profile(77, 5, places)
+	var day: Dictionary = CROWD_BORROW_SERVER.day_of(plan)
+	assert_eq(day["h"], [1.0, 0.0, 2.0])
+	assert_almost_eq(Vector3(day["w"][0], day["w"][1], day["w"][2]).distance_to(Vector3(40, 0, 2)), 0.0, 13.0)
+	assert_almost_eq(float(day["t"][2]) - float(day["t"][0]), 16.0, 0.02, "from six to ten")
+	assert_eq(CROWD_BORROW_SERVER.day_of(CrowdPlan.profile(77, 5, [])), {})
+
+
 func test_the_nearest_parleur_is_lent_first() -> void:
 	var server: Node = autofree(CROWD_BORROW_SERVER.new())
 	var near: Body = add_child_autofree(Body.new())

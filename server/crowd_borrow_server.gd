@@ -269,8 +269,22 @@ func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionary
 	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
 	var work := CrowdPlan.place_of(seed_value, citizen, CrowdPlan.KIND_WORK, places, 2)
-	return { "c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
+	var lent := { "c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
 			"k": str(places[work].get("scene", "")) if work >= 0 else "" }
+	var routes: CrowdRoutes = CrowdPlaces.routes_of_scene(str(village.get("spawn_scene")))
+	lent.merge(day_of(CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s)))
+	return lent
+
+
+## The day of a citizen, for the NPC who is them for good: where they live and work (local to the village), when they wake, stop
+## working and sleep, and the hours added to it all. Empty for one with no home.
+static func day_of(plan: CrowdPlan.Profile) -> Dictionary:
+	if not plan.has_home:
+		return {}
+	var at := func(p: Vector3) -> Array: return [snappedf(p.x, 0.1), snappedf(p.y, 0.1), snappedf(p.z, 0.1)]
+	var hour := func(h: float) -> float: return snappedf(h, 0.01)
+	return { "h": at.call(plan.door), "w": at.call(plan.work_at + (plan.yard if plan.outdoors else Vector3.ZERO)),
+			"t": [hour.call(plan.wake), hour.call(plan.end), hour.call(plan.sleep), plan.lag] }
 
 
 ## Stand [param npc] at [param local] of [param village], facing [param yaw] (0 = +Z), then have it turn to
