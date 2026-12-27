@@ -64,6 +64,22 @@ func test_the_conditions_are_read_as_the_service_reads_them() -> void:
 	assert_true(LawWatch.meets([], {}))
 
 
+func test_conditions_put_together_and_values_worked_out() -> void:
+	var fast := {"attribute": "speed", "op": "at_least", "value": 90}
+	var depot := {"attribute": "zone", "op": "one_of", "values": ["depot"]}
+	var slow := {"attribute": "speed", "op": "at_least", "value": 50}
+	var storm := {"attribute": "alarm", "op": "one_of", "values": ["during"]}
+	var law := [{"op": "any", "of": [fast, {"op": "all", "of": [slow, depot]}]}, {"op": "none", "of": [storm]}]
+	assert_true(LawWatch.meets(law, {"speed": 95.0, "zone": "", "alarm": "off"}))
+	assert_false(LawWatch.meets(law, {"speed": 60.0, "zone": "", "alarm": "off"}))
+	assert_true(LawWatch.meets(law, {"speed": 60.0, "zone": "depot", "alarm": "off"}))
+	assert_false(LawWatch.meets(law, {"speed": 95.0, "zone": "depot", "alarm": "during"}), "except in a storm")
+	var loaded := [{"attribute": "speed", "op": "at_least", "value": {"attribute": "load", "times": -0.5, "plus": 100.0}}]
+	assert_true(LawWatch.meets(loaded, {"speed": 60.0, "load": 80.0}))
+	assert_false(LawWatch.meets(loaded, {"speed": 60.0, "load": 20.0}))
+	assert_false(LawWatch.meets(loaded, {"speed": 60.0}), "not measured: nothing met")
+
+
 func test_only_the_laws_the_game_sees_for_itself_are_watched() -> void:
 	var laws := [{"act": "driving", "detections": ["auto"]}, {"act": "damage", "detections": ["auto"]},
 			{"act": "parking", "detections": ["guard"]}]

@@ -65,14 +65,18 @@ static func watchable(places: Dictionary) -> Dictionary:
 ## Whether [param measures] meet every one of a law's [param conditions]. The same reading as the service's
 ## (services/law/src/rules.ts): a number not measured meets nothing, a text not measured is "". Pure.
 static func meets(conditions: Array, measures: Dictionary) -> bool:
-	for condition: Dictionary in conditions:
-		if not _meets_one(condition, measures.get(str(condition.get("attribute", "")))):
-			return false
-	return true
+	return conditions.all(func(condition: Dictionary) -> bool: return _meets_one(condition, measures))
 
 
-static func _meets_one(condition: Dictionary, value: Variant) -> bool:
+## A group ("any" of them, "all", or "none") or a comparison.
+static func _meets_one(condition: Dictionary, measures: Dictionary) -> bool:
 	var op := str(condition.get("op", ""))
+	if condition.get("of") is Array:
+		var of: Array = condition.of
+		if op == "all":
+			return meets(of, measures)
+		return of.any(func(inner: Dictionary) -> bool: return _meets_one(inner, measures)) == (op == "any")
+	var value: Variant = measures.get(str(condition.get("attribute", "")))
 	if op == "one_of" or op == "none_of":
 		var text := str(value) if value != null else ""
 		return (text in (condition.get("values", []) as Array)) == (op == "one_of")
@@ -81,14 +85,27 @@ static func _meets_one(condition: Dictionary, value: Variant) -> bool:
 	var number := float(value)
 	match op:
 		"at_least":
-			return number >= float(condition.get("value", INF))
+			return number >= _number_of(condition.get("value"), measures)
 		"at_most":
-			return number <= float(condition.get("value", -INF))
+			return number <= _number_of(condition.get("value"), measures)
 		"between":
 			var from := float(condition.get("from", 0.0))
 			var to := float(condition.get("to", 0.0))
 			return number >= from and number < to if from <= to else number >= from or number < to
 	return false
+
+
+## A number, or one worked out from another measure ({attribute, times, plus}); NAN, which meets nothing, when that
+## one was not measured.
+static func _number_of(value: Variant, measures: Dictionary) -> float:
+	if value is float or value is int:
+		return float(value)
+	if not value is Dictionary:
+		return NAN
+	var other: Variant = measures.get(str((value as Dictionary).get("attribute", "")))
+	if not (other is float or other is int):
+		return NAN
+	return float(other) * float(value.get("times", 1.0)) + float(value.get("plus", 0.0))
 
 
 # ── What happens ────────────────────────────────────────────────────────────

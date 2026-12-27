@@ -531,8 +531,9 @@ static func report_line(report: Dictionary) -> String:
 		report_reason_label(report.get("reason")), report_status_label(report.get("status"))]
 
 
-## One law of a place, as a player reads it: its title, what it costs the first time, the time left to put it right,
-## and the permits that spare from it. The first sanctions are said; a second offence may cost more.
+## One law of a place, as a player reads it: the power that wrote it (a village has the laws of its country too), its
+## title, what it costs the first time, the time left to put it right, and the permits that spare from it. The first
+## sanctions are said; a second offence may cost more.
 static func law_line(law: Dictionary) -> String:
 	var parts: PackedStringArray = []
 	var steps: Array = law.get("steps", []) if law.get("steps") is Array else []
@@ -554,7 +555,10 @@ static func law_line(law: Dictionary) -> String:
 	var permits: Array = law.get("permits", []) if law.get("permits") is Array else []
 	if not permits.is_empty():
 		parts.append(text("%%SVC_FMT_LAW_PERMITS") % ", ".join(PackedStringArray(permits)))
-	return dash(law.get("title")) if parts.is_empty() else "%s  ·  %s" % [dash(law.get("title")), " · ".join(parts)]
+	var title := dash(law.get("title"))
+	if law.get("power") is Dictionary and str(law.power.get("name", "")) != "":
+		title = "[%s] %s" % [law.power.name, title]
+	return title if parts.is_empty() else "%s  ·  %s" % [title, " · ".join(parts)]
 
 
 ## One offence of the player: when, where, which law, and what became of it.

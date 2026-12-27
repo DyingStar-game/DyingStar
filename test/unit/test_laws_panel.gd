@@ -45,6 +45,7 @@ func test_a_law_says_what_it_costs() -> void:
 			+ "10 min pour y remédier · sauf avec le permis : transporteur")
 	assert_string_contains(ServiceTypes.law_line({"title": "Dégâts", "steps": [[{"type": "fine", "amount": 0.0,
 			"per": {"attribute": "cost", "rate": 1.0, "above": 0.0}}]]}), "selon la gravité")
+	assert_eq(ServiceTypes.law_line({"title": "Dégâts", "power": {"name": "ARES", "level": "federation"}}), "[ARES] Dégâts")
 
 
 func test_an_offence_says_what_became_of_it() -> void:
