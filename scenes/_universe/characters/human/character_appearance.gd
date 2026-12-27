@@ -796,16 +796,12 @@ static func _five_bits(channel: float) -> int:
 
 ## The colour (sRGB) of hair of these pigments.
 static func pigment_colour(hair_eumelanin: float, hair_pheomelanin: float, hair_grey: float) -> Color:
-	# Blond to dark at FFHQ's chroma and hue for each lightness (hair_measure.py colour, 5 513 adults; chroma 18 at
-	# L 64 hue 68 down to 6 at L 10 hue 45), the lightness along eumelanin kept: the old golden ends rendered 1.5-2.8x
-	# as saturated, at hue 79 whatever the shade.
-	var blond := Color(0.718, 0.628, 0.56)
+	# By the hue of hair over that of the skin beside it, which no photo's light changes, on FFHQ's photos of hair read so dark and so red
+	# (hair_hue.py): golden, then chestnut. Told by how light the hair of a photo is, whatever its pigment, hair in the sun and grey hair
+	# were counted among the fair: blond was a pink beige and brown a mauve, 30 % too blue.
+	var blond := Color(0.718, 0.628, 0.5)
 	var dark := Color(0.047, 0.028, 0.022)
-	# Copper, not carrot: FFHQ's reddest hair (top 5 % chroma, hair_measure.py) is chroma 36 at hue 59 (Lab), 44 at
-	# its 99th percentile; the old (0.55, 0.16, 0.05) rendered 50 at hue 41 (a render saturates hair ~1.27x its albedo).
-	# With eumelanin the red darkens to auburn (FFHQ's dark chromatic hair, L < 35: chroma 25 at hue 53, a quarter
-	# under 45) rather than through golden brown, which every dark red was (hue 64-67).
-	var red := Color(0.467, 0.276, 0.142).lerp(Color(0.326, 0.157, 0.158), hair_eumelanin)
+	var red := Color(0.467, 0.276, 0.12).lerp(Color(0.326, 0.157, 0.122), hair_eumelanin)
 	var c: Color = blond.lerp(dark, pow(hair_eumelanin, 0.7))
 	c = c.lerp(red, hair_pheomelanin * (1.0 - hair_eumelanin * 0.4))
 	return c.lerp(Color(0.72, 0.71, 0.69), hair_grey)

@@ -34,7 +34,8 @@ const LIDS: Array = [[33, 133, [246, 161, 160, 159, 158, 157, 173, 7, 163, 144, 
 	[263, 362, [466, 388, 387, 386, 385, 384, 398, 249, 390, 373, 374, 380, 381, 382]]]
 
 ## The hair's shade is brought this share of the way from what the first picture shows over the skin to what the photo does, and no further
-## than this (as logarithms): the rest is the photo's light, which leaves a head's hair darker, or lighter, by half as a rule.
+## than this (as logarithms): the rest is the photo's light, which leaves a head's hair darker, or lighter, by half as a rule. Less, or not
+## at all, for dark hair, which shines (PhotoLook.light_told()).
 const SHADE_SHARE: float = 0.5
 const SHADE_MOST: float = 0.7
 ## How much nearer its photo's a haircut may still come the first time it is moved by what it showed (a quarter of 147 did as much or more,
@@ -280,7 +281,9 @@ func _judge_shade(seen: Dictionary, picture: Image) -> void:
 	if is_nan(theirs) or is_nan(ours):
 		return
 	if is_nan(_shade_wanted):
-		_shade_wanted = ours + clampf(SHADE_SHARE * (theirs - ours), -SHADE_MOST, SHADE_MOST)
+		var traits: Dictionary = _photo["traits"]
+		var share: float = SHADE_SHARE * PhotoLook.light_told(PhotoLook.colours_of(traits["look"], float(traits["hair"][&"grey"])))
+		_shade_wanted = ours + clampf(share * (theirs - ours), -SHADE_MOST, SHADE_MOST)
 	_shade += _shade_wanted - ours
 
 

@@ -37,21 +37,27 @@ const TONE_OVER: float = 0.08
 ## The hair's pigments that look, drawn on our heads, as photographed hair does of which the network reads so much: x read, y to wear. It
 ## learnt to tell our own characters' hair, which under the creator's light is lighter over the skin than photographed hair of the same
 ## name: worn as read, hair came out twice as light as its photo's, and black hair brown (4 819 of FFHQ's photos, 2026-12-26: hair read
-## at 0.75 is 0.088 of the skin's light on them, and hair drawn at 0.75 0.15). The red it reads on everybody (RED_OF_ALL) is no colour of
-## black hair, which on photos has none.
+## at 0.75 is 0.088 of the skin's light on them, and hair drawn at 0.75 0.15). A little red it reads on everybody: that much is none, by
+## the hair's hue over the skin's (hair_hue.py, 2026-12-27).
 const EUMELANIN_WORN: Array[Vector2] = [Vector2(0.0, 0.12), Vector2(0.1, 0.2), Vector2(0.2, 0.33), Vector2(0.3, 0.46), Vector2(0.4, 0.55),
 	Vector2(0.5, 0.67), Vector2(0.6, 0.75), Vector2(0.7, 0.85), Vector2(0.8, 0.93), Vector2(0.85, 0.98), Vector2(0.9, 1.0), Vector2(1.0, 1.0)]
-const RED_OF_ALL: float = 0.13
-const NOT_RED := Vector2(0.83, 0.94)
+const PHEOMELANIN_WORN: Array[Vector2] = [Vector2(0.0, 0.0), Vector2(0.12, 0.0), Vector2(0.25, 0.2), Vector2(0.5, 0.45), Vector2(1.0, 1.0)]
 ## The same of the grey: hair read half grey is, on the photos, as light over the skin as ours at 0.3 of it. And the odds of grey hair the
 ## network's other reading gives (PhotoTraits', learnt on photos), from none is drawn to all that is read: of nine photos read grey past
 ## 0.3, the five whose people are grey have 0.88 to 0.99, the four who are not, cropped or fair under a cold light, 0.47 to 0.82.
 const GREY_WORN: float = 0.6
 const GREY_ODDS := Vector2(0.75, 0.9)
 ## How much lighter hair looks over the skin (as a logarithm) with a unit more of grey, and with a unit less of eumelanin (our heads drawn
-## in the creator with each, the usual part of their ranges).
+## in the creator with each, the usual part of their ranges). And the grey from which hair is as light as its grey: a doubtful one is not
+## added to for the light of a blond's (she came out white).
 const GREY_LIGHTER: float = 3.6
 const EUMELANIN_DARKER: float = 4.5
+const GREY_ENOUGH: float = 0.15
+## The eumelanin worn from which how light a photo's hair is over the skin says less of its pigment, and from which nothing: black hair
+## shines, its light is what it mirrors, and taken for a pigment's it made black hair brown. (2 316 of FFHQ's photos, by the words of
+## ffhq-features: black hair is told from brown 95 times in 100 by what the network reads, 82 once half the photo's light had its say;
+## brown from blond, 97 and 98.)
+const SHINES := Vector2(0.8, 0.95)
 ## How much over what an eye sees on photos the network reads the hair's curl: 33 photos, 0.18 off, 0.12 with this taken off.
 const CURL_OVER: float = 0.13
 ## Hair read longer than this (17 cm) is no crest: the wind's work, or hair piled on the head. (Worn as one it stood a forearm high.)
@@ -214,20 +220,23 @@ static func beard_of(read: Dictionary) -> Dictionary:
 ## The colours [param read] tells: { field of CharacterAppearance: value }, on hair as likely grey as [param grey] (PhotoTraits' odds).
 static func colours_of(read: Dictionary, grey: float = 1.0) -> Dictionary:
 	var told: Dictionary = read["colours"]
-	var eumelanin: float = told[&"hair_eumelanin"]
-	var no_red: float = clampf((eumelanin - NOT_RED.x) / (NOT_RED.y - NOT_RED.x), 0.0, 1.0)
 	return {
 		&"skin_tone": clampf(float(told[&"skin_tone"]) - TONE_OVER, 0.0, 1.0),
-		&"hair_eumelanin": _worn(EUMELANIN_WORN, eumelanin),
-		&"hair_pheomelanin": maxf(float(told[&"hair_pheomelanin"]) - RED_OF_ALL * no_red, 0.0),
+		&"hair_eumelanin": _worn(EUMELANIN_WORN, told[&"hair_eumelanin"]),
+		&"hair_pheomelanin": _worn(PHEOMELANIN_WORN, told[&"hair_pheomelanin"]),
 		&"hair_grey": GREY_WORN * float(told[&"hair_grey"]) * smoothstep(GREY_ODDS.x, GREY_ODDS.y, grey),
 	}
+
+
+## How much of how light a photo's hair is over the skin its pigments are to answer for, 0..1 ([param told]: colours_of()'s).
+static func light_told(told: Dictionary) -> float:
+	return 1.0 if float(told[&"hair_grey"]) >= GREY_ENOUGH else 1.0 - smoothstep(SHINES.x, SHINES.y, float(told[&"hair_eumelanin"]))
 
 
 ## The hair of [param look] made to show [param lighter] over the skin than it does (as a logarithm; under 0: darker), by its grey if it
 ## has some, then by its pigment.
 static func lighten_hair(look: CharacterAppearance, lighter: float) -> void:
-	if look.hair_grey > 0.02:
+	if look.hair_grey >= GREY_ENOUGH:
 		var grey: float = clampf(look.hair_grey + lighter / GREY_LIGHTER, 0.0, 1.0)
 		lighter -= (grey - look.hair_grey) * GREY_LIGHTER
 		look.hair_grey = grey

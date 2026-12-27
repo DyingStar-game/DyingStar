@@ -160,8 +160,8 @@ func test_hair_is_worn_as_dark_as_it_shows() -> void:
 		assert_gte(dark, before, "and the darker it reads the darker it is")
 		before = dark
 	assert_almost_eq(before, 1.0, 1e-5, "the blackest is black")
-	assert_almost_eq(float(worn.call(0.95, PhotoLook.RED_OF_ALL, 0.0, 0.0)[&"hair_pheomelanin"]), 0.0, 1e-5, "black hair has no red")
-	assert_almost_eq(float(worn.call(0.4, 0.8, 0.0, 0.0)[&"hair_pheomelanin"]), 0.8, 1e-5, "red hair keeps its own")
+	assert_almost_eq(float(worn.call(0.5, 0.12, 0.0, 0.0)[&"hair_pheomelanin"]), 0.0, 1e-5, "the little red read on everybody is none")
+	assert_between(float(worn.call(0.4, 0.8, 0.0, 0.0)[&"hair_pheomelanin"]), 0.75, 0.8, "red hair keeps its own")
 	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.6)[&"hair_grey"]), 0.0, 1e-5, "no grey where the other reading doubts of it")
 	assert_almost_eq(float(worn.call(0.4, 0.0, 0.5, 0.95)[&"hair_grey"]), 0.5 * PhotoLook.GREY_WORN, 1e-5, "and some where it does not")
 
@@ -173,6 +173,10 @@ func test_hair_is_made_lighter_by_its_grey_then_its_pigment() -> void:
 	PhotoLook.lighten_hair(look, 0.45)
 	assert_almost_eq(look.hair_eumelanin, 0.5 - 0.45 / PhotoLook.EUMELANIN_DARKER, 1e-5, "no grey: less pigment")
 	assert_eq(look.hair_grey, 0.0)
+	look.hair_eumelanin = 0.5
+	look.hair_grey = 0.08
+	PhotoLook.lighten_hair(look, 0.45)
+	assert_almost_eq(Vector2(look.hair_grey, look.hair_eumelanin), Vector2(0.08, 0.4), Vector2.ONE * 1e-5, "a doubtful grey is not added to")
 	look.hair_eumelanin = 0.5
 	look.hair_grey = 0.4
 	PhotoLook.lighten_hair(look, -0.36)
@@ -499,6 +503,35 @@ func test_hair_that_shows_too_light_is_made_darker() -> void:
 	var again: CharacterAppearance = mirror.put_right(pale, from)
 	gut.p("eumelanin %.2f, then %.2f" % [first, again.hair_eumelanin])
 	assert_gt(again.hair_eumelanin, first + 0.05, "hair drawn lighter than the photo's is made darker")
+
+
+# Was (2026-12-27): black hair shines, and came out auburn: how light it shows over the skin was taken for its pigment's.
+func test_black_hair_that_shines_stays_black() -> void:
+	var told := func(eumelanin: float, grey: float) -> float:
+		return PhotoLook.light_told({&"hair_eumelanin": eumelanin, &"hair_grey": grey})
+	assert_eq(told.call(1.0, 0.0), 0.0, "black hair's light is no pigment's")
+	assert_eq(told.call(0.6, 0.0), 1.0, "brown hair's is")
+	assert_eq(told.call(1.0, 0.3), 1.0, "and greying hair's")
+	if not FaceFromPhoto.available():
+		fail_test("PhotoMirror needs the C# detector and solver (rebuild the C#)")
+		return
+	var image: Image = load(FACE).get_image()
+	image.convert(Image.FORMAT_RGB8)
+	var made: Dictionary = FaceFromPhoto.make([image] as Array[Image])
+	made["seen"]["traits"]["hair"][&"grey"] = 0.0
+	for eumelanin: float in [0.95, 0.6]:
+		made["seen"]["traits"]["look"]["colours"][&"hair_eumelanin"] = eumelanin
+		made["seen"]["colours"]["hair"] = 0.6 * (made["seen"]["colours"]["skin"] as Vector3)  # (hair shining in the sun)
+		FaceFromPhoto.wear_colours(made["look"], made["seen"])
+		var first: float = made["look"].hair_eumelanin
+		var mirror := PhotoMirror.new(made)
+		var from: Dictionary = mirror.view()
+		var again: float = mirror.put_right(_as_seen(image, from), from).hair_eumelanin
+		gut.p("eumelanin read %.2f: worn %.2f, then %.2f" % [eumelanin, first, again])
+		if eumelanin > 0.9:
+			assert_almost_eq(again, first, 0.01, "black hair stays so")
+		else:
+			assert_lt(again, first - 0.05, "brown hair is made as light as the photo's")
 
 
 # Was (2026-12-27): the brows of the round that read the nearest were kept, and one reading in small is off by as much as two

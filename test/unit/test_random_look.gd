@@ -150,6 +150,24 @@ func test_skins_tell_age_and_sex() -> void:
 	assert_between(_share(_people(), func(a: CharacterAppearance) -> bool: return a.scars > 0.0), 0.02, 0.1, "few have a scar")
 
 
+## Of Europeans under 55, one woman in four has fair hair and one man in twenty, and few are red-haired; elsewhere next to nobody is either.
+func test_hair_is_as_dark_and_as_red_as_people_s() -> void:
+	var fair := func(a: CharacterAppearance) -> bool: return a.hair_eumelanin < RandomLook.FAIR_HAIR
+	var red := func(a: CharacterAppearance) -> bool: return a.hair_pheomelanin > 0.45
+	var white: int = CharacterAppearance.ORIGIN_WHITE
+	var of := func(european: bool, female: bool) -> Array:
+		return _people().filter(func(a: CharacterAppearance) -> bool:
+			return a.years() < 55.0 and (a.main_origin() == white) == european and a.is_female() == female)
+	var women: Array = of.call(true, true)
+	var men: Array = of.call(true, false)
+	assert_between(_share(women + men, fair), 0.08, 0.25, "one in seven")
+	assert_gt(_share(women, fair), _share(men, fair) + 0.05, "women more than men")
+	assert_between(_share(women + men, red), 0.005, 0.12, "red hair is rare")
+	for female: bool in [false, true]:
+		assert_eq(_share(of.call(false, female), fair), 0.0, "no blond there")
+		assert_lt(_share(of.call(false, female), red), 0.01, "nor a redhead")
+
+
 ## As in the photos: a woman's hair turns grey, or shows it, some years after a man's.
 func test_hair_greys_with_age_a_man_s_first() -> void:
 	var grey := func(a: CharacterAppearance) -> bool: return a.hair_grey > 0.15  # from where grey shows

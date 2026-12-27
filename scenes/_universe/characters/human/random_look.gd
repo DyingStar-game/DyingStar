@@ -30,6 +30,20 @@ const PALES_WORN: Array[float] = [0.25, 0.08, 0.1, 0.05, 0.12, 0.31, 0.09]
 const PALE_PER_TONE: float = 1.8
 const PALE_TONE: float = 0.16
 
+## How dark the hair of people under 55 is (hair_eumelanin; Numbers.of_people): a European woman's, a man's, and anybody else's. What the
+## photos' network reads on 1 028 of FFHQ's, as it is worn (PhotoLook.EUMELANIN_WORN). One European in four is blond; it was one in two.
+const DARK_WOMAN: Array[Vector2] = [Vector2(0.0, 0.1), Vector2(0.02, 0.23), Vector2(0.1, 0.42), Vector2(0.25, 0.56), Vector2(0.5, 0.76),
+	Vector2(0.75, 0.91), Vector2(0.9, 0.99), Vector2(1.0, 1.0)]
+const DARK_MAN: Array[Vector2] = [Vector2(0.0, 0.25), Vector2(0.02, 0.48), Vector2(0.1, 0.62), Vector2(0.25, 0.78), Vector2(0.5, 0.88),
+	Vector2(0.75, 0.98), Vector2(0.9, 1.0), Vector2(1.0, 1.0)]
+const DARK_ELSEWHERE: Array[Vector2] = [Vector2(0.0, 0.7), Vector2(0.02, 0.8), Vector2(0.1, 0.92), Vector2(0.25, 0.97), Vector2(0.5, 1.0),
+	Vector2(1.0, 1.0)]
+## And how red (hair_pheomelanin), on the same photos: hardly for most, a lot for a few, more as it is fairer. Over the middle one's: what
+## black hair has, what fair hair has more, and how few the reddest are.
+const RED_OF_DARK: float = 0.035
+const RED_OF_FAIR: float = 0.5
+const RED_TAIL: float = 0.4
+
 ## How a random person's hair greys, a man's and a woman's (hers is often dyed): from the age x give or take y (one standard
 ## deviation, years), all white z years later, soon at first then ever slower (to the power w), each at a pace of their own
 ## (times e to GREY_PACE standard deviations). Set on how light FFHQ's heads of hair are over their foreheads, beside our own
@@ -155,6 +169,14 @@ class Numbers:
 	func bell(lowest: float, highest: float) -> float:
 		return lowest + (highest - lowest) * (unit() + unit() + unit()) / 3.0
 
+	## Someone's measure, people's being told by [param quantiles]: (the share of them, what theirs is at most), in order from 0 to 1.
+	func of_people(quantiles: Array[Vector2]) -> float:
+		var share: float = unit()
+		var i: int = 1
+		while i < quantiles.size() - 1 and share > quantiles[i].x:
+			i += 1
+		return remap(share, quantiles[i - 1].x, quantiles[i].x, quantiles[i - 1].y, quantiles[i].y)
+
 	## A normal draw, 0 give or take 1 (four uniform ones: within 3.5).
 	func normal() -> float:
 		return (unit() + unit() + unit() + unit() - 2.0) * 1.7320508
@@ -228,16 +250,12 @@ static func person(seed_value: int) -> CharacterAppearance:
 	return a
 
 
-## The eyes' colour (_draw_eyes) and the hair's: as dark as the skin tells, dark everywhere but among Europeans, greying with
-## age.
+## The eyes' colour (_draw_eyes) and the hair's: as dark and as red as people's (DARK_WOMAN, RED_OF_FAIR), greying with age.
 static func _draw_colours(a: CharacterAppearance, origin: int, d: Numbers) -> void:
 	var european: bool = origin == CharacterAppearance.ORIGIN_WHITE
 	_draw_eyes(a, origin, d)
-	a.hair_eumelanin = clampf(a.skin_tone * 1.6 + d.bell(-0.2, 0.7), 0.05, 1.0)
-	a.hair_pheomelanin = d.bell(0.6, 1.0) if a.skin_tone < 0.2 and d.chance(0.08) else d.bell(0.0, 0.3)
-	if not european:
-		a.hair_eumelanin = maxf(a.hair_eumelanin, d.bell(0.8, 1.0))
-		a.hair_pheomelanin = minf(a.hair_pheomelanin, 0.15)
+	a.hair_eumelanin = d.of_people(DARK_ELSEWHERE if not european else DARK_WOMAN if a.is_female() else DARK_MAN)
+	a.hair_pheomelanin = minf((RED_OF_DARK + RED_OF_FAIR * (1.0 - a.hair_eumelanin)) * (pow(1.0 - d.unit(), -RED_TAIL) - 1.0), 1.0)
 	var greys: Vector4 = GREY_WOMAN if a.is_female() else GREY_MAN
 	var since: float = maxf(a.years() - greys.x - greys.y * d.bell(-3.0, 3.0), 0.0)
 	a.hair_grey = clampf(pow(since / greys.z, greys.w) * exp(GREY_PACE * d.bell(-3.0, 3.0)), 0.0, 1.0)

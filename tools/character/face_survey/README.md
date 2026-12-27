@@ -201,6 +201,11 @@ A random person (`CharacterAppearance.random`, drawn by `RandomLook`) is people'
   of a group with p >= 0.7, no glasses, head turned < 25 deg -> `<origin>.json` / `.tsv` (sex, age, smile).
 - **The eyes' colours**: `eye_measure.py --groups` then `--families` (its doc) tell which of our irises each photo's is nearest,
   origin by origin.
+- **The hair's colours**: how dark and how red people's hair is (`RandomLook.DARK_WOMAN`, `DARK_MAN`, `DARK_ELSEWHERE`,
+  `RED_OF_FAIR`) is what the photos' network reads on FFHQ's (`measure_photos.tscn`, its "estimate"), as the game wears it. The
+  colour those pigments are drawn in (`CharacterAppearance.pigment_colour`) is set by `hair_hue.py`: hair's hue over the skin
+  beside it, on photos and on our own people, at equal pigments. How light hair is does not tell its colour: a photo's light
+  changes it, and hair in the sun or grey hair pass for blond. Both are to be measured again when the network is taught again.
 - **Hair, beards, eyebrows' styles**: `hair_stats.json`, below. **How full and how thick the eyebrows are**
   (`RandomLook.BROWS_WOMAN` and `BROWS_MAN`): what `PhotoBrows.look_for` reads on 6 132 neutral photos by sex and age
   (`measure_photos.tscn --only=brows`); drawn so, their masses are the photos' to within a tenth. A style is one density for all its

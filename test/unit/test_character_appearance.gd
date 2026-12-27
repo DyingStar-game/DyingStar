@@ -406,8 +406,9 @@ func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
 	var young: Array = []
 	var fifties: Array = []
 	var old: Array = []
-	for seed_value in 4000:
-		var a: CharacterAppearance = CharacterAppearance.random(seed_value)
+	for seed_value in 30000:  # few of them are old: forty in 4 000, whose share says nothing to a fifth
+		var a: CharacterAppearance = RandomLook.person(seed_value)
+		RandomLook._draw_colours(a, a.main_origin(), RandomLook.Numbers.new(seed_value, "colours"))
 		if a.years() < 30.0:
 			young.append(a.hair_grey)
 		elif a.years() >= 50.0 and a.years() < 60.0:
@@ -415,7 +416,7 @@ func test_random_hair_greys_at_an_age_of_each_persons_own() -> void:
 		elif a.years() >= 68.0:
 			old.append(a.hair_grey)
 	assert_gt(fifties.size(), 150, "enough people in their fifties to tell")
-	assert_gt(old.size(), 20, "and of old ones")
+	assert_gt(old.size(), 200, "and of old ones")
 	var share := func(of: Array, from: float, to: float) -> float:
 		return float(of.filter(func(g: float) -> bool: return g >= from and g <= to).size()) / of.size()
 	assert_lt(share.call(young, 0.1, 1.0), 0.03, "hardly anyone greys before 30")
@@ -558,6 +559,6 @@ func test_random_garments_suit_the_body() -> void:
 # (FacePopulation): someone else altogether, a woman of 26. Till then npc-0001 was an East Asian man, whose hair and face had
 # been drawn anew seven times since 2026-11-20. 2026-12-26: her lashes are drawn with the make-up of her eyes (none), no longer with
 # her brows, which are others for it. 2026-12-27: people's cheekbones came forward (FacePopulation's law), hers with them.
-const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_x0A_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXUYF0AsTDC8P" \
+const PINNED_NPC_0001 := "CAoffQAAAN0AAAAAAAAAP36CAAIB_wMA_wcAAP8LAEYTRktOsHxFLHX-KgADABIA____mU2Z_wCnLaiZWgAAXn4AXUYF0AsTDC8P" \
 		+ "EREPFw415DbdPCY__5Ygl7WY35kFmu-b45zrneKe5J81oOqheaK-oxqkwKX6pq-n3KjbqfmqrKsQrNat2a70rwSw8LHRsgaz7bTv" \
 		+ "td22ErcWuA25BrokuwO8Mr0Wvja_AcDbwdnCCsMLxDDF-MYux_fIDcnLyybM-s0dzgHPy9AF0QnSDgIHAAAKAAA"
