@@ -75,6 +75,49 @@ func test_a_parleur_back_before_its_old_body_is_gone_is_still_one() -> void:
 	assert_eq(server._table.parleur_count(), 1)
 
 
+func test_the_nearest_parleur_is_lent_first() -> void:
+	var server: Node = autofree(CROWD_BORROW_SERVER.new())
+	var near: Body = add_child_autofree(Body.new())
+	var far: Body = add_child_autofree(Body.new())
+	near.client_uuid = "z-near"
+	far.client_uuid = "a-far"
+	far.position = Vector3(900, 0, 0)
+	for b: Body in [near, far]:
+		b.is_npc = true
+		b.player_display_name = "Parleur"
+	server.bodies = func() -> Array: return [far, near]
+	server.body_of = func(uuid: String) -> Node3D: return near if uuid == "z-near" else far
+	server._sync_parleurs()
+	var order: Array = server._nearest_first(Vector3.ZERO)
+	assert_eq(order, ["z-near", "a-far"])
+	assert_eq(server._table.request("p", "v", 3, 0.0, order)["npc"], "z-near")
+	assert_eq(server._table.request("q", "v", 4, 0.0, order)["npc"], "a-far")
+
+
+func test_a_settled_citizen_is_held_until_their_body_leaves() -> void:
+	var server: Node = add_child_autofree(CROWD_BORROW_SERVER.new())
+	var npc: Body = add_child_autofree(Body.new())
+	server.body_of = func(uuid: String) -> Node3D: return npc if uuid == "n" else null
+	server.bodies = func() -> Array: return [npc]
+	server._table.add_parleur("a")
+	server._table.request("p", "v", 9, 0.0)
+	server._settled["n"] = { "village": "v", "citizen": 3, "body": npc.get_instance_id() }
+	server._settled["gone"] = { "village": "v", "citizen": 5, "body": 1 }
+	server._sync_settled()
+	assert_eq(Array(server._held("v")), [3, 9], "the one whose body left is of the crowd again")
+	assert_eq(Array(server._held("w")), [])
+
+
+func test_nobody_becomes_an_npc_under_a_players_eyes() -> void:
+	var server: Node = autofree(CROWD_BORROW_SERVER.new())
+	var player: Body = add_child_autofree(Body.new())
+	server.bodies = func() -> Array: return [player]
+	assert_true(server._is_watched(Vector3(5, 0, 0)))
+	assert_false(server._is_watched(Vector3(500, 0, 0)))
+	player.is_npc = true
+	assert_false(server._is_watched(Vector3(5, 0, 0)), "an NPC sees nothing")
+
+
 func test_it_walks_back_and_is_exchanged_there_or_out_of_sight() -> void:
 	var server := Lender.new()
 	autofree(server)

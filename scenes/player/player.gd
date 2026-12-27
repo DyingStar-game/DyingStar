@@ -1329,11 +1329,17 @@ func server_toggle_lying(bed: Node3D) -> void:
 	if _role != null and _role.has_method("server_toggle_lying"):
 		_role.server_toggle_lying(bed)
 
+## What Horizon still holds of a body's last session and is over in this one: the last line it said (whoever left before it
+## was wiped came back saying it, and an NPC answered it), the citizen it stood for (CrowdBorrowServer).
+const OVER_AT_SPAWN := { "conversation": null, "shout": null, "lent": null }
+
 ## Server: tell Horizon and every client the posture this server holds for the body (see
 ## PlayerServer.spawn_state). Called once the player is registered and its updates are wired.
 func server_publish_spawn_state() -> void:
 	if _role != null and _role.has_method("spawn_state"):
-		server_send_properties_to_client(_role.spawn_state())
+		var state: Dictionary = _role.spawn_state()
+		state.merge(OVER_AT_SPAWN)
+		server_send_properties_to_client(state)
 
 func server_action_received(data: Dictionary) -> void:
 	# Server authority: delegate to the PlayerServer role (only the dedicated server receives this).

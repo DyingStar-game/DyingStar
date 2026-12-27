@@ -32,6 +32,9 @@ const SWAP_M := 0.7
 ## The parleur is sent again after a citizen whose place moved this much (m).
 const FOLLOW_M := 1.5
 
+## A citizen becomes an NPC for good ([method settle]) only with no player this near (m): nobody sees the exchange.
+const SETTLE_UNSEEN_M := 25.0
+
 ## Hooks into the server, bound by server.gd (a group scan by default, for tests and tools).
 ## func(uuid: String) -> Node3D: the body of a player or NPC, null when it is not on this server.
 var body_of: Callable = func(uuid: String) -> Node3D:
@@ -49,6 +52,8 @@ var _origin: Dictionary = {}
 var _said: Dictionary = {}
 ## npc uuid -> where it was sent to walk back (village-local).
 var _walks: Dictionary = {}
+## npc uuid -> the citizen it has become for good: { village: uuid, citizen: int, body: instance id }.
+var _settled: Dictionary = {}
 var _answers := 0
 var _known: Dictionary = {}  # the parleurs seen at the last look
 
@@ -82,7 +87,7 @@ func talk(player: Node, data: Dictionary) -> void:
 		_tell(player, { "ok": false, "why": "too_far" })
 		return
 	_sync_parleurs()
-	var result := _table.request(who, uuid, citizen, _now())
+	var result := _table.request(who, uuid, citizen, _now(), _nearest_first(seen["world"]))
 	if not bool(result["ok"]):
 		print("[CrowdBorrow] %s refused for citizen %d: %s (%d parleurs here, %d free)" % [who, citizen, result["why"],
 				_table.parleur_count(), _table.free_count()])
@@ -93,12 +98,79 @@ func talk(player: Node, data: Dictionary) -> void:
 			_table.remove_parleur(str(result["npc"]))
 			_tell(player, { "ok": false, "why": "no_parleur" })
 			return
-		village.call("server_set_crowd_held", _table.held_wire(uuid))
+		_hold(village, uuid)
 	_tell(player, { "ok": true, "npc": result["npc"] })
+
+
+## The "crowd_settle" action of [param npc], an NPC: it is `{ "village": uuid, "citizen": number }` from now on, a citizen
+## talked to so often that its client keeps an NPC for them (services/npc, client/settlers.rs). It takes their place in the
+## village for as long as it is in the game, and lives there as any villager. Nothing is answered: the `lent` property tells
+## it, and its client asks again until then.
+func settle(npc: Node, data: Dictionary) -> void:
+	var id := str(npc.get("client_uuid"))
+	var village := _village(str(data.get("village", "")))
+	var citizen := int(data.get("citizen", -1))
+	if _settled.has(id) or village == null or citizen < 0 or _storm(village):
+		return
+	var uuid := str(PropSync.of(village).uuid)
+	var snapshot: CrowdSnapshot = VillageCrowds.snapshot_for(uuid, str(village.name))
+	if snapshot == null or citizen >= snapshot.drawn():
+		return
+	var seen := _where(village, snapshot, citizen)  # {} while somebody else stands for them, too
+	if seen.is_empty() or _is_watched(seen["world"]):
+		return
+	_settled[id] = { "village": uuid, "citizen": citizen, "body": npc.get_instance_id() }
+	_stand.call_deferred(npc, village, seen["local"], 0.0, (seen["local"] as Vector3) + Vector3.BACK)
+	npc.call("server_send_properties_to_client", { "lent": _lent(village, snapshot, citizen) })
+	_hold(village, uuid)
+	print("[CrowdBorrow] citizen %d of %s is %s for good" % [citizen, village.name, npc.get("player_display_name")])
+
+
+func _is_watched(at: Vector3) -> bool:
+	return bodies.call().any(func(b: Node) -> bool:
+		return not bool(b.get("is_npc")) and (b as Node3D).global_position.distance_to(at) < SETTLE_UNSEEN_M)
+
+
+## The settled whose body left (or came back as another) are of the crowd again, until they ask again.
+func _sync_settled() -> void:
+	for id: String in _settled.keys():
+		var body := _player(id)
+		if body != null and body.get_instance_id() == int(_settled[id]["body"]):
+			continue
+		var uuid: String = _settled[id]["village"]
+		_settled.erase(id)
+		_hold(_village(uuid), uuid)
+
+
+## Tell the clients who of [param village] the crowd does not draw: the lent and the settled.
+func _hold(village: Node3D, uuid: String) -> void:
+	if village != null:
+		village.call("server_set_crowd_held", CrowdBorrows.wire_of(_held(uuid)))
+
+
+func _held(uuid: String) -> PackedInt32Array:
+	var all := _table.held(uuid)
+	for s: Dictionary in _settled.values():
+		if s["village"] == uuid:
+			all.append(int(s["citizen"]))
+	all.sort()
+	return all
+
+
+## The parleurs, the nearest to [param at] first: one already there hears at once, one from another village takes seconds.
+func _nearest_first(at: Vector3) -> Array:
+	var ids: Array = _known.keys()
+	var far := {}
+	for id: String in ids:
+		var body := _player(id)
+		far[id] = body.global_position.distance_to(at) if body != null else INF
+	ids.sort_custom(func(a: String, b: String) -> bool: return far[a] < far[b])
+	return ids
 
 
 func _tick() -> void:
 	_sync_parleurs()
+	_sync_settled()
 	var now := _now()
 	# Words and walking away.
 	for npc_id: String in _origin.keys():
@@ -126,9 +198,7 @@ func _tick() -> void:
 			_walk_back(npc_id)
 	for b: Dictionary in _table.tick(now, _unseen)["returned"]:
 		_hand_back(str(b["npc"]))
-		var v := _village(str(b["village"]))
-		if v != null:
-			v.call("server_set_crowd_held", _table.held_wire(str(b["village"])))
+		_hold(_village(str(b["village"])), str(b["village"]))
 
 
 ## Whether the storm alarm sounds in [param village]: nobody stays to talk.
@@ -186,17 +256,21 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	var npc := _player(npc_id)
 	if npc == null:
 		return false
+	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position }
+	_stand.call_deferred(npc, village, seen["local"], yaw if is_finite(yaw) else 0.0, village.to_local(player.global_position))
+	_said[npc_id] = -1
+	npc.call("server_send_properties_to_client", { "lent": _lent(village, snapshot, citizen) })
+	return true
+
+
+## Who [param citizen] is, for whoever stands for them: the clients dress it, the NPC's client plays their persona.
+func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionary:
 	var seed_value := snapshot.village_seed()
 	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
 	var work := CrowdPlan.place_of(seed_value, citizen, CrowdPlan.KIND_WORK, places, 2)
-	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position }
-	_stand.call_deferred(npc, village, seen["local"], yaw if is_finite(yaw) else 0.0, village.to_local(player.global_position))
-	_said[npc_id] = -1
-	npc.call("server_send_properties_to_client", { "lent": {
-		"c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
-		"k": str(places[work].get("scene", "")) if work >= 0 else "" } })
-	return true
+	return { "c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
+			"k": str(places[work].get("scene", "")) if work >= 0 else "" }
 
 
 ## Stand [param npc] at [param local] of [param village], facing [param yaw] (0 = +Z), then have it turn to

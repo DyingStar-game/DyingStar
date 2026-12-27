@@ -58,6 +58,7 @@ func test_the_posture_goes_out_on_the_player_update() -> void:
 	player.client_uuid = "p1"
 	watch_signals(player)
 	player.server_publish_spawn_state()
-	assert_signal_emitted_with_parameters(player, "hs_server_player_update", ["p1", STANDING])
+	assert_signal_emitted_with_parameters(player, "hs_server_player_update",
+			["p1", STANDING.merged({ "conversation": null, "shout": null, "lent": null })])
 	role.free()
 	player.free()

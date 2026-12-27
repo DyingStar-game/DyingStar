@@ -623,6 +623,11 @@ func server_action_received(data: Dictionary) -> void:
 			var agent: Node = NetworkOrchestrator.network_agent
 			if not player.is_npc and agent != null and "crowd_borrow" in agent:
 				agent.crowd_borrow.talk(player, data)
+		"crowd_settle":
+			# An NPC stands for a citizen for good (CrowdBorrowServer.settle). Never from a player.
+			var agent: Node = NetworkOrchestrator.network_agent
+			if player.is_npc and agent != null and "crowd_borrow" in agent:
+				agent.crowd_borrow.settle(player, data)
 		"update_property":
 			# Generic player-property update (tech-debt A): apply the authoritative side-effects we
 			# know about, then replicate every property to nearby clients.

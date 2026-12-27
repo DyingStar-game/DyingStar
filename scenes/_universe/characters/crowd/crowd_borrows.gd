@@ -54,7 +54,8 @@ func free_count() -> int:
 ## [param player] wants to talk to [param citizen] of [param village]. `{ ok: true, npc, joined }` or `{ ok: false, why }`
 ## with why = "player_limit" (already talking to someone), "no_parleur" (all busy or none), "ending" (the citizen is
 ## walking back: speak to them, see [method spoke]).
-func request(player: String, village: String, citizen: int, now_s: float) -> Dictionary:
+## [param order]: the parleurs in the order to take them, by id without it.
+func request(player: String, village: String, citizen: int, now_s: float, order: Array = []) -> Dictionary:
 	var key := key_of(village, citizen)
 	if _borrows.has(key):
 		var b: Dictionary = _borrows[key]
@@ -70,7 +71,7 @@ func request(player: String, village: String, citizen: int, now_s: float) -> Dic
 		return { "ok": true, "npc": b["npc"], "joined": true }
 	if _talking(player) >= MAX_PER_PLAYER:
 		return { "ok": false, "why": "player_limit" }
-	var npc := _free_parleur()
+	var npc := _free_parleur(order)
 	if npc == "":
 		return { "ok": false, "why": "no_parleur" }
 	_borrows[key] = { "npc": npc, "village": village, "citizen": citizen, "players": { player: true }, "started": now_s,
@@ -145,8 +146,12 @@ func held(village: String) -> PackedInt32Array:
 
 ## The same, as the village replicates it ("3,17"; empty = none).
 func held_wire(village: String) -> String:
+	return wire_of(held(village))
+
+
+static func wire_of(citizens: PackedInt32Array) -> String:
 	var parts := PackedStringArray()
-	for c in held(village):
+	for c in citizens:
 		parts.append(str(c))
 	return ",".join(parts)
 
@@ -167,13 +172,15 @@ func _talking(player: String) -> int:
 	return n
 
 
-func _free_parleur() -> String:
+func _free_parleur(order: Array) -> String:
 	var taken: Dictionary = {}
 	for b: Dictionary in _borrows.values():
 		taken[b["npc"]] = true
-	var ids: Array = _parleurs.keys()
-	ids.sort()
+	var ids: Array = order
+	if ids.is_empty():
+		ids = _parleurs.keys()
+		ids.sort()
 	for id: String in ids:
-		if not taken.has(id):
+		if _parleurs.has(id) and not taken.has(id):
 			return id
 	return ""
