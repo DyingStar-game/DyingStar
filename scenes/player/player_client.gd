@@ -2771,20 +2771,13 @@ func _setup_conversation_text() -> void:
 	var layer := _name_tag_layer(get_tree())
 	_conversation_text = Label.new()
 	_conversation_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_conversation_text.add_theme_font_size_override("font_size", 15)
-	_conversation_text.add_theme_color_override("font_color", Color.GREEN)
+	_conversation_text.add_theme_font_size_override("font_size", 26)
 	_conversation_text.add_theme_color_override("font_outline_color", Color.BLACK)
 	_conversation_text.add_theme_constant_override("outline_size", 6)
 	_conversation_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_conversation_text.visible = false  # nothing said yet
 	layer.add_child(_conversation_text)
-	# Italic, by slanting the label's OWN font rather than swapping in Poppins-Italic: this keeps the
-	# same typeface as the name tag above it and only leans the glyphs. Same slant as the other UI
-	# (see rock_depot_ui.tscn). Done after add_child so the theme lookup sees the real inherited font.
-	var italic := FontVariation.new()
-	italic.base_font = _conversation_text.get_theme_font("font")
-	italic.variation_transform = Transform2D(Vector2(1.0, 0.415), Vector2(0.0, 1.0), Vector2.ZERO)
-	_conversation_text.add_theme_font_override("font", italic)
+
 
 ## Past this distance (m) a remote avatar wears the light skin and eye materials (HumanAppearance.set_detail);
 ## it gets the close-up ones back under the second one (a hysteresis, so it does not flicker at the edge).
@@ -3049,20 +3042,34 @@ func _notification(what: int) -> void:
 		if is_instance_valid(_screens):
 			_screens.queue_free()
 
-## Put a line said by this avatar into the LOCAL player's chat log, on the SAY channel.
 ## A line said as each player reads it: a translation key (a line the game itself has an NPC say) in
 ## their language, anything else as it was said. Pure, for the tests.
 static func said_text(line: String) -> String:
 	return TranslationServer.translate(line) if line.begins_with("%%") else line
 
 
-func _log_said_line(text: String) -> void:
+## Over the head of somebody speaking.
+const SPEAKING_MARK := "…"
+
+
+## This avatar says [param text], to the player [param to] ("" = nobody in particular): in our subtitles and our chat log.
+func _show_said_line(text: String, to: String) -> void:
 	var me: Node3D = PlayerLocation.local_player()
-	if me == null or not ("direct_chat" in me) or me.direct_chat == null:
+	if me == null:
+		return
+	var shown := CrowdTalk.shown_name(str(player.name), tr("%%CHAT_SOMEONE"))
+	var screens: Node = me._role._screens_root() if me.get("_role") is PlayerClient else null
+	if screens != null:
+		var subtitles := screens.get_node_or_null(Subtitles.NODE_NAME) as Subtitles
+		if subtitles == null:
+			subtitles = Subtitles.new()
+			screens.add_child(subtitles)
+		subtitles.say(player, shown, text, to != "" and to == str(me.horizon_id()))
+	if not ("direct_chat" in me) or me.direct_chat == null:
 		return
 	me.direct_chat.receive_message_from_server(
 			ChatMessage.new(text, ChatChannel.ChannelE.SAY,
-					CrowdTalk.shown_name(str(player.name), tr("%%CHAT_SOMEONE"))))
+					shown))
 
 ## Project the head position to the screen (CPU, double precision) and place the 2D tag there,
 ## centered over the head and hidden when the player is behind the camera.
@@ -3337,23 +3344,18 @@ func client_channel_data_update(data: Dictionary) -> void:
 			player.seated_role = str(data["seat"])
 			player.lying_found = not live and player.seated_role == "bed"  # in bed when we first saw it
 		if data.has("conversation"):
-			if _conversation_text == null:
-				_conversation_text.visible = false
-			else:
-				# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
-				# str(null) is the literal "<null>", which would hang that text over the NPC's head.
-				var line = data["conversation"]
-				_conversation_text.text = "" if line == null else said_text(str(line))
-				# Empty text must not leave an invisible-but-present bubble; _update_name_tag re-shows it
-				# as soon as there is something to read again.
-				if _conversation_text.text.is_empty():
-					_conversation_text.visible = false
-				else:
-					_conversation_text.visible = true
-					# What is said NOW also goes in our chat log (the bubble is gone in seconds); a line
-					# already up when we arrived (not live) is not replayed.
-					if live:
-						_log_said_line(_conversation_text.text)
+			# null = the server's "done talking" marker, sent once the dialog queue drains. Guard it:
+			# str(null) is the literal "<null>".
+			var line = data["conversation"]
+			var said: String = "" if line == null else said_text(str(line))
+			if _conversation_text != null:
+				# Over the head only a mark, so that one sees WHO speaks: the words are in the subtitles.
+				_conversation_text.text = "" if said.is_empty() else SPEAKING_MARK
+				_conversation_text.visible = not said.is_empty()
+			# What is said NOW is shown and kept in our chat log; a line already up when we arrived (not live) is
+			# not replayed.
+			if live and not said.is_empty():
+				_show_said_line(said, str(data.get("conversation_to", "")))
 	elif data.has("carrying"):
 		# Owner: reconcile the optimistic carry prediction with the server's verdict
 		# (e.g. a missed pickup) so we never get stuck stowed (issue #124).

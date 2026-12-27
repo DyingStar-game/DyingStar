@@ -1,0 +1,151 @@
+class_name Subtitles
+extends CanvasLayer
+## What the people around us say, low on the screen (SubtitleQueue): what is said to us plainly, what we overhear smaller
+## and dimmer, with an arrow towards a speaker out of view. One for the local player, made at the first word.
+
+const LAYER := 14
+const NODE_NAME := "Subtitles"
+## The bottom edge, as a share of the screen's height, and the widest line, as a share of its width.
+const BOTTOM_SHARE := 0.86
+const WIDTH_SHARE := 0.5
+const TO_ME_SIZE := 22
+const OVERHEARD_SIZE := 17
+const OVERHEARD_ALPHA := 0.7
+const FADE_S := 0.15
+## Within this share of the screen from its middle a speaker needs no arrow.
+const IN_VIEW := 0.5
+
+var queue := SubtitleQueue.new()
+var _box: VBoxContainer
+var _rows: Dictionary = {}  # speaker -> { panel, label, body: WeakRef }
+
+
+func _init() -> void:
+	layer = LAYER
+	name = NODE_NAME
+	_box = VBoxContainer.new()
+	_box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_box.anchor_left = 0.5 - WIDTH_SHARE * 0.5
+	_box.anchor_right = 0.5 + WIDTH_SHARE * 0.5
+	_box.anchor_bottom = BOTTOM_SHARE
+	_box.alignment = BoxContainer.ALIGNMENT_END
+	_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_box.add_theme_constant_override("separation", 6)
+	add_child(_box)
+	set_process(false)
+
+
+## [param body] (a player or an NPC), shown as [param shown_name], says [param text]; [param to_me]: to us.
+func say(body: Node3D, shown_name: String, text: String, to_me: bool) -> void:
+	var speaker := str(body.get_instance_id())
+	queue.say(speaker, shown_name, text, to_me, _now())
+	if _rows.has(speaker):
+		_rows[speaker]["body"] = weakref(body)
+	_refresh({ speaker: weakref(body) })
+	set_process(true)
+
+
+## Whether [param body] is shown saying something now.
+func is_speaking(body: Node3D) -> bool:
+	return _rows.has(str(body.get_instance_id()))
+
+
+func _process(_delta: float) -> void:
+	if queue.tick(_now()):
+		_refresh({})
+	for speaker: String in _rows:
+		_write(speaker)
+	if _rows.is_empty():
+		set_process(false)
+
+
+static func _now() -> float:
+	return Time.get_ticks_msec() / 1000.0
+
+
+func _refresh(bodies: Dictionary) -> void:
+	var said := {}
+	for e in queue.entries:
+		said[e.speaker] = true
+		if not _rows.has(e.speaker) and bodies.has(e.speaker):
+			_rows[e.speaker] = _row(bodies[e.speaker])
+	for speaker: String in _rows.keys():
+		if not said.has(speaker):
+			(_rows[speaker]["panel"] as Control).queue_free()
+			_rows.erase(speaker)
+	for speaker: String in _rows:
+		_write(speaker)
+
+
+func _row(body: WeakRef) -> Dictionary:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(ServiceStyle.BG, 0.72)
+	back.set_corner_radius_all(6)
+	back.content_margin_left = 14
+	back.content_margin_right = 14
+	back.content_margin_top = 5
+	back.content_margin_bottom = 6
+	panel.add_theme_stylebox_override("panel", back)
+	var label := RichTextLabel.new()
+	label.bbcode_enabled = true
+	label.fit_content = true
+	label.scroll_active = false
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("normal_font", ServiceStyle.FONT)
+	label.add_theme_font_override("bold_font", ServiceStyle.FONT_BOLD)
+	label.add_theme_color_override("default_color", Color.WHITE)
+	panel.add_child(label)
+	_box.add_child(panel)
+	panel.modulate.a = 0.0
+	return { "panel": panel, "label": label, "body": body, "bbcode": "", "born": _now() }
+
+
+func _write(speaker: String) -> void:
+	var row: Dictionary = _rows[speaker]
+	var entry := queue._of(speaker)
+	if entry == null:
+		return
+	var panel: Control = row["panel"]
+	panel.modulate.a = clampf((_now() - float(row["born"])) / FADE_S, 0.0, 1.0) * (1.0 if entry.to_me else OVERHEARD_ALPHA)
+	var side := _side(row["body"].get_ref())
+	var who := "[b][color=#%s]%s[/color][/b]" % [ServiceStyle.ACCENT.to_html(false), _plain(entry.name)]
+	var bbcode := "%s%s  %s%s" % ["◀  " if side < 0 else "", who, _plain(entry.text()), "  ▶" if side > 0 else ""]
+	if bbcode == row["bbcode"]:
+		return
+	row["bbcode"] = bbcode
+	var size := TO_ME_SIZE if entry.to_me else OVERHEARD_SIZE
+	var label: RichTextLabel = row["label"]
+	label.add_theme_font_size_override("normal_font_size", size)
+	label.add_theme_font_size_override("bold_font_size", size)
+	# As wide as the words, up to the widest line; then it wraps.
+	var words := "%s  %s  ▶" % [entry.name, entry.text()]
+	var wide: float = ServiceStyle.FONT_BOLD.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	label.custom_minimum_size.x = minf(wide + 8.0, get_viewport().get_visible_rect().size.x * WIDTH_SHARE - 30.0)
+	label.text = bbcode
+
+
+## What a person typed is text, never markup.
+static func _plain(text: String) -> String:
+	return text.replace("[", "[lb]")
+
+
+## Where the speaker is when out of view: -1 on the left, 1 on the right, 0 in view (or gone).
+func _side(body: Variant) -> int:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null or not is_instance_valid(body) or not (body as Node3D).is_inside_tree():
+		return 0
+	return side_of(camera.global_transform, camera.fov, get_viewport().get_visible_rect().size.aspect(),
+			(body as Node3D).global_position)
+
+
+## Pure: see [method _side]. [param fov]: vertical (deg).
+static func side_of(camera: Transform3D, fov: float, aspect: float, at: Vector3) -> int:
+	var local := camera.affine_inverse() * at
+	var half := tan(deg_to_rad(fov * 0.5)) * aspect
+	if local.z < 0.0 and absf(local.x) <= -local.z * half * (0.5 + IN_VIEW):
+		return 0
+	return -1 if local.x < 0.0 else 1

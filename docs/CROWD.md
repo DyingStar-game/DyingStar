@@ -123,7 +123,7 @@ conversation. Le cerveau reste dans le client du cluster NPC (la gateway ne fait
 ```
 joueur vise un citoyen (VillageCrowd.pick) ─ action "crowd_talk" ─▶ PlayerServer ─▶ CrowdBorrowServer (serveur Godot)
    valide avec CrowdScene (même plan que les clients, ≤ 4,5 m) ─▶ CrowdBorrows (pur : un parleur libre, partage, délais)
-   ─▶ parleur téléporté à la place du citoyen (server_teleport_to), son apparence (CrowdLooks) + propriété `lent`
+   ─▶ parleur téléporté à la place du citoyen (server_teleport_to), propriété `lent` (chaque client l'habille d'après le plan)
    ─▶ village `crowd_held` ("3,17") : le citoyen n'est plus dessiné chez personne
    gateway : Me.lent ─▶ client du cluster (client/citizen.rs : nom, caractère, métier tirés de la graine) ─▶ llm_turn
 fin (90 s sans parole du parleur ni des joueurs, `Player.lines_said`, 10 min au plus, joueur parti) : parleur renvoyé + apparence rendue ; le citoyen revient quand plus

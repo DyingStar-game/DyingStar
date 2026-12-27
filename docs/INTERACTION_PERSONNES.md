@@ -36,7 +36,10 @@ entrée et sortie du geste (le bras est déjà à moitié levé au début), emot
 **Lot 1 écrit le 2026-12-26** (tests unitaires seulement, pas encore essayé en jeu) : viser quelqu'un à 8 m et appuyer sur
 « action » ouvre la saisie « À : lui » ; `conversation_to` ; canal de parole à 10 m ; le PNJ non visé se tait ; le PNJ visé s'arrête et se tourne avant le modèle ; une longue
 réplique de PNJ est dite en plusieurs lignes ; la langue du joueur arrive aux PNJ distants ; `say_rejected` arrive au joueur.
-Restent les sous-titres (lot 2).
+
+**Sous-titres écrits le 2026-12-27** (`ui/direct_chat/subtitles.gd`, `subtitle_queue.gd`) : en bas de l'écran, le nom puis la
+phrase, affichée le temps de la lire. Ce qu'on nous dit est net ; ce qu'on entend à côté est plus petit et estompé ; une flèche
+indique une personne hors de vue. Au-dessus de la tête ne reste qu'un « … ». Le journal du chat garde tout.
 
 **Le voisin entend** (demandé le 2026-12-26) : le destinataire vient de la visée, jamais du texte. Un PNJ à portée de voix
 retient 3 min les dernières phrases dites à d'autres (4 au plus), sans appeler le modèle ni répondre, et ne vient pas saluer
