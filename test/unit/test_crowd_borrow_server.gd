@@ -167,3 +167,18 @@ func test_an_npc_moved_to_another_frame_still_turns_to_the_same_place() -> void:
 	var turned: Vector3 = Player.same_place(Vector3(5, 0, 2), village, planet)
 	assert_almost_eq(planet.to_global(turned), village.to_global(Vector3(5, 0, 2)), Vector3.ONE * 0.001)
 	assert_null(Player.same_place(null, village, planet), "nothing to turn to")
+
+
+func test_the_executives_of_a_village_head_the_companies_that_sit_there() -> void:
+	var places := CrowdPlaces.of_scene("scenes/_universe/structures/urban/villages/ares_village_mining.tscn")
+	var snapshot := CrowdSnapshot.from_facts({ "villageId": "v", "identitySeed": "heads", "crowd": 2000, "revision": 1,
+			"heads": [{ "corporationId": "a", "name": "ARES Mining", "title": "Généralissime" }, { "corporationId": "b", "name": "ARES Energy" }] })
+	var found: Array = []
+	for c in 2000:
+		var head: Dictionary = CROWD_BORROW_SERVER.head_of(snapshot, c, places)
+		if not head.is_empty():
+			found.append([c, head["n"], head["t"]])
+	assert_eq(found.map(func(f: Array) -> Array: return [f[1], f[2]]), [["ARES Mining", "Généralissime"], ["ARES Energy", ""]])
+	assert_ne(found[0][0], found[1][0], "each their own")
+	snapshot.heads.clear()
+	assert_eq(CROWD_BORROW_SERVER.head_of(snapshot, found[0][0], places), {})

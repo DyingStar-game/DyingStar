@@ -32,6 +32,9 @@ const SWAP_M := 0.7
 ## The parleur is sent again after a citizen whose place moved this much (m).
 const FOLLOW_M := 1.5
 
+## A guard this near (m) hears what a citizen says.
+const GUARD_HEARS_M := 12.0
+
 ## A citizen becomes an NPC for good ([method settle]) only with no player this near (m): nobody sees the exchange.
 const SETTLE_UNSEEN_M := 25.0
 
@@ -109,7 +112,8 @@ func talk(player: Node, data: Dictionary) -> void:
 func settle(npc: Node, data: Dictionary) -> void:
 	var id := str(npc.get("client_uuid"))
 	var village := _village(str(data.get("village", "")))
-	var citizen := int(data.get("citizen", -1))
+	var who := int(data.get("citizen", -1))  # the person, wherever the transfers are by now (CrowdRules.PLACES)
+	var citizen := CrowdRules.place_of(who) if who >= 0 else -1
 	if _settled.has(id) or village == null or citizen < 0 or _storm(village):
 		return
 	var uuid := str(PropSync.of(village).uuid)
@@ -121,7 +125,7 @@ func settle(npc: Node, data: Dictionary) -> void:
 		return
 	_settled[id] = { "village": uuid, "citizen": citizen, "body": npc.get_instance_id() }
 	_stand.call_deferred(npc, village, seen["local"], 0.0, (seen["local"] as Vector3) + Vector3.BACK)
-	npc.call("server_send_properties_to_client", { "lent": _lent(village, snapshot, citizen) })
+	npc.call("server_send_properties_to_client", { "lent": _lent(village, snapshot, citizen, who) })
 	_hold(village, uuid)
 	print("[CrowdBorrow] citizen %d of %s is %s for good" % [citizen, village.name, npc.get("player_display_name")])
 
@@ -259,22 +263,70 @@ func _lend(npc_id: String, village: Node3D, snapshot: CrowdSnapshot, citizen: in
 	_origin[npc_id] = { "parent": npc.get_parent(), "local": npc.position }
 	_stand.call_deferred(npc, village, seen["local"], yaw if is_finite(yaw) else 0.0, village.to_local(player.global_position))
 	_said[npc_id] = -1
-	npc.call("server_send_properties_to_client", { "lent": _lent(village, snapshot, citizen) })
+	var lent := _lent(village, snapshot, citizen)
+	lent.merge(_around(village, snapshot, seen["local"]))
+	npc.call("server_send_properties_to_client", { "lent": lent })
 	return true
 
 
-## Who [param citizen] is, for whoever stands for them: the clients dress it, the NPC's client plays their persona.
-func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int) -> Dictionary:
+## Who holds the place [param citizen], for whoever stands for them: the clients dress it, the NPC's client plays their
+## persona. [param who]: the person, when it is not whoever holds it today (-1).
+func _lent(village: Node3D, snapshot: CrowdSnapshot, citizen: int, who: int = -1) -> Dictionary:
 	var seed_value := snapshot.village_seed()
 	var look := CrowdLooks.appearance(seed_value, CrowdLooks.variant_of(seed_value, citizen))
 	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
 	var work := CrowdStatus.work_of(seed_value, citizen, places)
 	var scene := str(places[work].get("scene", "")) if work >= 0 else ""
-	var lent := { "c": citizen, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
-			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
 	var routes: CrowdRoutes = CrowdPlaces.routes_of_scene(str(village.get("spawn_scene")))
-	lent.merge(day_of(CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s)))
+	var plan := CrowdPlan.profile(seed_value, citizen, places, routes, snapshot.day_s, snapshot.rules)
+	if who < 0:
+		var today := CrowdRules.day_of(Globals.reference_time(), snapshot.day_s, plan.lag)
+		who = snapshot.rules.holder(seed_value, citizen, plan.moves_on, today, snapshot.day_s)
+	var lent := { "c": who, "v": str(PropSync.of(village).uuid), "s": seed_value, "g": "f" if look.is_female() else "m",
+			"k": scene, "r": CrowdStatus.of(seed_value, citizen, scene, snapshot.statuses) }
+	lent.merge(day_of(plan))
+	var head := head_of(snapshot, citizen, places)
+	if not head.is_empty():
+		lent["o"] = head
 	return lent
+
+
+## The company [param citizen] heads (CrowdSnapshot.heads): the first executives of the village do, {} for anybody else. Pure.
+static func head_of(snapshot: CrowdSnapshot, citizen: int, places: Array) -> Dictionary:
+	if snapshot.heads.is_empty() or not _is(CrowdStatus.EXECUTIVE, snapshot, citizen, places):
+		return {}
+	var before := 0
+	for c in citizen:
+		before += int(_is(CrowdStatus.EXECUTIVE, snapshot, c, places))
+		if before >= snapshot.heads.size():
+			return {}
+	return snapshot.heads[before]
+
+
+static func _is(status: String, snapshot: CrowdSnapshot, citizen: int, places: Array) -> bool:
+	var work := CrowdStatus.work_of(snapshot.village_seed(), citizen, places)
+	var scene := str(places[work].get("scene", "")) if work >= 0 else ""
+	return CrowdStatus.of(snapshot.village_seed(), citizen, scene, snapshot.statuses) == status
+
+
+## What goes on around the citizen who stands at [param local], as they would tell it: a guard who hears them, an officer's
+## inspection, a convoy of refugees.
+func _around(village: Node3D, snapshot: CrowdSnapshot, local: Vector3) -> Dictionary:
+	var out := {}
+	var now := Globals.reference_time()
+	if now >= snapshot.rules.inspection_from and now < snapshot.rules.inspection_to:
+		out["i"] = true
+	if snapshot.convoy:
+		out["y"] = true
+	var places: Array = CrowdPlaces.of_scene(str(village.get("spawn_scene")))
+	var scene: Dictionary = village.call("crowd_scene_now", snapshot)
+	var pos: PackedVector3Array = scene.get("pos", PackedVector3Array())
+	for c in pos.size():
+		if scene["hidden"][c] == 0 and pos[c].distance_squared_to(local) < GUARD_HEARS_M * GUARD_HEARS_M \
+				and _is(CrowdStatus.GUARD, snapshot, c, places):
+			out["q"] = true
+			break
+	return out
 
 
 ## The day of a citizen, for the NPC who is them for good: where they live and work (local to the village), when they wake, stop
