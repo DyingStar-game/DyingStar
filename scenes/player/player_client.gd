@@ -852,8 +852,9 @@ func _process(_delta: float) -> void:
 		player.interact_label.text = _prompt(&"action", tr(console.label))
 		player.interact_label.show()
 		player.can_interact = true
-	else:
-		# One that is not ours (a neighbour's door): still shown, in red, saying so.
+	elif player._carry_prompt != "intrude":
+		# One that is not ours (a neighbour's door): still shown, in red, saying so. Pressed once, what a second
+		# press does is said instead (below).
 		var refused: Interactable = player.interact_ray.get_collider() as Interactable \
 				if player.interact_ray.is_colliding() else null
 		if refused != null and refused.refusal(player) != "" and _seen(refused):
