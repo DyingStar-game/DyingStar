@@ -105,3 +105,10 @@ func test_horizon_is_told_who_may_not_speak() -> void:
 	assert_eq_deep(SOCIAL_HEARTBEAT.silenced_report(entries, {"data": {"silenced": []}}), {"players": ["a", "b"], "silenced": []})
 	for answer: Variant in [{"data": {"refreshed": 2, "unknown": []}}, {"data": null}, null, {}]:
 		assert_eq(SOCIAL_HEARTBEAT.silenced_report(entries, answer), {}, "an older service: nothing changes")
+
+
+func test_horizon_is_told_who_may_not_play() -> void:
+	var entry: Dictionary = {"playerId": "b", "type": "ban", "reason": "x", "expiresAt": null}
+	assert_eq_deep(SOCIAL_HEARTBEAT.barred_of({"data": {"barred": [entry]}}), [entry])
+	for answer: Variant in [{"data": {"refreshed": 2}}, {"data": null}, null, {}]:
+		assert_eq(SOCIAL_HEARTBEAT.barred_of(answer), [], "an older service: nobody is put out")

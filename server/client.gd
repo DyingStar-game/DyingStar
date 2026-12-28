@@ -3,6 +3,9 @@ extends Node
 const UUID_UTIL = preload("res://addons/uuid/uuid.gd")
 const LIVEKIT_SCRIPT = preload("res://scenes/audio/livekit.gd")
 
+## Horizon's error for a player suspended or banned: it comes with `reason` and `until` (ISO 8601, "" for ever).
+const BARRED_CODE: int = 1342
+
 ## How long we wait for Horizon to answer (QUIC handshake, then its HelloAck) before showing the
 ## connection error. Longer than the WebSocket's 2 s: a WebTransport session is TLS + HTTP/3 first.
 const HORIZON_CONNECT_TIMEOUT_SECS: float = 5.0
@@ -1660,6 +1663,11 @@ static func spawn_too_slow_message(waited_s: int, events_waiting: int) -> String
 ## What the connection-error screen says for Horizon's `error` [param event]: our own wording for the
 ## codes of ERROR_MESSAGE_KEYS (both mean "relaunch from the launcher"), Horizon's message otherwise.
 static func error_message_for(event: Dictionary) -> String:
+	if int(event.get("code", 0)) == BARRED_CODE:
+		var until: String = str(event.get("until", "")).left(16).replace("T", " ")
+		if until == "":
+			return TranslationServer.translate("%%ERR_BARRED") % str(event.get("reason", ""))
+		return TranslationServer.translate("%%ERR_BARRED_UNTIL") % [until + " UTC", str(event.get("reason", ""))]
 	var key: String = str(ERROR_MESSAGE_KEYS.get(int(event.get("code", 0)), ""))
 	if key != "":
 		return TranslationServer.translate(key)

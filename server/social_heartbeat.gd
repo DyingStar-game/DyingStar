@@ -196,6 +196,9 @@ func _beat() -> void:
 			var report: Dictionary = silenced_report(entries, _last_response)
 			if not report.is_empty():
 				ServerNetwork.send_message({"namespace": "players", "event": "silenced", "data": report}, "silenced")
+			var barred: Array = barred_of(_last_response)
+			if not barred.is_empty():
+				ServerNetwork.send_message({"namespace": "players", "event": "barred", "data": barred}, "barred")
 
 	# Playtime: one delta per player, computed and re-checked here — a player who quit while the
 	# batch above was in flight has already had their leaving flush from on_player_left().
@@ -301,6 +304,13 @@ static func silenced_report(entries: Array, response: Variant) -> Dictionary:
 		"players": entries.map(func(entry: Dictionary) -> String: return str(entry["playerId"])),
 		"silenced": silenced,
 	}
+
+
+## The players [param response] says are suspended or banned, as Horizon is told of them to put them out.
+static func barred_of(response: Variant) -> Array:
+	var data: Variant = (response as Dictionary).get("data") if response is Dictionary else null
+	var barred: Variant = (data as Dictionary).get("barred") if data is Dictionary else null
+	return barred if barred is Array else []
 
 
 ## The "unknown" ids of a presence-batch answer, sorted and joined — or "" when the response
