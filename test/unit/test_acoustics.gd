@@ -212,6 +212,54 @@ func test_a_crowd_shares_a_few_buses() -> void:
 	assert_true(AudioServer.bus_count <= before + WorldSounds.SLOTS)
 
 
+## A person who listens, eyes 1.6 m up, in a hall.
+func _listener_in_a_hall() -> CharacterBody3D:
+	for side: Vector3 in [Vector3.UP, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK]:
+		_wall(side * 12.0, Vector3(0.3, 0.3, 0.3) + (Vector3.ONE - side.abs()) * 30.0)
+	var me := CharacterBody3D.new()
+	var camera := Camera3D.new()
+	camera.position = Vector3.UP * 1.6
+	me.add_child(camera)
+	_world.add_child(me)
+	camera.make_current()
+	for _i in 3:
+		await get_tree().physics_frame
+	return me
+
+
+func _own_step(me: Node3D) -> AudioStreamPlayer3D:
+	Sfx3D.play(me, AudioStreamGenerator.new(), 0.0, 2.0, 100.0, Sfx3D.Attenuation.REALISTIC, true)
+	for _i in 2:
+		await get_tree().physics_frame
+	return me.get_child(-1) as AudioStreamPlayer3D
+
+
+func test_our_own_steps_ring_whatever_the_noise_around() -> void:
+	var me: CharacterBody3D = await _listener_in_a_hall()
+	for i in WorldSounds.SLOTS:
+		assert_ne((await _step(Vector3(2.0 + i, 0, 3))).bus, Sfx3D.SFX_BUS)
+	var ours: AudioStreamPlayer3D = await _own_step(me)
+	assert_true(ours.playing)
+	assert_ne(ours.bus, Sfx3D.SFX_BUS, "ours is lent to nobody")
+	assert_true(AudioServer.is_bus_effect_enabled(_bus(ours), AcousticBus.REVERB), "a hall")
+	var one_more: AudioStreamPlayer3D = await _step(Vector3(-3, 0, 3))
+	assert_eq(one_more.bus, Sfx3D.SFX_BUS, "not even when all the others are taken")
+
+
+func test_our_own_steps_lose_nothing() -> void:
+	var me: CharacterBody3D = await _listener_in_a_hall()
+	var foot := Node3D.new()
+	me.add_child(foot)
+	_wall(Vector3(0, 0.9, 0), Vector3(3, 0.1, 3))  # a table we stand in: nothing between us and ourselves
+	for _i in 3:
+		await get_tree().physics_frame
+	var skip: Array[RID] = [me.get_rid()]
+	var place: SoundPath = AcousticProbe.place(me, Vector3.UP * WorldSounds.PERSON_M, skip)
+	var ours: SoundPath = WorldSounds.path_of(foot, me, Vector3.UP * 1.6)
+	assert_eq([ours.muffle, ours.gain_db, ours.carried], [0.0, 0.0, true])
+	assert_eq([ours.wet, ours.room, ours.bright, ours.ring], [place.wet, place.room, place.bright, place.ring])
+
+
 func test_a_loop_stopped_at_once_stays_stopped() -> void:
 	var loop := AudioStreamPlayer3D.new()
 	loop.stream = AudioStreamGenerator.new()

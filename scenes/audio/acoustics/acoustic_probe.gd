@@ -78,10 +78,15 @@ static func probe(source: Node3D, from: Vector3, listener: Node3D, ear: Vector3,
 	return out
 
 
-## The place around [param body] at [param at], for sounds made right there: how it rings, nothing in the way.
-static func place(body: Node3D, at: Vector3, skip: Array[RID] = []) -> SoundPath:
+## The place around [param body] at [param at], for sounds made right there, by us: how it rings, nothing in the
+## way and nothing taken off, and whether there is air ([param was_carried]: there was until now).
+static func place(body: Node3D, at: Vector3, skip: Array[RID] = [], was_carried: bool = false) -> SoundPath:
 	var out := SoundPath.new()
-	_ring(out, body.get_world_3d().direct_space_state, at, _up_of(body), skip, rock_at(body, at))
+	var space: PhysicsDirectSpaceState3D = body.get_world_3d().direct_space_state
+	var rock: float = rock_at(body, at)
+	_ring(out, space, at, _up_of(body), skip, rock)
+	out.carried = space == null \
+			or _holds_air(space, body, at, air_at(body, at), vehicle_of(body), rock, skip, was_carried)
 	return out
 
 
