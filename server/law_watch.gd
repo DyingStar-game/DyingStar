@@ -265,10 +265,14 @@ static func _open(fact: Dictionary, law: Dictionary, now: float) -> Dictionary:
 			# 128 characters at most for the service: three ids and a time are 121. The line says which act it is.
 			"key": "%s:%s:%s:%d" % [line, fact.object, fact.player, step],
 			"act": fact.act, "placeId": fact.village, "playerId": fact.player, "objectId": fact.object, "lineId": line,
-			"detection": DETECTION, "occurredAt": Time.get_datetime_string_from_unix_time(int(now)) + "Z",
+			"detection": DETECTION, "occurredAt": _iso(now),
 			"measures": fact.measures,
 		},
 	}
+
+
+static func _iso(now: float) -> String:
+	return Time.get_datetime_string_from_unix_time(int(now)) + "Z"
 
 
 ## Tells the service the offences begun and over, through [param call]. What it could not take (unreachable, or a
@@ -293,7 +297,7 @@ static func flush(call: Callable) -> void:
 			continue
 		# Nothing to put right without a grace: the service closed it when it was told.
 		if episode.lasting and not await _tell(call, "/offences/cleared",
-				{"act": episode.body.act, "objectId": episode.body.objectId, "lineId": episode.body.lineId}):
+				{"act": episode.body.act, "objectId": episode.body.objectId, "lineId": episode.body.lineId, "endedAt": _iso(episode.last)}):
 			break
 		if _episodes.get(id) == episode:
 			_episodes.erase(id)

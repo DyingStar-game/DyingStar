@@ -278,7 +278,7 @@ func test_what_the_service_still_waits_for_is_taken_up_by_a_server_that_starts()
 	await _see_nothing(NOW + 5.0)
 	assert_eq(_said, [], "not told again")
 	await _see_nothing(NOW + 11.0)
-	assert_eq(_said, [["/offences/cleared", {"act": "presence", "objectId": "P", "lineId": "L1"}]])
+	assert_eq(_said, [["/offences/cleared", {"act": "presence", "objectId": "P", "lineId": "L1", "endedAt": LawWatch._iso(NOW)}]])
 
 
 func test_a_law_bears_on_players_unless_it_says_citizens() -> void:
