@@ -16,6 +16,13 @@ class Body extends Node3D:
 		position = local
 
 
+class Village extends Node3D:
+	var alarm := "off"
+	var held := ""
+	func server_set_crowd_held(wire: String) -> void:
+		held = wire
+
+
 ## The citizen's place of the plan is given.
 class Lender extends "res://server/crowd_borrow_server.gd":
 	var place := Vector3.ZERO
@@ -116,6 +123,30 @@ func test_a_settled_citizen_is_held_until_their_body_leaves() -> void:
 	server._sync_settled()
 	assert_eq(Array(server._held("v")), [3, 9], "the one whose body left is of the crowd again")
 	assert_eq(Array(server._held("w")), [])
+
+
+## Its client restarted in the middle of a talk: the citizen stayed hidden until the next talk in the village.
+func test_a_citizen_shows_again_when_their_parleur_leaves() -> void:
+	var village: Village = add_child_autofree(Village.new())
+	village.add_to_group(CrowdBorrowServer.POI_VILLAGES.GROUP)
+	var sync := PropSync.new()
+	sync.name = "PropSync"
+	sync.uuid = "v"
+	village.add_child(sync)
+	var npc: Body = add_child_autofree(Body.new())
+	npc.client_uuid = "a"
+	npc.is_npc = true
+	npc.player_display_name = "Parleur A"
+	var here: Array = [npc]
+	var server: Node = add_child_autofree(CROWD_BORROW_SERVER.new())
+	server.bodies = func() -> Array: return here
+	server._sync_parleurs()
+	server._table.request("p", "v", 9, 0.0)
+	server._hold(village, "v")
+	assert_eq(village.held, "9")
+	here.clear()
+	server._sync_parleurs()
+	assert_eq(village.held, "", "nobody stands for them any more")
 
 
 func test_nobody_becomes_an_npc_under_a_players_eyes() -> void:

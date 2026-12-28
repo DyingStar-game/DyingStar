@@ -432,8 +432,13 @@ func _sync_parleurs() -> void:
 		_table.add_parleur(id)
 	for id: String in _known.keys():
 		if not here.has(id):
+			var village := str(_table.borrow_of_npc(id).get("village", ""))
 			_table.remove_parleur(id)
 			_origin.erase(id)
+			_said.erase(id)
+			_walks.erase(id)
+			if village != "":
+				_hold(_village(village), village)  # nobody stands for the citizen any more: the crowd draws them again
 	_known = here
 
 
