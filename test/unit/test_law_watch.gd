@@ -220,18 +220,7 @@ func test_the_depot_names_its_surroundings() -> void:
 
 ## The whole path with real nodes: a truck left in a village.
 func test_a_truck_left_in_a_village_is_seen() -> void:
-	var village := Node3D.new()
-	village.set_script(_village_script())
-	var sync := PropSync.new()
-	sync.name = "PropSync"
-	sync.uuid = VILLAGE
-	village.add_child(sync)
-	village.add_to_group(&"poi_villages")
-	add_child_autofree(village)
-	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
-	truck.uuid = "7f3e9a10-2d4b-4f1e-8c6a-5b9d0e1f2a03"
-	add_child_autofree(truck)
-	truck.global_position = Vector3(50, 0, 0)
+	var truck := _truck_in_a_village(Vector3(50, 0, 0))
 	_law("parking", [{"attribute": "vehicle", "op": "one_of", "values": ["truck"]}], 10)
 	LawWatch.watch({}, get_tree(), NOW)
 	assert_eq(LawWatch._episodes, {}, "a truck nobody drove is nobody's")
@@ -246,6 +235,54 @@ func test_a_truck_left_in_a_village_is_seen() -> void:
 	LawWatch.watch({}, get_tree(), NOW + 7)
 	await LawWatch.flush(_call)
 	assert_eq(_paths(), ["/offences", "/offences/cleared"])
+
+
+## Pushed by somebody else, a truck is not where its driver left it: they are not blamed for where it ends.
+func test_a_truck_pushed_into_a_zone_is_not_its_drivers_fault() -> void:
+	var depot := (load(DEPOT) as PackedScene).instantiate() as Node3D
+	add_child_autofree(depot)
+	var before_door := depot.to_global(Vector3(0, 1, -8))
+	var truck := _truck_in_a_village(Vector3(120, 1, 0))
+	_law("parking", [{"attribute": "zone", "op": "one_of", "values": ["depot"]}], 10)
+	LawWatch._drivers = {truck.uuid: {"player": "P", "driven": true, "seen": NOW}}
+	LawWatch.watch({}, get_tree(), NOW)
+	truck.global_position = before_door
+	LawWatch.watch({}, get_tree(), NOW + 1)
+	LawWatch.watch({}, get_tree(), NOW + 4)
+	assert_eq(LawWatch._episodes, {}, "pushed there")
+	LawWatch._drivers = {truck.uuid: {"player": "P", "driven": true, "seen": NOW + 5}}
+	LawWatch.watch({}, get_tree(), NOW + 5)
+	truck.global_position = before_door + Vector3(0.5, 0, 0)
+	LawWatch.watch({}, get_tree(), NOW + 8)
+	await LawWatch.flush(_call)
+	assert_eq(_paths(), ["/offences"], "driven there: a push does not clear it")
+
+
+func test_a_truck_pushed_into_a_village_is_not_its_drivers_fault() -> void:
+	var truck := _truck_in_a_village(Vector3(301, 0, 0))
+	_law("parking", [], 10)
+	LawWatch._drivers = {truck.uuid: {"player": "P", "driven": true, "seen": NOW}}
+	LawWatch.watch({}, get_tree(), NOW)
+	truck.global_position = Vector3(299, 0, 0)
+	LawWatch.watch({}, get_tree(), NOW + 1)
+	assert_eq(LawWatch._episodes, {})
+
+
+## A village at the origin, 300 m around, and a truck at [param at].
+func _truck_in_a_village(at: Vector3) -> Vehicle:
+	var village := Node3D.new()
+	village.set_script(_village_script())
+	var sync := PropSync.new()
+	sync.name = "PropSync"
+	sync.uuid = VILLAGE
+	village.add_child(sync)
+	village.add_to_group(&"poi_villages")
+	add_child_autofree(village)
+	var truck := (load(TRUCK) as PackedScene).instantiate() as Vehicle
+	truck.uuid = "7f3e9a10-2d4b-4f1e-8c6a-5b9d0e1f2a03"
+	add_child_autofree(truck)
+	truck.global_position = at
+	return truck
 
 
 func _village_script() -> GDScript:

@@ -42,7 +42,8 @@ static var _laws: Dictionary = {}
 ## Village uuid -> the circles its laws name (points of interest): {code, x, y, z, radiusM}, metres from the centre of
 ## the planet in its own frame.
 static var _circles: Dictionary = {}
-## Vehicle uuid -> {player, driven, seen}: who drove it last, whether they still do.
+## Vehicle uuid -> {player, driven, seen, spot}: who drove it last, whether they still do, where it stopped once they
+## had got out (in the frame of its planet).
 static var _drivers: Dictionary = {}
 ## "lineId|object|player" -> an offence under way (_open).
 static var _episodes: Dictionary = {}
@@ -212,23 +213,38 @@ static func _watch_parked(tree: SceneTree, places: Array[Dictionary], driven: Di
 		if driven.has(vehicle.uuid) or vehicle.pilot_uuid != "":
 			continue
 		left.driven = false
+		if absf(vehicle.forward_speed_kmh()) >= STOPPED_KMH:
+			continue
+		var planet := Planet.of(vehicle)
+		if not left.has("spot"):
+			left.spot = planet.to_local(vehicle.global_position) if planet != null else vehicle.global_position
 		var place := _place_of(places, vehicle.global_position)
 		var npc := bool(left.get("npc", false))
-		if not place.is_empty() and _has_law(place.id, PARKING, npc) and absf(vehicle.forward_speed_kmh()) < STOPPED_KMH:
-			facts.append(_fact(PARKING, left.player, vehicle.uuid, place, {"vehicle": InfraDamages.kind_of(vehicle),
-					"owner": owner_of(vehicle.spawned_by.name, str(left.get("name", "")))}, npc))
+		if place.is_empty() or not _has_law(place.id, PARKING, npc):
+			continue
+		# Pushed here from another village: not where its driver left it.
+		var first := _place_of(places, planet.to_global(left.spot) if planet != null else left.spot)
+		if first.get("id") != place.id:
+			continue
+		var more := {"vehicle": InfraDamages.kind_of(vehicle),
+				"owner": owner_of(vehicle.spawned_by.name, str(left.get("name", "")))}
+		var fact := _fact(PARKING, left.player, vehicle.uuid, place, more, npc)
+		fact.left = _fact(PARKING, left.player, vehicle.uuid, first, more, npc).measures
+		facts.append(fact)
 	for uuid: String in unseen:
 		if now - float(_drivers[uuid].seen) > FORGET_S:
 			_drivers.erase(uuid)
 	return unseen
 
 
-## Opens, keeps or closes the offences from what is seen now ([param facts]: {act, player, object, village, measures}).
+## Opens, keeps or closes the offences from what is seen now ([param facts]: {act, player, object, village, measures},
+## and `left`, the measures where a driver left their vehicle: pushed into an offence since, it is not theirs).
 ## [param unseen]: the objects nothing is known of, whose offences are left as they are.
 static func note(facts: Array[Dictionary], unseen: Dictionary, now: float) -> void:
 	for fact: Dictionary in facts:
 		for law: Dictionary in _laws.get(fact.village, []):
-			if str(law.get("act", "")) != fact.act or not bears_on(law, fact.get("npc", false)) or not meets(law.get("conditions", []), fact.measures):
+			if str(law.get("act", "")) != fact.act or not bears_on(law, fact.get("npc", false)) or not meets(law.get("conditions", []), fact.measures) \
+					or not meets(law.get("conditions", []), fact.get("left", fact.measures)):
 				continue
 			var id := "%s|%s|%s" % [law.get("lineId", ""), fact.object, fact.player]
 			if not _episodes.has(id):
