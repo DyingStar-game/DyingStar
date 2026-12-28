@@ -111,19 +111,24 @@ static func notification_text(envelope: Dictionary, names: Dictionary = {}) -> S
 			return infra_text(type, data)
 		"law.warning", "law.reminder", "law.fine", "law.pardon", "law.reward", "law.authorization", "law.authorization_ended":
 			return law_text(type, data)
-		"place_name_approved":
-			# ARES (the admins) approved the name a discoverer proposed (Discovery): the place, not a who.
-			return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % str(data.get("name", ""))
-		"place_name_refused":
-			var reason := str(data.get("reason", "")).strip_edges()
-			if reason == "":
-				return TranslationServer.translate("%%NOTIF_PLACE_NAME_REFUSED") % str(data.get("name", ""))
-			return TranslationServer.translate("%%NOTIF_PLACE_NAME_REFUSED_REASON") % [str(data.get("name", "")), reason]
+		"place_name_approved", "place_name_refused":
+			return place_name_text(type, data)
 		_:
 			# An unknown type is still worth saying out loud, as long as it is never blank.
 			if type == "":
 				return TranslationServer.translate("%%NOTIF_GENERIC_BARE")
 			return TranslationServer.translate("%%NOTIF_GENERIC") % type
+
+
+## What ARES (the admins) answered to the name a discoverer proposed (Discovery): the place, not a who. Pure.
+static func place_name_text(type: String, data: Dictionary) -> String:
+	var place := str(data.get("name", ""))
+	if type == "place_name_approved":
+		return TranslationServer.translate("%%NOTIF_PLACE_NAME_APPROVED") % place
+	var reason := str(data.get("reason", "")).strip_edges()
+	if reason == "":
+		return TranslationServer.translate("%%NOTIF_PLACE_NAME_REFUSED") % place
+	return TranslationServer.translate("%%NOTIF_PLACE_NAME_REFUSED_REASON") % [place, reason]
 
 
 ## A step of a mission done (`data.step`, the mission service's): everything loaded, a delivery complete;
