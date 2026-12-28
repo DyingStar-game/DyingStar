@@ -94,3 +94,16 @@ func test_the_two_keys_can_be_found_and_changed() -> void:
 	for action: String in ["voice_reach", "voice_mute_player"]:
 		assert_true(InputMap.has_action(action), action)
 		assert_true(general.has(action), action)
+
+
+func test_a_whisper_stays_under_a_voice_however_near() -> void:
+	var speaker := VoiceSpeaker.new()
+	add_child_autofree(speaker)
+	assert_eq(speaker.max_db, 0.0)
+	speaker.reach_as(VoiceReach.WHISPER)
+	assert_almost_eq(speaker.max_db, float(VoiceReach.TABLE[VoiceReach.WHISPER].db), 0.001)
+	assert_lt(speaker.max_db, 0.0)
+	var suit := SoundPath.new()
+	suit.carried = false
+	speaker.hear_as(suit)
+	assert_eq(speaker.max_db, 0.0, "the suit's radio does not care")
