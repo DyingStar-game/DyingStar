@@ -183,9 +183,11 @@ func my_activity(limit: int = 20, offset: int = 0) -> Dictionary:
 func my_reputation(limit: int = 20, offset: int = 0) -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/reputation", {"limit": limit, "offset": offset})
 
-## Who is on our two radio channels: {squad, command}, each {id, name, members} or null.
-func my_radio() -> Dictionary:
-	return await _http_get(SERVICE_SOCIAL, "/api/me/radio")
+## Who is on our two radio channels: {squad, command}, each {id, name, members} or null. The command is that of
+## [param corporation_id], or of our first corporation when "" or no longer ours.
+func my_radio(corporation_id: String = "") -> Dictionary:
+	return await _http_get(SERVICE_SOCIAL, "/api/me/radio",
+			{} if corporation_id == "" else {"corporationId": corporation_id})
 
 func my_sanctions() -> Dictionary:
 	return await _http_get(SERVICE_SOCIAL, "/api/me/sanctions")

@@ -40,6 +40,7 @@ var _tail_s: float = 0.0
 var _repeat_s: float = 0.0
 var _age_s: float = INF
 var _asking: bool = false
+var _again: bool = false
 
 
 static func current() -> VoiceRadio:
@@ -113,13 +114,17 @@ func _tell(channel: int, word: String) -> void:
 ## Ask the service again who is on our channels. What was known stays when it does not answer.
 func refresh() -> void:
 	if _asking:
+		_again = true  # what is on its way may be from before the change
 		return
 	_asking = true
-	var answer: Dictionary = await PlayerServices.my_radio()
+	var answer: Dictionary = await PlayerServices.my_radio(ActiveCorporation.chosen())
 	_asking = false
 	_age_s = 0.0
 	if answer.get("ok", false) and answer.get("data") is Dictionary:
 		learn(answer["data"], PlayerServices.player_id())
+	if _again:
+		_again = false
+		refresh()
 
 
 ## Take in the service's answer, [param own] being our own id.

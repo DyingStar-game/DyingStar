@@ -96,11 +96,3 @@ func test_group_and_corporation_ids_are_read_from_whatever_name_the_service_used
 	assert_eq(CHAT_NETWORK._id_of({"corporationId": "corp-9"}), "corp-9")
 	assert_eq(CHAT_NETWORK._id_of(null), "")
 	assert_eq(CHAT_NETWORK._id_of({}), "")
-
-
-func test_first_row_id_of_a_list_response() -> void:
-	assert_eq(CHAT_NETWORK._first_row_id({"data": {"items": [{"id": "corp-1"}]}}), "corp-1")
-	assert_eq(CHAT_NETWORK._first_row_id({"data": [{"id": "corp-2"}]}), "corp-2")
-	assert_eq(CHAT_NETWORK._first_row_id({"data": {"items": []}}), "")
-	assert_eq(CHAT_NETWORK._first_row_id({"data": null}), "")
-	assert_eq(CHAT_NETWORK._first_row_id({}), "")

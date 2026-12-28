@@ -654,10 +654,8 @@ func _wire_context_channels() -> void:
 	# GROUP: the caller's one group, if any (social answers null when they have none).
 	var group: Dictionary = await PlayerServices.my_group()
 	_set_context_id(ChatChannel.ChannelE.GROUP, _id_of(group.get("data")))
-	# CORPORATION: the first corporation the caller belongs to — with several, the chat
-	# sits in the first rather than asking the player which one to write in.
-	var corporations: Dictionary = await PlayerServices.my_corporations()
-	_set_context_id(ChatChannel.ChannelE.CORPORATION, _first_row_id(corporations))
+	# CORPORATION: with several, the one chosen in the DataPad.
+	_set_context_id(ChatChannel.ChannelE.CORPORATION, ActiveCorporation.pick(await ActiveCorporation.ours()))
 
 ## The provider for a context channel, possibly returning "" — an empty id leaves the
 ## channel inactive (greyed out), which is how losing the membership takes it down.
@@ -676,19 +674,6 @@ static func _id_of(value: Variant) -> String:
 			if found != null and str(found) != "":
 				return str(found)
 	return ""
-
-## The id of the first row of a list response ({items: [...]} or a bare array), "" when
-## the list is empty or the payload is something else.
-static func _first_row_id(result: Dictionary) -> String:
-	var data: Variant = result.get("data")
-	var rows: Variant = null
-	if data is Array:
-		rows = data
-	elif data is Dictionary and (data as Dictionary).get("items") is Array:
-		rows = (data as Dictionary).get("items")
-	if not (rows is Array) or (rows as Array).is_empty():
-		return ""
-	return _id_of((rows as Array)[0])
 
 func _on_broker_connected() -> void:
 	_connected = true
