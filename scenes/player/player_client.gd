@@ -31,6 +31,8 @@ const WRIST_DATAPAD_SCENE := preload("res://scenes/_universe/props/datapad/wrist
 const WRIST_DATAPAD := preload("res://scenes/player/wrist_datapad_controller.gd")
 ## Settings > Debug > test notification: one at once, then one every this many seconds.
 const DEBUG_NOTIFICATION_S: float = 10.0
+## How long (s) a law's warning stays: what is wrong, the time left and the price are read while driving.
+const WARNING_S: float = 10.0
 ## Hide a remote player's name tag beyond this distance from the local camera.
 const NAME_TAG_MAX_DISTANCE: float = 25.0
 ## Gap (m) between the HEAD BONE and the label. Measured from the crown of the animated skull, not
@@ -3558,7 +3560,8 @@ func _on_notification(envelope: Dictionary) -> void:
 	_gain_pushed = ChatNetwork.is_gain(str(envelope.get("type", "")))
 	# Which notification rang how: a sound nobody heard is looked for here first.
 	print("[Notify] %s -> %s" % [str(envelope.get("type", "")), "chime" if _gain_pushed else "beep"])
-	_notifications.push(text, func() -> void: _on_notification_clicked(envelope))
+	_notifications.push(text, func() -> void: _on_notification_clicked(envelope),
+			WARNING_S if str(envelope.get("type", "")) == "law.warning" else 0.0)
 	_gain_pushed = false
 	_services.flag_app(app_of_notification(str(envelope.get("type", ""))))
 	# A mission's news changed it on the service: the DataPad, open on it, reads it again.
