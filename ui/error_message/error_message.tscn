@@ -112,9 +112,12 @@ text = "%%ERR_NUM_1337"
 label_settings = SubResource("LabelSettings_2xb8d")
 
 [node name="Message" type="Label" parent="ErrorMessage/VBox/Panel/VBoxContainer" unique_id=1055950106]
+custom_minimum_size = Vector2(330, 0)
 layout_mode = 2
+size_flags_horizontal = 0
 text = "%%ERR_NUM_1337_MSG"
 label_settings = SubResource("LabelSettings_rlngi")
+autowrap_mode = 3
 uppercase = true
 
 [node name="Icon" type="Sprite2D" parent="ErrorMessage/VBox/Panel/VBoxContainer" unique_id=512217157]
