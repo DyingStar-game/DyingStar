@@ -156,8 +156,10 @@ static func _duck_music() -> void:
 			return
 	var duck := AudioEffectCompressor.new()
 	duck.sidechain = &"VoIP"
-	duck.threshold = -34.0
-	duck.ratio = 1.3
+	# About 10 dB off for someone 5 m away. Measured in the game's town hall: with 2 dB the voice was level with
+	# the music (300-4000 Hz); with these it stands 13 to 17 dB over the rest.
+	duck.threshold = -45.0
+	duck.ratio = 2.5
 	duck.attack_us = 2000.0
 	duck.release_ms = 900.0
 	AudioServer.add_bus_effect(at, duck)
