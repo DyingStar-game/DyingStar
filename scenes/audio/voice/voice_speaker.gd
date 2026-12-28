@@ -100,6 +100,7 @@ func _apply_reach() -> void:
 	var row: Dictionary = VoiceReach.TABLE[_reach]
 	unit_size = row.near_m
 	max_distance = VoiceReach.MAX_M if on_radio() else row.range_m
+	max_db = 0.0 if on_radio() else row.db  # or a whisper in our ear is as loud as a voice
 	volume_db = RADIO_DB if on_radio() else row.db + (_acoustics.level_db() if _acoustics != null else 0.0)
 
 
