@@ -337,6 +337,9 @@ func test_theft_is_seen_before_the_grab() -> void:
 
 func test_the_plate_and_the_refinery_with_a_stolen_crate() -> void:
 	var stolen := _stolen("d1").merged({"left_at": 5.0, "left_by": "orin"})
+	assert_true(CrateContent.is_stolen(stolen))
+	assert_false(CrateContent.is_stolen(_stolen("d1").merged({"stolen": null}, true)))
+	assert_false(CrateContent.is_stolen(null), "a prop without goods")
 	var clean := CrateContent.shown(stolen)
 	for mark: String in ["stolen", "left_at", "left_by"]:
 		assert_false(clean.has(mark), mark)

@@ -929,6 +929,10 @@ func _process(_delta: float) -> void:
 				# Bolted into a vehicle: carrying it takes it OFF the vehicle — said so, in yellow.
 				player.interact_label.text = _prompt(&"action", tr("%%HUD_REMOVE_NAMED") % what)
 				player.interact_label.modulate = SettingsStyle.FAIR_COLOR
+			elif aimed != null and CrateContent.is_stolen(aimed.get("content")):
+				# Selling it is an offence: whoever takes it in good faith is told.
+				player.interact_label.text = _prompt(&"action", tr("%%HUD_CARRY_STOLEN"))
+				player.interact_label.modulate = SettingsStyle.FAIR_COLOR
 			else:
 				player.interact_label.text = _prompt(&"action",
 						tr("%%HUD_CARRY_NAMED") % what if what != "" else tr("%%HUD_CARRY"))

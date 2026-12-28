@@ -23,7 +23,7 @@ extends RefCounted
 ##   reserved_for  shelved, kept for a transport: {mission, title, name, ids} — who may take it off the shelf
 ##   for_mission  taken off a shelf for a transport, until it is delivered: {id, title, name, ids} — the plate
 ##               says MISSION, and TransportReservations counts it as on its way
-##   stolen      {from, by, victim, at}, found, left_by, left_at: what became of it (WarehouseDelivery), never shown
+##   stolen      {from, by, victim, at}, found, left_by, left_at: what became of it (WarehouseDelivery), never on the plate
 
 const KIND_CRUSHED := "crushed"
 const KIND_INGOT := "ingot"
@@ -138,6 +138,11 @@ static func crushed_purity(input_purity: float, roll: float, spread: float = 0.0
 static func holder_of(content: Dictionary) -> String:
 	var carrier := str(content.get("carrier_id", ""))
 	return carrier if carrier != "" else str(content.get("miner_id", ""))
+
+
+## Whether [param content] (a prop's, null for one that has none) is that of a stolen crate.
+static func is_stolen(content: Variant) -> bool:
+	return content is Dictionary and (content as Dictionary).get("stolen") is Dictionary
 
 
 ## What the plate shows of [param content]: without what became of the crate, which would make a drawing of its own for
