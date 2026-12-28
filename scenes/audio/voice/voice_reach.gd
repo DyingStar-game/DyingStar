@@ -9,8 +9,8 @@ extends RefCounted
 enum { WHISPER, SPEAK, SHOUT }
 
 ## near_m: full level within it, then half each time the distance doubles, down to silence at range_m.
-## db: that full level. Measured in game outdoors (2026-12-28), a whisper is 9 dB under the spoken voice at 2 m and 3 to
-## 8 dB over what is around; at -4 dB and 1 m of near_m it was under it.
+## db: that full level. Measured in game outdoors (2026-12-28), at 2 m a whisper is about 3 dB over
+## what is around and well under the spoken voice; at -4 dB and 1 m of near_m it was under it.
 const TABLE: Array[Dictionary] = [
 	{"range_m": 4.0, "near_m": 3.0, "db": -3.0, "label": "%%VOICE_WHISPER"},
 	{"range_m": 30.0, "near_m": 4.0, "db": 0.0, "label": "%%VOICE_SPEAK"},
