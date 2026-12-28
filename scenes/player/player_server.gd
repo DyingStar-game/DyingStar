@@ -771,7 +771,8 @@ func server_action_received(data: Dictionary) -> void:
 				data["intrusion"] = intrusion  # said by the server, whatever the client sent
 				(part as FurnitureTarget).server_use(player, data)
 				if intrusion:
-					LawWatch.report(LawWatch.INTRUSION, player.client_uuid, "%s/%s" % [data.get("target_uuid"), data.get("part")],
+					# The building, which has an id: the laws take nothing else for an object.
+					LawWatch.report(LawWatch.INTRUSION, player.client_uuid, str(data.get("target_uuid", "")),
 							player, {"object": intrusion_object(part)})
 			else:
 				print("🛏️ Furniture use refused for %s: %s (%s)" % [player.client_uuid, refused,
